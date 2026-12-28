@@ -240,17 +240,23 @@ void KeyboardLayoutWidget::sync(Renderer& renderer) {
   }
 
   const auto inputMethod = inputMethodState();
+  bool visibilityChanged = false;
 
   if (auto* node = root(); node != nullptr) {
     // An active fcitx input method is its own source of layouts, so the compositor's count does not apply.
     const auto layoutNames = m_platform.keyboardLayoutNames();
     const bool shouldHide =
         m_hideWhenSingleLayout && !inputMethod.has_value() && !layoutNames.empty() && layoutNames.size() <= 1;
+    const bool shown = !shouldHide;
+    visibilityChanged = node->visible() != shown || node->participatesInLayout() != shown;
     node->setVisible(!shouldHide);
     node->setParticipatesInLayout(!shouldHide);
     if (shouldHide) {
+      const bool geometryChanged = node->width() != 0.0F || node->height() != 0.0F;
       node->setSize(0.0F, 0.0F);
-      requestRedraw();
+      if (visibilityChanged || geometryChanged) {
+        requestRedraw();
+      }
       return;
     }
   }
@@ -269,6 +275,9 @@ void KeyboardLayoutWidget::sync(Renderer& renderer) {
   }
 
   if (layoutName == m_lastLayoutName && layoutLabel == m_lastLabel && m_isVertical == m_lastVertical) {
+    if (visibilityChanged) {
+      requestRedraw();
+    }
     return;
   }
 

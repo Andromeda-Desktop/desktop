@@ -301,6 +301,8 @@ bool WaylandSurface::showPlain(const Color& color) {
   wl_surface_attach(m_surface, buffer, 0, 0);
   wl_surface_damage_buffer(m_surface, 0, 0, 1, 1);
   commitNative();
+  // The shown buffer is no frame of the target, so the next frame draws and damages all of it.
+  renderTarget().forgetPixels();
   return true;
 }
 

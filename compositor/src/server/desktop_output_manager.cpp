@@ -1,5 +1,6 @@
 #include "server/desktop_output_manager.h"
 
+#include "config/change.h"
 #include "config/config.h"
 #include "config/resolve.h"
 #include "core/log.h"

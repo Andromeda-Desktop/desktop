@@ -1,15 +1,13 @@
 #include "shell/desktop_layout/desktop_layout.h"
 
 #include "compositors/settings_control.h"
+#include "compositors/settings_writes.h"
 #include "config/config_service.h"
 #include "i18n/i18n.h"
-#include "shell/settings/quick_setting.h"
 #include "protocols/glass_material.h"
 #include "render/core/renderer.h"
 #include "render/scene/rect_node.h"
-#include "shell/settings/settings_content_common.h"
-#include "shell/settings/settings_registry.h"
-#include "shell/settings/settings_selection_style.h"
+#include "shell/wallpaper_illustration.h"
 #include "ui/builders.h"
 #include "ui/controls/image.h"
 #include "ui/palette.h"
@@ -281,14 +279,15 @@ namespace desktop_layout {
     bool hasDesktopIcons(std::string_view name) { return name == "macos" || name == "windows"; }
 
     bool matches(std::string_view name, const Preset& p, const Config& cfg, const SettingsControl* compositor) {
-      if (!cfg.bars.empty() && currentRow(cfg.bars.front()) != rowFor(name)) {
+      const std::vector<BarConfig>& shown = ::bars(cfg);
+      if (!shown.empty() && currentRow(shown.front()) != rowFor(name)) {
         return false;
       }
-      const bool bars = std::ranges::all_of(cfg.bars, [&](const BarConfig& bar) { return bar.islands == p.islands; })
-          && (cfg.bars.empty() || cfg.bars.front().position == p.barPosition);
+      const bool bars = std::ranges::all_of(shown, [&](const BarConfig& bar) { return bar.islands == p.islands; })
+          && (shown.empty() || shown.front().position == p.barPosition);
       // Desktop icons are a choice of their own (Settings › Desktop and Dock): a layout sets them, but turning them
       // on or off later keeps the layout.
-      if (!bars || cfg.dock.enabled != p.dock) {
+      if (!bars || dockSettings(cfg).enabled != p.dock) {
         return false;
       }
       return std::ranges::all_of(compositorParts(p), [&](const auto& part) {
@@ -309,12 +308,13 @@ namespace desktop_layout {
 
   Miniature miniatureOf(const Config& cfg, bool light, std::string wallpaper) {
     Miniature desktop{.light = light, .wallpaper = std::move(wallpaper)};
-    desktop.bar = !cfg.bars.empty() && cfg.bars.front().enabled;
-    if (!cfg.bars.empty()) {
-      desktop.islands = cfg.bars.front().islands;
-      desktop.barPosition = cfg.bars.front().position;
+    desktop.bar = !bars(cfg).empty() && bars(cfg).front().enabled;
+    if (!bars(cfg).empty()) {
+      desktop.islands = bars(cfg).front().islands;
+      desktop.barPosition = bars(cfg).front().position;
     }
-    desktop.dock = cfg.dock.enabled ? std::optional(cfg.dock.position) : std::nullopt;
+    const DockSettings& dock = dockSettings(cfg);
+    desktop.dock = dock.enabled ? std::optional(dock.position) : std::nullopt;
     return desktop;
   }
 
@@ -402,7 +402,8 @@ namespace desktop_layout {
     return card;
   }
 
-  std::unique_ptr<Node> preview(std::string_view preset, float width, float height, float scale) {
+  std::unique_ptr<Node>
+  preview(std::string_view preset, float width, float height, float scale, float pickerRadius) {
     // Board desktop-layouts.html section 6 pics, in its 200 x 124 px: glass shapes over the wallpaper, app windows.
     enum class Kind : std::uint8_t { Glass, Window };
     struct Shape {
@@ -430,7 +431,7 @@ namespace desktop_layout {
     }
     const bool light = isLightPalette();
     // Concentric with the picker's accent ring.
-    const float cardRadius = (settings::metrics::kPickerRadius - Style::focusRingWidth - Style::focusRingGap) * scale;
+    const float cardRadius = (pickerRadius - Style::focusRingWidth - Style::focusRingGap) * scale;
     auto card = ui::column({.radius = cardRadius, .clipChildren = true, .width = width, .height = height});
     // The default wallpaper's night blue to teal, as a horizontal sweep, under a 0.5 px tokens.css --edge hairline.
     const Color night = rgbHex(0x0D1630);
@@ -491,7 +492,7 @@ namespace desktop_layout {
   }
 
   Snapshot snapshot(const Config& cfg, const SettingsControl* compositor, bool glassStashed, bool rowStashed) {
-    Snapshot now{.bars = cfg.bars, .glassStashed = glassStashed, .rowStashed = rowStashed};
+    Snapshot now{.bars = bars(cfg), .glassStashed = glassStashed, .rowStashed = rowStashed};
     if (compositor != nullptr && compositor->ready()) {
       for (const auto& [key, setting] : compositor->settings()) {
         if (key.starts_with("workspace.") && key.ends_with(".layout.mode") && !compositor->value(key).empty()) {
@@ -526,7 +527,10 @@ namespace desktop_layout {
         out.emplace_back(Path{"bar", first, "start"}, list(row->start));
         out.emplace_back(Path{"bar", first, "center"}, list(row->center));
         out.emplace_back(Path{"bar", first, "end"}, list(row->end));
-        out.emplace_back(Path{"bar", first, "capsule_group"}, std::vector<BarCapsuleGroupStyle>{toolsGroup(), statusGroup()});
+        out.emplace_back(
+            Path{"bar", first, "capsule_group"},
+            overrideRows(std::vector<BarCapsuleGroupStyle>{toolsGroup(), statusGroup()})
+        );
         out.emplace_back(Path{"bar", first, "capsule_thickness"}, row->capsuleThickness);
         out.emplace_back(Path{"bar", first, "capsule_radius"}, row->capsuleRadius);
         if (row->solidOpacity) {

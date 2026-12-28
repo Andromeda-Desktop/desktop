@@ -4,7 +4,7 @@
 #include "compositors/output_backend.h"
 #include "compositors/workspace_backend.h"
 #include "compositors/shell_wayland_connection.h"
-#include "ui/signal.h"
+#include "core/signal.h"
 
 #include <array>
 #include <chrono>

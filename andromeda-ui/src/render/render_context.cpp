@@ -10,6 +10,7 @@
 #include "render/core/texture_manager.h"
 #include "render/core/wallpaper_types.h"
 #include "render/gl_shared_context.h"
+#include "render/programs/rect_program.h"
 #include "render/programs/smooth_corner_glsl.h"
 #include "render/render_target.h"
 #include "render/scene/audio_spectrum_node.h"
@@ -30,6 +31,7 @@
 #include "render/scene/text_node.h"
 #include "render/scene/texture_shader_node.h"
 #include "render/scene/wallpaper_node.h"
+#include "util/bounded_cache.h"
 
 #include <algorithm>
 #include <chrono>
@@ -68,6 +70,7 @@ namespace {
   constexpr float kPartialDamageSlack = 1.0F;
   constexpr auto kGpuCacheIdleExpiry = std::chrono::seconds(15);
   constexpr auto kCacheExpirySlack = std::chrono::seconds(1);
+  constexpr std::chrono::milliseconds kDriverCacheLifetime{2000};
 
 } // namespace
 
@@ -184,6 +187,13 @@ namespace {
   std::optional<DamageRect> paintBounds(const Node* node, const Mat3& world) {
     if (node->type() == NodeType::Base) {
       return std::nullopt;
+    }
+    if (node->type() == NodeType::Rect) {
+      // A rect whose glass the compositor draws holds a place and no pixels.
+      const auto& style = static_cast<const RectNode*>(node)->style();
+      if (RectProgram::batchable(style) && !RectProgram::paints(node->width(), node->height(), style)) {
+        return std::nullopt;
+      }
     }
     float left = 0.0F;
     float top = 0.0F;
@@ -408,22 +418,10 @@ void RenderContext::expireIdleCaches() {
   if (m_lastLayerUse < now - kGpuCacheIdleExpiry) {
     m_backend->releaseLayer();
   }
-  for (RenderTarget* target : m_idleTargets) {
-    target->releaseIdleBuffers(now - kGpuCacheIdleExpiry);
-  }
   // Entries the last frame used expire later: one more wake-up, then the timer stays off until the next frame.
   const auto next = m_lastSceneDraw + kGpuCacheIdleExpiry + kCacheExpirySlack;
   if (next > now) {
     m_cacheExpiryTimer.start(std::chrono::ceil<std::chrono::milliseconds>(next - now), [this] { expireIdleCaches(); });
-  }
-}
-
-void RenderContext::scheduleIdleSweep() {
-  if (!m_cacheExpiryTimer.active()) {
-    m_cacheExpiryTimer.start(
-        std::chrono::duration_cast<std::chrono::milliseconds>(kGpuCacheIdleExpiry + kCacheExpirySlack),
-        [this] { expireIdleCaches(); }
-    );
   }
 }
 
@@ -435,9 +433,13 @@ bool RenderContext::makeCurrentNoSurface() {
 }
 
 void RenderContext::forgetLastTarget() {
-  if (makeCurrentNoSurface()) {
-    m_backend->forgetLastTarget();
-  }
+  const auto forget = [this] {
+    if (makeCurrentNoSurface()) {
+      m_backend->forgetLastTarget();
+    }
+  };
+  forget();
+  m_driverCacheTimer.start(kDriverCacheLifetime, forget);
 }
 
 void RenderContext::makeCurrentIfGlReady() {
@@ -580,7 +582,10 @@ bool RenderContext::renderScene(RenderTarget& target, Node* sceneRoot, const Wal
   }
   const float renderScale = target.contentScale();
   std::optional<DamageRegion> repaint;
-  const int bufferAge = full ? -1 : m_backend->bufferAge(target);
+  const int bufferAge = target.takeSpare() ? 1 : m_backend->bufferAge(target);
+  if (bufferAge <= 0) {
+    target.countNewBuffer();
+  }
   if (!full) {
     repaint = target.damageHistory().regionFor(bufferAge, damage);
     if (!repaint) {
@@ -615,12 +620,7 @@ bool RenderContext::renderScene(RenderTarget& target, Node* sceneRoot, const Wal
   {
     UiPhaseScope renderPhase(UiPhase::Render);
     if (!repaint) {
-      m_backend->clear(rgba(0.0F, 0.0F, 0.0F, 0.0F));
-      if (sceneRoot != nullptr) {
-        renderNode(
-            renderScale, sceneRoot, Mat3::identity(), 1.0F, sw, sh, bw, bh, 0.0F, 0.0F, sw, sh, false, false, false
-        );
-      }
+      drawWhole(target, sceneRoot, wallpaperMask);
     } else {
       const DamageRegion pixels = repaint->toBufferPixels(sx, sy);
       DamageRect bounds;
@@ -684,11 +684,6 @@ bool RenderContext::renderScene(RenderTarget& target, Node* sceneRoot, const Wal
       }
       m_passCount = 0;
     }
-    if (!repaint && wallpaperMask != nullptr && wallpaperMask->texture != 0) {
-      m_backend->disableScissor();
-      m_backend->setBlendMode(RenderBlendMode::DestinationOut);
-      m_backend->drawWallpaperMask(*wallpaperMask);
-    }
   }
   float ms = elapsedSince(drawStart);
   logSlowRenderOperation(
@@ -713,10 +708,14 @@ bool RenderContext::renderScene(RenderTarget& target, Node* sceneRoot, const Wal
   }
   // GPU caches drop what no frame drew for this long, not only what the LRU caps push out (GTK GSK).
   m_lastSceneDraw = std::chrono::steady_clock::now();
-  target.noteDrawn(*this, m_lastSceneDraw);
   m_textRenderer.evictUnusedBefore(m_lastSceneDraw - kGpuCacheIdleExpiry);
   m_glyphRenderer.evictUnusedBefore(m_lastSceneDraw - kGpuCacheIdleExpiry);
-  scheduleIdleSweep();
+  if (!m_cacheExpiryTimer.active()) {
+    m_cacheExpiryTimer.start(
+        std::chrono::duration_cast<std::chrono::milliseconds>(kGpuCacheIdleExpiry + kCacheExpirySlack),
+        [this] { expireIdleCaches(); }
+    );
+  }
   const bool presented = m_backend->endFrame(target, changed.rects());
   if (!presented) {
     target.forgetPixels();
@@ -728,6 +727,39 @@ bool RenderContext::renderScene(RenderTarget& target, Node* sceneRoot, const Wal
     handleGraphicsReset(resetStatus);
   }
   return presented;
+}
+
+void RenderContext::drawWhole(RenderTarget& target, Node* sceneRoot, const WallpaperMaskDrawParams* wallpaperMask) {
+  const auto sw = static_cast<float>(target.logicalWidth());
+  const auto sh = static_cast<float>(target.logicalHeight());
+  m_backend->clear(rgba(0.0F, 0.0F, 0.0F, 0.0F));
+  if (sceneRoot != nullptr) {
+    renderNode(
+        target.contentScale(), sceneRoot, Mat3::identity(), 1.0F, sw, sh, static_cast<float>(target.bufferWidth()),
+        static_cast<float>(target.bufferHeight()), 0.0F, 0.0F, sw, sh, false, false, false
+    );
+  }
+  if (wallpaperMask != nullptr && wallpaperMask->texture != 0) {
+    m_backend->disableScissor();
+    m_backend->setBlendMode(RenderBlendMode::DestinationOut);
+    m_backend->drawWallpaperMask(*wallpaperMask);
+  }
+}
+
+void RenderContext::drawSpare(RenderTarget& target, Node& sceneRoot, const WallpaperMaskDrawParams* wallpaperMask) {
+  if (m_backend == nullptr || m_graphicsResetPending || m_glyphTexturesDirty || target.pixelsForgotten()
+      || target.hasSpare() || sceneRoot.paintDirty() || sceneRoot.layoutDirty() || !m_backend->beginFrame(target)) {
+    return;
+  }
+  if (m_backend->bufferAge(target) > 0) {
+    return;
+  }
+  {
+    UiPhaseScope renderPhase(UiPhase::Render);
+    drawWhole(target, &sceneRoot, wallpaperMask);
+  }
+  m_backend->submitDraws();
+  target.keepSpare();
 }
 
 TextMetrics RenderContext::measureTextScaled(
@@ -808,7 +840,9 @@ void RenderContext::releaseUnusedCaches() {
     const auto now = std::chrono::steady_clock::now();
     m_textRenderer.evictUnusedBefore(now);
     m_glyphRenderer.evictUnusedBefore(now);
+    BoundedCacheList::releaseUnderPressure();
   }
+  m_textRenderer.releaseLayouts();
   m_unusedCacheRelease.emit();
 }
 
@@ -1628,10 +1662,6 @@ void RenderContext::drawNodeSelf(
 }
 
 void RenderContext::cleanup() {
-  for (RenderTarget* target : m_idleTargets) {
-    target->forgetIdleOwner();
-  }
-  m_idleTargets.clear();
   if (m_backend != nullptr) {
     // Need a current context to destroy GL resources, but we may not have a surface.
     m_backend->makeCurrentNoSurface();

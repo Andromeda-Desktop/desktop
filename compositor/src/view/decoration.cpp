@@ -1,9 +1,10 @@
 #include "view/decoration.h"
 
-#include "config/config.h"
+#include "core/color.h"
+#include "scene/appearance_settings.h"
 #include "scene/border_rect.h"
-#include "scene/color.h"
 #include "view/border_ring.h"
+#include "view/window_rule.h"
 
 #include <algorithm>
 #include <chrono>
@@ -33,8 +34,8 @@ namespace andromeda {
     m_borderTree = wlr_scene_tree_create(parent);
     float innerColor[4];
     float outerColor[4];
-    premultiplied(innerColor, config().colors.border.unfocused, 1.0F);
-    premultiplied(outerColor, config().colors.border.outer, 1.0F);
+    premultiplied(innerColor, colorSettings().border.unfocused, 1.0F);
+    premultiplied(outerColor, colorSettings().border.outer, 1.0F);
     m_border = wlr_scene_border_create(m_borderTree, innerColor, outerColor);
     const float none[4] = {0.0F, 0.0F, 0.0F, 0.0F};
     m_hairline = wlr_scene_rect_create(m_borderTree, 0, 0, none);
@@ -96,7 +97,7 @@ namespace andromeda {
   }
 
   void ViewDecoration::setFocusLevel(float level) {
-    const float scale = config().appearance.shadow.dimUnfocused ? std::lerp(kInactiveShadow, 1.0F, level) : 1.0F;
+    const float scale = appearanceSettings().shadow.dimUnfocused ? std::lerp(kInactiveShadow, 1.0F, level) : 1.0F;
     if (scale != m_shadowFocusScale) {
       m_shadowFocusScale = scale;
       m_shadow.setAlpha(m_decorationAlpha * m_shadowFocusScale);
@@ -104,7 +105,7 @@ namespace andromeda {
   }
 
   bool ViewDecoration::focusLevelShows() const {
-    return config().appearance.shadow.dimUnfocused && m_shadow.node() != nullptr && m_shadow.node()->node.enabled;
+    return appearanceSettings().shadow.dimUnfocused && m_shadow.node() != nullptr && m_shadow.node()->node.enabled;
   }
 
   void ViewDecoration::setBorderRawColor(const std::array<float, 4>& baseColor, float alpha) {
@@ -124,7 +125,7 @@ namespace andromeda {
       return;
     }
     const float a = kHairlineAlpha * alpha;
-    wlr_scene_node_set_enabled(&m_hairline->node, config().appearance.windowEdge && a > 0.0F);
+    wlr_scene_node_set_enabled(&m_hairline->node, appearanceSettings().windowEdge && a > 0.0F);
     const float color[4] = {a, a, a, a};
     wlr_scene_rect_set_color(m_hairline, color);
   }
@@ -173,7 +174,7 @@ namespace andromeda {
   }
 
   bool ViewDecoration::applyRule(const ResolvedWindowRule& rule, bool cardFrame) {
-    const auto& border = config().colors.border;
+    const auto& border = colorSettings().border;
     m_borderColors = {
         .focused = rule.borderColorFocused.value_or(border.focused),
         .unfocused = rule.borderColorUnfocused.value_or(border.unfocused),
@@ -190,7 +191,7 @@ namespace andromeda {
         .enabled = rule.blurPopups.value_or(false),
         .optimized = rule.blurOptimized,
     };
-    const auto& appearance = config().appearance;
+    const auto& appearance = appearanceSettings();
     const int borderWidth = rule.borderWidth.value_or(appearance.borderWidth);
     const int outerBorderWidth = rule.outerBorderWidth.value_or(appearance.outerBorderWidth);
     const int cornerRadius = rule.cornerRadius.value_or(windowCornerRadius(appearance, cardFrame));
@@ -252,7 +253,7 @@ namespace andromeda {
   namespace {
     // Window glass as GlassDensity reads it: the client draws a tint of the glass tone at the Sheet alpha.
     DskGlass windowDensityGlass() {
-      const bool light = config().appearance.scheme == ColorScheme::Light;
+      const bool light = appearanceSettings().scheme == ColorScheme::Light;
       const glass::Material material = configWindowGlass(light);
       const float tone = light ? 1.0F : 0.0F;
       return {

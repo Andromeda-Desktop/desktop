@@ -301,7 +301,7 @@ namespace andromeda {
       );
     };
     report(loaded.input.mouse.scrollButton, "input.mouse.scroll_button");
-    for (const Config::Input::Device& device : loaded.input.devices) {
+    for (const InputSettings::Device& device : loaded.input.devices) {
       report(device.scrollButton, "input.device.scroll_button");
     }
   }
@@ -335,7 +335,7 @@ namespace andromeda {
                 warnAt(idKey.source(), "ignoring global_shortcuts.'{}'.'{}' (bad chord '{}')", app, id, *text);
                 continue;
               }
-              target[id] = Config::GlobalShortcutChord{
+              target[id] = GlobalShortcutChord{
                   .modifiers = bind.modifiers, .useMod = bind.useMod, .keysym = bind.keysym
               };
             }

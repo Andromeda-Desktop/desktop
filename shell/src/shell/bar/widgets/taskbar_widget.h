@@ -1,19 +1,19 @@
 #pragma once
 
+#include "app_catalog/desktop_entry.h"
 #include "compositors/compositor_platform.h"
+#include "compositors/window_state.h"
+#include "core/signal.h"
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_area.h"
 #include "shell/bar/widget.h"
-#include "shell/dock/clock_icon.h"
-#include "shell/dock/drag_hold.h"
-#include "system/desktop_entry.h"
+#include "shell/clock_icon.h"
+#include "shell/drag_hold.h"
 #include "system/icon_resolver.h"
-#include "system/window_state.h"
 #include "ui/controls/context_menu.h"
 #include "ui/palette.h"
 #include "ui/popup_parent.h"
-#include "ui/signal.h"
 #include "ui/style.h"
 
 #include <chrono>
@@ -167,7 +167,8 @@ public:
   // Steps through whatever this taskbar shows: workspace groups when grouping, else tasks.
   void cycleAdjacent(int direction);
   // Width the flat strip may take on a horizontal bar before the rest of the bar overlaps; infinity is unbounded.
-  void setStripRoom(float room);
+  // True when it changed: lay the widget out.
+  [[nodiscard]] bool setStripRoom(float room);
   void setAppMenu(std::unique_ptr<WindowMenuWidget> menu);
   [[nodiscard]] bool toggleAppMenu();
   [[nodiscard]] float minMenuRoom() const;
@@ -449,7 +450,7 @@ private:
   std::uint64_t m_taskVersion = 0;
   // Non-owning; cleared before task-strip children are destroyed.
   std::vector<TaskTile> m_taskTiles;
-  std::vector<shell::dock::ClockHands> m_clocks; // non-owning, cleared with m_taskTiles
+  std::vector<shell::ClockHands> m_clocks; // non-owning, cleared with m_taskTiles
   std::unique_ptr<WindowMenuWidget> m_appMenu;
   Node* m_menuTile = nullptr;
   float m_menuTileWidth = 0.0F;
@@ -494,7 +495,7 @@ private:
   TouchHold m_touchHold;
   Timer m_previewOpenTimer;
   Timer m_previewCloseTimer;
-  shell::dock::DragHold m_dragHold;
+  shell::DragHold m_dragHold;
   std::vector<zwlr_foreign_toplevel_handle_v1*> m_contextMenuHandles;
   zwlr_foreign_toplevel_handle_v1* m_contextMenuPrimaryHandle = nullptr;
   // Exact-identity ext-foreign-toplevel tasks close through ToplevelInfo rather

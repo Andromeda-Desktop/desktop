@@ -5,13 +5,13 @@
 #include "core/log.h"
 #include "i18n/i18n.h"
 #include "launcher/launcher_provider.h"
-#include "shell/panel/panel_manager.h"
-#include "system/app_identity.h"
+#include "app_catalog/app_identity.h"
 #include "system/default_apps.h"
 #include "system/desktop_entry_launch.h"
 #include "system/launch_files.h"
 #include "util/fuzzy_match.h"
 #include "util/string_utils.h"
+#include "wayland/surface.h"
 
 #include <algorithm>
 #include <cctype>
@@ -245,22 +245,8 @@ namespace {
 
 } // namespace
 
-AppProvider::AppProvider(ConfigService* config, CompositorPlatform* platform)
-    : m_config(config), m_platform(platform) {}
-
-std::string AppProvider::actionResultId(std::string_view desktopEntryPath, std::string_view desktopActionId) {
-  constexpr std::string_view prefix = "desktop-action:";
-  const std::string pathLength = std::to_string(desktopEntryPath.size());
-  std::string result;
-  result.reserve(prefix.size() + pathLength.size() + 2 + desktopEntryPath.size() + desktopActionId.size());
-  result.append(prefix);
-  result.append(pathLength);
-  result.push_back(':');
-  result.append(desktopEntryPath);
-  result.push_back(':');
-  result.append(desktopActionId);
-  return result;
-}
+AppProvider::AppProvider(ConfigService* config, CompositorPlatform* platform, SurfaceContext surface)
+    : m_config(config), m_platform(platform), m_surface(std::move(surface)) {}
 
 void AppProvider::initialize() { refreshEntriesIfNeeded(); }
 
@@ -445,7 +431,7 @@ void AppProvider::launchEntry(const DesktopEntry& entry, const DesktopAction* ch
   wl_surface* launchSurface = nullptr;
   wl_output* launchOutput = nullptr;
   if (m_platform != nullptr) {
-    if (auto context = PanelManager::instance().popupParentContextForPanel("launcher"); context.has_value()) {
+    if (auto context = m_surface(); context.has_value()) {
       launchSurface = WaylandSurface::wlOf(context->surface);
       launchOutput = m_platform->wayland().wlOutput(context->output);
     }

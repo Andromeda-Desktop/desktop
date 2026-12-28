@@ -1,4 +1,4 @@
-#include "config/config_types.h"
+#include "bar/bar_settings.h"
 
 #include <print>
 #include <set>

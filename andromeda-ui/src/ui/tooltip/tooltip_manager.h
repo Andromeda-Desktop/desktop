@@ -1,11 +1,11 @@
 #pragma once
 
+#include "core/signal.h"
 #include "core/timer_manager.h"
 #include "platform/output_id.h"
 #include "render/animation/animation_manager.h"
+#include "render/scene/tooltip_content.h"
 #include "ui/popup_chrome.h"
-#include "ui/tooltip_content.h"
-#include "ui/signal.h"
 
 #include <functional>
 #include <memory>
@@ -36,6 +36,9 @@ public:
   // origin: the window geometry origin in scene coordinates (a shadow margin), subtracted from anchors.
   void onHoverChange(InputArea* area, Surface* parent, OutputId output, float originX = 0.0F, float originY = 0.0F);
   void onBarHoverChange(InputArea* area, Surface* parent, OutputId output);
+  // The content of `root` scrolled, moved or became another item: dismisses the tooltip of an area inside it. `rearm`
+  // starts the delay again for the area still hovered.
+  void onContentMoved(const Node* root, bool rearm);
   void syncAnchor(InputArea* area);
 
   void suppressBarTooltipsForPanel(std::string_view panelId);

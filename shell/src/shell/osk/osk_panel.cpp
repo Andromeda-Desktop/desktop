@@ -3,6 +3,7 @@
 #include "calculator/evaluation_locale.h"
 #include "compositors/shell_wayland_connection.h"
 #include "compositors/virtual_keyboard_service.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -14,6 +15,7 @@
 #include "render/render_context.h"
 #include "shell/chrome_motion.h"
 #include "shell/osk/osk_overlay.h"
+#include "shell/osk/osk_settings.h"
 #include "ui/palette.h"
 
 #include <algorithm>
@@ -103,7 +105,7 @@ void OskPanel::initialize(
 }
 
 void OskPanel::applyConfig() {
-  const OnScreenKeyboardConfig& config = m_config->config().onScreenKeyboard;
+  const OnScreenKeyboardConfig& config = onScreenKeyboardSettings(m_config->config());
   m_model.setBoard(oskDesignFromName(config.design), oskLookFromName(config.look), OskPlace::App);
   // Off follows no text input.
   m_wayland->setTextInputTaps(config.enabled ? tapsFor(config.open) : 0);
@@ -134,7 +136,7 @@ void OskPanel::refreshLayouts() {
 
 bool OskPanel::setOpen(bool open) {
   if (m_wayland == nullptr
-      || (open && (!m_config->config().onScreenKeyboard.enabled || !m_virtualKeyboard->isAvailable()))) {
+      || (open && (!onScreenKeyboardSettings(m_config->config()).enabled || !m_virtualKeyboard->isAvailable()))) {
     return false;
   }
   if (m_open == open) {
@@ -184,7 +186,9 @@ void OskPanel::setPrivate(bool secret) {
 }
 
 void OskPanel::onTextFieldTapped() {
-  if (m_config != nullptr && m_config->config().onScreenKeyboard.open != OnScreenKeyboardOpen::Never && !m_open) {
+  if (m_config != nullptr
+      && onScreenKeyboardSettings(m_config->config()).open != OnScreenKeyboardOpen::Never
+      && !m_open) {
     m_openedByTap = setOpen(true);
   }
 }
@@ -210,7 +214,7 @@ OskPanel::Geometry OskPanel::geometry(wl_output* output) const {
   const float w = info != nullptr && info->logicalWidth > 0 ? static_cast<float>(info->logicalWidth) : 1280.0F;
   const float h = info != nullptr && info->logicalHeight > 0 ? static_cast<float>(info->logicalHeight) : 800.0F;
   const OskBoard& board = m_model.board();
-  const float ui = m_config->config().accessibility.uiScale;
+  const float ui = accessibilitySettings(m_config->config()).uiScale;
   const float scale = std::max(0.1F, std::min({ui, (w - 2.0F * kEdge) / board.room, h * kMaxShare / board.h}));
   return {
       .scale = scale,
@@ -482,7 +486,7 @@ void OskPanel::onConfigReload() {
   }
   const OskDesign before = m_model.design();
   applyConfig();
-  if (!m_config->config().onScreenKeyboard.enabled) {
+  if (!onScreenKeyboardSettings(m_config->config()).enabled) {
     (void)setOpen(false);
   } else if (m_open && before != m_model.design()) {
     // Another design is another kind of surface.

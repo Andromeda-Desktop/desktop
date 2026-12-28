@@ -1,8 +1,8 @@
 #pragma once
 
 #include "countdown/countdown.h"
+#include "lock_notice/lock_timers.h"
 #include "shell/auth/auth_layout.h"
-#include "shell/lockscreen/lock_timers.h"
 
 #include <chrono>
 #include <cstddef>

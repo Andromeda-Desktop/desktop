@@ -1,9 +1,9 @@
 #pragma once
 
+#include "app_catalog/desktop_entry.h"
 #include "core/timer_manager.h"
 #include "dbus/andromeda/store_service.h"
 #include "launcher/launcher_provider.h"
-#include "system/desktop_entry.h"
 
 #include <functional>
 #include <memory>

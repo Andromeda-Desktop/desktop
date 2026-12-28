@@ -5,7 +5,7 @@
 #include "pipewire/pipewire_service.h"
 #include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
-#include "shell/stats/game_tools.h"
+#include "system/game_tools.h"
 #include "system/system_monitor_service.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"

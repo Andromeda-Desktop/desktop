@@ -4,7 +4,7 @@
 
 #include <cstdlib>
 
-namespace noctalia::launcher {
+namespace andromeda::launcher {
 
   DmenuSocketPathResult resolveDmenuSocketPath(bool client) {
     const std::string runtime = xdg::runtimeDir();
@@ -24,4 +24,4 @@ namespace noctalia::launcher {
     };
   }
 
-} // namespace noctalia::launcher
+} // namespace andromeda::launcher

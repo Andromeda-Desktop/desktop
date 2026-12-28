@@ -5,7 +5,6 @@
 #include "i18n/i18n.h"
 #include "launcher/web_links.h"
 #include "net/url_open.h"
-#include "shell/panel/panel_manager.h"
 
 std::string WebSearchProvider::displayName() const { return i18n::tr("launcher.providers.web.title"); }
 
@@ -28,7 +27,7 @@ bool WebSearchProvider::search(const std::string& query, const std::string& acti
   if (!activationToken.empty() || m_platform == nullptr || !m_platform->hasXdgActivation()) {
     return net::openInBrowser(url, activationToken);
   }
-  PanelManager::instance().requestActivationToken("launcher", [url = std::move(url)](const std::string& token) {
+  m_activationToken([url = std::move(url)](const std::string& token) {
     (void)net::openInBrowser(url, token);
   });
   return true;

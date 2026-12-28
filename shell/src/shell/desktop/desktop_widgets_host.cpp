@@ -1,6 +1,7 @@
-#include "shell/desktop/desktop_widgets_host.h"
 #include "core/input/cursor_shape.h"
+#include "shell/desktop/desktop_widgets_host.h"
 
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/log.h"
 #include "net/uri.h"
@@ -8,22 +9,24 @@
 #include "render/render_context.h"
 #include "render/render_target.h"
 #include "render/scene/node.h"
-#include "scripting/plugin_id.h"
 #include "shell/desktop/cards/photo_card.h"
 #include "shell/desktop/cards/widget_card.h"
-#include "shell/desktop/desktop_widget_layout.h"
 #include "shell/desktop/glass_clock_widget.h"
-#include "shell/desktop/widget_transform.h"
-#include "shell/wallpaper/wallpaper.h"
-#include "shell/wallpaper/wallpaper_depth.h"
-#include "shell/wallpaper/wallpaper_geometry.h"
+#include "wallpaper/shown_wallpaper.h"
+#include "wallpaper/wallpaper_geometry.h"
 #include "time/time_format.h"
 #include "ui/builders.h"
 #include "ui/style.h"
+#include "util/plugin_id.h"
+#include "wallpaper/wallpaper_choices.h"
+#include "wallpaper/wallpaper_depth.h"
+#include "wallpaper/wallpaper_settings.h"
 #include "wayland/drag_and_drop.h"
 #include "wayland/layer_surface.h"
 #include "wayland/wayland_connection.h"
 #include "wayland/wayland_seat.h"
+#include "widgets/desktop_widget_layout.h"
+#include "widgets/widget_transform.h"
 
 #include <algorithm>
 #include <cmath>
@@ -179,7 +182,7 @@ TextureCoverage DesktopWidgetsHost::wallpaperMaskCoverage(const std::string& out
   if (output == nullptr) {
     return {};
   }
-  return wallpaperTextureCoverage(m_wayland->outputs(), output->name, m_config->config().wallpaper.fillMode);
+  return wallpaperTextureCoverage(m_wayland->outputs(), output->name, wallpaperSettings(m_config->config()).fillMode);
 }
 
 void DesktopWidgetsHost::refreshWallpaperMasks() {
@@ -616,7 +619,7 @@ void DesktopWidgetsHost::createInstance(const desktop_widgets::PlacedWidget& pla
     return;
   }
 
-  const float baseUiScale = m_config != nullptr ? m_config->config().accessibility.uiScale : 1.0F;
+  const float baseUiScale = m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F;
   const float contentScale = desktop_widgets::widgetContentScale(baseUiScale);
   auto widget = m_factory->createCard(placed.widget.type, placed.widget.settings, contentScale, placed.size);
   const bool card = widget != nullptr;
@@ -829,12 +832,13 @@ void DesktopWidgetsHost::updateWallpaperMask(DesktopWidgetInstance& instance) {
   if (maskIt == m_wallpaperMasks.end()
       || !maskIt->second.validated
       || output == nullptr
-      || m_config->getWallpaperPath(instance.placed.screen) != maskIt->second.descriptor.wallpaperPath) {
+      || wallpaperChoices(*m_config).getWallpaperPath(instance.placed.screen)
+          != maskIt->second.descriptor.wallpaperPath) {
     instance.surface->setWallpaperMask(std::nullopt);
     return;
   }
 
-  const auto fillMode = m_config->config().wallpaper.fillMode;
+  const auto fillMode = wallpaperSettings(m_config->config()).fillMode;
   maskIt->second.mask.setCoverage(wallpaperTextureCoverage(m_wayland->outputs(), output->name, fillMode));
   const TextureHandle texture = maskIt->second.mask.texture();
   if (!texture.valid() || texture.width <= 0 || texture.height <= 0) {
@@ -884,7 +888,7 @@ void DesktopWidgetsHost::prepareFrame(DesktopWidgetInstance& instance, bool need
     }
   }
 
-  const float baseUiScale = m_config != nullptr ? m_config->config().accessibility.uiScale : 1.0F;
+  const float baseUiScale = m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F;
   instance.widget->setContentScale(desktop_widgets::widgetContentScale(baseUiScale));
   if (instance.card) {
     instance.widget->setBox(instance.placed.box.width, instance.placed.box.height);

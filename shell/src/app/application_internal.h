@@ -4,6 +4,8 @@
 // (application.cpp, application_services.cpp, application_ui.cpp, ...).
 // Not part of any public API — include only from src/app/application_*.cpp.
 
+#include "bar/bar_settings.h"
+#include "bar/bar_widget_config.h"
 #include "config/config_types.h"
 #include "dbus/power/power_profiles_service.h"
 #include "i18n/i18n.h"
@@ -22,8 +24,9 @@ void trimAllocator();
 constexpr bool kLockKeysEnabled = true;
 
 inline bool widgetIsLockKeys(std::string_view widgetName, const Config& config) {
-  auto it = config.widgets.find(std::string(widgetName));
-  if (it == config.widgets.end()) {
+  const auto& widgets = config.features.get<BarWidgets>().byName;
+  auto it = widgets.find(std::string(widgetName));
+  if (it == widgets.end()) {
     return widgetName == "lock_keys";
   }
   return it->second.type == "lock_keys";
@@ -43,7 +46,7 @@ inline bool barMayRender(const BarConfig& bar) {
 }
 
 inline bool configHasLockKeysWidget(const Config& config) {
-  return std::ranges::any_of(config.bars, [&config](const BarConfig& bar) {
+  return std::ranges::any_of(bars(config), [&config](const BarConfig& bar) {
     return barMayRender(bar)
         && (widgetListHasLockKeys(bar.startWidgets, config)
             || widgetListHasLockKeys(bar.centerWidgets, config)

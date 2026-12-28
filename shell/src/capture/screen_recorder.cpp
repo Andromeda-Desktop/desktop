@@ -1,7 +1,7 @@
 #include "capture/screen_recorder.h"
 
 #include "capture/gstreamer_api.h"
-#include "capture/recording_folder.h"
+#include "system/recording_folder.h"
 #include "compositors/compositor_platform.h"
 #include "core/deferred_call.h"
 #include "core/log.h"

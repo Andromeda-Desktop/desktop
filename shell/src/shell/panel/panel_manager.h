@@ -1,4 +1,5 @@
 #pragma once
+#include "bar/bar_settings.h"
 #include "core/latest_request.h"
 #include "config/config_types.h"
 #include "design_tokens.h"
@@ -9,6 +10,7 @@
 #include "shell/panel/attached_panel_context.h"
 #include "shell/panel/panel_click_shield.h"
 #include "shell/panel/panel_lifecycle.h"
+#include "shell/panel/panel_slot.h"
 #include "shell/panel/persistent_panel_host.h"
 #include "ui/dialogs/layer_popup_host.h"
 #include "wayland/dsk_surface_client.h"
@@ -51,6 +53,9 @@ struct wl_callback;
 
 // Which point of the panel's width anchorX names: its centre, or its trailing edge (a sheet under the bar's end island).
 enum class PanelAnchorAlign : std::uint8_t { Center, End };
+
+// Which host a panel lives in: the one sheet slot, or a surface of its own (PersistentPanelHost).
+enum class PanelHosting : std::uint8_t { Sheet, Persistent };
 
 struct PanelOpenRequest {
   wl_output* output = nullptr;
@@ -358,7 +363,15 @@ public:
   // Called when an auto-hide bar finishes revealing for an attached panel open.
   void onAttachedBarRevealSettled(wl_output* output, std::string_view barName);
 
+  // The panel is built at its first open or prewarm. `hosting` says what Panel::isPersistent() would.
+  void registerPanel(
+      const std::string& id, PanelSlot<Panel>::Factory factory, PanelHosting hosting = PanelHosting::Sheet
+  );
   void registerPanel(const std::string& id, std::unique_ptr<Panel> content);
+  // Teardown began: no panel is built from now on.
+  void stopBuildingPanels();
+  // Each registered panel id and whether it is built, sorted by id.
+  [[nodiscard]] std::vector<std::pair<std::string, bool>> panelsBuilt() const;
   // Requests for `from` open `to` with `context` instead (the clipboard panel became a launcher mode).
   void setPanelAlias(std::string from, std::string to, std::string context);
   // Drops a previously registered panel, closing it first if it is open. Used to
@@ -725,7 +738,9 @@ private:
   std::uint32_t m_lastSheetId = 0;
   InputDispatcher m_inputDispatcher;
 
-  std::unordered_map<std::string, std::unique_ptr<Panel>> m_panels;
+  std::unordered_map<std::string, PanelSlot<Panel>> m_panels;
+  // The sheet panel behind `id`, built now if it was not; null when there is none.
+  [[nodiscard]] Panel* getOrBuildPanel(const std::string& id);
   // Active panel unregistered while its surface was initializing; destroyed once the open finishes.
   std::unique_ptr<Panel> m_retiredActivePanel;
   std::unordered_map<std::string, std::pair<std::string, std::string>> m_panelAliases;

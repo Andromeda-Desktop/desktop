@@ -1,4 +1,7 @@
+#include "core/animation_loop.h"
 #include "overview/overview_internal.h"
+#include "scene/animation_settings.h"
+#include "scene/appearance_settings.h"
 #include "server/dsk_surface.h"
 #include <cstdlib>
 
@@ -21,7 +24,7 @@ namespace andromeda {
 
 
   Overview::Overview(Server& server) : m_server(&server) {
-    m_server->registerAnimatable(this);
+    m_server->animationLoop().add(*this);
     // An icon that finished loading joins the capsules on the next chrome layout.
     m_iconListener = server.appIcons().subscribe([this] {
       if (!m_active) {
@@ -37,7 +40,7 @@ namespace andromeda {
 
   Overview::~Overview() {
     m_server->appIcons().unsubscribe(m_iconListener);
-    m_server->unregisterAnimatable(this);
+    m_server->animationLoop().remove(*this);
     m_zoomAnim.snap(0.0);
     teardown();
     if (m_edgeTimer != nullptr) {
@@ -83,10 +86,10 @@ namespace andromeda {
     input.width = state.outputBox.width;
     input.height = state.outputBox.height;
     input.usable = localRect(state.usableBox, state.outputBox);
-    input.ui = config().appearance.uiScale;
+    input.ui = appearanceSettings().uiScale;
     // Strip rows leave 220 px for names, the filter and the neighbour peeks; `overview.zoom` caps the share.
     const double fill = input.height > 0 ? (input.height - 220.0) / input.height : 0.0;
-    input.stripScale = std::clamp(fill, 0.1, std::clamp(config().overview.zoom, 0.1, 0.75));
+    input.stripScale = std::clamp(fill, 0.1, std::clamp(overviewSettings().zoom, 0.1, 0.75));
     const WorkspaceGroup* group = state.output->workspaceGroup();
     input.horizontal = group != nullptr && group->workspaceAxis() == WorkspaceAxis::Horizontal;
     input.workspaces.resize(state.workspaceBackgrounds.size());
@@ -212,7 +215,7 @@ namespace andromeda {
     wlr_scene_node_set_position(&card.tree->node, card.box.x, card.box.y);
     wlr_scene_tree_set_clip(card.tree, card.clip.has_value() ? &*card.clip : nullptr);
     layoutCardShadow(card, card.inDeck ? 0.0F : desktopChromeAlpha() * card.opacity);
-    const float cardOpacity = (&card == dragCard() ? config().appearance.dragOpacity : 1.0F) * card.opacity;
+    const float cardOpacity = (&card == dragCard() ? appearanceSettings().dragOpacity : 1.0F) * card.opacity;
     const float presentedOpacity = view->presentedOpacity() * cardOpacity;
 
     const int borderWidth = view->decorationBorderWidth();
@@ -264,7 +267,7 @@ namespace andromeda {
       focus.box.x -= inset;
       focus.box.y -= inset + titleHeight;
       applyBorderGeometry(card.focusRing, focus, kRingWidth, 0);
-      const std::array<float, 4> ring = tint(config().colors.accentPrimary, presentedOpacity);
+      const std::array<float, 4> ring = tint(colorSettings().accentPrimary, presentedOpacity);
       wlr_scene_border_set_colors(card.focusRing, ring.data(), ring.data());
     }
     layoutCardChrome(card, world, decorated ? total : 0, z, presentedOpacity);
@@ -515,7 +518,7 @@ namespace andromeda {
       state.backgroundBlur->setAlpha(static_cast<float>(std::clamp(m_progress, 0.0, 1.0)));
       state.backgroundBlur->update(
           m_server->overviewBlurTree(), nullptr, outputBox, outputBox, corner_radii_none(), nullptr,
-          {.enabled = true, .optimized = config().appearance.blur.optimized, .always = true}
+          {.enabled = true, .optimized = appearanceSettings().blur.optimized, .always = true}
       );
     } else if (state.backgroundBlur.has_value()) {
       state.backgroundBlur->hide();
@@ -523,12 +526,12 @@ namespace andromeda {
 
     wlr_scene_node_set_position(&state.backgroundTint->node, outputBox.x, outputBox.y);
     wlr_scene_rect_set_size(state.backgroundTint, outputBox.width, outputBox.height);
-    const std::array<float, 4> backgroundTint = tint(config().colors.overview.backgroundTint, m_progress);
+    const std::array<float, 4> backgroundTint = tint(colorSettings().overview.backgroundTint, m_progress);
     // The background blur draws the tint in its own pass, the same result as the rect over it without a second
     // full-output blend. While it fades in from its sharp source, that holds as long as no bottom layer shows above it.
     const bool tintable = state.backgroundBlur.has_value() && state.backgroundBlur->active() && backgroundTint[3] > 0.001F;
     const bool fadeTint = tintable
-        && config().appearance.blur.optimized
+        && appearanceSettings().blur.optimized
         && (!m_server->shellLayerTree(ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM)->node.enabled
             || (countBuffers(state.output->layerTree(ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM)) == 0
                 && countBuffers(state.output->desktopCoverTree()) == 0));
@@ -592,7 +595,7 @@ namespace andromeda {
     const ov::Placement& placement = state.placement;
     const double p = m_progress;
     // Reduced motion (rulebook 7.8) moves nothing: workspace cards change place halfway, while the windows are faded out.
-    const bool reduceMotion = config().appearance.reduceMotion;
+    const bool reduceMotion = appearanceSettings().reduceMotion;
     const double travel = reduceMotion ? (p < 0.5 ? 0.0 : 1.0) : p;
     const ov::Rect output{0.0, 0.0, in.width, in.height};
     // Every piece goes straight from its desktop rect to its slot on the whole spring, overshoot included. Below 0
@@ -690,7 +693,7 @@ namespace andromeda {
       state.mainFit = {1.0 + (fit.s - 1.0) * zoom, outputBox.x + fit.ox * zoom, outputBox.y + fit.oy * zoom};
     }
 
-    const auto& workspaceFill = config().colors.overview.workspaceBackground;
+    const auto& workspaceFill = colorSettings().overview.workspaceBackground;
     // Thumbs appear in their slots with the windows of other desktops; the shown workspace grows with the zoom.
     const std::array<float, 4> backgroundColor = tint(workspaceFill, m_progress);
     const std::array<float, 4> thumbColor = tint(workspaceFill, thumbAlpha);
@@ -730,7 +733,7 @@ namespace andromeda {
       // The frame's wallpaper fills the frame: a Scrolling strip's mainFit is smaller than the frame's own scale.
       const double frameScale = static_cast<double>(box.width) / std::max(1, state.outputBox.width);
       layoutMirrored(state, state.frame, box, frameScale, radius, backgroundColor, 1.0F, true);
-      const bool light = config().appearance.scheme == ColorScheme::Light;
+      const bool light = appearanceSettings().scheme == ColorScheme::Light;
       const auto& scheme = light ? Tokens::schemeLight : Tokens::schemeDark;
       const auto color = [](std::uint32_t value) {
         const auto channel = [value](int shift) { return static_cast<float>((value >> shift) & 0xFFU) / 255.0F; };
@@ -961,7 +964,7 @@ namespace andromeda {
         within = holder.box;
       }
       const char* appId = card.view->appId();
-      const int iconPx = rasterPixels(ov::titleIconSize(config().appearance.uiScale), rasterScale(state.output->wlr()));
+      const int iconPx = rasterPixels(ov::titleIconSize(appearanceSettings().uiScale), rasterScale(state.output->wlr()));
       m_chromeWindows.push_back({
           .key = card.view,
           .title = title != nullptr ? std::string_view(title) : std::string_view(),
@@ -1021,13 +1024,13 @@ namespace andromeda {
         .output = state.outputBox,
         .usable = state.usableBox,
         .scale = rasterScale(state.output->wlr()),
-        .ui = config().appearance.uiScale,
+        .ui = appearanceSettings().uiScale,
         .placement = &state.placement,
         .plusCard = state.plusCard,
         .current = current,
         .workspaces = m_chromeWorkspaces,
         .windows = m_chromeWindows,
-        .titlesAlways = config().overview.titles == OverviewTitles::Always,
+        .titlesAlways = overviewSettings().titles == OverviewTitles::Always,
         .filter = m_filter,
         .noMatch = !m_filter.empty() && std::ranges::none_of(state.cards, [&](const auto& card) {
           return card->view != nullptr && card->workspaceIndex == current && cardMatches(*card);
@@ -1071,11 +1074,11 @@ namespace andromeda {
   }
 
   bool Overview::tickedRecently() const {
-    return m_lastTickMsec > 0.0 && static_cast<double>(m_server->animationClockMsec()) - m_lastTickMsec < 34.0;
+    return m_lastTickMsec > 0.0 && static_cast<double>(m_server->animationLoop().clockMsec()) - m_lastTickMsec < 34.0;
   }
 
   void Overview::drive(AnimatedValue& value, double to, const Tokens::Spring& spring) {
-    const auto& animation = config().animation;
+    const auto& animation = animationSettings();
     if (!animation.enabled || !animation.overview.enabled) {
       value.snap(to);
     } else {
@@ -1106,8 +1109,8 @@ namespace andromeda {
     if (leaving(key)) {
       return target;
     }
-    const auto& animation = config().animation;
-    const bool reduced = config().appearance.reduceMotion;
+    const auto& animation = animationSettings();
+    const bool reduced = appearanceSettings().reduceMotion;
     const auto jumpFrom = [&target](const ov::Rect& last) {
       return std::array<double, 4>{last.x - target.x, last.y - target.y, last.w - target.w, last.h - target.h};
     };
@@ -1265,7 +1268,7 @@ namespace andromeda {
   }
 
   std::array<float, 4> Overview::cardBorderColor(const Card& card, const View* liveTarget) const {
-    const auto& border = card.view != nullptr ? card.view->borderColors() : config().colors.border;
+    const auto& border = card.view != nullptr ? card.view->borderColors() : colorSettings().border;
     const Workspace* workspace = card.view != nullptr ? card.view->workspace() : nullptr;
     if (workspace == nullptr || workspace->focusedView() != card.view || &card == dragCard()) {
       return border.unfocused;
@@ -1368,7 +1371,7 @@ namespace andromeda {
     m_zoomAnim.snap(0.0);
     m_appearOpacity.snap(0.0);
     m_filterOpacity.snap(0.0);
-    m_appearScale.snap(config().appearance.reduceMotion ? 1.0 : kAppearScaleIn);
+    m_appearScale.snap(appearanceSettings().reduceMotion ? 1.0 : kAppearScaleIn);
     m_pendingFocus = nullptr;
     m_pointerOutput = m_server->outputFromWlr(m_server->preferredOutput());
     m_server->notifyOverviewChanged();
@@ -1418,7 +1421,7 @@ namespace andromeda {
     wlr_scene_node_set_enabled(&m_tree->node, true);
     // Bottom-layer surfaces are mirrored into every row, so the real ones step aside the way windows do. The
     // background layer stays: it is the blur source and what shows around the filmstrip.
-    if (config().overview.workspaceWallpaper) {
+    if (overviewSettings().workspaceWallpaper) {
       wlr_scene_node_set_enabled(&m_server->shellLayerTree(ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM)->node, false);
       wlr_scene_node_set_enabled(&m_server->desktopCoverTree()->node, false);
     }
@@ -1449,6 +1452,7 @@ namespace andromeda {
   void Overview::open() {
     ANDROMEDA_ZONE("Overview::open");
     m_server->dismissSnapChrome();
+    m_server->appIcons().refreshTheme();
     if (m_active) {
       if (ScratchpadManager* scratchpad = m_server->scratchpadManager()) {
         scratchpad->hideAll();
@@ -1560,7 +1564,7 @@ namespace andromeda {
     m_closing = closing;
     m_server->notifyOverviewChanged();
     m_targetProgress = target;
-    const auto& animation = config().animation;
+    const auto& animation = animationSettings();
     const auto& overview = animation.overview;
     if (!animation.enabled || !overview.enabled) {
       m_zoomAnim.snap(target);
@@ -1575,7 +1579,7 @@ namespace andromeda {
     // Rulebook 7.2: a gesture release settles on `page` with the fingers' speed; any other start opens on `open` or
     // closes on `close` from the speed the zoom already has, so a reversed toggle turns the same motion around (7.1.5).
     // Reduced motion fades, and a release settles on `close` without the fingers' speed (7.8).
-    const bool reduced = config().appearance.reduceMotion;
+    const bool reduced = appearanceSettings().reduceMotion;
     const Tokens::Spring& spring = release.has_value()
         ? (reduced ? Tokens::springClose : Tokens::springPage)
         : (closing ? (reduced ? Tokens::springFadeOut : Tokens::springClose)
@@ -1616,7 +1620,7 @@ namespace andromeda {
     }
     // Content follows the shape in, and leaves on the same frame as the close (rulebook 7.4).
     drive(m_appearOpacity, opacity, shown ? Tokens::springFade : Tokens::springFadeOut);
-    if (!config().appearance.reduceMotion) {
+    if (!appearanceSettings().reduceMotion) {
       drive(m_appearScale, shown ? 1.0 : kAppearScaleOut, shown ? Tokens::springZoom : Tokens::springClose);
     }
     if (startMsec > 0.0) {
@@ -1671,14 +1675,14 @@ namespace andromeda {
       }
       state.rowJump = {.from = state.rowScroll.current(), .to = target};
     }
-    const auto& animation = config().animation;
+    const auto& animation = animationSettings();
     const auto& overview = animation.overview;
     if (!animation.enabled || !overview.enabled) {
       state.rowScroll.snap(target);
       applyProgress();
       return;
     }
-    if (config().appearance.reduceMotion) {
+    if (appearanceSettings().reduceMotion) {
       // Reduced motion (rulebook 7.8): a gesture release or cancel settles on `close` without the fingers' speed; any
       // other move jumps the row, and what it moved crossfades from its old place.
       if (release.has_value()) {

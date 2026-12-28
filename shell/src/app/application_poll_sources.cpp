@@ -1,5 +1,7 @@
 #include "application.h"
 #include "application_internal.h"
+#include "app/modules/notes_module.h"
+#include "app/modules/polkit_module.h"
 #include "a11y/atspi_poll_source.h"
 #include "capture/screen_recorder.h"
 #include "compositors/andromeda/andromeda_audio_provider.h"
@@ -44,8 +46,8 @@ std::vector<PollSource*> Application::currentPollSources() {
   if (m_filesProvider != nullptr) {
     sources.push_back(m_filesProvider);
   }
-  if (m_shelf != nullptr) {
-    sources.push_back(&m_shelf->indexPollSource());
+  if (m_shelfPanel != nullptr) {
+    sources.push_back(&m_shelfPanel->indexPollSource());
   }
   sources.push_back(&m_poll.iconTheme);
   sources.push_back(&m_poll.clipboard);
@@ -70,8 +72,8 @@ std::vector<PollSource*> Application::currentPollSources() {
   if (m_wirePlumberMixer != nullptr) {
     sources.push_back(m_wirePlumberMixer.get());
   }
-  if (m_poll.polkit != nullptr) {
-    sources.push_back(m_poll.polkit.get());
+  if (m_polkitModule->pollSource() != nullptr) {
+    sources.push_back(m_polkitModule->pollSource());
   }
   if (m_poll.memoryPressure != nullptr) {
     sources.push_back(m_poll.memoryPressure.get());
@@ -85,7 +87,7 @@ std::vector<PollSource*> Application::currentPollSources() {
   sources.push_back(&m_poll.weather);
   sources.push_back(&m_poll.calendar);
   sources.push_back(&m_poll.calendarReminder);
-  sources.push_back(&m_noteReminders);
+  sources.push_back(&m_notesModule->reminders());
   sources.push_back(&m_thumbnailService);
   sources.push_back(&m_asyncTextureCache);
   sources.push_back(&m_sharedTextureCache);

@@ -1,11 +1,11 @@
 #include "shell/hot_corners/hot_corners.h"
 
-#include "app/application.h"
 #include "compositors/compositor_detect.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "core/deferred_call.h"
 #include "render/scene/input_area.h"
+#include "shell/hot_corners/hot_corners_settings.h"
 #include "ui/builders.h"
 #include "compositors/settings_control.h"
 #include "compositors/shell_wayland_connection.h"
@@ -42,7 +42,7 @@ namespace {
   }
 } // namespace
 
-HotCorners::HotCorners(Application* app) : m_app(app) {}
+HotCorners::HotCorners(Hooks hooks) : m_hooks(std::move(hooks)) {}
 
 HotCorners::~HotCorners() { destroySurfaces(); }
 
@@ -51,7 +51,7 @@ void HotCorners::initialize(ShellWaylandConnection& wayland, ConfigService* conf
   m_config = config;
   m_renderContext = renderContext;
   const auto [name, version] = wayland.desktopSettingsGlobal();
-  if (compositors::isAndromeda() && name != 0 && config != nullptr && config->config().hotCorners.enabled) {
+  if (compositors::isAndromeda() && name != 0 && config != nullptr && hotCornersSettings(config->config()).enabled) {
     m_migration = std::make_unique<SettingsControl>(wayland.registry(), name, version, [this]() {
       if (m_migration != nullptr && m_migration->ready() && !std::exchange(m_migrated, true)) {
         migrateToCompositor();
@@ -62,7 +62,7 @@ void HotCorners::initialize(ShellWaylandConnection& wayland, ConfigService* conf
 }
 
 bool HotCorners::active() const {
-  return m_config != nullptr && m_config->config().hotCorners.enabled && !compositors::isAndromeda();
+  return m_config != nullptr && hotCornersSettings(m_config->config()).enabled && !compositors::isAndromeda();
 }
 
 void HotCorners::migrateToCompositor() {
@@ -71,7 +71,7 @@ void HotCorners::migrateToCompositor() {
   }
   const ConfigService::JournalPause pause(*m_config);
   SettingsControl& compositor = *m_migration;
-  const HotCornersConfig& config = m_config->config().hotCorners;
+  const HotCornersConfig& config = hotCornersSettings(m_config->config());
   const std::array<std::pair<std::string_view, const HotCornersConfig::Corner*>, 4> corners{{
       {"top_left", &config.topLeft},
       {"top_right", &config.topRight},
@@ -146,7 +146,7 @@ void HotCorners::ensureSurfaces() {
     auto instance = std::make_unique<OutputInstance>();
     instance->output = out.output;
 
-    const auto& config = m_config->config().hotCorners;
+    const auto& config = hotCornersSettings(m_config->config());
 
     if (config.topLeft.action != "none" && !config.topLeft.action.empty()) {
       buildCorner(instance->topLeft, 0, out.output);
@@ -170,10 +170,10 @@ void HotCorners::destroySurfaces() { m_instances.clear(); }
 void HotCorners::triggerAction(const std::string& action, const std::string& command, wl_output* output) {
   if (action == "command") {
     if (!command.empty()) {
-      m_app->runShellCommand(command);
+      m_hooks.runCommand(command);
     }
   } else if (action != "none" && !action.empty()) {
-    m_app->triggerShellAction(action, output);
+    m_hooks.triggerAction(action, output);
   }
 }
 
@@ -184,7 +184,7 @@ void HotCorners::armCorner(Corner& corner, int position, wl_output* output) {
     return;
   }
 
-  const auto& config = m_config->config().hotCorners;
+  const auto& config = hotCornersSettings(m_config->config());
   std::string action;
   std::string command;
   cornerAction(config, position, action, command);
@@ -210,7 +210,7 @@ void HotCorners::buildCorner(Corner& corner, int position, wl_output* output) {
   // Tracking the bar's layer rather than always Overlay keeps the corners out of
   // the way of fullscreen/gaming surfaces when the bar is only on Top. Transient
   // surfaces opened later (panels, popups, the lock screen) still stack above.
-  const LayerShellLayer layer = m_app->hotCornerLayerForOutput(output);
+  const LayerShellLayer layer = m_hooks.layerForOutput(output);
   constexpr std::int32_t size = kTriggerZoneSize;
 
   std::uint32_t anchor = 0;

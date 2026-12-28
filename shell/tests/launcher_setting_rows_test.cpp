@@ -4,10 +4,12 @@
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/input/key_modifiers.h"
+#include "dock/dock_settings.h"
 #include "i18n/i18n_service.h"
 #include "launcher/command_provider.h"
+#include "launcher/launcher_settings.h"
 #include "launcher/quicklink_provider.h"
-#include "launcher/settings_provider.h"
+#include "shell/settings/settings_provider.h"
 #include "render/core/renderer.h"
 #include "render/gl_shared_context.h"
 #include "render/render_context.h"
@@ -108,8 +110,8 @@ int main() {
         .compositor = {},
         .failed = {},
     }));
-    panel.addProvider(std::make_unique<QuicklinkProvider>(&config));
-    config.addReloadCallback([&panel] { panel.syncUsageOrderingState(); }, "launcher-usage");
+    panel.addProvider(std::make_unique<QuicklinkProvider>(&config, ActivationTokenRequest{}));
+    config.addReloadCallback(kEverySetting, [&panel] { panel.syncUsageOrderingState(); }, "launcher-usage");
 
     RenderTarget target;
     target.createOffscreen(context);
@@ -150,7 +152,7 @@ int main() {
       (void)panel.handleGlobalKey(sym, modifiers, false, false);
       return handled;
     };
-    const auto dock = [&config]() -> const DockConfig& { return config.config().dock; };
+    const auto dock = [&config]() -> const DockSettings& { return dockSettings(config.config()); };
     const auto enter = [&] {
       if (!key(XKB_KEY_Return)) {
         Access::enter(panel);
@@ -236,7 +238,7 @@ int main() {
     refuse = false;
 
     // A nickname: the field asks for it, Enter keeps it, and typing it finds the setting first.
-    const auto nicknames = [&config] { return config.config().shell.launcher.nicknames; };
+    const auto nicknames = [&config] { return launcherSettings(config.config()).nicknames; };
     const auto pick = [&](const std::string& action) {
       TEST_CHECK(key(XKB_KEY_k, KeyMod::Ctrl));
       Access::filter(panel, action);
@@ -321,7 +323,7 @@ int main() {
     Access::select(panel, "entry:dock.position");
     TEST_CHECK(key(XKB_KEY_period, KeyMod::Ctrl));
     turn();
-    TEST_CHECK(config.config().shell.launcher.favorites == std::vector<std::string>{"Settings:entry:dock.position"});
+    TEST_CHECK(launcherSettings(config.config()).favorites == std::vector<std::string>{"Settings:entry:dock.position"});
     Access::type(panel, "");
     TEST_CHECK(key(XKB_KEY_Down) && Access::firstId(panel) == "entry:dock.position" && Access::results(panel) == 3);
     draw("31-pinned");

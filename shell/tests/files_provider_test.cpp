@@ -73,7 +73,7 @@ int main() {
   fs::create_directories(dir);
   setenv("XDG_RUNTIME_DIR", dir.c_str(), 1);
   Daemon daemon(dir / "andromeda-index.sock");
-  FilesProvider files(nullptr, nullptr);
+  FilesProvider files(nullptr, nullptr, [](auto done) { done({}); });
   int changes = 0;
   files.setResultsChangedCallback([&] { ++changes; });
 
@@ -91,6 +91,26 @@ int main() {
     }
     TEST_CHECK(done());
   };
+
+  // The first letters get the daemon ready, once and without a sign of it; the query behind them gets its own answer.
+  (void)files.query("");
+  (void)files.query("~/b");
+  TEST_CHECK(daemon.requests.empty() && daemon.clients() == 0);
+  for (const char* text : {"b", "bu"}) {
+    TEST_CHECK(files.query(text).empty() && !files.isLoading() && files.answeredQuery() == text);
+  }
+  const int typed = changes;
+  (void)files.query("budget");
+  until([&] { return files.answeredQuery() == "budget"; });
+  TEST_CHECK(changes == typed + 1 && files.query("budget").size() == 4);
+  TEST_CHECK((daemon.requests == std::vector<std::string>{"load", "query 8 budget"}));
+  files.reset();
+  (void)files.query("b"); // still ready from the query
+  for (int i = 0; i < 5; ++i) {
+    turn();
+  }
+  TEST_CHECK(daemon.requests.size() == 2);
+  daemon.requests.clear();
 
   (void)files.query("budget");
   until([&] { return files.answeredQuery() == "budget"; });
@@ -126,6 +146,13 @@ int main() {
   TEST_CHECK(files.query("budgets").size() == 4);
   TEST_CHECK(files.previewText(rows[0]).empty());
   until([&] { return files.previewText(rows[0]) == "the budget was late"; });
+
+  // Without a daemon the first letters change nothing.
+  setenv("XDG_RUNTIME_DIR", (dir / "none").c_str(), 1);
+  FilesProvider alone(nullptr, nullptr, [](auto done) { done({}); });
+  int shown = 0;
+  alone.setResultsChangedCallback([&] { ++shown; });
+  TEST_CHECK(alone.query("b").empty() && !alone.isLoading() && alone.answeredQuery() == "b" && shown == 0);
 
   fs::remove_all(dir);
   return 0;

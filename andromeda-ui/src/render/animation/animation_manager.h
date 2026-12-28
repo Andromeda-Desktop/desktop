@@ -69,6 +69,12 @@ public:
       std::function<void()> onComplete = {}, const void* owner = nullptr, float velocity = 0.0F,
       Threshold unit = Unit::Opacity, bool spatial = false
   );
+  // drive() for something that comes (`in`) or goes: moves how much of it is there to 1 or 0, on the spring of its
+  // travel of `travelPx`; with reduced motion on fade or fade_out. MotionService::reveal() turns a value into a look.
+  Id driveReveal(
+      Id id, float from, bool in, const desk::motion::SpringConfig& travel, float travelPx,
+      std::function<void(float)> setter, std::function<void()> onComplete = {}, const void* owner = nullptr
+  );
   // Units per second of a running spring; 0 when `id` is not one.
   [[nodiscard]] float velocity(Id id) const;
   // Spatial motion: a spring. With motion off or reduced it jumps to `to`; the caller crossfades on fade / fade_out.
@@ -98,6 +104,9 @@ public:
   // Steps every animation to frame time `now` by desk::motion::frameStepMs. A time earlier than the last
   // tick counts as the last tick, so surfaces that share this manager never step it twice or backwards.
   void tickAt(std::chrono::steady_clock::time_point now);
+  // Moves springs no tick has reached by one frame, for a frame drawn at `now` that would show them at their start
+  // value: the ones a surface started while it prepared that frame. Their completions and gates wait for the next tick.
+  void stepNew(std::chrono::steady_clock::time_point now);
   [[nodiscard]] bool hasActive() const;
 
 private:

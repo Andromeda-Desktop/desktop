@@ -1,10 +1,14 @@
 #pragma once
 
+#include "bar/bar_settings.h"
+#include "bar/bar_widget_config.h"
 #include "core/timer_manager.h"
+#include "dock/dock_settings.h"
 #include "ipc/ipc_invocation_context.h"
+#include "scripting/plugins_config.h"
 #include "shell/bar/bar_instance.h"
 #include "shell/bar/bar_services.h"
-#include "shell/bar/center_island_space.h"
+#include "bar/center_island_space.h"
 #include "shell/bar/widget_action_dispatcher.h"
 #include "shell/bar/widget_factory.h"
 #include "shell/chrome_leaving.h"
@@ -200,7 +204,9 @@ private:
   void pauseStats(BarInstance& instance) const;
   void applyBarCompositorBlur(BarInstance& instance) const;
   void syncBarSlideLayerTransform(BarInstance& instance) const;
-  // Slides the bar to shown or hidden on a compositor spring; false when the compositor cannot (the shell slides).
+  // Moves the whole bar to shown or hidden; with reduced motion it fades at its place.
+  void revealBar(BarInstance& instance, bool visible, std::function<void()> onSettled);
+  // Slides the bar to shown or hidden on a compositor spring; false when the shell moves it.
   bool slideOnCompositor(BarInstance& instance, bool visible, std::function<void()> onSettled);
   void syncBarAutoHideInputRegion(BarInstance& instance) const;
   void syncSheetTracker(BarInstance& instance);
@@ -226,7 +232,7 @@ private:
   void finishAutoLayerTransition(BarInstance& instance);
   void applyPendingWorkspaceReveal();
   void startPeekEnd();
-  // Decides what of the bar shows (shell/chrome_hiding.h) and slides each piece that changed.
+  // Decides what of the bar shows (util/chrome_hiding.h) and slides each piece that changed.
   void updateHiding(BarInstance& instance);
   void dragOver(BarInstance& instance, const DragPoint* at);
   void placeHidingPieces(BarInstance& instance);
@@ -307,17 +313,9 @@ private:
   // the :00 boundary (after suspend, a clock step, or the lock screen).
   std::chrono::sys_time<std::chrono::minutes> m_lastTickMinute;
 
-  // Snapshot of the config fields the bar depends on. Used to skip reloads
-  // triggered by unrelated config changes (theme, weather, idle, etc.).
+  // What the instances were built from: reload() keeps the surfaces that still fit.
   std::vector<BarConfig> m_lastBars;
-  DockConfig m_lastDock;
-  std::unordered_map<std::string, WidgetConfig> m_lastWidgets;
   ShellConfig::ShadowConfig m_lastShadow;
-  std::pair<std::string, std::string> m_lastClockFormats; // shell time and date format: clocks without their own
-  // Plugin enable/disable changes which widget types resolve, so a plugins-only
-  // config change must also rebuild widgets.
-  PluginsConfig m_lastPlugins;
-  float m_lastUiScale = 1.0F;
 
   // Surface → BarInstance mapping for pointer event routing
   std::unordered_map<Surface*, BarInstance*> m_surfaceMap;

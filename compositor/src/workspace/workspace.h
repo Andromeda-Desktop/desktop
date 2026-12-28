@@ -1,5 +1,5 @@
 #pragma once
-#include "config/config.h"
+#include "config/effects.h"
 #include "core/animation.h"
 #include "layout/layout.h"
 #include "layout/layout_motion.h"
@@ -8,6 +8,8 @@
 #include "workspace/displaced_workspace.h"
 #include "workspace/slide_mode.h"
 #include "workspace/tab_presenter.h"
+#include "workspace/workspace_axis.h"
+#include "workspace/workspace_settings.h"
 
 #include <algorithm>
 #include <array>

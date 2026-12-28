@@ -2,7 +2,7 @@
 
 #include "shell/desktop/cards/card_paint.h"
 #include "shell/desktop/cards/photo_card_model.h"
-#include "shell/desktop/widget_grid.h"
+#include "widgets/widget_grid.h"
 
 #include <string>
 

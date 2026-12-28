@@ -2,8 +2,8 @@
 
 #include <optional>
 
-#include "config/config.h"
 #include "layer/role_inks.h"
+#include "scene/appearance_settings.h"
 #include "scene/border_rect.h"
 #include "scene/dsk_glass.h"
 #include "scene/surface_blur.h"
@@ -18,6 +18,8 @@ struct wlr_scene_tree;
 struct wlr_surface;
 
 namespace andromeda {
+
+  struct ResolvedWindowRule;
 
   // Everything drawn around a view's surface: inner and outer border rings, blur behind the surface, and drop shadow.
   // The shadow container is a child of the view's frame, below its content; a tile's container is instead lent to the
@@ -41,7 +43,7 @@ namespace andromeda {
     // Whether setFocusLevel changes what is on screen.
     [[nodiscard]] bool focusLevelShows() const;
     // [colors.border] with the last applied rule's overrides.
-    [[nodiscard]] const Config::Colors::Border& borderColors() const { return m_borderColors; }
+    [[nodiscard]] const ColorSettings::Border& borderColors() const { return m_borderColors; }
     // [appearance] border widths and corner_radius with the last applied rule's overrides.
     [[nodiscard]] int borderWidth() const { return m_borderWidth; }
     [[nodiscard]] int outerBorderWidth() const { return m_outerBorderWidth; }
@@ -138,10 +140,10 @@ namespace andromeda {
     wlr_scene_border* m_border = nullptr;
     // A 1 px edge just inside the window's corner shape, so a black window keeps its outline on a dark backdrop.
     wlr_scene_rect* m_hairline = nullptr;
-    Config::Colors::Border m_borderColors = config().colors.border;
-    int m_borderWidth = config().appearance.borderWidth;
-    int m_outerBorderWidth = config().appearance.outerBorderWidth;
-    int m_cornerRadius = config().appearance.cornerRadius;
+    ColorSettings::Border m_borderColors = colorSettings().border;
+    int m_borderWidth = appearanceSettings().borderWidth;
+    int m_outerBorderWidth = appearanceSettings().outerBorderWidth;
+    int m_cornerRadius = appearanceSettings().cornerRadius;
     int m_borderPadding = 0;
     std::optional<bool> m_ruleShadow;
     SurfaceBlur m_blur;

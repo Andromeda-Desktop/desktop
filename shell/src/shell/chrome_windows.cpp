@@ -1,7 +1,7 @@
 #include "shell/chrome_windows.h"
 
 #include "compositors/compositor_platform.h"
-#include "shell/switcher/window_switcher_membership.h"
+#include "compositors/window_switcher_membership.h"
 
 #include <algorithm>
 

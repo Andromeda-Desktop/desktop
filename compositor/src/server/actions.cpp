@@ -1,9 +1,10 @@
 #include "server/actions.h"
 
-#include "config/config.h"
 #include "input/cursor.h"
+#include "input/input_settings.h"
 #include "input/seat.h"
 #include "layout/layout.h"
+#include "layout/layout_settings.h"
 #include "layout/scrolling.h"
 #include "output/direction.h"
 #include "output/identity.h"
@@ -21,6 +22,7 @@
 #include "wlr.h"
 #include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
+#include "workspace/workspace_settings.h"
 
 #include <algorithm>
 #include <cctype>
@@ -56,7 +58,7 @@ namespace andromeda {
       }
 
       const std::string_view name = arg->name.empty() ? std::string_view("default") : std::string_view(arg->name);
-      if (arg->name.empty() && !config().scratchpads.empty()) {
+      if (arg->name.empty() && !scratchpadSettings().empty()) {
         if (error != nullptr) {
           *error = "scratchpad name required";
         }
@@ -208,7 +210,7 @@ namespace andromeda {
           return workspace->layoutConfig().extentPresets;
         }
       }
-      return config().layout.extentPresets;
+      return layoutSettings().extentPresets;
     }
 
     template <int Direction> void cycleScratchpadSize(View& view, bool width) {
@@ -835,8 +837,8 @@ namespace andromeda {
 
     bool cursorFollowsFocus(const View* view) {
       const Workspace* workspace = view != nullptr ? view->workspace() : nullptr;
-      return workspace != nullptr ? config().input.cursor.followsFocusIn(workspace->layoutMode())
-                                  : config().input.cursor.followsFocus;
+      return workspace != nullptr ? inputSettings().cursor.followsFocusIn(workspace->layoutMode())
+                                  : inputSettings().cursor.followsFocus;
     }
 
     bool maybeWarpCursorToWindow(Server& server, View* view) {
@@ -873,7 +875,7 @@ namespace andromeda {
 
     FocusedMove beginFocusedMove(Server& server) {
       View* focused = seatFocusedWindow(server);
-      if ((!config().input.cursor.followsFocus && !config().input.focus.followsMouseEnabled()) || focused == nullptr) {
+      if ((!inputSettings().cursor.followsFocus && !inputSettings().focus.followsMouseEnabled()) || focused == nullptr) {
         return {};
       }
       View* view = focused->placementRoot();
@@ -896,7 +898,7 @@ namespace andromeda {
       if (wlr_box_equal(&target, &move.target)) {
         return;
       }
-      if (config().input.focus.followsMouseEnabled()) {
+      if (inputSettings().focus.followsMouseEnabled()) {
         server.cursor()->invalidateHoverFocus();
         server.cursor()->refocusAfterSceneChange();
       }
@@ -998,7 +1000,7 @@ namespace andromeda {
     }
 
     void invalidateHoverFocusAfterSceneChange(Server& server, bool changed) {
-      if (changed && config().input.focus.followsMouseEnabled()) {
+      if (changed && inputSettings().focus.followsMouseEnabled()) {
         server.cursor()->invalidateHoverFocus();
         server.cursor()->refocusAfterSceneChange();
       }
@@ -1010,7 +1012,7 @@ namespace andromeda {
       if (scrolling == nullptr || workspace->group()->output() == nullptr) {
         return;
       }
-      const auto step = static_cast<double>(config().input.mouse.scrollWheelStep * multiplier);
+      const auto step = static_cast<double>(inputSettings().mouse.scrollWheelStep * multiplier);
       const int viewportPrimary = workspace->scrollViewportExtent();
       const auto maxScroll = static_cast<double>(scrolling->maxScroll(viewportPrimary));
       const double oldScroll = scrolling->scroll();
@@ -1020,7 +1022,7 @@ namespace andromeda {
       }
       scrolling->setScroll(newScroll);
       workspace->markArrange();
-      if (config().input.focus.followsMouseEnabled()) {
+      if (inputSettings().focus.followsMouseEnabled()) {
         workspace->deferScrollHoverFocus();
         server.cursor()->refocusAfterSceneChange();
       }
@@ -2308,7 +2310,7 @@ namespace andromeda {
       if (settings == nullptr) {
         return false;
       }
-      settings->write("input.accessibility.screen_reader", config().input.accessibility.screenReader ? "false" : "true");
+      settings->write("input.accessibility.screen_reader", inputSettings().accessibility.screenReader ? "false" : "true");
       return true;
     }
 

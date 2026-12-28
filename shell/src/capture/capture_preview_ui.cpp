@@ -2,6 +2,7 @@
 
 #include "capture/capture_exclusion.h"
 #include "compositors/compositor_platform.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "core/blocking_pool.h"
@@ -285,7 +286,7 @@ namespace capture {
   }
 
   float CapturePreviewUi::uiScale() const noexcept {
-    return std::max(0.5F, m_config.config().accessibility.uiScale);
+    return std::max(0.5F, accessibilitySettings(m_config.config()).uiScale);
   }
 
   bool CapturePreviewUi::reducedMotion() const noexcept {

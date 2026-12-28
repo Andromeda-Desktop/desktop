@@ -74,8 +74,11 @@ LocationService::LocationService(ConfigService& configService, HttpClient& httpC
     : m_configService(configService), m_httpClient(httpClient) {}
 
 void LocationService::initialize() {
-  m_config = m_configService.config().location;
-  m_configService.addReloadCallback([this] { onConfigReload(); });
+  m_config = locationSettings(m_configService.config());
+  m_configService.addReloadCallback(
+      [](const ConfigChangeSet& change) { return change.changed<LocationConfig>(); }, [this] { onConfigReload(); },
+      "location"
+  );
   loadCache();
   if (m_systemBus != nullptr) {
     // A GeoClue restart drops our client: forget it, so the next refresh asks the new instance.
@@ -167,7 +170,7 @@ void LocationService::tick() {
 }
 
 void LocationService::onConfigReload() {
-  const LocationConfig next = m_configService.config().location;
+  const LocationConfig next = locationSettings(m_configService.config());
   if (next == m_config) {
     return;
   }

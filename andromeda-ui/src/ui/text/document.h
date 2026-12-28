@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ui/signal.h"
+#include "core/signal.h"
 
 #include <algorithm>
 #include <chrono>

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "compositors/shell_wayland_connection.h"
+#include "config/accessibility_settings.h"
 #include "config/config_types.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_dispatcher.h"

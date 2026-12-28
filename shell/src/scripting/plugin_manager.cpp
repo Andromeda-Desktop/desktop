@@ -3,6 +3,7 @@
 #include "util/thread_name.h"
 
 #include "config/config_service.h"
+#include "config/schema/engine.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "i18n/i18n.h"
@@ -10,13 +11,13 @@
 #include "scripting/plugin_api.h"
 #include "scripting/plugin_catalog.h"
 #include "scripting/plugin_git.h"
-#include "scripting/plugin_id.h"
 #include "scripting/plugin_manifest.h"
 #include "scripting/plugin_registry.h"
 #include "scripting/plugin_source_locks.h"
 #include "scripting/plugin_source_paths.h"
 #include "scripting/script_runtime.h"
 #include "util/file_utils.h"
+#include "util/plugin_id.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
@@ -340,8 +341,26 @@ namespace scripting {
     registry.scan();
   }
 
+  PluginRegistry candidatePluginRegistry(const toml::table& root) {
+    namespace schema = andromeda::config::schema;
+    PluginsConfig plugins;
+    schema::Diagnostics sink; // schema issues are already reported by the check of each section
+    if (const auto* pluginsTbl = root["plugins"].as_table()) {
+      const bool sourcesConfigured = (*pluginsTbl)["source"].as_array() != nullptr;
+      schema::readInto(*pluginsTbl, plugins, pluginsSchema(), "plugins", sink);
+      if (!sourcesConfigured && plugins.sources.empty()) {
+        plugins.sources = defaultPluginSources();
+      }
+    } else {
+      plugins.sources = defaultPluginSources();
+    }
+    PluginRegistry registry;
+    applyPluginSourcesToRegistry(registry, plugins);
+    return registry;
+  }
+
   std::optional<PluginSourceConfig> PluginManager::findSource(std::string_view name) const {
-    for (const auto& source : m_config.config().plugins.sources) {
+    for (const auto& source : m_config.config().features.get<PluginsConfig>().sources) {
       if (source.name == name) {
         return source;
       }
@@ -469,7 +488,7 @@ namespace scripting {
         if (alive.expired()) {
           return;
         }
-        m_lastManifests = manifestSnapshot(m_config.config().plugins);
+        m_lastManifests = manifestSnapshot(m_config.config().features.get<PluginsConfig>());
         PluginRegistry::instance().scan(); // pick up the freshly exported plugins
         if (m_onChanged) {
           m_onChanged(); // rebuild bar + reconcile services
@@ -479,7 +498,7 @@ namespace scripting {
   }
 
   void PluginManager::refresh() {
-    const PluginsConfig& pc = m_config.config().plugins;
+    const PluginsConfig& pc = m_config.config().features.get<PluginsConfig>();
     const bool configUnchanged = m_applied && pc == m_lastApplied;
     // Heal wiped source storage / restored config once at startup. Source storage
     // does not change on later config reloads, so don't re-touch the network then.
@@ -526,7 +545,7 @@ namespace scripting {
       m_onEnablingChanged();
     }
 
-    auto sources = m_config.config().plugins.sources;
+    auto sources = m_config.config().features.get<PluginsConfig>().sources;
     BlockingPool::instance().run([alive = std::weak_ptr<void>(m_aliveGuard), this, id, request, subdir = *subdir,
                                   sources = std::move(sources)] mutable {
       nameThisThread("dsk-plugin-scan");
@@ -606,13 +625,16 @@ namespace scripting {
           return; // disabled or removed meanwhile, or asked for again since
         }
         m_enabling.erase(wanted);
-        if (source.has_value() && !std::ranges::contains(m_config.config().plugins.sources, *source)) {
+        if (source.has_value()
+            && !std::ranges::contains(m_config.config().features.get<PluginsConfig>().sources, *source)) {
           kLog.info("not enabling '{}': its source '{}' was removed or changed meanwhile", id, source->name);
         } else if (ok) {
           kLog.info("enabling plugin '{}' (resolved + exported in {:.0F}ms)", id, elapsedMs);
-          const bool wasEnabled = std::ranges::contains(m_config.config().plugins.enabled, id);
-          m_config.setPluginEnabled(id, true);
-          if (!wasEnabled && std::ranges::contains(m_config.config().plugins.enabled, id) && m_onEnabled) {
+          const bool wasEnabled = std::ranges::contains(m_config.config().features.get<PluginsConfig>().enabled, id);
+          setPluginEnabled(m_config, id, true);
+          if (!wasEnabled
+              && std::ranges::contains(m_config.config().features.get<PluginsConfig>().enabled, id)
+              && m_onEnabled) {
             m_onEnabled(id);
           }
           refresh();
@@ -663,7 +685,7 @@ namespace scripting {
     const auto hasManifest = [&](const std::filesystem::path& root) {
       return !root.empty() && std::filesystem::exists(root / *subdir / "plugin.toml", ec);
     };
-    for (const auto& source : m_config.config().plugins.sources) {
+    for (const auto& source : m_config.config().features.get<PluginsConfig>().sources) {
       if (!source.enabled) {
         continue;
       }
@@ -683,13 +705,13 @@ namespace scripting {
   void PluginManager::disable(std::string_view pluginId) {
     kLog.info("disabling plugin '{}'", pluginId);
     cancelEnable(pluginId);
-    const bool wasEnabled = std::ranges::contains(m_config.config().plugins.enabled, pluginId);
+    const bool wasEnabled = std::ranges::contains(m_config.config().features.get<PluginsConfig>().enabled, pluginId);
     const auto* manifest = wasEnabled ? PluginRegistry::instance().findManifest(pluginId) : nullptr;
     std::optional<PluginExitReasonScope> exitScope;
     if (manifest != nullptr && manifest->pluginApiVersion >= kServiceLifecyclePluginApiVersion) {
       exitScope.emplace(pluginId, ScriptExitReason::Disable);
     }
-    m_config.setPluginEnabled(pluginId, false);
+    setPluginEnabled(m_config, pluginId, false);
     refresh();
   }
 
@@ -700,17 +722,17 @@ namespace scripting {
     }
     kLog.info("removing plugin '{}'", pluginId);
     cancelEnable(pluginId);
-    const bool wasEnabled = std::ranges::contains(m_config.config().plugins.enabled, pluginId);
+    const bool wasEnabled = std::ranges::contains(m_config.config().features.get<PluginsConfig>().enabled, pluginId);
     const auto* manifest = wasEnabled ? PluginRegistry::instance().findManifest(pluginId) : nullptr;
     std::optional<PluginExitReasonScope> exitScope;
     if (manifest != nullptr && manifest->pluginApiVersion >= kServiceLifecyclePluginApiVersion) {
       exitScope.emplace(pluginId, ScriptExitReason::Uninstall);
     }
     if (wasEnabled) {
-      m_config.setPluginEnabled(pluginId, false);
+      setPluginEnabled(m_config, pluginId, false);
     }
 
-    const auto& plugins = m_config.config().plugins;
+    const auto& plugins = m_config.config().features.get<PluginsConfig>();
     for (const auto& source : plugins.sources) {
       if (!source.enabled || source.kind != PluginSourceKind::Git) {
         continue;
@@ -729,7 +751,7 @@ namespace scripting {
   }
 
   std::vector<PluginStatus> PluginManager::list(CatalogAccess access) const {
-    return list(m_config.config().plugins, access);
+    return list(m_config.config().features.get<PluginsConfig>(), access);
   }
 
   std::vector<PluginStatus> PluginManager::list(const PluginsConfig& plugins, CatalogAccess access) {
@@ -825,7 +847,7 @@ namespace scripting {
       kLog.info("plugin source '{}' changed; deleting app-managed git storage", source.name);
       removeManagedGitSourceStorage(source);
     }
-    m_config.addPluginSource(source); // fires reload -> refresh re-injects the registry
+    addPluginSource(m_config, source); // fires reload -> refresh re-injects the registry
   }
 
   void PluginManager::update(const std::string& sourceName) {
@@ -850,7 +872,7 @@ namespace scripting {
     }
     // Snapshot the enabled set for the worker (config is read on the main thread only).
     std::unordered_set<std::string> enabled;
-    for (const auto& id : m_config.config().plugins.enabled) {
+    for (const auto& id : m_config.config().features.get<PluginsConfig>().enabled) {
       if (isValidPluginId(id)) {
         enabled.insert(id);
       }
@@ -966,7 +988,7 @@ namespace scripting {
         if (!ok) {
           kLog.warn("update '{}': set HEAD failed: {}", sourceName, err);
           if (materialized) {
-            m_lastManifests = manifestSnapshot(m_config.config().plugins);
+            m_lastManifests = manifestSnapshot(m_config.config().features.get<PluginsConfig>());
             PluginRegistry::instance().scan();
             if (m_onChanged) {
               m_onChanged();
@@ -1004,7 +1026,7 @@ namespace scripting {
           kLog.info("source '{}' already up to date", sourceName);
         }
         if (sourceRevisionChanged || materialized) {
-          m_lastManifests = manifestSnapshot(m_config.config().plugins);
+          m_lastManifests = manifestSnapshot(m_config.config().features.get<PluginsConfig>());
           PluginRegistry::instance().scan(); // re-parse manifests; live .luau changes hot-reload via file watch
           if (m_onChanged) {
             m_onChanged(); // rebuild bar + reconcile services for the new revision
@@ -1058,14 +1080,14 @@ namespace scripting {
   }
 
   void PluginManager::updateAutoUpdateScope(PluginAutoUpdateMode mode) {
-    for (const auto& source : m_config.config().plugins.sources) {
+    for (const auto& source : m_config.config().features.get<PluginsConfig>().sources) {
       if (sourceInAutoUpdateScope(source, mode)) {
         updateSource(source);
       }
     }
   }
 
-  void PluginManager::setAutoUpdateMode(PluginAutoUpdateMode mode) { m_config.setPluginsAutoUpdate(mode); }
+  void PluginManager::setAutoUpdateMode(PluginAutoUpdateMode mode) { setPluginsAutoUpdate(m_config, mode); }
 
   void PluginManager::removeSource(std::string sourceName) {
     if (isDefaultPluginSourceName(sourceName)) {
@@ -1087,12 +1109,12 @@ namespace scripting {
     // not clone or lazy-fetch. A blob missing locally leaves its id enabled, same as
     // removing while offline.
     for (const auto& entry : discoverCatalog(*source, CatalogAccess::LocalOnly).entries) {
-      m_config.setPluginEnabled(entry.id, false);
+      setPluginEnabled(m_config, entry.id, false);
     }
     if (source->kind == PluginSourceKind::Git) {
       removeManagedGitSourceStorage(*source);
     }
-    m_config.removePluginSource(sourceName); // fires reload -> refresh re-injects
+    removePluginSource(m_config, sourceName); // fires reload -> refresh re-injects
   }
 
 } // namespace scripting

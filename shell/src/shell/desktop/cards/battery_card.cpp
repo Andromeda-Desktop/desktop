@@ -1,12 +1,13 @@
 #include "shell/desktop/cards/battery_card.h"
 
+#include "alerts/battery_settings.h"
 #include "config/config_service.h"
 #include "dbus/link/link_phone_state.h"
 #include "i18n/i18n.h"
 #include "shell/desktop/cards/card_color.h"
 #include "shell/desktop/cards/card_samples.h"
 #include "shell/panel/panel_manager.h"
-#include "system/battery_warning_monitor.h"
+#include "alerts/battery_warning_monitor.h"
 #include "time/time_format.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
@@ -113,7 +114,7 @@ namespace desktop_cards {
     static const BatteryConfig kNoConfig;
     const BatteryConfig* config = &kNoConfig;
     if (m_services.config != nullptr) {
-      config = &m_services.config->config().battery;
+      config = &batterySettings(m_services.config->config());
       const std::string& format = m_services.config->config().shell.timeFormat;
       input.hour24 = format.empty() || formatIs24Hour(format);
     }

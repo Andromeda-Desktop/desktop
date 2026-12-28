@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace compositors::andromeda {
@@ -62,7 +63,8 @@ public:
   [[nodiscard]] const Node* panelSource(std::string_view panelId) const override;
 
   // On the taskbar the bar says from its width whether the first place left of Start is for the stats.
-  void takePlace(bool taken) { m_placed = taken; }
+  // True when it changed: lay the widget out.
+  [[nodiscard]] bool takePlace(bool taken) { return std::exchange(m_placed, taken) != taken; }
   // The center island is open over the pill, which steps back until it closes.
   void setCovered(bool covered);
   // A fullscreen window hides the bar: nothing is read until it is gone.

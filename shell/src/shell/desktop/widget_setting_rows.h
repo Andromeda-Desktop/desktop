@@ -1,7 +1,7 @@
 #pragma once
 
 #include "config/widget_setting_value.h"
-#include "shell/settings/widget_settings_registry.h"
+#include "widgets/setting_spec.h"
 
 #include <functional>
 #include <optional>

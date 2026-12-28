@@ -1,8 +1,8 @@
 #include "system/app_open.h"
 
 #include "compositors/compositor_platform.h"
-#include "system/app_identity.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/app_identity.h"
+#include "app_catalog/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
 
 #include <algorithm>

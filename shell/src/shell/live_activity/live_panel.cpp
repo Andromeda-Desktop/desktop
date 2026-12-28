@@ -5,8 +5,8 @@
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
-#include "shell/bar/widgets/live_running_face.h"
-#include "shell/live_activity/live_activity.h"
+#include "shell/live_activity/live_running_face.h"
+#include "shell/live_activity.h"
 #include "shell/panel/panel_manager.h"
 #include "ui/style.h"
 
@@ -64,6 +64,7 @@ void LivePanel::create() {
 }
 
 void LivePanel::onOpen(std::string_view /*context*/) {
+  m_faces.setMinutes(true);
   count();
 }
 
@@ -88,6 +89,7 @@ void LivePanel::count() {
 }
 
 void LivePanel::onClose() {
+  m_faces.setMinutes(false);
   m_second.stop();
   m_pendingFocus = nullptr;
   m_views.clear();

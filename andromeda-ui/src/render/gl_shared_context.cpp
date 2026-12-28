@@ -2,10 +2,10 @@
 
 #include "core/log.h"
 #include "core/sys/sys.h"
-#include "platform/display.h"
 #include "render/backend/render_backend.h"
 #include "render/core/shader_program.h"
 #include "render/core/startup_metrics.h"
+#include "render/native_display.h"
 
 #include <EGL/eglext.h>
 #ifdef __APPLE__
@@ -196,7 +196,7 @@ namespace {
   }
 } // namespace
 
-void GlSharedContext::initialize(const Display& display, bool createSharedContext) {
+void GlSharedContext::initialize(const NativeDisplaySource& display, bool createSharedContext) {
   initialize(toNativeDisplay<EGLNativeDisplayType>(display.nativeDisplay()), createSharedContext);
 }
 

@@ -1,6 +1,6 @@
 #include "shell/wallpaper/wallpaper_day.h"
 
-#include "config/config_types.h"
+#include "wallpaper/wallpaper_settings.h"
 
 #include <algorithm>
 #include <array>

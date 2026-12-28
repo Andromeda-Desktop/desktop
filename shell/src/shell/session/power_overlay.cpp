@@ -14,7 +14,7 @@
 #include "render/scene/countdown_ring_node.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
-#include "shell/session/session_action_meta.h"
+#include "session/session_action_meta.h"
 #include "shell/session/session_action_runner.h"
 #include "shell/session/session_guard.h"
 #include "ui/controls/alert.h"
@@ -26,6 +26,7 @@
 #include "ui/controls/checkbox.h"
 #include "util/file_utils.h"
 #include "util/string_utils.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/glyph.h"
@@ -480,7 +481,7 @@ void PowerOverlay::prepareFrame(bool needsUpdate, bool needsLayout) {
 }
 
 void PowerOverlay::buildScene(float width, float height) {
-  const float s = m_config != nullptr ? m_config->config().accessibility.uiScale : 1.0F;
+  const float s = m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F;
   m_root = ui::node({});
   m_root->setSize(width, height);
   m_root->addChild(ui::inputArea({
@@ -904,7 +905,7 @@ bool PowerOverlay::holdForOthers(std::string_view action) {
 // A computer whose rules want a password for this asks before any window closes, so a "no" changes nothing.
 void PowerOverlay::endForOthers() {
   const std::string action = m_endAction;
-  const std::optional<SessionPanelActionConfig> waited = m_waited;
+  const std::optional<SessionAction> waited = m_waited;
   hide();
   if (action == "reboot_uefi" && m_runner != nullptr) {
     m_agreed = action;
@@ -920,7 +921,7 @@ void PowerOverlay::endForOthers() {
   }
 }
 
-void PowerOverlay::endAfterWait(const SessionPanelActionConfig& run) {
+void PowerOverlay::endAfterWait(const SessionAction& run) {
   if (m_mode != Mode::Choices) {
     kLog.info("{} after the update dropped: another session end runs", run.action);
     return;
@@ -930,7 +931,7 @@ void PowerOverlay::endAfterWait(const SessionPanelActionConfig& run) {
 }
 
 void PowerOverlay::beginEnd(
-    const std::string& action, bool authorized, std::optional<SessionPanelActionConfig> waited
+    const std::string& action, bool authorized, std::optional<SessionAction> waited
 ) {
   m_authorized = authorized;
   m_endAction = action;
@@ -1101,7 +1102,7 @@ void PowerOverlay::finishEnd() {
   (void)m_sessionEnd.apply(session_end::Run{.action = m_endAction});
   const std::uint64_t generation = m_sessionEnd.generation();
   syncPortal();
-  const SessionPanelActionConfig run = m_waited.value_or(SessionPanelActionConfig{.action = m_endAction});
+  const SessionAction run = m_waited.value_or(SessionAction{.action = m_endAction});
   m_closeTimer.stop();
   m_tickTimer.stop();
   if (m_platform != nullptr) {
@@ -1115,7 +1116,7 @@ void PowerOverlay::finishEnd() {
   saveReopen(m_reopenApps, [this, run, generation](bool /*saved*/) { runEnd(run, generation); });
 }
 
-void PowerOverlay::runEnd(const SessionPanelActionConfig& run, std::uint64_t generation) {
+void PowerOverlay::runEnd(const SessionAction& run, std::uint64_t generation) {
   hide();
   const auto failed = [this, generation] {
     if (m_sessionEnd.apply(session_end::Failed{.generation = generation})) {
@@ -1371,7 +1372,7 @@ std::vector<session_end::BlockingApp> PowerOverlay::blockingApps() const {
 }
 
 std::vector<PowerOverlay::BlockerRow> PowerOverlay::blockerRows() {
-  const float s = m_config != nullptr ? m_config->config().accessibility.uiScale : 1.0F;
+  const float s = m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F;
   std::vector<BlockerRow> rows;
   for (const session_end::BlockingApp& app : blockingApps()) {
     const std::string title = app.windows.empty() ? std::string{} : m_blockers[app.windows.front()].title;
@@ -1403,7 +1404,7 @@ void PowerOverlay::syncBlockerList(Renderer& renderer) {
   if (m_blockersFilled && rows == m_blockerRows) {
     return;
   }
-  const float s = m_config != nullptr ? m_config->config().accessibility.uiScale : 1.0F;
+  const float s = m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F;
   const auto count = static_cast<long>(rows.size());
   m_blockerTitle->setText(i18n::trp("control-center.power-menu.blockers", count));
   m_blockerBody->setText(i18n::trp(endText("blockers-body"), count));
@@ -1477,7 +1478,7 @@ void PowerOverlay::syncBlockerList(Renderer& renderer) {
 }
 
 void PowerOverlay::layoutBlockers(Flex& card, Renderer& renderer, float room) {
-  const float s = m_config != nullptr ? m_config->config().accessibility.uiScale : 1.0F;
+  const float s = m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F;
   syncBlockerList(renderer);
   const float row = Tokens::sizeRowTwo * s;
   const float padding = Tokens::spaceP4 * s * 2.0F;

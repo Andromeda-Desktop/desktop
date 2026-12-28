@@ -1,13 +1,13 @@
 #pragma once
 
-#include "capture/area_scroller.h"
+#include "compositors/area_scroller.h"
 #include "capture/capture_bar.h"
 #include "capture/capture_session_owner.h"
 #include "capture/page_preview.h"
 #include "capture/page_scroller.h"
 #include "capture/page_stitcher.h"
 #include "capture/page_view.h"
-#include "capture/screencopy_capture.h"
+#include "compositors/screencopy_capture.h"
 #include "core/timer_manager.h"
 
 #include <functional>

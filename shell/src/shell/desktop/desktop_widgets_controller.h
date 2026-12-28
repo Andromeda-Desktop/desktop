@@ -6,6 +6,7 @@
 #include "shell/desktop/edit/widget_edit_overlay.h"
 #include "shell/desktop/wallpaper_mask.h"
 #include "shell/desktop/widget_layout.h"
+#include "widgets/placed_widgets.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -17,7 +18,6 @@
 
 class CompositorPlatform;
 class DesktopWidgetsHost;
-class LockscreenWidgetsController;
 class IpcService;
 class RenderContext;
 class WaylandConnection;
@@ -28,7 +28,8 @@ struct wl_output;
 
 struct DesktopWidgetsControllerServices {
   DesktopWidgetServices widgets;
-  LockscreenWidgetsController* lockscreenWidgets = nullptr;
+  // Ends the lock screen's layout editor if it is open: one editor at a time.
+  std::function<void()> closeLockEditor;
 };
 
 class DesktopWidgetsController {
@@ -128,8 +129,8 @@ private:
 
   WaylandConnection* m_wayland = nullptr;
   ConfigService* m_config = nullptr;
+  std::function<void()> m_closeLockEditor;
   CompositorPlatform* m_platform = nullptr;
-  LockscreenWidgetsController* m_lockscreenWidgets = nullptr;
   RenderContext* m_renderContext = nullptr;
 
   // The last few measured; a new config may change the language of the date.

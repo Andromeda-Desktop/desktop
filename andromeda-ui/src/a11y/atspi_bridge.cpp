@@ -1,5 +1,5 @@
 #include "a11y/atspi_bridge.h"
-#include "a11y/a11y_roots.h"
+#include "platform/a11y_roots.h"
 
 #include "core/log.h"
 #include "render/scene/input_area.h"

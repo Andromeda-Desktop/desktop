@@ -2,6 +2,7 @@
 // and shows its old value again after the override is cleared. The test writes through ConfigService,
 // as the window does, and reads each row back from a rebuilt registry.
 #include "async_file_wait.h"
+#include "bar/bar_settings.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "shell/settings/settings_registry.h"
@@ -28,7 +29,7 @@ namespace {
   std::vector<SettingEntry> registryOf(const Config& cfg) {
     RegistryEnvironment env;
     env.availableOutputs = {SelectOption{.value = "DP-1", .label = "DP-1"}};
-    return buildSettingsRegistry(cfg, cfg.bars.empty() ? nullptr : &cfg.bars.front(), nullptr, env);
+    return buildSettingsRegistry(cfg, bars(cfg).empty() ? nullptr : &bars(cfg).front(), nullptr, env);
   }
 
   // The value a row shows, as text; nullopt for a control this test does not drive.

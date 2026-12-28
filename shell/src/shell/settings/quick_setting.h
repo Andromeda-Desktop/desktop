@@ -9,7 +9,6 @@
 #include <vector>
 
 class ConfigService;
-class SettingsControl;
 
 namespace settings {
 
@@ -51,11 +50,5 @@ namespace settings {
   // which win. The caller sends it only after the rest landed in the config.
   [[nodiscard]] std::vector<std::pair<std::string, std::string>>
   takeCompositorWrites(SettingWrite& write, const ConfigService& config);
-
-  // Sends the writes to the compositor as one change, and notes them in the config's change journal.
-  void commitCompositorWrites(
-      SettingsControl& compositor, ConfigService& config,
-      const std::vector<std::pair<std::string, std::string>>& writes
-  );
 
 } // namespace settings

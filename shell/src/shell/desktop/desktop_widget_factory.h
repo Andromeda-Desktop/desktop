@@ -2,7 +2,7 @@
 
 #include "shell/desktop/desktop_widget.h"
 #include "shell/desktop/desktop_widget_services.h"
-#include "shell/desktop/widget_grid.h"
+#include "widgets/widget_grid.h"
 
 #include <memory>
 #include <string>

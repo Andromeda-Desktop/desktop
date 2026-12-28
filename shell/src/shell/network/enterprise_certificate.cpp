@@ -2,7 +2,7 @@
 
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
-#include "util/secure_wipe.h"
+#include "core/sys/secure_wipe.h"
 
 #include <nlohmann/json.hpp>
 

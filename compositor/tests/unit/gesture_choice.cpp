@@ -3,13 +3,13 @@
 #include "check.h"
 
 using andromeda::ActionTravel;
-using andromeda::Config;
+using andromeda::GesturesSettings;
 using andromeda::GestureUse;
 using andromeda::pinchUse;
 using andromeda::swipeUse;
 
 ANDROMEDA_TEST(gesturesKeepTheirBuiltInUseUntilOneIsChosen) {
-  const Config::Gestures gestures;
+  const GesturesSettings gestures;
   // Three fingers along the workspaces switch them, across they move through windows, whichever way workspaces run.
   CHECK(swipeUse(gestures, 3, false, false) == GestureUse::Workspaces);
   CHECK(swipeUse(gestures, 3, true, false) == GestureUse::Windows);
@@ -23,7 +23,7 @@ ANDROMEDA_TEST(gesturesKeepTheirBuiltInUseUntilOneIsChosen) {
 }
 
 ANDROMEDA_TEST(aChosenUseHoldsWhicheverWayWorkspacesRun) {
-  Config::Gestures gestures;
+  GesturesSettings gestures;
   gestures.threeHorizontal.use = GestureUse::Workspaces;
   gestures.fourHorizontal.use = GestureUse::Windows;
   gestures.fourPinch.use = GestureUse::Actions;

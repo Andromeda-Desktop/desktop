@@ -4,7 +4,6 @@
 #include "i18n/i18n.h"
 #include "launcher/snippet_provider.h"
 #include "net/url_open.h"
-#include "shell/panel/panel_manager.h"
 #include "time/time_format.h"
 #include "util/string_utils.h"
 
@@ -59,7 +58,36 @@ std::string ClipboardProvider::displayName() const { return i18n::tr("launcher.p
 namespace {
   // Image rows that get a thumbnail: the newest ones, about one screen of rows.
   constexpr std::size_t kMaxThumbs = 8;
+
+  // In the order the launcher lists them: pinned first.
+  std::vector<std::string> newestImageIds(const std::deque<ClipboardEntry>& history) {
+    std::vector<std::string> ids;
+    for (const bool pinnedPass : {true, false}) {
+      for (const ClipboardEntry& entry : history) {
+        if (entry.pinned == pinnedPass && entry.isImage() && ids.size() < kMaxThumbs) {
+          ids.push_back(entry.storageId);
+        }
+      }
+    }
+    return ids;
+  }
 } // namespace
+
+void ClipboardProvider::onLauncherOpened() {
+  if (m_clipboard != nullptr) {
+    m_payloadHold = m_clipboard->holdPayloads();
+  }
+}
+
+void ClipboardProvider::reset() {
+  m_payloadHold = {};
+  if (m_clipboard == nullptr) {
+    return;
+  }
+  const std::vector<std::string> kept = newestImageIds(m_clipboard->history());
+  m_thumbs.eraseIf([&kept](const std::string& id, const std::string&) { return !std::ranges::contains(kept, id); });
+  std::erase_if(m_pendingThumbs, [&kept](const std::string& id) { return !std::ranges::contains(kept, id); });
+}
 
 std::vector<LauncherResult> ClipboardProvider::query(std::string_view text) const {
   std::vector<LauncherResult> results;
@@ -97,8 +125,8 @@ std::vector<LauncherResult> ClipboardProvider::query(std::string_view text) cons
       r.category = dayGroup(entry);
       r.presentation = entry.isImage() ? "clipboard-image" : entry.isFiles() ? "clipboard-files" : "clipboard-text";
       r.pinned = entry.pinned;
-      if (const auto thumb = m_thumbs.find(entry.storageId); entry.isImage() && thumb != m_thumbs.end()) {
-        r.iconPath = thumb->second;
+      if (const std::string* thumb = m_thumbs.peek(entry.storageId); entry.isImage() && thumb != nullptr) {
+        r.iconPath = *thumb;
       }
       results.push_back(std::move(r));
     }
@@ -112,19 +140,12 @@ void ClipboardProvider::warmThumbnails() const {
   }
   const auto& history = m_clipboard->history();
   // A thumbnail is a whole image as a data URI: drop those whose entry left the history.
-  std::erase_if(m_thumbs, [&history](const auto& thumb) {
-    return std::ranges::none_of(history, [&thumb](const ClipboardEntry& entry) { return entry.storageId == thumb.first; });
+  m_thumbs.eraseIf([&history](const std::string& id, const std::string&) {
+    return std::ranges::none_of(history, [&id](const ClipboardEntry& entry) { return entry.storageId == id; });
   });
-  std::size_t count = 0;
-  for (const bool pinnedPass : {true, false}) {
-    for (const ClipboardEntry& entry : history) {
-      if (entry.pinned != pinnedPass || !entry.isImage() || count == kMaxThumbs) {
-        continue;
-      }
-      ++count;
-      if (!m_thumbs.contains(entry.storageId) && !std::ranges::contains(m_pendingThumbs, entry.storageId)) {
-        m_pendingThumbs.push_back(entry.storageId);
-      }
+  for (std::string& id : newestImageIds(history)) {
+    if (!m_thumbs.contains(id) && !std::ranges::contains(m_pendingThumbs, id)) {
+      m_pendingThumbs.push_back(std::move(id));
     }
   }
   if (!m_pendingThumbs.empty() && !m_thumbTimer.active()) {
@@ -138,13 +159,21 @@ void ClipboardProvider::loadNextThumbnail() const {
   }
   const std::string id = m_pendingThumbs.front();
   m_pendingThumbs.erase(m_pendingThumbs.begin());
+  if (!m_thumbs.contains(id)) {
+    m_thumbs.put(id, {});
+  }
   // Decrypt and base64 run on the SharedWorker; the next thumbnail starts when this one lands.
   m_clipboard->imageDataUriAsync(id, [this, id, alive = std::weak_ptr<int>(m_alive)](std::optional<std::string> uri) {
     if (alive.expired()) {
       return;
     }
-    if (uri) {
-      m_thumbs[id] = std::move(*uri);
+    // No slot: the entry is no longer wanted.
+    if (m_thumbs.contains(id)) {
+      if (uri) {
+        m_thumbs.put(id, std::move(*uri));
+      } else {
+        m_thumbs.erase(id);
+      }
     }
     if (!m_pendingThumbs.empty()) {
       m_thumbTimer.start(std::chrono::milliseconds(0), [this] { loadNextThumbnail(); });
@@ -221,7 +250,7 @@ void ClipboardProvider::openImage(const LauncherResult& result) {
         if (alive.expired() || !path.has_value()) {
           return;
         }
-        PanelManager::instance().requestActivationToken("launcher", [this, id, file = std::move(*path), alive](const std::string& token) {
+        m_activationToken([this, id, file = std::move(*path), alive](const std::string& token) {
           if (!alive.expired() && net::openFile(file, token) && m_onActivationDone) {
             m_onActivationDone(id, false);
           }
@@ -294,7 +323,7 @@ void ClipboardProvider::copyPaths(const LauncherResult& result) {
 
 void ClipboardProvider::reveal(const LauncherResult& result) {
   withFilePaths(result, [this](const std::vector<std::filesystem::path>& paths) {
-    PanelManager::instance().requestActivationToken("launcher", [this, path = paths.front(), alive = std::weak_ptr<int>(m_alive)](const std::string& token) {
+    m_activationToken([this, path = paths.front(), alive = std::weak_ptr<int>(m_alive)](const std::string& token) {
       if (!alive.expired()) {
         m_fileManager.showItem(path, token);
       }

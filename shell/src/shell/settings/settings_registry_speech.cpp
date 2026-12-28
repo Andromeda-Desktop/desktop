@@ -1,4 +1,5 @@
 // Reading aloud, live captions and voice typing, on the Accessibility page.
+#include "config/accessibility_settings.h"
 #include "models/model_text.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_model_rows.h"
@@ -64,7 +65,7 @@ namespace settings::registry_detail {
       return;
     }
     const SpeechModels& speech = *ctx.env.speech;
-    const AccessibilityConfig& cfg = ctx.cfg.accessibility;
+    const AccessibilityConfig& cfg = accessibilitySettings(ctx.cfg);
     const auto path = [](const char* key) { return std::vector<std::string>{"accessibility", key}; };
 
     // Read Aloud

@@ -2,11 +2,14 @@
 
 #include "config/config_origins.h"
 #include "config/schema/diagnostics.h"
+#include "config/schema/widget_schema.h"
 #include "protocols/toml.h"
 
+#include <string>
 #include <string_view>
+#include <unordered_set>
 
-namespace noctalia::config {
+namespace andromeda::config {
 
   // Validates an already merged and normalized effective config table. This is the
   // shared, side-effect-free semantic validation pass used by live reload and the CLI.
@@ -25,4 +28,12 @@ namespace noctalia::config {
   // overrides.toml override layer is read.
   [[nodiscard]] schema::Diagnostics validateConfigFile(std::string_view path);
 
-} // namespace noctalia::config
+  // For the validators of features: one free-form table of settings against what its type takes. Unknown keys warn when
+  // `flagUnknown`; a wrong value is an error, or fails `componentOwner` alone when that is set.
+  void validateSettingsMap(
+      const toml::table& settings, const schema::WidgetSettingSchema& fields, const std::string& base, bool flagUnknown,
+      schema::Diagnostics& diag, const std::unordered_set<std::string>& ignoreKeys = {},
+      std::string_view componentOwner = {}
+  );
+
+} // namespace andromeda::config

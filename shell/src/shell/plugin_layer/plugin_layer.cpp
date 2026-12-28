@@ -2,6 +2,7 @@
 #include "core/input/cursor_shape.h"
 
 #include "compositors/compositor_platform.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/log.h"
 #include "core/ui_phase.h"
@@ -228,7 +229,9 @@ std::uint32_t PluginLayer::requestedExtent(std::uint32_t configured, bool stretc
 }
 
 float PluginLayer::contentScale() const {
-  return m_services.config != nullptr ? std::max(0.01F, m_services.config->config().accessibility.uiScale) : 1.0F;
+  return m_services.config != nullptr
+      ? std::max(0.01F, accessibilitySettings(m_services.config->config()).uiScale)
+      : 1.0F;
 }
 
 void PluginLayer::buildScene() {

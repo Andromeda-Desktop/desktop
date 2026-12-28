@@ -1,9 +1,7 @@
-#include "config/change.h"
 #include "config/config.h"
 #include "protocols/async_file_writer.h"
 #include "config/config_watcher.h"
 #include "config/resolve.h"
-#include "config/store.h"
 #include "core/log.h"
 #include "core/screen_activity_recorder.h"
 #include "desktop-unstable-v1-protocol.h"
@@ -18,6 +16,7 @@
 #include "input/seat.h"
 #include "input/system_keymap.h"
 #include "input/text_input.h"
+#include "layer/layer_shell_permissions.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
 #include "lock/session_lock.h"
@@ -41,6 +40,7 @@
 #include "server/ipc.h"
 #include "server/global_shortcut_service.h"
 #include "server/server.h"
+#include "server/sleep_watch.h"
 #include "server/still_capture.h"
 #include "server/server_events_internal.h"
 #include "view/popup.h"
@@ -150,8 +150,7 @@ namespace andromeda {
       return;
     }
 
-    // The lock screen's clock is glass in the shape of digits: its programs link while the lock client starts drawing.
-    fx_renderer_warm_glass_part(m_renderer, FX_GLASS_FRONTED);
+    // The lock screen's clock is glass in the shape of digits: its program links while the lock client starts drawing.
     fx_renderer_warm_glass_part(m_renderer, FX_GLASS_SHAPED);
     m_sessionLock = std::make_unique<SessionLock>(*this, lock);
     m_sessionLock->start();

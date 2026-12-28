@@ -1,10 +1,13 @@
 #include "overview/chrome.h"
 
-#include "config/config.h"
+#include "core/animation.h"
+#include "core/color.h"
+#include "design_tokens.h"
 #include "i18n/strings.h"
 #include "output/output.h"
+#include "scene/animation_settings.h"
+#include "scene/appearance_settings.h"
 #include "scene/border_rect.h"
-#include "scene/color.h"
 #include "scene/surface_blur.h"
 #include "scene/text_buffer.h"
 #include "wlr.h"
@@ -63,7 +66,7 @@ namespace andromeda::ov {
     }
 
     const Tokens::Scheme& activeScheme() {
-      return config().appearance.scheme == ColorScheme::Light ? Tokens::schemeLight : Tokens::schemeDark;
+      return appearanceSettings().scheme == ColorScheme::Light ? Tokens::schemeLight : Tokens::schemeDark;
     }
 
     const Tokens::Scheme& menuScheme(const GlassPanel& glass) {
@@ -76,7 +79,7 @@ namespace andromeda::ov {
       if (level.target() == to) {
         return;
       }
-      if (config().animation.enabled) {
+      if (animationSettings().enabled) {
         level.steerSpring(to, motionSpring(on ? Tokens::springFadeOut : Tokens::springFade));
       } else {
         level.snap(to);
@@ -160,7 +163,7 @@ namespace andromeda::ov {
   Chrome::Chrome(wlr_scene_tree* parent, Output* output) : m_tree(wlr_scene_tree_create(parent)), m_output(output) {
     if (m_tree != nullptr) {
       m_filterGlass = std::make_unique<GlassPanel>(m_tree, glass::Role::Menu);
-      m_filterGlass->setBottomLayerOnly(config().appearance.blur.optimized);
+      m_filterGlass->setBottomLayerOnly(appearanceSettings().blur.optimized);
       m_filterGlass->setEnabled(false);
     }
   }
@@ -380,11 +383,10 @@ namespace andromeda::ov {
     wlr_scene_node_set_position(&label.text->node, left + lead, (label.height - label.textHeight) / 2);
     if (style.icon != nullptr) {
       if (label.icon == nullptr) {
-        label.icon = wlr_scene_buffer_create(label.tree, style.icon);
-      } else {
-        wlr_scene_buffer_set_buffer(label.icon, style.icon);
+        label.icon = wlr_scene_buffer_create(label.tree, nullptr);
       }
       if (label.icon != nullptr) {
+        label.iconImage.show(label.icon, style.icon);
         label.icon->point_accepts_input = [](wlr_scene_buffer*, double*, double*) { return false; };
         wlr_scene_buffer_set_dest_size(label.icon, style.iconSize, style.iconSize);
         wlr_scene_node_set_position(&label.icon->node, left, (label.height - style.iconSize) / 2);
@@ -392,6 +394,7 @@ namespace andromeda::ov {
     } else if (label.icon != nullptr) {
       wlr_scene_node_destroy(&label.icon->node);
       label.icon = nullptr;
+      label.iconImage.reset();
     }
     label.alpha = -1.0F; // the new buffer starts opaque
   }
@@ -496,9 +499,9 @@ namespace andromeda::ov {
       return;
     }
     const Placement& placement = *frame.placement;
-    const auto& colors = config().colors;
+    const auto& colors = colorSettings();
     // Ink and fills follow the scheme, as the glass pieces do: colors.* hold one scheme's values.
-    const bool light = config().appearance.scheme == ColorScheme::Light;
+    const bool light = appearanceSettings().scheme == ColorScheme::Light;
     const Tokens::Scheme& scheme = activeScheme();
     // Name and title capsules are tint-only over the overview's cached wallpaper blur: no per-frame blur.
     const std::array<float, 4> thick = tokenColor(schemePlane(scheme.tintThick, light));
@@ -835,7 +838,7 @@ namespace andromeda::ov {
           .font = font,
           .height = u(kCloseSize),
           .maxWidth = u(kCloseSize),
-          .fill = tokenColor(schemePlane(scheme.tintThick, config().appearance.scheme == ColorScheme::Light))
+          .fill = tokenColor(schemePlane(scheme.tintThick, appearanceSettings().scheme == ColorScheme::Light))
       };
       CloseButton& button = m_closeButtons[hovered->key];
       setLabel(button.idle, span(tokenColor(scheme.label1), "bold", "✕"), style, frame.scale);
@@ -1111,7 +1114,7 @@ namespace andromeda::ov {
       }
       const wlr_box box = placed(block.box);
       std::array<float, 4> color{};
-      premultiplied(color.data(), config().colors.accentPrimary, block.alpha * opacity);
+      premultiplied(color.data(), colorSettings().accentPrimary, block.alpha * opacity);
       wlr_scene_node_set_position(&block.rect->node, box.x, box.y);
       wlr_scene_rect_set_size(block.rect, box.width, box.height);
       wlr_scene_rect_set_corner_radius(block.rect, scaledRadius(kMenuArtRadius, m_ui));

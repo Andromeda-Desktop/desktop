@@ -1,10 +1,11 @@
 #pragma once
 
+#include "core/signal.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_dispatcher.h"
+#include "shell/panel/panel_slot.h"
 #include "ui/dialogs/layer_popup_host.h"
 #include "wayland/layer_surface.h"
-#include "ui/signal.h"
 
 #include <cstdint>
 #include <functional>
@@ -47,7 +48,10 @@ public:
   void
   initialize(CompositorPlatform& platform, ConfigService* config, RenderContext* renderContext, PopupGrabHost& grab);
 
-  void registerPanel(const std::string& id, std::unique_ptr<Panel> content);
+  void registerPanel(const std::string& id, PanelSlot<Panel> slot);
+  // Teardown began: no panel is built from now on.
+  void stopBuildingPanels();
+  void appendPanelsBuilt(std::vector<std::pair<std::string, bool>>& out) const;
   void unregisterPanel(const std::string& id);
   [[nodiscard]] bool hasPanel(std::string_view id) const noexcept;
   void appendPanelIds(std::vector<std::string>& out) const;
@@ -109,7 +113,7 @@ private:
   ConfigService* m_config = nullptr;
   RenderContext* m_renderContext = nullptr;
   PopupGrabHost* m_grab = nullptr;
-  std::unordered_map<std::string, std::unique_ptr<Panel>> m_panels;
+  std::unordered_map<std::string, PanelSlot<Panel>> m_panels;
   std::vector<std::unique_ptr<Instance>> m_instances;
   std::function<void()> m_panelClosedCallback;
 };

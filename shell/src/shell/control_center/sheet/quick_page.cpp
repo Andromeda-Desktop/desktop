@@ -3,7 +3,7 @@
 #include "shell/control_center/battery_reading.h"
 #include "shell/control_center/device_card.h"
 #include "ui/controls/context_menu.h"
-#include "shell/session/session_action_meta.h"
+#include "session/session_action_meta.h"
 #include "shell/control_center/sheet/power_menu_page.h"
 
 #include "compositors/rotation_lock.h"
@@ -39,6 +39,8 @@
 #include "render/scene/input_area.h"
 #include "ui/controls/scroll_view.h"
 #include "config/config_service.h"
+#include "control_center/control_center_settings.h"
+#include "system/brightness_settings.h"
 #include "ui/controls/slider.h"
 #include "ui/controls/spinner.h"
 #include "ui/palette.h"
@@ -872,7 +874,9 @@ std::unique_ptr<Flex> QuickPage::create() {
   brightnessIcon->setPadding(0.0F);
   brightnessIcon->setOnClick([this] {
     if (m_services.config != nullptr) {
-      m_services.config->setOverride({"brightness", "automatic"}, !m_services.config->config().brightness.automatic);
+      m_services.config->setOverride(
+          {"brightness", "automatic"}, !brightnessSettings(m_services.config->config()).automatic
+      );
     }
   });
   const float iconOutset = Tokens::componentMixerIconGap * 0.5F * s;
@@ -1052,7 +1056,8 @@ const std::vector<std::string>& QuickPage::tileIdsAll() {
 
 std::vector<quick_tiles::Tile> QuickPage::savedTileOrder() const {
   const auto* config = m_services.config;
-  const auto& stored = config != nullptr ? config->config().controlCenter.quickTiles : std::vector<std::string>{};
+  const auto& stored =
+      config != nullptr ? controlCenterSettings(config->config()).quickTiles : std::vector<std::string>{};
   std::vector<quick_tiles::Tile> order;
   for (const std::string& entry : stored.empty() ? tileOrderDefault() : stored) {
     if (quick_tiles::Tile tile = quick_tiles::parse(entry); !std::ranges::contains(order, tile.id, &quick_tiles::Tile::id)) {
@@ -1880,7 +1885,7 @@ void QuickPage::showVolumeIcon(const AudioNode& sink, float volume) {
 
 void QuickPage::syncSliders() {
   if (m_services.config != nullptr) {
-    m_brightnessIcon->setGlyph(m_services.config->config().brightness.automatic ? "brightness-auto" : "sun");
+    m_brightnessIcon->setGlyph(brightnessSettings(m_services.config->config()).automatic ? "brightness-auto" : "sun");
   }
   if (m_brightnessSlider->dragging() || m_volumeSlider->dragging()) {
     return;

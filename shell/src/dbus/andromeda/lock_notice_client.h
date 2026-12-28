@@ -1,8 +1,8 @@
 #pragma once
 
-#include "shell/lockscreen/lock_notice_groups.h"
-#include "shell/lockscreen/lock_timers.h"
 #include "dbus/name_owner_watch.h"
+#include "lock_notice/lock_notice_groups.h"
+#include "lock_notice/lock_timers.h"
 
 #include <functional>
 #include <memory>

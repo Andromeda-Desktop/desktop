@@ -1,16 +1,18 @@
 #include "workspace/scratchpad.h"
 
-#include "config/config.h"
+#include "core/animation_loop.h"
 #include "input/cursor.h"
 #include "input/seat.h"
 #include "output/output.h"
 #include "overview/overview.h"
+#include "scene/animation_settings.h"
 #include "scene/effect_registry.h"
 #include "scene/surface_blur.h"
 #include "server/server.h"
 #include "view/view.h"
 #include "wlr.h"
 #include "workspace/workspace.h"
+#include "workspace/workspace_settings.h"
 
 #include <algorithm>
 #include <cassert>
@@ -53,25 +55,27 @@ namespace andromeda {
 
     // A pad's `[[scratchpad]]` definition, or null when it has none, as the implicit pad does.
     const ScratchpadConfig* definitionFor(std::string_view name) {
-      const auto definition = std::ranges::find(config().scratchpads, name, &ScratchpadConfig::name);
-      return definition != config().scratchpads.end() ? &*definition : nullptr;
+      const auto& scratchpads = scratchpadSettings();
+      const auto definition = std::ranges::find(scratchpads, name, &ScratchpadConfig::name);
+      return definition != scratchpads.end() ? &*definition : nullptr;
     }
   } // namespace
 
   ScratchpadManager::ScratchpadManager(Server& server, wlr_scene_tree* root, wlr_scene_tree* raisedRoot)
       : m_server(&server), m_root(root), m_raisedRoot(raisedRoot) {
-    m_server->registerAnimatable(this);
-    if (config().scratchpads.empty()) {
+    m_server->animationLoop().add(*this);
+    const auto& scratchpads = scratchpadSettings();
+    if (scratchpads.empty()) {
       m_scratchpads.try_emplace(std::string(kImplicitScratchpad));
     } else {
-      for (const ScratchpadConfig& scratchpad : config().scratchpads) {
+      for (const ScratchpadConfig& scratchpad : scratchpads) {
         m_scratchpads.try_emplace(scratchpad.name);
       }
     }
   }
 
   ScratchpadManager::~ScratchpadManager() {
-    m_server->unregisterAnimatable(this);
+    m_server->animationLoop().remove(*this);
     for (auto& [output, rect] : m_dimRects) {
       wlr_scene_node_destroy(&rect->node);
     }
@@ -408,7 +412,7 @@ namespace andromeda {
     if (output == nullptr) {
       return;
     }
-    const auto& animation = config().animation;
+    const auto& animation = animationSettings();
     const auto& scratchpad = animation.scratchpad;
     auto fadeIt = m_backdropFades.try_emplace(output, 0.0).first;
     AnimatedValue& backdropFade = fadeIt->second;
@@ -436,7 +440,7 @@ namespace andromeda {
     }
     Output* output = state->output;
     const wlr_box targetArea = floatingArea(*m_server, output);
-    const auto& animation = config().animation;
+    const auto& animation = animationSettings();
     const auto& scratchpad = animation.scratchpad;
     const bool animate = animateTransition && output != nullptr && animation.enabled && scratchpad.enabled;
     retargetBackdrop(output, visibleOn(output), animateTransition);
@@ -698,8 +702,9 @@ namespace andromeda {
       return;
     }
     const bool visible = visibleOn(output);
-    const double dim = config().animation.scratchpad.dim;
-    const bool blurEnabled = config().animation.scratchpad.blur;
+    const auto& scratchpad = animationSettings().scratchpad;
+    const double dim = scratchpad.dim;
+    const bool blurEnabled = scratchpad.blur;
     const auto fade = m_backdropFades.find(output);
     const float currentAlpha = fade != m_backdropFades.end() ? static_cast<float>(fade->second.current()) : 0.0F;
 
@@ -824,7 +829,7 @@ namespace andromeda {
   }
 
   void ScratchpadManager::applyConfig() {
-    const auto& animation = config().animation;
+    const auto& animation = animationSettings();
     const bool animate = animation.enabled && animation.scratchpad.enabled;
     if (!animate) {
       for (auto& [output, fade] : m_backdropFades) {
@@ -1402,10 +1407,11 @@ namespace andromeda {
 
   void ScratchpadManager::reconcileConfig() {
     std::set<std::string, std::less<>> desired;
-    if (config().scratchpads.empty()) {
+    const auto& scratchpads = scratchpadSettings();
+    if (scratchpads.empty()) {
       desired.emplace(kImplicitScratchpad);
     } else {
-      for (const ScratchpadConfig& scratchpad : config().scratchpads) {
+      for (const ScratchpadConfig& scratchpad : scratchpads) {
         desired.emplace(scratchpad.name);
       }
     }

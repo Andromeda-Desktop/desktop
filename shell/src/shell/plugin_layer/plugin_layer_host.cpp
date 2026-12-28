@@ -106,6 +106,10 @@ void PluginLayerHost::onOutputChange() {
   }
 }
 
+bool PluginLayerHost::hasInstances() const noexcept {
+  return std::ranges::any_of(m_entries, [](const auto& entry) { return !entry->instances.empty(); });
+}
+
 void PluginLayerHost::onConfigReload() {
   for (auto& entry : m_entries) {
     for (auto& instance : entry->instances) {

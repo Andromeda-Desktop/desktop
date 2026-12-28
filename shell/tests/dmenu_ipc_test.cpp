@@ -4,6 +4,7 @@
 #include "core/timer_manager.h"
 #include "launcher/dmenu_ipc.h"
 #include "launcher/dmenu_socket_path.h"
+#include "launcher/launcher_provider.h"
 #include "protocols/ipc_channel.h"
 #include "shell/launcher/launcher_panel.h"
 #include "shell/panel/panel_manager.h"
@@ -16,6 +17,7 @@
 #include <string>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 class LauncherPanelTestAccess {
@@ -37,11 +39,16 @@ int main() {
     LauncherPanel launcher(nullptr, nullptr, nullptr);
     DmenuIpcService service;
     PollSource& source = service;
-    service.setLauncherPanel(&launcher);
-    service.setPanelManager(&manager);
+    service.setLauncher({
+        .addProvider = [&launcher](auto provider) { launcher.addProvider(std::move(provider)); },
+        .setScopedProvider = [&launcher](auto id, auto placeholder) { launcher.setScopedProvider(id, placeholder); },
+        .clearProvidersWithIdPrefix = [&launcher](auto prefix) { launcher.clearProvidersWithIdPrefix(prefix); },
+        .isOpen = [&manager] { return manager.isOpenPanel("launcher"); },
+        .open = [&manager] { manager.openPanel("launcher", PanelOpenRequest{}); },
+    });
     TEST_CHECK(service.start());
 
-    const auto path = noctalia::launcher::resolveDmenuSocketPath().path;
+    const auto path = andromeda::launcher::resolveDmenuSocketPath().path;
     const auto end = Clock::now() + std::chrono::seconds(10);
     const ipc::Fd client = ipc::connectTo(path, end);
     TEST_CHECK(static_cast<bool>(client));

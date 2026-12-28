@@ -4,7 +4,6 @@
 #include "render/animation/animation_manager.h"
 #include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
-#include "shell/safe_mode/safe_mode_panel.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/glyph.h"
@@ -14,9 +13,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string_view>
 #include <utility>
 
 namespace {
+  constexpr std::string_view kPanelId = "safe-mode";
   const float& kEnd = Tokens::spaceP12;
   const float& kGap = Tokens::spaceP8;
 } // namespace
@@ -27,7 +28,7 @@ void SafeModeWidget::create() {
   auto root = ui::inputArea({.out = &m_area});
   m_area->setOnEnter([this](const InputArea::PointerData&) { setHovered(true); });
   m_area->setOnLeave([this] { setHovered(false); });
-  m_area->setOnClick([this](const InputArea::PointerData&) { requestPanelToggle(SafeModePanel::kPanelId); });
+  m_area->setOnClick([this](const InputArea::PointerData&) { requestPanelToggle(kPanelId); });
   const auto fill = [&](Box*& out, ColorRole color, float opacity) {
     m_area->addChild(
         ui::box({
@@ -122,5 +123,5 @@ void SafeModeWidget::setHovered(bool hovered) {
 }
 
 const Node* SafeModeWidget::panelSource(std::string_view panelId) const {
-  return panelId == SafeModePanel::kPanelId ? root() : nullptr;
+  return panelId == kPanelId ? root() : nullptr;
 }

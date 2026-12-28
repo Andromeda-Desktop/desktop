@@ -1,5 +1,8 @@
-#include "config/config.h"
+#include "config/effects.h"
+#include "core/animation.h"
+#include "core/animation_loop.h"
 #include "core/log.h"
+#include "design_tokens.h"
 #include "input/cursor.h"
 #include "input/seat.h"
 #include "layer/layer_surface.h"
@@ -7,6 +10,8 @@
 #include "output/output.h"
 #include "overview/overview.h"
 #include "overview/overview_internal.h"
+#include "scene/animation_settings.h"
+#include "scene/appearance_settings.h"
 #include "scene/buffer_copy.h"
 #include "scene/effect_draw.h"
 #include "scene/effect_registry.h"
@@ -15,6 +20,7 @@
 #include "server/color_manager.h"
 #include "server/dsk_surface.h"
 #include "server/server.h"
+#include "view/close_snapshots.h"
 #include "view/view.h"
 extern "C" {
 #include <andromedafx/render/effect.h>
@@ -65,7 +71,7 @@ namespace andromeda {
         .builtinEffect = !m_inScratchpad && effectRegistry().lifecycleEffect(AnimationEvent::WindowsIn) != nullptr,
         .alphaEquivalent = fadeInPlace(),
         .slideStyle = !m_inScratchpad
-            && config().animation.windowsIn.style == "slide"
+            && animationSettings().windowsIn.style == "slide"
             && effectRegistry().animationEffect(AnimationEvent::WindowsIn) == nullptr,
     };
   }
@@ -131,7 +137,7 @@ namespace andromeda {
   }
 
   float View::opacityWithoutFade() const {
-    const float ruleOpacity = scheduledFullscreen() && config().appearance.opaqueFullscreen ? 1.0F : m_ruleOpacity;
+    const float ruleOpacity = scheduledFullscreen() && appearanceSettings().opaqueFullscreen ? 1.0F : m_ruleOpacity;
     return ruleOpacity * overlayOpacity() * static_cast<float>(m_dragOpacity.current() * m_focusDim.current());
   }
 
@@ -156,7 +162,7 @@ namespace andromeda {
     if (!shapeCoversSurface()) {
       return false;
     }
-    if (config().appearance.opaqueFullscreen) {
+    if (appearanceSettings().opaqueFullscreen) {
       return true;
     }
     return contentOpaque();
@@ -210,7 +216,7 @@ namespace andromeda {
     if (m_peekFade.target() == target) {
       return;
     }
-    const auto& animation = config().animation;
+    const auto& animation = animationSettings();
     if (animation.enabled && shown()) {
       m_peekFade.steerSpring(target, motionSpring(hidden ? Tokens::springFadeOut : Tokens::springFade));
       scheduleFrame();
@@ -572,13 +578,13 @@ namespace andromeda {
   }
 
   bool View::tiledResizeWaitsForClient() const {
-    const auto& animation = config().animation;
+    const auto& animation = animationSettings();
     return tiled() && animation.windowsResize.waitsForClient(animation.enabled);
   }
 
   void View::enterDragPresentation() {
     cancelPositionAnimation();
-    fadeDragOpacity(config().appearance.dragOpacity);
+    fadeDragOpacity(appearanceSettings().dragOpacity);
     // The insert hint sits below the dragged window, out of reach of the cached background blur.
     m_decoration.setBlurLive(true);
     if (m_ssdFrame != nullptr)
@@ -622,7 +628,7 @@ namespace andromeda {
       return false;
     }
     m_dragBounds = fit->bounds;
-    const auto& drag = config().animation.windowsDrag;
+    const auto& drag = animationSettings().windowsDrag;
     m_dragPhysics.begin(
         static_cast<float>(fit->bounds.width), static_cast<float>(fit->bounds.height), fit->grab[0], fit->grab[1],
         m_dragPhysics.active() ? m_dragPhysics.transitionId() : nextAnimationTransitionId(),
@@ -699,7 +705,7 @@ namespace andromeda {
     if (m_dragPhysics.active()) {
       if (!wasActive) {
         // Integration starts at the motion that wakes the sheet.
-        m_dragPhysicsMsec = static_cast<double>(m_server->animationClockMsec());
+        m_dragPhysicsMsec = static_cast<double>(m_server->animationLoop().clockMsec());
       }
       scheduleFrame();
     }
@@ -766,7 +772,7 @@ namespace andromeda {
     if (m_presentation.targeting(width, height)) {
       return;
     }
-    const auto& animation = config().animation;
+    const auto& animation = animationSettings();
     const auto& resize = animation.windowsResize;
     if (!animation.enabled || !resize.enabled) {
       m_presentation.setSize(width, height);
@@ -798,7 +804,7 @@ namespace andromeda {
     if (attached() || std::lround(m_lift.target()) == pixels) {
       return;
     }
-    if (config().animation.enabled && !config().appearance.reduceMotion && shown()) {
+    if (animationSettings().enabled && !appearanceSettings().reduceMotion && shown()) {
       m_lift.steerSpring(pixels, motionSpring(Tokens::springMove));
       scheduleFrame();
     } else {
@@ -925,7 +931,7 @@ namespace andromeda {
     if (m_presentation.width() <= 0 || m_presentation.height() <= 0) {
       return;
     }
-    const auto& open = config().animation.windowsIn;
+    const auto& open = animationSettings().windowsIn;
     const int targetW = m_presentation.width();
     const int targetH = m_presentation.height();
     const int targetX = layoutX();
@@ -946,7 +952,7 @@ namespace andromeda {
   }
 
   void View::startOpenAnimation(std::optional<wlr_box> from) {
-    const auto& animation = config().animation;
+    const auto& animation = animationSettings();
     const auto& open = animation.windowsIn;
     m_customFade =
         animation.enabled && open.enabled && effectRegistry().animationEffect(AnimationEvent::WindowsIn) != nullptr;
@@ -1093,7 +1099,7 @@ namespace andromeda {
     if (frame.backdrop != nullptr) {
       return;
     }
-    frame.backdrop = wlr_scene_rect_create(frame.tree, 0, 0, config().colors.backdrop.data());
+    frame.backdrop = wlr_scene_rect_create(frame.tree, 0, 0, colorSettings().backdrop.data());
     if (frame.backdrop != nullptr) {
       wlr_scene_node_lower_to_bottom(&frame.backdrop->node);
     }
@@ -1367,7 +1373,7 @@ namespace andromeda {
       m_posY.snap(y);
       return;
     }
-    const auto& animation = config().animation;
+    const auto& animation = animationSettings();
     const auto& move = animation.windowsMove;
     if (!animation.enabled || !move.enabled) {
       setPosition(x, y);
@@ -1463,8 +1469,12 @@ namespace andromeda {
         nullptr, nullptr
     );
     bindAnimationEffect(border, AnimationEvent::Border, m_borderColorAnim, m_borderFocusedState ? 1.0F : -1.0F);
-    // Persistent effects. With none configured this costs one string check per slot and never reads the clock.
-    if (m_effects.configured() || effectRegistry().active()) {
+    // With none configured this costs one string check per slot and never reads the clock.
+    const bool persistent = persistentEffects();
+    if (ownTrees) {
+      m_effectsAtRest = !persistent && !m_layoutMotion && !hasActiveAnimations();
+    }
+    if (persistent) {
       wlr_scene_node* captureSurface = nullptr;
       if (ownTrees && m_effects.needsSurface()) {
         surface = toplevelSurfaceTreeNode(m_contentTree, rootSurface());
@@ -1486,13 +1496,15 @@ namespace andromeda {
           .scale = scale,
           .seconds = m_effects.configured() && output != nullptr ? output->effectSeconds() : 0.0F,
 #ifdef ANDROMEDA_TEST_IPC
-          .clockAdvancing = !m_server->animationClockFrozen(),
+          .clockAdvancing = !m_server->animationLoop().frozen(),
 #endif
           .output = output,
           .outputBox = output != nullptr ? output->layoutBox() : wlr_box{},
       });
     }
   }
+
+  bool View::persistentEffects() const { return m_effects.configured() || effectRegistry().active(); }
 
   bool View::tickAnimations(double nowMsec) {
     bool active = false;
@@ -1639,13 +1651,15 @@ namespace andromeda {
       active = hasActiveAnimations() || active;
     }
     // dsk_shape_v1 animations the client hands over move the shape glass between commits.
-    if (const DskSurfaceManager* dsk = m_server->dskSurfaces();
-        dsk != nullptr && shapeGlassState() != nullptr && dsk->tick(rootSurface(), nowMsec)) {
+    const bool shapeGlass = shapeGlassState() != nullptr;
+    if (shapeGlass && m_server->dskSurfaces()->tick(rootSurface(), nowMsec)) {
       updateShapeGlass();
     }
     m_decoration.tickShapeGlass(nowMsec);
-    active = shapeGlassAnimating() || active;
-    syncAnimationEffects();
+    active = (shapeGlass ? shapeGlassAnimating() : m_decoration.shapeGlassAnimating()) || active;
+    if (active || !m_effectsAtRest || persistentEffects()) {
+      syncAnimationEffects();
+    }
     if (!active && mapped() && m_xsurface != nullptr) {
       syncXwaylandConfigure();
     }
@@ -1734,7 +1748,7 @@ namespace andromeda {
   }
 
   CloseSnapshotId View::beginCloseAnimation() {
-    const auto& animation = config().animation;
+    const auto& animation = animationSettings();
     const bool held = tiled() && m_workspace != nullptr && animation.holdsClosedTile();
     if (!mapped()
         || presentationSuppressed()
@@ -1891,9 +1905,9 @@ namespace andromeda {
     if (shadow.tree != nullptr) {
       wlr_scene_node_set_capture_excluded(&shadow.tree->node, excluded);
     }
-    const CloseSnapshotId id = m_server->animateCloseSnapshot(
+    const CloseSnapshotId id = m_closeSnapshots.animate(
         output, snap, content, std::move(snapBorders), m_presentedBox,
-        held ? std::optional{Server::CloseSnapshotOverrides{.held = true}} : std::nullopt, shadow, titleBarHeight()
+        held ? std::optional{CloseStyle{.held = true}} : std::nullopt, shadow, titleBarHeight()
     );
     output->requestFrame();
     return id;

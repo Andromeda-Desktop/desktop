@@ -1,6 +1,7 @@
 #include "shell/settings/settings_registry_internal.h"
 #include "config/app_icon_settings.h"
 
+#include "bar/bar_settings_schema.h"
 #include "config/config_types.h"
 #include "config/schema/config_schema.h"
 #include "config/schema/ranges.h"
@@ -10,12 +11,13 @@
 #include "i18n/i18n.h"
 #include "launcher/panel_catalog.h"
 #include "pipewire/sound_player.h"
-#include "shell/bar/widget_gesture.h"
+#include "bar/widget_gesture.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/control_center/control_center_panel.h"
-#include "shell/control_center/shortcut_registry.h"
-#include "shell/settings/color_spec_picker.h"
-#include "shell/wallpaper/wallpaper_paths.h"
+#include "shell/shortcuts/shortcut_registry.h"
+#include "shell/color_spec_picker.h"
+#include "wallpaper/wallpaper_paths.h"
+#include "shell/osd/osd_settings_schema.h"
 #include "system/sysmon_threshold_profile.h"
 #include "system/system_font.h"
 #include "theme/builtin_palettes.h"
@@ -57,7 +59,7 @@ namespace settings {
     const auto& env = ctx.env;
     auto& entries = ctx.entries;
 
-    auto osdRows = generateSchemaEntries(noctalia::config::schema::osdSchema(), cfg.osd, {"osd"}, &env);
+    auto osdRows = generateSchemaEntries(osdSettingsSchema(), osdSettings(cfg), {"osd"}, &env);
     appendRow(entries, osdRows, "enabled");
     const std::size_t osdGatedStart = entries.size();
     appendRow(entries, osdRows, "position");
@@ -65,8 +67,8 @@ namespace settings {
     for (std::size_t i = osdGatedStart; i < entries.size(); ++i) {
       SettingVisibility prev = std::move(entries[i].visibleWhen);
       entries[i].visibleWhen = prev
-          ? SettingVisibility{[prev = std::move(prev)](const Config& c) { return c.osd.enabled && prev(c); }}
-          : SettingVisibility{[](const Config& c) { return c.osd.enabled; }};
+          ? SettingVisibility{[prev = std::move(prev)](const Config& c) { return osdSettings(c).enabled && prev(c); }}
+          : SettingVisibility{[](const Config& c) { return osdSettings(c).enabled; }};
     }
   }
 
@@ -77,7 +79,7 @@ namespace settings {
     const auto& positionSelect = ctx.positionSelect;
 
     // Bar: register every configured bar so global search can surface settings from all of them.
-    for (const auto& bar : cfg.bars) {
+    for (const auto& bar : bars(cfg)) {
       constexpr SettingsSection section = SettingsSection::Bar;
       const std::vector<std::string> root = {"bar", bar.name};
       auto path = [&](std::string key) {
@@ -85,7 +87,7 @@ namespace settings {
         p.push_back(std::move(key));
         return p;
       };
-      auto barRows = generateSchemaEntries(noctalia::config::schema::barFieldsSchema(), bar, root);
+      auto barRows = generateSchemaEntries(barFieldsSchema(), bar, root);
       appendRow(entries, barRows, "enabled");
       entries.push_back(makeEntry(
           section, "general", tr("settings.schema.shared.position.label"),
@@ -107,7 +109,7 @@ namespace settings {
     const auto& positionSelect = ctx.positionSelect;
 
     // Bar monitor overrides (all bars).
-    for (const auto& bar : cfg.bars) {
+    for (const auto& bar : bars(cfg)) {
       for (const auto& ovr : bar.monitorOverrides) {
         constexpr SettingsSection section = SettingsSection::Bar;
         const std::vector<std::string> root = {"bar", bar.name, "monitor", ovr.match};
@@ -118,7 +120,7 @@ namespace settings {
         };
 
         const BarConfig resolved = resolveBarMonitorOverride(bar, ovr);
-        auto ovrRows = generateSchemaEntries(noctalia::config::schema::barFieldsSchema(), resolved, root);
+        auto ovrRows = generateSchemaEntries(barFieldsSchema(), resolved, root);
         appendRow(entries, ovrRows, "enabled");
         entries.push_back(makeEntry(
             section, "general", tr("settings.schema.shared.position.label"),

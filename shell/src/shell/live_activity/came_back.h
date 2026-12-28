@@ -2,7 +2,7 @@
 
 #include "i18n/i18n.h"
 #include "shell/live_activity/center_pick.h"
-#include "shell/live_activity/live_activity.h"
+#include "shell/live_activity.h"
 #include "time/time_format.h"
 
 #include <chrono>

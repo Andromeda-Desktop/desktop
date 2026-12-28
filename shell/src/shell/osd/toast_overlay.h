@@ -1,9 +1,9 @@
 #pragma once
 
+#include "core/signal.h"
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_dispatcher.h"
-#include "ui/signal.h"
 #include "wayland/glass_surface.h"
 #include "wayland/layer_surface.h"
 

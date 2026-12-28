@@ -1,25 +1,26 @@
 #include "core/files/resource_paths.h"
 #include "shell/dock/dock_items.h"
 
-#include "shell/live_activity/live_activity.h"
+#include "shell/live_activity.h"
 #include "ui/controls/count_badge.h"
 #include "ui/controls/progress_bar.h"
 #include "config/app_icon_settings.h"
 
 #include "config/config_service.h"
 #include "core/ui_phase.h"
+#include "dock/dock_settings.h"
 #include "i18n/i18n.h"
 #include "motion/desk_motion.h"
 #include "render/animation/motion_service.h"
 #include "render/core/renderer.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
-#include "shell/dock/dock_geometry.h"
+#include "dock/dock_geometry.h"
 #include "shell/dock/dock_instance.h"
 #include "shell/dock/dock_model.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "system/icon_resolver.h"
-#include "system/internal_app_metadata.h"
+#include "app_catalog/internal_app_metadata.h"
 #include "ui/app_icon_colorization.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
@@ -69,7 +70,7 @@ namespace {
   constexpr std::int32_t kPinnedCapZ = 1 << 20;
   constexpr auto kDragHoldDelay = std::chrono::milliseconds(300);
 
-  [[nodiscard]] float pointerMainOnRow(const DockConfig& cfg, const InputArea* area, float localX, float localY) {
+  [[nodiscard]] float pointerMainOnRow(const DockSettings& cfg, const InputArea* area, float localX, float localY) {
     if (area == nullptr) {
       return 0.0F;
     }
@@ -88,34 +89,34 @@ namespace {
     TooltipManager::instance().onHoverChange(nullptr, nullptr, OutputId::None);
   }
 
-  [[nodiscard]] int dockIconDecodeTargetSize(const DockConfig& cfg) {
+  [[nodiscard]] int dockIconDecodeTargetSize(const DockSettings& cfg) {
     const float hoverScale = cfg.magnification ? std::max(1.0F, cfg.magnificationScale) : 1.0F;
     const float peakScale = std::max(1.0F, hoverScale);
     return std::max(1, static_cast<int>(std::round(static_cast<float>(cfg.iconSize) * peakScale)));
   }
 
-  [[nodiscard]] float glyphCell(const DockConfig& cfg) {
+  [[nodiscard]] float glyphCell(const DockSettings& cfg) {
     return static_cast<float>(shell::dock::dockGlyphCellSize(cfg));
   }
 
   // A launcher or trash glyph node is glyphCell square: flush on the main axis, centred on the cross axis.
-  [[nodiscard]] float glyphBaseX(const DockConfig& cfg) {
+  [[nodiscard]] float glyphBaseX(const DockSettings& cfg) {
     return kCellPad + (shell::dock::isVerticalEdge(cfg.position)
                            ? std::round((static_cast<float>(cfg.iconSize) - glyphCell(cfg)) * 0.5F)
                            : 0.0F);
   }
 
-  [[nodiscard]] float glyphBaseY(const DockConfig& cfg) {
+  [[nodiscard]] float glyphBaseY(const DockSettings& cfg) {
     return kCellPad + (shell::dock::isVerticalEdge(cfg.position)
                            ? 0.0F
                            : std::round((static_cast<float>(cfg.iconSize) - glyphCell(cfg)) * 0.5F));
   }
 
-  [[nodiscard]] float launcherIconSize(const DockConfig& cfg) { return glyphCell(cfg); }
+  [[nodiscard]] float launcherIconSize(const DockSettings& cfg) { return glyphCell(cfg); }
 
-  [[nodiscard]] float launcherIconBaseX(const DockConfig& cfg) { return glyphBaseX(cfg); }
+  [[nodiscard]] float launcherIconBaseX(const DockSettings& cfg) { return glyphBaseX(cfg); }
 
-  [[nodiscard]] float launcherIconBaseY(const DockConfig& cfg) { return glyphBaseY(cfg); }
+  [[nodiscard]] float launcherIconBaseY(const DockSettings& cfg) { return glyphBaseY(cfg); }
 
   void applyHoverIconVisual(Node* iconNode, DockEdge edge, float baseX, float baseY, float iconSize, float scale) {
     if (iconNode == nullptr) {
@@ -272,7 +273,7 @@ namespace {
   }
 
   void syncHoveredTooltipAnchor(
-      InputArea* area, const DockConfig& cfg, float iconBaseX, float iconBaseY, float iconSize, float scale
+      InputArea* area, const DockSettings& cfg, float iconBaseX, float iconBaseY, float iconSize, float scale
   ) {
     if (area == nullptr || !area->hovered()) {
       return;
@@ -309,7 +310,7 @@ namespace {
     }
   }
 
-  void configureDockTooltip(InputArea& area, const DockConfig& cfg, std::string text) {
+  void configureDockTooltip(InputArea& area, const DockSettings& cfg, std::string text) {
     setDockTooltipText(area, std::move(text));
     area.setTooltipPlacement(tooltipPlacementAwayFromEdge(shell::dock::dockEdgeKey(cfg.position)));
     area.setTooltipAnchorInsets(
@@ -390,11 +391,11 @@ namespace shell::dock {
     return "bottom";
   }
 
-  std::string_view dockLauncherIconGlyph(const DockConfig& cfg) {
+  std::string_view dockLauncherIconGlyph(const DockSettings& cfg) {
     return cfg.launcherIcon.empty() ? "grain" : std::string_view{cfg.launcherIcon};
   }
 
-  std::unique_ptr<Flex> makeDockItemRow(const DockConfig& cfg, bool vertical) {
+  std::unique_ptr<Flex> makeDockItemRow(const DockSettings& cfg, bool vertical) {
     const auto pad = static_cast<float>(shell::dock::dockPadding(cfg));
     auto row = ui::flex(
         vertical ? FlexDirection::Vertical : FlexDirection::Horizontal,
@@ -438,7 +439,7 @@ namespace shell::dock {
   }
 
   std::unique_ptr<InputArea> createLauncherButton(
-      DockInstance& instance, const DockConfig& cfg, const std::shared_ptr<DockItemClickContext>& clickContext
+      DockInstance& instance, const DockSettings& cfg, const std::shared_ptr<DockItemClickContext>& clickContext
   ) {
     const DockEdge edge = cfg.position;
     const bool vert = shell::dock::isVerticalEdge(edge);
@@ -501,7 +502,7 @@ namespace shell::dock {
   }
 
   std::unique_ptr<InputArea> createTrashButton(
-      DockInstance& instance, const DockConfig& cfg, DockItemSceneDependencies deps,
+      DockInstance& instance, const DockSettings& cfg, DockItemSceneDependencies deps,
       const std::shared_ptr<DockItemClickContext>& clickContext
   ) {
     const float g = glyphCell(cfg);
@@ -1226,7 +1227,7 @@ namespace shell::dock {
     float endCapStart = std::numeric_limits<float>::infinity(); // rest main position of the first end cap
   };
 
-  [[nodiscard]] OverflowEnds overflowEnds(const DockInstance& instance, const DockConfig& cfg) {
+  [[nodiscard]] OverflowEnds overflowEnds(const DockInstance& instance, const DockSettings& cfg) {
     OverflowEnds ends;
     if (instance.maxScrollOffset <= 0.0F || instance.viewport == nullptr) {
       return ends;
@@ -1267,7 +1268,7 @@ namespace shell::dock {
     instance.surface->requestRedraw();
   }
 
-  bool syncHoverPointerFromScene(DockInstance& instance, const DockConfig& cfg, float sceneX, float sceneY) {
+  bool syncHoverPointerFromScene(DockInstance& instance, const DockSettings& cfg, float sceneX, float sceneY) {
     if (instance.row == nullptr) {
       instance.hoverPointerValid = false;
       return false;
@@ -1663,7 +1664,7 @@ namespace shell::dock {
     return needsMoreFrames;
   }
 
-  void applyDockOverflowEnds(DockInstance& instance, const DockConfig& cfg) {
+  void applyDockOverflowEnds(DockInstance& instance, const DockSettings& cfg) {
     if (instance.row == nullptr) {
       return;
     }
@@ -1707,7 +1708,7 @@ namespace shell::dock {
     }
   }
 
-  void syncDockItemRestPositions(DockInstance& instance, const DockConfig& cfg) {
+  void syncDockItemRestPositions(DockInstance& instance, const DockSettings& cfg) {
     if (instance.row == nullptr) {
       return;
     }
@@ -1792,7 +1793,7 @@ namespace shell::dock {
 
   // ── Drag-to-reorder ──────────────────────────────────────────────────────────
 
-  std::size_t computeDragTargetIndex(const DockInstance& instance, const DockConfig& cfg, float mainPos) {
+  std::size_t computeDragTargetIndex(const DockInstance& instance, const DockSettings& cfg, float mainPos) {
     const std::size_t pinnedCount = cfg.pinned.size();
     if (pinnedCount == 0 || instance.items.empty()) {
       return 0;
@@ -1855,7 +1856,7 @@ namespace shell::dock {
     return instance.hoverPointerValid || instance.hoverAmount > 0.0F || instance.hoverAnimId != 0;
   }
 
-  void applyDragVisuals(DockInstance& instance, const DockConfig& cfg) {
+  void applyDragVisuals(DockInstance& instance, const DockSettings& cfg) {
     if (!instance.drag.active() || instance.items.empty()) {
       return;
     }
@@ -1918,7 +1919,7 @@ namespace shell::dock {
   }
 
   void releaseDragVisuals(
-      DockInstance& instance, const DockConfig& cfg, std::size_t sourceIndex, float sourceOffset, bool reordered
+      DockInstance& instance, const DockSettings& cfg, std::size_t sourceIndex, float sourceOffset, bool reordered
   ) {
     const bool vertical = shell::dock::isVerticalEdge(cfg.position);
     for (std::size_t i = 0; i < instance.items.size(); ++i) {

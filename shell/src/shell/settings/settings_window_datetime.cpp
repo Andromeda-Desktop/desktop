@@ -1,4 +1,5 @@
 #include "calendar/calendar_service.h"
+#include "calendar/calendar_settings.h"
 #include "config/config_service.h"
 #include "dbus/system_bus.h"
 #include "i18n/i18n.h"
@@ -36,7 +37,7 @@ void SettingsWindow::addDateTimeContent(
   std::vector<settings::SettingsDateTimeContext::Account> accounts;
   if (m_config != nullptr) {
     using Action = CalendarService::AccountStatus::Action;
-    for (const CalendarConfig::Account& account : m_config->config().calendar.accounts) {
+    for (const CalendarConfig::Account& account : calendarSettings(m_config->config()).accounts) {
       const Action action =
           m_calendarService != nullptr ? m_calendarService->accountStatus(account).action : Action{};
       accounts.push_back({

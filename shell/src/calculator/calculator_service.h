@@ -3,12 +3,11 @@
 #include "calculator/calculation_worker.h"
 #include "core/files/directory_watcher.h"
 
-class ConfigService;
 class HttpClient;
 
 class CalculatorService {
 public:
-  CalculatorService(ConfigService* config, HttpClient* http, DirectoryWatcher* directories);
+  CalculatorService(HttpClient* http, DirectoryWatcher* directories, std::function<bool()> offline);
   ~CalculatorService();
 
   void submit(desk_calc::Consumer consumer, desk_calc::Request request, desk_calc::Worker::Complete complete);
@@ -21,9 +20,9 @@ private:
   void fetchRateSource(std::filesystem::path path, std::vector<std::string> urls, std::function<void(bool)> complete);
   void ratesFinished(desk_calc::RateStatus status);
 
-  ConfigService* m_config;
   HttpClient* m_http;
   DirectoryWatcher* m_directories;
+  std::function<bool()> m_offline;
   desk_calc::Worker m_worker;
   std::filesystem::path m_definitions;
   DirectoryWatcher::WatchId m_watch = -1;

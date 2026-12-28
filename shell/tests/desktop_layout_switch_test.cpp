@@ -4,9 +4,14 @@
 // the user's own bar back.
 
 #include "async_file_wait.h"
+#include "bar/bar_settings.h"
+#include "bar/bar_widget_config.h"
+#include "compositors/settings_writes.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "launcher/launcher_settings.h"
 #include "shell/desktop_layout/desktop_layout.h"
+#include "shell/panel/panel_settings.h"
 #include "shell/settings/settings_registry.h"
 #include "util/file_utils.h"
 
@@ -54,8 +59,9 @@ namespace {
   }
 
   std::string widgetSetting(const Config& cfg, const std::string& widget, const std::string& key) {
-    const auto it = cfg.widgets.find(widget);
-    if (it == cfg.widgets.end()) {
+    const auto& widgets = cfg.features.get<BarWidgets>().byName;
+    const auto it = widgets.find(widget);
+    if (it == widgets.end()) {
       return "-";
     }
     const auto value = it->second.settings.find(key);
@@ -75,19 +81,19 @@ namespace {
   }
 
   std::string barState(const Config& cfg) {
-    const BarConfig& bar = cfg.bars.front();
+    const BarConfig& bar = bars(cfg).front();
     return std::format(
         "islands={} position={} dock={} thickness={} margin_ends={} margin_edge={} padding={} padding_end={} "
         "spacing={} start=[{}] center=[{}] end=[{}] blur={} shadow={} border={} solid={} groups={} "
         "capsule_thickness={} capsule_radius={} battery_label={} launcher_glyph={} tray_slots={} launcher_layout={} launcher_position={} panel_gap={}",
-        bar.islands, bar.position, cfg.dock.enabled, bar.thickness, bar.marginEnds, bar.marginEdge, bar.padding,
-        bar.paddingEnd, bar.widgetSpacing, join(bar.startWidgets), join(bar.centerWidgets), join(bar.endWidgets),
-        bar.compositorBlur, bar.shadow, bar.borderWidth,
+        bar.islands, bar.position, dockSettings(cfg).enabled, bar.thickness, bar.marginEnds, bar.marginEdge,
+        bar.padding, bar.paddingEnd, bar.widgetSpacing, join(bar.startWidgets), join(bar.centerWidgets),
+        join(bar.endWidgets), bar.compositorBlur, bar.shadow, bar.borderWidth,
         bar.solidOpacity ? std::format("{}", *bar.solidOpacity) : std::string("-"), bar.widgetCapsuleGroups.size(),
         bar.capsuleThickness, bar.widgetCapsuleRadius ? std::format("{}", *bar.widgetCapsuleRadius) : std::string("-"),
         widgetSetting(cfg, "status_battery", "show_label"), widgetSetting(cfg, "launcher_button", "glyph"),
-        widgetSetting(cfg, "tray", "bar_slots"), static_cast<int>(cfg.shell.launcher.layout),
-        cfg.shell.panel.launcherPosition, cfg.shell.panel.floatingOffset
+        widgetSetting(cfg, "tray", "bar_slots"), static_cast<int>(launcherSettings(cfg).layout),
+        panelSettings(cfg).launcherPosition, panelSettings(cfg).floatingOffset
     );
   }
 

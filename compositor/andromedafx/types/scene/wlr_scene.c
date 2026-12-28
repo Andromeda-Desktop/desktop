@@ -813,6 +813,11 @@ struct wlr_scene_tree* wlr_scene_tree_create(struct wlr_scene_tree* parent) {
   return tree;
 }
 
+_Static_assert(
+    offsetof(struct wlr_scene_node, x) == offsetof(struct wlr_scene_node, enabled) + sizeof(int),
+    "the clip flags outgrew the padding after enabled"
+);
+
 // Per-tree clip, kept out of line: struct wlr_scene embeds wlr_scene_tree by
 // value, so growing that struct would move every wlr_scene member that follows
 // it out from under the scene helpers a compositor links from wlroots proper.
@@ -835,6 +840,9 @@ static const struct wlr_addon_interface scene_tree_clip_addon_impl = {
 // NULL when the tree is unclipped. The impl doubles as the addon owner: there is
 // exactly one clip per tree.
 static struct scene_tree_clip* scene_tree_clip_try_get(struct wlr_scene_tree* tree) {
+  if (!tree->node.tree_clipped) {
+    return NULL;
+  }
   struct wlr_addon* addon =
       wlr_addon_find(&tree->node.addons, &scene_tree_clip_addon_impl, &scene_tree_clip_addon_impl);
   if (addon == NULL) {
@@ -865,6 +873,9 @@ static const struct wlr_addon_interface scene_node_clip_addon_impl = {
 };
 
 static struct scene_node_clip* scene_node_clip_try_get(const struct wlr_scene_node* node) {
+  if (!node->region_clipped) {
+    return NULL;
+  }
   struct wlr_addon* addon =
       wlr_addon_find((struct wlr_addon_set*)&node->addons, &scene_node_clip_addon_impl, &scene_node_clip_addon_impl);
   if (addon == NULL) {
@@ -1484,6 +1495,14 @@ static void scene_output_damage_whole(struct wlr_scene_output* scene_output) {
   pixman_region32_init_rect(&damage, 0, 0, output->width, output->height);
   scene_output_damage(scene_output, &damage);
   pixman_region32_fini(&damage);
+}
+
+static void scene_output_program_damage(
+    struct wlr_output* output, const pixman_region32_t* damage, void* data
+) {
+  (void)output;
+  struct wlr_scene_output* scene_output = data;
+  scene_output_damage_from(scene_output, damage, false, false);
 }
 
 static void scene_damage_outputs_from(struct wlr_scene* scene, const pixman_region32_t* damage, bool backdrop) {
@@ -2856,6 +2875,7 @@ void wlr_scene_tree_set_clip(struct wlr_scene_tree* tree, const struct wlr_box* 
       return;
     }
     scene_tree_clip_addon_destroy(&clip->addon);
+    tree->node.tree_clipped = false;
   } else if (clip != NULL) {
     if (wlr_box_equal(&clip->box, &new_clip)) {
       return;
@@ -2869,6 +2889,7 @@ void wlr_scene_tree_set_clip(struct wlr_scene_tree* tree, const struct wlr_box* 
     }
     clip->box = new_clip;
     wlr_addon_init(&clip->addon, &tree->node.addons, &scene_tree_clip_addon_impl, &scene_tree_clip_addon_impl);
+    tree->node.tree_clipped = true;
   }
 
   scene_node_update(&tree->node, NULL);
@@ -2881,6 +2902,7 @@ bool wlr_scene_node_set_clip_region(struct wlr_scene_node* node, const pixman_re
       return true;
     }
     scene_node_clip_addon_destroy(&clip->addon);
+    node->region_clipped = false;
   } else {
     if (clip != NULL && pixman_region32_equal(&clip->region, region)) {
       return true;
@@ -2899,6 +2921,7 @@ bool wlr_scene_node_set_clip_region(struct wlr_scene_node* node, const pixman_re
       }
       pixman_region32_init(&clip->region);
       wlr_addon_init(&clip->addon, &node->addons, &scene_node_clip_addon_impl, &scene_node_clip_addon_impl);
+      node->region_clipped = true;
     }
     pixman_region32_fini(&clip->region);
     clip->region = copy;
@@ -3321,6 +3344,51 @@ static void scene_blur_warm_glass(struct wlr_scene_blur* blur, enum fx_glass_var
   }
 }
 
+// Queues only the window-glass variants this node and scene/output configuration can draw with.
+static void scene_blur_warm_window_glass(struct wlr_scene_blur* blur) {
+  int x, y;
+  if (blur->glass.on || !wlr_scene_node_coords(&blur->node, &x, &y)) {
+    return;
+  }
+  if (!fx_is_window_glass(blur->liquid, blur->rim, blur->liquid_merge.count, blur->liquid_rotation)) {
+    return;
+  }
+  struct wlr_scene* scene = scene_node_get_root(&blur->node);
+  const struct blur_data applied = blur_data_apply_strength(&scene->blur_data, blur->strength);
+  const bool effects = blur_data_should_parameters_blur_effects(&applied);
+  const bool flares = blur->corners.top_left < 0 || blur->corners.top_right < 0
+      || blur->corners.bottom_left < 0 || blur->corners.bottom_right < 0;
+  const bool optimized = blur->should_only_blur_bottom_layer || blur->adaptive;
+  const bool live = !blur->should_only_blur_bottom_layer || blur->adaptive;
+  const bool sharp = !is_scene_blur_enabled(&applied);
+  struct wlr_scene_output* output;
+  wl_list_for_each(output, &scene->outputs, link) {
+    if (output->output == NULL || output->output->renderer == NULL) {
+      continue;
+    }
+    const uint32_t output_format =
+        output->output->swapchain != NULL ? output->output->swapchain->format.format : 0;
+    const bool has_color_transform =
+        output->combined_color_transform != NULL || output->output->image_description != NULL;
+    fx_renderer_warm_window_glass(
+        output->output->renderer, output_format, has_color_transform, effects, flares, optimized, live, sharp
+    );
+  }
+}
+
+static void scene_node_warm_window_glass(struct wlr_scene_node* node) {
+  if (!node->enabled) {
+    return;
+  }
+  if (node->type == WLR_SCENE_NODE_BLUR) {
+    scene_blur_warm_window_glass(wlr_scene_blur_from_node(node));
+  } else if (node->type == WLR_SCENE_NODE_TREE) {
+    struct wlr_scene_tree* tree = wlr_scene_tree_from_node(node);
+    struct wlr_scene_node* child;
+    wl_list_for_each(child, &tree->children, link) { scene_node_warm_window_glass(child); }
+  }
+}
+
 void wlr_scene_blur_set_corner_radii(struct wlr_scene_blur* blur, struct fx_corner_radii corners) {
   if (fx_corner_radii_eq(blur->corners, corners)) {
     return;
@@ -3328,7 +3396,7 @@ void wlr_scene_blur_set_corner_radii(struct wlr_scene_blur* blur, struct fx_corn
 
   blur->corners = corners;
   if (corners.top_left < 0 || corners.top_right < 0 || corners.bottom_left < 0 || corners.bottom_right < 0) {
-    scene_blur_warm_glass(blur, FX_GLASS_FLARED);
+    scene_blur_warm_window_glass(blur);
   }
   scene_node_update(&blur->node, NULL);
 }
@@ -3347,6 +3415,7 @@ void wlr_scene_blur_set_should_only_blur_bottom_layer(struct wlr_scene_blur* blu
   }
 
   blur->should_only_blur_bottom_layer = should_only_blur_bottom_layer;
+  scene_blur_warm_window_glass(blur);
   scene_node_update(&blur->node, NULL);
 }
 
@@ -3358,6 +3427,7 @@ void wlr_scene_blur_set_adaptive(struct wlr_scene_blur* blur, bool adaptive) {
   blur->adaptive = adaptive;
   blur->use_cache = false;
   blur->cached_outputs = UINT64_MAX;
+  scene_blur_warm_window_glass(blur);
   scene_node_update(&blur->node, NULL);
 }
 
@@ -3416,7 +3486,7 @@ void wlr_scene_blur_set_front(struct wlr_scene_blur* blur, struct wlr_scene_buff
   }
   blur->front_strength = strength;
   if (source != NULL) {
-    scene_blur_warm_glass(blur, FX_GLASS_FRONTED);
+    scene_blur_warm_glass(blur, FX_GLASS_SHAPED);
   }
 
   scene_node_update(&blur->node, NULL);
@@ -3443,6 +3513,9 @@ void wlr_scene_blur_set_liquid_merge(struct wlr_scene_blur* blur, const struct w
     return;
   }
   blur->liquid_merge = next;
+  if (next.count >= 2) {
+    scene_blur_warm_window_glass(blur);
+  }
   scene_node_update(&blur->node, NULL);
 }
 
@@ -3492,6 +3565,9 @@ void wlr_scene_blur_set_liquid_shape_exact(
   blur->liquid_exact = *box;
   blur->liquid_radius = radius;
   blur->liquid_rotation = rotation;
+  if (rotation != 0.0f) {
+    scene_blur_warm_window_glass(blur);
+  }
   scene_node_update(&blur->node, NULL);
 }
 
@@ -3501,6 +3577,9 @@ void wlr_scene_blur_set_liquid(struct wlr_scene_blur* blur, float liquid) {
   }
 
   blur->liquid = liquid;
+  if (liquid > 0.0f) {
+    scene_blur_warm_window_glass(blur);
+  }
   scene_node_update(&blur->node, NULL);
 }
 
@@ -3531,6 +3610,9 @@ void wlr_scene_blur_set_glass(struct wlr_scene_blur* blur, const struct fx_glass
     return;
   }
   blur->glass = *glass;
+  if (!glass->on) {
+    scene_blur_warm_window_glass(blur);
+  }
   scene_node_update(&blur->node, NULL);
 }
 
@@ -3560,6 +3642,9 @@ void wlr_scene_blur_set_rim(struct wlr_scene_blur* blur, float rim) {
   }
 
   blur->rim = rim;
+  if (rim > 0.0f) {
+    scene_blur_warm_window_glass(blur);
+  }
   scene_node_update(&blur->node, NULL);
 }
 
@@ -3624,6 +3709,7 @@ void wlr_scene_blur_set_strength(struct wlr_scene_blur* blur, float strength) {
   }
 
   blur->strength = strength;
+  scene_blur_warm_window_glass(blur);
   scene_node_update(&blur->node, NULL);
 }
 
@@ -4563,6 +4649,9 @@ void wlr_scene_node_set_enabled(struct wlr_scene_node* node, bool enabled) {
   if (enabled && node->type == WLR_SCENE_NODE_OPTIMIZED_BLUR) {
     wlr_scene_optimized_blur_mark_dirty(wlr_scene_optimized_blur_from_node(node));
   }
+  if (enabled && wlr_scene_node_coords(node, &x, &y)) {
+    scene_node_warm_window_glass(node);
+  }
 }
 
 void wlr_scene_node_set_position(struct wlr_scene_node* node, int x, int y) {
@@ -4647,6 +4736,9 @@ void wlr_scene_node_reparent(struct wlr_scene_node* node, struct wlr_scene_tree*
   wl_list_insert(new_parent->children.prev, &node->link);
   scene_node_update_from(node, &visible, true);
   scene_node_update_surface_opacity(node);
+  if (wlr_scene_node_coords(node, &x, &y)) {
+    scene_node_warm_window_glass(node);
+  }
 }
 
 bool wlr_scene_node_coords(struct wlr_scene_node* node, int* lx_ptr, int* ly_ptr) {
@@ -7512,6 +7604,7 @@ static void scene_output_handle_commit(struct wl_listener* listener, void* data)
 
   if (force_update || state->committed & (WLR_OUTPUT_STATE_MODE | WLR_OUTPUT_STATE_ENABLED)) {
     scene_output_update_geometry(scene_output, force_update);
+    fx_offscreen_buffers_drop_outlines(scene_output->output);
   }
   // The cache's blur size follows the scale of the output it is on (blur_data_at_scale).
   if (state->committed & WLR_OUTPUT_STATE_SCALE) {
@@ -7670,6 +7763,7 @@ void wlr_scene_output_destroy(struct wlr_scene_output* scene_output) {
     wlr_output_lock_software_cursors(scene_output->output, false);
     scene_output->hdr_white_point_cursor_locked = false;
   }
+  fx_offscreen_buffers_clear_damage_cb(scene_output->output, scene_output);
 
   wl_signal_emit_mutable(&scene_output->events.destroy, NULL);
 
@@ -10604,7 +10698,9 @@ static bool scene_output_build_state(
     TRACY_ZONE_TEXT(output->name, strlen(output->name));
     const bool initialized = fx_render_pass_init_offscreen_buffers(render_pass, output);
     TRACY_ZONE_END;
-    if (!initialized) {
+    if (initialized) {
+      fx_offscreen_buffers_set_damage_cb(fx_pass->fx_offscreen_buffers, scene_output_program_damage, scene_output);
+    } else {
       fx_pass->animation_failed = true;
       fx_pass->has_blur = false;
       should_compensate_blur = false;

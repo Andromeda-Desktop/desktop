@@ -1,21 +1,20 @@
 #include "shell/control_center/detail/detail_pages.h"
 #include "shell/control_center/detail/wifi_other_form.h"
 #include "shell/network/wifi_share.h"
-#include "shell/control_center/shortcut_registry.h"
-#include "shell/control_center/clock_time.h"
-#include "shell/control_center/shortcut_services.h"
+#include "shell/shortcuts/shortcut_registry.h"
+#include "shell/shortcuts/clock_time.h"
+#include "shell/shortcuts/shortcut_services.h"
 #include "dbus/mpris/mpris_art.h"
 #include "dbus/mpris/mpris_service.h"
 #include "compositors/compositor_platform.h"
 #include "ipc/ipc_service.h"
 #include "net/uri.h"
 #include "util/parse_number.h"
-#include "util/secure_wipe.h"
 #include "util/string_utils.h"
 #include "time/time_format.h"
-#include "system/app_identity.h"
+#include "app_catalog/app_identity.h"
 #include "system/brightness_service.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
 #include "system/easyeffects_service.h"
 #include "system/gamma_service.h"
@@ -27,6 +26,7 @@
 #include "ui/controls/countdown_ring.h"
 
 #include "clipboard/clipboard_service.h"
+#include "core/sys/secure_wipe.h"
 #include "dbus/bluetooth/bluetooth_agent.h"
 #include "dbus/bluetooth/bluetooth_service.h"
 #include "dbus/bluetooth/bluetooth_uuid_names.h"
@@ -37,12 +37,13 @@
 #include "dbus/power/power_profiles_service.h"
 #include "dbus/upower/upower_service.h"
 #include "config/config_service.h"
+#include "system/night_light_settings.h"
 #include "i18n/i18n.h"
 #include "idle/idle_inhibitor.h"
 #include "notification/notification_manager.h"
 #include "pipewire/audio_route_selection.h"
 #include "pipewire/pipewire_service.h"
-#include "shell/bluetooth/pairing_prompt.h"
+#include "shell/pairing_prompt.h"
 #include "shell/control_center/bluetooth_glyph.h"
 #include "shell/panel/panel_button_style.h"
 #include "render/core/color.h"
@@ -53,7 +54,7 @@
 #include "ui/controls/progress_bar.h"
 #include "ui/controls/slider.h"
 #include "shell/phone/phone_state.h"
-#include "shell/live_activity/live_activity.h"
+#include "shell/live_activity.h"
 #include "shell/panel/panel_manager.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
@@ -2988,8 +2989,10 @@ namespace control_center {
     if (m_shortcut == nullptr || !m_shortcut->enabled()) {
       return "unavailable";
     }
-    return std::format("{}|{}|{}|{}", m_gamma->enabled(), m_gamma->forceEnabled(), m_shortcut->displayLabel(),
-                       m_config != nullptr && m_config->config().nightlight.adaptive);
+    return std::format(
+        "{}|{}|{}|{}", m_gamma->enabled(), m_gamma->forceEnabled(), m_shortcut->displayLabel(),
+        m_config != nullptr && nightLightSettings(m_config->config()).adaptive
+    );
   }
 
   void NightLightDetailPage::build() {
@@ -3031,7 +3034,7 @@ namespace control_center {
     warmth.glyph = "temperature";
     warmth.title = tr("control-center.detail.night-light.warmth");
     warmth.value = [this]() -> std::optional<float> {
-      const auto kelvin = static_cast<float>(m_config->config().nightlight.nightTemperature);
+      const auto kelvin = static_cast<float>(nightLightSettings(m_config->config()).nightTemperature);
       return std::clamp((kCoolNight - kelvin) / (kCoolNight - kWarmNight), 0.0F, 1.0F);
     };
     warmth.onChange = [this](float value) {
@@ -3043,7 +3046,7 @@ namespace control_center {
     room.glyph = "room-light";
     room.title = tr("control-center.shortcuts.room-light");
     room.secondary = tr("control-center.detail.night-light.room-light-body");
-    room.toggle = m_config->config().nightlight.adaptive;
+    room.toggle = nightLightSettings(m_config->config()).adaptive;
     room.onToggle = [this](bool enabled) { m_config->setOverride({"nightlight", "adaptive"}, enabled); };
     addRow(*look, room);
   }

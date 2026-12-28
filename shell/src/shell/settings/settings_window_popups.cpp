@@ -1,5 +1,6 @@
 #include "calendar/calendar_discovery_state.h"
 #include "calendar/calendar_service.h"
+#include "calendar/calendar_settings.h"
 #include "calendar/vdir_reader.h"
 #include "compositors/shell_wayland_connection.h"
 #include "config/atomic_file.h"
@@ -8,15 +9,20 @@
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
 #include "core/shared_worker.h"
+#include "dock/dock_settings.h"
 #include "i18n/i18n.h"
 #include "notification/notification_filter.h"
+#include "notification/notification_settings.h"
 #include "render/render_context.h"
 #include "render/scene/input_area.h"
 #include "scripting/plugin_catalog.h"
 #include "scripting/plugin_registry.h"
+#include "scripting/plugins_config.h"
+#include "session/session_settings.h"
+#include "shell/bar/bar_widget_registry.h"
 #include "shell/settings/bar_shown_lanes.h"
 #include "shell/settings/bar_widget_editor.h"
-#include "shell/settings/color_spec_picker.h"
+#include "shell/color_spec_picker.h"
 #include "shell/settings/notification_apps.h"
 #include "shell/settings/plugin_store_content.h"
 #include "shell/settings/settings_alert.h"
@@ -27,8 +33,8 @@
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_registry.h"
 #include "shell/settings/settings_window.h"
-#include "shell/settings/widget_settings_registry.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
+#include "system/system_report.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/context_menu.h"
@@ -153,18 +159,19 @@ namespace {
   }
 
   bool calendarAccountIdExists(const Config& cfg, std::string_view id) {
-    return std::ranges::contains(cfg.calendar.accounts, id, &CalendarConfig::Account::id);
+    return std::ranges::contains(calendarSettings(cfg).accounts, id, &CalendarConfig::Account::id);
   }
 
   bool pluginSourceNameExists(const Config& cfg, std::string_view name) {
-    return std::ranges::contains(cfg.plugins.sources, name, &PluginSourceConfig::name);
+    return std::ranges::contains(cfg.features.get<PluginsConfig>().sources, name, &PluginSourceConfig::name);
   }
 
   std::size_t pluginSourceKindIndex(PluginSourceKind kind) { return kind == PluginSourceKind::Path ? 1U : 0U; }
 
   const CalendarConfig::Account* findCalendarAccount(const Config& cfg, std::string_view id) {
-    const auto it = std::ranges::find(cfg.calendar.accounts, id, &CalendarConfig::Account::id);
-    return it != cfg.calendar.accounts.end() ? &*it : nullptr;
+    const std::vector<CalendarConfig::Account>& accounts = calendarSettings(cfg).accounts;
+    const auto it = std::ranges::find(accounts, id, &CalendarConfig::Account::id);
+    return it != accounts.end() ? &*it : nullptr;
   }
 
   std::string_view calendarProviderKey(CalendarAccountProvider provider) {
@@ -205,7 +212,7 @@ namespace {
 
   std::string trimInput(Input* input) { return input != nullptr ? StringUtils::trim(input->value()) : std::string{}; }
 
-  std::string sessionActionTitle(const SessionPanelActionConfig& row) {
+  std::string sessionActionTitle(const SessionAction& row) {
     return settings::sessionActionDisplayTitle(row);
   }
 
@@ -535,8 +542,9 @@ void SettingsWindow::openMonitorOverrideCreateDialog(std::optional<std::string> 
       existingMatches.push_back(monitorOverride.match);
     }
   } else {
-    existingMatches.reserve(cfg.dock.monitorOverrides.size());
-    for (const auto& monitorOverride : cfg.dock.monitorOverrides) {
+    const DockSettings& dock = dockSettings(cfg);
+    existingMatches.reserve(dock.monitorOverrides.size());
+    for (const auto& monitorOverride : dock.monitorOverrides) {
       existingMatches.push_back(monitorOverride.match);
     }
   }
@@ -720,7 +728,7 @@ void SettingsWindow::openSessionActionEntryEditor(std::size_t index) {
   }
 
   const Config& cfg = m_config->config();
-  if (index >= cfg.shell.session.actions.size()) {
+  if (index >= sessionSettings(cfg).actions.size()) {
     return;
   }
 
@@ -741,13 +749,13 @@ void SettingsWindow::openSessionActionEntryEditor(std::size_t index) {
     selectedMonitorOverride = settings::findMonitorOverride(*selectedBar, m_selectedMonitorOverride);
   }
 
-  auto rowState = std::make_shared<SessionPanelActionConfig>(cfg.shell.session.actions[index]);
+  auto rowState = std::make_shared<SessionAction>(sessionSettings(cfg).actions[index]);
 
   const auto persist = [this, rowState, index] {
     if (m_config == nullptr) {
       return;
     }
-    auto next = m_config->config().shell.session.actions;
+    auto next = sessionSettings(m_config->config()).actions;
     if (index >= next.size()) {
       return;
     }
@@ -756,7 +764,7 @@ void SettingsWindow::openSessionActionEntryEditor(std::size_t index) {
       (*m_sessionActionsEditState)[index] = *rowState;
     }
     syncSessionActionInlineSummary(index, *rowState);
-    setSettingOverride({"shell", "session", "actions"}, next);
+    setSettingOverride({"shell", "session", "actions"}, overrideRows(next));
     if (m_editorSheetModal != nullptr && m_editorSheetModal->isOpen()) {
       m_editorSheetModal->setSheetTitle(sessionActionTitle(*rowState));
       m_editorSheetModal->requestLayout();
@@ -767,12 +775,12 @@ void SettingsWindow::openSessionActionEntryEditor(std::size_t index) {
     if (m_config == nullptr) {
       return;
     }
-    auto next = m_config->config().shell.session.actions;
+    auto next = sessionSettings(m_config->config()).actions;
     if (index >= next.size()) {
       return;
     }
     next.erase(next.begin() + static_cast<std::ptrdiff_t>(index));
-    setSettingOverride({"shell", "session", "actions"}, next);
+    setSettingOverride({"shell", "session", "actions"}, overrideRows(next));
     if (m_editorSheetModal != nullptr) {
       m_editorSheetModal->close();
     }
@@ -816,7 +824,7 @@ void SettingsWindow::openNotificationFilterEntryEditor(std::size_t index) {
   }
 
   const Config& cfg = m_config->config();
-  if (index >= cfg.notification.filters.size()) {
+  if (index >= notificationSettings(cfg).filters.size()) {
     return;
   }
 
@@ -837,15 +845,15 @@ void SettingsWindow::openNotificationFilterEntryEditor(std::size_t index) {
     selectedMonitorOverride = settings::findMonitorOverride(*selectedBar, m_selectedMonitorOverride);
   }
 
-  auto rowState = std::make_shared<NotificationFilterConfig>(cfg.notification.filters[index]);
+  auto rowState = std::make_shared<NotificationFilter>(notificationSettings(cfg).filters[index]);
   auto rowKey = std::make_shared<std::string>(rowState->name);
 
   const auto persist = [this, rowState, rowKey, index] {
     if (m_config == nullptr) {
       return;
     }
-    auto next = m_config->config().notification.filters;
-    auto target = std::ranges::find(next, *rowKey, &NotificationFilterConfig::name);
+    auto next = notificationSettings(m_config->config()).filters;
+    auto target = std::ranges::find(next, *rowKey, &NotificationFilter::name);
     if (target == next.end() && index < next.size()) {
       target = next.begin() + static_cast<std::ptrdiff_t>(index);
     }
@@ -857,7 +865,7 @@ void SettingsWindow::openNotificationFilterEntryEditor(std::size_t index) {
     normalizeNotificationFilterNames(next);
     *rowState = next[targetIndex];
     *rowKey = rowState->name;
-    setSettingOverride({"notification", "filter"}, next);
+    setSettingOverride({"notification", "filter"}, overrideRows(next));
     requestContentRebuild();
     if (m_editorSheetModal != nullptr && m_editorSheetModal->isOpen()) {
       m_editorSheetModal->requestLayout();
@@ -868,13 +876,13 @@ void SettingsWindow::openNotificationFilterEntryEditor(std::size_t index) {
     if (m_config == nullptr) {
       return;
     }
-    auto next = m_config->config().notification.filters;
+    auto next = notificationSettings(m_config->config()).filters;
     if (index >= next.size()) {
       return;
     }
     next.erase(next.begin() + static_cast<std::ptrdiff_t>(index));
     normalizeNotificationFilterNames(next);
-    setSettingOverride({"notification", "filter"}, next);
+    setSettingOverride({"notification", "filter"}, overrideRows(next));
     if (m_editorSheetModal != nullptr) {
       m_editorSheetModal->close();
     }
@@ -908,10 +916,10 @@ void SettingsWindow::openNewCalendarAccountEditor() {
   }
   const std::vector<std::string> enabled{"calendar", "enabled"};
   std::function<void()> restore;
-  if (!m_config->config().calendar.enabled) {
+  if (!calendarSettings(m_config->config()).enabled) {
     restore = [this, enabled, overridden = m_config->hasOverride(enabled),
-               accounts = m_config->config().calendar.accounts.size()] {
-      if (m_config == nullptr || m_config->config().calendar.accounts.size() > accounts) {
+               accounts = calendarSettings(m_config->config()).accounts.size()] {
+      if (m_config == nullptr || calendarSettings(m_config->config()).accounts.size() > accounts) {
         return;
       }
       if (overridden) {
@@ -2016,10 +2024,12 @@ void SettingsWindow::openPluginSettingsEditor(std::string pluginId) {
                                                                             : pluginId;
     const std::string source = status != m_pluginList.end() ? status->source : std::string{};
     // Plugins of a folder source (and local ones) live in the user's own folder: Settings does not delete them.
-    const bool removable = !source.empty() && source != "local"
-        && !std::ranges::any_of(m_config->config().plugins.sources, [&](const PluginSourceConfig& s) {
-             return s.name == source && s.kind == PluginSourceKind::Path;
-           });
+    const bool removable = !source.empty()
+        && source != "local"
+        && !std::ranges::any_of(
+            m_config->config().features.get<PluginsConfig>().sources,
+            [&](const PluginSourceConfig& s) { return s.name == source && s.kind == PluginSourceKind::Path; }
+        );
     std::function<void()> removeAction;
     if (removable) {
       removeAction = [this, pluginId, name] {
@@ -2123,7 +2133,7 @@ void SettingsWindow::openPluginStore() {
   // discoverCatalog clones on first browse and lazy-fetches catalog blobs from the
   // blobless clone, both network-bound. Only the sheet build runs on the main thread.
   auto* manager = m_pluginManager;
-  PluginsConfig pluginsSnapshot = m_config->config().plugins;
+  PluginsConfig pluginsSnapshot = m_config->config().features.get<PluginsConfig>();
   struct StoreData {
     std::vector<settings::StoreCatalogEntry> catalog;
     std::unordered_map<std::string, std::string> owners;
@@ -2397,7 +2407,7 @@ void SettingsWindow::saveSupportReport() {
       path += ".toml";
     }
 
-    std::string content = m_config->buildSupportReport();
+    std::string content = m_config->buildSupportReport(systemReport());
     BlockingPool::instance().run<bool>(
         m_aliveGuard, [path, content = std::move(content)] { return writeTextFileAtomic(path, content); },
         [this](bool written) {

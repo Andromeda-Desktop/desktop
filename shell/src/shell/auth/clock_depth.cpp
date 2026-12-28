@@ -3,7 +3,7 @@
 #include "core/blocking_pool.h"
 #include "core/log.h"
 #include "render/core/image_file_loader.h"
-#include "shell/wallpaper/wallpaper_depth.h"
+#include "wallpaper/wallpaper_depth.h"
 
 #include <array>
 #include <cstring>

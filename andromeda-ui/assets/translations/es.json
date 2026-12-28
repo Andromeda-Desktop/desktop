@@ -4908,25 +4908,7 @@
   },
   "wallpaper": {
     "panel": {
-      "all-monitors": "TODO",
-      "choose-color": "Elegir el color del fondo de pantalla",
-      "close": "Cerrar panel de fondo de pantalla",
-      "color-title": "Color del fondo de pantalla",
-      "favorite-add": "Añadir  a Favoritos",
-      "favorite-current": "Agregar el fondo de pantalla actual a favoritos",
-      "favorite-remove": "Eliminar de Favoritos",
-      "filter-placeholder": "Filtrar...",
-      "flatten": "Subcarpetas",
-      "loading": "Cargando fondos de pantalla...",
-      "navigate-up": "Ir a la carpeta padre",
-      "refresh": "Actualizar fondos de pantalla",
-      "sort-date-asc": "Ordenar por fecha (más antiguo primero)",
-      "sort-date-desc": "Ordenar por fecha (más nuevo primero)",
-      "sort-name-asc": "Ordenar por nombre (A-Z)",
-      "sort-name-desc": "Ordenar por nombre (Z-A)",
-      "sort-random": "Ordenar aleatoriamente (mezclar)",
-      "title": "Fondo de pantalla",
-      "unfavorite-current": "Eliminar el fondo de pantalla actual de favoritos"
+      "loading": "Cargando fondos de pantalla..."
     }
   },
   "weather": {

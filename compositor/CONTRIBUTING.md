@@ -220,8 +220,8 @@ Draft pull requests may leave checkboxes incomplete. Before marking a pull reque
 
 ```text
 src/
-  main.cpp
   wlr.h
+  app/        main.cpp: the command line and the start of the compositor
   server/     display, backend, scene, protocol wiring, focus, and IPC
   output/     per-output lifecycle and frame commits
   input/      seat, keyboard, cursor, gestures, constraints, and IME relay

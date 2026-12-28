@@ -1,8 +1,10 @@
 #include "shell/settings/settings_window_setup.h"
+#include "widgets/placed_widgets.h"
 
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "design_tokens.h"
+#include "dock/dock_settings.h"
 #include "i18n/i18n.h"
 #include "protocols/xdg_dirs.h"
 #include "shell/settings/settings_alert.h"
@@ -21,6 +23,7 @@
 #include "ui/files/file_format.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "wallpaper/wallpaper_choices.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -975,11 +978,11 @@ namespace settings {
       addSetupChanges(
           body, scale,
           {.rows = setup::changeRows(
-               m_viewPart, ready->plan, m_host.registry(), actions, m_host.config().lockscreenWidgets.widgets
+               m_viewPart, ready->plan, m_host.registry(), actions,
+               m_host.config().features.get<LockscreenWidgetsConfig>().widgets
            ),
-           .defaults = defaults > 0
-               ? i18n::trp("settings.setup.import.defaults", static_cast<long>(defaults))
-               : std::string{}}
+           .defaults =
+               defaults > 0 ? i18n::trp("settings.setup.import.defaults", static_cast<long>(defaults)) : std::string{}}
       );
       break;
     }
@@ -1325,7 +1328,7 @@ void SettingsWindow::addSetupContent(float scale) {
         .dismissSelectDropdown = [this] { dismissOpenSelectDropdown(); },
         .registry = [this]() -> const std::vector<settings::SettingEntry>& { return m_settingsRegistry; },
         .config = [this]() -> const Config& { return m_config->config(); },
-        .wallpaper = [this] { return m_config->getDefaultWallpaperPath(); },
+        .wallpaper = [this] { return wallpaperChoices(*m_config).getDefaultWallpaperPath(); },
         .actions = [this]() -> std::span<const CompositorAction> {
           if (m_compositorSettings == nullptr) {
             return {};

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config/config_types.h"
+#include "widgets/placed_widgets.h"
 
 #include <vector>
 

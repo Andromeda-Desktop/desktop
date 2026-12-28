@@ -1,11 +1,12 @@
 #include "shell/wallpaper/wallpaper.h"
 
 #include "config/config_service.h"
-#include "core/shared_worker.h"
+#include "config/theme_settings.h"
 #include "core/files/directory_scanner.h"
+#include "core/input/cursor_shape.h"
 #include "core/log.h"
 #include "core/random.h"
-#include "core/input/cursor_shape.h"
+#include "core/shared_worker.h"
 #include "ipc/ipc_service.h"
 #include "render/animation/animation.h"
 #include "render/backend/render_backend.h"
@@ -13,22 +14,24 @@
 #include "render/core/render_styles.h"
 #include "render/core/shared_texture_cache.h"
 #include "render/render_context.h"
-#include "shell/wallpaper/wallpaper_geometry.h"
+#include "wallpaper/wallpaper_geometry.h"
 #include "shell/wallpaper/wallpaper_instance.h"
-#include "shell/wallpaper/wallpaper_paths.h"
 #include "shell/wallpaper/wallpaper_shuffle_state.h"
 #include "theme/theme_service.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/palette.h"
+#include "util/bounded_cache.h"
 #include "util/file_utils.h"
 #include "util/string_utils.h"
+#include "wallpaper/wallpaper_choices.h"
+#include "wallpaper/wallpaper_paths.h"
+#include "wallpaper/wallpaper_settings.h"
 #include "wayland/wayland_connection.h"
 #include "wayland/wayland_seat.h"
 
 #include <algorithm>
 #include <memory>
-#include <map>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -238,17 +241,28 @@ namespace {
       bool walking = false;
     };
     constexpr auto kRewalk = std::chrono::seconds(60);
-    static std::map<std::string, Cached> cache;
+    // Eight folders cover two outputs in light and dark twice over; 8 MiB is about 60 000 paths. Kept between
+    // rotations, since a dropped folder is walked again on the main thread.
+    static BoundedCache<std::string, Cached> cache{
+        "wallpaper.rotation", {.entries = 8, .bytes = 8 * 1024 * 1024},
+        [](const Cached& entry) {
+          std::size_t bytes = sizeof entry;
+          for (const std::string& path : entry.paths) {
+            bytes += sizeof path + path.size();
+          }
+          return bytes;
+        }
+    };
     static const auto alive = std::make_shared<int>(0);
     const std::string key = directory.string();
-    auto it = cache.find(key);
-    if (it == cache.end()) {
+    Cached* cached = cache.find(key);
+    if (cached == nullptr) {
       Cached fresh;
       walkWallpaperCandidates(directory, fresh.paths);
       fresh.walkedAt = std::chrono::steady_clock::now();
-      it = cache.emplace(key, std::move(fresh)).first;
-    } else if (!it->second.walking && std::chrono::steady_clock::now() - it->second.walkedAt >= kRewalk) {
-      it->second.walking = true;
+      cached = &cache.put(key, std::move(fresh));
+    } else if (!cached->walking && std::chrono::steady_clock::now() - cached->walkedAt >= kRewalk) {
+      cached->walking = true;
       SharedWorker::instance().post<std::vector<std::string>>(
           alive,
           [directory] {
@@ -257,14 +271,18 @@ namespace {
             return paths;
           },
           [key](std::vector<std::string> paths) {
-            Cached& entry = cache[key];
-            entry.paths = std::move(paths);
-            entry.walkedAt = std::chrono::steady_clock::now();
-            entry.walking = false;
+            Cached* entry = cache.find(key);
+            if (entry == nullptr) {
+              return;
+            }
+            entry->paths = std::move(paths);
+            entry->walkedAt = std::chrono::steady_clock::now();
+            entry->walking = false;
+            cache.remeasure(key);
           }
       );
     }
-    out = it->second.paths;
+    out = cached->paths;
   }
 
   bool lessCaseInsensitive(std::string_view a, std::string_view b) {
@@ -427,7 +445,9 @@ bool Wallpaper::initialize(
   m_themeService = themeService;
 
   // Register reload callback unconditionally so toggling enabled in config works.
-  m_config->addReloadCallback([this] { reload(); }, "wallpaper");
+  m_config->addReloadCallback(
+      [](const ConfigChangeSet& change) { return change.changed<WallpaperConfig>(); }, [this] { reload(); }, "wallpaper"
+  );
   m_paletteConn = paletteChanged().connect([this] {
     for (auto& inst : m_instances) {
       updateRendererState(*inst);
@@ -437,16 +457,16 @@ bool Wallpaper::initialize(
     }
   });
 
-  if (!m_config->config().wallpaper.enabled) {
+  if (!wallpaperSettings(m_config->config()).enabled) {
     m_wallpaperEnabled = false;
-    m_lastWallpaperConfig = m_config->config().wallpaper;
+    m_lastWallpaperConfig = wallpaperSettings(m_config->config());
     kLog.info("disabled in config");
     return true;
   }
 
   resetAutomationState();
   m_wallpaperEnabled = true;
-  m_lastWallpaperConfig = m_config->config().wallpaper;
+  m_lastWallpaperConfig = wallpaperSettings(m_config->config());
   restoreShownPart();
   applyStartupAutomation(
       std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count()
@@ -455,12 +475,8 @@ bool Wallpaper::initialize(
 }
 
 void Wallpaper::reload() {
-  const auto& wallpaperConfig = m_config->config().wallpaper;
+  const auto& wallpaperConfig = wallpaperSettings(m_config->config());
   const bool nowEnabled = wallpaperConfig.enabled;
-
-  if (nowEnabled && m_wallpaperEnabled && wallpaperConfig == m_lastWallpaperConfig) {
-    return;
-  }
 
   kLog.info("reloading config");
 
@@ -502,7 +518,7 @@ void Wallpaper::reload() {
 }
 
 void Wallpaper::onOutputChange() {
-  if (m_config == nullptr || !m_config->config().wallpaper.enabled) {
+  if (m_config == nullptr || !wallpaperSettings(m_config->config()).enabled) {
     return;
   }
   syncInstances();
@@ -513,7 +529,7 @@ void Wallpaper::onOutputChange() {
   // Span fill mode maps a single image across the whole desktop, so a geometry
   // change on any output shifts the slice shown on every other output. Refresh
   // all instances; the node setters no-op when the span geometry is unchanged.
-  if (m_config->config().wallpaper.fillMode == WallpaperFillMode::Span) {
+  if (wallpaperSettings(m_config->config()).fillMode == WallpaperFillMode::Span) {
     for (auto& inst : m_instances) {
       updateRendererState(*inst);
       if (inst->surface != nullptr) {
@@ -524,7 +540,7 @@ void Wallpaper::onOutputChange() {
 }
 
 std::string Wallpaper::shownPath(const std::string& connector) const {
-  return m_focusPath.empty() ? m_config->getWallpaperPath(connector) : m_focusPath;
+  return m_focusPath.empty() ? wallpaperChoices(*m_config).getWallpaperPath(connector) : m_focusPath;
 }
 
 void Wallpaper::setFocusPath(std::string path) {
@@ -601,7 +617,7 @@ std::vector<WallpaperChange> Wallpaper::onStateChange() {
 }
 
 void Wallpaper::onSecondTick() {
-  if (m_config == nullptr || !m_config->config().wallpaper.enabled) {
+  if (m_config == nullptr || !wallpaperSettings(m_config->config()).enabled) {
     return;
   }
 
@@ -615,10 +631,10 @@ void Wallpaper::onSecondTick() {
 }
 
 std::optional<std::chrono::system_clock::time_point> Wallpaper::nextAutomationDeadline() const {
-  if (m_config == nullptr || !m_config->config().wallpaper.enabled) {
+  if (m_config == nullptr || !wallpaperSettings(m_config->config()).enabled) {
     return std::nullopt;
   }
-  const auto& automation = m_config->config().wallpaper.automation;
+  const auto& automation = wallpaperSettings(m_config->config()).automation;
   if (!automation.enabled || m_instances.empty() || !automationAllowed()) {
     return std::nullopt;
   }
@@ -657,9 +673,10 @@ void Wallpaper::applyResolvedWallpaper(const std::optional<std::string>& connect
     }
   }
 
-  if (const WallpaperFavorite* favorite = m_config->wallpaperFavorite(resolvedPath); favorite != nullptr) {
+  if (const WallpaperFavorite* favorite = wallpaperChoices(*m_config).wallpaperFavorite(resolvedPath);
+      favorite != nullptr) {
     if (connector.has_value()) {
-      m_config->applyWallpaperSelection(connector, resolvedPath, favorite, {});
+      wallpaperChoices(*m_config).applyWallpaperSelection(connector, resolvedPath, favorite, {});
       return;
     }
 
@@ -671,26 +688,26 @@ void Wallpaper::applyResolvedWallpaper(const std::optional<std::string>& connect
         }
       }
     }
-    m_config->applyWallpaperSelection(std::nullopt, resolvedPath, favorite, connectors);
+    wallpaperChoices(*m_config).applyWallpaperSelection(std::nullopt, resolvedPath, favorite, connectors);
     return;
   }
 
   if (connector.has_value()) {
-    m_config->setWallpaperPath(connector, resolvedPath);
+    wallpaperChoices(*m_config).setWallpaperPath(connector, resolvedPath);
     return;
   }
 
   // Match wallpaper panel "All monitors": per-output overrides win over default in
   // getWallpaperPath(), so set every connected output plus default or the image never updates.
-  ConfigService::WallpaperBatch batch(*m_config);
+  const WallpaperChoices::Batch batch(wallpaperChoices(*m_config));
   if (m_wayland != nullptr) {
     for (const auto& out : m_wayland->outputs()) {
       if (!out.connectorName.empty()) {
-        m_config->setWallpaperPath(out.connectorName, resolvedPath);
+        wallpaperChoices(*m_config).setWallpaperPath(out.connectorName, resolvedPath);
       }
     }
   }
-  m_config->setWallpaperPath(std::nullopt, resolvedPath);
+  wallpaperChoices(*m_config).setWallpaperPath(std::nullopt, resolvedPath);
 }
 
 bool Wallpaper::applyWallpaperImage(const std::optional<std::string>& connector, const std::string& path) {
@@ -773,7 +790,7 @@ void Wallpaper::registerIpc(IpcService& ipc) {
         }
         const auto tokens = StringUtils::splitWhitespace(StringUtils::trim(args));
         if (tokens.empty()) {
-          std::string out = m_config->getDefaultWallpaperPath();
+          std::string out = wallpaperChoices(*m_config).getDefaultWallpaperPath();
           out.push_back('\n');
           return out;
         }
@@ -783,7 +800,7 @@ void Wallpaper::registerIpc(IpcService& ipc) {
         if (const std::string error = validateOutputConnector(tokens[0]); !error.empty()) {
           return error;
         }
-        std::string out = m_config->getWallpaperPath(tokens[0]);
+        std::string out = wallpaperChoices(*m_config).getWallpaperPath(tokens[0]);
         out.push_back('\n');
         return out;
       },
@@ -854,7 +871,7 @@ void Wallpaper::syncInstances() {
     }
 
     // Check if a monitor override now disables this output
-    if (const auto* ovr = wallpaper::findWallpaperMonitorOverride(m_config->config().wallpaper, *output);
+    if (const auto* ovr = wallpaper::findWallpaperMonitorOverride(wallpaperSettings(m_config->config()), *output);
         ovr != nullptr && ovr->enabled && !*ovr->enabled) {
       kLog.info("removing instance for {}: disabled by monitor override", output->connectorName);
       releaseInstanceTextures(*inst);
@@ -884,7 +901,7 @@ void Wallpaper::syncInstances() {
     }
 
     bool enabled = true;
-    if (const auto* ovr = wallpaper::findWallpaperMonitorOverride(m_config->config().wallpaper, output);
+    if (const auto* ovr = wallpaper::findWallpaperMonitorOverride(wallpaperSettings(m_config->config()), output);
         ovr != nullptr && ovr->enabled) {
       enabled = *ovr->enabled;
     }
@@ -934,14 +951,14 @@ wallpaper::DayTime Wallpaper::dayTime() const {
 }
 
 std::string Wallpaper::dayPicture(wallpaper::DayPart part) const {
-  return wallpaper::dayPicture(m_config->config().wallpaper.automation, part, [](const std::string& path) {
+  return wallpaper::dayPicture(wallpaperSettings(m_config->config()).automation, part, [](const std::string& path) {
     std::error_code ec;
     return std::filesystem::is_regular_file(path, ec);
   });
 }
 
 void Wallpaper::restoreShownPart() {
-  const auto& automation = m_config->config().wallpaper.automation;
+  const auto& automation = wallpaperSettings(m_config->config()).automation;
   if (!automation.enabled || automation.order != WallpaperAutomationConfig::Order::TimeOfDay) {
     return;
   }
@@ -963,9 +980,12 @@ void Wallpaper::followDay() {
   const std::int64_t until = std::time(nullptr) + std::int64_t{now.minutesLeft} * 60;
   (void)m_config->setStateString(kStateOwner, kStateDay, wallpaper::keepShown(now.part, until, picture));
   // Where it is shown already nothing is applied: a favorite would set its theme again at every login.
-  const auto elsewhere = [&](const auto& inst) { return m_config->getWallpaperPath(inst->connectorName) != picture; };
+  const auto elsewhere = [&](const auto& inst) {
+    return wallpaperChoices(*m_config).getWallpaperPath(inst->connectorName) != picture;
+  };
   if (!picture.empty()
-      && (m_config->getDefaultWallpaperPath() != picture || std::ranges::any_of(m_instances, elsewhere))) {
+      && (wallpaperChoices(*m_config).getDefaultWallpaperPath() != picture
+          || std::ranges::any_of(m_instances, elsewhere))) {
     kLog.info("this part of the day → {}", picture);
     applyResolvedWallpaper(std::nullopt, picture);
   }
@@ -976,7 +996,8 @@ void Wallpaper::setAutomationGate(std::function<bool()> gate) { m_automationGate
 bool Wallpaper::automationAllowed() const noexcept { return !m_automationGate || m_automationGate(); }
 
 ThemeMode Wallpaper::directoryThemeMode() const noexcept {
-  const ThemeMode configured = m_config != nullptr ? shellThemeMode(m_config->config().theme) : ThemeMode::Dark;
+  const ThemeMode configured =
+      m_config != nullptr ? shellThemeMode(themeSettings(m_config->config())) : ThemeMode::Dark;
   const bool isLight = m_themeService != nullptr ? m_themeService->isLightMode() : configured == ThemeMode::Light;
   return wallpaper::effectiveThemeMode(configured, isLight);
 }
@@ -998,7 +1019,7 @@ std::string Wallpaper::pickAutomationWallpaperPath(
 }
 
 void Wallpaper::applyStartupAutomation(std::int64_t secondStamp) {
-  const auto& wallpaper = m_config->config().wallpaper;
+  const auto& wallpaper = wallpaperSettings(m_config->config());
   const auto& automation = wallpaper.automation;
   if (!automation.enabled || m_wayland == nullptr || !automationAllowed()) {
     return;
@@ -1016,7 +1037,7 @@ void Wallpaper::applyStartupAutomation(std::int64_t secondStamp) {
   const ThemeMode mode = directoryThemeMode();
   bool attempted = false;
 
-  ConfigService::WallpaperBatch batch(*m_config);
+  const WallpaperChoices::Batch batch(wallpaperChoices(*m_config));
 
   if (wallpaper.perMonitorDirectories) {
     for (const auto& output : outputs) {
@@ -1035,7 +1056,7 @@ void Wallpaper::applyStartupAutomation(std::int64_t secondStamp) {
         continue;
       }
 
-      const std::string currentPath = m_config->getWallpaperPath(output.connectorName);
+      const std::string currentPath = wallpaperChoices(*m_config).getWallpaperPath(output.connectorName);
       const std::string picked = pickAutomationWallpaperPath(
           automation, std::move(candidates), currentPath, outputShuffleScope(output.connectorName), dir
       );
@@ -1043,10 +1064,11 @@ void Wallpaper::applyStartupAutomation(std::int64_t secondStamp) {
         continue;
       }
 
-      if (const WallpaperFavorite* favorite = m_config->wallpaperFavorite(picked); favorite != nullptr) {
-        m_config->applyWallpaperSelection(output.connectorName, picked, favorite, {});
+      if (const WallpaperFavorite* favorite = wallpaperChoices(*m_config).wallpaperFavorite(picked);
+          favorite != nullptr) {
+        wallpaperChoices(*m_config).applyWallpaperSelection(output.connectorName, picked, favorite, {});
       } else {
-        m_config->setWallpaperPath(output.connectorName, picked);
+        wallpaperChoices(*m_config).setWallpaperPath(output.connectorName, picked);
       }
       kLog.info("startup automation set {} → {}", output.connectorName, picked);
     }
@@ -1066,11 +1088,12 @@ void Wallpaper::applyStartupAutomation(std::int64_t secondStamp) {
       std::vector<std::string> candidates;
       collectWallpaperCandidates(dir, candidates);
       if (!candidates.empty()) {
-        const std::string currentDefault = m_config->getDefaultWallpaperPath();
+        const std::string currentDefault = wallpaperChoices(*m_config).getDefaultWallpaperPath();
         const std::string picked =
             pickAutomationWallpaperPath(automation, std::move(candidates), currentDefault, kGlobalShuffleScope, dir);
         if (!picked.empty()) {
-          if (const WallpaperFavorite* favorite = m_config->wallpaperFavorite(picked); favorite != nullptr) {
+          if (const WallpaperFavorite* favorite = wallpaperChoices(*m_config).wallpaperFavorite(picked);
+              favorite != nullptr) {
             std::vector<std::string> connectors;
             for (const auto& output : outputs) {
               if (output.done
@@ -1080,17 +1103,17 @@ void Wallpaper::applyStartupAutomation(std::int64_t secondStamp) {
                 connectors.push_back(output.connectorName);
               }
             }
-            m_config->applyWallpaperSelection(std::nullopt, picked, favorite, connectors);
+            wallpaperChoices(*m_config).applyWallpaperSelection(std::nullopt, picked, favorite, connectors);
           } else {
             for (const auto& output : outputs) {
               if (output.done
                   && !output.connectorName.empty()
                   && output.hasUsableGeometry()
                   && wallpaperOutputEnabled(wallpaper, output)) {
-                m_config->setWallpaperPath(output.connectorName, picked);
+                wallpaperChoices(*m_config).setWallpaperPath(output.connectorName, picked);
               }
             }
-            m_config->setWallpaperPath(std::nullopt, picked);
+            wallpaperChoices(*m_config).setWallpaperPath(std::nullopt, picked);
           }
           kLog.info("startup automation set all outputs → {}", picked);
         }
@@ -1105,7 +1128,7 @@ void Wallpaper::applyStartupAutomation(std::int64_t secondStamp) {
 }
 
 void Wallpaper::runAutomation(std::int64_t secondStamp) {
-  const auto& wallpaper = m_config->config().wallpaper;
+  const auto& wallpaper = wallpaperSettings(m_config->config());
   const auto& automation = wallpaper.automation;
   if (!automation.enabled || m_instances.empty() || !automationAllowed()) {
     return;
@@ -1123,7 +1146,7 @@ void Wallpaper::runAutomation(std::int64_t secondStamp) {
 
   const ThemeMode mode = directoryThemeMode();
 
-  ConfigService::WallpaperBatch batch(*m_config);
+  const WallpaperChoices::Batch batch(wallpaperChoices(*m_config));
 
   if (wallpaper.perMonitorDirectories) {
     for (const auto& inst : m_instances) {
@@ -1146,17 +1169,18 @@ void Wallpaper::runAutomation(std::int64_t secondStamp) {
       if (candidates.empty()) {
         continue;
       }
-      const std::string currentPath = m_config->getWallpaperPath(inst->connectorName);
+      const std::string currentPath = wallpaperChoices(*m_config).getWallpaperPath(inst->connectorName);
       const std::string picked = pickAutomationWallpaperPath(
           automation, std::move(candidates), currentPath, outputShuffleScope(inst->connectorName), dir
       );
       if (picked.empty() || picked == currentPath) {
         continue;
       }
-      if (const WallpaperFavorite* favorite = m_config->wallpaperFavorite(picked); favorite != nullptr) {
-        m_config->applyWallpaperSelection(inst->connectorName, picked, favorite, {});
+      if (const WallpaperFavorite* favorite = wallpaperChoices(*m_config).wallpaperFavorite(picked);
+          favorite != nullptr) {
+        wallpaperChoices(*m_config).applyWallpaperSelection(inst->connectorName, picked, favorite, {});
       } else {
-        m_config->setWallpaperPath(inst->connectorName, picked);
+        wallpaperChoices(*m_config).setWallpaperPath(inst->connectorName, picked);
       }
       kLog.info("automation set {} → {}", inst->connectorName, picked);
     }
@@ -1165,11 +1189,12 @@ void Wallpaper::runAutomation(std::int64_t secondStamp) {
     const std::string dir = wallpaper::resolveGlobalWallpaperDirectory(wallpaper, mode);
     collectWallpaperCandidates(dir, candidates);
     if (!candidates.empty()) {
-      const std::string currentDefault = m_config->getDefaultWallpaperPath();
+      const std::string currentDefault = wallpaperChoices(*m_config).getDefaultWallpaperPath();
       const std::string picked =
           pickAutomationWallpaperPath(automation, std::move(candidates), currentDefault, kGlobalShuffleScope, dir);
       if (!picked.empty()) {
-        if (const WallpaperFavorite* favorite = m_config->wallpaperFavorite(picked); favorite != nullptr) {
+        if (const WallpaperFavorite* favorite = wallpaperChoices(*m_config).wallpaperFavorite(picked);
+            favorite != nullptr) {
           std::vector<std::string> connectors;
           connectors.reserve(m_instances.size());
           for (const auto& inst : m_instances) {
@@ -1177,14 +1202,14 @@ void Wallpaper::runAutomation(std::int64_t secondStamp) {
               connectors.push_back(inst->connectorName);
             }
           }
-          m_config->applyWallpaperSelection(std::nullopt, picked, favorite, connectors);
+          wallpaperChoices(*m_config).applyWallpaperSelection(std::nullopt, picked, favorite, connectors);
         } else {
           for (const auto& inst : m_instances) {
             if (!inst->connectorName.empty()) {
-              m_config->setWallpaperPath(inst->connectorName, picked);
+              wallpaperChoices(*m_config).setWallpaperPath(inst->connectorName, picked);
             }
           }
-          m_config->setWallpaperPath(std::nullopt, picked);
+          wallpaperChoices(*m_config).setWallpaperPath(std::nullopt, picked);
         }
         kLog.info("automation set all outputs → {}", picked);
       }
@@ -1194,11 +1219,11 @@ void Wallpaper::runAutomation(std::int64_t secondStamp) {
 }
 
 Wallpaper::SwitchOutcome Wallpaper::switchWallpaperTo(PickWallpaper action, std::optional<std::string_view> connector) {
-  if (m_config == nullptr || !m_config->config().wallpaper.enabled || m_instances.empty()) {
+  if (m_config == nullptr || !wallpaperSettings(m_config->config()).enabled || m_instances.empty()) {
     return SwitchOutcome::Unavailable;
   }
 
-  const auto& wallpaper = m_config->config().wallpaper;
+  const auto& wallpaper = wallpaperSettings(m_config->config());
   const ThemeMode mode = directoryThemeMode();
 
   const auto pick = [this, action](
@@ -1254,17 +1279,17 @@ Wallpaper::SwitchOutcome Wallpaper::switchWallpaperTo(PickWallpaper action, std:
     if (candidates.empty()) {
       return SwitchOutcome::Unavailable;
     }
-    const std::string currentPath = m_config->getWallpaperPath(std::string(*connector));
+    const std::string currentPath = wallpaperChoices(*m_config).getWallpaperPath(std::string(*connector));
     const std::string picked = pick(std::move(candidates), currentPath, outputShuffleScope(*connector), dir);
     if (picked.empty() || picked == currentPath) {
       return SwitchOutcome::NoChange;
     }
-    m_config->setWallpaperPath(std::string(*connector), picked);
+    wallpaperChoices(*m_config).setWallpaperPath(std::string(*connector), picked);
     kLog.info("ipc set {} → {}", *connector, picked);
     return SwitchOutcome::Changed;
   }
 
-  ConfigService::WallpaperBatch batch(*m_config);
+  const WallpaperChoices::Batch batch(wallpaperChoices(*m_config));
   bool anyChanged = false;
   bool sawCandidates = false;
 
@@ -1290,12 +1315,12 @@ Wallpaper::SwitchOutcome Wallpaper::switchWallpaperTo(PickWallpaper action, std:
         continue;
       }
       sawCandidates = true;
-      const std::string currentPath = m_config->getWallpaperPath(inst->connectorName);
+      const std::string currentPath = wallpaperChoices(*m_config).getWallpaperPath(inst->connectorName);
       const std::string picked = pick(std::move(candidates), currentPath, outputShuffleScope(inst->connectorName), dir);
       if (picked.empty() || picked == currentPath) {
         continue;
       }
-      m_config->setWallpaperPath(inst->connectorName, picked);
+      wallpaperChoices(*m_config).setWallpaperPath(inst->connectorName, picked);
       kLog.info("ipc set {} → {}", inst->connectorName, picked);
       anyChanged = true;
     }
@@ -1305,15 +1330,15 @@ Wallpaper::SwitchOutcome Wallpaper::switchWallpaperTo(PickWallpaper action, std:
     collectWallpaperCandidates(dir, candidates);
     if (!candidates.empty()) {
       sawCandidates = true;
-      const std::string currentDefault = m_config->getDefaultWallpaperPath();
+      const std::string currentDefault = wallpaperChoices(*m_config).getDefaultWallpaperPath();
       const std::string picked = pick(std::move(candidates), currentDefault, kGlobalShuffleScope, dir);
       if (!picked.empty() && picked != currentDefault) {
         for (const auto& inst : m_instances) {
           if (!inst->connectorName.empty()) {
-            m_config->setWallpaperPath(inst->connectorName, picked);
+            wallpaperChoices(*m_config).setWallpaperPath(inst->connectorName, picked);
           }
         }
-        m_config->setWallpaperPath(std::nullopt, picked);
+        wallpaperChoices(*m_config).setWallpaperPath(std::nullopt, picked);
         kLog.info("ipc set all outputs → {}", picked);
         anyChanged = true;
       }
@@ -1362,6 +1387,11 @@ void Wallpaper::createInstance(const WaylandOutput& output) {
   instance->surface->setConfigureCallback([this, inst](std::uint32_t width, std::uint32_t height) {
     const auto sw = static_cast<float>(width);
     const auto sh = static_cast<float>(height);
+    // Every panel that maps sends a configure; one of the same size leaves a released picture away.
+    if (inst->source != WallpaperSource::Shown && inst->surface->parked() && inst->sceneRoot->width() == sw
+        && inst->sceneRoot->height() == sh) {
+      return;
+    }
     inst->sceneRoot->setSize(sw, sh);
     inst->fillNode->setPosition(0.0F, 0.0F);
     inst->fillNode->setSize(sw, sh);
@@ -1381,7 +1411,7 @@ void Wallpaper::createInstance(const WaylandOutput& output) {
   instance->surface->setAnimationManager(&instance->animations);
 
   instance->surface->setUpdateCallback([this, inst] { updateRendererState(*inst); });
-  instance->surface->renderTarget().setIdleCallback([this, inst] { parkSource(*inst); });
+  instance->surface->setParkedCallback([this, inst] { parkSource(*inst); });
   // A new scale redraws without a configure.
   instance->surface->setScaleChangedCallback([this, inst](float) { updateRendererState(*inst); });
 
@@ -1498,7 +1528,9 @@ TextureCoverage Wallpaper::textureCoverage(const WallpaperInstance& instance) co
   if (m_wayland == nullptr || m_config == nullptr) {
     return {};
   }
-  return wallpaperTextureCoverage(m_wayland->outputs(), instance.outputName, m_config->config().wallpaper.fillMode);
+  return wallpaperTextureCoverage(
+      m_wayland->outputs(), instance.outputName, wallpaperSettings(m_config->config()).fillMode
+  );
 }
 
 void Wallpaper::refreshTextureCoverage(WallpaperInstance& instance) {
@@ -1604,7 +1636,7 @@ void Wallpaper::beginWallpaperChange(
   if (instance.transitioning) {
     freezeTransition(instance);
   } else if (instance.currentPath.empty()) {
-    const auto& wpConfig = m_config->config().wallpaper;
+    const auto& wpConfig = wallpaperSettings(m_config->config());
     if (!lost && wpConfig.transitionOnStartup && !wpConfig.transitions.empty() && !loginHandoff()) {
       instance.currentSourceKind = WallpaperSourceKind::Color;
       instance.currentImage.reset();
@@ -1680,7 +1712,7 @@ void Wallpaper::releaseFrozenFrame(WallpaperInstance& instance) {
 }
 
 void Wallpaper::startTransition(WallpaperInstance& instance) {
-  const auto& wpConfig = m_config->config().wallpaper;
+  const auto& wpConfig = wallpaperSettings(m_config->config());
 
   if (wpConfig.transitions.empty()) {
     instance.transitioning = true;
@@ -1782,7 +1814,7 @@ Color Wallpaper::fillColorOf(const WallpaperInstance& instance) const {
   output.output = instance.output;
   output.scale = instance.scale;
   output.done = true;
-  return resolveWallpaperFillColor(m_config->config().wallpaper, output);
+  return resolveWallpaperFillColor(wallpaperSettings(m_config->config()), output);
 }
 
 ShownWallpaper Wallpaper::shownOn(const std::string& connector) const {
@@ -1794,7 +1826,7 @@ ShownWallpaper Wallpaper::shownOn(const std::string& connector) const {
     return shown;
   }
   const WallpaperInstance& instance = **it;
-  shown.fillMode = m_config->config().wallpaper.fillMode;
+  shown.fillMode = wallpaperSettings(m_config->config()).fillMode;
   if (shown.fillMode == WallpaperFillMode::Span) {
     shown.span = computeWallpaperSpanParams(m_wayland->outputs(), instance.outputName);
   }
@@ -1831,7 +1863,7 @@ void Wallpaper::updateRendererState(WallpaperInstance& instance) {
     return;
   }
 
-  const auto& wpConfig = m_config->config().wallpaper;
+  const auto& wpConfig = wallpaperSettings(m_config->config());
   const Color fillColor = fillColorOf(instance);
 
   if (instance.fillNode != nullptr) {

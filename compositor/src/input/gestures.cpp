@@ -1,6 +1,7 @@
 #include "input/gestures.h"
 
-#include "config/config.h"
+#include "input/gesture_settings.h"
+#include "input/input_settings.h"
 #include "core/log.h"
 #include "input/cursor.h"
 #include "input/event_time.h"
@@ -43,7 +44,7 @@ namespace andromeda {
     constexpr double kAppSwitchStepPx = 100.0;
 
     int touchpadGestureDirection(wlr_pointer* pointer) {
-      if (const std::optional<bool> naturalSwipe = config().input.touchpad.naturalSwipe) {
+      if (const std::optional<bool> naturalSwipe = inputSettings().touchpad.naturalSwipe) {
         return *naturalSwipe ? 1 : -1;
       }
       if (pointer == nullptr || !wlr_input_device_is_libinput(&pointer->base)) {
@@ -411,7 +412,7 @@ namespace andromeda {
     const Output* output = m_server->outputFromWlr(m_server->preferredOutput());
     const WorkspaceGroup* group = output != nullptr ? output->workspaceGroup() : nullptr;
     const GestureUse use = swipeUse(
-        config().gestures, m_fingers, horizontal,
+        gesturesSettings(), m_fingers, horizontal,
         group != nullptr && group->workspaceAxis() == WorkspaceAxis::Horizontal
     );
     return use == GestureUse::Overview && m_server->overview() == nullptr ? GestureUse::None : use;
@@ -473,7 +474,7 @@ namespace andromeda {
     }
   }
 
-  void Gestures::beginActions(const Config::Gesture& gesture) {
+  void Gestures::beginActions(const GestureSettings& gesture) {
     m_actions = gesture.actions;
     m_actionTravel.reset(gesture.repeat);
     m_state = State::Actions;
@@ -596,7 +597,7 @@ namespace andromeda {
       }
       dropPending();
       if (use == GestureUse::Actions) {
-        const Config::Gestures& gestures = config().gestures;
+        const GesturesSettings& gestures = gesturesSettings();
         beginActions(
             m_fingers == 4 ? (horizontalTravel ? gestures.fourHorizontal : gestures.fourVertical)
                            : (horizontalTravel ? gestures.threeHorizontal : gestures.threeVertical)
@@ -1130,7 +1131,7 @@ namespace andromeda {
   }
 
   GestureUse Gestures::pinchOf() const {
-    const GestureUse use = pinchUse(config().gestures);
+    const GestureUse use = pinchUse(gesturesSettings());
     return use == GestureUse::Overview && m_server->overview() == nullptr ? GestureUse::None : use;
   }
 
@@ -1161,7 +1162,7 @@ namespace andromeda {
     dropPending();
     if (use == GestureUse::Actions) {
       m_actionPinch = true;
-      beginActions(config().gestures.fourPinch);
+      beginActions(gesturesSettings().fourPinch);
       m_pinchScale = event.scale;
       updateActions((event.scale - 1.0) * kPinchActionPx);
     }

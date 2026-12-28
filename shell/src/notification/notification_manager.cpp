@@ -89,7 +89,7 @@ namespace {
   }
 
   bool shouldSaveNotificationToHistory(
-      const std::vector<NotificationFilterConfig>& filters, const Notification& notification
+      const std::vector<NotificationFilter>& filters, const Notification& notification
   ) {
     if (!shouldTrackHistory(
             notification.origin, notification.urgency, notification.transient, notification.persistInHistory
@@ -1082,11 +1082,11 @@ void NotificationManager::setHistoryRetentionHours(int hours) {
   cleanupOldHistoryEntries();
 }
 
-void NotificationManager::setFilters(std::vector<NotificationFilterConfig> filters) {
+void NotificationManager::setFilters(std::vector<NotificationFilter> filters) {
   m_filters = normalizeNotificationFilters(std::move(filters));
 }
 
-const std::vector<NotificationFilterConfig>& NotificationManager::filters() const noexcept { return m_filters; }
+const std::vector<NotificationFilter>& NotificationManager::filters() const noexcept { return m_filters; }
 
 void NotificationManager::muteApp(AppMute mute) {
   m_mutes.set(std::move(mute), std::time(nullptr));

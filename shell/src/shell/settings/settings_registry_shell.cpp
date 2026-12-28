@@ -1,22 +1,28 @@
 #include "shell/settings/settings_registry_internal.h"
 #include "config/app_icon_settings.h"
+#include "widgets/placed_widgets.h"
 
+#include "capture/screenshot_settings_schema.h"
 #include "config/config_types.h"
 #include "config/schema/config_schema.h"
 #include "config/schema/ranges.h"
+#include "config/theme_settings.h"
 #include "core/files/directory_scanner.h"
 #include "core/log.h"
 #include "core/process/process.h"
 #include "i18n/i18n.h"
 #include "launcher/panel_catalog.h"
+#include "lockscreen/lockscreen_settings_schema.h"
 #include "pipewire/sound_player.h"
-#include "shell/bar/widget_gesture.h"
+#include "bar/widget_gesture.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/control_center/control_center_panel.h"
-#include "shell/control_center/shortcut_registry.h"
-#include "shell/settings/color_spec_picker.h"
+#include "shell/shortcuts/shortcut_registry.h"
+#include "shell/color_spec_picker.h"
 #include "shell/settings/duration_choices.h"
-#include "shell/wallpaper/wallpaper_paths.h"
+#include "shell/switcher/window_switcher_settings_schema.h"
+#include "wallpaper/wallpaper_paths.h"
+#include "wallpaper/wallpaper_settings.h"
 #include "system/sysmon_threshold_profile.h"
 #include "theme/builtin_palettes.h"
 #include "ui/app_icon_colorization.h"
@@ -51,9 +57,9 @@ namespace settings {
     for (const auto* key : {"offline_mode", "password_style"}) {
       appendRow(entries, shellRows, key);
     }
-    const SettingVisibility lockscreenOn = [](const Config& c) { return c.lockscreen.enabled; };
-    auto lockscreenRows =
-        generateSchemaEntries(noctalia::config::schema::lockscreenSchema(), cfg.lockscreen, {"lockscreen"}, &env);
+    const SettingVisibility lockscreenOn = [](const Config& c) { return lockscreenSettings(c).enabled; };
+    const LockscreenConfig& lockscreen = lockscreenSettings(cfg);
+    auto lockscreenRows = generateSchemaEntries(lockscreenSettingsSchema(), lockscreen, {"lockscreen"}, &env);
     appendRow(entries, lockscreenRows, "enabled");
     const auto lockRow = [&](std::string_view key, const SettingVisibility& visibleWhen) {
       appendRow(entries, lockscreenRows, key);
@@ -64,17 +70,19 @@ namespace settings {
     }
     static constexpr std::array<double, 5> kGraceSeconds{0, 5, 15, 30, 60};
     entries.back().control = durationSelect(
-        kGraceSeconds, cfg.lockscreen.gracePeriodSeconds, 1, tr("settings.options.duration.immediately")
+        kGraceSeconds, lockscreen.gracePeriodSeconds, 1, tr("settings.options.duration.immediately")
     );
     for (const auto* key : {"fingerprint", "face"}) {
       lockRow(key, lockscreenOn);
     }
-    lockRow("face_on_request", [](const Config& c) { return c.lockscreen.enabled && c.lockscreen.face; });
+    lockRow("face_on_request", [](const Config& c) {
+      return lockscreenSettings(c).enabled && lockscreenSettings(c).face;
+    });
     lockRow("theme", lockscreenOn);
     {
       // Andromeda-only rows: Ryoku draws its own dial and ignores layout and clock options.
       const SettingVisibility andromedaOn = [](const Config& c) {
-        return c.lockscreen.enabled && c.lockscreen.theme == "andromeda";
+        return lockscreenSettings(c).enabled && lockscreenSettings(c).theme == "andromeda";
       };
       lockRow("layout", andromedaOn);
       for (const auto* key : {"clock_style", "notification_content", "owner_message"}) {
@@ -83,7 +91,8 @@ namespace settings {
       lockRow("logo", andromedaOn);
       lockRow("greeting", andromedaOn);
       const SettingVisibility greetingOn = [](const Config& c) {
-        return c.lockscreen.enabled && c.lockscreen.theme == "andromeda" && c.lockscreen.greeting;
+        const LockscreenConfig& lock = lockscreenSettings(c);
+        return lock.enabled && lock.theme == "andromeda" && lock.greeting;
       };
       for (const auto* key :
            {"greeting_text", "greeting_font", "greeting_animation", "greeting_after", "greeting_on_startup",
@@ -98,8 +107,8 @@ namespace settings {
       for (const auto& opt : kLockscreenTransitions) {
         transitions.options.push_back(SelectOption{std::string(opt.key), tr(opt.labelKey)});
       }
-      transitions.selectedValues.reserve(cfg.lockscreen.transitions.size());
-      for (const auto& transition : cfg.lockscreen.transitions) {
+      transitions.selectedValues.reserve(lockscreen.transitions.size());
+      for (const auto& transition : lockscreen.transitions) {
         transitions.selectedValues.emplace_back(enumToKey(kLockscreenTransitions, transition));
       }
       auto transitionEffects = makeEntry(
@@ -112,20 +121,20 @@ namespace settings {
     }
     {
       const SettingVisibility lockscreenWallpaperOn = [](const Config& c) {
-        return c.lockscreen.enabled;
+        return lockscreenSettings(c).enabled;
       };
       auto e = makeEntry(
           SettingsSection::Security, "lock-screen", tr("settings.schema.lockscreen.wallpaper.label"),
           tr("settings.schema.lockscreen.wallpaper.description"), {"lockscreen", "wallpaper"},
           TextSetting{
-              .value = cfg.lockscreen.wallpaper,
+              .value = lockscreen.wallpaper,
               .placeholder = tr("settings.schema.lockscreen.wallpaper.placeholder"),
               .browseMode = TextSettingBrowseMode::OpenFile,
               .browseFileExtensions = DirectoryScanner::imageExtensionFilter(true),
               .browseFallbackDirectory = wallpaper::resolveGlobalWallpaperDirectory(
-                  cfg.wallpaper,
+                  wallpaperSettings(cfg),
                   wallpaper::effectiveThemeMode(
-                      shellThemeMode(cfg.theme), shellThemeMode(cfg.theme) == ThemeMode::Light
+                      shellThemeMode(themeSettings(cfg)), shellThemeMode(themeSettings(cfg)) == ThemeMode::Light
                   )
               ),
           },
@@ -138,7 +147,7 @@ namespace settings {
     lockRow("tint_intensity", lockscreenOn);
     {
       auto widgetRows = generateSchemaEntries(
-          noctalia::config::schema::lockscreenWidgetsSchema(), cfg.lockscreenWidgets, {"lockscreen_widgets"}
+          widgets::lockscreenWidgetsSchema(), cfg.features.get<LockscreenWidgetsConfig>(), {"lockscreen_widgets"}
       );
       appendRow(entries, widgetRows, "enabled");
       entries.back().visibleWhen = lockscreenOn;
@@ -174,9 +183,8 @@ namespace settings {
       appendRow(entries, shellRows, key);
       entries.back().visibleWhen = clipboardOn;
     }
-    auto screenshotRows = generateSchemaEntries(
-        noctalia::config::schema::screenshotSchema(), cfg.shell.screenshot, {"shell", "screenshot"}
-    );
+    auto screenshotRows =
+        generateSchemaEntries(screenshotSettingsSchema(), screenshotSettings(cfg), {"shell", "screenshot"});
     for (const auto* key : {"timer", "remember_last_region", "show_cursor"}) {
       appendRow(entries, screenshotRows, key);
     }
@@ -187,9 +195,9 @@ namespace settings {
     }
     appendRow(entries, screenshotRows, "pipe_to_command");
     appendRow(entries, screenshotRows, "pipe_command");
-    entries.back().visibleWhen = [](const Config& c) { return c.shell.screenshot.pipeToCommand; };
+    entries.back().visibleWhen = [](const Config& c) { return screenshotSettings(c).pipeToCommand; };
     auto windowSwitcherRows = generateSchemaEntries(
-        noctalia::config::schema::windowSwitcherSchema(), cfg.shell.windowSwitcher, {"shell", "window_switcher"}
+        windowSwitcherSettingsSchema(), windowSwitcherSettings(cfg), {"shell", "window_switcher"}
     );
     appendGroup(entries, windowSwitcherRows, "window-switcher");
 

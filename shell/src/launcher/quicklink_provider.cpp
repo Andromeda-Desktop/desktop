@@ -4,9 +4,9 @@
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
 #include "i18n/i18n.h"
+#include "launcher/launcher_settings.h"
 #include "launcher/web_links.h"
 #include "net/url_open.h"
-#include "shell/panel/panel_manager.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
@@ -58,7 +58,7 @@ std::string QuicklinkProvider::displayName() const { return i18n::tr("launcher.q
 std::vector<std::pair<std::string, std::string>> QuicklinkProvider::links() const {
   std::vector<std::pair<std::string, std::string>> out;
   if (m_config != nullptr) {
-    for (const auto& [name, address] : m_config->config().shell.launcher.quicklinks) {
+    for (const auto& [name, address] : launcherSettings(m_config->config()).quicklinks) {
       out.emplace_back(StringUtils::foldForSearch(name), address);
     }
   }
@@ -208,7 +208,7 @@ bool QuicklinkProvider::activate(const LauncherResult& result) {
   if (m_platform == nullptr || !m_platform->hasXdgActivation()) {
     return net::openInBrowser(to);
   }
-  PanelManager::instance().requestActivationToken("launcher", [to = std::move(to)](const std::string& token) {
+  m_activationToken([to = std::move(to)](const std::string& token) {
     (void)net::openInBrowser(to, token);
   });
   return true;

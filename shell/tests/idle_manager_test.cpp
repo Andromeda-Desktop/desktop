@@ -173,7 +173,7 @@ namespace {
     int fadesEnded = 0;
     Fade fade;
 
-    explicit Fixture(std::vector<IdleBehaviorConfig> behaviors, Fade mode = Fade::Ends) : fade(mode) {
+    explicit Fixture(std::vector<IdleBehavior> behaviors, Fade mode = Fade::Ends) : fade(mode) {
       TEST_CHECK(wayland.connect());
       TEST_CHECK(idle.initialize(
           wayland,
@@ -182,14 +182,14 @@ namespace {
           },
           [this](bool, bool) { ++fadesEnded; }
       ));
-      idle.setActionRunner([this](const IdleBehaviorConfig& behavior, const IdleActionRequest& action) {
+      idle.setActionRunner([this](const IdleBehavior& behavior, const IdleActionRequest& action) {
         actions.push_back({behavior.name, action.kind, action.command});
         if (action.kind == IdleActionKind::Lock) {
           idle.setSessionLocked(true);
         }
         return true;
       });
-      idle.reload(IdleConfig{.behaviors = std::move(behaviors)});
+      idle.reload(IdleSettings{.behaviors = std::move(behaviors)});
       sync();
     }
 
@@ -379,13 +379,13 @@ namespace {
   }
 
   void checkReloadUndoesIdledActions() {
-    const std::vector<IdleBehaviorConfig> behaviors{
+    const std::vector<IdleBehavior> behaviors{
         {.name = "dim", .timeoutSeconds = 60, .action = "command", .command = "dim", .resumeCommand = "undim"},
         {.name = "lock", .timeoutSeconds = 300, .action = "command", .command = "lock", .resumeCommand = "unlock"},
     };
     Fixture fixture(behaviors);
     fixture.send(fixture.server.notification(60000));
-    fixture.idle.reload(IdleConfig{.behaviors = {behaviors.back()}});
+    fixture.idle.reload(IdleSettings{.behaviors = {behaviors.back()}});
     fixture.sync();
     TEST_CHECK(
         fixture.actions

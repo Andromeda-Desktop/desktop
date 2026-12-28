@@ -5,6 +5,7 @@
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "core/shared_worker.h"
+#include "core/sys/secure_wipe.h"
 #include "ext-data-control-v1-client-protocol.h"
 #include "net/uri.h"
 #include "render/core/image_encoder.h"
@@ -12,7 +13,6 @@
 #include "security/encrypted_file_store.h"
 #include "util/file_utils.h"
 #include "util/json_text.h"
-#include "util/secure_wipe.h"
 #include "wayland/pipe_io.h"
 #include "wayland/primary_selection.h"
 #include "wayland/wayland_connection.h"
@@ -42,8 +42,10 @@
 
 namespace {
 
-  constexpr std::size_t kMinHistoryMaxEntries = static_cast<std::size_t>(noctalia::config::kClipboardHistoryMinEntries);
-  constexpr std::size_t kMaxHistoryMaxEntries = static_cast<std::size_t>(noctalia::config::kClipboardHistoryMaxEntries);
+  constexpr std::size_t kMinHistoryMaxEntries =
+      static_cast<std::size_t>(andromeda::config::kClipboardHistoryMinEntries);
+  constexpr std::size_t kMaxHistoryMaxEntries =
+      static_cast<std::size_t>(andromeda::config::kClipboardHistoryMaxEntries);
   // Sized against the per-entry image limit rather than against text: at 64 MiB,
   // two full-screen screenshots filled the entire budget and evicted every text
   // entry behind them.
@@ -98,7 +100,7 @@ namespace {
       }
       text = joinLines(paths);
     }
-    return std::make_shared<const std::vector<std::uint8_t>>(text.begin(), text.end());
+    return wipedOnRelease({text.begin(), text.end()});
   }
 
   constexpr std::array kImageMimeTypes = {
@@ -985,6 +987,13 @@ std::optional<ClipboardService::DecryptedPayload> ClipboardService::decryptPaylo
   return DecryptedPayload{.bytes = ClipboardBytes(std::move(result.plaintext)), .hash = hash};
 }
 
+std::shared_ptr<const std::vector<std::uint8_t>> wipedOnRelease(std::vector<std::uint8_t> bytes) {
+  return {new std::vector<std::uint8_t>(std::move(bytes)), [](std::vector<std::uint8_t>* owned) {
+            util::secureWipe(owned->data(), owned->size());
+            delete owned;
+          }};
+}
+
 std::uint64_t ClipboardService::contentHash(std::span<const std::uint8_t> data) {
   std::uint64_t hash = 0;
   crypto_generichash(reinterpret_cast<unsigned char*>(&hash), sizeof(hash), data.data(), data.size(), nullptr, 0);
@@ -994,7 +1003,7 @@ std::uint64_t ClipboardService::contentHash(std::span<const std::uint8_t> data) 
 void ClipboardService::withEntryPayload(const std::string& storageId, std::function<void(const ClipboardEntry*)> done) {
   ClipboardEntry* entry = findEntry(storageId);
   if (entry != nullptr && entry->payloadLoaded) {
-    done(entry->data.empty() ? nullptr : entry);
+    handPayload(*entry, done);
     return;
   }
   if (entry == nullptr || m_dataKey == nullptr || !isValidStorageId(storageId)) {
@@ -1028,9 +1037,34 @@ void ClipboardService::withEntryPayload(const std::string& storageId, std::funct
             entry->textPreview = previewText(entry->dataMimeType, entry->data.span());
           }
         }
-        done(entry->data.empty() ? nullptr : entry);
+        handPayload(*entry, done);
       }
   );
+}
+
+void ClipboardService::handPayload(
+    const ClipboardEntry& entry, const std::function<void(const ClipboardEntry*)>& done
+) {
+  // `done` may reorder or remove history entries.
+  const std::string storageId = entry.storageId;
+  done(entry.data.empty() ? nullptr : &entry);
+  if (m_payloadHold.expired()) {
+    const auto it = std::ranges::find(m_history, storageId, &ClipboardEntry::storageId);
+    evictEntryPayload(static_cast<std::size_t>(it - m_history.begin()));
+  }
+}
+
+ClipboardService::PayloadHold ClipboardService::holdPayloads() {
+  std::shared_ptr<void> token = m_payloadHold.lock();
+  if (token == nullptr) {
+    token = std::shared_ptr<void>(this, [alive = std::weak_ptr<int>(m_alive)](ClipboardService* service) {
+      if (!alive.expired()) {
+        service->evictAllPayloads();
+      }
+    });
+    m_payloadHold = token;
+  }
+  return PayloadHold(std::move(token));
 }
 
 namespace {
@@ -1373,7 +1407,7 @@ bool ClipboardService::copyData(std::vector<std::string> mimeTypes, std::vector<
   if (data.empty()) {
     return false;
   }
-  return copyData(std::move(mimeTypes), std::make_shared<const std::vector<std::uint8_t>>(std::move(data)));
+  return copyData(std::move(mimeTypes), wipedOnRelease(std::move(data)));
 }
 
 bool ClipboardService::copyData(
@@ -1869,7 +1903,7 @@ void ClipboardService::finishRead(bool discard) {
   ClipboardEntry entry;
   if (m_keepFromClosedApps && data.size() <= kMaxSelectionBackupBytes) {
     // One buffer for the backup and the history entry: it can be large.
-    const auto payload = std::make_shared<const std::vector<std::uint8_t>>(std::move(data));
+    const auto payload = wipedOnRelease(std::move(data));
     m_selectionBackup = SelectionBackup{
         .mimeTypes = mimeTypesForPayload(mimeType),
         .dataMimeType = mimeType,
@@ -2393,7 +2427,8 @@ void ClipboardService::finishPersist(const PersistResult& result) {
   }
   m_storageKeyProvider.noteEncryptedDataExists();
   for (auto& entry : m_history) {
-    if (inJob(entry.storageId) && m_evictAfterWrite.erase(entry.storageId) > 0) {
+    // Under a hold the payload stays; the last hold evicts it.
+    if (inJob(entry.storageId) && m_evictAfterWrite.erase(entry.storageId) > 0 && m_payloadHold.expired()) {
       evictPayloadData(entry);
     }
   }

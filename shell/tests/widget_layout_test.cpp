@@ -1,7 +1,7 @@
 #include "config/atomic_file.h"
 #include "config/config_migrations.h"
 #include "config/config_service.h"
-#include "config/desktop_widget_form.h"
+#include "widgets/desktop_widget_form.h"
 #include "core/deferred_call.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/toml.h"
@@ -101,7 +101,7 @@ namespace {
     toml::array saved;
     for (const GridWidgetState& widget : widgets) {
       toml::table table;
-      noctalia::config::writeDesktopSpot(table, widget.spot);
+      widgets::writeDesktopSpot(table, widget.spot);
       saved.push_back(std::move(table));
     }
     toml::table root;
@@ -112,7 +112,7 @@ namespace {
 
     std::vector<GridWidgetState> out = widgets;
     for (std::size_t i = 0; i < out.size(); ++i) {
-      out[i].spot = noctalia::config::readDesktopSpot(*(*parsed["widget"].as_array())[i].as_table(), "test");
+      out[i].spot = widgets::readDesktopSpot(*(*parsed["widget"].as_array())[i].as_table(), "test");
     }
     return out;
   }
@@ -719,10 +719,10 @@ namespace {
         "size = 'large'\ncolumn = 9223372036854775807\nrow = -9223372036854775808\n"
         "[old]\ncx = nan\ncy = inf\nbox_width = -4.0\nplacement_width = 1e300\n"
     );
-    const auto spot = noctalia::config::readDesktopSpot(parsed, "test");
+    const auto spot = widgets::readDesktopSpot(parsed, "test");
     TEST_CHECK(std::get<GridSpot>(spot).place.column == kMax);
     TEST_CHECK(std::get<GridSpot>(spot).place.row == kMin);
-    const auto old = std::get<OldPlace>(noctalia::config::readDesktopSpot(*parsed["old"].as_table(), "test"));
+    const auto old = std::get<OldPlace>(widgets::readDesktopSpot(*parsed["old"].as_table(), "test"));
     TEST_CHECK(old.cx == 0.0F && old.cy == 0.0F && old.boxWidth == 0.0F);
   }
 
@@ -755,7 +755,7 @@ namespace {
 
   void checkUnknownSize() {
     const toml::table parsed = toml::parse("size = 'enormous'\ncolumn = 2\nrow = 1\n");
-    const auto spot = std::get<GridSpot>(noctalia::config::readDesktopSpot(parsed, "test"));
+    const auto spot = std::get<GridSpot>(widgets::readDesktopSpot(parsed, "test"));
     TEST_CHECK(spot.size == WidgetSize::Small);
     TEST_CHECK((spot.place == GridPlace{2, 1, 0}));
   }
@@ -946,7 +946,7 @@ background_opacity = 0.5
     std::filesystem::create_directories(home.state);
     std::ofstream(home.overrides)
         << "config_version = "
-        << noctalia::config::currentConfigVersion()
+        << andromeda::config::currentConfigVersion()
         << "\n\n"
         << overrides;
     ::setenv("ANDROMEDA_CONFIG_HOME", (root / "config").c_str(), 1);
@@ -955,7 +955,7 @@ background_opacity = 0.5
   }
 
   DesktopWidgetsConfig converted(const ConfigService& config) {
-    DesktopWidgetsConfig next = config.config().desktopWidgets;
+    DesktopWidgetsConfig next = config.config().features.get<DesktopWidgetsConfig>();
     WidgetLayout layout;
     layout.load(next.widgets, next.schemaVersion);
     layout.setScreens({makeScreen("DP-1", 1920.0F, 1080.0F)});
@@ -986,20 +986,20 @@ background_opacity = 0.5
     DesktopWidgetsConfig first;
     {
       ConfigService config;
-      TEST_CHECK(config.desktopWidgetsInOverrides());
-      TEST_CHECK(config.config().desktopWidgets.widgets.size() == 2);
+      TEST_CHECK(widgets::desktopWidgetsInOverrides(config));
+      TEST_CHECK(config.config().features.get<DesktopWidgetsConfig>().widgets.size() == 2);
       TEST_CHECK(
-          config.config().desktopWidgets.widgets.size() == 2 && isOld(config.config().desktopWidgets.widgets[0])
+          config.config().features.get<DesktopWidgetsConfig>().widgets.size() == 2 && isOld(config.config().features.get<DesktopWidgetsConfig>().widgets[0])
       );
       first = converted(config);
-      TEST_CHECK(config.setDesktopWidgetsState(first));
+      TEST_CHECK(widgets::setDesktopWidgetsState(config, first));
       // A second save while the copy is pending: the latest state is the one written.
       DesktopWidgetsConfig second = first;
       second.widgets[0].enabled = false;
-      TEST_CHECK(config.setDesktopWidgetsState(second));
+      TEST_CHECK(widgets::setDesktopWidgetsState(config, second));
       TEST_CHECK(readText(home.overrides).find("column") == std::string::npos);
       settleWrites();
-      TEST_CHECK(config.config().desktopWidgets == second);
+      TEST_CHECK(config.config().features.get<DesktopWidgetsConfig>() == second);
       first = second;
     }
     TEST_CHECK(copyEqualsOriginal(home));
@@ -1008,11 +1008,11 @@ background_opacity = 0.5
     {
       // Restart: the same layout, and the copy is not written again.
       ConfigService config;
-      TEST_CHECK(config.config().desktopWidgets == first);
+      TEST_CHECK(config.config().features.get<DesktopWidgetsConfig>() == first);
       TEST_CHECK(converted(config) == first);
       DesktopWidgetsConfig third = first;
       third.widgets.pop_back();
-      TEST_CHECK(config.setDesktopWidgetsState(third));
+      TEST_CHECK(widgets::setDesktopWidgetsState(config, third));
       settleWrites();
     }
     TEST_CHECK(readText(home.copy) == copy);
@@ -1023,7 +1023,7 @@ background_opacity = 0.5
     const std::string original = readText(home.overrides);
     {
       ConfigService config;
-      TEST_CHECK(config.setDesktopWidgetsState(converted(config)));
+      TEST_CHECK(widgets::setDesktopWidgetsState(config, converted(config)));
       TEST_CHECK(waitFileWritten(home.copy));
       // The process ends before the completion runs: the layout was never saved.
     }
@@ -1033,7 +1033,7 @@ background_opacity = 0.5
     const std::string copy = readText(home.copy);
     ConfigService config;
     const DesktopWidgetsConfig next = converted(config);
-    TEST_CHECK(config.setDesktopWidgetsState(next));
+    TEST_CHECK(widgets::setDesktopWidgetsState(config, next));
     settleWrites();
     TEST_CHECK(oldKeysOnDisk(home) == 0);
     TEST_CHECK(readText(home.copy) == copy);
@@ -1054,14 +1054,14 @@ background_opacity = 0.5
     // The copy of the old layout fails: nothing is written over it, and the next save tries the copy again.
     TEST_CHECK(::chmod(home.state.c_str(), 0500) == 0);
     for (int attempt = 1; attempt <= 2; ++attempt) {
-      TEST_CHECK(config.setDesktopWidgetsState(first));
+      TEST_CHECK(widgets::setDesktopWidgetsState(config, first));
       settleWrites();
       TEST_CHECK(failures == attempt);
       TEST_CHECK(readText(home.overrides) == original);
       TEST_CHECK(!std::filesystem::exists(home.copy));
     }
     TEST_CHECK(::chmod(home.state.c_str(), 0700) == 0);
-    TEST_CHECK(config.setDesktopWidgetsState(first));
+    TEST_CHECK(widgets::setDesktopWidgetsState(config, first));
     settleWrites();
     TEST_CHECK(copyEqualsOriginal(home));
     TEST_CHECK(oldKeysOnDisk(home) == 0);
@@ -1072,12 +1072,12 @@ background_opacity = 0.5
     second.widgets.pop_back();
     const std::string saved = readText(home.overrides);
     TEST_CHECK(::chmod(home.state.c_str(), 0500) == 0);
-    TEST_CHECK(config.setDesktopWidgetsState(second));
+    TEST_CHECK(widgets::setDesktopWidgetsState(config, second));
     settleWrites();
     TEST_CHECK(failures == 3);
     TEST_CHECK(readText(home.overrides) == saved);
     TEST_CHECK(::chmod(home.state.c_str(), 0700) == 0);
-    TEST_CHECK(config.setDesktopWidgetsState(second));
+    TEST_CHECK(widgets::setDesktopWidgetsState(config, second));
     settleWrites();
     TEST_CHECK(readText(home.overrides) != saved);
     TEST_CHECK(toml::parse(readText(home.overrides))["desktop_widgets"]["widget"].as_table()->size()
@@ -1091,8 +1091,8 @@ background_opacity = 0.5
     const Home home = makeHome(root, newer);
     const std::string original = readText(home.overrides);
     ConfigService config;
-    TEST_CHECK(config.config().desktopWidgets.schemaVersion == 4);
-    TEST_CHECK(!config.setDesktopWidgetsState(converted(config)));
+    TEST_CHECK(config.config().features.get<DesktopWidgetsConfig>().schemaVersion == 4);
+    TEST_CHECK(!widgets::setDesktopWidgetsState(config, converted(config)));
     settleWrites();
     TEST_CHECK(readText(home.overrides) == original);
     TEST_CHECK(!std::filesystem::exists(home.copy));
@@ -1115,9 +1115,9 @@ background_opacity = 0.5
         DesktopWidgetsConfig next = converted(*config);
         SEED_CHECK(next.widgets.size() == 2);
         next.widgets[static_cast<std::size_t>(event)].enabled = step % 2 == 0;
-        SEED_CHECK(config->setDesktopWidgetsState(next));
+        SEED_CHECK(widgets::setDesktopWidgetsState(*config, next));
         settleWrites();
-        SEED_CHECK(config->config().desktopWidgets == next);
+        SEED_CHECK(config->config().features.get<DesktopWidgetsConfig>() == next);
         SEED_CHECK(oldKeysOnDisk(home) == 0);
         SEED_CHECK(copyEqualsOriginal(home));
         if (copy.empty()) {

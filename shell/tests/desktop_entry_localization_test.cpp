@@ -1,6 +1,6 @@
+#include "app_catalog/desktop_entry.h"
 #include "i18n/i18n_service.h"
 #include "launcher/app_provider.h"
-#include "system/desktop_entry.h"
 #include "tests/test_check.h"
 #include "tests/test_deferred.h"
 
@@ -45,11 +45,11 @@ int main(int argc, char* argv[]) {
   unsetenv("LC_MESSAGES");
   setenv("LANG", "zh_CN.UTF-8", 1);
 
-  const fs::path root = fs::temp_directory_path() / ("noctalia-desktop-entry-locale-" + std::to_string(getpid()));
+  const fs::path root = fs::temp_directory_path() / ("andromeda-desktop-entry-locale-" + std::to_string(getpid()));
   const fs::path applications = root / "data/applications";
   fs::create_directories(applications);
   {
-    std::ofstream entry(applications / "noctalia-locale-probe.desktop");
+    std::ofstream entry(applications / "andromeda-locale-probe.desktop");
     entry
         << "[Desktop Entry]\n"
         << "Type=Application\n"
@@ -63,14 +63,14 @@ int main(int argc, char* argv[]) {
         << "GenericName[ru]=Дисковая утилита\n"
         << "Keywords=disk;storage;\n"
         << "Keywords[ru]=диск;хранилище;\n"
-        << "Exec=noctalia-locale-probe\n"
+        << "Exec=andromeda-locale-probe\n"
         << "Actions=new-window;nameless;missing;\n"
         << "\n[Desktop Action new-window]\n"
         << "Name=New Window\n"
         << "Name[ru]=Новое окно\n"
-        << "Exec=noctalia-locale-probe --new-window\n"
+        << "Exec=andromeda-locale-probe --new-window\n"
         << "\n[Desktop Action nameless]\n"
-        << "Exec=noctalia-locale-probe --nameless\n";
+        << "Exec=andromeda-locale-probe --nameless\n";
   }
 
   setenv("XDG_DATA_HOME", (root / "data").c_str(), 1);
@@ -80,24 +80,24 @@ int main(int argc, char* argv[]) {
   TEST_CHECK(i18n::Service::instance().language() == "zh-Hans");
   TEST_CHECK(i18n::Service::instance().requestedLanguage() == "zh-CN");
   setDesktopEntryLanguage(i18n::Service::instance().requestedLanguage());
-  TEST_CHECK(findEntry("noctalia-locale-probe").name == "软件");
+  TEST_CHECK(findEntry("andromeda-locale-probe").name == "软件");
 
   switchLanguage("en");
-  TEST_CHECK(findEntry("noctalia-locale-probe").name == "Disk Locale Probe");
+  TEST_CHECK(findEntry("andromeda-locale-probe").name == "Disk Locale Probe");
   // Declared actions with a name and a command, in order; the nameless and missing ones drop out.
-  const auto& actions = findEntry("noctalia-locale-probe").actions;
+  const auto& actions = findEntry("andromeda-locale-probe").actions;
   TEST_CHECK(actions.size() == 1);
   TEST_CHECK(actions[0].id == "new-window" && actions[0].name == "New Window");
-  TEST_CHECK(actions[0].exec == "noctalia-locale-probe --new-window");
+  TEST_CHECK(actions[0].exec == "andromeda-locale-probe --new-window");
 
-  AppProvider provider(nullptr, nullptr);
+  AppProvider provider(nullptr, nullptr, {});
   provider.initialize();
   const auto translatedSearch = provider.query("Диск");
-  TEST_CHECK(findResult(translatedSearch, "Disk Locale Probe").id == (applications / "noctalia-locale-probe.desktop"));
+  TEST_CHECK(findResult(translatedSearch, "Disk Locale Probe").id == (applications / "andromeda-locale-probe.desktop"));
 
   const std::uint64_t englishVersion = desktopEntriesVersion();
   switchLanguage("ru");
-  const DesktopEntry& russian = findEntry("noctalia-locale-probe");
+  const DesktopEntry& russian = findEntry("andromeda-locale-probe");
   TEST_CHECK(desktopEntriesVersion() > englishVersion);
   TEST_CHECK(russian.name == "Диски Locale Probe");
   TEST_CHECK(russian.genericName == "Дисковая утилита");
@@ -105,7 +105,7 @@ int main(int argc, char* argv[]) {
   TEST_CHECK(russian.actions.size() == 1 && russian.actions[0].name == "Новое окно");
 
   switchLanguage("pt-BR");
-  TEST_CHECK(findEntry("noctalia-locale-probe").name == "Discos Locale Probe");
+  TEST_CHECK(findEntry("andromeda-locale-probe").name == "Discos Locale Probe");
 
   fs::remove_all(root);
   return 0;

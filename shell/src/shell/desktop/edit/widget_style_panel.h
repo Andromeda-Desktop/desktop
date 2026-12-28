@@ -1,7 +1,7 @@
 #pragma once
 
 #include "shell/desktop/edit/widget_style.h"
-#include "shell/desktop/widget_grid.h"
+#include "widgets/widget_grid.h"
 
 #include <functional>
 #include <memory>

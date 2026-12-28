@@ -3525,16 +3525,7 @@
   },
   "wallpaper": {
     "panel": {
-      "all-monitors": "TODOS",
-      "color-title": "Cor do fondo de pantalla",
-      "filter-placeholder": "Filtrar...",
-      "flatten": "Aplanar",
-      "loading": "Cargando fondos de pantalla...",
-      "sort-date-asc": "Ordenar por data (máis antigos primeiro)",
-      "sort-date-desc": "Ordenar por data (máis recentes primeiro)",
-      "sort-name-asc": "Ordenar por nome (A-Z)",
-      "sort-name-desc": "Ordenar por nome (Z-A)",
-      "title": "Fondo de pantalla"
+      "loading": "Cargando fondos de pantalla..."
     }
   },
   "weather": {

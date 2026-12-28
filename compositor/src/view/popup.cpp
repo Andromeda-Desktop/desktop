@@ -1,5 +1,6 @@
 #include "view/popup.h"
 
+#include "core/animation_loop.h"
 #include "dsk-surface-v1-protocol.h"
 #include "layer/layer_surface.h"
 #include "output/output.h"
@@ -241,13 +242,13 @@ namespace andromeda {
     wl_signal_add(&m_popup->events.destroy, &m_destroy);
     livePopups().push_back(this);
     if (m_server != nullptr) {
-      m_server->registerAnimatable(this);
+      m_server->animationLoop().add(*this);
     }
   }
 
   Popup::~Popup() {
     if (m_server != nullptr) {
-      m_server->unregisterAnimatable(this);
+      m_server->animationLoop().remove(*this);
     }
     std::erase(livePopups(), this);
     if (m_commit.link.next != nullptr) {

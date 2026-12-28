@@ -1,7 +1,10 @@
 #include "shell/settings/settings_bar_management.h"
 
+#include "bar/bar_overrides.h"
 #include "config/config_service.h"
+#include "bar/bar_settings.h"
 #include "config/config_types.h"
+#include "dock/dock_settings.h"
 #include "i18n/i18n.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pieces.h"
@@ -71,7 +74,7 @@ namespace settings {
     }
 
     bool barNameExists(const Config& cfg, std::string_view name) {
-      return std::ranges::contains(cfg.bars, name, &BarConfig::name);
+      return std::ranges::contains(bars(cfg), name, &BarConfig::name);
     }
 
     // One piece: the name of the bar or display, then what the caller adds.
@@ -196,8 +199,8 @@ namespace settings {
           && ctx.selectedBar != nullptr
           && ctx.selectedMonitorOverride != nullptr
           && ctx.configService != nullptr
-          && ctx.configService->isOverrideOnlyMonitorOverride(
-              ctx.selectedBar->name, ctx.selectedMonitorOverride->match
+          && isOverrideOnlyMonitorOverride(
+              *ctx.configService, ctx.selectedBar->name, ctx.selectedMonitorOverride->match
           )) {
         const std::string barName = ctx.selectedBar->name;
         const std::string match = ctx.selectedMonitorOverride->match;
@@ -315,7 +318,7 @@ namespace settings {
           || ctx.part != "desktop-dock"
           || ctx.selectedDockMonitorOverride == nullptr
           || ctx.configService == nullptr
-          || !ctx.configService->isOverrideOnlyDockMonitorOverride(ctx.selectedDockMonitorOverride->tableName)) {
+          || !isOverrideOnlyDockMonitorOverride(*ctx.configService, ctx.selectedDockMonitorOverride->tableName)) {
         return;
       }
 
@@ -339,8 +342,9 @@ namespace settings {
         });
 
         std::vector<std::string> existingMatches;
-        existingMatches.reserve(ctx.config.dock.monitorOverrides.size());
-        for (const auto& override : ctx.config.dock.monitorOverrides) {
+        const DockSettings& dock = dockSettings(ctx.config);
+        existingMatches.reserve(dock.monitorOverrides.size());
+        for (const auto& override : dock.monitorOverrides) {
           if (override.tableName != tableName) {
             existingMatches.push_back(override.match);
           }
@@ -421,11 +425,11 @@ namespace settings {
           && ctx.selectedBar != nullptr
           && ctx.selectedMonitorOverride == nullptr
           && ctx.configService != nullptr
-          && ctx.config.bars.size() > 1) {
+          && bars(ctx.config).size() > 1) {
         const std::string barName = ctx.selectedBar->name;
-        const bool overrideOnly = ctx.configService->isOverrideOnlyBar(barName);
-        const bool canMoveUp = ctx.configService->canMoveBarOverride(barName, -1);
-        const bool canMoveDown = ctx.configService->canMoveBarOverride(barName, 1);
+        const bool overrideOnly = isOverrideOnlyBar(*ctx.configService, barName);
+        const bool canMoveUp = canMoveBarOverride(*ctx.configService, barName, -1);
+        const bool canMoveDown = canMoveBarOverride(*ctx.configService, barName, 1);
         if (!overrideOnly && !canMoveUp && !canMoveDown) {
           return;
         }
@@ -514,7 +518,7 @@ namespace settings {
             ));
           }
 
-          if (ctx.configService->canDeleteBarOverride(barName)) {
+          if (canDeleteBarOverride(*ctx.configService, barName)) {
             actionRow->addChild(makeManagementButton(
                 i18n::tr("settings.entities.bar.delete"), ButtonVariant::Ghost, ctx.scale,
                 [confirmDelete = ctx.confirmDelete, deleteBar = ctx.deleteBar, barName] {

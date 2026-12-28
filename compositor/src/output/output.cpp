@@ -2,7 +2,7 @@
 
 #include "config/config.h"
 #include "config/resolve.h"
-#include "core/animation.h"
+#include "core/animation_loop.h"
 #include "core/log.h"
 #include "core/scanout_keeper.h"
 #include "core/tracy.h"
@@ -368,9 +368,9 @@ namespace andromeda {
     const EffectPreset* cursorPreset = cursor != nullptr ? registry.presetConfig(cursorName) : nullptr;
     bool advancing = true;
 #ifdef ANDROMEDA_TEST_IPC
-    advancing = !m_server->animationClockFrozen();
+    advancing = !m_server->animationLoop().frozen();
 #endif
-    wlr_scene_output_set_effect_time(m_sceneOutput, m_server->animationClockMsec());
+    wlr_scene_output_set_effect_time(m_sceneOutput, m_server->animationLoop().clockMsec());
     m_outputEffectsTimed = false;
     // Register demand after the cursor program and motion history have been updated.
     const auto bind = [&](const void* owner, fx_effect_shader* shader, bool visible) {
@@ -401,7 +401,7 @@ namespace andromeda {
       registry.fillTimeUniforms(parameters, m_effectSeconds, *cursorPreset, cursor);
       wlr_scene_output_set_cursor_effect(m_sceneOutput, cursor, &parameters, cursorPreset->radius);
       // A newly set cursor program draws nothing until the pointer is pushed after it.
-      wlr_scene_output_set_effect_time(m_sceneOutput, m_server->animationClockMsec());
+      wlr_scene_output_set_effect_time(m_sceneOutput, m_server->animationLoop().clockMsec());
       wlr_scene_output_set_effect_pointer(m_sceneOutput, lx, ly, pointer->visible());
       bind(&m_cursorEffectOwner, cursor, m_output->enabled && here && pointer->visible());
     } else {
@@ -2121,9 +2121,6 @@ namespace andromeda {
     if (m_awaitingFirstFrame) {
       scanout_keeper::firstFrameShown();
     }
-    if (m_redactSwapchain != nullptr) {
-      wlr_swapchain_destroy(m_redactSwapchain);
-    }
     if (m_blackFrame != nullptr) {
       wlr_buffer_unlock(m_blackFrame);
     }
@@ -2458,7 +2455,7 @@ namespace andromeda {
     m_lateLatch.observe(surface, view->clientFrames(surface), nowNs, m_refreshNs);
     const bool busy = m_frameState != FrameState::Idle || m_server->sessionLocked() || m_vrrPending || m_gammaDirty
         || m_mirrorSource != nullptr || m_hdrTransition.pending(m_output->enabled, hdrRequested())
-        || m_server->animationsActiveFor(this) || externalRenderLocks() > 0 || tearingRequested()
+        || m_server->animationLoop().activeFor(this) || externalRenderLocks() > 0 || tearingRequested()
         || !outputFrameAllowed(m_server->stopping(), m_server->session());
     // A scene that changed its layout since the scanned-out frame, or a buffer of another kind, may need drawing: that
     // frame cannot wait.
@@ -2935,19 +2932,6 @@ namespace andromeda {
     return started ? FrameSample::Started : FrameSample::None;
   }
 
-  wlr_buffer* Output::acquireRedactBuffer(int width, int height) {
-    if (m_output->swapchain == nullptr) {
-      return nullptr;
-    }
-    if (m_redactSwapchain != nullptr && (m_redactSwapchain->width != width || m_redactSwapchain->height != height)) {
-      wlr_swapchain_destroy(std::exchange(m_redactSwapchain, nullptr));
-    }
-    if (m_redactSwapchain == nullptr) {
-      m_redactSwapchain = wlr_swapchain_create(m_output->allocator, width, height, &m_output->swapchain->format);
-    }
-    return m_redactSwapchain != nullptr ? wlr_swapchain_acquire(m_redactSwapchain) : nullptr;
-  }
-
   bool Output::paintRedacted(wlr_buffer* frame, wlr_buffer* copy, const std::vector<wlr_box>& boxes) const {
     wlr_texture* texture = wlr_texture_from_buffer(m_server->renderer(), frame);
     wlr_render_pass* pass =
@@ -2975,7 +2959,7 @@ namespace andromeda {
   }
 
   wlr_buffer* Output::redactFrame(wlr_buffer* frame, const std::vector<wlr_box>& boxes) {
-    wlr_buffer* copy = acquireRedactBuffer(frame->width, frame->height);
+    wlr_buffer* copy = fx_renderer_acquire_redact_buffer(m_output, frame->width, frame->height);
     if (copy != nullptr && paintRedacted(frame, copy, boxes)) {
       return copy;
     }
@@ -3063,7 +3047,7 @@ namespace andromeda {
     // Draw the redacted source frame the way the mirror drew the real one.
     wlr_buffer* redactedSource =
         boxes.empty() ? wlr_buffer_lock(source.m_lastFrame) : source.redactFrame(source.m_lastFrame, boxes);
-    wlr_buffer* copy = acquireRedactBuffer(frame->width, frame->height);
+    wlr_buffer* copy = fx_renderer_acquire_redact_buffer(m_output, frame->width, frame->height);
     wlr_render_pass* pass =
         copy != nullptr ? wlr_renderer_begin_buffer_pass(m_server->renderer(), copy, nullptr) : nullptr;
     bool ok = pass != nullptr;
@@ -3375,7 +3359,7 @@ namespace andromeda {
     bool stampEffectTime =
         effectFrame || (effectEligible() == 0 && (effects.persistentReferenced() || effects.active()));
 #ifdef ANDROMEDA_TEST_IPC
-    stampEffectTime = stampEffectTime || m_server->animationClockFrozen();
+    stampEffectTime = stampEffectTime || m_server->animationLoop().frozen();
 #endif
     if (stampEffectTime) {
       m_effectSeconds = effects.clockSeconds();
@@ -3392,12 +3376,12 @@ namespace andromeda {
     const uint64_t sampleNs = vblankNs != 0 ? vblankNs : nowNs;
     bool clockFrozen = false;
 #ifdef ANDROMEDA_TEST_IPC
-    clockFrozen = m_server->animationClockFrozen();
+    clockFrozen = m_server->animationLoop().frozen();
 #endif
     AnimatedValue::setStallClamp(!clockFrozen);
     // The frozen test clock steps whole.
     AnimatedValue::setFirstStep(clockFrozen ? 0.0 : firstFrameStepMs(m_refreshNs, m_output->refresh));
-    const double sampleMsec = m_server->animationFrameClockMsec(static_cast<double>(sampleNs) / 1e6);
+    const double sampleMsec = m_server->animationLoop().frameClockMsec(static_cast<double>(sampleNs) / 1e6);
     stepHeldFrame(sampleMsec);
     m_freeze->stepTheme(sampleMsec);
     m_server->tickAnimations(sampleMsec);
@@ -3421,7 +3405,7 @@ namespace andromeda {
     // A direct-scanned fullscreen client may stop submitting as soon as it loses focus. On VRR outputs that can leave
     // the first workspace-switch frame waiting on the old client, so the compositor never gets a vblank to advance the
     // slide. Keep animated outputs on the render path until their final composed frame has settled.
-    const bool animationsActive = m_server->animationsActiveFor(this);
+    const bool animationsActive = m_server->animationLoop().activeFor(this);
     // Persistent effects reading time keep an output drawing on their own timer, never through the animation
     // registry: settle, tearing, and the render lock keep their meanings.
     const bool effectsEligible = !m_server->sessionLocked() && effectEligible() > 0;

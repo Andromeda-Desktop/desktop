@@ -1,8 +1,8 @@
 #include "scene/fps_overlay.h"
 
-#include "config/config.h"
+#include "core/color.h"
 #include "output/output.h"
-#include "scene/color.h"
+#include "scene/appearance_settings.h"
 #include "scene/text_buffer.h"
 #include "server/server.h"
 #include "wlr.h"
@@ -84,7 +84,7 @@ namespace andromeda {
       wlr_scene_node_destroy(&m_tree->node);
     }
     m_tree = wlr_scene_tree_create(m_parent);
-    const auto& colors = config().colors;
+    const auto& colors = colorSettings();
 
     for (const auto& output : m_server.outputs()) {
       wlr_output* wlr = output->wlr();

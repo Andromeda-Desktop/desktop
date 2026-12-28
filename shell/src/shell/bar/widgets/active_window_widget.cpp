@@ -6,12 +6,13 @@
 #include "config/config_service.h"
 #include "i18n/i18n.h"
 #include "render/animation/animation_manager.h"
+#include "render/animation/motion_service.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "shell/bar/bar_symbol_margin.h"
-#include "system/app_identity.h"
-#include "system/desktop_entry.h"
-#include "system/internal_app_metadata.h"
+#include "app_catalog/app_identity.h"
+#include "app_catalog/desktop_entry.h"
+#include "app_catalog/internal_app_metadata.h"
 #include "ui/app_icon_colorization.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
@@ -102,7 +103,7 @@ void ActiveWindowWidget::doLayout(Renderer& renderer, float containerWidth, floa
   }
   m_vertical = containerHeight > containerWidth;
   if (m_collapsing) {
-    rootNode->setOpacity(m_collapseFrom > 0.0F ? std::clamp(m_shownWidth / m_collapseFrom, 0.0F, 1.0F) : 0.0F);
+    rootNode->setOpacity(collapseOpacity());
     rootNode->setClipChildren(true);
     rootNode->setSize(m_shownWidth, rootNode->height());
     return;
@@ -177,6 +178,12 @@ void ActiveWindowWidget::doLayout(Renderer& renderer, float containerWidth, floa
     m_targetContent = target;
     if (m_animations == nullptr || (m_shownWidth <= 0.0F && !m_fromHidden && m_widthAnimId == 0)) {
       m_shownWidth = target;
+    } else if (fadesInPlace()) {
+      m_shownWidth = target;
+      if (std::exchange(m_fromHidden, false)) {
+        layoutBoundsNode()->setOpacity(0.0F);
+        fadePresence(true);
+      }
     } else if (m_fromHidden) {
       m_fromHidden = false;
       morphWidth(gapsHidden, target + gapsShown);
@@ -204,18 +211,25 @@ void ActiveWindowWidget::syncWidgetVisibility(bool showWidget) {
   }
   if (showWidget && m_collapsing) {
     m_collapsing = false;
-    requestUpdate();
+    if (m_presenceAnimId != 0) {
+      fadePresence(true);
+    }
     return;
   }
   if (!showWidget && m_collapsing) {
     return;
   }
   if (!showWidget && m_animations != nullptr && !m_vertical && rootNode->visible() && rootNode->width() > 0.0F) {
+    if (fadesInPlace()) {
+      m_collapsing = true;
+      m_collapseFrom = m_shownWidth;
+      fadePresence(false);
+      return;
+    }
     const auto [gapsShown, gapsHidden] = gapsBeside();
     m_collapsing = true;
     m_collapseFrom = m_widthAnimId != 0 ? m_shownWidth : rootNode->width() + gapsShown;
     morphWidth(m_collapseFrom, gapsHidden);
-    requestUpdate();
     return;
   }
   if (rootNode->visible() != showWidget || rootNode->participatesInLayout() != showWidget) {
@@ -227,7 +241,6 @@ void ActiveWindowWidget::syncWidgetVisibility(bool showWidget) {
       rootNode->setSize(0.0F, 0.0F);
       m_shownWidth = 0.0F;
     }
-    requestUpdate();
   } else if (!showWidget && (rootNode->width() > 0.0F || rootNode->height() > 0.0F)) {
     rootNode->setSize(0.0F, 0.0F);
   }
@@ -265,6 +278,33 @@ void ActiveWindowWidget::setGapExcluded(bool excluded) {
   }
 }
 
+float ActiveWindowWidget::collapseOpacity() const noexcept {
+  return m_collapseFrom > 0.0F ? std::clamp(m_shownWidth / m_collapseFrom, 0.0F, 1.0F) : 0.0F;
+}
+
+bool ActiveWindowWidget::fadesInPlace() const noexcept {
+  const auto& motion = MotionService::instance();
+  return motion.enabled() && motion.reduced() && m_widthAnimId == 0;
+}
+
+void ActiveWindowWidget::fadePresence(bool in) {
+  m_presenceAnimId = m_animations->driveReveal(
+      m_presenceAnimId, layoutBoundsNode()->opacity(), in, Style::spring(Tokens::springFollow), root()->width(),
+      [this](float v) {
+        layoutBoundsNode()->setOpacity(MotionService::instance().reveal(v).opacity);
+        resizeLaidOut(root()->width(), root()->height()); // the bar fades the island along
+      },
+      [this] {
+        m_presenceAnimId = 0;
+        if (m_collapsing) {
+          finishMorph();
+        }
+      },
+      this
+  );
+  requestFrameTick();
+}
+
 void ActiveWindowWidget::morphWidth(float fromExtent, float toExtent) {
   setGapExcluded(true);
   m_targetWidth = toExtent;
@@ -272,12 +312,13 @@ void ActiveWindowWidget::morphWidth(float fromExtent, float toExtent) {
       m_widthAnimId, fromExtent, toExtent, Style::spring(Tokens::springFollow),
       [this](float w) {
         m_shownWidth = std::max(0.0F, w);
-        if (Node* bounds = layoutBoundsNode(); bounds != nullptr) {
-          bounds->markLayoutDirty();
+        Node* rootNode = root();
+        if (m_collapsing) {
+          rootNode->setOpacity(collapseOpacity());
         }
-        requestUpdate();
+        resizeLaidOut(m_shownWidth, rootNode->height());
       },
-      [this] { finishMorph(); }, this, 0.0F, Unit::Px
+      [this] { finishMorph(); }, this, 0.0F, Unit::Px, true
   );
   if (m_widthAnimId == 0) {
     finishMorph();
@@ -295,6 +336,7 @@ void ActiveWindowWidget::finishMorph() {
       rootNode->setParticipatesInLayout(false);
       rootNode->setSize(0.0F, 0.0F);
       rootNode->setOpacity(1.0F);
+      layoutBoundsNode()->setOpacity(1.0F);
     }
     m_shownWidth = 0.0F;
   } else {
@@ -419,8 +461,10 @@ void ActiveWindowWidget::syncState(Renderer& renderer) {
   if (swapping) {
     m_animations->cancelForOwner(&m_contentFade);
     m_contentFade = 0.0F;
+    m_title->setOpacity(0.0F);
+    m_icon->setOpacity(0.0F);
     m_animations->animateSpring(
-        0.0F, 1.0F, Style::spring(Tokens::springFollow),
+        0.0F, 1.0F, Style::spring(MotionService::instance().reduced() ? Tokens::springFade : Tokens::springFollow),
         [this](float v) {
           m_contentFade = v;
           m_title->setOpacity(v);
@@ -429,8 +473,6 @@ void ActiveWindowWidget::syncState(Renderer& renderer) {
         },
         {}, &m_contentFade
     );
-    m_title->setOpacity(0.0F);
-    m_icon->setOpacity(0.0F);
     requestFrameTick();
   }
   m_title->setColor(widgetForegroundOr(colorSpecFromRole(ColorRole::Label1)));
@@ -447,8 +489,6 @@ void ActiveWindowWidget::syncState(Renderer& renderer) {
       m_icon->clear(renderer);
     }
   }
-
-  requestUpdate();
 }
 
 std::string ActiveWindowWidget::resolveIconPath(const std::string& appId) {

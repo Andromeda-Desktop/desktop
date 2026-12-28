@@ -16,7 +16,7 @@
 #include <system_error>
 #include <utility>
 
-namespace noctalia::config {
+namespace andromeda::config {
 
   namespace {
 
@@ -247,4 +247,4 @@ namespace noctalia::config {
     return dirs;
   }
 
-} // namespace noctalia::config
+} // namespace andromeda::config

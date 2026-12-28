@@ -1,6 +1,5 @@
 #include "calculator/calculator_service.h"
 
-#include "config/config_service.h"
 #include "net/http_client.h"
 #include "protocols/xdg_dirs.h"
 #include "protocols/async_file_writer.h"
@@ -92,8 +91,9 @@ namespace {
   }
 } // namespace
 
-CalculatorService::CalculatorService(ConfigService* config, HttpClient* http, DirectoryWatcher* directories)
-    : m_config(config), m_http(http), m_directories(directories), m_worker(modulePaths()), m_definitions(definitionsPath()) {}
+CalculatorService::CalculatorService(HttpClient* http, DirectoryWatcher* directories, std::function<bool()> offline)
+    : m_http(http), m_directories(directories), m_offline(std::move(offline)), m_worker(modulePaths()),
+      m_definitions(definitionsPath()) {}
 
 CalculatorService::~CalculatorService() {
   if (m_watch >= 0) {
@@ -144,7 +144,7 @@ void CalculatorService::syncDefinitions() {
 
 void CalculatorService::refreshRates(std::function<void(desk_calc::RateStatus)> complete) {
   using desk_calc::RateStatus;
-  if (m_http == nullptr || m_config == nullptr || m_config->config().shell.offlineMode) {
+  if (m_http == nullptr || !m_offline || m_offline()) {
     if (complete) {
       complete(RateStatus::Offline);
     }
@@ -161,7 +161,7 @@ void CalculatorService::refreshRates(std::function<void(desk_calc::RateStatus)> 
     return;
   }
   m_worker.queryRateSources([this](desk_calc::RateSources sources) {
-    if (m_config->config().shell.offlineMode) {
+    if (!m_offline || m_offline()) {
       ratesFinished(RateStatus::Offline);
       return;
     }
@@ -202,7 +202,7 @@ void CalculatorService::refreshRates(std::function<void(desk_calc::RateStatus)> 
 void CalculatorService::fetchRateSource(
     std::filesystem::path path, std::vector<std::string> urls, std::function<void(bool)> complete
 ) {
-  if (urls.empty() || m_config->config().shell.offlineMode) {
+  if (urls.empty() || !m_offline || m_offline()) {
     complete(false);
     return;
   }

@@ -1,10 +1,10 @@
 #pragma once
 
+#include "core/signal.h"
 #include "render/core/async_texture_cache.h"
 #include "render/core/render_styles.h"
 #include "render/scene/node.h"
 #include "ui/palette.h"
-#include "ui/signal.h"
 
 #include <array>
 #include <cstdint>

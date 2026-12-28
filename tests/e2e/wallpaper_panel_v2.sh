@@ -19,6 +19,7 @@ for i, (a, b) in enumerate([((20, 40, 90), (200, 120, 60)), ((10, 90, 80), (230,
     img.save(f"{sys.argv[1]}/wall-{i}.png")
 PY
 boot_headless 1
+install_wallpaper_app
 printf '\n[wallpaper]\ndirectory = "%s"\n' "$RUNTIME/walls" >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
 
 with_noctalia '
@@ -30,7 +31,9 @@ with_noctalia '
 
   "$NOCTALIA" msg theme-mode-set light > /dev/null
   poll_for 5 theme_is light || fail "theme did not become light"
+  grim "$OUT/before.png"
   "$NOCTALIA" msg panel-open wallpaper > /dev/null
+  poll_for 10 changed_from "$OUT/before.png" || fail "the Wallpaper window did not open"
   settle
   cp "$OUT/now.png" "$OUT/1-light.png"
 

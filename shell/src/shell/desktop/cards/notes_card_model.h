@@ -5,7 +5,7 @@
 #include "notes/note.h"
 #include "notes/store.h"
 #include "shell/desktop/cards/card_model.h"
-#include "shell/desktop/widget_grid.h"
+#include "widgets/widget_grid.h"
 
 #include <chrono>
 #include <cstddef>

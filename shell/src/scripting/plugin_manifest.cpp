@@ -4,8 +4,9 @@
 #include "core/log.h"
 #include "protocols/toml.h" // IWYU pragma: keep
 #include "scripting/plugin_api.h"
-#include "scripting/plugin_id.h"
 #include "scripting/plugin_panel_shell.h"
+#include "util/bounded_cache.h"
+#include "util/plugin_id.h"
 
 #include <algorithm>
 #include <array>
@@ -916,8 +917,12 @@ namespace scripting {
       return mutex;
     }
 
-    std::unordered_map<std::string, ManifestCacheEntry>& manifestCache() {
-      static std::unordered_map<std::string, ManifestCacheEntry> cache;
+    // Used under manifestCacheMutex(); the limit is far above the plugins one machine installs.
+    BoundedCache<std::string, ManifestCacheEntry>& manifestCache() {
+      static BoundedCache<std::string, ManifestCacheEntry> cache{
+          "plugins.manifests", {.entries = 512},
+          [](const ManifestCacheEntry& e) { return e.contents.size() + e.error.size(); }
+      };
       return cache;
     }
 
@@ -933,11 +938,11 @@ namespace scripting {
     const std::string key = manifestPath.string();
     {
       std::scoped_lock lock(manifestCacheMutex());
-      if (const auto it = manifestCache().find(key); it != manifestCache().end() && it->second.contents == contents) {
-        if (!it->second.manifest.has_value() && error != nullptr) {
-          *error = it->second.error;
+      if (const ManifestCacheEntry* hit = manifestCache().find(key); hit != nullptr && hit->contents == contents) {
+        if (!hit->manifest.has_value() && error != nullptr) {
+          *error = hit->error;
         }
-        return it->second.manifest;
+        return hit->manifest;
       }
     }
 
@@ -945,7 +950,7 @@ namespace scripting {
     auto manifest = parseManifest(manifestPath, contents, &parseError);
     {
       std::scoped_lock lock(manifestCacheMutex());
-      manifestCache().insert_or_assign(
+      manifestCache().put(
           key, ManifestCacheEntry{.contents = std::move(contents), .manifest = manifest, .error = parseError}
       );
     }

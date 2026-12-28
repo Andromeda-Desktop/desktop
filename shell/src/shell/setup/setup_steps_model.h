@@ -70,6 +70,11 @@ namespace setup {
   // `message` is what the step keeps: a D-Bus error as "name: text", or the text alone.
   [[nodiscard]] StepProblem stepProblem(std::string_view message);
 
+  struct StepsText {
+    std::string title;
+    std::string body; // may be empty
+  };
+
   class StepsModel {
   public:
     [[nodiscard]] RunnerState state() const noexcept { return m_state; }

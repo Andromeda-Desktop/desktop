@@ -4,8 +4,10 @@
 #include "compositors/output_management.h"
 #include "compositors/settings_control.h"
 #include "core/files/file_watcher.h"
+#include "core/files/wallpaper_scanner.h"
 #include "core/latest_request.h"
 #include "core/requested.h"
+#include "core/signal.h"
 #include "core/timer_manager.h"
 #include "dbus/bluetooth/bluetooth_search.h"
 #include "dbus/locale/locale_service.h"
@@ -17,35 +19,34 @@
 #include "render/scene/node.h"
 #include "scripting/plugin_file_cache.h"
 #include "scripting/plugin_manager.h"
+#include "scripting/plugins_config.h"
+#include "shell/control_center/detail/detail_page.h"
 #include "shell/network/enterprise_sign_in.h"
-#include "shell/settings/settings_pages.h"
 #include "shell/settings/biometric_enroll_sheet.h"
 #include "shell/settings/config_export_dialog_modal.h"
 #include "shell/settings/display_undo.h"
-#include "shell/settings/settings_color_profiles.h"
 #include "shell/settings/settings_bar_picture.h"
+#include "shell/settings/settings_color_profiles.h"
 #include "shell/settings/settings_content_about.h"
+#include "shell/settings/settings_content_bluetooth.h"
+#include "shell/settings/settings_content_displays.h"
+#include "shell/settings/settings_content_dock.h"
 #include "shell/settings/settings_content_privacy.h"
 #include "shell/settings/settings_content_problems.h"
 #include "shell/settings/settings_content_shortcuts.h"
+#include "shell/settings/settings_content_sound.h"
 #include "shell/settings/settings_content_users.h"
+#include "shell/settings/settings_content_wifi.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_modal_host.h"
+#include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_registry.h"
+#include "shell/settings/settings_row_pieces.h"
 #include "shell/settings/settings_selection_style.h"
 #include "shell/settings/settings_sheet_modal.h"
 #include "shell/settings/speaker_sound.h"
 #include "shell/settings/widget_add_popup.h"
-#include "shell/control_center/detail/detail_page.h"
-#include "shell/settings/settings_content_bluetooth.h"
-#include "shell/settings/settings_content_displays.h"
-#include "shell/settings/settings_content_dock.h"
-#include "shell/settings/settings_content_sound.h"
-#include "shell/settings/settings_content_wifi.h"
-#include "shell/settings/settings_row_pieces.h"
 #include "shell/settings/wifi_join_form.h"
-#include "shell/wallpaper/panel/wallpaper_scanner.h"
-#include "shell/wallpaper/wallpaper_selection.h"
 #include "system/app_permissions.h"
 #include "system/xkb_layout_catalog.h"
 #include "ui/controls/context_menu_popup.h"
@@ -54,7 +55,7 @@
 #include "ui/controls/select_dropdown_popup.h"
 #include "ui/dialogs/layer_popup_host.h"
 #include "ui/dialogs/search_picker_popup.h"
-#include "ui/signal.h"
+#include "wallpaper/wallpaper_selection.h"
 #include "wayland/toplevel_surface.h"
 
 #include <cstdint>
@@ -215,7 +216,10 @@ public:
     m_themeService = theme;
   }
   void setPluginManager(scripting::PluginManager* manager) { m_pluginManager = manager; }
-  void setSyncGreeterAppearance(std::function<void()> callback) { m_syncGreeterAppearance = std::move(callback); }
+  void setSyncGreeterAppearance(std::function<void()> callback, std::function<bool()> available) {
+    m_syncGreeterAppearance = std::move(callback);
+    m_greeterSyncAvailable = std::move(available);
+  }
   // The From Wallpaper accent ("#rrggbb"), or empty before it is picked.
   void setWallpaperAccent(std::function<std::string()> provider) { m_wallpaperAccent = std::move(provider); }
   // The theme's and the custom accent ("#rrggbb", empty when unknown) for the scheme: light when true.
@@ -604,7 +608,7 @@ private:
   void openSearchPickerPopup(settings::SearchPickerOpenRequest request);
   void openMonitorOverrideCreateDialog(std::optional<std::string> barName);
   void openSessionActionEntryEditor(std::size_t index);
-  void syncSessionActionInlineSummary(std::size_t index, const SessionPanelActionConfig& row);
+  void syncSessionActionInlineSummary(std::size_t index, const SessionAction& row);
   void openNotificationFilterEntryEditor(std::size_t index);
   void openCalendarAccountEditor(std::optional<std::string> accountId, std::function<void()> onClosed = {});
   // Calendar events come on with the step and go back off when it closes without a new account.
@@ -690,7 +694,7 @@ private:
   IpcService* m_ipcService = nullptr;
   AsyncTextureCache* m_asyncTextures = nullptr;
   std::vector<Label*> m_sessionActionSummaryLabels;
-  std::shared_ptr<std::vector<SessionPanelActionConfig>> m_sessionActionsEditState;
+  std::shared_ptr<std::vector<SessionAction>> m_sessionActionsEditState;
 
   // m_sceneRoot must be destroyed before m_animations — ~Node() calls cancelForOwner().
   AnimationManager m_animations;
@@ -1000,6 +1004,7 @@ private:
   std::function<void()> m_openWallpaperPanel;
   std::function<void()> m_onClosed;
   std::function<void()> m_syncGreeterAppearance;
+  std::function<bool()> m_greeterSyncAvailable;
   std::function<std::string()> m_wallpaperAccent;
   std::function<AccentChoices(bool light)> m_accentChoices;
   std::function<void()> m_gameLimitsChanged;

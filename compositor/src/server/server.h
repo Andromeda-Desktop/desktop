@@ -1,15 +1,12 @@
 #pragma once
-#include "config/change.h"
 #include "config/value_parse.h"
 #include "core/activation_context.h"
 #include "protocols/action_trail.h"
 #include "protocols/latest_request.h"
-#include "core/animation.h"
 #include "core/application_scope.h"
 #include "core/dirty.h"
 #include "core/screencast_consent.h"
 #include "core/session_activity.h"
-#include "layer/layer_shell_permissions.h"
 #include "input/keyboard_layout.h"
 #include "input/lid_state.h"
 #include "input/modifier_tap.h"
@@ -18,26 +15,23 @@
 #include "output/auto_rotate.h"
 #include "output/connector_hdr_state.h"
 #include "output/enable_overrides.h"
-#include "scene/border_rect.h"
 #include "scene/effect_registry.h"
 #include "scene/effect_selection.h"
-#include "scene/surface_shadow.h"
 #include "server/focus.h"
-#include "output/display_layouts.h"
 #include "server/hang_watch.h"
-#include "server/output_manager_apply.h"
-#include "server/sleep_watch.h"
 #include "server/xdg_session_state.h"
 #include "util/tracked.h"
 #include "view/first_map_launch_receipt.h"
 #include "view/presence.h"
 #include "view/registry.h"
-#include "view/window_motion.h"
+
+extern "C" {
+#include <wlr/util/box.h>
+}
 
 #include <array>
 #include <chrono>
 #include <cstdint>
-#include <deque>
 #include <expected>
 #include <filesystem>
 #include <functional>
@@ -55,9 +49,10 @@
 
 struct wlr_allocator;
 struct wlr_backend;
-struct wlr_box;
 struct wlr_compositor;
 struct wlr_content_type_manager_v1;
+struct wlr_data_control_manager_v1;
+struct wlr_ext_data_control_manager_v1;
 struct wlr_image_description_v1_data;
 struct wlr_ext_foreign_toplevel_handle_v1;
 struct wlr_ext_foreign_toplevel_list_v1;
@@ -67,6 +62,7 @@ struct wlr_ext_image_copy_capture_session_v1;
 struct wlr_ext_image_capture_source_v1;
 struct wlr_foreign_toplevel_manager_v1;
 struct wlr_idle_inhibit_manager_v1;
+struct wlr_idle_inhibitor_v1;
 struct wlr_idle_notifier_v1;
 struct wlr_input_device;
 struct wlr_keyboard;
@@ -75,16 +71,16 @@ struct wlr_keyboard_shortcuts_inhibitor_v1;
 struct wlr_layer_shell_v1;
 struct wlr_output;
 struct wlr_output_layout;
+struct wlr_pointer;
 struct wlr_pointer_constraints_v1;
 struct wlr_pointer_gestures_v1;
 struct wlr_relative_pointer_manager_v1;
 struct wlr_renderer;
 struct wlr_scene;
-struct wlr_scene_buffer;
-struct wlr_scene_blur;
 struct wlr_scene_output_layout;
 struct wlr_scene_rect;
 struct wlr_scene_tree;
+struct wlr_screencopy_manager_v1;
 struct wlr_security_context_manager_v1;
 struct wlr_security_context_v1_state;
 struct wlr_session;
@@ -97,10 +93,12 @@ struct wlr_tablet_pad;
 struct wlr_tablet_v2_tablet;
 struct wlr_tablet_v2_tablet_pad;
 struct wlr_tearing_control_manager_v1;
+struct wlr_touch;
 struct wlr_xdg_activation_v1;
 struct wlr_xdg_activation_token_v1;
 struct wlr_xdg_decoration_manager_v1;
 struct wlr_xdg_shell;
+struct wlr_xdg_toplevel;
 struct wlr_xdg_toplevel_tag_manager_v1;
 struct wlr_server_decoration_manager;
 struct wlr_ext_workspace_group_handle_v1;
@@ -118,6 +116,8 @@ namespace andromeda {
 
   enum class InputPermissionKind : uint8_t;
 
+  class AnimationLoop;
+  class CloseSnapshots;
   class EventPacer;
   class ScreenActivityRecorder;
   class MainLoopWorker;
@@ -134,8 +134,13 @@ namespace andromeda {
   }
   enum class ContentType;
   struct ConfigEffects;
+  struct ConfigReloadResult;
   struct LidHoldOutput;
+  class DisplayLayoutStore;
+  class LayerShellPermissions;
   class OrientationWatch;
+  struct SavedOutput;
+  class SleepWatch;
 
   enum class ScreenCastCommandKind : uint8_t {
     Clear,
@@ -161,8 +166,6 @@ namespace andromeda {
   inline constexpr int kBackgroundFrameIntervalMs = 100;
   // Longest windows_resize.wait_for_redraw holds a reflow for its clients before it switches without them.
   inline constexpr double kRedrawWaitMs = 150.0;
-  // Longest a held close snapshot stays: a safety net well past kRedrawWaitMs, released by the switch before then.
-  inline constexpr double kMaxCloseHoldMs = 1000.0;
   inline constexpr std::string_view kLaunchTokenEnvironment = "ANDROMEDA_LAUNCH_TOKEN";
 
   // The pid of the process owning a surface's Wayland connection, or -1 when the surface has no client or the kernel
@@ -217,6 +220,7 @@ namespace andromeda {
   class KeyboardLift;
   class LayerSurface;
   class Output;
+  class OutputConfigurator;
   class Overview;
   class Seat;
   class SessionLock;
@@ -375,32 +379,26 @@ namespace andromeda {
     void beginOutputFrame() { ++m_outputFrameDepth; }
     void endOutputFrame() { --m_outputFrameDepth; }
 
-    // Central animation tick: advances every registered owner once per msec and
-    // reports whether anything is still animating.
+    [[nodiscard]] AnimationLoop& animationLoop() const { return *m_animationLoop; }
+    [[nodiscard]] CloseSnapshots& closeSnapshots() const { return *m_closeSnapshots; }
+    [[nodiscard]] OutputConfigurator& outputConfigurator() const { return *m_outputConfigurator; }
+    // The frame's animation work: one pass of the loop in one scene update, then the finished pictures go. Reports
+    // whether anything is still animating.
     bool tickAnimations(double nowMsec);
-    [[nodiscard]] bool animationsActive() const;
-    [[nodiscard]] bool animationsActiveFor(const Output* output) const;
-    // No animation is running, no workspace has an arrange waiting for the next frame, and every mapped window has
-    // committed its latest configure.
+    // No animation is running, no workspace has an arrange waiting for the next frame, no output waits for a program
+    // to draw a part again, and every mapped window has committed its latest configure.
     [[nodiscard]] bool settled() const;
     // Counts configured-state requests: an IPC reply waits for the configured work its request started.
     void noteConfiguredRequest() { ++m_configuredCount; }
     [[nodiscard]] uint64_t configuredRequests() const { return m_configuredCount; }
     [[nodiscard]] bool configuredWorkPending() const;
     [[nodiscard]] const std::optional<OutputMode>& pendingOutputMode() const { return m_pendingOutputMode; }
-    // Whole milliseconds on the clock every animation ticks from, for timers and effect time. It follows the monotonic
-    // clock unless a test build froze it.
-    [[nodiscard]] uint64_t animationClockMsec() const;
-    // The animation clock, in fractional milliseconds, at a CLOCK_MONOTONIC instant such as an output's latest vblank.
-    // Frames tick from it, so motion steps keep sub-millisecond spacing.
-    [[nodiscard]] double animationFrameClockMsec(double monotonicMsec) const;
 #ifdef ANDROMEDA_TEST_IPC
+    // Freeze, move and resume the animation clock, and schedule a frame on every output. Moving is false when the
+    // clock is not frozen.
     void freezeAnimationClock();
-    // Moves a frozen clock forward and schedules a frame on every output. False when the clock is not frozen.
     bool advanceAnimationClock(uint64_t ms);
-    // Continues from the frozen time, so animation time never runs backwards.
     void resumeAnimationClock();
-    [[nodiscard]] bool animationClockFrozen() const { return m_frozenAnimationClockMsec.has_value(); }
     void emitRendererLostForTest();
     void prepareForSleepForTest(bool sleeping) { onPrepareForSleep(sleeping); }
     // A lid source driven by `lid-test`, as a lid switch would drive one.
@@ -447,10 +445,6 @@ namespace andromeda {
     // A sandboxed app's last surface awaiting layer-shell access is gone.
     void layerShellRequestGone(const std::string& app);
     void dismissConfirmation();
-    // Owners register themselves for the frame tick. The registry is kept in phase order, so the three traversals above
-    // never re-state which owners exist or in what order they run.
-    void registerAnimatable(Animatable* animatable);
-    void unregisterAnimatable(Animatable* animatable);
     [[nodiscard]] HintRect& insertHint();
     void hideInsertHint();
     [[nodiscard]] uint64_t uptimeMs() const;
@@ -788,41 +782,6 @@ namespace andromeda {
     void layerTakesSeat() { m_focus.layerTakesSeat(); }
     void deactivateViews(View* except = nullptr) { m_focus.deactivateViews(except); }
     [[nodiscard]] LayerSurface* exclusiveKeyboardLayer() const { return m_focus.exclusiveKeyboardLayer(); }
-    // Lets a caller other than View's own close animation drive the snapshot with its own duration/curve/style.
-    struct CloseSnapshotOverrides {
-      int durationMs = 0;
-      AnimationCurve curve{.easing = Easing::EaseOutCubic};
-      std::string style = "fade";
-      double scale = 0.8;
-      AnimationEvent event = AnimationEvent::WindowsOut;
-      // Show the captured frame unchanged, without any lifecycle, until releaseCloseSnapshot or kMaxCloseHoldMs.
-      bool held = false;
-    };
-    // `content` is the subtree holding the copied buffers (pass `tree` when there is no separate content tree). A
-    // positive `box` clips that subtree to the captured content extent. Returns kInvalidCloseSnapshot when the snapshot
-    // is dropped.
-    [[nodiscard]] CloseSnapshotId animateCloseSnapshot(
-        Output* output, wlr_scene_tree* tree, wlr_scene_tree* content, std::vector<BorderSnapshot> borders,
-        const wlr_box& box, std::optional<CloseSnapshotOverrides> overrides = std::nullopt, ShadowSnapshot shadow = {},
-        int topExtension = 0
-    );
-    // Place a snapshot's captured box at a canvas origin in output-root coordinates, or hide it while its workspace
-    // is not showing.
-    void presentCloseSnapshot(CloseSnapshotId id, int canvasX, int canvasY, bool visible);
-    // False once the snapshot has been reaped.
-    [[nodiscard]] bool closeSnapshotAlive(CloseSnapshotId id) const;
-    // Show a snapshot unchanged until releaseCloseSnapshot or kMaxCloseHoldMs; its lifecycle runs from there.
-    void holdCloseSnapshot(CloseSnapshotId id);
-    // Let a held snapshot go on; one captured held has no lifecycle and is reaped at the end of the current tick.
-    void releaseCloseSnapshot(CloseSnapshotId id);
-    // Ends a snapshot for an owner whose scene tree goes first. During an animation tick it is hidden, moved off the
-    // owner's tree and reaped at the end of that tick; outside one it is freed at once.
-    void dropCloseSnapshot(CloseSnapshotId id);
-    // The snapshot moves and scales into `box` (layout coordinates) and fades as it arrives, instead of shrinking in
-    // place. `speed` is the window's own when it was captured (WindowMotion::speed).
-    void setCloseSnapshotTarget(CloseSnapshotId id, const wlr_box& box, const std::array<double, 4>& speed);
-    // Takes the snapshot off the screen and returns what it showed; nullopt once it has finished.
-    [[nodiscard]] std::optional<WindowMotion> takeCloseSnapshot(CloseSnapshotId id);
     // Keeps the picture of a closed popup until it has faded.
     void showPopupReturn(std::unique_ptr<PopupReturn> picture);
     // Ends the pictures a new popup in `host` at `box` covers; the motion of the last one, for the popup to go on with.
@@ -865,6 +824,7 @@ namespace andromeda {
     void closeSessionExitResult();
     void startSessionShutdown();
     friend class Output;
+    friend struct OutputPolicy;
 
     bool requestScreenCastCommand(ScreenCastCommandKind kind, std::string value, std::string* error);
     // Moves the share's consent; the pending command lives only while the consent is Asking.
@@ -1020,9 +980,6 @@ namespace andromeda {
     void scheduleTabletUse();
     static int onTabletUseTimer(void* data);
     void reconcileAutoRotate();
-    // The turn that brings a display to its wanted transform; nullopt when every one has it.
-    [[nodiscard]] std::optional<OutputTurn> nextTurn() const;
-    void adoptOutputTurn(const OutputManagerApply& apply);
     // Tells the screen activity recorder whether any display is lit.
     void syncScreenActivity();
     void lidSourceRemoved(LidStateCoordinator::SourceId source, bool suspended);
@@ -1044,6 +1001,8 @@ namespace andromeda {
     // GPU submits run off the main thread; ANDROMEDA_RENDER_THREAD=0 keeps them on it.
     void startRenderThread();
     void applyConfig(const ConfigEffects& effects);
+    void applyOutputConfig();
+    void endLayoutInteractions();
     // Recompile every keyboard's keymap from the current config and system keymap.
     void applyKeyboardConfig();
     void applyAssistConfig();
@@ -1058,52 +1017,6 @@ namespace andromeda {
     void setLockBlankEnabled(bool enabled);
     void handleWorkspaceCommit(void* data);
     [[nodiscard]] Workspace* workspaceFromHandle(wlr_ext_workspace_handle_v1* handle) const;
-    // An enable request builds its heads from live state when it starts, so it keeps what the applies before it set.
-    struct QueuedOutputEnable {
-      Output* output;
-      bool enabled;
-      // The lid hold's own enable: it saves nothing and records no session choice.
-      bool lid = false;
-    };
-    // A saved layout for the connected set; its heads are built from live state when it starts.
-    struct QueuedOutputLayout {
-      std::vector<std::string> names; // sorted: the set it was found for
-      std::vector<SavedOutput> outputs;
-      std::vector<HeldOutputEnable> heldEnables;
-    };
-    using QueuedOutputConfig =
-        std::variant<wlr_output_configuration_v1*, QueuedOutputEnable, QueuedOutputLayout, OutputTurn>;
-    // False when the configuration fails before its draw; the commit and the client's reply follow the draw's kick.
-    bool applyOutputManagerConfig(QueuedOutputConfig config, bool testOnly);
-    bool runOutputManagerConfig(
-        wlr_output_configuration_v1* config, bool testOnly, OutputApplyOrigin origin,
-        std::vector<HeldOutputEnable> heldEnables, std::optional<OutputTurn> turn
-    );
-    // The apply in flight: draws its current step once the GL context is home; false when the states fail to build.
-    bool drawOutputApplyStep();
-    static void onOutputApplyKick(void* data, bool drawn);
-    // Commits the current step's draw and moves to the next step (OutputManagerApply::Step).
-    void outputApplyStepDone(bool drawn);
-    void continueOutputRestore();
-    void finishOutputApply();
-    // Sends the result, makes the configuration live when it applied, and frees the apply.
-    void completeOutputManagerApply(OutputManagerApply& apply);
-    static void onOutputManagerContextHome(void* data, bool ok);
-    // Starts the oldest queued apply once the GL context is home. Queued applies wait for the one in flight, or for
-    // the context (then an onOutputManagerContextHome kick is armed).
-    void startQueuedOutputConfig();
-    // Fails the apply in flight and the queued ones: an output they name goes away.
-    void abortOutputManagerApply();
-    bool buildOutputManagerSceneStates(
-        OutputManagerApply::FrameMasks& masks, wlr_output_swapchain_manager& manager, wlr_backend_output_state* pending,
-        size_t pendingLen
-    );
-    bool commitOutputManagerSceneStates(wlr_backend_output_state* pending, size_t pendingLen);
-    [[nodiscard]] wlr_output_configuration_v1* outputConfigFrom(const QueuedOutputConfig& config) const;
-    [[nodiscard]] static OutputApplyOrigin originOf(const QueuedOutputConfig& config);
-    [[nodiscard]] static std::vector<HeldOutputEnable> heldEnablesOf(const QueuedOutputConfig& config);
-    [[nodiscard]] static std::optional<OutputTurn> turnOf(const QueuedOutputConfig& config);
-    [[nodiscard]] wlr_output_configuration_v1* turnConfig(const OutputTurn& turn) const;
     // The live state of every output, for the layout of the connected set; nullopt when two share a saved name.
     // A panel the lid holds off, or one in heldOff (held when the apply that just committed started, and left off by
     // it), is reported as its policy, so the hold never reaches a saved layout.
@@ -1116,7 +1029,6 @@ namespace andromeda {
     // On the desktop by config and session choices, ignoring the lid.
     [[nodiscard]] bool policyOutputEnabled(const Output& output);
     void rememberOutputEnableOverride(const Output& output, bool enabled);
-    void rememberHeldOutputEnable(const HeldOutputEnable& held);
     void restoreDisplacedViews();
     void refreshDisplacedWorkspace(Workspace& workspace);
     [[nodiscard]] WorkspaceGroup* workspaceGroupFromHandle(wlr_ext_workspace_group_handle_v1* handle) const;
@@ -1210,6 +1122,7 @@ namespace andromeda {
     wlr_ext_data_control_manager_v1* m_extDataControlManager = nullptr;
     wlr_data_control_manager_v1* m_dataControlManager = nullptr;
     wlr_security_context_manager_v1* m_securityContextManager = nullptr;
+    std::unique_ptr<AnimationLoop> m_animationLoop; // above m_effects, which reads its clock, and every owner it ticks
     EffectRegistry m_effects;
     EffectSelection m_effectSelection;
     EffectSlot m_cursorEffectSlot;
@@ -1242,21 +1155,14 @@ namespace andromeda {
     wlr_xdg_activation_v1* m_xdgActivation = nullptr;
     wlr_gamma_control_manager_v1* m_gammaManager = nullptr;
     wlr_output_manager_v1* m_outputManager = nullptr;
-    // Layout mutations emit synchronously. Hold manager publication until a
-    // multi-output transaction has reached its final logical state.
-    bool m_deferOutputManagerConfig = false;
     uint64_t m_configuredCount = 0;
-    std::unique_ptr<OutputManagerApply> m_outputApplyInFlight;
-    std::deque<QueuedOutputConfig> m_queuedOutputConfigs;
+    std::unique_ptr<OutputConfigurator> m_outputConfigurator;
     std::unique_ptr<DisplayLayoutStore> m_displayLayouts;
     wl_event_source* m_displayLayoutRestoreIdle = nullptr;
-    // Test IPC: the next output-management commit fails, and the next GPU submit after it stalls this long (ms).
-    int m_failNextOutputCommitStallMs = 0;
     // Test IPC: the next drawn configured state of an output is refused, as by a display that does not come up.
     bool m_failNextConfiguredCommit = false;
 
   public:
-    void failNextOutputCommit(int stallMs) { m_failNextOutputCommitStallMs = stallMs; }
     void failNextConfiguredCommit() { m_failNextConfiguredCommit = true; }
     [[nodiscard]] bool takeConfiguredCommitFailure() { return std::exchange(m_failNextConfiguredCommit, false); }
 
@@ -1316,125 +1222,13 @@ namespace andromeda {
     trail::Repeats m_actionRepeats;
     std::unique_ptr<GlobalShortcutService> m_globalShortcutService;
     std::vector<std::string> m_activeSubmaps;
-    // The last tick's instant: an output's earlier one is skipped, and several outputs can tick per vblank.
-    double m_lastAnimTickMsec = 0;
     std::chrono::steady_clock::time_point m_startTime;
-
-    // A fading copy of a closed window's scene tree. Owns that tree and destroys it once the fade completes.
-    class CloseSnapshot : public Animatable {
-    public:
-      CloseSnapshot(
-          Server& server, CloseSnapshotId id, Output* output, wlr_scene_tree* tree, wlr_scene_tree* content,
-          std::vector<BorderSnapshot> borders, const wlr_box& box, int durationMs, const AnimationCurve& curve,
-          std::string_view style, double scale, AnimationEvent event, ShadowSnapshot shadow, int topExtension, bool held
-      );
-      ~CloseSnapshot() override;
-
-      [[nodiscard]] CloseSnapshotId id() const { return m_id; }
-      void hold() { m_hold = Hold::Armed; }
-      void release() { m_hold = Hold::None; }
-      // Ends the snapshot: hidden and moved under `parking`, so its owner's tree can go. It is reaped as a settled one.
-      void drop(wlr_scene_tree* parking);
-      // Minimize: move and scale into the dock icon box on spring.close, and fade once most of the way is done
-      // (rulebook P16 Return).
-      void setTarget(const wlr_box& box, const std::array<double, 4>& speed);
-      // What it shows and hides it for good; nullopt when it already ended.
-      [[nodiscard]] std::optional<WindowMotion> take();
-      // Place the captured box at a canvas origin in output-root coordinates, or hide it while its workspace is not
-      // showing.
-      void present(int canvasX, int canvasY, bool visible);
-
-      [[nodiscard]] AnimationPhase animationPhase() const override { return AnimationPhase::Overlays; }
-      bool tickAnimations(double nowMsec) override;
-      [[nodiscard]] bool hasActiveAnimations() const override {
-        return m_hold != Hold::None || m_alpha.animating() || m_slide.animating() || m_travel.animating();
-      }
-      [[nodiscard]] bool animatesOn(const Output* output) const override { return m_output == output; }
-
-    private:
-      void end();
-      void applyPresentation();
-      [[nodiscard]] bool targeted() const;
-      // The target, or the box the close style shrinks to, in the tree's parent coordinates.
-      [[nodiscard]] wlr_box endBox() const;
-      void applyShrink(int width, int height);
-      void applyFade();
-
-      Server* m_server = nullptr;
-      CloseSnapshotId m_id = kInvalidCloseSnapshot;
-      wlr_scene_tree* m_tree = nullptr;
-      wlr_scene_tree* m_content = nullptr;
-      Output* m_output = nullptr;
-      AnimatedValue m_alpha;
-      AnimationEvent m_event = AnimationEvent::WindowsOut;
-      // Slide style: vertical offset of the whole snapshot, 0 to 80.
-      AnimatedValue m_slide;
-      wlr_box m_captured{};
-      int m_canvasX = 0;
-      int m_canvasY = 0;
-      bool m_visible = true;
-      // A snapshot under the output's background layer is part of the shared blur input until its final frame.
-      // popin/zoom end scale; 1.0 = no shrink.
-      double m_shrinkTo = 1.0;
-      // Minimize: the dock icon box in layout coordinates the snapshot moves and scales into.
-      std::optional<wlr_box> m_target;
-      // Progress from the captured box to m_target.
-      AnimatedValue m_travel;
-      wlr_box m_shown{}; // the box last presented, in the tree's parent coordinates
-      bool m_taken = false;
-      // Each copied buffer with its captured opacity, position and size relative to the content tree.
-      struct Buffer {
-        wlr_scene_buffer* node = nullptr;
-        float baseOpacity = 1.0F;
-        int x = 0;
-        int y = 0;
-        int width = 0;
-        int height = 0;
-        wlr_box fill{};
-      };
-      std::vector<Buffer> m_buffers;
-      struct Rect {
-        wlr_scene_rect* node = nullptr;
-        std::array<float, 4> color{};
-        wlr_box box{};
-        int radius = 0;
-      };
-      std::vector<Rect> m_rects;
-      struct Blur {
-        wlr_scene_blur* node = nullptr;
-        float baseAlpha = 1.0F;
-        wlr_box box{};
-        std::array<int, 4> radii{};
-      };
-      std::vector<Blur> m_blurs;
-      int m_topExtension = 0;
-      // A held snapshot stays as captured until released, or until kMaxCloseHoldMs after its first tick (Timing).
-      enum class Hold : uint8_t { None, Armed, Timing };
-      Hold m_hold = Hold::None;
-      double m_heldSinceMsec = 0.0;
-      std::vector<BorderSnapshot> m_borders;
-      ShadowSnapshot m_shadow;
-      bool m_retainedPersistent = false;
-      bool m_retainedInPlace = false;
-      bool m_retainedLight = false;
-      // One buffer and nothing it does not cover: the built-in fade runs per buffer, without an offscreen capture.
-      bool m_perBufferFade = false;
-      int m_shadowWidth = 0;
-      int m_shadowHeight = 0;
-      wlr_box m_shadowHole{};
-    };
-    CloseSnapshotId m_nextCloseSnapshotId = 1;
-    std::vector<Animatable*> m_animatables;
-    std::vector<Animatable*> m_animatablesScratch;
-    bool m_tickingAnimations = false;
 
     std::unique_ptr<GreeterChild> m_greeterChild; // greeter mode only
     ScreenCastCommand m_screenCastCommand;
     std::optional<ScreenCastCommand> m_pendingScreenCastCommand; // set only while m_screenCastConsent is Asking
     ScreenCastConsent m_screenCastConsent = ScreenCastConsent::NoShare;
 #ifdef ANDROMEDA_TEST_IPC
-    std::optional<uint64_t> m_frozenAnimationClockMsec;
-    int64_t m_animationClockOffsetMsec = 0;
     struct SeatKeyboardForTestDeleter {
       void operator()(wlr_keyboard* keyboard) const;
     };
@@ -1730,9 +1524,9 @@ namespace andromeda {
     ManualShortcutsInhibit m_manualShortcutsInhibit;
     ViewRegistry m_registry;
     std::vector<std::unique_ptr<LayerSurface>> m_layerSurfaces;
-    // unique_ptr because the registry holds raw pointers to these: a vector of
+    std::unique_ptr<CloseSnapshots> m_closeSnapshots;
+    // unique_ptr because the animation loop holds raw pointers to these: a vector of
     // values would move them out from under it on reallocation.
-    std::vector<std::unique_ptr<CloseSnapshot>> m_closeSnapshots;
     std::vector<std::unique_ptr<PopupReturn>> m_popupReturns;
 
     // Above the teardown block: destroyDisplay releases them before wl_display_destroy, so they must outlive its step.

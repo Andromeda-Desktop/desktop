@@ -20,6 +20,8 @@
 #include <cstdlib>
 #include <algorithm>
 #include <filesystem>
+#include <functional>
+#include <future>
 #include <optional>
 #include <span>
 #include <string>
@@ -85,7 +87,7 @@ namespace {
 
   // Follows the disk, and answers queries when there is a socket, until the index turns out to be damaged. One built
   // in this start (`fresh`) is not built again: what works of it stays in use.
-  End follow(const andromeda::index::SearchRoots& roots, int listenFd, int mounts, bool fresh) {
+  End follow(const std::function<andromeda::index::SearchRoots()>& readRoots, int listenFd, int mounts, bool fresh) {
     using namespace andromeda::index;
     constexpr int kQuietMs = 200;
     constexpr int kBurstMs = 2000; // a folder that never goes quiet is still rescanned this often
@@ -94,25 +96,29 @@ namespace {
     // An opened drive cannot be ejected in the moment one of its folders is read, so a slice on it is followed by a rest
     // of this many times its length.
     constexpr int kDriveRest = 5;
+    // The files are compared at a quarter of a core: an answer is checked against the disk anyway.
+    constexpr int kFilesRest = 3;
+    constexpr auto kBatteryRecheck = std::chrono::minutes(1);
+    constexpr auto kBatteryAnswer = std::chrono::milliseconds(20);
+    // The names and database pages a search loads stay until none came for this long: more than a pause in typing. The
+    // next one loads them again (0.1 s of CPU for 220k files), so searches just further apart than this cost 0.3 % of a core.
+    constexpr int kKeepMs = 30 * 1000;
     constexpr int kRetryMs = 60 * 1000; // after a write that failed, as on a full disk
-    // Unwatched folders a sweep reads again for files written in place: about 5 ms of work with a warm cache and no
-    // write to disk, and not at all on battery. A home of 10,000 folders is gone through in 17 hours.
-    constexpr std::size_t kRereadFolders = 100;
+    const SearchRoots roots = readRoots();
     IndexDb db(dbPath());
     if (!db.ok()) {
       return db.damaged() ? End::Damaged : End::Failed;
     }
     // Opened drives are read again at each start: FAT keeps no time that shows what changed on another computer.
     db.setRoots(roots.kept);
+    LiveIndex live(db, roots.kept, dbPath().replace_filename("index.seen"));
     std::optional<QueryServer> server;
     std::optional<ContentWorker> content;
     if (listenFd >= 0) {
       db.setOwnFolders(ownFolders(roots.kept.front(), xdg::configHome()));
-      db.loadNames();
-      server.emplace(db, fcntl(listenFd, F_DUPFD_CLOEXEC, 0)); // the socket outlives an index that is built again
+      server.emplace(db, live, fcntl(listenFd, F_DUPFD_CLOEXEC, 0)); // the socket outlives an index that is built again
       content.emplace(dbPath());
     }
-    LiveIndex live(db, roots.kept);
     const int fd = live.start();
     if (fd < 0) {
       return End::Failed;
@@ -122,24 +128,41 @@ namespace {
     // Changes made while no watcher ran are found by a sweep at start; it runs in slices, so queries are answered
     // from the first loop pass (a cold start sweep of 30k folders took 1.2 s).
     auto sweepStart = Clock::now();
-    const auto beginSweep = [&] { live.beginSweep(batteryLow(100) ? 0 : kRereadFolders); };
-    beginSweep();
-    std::fprintf(stderr, "watching %zu folders\n", live.watchCount());
+    live.beginSweep(true);
+    auto sliceAt = Clock::now();   // when the sweep that runs goes on
+    auto batteryAt = Clock::now(); // when a sweep of files asks for the battery again
+    std::future<bool> battery;     // asked on a thread: the firmware of a laptop takes up to 40 ms
     auto nextSweep = Clock::now() + std::chrono::milliseconds(kSweepMs);
     auto quietAt = Clock::now();
     auto restedAt = Clock::now();
     std::optional<Clock::time_point> burstStart; // first event not yet flushed
+    std::optional<Clock::time_point> releaseAt;  // set while the loop holds memory it can load again; only a search moves it
     while (fresh || (!db.damaged() && (!content || !content->damaged()))) {
       // Events only mark folders dirty; rescans wait for kQuietMs after the last event, so a burst costs one
       // pass, but no longer than kBurstMs after the first. Queries do not move that deadline.
-      const auto wakeAt = live.sweeping() ? Clock::now() : live.dirty() ? std::max(quietAt, restedAt) : nextSweep;
+      auto wakeAt = live.sweeping() ? sliceAt : nextSweep;
+      if (live.dirty()) {
+        wakeAt = std::min(wakeAt, std::max(quietAt, restedAt));
+      }
+      if (releaseAt && !live.sweeping()) {
+        wakeAt = std::min(wakeAt, *releaseAt);
+      }
       const auto timeout = std::chrono::duration_cast<std::chrono::milliseconds>(wakeAt - Clock::now()).count();
       std::vector<pollfd> fds{{.fd = fd, .events = POLLIN, .revents = 0},
                               {.fd = mounts, .events = POLLPRI, .revents = 0}};
       if (server) {
-        server->tellChanges();
+        if (server->tellChanges()) {
+          releaseAt = Clock::now() + std::chrono::milliseconds(kKeepMs);
+          if (const auto stale = server->takeStale(); !stale.empty() && !db.damaged()) {
+            content->readFirst(live.recheck(stale));
+          }
+        }
+        if (!fresh && db.damaged()) {
+          break;
+        }
         server->addPollFds(fds);
       }
+      const bool swept = !live.sweeping();
       if (poll(fds.data(), fds.size(), static_cast<int>(std::max<long long>(0, timeout))) > 0) {
         if (fds[0].revents != 0) {
           live.readEvents();
@@ -151,31 +174,27 @@ namespace {
               std::min(at + std::chrono::milliseconds(kQuietMs), *burstStart + std::chrono::milliseconds(kBurstMs));
         }
         if (fds[1].revents != 0) {
-          rootsSet = live.setRoots(searchRoots(xdg::home()));
+          rootsSet = live.setRoots(readRoots());
+          releaseAt = releaseAt.value_or(Clock::now() + std::chrono::milliseconds(kKeepMs));
         }
-        if (server) {
-          server->handle(std::span(fds).subspan(2));
+        // Lost events and a mount begin one.
+        if (swept && live.sweeping()) {
+          sweepStart = Clock::now();
+        }
+        if (server && server->handle(std::span(fds).subspan(2))) {
+          releaseAt = Clock::now() + std::chrono::milliseconds(kKeepMs);
+          if (const auto stale = server->takeStale(); !stale.empty() && !db.damaged()) {
+            content->readFirst(live.recheck(stale));
+          }
         }
       }
       const auto now = Clock::now();
-      if (live.sweeping()) {
-        if (live.sweepSlice(std::chrono::milliseconds(kSliceMs))) {
-          if (const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - sweepStart).count();
-              ms >= 100) {
-            std::fprintf(stderr, "sweep %lld ms\n", static_cast<long long>(ms));
-          }
-          if (content) {
-            content->wake();
-          }
-          // A sweep's folder list is freed at once; give the pages back instead of keeping them in the heap.
-          heap::releaseFree();
-          nextSweep = Clock::now() + std::chrono::milliseconds(kSweepMs);
-        }
-      } else if (live.dirty() && now >= std::max(quietAt, restedAt)) {
+      if (live.dirty() && now >= std::max(quietAt, restedAt)) {
         // Files on opened drives have no text to read.
         const bool textChanged = !live.readsOpenedDrive();
         live.flush(std::chrono::milliseconds(kSliceMs));
-        if (textChanged && content && (!live.dirty() || live.readsOpenedDrive())) {
+        releaseAt = releaseAt.value_or(now + std::chrono::milliseconds(kKeepMs));
+        if (textChanged && content && !live.writeFailed() && (!live.dirty() || live.readsOpenedDrive())) {
           content->wakeLive();
         }
         if (live.readsOpenedDrive()) {
@@ -185,16 +204,47 @@ namespace {
         if (live.writeFailed()) {
           restedAt = Clock::now() + std::chrono::milliseconds(kRetryMs);
         }
-      } else if (now >= nextSweep) {
-        // Folders still waiting for quiet are rescanned when the sweep ends.
+      } else if (live.sweeping() && now >= sliceAt) {
+        // Not on battery: it finds files written in place, and the next sweep tries again when plugged in.
+        if (live.comparingFiles() && !battery.valid() && now >= batteryAt) {
+          batteryAt = now + kBatteryRecheck;
+          battery = std::async(std::launch::async, [] { return batteryLow(100); });
+        }
+        const bool asking = battery.valid() && battery.wait_for(std::chrono::seconds(0)) != std::future_status::ready;
+        if (!asking && battery.valid() && battery.get()) {
+          live.postponeFiles();
+        }
+        const bool files = live.comparingFiles();
+        if (files && asking) {
+          sliceAt = now + kBatteryAnswer;
+        } else if (live.sweepSlice(std::chrono::milliseconds(kSliceMs))) {
+          if (const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - sweepStart).count();
+              ms >= 100) {
+            std::fprintf(stderr, "sweep %lld ms, watching %zu folders\n", static_cast<long long>(ms), live.watchCount());
+          }
+          if (content) {
+            content->wake();
+          }
+          releaseAt = releaseAt.value_or(Clock::now());
+          nextSweep = Clock::now() + std::chrono::milliseconds(kSweepMs);
+        } else if (files) {
+          const auto end = Clock::now();
+          sliceAt = end + kFilesRest * (end - now);
+        }
+      } else if (!live.sweeping() && now >= nextSweep) {
         if (!rootsSet) {
-          rootsSet = live.setRoots(mounts >= 0 ? searchRoots(xdg::home()) : roots);
+          rootsSet = live.setRoots(readRoots());
         }
         sweepStart = now;
-        beginSweep();
+        live.beginSweep(false);
       }
       if (!live.dirty()) {
         burstStart.reset();
+      }
+      if (!live.sweeping() && !db.damaged() && releaseAt && Clock::now() >= *releaseAt) {
+        db.releaseMemory();
+        heap::releaseFree();
+        releaseAt.reset();
       }
     }
     return End::Damaged;
@@ -218,25 +268,26 @@ int main(int argc, char** argv) {
     std::signal(SIGPIPE, SIG_IGN);
     // One heap for both threads, so malloc_trim gives back what the content worker freed.
     mallopt(M_ARENA_MAX, 1);
-    // Opened first: poll() then reports a drive that is mounted while the first crawl runs. It passes over -1.
-    const int mounts = argc > 2 ? -1 : open(kMountTable, O_RDONLY | O_CLOEXEC);
+    // Opened first: poll() then reports a drive or bind mount that appears while the first crawl runs.
+    const int mounts = open(kMountTable, O_RDONLY | O_CLOEXEC);
     // The socket listens before the first crawl, so early clients wait in the backlog instead of failing.
     const int listenFd = serve ? QueryServer::listenSocket(socketPath()) : -1;
     if (serve && listenFd < 0) {
       std::perror("andromeda-index: socket");
       return 1;
     }
-    const auto build = [&] { return crawlInto(dbPath(), rootsFrom(argc, argv).kept); };
+    const auto readRoots = [&] { return rootsFrom(argc, argv); };
+    const auto build = [&] { return crawlInto(dbPath(), readRoots().kept); };
     bool fresh = false;
-    if (!indexIsCurrent(dbPath(), rootsFrom(argc, argv).kept.front())) {
+    if (!indexIsCurrent(dbPath(), readRoots().kept.front())) {
       fresh = build();
       if (!fresh) {
         return 1;
       }
     }
-    if (follow(rootsFrom(argc, argv), listenFd, mounts, fresh) == End::Damaged && !fresh) {
+    if (follow(readRoots, listenFd, mounts, fresh) == End::Damaged && !fresh) {
       build(); // else what works of the damaged one stays in use
-      follow(rootsFrom(argc, argv), listenFd, mounts, true);
+      follow(readRoots, listenFd, mounts, true);
     }
     return 1;
   }

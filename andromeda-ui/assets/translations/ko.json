@@ -4217,17 +4217,7 @@
   },
   "wallpaper": {
     "panel": {
-      "all-monitors": "전체",
-      "color-title": "배경 화면 색상",
-      "filter-placeholder": "필터…",
-      "flatten": "단순화",
-      "loading": "배경 화면 불러오는 중…",
-      "sort-date-asc": "날짜 순 정렬 (오래된 순)",
-      "sort-date-desc": "날짜 순 정렬 (최신순)",
-      "sort-name-asc": "이름 순 정렬 (A-Z)",
-      "sort-name-desc": "이름 순 정렬 (Z-A)",
-      "sort-random": "랜덤 정렬 (셔플)",
-      "title": "배경 화면"
+      "loading": "배경 화면 불러오는 중…"
     }
   },
   "weather": {

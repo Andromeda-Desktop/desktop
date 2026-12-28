@@ -4,9 +4,9 @@
 #include "design_tokens.h"
 #include "i18n/i18n.h"
 #include "notes/store.h"
-#include "shell/control_center/shortcut_registry.h"
 #include "shell/desktop/clock_model.h"
 #include "shell/desktop/desktop_widget_settings_registry.h"
+#include "shell/shortcuts/shortcut_registry.h"
 #include "util/string_utils.h"
 
 #include <algorithm>

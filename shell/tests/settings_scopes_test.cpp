@@ -5,8 +5,8 @@
 #include "config/schema/config_schema.h"
 #include "protocols/toml.h"
 #include "shell/desktop/desktop_widget_settings_registry.h"
-#include "shell/lockscreen/lockscreen_login_box.h"
-#include "shell/settings/widget_settings_registry.h"
+#include "widgets/lockscreen_login_box.h"
+#include "shell/bar/bar_widget_registry.h"
 
 #include <map>
 #include <print>
@@ -47,7 +47,7 @@ namespace {
   }
 
   std::set<std::string> declaredPaths() {
-    const std::vector<std::string> schemaPaths = noctalia::config::schema::settingPaths();
+    const std::vector<std::string> schemaPaths = andromeda::config::schema::settingPaths();
     std::set<std::string> paths(schemaPaths.begin(), schemaPaths.end());
     paths.insert("widget.<name>.type");
     for (const settings::WidgetTypeSpec& type : settings::widgetTypeSpecs()) {

@@ -6,12 +6,13 @@
 #include "shell/desktop/desktop_widget_settings_registry.h"
 #include "shell/desktop/editor/desktop_widgets_editor.h"
 #include "shell/desktop/widget_setting_rows.h"
-#include "shell/lockscreen/lockscreen_login_box.h"
-#include "shell/settings/widget_settings_registry.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "wayland/layer_surface.h"
+#include "widgets/lockscreen_login_box.h"
+#include "widgets/placed_widgets.h"
+#include "widgets/setting_spec.h"
 
 #include <algorithm>
 #include <cmath>

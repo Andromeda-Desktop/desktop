@@ -1,0 +1,63 @@
+#pragma once
+#include "core/animation.h"
+
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+namespace andromeda {
+
+  // The frame tick: advances every registered owner once per instant, in phase order, on the clock all motion runs on.
+  class AnimationLoop {
+  public:
+    AnimationLoop() = default;
+    AnimationLoop(const AnimationLoop&) = delete;
+    AnimationLoop& operator=(const AnimationLoop&) = delete;
+
+    // The registry stays in phase order, and in order of arrival within a phase. An owner added during a pass ticks
+    // from the next one on.
+    void add(Animatable& owner);
+    // A running pass still ticks the owner it removes, so nothing may destroy an owner while ticking() is true.
+    void remove(Animatable& owner);
+
+    // False when `nowMsec` is not past the last pass: the caller must not tick then. Outputs tick at their own vblank
+    // instants, which interleave; animation state is shared, so an earlier instant never moves it backwards.
+    [[nodiscard]] bool begin(double nowMsec);
+    // One pass over every owner; true while anything still runs.
+    bool tick(double nowMsec);
+    [[nodiscard]] bool ticking() const { return m_ticking; }
+
+    [[nodiscard]] bool active() const;
+    // Whether `output` has to keep scheduling frames; false for null.
+    [[nodiscard]] bool activeFor(const Output* output) const;
+
+    // Whole milliseconds on the clock every animation ticks from, for timers and effect time. It follows the monotonic
+    // clock unless a test build froze it.
+    [[nodiscard]] uint64_t clockMsec() const;
+    // The animation clock, in fractional milliseconds, at a CLOCK_MONOTONIC instant such as an output's latest vblank.
+    // Frames tick from it, so motion steps keep sub-millisecond spacing.
+    [[nodiscard]] double frameClockMsec(double monotonicMsec) const;
+#ifdef ANDROMEDA_TEST_IPC
+    // Holds the clock at this instant, which may tick once more.
+    void freeze();
+    // Moves a frozen clock forward.
+    void advance(uint64_t ms);
+    // Lets the instant of the last pass tick once more.
+    void allowRepeat() { m_lastTickMsec = 0; }
+    // Continues from the frozen time, so animation time never runs backwards.
+    void resume();
+    [[nodiscard]] bool frozen() const { return m_frozenMsec.has_value(); }
+#endif
+
+  private:
+    std::vector<Animatable*> m_owners;
+    std::vector<Animatable*> m_pass; // a member so a frame allocates nothing
+    bool m_ticking = false;
+    double m_lastTickMsec = 0;
+#ifdef ANDROMEDA_TEST_IPC
+    std::optional<uint64_t> m_frozenMsec;
+    int64_t m_offsetMsec = 0;
+#endif
+  };
+
+} // namespace andromeda

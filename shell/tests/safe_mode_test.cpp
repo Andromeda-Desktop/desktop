@@ -1,9 +1,22 @@
 #include "app/safe_mode.h"
+#include "bar/bar_settings.h"
+#include "capture/screenshot_settings.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "config/safe_layer.h"
+#include "config/theme_settings.h"
+#include "hooks/hook_settings.h"
+#include "idle/idle_settings.h"
+#include "lockscreen/lockscreen_settings.h"
+#include "scripting/plugins_config.h"
 #include "tests/test_check.h"
+#include "protocols/async_file_writer.h"
 #include "util/file_utils.h"
+#include "wallpaper/wallpaper_choices.h"
+#include "widgets/placed_widgets.h"
+#include "widgets/plugin_setting_specs.h"
 
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
@@ -11,6 +24,7 @@
 #include <iterator>
 #include <string>
 #include <sys/stat.h>
+#include <thread>
 #include <unistd.h>
 
 using safe_mode::Level;
@@ -130,31 +144,32 @@ enabled = true
       // What reading, privacy and locking need, and what cannot crash it.
       TEST_CHECK(config.shell.lang == "ne");
       TEST_CHECK(config.shell.offlineMode);
-      TEST_CHECK(config.accessibility.textScale > 1.39F);
-      TEST_CHECK(config.accessibility.highContrast);
-      TEST_CHECK(!config.lockscreen.lockBeforeSuspend);
-      TEST_CHECK(config.theme.mode == ThemeMode::Dark);
-      TEST_CHECK(config.shell.screenshot.annotate);
+      TEST_CHECK(accessibilitySettings(config).textScale > 1.39F);
+      TEST_CHECK(accessibilitySettings(config).highContrast);
+      TEST_CHECK(!lockscreenSettings(config).lockBeforeSuspend);
+      TEST_CHECK(themeSettings(config).mode == ThemeMode::Dark);
+      TEST_CHECK(screenshotSettings(config).annotate);
       // The lock after some time goes on; the user's own command does not run.
-      TEST_CHECK(config.idle.behaviors.size() == 1);
-      TEST_CHECK(config.idle.behaviors.front().action == "lock");
-      TEST_CHECK(config.idle.behaviors.front().timeoutSeconds == 77.0);
-      TEST_CHECK(config.idle.behaviors.front().resumeCommand.empty());
+      const auto& behaviors = idleSettings(config).behaviors;
+      TEST_CHECK(behaviors.size() == 1);
+      TEST_CHECK(behaviors.front().action == "lock");
+      TEST_CHECK(behaviors.front().timeoutSeconds == 77.0);
+      TEST_CHECK(behaviors.front().resumeCommand.empty());
       // Left out.
-      TEST_CHECK(config.plugins.enabled.empty());
-      TEST_CHECK(config.plugins.pluginSettings.empty());
-      TEST_CHECK(!config.desktopWidgets.enabled);
+      TEST_CHECK(config.features.get<PluginsConfig>().enabled.empty());
+      TEST_CHECK(config.features.get<settings::PluginSettings>().byPlugin.empty());
+      TEST_CHECK(!config.features.get<DesktopWidgetsConfig>().enabled);
       TEST_CHECK(config.shell.avatarPath.empty());
-      TEST_CHECK(!config.shell.screenshot.pipeToCommand);
-      TEST_CHECK(service.getDefaultWallpaperPath().ends_with("andromeda-wallpaper.png"));
-      for (const auto& commands : config.hooks.commands) {
+      TEST_CHECK(!screenshotSettings(config).pipeToCommand);
+      TEST_CHECK(wallpaperChoices(service).getDefaultWallpaperPath().ends_with("andromeda-wallpaper.png"));
+      for (const auto& commands : hooksSettings(config).commands) {
         TEST_CHECK(commands.empty());
       }
       // The layout stays, its lanes are the built-in ones.
-      TEST_CHECK(config.bars.size() == 1);
-      TEST_CHECK(!config.bars.front().islands);
-      TEST_CHECK(config.bars.front().position == "bottom");
-      TEST_CHECK(config.bars.front().endWidgets.back() == "show_desktop");
+      TEST_CHECK(bars(config).size() == 1);
+      TEST_CHECK(!bars(config).front().islands);
+      TEST_CHECK(bars(config).front().position == "bottom");
+      TEST_CHECK(bars(config).front().endWidgets.back() == "show_desktop");
 
       // A setting that is out of effect cannot be written over; one in effect can.
       TEST_CHECK(!service.setOverride({"bar", "default", "position"}, std::string("top")));
@@ -163,28 +178,28 @@ enabled = true
       TEST_CHECK(service.config().shell.timeFormat == "{:%H}");
       // A switch of the card.
       TEST_CHECK(service.savedPlugins().size() == 2);
-      service.setPluginEnabled("me/translate", false);
-      TEST_CHECK(service.config().plugins.enabled.empty());
+      scripting::setPluginEnabled(service, "me/translate", false);
+      TEST_CHECK(service.config().features.get<PluginsConfig>().enabled.empty());
       TEST_CHECK(service.savedPlugins() == std::vector<std::string>{"me/weather-map"});
     }
     {
       enter(Level::Bare);
       const ConfigService service;
       TEST_CHECK(service.config().shell.lang == "ne");
-      TEST_CHECK(service.config().theme.mode == ThemeMode::Dark);
-      TEST_CHECK(!service.config().lockscreen.lockBeforeSuspend);
-      TEST_CHECK(!service.config().shell.screenshot.annotate);
-      TEST_CHECK(service.config().plugins.enabled.empty());
-      TEST_CHECK(service.config().bars.front().position == "bottom");
+      TEST_CHECK(themeSettings(service.config()).mode == ThemeMode::Dark);
+      TEST_CHECK(!lockscreenSettings(service.config()).lockBeforeSuspend);
+      TEST_CHECK(!screenshotSettings(service.config()).annotate);
+      TEST_CHECK(service.config().features.get<PluginsConfig>().enabled.empty());
+      TEST_CHECK(bars(service.config()).front().position == "bottom");
     }
     // Back: everything is there, with the one switch.
     safe_layer::set({});
     const ConfigService service;
-    TEST_CHECK(service.config().plugins.enabled == std::vector<std::string>{"me/weather-map"});
-    TEST_CHECK(service.config().bars.front().name == "mine");
-    TEST_CHECK(service.config().shell.screenshot.annotate);
+    TEST_CHECK(service.config().features.get<PluginsConfig>().enabled == std::vector<std::string>{"me/weather-map"});
+    TEST_CHECK(bars(service.config()).front().name == "mine");
+    TEST_CHECK(screenshotSettings(service.config()).annotate);
     TEST_CHECK(service.config().shell.avatarPath == "/nowhere/me.png");
-    TEST_CHECK(service.config().desktopWidgets.enabled);
+    TEST_CHECK(service.config().features.get<DesktopWidgetsConfig>().enabled);
     TEST_CHECK(read(file) == kUser);
   }
 
@@ -224,6 +239,10 @@ enabled = true
     write(safe_mode::crashFile(), at + at + at);
     // A settings file that never ends stops whoever reads it.
     const fs::path endless = fs::path(FileUtils::userStateDir()) / "overrides.toml";
+    // A pending save would answer for the file, and replace it.
+    while (andromeda::pendingFileText(endless).has_value()) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
     fs::remove(endless);
     TEST_CHECK(::mkfifo(endless.c_str(), 0600) == 0);
     safe_mode::begin();

@@ -2,6 +2,7 @@
 
 #include "config/config_types.h"
 #include "core/timer_manager.h"
+#include "lockscreen/lockscreen_settings.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/shared_texture_cache.h"
 #include "shell/lockscreen/lock_alert.h"
@@ -13,7 +14,7 @@
 #include "shell/auth/clock_glass_sync.h"
 #include "shell/lockscreen/lock_editor_slots.h"
 #include "shell/auth/auth_column.h"
-#include "shell/wallpaper/wallpaper_depth.h"
+#include "wallpaper/wallpaper_depth.h"
 #include "wayland/layer_surface.h"
 
 #include <functional>

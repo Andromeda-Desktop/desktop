@@ -9,6 +9,7 @@ FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 TARGET=$ROOT/tests/e2e/dnd_app.py
 boot_headless 1
+printf '\n[accessibility]\nui_scale = 1.0\n' >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
 H=$RUNTIME/home
 mkdir -p "$H/Docs"
 for name in one two three; do echo "$name" > "$H/Docs/$name.txt"; done

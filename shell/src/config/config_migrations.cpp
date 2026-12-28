@@ -1,6 +1,6 @@
 #include "config/config_migrations.h"
 
-#include "config/widget_config.h"
+#include "config/schema/config_sections.h"
 
 #include <algorithm>
 #include <array>
@@ -13,7 +13,7 @@
 #include <string_view>
 #include <utility>
 
-namespace noctalia::config {
+namespace andromeda::config {
   namespace {
 
     // Versions 1-16 upgraded upstream Noctalia schemas and are retired; numbering continues so stored files stay valid.
@@ -862,22 +862,23 @@ namespace noctalia::config {
     }
 
     // The type `[widget.<name>]` resolves to, in readBarWidgetConfig's order.
-    std::string
-    barWidgetType(std::string_view name, const toml::table& entry, const toml::table& base, const Config& seeded) {
+    std::string barWidgetType(
+        std::string_view name, const toml::table& entry, const toml::table& base, const toml::table& builtIn
+    ) {
       if (const auto type = entry["type"].value<std::string>()) {
         return *type;
       }
       if (const auto type = base["widget"][name]["type"].value<std::string>()) {
         return *type;
       }
-      const auto it = seeded.widgets.find(std::string(name));
-      return it != seeded.widgets.end() ? it->second.type : std::string(name);
+      return builtIn[name]["type"].value_or(std::string(name));
     }
 
     void migrateRetiredLookKeys(toml::table& root, const toml::table& base, schema::Diagnostics& diag) {
       keepBareBars(root, base, diag);
-      Config seeded;
-      seedBuiltinWidgets(seeded);
+      // [widget.*] as it is with no file: the built-in widgets, none in a program without the widgets feature.
+      const schema::SectionSpec* widgets = schema::findSection("widget");
+      const toml::table builtIn = widgets != nullptr ? widgets->write(Config{}) : toml::table{};
       const auto* rootShell = root["shell"].as_table();
       if (rootShell == nullptr || !rootShell->contains("borders")) {
         bool anyBorderFalse = false;
@@ -937,7 +938,7 @@ namespace noctalia::config {
             if (widget == nullptr || !widget->contains(entry.key)) {
               continue;
             }
-            const std::string type = barWidgetType(name.str(), *widget, base, seeded);
+            const std::string type = barWidgetType(name.str(), *widget, base, builtIn);
             // A plugin's manifest names its own settings, and it is not loaded while the config migrates.
             if (type.contains(':') || (entry.key == "capsule_radius" && widgetTypeReadsCapsuleRadius(type))) {
               continue;
@@ -1342,4 +1343,4 @@ namespace noctalia::config {
         || nowEpochSeconds - previousEpochSeconds >= kLegacyConfigReminderIntervalSeconds;
   }
 
-} // namespace noctalia::config
+} // namespace andromeda::config

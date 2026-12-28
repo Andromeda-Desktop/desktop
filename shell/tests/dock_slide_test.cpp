@@ -1,7 +1,7 @@
 // The auto-hide slide moves the dock panel, with its shadow, off its surface toward the anchored edge, while the
 // hidden hover strip stays on that screen edge (docs/architecture-v2.md §7).
 #include "config/config_types.h"
-#include "shell/dock/dock_geometry.h"
+#include "dock/dock_geometry.h"
 #include "tests/test_check.h"
 #include "ui/shadow_style.h"
 #include "wayland/surface.h"
@@ -69,7 +69,7 @@ namespace {
   Rect shifted(const Rect& r, float dx, float dy) { return {r.x0 + dx, r.y0 + dy, r.x1 + dx, r.y1 + dy}; }
 
   void checkDock(DockEdge edge, std::int32_t iconSize) {
-    DockConfig cfg;
+    DockSettings cfg;
     cfg.position = edge;
     cfg.iconSize = iconSize;
     const std::int32_t marginEdge = shell::dock::dockMarginEdge(cfg);

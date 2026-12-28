@@ -4,21 +4,33 @@
 #include "config/config_types.h"
 #include "tests/test_check.h"
 
+#include <initializer_list>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace {
 
+  // A setting a fake module reads; any string of [shell] serves.
+  using Setting = std::string ShellConfig::*;
+
+  constexpr Setting kFirst = &ShellConfig::lang;
+  constexpr Setting kSecond = &ShellConfig::timeFormat;
+  constexpr Setting kThird = &ShellConfig::dateFormat;
+  constexpr Setting kFourth = &ShellConfig::avatarPath;
+  constexpr Setting kUnchanged = &ShellConfig::panelAnchorBar;
+
   class FakeModule : public ServiceModule {
   public:
-    FakeModule(std::string name, std::vector<std::string_view> needs, bool ConfigChangeSet::*section,
-               std::vector<std::string>& log)
-        : m_name(std::move(name)), m_needs(std::move(needs)), m_section(section), m_log(log) {}
+    FakeModule(std::string name, std::vector<std::string_view> needs, Setting setting, std::vector<std::string>& log)
+        : m_name(std::move(name)), m_needs(std::move(needs)), m_setting(setting), m_log(log) {}
 
     [[nodiscard]] std::string_view name() const override { return m_name; }
     [[nodiscard]] std::vector<std::string_view> needs() const override { return m_needs; }
-    [[nodiscard]] bool reads(const ConfigChangeSet& change) const override { return change.*m_section; }
+    [[nodiscard]] bool reads(const ConfigChangeSet& change) const override {
+      return change.changed([this](const Config& config) { return std::tie(config.shell.*m_setting); });
+    }
     void start(const Config& /*config*/) override { m_log.push_back("start " + m_name); }
     void stop() override { m_log.push_back("stop " + m_name); }
     void reload(const Config& /*config*/) override { m_log.push_back("reload " + m_name); }
@@ -26,16 +38,19 @@ namespace {
   private:
     std::string m_name;
     std::vector<std::string_view> m_needs;
-    bool ConfigChangeSet::*m_section;
+    Setting m_setting;
     std::vector<std::string>& m_log;
   };
 
-  ConfigChangeSet only(bool ConfigChangeSet::*section) {
-    ConfigChangeSet change;
-    for (bool* flag : {&change.bars, &change.audio, &change.bluetooth, &change.theme}) {
-      *flag = false;
+  // A reload after which only `settings` differ from before.
+  ConfigChangeSet only(const Config& after, std::initializer_list<Setting> settings) {
+    auto before = std::make_shared<Config>(after);
+    for (const Setting setting : settings) {
+      before->shell.*setting = "before";
     }
-    change.*section = true;
+    ConfigChangeSet change;
+    change.before = std::move(before);
+    change.after = &after;
     return change;
   }
 
@@ -46,32 +61,25 @@ int main() {
   std::vector<std::string> log;
   {
     ServiceHost host;
-    host.add(std::make_unique<FakeModule>("panels", std::vector<std::string_view>{"audio", "bluetooth"},
-                                          &ConfigChangeSet::bars, log));
-    host.add(std::make_unique<FakeModule>("audio", std::vector<std::string_view>{"theme"}, &ConfigChangeSet::audio,
-                                          log));
-    host.add(std::make_unique<FakeModule>("bluetooth", std::vector<std::string_view>{}, &ConfigChangeSet::bluetooth,
-                                          log));
-    host.add(std::make_unique<FakeModule>("theme", std::vector<std::string_view>{}, &ConfigChangeSet::theme, log));
+    host.add(std::make_unique<FakeModule>("panels", std::vector<std::string_view>{"audio", "bluetooth"}, kFirst, log));
+    host.add(std::make_unique<FakeModule>("audio", std::vector<std::string_view>{"theme"}, kSecond, log));
+    host.add(std::make_unique<FakeModule>("bluetooth", std::vector<std::string_view>{}, kThird, log));
+    host.add(std::make_unique<FakeModule>("theme", std::vector<std::string_view>{}, kFourth, log));
     TEST_CHECK(host.start(config));
     TEST_CHECK((log == std::vector<std::string>{"start bluetooth", "start theme", "start audio", "start panels"}));
 
     log.clear();
-    host.add(std::make_unique<FakeModule>("mpris", std::vector<std::string_view>{"session"}, &ConfigChangeSet::bars,
-                                          log));
-    host.add(std::make_unique<FakeModule>("session", std::vector<std::string_view>{"theme"}, &ConfigChangeSet::bars,
-                                          log));
+    host.add(std::make_unique<FakeModule>("mpris", std::vector<std::string_view>{"session"}, kFirst, log));
+    host.add(std::make_unique<FakeModule>("session", std::vector<std::string_view>{"theme"}, kFirst, log));
     TEST_CHECK(host.start(config));
     TEST_CHECK((log == std::vector<std::string>{"start session", "start mpris"}));
 
     log.clear();
-    host.reload(config, only(&ConfigChangeSet::audio));
+    host.reload(config, only(config, {kSecond}));
     TEST_CHECK((log == std::vector<std::string>{"reload audio"}));
 
     log.clear();
-    ConfigChangeSet two = only(&ConfigChangeSet::bars);
-    two.theme = true;
-    host.reload(config, two);
+    host.reload(config, only(config, {kFirst, kFourth}));
     TEST_CHECK((log == std::vector<std::string>{"reload theme", "reload panels", "reload session", "reload mpris"}));
     log.clear();
   }
@@ -81,18 +89,53 @@ int main() {
   log.clear();
   {
     ServiceHost host;
-    host.add(std::make_unique<FakeModule>("a", std::vector<std::string_view>{"b"}, &ConfigChangeSet::bars, log));
-    host.add(std::make_unique<FakeModule>("b", std::vector<std::string_view>{"a"}, &ConfigChangeSet::bars, log));
-    host.add(std::make_unique<FakeModule>("c", std::vector<std::string_view>{}, &ConfigChangeSet::bars, log));
+    host.add(std::make_unique<FakeModule>("a", std::vector<std::string_view>{"b"}, kFirst, log));
+    host.add(std::make_unique<FakeModule>("b", std::vector<std::string_view>{"a"}, kFirst, log));
+    host.add(std::make_unique<FakeModule>("c", std::vector<std::string_view>{}, kFirst, log));
     TEST_CHECK(!host.start(config));
     TEST_CHECK(host.error().find("cycle") != std::string::npos);
   }
   {
     ServiceHost host;
-    host.add(std::make_unique<FakeModule>("a", std::vector<std::string_view>{"gone"}, &ConfigChangeSet::bars, log));
+    host.add(std::make_unique<FakeModule>("a", std::vector<std::string_view>{"gone"}, kFirst, log));
     TEST_CHECK(!host.start(config));
     TEST_CHECK(host.error().find("gone") != std::string::npos);
   }
   TEST_CHECK(log.empty());
+
+  {
+    ServiceHost host;
+    ServiceModule* late = host.addWaiting<FakeModule>("late", std::vector<std::string_view>{"theme"}, kFirst, log);
+    host.addWaiting<FakeModule>("never", std::vector<std::string_view>{}, kUnchanged, log);
+    host.add<FakeModule>("theme", std::vector<std::string_view>{}, kFourth, log);
+    TEST_CHECK(host.start(config));
+    TEST_CHECK((log == std::vector<std::string>{"start theme"}));
+    TEST_CHECK(!host.reads(only(config, {kFirst})));
+    log.clear();
+    host.reload(config, only(config, {kFirst}));
+    TEST_CHECK(log.empty());
+
+    host.add<FakeModule>("mpris", std::vector<std::string_view>{}, kFirst, log);
+    TEST_CHECK(host.start(config));
+    TEST_CHECK(host.start(config, *late));
+    TEST_CHECK((log == std::vector<std::string>{"start mpris", "start late"}));
+    log.clear();
+    host.reload(config, only(config, {kFirst}));
+    TEST_CHECK((log == std::vector<std::string>{"reload mpris", "reload late"}));
+    log.clear();
+  }
+  TEST_CHECK((log == std::vector<std::string>{"stop late", "stop mpris", "stop theme"}));
+
+  log.clear();
+  {
+    ServiceHost host;
+    ServiceModule* base = host.addWaiting<FakeModule>("base", std::vector<std::string_view>{}, kFirst, log);
+    host.add<FakeModule>("user", std::vector<std::string_view>{"base"}, kFirst, log);
+    TEST_CHECK(!host.start(config));
+    TEST_CHECK(host.error() == "user needs module base, which has not started");
+    TEST_CHECK(log.empty());
+    TEST_CHECK(host.start(config, *base));
+    TEST_CHECK((log == std::vector<std::string>{"start base", "start user"}));
+  }
   return 0;
 }

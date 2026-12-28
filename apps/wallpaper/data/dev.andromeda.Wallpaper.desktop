@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Wallpaper
+Comment=Choose the desktop wallpaper
+Exec=andromeda-wallpaper
+DBusActivatable=true
+Icon=dev.andromeda.Wallpaper
+Terminal=false
+NoDisplay=true
+StartupNotify=true
+StartupWMClass=dev.andromeda.Wallpaper

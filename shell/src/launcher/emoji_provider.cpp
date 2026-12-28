@@ -2,7 +2,9 @@
 
 #include "core/files/resource_paths.h"
 #include "core/log.h"
+#include "core/shared_worker.h"
 #include "i18n/i18n.h"
+#include "launcher/launcher_settings.h"
 #include "util/string_utils.h"
 #include "clipboard/clipboard_service.h"
 #include "config/config_service.h"
@@ -44,14 +46,46 @@ namespace {
   }
 } // namespace
 
-void EmojiProvider::initialize() {
-  // Emoji load first: on equal scores the stable sort in query() keeps them above Unicode entries.
-  loadEntries("emoji.json", false);
-  loadEntries("unicode.json", true);
+std::function<EmojiProvider::EmojiList()> EmojiProvider::listReader() {
+  // The paths come from the main thread: at exit the asset root is gone before the worker is joined.
+  return [emoji = paths::assetPath("emoji.json"), unicode = paths::assetPath("unicode.json")] {
+    // Emoji load first: on equal scores the stable sort in query() keeps them above Unicode entries.
+    EmojiList list;
+    loadEntries(list, emoji, false);
+    loadEntries(list, unicode, true);
+    return list;
+  };
 }
 
-void EmojiProvider::loadEntries(std::string_view assetName, bool unicode) {
-  const std::filesystem::path path = paths::assetPath(assetName);
+void EmojiProvider::load() const {
+  if (m_load != nullptr) {
+    return;
+  }
+  m_load = std::make_shared<bool>(true);
+  SharedWorker::instance().post<EmojiList>(m_load, listReader(), [this](EmojiList list) {
+    m_load.reset();
+    m_list = std::move(list);
+    m_loadedOnce = true;
+    if (m_onResultsChanged) {
+      m_onResultsChanged();
+    }
+  });
+}
+
+void EmojiProvider::loadBeforeFirstResults() {
+  if (!m_loadedOnce) {
+    m_load.reset();
+    m_list = listReader()();
+    m_loadedOnce = true;
+  }
+}
+
+void EmojiProvider::reset() {
+  m_load.reset();
+  m_list.reset();
+}
+
+void EmojiProvider::loadEntries(EmojiList& list, const std::filesystem::path& path, bool unicode) {
   std::ifstream file(path);
   if (!file.is_open()) {
     return;
@@ -68,7 +102,7 @@ void EmojiProvider::loadEntries(std::string_view assetName, bool unicode) {
     return it != item.end() && it->is_string() ? it->get<std::string>() : std::string();
   };
   {
-    m_entries.reserve(m_entries.size() + json.size());
+    list.entries.reserve(list.entries.size() + json.size());
     for (const auto& item : json) {
       if (!item.is_object()) {
         continue;
@@ -100,10 +134,10 @@ void EmojiProvider::loadEntries(std::string_view assetName, bool unicode) {
       }
 
       if (!entry.emoji.empty() && !entry.name.empty()) {
-        if (std::ranges::find(m_categoryIds, entry.category) == m_categoryIds.end()) {
-          m_categoryIds.push_back(entry.category);
+        if (std::ranges::find(list.categoryIds, entry.category) == list.categoryIds.end()) {
+          list.categoryIds.push_back(entry.category);
         }
-        m_entries.push_back(std::move(entry));
+        list.entries.push_back(std::move(entry));
       }
     }
   }
@@ -129,8 +163,8 @@ std::vector<LauncherCategory> EmojiProvider::categories() const {
 
 EmojiProvider::CategoryLabels EmojiProvider::categoryLabels() const {
   CategoryLabels labels;
-  labels.reserve(m_categoryIds.size());
-  for (const std::string& id : m_categoryIds) {
+  labels.reserve(m_list->categoryIds.size());
+  for (const std::string& id : m_list->categoryIds) {
     labels.emplace_back(id, emojiCategoryLabel(id));
   }
   return labels;
@@ -139,7 +173,7 @@ EmojiProvider::CategoryLabels EmojiProvider::categoryLabels() const {
 LauncherResult EmojiProvider::resultFor(const EmojiEntry& entry, double score, const CategoryLabels& labels) const {
   LauncherResult r;
   const auto tone =
-      m_config == nullptr ? 0U : static_cast<std::size_t>(m_config->config().shell.launcher.emojiSkinTone);
+      m_config == nullptr ? 0U : static_cast<std::size_t>(launcherSettings(m_config->config()).emojiSkinTone);
   const std::string& emoji = tone > 0 && tone <= entry.tones.size() ? entry.tones[tone - 1] : entry.emoji;
   r.id = "emoji-" + emoji;
   r.title = entry.name;
@@ -153,12 +187,17 @@ LauncherResult EmojiProvider::resultFor(const EmojiEntry& entry, double score, c
 }
 
 std::vector<LauncherResult> EmojiProvider::query(std::string_view text) const {
+  if (!m_list.has_value()) {
+    load();
+    return {};
+  }
+  const std::vector<EmojiEntry>& entries = m_list->entries;
   const CategoryLabels labels = categoryLabels();
   std::string query = StringUtils::toLower(text);
   if (query.empty()) {
     std::vector<LauncherResult> results;
-    results.reserve(m_entries.size());
-    for (const auto& e : m_entries) {
+    results.reserve(entries.size());
+    for (const auto& e : entries) {
       results.push_back(resultFor(e, 0, labels));
     }
     return results;
@@ -173,8 +212,8 @@ std::vector<LauncherResult> EmojiProvider::query(std::string_view text) const {
 
   std::vector<ScoredEntry> scored;
 
-  for (std::size_t i = 0; i < m_entries.size(); ++i) {
-    const auto& e = m_entries[i];
+  for (std::size_t i = 0; i < entries.size(); ++i) {
+    const auto& e = entries[i];
     int bestScore = 0;
 
     // Exact name match
@@ -215,7 +254,7 @@ std::vector<LauncherResult> EmojiProvider::query(std::string_view text) const {
 
   std::vector<LauncherResult> results;
   for (std::size_t i = 0; i < scored.size() && i < kMaxResults; ++i) {
-    const auto& e = m_entries[scored[i].index];
+    const auto& e = entries[scored[i].index];
     results.push_back(resultFor(e, scored[i].score, labels));
   }
 

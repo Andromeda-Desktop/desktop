@@ -8,6 +8,7 @@ window_snapping = true
 [animation]
 enabled = false
 [appearance]
+ui_scale = 1.0
 border_width = 0
 outer_border_width = 0
 corner_radius = 0

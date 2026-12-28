@@ -1,8 +1,14 @@
+#include "alerts/battery_settings.h"
+#include "bar/bar_widget_config.h"
 #include "shell/bar/widget_factory.h"
+#include "widgets/plugin_setting_specs.h"
 
 #include "compositors/compositor_platform.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/log.h"
+#include "dock/dock_settings.h"
+#include "shell/osk/osk_settings.h"
 #include "shell/bar/widgets/active_window_widget.h"
 #include "shell/bar/widgets/active_window_widget_definition.h"
 #include "shell/bar/widgets/battery_widget.h"
@@ -105,7 +111,7 @@ namespace {
 
   // The dock as set for one display, and where a change made in its pill is saved.
   struct DockHere {
-    DockConfig config;
+    DockSettings config;
     std::string table; // the display's own table, if it has one
     bool pinnedHere = false;
     bool trashHere = false;
@@ -116,12 +122,13 @@ namespace {
   };
 
   DockHere dockHere(const Config& config, const WaylandOutput* output) {
-    DockHere here{.config = config.dock};
+    const DockSettings& dock = dockSettings(config);
+    DockHere here{.config = dock};
     if (output == nullptr) {
       return here;
     }
-    here.config = ConfigService::resolveForOutput(config.dock, *output, config.accessibility.uiScale);
-    for (const auto& override : config.dock.monitorOverrides) {
+    here.config = dockForOutput(dock, *output, accessibilitySettings(config).uiScale);
+    for (const auto& override : dock.monitorOverrides) {
       if (!override.tableName.empty() && outputMatchesSelector(override.match, *output)) {
         here.table = override.tableName;
         here.pinnedHere = override.pinned.has_value();
@@ -162,8 +169,8 @@ std::unique_ptr<Widget> WidgetFactory::create(
   std::string type = name;
 
   const std::string baseName = islandBaseWidgetName(name);
-  auto it = m_config.widgets.find(baseName);
-  if (it != m_config.widgets.end()) {
+  auto it = m_config.features.get<BarWidgets>().byName.find(baseName);
+  if (it != m_config.features.get<BarWidgets>().byName.end()) {
     wc = &it->second;
     if (baseName == name) {
       type = it->second.type;
@@ -204,7 +211,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
     LivePillWidget::Options options = definition.resolve(context.config, context.settingContext);
     if (side == LivePillWidget::Side::Ahead) {
       // What the user left moved here from `live_left`: what was turned off there stays off.
-      const auto& widgets = f.m_configService.config().widgets;
+      const auto& widgets = f.m_configService.config().features.get<BarWidgets>().byName;
       if (const auto left = widgets.find("live_left"); left != widgets.end()) {
         const auto keep = [&](const char* key, bool& on) {
           if (context.config == nullptr || context.config->findSetting(key) == nullptr) {
@@ -328,7 +335,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
       {"island_battery", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
             auto options = batteryWidgetDefinition().resolve(
                 context.config, context.settingContext,
-                BatteryWidgetDefinitionContext{.batteryConfig = &f.m_config.battery, .upower = f.m_upower}
+                BatteryWidgetDefinitionContext{.batteryConfig = &batterySettings(f.m_config), .upower = f.m_upower}
             );
             // Concept C: the status island shows the battery as its percent only, without a symbol.
             options.displayMode = BatteryDisplayMode::None;
@@ -400,7 +407,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
             auto options = batteryWidgetDefinition().resolve(
                 context.config, context.settingContext,
                 BatteryWidgetDefinitionContext{
-                    .batteryConfig = &f.m_config.battery,
+                    .batteryConfig = &batterySettings(f.m_config),
                     .upower = f.m_upower,
                 }
             );
@@ -520,7 +527,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
             );
           }},
       {"safe_mode", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
-            const auto& bars = f.m_configService.config().bars;
+            const auto& bars = ::bars(f.m_configService.config());
             const auto bar = std::ranges::find(bars, context.barName, &BarConfig::name);
             using Form = SafeModeWidget::Form;
             const WaylandOutput* output = f.m_platform.findOutputByWl(context.output);
@@ -560,7 +567,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
       {"on_screen_keyboard", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
             const auto state = [&config = f.m_config, &platform = f.m_platform] {
               return OnScreenKeyboardWidget::State{
-                  .enabled = config.onScreenKeyboard.enabled, .touchScreen = platform.hasTouchScreen()
+                  .enabled = onScreenKeyboardSettings(config).enabled, .touchScreen = platform.hasTouchScreen()
               };
             };
             return createWidget<OnScreenKeyboardWidget>(
@@ -590,7 +597,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
             if (f.m_sysmon == nullptr || context.verticalBar) {
               return std::unique_ptr<Widget>{};
             }
-            const auto& bars = f.m_configService.config().bars;
+            const auto& bars = ::bars(f.m_configService.config());
             const auto bar = std::ranges::find(bars, context.barName, &BarConfig::name);
             const StatsWidget::Form form = bar == bars.end() || bar->islands ? StatsWidget::Form::Pill
                 : static_cast<float>(bar->thickness) >= Tokens::sizeControlL ? StatsWidget::Form::Place
@@ -690,7 +697,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
       }
     }
     auto seeded = scripting::seedEntrySettings(*pluginEntry->entry, overrides);
-    const auto& pluginSettings = m_config.plugins.pluginSettings;
+    const auto& pluginSettings = m_config.features.get<settings::PluginSettings>().byPlugin;
     const auto psIt = pluginSettings.find(pluginEntry->manifest->id);
     static const std::unordered_map<std::string, WidgetSettingValue> kNoPluginOverrides;
     scripting::mergePluginSettings(

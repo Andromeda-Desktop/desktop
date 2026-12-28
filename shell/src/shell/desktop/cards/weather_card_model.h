@@ -1,7 +1,7 @@
 #pragma once
 
 #include "shell/desktop/cards/card_model.h"
-#include "shell/desktop/widget_grid.h"
+#include "widgets/widget_grid.h"
 #include "system/weather_service.h"
 
 #include <chrono>

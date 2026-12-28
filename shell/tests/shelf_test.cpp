@@ -1,8 +1,13 @@
-#include "shell/shelf/held_files.h"
+#include "shelf/held_files.h"
+#include "compositors/shell_wayland_connection.h"
+#include "config/config_service.h"
 #include "core/files/directory_watcher.h"
 #include "platform/drop_target.h"
 #include "protocols/async_file_writer.h"
-#include "shell/shelf/listing.h"
+#include "render/render_context.h"
+#include "shelf/listing.h"
+#include "shell/osd/toast_overlay.h"
+#include "shell/shelf/shelf.h"
 #include "shell/shelf/shelf_store.h"
 #include "tests/async_file_wait.h"
 #include "tests/test_check.h"
@@ -13,6 +18,8 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <functional>
+#include <optional>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -238,6 +245,46 @@ namespace {
     TEST_CHECK(runDeferredUntil([&] { return drained; }));
     removeTree(base);
   }
+
+  // The dock takes drops for the Shelf from login on, before any panel exists.
+  void unbuiltPanelTests() {
+    char home[] = "/tmp/shelf-unbuilt-XXXXXX";
+    TEST_CHECK(::mkdtemp(home));
+    const fs::path base = home;
+    ::setenv("XDG_DATA_HOME", (base / "data").c_str(), 1);
+    ::setenv("ANDROMEDA_STATE_HOME", (base / "state").c_str(), 1);
+    ::setenv("ANDROMEDA_CONFIG_HOME", (base / "config").c_str(), 1);
+    const fs::path file = base / "kept.txt";
+    std::ofstream(file) << "kept";
+    {
+      DirectoryWatcher dirs;
+      ConfigService config;
+      ShellWaylandConnection wayland;
+      RenderContext context;
+      ToastOverlay toast;
+      Store* docked = nullptr;
+      int dockChanges = 0;
+      Shelf shelf(wayland, config, context,
+                  DockHooks{
+                      .setShelf = [&](Store* store, const std::function<void()>&) { docked = store; },
+                      .shelfChanged = [&] { ++dockChanges; },
+                      .visibleOn = [](wl_output*) { return false; },
+                  },
+                  toast);
+      shelf.start(dirs);
+      TEST_CHECK(docked != nullptr && runDeferredUntil([&] { return docked->enabled(); }));
+      const int before = dockChanges;
+      const auto drop = docked->receiver([](float, float) { return true; }).begin();
+      std::optional<bool> accepted;
+      drop(uri::kUriListMime, uri::fileUri(file.native()) + "\r\n", [&](bool ok) { accepted = ok; }, {});
+      TEST_CHECK(runDeferredUntil([&] { return accepted.has_value(); }));
+      TEST_CHECK(*accepted && docked->files().has(file) && dockChanges > before);
+    }
+    bool drained = false;
+    andromeda::runFileOpAsync([] { return true; }, [&](bool) { drained = true; });
+    TEST_CHECK(runDeferredUntil([&] { return drained; }));
+    removeTree(base);
+  }
 }
 
 int main() {
@@ -369,5 +416,6 @@ int main() {
   TEST_CHECK(trusted);
   removeTree(root);
   storeTests();
+  unbuiltPanelTests();
   driveTests();
 }

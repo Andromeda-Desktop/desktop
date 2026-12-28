@@ -78,13 +78,13 @@ namespace {
 } // namespace
 
 ANDROMEDA_TEST(systemKeymapAppliesWhenConfigSetsNoXkbNames) {
-  const andromeda::Config::Input input;
+  const andromeda::InputSettings input;
   CHECK(andromeda::usesSystemXkbNames(input));
   CHECK(andromeda::resolveXkbNames(input.keyboard, nullptr, kSystem) == kSystem);
 }
 
 ANDROMEDA_TEST(anyConfiguredXkbNameReplacesTheWholeSystemKeymap) {
-  andromeda::Config::Input input;
+  andromeda::InputSettings input;
   input.keyboard.options = "caps:escape";
   CHECK(!andromeda::usesSystemXkbNames(input));
   const andromeda::XkbNames expected{.layout = "", .variant = "", .options = "caps:escape", .model = ""};
@@ -92,8 +92,8 @@ ANDROMEDA_TEST(anyConfiguredXkbNameReplacesTheWholeSystemKeymap) {
 }
 
 ANDROMEDA_TEST(deviceXkbNamesReplaceTheSystemKeymap) {
-  const andromeda::Config::Input input;
-  andromeda::Config::Input::Device device;
+  const andromeda::InputSettings input;
+  andromeda::InputSettings::Device device;
   device.name = "kbd";
   device.layout = "de";
   const andromeda::XkbNames expected{.layout = "de", .variant = "", .options = "", .model = ""};
@@ -101,9 +101,9 @@ ANDROMEDA_TEST(deviceXkbNamesReplaceTheSystemKeymap) {
 }
 
 ANDROMEDA_TEST(deviceClearingEveryXkbNameFallsBackToTheSystemKeymap) {
-  andromeda::Config::Input input;
+  andromeda::InputSettings input;
   input.keyboard.layout = "fr";
-  andromeda::Config::Input::Device device;
+  andromeda::InputSettings::Device device;
   device.name = "kbd";
   device.layout = "";
   input.devices.push_back(device);

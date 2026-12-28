@@ -1,8 +1,8 @@
 #include "shell/osk/osk_model.h"
 
 #include "core/input/key_modifiers.h"
+#include "core/sys/secure_wipe.h"
 #include "shell/osk/osk_accents.h"
-#include "util/secure_wipe.h"
 #include "util/string_utils.h"
 
 #include <algorithm>

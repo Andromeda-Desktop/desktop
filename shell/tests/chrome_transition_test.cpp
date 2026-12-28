@@ -5,7 +5,7 @@
 #include "config/config_types.h"
 #include "shell/chrome_leaving.h"
 #include "shell/chrome_transition.h"
-#include "shell/dock/dock_geometry.h"
+#include "dock/dock_geometry.h"
 #include "tests/test_check.h"
 
 #include <algorithm>
@@ -318,26 +318,26 @@ namespace {
   }
 
   void dockGateRecreatesOnlyForSurfaceFields() {
-    const DockConfig base;
+    const DockSettings base;
     TEST_CHECK(shell::dock::dockSurfaceFieldsEqual(base, base));
 
-    DockConfig blur = base;
+    DockSettings blur = base;
     blur.compositorBlur = !base.compositorBlur;
     TEST_CHECK(shell::dock::dockSurfaceFieldsEqual(base, blur));
 
-    DockConfig position = base;
+    DockSettings position = base;
     position.position = DockEdge::Left;
     TEST_CHECK(!shell::dock::dockSurfaceFieldsEqual(base, position));
 
-    DockConfig icon = base;
+    DockSettings icon = base;
     icon.iconSize = base.iconSize + 4;
     TEST_CHECK(!shell::dock::dockSurfaceFieldsEqual(base, icon));
 
-    DockConfig pinned = base;
+    DockSettings pinned = base;
     pinned.pinned.push_back("org.example.App");
     TEST_CHECK(shell::dock::dockSurfaceFieldsEqual(base, pinned));
 
-    DockConfig mixed = blur;
+    DockSettings mixed = blur;
     mixed.hide = shell::ChromeHiding::Always;
     TEST_CHECK(!shell::dock::dockSurfaceFieldsEqual(base, mixed));
   }

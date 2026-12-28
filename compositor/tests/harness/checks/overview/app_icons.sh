@@ -27,6 +27,9 @@ background_blur = false
 
 [animation]
 enabled = false
+
+[appearance]
+ui_scale = 1.0
 EOF2
 "$ANDROMEDA" msg config-reload > /dev/null
 

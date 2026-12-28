@@ -12,18 +12,18 @@
 #include "render/scene/input_area.h"
 #include "shell/dock/dock_drop.h"
 #include "shell/dock/dock_model.h"
-#include "shell/dock/pinned_apps.h"
-#include "shell/live_activity/live_activity.h"
+#include "system/pinned_apps.h"
+#include "shell/live_activity.h"
 #include "shell/bar/widgets/app_menu_rows.h"
 #include "shell/bar/widgets/dock_more_popup.h"
-#include "shell/bar/widgets/taskbar_preview.h"
+#include "shell/tooltip/taskbar_preview.h"
 #include "shell/bar/widgets/window_menu_widget.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/tooltip/tooltip_manager.h"
-#include "system/app_identity.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/app_identity.h"
+#include "app_catalog/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
-#include "system/internal_app_metadata.h"
+#include "app_catalog/internal_app_metadata.h"
 #include "ui/app_icon_colorization.h"
 #include "ui/builders.h"
 #include "ui/controls/context_menu.h"
@@ -237,7 +237,7 @@ namespace {
   }
 
   [[nodiscard]] float barCapsuleThicknessFor(const ConfigService& config, std::string_view barName) {
-    for (const auto& bar : config.config().bars) {
+    for (const auto& bar : bars(config.config())) {
       if (bar.name == barName) {
         return bar.capsuleThickness;
       }
@@ -567,7 +567,7 @@ void TaskbarWidget::dragOver(const DragPoint* at, wl_surface* surface) {
   const TaskModel& task = m_tasks[over->taskIndex];
   const std::string place = placeName(*over, task);
   m_dragHold.over(
-      place, task.running ? shell::dock::kHoldRaise : shell::dock::kHoldStart,
+      place, task.running ? shell::kHoldRaise : shell::kHoldStart,
       [this, place, surface] { openHeldTile(place, surface); }
   );
 }
@@ -1627,7 +1627,7 @@ void TaskbarWidget::doUpdate(Renderer& renderer) {
   updateModels();
   syncProgress();
   for (const auto& clock : m_clocks) {
-    shell::dock::syncClockHands(clock);
+    shell::syncClockHands(clock);
   }
   if (isDock() && !m_rebuildPending) {
     syncDockTiles(renderer);
@@ -2082,7 +2082,7 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
           requestRedraw();
         }
       });
-      const std::string clockFace = task.icon.symbolic ? std::string() : shell::dock::clockFacePath(task.icon.path);
+      const std::string clockFace = task.icon.symbolic ? std::string() : shell::clockFacePath(task.icon.path);
       const int decodeSize = static_cast<int>(std::round(iconSize));
       const bool shown =
           image->load(
@@ -2091,7 +2091,7 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
           != ImageLoad::Failed;
       if (shown) {
         if (!clockFace.empty()) {
-          m_clocks.push_back(shell::dock::addClockHands(
+          m_clocks.push_back(shell::addClockHands(
               renderer, *image, iconSize, decodeSize,
               effectiveShellAppIconColorizationTint(m_configService.config().shell), [this] { requestRedraw(); }
           ));
@@ -4386,9 +4386,9 @@ TaskbarFit fitTaskbarTiles(
   return fit;
 }
 
-void TaskbarWidget::setStripRoom(float room) {
+bool TaskbarWidget::setStripRoom(float room) {
   if (room == m_stripRoom) {
-    return;
+    return false;
   }
   m_stripRoom = room;
   m_rebuildPending = true;
@@ -4398,6 +4398,7 @@ void TaskbarWidget::setStripRoom(float room) {
   if (root() != nullptr) {
     root()->markLayoutDirty();
   }
+  return true;
 }
 
 void TaskbarWidget::openOverflowMenu(InputArea& area, std::vector<TaskRef> hidden) {

@@ -1,4 +1,4 @@
-#include "shell/dock/drag_hold.h"
+#include "shell/drag_hold.h"
 #include "tests/test_check.h"
 
 #include <string>
@@ -14,7 +14,7 @@ namespace {
 }
 
 int main() {
-  shell::dock::DragHold hold;
+  shell::DragHold hold;
   std::string opened;
   const auto over = [&](const char* place) { hold.over(place, 40ms, [&opened, place] { opened += place; }); };
 

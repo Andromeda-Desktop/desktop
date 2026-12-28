@@ -9,6 +9,7 @@
 #include "ui/controls/select_dropdown_popup.h"
 #include "ui/dialogs/layer_popup_host.h"
 #include "wayland/layer_surface.h"
+#include "widgets/placed_widgets.h"
 
 #include <array>
 #include <functional>

@@ -28,13 +28,13 @@ namespace settings {
 
   // `registry` holds the rows of today's config, `defaults` those of a config without any change.
   [[nodiscard]] ChangeText describeChange(
-      const noctalia::config::ChangeRecord& record, std::span<const SettingEntry> registry,
+      const andromeda::config::ChangeRecord& record, std::span<const SettingEntry> registry,
       std::span<const SettingEntry> defaults
   );
 
   struct SettingsChangesContext {
     float scale = 1.0F;
-    std::span<const noctalia::config::ChangeRecord> records;
+    std::span<const andromeda::config::ChangeRecord> records;
     std::span<const SettingEntry> registry;
     std::span<const SettingEntry> defaults;
     std::time_t now = 0;
@@ -43,7 +43,7 @@ namespace settings {
     // Asks first, then undoes all `count` changes.
     std::function<void(std::size_t count)> undoAll;
     // What was undone last while the page stood open, and what puts it back; null when nothing was.
-    const noctalia::config::ChangeRecord* undone = nullptr;
+    const andromeda::config::ChangeRecord* undone = nullptr;
     std::function<void()> putBack;
   };
 

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "core/files/directory_watcher.h"
-#include "ui/signal.h"
+#include "core/signal.h"
 
 #include <filesystem>
 #include <functional>

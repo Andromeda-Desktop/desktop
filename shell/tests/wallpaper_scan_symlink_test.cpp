@@ -1,4 +1,4 @@
-#include "shell/wallpaper/panel/wallpaper_scanner.h"
+#include "core/files/wallpaper_scanner.h"
 #include "tests/test_deferred.h"
 
 #include <algorithm>
@@ -76,6 +76,17 @@ int main() {
       ok = expect(countNamed(result->entries, "nested.png") == 1, "image under symlinked subdirectory missing") && ok;
       ok = expect(result->entries.size() == 3, "flatten scan returned unexpected entries") && ok;
     }
+  }
+  {
+    WallpaperScanner scanner;
+    for (int i = 0; i < 9; ++i) {
+      const fs::path folder = tempDir / ("folder" + std::to_string(i));
+      fs::create_directories(folder);
+      touch(folder / "picture.png");
+      ok = expect(scanBlocking(scanner, folder) != nullptr, "folder scan did not complete") && ok;
+    }
+    ok = expect(scanner.cached(tempDir / "folder0", true) == nullptr, "a ninth folder must push out the oldest") && ok;
+    ok = expect(scanner.cached(tempDir / "folder1", true) != nullptr, "eight folders must stay") && ok;
   }
 
   std::error_code ec;

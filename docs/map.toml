@@ -75,15 +75,15 @@ name = "input capture and EIS"
 keywords = ["input capture", "eis", "emulated input", "capture", "remote input"]
 module = "compositor"
 entry = ["compositor/src/input/input_capture.cpp", "compositor/src/input/eis.cpp", "compositor/src/input/input_capture_permissions.cpp"]
-test = "compositor/tests/input_capture.sh"
+test = "compositor/tests/unit/input_capture_permissions.cpp"
 build = "compositor"
 
 [[feature]]
 name = "output and DRM: outputs, modes, enable"
-keywords = ["output", "drm", "display", "monitor", "mode", "modeset", "outputs", "enable"]
+keywords = ["output", "drm", "display", "monitor", "mode", "modeset", "outputs", "enable", "vrr", "adaptive sync", "tearing"]
 module = "compositor"
 entry = ["compositor/src/output/output.cpp", "compositor/src/output/mode_selection.cpp", "compositor/src/output/display_store.cpp"]
-test = "tests/e2e/output_apply.cpp"
+test = "compositor/tests/harness/checks/output"
 build = "compositor"
 
 [[feature]]
@@ -99,7 +99,7 @@ name = "output: DRM backend policy"
 keywords = ["drm policy", "backend", "kms", "scanout policy"]
 module = "compositor"
 entry = ["compositor/src/server/drm_policy.cpp", "compositor/src/server/backend_manager.cpp"]
-test = ""
+test = "compositor/tests/unit/drm_policy.cpp"
 build = "compositor"
 
 [[feature]]
@@ -107,7 +107,7 @@ name = "output: HDR and SDR formats"
 keywords = ["hdr", "sdr", "format", "color space", "hdr metadata", "tone"]
 module = "compositor"
 entry = ["compositor/src/output/hdr_metadata.cpp", "compositor/src/output/hdr_format.h", "compositor/src/output/format_sequence.cpp"]
-test = ""
+test = "compositor/tests/unit/hdr_format.cpp"
 build = "compositor"
 
 [[feature]]
@@ -115,7 +115,7 @@ name = "output: color management (ICC, LCMS)"
 keywords = ["color", "icc", "lcms", "color manager", "color management", "gamma"]
 module = "compositor"
 entry = ["compositor/src/server/color_manager.cpp", "compositor/src/output/color_profile.cpp", "compositor/andromedafx/render/color_lcms2.c", "compositor/src/output/gamma_transition.cpp"]
-test = ""
+test = "compositor/tests/unit/color_profile.cpp"
 build = "compositor"
 
 [[feature]]
@@ -130,8 +130,8 @@ build = "compositor"
 name = "rendering: frame loop and renderer"
 keywords = ["render", "rendering", "frame", "frame loop", "renderer", "gpu", "egl", "andromedafx"]
 module = "compositor"
-entry = ["compositor/andromedafx/render/egl.c", "compositor/andromedafx/render/fx_renderer", "compositor/src/core/main_loop_worker.cpp"]
-test = "tests/glass-live.sh"
+entry = ["compositor/andromedafx/render/egl.c", "compositor/andromedafx/render/fx_renderer", "compositor/src/util/main_loop_worker.cpp"]
+test = "compositor/tests/harness/checks/render/renderer_recovery.sh"
 build = "compositor"
 notes = "andromedafx is the effect renderer; fx_renderer is a directory."
 
@@ -140,7 +140,7 @@ name = "rendering: glass material"
 keywords = ["glass", "glass material", "frosted", "translucent", "glass panel"]
 module = "compositor"
 entry = ["compositor/src/scene/glass_panel.cpp", "compositor/src/scene/glass_mask.cpp", "compositor/src/scene/effect_registry.cpp"]
-test = "tests/glass-live.sh"
+test = "compositor/tests/harness/checks/render/glass_tone_all_shapes.sh"
 build = "compositor"
 notes = "Every glass surface reads one API: protocol/glass_material.h."
 
@@ -157,7 +157,7 @@ name = "shadows and borders"
 keywords = ["shadow", "border", "border ring", "outline", "surface shadow"]
 module = "compositor"
 entry = ["compositor/src/scene/surface_shadow.cpp", "compositor/src/view/border_ring.cpp"]
-test = ""
+test = "compositor/tests/unit/border_ring.cpp"
 build = "compositor"
 
 [[feature]]
@@ -189,7 +189,7 @@ name = "animations"
 keywords = ["animation", "animate", "easing", "motion", "tween", "spring"]
 module = "compositor"
 entry = ["compositor/src/core/animation.cpp", "compositor/src/motion/desk_motion.cpp", "compositor/src/layout/layout_motion.cpp"]
-test = ""
+test = "compositor/tests/unit/animation.cpp"
 build = "compositor"
 notes = "Looping decorative animation runs in the frame loop, not on timers."
 
@@ -198,7 +198,7 @@ name = "layout: tiling (dwindle, master, scrolling)"
 keywords = ["tiling", "dwindle", "master", "scrolling", "layout", "tile"]
 module = "compositor"
 entry = ["compositor/src/layout/layout.cpp", "compositor/src/layout/dwindle.cpp", "compositor/src/layout/master.cpp", "compositor/src/layout/scrolling.cpp"]
-test = ""
+test = "compositor/tests/harness/checks/layout"
 build = "compositor"
 
 [[feature]]
@@ -222,7 +222,7 @@ name = "views: window lifecycle and attachment"
 keywords = ["view", "window", "toplevel", "window lifecycle", "view lifecycle"]
 module = "compositor"
 entry = ["compositor/src/view/view.cpp", "compositor/src/view/registry.cpp"]
-test = ""
+test = "compositor/tests/unit/view_visibility.cpp"
 build = "compositor"
 
 [[feature]]
@@ -239,15 +239,15 @@ name = "overview (window grid)"
 keywords = ["overview", "expose", "grid", "window grid", "mission control"]
 module = "compositor"
 entry = ["compositor/src/overview/overview.cpp", "compositor/src/overview/overview_input.cpp", "compositor/src/overview/overview_cards.cpp"]
-test = ""
+test = "compositor/tests/harness/checks/overview"
 build = "compositor"
 
 [[feature]]
 name = "layer shell surfaces"
-keywords = ["layer", "layer shell", "panel surface", "wlr-layer", "exclusive zone"]
+keywords = ["layer", "layer shell", "layer-shell", "panel surface", "wlr-layer", "exclusive zone"]
 module = "compositor"
 entry = ["compositor/src/layer/layer_surface.cpp"]
-test = ""
+test = "compositor/tests/harness/checks/render/layer_cover_stacking.sh"
 build = "compositor"
 
 [[feature]]
@@ -271,7 +271,7 @@ name = "XWayland"
 keywords = ["xwayland", "x11", "xwm", "xwindow", "x server"]
 module = "compositor"
 entry = ["compositor/src/xwayland/xwayland.cpp", "compositor/src/xwayland/window.cpp", "compositor/src/xwayland/xsettings.cpp"]
-test = "compositor/tests/harness/xwayland_focus_lib.sh"
+test = "compositor/tests/harness/checks/focus/xwayland_no_input.sh"
 build = "compositor"
 
 [[feature]]
@@ -287,7 +287,7 @@ name = "config: parser, schema and fields"
 keywords = ["config", "configuration", "settings", "schema", "toml", "fields"]
 module = "compositor"
 entry = ["compositor/src/config/config.cpp", "compositor/src/config/schema.cpp", "compositor/src/config/fields.h"]
-test = ""
+test = "compositor/tests/unit/config_schema.cpp"
 build = "compositor"
 
 [[feature]]
@@ -303,7 +303,7 @@ notes = "The compositor and the shell log one shortcut with the same id. A line 
 name = "setup file: export and import a whole desktop"
 keywords = ["setup", "export", "import", "setup file", "scopes", "reproducible", "backup settings"]
 module = "system"
-entry = ["system/crates/andromeda-setup", "protocol/settings-scopes.toml", "docs/setup-file.md"]
+entry = ["system/crates/andromeda-setup", "protocol/settings-scopes.toml"]
 test = "system/crates/andromeda-setup"
 build = "system"
 notes = "Every new setting and settings file needs a part in protocol/settings-scopes.toml."
@@ -376,7 +376,7 @@ build = "compositor"
 name = "greeter mode (compositor side)"
 keywords = ["greeter mode", "greeter", "login screen", "greetd", "greeting"]
 module = "compositor"
-entry = ["compositor/src/server/greeter_mode.h", "compositor/src/main.cpp"]
+entry = ["compositor/src/server/greeter_mode.h", "compositor/src/app/main.cpp"]
 test = "tests/e2e/greeter_mode_session.sh"
 build = "compositor"
 
@@ -403,7 +403,7 @@ build = "shell"
 name = "bar widgets"
 keywords = ["widget", "bar widget", "clock", "battery widget", "widgets"]
 module = "shell"
-entry = ["shell/src/shell/bar/widget_action.cpp", "shell/src/shell/settings/bar_widget_editor.cpp"]
+entry = ["shell/src/bar/widget_action.cpp", "shell/src/shell/settings/bar_widget_editor.cpp"]
 test = "tests/e2e/island_bars_workspace.sh"
 build = "shell"
 
@@ -427,7 +427,7 @@ build = "shell"
 name = "dock"
 keywords = ["dock", "taskbar", "task bar", "app dock", "pinned apps", "live clock icon"]
 module = "shell"
-entry = ["shell/src/shell/dock/dock.cpp", "shell/src/shell/dock/dock_model.cpp", "shell/src/shell/dock/pinned_apps.cpp", "shell/src/shell/dock/clock_icon.cpp"]
+entry = ["shell/src/shell/dock/dock.cpp", "shell/src/shell/dock/dock_model.cpp", "shell/src/system/pinned_apps.cpp", "shell/src/shell/clock_icon.cpp"]
 test = "tests/e2e/taskbar_show_desktop.sh"
 build = "shell"
 
@@ -435,7 +435,7 @@ build = "shell"
 name = "a held drag opens an app"
 keywords = ["drag over the dock", "hold a file over an app", "spring-loaded", "drag to a window"]
 module = "shell"
-entry = ["shell/src/shell/dock/drag_hold.h", "shell/src/shell/dock/dock.cpp", "shell/src/shell/bar/widgets/taskbar_widget.cpp", "shell/src/shell/bar/widgets/taskbar_preview.cpp", "andromeda-ui/src/wayland/drag_and_drop.cpp"]
+entry = ["shell/src/shell/drag_hold.h", "shell/src/shell/dock/dock.cpp", "shell/src/shell/bar/widgets/taskbar_widget.cpp", "shell/src/shell/tooltip/taskbar_preview.cpp", "andromeda-ui/src/wayland/drag_and_drop.cpp"]
 test = "tests/e2e/drag_opens_app.sh"
 build = "shell"
 
@@ -443,7 +443,7 @@ build = "shell"
 name = "dock in the panel"
 keywords = ["dock pill", "dock in the panel", "apps in the bar", "+N", "trash in the bar"]
 module = "shell"
-entry = ["shell/src/config/dock_panel.h", "shell/src/shell/bar/widgets/taskbar_widget.cpp", "shell/src/shell/bar/widgets/dock_more_popup.cpp", "shell/src/shell/bar/widgets/dock_trash_widget.cpp", "shell/src/shell/bar/widgets/app_menu_rows.h"]
+entry = ["shell/src/dock/dock_panel.h", "shell/src/shell/bar/widgets/taskbar_widget.cpp", "shell/src/shell/bar/widgets/dock_more_popup.cpp", "shell/src/shell/bar/widgets/dock_trash_widget.cpp", "shell/src/shell/bar/widgets/app_menu_rows.h"]
 test = "tests/e2e/dock_in_panel.sh"
 build = "shell"
 
@@ -459,7 +459,7 @@ build = "shell"
 name = "stats (the computer's numbers in the bar)"
 keywords = ["stats", "cpu", "processor", "memory", "temperature", "gpu", "graphics", "network", "live pills", "center"]
 module = "shell"
-entry = ["shell/src/shell/bar/widgets/stats_widget.cpp", "shell/src/shell/live_activity/stats_pick.h", "shell/src/shell/stats/stats_panel.cpp", "shell/src/system/system_monitor_service.cpp"]
+entry = ["shell/src/shell/bar/widgets/stats_widget.cpp", "shell/src/shell/live_activity/stats_pick.h", "shell/src/shell/stats/stats_panel.cpp", "shell/src/app/stats_feature.cpp","shell/src/system/system_monitor_service.cpp"]
 test = "tests/e2e/stats_pill.sh"
 build = "shell"
 
@@ -475,7 +475,7 @@ build = "shell"
 name = "live places (taskbar and menu bar)"
 keywords = ["live places", "live capsules", "taskbar", "menu bar", "live activity", "weather", "next event", "last file", "song"]
 module = "shell"
-entry = ["shell/src/shell/bar/widgets/live_places_widget.cpp", "shell/src/shell/bar/widgets/live_faces.cpp", "shell/src/shell/live_activity/live_places.h", "shell/src/shell/live_activity/live_rest_plan.h", "shell/src/shell/live_activity/live_place_view.cpp", "shell/src/shell/bar/bar_fixed_start.h"]
+entry = ["shell/src/shell/bar/widgets/live_places_widget.cpp", "shell/src/shell/live_activity/live_faces.cpp", "shell/src/shell/live_activity/live_places.h", "shell/src/shell/live_activity/live_rest_plan.h", "shell/src/shell/live_activity/live_place_view.cpp", "shell/src/shell/bar/bar_fixed_start.h"]
 test = "tests/e2e/live_places.sh"
 build = "shell"
 
@@ -491,7 +491,7 @@ build = "shell"
 name = "live card (everything live)"
 keywords = ["live card", "live panel", "everything live", "+1", "Super+B", "live activity", "keyboard"]
 module = "shell"
-entry = ["shell/src/shell/live_activity/live_panel.cpp", "shell/src/shell/bar/widgets/live_faces.cpp", "shell/src/shell/live_activity/live_place_view.cpp"]
+entry = ["shell/src/shell/live_activity/live_panel.cpp", "shell/src/shell/live_activity/live_faces.cpp", "shell/src/shell/live_activity/live_place_view.cpp"]
 test = "tests/e2e/live_card.sh"
 build = "shell"
 
@@ -523,7 +523,7 @@ build = "shell"
 name = "live cards with controls (reading aloud, voice typing, copied text)"
 keywords = ["speech card", "reading aloud", "transport", "copied text", "live activity", "clock"]
 module = "shell"
-entry = ["shell/src/app/application_services.cpp", "shell/src/shell/live_activity/live_activity.h", "shell/src/shell/live_activity/live_activity_island.cpp"]
+entry = ["shell/src/app/application_services.cpp", "shell/src/shell/live_activity.h", "shell/src/shell/live_activity/live_activity_island.cpp"]
 test = "tests/e2e/speech_card.sh"
 build = "shell"
 notes = "LiveActivity::card: such a thing stays under the clock beside live places, and no place repeats it. tests/e2e/mock_speech.py stands in for org.andromeda.Speech1."
@@ -532,7 +532,7 @@ notes = "LiveActivity::card: such a thing stays under the clock beside live plac
 name = "progress under app icons"
 keywords = ["progress", "app icon", "dock", "taskbar", "launcher entry", "download progress"]
 module = "shell"
-entry = ["shell/src/dbus/launcher_entry_watch.cpp", "shell/src/shell/live_activity/launcher_entries.h", "shell/src/shell/live_activity/live_activity.h"]
+entry = ["shell/src/dbus/launcher_entry_watch.cpp", "shell/src/models/launcher_entries.h", "shell/src/shell/live_activity.h"]
 test = "tests/e2e/icon_progress.sh"
 build = "shell"
 
@@ -540,7 +540,7 @@ build = "shell"
 name = "file jobs in the bar"
 keywords = ["file job", "copy progress", "live activity", "fileops", "name clash"]
 module = "shell"
-entry = ["shell/src/shell/desktop/desktop_file_ops.cpp", "shell/src/shell/live_activity/file_job_face.h"]
+entry = ["shell/src/dbus/desktop_file_ops.cpp", "shell/src/shell/live_activity/file_job_face.h"]
 test = "tests/e2e/bar_file_jobs.sh"
 build = "shell"
 
@@ -574,7 +574,7 @@ notes = "Each provider lists and runs its results' actions; an app's come from i
 name = "launcher: settings in the row"
 keywords = ["launcher settings", "change setting", "settings search", "quick setting"]
 module = "shell"
-entry = ["shell/src/launcher/settings_provider.cpp", "shell/src/shell/settings/quick_setting.h", "shell/src/shell/launcher/launcher_panel_control.cpp"]
+entry = ["shell/src/shell/settings/settings_provider.cpp", "shell/src/shell/settings/quick_setting.h", "shell/src/shell/launcher/launcher_panel_control.cpp"]
 test = "tests/e2e/launcher_settings.sh"
 build = "shell"
 notes = "quick_setting decides which rows change outside the window and what they write; Privacy and Security and Lock Screen never do. launcher_setting_rows_test drives the real sheet and config offscreen."
@@ -583,7 +583,7 @@ notes = "quick_setting decides which rows change outside the window and what the
 name = "timers"
 keywords = ["timer", "countdown", "alarm", "10 min", "egg timer"]
 module = "shell"
-entry = ["shell/src/countdown/countdown.h", "shell/src/countdown/countdown_service.cpp", "shell/src/launcher/timer_provider.cpp", "shell/src/shell/calendar_panel/timer_card.cpp", "shell/src/shell/calendar_panel/timer_panel.cpp", "shell/src/shell/bar/widgets/live_running_face.h"]
+entry = ["shell/src/countdown/countdown.h", "shell/src/countdown/countdown_service.cpp", "shell/src/launcher/timer_provider.cpp", "shell/src/shell/timer_card.cpp", "shell/src/shell/calendar_panel/timer_panel.cpp", "shell/src/shell/live_activity/live_running_face.h"]
 test = "tests/e2e/timer.sh"
 build = "shell"
 notes = "countdown.h has the rules without drawing or sound (countdown_test); the service saves, rings and notifies. core/timer_manager.h is the shell's own Timer, not this. In the bar all timers are one LiveActivity (Application::syncLiveActivity); tests/e2e/timer_pill.sh."
@@ -601,7 +601,7 @@ notes = "alarm.h has the rules without drawing, sound or clocks (alarm_test); th
 name = "launcher: commands"
 keywords = ["launcher commands", "volume 40", "typed value", "quick toggle", "wifi off", "snap left"]
 module = "shell"
-entry = ["shell/src/launcher/command_provider.cpp", "shell/src/launcher/panel_provider.cpp", "shell/src/shell/settings/shortcut_actions.h"]
+entry = ["shell/src/launcher/command_provider.cpp", "shell/src/launcher/panel_provider.cpp", "shell/src/compositors/shortcut_actions.h"]
 test = "tests/e2e/launcher_commands.sh"
 build = "shell"
 notes = "shortcut_actions holds the action list and names that Settings > Shortcuts also shows. The Control Center's switches come from PanelProvider."
@@ -705,7 +705,7 @@ build = "shell"
 name = "notification focus and do not disturb"
 keywords = ["focus", "do not disturb", "dnd", "focus mode", "quiet"]
 module = "shell"
-entry = ["shell/src/notification/focus.cpp", "shell/src/notification/notification_filter.cpp"]
+entry = ["shell/src/notification/focus.cpp", "shell/src/notification/notification_filter.cpp", "shell/src/app/modules/focus_module.cpp"]
 test = "tests/e2e/desktop_dnd.sh"
 build = "shell"
 
@@ -713,7 +713,7 @@ build = "shell"
 name = "lock screen"
 keywords = ["lock screen", "lockscreen", "lock", "login box", "password", "unlock"]
 module = "shell"
-entry = ["shell/src/shell/lockscreen/lock_screen.cpp", "shell/src/shell/lockscreen/lock_client.cpp", "shell/src/shell/lockscreen/lockscreen_login_box.cpp"]
+entry = ["shell/src/shell/lockscreen/lock_screen.cpp", "shell/src/shell/lockscreen/lock_client.cpp", "shell/src/widgets/lockscreen_login_box.cpp"]
 test = "tests/e2e/face_lock.sh"
 build = "shell"
 
@@ -843,7 +843,7 @@ name = "settings page: wifi"
 keywords = ["wifi", "wi-fi", "wireless", "settings wifi", "access point"]
 module = "shell"
 entry = ["shell/src/shell/settings/settings_content_wifi.cpp", "shell/src/shell/settings/settings_window_wifi.cpp"]
-test = ""
+test = "shell/tests/wifi_join_form_test.cpp"
 build = "shell"
 
 [[feature]]
@@ -875,7 +875,7 @@ name = "settings page: plugins"
 keywords = ["plugins page", "plugin settings", "plugin store", "mods"]
 module = "shell"
 entry = ["shell/src/shell/settings/settings_content_plugins.cpp", "shell/src/shell/settings/plugin_store_content.cpp"]
-test = ""
+test = "shell/tests/plugin_catalog_test.cpp"
 build = "shell"
 
 [[feature]]
@@ -982,7 +982,7 @@ build = "shell"
 name = "wallpaper"
 keywords = ["wallpaper", "background image", "desktop background", "shuffle", "slideshow", "time of day"]
 module = "shell"
-entry = ["shell/src/shell/wallpaper/wallpaper.cpp", "shell/src/shell/wallpaper/wallpaper_window.cpp", "shell/src/shell/wallpaper/wallpaper_shuffle_state.cpp", "shell/src/shell/wallpaper/wallpaper_day.cpp"]
+entry = ["shell/src/shell/wallpaper/wallpaper.cpp", "shell/src/shell/wallpaper/wallpaper_app_window.cpp", "shell/src/shell/wallpaper/wallpaper_shuffle_state.cpp", "shell/src/shell/wallpaper/wallpaper_day.cpp"]
 test = "tests/e2e/wallpaper_panel_v2.sh"
 build = "shell"
 
@@ -1030,8 +1030,8 @@ build = "shell"
 name = "system tray"
 keywords = ["tray", "system tray", "status icon", "statusnotifier", "tray menu"]
 module = "shell"
-entry = ["shell/src/shell/tray/tray_menu.cpp", "shell/src/shell/tray/tray_drawer_panel.cpp"]
-test = ""
+entry = ["shell/src/shell/tray/tray_menu.cpp", "shell/src/shell/bar/widgets/tray_drawer_panel.cpp"]
+test = "shell/tests/tray_registration_integration_test.cpp"
 build = "shell"
 
 [[feature]]
@@ -1039,7 +1039,7 @@ name = "screenshot"
 keywords = ["screenshot", "screen shot", "print screen", "capture region", "snip"]
 module = "shell"
 entry = ["shell/src/capture/screenshot_service.cpp", "shell/src/capture/screenshot_capture.cpp", "shell/src/capture/capture_overlay.cpp"]
-test = "tests/e2e/kwin_screenshot.py"
+test = "shell/tests/capture_session_test.cpp"
 build = "shell"
 
 [[feature]]
@@ -1055,7 +1055,7 @@ name = "window switcher"
 keywords = ["switcher", "alt tab", "window switcher", "switch windows"]
 module = "shell"
 entry = ["shell/src/shell/switcher/window_switcher.cpp", "shell/src/shell/switcher/window_switcher_carousel_style.cpp"]
-test = ""
+test = "shell/tests/window_switcher_mode_test.cpp"
 build = "shell"
 
 [[feature]]
@@ -1087,7 +1087,7 @@ name = "panel manager"
 keywords = ["panel", "panels", "panel manager", "popup panel", "attached panel"]
 module = "shell"
 entry = ["shell/src/shell/panel/panel_manager.cpp", "shell/src/shell/panel/panel.h", "shell/src/shell/panel/persistent_panel_host.cpp"]
-test = ""
+test = "shell/tests/panel_lifecycle_test.cpp"
 build = "shell"
 
 [[feature]]
@@ -1127,7 +1127,7 @@ name = "shell: Andromeda compositor backend"
 keywords = ["compositor backend", "andromeda backend", "compositor adapter", "wayland backend"]
 module = "shell"
 entry = ["shell/src/compositors/andromeda/andromeda_runtime.cpp", "shell/src/compositors/andromeda/andromeda_output_backend.cpp"]
-test = ""
+test = "shell/tests/andromeda_audio_provider_test.cpp"
 build = "shell"
 
 [[feature]]
@@ -1135,7 +1135,7 @@ name = "shell: D-Bus to compositor and system"
 keywords = ["dbus", "d-bus", "bus", "service", "shell service"]
 module = "shell"
 entry = ["shell/src/dbus/andromeda/shell_service.cpp", "shell/src/dbus/andromeda/lock_service.cpp"]
-test = ""
+test = "shell/tests/bus_caller_integration_test.cpp"
 build = "shell"
 
 [[feature]]
@@ -1143,7 +1143,7 @@ name = "shell: MPRIS media"
 keywords = ["mpris", "media", "now playing", "media controls", "player"]
 module = "shell"
 entry = ["shell/src/dbus/mpris/mpris_art.cpp", "shell/src/dbus/mpris/mpris_art.h"]
-test = "tests/e2e/mpris_test_player.py"
+test = "shell/tests/uri_test.cpp"
 build = "shell"
 
 [[feature]]
@@ -1151,7 +1151,7 @@ name = "andromeda-ui: widgets (controls)"
 keywords = ["widget", "widgets", "control", "button", "checkbox", "slider", "toolkit"]
 module = "shell"
 entry = ["andromeda-ui/src/ui/controls/button.cpp", "andromeda-ui/src/ui/controls/box.cpp", "andromeda-ui/src/ui/builders.cpp"]
-test = "andromeda-ui/tests"
+test = "shell/tests/input_dispatcher_test.cpp"
 build = "shell"
 notes = "andromeda-ui is a subproject of shell (shell/meson.build:146)."
 
@@ -1160,7 +1160,7 @@ name = "andromeda-ui: style and palette"
 keywords = ["style", "theme", "palette", "colors", "tokens", "ui style"]
 module = "shell"
 entry = ["andromeda-ui/src/ui/style.cpp", "andromeda-ui/src/ui/palette.cpp"]
-test = "andromeda-ui/tests"
+test = "shell/tests/shell_palette_test.cpp"
 build = "shell"
 
 [[feature]]
@@ -1176,7 +1176,7 @@ name = "andromeda-ui: render scene and context"
 keywords = ["render", "scene", "render context", "gl", "opengl", "render target", "text", "font"]
 module = "shell"
 entry = ["andromeda-ui/src/render/render_context.cpp", "andromeda-ui/src/render/scene", "andromeda-ui/src/render/render_target.cpp"]
-test = "andromeda-ui/tests"
+test = "shell/tests/input_dispatcher_test.cpp"
 build = "shell"
 
 [[feature]]
@@ -1184,7 +1184,7 @@ name = "andromeda-ui: animation and motion service"
 keywords = ["animation", "motion", "motion service", "animation manager", "tween"]
 module = "shell"
 entry = ["andromeda-ui/src/render/animation/animation_manager.cpp", "andromeda-ui/src/render/animation/motion_service.cpp"]
-test = "andromeda-ui/tests"
+test = "shell/tests/animation_manager_test.cpp"
 build = "shell"
 
 [[feature]]
@@ -1192,7 +1192,7 @@ name = "andromeda-ui: Wayland client (surfaces and seat)"
 keywords = ["wayland client", "surface", "layer surface", "seat", "wayland", "toplevel"]
 module = "shell"
 entry = ["andromeda-ui/src/wayland/wayland_connection.cpp", "andromeda-ui/src/wayland/layer_surface.cpp", "andromeda-ui/src/wayland/toplevel_surface.cpp"]
-test = "andromeda-ui/tests"
+test = "shell/tests/context_menu_popup_test.cpp"
 build = "shell"
 
 [[feature]]
@@ -1200,7 +1200,7 @@ name = "andromeda-ui: drag and drop"
 keywords = ["drag", "drop", "drag and drop", "dnd source", "drag icon"]
 module = "shell"
 entry = ["andromeda-ui/src/wayland/drag_and_drop.cpp", "andromeda-ui/src/ui/drag_drop_controller.cpp"]
-test = "andromeda-ui/tests"
+test = "tests/e2e/files_select_dnd.sh"
 build = "shell"
 
 [[feature]]
@@ -1216,7 +1216,7 @@ name = "andromeda-ui: tooltips, popups and dialogs"
 keywords = ["tooltip", "popup", "context menu", "dialog", "dialogs", "modal", "auth ui"]
 module = "shell"
 entry = ["andromeda-ui/src/ui/tooltip", "andromeda-ui/src/ui/controls/context_menu.cpp", "andromeda-ui/src/ui/popup_chrome.cpp"]
-test = "andromeda-ui/tests"
+test = "tests/e2e/bar_tooltip_resize.sh"
 build = "shell"
 notes = "Entries include a directory (ui/tooltip)."
 
@@ -1251,7 +1251,7 @@ name = "andromeda-services: Bluetooth client"
 keywords = ["bluez", "bluetooth client", "bluetooth agent"]
 module = "shell"
 entry = ["andromeda-services/src/dbus/bluetooth/bluetooth_service.cpp", "andromeda-services/src/dbus/bluetooth/bluetooth_agent.cpp"]
-test = ""
+test = "shell/tests/bluetooth_property_integration_test.cpp"
 build = "shell"
 
 [[feature]]
@@ -1259,7 +1259,7 @@ name = "andromeda-services: NetworkManager client"
 keywords = ["network client", "networkmanager client", "nm client", "wifi client"]
 module = "shell"
 entry = ["andromeda-services/src/dbus/network"]
-test = ""
+test = "shell/tests/network_manager_security_test.cpp"
 build = "shell"
 notes = "Entry is a directory."
 
@@ -1286,7 +1286,7 @@ name = "System1 daemon (session and bus)"
 keywords = ["system1", "system daemon", "org.andromeda.system1", "system bus", "daemon", "dbus daemon"]
 module = "system"
 entry = ["system/crates/andromeda-system/src/main.rs", "system/crates/andromeda-system/src/bus.rs", "system/crates/andromeda-system/src/manager.rs"]
-test = "system/tests"
+test = "system/crates/andromeda-system/src/manager.rs"
 build = "system"
 notes = "Shell and compositor reach system services only through System1."
 
@@ -1295,7 +1295,7 @@ name = "power: battery, thermal and profiles"
 keywords = ["power", "battery", "thermal", "temperature", "power profile", "charge"]
 module = "system"
 entry = ["system/crates/andromeda-system/src/power.rs", "system/crates/andromeda-system/src/battery.rs", "system/crates/andromeda-system/src/thermal.rs"]
-test = "system/tests"
+test = "system/crates/andromeda-system/src/power.rs"
 build = "system"
 
 [[feature]]
@@ -1328,7 +1328,7 @@ name = "network: NetworkManager control"
 keywords = ["networkmanager", "network manager", "nm", "network control", "networking"]
 module = "system"
 entry = ["system/crates/andromeda-system/src/nm_control.rs", "system/crates/andromeda-system/src/nm.rs", "system/crates/andromeda-system/src/network.rs"]
-test = "system/tests"
+test = "system/crates/andromeda-system/src/nm_control.rs"
 build = "system"
 
 [[feature]]
@@ -1336,7 +1336,7 @@ name = "wifi (system)"
 keywords = ["wifi", "wi-fi", "wireless", "access point", "ssid"]
 module = "system"
 entry = ["system/crates/andromeda-system/src/wifi.rs"]
-test = "system/tests"
+test = "system/crates/andromeda-system/src/wifi.rs"
 build = "system"
 
 [[feature]]
@@ -1344,7 +1344,7 @@ name = "holds and inhibitors"
 keywords = ["hold", "holds", "inhibit", "inhibitor", "sleep inhibit", "block sleep"]
 module = "system"
 entry = ["system/crates/andromeda-system/src/holds.rs"]
-test = "system/tests"
+test = "system/crates/andromeda-system/src/holds.rs"
 build = "system"
 
 [[feature]]
@@ -1352,7 +1352,7 @@ name = "health rules engine"
 keywords = ["health", "health rules", "rules", "rule engine", "system health", "problems", "policy"]
 module = "system"
 entry = ["system/crates/andromeda-system/src/rules.rs", "system/crates/andromeda-system/src/engine.rs", "system/crates/andromeda-system/src/policy.rs"]
-test = "system/tests"
+test = "system/crates/andromeda-system/src/rules.rs"
 build = "system"
 notes = "Design notes in docs/system-health.md."
 
@@ -1369,7 +1369,7 @@ notes = "Every release carries andromeda-symbols-TAG[-ubuntu|-debian]-x86_64.tar
 name = "plain start of the compositor after repeated crashes"
 keywords = ["plain start", "compositor crash", "crash loop", "start limit", "session ends", "without effects"]
 module = "compositor"
-entry = ["compositor/src/config/plain_start.cpp", "compositor/data/andromeda.service.in", "protocol/crash_times.h", "shell/src/app/application_ipc.cpp"]
+entry = ["compositor/src/config/plain_start.cpp", "compositor/data/andromeda.service.in", "protocol/crash_times.h", "shell/src/app/compositor_notices.cpp"]
 test = "tests/e2e/plain_start.sh"
 build = "compositor"
 notes = "Unit test: plain-start; harness check: session/restart_plain. The config-reload action ends it. Notes in compositor/docs/design/configuration-reload.md."
@@ -1423,7 +1423,7 @@ name = "sleep and wake"
 keywords = ["sleep", "suspend", "resume", "wake", "stuck wake", "sleep report", "secondary card"]
 module = "system"
 entry = ["system/crates/andromeda-system/src/sleep.rs", "system/crates/andromeda-system/src/sleep_stall.rs", "system/crates/andromeda-system/src/sleep_report.rs", "compositor/src/server/sleep_watch.h", "compositor/src/server/backend_manager.h"]
-test = "system/tests/sleep_report_bus.sh"
+test = "system/crates/andromeda-system/src/sleep.rs"
 build = "system"
 notes = "A wake that a driver holds up: System1 gives the session back after 3 s; the compositor has closed every card but the primary one before the sleep."
 
@@ -1432,7 +1432,7 @@ name = "memory and processes (system)"
 keywords = ["memory", "ram", "oom", "process", "procs", "swap"]
 module = "system"
 entry = ["system/crates/andromeda-system/src/memory.rs", "system/crates/andromeda-system/src/procs.rs"]
-test = "system/tests"
+test = "system/crates/andromeda-system/src/memory.rs"
 build = "system"
 
 [[feature]]
@@ -1449,7 +1449,7 @@ name = "storage and drives (system)"
 keywords = ["storage", "disk", "drive", "udisks", "mount", "unmount", "partition"]
 module = "system"
 entry = ["system/crates/andromeda-system/src/storage.rs", "system/crates/andromeda-system/src/drives.rs"]
-test = "system/tests"
+test = "system/crates/andromeda-system/src/storage.rs"
 build = "system"
 
 [[feature]]
@@ -1457,7 +1457,7 @@ name = "polkit (system)"
 keywords = ["polkit", "authorization", "policy kit", "polkit rules", "action policy"]
 module = "system"
 entry = ["system/crates/andromeda-system/src/polkit.rs", "system/data/org.andromeda.system.policy"]
-test = "system/tests"
+test = "system/crates/andromeda-system/src/polkit.rs"
 build = "system"
 
 [[feature]]
@@ -1465,7 +1465,7 @@ name = "FileOps1 daemon (file operations)"
 keywords = ["fileops", "file ops", "fileops1", "copy", "move", "file operations"]
 module = "system"
 entry = ["system/crates/andromeda-fileops/src/main.rs", "system/crates/andromeda-fileops/src/ops.rs", "system/crates/andromeda-fileops/src/jobs.rs"]
-test = "system/tests"
+test = "system/crates/andromeda-fileops/src/ops.rs"
 build = "system"
 
 [[feature]]
@@ -1505,7 +1505,7 @@ name = "Update1: apt, pacman, flatpak, snap backends"
 keywords = ["apt", "pacman", "flatpak", "snap", "package manager", "packages"]
 module = "system"
 entry = ["system/crates/andromeda-update/src/apt.rs", "system/crates/andromeda-update/src/pacman.rs", "system/crates/andromeda-update/src/flatpak.rs", "system/crates/andromeda-update/src/snap.rs"]
-test = "system/tests"
+test = "system/crates/andromeda-update/src/apt.rs"
 build = "system"
 
 [[feature]]
@@ -1513,7 +1513,7 @@ name = "Store1 daemon (app store: catalogue, install, remove)"
 keywords = ["store", "store1", "app store", "flathub", "install app", "remove app", "uninstall", "catalogue"]
 module = "system"
 entry = ["system/crates/andromeda-store/src/service.rs", "system/crates/andromeda-store/src/flatpak.rs", "system/crates/andromeda-store/src/catalogue.rs", "system/crates/andromeda-store/src/web.rs"]
-test = "system/tests/store_bus.py"
+test = "system/crates/andromeda-store/src/catalogue.rs"
 build = "system"
 notes = "Apps from other places: packages.rs (apt and pacman, through UpdateHelper1.Apps) and snap.rs (snapd). Which package is which app is in the andromeda-packages crate, which the helper reads too, so it takes an app's id and never a package's name. Apps tried for a day: trials.rs, woken every hour by andromeda-store-trials.timer while there is one."
 
@@ -1531,7 +1531,7 @@ name = "UpdateHelper1.Apps (installs and removes one app of the distribution)"
 keywords = ["store helper", "install package", "remove package", "apt install", "pacman install", "store policy", "polkit store"]
 module = "system"
 entry = ["system/crates/andromeda-update-helper/src/apps.rs", "system/crates/andromeda-packages/src/lib.rs", "system/data/org.andromeda.store.policy"]
-test = "system/tests/apps_bus.py"
+test = "system/crates/andromeda-packages/src"
 build = "system"
 
 [[feature]]
@@ -1539,7 +1539,7 @@ name = "UpdateHelper1 (privileged update helper)"
 keywords = ["update helper", "updatehelper", "updatehelper1", "transaction", "snapshot", "rollback"]
 module = "system"
 entry = ["system/crates/andromeda-update-helper/src/helper.rs", "system/crates/andromeda-update-helper/src/transaction.rs", "system/crates/andromeda-update-helper/src/snapshot.rs"]
-test = "system/tests"
+test = "system/crates/andromeda-update-helper/src/helper.rs"
 build = "system"
 
 [[feature]]
@@ -1547,7 +1547,7 @@ name = "update migrations"
 keywords = ["migration", "migrations", "migrate", "upgrade migration", "migrations hook"]
 module = "system"
 entry = ["system/crates/andromeda-update-helper/src/migrations.rs", "system/data/andromeda-migrations.hook"]
-test = ""
+test = "system/crates/andromeda-update-helper/src/migrations.rs"
 build = "system"
 
 # ---------- link ----------
@@ -1557,7 +1557,7 @@ name = "Link daemon (desktop side)"
 keywords = ["link", "link daemon", "phone link", "companion", "android link"]
 module = "link"
 entry = ["link/crates/link-daemon/src/main.rs", "link/crates/link-daemon/src/hub.rs", "link/crates/link-daemon/src/listener.rs"]
-test = "link/tests"
+test = "link/crates/link-daemon/tests/socket.rs"
 build = "link"
 
 [[feature]]
@@ -1565,7 +1565,7 @@ name = "Link protocol and messages"
 keywords = ["link protocol", "messages", "wire", "cddl", "protocol"]
 module = "link"
 entry = ["link/api/messages.cddl", "link/crates/link-proto/src", "link/api/org.andromeda.Link1.xml"]
-test = "link/tests"
+test = "link/crates/link-proto/src"
 build = "link"
 
 [[feature]]
@@ -1697,7 +1697,7 @@ notes = "Others logged in: Sleep first, and an administrator's password before a
 name = "switch user: coming back (Away 42 min)"
 keywords = ["switch user", "came back", "away", "welcome back", "resume playing"]
 module = "shell"
-entry = ["shell/src/shell/live_activity/came_back.h", "shell/src/app/application_services.cpp"]
+entry = ["shell/src/shell/live_activity/came_back.h", "shell/src/app/modules/away_module.cpp"]
 test = "tests/e2e/switch_user_return.sh"
 build = "shell"
 
@@ -1705,7 +1705,7 @@ build = "shell"
 name = "switch user: a timer of somebody in the background"
 keywords = ["switch user", "timer", "alarm", "ring", "background timer"]
 module = "shell"
-entry = ["system/crates/andromeda-system/src/people.rs", "shell/src/app/application_services.cpp"]
+entry = ["system/crates/andromeda-system/src/people.rs", "shell/src/app/modules/away_module.cpp"]
 test = "tests/e2e/switch_user_ring.sh"
 build = "shell"
 
@@ -1722,7 +1722,7 @@ name = "switch user: lock first, then switch (System1 People)"
 keywords = ["switch user", "people", "leaving", "fast user switching", "lock on switch"]
 module = "system"
 entry = ["system/crates/andromeda-system/src/people.rs", "shell/src/app/lock_app.cpp"]
-test = "system/tests/people_bus.sh"
+test = "system/crates/andromeda-system/src/people.rs"
 build = "system"
 
 [[feature]]
@@ -1896,6 +1896,15 @@ build = "calculator"
 notes = "Entry is a directory. Own meson tree (apps/calculator/meson.build). The engine is andromeda-services/src/calculator; the shell serves it over org.andromeda.Shell1 (shell/src/calculator, shell/src/launcher/math_provider.cpp)."
 
 [[feature]]
+name = "apps: Wallpaper"
+keywords = ["wallpaper picker", "wallpaper app", "choose wallpaper", "favourite wallpapers", "wallpaper colour"]
+module = "shell"
+entry = ["apps/wallpaper/src", "apps/wallpaper/meson.build", "shell/src/dbus/andromeda/wallpaper_bus_service.cpp"]
+test = "apps/wallpaper/tests"
+build = "wallpaper"
+notes = "Entry is a directory. Own meson tree (apps/wallpaper/meson.build). The shell owns the settings and serves org.andromeda.Wallpaper1 (andromeda-services/src/dbus/shell1/wallpaper_wire.h)."
+
+[[feature]]
 name = "apps: Time"
 keywords = ["time app", "world clocks", "time zone", "waking hours", "today", "agenda", "quick event", "meeting time", "week view", "month view", "event form", "alarms page", "timers page", "stopwatch"]
 module = "shell"
@@ -1945,7 +1954,7 @@ name = "apps: Link"
 keywords = ["link app", "phone app", "phone card", "mirror", "pairing", "messages", "calls", "photos"]
 module = "link"
 entry = ["link/window/src", "link/window/meson.build"]
-test = "link/target/window/window/link_model_test"
+test = "tests/e2e/link_app.sh"
 build = "link"
 notes = "Link1 D-Bus client on the static libdesk (binary andromeda-link-app), in the link repo: cd link && just window; fake daemon link/window/tests/fake_link1.py. Link's v* tag releases it (andromeda-link-window)."
 
@@ -1963,49 +1972,49 @@ notes = "Own meson tree. libghostty-vt: system package or tools/build-libghostty
 [[feature]]
 name = "portal: ScreenCast and Screenshot"
 keywords = ["portal", "xdg portal", "screencast portal", "screenshot portal", "screen share"]
-module = "shell"
+module = "portal"
 entry = ["portal/src/dbus/screencast.cpp", "portal/src/dbus/screenshot.cpp"]
-test = "portal/tests/shell_cast.sh"
-build = "shell"
-notes = "Not a just build module: build with cd portal && just build (justfile:10)."
+test = "portal/tests/capture_transform.cpp"
+build = "portal"
+notes = "Build: just build portal."
 
 [[feature]]
 name = "portal: screen-share picker"
 keywords = ["share picker", "screencast picker", "portal picker", "thumbnails"]
 module = "portal"
 entry = ["portal/src/share_picker/main.cpp", "portal/src/share_picker/thumbnails.cpp"]
-test = "portal/tests/screencast_transform.sh"
+test = "portal/tests/live_state.cpp"
 build = "portal"
 notes = "Build: just build portal. Fake-chooser tests set [screencast] chooser_cmd."
 
 [[feature]]
 name = "portal: PipeWire capture"
 keywords = ["pipewire portal", "pipewire", "stream capture", "portal stream"]
-module = "shell"
+module = "portal"
 entry = ["portal/src/pipewire/pipewire.cpp", "portal/src/wayland/wayland.cpp"]
-test = ""
-build = "shell"
-notes = "Not a just build module: build with cd portal && just build (justfile:10)."
+test = "portal/tests/pipewire_buffer_params.cpp"
+build = "portal"
+notes = "Build: just build portal."
 
 # ---------- indexer ----------
 
 [[feature]]
 name = "indexer: query server"
 keywords = ["index", "indexer", "search index", "query server", "search daemon"]
-module = "shell"
+module = "indexer"
 entry = ["indexer/src/main.cpp", "indexer/src/query_server.cpp"]
 test = "indexer/tests"
-build = "shell"
-notes = "Not a just build module: indexer has its own meson.build."
+build = "indexer"
+notes = "Build: just build indexer."
 
 [[feature]]
 name = "indexer: crawler and database"
 keywords = ["crawler", "crawl", "skip rules", "index db", "sqlite", "index scan"]
-module = "shell"
+module = "indexer"
 entry = ["indexer/src/crawler.cpp", "indexer/src/skip_rules.cpp", "indexer/src/index_db.cpp"]
 test = "indexer/tests"
-build = "shell"
-notes = "Not a just build module: indexer has its own meson.build."
+build = "indexer"
+notes = "Build: just build indexer."
 
 # ---------- packaging ----------
 
@@ -2033,7 +2042,7 @@ notes = "Not a just build module. Ubuntu build: tools/ubuntu-deb.sh."
 name = "tests/e2e: harness and helpers"
 keywords = ["e2e", "end to end", "test harness", "e2e lib", "lib.sh", "test helpers"]
 module = "shell"
-entry = ["tests/e2e/lib.sh", "tests/e2e/helpers", "link/tests/e2e/link_phone_lib.sh"]
+entry = ["tests/e2e/lib.sh", "tests/e2e/helpers.txt", "link/tests/e2e/link_phone_lib.sh"]
 test = "tests/e2e"
 build = "shell"
 notes = "E2E runs: just e2e-one <name>. Logs in /tmp/andromeda-e2e/."
@@ -2063,3 +2072,341 @@ entry = ["protocol/ipc_channel.h", "protocol/ipc_channel.cpp"]
 test = "compositor/tests/unit/ipc_channel.cpp"
 build = "compositor"
 notes = "One owner for every local socket server and client: acceptPeer, LineReader, readAll, ClientSlots, writeAll, request."
+
+# ---------- previously unmapped feature folders ----------
+
+[[feature]]
+name = "compositor: shader effects and GLSL shaders"
+keywords = ["shader", "shaders", "glsl", "effect shader", "effects", "custom shader"]
+module = "compositor"
+entry = ["compositor/andromedafx/render/fx_renderer/shaders", "compositor/andromedafx/render/fx_renderer/shaders.c", "compositor/andromedafx/render/fx_renderer/effect_shader.c"]
+test = "compositor/tests/unit/shader_source.cpp"
+build = "compositor"
+
+[[feature]]
+name = "compositor: translations (i18n)"
+keywords = ["i18n", "translation", "translations", "locale", "language", "strings"]
+module = "compositor"
+entry = ["compositor/src/i18n/strings.cpp", "compositor/src/i18n/strings.h"]
+test = ""
+build = "compositor"
+
+[[feature]]
+name = "compositor: IPC command providers"
+keywords = ["provider", "ipc provider", "handlers", "compositor provider"]
+module = "compositor"
+entry = ["compositor/src/provider/provider.cpp", "compositor/src/provider/handlers.cpp", "compositor/src/provider/provider.h"]
+test = ""
+build = "compositor"
+
+[[feature]]
+name = "andromeda-app-kit: appd (app launcher zygote)"
+keywords = ["appd", "zygote", "app launch", "fork", "preload", "cold start", "startup"]
+module = "andromeda-app-kit"
+entry = ["andromeda-app-kit/src/appd/appd_main.cpp"]
+test = ""
+build = "andromeda-app-kit"
+
+[[feature]]
+name = "andromeda-app-kit: file ops client and tags"
+keywords = ["file ops client", "fileops client", "tag colors", "file tags"]
+module = "andromeda-app-kit"
+entry = ["andromeda-app-kit/src/files/file_ops_client.cpp", "andromeda-app-kit/src/files/file_ops_client.h", "andromeda-app-kit/src/files/tag_colors.h"]
+test = ""
+build = "andromeda-app-kit"
+
+[[feature]]
+name = "andromeda-app-kit: share menu and Link share"
+keywords = ["share", "share menu", "link share", "send to phone"]
+module = "andromeda-app-kit"
+entry = ["andromeda-app-kit/src/share/share_menu.cpp", "andromeda-app-kit/src/share/link_share.cpp"]
+test = ""
+build = "andromeda-app-kit"
+
+[[feature]]
+name = "andromeda-services: calculator engine"
+keywords = ["calculator engine", "calc", "math", "calculation", "calculation worker"]
+module = "shell"
+entry = ["andromeda-services/src/calculator/calc_engine.cpp", "andromeda-services/src/calculator/calculation_worker.cpp", "shell/src/calculator/calculator_service.cpp"]
+test = "shell/tests/calculation_worker_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "andromeda-services: printing (CUPS)"
+keywords = ["printer", "printers", "printing", "cups", "print settings"]
+module = "shell"
+entry = ["andromeda-services/src/printing/cups_printers.cpp", "andromeda-services/src/printing/print_settings.cpp"]
+test = ""
+build = "shell"
+
+[[feature]]
+name = "andromeda-ui: i18n and language tags"
+keywords = ["i18n", "translation", "language tag", "locale", "translations"]
+module = "shell"
+entry = ["andromeda-ui/src/i18n/i18n_service.cpp", "andromeda-ui/src/i18n/language_tag.cpp"]
+test = "shell/tests/i18n_language_tag_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "andromeda-ui: bounded LRU cache and helpers"
+keywords = ["cache", "bounded cache", "lru", "fuzzy match", "util"]
+module = "shell"
+entry = ["andromeda-ui/src/util/bounded_cache.h", "andromeda-ui/src/util/fuzzy_match.cpp"]
+test = "shell/tests/bounded_cache_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "andromeda-ui: system icons and dconf"
+keywords = ["icon", "icon theme", "icon resolver", "dconf", "cache"]
+module = "shell"
+entry = ["andromeda-ui/src/system/icon_resolver.cpp", "andromeda-ui/src/system/dconf_read.cpp", "andromeda-ui/src/system/icon_theme_poll_source.cpp"]
+test = "shell/tests/icon_resolver_cache_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "andromeda-ui: time formatting and locale"
+keywords = ["time format", "time locale", "clock format", "24 hour", "12 hour", "i18n"]
+module = "shell"
+entry = ["andromeda-ui/src/time/time_format.cpp", "andromeda-ui/src/time/time_locale.cpp", "shell/src/time/time_service.cpp"]
+test = "shell/tests/time_locale_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "shell: idle manager and grace overlay"
+keywords = ["idle", "idle manager", "idle dim", "screen off", "sleep timer", "inhibit idle"]
+module = "shell"
+entry = ["shell/src/idle/idle_manager.cpp", "shell/src/idle/idle_inhibitor.cpp", "shell/src/idle/idle_grace_overlay.cpp"]
+test = "shell/tests/idle_manager_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "shell: askpass helper (SUDO_ASKPASS)"
+keywords = ["askpass", "sudo", "sudo askpass", "password prompt"]
+module = "shell"
+entry = ["shell/src/askpass/askpass_main.cpp"]
+test = ""
+build = "shell"
+
+[[feature]]
+name = "shell: authentication (PAM, face, fingerprint)"
+keywords = ["auth", "biometric", "face unlock", "fingerprint", "pam", "authentication"]
+module = "shell"
+entry = ["shell/src/auth/biometric_enrollment.cpp", "shell/src/auth/face_authenticator.cpp", "shell/src/auth/face_auth_machine.h"]
+test = "shell/tests/face_auth_machine_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "shell: CLI parsing and completions"
+keywords = ["cli", "shell cli", "completions", "help", "flags", "arguments"]
+module = "shell"
+entry = ["shell/src/cli/parse.cpp", "shell/src/cli/help.cpp", "shell/src/cli/completions.cpp"]
+test = "shell/tests/cli_parse_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "shell: debug service (D-Bus)"
+keywords = ["debug", "debug service", "dev.andromeda.Debug"]
+module = "shell"
+entry = ["shell/src/debug/debug_service.cpp", "shell/src/debug/debug_service.h"]
+test = ""
+build = "shell"
+
+[[feature]]
+name = "shell: user hooks (battery and events)"
+keywords = ["hook", "hooks", "battery hook", "event hook", "user script"]
+module = "shell"
+entry = ["shell/src/hooks/hook_manager.cpp", "shell/src/hooks/battery_hook_state.cpp"]
+test = "shell/tests/hook_manager_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "shell: service modules (start order, reload, stop)"
+keywords = ["service module", "service host", "module", "startup", "start order"]
+module = "shell"
+entry = ["shell/src/app/service_host.h", "shell/src/app/modules", "shell/src/app/application_services.cpp"]
+test = "shell/tests/service_host_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "shell: settings owned by their feature"
+keywords = ["feature settings", "settings owner", "feature list", "stored state", "config schema", "setting"]
+module = "shell"
+entry = ["shell/src/config/feature_settings.h", "shell/src/config/stored_state.h", "shell/src/app/feature_list.cpp", "shell/src/config/config_service.cpp"]
+test = "shell/tests/config_wallpaper_batch_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "brightness, schedule and ambient light"
+keywords = ["brightness", "backlight", "ambient light", "brightness schedule", "idle dim"]
+module = "shell"
+entry = ["shell/src/app/modules/brightness_module.cpp", "shell/src/system/brightness_service.cpp", "shell/src/system/brightness_schedule.cpp"]
+test = "shell/tests/brightness_service_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "night light"
+keywords = ["night light", "gamma", "warm", "colour temperature", "day night"]
+module = "shell"
+entry = ["shell/src/app/modules/night_light_module.cpp", "shell/src/system/gamma_service.cpp", "shell/src/system/day_night_schedule.cpp"]
+test = ""
+build = "shell"
+
+[[feature]]
+name = "screen time"
+keywords = ["screen time", "usage", "app time"]
+module = "shell"
+entry = ["shell/src/app/modules/screen_time_module.cpp", "shell/src/system/screen_time_service.cpp"]
+test = ""
+build = "shell"
+
+[[feature]]
+name = "checks: runtime counts and growth"
+keywords = ["counts", "growth", "wake-ups", "draw calls", "frames per scene", "memory per panel"]
+module = "shell"
+entry = ["tests/counts.sh", "tests/counts-limits.tsv", "tests/growth.sh", "shell/src/app/growth_features.cpp"]
+test = "tests/counts.sh"
+build = "shell"
+
+[[feature]]
+name = "shell: HTTP client and URL helpers"
+keywords = ["http", "uri", "url", "url open", "net", "network request"]
+module = "shell"
+entry = ["shell/src/net/http_client.cpp", "shell/src/net/uri.cpp", "shell/src/net/url_open.cpp"]
+test = "shell/tests/uri_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "shell: notes D-Bus service"
+keywords = ["notes service", "notes dbus", "notes"]
+module = "shell"
+entry = ["shell/src/notes/notes_service.cpp", "shell/src/notes/notes_service.h"]
+test = "shell/tests/notes_service_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "shell: picture text (copy text from screen)"
+keywords = ["picture text", "copy text", "ocr", "screen text", "extract text"]
+module = "shell"
+entry = ["shell/src/shell/live_activity/copy_text.cpp", "shell/src/picture_text/picture_text_models.h"]
+test = ""
+build = "shell"
+
+[[feature]]
+name = "shell: secret store and encrypted files"
+keywords = ["secret", "keyring", "encrypted store", "security", "secrets"]
+module = "shell"
+entry = ["shell/src/security/encrypted_file_store.cpp", "shell/src/security/secret_collection_probe.cpp", "shell/src/security/secret_service_state.cpp"]
+test = "shell/tests/secret_store_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "shell: desktop layout switching"
+keywords = ["desktop layout", "layout preset", "panel layout", "dock layout"]
+module = "shell"
+entry = ["shell/src/shell/desktop_layout/desktop_layout.cpp", "shell/src/shell/desktop_layout/desktop_layout.h"]
+test = "shell/tests/desktop_layout_switch_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "shell: hover click (dwell clicking)"
+keywords = ["hover click", "dwell click", "auto click", "accessibility"]
+module = "shell"
+entry = ["shell/src/shell/hover_click/hover_click_panel.cpp", "shell/src/shell/hover_click/hover_click_panel.h"]
+test = "compositor/tests/harness/checks/input/hover_click.sh"
+build = "compositor"
+
+[[feature]]
+name = "shell: notification center panel"
+keywords = ["notification center", "notifications panel", "notification history"]
+module = "shell"
+entry = ["shell/src/shell/notification_center/notification_center_panel.cpp", "shell/src/shell/notification_center/notification_center_model.cpp"]
+test = "shell/tests/notification_center_model_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "shell: plugin layer surfaces"
+keywords = ["plugin layer", "layer-shell", "plugin surface", "plugin overlay"]
+module = "shell"
+entry = ["shell/src/shell/plugin_layer/plugin_layer.cpp", "shell/src/shell/plugin_layer/plugin_layer_host.cpp"]
+test = ""
+build = "shell"
+
+[[feature]]
+name = "shell: shelf (dropped files holder)"
+keywords = ["shelf", "drop shelf", "held files", "file shelf"]
+module = "shell"
+entry = ["shell/src/shelf/held_files.cpp", "shell/src/shell/shelf/file_card.cpp", "shell/src/shelf/listing.cpp"]
+test = "shell/tests/shelf_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "shell: theme and palettes"
+keywords = ["theme", "palette", "accent color", "dark mode", "light mode", "colors"]
+module = "shell"
+entry = ["shell/src/theme/shell_palette.cpp", "shell/src/theme/builtin_palettes.cpp", "shell/src/theme/accent_pick.cpp"]
+test = "shell/tests/shell_palette_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "andromeda-preview: file previews and thumbnails"
+keywords = ["preview", "quick look", "thumbnail", "thumbnailer", "file preview"]
+module = "andromeda-preview"
+entry = ["andromeda-preview/src"]
+test = "tests/e2e/preview_show.sh"
+build = "andromeda-preview"
+
+[[feature]]
+name = "system: agentd broker"
+keywords = ["agentd", "agent broker", "agent"]
+module = "system"
+entry = ["system/crates/andromeda-agentd/src"]
+test = "system/crates/andromeda-agentd/tests/broker.rs"
+build = "system"
+
+[[feature]]
+name = "system: app-updater (macOS self-update)"
+keywords = ["app updater", "macos update", "self update", "bundle swap"]
+module = "system"
+entry = ["system/crates/andromeda-app-updater/src"]
+test = "system/crates/andromeda-app-updater/src/manifest.rs"
+build = "system"
+
+[[feature]]
+name = "system: depth (wallpaper foreground mask)"
+keywords = ["depth", "wallpaper depth", "depth mask", "foreground mask"]
+module = "system"
+entry = ["system/crates/andromeda-depth/src"]
+test = "system/crates/andromeda-depth/src"
+build = "system"
+
+[[feature]]
+name = "system: sound and DSP tuning"
+keywords = ["sound tuning", "dsp", "eq", "dolby", "dts", "speaker tuning"]
+module = "system"
+entry = ["system/crates/andromeda-sound/src", "system/crates/andromeda-dsp/src"]
+test = "system/crates/andromeda-sound/src/chain.rs"
+build = "system"
+
+[[feature]]
+name = "system: inspect helper (QR, camera, certificates)"
+keywords = ["inspect", "qr", "qr code", "certificate", "cert parser"]
+module = "system"
+entry = ["system/crates/andromeda-inspect/src"]
+test = "system/crates/andromeda-inspect/tests/cli.rs"
+build = "system"
+
+[[feature]]
+name = "system: sandbox (Landlock and seccomp)"
+keywords = ["sandbox", "landlock", "seccomp", "confinement"]
+module = "system"
+entry = ["system/crates/andromeda-sandbox/src"]
+test = "system/crates/andromeda-sandbox/tests/extract.rs"
+build = "system"
+
+[[feature]]
+name = "system: startup report"
+keywords = ["startup", "boot time", "startup report", "boot"]
+module = "system"
+entry = ["system/crates/andromeda-system/src/startup.rs"]
+test = "system/crates/andromeda-system/src/startup.rs"
+build = "system"

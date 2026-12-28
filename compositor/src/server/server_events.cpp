@@ -4,7 +4,7 @@
 #include "config/store.h"
 #include "core/json_text.h"
 #include "core/log.h"
-#include "core/main_loop_worker.h"
+#include "util/main_loop_worker.h"
 #include "desktop-unstable-v1-protocol.h"
 #include "input/assist_keyboard.h"
 #include "input/assist_pointer.h"
@@ -31,6 +31,7 @@
 #include "output/lid_hold.h"
 #include "output/magnifier.h"
 #include "output/output.h"
+#include "output/output_configurator.h"
 #include "overview/overview.h"
 #include "protocols/xdg_dirs.h"
 #include "qos/controller.h"
@@ -86,6 +87,58 @@ namespace andromeda {
     using server_events::applyPointerConfig;
   } // namespace
 
+  void Server::endLayoutInteractions() {
+    m_cursor->cancelLayoutInteraction();
+    m_gestures->cancelForLayoutChange();
+    for (const auto& output : m_outputs) {
+      if (WorkspaceGroup* group = output->workspaceGroup()) {
+        group->slideFinish();
+      }
+    }
+  }
+
+  void Server::applyOutputConfig() {
+    endLayoutInteractions();
+    // A successful output-policy reload is the explicit boundary for
+    // temporary output-management choices, including overrides retained for
+    // a currently disconnected monitor.
+    m_outputEnableOverrides.clear();
+    applyConfiguredMirrors();
+    {
+      // Clients hear of the new state once, when every output has it.
+      const auto publicationHold = m_outputConfigurator->holdPublication();
+      // Built-in panels go last: the lid hold decides them from the other displays' new state.
+      for (const bool builtIn : {false, true}) {
+        for (const auto& output : m_outputs) {
+          if (builtInPanelName(output->wlr()->name) == builtIn) {
+            (void)output->applyOutputState();
+          }
+        }
+      }
+    }
+    for (const auto& output : m_outputs) {
+      if (output->desktopEnabled()) {
+        continue;
+      }
+      Output* fallback = nullptr;
+      for (const auto& candidate : m_outputs) {
+        if (candidate.get() != output.get() && candidate->desktopEnabled() && candidate->wlr()->enabled) {
+          fallback = candidate.get();
+          break;
+        }
+      }
+      reassignOutputViews(output.get(), fallback);
+    }
+    scheduleDisplacedViewRestore();
+    updateOutputManagerConfig();
+    // A disabled output must not keep keyboard focus: pull it onto a live one.
+    refocus();
+    // Scale may have changed; every surface must hear about it or scale-aware
+    // clients keep mapping input with the stale scale.
+    refreshSurfaceScales();
+    scheduleLidHoldReconcile();
+  }
+
   void Server::applyConfig(const ConfigEffects& effects) {
     if (!effects.any()) {
       return;
@@ -94,13 +147,7 @@ namespace andromeda {
     // Settle every interaction whose meaning depends on the workspace axis or the
     // layout objects about to be replaced, while those still exist.
     if (effects.workspaceLayout || effects.workspaceInventory || effects.outputState) {
-      m_cursor->cancelLayoutInteraction();
-      m_gestures->cancelForLayoutChange();
-      for (const auto& output : m_outputs) {
-        if (WorkspaceGroup* group = output->workspaceGroup()) {
-          group->slideFinish();
-        }
-      }
+      endLayoutInteractions();
     }
     if (effects.effects) {
       reconcileEffectSelections();
@@ -146,42 +193,7 @@ namespace andromeda {
       }
     }
     if (effects.outputState) {
-      // A successful output-policy reload is the explicit boundary for
-      // temporary output-management choices, including overrides retained for
-      // a currently disconnected monitor.
-      m_outputEnableOverrides.clear();
-      applyConfiguredMirrors();
-      // An output-management apply may hold the suppression across its restore steps: the reload must not end it.
-      const bool applyDeferred = std::exchange(m_deferOutputManagerConfig, true);
-      // Built-in panels go last: the lid hold decides them from the other displays' new state.
-      for (const bool builtIn : {false, true}) {
-        for (const auto& output : m_outputs) {
-          if (builtInPanelName(output->wlr()->name) == builtIn) {
-            (void)output->applyOutputState();
-          }
-        }
-      }
-      m_deferOutputManagerConfig = applyDeferred;
-      for (const auto& output : m_outputs) {
-        if (output->desktopEnabled()) {
-          continue;
-        }
-        Output* fallback = nullptr;
-        for (const auto& candidate : m_outputs) {
-          if (candidate.get() != output.get() && candidate->desktopEnabled() && candidate->wlr()->enabled) {
-            fallback = candidate.get();
-            break;
-          }
-        }
-        reassignOutputViews(output.get(), fallback);
-      }
-      scheduleDisplacedViewRestore();
-      updateOutputManagerConfig();
-      // A disabled output must not keep keyboard focus: pull it onto a live one.
-      refocus();
-      // Scale may have changed; every surface must hear about it or scale-aware
-      // clients keep mapping input with the stale scale.
-      refreshSurfaceScales();
+      m_outputConfigurator->applyConfig();
     }
     // A changed lid_close, enable or auto_rotate policy takes effect now, not at the next lid or sensor event.
     if (effects.outputState || effects.lidHold || effects.autoRotate) {

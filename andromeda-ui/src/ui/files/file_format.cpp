@@ -4,6 +4,7 @@
 
 #include "core/files/file_info.h"
 #include "i18n/i18n.h"
+#include "util/bounded_cache.h"
 
 #include <array>
 #include <cctype>
@@ -11,7 +12,6 @@
 #include <format>
 #include <gio/gio.h>
 #include <string_view>
-#include <unordered_map>
 
 std::string formatFileSize(std::uint64_t bytes) {
   static constexpr std::array<const char*, 5> kUnits{"bytes", "KB", "MB", "GB", "TB"};
@@ -48,9 +48,12 @@ std::string fileKindLabel(const FileInfo& info) {
     return i18n::tr("ui.dialogs.file.entry.folder");
   }
   // g_content_type_get_description reads shared-mime-info; cache per type, it is called per bound row.
-  static std::unordered_map<std::string, std::string> cache;
-  if (auto it = cache.find(info.contentType); it != cache.end()) {
-    return it->second;
+  static BoundedCache<std::string, std::string> cache{
+      "files.kind-labels", {.entries = 256, .bytes = 32 * 1024},
+      [](const std::string& label) { return sizeof label + label.size(); }
+  };
+  if (const std::string* label = cache.find(info.contentType)) {
+    return *label;
   }
   gchar* desc = g_content_type_get_description(info.contentType.c_str());
   std::string out = desc != nullptr ? desc : info.contentType;
@@ -58,7 +61,7 @@ std::string fileKindLabel(const FileInfo& info) {
   if (!out.empty()) {
     out[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(out[0])));
   }
-  cache.emplace(info.contentType, out);
+  cache.put(info.contentType, out);
   return out;
 }
 

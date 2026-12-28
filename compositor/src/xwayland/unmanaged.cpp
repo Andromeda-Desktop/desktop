@@ -1,5 +1,6 @@
 #include "xwayland/unmanaged.h"
 
+#include "core/animation_loop.h"
 #include "input/cursor.h"
 #include "input/seat.h"
 #include "output/output.h"
@@ -89,14 +90,14 @@ namespace andromeda {
     wl_signal_add(&xsurface->surface->events.commit, &m_commit);
     m_shapeChanged.notify = onShapeChanged;
     wl_signal_add(server.xwayland()->shapeChanged(), &m_shapeChanged);
-    m_server.registerAnimatable(this);
+    m_server.animationLoop().add(*this);
     if (xsurface->surface->mapped) {
       handleMap();
     }
   }
 
   XwaylandUnmanaged::~XwaylandUnmanaged() {
-    m_server.unregisterAnimatable(this);
+    m_server.animationLoop().remove(*this);
     wl_list_remove(&m_map.link);
     wl_list_remove(&m_unmap.link);
     wl_list_remove(&m_setGeometry.link);

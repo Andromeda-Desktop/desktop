@@ -1,6 +1,6 @@
 #include "overview/app_icons.h"
 
-#include "core/main_loop_worker.h"
+#include "util/main_loop_worker.h"
 #include "protocols/xdg_dirs.h"
 #include "scene/text_buffer.h"
 
@@ -107,14 +107,14 @@ namespace andromeda::ov {
       return {};
     }
 
-    std::optional<fs::path> findIcon(const std::string& name, const std::vector<fs::path>& dirs) {
+    std::optional<fs::path> findIcon(const std::string& name, const std::vector<fs::path>& dirs, const std::string& theme) {
       std::error_code ec;
       if (name.starts_with('/')) {
         return fs::is_regular_file(name, ec) ? std::optional<fs::path>(name) : std::nullopt;
       }
       std::vector<std::string> themes;
-      if (std::string theme = gtkIconTheme(); !theme.empty()) {
-        themes.push_back(std::move(theme));
+      if (!theme.empty()) {
+        themes.push_back(theme);
       }
       themes.emplace_back("Adwaita");
       themes.emplace_back("hicolor");
@@ -125,14 +125,14 @@ namespace andromeda::ov {
       }
       // Scalable first; then the larger sizes, which scale down cleanly.
       static constexpr std::array kSizes = {"scalable", "512x512", "256x256", "128x128", "96x96", "64x64", "48x48", "32x32"};
-      for (const std::string& theme : themes) {
+      for (const std::string& from : themes) {
         for (const fs::path& root : roots) {
-          if (!fs::is_directory(root / theme, ec)) {
+          if (!fs::is_directory(root / from, ec)) {
             continue;
           }
           for (const char* size : kSizes) {
             for (const char* ext : {".svg", ".png"}) {
-              const fs::path file = root / theme / size / "apps" / (name + ext);
+              const fs::path file = root / from / size / "apps" / (name + ext);
               if (fs::is_regular_file(file, ec)) {
                 return file;
               }
@@ -180,6 +180,15 @@ namespace andromeda::ov {
       return drawn ? out : nullptr;
     }
 
+    struct Loaded {
+      Surface surface;
+      std::string theme;
+    };
+
+    std::size_t pixelBytes(const wlr_buffer& buffer) {
+      return static_cast<std::size_t>(buffer.width) * static_cast<std::size_t>(buffer.height) * 4;
+    }
+
   } // namespace
 
   AppIcons::AppIcons(wl_event_loop* loop) : m_worker(std::make_unique<MainLoopWorker>(loop, "andro-icons")) {}
@@ -193,13 +202,48 @@ namespace andromeda::ov {
     std::erase_if(m_listeners, [id](const auto& listener) { return listener.first == id; });
   }
 
+  void AppIcons::notify() {
+    const auto listeners = m_listeners;
+    for (const auto& [id, changed] : listeners) {
+      changed();
+    }
+  }
+
   AppIcons::~AppIcons() {
     m_worker.reset();
-    for (auto& [key, buffer] : m_entries) {
-      if (buffer != nullptr) {
-        wlr_buffer_drop(buffer);
+    dropAll();
+  }
+
+  void AppIcons::dropAll() {
+    for (const Entry& entry : m_entries) {
+      if (entry.buffer != nullptr) {
+        wlr_buffer_drop(entry.buffer);
       }
     }
+    m_index.clear();
+    m_entries.clear();
+    m_bytes = 0;
+    m_misses = 0;
+  }
+
+  void AppIcons::refreshTheme() {
+    m_worker->post<std::string>([] { return gtkIconTheme(); }, [this](std::string theme) {
+      if (noteTheme(std::move(theme))) {
+        notify();
+      }
+    });
+  }
+
+  bool AppIcons::noteTheme(std::string theme) {
+    if (m_theme == theme) {
+      return false;
+    }
+    const bool replaced = m_theme.has_value();
+    m_theme = std::move(theme);
+    if (replaced) {
+      dropAll();
+    }
+    return replaced;
   }
 
   wlr_buffer* AppIcons::get(std::string_view appId, int px) {
@@ -207,27 +251,57 @@ namespace andromeda::ov {
       return nullptr;
     }
     std::string key = std::string(appId) + "@" + std::to_string(px);
-    if (auto it = m_entries.find(key); it != m_entries.end()) {
-      return it->second;
+    if (auto it = m_index.find(key); it != m_index.end()) {
+      m_entries.splice(m_entries.begin(), m_entries, it->second);
+      return it->second->buffer;
     }
-    m_entries.emplace(key, nullptr);
-    m_worker->post<Surface>(
-        [id = std::string(appId), px]() -> Surface {
+    if (!m_loading.insert(key).second) {
+      return nullptr;
+    }
+    m_worker->post<Loaded>(
+        [id = std::string(appId), px]() -> Loaded {
           const std::vector<fs::path> dirs = dataDirs();
-          const std::optional<fs::path> file = findIcon(iconName(id, dirs), dirs);
-          return file.has_value() ? render(*file, px) : nullptr;
+          std::string theme = gtkIconTheme();
+          const std::optional<fs::path> file = findIcon(iconName(id, dirs), dirs, theme);
+          return {.surface = file.has_value() ? render(*file, px) : nullptr, .theme = std::move(theme)};
         },
-        [this, key](Surface surface) {
-          if (surface != nullptr) {
-            m_entries[key] = imageBuffer(surface.get());
-            const auto listeners = m_listeners;
-            for (const auto& [id, changed] : listeners) {
-              changed();
-            }
+        [this, key](Loaded loaded) {
+          m_loading.erase(key);
+          const bool dropped = noteTheme(std::move(loaded.theme));
+          keep(key, loaded.surface != nullptr ? imageBuffer(loaded.surface.get()) : nullptr);
+          if (dropped || loaded.surface != nullptr) {
+            notify();
           }
         }
     );
     return nullptr;
+  }
+
+  void AppIcons::keep(std::string key, wlr_buffer* buffer) {
+    if (buffer != nullptr) {
+      m_bytes += pixelBytes(*buffer);
+    } else {
+      ++m_misses;
+    }
+    m_entries.push_front({.key = std::move(key), .buffer = buffer});
+    m_index.emplace(m_entries.front().key, m_entries.begin());
+    // The new entry stays, whatever its size: its listeners have not asked for it yet.
+    for (auto it = m_entries.end(); --it != m_entries.begin() && (m_bytes > kMaxBytes || m_misses > kMaxMisses);) {
+      if (it->buffer != nullptr) {
+        if (m_bytes <= kMaxBytes) {
+          continue;
+        }
+        m_bytes -= pixelBytes(*it->buffer);
+        wlr_buffer_drop(it->buffer);
+      } else {
+        if (m_misses <= kMaxMisses) {
+          continue;
+        }
+        --m_misses;
+      }
+      m_index.erase(it->key);
+      it = m_entries.erase(it);
+    }
   }
 
 } // namespace andromeda::ov

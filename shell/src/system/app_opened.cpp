@@ -1,10 +1,10 @@
 #include "system/app_opened.h"
 
+#include "app_catalog/app_identity.h"
+#include "app_catalog/desktop_entry.h"
 #include "compositors/compositor_platform.h"
 #include "compositors/wayland_toplevels.h"
 #include "config/atomic_file.h"
-#include "system/app_identity.h"
-#include "system/desktop_entry.h"
 
 #include <ctime>
 #include <fstream>

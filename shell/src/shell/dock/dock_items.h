@@ -1,8 +1,8 @@
 #pragma once
 
 #include "render/animation/animation_manager.h"
-#include "shell/dock/clock_icon.h"
-#include "system/desktop_entry.h"
+#include "shell/clock_icon.h"
+#include "app_catalog/desktop_entry.h"
 
 #include <array>
 #include <cstdint>
@@ -24,7 +24,7 @@ class Node;
 class ProgressBar;
 class RenderContext;
 enum class DockEdge : std::uint8_t;
-struct DockConfig;
+struct DockSettings;
 
 namespace shell::dock {
 
@@ -97,8 +97,8 @@ namespace shell::dock {
   };
 
   [[nodiscard]] std::string_view dockEdgeKey(DockEdge edge);
-  [[nodiscard]] std::string_view dockLauncherIconGlyph(const DockConfig& cfg);
-  [[nodiscard]] std::unique_ptr<Flex> makeDockItemRow(const DockConfig& cfg, bool vertical);
+  [[nodiscard]] std::string_view dockLauncherIconGlyph(const DockSettings& cfg);
+  [[nodiscard]] std::unique_ptr<Flex> makeDockItemRow(const DockSettings& cfg, bool vertical);
   void rebuildItems(
       DockInstance& instance, DockItemSceneDependencies deps, const DockSnapshot& snapshot,
       const DockItemCallbacks& callbacks
@@ -109,22 +109,23 @@ namespace shell::dock {
       DockInstance& instance, const DockSnapshot& snapshot, float deltaMs, bool relaid = false
   );
   [[nodiscard]] bool
-  syncHoverPointerFromScene(DockInstance& instance, const DockConfig& cfg, float sceneX, float sceneY);
+  syncHoverPointerFromScene(DockInstance& instance, const DockSettings& cfg, float sceneX, float sceneY);
   void clearHoverZoom(DockInstance& instance, const DockSnapshot& snapshot);
-  void syncDockItemRestPositions(DockInstance& instance, const DockConfig& cfg);
+  void syncDockItemRestPositions(DockInstance& instance, const DockSettings& cfg);
   // Pins launcher and trash to the pill ends of a dock that scrolls and fades the apps clipped at those ends.
-  void applyDockOverflowEnds(DockInstance& instance, const DockConfig& cfg);
+  void applyDockOverflowEnds(DockInstance& instance, const DockSettings& cfg);
   // Sets the Trash icon (theme image or glyph) from instance.trashFull.
   void applyTrashIcon(DockInstance& instance);
-  void applyDragVisuals(DockInstance& instance, const DockConfig& cfg);
+  void applyDragVisuals(DockInstance& instance, const DockSettings& cfg);
   // The dragged icon springs from the pointer to `sourceOffset` from its rest place. The others stay aside when the drop
   // reorders the row (the rebuild glides every icon on from there), or spring home.
   void releaseDragVisuals(
-      DockInstance& instance, const DockConfig& cfg, std::size_t sourceIndex, float sourceOffset, bool reordered
+      DockInstance& instance, const DockSettings& cfg, std::size_t sourceIndex, float sourceOffset, bool reordered
   );
   // The hover zoom is on, or its last frames still have to be drawn.
   [[nodiscard]] bool hoverZoomRunning(const DockInstance& instance);
   void dismissDockTooltip();
-  [[nodiscard]] std::size_t computeDragTargetIndex(const DockInstance& instance, const DockConfig& cfg, float mainPos);
+  [[nodiscard]] std::size_t
+  computeDragTargetIndex(const DockInstance& instance, const DockSettings& cfg, float mainPos);
 
 } // namespace shell::dock

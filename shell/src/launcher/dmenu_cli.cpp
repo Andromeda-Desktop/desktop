@@ -16,11 +16,12 @@
 #include <sys/un.h>
 #include <unistd.h>
 
-namespace noctalia::launcher {
+namespace andromeda::launcher {
 
   int runDmenuCli(int argc, char** argv) {
-    auto parsed = cli::parseOrReport(
-        cli::kDmenuCmd, "andromeda-shell dmenu", std::span<char* const>{argv + 2, static_cast<std::size_t>(argc - 2)}
+    auto parsed = noctalia::cli::parseOrReport(
+        noctalia::cli::kDmenuCmd, "andromeda-shell dmenu",
+        std::span<char* const>{argv + 2, static_cast<std::size_t>(argc - 2)}
     );
     if (!parsed)
       return 1;
@@ -78,4 +79,4 @@ namespace noctalia::launcher {
     return 0;
   }
 
-} // namespace noctalia::launcher
+} // namespace andromeda::launcher

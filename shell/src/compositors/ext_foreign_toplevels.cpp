@@ -1,7 +1,7 @@
 #include "compositors/ext_foreign_toplevels.h"
 
 #include "ext-foreign-toplevel-list-v1-client-protocol.h"
-#include "system/app_identity.h"
+#include "app_catalog/app_identity.h"
 #include "util/string_utils.h"
 
 #include <algorithm>

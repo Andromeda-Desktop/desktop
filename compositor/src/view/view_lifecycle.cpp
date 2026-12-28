@@ -13,6 +13,7 @@
 #include "scene/ssd_frame.h"
 #include "scene/surface_blur.h"
 #include "scene/update_batch.h"
+#include "server/background_effect.h"
 #include "server/dsk_surface.h"
 #include "server/greeter_mode.h"
 #include "server/ipc.h"
@@ -272,18 +273,22 @@ namespace andromeda {
   void View::onViewSurfaceMap(wl_listener* listener, void* /*data*/) {
     ViewSurfaceWatch* watch;
     watch = wl_container_of(listener, watch, map);
+    // The corner walk skips hidden surfaces, so the next commit of the window rounds this one.
+    watch->view->m_commitLook.forget();
     watch->view->refreshCaptureHidden();
   }
 
   void View::onViewSurfaceUnmap(wl_listener* listener, void* /*data*/) {
     ViewSurfaceWatch* watch;
     watch = wl_container_of(listener, watch, unmap);
+    watch->view->m_commitLook.forget();
     watch->view->refreshCaptureHidden();
   }
 
   void View::onViewSurfaceNewSubsurface(wl_listener* listener, void* data) {
     ViewSurfaceWatch* watch;
     watch = wl_container_of(listener, watch, newSubsurface);
+    watch->view->m_commitLook.forget();
     auto* subsurface = static_cast<wlr_subsurface*>(data);
     watch->view->watchViewSurfaceTree(subsurface->surface, subsurface);
     watch->view->syncContentType();
@@ -1053,6 +1058,43 @@ namespace andromeda {
     }
   }
 
+  bool View::presentationOwed() const {
+    const Cursor* cursor = m_server->cursor();
+    return m_tiledSizeRequest
+        || m_floatingSizeConfigure
+        || m_heldFrame
+        || m_openingFloatingSize
+        || m_placeWhenClientSized
+        || m_floating.anchor()
+        || programsPresentedBuffers()
+        || openingAnimationActive()
+        || openingInsetActive()
+        // The scene's own commit handler put a centred fullscreen surface back at the corner.
+        || m_presentation.offsetX() != 0
+        || m_presentation.offsetY() != 0
+        || (cursor != nullptr && cursor->isResizingWorkspace(m_workspace));
+  }
+
+  CommitLook::Role View::committedRole() const {
+    wlr_surface* surface = rootSurface();
+    const wlr_alpha_modifier_surface_v1_state* alpha = wlr_alpha_modifier_v1_get_surface_state(surface);
+    const BackgroundEffectManager* effects = m_server->backgroundEffects();
+    const DskSurfaceManager* dsk = m_server->dskSurfaces();
+    return {
+        .geometry = geometryBox(),
+        .hints = sizeHints(),
+        .configureSerial = m_toplevel != nullptr ? m_toplevel->base->current.configure_serial : 0,
+        .mapped = mapped(),
+        .fullscreen = currentFullscreen(),
+        .maximized = currentMaximized(),
+        .dskSurface = dsk != nullptr && dsk->state(surface) != nullptr,
+        .shapeGlass = shapeGlassState() != nullptr,
+        .alpha = alpha != nullptr ? alpha->multiplier : 1.0,
+        .blur = effects != nullptr ? effects->blurRegion(surface) : nullptr,
+        .shape = m_xsurface != nullptr ? m_server->xwayland()->surfaceShape(surface) : nullptr,
+    };
+  }
+
   void View::handleCommit(bool reconfigureOpeningState) {
     ANDROMEDA_ZONE("View::handleCommit");
     // Client transparency can change on any commit. An unmap commit reaches here after handleUnmap hid the backdrop.
@@ -1303,6 +1345,9 @@ namespace andromeda {
         m_savedScrollingExtent = rule.defaultScrollingExtent;
       }
     }
+    // Asked before the requests below settle: the commit that answers one has a frame to update.
+    const bool owed = presentationOwed();
+    const bool newLook = m_commitLook.take(rootSurface(), committedRole());
     trackDeclaredGeometry();
     commitFloatingSize();
     (void)settleTiledSizeRequest();
@@ -1312,27 +1357,32 @@ namespace andromeda {
         && !tiledSizeRequestInFlight()) {
       m_workspace->requestSlotSize(this);
     }
-    applyCornerRadius();
-    // Re-apply the owner's frame and clip after each client commit, also mid-slide: the commit resets the buffer size. A tiled commit is not a resize request: Chromium
-    // can change its geometry without changing configure, but the layout still owns its box.
-    if (mapped() && tiled() && m_workspace != nullptr && (m_workspace->active() || m_workspace->switchTransitionActive())) {
-      m_workspace->syncViewPresentation(this);
-    } else if (mapped() && !tiled()) {
-      if (scheduledFullscreen() && m_onActiveWorkspace) {
-        // Keep fullscreen placement authoritative; the xdg scene helper just
-        // reset the surface offset for this commit.
-        applyFullscreenLayout();
+    if (owed || newLook) {
+#ifdef ANDROMEDA_TEST_IPC
+      ++m_commitPresentations;
+#endif
+      applyCornerRadius();
+      // Re-apply the owner's frame and clip, also mid-slide: a new size resets the buffer's. A tiled commit is not a
+      // resize request: Chromium can change its geometry without changing configure, but the layout still owns its box.
+      if (mapped() && tiled() && m_workspace != nullptr && (m_workspace->active() || m_workspace->switchTransitionActive())) {
+        m_workspace->syncViewPresentation(this);
+      } else if (mapped() && !tiled()) {
+        if (scheduledFullscreen() && m_onActiveWorkspace) {
+          // Keep fullscreen placement authoritative; the xdg scene helper just
+          // reset the surface offset for this commit.
+          applyFullscreenLayout();
+        } else {
+          syncFloatingResizePosition();
+          adoptFloatingClientSize();
+          // Enable + clip through the current presentation owner.
+          syncOwnedPresentation();
+        }
       } else {
-        syncFloatingResizePosition();
-        adoptFloatingClientSize();
-        // Enable + clip through the current presentation owner.
-        syncOwnedPresentation();
+        updateBlur();
+        updateShadow();
       }
-    } else {
-      updateBlur();
-      updateShadow();
+      updateForeignState();
     }
-    updateForeignState();
     if (Output* output = currentOutput()) {
       output->updateHdr();
     }

@@ -5,6 +5,7 @@
 #include "capture/recording_pipeline.h"
 #include "capture/recording_state.h"
 #include "core/poll_source.h"
+#include "shell/shortcuts/recording_switch.h"
 
 #include <chrono>
 #include <functional>
@@ -23,7 +24,7 @@ class SessionBus;
 // Records the screen to ~/Videos as H.264 MP4. What happens when is decided by
 // recording::transition(); this carries it out with the ScreenCast portal and RecordingPipeline.
 // ANDROMEDA_RECORD_TEST_SOURCE swaps the portal for a test picture, so tests exercise encode and save without one.
-class ScreenRecorder final : public PollSource {
+class ScreenRecorder final : public PollSource, public RecordingSwitch {
 public:
   ScreenRecorder(SessionBus& bus, NotificationManager& notifications, const CompositorPlatform& platform);
   // A running recording is ended and saved.
@@ -61,12 +62,13 @@ public:
   // Runs after every change of state().
   void setActiveCallback(std::function<void()> callback) { m_changed = std::move(callback); }
 
-  [[nodiscard]] bool active() const { return !std::holds_alternative<recording::Idle>(m_state.phase); }
+  [[nodiscard]] bool active() const noexcept override { return !std::holds_alternative<recording::Idle>(m_state.phase); }
   // When a recording without its pauses would have begun; nullopt while nothing is recorded.
   [[nodiscard]] std::optional<std::chrono::steady_clock::time_point> recordingSince() const;
   // Starts a recording of the display in use, or of region (global logical coordinates), with the computer's
   // sound, or stops and saves the current one. Returns an error message, empty on success.
   std::string toggle(std::optional<LogicalRect> region = std::nullopt);
+  void press() override { (void)toggle(); }
 
   [[nodiscard]] int pollTimeoutMs() const override;
   void dispatch(const std::vector<pollfd>& fds, std::size_t startIdx) override;

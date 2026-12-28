@@ -1,6 +1,8 @@
 #pragma once
 
+#include "launcher/habit_text.h"
 #include "launcher/launcher_provider.h"
+#include "launcher/provider_roles.h"
 
 #include <filesystem>
 #include <functional>
@@ -23,15 +25,11 @@ namespace launcher {
   // a value that holds a placeholder is not read again.
   [[nodiscard]] std::string fillSnippet(std::string_view text, const SnippetValues& values);
 
-  // The name as a file can carry it: without blanks at the ends, a slash, control characters or a leading dot, and at
-  // most 80 bytes. Empty when it cannot.
-  [[nodiscard]] std::string snippetName(std::string_view typed);
-
 } // namespace launcher
 
 // Text the user pastes often, by a short name. Every "<name>.txt" in one folder is a snippet, so a long one is edited
 // in the text editor and a folder can be copied to another computer (docs: launcher, "Snippets").
-class SnippetProvider : public LauncherProvider {
+class SnippetProvider : public LauncherProvider, public LauncherSnippetRole {
 public:
   struct Hooks {
     // `secret`: what the user copied is in it, which may be a password, so it stays out of clipboard history.
@@ -46,9 +44,6 @@ public:
   ~SnippetProvider() override;
   SnippetProvider(const SnippetProvider&) = delete;
   SnippetProvider& operator=(const SnippetProvider&) = delete;
-
-  static constexpr std::string_view kId = "Snippets";
-  static constexpr std::string_view kSaveAction = "snippet"; // the panel asks for the name
 
   [[nodiscard]] std::string_view defaultPrefix() const override { return "snip"; }
   [[nodiscard]] bool defaultIncludeInGlobalSearch() const override { return true; }
@@ -78,11 +73,8 @@ public:
   [[nodiscard]] std::vector<LauncherAction> actions(const LauncherResult& result) const override;
   LauncherActionOutcome runAction(const LauncherResult& result, std::string_view actionId) override;
 
-  // The name of the snippet that `name` would replace, as it is written; empty for a new one.
-  [[nodiscard]] std::string taken(std::string_view name) const;
-  // Keeps a snippet, over the one with that name; false for a name or a text that cannot be one. Only the user can read
-  // the file.
-  bool save(std::string_view name, std::string_view text);
+  [[nodiscard]] std::string taken(std::string_view name) const override;
+  bool save(std::string_view name, std::string_view text) override;
 
 private:
   struct Snippet {

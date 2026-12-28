@@ -5,9 +5,8 @@
 #include "dbus/file_manager1.h"
 #include "render/core/thumbnail_service.h"
 #include "shell/panel/panel.h"
-#include "shell/shelf/listing.h"
-#include "shell/shelf/shelf_edge.h"
-#include "shell/shelf/shelf_store.h"
+#include "shelf/listing.h"
+#include "shell/shelf/shelf.h"
 #include "system/index_search.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/controls/virtual_grid_view.h"
@@ -21,21 +20,17 @@ class FileModelView;
 class Input;
 class QuickLookClient;
 class Segmented;
-class ToastOverlay;
 
 namespace shelf {
   class ShelfPanel final : public Panel {
   public:
-    ShelfPanel(ShellWaylandConnection&, ConfigService&, RenderContext&, Dock&, ToastOverlay&, ThumbnailService&, SessionBus*);
+    // `screenshotFolder` answers the folder set for screenshots (empty: the default one), asked at each use.
+    ShelfPanel(
+        Shelf&, ShellWaylandConnection&, ThumbnailService&, SessionBus*, DirectoryWatcher&,
+        std::function<std::string()> screenshotFolder
+    );
     ~ShelfPanel() override;
-    void start(DirectoryWatcher&);
-    void lock(bool);
-    // The held files, for the bar's Shelf widget; lives as long as this panel.
-    [[nodiscard]] Store& store() noexcept { return m_store; }
-    // Runs after the held files changed.
-    void setChangedCallback(std::function<void()> callback) { m_onChanged = std::move(callback); }
     [[nodiscard]] PollSource& indexPollSource() noexcept { return m_index; }
-    bool pointer(const PointerEvent& event) { return m_edge.pointer(event); }
 
     void create() override;
     void onOpen(std::string_view) override;
@@ -58,6 +53,8 @@ namespace shelf {
     class Cards;
     class Held;
     void changed();
+    // The session locked: what was browsed and searched is dropped, and an open Shelf closes.
+    void forget();
     void syncHeld(bool animate = false);
     void armDrop(bool armed);
     // Compact: the held row with its "Release to keep" slot, and how it stands to the list under it.
@@ -98,27 +95,22 @@ namespace shelf {
     void clearPress();
     void releaseImages();
     void syncImages(Renderer&);
-    void onDrag(const ShellWaylandConnection::ShelfDrag&);
     void beginDrag();
+    Shelf& m_shelf;
+    Store& m_store;
     ShellWaylandConnection& m_wayland;
-    ConfigService& m_config;
-    Dock& m_dock;
     ThumbnailService& m_thumbnails;
+    std::function<std::string()> m_screenshotFolder;
     ThumbnailService::Subscription m_pending;
     FileManager1 m_manager;
     std::unique_ptr<QuickLookClient> m_preview;
-    ToastOverlay& m_toast;
-    std::uint64_t m_undoReceipt = 0;
-    Store m_store;
-    std::function<void()> m_onChanged;
-    Edge m_edge;
     Timer m_search;
     Timer m_indexDeadline;
     IndexSearch m_index;
     Tab m_tab = Tab::Recent;
     bool m_open = false, m_inTray = false, m_queued = false, m_expanded = false;
     bool m_searchIndexed = false, m_browseRail = false, m_transitionPending = false;
-    DirectoryWatcher* m_dirs = nullptr;
+    DirectoryWatcher& m_dirs;
     std::vector<DirectoryWatcher::WatchId> m_watches;
     Timer m_settle;
     std::unique_ptr<FileModelView> m_browseView;

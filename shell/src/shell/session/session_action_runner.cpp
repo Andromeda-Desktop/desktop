@@ -11,8 +11,7 @@
 #include "dbus/service_notice.h"
 #include "i18n/i18n.h"
 #include "notification/notifications.h"
-#include "shell/lockscreen/lock_screen.h"
-#include "shell/session/session_action_meta.h"
+#include "session/session_action_meta.h"
 #include "util/string_utils.h"
 
 #include <chrono>
@@ -234,9 +233,9 @@ namespace {
     return callPower(action, power, false, checkAvailable ? interaction : PowerInteraction::Manual);
   }
 
-  [[nodiscard]] bool requestLock(LockScreen& lockScreen) {
+  [[nodiscard]] bool requestLock(const SessionLock& sessionLock) {
     logActionContext("lock");
-    if (!lockScreen.lock()) {
+    if (!sessionLock.lock()) {
       kLog.warn("lock: lock screen request failed");
       return false;
     }
@@ -287,12 +286,12 @@ namespace {
 
 } // namespace
 
-SessionActionRunner::SessionActionRunner(CompositorPlatform& platform, LockScreen& lockScreen, SessionActionHooks hooks)
-    : m_platform(platform), m_lockScreen(lockScreen), m_hooks(std::move(hooks)) {}
+SessionActionRunner::SessionActionRunner(CompositorPlatform& platform, SessionLock lock, SessionActionHooks hooks)
+    : m_platform(platform), m_lock(std::move(lock)), m_hooks(std::move(hooks)) {}
 
 void SessionActionRunner::setHooks(SessionActionHooks hooks) { m_hooks = std::move(hooks); }
 
-void SessionActionRunner::setPowerConfig(const ShellSessionConfig::ShellSessionPowerConfig& power) {
+void SessionActionRunner::setPowerConfig(const SessionSettings::PowerConfig& power) {
   m_suspendCommandOverride = power.suspend;
   m_rebootCommandOverride = power.reboot;
   m_shutdownCommandOverride = power.shutdown;
@@ -301,7 +300,7 @@ void SessionActionRunner::setPowerConfig(const ShellSessionConfig::ShellSessionP
 }
 
 void SessionActionRunner::invoke(
-    const SessionPanelActionConfig& cfg, std::function<void()> failed, PowerInteraction interaction
+    const SessionAction& cfg, std::function<void()> failed, PowerInteraction interaction
 ) const {
   if (cfg.command.has_value() && !StringUtils::trim(*cfg.command).empty()) {
     runCommand(cfg, StringUtils::trim(*cfg.command), std::move(failed));
@@ -354,7 +353,7 @@ void SessionActionRunner::invoke(
     return;
   }
   if (cfg.action == "lock" || cfg.action == "lock_down") {
-    if (!(cfg.action == "lock_down" ? m_lockScreen.lockDown() : lock())) {
+    if (!(cfg.action == "lock_down" ? m_lock.lockDown() : lock())) {
       notify::error(
           kShellNotificationAppName, i18n::tr("session.errors.lock-title"), i18n::tr("session.errors.lock-body"),
           NoticeTarget::SettingsPage{"lock-screen"}
@@ -376,7 +375,7 @@ bool SessionActionRunner::held(std::string_view action, const std::function<void
 }
 
 void SessionActionRunner::afterWait(
-    const SessionActionHooks::AsyncHook& hook, const SessionPanelActionConfig& run, std::function<void()> go,
+    const SessionActionHooks::AsyncHook& hook, const SessionAction& run, std::function<void()> go,
     std::function<void()> drop
 ) const {
   if (!hook || !m_hooks.onWait) {
@@ -398,7 +397,7 @@ void SessionActionRunner::afterWait(
 }
 
 void SessionActionRunner::runCommand(
-    const SessionPanelActionConfig& run, std::string command, std::function<void()> failed
+    const SessionAction& run, std::string command, std::function<void()> failed
 ) const {
   if (held(run.action, failed)) {
     return;
@@ -430,7 +429,7 @@ SessionActionHooks::AsyncHook SessionActionRunner::hookFor(std::string_view acti
   return {};
 }
 
-bool SessionActionRunner::lock() const { return requestLock(m_lockScreen); }
+bool SessionActionRunner::lock() const { return requestLock(m_lock); }
 
 SessionActionRunner::PowerCall SessionActionRunner::powerCall(
     std::string_view action, PowerInteraction interaction
@@ -638,6 +637,6 @@ void SessionActionRunner::requestPowerSkippingInhibitors(std::string_view action
 }
 
 void SessionActionRunner::lockThenSuspend(std::function<void()> failed) const {
-  m_lockScreen.runAfterSessionLocked([this, failed = std::move(failed)] { requestSuspend(failed); });
-  m_lockScreen.prepareForSleep();
+  m_lock.runAfterLocked([this, failed = std::move(failed)] { requestSuspend(failed); });
+  m_lock.prepareForSleep();
 }

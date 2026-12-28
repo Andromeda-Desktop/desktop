@@ -2,6 +2,7 @@
 
 #include "config/config_types.h"
 #include "config/schema/diagnostics.h"
+#include "config/schema/engine.h"
 #include "protocols/toml.h"
 
 #include <functional>
@@ -9,21 +10,22 @@
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 // The top-level config section list. The loader (ConfigService::parseTable), the
 // exporter (config_export::serialize), the validator (config_validate), schema path
 // resolution and the round-trip test all iterate this table instead of restating the
 // sections, so a section cannot exist in one of them and be missing from another.
-namespace noctalia::config::schema {
+namespace andromeda::config::schema {
 
   // One row per schema-backed section. Every closure is derived from the same
-  // member pointer + section schema, so a row cannot be half-wired (read but not
+  // accessor + section schema, so a row cannot be half-wired (read but not
   // written, validated but not known).
   struct SectionSpec {
     std::string_view name;
 
-    // Reads the section table into its Config member. Throws on a hard value error,
+    // Reads the section table into its settings in Config. Throws on a hard value error,
     // leaving the member untouched.
     std::function<void(const toml::table& tbl, Config& out, Diagnostics& diag)> read;
 
@@ -42,19 +44,46 @@ namespace noctalia::config::schema {
     // Keys under this section that are app-managed state rather than user settings,
     // so an "unknown setting" warning would be wrong (wallpaper's default/last/...).
     std::unordered_set<std::string> allowUnknownPaths;
+
+    // Whether `path`, which starts with `name`, is a path in this section. Empty: collectUnknown answers that.
+    std::function<bool(const std::vector<std::string>& path)> knowsPath;
   };
+
+  // The row of the section whose settings `at` reaches in a Config: a member pointer, or a callable for a feature's
+  // value.
+  template <typename T, typename At> SectionSpec makeSection(std::string_view name, At at, const Schema<T>& schema) {
+    return SectionSpec{
+        .name = name,
+        .read =
+            [name, at, &schema](const toml::table& tbl, Config& out, Diagnostics& diag) {
+              T candidate = std::invoke(at, out);
+              readInto(tbl, candidate, schema, name, diag);
+              std::invoke(at, out) = std::move(candidate);
+            },
+        .write = [at, &schema](const Config& in) { return writeTable(std::invoke(at, in), schema); },
+        .collectUnknown = [name, &schema](
+                              const toml::table& tbl, std::vector<std::string>& unknown
+                          ) { collectUnknownKeys(tbl, schema, name, unknown); },
+        .listPaths = [name, &schema](std::vector<std::string>& paths) { listSettingPaths(schema, name, paths); },
+        .checkAgainstDefaults =
+            [name, &schema](const toml::table& tbl, Diagnostics& diag) {
+              T defaults{};
+              readInto(tbl, defaults, schema, name, diag);
+            },
+        .sectionEqual =
+            [at](const Config& a, const Config& b) { return std::invoke(at, a) == std::invoke(at, b); },
+        .allowUnknownPaths = {},
+        .knowsPath = {},
+    };
+  }
 
   [[nodiscard]] std::span<const SectionSpec> sections();
 
   [[nodiscard]] const SectionSpec* findSection(std::string_view name);
 
-  // Root keys whose shape is not a plain section schema: named tables (bar, widget),
-  // placement structures (desktop_widgets, lockscreen_widgets), the open per-plugin
-  // map (plugin_settings), and config meta keys. Their read/write/validate stay
-  // hand-written in the owning file; the names live here so the known-root-key set
-  // still has exactly one source.
+  // Root keys that no section reads: config meta keys and retired sections.
   [[nodiscard]] std::span<const std::string_view> customRootKeys();
 
   [[nodiscard]] bool isKnownRootKey(std::string_view name);
 
-} // namespace noctalia::config::schema
+} // namespace andromeda::config::schema

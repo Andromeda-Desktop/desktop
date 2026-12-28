@@ -1,4 +1,7 @@
 #include "app/lock_app.h"
+#include "scripting/plugins_config.h"
+#include "widgets/placed_widgets.h"
+#include "widgets/plugin_setting_specs.h"
 
 #include "a11y/atspi_bridge.h"
 #include "a11y/atspi_poll_source.h"
@@ -11,6 +14,7 @@
 #include "protocols/heap.h"
 #include "protocols/run_record.h"
 #include "app/main_loop.h"
+#include "app/session_lock.h"
 #include "core/build_info.h"
 #include "app/timer_poll_source.h"
 #include "compositors/compositor_platform.h"
@@ -19,8 +23,11 @@
 #include "compositors/shell_wayland_connection.h"
 #include "core/files/directory_watcher.h"
 #include "core/files/file_watcher.h"
+#include "alerts/battery_settings.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "config/legacy_home_move.h"
+#include "config/theme_settings.h"
 #include "core/deferred_call.h"
 #include "core/input/keybind_matcher.h"
 #include "core/log.h"
@@ -43,6 +50,7 @@
 #include "i18n/i18n_service.h"
 #include "idle/away_watch.h"
 #include "ipc/pixel_stream_service.h"
+#include "lockscreen/lockscreen_settings.h"
 #include "net/http_client.h"
 #include "render/core/shared_texture_cache.h"
 #include "render/gl_shared_context.h"
@@ -109,30 +117,34 @@ namespace {
       m_lock.setPlain(plain());
 
       m_config.setTokenSource([this](const Config& config, const std::optional<std::string>& overridesText) {
-        return m_desktopTheme.sync(config.theme.desktopTheme, config.theme.accentSource == AccentSource::Custom, overridesText);
+        const ThemeConfig& theme = themeSettings(config);
+        return m_desktopTheme.sync(theme.desktopTheme, theme.accentSource == AccentSource::Custom, overridesText);
       });
       m_desktopTheme.setChangeCallback([this] { m_config.reloadAllSections(); });
       applyStyle();
       i18n::Service::instance().init(m_config.config().shell.lang);
       m_theme.apply();
-      m_config.addReloadCallback([this] {
+      // The lock screen and its widgets read settings from every section, and the system font no setting holds.
+      m_config.addReloadCallback(kEverySetting, [this] {
         applyStyle();
         i18n::Service::instance().setLanguage(m_config.config().shell.lang);
         m_theme.onConfigReload();
         m_renderContext.setTextFontFamily(
             system_font::resolveFamily(system_font::themeFamily(), system_font::readFamily())
         );
-        m_renderContext.setTextScale(m_config.config().accessibility.textScale);
+        m_renderContext.setTextScale(accessibilitySettings(m_config.config()).textScale);
         if (m_logind != nullptr) {
-          m_logind->setSessionLockIntegrationEnabled(m_config.isLockScreenEnabled());
+          m_logind->setSessionLockIntegrationEnabled(isLockScreenEnabled(m_config.config()));
         }
         m_lock.onConfigChanged();
-        if (m_config.lastChange().plugins && m_widgetsShown) {
+        if ((m_config.lastChange().features.changed<PluginsConfig>()
+             || m_config.lastChange().features.changed<settings::PluginSettings>())
+            && m_widgetsShown) {
           loadPlugins();
           m_widgetsHost.reloadPluginWidgets(m_lock);
         }
         syncWidgets();
-      });
+      }, "lock");
 
       if (!m_wayland.connect()) {
         // The compositor is away, not a crash of the lock screen: the unit starts it again.
@@ -151,7 +163,7 @@ namespace {
       m_renderContext.setTextFontFamily(
           system_font::resolveFamily(system_font::themeFamily(), system_font::readFamily())
       );
-      m_renderContext.setTextScale(m_config.config().accessibility.textScale);
+      m_renderContext.setTextScale(accessibilitySettings(m_config.config()).textScale);
       Style::setRtl(i18n::Service::instance().rtl());
       m_renderContext.setTextBaseDirection(i18n::Service::instance().rtl());
       bindKeybinds();
@@ -331,7 +343,9 @@ namespace {
     }
 
     void loadPlugins() {
-      scripting::applyPluginSourcesToRegistry(scripting::PluginRegistry::instance(), m_config.config().plugins);
+      scripting::applyPluginSourcesToRegistry(
+          scripting::PluginRegistry::instance(), m_config.config().features.get<PluginsConfig>()
+      );
     }
 
     // As LockscreenWidgetsController::applyVisibility: the host and its lock helper run only while the session is
@@ -350,7 +364,9 @@ namespace {
       m_scriptApi.setDarkMode(!m_theme.isLightMode());
       m_scriptApi.setTimeFormat(m_config.config().shell.timeFormat);
       m_scriptApi.setDateFormat(m_config.config().shell.dateFormat);
-      auto snapshot = LockscreenWidgetsController::lockSnapshot(m_config.config().lockscreenWidgets, m_wayland);
+      auto snapshot = LockscreenWidgetsController::lockSnapshot(
+          m_config.config().features.get<LockscreenWidgetsConfig>(), m_wayland
+      );
       if (m_widgetsShown) {
         m_widgetsHost.rebuild(snapshot, m_lock);
       } else {
@@ -427,7 +443,7 @@ namespace {
       if (m_logind == nullptr) {
         return;
       }
-      m_logind->setSessionLockIntegrationEnabled(m_config.isLockScreenEnabled());
+      m_logind->setSessionLockIntegrationEnabled(isLockScreenEnabled(m_config.config()));
       m_logind->setLockCallback([this] { (void)lock("logind"); });
       m_logind->setUnlockCallback([this] {
         if (m_lock.isActive()) {
@@ -511,7 +527,7 @@ namespace {
 
     void refreshStatus() {
       AuthColumn::Status status = authStatusFrom(
-          m_upower.get(), m_network.get(), m_config.config().battery.warningThreshold
+          m_upower.get(), m_network.get(), batterySettings(m_config.config()).warningThreshold
       );
       if (m_upower != nullptr && m_upower->state().isPresent) {
         const auto& battery = m_upower->state();
@@ -534,7 +550,7 @@ namespace {
       const bool relock = reason == "relock";
       // Somebody else gets the screen: locked even with the lock screen off in the config.
       const bool leaving = reason == "switch";
-      if (!relock && !leaving && !m_config.isLockScreenEnabled() && !m_lock.isLockHeldOrQueued()) {
+      if (!relock && !leaving && !isLockScreenEnabled(m_config.config()) && !m_lock.isLockHeldOrQueued()) {
         kLog.info("lock ({}) refused: the lock screen is off", reason);
         return false;
       }
@@ -666,7 +682,7 @@ namespace {
     std::unique_ptr<NetworkLockClient> m_network;
 
     LockScreen m_lock;
-    SessionActionRunner m_sessionActions{m_platform, m_lock};
+    SessionActionRunner m_sessionActions{m_platform, sessionLockOf(m_lock)};
     scripting::ScriptApiContext m_scriptApi;
     // Declared after m_lock: hide() on destruction detaches its nodes from the live lock surfaces.
     LockscreenWidgetsHost m_widgetsHost;
@@ -685,7 +701,7 @@ namespace {
     bool m_sessionLocked = false;
     bool m_widgetsShown = false;
     LockBeforeSleep m_lockBeforeSleep{{
-        .enabled = [this] { return m_config.shouldLockBeforeSuspend(); },
+        .enabled = [this] { return shouldLockBeforeSuspend(m_config.config()); },
         .lockReadyForSleep = [this] { return m_lock.isReadyForSleep(); },
         .lockHeldOrQueued = [this] { return m_lock.isLockHeldOrQueued(); },
         .lockTearingDown = [this] { return m_lock.isTearingDown(); },
@@ -708,7 +724,7 @@ int runLockMode(int /*argc*/, char* /*argv*/[]) {
   andromeda::crash::install("andromeda-shell-lock", noctalia::build_info::displayVersion());
   // Before the first thread. The log and the crash reports stay in the user's directories.
   if (look == lock_recovery::Look::Full) {
-    noctalia::config::moveLegacyHomes();
+    andromeda::config::moveLegacyHomes();
   } else {
     lock_recovery::enterOwnSettings(look);
   }

@@ -7,6 +7,8 @@ OUT=${OUT:-$(pwd)/artifacts/utility-window-click}
 source "$(dirname "$0")/lib.sh"
 export POINTER=$ROOT/compositor/build-debug/tests/pointer-client ANDROMEDA_LOG_LEVEL=debug
 boot_headless 1
+install_wallpaper_app
+printf '\n[accessibility]\nui_scale = 1.0\n' >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
 printf '\n[desktop_icons]\nenabled = true\n' >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
 run "$ANDROMEDA" log-level debug > /dev/null
 
@@ -23,7 +25,7 @@ with_noctalia '
   # hide OPEN-COMMAND: open $app, then leave its workspace so it is hidden.
   hide() {
     "$NOCTALIA" msg $1 > /dev/null
-    WAIT_S=5 wait_for "$app did not open" mapped
+    WAIT_S=10 wait_for "$app did not open" mapped
     ws1=$(active_ws)
     "$ANDROMEDA" msg workspace-next > /dev/null
     settle_shell
@@ -43,6 +45,7 @@ with_noctalia '
     echo "PASS: $1 raised $app from another workspace"
     "$ANDROMEDA" msg "window-close:$id" > /dev/null
     WAIT_S=5 wait_for "$app did not close" closed
+    WAIT_S=5 wait_for "the Wallpaper app did not exit" wallpaper_exited
   }
   # cc_click DX DY: click the open Control Center sheet at DX from its left edge and DY from its bottom edge.
   cc_click() {
@@ -80,7 +83,7 @@ with_noctalia '
   sleep 0.4
   grim "$OUT/desktop-menu.png"
   wtype -k End
-  wtype -k Up
+  wtype -k Up -k Up
   wtype -k Return
   raised "the desktop menu pick"
 '

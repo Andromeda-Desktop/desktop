@@ -1,5 +1,7 @@
 #pragma once
 
+#include "bar/bar_settings.h"
+#include "bar/bar_widget_config.h"
 #include "config/config_types.h"
 #include "core/ui_phase.h"
 #include "ipc/ipc_invocation_context.h"
@@ -7,8 +9,8 @@
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
 #include "shell/bar/bar_symbol_margin.h"
-#include "shell/bar/widget_action.h"
-#include "shell/bar/widget_gesture.h"
+#include "bar/widget_action.h"
+#include "bar/widget_gesture.h"
 #include "ui/palette.h"
 
 #include <array>
@@ -37,6 +39,7 @@ public:
   enum class PanelActivation : std::uint8_t { Toggle, Open };
 
   using UpdateCallback = std::function<void()>;
+  using PlacementCallback = std::function<void()>;
   using RedrawCallback = std::function<void()>;
   using FrameTickRequestCallback = std::function<void()>;
   using PanelToggleCallback = std::function<void(
@@ -54,12 +57,18 @@ public:
     doLayout(renderer, containerWidth, containerHeight);
     measureSymbol(renderer);
     syncOuterFromRoot();
+    // An image resolves its texture when it is laid out, and most widgets only size theirs.
+    if (m_innerRoot != nullptr && m_innerRoot->visible() && m_innerRoot->participatesInLayout()) {
+      m_innerRoot->layout(renderer);
+    }
   }
   void update(Renderer& renderer) {
     UiPhaseScope updatePhase(UiPhase::Update);
     doUpdate(renderer);
     syncOuterFromRoot();
   }
+  // The bar has put the widget in its place: called after every layout and every placement of the bar.
+  virtual void placed() {}
   virtual void onFrameTick(float deltaMs) { (void)deltaMs; }
   [[nodiscard]] virtual bool needsFrameTick() const { return false; }
   // True when the widget renders a value that changes every second. The bar uses
@@ -113,6 +122,7 @@ public:
 
   void setAnimationManager(AnimationManager* mgr) noexcept;
   void setUpdateCallback(UpdateCallback callback);
+  void setPlacementCallback(PlacementCallback callback);
   void setRedrawCallback(RedrawCallback callback);
   void setFrameTickRequestCallback(FrameTickRequestCallback callback);
   void setPanelToggleCallback(PanelToggleCallback callback);
@@ -177,6 +187,9 @@ protected:
   void requestUpdate();
   void requestRedraw();
   void requestFrameTick();
+  // One frame of a size animation: root() gets this size and keeps its content as it is laid out, and the bar only
+  // places its widgets again.
+  void resizeLaidOut(float width, float height);
   void requestPanelToggle(
       std::string_view panelId, std::string_view context = {}, std::optional<float> anchorSurfaceX = std::nullopt,
       std::optional<float> anchorSurfaceY = std::nullopt, PanelActivation activation = PanelActivation::Toggle,
@@ -210,6 +223,7 @@ protected:
   bool m_showTooltip = true;
   AnimationManager* m_animations = nullptr;
   UpdateCallback m_updateCallback;
+  PlacementCallback m_placementCallback;
   RedrawCallback m_redrawCallback;
   FrameTickRequestCallback m_frameTickRequestCallback;
   PanelToggleCallback m_panelToggleCallback;
@@ -240,7 +254,8 @@ private:
   void syncOuterHitTestVisible() noexcept;
   // The wrapper carries no geometry or visibility of its own; it mirrors root(), which widgets
   // size in doLayout() and hide in doUpdate() (hide_when_no_media, hide_when_off, ...).
-  void syncOuterFromRoot() noexcept;
+  // frameSize: the size is one frame of an animation, so it asks for no layout.
+  void syncOuterFromRoot(bool frameSize = false) noexcept;
   void measureSymbol(Renderer& renderer);
 
   // m_outer owns m_innerRoot as its only child until releaseRoot() hands it to the bar.

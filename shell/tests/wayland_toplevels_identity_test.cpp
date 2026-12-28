@@ -1,4 +1,4 @@
-#include "system/internal_app_metadata.h"
+#include "app_catalog/internal_app_metadata.h"
 #include "tests/test_check.h"
 #include "compositors/wayland_protocol_policy.h"
 #include "wlr-foreign-toplevel-management-unstable-v1-client-protocol.h"

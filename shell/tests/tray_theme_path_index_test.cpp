@@ -1,5 +1,5 @@
 #include "core/deferred_call.h"
-#include "shell/tray/tray_theme_path_index.h"
+#include "system/tray_theme_path_index.h"
 #include "tests/test_check.h"
 
 #include <chrono>

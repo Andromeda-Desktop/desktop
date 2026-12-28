@@ -96,7 +96,7 @@ namespace desktop_clock {
       if (it == settings.end()) {
         return fallback;
       }
-      return noctalia::config::widgetSettingValueAs<T>(it->second).value_or(std::move(fallback));
+      return andromeda::config::widgetSettingValueAs<T>(it->second).value_or(std::move(fallback));
     }
 
     std::string devanagariDigits(std::string_view text) {
@@ -175,8 +175,8 @@ namespace desktop_clock {
     );
   }
 
-  noctalia::config::schema::WidgetSettingSchema settingSchema() {
-    using noctalia::config::schema::WidgetSettingType;
+  andromeda::config::schema::WidgetSettingSchema settingSchema() {
+    using andromeda::config::schema::WidgetSettingType;
     std::vector<std::string> faceIds;
     for (const Face& face : faces()) {
       faceIds.emplace_back(face.id);

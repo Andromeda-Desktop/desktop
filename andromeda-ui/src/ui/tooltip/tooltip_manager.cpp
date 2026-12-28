@@ -42,6 +42,15 @@ namespace {
 
   std::chrono::milliseconds showDelay() { return std::chrono::milliseconds(Tokens::componentTooltipDelayMs); }
 
+  bool isInsideSubtree(const Node* node, const Node* root) {
+    for (const Node* cur = node; cur != nullptr; cur = cur->parent()) {
+      if (cur == root) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   TextFont valueFont() { return {.weight = FontWeight::Normal, .family = {}, .features = std::string(kValueFeatures)}; }
 
   std::unique_ptr<Label> makeTooltipTextLabel(std::string_view text, float fontSize, float maxWidth) {
@@ -302,6 +311,39 @@ void TooltipManager::onBarHoverChange(InputArea* area, Surface* parent, OutputId
   onHoverChange(area, parent, output);
 }
 
+void TooltipManager::onContentMoved(const Node* root, bool rearm) {
+  if (root == nullptr || m_pendingArea == nullptr || !isInsideSubtree(m_pendingArea, root)) {
+    return;
+  }
+  m_refreshTimer.stop();
+  m_reshowQueued = false;
+  m_retargetQueued = false;
+  m_showAfterDestroy = false;
+
+  if (!rearm || !m_pendingArea->hovered()) {
+    dismissPopup();
+    return;
+  }
+
+  switch (m_state) {
+  case State::Showing: {
+    InputArea* area = m_pendingArea;
+    dismissPopup();
+    m_pendingArea = area;
+    m_state = State::Pending;
+    m_showTimer.start(showDelay(), [this] { showPopup(); });
+    break;
+  }
+  case State::Pending:
+    m_showTimer.stop();
+    m_showTimer.start(showDelay(), [this] { showPopup(); });
+    break;
+  case State::FadingOut:
+  case State::Idle:
+    break;
+  }
+}
+
 void TooltipManager::suppressBarTooltipsForPanel(std::string_view panelId) {
   if (panelId.empty() || !m_suppressedBarTooltipPanels.emplace(panelId).second) {
     return;
@@ -314,13 +356,31 @@ void TooltipManager::restoreBarTooltipsForPanel(std::string_view panelId) {
 }
 
 void TooltipManager::handleHoverChange(InputArea* area) {
-  if (std::exchange(m_hoverForgotten, false) && m_pendingArea == nullptr) {
-    // The last hover was forgotten by a scene rebuild: a hover on the new scene must not revive the fading tooltip.
+  const bool fromScroll = InputDispatcher::inScrollHover();
+  if ((std::exchange(m_hoverForgotten, false) || fromScroll) && m_pendingArea == nullptr) {
+    // The last hover was forgotten by a scene rebuild or content moved under a still pointer:
+    // a hover on the new target must not revive the fading tooltip.
     m_state = State::Pending;
   }
   const bool sameArea = area == m_pendingArea;
   m_pendingArea = area;
   area->setTooltipChangedCallback([this](InputArea* changedArea, bool rebound) { refreshFromArea(changedArea, rebound); });
+
+  if (fromScroll) {
+    if (m_state == State::Showing) {
+      dismissPopup();
+      m_pendingArea = area;
+    } else {
+      m_refreshTimer.stop();
+      m_reshowQueued = false;
+      m_retargetQueued = false;
+      m_showAfterDestroy = false;
+    }
+    m_state = State::Pending;
+    m_showTimer.stop();
+    m_showTimer.start(showDelay(), [this] { showPopup(); });
+    return;
+  }
 
   switch (m_state) {
   case State::Idle:

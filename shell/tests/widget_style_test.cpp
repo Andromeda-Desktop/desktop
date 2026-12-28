@@ -42,7 +42,7 @@ namespace {
       // What a new widget starts with is a setting it has.
       const auto known = desktop_settings::desktopWidgetSettingSchema(entry.type);
       for (const auto& [key, value] : entry.newSettings) {
-        TEST_CHECK(std::ranges::contains(known, key, &noctalia::config::schema::WidgetSettingField::key));
+        TEST_CHECK(std::ranges::contains(known, key, &andromeda::config::schema::WidgetSettingField::key));
       }
     }
   }

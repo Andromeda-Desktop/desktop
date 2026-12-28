@@ -4,8 +4,8 @@
 #include "core/input/key_modifiers.h"
 #include "core/text_clipboard.h"
 #include "render/scene/input_area.h"
+#include "render/scene/text_input_client.h"
 #include "ui/controls/input.h"
-#include "ui/text_input_client.h"
 
 #include <functional>
 #include <linux/input-event-codes.h>

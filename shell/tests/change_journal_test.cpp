@@ -1,9 +1,13 @@
 // The change journal: what one action changed, taking it back, and what ConfigService records and restores.
 
+#include "bar/bar_overrides.h"
+#include "bar/bar_settings.h"
 #include "config/change_journal.h"
 #include "config/config_service.h"
+#include "dock/dock_settings.h"
 #include "protocols/async_file_writer.h"
 #include "shell/settings/settings_content_changes.h"
+#include "widgets/placed_widgets.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -14,7 +18,7 @@
 #include <unistd.h>
 #include <vector>
 
-using namespace noctalia::config;
+using namespace andromeda::config;
 
 namespace {
 
@@ -137,25 +141,27 @@ namespace {
   void testConfig() {
     ConfigService config;
     const std::vector<std::string> trash{"dock", "show_trash"};
-    const bool before = config.config().dock.showTrash;
+    const bool before = dockSettings(config.config()).showTrash;
     expect(config.changeJournal().records().empty(), "a fresh start has no changes");
 
     expect(config.setOverride(trash, !before), "a setting writes");
     expect(config.changeJournal().records().size() == 1, "a write is a change");
-    expect(config.config().dock.showTrash != before, "the setting applies");
+    expect(dockSettings(config.config()).showTrash != before, "the setting applies");
     auto compositor = config.undoChange(0);
     expect(compositor && compositor->empty(), "undo works, nothing for the compositor");
     expect(
-        config.config().dock.showTrash == before && !config.hasOverride(trash),
+        dockSettings(config.config()).showTrash == before && !config.hasOverride(trash),
         "undo clears a value that was not stored"
     );
     expect(config.changeJournal().records().empty(), "undo is no change of its own");
-    expect(config.redoChange().has_value() && config.config().dock.showTrash != before, "redo applies it again");
+    expect(
+        config.redoChange().has_value() && dockSettings(config.config()).showTrash != before, "redo applies it again"
+    );
 
     const std::size_t kept = config.changeJournal().records().size();
-    LockscreenWidgetsConfig layout = config.config().lockscreenWidgets;
+    LockscreenWidgetsConfig layout = config.config().features.get<LockscreenWidgetsConfig>();
     layout.grid.cellSize += 4;
-    expect(config.setLockscreenWidgetsState(layout), "a widget layout writes");
+    expect(widgets::setLockscreenWidgetsState(config, layout), "a widget layout writes");
     expect(config.changeJournal().records().size() == kept, "a widget layout is no change of a setting");
 
     config.noteChanges(
@@ -176,8 +182,8 @@ namespace {
         break;
       }
     }
-    expect(config.createBarOverride("second"), "bar added");
-    const auto hasBar = [&config] { return std::ranges::contains(config.config().bars, "second", &BarConfig::name); };
+    expect(createBarOverride(config, "second"), "bar added");
+    const auto hasBar = [&config] { return std::ranges::contains(bars(config.config()), "second", &BarConfig::name); };
     expect(hasBar(), "the new bar is there");
     expect(
         !config.changeJournal().records().empty() && config.undoChange(config.changeJournal().records().size() - 1),
@@ -185,7 +191,7 @@ namespace {
     );
     expect(!hasBar(), "undo removes the bar whole");
     expect(config.redoChange().has_value() && hasBar(), "redo brings the bar back");
-    expect(config.deleteBarOverride("second") && !hasBar(), "bar removed");
+    expect(deleteBarOverride(config, "second") && !hasBar(), "bar removed");
 
     const std::vector<std::string> font{std::string(ConfigService::kThemeOverridesRoot), "font.ui"};
     expect(config.setOverride(font, std::string("Inter")), "theme value writes");

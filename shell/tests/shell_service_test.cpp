@@ -71,7 +71,7 @@ int main() {
   ::setenv("XDG_CACHE_HOME", (root / "cache").c_str(), 1);
   SessionBus shell;
   NotificationManager notifications;
-  CalculatorService calculator(nullptr, nullptr, nullptr);
+  CalculatorService calculator(nullptr, nullptr, {});
   ConfigService config;
   CountdownService timers(config, notifications);
   AlarmService alarms(config, notifications);

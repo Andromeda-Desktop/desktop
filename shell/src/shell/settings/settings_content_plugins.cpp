@@ -1,3 +1,4 @@
+#include "scripting/plugins_config.h"
 #include "shell/settings/settings_content_plugins.h"
 
 #include "config/config_types.h"
@@ -5,7 +6,6 @@
 #include "net/url_open.h"
 #include "scripting/plugin_api.h"
 #include "scripting/plugin_i18n.h"
-#include "scripting/plugin_id.h"
 #include "scripting/plugin_panel_shell.h"
 #include "scripting/plugin_registry.h"
 #include "shell/settings/plugin_store_tile.h"
@@ -14,13 +14,14 @@
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_registry.h"
-#include "shell/settings/widget_settings_registry.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
 #include "ui/dialogs/glyph_picker_dialog.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "util/plugin_id.h"
 #include "util/string_utils.h"
+#include "widgets/plugin_setting_specs.h"
 
 #include <algorithm>
 #include <cmath>
@@ -50,7 +51,7 @@ namespace settings {
       if (ctx.config == nullptr) {
         return plugin.enabled;
       }
-      return std::ranges::contains(ctx.config->plugins.enabled, plugin.id);
+      return std::ranges::contains(ctx.config->features.get<PluginsConfig>().enabled, plugin.id);
     }
 
     int pluginSourceOrder(std::string_view source) {
@@ -137,8 +138,9 @@ namespace settings {
     // Current value for a plugin setting: the override if present, else the manifest default.
     WidgetSettingValue
     pluginSettingValue(const Config& cfg, const std::string& pluginId, const WidgetSettingSpec& spec) {
-      const auto pluginIt = cfg.plugins.pluginSettings.find(pluginId);
-      if (pluginIt != cfg.plugins.pluginSettings.end()) {
+      const auto& byPlugin = cfg.features.get<settings::PluginSettings>().byPlugin;
+      const auto pluginIt = byPlugin.find(pluginId);
+      if (pluginIt != byPlugin.end()) {
         const auto keyIt = pluginIt->second.find(spec.schema.key);
         if (keyIt != pluginIt->second.end()) {
           return keyIt->second;
@@ -225,7 +227,7 @@ namespace settings {
         }
         SelectSetting selectSetting{std::move(options), valueAsString(value)};
         selectSetting.segmented = spec.segmented;
-        if (spec.schema.type == noctalia::config::schema::WidgetSettingType::Bool) {
+        if (spec.schema.type == andromeda::config::schema::WidgetSettingType::Bool) {
           selectSetting.valueType = SelectValueType::Boolean;
         }
         if (const auto* defaultString = std::get_if<std::string>(&spec.schema.defaultValue)) {

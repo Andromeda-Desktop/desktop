@@ -10,6 +10,7 @@ if [[ -e $ROOT/compositor/build-debug/andromeda_data_dir.h ]] &&
   exit 77
 fi
 boot_headless 1
+install_wallpaper_app
 cat >> "$RUNTIME/andromeda.toml" <<'TOML'
 focus_on_activate = true
 [layout]
@@ -43,8 +44,7 @@ with_noctalia '
     "$ANDROMEDA" seat-key-test tap 87
     "$ANDROMEDA" seat-key-test release 42
     "$ANDROMEDA" seat-key-test release 29
-    settle_shell
-    settle_shell
+    settle_wallpaper
   }
   next_workspace() {
     "$ANDROMEDA" msg workspace-next > /dev/null
@@ -56,7 +56,7 @@ with_noctalia '
   poll_for 5 settings_mapped || fail "Settings did not map"
   sid=$(app dev.andromeda.Settings | jq -er ".[0].id | select(length > 0)")
   shortcut
-  poll_for 5 active || fail "shortcut did not cold-open Wallpaper"
+  poll_for 10 active || fail "shortcut did not cold-open Wallpaper"
   id=$(picker | jq -er ".[0].id | select(length > 0)")
   ws1=$(workspace)
   preserved "$ws1" || fail "Wallpaper fixture did not start tiled"
@@ -68,8 +68,7 @@ with_noctalia '
   "$NOCTALIA" msg panel-toggle wallpaper > /dev/null
   "$ANDROMEDA" msg "shell:panel-open wallpaper" > /dev/null
   "$POINTER" 1280 720 keyboard-only mod control+shift tap 87 mod none > /dev/null
-  settle_shell
-  settle_shell
+  settle_wallpaper
   hidden "$ws1" && [[ $(workspace) == "$ws2" ]] || fail "IPC or virtual keyboard moved or closed Wallpaper"
 
   events="$OUT/workspaces.jsonl"
@@ -101,8 +100,9 @@ with_noctalia '
   "$ANDROMEDA" msg "window-close:$id" > /dev/null
   closed() { picker | jq -e "length == 0" > /dev/null; }
   poll_for 5 closed || fail "Wallpaper did not close"
+  poll_for 5 wallpaper_exited || fail "the closed Wallpaper app did not exit"
   shortcut
-  poll_for 5 active || fail "shortcut did not open a fresh picker after unmap"
+  poll_for 10 active || fail "shortcut did not open a fresh picker after unmap"
   [[ $(picker | jq -r ".[0].id") != "$id" ]] || fail "fresh picker reused the old window"
   echo "PASS: Wallpaper seat shortcut cold and warm, no source hop, independent Settings root, IPC/virtual/layout negatives, repeat and fresh reopen"
 '

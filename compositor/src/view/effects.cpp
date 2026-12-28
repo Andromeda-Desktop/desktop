@@ -1,6 +1,5 @@
 #include "view/effects.h"
 
-#include "config/config.h"
 #include "scene/effect_registry.h"
 
 #include <algorithm>
@@ -131,7 +130,7 @@ namespace andromeda {
     };
     bind(input.surface);
     // The isolated toplevel capture shows window effects only when effects are included in captures.
-    if (config().effects.inCapture) {
+    if (effectSettings().inCapture) {
       if (input.captureSurface != nullptr) {
         bind(input.captureSurface);
       }

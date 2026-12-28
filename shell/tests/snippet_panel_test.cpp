@@ -81,7 +81,7 @@ int main() {
     std::string copied;
     std::string told;
     int pasted = 0;
-    panel.addProvider(std::make_unique<ClipboardProvider>(&clipboard, nullptr));
+    panel.addProvider(std::make_unique<ClipboardProvider>(&clipboard, nullptr, [](auto done) { done({}); }));
     panel.addProvider(std::make_unique<SnippetProvider>(
         dir / "snippets",
         SnippetProvider::Hooks{

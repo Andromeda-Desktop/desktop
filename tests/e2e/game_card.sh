@@ -15,7 +15,7 @@ export GAME=$ROOT/compositor/build-debug/tests/game-client
 boot_headless 1
 printf '\n[[window_rule]]\nmatch.app_id = "^game-client$"\ngame = true\n' >> "$RUNTIME/andromeda.toml"
 run "$ANDROMEDA" msg config-reload > /dev/null
-printf '\n[weather]\nenabled = false\n' >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
+printf '\n[weather]\nenabled = false\n\n[accessibility]\nui_scale = 1.0\n' >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
 
 with_noctalia '
   msg() { "$NOCTALIA" msg "$@"; }

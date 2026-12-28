@@ -1,13 +1,17 @@
+#include "alerts/battery_warning_monitor.h"
+#include "app_catalog/desktop_entry.h"
 #include "auth/biometric_enrollment.h"
+#include "bar/widget_action.h"
 #include "calendar/calendar_service.h"
 #include "clipboard/clipboard_service.h"
 #include "compositors/compositor_detect.h"
 #include "compositors/compositor_platform.h"
+#include "compositors/settings_writes.h"
 #include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
-#include "config/dock_panel.h"
 #include "config/schema/config_schema.h"
 #include "config/schema/engine.h"
+#include "config/theme_settings_schema.h"
 #include "core/deferred_call.h"
 #include "core/input/cursor_shape.h"
 #include "core/log.h"
@@ -18,37 +22,57 @@
 #include "dbus/logind/power_config_service.h"
 #include "dbus/network/inetwork_service.h"
 #include "dbus/power/power_profiles_service.h"
+#include "alerts/battery_settings_schema.h"
+#include "dbus/bluetooth/bluetooth_settings_schema.h"
 #include "dbus/upower/upower_service.h"
+#include "lockscreen/lockscreen_settings.h"
+#include "pipewire/audio_settings_schema.h"
+#include "system/system_settings_schema.h"
+#include "system/brightness_settings_schema.h"
+#include "system/location_settings_schema.h"
+#include "system/night_light_settings_schema.h"
+#include "system/weather_settings_schema.h"
+#include "dock/dock_panel.h"
+#include "dock/dock_settings_schema.h"
 #include "i18n/i18n.h"
+#include "idle/idle_settings_schema.h"
+#include "calendar/calendar_settings_schema.h"
+#include "hooks/hook_settings_schema.h"
+#include "control_center/control_center_settings_schema.h"
+#include "lockscreen/lockscreen_settings_schema.h"
 #include "ipc/ipc_service.h"
 #include "notification/notification_manager.h"
+#include "notification/notification_settings_schema.h"
+#include "picture_text/picture_text_models.h"
 #include "pipewire/pipewire_service.h"
 #include "render/render_context.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
-#include "shell/bar/widget_action.h"
+#include "scripting/plugins_config.h"
+#include "session/session_settings.h"
 #include "shell/desktop_layout/desktop_layout.h"
-#include "shell/greeter/greeter_appearance_sync.h"
+#include "shell/greeter/greeter_sync_settings.h"
+#include "shell/lockscreen/lock_screen.h"
+#include "shell/lockscreen/lock_thumbnail.h"
+#include "shell/hot_corners/hot_corners_settings_schema.h"
+#include "shell/osd/osd_settings_schema.h"
+#include "shell/osk/osk_settings_schema.h"
 #include "shell/profile/avatar_path.h"
 #include "shell/settings/android_model.h"
-#include "shell/settings/font_family_catalog.h"
+#include "shell/settings/bar_shown_lanes.h"
 #include "shell/settings/printers_model.h"
 #include "shell/settings/settings_alert.h"
 #include "shell/settings/settings_bar_management.h"
 #include "shell/settings/settings_content.h"
-#include "shell/settings/settings_content_android.h"
 #include "shell/settings/settings_content_accessibility.h"
+#include "shell/settings/settings_content_android.h"
 #include "shell/settings/settings_content_appearance.h"
 #include "shell/settings/settings_content_bar.h"
 #include "shell/settings/settings_content_common.h"
-#include "shell/settings/bar_shown_lanes.h"
 #include "shell/settings/settings_content_desktop_layout.h"
 #include "shell/settings/settings_content_dock.h"
 #include "shell/settings/settings_content_launcher.h"
-#include "shell/lockscreen/lock_screen.h"
-#include "shell/lockscreen/lock_thumbnail.h"
 #include "shell/settings/settings_content_lock.h"
-#include "time/time_format.h"
 #include "shell/settings/settings_content_notifications.h"
 #include "shell/settings/settings_content_plugins.h"
 #include "shell/settings/settings_content_screenshot.h"
@@ -61,12 +85,10 @@
 #include "shell/settings/speaker_tuning.h"
 #include "shell/settings/vpn_page.h"
 #include "shell/tooltip/tooltip_manager.h"
-#include "picture_text/picture_text_models.h"
 #include "speech/speech_models.h"
-#include "system/battery_warning_monitor.h"
 #include "system/dependency_service.h"
 #include "system/distro_info.h"
-#include "system/desktop_entry.h"
+#include "time/time_format.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/control_motion.h"
@@ -77,7 +99,11 @@
 #include "ui/style.h"
 #include "util/string_utils.h"
 #include "util/sys_utils.h"
+#include "wallpaper/wallpaper_choices.h"
+#include "wallpaper/wallpaper_settings_schema.h"
 #include "wayland/toplevel_surface.h"
+#include "widgets/font_family_catalog.h"
+#include "widgets/placed_widgets.h"
 
 #include <algorithm>
 #include <chrono>
@@ -239,7 +265,8 @@ namespace {
   }
 
   bool patchSettingEntryValue(
-      settings::SettingEntry& entry, const std::vector<std::string>& path, const ConfigOverrideValue& value
+      settings::SettingEntry& entry, const Config& cfg, const std::vector<std::string>& path,
+      const ConfigOverrideValue& value
   ) {
     if (entry.path != path) {
       return false;
@@ -313,20 +340,19 @@ namespace {
       list->items = *items;
       return true;
     }
+    // Rows are not read back from the value: the committed config holds them.
     if (auto* sessionActions = std::get_if<settings::SessionPanelActionsSetting>(&entry.control)) {
-      const auto* items = std::get_if<std::vector<SessionPanelActionConfig>>(&value);
-      if (items == nullptr) {
+      if (!std::holds_alternative<OverrideRows>(value)) {
         return false;
       }
-      sessionActions->items = *items;
+      sessionActions->items = sessionSettings(cfg).actions;
       return true;
     }
     if (auto* filters = std::get_if<settings::NotificationFiltersSetting>(&entry.control)) {
-      const auto* items = std::get_if<std::vector<NotificationFilterConfig>>(&value);
-      if (items == nullptr) {
+      if (!std::holds_alternative<OverrideRows>(value)) {
         return false;
       }
-      filters->items = *items;
+      filters->items = notificationSettings(cfg).filters;
       return true;
     }
     if (auto* multi = std::get_if<settings::MultiSelectSetting>(&entry.control)) {
@@ -362,7 +388,7 @@ namespace {
   }
 
   bool patchSettingsRegistryValue(
-      std::vector<settings::SettingEntry>& registry, const std::vector<std::string>& path,
+      std::vector<settings::SettingEntry>& registry, const Config& cfg, const std::vector<std::string>& path,
       const ConfigOverrideValue& value
   ) {
     if (settingPathMayReshapeRegistry(path)) {
@@ -374,7 +400,7 @@ namespace {
       if (entry.path != path) {
         continue;
       }
-      if (!patchSettingEntryValue(entry, path, value)) {
+      if (!patchSettingEntryValue(entry, cfg, path, value)) {
         return false;
       }
       patched = true;
@@ -383,79 +409,79 @@ namespace {
   }
 
   std::optional<toml::table> configSectionTable(const Config& cfg, std::string_view section) {
-    namespace schema = noctalia::config::schema;
+    namespace schema = andromeda::config::schema;
 
     if (section == "audio") {
-      return schema::writeTable(cfg.audio, schema::audioSchema());
+      return schema::writeTable(audioSettings(cfg), audioSettingsSchema());
     }
     if (section == "battery") {
-      return schema::writeTable(cfg.battery, schema::batterySchema());
+      return schema::writeTable(batterySettings(cfg), batterySettingsSchema());
     }
     if (section == "bluetooth") {
-      return schema::writeTable(cfg.bluetooth, schema::bluetoothSchema());
+      return schema::writeTable(bluetoothSettings(cfg), bluetoothSettingsSchema());
     }
     if (section == "brightness") {
-      return schema::writeTable(cfg.brightness, schema::brightnessSchema());
+      return schema::writeTable(brightnessSettings(cfg), brightnessSettingsSchema());
     }
     if (section == "calendar") {
-      return schema::writeTable(cfg.calendar, schema::calendarSchema());
+      return schema::writeTable(calendarSettings(cfg), calendarSettingsSchema());
     }
     if (section == "control_center") {
-      return schema::writeTable(cfg.controlCenter, schema::controlCenterSchema());
+      return schema::writeTable(controlCenterSettings(cfg), controlCenterSettingsSchema());
     }
     if (section == "dock") {
-      return schema::writeTable(cfg.dock, schema::dockSchema());
+      return schema::writeTable(dockSettings(cfg), dockSettingsSchema());
     }
     if (section == "desktop_widgets") {
-      return schema::writeTable(cfg.desktopWidgets, schema::desktopWidgetsSchema());
+      return schema::writeTable(cfg.features.get<DesktopWidgetsConfig>(), widgets::desktopWidgetsSchema());
     }
     if (section == "hooks") {
-      return schema::writeTable(cfg.hooks, schema::hooksSchema());
+      return schema::writeTable(hooksSettings(cfg), hooksSettingsSchema());
     }
     if (section == "hot_corners") {
-      return schema::writeTable(cfg.hotCorners, schema::hotCornersSchema());
+      return schema::writeTable(hotCornersSettings(cfg), hotCornersSettingsSchema());
     }
     if (section == "on_screen_keyboard") {
-      return schema::writeTable(cfg.onScreenKeyboard, schema::onScreenKeyboardSchema());
+      return schema::writeTable(onScreenKeyboardSettings(cfg), onScreenKeyboardSettingsSchema());
     }
     if (section == "idle") {
-      return schema::writeTable(cfg.idle, schema::idleSchema());
+      return schema::writeTable(idleSettings(cfg), idleSettingsSchema());
     }
     if (section == "location") {
-      return schema::writeTable(cfg.location, schema::locationSchema());
+      return schema::writeTable(locationSettings(cfg), locationSettingsSchema());
     }
     if (section == "lockscreen") {
-      return schema::writeTable(cfg.lockscreen, schema::lockscreenSchema());
+      return schema::writeTable(lockscreenSettings(cfg), lockscreenSettingsSchema());
     }
     if (section == "lockscreen_widgets") {
-      return schema::writeTable(cfg.lockscreenWidgets, schema::lockscreenWidgetsSchema());
+      return schema::writeTable(cfg.features.get<LockscreenWidgetsConfig>(), widgets::lockscreenWidgetsSchema());
     }
     if (section == "nightlight") {
-      return schema::writeTable(cfg.nightlight, schema::nightlightSchema());
+      return schema::writeTable(nightLightSettings(cfg), nightLightSettingsSchema());
     }
     if (section == "notification") {
-      return schema::writeTable(cfg.notification, schema::notificationSchema());
+      return schema::writeTable(notificationSettings(cfg), notificationSettingsSchema());
     }
     if (section == "osd") {
-      return schema::writeTable(cfg.osd, schema::osdSchema());
+      return schema::writeTable(osdSettings(cfg), osdSettingsSchema());
     }
     if (section == "plugins") {
-      return schema::writeTable(cfg.plugins, schema::pluginsSchema());
+      return schema::writeTable(cfg.features.get<PluginsConfig>(), scripting::pluginsSchema());
     }
     if (section == "shell") {
       return schema::writeTable(cfg.shell, schema::shellSchema());
     }
     if (section == "system") {
-      return schema::writeTable(cfg.system, schema::systemSchema());
+      return schema::writeTable(systemSettings(cfg), systemSettingsSchema());
     }
     if (section == "theme") {
-      return schema::writeTable(cfg.theme, schema::themeSchema());
+      return schema::writeTable(themeSettings(cfg), themeSettingsSchema());
     }
     if (section == "wallpaper") {
-      return schema::writeTable(cfg.wallpaper, schema::wallpaperSchema());
+      return schema::writeTable(wallpaperSettings(cfg), wallpaperSettingsSchema());
     }
     if (section == "weather") {
-      return schema::writeTable(cfg.weather, schema::weatherSchema());
+      return schema::writeTable(weatherSettings(cfg), weatherSettingsSchema());
     }
     return std::nullopt;
   }
@@ -537,7 +563,7 @@ namespace {
         return false;
       }
       auto value = configOverrideValueFromNode(*node);
-      if (!value.has_value() || !patchSettingsRegistryValue(registry, path, *value)) {
+      if (!value.has_value() || !patchSettingsRegistryValue(registry, cfg, path, *value)) {
         return false;
       }
     }
@@ -765,8 +791,7 @@ settings::RegistryEnvironment SettingsWindow::buildRegistryEnvironment() const {
   env.openPage = [window = const_cast<SettingsWindow*>(this)](std::string page, std::string highlight) {
     window->navigateTo(std::move(page), {}, std::move(highlight), {});
   };
-  env.greeterSyncAvailable =
-      m_config != nullptr && greeter::appearanceSyncAvailable(m_config->config().shell.greeterSync);
+  env.greeterSyncAvailable = m_greeterSyncAvailable && m_greeterSyncAvailable();
   static const std::vector<settings::SelectOption> kFontFamilies = discoverFontFamilyOptions();
   env.fontFamilies = kFontFamilies;
   const auto allBatteryDeviceOptions = upowerBatteryDeviceOptions(m_upower);
@@ -782,7 +807,8 @@ settings::RegistryEnvironment SettingsWindow::buildRegistryEnvironment() const {
   if (env.batteryAvailable && m_config != nullptr) {
     for (const auto& option : env.batteryDeviceOptions) {
       env.batteryWarningThresholds.emplace(
-          option.value, batteryWarningThresholdForSelector(m_config->config().battery, m_upower, option.value)
+          option.value,
+          batteryWarningThresholdForSelector(batterySettings(m_config->config()), m_upower, option.value)
       );
     }
   }
@@ -790,7 +816,7 @@ settings::RegistryEnvironment SettingsWindow::buildRegistryEnvironment() const {
   env.availableOutputs = availableOutputs();
   if (m_config != nullptr && m_config->hasEffectiveOverride({"idle", "behavior"})) {
     if (const auto baseline = m_config->configWithoutOverride({"idle", "behavior"}); baseline.has_value()) {
-      env.idleBaseline = baseline->idle.behaviors;
+      env.idleBaseline = idleSettings(*baseline).behaviors;
     }
   }
   return env;
@@ -824,7 +850,7 @@ void SettingsWindow::syncSelectedBarState(const Config& cfg, const std::vector<s
     return;
   }
   if (m_selectedSection == "desktop-dock") {
-    if (settings::findDockMonitorOverride(cfg.dock, m_selectedMonitorOverride) == nullptr) {
+    if (settings::findDockMonitorOverride(dockSettings(cfg), m_selectedMonitorOverride) == nullptr) {
       m_selectedMonitorOverride.clear();
     }
     return;
@@ -988,7 +1014,7 @@ settings::SettingsContentContext SettingsWindow::makeContentContext(
             m_sessionActionSummaryLabels[index] = label;
           },
       .bindSessionActionsEditState = [this](
-                                         std::shared_ptr<std::vector<SessionPanelActionConfig>> state
+                                         std::shared_ptr<std::vector<SessionAction>> state
                                      ) { m_sessionActionsEditState = std::move(state); },
       .closeHostedEditor = {},
       .confirmDelete =
@@ -999,7 +1025,7 @@ settings::SettingsContentContext SettingsWindow::makeContentContext(
   };
 }
 
-void SettingsWindow::syncSessionActionInlineSummary(std::size_t index, const SessionPanelActionConfig& row) {
+void SettingsWindow::syncSessionActionInlineSummary(std::size_t index, const SessionAction& row) {
   if (index >= m_sessionActionSummaryLabels.size()) {
     return;
   }
@@ -1019,7 +1045,7 @@ bool SettingsWindow::partVisible(const settings::SettingsPart& part) const {
     return AndroidModel::available();
   }
   return part.sections.empty() || std::ranges::any_of(part.sections, [this](settings::SettingsSection section) {
-           return section == settings::SettingsSection::Bar ? m_config != nullptr && !m_config->config().bars.empty()
+           return section == settings::SettingsSection::Bar ? m_config != nullptr && !bars(m_config->config()).empty()
                                                             : std::ranges::contains(m_sections, section);
          });
 }
@@ -1172,22 +1198,23 @@ void SettingsWindow::addDockContent(
     return;
   }
   const Config& cfg = m_config->config();
-  settings::SettingsDockContext ctx{.scale = scale, .rows = {}, .dock = cfg.dock};
+  const DockSettings& dock = dockSettings(cfg);
+  settings::SettingsDockContext ctx{.scale = scale, .rows = {}, .dock = dock};
   for (const auto& entry : m_settingsRegistry) {
     if (settings::settingEntryOnPart(entry, m_buildPart, {}, m_selectedMonitorOverride)
         && (!entry.visibleWhen || entry.visibleWhen(cfg))) {
       ctx.rows.push_back(&entry);
     }
   }
-  if (const auto* override = settings::findDockMonitorOverride(cfg.dock, m_selectedMonitorOverride);
+  if (const auto* override = settings::findDockMonitorOverride(dock, m_selectedMonitorOverride);
       override != nullptr) {
-    ctx.dock = resolveDockMonitorOverride(cfg.dock, *override);
+    ctx.dock = resolveDockMonitorOverride(dock, *override);
   }
-  const BarConfig* panel = dock_panel::barShowing(ctx.dock, cfg.bars);
+  const BarConfig* panel = dock_panel::barShowing(ctx.dock, bars(cfg));
   ctx.inPanel = panel != nullptr;
   if (panel == nullptr) {
-    const auto it = std::ranges::find_if(cfg.bars, dock_panel::canHold);
-    panel = it != cfg.bars.end() ? &*it : nullptr;
+    const auto it = std::ranges::find_if(bars(cfg), dock_panel::canHold);
+    panel = it != bars(cfg).end() ? &*it : nullptr;
   }
   ctx.panelAtTop = panel != nullptr && panel->position == "top";
   settings::SettingsControlFactory factory(contentContext());
@@ -1195,7 +1222,7 @@ void SettingsWindow::addDockContent(
   ctx.renderer = &m_surface->renderTarget().renderer();
   ctx.wallpaper = pictureWallpaper();
   ctx.appIcon = [this](const DesktopEntry& entry, float size) { return appIcon(entry, size); };
-  ctx.screens = settings::dockScreens(cfg.dock, availableOutputs().size());
+  ctx.screens = settings::dockScreens(dock, availableOutputs().size());
   ctx.screen = m_selectedMonitorOverride;
   ctx.selectScreen = [this](std::string table) {
     m_selectedMonitorOverride = std::move(table);
@@ -1204,12 +1231,12 @@ void SettingsWindow::addDockContent(
   };
   ctx.addScreen = [this] { openMonitorOverrideCreateDialog(std::nullopt); };
   const std::string screen =
-      settings::findDockMonitorOverride(cfg.dock, m_selectedMonitorOverride) != nullptr ? m_selectedMonitorOverride
+      settings::findDockMonitorOverride(dockSettings(cfg), m_selectedMonitorOverride) != nullptr ? m_selectedMonitorOverride
                                                                                         : std::string{};
   ctx.pinnedPath = screen.empty() ? std::vector<std::string>{"dock", "pinned"}
                                   : std::vector<std::string>{"dock", "monitor", screen, "pinned"};
   ctx.pinned = [this, screen] {
-    const DockConfig& dock = m_config->config().dock;
+    const DockSettings& dock = dockSettings(m_config->config());
     const auto* override = settings::findDockMonitorOverride(dock, screen);
     return override != nullptr ? resolveDockMonitorOverride(dock, *override).pinned : dock.pinned;
   };
@@ -1256,11 +1283,11 @@ void SettingsWindow::addLockContent(const std::function<settings::SettingsConten
       .factory = &factory,
       .renderer = &m_surface->renderTarget().renderer(),
       .wallpaper = pictureWallpaper(),
-      .lock = m_config->config().lockscreen,
+      .lock = lockscreenSettings(m_config->config()),
       .parts = openParts(),
       .animations = &m_animations,
       .h24 = formatIs24Hour(m_config->config().shell.timeFormat),
-      .videoBroken = lockVideoBroken(m_config->config().lockscreen.wallpaper),
+      .videoBroken = lockVideoBroken(lockscreenSettings(m_config->config()).wallpaper),
   };
   for (const auto* row : ctx.rows) {
     if (row->path.empty() && row->group == "~lock") {
@@ -1334,7 +1361,7 @@ void SettingsWindow::addDesktopLayoutContent(
       .factory = &factory,
       .renderer = &m_surface->renderTarget().renderer(),
       .wallpaper = pictureWallpaper(),
-      .dockApps = cfg.dock.pinned.size(),
+      .dockApps = dockSettings(cfg).pinned.size(),
       .open =
           [this](std::string page, std::string highlight) {
             navigateTo(std::move(page), {}, std::move(highlight));
@@ -1465,7 +1492,7 @@ std::vector<const settings::SettingEntry*> SettingsWindow::shownRows() const {
 }
 
 std::string SettingsWindow::pictureWallpaper() const {
-  std::string path = m_config != nullptr ? m_config->getWallpaperPath({}) : std::string{};
+  std::string path = m_config != nullptr ? wallpaperChoices(*m_config).getWallpaperPath({}) : std::string{};
   return path.starts_with("color:") ? std::string{} : path;
 }
 
@@ -1554,7 +1581,7 @@ void SettingsWindow::rebuildSettingsContent() {
   }
   const DockMonitorOverride* selectedDockMonitorOverride = nullptr;
   if (m_selectedSection == "desktop-dock" && !m_selectedMonitorOverride.empty()) {
-    selectedDockMonitorOverride = settings::findDockMonitorOverride(cfg.dock, m_selectedMonitorOverride);
+    selectedDockMonitorOverride = settings::findDockMonitorOverride(dockSettings(cfg), m_selectedMonitorOverride);
   }
 
   logSettingsProfile("rebuildContent setup", phaseProfileWatch);
@@ -1713,7 +1740,7 @@ void SettingsWindow::rebuildSettingsContent() {
               .scale = scale,
               .part = m_buildPart,
               .plugins = m_pluginList,
-              .sources = cfg.plugins.sources,
+              .sources = cfg.features.get<PluginsConfig>().sources,
               .pluginsLoading = m_pluginListDirty || m_pluginListRefreshInFlight,
               .setEnabled =
                   [this](const std::string& id, bool enable) {
@@ -1736,7 +1763,7 @@ void SettingsWindow::rebuildSettingsContent() {
                   },
               .editSource = [this](PluginSourceConfig source) { openPluginSourceCreateEditor(std::move(source)); },
               .updateSource = [this](const std::string& source) { m_pluginManager->update(source); },
-              .autoUpdateMode = cfg.plugins.autoUpdate,
+              .autoUpdateMode = cfg.features.get<PluginsConfig>().autoUpdate,
               .setAutoUpdate =
                   [this](PluginAutoUpdateMode mode) {
                     m_pluginManager->setAutoUpdateMode(mode);
@@ -2332,7 +2359,7 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
             },
         .captionAlways = true,
         .searchText = "calendar events cache encryption storage keyring retry migration unlock",
-        .visibleWhen = [](const Config& config) { return config.calendar.enabled; },
+        .visibleWhen = [](const Config& config) { return calendarSettings(config).enabled; },
     };
     m_settingsRegistry.insert(it, std::move(retry));
   }
@@ -2508,7 +2535,7 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
         .title = i18n::tr("settings.schema.shell.greeter-sync-auto.label"),
         .subtitle = i18n::tr("settings.schema.shell.greeter-sync-auto.description"),
         .path = {"shell", "greeter_sync", "auto_sync"},
-        .control = settings::ToggleSetting{cfg.shell.greeterSync.autoSync},
+        .control = settings::ToggleSetting{greeterSyncSettings(cfg).autoSync},
         .searchText = "greeter sync auto automatic",
     });
   }
@@ -2628,7 +2655,7 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
                 .glyph = {}
             },
         .searchText = "lockscreen widgets editor edit layout clock size seconds",
-        .visibleWhen = [](const Config& c) { return c.lockscreen.enabled; },
+        .visibleWhen = [](const Config& c) { return lockscreenSettings(c).enabled; },
     };
     m_settingsRegistry.insert(it, std::move(btn));
   }
@@ -2642,7 +2669,7 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
     if (it != m_settingsRegistry.end()) {
       ++it;
     }
-    const settings::SettingVisibility calendarOn = [](const Config& c) { return c.calendar.enabled; };
+    const settings::SettingVisibility calendarOn = [](const Config& c) { return calendarSettings(c).enabled; };
     settings::SettingEntry addBtn{
         .section = settings::SettingsSection::Calendar,
         .group = "calendar-accounts",
@@ -2660,7 +2687,7 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
     it = m_settingsRegistry.insert(it, std::move(addBtn));
     ++it;
 
-    for (const CalendarConfig::Account& account : cfg.calendar.accounts) {
+    for (const CalendarConfig::Account& account : calendarSettings(cfg).accounts) {
       if (account.type != "google" && account.type != "caldav" && account.type != "ics" && account.type != "vdir") {
         continue;
       }
@@ -2740,8 +2767,12 @@ std::vector<std::vector<std::string>> SettingsWindow::currentPageResetPaths() co
 bool SettingsWindow::tryPatchSettingsRegistryValue(
     const std::vector<std::string>& path, const ConfigOverrideValue& value
 ) {
+  if (m_config == nullptr) {
+    return false;
+  }
+
   std::vector<settings::SettingEntry> patchedRegistry = m_settingsRegistry;
-  if (!patchSettingsRegistryValue(patchedRegistry, path, value)) {
+  if (!patchSettingsRegistryValue(patchedRegistry, m_config->config(), path, value)) {
     return false;
   }
   m_settingsRegistry = std::move(patchedRegistry);
@@ -2751,9 +2782,13 @@ bool SettingsWindow::tryPatchSettingsRegistryValue(
 bool SettingsWindow::tryPatchSettingsRegistryOverrides(
     const std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>& overrides
 ) {
+  if (m_config == nullptr) {
+    return false;
+  }
+
   std::vector<settings::SettingEntry> patchedRegistry = m_settingsRegistry;
   for (const auto& [path, value] : overrides) {
-    if (!patchSettingsRegistryValue(patchedRegistry, path, value)) {
+    if (!patchSettingsRegistryValue(patchedRegistry, m_config->config(), path, value)) {
       return false;
     }
   }

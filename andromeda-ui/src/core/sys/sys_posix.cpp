@@ -1,5 +1,6 @@
 #include "core/sys/sys.h"
 #include "core/sys/poll.h"
+#include "protocols/heap.h"
 
 #include <cerrno>
 #include <csignal>
@@ -25,6 +26,7 @@ namespace sys {
     sigset_t none;
     sigemptyset(&none);
     ::sigprocmask(SIG_SETMASK, &none, nullptr);
+    heap::allowHugePagesInChild();
   }
 
   void resetChildSignals(posix_spawnattr_t* attr) {
@@ -60,6 +62,7 @@ namespace sys {
     posix_spawnattr_setpgroup(&attr, 0);
     resetChildSignals(&attr);
     pid_t pid = -1;
+    const heap::HugePagesForChild hugePages;
     const int rc = ::posix_spawn(&pid, program.c_str(), &actions, &attr, args.data(), envp.data());
     posix_spawnattr_destroy(&attr);
     posix_spawn_file_actions_destroy(&actions);

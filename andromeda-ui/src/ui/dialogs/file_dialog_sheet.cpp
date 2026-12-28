@@ -5,6 +5,7 @@
 #include "core/input/key_modifiers.h"
 #include "core/input/keybind_matcher.h"
 #include "i18n/i18n.h"
+#include "platform/input_events.h"
 #include "render/core/render_styles.h"
 #include "render/core/renderer.h"
 #include "render/scene/input_area.h"
@@ -16,7 +17,6 @@
 #include "ui/files/file_browser.h"
 #include "ui/palette.h"
 #include "ui/style.h"
-#include "wayland/wayland_seat.h"
 
 #include <algorithm>
 #include <glib.h>

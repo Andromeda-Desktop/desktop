@@ -14,7 +14,7 @@
 #include "core/input/cursor_shape.h"
 #include "render/scene/hover_tracker.h"
 #include "render/scene/input_area.h"
-#include "ui/text_input_client.h"
+#include "render/scene/text_input_client.h"
 
 class InputArea;
 class Node;
@@ -47,6 +47,8 @@ public:
   [[nodiscard]] static bool inSceneTeardown() noexcept { return s_sceneTeardown; }
   // True inside the hover loss of forgetHover (a scene rebuild or a recycled item), not the pointer leaving the area.
   [[nodiscard]] static bool inHoverForget() noexcept { return s_hoverForgotten; }
+  // True inside the hover update of syncPointerHover (content moved under a still pointer), not pointer motion.
+  [[nodiscard]] static bool inScrollHover() noexcept { return s_scrollHover; }
   // True after Tab moved focus, until the next pointer press: the focus ring shows only then (rulebook 11).
   [[nodiscard]] static bool focusVisible() noexcept { return s_focusVisible; }
   // Focus moved by a key other than Tab (arrows in a roving group): the ring shows as after Tab.
@@ -118,6 +120,7 @@ public:
 private:
   static inline bool s_sceneTeardown = false;
   static inline bool s_hoverForgotten = false;
+  static inline bool s_scrollHover = false;
   static inline bool s_focusVisible = false;
   InputArea* findInputAreaAt(float x, float y);
   [[nodiscard]] bool isAttachedToScene(const InputArea* area) const;

@@ -3403,16 +3403,7 @@
   },
   "wallpaper": {
     "panel": {
-      "all-monitors": "VŠE",
-      "color-title": "Barva tapety",
-      "filter-placeholder": "Filtrovat...",
-      "flatten": "Sloučit",
-      "loading": "Načítání tapet...",
-      "sort-date-asc": "Seřadit podle data (nejstarší první)",
-      "sort-date-desc": "Seřadit podle data (nejnovější první)",
-      "sort-name-asc": "Seřadit podle názvu (A-Z)",
-      "sort-name-desc": "Seřadit podle názvu (Z-A)",
-      "title": "Tapeta"
+      "loading": "Načítání tapet..."
     }
   },
   "weather": {

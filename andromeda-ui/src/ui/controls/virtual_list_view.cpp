@@ -4,6 +4,7 @@
 #include "render/scene/input_dispatcher.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/style.h"
+#include "ui/tooltip/tooltip_manager.h"
 
 #include <algorithm>
 #include <cmath>
@@ -395,6 +396,14 @@ void VirtualListView::doLayout(Renderer& renderer) {
           || m_slotBoundWidthKey[slotIndex] != bindWidthKey
           || m_slotBoundHovered[slotIndex] != hovered;
 
+      // The slot's own index: notifyDataChanged() clears m_slotBoundIndex, and the keys stay.
+      const bool otherItem =
+          slot->boundIndex().has_value() && (*slot->boundIndex() != index || m_slotBoundKey[slotIndex] != key);
+      const bool moved = slot->visible() && std::abs(slot->y() - itemY) >= 0.5F;
+      if (otherItem || moved) {
+        TooltipManager::instance().onContentMoved(slot, !moved);
+      }
+
       slot->setBoundIndex(index);
       slot->setEnabled(m_adapter->itemInteractive(index));
       slot->setPosition(0.0F, itemY);
@@ -420,6 +429,9 @@ void VirtualListView::doLayout(Renderer& renderer) {
   for (std::size_t slotIndex = 0; slotIndex < m_pool.size(); ++slotIndex) {
     if (slotActive[slotIndex] || m_pool[slotIndex] == nullptr) {
       continue;
+    }
+    if (m_pool[slotIndex]->visible()) {
+      TooltipManager::instance().onContentMoved(m_pool[slotIndex], false);
     }
     m_pool[slotIndex]->setVisible(false);
     m_pool[slotIndex]->setBoundIndex(std::nullopt);

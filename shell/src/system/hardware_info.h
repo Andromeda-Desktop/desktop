@@ -11,6 +11,12 @@
 [[nodiscard]] std::string memoryTotalLabel();
 [[nodiscard]] std::string compositorLabel();
 
+struct CompositorIdentity {
+  std::string name;
+  std::string envHint; // what the environment says about it; empty: nothing
+};
+[[nodiscard]] CompositorIdentity compositorIdentity();
+
 // First non-blank line of the compositor's version output with its first letter capitalized (e.g.
 // "Andromeda 0.1.0 (350794892e2b)"). Probed once per process on a worker thread. Main thread only. Returns nullopt
 // while unresolved; `onResolved` then runs on the main loop once the probe finishes (only the latest pending callback

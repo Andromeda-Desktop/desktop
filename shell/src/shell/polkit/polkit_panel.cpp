@@ -4,6 +4,7 @@
 #include "config/config_types.h"
 #include "core/input/key_modifiers.h"
 #include "core/input/keybind_matcher.h"
+#include "core/sys/secure_wipe.h"
 #include "design_tokens.h"
 #include "dbus/polkit/polkit_agent.h"
 #include "shell/polkit/askpass_broker.h"
@@ -19,7 +20,6 @@
 #include "ui/controls/select.h"
 #include "ui/palette.h"
 #include "ui/style.h"
-#include "util/secure_wipe.h"
 
 #include <algorithm>
 #include <cctype>

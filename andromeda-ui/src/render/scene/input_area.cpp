@@ -4,7 +4,7 @@
 #include "core/input/input_codes.h"
 
 #include "core/input/cursor_shape.h"
-#include "platform/input_events.h"
+#include "render/scene/input_clock.h"
 
 #include <algorithm>
 #include <chrono>

@@ -5,8 +5,10 @@
 #include "core/timer_manager.h"
 #include "dbus/file_manager1.h"
 #include "launcher/launcher_provider.h"
+#include "launcher/provider_roles.h"
 #include "system/index_client.h"
 
+#include <chrono>
 #include <deque>
 #include <filesystem>
 #include <functional>
@@ -26,18 +28,14 @@ class SessionBus;
 
 // Files from the andromeda-index daemon ($XDG_RUNTIME_DIR/andromeda-index.sock). Queries go out on one socket that
 // the main loop polls; answers arrive in request order, and only the answer to the newest query is shown.
-class FilesProvider final : public LauncherProvider, public PollSource {
+class FilesProvider final : public LauncherProvider, public PollSource, public LauncherFilesRole {
 public:
   static constexpr std::size_t kMinQuery = 3;
   static constexpr int kLimit = 8;
   // The Files scope ("Show all files"): more rows, newest first.
   static constexpr int kScopedLimit = 50;
-  using RecentEntry = std::pair<std::int64_t, std::string>;
-  static std::shared_ptr<const std::vector<RecentEntry>> recentEntries();
-  // Id of the "Show all files" row after the section's files.
-  static constexpr std::string_view kShowAllId = "files:show-all";
 
-  FilesProvider(ClipboardService* clipboard, SessionBus* bus);
+  FilesProvider(ClipboardService* clipboard, SessionBus* bus, ActivationTokenRequest activationToken);
   ~FilesProvider() override;
   FilesProvider(const FilesProvider&) = delete;
   FilesProvider& operator=(const FilesProvider&) = delete;
@@ -54,6 +52,9 @@ public:
   void setResultsChangedCallback(std::function<void()> callback) override { m_onResultsChanged = std::move(callback); }
 
   void reset() override;
+  // The daemon drops what a search needs a while after the last one: loading it again starts before the text is long
+  // enough to search for. Once in a launcher session.
+  void prepare() const override;
   [[nodiscard]] std::vector<LauncherResult> query(std::string_view text) const override;
   // The Files scope: the launcher routes every query here while its scope token shows.
   [[nodiscard]] std::vector<LauncherResult> queryPrefixed(std::string_view text) const override;
@@ -65,9 +66,7 @@ public:
   void setQueryRequestedCallback(std::function<void(std::string)> callback) override {
     m_onQueryRequested = std::move(callback);
   }
-  // Kind filter of the Files scope: a daemon kind word (pdf, image, ...) or empty for all. With a kind, an empty
-  // query lists the newest files of that kind.
-  void setScopeKind(std::string kind) { m_scopeKind = std::move(kind); }
+  void setScopeKind(std::string kind) override { m_scopeKind = std::move(kind); }
   // What the shell does for a file outside this provider. An unset one hides its actions.
   struct Hooks {
     std::function<void(const std::filesystem::path&)> trash;
@@ -112,11 +111,14 @@ private:
 
   ClipboardService* m_clipboard = nullptr;
   SessionBus* m_bus = nullptr;
+  ActivationTokenRequest m_activationToken;
   mutable std::unique_ptr<QuickLookClient> m_quickLook;
   std::function<void()> m_onResultsChanged;
   std::function<void(std::string)> m_onQueryRequested;
   mutable IndexClient m_client;
-  mutable std::deque<Request> m_pending; // queries sent, oldest first
+  mutable std::deque<std::optional<Request>> m_pending; // queries sent, oldest first; nullopt = prepare()
+  mutable bool m_indexLoaded = false; // prepare() ran in this session
+  mutable std::optional<std::chrono::steady_clock::time_point> m_queriedAt;
   mutable std::optional<Request> m_requested;
   mutable std::optional<std::string> m_answered;
   mutable std::optional<std::string> m_answeredScope;

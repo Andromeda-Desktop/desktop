@@ -4,16 +4,18 @@
 
 #include <array>
 #include <format>
+#include <functional>
 #include <span>
 #include <tuple>
 #include <utility>
 #include <string>
 #include <string_view>
 
-// The compositor's own UI text (overview menus and labels) in the shell's language (config appearance.language),
+// The compositor's own UI text (overview menus and labels) in the language returned by the provider,
 // with English as the fallback. Catalogs: compositor/translations/<lang>.json.
 namespace strings {
 
+  void setLanguageProvider(std::function<std::string()> provider);
   [[nodiscard]] std::string lookup(std::string_view key, std::span<const i18n::detail::Pair> args);
 
   // tr("compositor.overview.menu.close") or tr("compositor.overview.menu.move-to", "name", name): trailing name, value pairs.

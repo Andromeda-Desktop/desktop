@@ -1,6 +1,6 @@
 #include "shell/setup/setup_steps_model.h"
 
-#include "shell/settings/update_problem.h"
+#include "system/update_problem.h"
 
 #include <algorithm>
 

@@ -17,7 +17,7 @@
 #include "ui/controls/segmented.h"
 #include "ui/palette.h"
 #include "ui/style.h"
-#include "util/secure_wipe.h"
+#include "core/sys/secure_wipe.h"
 
 #include <algorithm>
 #include <map>

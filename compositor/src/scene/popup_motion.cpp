@@ -1,5 +1,6 @@
 #include "scene/popup_motion.h"
 
+#include "core/animation_loop.h"
 #include "output/output.h"
 #include "scene/buffer_copy.h"
 #include "server/server.h"
@@ -132,7 +133,7 @@ namespace andromeda {
   )
       : m_server(&server), m_output(output), m_host(place.host), m_motion(motion), m_width(place.width),
         m_height(place.height) {
-    m_server->registerAnimatable(this);
+    m_server->animationLoop().add(*this);
     const std::optional<wlr_box> box = boxInHost(place);
     if (!box) {
       return;
@@ -173,7 +174,7 @@ namespace andromeda {
   }
 
   PopupReturn::~PopupReturn() {
-    m_server->unregisterAnimatable(this);
+    m_server->animationLoop().remove(*this);
     if (m_tree != nullptr) {
       wlr_scene_node_destroy(&m_tree->node);
     }

@@ -178,6 +178,30 @@ int main() {
     MotionService::instance().setReduced(false);
   }
 
+  // What comes and goes travels at full strength; with reduced motion it fades and never leaves its place.
+  for (const bool reduced : {false, true}) {
+    AnimationManager manager;
+    MotionService::instance().setReduced(reduced);
+    const desk::motion::SpringConfig spring{.damping = 0.8, .stiffness = 342.0};
+    MotionService::Reveal pose = MotionService::instance().reveal(1.0F);
+    const auto start = std::chrono::steady_clock::now();
+    const auto show = [&pose](float v) { pose = MotionService::instance().reveal(v); };
+    manager.driveReveal(0, 1.0F, false, spring, 32.0F, show);
+    manager.tickAt(start + std::chrono::milliseconds(16));
+    manager.tickAt(start + std::chrono::milliseconds(48));
+    if (reduced) {
+      ok &= check(pose.away == 0.0F && pose.opacity > 0.0F && pose.opacity < 1.0F, "reduced reveal did not fade");
+    } else {
+      ok &= check(pose.opacity == 1.0F && pose.away > 0.0F && pose.away < 1.0F, "reveal did not travel");
+    }
+    for (int i = 0; i < 60; ++i) {
+      manager.tickAt(start + std::chrono::milliseconds(64 + 16 * i));
+    }
+    ok &= check(reduced ? pose.opacity == 0.0F : pose.away == 1.0F, "reveal did not end hidden");
+    ok &= check(!manager.hasActive(), "reveal kept running");
+    MotionService::instance().setReduced(false);
+  }
+
   {
     // Idle threshold: a spring stops at 0.5 px of its target and lands exactly on it.
     AnimationManager manager;
@@ -356,6 +380,37 @@ int main() {
     }
     ok &= check(completed && std::fabs(value - 1000.0F) < 0.5F, "a 1 s tween at 10 fps did not end after 1 s");
     manager.cancelAll();
+  }
+
+  {
+    // A spring started while a frame is prepared moves in that frame; the next tick adds one frame, not two.
+    AnimationManager manager;
+    const desk::motion::SpringConfig spring{.damping = 1.0, .stiffness = 100.0};
+    const auto f0 = std::chrono::steady_clock::now();
+    manager.tickAt(f0);
+    float value = 0.0F;
+    float late = 0.0F;
+    int completed = 0;
+    manager.animateSpring(0.0F, 100.0F, spring, [&value](float v) { value = v; }, [&completed] { ++completed; });
+    manager.animateStaggered(3, 0.0F, 100.0F, spring, [&late](float v) { late = v; });
+    manager.stepNew(f0 + std::chrono::milliseconds(5));
+    manager.stepNew(f0 + std::chrono::milliseconds(6));
+    desk::motion::Spring expected(0.0, 100.0, spring);
+    ok &= check(
+        std::fabs(value - static_cast<float>(expected.step(1.0 / 60.0))) < 0.01F, "a new spring did not move in its frame"
+    );
+    ok &= check(late == 0.0F, "a staggered spring moved before its delay");
+    manager.tickAt(f0 + std::chrono::milliseconds(16));
+    ok &= check(
+        std::fabs(value - static_cast<float>(expected.step(0.016))) < 0.01F, "the tick after a first step was not one frame"
+    );
+    // A travel under the threshold settles in its first step: the completion still runs once, on the tick.
+    manager.cancelAll();
+    manager.animateSpring(0.0F, 0.0001F, spring, {}, [&completed] { ++completed; });
+    manager.stepNew(f0 + std::chrono::milliseconds(20));
+    ok &= check(completed == 0 && manager.hasActive(), "a first step ran a completion");
+    manager.tickAt(f0 + std::chrono::milliseconds(32));
+    ok &= check(completed == 1 && !manager.hasActive(), "a spring settled in its first step lost its completion");
   }
 
   resetMotion();

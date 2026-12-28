@@ -2,10 +2,12 @@
 #include "shell/desktop/desktop_icons.h"
 #include "core/input/cursor_shape.h"
 
-#include "a11y/a11y_roots.h"
+#include "platform/a11y_roots.h"
 #include "config/atomic_file.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "config/safe_layer.h"
+#include "desktop_icons/desktop_icons_settings.h"
 #include "dbus/session_bus.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -18,12 +20,12 @@
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "shell/chrome_edges.h"
-#include "shell/desktop/desktop_file_ops.h"
+#include "dbus/desktop_file_ops.h"
 #include "shell/desktop/desktop_icon_name.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "system/default_apps.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
 #include "system/launch_context.h"
 #include "ui/app_icon.h"
@@ -45,6 +47,7 @@
 #include "wayland/layer_surface.h"
 #include "wayland/wayland_connection.h"
 #include "wayland/wayland_seat.h"
+#include "widgets/placed_widgets.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -198,9 +201,10 @@ void DesktopIcons::sync() {
   }
   const auto& outputs = m_wayland->outputs();
   wl_output* first = outputs.empty() ? nullptr : outputs.front().output;
-  const bool want = m_config->config().desktopIcons.enabled && first != nullptr;
+  const DesktopIconsConfig& icons = desktopIconsSettings(m_config->config());
+  const bool want = icons.enabled && first != nullptr;
   // Snap to Grid turned on (menu, Settings or config file) snaps every free icon to the cell saved with it.
-  const bool snap = m_config->config().desktopIcons.snapToGrid;
+  const bool snap = icons.snapToGrid;
   if (snap && m_snapToGrid == false && !m_freeAt.empty()) {
     m_freeAt.clear();
     saveSlots();
@@ -371,7 +375,7 @@ std::optional<std::size_t> DesktopIcons::folderAt(float x, float y) const {
 DesktopIcons::Slot DesktopIcons::slotAt(float x, float y) const {
   const int rows = std::max(1, (static_cast<int>(m_surface->height()) - 2 * m_margin) / m_cellH);
   const int columns = std::max(1, (static_cast<int>(m_surface->width()) - 2 * m_margin) / m_cellW);
-  const bool fromRight = m_config->config().desktopIcons.startCorner == DesktopIconsCorner::TopRight;
+  const bool fromRight = desktopIconsSettings(m_config->config()).startCorner == DesktopIconsCorner::TopRight;
   const float fromEdge = fromRight ? static_cast<float>(m_surface->width()) - m_margin - x : x - m_margin;
   return {.column = std::clamp(static_cast<int>(fromEdge / m_cellW), 0, columns - 1),
           .row = std::clamp(static_cast<int>((y - m_margin) / m_cellH), 0, rows - 1)};
@@ -738,11 +742,12 @@ void DesktopIcons::addShortcut(const std::filesystem::path& desktopEntry) {
 }
 
 bool DesktopIcons::freePlacement() const {
-  return !m_config->config().desktopIcons.snapToGrid && !m_config->config().desktopIcons.stacks;
+  const DesktopIconsConfig& icons = desktopIconsSettings(m_config->config());
+  return !icons.snapToGrid && !icons.stacks;
 }
 
 void DesktopIcons::placeAt(const std::string& name, float x, float y) {
-  if (m_surface == nullptr || m_config->config().desktopIcons.stacks) {
+  if (m_surface == nullptr || desktopIconsSettings(m_config->config()).stacks) {
     return;
   }
   const Slot slot = slotAt(x, y);
@@ -760,7 +765,7 @@ void DesktopIcons::placeAt(const std::string& name, float x, float y) {
     const float left = std::clamp(x - static_cast<float>(m_cellW) / 2.0F, 0.0F, w - static_cast<float>(m_cellW));
     const float top = std::clamp(y - static_cast<float>(m_plate) / 2.0F, 0.0F,
                                  static_cast<float>(m_surface->height()) - static_cast<float>(m_cellH));
-    const bool fromRight = m_config->config().desktopIcons.startCorner == DesktopIconsCorner::TopRight;
+    const bool fromRight = desktopIconsSettings(m_config->config()).startCorner == DesktopIconsCorner::TopRight;
     m_freeAt[name] = {(fromRight ? w - static_cast<float>(m_cellW) - left : left) / m_scale, top / m_scale};
   } else {
     m_freeAt.erase(name);
@@ -943,7 +948,7 @@ void DesktopIcons::close() {
 }
 
 float DesktopIcons::slotX(int column) const {
-  const bool fromRight = m_config->config().desktopIcons.startCorner == DesktopIconsCorner::TopRight;
+  const bool fromRight = desktopIconsSettings(m_config->config()).startCorner == DesktopIconsCorner::TopRight;
   return fromRight ? static_cast<float>(static_cast<int>(m_surface->width()) - m_margin - (column + 1) * m_cellW)
                    : static_cast<float>(m_margin + column * m_cellW);
 }
@@ -952,9 +957,10 @@ float DesktopIcons::slotY(int row) const { return static_cast<float>(m_margin + 
 
 void DesktopIcons::rebuildCells() {
   // The 64 grid has a 72 plate in 96 wide cells; other icon sizes keep its gaps.
-  m_scale = std::max(0.1F, m_config->config().accessibility.uiScale);
+  m_scale = std::max(0.1F, accessibilitySettings(m_config->config()).uiScale);
   const auto px = [this](float logical) { return static_cast<int>(std::lround(logical * m_scale)); };
-  const auto icon = static_cast<float>(m_config->config().desktopIcons.iconSize);
+  const DesktopIconsConfig& icons = desktopIconsSettings(m_config->config());
+  const auto icon = static_cast<float>(icons.iconSize);
   m_icon = px(icon);
   m_margin = px(Tokens::spaceP16);
   m_nameGap = px(Tokens::spaceP4);
@@ -971,7 +977,7 @@ void DesktopIcons::rebuildCells() {
   }
   const int rows = std::max(1, (static_cast<int>(m_surface->height()) - 2 * m_margin) / m_cellH);
   const int columns = std::max(1, (static_cast<int>(m_surface->width()) - 2 * m_margin) / m_cellW);
-  if (m_config->config().desktopIcons.stacks) {
+  if (icons.stacks) {
     layoutStacks(rows);
   } else {
     placeSaved(rows, columns);
@@ -980,7 +986,7 @@ void DesktopIcons::rebuildCells() {
   if (free) {
     kLog.debug("desktop free placement: {} cells", m_cells.size());
   }
-  const bool fromRight = m_config->config().desktopIcons.startCorner == DesktopIconsCorner::TopRight;
+  const bool fromRight = icons.startCorner == DesktopIconsCorner::TopRight;
   const auto maxX = static_cast<float>(static_cast<int>(m_surface->width()) - m_cellW);
   const auto maxY = static_cast<float>(static_cast<int>(m_surface->height()) - m_cellH);
   for (Cell& cell : m_cells) {
@@ -1162,7 +1168,7 @@ void DesktopIcons::moveSelected(float dx, float dy) {
 
 void DesktopIcons::drop() {
   // Stacks keep the sorted arrangement, as Finder does.
-  if (m_config->config().desktopIcons.stacks) {
+  if (desktopIconsSettings(m_config->config()).stacks) {
     rebuildCells();
     return;
   }
@@ -1175,7 +1181,7 @@ void DesktopIcons::drop() {
   const float dy = moved.y() - m_cells[selected.front()].y;
   const int rows = std::max(1, (static_cast<int>(m_surface->height()) - 2 * m_margin) / m_cellH);
   const int columns = std::max(1, (static_cast<int>(m_surface->width()) - 2 * m_margin) / m_cellW);
-  const bool fromRight = m_config->config().desktopIcons.startCorner == DesktopIconsCorner::TopRight;
+  const bool fromRight = desktopIconsSettings(m_config->config()).startCorner == DesktopIconsCorner::TopRight;
   std::set<std::pair<int, int>> taken;
   for (const Cell& cell : m_cells) {
     if (!m_selected.contains(cell.info->name)) {
@@ -1782,7 +1788,8 @@ void DesktopIcons::openDesktopMenu(float x, float y) {
   m_selected.clear();
   requestBuild();
   const FileSortKey key = m_view != nullptr ? m_view->sort().key : FileSortKey::Name;
-  const int iconSize = m_config->config().desktopIcons.iconSize;
+  const DesktopIconsConfig& icons = desktopIconsSettings(m_config->config());
+  const int iconSize = icons.iconSize;
   std::vector<ContextMenuControlEntry> entries{
       {.id = NewFolder, .label = i18n::tr("desktop-icons.new-folder")},
       {.id = NewDocument, .label = i18n::tr("desktop-icons.new-document")},
@@ -1797,10 +1804,10 @@ void DesktopIcons::openDesktopMenu(float x, float y) {
       {.id = SortDate, .label = i18n::tr("desktop-icons.sort-date"), .radio = true,
        .toggleState = key == FileSortKey::Modified ? 1 : 0, .indentLevel = 1},
       {.id = UseStacks, .label = i18n::tr("desktop-icons.use-stacks"), .checkmark = true,
-       .toggleState = m_config->config().desktopIcons.stacks ? 1 : 0},
-      {.id = CleanUp, .label = i18n::tr("desktop-icons.clean-up"), .enabled = !m_config->config().desktopIcons.stacks},
-      {.id = SnapToGrid, .label = i18n::tr("desktop-icons.snap-to-grid"), .enabled = !m_config->config().desktopIcons.stacks,
-       .checkmark = true, .toggleState = m_config->config().desktopIcons.snapToGrid ? 1 : 0},
+       .toggleState = icons.stacks ? 1 : 0},
+      {.id = CleanUp, .label = i18n::tr("desktop-icons.clean-up"), .enabled = !icons.stacks},
+      {.id = SnapToGrid, .label = i18n::tr("desktop-icons.snap-to-grid"), .enabled = !icons.stacks,
+       .checkmark = true, .toggleState = icons.snapToGrid ? 1 : 0},
       {.separator = true},
       {.label = i18n::tr("desktop-icons.icon-size"), .header = true},
       {.id = IconSmall, .label = i18n::tr("desktop-icons.icon-small"), .radio = true,
@@ -1813,7 +1820,7 @@ void DesktopIcons::openDesktopMenu(float x, float y) {
       {.id = ChangeWallpaper, .label = i18n::tr("desktop-icons.change-wallpaper")},
       {.id = DesktopSettings, .label = i18n::tr("desktop-icons.settings")},
   };
-  if (m_editWidgets && m_config->config().desktopWidgets.enabled) {
+  if (m_editWidgets && m_config->config().features.get<DesktopWidgetsConfig>().enabled) {
     entries.insert(entries.end() - 1, {.id = EditWidgets, .label = i18n::tr("desktop-icons.edit-widgets")});
   }
   if (m_menu == nullptr) {
@@ -1865,11 +1872,13 @@ void DesktopIcons::openDesktopMenu(float x, float y) {
       break;
     }
     case SnapToGrid:
-      (void)m_config->setOverride({"desktop_icons", "snap_to_grid"}, !m_config->config().desktopIcons.snapToGrid);
+      (void)m_config->setOverride(
+          {"desktop_icons", "snap_to_grid"}, !desktopIconsSettings(m_config->config()).snapToGrid
+      );
       break;
     case UseStacks:
       m_expanded.clear();
-      (void)m_config->setOverride({"desktop_icons", "stacks"}, !m_config->config().desktopIcons.stacks);
+      (void)m_config->setOverride({"desktop_icons", "stacks"}, !desktopIconsSettings(m_config->config()).stacks);
       break;
     case CleanUp:
       // Forgets the arranged places: every icon goes back into sort order from the corner.

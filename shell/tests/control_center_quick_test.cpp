@@ -3,6 +3,7 @@
 // (name-WxH.rgba).
 #include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
+#include "control_center/control_center_settings.h"
 #include "core/timer_manager.h"
 #include "dbus/network/inetwork_service.h"
 #include "i18n/i18n_service.h"
@@ -14,9 +15,10 @@
 #include "render/render_context.h"
 #include "render/render_target.h"
 #include "render/scene/input_dispatcher.h"
+#include "shell/control_center/control_center_panel.h"
 #include "shell/control_center/detail/detail_pages.h"
 #include "shell/control_center/sheet/quick_page.h"
-#include "shell/control_center/shortcut_registry.h"
+#include "shell/shortcuts/shortcut_registry.h"
 #include "shell/panel/panel_manager.h"
 #include "system/gamma_service.h"
 #include "tests/async_file_wait.h"
@@ -269,6 +271,35 @@ namespace {
 
   bool near(float a, float b) { return std::abs(a - b) < 1.0F; }
 
+  // The launcher lists the pages without a panel; a panel opens each page of that list and no other in its place.
+  void checkTabList(const ControlCenterServices& services, ConfigService& config) {
+    AnimationManager animations;
+    ControlCenterPanel panel(services);
+    panel.setAnimationManager(&animations);
+    const auto opens = [&panel](std::string_view key) {
+      panel.create();
+      panel.onOpen(key);
+      const std::unique_ptr<Node> root = panel.releaseRoot();
+      const bool open = panel.activeContext() == key;
+      panel.onClose();
+      return open;
+    };
+    const auto listsWeather = [](const std::vector<ControlCenterPanel::LauncherTabEntry>& tabs) {
+      return std::ranges::contains(tabs, std::string_view("weather"), &ControlCenterPanel::LauncherTabEntry::key);
+    };
+
+    const auto listed = ControlCenterPanel::visibleTabsForLauncher(&config);
+    TEST_CHECK(listsWeather(listed));
+    for (const auto& tab : listed) {
+      TEST_CHECK(opens(tab.key));
+    }
+
+    TEST_CHECK(config.setOverride({"weather", "enabled"}, false));
+    const auto without = ControlCenterPanel::visibleTabsForLauncher(&config);
+    TEST_CHECK(!listsWeather(without) && without.size() + 1 == listed.size());
+    TEST_CHECK(!opens("weather"));
+  }
+
 } // namespace
 
 int main() {
@@ -455,7 +486,7 @@ quick_tiles = ["wifi", "bluetooth", "notification", "nightlight", "dark_mode", "
     sheet.settle();
     shot("7-after");
     TEST_CHECK(Access::tile(page, "caffeine").page == 0 && !Access::tile(page, "bluetooth").wide);
-    const std::vector<std::string>& stored = config.config().controlCenter.quickTiles;
+    const std::vector<std::string>& stored = controlCenterSettings(config.config()).quickTiles;
     TEST_CHECK(stored.size() == count && stored[0] == "caffeine" && stored[2] == "bluetooth:round");
     // Back to the first order for the light theme.
     config.setOverride({"control_center", "quick_tiles"}, std::vector<std::string>{
@@ -502,6 +533,8 @@ quick_tiles = ["wifi", "bluetooth", "notification", "nightlight", "dark_mode", "
   }
   vpn->onClick();
   TEST_CHECK(!vpn->active()); // one press ends both
+
+  checkTabList(services, config);
 
   removeTree(dir);
   return 0;

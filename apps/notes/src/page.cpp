@@ -11,6 +11,7 @@
 #include "core/input/cursor_shape.h"
 #include "core/input/key_modifiers.h"
 #include "core/input/key_symbols.h"
+#include "core/signal.h"
 #include "core/text_clipboard.h"
 #include "i18n/i18n.h"
 #include "notes/merge.h"
@@ -28,7 +29,6 @@
 #include "ui/controls/image.h"
 #include "ui/controls/label.h"
 #include "ui/palette.h"
-#include "ui/signal.h"
 #include "ui/style.h"
 #include "ui/text/document_input.h"
 

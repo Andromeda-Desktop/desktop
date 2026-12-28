@@ -1,8 +1,8 @@
 #pragma once
 
 #include "app/settings_file.h"
+#include "core/signal.h"
 #include "settings.h"
-#include "ui/signal.h"
 #include "ui/themes/theme_store.h"
 
 #include <filesystem>

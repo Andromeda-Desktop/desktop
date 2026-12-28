@@ -15,7 +15,7 @@ namespace {
   using settings::idle_times::setDim;
   using settings::idle_times::Source;
   using settings::idle_times::write;
-  using Rules = std::vector<IdleBehaviorConfig>;
+  using Rules = std::vector<IdleBehavior>;
 
   bool ok = true;
 
@@ -26,8 +26,8 @@ namespace {
     }
   }
 
-  IdleBehaviorConfig rule(std::string name, std::string action, double seconds, std::string power = "any") {
-    return IdleBehaviorConfig{
+  IdleBehavior rule(std::string name, std::string action, double seconds, std::string power = "any") {
+    return IdleBehavior{
         .name = std::move(name),
         .timeoutSeconds = seconds,
         .action = std::move(action),
@@ -37,8 +37,8 @@ namespace {
     };
   }
 
-  const IdleBehaviorConfig* find(const Rules& rules, std::string_view name) {
-    const auto it = std::ranges::find(rules, name, &IdleBehaviorConfig::name);
+  const IdleBehavior* find(const Rules& rules, std::string_view name) {
+    const auto it = std::ranges::find(rules, name, &IdleBehavior::name);
     return it == rules.end() ? nullptr : &*it;
   }
 
@@ -46,7 +46,7 @@ namespace {
 
 int main() {
   Rules defaults = defaultIdleBehaviors();
-  IdleBehaviorConfig command = rule("backup", "command", 60.0);
+  IdleBehavior command = rule("backup", "command", 60.0);
   command.command = "backup.sh";
   defaults.push_back(command);
 

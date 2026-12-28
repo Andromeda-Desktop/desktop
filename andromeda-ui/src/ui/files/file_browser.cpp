@@ -9,6 +9,7 @@
 #include "i18n/i18n.h"
 #include "core/input/cursor_shape.h"
 #include "motion/desk_motion.h"
+#include "platform/input_events.h"
 #include "render/animation/animation_manager.h"
 #include "render/animation/motion_service.h"
 #include "render/core/renderer.h"
@@ -17,6 +18,7 @@
 #include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
+#include "time/time_format.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"
@@ -38,7 +40,6 @@
 #include "ui/files/tab_strip.h"
 #include "ui/palette.h"
 #include "ui/style.h"
-#include "wayland/wayland_seat.h"
 
 #include <algorithm>
 #include <cctype>
@@ -639,10 +640,10 @@ FileBrowser::FileBrowser(DirectoryWatcher& watcher, AnimationManager& animations
           const std::string& type = info.contentType;
           if (type.starts_with("image/") || type.starts_with("video/") || type.starts_with("audio/")) {
             const std::string path = state.path.string();
-            if (const auto it = m_media.find(path); it != m_media.end()) {
-              state.dimensions = it->second.dimensions;
-              state.duration = it->second.duration;
-              state.artist = it->second.artist;
+            if (const MediaText* media = m_media.find(path)) {
+              state.dimensions = media->dimensions;
+              state.duration = media->duration;
+              state.artist = media->artist;
             } else {
               wantMedia(path);
             }
@@ -652,8 +653,8 @@ FileBrowser::FileBrowser(DirectoryWatcher& watcher, AnimationManager& animations
         } else if (m_options.view == View::Icons && info.contentType.starts_with("video/")) {
           // The video's duration chip (DESIGN "Files v2 icons and previews").
           const std::string path = state.path.string();
-          if (const auto it = m_media.find(path); it != m_media.end()) {
-            state.duration = it->second.duration;
+          if (const MediaText* media = m_media.find(path)) {
+            state.duration = media->duration;
           } else {
             wantMedia(path);
           }
@@ -5060,14 +5061,10 @@ void FileBrowser::startMediaWorker() {
         return;
       }
       m_mediaRunning = false;
-      constexpr std::size_t kMaxCached = 8192;
-      if (m_media.size() + out.size() > kMaxCached) {
-        m_media.clear();
-      }
       for (auto& [path, text] : out) {
         kLog.debug("media {} {}", Private{fs::path(path).filename().string()}, text.dimensions);
         m_mediaPending.erase(path);
-        m_media.insert_or_assign(std::move(path), std::move(text));
+        m_media.put(std::move(path), std::move(text));
       }
       rebindPages();
       startMediaWorker();

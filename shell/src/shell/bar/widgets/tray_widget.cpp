@@ -12,9 +12,9 @@
 #include "render/scene/node.h"
 #include "render/text/glyph_registry.h"
 #include "shell/panel/panel_manager.h"
-#include "shell/tray/tray_identifier.h"
-#include "shell/tray/tray_theme_path_index.h"
-#include "system/desktop_entry.h"
+#include "system/tray_identifier.h"
+#include "system/tray_theme_path_index.h"
+#include "app_catalog/desktop_entry.h"
 #include "ui/app_icon_colorization.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
@@ -292,7 +292,6 @@ void TrayWidget::doLayout(Renderer& renderer, float containerWidth, float contai
   const float end = m_matchAdjacentSpacing ? 0.0F : (gap - m_inlineEntryGap) * 0.5F;
   m_container->setPadding(m_isVertical ? end : 0.0F, m_isVertical ? 0.0F : end);
   m_container->layout(renderer);
-  layoutHoverOverlays();
 }
 
 void TrayWidget::doUpdate(Renderer& renderer) {

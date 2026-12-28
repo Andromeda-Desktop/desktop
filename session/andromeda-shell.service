@@ -2,6 +2,8 @@
 Description=Andromeda desktop shell
 PartOf=andromeda-session.target
 After=andromeda.socket
+# Above the six starts RestartSteps= allows in 10 s: the default limit of 5 would end the retries for good.
+StartLimitBurst=10
 
 [Service]
 # READY=1 at the first frame (3 s fallback): andromeda-session.target and its services wait for it.
@@ -18,12 +20,15 @@ Restart=on-failure
 # after a compositor restart; a log out stops this unit through andromeda-session.target first.
 SuccessExitStatus=75
 RestartForceExitStatus=75
-RestartSec=1
+# Four restarts at once, one after 1 s, then one every 30 s. 1us: systemd may add up to 250 ms to a longer delay, and 0
+# turns the steps off. The shell resets the steps after a minute (systemd 258 or later).
+RestartSec=1us
 RestartSteps=5
 RestartMaxDelaySec=30
 # One line per crash, with the time after boot: after three of them in five minutes the shell starts in safe mode
 # (shell/src/app/safe_mode.h). A shell killed for memory or by a compositor restart (75) did not crash. An end on
 # purpose (log out, restart, leaving safe mode) forgets them, so what comes next is a normal start.
-ExecStopPost=/bin/sh -c 'd=$XDG_RUNTIME_DIR; case $SERVICE_RESULT in success) [ "$EXIT_STATUS" = 75 ] || rm -f "$d/andromeda-shell-crashes" "$d/andromeda-safe-mode" ;; *) touch "$d/andromeda-shell-crashed" ;; esac; case $SERVICE_RESULT in signal | core-dump | exit-code | watchdog) read -r up idle < /proc/uptime && echo "$up" >> "$d/andromeda-shell-crashes" ;; esac'
+# The result of a 75 before READY=1 is "protocol", so the exit status decides too.
+ExecStopPost=/bin/sh -c 'd=$XDG_RUNTIME_DIR; case $SERVICE_RESULT in success) [ "$EXIT_STATUS" = 75 ] || rm -f "$d/andromeda-shell-crashes" "$d/andromeda-safe-mode" ;; *) [ "$EXIT_STATUS" = 75 ] || touch "$d/andromeda-shell-crashed" ;; esac; case $SERVICE_RESULT in signal | core-dump | exit-code | watchdog) read -r up idle < /proc/uptime && echo "$up" >> "$d/andromeda-shell-crashes" ;; esac'
 # The second failure soon after a setup import brings the settings before it back.
-ExecStopPost=-/usr/lib/andromeda/andromeda-setup session-end shell
+ExecStopPost=-/bin/sh -c '[ "$EXIT_STATUS" = 75 ] || exec /usr/lib/andromeda/andromeda-setup session-end shell'

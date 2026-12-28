@@ -1,11 +1,11 @@
 #include "input/hover_clicker.h"
 
-#include "config/config.h"
 #include "input/assist_pointer.h"
 #include "input/cursor.h"
 #include "input/event_time.h"
 #include "input/input_capture.h"
 #include "input/large_text_reader.h"
+#include "scene/appearance_settings.h"
 #include "scene/hover_ring.h"
 #include "server/desktop_shell.h"
 #include "server/server.h"
@@ -178,7 +178,7 @@ namespace andromeda {
     if (m_ring == nullptr) {
       m_ring = std::make_unique<HoverRing>(m_server);
     }
-    const bool steps = config().appearance.reduceMotion;
+    const bool steps = appearanceSettings().reduceMotion;
     const wlr_cursor* cursor = m_server.cursor()->wlr();
     m_ring->show(cursor->x, cursor->y, count->since, count->delay, steps);
     const uint64_t deadline = count->since + count->delay;

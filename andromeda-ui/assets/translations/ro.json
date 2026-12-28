@@ -5192,25 +5192,7 @@
   },
   "wallpaper": {
     "panel": {
-      "all-monitors": "TOATE",
-      "choose-color": "Alege culoarea fundalului",
-      "close": "Închide panoul de fundal",
-      "color-title": "Culoarea fundalului",
-      "favorite-add": "Adaugă la favorite",
-      "favorite-current": "Adaugă fundalul curent la favorite",
-      "favorite-remove": "Elimină din favorite",
-      "filter-placeholder": "Filtrează…",
-      "flatten": "Aplatizează",
-      "loading": "Se încarcă fundalurile…",
-      "navigate-up": "Mergi la folderul părinte",
-      "refresh": "Reîmprospătează fundalurile",
-      "sort-date-asc": "Sortează după dată (cele mai vechi primele)",
-      "sort-date-desc": "Sortează după dată (cele mai noi primele)",
-      "sort-name-asc": "Sortează după nume (A-Z)",
-      "sort-name-desc": "Sortează după nume (Z-A)",
-      "sort-random": "Sortează aleatoriu (amestecă)",
-      "title": "Fundal",
-      "unfavorite-current": "Elimină fundalul curent din favorite"
+      "loading": "Se încarcă fundalurile…"
     }
   },
   "weather": {

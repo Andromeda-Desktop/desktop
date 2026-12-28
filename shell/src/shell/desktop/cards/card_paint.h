@@ -3,7 +3,7 @@
 #include "render/core/color.h"
 #include "shell/desktop/cards/battery_card_model.h"
 #include "shell/desktop/cards/weather_card_model.h"
-#include "shell/desktop/widget_grid.h"
+#include "widgets/widget_grid.h"
 
 #include <cstdint>
 #include <string>

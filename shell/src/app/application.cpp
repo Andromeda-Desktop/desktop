@@ -1,18 +1,35 @@
 #include "core/sys/sys.h"
 #include "application.h"
+#include "lockscreen/lockscreen_settings.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/heap.h"
 #include "protocols/run_record.h"
 #include "protocols/xdg_dirs.h"
+#include "scripting/plugins_config.h"
 #include "shell/lockscreen/lock_client.h"
 #include "a11y/atspi_bridge.h"
+#include "widgets/plugin_setting_specs.h"
 
 #include "app/main_loop.h"
+#include "app/modules/alarms_module.h"
+#include "app/modules/away_module.h"
+#include "app/modules/brightness_module.h"
+#include "app/modules/calendar_module.h"
+#include "app/modules/clipboard_module.h"
+#include "app/modules/focus_module.h"
+#include "app/modules/hooks_module.h"
+#include "app/modules/idle_module.h"
+#include "app/modules/location_module.h"
+#include "app/modules/notifications_module.h"
+#include "shell/settings/settings_pages.h"
+#include "app/modules/polkit_module.h"
+#include "app/modules/session_module.h"
+#include "app/modules/wallpaper_depth_module.h"
 #include "capture/screen_recorder.h"
 #include "compositors/andromeda/andromeda_audio_provider.h"
-#include "compositors/andromeda/andromeda_games.h"
 #include "compositors/compositor_detect.h"
 #include "config/config_types.h"
+#include "config/theme_settings.h"
 #include "core/build_info.h"
 #include "core/deferred_call.h"
 #include "core/files/resource_paths.h"
@@ -21,12 +38,11 @@
 #include "core/process/process.h"
 #include "core/input/cursor_shape.h"
 #include "dbus/accounts/accounts_service.h"
-#include "dbus/andromeda/calendar_bus_service.h"
 #include "dbus/andromeda/session_activity_watch.h"
-#include "dbus/andromeda/alarm_bus_service.h"
 #include "dbus/andromeda/shell_service.h"
 #include "dbus/andromeda/system_health_service.h"
 #include "dbus/andromeda/software_update_service.h"
+#include "dbus/andromeda/wallpaper_bus_service.h"
 #include "system/accessibility_follow.h"
 #include "dbus/bluetooth/bluetooth_agent.h"
 #include "dbus/logind/power_config_service.h"
@@ -53,7 +69,6 @@
 #include "dbus/portal/background_portal.h"
 #include "dbus/portal/inhibit_portal.h"
 #include "dbus/notification/notification_portal.h"
-#include "dbus/portal/settings_portal.h"
 #include "dbus/appmenu/app_menu_registrar.h"
 #include "dbus/power/power_profiles_service.h"
 #include "dbus/sensor/ambient_light_service.h"
@@ -70,14 +85,6 @@
 #include "i18n/i18n_service.h"
 #include "ipc/ipc_arg_parse.h"
 #include "ipc/ipc_events.h"
-#include "launcher/app_provider.h"
-#include "launcher/dmenu_provider.h"
-#include "launcher/emoji_provider.h"
-#include "launcher/math_provider.h"
-#include "launcher/plugin_launcher_provider.h"
-#include "launcher/session_provider.h"
-#include "launcher/wallpaper_provider.h"
-#include "launcher/window_provider.h"
 #include "notification/notifications.h"
 #include "pipewire/pipewire_poll_source.h"
 #include "pipewire/pipewire_service.h"
@@ -101,7 +108,7 @@
 #include "app/speech_features.h"
 #include "shell/hover_click/hover_click_panel.h"
 #include "shell/large_text/large_text.h"
-#include "shell/launcher/launcher_panel.h"
+#include "shell/launcher/launcher.h"
 #include "shell/panel/plugin_panel.h"
 #include "shell/polkit/polkit_panel.h"
 #include "shell/safe_mode/safe_mode_panel.h"
@@ -110,11 +117,11 @@
 #include "shell/setup/setup_steps.h"
 #include "shell/session/session_ipc.h"
 #include "shell/setup_wizard/setup_wizard_panel.h"
+#include "shell/shelf/shelf.h"
 #include "shell/test/test_panel.h"
 #include "shell/tooltip/tooltip_manager.h"
-#include "shell/tray/tray_drawer_panel.h"
-#include "shell/wallpaper/panel/wallpaper_panel.h"
-#include "shell/wallpaper/wallpaper_paths.h"
+#include "shell/bar/widgets/tray_drawer_panel.h"
+#include "wallpaper/wallpaper_paths.h"
 #include "system/brightness_service.h"
 #include "system/distro_info.h"
 #include "system/easyeffects_service.h"
@@ -132,7 +139,6 @@
 #include "util/json_text.h"
 #include "util/string_utils.h"
 
-#include <charconv>
 #include <ctime>
 #include <algorithm>
 #include <cerrno>
@@ -243,12 +249,250 @@ void trimAllocator() {
 }
 
 Application::Application()
-    : m_calculator(&m_configService, &m_httpClient, &m_dirWatcher),
+    : m_calculator(&m_httpClient, &m_dirWatcher, [this] { return m_configService.config().shell.offlineMode; }),
       m_lockKeysService(m_wayland),
-      m_calendarService(m_configService, m_httpClient, m_secretStore, m_storageKeyProvider, m_dirWatcher,
-                        &m_notificationManager),
-      m_gammaService(m_wayland), m_locationService(m_configService, m_httpClient),
-      m_weatherService(m_configService, m_httpClient) {
+      m_clipboardModule(m_services.addWaiting<ClipboardModule>(
+          m_storageKeyProvider, m_wayland,
+          ClipboardModule::Hooks{.synced = [this](bool history) { onClipboardSynced(history); }}
+      )),
+      m_calendarModule(m_services.addWaiting<CalendarModule>(
+          m_configService, m_httpClient, m_secretStore, m_storageKeyProvider, m_dirWatcher, m_notificationManager,
+          CalendarModule::Hooks{.snapshot = [this](const CalendarSnapshot& snapshot) { m_pluginApi.setCalendar(snapshot); }}
+      )),
+      m_alarmsModule(m_services.addWaiting<AlarmsModule>(
+          m_configService, m_notificationManager,
+          AlarmsModule::Hooks{
+              .lightScreen = [this] { lightScreenForAlarms(); },
+              .countdown =
+                  {.ring =
+                       [this] {
+                         if (!rangForOthers(false) && m_soundPlayer != nullptr) {
+                           m_soundPlayer->playAlert(std::string(SoundPlayer::kEventAlarm));
+                         }
+                       },
+                   .canPopUp = [this] { return !m_liveActivity.surfaces().empty(); }},
+              .timersChanged =
+                  [this] {
+                    sleepAfterTimers();
+                    syncLiveActivity();
+                  },
+              .alarm =
+                  {.ring =
+                       [this](const std::string& event, float gain) {
+                         if (rangForOthers(true)) {
+                           return;
+                         }
+                         if (m_soundPlayer != nullptr
+                             && !m_soundPlayer->playAlert(event, gain)
+                             && event != SoundPlayer::kEventAlarm) {
+                           // A theme without the chosen sound still wakes the user.
+                           m_soundPlayer->playAlert(std::string(SoundPlayer::kEventAlarm), gain);
+                         }
+                       },
+                   .canPopUp = [this] { return !m_liveActivity.surfaces().empty(); }},
+              .alarmsChanged = [this] { lightScreenForAlarms(); },
+              .alarmsSettled = [this] { sleepAfterTimers(); },
+          }
+      )),
+      m_locationModule(m_services.addWaiting<LocationModule>(m_configService, m_httpClient, m_systemBus)),
+      // Before idle: modules are destroyed last first, and the inhibitor lets go of logind when it goes.
+      m_sessionModule(m_services.addWaiting<SessionModule>(
+          m_systemBus, m_bus, m_ipcService,
+          SessionModule::Hooks{
+              .inhibitorsChanged = [this] { refreshSleepInhibitors(); },
+              .powerStarted =
+                  [this](LogindService& logindService, PowerConfigService& powerConfigService) {
+                    onPowerStarted(logindService, powerConfigService);
+                  },
+              .logindStarted = [this](LogindService& logindService) { onLogindStarted(logindService); },
+              .away = [this](bool away) { m_awayModule->onAway(away); },
+              .peopleStarted = [this](PeopleService& service) { onPeopleStarted(service); },
+          }
+      )),
+      m_idleModule(m_services.addWaiting<IdleModule>(
+          m_configService, m_wayland, m_systemBus,
+          IdleModule::Hooks{
+              .graceBegin =
+                  [this](
+                      const std::string& /*behaviorName*/, std::chrono::milliseconds fadeIn, bool /*willLockSession*/,
+                      std::function<void()> onFadeComplete
+                  ) {
+                    const auto request = m_idleGraceOverlayShow.begin();
+                    // Snapshot before the overlay fades in. A lock behavior can join an
+                    // already-active grace period after this callback has run.
+                    if (isLockScreenEnabled(m_configService.config())) {
+                      m_lockScreen.primeDesktopCaptures();
+                    }
+                    DeferredCall::callLaterIfAlive(
+                        m_alive, [this, request, fadeIn, done = std::move(onFadeComplete)] mutable {
+                          if (!m_idleGraceOverlayShow.current(request)) {
+                            return;
+                          }
+                          m_idleGraceOverlay.show(fadeIn, std::move(done));
+                        }
+                    );
+                  },
+              .graceEnd =
+                  [this](bool userCancelled, bool willLockSession) {
+                    m_idleGraceOverlayShow.cancel();
+                    // Keep the overlay only when handing off to Noctalia's lock screen (avoids a flash).
+                    // External lockers never take ownership; deferred hide also races with suspend.
+                    const bool handoffToLockScreen =
+                        !userCancelled && willLockSession && isLockScreenEnabled(m_configService.config());
+                    if (!handoffToLockScreen) {
+                      m_idleGraceOverlay.hide();
+                      m_lockScreen.clearPrimedDesktopCaptures();
+                    }
+                  },
+              .run =
+                  [this](const IdleBehavior& /*behavior*/, const IdleActionRequest& action) {
+                    return runIdleAction(action);
+                  },
+              .userActive =
+                  [this] {
+                    m_sleepAfterTimers.reset();
+                    m_refusedSleep.drop();
+                    m_screenOnForAlarm = false;
+                  },
+              .dim =
+                  [this](bool dimmed) {
+                    m_brightnessModule->applyIdleDim(BrightnessModule::IdleDimSource::Presence, dimmed);
+                  },
+              .lock = [this] { (void)m_sessionActionRunner.lock(); },
+              .wake = [this] { (void)setOutputPower(true); },
+              .screensStayedOff =
+                  [this] {
+                    if (shouldLockAfterScreenOff(m_configService.config()) && !m_lockScreen.isLockHeldOrQueued()) {
+                      kLog.info("screens off: locking the session");
+                      (void)m_sessionActionRunner.lock();
+                    }
+                  },
+          }
+      )),
+      m_polkitModule(m_services.addWaiting<PolkitModule>(
+          m_configService, m_systemBus, m_askpassBroker,
+          PolkitModule::Hooks{
+              .clearInput =
+                  [this] {
+                    if (m_polkitPanel != nullptr) {
+                      m_polkitPanel->clearInput();
+                    }
+                  },
+              .syncPanel = [this] { syncAuthPanel(); },
+              .noSession =
+                  [] {
+                    notify::error(
+                        kShellNotificationAppName, i18n::tr("notifications.internal.polkit-agent"),
+                        i18n::tr("notifications.internal.polkit-no-session"), NoticeTarget::SettingsPage{"problems"}
+                    );
+                  },
+          }
+      )),
+      m_notificationsModule(m_services.addWaiting<NotificationsModule>(
+          m_configService, m_notificationManager, m_bus,
+          NotificationsModule::Hooks{
+              .daemon = [this](NotificationDBusHost* daemon) { m_poll.notification.setDbusService(daemon); },
+              .settingsPageExists =
+                  [](std::string_view page) { return settings::settingsPageFromId(page) != nullptr; },
+          }
+      )),
+      m_focusModule(m_services.addWaiting<FocusModule>(
+          m_configService, m_notificationManager,
+          FocusModule::Hooks{
+              .sessionActivity = [this] { return m_sessionActivity.get(); },
+              .pipewire = [this] { return pipewire(); },
+              .network = [this] { return network(); },
+              .systemHealth = [this] { return m_systemHealthService.get(); },
+              .fullscreenApp = [this] { return fullscreenApp(); },
+              .outputs =
+                  [this] {
+                    std::vector<std::string> names;
+                    for (const auto& output : m_wayland.outputs()) {
+                      names.push_back(output.connectorName);
+                    }
+                    return names;
+                  },
+              .lockShown = [this] { return m_lockScreen.isActive(); },
+              .screenSharedChanged = [this] { syncLiveActivity(); },
+              .liveScheme = [this](const std::string& scheme) { m_liveAppearance.setFocusScheme(scheme); },
+              .themeMode = [this](const std::string& mode) { m_themeService.setModeOverride(mode); },
+              .wallpaper = [this](const std::string& path) { m_wallpaper.setFocusPath(path); },
+              .bars =
+                  [this](const std::optional<std::vector<std::string>>& names) {
+                    m_bar.setFocusBars(names);
+                    m_dock.setFocusBars(names);
+                  },
+              .badgesChanged = [this] { m_dock.refresh(); },
+          }
+      )),
+      m_awayModule(m_services.addWaiting<AwayModule>(
+          m_notificationManager,
+          AwayModule::Hooks{
+              .pipewire = [this] { return pipewire(); },
+              .mpris = [this] { return mpris(); },
+              .screenRecorder = [this] { return m_screenRecorder.get(); },
+              .link = [this] { return m_linkService.get(); },
+              .people = [this] { return people(); },
+              .screenAway =
+                  [this](bool away) {
+                    m_lockScreen.setAway(away); // the lock process follows it by itself; this is for a lock without one
+                    idleManager().setAway(away);
+                    m_refusedSleep.drop();
+                  },
+              .camerasAway =
+                  [this](bool away, std::vector<std::uint32_t> clients) {
+                    m_sessionModule->setCamerasAway(away, std::move(clients));
+                  },
+              .somebodyElse = [this] { return m_sessionModule->away(); },
+              .lockShown = [this] { return m_lockScreen.isActive(); },
+              .cardChanged = [this] { syncLiveActivity(); },
+              .ringSound =
+                  [this] {
+                    if (m_soundPlayer != nullptr) {
+                      m_soundPlayer->playAlert(std::string(SoundPlayer::kEventAlarm));
+                    }
+                  },
+              .wokeForRing =
+                  [this] {
+                    if (!m_sleepAfterTimers.has_value()) {
+                      m_sleepAfterTimers = IdleActionRequest{.kind = IdleActionKind::Suspend, .command = {}};
+                    }
+                  },
+              .ringingStopped = [this] { sleepAfterTimers(); },
+              .switchUser =
+                  [this](const std::string& login, const std::string& name) { switchUser(login, name); },
+          }
+      )),
+      m_wallpaperDepthModule(m_services.addWaiting<WallpaperDepthModule>(
+          m_configService, m_wayland,
+          WallpaperDepthModule::Hooks{
+              .powerProfiles = [this] { return powerProfiles(); },
+              .listen =
+                  [this](
+                      std::function<void()> desktopChanged, std::function<void(const std::string&)> editorShows
+                  ) {
+                    m_desktopWidgetsController.setDepthWallpapersChanged(std::move(desktopChanged));
+                    m_lockscreenWidgetsController.setLockEditorDepthCallback(std::move(editorShows));
+                  },
+              .lockPicture =
+                  [this](const std::string& connector) {
+                    std::string path = m_lockScreen.wallpaperPathForOutput(connector);
+                    return LockScreen::liveWallpaperType(path).empty() ? path : std::string();
+                  },
+              .desktopPictures = [this] { return m_desktopWidgetsController.depthWallpapers(); },
+              .masksChanged =
+                  [this] {
+                    m_lockScreen.onDepthMasksChanged();
+                    m_lockscreenWidgetsController.onDepthMasksChanged();
+                    m_desktopWidgetsController.onDepthMasksChanged();
+                  },
+          }
+      )),
+      m_hotCorners({
+          .runCommand = [this](const std::string& command) { (void)runShellCommand(command); },
+          .triggerAction = [this](const std::string& action, wl_output* output) { triggerShellAction(action, output); },
+          .layerForOutput = [this](wl_output* output) { return hotCornerLayerForOutput(output); },
+      }) {
   m_notificationManager.loadPersistedHistory();
   notify::setInstance(&m_notificationManager);
 
@@ -268,45 +512,7 @@ Application::Application()
     }
   });
 
-  // The active Focus survives a shell restart (docs/focus.md §3); one whose end time passed meanwhile is dropped. A
-  // rule's Focus (Presenting) is not saved: its rule starts it again.
-  // A timed Focus that runs out hands Do Not Disturb to a hold that still wants it (rule, lock screen).
-  m_notificationManager.setFocusExpiredHandler([this] { endAutomaticFocus(); });
-  m_notificationManager.setFocusChangedCallback([this] {
-    if (m_ruleDnd == RuleDnd::Held && !m_notificationManager.doNotDisturb()) {
-      m_ruleDnd = RuleDnd::UserCleared;
-    }
-    auto active = m_notificationManager.focus().active();
-    // A rule, trigger or lock-screen Focus comes back from its own source, not from saved state.
-    if (active.has_value()
-        && (active->startedBy == "rule" || active->startedBy == "lockscreen" || active->startedBy.starts_with("trigger:"))) {
-      active.reset();
-    }
-    (void)m_configService.setStateString("focus", "active", active.has_value() ? active->focusId : "");
-    (void)m_configService.setStateString(
-        "focus", "until", active.has_value() && active->untilEpochSec.has_value() ? std::to_string(*active->untilEpochSec) : ""
-    );
-    (void)m_configService.setStateString("focus", "started_by", active.has_value() ? active->startedBy : "");
-    (void)m_configService.setStateString("focus", "last", m_notificationManager.lastFocusId());
-    scheduleFocusUpdate();
-  });
-  m_notificationManager.setLastFocusId(m_configService.stateString("focus", "last").value_or("dnd"));
-  if (const auto id = m_configService.stateString("focus", "active"); id.has_value() && !id->empty()) {
-    const std::string until = m_configService.stateString("focus", "until").value_or("");
-    std::int64_t untilSec = 0;
-    const auto parsed = std::from_chars(until.data(), until.data() + until.size(), untilSec);
-    // A damaged end time drops the Focus: kept, it would never end.
-    if (until.empty() || (parsed.ec == std::errc{} && parsed.ptr == until.data() + until.size())) {
-      m_notificationManager.restoreFocus({
-          .focusId = *id,
-          .untilEpochSec = until.empty() ? std::nullopt : std::optional(untilSec),
-          .startedBy = m_configService.stateString("focus", "started_by").value_or("user"),
-      });
-    }
-  }
-  m_focusTimerSaved = m_focusTimer.changed().connect([this] {
-    (void)m_configService.setStateString("focus", "timer", focus_timer::store(m_focusTimer.state()));
-  });
+  m_focusModule->restore();
   m_notificationManager.restoreMutes(m_configService.stateString("notifications", "muted").value_or(""));
   m_notificationManager.setOneAlert(m_configService.stateBool("android", "one_alert").value_or(true));
   m_notificationManager.setMutesChangedCallback([this] {
@@ -352,7 +558,37 @@ Application::Application()
   });
 }
 
+ClipboardService& Application::clipboardService() const noexcept { return m_clipboardModule->service(); }
+
+CalendarService& Application::calendarService() const noexcept { return m_calendarModule->service(); }
+
+CalendarReminderMonitor& Application::calendarReminders() const noexcept { return m_calendarModule->reminders(); }
+
+CountdownService& Application::countdownService() const noexcept { return m_alarmsModule->countdowns(); }
+
+AlarmService& Application::alarmService() const noexcept { return m_alarmsModule->alarms(); }
+
+LocationService& Application::locationService() const noexcept { return m_locationModule->location(); }
+
+WeatherService& Application::weatherService() const noexcept { return m_locationModule->weather(); }
+
+IdleManager& Application::idleManager() const noexcept { return m_idleModule->manager(); }
+
+IdleInhibitor& Application::idleInhibitor() const noexcept { return m_idleModule->inhibitor(); }
+
+LogindService* Application::logind() const noexcept { return m_sessionModule->logind(); }
+
+PowerConfigService* Application::powerConfig() const noexcept { return m_sessionModule->powerConfig(); }
+
+PeopleService* Application::people() const noexcept { return m_sessionModule->people(); }
+
+SessionGuard& Application::sessionGuard() const noexcept { return m_sessionModule->guard(); }
+
+bool Application::polkitActive() const noexcept { return m_polkitModule->active(); }
+
 Application::~Application() {
+  // The panel factories use services that go from here on.
+  m_panelManager.stopBuildingPanels();
   ipc_events::setSink(nullptr);
   AtspiBridge::instance().stop();
   // A held screen's pictures are textures, and its text is read through m_pictureText.
@@ -373,7 +609,6 @@ Application::~Application() {
   m_settingsWindow.shutdownDialogPresenter();
   // m_activityWindow outlives m_renderContext and the activity monitor (declared before them): close it while they live.
   m_activityWindow.close();
-  m_wallpaperWindow.shutdown();
   // m_systemMonitor is declared after the plugin hosts, so it is destroyed first; drop the script
   // API's pointer to it here, while both are still alive, or a plugin that used noctalia.cpuCores
   // releases its reference through a dangling pointer as its host is torn down.
@@ -384,6 +619,9 @@ Application::~Application() {
   m_wayland.setTextInputService(nullptr);
   m_wayland.setVirtualKeyboardService(nullptr);
   notify::setInstance(nullptr);
+  // Their callbacks use members that go before m_services does.
+  m_focusModule->stop();
+  m_wallpaperDepthModule->stop();
 }
 
 void Application::run(const std::function<void()>& startupReadyCallback) {
@@ -393,7 +631,8 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
   initLogLevelFromEnvironment();
   kLog.info("andromeda-shell {}", noctalia::build_info::displayVersion());
   m_configService.setTokenSource([this](const Config& config, const std::optional<std::string>& overridesText) {
-    return m_desktopTheme.sync(config.theme.desktopTheme, config.theme.accentSource == AccentSource::Custom, overridesText);
+    const ThemeConfig& theme = themeSettings(config);
+    return m_desktopTheme.sync(theme.desktopTheme, theme.accentSource == AccentSource::Custom, overridesText);
   });
   m_desktopTheme.setChangeCallback([this] { m_configService.reloadAllSections(); });
   m_configService.moveLegacyThemeKeys();
@@ -407,7 +646,8 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
     // re-apply on reload. Registered first so the registry updates ahead of bar /
     // control-center rebuilds when a plugin is enabled or disabled.
     m_pluginManager.refresh();
-    m_configService.addReloadCallback([this] { m_pluginManager.refresh(); });
+    // Also picks up plugin manifests edited on disk, which no setting holds.
+    m_configService.addReloadCallback(kEverySetting, [this] { m_pluginManager.refresh(); }, "plugin-registry");
     // Opt-in auto-update: pull each flagged git source in the background, once now
     // and then every 6h so a long-running session isn't stuck on the startup snapshot.
     runPluginAutoUpdate();
@@ -417,27 +657,28 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
   runStartupPhase("initPluginServices", [this] {
     // Outputs are enumerated by now (wallpaper created its surfaces in initUi); refresh
     // the script-visible output snapshot before any service/panel reads noctalia.outputs().
-    if (m_syncScriptApiOutputs) {
-      m_syncScriptApiOutputs();
-    }
-    m_pluginServiceHost.start(m_configService.config().plugins.pluginSettings);
-    // Reconcile services when plugin settings change (start new, stop removed, re-seed
-    // changed). Guarded by the plugins change flag so unrelated reloads don't churn.
-    m_configService.addReloadCallback([this] {
-      if (m_configService.lastChange().plugins) {
-        m_pluginServiceHost.refresh(m_configService.config().plugins.pluginSettings);
-        reloadPluginLauncherProviders();
-        reloadPluginPanels();
-        reloadPluginLayers();
-        m_settingsWindow.onPluginsChanged();
-      }
-    });
+    m_pluginApi.syncOutputs();
+    m_pluginServiceHost.start(m_configService.config().features.get<settings::PluginSettings>().byPlugin);
+    // Reconcile services when plugin settings change (start new, stop removed, re-seed changed).
+    m_configService.addReloadCallback(
+        [](const ConfigChangeSet& change) {
+          return change.changed<PluginsConfig>() || change.changed<settings::PluginSettings>();
+        },
+        [this] {
+          m_pluginServiceHost.refresh(m_configService.config().features.get<settings::PluginSettings>().byPlugin);
+          reloadPluginLauncherProviders();
+          reloadPluginPanels();
+          reloadPluginLayers();
+          m_settingsWindow.onPluginsChanged();
+        },
+        "plugin-services"
+    );
     // Plugins materialized after the bar was built (first-run clone/export) or a git
     // update() advance a source without a config change, so they bypass the config-reload
     // path. reload() rebuilds the bar widget tree against the now-populated registry —
     // refresh() only repaints, leaving newly available plugin widgets uncreated.
     m_pluginManager.setOnChanged([this] {
-      m_pluginServiceHost.refresh(m_configService.config().plugins.pluginSettings);
+      m_pluginServiceHost.refresh(m_configService.config().features.get<settings::PluginSettings>().byPlugin);
       m_bar.reload();
       reloadPluginLauncherProviders();
       reloadPluginPanels();
@@ -456,13 +697,13 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
   runStartupPhase("buildPollSources", [this] { (void)buildPollSources(); });
 
   runStartupPhase("startup hooks", [this] {
-    m_hookManager.reload(m_configService.config().hooks);
-    m_hookManager.fire(HookKind::Started);
+    m_hooksModule->service().reload(hooksSettings(m_configService.config()));
+    m_hooksModule->service().fire(HookKind::Started);
   });
 
   runStartupPhase("allocator_trim", [] { trimAllocator(); });
 
-  m_polkitInitTimer.start(std::chrono::milliseconds(1000), [this] { syncPolkitAgent(); });
+  m_polkitInitTimer.start(std::chrono::milliseconds(1000), [this] { startWaiting(*m_polkitModule); });
   // After login settles: the notification island has no surface during startup and drops banners.
   m_speakerOfferTimer.start(std::chrono::seconds(10), [this] { offerWindowsSpeakerTuning(); });
   // After the first frame and the bar settle, before the launcher's icon prefetch at 3 s.
@@ -493,8 +734,14 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
       break;
     }
   });
+  // Longer than the start limit's 10 s, so a shell that crashes soon after each start stays backed off.
+  m_serviceStableTimer.start(std::chrono::minutes(1), [] {
+    if (!s_shutdownRequested && sys::notifyServiceStable() == sys::ServiceReadyResult::Failed) {
+      kLog.warn("cannot reset the service's restart delay: {}", std::strerror(errno));
+    }
+  });
   m_mainLoop->run();
-  giveBackLevelsAtExit();
+  m_brightnessModule->giveBackLevelsAtExit();
   if (s_displayLost) {
     writeShellHandoff();
   }

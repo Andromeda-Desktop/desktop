@@ -1,4 +1,3 @@
-#include "config/config_types.h"
 #include "notification/notification_filter.h"
 
 #include <iostream>
@@ -81,8 +80,8 @@ int main() {
   ok &= check(urgencyIsAllowed(normalOnly, Urgency::Normal), "configured normal allowed");
   ok &= check(!urgencyIsAllowed(normalOnly, Urgency::Low), "configured normal excludes low");
 
-  std::vector<NotificationFilterConfig> filters = {
-      NotificationFilterConfig{
+  std::vector<NotificationFilter> filters = {
+      NotificationFilter{
           .name = "discord",
           .enabled = true,
           .match = "discord",
@@ -90,7 +89,7 @@ int main() {
           .saveHistory = false,
           .playSound = false,
       },
-      NotificationFilterConfig{
+      NotificationFilter{
           .name = "music",
           .enabled = true,
           .match = "x-gnome.music",
@@ -112,7 +111,7 @@ int main() {
   ok &= check(blocked.matched && !blocked.showToast && !blocked.saveHistory, "first filter blocks discord");
 
   const auto lowOnlyFilter = resolveNotificationFilter(
-      {NotificationFilterConfig{
+      {NotificationFilter{
           .name = "chat",
           .enabled = true,
           .match = "chat",
@@ -133,7 +132,7 @@ int main() {
   ok &= check(!urgencyIsAllowed(lowOnlyFilter.allowedUrgencies, Urgency::Normal), "filter normal blocked");
 
   const auto noPermanent = resolveNotificationFilter(
-      {NotificationFilterConfig{
+      {NotificationFilter{
           .name = "browser",
           .enabled = true,
           .match = "browser",
@@ -147,7 +146,7 @@ int main() {
   );
   ok &= check(noPermanent.matched && !noPermanent.allowPermanent, "filter disallows permanent");
   const auto dndBypass = resolveNotificationFilter(
-      {NotificationFilterConfig{
+      {NotificationFilter{
           .name = "medication",
           .enabled = true,
           .match = "medication",

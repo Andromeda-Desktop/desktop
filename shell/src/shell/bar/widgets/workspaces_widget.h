@@ -1,12 +1,12 @@
 #pragma once
 
 #include "compositors/compositor_platform.h"
+#include "core/signal.h"
 #include "render/animation/animation_manager.h"
 #include "ui/controls/lens_track.h"
 #include "shell/bar/widget.h"
 #include "system/icon_resolver.h"
 #include "ui/palette.h"
-#include "ui/signal.h"
 
 #include <cstdint>
 #include <optional>
@@ -241,6 +241,7 @@ private:
   std::vector<WorkspaceState> m_cachedState;
   std::vector<Item> m_items;
   std::vector<ItemSnapshot> m_rebuildSnapshot;
+  bool m_resized = false; // the strip's length moved: a layout follows when it comes to rest
   bool m_rebuildPending = true;
   bool m_iconColorizeRefreshPending = false;
   std::uint64_t m_textMetricsGeneration = 0;

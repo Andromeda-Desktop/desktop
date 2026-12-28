@@ -1,4 +1,4 @@
-#include "capture/toplevel_thumbnail_capture.h"
+#include "compositors/toplevel_thumbnail_capture.h"
 
 #include <algorithm>
 #include <array>

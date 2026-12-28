@@ -162,6 +162,7 @@ namespace andromeda {
         UtilityShortcutRole role, wl_client* client, wl_resource* resource, uint32_t serial, wl_resource* surface
     );
     [[nodiscard]] bool offerUtilityShortcut(UtilityShortcutRole role);
+    [[nodiscard]] bool presentWallpaperApp();
 
     void sendLockKeys(wl_resource* resource) const;
     void sendTextInputState(wl_resource* resource) const;

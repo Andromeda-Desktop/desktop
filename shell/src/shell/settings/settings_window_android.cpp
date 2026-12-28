@@ -8,7 +8,7 @@
 #include "shell/settings/settings_content_android.h"
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_window.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "ui/builders.h"
 #include "ui/controls/image.h"
 #include "ui/dialogs/file_dialog.h"

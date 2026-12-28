@@ -4,38 +4,22 @@
 #include "config/config_migrations.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
-#include "config/desktop_widget_form.h"
-#include "config/schema/config_schema.h"
+#include "config/feature_settings.h"
 #include "config/schema/config_sections.h"
 #include "config/schema/engine.h"
-#include "config/widget_config.h"
-#include "launcher/launcher_provider.h"
-#include "scripting/plugin_id.h"
-#include "scripting/plugin_manager.h"
-#include "scripting/plugin_panel_shell.h"
-#include "scripting/plugin_registry.h"
-#include "shell/bar/widget_action.h"
-#include "shell/bar/widget_gesture.h"
-#include "shell/desktop/desktop_widget_settings_registry.h"
-#include "shell/lockscreen/lockscreen_login_box.h"
-#include "shell/settings/widget_settings_registry.h"
-#include "system/day_night_schedule.h"
-#include "time/time_format.h"
+#include "time/clock_text.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <filesystem>
 #include <format>
 #include <optional>
-#include <span>
 #include <string>
-#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
 
-namespace noctalia::config {
+namespace andromeda::config {
   namespace {
 
     std::string formatBound(double value) {
@@ -96,7 +80,7 @@ namespace noctalia::config {
         const std::string path = "location." + std::string(key);
         const auto value = (*location)[key].value<std::string>();
         const bool set = value.has_value() && !value->empty();
-        if (set && !day_night_schedule::normalizedClock(*value).has_value()) {
+        if (set && !clock_text::normalizedClock(*value).has_value()) {
           const std::string message = "\"" + *value + "\" is not a time of day in HH:MM form";
           if (customSchedule) {
             diag.error(path, message, "location.clock.invalid");
@@ -106,78 +90,6 @@ namespace noctalia::config {
         } else if (!set && customSchedule) {
           diag.error(
               path, "custom_schedule needs a " + std::string(key) + " time in HH:MM form", "location.clock.missing"
-          );
-        }
-      }
-    }
-
-    // Launcher provider tables are keyed by provider id, which the schema can't enumerate.
-    // Warn on an empty common prefix, on providers that name nothing real (or a disabled
-    // plugin, or the fixed Applications provider), and on two providers sharing a prefix.
-    void validateLauncherProviders(const toml::table& merged, schema::Diagnostics& diag) {
-      const auto* shellTbl = merged["shell"].as_table();
-      const auto* launcherTbl = shellTbl != nullptr ? (*shellTbl)["launcher"].as_table() : nullptr;
-      if (launcherTbl == nullptr) {
-        return;
-      }
-      const auto* providersTbl = (*launcherTbl)["providers"].as_table();
-      if (providersTbl == nullptr) {
-        return;
-      }
-      std::unordered_map<std::string, std::string> seenPrefixes;
-      std::unordered_set<std::string> enabledPlugins;
-      if (const auto* pluginsTbl = merged["plugins"].as_table()) {
-        if (const auto* enabledArr = (*pluginsTbl)["enabled"].as_array()) {
-          for (const auto& node : *enabledArr) {
-            if (const auto* strVal = node.as_string()) {
-              enabledPlugins.insert(StringUtils::toLower(strVal->get()));
-            }
-          }
-        }
-      }
-      for (const auto& [key, node] : *providersTbl) {
-        const auto* provTbl = node.as_table();
-        if (provTbl == nullptr) {
-          continue;
-        }
-        std::string providerName = StringUtils::toLower(key.str());
-        if (providerName == "applications") {
-          diag.warn(
-              "shell.launcher.providers.applications", "custom settings are not allowed (Applications is always global)"
-          );
-          continue;
-        }
-        const auto isBuiltin = std::ranges::contains(launcher::kBuiltinProviders, providerName);
-        if (!isBuiltin) {
-          const std::size_t colon = providerName.find(':');
-          bool isPlugin = false;
-          std::string pluginIdStr;
-          if (colon != std::string::npos) {
-            std::string_view pluginId = std::string_view(providerName).substr(0, colon);
-            std::string_view entryName = std::string_view(providerName).substr(colon + 1);
-            if (scripting::isValidPluginId(pluginId) && scripting::isValidPluginIdSegment(entryName)) {
-              isPlugin = true;
-              pluginIdStr = std::string(pluginId);
-            }
-          }
-          if (!isPlugin) {
-            diag.warn("shell.launcher.providers." + providerName, "provider is nonexistent");
-            continue;
-          }
-          if (!enabledPlugins.contains(pluginIdStr)) {
-            diag.warn("shell.launcher.providers." + providerName, "plugin '" + pluginIdStr + "' is not enabled");
-            continue;
-          }
-        }
-        const auto* prefixVal = (*provTbl)["prefix"].as_string();
-        if (prefixVal == nullptr || prefixVal->get().empty()) {
-          continue;
-        }
-        auto [it, inserted] = seenPrefixes.emplace(prefixVal->get(), std::string(key.str()));
-        if (!inserted) {
-          diag.warn(
-              "shell.launcher.providers." + std::string(key.str()) + ".prefix",
-              "duplicates the prefix of '" + it->second + "'; only one provider will be reachable by it"
           );
         }
       }
@@ -315,10 +227,6 @@ namespace noctalia::config {
         break;
       case WidgetSettingType::StringMap:
         if (const auto* table = node.as_table()) {
-          // Gesture bindings have a closed key set and a grammar. Verb existence is checked at
-          // bind-resolution time instead: there is no live IpcService here, and a second copy of
-          // the command list would be a duplicate source of truth.
-          const bool gestureActions = f.key == "actions";
           for (const auto& [mapKey, mapValue] : *table) {
             const std::string entryPath = path + "." + std::string(mapKey.str());
             const auto value = mapValue.value<std::string>();
@@ -326,15 +234,11 @@ namespace noctalia::config {
               reportError(entryPath, "expected a string");
               continue;
             }
-            if (!gestureActions) {
+            if (f.refusesEntry == nullptr) {
               continue;
             }
-            if (!noctalia::bar::parseGestureKey(mapKey.str()).has_value()) {
-              reportError(entryPath, "unknown gesture");
-              continue;
-            }
-            if (auto action = noctalia::bar::parseWidgetAction(*value); !action.has_value()) {
-              reportError(entryPath, action.error());
+            if (auto refusal = f.refusesEntry(mapKey.str(), *value); refusal.has_value()) {
+              reportError(entryPath, std::move(*refusal));
             }
           }
         } else {
@@ -371,31 +275,6 @@ namespace noctalia::config {
       }
     }
 
-    // Validate a free-form setting map (bar/desktop widget settings) against a
-    // per-type schema. Unknown keys are errors only for `flagUnknown` types
-    // (built-in, non-scripted); scripted widgets carry user-defined settings.
-    void validateSettingsMap(
-        const toml::table& settings, const schema::WidgetSettingSchema& fields, const std::string& base,
-        bool flagUnknown, schema::Diagnostics& diag, const std::unordered_set<std::string>& ignoreKeys = {},
-        std::string_view componentOwner = {}
-    ) {
-      for (const auto& [key, node] : settings) {
-        const std::string keyStr(key.str());
-        if (ignoreKeys.contains(keyStr)) {
-          continue;
-        }
-        const auto field = std::ranges::find(fields, keyStr, &schema::WidgetSettingField::key);
-        if (field == fields.end()) {
-          const std::string path = std::format("{}.{}", base, keyStr);
-          if (flagUnknown && !isRetiredConfigPath(path)) {
-            diag.warn(path, "unknown setting");
-          }
-          continue;
-        }
-        validateWidgetValue(node, *field, std::format("{}.{}", base, keyStr), diag, componentOwner);
-      }
-    }
-
     void validateCalendarSyntax(const toml::table& root, schema::Diagnostics& diag) {
       const auto* calendar = root["calendar"].as_table();
       if (calendar == nullptr) {
@@ -420,452 +299,22 @@ namespace noctalia::config {
       }
     }
 
-    void validatePluginSettings(
-        const toml::table& root, schema::Diagnostics& diag, scripting::PluginRegistry& pluginRegistry
-    ) {
-      const auto* pluginSettings = root["plugin_settings"].as_table();
-      if (pluginSettings == nullptr) {
-        return;
-      }
-      for (const auto& [pluginId, node] : *pluginSettings) {
-        const auto* perPlugin = node.as_table();
-        if (perPlugin == nullptr) {
-          continue;
-        }
-        const std::string idStr(pluginId.str());
-        const std::string base = "plugin_settings." + idStr;
-        const scripting::PluginManifest* manifest = pluginRegistry.findManifest(idStr);
-        if (manifest == nullptr) {
-          diag.warn(base, "no loaded plugin with this id");
-          continue;
-        }
-        schema::WidgetSettingSchema fields;
-        for (const auto& spec : settings::manifestSettingSpecs(manifest->settings)) {
-          fields.push_back(spec.schema);
-        }
-        for (const auto& entry : manifest->entries) {
-          if (entry.kind != scripting::PluginEntryKind::Panel) {
-            continue;
-          }
-          for (const auto& spec : settings::pluginPanelShellSettingSpecs(entry)) {
-            fields.push_back(spec.schema);
-          }
-          for (const auto& spec : settings::manifestSettingSpecs(entry.settings)) {
-            if (scripting::isPanelShellSettingKey(entry.id, spec.schema.key)) {
-              continue;
-            }
-            fields.push_back(spec.schema);
-          }
-        }
-        validateSettingsMap(*perPlugin, fields, base, /*flagUnknown=*/true, diag);
-      }
-    }
-
-    void
-    validateBarWidgets(const toml::table& root, schema::Diagnostics& diag, scripting::PluginRegistry& pluginRegistry) {
-      const auto* widgets = root["widget"].as_table();
-      if (widgets == nullptr) {
-        return;
-      }
-      Config resolvedConfig;
-      seedBuiltinWidgets(resolvedConfig);
-      for (const auto& [name, node] : *widgets) {
-        const auto* tbl = node.as_table();
-        if (tbl == nullptr) {
-          continue;
-        }
-        const std::string nameStr(name.str());
-        const std::string base = "widget." + nameStr;
-        WidgetConfig wc = readBarWidgetConfig(nameStr, *tbl, resolvedConfig);
-        const std::string type = wc.type;
-        const auto pluginEntry = pluginRegistry.resolve(type);
-        const bool isPluginWidget =
-            pluginEntry.has_value() && pluginEntry->entry->kind == scripting::PluginEntryKind::Widget;
-        if (type == "sysmon" || type == "temp" || type == "custom_button") {
-          continue;
-        }
-        if (!settings::isBuiltInWidgetType(type) && !isPluginWidget) {
-          diag.warn(base, "unrecognized widget type \"" + type + "\"");
-          resolvedConfig.widgets[nameStr] = std::move(wc);
-          continue;
-        }
-        const auto fields = settings::widgetSettingSchema(type, &wc, &pluginRegistry);
-        // Plugin widgets resolve their settings from a static plugin.toml manifest, so
-        // unknown keys are flagged like any other widget.
-        validateSettingsMap(*tbl, fields, base, /*flagUnknown=*/true, diag, /*ignoreKeys=*/{"type"}, base);
-        if (auto error = settings::validateWidgetSemantics(type, &wc); error.has_value()) {
-          diag.componentError(base, base, *error);
-        }
-        if (type == "clock") {
-          if (const auto timezone = (*tbl)["timezone"].value<std::string>();
-              timezone.has_value() && !isValidTimezone(*timezone)) {
-            diag.componentError(
-                base + ".timezone", base, "unknown timezone \"" + *timezone + "\"", "clock.timezone.unknown"
-            );
-          }
-        }
-        resolvedConfig.widgets[nameStr] = std::move(wc);
-      }
-    }
-
-    // Wrong-type checks for the keys the desktop and lockscreen widget parsers read by hand
-    // (config_service.cpp parseWidgetsPlacementSection); those parsers skip bad values silently.
-    void validateWidgetSectionTypes(const toml::table& section, std::string_view prefix, schema::Diagnostics& diag) {
-      struct Expected {
-        std::string_view key;
-        bool (*matches)(const toml::node&);
-        std::string_view description;
-      };
-      constexpr auto isBool = [](const toml::node& n) { return n.is_boolean(); };
-      constexpr auto isInt = [](const toml::node& n) { return n.value<std::int64_t>().has_value(); };
-      constexpr auto isNumber = [](const toml::node& n) { return n.is_number(); };
-      constexpr auto isString = [](const toml::node& n) { return n.is_string(); };
-      constexpr auto isTable = [](const toml::node& n) { return n.is_table(); };
-      const auto check = [&diag](const toml::table& tbl, std::string_view base, std::span<const Expected> keys) {
-        for (const Expected& expected : keys) {
-          if (const toml::node* node = tbl.get(expected.key); node != nullptr && !expected.matches(*node)) {
-            schema::warnWrongType(diag, schema::joinPath(base, expected.key), *node, expected.description);
-          }
-        }
-      };
-
-      static constexpr std::array kSection = {
-          Expected{"enabled", isBool, "a boolean"},
-          Expected{"schema_version", isInt, "an integer"},
-          Expected{"grid", isTable, "a table"},
-          Expected{"widget", isTable, "a table"},
-      };
-      check(section, prefix, kSection);
-      if (const toml::node* order = section.get("widget_order"); order != nullptr) {
-        if (const auto* arr = order->as_array()) {
-          (void)schema::readStringArray(*arr, schema::joinPath(prefix, "widget_order"), diag);
-        } else {
-          schema::warnWrongType(diag, schema::joinPath(prefix, "widget_order"), *order, "an array of strings");
-        }
-      }
-      if (const auto* grid = section["grid"].as_table()) {
-        static constexpr std::array kGrid = {
-            Expected{"visible", isBool, "a boolean"},
-            Expected{"cell_size", isInt, "an integer"},
-            Expected{"major_interval", isInt, "an integer"},
-        };
-        check(*grid, schema::joinPath(prefix, "grid"), kGrid);
-      }
-      const auto* widgets = section["widget"].as_table();
-      if (widgets == nullptr) {
-        return;
-      }
-      static constexpr std::array kWidget = {
-          Expected{"id", isString, "a string"},
-          Expected{"type", isString, "a string"},
-          Expected{"output", isString, "a string"},
-          Expected{"cx", isNumber, "a number"},
-          Expected{"cy", isNumber, "a number"},
-          Expected{"placement_width", isNumber, "a number"},
-          Expected{"placement_height", isNumber, "a number"},
-          Expected{"box_width", isNumber, "a number"},
-          Expected{"box_height", isNumber, "a number"},
-          Expected{"rotation", isNumber, "a number"},
-          Expected{"flip_x", isBool, "a boolean"},
-          Expected{"flip_y", isBool, "a boolean"},
-          Expected{"enabled", isBool, "a boolean"},
-          Expected{"settings", isTable, "a table"},
-      };
-      const std::string widgetBase = schema::joinPath(prefix, "widget");
-      for (const auto& [id, node] : *widgets) {
-        if (const auto* tbl = node.as_table()) {
-          check(*tbl, schema::joinPath(widgetBase, id.str()), kWidget);
-        } else {
-          schema::warnWrongType(diag, schema::joinPath(widgetBase, id.str()), node, "a table");
-        }
-      }
-    }
-
-    // The grid keys of a version 3 desktop widget; the parser reads a wrong one as 0, or as the small size.
-    void validateGridSpot(const toml::table& widget, const std::string& base, schema::Diagnostics& diag) {
-      for (const std::string_view key : kGridSpotKeys) {
-        const toml::node* node = widget.get(key);
-        if (node == nullptr) {
-          continue;
-        }
-        if (key == "size") {
-          const auto name = node->value<std::string_view>();
-          if (!name || !widgetSizeFromName(*name)) {
-            diag.warn(schema::joinPath(base, key), "unknown widget size");
-          }
-        } else if (!node->is_integer()) {
-          schema::warnWrongType(diag, schema::joinPath(base, key), *node, "an integer");
-        }
-      }
-    }
-
-    void validateDesktopWidgets(
-        const toml::table& root, schema::Diagnostics& diag, scripting::PluginRegistry& pluginRegistry
-    ) {
-      const auto* dw = root["desktop_widgets"].as_table();
-      if (dw == nullptr) {
-        return;
-      }
-      validateWidgetSectionTypes(*dw, "desktop_widgets", diag);
-      if ((*dw)["schema_version"].value_or(std::int64_t{0}) > kDesktopWidgetsSchemaVersion) {
-        diag.warn("desktop_widgets.schema_version", "made by a newer version: the widget layout is read-only");
-      }
-      static const std::unordered_set<std::string> kTopLevel = {
-          "enabled", "schema_version", "grid", "widget", "widget_order"
-      };
-      for (const auto& [key, node] : *dw) {
-        (void)node;
-        if (!kTopLevel.contains(std::string(key.str()))) {
-          diag.warn("desktop_widgets." + std::string(key.str()), "unknown setting");
-        }
-      }
-      if (const auto* grid = (*dw)["grid"].as_table()) {
-        static const std::unordered_set<std::string> kGrid = {
-            "visible",
-            "cell_size",
-            "major_interval",
-        };
-        for (const auto& [key, node] : *grid) {
-          (void)node;
-          if (!kGrid.contains(std::string(key.str()))) {
-            diag.warn("desktop_widgets.grid." + std::string(key.str()), "unknown setting");
-          }
-        }
-      }
-      const auto* widgets = (*dw)["widget"].as_table();
-      if (widgets == nullptr) {
-        return;
-      }
-      static const std::unordered_set<std::string> kWidgetKeys = [] {
-        std::unordered_set<std::string> keys = {
-            "id",        "type",       "output",   "cx",     "cy",     "placement_width", "placement_height",
-            "box_width", "box_height", "rotation", "flip_x", "flip_y", "enabled",         "settings",
-        };
-        keys.insert(kGridSpotKeys.begin(), kGridSpotKeys.end());
-        return keys;
-      }();
-      for (const auto& [id, node] : *widgets) {
-        const auto* tbl = node.as_table();
-        if (tbl == nullptr) {
-          continue;
-        }
-        const std::string idStr(id.str());
-        const std::string base = "desktop_widgets.widget." + idStr;
-        for (const auto& [key, value] : *tbl) {
-          (void)value;
-          if (!kWidgetKeys.contains(std::string(key.str()))) {
-            diag.warn(base + "." + std::string(key.str()), "unknown setting");
-          }
-        }
-        validateGridSpot(*tbl, base, diag);
-        const std::string type = (*tbl)["type"].value<std::string>().value_or("");
-        // A known type contributes at least one type-specific spec; unknown ones
-        // only get the shared background settings, so detect via the type-only list.
-        const bool isBuiltIn =
-            std::ranges::any_of(desktop_settings::desktopWidgetTypeSpecs(), [type](const auto& spec) {
-              return spec.type == type;
-            });
-        const auto pluginEntry = pluginRegistry.resolve(type);
-        const bool isPluginWidget =
-            pluginEntry.has_value() && pluginEntry->entry->kind == scripting::PluginEntryKind::DesktopWidget;
-        if (!isBuiltIn && !isPluginWidget) {
-          diag.warn(base, "unrecognized desktop widget type \"" + type + "\"");
-          continue;
-        }
-        const auto* settingsTbl = (*tbl)["settings"].as_table();
-        if (settingsTbl == nullptr) {
-          continue;
-        }
-        validateSettingsMap(
-            *settingsTbl, desktop_settings::desktopWidgetSettingSchema(type, &pluginRegistry), base + ".settings",
-            /*flagUnknown=*/true, diag, {}, base
-        );
-        if (type == "clock") {
-          if (const auto timezone = (*settingsTbl)["timezone"].value<std::string>();
-              timezone.has_value() && !isValidTimezone(*timezone)) {
-            diag.componentError(
-                base + ".settings.timezone", base, "unknown timezone \"" + *timezone + "\"", "clock.timezone.unknown"
-            );
-          }
-        }
-      }
-    }
-
-    void validateLockscreenWidgets(
-        const toml::table& root, schema::Diagnostics& diag, scripting::PluginRegistry& pluginRegistry
-    ) {
-      const auto* section = root["lockscreen_widgets"].as_table();
-      if (section == nullptr) {
-        return;
-      }
-      validateWidgetSectionTypes(*section, "lockscreen_widgets", diag);
-      static const std::unordered_set<std::string> kTopLevel = {
-          "enabled", "schema_version", "grid", "widget", "widget_order"
-      };
-      for (const auto& [key, node] : *section) {
-        (void)node;
-        if (!kTopLevel.contains(std::string(key.str()))) {
-          diag.warn("lockscreen_widgets." + std::string(key.str()), "unknown setting");
-        }
-      }
-      if (const auto* grid = (*section)["grid"].as_table()) {
-        static const std::unordered_set<std::string> kGrid = {
-            "visible",
-            "cell_size",
-            "major_interval",
-        };
-        for (const auto& [key, node] : *grid) {
-          (void)node;
-          if (!kGrid.contains(std::string(key.str()))) {
-            diag.warn("lockscreen_widgets.grid." + std::string(key.str()), "unknown setting");
-          }
-        }
-      }
-      const auto* widgets = (*section)["widget"].as_table();
-      if (widgets == nullptr) {
-        return;
-      }
-      static const std::unordered_set<std::string> kWidgetKeys = {
-          "id",        "type",       "output",   "cx",     "cy",     "placement_width", "placement_height",
-          "box_width", "box_height", "rotation", "flip_x", "flip_y", "enabled",         "settings",
-      };
-      for (const auto& [id, node] : *widgets) {
-        const auto* tbl = node.as_table();
-        if (tbl == nullptr) {
-          continue;
-        }
-        const std::string idStr(id.str());
-        const std::string base = "lockscreen_widgets.widget." + idStr;
-        for (const auto& [key, value] : *tbl) {
-          (void)value;
-          if (!kWidgetKeys.contains(std::string(key.str()))) {
-            diag.warn(base + "." + std::string(key.str()), "unknown setting");
-          }
-        }
-        const std::string type = (*tbl)["type"].value<std::string>().value_or("");
-        const bool isBuiltIn =
-            std::ranges::any_of(desktop_settings::desktopWidgetTypeSpecs(), [type](const auto& spec) {
-              return spec.type == type;
-            });
-        const auto pluginEntry = pluginRegistry.resolve(type);
-        const bool isPluginWidget =
-            pluginEntry.has_value() && pluginEntry->entry->kind == scripting::PluginEntryKind::DesktopWidget;
-        if (type != lockscreen_login_box::kWidgetType && !isBuiltIn && !isPluginWidget) {
-          diag.warn(base, "unrecognized lockscreen widget type \"" + type + "\"");
-          continue;
-        }
-        const auto* settingsTbl = (*tbl)["settings"].as_table();
-        if (settingsTbl == nullptr) {
-          continue;
-        }
-        validateSettingsMap(
-            *settingsTbl, desktop_settings::desktopWidgetSettingSchema(type, &pluginRegistry), base + ".settings",
-            /*flagUnknown=*/true, diag, {}, base
-        );
-        if (type == "clock") {
-          if (const auto timezone = (*settingsTbl)["timezone"].value<std::string>();
-              timezone.has_value() && !isValidTimezone(*timezone)) {
-            diag.componentError(
-                base + ".settings.timezone", base, "unknown timezone \"" + *timezone + "\"", "clock.timezone.unknown"
-            );
-          }
-        }
-      }
-    }
-
-    void validateBars(const toml::table& root, schema::Diagnostics& diag) {
-      const auto* bars = root["bar"].as_table();
-      if (bars == nullptr) {
-        return;
-      }
-      for (const auto& [name, node] : *bars) {
-        if (name.str() == std::string_view("order")) {
-          if (const auto* arr = node.as_array()) {
-            (void)schema::readStringArray(*arr, "bar.order", diag);
-          } else {
-            schema::warnWrongType(diag, "bar.order", node, "an array of strings");
-          }
-          continue;
-        }
-        const auto* barTbl = node.as_table();
-        if (barTbl == nullptr) {
-          schema::warnWrongType(diag, "bar." + std::string(name.str()), node, "a table");
-          continue;
-        }
-        const std::string base = "bar." + std::string(name.str());
-        if (const toml::node* position = barTbl->get("position"); position != nullptr && !position->is_string()) {
-          schema::warnWrongType(diag, base + ".position", *position, "a string");
-        }
-        std::vector<std::string> unknown;
-        schema::collectUnknownKeys(*barTbl, schema::barFieldsSchema(), base, unknown);
-        for (const auto& path : unknown) {
-          // position + the monitor override map are handled outside barFieldsSchema.
-          if (path == base + ".position" || path == base + ".monitor" || isRetiredConfigPath(path)) {
-            continue;
-          }
-          diag.warn(path, "unknown setting");
-        }
-        BarConfig tmpBar{};
-        try {
-          schema::readInto(*barTbl, tmpBar, schema::barFieldsSchema(), base, diag);
-        } catch (const std::exception& e) {
-          diag.error(base, e.what());
-        }
-        if (const auto* monitors = (*barTbl)["monitor"].as_table()) {
-          for (const auto& [match, monNode] : *monitors) {
-            const auto* monTbl = monNode.as_table();
-            if (monTbl == nullptr) {
-              continue;
-            }
-            const std::string monBase = base + ".monitor." + std::string(match.str());
-            std::vector<std::string> monUnknown;
-            schema::collectUnknownKeys(*monTbl, schema::barMonitorOverrideSchema(), monBase, monUnknown);
-            for (const auto& path : monUnknown) {
-              if (!isRetiredConfigPath(path)) {
-                diag.warn(path, "unknown setting");
-              }
-            }
-            BarMonitorOverride tmpOvr{};
-            try {
-              schema::readInto(*monTbl, tmpOvr, schema::barMonitorOverrideSchema(), monBase, diag);
-            } catch (const std::exception& e) {
-              diag.error(monBase, e.what());
-            }
-          }
-        }
-      }
-    }
-
     void appendMergedConfigDiagnostics(const toml::table& merged, schema::Diagnostics& diag) {
       for (const schema::SectionSpec& spec : schema::sections()) {
         checkSection(merged, spec, diag);
       }
       validateCalendarSyntax(merged, diag);
-      validateLauncherProviders(merged, diag);
-
-      // Resolve the candidate's plugin catalog without mutating the live registry.
-      scripting::PluginRegistry pluginRegistry;
-      {
-        PluginsConfig pc;
-        schema::Diagnostics sink; // schema issues are already reported by checkSection above
-        if (const auto* pluginsTbl = merged["plugins"].as_table()) {
-          const bool sourcesConfigured = (*pluginsTbl)["source"].as_array() != nullptr;
-          schema::readInto(*pluginsTbl, pc, schema::pluginsSchema(), "plugins", sink);
-          if (!sourcesConfigured && pc.sources.empty()) {
-            pc.sources = defaultPluginSources();
+      ValidationScope scope;
+      const auto validateFeatures = [&merged, &diag, &scope](bool atRoot) {
+        for (const FeatureSettings* feature : featureSettings()) {
+          if (feature->section.empty() == atRoot && feature->validate) {
+            feature->validate(merged, diag, scope);
           }
-        } else {
-          pc.sources = defaultPluginSources();
         }
-        scripting::applyPluginSourcesToRegistry(pluginRegistry, pc);
-      }
-
+      };
+      validateFeatures(false);
       validateLocation(merged, diag);
-      validateBars(merged, diag);
-      validateBarWidgets(merged, diag, pluginRegistry);
-      validatePluginSettings(merged, diag, pluginRegistry);
-      validateDesktopWidgets(merged, diag, pluginRegistry);
-      validateLockscreenWidgets(merged, diag, pluginRegistry);
+      validateFeatures(true);
       validateIncludeShape(merged, diag);
 
       // Unknown top-level keys.
@@ -878,6 +327,29 @@ namespace noctalia::config {
     }
 
   } // namespace
+
+  // Unknown keys are errors only for `flagUnknown` types (built-in, non-scripted); scripted widgets carry
+  // user-defined settings.
+  void validateSettingsMap(
+      const toml::table& settings, const schema::WidgetSettingSchema& fields, const std::string& base, bool flagUnknown,
+      schema::Diagnostics& diag, const std::unordered_set<std::string>& ignoreKeys, std::string_view componentOwner
+  ) {
+    for (const auto& [key, node] : settings) {
+      const std::string keyStr(key.str());
+      if (ignoreKeys.contains(keyStr)) {
+        continue;
+      }
+      const auto field = std::ranges::find(fields, keyStr, &schema::WidgetSettingField::key);
+      if (field == fields.end()) {
+        const std::string path = std::format("{}.{}", base, keyStr);
+        if (flagUnknown && !isRetiredConfigPath(path)) {
+          diag.warn(path, "unknown setting");
+        }
+        continue;
+      }
+      validateWidgetValue(node, *field, std::format("{}.{}", base, keyStr), diag, componentOwner);
+    }
+  }
 
   schema::Diagnostics validateConfigSources(std::string_view configDir, std::string_view settingsTomlPath) {
     schema::Diagnostics diag;
@@ -932,4 +404,4 @@ namespace noctalia::config {
     return diag;
   }
 
-} // namespace noctalia::config
+} // namespace andromeda::config

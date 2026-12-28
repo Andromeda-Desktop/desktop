@@ -5,12 +5,13 @@
 #include "protocols/toml.h"
 
 #include <algorithm>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <unordered_set>
 #include <vector>
 
-namespace noctalia::config::schema {
+namespace andromeda::config::schema {
 
   // Populate `out` from `tbl` by running every field's reader. Absent keys leave
   // the struct default. Replaces a hand-written parseConfigTable section.
@@ -210,20 +211,21 @@ namespace noctalia::config::schema {
   }
 
   // Nested struct under a fixed key (e.g. shell.shadow). Reads/writes via the
-  // sub-schema and recurses for unknown-key detection.
-  template <typename Struct, typename Sub>
-  Field<Struct> subTable(Sub Struct::* member, std::string_view key, const Schema<Sub>& subSchema) {
+  // sub-schema and recurses for unknown-key detection. `part` finds the nested struct:
+  // a member pointer, or a callable that takes a `Struct&` and a `const Struct&`.
+  template <typename Struct, typename Sub, typename Part>
+  Field<Struct> subTableAt(Part part, std::string_view key, const Schema<Sub>& subSchema) {
     return Field<Struct>{
         key,
-        [member, key, &subSchema](const toml::table& tbl, Struct& out, std::string_view parentPath, Diagnostics& diag) {
+        [part, key, &subSchema](const toml::table& tbl, Struct& out, std::string_view parentPath, Diagnostics& diag) {
           if (const auto* sub = tbl[key].as_table()) {
-            readInto(*sub, out.*member, subSchema, joinPath(parentPath, key), diag);
+            readInto(*sub, std::invoke(part, out), subSchema, joinPath(parentPath, key), diag);
           } else {
             warnWrongType(tbl, key, parentPath, diag, "a table");
           }
         },
-        [member, key, &subSchema](toml::table& tbl, const Struct& in) {
-          tbl.insert_or_assign(key, writeTable(in.*member, subSchema));
+        [part, key, &subSchema](toml::table& tbl, const Struct& in) {
+          tbl.insert_or_assign(key, writeTable(std::invoke(part, in), subSchema));
         },
         [key, &subSchema](const toml::table& tbl, std::string_view parentPath, std::vector<std::string>& unknown) {
           if (const auto* sub = tbl[key].as_table()) {
@@ -237,4 +239,37 @@ namespace noctalia::config::schema {
     };
   }
 
-} // namespace noctalia::config::schema
+  // A table that holds `path` from `from` on with a dummy leaf, to ask collectUnknownKeys whether a schema knows it.
+  [[nodiscard]] inline toml::table nestedFromPath(const std::vector<std::string>& path, std::size_t from) {
+    toml::table root;
+    toml::table* cur = &root;
+    for (std::size_t i = from; i + 1 < path.size(); ++i) {
+      cur->insert_or_assign(path[i], toml::table{});
+      cur = cur->get(path[i])->as_table();
+    }
+    cur->insert_or_assign(path.back(), 0);
+    return root;
+  }
+
+  template <typename Struct, typename Sub>
+  Field<Struct> subTable(Sub Struct::* member, std::string_view key, const Schema<Sub>& subSchema) {
+    return subTableAt<Struct>(member, key, subSchema);
+  }
+
+  // A field of a member of `Struct`, as a field of `Struct`: its key stands in the table of `Struct` itself.
+  template <typename Struct, typename Sub>
+  Field<Struct> fieldOfMember(Sub Struct::* member, const Field<Sub>& inner) {
+    return Field<Struct>{
+        .key = inner.key,
+        .read = [member, read = inner.read](
+                    const toml::table& tbl, Struct& out, std::string_view parentPath, Diagnostics& diag
+                ) { read(tbl, out.*member, parentPath, diag); },
+        .write = [member, write = inner.write](toml::table& tbl, const Struct& in) { write(tbl, in.*member); },
+        .findUnknown = inner.findUnknown,
+        .row = inner.row,
+        .listChildren = inner.listChildren,
+        .retired = inner.retired,
+    };
+  }
+
+} // namespace andromeda::config::schema

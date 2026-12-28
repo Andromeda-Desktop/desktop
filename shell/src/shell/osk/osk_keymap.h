@@ -25,6 +25,7 @@ public:
     bool shift = false;
   };
 
+  // Holds no layout until the first load().
   OskKeymap();
   ~OskKeymap();
   OskKeymap(const OskKeymap&) = delete;

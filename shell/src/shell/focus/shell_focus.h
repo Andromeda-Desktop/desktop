@@ -1,8 +1,8 @@
 #pragma once
 
+#include "core/signal.h"
 #include "shell/focus/shell_focus_model.h"
 #include "ui/controls/focus_ring.h"
-#include "ui/signal.h"
 #include "wayland/layer_surface.h"
 
 #include <array>

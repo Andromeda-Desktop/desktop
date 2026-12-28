@@ -1,6 +1,6 @@
 #include "input/seat.h"
 
-#include "config/config.h"
+#include "input/input_settings.h"
 #include "input/cursor.h"
 #include "input/input_capture.h"
 #include "input/keyboard_layout.h"
@@ -30,7 +30,7 @@ namespace andromeda {
 
   Seat::Seat(Server& server) : m_server(&server) {
     m_seat = wlr_seat_create(m_server->display(), "seat0");
-    m_primarySelectionEnabled = config().input.middleClickPaste;
+    m_primarySelectionEnabled = inputSettings().middleClickPaste;
 
     m_cursorShapeManager = wlr_cursor_shape_manager_v1_create(m_server->display(), 2);
     m_requestSetShape.notify = onRequestSetShape;
@@ -173,7 +173,7 @@ namespace andromeda {
   }
 
   void Seat::applyConfig() {
-    const bool enabled = config().input.middleClickPaste;
+    const bool enabled = inputSettings().middleClickPaste;
     if (enabled == m_primarySelectionEnabled) {
       return;
     }
@@ -197,7 +197,7 @@ namespace andromeda {
   }
 
   void Seat::applyKeymap() {
-    const Config::Input::Keyboard& settings = config().input.keyboard;
+    const InputSettings::Keyboard& settings = inputSettings().keyboard;
     xkb_keymap* keymap = m_server->compileKeymap(resolveXkbNames(settings, nullptr, m_server->systemKeymap()));
     if (keymap == nullptr) {
       keymap = m_server->compileKeymap({}); // a layout that does not exist: any keymap keeps the apps running

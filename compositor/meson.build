@@ -1065,12 +1065,13 @@ andromeda_pure_dep = declare_dependency(
 # and the executable is just an entry point.
 core_sources = files(
   'src/core/animation.cpp',
+  'src/core/animation_loop.cpp',
   'src/motion/desk_motion.cpp',
   'src/core/application_scope.cpp',
   'src/core/cpu_boost.cpp',
   'src/core/package_energy.cpp',
   'protocols/async_file_writer.cpp',
-  'src/core/main_loop_worker.cpp',
+  'src/util/main_loop_worker.cpp',
   'src/core/scanout_keeper.cpp',
   'src/core/drm_clients.cpp',
   'src/core/screen_activity_recorder.cpp',
@@ -1147,6 +1148,7 @@ core_sources = files(
   'src/server/syncobj_unmap_release.cpp',
   'src/server/actions.cpp',
   'src/output/mirror.cpp',
+  'src/output/output_configurator.cpp',
   'src/output/color_profile.cpp',
   'src/output/zoom.cpp',
   'src/output/magnifier.cpp',
@@ -1178,6 +1180,8 @@ core_sources = files(
   'src/input/gestures.cpp',
   'src/input/cursor_constraint.cpp',
   'src/view/view.cpp',
+  'src/view/close_snapshots.cpp',
+  'src/view/commit_look.cpp',
   'src/view/decoration.cpp',
   'src/view/effects.cpp',
   'src/view/presentation.cpp',
@@ -1340,7 +1344,7 @@ andromeda_core_dep = declare_dependency(
 # every test links.
 andromeda = executable(
   'andromeda',
-  ['src/main.cpp', 'src/core/build_info.cpp', 'src/server/liftoff_deadline.cpp', andromeda_git_revision_h, andromeda_version_h],
+  ['src/app/main.cpp', 'src/core/build_info.cpp', 'src/server/liftoff_deadline.cpp', andromeda_git_revision_h, andromeda_version_h],
   cpp_args: jemalloc_cpp_args,
   dependencies: [andromeda_core_dep] + jemalloc_deps,
   install: true,

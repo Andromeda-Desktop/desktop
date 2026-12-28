@@ -1,7 +1,8 @@
 #pragma once
 
 #include "config/config_types.h"
-#include "shell/bar/widget_action.h"
+#include "bar/bar_widget_config.h"
+#include "bar/widget_action.h"
 
 #include <span>
 #include <string>

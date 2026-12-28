@@ -1,10 +1,10 @@
 #pragma once
 
+#include "core/signal.h"
 #include "render/core/renderer.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/image.h"
 #include "ui/palette.h"
-#include "ui/signal.h"
 
 #include <algorithm>
 #include <cmath>

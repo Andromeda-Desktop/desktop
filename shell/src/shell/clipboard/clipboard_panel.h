@@ -1,5 +1,6 @@
 #pragma once
 
+#include "clipboard/clipboard_service.h"
 #include "core/timer_manager.h"
 #include "shell/panel/panel.h"
 
@@ -13,7 +14,6 @@
 
 class Button;
 class AsyncTextureCache;
-class ClipboardService;
 class Flex;
 class Glyph;
 class Image;
@@ -25,7 +25,6 @@ class ScrollView;
 class ConfigService;
 class ClipboardListAdapter;
 class VirtualGridView;
-struct ClipboardEntry;
 
 class ClipboardPanel : public Panel {
 public:
@@ -79,6 +78,8 @@ private:
   [[nodiscard]] std::size_t selectedHistoryIndex() const;
 
   ClipboardService* m_clipboard = nullptr;
+  // Engaged while the panel is open.
+  ClipboardService::PayloadHold m_payloadHold;
   std::function<void(const ClipboardEntry&)> m_activateCallback;
   std::function<void(const std::filesystem::path&)> m_showInFilesCallback;
   ConfigService* m_config = nullptr;

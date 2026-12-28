@@ -5192,25 +5192,7 @@
   },
   "wallpaper": {
     "panel": {
-      "all-monitors": "TODOS",
-      "choose-color": "Escolher cor de papel de parede",
-      "close": "Fechar painel de papel de parede",
-      "color-title": "Cor do papel de parede",
-      "favorite-add": "Adicionar aos favoritos",
-      "favorite-current": "Adicionar o papel de parede atual aos favoritos",
-      "favorite-remove": "Remover dos favoritos",
-      "filter-placeholder": "Filtrar...",
-      "flatten": "Achatar",
-      "loading": "Carregando papéis de parede...",
-      "navigate-up": "Ir para a pasta superior",
-      "refresh": "Atualizar papéis de parede",
-      "sort-date-asc": "Ordenar por data (mais antigos primeiro)",
-      "sort-date-desc": "Ordenar por data (mais recentes primeiro)",
-      "sort-name-asc": "Ordenar por nome (A-Z)",
-      "sort-name-desc": "Ordenar por nome (Z-A)",
-      "sort-random": "Ordenar aleatoriamente (embaralhar)",
-      "title": "Papel de Parede",
-      "unfavorite-current": "Remover papel de parede atual de favoritos"
+      "loading": "Carregando papéis de parede..."
     }
   },
   "weather": {

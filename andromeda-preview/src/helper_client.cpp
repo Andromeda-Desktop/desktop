@@ -3,8 +3,8 @@
 #include "protocols/ipc_channel.h"
 
 #include "core/log.h"
-#include "util/secure_wipe.h"
 #include "core/process/process.h"
+#include "core/sys/secure_wipe.h"
 
 #include <algorithm>
 #include <array>

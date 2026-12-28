@@ -396,6 +396,7 @@ if build_tests
     'blur-strength-partial',
     'blur-probe-grade',
     'frame-buffers-restore',
+    'blur-strength-trim',
     'blur-source-copy-failure',
     'blur-backdrop-damage',
     'blur-covered-node',
@@ -426,6 +427,7 @@ if build_tests
     'glass-role-partial',
     'glass-role-partial-flat',
     'glass-outline-map',
+    'glass-outline-map-life',
     'plane-picture-kept',
     'blur-output-scale',
   ]

@@ -1,15 +1,15 @@
 #include "platform/surface.h"
 
-#include "a11y/a11y_roots.h"
 #include "core/log.h"
 #include "core/ui_phase.h"
+#include "platform/a11y_roots.h"
 #include "platform/frame_stats_sink.h"
 #include "render/animation/animation_manager.h"
+#include "render/animation/token_spring.h"
 #include "render/backend/native_egl_window.h"
 #include "render/core/startup_metrics.h"
 #include "render/render_context.h"
 #include "render/scene/node.h"
-#include "ui/style.h"
 #include "util/sys_utils.h"
 
 #include <algorithm>
@@ -33,9 +33,12 @@ namespace {
   // A frame closer than this to the last presented one asks for a frame callback, which paces it to the output. Longer
   // than two refreshes at 60 Hz: neither jitter nor one late frame may end the pacing of a scroll.
   constexpr auto kFramePacingWindow = std::chrono::milliseconds(40);
-  // A quick switch between workspaces keeps the buffers.
-  constexpr auto kSuspendedBufferLifetime = std::chrono::seconds(10);
-  constexpr auto kDriverCacheLifetime = std::chrono::seconds(2);
+  // A shorter pause keeps the buffers.
+  constexpr std::chrono::milliseconds kRestDelay{10000};
+  // After the first frame that follows a rest: past the compositor's use of the buffer before it.
+  constexpr std::chrono::milliseconds kSpareDelay{50};
+  // The compositor suspends a hidden window well within this.
+  constexpr auto kSuspendGrace = std::chrono::milliseconds(500);
 
   std::uint32_t scaledExtent(std::uint32_t logical, float scale) noexcept {
     if (logical == 0) {
@@ -132,6 +135,7 @@ namespace {
     RequestUpdateOnly,
     RequestLayout,
     RequestRedraw,
+    RequestPlacement,
     QueueFrameWork,
     ProcessFrameWork,
     QueueRender,
@@ -156,6 +160,9 @@ namespace {
       break;
     case SurfaceProfileEvent::RequestRedraw:
       ++entry.requestRedraw;
+      break;
+    case SurfaceProfileEvent::RequestPlacement:
+      ++entry.requestPlacement;
       break;
     case SurfaceProfileEvent::QueueFrameWork:
       ++entry.queuedFrameWork;
@@ -353,7 +360,7 @@ void Surface::frameDone(std::uint32_t callbackMs) {
   const bool invalidated =
       m_sceneRoot != nullptr && (m_sceneRoot->paintDirty() || m_sceneRoot->layoutDirty());
   const bool hasPendingWork =
-      runFrameTick || m_updateRequested || m_layoutRequested || m_redrawRequested || invalidated;
+      runFrameTick || m_updateRequested || m_layoutRequested || m_placementRequested || m_redrawRequested || invalidated;
   if (hasPendingWork) {
     if (runFrameTick) {
       m_pendingFrameTime = frameTimeFromCallback(callbackMs);
@@ -396,7 +403,7 @@ void Surface::onConfigure(std::uint32_t width, std::uint32_t height) {
     m_renderTarget.setContentScale(effectiveBufferScale());
     applyNativeScale();
     // A parked surface makes its target with the first frame that draws, not while the compositor slides it in.
-    if (!m_parked || m_renderTarget.isReady()) {
+    if (!parked() || m_renderTarget.isReady()) {
       resizeRenderTarget();
     }
   });
@@ -1134,6 +1141,12 @@ void Surface::requestLayout() {
   kickFrameLoop();
 }
 
+void Surface::requestPlacement() {
+  recordSurfaceProfileEvent(*this, SurfaceProfileEvent::RequestPlacement);
+  m_placementRequested = true;
+  kickFrameLoop();
+}
+
 void Surface::requestRedraw() {
   recordSurfaceProfileEvent(*this, SurfaceProfileEvent::RequestRedraw);
   if (m_frameTickCallback != nullptr && m_frameTicks == FrameTicks::EveryRedraw) {
@@ -1176,6 +1189,7 @@ void Surface::renderNow() {
     cancelQueuedFrameWork();
     cancelQueuedRender();
     preparePendingFrame();
+    stepNewAnimations();
     render();
   }
 }
@@ -1230,8 +1244,8 @@ void Surface::retryRender() {
 }
 
 void Surface::render() {
-  if (m_awaitsLanding) {
-    // The acked configure still applies: it commits without a buffer.
+  if (m_awaitsLanding || (m_renderHeld && parked())) {
+    // The acked configure still applies: it commits without a buffer, and the last frame stretches to the new size.
     if (hasNativeSurface() && std::exchange(m_configureUncommitted, false)) {
       commitNative();
     }
@@ -1242,6 +1256,9 @@ void Surface::render() {
   }
   if (!m_renderTarget.isReady() && !ensureRenderTargetReady()) {
     if (m_width > 0 && m_height > 0) {
+      // A frame that waits for its target is not at rest.
+      m_buffers = Buffers::Live;
+      m_restTimer.stop();
       retryRender();
     }
     return;
@@ -1309,13 +1326,12 @@ void Surface::render() {
   if (presented) {
     m_retryDelay = kFirstRetryDelay;
     m_retryTimer.stop();
-    m_lastPresentAt = now;
-    m_parked = false;
-    if (m_suspended) {
-      setSuspended(true);
-    }
+    framePresented(now);
   } else if (refused) {
     retryRender();
+  } else if (parked() && m_renderTarget.isReady() && !m_restTimer.active()) {
+    // A wake that drew nothing parks again: its new target and what its owner took back go.
+    m_restTimer.start(kRestDelay, [this] { rest(); });
   }
   if (presented && !m_presentedOnce) {
     m_presentedOnce = true;
@@ -1374,13 +1390,19 @@ void Surface::releaseRenderState() {
   cancelQueuedFrameWork();
   cancelQueuedRender();
   cancelQueuedStateCommit();
+  m_restTimer.stop();
+  m_landedHiddenTimer.stop();
+  m_buffers = Buffers::Live;
+  m_awaitsLanding = false;
+  m_lastPresentAt.reset();
   m_renderTarget.destroy();
   m_running = false;
   m_configured = false;
 }
 
 void Surface::preparePendingFrame() {
-  const bool callbackDue = m_prepareFrameCallback != nullptr && (m_updateRequested || m_layoutRequested);
+  const bool callbackDue =
+      m_prepareFrameCallback != nullptr && (m_updateRequested || m_layoutRequested || m_placementRequested);
   const bool localLayoutDue = m_sceneRoot != nullptr && m_sceneRoot->localLayoutPending();
   if (!callbackDue && !localLayoutDue) {
     return;
@@ -1400,6 +1422,7 @@ void Surface::preparePendingFrame() {
   const bool needsLayout = m_layoutRequested;
   m_updateRequested = false;
   m_layoutRequested = false;
+  m_placementRequested = false;
   ScopedBoolFlag preparing{m_inPrepareFrame};
   const float callbackMs =
       elapsedMs([this, needsUpdate, needsLayout] { m_prepareFrameCallback(needsUpdate, needsLayout); });
@@ -1415,7 +1438,7 @@ void Surface::preparePendingFrame() {
   if (m_sceneRoot != nullptr && m_sceneRoot->localLayoutPending()) {
     m_sceneRoot->layoutLocalPending(m_renderTarget.renderer());
   }
-  if (needsLayout && m_sceneRoot != nullptr) {
+  if ((needsLayout || !needsUpdate) && m_sceneRoot != nullptr) {
     m_sceneRoot->clearLayoutDirty();
   }
 }
@@ -1436,7 +1459,7 @@ void Surface::kickFrameLoop() {
   // instead of zero (which would waste the first tick at t=0).
   m_lastFrameAt = std::chrono::steady_clock::now();
 
-  if (m_updateRequested || m_layoutRequested) {
+  if (m_updateRequested || m_layoutRequested || m_placementRequested) {
     queueFrameWork();
     return;
   }
@@ -1592,10 +1615,23 @@ void Surface::renderQueuedFrame() {
   }
 
   preparePendingFrame();
+  stepNewAnimations();
   const bool invalidated = m_sceneRoot != nullptr && (m_sceneRoot->paintDirty() || m_sceneRoot->layoutDirty());
   if (m_redrawRequested || invalidated) {
     render();
   }
+}
+
+void Surface::stepNewAnimations() {
+  if (m_animationManager == nullptr) {
+    return;
+  }
+  {
+    // The setters ask for a redraw; this frame is it.
+    ScopedBoolFlag preparing{m_inPrepareFrame};
+    m_animationManager->stepNew(std::chrono::steady_clock::now());
+  }
+  preparePendingFrame();
 }
 
 void Surface::queueStateCommit() {
@@ -1624,40 +1660,113 @@ void Surface::commitQueuedState() {
 
 void Surface::setSuspended(bool suspended) {
   m_suspended = suspended;
-  if (suspended) {
-    m_suspendedBuffersTimer.start(kSuspendedBufferLifetime, [this] { releaseSuspendedBuffers(); });
-  } else {
-    m_suspendedBuffersTimer.stop();
+  // A full rest delay from here, so a quick switch back finds the buffers.
+  if (suspended && m_lastPresentAt.has_value() && (m_buffers == Buffers::Live || m_buffers == Buffers::Spare)) {
+    m_restTimer.start(kRestDelay, [this] { rest(); });
+  }
+}
+
+void Surface::setFocused(bool focused) {
+  m_focused = focused;
+  if (!focused && m_buffers == Buffers::Spare) {
+    m_restTimer.start(kRestDelay, [this] { rest(); });
   }
 }
 
 void Surface::setMoving(bool moving) {
   if (!moving) {
     land();
-  } else if (m_parked) {
+  } else if (parked()) {
     m_awaitsLanding = true;
   }
 }
 
 void Surface::land() {
-  if (std::exchange(m_awaitsLanding, false) && m_presence == SurfacePresence::Shown) {
+  if (!std::exchange(m_awaitsLanding, false)) {
+    return;
+  }
+  if (m_presence == SurfacePresence::Shown) {
     requestRedraw();
+    return;
+  }
+  // The slide turned back. Only a capture keeps a hidden window from being suspended, and it needs the frame that the
+  // slide held back.
+  m_landedHiddenTimer.start(kSuspendGrace, [this] {
+    if (!m_suspended) {
+      requestRedraw();
+    }
+  });
+}
+
+void Surface::framePresented(std::chrono::steady_clock::time_point at) {
+  m_lastPresentAt = at;
+  if (m_buffers == Buffers::Spare || m_buffers == Buffers::Waking) {
+    m_buffers = Buffers::Waking;
+    m_restTimer.start(kSpareDelay, [this] { rest(); });
+  } else {
+    m_buffers = Buffers::Live;
+    if (!m_restTimer.active()) {
+      m_restTimer.start(kRestDelay, [this] { rest(); });
+    }
   }
 }
 
-void Surface::releaseSuspendedBuffers() {
+void Surface::rest() {
+  const auto rested = std::chrono::steady_clock::now() - *m_lastPresentAt;
+  switch (m_buffers) {
+  case Buffers::Waking:
+    drawSpare();
+    m_buffers = Buffers::Live;
+    m_restTimer.start(kRestDelay, [this] { rest(); });
+    break;
+  case Buffers::Live:
+  case Buffers::Spare:
+    if (rested < kRestDelay) {
+      m_restTimer.start(std::chrono::ceil<std::chrono::milliseconds>(kRestDelay - rested), [this] { rest(); });
+    } else if (m_focused && !m_suspended) {
+      keepSpare();
+    } else {
+      park();
+    }
+    break;
+  case Buffers::Parked:
+    park();
+    break;
+  }
+}
+
+void Surface::keepSpare() {
+  m_buffers = Buffers::Spare;
+  // The one on screen and the spare: a window that saw only a few updates has no more than these.
+  if (m_renderTarget.newBuffers() > 2 && m_renderContext != nullptr) {
+    m_renderTarget.releaseBuffers();
+    m_renderContext->forgetLastTarget();
+    if (!ensureRenderTargetReady()) {
+      m_buffers = Buffers::Live;
+      m_renderTarget.forgetPixels();
+      retryRender();
+      return;
+    }
+  }
+  drawSpare();
+}
+
+void Surface::drawSpare() {
+  if (m_renderContext != nullptr && m_sceneRoot != nullptr && m_renderTarget.isReady()) {
+    m_renderContext->drawSpare(m_renderTarget, *m_sceneRoot, m_wallpaperMask ? &*m_wallpaperMask : nullptr);
+  }
+}
+
+void Surface::park() {
   // The compositor keeps showing the committed frame, so its pixels stay valid: only damage draws again, and a new
   // target's buffers have no age, so that frame repaints everything.
-  m_parked = true;
-  m_renderTarget.destroy();
+  m_buffers = Buffers::Parked;
+  m_renderTarget.releaseBuffers();
+  if (m_parkedCallback) {
+    m_parkedCallback();
+  }
   if (m_renderContext != nullptr) {
     m_renderContext->forgetLastTarget();
-    // Mesa keeps freed buffers for reuse until another free comes more than a second later.
-    m_suspendedBuffersTimer.start(kDriverCacheLifetime, [this] {
-      if (m_renderContext != nullptr) {
-        m_renderContext->forgetLastTarget();
-      }
-    });
   }
 }
 

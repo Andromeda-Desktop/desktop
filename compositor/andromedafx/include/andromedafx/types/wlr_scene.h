@@ -77,6 +77,9 @@ struct wlr_scene_node {
   struct wl_list link; // wlr_scene_tree.children
 
   bool enabled;
+  // Set while the node has that clip addon; both lie in padding, so wlroots' layout is kept.
+  bool tree_clipped;
+  bool region_clipped;
   int x, y; // relative to parent
 
   struct {

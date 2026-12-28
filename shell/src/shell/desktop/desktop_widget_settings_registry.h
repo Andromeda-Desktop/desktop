@@ -1,7 +1,8 @@
 #pragma once
 
 #include "config/config_types.h"
-#include "shell/settings/widget_settings_registry.h"
+#include "widgets/desktop_widget_settings_scope.h"
+#include "widgets/setting_spec.h"
 
 #include <string_view>
 #include <unordered_map>
@@ -12,11 +13,6 @@ namespace scripting {
 }
 
 namespace desktop_settings {
-
-  enum class DesktopWidgetSettingsScope {
-    Widget,
-    Background,
-  };
 
   struct DesktopWidgetTypeSpec {
     std::string_view type;
@@ -38,7 +34,7 @@ namespace desktop_settings {
   [[nodiscard]] std::vector<settings::WidgetSettingSpec> desktopWidgetSettingSpecs(std::string_view type);
   [[nodiscard]] std::vector<settings::WidgetSettingSpec> commonDesktopWidgetSettingSpecs(std::string_view type = {});
   // Schema projection (per-type + common settings), consumed by `config validate`.
-  [[nodiscard]] noctalia::config::schema::WidgetSettingSchema
+  [[nodiscard]] andromeda::config::schema::WidgetSettingSchema
   desktopWidgetSettingSchema(std::string_view type, scripting::PluginRegistry* pluginRegistry = nullptr);
   void applyDesktopWidgetDefaultSettings(
       std::unordered_map<std::string, WidgetSettingValue>& settings, std::string_view type,

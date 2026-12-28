@@ -6,6 +6,7 @@ cat >> "$ANDROMEDA_CONFIG" <<'CONFIG'
 [animation]
 enabled = false
 [appearance]
+ui_scale = 1.0
 border_width = 0
 outer_border_width = 0
 [appearance.title_bar]

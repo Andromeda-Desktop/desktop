@@ -1,3 +1,4 @@
+#include "config/config.h"
 #include "config/resolve.h"
 #include "input/cursor.h"
 #include "server/server.h"

@@ -110,9 +110,8 @@ namespace {
       .activity_shortcut = [](void* data, dsk_shell_v1*, uint32_t serial) {
         static_cast<ShellWaylandConnection*>(data)->onActivityShortcut(serial);
       },
-      .wallpaper_shortcut = [](void* data, dsk_shell_v1*, uint32_t serial) {
-        static_cast<ShellWaylandConnection*>(data)->onWallpaperShortcut(serial);
-      },
+      // Only a client that registered a picker surface gets this event, and the shell registers none.
+      .wallpaper_shortcut = [](void*, dsk_shell_v1*, uint32_t) {},
       .text_input_tapped = shellTextInputTapped,
       .accessibility_state =
           [](void* data, dsk_shell_v1*, uint32_t /*features*/, uint32_t latched, uint32_t locked) {
@@ -476,17 +475,13 @@ void ShellWaylandConnection::thawFrame(std::uint32_t serial) {
   }
 }
 
-std::unique_ptr<StillRequest> ShellWaylandConnection::captureStill(
-    capture_session::SessionId session, bool pointer, bool sharedMemory, StillRequest::Callback onResult
-) {
+dsk_still_v1* ShellWaylandConnection::captureStill(bool pointer, bool sharedMemory) {
   if (m_desktopShell == nullptr || dsk_shell_v1_get_version(m_desktopShell) < DSK_SHELL_V1_CAPTURE_STILL_SINCE_VERSION) {
     return nullptr;
   }
   const std::uint32_t options = (pointer ? DSK_SHELL_V1_STILL_OPTION_POINTER : 0U)
       | (sharedMemory ? DSK_SHELL_V1_STILL_OPTION_SHARED_MEMORY : 0U);
-  return std::make_unique<StillRequest>(
-      dsk_shell_v1_capture_still(m_desktopShell, options), session, std::move(onResult)
-  );
+  return dsk_shell_v1_capture_still(m_desktopShell, options);
 }
 
 bool ShellWaylandConnection::canScrollAreas() const {
@@ -683,18 +678,6 @@ void ShellWaylandConnection::registerActivity(wl_surface* surface) {
 void ShellWaylandConnection::onActivityShortcut(std::uint32_t serial) {
   if (m_desktopShell && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_PRESENT_ACTIVITY_SINCE_VERSION) {
     dsk_shell_v1_present_activity(m_desktopShell, serial, m_activityShortcut ? m_activityShortcut() : nullptr);
-  }
-}
-
-void ShellWaylandConnection::registerWallpaper(wl_surface* surface) {
-  if (surface && m_desktopShell && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_REGISTER_WALLPAPER_SINCE_VERSION) {
-    dsk_shell_v1_register_wallpaper(m_desktopShell, surface);
-  }
-}
-
-void ShellWaylandConnection::onWallpaperShortcut(std::uint32_t serial) {
-  if (m_desktopShell && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_PRESENT_WALLPAPER_SINCE_VERSION) {
-    dsk_shell_v1_present_wallpaper(m_desktopShell, serial, m_wallpaperShortcut ? m_wallpaperShortcut() : nullptr);
   }
 }
 

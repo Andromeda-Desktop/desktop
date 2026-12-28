@@ -5,6 +5,7 @@
 #include "core/ui_phase.h"
 #include "i18n/i18n.h"
 #include "pipewire/audio_glyphs.h"
+#include "pipewire/audio_settings.h"
 #include "pipewire/pipewire_service.h"
 #include "render/core/renderer.h"
 #include "render/scene/input_area.h"
@@ -467,7 +468,7 @@ const AudioNode* DesktopVolumeWidget::currentNode() const noexcept {
 
 float DesktopVolumeWidget::maxVolume() const {
   if (m_config != nullptr) {
-    return maxAudioVolume(m_config->config().audio);
+    return maxAudioVolume(audioSettings(m_config->config()));
   }
   return 1.0F;
 }

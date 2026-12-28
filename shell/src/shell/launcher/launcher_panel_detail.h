@@ -12,25 +12,26 @@
 #include "core/input/key_modifiers.h"
 #include "core/input/key_symbols.h"
 #include "core/input/keybind_matcher.h"
+#include "core/signal.h"
 #include "core/ui_phase.h"
 #include "core/input/cursor_shape.h"
 #include "i18n/i18n.h"
-#include "launcher/app_provider.h"
-#include "launcher/clipboard_provider.h"
-#include "launcher/files_provider.h"
+#include "launcher/launcher_provider.h"
+#include "launcher/launcher_settings.h"
+#include "launcher/provider_roles.h"
 #include "launcher/search_ranker.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/async_texture_cache.h"
 #include "render/core/renderer.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
-#include "shell/dock/pinned_apps.h"
+#include "system/pinned_apps.h"
 #include "core/log.h"
 #include "shell/panel/panel_manager.h"
 #include "ui/controls/glyph.h"
 #include "ui/controls/image.h"
 #include "shell/profile/avatar_path.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "time/time_format.h"
 #include "system/distro_info.h"
 #include "ui/app_icon_colorization.h"
@@ -42,7 +43,6 @@
 #include "ui/controls/toggle.h"
 #include "ui/controls/virtual_list_view.h"
 #include "ui/palette.h"
-#include "ui/signal.h"
 #include "ui/style.h"
 #include "util/fuzzy_match.h"
 #include "util/string_utils.h"
@@ -132,6 +132,12 @@ namespace launcher_detail {
   [[nodiscard]] inline float launcherListSheetHeight() {
     return Tokens::componentLauncherSearch + Tokens::componentLauncherResultsPadding + Tokens::componentLauncherTabs
         + 3.0F * Tokens::componentLauncherSectionHeader + 8.0F * Tokens::componentLauncherRow;
+  }
+  // The emoji grid under its tabs and group strip, before its rows are there: Recent and the first group.
+  [[nodiscard]] inline float launcherEmojiGridHeight(bool hasRecent) {
+    const float cell = cellRowHeight(CellGrid::Emoji);
+    return 2.0F * Tokens::componentLauncherSectionHeader + (hasRecent ? 0.0F : Tokens::componentLauncherRow)
+        + std::floor(8.0F * Tokens::componentLauncherRow / cell) * cell;
   }
   constexpr std::string_view kAppsContext = "apps";
   [[nodiscard]] inline bool isAppsQuery(std::string_view query) { return query == kAppsContext; }
@@ -276,7 +282,7 @@ namespace launcher_detail {
         .scale = scale, .pill = pill || start, .start = start, .sheet = pill && !start, .appIconColorizeTint = std::nullopt
     };
     if (config != nullptr) {
-      const auto& launcher = config->config().shell.launcher;
+      const auto& launcher = launcherSettings(config->config());
       style.showIcons = launcher.showIcons;
       style.appIconColorizeTint = effectiveShellAppIconColorizationTint(config->config().shell);
     }

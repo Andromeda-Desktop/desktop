@@ -1,10 +1,11 @@
+#include "bar/bar_widget_config.h"
 #include "shell/setup_wizard/setup_wizard_panel.h"
 
 #include "auth/biometric_enrollment.h"
 #include "compositors/settings_control.h"
 #include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
-#include "config/widget_config.h"
+#include "config/theme_settings.h"
 #include "core/deferred_call.h"
 #include "core/files/directory_scanner.h"
 #include "core/files/resource_paths.h"
@@ -25,9 +26,10 @@
 #include "shell/settings/settings_content_setup.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_page_rows.h"
+#include "shell/settings/settings_selection_style.h"
 #include "shell/setup_wizard/setup_wizard_import.h"
 #include "system/default_app_candidates.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "system/display_manager.h"
 #include "system/index_client.h"
 #include "system/xkb_layout_catalog.h"
@@ -37,6 +39,7 @@
 #include "ui/scroll_into_view.h"
 #include "ui/style.h"
 #include "util/qr_image.h"
+#include "wallpaper/wallpaper_choices.h"
 
 #include <algorithm>
 #include <chrono>
@@ -258,6 +261,10 @@ SetupWizardPanel::SetupWizardPanel(
   // An import, and its undo, change which pages the wizard still has to ask.
   if (m_config != nullptr) {
     m_config->addReloadCallback(
+        // An open wizard relabels its pages and asks again which to show.
+        [this, alive = std::weak_ptr<bool>(m_alive)](const ConfigChangeSet&) {
+          return !alive.expired() && m_root != nullptr;
+        },
         [this, alive = std::weak_ptr<bool>(m_alive)] {
           if (!alive.expired()) {
             syncPages();
@@ -632,7 +639,8 @@ std::unique_ptr<Flex> SetupWizardPanel::buildAppearance(float scale) {
   const auto& cfg = m_config->config();
   auto page = makePage(kAppearance, scale, "setup-wizard.appearance-title", "setup-wizard.appearance-body");
 
-  m_mode = cfg.theme.mode == ThemeMode::Dark ? 1 : (cfg.theme.mode == ThemeMode::Auto ? 2 : 0);
+  const ThemeMode mode = themeSettings(cfg).mode;
+  m_mode = mode == ThemeMode::Dark ? 1 : (mode == ThemeMode::Auto ? 2 : 0);
   {
     auto card = makeCard(scale);
     auto thumbs = ui::row({.align = FlexAlign::Start, .gap = Tokens::spaceP8 * scale, .padding = Tokens::spaceP8 * scale});
@@ -688,7 +696,7 @@ std::unique_ptr<Flex> SetupWizardPanel::buildAppearance(float scale) {
 
   {
     const std::string bundled = paths::assetPath("andromeda-wallpaper.png").string();
-    const std::string current = m_config->getDefaultWallpaperPath();
+    const std::string current = wallpaperChoices(*m_config).getDefaultWallpaperPath();
     if (!current.empty() && current != bundled) {
       m_pickedPath = current;
       m_wallpaper = 1;
@@ -700,7 +708,7 @@ std::unique_ptr<Flex> SetupWizardPanel::buildAppearance(float scale) {
         scale, i18n::tr("setup-wizard.andromeda-wallpaper"),
         [this, bundled] {
           m_wallpaper = 0;
-          m_config->setWallpaperPath(std::nullopt, bundled);
+          wallpaperChoices(*m_config).setWallpaperPath(std::nullopt, bundled);
           syncSelection();
         },
         &frame, &m_wallpaperRings[0], &m_wallpaperLabels[0]
@@ -891,7 +899,9 @@ std::unique_ptr<Flex> SetupWizardPanel::buildLayout(float scale) {
         &m_layoutRings[i], &m_layoutLabels[i]
     );
     // The 64 x 40 card at 2x, centred in the wider thumb (the same card as Settings › Appearance).
-    auto card = desktop_layout::preview(preset, 128.0F * scale, kThumbHeight * scale, scale);
+    auto card = desktop_layout::preview(
+        preset, 128.0F * scale, kThumbHeight * scale, scale, settings::metrics::kPickerRadius
+    );
     card->setParticipatesInLayout(false);
     card->setPosition((kThumbWidth - 128.0F) * 0.5F * scale, 0.0F);
     frame->addChild(std::move(card));
@@ -1209,7 +1219,8 @@ std::unique_ptr<Flex> SetupWizardPanel::buildDone(float scale) {
     tips->addChild(std::move(row));
   }
   const char* chips[][3] = {
-      {noctalia::config::kControlCenterGlyph, "setup-wizard.tip-control-center", "setup-wizard.tip-control-center-how"},
+      {andromeda::config::kControlCenterGlyph, "setup-wizard.tip-control-center",
+       "setup-wizard.tip-control-center-how"},
       {"arrow-bar-to-right", "setup-wizard.tip-workspaces", "setup-wizard.tip-workspaces-how"},
   };
   for (const auto& tip : chips) {
@@ -1543,7 +1554,7 @@ void SetupWizardPanel::chooseWallpaper() {
       m_wallpaperLabels[1]->setText(result->filename().string());
     }
     m_config->setOverride({"wallpaper", "directory"}, m_wallpaperDir);
-    m_config->setWallpaperPath(std::nullopt, m_pickedPath);
+    wallpaperChoices(*m_config).setWallpaperPath(std::nullopt, m_pickedPath);
     syncSelection();
   });
 }

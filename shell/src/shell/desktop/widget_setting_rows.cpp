@@ -3,9 +3,8 @@
 #include "core/files/directory_scanner.h"
 #include "i18n/i18n.h"
 #include "render/scene/accessible.h"
-#include "shell/settings/color_spec_picker.h"
-#include "shell/settings/path_browse.h"
-#include "shell/settings/settings_content_common.h"
+#include "shell/color_spec_picker.h"
+#include "shell/path_browse.h"
 #include "ui/builders.h"
 #include "ui/controls/input.h"
 #include "ui/controls/list_editor.h"
@@ -14,6 +13,7 @@
 #include "ui/dialogs/glyph_picker_dialog.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "util/number_text.h"
 
 #include <algorithm>
 #include <cmath>

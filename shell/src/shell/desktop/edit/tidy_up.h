@@ -1,7 +1,7 @@
 #pragma once
 
 #include "render/core/image_file_loader.h"
-#include "shell/desktop/widget_grid.h"
+#include "widgets/widget_grid.h"
 #include "shell/desktop/widget_layout.h"
 
 #include <cstdint>

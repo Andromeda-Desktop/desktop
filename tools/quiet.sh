@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: tools/quiet.sh build <module> [--force]   module: compositor shell portal files player viewer editor calculator time store notes markup system link
+# Usage: tools/quiet.sh build <module> [--force]   module: compositor shell portal files player viewer editor calculator time store notes markup wallpaper system link
 #        tools/quiet.sh test <module> [filter] [--force]
 #        tools/quiet.sh check   tests each module that differs from its green record
 #        tools/quiet.sh dir <module>   prints "meson <build dir>" or "cargo <crate dir>"
@@ -140,13 +140,13 @@ meson_dir() {
   case $1 in
     shell) echo shell/build-f7 ;;
     compositor | portal) echo "$1/build-debug" ;;
-    files | player | viewer | editor | terminal | calculator | time | store | notes | markup) echo "apps/$1/build" ;;
+    files | player | viewer | editor | terminal | calculator | time | store | notes | markup | wallpaper) echo "apps/$1/build" ;;
     andromeda-app-kit | indexer) echo "$1/build" ;;
     andromeda-preview) echo andromeda-preview/build-debug ;;
     *) return 1 ;;
   esac
 }
-modules="compositor shell portal files player viewer editor terminal calculator time store notes markup andromeda-app-kit andromeda-preview indexer system link"
+modules="compositor shell portal files player viewer editor terminal calculator time store notes markup wallpaper andromeda-app-kit andromeda-preview indexer system link"
 [ -z "${QUIET_FAKE:-}" ] || modules=fake
 
 # configure <module>: sets up the module's build dir in a tree that has none.
@@ -164,7 +164,7 @@ configure() {
     compositor | portal) (cd "$m" && just configure debug) ;;
     shell) tools/build.sh meson setup "$dir" shell --buildtype=debugoptimized -Dtests=enabled ;;
     files) tools/build.sh meson setup "$dir" apps/files --buildtype=debugoptimized ;;
-    player | viewer | editor | calculator | time | store | notes | markup) tools/build.sh meson setup "$dir" "apps/$m" --buildtype=debug -Dandromeda-app-kit:shared_app_lib=true ;;
+    player | viewer | editor | calculator | time | store | notes | markup | wallpaper) tools/build.sh meson setup "$dir" "apps/$m" --buildtype=debug -Dandromeda-app-kit:shared_app_lib=true ;;
     terminal) tools/build.sh meson setup "$dir" apps/terminal ;;
     andromeda-app-kit | indexer) tools/build.sh meson setup "$dir" "$m" ;;
     andromeda-preview) tools/build.sh meson setup "$dir" "$m" --buildtype=debug ;;
@@ -184,6 +184,22 @@ build_step() {
   esac
 }
 
+# narrow <label> <log> <module> app|test [filter]: sets `targets` to what the job needs; empty means every target.
+narrow() {
+  local label=$1 log=$2 m=$3 dir rc
+  shift 3
+  targets=()
+  configure "$m" > "$log" 2>&1 || return 1
+  dir=$(meson_dir "$m")
+  mapfile -t targets < <(python3 tools/build-targets.py "$1" "$dir" "${@:2}"; echo "rc=$?")
+  rc=${targets[-1]#rc=}
+  unset 'targets[-1]'
+  if [ "$rc" -eq 3 ]; then
+    build_step "$label" "$log" "$m" build.ninja || return 1
+    mapfile -t targets < <(python3 tools/build-targets.py "$1" "$dir" "${@:2}")
+  fi
+}
+
 # build-errors <log> <base>: the first errors of a failed build.
 build_errors() {
   local errs
@@ -200,7 +216,10 @@ cmd_build() {
     shell) base=shell/build-f7; build_step "build $m" "$log" "$m" andromeda-shell andromeda-shell.so ;;
     system | link) base=$m; build_step "build $m" "$log" "$m" ;;
     fake) base=.; build_step "build $m" "$log" "$m" ;;
-    *) base=$(meson_dir "$m") || { echo "build: unknown module '$m' ($modules)"; exit 2; }; build_step "build $m" "$log" "$m" ;;
+    *)
+      base=$(meson_dir "$m") || { echo "build: unknown module '$m' ($modules)"; exit 2; }
+      narrow "build $m" "$log" "$m" app && build_step "build $m" "$log" "$m" "${targets[@]}"
+      ;;
   esac
   if [ $? -eq 0 ]; then
     echo "build $m: ok (${SECONDS}s) log=$log"
@@ -212,12 +231,16 @@ cmd_build() {
 }
 
 cmd_test() {
-  local m=${1:?module} filter=${2:-} log=$tmp-test/${1}.log dir rc out json
+  local m=${1:?module} filter=${2:-} log=$tmp-test/${1}.log dir rc out json targets=()
   mkdir -p "$tmp-test"
   SECONDS=0
-  # meson test runs with --no-rebuild (a rebuild in build-f7 must go through f7.sh), so build every target and every
-  # test executable, including those not built by default, first.
-  if dir=$(meson_dir "$m") && ! build_step "test $m: build" "$tmp-test/$m.build.log" "$m" all meson-test-prereq; then
+  # meson test runs with --no-rebuild (a rebuild in build-f7 must go through f7.sh), so build first: what the picked
+  # tests need, or with no filter every target and every test executable, including those not built by default.
+  if dir=$(meson_dir "$m") && ! {
+    { [ -z "$filter" ] || narrow "test $m: build" "$tmp-test/$m.build.log" "$m" test "$filter"; } &&
+      { [ ${#targets[@]} -gt 0 ] || targets=(all meson-test-prereq); } &&
+      build_step "test $m: build" "$tmp-test/$m.build.log" "$m" "${targets[@]}"
+  }; then
     build_errors "$tmp-test/$m.build.log" "$dir"
     echo "test $m: FAILED (build failed) log=$tmp-test/$m.build.log"
     return 1
@@ -313,7 +336,7 @@ module_dirs() {
     shell) echo shell andromeda-ui andromeda-services protocol ;;
     portal) echo portal protocol ;;
     files | player | viewer | editor) echo "apps/$1" andromeda-preview andromeda-app-kit andromeda-services andromeda-ui protocol ;;
-    calculator | time | store | notes) echo "apps/$1" andromeda-app-kit andromeda-services andromeda-ui protocol ;;
+    calculator | time | store | notes | wallpaper) echo "apps/$1" andromeda-app-kit andromeda-services andromeda-ui protocol ;;
     markup) echo "apps/$1" libdesk-markup andromeda-app-kit andromeda-services andromeda-ui protocol ;;
     terminal) echo apps/terminal andromeda-app-kit andromeda-services andromeda-ui protocol ;;
     andromeda-app-kit) echo andromeda-app-kit andromeda-services andromeda-ui protocol motion ;;
@@ -474,6 +497,7 @@ case ${1:-} in
   test) cached test "${@:2}" ;;
   check) cmd_check ;;
   dir) if d=$(meson_dir "${2:-}"); then echo "meson $d"; elif d=$(cargo_dir "${2:-}"); then echo "cargo $d"; fi ;;
+  modules) echo "$modules" ;;
   parse-build) parse_build "$2" "$3" ;;
   parse-meson) parse_meson "$2" ;;
   parse-cargo) parse_cargo "$2" "$3" ;;

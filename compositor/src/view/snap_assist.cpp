@@ -2,11 +2,12 @@
 
 #include "config/config.h"
 #include "config/resolve.h"
+#include "core/animation_loop.h"
+#include "core/color.h"
 #include "design_tokens.h"
 #include "output/output.h"
 #include "overview/app_icons.h"
 #include "overview/overview_internal.h"
-#include "scene/color.h"
 #include "scene/glass_panel.h"
 #include "scene/ssd_frame.h"
 #include "scene/text_buffer.h"
@@ -118,13 +119,13 @@ namespace andromeda {
       stage.scrim = std::make_unique<GlassPanel>(stage.tree, glass::Role::Panel);
       stage.lens = std::make_unique<SelectionLens>(stage.tree);
     }
-    m_server.registerAnimatable(this);
+    m_server.animationLoop().add(*this);
   }
 
   // The scene owns the tree and frees it with the rest of the chrome at teardown.
   SnapAssist::~SnapAssist() {
     m_server.appIcons().unsubscribe(m_iconListener);
-    m_server.unregisterAnimatable(this);
+    m_server.animationLoop().remove(*this);
   }
 
   SnapAssist::Picture::Picture(Picture&& other) noexcept
@@ -146,6 +147,7 @@ namespace andromeda {
   void SnapAssist::start(View& anchor, SnapZone zone) {
     m_members = {{Ref<View>(&anchor), zone}};
     m_zone = zone;
+    m_server.appIcons().refreshTheme();
     if (!showNextZone()) {
       end();
       m_members.clear();

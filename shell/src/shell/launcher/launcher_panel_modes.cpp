@@ -442,10 +442,10 @@ void LauncherPanel::bindPreview(Renderer& renderer) {
   const bool file = result.providerId == "Files" && result.presentation.starts_with("file");
   const bool snippet = result.presentation == "snippet";
   const bool body = snippet || result.presentation == "clipboard-text" || result.presentation == "clipboard-files";
-  ClipboardProvider* clipboard = nullptr;
+  LauncherClipboardRole* clipboard = nullptr;
   if (clip) {
     const auto provider = std::ranges::find(m_providers, "Clipboard", [](const auto& p) { return p->id(); });
-    clipboard = provider == m_providers.end() ? nullptr : dynamic_cast<ClipboardProvider*>(provider->get());
+    clipboard = provider == m_providers.end() ? nullptr : dynamic_cast<LauncherClipboardRole*>(provider->get());
   }
 
   bool shot = result.presentation == "clipboard-image";
@@ -567,9 +567,9 @@ void LauncherPanel::bindPreview(Renderer& renderer) {
   m_previewTextShown = m_previewTextShown || !line.empty();
 }
 
-FilesProvider* LauncherPanel::filesProvider() const {
+LauncherFilesRole* LauncherPanel::filesProvider() const {
   const auto provider = std::ranges::find(m_providers, "Files", [](const auto& p) { return p->id(); });
-  return provider == m_providers.end() ? nullptr : dynamic_cast<FilesProvider*>(provider->get());
+  return provider == m_providers.end() ? nullptr : dynamic_cast<LauncherFilesRole*>(provider->get());
 }
 
 bool LauncherPanel::shouldUseDetailPresentation() const {

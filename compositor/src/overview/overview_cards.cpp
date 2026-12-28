@@ -1,5 +1,7 @@
 #include "overview/overview_internal.h"
+#include "scene/appearance_settings.h"
 #include "server/dsk_surface.h"
+#include "view/close_snapshots.h"
 
 namespace andromeda {
 
@@ -418,9 +420,9 @@ namespace andromeda {
     // but do not carry the live card's windows_move effect into the close snapshot.
     wlr_scene_node_set_animation(&snapshot->node, static_cast<unsigned>(AnimationEvent::WindowsMove), nullptr, nullptr);
     const CloseSnapshotId id =
-        m_server->animateCloseSnapshot(card.owner->output, snapshot, snapshot, std::move(borders), {});
+        m_server->closeSnapshots().animate(card.owner->output, snapshot, snapshot, std::move(borders), {});
     if (slot != nullptr && id != kInvalidCloseSnapshot) {
-      std::erase_if(slot->closing, [this](CloseSnapshotId each) { return !m_server->closeSnapshotAlive(each); });
+      std::erase_if(slot->closing, [this](CloseSnapshotId each) { return !m_server->closeSnapshots().alive(each); });
       slot->closing.push_back(id);
     }
     card.owner->output->requestFrame();
@@ -584,11 +586,11 @@ namespace andromeda {
       if (state->tree == nullptr) {
         continue;
       }
-      if (config().overview.backgroundBlur && config().appearance.blur.enabled) {
+      if (overviewSettings().backgroundBlur && appearanceSettings().blur.enabled) {
         // The blur tree lies right above the background layer, which the optimized source holds whole.
         state->backgroundBlur.emplace().setFadeFromSource(true);
       }
-      const std::array<float, 4> backgroundTint = tint(config().colors.overview.backgroundTint, 0.0);
+      const std::array<float, 4> backgroundTint = tint(colorSettings().overview.backgroundTint, 0.0);
       state->backgroundTint = wlr_scene_rect_create(state->tree, 1, 1, backgroundTint.data());
       wlr_scene_rect_set_corner_radius(state->backgroundTint, 0);
       const auto backgroundsStart = std::chrono::steady_clock::now();

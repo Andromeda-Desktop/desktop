@@ -40,6 +40,9 @@ namespace sys {
   // A process not supervised by a notification socket returns NotPending.
   enum class ServiceReadyResult { NotPending, Sent, Failed };
   [[nodiscard]] ServiceReadyResult notifyServiceReady();
+  // Tells the service manager to treat the next failure as the first one (RestartSec=, RestartSteps=). systemd before
+  // 258 ignores it.
+  [[nodiscard]] ServiceReadyResult notifyServiceStable();
 
   // The crash reporter: Linux writes its own report (protocols/crash_capture.h); macOS leaves it to ReportCrash.
   // `component` names the program in its reports; call it again after a fork that turns into another program.
@@ -97,7 +100,8 @@ namespace sys {
   // {"/bin/sh", "-c", command, "sh", args...}: args become $1, $2, ...
   [[nodiscard]] std::vector<std::string> shellArgv(std::string command, std::vector<std::string> args = {});
   // Between fork and exec: every signal back to SIG_DFL and an empty mask, so the parent's ignored (SIGPIPE) and
-  // blocked signals never reach the program. Async-signal-safe.
+  // blocked signals never reach the program; huge pages too, where the parent has them off (protocol/heap.h).
+  // Async-signal-safe.
   void resetChildSignals();
 #ifndef _WIN32
   // The same through posix_spawn attributes; keeps the flags already set on attr.

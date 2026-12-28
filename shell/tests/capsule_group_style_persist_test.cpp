@@ -3,6 +3,7 @@
 // back as its default the next time the config loads.
 
 #include "async_file_wait.h"
+#include "bar/bar_settings.h"
 #include "config/color_spec.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
@@ -70,14 +71,15 @@ start = [ "clock", "weather" ]
     std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> edits;
     edits.emplace_back(std::vector<std::string>{"bar", "default", "start"}, std::vector<std::string>{"group:g1"});
     edits.emplace_back(
-        std::vector<std::string>{"bar", "default", "capsule_group"}, std::vector<BarCapsuleGroupStyle>{group}
+        std::vector<std::string>{"bar", "default", "capsule_group"},
+        overrideRows(std::vector<BarCapsuleGroupStyle>{group})
     );
     expect(config.setOverrides(std::move(edits)), "group override writes");
   }
 
   {
     ConfigService config;
-    const auto& bars = config.config().bars;
+    const auto& bars = ::bars(config.config());
     expect(bars.size() == 1, "one bar after reload");
     if (bars.size() == 1) {
       const auto& groups = bars[0].widgetCapsuleGroups;

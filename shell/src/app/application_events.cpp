@@ -1,6 +1,8 @@
 #include "i18n/i18n.h"
+#include "alerts/battery_settings.h"
 #include "application.h"
 #include "application_internal.h"
+#include "app/modules/hooks_module.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "dbus/bluetooth/bluetooth_service.h"
@@ -128,7 +130,7 @@ void Application::refreshLockStatus() {
   AuthColumn::Status status;
   if (upower() != nullptr && upower()->state().isPresent) {
     const auto& battery = upower()->state();
-    fillBatteryStatus(status, battery, m_configService.config().battery.warningThreshold);
+    fillBatteryStatus(status, battery, batterySettings(m_configService.config()).warningThreshold);
     if (battery.state == BatteryState::Charging) {
       const std::int64_t minutes = battery.timeToFull / 60;
       status.chargingText = minutes <= 0 ? i18n::tr("lockscreen.cards.charging", "percent", std::lround(battery.percentage))
@@ -162,9 +164,9 @@ void Application::onUpowerStateChangedForHooks() {
   }
   for (const auto& event : m_batteryHookState.update(state)) {
     if (event.env.empty()) {
-      m_hookManager.fire(event.kind);
+      m_hooksModule->service().fire(event.kind);
     } else {
-      m_hookManager.fire(event.kind, event.env);
+      m_hooksModule->service().fire(event.kind, event.env);
     }
   }
 }
@@ -181,9 +183,9 @@ void Application::onNetworkStateChangedForEvents(const NetworkState& state, Netw
       m_osdOverlay.show(wifiOsdContent(state.wirelessEnabled));
     }
     if (state.wirelessEnabled) {
-      m_hookManager.fire(HookKind::WifiEnabled);
+      m_hooksModule->service().fire(HookKind::WifiEnabled);
     } else {
-      m_hookManager.fire(HookKind::WifiDisabled);
+      m_hooksModule->service().fire(HookKind::WifiDisabled);
     }
   }
   m_prevWirelessEnabledForEvents = state.wirelessEnabled;
@@ -200,9 +202,9 @@ void Application::onBluetoothStateChangedForEvents(const BluetoothState& state, 
       m_osdOverlay.show(bluetoothOsdContent(state.powered));
     }
     if (state.powered) {
-      m_hookManager.fire(HookKind::BluetoothEnabled);
+      m_hooksModule->service().fire(HookKind::BluetoothEnabled);
     } else {
-      m_hookManager.fire(HookKind::BluetoothDisabled);
+      m_hooksModule->service().fire(HookKind::BluetoothDisabled);
     }
   }
   m_prevBluetoothPoweredForEvents = state.powered;
@@ -221,7 +223,7 @@ void Application::onPowerProfileChangedForEvents(const PowerProfilesState& state
     if (origin != PowerProfilesChangeOrigin::Noctalia) {
       m_osdOverlay.show(powerProfileOsdContent(state.activeProfile));
     }
-    m_hookManager.fire(
+    m_hooksModule->service().fire(
         HookKind::PowerProfileChanged,
         {{"ANDROMEDA_POWER_PROFILE", state.activeProfile},
          {"ANDROMEDA_POWER_PROFILE_PREVIOUS", prev},

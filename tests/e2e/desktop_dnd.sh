@@ -135,9 +135,11 @@ with_noctalia '
   tx=$(( $(jq .x <<< "$dock") + ix + iw / 2 )); ty=$(( $(jq .y <<< "$dock") + iy + ih / 2 ))
   strip="$((tx - 60)),660 120x60"
   # Files shows a selection bar in this strip while report.txt is selected, as it is after the drag.
+  stable_grim -g "$strip" "$OUT/files-plain.png"
   "$POINTER" 1280 720 move "$fx" "$fy" click 272 move 640 300 pause 100 > /dev/null
-  settle_shell
-  grim -g "$strip" "$OUT/dock-hidden.png"
+  selected() { grim -g "$strip" "$OUT/dock-hidden.png"; ! cmp -s "$OUT/files-plain.png" "$OUT/dock-hidden.png"; }
+  wait_for "Files does not show report.txt as selected" selected
+  stable_grim -g "$strip" "$OUT/dock-hidden.png"
   "$POINTER" 1280 720 move "$fx" "$fy" pause 300 press 272 move $((fx + 6)) $((fy + 6)) move $((fx + 20)) $((fy + 20)) \
     move "$tx" 719 mark edge pause 400 move "$tx" "$ty" pause 200 move $((tx + 1)) "$ty" pause 100 release 272 > /dev/null
   logged "$OUT/noctalia.log" "dock shown for a drag" || fail "the file drag did not show the hidden dock"

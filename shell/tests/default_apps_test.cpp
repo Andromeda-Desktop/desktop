@@ -1,7 +1,7 @@
 #include "async_file_wait.h"
 #include "launcher/app_provider.h"
 #include "system/default_apps.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "tests/test_check.h"
 
 #include <cstdlib>
@@ -103,7 +103,7 @@ int main() {
   TEST_CHECK(default_apps::extensionOf("image/x-foo").empty());
   TEST_CHECK(default_apps::extensionOf("application/zip").empty());
 
-  AppProvider provider(nullptr, nullptr);
+  AppProvider provider(nullptr, nullptr, {});
   provider.initialize();
 
   // An older pick under the type's other name (the app declares video/x-matroska, the list says video/matroska)

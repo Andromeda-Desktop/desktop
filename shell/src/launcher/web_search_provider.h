@@ -8,8 +8,10 @@ class CompositorPlatform;
 // "Search the web for '…'": the launcher's row when nothing else matches (docs/search.md §1).
 class WebSearchProvider : public LauncherProvider {
 public:
-  explicit WebSearchProvider(CompositorPlatform* platform = nullptr, ClipboardService* clipboard = nullptr)
-      : m_platform(platform), m_clipboard(clipboard) {}
+  // `activationToken` is asked only with a platform.
+  explicit WebSearchProvider(ActivationTokenRequest activationToken, CompositorPlatform* platform = nullptr,
+                             ClipboardService* clipboard = nullptr)
+      : m_activationToken(std::move(activationToken)), m_platform(platform), m_clipboard(clipboard) {}
 
   [[nodiscard]] std::string_view defaultPrefix() const override { return "web"; }
   [[nodiscard]] std::string_view id() const override { return "Web"; }
@@ -25,6 +27,7 @@ public:
   LauncherActionOutcome runAction(const LauncherResult& result, std::string_view actionId) override;
 
 private:
+  ActivationTokenRequest m_activationToken;
   CompositorPlatform* m_platform = nullptr;
   ClipboardService* m_clipboard = nullptr;
 };

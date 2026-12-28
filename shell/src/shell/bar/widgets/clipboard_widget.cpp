@@ -3,7 +3,7 @@
 #include "clipboard/clipboard_service.h"
 #include "i18n/i18n.h"
 #include "render/scene/input_area.h"
-#include "shell/live_activity/live_activity.h"
+#include "shell/live_activity.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"

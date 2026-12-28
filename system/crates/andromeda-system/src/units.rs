@@ -2,9 +2,9 @@
 
 use zbus::Connection;
 
-const SYSTEMD: &str = "org.freedesktop.systemd1";
-const MANAGER_PATH: &str = "/org/freedesktop/systemd1";
-const MANAGER: &str = "org.freedesktop.systemd1.Manager";
+pub const SYSTEMD: &str = "org.freedesktop.systemd1";
+pub const MANAGER_PATH: &str = "/org/freedesktop/systemd1";
+pub const MANAGER: &str = "org.freedesktop.systemd1.Manager";
 
 /// One row of `ListUnitsFiltered`.
 type UnitRow =
@@ -20,6 +20,11 @@ pub fn counts(unit: &str) -> bool {
 /// Lets the processes of a frozen unit run again.
 pub async fn thaw(conn: &Connection, unit: &str) -> zbus::Result<()> {
     conn.call_method(Some(SYSTEMD), MANAGER_PATH, Some(MANAGER), "ThawUnit", &(unit,)).await.map(drop)
+}
+
+/// Asks systemd to emit unit signals (`UnitNew`, `UnitRemoved`, ...); call once per connection.
+pub async fn subscribe(conn: &Connection) -> zbus::Result<()> {
+    conn.call_method(Some(SYSTEMD), MANAGER_PATH, Some(MANAGER), "Subscribe", &()).await.map(drop)
 }
 
 /// The failed units of one manager; user units get a `user ` prefix, so both managers fit one instance list.

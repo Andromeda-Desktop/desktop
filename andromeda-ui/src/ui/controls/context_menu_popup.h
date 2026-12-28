@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/latest_request.h"
+#include "core/signal.h"
 #include "core/timer_manager.h"
 #include "ui/popup_return.h"
 #include "ui/shadow_style.h"
@@ -12,8 +13,7 @@
 #include "ui/popup_chrome.h"
 #include "platform/popup.h"
 #include "ui/popup_parent.h"
-#include "ui/popup_positioner.h"
-#include "ui/signal.h"
+#include "platform/popup_positioner.h"
 
 #include <cstdint>
 #include <functional>

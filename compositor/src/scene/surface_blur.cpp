@@ -1,6 +1,6 @@
 #include "scene/surface_blur.h"
 
-#include "config/config.h"
+#include "scene/appearance_settings.h"
 // clang-format off
 #include <cmath> // IWYU pragma: keep
 #include "wlr.h"
@@ -115,7 +115,7 @@ namespace andromeda {
   } // namespace
 
   glass::RoleSettings configRoleSettings() {
-    const Config::Appearance& a = config().appearance;
+    const AppearanceSettings& a = appearanceSettings();
     return {
         .tint = static_cast<float>(a.glassTint),
         .blur = static_cast<float>(a.glassBlur),
@@ -127,7 +127,7 @@ namespace andromeda {
   }
 
   static glass::Settings configGlassSettings() {
-    const Config::Appearance& a = config().appearance;
+    const AppearanceSettings& a = appearanceSettings();
     return {
         .tint = static_cast<float>(a.glassTint),
         .blur = static_cast<float>(a.glassBlur),
@@ -188,13 +188,13 @@ namespace andromeda {
     // reveal the backdrop, so it also requires a blur node. Its opacity does
     // not attenuate the blur itself: client-provided alpha does not either.
     // Without blur, role glass still draws its solid tone.
-    return (config().appearance.blur.enabled || m_look)
+    return (appearanceSettings().blur.enabled || m_look)
         && options.enabled.value_or(false)
         && (options.always || surfaceOpacity < 1.0F || surfaceTransparent(surface, surfaceBox));
   }
 
   bool SurfaceBlur::joinsContent(const SurfaceBlurOptions& options) const {
-    return options.optimized.value_or(config().appearance.blur.optimized)
+    return options.optimized.value_or(appearanceSettings().blur.optimized)
         && !m_live
         && !m_look
         && !m_fadeFromSource
@@ -206,7 +206,7 @@ namespace andromeda {
       fx_corner_radii corners, const wlr_box* clipBox, const SurfaceBlurOptions& options, float surfaceOpacity,
       wlr_scene_buffer* maskSource, const pixman_region32_t* clipRegion, const pixman_region32_t* occlusion
   ) {
-    const Config::Appearance::Blur& cfg = config().appearance.blur;
+    const AppearanceSettings::Blur& cfg = appearanceSettings().blur;
     wlr_box drawBox = nodeBox;
     if (clipBox != nullptr) {
       if (!wlr_box_intersection(&drawBox, &nodeBox, clipBox) || drawBox.width <= 0 || drawBox.height <= 0) {
@@ -277,6 +277,7 @@ namespace andromeda {
     if (!fx_corner_radii_eq(m_node->corners, corners)) {
       wlr_scene_blur_set_corner_radii(m_node, corners);
     }
+    applyGlass();
     wlr_scene_blur_set_shape(m_node, m_maskSpread, m_maskThickness);
     wlr_scene_blur_set_flare_across(m_node, m_flareAcross);
     wlr_scene_blur_set_liquid(m_node, m_liquid);
@@ -287,7 +288,6 @@ namespace andromeda {
     wlr_scene_blur_set_backdrop_sampling(m_node, m_backdropSampling);
     wlr_scene_blur_set_probe_only(m_node, probeOnly);
     wlr_scene_blur_set_fade_from_source(m_node, m_fadeFromSource);
-    applyGlass();
     // The rim follows the client's blur region (the drawn shape), not the node box: a panel surface is larger than
     // its sheet. The radius is where the staircase first reaches the full width (a rectangle, e.g. a settings
     // sidebar: 0; the launcher pill: half its height).
@@ -465,7 +465,7 @@ namespace andromeda {
     }
     float strength = glass::blurStrength(m_clarity);
     if (m_liquid > 0.0F && strength < 0.55F) {
-      const auto& blur = config().appearance.blur;
+      const auto& blur = appearanceSettings().blur;
       if (blur.radius > 0 && blur.passes > 0) {
         // The first downsample needs an integer reach strictly larger than the kernel radius.
         const float first = static_cast<float>(blur.radius + 1) / static_cast<float>(blur.radius << (blur.passes + 1));

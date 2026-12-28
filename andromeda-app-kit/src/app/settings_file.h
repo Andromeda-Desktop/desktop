@@ -3,7 +3,7 @@
 #include "app/config_file.h"
 #include "app/state_store.h"
 #include "core/log.h"
-#include "ui/signal.h"
+#include "core/signal.h"
 
 #include <filesystem>
 #include <optional>

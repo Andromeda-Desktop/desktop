@@ -1,10 +1,10 @@
 #pragma once
 
+#include "core/sys/secure_wipe.h"
 #include "render/core/color.h"
 #include "render/core/damage_region.h"
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
-#include "util/secure_wipe.h"
 
 #include <algorithm>
 #include <optional>

@@ -1,11 +1,13 @@
 #include "shell/quick_capture/quick_capture_panel.h"
 
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/input/key_modifiers.h"
 #include "core/input/key_symbols.h"
 #include "core/input/keybind_matcher.h"
 #include "i18n/i18n.h"
 #include "notes/notes_service.h"
+#include "notes/notes_settings.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/color.h"
 #include "render/core/renderer.h"
@@ -222,7 +224,7 @@ float QuickCapturePanel::preferredHeight() const {
 }
 
 float QuickCapturePanel::textLine(float line) const {
-  return scaled(line) * m_config.config().accessibility.textScale;
+  return scaled(line) * accessibilitySettings(m_config.config()).textScale;
 }
 
 float QuickCapturePanel::centerTopInset() const noexcept { return scaled(Tokens::componentQuickCaptureTop); }
@@ -551,7 +553,7 @@ void QuickCapturePanel::showInfo() {
     }
     m_when->setText(text);
   }
-  m_reminds->setVisible(told && m_config.config().notes.reminders && desk::notes::ahead(m_phrase->when, now));
+  m_reminds->setVisible(told && notesSettings(m_config.config()).reminders && desk::notes::ahead(m_phrase->when, now));
   if (timeComes) {
     fadeIn(*m_clockGlyph);
     fadeIn(*m_when);

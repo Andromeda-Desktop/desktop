@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/main_loop_worker.h"
+#include "util/main_loop_worker.h"
 #include "core/package_energy.h"
 #include "core/session_activity.h"
 #include "protocols/app_energy_log.h"

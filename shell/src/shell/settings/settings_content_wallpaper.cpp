@@ -2,31 +2,35 @@
 
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "config/theme_settings.h"
 #include "core/input/keybind_matcher.h"
+#include "desktop_icons/desktop_icons_settings.h"
 #include "i18n/i18n.h"
 #include "render/core/renderer.h"
 #include "render/core/thumbnail_service.h"
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
-#include "shell/settings/path_browse.h"
+#include "shell/path_browse.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_group.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_picture.h"
 #include "shell/settings/settings_pieces.h"
+#include "core/files/wallpaper_scanner.h"
 #include "shell/settings/settings_row_pieces.h"
 #include "shell/settings/settings_selection_style.h"
-#include "shell/wallpaper/panel/wallpaper_scanner.h"
-#include "shell/wallpaper/panel/wallpaper_tile.h"
+#include "ui/files/wallpaper_tile.h"
 #include "shell/wallpaper/wallpaper_day.h"
-#include "shell/wallpaper/wallpaper_paths.h"
-#include "shell/wallpaper/wallpaper_selection.h"
+#include "wallpaper/wallpaper_paths.h"
+#include "wallpaper/wallpaper_selection.h"
 #include "ui/builders.h"
 #include "ui/dialogs/file_dialog.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "wallpaper/wallpaper_settings.h"
 #include "wayland/wayland_connection.h"
+#include "widgets/placed_widgets.h"
 
 #include <algorithm>
 #include <array>
@@ -498,8 +502,8 @@ namespace settings {
       const auto* stacks = page.row("desktop_icons.stacks");
       const auto* grid = page.row("desktop_icons.snap_to_grid");
       const auto* widgets = page.row("desktop_widgets.enabled");
-      std::string value = text(ctx.config.desktopIcons.enabled ? "icons-on" : "icons-off") + ", "
-          + text(ctx.config.desktopWidgets.enabled ? "widgets-on" : "widgets-off");
+      std::string value = text(desktopIconsSettings(ctx.config).enabled ? "icons-on" : "icons-off") + ", "
+          + text(ctx.config.features.get<DesktopWidgetsConfig>().enabled ? "widgets-on" : "widgets-off");
       auto card = group::card(scale);
       page.part(
           *card, picker.parts, "desktop", text("desktop"), std::move(value),
@@ -542,7 +546,7 @@ namespace settings {
     }
     const RowPieces page(*picker.factory, std::move(picker.rows));
     // The pictures of the day are the same on every display.
-    const WallpaperAutomationConfig& automation = ctx.config.wallpaper.automation;
+    const WallpaperAutomationConfig& automation = wallpaperSettings(ctx.config).automation;
     const auto day = std::ranges::find(kDayPictures, picker.dayPart, &DayPicture::key);
     const bool byTheDay = automation.enabled && automation.order == WallpaperAutomationConfig::Order::TimeOfDay
         && day != kDayPictures.end();
@@ -578,15 +582,15 @@ namespace settings {
     }
 
     const auto* show = page.row("wallpaper.enabled");
-    if (show != nullptr && !ctx.config.wallpaper.enabled) {
+    if (show != nullptr && !wallpaperSettings(ctx.config).enabled) {
       auto off = group::card(scale);
       page.control(*off, show, text("show"));
       content.addChild(std::move(off));
     }
     addPreview(content, ctx, picker, page, current, byTheDay);
 
-    const WallpaperConfig& wallpaperConfig = ctx.config.wallpaper;
-    const ThemeMode mode = wallpaper::effectiveThemeMode(shellThemeMode(ctx.config.theme), picker.lightMode);
+    const WallpaperConfig& wallpaperConfig = wallpaperSettings(ctx.config);
+    const ThemeMode mode = wallpaper::effectiveThemeMode(shellThemeMode(themeSettings(ctx.config)), picker.lightMode);
     const std::filesystem::path directory =
         wallpaper::selectionDirectory(wallpaperConfig, outputs, picker.display, mode);
     const bool subfolders = wallpaper::includesSubfolders(*config);
@@ -702,7 +706,7 @@ namespace settings {
     // Where the pictures come from stands over them once asked for.
     if (folders) {
       auto card = group::card(scale);
-      page.control(*card, ctx.config.wallpaper.enabled ? show : nullptr, text("show"));
+      page.control(*card, wallpaperSettings(ctx.config).enabled ? show : nullptr, text("show"));
       page.control(*card, each, text("folder-each"));
       for (const std::string& root : roots) {
         const std::string screen = root == "wallpaper" ? std::string{} : root.substr(root.rfind('.') + 1);

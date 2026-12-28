@@ -8,13 +8,15 @@
 #include "core/shared_worker.h"
 #include "dbus/system_interactive_call.h"
 #include "i18n/i18n.h"
+#include "lockscreen/lockscreen_settings.h"
+#include "security/secret_store.h"
 #include "shell/settings/settings_alert.h"
 #include "shell/settings/settings_content_privacy.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_window.h"
 #include "system/location_service.h"
 #include "system/app_permissions.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "ui/dialogs/file_dialog.h"
 #include "util/parse_number.h"
 
@@ -240,7 +242,9 @@ void SettingsWindow::changePassword() {
   requestContentRebuild();
   SharedWorker::instance().post<password_change::Result>(
       m_aliveGuard,
-      [current = draft.current, next = draft.next]() mutable { return password_change::change(current, next); },
+      [current = draft.current, next = draft.next]() mutable {
+        return password_change::change(current, next, security::changeLoginKeyringPassword);
+      },
       [this](password_change::Result result) {
         settings::PasswordDraft& d = m_passwordDraft;
         d.busy = false;
@@ -443,7 +447,7 @@ void SettingsWindow::addPrivacyContent(
       loadTrustedApps();
     }
   }
-  const auto& lock = m_config->config().lockscreen;
+  const auto& lock = lockscreenSettings(m_config->config());
   // A 250-byte root-readable file in /etc: no disk wait worth a worker.
   const std::optional<bool> faceAdmin = faceAdminState();
   BiometricEnrollment* enroll = m_enroll.get();

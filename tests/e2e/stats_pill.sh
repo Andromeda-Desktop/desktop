@@ -13,6 +13,7 @@ source "$(dirname "$0")/lib.sh"
 export POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 boot_headless 1
 export CONFIG=$RUNTIME/home/.config/andromeda/shell/config.toml
+printf '\n[accessibility]\nui_scale = 1.0\n' >> "$CONFIG"
 cp "$CONFIG" "$RUNTIME/base.toml"
 
 HELPERS='
@@ -50,13 +51,13 @@ with_noctalia "$HELPERS"'
   python3 - "$OUT/first.png" <<PY || fail "the pill does not end 8 from the clock"
 import sys
 from PIL import Image
-# The clock is 560 to 720: the bare bar shows in the gap before it, and the pill after it starts at 728.
+# The clock is 560 to 720 with a gap of 8 on each side, where the wallpaper shows, darker than the pills beside it.
 image = Image.open(sys.argv[1]).convert("RGB")
 scale = image.width / 640
-row = [image.getpixel((int((x - 320) * scale), int(24 * scale))) for x in (548, 556, 724)]
-print("pill, gap, gap", row)
-apart = lambda a, b: max(abs(one - other) for one, other in zip(row[a], row[b]))
-sys.exit(0 if apart(1, 2) <= 8 and apart(0, 1) > 10 else 1)
+places = (548, 556, 564, 716, 724, 732)
+pill, before, clock, clock_end, after, next_pill = [sum(image.getpixel((int((x - 320) * scale), int(24 * scale)))) for x in places]
+print("brightness at", places, pill, before, clock, clock_end, after, next_pill)
+sys.exit(0 if min(pill, clock) - before > 25 and min(clock_end, next_pill) - after > 25 else 1)
 PY
   both andromeda "0,0 1280x60"
   # The end of the pill is 8 before the clock.

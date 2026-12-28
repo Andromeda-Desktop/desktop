@@ -1,0 +1,14 @@
+{
+  "panel": {
+    "all-monitors": "TÜMÜ",
+    "color-title": "Duvar kağıdı rengi",
+    "filter-placeholder": "Filtre…",
+    "flatten": "Düzleştirilmiş",
+    "sort-date-asc": "Tarihe göre sırala (önce eskiler)",
+    "sort-date-desc": "Tarihe göre sırala (önce yeniler)",
+    "sort-name-asc": "Ada göre sırala (A-Z)",
+    "sort-name-desc": "Ada göre sırala (Z-A)",
+    "sort-random": "Rastgele sırala (karıştır)",
+    "title": "Duvar Kağıdı"
+  }
+}

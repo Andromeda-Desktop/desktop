@@ -1,13 +1,15 @@
 #include "shell/dock/dock_context_menu.h"
 
 #include "compositors/compositor_platform.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
+#include "dock/dock_settings.h"
 #include "i18n/i18n.h"
 #include "render/render_context.h"
-#include "shell/dock/pinned_apps.h"
-#include "system/desktop_entry.h"
+#include "system/pinned_apps.h"
+#include "app_catalog/desktop_entry.h"
 #include "ui/controls/context_menu.h"
 #include "ui/controls/context_menu_popup.h"
 #include "ui/style.h"
@@ -64,7 +66,7 @@ namespace shell::dock {
         kLog.warn("dock: no dock surface for the item menu");
         return nullptr;
       }
-      const float scale = std::max(0.1F, config.config().accessibility.uiScale);
+      const float scale = std::max(0.1F, accessibilitySettings(config.config()).uiScale);
 
       menu->menu = std::make_unique<ContextMenuPopup>(platform.wayland(), renderContext);
       menu->menu->setShadowConfig(config.config().shell.shadow);
@@ -95,7 +97,7 @@ namespace shell::dock {
 
   std::unique_ptr<DockPopup> createItemMenu(
       CompositorPlatform& platform, ConfigService& config, RenderContext& renderContext,
-      Surface* parent, wl_output* output, const DockMenuPlace& place, const DockConfig& dockConfig,
+      Surface* parent, wl_output* output, const DockMenuPlace& place, const DockSettings& dockConfig,
       const DesktopEntry& entry, const std::vector<ToplevelInfo>& windows, const DockMenuCallbacks& callbacks
   ) {
     auto menu = std::make_unique<DockPopup>();

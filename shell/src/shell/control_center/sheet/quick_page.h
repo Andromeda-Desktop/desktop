@@ -1,7 +1,7 @@
 #pragma once
 
 #include "shell/control_center/control_center_services.h"
-#include "shell/control_center/shortcut_registry.h"
+#include "shell/shortcuts/shortcut_registry.h"
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
 #include "shell/control_center/sheet/quick_tile_grid.h"

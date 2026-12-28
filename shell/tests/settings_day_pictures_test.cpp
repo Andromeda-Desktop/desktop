@@ -16,12 +16,14 @@
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_registry.h"
-#include "shell/wallpaper/panel/wallpaper_scanner.h"
-#include "shell/wallpaper/panel/wallpaper_tile.h"
+#include "core/files/wallpaper_scanner.h"
 #include "tests/test_check.h"
 #include "ui/builders.h"
+#include "ui/files/wallpaper_tile.h"
 #include "ui/controls/button.h"
 #include "ui/palette.h"
+#include "wallpaper/wallpaper_choices.h"
+#include "wallpaper/wallpaper_settings.h"
 
 #include <chrono>
 #include <cmath>
@@ -145,7 +147,7 @@ int main() {
               .rows = rows,
               .factory = &factory,
               .renderer = &renderer,
-              .wallpaper = config.getWallpaperPath({}),
+              .wallpaper = wallpaperChoices(config).getWallpaperPath({}),
               .parts = {.open = &openPart, .rebuild = [&stale] { stale = true; }},
           }
       );
@@ -200,7 +202,7 @@ int main() {
       });
     };
     const auto automation = [&config]() -> const WallpaperAutomationConfig& {
-      return config.config().wallpaper.automation;
+      return wallpaperSettings(config.config()).automation;
     };
 
     // A single picture, and a slideshow, as before.
@@ -216,7 +218,7 @@ int main() {
     TEST_CHECK(config.setOverride({"wallpaper", "automation", "order"}, std::string("time-of-day")));
     stale = true;
     settle(2);
-    const std::string before = config.getWallpaperPath({});
+    const std::string before = wallpaperChoices(config).getWallpaperPath({});
     press(tile("1 Morning.jpg"));
     settle(2);
     TEST_CHECK(automation().morning == (walls / "1 Morning.jpg").string() && automation().night.empty());
@@ -231,7 +233,7 @@ int main() {
     TEST_CHECK(automation().day == (walls / "2 Day.jpg").string());
     TEST_CHECK(automation().evening == (walls / "3 Evening.jpg").string());
     TEST_CHECK(automation().night == (walls / "4 Night.jpg").string());
-    TEST_CHECK(config.getWallpaperPath({}) == before);
+    TEST_CHECK(wallpaperChoices(config).getWallpaperPath({}) == before);
     draw("2-day");
     page.reset();
     target.destroy();

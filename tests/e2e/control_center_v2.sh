@@ -9,6 +9,7 @@ source "$(dirname "$0")/lib.sh"
 mkdir -p "$OUT"
 export OUT POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 boot_headless 1
+printf '\n[accessibility]\nui_scale = 1.0\n' >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
 
 with_noctalia '
   fail() { echo "FAIL: $*" >&2; exit 1; }

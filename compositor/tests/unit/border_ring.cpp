@@ -1,4 +1,4 @@
-#include "config/config.h"
+#include "scene/appearance_settings.h"
 #include "view/border_ring.h"
 
 #include "check.h"
@@ -9,7 +9,7 @@ using andromeda::makeBorderRing;
 using andromeda::nestedRadius;
 
 ANDROMEDA_TEST(insetWindowKeepsItsCardConcentric) {
-  andromeda::Config::Appearance appearance;
+  andromeda::AppearanceSettings appearance;
   for (double scale : {1.0, 1.25, 1.5}) {
     appearance.uiScale = scale;
     CHECK_EQ(andromeda::windowCornerRadius(appearance, false), static_cast<int>(std::lround(12 * scale)));

@@ -3,9 +3,10 @@
 #include "compositors/compositor_platform.h"
 #include "config/config_types.h"
 #include "core/log.h"
+#include "dock/dock_settings.h"
 #include "notification/notification_manager.h"
-#include "shell/dock/pinned_apps.h"
-#include "system/app_identity.h"
+#include "system/pinned_apps.h"
+#include "app_catalog/app_identity.h"
 #include "util/string_utils.h"
 #include "compositors/wayland_toplevels.h"
 
@@ -30,7 +31,7 @@ namespace {
 
 namespace shell::dock {
 
-  wl_output* dockFilterOutput(const DockConfig& cfg, wl_output* instanceOutput) {
+  wl_output* dockFilterOutput(const DockSettings& cfg, wl_output* instanceOutput) {
     if (!cfg.activeMonitorOnly) {
       return nullptr;
     }
@@ -45,7 +46,7 @@ namespace shell::dock {
   }
 
   bool refreshPinnedAppsIfNeeded(
-      const DockConfig& cfg, std::vector<std::string>& lastPinnedConfig, std::vector<DesktopEntry>& pinnedEntries,
+      const DockSettings& cfg, std::vector<std::string>& lastPinnedConfig, std::vector<DesktopEntry>& pinnedEntries,
       std::uint64_t& modelSerial, std::uint64_t& entriesVersion
   ) {
     if (desktopEntriesVersion() == entriesVersion && cfg.pinned == lastPinnedConfig) {

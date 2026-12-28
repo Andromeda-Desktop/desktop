@@ -1,5 +1,6 @@
 #include "shell/shelf/shelf_edge.h"
 
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/input/input_codes.h"
@@ -10,7 +11,6 @@
 #include "render/core/renderer.h"
 #include "render/render_context.h"
 #include "render/scene/accessible.h"
-#include "shell/dock/dock.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/shelf/shelf_store.h"
 #include "shell/tooltip/tooltip_manager.h"
@@ -37,8 +37,10 @@ namespace shelf {
     return MotionService::instance().enabled() && !MotionService::instance().reduced();
   }
 
-  Edge::Edge(Store& store, ShellWaylandConnection& connection, ConfigService& config, RenderContext& context, Dock& dock)
-      : m_store(store), m_wayland(connection), m_config(config), m_context(context), m_dock(dock) {}
+  Edge::Edge(Store& store, ShellWaylandConnection& connection, ConfigService& config, RenderContext& context,
+             std::function<bool(wl_output*)> dockVisibleOn)
+      : m_store(store), m_wayland(connection), m_config(config), m_context(context),
+        m_dockVisibleOn(std::move(dockVisibleOn)) {}
   Edge::~Edge() {
     if (m_moveSync != nullptr) wl_callback_destroy(m_moveSync);
     m_hover.stop();
@@ -93,7 +95,7 @@ namespace shelf {
     edge->moveTo(edge->m_wantTop);
   }
 
-  float Edge::scale() const { return std::max(0.1F, m_config.config().accessibility.uiScale); }
+  float Edge::scale() const { return std::max(0.1F, accessibilitySettings(m_config.config()).uiScale); }
 
   void Edge::reset() {
     if (!m_surface && !m_root && !m_delay.active()) return;
@@ -172,7 +174,7 @@ namespace shelf {
       if (!out.output || !out.done || !out.hasUsableGeometry()) continue;
       if (!selected || out.connectorName == files.output) selected = &out;
     }
-    if (!selected || m_dock.visibleOn(selected->output) || m_wayland.hasFullscreenToplevel(selected->output)) {
+    if (!selected || m_dockVisibleOn(selected->output) || m_wayland.hasFullscreenToplevel(selected->output)) {
       m_peek = false;
       m_hover.stop();
       return reset();

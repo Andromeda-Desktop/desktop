@@ -1,23 +1,32 @@
 #pragma once
 
+#include "config/atomic_file.h"
 #include "config/change_journal.h"
 #include "config/config_migrations.h"
+#include "config/config_notices.h"
 #include "config/config_types.h"
+#include "config/override_draft.h"
 #include "config/schema/diagnostics.h"
 #include "config/state_store.h"
+#include "config/stored_state.h"
 #include "core/files/directory_watcher.h"
 #include "core/files/file_watcher.h"
 #include "core/timer_manager.h"
 #include "protocols/toml.h"
 #include "ui/ui_settings.h"
+#include "util/bounded_cache.h"
 
 #include <array>
 #include <cstdint>
 #include <deque>
+#include <expected>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
+#include <set>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -26,13 +35,19 @@
 #include <vector>
 
 class IpcService;
-class NotificationManager;
+namespace noctalia::theme {
+  struct ThemeIssue;
+}
+enum class ThemeMode : std::uint8_t;
+
+// The `reads` of a reload callback that needs every reload, also one that changed no value.
+inline constexpr auto kEverySetting = [](const ConfigChangeSet&) noexcept { return true; };
 
 // Diagnostics a caller already computed for an override mutation, so validation does not merge
 // and validate the same tables again. Null members are computed on demand.
 struct OverrideDiagnostics {
-  const noctalia::config::schema::Diagnostics* baseline = nullptr;  // for the persisted overrides
-  const noctalia::config::schema::Diagnostics* candidate = nullptr; // for the candidate table
+  const andromeda::config::schema::Diagnostics* baseline = nullptr;  // for the persisted overrides
+  const andromeda::config::schema::Diagnostics* candidate = nullptr; // for the candidate table
 };
 
 // Settings overrides file in stateDir. Renames a legacy overrides.toml there to it once.
@@ -41,21 +56,7 @@ struct OverrideDiagnostics {
 class ConfigService : public UiSettings {
 public:
   using ReloadCallback = std::function<void()>;
-  using ChangeCallback = std::function<void()>;
-
-  // RAII scope that coalesces wallpaper changes: any setWallpaperPath() calls
-  // inside the scope skip the per-call callback, and a single callback is
-  // fired on scope exit if anything actually changed.
-  class WallpaperBatch {
-  public:
-    explicit WallpaperBatch(ConfigService& config);
-    ~WallpaperBatch();
-    WallpaperBatch(const WallpaperBatch&) = delete;
-    WallpaperBatch& operator=(const WallpaperBatch&) = delete;
-
-  private:
-    ConfigService& m_config;
-  };
+  using ReloadReads = std::function<bool(const ConfigChangeSet&)>;
 
   // Without `dirs` (tests, tools) the config does not follow file changes.
   explicit ConfigService(DirectoryWatcher* dirs = nullptr);
@@ -65,20 +66,16 @@ public:
   ConfigService& operator=(const ConfigService&) = delete;
 
   [[nodiscard]] const Config& config() const noexcept { return m_config; }
-  [[nodiscard]] float uiScale() const override { return m_config.accessibility.uiScale; }
+  [[nodiscard]] float uiScale() const override;
   [[nodiscard]] ShadowStyle shadowStyle() const override { return m_config.shell.shadow; }
   [[nodiscard]] std::shared_ptr<const toml::table> configTable() const noexcept { return m_configTable; }
-  [[nodiscard]] bool isLockScreenEnabled() const noexcept { return ::isLockScreenEnabled(m_config.lockscreen); }
-  [[nodiscard]] bool shouldLockBeforeSuspend() const noexcept { return ::shouldLockBeforeSuspend(m_config.lockscreen); }
-  [[nodiscard]] bool shouldLockAfterScreenOff() const noexcept {
-    return ::shouldLockAfterScreenOff(m_config.lockscreen);
-  }
   // Which sections changed in the reload currently being dispatched. Valid while
   // reload callbacks run; subscribers consult it to skip unaffected work.
   [[nodiscard]] const ConfigChangeSet& lastChange() const noexcept { return m_lastChange; }
   [[nodiscard]] const std::string& lastMutationError() const noexcept { return m_lastMutationError; }
   [[nodiscard]] bool matchesKeybind(KeybindAction action, std::uint32_t sym, std::uint32_t modifiers) const;
-  [[nodiscard]] std::string buildSupportReport() const;
+  // `system` becomes the report's [system] table.
+  [[nodiscard]] std::string buildSupportReport(toml::table system) const;
   [[nodiscard]] std::string buildMergedUserConfig() const;
   [[nodiscard]] std::string buildEffectiveConfig() const;
   [[nodiscard]] static std::string buildMergedUserConfigFromSources(
@@ -87,6 +84,12 @@ public:
   [[nodiscard]] static std::string buildEffectiveConfigFromSources(
       std::string_view configDir, std::string_view settingsPath, std::string* error = nullptr
   );
+  // What the user's files and the built-in values give, without the overrides.
+  [[nodiscard]] std::string buildFilesConfig(std::string* error) const {
+    return buildEffectiveConfigFromSources(m_configDir, "", error);
+  }
+  // Setup is neither completed nor dismissed, also while the wizard is turned off.
+  [[nodiscard]] bool setupPending() const;
   [[nodiscard]] bool shouldRunSetupWizard() const;
   [[nodiscard]] std::optional<bool> stateBool(std::string_view owner, std::string_view key) const;
   [[nodiscard]] bool stateOwnerValid(std::string_view owner) const;
@@ -96,14 +99,14 @@ public:
   stateStringArray(std::string_view owner, std::string_view key) const;
   bool setStateStringArray(std::string_view owner, std::string_view key, const std::vector<std::string>& value);
   [[nodiscard]] std::optional<std::string> stateString(std::string_view owner, std::string_view key) const;
-  [[nodiscard]] const noctalia::config::LegacyConfigIssues& legacyConfigIssues() const noexcept {
+  [[nodiscard]] const andromeda::config::LegacyConfigIssues& legacyConfigIssues() const noexcept {
     return m_legacyConfigIssues;
   }
 
-  // The optional label is used only for opt-in reload profiling (ANDROMEDA_PROFILE);
-  // unlabeled subscribers are reported by registration index.
-  void addReloadCallback(ReloadCallback callback, std::string_view label = {});
-  void setNotificationManager(NotificationManager* manager);
+  // `callback` runs after each reload for which `reads` is true: `reads` says everything the callback takes from the
+  // config. The label names the subscriber in opt-in reload profiling (ANDROMEDA_PROFILE).
+  void addReloadCallback(ReloadReads reads, ReloadCallback callback, std::string_view label);
+  void setNotices(ConfigNotices notices);
   // A user-facing save that failed on disk: one critical notification names the file, and each live subscriber (an
   // open Settings window) shows the error. The change stays applied in memory until the next start.
   void notifySaveFailed(const std::filesystem::path& path);
@@ -119,45 +122,27 @@ public:
 
   void registerIpc(IpcService& ipc);
 
-  // Persisted wallpaper paths (written to overrides.toml, app-managed).
-  [[nodiscard]] std::string getWallpaperPath(const std::string& connectorName) const;
-  [[nodiscard]] const std::unordered_map<std::string, std::string>& monitorWallpaperPaths() const {
-    return m_monitorWallpaperPaths;
-  }
-  [[nodiscard]] std::string getDefaultWallpaperPath() const;
-  // First-run bundled wallpaper, else last applied, else default. Drives palette generation and template previews.
-  [[nodiscard]] std::string getPaletteWallpaperPath() const;
-  // Greeter sync fallback when no monitor-specific path is chosen.
-  [[nodiscard]] std::string getGreeterSyncWallpaperPath() const;
-  void setWallpaperPath(const std::optional<std::string>& connectorName, const std::string& path);
-  void setWallpaperChangeCallback(ChangeCallback callback);
+  // The app-managed state a feature keeps in the settings files (config/stored_state.h). Throws std::logic_error when
+  // no listed feature keeps a `State`.
+  template <typename State> [[nodiscard]] State& state() { return findState<State>(); }
+  template <typename State> [[nodiscard]] const State& state() const { return findState<State>(); }
 
-  [[nodiscard]] const std::vector<WallpaperFavorite>& wallpaperFavorites() const noexcept;
-  [[nodiscard]] bool isWallpaperFavorite(std::string_view path) const;
-  [[nodiscard]] const WallpaperFavorite* wallpaperFavorite(std::string_view path) const;
-  void addWallpaperFavorite(std::string path, const std::optional<WallpaperFavorite>& preset = std::nullopt);
-  void removeWallpaperFavorite(std::string_view path);
-  void setWallpaperFavoriteThemeMode(std::string_view path, ThemeMode themeMode);
-  void applyWallpaperSelection(
-      const std::optional<std::string>& connectorName, const std::string& path, const WallpaperFavorite* applyTheme,
-      const std::vector<std::string>& allConnectors
-  );
+  // For a StoredState. False when an edit cannot run now: `replay` is queued behind a hand edit of the overrides file,
+  // or there is no file to write.
+  [[nodiscard]] bool stateEditable(std::function<void()> replay);
+  // The table `key` of the overrides, made when absent: an edit changes it in place and saveStoredState() writes it.
+  [[nodiscard]] toml::table& storedStateTable(std::string_view key);
+  // The theme mode the next load gives.
+  [[nodiscard]] ThemeMode writtenThemeMode() const;
+  // Writes the overrides file, with `themeMode` when the edit changed [theme] mode. A failed write leaves the tables as
+  // they were.
+  [[nodiscard]] bool saveStoredState(std::optional<ThemeMode> themeMode = std::nullopt);
+  // Loads the config again and runs its reload callbacks, for a saved edit that a setting reads.
+  void reloadForStoredState();
 
-  // Add/remove a plugin id ("author/plugin") from the effective [plugins].enabled
-  // list. Persists the resulting override list to overrides.toml and triggers the
-  // reload pipeline. No-op if already in that state.
-  void setPluginEnabled(std::string_view pluginId, bool enabled);
   // The ids the user's files turn on, also while safe mode keeps them out of config().
   [[nodiscard]] const std::vector<std::string>& savedPlugins() const noexcept { return m_savedPlugins; }
 
-  // Add (replacing any same-named entry) or remove a plugin source in
-  // [[plugins.source]], then trigger the reload pipeline.
-  void addPluginSource(const PluginSourceConfig& source);
-  void removePluginSource(std::string_view name);
-
-  // Persist the global [plugins].auto_update mode to overrides.toml and trigger the
-  // reload pipeline. Drives background auto-update of git sources per mode.
-  void setPluginsAutoUpdate(PluginAutoUpdateMode mode);
 
   // Persist a theme-mode override to overrides.toml and trigger the reload pipeline.
   void setThemeMode(ThemeMode mode);
@@ -167,17 +152,13 @@ public:
   // Answers each adoptThemeMode(), before the mode is saved.
   void setThemeModeDecidedCallback(std::function<void(bool adopted)> callback) { m_themeModeDecided = std::move(callback); }
   // Persist `[theme].source` and the palette field for that source, then reload.
-  // Persist dock enabled override to overrides.toml and trigger the reload pipeline.
-  void setDockEnabled(bool enabled);
-  // Persist desktop widget layout/editor state to overrides.toml and trigger the reload pipeline.
-  // The first write over a version 2 layout keeps a copy of it first, so it returns true while that copy is pending; a
-  // copy that failed is tried again by the next save. False: nothing was saved, as for a layout of a newer version.
-  bool setDesktopWidgetsState(const DesktopWidgetsConfig& desktopWidgets);
-  // The last write of the overrides file, or of that copy, failed: what runs is not on disk until a save succeeds.
+  // The last write of the overrides file, or of a copy of one of its sections, failed: what runs is not on disk until a
+  // save succeeds.
   [[nodiscard]] bool overridesUnwritten() const noexcept { return m_overridesUnwritten; }
-  // The overrides file holds the desktop layout; otherwise it comes from config.toml, or there is none.
-  [[nodiscard]] bool desktopWidgetsInOverrides() const;
-  bool setLockscreenWidgetsState(const LockscreenWidgetsConfig& lockscreenWidgets);
+  // Keeps `section` of the overrides as `fileName` beside them, for an edit that an older version cannot read. True: the
+  // copy is on its way and `then` runs once it landed (a later call replaces it); a copy that failed is tried again by
+  // the next call. False: there is nothing to copy, or the copy exists.
+  bool copyOverrideSection(const std::string& section, std::string_view fileName, std::function<void()> then);
   // Persist app-owned UI/runtime state to state.toml. This does not affect Config reloads.
   bool setStateBool(std::string_view owner, std::string_view key, bool value);
   bool setStateString(std::string_view owner, std::string_view key, std::string_view value);
@@ -189,28 +170,20 @@ public:
   [[nodiscard]] std::optional<Config> configWithoutOverride(const std::vector<std::string>& path) const;
   // The config as the files alone make it.
   [[nodiscard]] std::optional<Config> configWithoutOverrides() const;
-  // Lane content as the settings GUI presents it: the widget list plus the capsule groups it
-  // references, so moving a widget into a lane's group still reports the lane as overridden.
-  [[nodiscard]] bool hasEffectiveBarLaneOverride(const std::vector<std::string>& lanePath) const;
-  // Reverts a lane to the config file: drops the lane-list override and restores the capsule groups
-  // that lane references, leaving groups owned by other lanes alone.
-  bool resetBarLaneOverride(const std::vector<std::string>& lanePath, bool* changed = nullptr);
-  [[nodiscard]] bool isOverrideOnlyBar(std::string_view name) const;
   [[nodiscard]] bool isOverrideOnlyCalendarAccount(std::string_view id) const;
-  [[nodiscard]] bool canMoveBarOverride(std::string_view name, int direction) const;
-  [[nodiscard]] bool canDeleteBarOverride(std::string_view name) const;
-  [[nodiscard]] bool isOverrideOnlyMonitorOverride(std::string_view barName, std::string_view match) const;
-  [[nodiscard]] bool isOverrideOnlyDockMonitorOverride(std::string_view tableName) const;
-  bool createBarOverride(std::string_view name);
-  bool moveBarOverride(std::string_view name, int direction);
-  bool renameBarOverride(std::string_view oldName, std::string_view newName);
-  bool deleteBarOverride(std::string_view name);
-  bool createMonitorOverride(std::string_view barName, std::string_view match);
-  bool renameMonitorOverride(std::string_view barName, std::string_view oldMatch, std::string_view newMatch);
-  bool deleteMonitorOverride(std::string_view barName, std::string_view match);
-  bool createDockMonitorOverride(std::string_view match);
-  bool renameDockMonitorOverride(std::string_view oldTableName, std::string_view newMatch);
-  bool deleteDockMonitorOverride(std::string_view tableName);
+  // A table of an OverrideHooks::tablesInFiles kind that the overrides hold and no file of the user does.
+  [[nodiscard]] bool isOverrideOnlyTable(const std::vector<std::string>& path) const;
+  // Whether the user's files hold such a table below `path`.
+  [[nodiscard]] bool filesHoldTableUnder(const std::vector<std::string>& path) const;
+  // An empty table at `path` in the overrides; false when they hold something there.
+  bool createOverrideTable(const std::vector<std::string>& path);
+  // One edit of the overrides: `edit` changes a copy, and nothing is written when it returns false. While the file is
+  // unsettled the edit waits (deferWhileOverridesUnsettled) and this returns true. `changed`: whether anything moved.
+  bool editOverrides(std::function<bool(OverrideDraft&)> edit, bool* changed);
+  // A copy of the overrides to read from; only editOverrides writes one.
+  [[nodiscard]] OverrideDraft draft() const;
+  // `answer` about the overrides, asked once per load for `key`.
+  [[nodiscard]] bool cachedOverrideAnswer(const std::string& key, const std::function<bool()>& answer) const;
   bool deleteCalendarAccountOverride(std::string_view id);
   // A path that starts with kThemeOverridesRoot addresses [values] of theme-overrides.toml: {root, "font.ui"},
   // {root, "dark", "accent"}. setOverride(s), validateOverride, mutateOverrides, clearOverride(s) and hasOverride
@@ -232,6 +205,13 @@ public:
       const std::vector<std::vector<std::string>>& clearPaths, bool* changed,
       std::span<const OverrideStash> stashes = {}
   );
+  // Writes `value` also when the files say the same, where setOverride drops it. `inEffect`: config() has it already,
+  // and nothing is written when the overrides hold it too.
+  void setStandingOverride(const std::vector<std::string>& path, ConfigOverrideValue value, bool inEffect);
+  // Every public overrides.toml mutation calls it first, as does a mutation outside the store before its own checks of
+  // config(). While the file is unsettled it queues `mutation`, which then runs after the watch reload, on top of the
+  // settled file (theme-engine STORES.md I2), and returns true.
+  bool deferWhileOverridesUnsettled(std::function<void()> mutation);
   // Outside values saved under `stash.owner` at `stash.outside` paths (string nodes only), for Restore stashes.
   [[nodiscard]] std::vector<std::pair<std::vector<std::string>, std::string>>
   stashedOutside(const OverrideStash& stash) const;
@@ -278,8 +258,8 @@ public:
   static constexpr std::string_view kCompositorRoot = "andromeda";
   // The user's recent changes of settings: each write of the overrides file and of theme-overrides.toml. Who writes
   // to the compositor adds those changes with noteChanges.
-  [[nodiscard]] const noctalia::config::ChangeJournal& changeJournal() const noexcept { return m_journal; }
-  void noteChanges(std::vector<noctalia::config::SettingChange> changes);
+  [[nodiscard]] const andromeda::config::ChangeJournal& changeJournal() const noexcept { return m_journal; }
+  void noteChanges(std::vector<andromeda::config::SettingChange> changes);
   // Held during writes that are not the user's: a migration, an undo.
   class JournalPause {
   public:
@@ -299,10 +279,6 @@ public:
   [[nodiscard]] std::optional<CompositorWrites> redoChange();
   bool renameOverrideTable(const std::vector<std::string>& oldPath, const std::vector<std::string>& newPath);
 
-  // uiScale (accessibility.ui_scale) grows the resolved bar thickness and content scale, and every dock size.
-  [[nodiscard]] static BarConfig resolveForOutput(const BarConfig& base, const WaylandOutput& output, float uiScale);
-  [[nodiscard]] static DockConfig resolveForOutput(const DockConfig& base, const WaylandOutput& output, float uiScale);
-
   // Recursively overlays `overlay` onto `base` (tables merge, everything else
   // replaces). Public so `config validate` can reproduce loadAll's merge order.
   static void deepMerge(toml::table& base, const toml::table& overlay);
@@ -310,6 +286,8 @@ public:
   static bool insertValue(toml::table& table, const std::vector<std::string>& path, const ConfigOverrideValue& value);
 
 private:
+  friend class OverrideDraft;
+
   void loadAll();
   void loadConfigFiles();
   void applyPendingWatchReload();
@@ -317,7 +295,7 @@ private:
   static void
   parseConfigTable(const toml::table& tbl, Config& config, bool logSummary, bool logSchemaDiagnostics = true);
   [[nodiscard]] std::optional<Config> configForOverrides(const toml::table& overrides) const;
-  [[nodiscard]] noctalia::config::schema::Diagnostics diagnosticsForOverrides(const toml::table& overrides) const;
+  [[nodiscard]] andromeda::config::schema::Diagnostics diagnosticsForOverrides(const toml::table& overrides) const;
   // Rejects a candidate that adds errors compared to the persisted overrides.
   [[nodiscard]] bool
   validateOverrideMutation(const toml::table& candidateOverrides, const OverrideDiagnostics& known = {});
@@ -325,14 +303,11 @@ private:
       const std::vector<std::string>& path, const toml::table& overrides, const Config* parsedWith = nullptr
   ) const;
   [[nodiscard]] std::size_t overridePreserveDepthForPath(const std::vector<std::string>& path) const;
-  // A capsule_group override replaces the whole array, so clearing a lane override can restore a
-  // config-file lane whose group token the override no longer defines. Rewrites the affected
-  // arrays in `candidate` so every referenced group resolves again.
-  void reconcileCapsuleGroupOverrides(toml::table& candidate) const;
   struct ThemeOverridesEdit {
     std::filesystem::path path;
-    std::string text;
-    std::vector<noctalia::config::SettingChange> changes;
+    toml::table before;
+    toml::table next;
+    std::vector<andromeda::config::SettingChange> changes;
     bool changed = false;
   };
   // theme-overrides.toml after a mutation of kThemeOverridesRoot paths, read fresh. nullopt (m_lastMutationError
@@ -341,22 +316,30 @@ private:
       const std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>& sets,
       const std::vector<std::vector<std::string>>& clears
   );
-  // Queues editThemeOverrides' changed text; does not reload. A failed write reports and reloads from disk.
+  // Replays editThemeOverrides' change on the file as last known and queues it; does not reload.
   void writeThemeOverrides(ThemeOverridesEdit edit);
+  // A guarded write of theme-overrides.toml. A failed write reports and reloads from disk; a refused one reloads.
+  void queueThemeOverrides(const std::filesystem::path& path, std::string text);
+  // theme-overrides.toml's queued write, else the disk, where the change of a refused write is put on top first.
+  [[nodiscard]] std::expected<std::optional<std::string>, noctalia::theme::ThemeIssue> readThemeOverrides();
   void loadThemeOverridesTable();
-  // Starts the copy of a version 2 layout beside the overrides file when it is not there yet, and saves `next` once
-  // it landed. False: there is nothing to copy.
-  bool copyOldDesktopWidgets(const DesktopWidgetsConfig& next);
-  bool m_copyingWidgets = false;
-  DesktopWidgetsConfig m_widgetsAfterCopy;
-  // A write of the overrides file landed or failed.
-  void overridesWritten(const std::filesystem::path& path, const std::string& text, bool ok);
+  // Copies of overrides sections on their way to the disk: what runs once each landed.
+  std::map<std::filesystem::path, std::function<void()>> m_overrideCopies;
+  // A write of the overrides file landed, failed, or found an edit of another program.
+  void overridesWritten(const std::filesystem::path& path, GuardedFile::Write result);
+  // Puts the change of a refused write on top of the loaded overrides.
+  void replayUnsavedChanges(const GuardedFile::State& before);
+  // Replays on `onto` what turned `base` into `ours`: tables merge key by key, and where both changed one value
+  // (an array too), ours stands.
+  static void replayChanges(const toml::table& base, const toml::table& ours, toml::table& onto);
+  // replayChanges for a refused write: `onto` is what the file holds now. False: a text of the shell does not parse.
+  [[nodiscard]] static bool replayRefused(const GuardedFile::State& before, toml::table& onto);
   bool m_overridesUnwritten = false;
   // What m_overridesTable changes in the persisted table.
-  [[nodiscard]] std::vector<noctalia::config::SettingChange> overrideChanges() const;
+  [[nodiscard]] std::vector<andromeda::config::SettingChange> overrideChanges() const;
   void saveChangeJournal();
   [[nodiscard]] std::optional<CompositorWrites>
-  applyJournal(const std::vector<noctalia::config::SettingChange>& writes, noctalia::config::ChangeJournal previous);
+  applyJournal(const std::vector<andromeda::config::SettingChange>& writes, andromeda::config::ChangeJournal previous);
   // Validates `next`, persists it, and reloads. `changed` reports whether anything moved.
   bool commitOverrideTable(toml::table next, bool* changed, const OverrideDiagnostics& known = {});
   void setupWatch();
@@ -370,30 +353,26 @@ private:
   // the on-screen notification puts the location in its title and the text in
   // its body. `message` is "<dotted.path>: <problem>" and never carries a location.
   struct ConfigProblem {
-    noctalia::config::schema::SourceOrigin origin;
+    andromeda::config::schema::SourceOrigin origin;
     std::string message;
 
     [[nodiscard]] bool empty() const { return message.empty(); }
     // Single-line form for logs and the settings status banner.
     [[nodiscard]] std::string flatten(std::string_view baseDir) const { return origin.prefixedShort(baseDir, message); }
-    [[nodiscard]] static ConfigProblem from(const noctalia::config::schema::Diagnostics::Entry& entry) {
+    [[nodiscard]] static ConfigProblem from(const andromeda::config::schema::Diagnostics::Entry& entry) {
       return ConfigProblem{entry.origin, entry.path + ": " + entry.message};
     }
   };
 
   void setConfigParseError(ConfigProblem problem);
-  void updateLegacyConfigIssues(noctalia::config::LegacyConfigIssues issues);
+  void updateLegacyConfigIssues(andromeda::config::LegacyConfigIssues issues);
   void notifyLegacyConfigIssues();
   // Validates m_overridesTable against the persisted table and writes it; restores the persisted
   // table on failure.
   bool writeOverridesToFile(const OverrideDiagnostics& known = {});
-  void extractWallpaperFromOverrides();
-  void extractWallpaperFromTable(const toml::table& table);
-  void syncWallpaperFavoritesToOverridesTable();
-  [[nodiscard]] bool hasConfiguredWallpaper() const;
-  [[nodiscard]] std::string firstRunWallpaperPath() const;
 
   Config m_config;
+  bool m_loaded = false; // a load has filled m_config; until then a failed one falls back to the defaults
   ConfigChangeSet m_lastChange;
 
   std::shared_ptr<const toml::table> m_configTable;
@@ -408,7 +387,7 @@ private:
   // deep-merged into Config.
   StateStore m_stateStore;
   bool m_stateSaveFailing = false; // told once: state is saved often, and by itself
-  noctalia::config::ChangeJournal m_journal;
+  andromeda::config::ChangeJournal m_journal;
   bool m_journalPaused = false;
   // Marker file (state dir): its existence means onboarding has been completed
   // or dismissed. Single canonical signal for the setup wizard.
@@ -418,18 +397,16 @@ private:
   toml::table m_overridesTable;
   std::optional<std::string> m_themeOverridesText; // theme-overrides.toml as of the last load
   toml::table m_themeOverridesTable;               // its parse, for hasOverride
+  std::shared_ptr<GuardedFile> m_themeOverridesFile = std::make_shared<GuardedFile>();
   [[nodiscard]] const std::optional<std::string>& themeOverridesInEffect() const; // none in safe mode
   std::vector<std::string> m_savedPlugins;
   toml::table m_persistedOverridesTable;
-  std::unordered_set<std::string> m_configFileBarNames;
-  std::unordered_map<std::string, std::unordered_set<std::string>> m_configFileMonitorOverrideNames;
-  std::unordered_set<std::string> m_configFileDockMonitorOverrideNames;
+  std::set<std::vector<std::string>> m_configFileTables; // what the OverrideHooks::tablesInFiles list
   std::unordered_set<std::string> m_configFileCalendarAccountNames;
-  std::string m_defaultWallpaperPath;
-  std::string m_lastWallpaperPath;
-  std::unordered_map<std::string, std::string> m_monitorWallpaperPaths;
-  std::vector<WallpaperFavorite> m_wallpaperFavorites;
-  mutable std::unordered_map<std::string, bool> m_effectiveOverrideCache;
+  // By settings key, emptied on reload.
+  mutable BoundedCache<std::string, bool> m_effectiveOverrideCache{
+      "config.override-answers", {.entries = 4096}, [](const bool&) { return sizeof(bool); }
+  };
 
   enum class ScaleSeed : std::uint8_t { Pending, Done };
   ScaleSeed m_scaleSeed = ScaleSeed::Pending;
@@ -448,23 +425,23 @@ private:
     std::vector<std::pair<std::string, std::string>> sent;
   };
   std::array<LegacyCompositorSection, 2> m_legacyCompositorSections{{
-      {"animation", &noctalia::config::legacyShellAnimationSettings},
-      {"screen_corners", &noctalia::config::legacyShellScreenCornersSettings},
+      {"animation", &andromeda::config::legacyShellAnimationSettings},
+      {"screen_corners", &andromeda::config::legacyShellScreenCornersSettings},
   }};
   enum class CompositorThemeKeyMove : std::uint8_t { Pending, Done };
   CompositorThemeKeyMove m_compositorThemeKeyMove = CompositorThemeKeyMove::Pending;
 
   ConfigProblem m_overridesParseError;
-  ConfigProblem m_pendingError;             // parse error from initial load, notified once the manager is wired up
+  ConfigProblem m_pendingError;             // parse error from initial load, notified once the notices are set
   uint32_t m_configErrorNotificationId = 0; // ID of the active config-error notification, 0 if none
   uint32_t m_saveFailedNotificationId = 0;
   std::vector<std::pair<std::weak_ptr<const void>, std::function<void()>>> m_saveFailedCallbacks;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
-  noctalia::config::LegacyConfigIssues m_legacyConfigIssues;
+  andromeda::config::LegacyConfigIssues m_legacyConfigIssues;
   std::string m_loggedLegacyIssueFingerprint;
   bool m_legacyReminderPending = false;
   Timer m_legacyReminderTimer;
-  NotificationManager* m_notificationManager = nullptr;
+  ConfigNotices m_notices;
 
   DirectoryWatcher* m_dirs = nullptr;
   // Watch events are coalesced into one reload after a short quiet period.
@@ -476,11 +453,9 @@ private:
   using WatchMatch = std::function<WatchReload(std::string_view name)>;
   DirectoryWatcher::WatchId watchDirectory(const std::filesystem::path& dir, WatchMatch match);
   void onWatchedChange(WatchReload reload);
+  void reloadOverridesWhenSettled();
   // overrides.toml holds a hand edit (or a save in progress) that the debounced watch reload has not applied.
   [[nodiscard]] bool overridesUnsettled() const;
-  // Every public overrides.toml mutation calls it first. While the file is unsettled it queues `mutation`, which
-  // then runs after the watch reload, on top of the settled file (theme-engine STORES.md I2), and returns true.
-  bool deferWhileOverridesUnsettled(std::function<void()> mutation);
   std::vector<std::function<void()>> m_deferredMutations;
   void decideThemeMode(ThemeMode mode, ThemeMode before);
   std::function<void(bool adopted)> m_themeModeDecided;
@@ -498,14 +473,25 @@ private:
 
   // Overrides text in effect (last write or last load): the watcher ignores an event while the file holds it.
   std::optional<std::string> m_appliedOverridesContent;
-  // What the file is known to hold.
-  std::optional<std::string> m_overridesOnDisk;
+  // What the overrides file is known to hold: a write is refused once it holds something else.
+  std::shared_ptr<GuardedFile> m_overridesFile = std::make_shared<GuardedFile>();
   std::string m_lastMutationError;
-  int m_wallpaperBatchDepth = 0;
-  bool m_wallpaperBatchDirty = false;
+  std::optional<ThemeMode> m_unloadedThemeMode; // [theme] mode written and not yet loaded
+  // One per listed feature that keeps state (FeatureSettings::makeState).
+  std::vector<std::unique_ptr<andromeda::config::StoredState>> m_storedState;
+  template <typename State> [[nodiscard]] State& findState() const {
+    for (const auto& held : m_storedState) {
+      if (auto* found = dynamic_cast<State*>(held.get())) {
+        return *found;
+      }
+    }
+    throw std::logic_error("no listed feature keeps this state");
+  }
+  // What watchChanges() of each state returned, run as one.
+  [[nodiscard]] std::function<void()> watchStoredState();
 
-  ChangeCallback m_wallpaperChangeCallback;
   struct ReloadSubscriber {
+    ReloadReads reads;
     ReloadCallback callback;
     std::string label;
   };

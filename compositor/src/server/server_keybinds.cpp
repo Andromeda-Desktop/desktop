@@ -1,4 +1,4 @@
-#include "config/config.h"
+#include "config/keybind_parse.h"
 #include "core/log.h"
 #include "input/cursor.h"
 #include "input/input_capture.h"
@@ -7,6 +7,7 @@
 #include "input/text_input.h"
 #include "layer/layer_surface.h"
 #include "output/output.h"
+#include "output/output_configurator.h"
 #include "overview/overview.h"
 #include "protocols/action_trail.h"
 #include "scene/quit_confirm.h"
@@ -246,7 +247,7 @@ namespace andromeda {
     }
 
     const std::string_view currentSubmap = m_activeSubmaps.empty() ? std::string_view{} : m_activeSubmaps.back();
-    for (const Keybind& bind : config().keybinds) {
+    for (const Keybind& bind : keybindSettings()) {
       if (!bind.modifierOnly) {
         continue;
       }
@@ -365,7 +366,7 @@ namespace andromeda {
     const uint32_t lowered = xkb_keysym_to_lower(keysym);
     const std::string_view currentSubmap = m_activeSubmaps.empty() ? std::string_view{} : m_activeSubmaps.back();
 
-    for (const Keybind& bind : config().keybinds) {
+    for (const Keybind& bind : keybindSettings()) {
       if (bind.submap != currentSubmap) {
         // Allow submap:reset from the default context to always match, so users
         // can define a global emergency exit.
@@ -444,7 +445,7 @@ namespace andromeda {
     // unplug an output or replace the bindings. Never activate an inactive workspace as a fallback.
     if (stopping() || m_sessionExit != SessionExit::Idle || activity() != SessionActivity::Active
         || !seat() || !cursor() || !cursor()->canCaptureInput() || exclusiveKeyboardLayer()
-        || keyboardShortcutsInhibited() || m_outputApplyInFlight
+        || keyboardShortcutsInhibited() || m_outputConfigurator->applying()
         || (snapFlyout() && snapFlyout()->active()) || (snapAssist() && snapAssist()->active())
         || (focusGrabs() && focusGrabs()->active()) || (inputCapture() && inputCapture()->active())) {
       return nullptr;
@@ -517,7 +518,7 @@ namespace andromeda {
     const uint32_t effective = modifiers & ~(WLR_MODIFIER_CAPS | WLR_MODIFIER_MOD2);
     const std::string_view currentSubmap = m_activeSubmaps.empty() ? std::string_view{} : m_activeSubmaps.back();
 
-    for (const Keybind& bind : config().keybinds) {
+    for (const Keybind& bind : keybindSettings()) {
       if (bind.submap != currentSubmap) {
         continue;
       }
@@ -580,7 +581,7 @@ namespace andromeda {
     const uint32_t effective = modifiers & ~(WLR_MODIFIER_CAPS | WLR_MODIFIER_MOD2);
     const std::string_view currentSubmap = m_activeSubmaps.empty() ? std::string_view{} : m_activeSubmaps.back();
 
-    for (const Keybind& bind : config().keybinds) {
+    for (const Keybind& bind : keybindSettings()) {
       if (bind.submap != currentSubmap) {
         continue;
       }

@@ -2,7 +2,7 @@
 
 #include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
-#include "ui/tooltip_content.h"
+#include "render/scene/tooltip_content.h"
 
 #include <algorithm>
 #include <string>

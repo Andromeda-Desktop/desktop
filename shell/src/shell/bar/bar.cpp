@@ -1,7 +1,11 @@
+#include "bar/bar_widget_config.h"
+#include "scripting/plugins_config.h"
 #include "shell/bar/bar.h"
+#include "widgets/plugin_setting_specs.h"
 
 #include "shell/bar/bar_internal.h"
 #include "compositors/compositor_platform.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -9,13 +13,14 @@
 #include "core/scoped_timer.h"
 #include "core/timer_manager.h"
 #include "core/ui_phase.h"
+#include "dock/dock_in_panel.h"
 #include "idle/idle_inhibitor.h"
 #include "ipc/ipc_arg_parse.h"
 #include "ipc/ipc_service.h"
 #include "render/render_context.h"
 #include "render/scene/input_area.h"
-#include "shell/bar/bar_corner_shape.h"
-#include "shell/bar/bar_reserved_zone.h"
+#include "bar/bar_corner_shape.h"
+#include "bar/bar_reserved_zone.h"
 #include "shell/bar/widget.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/bar/widgets/stats_widget.h"
@@ -27,7 +32,6 @@
 #include "shell/bar/widgets/taskbar_widget.h"
 #include "shell/bar/widgets/spacer_widget.h"
 #include "shell/bar/widgets/tray_widget.h"
-#include "shell/dock/dock_in_panel.h"
 #include "shell/panel/panel_manager.h"
 #include "wayland/dsk_surface_client.h"
 #include "ui/surface_shadow.h"
@@ -202,28 +206,25 @@ bool Bar::initialize(const BarServices& services) {
   m_services.emplace(services);
   m_widgetFactory = std::make_unique<WidgetFactory>(*m_services);
 
-  m_lastBars = m_config->config().bars;
-  m_lastWidgets = m_config->config().widgets;
+  m_lastBars = bars(m_config->config());
   m_lastShadow = m_config->config().shell.shadow;
-  m_lastClockFormats = {m_config->config().shell.timeFormat, m_config->config().shell.dateFormat};
-  m_lastUiScale = m_config->config().accessibility.uiScale;
-  m_lastDock = m_config->config().dock;
-  m_lastPlugins = m_config->config().plugins;
   m_config->addReloadCallback(
-      [this] {
-        const auto& cfg = m_config->config();
-        if (cfg.bars == m_lastBars
-            && cfg.widgets == m_lastWidgets
-            && cfg.shell.shadow == m_lastShadow
-            && std::tie(cfg.shell.timeFormat, cfg.shell.dateFormat) == std::tie(m_lastClockFormats.first, m_lastClockFormats.second)
-            && cfg.plugins == m_lastPlugins
-            && cfg.dock == m_lastDock
-            && cfg.accessibility.uiScale == m_lastUiScale) {
-          return;
-        }
-        reload();
+      [](const ConfigChangeSet& change) {
+        // The time and date format are for clocks without their own; a plugin turned on or off changes which widget
+        // types resolve.
+        return change.changed<BarSettings>()
+            || change.changed<BarWidgets>()
+            || change.changed<DockSettings>()
+            || change.changed<PluginsConfig>()
+            || change.changed<settings::PluginSettings>()
+            || change.changed([](const Config& config) {
+                 return std::tie(
+                     config.shell.shadow, config.shell.timeFormat, config.shell.dateFormat,
+                     accessibilitySettings(config).uiScale
+                 );
+               });
       },
-      "bar"
+      [this] { reload(); }, "bar"
   );
 
   return true;
@@ -248,9 +249,9 @@ void Bar::onSecondTick() {
 
 BarConfig Bar::resolveBar(const BarConfig& base, const WaylandOutput& output) const {
   const Config& config = m_config->config();
-  BarConfig resolved = ConfigService::resolveForOutput(base, output, config.accessibility.uiScale);
+  BarConfig resolved = barForOutput(base, output, accessibilitySettings(config).uiScale);
   if (shell::dock::panelHolding(config, output, m_focusBars) == base.name) {
-    dock_panel::apply(resolved, ConfigService::resolveForOutput(config.dock, output, config.accessibility.uiScale));
+    dock_panel::apply(resolved, dockForOutput(dockSettings(config), output, accessibilitySettings(config).uiScale));
   }
   if (m_focusBars.has_value() && !std::ranges::contains(*m_focusBars, base.name)) {
     resolved.enabled = false;
@@ -271,14 +272,9 @@ void Bar::reload() {
   kLog.info("reloading config");
   const auto previousBars = m_lastBars;
   const auto previousShadow = m_lastShadow;
-  const bool recreateForOrder = barSurfaceOrderRequiresRecreate(previousBars, m_config->config().bars);
-  m_lastBars = m_config->config().bars;
-  m_lastWidgets = m_config->config().widgets;
+  const bool recreateForOrder = barSurfaceOrderRequiresRecreate(previousBars, bars(m_config->config()));
+  m_lastBars = bars(m_config->config());
   m_lastShadow = m_config->config().shell.shadow;
-  m_lastClockFormats = {m_config->config().shell.timeFormat, m_config->config().shell.dateFormat};
-  m_lastUiScale = m_config->config().accessibility.uiScale;
-  m_lastDock = m_config->config().dock;
-  m_lastPlugins = m_config->config().plugins;
   m_widgetFactory = std::make_unique<WidgetFactory>(*m_services);
 
   if (recreateForOrder) {
@@ -722,7 +718,7 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
     instance->centerSpace = CenterIslandSpace{
         .edgeMargin = cfg.marginEdge,
         .height = instance->bg->height(),
-        .width = std::max(0.0F, 2.0F * (halfFree - kGap)),
+        .width = std::clamp(2.0F * (halfFree - kGap), 0.0F, kCenterIslandRestMaxWidth * centerIslandScale(cfg.scale)),
         .bottom = cfg.position == "bottom",
         .restless = restless,
         .livePlaces = !restless && hasLivePills(*instance),
@@ -772,7 +768,8 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
       .height = Tokens::spaceP32,
       .width = std::max(0.0F, static_cast<float>(it->logicalWidth) - kGap - kGap),
       .restless = true,
-      .scale = defaults.scale * (m_config != nullptr ? std::max(0.1F, m_config->config().accessibility.uiScale) : 1.0F),
+      .scale = defaults.scale
+          * (m_config != nullptr ? std::max(0.1F, accessibilitySettings(m_config->config()).uiScale) : 1.0F),
       .border = colorSpecFromRole(ColorRole::Stroke),
       .borderWidth = defaults.borderWidth,
   };
@@ -909,12 +906,9 @@ void Bar::setInstanceIpcVisible(BarInstance& instance, bool visible) {
   if (instance.slideRoot == nullptr) {
     return;
   }
-  instance.slideRoot->setOpacity(1.0F);
   if (!visible) {
     clearInstancePointerState(instance);
   }
-  const float current = instance.hideOpacity;
-  const float target = visible ? 1.0F : 0.0F;
   autoLayerMotionStarted(instance);
   const auto settled = [inst = &instance, this] {
     syncBarSlideLayerTransform(*inst);
@@ -925,17 +919,7 @@ void Bar::setInstanceIpcVisible(BarInstance& instance, bool visible) {
     }
     finishAutoLayerTransition(*inst);
   };
-  if (!slideOnCompositor(instance, visible, settled)) {
-    instance.slideAnimId = instance.animations.drive(
-        instance.slideAnimId, current, target, Style::spring(visible ? Tokens::springMove : Tokens::springClose),
-        [inst = &instance, this](float v) {
-          inst->hideOpacity = v;
-          syncBarSlideLayerTransform(*inst);
-          syncBarSurfaceChrome(*inst);
-        },
-        settled, instance.slideRoot, 0.0F, Threshold::px(static_cast<float>(instance.barConfig.thickness))
-    );
-  }
+  revealBar(instance, visible, settled);
   syncBarAutoHideInputRegion(instance);
   syncBarSurfaceChrome(instance);
   instance.surface->requestRedraw();

@@ -3,6 +3,7 @@
 #include "i18n/i18n.h"
 #include "notification/focus.h"
 #include "notification/notification_filter.h"
+#include "notification/notification_settings.h"
 #include "shell/settings/notification_apps.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_control_factory.h"
@@ -11,7 +12,7 @@
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_registry.h"
 #include "shell/settings/settings_row_pieces.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
 #include "ui/style.h"
@@ -142,7 +143,7 @@ namespace settings {
     }
 
     // What an app's rule does, in a line.
-    std::string ruleSummary(const NotificationFilterConfig& rule) {
+    std::string ruleSummary(const NotificationFilter& rule) {
       if (!rule.enabled) {
         return text("rule-off");
       }
@@ -164,13 +165,13 @@ namespace settings {
     void addApps(Flex& content, const RowPieces& page, const SettingEntry& row) {
       const float scale = page.scale();
       const auto& calls = page.factory().context();
-      const auto rules = std::make_shared<std::vector<NotificationFilterConfig>>(
+      const auto rules = std::make_shared<std::vector<NotificationFilter>>(
           std::get<NotificationFiltersSetting>(row.control).items
       );
       normalizeNotificationFilterNames(*rules);
       const auto commit = [set = calls.setOverride, path = row.path, rules, rebuild = calls.requestContentRebuild] {
         normalizeNotificationFilterNames(*rules);
-        set(path, *rules);
+        set(path, overrideRows(*rules));
         rebuild();
       };
 

@@ -1,5 +1,5 @@
+#include "app_catalog/desktop_entry.h"
 #include "launcher/app_provider.h"
-#include "system/desktop_entry.h"
 #include "tests/test_check.h"
 
 #include <algorithm>
@@ -35,7 +35,7 @@ namespace {
 } // namespace
 
 int main() {
-  const fs::path root = fs::temp_directory_path() / ("noctalia-app-typo-" + std::to_string(getpid()));
+  const fs::path root = fs::temp_directory_path() / ("andromeda-app-typo-" + std::to_string(getpid()));
   const fs::path applications = root / "data/applications";
   fs::create_directories(applications);
   writeEntry(applications, "probe-plimsoll", "Plimsoll Viewer");
@@ -46,7 +46,7 @@ int main() {
   setenv("XDG_DATA_HOME", (root / "data").c_str(), 1);
   setenv("XDG_DATA_DIRS", (root / "empty").c_str(), 1);
 
-  AppProvider provider(nullptr, nullptr);
+  AppProvider provider(nullptr, nullptr, {});
   provider.initialize();
 
   // The real apps of the machine also answer, so only the probes' places are checked.

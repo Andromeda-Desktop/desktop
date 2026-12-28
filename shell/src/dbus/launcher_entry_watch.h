@@ -1,7 +1,7 @@
 #pragma once
 
 #include "dbus/name_owner_watch.h"
-#include "shell/live_activity/launcher_entries.h"
+#include "models/launcher_entries.h"
 
 #include <functional>
 #include <map>

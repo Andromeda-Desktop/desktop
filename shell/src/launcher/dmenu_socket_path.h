@@ -2,7 +2,7 @@
 
 #include <string>
 
-namespace noctalia::launcher {
+namespace andromeda::launcher {
 
   struct DmenuSocketPathResult {
     std::string path;
@@ -12,4 +12,4 @@ namespace noctalia::launcher {
   // `client` also finds a shell that still listens on the old socket name.
   [[nodiscard]] DmenuSocketPathResult resolveDmenuSocketPath(bool client = false);
 
-} // namespace noctalia::launcher
+} // namespace andromeda::launcher

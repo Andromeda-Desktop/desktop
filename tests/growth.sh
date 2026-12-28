@@ -1,0 +1,216 @@
+#!/usr/bin/env bash
+# Usage: tests/growth.sh [--dry-run] [--serial] <shell build dir>
+# What a closed feature costs the shell as their number grows: private memory, threads, timer wake-ups and frames
+# at rest with 0, 10 and 50 test panels, then memory after opening one. The build dir lies in this repo and is
+# configured with -Dgrowth_test=true. Results and logs go to $OUT (default /var/tmp/agent/growth).
+# --serial runs one session at a time instead of two. --dry-run checks tools and paths and starts nothing.
+set -euo pipefail
+SELF=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/$(basename "${BASH_SOURCE[0]}")
+ROOT=${SELF%/tests/*}
+
+WINDOW_S=20
+REST_S=11 # past the shell's one-shot start-up work (the speaker offer runs 10 s after start)
+REST_CLOSED_S=8 # past the allocator's 1 s + 5 s decay (kJemallocConf in shell/src/main.cpp)
+# Two reads of the same shell differ by a few hundred KB of allocator slack; the test panel's own cache is 4 MB.
+NOISE_BYTES=524288
+# A closed panel is an id in a map and a factory, a few hundred bytes; over 50 of them only the noise shows.
+LIMIT_FEATURE_BYTES=$((NOISE_BYTES / 50))
+REOPENS=10
+
+# shellcheck source=tests/e2e/measure.sh
+source "$ROOT/tests/e2e/measure.sh"
+
+# Runs inside the session, beside the shell that with_noctalia started last.
+session_body() {
+  fail() { echo "FAIL: count $COUNT $KIND: $*" >&2; exit 1; }
+  check_shell
+
+  # Clean pages do not count: the shell's own code is private while no second shell maps it, 50 MB that come and go.
+  memory() { # NAME: written private bytes and proportional bytes of the shell
+    local private pss
+    read -r private pss <<< "$(awk '/^Private_Dirty:/ {p += $2} /^Pss:/ {s = $2}
+      END {printf "%.0f %.0f", p * 1024, s * 1024}' "/proc/$shell/smaps_rollup")"
+    result "${1}_private" "$private"
+    result "${1}_pss" "$pss"
+  }
+  switches() { # FILE: thread id, name and switches so far
+    local task name
+    for task in /proc/"$shell"/task/*; do
+      { read -r name < "$task/comm" &&
+        echo "${task##*/} ${name// /_} $(awk '/^voluntary_ctxt_switches/ {print $2}' "$task/status")"; } 2> /dev/null || true
+    done | sort > "$1"
+  }
+
+  msg status > "$OUT/status.json"
+  result registered "$(jq '[.panelsBuilt | keys[] | select(startswith("growth-"))] | length' "$OUT/status.json")"
+  [[ $(grep '^registered=' "$OUT/result") == "registered=$COUNT" ]] ||
+    fail "the shell has $(grep '^registered=' "$OUT/result" | cut -d= -f2) growth panels, not $COUNT: is it built with -Dgrowth_test=true?"
+  sleep "$REST_S"
+
+  sample() { # before|after
+    switches "$OUT/switches-$1"
+    [[ $1 == after ]] || return 0
+    memory rest
+    msg status > "$OUT/status.json"
+  }
+  rest_window sample
+  # Mesa's shader cache has 1 to 4 threads (name:disk$N), as many as its first burst of shaders asked for.
+  result threads "$(grep -cv ':disk\$' "$OUT/switches-after")"
+  result switches "$(join "$OUT/switches-before" "$OUT/switches-after" | awk '{s += $5 - $3} END {print s + 0}')"
+  result frames "$rest_frames"
+  result built "$(jq '[.panelsBuilt | to_entries[] | select((.key | startswith("growth-")) and .value)] | length' "$OUT/status.json")"
+  result timers "$rest_timers"
+  result ready_ms "$(sed -nE 's/.*first frame at ([0-9]+) ms after process start.*/\1/p' "$OUT/noctalia.log" | head -n 1)"
+
+  ((COUNT > 0)) || return 0
+  drawn() { (($(grep -c 'panel "growth-0" open to first frame' "$OUT/noctalia.log" || true) > $1)); }
+  opened() { [[ $(msg panel-state) == growth-0 ]]; }
+  closed() {
+    [[ $(msg panel-state) == none ]] && "$ANDROMEDA" layers --json |
+      jq -e '[.. | objects | select(.namespace? == "andromeda-panel" and .mapped == true)] | length == 0' > /dev/null
+  }
+  open_close() {
+    local before
+    before=$(grep -c 'panel "growth-0" open to first frame' "$OUT/noctalia.log" || true)
+    msg panel-open growth-0 > /dev/null
+    wait_for "count $COUNT $KIND: growth-0 did not open" opened
+    wait_for "count $COUNT $KIND: growth-0 did not draw" drawn "$before"
+    [[ -n ${1:-} ]] && memory "$1"
+    msg panel-close growth-0 > /dev/null
+    wait_for "count $COUNT $KIND: growth-0 did not close" closed
+  }
+  open_close open
+  result open_ms "$(sed -nE 's/.*panel "growth-0" open to first frame ([0-9.]+) ms.*/\1/p' "$OUT/noctalia.log" | head -n 1)"
+  sleep "$REST_CLOSED_S"
+  memory closed
+  for ((i = 0; i < REOPENS; i++)); do open_close; done
+  sleep "$REST_CLOSED_S"
+  memory reopened
+}
+
+# One fresh session: COUNT KIND NAME.
+if [[ ${1:-} == --session ]]; then
+  export COUNT=$2 KIND=$3
+  export OUT=$GROWTH_OUT/$4
+  export ANDROMEDA_GROWTH_COUNT=$COUNT ANDROMEDA_GROWTH_KIND=$KIND ANDROMEDA_IDLE_PROFILE=1
+  export ANDROMEDA_FRAME_LOG=$OUT/frames.log
+  export NOCTALIA=$GROWTH_BUILD/andromeda-shell
+  export WINDOW_S REST_S REST_CLOSED_S REOPENS
+  measure_boot
+  measure_run session_body
+  exit 0
+fi
+
+dry_run=0 jobs=2 build=
+while (($#)); do
+  case $1 in
+    --dry-run) dry_run=1 ;;
+    --serial) jobs=1 ;;
+    -*) echo "usage: tests/growth.sh [--dry-run] [--serial] <shell build dir>" >&2; exit 2 ;;
+    *) [[ -z $build ]] || { echo "one build dir only" >&2; exit 2; }; build=$1 ;;
+  esac
+  shift
+done
+[[ -n $build ]] || { echo "usage: tests/growth.sh [--dry-run] [--serial] <shell build dir>" >&2; exit 2; }
+
+missing=0
+need_build "$build"
+need "a build dir configured with -Dgrowth_test=true" \
+  jq -e '.[] | select(.name == "growth_test") | .value == true' "$build/meson-info/intro-buildoptions.json"
+((missing == 0)) || exit 1
+if ((dry_run)); then
+  echo "dry run: tools and paths are in place"
+  exit 0
+fi
+
+export GROWTH_BUILD=$build GROWTH_OUT=${OUT:-/var/tmp/agent/growth} ANDROMEDA=$compositor
+mkdir -p "$GROWTH_OUT"
+SECONDS=0
+# name count kind; zero-1..3 give the spread.
+sessions=("zero-1 0 empty" "zero-2 0 full" "zero-3 0 empty" "empty-10 10 empty" "empty-50 50 empty"
+  "full-10 10 full" "full-50 50 full")
+broken=0 running=0
+declare -A name_of=()
+reap() {
+  local pid status=0
+  wait -n -p pid || status=$?
+  running=$((running - 1))
+  ((status == 0)) && return 0
+  echo "FAIL: session ${name_of[$pid]} ended with $status:" >&2
+  tail -n 15 "$GROWTH_OUT/${name_of[$pid]}.log" >&2
+  broken=1
+}
+for session in "${sessions[@]}"; do
+  read -r name count kind <<< "$session"
+  ((running < jobs)) || reap
+  "$SELF" --session "$count" "$kind" "$name" > "$GROWTH_OUT/$name.log" 2>&1 &
+  name_of[$!]=$name
+  running=$((running + 1))
+done
+while ((running > 0)); do reap; done
+((broken == 0)) || { echo "growth: a session did not finish after ${SECONDS} s; logs in $GROWTH_OUT" >&2; exit 1; }
+
+value() { # NAME KEY
+  local v
+  v=$(sed -n "s/^$2=//p" "$GROWTH_OUT/$1/result")
+  [[ -n $v ]] || { echo "FAIL: session $1 has no $2" >&2; exit 1; }
+  echo "$v"
+}
+# KEY: sets median and spread (max - min) of the three runs of 0.
+zero() {
+  local sorted
+  sorted=$(for run in 1 2 3; do value "zero-$run" "$1"; done | sort -n)
+  median=$(sed -n 2p <<< "$sorted")
+  spread=$(($(sed -n 3p <<< "$sorted") - $(sed -n 1p <<< "$sorted")))
+  [[ $1 != *_private ]] || ((spread >= NOISE_BYTES)) || spread=$NOISE_BYTES
+  # The bar's stats repaint every 4 s when a number changed: 0 to 5 in a window, which says nothing about the panels.
+  [[ $1 != frames ]] || ((median + spread >= 5)) || spread=$((5 - median))
+}
+failed=0
+check() { # COUNT KIND WHAT VALUE LIMIT
+  if (($4 <= $5)); then
+    echo "ok   count $1 $2: $3 $4 (limit $5)"
+  else
+    echo "FAIL count $1 $2: $3 $4, limit $5"
+    failed=1
+  fi
+}
+
+printf '%-9s %11s %11s %9s %7s %7s %8s %8s\n' session private pss switches timers frames ready_ms open_ms
+for session in "${sessions[@]}"; do
+  read -r name count kind <<< "$session"
+  open_ms=-
+  ((count == 0)) || open_ms=$(value "$name" open_ms)
+  printf '%-9s %11s %11s %9s %7s %7s %8s %8s\n' "$name" "$(value "$name" rest_private)" "$(value "$name" rest_pss)" \
+    "$(value "$name" switches)" "$(value "$name" timers)" "$(value "$name" frames)" "$(value "$name" ready_ms)" "$open_ms"
+  check "$count" "$kind" "panels built at rest" "$(value "$name" built)" 0
+done
+
+for kind in empty full; do
+  for metric in timers frames; do
+    zero "$metric"
+    check 50 "$kind" "$metric in ${WINDOW_S} s" "$(value "$kind-50" "$metric")" $((median + spread))
+  done
+  zero threads
+  check 50 "$kind" "threads at rest" "$(value "$kind-50" threads)" $((median + spread))
+  # Not judged: one read of the temperature sensor counts as 1 or 17, by the core it runs on.
+  echo "info count 50 $kind: switches in ${WINDOW_S} s $(value "$kind-50" switches)"
+  zero rest_private
+  check 50 "$kind" "private bytes per closed feature" $((($(value "$kind-50" rest_private) - median) / 50)) \
+    "$LIMIT_FEATURE_BYTES"
+  for count in 10 50; do
+    name=$kind-$count
+    retained=$(($(value "$name" closed_private) - $(value "$name" rest_private)))
+    # Any first open leaves shared one-time memory behind; what `full` keeps beyond `empty` is its own.
+    if [[ $kind == full ]]; then
+      plain=$(($(value "empty-$count" closed_private) - $(value "empty-$count" rest_private)))
+      check "$count" "$kind" "private bytes kept after close, beyond an empty panel" $((retained - plain)) "$spread"
+    fi
+    echo "info count $count $kind: private bytes kept after close $retained"
+    check "$count" "$kind" "private bytes climbed over $REOPENS more opens" \
+      $(($(value "$name" reopened_private) - $(value "$name" closed_private))) "$spread"
+    echo "info count $count $kind: private bytes while open $(($(value "$name" open_private) - $(value "$name" rest_private))) above rest"
+  done
+done
+echo "growth: took ${SECONDS} s; results in $GROWTH_OUT"
+exit "$failed"

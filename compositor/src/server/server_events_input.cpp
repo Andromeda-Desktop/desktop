@@ -1,7 +1,4 @@
-#include "config/change.h"
-#include "config/config.h"
 #include "config/config_watcher.h"
-#include "config/store.h"
 #include "core/log.h"
 #include "desktop-unstable-v1-protocol.h"
 #include "input/assist_keyboard.h"
@@ -10,6 +7,7 @@
 #include "input/gestures.h"
 #include "input/hover_clicker.h"
 #include "input/input_capture.h"
+#include "input/input_settings.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
 #include "input/large_text_reader.h"
@@ -33,6 +31,7 @@
 #include "scene/quit_confirm.h"
 #include "server/allocator.h"
 #include "server/backend_manager.h"
+#include "server/session_settings.h"
 #include "server/desktop_output_manager.h"
 #include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
@@ -399,8 +398,8 @@ namespace andromeda {
         return;
       }
 
-      const Config::Input& input = config().input;
-      const Config::Input::Device* override = input.findDevice(device->name != nullptr ? device->name : "");
+      const InputSettings& input = inputSettings();
+      const InputSettings::Device* override = input.findDevice(device->name != nullptr ? device->name : "");
 
       const bool isTouchpad = libinput_device_config_tap_get_finger_count(libinputDevice) > 0;
       const bool enabled =
@@ -901,7 +900,7 @@ namespace andromeda {
     if (!seatHasKeyboard && keyboard->wlr()->keymap != nullptr) {
       m_seat->setKeyboard(keyboard->wlr());
     }
-    m_keyboardLeds->add(keyboard->wlr(), keyboard->virtualDevice(), config().input.keyboard.numlockToggle);
+    m_keyboardLeds->add(keyboard->wlr(), keyboard->virtualDevice(), inputSettings().keyboard.numlockToggle);
     if (m_inputCapture != nullptr && !keyboard->virtualDevice()) {
       m_inputCapture->addKeyboard(keyboard->wlr());
     }
@@ -1114,15 +1113,15 @@ namespace andromeda {
     scheduleLidHoldReconcile();
     if (*transition == LidState::Closed) {
       kLog.info("lid closed");
-      if (!config().events.lidClose.empty()) {
-        spawn(config().events.lidClose.c_str(), "events.lid_close");
+      if (!eventSettings().lidClose.empty()) {
+        spawn(eventSettings().lidClose.c_str(), "events.lid_close");
       }
     } else {
       kLog.info("lid opened");
       // Opening the lid is the user coming back: it wakes the screens like a key press.
       notifyInputActivity();
-      if (!config().events.lidOpen.empty()) {
-        spawn(config().events.lidOpen.c_str(), "events.lid_open");
+      if (!eventSettings().lidOpen.empty()) {
+        spawn(eventSettings().lidOpen.c_str(), "events.lid_open");
       }
     }
   }
@@ -1218,7 +1217,7 @@ namespace andromeda {
     if (libinputDevice == nullptr) {
       return;
     }
-    const Config::Input::Tablet& cfg = config().input.tablet;
+    const InputSettings::Tablet& cfg = inputSettings().tablet;
     if ((libinput_device_config_send_events_get_modes(libinputDevice) & LIBINPUT_CONFIG_SEND_EVENTS_DISABLED) != 0) {
       libinput_device_config_send_events_set_mode(
           libinputDevice, cfg.enabled ? LIBINPUT_CONFIG_SEND_EVENTS_ENABLED : LIBINPUT_CONFIG_SEND_EVENTS_DISABLED
@@ -1255,7 +1254,7 @@ namespace andromeda {
   bool Server::pointerSwitchedOn(wlr_input_device* pointer) const {
 #ifdef ANDROMEDA_TEST_IPC
     if (m_touchpadForTest != nullptr && pointer == &m_touchpadForTest->base) {
-      return config().input.touchpad.enabled;
+      return inputSettings().touchpad.enabled;
     }
 #endif
     // The device's own state rather than the settings: one that cannot be switched off still works.
@@ -1266,7 +1265,7 @@ namespace andromeda {
 
   bool Server::touchOn() const {
     // A folded 2-in-1 has its keyboard and touchpad behind the screen, where libinput silences them.
-    return config().input.touch.enabled || m_tabletUse || std::ranges::none_of(m_pointers, [this](const auto& pointer) {
+    return inputSettings().touch.enabled || m_tabletUse || std::ranges::none_of(m_pointers, [this](const auto& pointer) {
       return pointerSwitchedOn(pointer->device) && !touchscreensOwn(pointer->device);
     });
   }
@@ -1330,7 +1329,7 @@ namespace andromeda {
     if (libinputDevice == nullptr) {
       return;
     }
-    const bool enabled = config().input.tablet.enabled;
+    const bool enabled = inputSettings().tablet.enabled;
     if ((libinput_device_config_send_events_get_modes(libinputDevice) & LIBINPUT_CONFIG_SEND_EVENTS_DISABLED) != 0) {
       libinput_device_config_send_events_set_mode(
           libinputDevice, enabled ? LIBINPUT_CONFIG_SEND_EVENTS_ENABLED : LIBINPUT_CONFIG_SEND_EVENTS_DISABLED
@@ -1363,7 +1362,7 @@ namespace andromeda {
   }
 
   void Server::remapTablets() {
-    const Config::Input::Tablet& cfg = config().input.tablet;
+    const InputSettings::Tablet& cfg = inputSettings().tablet;
     for (const auto& tablet : m_tabletDevices) {
       wlr_box region{};
       wlr_output* output = nullptr;
@@ -1399,7 +1398,7 @@ namespace andromeda {
   }
 
   void Server::remapTouches() {
-    const Config::Input::Touch& cfg = config().input.touch;
+    const InputSettings::Touch& cfg = inputSettings().touch;
     for (const auto& touch : m_touchDevices) {
       // wlroots leaves output_name unset for libinput devices; fall back to libinput's WL_OUTPUT udev property.
       const char* reported = wlr_touch_from_input_device(touch->device)->output_name;
@@ -1590,7 +1589,7 @@ namespace andromeda {
         && surface != nullptr
         && wlr_xwayland_surface_try_from_wlr_surface(surface) == nullptr;
 
-    if (config().input.keyboard.trackLayout == TrackLayout::Window) {
+    if (inputSettings().keyboard.trackLayout == TrackLayout::Window) {
       if (const auto state = keyboardLayoutState();
           state.has_value() && state->currentIndex < state->names.size() && !state->names.empty()) {
         const std::string_view current = state->names[state->currentIndex];
@@ -1687,7 +1686,7 @@ namespace andromeda {
     wlr_seat* seat = m_seat->wlr();
     // Remember what the outgoing surface was using, but leave the active layout
     // alone because no incoming surface has a layout to restore.
-    if (config().input.keyboard.trackLayout == TrackLayout::Window) {
+    if (inputSettings().keyboard.trackLayout == TrackLayout::Window) {
       if (const auto state = keyboardLayoutState(); state.has_value() && state->currentIndex < state->names.size()) {
         m_surfaceLayouts.remember(seat->keyboard_state.focused_surface, state->names[state->currentIndex]);
       }
@@ -1734,6 +1733,7 @@ namespace andromeda {
     const auto source = reinterpret_cast<uintptr_t>(keyboard);
     const bool seatKeyboardRemoved = m_seat->keyboard() == keyboard->wlr();
     const bool sourceRemoved = m_keyboardLayoutSource == keyboard;
+    const bool layoutKeyboardRemoved = !keyboard->virtualDevice();
     if (m_keyboardInputSource == keyboard) {
       m_keyboardInputSource = nullptr;
     }
@@ -1765,6 +1765,9 @@ namespace andromeda {
           break;
         }
       }
+    }
+    // A fallback keyboard can provide the layout even when the canonical source is unusable.
+    if (sourceRemoved || layoutKeyboardRemoved) {
       notifyKeyboardLayoutIpc();
     }
     updateSeatCapabilities();

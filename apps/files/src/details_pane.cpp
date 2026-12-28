@@ -16,6 +16,7 @@
 #include "tags.h"
 #include "file_kind.h"
 #include "text_card.h"
+#include "time/time_format.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"

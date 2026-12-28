@@ -7,6 +7,7 @@
 #include "capture/markup_client.h"
 #include "capture/page_capture.h"
 #include "capture/screen_text.h"
+#include "capture/screenshot_settings.h"
 #include "capture/still_port.h"
 #include "config/config_types.h"
 
@@ -69,9 +70,15 @@ public:
     bool operator==(const OutputOptions&) const = default;
   };
 
+  // The shell's render context at this moment, or null.
+  using RenderContextSource = std::function<RenderContext*()>;
+  // Opens Settings at the row of this config key.
+  using OpenSettingsEntry = std::function<void(const std::string& key)>;
+
   ScreenshotService(
       ShellWaylandConnection& wayland, CompositorPlatform& platform, ConfigService& configService,
-      NotificationManager& notifications, ClipboardService* clipboard = nullptr
+      NotificationManager& notifications, RenderContextSource renderContext, OpenSettingsEntry openSettingsEntry,
+      ClipboardService* clipboard = nullptr
   );
   ~ScreenshotService();
 
@@ -229,6 +236,8 @@ private:
   CompositorPlatform& m_platform;
   NotificationManager& m_notifications;
   ConfigService& m_configService;
+  RenderContextSource m_renderContextSource;
+  OpenSettingsEntry m_openSettingsEntry;
   ClipboardService* m_clipboard = nullptr;
   // Before the overlay that shows what it finds. Null when no text can be read.
   std::unique_ptr<capture::ScreenText> m_text;

@@ -118,7 +118,7 @@ namespace settings {
     std::function<void(std::vector<std::string> laneListPath, std::string groupId)> openCapsuleGroupEditor;
 
     std::function<void(std::size_t, Label*)> registerSessionActionSummaryLabel;
-    std::function<void(std::shared_ptr<std::vector<SessionPanelActionConfig>>)> bindSessionActionsEditState;
+    std::function<void(std::shared_ptr<std::vector<SessionAction>>)> bindSessionActionsEditState;
 
     std::function<void()> closeHostedEditor;
     std::function<void(std::string, std::string, std::string, std::function<void()>)> confirmDelete;
@@ -135,10 +135,10 @@ namespace settings {
   // The power menu's actions: drag to order, press a name for its settings, switch it off; then the row that adds one.
   void addSessionActionRows(Flex& card, SettingsControlFactory& factory, const SettingEntry& entry);
   void buildSessionActionEntryDetailContent(
-      Flex& parent, SettingsContentContext& ctx, SessionPanelActionConfig& row, const std::function<void()>& persist
+      Flex& parent, SettingsContentContext& ctx, SessionAction& row, const std::function<void()>& persist
   );
   void buildNotificationFilterEntryDetailContent(
-      Flex& parent, SettingsContentContext& ctx, NotificationFilterConfig& row, const std::function<void()>& persist
+      Flex& parent, SettingsContentContext& ctx, NotificationFilter& row, const std::function<void()>& persist
   );
 
 } // namespace settings

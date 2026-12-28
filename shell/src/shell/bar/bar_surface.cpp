@@ -15,9 +15,9 @@
 #include "ipc/ipc_service.h"
 #include "render/render_context.h"
 #include "render/scene/input_area.h"
-#include "shell/bar/bar_corner_shape.h"
+#include "bar/bar_corner_shape.h"
 #include "shell/bar/bar_fixed_start.h"
-#include "shell/bar/bar_reserved_zone.h"
+#include "bar/bar_reserved_zone.h"
 #include "shell/chrome_edges.h"
 #include "shell/bar/widget.h"
 #include "shell/bar/widget_gesture_defaults.h"
@@ -623,6 +623,10 @@ namespace {
     return nullptr;
   }
 
+  // Placement: a widget changed its size and keeps its laid-out content, so the bar puts its widgets in their places
+  // and lays out only those whose room changed.
+  enum class BarPass : std::uint8_t { Layout, Placement };
+
   // Which side of the clock has no pill at all, because the user turned it off: -1 before it, 1 after it, 0 neither or
   // both. A pill with nothing to say still counts: its room stays, so the clock does not move during the day.
   int sideTurnedOff(const BarInstance& instance, const Node* clock) {
@@ -640,7 +644,8 @@ namespace {
 
   // The dock's pill may grow up to the islands in the middle, whose room it leaves whole whether they speak or not; the
   // apps past that wait behind its "+N".
-  void fitDockPill(BarInstance& instance, Renderer& renderer, float barAreaW, float barAreaH, float padding) {
+  template <typename LayoutForRoom>
+  void fitDockPill(BarInstance& instance, float barAreaW, float padding, const LayoutForRoom& layoutForRoom) {
     const auto dockIn = [](const std::unique_ptr<Widget>& widget) {
       auto* apps = dynamic_cast<TaskbarWidget*>(widget.get());
       return apps != nullptr && apps->isDock() ? apps : nullptr;
@@ -677,12 +682,12 @@ namespace {
     const float middle = std::max(Tokens::componentIslandCenterRestWidth * scale, center);
     const float room = (barAreaW - middle) * 0.5F - Tokens::componentIslandGap * scale - padding
         - extent(instance.startWidgets, dock);
-    dock->setStripRoom(std::max(1.0F, room - dock->endRoom()));
-    dock->layout(renderer, barAreaW, barAreaH);
+    layoutForRoom(*dock, dock->setStripRoom(std::max(1.0F, room - dock->endRoom())));
   }
 
   void layoutBarSections(
-      BarInstance& instance, Renderer& renderer, float barAreaW, float barAreaH, float padding, bool isVertical
+      BarInstance& instance, Renderer& renderer, float barAreaW, float barAreaH, float padding, bool isVertical,
+      BarPass pass
   ) {
     const float slotCross = isVertical ? barAreaW : barAreaH;
 
@@ -707,9 +712,18 @@ namespace {
         }
       }
     };
-    layoutWidgets(instance.startWidgets);
-    layoutWidgets(instance.centerWidgets);
-    layoutWidgets(instance.endWidgets);
+    bool contentLaidOut = pass == BarPass::Layout;
+    if (contentLaidOut) {
+      layoutWidgets(instance.startWidgets);
+      layoutWidgets(instance.centerWidgets);
+      layoutWidgets(instance.endWidgets);
+    }
+    const auto layoutForRoom = [&](Widget& widget, bool roomChanged) {
+      if (pass == BarPass::Layout || roomChanged) {
+        widget.layout(renderer, barAreaW, barAreaH);
+        contentLaidOut = true;
+      }
+    };
 
     if (!isVertical) {
       const auto sectionWidth = [padding](const std::vector<std::unique_ptr<Widget>>& widgets, const Widget* skip,
@@ -742,9 +756,11 @@ namespace {
         for (const auto& item : instance.centerWidgets) {
           if (auto* search = dynamic_cast<LauncherWidget*>(item.get()); search && item->configName() == "search_pill") {
             const float full = room() + search->width() - search->searchWidth();
-            search->compactSearch(startFixed ? bar_fixed_start::compactSearch(barAreaW, instance.barConfig.scale)
-                                             : taskbar->minMenuRoom() > 0.0F && full < taskbar->minMenuRoom());
-            search->layout(renderer, barAreaW, barAreaH);
+            layoutForRoom(
+                *search,
+                search->compactSearch(startFixed ? bar_fixed_start::compactSearch(barAreaW, instance.barConfig.scale)
+                                                 : taskbar->minMenuRoom() > 0.0F && full < taskbar->minMenuRoom())
+            );
           }
         }
         if (startFixed) {
@@ -759,20 +775,17 @@ namespace {
           const bool stats = numbersToo && fixed.places >= static_cast<int>(instance.startWidgets.size());
           for (auto& item : instance.startWidgets) {
             if (auto* live = dynamic_cast<LivePlacesWidget*>(item.get()); live != nullptr) {
-              live->setPlaces(fixed.dot ? 1 : fixed.places - (stats ? 1 : 0), fixed.dot);
-              live->layout(renderer, barAreaW, barAreaH);
+              layoutForRoom(*live, live->setPlaces(fixed.dot ? 1 : fixed.places - (stats ? 1 : 0), fixed.dot));
             } else if (auto* numbers = dynamic_cast<StatsWidget*>(item.get()); numbers != nullptr) {
-              numbers->takePlace(stats);
-              numbers->layout(renderer, barAreaW, barAreaH);
+              layoutForRoom(*numbers, numbers->takePlace(stats));
             }
           }
-          taskbar->setStripRoom(std::max(1.0F, barAreaW - instance.fixedStart - heads - gap
-                                                   - barMainPaddingEnd(instance.barConfig)
-                                                   - sectionWidth(instance.endWidgets, nullptr, gap)));
-        } else {
-          taskbar->setStripRoom(std::max(1.0F, room()));
         }
-        taskbar->layout(renderer, barAreaW, barAreaH);
+        const float stripRoom = startFixed
+            ? barAreaW - instance.fixedStart - sectionWidth(instance.centerWidgets, taskbar, gap) - gap
+                - barMainPaddingEnd(instance.barConfig) - sectionWidth(instance.endWidgets, nullptr, gap)
+            : room();
+        layoutForRoom(*taskbar, taskbar->setStripRoom(std::max(1.0F, stripRoom)));
       }
       // App menus in the start section fill the bar up to the center section, or up to the end section when the
       // center is empty.
@@ -790,13 +803,13 @@ namespace {
             const float gap = static_cast<float>(instance.barConfig.widgetSpacing);
             const float available = barAreaW - 2.0F * padding - sectionWidth(instance.endWidgets, nullptr, gap)
                 - sectionWidth(instance.startWidgets, title, gap);
-            title->setWidthLimit(menu->root()->visible() ? std::max(1.0F, available) : 0.0F);
-            title->layout(renderer, barAreaW, barAreaH);
+            layoutForRoom(*title, title->setWidthLimit(menu->root()->visible() ? std::max(1.0F, available) : 0.0F));
           }
           continue;
         }
-        menu->setMenuSpace(std::max(1.0F, edge - sectionWidth(instance.startWidgets, menu) - 2.0F * padding));
-        menu->layout(renderer, barAreaW, barAreaH);
+        layoutForRoom(
+            *menu, menu->setMenuSpace(std::max(1.0F, edge - sectionWidth(instance.startWidgets, menu) - 2.0F * padding))
+        );
       }
     }
 
@@ -829,7 +842,7 @@ namespace {
     collapseEdgeSpacers(instance.endWidgets);
     resolveIslandBreaks(instance, renderer, barAreaW, barAreaH);
     if (!isVertical) {
-      fitDockPill(instance, renderer, barAreaW, barAreaH, padding);
+      fitDockPill(instance, barAreaW, padding, layoutForRoom);
     }
 
     auto finalizeCapsules = [isVertical, capsuleCross, widgetHoverPadding = Style::barCapsuleInsetSymbol,
@@ -1111,10 +1124,21 @@ namespace {
       );
     }
 
-    applyBarWidgetHitTargets(instance.startSection, instance.startSlot, isVertical);
-    applyBarWidgetHitTargets(instance.startSection, instance.startSlot, isVertical);
-    applyBarWidgetHitTargets(instance.centerSection, instance.centerSlot, isVertical);
-    applyBarWidgetHitTargets(instance.endSection, instance.endSlot, isVertical);
+    // Along the bar the gaps between the widgets set their hit targets; inside a widget only its layout moves them.
+    const auto applyHitTargets = [&](Node* section, const Node* slot, const auto& widgets) {
+      if (contentLaidOut) {
+        applyBarWidgetHitTargets(section, slot, isVertical);
+        return;
+      }
+      for (const auto& widget : widgets) {
+        for (Node* node : {widget->layoutBoundsNode(), widget->outerNode(), widget->root()}) {
+          applyBarNodeHitTarget(node, slot, isVertical);
+        }
+      }
+    };
+    applyHitTargets(instance.startSection, instance.startSlot, instance.startWidgets);
+    applyHitTargets(instance.centerSection, instance.centerSlot, instance.centerWidgets);
+    applyHitTargets(instance.endSection, instance.endSlot, instance.endWidgets);
     extendCapsuleHitTargets(instance.startCapsuleRuns, isVertical, Style::barCapsuleInsetSymbol);
     extendCapsuleHitTargets(instance.centerCapsuleRuns, isVertical, Style::barCapsuleInsetSymbol);
     extendCapsuleHitTargets(instance.endCapsuleRuns, isVertical, Style::barCapsuleInsetSymbol);
@@ -1262,6 +1286,11 @@ namespace {
       }
     }
     layoutBarIslands(instance, isVertical);
+    for (const auto* widgets : {&instance.startWidgets, &instance.centerWidgets, &instance.endWidgets}) {
+      for (const auto& widget : *widgets) {
+        widget->placed();
+      }
+    }
   }
 
 
@@ -1502,7 +1531,7 @@ void Bar::buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t h
 
   applyBarShadowStyle(instance, shadowConfig, w, h);
 
-  layoutBarSections(instance, renderer, barAreaW, barAreaH, padding, isVertical);
+  layoutBarSections(instance, renderer, barAreaW, barAreaH, padding, isVertical, BarPass::Layout);
   notifyCenterIslandSpace(instance);
 
   float contentLeft = barAreaX;
@@ -1566,14 +1595,13 @@ void Bar::updateWidgets(BarInstance& instance) {
         continue;
       }
       widget->update(renderer);
-      widget->layout(renderer, barAreaW, barAreaH);
     }
   };
 
   updateSection(instance.startWidgets);
   updateSection(instance.centerWidgets);
   updateSection(instance.endWidgets);
-  layoutBarSections(instance, renderer, barAreaW, barAreaH, padding, isVertical);
+  layoutBarSections(instance, renderer, barAreaW, barAreaH, padding, isVertical, BarPass::Layout);
   notifyCenterIslandSpace(instance);
   applyBarCompositorBlur(instance);
   syncSheetTracker(instance);
@@ -1590,10 +1618,10 @@ void Bar::prepareFrame(BarInstance& instance, bool needsUpdate, bool needsLayout
   if (needsUpdate) {
     UiPhaseScope updatePhase(UiPhase::Update);
     updateWidgets(instance);
-    return;
-  }
-
-  if (!needsLayout) {
+    if (instance.widgetsNew) {
+      syncFocusRows(instance);
+      instance.widgetsNew = false;
+    }
     return;
   }
 
@@ -1609,20 +1637,15 @@ void Bar::prepareFrame(BarInstance& instance, bool needsUpdate, bool needsLayout
 
   {
     UiPhaseScope layoutPhase(UiPhase::Layout);
-    for (auto& widget : instance.startWidgets) {
-      widget->layout(renderer, barAreaW, barAreaH);
-    }
-    for (auto& widget : instance.centerWidgets) {
-      widget->layout(renderer, barAreaW, barAreaH);
-    }
-    for (auto& widget : instance.endWidgets) {
-      widget->layout(renderer, barAreaW, barAreaH);
-    }
-    layoutBarSections(instance, renderer, barAreaW, barAreaH, padding, isVertical);
+    layoutBarSections(
+        instance, renderer, barAreaW, barAreaH, padding, isVertical, needsLayout ? BarPass::Layout : BarPass::Placement
+    );
     notifyCenterIslandSpace(instance);
   }
   applyBarCompositorBlur(instance);
   syncSheetTracker(instance);
-  syncFocusRows(instance);
+  if (needsLayout) {
+    syncFocusRows(instance);
+  }
 }
 

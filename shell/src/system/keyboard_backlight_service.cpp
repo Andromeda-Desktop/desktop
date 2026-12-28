@@ -1,11 +1,11 @@
 #include "system/keyboard_backlight_service.h"
 #include "protocols/bus_names.h"
 
+#include "core/clamp.h"
 #include "core/log.h"
 #include "dbus/system_bus.h"
 #include "ipc/ipc_arg_parse.h"
 #include "ipc/ipc_service.h"
-#include "util/clamp.h"
 #include "util/string_utils.h"
 
 #include <algorithm>

@@ -4,15 +4,16 @@
 #include "core/timer_manager.h"
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
-class LauncherPanel;
-class PanelManager;
+class LauncherProvider;
 
-// Dedicated Unix socket implementing the `noctalia dmenu` stdin/stdout contract.
+// Dedicated Unix socket implementing the `andromeda-shell dmenu` stdin/stdout contract.
 // The main IPC service is synchronous and line-capped, so it cannot carry large
 // candidate lists or defer a reply until the user picks. This socket accepts one
 // connection per invocation, reads a prompt header line + candidate bytes until EOF,
@@ -27,8 +28,16 @@ public:
   // (dmenu stays unavailable; the shell is otherwise unaffected).
   bool start();
 
-  void setLauncherPanel(LauncherPanel* panel);
-  void setPanelManager(PanelManager* panelManager);
+  struct LauncherHooks {
+    std::function<void(std::unique_ptr<LauncherProvider>)> addProvider;
+    std::function<void(std::string_view providerId, std::string_view placeholder)> setScopedProvider;
+    std::function<void(std::string_view prefix)> clearProvidersWithIdPrefix;
+    std::function<bool()> isOpen;
+    std::function<void()> open;
+  };
+
+  // A session that ends before every hook is set is closed without an answer.
+  void setLauncher(LauncherHooks hooks);
 
 protected:
   void doAddPollFds(std::vector<pollfd>& fds) override;
@@ -60,8 +69,7 @@ private:
 
   int m_listenFd = -1;
   std::string m_socketPath;
-  LauncherPanel* m_launcherPanel = nullptr;
-  PanelManager* m_panelManager = nullptr;
+  LauncherHooks m_launcher;
   std::size_t m_nextToken = 1;
   std::vector<std::unique_ptr<Session>> m_sessions;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);

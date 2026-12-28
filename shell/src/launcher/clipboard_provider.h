@@ -1,8 +1,11 @@
 #pragma once
 
+#include "clipboard/clipboard_service.h"
 #include "core/timer_manager.h"
 #include "dbus/file_manager1.h"
 #include "launcher/launcher_provider.h"
+#include "launcher/provider_roles.h"
+#include "util/bounded_cache.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -12,13 +15,13 @@
 #include <unordered_map>
 #include <vector>
 
-class ClipboardService;
 class SessionBus;
 
 // Clipboard history as a launcher mode (DESIGN.md "Launcher media modes"): newest first, pinned on top.
-class ClipboardProvider : public LauncherProvider {
+class ClipboardProvider : public LauncherProvider, public LauncherClipboardRole {
 public:
-  ClipboardProvider(ClipboardService* clipboard, SessionBus* bus) : m_clipboard(clipboard), m_fileManager(bus) {}
+  ClipboardProvider(ClipboardService* clipboard, SessionBus* bus, ActivationTokenRequest activationToken)
+      : m_clipboard(clipboard), m_fileManager(bus), m_activationToken(std::move(activationToken)) {}
 
   [[nodiscard]] std::string_view defaultPrefix() const override { return "clip"; }
   [[nodiscard]] std::string_view id() const override { return "Clipboard"; }
@@ -27,6 +30,8 @@ public:
   [[nodiscard]] bool supportsAutoPaste() const override { return true; }
 
   [[nodiscard]] std::vector<LauncherResult> query(std::string_view text) const override;
+  void onLauncherOpened() override;
+  void reset() override;
   void setResultsChangedCallback(std::function<void()> callback) override { m_onResultsChanged = std::move(callback); }
 
   // An unloaded payload decrypts first: activate returns false and the done callback closes the launcher.
@@ -45,17 +50,13 @@ public:
   // A copied-files entry: copies its paths as text, one per line; shows the first one in its folder.
   void copyPaths(const LauncherResult& result);
   void reveal(const LauncherResult& result);
-  // The stored text preview of a text entry (the row title is only its first line).
-  [[nodiscard]] std::string text(const LauncherResult& result) const;
-  // Runs `use` with the whole text of a text entry, once its payload is read.
-  void withText(const LauncherResult& result, std::function<void(const std::string&)> use);
-  // Loads the result's image data URI next (front of the queue); the results refresh when it lands.
-  void requestThumbnail(const LauncherResult& result);
+  [[nodiscard]] std::string text(const LauncherResult& result) const override;
+  void withText(const LauncherResult& result, std::function<void(const std::string&)> use) override;
+  void requestThumbnail(const LauncherResult& result) override;
   // Loads the thumbnails of the newest image entries in the background, so the next open lists them in its first
   // frame. Call it when the history changes.
   void warmThumbnails() const;
-  // Payload size in bytes, for the preview details.
-  [[nodiscard]] std::size_t byteSize(const LauncherResult& result) const;
+  [[nodiscard]] std::size_t byteSize(const LauncherResult& result) const override;
 
 private:
   [[nodiscard]] std::size_t indexOf(const LauncherResult& result) const;
@@ -66,12 +67,18 @@ private:
   void withFilePaths(const LauncherResult& result, std::function<bool(const std::vector<std::filesystem::path>&)> use);
 
   ClipboardService* m_clipboard = nullptr;
+  // Engaged while the launcher is open.
+  ClipboardService::PayloadHold m_payloadHold;
   FileManager1 m_fileManager;
+  ActivationTokenRequest m_activationToken;
   std::function<void()> m_onResultsChanged;
   std::function<void(std::string, bool)> m_onActivationDone;
-  // Row thumbnails as data URIs (the texture cache decodes them off the main thread), by storage id. They load one
-  // per timer tick when the history changes: a payload read decrypts it from disk.
-  mutable std::unordered_map<std::string, std::string> m_thumbs;
+  // Row thumbnails as data URIs (the texture cache decodes them off the main thread), by storage id; empty while one
+  // loads. They load one per timer tick when the history changes: a payload read decrypts it from disk.
+  // The history's byte budget bounds it: the cap is above that budget as base64, so a listed row never leaves.
+  mutable BoundedCache<std::string, std::string> m_thumbs{
+      "launcher.clip-thumbs", {.bytes = 384 * 1024 * 1024}, [](const std::string& uri) { return uri.size(); }
+  };
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
   mutable std::vector<std::string> m_pendingThumbs;
   mutable Timer m_thumbTimer;

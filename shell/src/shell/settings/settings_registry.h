@@ -1,6 +1,11 @@
 #pragma once
 
+#include "bar/bar_settings.h"
 #include "config/config_types.h"
+#include "dock/dock_settings.h"
+#include "idle/idle_settings.h"
+#include "notification/notification_settings.h"
+#include "session/session_settings.h"
 #include "ui/controls/button.h"
 #include "ui/controls/color_swatch_preview.h"
 #include "ui/palette.h"
@@ -254,11 +259,11 @@ namespace settings {
   };
 
   struct SessionPanelActionsSetting {
-    std::vector<SessionPanelActionConfig> items;
+    std::vector<SessionAction> items;
   };
 
   struct NotificationFiltersSetting {
-    std::vector<NotificationFilterConfig> items;
+    std::vector<NotificationFilter> items;
   };
 
   struct MultiSelectSetting {
@@ -382,7 +387,7 @@ namespace settings {
     std::string shellAvatarPath;
     std::vector<std::string> keyboardLayoutNames;
     // The idle rules as they read without the Settings changes; none while Settings changed none.
-    std::optional<std::vector<IdleBehaviorConfig>> idleBaseline;
+    std::optional<std::vector<IdleBehavior>> idleBaseline;
     std::string wallpaperAccent;// "#rrggbb" picked from the wallpaper; empty before the pick
     std::string themeAccent;     // "#rrggbb" of the desktop theme in the shown scheme; empty when unknown
     std::string customAccent;    // "#rrggbb" of theme-overrides.toml in the shown scheme; empty when unset
@@ -391,7 +396,8 @@ namespace settings {
 
   [[nodiscard]] const BarConfig* findBar(const Config& cfg, std::string_view name);
   [[nodiscard]] const BarMonitorOverride* findMonitorOverride(const BarConfig& bar, std::string_view match);
-  [[nodiscard]] const DockMonitorOverride* findDockMonitorOverride(const DockConfig& dock, std::string_view tableName);
+  [[nodiscard]] const DockMonitorOverride*
+  findDockMonitorOverride(const DockSettings& dock, std::string_view tableName);
   [[nodiscard]] std::vector<std::string> barNames(const Config& cfg);
   [[nodiscard]] std::vector<SettingEntry> buildSettingsRegistry(
       const Config& cfg, const BarConfig* selectedBar, const BarMonitorOverride* selectedMonitorOverride = nullptr,
@@ -413,13 +419,6 @@ namespace settings {
   [[nodiscard]] std::string settingsSectionLabelKey(SettingsSection section);
   [[nodiscard]] std::string_view sectionGlyph(SettingsSection section);
   [[nodiscard]] std::optional<SettingsSection> settingsSectionFromId(std::string_view id);
-  // Entries for compositor settings carry {"andromeda", <config key parts>...}; they commit through the compositor's
-  // settings manager instead of overrides.toml. Returns the dotted compositor key, or nothing for a shell path.
-  [[nodiscard]] std::optional<std::string> compositorSettingKey(const std::vector<std::string>& path);
-  // The entry path of a dotted compositor key: {"andromeda", <key parts>...}.
-  [[nodiscard]] std::vector<std::string> compositorSettingPath(std::string_view key);
-  // A shell override value as the compositor settings manager takes it.
-  [[nodiscard]] std::string compositorSettingText(const ConfigOverrideValue& value);
   // Maps ids of merged sections (templates, osd, andromeda) to the page that now holds them.
   [[nodiscard]] std::string canonicalSettingsSectionId(std::string_view id);
   [[nodiscard]] SettingsCategory settingsSectionCategory(SettingsSection section);

@@ -1,2 +1,9 @@
 # core-check allowlist: rule path count. Counts only fall; tools/core-check.py --update after a fix.
+cache-map apps/editor/src/editorconfig.cpp 1
+cache-map libdesk-markup/src/markup/annotation_raster.cpp 1
+cache-map andromeda-services/src/dbus/tray/tray_service.h 1
+cache-map andromeda-term/src/kitty_images.h 1
+cache-map shell/src/scripting/luau_host.h 1
+cache-map shell/src/shell/lockscreen/lock_screen.h 1
+cache-map shell/src/shell/switcher/window_switcher.cpp 1
 log-names shell/src/scripting/script_runtime.cpp 1

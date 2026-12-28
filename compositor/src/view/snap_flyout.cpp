@@ -1,9 +1,12 @@
 #include "view/snap_flyout.h"
 
-#include "config/config.h"
+#include "core/animation.h"
+#include "core/animation_loop.h"
+#include "core/color.h"
 #include "design_tokens.h"
 #include "output/output.h"
-#include "scene/color.h"
+#include "scene/animation_settings.h"
+#include "scene/appearance_settings.h"
 #include "scene/glass_panel.h"
 #include "server/server.h"
 #include "view/view.h"
@@ -34,7 +37,7 @@ namespace andromeda {
 
   SnapFlyout::SnapFlyout(Server& server, wlr_scene_tree* parent)
       : m_server(server), m_tree(wlr_scene_tree_create(parent)) {
-    m_server.registerAnimatable(this);
+    m_server.animationLoop().add(*this);
     if (m_tree == nullptr) {
       return;
     }
@@ -49,7 +52,7 @@ namespace andromeda {
   }
 
   // The scene owns the tree and frees it with the rest of the chrome at teardown.
-  SnapFlyout::~SnapFlyout() { m_server.unregisterAnimatable(this); }
+  SnapFlyout::~SnapFlyout() { m_server.animationLoop().remove(*this); }
 
   void SnapFlyout::open(View& view, int x, int y, const wlr_box& bounds, bool keyboard) {
     if (m_tree == nullptr) {
@@ -135,7 +138,7 @@ namespace andromeda {
       return;
     }
     const auto& scheme = m_panel->ink() == glass::Ink::Black ? Tokens::schemeLight : Tokens::schemeDark;
-    const bool springs = animate && config().animation.enabled;
+    const bool springs = animate && animationSettings().enabled;
     size_t index = 0;
     for (const Mini& mini : m_minis) {
       for (const auto& entry : mini.zones) {
@@ -200,7 +203,7 @@ namespace andromeda {
 
   void SnapFlyout::draw() {
     const float opacity = m_grow.opacity();
-    const double ui = config().appearance.uiScale;
+    const double ui = appearanceSettings().uiScale;
     if (m_panel != nullptr) {
       m_panel->place(m_grow.apply(m_box), scaledRadius(Tokens::componentSnapFlyoutRadius, ui), opacity);
     }

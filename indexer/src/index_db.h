@@ -70,7 +70,8 @@ namespace andromeda::index {
     [[nodiscard]] bool damaged() const { return m_damaged; }
 
     void begin();
-    // Keeps all writes since begin(), or none of them (false) when one failed.
+    // Keeps all writes since begin(), or none of them (false) when one failed (a full disk, another connection that
+    // held the file too long); the index is then as it was before begin().
     bool commit();
     // commit() will return false.
     [[nodiscard]] bool failed() const { return m_failed; }
@@ -90,6 +91,11 @@ namespace andromeda::index {
     void setType(std::int64_t id, EntryType type);
     [[nodiscard]] std::vector<FileRow> newestFiles(std::string_view folder, int limit) const;
     [[nodiscard]] std::vector<Child> children(std::int64_t parent) const;
+    // At most `limit` files of a folder by name, from the one behind `after`.
+    [[nodiscard]] std::vector<Child> files(std::int64_t folder, std::string_view after, int limit) const;
+    [[nodiscard]] std::optional<Child> entry(std::int64_t id) const;
+    // Absolute path of an entry; empty when it is gone.
+    [[nodiscard]] std::string pathOf(std::int64_t id) const;
     // Every indexed folder with its absolute path, roots first.
     [[nodiscard]] std::vector<Folder> folders() const;
     // Removes an entry and everything below it.
@@ -132,6 +138,11 @@ namespace andromeda::index {
     bool completeContentTasks(int ids = kListedAtOnce);
     // True while the file is one of contentTasks() with this mtime.
     [[nodiscard]] bool needsContent(std::int64_t id, std::int64_t mtime) const;
+    // The task for one file, if it is one of contentTasks().
+    [[nodiscard]] std::optional<ContentTask> contentTask(std::int64_t id) const;
+    // Makes a file one of contentTasks() again although its time is the one its text was read at. Until then its text
+    // does not match.
+    void readAgain(std::int64_t id);
     // Keeps the text of a file out of the index: it is found by name only.
     void keepNameOnly(std::int64_t id);
     // Marks a file as being read before extraction starts, so one that takes this program down is skipped in the end.
@@ -142,10 +153,11 @@ namespace andromeda::index {
     // Files this program left marked as being read, by a crash or because it was stopped, are read once more; a file
     // left marked for the second time is recorded as unreadable.
     void failInterrupted();
-    // Gives back the page cache of this connection.
+    // Gives back the names and the page cache of this connection; the next search loads the names again.
     void releaseMemory();
     // Files whose text holds every word of text, best match first, files inside repositories after all others; skips
-    // the paths in excludePaths. With `under` (an indexed folder) only files below it.
+    // the paths in excludePaths, and files that changed since their text was read. With `under` (an indexed folder) only
+    // files below it.
     [[nodiscard]] std::vector<FileRow> queryContent(std::string_view text, int limit,
                                                     const std::vector<std::string>& excludePaths = {},
                                                     std::optional<std::int64_t> under = std::nullopt) const;
@@ -154,7 +166,7 @@ namespace andromeda::index {
     static constexpr std::int64_t kMaxContentFile = 50LL * 1024 * 1024;
 
   private:
-    // Entries sorted by id (add() never reuses an id held here, removed or not), so offsets grow too. Ids fit 32
+    // Entries sorted by id (add() gives no id twice), so offsets grow too. Ids fit 32
     // bits, as each id is one more than the largest so far.
     struct NameEntry {
       std::uint32_t id;
@@ -170,6 +182,9 @@ namespace andromeda::index {
       std::uint64_t starts;  // letterMask of the bytes that start a word in it
     };
 
+    // Starts reading the pages of all names in large pieces and returns their number. A scan reads them one by one, and
+    // they lie scattered.
+    std::size_t fetchNames() const;
     bool run(const std::string& sql); // rolls back after an error
     // Every result goes through here: reports an error, and lets it fail the transaction it is in.
     int checked(int result) const;
@@ -178,11 +193,11 @@ namespace andromeda::index {
     void write(sqlite3_stmt* stmt);
     bool write(const char* sql);
     [[nodiscard]] std::int64_t number(const char* sql) const; // the first column of the first row, else 0
-    [[nodiscard]] std::string pathOf(std::int64_t id) const;
     [[nodiscard]] NameEntry* entryOf(std::int64_t id) const;
     void appendName(std::int64_t id, std::int64_t parent, std::string_view name, std::int64_t mtime, EntryType type) const;
     [[nodiscard]] bool belowRepo(std::size_t position) const;
-    void changed(std::size_t position); // for changes()
+    void changed(FileKind kind, std::string_view folded, bool isRoot); // for changes()
+    void changed(std::size_t position);
     void findProgramFolders() const;
     [[nodiscard]] bool belowProgram(std::size_t position) const;
 
@@ -195,6 +210,9 @@ namespace andromeda::index {
     sqlite3_stmt* m_row = nullptr;
     sqlite3_stmt* m_parentOf = nullptr;
     sqlite3_stmt* m_child = nullptr;
+    sqlite3_stmt* m_files = nullptr;
+    // The largest id seen or given out: LiveIndex and the content lanes may still hold the id of a removed entry.
+    std::int64_t m_lastId = 0;
     // Folded names (foldName), each followed by a NUL (names never hold one), so a match never spans two names.
     mutable std::string m_folded;
     // m_entries, m_offsets and m_masks run in parallel: a query scans only the dense array it needs.

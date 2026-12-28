@@ -4,10 +4,10 @@
 #include "scripting/plugin_i18n.h"
 #include "scripting/plugin_registry.h"
 #include "shell/desktop/clock_model.h"
-#include "shell/settings/font_family_catalog.h"
-#include "shell/settings/widget_settings_registry.h"
 #include "system/format_units.h"
 #include "util/string_utils.h"
+#include "widgets/font_family_catalog.h"
+#include "widgets/plugin_setting_specs.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -115,7 +115,7 @@ namespace desktop_settings {
     // Empty value = inherit the shell font.
     WidgetSettingSpec fontFamilySpec() {
       auto spec = baseSpec("font_family", WidgetControlKind::Select, std::string{});
-      spec.schema.type = noctalia::config::schema::WidgetSettingType::String;
+      spec.schema.type = andromeda::config::schema::WidgetSettingType::String;
       spec.options = settings::buildFontFamilySelectOptions();
       spec.literalLabels = true;
       return spec;
@@ -531,9 +531,9 @@ namespace desktop_settings {
     return specs;
   }
 
-  noctalia::config::schema::WidgetSettingSchema
+  andromeda::config::schema::WidgetSettingSchema
   desktopWidgetSettingSchema(std::string_view type, scripting::PluginRegistry* pluginRegistry) {
-    noctalia::config::schema::WidgetSettingSchema out;
+    andromeda::config::schema::WidgetSettingSchema out;
     if (auto pluginEntry = resolvePluginDesktopWidget(type, pluginRegistry)) {
       for (const auto& spec : settings::manifestSettingSpecs(pluginEntry->entry->settings)) {
         out.push_back(spec.schema);

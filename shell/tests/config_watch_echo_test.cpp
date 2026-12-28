@@ -2,9 +2,13 @@
 // the same inotify batch as that echo, or after an echo that never arrived, must still reload.
 
 #include "config/config_service.h"
+#include "config/theme_settings.h"
 #include "protocols/async_file_writer.h"
 #include "core/timer_manager.h"
+#include "scripting/plugins_config.h"
 #include "tests/async_file_wait.h"
+#include "wallpaper/wallpaper_choices.h"
+#include "wallpaper/wallpaper_settings.h"
 
 #include <algorithm>
 #include <array>
@@ -67,7 +71,7 @@ namespace {
   }
 
   bool enabled(const ConfigService& config, std::string_view id) {
-    return std::ranges::contains(config.config().plugins.enabled, id);
+    return std::ranges::contains(config.config().features.get<PluginsConfig>().enabled, id);
   }
 
   // Reads the queued events without delivering them: the config never sees them.
@@ -95,9 +99,9 @@ namespace {
     DirectoryWatcher dirs;
     ConfigService config(&dirs);
     int reloads = 0;
-    config.addReloadCallback([&reloads] { ++reloads; });
+    config.addReloadCallback(kEverySetting, [&reloads] { ++reloads; }, "echo-test");
     const auto kept = [&] {
-      return enabled(config, "me/own") && config.getDefaultWallpaperPath() == "/pictures/own.png";
+      return enabled(config, "me/own") && wallpaperChoices(config).getDefaultWallpaperPath() == "/pictures/own.png";
     };
     expect(waitWritesLanded(), "the stamped overrides file lands");
     expect(kept(), "the overrides file alone is loaded");
@@ -143,13 +147,13 @@ int main() {
   };
 
   // External edit in the same batch as the echo of a setter write.
-  config.setPluginEnabled("me/own", true);
+  scripting::setPluginEnabled(config, "me/own", true);
   expect(landed(), "setter wrote overrides.toml");
   writeFileAtomic(overrides, "[plugins]\nenabled = [\"ext/same-batch\"]\n");
   expect(waitFor(dirs, [&] { return enabled(config, "ext/same-batch"); }), "same-batch external edit reloads");
 
   // External edit after a setter write whose echo never reaches the watcher.
-  config.setPluginEnabled("me/second", true);
+  scripting::setPluginEnabled(config, "me/second", true);
   expect(landed(), "second setter wrote overrides.toml");
   drainWatch(dirs);
   writeFileAtomic(overrides, "[plugins]\nenabled = [\"ext/after-lost-echo\"]\n");
@@ -159,7 +163,7 @@ int main() {
 
   // External edit back to the exact text of the shell's last write, after another edit was loaded.
   config.setOverride({"wallpaper", "fill_mode"}, std::string("stretch"));
-  const auto fill = [&] { return config.config().wallpaper.fillMode; };
+  const auto fill = [&] { return wallpaperSettings(config.config()).fillMode; };
   std::string ownWrite;
   waitFor(dirs, [&] {
     std::ifstream in(overrides);
@@ -183,7 +187,7 @@ int main() {
     std::filesystem::create_directory_symlink(number, setups / "next");
     std::filesystem::rename(setups / "next", setups / "current");
   };
-  const auto onStartup = [&] { return config.config().wallpaper.transitionOnStartup; };
+  const auto onStartup = [&] { return wallpaperSettings(config.config()).transitionOnStartup; };
   writeFile(setups / "1" / "shell.toml", "drop = []\n[settings.wallpaper]\ntransition_on_startup = true\n");
   writeFile(setups / "2" / "shell.toml", "drop = []\n");
   use("1");
@@ -192,7 +196,7 @@ int main() {
   expect(waitFor(dirs, [&] { return !onStartup(); }), "an undo applies while the shell runs");
 
   // The compositor may tell of the imported scheme before the shell reads the new files.
-  const auto mode = [&] { return shellThemeMode(config.config().theme); };
+  const auto mode = [&] { return shellThemeMode(themeSettings(config.config())); };
   const auto overridesText = [&] {
     std::ifstream in(overrides);
     return std::string(std::istreambuf_iterator<char>(in), {});

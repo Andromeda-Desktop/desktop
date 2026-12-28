@@ -1,5 +1,6 @@
 #include "shell/large_text/large_text.h"
 
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/ui_phase.h"
@@ -105,7 +106,7 @@ bool LargeText::showCard(const ShellWaylandConnection::LargeTextRequest& request
   if (output == nullptr) {
     return false;
   }
-  const float s = std::max(0.1F, m_config.config().accessibility.uiScale);
+  const float s = std::max(0.1F, accessibilitySettings(m_config.config()).uiScale);
   const auto gap = [this, s](float offset) {
     return largeTextGap(offset * s, m_pointerSize, Tokens::componentLargeTextPointer);
   };

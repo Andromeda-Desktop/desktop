@@ -1,7 +1,12 @@
+#include "scripting/plugins_config.h"
 #include "shell/desktop/desktop_widgets_controller.h"
+#include "widgets/placed_widgets.h"
+#include "widgets/plugin_setting_specs.h"
 
+#include "calendar/calendar_settings.h"
 #include "compositors/compositor_detect.h"
 #include "compositors/compositor_platform.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -9,12 +14,13 @@
 #include "ipc/ipc_service.h"
 #include "render/render_target.h"
 #include "shell/desktop/clock_model.h"
-#include "shell/desktop/desktop_widget_layout.h"
 #include "shell/desktop/desktop_widgets_host.h"
 #include "shell/desktop/glass_clock_widget.h"
-#include "shell/lockscreen/lockscreen_widgets_controller.h"
 #include "time/time_format.h"
+#include "wallpaper/wallpaper_choices.h"
+#include "wallpaper/wallpaper_settings.h"
 #include "wayland/wayland_connection.h"
+#include "widgets/desktop_widget_layout.h"
 
 #include <algorithm>
 #include <cmath>
@@ -86,7 +92,7 @@ DesktopWidgetsController::~DesktopWidgetsController() = default;
 void DesktopWidgetsController::initialize(const DesktopWidgetsControllerServices& services) {
   m_wayland = &services.widgets.wayland;
   m_config = services.widgets.config;
-  m_lockscreenWidgets = services.lockscreenWidgets;
+  m_closeLockEditor = services.closeLockEditor;
   m_renderContext = services.widgets.renderContext;
   m_platform = services.widgets.runtime.platform;
   m_host = std::make_unique<DesktopWidgetsHost>();
@@ -122,12 +128,24 @@ void DesktopWidgetsController::initialize(const DesktopWidgetsControllerServices
   loadFromConfig();
   m_initialized = true;
   if (m_config != nullptr) {
-    m_lastEnabled = m_config->config().desktopWidgets.enabled;
+    m_lastEnabled = m_config->config().features.get<DesktopWidgetsConfig>().enabled;
   }
   applyVisibility();
 
   if (m_config != nullptr) {
-    m_config->addReloadCallback([this] { handleConfigReload(); }, "desktop-widgets");
+    m_config->addReloadCallback(
+        [this](const ConfigChangeSet& change) {
+          // A mask is dropped when its output's wallpaper path changes, which is not part of the config.
+          return !m_wallpaperMasks.empty()
+              || change.changed<WallpaperConfig>()
+              || change.changed<CalendarConfig>()
+              || change.changed<AccessibilityConfig>()
+              || change.changed<DesktopWidgetsConfig>()
+              || change.changed<PluginsConfig>()
+              || change.changed<settings::PluginSettings>();
+        },
+        [this] { handleConfigReload(); }, "desktop-widgets"
+    );
     m_config->addSaveFailedCallback(m_alive, [this] { onSaveFailed(); });
   }
   if (m_platform != nullptr) {
@@ -185,7 +203,7 @@ bool DesktopWidgetsController::runtimeWantsVisible() const noexcept {
   case RuntimeVisibility::ForceHidden:
     return false;
   case RuntimeVisibility::FollowConfig:
-    return m_config != nullptr && m_config->config().desktopWidgets.enabled;
+    return m_config != nullptr && m_config->config().features.get<DesktopWidgetsConfig>().enabled;
   }
   return false;
 }
@@ -238,7 +256,7 @@ void DesktopWidgetsController::setWallpaperMask(
     kLog.warn("rejected wallpaper mask for unknown output {}", outputName);
     return;
   }
-  if (m_config == nullptr || m_config->getWallpaperPath(outputName) != mask->wallpaperPath) {
+  if (m_config == nullptr || wallpaperChoices(*m_config).getWallpaperPath(outputName) != mask->wallpaperPath) {
     kLog.warn("rejected wallpaper mask for stale wallpaper on {}", outputName);
     return;
   }
@@ -272,7 +290,7 @@ void DesktopWidgetsController::pruneWallpaperMasks() {
     return;
   }
   const auto removed = std::erase_if(m_wallpaperMasks, [this](const auto& item) {
-    return m_config->getWallpaperPath(item.first) != item.second.wallpaperPath;
+    return wallpaperChoices(*m_config).getWallpaperPath(item.first) != item.second.wallpaperPath;
   });
   if (removed != 0) {
     syncWallpaperMasks();
@@ -341,10 +359,10 @@ void DesktopWidgetsController::enterEdit() {
   if (!m_initialized || m_overlay == nullptr || m_host == nullptr || m_sessionLocked || isEditing()) {
     return;
   }
-  if (m_lockscreenWidgets != nullptr && m_lockscreenWidgets->isEditing()) {
-    m_lockscreenWidgets->exitEdit();
+  if (m_closeLockEditor) {
+    m_closeLockEditor();
   }
-  if (m_config != nullptr && !m_config->config().desktopWidgets.enabled) {
+  if (m_config != nullptr && !m_config->config().features.get<DesktopWidgetsConfig>().enabled) {
     return;
   }
   // Editing needs them on screen.
@@ -454,7 +472,7 @@ void DesktopWidgetsController::loadFromConfig() {
   if (m_config == nullptr) {
     return;
   }
-  const DesktopWidgetsConfig& config = m_config->config().desktopWidgets;
+  const DesktopWidgetsConfig& config = m_config->config().features.get<DesktopWidgetsConfig>();
   const DesktopWidgetsConfig seen = std::exchange(m_configSeen, config);
   // The layout may hold a conversion or an edit that is not on disk: it is replaced only when the widgets
   // themselves changed, not for our own save coming back, nor for the grid or the enabled toggle.
@@ -484,7 +502,7 @@ bool DesktopWidgetsController::saveLayout(bool userEdit, const DesktopWidgetsGri
   }
   // What the layout derives (a conversion, a smaller screen) is written only over a layout the shell itself wrote: a
   // save copies config.toml's widgets into the overrides, which then hide the user's later config.toml edits.
-  if (!userEdit && !m_config->desktopWidgetsInOverrides()) {
+  if (!userEdit && !widgets::desktopWidgetsInOverrides(*m_config)) {
     return true;
   }
   DesktopWidgetsConfig next = m_requested;
@@ -497,7 +515,7 @@ bool DesktopWidgetsController::saveLayout(bool userEdit, const DesktopWidgetsGri
   // Before the save: its reload comes back inside the call and must be known as our own.
   m_requested = next;
   // A refused save keeps the layout in memory, for the next one to write.
-  m_unsaved = !m_config->setDesktopWidgetsState(next);
+  m_unsaved = !widgets::setDesktopWidgetsState(*m_config, next);
   return !m_unsaved;
 }
 
@@ -564,7 +582,7 @@ std::optional<desktop_widgets::GridSpan> DesktopWidgetsController::clockSpan(
 }
 
 float DesktopWidgetsController::uiScale() const {
-  return desktop_widgets::widgetContentScale(m_config != nullptr ? m_config->config().accessibility.uiScale : 1.0F);
+  return desktop_widgets::widgetContentScale(m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F);
 }
 
 void DesktopWidgetsController::scheduleRelayout() {
@@ -737,7 +755,7 @@ void DesktopWidgetsController::handleConfigReload() {
   // An explicit change to the saved enable toggle cancels any IPC runtime override, so the settings
   // UI takes back control. Gated on an actual transition: unrelated reloads leave the override intact.
   if (m_config != nullptr) {
-    const bool enabled = m_config->config().desktopWidgets.enabled;
+    const bool enabled = m_config->config().features.get<DesktopWidgetsConfig>().enabled;
     if (enabled != m_lastEnabled) {
       m_lastEnabled = enabled;
       m_runtimeVisibility = RuntimeVisibility::FollowConfig;
@@ -746,7 +764,7 @@ void DesktopWidgetsController::handleConfigReload() {
   pruneWallpaperMasks();
   m_clockSpans.clear();
 
-  const bool calendarChanged = m_config != nullptr && m_config->lastChange().calendar;
+  const bool calendarChanged = m_config != nullptr && m_config->lastChange().changed<CalendarConfig>();
   loadFromConfig();
   if (const float scale = uiScale(); scale != m_uiScale) {
     m_uiScale = scale;
@@ -759,7 +777,8 @@ void DesktopWidgetsController::handleConfigReload() {
     }
     // Plugin-level settings live in [plugin_settings], outside the widget snapshot, so
     // the host's instance diff cannot see them change.
-    if (m_config != nullptr && m_config->lastChange().plugins) {
+    if (m_config != nullptr && (m_config->lastChange().features.changed<PluginsConfig>()
+            || m_config->lastChange().features.changed<settings::PluginSettings>())) {
       m_host->reloadPluginWidgets();
     }
   }

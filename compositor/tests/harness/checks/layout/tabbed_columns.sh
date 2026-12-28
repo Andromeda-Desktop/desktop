@@ -43,6 +43,8 @@ wait_for_shown() {
 }
 
 cat >> "$ANDROMEDA_CONFIG" <<'EOF'
+[appearance]
+ui_scale = 1.0
 
 [[window_rule]]
 match.title = "^tab-"

@@ -9,6 +9,7 @@ mode = "floating"
 duration_ms = 2000
 curve = "linear"
 [appearance]
+ui_scale = 1.0
 border_width = 2
 outer_border_width = 0
 corner_radius = 0

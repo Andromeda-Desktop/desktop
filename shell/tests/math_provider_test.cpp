@@ -18,7 +18,7 @@ namespace {
   void writeVariable(const fs::path& definitions, std::string_view value) {
     std::ofstream file(definitions / "variables.xml");
     file << "<?xml version=\"1.0\"?>\n<QALCULATE version=\"5.13.1\">\n  <variable>\n"
-         << "    <names>r:noctaliaprobe</names>\n    <value>" << value << "</value>\n  </variable>\n</QALCULATE>\n";
+         << "    <names>r:andromedaprobe</names>\n    <value>" << value << "</value>\n  </variable>\n</QALCULATE>\n";
   }
 
   desk_calc::Result calculate(CalculatorService& service, desk_calc::Request request) {
@@ -32,14 +32,14 @@ namespace {
 
 int main() {
   using namespace desk_calc;
-  const fs::path root = fs::temp_directory_path() / ("noctalia-math-provider-" + std::to_string(getpid()));
+  const fs::path root = fs::temp_directory_path() / ("andromeda-math-provider-" + std::to_string(getpid()));
   const fs::path definitions = root / "definitions";
   const fs::path marker = root / "command-ran";
   fs::create_directories(root);
   setenv("QALCULATE_USER_DIR", root.c_str(), 1);
 
   DirectoryWatcher dirs;
-  CalculatorService service(nullptr, nullptr, &dirs);
+  CalculatorService service(nullptr, &dirs, {});
   MathProvider provider(nullptr, service);
   unsigned callbacks = 0;
   provider.setResultsChangedCallback([&callbacks] { ++callbacks; });
@@ -74,18 +74,18 @@ int main() {
   fs::create_directories(definitions);
   writeVariable(definitions, "240");
   reopen();
-  TEST_CHECK(firstTitle("noctaliaprobe*2") == "= 480");
-  TEST_CHECK(provider.query("noctaliaprobe").empty());
-  TEST_CHECK(firstTitle("noctaliaprobe") == "= 240");
+  TEST_CHECK(firstTitle("andromedaprobe*2") == "= 480");
+  TEST_CHECK(provider.query("andromedaprobe").empty());
+  TEST_CHECK(firstTitle("andromedaprobe") == "= 240");
   TEST_CHECK(blockedCommand());
 
   writeVariable(definitions, "100");
   reopen();
-  TEST_CHECK(firstTitle("noctaliaprobe*2") == "= 200");
+  TEST_CHECK(firstTitle("andromedaprobe*2") == "= 200");
 
   fs::remove(definitions / "variables.xml");
   reopen();
-  TEST_CHECK(firstTitle("noctaliaprobe*2") != "= 200");
+  TEST_CHECK(firstTitle("andromedaprobe*2") != "= 200");
   TEST_CHECK(blockedCommand());
 
   // Words beside a number are a search, not units multiplied; names the calculator knows still count.

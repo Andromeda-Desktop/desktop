@@ -10,6 +10,7 @@
 #include <cctype>
 #include <cerrno>
 #include <charconv>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <format>
@@ -64,7 +65,7 @@ namespace andromeda::index {
     }
   } // namespace
 
-  QueryServer::QueryServer(const IndexDb& db, int listenFd) : m_db(db), m_listen(listenFd) {}
+  QueryServer::QueryServer(const IndexDb& db, const LiveIndex& live, int listenFd) : m_db(db), m_live(live), m_listen(listenFd) {}
 
   QueryServer::~QueryServer() {
     m_clients.clear();
@@ -89,7 +90,8 @@ namespace andromeda::index {
     }
   }
 
-  void QueryServer::handle(std::span<const pollfd> fds) {
+  bool QueryServer::handle(std::span<const pollfd> fds) {
+    m_answered = false;
     for (const pollfd& p : fds) {
       if (p.revents == 0) {
         continue;
@@ -104,6 +106,7 @@ namespace andromeda::index {
         m_clients.erase(p.fd);
       }
     }
+    return m_answered;
   }
 
   void QueryServer::accept() {
@@ -135,7 +138,11 @@ namespace andromeda::index {
         if (!line) {
           break;
         }
-        if (!askPassage(fd, *line) && !askChanges(fd, *line)) {
+        if (askChanges(fd, *line)) {
+          continue;
+        }
+        m_answered = true;
+        if (!askPassage(fd, *line)) {
           out += answer(*line);
         }
       }
@@ -155,10 +162,14 @@ namespace andromeda::index {
     if (!line.starts_with(kPassage) || tab == std::string_view::npos || !m_db.hasContent(line.substr(tab + 1))) {
       return false;
     }
+    std::string path(line.substr(tab + 1));
+    if (const auto now = m_live.look(path); now && now->kind != DiskState::Kind::File) {
+      m_stale.push_back(std::move(path));
+      return false;
+    }
     const LatestRequest::Ticket ticket = m_tickets.begin();
     m_clients.at(fd).waiting = ticket;
-    m_passages.ask(ticket, std::string(line.substr(tab + 1)),
-                   std::string(line.substr(kPassage.size(), tab - kPassage.size())));
+    m_passages.ask(ticket, std::move(path), std::string(line.substr(kPassage.size(), tab - kPassage.size())));
     return true;
   }
 
@@ -178,7 +189,8 @@ namespace andromeda::index {
     return true;
   }
 
-  void QueryServer::tellChanges() {
+  bool QueryServer::tellChanges() {
+    m_answered = false;
     std::vector<int> ready;
     for (const auto& [fd, client] : m_clients) {
       if (client.changes && m_db.changes(client.changes->kind) != client.changes->seen) {
@@ -193,6 +205,7 @@ namespace andromeda::index {
         m_clients.erase(fd);
       }
     }
+    return m_answered;
   }
 
   std::string QueryServer::answerEvery(std::string_view request) const {
@@ -232,7 +245,88 @@ namespace andromeda::index {
     }
   }
 
-  std::string QueryServer::answer(std::string_view line) const {
+  QueryServer::Row QueryServer::check(FileRow& row, const DiskState& now) {
+    const bool file = row.type == EntryType::File;
+    if (now.kind != (file ? DiskState::Kind::File : DiskState::Kind::Folder)) {
+      if (now.kind != DiskState::Kind::Covered) {
+        m_stale.push_back(row.path);
+      }
+      return Row::Gone;
+    }
+    if (now.mtime == row.mtime && now.size == row.size) {
+      return Row::Current;
+    }
+    m_stale.push_back(row.path);
+    row.mtime = now.mtime;
+    row.size = now.size;
+    return Row::Changed;
+  }
+
+  template <typename Search>
+  std::vector<FileRow> QueryServer::present(int limit, std::size_t wanted, FileKind kind, bool byText, Search search) {
+    // Thousands of deleted files may match before the index knows: the answer then goes out short.
+    constexpr auto kLongest = std::chrono::milliseconds(50);
+    const auto until = std::chrono::steady_clock::now() + kLongest;
+    for (;; limit *= 2) {
+      std::vector<FileRow> rows = search(limit);
+      const bool all = rows.size() < static_cast<std::size_t>(limit);
+      std::vector<FileRow> out;
+      bool refused = false;
+      for (std::size_t i = 0; i < rows.size() && out.size() < wanted; ++i) {
+        FileRow& row = rows[i];
+        if (!kindMatches(fileKind(row.name, row.type), kind)) {
+          continue;
+        }
+        const auto now = m_live.look(row.path);
+        const Row state = now ? check(row, *now) : Row::Current;
+        if (state == Row::Current || (state == Row::Changed && !byText)) {
+          out.push_back(std::move(row));
+        } else {
+          refused = true;
+        }
+      }
+      if (!refused || all || out.size() == wanted || std::chrono::steady_clock::now() >= until) {
+        return out;
+      }
+    }
+  }
+
+  std::vector<FileRow> QueryServer::newestFiles(std::string_view folder, std::size_t limit) {
+    const auto open = m_live.openFolder(std::string(folder));
+    if (!open) {
+      return m_db.newestFiles(folder, static_cast<int>(limit));
+    }
+    // Any of its files may be the newest by now.
+    std::vector<FileRow> rows;
+    const auto id = m_db.idOf(folder);
+    for (Child& file : id ? m_db.children(*id) : std::vector<Child>{}) {
+      if (file.isDir) {
+        continue;
+      }
+      const DiskState now = *open ? stateIn(*open, file.name) : DiskState{};
+      if (now.kind != DiskState::Kind::File || now.mtime != file.mtime || now.size != file.size) {
+        m_stale.push_back((std::filesystem::path(folder) / file.name).string());
+      }
+      if (now.kind == DiskState::Kind::File) {
+        rows.push_back({.path = {}, .name = std::move(file.name), .mtime = now.mtime, .size = now.size});
+      }
+    }
+    const std::size_t count = std::min(rows.size(), limit);
+    std::ranges::partial_sort(rows, rows.begin() + static_cast<std::ptrdiff_t>(count), [](const FileRow& a, const FileRow& b) {
+      return a.mtime != b.mtime ? a.mtime > b.mtime : a.name < b.name;
+    });
+    rows.resize(count);
+    for (FileRow& row : rows) {
+      row.path = (std::filesystem::path(folder) / row.name).string();
+    }
+    return rows;
+  }
+
+  std::string QueryServer::answer(std::string_view line) {
+    if (line == "load") {
+      m_db.loadNames();
+      return "\n";
+    }
     if (constexpr std::string_view kEvery = "every "; line.starts_with(kEvery)) {
       return answerEvery(line.substr(kEvery.size()));
     }
@@ -283,7 +377,10 @@ namespace andromeda::index {
       kind = *parsed;
     }
     limit = std::clamp(limit, 1, kMaxLimit);
-    std::vector<FileRow> names = listing ? m_db.newestFiles(arg, limit) : m_db.queryNames(text, limit, kind, underId);
+    const auto most = static_cast<std::size_t>(limit);
+    std::vector<FileRow> names = listing
+        ? newestFiles(arg, most)
+        : present(limit, most, kind, false, [&](int count) { return m_db.queryNames(text, count, kind, underId); });
     std::vector<std::string> named;
     named.reserve(names.size());
     for (const FileRow& row : names) {
@@ -293,19 +390,18 @@ namespace andromeda::index {
     const bool searchText = std::ranges::count_if(text, [](char c) { return std::isspace(static_cast<unsigned char>(c)) == 0; })
         >= kMinTextQuery;
     const bool kindHasText = kind != FileKind::Folder && kind != FileKind::Repo && kind != FileKind::Video;
-    std::vector<FileRow> content =
-        searchText && kindHasText ? m_db.queryContent(text, kind == FileKind::Any ? limit : kMaxLimit, named, underId)
-                                  : std::vector<FileRow>{};
-    if (kind != FileKind::Any) {
-      std::erase_if(content, [kind](const FileRow& row) { return !kindMatches(fileKind(row.name, row.type), kind); });
+    std::vector<FileRow> content;
+    if (searchText && kindHasText) {
+      content = present(kind == FileKind::Any ? limit : kMaxLimit, std::max(most - names.size(), std::min(most, kContentRows)), kind,
+                        true, [&](int count) { return m_db.queryContent(text, count, named, underId); });
     }
     // Names first; up to kContentRows rows stay free for files that match by their text.
-    names.resize(std::min(names.size(), static_cast<std::size_t>(limit) - std::min(content.size(), kContentRows)));
+    names.resize(std::min(names.size(), most - std::min(content.size(), kContentRows)));
     std::string out;
     for (const FileRow& row : names) {
       addRow(out, row, 'n');
     }
-    for (std::size_t i = 0; names.size() + i < static_cast<std::size_t>(limit) && i < content.size(); ++i) {
+    for (std::size_t i = 0; names.size() + i < most && i < content.size(); ++i) {
       addRow(out, content[i], 'c');
     }
     out += '\n';

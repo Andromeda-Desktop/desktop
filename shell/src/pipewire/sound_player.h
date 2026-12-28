@@ -1,5 +1,7 @@
 #pragma once
 
+#include "util/bounded_cache.h"
+
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -35,9 +37,8 @@ public:
   SoundPlayer(const SoundPlayer&) = delete;
   SoundPlayer& operator=(const SoundPlayer&) = delete;
 
+  // Decodes the event's sound on a worker each time (a few ms) and drops it after it played.
   void play(std::string_view name);
-  // Decodes the event's sound on a worker, so that its first play() has nothing to load.
-  void preload(std::string_view event);
   // Plays at full volume whatever the UI-sound setting, for alerts that must be heard (a timer that ended, a phone
   // looking for this desktop), or at `gain` of it (an alarm that gets louder). False when no theme has the sound.
   bool playAlert(const std::string& name, float gain = 1.0F);
@@ -83,8 +84,9 @@ private:
   [[nodiscard]] static std::optional<std::string> decode(const std::filesystem::path& path, SoundBuffer& out);
   [[nodiscard]] static std::shared_ptr<const SoundBuffer>
   loadThemeSound(const std::string& event, const std::string& theme);
-  // Decodes on first use; the UI-sound setting is the caller's to check.
+  // Decodes on first use and keeps it, for an alert that rings again and again.
   [[nodiscard]] std::shared_ptr<const SoundBuffer> themeSound(std::string_view event);
+  void playOnceLoaded(const std::string& name);
   void playBuffer(const std::string& name, const std::shared_ptr<const SoundBuffer>& buffer, float gain);
   [[nodiscard]] float uiGain() const;
 
@@ -103,8 +105,17 @@ private:
   std::string m_theme;
   bool m_shellSoundsEnabled = true;
   std::set<std::string, std::less<>> m_disabledEvents;
-  // Decoded on first play; nullptr caches a missing, disabled or undecodable sound.
-  std::unordered_map<std::string, std::shared_ptr<const SoundBuffer>> m_buffers;
+  // The alerts' sounds; nullptr caches a missing, disabled or undecodable sound of any event. 8 MiB is 21 s of
+  // 48 kHz stereo, far more than a theme's alerts; kept, so an alert plays at once.
+  BoundedCache<std::string, std::shared_ptr<const SoundBuffer>> m_buffers{
+      "sounds.alerts", {.entries = 64, .bytes = 8 * 1024 * 1024},
+      [](const std::shared_ptr<const SoundBuffer>& buffer) {
+        return buffer != nullptr ? buffer->samples.size() * sizeof(float) : 0;
+      }
+  };
+  // The event sounds that still play, held by their stream.
+  std::unordered_map<std::string, std::weak_ptr<const SoundBuffer>> m_playing;
+  std::set<std::string> m_loading;
   std::unordered_map<std::uint64_t, std::unordered_map<std::string, std::shared_ptr<const SoundBuffer>>>
       m_pluginBuffers;
   std::vector<std::unique_ptr<ActiveStream>> m_active;

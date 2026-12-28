@@ -1,9 +1,9 @@
 #include "system/day_night_schedule.h"
 
-#include "config/config_types.h"
+#include "system/location_settings.h"
+#include "time/clock_text.h"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <ctime>
 #include <numbers>
@@ -13,7 +13,7 @@ namespace day_night_schedule {
 
   namespace {
 
-    // Callers must have accepted the string through normalizedClock first.
+    // Callers must have accepted the string through clock_text::normalizedClock first.
     int timeToMinutes(std::string_view hhmm) {
       return (hhmm[0] - '0') * 600 + (hhmm[1] - '0') * 60 + (hhmm[3] - '0') * 10 + (hhmm[4] - '0');
     }
@@ -96,26 +96,9 @@ namespace day_night_schedule {
 
   } // namespace
 
-  std::optional<std::string> normalizedClock(std::string_view value) {
-    if (value.size() != 5 || value[2] != ':') {
-      return std::nullopt;
-    }
-    if (!std::isdigit(static_cast<unsigned char>(value[0]))
-        || !std::isdigit(static_cast<unsigned char>(value[1]))
-        || !std::isdigit(static_cast<unsigned char>(value[3]))
-        || !std::isdigit(static_cast<unsigned char>(value[4]))) {
-      return std::nullopt;
-    }
-    const int hour = (value[0] - '0') * 10 + (value[1] - '0');
-    const int minute = (value[3] - '0') * 10 + (value[4] - '0');
-    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) {
-      return std::nullopt;
-    }
-    return std::string(value);
-  }
-
   bool hasUsableCustomTimes(const LocationConfig& config) {
-    return normalizedClock(config.sunset).has_value() && normalizedClock(config.sunrise).has_value();
+    return clock_text::normalizedClock(config.sunset).has_value()
+        && clock_text::normalizedClock(config.sunrise).has_value();
   }
 
   bool isManualMode(const LocationConfig& config) { return config.customSchedule && hasUsableCustomTimes(config); }

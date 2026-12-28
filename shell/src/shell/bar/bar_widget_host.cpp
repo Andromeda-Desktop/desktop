@@ -1,9 +1,10 @@
-#include "app/safe_mode.h"
+#include "bar/bar_widget_config.h"
 #include "shell/bar/bar.h"
 
 #include "shell/bar/bar_internal.h"
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
+#include "config/safe_layer.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "core/process/process.h"
@@ -16,8 +17,8 @@
 #include "render/animation/motion_service.h"
 #include "render/render_context.h"
 #include "render/scene/input_area.h"
-#include "shell/bar/bar_corner_shape.h"
-#include "shell/bar/bar_reserved_zone.h"
+#include "bar/bar_corner_shape.h"
+#include "bar/bar_reserved_zone.h"
 #include "shell/bar/bar_symbol_margin.h"
 #include "shell/bar/widget.h"
 #include "shell/bar/widget_gesture_defaults.h"
@@ -115,14 +116,18 @@ namespace {
 
 namespace bar_detail {
 
+  void applyBarNodeHitTarget(Node* node, const Node* slot, bool isVertical) {
+    if (dynamic_cast<InputArea*>(node) != nullptr || (node != nullptr && node->clipChildren())) {
+      node->setHitTestOutset(crossAxisOutsetToSlot(node, slot, isVertical));
+    }
+  }
+
   void applyBarWidgetHitTargets(Node* node, const Node* slot, bool isVertical) {
     if (node == nullptr || slot == nullptr) {
       return;
     }
 
-    if (dynamic_cast<InputArea*>(node) != nullptr || node->clipChildren()) {
-      node->setHitTestOutset(crossAxisOutsetToSlot(node, slot, isVertical));
-    }
+    applyBarNodeHitTarget(node, slot, isVertical);
 
     for (const auto& child : node->children()) {
       applyBarWidgetHitTargets(child.get(), slot, isVertical);
@@ -264,7 +269,7 @@ void Bar::populateWidgets(BarInstance& instance) {
     kLog.debug("bar.{}.dead_zone: {}", instance.barConfig.name, summary.empty() ? "no bindings" : summary);
   }
 
-  const auto& widgetConfigs = m_config->config().widgets;
+  const auto& widgetConfigs = m_config->config().features.get<BarWidgets>().byName;
   constexpr auto labelFontWeight = FontWeight::Medium;
   const std::string barFontFamily(system_font::themeFamily());
   // Creates one widget for `name`. When `groupSpec` is set the widget is a member of a capsule group and
@@ -429,7 +434,7 @@ void Bar::populateWidgets(BarInstance& instance) {
 
   // The mark of safe mode: an island of its own before the last ones, or a cell before the symbols of a full-width bar,
   // whose readings and live things come first.
-  if (safe_mode::active()) {
+  if (safe_layer::active()) {
     const auto place = instance.barConfig.islands
         ? instance.endWidgets.begin()
         : std::ranges::find_if_not(instance.endWidgets, [](const auto& widget) {
@@ -538,6 +543,11 @@ void Bar::attachWidgetsToSections(BarInstance& instance) {
       widget->setUpdateCallback([surface = instance.surface.get()] {
         if (surface != nullptr) {
           surface->requestUpdate();
+        }
+      });
+      widget->setPlacementCallback([surface = instance.surface.get()] {
+        if (surface != nullptr) {
+          surface->requestPlacement();
         }
       });
       widget->setRedrawCallback([surface = instance.surface.get()] {
@@ -842,6 +852,11 @@ void Bar::attachWidgetsToSections(BarInstance& instance) {
   attach(instance.startWidgets, instance.startCapsuleRuns, instance.startSection);
   attach(instance.centerWidgets, instance.centerCapsuleRuns, instance.centerSection);
   attach(instance.endWidgets, instance.endCapsuleRuns, instance.endSection);
+
+  instance.widgetsNew = true;
+  if (instance.surface != nullptr) {
+    instance.surface->requestUpdate();
+  }
 }
 
 namespace {

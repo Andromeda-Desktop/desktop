@@ -9,7 +9,6 @@
 #include "i18n/i18n.h"
 #include "notification/notification_manager.h"
 #include "protocols/setup_layer.h"
-#include "shell/setup/setup_words.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -297,7 +296,7 @@ namespace setup {
   }
 
   void Steps::notify() {
-    const StepsText text = stepsText(m_model, hasPacman());
+    const StepsText text = m_host.words(m_model, hasPacman());
     m_notification = m_notifications.addInternal(
         {.replacesId = m_notification,
          // Without the desktop entry the name is matched against installed apps.

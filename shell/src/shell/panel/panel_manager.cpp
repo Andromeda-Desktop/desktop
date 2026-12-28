@@ -4,6 +4,7 @@
 #include "core/input/cursor_shape.h"
 
 #include "compositors/compositor_platform.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/input/key_chord.h"
@@ -16,11 +17,11 @@
 #include "render/animation/motion_service.h"
 #include "render/render_context.h"
 #include "render/scene/input_area.h"
-#include "scripting/plugin_id.h"
-#include "shell/bar/bar_corner_shape.h"
-#include "shell/bar/bar_reserved_zone.h"
+#include "bar/bar_corner_shape.h"
+#include "bar/bar_reserved_zone.h"
 #include "shell/chrome_edges.h"
 #include "shell/panel/panel.h"
+#include "shell/panel/panel_settings.h"
 #include "shell/panel/panel_surface_style.h"
 #include "shell/screen_position.h"
 #include "ui/surface_shadow.h"
@@ -31,6 +32,7 @@
 #include "ui/controls/select_dropdown_popup.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "util/plugin_id.h"
 #include "util/string_utils.h"
 #include "util/sys_utils.h"
 #include "wayland/glass_surface.h"
@@ -177,11 +179,11 @@ namespace {
       const std::function<std::optional<BarConfig>(wl_output*, std::string_view)>& barConfigProvider,
       std::string_view barName = {}
   ) {
-    if (configService == nullptr || configService->config().bars.empty()) {
+    if (configService == nullptr || bars(configService->config()).empty()) {
       return BarConfig{};
     }
 
-    const auto& bars = configService->config().bars;
+    const auto& bars = ::bars(configService->config());
     const std::string_view panelAnchorBar = configService->config().shell.panelAnchorBar;
     const std::string_view effectiveName = !panelAnchorBar.empty() ? panelAnchorBar : barName;
 
@@ -191,7 +193,9 @@ namespace {
     }
 
     const auto resolve = [wlOutput, configService](const BarConfig& bar) {
-      return wlOutput != nullptr ? ConfigService::resolveForOutput(bar, *wlOutput, configService->config().accessibility.uiScale) : bar;
+      return wlOutput != nullptr
+          ? barForOutput(bar, *wlOutput, accessibilitySettings(configService->config()).uiScale)
+          : bar;
     };
     const auto runtimeConfig = [&](std::string_view name) -> std::optional<BarConfig> {
       if (!barConfigProvider || output == nullptr) {
@@ -245,8 +249,10 @@ namespace {
     }
 
     std::size_t count = 0;
-    for (const auto& bar : configService->config().bars) {
-      const BarConfig resolved = wlOutput != nullptr ? ConfigService::resolveForOutput(bar, *wlOutput, configService->config().accessibility.uiScale) : bar;
+    for (const auto& bar : bars(configService->config())) {
+      const BarConfig resolved = wlOutput != nullptr
+          ? barForOutput(bar, *wlOutput, accessibilitySettings(configService->config()).uiScale)
+          : bar;
       if (!resolved.enabled || resolved.position != position) {
         continue;
       }
@@ -304,7 +310,7 @@ namespace {
     if (configService == nullptr) {
       return "auto";
     }
-    const auto& pc = configService->config().shell.panel;
+    const auto& pc = panelSettings(configService->config());
     if (panelId == "launcher") {
       return pc.launcherPosition;
     }
@@ -361,7 +367,7 @@ namespace {
       return false;
     }
     if (panelId == "control-center") {
-      return configService->config().shell.panel.openNearClickControlCenter;
+      return panelSettings(configService->config()).openNearClickControlCenter;
     }
     return false;
   }
@@ -615,12 +621,43 @@ void PanelManager::onAttachedBarRevealSettled(wl_output* output, std::string_vie
   requestFrameTick();
 }
 
-void PanelManager::registerPanel(const std::string& id, std::unique_ptr<Panel> content) {
-  if (content != nullptr && content->isPersistent()) {
-    m_persistentHost.registerPanel(id, std::move(content));
+void PanelManager::registerPanel(const std::string& id, PanelSlot<Panel>::Factory factory, PanelHosting hosting) {
+  if (hosting == PanelHosting::Persistent) {
+    m_persistentHost.registerPanel(id, PanelSlot<Panel>(std::move(factory)));
     return;
   }
-  m_panels[id] = std::move(content);
+  m_panels.insert_or_assign(id, PanelSlot<Panel>(std::move(factory)));
+}
+
+void PanelManager::registerPanel(const std::string& id, std::unique_ptr<Panel> content) {
+  if (content != nullptr && content->isPersistent()) {
+    m_persistentHost.registerPanel(id, PanelSlot<Panel>(std::move(content)));
+    return;
+  }
+  m_panels.insert_or_assign(id, PanelSlot<Panel>(std::move(content)));
+}
+
+Panel* PanelManager::getOrBuildPanel(const std::string& id) {
+  const auto it = m_panels.find(id);
+  // The id and the slot stay put if the factory registers another panel; the iterator may not.
+  return it != m_panels.end() ? it->second.build(it->first) : nullptr;
+}
+
+void PanelManager::stopBuildingPanels() {
+  for (auto& entry : m_panels) {
+    entry.second.seal();
+  }
+  m_persistentHost.stopBuildingPanels();
+}
+
+std::vector<std::pair<std::string, bool>> PanelManager::panelsBuilt() const {
+  std::vector<std::pair<std::string, bool>> panels;
+  for (const auto& [id, slot] : m_panels) {
+    panels.emplace_back(id, slot.built() != nullptr);
+  }
+  m_persistentHost.appendPanelsBuilt(panels);
+  std::ranges::sort(panels);
+  return panels;
 }
 
 void PanelManager::unregisterPanel(const std::string& id) {
@@ -639,7 +676,7 @@ void PanelManager::unregisterPanel(const std::string& id) {
     if (m_lifecycle.initializing()) {
       // initialize() is still on the stack and destroyPanel would free its surface: keep the
       // panel alive and destroy it from the main loop once the open has returned.
-      m_retiredActivePanel = std::move(it->second);
+      m_retiredActivePanel = it->second.release();
       m_panels.erase(it);
       DeferredCall::callLaterIfAlive(m_alive, [this] {
         if (m_activePanel != nullptr && m_activePanel == m_retiredActivePanel.get()) {
@@ -686,6 +723,8 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     }});
     return;
   }
+  // Built before this open changes anything: a constructor may call back into the manager.
+  Panel* const panel = getOrBuildPanel(panelId);
   // tools/measure-launch.py reads this line: it has no poll delay, unlike the compositor commit probe.
   const auto logFirstFrame = [panelId, start = std::chrono::steady_clock::now()](Surface& surface) {
     surface.callOnNextPresent([panelId, start] {
@@ -774,8 +813,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     }
   }
 
-  auto it = m_panels.find(panelId);
-  if (it == m_panels.end()) {
+  if (panel == nullptr) {
     kLog.warn("panel manager: unknown panel \"{}\"", panelId);
     return;
   }
@@ -793,7 +831,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     destroyPanelNow();
   }
 
-  m_activePanel = it->second.get();
+  m_activePanel = panel;
   m_activePanelId = panelId;
   m_activePanel->setContentScale(shell::panel_surface::contentScale(m_config));
   m_pendingOpenContext = std::string(request.context);
@@ -831,7 +869,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
   const float pastY = request.sourceRect[3] + Tokens::spaceChromeGap;
   m_morphSourceRect[0] += isLeft ? pastX : (isRight ? -pastX : 0.0F);
   m_morphSourceRect[1] += (isLeft || isRight) ? 0.0F : (isBottom ? -pastY : pastY);
-  const std::int32_t panelGap = m_config->config().shell.panel.floatingOffset;
+  const std::int32_t panelGap = panelSettings(m_config->config()).floatingOffset;
   const auto screenPadding = static_cast<std::int32_t>(Style::spaceSm);
 
   std::int32_t resolvedOutputWidth = 0;
@@ -2148,8 +2186,8 @@ void PanelManager::prewarmNext() {
   }
   const std::string id = std::move(m_prewarmQueue.back());
   m_prewarmQueue.pop_back();
-  if (auto it = m_panels.find(id); it != m_panels.end()) {
-    Panel& panel = *it->second;
+  if (Panel* const built = getOrBuildPanel(id); built != nullptr) {
+    Panel& panel = *built;
     float scale = 1.0F;
     if (m_platform != nullptr) {
       if (const auto* output = m_platform->wayland().findOutputByWl(m_platform->preferredInteractiveOutput());

@@ -53,10 +53,6 @@ namespace settings {
   [[nodiscard]] Flex* addSettingsCard(Flex& parent, std::string_view title, float scale);
   // A caption above a card (direction A); the returned body takes the rows. Empty caption: card only.
   [[nodiscard]] Flex* addSettingsGroupCard(Flex& parent, std::string_view caption, float scale);
-  // Wallpaper stand-in for previews (Displays, Dock): the mockup gradient of the resolved light or dark scheme.
-  void applyWallpaperIllustration(Flex& flex);
-  // Its three colours, at 0, 0.6 and 1 across.
-  [[nodiscard]] std::array<Color, 3> wallpaperIllustrationColors(bool light);
   // Hairline between the rows of a card body.
   void addSettingsRowSeparators(Flex& body, float scale);
   // A full-width chevron row that opens another view or a fold; `trailing` is a muted value or count.
@@ -77,15 +73,13 @@ namespace settings {
   );
 
   [[nodiscard]] bool isBlankInput(std::string_view text);
-  [[nodiscard]] std::string formatSliderValue(double value, bool integerValue);
   // The text beside a slider: the value with its unit, a fraction without one as a percentage.
   [[nodiscard]] std::string formatSliderText(double value, bool integerValue, const std::string& suffix);
-  [[nodiscard]] std::optional<double> parseDoubleInput(std::string_view text);
 
   [[nodiscard]] std::vector<SelectOption> sessionActionKindOptions();
   [[nodiscard]] std::string
-  sessionActionRowSummary(const std::vector<SelectOption>& kindOptions, const SessionPanelActionConfig& row);
-  [[nodiscard]] std::string sessionActionDisplayTitle(const SessionPanelActionConfig& row);
+  sessionActionRowSummary(const std::vector<SelectOption>& kindOptions, const SessionAction& row);
+  [[nodiscard]] std::string sessionActionDisplayTitle(const SessionAction& row);
 
   // The first shortcut bound to `action`, as its keys are printed; empty when none is.
   [[nodiscard]] std::string shortcutFor(const SettingsControl& compositor, std::string_view action);

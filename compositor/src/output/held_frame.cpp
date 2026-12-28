@@ -1,8 +1,9 @@
 #include "output/held_frame.h"
 
-#include "config/config.h"
 #include "core/animation.h"
 #include "core/log.h"
+#include "design_tokens.h"
+#include "scene/animation_settings.h"
 #include "wlr.h"
 
 #include <algorithm>

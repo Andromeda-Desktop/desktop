@@ -20,6 +20,7 @@
 #include "ui/controls/label.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "util/bounded_cache.h"
 
 #include <algorithm>
 #include <unistd.h>
@@ -30,7 +31,7 @@
 #include <cstdlib>
 #include <array>
 #include <cmath>
-#include <atomic>
+#include <utility>
 #include <condition_variable>
 #include <deque>
 #include <dirent.h>
@@ -40,6 +41,22 @@
 #include <thread>
 
 namespace fs = std::filesystem;
+
+// One uploaded picture, shared by the cache and every icon that shows it, so eviction never frees one on screen.
+struct FileArt {
+  TextureHandle handle;
+  float side = 0.0F;                  // pages: logical px of the square covered from the icon's top left corner
+  TextureManager* textures = nullptr; // null: nothing to unload
+
+  FileArt() = default;
+  FileArt(const FileArt&) = delete;
+  FileArt& operator=(const FileArt&) = delete;
+  ~FileArt() {
+    if (textures != nullptr) {
+      textures->unload(handle);
+    }
+  }
+};
 
 namespace {
   // The art is drawn on a 64 grid (mockup .fold / .pg); every offset below is in those units.
@@ -167,25 +184,79 @@ namespace {
     return handle;
   }
 
-  // One texture per (asset, pixel size) for every icon on screen: SVG rasterising stays off the scroll path.
-  TextureHandle iconTexture(Renderer& renderer, const std::string& asset, int px) {
-    static std::map<std::pair<std::string, int>, TextureHandle> cache;
-    static std::uint64_t cacheGeneration = 0;
-    TextureManager* tm = &renderer.textureManager();
-    // A new GL context (compositor reconnect) has a new generation: the cached handles name dead textures.
-    if (tm->generation() != cacheGeneration) {
-      cache.clear();
-      cacheGeneration = tm->generation();
+  // A plain asset has a name and a size; a drawn page adds its colour, art, scale and text generation.
+  struct ArtKey {
+    std::string name;
+    float size = 0.0F;
+    std::uint32_t color = 0;
+    Art art = Art::Doc;
+    float scale = 1.0F;
+    std::uint64_t textGeneration = 0;
+    bool operator==(const ArtKey&) const = default;
+  };
+  struct ArtKeyHash {
+    std::size_t operator()(const ArtKey& key) const noexcept {
+      std::size_t seed = std::hash<std::string>{}(key.name);
+      for (const std::size_t part :
+           {std::hash<float>{}(key.size), std::hash<std::uint32_t>{}(key.color),
+            static_cast<std::size_t>(key.art), std::hash<float>{}(key.scale),
+            std::hash<std::uint64_t>{}(key.textGeneration)}) {
+        seed ^= part + 0x9e3779b9U + (seed << 6U) + (seed >> 2U);
+      }
+      return seed;
     }
-    const auto key = std::pair{asset, px};
-    if (auto it = cache.find(key); it != cache.end()) {
-      return it->second;
+  };
+
+  // Never destroyed: at exit the GL context that owns the textures is already gone.
+  class ArtCache {
+  public:
+    using Entries = BoundedCache<ArtKey, std::shared_ptr<FileArt>, ArtKeyHash>;
+
+    ArtCache(CacheName name, std::size_t bytes)
+        : m_entries(
+              name, {.entries = 512, .bytes = bytes},
+              [](const std::shared_ptr<FileArt>& art) {
+                return static_cast<std::size_t>(art->handle.width) * static_cast<std::size_t>(art->handle.height) * 4U;
+              },
+              {}, CacheRelease::UnderPressure
+          ) {}
+
+    // A new GL context (compositor reconnect) has a new generation: the cached handles name dead textures.
+    Entries& of(const TextureManager& textures) {
+      if (textures.generation() != m_generation) {
+        m_entries.clear([](ArtKey&, std::shared_ptr<FileArt>& art) { art->textures = nullptr; });
+        m_generation = textures.generation();
+      }
+      return m_entries;
+    }
+
+  private:
+    Entries m_entries;
+    std::uint64_t m_generation = 0;
+  };
+
+  std::shared_ptr<FileArt> uploadArt(TextureManager& tm, const LoadedImageFile& image, float side = 0.0F) {
+    auto art = std::make_shared<FileArt>();
+    art->handle = uploadIcon(tm, image);
+    art->side = side;
+    art->textures = &tm;
+    return art;
+  }
+
+  // One texture per (asset, pixel size) for every icon on screen: SVG rasterising stays off the scroll path.
+  std::shared_ptr<FileArt> iconTexture(Renderer& renderer, const std::string& asset, int px) {
+    // A view's art cannot cover more than two layers of a 3840x2160 screen (a folder is two): 64 MiB.
+    static auto* cache = new ArtCache("files.icons", 64U * 1024U * 1024U);
+    TextureManager* tm = &renderer.textureManager();
+    ArtCache::Entries& entries = cache->of(*tm);
+    const ArtKey key{.name = asset, .size = static_cast<float>(px)};
+    if (const auto* hit = entries.find(key)) {
+      return *hit;
     }
     const fs::path svg = paths::assetPath("files-icons/" + asset + ".svg");
     struct stat st{};
     if (::stat(svg.c_str(), &st) != 0) {
-      cache.emplace(key, TextureHandle{});
-      return {};
+      return entries.put(key, std::make_shared<FileArt>());
     }
     const IconRasterHeader source{.mtimeNs = sys::mtimeNs(st),
                                   .size = static_cast<std::int64_t>(st.st_size)};
@@ -196,15 +267,12 @@ namespace {
       if (!loaded) {
         static constexpr Logger kLog("file-icon");
         kLog.warn("failed to load icon {}: {}", svg.string(), loaded.error());
-        cache.emplace(key, TextureHandle{});
-        return {};
+        return entries.put(key, std::make_shared<FileArt>());
       }
       image = std::move(*loaded);
       writeIconRaster(raster, source, *image);
     }
-    const TextureHandle handle = uploadIcon(*tm, *image);
-    cache.emplace(key, handle);
-    return handle;
+    return entries.put(key, uploadArt(*tm, *image));
   }
 
   // mockup .play: a circle with a triangle of 2/5 its size.
@@ -340,40 +408,23 @@ namespace {
     return root;
   }
 
-  struct PageTexture {
-    TextureHandle texture;
-    float side = 0.0F; // logical px of the square it covers from the icon's top left corner
-  };
-
   // The page or card as one texture for every icon that shows it: a file cell draws one picture, not twenty shapes.
-  PageTexture pageTexture(Renderer& renderer, const Kind& kind, float size) {
-    struct Key {
-      std::string badge;
-      std::uint32_t color = 0;
-      Art art = Art::Doc;
-      float size = 0.0F;
-      float scale = 1.0F;
-      std::uint64_t textGeneration = 0;
-      auto operator<=>(const Key&) const = default;
-    };
-    static std::map<Key, PageTexture> cache;
-    static std::uint64_t cacheGeneration = 0;
+  std::shared_ptr<FileArt> pageTexture(Renderer& renderer, const Kind& kind, float size) {
+    // A page is one layer over its icon, so a view's pages cannot cover more than a 3840x2160 screen: 32 MiB.
+    static auto* cache = new ArtCache("files.pages", 32U * 1024U * 1024U);
     TextureManager& tm = renderer.textureManager();
-    if (tm.generation() != cacheGeneration) {
-      cache.clear();
-      cacheGeneration = tm.generation();
-    }
+    ArtCache::Entries& entries = cache->of(tm);
     const float scale = renderer.renderScale();
-    Key key{
-        .badge = kind.badge,
+    ArtKey key{
+        .name = kind.badge,
+        .size = size,
         .color = kind.color,
         .art = kind.art,
-        .size = size,
         .scale = scale,
         .textGeneration = renderer.textMetricsGeneration()
     };
-    if (const auto it = cache.find(key); it != cache.end()) {
-      return it->second;
+    if (const auto* hit = entries.find(key)) {
+      return *hit;
     }
     // The first whole logical size that is also a whole number of pixels, so the copy lands 1:1 on the screen.
     const int least = static_cast<int>(std::ceil(size));
@@ -388,11 +439,9 @@ namespace {
     const std::unique_ptr<Node> art = pageArt(renderer, kind, size);
     const std::optional<LoadedImageFile> image = renderer.renderToImage(*art, side, side);
     if (!image) {
-      return {};
+      return std::make_shared<FileArt>();
     }
-    const PageTexture page{.texture = uploadIcon(tm, *image), .side = static_cast<float>(side)};
-    cache.emplace(std::move(key), page);
-    return page;
+    return entries.put(std::move(key), uploadArt(tm, *image, static_cast<float>(side)));
   }
 
   // Folder peeks: up to 3 visible entries per folder, read on a worker, cached by path + mtime.
@@ -402,11 +451,22 @@ namespace {
   };
   struct PeekEntry {
     std::int64_t mtimeNs = 0;
-    std::vector<PeekItem> peeks;
-    bool ready = false;
+    std::vector<PeekItem> peeks; // empty until the read lands
   };
-  std::mutex g_peekMutex;
-  std::map<std::string, PeekEntry> g_peeks;
+  // Main thread only. Kept while nothing shows a folder: a dropped one shows empty until it is read again.
+  BoundedCache<std::string, PeekEntry>& peekCache() {
+    static BoundedCache<std::string, PeekEntry> cache{
+        "files.folder-peeks", {.entries = 4096, .bytes = 1024 * 1024},
+        [](const PeekEntry& entry) {
+          std::size_t bytes = sizeof entry;
+          for (const PeekItem& item : entry.peeks) {
+            bytes += sizeof item + item.name.size();
+          }
+          return bytes;
+        }
+    };
+    return cache;
+  }
   std::map<int, std::function<void()>> g_peekListeners;
   int g_nextPeekListener = 1;
 
@@ -454,18 +514,10 @@ namespace {
   }
 
   std::vector<PeekItem> peekFolder(const std::string& path, std::int64_t mtimeNs) {
-    {
-      std::scoped_lock lock(g_peekMutex);
-      if (auto it = g_peeks.find(path); it != g_peeks.end() && it->second.mtimeNs == mtimeNs) {
-        return it->second.peeks;
-      }
-      // Bounded: a long session browses many folders; dropped entries are read again when shown.
-      constexpr std::size_t kMaxPeeks = 4096;
-      if (g_peeks.size() >= kMaxPeeks) {
-        std::erase_if(g_peeks, [](const auto& e) { return e.second.ready; });
-      }
-      g_peeks[path] = PeekEntry{.mtimeNs = mtimeNs};
+    if (const PeekEntry* entry = peekCache().find(path); entry != nullptr && entry->mtimeNs == mtimeNs) {
+      return entry->peeks;
     }
+    peekCache().put(path, PeekEntry{.mtimeNs = mtimeNs});
     enqueuePeek([path, mtimeNs] {
       std::vector<PeekItem> peeks;
       if (DIR* dir = ::opendir(path.c_str())) {
@@ -483,27 +535,28 @@ namespace {
         }
         ::closedir(dir);
       }
-      bool changed = false;
-      {
-        std::scoped_lock lock(g_peekMutex);
-        PeekEntry& entry = g_peeks[path];
-        if (entry.mtimeNs == mtimeNs) {
-          changed = !peeks.empty();
-          entry.peeks = std::move(peeks);
-          entry.ready = true;
+      if (peeks.empty()) {
+        return;
+      }
+      DeferredCall::callLater([path, mtimeNs, peeks = std::move(peeks)] {
+        PeekEntry* entry = peekCache().find(path);
+        if (entry == nullptr || entry->mtimeNs != mtimeNs) {
+          return;
         }
-      }
-      // One rebind per loop turn for every peek that landed in it, not one per folder.
-      static std::atomic<bool> posted{false};
-      if (changed && !posted.exchange(true)) {
-        DeferredCall::callLater([] {
-          posted = false;
-          const auto listeners = g_peekListeners;
-          for (const auto& [id, fn] : listeners) {
-            fn();
-          }
-        });
-      }
+        entry->peeks = peeks;
+        peekCache().remeasure(path);
+        // One rebind per loop turn for every peek that landed in it, not one per folder.
+        static bool posted = false;
+        if (!std::exchange(posted, true)) {
+          DeferredCall::callLater([] {
+            posted = false;
+            const auto listeners = g_peekListeners;
+            for (const auto& [id, fn] : listeners) {
+              fn();
+            }
+          });
+        }
+      });
     });
     return {};
   }
@@ -660,15 +713,17 @@ void FileIcon::bind(Renderer& renderer, const FileInfo& info, const fs::path& pa
   if (image) {
     bindArt(renderer, "pictures", 0.875F);
   } else if (video) {
-    const PageTexture card = pageTexture(renderer, {"", 0, Art::Video}, m_size);
-    showBack(renderer, card.texture, card.side, 0.0F);
+    std::shared_ptr<FileArt> card = pageTexture(renderer, {"", 0, Art::Video}, m_size);
+    const float side = card->side;
+    showBack(renderer, std::move(card), side, 0.0F);
     const auto [top, height] = videoCard(m_size);
     showDuration(renderer, m_size, top + height);
   } else if (type.starts_with("audio/")) {
     bindArt(renderer, "music", 0.875F);
   } else {
-    const PageTexture page = pageTexture(renderer, pageKind(info), m_size);
-    showBack(renderer, page.texture, page.side, 0.0F);
+    std::shared_ptr<FileArt> page = pageTexture(renderer, pageKind(info), m_size);
+    const float side = page->side;
+    showBack(renderer, std::move(page), side, 0.0F);
   }
 }
 
@@ -678,8 +733,9 @@ void FileIcon::bindArt(Renderer& renderer, const char* asset, float fraction) {
   showBack(renderer, iconTexture(renderer, asset, px), side, std::round((m_size - side) / 2.0F));
 }
 
-void FileIcon::showBack(Renderer& renderer, const TextureHandle& texture, float side, float offset) {
-  m_back->setExternalTexture(renderer, texture);
+void FileIcon::showBack(Renderer& renderer, std::shared_ptr<FileArt> art, float side, float offset) {
+  m_back->setExternalTexture(renderer, art->handle);
+  m_backArt = std::move(art);
   m_back->setSize(side, side);
   m_back->setPosition(offset, offset);
   m_back->setVisible(true);
@@ -724,7 +780,9 @@ void FileIcon::bindFolder(Renderer& renderer, const fs::path& path, std::int64_t
     // place(): the plain folder and its emblem at the lower right (mockup .place).
     showBack(renderer, iconTexture(renderer, "folder", px), m_size, 0.0F);
     const float e = std::round(m_size / 2.0F);
-    m_emblem->setExternalTexture(renderer, iconTexture(renderer, emblem, static_cast<int>(std::ceil(e * renderer.renderScale()))));
+    std::shared_ptr<FileArt> art = iconTexture(renderer, emblem, static_cast<int>(std::ceil(e * renderer.renderScale())));
+    m_emblem->setExternalTexture(renderer, art->handle);
+    m_emblemArt = std::move(art);
     m_emblem->setSize(e, e);
     m_emblem->setPosition(m_size - e, m_size - e - std::round(4.0F * u));
     m_emblem->setVisible(true);
@@ -805,7 +863,9 @@ void FileIcon::bindFolder(Renderer& renderer, const fs::path& path, std::int64_t
     mini->setRotation(deg * static_cast<float>(M_PI) / 180.0F);
     mini->setVisible(true);
   }
-  m_front->setExternalTexture(renderer, iconTexture(renderer, "folder-front", px));
+  std::shared_ptr<FileArt> front = iconTexture(renderer, "folder-front", px);
+  m_front->setExternalTexture(renderer, front->handle);
+  m_frontArt = std::move(front);
   m_front->setPosition(0.0F, 0.0F);
   m_front->setSize(m_size, m_size);
   m_front->setVisible(true);
@@ -821,7 +881,9 @@ PlaceIcon::PlaceIcon(std::string asset, float size)
 void PlaceIcon::doLayout(Renderer& renderer) {
   const int px = static_cast<int>(std::ceil(m_size * renderer.renderScale()));
   if (px != m_loadedPx) {
-    m_image->setExternalTexture(renderer, iconTexture(renderer, m_asset, px));
+    std::shared_ptr<FileArt> art = iconTexture(renderer, m_asset, px);
+    m_image->setExternalTexture(renderer, art->handle);
+    m_art = std::move(art);
     m_loadedPx = px;
   }
   m_image->setSize(m_size, m_size);

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "core/latest_request.h"
-#include "shell/bar/widgets/dbus_menu_client.h"
+#include "dbus/appmenu/dbus_menu_client.h"
 
 #include <cstdint>
 #include <functional>

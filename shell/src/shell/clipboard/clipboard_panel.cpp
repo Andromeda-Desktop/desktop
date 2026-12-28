@@ -19,6 +19,7 @@
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "util/bounded_cache.h"
 #include "util/string_utils.h"
 #include "clipboard/clipboard_service.h"
 
@@ -511,8 +512,8 @@ public:
 
   // The cached data URI of an image entry; empty while its decrypt and base64 run on the SharedWorker.
   [[nodiscard]] std::string imageUri(const ClipboardEntry& entry) {
-    if (const auto it = m_imageUris.find(entry.storageId); it != m_imageUris.end()) {
-      return it->second;
+    if (const std::string* uri = m_imageUris.peek(entry.storageId)) {
+      return *uri;
     }
     if (m_clipboard != nullptr && !entry.storageId.empty() && m_pendingUris.insert(entry.storageId).second) {
       m_clipboard->imageDataUriAsync(
@@ -524,12 +525,12 @@ public:
             if (!uri) {
               return;
             }
-            std::erase_if(m_imageUris, [this](const auto& cached) {
+            m_imageUris.eraseIf([this](const std::string& cached, const std::string&) {
               return std::ranges::none_of(m_clipboard->history(), [&](const ClipboardEntry& e) {
-                return e.storageId == cached.first;
+                return e.storageId == cached;
               });
             });
-            m_imageUris[id] = std::move(*uri);
+            m_imageUris.put(id, std::move(*uri));
             if (m_onImageReady) {
               m_onImageReady(id);
             }
@@ -584,7 +585,11 @@ private:
   const std::vector<std::size_t>* m_filteredIndices = nullptr;
   std::function<void(std::size_t)> m_onActivate;
   std::function<void(const std::string&)> m_onImageReady;
-  std::unordered_map<std::string, std::string> m_imageUris; // by storage id
+  // By storage id; freed with the panel's close. The cap is above the history's byte budget as base64, so a listed row
+  // never leaves.
+  BoundedCache<std::string, std::string> m_imageUris{
+      "clipboard.panel-images", {.bytes = 384 * 1024 * 1024}, [](const std::string& uri) { return uri.size(); }
+  };
   std::unordered_set<std::string> m_pendingUris;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
 };
@@ -973,6 +978,9 @@ void ClipboardPanel::doUpdate(Renderer& renderer) {
 }
 
 void ClipboardPanel::onOpen(std::string_view /*context*/) {
+  if (m_clipboard != nullptr) {
+    m_payloadHold = m_clipboard->holdPayloads();
+  }
   m_selectedIndex = 0;
   m_previewPayloadIndex = static_cast<std::size_t>(-1);
   m_pendingPreviewPayloadIndex = static_cast<std::size_t>(-1);
@@ -1043,9 +1051,10 @@ void ClipboardPanel::onClose() {
   m_lastHeight = 0.0F;
   m_pendingScrollToSelected = false;
 
-  if (m_clipboard != nullptr) {
-    m_clipboard->evictAllPayloads();
-  }
+  // An evicted payload is read again at the next open.
+  m_previewLoadId.clear();
+  m_previewLoad = PreviewLoad::None;
+  m_payloadHold = {};
   if (m_asyncTextures != nullptr) {
     // About one screen of thumbnails stays resident, so the next open draws them in its first frame.
     DeferredCall::callLater([asyncTextures = m_asyncTextures] { asyncTextures->trimUnused(32); });

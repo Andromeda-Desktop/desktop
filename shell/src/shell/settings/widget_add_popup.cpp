@@ -1,3 +1,4 @@
+#include "bar/bar_widget_config.h"
 #include "shell/settings/widget_add_popup.h"
 
 #include "config/config_service.h"
@@ -7,8 +8,8 @@
 #include "render/render_target.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
+#include "shell/bar/bar_widget_registry.h"
 #include "shell/settings/bar_widget_editor.h"
-#include "shell/settings/widget_settings_registry.h"
 #include "ui/builders.h"
 #include "ui/style.h"
 #include "util/string_utils.h"
@@ -44,12 +45,12 @@ namespace settings {
 
     bool widgetReferenceNameExists(const Config& cfg, std::string_view name) {
       const std::string key(name);
-      if (isBuiltInWidgetType(name) || cfg.widgets.contains(key)) {
+      if (isBuiltInWidgetType(name) || cfg.features.get<BarWidgets>().byName.contains(key)) {
         return true;
       }
 
       std::unordered_set<std::string> seen;
-      for (const auto& bar : cfg.bars) {
+      for (const auto& bar : bars(cfg)) {
         collectWidgetReferenceNames(bar.startWidgets, seen);
         collectWidgetReferenceNames(bar.centerWidgets, seen);
         collectWidgetReferenceNames(bar.endWidgets, seen);

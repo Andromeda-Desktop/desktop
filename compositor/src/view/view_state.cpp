@@ -1,6 +1,6 @@
-#include "config/config.h"
 #include "core/log.h"
 #include "input/cursor.h"
+#include "input/input_settings.h"
 #include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
@@ -10,6 +10,7 @@
 #include "scene/surface_blur.h"
 #include "server/desktop_shell.h"
 #include "server/server.h"
+#include "server/session_settings.h"
 #include "view/view.h"
 #include "view/snap_assist.h"
 extern "C" {
@@ -95,7 +96,7 @@ namespace andromeda {
   }
 
   void View::handleRequestMove(void* data) {
-    if (!config().input.clientWindowDrag) {
+    if (!inputSettings().clientWindowDrag) {
       return;
     }
     if (m_toplevel == nullptr) {
@@ -683,7 +684,7 @@ namespace andromeda {
     if (m_openingSplitTile) {
       return false;
     }
-    if (config().general.honorRestoredMaximize) {
+    if (generalSettings().honorRestoredMaximize) {
       return true;
     }
     // Andromeda apps restore maximize unasked, except as a new scrolling tile, which opens at the default column width.
@@ -717,6 +718,8 @@ namespace andromeda {
       return;
     }
     const bool wasTiled = tiled();
+    const int shownX = layoutX();
+    const int shownY = layoutY();
     const bool keepMaximized = scheduledMaximized() && !scheduledFullscreen() && !currentFullscreen();
     const bool keepMaximizedToEdges = keepMaximized && maximizedToEdges();
     const wlr_box* restoreBox =
@@ -773,6 +776,12 @@ namespace andromeda {
         setMaximizedToEdges(true);
       } else {
         setMaximized(true);
+      }
+      if (wasTiled) {
+        // The restore size and place above are never seen: the move to the maximized box starts where the tile showed.
+        const FloatingPoint target{.x = layoutTargetX(), .y = layoutTargetY()};
+        setPosition(shownX, shownY);
+        animateTo(target.x, target.y);
       }
     }
   }
@@ -1141,7 +1150,7 @@ namespace andromeda {
         && mapped()
         && m_onActiveWorkspace
         && (scheduledFullscreen() || currentFullscreen())
-        && config().input.focus.followsMouseEnabled();
+        && inputSettings().focus.followsMouseEnabled();
     kLog.debug(
         "set_fullscreen '{}' [{}] -> {} (tiled={}, ws_active={})", appId() != nullptr ? appId() : "?",
         static_cast<const void*>(this), fullscreen, tiled(), m_workspace != nullptr && m_workspace->active()

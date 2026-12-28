@@ -12,12 +12,12 @@
 #include "i18n/i18n.h"
 #include "launcher/panel_catalog.h"
 #include "pipewire/sound_player.h"
-#include "shell/bar/widget_gesture.h"
+#include "bar/widget_gesture.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/control_center/control_center_panel.h"
-#include "shell/control_center/shortcut_registry.h"
-#include "shell/settings/color_spec_picker.h"
-#include "shell/wallpaper/wallpaper_paths.h"
+#include "shell/shortcuts/shortcut_registry.h"
+#include "shell/color_spec_picker.h"
+#include "wallpaper/wallpaper_paths.h"
 #include "system/sysmon_threshold_profile.h"
 #include "ui/app_icon_colorization.h"
 #include "util/file_utils.h"
@@ -69,8 +69,8 @@ namespace settings {
     SelectSetting
     plainSelect(std::initializer_list<std::pair<std::string_view, std::string_view>> items, std::string_view selected);
     [[nodiscard]] inline bool
-    hasFeature(const RegistryEnvironment& env, noctalia::config::schema::RowSpec::Needs needs) {
-      using Needs = noctalia::config::schema::RowSpec::Needs;
+    hasFeature(const RegistryEnvironment& env, andromeda::config::schema::RowSpec::Needs needs) {
+      using Needs = andromeda::config::schema::RowSpec::Needs;
       switch (needs) {
       case Needs::None:
         return true;
@@ -93,7 +93,7 @@ namespace settings {
     }
     // Choices known only at runtime: select options or list suggestions. Outputs, Fonts and BatteryDevices need `env`.
     std::vector<SelectOption>
-    runtimeOptions(noctalia::config::schema::RowSpec::Options options, const RegistryEnvironment* env);
+    runtimeOptions(andromeda::config::schema::RowSpec::Options options, const RegistryEnvironment* env);
     ColorSpecPickerSetting
     colorSpecPicker(const std::optional<ColorSpec>& selected, bool allowNone, std::string noneLabel = {});
     ColorSpecPickerSetting
@@ -110,10 +110,10 @@ namespace settings {
     // through the field's own write(), so a row shows exactly what the config file would hold.
     template <typename Struct>
     std::vector<SettingEntry> generateSchemaEntries(
-        const noctalia::config::schema::Schema<Struct>& schema, const Struct& values,
+        const andromeda::config::schema::Schema<Struct>& schema, const Struct& values,
         const std::vector<std::string>& prefix, const RegistryEnvironment* env = nullptr
     ) {
-      using noctalia::config::schema::RowSpec;
+      using andromeda::config::schema::RowSpec;
       std::vector<SettingEntry> entries;
       for (const auto& field : schema) {
         if (!field.row) {
@@ -132,7 +132,7 @@ namespace settings {
           break;
         case RowSpec::Kind::Slider: {
           SliderSetting slider{
-              noctalia::config::schema::finiteDouble(value).value_or(0.0), row.range.min.value(),
+              andromeda::config::schema::finiteDouble(value).value_or(0.0), row.range.min.value(),
               row.range.max.value(), row.range.step.value(), row.integer
           };
           slider.valueSuffix = row.suffix;
@@ -165,7 +165,7 @@ namespace settings {
         case RowSpec::Kind::Stepper:
           control = StepperSetting{
               .value = std::clamp(
-                  static_cast<int>(std::lround(noctalia::config::schema::finiteDouble(value).value_or(0.0))),
+                  static_cast<int>(std::lround(andromeda::config::schema::finiteDouble(value).value_or(0.0))),
                   static_cast<int>(row.range.min.value()), static_cast<int>(row.range.max.value())
               ),
               .minValue = static_cast<int>(row.range.min.value()),
@@ -187,7 +187,7 @@ namespace settings {
           const int minValue = static_cast<int>(row.range.min.value());
           const int maxValue = static_cast<int>(row.range.max.value());
           std::optional<int> current;
-          if (const auto v = noctalia::config::schema::finiteDouble(value)) {
+          if (const auto v = andromeda::config::schema::finiteDouble(value)) {
             current = std::clamp(static_cast<int>(std::lround(*v)), minValue, maxValue);
           }
           control = OptionalStepperSetting{
@@ -242,18 +242,19 @@ namespace settings {
     // of the parent field with the same key; unset shows "inherit", and the stepper leaves it at the parent value.
     template <typename Parent, typename Override>
     std::vector<SettingEntry> generateInheritEntries(
-        const noctalia::config::schema::Schema<Parent>& parentSchema, const Parent& parent,
-        const noctalia::config::schema::Schema<Override>& overrideSchema, const Override& values,
+        const andromeda::config::schema::Schema<Parent>& parentSchema, const Parent& parent,
+        const andromeda::config::schema::Schema<Override>& overrideSchema, const Override& values,
         const std::vector<std::string>& prefix
     ) {
-      using noctalia::config::schema::RowSpec;
-      noctalia::config::schema::Schema<Override> schema;
+      using andromeda::config::schema::RowSpec;
+      andromeda::config::schema::Schema<Override> schema;
       for (const auto& parentField : parentSchema) {
         if (!parentField.row
             || (parentField.row->kind != RowSpec::Kind::Color && parentField.row->kind != RowSpec::Kind::OptionalStepper)) {
           continue;
         }
-        const auto it = std::ranges::find(overrideSchema, parentField.key, &noctalia::config::schema::Field<Override>::key);
+        const auto it =
+            std::ranges::find(overrideSchema, parentField.key, &andromeda::config::schema::Field<Override>::key);
         if (it == overrideSchema.end()) {
           continue;
         }
@@ -263,7 +264,7 @@ namespace settings {
         if (row.kind == RowSpec::Kind::OptionalStepper) {
           toml::table written;
           parentField.write(written, parent);
-          if (const auto v = noctalia::config::schema::finiteDouble(std::as_const(written)[parentField.key])) {
+          if (const auto v = andromeda::config::schema::finiteDouble(std::as_const(written)[parentField.key])) {
             row.fallback = std::clamp(
                 static_cast<int>(std::lround(*v)), static_cast<int>(row.range.min.value()),
                 static_cast<int>(row.range.max.value())

@@ -62,7 +62,6 @@ OskKeymap::OskKeymap() : m_context(xkb_context_new(XKB_CONTEXT_NO_FLAGS)) {
     m_compose = xkb_compose_state_new(table, XKB_COMPOSE_STATE_NO_FLAGS);
     xkb_compose_table_unref(table);
   }
-  load({});
 }
 
 OskKeymap::~OskKeymap() {

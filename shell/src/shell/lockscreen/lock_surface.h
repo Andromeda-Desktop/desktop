@@ -2,9 +2,11 @@
 
 #include "shell/lockscreen/lock_prompt_hint.h"
 
-#include "capture/screencopy_capture.h"
+#include "compositors/screencopy_capture.h"
 #include "config/config_service.h"
 #include "core/timer_manager.h"
+#include "lock_notice/lock_timers.h"
+#include "lockscreen/lockscreen_settings.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/color.h"
 #include "render/core/shared_texture_cache.h"
@@ -24,12 +26,11 @@
 #include "shell/lockscreen/lock_intro.h"
 #include "shell/lockscreen/lock_phone_row.h"
 #include "shell/lockscreen/lock_timer_card.h"
-#include "shell/lockscreen/lock_timers.h"
-#include "shell/lockscreen/lockscreen_login_box.h"
+#include "widgets/lockscreen_login_box.h"
 #include "shell/lockscreen/lockscreen_transition.h"
 #include "shell/lockscreen/password_requirement.h"
 #include "shell/osk/osk_overlay.h"
-#include "shell/wallpaper/wallpaper_depth.h"
+#include "wallpaper/wallpaper_depth.h"
 #include "wayland/surface.h"
 
 #include <array>
@@ -64,7 +65,7 @@ class WallpaperNode;
 class WeatherService;
 struct KeyboardEvent;
 struct PointerEvent;
-struct SessionPanelActionConfig;
+struct SessionAction;
 
 class LockscreenWidgetsHost;
 
@@ -298,7 +299,7 @@ private:
   void syncRegularExtras(Renderer& renderer);
   void rebuildSessionButtons();
   void ensureLayoutChipInPasswordRow();
-  [[nodiscard]] std::vector<SessionPanelActionConfig> resolveSessionActions() const;
+  [[nodiscard]] std::vector<SessionAction> resolveSessionActions() const;
   void layoutRyoku(
       RyokuScene& ryoku, Renderer& renderer, float sw, float sh, const lockscreen_login_box::LoginBoxStyle& style
   );
@@ -318,7 +319,7 @@ private:
   [[nodiscard]] bool keyboardPress(OskModel::Contact contact, float x, float y);
   // Runs power menu item `index`, or first asks with the inhibitor alert when another app blocks it.
   void requestPower(int index);
-  void invokeSessionAction(const SessionPanelActionConfig& cfg);
+  void invokeSessionAction(const SessionAction& cfg);
   void runPower(int index, bool skipInhibitors);
   void startAndromedaClock();
   void startRyokuSweep();

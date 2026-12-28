@@ -145,8 +145,9 @@ verify_workspace_slide() {
   local base_rx base_ry base_rw base_rh base_gx base_gy base_gw base_gh
   read -r base_rx base_ry base_rw base_rh < <(red_bounds "$image")
   read -r base_gx base_gy base_gw base_gh < <(green_bounds "$image")
-  local base_delta=$((2 * base_gx + base_gw - 2 * base_rx - base_rw))
-  local previous_rx=$base_rx previous_gx=$base_gx
+  # Right edges: a window that fills the screen is cut off at the left as it leaves.
+  local base_delta=$((base_gx + base_gw - base_rx - base_rw))
+  local previous_right=$((base_rx + base_rw)) previous_green=$((base_gx + base_gw))
 
   "$ANDROMEDA" msg "workspace-switch:$destination" > /dev/null
   "$ANDROMEDA" clock-advance 250
@@ -164,7 +165,7 @@ verify_workspace_slide() {
     local rx ry rw rh gx gy gw gh current_delta delta_error red_y_error green_y_error
     read -r rx ry rw rh < <(red_bounds "$image")
     read -r gx gy gw gh < <(green_bounds "$image")
-    current_delta=$((2 * gx + gw - 2 * rx - rw))
+    current_delta=$((gx + gw - rx - rw))
     delta_error=$(absolute $((current_delta - base_delta)))
     red_y_error=$(absolute $((ry - base_ry)))
     green_y_error=$(absolute $((gy - base_gy)))
@@ -172,12 +173,12 @@ verify_workspace_slide() {
       echo "$phase: close snapshot did not travel rigidly with its workspace anchor at $label: delta_error=$delta_error red_y_error=$red_y_error green_y_error=$green_y_error"
       return 1
     fi
-    if ((previous_rx - rx < 80 || previous_gx - gx < 80)); then
-      echo "$phase: close snapshot and anchor did not both move left at $label: red=$previous_rx->$rx green=$previous_gx->$gx"
+    if ((previous_right - rx - rw < 80 || previous_green - gx - gw < 80)); then
+      echo "$phase: close snapshot and anchor did not both move left at $label: red=$previous_right->$((rx + rw)) green=$previous_green->$((gx + gw))"
       return 1
     fi
-    previous_rx=$rx
-    previous_gx=$gx
+    previous_right=$((rx + rw))
+    previous_green=$((gx + gw))
   done
 
   # The slide has ended, but the four-second close timeline has not. Workspace ownership must hide both objects.

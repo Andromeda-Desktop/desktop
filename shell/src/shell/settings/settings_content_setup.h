@@ -1,7 +1,7 @@
 #pragma once
 
 #include "shell/desktop_layout/desktop_layout.h"
-#include "shell/setup/setup_words.h"
+#include "shell/settings/setup_words.h"
 
 #include <cstddef>
 #include <functional>

@@ -1,11 +1,11 @@
 #include "shell/settings/vpn_page.h"
 
 #include "core/blocking_pool.h"
+#include "core/sys/secure_wipe.h"
 #include "dbus/network/inetwork_service.h"
 #include "dbus/network/openvpn_import.h"
 #include "i18n/i18n.h"
 #include "ui/dialogs/file_dialog.h"
-#include "util/secure_wipe.h"
 
 #include <algorithm>
 #include <array>

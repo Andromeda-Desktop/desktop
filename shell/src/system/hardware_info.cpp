@@ -464,6 +464,10 @@ std::string diskUsageLabel(const std::string& mountPoint) {
 
 std::string compositorLabel() { return detectCompositor(); }
 
+CompositorIdentity compositorIdentity() {
+  return {.name = std::string(compositors::name(compositors::detect())), .envHint = std::string(compositors::envHint())};
+}
+
 std::optional<std::string> compositorVersionLine(std::function<void()> onResolved) {
   enum class State : std::uint8_t { Idle, Pending, Resolved };
   static State state = State::Idle;

@@ -80,7 +80,7 @@ int main() {
   TEST_CHECK(manager.history().empty());
 
   // Filtered-out senders stay out of history when dismissed.
-  manager.setFilters({NotificationFilterConfig{
+  manager.setFilters({NotificationFilter{
       .name = "no-history",
       .match = "history-test",
       .saveHistory = false,

@@ -3,9 +3,11 @@
 #include <algorithm>
 #include <cstddef>
 #include <map>
+#include <optional>
 #include <print>
 #include <random>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // Model test: random operation sequences against a reference LRU list. Invariants after every step:
@@ -25,7 +27,7 @@ namespace {
     std::map<int, int> evicted; // value id -> evict count
     std::vector<std::pair<std::string, Value>> model; // most recently used first
     BoundedCache<std::string, Value> cache{
-        {.entries = entryCap, .bytes = byteCap}, [](const Value& v) { return v.bytes; },
+        "test.model", {.entries = entryCap, .bytes = byteCap}, [](const Value& v) { return v.bytes; },
         [&](std::string& key, Value& v) {
           ++evicted[v.id];
           key.assign(key.size(), '\0');
@@ -136,7 +138,9 @@ namespace {
 
   int idleCase() {
     int evictions = 0;
-    BoundedCache<int, int> cache{{}, [](const int&) { return std::size_t{1}; }, [&](int&, int&) { ++evictions; }};
+    BoundedCache<int, int> cache{
+        "test.idle", {}, [](const int&) { return std::size_t{1}; }, [&](int&, int&) { ++evictions; }
+    };
     cache.put(1, 1);
     cache.put(2, 2);
     const auto cutoff = BoundedCache<int, int>::Clock::now() + std::chrono::seconds(1);
@@ -153,6 +157,75 @@ namespace {
     return 0;
   }
 
+  int listCase() {
+    const auto listed = [](std::string_view name) -> std::optional<CacheUsage> {
+      for (const CacheUsage& usage : BoundedCacheList::usage()) {
+        if (std::string_view(usage.name) == name) {
+          return usage;
+        }
+      }
+      return std::nullopt;
+    };
+    bool ok = true;
+    const auto holds = [&](std::string_view name, std::size_t entries, std::size_t bytes, const char* when) {
+      const auto usage = listed(name);
+      if (!usage.has_value() || usage->entries != entries || usage->bytes != bytes) {
+        std::println(stderr, "bounded_cache_test: wrong list entry for {} {}", name, when);
+        ok = false;
+      }
+    };
+    const auto size = [](const int& v) { return static_cast<std::size_t>(v); };
+    {
+      BoundedCache<int, int> small{"test.small", {.entries = 2, .bytes = 100}, size};
+      std::optional<BoundedCache<int, int>> large;
+      large.emplace(CacheName{"test.large"}, BoundedCache<int, int>::Limits{}, size, BoundedCache<int, int>::EvictFn{},
+                    CacheRelease::UnderPressure);
+      holds("test.small", 0, 0, "when made");
+      const auto made = listed("test.small");
+      if (!made.has_value() || made->entryLimit != 2 || made->byteLimit != 100) {
+        std::println(stderr, "bounded_cache_test: the list must give the limits");
+        ok = false;
+      }
+      small.put(1, 10);
+      holds("test.small", 1, 10, "after put");
+      small.put(1, 20);
+      holds("test.small", 1, 20, "after a replace");
+      small.put(2, 5);
+      small.put(3, 7);
+      holds("test.small", 2, 12, "after an eviction");
+      small.erase(2);
+      holds("test.small", 1, 7, "after erase");
+      large->put(1, 50);
+      std::vector<std::string_view> names;
+      for (const CacheUsage& usage : BoundedCacheList::usage()) {
+        names.emplace_back(usage.name);
+      }
+      if (names != std::vector<std::string_view>{"test.large", "test.small"}) {
+        std::println(stderr, "bounded_cache_test: the list must be largest first");
+        ok = false;
+      }
+      BoundedCacheList::releaseUnderPressure();
+      holds("test.large", 0, 0, "after pressure");
+      holds("test.small", 1, 7, "after pressure");
+      small.clear();
+      holds("test.small", 0, 0, "after clear");
+      large.reset();
+      if (listed("test.large").has_value()) {
+        std::println(stderr, "bounded_cache_test: a destroyed cache is still listed");
+        ok = false;
+      }
+      ReportedCache page{"test.page", 100};
+      page.report(3, 64);
+      BoundedCacheList::releaseUnderPressure();
+      holds("test.page", 3, 64, "as reported, pressure or not");
+    }
+    if (!BoundedCacheList::usage().empty()) {
+      std::println(stderr, "bounded_cache_test: destroyed caches are still listed");
+      ok = false;
+    }
+    return ok ? 0 : 1;
+  }
+
 } // namespace
 
 int main() {
@@ -161,5 +234,5 @@ int main() {
       return 1;
     }
   }
-  return idleCase();
+  return idleCase() + listCase();
 }

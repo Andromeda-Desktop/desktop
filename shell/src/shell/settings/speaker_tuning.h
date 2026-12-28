@@ -2,7 +2,7 @@
 
 #include "core/requested.h"
 #include "shell/settings/speaker_sound.h"
-#include "ui/signal.h"
+#include "core/signal.h"
 
 #include <functional>
 #include <memory>

@@ -10,7 +10,7 @@
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_picture.h"
 #include "shell/settings/settings_selection_style.h"
-#include "shell/settings/widget_settings_registry.h"
+#include "shell/bar/bar_widget_registry.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/image.h"
@@ -164,7 +164,8 @@ namespace settings {
       }
       auto found = std::ranges::find(known, name, &WidgetPickerEntry::value);
       if (found == known.end()) {
-        if (const auto widget = cfg.widgets.find(name); widget != cfg.widgets.end()) {
+        const auto& widgets = cfg.features.get<BarWidgets>().byName;
+        if (const auto widget = widgets.find(name); widget != widgets.end()) {
           found = std::ranges::find(known, widget->second.type, &WidgetPickerEntry::value);
         }
       }
@@ -263,7 +264,8 @@ namespace settings {
         const std::string name = chipName(cfg, item);
         const bool group = isCapsuleGroupToken(item);
         bool enabled = true;
-        if (const auto widget = cfg.widgets.find(item); widget != cfg.widgets.end()) {
+        const auto& widgets = cfg.features.get<BarWidgets>().byName;
+        if (const auto widget = widgets.find(item); widget != widgets.end()) {
           enabled = widget->second.getBool("enabled", true);
         }
 

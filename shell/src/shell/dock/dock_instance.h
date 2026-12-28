@@ -1,17 +1,18 @@
 #pragma once
 
 #include "config/config_types.h"
+#include "core/signal.h"
 #include "core/timer_manager.h"
 #include "design_tokens.h"
+#include "dock/dock_settings.h"
 #include "motion/desk_motion.h"
 #include "ui/controls/lens_track.h"
 #include "shell/chrome_transition.h"
-#include "shell/dock/dock_geometry.h"
+#include "dock/dock_geometry.h"
 #include "render/scene/input_dispatcher.h"
 #include "shell/dock/dock_items.h"
 #include "shell/dock/dock_model.h"
 #include "shell/dock/dock_state.h"
-#include "ui/signal.h"
 #include "ui/style.h"
 #include "wayland/glass_surface.h"
 #include "wayland/surface.h"
@@ -67,7 +68,7 @@ namespace shell::dock {
     std::int32_t outputLogicalWidth = 0;
     std::int32_t outputLogicalHeight = 0;
     std::int32_t barDepth = 0; // of the bars on its edge that reserve nothing (hidingBarDepth): it stands past them
-    DockConfig config;
+    DockSettings config;
     std::string monitorOverrideTable;
     bool pinnedOverridden = false;
     bool trashOverridden = false; // the monitor override table sets show_trash
@@ -89,6 +90,7 @@ namespace shell::dock {
     // The dock glass as one dsk shape (v10): the compositor draws its blur, tint and shadow.
     std::unique_ptr<DskShapeClient> shape;
     std::array<double, 4> shapeClip{};
+    float shapeOpacity = 1.0F;
     // sceneRoot must be destroyed before `animations` — ~Node() calls cancelForOwner().
     AnimationManager animations;
     std::unique_ptr<Node> sceneRoot;
@@ -157,6 +159,8 @@ namespace shell::dock {
     [[nodiscard]] std::size_t separatorCount() const { return (snapshot.hasSeparator() ? 1U : 0U) + trashCells(); }
     // Auto-hide: tracks visibility [0,1] driven by chromeShown.
     float hideOpacity = 1.0F;
+    // The fade of a dock that was just created; multiplies the reveal of the slide.
+    float arrivalOpacity = 1.0F;
     bool shown = true;
     bool keyboardHeld = false; // the keyboard is in this dock, which stays shown meanwhile
     // Aside: the Andromeda overview is open, the dock slides away on the auto-hide path and takes no input.
@@ -214,14 +218,14 @@ namespace shell::dock {
       bool needsLayout
   );
   void buildScene(DockInstance& instance, DockInstanceDependencies deps, const DockInstanceCallbacks& callbacks);
-  void resizeSurface(DockInstance& instance, const DockConfig& cfg, const ShellConfig::ShadowConfig& shadowConfig);
-  void applyPanelPalette(DockInstance& instance, const DockConfig& cfg);
-  void syncDockSlideLayerTransform(DockInstance& instance, const DockConfig& cfg);
-  void applyDockCompositorBlur(DockInstance& instance, const DockConfig& cfg);
+  void resizeSurface(DockInstance& instance, const DockSettings& cfg, const ShellConfig::ShadowConfig& shadowConfig);
+  void applyPanelPalette(DockInstance& instance, const DockSettings& cfg);
+  void syncDockSlideLayerTransform(DockInstance& instance, const DockSettings& cfg);
+  void applyDockCompositorBlur(DockInstance& instance, const DockSettings& cfg);
   // Grows the pill, its glass, viewport and input region `start` and `end` px past its rest ends on the main axis.
-  void applyDockZoomGrow(DockInstance& instance, const DockConfig& cfg, float start, float end);
+  void applyDockZoomGrow(DockInstance& instance, const DockSettings& cfg, float start, float end);
   // Slides the dock toward `target` (0 hidden, 1 shown); a running slide keeps its velocity. The value stays in 0..1.
-  void animateDockHide(DockInstance& instance, float target);
+  void animateDockHide(DockInstance& instance, bool visible);
   void startHideFadeOut(DockInstance& instance);
   // Fades the dock with an overview swipe's finger progress (0 closed, 1 open) instead of its own spring.
   void followOverviewGesture(DockInstance& instance, float progress);

@@ -1,63 +1,15 @@
 #pragma once
 
+#include "config/config_types.h"
 #include "config/schema/field.h"
 
 // Per-section field schemas: the single source of truth for reading, writing,
 // and validating each config section. Field order is the config_export::serialize
 // emission order.
-namespace noctalia::config::schema {
+namespace andromeda::config::schema {
 
-  const Schema<AudioConfig>& audioSchema();
-  const Schema<WeatherConfig>& weatherSchema();
-  const Schema<StorageConfig>& storageSchema();
-  const Schema<OsdConfig>& osdSchema();
-  const Schema<LockscreenConfig>& lockscreenSchema();
-  const Schema<SystemConfig>& systemSchema();
-  const Schema<NightLightConfig>& nightlightSchema();
-  const Schema<LocationConfig>& locationSchema();
-  const Schema<NotificationConfig>& notificationSchema();
-  const Schema<DockConfig>& dockSchema();
-  const Schema<DesktopIconsConfig>& desktopIconsSchema();
-  const Schema<DesktopWidgetsConfig>& desktopWidgetsSchema();
-  const Schema<LockscreenWidgetsConfig>& lockscreenWidgetsSchema();
-  const Schema<BrightnessConfig>& brightnessSchema();
-  const Schema<BatteryConfig>& batterySchema();
-  const Schema<BluetoothConfig>& bluetoothSchema();
-  const Schema<ControlCenterConfig>& controlCenterSchema();
-  const Schema<ShellConfig::ScreenshotConfig>& screenshotSchema(); // [shell.screenshot]
-  const Schema<ShellConfig::LauncherConfig>& launcherSchema();     // [shell.launcher]
-  const Schema<ShellConfig::PanelConfig>& panelSchema();           // [shell.panel]
-  const Schema<ShellConfig::WindowSwitcherConfig>& windowSwitcherSchema(); // [shell.window_switcher]
-  const Schema<ShellSessionConfig>& sessionSchema();                       // [shell.session]
-  const Schema<ControlCenterConfig::CalendarTabConfig>& calendarTabRowsSchema(); // [control_center.calendar]
-  const Schema<WallpaperAutomationConfig>& wallpaperAutomationRowsSchema(); // [wallpaper.automation]
-  const Schema<ShellConfig::ShadowConfig>& shellShadowRowsSchema();         // [shell.shadow]
-  const Schema<PluginsConfig>& pluginsSchema();
-  const Schema<HotCornersConfig>& hotCornersSchema();
-  const Schema<OnScreenKeyboardConfig>& onScreenKeyboardSchema();
-  const Schema<CalendarConfig::Reminders>& calendarRemindersSchema();
-  const Schema<CalendarConfig>& calendarSchema();
-  const Schema<NotesConfig>& notesSchema();
-  const Schema<HooksConfig>& hooksSchema();
-  const Schema<IdleConfig>& idleSchema();
-  const Schema<WallpaperConfig>& wallpaperSchema();
-  const Schema<ThemeConfig>& themeSchema();
+  const Schema<ShellConfig::ShadowConfig>& shellShadowRowsSchema(); // [shell.shadow]
   const Schema<ShellConfig>& shellSchema();
-  const Schema<AccessibilityConfig>& accessibilitySchema();
-
-  // Bar is handled at the config root (named [bar.<name>] tables + an `order`
-  // array live on Config::bars directly, not in a section struct), so its
-  // schemas are consumed by hand-written loops in config_service/config_export
-  // rather than a single section writeTable.
-  //
-  //  - barFieldsSchema: every concrete BarConfig field EXCEPT position/name.
-  //    Used for the base bar (read + write) and the resolve-and-flatten write of
-  //    each monitor override.
-  //  - barMonitorOverrideSchema: the parallel optional fields of a monitor
-  //    override, used for READ only (overrides serialize via barFieldsSchema on
-  //    the resolved bar).
-  const Schema<BarConfig>& barFieldsSchema();
-  const Schema<BarMonitorOverride>& barMonitorOverrideSchema();
 
   // True if `path` (a `{section, key, ...}` override path, e.g. {"shell","ui_scale"}
   // or {"bar","default","monitor","DP-1","thickness"}) resolves to a real key in the
@@ -70,4 +22,4 @@ namespace noctalia::config::schema {
   // entry. Settings of one widget type or plugin are not here: their registries sit above this layer.
   [[nodiscard]] std::vector<std::string> settingPaths();
 
-} // namespace noctalia::config::schema
+} // namespace andromeda::config::schema

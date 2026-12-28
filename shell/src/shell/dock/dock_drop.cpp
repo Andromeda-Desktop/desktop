@@ -4,7 +4,7 @@
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "shell/dock/dock_instance.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
 
 #include <vector>
@@ -76,18 +76,6 @@ namespace shell::dock {
     float ay = 0.0F;
     Node::absolutePosition(area, ax, ay);
     return x >= ax && x < ax + area->width() && y >= ay && y < ay + area->height();
-  }
-
-  std::vector<std::filesystem::path> localPaths(const std::string& uriList, bool requireAll) {
-    std::vector<std::filesystem::path> out;
-    for (const std::string& uri : uri::parseUriList(uriList)) {
-      if (std::string path = pathOf(uri); !path.empty()) {
-        out.emplace_back(std::move(path));
-      } else if (requireAll) {
-        return {};
-      }
-    }
-    return out;
   }
 
   bool takesFiles(const DesktopEntry& entry) {

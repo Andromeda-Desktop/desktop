@@ -109,6 +109,9 @@ namespace andromeda {
     bool operator==(const Effects&) const = default;
   };
 
+  // The effect settings of the running config. Call it at use: a reload replaces the object.
+  [[nodiscard]] const Effects& effectSettings();
+
   [[nodiscard]] const EffectPreset* findEffectPreset(const Effects& effects, std::string_view name);
   [[nodiscard]] const EffectPool* findEffectPool(const Effects& effects, std::string_view name);
   // Empty and, when allowOff, "off" are valid; other references must satisfy kind and constraint.

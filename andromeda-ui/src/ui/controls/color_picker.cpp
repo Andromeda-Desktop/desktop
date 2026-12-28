@@ -1,5 +1,6 @@
 #include "ui/controls/color_picker.h"
 
+#include "core/clamp.h"
 #include "core/text_clipboard.h"
 #include "i18n/i18n.h"
 #include "render/core/renderer.h"
@@ -11,7 +12,6 @@
 #include "ui/controls/select.h"
 #include "ui/palette.h"
 #include "ui/style.h"
-#include "util/clamp.h"
 
 #include <algorithm>
 #include <cctype>

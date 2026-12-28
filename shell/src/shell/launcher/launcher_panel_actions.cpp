@@ -1,4 +1,5 @@
-#include "launcher/launcher_actions.h"
+#include "desktop_icons/desktop_icons_settings.h"
+#include "dock/dock_settings.h"
 #include "shell/launcher/launcher_panel.h"
 #include "shell/launcher/launcher_panel_detail.h"
 #include "system/desktop_entry_launch.h"
@@ -49,16 +50,16 @@ std::vector<LauncherAction> LauncherPanel::actionsFor(std::size_t index) const {
     }
     if (m_config != nullptr) {
       const auto& config = m_config->config();
-      const bool pinned = shell::dock::pinned_apps::containsEntry(config.shell.launcher.pinned, *entry);
+      const bool pinned = shell::dock::pinned_apps::containsEntry(launcherSettings(config).pinned, *entry);
       out.push_back({.id = "pin", .title = i18n::tr(pinned ? "launcher.context-menu.unpin" : "launcher.context-menu.pin"),
                      .glyph = pinned ? "pinned-off" : "pin", .key = LauncherActionKey::Pin});
       if (!entry->id.empty()) {
-        const bool docked = shell::dock::pinned_apps::containsEntry(config.dock.pinned, *entry);
+        const bool docked = shell::dock::pinned_apps::containsEntry(dockSettings(config).pinned, *entry);
         out.push_back({.id = "pin-dock",
                        .title = i18n::tr(docked ? "launcher.context-menu.unpin-from-dock" : "launcher.context-menu.pin-to-dock"),
                        .glyph = docked ? "pinned-off" : "pin"});
       }
-      if (m_addToDesktop && config.desktopIcons.enabled) {
+      if (m_addToDesktop && desktopIconsSettings(config).enabled) {
         out.push_back({.id = "add-to-desktop", .title = i18n::tr("launcher.context-menu.add-to-desktop"),
                        .glyph = "device-desktop"});
       }
@@ -110,7 +111,7 @@ LauncherActionOutcome LauncherPanel::runAppAction(const LauncherResult& result, 
   if (actionId.starts_with(kDesktopAction)) {
     LauncherResult target = result;
     target.desktopActionId = std::string(actionId.substr(kDesktopAction.size()));
-    target.id = AppProvider::actionResultId(target.desktopEntryPath, target.desktopActionId);
+    target.id = LauncherAppRole::actionResultId(target.desktopEntryPath, target.desktopActionId);
     const auto provider =
         std::ranges::find(m_providers, std::string_view(target.providerId), [](const auto& p) { return p->id(); });
     if (provider == m_providers.end() || !(*provider)->activate(target)) {
@@ -124,7 +125,11 @@ LauncherActionOutcome LauncherPanel::runAppAction(const LauncherResult& result, 
     if (provider == m_providers.end()) {
       return LauncherActionOutcome::Ignored;
     }
-    static_cast<AppProvider&>(**provider).launchEntry(*entry, nullptr, true);
+    auto* app = dynamic_cast<LauncherAppRole*>(provider->get());
+    if (app == nullptr) {
+      return LauncherActionOutcome::Ignored;
+    }
+    app->launchEntry(*entry, nullptr, true);
     finishActivation(**provider, result.id, false, true);
     return LauncherActionOutcome::Stay; // finishActivation closed the launcher
   }
@@ -146,7 +151,8 @@ LauncherActionOutcome LauncherPanel::runAppAction(const LauncherResult& result, 
     return LauncherActionOutcome::Ignored;
   }
   const bool dock = actionId == "pin-dock";
-  std::vector<std::string> pinned = dock ? m_config->config().dock.pinned : m_config->config().shell.launcher.pinned;
+  std::vector<std::string> pinned =
+      dock ? dockSettings(m_config->config()).pinned : launcherSettings(m_config->config()).pinned;
   const bool pin = !shell::dock::pinned_apps::containsEntry(pinned, *entry);
   const std::vector<std::string> path = dock ? std::vector<std::string>{"dock", "pinned"}
                                              : std::vector<std::string>{"shell", "launcher", "pinned"};

@@ -27,3 +27,20 @@ pkg = { meta = true }
 debian = { meta = true }
 bench = { meta = true }
 docs = { meta = true }
+
+# Layers inside the shell (shell/src), lowest first: a component includes its own layer and the ones before it, and a
+# feature never includes another feature. A component not named here is a feature. tools/shell-layers.py checks it.
+[shell]
+services = [
+  "alarm", "alerts", "app_catalog", "auth", "bar", "calculator", "calendar", "cli", "clipboard", "compositors", "config", "core",
+  "control_center", "countdown", "dbus", "desktop_icons", "dock", "hooks", "idle", "ipc", "lock_notice", "lockscreen",
+  "models", "net", "notes", "notification", "picture_text","pipewire", "scripting", "security", "session", "shelf",
+  "speech", "system", "theme", "theme_files", "time", "util", "wallpaper", "widgets",
+]
+# UI and small models that several features share.
+chrome = [
+  "shell", "shell/auth", "shell/focus", "shell/network", "shell/osk", "shell/panel", "shell/profile", "shell/shortcuts",
+  "shell/surface", "shell/tooltip",
+]
+# What joins the features: Settings configures all of them.
+app = ["app", "askpass", "debug", "greeter", "shell/settings", "shell/setup", "shell/setup_wizard", "shell/test"]

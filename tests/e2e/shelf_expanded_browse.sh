@@ -16,6 +16,7 @@ if [[ ${SHELF_TEST_NARROW:-0} == 1 ]]; then
   run "$ANDROMEDA" msg config-reload > /dev/null
 fi
 H=$RUNTIME/home
+printf '\n[accessibility]\nui_scale = 1.0\n' >> "$H/.config/andromeda/shell/config.toml"
 STATE=$H/.local/state/andromeda/shell/shelf.json
 mkdir -p "$H/Downloads/00-nested" "$H/Documents" "$(dirname "$STATE")"
 printf 'XDG_DOWNLOAD_DIR="$HOME/Downloads"\n' > "$H/.config/user-dirs.dirs"

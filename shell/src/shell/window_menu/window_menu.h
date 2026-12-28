@@ -1,6 +1,6 @@
 #pragma once
 
-#include "shell/window_menu/window_rule_choices.h"
+#include "system/window_rule_choices.h"
 #include "ui/controls/context_menu_popup.h"
 
 #include <cstdint>

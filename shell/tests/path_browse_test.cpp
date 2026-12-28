@@ -1,4 +1,4 @@
-#include "shell/settings/path_browse.h"
+#include "shell/path_browse.h"
 #include "ui/dialogs/file_dialog.h"
 
 #include <filesystem>

@@ -59,7 +59,7 @@ int main() {
   ok &= check(closedEvents == 0, "disabling DND does not emit closed events");
 
   manager.setDoNotDisturb(true);
-  manager.setFilters({NotificationFilterConfig{
+  manager.setFilters({NotificationFilter{
       .name = "medication",
       .match = "medication",
       .bypassDnd = true,

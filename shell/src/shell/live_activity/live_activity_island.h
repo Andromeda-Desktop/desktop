@@ -1,11 +1,12 @@
 #pragma once
 
+#include "core/signal.h"
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_dispatcher.h"
 #include "motion/desk_motion.h"
 #include "notification/notification.h"
-#include "shell/bar/center_island_space.h"
+#include "bar/center_island_space.h"
 #include "shell/chrome_leaving.h"
 #include "shell/focus/shell_focus.h"
 #include "shell/live_activity/island_banner_swap.h"
@@ -14,12 +15,11 @@
 #include "shell/live_activity/island_privacy_rows.h"
 #include "notification/app_mutes.h"
 #include "shell/live_activity/island_queue.h"
-#include "shell/live_activity/live_activity.h"
+#include "shell/live_activity.h"
 #include "system/icon_resolver.h"
 #include "shell/osd/osd_overlay.h"
 #include "wayland/glass_surface.h"
 #include "wayland/layer_surface.h"
-#include "ui/signal.h"
 
 #include <array>
 #include <chrono>

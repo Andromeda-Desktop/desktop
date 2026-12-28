@@ -1,11 +1,11 @@
 #pragma once
 
-#include "capture/screencopy_capture.h"
+#include "compositors/screencopy_capture.h"
+#include "compositors/window_state.h"
 #include "render/core/render_styles.h"
 #include "render/scene/input_area.h"
 #include "shell/switcher/window_switcher_caption.h"
 #include "shell/switcher/window_switcher_style.h"
-#include "system/window_state.h"
 #include "ui/palette.h"
 
 #include <cstdint>

@@ -5,12 +5,13 @@
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
 #include "core/ui_phase.h"
+#include "render/animation/motion_service.h"
 #include "render/core/render_styles.h"
 #include "render/render_context.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "shell/chrome_windows.h"
-#include "shell/dock/dock_geometry.h"
+#include "dock/dock_geometry.h"
 #include "shell/dock/dock_items.h"
 #include "ui/surface_shadow.h"
 #include "shell/tooltip/tooltip_manager.h"
@@ -32,7 +33,7 @@ namespace shell::dock {
 
     constexpr float kDockBackgroundOpacity = 0.70F;
 
-    void applyDockScrollOffset(DockInstance& instance, const DockConfig& cfg) {
+    void applyDockScrollOffset(DockInstance& instance, const DockSettings& cfg) {
       if (instance.row == nullptr) {
         return;
       }
@@ -86,21 +87,25 @@ namespace shell::dock {
     }
   }
 
-  void syncDockSlideLayerTransform(DockInstance& instance, const DockConfig& /*cfg*/) {
+  namespace {
+    MotionService::Reveal dockPose(const DockInstance& instance) {
+      return instance.shown && instance.hideOpacity >= 0.999F ? MotionService::Reveal{}
+                                                              : MotionService::instance().reveal(instance.hideOpacity);
+    }
+  } // namespace
+
+  void syncDockSlideLayerTransform(DockInstance& instance, const DockSettings& /*cfg*/) {
     if (instance.slideRoot == nullptr) {
       return;
     }
-    if (!instance.shown || instance.hideOpacity < 0.999F) {
-      const float t = 1.0F - instance.hideOpacity;
-      instance.slideRoot->setPosition(instance.slideHiddenDx * t, instance.slideHiddenDy * t);
-    } else {
-      instance.slideRoot->setPosition(0.0F, 0.0F);
-    }
+    const MotionService::Reveal pose = dockPose(instance);
+    instance.slideRoot->setPosition(instance.slideHiddenDx * pose.away, instance.slideHiddenDy * pose.away);
+    instance.slideRoot->setOpacity(pose.opacity * instance.arrivalOpacity);
   }
 
   // Never hit-test the slide-translated panel — it goes off-surface when hiding reverses before hideOpacity recovers.
   void
-  syncDockAutoHideInputRegion(DockInstance& instance, const DockConfig& cfg, DockPanelGeometry panelGeometry) {
+  syncDockAutoHideInputRegion(DockInstance& instance, const DockSettings& cfg, DockPanelGeometry panelGeometry) {
     if (instance.surface == nullptr) {
       return;
     }
@@ -141,7 +146,7 @@ namespace shell::dock {
   }
 
   // The hide spring calls this every frame; send only a changed clip. An empty clip hides the shape.
-  void setDockShapeClip(DockInstance& instance, const DockConfig& cfg, const DskSurfaceClient::Value& clip) {
+  void setDockShapeClip(DockInstance& instance, const DockSettings& cfg, const DskSurfaceClient::Value& clip) {
     if (instance.shapeClip == clip) {
       return;
     }
@@ -151,7 +156,7 @@ namespace shell::dock {
     instance.shape->set(DskSurfaceClient::Property::Radius, {std::min({radius, clip[2] * 0.5, clip[3] * 0.5}), 0.0, 0.0, 0.0});
   }
 
-  void applyDockZoomGrow(DockInstance& instance, const DockConfig& cfg, float start, float end) {
+  void applyDockZoomGrow(DockInstance& instance, const DockSettings& cfg, float start, float end) {
     if (instance.panel == nullptr || instance.viewport == nullptr
         || (start == instance.zoomGrow[0] && end == instance.zoomGrow[1])) {
       return;
@@ -189,12 +194,12 @@ namespace shell::dock {
   }
 
   namespace {
-    bool dockGlassVisible(const DockInstance& instance, const DockConfig& cfg) {
+    bool dockGlassVisible(const DockInstance& instance, const DockSettings& cfg) {
       return cfg.compositorBlur && instance.hideOpacity >= 0.02F;
     }
   }
 
-  void applyDockCompositorBlur(DockInstance& instance, const DockConfig& cfg) {
+  void applyDockCompositorBlur(DockInstance& instance, const DockSettings& cfg) {
     if (instance.surface == nullptr) {
       return;
     }
@@ -220,15 +225,21 @@ namespace shell::dock {
     const double y = absY;
     const double w = instance.panel->width();
     const double h = instance.panel->height();
+    const float opacity = dockPose(instance).opacity;
     if (instance.shape != nullptr) {
       // Unrounded: the compositor draws the shape's edge and rim at the sub-pixel place of the panel's own border.
       setDockShapeClip(instance, cfg, {x, y, w, h});
+      if (instance.shapeOpacity != opacity) {
+        instance.shapeOpacity = opacity;
+        instance.shape->set(DskSurfaceClient::Property::Opacity, {opacity, 0.0, 0.0, 0.0});
+      }
       return;
     }
     // Without dsk shapes: the card owner sends the region.
     instance.surface->setGlassCard(GlassCard{
         .rect = {static_cast<float>(x), static_cast<float>(y), static_cast<float>(w), static_cast<float>(h)},
         .radius = std::clamp(dockCornerRadius(cfg), 0.0F, std::max(0.0F, static_cast<float>(std::min(w, h)) * 0.5F)),
+        .opacity = opacity,
     });
   }
 
@@ -313,9 +324,13 @@ namespace shell::dock {
           return false;
         }
 
+        const float beforeOffset = inst->scrollOffset;
         inst->scrollOffset += data.scrollDelta(Style::scrollWheelStep);
         applyDockScrollOffset(*inst, dockConfig);
         shell::dock::applyDockOverflowEnds(*inst, dockConfig);
+        if (std::abs(inst->scrollOffset - beforeOffset) >= 0.001F && inst->row != nullptr) {
+          TooltipManager::instance().onContentMoved(inst->row, !inst->inputDispatcher.pointerCaptured());
+        }
         inst->inputDispatcher.syncPointerHover();
 
         float viewportX = 0.0F;
@@ -358,18 +373,22 @@ namespace shell::dock {
       instance.restPanel = panelGeometry;
       if (!shell::chromeReservesEdge(cfg.hide)) {
         instance.shown = dockShouldShow(instance, deps.platform, shadowConfig, false);
-        instance.slideRoot->setOpacity(1.0F);
+        instance.arrivalOpacity = 1.0F;
         const bool startHidden = instance.visibility.aside() || !instance.shown;
         instance.hideOpacity = startHidden ? 0.0F : 1.0F;
       } else if (instance.transitionArrival) {
-        instance.slideRoot->setOpacity(1.0F);
+        instance.arrivalOpacity = 1.0F;
         instance.hideOpacity = instance.visibility.aside() ? 0.0F : 1.0F;
       } else {
-        instance.slideRoot->setOpacity(0.0F);
+        instance.arrivalOpacity = 0.0F;
         instance.hideOpacity = instance.visibility.aside() ? 0.0F : 1.0F;
         instance.animations.animateSpatial(
             0.0F, 1.0F, Style::spring(Tokens::springFade),
-            [slide = instance.slideRoot](float v) { slide->setOpacity(v); }, {}, instance.slideRoot
+            [&instance](float v) {
+              instance.arrivalOpacity = v;
+              syncDockSlideLayerTransform(instance, instance.config);
+            },
+            {}, instance.slideRoot
         );
       }
 
@@ -462,7 +481,7 @@ namespace shell::dock {
     }
   }
 
-  void applyPanelPalette(DockInstance& instance, const DockConfig& cfg) {
+  void applyPanelPalette(DockInstance& instance, const DockSettings& cfg) {
     if (instance.panel == nullptr)
       return;
     if (instance.shape != nullptr && instance.dsk->hasGlassRoles() && cfg.compositorBlur) {
@@ -493,7 +512,7 @@ namespace shell::dock {
     instance.panel->setBorder(colorSpecFromRole(ColorRole::Stroke), 0.0F);
   }
 
-  void resizeSurface(DockInstance& instance, const DockConfig& cfg, const ShellConfig::ShadowConfig& shadowConfig) {
+  void resizeSurface(DockInstance& instance, const DockSettings& cfg, const ShellConfig::ShadowConfig& shadowConfig) {
     if (instance.surface == nullptr) {
       return;
     }
@@ -510,32 +529,23 @@ namespace shell::dock {
     }
   }
 
-  void animateDockHide(DockInstance& inst, float target) {
+  void animateDockHide(DockInstance& inst, bool visible) {
     if (inst.visibility.following()) {
       return;
     }
-    const desk::motion::SpringConfig spring = target > 0.5F ? dockShowSpring() : dockHideSpring();
-    const std::optional<AnimationManager::Id> running = inst.visibility.slideAnim();
-    AnimationManager::Id anim = 0;
-    if (running.has_value() && inst.animations.retarget(*running, target, spring)) {
-      anim = *running;
-    } else {
-      if (running.has_value()) {
-        inst.animations.cancel(*running);
-      }
-      anim = inst.animations.animateSpatial(
-          inst.hideOpacity, target, spring,
-          [&inst](float v) {
-            const bool wasVisible = inst.hideOpacity > 0.02F;
-            inst.hideOpacity = std::clamp(v, 0.0F, 1.0F);
-            if (wasVisible != (inst.hideOpacity > 0.02F) && inst.visibilityChanged) inst.visibilityChanged();
-            syncDockSlideLayerTransform(inst, inst.config);
-            applyDockCompositorBlur(inst, inst.config);
-          },
-          [&inst] { inst.visibility.apply(DockVisibility::SlideEnded{}); }
-      );
-    }
-    inst.visibility.apply(DockVisibility::SlideStarted{.anim = anim, .target = target});
+    const AnimationManager::Id anim = inst.animations.driveReveal(
+        inst.visibility.slideAnim().value_or(0), inst.hideOpacity, visible, visible ? dockShowSpring() : dockHideSpring(),
+        std::max(std::abs(inst.slideHiddenDx), std::abs(inst.slideHiddenDy)),
+        [&inst](float v) {
+          const bool wasVisible = inst.hideOpacity > 0.02F;
+          inst.hideOpacity = std::clamp(v, 0.0F, 1.0F);
+          if (wasVisible != (inst.hideOpacity > 0.02F) && inst.visibilityChanged) inst.visibilityChanged();
+          syncDockSlideLayerTransform(inst, inst.config);
+          applyDockCompositorBlur(inst, inst.config);
+        },
+        [&inst] { inst.visibility.apply(DockVisibility::SlideEnded{}); }
+    );
+    inst.visibility.apply(DockVisibility::SlideStarted{.anim = anim, .target = visible ? 1.0F : 0.0F});
   }
 
   void revealAutoHideDock(DockInstance& inst) {
@@ -552,7 +562,7 @@ namespace shell::dock {
       return;
     }
 
-    animateDockHide(inst, 1.0F);
+    animateDockHide(inst, true);
     syncDockAutoHideInputRegion(inst, cfg, inst.restPanel);
     inst.surface->requestRedraw();
   }
@@ -561,7 +571,7 @@ namespace shell::dock {
     // xdg tooltips are not parent-transformed with the slide; destroy immediately
     // so they cannot remain pinned after auto-hide starts (#4177).
     TooltipManager::instance().forceDestroy();
-    animateDockHide(inst, 0.0F);
+    animateDockHide(inst, false);
     syncDockAutoHideInputRegion(inst, inst.config, inst.restPanel);
     if (inst.surface) {
       inst.surface->requestRedraw();
@@ -601,7 +611,7 @@ namespace shell::dock {
     // Back to the auto-hide state: an auto-hide dock stays away unless chromeShown wants it visible.
     syncDockAutoHideInputRegion(inst, inst.config, inst.restPanel);
     if (shell::chromeReservesEdge(inst.config.hide)) {
-      animateDockHide(inst, 1.0F);
+      animateDockHide(inst, true);
     }
     if (inst.surface) {
       inst.surface->requestRedraw();
@@ -609,7 +619,7 @@ namespace shell::dock {
   }
 
   ChromeRect dockRestPanelRect(const DockInstance& instance, const ShellConfig::ShadowConfig& shadowConfig) {
-    const DockConfig& cfg = instance.config;
+    const DockSettings& cfg = instance.config;
     const std::size_t appCount = instance.surface == nullptr ? cfg.pinned.size() : instance.items.size();
     auto geometry = shell::dock::computeSurfaceGeometry(
         cfg, shadowConfig, appCount + shell::dock::dockLauncherButtonCount(cfg) + instance.trashCells(),

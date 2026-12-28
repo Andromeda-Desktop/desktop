@@ -1,12 +1,12 @@
 #pragma once
 
 #include "capture/capture_preview.h"
-#include "capture/screencopy_capture.h"
+#include "compositors/screencopy_capture.h"
 #include "core/latest_request.h"
+#include "core/signal.h"
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_dispatcher.h"
-#include "ui/signal.h"
 #include "wayland/glass_surface.h"
 
 #include <cstdint>

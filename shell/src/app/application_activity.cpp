@@ -1,10 +1,12 @@
 #include "app/main_loop.h"
 #include "application.h"
 #include "application_internal.h"
+#include "clipboard/clipboard_service.h"
 #include "dbus/session_bus.h"
 #include "dbus/system_bus.h"
 #include "util/file_utils.h"
 #include "util/string_utils.h"
+#include "system/system_settings.h"
 
 #include <cstdlib>
 #include <string_view>
@@ -47,7 +49,7 @@ void Application::initActivity() {
     if (m_linkService != nullptr) {
       features.insert(ShellFeature::Link);
     }
-    if (polkitAgentActive()) {
+    if (polkitActive()) {
       features.insert(ShellFeature::PolkitAgent);
     }
     if (m_udisksService != nullptr) {
@@ -59,9 +61,9 @@ void Application::initActivity() {
     }
     return features;
   };
-  hooks.enabled = [this]() { return m_configService.config().system.background.warn; };
+  hooks.enabled = [this]() { return systemSettings(m_configService.config()).background.warn; };
   hooks.thresholds = [this]() {
-    const auto& cfg = m_configService.config().system.background;
+    const auto& cfg = systemSettings(m_configService.config()).background;
     BackgroundThresholds thresholds;
     thresholds.minUptime = std::chrono::minutes(cfg.minUptimeMinutes);
     thresholds.memoryBytes = static_cast<std::uint64_t>(cfg.memoryMb) * 1024 * 1024;
@@ -75,7 +77,7 @@ void Application::initActivity() {
   );
   m_activityWindow.setBackgroundMonitor(m_backgroundActivityMonitor.get());
   m_activityWindow.setDetails(&m_activityDetails);
-  m_activityWindow.setClipboard(&m_clipboardService);
+  m_activityWindow.setClipboard(&clipboardService());
   m_activityWindow.setSystemMonitorProvider([this]() { return m_systemMonitor.get(); });
   m_activityWindow.setUPowerProvider([this]() { return upower(); });
   // ANDROMEDA_CONTAINER_SOCKETS (colon-separated) replaces the engine socket search, for tests.

@@ -1,6 +1,6 @@
 // The view around a fullscreen game: its picture shrinks to a box and the shell draws the game's tools around it. The
 // window keeps its size, its state and its place in the layout, so the game notices nothing and draws on.
-#include "config/config.h"
+#include "scene/animation_settings.h"
 #include "view/view.h"
 
 #include <cmath>
@@ -17,7 +17,7 @@ namespace andromeda {
     if (box) {
       m_aside = *box;
     }
-    const auto& animation = config().animation;
+    const auto& animation = animationSettings();
     const auto& resize = animation.windowsResize;
     const double target = box ? 1.0 : 0.0;
     if (!animation.enabled || !resize.enabled || !m_onActiveWorkspace) {

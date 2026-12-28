@@ -1,12 +1,12 @@
 #pragma once
 
+#include "core/signal.h"
 #include "core/timer_manager.h"
 #include "protocols/glass_material.h"
 #include "protocols/glass_role.h"
 #include "render/core/render_styles.h"
 #include "render/core/wallpaper_types.h"
 #include "render/render_target.h"
-#include "ui/signal.h"
 #if defined(__APPLE__)
 #include "render/backend/native_egl_window.h"
 #endif
@@ -100,6 +100,7 @@ struct SurfaceIdleProfileEntry {
   std::uint64_t requestUpdateOnly = 0;
   std::uint64_t requestLayout = 0;
   std::uint64_t requestRedraw = 0;
+  std::uint64_t requestPlacement = 0;
   std::uint64_t queuedFrameWork = 0;
   std::uint64_t processedFrameWork = 0;
   std::uint64_t queuedRenders = 0;
@@ -132,6 +133,7 @@ enum class SurfacePresence : std::uint8_t { Shown, Occluded, Hidden, Off };
 class Surface {
 public:
   using ConfigureCallback = std::function<void(std::uint32_t width, std::uint32_t height)>;
+  // Both false: only requestPlacement() asked.
   using PrepareFrameCallback = std::function<void(bool needsUpdate, bool needsLayout)>;
   using UpdateCallback = std::function<void()>;
   using FrameTickCallback = std::function<void(float deltaMs)>;
@@ -254,6 +256,9 @@ public:
   void requestUpdate();
   void requestUpdateOnly();
   void requestLayout();
+  // Parts of the scene that are laid out already moved or changed size: the next prepare places them and lays out
+  // nothing. An update or a layout due in the same frame places them too.
+  void requestPlacement();
   void requestRedraw();
   void requestFrameTick();
   void renderNow();
@@ -273,8 +278,10 @@ public:
   void setWallpaperMask(std::optional<WallpaperMaskDrawParams> mask);
   [[nodiscard]] RenderContext* renderContext() const noexcept { return m_renderContext; }
   [[nodiscard]] RenderTarget& renderTarget() noexcept { return m_renderTarget; }
-  // Gave up its render target and has drawn nothing since; the next frame that draws makes a new one.
-  [[nodiscard]] bool parked() const noexcept { return m_parked; }
+  // Gave up its graphics buffers and has drawn nothing since; the next frame that draws makes new ones.
+  [[nodiscard]] bool parked() const noexcept { return m_buffers == Buffers::Parked; }
+  // Runs when the surface parks: its owner drops what only a redraw needs.
+  void setParkedCallback(std::function<void()> callback) { m_parkedCallback = std::move(callback); }
   // Draws now what waited for the end of a workspace slide; input calls it.
   void land();
   [[nodiscard]] Node* sceneRoot() const noexcept { return m_sceneRoot; }
@@ -300,9 +307,12 @@ protected:
   void applyGlassDensity(bool instant);
   // The platform layer reports the compositor's value; runs the callback only on a change.
   void setPresence(SurfacePresence presence);
-  // Nothing shows the surface, live or as a preview: its graphics buffers go after a while.
+  // Nothing shows the surface, live or as a preview.
   void setSuspended(bool suspended);
+  void setFocused(bool focused);
   void setMoving(bool moving);
+  // A new buffer went to the compositor at `at`; the rest delay runs from there.
+  void framePresented(std::chrono::steady_clock::time_point at);
   // Platform hooks.
   [[nodiscard]] virtual bool hasNativeSurface() const noexcept = 0;
   [[nodiscard]] virtual std::unique_ptr<NativeEglWindow> createNativeWindow() = 0;
@@ -360,6 +370,8 @@ private:
   struct InvalidationToken {};
 
   void preparePendingFrame();
+  // Moves what this frame's preparation started by one step, so the frame does not show it at its start value.
+  void stepNewAnimations();
   void kickFrameLoop();
   void queueFrameWork(bool runFrameTick = false, float deltaMs = 0.0F);
   void cancelQueuedFrameWork();
@@ -373,7 +385,10 @@ private:
   void cancelQueuedStateCommit();
   void commitQueuedState();
   bool ensureRenderTargetReady();
-  void releaseSuspendedBuffers();
+  void rest();
+  void keepSpare();
+  void drawSpare();
+  void park();
   void resizeRenderTarget();
 
   RenderContext* m_renderContext = nullptr;
@@ -410,15 +425,26 @@ private:
   static constexpr std::chrono::milliseconds kFirstRetryDelay{100};
   std::chrono::milliseconds m_retryDelay = kFirstRetryDelay; // doubles with each failed frame on end
   Timer m_retryTimer;
+  // The graphics buffers kept for the next frame, next to the one on screen.
+  enum class Buffers : std::uint8_t {
+    Live,   // all that recent frames used
+    Spare,  // drew nothing for 10 s, has focus: one that holds the frame on screen, so a key draws only its change
+    Waking, // drew again after Spare; the buffer of the frame after this one holds nothing yet
+    Parked, // drew nothing for 10 s, no focus: none; the next frame repaints everything
+  };
+  Buffers m_buffers = Buffers::Live;
+  Timer m_restTimer;
+  std::function<void()> m_parkedCallback;
   bool m_suspended = false;
-  bool m_parked = false;
+  bool m_focused = false;
   // A parked surface that moves in with its workspace: a full repaint of new buffers would cost the slide its frames.
   bool m_awaitsLanding = false;
-  Timer m_suspendedBuffersTimer;
+  Timer m_landedHiddenTimer;
   std::optional<std::chrono::steady_clock::time_point> m_lastFrameAt;
   std::optional<std::chrono::steady_clock::time_point> m_lastPresentAt;
   bool m_updateRequested = false;
   bool m_layoutRequested = false;
+  bool m_placementRequested = false;
   bool m_redrawRequested = false;
   std::uint64_t m_accessibleGeneration = 0; // Node::accessibleGeneration() at the last AT-SPI mark
   bool m_renderHeld = false;

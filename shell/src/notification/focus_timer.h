@@ -1,7 +1,7 @@
 #pragma once
 
 #include "core/timer_manager.h"
-#include "ui/signal.h"
+#include "core/signal.h"
 
 #include <chrono>
 #include <functional>

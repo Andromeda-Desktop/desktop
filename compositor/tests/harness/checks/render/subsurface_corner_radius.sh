@@ -3,9 +3,11 @@
 # corner radius. The client paints its parent surface red and its full-window subsurface blue over a green backdrop,
 # so a pixel just outside the corner arc reports which of the three the compositor drew.
 set -euo pipefail
+source "$ANDROMEDA_HARNESS_LIB"
 
 readonly CLIENT="${ANDROMEDA_SUBSURFACE_CLIENT:-./build-debug/tests/subsurface-client}"
 readonly CLIENT_LOG="$ANDROMEDA_RUNTIME_DIR/subsurface-client.log"
+readonly CLIENT_FIFO="$ANDROMEDA_RUNTIME_DIR/subsurface-client.fifo"
 readonly SCREENSHOT="$ANDROMEDA_RUNTIME_DIR/subsurface-corner-radius.png"
 readonly RADIUS=64
 
@@ -30,7 +32,9 @@ corner_radius = $RADIUS
 EOF
 "$ANDROMEDA" msg config-reload > /dev/null
 
-"$CLIENT" "subsurface-radius" > "$CLIENT_LOG" 2>&1 &
+mkfifo "$CLIENT_FIFO"
+exec {client_fd}<> "$CLIENT_FIFO"
+CHILD_ON_STDIN=1 "$CLIENT" "subsurface-radius" <&"$client_fd" > "$CLIENT_LOG" 2>&1 &
 
 for _ in $(seq 60); do
   grep -q '^mapped$' "$CLIENT_LOG" && break
@@ -83,6 +87,21 @@ fi
 read -r center_green center_blue <<< "$(sample $((win_x + win_w / 2)) $((win_y + win_h / 2)))"
 if (( center_blue < 200 )); then
   echo "subsurface missing at the window centre: green=$center_green blue=$center_blue"
+  exit 1
+fi
+
+# The same surface leaves the window and joins it again before the window's next commit: its new scene node is rounded.
+printf d >&"$client_fd"
+await_events "$CLIENT_LOG" child-detached 1 "the child to leave"
+"$ANDROMEDA" settle
+printf s >&"$client_fd"
+await_events "$CLIENT_LOG" child-shown 1 "the child to join again"
+"$ANDROMEDA" settle
+grim "$SCREENSHOT"
+read -r again_green again_blue <<< "$(sample $((win_x + 3)) $((win_y + 3)))"
+read -r _ again_center <<< "$(sample $((win_x + win_w / 2)) $((win_y + win_h / 2)))"
+if (( again_green < 200 || again_blue > 60 || again_center < 200 )); then
+  echo "a subsurface that joined again was not rounded: green=$again_green blue=$again_blue, centre blue=$again_center"
   exit 1
 fi
 

@@ -1,3 +1,4 @@
+#include "scripting/plugins_config.h"
 #include "shell/settings/settings_window.h"
 #include "shell/settings/settings_window_setup.h"
 
@@ -5,8 +6,10 @@
 #include "calendar/calendar_service.h"
 #include "compositors/compositor_platform.h"
 #include "compositors/shell_wayland_connection.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "core/clamp.h"
 #include "core/deferred_call.h"
 #include "core/files/file_watcher.h"
 #include "core/input/key_modifiers.h"
@@ -25,7 +28,7 @@
 #include "shell/chrome_edges.h"
 #include "shell/settings/android_model.h"
 #include "shell/settings/bar_shown_lanes.h"
-#include "shell/settings/font_family_catalog.h"
+#include "widgets/font_family_catalog.h"
 #include "shell/settings/keybind_recorder.h"
 #include "shell/settings/printers_model.h"
 #include "shell/settings/settings_alert.h"
@@ -51,7 +54,6 @@
 #include "ui/palette.h"
 #include "ui/split_pane_focus.h"
 #include "ui/style.h"
-#include "util/clamp.h"
 #include "util/string_utils.h"
 #include "wayland/drag_and_drop.h"
 #include "wayland/toplevel_surface.h"
@@ -296,7 +298,7 @@ float SettingsWindow::uiScale() const {
   if (m_config == nullptr) {
     return 1.0F;
   }
-  return std::max(0.1F, m_config->config().accessibility.uiScale);
+  return std::max(0.1F, accessibilitySettings(m_config->config()).uiScale);
 }
 
 bool SettingsWindow::headerDragRegionContains(float sceneX, float sceneY) const {
@@ -900,7 +902,9 @@ void SettingsWindow::destroyWindow() {
   m_minHeightHint = 0;
   m_lastSceneWidth = 0;
   m_lastSceneHeight = 0;
-  m_settingsRegistry.clear();
+  // clear() would keep the buffers.
+  m_settingsRegistry = std::vector<settings::SettingEntry>();
+  m_defaultsRegistry = std::vector<settings::SettingEntry>();
   m_rebuildRequested = false;
   m_contentRebuildRequested = false;
   m_settingsRegistryRefreshRequested = false;
@@ -1206,7 +1210,7 @@ void SettingsWindow::refreshPluginListIfNeeded() {
   m_pluginListRefreshInFlight = true;
   const LatestRequest::Ticket ticket = m_pluginListRefresh.ticket();
   auto* manager = m_pluginManager;
-  PluginsConfig pluginsSnapshot = m_config->config().plugins;
+  PluginsConfig pluginsSnapshot = m_config->config().features.get<PluginsConfig>();
   // Refresh the browsable catalog (throttled) so newly published plugins and update
   // badges appear on open, then list against the fetched revision.
   auto fetchSources = manager->claimStaleCatalogFetches(pluginsSnapshot);

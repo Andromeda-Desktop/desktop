@@ -227,6 +227,7 @@ void SoundPlayer::setTheme(std::string theme) {
 
   m_theme = std::move(theme);
   m_buffers.clear();
+  m_playing.clear();
 }
 
 std::shared_ptr<const SoundPlayer::SoundBuffer> SoundPlayer::themeSound(std::string_view event) {
@@ -234,23 +235,47 @@ std::shared_ptr<const SoundPlayer::SoundBuffer> SoundPlayer::themeSound(std::str
     return nullptr;
   }
   const std::string name(event);
-  auto it = m_buffers.find(name);
-  if (it == m_buffers.end()) {
-    it = m_buffers.emplace(name, loadThemeSound(name, m_theme)).first;
+  if (const auto* kept = m_buffers.find(name)) {
+    return *kept;
   }
-  return it->second;
+  return m_buffers.put(name, loadThemeSound(name, m_theme));
 }
 
-void SoundPlayer::preload(std::string_view event) {
-  const std::string name(event);
-  if (!m_shellSoundsEnabled || m_disabledEvents.contains(event) || m_theme.empty() || m_buffers.contains(name)) {
+void SoundPlayer::playOnceLoaded(const std::string& name) {
+  if (m_theme.empty()) {
+    return;
+  }
+  if (const auto* kept = m_buffers.find(name)) {
+    if (*kept != nullptr) {
+      playBuffer(name, *kept, uiGain());
+    }
+    return;
+  }
+  if (const auto playing = m_playing.find(name); playing != m_playing.end()) {
+    if (const auto buffer = playing->second.lock()) {
+      playBuffer(name, buffer, uiGain());
+      return;
+    }
+  }
+  if (!m_loading.insert(name).second) {
     return;
   }
   BlockingPool::instance().run<std::shared_ptr<const SoundBuffer>>(
       m_alive, [name, theme = m_theme] { return loadThemeSound(name, theme); },
-      [this, name, theme = m_theme](std::shared_ptr<const SoundBuffer> buffer) {
-        if (theme == m_theme) {
-          m_buffers.try_emplace(name, std::move(buffer));
+      [this, name, theme = m_theme](const std::shared_ptr<const SoundBuffer>& buffer) {
+        m_loading.erase(name);
+        if (theme != m_theme) {
+          return;
+        }
+        if (buffer == nullptr) {
+          if (!m_buffers.contains(name)) {
+            m_buffers.put(name, nullptr);
+          }
+          return;
+        }
+        if (m_shellSoundsEnabled && !m_disabledEvents.contains(name)) {
+          m_playing[name] = buffer;
+          playBuffer(name, buffer, uiGain());
         }
       }
   );
@@ -350,9 +375,7 @@ void SoundPlayer::play(std::string_view name) {
   if (!m_shellSoundsEnabled || m_disabledEvents.contains(name)) {
     return;
   }
-  if (const auto buffer = themeSound(name)) {
-    playBuffer(std::string(name), buffer, uiGain());
-  }
+  playOnceLoaded(std::string(name));
 }
 
 bool SoundPlayer::playAlert(const std::string& name, float gain) {

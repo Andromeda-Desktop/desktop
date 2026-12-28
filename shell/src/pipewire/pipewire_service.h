@@ -24,7 +24,6 @@ struct pw_loop;
 struct pw_registry;
 struct spa_hook;
 struct spa_dict;
-class ConfigService;
 class IpcService;
 class WirePlumberMixer;
 
@@ -184,7 +183,7 @@ public:
   void setProgramDuck(bool duck);
 
   // Registers audio-related IPC commands (set/raise/lower-volume, mute, set/raise/lower-mic-volume, mute-mic).
-  void registerIpc(IpcService& ipc, const ConfigService& config);
+  void registerIpc(IpcService& ipc, std::function<float()> maxVolume);
 
   [[nodiscard]] std::uint64_t changeSerial() const noexcept { return m_changeVersion; }
 

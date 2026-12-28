@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # The compositor's own threads stay inside the budget: each named owner runs at most its listed count, and no thread is
 # unnamed (an unnamed thread keeps the process name). Library threads (Mesa "<proc>:<name>", jemalloc, pango) are
-# counted only in the total.
+# counted only in the total. Two stall watchers run: one for the main loop, one for the render thread.
 set -euo pipefail
 declare -A BUDGET=(
   [andro-log]=1 [andro-render]=1 [andro-residency]=1 [andro-icons]=1 [andro-keymap]=1 [andro-activity]=1
-  [andro-filewrite]=1 [andro-scanout]=1 [andro-slack]=1 [andromeda-stall]=1 [andromeda-text]=1
+  [andro-filewrite]=1 [andro-scanout]=1 [andro-slack]=1 [andromeda-stall]=2 [andromeda-text]=1
   [andro-filedone]=1 [andro-shortcuts]=1 [andro-layerperm]=1 [andro-inputperm]=1
   [andro-layouts]=1
 )

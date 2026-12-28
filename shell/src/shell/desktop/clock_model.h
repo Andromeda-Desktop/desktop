@@ -69,7 +69,7 @@ namespace desktop_clock {
   };
 
   // The saved keys settingsFrom reads that the old editor's controls do not have, for config validation.
-  [[nodiscard]] noctalia::config::schema::WidgetSettingSchema settingSchema();
+  [[nodiscard]] andromeda::config::schema::WidgetSettingSchema settingSchema();
   [[nodiscard]] Settings settingsFrom(const SettingsMap& settings);
   // False for a saved clock of a style the glass clock does not draw (analog, word grid).
   [[nodiscard]] bool drawsClock(const SettingsMap& settings) noexcept;

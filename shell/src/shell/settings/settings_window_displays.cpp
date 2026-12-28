@@ -1,3 +1,4 @@
+#include "bar/bar_widget_config.h"
 #include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
@@ -10,10 +11,10 @@
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_content_games.h"
 #include "shell/settings/settings_window.h"
-#include "shell/settings/shortcut_actions.h"
-#include "shell/stats/game_tools.h"
-#include "system/app_identity.h"
-#include "system/desktop_entry.h"
+#include "compositors/shortcut_actions.h"
+#include "system/game_tools.h"
+#include "app_catalog/app_identity.h"
+#include "app_catalog/desktop_entry.h"
 #include "system/brightness_service.h"
 #include "ui/controls/label.h"
 #include "ui/controls/slider.h"
@@ -548,21 +549,23 @@ void SettingsWindow::addGamesContent(
 
   const Config& cfg = m_config->config();
   const auto showsStats = [&cfg](const std::string& name) {
-    const auto widget = cfg.widgets.find(name);
-    return name == "stats" || (widget != cfg.widgets.end() && widget->second.type == "stats");
+    const auto widget = cfg.features.get<BarWidgets>().byName.find(name);
+    return name == "stats" || (widget != cfg.features.get<BarWidgets>().byName.end() && widget->second.type == "stats");
   };
-  for (const BarConfig& bar : cfg.bars) {
+  for (const BarConfig& bar : bars(cfg)) {
     for (const char* lane : {"start", "center", "end"}) {
       const auto shown = settings::shownLane(cfg, {"bar", bar.name, lane});
       const auto stats = std::ranges::find_if(shown, showsStats);
       if (page.values || stats == shown.end()) {
         continue;
       }
-      const auto widget = cfg.widgets.find(*stats);
+      const auto widget = cfg.features.get<BarWidgets>().byName.find(*stats);
       const std::vector<std::string> usual = StatsWidget::Options{}.showInGame;
       const settings::SettingsContentContext calls = contentContext();
       page.values = settings::StatsValueRows{
-          .keys = widget != cfg.widgets.end() ? widget->second.getStringList("game_values", usual) : usual,
+          .keys = widget != cfg.features.get<BarWidgets>().byName.end()
+              ? widget->second.getStringList("game_values", usual)
+              : usual,
           .game = true,
           .path = {"widget", *stats, "game_values"},
           .scale = scale,

@@ -1,11 +1,17 @@
 #pragma once
-#include "config/config.h"
+#include "config/window_position.h"
 #include "core/animation.h"
 #include "layout/layout.h"
 #include "layout/layout_motion.h"
+#include "layout/layout_settings.h"
+#include "layout/tab_state.h"
+#include "qos/policy.h"
+#include "scene/appearance_settings.h"
 #include "scene/node.h"
+#include "scene/ssd_frame_geometry.h"
 #include "util/tracked.h"
 #include "view/chrome_attachment.h"
+#include "view/commit_look.h"
 #include "view/configure_state.h"
 #include "view/first_map_launch_receipt.h"
 #include "view/placement_state.h"
@@ -20,6 +26,7 @@
 #include "view/presentation.h"
 #include "view/snap.h"
 #include "view/view_visibility.h"
+#include "view/window_rule.h"
 
 #include <algorithm>
 #include <array>
@@ -29,6 +36,7 @@
 #include <expected>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <sys/types.h>
@@ -56,6 +64,7 @@ struct wlr_xwayland_surface_configure_event;
 
 namespace andromeda {
 
+  class CloseSnapshots;
   class Server;
   struct FadeFacts;
   class SsdFrame;
@@ -63,7 +72,6 @@ namespace andromeda {
   class ColorManager;
   class Workspace;
   enum class LayoutAttachOrigin;
-  struct ResolvedWindowRule;
   struct WorkspaceLaunchAnchor;
   struct DisplacedWorkspace;
   struct SizeHints;
@@ -170,6 +178,8 @@ namespace andromeda {
         const BorderEffectGate* gate = nullptr, Output* cardOutput = nullptr, float scale = 1.0F
     );
     [[nodiscard]] ViewEffects& effects() { return m_effects; }
+    // True when a border or window effect that follows the clock can be on this window.
+    [[nodiscard]] bool persistentEffects() const;
     [[nodiscard]] EffectSlot& effectSlot(EffectKind kind) { return m_effects.slot(kind); }
     [[nodiscard]] const EffectSlot& effectSlot(EffectKind kind) const { return m_effects.slot(kind); }
     [[nodiscard]] bool effectSelectionPending() const { return m_effectSelectionIdle != nullptr; }
@@ -201,6 +211,10 @@ namespace andromeda {
     [[nodiscard]] Output* currentOutput() const;
     // Buffers the client committed on `surface` of this window since it was mapped: the client's own frame rate.
     [[nodiscard]] uint64_t clientFrames(const wlr_surface* surface) const;
+#ifdef ANDROMEDA_TEST_IPC
+    // Commits that laid the frame around the content out again.
+    [[nodiscard]] uint64_t commitPresentations() const { return m_commitPresentations; }
+#endif
     // The last frames of a game, of its surface that draws the most. None for other windows.
     [[nodiscard]] const FrameTimes* frameTimes() const;
     // Frames a second this window may draw at most; 0: no limit. One set for this window goes before the rule's.
@@ -297,7 +311,7 @@ namespace andromeda {
     [[nodiscard]] const wlr_scene_shadow* shadowNode() const { return m_decoration.shadowNode(); }
     [[nodiscard]] bool shadowPooled() const { return m_decoration.shadowPooled(); }
     // Border colors after this window's rule overrides; overview cards draw with the same ones.
-    [[nodiscard]] const Config::Colors::Border& borderColors() const { return m_decoration.borderColors(); }
+    [[nodiscard]] const ColorSettings::Border& borderColors() const { return m_decoration.borderColors(); }
     // Border widths and corner_radius after this window's rule overrides; overview cards draw with the same ones.
     void setXdgDecorationPreference(std::optional<bool> serverSide);
     void setLegacyDecorationPreference(std::optional<bool> serverSide);
@@ -785,6 +799,9 @@ namespace andromeda {
     void handleMap();
     void handleUnmap(bool animateClose = true);
     void handleCommit(bool reconfigureOpeningState = false);
+    // True while the frame waits for the client, or follows its buffer: each commit can move it then.
+    [[nodiscard]] bool presentationOwed() const;
+    [[nodiscard]] CommitLook::Role committedRole() const;
     void setXdgTag(std::string_view tag);
     void setIconName(std::string_view name);
     void syncContentType(wlr_surface* committedSurface = nullptr);
@@ -870,7 +887,7 @@ namespace andromeda {
     void watchViewSurface(wlr_surface* surface, wlr_subsurface* attachment);
     void clearViewSurfaceWatches();
     [[nodiscard]] CloseSnapshotId beginCloseAnimation();
-    // A frozen copy of what this view shows now, held over it until Server::releaseCloseSnapshot.
+    // A frozen copy of what this view shows now, held over it until CloseSnapshots::release.
     [[nodiscard]] CloseSnapshotId captureHeldSnapshot();
     // The windows_in fade (and popin or zoom scale) from transparent, as at map.
     // `from`: the launch icon's layout box a popin or zoom open grows from (rulebook P15).
@@ -1193,6 +1210,7 @@ namespace andromeda {
     std::optional<ColumnDisplay> m_ruleColumnDisplay;
 
     Server* m_server = nullptr;
+    CloseSnapshots& m_closeSnapshots;
     wlr_xdg_toplevel* m_toplevel = nullptr;
     wlr_xwayland_surface* m_xsurface = nullptr;
     // The state last sent to an X11 window, which has no configure acknowledgement to read it back from.
@@ -1279,6 +1297,8 @@ namespace andromeda {
     double m_dragGrabY = 0;
     wlr_box m_dragBounds{};
     bool m_dragSlotBound = false; // the content tree carries the drag slot
+    // The last sync of the view's own trees found nothing in motion, so their animation slots are empty.
+    bool m_effectsAtRest = false;
     wlr_box m_presentedBox{};
     // Last committed content size considered for the windows event stream.
     ClientSize m_ipcContentSize;
@@ -1398,6 +1418,8 @@ namespace andromeda {
     double m_openingScale = 1.0;
     // A float's presented size while windows_in runs; the client's first commits do not resize the opening frame.
     std::optional<std::array<int, 2>> m_openingFloatingSize;
+    // The size the client last drew as a plain float; unset once the compositor asks for another size.
+    std::optional<ClientSize> m_ownFloatSize;
     int m_openingSlide = 0;
     // Rulebook P15: the launch icon's layout box a popin or zoom open grows from instead of its own centre.
     std::optional<wlr_box> m_openingFrom;
@@ -1416,6 +1438,10 @@ namespace andromeda {
     std::optional<wlr_box> m_fullscreenRestoreBox;
     // The toplevel's fullscreen state as of its last commit, so the commit that leaves fullscreen can be detected.
     bool m_committedFullscreen = false;
+    CommitLook m_commitLook;
+#ifdef ANDROMEDA_TEST_IPC
+    uint64_t m_commitPresentations = 0;
+#endif
     // Inactive client unfullscreen requests wait briefly for xdg or foreign activation. Any later client request or
     // compositor-driven fullscreen change clears the parked request.
     DeferredUnfullscreen m_deferredUnfullscreen;

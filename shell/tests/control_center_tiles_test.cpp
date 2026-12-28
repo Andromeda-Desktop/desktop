@@ -6,8 +6,8 @@
 #include "notification/notification_manager.h"
 #include "shell/control_center/sheet/quick_footer_layout.h"
 #include "shell/control_center/sheet/quick_tile_grid.h"
-#include "shell/control_center/shortcut_registry.h"
-#include "shell/control_center/shortcut_services.h"
+#include "shell/shortcuts/shortcut_registry.h"
+#include "shell/shortcuts/shortcut_services.h"
 #include "tests/test_check.h"
 
 #include <algorithm>

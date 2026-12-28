@@ -14,8 +14,8 @@
 #include "ipc/ipc_service.h"
 #include "render/render_context.h"
 #include "render/scene/input_area.h"
-#include "shell/bar/bar_corner_shape.h"
-#include "shell/bar/bar_reserved_zone.h"
+#include "bar/bar_corner_shape.h"
+#include "bar/bar_reserved_zone.h"
 #include "shell/bar/widget.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/chrome_motion.h"
@@ -23,9 +23,9 @@
 #include "shell/bar/widgets/dock_trash_widget.h"
 #include "shell/bar/widgets/shelf_widget.h"
 #include "shell/bar/widgets/taskbar_widget.h"
-#include "shell/dock/dock_drop.h"
+#include "net/uri.h"
 #include "shell/dock/dock_trash.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "shell/shelf/shelf_store.h"
 #include "shell/bar/widgets/taskbar_widget.h"
 #include "shell/bar/widgets/spacer_widget.h"
@@ -175,7 +175,7 @@ namespace {
                 [inst, settle](float x, float y, std::uint32_t, const std::string&, std::string data, DropTarget::Done done) {
                   settle();
                   if (const DockTrashWidget* trash = trashAt(*inst, x, y); trash != nullptr) {
-                    if (const auto paths = shell::dock::localPaths(data); paths.empty()) {
+                    if (const auto paths = uri::localPaths(data); paths.empty()) {
                       done(false);
                     } else if (done.take()) {
                       trash->trash().put(paths, std::move(done));
@@ -241,7 +241,7 @@ void Bar::dragOver(BarInstance& instance, const DragPoint* at) {
 
 void Bar::syncInstances() {
   const auto& outputs = m_platform->outputs();
-  const auto& bars = m_config->config().bars;
+  const auto& bars = ::bars(m_config->config());
 
   const auto geometryChanged = [](const BarInstance& instance, const WaylandOutput& output) {
     return instance.outputLogicalX != output.logicalX
@@ -659,6 +659,15 @@ void Bar::syncContentRegion(BarInstance& instance) const {
   }
 }
 
+namespace {
+
+  // The glass of an island fades with the island and the bar.
+  float islandOpacity(const BarInstance& instance, const Box& island) {
+    return instance.slideRoot->opacity() * island.opacity();
+  }
+
+} // namespace
+
 bool Bar::syncIslandShapes(BarInstance& instance, bool material) const {
   if (instance.dsk == nullptr || !instance.dsk->hasShapes() || !instance.barConfig.compositorBlur
       || !instance.barConfig.islands) {
@@ -685,13 +694,16 @@ bool Bar::syncIslandShapes(BarInstance& instance, bool material) const {
     instance.islandShapes.push_back(std::move(shape));
     instance.islandShapeClips.push_back({});
     instance.islandShapeRadii.push_back(0.0F);
+    instance.islandShapeOpacities.push_back(1.0F);
     material = true;
   }
   for (std::size_t i = 0; i < instance.islandShapes.size(); ++i) {
     DskShapeClient& shape = *instance.islandShapes[i];
     const Box* island = i < instance.islandCount() ? instance.islandBox(i) : nullptr;
     DskSurfaceClient::Value clip{};
-    if (shown && island != nullptr && island->visible() && island->width() >= 1.0F && island->height() >= 1.0F) {
+    const float opacity = island != nullptr ? islandOpacity(instance, *island) : 1.0F;
+    if (shown && opacity > 0.0F && island != nullptr && island->visible() && island->width() >= 1.0F
+        && island->height() >= 1.0F) {
       float x = 0.0F;
       float y = 0.0F;
       Node::absolutePosition(island, x, y);
@@ -707,6 +719,10 @@ bool Bar::syncIslandShapes(BarInstance& instance, bool material) const {
       shape.set(DskSurfaceClient::Property::Radius, {radius, 0.0, 0.0, 0.0});
       instance.islandShapeClips[i] = clip;
       instance.islandShapeRadii[i] = radius;
+    }
+    if (opacity != instance.islandShapeOpacities[i] && instance.dsk->hasPopupGlassMotion()) {
+      shape.set(DskSurfaceClient::Property::Opacity, {opacity, 0.0, 0.0, 0.0});
+      instance.islandShapeOpacities[i] = opacity;
     }
     if (shapeMaterial) {
       // Level 1 = the float plane (tokens elevation.e2), the island shadow of the rulebook.
@@ -779,7 +795,6 @@ void Bar::revealAutoHideBar(BarInstance& instance) {
 
   instance.ipcLayoutReleased = false;
   autoLayerMotionStarted(instance);
-  const float current = instance.hideOpacity;
   wl_output* output = instance.output;
   const std::string barName = instance.barConfig.name;
   const auto notifyAttachedPanel = [this, inst = &instance, output, barName] {
@@ -797,25 +812,34 @@ void Bar::revealAutoHideBar(BarInstance& instance) {
     return;
   }
 
-  if (!slideOnCompositor(instance, true, notifyAttachedPanel)) {
-    instance.slideAnimId = instance.animations.drive(
-        instance.slideAnimId, current, 1.0F, Style::spring(Tokens::springMove),
-        [inst = &instance, this](float v) {
-          inst->hideOpacity = v;
-          syncBarSlideLayerTransform(*inst);
-          syncBarSurfaceChrome(*inst);
-        },
-        notifyAttachedPanel, instance.slideRoot, 0.0F, Threshold::px(static_cast<float>(instance.barConfig.thickness))
-    );
-  }
+  revealBar(instance, true, notifyAttachedPanel);
   syncBarAutoHideInputRegion(instance);
   syncBarSurfaceChrome(instance);
   instance.surface->requestRedraw();
 }
 
+void Bar::revealBar(BarInstance& instance, bool visible, std::function<void()> onSettled) {
+  if (slideOnCompositor(instance, visible, onSettled)) {
+    return;
+  }
+  instance.slideAnimId = instance.animations.driveReveal(
+      instance.slideAnimId, instance.hideOpacity, visible,
+      Style::spring(visible ? Tokens::springMove : Tokens::springClose),
+      static_cast<float>(instance.barConfig.thickness),
+      [this, inst = &instance](float v) {
+        inst->hideOpacity = v;
+        syncBarSlideLayerTransform(*inst);
+        syncBarSurfaceChrome(*inst);
+      },
+      std::move(onSettled), instance.slideRoot
+  );
+}
+
 bool Bar::slideOnCompositor(BarInstance& instance, bool visible, std::function<void()> onSettled) {
   using Property = DskSurfaceClient::Property;
-  const bool can = instance.dsk != nullptr && instance.surface != nullptr && MotionService::instance().enabled();
+  // With reduced motion the shell fades the bar: the center island follows the same fade.
+  const auto& motion = MotionService::instance();
+  const bool can = instance.dsk != nullptr && instance.surface != nullptr && motion.enabled() && !motion.reduced();
   if (!can) {
     if (instance.compositorSlide) {
       // Hand the slide back to the shell where the compositor left it.
@@ -824,6 +848,7 @@ bool Bar::slideOnCompositor(BarInstance& instance, bool visible, std::function<v
       if (instance.dsk != nullptr) {
         instance.dsk->set(Property::Translate, {});
       }
+      syncBarSlideLayerTransform(instance);
     }
     return false;
   }
@@ -865,18 +890,15 @@ void Bar::syncBarSlideLayerTransform(BarInstance& instance) const {
   if (instance.slideRoot == nullptr) {
     return;
   }
-  if (instance.compositorSlide || barHidesByIsland(instance.barConfig)) {
-    instance.slideRoot->setPosition(0.0F, 0.0F);
-    return;
+  MotionService::Reveal pose;
+  if (!instance.compositorSlide && !barHidesByIsland(instance.barConfig)
+      && (barSupportsSlideBehavior(instance.barConfig)
+          || instance.ipcLayoutReleased
+          || instance.hideOpacity < 0.999F)) {
+    pose = MotionService::instance().reveal(instance.hideOpacity);
   }
-  if (barSupportsSlideBehavior(instance.barConfig)
-      || instance.ipcLayoutReleased
-      || instance.hideOpacity < 0.999F) {
-    const float t = 1.0F - instance.hideOpacity;
-    instance.slideRoot->setPosition(instance.slideHiddenDx * t, instance.slideHiddenDy * t);
-  } else {
-    instance.slideRoot->setPosition(0.0F, 0.0F);
-  }
+  instance.slideRoot->setPosition(instance.slideHiddenDx * pose.away, instance.slideHiddenDy * pose.away);
+  instance.slideRoot->setOpacity(pose.opacity);
 }
 
 void Bar::applyBarCompositorBlur(BarInstance& instance) const {
@@ -885,6 +907,7 @@ void Bar::applyBarCompositorBlur(BarInstance& instance) const {
   }
   if (!instance.barConfig.compositorBlur || !barContentVisuallyShown(instance)) {
     instance.surface->clearGlassCard();
+    syncIslandShapes(instance, false); // a hidden bar keeps no island glass
     return;
   }
 
@@ -897,8 +920,10 @@ void Bar::applyBarCompositorBlur(BarInstance& instance) const {
   // The bar paints its own fill: the glass takes no tint. A full-width bar is plain blur; its rim and lens would cost a
   // backdrop copy every frame under video.
   const glass::Material material = instance.barConfig.islands ? Style::islandGlassUntinted() : glass::kBlurOnly;
-  const auto card = [&](GlassRect rect, GlassRadius radius) {
-    return GlassCard{.rect = rect, .radius = radius, .material = material, .node = instance.sceneRoot.get()};
+  const auto card = [&](GlassRect rect, GlassRadius radius, float opacity) {
+    return GlassCard{
+        .rect = rect, .radius = radius, .material = material, .opacity = opacity, .node = instance.sceneRoot.get()
+    };
   };
   std::vector<GlassCard> cards;
   if (instance.barConfig.islands) {
@@ -912,7 +937,10 @@ void Bar::applyBarCompositorBlur(BarInstance& instance) const {
       float y = 0.0F;
       Node::absolutePosition(island, x, y);
       cards.push_back(
-          card({x, y, island->width(), island->height()}, Style::pillRadius(island->width(), island->height()))
+          card(
+              {x, y, island->width(), island->height()}, Style::pillRadius(island->width(), island->height()),
+              islandOpacity(instance, *island)
+          )
       );
     }
   } else {
@@ -928,7 +956,9 @@ void Bar::applyBarCompositorBlur(BarInstance& instance) const {
         std::max(0.0F, instance.bg->height() - inset.top - inset.bottom),
     };
     cards.push_back(card(
-        body, glassCorners(concave.corners, concave.radii, std::min(body.width, body.height) * 0.5F, concave.flareAcross)
+        body,
+        glassCorners(concave.corners, concave.radii, std::min(body.width, body.height) * 0.5F, concave.flareAcross),
+        instance.slideRoot->opacity()
     ));
   }
   instance.surface->setGlassCards(cards);
@@ -945,19 +975,7 @@ void Bar::startHideFadeOut(BarInstance& instance) {
     inst->surface->requestRedraw();
     finishAutoLayerTransition(*inst);
   };
-  if (slideOnCompositor(instance, false, settled)) {
-    return;
-  }
-  const float current = instance.hideOpacity;
-  instance.slideAnimId = instance.animations.drive(
-      instance.slideAnimId, current, 0.0F, Style::spring(Tokens::springClose),
-      [this, inst = &instance](float v) {
-        inst->hideOpacity = v;
-        syncBarSlideLayerTransform(*inst);
-        syncBarSurfaceChrome(*inst);
-      },
-      settled, instance.slideRoot, 0.0F, Threshold::px(static_cast<float>(instance.barConfig.thickness))
-  );
+  revealBar(instance, false, settled);
   syncBarSurfaceChrome(instance);
   if (instance.surface != nullptr) {
     instance.surface->requestRedraw();

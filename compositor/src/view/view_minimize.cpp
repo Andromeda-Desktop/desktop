@@ -1,7 +1,10 @@
-#include "config/config.h"
+#include "config/effects.h"
+#include "core/animation.h"
+#include "design_tokens.h"
+#include "scene/animation_settings.h"
 #include "scene/effect_draw.h"
 #include "scene/effect_registry.h"
-#include "server/server.h"
+#include "view/close_snapshots.h"
 #include "view/view.h"
 #include "view/window_motion.h"
 #include "workspace/workspace.h"
@@ -42,7 +45,7 @@ namespace andromeda {
     const std::array<double, 4> speed = shownSpeed();
     m_minimizeSnapshot = beginCloseAnimation();
     if (m_minimizeSnapshot != kInvalidCloseSnapshot && m_dockIconBox && mayMove()) {
-      m_server->setCloseSnapshotTarget(m_minimizeSnapshot, *m_dockIconBox, speed);
+      m_closeSnapshots.setTarget(m_minimizeSnapshot, *m_dockIconBox, speed);
     }
     // The snapshot goes on from here; the hidden window rests where the next restore brings it.
     if (m_posX.animating() || m_posY.animating()) {
@@ -56,11 +59,11 @@ namespace andromeda {
 
   void View::restoreFromDock() {
     std::optional<WindowMotion> from =
-        m_server->takeCloseSnapshot(std::exchange(m_minimizeSnapshot, kInvalidCloseSnapshot));
+        m_closeSnapshots.take(std::exchange(m_minimizeSnapshot, kInvalidCloseSnapshot));
     if (!shown()) {
       return;
     }
-    const auto& animation = config().animation;
+    const auto& animation = animationSettings();
     const auto& open = animation.windowsIn;
     if (!from
         || !animation.enabled
@@ -115,7 +118,7 @@ namespace andromeda {
   }
 
   void View::fadeDragOpacity(double opacity) {
-    if (!config().animation.enabled || !mapped()) {
+    if (!animationSettings().enabled || !mapped()) {
       m_dragOpacity.snap(opacity);
     } else if (m_dragOpacity.target() != opacity) {
       const bool rising = opacity > m_dragOpacity.target();

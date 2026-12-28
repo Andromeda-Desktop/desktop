@@ -1,6 +1,5 @@
 #include "scene/glass_panel.h"
 
-#include "config/config.h"
 #include "design_tokens.h"
 #include "output/output.h"
 #include "scene/dsk_glass.h"

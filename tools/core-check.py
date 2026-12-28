@@ -45,7 +45,7 @@ RULES = {
                       "app_loop ends the process on its GL-init timeout", CPP_DIRS, CPP,
                       r"^\s*\}\)\.detach\(\);|std::thread\(.*\)\.detach\(\)", ("andromeda-app-kit/src/app/app_loop.cpp",)),
     "wake-fd": ("a thread wakes a loop through sys::WakeFd (andromeda-ui core/sys/sys.h) or DeferredCall; in the compositor "
-                "through MainLoopWorker (core/main_loop_worker.h); a binary without either through protocol/event_fd.h "
+                "through MainLoopWorker (util/main_loop_worker.h); a binary without either through protocol/event_fd.h "
                 "(AR3)", CPP_DIRS, CPP, r"\beventfd\s*\(", ()),
     "event-loop": ("a process without its own loop runs on andromeda-ui PollLoop: GLib work through GlibSource, an fd "
                    "through FdWatch, a timer through Timer; no GMainLoop, epoll or timerfd loop of its own (AR3); "
@@ -73,10 +73,11 @@ RULES = {
     "const-frame-tick": ("needsFrameTick states a fact, never a constant true (C5)", ("shell/src/",), CPP,
                          r"needsFrameTick\(\)[^{;]*\{\s*return\s+true;", ()),
     "hand-spring": ("springs from tokens via Style::spring, motionSpring in the compositor (C11)", CPP_DIRS, CPP,
-                    r"\.damping\s*=\s*[\w.:>-]+\.damping\b", ("andromeda-ui/src/ui/style.h", "compositor/src/config/config.h")),
+                    r"\.damping\s*=\s*[\w.:>-]+\.damping\b",
+                    ("andromeda-ui/src/render/animation/token_spring.h", "compositor/src/scene/animation_settings.h")),
     "radius-scale": ("radii through Style::scaledRadius, windowCornerRadius in the compositor (C11)", CPP_DIRS, CPP,
                      r"Tokens::\w*[Rr]adius\w*\s*\*|appearance\.cornerRadius\s*\*",
-                     ("andromeda-ui/src/ui/style.cpp", "compositor/src/config/config.h")),
+                     ("andromeda-ui/src/ui/style.cpp", "compositor/src/scene/appearance_settings.h")),
     "settings-control": ("a toggle or slider that writes config (setOverride) comes from SettingsControlFactory; "
                          "callback controls on live state use ui:: directly", ("shell/src/shell/settings/",), CPP,
                          r"\bui::(?:toggle|slider)\(\{(?:(?!\}\);)[\s\S]){0,1200}?\bsetOverride\b",
@@ -135,7 +136,7 @@ RULES = {
                     r"\b(socket|socketCloexec)\s*\(\s*(AF|PF)_(UNIX|LOCAL)\b|\bSCM_RIGHTS\b|\b(sendmsg|recvmsg)\w*\s*\(",
                     ("protocol/ipc_channel.", "andromeda-ui/src/core/sys/", "andromeda-ui/src/wayland/wayland_connection.cpp",
                      "compositor/src/core/process.cpp", "andromeda-term/src/holder_client.", "apps/terminal/src/control_socket.cpp")),
-    "secret-wipe": ("secrets are wiped only by util::secureWipe (andromeda-ui util/secure_wipe.h) and held in "
+    "secret-wipe": ("secrets are wiped only by util::secureWipe (andromeda-ui core/sys/secure_wipe.h) and held in "
                     "security::SecureBuffer (andromeda-services security/secure_buffer.h) (AR8 D5); askpass links no libdesk",
                     CPP_DIRS + ("protocol/",), CPP, r"\b(explicit_bzero|sodium_memzero|memset_s)\s*\(|volatile\s+char\s*\*",
                     ("andromeda-ui/src/core/sys/sys_linux.cpp", "andromeda-ui/src/core/sys/sys_macos.cpp",
@@ -232,6 +233,21 @@ RULES = {
                       "part of an exported setup carries it, or that it is never exported (docs/setup-file.md)",
                       CPP_DIRS + ("protocol/",), CPP + (".rs",),
                       r"\"(?:[^\"\n]*/)?([\w.-]+\.(?:toml|jsonl?|enc|conf))\"", ()),
+    # Why each file in core-check-allow.txt is not a BoundedCache:
+    # lock_screen.h holds one capture per output while the screen is locked; window_switcher.cpp holds the pictures of
+    # the cards it shows and drops them when it hides; kitty_images.h holds the textures of the placements on screen;
+    # tray_service.h holds the menus of the live tray items; luau_host.h holds the modules require() has loaded, which
+    # must stay the same objects; annotation_raster.cpp is libdesk-markup, which links no andromeda-ui (text sizes,
+    # emptied at 512); editorconfig.cpp is the editor app's parsed files under its own mutex, emptied at its cap.
+    "cache-map": ("a map of textures, decoded images, layouts, measurements or lookups is a cache: use BoundedCache "
+                  "(andromeda-ui util/bounded_cache.h), which has a name, a cap and a place in `msg debug-caches`",
+                  ("shell/src/", "andromeda-ui/src/", "andromeda-app-kit/src/", "andromeda-services/src/", "andromeda-term/src/",
+                   "libdesk-markup/src/", "apps/"), CPP,
+                  r"^\s*(?:(?:static|thread_local|mutable|inline)\s+)*std::(?:unordered_)?"
+                  r"(?:map<[^;=()]*,[^;=()]*"
+                  r"\b(?:\w*Texture(?:Handle)?|\w*Image(?:Data|File)?|ScreencopyImage|PangoLayout|ShapedText|\w*Snapshot|"
+                  r"\w*TextMetrics|TypeExtent|ResolvedIcon)\b(?!\s*\*)[^;=()]*>\s+\w+"
+                  r"|(?:map|set)<[^;=()]*>\s+\w*(?:[Cc]ache|[Mm]emo(?!ry))\w*)\s*(?:;|\{)", ()),
     "notice-raw": ("a message of the shell names what a tap opens: notify::*, service_notice or "
                    "NotificationManager::addInternal with a ShellNotice; NotificationRequest is for the two D-Bus "
                    "protocols (docs/app-contracts.md)", ("shell/src/",), CPP,

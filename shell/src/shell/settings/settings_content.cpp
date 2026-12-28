@@ -5,8 +5,9 @@
 #include "i18n/i18n.h"
 #include "net/url_open.h"
 #include "notification/notification_filter.h"
+#include "notification/notification_settings.h"
 #include "render/scene/input_area.h"
-#include "shell/dock/pinned_apps.h"
+#include "system/pinned_apps.h"
 #include "shell/settings/bar_widget_editor.h"
 #include "shell/settings/idle_times.h"
 #include "shell/settings/notification_apps.h"
@@ -15,7 +16,7 @@
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_selection_style.h"
 #include "shell/settings/settings_control_factory.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
@@ -285,18 +286,18 @@ namespace settings {
       const bool overridden = ctx.configService != nullptr
           && settingEntryHasEffectiveOverride(entry, *ctx.configService, ctx.compositorSettings);
 
-      auto state = std::make_shared<std::vector<NotificationFilterConfig>>(filters.items);
+      auto state = std::make_shared<std::vector<NotificationFilter>>(filters.items);
       normalizeNotificationFilterNames(*state);
       const auto commit = [setOverride = ctx.setOverride, path = entry.path, state, req = ctx.requestContentRebuild] {
         normalizeNotificationFilterNames(*state);
-        setOverride(path, *state);
+        setOverride(path, overrideRows(*state));
         req();
       };
 
       const auto apps = desktopEntriesSnapshot();
       std::vector<std::string> listed;
       for (std::size_t idx = 0; idx < state->size(); ++idx) {
-        const NotificationFilterConfig& rule = (*state)[idx];
+        const NotificationFilter& rule = (*state)[idx];
         const DesktopEntry* app = notification_apps::appOf(*apps, rule);
         const std::string name = notification_apps::title(*apps, rule);
         std::unique_ptr<Node> icon;
@@ -447,7 +448,7 @@ namespace settings {
           ctx.setScrollTarget(content.children().back().get());
         }
         if (entry.section == SettingsSection::Power && entry.group == "~idle-lock") {
-          if (const auto custom = idle_times::customRuleCount(ctx.config.idle.behaviors); custom > 0) {
+          if (const auto custom = idle_times::customRuleCount(idleSettings(ctx.config).behaviors); custom > 0) {
             page_rows::addFootnote(
                 *activeGroupBody, i18n::trp("settings.idle.custom-rules", static_cast<long>(custom)), scale
             );

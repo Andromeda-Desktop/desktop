@@ -5,9 +5,9 @@
 #include "shell/desktop/cards/card_model.h"
 #include "shell/desktop/cards/card_paint.h"
 #include "shell/desktop/desktop_widget.h"
-#include "shell/desktop/widget_grid.h"
+#include "widgets/widget_grid.h"
 #include "ui/controls/focus_ring.h"
-#include "ui/signal.h"
+#include "core/signal.h"
 
 #include <chrono>
 #include <cstdint>

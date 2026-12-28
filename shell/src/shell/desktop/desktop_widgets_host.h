@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/signal.h"
 #include "wayland/glass_surface.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/shared_texture_cache.h"
@@ -11,7 +12,7 @@
 #include "shell/desktop/desktop_widgets_controller.h"
 #include "shell/desktop/wallpaper_mask.h"
 #include "wayland/layer_surface.h"
-#include "ui/signal.h"
+#include "widgets/placed_widgets.h"
 
 #include <filesystem>
 #include <functional>
@@ -146,7 +147,7 @@ private:
   void syncDepthWallpapers();
 
   WaylandConnection* m_wayland = nullptr;
-  Wallpaper* m_wallpaper = nullptr;
+  ShownWallpapers* m_wallpaper = nullptr;
   Signal<>::ScopedConnection m_wallpaperConn;
   std::function<void()> m_onDepthWallpapers;
   SettingWriter m_writeSetting;

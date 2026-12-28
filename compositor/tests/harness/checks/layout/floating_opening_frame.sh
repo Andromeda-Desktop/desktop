@@ -21,6 +21,7 @@ backdrop = "#000000FF"
 focused = "#FF0000"
 unfocused = "#FF0000"
 [appearance]
+ui_scale = 1.0
 border_width = 0
 outer_border_width = 0
 corner_radius = 0

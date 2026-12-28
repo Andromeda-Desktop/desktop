@@ -6,7 +6,7 @@
 #include "render/gl_shared_context.h"
 #include "render/render_context.h"
 #include "render/render_target.h"
-#include "shell/bar/widgets/live_running_face.h"
+#include "shell/live_activity/live_running_face.h"
 #include "shell/live_activity/live_place_view.h"
 #include "tests/test_check.h"
 #include "ui/builders.h"

@@ -3,15 +3,17 @@
 #include "i18n/i18n_service.h"
 #include "launcher/store_provider.h"
 #include "shell/live_activity/island_queue.h"
-#include "shell/live_activity/store_install_face.h"
+#include "app/store_install_face.h"
 #include "tests/test_check.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
 #include <chrono>
+#include <memory>
 #include <set>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -362,31 +364,46 @@ namespace {
     f.store->offered(StoreOffer{.downloadBytes = 142'000'000, .installedBytes = 0, .permissions = {"files:host", "network"}});
     TEST_CHECK(f.provider->previewText(krita)
                == "Krita Foundation, verified\n142 MB, no password needed\nReaches all your files");
-    const auto reach = [](std::vector<std::string> permissions) {
-      Fixture g;
-      const LauncherResult app = g.search("krita", {kKrita}).at(0);
-      g.provider->selected(app);
-      std::this_thread::sleep_for(std::chrono::milliseconds(300));
-      TimerManager::instance().tick();
-      g.store->offered(StoreOffer{.permissions = std::move(permissions)});
-      const std::string text = g.provider->previewText(app);
-      return text.substr(text.rfind('\n') + 1);
+    struct Reach {
+      std::vector<std::string> permissions;
+      std::string text;
     };
-    TEST_CHECK(reach({"network"}) == "Reaches only what you pick");
-    TEST_CHECK(reach({"files:home:ro", "network", "sockets:pulseaudio", "talk:org.freedesktop.secrets"})
-               == "Reaches your home folder, your saved passwords, the microphone");
-    TEST_CHECK(reach({"files:xdg-download", "devices:all", "sockets:pulseaudio"})
-               == "Reaches some of your folders, the camera, the microphone");
-    TEST_CHECK(reach({"files:xdg-run/pipewire-0"}) == "Reaches the microphone");
-    TEST_CHECK(reach({"talk:org.freedesktop.*"}) == "Can do anything you can");
-    TEST_CHECK(reach({"full"}) == "Can do anything you can" && reach({"bus:session"}) == "Can do anything you can");
-    for (const char* word : {"sockets:ssh-auth", "system:org.freedesktop.UDisks2", "bus:system", "devices:input",
-                             "features:bluetooth", "snap", "someday:x"}) {
-      TEST_CHECK(reach({word}) == "Reaches other parts of your computer");
+    const std::vector<Reach> cases{
+        {{"network"}, "Reaches only what you pick"},
+        {{"files:home:ro", "network", "sockets:pulseaudio", "talk:org.freedesktop.secrets"},
+         "Reaches your home folder, your saved passwords, the microphone"},
+        {{"files:xdg-download", "devices:all", "sockets:pulseaudio"},
+         "Reaches some of your folders, the camera, the microphone"},
+        {{"files:xdg-run/pipewire-0"}, "Reaches the microphone"},
+        {{"talk:org.freedesktop.*"}, "Can do anything you can"},
+        {{"full"}, "Can do anything you can"},
+        {{"bus:session"}, "Can do anything you can"},
+        {{"sockets:ssh-auth"}, "Reaches other parts of your computer"},
+        {{"system:org.freedesktop.UDisks2"}, "Reaches other parts of your computer"},
+        {{"bus:system"}, "Reaches other parts of your computer"},
+        {{"devices:input"}, "Reaches other parts of your computer"},
+        {{"features:bluetooth"}, "Reaches other parts of your computer"},
+        {{"snap"}, "Reaches other parts of your computer"},
+        {{"someday:x"}, "Reaches other parts of your computer"},
+        {{"talk:org.kde.kwalletd5"}, "Reaches your saved passwords"},
+        {{"talk:org.gnome.keyring", "devices:input", "sockets:x11", "sockets:cups", "network"},
+         "Reaches your saved passwords, other parts of your computer"},
+    };
+    // One stop at a row for all cases together: each has its own provider and store.
+    std::vector<std::unique_ptr<Fixture>> fixtures;
+    std::vector<LauncherResult> rows;
+    for (std::size_t i = 0; i < cases.size(); ++i) {
+      fixtures.push_back(std::make_unique<Fixture>());
+      rows.push_back(fixtures.back()->search("krita", {kKrita}).at(0));
+      fixtures.back()->provider->selected(rows.back());
     }
-    TEST_CHECK(reach({"talk:org.kde.kwalletd5"}) == "Reaches your saved passwords");
-    TEST_CHECK(reach({"talk:org.gnome.keyring", "devices:input", "sockets:x11", "sockets:cups", "network"})
-               == "Reaches your saved passwords, other parts of your computer");
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    TimerManager::instance().tick();
+    for (std::size_t i = 0; i < cases.size(); ++i) {
+      fixtures[i]->store->offered(StoreOffer{.permissions = cases[i].permissions});
+      const std::string text = fixtures[i]->provider->previewText(rows[i]);
+      TEST_CHECK(text.substr(text.rfind('\n') + 1) == cases[i].text);
+    }
     TEST_CHECK(StoreService::reasonOf("org.andromeda.Store1.Error.Failed", "network: no route") == "network");
     TEST_CHECK(StoreService::reasonOf("org.andromeda.Store1.Error.UnknownApp", "x") == "gone");
     TEST_CHECK(StoreService::reasonOf("org.freedesktop.DBus.Error.NoReply", "a: b") == "other");

@@ -1,5 +1,6 @@
 #include "shell/desktop/edit/widget_edit_overlay.h"
 
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
@@ -19,21 +20,21 @@
 #include "render/scene/image_node.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
-#include "scripting/plugin_id.h"
+#include "util/plugin_id.h"
 #include "shell/announcer.h"
 #include "shell/auth/clock_depth.h"
 #include "shell/desktop/cards/card_paint.h"
 #include "shell/desktop/cards/photo_paint.h"
 #include "shell/desktop/cards/widget_card.h"
 #include "shell/desktop/desktop_widget_factory.h"
-#include "shell/desktop/desktop_widget_layout.h"
+#include "widgets/desktop_widget_layout.h"
 #include "shell/desktop/desktop_widget_settings_registry.h"
 #include "shell/desktop/desktop_widgets_host.h"
 #include "shell/desktop/edit/widget_style.h"
 #include "shell/desktop/edit/widget_style_panel.h"
 #include "shell/desktop/glass_clock_widget.h"
-#include "shell/wallpaper/wallpaper.h"
-#include "shell/wallpaper/wallpaper_depth.h"
+#include "wallpaper/shown_wallpaper.h"
+#include "wallpaper/wallpaper_depth.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/focus_ring.h"
@@ -671,7 +672,7 @@ const WidgetEditOverlay::Screen* WidgetEditOverlay::screenAt(float x, float y) c
 
 float WidgetEditOverlay::uiScale() const {
   return desktop_widgets::widgetContentScale(
-      m_services.config != nullptr ? m_services.config->config().accessibility.uiScale : 1.0F
+      m_services.config != nullptr ? accessibilitySettings(m_services.config->config()).uiScale : 1.0F
   );
 }
 

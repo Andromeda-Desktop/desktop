@@ -1,9 +1,12 @@
 #include "scene/ssd_frame.h"
 
-#include "config/config.h"
+#include "core/animation_loop.h"
+#include "core/color.h"
 #include "design_tokens.h"
+#include "scene/animation_settings.h"
+#include "scene/appearance_settings.h"
+#include "scene/ssd_frame_geometry.h"
 #include "scene/text_buffer.h"
-#include "scene/color.h"
 #include "scene/tab_label_cache.h"
 #include "output/output.h"
 #include "server/server.h"
@@ -32,11 +35,11 @@ namespace andromeda {
 
   TitleBarMotion::TitleBarMotion(Server& server) : m_server(server) {
     g_titleBarMotion = this;
-    m_server.registerAnimatable(this);
+    m_server.animationLoop().add(*this);
   }
 
   TitleBarMotion::~TitleBarMotion() {
-    m_server.unregisterAnimatable(this);
+    m_server.animationLoop().remove(*this);
     g_titleBarMotion = nullptr;
   }
 
@@ -78,7 +81,7 @@ namespace andromeda {
 
     std::array<float, 4> rgba(std::uint32_t value) { return tokenColor(value); }
 
-    bool lightScheme() { return config().appearance.scheme == ColorScheme::Light; }
+    bool lightScheme() { return appearanceSettings().scheme == ColorScheme::Light; }
     const auto& scheme() { return lightScheme() ? Tokens::schemeLight : Tokens::schemeDark; }
 
     struct Palette {
@@ -87,7 +90,7 @@ namespace andromeda {
 
     // Each colour the config leaves unset follows the light or dark scheme (header, label_1, inactive label_3).
     Palette palette() {
-      const auto& colors = config().colors.titleBar;
+      const auto& colors = colorSettings().titleBar;
       const auto& s = scheme();
       return {
           colors.background.value_or(rgba(schemePlane(s.header, lightScheme()))),
@@ -236,7 +239,7 @@ namespace andromeda {
       return;
     m_hovered = part;
     // P3: the wash comes in on fade_out (quick) and leaves on fade (slower); between two buttons it moves at once.
-    const bool animate = fade && config().animation.enabled && !m_preview && g_titleBarMotion != nullptr;
+    const bool animate = fade && animationSettings().enabled && !m_preview && g_titleBarMotion != nullptr;
     if (part != SsdFramePart::None) {
       m_shownHover = part;
     }
@@ -324,8 +327,8 @@ namespace andromeda {
   int SsdFrame::zoomed(int value) const { return static_cast<int>(std::lround(value * m_geometry.zoom)); }
 
   void SsdFrame::updateColors() {
-    const auto& colors = config().colors.titleBar;
-    const TitleBarStyle style = config().appearance.titleBar.style;
+    const auto& colors = colorSettings().titleBar;
+    const TitleBarStyle style = appearanceSettings().titleBar.style;
     const Palette tones = palette();
     const auto& tokens = scheme();
     float color[4];
@@ -413,7 +416,7 @@ namespace andromeda {
       };
       const int px = rasterPixels(around.width, scale);
       const int mark = lights ? px : static_cast<int>(std::lround(box->width * scale));
-      const double lineScale = scale * config().appearance.uiScale;
+      const double lineScale = scale * appearanceSettings().uiScale;
       const GlyphKey key{.px = px, .mark = mark, .mac = lights, .ink = ink, .lineScale = lineScale};
       if (m_glyphKeys[static_cast<size_t>(kButtons[i])] != key) {
         m_glyphKeys[static_cast<size_t>(kButtons[i])] = key;
@@ -488,7 +491,7 @@ namespace andromeda {
       );
       rect->accepts_input = !m_preview;
     };
-    const double ui = config().appearance.uiScale;
+    const double ui = appearanceSettings().uiScale;
     const int band = g.borderInset + static_cast<int>(std::lround(kSsdResizeBand * ui));
     const std::array<wlr_box, 4> grips{{
         {-band, -h - band, g.contentWidth + 2 * band, band},
@@ -508,7 +511,7 @@ namespace andromeda {
     place(m_separator, {0, -1, g.contentWidth, 1});
     const int radius = nestedRadius(g.cornerRadius, g.borderInset);
     wlr_scene_rect_set_corner_radii(m_background, corner_radii_new(zoomed(radius), zoomed(radius), 0, 0));
-    const auto& style = config().appearance.titleBar;
+    const auto& style = appearanceSettings().titleBar;
     m_parts = titleBarLayout(g.contentWidth, h, style.buttonPosition, m_buttons, style.style, ui);
     const TitleBarLayout& parts = m_parts;
     const auto drawButton = [&](wlr_scene_rect* button, const std::optional<wlr_box>& slot) {
@@ -562,8 +565,8 @@ namespace andromeda {
       return {};
     return ssdFramePointAt(
         m_geometry.contentWidth, m_geometry.contentHeight, m_geometry.titleBarHeight, m_geometry.borderInset,
-        m_resizable, config().appearance.titleBar.buttonPosition, m_buttons, x, y, config().appearance.titleBar.style,
-        config().appearance.uiScale
+        m_resizable, appearanceSettings().titleBar.buttonPosition, m_buttons, x, y, appearanceSettings().titleBar.style,
+        appearanceSettings().uiScale
     );
   }
 

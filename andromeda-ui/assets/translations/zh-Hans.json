@@ -5160,25 +5160,7 @@
   },
   "wallpaper": {
     "panel": {
-      "all-monitors": "全部",
-      "choose-color": "选择壁纸颜色",
-      "close": "关闭壁纸面板",
-      "color-title": "壁纸颜色",
-      "favorite-add": "添加到收藏",
-      "favorite-current": "将当前壁纸添加到收藏",
-      "favorite-remove": "从收藏中移除",
-      "filter-placeholder": "筛选…",
-      "flatten": "平铺显示",
-      "loading": "正在加载壁纸…",
-      "navigate-up": "返回上级文件夹",
-      "refresh": "刷新壁纸",
-      "sort-date-asc": "按日期排序（最旧优先）",
-      "sort-date-desc": "按日期排序（最新优先）",
-      "sort-name-asc": "按名称排序（A-Z）",
-      "sort-name-desc": "按名称排序（Z-A）",
-      "sort-random": "随机排序",
-      "title": "壁纸",
-      "unfavorite-current": "将当前壁纸从收藏中移除"
+      "loading": "正在加载壁纸…"
     }
   },
   "weather": {

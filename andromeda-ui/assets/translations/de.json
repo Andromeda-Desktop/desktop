@@ -4146,17 +4146,7 @@
   },
   "wallpaper": {
     "panel": {
-      "all-monitors": "Alle",
-      "color-title": "Hintergrundbildfarbe",
-      "filter-placeholder": "Filtern…",
-      "flatten": "Unterordner einbeziehen",
-      "loading": "Hintergrundbilder werden geladen…",
-      "sort-date-asc": "Nach Datum sortieren (älteste zuerst)",
-      "sort-date-desc": "Nach Datum sortieren (neueste zuerst)",
-      "sort-name-asc": "Nach Name sortieren (A-Z)",
-      "sort-name-desc": "Nach Name sortieren (Z-A)",
-      "sort-random": "Zufällig sortieren (Shuffle)",
-      "title": "Hintergrundbild"
+      "loading": "Hintergrundbilder werden geladen…"
     }
   },
   "weather": {

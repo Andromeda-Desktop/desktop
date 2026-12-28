@@ -1,6 +1,8 @@
 #pragma once
 
+#include "bar/bar_settings.h"
 #include "config/config_types.h"
+#include "dock/dock_settings.h"
 
 #include <array>
 #include <functional>
@@ -24,8 +26,10 @@ namespace desktop_layout {
   inline constexpr std::string_view kCustom = "custom";
 
   // A preset card on a 64 x 40 grid: the wallpaper with glass bar, dock or taskbar shapes and light windows (the
-  // setup wizard's cards), `width` x `height` logical px at `scale`.
-  [[nodiscard]] std::unique_ptr<Node> preview(std::string_view preset, float width, float height, float scale);
+  // setup wizard's cards), `width` x `height` logical px at `scale`. `pickerRadius`: of the accent ring around it,
+  // unscaled.
+  [[nodiscard]] std::unique_ptr<Node>
+  preview(std::string_view preset, float width, float height, float scale, float pickerRadius);
 
   // The small picture of one desktop (Settings › Your Setup): wallpaper, bar, dock and two windows.
   struct Miniature {

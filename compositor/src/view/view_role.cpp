@@ -1,4 +1,3 @@
-#include "config/config.h"
 #include "core/log.h"
 #include "output/output.h"
 #include "protocols/ipc_channel.h"
@@ -7,6 +6,7 @@
 #include "server/dsk_surface.h"
 #include "server/ipc.h"
 #include "server/server.h"
+#include "server/session_settings.h"
 #include "view/floating.h"
 #include "view/size_hints.h"
 #include "view/view.h"
@@ -346,6 +346,7 @@ namespace andromeda {
   }
 
   uint32_t View::configureSize(int width, int height) {
+    m_ownFloatSize.reset();
     if (m_toplevel != nullptr) {
       const uint32_t serial = wlr_xdg_toplevel_set_size(m_toplevel, width, height);
       transitionConfigure(ConfigureEvent::Scheduled);
@@ -694,7 +695,7 @@ namespace andromeda {
       deferActivation(false, m_server->activationContext());
       return;
     }
-    if (resolvedRules().focusOnActivate.value_or(config().general.focusOnActivate)) {
+    if (resolvedRules().focusOnActivate.value_or(generalSettings().focusOnActivate)) {
       m_server->focusView(this, FocusReason::XdgActivation);
     } else {
       setUrgent(true);

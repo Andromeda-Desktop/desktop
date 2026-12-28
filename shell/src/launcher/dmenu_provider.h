@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/config_types.h"
+#include "launcher/dmenu_entry.h"
 #include "launcher/launcher_provider.h"
 
 #include <atomic>
@@ -19,7 +19,7 @@ class ClipboardService;
 // exec is set, copies the selection to the clipboard.
 //
 // The listing command runs on a worker thread (never the main loop, which would
-// deadlock IPC/DBus commands like `notify-send` or `noctalia msg`). Its stdout is
+// deadlock IPC/DBus commands like `notify-send` or `andromeda-shell msg`). Its stdout is
 // parsed even on non-zero exit, so error messages still show up in the launcher.
 // The exec template runs through /bin/sh; {selection} and {query} become "$1" and "$2", so a listed line (often a
 // file name) is passed as data and never parsed as shell text.

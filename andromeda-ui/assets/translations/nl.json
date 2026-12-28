@@ -3071,19 +3071,6 @@
       }
     }
   },
-  "wallpaper": {
-    "panel": {
-      "all-monitors": "ALLE",
-      "color-title": "Achtergrondkleur",
-      "filter-placeholder": "Filteren...",
-      "flatten": "Afvlakken",
-      "sort-date-asc": "Sorteren op datum (oudste eerst)",
-      "sort-date-desc": "Sorteren op datum (nieuwste eerst)",
-      "sort-name-asc": "Sorteren op naam (A-Z)",
-      "sort-name-desc": "Sorteren op naam (Z-A)",
-      "title": "Achtergrond"
-    }
-  },
   "weather": {
     "conditions": {
       "full": {

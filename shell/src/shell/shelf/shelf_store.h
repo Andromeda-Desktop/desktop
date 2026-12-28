@@ -1,7 +1,7 @@
 #pragma once
 #include "core/files/directory_watcher.h"
 #include "core/timer_manager.h"
-#include "shell/shelf/held_files.h"
+#include "shelf/held_files.h"
 #include "wayland/drag_and_drop.h"
 #include <map>
 #include <set>

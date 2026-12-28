@@ -4,30 +4,45 @@
 // dotted keys, and "{name}" interpolation.
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
-#include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace i18n {
 
-  // Transparent hash/eq so Catalog::find() can take string_view without allocating a temporary std::string.
-  struct StringHash {
-    using is_transparent = void;
-    std::size_t operator()(std::string_view s) const noexcept { return std::hash<std::string_view>{}(s); }
-    std::size_t operator()(const std::string& s) const noexcept { return std::hash<std::string_view>{}(s); }
-    std::size_t operator()(const char* s) const noexcept { return std::hash<std::string_view>{}(s); }
-  };
+  // Dotted keys and their texts, in one block with an index of 8 bytes an entry: a catalog has thousands of short ones,
+  // and as map nodes they take twice their own size. Views stay valid until the next merge() or clear().
+  class Catalog {
+  public:
+    using Entry = std::pair<std::string, std::string>;
 
-  struct StringEq {
-    using is_transparent = void;
-    bool operator()(std::string_view a, std::string_view b) const noexcept { return a == b; }
-  };
+    [[nodiscard]] std::optional<std::string_view> find(std::string_view key) const;
+    [[nodiscard]] bool contains(std::string_view key) const { return find(key).has_value(); }
+    // The key of an entry with exactly this text. Reads the whole catalog.
+    [[nodiscard]] std::optional<std::string_view> keyOf(std::string_view text) const;
+    // An entry replaces the one with its key, also one before it in `entries`.
+    void merge(const std::vector<Entry>& entries);
+    void clear();
 
-  using Catalog = std::unordered_map<std::string, std::string, StringHash, StringEq>;
+  private:
+    struct Slot {
+      std::uint32_t hash = 0;
+      std::uint32_t at = 0; // in m_texts: both lengths, the key, the text
+    };
+    struct View {
+      std::string_view key;
+      std::string_view text;
+    };
+    [[nodiscard]] View read(Slot slot) const;
+
+    std::vector<Slot> m_slots; // by hash
+    std::vector<char> m_texts;
+  };
 
   enum class CatalogRead { Ok, Missing, Invalid };
 

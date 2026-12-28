@@ -13,15 +13,15 @@
 #include "i18n/i18n.h"
 #include "launcher/panel_catalog.h"
 #include "pipewire/sound_player.h"
-#include "shell/bar/widget_gesture.h"
+#include "bar/widget_gesture.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/control_center/control_center_panel.h"
-#include "shell/control_center/shortcut_registry.h"
-#include "shell/settings/color_spec_picker.h"
-#include "shell/wallpaper/wallpaper_paths.h"
+#include "shell/shortcuts/shortcut_registry.h"
+#include "shell/color_spec_picker.h"
+#include "wallpaper/wallpaper_paths.h"
 #include "system/sysmon_threshold_profile.h"
 #include "theme/builtin_palettes.h"
-#include "theme/theme_store.h"
+#include "theme_files/theme_store.h"
 #include "ui/app_icon_colorization.h"
 #include "util/file_utils.h"
 #include "util/string_utils.h"
@@ -132,7 +132,7 @@ namespace settings {
   } // namespace
 
   const BarConfig* findBar(const Config& cfg, std::string_view name) {
-    for (const auto& bar : cfg.bars) {
+    for (const auto& bar : bars(cfg)) {
       if (bar.name == name) {
         return &bar;
       }
@@ -149,15 +149,15 @@ namespace settings {
     return nullptr;
   }
 
-  const DockMonitorOverride* findDockMonitorOverride(const DockConfig& dock, std::string_view tableName) {
+  const DockMonitorOverride* findDockMonitorOverride(const DockSettings& dock, std::string_view tableName) {
     const auto it = std::ranges::find(dock.monitorOverrides, tableName, &DockMonitorOverride::tableName);
     return it != dock.monitorOverrides.end() ? &*it : nullptr;
   }
 
   std::vector<std::string> barNames(const Config& cfg) {
     std::vector<std::string> names;
-    names.reserve(cfg.bars.size());
-    for (const auto& bar : cfg.bars) {
+    names.reserve(bars(cfg).size());
+    for (const auto& bar : bars(cfg)) {
       names.push_back(bar.name);
     }
     return names;
@@ -320,7 +320,7 @@ namespace settings {
         const auto verify = [&](const std::vector<std::string>& path, std::string_view what) {
           const bool known = !path.empty() && path.front() == ConfigService::kThemeOverridesRoot
               ? knownThemePath(path)
-              : noctalia::config::schema::isKnownConfigPath(path);
+              : andromeda::config::schema::isKnownConfigPath(path);
           if (!path.empty() && !known) {
             std::string dotted;
             for (const auto& seg : path) {

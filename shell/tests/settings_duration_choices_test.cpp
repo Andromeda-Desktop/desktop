@@ -1,6 +1,6 @@
+#include "app_catalog/desktop_entry.h"
 #include "shell/settings/duration_choices.h"
 #include "shell/settings/notification_apps.h"
-#include "system/desktop_entry.h"
 #include "tests/test_check.h"
 
 #include <array>
@@ -68,11 +68,11 @@ namespace {
     TEST_CHECK(settings::notification_apps::appOf(entries, picked) == &entries.front());
     TEST_CHECK(settings::notification_apps::title(entries, picked) == "Example Chat");
 
-    NotificationFilterConfig byName;
+    NotificationFilter byName;
     byName.match = "example chat";
     TEST_CHECK(settings::notification_apps::appOf(entries, byName) == &entries.front());
 
-    NotificationFilterConfig other;
+    NotificationFilter other;
     other.name = "no-promos";
     other.matchContent = "sale";
     TEST_CHECK(settings::notification_apps::appOf(entries, other) == nullptr);

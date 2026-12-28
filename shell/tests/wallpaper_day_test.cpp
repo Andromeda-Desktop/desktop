@@ -1,7 +1,7 @@
 // The parts of the day around the sun, and the picture each shows.
-#include "config/config_types.h"
 #include "shell/wallpaper/wallpaper_day.h"
 #include "tests/test_check.h"
+#include "wallpaper/wallpaper_settings.h"
 
 using wallpaper::DayPart;
 

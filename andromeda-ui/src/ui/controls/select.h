@@ -1,8 +1,8 @@
 #pragma once
 
+#include "core/signal.h"
 #include "ui/controls/color_swatch_preview.h"
 #include "ui/controls/flex.h"
-#include "ui/signal.h"
 #include "ui/style.h"
 
 #include <cstddef>

@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 struct ContextMenuControlEntry;
@@ -37,7 +38,8 @@ public:
   ~WindowMenuWidget() override;
 
   // The width the menus may fill before the next bar section; 0 keeps the half-bar default.
-  void setMenuSpace(float width) { m_menuSpace = width; }
+  // True when it changed: lay the widget out.
+  [[nodiscard]] bool setMenuSpace(float width) { return std::exchange(m_menuSpace, width) != width; }
 
   void attachToBar(Surface& surface, bool task);
   [[nodiscard]] bool attached() const { return m_barSurface != nullptr; }

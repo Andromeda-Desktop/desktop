@@ -310,11 +310,6 @@ namespace andromeda {
     return keys;
   }
 
-  const Config::Input::Device* Config::Input::findDevice(std::string_view name) const {
-    const auto found = std::ranges::find_if(devices, [name](const Device& device) { return device.name == name; });
-    return found == devices.end() ? nullptr : &*found;
-  }
-
   std::uint32_t schemePlane(std::uint32_t token, bool light) {
     if (light || !config().appearance.pureBlack) {
       return token;

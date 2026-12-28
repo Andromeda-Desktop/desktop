@@ -55,7 +55,7 @@ int main() {
 
   mixer.setMonoAudio(true);
   TEST_CHECK(pumpUntil(mixer, [&] { return mixer.monoAudio() == std::optional<bool>(true) && cardIsMono(); }));
-  TEST_CHECK(savedSetting().find("Saved: true") != std::string::npos);
+  TEST_CHECK(pumpUntil(mixer, [&] { return savedSetting().find("Saved: true") != std::string::npos; }));
 
   // Another program turns it off: the switch follows.
   const int before = changes;

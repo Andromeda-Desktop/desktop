@@ -10,15 +10,53 @@
 //                    reference (locks the resolve-and-flatten monitor-override emit).
 //   - clamp goldens: pin parse-time range behavior.
 
+#include "alerts/battery_settings.h"
+#include "bar/bar_settings_schema.h"
+#include "dbus/bluetooth/bluetooth_settings.h"
+#include "pipewire/audio_settings_schema.h"
+#include "security/storage_settings_schema.h"
+#include "system/system_settings.h"
+#include "system/brightness_settings.h"
+#include "system/location_settings.h"
+#include "system/night_light_settings.h"
+#include "system/weather_settings.h"
+#include "bar/bar_widget_config.h"
+#include "calendar/calendar_settings_schema.h"
+#include "config/accessibility_settings.h"
+#include "capture/screenshot_settings.h"
+#include "control_center/control_center_settings_schema.h"
+#include "lockscreen/lockscreen_settings_schema.h"
 #include "config/config_export.h"
 #include "config/config_types.h"
 #include "config/schema/config_schema.h"
 #include "config/schema/config_sections.h"
 #include "config/schema/engine.h"
 #include "config/schema/ranges.h"
+#include "config/theme_settings.h"
 #include "core/input/key_chord.h"
+#include "desktop_icons/desktop_icons_settings.h"
+#include "dock/dock_settings.h"
+#include "idle/idle_action.h"
+#include "hooks/hook_settings.h"
+#include "idle/idle_settings.h"
+#include "notes/notes_settings.h"
+#include "launcher/launcher_settings_schema.h"
+#include "notification/notification_settings.h"
 #include "protocols/toml.h"
-#include "scripting/plugin_id.h"
+#include "scripting/plugins_config.h"
+#include "session/session_settings.h"
+#include "shell/hot_corners/hot_corners_settings.h"
+#include "shell/osd/osd_settings.h"
+#include "shell/osk/osk_settings.h"
+#include "shell/switcher/window_switcher_settings.h"
+#include "util/plugin_id.h"
+#include "capture/picture_text_settings.h"
+#include "dbus/mpris/mpris_settings.h"
+#include "shell/greeter/greeter_sync_settings.h"
+#include "shell/panel/panel_settings.h"
+#include "wallpaper/wallpaper_settings.h"
+#include "widgets/placed_widgets.h"
+#include "widgets/plugin_setting_specs.h"
 
 #include <algorithm>
 #include <optional>
@@ -27,7 +65,9 @@
 #include <sstream>
 #include <string>
 
-using namespace noctalia::config::schema;
+using namespace andromeda::config::schema;
+
+using scripting::pluginsSchema;
 
 namespace {
 
@@ -104,7 +144,7 @@ location = "https://example.invalid/bad"
   }
 
   void checkIdleActionResolution() {
-    const IdleBehaviorConfig screenOff{
+    const IdleBehavior screenOff{
         .name = "screen-off",
         .enabled = true,
         .timeoutSeconds = 60,
@@ -123,12 +163,12 @@ location = "https://example.invalid/bad"
       fail("idle: screen_off did not retain its additional resume command");
     }
 
-    const IdleBehaviorConfig hibernate{.name = "hibernate", .enabled = true, .timeoutSeconds = 600, .action = "hibernate"};
+    const IdleBehavior hibernate{.name = "hibernate", .enabled = true, .timeoutSeconds = 600, .action = "hibernate"};
     if (resolveIdleBehaviorActions(hibernate).idleAction.kind != IdleActionKind::Hibernate) {
       fail("idle: hibernate did not resolve to native hibernate");
     }
 
-    const IdleBehaviorConfig custom{
+    const IdleBehavior custom{
         .name = "custom",
         .enabled = true,
         .timeoutSeconds = 60,
@@ -146,6 +186,33 @@ location = "https://example.invalid/bad"
     }
     if (resolvedCustom.resumeCommand != custom.resumeCommand) {
       fail("idle: custom command did not retain its configured resume command");
+    }
+  }
+
+  // [idle] is a feature's table at the root of the file: it is read, written and checked like a member section.
+  void checkRootFeatureSection() {
+    const SectionSpec* spec = findSection("idle");
+    if (spec == nullptr) {
+      fail("idle: the root feature has no row in sections()");
+      return;
+    }
+    const auto table = toml::parse(R"(
+leave_delay_seconds = 45
+not_a_setting = true
+)");
+    Config config;
+    Diagnostics diag;
+    spec->read(table, config, diag);
+    if (idleSettings(config).leaveDelaySeconds != 45) {
+      fail("idle: a root feature's table was not read");
+    }
+    if (spec->write(config)["leave_delay_seconds"].value<std::int64_t>() != 45) {
+      fail("idle: a root feature's table was not written");
+    }
+    std::vector<std::string> unknown;
+    spec->collectUnknown(table, unknown);
+    if (unknown != std::vector<std::string>{"idle.not_a_setting"}) {
+      fail("idle: a root feature's unknown key was not reported");
     }
   }
 
@@ -283,7 +350,7 @@ location = "https://example.invalid/bad"
   // checks exercise real serialization rather than all-defaults.
   Config makeProbe() {
     Config c;
-    c.audio = AudioConfig{
+    c.features.get<AudioConfig>() = AudioConfig{
         .enableOverdrive = true,
         .enableSounds = true,
         .enableVolumeSounds = false,
@@ -291,9 +358,9 @@ location = "https://example.invalid/bad"
         .enableScreenshotSounds = false,
         .soundVolume = 0.73F,
     };
-    c.weather = WeatherConfig{false, "imperial"};
-    c.osd.enabled = false;
-    c.lockscreen = LockscreenConfig{
+    c.features.get<WeatherConfig>() = WeatherConfig{false, "imperial"};
+    c.features.get<OsdConfig>().enabled = false;
+    c.features.get<LockscreenConfig>() = LockscreenConfig{
         .lockBeforeSuspend = false,
         .lockAfterScreenOff = false,
         .dnd = true,
@@ -302,17 +369,18 @@ location = "https://example.invalid/bad"
         .blurIntensity = 0.6F,
         .tintIntensity = 0.25F,
     };
-    c.nightlight = NightLightConfig{true, true, 6000, 3500}; // gap satisfied
-    c.location.autoLocate = true;
-    c.location.address = "Berlin";
-    c.location.customSchedule = true;
-    c.location.sunset = "20:30";
-    c.location.sunrise = "06:15";
-    c.notification = NotificationConfig{
+    c.features.get<NightLightConfig>() = NightLightConfig{true, true, 6000, 3500}; // gap satisfied
+    LocationConfig& location = c.features.get<LocationConfig>();
+    location.autoLocate = true;
+    location.address = "Berlin";
+    location.customSchedule = true;
+    location.sunset = "20:30";
+    location.sunrise = "06:15";
+    c.features.get<NotificationSettings>() = NotificationSettings{
         .enableDaemon = false,
         .showAppName = false,
         .historyRetentionHours = 48,
-        .filters = {NotificationFilterConfig{
+        .filters = {NotificationFilter{
             .name = "discord",
             .enabled = true,
             .match = "discord",
@@ -323,16 +391,18 @@ location = "https://example.invalid/bad"
             .allowedUrgencies = {"normal", "critical"},
         }},
     };
-    c.desktopIcons.enabled = true;
-    c.desktopIcons.startCorner = DesktopIconsCorner::TopRight;
-    c.desktopIcons.iconSize = 80;
-    c.desktopIcons.stacks = true;
-    c.desktopIcons.snapToGrid = false;
-    c.dock.enabled = true;
-    c.dock.position = DockEdge::Left;
-    c.dock.launcherPosition = DockLauncherPosition::None;
-    c.dock.pinned = {"firefox.desktop"};
-    c.dock.monitorOverrides = {DockMonitorOverride{
+    DesktopIconsConfig& desktopIcons = c.features.get<DesktopIconsConfig>();
+    desktopIcons.enabled = true;
+    desktopIcons.startCorner = DesktopIconsCorner::TopRight;
+    desktopIcons.iconSize = 80;
+    desktopIcons.stacks = true;
+    desktopIcons.snapToGrid = false;
+    DockSettings& dock = c.features.get<DockSettings>();
+    dock.enabled = true;
+    dock.position = DockEdge::Left;
+    dock.launcherPosition = DockLauncherPosition::None;
+    dock.pinned = {"firefox.desktop"};
+    dock.monitorOverrides = {DockMonitorOverride{
         .tableName = "laptop",
         .match = "eDP-1",
         .enabled = false,
@@ -342,26 +412,29 @@ location = "https://example.invalid/bad"
         .launcherPosition = DockLauncherPosition::End,
         .pinned = std::vector<std::string>{"org.gnome.Nautilus.desktop"},
     }};
-    c.brightness.enableDdcutil = true;
-    c.brightness.ddcutilIgnoreMmids = {"ABC123"};
-    c.brightness.scheduled = true;
-    c.brightness.scheduledNight = 0.25F;
-    c.brightness.monitorOverrides = {
+    BrightnessConfig& brightness = c.features.get<BrightnessConfig>();
+    brightness.enableDdcutil = true;
+    brightness.ddcutilIgnoreMmids = {"ABC123"};
+    brightness.scheduled = true;
+    brightness.scheduledNight = 0.25F;
+    brightness.monitorOverrides = {
         {"DP-1", BrightnessBackendPreference::Ddcutil, std::nullopt, 7},
         {"eDP-1", std::nullopt, "intel_backlight", std::nullopt, 0.8F, 0.3F},
     };
-    c.battery.warningThreshold = 15;
-    c.battery.deviceThresholds = {{"BAT0", 10}, {"hidpp:1", 25}};
-    c.bluetooth.connectWhenEnabled = true;
-    c.controlCenter.calendarTab.showEventsCard = false;
-    c.controlCenter.calendarTab.showWeekNumbers = true;
-    c.controlCenter.calendarTab.nepaliCalendar = true;
-    c.calendar.enabled = true;
-    c.calendar.dedupeEvents = true;
-    c.calendar.reminders.enabled = false;
-    c.calendar.reminders.defaultLeadMinutes = 25;
-    c.notes.reminders = false;
-    c.calendar.accounts = {
+    c.features.get<BatteryConfig>().warningThreshold = 15;
+    c.features.get<BatteryConfig>().deviceThresholds = {{"BAT0", 10}, {"hidpp:1", 25}};
+    c.features.get<BluetoothConfig>().connectWhenEnabled = true;
+    ControlCenterConfig& controlCenter = c.features.get<ControlCenterConfig>();
+    controlCenter.calendarTab.showEventsCard = false;
+    controlCenter.calendarTab.showWeekNumbers = true;
+    controlCenter.calendarTab.nepaliCalendar = true;
+    CalendarConfig& calendar = c.features.get<CalendarConfig>();
+    calendar.enabled = true;
+    calendar.dedupeEvents = true;
+    calendar.reminders.enabled = false;
+    calendar.reminders.defaultLeadMinutes = 25;
+    c.features.get<NotesConfig>().reminders = false;
+    calendar.accounts = {
         {"acc1", "google", "Work", "#ff0000", "", "", "", {}},
         {"acc2",
          "caldav",
@@ -374,46 +447,48 @@ location = "https://example.invalid/bad"
          CalendarCredentialSource::File,
          "/run/agenix/noctalia-caldav"},
     };
-    c.hooks.commands[0] = {"notify-send hi"};
-    c.hooks.commands[2] = {"cmd-a", "cmd-b"};
+    c.features.get<HooksConfig>().commands[0] = {"notify-send hi"};
+    c.features.get<HooksConfig>().commands[2] = {"cmd-a", "cmd-b"};
     // Explicit normalized actions so normalizeIdleBehaviorAction is a no-op on read.
-    c.idle.behaviors = {
+    c.features.get<IdleSettings>().behaviors = {
         {"dim", true, 60, "lock", "", "", true},
         {"off", false, 300, "screen_off", "", "", true, 30},
     };
-    c.wallpaper.enabled = false;
-    c.wallpaper.fillColor = colorSpecFromConfigString("#ff8800");
-    c.wallpaper.transitions = {WallpaperTransition::Wipe, WallpaperTransition::Zoom};
-    c.wallpaper.directory = "/srv/wallpapers"; // absolute: expandUserPath leaves it unchanged
-    c.wallpaper.automation.enabled = true;
-    c.wallpaper.automation.intervalSeconds = 30;
-    c.wallpaper.automation.order = WallpaperAutomationConfig::Order::TimeOfDay;
-    c.wallpaper.automation.morning = "/pictures/morning.jpg";
-    c.wallpaper.automation.day = "/pictures/day.jpg";
-    c.wallpaper.automation.evening = "/pictures/evening.jpg";
-    c.wallpaper.automation.night = "/pictures/night.jpg";
-    c.wallpaper.monitorOverrides = {
+    auto& wallpaper = c.features.get<WallpaperConfig>();
+    wallpaper.enabled = false;
+    wallpaper.fillColor = colorSpecFromConfigString("#ff8800");
+    wallpaper.transitions = {WallpaperTransition::Wipe, WallpaperTransition::Zoom};
+    wallpaper.directory = "/srv/wallpapers"; // absolute: expandUserPath leaves it unchanged
+    wallpaper.automation.enabled = true;
+    wallpaper.automation.intervalSeconds = 30;
+    wallpaper.automation.order = WallpaperAutomationConfig::Order::TimeOfDay;
+    wallpaper.automation.morning = "/pictures/morning.jpg";
+    wallpaper.automation.day = "/pictures/day.jpg";
+    wallpaper.automation.evening = "/pictures/evening.jpg";
+    wallpaper.automation.night = "/pictures/night.jpg";
+    wallpaper.monitorOverrides = {
         {"DP-1", true, colorSpecFromConfigString("#00ff00"), std::string("/srv/wp1"), std::nullopt, std::nullopt},
     };
-    c.accessibility.uiScale = 1.25F;
+    c.features.get<AccessibilityConfig>().uiScale = 1.25F;
     c.shell.borders = false;
     c.shell.lang = "en_US";
     c.shell.timeFormat = "{:%H:%M:%S}";
     c.shell.passwordMaskStyle = PasswordMaskStyle::RandomIcons;
     c.shell.clipboardHistoryMaxEntries = 80;
     c.shell.clipboardAutoPaste = ClipboardAutoPasteMode::CtrlV;
-    c.storage.keySource = StorageKeySource::File;
-    c.storage.keyFile = "/run/agenix/noctalia-storage-key";
+    c.features.get<StorageConfig>().keySource = StorageKeySource::File;
+    c.features.get<StorageConfig>().keyFile = "/run/agenix/noctalia-storage-key";
     c.shell.avatarPath = "/home/u/face.png";
     c.shell.settingsWindowTranslucent = true;
-    c.shell.panel.controlCenterPlacement = PanelPlacement::Attached; // Keep an explicit join across a round trip.
-    c.shell.launcher.layout = ShellConfig::LauncherLayout::Simple;
-    c.shell.launcher.width = 680;
-    c.shell.launcher.defaultView = ShellConfig::LauncherDefaultView::Categories;
-    c.shell.launcher.categories = false;
-    c.shell.launcher.categoryIconsOnly = true;
-    c.shell.launcher.trackUsage = false;
-    c.shell.launcher.sortByUsage = false;
+    c.shell.features.get<ShellPanelConfig>().controlCenterPlacement = PanelPlacement::Attached; // Keep an explicit join across a round trip.
+    auto& launcher = c.shell.features.get<LauncherSettings>();
+    launcher.layout = LauncherLayout::Simple;
+    launcher.width = 680;
+    launcher.defaultView = LauncherDefaultView::Categories;
+    launcher.categories = false;
+    launcher.categoryIconsOnly = true;
+    launcher.trackUsage = false;
+    launcher.sortByUsage = false;
     DmenuEntryConfig notifyDmenu;
     notifyDmenu.id = "notify";
     notifyDmenu.exec = std::string("notify-send \"{query}\"");
@@ -421,21 +496,24 @@ location = "https://example.invalid/bad"
     notifyDmenu.label = std::string("Notify");
     notifyDmenu.glyph = std::string("bell");
     notifyDmenu.freeform = true;
-    c.shell.launcher.dmenu.entries = {notifyDmenu};
-    c.shell.launcher.providers = {
+    launcher.dmenu.entries = {notifyDmenu};
+    launcher.providers = {
         LauncherProviderConfig{"session", "s", true}, LauncherProviderConfig{"wallpaper", "w"}
     };
-    c.shell.windowSwitcher.style = ShellConfig::WindowSwitcherStyle::Compact;
-    c.shell.windowSwitcher.mru = true;
-    c.shell.mpris.blacklist = {"firefox"};
-    c.shell.screenshot.directory = "/shots";
-    c.shell.screenshot.pipeToCommand = true;
-    c.shell.screenshot.appendModeSuffix = false;
-    c.shell.screenshot.format = ScreenshotFormat::Webp;
-    c.shell.pictureText.keepLineBreaks = false;
-    c.shell.pictureText.selectInViewer = false;
-    c.shell.session.actions = {
-        SessionPanelActionConfig{
+    auto& windowSwitcher = c.shell.features.get<WindowSwitcherSettings>();
+    windowSwitcher.style = WindowSwitcherStyle::Compact;
+    windowSwitcher.mru = true;
+    c.shell.features.get<MprisConfig>().blacklist = {"firefox"};
+    auto& screenshot = c.shell.features.get<ScreenshotSettings>();
+    screenshot.directory = "/shots";
+    screenshot.pipeToCommand = true;
+    screenshot.appendModeSuffix = false;
+    screenshot.format = ScreenshotFormat::Webp;
+    c.shell.features.get<PictureTextConfig>().keepLineBreaks = false;
+    c.shell.features.get<PictureTextConfig>().selectInViewer = false;
+    auto& session = c.shell.features.get<SessionSettings>();
+    session.actions = {
+        SessionAction{
             "lock",
             true,
             std::nullopt,
@@ -444,37 +522,60 @@ location = "https://example.invalid/bad"
             SessionActionButtonVariant::Primary,
             parseKeyChordSpec("Ctrl+l"),
         },
-        SessionPanelActionConfig{
+        SessionAction{
             "shutdown", false, std::nullopt, std::nullopt, std::nullopt, SessionActionButtonVariant::Destructive,
             std::nullopt
         },
     };
-    c.shell.session.power.suspend = "zzz";
-    c.shell.session.power.reboot = "sudo -n reboot";
-    c.shell.session.power.shutdown = "sudo -n poweroff";
-    c.theme.mode = ThemeMode::Light;
-    c.theme.shellMode = ShellThemeMode::Auto;
-    c.accessibility.uiScale = 1.25F;
-    c.accessibility.highContrast = true;
-    c.onScreenKeyboard = {.enabled = false, .design = "pocket", .look = "clear", .open = OnScreenKeyboardOpen::Click};
+    session.power.suspend = "zzz";
+    session.power.reboot = "sudo -n reboot";
+    session.power.shutdown = "sudo -n poweroff";
+    c.features.get<ThemeConfig>().mode = ThemeMode::Light;
+    c.features.get<ThemeConfig>().shellMode = ShellThemeMode::Auto;
+    c.features.get<AccessibilityConfig>().uiScale = 1.25F;
+    c.features.get<AccessibilityConfig>().highContrast = true;
+    c.features.get<OnScreenKeyboardConfig>() = {
+        .enabled = false, .design = "pocket", .look = "clear", .open = OnScreenKeyboardOpen::Click
+    };
 
-    c.hotCorners.enabled = true;
-    c.hotCorners.topLeft = {.action = "launcher", .command = ""};
-    c.hotCorners.bottomRight = {.action = "command", .command = "notify-send corner"};
+    HotCornersConfig& hotCorners = c.features.get<HotCornersConfig>();
+    hotCorners.enabled = true;
+    hotCorners.topLeft = {.action = "launcher", .command = ""};
+    hotCorners.bottomRight = {.action = "command", .command = "notify-send corner"};
 
-    // pluginSettings is not part of pluginsSchema ([plugin_settings] is its own root
-    // key), so the section round-trip covers sources + enabled + auto_update only.
-    c.plugins.sources = {
+    auto& plugins = c.features.get<PluginsConfig>();
+    plugins.sources = {
         {.kind = PluginSourceKind::Git,
          .name = "official",
          .location = "https://github.com/noctalia-dev/official-plugins"},
     };
-    c.plugins.enabled = {"noctalia/notes"};
-    c.plugins.autoUpdate = PluginAutoUpdateMode::None; // non-default (default is All) so the round-trip exercises it
+    plugins.enabled = {"noctalia/notes"};
+    plugins.autoUpdate = PluginAutoUpdateMode::Official;
 
-    c.system.background = {.warn = false, .memoryMb = 350, .minUptimeMinutes = 45};
+    c.features.get<settings::PluginSettings>().byPlugin["noctalia/notes"]["folder"] = std::string("work");
+    c.features.get<BarWidgets>().byName["probe_clock"] = {
+        .type = "clock", .settings = {{"format", std::string("{:%H}")}}, .tables = {}
+    };
+    const DesktopWidgetState placed{
+        .id = "probe", .type = "clock", .outputName = "DP-1", .cx = 40.0F, .cy = 60.0F, .settings = {}
+    };
+    auto& desktop = c.features.get<DesktopWidgetsConfig>();
+    desktop.enabled = false;
+    desktop.widgets = {GridWidgetState{
+        .id = "probe",
+        .type = "clock",
+        .outputName = "DP-1",
+        .enabled = true,
+        .settings = {},
+        .spot = GridSpot{.size = {2, 1}, .place = {.column = 1, .row = 3}, .home = std::nullopt},
+    }};
+    auto& lockscreen = c.features.get<LockscreenWidgetsConfig>();
+    lockscreen.enabled = true;
+    lockscreen.widgets = {placed};
 
-    c.bars = {makeProbeBar()};
+    c.features.get<SystemConfig>().background = {.warn = false, .memoryMb = 350, .minUptimeMinutes = 45};
+
+    c.features.get<BarSettings>().bars = {makeProbeBar()};
     return c;
   }
 
@@ -494,7 +595,7 @@ location = "https://example.invalid/bad"
       auto t = toml::parse("sound_volume = 2.5");
       AudioConfig a{};
       Diagnostics d;
-      readInto(t, a, audioSchema(), "audio", d);
+      readInto(t, a, audioSettingsSchema(), "audio", d);
       if (a.soundVolume != 1.0F) {
         fail("audio.sound_volume clamp: expected 1.0");
       }
@@ -504,7 +605,7 @@ location = "https://example.invalid/bad"
       auto t = toml::parse("transition = []");
       LockscreenConfig lockscreen{};
       Diagnostics d;
-      readInto(t, lockscreen, lockscreenSchema(), "lockscreen", d);
+      readInto(t, lockscreen, lockscreenSettingsSchema(), "lockscreen", d);
       if (!lockscreen.transitions.empty()) {
         fail("lockscreen.transition: empty pool did not disable transitions");
       }
@@ -515,7 +616,7 @@ location = "https://example.invalid/bad"
       auto t = toml::parse(R"(transition = ["fade", "Fade", "unknown", 3])");
       LockscreenConfig lockscreen{};
       Diagnostics d;
-      readInto(t, lockscreen, lockscreenSchema(), "lockscreen", d);
+      readInto(t, lockscreen, lockscreenSettingsSchema(), "lockscreen", d);
       if (lockscreen.transitions != std::vector{LockscreenTransition::Fade}) {
         fail("lockscreen.transition: valid values were not retained");
       }
@@ -532,14 +633,14 @@ location = "https://example.invalid/bad"
       auto t = toml::parse("lock_before_suspend = true");
       LockscreenConfig lockscreen{};
       Diagnostics d;
-      readInto(t, lockscreen, lockscreenSchema(), "lockscreen", d);
+      readInto(t, lockscreen, lockscreenSettingsSchema(), "lockscreen", d);
       if (lockscreen.gracePeriodSeconds != 0) {
         fail("lockscreen.grace_period_seconds: missing key must default to 0 (passwordless unlock is opt-in)");
       }
       auto explicitZero = toml::parse("grace_period_seconds = 0");
       LockscreenConfig zero{};
       Diagnostics dZero;
-      readInto(explicitZero, zero, lockscreenSchema(), "lockscreen", dZero);
+      readInto(explicitZero, zero, lockscreenSettingsSchema(), "lockscreen", dZero);
       if (zero.gracePeriodSeconds != 0) {
         fail("lockscreen.grace_period_seconds: explicit 0 must stay disabled");
       }
@@ -574,7 +675,7 @@ type = "wifi"
 )");
       ControlCenterConfig c;
       Diagnostics d;
-      readInto(t, c, controlCenterSchema(), "control_center", d);
+      readInto(t, c, controlCenterSettingsSchema(), "control_center", d);
       if (!d.entries.empty()) {
         fail("control_center: retired keys produced diagnostics");
       }
@@ -588,9 +689,9 @@ search_position = "top"
 show_settings_button = false
 width = 700
 )");
-      ShellConfig::LauncherConfig l;
+      LauncherSettings l;
       Diagnostics d;
-      readInto(t, l, launcherSchema(), "shell.launcher", d);
+      readInto(t, l, launcherSettingsSchema(), "shell.launcher", d);
       if (!d.entries.empty() || l.width != 700) {
         fail("shell.launcher: retired keys produced diagnostics or hid a live key");
       }
@@ -604,17 +705,17 @@ width = 700
     BarMonitorOverride monitor;
     monitor.match = "DP-1";
     bar.monitorOverrides.push_back(monitor);
-    before.bars.push_back(bar);
+    before.features.get<BarSettings>().bars.push_back(bar);
 
     Config scaleChanged = before;
-    scaleChanged.bars.front().monitorOverrides.front().scale = 1.5F;
-    if (!computeConfigChangeSet(before, scaleChanged).bars) {
+    scaleChanged.features.get<BarSettings>().bars.front().monitorOverrides.front().scale = 1.5F;
+    if (!computeConfigChangeSet(before, scaleChanged).changed<BarSettings>()) {
       fail("monitor scale override did not mark bars changed");
     }
 
     Config blurChanged = before;
-    blurChanged.bars.front().monitorOverrides.front().compositorBlur = false;
-    if (!computeConfigChangeSet(before, blurChanged).bars) {
+    blurChanged.features.get<BarSettings>().bars.front().monitorOverrides.front().compositorBlur = false;
+    if (!computeConfigChangeSet(before, blurChanged).changed<BarSettings>()) {
       fail("monitor compositor_blur override did not mark bars changed");
     }
   }
@@ -748,7 +849,7 @@ location = "https://example.invalid/untrusted"
       const toml::table table = toml::parse(accountConfig);
       CalendarConfig calendar;
       Diagnostics diagnostics;
-      readInto(table, calendar, calendarSchema(), "calendar", diagnostics);
+      readInto(table, calendar, calendarSettingsSchema(), "calendar", diagnostics);
       return diagnostics;
     };
 
@@ -805,7 +906,7 @@ credential_source = "automatic"
       const toml::table table = toml::parse(storageConfig);
       StorageConfig storage;
       Diagnostics diagnostics;
-      readInto(table, storage, storageSchema(), "storage", diagnostics);
+      readInto(table, storage, storageSettingsSchema(), "storage", diagnostics);
       return diagnostics;
     };
 
@@ -961,7 +1062,7 @@ widget_spacing = 8
 
   {
     Config pluginMapProbe;
-    pluginMapProbe.plugins.pluginSettings["me/display-output"]["output_glyphs"] =
+    pluginMapProbe.features.get<settings::PluginSettings>().byPlugin["me/display-output"]["output_glyphs"] =
         WidgetSettingStringMap{{"eDP-1", "laptop"}, {"DP-1", "monitor"}};
     const toml::table pluginMapSerialized = config_export::serialize(pluginMapProbe);
     const auto* outputGlyphs = pluginMapSerialized["plugin_settings"]["me/display-output"]["output_glyphs"].as_table();
@@ -1006,7 +1107,7 @@ widget_spacing = 8
         }
       }
     }
-    if (!(rt == probe.bars[0])) {
+    if (!(rt == bars(probe)[0])) {
       fail("bar: read inverse did not reconstruct the original bar (incl. monitor override)");
     }
   }
@@ -1053,6 +1154,7 @@ widget_spacing = 8
     }
   }
 
+  checkRootFeatureSection();
   checkPluginIdValidation();
   checkPluginSourceNameValidation();
   checkCalendarCredentialSourceValidation();

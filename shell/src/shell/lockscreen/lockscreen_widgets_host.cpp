@@ -1,22 +1,24 @@
 #include "shell/lockscreen/lockscreen_widgets_host.h"
+#include "widgets/plugin_setting_specs.h"
 
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "render/render_context.h"
 #include "render/scene/node.h"
 #include "render/scene/rect_node.h"
 #include "core/log.h"
 #include "scripting/pixel_stream_view.h"
-#include "scripting/plugin_id.h"
 #include "scripting/plugin_registry.h"
 #include "scripting/script_api_context.h"
-#include "shell/desktop/desktop_widget_layout.h"
+#include "widgets/desktop_widget_layout.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/lockscreen/lock_surface.h"
-#include "shell/lockscreen/lockscreen_login_box.h"
+#include "widgets/lockscreen_login_box.h"
 #include "time/time_format.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "util/plugin_id.h"
 #include "wayland/wayland_connection.h"
 
 #include <algorithm>
@@ -302,7 +304,7 @@ void LockscreenWidgetsHost::createInstance(
     return;
   }
 
-  const float baseUiScale = m_config != nullptr ? m_config->config().accessibility.uiScale : 1.0F;
+  const float baseUiScale = m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F;
   auto widget = m_factory->create(state.type, state.settings, desktop_widgets::widgetContentScale(baseUiScale));
   if (widget == nullptr) {
     return;
@@ -448,7 +450,7 @@ void LockscreenWidgetsHost::prepareFrame(LockSurface& surface, bool needsUpdate,
   m_renderContext->makeCurrent(surface.renderTarget());
   Renderer& renderer = surface.renderTarget().renderer();
 
-  const float baseUiScale = m_config != nullptr ? m_config->config().accessibility.uiScale : 1.0F;
+  const float baseUiScale = m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F;
   const auto surfaceW = static_cast<float>(surface.width());
   const auto surfaceH = static_cast<float>(surface.height());
 
@@ -597,7 +599,7 @@ void LockscreenWidgetsHost::startHelper() {
   std::vector<WidgetInstance*> streams;
   std::vector<LockHelperProcess::Slot> slots;
   LockHelperProcess::StartData data;
-  const float baseUiScale = m_config != nullptr ? m_config->config().accessibility.uiScale : 1.0F;
+  const float baseUiScale = m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F;
   auto& registry = scripting::PluginRegistry::instance();
   for (auto& instance : m_instances) {
     if (instance->stream == nullptr || instance->surface == nullptr) {
@@ -612,7 +614,7 @@ void LockscreenWidgetsHost::startHelper() {
       }
     }
     if (m_config != nullptr) {
-      const auto& all = m_config->config().plugins.pluginSettings;
+      const auto& all = m_config->config().features.get<settings::PluginSettings>().byPlugin;
       if (const auto it = all.find(pluginId); it != all.end()) {
         data.pluginSettings.emplace(pluginId, it->second);
       }

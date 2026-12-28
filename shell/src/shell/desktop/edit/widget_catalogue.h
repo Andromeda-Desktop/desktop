@@ -1,7 +1,7 @@
 #pragma once
 
 #include "config/widget_setting_value.h"
-#include "shell/desktop/widget_grid.h"
+#include "widgets/widget_grid.h"
 
 #include <cstdint>
 #include <functional>

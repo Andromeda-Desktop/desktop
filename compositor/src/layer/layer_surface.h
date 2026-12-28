@@ -10,9 +10,9 @@
 #include <utility>
 #include <vector>
 
-#include "config/config.h"
 #include "core/animation.h"
 #include "layer/adapt_hold.h"
+#include "layer/layer_rule.h"
 #include "layer/opening_look.h"
 #include "scene/node.h"
 #include "scene/dsk_glass.h"

@@ -1,28 +1,42 @@
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "notification/focus.h"
 #include "shell/settings/settings_registry_internal.h"
 #include "config/app_icon_settings.h"
 
+#include "alerts/battery_settings_schema.h"
 #include "config/config_types.h"
+#include "control_center/control_center_settings_schema.h"
+#include "dbus/bluetooth/bluetooth_settings_schema.h"
+#include "pipewire/audio_settings_schema.h"
 #include "config/schema/config_schema.h"
 #include "config/schema/ranges.h"
+#include "calendar/calendar_settings_schema.h"
+#include "hooks/hook_settings.h"
+#include "notes/notes_settings_schema.h"
+#include "system/brightness_settings_schema.h"
+#include "system/location_settings_schema.h"
+#include "system/night_light_settings_schema.h"
+#include "system/weather_settings_schema.h"
 #include "core/files/directory_scanner.h"
 #include "core/log.h"
 #include "core/process/process.h"
 #include "dbus/service_notice.h"
 #include "dbus/system_interactive_call.h"
 #include "i18n/i18n.h"
+#include "idle/idle_settings_schema.h"
 #include "launcher/panel_catalog.h"
+#include "notification/notification_settings_schema.h"
 #include "pipewire/sound_player.h"
-#include "shell/bar/widget_gesture.h"
+#include "session/session_settings.h"
+#include "bar/widget_gesture.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/control_center/control_center_panel.h"
-#include "shell/control_center/shortcut_registry.h"
-#include "shell/settings/color_spec_picker.h"
+#include "shell/shortcuts/shortcut_registry.h"
+#include "shell/color_spec_picker.h"
 #include "shell/settings/duration_choices.h"
 #include "shell/settings/idle_times.h"
 #include "shell/settings/settings_choices.h"
-#include "shell/wallpaper/wallpaper_paths.h"
+#include "wallpaper/wallpaper_paths.h"
 #include "theme/builtin_palettes.h"
 #include "ui/app_icon_colorization.h"
 #include "util/file_utils.h"
@@ -58,7 +72,7 @@ namespace settings {
     // System
     if (env.batteryAvailable) {
       if (env.systemBatteryAvailable) {
-        auto batteryRows = generateSchemaEntries(noctalia::config::schema::batterySchema(), cfg.battery, {"battery"});
+        auto batteryRows = generateSchemaEntries(batterySettingsSchema(), batterySettings(cfg), {"battery"});
         appendRow(entries, batteryRows, "warning_threshold");
         if (!env.powerProfiles.empty()) {
           for (const std::string_view key : {"profile_on_ac", "profile_on_battery"}) {
@@ -110,16 +124,16 @@ namespace settings {
     appendRow(entries, shellRows, "screen_time_enabled");
 
     // Location: single source of "where am I"; shared by weather, night light, and theme auto mode.
-    auto locationRows = generateSchemaEntries(noctalia::config::schema::locationSchema(), cfg.location, {"location"});
+    auto locationRows = generateSchemaEntries(locationSettingsSchema(), locationSettings(cfg), {"location"});
     appendRow(entries, locationRows, "auto_locate");
-    const SettingVisibility autoLocateOff = [](const Config& c) { return !c.location.autoLocate; };
+    const SettingVisibility autoLocateOff = [](const Config& c) { return !locationSettings(c).autoLocate; };
     appendRow(entries, locationRows, "address");
     entries.back().visibleWhen = autoLocateOff;
 
     // Custom scheduling: explicit sunrise/sunset times for night light and theme auto mode.
     appendRow(entries, locationRows, "custom_schedule");
     // A schedule needs both times, so turning it on fills in a missing one.
-    std::get<ToggleSetting>(entries.back().control).groupedCommit = [location = cfg.location](bool on) {
+    std::get<ToggleSetting>(entries.back().control).groupedCommit = [location = locationSettings(cfg)](bool on) {
       std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> writes{
           {{"location", "custom_schedule"}, on}
       };
@@ -131,32 +145,33 @@ namespace settings {
       }
       return writes;
     };
-    const SettingVisibility customScheduleOn = [](const Config& c) { return c.location.customSchedule; };
+    const SettingVisibility customScheduleOn = [](const Config& c) { return locationSettings(c).customSchedule; };
     appendRow(entries, locationRows, "sunset");
     entries.back().visibleWhen = customScheduleOn;
     appendRow(entries, locationRows, "sunrise");
     entries.back().visibleWhen = customScheduleOn;
 
     // Weather: consumes the resolved location.
-    auto weatherRows = generateSchemaEntries(noctalia::config::schema::weatherSchema(), cfg.weather, {"weather"});
+    auto weatherRows = generateSchemaEntries(weatherSettingsSchema(), weatherSettings(cfg), {"weather"});
     appendRow(entries, weatherRows, "enabled");
-    const SettingVisibility weatherOn = [](const Config& c) { return c.weather.enabled; };
+    const SettingVisibility weatherOn = [](const Config& c) { return weatherSettings(c).enabled; };
     appendRow(entries, weatherRows, "unit");
     entries.back().visibleWhen = weatherOn;
 
-    auto nightLightRows =
-        generateSchemaEntries(noctalia::config::schema::nightlightSchema(), cfg.nightlight, {"nightlight"}, &env);
+    const NightLightConfig& nightLight = nightLightSettings(cfg);
+    auto nightLightRows = generateSchemaEntries(nightLightSettingsSchema(), nightLight, {"nightlight"}, &env);
     appendRow(entries, nightLightRows, "enabled");
     if (env.gammaControlAvailable) {
       appendRow(entries, nightLightRows, "adaptive");
-      const SettingVisibility nightLightOn = [](const Config& c) { return c.nightlight.enabled; };
+      const SettingVisibility nightLightOn = [](const Config& c) { return nightLightSettings(c).enabled; };
       appendRow(entries, nightLightRows, "force");
       entries.back().visibleWhen = nightLightOn;
       // Both sliders span the same range; the day > night invariant is enforced at commit time
       // via SliderSetting::linkedCommit, which pushes the other temperature when needed.
       appendRow(entries, nightLightRows, "temperature_day");
       entries.back().visibleWhen = nightLightOn;
-      std::get<SliderSetting>(entries.back().control).linkedCommit = [curNight = cfg.nightlight.nightTemperature](double v) {
+      std::get<SliderSetting>(entries.back().control).linkedCommit = [curNight =
+                                                                          nightLight.nightTemperature](double v) {
         std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> overrides;
         const auto newDay = std::clamp(
             static_cast<std::int32_t>(std::lround(v)), NightLightConfig::kTemperatureMin,
@@ -183,7 +198,7 @@ namespace settings {
 
       appendRow(entries, nightLightRows, "temperature_night");
       entries.back().visibleWhen = nightLightOn;
-      std::get<SliderSetting>(entries.back().control).linkedCommit = [curDay = cfg.nightlight.dayTemperature](double v) {
+      std::get<SliderSetting>(entries.back().control).linkedCommit = [curDay = nightLight.dayTemperature](double v) {
         std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> overrides;
         const auto newNight = std::clamp(
             static_cast<std::int32_t>(std::lround(v)), NightLightConfig::kTemperatureMin,
@@ -207,27 +222,27 @@ namespace settings {
       };
     }
 
-    const SettingVisibility calendarOn = [](const Config& c) { return c.calendar.enabled; };
-    auto calendarRows = generateSchemaEntries(noctalia::config::schema::calendarSchema(), cfg.calendar, {"calendar"});
+    const SettingVisibility calendarOn = [](const Config& c) { return calendarSettings(c).enabled; };
+    auto calendarRows = generateSchemaEntries(calendarSettingsSchema(), calendarSettings(cfg), {"calendar"});
     appendRow(entries, calendarRows, "enabled");
     appendRow(entries, calendarRows, "dedupe_events");
     entries.back().visibleWhen = calendarOn;
     // Week numbers are a grid decoration, so they stay available when event syncing is off.
     auto calendarTabRows = generateSchemaEntries(
-        noctalia::config::schema::calendarTabRowsSchema(), cfg.controlCenter.calendarTab, {"control_center", "calendar"}
+        calendarTabRowsSchema(), controlCenterSettings(cfg).calendarTab,
+        {"control_center", "calendar"}
     );
     appendGroup(entries, calendarTabRows, "general");
-    auto reminderRows = generateSchemaEntries(
-        noctalia::config::schema::calendarRemindersSchema(), cfg.calendar.reminders, {"calendar", "reminders"}
-    );
+    auto reminderRows =
+        generateSchemaEntries(calendarRemindersSchema(), calendarSettings(cfg).reminders, {"calendar", "reminders"});
     appendRow(entries, reminderRows, "enabled");
     entries.back().visibleWhen = calendarOn;
     const SettingVisibility remindersOn = [](const Config& c) {
-      return c.calendar.enabled && c.calendar.reminders.enabled;
+      return calendarSettings(c).enabled && calendarSettings(c).reminders.enabled;
     };
     appendRow(entries, reminderRows, "default_lead_minutes");
     entries.back().visibleWhen = remindersOn;
-    auto noteRows = generateSchemaEntries(noctalia::config::schema::notesSchema(), cfg.notes, {"notes"});
+    auto noteRows = generateSchemaEntries(notesSettingsSchema(), notesSettings(cfg), {"notes"});
     appendRow(entries, noteRows, "reminders");
     {
       // timedated keeps the RTC mode in /etc/adjtime (third line LOCAL or UTC).
@@ -268,7 +283,7 @@ namespace settings {
       entries.push_back(std::move(e));
     }
 
-    auto audioRows = generateSchemaEntries(noctalia::config::schema::audioSchema(), cfg.audio, {"audio"});
+    auto audioRows = generateSchemaEntries(audioSettingsSchema(), audioSettings(cfg), {"audio"});
     for (const auto* key : {"enable_overdrive", "auto_switch_hdmi", "enable_sounds"}) {
       appendRow(entries, audioRows, key);
     }
@@ -279,11 +294,13 @@ namespace settings {
     for (std::size_t i = soundsGatedStart; i < entries.size(); ++i) {
       SettingVisibility prev = std::move(entries[i].visibleWhen);
       entries[i].visibleWhen = prev
-          ? SettingVisibility{[prev = std::move(prev)](const Config& c) { return c.audio.enableSounds && prev(c); }}
-          : SettingVisibility{[](const Config& c) { return c.audio.enableSounds; }};
+          ? SettingVisibility{[prev = std::move(prev)](const Config& c) {
+              return audioSettings(c).enableSounds && prev(c);
+            }}
+          : SettingVisibility{[](const Config& c) { return audioSettings(c).enableSounds; }};
     }
-    auto brightnessRows =
-        generateSchemaEntries(noctalia::config::schema::brightnessSchema(), cfg.brightness, {"brightness"}, &env);
+    const BrightnessConfig& brightness = brightnessSettings(cfg);
+    auto brightnessRows = generateSchemaEntries(brightnessSettingsSchema(), brightness, {"brightness"}, &env);
     appendRow(entries, brightnessRows, "enable_ddcutil");
     appendRow(entries, brightnessRows, "minimum_brightness");
     appendRow(entries, brightnessRows, "sync_all_monitors");
@@ -293,12 +310,11 @@ namespace settings {
     for (const std::string_view key : {"scheduled_day", "scheduled_night"}) {
       appendRow(entries, brightnessRows, key);
       auto& slider = std::get<SliderSetting>(entries.back().control);
-      slider.minValue = std::max(slider.minValue, static_cast<double>(cfg.brightness.minimumBrightness));
+      slider.minValue = std::max(slider.minValue, static_cast<double>(brightness.minimumBrightness));
       slider.value = std::max(slider.value, slider.minValue);
-      entries.back().visibleWhen = [](const Config& c) { return c.brightness.scheduled; };
+      entries.back().visibleWhen = [](const Config& c) { return brightnessSettings(c).scheduled; };
     }
-    auto bluetoothRows =
-        generateSchemaEntries(noctalia::config::schema::bluetoothSchema(), cfg.bluetooth, {"bluetooth"});
+    auto bluetoothRows = generateSchemaEntries(bluetoothSettingsSchema(), bluetoothSettings(cfg), {"bluetooth"});
     appendGroup(entries, bluetoothRows, "bluetooth");
   }
 
@@ -309,12 +325,12 @@ namespace settings {
       using i18n::tr;
       using idle_times::Kind;
       using idle_times::Source;
-      using Rules = std::vector<IdleBehaviorConfig>;
+      using Rules = std::vector<IdleBehavior>;
       using Writes = std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>;
       static constexpr std::array<double, 11> kTimes{0, 60, 120, 180, 300, 600, 900, 1200, 1800, 3600, 7200};
 
       auto& entries = ctx.entries;
-      const Rules& rules = ctx.cfg.idle.behaviors;
+      const Rules& rules = idleSettings(ctx.cfg).behaviors;
       const auto& baseline = ctx.env.idleBaseline;
       const bool battery = ctx.env.systemBatteryAvailable;
       const std::vector<std::string> rulesPath{"idle", "behavior"};
@@ -329,7 +345,7 @@ namespace settings {
         if (restored.has_value()) {
           entries.back().linkedPaths = {rulesPath};
           if (*restored != *baseline) {
-            entries.back().resetWrites = {{rulesPath, std::move(*restored)}};
+            entries.back().resetWrites = {{rulesPath, overrideRows(*restored)}};
           }
         }
       };
@@ -356,7 +372,7 @@ namespace settings {
                                    std::string_view value, const std::vector<std::string>& /*primaryPath*/
                                ) {
           const auto seconds = StringUtils::parseDotDecimal<double>(value);
-          return Writes{{rulesPath, seconds ? idle_times::write(rules, kind, target, *seconds) : rules}};
+          return Writes{{rulesPath, overrideRows(seconds ? idle_times::write(rules, kind, target, *seconds) : rules)}};
         };
 
         std::optional<Rules> restored;
@@ -405,7 +421,7 @@ namespace settings {
       const bool dims = idle_times::dims(rules, battery);
       ToggleSetting dim{.checked = dims};
       dim.groupedCommit = [rules, rulesPath, battery](bool on) {
-        return Writes{{rulesPath, idle_times::setDim(rules, on, battery)}};
+        return Writes{{rulesPath, overrideRows(idle_times::setDim(rules, on, battery))}};
       };
       std::optional<Rules> restored;
       if (baseline.has_value() && idle_times::dims(*baseline, battery) != dims) {
@@ -428,12 +444,12 @@ namespace settings {
     entries.push_back(makeEntry(
         SettingsSection::Power, "session-panel", tr("settings.schema.power.session-actions.label"),
         tr("settings.schema.power.session-actions.description"), {"shell", "session", "actions"},
-        SessionPanelActionsSetting{.items = cfg.shell.session.actions},
+        SessionPanelActionsSetting{.items = sessionSettings(cfg).actions},
         "session panel power menu logout reboot shutdown lock command actions order"
     ));
 
     // Idle
-    auto idleRows = generateSchemaEntries(noctalia::config::schema::idleSchema(), cfg.idle, {"idle"}, &ctx.env);
+    auto idleRows = generateSchemaEntries(idleSettingsSchema(), idleSettings(cfg), {"idle"}, &ctx.env);
     for (auto& row : idleRows) {
       if (row.path.back() == "leave_delay_seconds") {
         std::get<StepperSetting>(row.control).valueSuffix = " " + tr("settings.schema.idle.leave-delay.suffix");
@@ -506,11 +522,12 @@ namespace settings {
       return tags;
     };
 
+    const HooksConfig& hooks = hooksSettings(cfg);
     for (const auto& kind : kHookKinds) {
       const auto index = static_cast<std::size_t>(kind.value);
       const std::string key(kind.key);
       const std::string baseKey = "settings.schema.hooks.events." + i18n::keySegment(key);
-      const std::string hookCmd = cfg.hooks.commands[index].empty() ? "" : cfg.hooks.commands[index][0];
+      const std::string hookCmd = hooks.commands[index].empty() ? "" : hooks.commands[index][0];
       entries.push_back(makeEntry(
           SettingsSection::Hooks, hookGroup(kind.value), tr(baseKey + ".label"), tr(baseKey + ".description"),
           {"hooks", key},
@@ -531,16 +548,16 @@ namespace settings {
     auto& entries = ctx.entries;
 
     // Notifications
-    auto notificationRows =
-        generateSchemaEntries(noctalia::config::schema::notificationSchema(), cfg.notification, {"notification"});
+    const NotificationSettings& notification = notificationSettings(cfg);
+    auto notificationRows = generateSchemaEntries(notificationSettingsSchema(), notification, {"notification"});
     appendGroup(entries, notificationRows, "general");
     appendGroup(entries, notificationRows, "history");
     appendRow(entries, notificationRows, "history_retention_hours");
     static constexpr std::array<double, 5> kRetentionHours{0, 24, 72, 168, 720};
     entries.back().control = durationSelect(
-        kRetentionHours, cfg.notification.historyRetentionHours, 3600, tr("settings.options.duration.forever")
+        kRetentionHours, notification.historyRetentionHours, 3600, tr("settings.options.duration.forever")
     );
-    entries.back().visibleWhen = [](const Config& c) { return c.notification.keepDismissedInHistory; };
+    entries.back().visibleWhen = [](const Config& c) { return notificationSettings(c).keepDismissedInHistory; };
     // Each Focus has a sub-page: what breaks through it, and when it comes on by itself.
     std::vector<SelectOption> apps;
     for (const DesktopEntry& entry : desktopEntries()) {
@@ -555,10 +572,10 @@ namespace settings {
       days.push_back({.value = std::string(day), .label = tr("settings.focus.days." + std::string(day)), .description = {}});
     }
     for (const focus::Focus& mode : focus::builtInFocuses()) {
-      const auto rules = std::ranges::find(cfg.notification.focusFilters, mode.id, &FocusFilterConfig::name);
-      const FocusFilterConfig set = rules != cfg.notification.focusFilters.end() ? *rules : FocusFilterConfig{};
-      const auto trigger = std::ranges::find(cfg.notification.focusTriggers, mode.id, &FocusTriggerConfig::name);
-      const FocusTriggerConfig schedule = trigger != cfg.notification.focusTriggers.end() ? *trigger : FocusTriggerConfig{};
+      const auto rules = std::ranges::find(notification.focusFilters, mode.id, &FocusRules::name);
+      const FocusRules set = rules != notification.focusFilters.end() ? *rules : FocusRules{};
+      const auto trigger = std::ranges::find(notification.focusTriggers, mode.id, &FocusTrigger::name);
+      const FocusTrigger schedule = trigger != notification.focusTriggers.end() ? *trigger : FocusTrigger{};
       const std::string tags = "focus do not disturb dnd " + mode.id;
       const std::string name = mode.id == "dnd" ? tr("control-center.detail.focus.dnd") : mode.name;
       const std::string detail = "focus:" + name + "\t" + mode.id;
@@ -609,7 +626,7 @@ namespace settings {
     entries.push_back(makeEntry(
         SettingsSection::Notifications, "apps", tr("settings.schema.notifications.filters.label"),
         tr("settings.schema.notifications.filters.description"), {"notification", "filter"},
-        NotificationFiltersSetting{.items = cfg.notification.filters},
+        NotificationFiltersSetting{.items = notification.filters},
         "rule filter blacklist block mute silence toast pop-up history sound dnd bypass do not disturb app name desktop "
         "entry category urgency priority"
     ));

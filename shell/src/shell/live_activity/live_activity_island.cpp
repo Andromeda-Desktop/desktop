@@ -11,6 +11,7 @@
 
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "control_center/control_center_settings.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "core/ui_phase.h"
@@ -170,14 +171,13 @@ namespace {
   constexpr float kCaptionGap = 8.0F;
   float ceil4(float v) { return std::ceil(v / 4.0F) * 4.0F; }
   // The island lays out in tokens px; the surface, clip, blur and input regions are that times the bar's content scale.
-  float islandScale(const CenterIslandSpace& space) { return std::clamp(space.scale, 0.25F, 4.0F); }
+  float islandScale(const CenterIslandSpace& space) { return centerIslandScale(space.scale); }
   TOKENS_LIVE(kLiveRadius, Tokens::radiusR28);
   TOKENS_LIVE(kDot, Tokens::componentIslandPrivacyDot);
   TOKENS_LIVE(kRestWidth, Tokens::componentIslandCenterRestWidth);
   constexpr float kArt = 20.0F;
   constexpr float kArtRadius = kArt * 0.5F;
   TOKENS_LIVE(kRestPadding, Tokens::componentIslandEndInset);
-  constexpr float kRestMaxWidth = 280.0F;
   const std::int32_t kShadowPad = ui::surface_shadow::blurRadius() + 2;
   TOKENS_LIVE(kBannerHeight, Tokens::componentIslandCenterBannerHeight);
   TOKENS_LIVE(kBannerRadius, Tokens::componentIslandCenterBannerRadius);
@@ -449,7 +449,7 @@ std::string LiveActivityIsland::clockText() const {
 }
 
 bool LiveActivityIsland::nepaliCalendar() const {
-  return m_config != nullptr && m_config->config().controlCenter.calendarTab.nepaliCalendar;
+  return m_config != nullptr && controlCenterSettings(m_config->config()).calendarTab.nepaliCalendar;
 }
 
 std::string LiveActivityIsland::clockTime() const {
@@ -2837,7 +2837,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   if (playing) {
     // A stopped player keeps its title and its width, so the media part leaves as it was drawn.
     inst.mediaTitle->setText(!player->title.empty() ? player->title : player->identity);
-    inst.mediaTitle->setMaxWidth(kRestMaxWidth);
+    inst.mediaTitle->setMaxWidth(kCenterIslandRestMaxWidth);
   }
   // A status rests as its glyph beside the clock or the music; a timed activity puts its elapsed time in the clock's place.
   const bool timed = compactCall && !resting;
@@ -2896,7 +2896,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   inst.hoverArt->setVisible(inst.hoverArt->hasImage());
   inst.hoverArtPlaceholder->setVisible(!inst.hoverArt->hasImage());
   const bool held = inst.space.besidePills;
-  const float widest = held ? std::min(kRestMaxWidth, inst.space.clockRoom / inst.scale) : kRestMaxWidth;
+  const float widest = held ? std::min(kCenterIslandRestMaxWidth, inst.space.clockRoom / inst.scale) : kCenterIslandRestMaxWidth;
   if (held && !inst.mediaGroup->visible()) {
     // Past the room its neighbours leave, the date gives way, or in a long call the time of day.
     Node* rest = inst.faceNode[static_cast<std::size_t>(Face::Rest)];

@@ -1075,8 +1075,8 @@ ANDROMEDA_TEST(gesturesLoadUsesAndActions) {
   );
   CHECK(store.reload().success);
   CHECK(store.diagnostics().empty());
-  const andromeda::Config::Gestures& gestures = store.config().gestures;
-  CHECK(gestures.threeHorizontal == andromeda::Config::Gesture{});
+  const andromeda::GesturesSettings& gestures = store.config().gestures;
+  CHECK(gestures.threeHorizontal == andromeda::GestureSettings{});
   CHECK(gestures.threeVertical.use == GestureUse::Overview);
   CHECK(gestures.fourHorizontal.use == GestureUse::Actions);
   CHECK(!gestures.fourHorizontal.repeat);
@@ -1095,7 +1095,7 @@ ANDROMEDA_TEST(gesturesLoadUsesAndActions) {
   file.write("[gestures.three_horizontal]\nuse = \"overview\"\n"
              "[gestures.four_pinch]\nleft = \"overview-open\"\nin = \"not-an-action\"\n");
   CHECK(store.reload().success);
-  CHECK(store.config().gestures == andromeda::Config::Gestures{});
+  CHECK(store.config().gestures == andromeda::GesturesSettings{});
   CHECK(containsDiagnostic(store, "gestures.three_horizontal.use"));
   CHECK(containsDiagnostic(store, "gestures.four_pinch.in"));
 }

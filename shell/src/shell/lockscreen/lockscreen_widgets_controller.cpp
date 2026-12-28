@@ -1,9 +1,14 @@
+#include "scripting/plugins_config.h"
 #include "shell/lockscreen/lockscreen_widgets_controller.h"
+#include "widgets/placed_widgets.h"
+#include "widgets/plugin_setting_specs.h"
 
+#include "config/accessibility_settings.h"
 #include "core/log.h"
 #include "ipc/ipc_service.h"
+#include "lockscreen/lockscreen_settings.h"
 #include "shell/bar/bar.h"
-#include "shell/desktop/desktop_widget_layout.h"
+#include "widgets/desktop_widget_layout.h"
 #include "shell/desktop/desktop_widgets_controller.h"
 #include "shell/desktop/editor/desktop_widgets_editor.h"
 #include "shell/desktop/editor/desktop_widgets_editor_types.h"
@@ -11,8 +16,9 @@
 #include "shell/lockscreen/lock_editor.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/lockscreen/lock_surface.h"
-#include "shell/lockscreen/lockscreen_login_box.h"
+#include "widgets/lockscreen_login_box.h"
 #include "shell/lockscreen/lockscreen_widgets_host.h"
+#include "wallpaper/wallpaper_settings.h"
 
 #include <algorithm>
 #include <charconv>
@@ -120,13 +126,26 @@ void LockscreenWidgetsController::initialize(const LockscreenWidgetsControllerSe
   applyVisibility();
 
   if (m_config != nullptr) {
-    m_config->addReloadCallback([this] { handleConfigReload(); }, "lockscreen-widgets");
+    m_config->addReloadCallback(
+        [this](const ConfigChangeSet& change) {
+          // The editor and a shown lock draw any setting.
+          return isEditing()
+              || (m_lockScreen != nullptr && m_lockScreen->isActive())
+              || change.changed<LockscreenConfig>()
+              || change.changed<WallpaperConfig>()
+              || change.changed<AccessibilityConfig>()
+              || change.changed<LockscreenWidgetsConfig>()
+              || change.changed<PluginsConfig>()
+              || change.changed<settings::PluginSettings>();
+        },
+        [this] { handleConfigReload(); }, "lockscreen-widgets"
+    );
   }
 }
 
 void LockscreenWidgetsController::registerIpc(IpcService& ipc) {
   ipc.bind(noctalia::cli::msg::lockscreenWidgetsEdit, [this](const std::string&) -> std::string {
-    if (m_config != nullptr && !m_config->isLockScreenEnabled()) {
+    if (m_config != nullptr && !isLockScreenEnabled(m_config->config())) {
       return "error: lock screen disabled\n";
     }
     enterEdit();
@@ -139,7 +158,7 @@ void LockscreenWidgetsController::registerIpc(IpcService& ipc) {
   });
 
   ipc.bind(noctalia::cli::msg::lockscreenWidgetsToggleEdit, [this](const std::string&) -> std::string {
-    if (m_config != nullptr && !m_config->isLockScreenEnabled()) {
+    if (m_config != nullptr && !isLockScreenEnabled(m_config->config())) {
       return "error: lock screen disabled\n";
     }
     toggleEdit();
@@ -222,7 +241,7 @@ void LockscreenWidgetsController::enterEdit() {
   if (!m_initialized || m_editor == nullptr || m_host == nullptr || isEditing() || m_lockScreen == nullptr) {
     return;
   }
-  if (m_config != nullptr && !m_config->isLockScreenEnabled()) {
+  if (m_config != nullptr && !isLockScreenEnabled(m_config->config())) {
     return;
   }
   if (m_lockScreen->isActive()) {
@@ -232,10 +251,10 @@ void LockscreenWidgetsController::enterEdit() {
     m_lockEditor->open();
     return;
   }
-  if (m_config != nullptr && !m_config->config().lockscreenWidgets.enabled) {
-    LockscreenWidgetsConfig enabled = m_config->config().lockscreenWidgets;
+  if (m_config != nullptr && !m_config->config().features.get<LockscreenWidgetsConfig>().enabled) {
+    LockscreenWidgetsConfig enabled = m_config->config().features.get<LockscreenWidgetsConfig>();
     enabled.enabled = true;
-    if (m_config->setLockscreenWidgetsState(enabled)) {
+    if (widgets::setLockscreenWidgetsState(*m_config, enabled)) {
       m_snapshot = enabled;
     }
   }
@@ -349,7 +368,7 @@ void LockscreenWidgetsController::loadSnapshotFromConfig() {
     m_snapshot = LockscreenWidgetsSnapshot{};
     return;
   }
-  m_snapshot = m_config->config().lockscreenWidgets;
+  m_snapshot = m_config->config().features.get<LockscreenWidgetsConfig>();
   // Saving drops a box of the shell's own that is still stored.
   const bool storedOwn = std::ranges::any_of(m_snapshot.widgets, lockscreen_login_box::isAsMade);
   if (placeSnapshot(m_snapshot, *m_wayland) || storedOwn) {
@@ -363,7 +382,7 @@ void LockscreenWidgetsController::saveSnapshotToConfig() {
   }
   LockscreenWidgetsConfig stored = m_snapshot;
   std::erase_if(stored.widgets, lockscreen_login_box::isAsMade);
-  m_config->setLockscreenWidgetsState(stored);
+  widgets::setLockscreenWidgetsState(*m_config, stored);
 }
 
 void LockscreenWidgetsController::applyVisibility() {
@@ -371,7 +390,7 @@ void LockscreenWidgetsController::applyVisibility() {
     return;
   }
 
-  if (!m_config->isLockScreenEnabled() && !m_lockScreen->isActive()) {
+  if (!isLockScreenEnabled(m_config->config()) && !m_lockScreen->isActive()) {
     if (isEditing() && m_editor != nullptr) {
       m_snapshot = fromDesktopWidgetsEditorSnapshot(m_editor->close());
       saveSnapshotToConfig();
@@ -380,7 +399,7 @@ void LockscreenWidgetsController::applyVisibility() {
     return;
   }
 
-  const bool enabled = m_config->config().lockscreenWidgets.enabled;
+  const bool enabled = m_config->config().features.get<LockscreenWidgetsConfig>().enabled;
   if (!enabled && isEditing() && m_editor != nullptr) {
     m_snapshot = fromDesktopWidgetsEditorSnapshot(m_editor->close());
     saveSnapshotToConfig();
@@ -408,11 +427,13 @@ void LockscreenWidgetsController::handleConfigReload() {
   if (!isEditing()) {
     loadSnapshotFromConfig();
     if (m_host != nullptr && m_lockScreen != nullptr) {
-      const bool enabled = m_config == nullptr || m_config->config().lockscreenWidgets.enabled;
+      const bool enabled = m_config == nullptr || m_config->config().features.get<LockscreenWidgetsConfig>().enabled;
       m_host->rebuild(enabled ? m_snapshot : LockscreenWidgetsSnapshot{}, *m_lockScreen);
       // Plugin-level settings live in [plugin_settings], outside the widget snapshot, so
       // the host's instance diff cannot see them change.
-      if (m_config != nullptr && m_config->lastChange().plugins) {
+      if (m_config != nullptr
+          && (m_config->lastChange().features.changed<PluginsConfig>()
+              || m_config->lastChange().features.changed<settings::PluginSettings>())) {
         m_host->reloadPluginWidgets(*m_lockScreen);
       }
       m_lockScreen->requestLayout();

@@ -20,12 +20,14 @@
 #include "layout/scrolling.h"
 #include "lock/session_lock.h"
 #include "output/auto_rotate.h"
+#include "output/display_layouts.h"
 #include "output/display_store.h"
 #include "output/identity.h"
 #include "output/lid_hold.h"
 #include "output/magnifier.h"
 #include "output/mirror.h"
 #include "output/output.h"
+#include "output/output_configurator.h"
 #include "overview/overview.h"
 #include "scene/effect_registry.h"
 #include "scene/hint_rect.h"
@@ -37,10 +39,10 @@
 #include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
 #include "server/ipc.h"
-#include "server/output_manager_apply.h"
 #include "server/server.h"
 #include "server/still_capture.h"
 #include "server/server_events_internal.h"
+#include "view/close_snapshots.h"
 #include "view/popup.h"
 #include "view/view.h"
 #include "wlr.h"
@@ -58,6 +60,7 @@
 #include <string_view>
 #include <unordered_set>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace andromeda {
@@ -68,32 +71,12 @@ namespace andromeda {
     // appear one by one at startup and after a session switch.
     constexpr int kTabletUseSettleMs = 500;
 
-    bool outputStateMatchesCurrentBackend(const wlr_output_state& state, const wlr_output& output) {
-      if ((state.committed & WLR_OUTPUT_STATE_MODE) != 0) {
-        if (state.mode_type == WLR_OUTPUT_STATE_MODE_FIXED) {
-          if (state.mode != output.current_mode) {
-            return false;
-          }
-        } else if (
-            output.current_mode != nullptr
-            || state.custom_mode.width != output.width
-            || state.custom_mode.height != output.height
-            || state.custom_mode.refresh != output.refresh
-        ) {
-          return false;
-        }
-      }
-      if ((state.committed & WLR_OUTPUT_STATE_SCALE) != 0
-          && wl_fixed_from_double(state.scale) != wl_fixed_from_double(output.scale)) {
-        return false;
-      }
-      if ((state.committed & WLR_OUTPUT_STATE_TRANSFORM) != 0 && state.transform != output.transform) {
-        return false;
-      }
-      const bool adaptiveSyncEnabled = output.adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
-      return (state.committed & WLR_OUTPUT_STATE_ADAPTIVE_SYNC_ENABLED) == 0
-          || state.adaptive_sync_enabled == adaptiveSyncEnabled;
-    }
+    enum class OutputApplyOrigin : uint8_t { Client, Enable, Layout, Lid, Turn };
+
+    template <typename... Ts>
+    struct Overloaded : Ts... {
+      using Ts::operator()...;
+    };
 
     // `output` as output management reports it now, in the shape an apply saves: without a panel's turn, which moves
     // the displays beside it too.
@@ -157,7 +140,7 @@ namespace andromeda {
 
     // A client reads and requests what the display shows. While a panel is turned with the computer, a transform it
     // leaves alone is the one its user chose, and a place includes the shift the turn caused.
-    SavedOutput requestedSavedOutput(const OutputManagerApply::RequestedHead& entry) {
+    SavedOutput requestedSavedOutput(const AppliedOutputHead& entry) {
       const wlr_output_head_v1_state& state = entry.head->state;
       const std::string& name = entry.live.name;
       const bool mirror = entry.wasMirror;
@@ -241,7 +224,7 @@ namespace andromeda {
   }
 
   void Server::removeOutput(Output* output) {
-    abortOutputManagerApply();
+    m_outputConfigurator->abort();
     dismissSnapChrome();
     // Before this output's layer surfaces close: a still's overlay is one of them.
     if (m_stillCapture != nullptr) {
@@ -264,14 +247,7 @@ namespace andromeda {
       m_insertHint->hideImmediate();
     }
     std::erase_if(m_popupReturns, [output](const auto& picture) { return picture->animatesOn(output); });
-    // Dropping the snapshot unregisters it and destroys its scene tree.
-    std::erase_if(m_closeSnapshots, [this, output](const std::unique_ptr<CloseSnapshot>& snap) {
-      if (!snap->animatesOn(output)) {
-        return false;
-      }
-      unregisterAnimatable(snap.get());
-      return true;
-    });
+    m_closeSnapshots->removeFor(*output);
     // wlroots 0.20 does not track output lifetime for layer surfaces, so their wlr_output pointer would dangle once the
     // output is freed. Destroy them now while the wlr_output is still valid.
     closeLayerSurfaces(output->wlr());
@@ -324,6 +300,7 @@ namespace andromeda {
     refreshSurfaceScales();
     scheduleDisplayLayoutRestore();
     scheduleLidHoldReconcile();
+    m_outputConfigurator->applyWaitingConfig();
   }
 
   void Server::reassignOutputViews(Output* source, Output* destination, bool joinActive) {
@@ -631,7 +608,7 @@ namespace andromeda {
 
   // Outputs of one hotplug arrive one by one in a single dispatch: the idle sees the whole set.
   void Server::scheduleDisplayLayoutRestore() {
-    if (m_displayLayoutRestoreIdle != nullptr) {
+    if (m_stopping || m_displayLayoutRestoreIdle != nullptr) {
       return;
     }
     m_displayLayoutRestoreIdle =
@@ -703,18 +680,20 @@ namespace andromeda {
     if (!differs) {
       // No apply runs: the set is connected now, so its held choices hold now.
       for (const HeldOutputEnable& held : heldEnables) {
-        rememberHeldOutputEnable(held);
+        const auto target = std::ranges::find_if(m_outputs, [&held](const auto& output) {
+          return savedOutputName(output->identity()) == held.name;
+        });
+        if (target != m_outputs.end()) {
+          rememberOutputEnableOverride(**target, held.enabled);
+        }
       }
       return;
     }
     kLog.info("outputs {}: restoring their saved layout", names);
     std::ranges::sort(names);
-    applyOutputManagerConfig(
-        QueuedOutputLayout{
-            .names = std::move(names), .outputs = std::move(wanted), .heldEnables = std::move(heldEnables)
-        },
-        false
-    );
+    m_outputConfigurator->submitPolicy(OutputRequest{OutputLayoutRequest{
+        .names = std::move(names), .outputs = std::move(wanted), .heldEnables = std::move(heldEnables)
+    }});
   }
 
   // Deferred to idle: outputs come back one at a time, and a returning one has no workspace group until addOutput is
@@ -1228,13 +1207,13 @@ namespace andromeda {
   void Server::onOutputManagerApply(wl_listener* listener, void* data) {
     Server* self;
     self = wl_container_of(listener, self, m_outputManagerApply);
-    self->applyOutputManagerConfig(static_cast<wlr_output_configuration_v1*>(data), false);
+    self->m_outputConfigurator->submitClient(static_cast<wlr_output_configuration_v1*>(data), false);
   }
 
   void Server::onOutputManagerTest(wl_listener* listener, void* data) {
     Server* self;
     self = wl_container_of(listener, self, m_outputManagerTest);
-    self->applyOutputManagerConfig(static_cast<wlr_output_configuration_v1*>(data), true);
+    self->m_outputConfigurator->submitClient(static_cast<wlr_output_configuration_v1*>(data), true);
   }
 
   void Server::onOutputLayoutChange(wl_listener* listener, void* /*data*/) {
@@ -1252,7 +1231,7 @@ namespace andromeda {
     if (self->m_stillCapture != nullptr) {
       self->m_stillCapture->outputsChanged();
     }
-    if (!self->m_deferOutputManagerConfig) {
+    if (!self->m_outputConfigurator->publicationHeld()) {
       self->updateOutputManagerConfig();
     }
     self->m_cursor->handleOutputLayoutChange();
@@ -1270,10 +1249,11 @@ namespace andromeda {
   void Server::updateOutputManagerConfig() {
     // Every output state change that output management publishes also changes the IPC output listing.
     scheduleIpcOutputsEvent();
-    if (m_inputCapture != nullptr && !m_deferOutputManagerConfig) {
+    const bool held = m_outputConfigurator->publicationHeld();
+    if (m_inputCapture != nullptr && !held) {
       m_inputCapture->updateOutputs();
     }
-    if (m_outputManager == nullptr || m_deferOutputManagerConfig) {
+    if (m_outputManager == nullptr || held) {
       return;
     }
     wlr_output_configuration_v1* cfg = wlr_output_configuration_v1_create();
@@ -1332,7 +1312,7 @@ namespace andromeda {
   }
 
   void Server::scheduleLidHoldReconcile() {
-    if (m_lidHoldReconcileIdle != nullptr) {
+    if (m_stopping || m_lidHoldReconcileIdle != nullptr) {
       return;
     }
     m_lidHoldReconcileIdle = wl_event_loop_add_idle(wl_display_get_event_loop(m_display), onLidHoldReconcileIdle, this);
@@ -1366,7 +1346,7 @@ namespace andromeda {
   void Server::reconcileLidHold() {
     // A queued apply starts from the state its predecessor commits, so the hold decides only when none is pending.
     // Every finished apply schedules the next pass.
-    if (m_outputApplyInFlight != nullptr || !m_queuedOutputConfigs.empty()) {
+    if (m_outputConfigurator->pending()) {
       return;
     }
     const bool lidClosed = lidClosedForHold();
@@ -1378,11 +1358,11 @@ namespace andromeda {
         continue;
       case LidHoldAction::Disable:
         kLog.info("output '{}': lid closed, taking the panel off the desktop", m_outputs[i]->wlr()->name);
-        (void)applyOutputManagerConfig(QueuedOutputEnable{m_outputs[i].get(), false, true}, false);
+        (void)m_outputConfigurator->submitPolicy(OutputRequest{OutputEnableRequest{m_outputs[i].get(), false, true}});
         return;
       case LidHoldAction::Enable:
         kLog.info("output '{}': lid hold released, putting the panel back", m_outputs[i]->wlr()->name);
-        (void)applyOutputManagerConfig(QueuedOutputEnable{m_outputs[i].get(), true, true}, false);
+        (void)m_outputConfigurator->submitPolicy(OutputRequest{OutputEnableRequest{m_outputs[i].get(), true, true}});
         return;
       }
     }
@@ -1536,6 +1516,413 @@ namespace andromeda {
     return 0;
   }
 
+  void Server::rememberOutputEnableOverride(const Output& output, bool enabled) {
+    m_outputEnableOverrides.remember(output.identity(), enabled);
+  }
+
+  bool Server::setOutputEnabled(Output& output, bool enabled) {
+    return output.desktopEnabled() == enabled
+        || m_outputConfigurator->submitPolicy(OutputRequest{OutputEnableRequest{&output, enabled}});
+  }
+
+  struct OutputPolicy final : OutputConfigurator::Policy {
+    explicit OutputPolicy(Server& server) : m_server(server) {}
+
+    [[nodiscard]] wlr_backend* backend() const override { return m_server.m_backend; }
+    [[nodiscard]] wlr_renderer* renderer() const override { return m_server.m_renderer; }
+    [[nodiscard]] wlr_output_layout* outputLayout() const override { return m_server.m_outputLayout; }
+    [[nodiscard]] Output* outputFromWlr(wlr_output* output) const override { return m_server.outputFromWlr(output); }
+    [[nodiscard]] bool sessionLocked() const override { return m_server.sessionLocked(); }
+
+    void noteRequest() override { m_server.noteConfiguredRequest(); }
+
+    [[nodiscard]] bool requestStale(const OutputRequest& request) override {
+      return std::visit(
+          Overloaded{
+              [this](const OutputEnableRequest& enable) {
+                if (!enable.lid) {
+                  return false;
+                }
+                const bool lidClosed = m_server.lidClosedForHold();
+                const std::vector<LidHoldOutput> holds = m_server.lidHoldOutputs();
+                const auto target =
+                    std::ranges::find(m_server.m_outputs, enable.output, &std::unique_ptr<Output>::get);
+                const LidHoldAction wanted = enable.enabled ? LidHoldAction::Enable : LidHoldAction::Disable;
+                const bool stale = target == m_server.m_outputs.end()
+                    || lidHoldAction(holds, static_cast<size_t>(target - m_server.m_outputs.begin()), lidClosed)
+                        != wanted;
+                if (stale) {
+                  m_server.scheduleLidHoldReconcile();
+                }
+                return stale;
+              },
+              [this](const OutputTurn& turn) {
+                const bool stale = nextTurnFor(m_server) != turn;
+                if (stale) {
+                  m_server.scheduleLidHoldReconcile();
+                }
+                return stale;
+              },
+              [this](const OutputLayoutRequest& layout) {
+                std::vector<std::string> names;
+                for (const auto& output : m_server.m_outputs) {
+                  names.push_back(savedOutputName(output->identity()));
+                }
+                std::ranges::sort(names);
+                return names != layout.names;
+              },
+          },
+          request
+      );
+    }
+
+    [[nodiscard]] wlr_output_configuration_v1* buildRequest(const OutputRequest& request) const override {
+      return std::visit(
+          Overloaded{
+              [this](const OutputLayoutRequest& layout) {
+                wlr_output_configuration_v1* built = wlr_output_configuration_v1_create();
+                for (const auto& output : m_server.m_outputs) {
+                  wlr_output_configuration_head_v1* head = wlr_output_configuration_head_v1_create(built, output->wlr());
+                  head->state.enabled = output->desktopEnabled() || output->mirrorSource() != nullptr;
+                  const wlr_box box = output->layoutBox();
+                  // A saved layout knows no turn: the panel goes back to it, and the next reconcile turns it again.
+                  head->state.x = box.x - output->turnShift()[0];
+                  head->state.y = box.y - output->turnShift()[1];
+                  head->state.transform = output->chosenTransform();
+                  const std::string name = savedOutputName(output->identity());
+                  if (const auto saved = std::ranges::find(layout.outputs, name, &SavedOutput::name);
+                      saved != layout.outputs.end()) {
+                    applySavedHead(head->state, *output->wlr(), *saved);
+                  }
+                }
+                return built;
+              },
+              [this](const OutputTurn& turn) { return turnConfig(m_server, turn); },
+              [this](const OutputEnableRequest& enable) {
+                wlr_output_configuration_v1* built = wlr_output_configuration_v1_create();
+                for (const auto& output : m_server.m_outputs) {
+                  wlr_output_configuration_head_v1* head = wlr_output_configuration_head_v1_create(built, output->wlr());
+                  // A mirror is reported enabled: an off head would end it.
+                  head->state.enabled = output.get() == enable.output
+                      ? enable.enabled
+                      : output->desktopEnabled() || output->mirrorSource() != nullptr;
+                  const wlr_box box = output->layoutBox();
+                  head->state.x = box.x;
+                  head->state.y = box.y;
+                }
+                return built;
+              },
+          },
+          request
+      );
+    }
+
+    [[nodiscard]] OutputHeadSnapshot snapshotHead(const Output& output) const override {
+      return {
+          .wasLidHeld = !output.desktopEnabled() && m_server.lidHoldsOff(output),
+          .live = liveSavedOutput(output, output.mirrorSource() != nullptr),
+      };
+    }
+
+    void applySucceeded(const OutputRequest* request, std::span<const AppliedOutputHead> requested) override {
+      const OutputApplyOrigin origin = originOf(request);
+      const std::vector<HeldOutputEnable>* heldEnables = nullptr;
+      const OutputTurn* turn = nullptr;
+      if (request != nullptr) {
+        const auto& policy = *request;
+        if (const auto* layout = std::get_if<OutputLayoutRequest>(&policy)) {
+          heldEnables = &layout->heldEnables;
+        }
+        turn = std::get_if<OutputTurn>(&policy);
+      }
+
+      // 1-3: record session choices, update mirrors, adopt logical enablement and held choices.
+      for (const AppliedOutputHead& entry : requested) {
+        // A panel the lid holds off keeps the choice it had: an off head for it is the hold, not the user.
+        const bool heldOff = !entry.head->state.enabled && entry.wasLidHeld;
+        const bool hardware = origin == OutputApplyOrigin::Lid || origin == OutputApplyOrigin::Turn;
+        if (!hardware && !heldOff) {
+          m_server.rememberOutputEnableOverride(*entry.output, entry.head->state.enabled);
+        }
+        // Mirrors are reported enabled: enabled keeps the mirror with its new mode, disabled ends it and powers off.
+        if (entry.output->mirrorSource() != nullptr) {
+          if (entry.head->state.enabled) {
+            entry.output->scheduleFullFrame();
+            continue;
+          }
+          entry.output->setMirrorSource(nullptr, /*applyState=*/false);
+          if (const std::string name = savedOutputName(entry.output->identity());
+              configOwnedOutput(config(), configRootOutputTables(), entry.output->identity()).sets("mirror")) {
+            kLog.info(
+                "output '{}': {} sets mirror; not saving it to displays.toml", name,
+                configRootPath().filename().string()
+            );
+          } else if (const auto file = includedDisplaysFile()) {
+            saveMirror(*file, name, std::nullopt, reloadAfterSave(*file));
+          }
+        }
+        entry.output->adoptOutputManagerEnabled(entry.head->state.enabled);
+      }
+      if (heldEnables != nullptr) {
+        for (const HeldOutputEnable& held : *heldEnables) {
+          const auto target = std::ranges::find_if(m_server.m_outputs, [&held](const auto& output) {
+            return savedOutputName(output->identity()) == held.name;
+          });
+          if (target != m_server.m_outputs.end()) {
+            m_server.rememberOutputEnableOverride(**target, held.enabled);
+          }
+        }
+      }
+
+      // 4: end running interactions.
+      m_server.cancelModifierTap();
+      m_server.m_cursor->cancelLayoutInteraction();
+      m_server.m_gestures->cancelForLayoutChange();
+      m_server.m_overview->forceClose();
+      for (const auto& output : m_server.m_outputs) {
+        if (WorkspaceGroup* group = output->workspaceGroup()) {
+          group->slideFinish();
+        }
+      }
+
+      // 5: adopt turn, then add destinations before removing sources.
+      adoptTurn(m_server, turn, origin == OutputApplyOrigin::Layout, requested);
+
+      for (const AppliedOutputHead& entry : requested) {
+        if (entry.head->state.enabled && entry.output->mirrorSource() == nullptr) {
+          entry.output->applyOutputManagerLayout(entry.head->state.x, entry.head->state.y);
+        }
+      }
+      for (const AppliedOutputHead& entry : requested) {
+        if (!entry.head->state.enabled) {
+          entry.output->applyOutputManagerLayout(entry.head->state.x, entry.head->state.y);
+        }
+      }
+
+      // 6: evacuate disabled outputs and schedule displaced view restore.
+      for (const AppliedOutputHead& entry : requested) {
+        if (!entry.wasDesktopEnabled || entry.head->state.enabled) {
+          continue;
+        }
+        Output* fallback = nullptr;
+        for (const auto& candidate : m_server.m_outputs) {
+          if (candidate.get() != entry.output && candidate->desktopEnabled() && candidate->wlr()->enabled) {
+            fallback = candidate.get();
+            break;
+          }
+        }
+        m_server.reassignOutputViews(entry.output, fallback);
+      }
+      m_server.scheduleDisplacedViewRestore();
+      m_server.markDirty(Dirty::Banner | Dirty::QuitConfirm);
+      if (m_server.sessionLocked()) {
+        m_server.updateLockBlank();
+      }
+      m_server.updateIdleInhibit();
+      m_server.updateColorPreferences();
+      m_server.refocus();
+      m_server.refreshSurfaceScales();
+
+      // 7: save displays.toml and remember the layout of the connected set for Client and Enable only.
+      const bool userApply = origin == OutputApplyOrigin::Client || origin == OutputApplyOrigin::Enable;
+      if (!userApply) {
+        return;
+      }
+      std::vector<SavedOutput> saved;
+      saved.reserve(requested.size());
+      for (const AppliedOutputHead& entry : requested) {
+        SavedOutput changed = changedOutputKeys(entry.live, requestedSavedOutput(entry));
+        std::vector<std::string> owned;
+        for (const std::string& key :
+             configOwnedOutput(config(), configRootOutputTables(), entry.output->identity()).keys) {
+          const SavedOutput before = changed;
+          dropSavedKey(changed, key);
+          if (before != changed) {
+            owned.push_back(key);
+          }
+        }
+        if (!owned.empty()) {
+          kLog.info(
+              "output '{}': {} sets {}; not saving {} to displays.toml", changed.name,
+              configRootPath().filename().string(), owned, owned.size() == 1 ? "it" : "them"
+          );
+        }
+        saved.push_back(std::move(changed));
+      }
+      if (const auto file = includedDisplaysFile()) {
+        saveOutputs(*file, saved, reloadAfterSave(*file));
+      } else {
+        kLog.warn(
+            "{} does not include displays.toml; output state is not saved", configRootPath().filename().string()
+        );
+      }
+      std::vector<const Output*> heldOff;
+      for (const AppliedOutputHead& entry : requested) {
+        if (!entry.head->state.enabled && entry.wasLidHeld) {
+          heldOff.push_back(entry.output);
+        }
+      }
+      if (auto layout = m_server.liveDisplayLayout(heldOff)) {
+        m_server.m_displayLayouts->remember(std::move(*layout));
+      }
+    }
+
+    void publish() override { m_server.updateOutputManagerConfig(); }
+
+    void afterApply(const OutputRequest* request, bool ok) override {
+      const OutputApplyOrigin origin = originOf(request);
+      // A failed lid or turn apply does not retry, or it would loop.
+      if (ok || (origin != OutputApplyOrigin::Lid && origin != OutputApplyOrigin::Turn)) {
+        m_server.scheduleLidHoldReconcile();
+      }
+    }
+
+    void applyConfig() override { m_server.applyOutputConfig(); }
+
+    void waitingConfigApplied() override {
+      if (m_server.m_desktopOutputManager != nullptr) {
+        m_server.m_desktopOutputManager->propertiesChanged();
+      }
+    }
+
+    // Reads a saved change back into the config. A config that waited for the save is applied either way.
+    [[nodiscard]] WriteDone reloadAfterSave(const std::filesystem::path& file) {
+      m_server.m_outputConfigurator->saveStarted();
+      return [server = &m_server, file](bool ok) {
+        server->m_outputConfigurator->saveEnded();
+        if (ok) {
+          server->handleConfigReload(reloadConfig());
+          server->scheduleDisplayLayoutRestore();
+        } else {
+          kLog.warn("failed to save output state to '{}'", file.string());
+        }
+        server->m_outputConfigurator->applyWaitingConfig();
+      };
+    }
+
+    void queueSettled() override {
+      if (Ipc* ipc = m_server.ipc()) {
+        ipc->notifyConfiguredWork();
+      }
+    }
+
+    static OutputApplyOrigin originOf(const OutputRequest* request) {
+      if (request == nullptr) {
+        return OutputApplyOrigin::Client;
+      }
+      const auto& policy = *request;
+      return std::visit(
+          Overloaded{
+              [](const OutputEnableRequest& enable) {
+                return enable.lid ? OutputApplyOrigin::Lid : OutputApplyOrigin::Enable;
+              },
+              [](const OutputLayoutRequest&) { return OutputApplyOrigin::Layout; },
+              [](const OutputTurn&) { return OutputApplyOrigin::Turn; },
+          },
+          policy
+      );
+    }
+
+    static std::optional<OutputTurn> nextTurnFor(const Server& server) {
+      if (!server.sessionActive()) {
+        return std::nullopt;
+      }
+      const Output* panel = server.turningPanel();
+      const std::optional<AutoRotateState> state = panel != nullptr ? server.autoRotateState(*panel) : std::nullopt;
+      for (const auto& output : server.m_outputs) {
+        // A dark output takes no transform: its wake runs this pass again. A display that can no longer turn goes back.
+        if (output->dpmsOff() || !output->desktopEnabled()) {
+          continue;
+        }
+        const PanelTurn wanted =
+            state && output.get() == panel ? panelTurn(*state) : PanelTurn{.kind = PanelTurn::Kind::Chosen};
+        if (wanted.kind == PanelTurn::Kind::Kept) {
+          continue;
+        }
+        const bool turned = wanted.kind == PanelTurn::Kind::Turned;
+        const auto transform = static_cast<wl_output_transform>(turned ? wanted.transform : output->chosenTransform());
+        if (output->turned() == turned && output->wlr()->transform == transform) {
+          continue;
+        }
+        return OutputTurn{.output = output.get(), .transform = turned ? std::optional(transform) : std::nullopt};
+      }
+      return std::nullopt;
+    }
+
+    static void adoptTurn(
+        Server& server, const OutputTurn* turn, bool saved, std::span<const AppliedOutputHead> requested
+    ) {
+      if (turn != nullptr) {
+        for (const AppliedOutputHead& entry : requested) {
+          const auto chosen = static_cast<wl_output_transform>(entry.live.transform.value_or(0));
+          if (entry.output == turn->output) {
+            entry.output->setTurn(turn->transform, chosen);
+          } else if (entry.live.position) {
+            entry.output->setTurnShift(
+                {entry.head->state.x - (*entry.live.position)[0], entry.head->state.y - (*entry.live.position)[1]}
+            );
+          }
+        }
+        return;
+      }
+      for (const AppliedOutputHead& entry : requested) {
+        if (saved) {
+          entry.output->setTurnShift({});
+        }
+        if (!entry.output->turned() || !entry.head->state.enabled) {
+          continue;
+        }
+        if (saved) {
+          entry.output->setTurn(std::nullopt, entry.head->state.transform);
+        } else if (entry.head->state.transform != entry.shownTransform) {
+          // Picked by hand while turned: it holds until the computer turns again.
+          entry.output->setTurn(std::nullopt, entry.head->state.transform);
+          const std::optional<AutoRotateState> state = server.autoRotateState(*entry.output);
+          server.m_turnDismissed = state ? std::optional(state->edge) : std::nullopt;
+          // The displays beside it stay where they are now.
+          for (const auto& output : server.m_outputs) {
+            output->setTurnShift({});
+          }
+        }
+      }
+    }
+
+    // Every head as it is now, the panel turned, and what its user placed right of or below it still next to it.
+    static wlr_output_configuration_v1* turnConfig(const Server& server, const OutputTurn& turn) {
+      const wl_output_transform chosen = turn.output->chosenTransform();
+      const auto size = [&turn](wl_output_transform transform) {
+        wlr_box box = turn.output->layoutBox();
+        if (((transform ^ turn.output->wlr()->transform) & WL_OUTPUT_TRANSFORM_90) != 0) {
+          std::swap(box.width, box.height);
+        }
+        return PanelSize{box.width, box.height};
+      };
+      const PanelSize before = size(chosen);
+      const PanelSize after = size(turn.transform.value_or(chosen));
+      const auto place = [](const Output& output) {
+        const wlr_box box = output.layoutBox();
+        return std::array{box.x - output.turnShift()[0], box.y - output.turnShift()[1]};
+      };
+      wlr_output_configuration_v1* built = wlr_output_configuration_v1_create();
+      for (const auto& output : server.m_outputs) {
+        wlr_output_configuration_head_v1* head = wlr_output_configuration_head_v1_create(built, output->wlr());
+        head->state.enabled = output->desktopEnabled() || output->mirrorSource() != nullptr;
+        std::array<int, 2> position = place(*output);
+        if (output.get() == turn.output) {
+          head->state.transform = turn.transform.value_or(chosen);
+        } else if (output->desktopEnabled()) {
+          const std::array<int, 2> shift = shiftBesideTurn(place(*turn.output), before, after, position);
+          position = {position[0] + shift[0], position[1] + shift[1]};
+        }
+        head->state.x = position[0];
+        head->state.y = position[1];
+      }
+      return built;
+    }
+
+    Server& m_server;
+  };
+
   // Runs at the end of a lid hold pass, so no apply is pending and the panel's own state is settled.
   void Server::reconcileAutoRotate() {
     Output* panel = turningPanel();
@@ -1559,853 +1946,18 @@ namespace andromeda {
       scheduleLidHoldReconcile();
       return;
     }
-    if (const std::optional<OutputTurn> turn = nextTurn()) {
+    if (const std::optional<OutputTurn> turn = OutputPolicy::nextTurnFor(*this)) {
       kLog.info(
           "output '{}': turning with the computer, transform {} to {}", turn->output->wlr()->name,
           static_cast<int>(turn->output->wlr()->transform),
           static_cast<int>(turn->transform.value_or(turn->output->chosenTransform()))
       );
-      (void)applyOutputManagerConfig(*turn, false);
+      (void)m_outputConfigurator->submitPolicy(OutputRequest{*turn});
     }
   }
 
-  std::optional<OutputTurn> Server::nextTurn() const {
-    if (!sessionActive()) {
-      return std::nullopt;
-    }
-    const Output* panel = turningPanel();
-    const std::optional<AutoRotateState> state = panel != nullptr ? autoRotateState(*panel) : std::nullopt;
-    for (const auto& output : m_outputs) {
-      // A dark output takes no transform: its wake runs this pass again. A display that can no longer turn goes back.
-      if (output->dpmsOff() || !output->desktopEnabled()) {
-        continue;
-      }
-      const PanelTurn wanted =
-          state && output.get() == panel ? panelTurn(*state) : PanelTurn{.kind = PanelTurn::Kind::Chosen};
-      if (wanted.kind == PanelTurn::Kind::Kept) {
-        continue;
-      }
-      const bool turned = wanted.kind == PanelTurn::Kind::Turned;
-      const auto transform = static_cast<wl_output_transform>(turned ? wanted.transform : output->chosenTransform());
-      if (output->turned() == turned && output->wlr()->transform == transform) {
-        continue;
-      }
-      return OutputTurn{.output = output.get(), .transform = turned ? std::optional(transform) : std::nullopt};
-    }
-    return std::nullopt;
-  }
-
-  void Server::adoptOutputTurn(const OutputManagerApply& apply) {
-    if (apply.turn) {
-      for (const OutputManagerApply::RequestedHead& entry : apply.requested) {
-        const auto chosen = static_cast<wl_output_transform>(entry.live.transform.value_or(0));
-        if (entry.output == apply.turn->output) {
-          entry.output->setTurn(apply.turn->transform, chosen);
-        } else if (entry.live.position) {
-          entry.output->setTurnShift(
-              {entry.head->state.x - (*entry.live.position)[0], entry.head->state.y - (*entry.live.position)[1]}
-          );
-        }
-      }
-      return;
-    }
-    const bool saved = apply.origin == OutputApplyOrigin::Layout;
-    for (const OutputManagerApply::RequestedHead& entry : apply.requested) {
-      if (saved) {
-        entry.output->setTurnShift({});
-      }
-      if (!entry.output->turned() || !entry.head->state.enabled) {
-        continue;
-      }
-      if (saved) {
-        entry.output->setTurn(std::nullopt, entry.head->state.transform);
-      } else if (entry.head->state.transform != entry.shownTransform) {
-        // Picked by hand while turned: it holds until the computer turns again.
-        entry.output->setTurn(std::nullopt, entry.head->state.transform);
-        const std::optional<AutoRotateState> state = autoRotateState(*entry.output);
-        m_turnDismissed = state ? std::optional(state->edge) : std::nullopt;
-        // The displays beside it stay where they are now.
-        for (const auto& output : m_outputs) {
-          output->setTurnShift({});
-        }
-      }
-    }
-  }
-
-  void Server::rememberOutputEnableOverride(const Output& output, bool enabled) {
-    m_outputEnableOverrides.remember(output.identity(), enabled);
-  }
-
-  void Server::rememberHeldOutputEnable(const HeldOutputEnable& held) {
-    const auto target = std::ranges::find_if(m_outputs, [&held](const auto& output) {
-      return savedOutputName(output->identity()) == held.name;
-    });
-    if (target != m_outputs.end()) {
-      rememberOutputEnableOverride(**target, held.enabled);
-    }
-  }
-
-  namespace {
-
-    void
-    stageOutputSnapshot(wlr_output_state& state, const OutputManagerApply::BackendSnapshot& snapshot, bool enabled) {
-      wlr_output_state_set_enabled(&state, enabled);
-      if (!enabled) {
-        return;
-      }
-      if (snapshot.mode != nullptr) {
-        wlr_output_state_set_mode(&state, snapshot.mode);
-      } else {
-        wlr_output_state_set_custom_mode(&state, snapshot.width, snapshot.height, snapshot.refresh);
-      }
-      wlr_output_state_set_scale(&state, snapshot.scale);
-      wlr_output_state_set_transform(&state, snapshot.transform);
-      if (snapshot.adaptiveSyncSupported) {
-        wlr_output_state_set_adaptive_sync_enabled(&state, snapshot.adaptiveSyncEnabled);
-      }
-    }
-
-  } // namespace
-
-  wlr_output_configuration_v1* Server::outputConfigFrom(const QueuedOutputConfig& config) const {
-    if (auto* const* ready = std::get_if<wlr_output_configuration_v1*>(&config)) {
-      return *ready;
-    }
-    if (const auto* layout = std::get_if<QueuedOutputLayout>(&config)) {
-      wlr_output_configuration_v1* built = wlr_output_configuration_v1_create();
-      for (const auto& output : m_outputs) {
-        wlr_output_configuration_head_v1* head = wlr_output_configuration_head_v1_create(built, output->wlr());
-        head->state.enabled = output->desktopEnabled() || output->mirrorSource() != nullptr;
-        const wlr_box box = output->layoutBox();
-        // A saved layout knows no turn: the panel goes back to it, and the next reconcile turns it again.
-        head->state.x = box.x - output->turnShift()[0];
-        head->state.y = box.y - output->turnShift()[1];
-        head->state.transform = output->chosenTransform();
-        const std::string name = savedOutputName(output->identity());
-        if (const auto saved = std::ranges::find(layout->outputs, name, &SavedOutput::name);
-            saved != layout->outputs.end()) {
-          applySavedHead(head->state, *output->wlr(), *saved);
-        }
-      }
-      return built;
-    }
-    if (const auto* turn = std::get_if<OutputTurn>(&config)) {
-      return turnConfig(*turn);
-    }
-    const auto& [target, enabled, lid] = std::get<QueuedOutputEnable>(config);
-    wlr_output_configuration_v1* built = wlr_output_configuration_v1_create();
-    for (const auto& output : m_outputs) {
-      wlr_output_configuration_head_v1* head = wlr_output_configuration_head_v1_create(built, output->wlr());
-      // A mirror is reported enabled: an off head would end it.
-      head->state.enabled =
-          output.get() == target ? enabled : output->desktopEnabled() || output->mirrorSource() != nullptr;
-      const wlr_box box = output->layoutBox();
-      head->state.x = box.x;
-      head->state.y = box.y;
-    }
-    return built;
-  }
-
-  // Every head as it is now, the panel turned, and what its user placed right of or below it still next to it.
-  wlr_output_configuration_v1* Server::turnConfig(const OutputTurn& turn) const {
-    const wl_output_transform chosen = turn.output->chosenTransform();
-    const auto size = [&turn](wl_output_transform transform) {
-      wlr_box box = turn.output->layoutBox();
-      if (((transform ^ turn.output->wlr()->transform) & WL_OUTPUT_TRANSFORM_90) != 0) {
-        std::swap(box.width, box.height);
-      }
-      return PanelSize{box.width, box.height};
-    };
-    const PanelSize before = size(chosen);
-    const PanelSize after = size(turn.transform.value_or(chosen));
-    const auto place = [](const Output& output) {
-      const wlr_box box = output.layoutBox();
-      return std::array{box.x - output.turnShift()[0], box.y - output.turnShift()[1]};
-    };
-    wlr_output_configuration_v1* built = wlr_output_configuration_v1_create();
-    for (const auto& output : m_outputs) {
-      wlr_output_configuration_head_v1* head = wlr_output_configuration_head_v1_create(built, output->wlr());
-      head->state.enabled = output->desktopEnabled() || output->mirrorSource() != nullptr;
-      std::array<int, 2> position = place(*output);
-      if (output.get() == turn.output) {
-        head->state.transform = turn.transform.value_or(chosen);
-      } else if (output->desktopEnabled()) {
-        const std::array<int, 2> shift = shiftBesideTurn(place(*turn.output), before, after, position);
-        position = {position[0] + shift[0], position[1] + shift[1]};
-      }
-      head->state.x = position[0];
-      head->state.y = position[1];
-    }
-    return built;
-  }
-
-  OutputApplyOrigin Server::originOf(const QueuedOutputConfig& config) {
-    if (const auto* enable = std::get_if<QueuedOutputEnable>(&config)) {
-      return enable->lid ? OutputApplyOrigin::Lid : OutputApplyOrigin::Enable;
-    }
-    if (std::holds_alternative<QueuedOutputLayout>(config)) {
-      return OutputApplyOrigin::Layout;
-    }
-    if (std::holds_alternative<OutputTurn>(config)) {
-      return OutputApplyOrigin::Turn;
-    }
-    return OutputApplyOrigin::Client;
-  }
-
-  std::vector<HeldOutputEnable> Server::heldEnablesOf(const QueuedOutputConfig& config) {
-    if (const auto* layout = std::get_if<QueuedOutputLayout>(&config)) {
-      return layout->heldEnables;
-    }
-    return {};
-  }
-
-  std::optional<OutputTurn> Server::turnOf(const QueuedOutputConfig& config) {
-    const auto* turn = std::get_if<OutputTurn>(&config);
-    return turn != nullptr ? std::optional(*turn) : std::nullopt;
-  }
-
-  bool Server::setOutputEnabled(Output& output, bool enabled) {
-    return output.desktopEnabled() == enabled || applyOutputManagerConfig(QueuedOutputEnable{&output, enabled}, false);
-  }
-
-  bool Server::applyOutputManagerConfig(QueuedOutputConfig config, bool testOnly) {
-    noteConfiguredRequest();
-    if (!testOnly && (m_outputApplyInFlight != nullptr || !m_queuedOutputConfigs.empty())) {
-      // One apply at a time: the next one starts from the state this one commits.
-      m_queuedOutputConfigs.push_back(config);
-      return true;
-    }
-    if (!testOnly && !fx_renderer_context_home(m_renderer)) {
-      // The draw needs the GL context: the apply starts once the render thread returns it.
-      m_queuedOutputConfigs.push_back(config);
-      fx_renderer_kick(m_renderer, onOutputManagerContextHome, this);
-      return true;
-    }
-    return runOutputManagerConfig(
-        outputConfigFrom(config), testOnly, originOf(config), heldEnablesOf(config), turnOf(config)
-    );
-  }
-
-  bool Server::runOutputManagerConfig(
-      wlr_output_configuration_v1* config, bool testOnly, OutputApplyOrigin origin,
-      std::vector<HeldOutputEnable> heldEnables, std::optional<OutputTurn> turn
-  ) {
-    size_t statesLen = 0;
-    wlr_backend_output_state* states = wlr_output_configuration_v1_build_state(config, &statesLen);
-    if (states == nullptr) {
-      wlr_output_configuration_v1_send_failed(config);
-      wlr_output_configuration_v1_destroy(config);
-      return false;
-    }
-
-    std::vector<OutputManagerApply::RequestedHead> requested;
-    wlr_output_configuration_head_v1* head = nullptr;
-    wl_list_for_each(head, &config->heads, link) {
-      if (Output* output = outputFromWlr(head->state.output)) {
-        requested.push_back({
-            .head = head,
-            .output = output,
-            .wasDesktopEnabled = output->desktopEnabled(),
-            .wasMirror = output->mirrorSource() != nullptr,
-            // Off by the hold now, not only wanted off: a panel a failed or pending lid pass left on is the user's.
-            .wasLidHeld = !output->desktopEnabled() && lidHoldsOff(*output),
-            .shownTransform = output->wlr()->transform,
-            .live = liveSavedOutput(*output, output->mirrorSource() != nullptr),
-        });
-      }
-    }
-
-    // Output management describes logical desktop membership, while DPMS is
-    // physical power. Keep an already sleeping logical output asleep. Its
-    // advertised backend properties remain available for complete client
-    // transactions, but reject changes that cannot be applied while asleep.
-    bool sleepingStateValid = true;
-    for (size_t i = 0; i < statesLen; ++i) {
-      Output* output = outputFromWlr(states[i].output);
-      if (output == nullptr || !output->desktopEnabled() || !output->dpmsOff() || !states[i].base.enabled) {
-        continue;
-      }
-      if (!outputStateMatchesCurrentBackend(states[i].base, *states[i].output)) {
-        kLog.warn("rejecting output-management property changes for DPMS-off output '{}'", states[i].output->name);
-        sleepingStateValid = false;
-        continue;
-      }
-      wlr_output_state_finish(&states[i].base);
-      wlr_output_state_init(&states[i].base);
-      wlr_output_state_set_enabled(&states[i].base, false);
-    }
-
-    auto apply = std::make_unique<OutputManagerApply>();
-    apply->config = config;
-    apply->testOnly = testOnly;
-    apply->origin = origin;
-    apply->heldEnables = std::move(heldEnables);
-    apply->turn = turn;
-    apply->states = states;
-    apply->statesLen = statesLen;
-    apply->requested = std::move(requested);
-    wlr_output_swapchain_manager& swapchainManager = apply->swapchainManager;
-    wlr_output_swapchain_manager_init(&swapchainManager, m_backend);
-    apply->ok = sleepingStateValid && wlr_output_swapchain_manager_prepare(&swapchainManager, states, statesLen);
-    if (apply->ok && !testOnly) {
-      using BackendSnapshot = OutputManagerApply::BackendSnapshot;
-      std::vector<BackendSnapshot>& snapshots = apply->snapshots;
-      std::vector<wlr_backend_output_state>& rollbackStates = apply->rollbackStates;
-      const auto stageSnapshot = stageOutputSnapshot;
-      snapshots.resize(statesLen);
-      rollbackStates.resize(statesLen);
-      for (size_t i = 0; i < statesLen; ++i) {
-        wlr_output* output = states[i].output;
-        BackendSnapshot& snapshot = snapshots[i];
-        snapshot = {
-            .output = output,
-            .enabled = output->enabled,
-            .mode = output->current_mode,
-            .width = output->width,
-            .height = output->height,
-            .refresh = output->refresh,
-            .scale = output->scale,
-            .transform = output->transform,
-            .adaptiveSyncSupported = output->adaptive_sync_supported,
-            .adaptiveSyncEnabled = output->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED,
-        };
-        wlr_backend_output_state& rollback = rollbackStates[i];
-        rollback.output = output;
-        wlr_output_state_init(&rollback.base);
-        stageSnapshot(rollback.base, snapshot, snapshot.enabled);
-      }
-
-      // The draw runs on the render thread; the commit follows from its kick, so main never waits for the GPU.
-      m_outputApplyInFlight = std::move(apply);
-      if (drawOutputApplyStep()) {
-        return true;
-      }
-      apply = std::move(m_outputApplyInFlight);
-      apply->ok = false;
-    }
-    completeOutputManagerApply(*apply);
-    return apply->ok;
-  }
-
-  bool Server::drawOutputApplyStep() {
-    OutputManagerApply& apply = *m_outputApplyInFlight;
-    if (!fx_renderer_context_home(m_renderer)) {
-      apply.phase = OutputManagerApply::Phase::WaitingContext;
-      fx_renderer_kick(m_renderer, onOutputApplyKick, this);
-      return true;
-    }
-    wlr_output_swapchain_manager* manager = &apply.stepManager;
-    wlr_backend_output_state* pending = &apply.restore;
-    size_t pendingLen = 1;
-    if (apply.step == OutputManagerApply::Step::Apply) {
-      manager = &apply.swapchainManager;
-      pending = apply.states;
-      pendingLen = apply.statesLen;
-    } else if (apply.step == OutputManagerApply::Step::RestoreGroup) {
-      pending = apply.rollbackStates.data();
-      pendingLen = apply.rollbackStates.size();
-    }
-    fx_renderer_defer_submits(m_renderer, true);
-    const bool built = buildOutputManagerSceneStates(apply.configuredFrameMasks, *manager, pending, pendingLen);
-    fx_renderer_defer_submits(m_renderer, false);
-    if (!built) {
-      return false;
-    }
-    apply.phase = OutputManagerApply::Phase::Drawing;
-    fx_renderer_kick(m_renderer, onOutputApplyKick, this);
-    return true;
-  }
-
-  void Server::onOutputApplyKick(void* data, bool drawn) {
-    auto* self = static_cast<Server*>(data);
-    if (self->m_outputApplyInFlight->phase == OutputManagerApply::Phase::WaitingContext) {
-      if (!self->drawOutputApplyStep()) {
-        self->outputApplyStepDone(false);
-      }
-      return;
-    }
-    // A failed submit leaves the buffers unfinished: the step commits nothing.
-    self->outputApplyStepDone(drawn);
-  }
-
-  namespace {
-    void endStepDraw(OutputManagerApply& apply) {
-      if (apply.stepManagerLive) {
-        wlr_output_swapchain_manager_finish(&apply.stepManager);
-        apply.stepManagerLive = false;
-      }
-      if (apply.restoreLive) {
-        wlr_output_state_finish(&apply.restore.base);
-        apply.restoreLive = false;
-      }
-    }
-
-    // A dormant output's restore enables it to put its mode back; it goes off again at once.
-    bool disableDormant(const OutputManagerApply::BackendSnapshot& snapshot) {
-      if (!snapshot.output->enabled) {
-        return true;
-      }
-      wlr_output_state disabled{};
-      wlr_output_state_init(&disabled);
-      wlr_output_state_set_enabled(&disabled, false);
-      const bool committed = wlr_output_commit_state(snapshot.output, &disabled);
-      wlr_output_state_finish(&disabled);
-      return committed;
-    }
-  } // namespace
-
-  void Server::outputApplyStepDone(bool drawn) {
-    using Step = OutputManagerApply::Step;
-    OutputManagerApply& apply = *m_outputApplyInFlight;
-    bool committed = false;
-    switch (apply.step) {
-    case Step::Apply:
-      if (drawn) {
-        // Commits can synchronously emit layout changes for mode, scale, and
-        // transform updates. Suppress those partial configurations until the
-        // logical layout transaction is complete.
-        m_deferOutputManagerConfig = true;
-        apply.commitAttempted = true;
-        committed = commitOutputManagerSceneStates(apply.states, apply.statesLen);
-        if (committed) {
-          wlr_output_swapchain_manager_apply(&apply.swapchainManager);
-        }
-      }
-      apply.ok = committed;
-      if (committed || !apply.commitAttempted) {
-        finishOutputApply();
-        return;
-      }
-      wlr_output_swapchain_manager_finish(&apply.swapchainManager);
-      apply.swapchainManagerFinished = true;
-      for (size_t i = 0; i < apply.statesLen; ++i) {
-        wlr_output_state_finish(&apply.states[i].base);
-        wlr_output_state_init(&apply.states[i].base);
-      }
-      apply.step = Step::RestoreGroup;
-      wlr_output_swapchain_manager_init(&apply.stepManager, m_backend);
-      apply.stepManagerLive = true;
-      if (wlr_output_swapchain_manager_prepare(
-              &apply.stepManager, apply.rollbackStates.data(), apply.rollbackStates.size()
-          )
-          && drawOutputApplyStep()) {
-        return;
-      }
-      outputApplyStepDone(false);
-      return;
-    case Step::RestoreGroup:
-      apply.restoredAsGroup =
-          drawn && commitOutputManagerSceneStates(apply.rollbackStates.data(), apply.rollbackStates.size());
-      if (apply.restoredAsGroup) {
-        wlr_output_swapchain_manager_apply(&apply.stepManager);
-      }
-      endStepDraw(apply);
-      // Release any buffers built from the grouped rollback swapchains before a one-output recovery.
-      for (wlr_backend_output_state& rollback : apply.rollbackStates) {
-        wlr_output_state_finish(&rollback.base);
-      }
-      apply.rollbackStates.clear();
-      apply.step = Step::RestoreDormant;
-      apply.restoreIndex = 0;
-      continueOutputRestore();
-      return;
-    case Step::RestoreDormant:
-    case Step::RestoreEnabled: {
-      committed = drawn && commitOutputManagerSceneStates(&apply.restore, 1);
-      if (committed) {
-        wlr_output_swapchain_manager_apply(&apply.stepManager);
-      }
-      endStepDraw(apply);
-      if (apply.step == Step::RestoreDormant) {
-        committed = disableDormant(apply.snapshots[apply.restoreIndex]) && committed;
-      }
-      apply.restoredIndividually = apply.restoredIndividually && committed;
-      ++apply.restoreIndex;
-      continueOutputRestore();
-      return;
-    }
-    }
-  }
-
-  void Server::continueOutputRestore() {
-    using Step = OutputManagerApply::Step;
-    OutputManagerApply& apply = *m_outputApplyInFlight;
-    while (true) {
-      if (apply.restoreIndex >= apply.snapshots.size()) {
-        if (apply.step == Step::RestoreDormant && !apply.restoredAsGroup) {
-          apply.step = Step::RestoreEnabled;
-          apply.restoreIndex = 0;
-          continue;
-        }
-        finishOutputApply();
-        return;
-      }
-      const OutputManagerApply::BackendSnapshot& snapshot = apply.snapshots[apply.restoreIndex];
-      const bool dormant = apply.step == Step::RestoreDormant;
-      if (snapshot.enabled == dormant) {
-        ++apply.restoreIndex;
-        continue;
-      }
-      if (dormant) {
-        // A successful child-backend commit can change the remembered mode of an output that was off before the
-        // transaction: restore each such head alone, avoiding resource pressure from enabling several at once.
-        wlr_output_state expected{};
-        wlr_output_state_init(&expected);
-        stageOutputSnapshot(expected, snapshot, true);
-        const bool unchanged = (snapshot.mode == nullptr && (snapshot.width <= 0 || snapshot.height <= 0))
-            || outputStateMatchesCurrentBackend(expected, *snapshot.output);
-        wlr_output_state_finish(&expected);
-        if (unchanged) {
-          apply.restoredIndividually = disableDormant(snapshot) && apply.restoredIndividually;
-          ++apply.restoreIndex;
-          continue;
-        }
-      }
-      apply.restore = {};
-      apply.restore.output = snapshot.output;
-      wlr_output_state_init(&apply.restore.base);
-      apply.restoreLive = true;
-      stageOutputSnapshot(apply.restore.base, snapshot, true);
-      wlr_output_swapchain_manager_init(&apply.stepManager, m_backend);
-      apply.stepManagerLive = true;
-      if (wlr_output_swapchain_manager_prepare(&apply.stepManager, &apply.restore, 1) && drawOutputApplyStep()) {
-        return;
-      }
-      endStepDraw(apply);
-      if (dormant) {
-        (void)disableDormant(snapshot);
-      }
-      apply.restoredIndividually = false;
-      ++apply.restoreIndex;
-    }
-  }
-
-  void Server::finishOutputApply() {
-    const std::unique_ptr<OutputManagerApply> apply = std::move(m_outputApplyInFlight);
-    if (apply->commitAttempted && !apply->ok) {
-      if (!apply->restoredIndividually) {
-        kLog.error("failed to restore all outputs after a partial output-management commit");
-      } else if (!apply->restoredAsGroup) {
-        kLog.warn("restored a partial output-management commit one output at a time");
-      }
-    }
-    completeOutputManagerApply(*apply);
-    startQueuedOutputConfig();
-  }
-
-  void Server::onOutputManagerContextHome(void* data, bool /*ok*/) {
-    static_cast<Server*>(data)->startQueuedOutputConfig();
-  }
-
-  // Runs the queue head directly: applyOutputManagerConfig would queue it again behind the others.
-  void Server::startQueuedOutputConfig() {
-    // A layout queued for a set that has changed since: that change queued the layout of the new set.
-    // A lid hold or turn queued while the GL context was away, when the state has moved since: the reconcile decides
-    // again.
-    const bool lidClosed = lidClosedForHold();
-    const std::vector<LidHoldOutput> holds = lidHoldOutputs();
-    bool staleLidHold = false;
-    std::erase_if(m_queuedOutputConfigs, [&](const QueuedOutputConfig& entry) {
-      if (const auto* enable = std::get_if<QueuedOutputEnable>(&entry); enable != nullptr && enable->lid) {
-        const auto target = std::ranges::find(m_outputs, enable->output, &std::unique_ptr<Output>::get);
-        const LidHoldAction wanted = enable->enabled ? LidHoldAction::Enable : LidHoldAction::Disable;
-        const bool stale = target == m_outputs.end()
-            || lidHoldAction(holds, static_cast<size_t>(target - m_outputs.begin()), lidClosed) != wanted;
-        staleLidHold = staleLidHold || stale;
-        return stale;
-      }
-      if (const auto* turn = std::get_if<OutputTurn>(&entry)) {
-        const bool stale = nextTurn() != *turn;
-        staleLidHold = staleLidHold || stale;
-        return stale;
-      }
-      const auto* layout = std::get_if<QueuedOutputLayout>(&entry);
-      if (layout == nullptr) {
-        return false;
-      }
-      std::vector<std::string> names;
-      for (const auto& output : m_outputs) {
-        names.push_back(savedOutputName(output->identity()));
-      }
-      std::ranges::sort(names);
-      return names != layout->names;
-    });
-    if (staleLidHold) {
-      scheduleLidHoldReconcile();
-    }
-    if (!m_queuedOutputConfigs.empty() && m_outputApplyInFlight == nullptr) {
-      if (!fx_renderer_context_home(m_renderer)) {
-        fx_renderer_kick(m_renderer, onOutputManagerContextHome, this);
-        return;
-      }
-      const QueuedOutputConfig next = m_queuedOutputConfigs.front();
-      m_queuedOutputConfigs.pop_front();
-      (void)runOutputManagerConfig(outputConfigFrom(next), false, originOf(next), heldEnablesOf(next), turnOf(next));
-    }
-    if (Ipc* ipc = this->ipc()) {
-      ipc->notifyConfiguredWork();
-    }
-  }
-
-  void Server::abortOutputManagerApply() {
-    fx_renderer_cancel_kick(m_renderer, onOutputManagerContextHome, this);
-    if (m_outputApplyInFlight != nullptr) {
-      fx_renderer_cancel_kick(m_renderer, onOutputApplyKick, this);
-      const std::unique_ptr<OutputManagerApply> apply = std::move(m_outputApplyInFlight);
-      endStepDraw(*apply);
-      if (apply->commitAttempted) {
-        // Nothing restores the rest: the outputs keep whatever the commit or restore step reached.
-        kLog.warn("an output change cut short an output-management apply; outputs may hold a partial configuration");
-      }
-      apply->ok = false;
-      completeOutputManagerApply(*apply);
-    }
-    // Queued configurations name heads of the configuration that changed: their clients retry.
-    for (const QueuedOutputConfig& entry : m_queuedOutputConfigs) {
-      if (auto* const* queued = std::get_if<wlr_output_configuration_v1*>(&entry)) {
-        wlr_output_configuration_v1_send_failed(*queued);
-        wlr_output_configuration_v1_destroy(*queued);
-      }
-    }
-    m_queuedOutputConfigs.clear();
-  }
-
-  void Server::completeOutputManagerApply(OutputManagerApply& apply) {
-    using RequestedHead = OutputManagerApply::RequestedHead;
-    wlr_output_configuration_v1* config = apply.config;
-    const bool testOnly = apply.testOnly;
-    wlr_backend_output_state* states = apply.states;
-    const size_t statesLen = apply.statesLen;
-    const std::vector<RequestedHead>& requested = apply.requested;
-    wlr_output_swapchain_manager& swapchainManager = apply.swapchainManager;
-    const bool swapchainManagerFinished = apply.swapchainManagerFinished;
-    std::vector<wlr_backend_output_state>& rollbackStates = apply.rollbackStates;
-    const bool ok = apply.ok;
-    const bool commitAttempted = apply.commitAttempted;
-    if (ok && !testOnly) {
-      // Make logical enablement authoritative before any callback can refresh
-      // configured output policy and accidentally revive a disabled head.
-      for (const RequestedHead& entry : requested) {
-        // A panel the lid holds off keeps the choice it had: an off head for it is the hold, not the user.
-        const bool heldOff = !entry.head->state.enabled && entry.wasLidHeld;
-        const bool hardware = apply.origin == OutputApplyOrigin::Lid || apply.origin == OutputApplyOrigin::Turn;
-        if (!hardware && !heldOff) {
-          rememberOutputEnableOverride(*entry.output, entry.head->state.enabled);
-        }
-        // Mirrors are reported enabled: enabled keeps the mirror with its new mode, disabled ends it and powers off.
-        if (entry.output->mirrorSource() != nullptr) {
-          if (entry.head->state.enabled) {
-            // The commit above drew the mirror's own off-layout scene: redraw the source's frame into it.
-            entry.output->scheduleFullFrame();
-            continue;
-          }
-          entry.output->setMirrorSource(nullptr, /*applyState=*/false);
-          if (const std::string name = savedOutputName(entry.output->identity());
-              configOwnedOutput(andromeda::config(), configRootOutputTables(), entry.output->identity())
-                  .sets("mirror")) {
-            kLog.info(
-                "output '{}': {} sets mirror; not saving it to displays.toml", name,
-                configRootPath().filename().string()
-            );
-          } else if (const auto file = includedDisplaysFile()) {
-            saveMirror(*file, name, std::nullopt);
-          }
-        }
-        entry.output->adoptOutputManagerEnabled(entry.head->state.enabled);
-      }
-      for (const HeldOutputEnable& held : apply.heldEnables) {
-        rememberHeldOutputEnable(held);
-      }
-
-      cancelModifierTap();
-      m_cursor->cancelLayoutInteraction();
-      m_gestures->cancelForLayoutChange();
-      m_overview->forceClose();
-      for (const auto& output : m_outputs) {
-        if (WorkspaceGroup* group = output->workspaceGroup()) {
-          group->slideFinish();
-        }
-      }
-
-      adoptOutputTurn(apply);
-
-      // Layout mutations emit synchronously. Add every destination before
-      // removing sources, then publish only the finished transaction.
-      for (const RequestedHead& entry : requested) {
-        if (entry.head->state.enabled && entry.output->mirrorSource() == nullptr) {
-          entry.output->applyOutputManagerLayout(entry.head->state.x, entry.head->state.y);
-        }
-      }
-      for (const RequestedHead& entry : requested) {
-        if (!entry.head->state.enabled) {
-          entry.output->applyOutputManagerLayout(entry.head->state.x, entry.head->state.y);
-        }
-      }
-
-      for (const RequestedHead& entry : requested) {
-        if (!entry.wasDesktopEnabled || entry.head->state.enabled) {
-          continue;
-        }
-        Output* fallback = nullptr;
-        for (const auto& candidate : m_outputs) {
-          if (candidate.get() != entry.output && candidate->desktopEnabled() && candidate->wlr()->enabled) {
-            fallback = candidate.get();
-            break;
-          }
-        }
-        reassignOutputViews(entry.output, fallback);
-      }
-      scheduleDisplacedViewRestore();
-      markDirty(Dirty::Banner | Dirty::QuitConfirm);
-      if (sessionLocked()) {
-        updateLockBlank();
-      }
-      updateIdleInhibit();
-      updateColorPreferences();
-      refocus();
-      refreshSurfaceScales();
-      // A restored layout, the lid hold and a turn save nothing: displays.toml keeps what the user last applied.
-      const bool userApply = apply.origin == OutputApplyOrigin::Client || apply.origin == OutputApplyOrigin::Enable;
-      if (userApply) {
-        std::vector<SavedOutput> saved;
-        saved.reserve(requested.size());
-        for (const RequestedHead& entry : requested) {
-          SavedOutput changed = changedOutputKeys(entry.live, requestedSavedOutput(entry));
-          std::vector<std::string> owned;
-          for (const std::string& key :
-               configOwnedOutput(andromeda::config(), configRootOutputTables(), entry.output->identity()).keys) {
-            const SavedOutput before = changed;
-            dropSavedKey(changed, key);
-            if (before != changed) {
-              owned.push_back(key);
-            }
-          }
-          if (!owned.empty()) {
-            kLog.info(
-                "output '{}': {} sets {}; not saving {} to displays.toml", changed.name,
-                configRootPath().filename().string(), owned, owned.size() == 1 ? "it" : "them"
-            );
-          }
-          saved.push_back(std::move(changed));
-        }
-        if (const auto file = includedDisplaysFile()) {
-          saveOutputs(*file, saved, [this, path = *file](bool ok) {
-            if (!ok) {
-              kLog.warn("failed to save output state to '{}'", path.string());
-              return;
-            }
-            // The reload puts the saved state on every display. When a display came or went since the apply, the set
-            // that is connected now has a layout of its own.
-            handleConfigReload(reloadConfig());
-            scheduleDisplayLayoutRestore();
-          });
-        } else {
-          kLog.warn(
-              "{} does not include displays.toml; output state is not saved", configRootPath().filename().string()
-          );
-        }
-      }
-      if (userApply) {
-        // The apply may end the hold it started under (it turned the last other display off): the panel it left off is
-        // still the hold's, not the user's.
-        std::vector<const Output*> heldOff;
-        for (const RequestedHead& entry : requested) {
-          if (!entry.head->state.enabled && entry.wasLidHeld) {
-            heldOff.push_back(entry.output);
-          }
-        }
-        if (auto layout = liveDisplayLayout(heldOff)) {
-          m_displayLayouts->remember(std::move(*layout));
-        }
-      }
-    }
-    if (commitAttempted) {
-      m_deferOutputManagerConfig = false;
-    }
-
-    if (!swapchainManagerFinished) {
-      wlr_output_swapchain_manager_finish(&swapchainManager);
-    }
-    for (size_t i = 0; i < statesLen; ++i) {
-      wlr_output_state_finish(&states[i].base);
-    }
-    for (wlr_backend_output_state& rollback : rollbackStates) {
-      wlr_output_state_finish(&rollback.base);
-    }
-    free(states);
-    if (ok) {
-      wlr_output_configuration_v1_send_succeeded(config);
-    } else {
-      wlr_output_configuration_v1_send_failed(config);
-    }
-    wlr_output_configuration_v1_destroy(config);
-
-    if (commitAttempted) {
-      updateOutputManagerConfig();
-    }
-    // A pass skipped while this apply was pending runs now. A failed lid or turn apply does not retry, or it would
-    // loop.
-    if (!testOnly && (ok || (apply.origin != OutputApplyOrigin::Lid && apply.origin != OutputApplyOrigin::Turn))) {
-      scheduleLidHoldReconcile();
-    }
-  }
-
-  bool Server::buildOutputManagerSceneStates(
-      OutputManagerApply::FrameMasks& masks, wlr_output_swapchain_manager& manager, wlr_backend_output_state* pending,
-      size_t pendingLen
-  ) {
-    masks.clear();
-    for (size_t i = 0; i < pendingLen; ++i) {
-      Output* output = outputFromWlr(pending[i].output);
-      if (output == nullptr) {
-        return false;
-      }
-      const bool enabled = (pending[i].base.committed & WLR_OUTPUT_STATE_ENABLED) != 0 ? pending[i].base.enabled
-                                                                                       : pending[i].output->enabled;
-      const bool unbound = wlr_output_layout_get(m_outputLayout, pending[i].output) == nullptr;
-      if (enabled && (sessionLocked() || unbound)) {
-        wlr_scene_rect* mask = output->createConfiguredFrameMask(pending[i].base);
-        if (mask == nullptr) {
-          return false;
-        }
-        masks.emplace_back(mask);
-      }
-      // This frame is built without the reveal pair, so resume native slide first.
-      if (WorkspaceGroup* group = output->workspaceGroup()) {
-        group->abandonReveal();
-      }
-      wlr_scene_output_state_options options{};
-      options.swapchain = wlr_output_swapchain_manager_get_swapchain(&manager, pending[i].output);
-      const bool hdr = (pending[i].base.committed & WLR_OUTPUT_STATE_IMAGE_DESCRIPTION) != 0
-          ? pending[i].base.image_description != nullptr
-          : output->hdrActive();
-      options.color_transform = output->displayTransform(hdr);
-      options.capture_sdr = options.color_transform != nullptr;
-      if (!wlr_scene_output_build_state(output->sceneOutput(), &pending[i].base, &options)) {
-        kLog.error("failed to build output-management scene state for '{}'", pending[i].output->name);
-        return false;
-      }
-    }
-    return true;
-  }
-
-  bool Server::commitOutputManagerSceneStates(wlr_backend_output_state* pending, size_t pendingLen) {
-#ifdef ANDROMEDA_TEST_IPC
-    if (m_failNextOutputCommitStallMs > 0) {
-      (void)fx_renderer_inject_submit_stall(m_renderer, m_failNextOutputCommitStallMs);
-      m_failNextOutputCommitStallMs = 0;
-      return false;
-    }
-#endif
-    std::vector<std::unique_ptr<Output::SceneCommit>> observations;
-    observations.reserve(pendingLen);
-    for (size_t i = 0; i < pendingLen; ++i) {
-      if (Output* output = outputFromWlr(pending[i].output)) {
-        observations.push_back(std::make_unique<Output::SceneCommit>(*output, pending[i].base, true));
-      }
-    }
-    // Each output's successful commit event is authoritative even if a later child backend fails the group.
-    return wlr_backend_commit(m_backend, pending, pendingLen);
+  std::unique_ptr<OutputConfigurator> server_events::createOutputConfigurator(Server& server) {
+    return std::make_unique<OutputConfigurator>(std::make_unique<OutputPolicy>(server));
   }
 
 } // namespace andromeda

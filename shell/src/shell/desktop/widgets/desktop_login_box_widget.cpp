@@ -2,7 +2,7 @@
 
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
-#include "shell/lockscreen/lockscreen_login_box.h"
+#include "widgets/lockscreen_login_box.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"

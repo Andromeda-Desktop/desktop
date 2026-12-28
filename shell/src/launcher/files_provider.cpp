@@ -4,19 +4,18 @@
 #include "core/blocking_pool.h"
 #include "core/freedesktop_thumbnails.h"
 #include "core/log.h"
+#include "dbus/preview/quick_look_client.h"
 #include "dbus/session_bus.h"
 #include "i18n/i18n.h"
 #include "launcher/typed_path.h"
-#include "dbus/preview/quick_look_client.h"
 #include "net/uri.h"
 #include "net/url_open.h"
-#include "shell/panel/panel_manager.h"
 #include "system/default_apps.h"
 #include "system/launch_context.h"
 #include "system/open_terminal_here.h"
+#include "system/recent_files.h"
 #include "util/string_utils.h"
 
-#include <mutex>
 #include <gio/gdesktopappinfo.h>
 #include <gio/gio.h>
 #include <glib.h>
@@ -38,6 +37,8 @@ namespace {
   constexpr Logger kLog("files");
   // docs/search.md debounce for async providers: longer than key repeat (25/s = 40 ms), short enough to feel instant.
   constexpr auto kTypingDebounce = std::chrono::milliseconds(60);
+  // How long the index daemon stays ready after a query (kKeepMs in indexer/src/main.cpp).
+  constexpr auto kIndexReady = std::chrono::seconds(30);
 
   bool isImage(std::string_view path) {
     constexpr std::array<std::string_view, 9> kImages = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".svg", ".jxl", ".avif"};
@@ -165,54 +166,10 @@ namespace {
     g_object_unref(app);
   }
 
-  // The shared GTK/Qt recent-files list (Files > Recents), local paths, newest use first.
-  std::vector<FilesProvider::RecentEntry> readRecentPaths(const std::string& file) {
-    std::vector<FilesProvider::RecentEntry> byUse;
-    GBookmarkFile* bookmarks = g_bookmark_file_new();
-    if (g_bookmark_file_load_from_file(bookmarks, file.c_str(), nullptr)) {
-      gsize count = 0;
-      gchar** uris = g_bookmark_file_get_uris(bookmarks, &count);
-      for (gsize i = 0; i < count; ++i) {
-        // GTK moves only the change time when a file is opened again.
-        gint64 used = 0;
-        for (GDateTime* when : {g_bookmark_file_get_visited_date_time(bookmarks, uris[i], nullptr),
-                                g_bookmark_file_get_modified_date_time(bookmarks, uris[i], nullptr)}) {
-          used = std::max(used, when != nullptr ? g_date_time_to_unix(when) : 0);
-        }
-        if (auto path = uri::pathFromFileUri(uris[i])) {
-          byUse.emplace_back(used, std::move(*path));
-        }
-      }
-      g_strfreev(uris);
-      std::ranges::stable_sort(byUse, std::greater<>{}, &std::pair<gint64, std::string>::first);
-    }
-    g_bookmark_file_free(bookmarks);
-    return byUse;
-  }
-
 } // namespace
 
-std::shared_ptr<const std::vector<FilesProvider::RecentEntry>> FilesProvider::recentEntries() {
-  namespace fs = std::filesystem;
-  static std::mutex mutex;
-  static fs::path cachedPath;
-  static fs::file_time_type modified;
-  static std::shared_ptr<const std::vector<RecentEntry>> rows;
-  const auto path = fs::path(g_get_user_data_dir()) / "recently-used.xbel";
-  const std::lock_guard lock(mutex);
-  std::error_code ec;
-  const auto current = fs::last_write_time(path, ec);
-  if (ec) return std::make_shared<const std::vector<RecentEntry>>();
-  if (!rows || current != modified || cachedPath != path) {
-    rows = std::make_shared<const std::vector<RecentEntry>>(readRecentPaths(path.string()));
-    cachedPath = path;
-    modified = current;
-  }
-  return rows;
-}
-
-FilesProvider::FilesProvider(ClipboardService* clipboard, SessionBus* bus)
-    : m_clipboard(clipboard), m_bus(bus), m_fileManager(bus) {}
+FilesProvider::FilesProvider(ClipboardService* clipboard, SessionBus* bus, ActivationTokenRequest activationToken)
+    : m_clipboard(clipboard), m_bus(bus), m_activationToken(std::move(activationToken)), m_fileManager(bus) {}
 
 FilesProvider::~FilesProvider() { disconnect(); }
 
@@ -280,6 +237,7 @@ void FilesProvider::reset() {
   m_textMatches.clear();
   m_passages.clear();
   m_passageWanted.reset();
+  m_indexLoaded = false;
 }
 
 std::optional<LauncherResult> FilesProvider::resultById(const std::string& id) const {
@@ -334,6 +292,9 @@ std::vector<LauncherResult> FilesProvider::request(std::string_view text, bool s
     m_results.clear();
     m_loading = false;
     m_debounce.stop();
+    if (!needle.empty()) {
+      prepare();
+    }
     return {};
   }
   if (m_answered == key.first && m_answeredScope == key.second) {
@@ -365,7 +326,7 @@ void FilesProvider::loadRecentFiles() const {
       [] {
         Recent recent;
         std::error_code ec;
-        const auto entries = recentEntries();
+        const auto entries = recent_files::entries();
         for (const auto& [when, path] : *entries) {
           if (recent.size() >= static_cast<std::size_t>(kScopedLimit)) {
             break;
@@ -479,7 +440,20 @@ void FilesProvider::send(const Request& request, int limit, const std::string& k
     }
     return;
   }
-  m_pending.push_back(request);
+  m_queriedAt = std::chrono::steady_clock::now();
+  m_pending.emplace_back(request);
+}
+
+void FilesProvider::prepare() const {
+  if (m_indexLoaded || (m_queriedAt.has_value() && std::chrono::steady_clock::now() - *m_queriedAt < kIndexReady)) {
+    return;
+  }
+  m_indexLoaded = true;
+  if (!m_client.load()) {
+    disconnect();
+    return;
+  }
+  m_pending.emplace_back(std::nullopt);
 }
 
 void FilesProvider::doAddPollFds(std::vector<pollfd>& fds) {
@@ -523,10 +497,10 @@ void FilesProvider::dispatch(const std::vector<pollfd>& fds, std::size_t startId
     if (m_pending.empty()) {
       return;
     }
-    const Request request = std::move(m_pending.front());
+    const std::optional<Request> request = std::move(m_pending.front());
     m_pending.pop_front();
-    if (request == m_requested) {
-      onAnswer(request, rows);
+    if (request.has_value() && request == m_requested) {
+      onAnswer(*request, rows);
     }
   });
   if (!open) {
@@ -596,7 +570,7 @@ void FilesProvider::onAnswer(const Request& request, const std::vector<std::stri
 }
 
 bool FilesProvider::activate(const LauncherResult& result) {
-  PanelManager::instance().requestActivationToken("launcher", [id = result.id, repo = result.presentation == kRepoPresentation](const std::string& token) {
+  m_activationToken([id = result.id, repo = result.presentation == kRepoPresentation](const std::string& token) {
     // Without a terminal a repo opens as the folder it is.
     if (repo && openTerminalIn(id, token)) {
       return;
@@ -609,7 +583,7 @@ bool FilesProvider::activate(const LauncherResult& result) {
 }
 
 void FilesProvider::reveal(const LauncherResult& result) const {
-  PanelManager::instance().requestActivationToken("launcher", [this, id = result.id, alive = std::weak_ptr<char>(m_alive)](const std::string& token) {
+  m_activationToken([this, id = result.id, alive = std::weak_ptr<char>(m_alive)](const std::string& token) {
     if (!alive.expired()) {
       m_fileManager.showItem(id, token);
     }
@@ -698,21 +672,17 @@ LauncherActionOutcome FilesProvider::runAction(const LauncherResult& result, std
   if (actionId == "terminal") {
     // A folder opens itself, a file the folder it is in.
     const std::filesystem::path path(result.id);
-    PanelManager::instance().requestActivationToken(
-        "launcher", [dir = isFolder(result) ? path : path.parent_path()](const std::string& token) {
-          if (!openTerminalIn(dir, token)) {
-            kLog.warn("no terminal opened in {}", dir.string());
-          }
-        }
-    );
+    m_activationToken([dir = isFolder(result) ? path : path.parent_path()](const std::string& token) {
+      if (!openTerminalIn(dir, token)) {
+        kLog.warn("no terminal opened in {}", dir.string());
+      }
+    });
     return LauncherActionOutcome::Close;
   }
   if (constexpr std::string_view kWith = "open-with:"; actionId.starts_with(kWith)) {
-    PanelManager::instance().requestActivationToken(
-        "launcher", [app = std::string(actionId.substr(kWith.size())), path = result.id](const std::string& token) {
-          openWith(app, path, token);
-        }
-    );
+    m_activationToken([app = std::string(actionId.substr(kWith.size())), path = result.id](const std::string& token) {
+      openWith(app, path, token);
+    });
     return LauncherActionOutcome::Close;
   }
   if (constexpr std::string_view kSend = "send:"; actionId.starts_with(kSend) && m_hooks.send) {

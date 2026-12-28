@@ -11,6 +11,7 @@ curve = "linear"
 [animation.windows_in]
 enabled = false
 [appearance]
+ui_scale = 1.0
 # The window highlight lightens the edge pixels this check measures.
 window_edge = false
 border_width = 0

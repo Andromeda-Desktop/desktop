@@ -1,15 +1,16 @@
 #include "scripting/plugin_catalog.h"
+#include "scripting/plugins_config.h"
 
 #include "config/config_types.h"
 #include "core/log.h"
 #include "protocols/toml.h" // IWYU pragma: keep
 #include "scripting/plugin_api.h"
 #include "scripting/plugin_git.h"
-#include "scripting/plugin_id.h"
 #include "scripting/plugin_manifest.h"
 #include "scripting/plugin_source_locks.h"
 #include "scripting/plugin_source_paths.h"
 #include "util/file_utils.h"
+#include "util/plugin_id.h"
 
 #include <algorithm>
 #include <chrono>

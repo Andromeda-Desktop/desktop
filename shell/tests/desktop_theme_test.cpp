@@ -5,10 +5,12 @@
 
 #include "config/config_migrations.h"
 #include "config/config_service.h"
+#include "config/theme_settings.h"
 #include "core/deferred_call.h"
 #include "core/files/directory_watcher.h"
 #include "core/files/file_watcher.h"
 #include "design_tokens.h"
+#include "dock/dock_settings.h"
 #include "render/core/color.h"
 #include "net/http_client.h"
 #include "protocols/async_file_writer.h"
@@ -16,7 +18,7 @@
 #include "tests/test_check.h"
 #include "theme/desktop_theme.h"
 #include "theme/theme_service.h"
-#include "theme/theme_store.h"
+#include "theme_files/theme_store.h"
 #include "ui/palette.h"
 
 #include <algorithm>
@@ -90,13 +92,14 @@ int main() {
   TEST_CHECK(Tokens::componentWindowRadius == 9.0F); // overrides apply over the built-in tokens, before a theme
 
   ConfigService config;
-  TEST_CHECK(config.config().dock.iconSize == static_cast<int>(builtInIcon));
+  TEST_CHECK(dockSettings(config.config()).iconSize == static_cast<int>(builtInIcon));
   config.setTokenSource([&](const Config& c, const std::optional<std::string>& text) {
-    return desktopTheme.sync(c.theme.desktopTheme, c.theme.accentSource == AccentSource::Custom, text);
+    const ThemeConfig& settings = themeSettings(c);
+    return desktopTheme.sync(settings.desktopTheme, settings.accentSource == AccentSource::Custom, text);
   });
 
   TEST_CHECK(Tokens::componentDockIcon == 64.0F);
-  TEST_CHECK(config.config().dock.iconSize == 64); // config defaults read the theme's tokens
+  TEST_CHECK(dockSettings(config.config()).iconSize == 64); // config defaults read the theme's tokens
   TEST_CHECK(Tokens::componentWindowRadius == 9.0F); // overrides stay above the theme
   TEST_CHECK(Tokens::componentDockLensRadius == 30.0F - Tokens::componentDockLensInset); // derived token follows
   const ::Color accent = tokenPalette(false).accent;
@@ -115,7 +118,7 @@ int main() {
   write(shellConfig, "[theme]\nmode = \"light\"\n");
   config.forceReload();
   TEST_CHECK(Tokens::componentDockIcon == builtInIcon);
-  TEST_CHECK(config.config().dock.iconSize == static_cast<int>(builtInIcon));
+  TEST_CHECK(dockSettings(config.config()).iconSize == static_cast<int>(builtInIcon));
   TEST_CHECK(Tokens::componentDockLensRadius == builtInLens);
   TEST_CHECK(Tokens::componentWindowRadius == 9.0F);
   theme.onConfigReload();
@@ -149,7 +152,8 @@ int main() {
   {
     ConfigService migrating;
     migrating.setTokenSource([&](const Config& c, const std::optional<std::string>& text) {
-      return desktopTheme.sync(c.theme.desktopTheme, c.theme.accentSource == AccentSource::Custom, text);
+      const ThemeConfig& settings = themeSettings(c);
+      return desktopTheme.sync(settings.desktopTheme, settings.accentSource == AccentSource::Custom, text);
     });
     TEST_CHECK(Tokens::fontFamily == "Kept");
     migrating.moveLegacyThemeKeys();
@@ -170,16 +174,17 @@ int main() {
   {
     ConfigService migrating;
     migrating.setTokenSource([&](const Config& c, const std::optional<std::string>& text) {
-      return desktopTheme.sync(c.theme.desktopTheme, c.theme.accentSource == AccentSource::Custom, text);
+      const ThemeConfig& settings = themeSettings(c);
+      return desktopTheme.sync(settings.desktopTheme, settings.accentSource == AccentSource::Custom, text);
     });
     migrating.moveLegacyThemeKeys();
     TEST_CHECK(Tokens::fontFamily == "system");
     TEST_CHECK(migrating.hasOverride(fontPath));
     TEST_CHECK(!migrating.hasOverride({"shell", "font_family"}));
     TEST_CHECK(Tokens::componentDockIcon == 80.0F);
-    TEST_CHECK(migrating.config().dock.iconSize == 80);
+    TEST_CHECK(dockSettings(migrating.config()).iconSize == 80);
     TEST_CHECK(Tokens::componentDockRadius == 10.0F);
-    TEST_CHECK(migrating.config().dock.radius == 10); // the dock radius follows dock.corner
+    TEST_CHECK(dockSettings(migrating.config()).radius == 10); // the dock radius follows dock.corner
     TEST_CHECK(!migrating.hasOverride({"dock", "icon_size"}) && !migrating.hasOverride({"dock", "radius"}));
   }
   TEST_CHECK(landed(shellOverrides) && landed(overrides));
@@ -214,7 +219,8 @@ int main() {
   const auto migrate = [&] {
     ConfigService migrating;
     migrating.setTokenSource([&](const Config& c, const std::optional<std::string>& text) {
-      return desktopTheme.sync(c.theme.desktopTheme, c.theme.accentSource == AccentSource::Custom, text);
+      const ThemeConfig& settings = themeSettings(c);
+      return desktopTheme.sync(settings.desktopTheme, settings.accentSource == AccentSource::Custom, text);
     });
     sent.clear();
     migrating.moveLegacyCompositorThemeKeys(value, customized, set, "#c0ffee");
@@ -240,7 +246,7 @@ int main() {
   // cleared.
   std::filesystem::remove(overrides);
   compositor = {
-      {"appearance.corner_radius", {std::format("{}", noctalia::config::kWindowCornerShellWritten.front())}},
+      {"appearance.corner_radius", {std::format("{}", andromeda::config::kWindowCornerShellWritten.front())}},
       {"appearance.blur.saturation", {std::format("{}", lightBuiltIn)}},
   };
   TEST_CHECK(!migrate());
@@ -264,14 +270,15 @@ int main() {
   const auto migrateAccent = [&](std::string_view source, const std::string& accent) {
     ConfigService migrating;
     migrating.setTokenSource([&](const Config& c, const std::optional<std::string>& text) {
-      return desktopTheme.sync(c.theme.desktopTheme, c.theme.accentSource == AccentSource::Custom, text);
+      const ThemeConfig& settings = themeSettings(c);
+      return desktopTheme.sync(settings.desktopTheme, settings.accentSource == AccentSource::Custom, text);
     });
     TEST_CHECK(migrating.setOverride({"theme", "accent_source"}, std::string(source)));
     compositor = {{"appearance.accent", {accent}}};
     sent.clear();
     migrating.moveLegacyCompositorThemeKeys(value, customized, set, "#c0ffee");
     TEST_CHECK(sent == std::vector<std::string>{"appearance.accent="});
-    const std::pair after{migrating.config().theme.accentSource, tokenRgb(Tokens::schemeLight.accent)};
+    const std::pair after{themeSettings(migrating.config()).accentSource, tokenRgb(Tokens::schemeLight.accent)};
     TEST_CHECK(migrating.clearOverrides({{"theme", "accent_source"}}, nullptr));
     return after;
   };

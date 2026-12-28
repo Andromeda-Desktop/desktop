@@ -1,4 +1,4 @@
-#include "shell/control_center/shortcut_registry.h"
+#include "shell/shortcuts/shortcut_registry.h"
 #include "shell/desktop/cards/quick_card_model.h"
 
 #include <cstdio>

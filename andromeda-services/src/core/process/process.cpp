@@ -4,10 +4,11 @@
 #include "core/log.h"
 #include "core/process/app_zygote.h"
 #include "core/process/async_process_manager.h"
+#include "core/sys/secure_wipe.h"
 #include "core/sys/sys.h"
 #include "dbus/bus_thread.h"
+#include "protocols/heap.h"
 #include "protocols/xdg_dirs.h"
-#include "util/secure_wipe.h"
 #include "util/string_utils.h"
 
 #include <sdbus-c++/sdbus-c++.h>
@@ -1524,7 +1525,11 @@ namespace process {
     posix_spawnattr_setflags(&attr, flags);
     int pidfd = -1;
     const char* program = spec.path.empty() ? argv[0] : spec.path.c_str();
-    const int rc = pidfd_spawnp(&pidfd, program, &actions, &attr, argv.data(), envp.data());
+    int rc = 0;
+    {
+      const heap::HugePagesForChild hugePages;
+      rc = pidfd_spawnp(&pidfd, program, &actions, &attr, argv.data(), envp.data());
+    }
     posix_spawnattr_destroy(&attr);
     posix_spawn_file_actions_destroy(&actions);
     if (rc != 0) {

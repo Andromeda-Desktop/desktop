@@ -9,6 +9,7 @@ enabled = false
 [colors]
 backdrop = "#00FF00FF"
 [appearance]
+ui_scale = 1.0
 border_width = 0
 outer_border_width = 0
 CONFIG

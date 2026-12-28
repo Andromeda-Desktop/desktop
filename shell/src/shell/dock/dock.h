@@ -2,15 +2,16 @@
 
 #include "shell/dock/dock_trash.h"
 #include "config/config_types.h"
+#include "dock/dock_settings.h"
+#include "core/signal.h"
 #include "core/timer_manager.h"
 #include "shell/chrome_leaving.h"
 #include "shell/dock/dock_launch.h"
-#include "shell/dock/drag_hold.h"
+#include "shell/drag_hold.h"
 #include "shell/focus/shell_focus.h"
-#include "shell/bar/widgets/taskbar_preview.h"
-#include "system/desktop_entry.h"
+#include "shell/tooltip/taskbar_preview.h"
+#include "app_catalog/desktop_entry.h"
 #include "system/icon_resolver.h"
-#include "ui/signal.h"
 
 #include <array>
 #include <chrono>
@@ -140,7 +141,7 @@ private:
   RenderContext* m_renderContext = nullptr;
   const NotificationManager* m_notifications = nullptr;
   std::unordered_map<std::string, std::array<int, 4>> m_sentRects; // window identifier -> last window_icon box sent
-  DockConfig m_lastDockConfig{};
+  DockSettings m_lastDockConfig{};
   ShellConfig::ShadowConfig m_lastShadow;
   std::vector<std::string> m_lastBarLayerStack;
   float m_lastUiScale = 1.0F;
@@ -185,7 +186,7 @@ private:
   bool m_pendingPreviewHandoff = false;
   Timer m_previewOpenTimer;
   Timer m_previewCloseTimer;
-  shell::dock::DragHold m_dragHold;
+  shell::DragHold m_dragHold;
   Signal<>::ScopedConnection m_appIconColorizeConn;
   bool m_overlayDisplaySuppressed = false;
   bool m_smartAutoHideReevalQueued = false;

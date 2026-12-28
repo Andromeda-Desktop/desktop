@@ -1,6 +1,6 @@
 // Signal::emit with subscribers that disconnect each other, or destroy the signal, while it runs.
 
-#include "ui/signal.h"
+#include "core/signal.h"
 
 #include <memory>
 #include <print>

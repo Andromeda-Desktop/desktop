@@ -1,7 +1,7 @@
 #include "workspace/tab_presenter.h"
 
-#include "config/config.h"
 #include "layout/layout.h"
+#include "scene/appearance_settings.h"
 #include "scene/tab_bar.h"
 #include "scene/tab_bar_geometry.h"
 #include "scene/tab_label_cache.h"
@@ -164,7 +164,7 @@ namespace andromeda {
       });
     }
     // Beyond max_tabs a scrolling bar shows a run of tabs that follows the active one from where it was.
-    const Config::Appearance::TabBar& bar = config().appearance.tabBar;
+    const AppearanceSettings::TabBar& bar = appearanceSettings().tabBar;
     const size_t maxVisible = bar.overflow == TabOverflow::Scroll ? static_cast<size_t>(std::max(0, bar.maxTabs)) : 0;
     const TabBarModel* previous = previousModel(column, group);
     model.strip =
@@ -188,7 +188,7 @@ namespace andromeda {
     const char* appId = view->appId();
     const std::string_view titleText = title != nullptr ? title : "";
     const std::string_view appIdText = appId != nullptr ? appId : "";
-    std::string label = config().appearance.tabBar.titleFormat;
+    std::string label = appearanceSettings().tabBar.titleFormat;
     replaceAll(label, "{title}", titleText.empty() ? appIdText : titleText);
     replaceAll(label, "{app_id}", appIdText);
     replaceAll(label, "{index}", std::to_string(index + 1));

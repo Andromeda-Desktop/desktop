@@ -1,12 +1,15 @@
 #include "clipboard/clipboard_service.h"
+#include "alerts/battery_settings.h"
 #include "config/config_service.h"
 #include "core/shared_worker.h"
+#include "core/sys/secure_wipe.h"
 #include "dbus/accounts/accounts_service.h"
 #include "dbus/bluetooth/bluetooth_agent.h"
 #include "dbus/system_bus.h"
 #include "dbus/system_interactive_call.h"
 #include "dbus/upower/upower_service.h"
 #include "i18n/i18n.h"
+#include "idle/idle_settings.h"
 #include "net/url_open.h"
 #include "pipewire/pipewire_service.h"
 #include "shell/profile/avatar_path.h"
@@ -26,14 +29,13 @@
 #include "shell/settings/settings_window.h"
 #include "shell/settings/speaker_tuning.h"
 #include "shell/settings/vpn_page.h"
-#include "system/battery_warning_monitor.h"
-#include "system/desktop_entry.h"
+#include "alerts/battery_warning_monitor.h"
+#include "app_catalog/desktop_entry.h"
 #include "system/display_manager.h"
 #include "ui/builders.h"
 #include "ui/controls/slider.h"
 #include "ui/dialogs/file_dialog.h"
 #include "ui/style.h"
-#include "util/secure_wipe.h"
 
 #include <algorithm>
 #include <chrono>
@@ -331,7 +333,7 @@ void SettingsWindow::addBluetoothContent(
               return std::nullopt;
             }
             return batteryWarningThresholdForDevice(
-                m_config->config().battery, *device, m_upower->defaultSystemBattery()
+                batterySettings(m_config->config()), *device, m_upower->defaultSystemBattery()
             );
           },
       }
@@ -634,8 +636,8 @@ void SettingsWindow::addPowerContent(
   settings::SettingsControlFactory factory(contentContext());
   std::optional<std::chrono::seconds> locksAfter;
   if (m_config != nullptr) {
-    const auto& behaviors = m_config->config().idle.behaviors;
-    const auto lock = std::ranges::find_if(behaviors, [](const IdleBehaviorConfig& behavior) {
+    const auto& behaviors = idleSettings(m_config->config()).behaviors;
+    const auto lock = std::ranges::find_if(behaviors, [](const IdleBehavior& behavior) {
       return behavior.enabled
           && behavior.timeoutSeconds > 0.0
           && (behavior.action == "lock" || behavior.action == "lock_and_suspend");

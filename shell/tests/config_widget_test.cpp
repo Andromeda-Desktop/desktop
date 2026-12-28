@@ -1,4 +1,8 @@
+#include "bar/bar_settings.h"
+#include "bar/bar_widget_config.h"
+#include "config/feature_settings.h"
 #include "config/widget_config.h"
+#include "dock/dock_settings.h"
 #include "protocols/toml.h"
 
 #include <print>
@@ -64,8 +68,8 @@ namespace {
 int main() {
   bool ok = true;
 
-  Config base;
-  noctalia::config::seedBuiltinWidgets(base);
+  BarWidgets base;
+  andromeda::config::seedBuiltinWidgets(base);
 
   const auto parsed = toml::parse("[widget.output_volume]\nshow_label = false\n");
   const auto* widgetRoot = parsed["widget"].as_table();
@@ -74,7 +78,7 @@ int main() {
     return 1;
   }
 
-  const WidgetConfig temp = noctalia::config::readBarWidgetConfig("output_volume", *tempTable, base);
+  const WidgetConfig temp = andromeda::config::readBarWidgetConfig("output_volume", *tempTable, base);
   ok = expect(temp.type == "volume", "output_volume resolves to volume") && ok;
   ok = expectStringSetting(temp, "device", "output") && ok;
   ok = expectBoolSetting(temp, "show_label", false) && ok;
@@ -86,16 +90,16 @@ int main() {
     return 1;
   }
 
-  const WidgetConfig custom = noctalia::config::readBarWidgetConfig("my_clock", *customTable, base);
+  const WidgetConfig custom = andromeda::config::readBarWidgetConfig("my_clock", *customTable, base);
   ok = expect(custom.type == "my_clock", "unknown widget name resolves to its own type") && ok;
   ok = expectStringSetting(custom, "format", "{:%H:%M}") && ok;
 
   for (const char* name : {"macos_clock", "windows_clock"}) {
     const auto resolve = [&](const toml::table& entry) {
-      return noctalia::config::readBarWidgetConfig(name, entry, base);
+      return andromeda::config::readBarWidgetConfig(name, entry, base);
     };
     toml::table stock;
-    stock.insert_or_assign("format", std::get<std::string>(base.widgets.at(name).settings.at("format")));
+    stock.insert_or_assign("format", std::get<std::string>(base.byName.at(name).settings.at("format")));
     ok = expectBoolSetting(resolve(stock), "follow_time_format", true) && ok;
     ok = expectBoolSetting(resolve(toml::parse("show_label = false\n")), "follow_time_format", true) && ok;
     const auto saved = resolve(toml::parse("type = 'clock'\nformat = '{:%H:%M:%S}'\n"));
@@ -121,7 +125,7 @@ int main() {
     return 1;
   }
 
-  const WidgetConfig layout = noctalia::config::readBarWidgetConfig("keyboard_layout", *layoutTable, base);
+  const WidgetConfig layout = andromeda::config::readBarWidgetConfig("keyboard_layout", *layoutTable, base);
   ok = expect(layout.type == "keyboard_layout", "keyboard_layout keeps builtin type") && ok;
   ok = expectBoolSetting(layout, "hide_when_single_layout", false) && ok;
   ok = expectStringMapEntry(layout, "custom_labels", "English (US)", "EN") && ok;
@@ -131,7 +135,7 @@ int main() {
   if (!expect(mapValueNode != nullptr, "parsed string-map widget setting")) {
     return 1;
   }
-  const auto mapValue = noctalia::config::readWidgetSettingValue(*mapValueNode);
+  const auto mapValue = andromeda::config::readWidgetSettingValue(*mapValueNode);
   ok = expect(mapValue.has_value(), "string-map widget setting parses") && ok;
   if (mapValue.has_value()) {
     const auto* values = std::get_if<WidgetSettingStringMap>(&*mapValue);
@@ -149,7 +153,7 @@ int main() {
     return 1;
   }
   ok = expect(
-           !noctalia::config::readWidgetSettingValue(*invalidMapValueNode).has_value(),
+           !andromeda::config::readWidgetSettingValue(*invalidMapValueNode).has_value(),
            "string-map widget setting rejects non-string values"
        )
       && ok;
@@ -199,19 +203,19 @@ int main() {
   // The Windows taskbar starts with the dock's apps and keeps a list of its own, an empty one included.
   const auto taskbarPins = [](const char* own, std::vector<std::string> dock) {
     Config config;
-    noctalia::config::seedBuiltinWidgets(config);
+    auto& widgets = config.features.get<BarWidgets>();
     if (!dock.empty()) {
-      config.dock.pinned = std::move(dock);
+      config.features.get<DockSettings>().pinned = std::move(dock);
     }
     if (own != nullptr) {
       const auto table = toml::parse(own);
-      config.widgets["windows_taskbar"] = noctalia::config::readBarWidgetConfig("windows_taskbar", table, config);
+      widgets.byName["windows_taskbar"] = andromeda::config::readBarWidgetConfig("windows_taskbar", table, widgets);
     }
-    noctalia::config::seedTaskbarPins(config);
-    return config.widgets["windows_taskbar"].getStringList("pinned", {"no list"});
+    andromeda::config::amendForFeatures(config);
+    return widgets.byName["windows_taskbar"].getStringList("pinned", {"no list"});
   };
   using Apps = std::vector<std::string>;
-  ok = expect(taskbarPins(nullptr, {}) == Config{}.dock.pinned, "the first Windows taskbar has the dock's apps") && ok;
+  ok = expect(taskbarPins(nullptr, {}) == DockSettings{}.pinned, "the first Windows taskbar has the dock's apps") && ok;
   ok = expect(taskbarPins("icon_scale = 1.0", {"org.example.Mail"}) == Apps{"org.example.Mail"}, "it follows the dock") && ok;
   ok = expect(taskbarPins("pinned = [\"a\"]", {}) == Apps{"a"}, "a list of its own stays") && ok;
   ok = expect(taskbarPins("pinned = []", {}).empty(), "a taskbar the user emptied stays empty") && ok;

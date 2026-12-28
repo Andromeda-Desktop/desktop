@@ -23,7 +23,6 @@
 class MemoryPressurePollSource;
 class PipeWirePollSource;
 class PipeWireSpectrumPollSource;
-class PolkitPollSource;
 class ScreenSaverPollSource;
 class SessionBusPollSource;
 class SystemBusPollSource;
@@ -47,7 +46,6 @@ struct AppPollSources {
   std::unique_ptr<MemoryPressurePollSource> memoryPressure;
   std::unique_ptr<PipeWirePollSource> pipewire;
   std::unique_ptr<PipeWireSpectrumPollSource> pipewireSpectrum;
-  std::unique_ptr<PolkitPollSource> polkit;
   IpcPollSource ipc;
   HttpClientPollSource httpClient;
   LocationPollSource location;

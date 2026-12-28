@@ -2,12 +2,15 @@
 #include "server/focus_grab.h"
 #include "input/cursor.h"
 
+#include "config/keybind_parse.h"
+#include "core/animation_loop.h"
 #include "input/assist_keyboard.h"
 #include "input/event_time.h"
 #include "input/cursor_internal.h"
 #include "input/gestures.h"
 #include "input/hover_clicker.h"
 #include "input/input_capture.h"
+#include "input/input_settings.h"
 #include "input/large_text_reader.h"
 #include "input/seat.h"
 #include "input/text_input.h"
@@ -16,6 +19,8 @@
 #include "lock/session_lock.h"
 #include "output/magnifier.h"
 #include "overview/overview.h"
+#include "overview/overview_settings.h"
+#include "scene/animation_settings.h"
 #include "scene/quit_confirm.h"
 #include "scene/ssd_frame.h"
 #include "server/area_scroller.h"
@@ -58,7 +63,7 @@ namespace andromeda {
     // `[input.touchpad] scroll_factor` (overridden per direction by `horizontal`/`vertical`) scales a touchpad's smooth
     // scroll delta, never the discrete value120 notches. Read per event so a reload applies on the next axis.
     double configuredScrollFactor(bool vertical) {
-      const std::optional<Config::Input::Touchpad::ScrollFactor>& factor = config().input.touchpad.scrollFactor;
+      const std::optional<InputSettings::Touchpad::ScrollFactor>& factor = inputSettings().touchpad.scrollFactor;
       return factor ? (vertical ? factor->vertical : factor->horizontal).value_or(1.0) : 1.0;
     }
 
@@ -68,7 +73,7 @@ namespace andromeda {
     m_cursor = wlr_cursor_create();
     m_fingerScroll = std::make_unique<FingerScroll>(wl_display_get_event_loop(m_server->display()));
     wlr_cursor_attach_output_layout(m_cursor, m_server->outputLayout());
-    const Config::Input::Cursor& configured = config().input.cursor;
+    const InputSettings::Cursor& configured = inputSettings().cursor;
     m_xcursorTheme = configured.theme;
     m_xcursorSize = configured.size;
     m_xcursorManager =
@@ -150,7 +155,7 @@ namespace andromeda {
   void Cursor::handleDataDragEnded() { cancelDataDragEdgeScroll(); }
 
   void Cursor::applyConfig() {
-    const Config::Input::Cursor& configured = config().input.cursor;
+    const InputSettings::Cursor& configured = inputSettings().cursor;
     updateHideTimer();
     cancelHotCorner();
     updateHotCorner();
@@ -214,13 +219,13 @@ namespace andromeda {
   }
 
   void Cursor::noteTyping() {
-    if (config().input.cursor.hideWhenTyping) {
+    if (inputSettings().cursor.hideWhenTyping) {
       hideCursor();
     }
   }
 
   void Cursor::updateHideTimer() {
-    const int timeoutMs = config().input.cursor.hideTimeoutMs;
+    const int timeoutMs = inputSettings().cursor.hideTimeoutMs;
     if (timeoutMs == 0) {
       if (m_hideTimer != nullptr) {
         wl_event_source_timer_update(m_hideTimer, 0);
@@ -289,7 +294,7 @@ namespace andromeda {
         && m_clientCursorKnown
         && m_clientCursorShape.empty()
         && m_clientCursorSurface == nullptr;
-    if (!config().input.cursor.shakeToFind
+    if (!inputSettings().cursor.shakeToFind
         || clientHides
         || m_activeConstraint != nullptr
         || !isPassthrough()
@@ -331,14 +336,14 @@ namespace andromeda {
     m_glassGlint.update();
   }
 
-  Cursor::GlassGlint::GlassGlint(Cursor& cursor) : m_cursor(cursor) { m_cursor.m_server->registerAnimatable(this); }
+  Cursor::GlassGlint::GlassGlint(Cursor& cursor) : m_cursor(cursor) { m_cursor.m_server->animationLoop().add(*this); }
 
-  Cursor::GlassGlint::~GlassGlint() { m_cursor.m_server->unregisterAnimatable(this); }
+  Cursor::GlassGlint::~GlassGlint() { m_cursor.m_server->animationLoop().remove(*this); }
 
   void Cursor::GlassGlint::update() {
     const double target = m_cursor.m_cursorHidden ? 0.0 : 1.0;
     if (m_strength.target() != target) {
-      if (config().animation.enabled) {
+      if (animationSettings().enabled) {
         m_strength.settleSpring(target, motionSpring(target > 0.0 ? Tokens::springFade : Tokens::springFadeOut));
         for (const auto& output : m_cursor.m_server->outputs()) {
           output->requestFrame();
@@ -1672,7 +1677,7 @@ namespace andromeda {
     }
     if (button == BTN_RIGHT && modHeld && view != nullptr) {
       m_server->focusView(view, FocusReason::Grab);
-      if (config().input.modRightDoubleClick == ModRightDoubleClick::None) {
+      if (inputSettings().modRightDoubleClick == ModRightDoubleClick::None) {
         beginResize(view, view->tiled() ? 0 : floatResizeEdges(view), button);
         return;
       }
@@ -1828,7 +1833,7 @@ namespace andromeda {
     }
 
     const bool shiftWheel = effective == WLR_MODIFIER_SHIFT && event->source != WL_POINTER_AXIS_SOURCE_FINGER;
-    const bool boundShiftWheel = shiftWheel && std::ranges::any_of(config().keybinds, [&](const Keybind& bind) {
+    const bool boundShiftWheel = shiftWheel && std::ranges::any_of(keybindSettings(), [&](const Keybind& bind) {
                                    return bind.submap == m_server->activeSubmap()
                                        && bind.wheel == eventDir
                                        && effective == (bind.modifiers | (bind.useMod ? m_server->modKey() : 0));
@@ -1856,7 +1861,7 @@ namespace andromeda {
         const bool overviewVertical = isVertical && !shiftWheel;
         const int axis = overviewVertical ? 0 : 1;
         const double factor =
-            overviewVertical ? config().overview.scrollFactorVertical : config().overview.scrollFactorHorizontal;
+            overviewVertical ? overviewSettings().scrollFactorVertical : overviewSettings().scrollFactorHorizontal;
         m_wheelAccum[axis] +=
             (event->delta_discrete != 0 ? static_cast<double>(event->delta_discrete) / 120.0 : event->delta / 15.0)
             * factor;
@@ -1885,7 +1890,7 @@ namespace andromeda {
     }
     // Arm only when a bind matches this exact direction and modifier set.
     bool armed = false;
-    for (const Keybind& bind : config().keybinds) {
+    for (const Keybind& bind : keybindSettings()) {
       if (bind.wheel != eventDir) {
         continue;
       }
@@ -2076,7 +2081,7 @@ namespace andromeda {
       processMove();
       updateDropTarget();
       const auto* grab = std::get_if<MoveGrab>(&m_grab);
-      if (config().input.windowSnapping && grab != nullptr && grab->target == DragTarget::Floating && !m_toplevelDrag) {
+      if (inputSettings().windowSnapping && grab != nullptr && grab->target == DragTarget::Floating && !m_toplevelDrag) {
         updateSnapPreview();
       } else {
         clearSnapPreview();
@@ -2215,7 +2220,7 @@ namespace andromeda {
     View* view = m_server->viewAt(m_cursor->x, m_cursor->y, &surface, &sx, &sy, &layer);
 
     if (allowFocusChange
-        && config().input.focus.followsMouseEnabled()
+        && inputSettings().focus.followsMouseEnabled()
         && layer == nullptr
         && view != nullptr
         && view->mapped()) {
@@ -2265,7 +2270,7 @@ namespace andromeda {
       wlr_seat* seat = m_server->seat()->wlr();
       const WorkspaceGroup* group = under != nullptr ? under->workspaceGroup() : nullptr;
       const Workspace* workspace = group != nullptr ? group->active() : nullptr;
-      const auto& focus = config().input.focus;
+      const auto& focus = inputSettings().focus;
       const bool follows =
           workspace != nullptr ? focus.followsMouseIn(workspace->layoutMode()) : focus.followsMouseEnabled();
       if (allowFocusChange
@@ -2295,7 +2300,7 @@ namespace andromeda {
       return view;
     }
     Workspace* workspace = view->workspace();
-    if (workspace != nullptr && !config().input.focus.followsMouseIn(workspace->layoutMode())) {
+    if (workspace != nullptr && !inputSettings().focus.followsMouseIn(workspace->layoutMode())) {
       return view;
     }
     const bool scrollRefocus = workspace != nullptr && workspace->scrollHoverFocusDeferred();
@@ -2309,7 +2314,7 @@ namespace andromeda {
       }
       workspace->resumeScrollHoverFocus();
     }
-    const bool always = config().input.focus.followsMouse == FollowsMouse::Always;
+    const bool always = inputSettings().focus.followsMouse == FollowsMouse::Always;
     const bool layoutMoving =
         (workspace != nullptr && workspace->layoutMotionActive()) || m_server->gestures()->movingContent();
     // Consume the invalidation only after every hover-focus eligibility gate. PointerHover never arms it, so layout
@@ -2376,13 +2381,13 @@ namespace andromeda {
   }
 
   void Cursor::refocusAfterSceneChange() {
-    if (config().input.focus.followsMouse == FollowsMouse::Always) {
+    if (inputSettings().focus.followsMouse == FollowsMouse::Always) {
       setSceneRefocus(SceneRefocus::Queued);
     }
   }
 
   void Cursor::refocusAfterWorkspaceSwitch() {
-    if (config().input.focus.followsMouseEnabled()) {
+    if (inputSettings().focus.followsMouseEnabled()) {
       setSceneRefocus(SceneRefocus::Queued);
     }
   }
@@ -2414,13 +2419,13 @@ namespace andromeda {
     const Output* output =
         m_server->outputAt(m_cursor->x, m_cursor->y);
     // Only a workspace switch queues this under sloppy; every other scene change queues it only under always.
-    if (!config().input.focus.followsMouseEnabled() || output == nullptr) {
+    if (!inputSettings().focus.followsMouseEnabled() || output == nullptr) {
       setSceneRefocus(SceneRefocus::Idle);
       return;
     }
     // Content still moving keeps the request Waiting: the frame that settles it queues this again. A workspace slide
     // ends a frame after its animation; until slideFinish the shown windows are not in the hit-test scene.
-    if (m_server->animationsActiveFor(output)
+    if (m_server->animationLoop().activeFor(output)
         || (m_server->gestures() != nullptr && m_server->gestures()->movingContent())) {
       return;
     }
@@ -2450,7 +2455,7 @@ namespace andromeda {
         || !view->mapped()) {
       return;
     }
-    if (view->workspace() != nullptr && !config().input.focus.followsMouseIn(view->workspace()->layoutMode())) {
+    if (view->workspace() != nullptr && !inputSettings().focus.followsMouseIn(view->workspace()->layoutMode())) {
       return;
     }
     m_hoverView = view;
@@ -2562,7 +2567,7 @@ namespace andromeda {
     // Native hover.
     setToolEmulating(state, false);
     updatePointerOutput();
-    if (config().input.focus.followsMouseEnabled() && layer == nullptr && view != nullptr && view->mapped()) {
+    if (inputSettings().focus.followsMouseEnabled() && layer == nullptr && view != nullptr && view->mapped()) {
       view = hoverFocus(view, &surface, &sx, &sy, &layer, oldX, oldY);
       if (surface == nullptr) {
         setToolEmulating(state, true);
@@ -2766,7 +2771,7 @@ namespace andromeda {
   void Cursor::updateMaximizeDwell(View* view) {
     constexpr int kMaximizeDwellMs = 400;
     if (view != nullptr
-        && (!config().input.snapLayoutsHover
+        && (!inputSettings().snapLayoutsHover
             || !view->ssdFrame()->maximizeEnabled()
             || view->workspace() == nullptr
             || view->workspace()->layoutMode() != LayoutMode::Floating)) {
@@ -2907,7 +2912,7 @@ namespace andromeda {
     if (button != toggleButton) {
       return;
     }
-    const WindowDragToggle toggle = config().input.windowDragToggle;
+    const WindowDragToggle toggle = inputSettings().windowDragToggle;
     if (toggle == WindowDragToggle::None) {
       return;
     }
@@ -3167,7 +3172,7 @@ namespace andromeda {
     // Content still in motion would flicker hover state on every frame. The next press resolves it regardless.
     if (!m_server->sessionLocked()
         && ((m_server->overview() != nullptr && m_server->overview()->active())
-            || m_server->animationsActiveFor(output)
+            || m_server->animationLoop().activeFor(output)
             || (m_server->gestures() != nullptr && m_server->gestures()->movingContent()))) {
       return false;
     }
@@ -3284,7 +3289,7 @@ namespace andromeda {
     // With windows_resize.wait_for_redraw each step is a held switch, like any other resizing reflow: the next step
     // waits until the clients have redrawn at the last one, so no frame shows a buffer stretched to a box it was not
     // drawn for.
-    const auto& animation = config().animation;
+    const auto& animation = animationSettings();
     const bool lockstep = animation.windowsResize.waitsForClient(animation.enabled);
     if (lockstep && grab->workspace->layoutMotionWaiting()) {
       grab->deferred = true;

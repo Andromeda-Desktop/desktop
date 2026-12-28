@@ -1,8 +1,8 @@
 #pragma once
 
+#include "core/signal.h"
 #include "render/scene/hover_tracker.h"
 #include "ui/controls/flex.h"
-#include "ui/signal.h"
 #include "ui/style.h"
 
 #include <functional>

@@ -12,7 +12,7 @@ cat >> "$ANDROMEDA_CONFIG" <<'CONFIG'
 [animation]
 enabled = false
 [appearance]
-# At full strength the light on the edge rounds alike however much of the glass a frame redraws.
+# Half strength rounds away a step of 1/255 on the edge that full strength shows.
 edge_reflection_strength = 1.0
 [appearance.blur]
 enabled = true

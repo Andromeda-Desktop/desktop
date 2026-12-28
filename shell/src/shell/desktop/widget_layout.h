@@ -1,7 +1,8 @@
 #pragma once
 
 #include "config/config_types.h"
-#include "shell/desktop/widget_grid.h"
+#include "widgets/placed_widgets.h"
+#include "widgets/widget_grid.h"
 
 #include <cstdint>
 #include <functional>

@@ -1,19 +1,20 @@
 #include "shell/settings/settings_content_changes.h"
 
+#include "compositors/settings_writes.h"
 #include "shell/settings/settings_group.h"
-
 #include "config/config_service.h"
 #include "i18n/i18n.h"
+#include "render/scene/input_area.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_content_gestures.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pages.h"
 #include "time/time_format.h"
-#include "render/scene/input_area.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "util/number_text.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
@@ -28,8 +29,8 @@
 namespace settings {
   namespace {
 
-    using noctalia::config::ChangeRecord;
-    using noctalia::config::SettingChange;
+    using andromeda::config::ChangeRecord;
+    using andromeda::config::SettingChange;
 
     constexpr std::size_t kMaxValueLength = 28;
 
@@ -198,17 +199,17 @@ namespace settings {
       }
       const std::string& byDefault = entry->path == kTime ? kShell.timeFormat : kShell.dateFormat;
       const std::string format =
-          stored ? noctalia::config::storedNode(*stored)->value_or(std::string(byDefault)) : byDefault;
+          stored ? andromeda::config::storedNode(*stored)->value_or(std::string(byDefault)) : byDefault;
       return formatLocalTime(format.c_str());
     }
 
     std::string changeSide(const std::string& stored, const SettingEntry* entry, const SettingEntry* byDefault) {
-      const auto value = noctalia::config::parseStoredValue(stored);
+      const auto value = andromeda::config::parseStoredValue(stored);
       if (auto now = formattedNow(value, entry)) {
         return *std::move(now);
       }
       if (value) {
-        return valueText(*noctalia::config::storedNode(*value), entry);
+        return valueText(*andromeda::config::storedNode(*value), entry);
       }
       const std::string shown = byDefault != nullptr ? settingShownText(*byDefault) : std::string{};
       return shown.empty() ? i18n::tr("settings.changes.default") : shown;
@@ -237,8 +238,8 @@ namespace settings {
         }
         const std::string_view name = key.substr(prefix.size());
         const auto side = [&](const std::string& stored) {
-          const auto value = noctalia::config::parseStoredValue(stored);
-          const auto text = value ? noctalia::config::storedNode(*value)->value_or(std::string{}) : std::string{};
+          const auto value = andromeda::config::parseStoredValue(stored);
+          const auto text = value ? andromeda::config::storedNode(*value)->value_or(std::string{}) : std::string{};
           if (text.empty() || text == "auto") {
             return i18n::tr("settings.changes.default");
           }

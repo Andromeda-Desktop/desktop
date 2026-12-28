@@ -1,6 +1,6 @@
 #include "input/keyboard.h"
 
-#include "config/config.h"
+#include "input/input_settings.h"
 #include "core/log.h"
 #include "input/assist_keyboard.h"
 #include "input/cursor.h"
@@ -90,8 +90,8 @@ namespace andromeda {
     if (m_virtual) {
       return;
     }
-    const Config::Input& input = config().input;
-    const Config::Input::Device* device = input.findDevice(m_deviceName);
+    const InputSettings& input = inputSettings();
+    const InputSettings::Device* device = input.findDevice(m_deviceName);
 
     const bool enabled = device != nullptr ? device->enabled.value_or(true) : true;
     libinput_device* libinputDevice =
@@ -237,6 +237,10 @@ namespace andromeda {
     if (from->keymap == nullptr) {
       return;
     }
+    const bool keymapChanged = m_keyboard->keymap != from->keymap;
+    const auto previousGroup = m_keyboard->xkb_state == nullptr
+        ? XKB_LAYOUT_INVALID
+        : xkb_state_serialize_layout(m_keyboard->xkb_state, XKB_STATE_LAYOUT_EFFECTIVE);
     m_syncingLayout = true;
     const bool applied = setKeyboardKeymapPreservingState(m_keyboard, from->keymap);
     m_syncingLayout = false;
@@ -246,6 +250,13 @@ namespace andromeda {
     }
     wlr_keyboard_set_repeat_info(m_keyboard, from->repeat_info.rate, from->repeat_info.delay);
     syncLayoutFrom(source);
+    const auto currentGroup = m_keyboard->xkb_state == nullptr
+        ? XKB_LAYOUT_INVALID
+        : xkb_state_serialize_layout(m_keyboard->xkb_state, XKB_STATE_LAYOUT_EFFECTIVE);
+    // A synthetic keyboard may be the selected layout source or fallback.
+    if (!m_virtual && (keymapChanged || previousGroup != currentGroup)) {
+      m_server->notifyKeyboardLayoutIpc();
+    }
   }
 
   wlr_input_method_keyboard_grab_v2* Keyboard::activeInputMethodGrab() const {
@@ -645,7 +656,7 @@ namespace andromeda {
   }
 
   KeyResult Keyboard::editShortcutStage(KeyEvent& event) {
-    if (event.state != WL_KEYBOARD_KEY_STATE_PRESSED || !config().input.macEditShortcuts || m_context->modifierOnly
+    if (event.state != WL_KEYBOARD_KEY_STATE_PRESSED || !inputSettings().macEditShortcuts || m_context->modifierOnly
         || m_server->keyboardShortcutsInhibited()) {
       return KeyResult::Pass;
     }

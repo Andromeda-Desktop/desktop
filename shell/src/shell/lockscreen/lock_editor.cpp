@@ -1,17 +1,20 @@
 #include "time/time_format.h"
 #include "shell/lockscreen/lock_editor.h"
+#include "widgets/placed_widgets.h"
 
 #include "shell/auth/auth_clock.h"
 
 #include "auth/pam_authenticator.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
+#include "config/theme_settings.h"
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "core/ui_phase.h"
 #include "i18n/i18n.h"
 #include "shell/lockscreen/lock_thumbnail.h"
-#include "shell/wallpaper/wallpaper_paths.h"
+#include "wallpaper/wallpaper_paths.h"
 #include "render/scene/image_node.h"
 #include "render/core/render_styles.h"
 #include "render/render_context.h"
@@ -21,13 +24,15 @@
 #include "shell/desktop/desktop_widget_factory.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/lockscreen/lock_surface.h"
-#include "shell/wallpaper/wallpaper_geometry.h"
+#include "wallpaper/wallpaper_geometry.h"
 #include "shell/auth/auth_layout.h"
 #include "shell/auth/clock_style.h"
 #include "ui/controls/label.h"
 #include "wayland/wayland_connection.h"
 #include "wayland/wayland_seat.h"
 #include "ui/style.h"
+#include "wallpaper/wallpaper_choices.h"
+#include "wallpaper/wallpaper_settings.h"
 
 #include <cstdlib>
 #include <algorithm>
@@ -113,7 +118,7 @@ void LockEditor::open() {
   m_connector = target->connectorName;
   m_outputName = target->name;
 
-  const auto& lock = m_config->config().lockscreen;
+  const auto& lock = lockscreenSettings(m_config->config());
   m_draft = {};
   m_draft.layout = indexOf(LockEditorBar::kLayoutNames, lock.layout);
   m_draft.theme = indexOf(LockEditorBar::kThemeNames, lock.theme);
@@ -302,12 +307,12 @@ void LockEditor::applyWallpaper() {
   if (m_lockScreen == nullptr || m_textureCache == nullptr || m_wallpaper == nullptr) {
     return;
   }
-  const auto& wallpaperConfig = m_config->config().wallpaper;
+  const auto& wallpaperConfig = wallpaperSettings(m_config->config());
   m_wallpaper->setFillMode(wallpaperConfig.fillMode);
   std::string path = m_wall.picked;
   // "Same as desktop", a colour and a live wallpaper show the desktop image here (a colour fills the dim layer).
   if (path.empty() || path.starts_with("color:") || !LockScreen::liveWallpaperType(path).empty()) {
-    path = wallpaperConfig.enabled ? m_config->getWallpaperPath(m_connector) : std::string{};
+    path = wallpaperConfig.enabled ? wallpaperChoices(*m_config).getWallpaperPath(m_connector) : std::string{};
   }
   const WallpaperSpanParams span = wallpaperConfig.fillMode == WallpaperFillMode::Span
       ? computeWallpaperSpanParams(m_wayland->outputs(), m_outputName)
@@ -363,7 +368,7 @@ void LockEditor::applyWallpaper() {
 void LockEditor::layoutScene(float width, float height) {
   Renderer& renderer = m_surface->renderTarget().renderer();
   const auto& config = m_config->config();
-  const float scale = config.accessibility.uiScale;
+  const float scale = accessibilitySettings(config).uiScale;
   m_root->setSize(width, height);
   m_wallpaper->setPosition(0.0F, 0.0F);
   m_wallpaper->setSize(width, height);
@@ -379,7 +384,7 @@ void LockEditor::layoutScene(float width, float height) {
   state.login = state.user;
   state.avatarPath = accountPicturePath(state.user, std::getenv("HOME") != nullptr ? std::getenv("HOME") : "");
   state.placeholder = i18n::tr("lockscreen.password-placeholder");
-  state.ownerMessage = config.lockscreen.ownerMessage;
+  state.ownerMessage = lockscreenSettings(config).ownerMessage;
   const auto [gradientFrom, gradientTo] =
       m_lockScreen != nullptr ? m_lockScreen->clockGradient() : std::pair<std::uint32_t, std::uint32_t>{0, 0};
   const LockscreenConfig preview = previewConfig();
@@ -437,11 +442,12 @@ void LockEditor::layoutScene(float width, float height) {
       && !Style::reduceTransparency()) {
     backdrop = {
         .wallpaper = m_wallpaperPath,
-        .view =
-            {.screenWidth = width,
-             .screenHeight = height,
-             .fillMode = config.wallpaper.fillMode,
-             .span = m_wallpaper->spanParams()},
+        .view = {
+            .screenWidth = width,
+            .screenHeight = height,
+            .fillMode = wallpaperSettings(config).fillMode,
+            .span = m_wallpaper->spanParams()
+        },
     };
   }
   reportDepthWallpaper(preview.clockMaterial == "glass" ? backdrop.wallpaper : std::string{});
@@ -461,7 +467,7 @@ void LockEditor::layoutScene(float width, float height) {
                                     m_sharpLease.luma(), shown.width, shown.height,
                                     {.width = static_cast<int>(width),
                                      .height = static_cast<int>(height),
-                                     .fillMode = config.wallpaper.fillMode,
+                                     .fillMode = wallpaperSettings(config).fillMode,
                                      .fillColor = m_wallpaper->fillColor(),
                                      .span = m_wallpaper->spanParams()}
                                 );
@@ -550,7 +556,7 @@ void LockEditor::layoutScene(float width, float height) {
 }
 
 LockscreenConfig LockEditor::previewConfig() const {
-  LockscreenConfig lock = m_config->config().lockscreen;
+  LockscreenConfig lock = lockscreenSettings(m_config->config());
   lock.clockStyle = std::string(clockStyles()[static_cast<std::size_t>(m_clock.style)].id);
   lock.clockSize = LockEditorGallery::kSizeNames[static_cast<std::size_t>(m_clock.size)];
   lock.clockSeconds = m_clock.seconds;
@@ -662,7 +668,7 @@ void LockEditor::activateSlots(LockEditorSlots::Hit hit, bool keyboard) {
 void LockEditor::loadFreeItems(float width, float height) {
   m_freeLoaded = true;
   m_freeState.items.clear();
-  for (const DesktopWidgetState& widget : m_config->config().lockscreenWidgets.widgets) {
+  for (const DesktopWidgetState& widget : m_config->config().features.get<LockscreenWidgetsConfig>().widgets) {
     if (widget.type == "login_box" || widget.outputName != m_connector) {
       continue;
     }
@@ -766,7 +772,7 @@ void LockEditor::nudgeFree(int dx, int dy, bool big, bool resize) {
 
 // This output's lock widgets become the Free items; other outputs and the login box keep theirs.
 void LockEditor::saveFree() {
-  LockscreenWidgetsConfig widgets = m_config->config().lockscreenWidgets;
+  LockscreenWidgetsConfig widgets = m_config->config().features.get<LockscreenWidgetsConfig>();
   std::vector<DesktopWidgetState> kept;
   std::vector<DesktopWidgetState> mine;
   for (DesktopWidgetState& widget : widgets.widgets) {
@@ -791,7 +797,7 @@ void LockEditor::saveFree() {
   }
   widgets.widgets = std::move(kept);
   widgets.enabled = std::ranges::any_of(widgets.widgets, [](const DesktopWidgetState& w) { return w.type != "login_box"; });
-  if (!m_config->setLockscreenWidgetsState(widgets)) {
+  if (!widgets::setLockscreenWidgetsState(*m_config, widgets)) {
     kLog.warn("failed to save the lock screen widgets");
   }
 }
@@ -800,9 +806,11 @@ bool LockEditor::hasFreeWidgets() const {
   if (m_freeLoaded) {
     return !m_freeState.items.empty();
   }
-  return std::ranges::any_of(m_config->config().lockscreenWidgets.widgets, [this](const DesktopWidgetState& widget) {
-    return widget.type != "login_box" && widget.outputName == m_connector;
-  });
+  return std::ranges::any_of(
+      m_config->config().features.get<LockscreenWidgetsConfig>().widgets, [this](const DesktopWidgetState& widget) {
+        return widget.type != "login_box" && widget.outputName == m_connector;
+      }
+  );
 }
 
 void LockEditor::pickLayout(int index) {
@@ -861,9 +869,9 @@ void LockEditor::setFocus(const Focus& focus) {
 }
 
 void LockEditor::loadWallpaperItems() {
-  const ThemeMode configured = shellThemeMode(m_config->config().theme);
+  const ThemeMode configured = shellThemeMode(themeSettings(m_config->config()));
   const std::string directory = wallpaper::resolveGlobalWallpaperDirectory(
-      m_config->config().wallpaper, wallpaper::effectiveThemeMode(configured, configured == ThemeMode::Light)
+      wallpaperSettings(m_config->config()), wallpaper::effectiveThemeMode(configured, configured == ThemeMode::Light)
   );
   m_wallItems = LockEditorWallpaper::items(m_wall.tab, directory);
   std::vector<std::string> live;
@@ -1141,12 +1149,12 @@ void LockEditor::save() {
   // Free placement is its own layout: the lock keeps the Centered auth area and draws the placed widgets.
   const std::string layout = m_freeEdited ? std::string("custom")
       : m_layoutPicked                     ? std::string(LockEditorBar::kLayoutNames[static_cast<std::size_t>(m_draft.layout)])
-                                           : m_config->config().lockscreen.layout;
+                                           : lockscreenSettings(m_config->config()).layout;
   if (m_freeEdited || m_freeDiscard) {
     saveFree();
   }
   const std::string theme = LockEditorBar::kThemeNames[static_cast<std::size_t>(m_draft.theme)];
-  const auto& lock = m_config->config().lockscreen;
+  const auto& lock = lockscreenSettings(m_config->config());
   const LockscreenConfig preview = previewConfig();
   std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> changes;
   const auto change = [&](const char* key, const auto& next, const auto& now) {

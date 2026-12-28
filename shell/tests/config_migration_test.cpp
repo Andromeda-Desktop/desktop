@@ -1,6 +1,7 @@
+#include "bar/bar_settings.h"
+#include "bar/island_lanes.h"
 #include "config/config_migrations.h"
 #include "config/config_service.h"
-#include "config/island_lanes.h"
 #include "protocols/toml.h"
 #include "wayland/wayland_connection.h"
 
@@ -18,7 +19,7 @@ namespace {
   const toml::table kNoBase;
   int g_syntheticMigrationApplications = 0;
 
-  void countSyntheticMigration(toml::table&, const toml::table&, noctalia::config::schema::Diagnostics&) {
+  void countSyntheticMigration(toml::table&, const toml::table&, andromeda::config::schema::Diagnostics&) {
     ++g_syntheticMigrationApplications;
   }
 
@@ -29,44 +30,44 @@ namespace {
     }
   }
 
-  bool hasIssuePath(const noctalia::config::LegacyConfigIssues& issues, std::string_view path) {
+  bool hasIssuePath(const andromeda::config::LegacyConfigIssues& issues, std::string_view path) {
     return std::ranges::any_of(issues, [path](const auto& issue) { return issue.path == path; });
   }
 
   void checkLockscreenThemeMigration() {
     // style maps to theme: classic -> andromeda, ryoku -> ryoku; the old key goes.
     toml::table classic = toml::parse("[lockscreen]\nstyle = \"classic\"\n");
-    noctalia::config::LegacyConfigIssues issues;
-    noctalia::config::normalizeLegacyConfig(classic, issues);
+    andromeda::config::LegacyConfigIssues issues;
+    andromeda::config::normalizeLegacyConfig(classic, issues);
     expect(classic["lockscreen"]["theme"].value<std::string>() == "andromeda", "classic did not become andromeda");
     expect(!classic["lockscreen"]["style"], "style was kept next to theme");
     expect(hasIssuePath(issues, "lockscreen.style"), "style migration raised no issue");
 
     // The merged config never invents a theme: an unset key keeps the Andromeda default.
     toml::table unset = toml::parse("[bar.main]\nradius = 12\n");
-    noctalia::config::LegacyConfigIssues unsetIssues;
-    noctalia::config::normalizeLegacyConfig(unset, unsetIssues);
+    andromeda::config::LegacyConfigIssues unsetIssues;
+    andromeda::config::normalizeLegacyConfig(unset, unsetIssues);
     expect(!unset["lockscreen"], "normalization invented a lockscreen theme");
     expect(unsetIssues.empty(), "an unset theme raised an issue");
 
     // An explicit theme wins over a leftover style.
     toml::table both = toml::parse("[lockscreen]\ntheme = \"andromeda\"\nstyle = \"ryoku\"\n");
-    noctalia::config::LegacyConfigIssues bothIssues;
-    noctalia::config::normalizeLegacyConfig(both, bothIssues);
+    andromeda::config::LegacyConfigIssues bothIssues;
+    andromeda::config::normalizeLegacyConfig(both, bothIssues);
     expect(both["lockscreen"]["theme"].value<std::string>() == "andromeda", "style overrode an explicit theme");
 
     // The Settings overrides file migrates without inventing a theme.
     toml::table sidecar = toml::parse("[lockscreen]\nstyle = \"classic\"\n");
-    noctalia::config::schema::Diagnostics diag;
-    (void)noctalia::config::applyPendingConfigMigrations(sidecar, kNoBase, 16, diag);
+    andromeda::config::schema::Diagnostics diag;
+    (void)andromeda::config::applyPendingConfigMigrations(sidecar, kNoBase, 16, diag);
     expect(sidecar["lockscreen"]["theme"].value<std::string>() == "andromeda", "sidecar style was not migrated");
     // An overrides file from an older install (it records config_version) keeps the Ryoku look it had.
     toml::table oldSidecar = toml::parse("config_version = 16\n[dock]\nradius = 8\n");
-    (void)noctalia::config::applyPendingConfigMigrations(oldSidecar, kNoBase, 16, diag);
+    (void)andromeda::config::applyPendingConfigMigrations(oldSidecar, kNoBase, 16, diag);
     expect(oldSidecar["lockscreen"]["theme"].value<std::string>() == "ryoku", "an older install lost the Ryoku look");
     // A fresh overrides file (no version yet, all migrations run) keeps the Andromeda default.
     toml::table freshSidecar = toml::parse("[dock]\nradius = 8\n");
-    (void)noctalia::config::applyPendingConfigMigrations(freshSidecar, kNoBase, 0, diag);
+    (void)andromeda::config::applyPendingConfigMigrations(freshSidecar, kNoBase, 0, diag);
     expect(!freshSidecar["lockscreen"], "a fresh install was moved to Ryoku");
   }
 
@@ -93,8 +94,8 @@ namespace {
       start = ["weather"]
       center = ["clock"]
     )");
-    noctalia::config::schema::Diagnostics diag;
-    (void)noctalia::config::applyPendingConfigMigrations(saved, kNoBase, 26, diag);
+    andromeda::config::schema::Diagnostics diag;
+    (void)andromeda::config::applyPendingConfigMigrations(saved, kNoBase, 26, diag);
     const auto first = [&saved](std::string_view bar) {
       return (*saved["bar"][bar]["start"].as_array())[0].value<std::string>().value_or("");
     };
@@ -137,8 +138,8 @@ namespace {
       id = "status"
       members = ["status_battery"]
     )");
-    noctalia::config::schema::Diagnostics diag;
-    (void)noctalia::config::applyPendingConfigMigrations(saved, kNoBase, 29, diag);
+    andromeda::config::schema::Diagnostics diag;
+    (void)andromeda::config::applyPendingConfigMigrations(saved, kNoBase, 29, diag);
     const auto& end = *saved["bar"]["macos"]["end"].as_array();
     expect(end.size() == 9 && end[3].value<std::string>() == "group:tools", "a saved macOS bar got no tools group");
     expect(end[1].value<std::string>() == "live_capsules", "a saved macOS bar got no live capsules");
@@ -168,11 +169,11 @@ namespace {
     )";
     const auto endLane = [&macos](int version) {
       toml::table root = toml::parse(std::format("config_version = {}\n{}", version, macos));
-      noctalia::config::schema::Diagnostics diag;
-      const auto stored = noctalia::config::storedConfigVersion(root, diag);
+      andromeda::config::schema::Diagnostics diag;
+      const auto stored = andromeda::config::storedConfigVersion(root, diag);
       expect(stored.has_value() && !diag.hasErrors(), "a version `next` or main wrote was refused");
-      const int applied = noctalia::config::applyPendingConfigMigrations(root, kNoBase, stored.value_or(0), diag);
-      expect(applied == noctalia::config::currentConfigVersion(), "a moved step did not reach the current version");
+      const int applied = andromeda::config::applyPendingConfigMigrations(root, kNoBase, stored.value_or(0), diag);
+      expect(applied == andromeda::config::currentConfigVersion(), "a moved step did not reach the current version");
       return root["bar"]["macos"]["end"].as_array()->size();
     };
     expect(endLane(28) == 9, "an update from a release missed the bar's new places");
@@ -182,7 +183,7 @@ namespace {
     expect(endLane(31) == 6 && endLane(32) == 6, "the bar changed again on a computer that follows `next`");
 
     int last = 0;
-    for (const auto& migration : noctalia::config::configMigrations()) {
+    for (const auto& migration : andromeda::config::configMigrations()) {
       expect(migration.toVersion > last, "two steps share a number, or stand out of order");
       last = migration.toVersion;
     }
@@ -210,8 +211,8 @@ namespace {
       start = ["clock"]
       capsule_radius = 8.0
     )");
-    noctalia::config::schema::Diagnostics diag;
-    (void)noctalia::config::applyPendingConfigMigrations(saved, kNoBase, 23, diag);
+    andromeda::config::schema::Diagnostics diag;
+    (void)andromeda::config::applyPendingConfigMigrations(saved, kNoBase, 23, diag);
     const auto number = [&saved](std::string_view bar, std::string_view key) {
       return saved["bar"][bar][key].value<double>().value_or(-1.0);
     };
@@ -239,8 +240,8 @@ namespace {
     toml::table pinned = toml::parse(
         "[dock]\npinned = [\"foot\", \"dev.noctalia.Noctalia\"]\n[widget.apps]\npinned = [\"dev.noctalia.Noctalia\"]\n"
     );
-    noctalia::config::LegacyConfigIssues issues;
-    noctalia::config::normalizeLegacyConfig(pinned, issues);
+    andromeda::config::LegacyConfigIssues issues;
+    andromeda::config::normalizeLegacyConfig(pinned, issues);
     expect(pinned["dock"]["pinned"][1].value<std::string>() == "dev.andromeda.Settings", "the dock lost Settings");
     expect(pinned["dock"]["pinned"][0].value<std::string>() == "foot", "another dock pin changed");
     expect(
@@ -250,41 +251,41 @@ namespace {
 
   void checkVersionGating() {
     toml::table legacy = toml::parse("[lockscreen]\nstyle = \"classic\"\n");
-    noctalia::config::schema::Diagnostics diag;
-    const auto stored = noctalia::config::storedConfigVersion(legacy, diag);
+    andromeda::config::schema::Diagnostics diag;
+    const auto stored = andromeda::config::storedConfigVersion(legacy, diag);
     expect(stored == 0, "missing config_version was not treated as legacy version 0");
-    const int applied = noctalia::config::applyPendingConfigMigrations(legacy, kNoBase, stored.value_or(0), diag);
-    expect(applied == noctalia::config::currentConfigVersion(), "pending migration did not reach current version");
+    const int applied = andromeda::config::applyPendingConfigMigrations(legacy, kNoBase, stored.value_or(0), diag);
+    expect(applied == andromeda::config::currentConfigVersion(), "pending migration did not reach current version");
     expect(legacy["lockscreen"]["theme"].value<std::string>() == "andromeda", "sidecar migration did not run");
 
     toml::table current = toml::parse(std::format(
-        "config_version = {}\n[lockscreen]\nstyle = \"classic\"\n", noctalia::config::currentConfigVersion()
+        "config_version = {}\n[lockscreen]\nstyle = \"classic\"\n", andromeda::config::currentConfigVersion()
     ));
-    noctalia::config::schema::Diagnostics currentDiag;
-    const auto currentStored = noctalia::config::storedConfigVersion(current, currentDiag);
-    expect(currentStored == noctalia::config::currentConfigVersion(), "current config_version was not read");
-    (void)noctalia::config::applyPendingConfigMigrations(current, kNoBase, currentStored.value_or(0), currentDiag);
+    andromeda::config::schema::Diagnostics currentDiag;
+    const auto currentStored = andromeda::config::storedConfigVersion(current, currentDiag);
+    expect(currentStored == andromeda::config::currentConfigVersion(), "current config_version was not read");
+    (void)andromeda::config::applyPendingConfigMigrations(current, kNoBase, currentStored.value_or(0), currentDiag);
     expect(!current["lockscreen"]["theme"], "current sidecar replayed a historical migration");
 
     toml::table invalid = toml::parse("config_version = \"one\"");
-    noctalia::config::schema::Diagnostics invalidDiag;
+    andromeda::config::schema::Diagnostics invalidDiag;
     expect(
-        !noctalia::config::storedConfigVersion(invalid, invalidDiag).has_value(), "invalid config_version was accepted"
+        !andromeda::config::storedConfigVersion(invalid, invalidDiag).has_value(), "invalid config_version was accepted"
     );
     expect(invalidDiag.hasErrors(), "invalid config_version did not produce an error");
     expect(invalidDiag.hasFatalErrors(), "invalid config_version was not document-fatal");
 
     toml::table future = toml::parse("config_version = 999");
-    noctalia::config::schema::Diagnostics futureDiag;
+    andromeda::config::schema::Diagnostics futureDiag;
     expect(
-        !noctalia::config::storedConfigVersion(future, futureDiag).has_value(), "future config_version was accepted"
+        !andromeda::config::storedConfigVersion(future, futureDiag).has_value(), "future config_version was accepted"
     );
     expect(futureDiag.hasErrors(), "future config_version did not produce an error");
     expect(futureDiag.hasFatalErrors(), "future config_version was not document-fatal");
 
-    noctalia::config::schema::Diagnostics baseline;
+    andromeda::config::schema::Diagnostics baseline;
     baseline.componentError("widget.clock.timezone", "widget.clock", "unknown timezone", "clock.timezone.unknown");
-    noctalia::config::schema::Diagnostics candidate = baseline;
+    andromeda::config::schema::Diagnostics candidate = baseline;
     candidate.error("accessibility.ui_scale", "expected a number", "config.type.number");
     const auto introduced = candidate.introducedErrorsComparedTo(baseline);
     expect(introduced.entries.size() == 1, "diagnostic comparison did not isolate the new error");
@@ -294,68 +295,68 @@ namespace {
   }
 
   void checkReminderFingerprint() {
-    const noctalia::config::LegacyConfigIssues first = {{1, "bar.main", "message"}};
-    const noctalia::config::LegacyConfigIssues reordered = {
+    const andromeda::config::LegacyConfigIssues first = {{1, "bar.main", "message"}};
+    const andromeda::config::LegacyConfigIssues reordered = {
         {1, "bar.second", "message"},
         {1, "bar.main", "different display message"},
     };
-    const noctalia::config::LegacyConfigIssues sameReordered = {
+    const andromeda::config::LegacyConfigIssues sameReordered = {
         {1, "bar.main", "message"},
         {1, "bar.second", "message"},
     };
 
-    const std::string firstFingerprint = noctalia::config::legacyConfigIssueFingerprint(first);
-    const std::string expandedFingerprint = noctalia::config::legacyConfigIssueFingerprint(reordered);
+    const std::string firstFingerprint = andromeda::config::legacyConfigIssueFingerprint(first);
+    const std::string expandedFingerprint = andromeda::config::legacyConfigIssueFingerprint(reordered);
     expect(
-        expandedFingerprint == noctalia::config::legacyConfigIssueFingerprint(sameReordered),
+        expandedFingerprint == andromeda::config::legacyConfigIssueFingerprint(sameReordered),
         "fingerprint depends on issue ordering or display message"
     );
     expect(
-        noctalia::config::legacyConfigFingerprintHasNewIssues(expandedFingerprint, firstFingerprint),
+        andromeda::config::legacyConfigFingerprintHasNewIssues(expandedFingerprint, firstFingerprint),
         "new issue was not detected"
     );
     expect(
-        !noctalia::config::legacyConfigFingerprintHasNewIssues(firstFingerprint, expandedFingerprint),
+        !andromeda::config::legacyConfigFingerprintHasNewIssues(firstFingerprint, expandedFingerprint),
         "removing an issue was treated as introducing one"
     );
 
     constexpr std::int64_t kStart = 1'000'000;
     expect(
-        !noctalia::config::legacyConfigReminderIntervalElapsed(
-            kStart + noctalia::config::kLegacyConfigReminderIntervalSeconds - 1, kStart
+        !andromeda::config::legacyConfigReminderIntervalElapsed(
+            kStart + andromeda::config::kLegacyConfigReminderIntervalSeconds - 1, kStart
         ),
         "reminder became due before three days"
     );
     expect(
-        noctalia::config::legacyConfigReminderIntervalElapsed(
-            kStart + noctalia::config::kLegacyConfigReminderIntervalSeconds, kStart
+        andromeda::config::legacyConfigReminderIntervalElapsed(
+            kStart + andromeda::config::kLegacyConfigReminderIntervalSeconds, kStart
         ),
         "reminder was not due at three days"
     );
     expect(
-        noctalia::config::legacyConfigReminderIntervalElapsed(kStart - 1, kStart),
+        andromeda::config::legacyConfigReminderIntervalElapsed(kStart - 1, kStart),
         "backward clock change did not make the reminder due"
     );
   }
 
   void checkRegistryOrdering() {
     int previousVersion = 0;
-    for (const auto& migration : noctalia::config::configMigrations()) {
+    for (const auto& migration : andromeda::config::configMigrations()) {
       expect(migration.toVersion > previousVersion, "migration registry is out of order");
       expect(!migration.summary.empty(), "migration registry entry has no summary");
       expect(migration.apply != nullptr, "migration registry entry has no apply function");
       previousVersion = migration.toVersion;
     }
     expect(
-        previousVersion == noctalia::config::currentConfigVersion(),
+        previousVersion == andromeda::config::currentConfigVersion(),
         "current config version does not match the registry"
     );
     // Stored files record version 17; a lower current version would reject them as "newer than supported".
-    expect(noctalia::config::currentConfigVersion() >= 17, "current config version fell below stored files");
+    expect(andromeda::config::currentConfigVersion() >= 17, "current config version fell below stored files");
   }
 
   void checkLargeCurrentRegistrySkipsBodies() {
-    std::vector<noctalia::config::ConfigMigration> migrations;
+    std::vector<andromeda::config::ConfigMigration> migrations;
     migrations.reserve(100);
     for (int version = 1; version <= 100; ++version) {
       migrations.push_back({
@@ -366,13 +367,13 @@ namespace {
     }
 
     toml::table root;
-    noctalia::config::schema::Diagnostics diag;
+    andromeda::config::schema::Diagnostics diag;
     g_syntheticMigrationApplications = 0;
-    const int current = noctalia::config::applyPendingConfigMigrations(root, kNoBase, 100, diag, migrations);
+    const int current = andromeda::config::applyPendingConfigMigrations(root, kNoBase, 100, diag, migrations);
     expect(current == 100, "synthetic current version changed");
     expect(g_syntheticMigrationApplications == 0, "current sidecar executed historical migration bodies");
 
-    const int upgraded = noctalia::config::applyPendingConfigMigrations(root, kNoBase, 99, diag, migrations);
+    const int upgraded = andromeda::config::applyPendingConfigMigrations(root, kNoBase, 99, diag, migrations);
     expect(upgraded == 100, "synthetic upgrade did not reach the current version");
     expect(g_syntheticMigrationApplications == 1, "synthetic upgrade did not execute exactly one pending body");
   }
@@ -385,9 +386,9 @@ namespace {
         "[widget.enum]\ncombine_apps = \"when_full\"\n"
         "[widget.other]\nrunning_bar = true\n"
     );
-    noctalia::config::schema::Diagnostics diag;
-    const int applied = noctalia::config::applyPendingConfigMigrations(root, kNoBase, 17, diag);
-    expect(applied == noctalia::config::currentConfigVersion(), "combine migration did not reach current version");
+    andromeda::config::schema::Diagnostics diag;
+    const int applied = andromeda::config::applyPendingConfigMigrations(root, kNoBase, 17, diag);
+    expect(applied == andromeda::config::currentConfigVersion(), "combine migration did not reach current version");
     expect(root["widget"]["on"]["combine_apps"].value<std::string>() == "always", "true did not become always");
     expect(root["widget"]["off"]["combine_apps"].value<std::string>() == "never", "false did not become never");
     expect(root["widget"]["enum"]["combine_apps"].value<std::string>() == "when_full", "an enum value was rewritten");
@@ -396,15 +397,15 @@ namespace {
 
   void checkAccentSourceMigration() {
     toml::table root = toml::parse("config_version = 19\n[theme]\naccent_source = \"color\"\n");
-    noctalia::config::schema::Diagnostics diag;
-    (void)noctalia::config::applyPendingConfigMigrations(root, kNoBase, 19, diag);
+    andromeda::config::schema::Diagnostics diag;
+    (void)andromeda::config::applyPendingConfigMigrations(root, kNoBase, 19, diag);
     expect(root["theme"]["accent_source"].value<std::string>() == "theme", "accent_source color did not become theme");
     toml::table wallpaper = toml::parse("config_version = 19\n[theme]\naccent_source = \"wallpaper\"\n");
-    (void)noctalia::config::applyPendingConfigMigrations(wallpaper, kNoBase, 19, diag);
+    (void)andromeda::config::applyPendingConfigMigrations(wallpaper, kNoBase, 19, diag);
     expect(wallpaper["theme"]["accent_source"].value<std::string>() == "wallpaper", "accent_source wallpaper was rewritten");
     toml::table handWritten = toml::parse("[theme]\naccent_source = \"color\"\n");
-    noctalia::config::LegacyConfigIssues issues;
-    noctalia::config::normalizeLegacyConfig(handWritten, issues);
+    andromeda::config::LegacyConfigIssues issues;
+    andromeda::config::normalizeLegacyConfig(handWritten, issues);
     expect(handWritten["theme"]["accent_source"].value<std::string>() == "theme", "config.toml color did not become theme");
     expect(hasIssuePath(issues, "theme.accent_source"), "config.toml color gave no reminder");
   }
@@ -440,9 +441,9 @@ namespace {
         "auto_hide = true\n"
         "smart_auto_hide = false\n"
     );
-    noctalia::config::schema::Diagnostics diag;
-    const int applied = noctalia::config::applyPendingConfigMigrations(root, kNoBase, 23, diag);
-    expect(applied == noctalia::config::currentConfigVersion(), "hide migration did not reach current version");
+    andromeda::config::schema::Diagnostics diag;
+    const int applied = andromeda::config::applyPendingConfigMigrations(root, kNoBase, 23, diag);
+    expect(applied == andromeda::config::currentConfigVersion(), "hide migration did not reach current version");
     expect(root["bar"]["smart"]["hide"].value<std::string>() == "covered", "smart did not win over auto");
     for (const char* key : {"auto_hide", "smart_auto_hide", "reserve_space", "auto_hide_delay_ms",
                             "show_on_workspace_switch"}) {
@@ -483,7 +484,7 @@ namespace {
         "[dock]\n"
         "auto_hide = true\n"
     );
-    (void)noctalia::config::applyPendingConfigMigrations(partial, base, 23, diag);
+    (void)andromeda::config::applyPendingConfigMigrations(partial, base, 23, diag);
     expect(
         partial["bar"]["smart_in_base"]["hide"].value<std::string>() == "covered",
         "override setting only auto_hide did not read smart_auto_hide from base"
@@ -506,8 +507,8 @@ namespace {
         "auto_hide = false\n"
         "smart_auto_hide = false\n"
     );
-    noctalia::config::LegacyConfigIssues issues;
-    noctalia::config::normalizeLegacyConfig(handWritten, issues);
+    andromeda::config::LegacyConfigIssues issues;
+    andromeda::config::normalizeLegacyConfig(handWritten, issues);
     expect(handWritten["bar"]["main"]["hide"].value<std::string>() == "always", "config.toml auto_hide did not migrate");
     expect(!handWritten["bar"]["main"]["auto_hide"], "config.toml auto_hide was not erased");
     expect(
@@ -520,10 +521,10 @@ namespace {
     expect(hasIssuePath(issues, "dock"), "config.toml dock gave no reminder");
 
     toml::table current = toml::parse(std::format(
-        "config_version = {}\n[dock]\nauto_hide = true\n", noctalia::config::currentConfigVersion()
+        "config_version = {}\n[dock]\nauto_hide = true\n", andromeda::config::currentConfigVersion()
     ));
-    (void)noctalia::config::applyPendingConfigMigrations(
-        current, kNoBase, noctalia::config::currentConfigVersion(), diag
+    (void)andromeda::config::applyPendingConfigMigrations(
+        current, kNoBase, andromeda::config::currentConfigVersion(), diag
     );
     expect(!current["dock"]["hide"], "current sidecar replayed the hide migration");
   }
@@ -531,9 +532,9 @@ namespace {
   void checkLockedScreenOffMigration() {
     const auto locked = [](std::string_view text, std::string_view rule, const toml::table& base = kNoBase) {
       toml::table root = toml::parse(text);
-      noctalia::config::schema::Diagnostics diag;
-      const auto stored = noctalia::config::storedConfigVersion(root, diag);
-      (void)noctalia::config::applyPendingConfigMigrations(root, base, stored.value_or(0), diag);
+      andromeda::config::schema::Diagnostics diag;
+      const auto stored = andromeda::config::storedConfigVersion(root, diag);
+      (void)andromeda::config::applyPendingConfigMigrations(root, base, stored.value_or(0), diag);
       expect(!diag.hasErrors(), "locked screen-off migration produced an error");
       return root["idle"]["behavior"][rule]["locked_timeout"].value<double>();
     };
@@ -582,8 +583,8 @@ namespace {
       center = []
       end = ["tray", "live_capsules", "macos_clock"]
     )");
-    noctalia::config::schema::Diagnostics diag;
-    (void)noctalia::config::applyPendingConfigMigrations(saved, kNoBase, 37, diag);
+    andromeda::config::schema::Diagnostics diag;
+    (void)andromeda::config::applyPendingConfigMigrations(saved, kNoBase, 37, diag);
     const auto lane = [&saved](std::string_view bar, std::string_view key) { return saved["bar"][bar][key].as_array(); };
     expect((*lane("windows", "start"))[0].value<std::string>() == "stats" && lane("windows", "start")->size() == 2,
            "a saved Windows layout got no numbers");
@@ -596,9 +597,9 @@ namespace {
   void checkDockPlaceMigration() {
     const auto place = [](std::string_view text) {
       toml::table root = toml::parse(text);
-      noctalia::config::schema::Diagnostics diag;
-      const auto stored = noctalia::config::storedConfigVersion(root, diag);
-      (void)noctalia::config::applyPendingConfigMigrations(root, toml::table{}, stored.value_or(0), diag);
+      andromeda::config::schema::Diagnostics diag;
+      const auto stored = andromeda::config::storedConfigVersion(root, diag);
+      (void)andromeda::config::applyPendingConfigMigrations(root, toml::table{}, stored.value_or(0), diag);
       expect(!diag.hasErrors(), "the dock place migration produced an error");
       return root["dock"]["place"].value<std::string>();
     };
@@ -617,8 +618,8 @@ namespace {
   void checkKeyboardOpenMigration() {
     const auto migrated = [](std::string_view keys, int version = 28) {
       toml::table root = toml::parse(std::format("config_version = {}\n[on_screen_keyboard]\n{}", version, keys));
-      noctalia::config::schema::Diagnostics diag;
-      (void)noctalia::config::applyPendingConfigMigrations(root, kNoBase, version, diag);
+      andromeda::config::schema::Diagnostics diag;
+      (void)andromeda::config::applyPendingConfigMigrations(root, kNoBase, version, diag);
       expect(!root["on_screen_keyboard"]["open_on_touch"], "open_on_touch survived the migration");
       return root["on_screen_keyboard"]["open"].value<std::string>();
     };
@@ -629,8 +630,8 @@ namespace {
     expect(migrated("open_on_touch = false\n", 38) == "never", "a file `next` wrote kept the old switch");
 
     toml::table handWritten = toml::parse("[on_screen_keyboard]\nopen_on_touch = false\n");
-    noctalia::config::LegacyConfigIssues issues;
-    noctalia::config::normalizeLegacyConfig(handWritten, issues);
+    andromeda::config::LegacyConfigIssues issues;
+    andromeda::config::normalizeLegacyConfig(handWritten, issues);
     expect(handWritten["on_screen_keyboard"]["open"].value<std::string>() == "never", "config.toml was not migrated");
     expect(hasIssuePath(issues, "on_screen_keyboard.open_on_touch"), "config.toml open_on_touch gave no reminder");
   }
@@ -638,8 +639,8 @@ namespace {
   void checkPluginSourcesMigration() {
     const auto migrate = [](std::string_view text, const toml::table& base) {
       toml::table root = toml::parse(text);
-      noctalia::config::schema::Diagnostics diag;
-      (void)noctalia::config::applyPendingConfigMigrations(root, base, 26, diag);
+      andromeda::config::schema::Diagnostics diag;
+      (void)andromeda::config::applyPendingConfigMigrations(root, base, 26, diag);
       return root;
     };
     const auto sourceCount = [](const toml::table& root) {
@@ -675,8 +676,8 @@ namespace {
         "[bar.islands.monitor.\"DP-2\"]\ncenter = [\"clock\"]\n"
         "[bar.full]\nislands = false\ncenter = [\"clock\"]\n"
     );
-    noctalia::config::schema::Diagnostics diag;
-    (void)noctalia::config::applyPendingConfigMigrations(root, kNoBase, 21, diag);
+    andromeda::config::schema::Diagnostics diag;
+    (void)andromeda::config::applyPendingConfigMigrations(root, kNoBase, 21, diag);
     expect(!root["bar"]["islands"]["center"], "a hidden center lane on an islands bar was kept");
     expect(!root["bar"]["islands"]["monitor"]["DP-2"]["center"], "a hidden monitor center lane was kept");
     expect(root["bar"]["islands"]["end"].as_array() != nullptr, "the end lane was removed with the center lane");
@@ -685,24 +686,24 @@ namespace {
     // config.toml makes the bar a full bar: its center lane showed, and stays.
     toml::table fullInBase = toml::parse("config_version = 21\n[bar.main]\ncenter = [\"clock\"]\n");
     const toml::table base = toml::parse("[bar.main]\nislands = false\n");
-    (void)noctalia::config::applyPendingConfigMigrations(fullInBase, base, 21, diag);
+    (void)andromeda::config::applyPendingConfigMigrations(fullInBase, base, 21, diag);
     expect(fullInBase["bar"]["main"]["center"].as_array() != nullptr, "a full bar from config.toml lost its center lane");
 
     // The overrides file wins over config.toml: an islands bar there loses its center lane.
     toml::table islandsOverBase = toml::parse("config_version = 21\n[bar.main]\nislands = true\ncenter = [\"clock\"]\n");
-    (void)noctalia::config::applyPendingConfigMigrations(islandsOverBase, base, 21, diag);
+    (void)andromeda::config::applyPendingConfigMigrations(islandsOverBase, base, 21, diag);
     expect(!islandsOverBase["bar"]["main"]["center"], "islands = true in the overrides file kept a hidden center lane");
 
     // A new overrides file has no config_version yet: its center widgets were added on a build that shows them.
     toml::table fresh = toml::parse("[bar.islands]\ncenter = [\"windows_clock\"]\n");
-    (void)noctalia::config::applyPendingConfigMigrations(fresh, kNoBase, 0, diag);
+    (void)andromeda::config::applyPendingConfigMigrations(fresh, kNoBase, 0, diag);
     expect(fresh["bar"]["islands"]["center"].as_array() != nullptr, "a new file lost its center widgets");
 
     // A file already at the current version is left alone.
     toml::table current = toml::parse(
-        std::format("config_version = {}\n[bar.islands]\ncenter = [\"clock\"]\n", noctalia::config::currentConfigVersion())
+        std::format("config_version = {}\n[bar.islands]\ncenter = [\"clock\"]\n", andromeda::config::currentConfigVersion())
     );
-    (void)noctalia::config::applyPendingConfigMigrations(current, kNoBase, noctalia::config::currentConfigVersion(), diag);
+    (void)andromeda::config::applyPendingConfigMigrations(current, kNoBase, andromeda::config::currentConfigVersion(), diag);
     expect(current["bar"]["islands"]["center"].as_array() != nullptr, "the migration ran again on a current file");
   }
 
@@ -717,7 +718,7 @@ namespace {
 
   BarConfig resolveBar(const BarConfig& base) {
     const WaylandOutput output;
-    return ConfigService::resolveForOutput(base, output, 1.0F);
+    return barForOutput(base, output, 1.0F);
   }
 
   void checkDefaultIslandEndLane() {
@@ -808,9 +809,9 @@ namespace {
         "[widget.named]\nfont_weight = 700\ncapsule_radius = 4\n"
     );
     const toml::table widgetBase = toml::parse("[widget.named]\ntype = \"taskbar\"\n");
-    noctalia::config::schema::Diagnostics diag;
-    const int version = noctalia::config::applyPendingConfigMigrations(root, widgetBase, 24, diag);
-    expect(version == noctalia::config::currentConfigVersion(), "retired look keys migration did not advance version");
+    andromeda::config::schema::Diagnostics diag;
+    const int version = andromeda::config::applyPendingConfigMigrations(root, widgetBase, 24, diag);
+    expect(version == andromeda::config::currentConfigVersion(), "retired look keys migration did not advance version");
     expect(!diag.hasErrors(), "retired look keys migration produced an error");
     expect(root["shell"]["borders"].value<bool>() == false, "any false old border key must set shell.borders = false");
     expect(!root["shell"]["button_borders"] && !root["shell"]["card_borders"], "old shell border keys were not erased");
@@ -845,17 +846,17 @@ namespace {
         "the widget type from the base config was not used"
     );
     expect(root["widget"]["meter"]["font_family"].is_value(), "a plugin manifest's own key was erased");
-    expect(noctalia::config::isRetiredConfigPath("widget.clock.anchor"), "isRetiredConfigPath missed widget key");
-    expect(!noctalia::config::isRetiredConfigPath("widget.clock.scale"), "widget.scale should not be retired");
+    expect(andromeda::config::isRetiredConfigPath("widget.clock.anchor"), "isRetiredConfigPath missed widget key");
+    expect(!andromeda::config::isRetiredConfigPath("widget.clock.scale"), "widget.scale should not be retired");
 
-    expect(noctalia::config::isRetiredConfigPath("shell.show_close_buttons"), "isRetiredConfigPath missed shell key");
-    expect(noctalia::config::isRetiredConfigPath("shell.shadow.direction"), "isRetiredConfigPath missed shell.shadow.direction");
-    expect(noctalia::config::isRetiredConfigPath("dock.monitor.DP-1.active_scale"), "isRetiredConfigPath missed dock monitor key");
-    expect(noctalia::config::isRetiredConfigPath("bar.main.monitor.DP-1.dead_zone.actions.left"), "isRetiredConfigPath missed bar dead_zone action");
-    expect(noctalia::config::isRetiredConfigPath("bar.main.monitor.DP-1.layer"), "isRetiredConfigPath missed bar monitor layer");
-    expect(noctalia::config::isRetiredConfigPath("theme.sync_color_scheme"), "isRetiredConfigPath missed theme key");
-    expect(!noctalia::config::isRetiredConfigPath("bar.main.margin_ends"), "bar.main.margin_ends should not be retired");
-    expect(!noctalia::config::isRetiredConfigPath("shell.unknown_typo"), "isRetiredConfigPath matched unknown typo");
+    expect(andromeda::config::isRetiredConfigPath("shell.show_close_buttons"), "isRetiredConfigPath missed shell key");
+    expect(andromeda::config::isRetiredConfigPath("shell.shadow.direction"), "isRetiredConfigPath missed shell.shadow.direction");
+    expect(andromeda::config::isRetiredConfigPath("dock.monitor.DP-1.active_scale"), "isRetiredConfigPath missed dock monitor key");
+    expect(andromeda::config::isRetiredConfigPath("bar.main.monitor.DP-1.dead_zone.actions.left"), "isRetiredConfigPath missed bar dead_zone action");
+    expect(andromeda::config::isRetiredConfigPath("bar.main.monitor.DP-1.layer"), "isRetiredConfigPath missed bar monitor layer");
+    expect(andromeda::config::isRetiredConfigPath("theme.sync_color_scheme"), "isRetiredConfigPath missed theme key");
+    expect(!andromeda::config::isRetiredConfigPath("bar.main.margin_ends"), "bar.main.margin_ends should not be retired");
+    expect(!andromeda::config::isRetiredConfigPath("shell.unknown_typo"), "isRetiredConfigPath matched unknown typo");
 
     toml::table opacity = toml::parse(
         "config_version = 24\n"
@@ -865,7 +866,7 @@ namespace {
         "[bar.pills.monitor.DP-1]\nbackground_opacity = 0.2\n"
     );
     const toml::table opacityBase = toml::parse("[bar.bare]\nislands = false\n");
-    (void)noctalia::config::applyPendingConfigMigrations(opacity, opacityBase, 24, diag);
+    (void)andromeda::config::applyPendingConfigMigrations(opacity, opacityBase, 24, diag);
     expect(!opacity["bar"]["bare"]["background_opacity"] && !opacity["bar"]["glassy"]["background_opacity"]
                && !opacity["bar"]["pills"]["monitor"]["DP-1"]["background_opacity"],
            "background_opacity was not erased");
@@ -878,7 +879,7 @@ namespace {
         "[shell]\nbutton_borders = true\ncard_borders = true\ninput_borders = true\npopup_borders = true\n"
         "[osd]\nborder = true\n"
     );
-    (void)noctalia::config::applyPendingConfigMigrations(allTrue, kNoBase, 24, diag);
+    (void)andromeda::config::applyPendingConfigMigrations(allTrue, kNoBase, 24, diag);
     expect(!allTrue["shell"]["borders"], "shell.borders must stay unset when no old border key was false");
 
     toml::table retiredRest = toml::parse(
@@ -913,7 +914,7 @@ namespace {
     retiredRest["calendar"].as_table()->insert_or_assign("dedupe_ignore_patterns", toml::array{"x"});
     retiredRest["lockscreen"].as_table()->insert_or_assign("transition_duration", 900);
     retiredRest["lockscreen"].as_table()->insert_or_assign("edge_smoothness", 0.5);
-    (void)noctalia::config::applyPendingConfigMigrations(retiredRest, kNoBase, 24, diag);
+    (void)andromeda::config::applyPendingConfigMigrations(retiredRest, kNoBase, 24, diag);
     expect(!diag.hasErrors(), "retired rest keys migration produced an error");
     expect(!retiredRest["wallpaper"]["transition_duration"], "wallpaper.transition_duration not erased");
     expect(!retiredRest["wallpaper"]["automation"]["recursive"], "wallpaper.automation.recursive not erased");
@@ -944,9 +945,9 @@ namespace {
     expect(!retiredRest["calendar"]["dedupe_ignore_patterns"], "dedupe_ignore_patterns not erased");
     expect(!retiredRest["lockscreen"]["transition_duration"], "lockscreen.transition_duration not erased");
     expect(!retiredRest["lockscreen"]["edge_smoothness"], "lockscreen.edge_smoothness not erased");
-    expect(noctalia::config::isRetiredConfigPath("shell.launcher.show_navigation_labels"), "missed launcher retired path");
-    expect(noctalia::config::isRetiredConfigPath("osd.kinds.volume"), "missed osd.kinds.volume retired path");
-    expect(noctalia::config::isRetiredConfigPath("keybinds.validate"), "missed keybinds.validate retired path");
+    expect(andromeda::config::isRetiredConfigPath("shell.launcher.show_navigation_labels"), "missed launcher retired path");
+    expect(andromeda::config::isRetiredConfigPath("osd.kinds.volume"), "missed osd.kinds.volume retired path");
+    expect(andromeda::config::isRetiredConfigPath("keybinds.validate"), "missed keybinds.validate retired path");
   }
 
 } // namespace

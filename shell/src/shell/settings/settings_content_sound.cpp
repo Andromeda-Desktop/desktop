@@ -1,5 +1,7 @@
 #include "shell/settings/settings_content_sound.h"
 
+#include "app_catalog/app_identity.h"
+#include "app_catalog/desktop_entry.h"
 #include "core/deferred_call.h"
 #include "i18n/i18n.h"
 #include "pipewire/audio_glyphs.h"
@@ -16,8 +18,6 @@
 #include "shell/settings/settings_places.h"
 #include "shell/settings/settings_row_pieces.h"
 #include "shell/settings/settings_selection_style.h"
-#include "system/app_identity.h"
-#include "system/desktop_entry.h"
 #include "system/easyeffects_service.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"

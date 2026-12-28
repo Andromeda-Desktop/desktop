@@ -1,5 +1,6 @@
 // The shell scale keys are the only user keys; the compositor's appearance.ui_scale and corner_scale mirror them. A
 // shell key that no config file sets takes the compositor's value once, clamped to the shell range.
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "protocols/async_file_writer.h"
@@ -82,10 +83,14 @@ int main() {
   {
     ConfigService config;
     batch(config, "1.25", "0.5");
-    expect(near(config.config().accessibility.uiScale, 1.25F), "an unset ui_scale did not take the compositor value");
+    expect(
+        near(accessibilitySettings(config.config()).uiScale, 1.25F), "an unset ui_scale did not take the compositor value"
+    );
     expect(near(config.config().shell.cornerRadiusScale, 0.5F), "an unset corner scale did not take the compositor value");
     batch(config, "1.4", "1.5");
-    expect(near(config.config().accessibility.uiScale, 1.25F), "a later batch (the shell's own mirror) seeded again");
+    expect(
+        near(accessibilitySettings(config.config()).uiScale, 1.25F), "a later batch (the shell's own mirror) seeded again"
+    );
   }
   if (!waitForWrite(overridesFile)) {
     return 1;
@@ -93,7 +98,9 @@ int main() {
   {
     ConfigService restarted;
     batch(restarted, "1.4", "1.5");
-    expect(near(restarted.config().accessibility.uiScale, 1.25F), "a seeded key was replaced at the next start");
+    expect(
+        near(accessibilitySettings(restarted.config()).uiScale, 1.25F), "a seeded key was replaced at the next start"
+    );
     expect(near(restarted.config().shell.cornerRadiusScale, 0.5F), "a seeded corner scale was replaced at the next start");
   }
 
@@ -102,7 +109,7 @@ int main() {
   {
     ConfigService config;
     batch(config, "1.4", "3");
-    expect(near(config.config().accessibility.uiScale, 1.1F), "a ui_scale the config file sets was replaced");
+    expect(near(accessibilitySettings(config.config()).uiScale, 1.1F), "a ui_scale the config file sets was replaced");
     expect(near(config.config().shell.cornerRadiusScale, 2.0F), "the compositor corner scale was not clamped to the shell range");
     if (!waitForWrite(overridesFile)) {
       return 1;
@@ -114,7 +121,10 @@ int main() {
   {
     ConfigService config;
     batch(config, "9", "1");
-    expect(near(config.config().accessibility.uiScale, 1.5F), "the compositor ui scale was not clamped to the shell range");
+    expect(
+        near(accessibilitySettings(config.config()).uiScale, 1.5F),
+        "the compositor ui scale was not clamped to the shell range"
+    );
     if (!waitForWrite(overridesFile)) {
       return 1;
     }
@@ -126,7 +136,7 @@ int main() {
     ConfigService config;
     batch(config, "abc", "");
     expect(
-        near(config.config().accessibility.uiScale, Tokens::interfaceDefaultScale),
+        near(accessibilitySettings(config.config()).uiScale, Tokens::interfaceDefaultScale),
         "an unparsable compositor value changed the shell key"
     );
     if (!waitForWrite(overridesFile)) {
@@ -139,7 +149,7 @@ int main() {
   {
     ConfigService config;
     batch(config, "1", "1");
-    expect(near(config.config().accessibility.uiScale, 1.0F), "a compositor ui scale of 1 chosen by the user was lost");
+    expect(near(accessibilitySettings(config.config()).uiScale, 1.0F), "a compositor ui scale of 1 chosen by the user was lost");
     if (!waitForWrite(overridesFile)) {
       return 1;
     }
@@ -151,7 +161,7 @@ int main() {
     ConfigService config;
     batch(config, "1", "1", false);
     expect(
-        near(config.config().accessibility.uiScale, Tokens::interfaceDefaultScale),
+        near(accessibilitySettings(config.config()).uiScale, Tokens::interfaceDefaultScale),
         "an older compositor's default ui scale replaced the new default"
     );
   }

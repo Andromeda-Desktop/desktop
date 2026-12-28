@@ -1,4 +1,4 @@
-#include "shell/desktop/widget_grid.h"
+#include "widgets/widget_grid.h"
 #include "tests/test_check.h"
 
 #include <algorithm>

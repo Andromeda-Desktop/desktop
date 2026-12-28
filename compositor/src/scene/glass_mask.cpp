@@ -1,6 +1,7 @@
 #include "scene/glass_mask.h"
 
-#include "config/config.h"
+#include "scene/animation_settings.h"
+#include "scene/appearance_settings.h"
 #include "server/surface_motion.h"
 #include "wlr.h"
 
@@ -13,7 +14,7 @@ namespace andromeda {
     // A coverage mask reads as a distance map that holds half a px each way: its own antialiasing is the outline.
     constexpr float kCoverageSpread = 0.5F;
     // Reduced motion switches the front at once, as it does the client's blur behind the clock.
-    bool frontFades() { return config().animation.enabled && !config().appearance.reduceMotion; }
+    bool frontFades() { return animationSettings().enabled && !appearanceSettings().reduceMotion; }
   } // namespace
 
   int GlassMask::pollBackdrop(const DskSurfaceManager* dsk, wlr_surface* surface) {

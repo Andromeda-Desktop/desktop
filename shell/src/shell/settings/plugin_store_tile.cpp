@@ -1,3 +1,4 @@
+#include "scripting/plugins_config.h"
 #include "shell/settings/plugin_store_tile.h"
 
 #include "config/config_types.h"

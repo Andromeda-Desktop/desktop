@@ -1,6 +1,5 @@
 #include "layout/drop_target.h"
 
-#include "config/config.h"
 #include "layout/dwindle.h"
 #include "layout/layout.h"
 #include "layout/master.h"

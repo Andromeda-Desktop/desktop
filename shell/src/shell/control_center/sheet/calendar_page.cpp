@@ -3,8 +3,10 @@
 #include "core/input/pointer_axis.h"
 
 #include "calendar/calendar_service.h"
+#include "calendar/calendar_settings.h"
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
+#include "control_center/control_center_settings.h"
 #include "core/ui_phase.h"
 #include "i18n/i18n.h"
 #include "render/animation/animation.h"
@@ -82,10 +84,11 @@ std::unique_ptr<Flex> CalendarPage::create() {
   }
 
   if (m_config != nullptr) {
-    m_showEventsCard = m_config->config().controlCenter.calendarTab.showEventsCard;
-    m_showWeekNumbers = m_config->config().controlCenter.calendarTab.showWeekNumbers;
-    const auto system = m_config->config().controlCenter.calendarTab.nepaliCalendar ? calendar_view::CalendarSystem::Nepali
-                                                                                    : calendar_view::CalendarSystem::Gregorian;
+    const auto& calendarTab = controlCenterSettings(m_config->config()).calendarTab;
+    m_showEventsCard = calendarTab.showEventsCard;
+    m_showWeekNumbers = calendarTab.showWeekNumbers;
+    const auto system = calendarTab.nepaliCalendar ? calendar_view::CalendarSystem::Nepali
+                                                   : calendar_view::CalendarSystem::Gregorian;
     if (system != m_system) {
       m_system = system;
       focusToday();
@@ -404,7 +407,7 @@ void CalendarPage::updateWeather() {
 std::unique_ptr<Flex> CalendarPage::createHeaderActions() {
   const float scale = contentScale();
   if (m_config != nullptr) {
-    m_showEventsCard = m_config->config().controlCenter.calendarTab.showEventsCard;
+    m_showEventsCard = controlCenterSettings(m_config->config()).calendarTab.showEventsCard;
   }
   return ui::row(
       {
@@ -948,7 +951,7 @@ void CalendarPage::addEventsEmptyState(float scale) {
     return label;
   };
   // No account: the card offers the set-up instead of an empty list.
-  if (m_config->config().calendar.accounts.empty()) {
+  if (calendarSettings(m_config->config()).accounts.empty()) {
     while (!content->children().empty()) {
       content->removeChild(content->children().back().get());
     }

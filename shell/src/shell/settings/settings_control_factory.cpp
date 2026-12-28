@@ -6,10 +6,11 @@
 #include "i18n/i18n.h"
 #include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
-#include "shell/bar/widget_action.h"
-#include "shell/bar/widget_gesture.h"
-#include "shell/settings/color_spec_picker.h"
-#include "shell/settings/path_browse.h"
+#include "bar/widget_action.h"
+#include "bar/widget_gesture.h"
+#include "shell/color_spec_picker.h"
+#include "shell/path_browse.h"
+#include "shell/row_clicks.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pages.h"
@@ -50,18 +51,10 @@
 
 namespace settings {
 
-namespace {
+using row_clicks::isRowControl;
+using row_clicks::rowActivation;
 
-  // A switch or menu a row click acts on, or nothing.
-  std::function<void()> rowActivation(Node* control) {
-    if (auto* toggle = dynamic_cast<Toggle*>(control)) {
-      return [toggle] { toggle->activate(); };
-    }
-    if (auto* select = dynamic_cast<Select*>(control)) {
-      return [select] { select->toggleOpen(); };
-    }
-    return {};
-  }
+namespace {
 
   // Switches, sliders and menus have no text of their own: their row's title names them for assistive technology.
   void nameControls(Node& node, const std::string& name) {
@@ -75,41 +68,6 @@ namespace {
     }
     for (const auto& child : node.children()) {
       nameControls(*child, name);
-    }
-  }
-
-  // Anything a pointer press acts on; labels are input areas too but take no press.
-  bool isRowControl(Node* node) {
-    if (dynamic_cast<Label*>(node) != nullptr) {
-      return false;
-    }
-    return dynamic_cast<Toggle*>(node) != nullptr || dynamic_cast<Select*>(node) != nullptr
-        || dynamic_cast<Button*>(node) != nullptr || dynamic_cast<Input*>(node) != nullptr
-        || dynamic_cast<Slider*>(node) != nullptr || dynamic_cast<Segmented*>(node) != nullptr
-        || dynamic_cast<Stepper*>(node) != nullptr
-        || dynamic_cast<Checkbox*>(node) != nullptr || dynamic_cast<RadioButton*>(node) != nullptr
-        || dynamic_cast<ColorPicker*>(node) != nullptr || dynamic_cast<SearchPicker*>(node) != nullptr
-        || dynamic_cast<GlyphPicker*>(node) != nullptr || dynamic_cast<InputArea*>(node) != nullptr;
-  }
-
-  struct RowScan {
-    int controls = 0;
-    bool hasLabel = false;
-    Node* control = nullptr;
-    Node* holder = nullptr; // the row's direct child that holds the control
-  };
-
-  void scanRow(Node& node, Node* holder, RowScan& scan) {
-    for (const auto& child : node.children()) {
-      Node* top = holder != nullptr ? holder : child.get();
-      if (isRowControl(child.get())) {
-        ++scan.controls;
-        scan.control = child.get();
-        scan.holder = top;
-      } else {
-        scan.hasLabel = scan.hasLabel || dynamic_cast<Label*>(child.get()) != nullptr;
-        scanRow(*child, top, scan);
-      }
     }
   }
 
@@ -659,31 +617,14 @@ namespace {
   }
 
   void SettingsControlFactory::bindRowClicks(Node& root) {
-    if (isRowControl(&root)) {
-      return;
-    }
-    if (auto* piece = dynamic_cast<pieces::Piece*>(&root);
-        piece != nullptr && (piece->hasCover() || bindPieceOpener(*piece))) {
-      return;
-    }
-    auto* row = dynamic_cast<Flex*>(&root);
-    if (row != nullptr && row->direction() == FlexDirection::Horizontal) {
-      if (row->hasCover() || bindRowOpener(*row)) {
-        return;
+    row_clicks::bindRowClicks(root, [](Node& node) {
+      if (auto* piece = dynamic_cast<pieces::Piece*>(&node);
+          piece != nullptr && (piece->hasCover() || bindPieceOpener(*piece))) {
+        return true;
       }
-      RowScan scan;
-      scanRow(*row, nullptr, scan);
-      if (scan.controls == 1 && scan.hasLabel) {
-        if (std::function<void()> click = rowActivation(scan.control)) {
-          scan.holder->setZIndex(2);
-          row->setCover(ui::inputArea({.onClick = [click](const InputArea::PointerData&) { click(); }}));
-          return;
-        }
-      }
-    }
-    for (const auto& child : root.children()) {
-      bindRowClicks(*child);
-    }
+      auto* row = dynamic_cast<Flex*>(&node);
+      return row != nullptr && row->direction() == FlexDirection::Horizontal && !row->hasCover() && bindRowOpener(*row);
+    });
   }
 
   std::unique_ptr<Flex> SettingsControlFactory::layoutRow(

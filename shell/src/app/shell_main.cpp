@@ -11,7 +11,7 @@
 #include "cli/help.h"
 #include "cli/schema_root.h"
 #include "compositors/compositor_detect.h"
-#include "config/cli.h"
+#include "app/config_cli.h"
 #include "config/legacy_home_move.h"
 #include "core/build_info.h"
 #include "core/log.h"
@@ -20,6 +20,7 @@
 #include "ipc/cli.h"
 #include "launcher/dmenu_cli.h"
 #include "protocols/crash_capture.h"
+#include "protocols/heap.h"
 #include "scripting/plugin_lint.h"
 
 #include <librsvg/rsvg.h>
@@ -282,6 +283,7 @@ namespace {
 // The shell behind the `andromeda-shell` launcher (src/main.cpp), which has already set the allocator and the locale.
 extern "C" __attribute__((visibility("default"))) int noctalia_shell_main_v1(int argc, char* argv[]) {
   sys::takeServiceNotifySocket();
+  heap::adoptSmallPages();
   // Undo the launcher's jemalloc preload in the environment: apps the shell starts must not inherit it. The check on
   // LD_PRELOAD itself keeps a stale inherited ANDROMEDA_JEMALLOC from deleting the user's own preload.
 #ifdef NOCTALIA_JEMALLOC_PATH
@@ -322,7 +324,7 @@ extern "C" __attribute__((visibility("default"))) int noctalia_shell_main_v1(int
   // The shell and the config CLI read the config roots; `msg` and the helpers do not. The lock process moves them
   // itself, unless it has to leave the user's files alone.
   if (argc < 2 || std::strcmp(argv[1], "config") == 0) {
-    noctalia::config::moveLegacyHomes();
+    andromeda::config::moveLegacyHomes();
   }
 
   if (argc >= 2) {
@@ -344,9 +346,9 @@ extern "C" __attribute__((visibility("default"))) int noctalia_shell_main_v1(int
       return runLockMode(argc, argv);
     }
     if (std::strcmp(argv[1], "config") == 0)
-      return noctalia::config::runCli(argc, argv);
+      return andromeda::config::runCli(argc, argv);
     if (std::strcmp(argv[1], "dmenu") == 0)
-      return noctalia::launcher::runDmenuCli(argc, argv);
+      return andromeda::launcher::runDmenuCli(argc, argv);
     if (std::strcmp(argv[1], "plugins") == 0)
       return noctalia::plugins::runCli(argc, argv);
   }

@@ -1,8 +1,8 @@
 #include "greeter/greetd_client.h"
 
 #include "core/log.h"
+#include "core/sys/secure_wipe.h"
 #include "protocols/ipc_channel.h"
-#include "util/secure_wipe.h"
 
 #include <algorithm>
 #include <cerrno>

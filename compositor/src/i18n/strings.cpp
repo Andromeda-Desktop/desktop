@@ -1,16 +1,17 @@
 #include "i18n/strings.h"
 
 #include "andromeda_data_dir.h"
-#include "config/config.h"
 #include "core/log.h"
 
 #include <filesystem>
 #include <format>
+#include <utility>
 
 namespace strings {
 
   namespace {
     constexpr Logger kLog("i18n");
+    std::function<std::string()> g_languageProvider;
 
     struct Loaded {
       std::string language;
@@ -28,7 +29,7 @@ namespace strings {
 
     const Loaded& loaded() {
       static Loaded s;
-      const std::string& language = andromeda::config().appearance.language;
+      const std::string language = g_languageProvider ? g_languageProvider() : std::string{};
       if (s.ready && s.language == language) {
         return s;
       }
@@ -45,16 +46,18 @@ namespace strings {
     }
   } // namespace
 
+  void setLanguageProvider(std::function<std::string()> provider) { g_languageProvider = std::move(provider); }
+
   std::string lookup(std::string_view key, std::span<const i18n::detail::Pair> args) {
     const Loaded& s = loaded();
-    auto it = s.active.find(key);
-    if (it == s.active.end()) {
-      it = s.fallback.find(key);
-      if (it == s.fallback.end()) {
+    auto text = s.active.find(key);
+    if (!text.has_value()) {
+      text = s.fallback.find(key);
+      if (!text.has_value()) {
         return std::format("!!{}!!", key);
       }
     }
-    return args.empty() ? it->second : i18n::detail::interpolate(it->second, args);
+    return args.empty() ? std::string(*text) : i18n::detail::interpolate(*text, args);
   }
 
 } // namespace strings

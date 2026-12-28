@@ -35,9 +35,15 @@ pub fn is_desktop(exe: &str) -> bool {
     exe.rsplit('/').next() == Some("andromeda")
 }
 
-/// The executable of one `journalctl -o json` coredump line: `COREDUMP_EXE`, else `COREDUMP_COMM`.
-pub fn exe_of(line: &str) -> Option<String> {
-    let entry: serde_json::Value = serde_json::from_str(line).ok()?;
+/// Whether a systemd unit name is a `systemd-coredump` instance.
+pub fn is_coredump_unit(unit: &str) -> bool {
+    unit.strip_prefix("systemd-coredump@")
+        .and_then(|rest| rest.strip_suffix(".service"))
+        .is_some_and(|instance| !instance.is_empty())
+}
+
+/// The executable of one journal coredump entry: `COREDUMP_EXE`, else `COREDUMP_COMM`.
+fn exe_from_entry(entry: &serde_json::Value) -> Option<String> {
     if entry.get("MESSAGE_ID")?.as_str()? != COREDUMP_ID {
         return None;
     }
@@ -47,6 +53,22 @@ pub fn exe_of(line: &str) -> Option<String> {
     }
     let field = |k: &str| entry.get(k).and_then(serde_json::Value::as_str).filter(|s| !s.is_empty());
     field("COREDUMP_EXE").or_else(|| field("COREDUMP_COMM")).filter(|exe| !in_build_tree(exe)).map(str::to_owned)
+}
+
+/// Turns `journalctl -o json` output into crash executables and the last `__CURSOR` seen.
+pub fn parse_output(output: &str) -> (Vec<String>, Option<String>) {
+    let mut exes = Vec::new();
+    let mut cursor = None;
+    for line in output.lines() {
+        let Ok(entry) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+        if let Some(c) = entry.get("__CURSOR").and_then(serde_json::Value::as_str).filter(|s| !s.is_empty()) {
+            cursor = Some(c.to_owned());
+        }
+        if let Some(exe) = exe_from_entry(&entry) {
+            exes.push(exe);
+        }
+    }
+    (exes, cursor)
 }
 
 /// A binary run from a build directory (meson `build*`, cargo `target`): a developer's test, not an installed app.
@@ -248,6 +270,10 @@ fn already_saved(store: &Path, name: &str, device: &str, id: &[u8]) -> bool {
 mod tests {
     use super::*;
 
+    fn exe_of(line: &str) -> Option<String> {
+        parse_output(line).0.pop()
+    }
+
     fn fake_devcd(root: &Path, dump: &str) -> PathBuf {
         let _ = std::fs::remove_dir_all(root);
         let pci = root.join("devices/0000:00:02.0");
@@ -361,6 +387,48 @@ mod tests {
         assert_eq!(exe_of(&line("/data/desktop/apps/files/build/andromeda-files")), None);
         assert_eq!(exe_of(&line("/home/u/src/x/target/debug/x")), None);
         assert_eq!(exe_of(&line("/usr/bin/build-helper")).as_deref(), Some("/usr/bin/build-helper"));
+    }
+
+    #[test]
+    fn a_coredump_unit_name_matches_only_instances() {
+        assert!(is_coredump_unit("systemd-coredump@1-1234-0.service"));
+        assert!(is_coredump_unit("systemd-coredump@0-42-1000.service"));
+        assert!(!is_coredump_unit("systemd-coredump@.service"));
+        assert!(!is_coredump_unit("systemd-coredump@1-1234-0.service.d"));
+        assert!(!is_coredump_unit("systemd-coredump.socket"));
+        assert!(!is_coredump_unit("other@1-1234-0.service"));
+        assert!(!is_coredump_unit(""));
+    }
+
+    #[test]
+    fn journal_output_collects_crashes_and_advances_the_cursor() {
+        let output = [
+            format!(
+                r#"{{"__CURSOR":"c1","MESSAGE_ID":"{COREDUMP_ID}","COREDUMP_EXE":"/usr/bin/foot","COREDUMP_COMM":"foot"}}"#
+            ),
+            format!(r#"{{"__CURSOR":"c2","MESSAGE_ID":"{COREDUMP_ID}","COREDUMP_COMM":"bare-comm"}}"#),
+            format!(r#"{{"__CURSOR":"c3","MESSAGE_ID":"{COREDUMP_ID}"}}"#),
+            "not json".to_owned(),
+            format!(
+                r#"{{"__CURSOR":"c4","MESSAGE_ID":"{COREDUMP_ID}","COREDUMP_EXE":"/usr/bin/zen","COREDUMP_CODE":"0"}}"#
+            ),
+        ]
+        .join("\n");
+        let (exes, cursor) = parse_output(&output);
+        assert_eq!(exes, ["/usr/bin/foot", "bare-comm"]);
+        assert_eq!(cursor.as_deref(), Some("c4"));
+        assert_eq!(parse_output(""), (Vec::new(), None));
+        assert_eq!(parse_output("broken line"), (Vec::new(), None));
+    }
+
+    #[test]
+    fn a_broken_line_at_the_end_keeps_the_previous_cursor() {
+        let output = format!(
+            "{{\"__CURSOR\":\"c1\",\"MESSAGE_ID\":\"{COREDUMP_ID}\",\"COREDUMP_EXE\":\"/usr/bin/foot\"}}\n{{\"__CURSOR\":"
+        );
+        let (exes, cursor) = parse_output(&output);
+        assert_eq!(exes, ["/usr/bin/foot"]);
+        assert_eq!(cursor.as_deref(), Some("c1"));
     }
 
     #[test]

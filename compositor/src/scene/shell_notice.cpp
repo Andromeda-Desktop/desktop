@@ -1,10 +1,10 @@
 #include "scene/shell_notice.h"
 
-#include "config/config.h"
 #include "config/keybind_parse.h"
 #include "core/log.h"
+#include "scene/appearance_settings.h"
 #include "scene/border_rect.h"
-#include "scene/color.h"
+#include "core/color.h"
 #include "scene/quit_confirm.h"
 #include "scene/text_buffer.h"
 #include "server/server.h"
@@ -61,7 +61,7 @@ namespace andromeda {
 
     // The first keyboard shortcut for `role` as a person reads it; empty when the user removed them all.
     std::string shortcutFor(Role role, std::string_view modName) {
-      for (const Keybind& bind : config().keybinds) {
+      for (const Keybind& bind : keybindSettings()) {
         if (bindRole(bind) != role || !bind.submap.empty() || bind.keysym == 0 || bind.keysym == XKB_KEY_XF86PowerOff) {
           continue;
         }
@@ -177,7 +177,7 @@ namespace andromeda {
     }
     const int maxTextWidth = outputBox.width > 0 ? std::clamp(outputBox.width - 80, 200, kMaxWidth) : kMaxWidth;
 
-    const auto& colors = config().colors;
+    const auto& colors = colorSettings();
     std::string markup = std::format(
         "<span weight='bold' foreground='{0}'>The desktop isn't running</span>\n"
         "<span foreground='{0}'>Andromeda keeps trying to open it. Your windows are still open.</span>",
@@ -207,7 +207,7 @@ namespace andromeda {
     }
 
     m_tree = wlr_scene_tree_create(m_parent);
-    const int cornerRadius = config().appearance.cornerRadius;
+    const int cornerRadius = appearanceSettings().cornerRadius;
     m_shadow.update(m_tree, rendered.logicalWidth, rendered.logicalHeight, kBorderWidth, cornerRadius);
 
     float borderColor[4]{};

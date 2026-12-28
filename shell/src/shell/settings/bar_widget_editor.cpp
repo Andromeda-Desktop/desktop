@@ -1,8 +1,11 @@
+#include "bar/bar_widget_config.h"
 #include "shell/settings/bar_widget_editor.h"
 
+#include "bar/bar_overrides.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
-#include "config/island_lanes.h"
+#include "bar/bar_settings_schema.h"
+#include "bar/island_lanes.h"
 #include "config/schema/config_schema.h"
 #include "config/schema/engine.h"
 #include "config/schema/ranges.h"
@@ -11,11 +14,12 @@
 #include "render/scene/accessible.h"
 #include "render/scene/hover_tracker.h"
 #include "render/scene/node.h"
-#include "shell/bar/widget_gesture.h"
+#include "bar/widget_gesture.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/settings/bar_shown_lanes.h"
-#include "shell/settings/color_spec_picker.h"
-#include "shell/settings/path_browse.h"
+#include "shell/color_spec_picker.h"
+#include "shell/bar/bar_widget_registry.h"
+#include "shell/path_browse.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_page_rows.h"
@@ -23,13 +27,13 @@
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_selection_style.h"
 #include "shell/settings/stats_value_rows.h"
-#include "shell/settings/widget_settings_registry.h"
 #include "ui/builders.h"
 #include "ui/dialogs/file_dialog.h"
 #include "ui/dialogs/glyph_picker_dialog.h"
 #include "ui/hover_fade.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "util/number_text.h"
 
 #include <algorithm>
 #include <cctype>
@@ -259,12 +263,12 @@ namespace settings {
 
     bool widgetReferenceNameExists(const Config& cfg, std::string_view name) {
       const std::string key(name);
-      if (isBuiltInWidgetType(name) || cfg.widgets.contains(key)) {
+      if (isBuiltInWidgetType(name) || cfg.features.get<BarWidgets>().byName.contains(key)) {
         return true;
       }
 
       std::unordered_set<std::string> seen;
-      for (const auto& bar : cfg.bars) {
+      for (const auto& bar : bars(cfg)) {
         collectWidgetReferenceNames(bar.startWidgets, seen);
         collectWidgetReferenceNames(bar.centerWidgets, seen);
         collectWidgetReferenceNames(bar.endWidgets, seen);
@@ -302,7 +306,7 @@ namespace settings {
     std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>
     widgetReferenceRemovalOverrides(const Config& cfg, std::string_view widgetName) {
       std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> overrides;
-      for (const auto& bar : cfg.bars) {
+      for (const auto& bar : bars(cfg)) {
         appendReferenceRemoval(overrides, {"bar", bar.name, "start"}, bar.startWidgets, widgetName);
         appendReferenceRemoval(overrides, {"bar", bar.name, "center"}, bar.centerWidgets, widgetName);
         appendReferenceRemoval(overrides, {"bar", bar.name, "end"}, bar.endWidgets, widgetName);
@@ -332,7 +336,7 @@ namespace settings {
     std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>
     widgetReferenceRenameOverrides(const Config& cfg, std::string_view oldName, std::string_view newName) {
       std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> overrides;
-      for (const auto& bar : cfg.bars) {
+      for (const auto& bar : bars(cfg)) {
         auto appendRename = [&](std::vector<std::string> path, std::vector<std::string> items) {
           bool changed = false;
           for (auto& item : items) {
@@ -367,7 +371,8 @@ namespace settings {
     }
 
     bool isNamedWidgetInstance(const Config& cfg, std::string_view widgetName) {
-      return cfg.widgets.contains(std::string(widgetName)) && !isBuiltInWidgetType(widgetName);
+      return cfg.features.get<BarWidgets>().byName.contains(std::string(widgetName))
+          && !isBuiltInWidgetType(widgetName);
     }
 
     bool isGuiManagedNamedWidgetInstance(const BarWidgetEditorContext& ctx, std::string_view widgetName) {
@@ -403,7 +408,7 @@ namespace settings {
         });
       };
 
-      for (const auto& bar : cfg.bars) {
+      for (const auto& bar : bars(cfg)) {
         const std::vector<std::string>& baseStart = editedItems({"bar", bar.name, "start"}, bar.startWidgets);
         const std::vector<std::string>& baseCenter = editedItems({"bar", bar.name, "center"}, bar.centerWidgets);
         const std::vector<std::string>& baseEnd = editedItems({"bar", bar.name, "end"}, bar.endWidgets);
@@ -696,7 +701,7 @@ namespace settings {
       if (groupsTouched) {
         const std::vector<std::string> groupPath = capsuleGroupPathForLanePath(laneListPath);
         if (!groupPath.empty()) {
-          batch.emplace_back(groupPath, groups);
+          batch.emplace_back(groupPath, overrideRows(groups));
         }
       }
       if (batch.size() == 1) {
@@ -802,7 +807,7 @@ namespace settings {
         batch.emplace_back(dz.lanePath, draggedLane);
         batch.emplace_back(tz.lanePath, targetLane);
       }
-      batch.emplace_back(groupPath, groups);
+      batch.emplace_back(groupPath, overrideRows(groups));
       setOverrides(batch);
     }
 
@@ -839,7 +844,8 @@ namespace settings {
 
     WidgetSettingValue
     widgetSettingValue(const Config& cfg, std::string_view widgetName, const WidgetSettingSpec& spec) {
-      if (const auto it = cfg.widgets.find(std::string(widgetName)); it != cfg.widgets.end()) {
+      if (const auto it = cfg.features.get<BarWidgets>().byName.find(std::string(widgetName));
+          it != cfg.features.get<BarWidgets>().byName.end()) {
         if (const auto settingIt = it->second.settings.find(spec.schema.key); settingIt != it->second.settings.end()) {
           return settingIt->second;
         }
@@ -1022,8 +1028,8 @@ namespace settings {
         return nullptr;
       }
 
-      const auto widgetIt = ctx.config.widgets.find(std::string(widgetName));
-      if (widgetIt == ctx.config.widgets.end()) {
+      const auto widgetIt = ctx.config.features.get<BarWidgets>().byName.find(std::string(widgetName));
+      if (widgetIt == ctx.config.features.get<BarWidgets>().byName.end()) {
         return nullptr;
       }
 
@@ -1416,7 +1422,7 @@ namespace settings {
       if (emptied) {
         groups.erase(group);
       }
-      setOverrides({{lanePath, lane}, {groupPath, groups}});
+      setOverrides({{lanePath, lane}, {groupPath, overrideRows(groups)}});
     }
 
     // A row whose rare buttons come while the pointer is on it; everything they do is also in the settings its name
@@ -1616,8 +1622,9 @@ namespace settings {
         // An island_* widget has the settings of the one it stands for.
         const std::string settingsName = islandBaseWidgetName(widgetName);
         const auto widgetType = widgetTypeForReference(ctx.config, widgetName);
-        const auto widgetIt = ctx.config.widgets.find(settingsName);
-        const WidgetConfig* widgetConfig = widgetIt != ctx.config.widgets.end() ? &widgetIt->second : nullptr;
+        const auto widgetIt = ctx.config.features.get<BarWidgets>().byName.find(settingsName);
+        const WidgetConfig* widgetConfig =
+            widgetIt != ctx.config.features.get<BarWidgets>().byName.end() ? &widgetIt->second : nullptr;
         std::vector<WidgetSettingSpec> specs;
         if (!widgetType.empty()) {
           specs = widgetSettingSpecs(widgetType, widgetConfig);
@@ -1940,7 +1947,7 @@ namespace settings {
             break;
           }
         }
-        setOverride(groupPath, updated);
+        setOverride(groupPath, overrideRows(updated));
       };
 
       // Controls use the standard settings row (ctx.makeRow), matching the per-widget settings editor.
@@ -1997,7 +2004,7 @@ namespace settings {
               }
           )
       );
-      const auto& borderWidthRange = noctalia::config::schema::kBarCapsuleBorderWidthRange;
+      const auto& borderWidthRange = andromeda::config::schema::kBarCapsuleBorderWidthRange;
       ctx.makeRow(
           *panelPtr, groupEntry("border-width"),
           makeGroupSliderControl(
@@ -2077,7 +2084,7 @@ namespace settings {
                 },
             })
         );
-        const auto& accordionMsRange = noctalia::config::schema::kBarCapsuleAccordionMsRange;
+        const auto& accordionMsRange = andromeda::config::schema::kBarCapsuleAccordionMsRange;
         const auto accordionMsMin = static_cast<double>(*accordionMsRange.min);
         const auto accordionMsMax = static_cast<double>(*accordionMsRange.max);
         const auto accordionMsStep = static_cast<double>(*accordionMsRange.step);
@@ -2139,7 +2146,7 @@ namespace settings {
                     remaining.push_back(gx);
                   }
                 }
-                batch.emplace_back(groupPath, remaining);
+                batch.emplace_back(groupPath, overrideRows(remaining));
                 setOverrides(std::move(batch));
                 if (closeHostedEditor) {
                   closeHostedEditor();
@@ -2486,7 +2493,8 @@ namespace settings {
       if (!isLanePiece(name)) {
         const std::string settingsName = islandBaseWidgetName(name);
         bool widgetEnabled = true;
-        if (auto it = ctx.config.widgets.find(settingsName); it != ctx.config.widgets.end()) {
+        if (auto it = ctx.config.features.get<BarWidgets>().byName.find(settingsName);
+            it != ctx.config.features.get<BarWidgets>().byName.end()) {
           widgetEnabled = it->second.getBool("enabled", true);
         }
         row->addChild(ctx.makeToggle(widgetEnabled, {"widget", settingsName, "enabled"}, std::nullopt));
@@ -2500,7 +2508,7 @@ namespace settings {
       const auto laneItems = shownLane(ctx.config, lanePath);
       // Lane content includes the styles of the capsule groups it holds, so an edit that only lands
       // in the scope's capsule_group array still marks its lane as overridden.
-      const bool overridden = ctx.configService != nullptr && ctx.configService->hasEffectiveBarLaneOverride(lanePath);
+      const bool overridden = ctx.configService != nullptr && hasEffectiveBarLaneOverride(*ctx.configService, lanePath);
       const bool hasGuiOverride = ctx.configService != nullptr && ctx.configService->hasOverride(lanePath);
       const bool monitorLaneExplicit = monitorWidgetListHasExplicitValue(ctx.config, lanePath);
       const bool inherited = isMonitorWidgetListPath(lanePath) && !monitorLaneExplicit;
@@ -2734,7 +2742,7 @@ namespace settings {
                           remaining.push_back(x);
                         }
                       }
-                      setOverrides({{lanePath, laneEntries}, {groupPath, remaining}});
+                      setOverrides({{lanePath, laneEntries}, {groupPath, overrideRows(remaining)}});
                     }
                 ),
                 ctx.scale
@@ -2755,7 +2763,7 @@ namespace settings {
                     }
                     const std::vector<std::string> groupPath = capsuleGroupPathForLanePath(lanePathCopy);
                     if (!groupPath.empty()) {
-                      setOverrides({{groupPath, updated}});
+                      setOverrides({{groupPath, overrideRows(updated)}});
                       if (requestRebuild) {
                         requestRebuild();
                       }

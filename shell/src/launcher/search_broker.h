@@ -1,6 +1,6 @@
 #pragma once
 
-#include "launcher/launcher_provider.h"
+#include "launcher/launcher_result.h"
 
 #include <chrono>
 #include <cstdint>
@@ -10,6 +10,7 @@
 #include <unordered_map>
 #include <vector>
 
+class LauncherProvider;
 class UsageTracker;
 
 // Routes a launcher query to its providers, adds usage, ranks the results and keeps each provider in its time budget

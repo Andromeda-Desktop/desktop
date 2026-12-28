@@ -2,7 +2,7 @@
 #include "shell/bar/bar.h"
 #include "shell/bar/bar_instance.h"
 #include "shell/bar/bar_internal.h"
-#include "shell/chrome_hiding.h"
+#include "util/chrome_hiding.h"
 #include "shell/chrome_windows.h"
 #include "shell/panel/panel_manager.h"
 #include "ui/style.h"
@@ -153,8 +153,9 @@ void Bar::updateHiding(BarInstance& instance) {
     piece.wanted = wanted;
     changed = true;
     autoLayerMotionStarted(instance);
-    piece.anim = instance.animations.drive(
-        piece.anim, piece.shown, wanted ? 1.0F : 0.0F, Style::spring(wanted ? Tokens::springMove : Tokens::springClose),
+    piece.anim = instance.animations.driveReveal(
+        piece.anim, piece.shown, wanted, Style::spring(wanted ? Tokens::springMove : Tokens::springClose),
+        static_cast<float>(instance.barConfig.thickness),
         [this, inst = &instance, i](float v) {
           inst->pieces[i].shown = v;
           syncShownFromPieces(*inst);
@@ -166,7 +167,7 @@ void Bar::updateHiding(BarInstance& instance) {
           inst->pieces[i].anim = 0;
           islandsSettled(*inst);
         },
-        instance.slideRoot, 0.0F, Threshold::px(static_cast<float>(instance.barConfig.thickness))
+        instance.slideRoot
     );
   }
   if (changed) {

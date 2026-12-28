@@ -2,13 +2,13 @@
 
 #include "core/deferred_call.h"
 #include "core/log.h"
+#include "core/sys/secure_wipe.h"
 #include "core/sys/sys.h"
 #include "dbus/name_owner_watch.h"
 #include "dbus/session_bus.h"
 #include "security/secret_collection_probe.h"
 #include "security/secret_service_state.h"
 #include "protocols/crash_capture.h"
-#include "util/secure_wipe.h"
 #include "util/thread_name.h"
 
 #include <algorithm>

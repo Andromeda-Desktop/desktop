@@ -1,7 +1,10 @@
 #include "shell/settings/settings_content_datetime.h"
 
+#include "calendar/calendar_settings.h"
+#include "control_center/control_center_settings.h"
 #include "core/timer_manager.h"
 #include "i18n/i18n.h"
+#include "notes/notes_settings.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_group.h"
@@ -328,32 +331,31 @@ namespace settings {
       rows.add(
           card,
           switchRow(
-              i18n::tr("settings.datetime.week-numbers"), cfg.controlCenter.calendarTab.showWeekNumbers, scale,
+              i18n::tr("settings.datetime.week-numbers"), controlCenterSettings(cfg).calendarTab.showWeekNumbers, scale,
               writes({"control_center", "calendar", "show_week_numbers"})
           ),
           {rows.row("control_center.calendar.show_week_numbers")}
       );
       card.addChild(switchRow(
-          i18n::tr("settings.datetime.nepali-calendar"), cfg.controlCenter.calendarTab.nepaliCalendar, scale,
+          i18n::tr("settings.datetime.nepali-calendar"), controlCenterSettings(cfg).calendarTab.nepaliCalendar, scale,
           writes({"control_center", "calendar", "nepali_calendar"})
       ));
-      if (cfg.calendar.enabled) {
+      const CalendarConfig& calendar = calendarSettings(cfg);
+      if (calendar.enabled) {
         rows.add(
             card,
-            switchRow(
-                i18n::tr("settings.datetime.events"), cfg.calendar.enabled, scale, writes({"calendar", "enabled"})
-            ),
+            switchRow(i18n::tr("settings.datetime.events"), calendar.enabled, scale, writes({"calendar", "enabled"})),
             {rows.row("calendar.enabled")}
         );
         card.addChild(switchRow(
-            i18n::tr("settings.datetime.show-events"), cfg.controlCenter.calendarTab.showEventsCard, scale,
+            i18n::tr("settings.datetime.show-events"), controlCenterSettings(cfg).calendarTab.showEventsCard, scale,
             writes({"control_center", "calendar", "show_events_card"})
         ));
         rows.control(card, rows.row("calendar.dedupe_events"), i18n::tr("settings.datetime.merge-events"));
         rows.add(
             card,
             switchRow(
-                i18n::tr("settings.datetime.reminders"), cfg.calendar.reminders.enabled, scale,
+                i18n::tr("settings.datetime.reminders"), calendar.reminders.enabled, scale,
                 writes({"calendar", "reminders", "enabled"})
             ),
             {rows.row("calendar.reminders.enabled")}
@@ -365,7 +367,8 @@ namespace settings {
       rows.add(
           card,
           switchRow(
-              i18n::tr("settings.datetime.note-reminders"), cfg.notes.reminders, scale, writes({"notes", "reminders"})
+              i18n::tr("settings.datetime.note-reminders"), notesSettings(cfg).reminders, scale,
+              writes({"notes", "reminders"})
           ),
           {rows.row("notes.reminders")}
       );
@@ -388,7 +391,7 @@ namespace settings {
           content, i18n::tr("settings.datetime.accounts"), scale,
           rows.more(ctx.parts, "calendar-more", i18n::tr("settings.datetime.calendar"))
       );
-      if (cfg.calendar.enabled) {
+      if (calendarSettings(cfg).enabled) {
         for (const auto& account : ctx.accounts) {
           auto row = group::link(account.name, account.status, scale, account.open);
           lead(*row, "calendar", scale);

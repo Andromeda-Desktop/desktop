@@ -2,7 +2,7 @@
 
 #include "shell/bar/widgets/app_menu_rows.h"
 #include "shell/bar/widgets/app_menu_source.h"
-#include "shell/bar/widgets/dbus_menu_client.h"
+#include "dbus/appmenu/dbus_menu_client.h"
 
 #include "compositors/andromeda/andromeda_runtime.h"
 #include "compositors/compositor_platform.h"
@@ -13,8 +13,8 @@
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "shell/panel/panel_manager.h"
-#include "system/app_identity.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/app_identity.h"
+#include "app_catalog/desktop_entry.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/context_menu.h"

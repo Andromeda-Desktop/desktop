@@ -12,19 +12,20 @@
 #include "i18n/i18n.h"
 #include "launcher/panel_catalog.h"
 #include "pipewire/sound_player.h"
-#include "shell/bar/widget_gesture.h"
+#include "bar/widget_gesture.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/control_center/control_center_panel.h"
-#include "shell/control_center/shortcut_registry.h"
-#include "shell/settings/color_spec_picker.h"
+#include "shell/shortcuts/shortcut_registry.h"
+#include "shell/color_spec_picker.h"
 #include "shell/settings/settings_content_common.h"
-#include "shell/wallpaper/wallpaper_paths.h"
+#include "wallpaper/wallpaper_paths.h"
 #include "system/sysmon_threshold_profile.h"
 #include "theme/builtin_palettes.h"
 #include "ui/app_icon_colorization.h"
 #include "util/file_utils.h"
 #include "util/string_utils.h"
 #include "compositors/settings_control.h"
+#include "compositors/settings_writes.h"
 
 #include <algorithm>
 #include <array>
@@ -43,8 +44,6 @@ namespace settings {
   using namespace registry_detail;
 
   namespace registry_detail {
-
-    constexpr std::string_view kCompositorPathRoot = "andromeda";
 
     // "appearance.blur.radius" -> "settings.schema.andromeda.appearance-blur-radius"
     std::string compositorLabelKey(std::string_view key) {
@@ -371,7 +370,7 @@ namespace settings {
             Layout, "workspaces", title,
             custom == 0 ? tr("settings.windows.per-workspace-none")
                         : i18n::trp("settings.windows.per-workspace-custom", static_cast<long>(custom)),
-            {std::string(kCompositorPathRoot), "workspaces", "per-workspace"},
+            {std::string(ConfigService::kCompositorRoot), "workspaces", "per-workspace"},
             ButtonSetting{
                 .label = tr("settings.windows.per-workspace-button"),
                 .action = [openDetail, title] { openDetail("workspaces:" + title); },
@@ -468,37 +467,5 @@ namespace settings {
     }
 
   } // namespace registry_detail
-
-  std::string compositorSettingText(const ConfigOverrideValue& value) {
-    return std::visit(
-        []<typename T>(const T& v) -> std::string {
-          if constexpr (std::is_same_v<T, bool>) {
-            return v ? "true" : "false";
-          } else if constexpr (std::is_same_v<T, std::int64_t> || std::is_same_v<T, double>) {
-            return std::format("{}", v);
-          } else if constexpr (std::is_same_v<T, std::string>) {
-            return v;
-          } else {
-            return {};
-          }
-        },
-        value
-    );
-  }
-
-  std::optional<std::string> compositorSettingKey(const std::vector<std::string>& path) {
-    if (path.size() < 2 || path.front() != kCompositorPathRoot) {
-      return std::nullopt;
-    }
-    return StringUtils::join(std::vector<std::string>(path.begin() + 1, path.end()), ".");
-  }
-
-  std::vector<std::string> compositorSettingPath(std::string_view key) {
-    std::vector<std::string> path{std::string(kCompositorPathRoot)};
-    for (const auto part : std::views::split(key, '.')) {
-      path.emplace_back(std::string_view(part));
-    }
-    return path;
-  }
 
 } // namespace settings

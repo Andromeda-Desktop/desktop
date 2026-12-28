@@ -2,9 +2,9 @@
 
 #include "core/lazy_library.h"
 #include "core/log.h"
+#include "core/sys/secure_wipe.h"
 #include "dbus/system_bus.h"
 #include "dbus/system_interactive_call.h"
-#include "util/secure_wipe.h"
 
 #include <crypt.h>
 #include <cstdint>

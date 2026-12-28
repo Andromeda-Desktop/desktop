@@ -7,9 +7,10 @@
 #include "shell/desktop/edit/widget_edit_session.h"
 #include "shell/desktop/edit/widget_edit_view.h"
 #include "shell/desktop/widget_layout.h"
-#include "shell/settings/widget_settings_registry.h"
-#include "ui/signal.h"
+#include "core/signal.h"
 #include "wayland/layer_surface.h"
+#include "widgets/placed_widgets.h"
+#include "widgets/setting_spec.h"
 
 #include <cstdint>
 #include <functional>
@@ -26,7 +27,7 @@ class Input;
 class Node;
 class RenderContext;
 class RenderTarget;
-class Wallpaper;
+class ShownWallpapers;
 class WaylandConnection;
 struct KeyboardEvent;
 struct PointerEvent;
@@ -54,7 +55,7 @@ public:
     WaylandConnection& wayland;
     RenderContext& renderContext;
     ConfigService* config = nullptr;
-    Wallpaper* wallpaper = nullptr;
+    ShownWallpapers* wallpaper = nullptr;
     DesktopWidgetsHost& host;
     desktop_widgets::WidgetLayout& layout;
   };

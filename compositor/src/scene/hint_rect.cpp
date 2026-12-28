@@ -1,11 +1,14 @@
 #include "scene/hint_rect.h"
 
-#include "config/config.h"
+#include "core/animation.h"
+#include "core/animation_loop.h"
+#include "core/color.h"
+#include "design_tokens.h"
 #include "output/output.h"
+#include "scene/animation_settings.h"
+#include "scene/appearance_settings.h"
 #include "scene/border_rect.h"
-#include "scene/color.h"
 #include "scene/glass_panel.h"
-#include "server/server.h"
 
 // clang-format off
 #include <algorithm>
@@ -31,13 +34,13 @@ namespace andromeda {
     }
   } // namespace
 
-  HintRect::HintRect(Server& server, wlr_scene_tree* parent, HintOrder order)
-      : m_server(&server), m_parent(parent), m_order(order) {
-    m_server->registerAnimatable(this);
+  HintRect::HintRect(AnimationLoop& loop, wlr_scene_tree* parent, HintOrder order)
+      : m_loop(loop), m_parent(parent), m_order(order) {
+    m_loop.add(*this);
   }
 
   HintRect::~HintRect() {
-    m_server->unregisterAnimatable(this);
+    m_loop.remove(*this);
     hideImmediate();
     if (m_tree != nullptr) {
       wlr_scene_node_destroy(&m_tree->node);
@@ -128,7 +131,7 @@ namespace andromeda {
     // Taken over while it fades out: the fade turns round from the alpha and speed on screen.
     if (!m_visible) {
       wlr_scene_node_set_enabled(&m_tree->node, true);
-      if (config().animation.enabled) {
+      if (animationSettings().enabled) {
         m_alpha.steerSpring(1.0, motionSpring(Tokens::springFade));
       } else {
         m_alpha.snap(1.0);
@@ -173,7 +176,7 @@ namespace andromeda {
     if (!m_visible) {
       return;
     }
-    if (!config().animation.enabled || m_output == nullptr) {
+    if (!animationSettings().enabled || m_output == nullptr) {
       hideImmediate();
       return;
     }
@@ -250,7 +253,7 @@ namespace andromeda {
     }
     wlr_scene_node_set_position(&m_tree->node, x, y);
     wlr_scene_rect_set_size(m_rect, width, height);
-    const std::array<float, 4> hint = insertHintColor(config().colors);
+    const std::array<float, 4> hint = insertHintColor(colorSettings());
     // Ring and Glow draw the hint colour at full strength, so a user's own hint colour carries into them.
     std::array<float, 4> solid = hint;
     solid[3] = 1.0F;

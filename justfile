@@ -1,6 +1,6 @@
 default: check
 
-[doc('Quiet build of one module (compositor shell portal files player viewer editor calculator time store notes markup system link): one ok line, or the first 3 errors as file:line. Log in /tmp/andromeda-build. Reuses the last result when nothing changed; --force reruns. No module: every module, full output.')]
+[doc('Quiet build of one module (compositor shell portal files player viewer editor calculator time store notes markup wallpaper system link): one ok line, or the first 3 errors as file:line. Log in /tmp/andromeda-build. Reuses the last result when nothing changed; --force reruns. No module: every module, full output.')]
 build module="" force="":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -54,6 +54,16 @@ test module="" filter="" force="":
     just build
     (cd compositor && ../tools/build.sh just test)
     (cd shell && ../tools/build.sh just test)
+
+# Build and test one shell feature alone, without optimization or debug info, for the edit loop: `just quick launcher`. Features: the test suites of shell/meson.build.
+quick feature:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd shell
+    if command -v mold > /dev/null; then export CXX_LD=mold; fi
+    [ -f build-quick/build.ninja ] || ../tools/build.sh meson setup build-quick --buildtype=plain -Doptimization=0 -Ddebug=false -Dtests=enabled
+    ../tools/build.sh ninja -C build-quick {{quote(feature + "-tests")}}
+    ../tools/build.sh meson test -C build-quick --no-rebuild --suite {{quote(feature)}}
 
 # Wait for a log line, pid, file or bus name in one blocking call (tools/wait.sh --help); never sleep or poll.
 [positional-arguments]
@@ -145,9 +155,25 @@ e2e-run +scripts:
 modules:
     @tools/module-check.py
 
+# Shell layers: fails on a new include against the layers of docs/modules.toml or a new include loop; --update tightens tools/shell-layers-allow.txt.
+shell-layers *flags:
+    @tools/shell-layers.py {{flags}}
+
+# Include loops: fails when a loop in shell, compositor or andromeda-ui grows or forms; --update tightens tools/include-loops-allow.txt; --print shows cheapest cuts.
+include-loops *flags:
+    @tools/include-loops.py {{flags}}
+
 # Core owners: fails when code bypasses an owner (.agent/TASK-core.md); --update tightens tools/core-check-allow.txt.
 core-check *flags:
     @tools/core-check.py {{flags}}
+
+# Feature map: fails when a path in docs/map.toml is missing, a build value is unknown, or a scenario is invalid.
+map-check:
+    @tools/tests/map_test.sh
+
+# Regression counts of a built shell against tests/counts-limits.tsv, in its own headless session: `just counts shell/build-f7`; --update lowers the limits.
+counts *args:
+    @tests/counts.sh {{args}}
 
 # How much of Andromeda each language has; `just translations ne` also lists every text Nepali still needs.
 translations *codes:
@@ -190,12 +216,12 @@ win-check:
 macos-terminal:
     tools/macos/terminal.sh
 
-# The gate a session runs: module boundaries, core owners, and the unit tests of each module that differs from its green record (refs/green/<module>).
-check: modules core-check
+# The gate a session runs: shell layers, include loops, module boundaries, core owners, the feature map, and the unit tests of each module that differs from its green record (refs/green/<module>).
+check: shell-layers include-loops modules core-check map-check
     @tools/quiet.sh check
 
 # Every suite, with the compositor checks and the E2E scripts. Too long for a session: GitHub runs these.
-check-all: modules core-check test link system
+check-all: shell-layers include-loops modules core-check map-check test link system
     cd compositor && just check
     just e2e
 

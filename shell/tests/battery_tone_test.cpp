@@ -1,4 +1,4 @@
-#include "shell/bar/widgets/battery_tone.h"
+#include "shell/battery_tone.h"
 
 #include <cstring>
 #include <print>

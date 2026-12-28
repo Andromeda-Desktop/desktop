@@ -2,8 +2,9 @@
 
 #include "config/config_service.h"
 #include "i18n/i18n.h"
-#include "shell/session/session_action_meta.h"
-#include "shell/session/session_action_runner.h"
+#include "lockscreen/lockscreen_settings.h"
+#include "session/session_action_meta.h"
+#include "session/session_settings.h"
 #include "util/fuzzy_match.h"
 #include "util/string_utils.h"
 
@@ -23,7 +24,7 @@ namespace {
 
   struct SessionActionEntry {
     std::size_t index = 0;
-    SessionPanelActionConfig config;
+    SessionAction config;
     std::string title;
     std::string glyph;
     std::string subtitle;
@@ -86,7 +87,7 @@ namespace {
     return session_action::isKnown(action);
   }
 
-  [[nodiscard]] std::string actionSubtitle(const SessionPanelActionConfig& config) {
+  [[nodiscard]] std::string actionSubtitle(const SessionAction& config) {
     if (config.command.has_value() && !StringUtils::trim(*config.command).empty()) {
       return i18n::tr("launcher.providers.session.command-subtitle");
     }
@@ -94,13 +95,13 @@ namespace {
   }
 
   [[nodiscard]] std::vector<SessionActionEntry> collectActions(const ConfigService* config) {
-    const std::vector<SessionPanelActionConfig> source =
-        config != nullptr ? config->config().shell.session.actions : defaultSessionPanelActions();
+    const std::vector<SessionAction> source =
+        config != nullptr ? sessionSettings(config->config()).actions : defaultSessionActions();
 
     std::vector<SessionActionEntry> entries;
     entries.reserve(source.size());
     for (std::size_t i = 0; i < source.size(); ++i) {
-      const SessionPanelActionConfig& row = source[i];
+      const SessionAction& row = source[i];
       if (!row.enabled || !session_action::isKnown(row.action)) {
         continue;
       }
@@ -109,7 +110,7 @@ namespace {
       }
       if ((row.action == "lock" || row.action == "lock_down" || row.action == "lock_and_suspend")
           && config != nullptr
-          && !config->isLockScreenEnabled()) {
+          && !isLockScreenEnabled(config->config())) {
         continue;
       }
 
@@ -134,8 +135,7 @@ namespace {
 
 } // namespace
 
-SessionProvider::SessionProvider(ConfigService* config, SessionActionRunner* actionRunner)
-    : m_config(config), m_actionRunner(actionRunner) {}
+SessionProvider::SessionProvider(ConfigService* config, Hooks hooks) : m_config(config), m_hooks(std::move(hooks)) {}
 
 std::string SessionProvider::displayName() const { return i18n::tr("launcher.providers.session.title"); }
 
@@ -195,9 +195,6 @@ std::optional<LauncherResult> SessionProvider::resultById(const std::string& id)
 }
 
 bool SessionProvider::activate(const LauncherResult& result) {
-  if (m_actionRunner == nullptr) {
-    return false;
-  }
   if (!result.providerId.empty() && result.providerId != id()) {
     return false;
   }
@@ -212,9 +209,9 @@ bool SessionProvider::activate(const LauncherResult& result) {
     if (entry.index == index && entry.config.action == action) {
       if (entry.config.action == "reboot_uefi"
           && (!entry.config.command.has_value() || StringUtils::trim(*entry.config.command).empty())) {
-        m_actionRunner->requestFirmwareReboot(true);
+        m_hooks.rebootToFirmware();
       } else {
-        m_actionRunner->invoke(entry.config, {}, SessionActionRunner::PowerInteraction::Manual);
+        m_hooks.run(entry.config);
       }
       return true;
     }

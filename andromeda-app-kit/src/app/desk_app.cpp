@@ -18,7 +18,7 @@
 #include "time/time_locale.h"
 #include "ui/controls/input.h"
 #include "ui/tooltip/tooltip_manager.h"
-#include "platform/text_input_service.h"
+#include "render/scene/text_input_service.h"
 
 #include <algorithm>
 #include <utility>

@@ -1,26 +1,36 @@
 #include "shell/settings/settings_registry_internal.h"
 #include "shell/desktop_layout/desktop_layout.h"
-#include "config/dock_panel.h"
 #include "config/app_icon_settings.h"
+#include "config/accessibility_settings_schema.h"
 #include "config/config_service.h"
+#include "config/theme_settings_schema.h"
+#include "widgets/placed_widgets.h"
 
 #include "config/config_types.h"
+#include "control_center/control_center_settings_schema.h"
 #include "config/schema/config_schema.h"
 #include "config/schema/ranges.h"
 #include "core/files/directory_scanner.h"
 #include "core/log.h"
 #include "core/process/process.h"
+#include "desktop_icons/desktop_icons_settings_schema.h"
+#include "dock/dock_panel.h"
+#include "dock/dock_settings_schema.h"
 #include "i18n/i18n.h"
+#include "launcher/launcher_settings_schema.h"
 #include "launcher/panel_catalog.h"
 #include "pipewire/sound_player.h"
-#include "shell/bar/widget_gesture.h"
+#include "bar/widget_gesture.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/control_center/control_center_panel.h"
-#include "shell/control_center/shortcut_registry.h"
-#include "shell/settings/color_spec_picker.h"
+#include "shell/shortcuts/shortcut_registry.h"
+#include "shell/color_spec_picker.h"
+#include "shell/hot_corners/hot_corners_settings_schema.h"
+#include "shell/osk/osk_settings_schema.h"
 #include "shell/settings/duration_choices.h"
 #include "shell/settings/settings_choices.h"
-#include "shell/wallpaper/wallpaper_paths.h"
+#include "wallpaper/wallpaper_paths.h"
+#include "wallpaper/wallpaper_settings_schema.h"
 #include "system/sysmon_threshold_profile.h"
 #include "system/system_font.h"
 #include "theme/builtin_palettes.h"
@@ -53,8 +63,8 @@ namespace settings {
     auto& shellRows = ctx.shellRows;
 
     // Appearance
-    auto themeRows = generateSchemaEntries(noctalia::config::schema::themeSchema(), cfg.theme, {"theme"});
-    shellRows = generateSchemaEntries(noctalia::config::schema::shellSchema(), cfg.shell, {"shell"}, &env);
+    auto themeRows = generateSchemaEntries(themeSettingsSchema(), themeSettings(cfg), {"theme"});
+    shellRows = generateSchemaEntries(andromeda::config::schema::shellSchema(), cfg.shell, {"shell"}, &env);
     for (const auto* key : {"mode", "shell_mode", "source"}) {
       appendRow(entries, themeRows, key);
     }
@@ -130,7 +140,7 @@ namespace settings {
       entries.push_back(std::move(e));
     }
     auto accessibilityRows =
-        generateSchemaEntries(noctalia::config::schema::accessibilitySchema(), cfg.accessibility, {"accessibility"});
+        generateSchemaEntries(accessibilitySettingsSchema(), accessibilitySettings(cfg), {"accessibility"});
     appendRow(entries, accessibilityRows, "text_scale");
     appendRow(entries, accessibilityRows, "ui_scale");
     // On andromeda the compositor's appearance.increase_contrast row replaces this one.
@@ -161,7 +171,7 @@ namespace settings {
           PageLinkSetting{
               .id = "accessibility.text_size",
               .value = tr("settings.accessibility.percent", "value",
-                          std::to_string(std::lround(cfg.accessibility.textScale * 100.0F))),
+                          std::to_string(std::lround(accessibilitySettings(cfg).textScale * 100.0F))),
               .open = [openPage = env.openPage] { openPage("appearance", "accessibility.text_scale"); },
           },
           "accessibility assistive font text size larger"
@@ -169,8 +179,9 @@ namespace settings {
     }
     appendRow(entries, shellRows, "borders");
     entries.back().section = SettingsSection::WindowStyle;
-    auto shadowRows =
-        generateSchemaEntries(noctalia::config::schema::shellShadowRowsSchema(), cfg.shell.shadow, {"shell", "shadow"});
+    auto shadowRows = generateSchemaEntries(
+        andromeda::config::schema::shellShadowRowsSchema(), cfg.shell.shadow, {"shell", "shadow"}
+    );
     appendRow(entries, shadowRows, "alpha");
   }
 
@@ -196,7 +207,7 @@ namespace settings {
           {"pink", 0xc4307a},
       }};
       const std::string swatchKey = "settings.schema.andromeda.appearance-accent.swatches.";
-      const AccentSource source = cfg.theme.accentSource;
+      const AccentSource source = themeSettings(cfg).accentSource;
       SelectOption theme{.value = "theme", .label = tr(swatchKey + "theme")};
       if (Color color; tryParseHexColor(env.themeAccent, color)) {
         theme.preview.swatches.push_back(fixedColorSpec(color));
@@ -254,16 +265,17 @@ namespace settings {
           std::move(select), "accent color colour highlight tint wallpaper custom theme"
       ));
     }
-    auto wallpaperRows = generateSchemaEntries(noctalia::config::schema::wallpaperSchema(), cfg.wallpaper, {"wallpaper"});
+    auto wallpaperRows = generateSchemaEntries(wallpaperSettingsSchema(), wallpaperSettings(cfg), {"wallpaper"});
     auto automationRows = generateSchemaEntries(
-        noctalia::config::schema::wallpaperAutomationRowsSchema(), cfg.wallpaper.automation, {"wallpaper", "automation"}
+        wallpaperAutomationRowsSchema(), wallpaperSettings(cfg).automation, {"wallpaper", "automation"}
     );
     const auto fillLeavesSpace = [](const Config& c) {
-      return c.wallpaper.fillMode == WallpaperFillMode::Center || c.wallpaper.fillMode == WallpaperFillMode::Fit;
+      return wallpaperSettings(c).fillMode == WallpaperFillMode::Center
+          || wallpaperSettings(c).fillMode == WallpaperFillMode::Fit;
     };
-    const auto slideshowOn = SettingVisibility{[](const Config& c) { return c.wallpaper.automation.enabled; }};
+    const auto slideshowOn = SettingVisibility{[](const Config& c) { return wallpaperSettings(c).automation.enabled; }};
     const auto byTheSun = [](const Config& c) {
-      return c.wallpaper.automation.order == WallpaperAutomationConfig::Order::TimeOfDay;
+      return wallpaperSettings(c).automation.order == WallpaperAutomationConfig::Order::TimeOfDay;
     };
     const bool severalDisplays =
         std::ranges::count_if(env.availableOutputs, [](const SelectOption& o) { return !o.value.empty(); }) > 1;
@@ -283,7 +295,7 @@ namespace settings {
         SettingsSection::Wallpaper, "directories", tr("settings.schema.wallpaper.directory.label"),
         tr("settings.schema.wallpaper.directory.description"), {"wallpaper", "directory"},
         TextSetting{
-            .value = cfg.wallpaper.directory,
+            .value = wallpaperSettings(cfg).directory,
             .placeholder = FileUtils::defaultPicturesDirectory().string(),
             .browseMode = TextSettingBrowseMode::SelectFolder,
             .browseFileExtensions = {}
@@ -294,7 +306,7 @@ namespace settings {
     const std::vector<std::string> perDisplayFolders{"wallpaper", "per_monitor_directories"};
     if (const auto it = std::ranges::find(entries, perDisplayFolders, &SettingEntry::path);
         it != entries.end() && !severalDisplays) {
-      it->visibleWhen = [](const Config& c) { return c.wallpaper.perMonitorDirectories; };
+      it->visibleWhen = [](const Config& c) { return wallpaperSettings(c).perMonitorDirectories; };
     }
     for (const auto& outputOpt : env.availableOutputs) {
       const std::string& connector = outputOpt.value;
@@ -309,13 +321,13 @@ namespace settings {
       };
       constexpr SettingsSection section = SettingsSection::Wallpaper;
       const WallpaperMonitorOverride* ovr = nullptr;
-      for (const auto& candidate : cfg.wallpaper.monitorOverrides) {
+      for (const auto& candidate : wallpaperSettings(cfg).monitorOverrides) {
         if (candidate.match == connector) {
           ovr = &candidate;
           break;
         }
       }
-      auto perMonOn = SettingVisibility{[](const Config& c) { return c.wallpaper.perMonitorDirectories; }};
+      auto perMonOn = SettingVisibility{[](const Config& c) { return wallpaperSettings(c).perMonitorDirectories; }};
       {
         auto e = makeEntry(
             section, "monitors", connector, tr("settings.schema.wallpaper.fill-color.label"), monitorPath("fill_color"),
@@ -379,7 +391,7 @@ namespace settings {
       }
     }
     {
-      const std::string choice = transitionChoice(cfg.wallpaper.transitions);
+      const std::string choice = transitionChoice(wallpaperSettings(cfg).transitions);
       std::vector<SelectOption> options{
           {std::string(kTransitionRandom), tr("settings.schema.wallpaper.transitions.random")}
       };
@@ -391,7 +403,7 @@ namespace settings {
         options.push_back({std::string(kTransitionSeveral), tr("settings.schema.wallpaper.transitions.several")});
       }
       SelectSetting select{std::move(options), choice};
-      select.groupedCommit = [stored = cfg.wallpaper.transitions](
+      select.groupedCommit = [stored = wallpaperSettings(cfg).transitions](
                                  std::string_view value, const std::vector<std::string>& primaryPath
                              ) {
         return std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>{
@@ -410,10 +422,11 @@ namespace settings {
       auto row = makeEntry(
           SettingsSection::Wallpaper, "automation", tr("settings.schema.wallpaper.automation-interval.label"), {},
           {"wallpaper", "automation", "interval_seconds"},
-          durationSelect(kIntervals, cfg.wallpaper.automation.intervalSeconds, 1, {}), "rotate slideshow interval"
+          durationSelect(kIntervals, wallpaperSettings(cfg).automation.intervalSeconds, 1, {}),
+          "rotate slideshow interval"
       );
       row.visibleWhen = SettingVisibility{[byTheSun](const Config& c) {
-        return c.wallpaper.automation.enabled && !byTheSun(c);
+        return wallpaperSettings(c).automation.enabled && !byTheSun(c);
       }};
       entries.push_back(std::move(row));
     }
@@ -421,10 +434,11 @@ namespace settings {
     if (entries.back().path.back() == "order") {
       entries.back().visibleWhen = slideshowOn;
     }
-    for (const auto& [part, picture] : {std::pair{"morning", &cfg.wallpaper.automation.morning},
-                                        std::pair{"day", &cfg.wallpaper.automation.day},
-                                        std::pair{"evening", &cfg.wallpaper.automation.evening},
-                                        std::pair{"night", &cfg.wallpaper.automation.night}}) {
+    for (const auto& [part, picture] :
+         {std::pair{"morning", &wallpaperSettings(cfg).automation.morning},
+          std::pair{"day", &wallpaperSettings(cfg).automation.day},
+          std::pair{"evening", &wallpaperSettings(cfg).automation.evening},
+          std::pair{"night", &wallpaperSettings(cfg).automation.night}}) {
       auto row = makeEntry(
           SettingsSection::Wallpaper, "automation",
           tr(std::string("settings.schema.wallpaper.automation-") + part + ".label"), {},
@@ -438,7 +452,7 @@ namespace settings {
           "time of day dynamic sun picture"
       );
       row.visibleWhen = SettingVisibility{[byTheSun](const Config& c) {
-        return c.wallpaper.automation.enabled && byTheSun(c);
+        return wallpaperSettings(c).automation.enabled && byTheSun(c);
       }};
       entries.push_back(std::move(row));
     }
@@ -456,7 +470,7 @@ namespace settings {
 
     // Dock and per-monitor dock pages share the same controls. Override pages display effective values while
     // writing to their own table, so untouched fields continue to inherit from the global dock.
-    const auto addDockSettings = [&](const DockConfig& dock, std::vector<std::string> root,
+    const auto addDockSettings = [&](const DockSettings& dock, std::vector<std::string> root,
                                      const std::optional<std::string>& monitorTable) {
       const auto path = [&root](std::string key) {
         auto result = root;
@@ -464,28 +478,29 @@ namespace settings {
         return result;
       };
       const auto currentDock = [monitorTable](const Config& current) {
+        const DockSettings& shared = dockSettings(current);
         if (monitorTable) {
-          if (const auto* override = findDockMonitorOverride(current.dock, *monitorTable)) {
-            return resolveDockMonitorOverride(current.dock, *override);
+          if (const auto* override = findDockMonitorOverride(shared, *monitorTable)) {
+            return resolveDockMonitorOverride(shared, *override);
           }
         }
-        return current.dock;
+        return shared;
       };
 
       // In the panel the dock has the panel's size, hiding and marks: what sets those on its own row steps aside.
       const auto onOwnRow = [&entries, currentDock] {
         SettingVisibility shownBefore = std::move(entries.back().visibleWhen);
         entries.back().visibleWhen = [currentDock, shownBefore = std::move(shownBefore)](const Config& current) {
-          return dock_panel::barShowing(currentDock(current), current.bars) == nullptr
+          return dock_panel::barShowing(currentDock(current), bars(current)) == nullptr
               && (!shownBefore || shownBefore(current));
         };
       };
 
-      auto dockRows = generateSchemaEntries(noctalia::config::schema::dockSchema(), dock, root);
+      auto dockRows = generateSchemaEntries(dockSettingsSchema(), dock, root);
       for (auto& row : dockRows) {
         if (row.path.back() == "show_stacks") {
           row.visibleWhen = [currentDock](const Config& current) {
-            return dock_panel::barShowing(currentDock(current), current.bars) == nullptr;
+            return dock_panel::barShowing(currentDock(current), bars(current)) == nullptr;
           };
         }
       }
@@ -530,8 +545,8 @@ namespace settings {
       {
         auto& row = entries.back();
         auto& select = std::get<SelectSetting>(row.control);
-        const bool inPanel = dock_panel::barShowing(dock, cfg.bars) != nullptr;
-        if (inPanel || std::ranges::any_of(cfg.bars, dock_panel::canHold)) {
+        const bool inPanel = dock_panel::barShowing(dock, bars(cfg)) != nullptr;
+        if (inPanel || std::ranges::any_of(bars(cfg), dock_panel::canHold)) {
           select.options.insert(
               select.options.begin(), {.value = std::string(kInPanel), .label = tr("settings.options.dock-place.panel")}
           );
@@ -553,7 +568,7 @@ namespace settings {
         row.linkedPaths = {placePath};
       }
       // The global row writes the theme value; a monitor override keeps its own icon_size.
-      namespace schema = noctalia::config::schema;
+      namespace schema = andromeda::config::schema;
       const auto themeOrMonitor = [&](std::string_view themeKey, std::string monitorKey) {
         return monitorTable ? path(std::move(monitorKey))
                             : std::vector<std::string>{std::string(ConfigService::kThemeOverridesRoot),
@@ -573,10 +588,11 @@ namespace settings {
       onOwnRow();
     };
 
-    addDockSettings(cfg.dock, {"dock"}, std::nullopt);
-    for (const auto& override : cfg.dock.monitorOverrides) {
+    const DockSettings& shared = dockSettings(cfg);
+    addDockSettings(shared, {"dock"}, std::nullopt);
+    for (const auto& override : shared.monitorOverrides) {
       addDockSettings(
-          resolveDockMonitorOverride(cfg.dock, override), {"dock", "monitor", override.tableName}, override.tableName
+          resolveDockMonitorOverride(shared, override), {"dock", "monitor", override.tableName}, override.tableName
       );
     }
   }
@@ -587,15 +603,14 @@ namespace settings {
     auto& entries = ctx.entries;
 
     // Panels
+    const auto& launcher = launcherSettings(cfg);
     const SettingVisibility launcherFull = [](const Config& c) {
-      return c.shell.launcher.layout == ShellConfig::LauncherLayout::Full;
+      return launcherSettings(c).layout == LauncherLayout::Full;
     };
     const SettingVisibility launcherSimple = [](const Config& c) {
-      return c.shell.launcher.layout == ShellConfig::LauncherLayout::Simple;
+      return launcherSettings(c).layout == LauncherLayout::Simple;
     };
-    auto launcherRows = generateSchemaEntries(
-        noctalia::config::schema::launcherSchema(), cfg.shell.launcher, {"shell", "launcher"}
-    );
+    auto launcherRows = generateSchemaEntries(launcherSettingsSchema(), launcher, {"shell", "launcher"});
     appendRow(entries, launcherRows, "layout");
     for (const auto* key : {"width", "default_view"}) {
       appendRow(entries, launcherRows, key);
@@ -603,13 +618,13 @@ namespace settings {
     }
     appendRow(entries, launcherRows, "start_view");
     entries.back().visibleWhen = [](const Config& c) {
-      return c.shell.launcher.layout == ShellConfig::LauncherLayout::Start;
+      return launcherSettings(c).layout == LauncherLayout::Start;
     };
     appendRow(entries, launcherRows, "categories");
     entries.back().visibleWhen = launcherSimple;
     appendRow(entries, launcherRows, "category_icons_only");
     entries.back().visibleWhen = [launcherSimple](const Config& c) {
-      return launcherSimple(c) && c.shell.launcher.categories;
+      return launcherSimple(c) && launcherSettings(c).categories;
     };
     appendRow(entries, launcherRows, "show_icons");
     // The other looks have a grid of their own: Full for its apps, Start as one of its views.
@@ -617,7 +632,7 @@ namespace settings {
     entries.back().visibleWhen = launcherSimple;
     for (auto& row : launcherRows) {
       if (row.path.back() == "sort_by_usage") {
-        std::get<ToggleSetting>(row.control).enabled = cfg.shell.launcher.trackUsage;
+        std::get<ToggleSetting>(row.control).enabled = launcher.trackUsage;
       }
     }
     appendGroup(entries, launcherRows, "behavior");
@@ -627,7 +642,7 @@ namespace settings {
         SettingsSection::Launcher, "short-names", tr("settings.schema.panels.launcher-nicknames.label"),
         tr("settings.schema.panels.launcher-nicknames.description"), {"shell", "launcher", "nicknames"},
         StringMapSetting{
-            .entries = cfg.shell.launcher.nicknames,
+            .entries = launcher.nicknames,
             .keyPlaceholder = tr("settings.widgets.map-placeholders.nickname"),
             .valuePlaceholder = "Applications:/usr/share/applications/org.gimp.GIMP.desktop",
         },
@@ -637,15 +652,15 @@ namespace settings {
         SettingsSection::Launcher, "short-names", tr("settings.schema.panels.launcher-quicklinks.label"),
         tr("settings.schema.panels.launcher-quicklinks.description"), {"shell", "launcher", "quicklinks"},
         StringMapSetting{
-            .entries = cfg.shell.launcher.quicklinks,
+            .entries = launcher.quicklinks,
             .keyPlaceholder = tr("settings.widgets.map-placeholders.nickname"),
             .valuePlaceholder = "https://github.com/search?q={query}",
         },
         "launcher quicklink web address bookmark search engine site keyword"
     ));
     for (const auto& provider : kLauncherProviderSettings) {
-      const auto it = std::ranges::find(cfg.shell.launcher.providers, provider.name, &LauncherProviderConfig::name);
-      const LauncherProviderConfig* stored = it != cfg.shell.launcher.providers.end() ? &*it : nullptr;
+      const auto it = std::ranges::find(launcher.providers, provider.name, &LauncherProviderConfig::name);
+      const LauncherProviderConfig* stored = it != launcher.providers.end() ? &*it : nullptr;
 
       const bool global =
           stored != nullptr ? stored->global.value_or(provider.globalByDefault) : provider.globalByDefault;
@@ -667,7 +682,7 @@ namespace settings {
 
     // Control Center
     auto controlCenterRows =
-        generateSchemaEntries(noctalia::config::schema::controlCenterSchema(), cfg.controlCenter, {"control_center"});
+        generateSchemaEntries(controlCenterSettingsSchema(), controlCenterSettings(cfg), {"control_center"});
     appendGroup(entries, controlCenterRows, "layout");
     appendGroup(entries, controlCenterRows, "navigation");
     appendGroup(entries, controlCenterRows, "home");
@@ -682,29 +697,29 @@ namespace settings {
 
     // Desktop
     auto desktopWidgetRows = generateSchemaEntries(
-        noctalia::config::schema::desktopWidgetsSchema(), cfg.desktopWidgets, {"desktop_widgets"}
+        widgets::desktopWidgetsSchema(), cfg.features.get<DesktopWidgetsConfig>(), {"desktop_widgets"}
     );
     appendGroup(entries, desktopWidgetRows, "widgets");
     auto desktopIconRows =
-        generateSchemaEntries(noctalia::config::schema::desktopIconsSchema(), cfg.desktopIcons, {"desktop_icons"});
+        generateSchemaEntries(desktopIconsSettingsSchema(), desktopIconsSettings(cfg), {"desktop_icons"});
     appendGroup(entries, desktopIconRows, "icons");
     auto keyboardRows = generateSchemaEntries(
-        noctalia::config::schema::onScreenKeyboardSchema(), cfg.onScreenKeyboard, {"on_screen_keyboard"}
+        onScreenKeyboardSettingsSchema(), onScreenKeyboardSettings(cfg), {"on_screen_keyboard"}
     );
     const std::size_t firstKeyboardRow = entries.size();
     appendGroup(entries, keyboardRows, "on-screen-keyboard");
     // Off, the rows under the switch have nothing to change.
     for (std::size_t i = firstKeyboardRow + 1; i < entries.size(); ++i) {
-      entries[i].visibleWhen = [](const Config& conf) { return conf.onScreenKeyboard.enabled; };
+      entries[i].visibleWhen = [](const Config& conf) { return onScreenKeyboardSettings(conf).enabled; };
     }
 
     // On Andromeda the compositor owns hot corners; the shell's were moved to it (HotCorners::migrateToCompositor).
     if (env.compositorSettings == nullptr) {
-      auto hotCornerRows =
-          generateSchemaEntries(noctalia::config::schema::hotCornersSchema(), cfg.hotCorners, {"hot_corners"});
+      const HotCornersConfig& hotCorners = hotCornersSettings(cfg);
+      auto hotCornerRows = generateSchemaEntries(hotCornersSettingsSchema(), hotCorners, {"hot_corners"});
       appendRow(entries, hotCornerRows, "enabled");
       appendRow(entries, hotCornerRows, "delay_ms");
-      entries.back().visibleWhen = [](const Config& conf) { return conf.hotCorners.enabled; };
+      entries.back().visibleWhen = [](const Config& conf) { return hotCornersSettings(conf).enabled; };
 
       auto hotCornerActionSelect = [](const std::string& current) {
         return plainSelect(
@@ -723,7 +738,7 @@ namespace settings {
             SettingsSection::Windows, "hot-corners", tr(labelKey + ".label"), tr(labelKey + ".description"),
             {"hot_corners", key, "action"}, hotCornerActionSelect(currentAction), "hot corners " + key
         );
-        e.visibleWhen = [](const Config& conf) { return conf.hotCorners.enabled; };
+        e.visibleWhen = [](const Config& conf) { return hotCornersSettings(conf).enabled; };
         entries.push_back(std::move(e));
 
         SettingEntry c = makeEntry(
@@ -732,18 +747,19 @@ namespace settings {
             TextSetting{.value = currentCommand, .placeholder = "Run command..."}, "hot corners command execute " + key
         );
         c.visibleWhen = [key](const Config& conf) {
-          if (!conf.hotCorners.enabled) {
+          const HotCornersConfig& current = hotCornersSettings(conf);
+          if (!current.enabled) {
             return false;
           }
           const HotCornersConfig::Corner* corner = nullptr;
           if (key == "top_left") {
-            corner = &conf.hotCorners.topLeft;
+            corner = &current.topLeft;
           } else if (key == "top_right") {
-            corner = &conf.hotCorners.topRight;
+            corner = &current.topRight;
           } else if (key == "bottom_left") {
-            corner = &conf.hotCorners.bottomLeft;
+            corner = &current.bottomLeft;
           } else if (key == "bottom_right") {
-            corner = &conf.hotCorners.bottomRight;
+            corner = &current.bottomRight;
           }
           return corner != nullptr && corner->action == "command";
         };
@@ -751,20 +767,20 @@ namespace settings {
       };
 
       addCornerEntry(
-          "top_left", "settings.schema.desktop.hot-corners-top-left", cfg.hotCorners.topLeft.action,
-          cfg.hotCorners.topLeft.command
+          "top_left", "settings.schema.desktop.hot-corners-top-left", hotCorners.topLeft.action,
+          hotCorners.topLeft.command
       );
       addCornerEntry(
-          "top_right", "settings.schema.desktop.hot-corners-top-right", cfg.hotCorners.topRight.action,
-          cfg.hotCorners.topRight.command
+          "top_right", "settings.schema.desktop.hot-corners-top-right", hotCorners.topRight.action,
+          hotCorners.topRight.command
       );
       addCornerEntry(
-          "bottom_left", "settings.schema.desktop.hot-corners-bottom-left", cfg.hotCorners.bottomLeft.action,
-          cfg.hotCorners.bottomLeft.command
+          "bottom_left", "settings.schema.desktop.hot-corners-bottom-left", hotCorners.bottomLeft.action,
+          hotCorners.bottomLeft.command
       );
       addCornerEntry(
-          "bottom_right", "settings.schema.desktop.hot-corners-bottom-right", cfg.hotCorners.bottomRight.action,
-          cfg.hotCorners.bottomRight.command
+          "bottom_right", "settings.schema.desktop.hot-corners-bottom-right", hotCorners.bottomRight.action,
+          hotCorners.bottomRight.command
       );
     }
   }

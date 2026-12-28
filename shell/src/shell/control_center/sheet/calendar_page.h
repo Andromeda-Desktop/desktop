@@ -2,7 +2,7 @@
 
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
-#include "shell/calendar_panel/timer_card.h"
+#include "shell/timer_card.h"
 #include "shell/control_center/page_strip.h"
 #include "shell/control_center/sheet/sheet_page.h"
 #include "calendar/calendar_view.h"

@@ -3,7 +3,7 @@
 #include "config/config_service.h"
 #include "i18n/i18n.h"
 #include "render/core/renderer.h"
-#include "shell/control_center/shortcut_registry.h"
+#include "shell/shortcuts/shortcut_registry.h"
 #include "shell/desktop/cards/card_color.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"

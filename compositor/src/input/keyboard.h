@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/config.h"
+#include "config/keybind_parse.h"
 #include "input/key_pipeline.h"
 #include "input/text_typing.h"
 

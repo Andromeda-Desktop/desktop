@@ -125,7 +125,7 @@ The connection first receives the current state of each family, then a new snaps
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `theme`           | Colors and corner radius                                                                                                                          |
 | `overview`        | Overview opened, or started closing                                                                                                               |
-| `keyboard_layout` | Active keyboard layout                                                                                                                            |
+| `keyboard_layout` | Active keyboard layout, including keyboard removal                                                                                                |
 | `windows`         | Window identity, geometry, focus, state, visibility, parent, workspace, scratchpad, or effect selection                                           |
 | `workspaces`      | Inventory, layout, activity, occupancy, window count, focused window, urgency, output, or focus                                                   |
 | `submap`          | Active keybind submap                                                                                                                             |
@@ -134,6 +134,8 @@ The connection first receives the current state of each family, then a new snaps
 | `outputs`         | Outputs appearing or leaving, enablement, power, mode, position, scale, transform, variable refresh, HDR, usable area, focus, or active workspace |
 
 Payloads are full snapshots rather than deltas. Replace local state with the newest event instead of trying to merge increments. Identical consecutive payloads are omitted.
+
+The `keyboard_layout` payload includes `available`, `names`, and `current_index`. When no usable physical keyboard remains, `available` is false, `names` is empty, and `current_index` is -1. Older compositors omit `available` and may not send an event when the last keyboard leaves.
 
 Floating-window moves and windows carried by `xdg-toplevel-drag-v1` are reported while the drag is still held; `x` and `y` follow the drag position, including when a carried window normally belongs to the tiled layout. Outside a drag, positions report layout targets rather than animation progress. Size updates follow committed client geometry, including mouse and keyboard resizes.
 

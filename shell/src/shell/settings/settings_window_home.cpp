@@ -1,3 +1,4 @@
+#include "app_catalog/desktop_entry.h"
 #include "compositors/settings_control.h"
 #include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
@@ -6,22 +7,25 @@
 #include "dbus/bluetooth/bluetooth_service.h"
 #include "dbus/network/inetwork_service.h"
 #include "dbus/upower/upower_service.h"
+#include "dock/dock_settings.h"
 #include "i18n/i18n.h"
-#include "shell/desktop_layout/desktop_layout.h"
+#include "idle/idle_settings.h"
+#include "launcher/launcher_settings.h"
 #include "notification/notification_manager.h"
+#include "notification/notification_settings.h"
 #include "pipewire/pipewire_service.h"
+#include "shell/desktop_layout/desktop_layout.h"
 #include "shell/settings/bar_shown_lanes.h"
 #include "shell/settings/printers_model.h"
 #include "shell/settings/settings_content_changes.h"
 #include "shell/settings/settings_content_datetime.h"
+#include "shell/settings/settings_group.h"
 #include "shell/settings/settings_home.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_selection_style.h"
-#include "shell/settings/settings_group.h"
 #include "shell/settings/settings_window.h"
 #include "shell/settings/vpn_page.h"
 #include "system/default_apps.h"
-#include "system/desktop_entry.h"
 #include "system/distro_info.h"
 #include "time/time_format.h"
 #include "ui/builders.h"
@@ -29,6 +33,7 @@
 #include "ui/controls/label.h"
 #include "ui/scroll_into_view.h"
 #include "ui/style.h"
+#include "wallpaper/wallpaper_choices.h"
 
 #include <algorithm>
 #include <cctype>
@@ -75,7 +80,7 @@ std::string SettingsWindow::homeValue(std::string_view page) const {
     return shownSetting({"theme", "mode"});
   }
   if (page == "wallpaper") {
-    const std::string path = m_config->getWallpaperPath({});
+    const std::string path = wallpaperChoices(*m_config).getWallpaperPath({});
     std::string name = path.starts_with("color:") ? std::string{} : std::filesystem::path(path).stem().string();
     std::ranges::replace(name, '_', ' ');
     std::ranges::replace(name, '-', ' ');
@@ -92,18 +97,19 @@ std::string SettingsWindow::homeValue(std::string_view page) const {
                                              : i18n::tr("settings.desktop-layout.options." + current);
   }
   if (page == "lock-screen") {
-    const auto lock = std::ranges::find_if(cfg.idle.behaviors, [](const IdleBehaviorConfig& behavior) {
+    const auto& behaviors = idleSettings(cfg).behaviors;
+    const auto lock = std::ranges::find_if(behaviors, [](const IdleBehavior& behavior) {
       return behavior.enabled
           && behavior.timeoutSeconds > 0.0
           && (behavior.action == "lock" || behavior.action == "lock_and_suspend");
     });
-    return lock != cfg.idle.behaviors.end() ? minutesText(lock->timeoutSeconds) : homeText("no-lock");
+    return lock != behaviors.end() ? minutesText(lock->timeoutSeconds) : homeText("no-lock");
   }
   if (page == "notifications") {
     if (m_notificationManager != nullptr && m_notificationManager->doNotDisturb()) {
       return homeText("do-not-disturb");
     }
-    const auto quiet = std::ranges::count_if(cfg.notification.filters, [](const NotificationFilterConfig& filter) {
+    const auto quiet = std::ranges::count_if(notificationSettings(cfg).filters, [](const NotificationFilter& filter) {
       return filter.enabled && !filter.showToast;
     });
     return quiet > 0 ? i18n::trp("settings.home.quiet-apps", quiet) : homeText("every-app");
@@ -166,10 +172,10 @@ std::string SettingsWindow::homeValue(std::string_view page) const {
                                                  : homeText(state.vpn == VpnState::Off ? "vpn-off" : "vpn-on");
   }
   if (page == "launcher") {
-    const auto layout = cfg.shell.launcher.layout;
+    const auto layout = launcherSettings(cfg).layout;
     return homeText(
-        layout == ShellConfig::LauncherLayout::Start        ? "launcher-start"
-            : layout == ShellConfig::LauncherLayout::Simple ? "launcher-simple"
+        layout == LauncherLayout::Start        ? "launcher-start"
+            : layout == LauncherLayout::Simple ? "launcher-simple"
                                                             : "launcher-full"
     );
   }

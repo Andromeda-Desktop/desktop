@@ -1,6 +1,7 @@
 #pragma once
 
-#include "config/config_types.h"
+#include "scripting/plugins_config.h"
+#include "protocols/toml.h"
 #include "scripting/plugin_catalog.h"
 
 #include <chrono>
@@ -29,6 +30,10 @@ namespace scripting {
   // PluginManager::refresh and the config-validate CLI so both resolve plugin
   // widget types against the same active set.
   void applyPluginSourcesToRegistry(PluginRegistry& registry, const PluginsConfig& plugins);
+
+  // A registry of its own with the plugins that the config file table `root` turns on, for checking a config that is
+  // not the live one. PluginRegistry::instance() stays as it is.
+  [[nodiscard]] PluginRegistry candidatePluginRegistry(const toml::table& root);
 
   struct EnableResult {
     bool ok = false;
