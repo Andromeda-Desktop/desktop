@@ -453,7 +453,7 @@ int main() {
   TEST_CHECK(!manager.isOwnedBy(owned, host));
 
   // 8. A Settings page hint is kept only for a page that Settings has.
-  const auto settingsPageOf = [&](const std::string& page) {
+  const auto targetOf = [&](const std::string& page) {
     std::atomic<bool> done{false};
     uint32_t id{0};
     proxy1->callMethodAsync("Notify")
@@ -471,10 +471,10 @@ int main() {
     TEST_CHECK(drainUntil(bus, [&] { return done.load(); }));
     const auto it = std::ranges::find(manager.all(), id, &Notification::id);
     TEST_CHECK(it != manager.all().end());
-    return it->settingsPage;
+    return it->target;
   };
-  TEST_CHECK(settingsPageOf("known-page") == std::optional<std::string>{"known-page"});
-  TEST_CHECK(!settingsPageOf("unknown-page").has_value());
+  TEST_CHECK(targetOf("known-page") == NoticeTarget(NoticeTarget::SettingsPage{"known-page"}));
+  TEST_CHECK(targetOf("unknown-page").nothing());
 
   client1->leaveEventLoop();
   client2->leaveEventLoop();

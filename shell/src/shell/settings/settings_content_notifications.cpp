@@ -143,7 +143,7 @@ namespace settings {
     }
 
     // What an app's rule does, in a line.
-    std::string ruleSummary(const NotificationFilterConfig& rule) {
+    std::string ruleSummary(const NotificationFilter& rule) {
       if (!rule.enabled) {
         return text("rule-off");
       }

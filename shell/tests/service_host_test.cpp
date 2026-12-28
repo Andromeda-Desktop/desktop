@@ -99,7 +99,7 @@ int main() {
     ServiceHost host;
     ServiceModule* late = host.addWaiting<FakeModule>("late", std::vector<std::string_view>{"theme"},
                                                       &ConfigChangeSet::hooks, log);
-    host.addWaiting<FakeModule>("never", std::vector<std::string_view>{}, &ConfigChangeSet::audio, log);
+    host.addWaiting<FakeModule>("never", std::vector<std::string_view>{}, &ConfigChangeSet::brightness, log);
     host.add<FakeModule>("theme", std::vector<std::string_view>{}, &ConfigChangeSet::theme, log);
     TEST_CHECK(host.start(config));
     TEST_CHECK((log == std::vector<std::string>{"start theme"}));

@@ -18,7 +18,6 @@
 #include "shell/color_spec_picker.h"
 #include "wallpaper/wallpaper_paths.h"
 #include "shell/osd/osd_settings_schema.h"
-#include "shell/wallpaper/wallpaper_paths.h"
 #include "system/sysmon_threshold_profile.h"
 #include "system/system_font.h"
 #include "theme/builtin_palettes.h"

@@ -544,7 +544,14 @@ not_a_setting = true
     };
     auto& desktop = c.features.get<DesktopWidgetsConfig>();
     desktop.enabled = false;
-    desktop.widgets = {placed};
+    desktop.widgets = {GridWidgetState{
+        .id = "probe",
+        .type = "clock",
+        .outputName = "DP-1",
+        .enabled = true,
+        .settings = {},
+        .spot = GridSpot{.size = {2, 1}, .place = {.column = 1, .row = 3}, .home = std::nullopt},
+    }};
     auto& lockscreen = c.features.get<LockscreenWidgetsConfig>();
     lockscreen.enabled = true;
     lockscreen.widgets = {placed};
