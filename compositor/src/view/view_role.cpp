@@ -1,5 +1,7 @@
 #include "core/log.h"
+#include "core/session_state.h"
 #include "model/focus_port.h"
+#include "model/model_context.h"
 #include "model/overview_port.h"
 #include "model/xwayland_port.h"
 #include "output/output.h"
@@ -170,7 +172,7 @@ namespace andromeda {
     }
     const PresenceFacts facts = presenceOf(
         {.presented = presented(),
-         .sessionLocked = m_server->sessionLocked(),
+         .sessionLocked = m_model.session.locked(),
          .outputsOff = outputsOff(),
          .covered = culledOnScene() && !m_arriving,
          .drawnOffscreen = m_server->viewDrawnOffscreen(*this),
@@ -687,7 +689,7 @@ namespace andromeda {
       return;
     }
     if (!mapped()) {
-      deferActivation(false, m_server->activationContext());
+      deferActivation(false, m_model.session.activationContext());
       return;
     }
     if (resolvedRules().focusOnActivate.value_or(generalSettings().focusOnActivate)) {

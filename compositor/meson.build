@@ -1227,6 +1227,7 @@ core_sources = files(
   'src/scene/config_banner.cpp',
   'src/scene/shell_notice.cpp',
   'src/scene/fps_overlay.cpp',
+  'src/scene/scene_layers.cpp',
   'src/scene/screen_corners.cpp',
   'src/scene/quit_confirm.cpp',
   'src/scene/text_buffer.cpp',

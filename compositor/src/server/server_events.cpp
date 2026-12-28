@@ -153,7 +153,7 @@ namespace andromeda {
       reconcileEffectSelections();
     }
     if (effects.animation || effects.effects) {
-      effectRegistry().prepare(m_renderer);
+      effectRegistry().prepare(m_device.renderer());
     }
     if (effects.effects) {
       // The next frame re-arms the effect timer from the new max_fps.
@@ -241,7 +241,7 @@ namespace andromeda {
       m_effects.applyOutputEffects();
       markDirty(Dirty::Backdrop);
       if (sessionLocked()) {
-        updateLockBlank();
+        m_layers.updateLockBlank();
       }
     }
     if (effects.effects && !effects.viewChrome) {
@@ -392,8 +392,8 @@ namespace andromeda {
       return;
     }
     if (m_keymapWorker == nullptr) {
-      m_keymapWorker = std::make_unique<MainLoopWorker>(wl_display_get_event_loop(m_display), "andro-keymap");
-      m_keymapQuery = std::make_unique<SystemKeymapQuery>(wl_display_get_event_loop(m_display));
+      m_keymapWorker = std::make_unique<MainLoopWorker>(wl_display_get_event_loop(m_device.display()), "andro-keymap");
+      m_keymapQuery = std::make_unique<SystemKeymapQuery>(wl_display_get_event_loop(m_device.display()));
     }
     m_keymapQuery->query([this](XkbNames names) {
       m_keymapWorker->post<XkbNames>(
@@ -633,10 +633,10 @@ namespace andromeda {
   }
 
   void Server::scheduleSuspensionSync() {
-    if (m_stopping || m_suspensionSyncIdle != nullptr) {
+    if (m_sessionState.stopping() || m_suspensionSyncIdle != nullptr) {
       return;
     }
-    m_suspensionSyncIdle = wl_event_loop_add_idle(wl_display_get_event_loop(m_display), onSuspensionSyncIdle, this);
+    m_suspensionSyncIdle = wl_event_loop_add_idle(wl_display_get_event_loop(m_device.display()), onSuspensionSyncIdle, this);
     if (m_suspensionSyncIdle == nullptr) {
       kLog.error("failed to register suspension sync idle source");
     }
@@ -745,11 +745,11 @@ namespace andromeda {
   void Server::onRendererLost(wl_listener* listener, void* /*data*/) {
     Server* self;
     self = wl_container_of(listener, self, m_rendererLost);
-    if (self->m_stopping || self->m_rendererRecoveryIdle != nullptr) {
+    if (self->m_sessionState.stopping() || self->m_rendererRecoveryIdle != nullptr) {
       return;
     }
     self->m_rendererRecoveryIdle =
-        wl_event_loop_add_idle(wl_display_get_event_loop(self->m_display), onRendererRecoveryIdle, self);
+        wl_event_loop_add_idle(wl_display_get_event_loop(self->m_device.display()), onRendererRecoveryIdle, self);
     if (self->m_rendererRecoveryIdle == nullptr) {
       kLog.error("could not defer renderer recovery, terminating");
       self->stop();
@@ -759,18 +759,18 @@ namespace andromeda {
   void Server::onRendererRecoveryIdle(void* data) {
     auto* self = static_cast<Server*>(data);
     self->m_rendererRecoveryIdle = nullptr;
-    if (!self->m_stopping) {
+    if (!self->m_sessionState.stopping()) {
       self->recreateRenderer();
     }
   }
 
   void Server::startRenderThread() {
-    fx_renderer_set_event_loop(m_renderer, wl_display_get_event_loop(m_display));
+    fx_renderer_set_event_loop(m_device.renderer(), wl_display_get_event_loop(m_device.display()));
     const char* env = std::getenv("ANDROMEDA_RENDER_THREAD");
     if (env != nullptr && std::string_view(env) == "0") {
       return;
     }
-    if (fx_renderer_start_render_thread(m_renderer, wl_display_get_event_loop(m_display))) {
+    if (fx_renderer_start_render_thread(m_device.renderer(), wl_display_get_event_loop(m_device.display()))) {
       kLog.info("render thread started; {} GPU thread(s) share the main thread's real-time policy",
                 shareSchedulingWithDriverThreads());
     } else {
@@ -781,8 +781,8 @@ namespace andromeda {
   void Server::recreateRenderer() {
     kLog.warn("GPU context lost, recreating renderer");
 
-    wlr_renderer* oldRenderer = m_renderer;
-    wlr_allocator* oldAllocator = m_allocator;
+    wlr_renderer* oldRenderer = m_device.renderer();
+    wlr_allocator* oldAllocator = m_device.allocator();
 
     wlr_renderer* newRenderer = m_backendManager->createRenderer();
     if (newRenderer == nullptr) {
@@ -815,10 +815,10 @@ namespace andromeda {
         group->cancelReveal();
       }
     }
-    m_renderer = newRenderer;
-    m_allocator = newAllocator;
+    m_device.setRenderer(newRenderer);
+    m_device.setAllocator(newAllocator);
     startRenderThread();
-    effectRegistry().prepare(m_renderer);
+    effectRegistry().prepare(newRenderer);
     // Rebind existing caches before the old renderer invalidates its programs.
     // A frozen clock may deduplicate every subsequent animation tick.
     for (const auto& view : m_registry.all()) {
@@ -834,7 +834,7 @@ namespace andromeda {
     // re-imported on next attach.
     wlr_compositor_set_renderer(m_compositor, newRenderer);
     // A window that is not drawing sends no buffer again, so what it shows comes along now.
-    wlr_scene_node_import_client_buffers(&m_scene->tree.node, newRenderer);
+    wlr_scene_node_import_client_buffers(&m_layers.scene()->tree.node, newRenderer);
 
     // Re-init every output's render pipeline with the new renderer/allocator, and force
     // a fresh frame so damage tracking rebuilds from scratch.
@@ -1143,7 +1143,7 @@ namespace andromeda {
 
   void Server::notifyIdleActivity() {
     wlr_idle_notifier_v1_notify_activity(m_idleNotifier, m_seat->wlr());
-    fx_renderer_expect_frames(m_renderer);
+    fx_renderer_expect_frames(m_device.renderer());
     if (m_screenActivity != nullptr) {
       m_screenActivity->inputActivity();
     }
@@ -1204,7 +1204,7 @@ namespace andromeda {
   // docs/resilience.md §5: the window list is current at a crash, at most one write per second. After a log-out request
   // the user manager stops the apps before the compositor, so their unmaps must not reach session.json.
   void Server::scheduleSessionSave() {
-    if (m_stopping || m_sessionSavePending) {
+    if (m_sessionState.stopping() || m_sessionSavePending) {
       return;
     }
     if ((!m_lockFileManaged || m_sessionExit != SessionExit::Idle) && (m_xdgSessions == nullptr || !m_xdgSessions->wantsFlush())) {
@@ -1212,7 +1212,7 @@ namespace andromeda {
     }
     if (m_sessionSaveTimer == nullptr) {
       m_sessionSaveTimer = wl_event_loop_add_timer(
-          wl_display_get_event_loop(m_display),
+          wl_display_get_event_loop(m_device.display()),
           [](void* data) {
             static_cast<Server*>(data)->saveSession();
             return 0;

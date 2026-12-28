@@ -19,8 +19,10 @@ extern "C" {
 #include "core/animation_loop.h"
 #include "core/dirty.h"
 #include "core/log.h"
+#include "core/session_state.h"
 #include "input/seat.h"
 #include "model/focus_port.h"
+#include "model/model_context.h"
 #include "model/overview_port.h"
 #include "output/output.h"
 #include "scene/border_rect.h"
@@ -332,7 +334,7 @@ namespace andromeda {
   }
 
   LayerSurface::LayerSurface(Server& server, wlr_layer_surface_v1* layerSurface)
-      : SceneNode(SceneNodeKind::LayerSurface), m_server(&server), m_layerSurface(layerSurface) {
+      : SceneNode(SceneNodeKind::LayerSurface), m_server(&server), m_model(server.model()), m_layerSurface(layerSurface) {
     if (m_layerSurface->output == nullptr) {
       m_layerSurface->output = m_server->preferredOutput();
     }
@@ -400,12 +402,12 @@ namespace andromeda {
     m_newPopup.notify = onNewPopup;
     wl_signal_add(&m_layerSurface->events.new_popup, &m_newPopup);
 
-    m_server->animationLoop().add(*this);
+    m_model.animation.add(*this);
     notifyOutputScale();
   }
 
   LayerSurface::~LayerSurface() {
-    m_server->animationLoop().remove(*this);
+    m_model.animation.remove(*this);
     if (m_sceneDestroy.link.next != nullptr) {
       wl_list_remove(&m_sceneUpdate.link);
       wl_list_remove(&m_sceneDestroy.link);
@@ -891,7 +893,7 @@ namespace andromeda {
   }
 
   void LayerSurface::focus() {
-    if (m_server->sessionLocked() || !acceptsKeyboard()) {
+    if (m_model.session.locked() || !acceptsKeyboard()) {
       return;
     }
 
@@ -913,7 +915,7 @@ namespace andromeda {
   }
 
   void LayerSurface::focusForPopupGrab() {
-    if (m_server->sessionLocked() || !acceptsKeyboard() || hasKeyboardFocus()) {
+    if (m_model.session.locked() || !acceptsKeyboard() || hasKeyboardFocus()) {
       return;
     }
     if (const LayerSurface* exclusive = m_server->focusPort().exclusiveKeyboardLayer();

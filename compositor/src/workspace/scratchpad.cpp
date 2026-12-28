@@ -1,8 +1,10 @@
 #include "workspace/scratchpad.h"
 
 #include "core/animation_loop.h"
+#include "core/session_state.h"
 #include "input/seat.h"
 #include "model/focus_port.h"
+#include "model/model_context.h"
 #include "model/overview_port.h"
 #include "model/pointer_port.h"
 #include "output/output.h"
@@ -60,8 +62,8 @@ namespace andromeda {
   } // namespace
 
   ScratchpadManager::ScratchpadManager(Server& server, wlr_scene_tree* root, wlr_scene_tree* raisedRoot)
-      : m_server(&server), m_root(root), m_raisedRoot(raisedRoot) {
-    m_server->animationLoop().add(*this);
+      : m_server(&server), m_model(server.model()), m_root(root), m_raisedRoot(raisedRoot) {
+    m_model.animation.add(*this);
     const auto& scratchpads = scratchpadSettings();
     if (scratchpads.empty()) {
       m_scratchpads.try_emplace(std::string(kImplicitScratchpad));
@@ -73,7 +75,7 @@ namespace andromeda {
   }
 
   ScratchpadManager::~ScratchpadManager() {
-    m_server->animationLoop().remove(*this);
+    m_model.animation.remove(*this);
     for (auto& [output, rect] : m_dimRects) {
       wlr_scene_node_destroy(&rect->node);
     }
@@ -945,7 +947,7 @@ namespace andromeda {
     if (name.empty()) {
       return false;
     }
-    if (m_server->sessionLocked()) {
+    if (m_model.session.locked()) {
       return true;
     }
     if (View* view = focused(name)) {

@@ -664,7 +664,7 @@ namespace andromeda {
   }
 
   void Server::promptLayerShellAccess() {
-    if (m_stopping
+    if (m_sessionState.stopping()
         || m_pendingLayerShellApp
         || sessionLocked()
         || m_quitConfirm == nullptr
@@ -808,10 +808,10 @@ namespace andromeda {
     hidePage(m_quitConfirm.get(), {QuitConfirm::Kind::InputEmulation});
   }
 
-  bool Server::sessionActive() const { return m_session == nullptr || m_session->active; }
+  bool Server::sessionActive() const { return m_device.session() == nullptr || m_device.session()->active; }
 
   void Server::confirmationHidden(bool globalShortcuts) {
-    if (m_stopping) {
+    if (m_sessionState.stopping()) {
       return;
     }
     // A warning hidden by anything but its own confirm (a lock, another owner of the panel) leaves nothing asking.
@@ -831,10 +831,10 @@ namespace andromeda {
   void Server::requestInputCapture(
       uint64_t id, std::string_view name, uint32_t persistMode, uint32_t capabilities, InputPermissionKind kind
   ) {
-    if (m_stopping
+    if (m_sessionState.stopping()
         || m_sessionLock != nullptr
         || sessionLocked()
-        || (m_session != nullptr && !m_session->active)
+        || (m_device.session() != nullptr && !m_device.session()->active)
         || name.size() > 256
         || m_quitConfirm == nullptr
         || m_quitConfirm->visible()
@@ -866,7 +866,7 @@ namespace andromeda {
         || m_inputCapture == nullptr
         || m_sessionLock != nullptr
         || sessionLocked()
-        || (m_session != nullptr && !m_session->active)
+        || (m_device.session() != nullptr && !m_device.session()->active)
         || (remember && (m_quitConfirm == nullptr || !m_quitConfirm->canRemember()))) {
       dismissConfirmation();
       return;
@@ -886,7 +886,7 @@ namespace andromeda {
   }
 
   void Server::inputCaptureStateChanged(bool active) {
-    if (m_stopping) {
+    if (m_sessionState.stopping()) {
       return;
     }
     const uint32_t capabilities = active ? m_inputCapture->capabilities() : m_inputCaptureCapabilities;
@@ -950,11 +950,11 @@ namespace andromeda {
   void Server::onSessionActive(wl_listener* listener, void* /*data*/) {
     Server* self;
     self = wl_container_of(listener, self, m_sessionActive);
-    if (!self->m_session->active && self->m_sessionExit == SessionExit::Handoff) {
+    if (!self->m_device.session()->active && self->m_sessionExit == SessionExit::Handoff) {
       kLog.info("the greeter took the display; ending the session");
       self->startSessionShutdown();
     }
-    if (self->m_session->active) {
+    if (self->m_device.session()->active) {
       // A frame that failed while the session was inactive armed no retry (armFrameRetry): draw again now.
       self->markDirty(Dirty::None);
       self->lidSessionResumed();
@@ -966,13 +966,13 @@ namespace andromeda {
     // The orientation sensor belongs to the session in front.
     self->scheduleLidHoldReconcile();
     if (self->m_globalShortcutService != nullptr) {
-      if (self->m_session->active) {
+      if (self->m_device.session()->active) {
         self->m_globalShortcutService->scheduleRefresh();
       } else {
         self->m_globalShortcutService->suspend();
       }
     }
-    if (!self->m_session->active) {
+    if (!self->m_device.session()->active) {
       // Before the forget below, so the releases it sends are still matched to their consumed presses.
       if (self->m_assistKeyboard != nullptr) {
         self->m_assistKeyboard->reset();
@@ -1087,31 +1087,32 @@ namespace andromeda {
       : m_overviewPort(&noOverview()), m_pointerPort(&noPointer()), m_xwaylandPort(&noXwayland()),
         m_lockPort(&noLock()), m_stillPort(&noStill()), m_colorPort(&noColor()), m_magnifierPort(&noMagnifier()),
         m_focus(std::make_unique<FocusManager>(*this)), m_animationLoop(std::make_unique<AnimationLoop>()),
+        m_model{.device = m_device, .layers = m_layers, .session = m_sessionState, .animation = *m_animationLoop},
         m_effects(*this) {
     m_nested = nestedSession();
 
-    m_display = wl_display_create();
-    if (m_display == nullptr) {
+    m_device.setDisplay(wl_display_create());
+    if (m_device.display() == nullptr) {
       throw std::runtime_error("failed to create wl_display");
     }
-    m_fileWriteDone = std::make_unique<MainLoopWorker>(wl_display_get_event_loop(m_display), "andro-filedone");
+    m_fileWriteDone = std::make_unique<MainLoopWorker>(wl_display_get_event_loop(m_device.display()), "andro-filedone");
     if (!m_fileWriteDone->ready()) {
       throw std::runtime_error("failed to attach the file write completion source");
     }
     setFileWriteDonePoster([worker = m_fileWriteDone.get()](std::function<void()> fn) { worker->postToLoop(std::move(fn)); });
     strings::setLanguageProvider([] { return config().appearance.language; });
     m_layerShellPermissions = std::make_unique<LayerShellPermissions>(
-        wl_display_get_event_loop(m_display), LayerShellPermissions::defaultPath()
+        wl_display_get_event_loop(m_device.display()), LayerShellPermissions::defaultPath()
     );
-    m_protocolLogger = wl_display_add_protocol_logger(m_display, onProtocolMessage, this);
+    m_protocolLogger = wl_display_add_protocol_logger(m_device.display(), onProtocolMessage, this);
     if (m_protocolLogger == nullptr) {
       throw std::runtime_error("failed to register Wayland protocol logger");
     }
-    wl_display_set_default_max_buffer_size(m_display, kWaylandClientBufferSize);
+    wl_display_set_default_max_buffer_size(m_device.display(), kWaylandClientBufferSize);
     m_clientCreated.notify = onClientCreated;
-    wl_display_add_client_created_listener(m_display, &m_clientCreated);
+    wl_display_add_client_created_listener(m_device.display(), &m_clientCreated);
 
-    m_backendManager = BackendManager::create(m_display, config().drm);
+    m_backendManager = BackendManager::create(m_device.display(), config().drm);
     if (m_backendManager == nullptr) {
       throw std::runtime_error("failed to create wlr_backend");
     }
@@ -1119,42 +1120,42 @@ namespace andromeda {
       m_connectorHdrState.forgetBackend(backend);
     });
     m_backend = m_backendManager->backend();
-    m_session = m_backendManager->session();
+    m_device.setSession(m_backendManager->session());
 
-    m_renderer = m_backendManager->createRenderer();
-    if (m_renderer == nullptr) {
+    m_device.setRenderer(m_backendManager->createRenderer());
+    if (m_device.renderer() == nullptr) {
       throw std::runtime_error("failed to create fx_renderer");
     }
     m_rendererLost.notify = onRendererLost;
-    wl_signal_add(&m_renderer->events.lost, &m_rendererLost);
+    wl_signal_add(&m_device.renderer()->events.lost, &m_rendererLost);
     startRenderThread();
 
-    if (!wlr_renderer_init_wl_shm(m_renderer, m_display)) {
+    if (!wlr_renderer_init_wl_shm(m_device.renderer(), m_device.display())) {
       throw std::runtime_error("failed to initialize wl_shm");
     }
 
-    const int drmFd = wlr_renderer_get_drm_fd(m_renderer);
+    const int drmFd = wlr_renderer_get_drm_fd(m_device.renderer());
     wlr_linux_dmabuf_v1* linuxDmabuf = nullptr;
-    if (wlr_renderer_get_texture_formats(m_renderer, WLR_BUFFER_CAP_DMABUF) != nullptr && drmFd >= 0) {
-      if (wlr_drm_create(m_display, m_renderer) == nullptr) {
+    if (wlr_renderer_get_texture_formats(m_device.renderer(), WLR_BUFFER_CAP_DMABUF) != nullptr && drmFd >= 0) {
+      if (wlr_drm_create(m_device.display(), m_device.renderer()) == nullptr) {
         kLog.warn("failed to create legacy wl_drm global");
       }
-      linuxDmabuf = wlr_linux_dmabuf_v1_create_with_renderer(m_display, 4, m_renderer);
+      linuxDmabuf = wlr_linux_dmabuf_v1_create_with_renderer(m_device.display(), 4, m_device.renderer());
       if (linuxDmabuf == nullptr) {
         throw std::runtime_error("failed to create linux-dmabuf global");
       }
     }
 
-    const bool explicitSync = drmFd >= 0 && m_renderer->features.timeline && m_backend->features.timeline;
+    const bool explicitSync = drmFd >= 0 && m_device.renderer()->features.timeline && m_backend->features.timeline;
     if (explicitSync) {
-      if (wlr_linux_drm_syncobj_manager_v1_create(m_display, 1, drmFd) == nullptr) {
+      if (wlr_linux_drm_syncobj_manager_v1_create(m_device.display(), 1, drmFd) == nullptr) {
         throw std::runtime_error("failed to create linux-drm-syncobj manager");
       }
       kLog.info("explicit synchronization enabled");
     }
 
-    m_allocator = createAllocator(m_backend, m_renderer);
-    if (m_allocator == nullptr) {
+    m_device.setAllocator(createAllocator(m_backend, m_device.renderer()));
+    if (m_device.allocator() == nullptr) {
       throw std::runtime_error("failed to create wlr_allocator");
     }
     if (!m_backendManager->verifyOpenDevices("after allocator creation")) {
@@ -1163,9 +1164,9 @@ namespace andromeda {
 
     m_cursorEffectSlot.configuredSelector = config().effects.cursor;
     resolveEffectSlot(m_cursorEffectSlot, EffectKind::Cursor);
-    effectRegistry().prepare(m_renderer);
-    m_compositor = wlr_compositor_create(m_display, 5, m_renderer);
-    m_shmResidencyBarrier = std::make_unique<ShmResidencyBarrier>(m_display, m_compositor);
+    effectRegistry().prepare(m_device.renderer());
+    m_compositor = wlr_compositor_create(m_device.display(), 5, m_device.renderer());
+    m_shmResidencyBarrier = std::make_unique<ShmResidencyBarrier>(m_device.display(), m_compositor);
     if (explicitSync) {
       const auto showing = [this](const wlr_surface* surface) -> const Output* {
         const auto output = std::ranges::find_if(m_outputs, [surface](const auto& candidate) {
@@ -1183,25 +1184,25 @@ namespace andromeda {
       m_syncobjUnmapRelease = std::make_unique<SyncobjUnmapRelease>(m_compositor);
       m_syncobjSupersededRelease = std::make_unique<SyncobjSupersededRelease>(m_compositor);
     }
-    wlr_subcompositor_create(m_display);
-    wlr_data_device_manager_create(m_display);
-    if (wlr_primary_selection_v1_device_manager_create(m_display) == nullptr) {
+    wlr_subcompositor_create(m_device.display());
+    wlr_data_device_manager_create(m_device.display());
+    if (wlr_primary_selection_v1_device_manager_create(m_device.display()) == nullptr) {
       throw std::runtime_error("failed to create primary-selection manager");
     }
-    m_securityContextManager = wlr_security_context_manager_v1_create(m_display);
+    m_securityContextManager = wlr_security_context_manager_v1_create(m_device.display());
     if (m_securityContextManager == nullptr) {
       throw std::runtime_error("failed to create security-context manager");
     }
-    wl_display_set_global_filter(m_display, filterGlobal, this);
-    wlr_viewporter_create(m_display);
-    wlr_fractional_scale_manager_v1_create(m_display, 1);
-    wlr_presentation_create(m_display, m_backend, 2);
-    m_tearingControlManager = wlr_tearing_control_manager_v1_create(m_display, 1);
+    wl_display_set_global_filter(m_device.display(), filterGlobal, this);
+    wlr_viewporter_create(m_device.display());
+    wlr_fractional_scale_manager_v1_create(m_device.display(), 1);
+    wlr_presentation_create(m_device.display(), m_backend, 2);
+    m_tearingControlManager = wlr_tearing_control_manager_v1_create(m_device.display(), 1);
     if (m_tearingControlManager == nullptr) {
       throw std::runtime_error("failed to create tearing-control manager");
     }
-    m_backgroundEffects = std::make_unique<BackgroundEffectManager>(m_display);
-    m_dskSurfaces = std::make_unique<DskSurfaceManager>(m_display);
+    m_backgroundEffects = std::make_unique<BackgroundEffectManager>(m_device.display());
+    m_dskSurfaces = std::make_unique<DskSurfaceManager>(m_device.display());
     m_dskSurfaces->setPresenceLookup([this](wlr_surface* surface) { return surfacePresence(surface); });
     m_dskSurfaces->setAttentionHandler([](wlr_surface* root) {
       View* view = root != nullptr ? View::fromSurface(root) : nullptr;
@@ -1264,116 +1265,76 @@ namespace andromeda {
         }
       }
     });
-    m_fifoManager = std::make_unique<FifoManager>(m_display);
+    m_fifoManager = std::make_unique<FifoManager>(m_device.display());
     {
       const std::string state = xdg::stateHome();
       const std::filesystem::path dir = state.empty() ? std::filesystem::path() : std::filesystem::path(state) / "andromeda";
       m_xdgSessions =
-          std::make_unique<XdgSessionManager>(*this, m_display, dir.empty() ? dir : dir / "xdg-sessions.json");
+          std::make_unique<XdgSessionManager>(*this, m_device.display(), dir.empty() ? dir : dir / "xdg-sessions.json");
     }
-    m_appMenus = std::make_unique<AppMenuRegistry>(m_display, [this] { scheduleIpcWindowsEvent(); });
-    m_focusGrabs = std::make_unique<FocusGrabManager>(m_display);
-    m_commitTimingManager = std::make_unique<CommitTimingManager>(m_display);
-    if (wlr_single_pixel_buffer_manager_v1_create(m_display) == nullptr) {
+    m_appMenus = std::make_unique<AppMenuRegistry>(m_device.display(), [this] { scheduleIpcWindowsEvent(); });
+    m_focusGrabs = std::make_unique<FocusGrabManager>(m_device.display());
+    m_commitTimingManager = std::make_unique<CommitTimingManager>(m_device.display());
+    if (wlr_single_pixel_buffer_manager_v1_create(m_device.display()) == nullptr) {
       throw std::runtime_error("failed to create single-pixel-buffer manager");
     }
-    if (wlr_color_representation_manager_v1_create_with_renderer(m_display, 1, m_renderer) == nullptr) {
+    if (wlr_color_representation_manager_v1_create_with_renderer(m_device.display(), 1, m_device.renderer()) == nullptr) {
       throw std::runtime_error("failed to create color-representation manager");
     }
-    if (wlr_alpha_modifier_v1_create(m_display) == nullptr) {
+    if (wlr_alpha_modifier_v1_create(m_device.display()) == nullptr) {
       throw std::runtime_error("failed to create alpha-modifier global");
     }
-    m_contentTypeManager = wlr_content_type_manager_v1_create(m_display, 1);
+    m_contentTypeManager = wlr_content_type_manager_v1_create(m_device.display(), 1);
     if (m_contentTypeManager == nullptr) {
       throw std::runtime_error("failed to create content-type manager");
     }
-    m_extDataControlManager = wlr_ext_data_control_manager_v1_create(m_display, 1);
+    m_extDataControlManager = wlr_ext_data_control_manager_v1_create(m_device.display(), 1);
     if (m_extDataControlManager == nullptr) {
       throw std::runtime_error("failed to create ext-data-control manager");
     }
-    m_dataControlManager = wlr_data_control_manager_v1_create(m_display);
+    m_dataControlManager = wlr_data_control_manager_v1_create(m_device.display());
     if (m_dataControlManager == nullptr) {
       throw std::runtime_error("failed to create legacy data-control manager");
     }
     wlr_ext_data_control_manager_v1_set_filter(m_extDataControlManager, dataControlFilter, this);
     wlr_data_control_manager_v1_set_filter(m_dataControlManager, dataControlFilter, this);
 
-    m_outputLayout = wlr_output_layout_create(m_display);
-    wlr_xdg_output_manager_v1_create(m_display, m_outputLayout);
+    m_outputLayout = wlr_output_layout_create(m_device.display());
+    wlr_xdg_output_manager_v1_create(m_device.display(), m_outputLayout);
     // A scene helper served by libwlroots allocates nodes too small for
     // andromedafx's trailing fields, which renders every surface black instead of
     // failing. Refuse to build a scene on top of that.
     if (const char* mismatch = andromedafx_scene_check_helpers(); mismatch != nullptr) {
       throw std::runtime_error(std::string("andromedafx scene helpers are not linked correctly: ") + mismatch);
     }
-    m_scene = wlr_scene_create();
-    m_closeSnapshots = std::make_unique<CloseSnapshots>(*m_animationLoop, m_effects, m_scene->tree);
+    wlr_scene* scene = wlr_scene_create();
+    m_layers.create(*scene, *m_outputLayout);
+    m_closeSnapshots = std::make_unique<CloseSnapshots>(*m_animationLoop, m_effects, scene->tree);
     m_sceneBufferVisibility.notify = onSceneBufferVisibility;
-    wl_signal_add(&m_scene->events.buffer_visibility, &m_sceneBufferVisibility);
+    wl_signal_add(&scene->events.buffer_visibility, &m_sceneBufferVisibility);
     m_sceneInputRegion.notify = onSceneInputRegion;
-    wl_signal_add(&m_scene->events.input_region, &m_sceneInputRegion);
+    wl_signal_add(&scene->events.input_region, &m_sceneInputRegion);
     if (linuxDmabuf != nullptr) {
-      wlr_scene_set_linux_dmabuf_v1(m_scene, linuxDmabuf);
+      wlr_scene_set_linux_dmabuf_v1(scene, linuxDmabuf);
     }
-    if (m_renderer->features.input_color_transform) {
+    if (m_device.renderer()->features.input_color_transform) {
       m_colorManager = std::make_unique<ColorManager>(*this);
       if (!m_colorManager->valid()) {
         throw std::runtime_error("failed to create color-management manager");
       }
     }
     applyBlurData();
-    m_sceneLayout = wlr_scene_attach_output_layout(m_scene, m_outputLayout);
-    wlr_scene_set_background_color(m_scene, config().colors.backdrop.data());
-
-    // Global stacking keeps scratchpads above normal windows and below drag, panels, fullscreen, overlays, and lock; the
-    // focused one rises above a fullscreen window on its output.
-    // Per-output layer trees keep normal windows below panels.
-    m_backdrop = wlr_scene_rect_create(&m_scene->tree, 0, 0, config().colors.backdrop.data());
-    wlr_scene_rect_set_corner_radius(m_backdrop, 0);
-    m_shellLayerTrees[ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND] = wlr_scene_tree_create(&m_scene->tree);
-    m_shellLayerTrees[ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM] = wlr_scene_tree_create(&m_scene->tree);
-    m_blurCacheTree = wlr_scene_tree_create(&m_scene->tree);
-    m_desktopCoverTree = wlr_scene_tree_create(&m_scene->tree);
-    // Blurs that sample the cache sit above it: the cache redraws at its own place in the frame.
-    m_overviewBlurTree = wlr_scene_tree_create(&m_scene->tree);
-    wlr_scene_node_set_enabled(&m_overviewBlurTree->node, false);
-    m_xdgTree = wlr_scene_tree_create(&m_scene->tree);
-    wlr_scene_tree* scratchpads = wlr_scene_tree_create(&m_scene->tree);
-    m_overviewTree = wlr_scene_tree_create(&m_scene->tree);
-    wlr_scene_node_set_enabled(&m_overviewTree->node, false);
-    m_dragTree = wlr_scene_tree_create(&m_scene->tree);
-    m_shellLayerTrees[ZWLR_LAYER_SHELL_V1_LAYER_TOP] = wlr_scene_tree_create(&m_scene->tree);
-    m_fullscreenTree = wlr_scene_tree_create(&m_scene->tree);
     m_scratchpadManager =
-        std::make_unique<ScratchpadManager>(*this, scratchpads, wlr_scene_tree_create(&m_scene->tree));
-    m_pinnedTree = wlr_scene_tree_create(&m_scene->tree);
-    m_xwaylandUnmanagedTree = wlr_scene_tree_create(&m_scene->tree);
-    m_snapAssistTree = wlr_scene_tree_create(&m_scene->tree);
-    m_snapFlyoutTree = wlr_scene_tree_create(&m_scene->tree);
-    m_shellLayerTrees[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY] = wlr_scene_tree_create(&m_scene->tree);
-    // The icon follows the pointer over everything a drag can start from or drop on.
-    m_dragIconTree = wlr_scene_tree_create(&m_scene->tree);
-    m_imPopupTree = wlr_scene_tree_create(&m_scene->tree);
-    m_bannerTree = wlr_scene_tree_create(&m_scene->tree);
-    m_quitConfirmTree = wlr_scene_tree_create(&m_scene->tree);
-    m_lockTree = wlr_scene_tree_create(&m_scene->tree);
-    m_lockBlank = wlr_scene_rect_create(m_lockTree, 0, 0, config().colors.backdrop.data());
-    wlr_scene_rect_set_corner_radius(m_lockBlank, 0);
-    wlr_scene_node_set_enabled(&m_lockBlank->node, false);
-    wlr_scene_node_set_enabled(&m_lockTree->node, false);
-    m_heldFrameTree = wlr_scene_tree_create(&m_scene->tree);
-    m_screenCornersTree = wlr_scene_tree_create(&m_scene->tree);
-    m_stillTree = wlr_scene_tree_create(&m_scene->tree);
-    wlr_scene_node_lower_to_bottom(&m_backdrop->node);
+        std::make_unique<ScratchpadManager>(*this, m_layers.scratchpads(), m_layers.raisedScratchpads());
     m_effects.syncLightLayer();
 
-    m_gammaManager = wlr_gamma_control_manager_v1_create(m_display);
+    m_gammaManager = wlr_gamma_control_manager_v1_create(m_device.display());
     m_setGamma.notify = onSetGamma;
     wl_signal_add(&m_gammaManager->events.set_gamma, &m_setGamma);
 
     // Version 6 adds the suspended state hidden tabs are given. The window-manager capabilities version 5 sends default
     // to every capability, which is what a client assumed before, so no client sees a change in what it may ask for.
-    m_xdgShell = wlr_xdg_shell_create(m_display, 6);
+    m_xdgShell = wlr_xdg_shell_create(m_device.display(), 6);
     // Under the session end's 5 s close wait, so its blocker list already knows which windows hang.
     m_xdgShell->ping_timeout = 4000;
     m_newXdgToplevel.notify = onNewXdgToplevel;
@@ -1381,89 +1342,89 @@ namespace andromeda {
     m_newXdgPopup.notify = onNewXdgPopup;
     wl_signal_add(&m_xdgShell->events.new_popup, &m_newXdgPopup);
 
-    wlr_xdg_foreign_registry* foreignRegistry = wlr_xdg_foreign_registry_create(m_display);
+    wlr_xdg_foreign_registry* foreignRegistry = wlr_xdg_foreign_registry_create(m_device.display());
     if (foreignRegistry == nullptr) {
       throw std::runtime_error("failed to create xdg-foreign registry");
     }
-    if (wlr_xdg_foreign_v2_create(m_display, foreignRegistry) == nullptr) {
+    if (wlr_xdg_foreign_v2_create(m_device.display(), foreignRegistry) == nullptr) {
       throw std::runtime_error("failed to create xdg-foreign global");
     }
-    wlr_xdg_wm_dialog_v1* dialogManager = wlr_xdg_wm_dialog_v1_create(m_display, 1);
+    wlr_xdg_wm_dialog_v1* dialogManager = wlr_xdg_wm_dialog_v1_create(m_device.display(), 1);
     if (dialogManager == nullptr) {
       throw std::runtime_error("failed to create xdg-dialog global");
     }
     m_newXdgDialog.notify = onNewXdgDialog;
     wl_signal_add(&dialogManager->events.new_dialog, &m_newXdgDialog);
 
-    m_xdgToplevelTagManager = wlr_xdg_toplevel_tag_manager_v1_create(m_display, 1);
+    m_xdgToplevelTagManager = wlr_xdg_toplevel_tag_manager_v1_create(m_device.display(), 1);
     if (m_xdgToplevelTagManager == nullptr) {
       throw std::runtime_error("failed to create XDG toplevel tag manager");
     }
     m_setXdgToplevelTag.notify = onSetXdgToplevelTag;
     wl_signal_add(&m_xdgToplevelTagManager->events.set_tag, &m_setXdgToplevelTag);
 
-    wlr_xdg_toplevel_icon_manager_v1* iconManager = wlr_xdg_toplevel_icon_manager_v1_create(m_display, 1);
+    wlr_xdg_toplevel_icon_manager_v1* iconManager = wlr_xdg_toplevel_icon_manager_v1_create(m_device.display(), 1);
     if (iconManager == nullptr) {
       throw std::runtime_error("failed to create xdg-toplevel-icon manager");
     }
     m_setXdgToplevelIcon.notify = onSetXdgToplevelIcon;
     wl_signal_add(&iconManager->events.set_icon, &m_setXdgToplevelIcon);
-    wlr_xdg_system_bell_v1* systemBell = wlr_xdg_system_bell_v1_create(m_display, 1);
+    wlr_xdg_system_bell_v1* systemBell = wlr_xdg_system_bell_v1_create(m_device.display(), 1);
     if (systemBell == nullptr) {
       throw std::runtime_error("failed to create xdg-system-bell global");
     }
     m_systemBellRing.notify = onSystemBellRing;
     wl_signal_add(&systemBell->events.ring, &m_systemBellRing);
 
-    m_xdgDecorationManager = wlr_xdg_decoration_manager_v1_create(m_display);
+    m_xdgDecorationManager = wlr_xdg_decoration_manager_v1_create(m_device.display());
     m_newXdgDecoration.notify = onNewXdgDecoration;
     wl_signal_add(&m_xdgDecorationManager->events.new_toplevel_decoration, &m_newXdgDecoration);
 
-    m_serverDecorationManager = wlr_server_decoration_manager_create(m_display);
+    m_serverDecorationManager = wlr_server_decoration_manager_create(m_device.display());
     m_newLegacyDecoration.notify = onNewLegacyDecoration;
     wl_signal_add(&m_serverDecorationManager->events.new_decoration, &m_newLegacyDecoration);
     wlr_server_decoration_manager_set_default_mode(
         m_serverDecorationManager, WLR_SERVER_DECORATION_MANAGER_MODE_SERVER
     );
 
-    m_layerShell = wlr_layer_shell_v1_create(m_display, 4);
+    m_layerShell = wlr_layer_shell_v1_create(m_device.display(), 4);
     m_newLayerSurface.notify = onNewLayerSurface;
     wl_signal_add(&m_layerShell->events.new_surface, &m_newLayerSurface);
 
-    m_foreignToplevelManager = wlr_foreign_toplevel_manager_v1_create(m_display);
-    m_extForeignToplevelList = wlr_ext_foreign_toplevel_list_v1_create(m_display, 1);
-    m_toplevelCaptureSourceManager = wlr_ext_foreign_toplevel_image_capture_source_manager_v1_create(m_display, 1);
+    m_foreignToplevelManager = wlr_foreign_toplevel_manager_v1_create(m_device.display());
+    m_extForeignToplevelList = wlr_ext_foreign_toplevel_list_v1_create(m_device.display(), 1);
+    m_toplevelCaptureSourceManager = wlr_ext_foreign_toplevel_image_capture_source_manager_v1_create(m_device.display(), 1);
     m_toplevelCaptureRequest.notify = onToplevelCaptureRequest;
     wl_signal_add(&m_toplevelCaptureSourceManager->events.new_request, &m_toplevelCaptureRequest);
     m_toplevelThumbnails = std::make_unique<ToplevelThumbnailManager>(*this);
 
-    m_workspaceManager = wlr_ext_workspace_manager_v1_create(m_display, 1);
+    m_workspaceManager = wlr_ext_workspace_manager_v1_create(m_device.display(), 1);
     m_workspaceCommit.notify = onWorkspaceCommit;
     wl_signal_add(&m_workspaceManager->events.commit, &m_workspaceCommit);
 
-    m_sessionLockManager = wlr_session_lock_manager_v1_create(m_display);
+    m_sessionLockManager = wlr_session_lock_manager_v1_create(m_device.display());
     m_newSessionLock.notify = onNewSessionLock;
     wl_signal_add(&m_sessionLockManager->events.new_lock, &m_newSessionLock);
 
-    m_relativePointerManager = wlr_relative_pointer_manager_v1_create(m_display);
-    m_pointerConstraints = wlr_pointer_constraints_v1_create(m_display);
+    m_relativePointerManager = wlr_relative_pointer_manager_v1_create(m_device.display());
+    m_pointerConstraints = wlr_pointer_constraints_v1_create(m_device.display());
     m_newPointerConstraint.notify = onNewPointerConstraint;
     wl_signal_add(&m_pointerConstraints->events.new_constraint, &m_newPointerConstraint);
-    m_pointerGestures = wlr_pointer_gestures_v1_create(m_display);
-    m_virtualKeyboardManager = wlr_virtual_keyboard_manager_v1_create(m_display);
+    m_pointerGestures = wlr_pointer_gestures_v1_create(m_device.display());
+    m_virtualKeyboardManager = wlr_virtual_keyboard_manager_v1_create(m_device.display());
     m_newVirtualKeyboard.notify = onNewVirtualKeyboard;
     wl_signal_add(&m_virtualKeyboardManager->events.new_virtual_keyboard, &m_newVirtualKeyboard);
-    m_virtualPointerManager = wlr_virtual_pointer_manager_v1_create(m_display);
+    m_virtualPointerManager = wlr_virtual_pointer_manager_v1_create(m_device.display());
     m_newVirtualPointer.notify = onNewVirtualPointer;
     wl_signal_add(&m_virtualPointerManager->events.new_virtual_pointer, &m_newVirtualPointer);
-    m_tabletManager = wlr_tablet_v2_create(m_display);
+    m_tabletManager = wlr_tablet_v2_create(m_device.display());
 
-    m_idleNotifier = wlr_idle_notifier_v1_create(m_display);
+    m_idleNotifier = wlr_idle_notifier_v1_create(m_device.display());
     // Nested and headless (test) compositors keep their screen time in memory: they would overwrite the session's.
     const char* backends = std::getenv("WLR_BACKENDS");
     const bool sessionCompositor = !m_nested && (backends == nullptr || std::string_view(backends).contains("drm"));
     m_screenActivity =
-        std::make_unique<ScreenActivityRecorder>(wl_display_get_event_loop(m_display), sessionCompositor);
+        std::make_unique<ScreenActivityRecorder>(wl_display_get_event_loop(m_device.display()), sessionCompositor);
     m_screenActivity->setEventListener([this](SessionEvent event) { applyActivity(event); });
     bool holdsSleep = sessionCompositor;
 #ifdef ANDROMEDA_TEST_IPC
@@ -1472,7 +1433,7 @@ namespace andromeda {
 #endif
     if (holdsSleep) {
       m_sleepWatch = std::make_unique<SleepWatch>(
-          wl_display_get_event_loop(m_display), [this](bool sleeping) { onPrepareForSleep(sleeping); },
+          wl_display_get_event_loop(m_device.display()), [this](bool sleeping) { onPrepareForSleep(sleeping); },
           [this] {
             lockBehindBlank();
             // Nobody holds this lock yet: whoever serves the lock screen must put one on, now or after the resume.
@@ -1491,7 +1452,7 @@ namespace andromeda {
           }
       );
       m_backendManager->setSecondaryCardHandler([this](const std::string& node, bool answers) {
-        if (m_session != nullptr && m_session->active
+        if (m_device.session() != nullptr && m_device.session()->active
             && (m_sleepWatch->systemAwake() || (answers && m_sleepWatch->resumeStalled()))) {
           m_backendManager->reopenSecondaryCard(node);
         }
@@ -1499,24 +1460,24 @@ namespace andromeda {
     }
     if (sessionCompositor) {
       m_orientationWatch = std::make_unique<OrientationWatch>(
-          wl_display_get_event_loop(m_display), [this] { scheduleLidHoldReconcile(); }
+          wl_display_get_event_loop(m_device.display()), [this] { scheduleLidHoldReconcile(); }
       );
     }
-    m_idleInhibitManager = wlr_idle_inhibit_v1_create(m_display);
+    m_idleInhibitManager = wlr_idle_inhibit_v1_create(m_device.display());
     m_newIdleInhibitor.notify = onNewIdleInhibitor;
     wl_signal_add(&m_idleInhibitManager->events.new_inhibitor, &m_newIdleInhibitor);
-    m_shortcutsInhibitManager = wlr_keyboard_shortcuts_inhibit_v1_create(m_display);
+    m_shortcutsInhibitManager = wlr_keyboard_shortcuts_inhibit_v1_create(m_device.display());
     if (m_shortcutsInhibitManager == nullptr) {
       throw std::runtime_error("failed to create keyboard-shortcuts-inhibit manager");
     }
     m_newShortcutsInhibitor.notify = onNewShortcutsInhibitor;
     wl_signal_add(&m_shortcutsInhibitManager->events.new_inhibitor, &m_newShortcutsInhibitor);
 
-    m_screencopyManager = wlr_screencopy_manager_v1_create(m_display);
-    m_exportDmabufManager = wlr_export_dmabuf_manager_v1_create(m_display);
-    wlr_ext_output_image_capture_source_manager_v1_create(m_display, 1);
+    m_screencopyManager = wlr_screencopy_manager_v1_create(m_device.display());
+    m_exportDmabufManager = wlr_export_dmabuf_manager_v1_create(m_device.display());
+    wlr_ext_output_image_capture_source_manager_v1_create(m_device.display(), 1);
     wlr_ext_image_copy_capture_manager_v1* imageCopyManager =
-        wlr_ext_image_copy_capture_manager_v1_create(m_display, 1);
+        wlr_ext_image_copy_capture_manager_v1_create(m_device.display(), 1);
     if (imageCopyManager == nullptr) {
       throw std::runtime_error("failed to create image-copy-capture manager");
     }
@@ -1525,10 +1486,10 @@ namespace andromeda {
 
     // Create the manager so apply/test listeners stay wired, but leave heads empty (see updateOutputManagerConfig).
     // Advertising a full configuration on bind currently takes down the desktop shell from this flake.
-    m_outputManager = wlr_output_manager_v1_create(m_display);
+    m_outputManager = wlr_output_manager_v1_create(m_device.display());
     m_outputConfigurator = server_events::createOutputConfigurator(*this);
     m_displayLayouts =
-        std::make_unique<DisplayLayoutStore>(wl_display_get_event_loop(m_display), DisplayLayoutStore::defaultPath());
+        std::make_unique<DisplayLayoutStore>(wl_display_get_event_loop(m_device.display()), DisplayLayoutStore::defaultPath());
     m_displayLayouts->load();
     m_desktopOutputManager = std::make_unique<DesktopOutputManager>(*this);
     m_desktopSettingsManager = std::make_unique<DesktopSettingsManager>(*this);
@@ -1536,13 +1497,13 @@ namespace andromeda {
     m_stillCapture = std::make_unique<StillCapture>(*this);
     m_outputManagerApply.notify = onOutputManagerApply;
     wl_signal_add(&m_outputManager->events.apply, &m_outputManagerApply);
-    wlr_output_power_manager_v1* outputPower = wlr_output_power_manager_v1_create(m_display);
+    wlr_output_power_manager_v1* outputPower = wlr_output_power_manager_v1_create(m_device.display());
     m_outputPowerSetMode.notify = onOutputPowerSetMode;
     wl_signal_add(&outputPower->events.set_mode, &m_outputPowerSetMode);
     m_outputManagerTest.notify = onOutputManagerTest;
     wl_signal_add(&m_outputManager->events.test, &m_outputManagerTest);
 
-    m_xdgActivation = wlr_xdg_activation_v1_create(m_display);
+    m_xdgActivation = wlr_xdg_activation_v1_create(m_device.display());
     m_newActivationToken.notify = onNewActivationToken;
     wl_signal_add(&m_xdgActivation->events.new_token, &m_newActivationToken);
     m_requestActivate.notify = onRequestActivate;
@@ -1563,7 +1524,7 @@ namespace andromeda {
     m_inputMethodRelay = std::make_unique<InputMethodRelay>(*this);
     m_keyboardLift = std::make_unique<KeyboardLift>(*this);
     m_keyboardLeds =
-        std::make_unique<KeyboardLeds>(wl_display_get_event_loop(m_display), [this](wlr_keyboard* keyboard) {
+        std::make_unique<KeyboardLeds>(wl_display_get_event_loop(m_device.display()), [this](wlr_keyboard* keyboard) {
           return m_inputMethodRelay == nullptr || !m_inputMethodRelay->ownsKeyboard(keyboard);
         });
     m_gestures = std::make_unique<Gestures>(*this);
@@ -1647,7 +1608,7 @@ namespace andromeda {
   }
 
   void Server::updateGame() {
-    if (m_appsBus == nullptr || m_stopping) {
+    if (m_appsBus == nullptr || m_sessionState.stopping()) {
       return;
     }
     const View* game = fullscreenGame();
@@ -1670,7 +1631,7 @@ namespace andromeda {
   }
 
   Server::~Server() {
-    m_stopping = true;
+    m_sessionState.setStopping();
     if (m_outputConfigurator != nullptr) {
       m_outputConfigurator->stop();
     }
@@ -1962,24 +1923,24 @@ namespace andromeda {
 
   // Runs after the desktop globals are gone and before the managers that clients still reference.
   void Server::destroyClients() {
-    if (m_display != nullptr) {
-      wl_display_destroy_clients(m_display);
+    if (m_device.display() != nullptr) {
+      wl_display_destroy_clients(m_device.display());
     }
   }
 
   // wlroots objects are not owned by a member; chrome and managers above are already gone, so the scene is free to die.
   void Server::destroyWlrCore() {
-    if (m_scene != nullptr) {
+    if (wlr_scene* scene = m_layers.scene(); scene != nullptr) {
       wl_list_remove(&m_sceneBufferVisibility.link);
       wl_list_remove(&m_sceneInputRegion.link);
-      wlr_scene_node_destroy(&m_scene->tree.node);
+      wlr_scene_node_destroy(&scene->tree.node);
     }
-    if (m_allocator != nullptr) {
-      wlr_allocator_destroy(m_allocator);
+    if (m_device.allocator() != nullptr) {
+      wlr_allocator_destroy(m_device.allocator());
     }
     effectRegistry().clear();
-    if (m_renderer != nullptr) {
-      wlr_renderer_destroy(m_renderer);
+    if (m_device.renderer() != nullptr) {
+      wlr_renderer_destroy(m_device.renderer());
     }
   }
 
@@ -1991,9 +1952,9 @@ namespace andromeda {
     m_ipcLayersPacer.reset();
     m_ipcOutputsPacer.reset();
     m_backend = nullptr;
-    m_session = nullptr;
-    if (m_display != nullptr) {
-      wl_display_destroy(m_display);
+    m_device.setSession(nullptr);
+    if (m_device.display() != nullptr) {
+      wl_display_destroy(m_device.display());
     }
     if (m_waylandLockFd >= 0) {
       close(m_waylandLockFd);
@@ -2041,7 +2002,7 @@ namespace andromeda {
       kLog.error("Wayland socket {}: {}", path, std::strerror(errno));
       return false;
     }
-    if (wl_display_add_socket_fd(m_display, fd) != 0) {
+    if (wl_display_add_socket_fd(m_device.display(), fd) != 0) {
       close(fd);
       unlink(path.c_str());
       return false;
@@ -2053,7 +2014,7 @@ namespace andromeda {
     const AppearanceSettings::Blur& blur = config().appearance.blur;
     // Glass shows the backdrop's own light: no noise, brightness or contrast change.
     wlr_scene_set_blur_data(
-        m_scene, blur.passes, blur.radius, 0.0F, 1.0F, 1.0F, static_cast<float>(blur.saturation)
+        m_layers.scene(), blur.passes, blur.radius, 0.0F, 1.0F, 1.0F, static_cast<float>(blur.saturation)
     );
   }
 
@@ -2107,14 +2068,14 @@ namespace andromeda {
     m_watchdogIntervalMs = static_cast<int>(std::clamp(interval / 2000, 1LL, 2500LL));
     m_hangWatch = std::make_unique<HangWatch>(notifySocket);
     m_watchdogTimer = wl_event_loop_add_timer(
-        wl_display_get_event_loop(m_display),
+        wl_display_get_event_loop(m_device.display()),
         [](void* data) {
           auto* server = static_cast<Server*>(data);
           // systemd kills a loop that misses two pings: its freeze report must be on disk before.
           StallProbe::loopAlive(std::chrono::milliseconds(server->m_watchdogIntervalMs * 8LL / 5));
           // A render thread stuck in one GPU submit will not come back: let systemd restart the session. In a machine
           // out of memory it can: the submit waits for the kernel to free some (SubmitWatch).
-          const auto busySince = static_cast<uint64_t>(fx_renderer_busy_since_ns(server->m_renderer));
+          const auto busySince = static_cast<uint64_t>(fx_renderer_busy_since_ns(server->m_device.renderer()));
           timespec now{};
           clock_gettime(CLOCK_MONOTONIC, &now);
           const uint64_t nowNs = static_cast<uint64_t>(now.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(now.tv_nsec);
@@ -2154,11 +2115,11 @@ namespace andromeda {
       }
       if (m_resumeCheckTimer == nullptr) {
         m_resumeCheckTimer = wl_event_loop_add_timer(
-            wl_display_get_event_loop(m_display),
+            wl_display_get_event_loop(m_device.display()),
             [](void* data) {
               auto* server = static_cast<Server*>(data);
               // An inactive session holds no DRM master: its outputs cannot present until it is active again.
-              if (server->m_session != nullptr && !server->m_session->active) {
+              if (server->m_device.session() != nullptr && !server->m_device.session()->active) {
                 kLog.info("resume check: the session is not active {} ms after the sleep ended", kResumeCheckMs);
                 requestLogSync();
                 return 0;
@@ -2169,7 +2130,7 @@ namespace andromeda {
                   stalled = true;
                   kLog.warn(
                       "output '{}': no frame presented {} ms after resume ({}, render_busy={})",
-                      output->wlr()->name, kResumeCheckMs, *stall, fx_renderer_busy_since_ns(server->m_renderer) != 0
+                      output->wlr()->name, kResumeCheckMs, *stall, fx_renderer_busy_since_ns(server->m_device.renderer()) != 0
                   );
                 }
               }
@@ -2271,10 +2232,8 @@ namespace andromeda {
     kLog.warn("the session was locked when the compositor stopped; it stays locked until a lock client unlocks");
     applyActivity(SessionEvent::RestartLock);
     // No layout exists yet; until updateLockBlank sizes the blank to it, cover any position an output can take.
-    constexpr int kCover = 1 << 25;
-    wlr_scene_rect_set_size(m_lockBlank, kCover, kCover);
-    wlr_scene_node_set_position(&m_lockBlank->node, -kCover / 2, -kCover / 2);
-    setLockBlankEnabled(true);
+    m_layers.coverWithLockBlank();
+    m_layers.setLockBlankEnabled(true);
     m_desktopShell->sendRelock();
   }
 
@@ -2286,7 +2245,7 @@ namespace andromeda {
 
   void Server::scheduleInputStart(int delayMs) {
     if (m_inputStartTimer == nullptr) {
-      m_inputStartTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_display), onInputStartTimer, this);
+      m_inputStartTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_device.display()), onInputStartTimer, this);
     }
     wl_event_source_timer_update(m_inputStartTimer, delayMs);
   }
@@ -2363,7 +2322,7 @@ namespace andromeda {
         unlink(lockFilePath().c_str());
       }
     }
-    if (const std::optional<std::string> name = adoptListenSocket(m_display)) {
+    if (const std::optional<std::string> name = adoptListenSocket(m_device.display())) {
       if (name->empty()) {
         return false;
       }
@@ -2386,12 +2345,12 @@ namespace andromeda {
       }
     } else if (const std::optional<uint32_t> session = agentSession()) {
       m_socketName = std::format("wayland-agent-{}", *session);
-      if (wl_display_add_socket(m_display, m_socketName.c_str()) != 0) {
+      if (wl_display_add_socket(m_device.display(), m_socketName.c_str()) != 0) {
         wlr_log(WLR_ERROR, "failed to add Wayland socket %s", m_socketName.c_str());
         return false;
       }
     } else {
-      const char* socket = wl_display_add_socket_auto(m_display);
+      const char* socket = wl_display_add_socket_auto(m_device.display());
       if (socket == nullptr) {
         wlr_log(WLR_ERROR, "failed to add Wayland socket");
         return false;
@@ -2471,14 +2430,14 @@ namespace andromeda {
       return false;
     }
     // After the import fork: the child must not inherit the locks of a thread that links.
-    if (!fx_renderer_warm_programs(m_renderer, !config().appearance.reduceTransparency)) {
+    if (!fx_renderer_warm_programs(m_device.renderer(), !config().appearance.reduceTransparency)) {
       kLog.warn("could not start to link the glass and texture shaders; they link on first draw");
     }
 
     // These are delivered through the event loop, not a signal handler, so the shutdown path is ordinary code. Note the
     // side effect: wl_event_loop_add_signal blocks the signal process-wide, and a blocked mask survives fork and exec,
     // so every fork below must clear it before handing off to a child.
-    wl_event_loop* loop = wl_display_get_event_loop(m_display);
+    wl_event_loop* loop = wl_display_get_event_loop(m_device.display());
     m_signalSources[0] = wl_event_loop_add_signal(loop, SIGINT, onTerminateSignal, this);
     m_signalSources[1] = wl_event_loop_add_signal(loop, SIGTERM, onTerminateSignal, this);
     if (m_applicationScopesRequired) {
@@ -2501,14 +2460,14 @@ namespace andromeda {
 
     // See kBackgroundFrameIntervalMs and Server::onBackgroundFrameTimer.
     m_backgroundFrameTimer =
-        wl_event_loop_add_timer(wl_display_get_event_loop(m_display), onBackgroundFrameTimer, this);
+        wl_event_loop_add_timer(wl_display_get_event_loop(m_device.display()), onBackgroundFrameTimer, this);
     armBackgroundFrameTimer();
-    m_launchBusyTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_display), onLaunchBusyTimer, this);
-    m_systemdUnits = std::make_unique<SystemdUnits>(wl_display_get_event_loop(m_display));
+    m_launchBusyTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_device.display()), onLaunchBusyTimer, this);
+    m_systemdUnits = std::make_unique<SystemdUnits>(wl_display_get_event_loop(m_device.display()));
     // ANDROMEDA_QOS_DISABLE=1: no QoS tiers, for the with/without measurement (tests/qos-contention.sh).
     const char* qosDisable = std::getenv("ANDROMEDA_QOS_DISABLE");
     if (m_systemdUnits->active() && (qosDisable == nullptr || std::string_view(qosDisable) != "1")) {
-      m_qos = std::make_unique<qos::Controller>(wl_display_get_event_loop(m_display), *m_systemdUnits, m_applicationScopesRequired, [this] {
+      m_qos = std::make_unique<qos::Controller>(wl_display_get_event_loop(m_device.display()), *m_systemdUnits, m_applicationScopesRequired, [this] {
         qos::Snapshot snapshot;
         snapshot.game = fullscreenGame() != nullptr;
         for (const auto& view : views()) {
@@ -2570,7 +2529,7 @@ namespace andromeda {
         return snapshot;
       });
       m_appsBus = std::make_unique<AppsBus>(
-          m_display, [this] { handleConfigReload(reloadConfig()); },
+          m_device.display(), [this] { handleConfigReload(reloadConfig()); },
           [this] {
             for (const auto& output : m_outputs) {
               output->applyRefreshCap();
@@ -2579,7 +2538,7 @@ namespace andromeda {
       );
       if (m_screenActivity != nullptr) {
         m_appsBus->setIdle(m_screenActivity->idle());
-        m_appsBus->setActivity(activityName(m_activity));
+        m_appsBus->setActivity(activityName(m_sessionState.activity()));
         m_screenActivity->setIdleListener([this](bool idle) {
           if (m_appsBus != nullptr) {
             m_appsBus->setIdle(idle);
@@ -2594,18 +2553,18 @@ namespace andromeda {
       }
     }
     m_cpuBoost = std::make_unique<CpuBoost>(
-        wl_display_get_event_loop(m_display), *m_systemdUnits,
+        wl_display_get_event_loop(m_device.display()), *m_systemdUnits,
         [this](const std::string& unit) { return m_qos != nullptr && m_qos->launchEnded(unit); }
     );
     // Armed only while a hidden window has a background_render rule (see Server::armBackgroundRenderTimer).
     m_backgroundRenderTimer =
-        wl_event_loop_add_timer(wl_display_get_event_loop(m_display), onBackgroundRenderTimer, this);
+        wl_event_loop_add_timer(wl_display_get_event_loop(m_device.display()), onBackgroundRenderTimer, this);
     // The login screen exposes no control socket.
     if (!greeterMode()) {
       m_ipc = std::make_unique<Ipc>(*this, m_socketName);
       m_provider = std::make_unique<Provider>(*this, m_socketName);
       if (const std::string runtimeDir = xdg::runtimeDir(); !runtimeDir.empty()) {
-        m_socketRecovery = std::make_unique<SocketRecovery>(wl_display_get_event_loop(m_display), runtimeDir);
+        m_socketRecovery = std::make_unique<SocketRecovery>(wl_display_get_event_loop(m_device.display()), runtimeDir);
         if (m_waylandLockIno != 0 || m_waylandSocketAdopted) {
           m_socketRecovery->watch(m_socketName, [this] { return recoverWaylandSocket(); });
         }
@@ -2613,7 +2572,7 @@ namespace andromeda {
       }
       // A pointer or animation can change a snapshot every frame; subscribers hear about it at most once per 16 ms.
       constexpr int kIpcSnapshotIntervalMs = 16;
-      wl_event_loop* loop = wl_display_get_event_loop(m_display);
+      wl_event_loop* loop = wl_display_get_event_loop(m_device.display());
       m_ipcWindowsPacer = std::make_unique<EventPacer>(loop, kIpcSnapshotIntervalMs, [this] { emitIpcWindowsEvent(); });
       m_ipcWorkspacesPacer =
           std::make_unique<EventPacer>(loop, kIpcSnapshotIntervalMs, [this] { emitIpcWorkspacesEvent(); });
@@ -2696,9 +2655,9 @@ namespace andromeda {
         m_inputCapture->addKeyboard(keyboard->wlr());
       }
     }
-    if (m_session != nullptr) {
+    if (m_device.session() != nullptr) {
       m_sessionActive.notify = onSessionActive;
-      wl_signal_add(&m_session->events.active, &m_sessionActive);
+      wl_signal_add(&m_device.session()->events.active, &m_sessionActive);
     }
 
     if (notifySocket.empty() && !startEnvironmentImport()) {
@@ -2717,26 +2676,26 @@ namespace andromeda {
       wl_event_source_timer_update(m_startupRulesTimer, kStartupRuleDurationMs);
     }
 
-    m_configWatcher = std::make_unique<ConfigWatcher>(wl_display_get_event_loop(m_display), [this] {
+    m_configWatcher = std::make_unique<ConfigWatcher>(wl_display_get_event_loop(m_device.display()), [this] {
       if (const std::optional<ConfigReloadResult> result = reloadConfigIfChanged()) {
         handleConfigReload(*result);
       }
       refreshColorProfiles();
       watchFiles();
     });
-    m_configBanner = std::make_unique<ConfigBanner>(*this, m_bannerTree);
-    m_shellNotice = std::make_unique<ShellNotice>(*this, m_bannerTree);
+    m_configBanner = std::make_unique<ConfigBanner>(*this, m_layers.banner());
+    m_shellNotice = std::make_unique<ShellNotice>(*this, m_layers.banner());
     if (m_lockFileManaged && !greeterMode()) {
       m_shellNotice->shellMissing();
     }
-    m_fpsOverlay = std::make_unique<FpsOverlay>(*this, m_bannerTree);
-    m_screenCorners = std::make_unique<ScreenCorners>(*this, m_screenCornersTree);
+    m_fpsOverlay = std::make_unique<FpsOverlay>(*this, m_layers.banner());
+    m_screenCorners = std::make_unique<ScreenCorners>(*this, m_layers.screenCorners());
     watchFiles();
     showConfigDiagnostics();
-    m_quitConfirm = std::make_unique<QuitConfirm>(*this, m_quitConfirmTree);
-    m_snapFlyout = std::make_unique<SnapFlyout>(*this, m_snapFlyoutTree);
+    m_quitConfirm = std::make_unique<QuitConfirm>(*this, m_layers.quitConfirm());
+    m_snapFlyout = std::make_unique<SnapFlyout>(*this, m_layers.snapFlyout());
     m_titleBarMotion = std::make_unique<TitleBarMotion>(*this);
-    m_snapAssist = std::make_unique<SnapAssist>(*this, m_snapAssistTree);
+    m_snapAssist = std::make_unique<SnapAssist>(*this, m_layers.snapAssist());
     m_snapFlyout->setOnSnapped([this](View& view, SnapZone zone) { m_snapAssist->start(view, zone); });
     m_startupCmd = startupCmd;
     return m_startPhase == StartPhase::ImportingEnvironment || finishStart();
@@ -2762,7 +2721,7 @@ namespace andromeda {
     }
     if (completion >= 0) {
       m_environmentImport = wl_event_loop_add_fd(
-          wl_display_get_event_loop(m_display), completion, WL_EVENT_READABLE, onEnvironmentImported, this
+          wl_display_get_event_loop(m_device.display()), completion, WL_EVENT_READABLE, onEnvironmentImported, this
       );
       if (m_environmentImport == nullptr) {
         close(completion);
@@ -2800,7 +2759,7 @@ namespace andromeda {
     }
     if (!server->finishStart()) {
       server->m_startPhase = StartPhase::Failed;
-      wl_display_terminate(server->m_display);
+      wl_display_terminate(server->m_device.display());
     }
     return 0;
   }
@@ -2817,9 +2776,9 @@ namespace andromeda {
       if (handoff) {
         prctl(PR_SET_PDEATHSIG, SIGTERM);
       }
-      m_greeterChild = std::make_unique<GreeterChild>(wl_display_get_event_loop(m_display), startupCmd, [this, handoff] {
+      m_greeterChild = std::make_unique<GreeterChild>(wl_display_get_event_loop(m_device.display()), startupCmd, [this, handoff] {
         if (!handoff) {
-          wl_display_terminate(m_display);
+          wl_display_terminate(m_device.display());
         }
       });
       return m_greeterChild->running();
@@ -2927,20 +2886,20 @@ namespace andromeda {
   bool Server::run() {
     StallProbe::setDeveloper(config().general.developerDiagnostics);
     const LoopThreadScope loopThread;
-    wl_display_run(m_display);
+    wl_display_run(m_device.display());
     return m_startPhase != StartPhase::Failed;
   }
 
   void Server::stop() {
-    if (!m_stopping && m_xdgSessions != nullptr) {
+    if (!m_sessionState.stopping() && m_xdgSessions != nullptr) {
       m_xdgSessions->flush();
     }
-    m_stopping = true;
-    wl_display_terminate(m_display);
+    m_sessionState.setStopping();
+    wl_display_terminate(m_device.display());
   }
 
   void Server::requestSessionExit() {
-    if (m_stopping || m_sessionExit != SessionExit::Idle) {
+    if (m_sessionState.stopping() || m_sessionExit != SessionExit::Idle) {
       return;
     }
     if (!m_sessionShutdownAvailable) {
@@ -2953,7 +2912,7 @@ namespace andromeda {
     }
     // Logout hand-off (session/greetd patches): greetd starts the greeter in the background, and it takes the VT from
     // this session in one logind step. The desktop stays on screen until then; the shutdown runs while inactive.
-    if (m_session != nullptr && m_session->active && scanout_keeper::requestLogout()
+    if (m_device.session() != nullptr && m_device.session()->active && scanout_keeper::requestLogout()
         && enterSessionExit(SessionExit::Handoff)) {
       return;
     }
@@ -2968,7 +2927,7 @@ namespace andromeda {
     }
     m_sessionExit = next;
     if (m_sessionExitDeadline == nullptr) {
-      m_sessionExitDeadline = wl_event_loop_add_timer(wl_display_get_event_loop(m_display), onSessionExitDeadline, this);
+      m_sessionExitDeadline = wl_event_loop_add_timer(wl_display_get_event_loop(m_device.display()), onSessionExitDeadline, this);
       if (m_sessionExitDeadline == nullptr) {
         return false;
       }
@@ -3023,7 +2982,7 @@ namespace andromeda {
       return;
     }
     m_sessionExitResultSource = wl_event_loop_add_fd(
-        wl_display_get_event_loop(m_display), resultPipe[0], WL_EVENT_READABLE,
+        wl_display_get_event_loop(m_device.display()), resultPipe[0], WL_EVENT_READABLE,
         [](int fd, uint32_t mask, void* data) {
           auto* server = static_cast<Server*>(data);
           char result = 0;
@@ -3092,7 +3051,7 @@ namespace andromeda {
 
   HintRect& Server::insertHint() {
     if (m_insertHint == nullptr) {
-      m_insertHint = std::make_unique<HintRect>(*m_animationLoop, dragTree(), HintOrder::Bottom);
+      m_insertHint = std::make_unique<HintRect>(*m_animationLoop, m_layers.drag(), HintOrder::Bottom);
     }
     return *m_insertHint;
   }
@@ -3101,27 +3060,6 @@ namespace andromeda {
     if (m_insertHint != nullptr) {
       m_insertHint->hide();
     }
-  }
-
-  void Server::setEffectLightLayer(bool present) {
-    wlr_scene_tree* panels = m_shellLayerTrees[ZWLR_LAYER_SHELL_V1_LAYER_TOP];
-    if (present && m_effectLightTree == nullptr && panels != nullptr) {
-      // Ring illumination stays below panels and pinned content, above dragged windows.
-      m_effectLightTree = wlr_scene_tree_create(&m_scene->tree);
-      wlr_scene_node_place_below(&m_effectLightTree->node, &panels->node);
-      wlr_scene_set_effect_light_layer(m_scene, m_effectLightTree);
-    } else if (!present && m_effectLightTree != nullptr) {
-      wlr_scene_set_effect_light_layer(m_scene, nullptr);
-      wlr_scene_node_destroy(&m_effectLightTree->node);
-      m_effectLightTree = nullptr;
-    }
-  }
-
-  wlr_scene_tree* Server::shellLayerTree(uint32_t layer) const {
-    if (layer >= kLayerCount) {
-      return m_shellLayerTrees[ZWLR_LAYER_SHELL_V1_LAYER_TOP];
-    }
-    return m_shellLayerTrees[layer];
   }
 
   void Server::spawn(const char* command, const char* description, bool withActivationToken) {
@@ -3347,7 +3285,7 @@ namespace andromeda {
     // and no owner destroys another. The phase order is what makes that hold, since finishing the overview calls
     // focusView, which reorders the view registry after every view has already ticked.
     {
-      const SceneUpdateBatch batch(m_scene);
+      const SceneUpdateBatch batch(m_layers.scene());
       active = m_animationLoop->tick(nowMsec);
     }
 
@@ -3394,7 +3332,7 @@ namespace andromeda {
     }
   }
 
-  void Server::emitRendererLostForTest() { wl_signal_emit_mutable(&m_renderer->events.lost, nullptr); }
+  void Server::emitRendererLostForTest() { wl_signal_emit_mutable(&m_device.renderer()->events.lost, nullptr); }
 
   bool Server::injectPlaneCursor(std::string_view spec, std::string* error) {
     std::istringstream stream{std::string(spec)};
@@ -3455,7 +3393,7 @@ namespace andromeda {
       if (!output->wlr()->enabled) {
         continue;
       }
-      if (fx_renderer_redraw_pending(m_renderer, output->wlr())) {
+      if (fx_renderer_redraw_pending(m_device.renderer(), output->wlr())) {
         return false;
       }
       const WorkspaceGroup* group = output->workspaceGroup();

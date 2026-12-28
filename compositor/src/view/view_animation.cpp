@@ -2,11 +2,13 @@
 #include "core/animation.h"
 #include "core/animation_loop.h"
 #include "core/log.h"
+#include "core/session_state.h"
 #include "design_tokens.h"
 #include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
 #include "model/color_port.h"
+#include "model/model_context.h"
 #include "model/overview_port.h"
 #include "model/pointer_port.h"
 #include "model/xwayland_port.h"
@@ -16,6 +18,7 @@
 #include "scene/buffer_copy.h"
 #include "scene/effect_draw.h"
 #include "scene/effect_registry.h"
+#include "scene/scene_layers.h"
 #include "scene/ssd_frame.h"
 #include "scene/surface_blur.h"
 #include "server/dsk_surface.h"
@@ -584,16 +587,16 @@ namespace andromeda {
       m_ssdFrame->setBlurLive(true);
     setFadeAlpha(m_fadeAlpha);
     syncDragStacking();
-    setSceneParent(m_server->dragTree());
+    setSceneParent(m_model.layers.drag());
     setNodeEnabled(true);
     resetSurfaceClip();
     raiseToTop();
   }
 
   void View::syncDragStacking() {
-    wlr_scene_node* drag = &m_server->dragTree()->node;
+    wlr_scene_node* drag = &m_model.layers.drag()->node;
     if (placedPinned()) {
-      wlr_scene_node_place_above(drag, &m_server->pinnedTree()->node);
+      wlr_scene_node_place_above(drag, &m_model.layers.pinned()->node);
       return;
     }
     const wlr_box box{layoutX(), layoutY(), presentedBox().width, presentedBox().height};
@@ -605,7 +608,7 @@ namespace andromeda {
     if (overFullscreen || (m_workspace != nullptr && m_workspace->floatingLayerRaised())) {
       wlr_scene_node_place_above(drag, &m_server->scratchpadManager()->raisedRoot()->node);
     } else {
-      wlr_scene_node_place_above(drag, &m_server->overviewTree()->node);
+      wlr_scene_node_place_above(drag, &m_model.layers.overviewCards()->node);
     }
   }
 
@@ -698,7 +701,7 @@ namespace andromeda {
     if (m_dragPhysics.active()) {
       if (!wasActive) {
         // Integration starts at the motion that wakes the sheet.
-        m_dragPhysicsMsec = static_cast<double>(m_server->animationLoop().clockMsec());
+        m_dragPhysicsMsec = static_cast<double>(m_model.animation.clockMsec());
       }
       scheduleFrame();
     }
@@ -715,7 +718,7 @@ namespace andromeda {
     if (m_ssdFrame != nullptr)
       m_ssdFrame->setBlurLive(false);
     setFadeAlpha(m_fadeAlpha);
-    wlr_scene_node_place_above(&m_server->dragTree()->node, &m_server->overviewTree()->node);
+    wlr_scene_node_place_above(&m_model.layers.drag()->node, &m_model.layers.overviewCards()->node);
     if (ScratchpadManager* scratchpad = m_server->scratchpadManager();
         scratchpad != nullptr && scratchpad->contains(this)) {
       scratchpad->restorePresentation(this);
@@ -1483,7 +1486,7 @@ namespace andromeda {
           .scale = scale,
           .seconds = m_effects.configured() && output != nullptr ? output->effectSeconds() : 0.0F,
 #ifdef ANDROMEDA_TEST_IPC
-          .clockAdvancing = !m_server->animationLoop().frozen(),
+          .clockAdvancing = !m_model.animation.frozen(),
 #endif
           .output = output,
           .outputBox = output != nullptr ? output->layoutBox() : wlr_box{},
@@ -1730,7 +1733,7 @@ namespace andromeda {
         || presentationSuppressed()
         || !m_onActiveWorkspace
         || (!held && (!animation.enabled || !animation.windowsOut.enabled))
-        || m_server->sessionLocked()
+        || m_model.session.locked()
         || m_server->overviewPort().active()) {
       return kInvalidCloseSnapshot;
     }
@@ -1741,7 +1744,7 @@ namespace andromeda {
     if (!mapped()
         || presentationSuppressed()
         || !m_onActiveWorkspace
-        || m_server->sessionLocked()
+        || m_model.session.locked()
         || m_server->overviewPort().active()) {
       return kInvalidCloseSnapshot;
     }

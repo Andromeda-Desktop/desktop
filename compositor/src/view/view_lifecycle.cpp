@@ -1,17 +1,21 @@
 #include "config/config.h"
 #include "config/resolve.h"
 #include "core/log.h"
+#include "core/render_device.h"
+#include "core/session_state.h"
 #include "core/tracy.h"
 #include "input/seat.h"
 #include "input/toplevel_drag.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
 #include "model/focus_port.h"
+#include "model/model_context.h"
 #include "model/overview_port.h"
 #include "model/pointer_port.h"
 #include "model/xwayland_port.h"
 #include "output/output.h"
 #include "scene/effect_registry.h"
+#include "scene/scene_layers.h"
 #include "scene/ssd_frame.h"
 #include "scene/surface_blur.h"
 #include "scene/update_batch.h"
@@ -200,7 +204,7 @@ namespace andromeda {
     if (watch.limit == nullptr || watch.limit->framesPerSecond() != limit) {
       watch.limit.reset();
       watch.limit = std::make_unique<FrameLimit>(
-          wl_display_get_event_loop(m_server->display()), watch.surface, limit,
+          wl_display_get_event_loop(m_model.device.display()), watch.surface, limit,
           [this] { return m_presence.presence == Presence::Shown; }
       );
     }
@@ -369,7 +373,7 @@ namespace andromeda {
       m_consumeRestoredMaximizeRequest = true;
     }
     m_acceptClientMaximizeIdle =
-        wl_event_loop_add_idle(wl_display_get_event_loop(m_server->display()), onAcceptClientMaximizeRequests, this);
+        wl_event_loop_add_idle(wl_display_get_event_loop(m_model.device.display()), onAcceptClientMaximizeRequests, this);
     if (m_acceptClientMaximizeIdle == nullptr) {
       kLog.error("failed to register opening maximize idle source");
       m_acceptClientMaximizeRequests = true;
@@ -406,7 +410,7 @@ namespace andromeda {
     const bool launchRuleOverride = m_launchPlacementPending
         && (rule.defaultOutput.has_value() || rule.defaultWorkspace.has_value() || rule.defaultScratchpad.has_value());
     if (guardedOpening) {
-      const auto sessionTicket = m_server->sessionActivityTicket();
+      const auto sessionTicket = m_model.session.activityTicket();
       const auto* destination = m_launchWorkspace != nullptr ? m_launchWorkspace->workspace : nullptr;
       const bool hasFullscreen = destination != nullptr
           && std::ranges::any_of(destination->allViews(), [this](const View* other) {
@@ -580,7 +584,7 @@ namespace andromeda {
 
     updateForeignIdentity();
     updateForeignState();
-    const auto deferredActivation = m_deferredActivation.take(m_server->activationContext());
+    const auto deferredActivation = m_deferredActivation.take(m_model.session.activationContext());
     // An independent float must not cover fullscreen merely by opening. Explicit focus rules and activation can
     // reveal it, while dialogs retain their normal parent-aware opening behavior.
     const View* previousFocus = m_workspace != nullptr ? m_workspace->focusedView() : nullptr;
@@ -611,8 +615,8 @@ namespace andromeda {
         && openedOn->group()->active() != openedOn;
     const bool guardedOriginCurrent = !guardedOpening
         || (receipt && launchPlacementUsed && placed && !assignedScratchpad && !pinned()
-        && receipt->receipt.validOrigin(FirstMapReceipt::Clock::now(), m_server->sessionActivityTicket()));
-    if (guardedOriginCurrent && !m_server->sessionLocked() && focusOnMap != MapFocus::Background && !hiddenScratchpad
+        && receipt->receipt.validOrigin(FirstMapReceipt::Clock::now(), m_model.session.activityTicket()));
+    if (guardedOriginCurrent && !m_model.session.locked() && focusOnMap != MapFocus::Background && !hiddenScratchpad
         && !launchPlacementSilent && !dialogElsewhere) {
       m_server->focusPort().focusView(this, focusOnMap == MapFocus::Activation ? FocusReason::XdgActivation : FocusReason::Startup);
     } else if (dialogElsewhere || trusted || deferredActivation == DeferredActivationKind::Untrusted) {
@@ -742,14 +746,14 @@ namespace andromeda {
         // or activation request. A lock or rule override is not an ACK.
         const auto* focused = m_server->seat()->wlr()->keyboard_state.focused_surface;
         const auto* output = currentOutput();
-        const auto sessionTicket = m_server->sessionActivityTicket();
+        const auto sessionTicket = m_model.session.activityTicket();
         const bool accepted = receipt->receipt.consume(
             {
                 .firstMap = firstMap,
                 .usedOrdinaryLaunchOrigin = launchPlacementUsed && placed && !assignedScratchpad && !pinned(),
                 .visibleAndFocused = onActiveWorkspace() && focused == rootSurface()
                     && output != nullptr && output->wlr()->enabled,
-                .sessionUnlocked = !m_server->sessionLocked(),
+                .sessionUnlocked = !m_model.session.locked(),
                 .sessionTicket = sessionTicket,
                 .workspace = workspace(),
                 .output = output,
@@ -774,7 +778,7 @@ namespace andromeda {
 
   void View::handleUnmap(bool animateClose) {
     // Closing a window makes a dozen scene changes; each would walk every other window.
-    const SceneUpdateBatch batch(m_server->scene());
+    const SceneUpdateBatch batch(m_model.layers.scene());
     m_server->xdgSessionWindowUnmapping(m_toplevel);
     m_server->seat()->toplevelDrags().unmapped(this);
     if (m_effectSelectionIdle != nullptr) {
@@ -814,7 +818,7 @@ namespace andromeda {
         && tiled()
         && !shellParentRequested()
         && config().input.focus.followsMouseEnabled()
-        && !m_server->sessionLocked()
+        && !m_model.session.locked()
         && m_server->focusPort().exclusiveKeyboardLayer() == nullptr
         && !m_server->overviewPort().active()
         && pointerPosition
@@ -864,7 +868,7 @@ namespace andromeda {
       if (replacement != nullptr) {
         // The layout judges the pair once this column is gone, so the reveal this unblocks may only fit the survivor.
         m_workspace->noteRemovalOfFocusedColumn(m_workspace->layout().columnOf(this));
-        if (m_workspace->active() && !m_server->sessionLocked()) {
+        if (m_workspace->active() && !m_model.session.locked()) {
           m_server->focusPort().focusView(replacement, FocusReason::Directional);
         } else {
           m_workspace->setFocusedView(replacement);
@@ -902,7 +906,7 @@ namespace andromeda {
     m_presentation.setBackdropEnabled(false);
     if (currentFullscreen() || scheduledFullscreen()) {
       // Move out of the fullscreen layer back to the normal workspace/xdg tree.
-      setSceneParent(m_workspace ? m_workspace->viewLayer(tiled()) : m_server->xdgTree());
+      setSceneParent(m_workspace ? m_workspace->viewLayer(tiled()) : m_model.layers.windows());
     }
     const bool hadRuntimeEffects = m_effects.slot(EffectKind::Border).runtimeSelector.has_value()
         || m_effects.slot(EffectKind::Window).runtimeSelector.has_value();
@@ -913,7 +917,7 @@ namespace andromeda {
     m_effects.detach();
     m_effects.resetSlots();
     if (hadRuntimeEffects) {
-      m_server->effects().prepare(m_server->renderer());
+      m_server->effects().prepare(m_model.device.renderer());
     }
     m_openingParentRequested = false;
     m_launchToken.reset();
@@ -1412,7 +1416,7 @@ namespace andromeda {
   }
 
   void View::roleDestroyed() {
-    const SceneUpdateBatch batch(m_server->scene());
+    const SceneUpdateBatch batch(m_model.layers.scene());
     transitionConfigure(ConfigureEvent::Destroy);
     cancelFadeAnimation();
     cancelPositionAnimation();

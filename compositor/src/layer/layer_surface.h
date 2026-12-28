@@ -39,6 +39,7 @@ namespace andromeda {
 
   class Output;
   class Server;
+  struct ModelContext;
 
   class LayerSurface : public SceneNode, public Animatable {
   public:
@@ -160,6 +161,7 @@ namespace andromeda {
     void beginCloseAnimation(wlr_scene_tree* tree);
 
     Server* m_server = nullptr;
+    const ModelContext& m_model;
     wlr_layer_surface_v1* m_layerSurface = nullptr;
     wlr_scene_layer_surface_v1* m_scene = nullptr;
     wlr_scene_tree* m_popupTree = nullptr;

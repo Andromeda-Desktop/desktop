@@ -40,6 +40,7 @@ namespace andromeda {
   class View;
   class Workspace;
   class WorkspaceGroup;
+  struct ModelContext;
 
   // Launch tokens keep this indirection alive while a window is pending. The
   // workspace clears the pointer before destruction, so token expiry and
@@ -468,6 +469,7 @@ namespace andromeda {
 
     [[nodiscard]] Output* output() const { return m_output; }
     [[nodiscard]] Server* server() const { return m_server; }
+    [[nodiscard]] const ModelContext& model() const { return m_model; }
     [[nodiscard]] wlr_ext_workspace_group_handle_v1* handle() const { return m_handle; }
     [[nodiscard]] Workspace* active() const { return m_active; }
     [[nodiscard]] Workspace* previous() const { return m_previous; }
@@ -626,6 +628,7 @@ namespace andromeda {
     bool slideRetarget(Workspace* workspace);
 
     Server* m_server = nullptr;
+    const ModelContext& m_model;
     Output* m_output = nullptr;
     wlr_ext_workspace_group_handle_v1* m_handle = nullptr;
     Workspace* m_active = nullptr;

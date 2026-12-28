@@ -121,7 +121,7 @@ namespace andromeda {
       return;
     }
     std::unique_ptr<HeldFrame> copy =
-        HeldFrame::copy(m_output.wlr(), m_server.renderer(), frame, m_server.heldFrameTree());
+        HeldFrame::copy(m_output.wlr(), m_server.renderer(), frame, m_server.layers().heldFrame());
     if (copy == nullptr) {
       kLog.warn("output '{}': theme frame copy failed; switching without a new fade", m_output.wlr()->name);
       (void)advance(FreezeEvent::TimedOut);
@@ -132,8 +132,8 @@ namespace andromeda {
     int height = 0;
     wlr_output_effective_resolution(m_output.wlr(), &width, &height);
     m_themeFrame->setBox(m_output.sceneOutput()->x, m_output.sceneOutput()->y, width, height);
-    wlr_scene_node_raise_to_top(&m_server.heldFrameTree()->node);
-    m_server.raiseScreenCorners();
+    wlr_scene_node_raise_to_top(&m_server.layers().heldFrame()->node);
+    m_server.layers().raiseScreenCorners();
     (void)advance(FreezeEvent::FrameTaken);
   }
 
@@ -152,7 +152,7 @@ namespace andromeda {
     if (!advance(FreezeEvent::StillAsked)) {
       return false;
     }
-    m_stillTree = wlr_scene_tree_create(m_server.stillTree());
+    m_stillTree = wlr_scene_tree_create(m_server.layers().still());
     const wlr_box box = m_output.layoutBox();
     wlr_scene_tree_set_clip(m_stillTree, &box);
     m_pictureTree = wlr_scene_tree_create(m_stillTree);

@@ -5,15 +5,18 @@
 #include "config/store.h"
 #include "core/animation_loop.h"
 #include "core/log.h"
+#include "core/session_state.h"
 #include "input/seat.h"
 #include "layout/dwindle.h"
 #include "layout/master.h"
 #include "layout/scrolling.h"
 #include "model/focus_port.h"
+#include "model/model_context.h"
 #include "model/overview_port.h"
 #include "model/pointer_port.h"
 #include "output/output.h"
 #include "scene/effect_registry.h"
+#include "scene/scene_layers.h"
 #include "server/server.h"
 #include "view/close_snapshots.h"
 #include "view/floating.h"
@@ -207,7 +210,7 @@ namespace andromeda {
     for (View* view : m_views) {
       view->cancelPositionAnimation();
       const bool fs = view->currentFullscreen() || view->scheduledFullscreen();
-      view->setSceneParent(fs ? m_group->server()->fullscreenTree() : m_group->server()->xdgTree());
+      view->setSceneParent(fs ? m_group->model().layers.fullscreen() : m_group->model().layers.windows());
       view->detachWorkspace();
     }
     m_views.clear();
@@ -439,7 +442,7 @@ namespace andromeda {
     }
     if (!view->pinned()) {
       const bool fs = view->currentFullscreen() || view->scheduledFullscreen();
-      view->setSceneParent(fs ? m_group->server()->fullscreenTree() : m_group->server()->xdgTree());
+      view->setSceneParent(fs ? m_group->model().layers.fullscreen() : m_group->model().layers.windows());
     }
     const bool focusedHere = m_focusedView == view;
     View* replacement = focusedHere ? focusReplacementForRemoval(view) : nullptr;
@@ -1337,7 +1340,7 @@ namespace andromeda {
   } // namespace
 
   void Workspace::applyTiledMotion(const wlr_box& usable, bool animate) {
-    const SceneUpdateBatch batch(m_group->server()->scene());
+    const SceneUpdateBatch batch(m_group->model().layers.scene());
     const bool overviewActive = m_group->server()->overviewPort().active();
 
     struct Member {
@@ -2967,8 +2970,9 @@ namespace andromeda {
     markArrange();
   }
 
-  WorkspaceGroup::WorkspaceGroup(Server& server, Output& output) : m_server(&server), m_output(&output) {
-    m_server->animationLoop().add(*this);
+  WorkspaceGroup::WorkspaceGroup(Server& server, Output& output)
+      : m_server(&server), m_model(server.model()), m_output(&output) {
+    m_model.animation.add(*this);
     wlr_ext_workspace_manager_v1* manager = m_server->workspaceManager();
     m_handle = wlr_ext_workspace_group_handle_v1_create(manager, kGroupCaps);
     m_handle->data = this;
@@ -2998,11 +3002,11 @@ namespace andromeda {
   }
 
   WorkspaceGroup::~WorkspaceGroup() {
-    m_server->animationLoop().remove(*this);
+    m_model.animation.remove(*this);
     slideFinish();
     // No tick follows the unregister: a slide that ends here sends its idle line now.
     if (m_output->wlr() != nullptr && std::exchange(m_slideEventPending, false)) {
-      m_server->modelEvents().workspaceSlid(*this, static_cast<double>(m_server->animationLoop().clockMsec()));
+      m_server->modelEvents().workspaceSlid(*this, static_cast<double>(m_model.animation.clockMsec()));
     }
     m_active = nullptr;
     m_previous = nullptr;
@@ -4040,7 +4044,7 @@ namespace andromeda {
         && config().animation.enabled
         && config().animation.workspaces.enabled
         && m_active != nullptr
-        && !m_server->sessionLocked()
+        && !m_model.session.locked()
         && !overviewActive;
     // A slide still on screen turns to the new workspace with its position and speed (rulebook 7.1 r5).
     if (doAnimate && slideRetarget(workspace)) {

@@ -332,7 +332,7 @@ namespace andromeda {
     auto entry = std::make_unique<Popup>();
     entry->relay = this;
     entry->popup = popup;
-    entry->tree = wlr_scene_tree_create(m_server->imPopupTree());
+    entry->tree = wlr_scene_tree_create(m_server->layers().imPopup());
     wlr_scene_subsurface_tree_create(entry->tree, popup->surface);
     entry->destroy.notify = onPopupDestroy;
     wl_signal_add(&popup->events.destroy, &entry->destroy);

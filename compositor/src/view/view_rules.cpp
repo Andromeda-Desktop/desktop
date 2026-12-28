@@ -3,10 +3,12 @@
 #include "config/resolve.h"
 #include "config/store.h"
 #include "core/log.h"
+#include "core/render_device.h"
 #include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
 #include "model/focus_port.h"
+#include "model/model_context.h"
 #include "model/overview_port.h"
 #include "output/output.h"
 #include "scene/effect_registry.h"
@@ -760,7 +762,7 @@ namespace andromeda {
         if ((!selector.empty() && selector != kEffectOff) || !slot.name.empty() || !slot.pool.empty()) {
           if (m_effectSelectionIdle == nullptr) {
             m_effectSelectionIdle =
-                wl_event_loop_add_idle(wl_display_get_event_loop(m_server->display()), onEffectSelectionIdle, this);
+                wl_event_loop_add_idle(wl_display_get_event_loop(m_model.device.display()), onEffectSelectionIdle, this);
             if (m_effectSelectionIdle == nullptr) {
               kLog.error("failed to defer effect selection after a frame-time rule change");
             }

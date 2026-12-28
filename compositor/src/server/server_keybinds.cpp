@@ -104,7 +104,7 @@ namespace andromeda {
   }
 
   bool Server::handleVtSwitch(uint32_t keysym, uint32_t modifiers) {
-    if (m_session == nullptr) {
+    if (m_device.session() == nullptr) {
       return false;
     }
 
@@ -116,7 +116,7 @@ namespace andromeda {
     if (m_inputCapture != nullptr) {
       m_inputCapture->suspend();
     }
-    if (!wlr_session_change_vt(m_session, vt)) {
+    if (!wlr_session_change_vt(m_device.session(), vt)) {
       wlr_log(WLR_ERROR, "failed to switch to VT %u", vt);
     }
     return true;

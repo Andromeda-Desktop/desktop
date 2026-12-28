@@ -1,13 +1,16 @@
 #include "core/log.h"
+#include "core/session_state.h"
 #include "input/input_settings.h"
 #include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
 #include "model/focus_port.h"
+#include "model/model_context.h"
 #include "model/overview_port.h"
 #include "model/pointer_port.h"
 #include "output/output.h"
 #include "scene/effect_registry.h"
+#include "scene/scene_layers.h"
 #include "scene/surface_blur.h"
 #include "server/desktop_shell.h"
 #include "server/server.h"
@@ -316,7 +319,7 @@ namespace andromeda {
   void View::handleRequestWindowMenu(void* data) {
     const auto* event = static_cast<wlr_xdg_toplevel_show_window_menu_event*>(data);
     DesktopShell* shell = m_server->desktopShell();
-    if (!mapped() || shell == nullptr || m_server->sessionLocked() || event->seat->seat != m_server->seat()->wlr()) {
+    if (!mapped() || shell == nullptr || m_model.session.locked() || event->seat->seat != m_server->seat()->wlr()) {
       return;
     }
     const wlr_box box = committedContentBox();
@@ -387,7 +390,7 @@ namespace andromeda {
     Workspace* workspace = m_workspace;
     if (workspace->focusedView() == this) {
       if (View* replacement = workspace->focusReplacementForRemoval(this)) {
-        if (workspace->active() && !m_server->sessionLocked()) {
+        if (workspace->active() && !m_model.session.locked()) {
           m_server->focusPort().focusView(replacement, FocusReason::Directional);
         } else {
           workspace->setFocusedView(replacement);
@@ -789,8 +792,8 @@ namespace andromeda {
     }
     Output* output = currentOutput();
     // Ordering stays on the server-level trees; only the content hangs under the output's clipped roots.
-    wlr_scene_node_place_above(&m_server->pinnedTree()->node, &m_server->fullscreenTree()->node);
-    setSceneParent(output != nullptr ? output->pinnedRoot() : m_server->pinnedTree());
+    wlr_scene_node_place_above(&m_model.layers.pinned()->node, &m_model.layers.fullscreen()->node);
+    setSceneParent(output != nullptr ? output->pinnedRoot() : m_model.layers.pinned());
     setNodeEnabled(true);
     raiseToTop();
   }

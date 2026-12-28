@@ -5,16 +5,20 @@
 #include "config/resolve.h"
 #include "core/animation_loop.h"
 #include "core/log.h"
+#include "core/render_device.h"
+#include "core/session_state.h"
 #include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
 #include "model/color_port.h"
 #include "model/focus_port.h"
+#include "model/model_context.h"
 #include "model/overview_port.h"
 #include "model/pointer_port.h"
 #include "model/xwayland_port.h"
 #include "output/output.h"
 #include "scene/effect_registry.h"
+#include "scene/scene_layers.h"
 #include "scene/ssd_frame.h"
 #include "scene/surface_blur.h"
 #include "server/desktop_shell.h"
@@ -144,20 +148,20 @@ namespace andromeda {
   using view_detail::windowRuleWorkspaceGroup;
 
   View::View(Server& server, wlr_xdg_toplevel* toplevel)
-      : SceneNode(SceneNodeKind::View), m_server(&server), m_closeSnapshots(server.closeSnapshots()),
+      : SceneNode(SceneNodeKind::View), m_server(&server), m_model(server.model()), m_closeSnapshots(server.closeSnapshots()),
         m_toplevel(toplevel) {
     initCommon();
   }
 
   View::View(Server& server, wlr_xwayland_surface* xsurface)
-      : SceneNode(SceneNodeKind::View), m_server(&server), m_closeSnapshots(server.closeSnapshots()),
+      : SceneNode(SceneNodeKind::View), m_server(&server), m_model(server.model()), m_closeSnapshots(server.closeSnapshots()),
         m_xsurface(xsurface) {
     initCommon();
   }
 
   void View::initCommon() {
     wlr_surface* surface = rootSurface();
-    m_server->animationLoop().add(*this);
+    m_model.animation.add(*this);
     // Register map/unmap listeners BEFORE creating the scene tree so our handlers fire before wlroots' internal unmap
     // handler disables the surface subtree (needed for close-animation buffer snapshot).
     m_map.notify = onMap;
@@ -167,7 +171,7 @@ namespace andromeda {
     m_rootSurfaceDestroy.notify = onRootSurfaceDestroy;
     wl_signal_add(&surface->events.destroy, &m_rootSurfaceDestroy);
 
-    m_sceneTree = wlr_scene_tree_create(m_server->xdgTree());
+    m_sceneTree = wlr_scene_tree_create(m_model.layers.windows());
     m_decoration.createShadow(m_sceneTree);
     // The content tree's direct child is the root surface's subsurface tree for both roles; the effect and clip paths
     // find the surface there.
@@ -314,7 +318,7 @@ namespace andromeda {
       wl_event_source_remove(m_acceptClientMaximizeIdle);
       m_acceptClientMaximizeIdle = nullptr;
     }
-    m_server->animationLoop().remove(*this);
+    m_model.animation.remove(*this);
     m_effects.detach();
     clearViewSurfaceWatches();
     releaseDialog();
@@ -324,7 +328,7 @@ namespace andromeda {
     }
     for (View* attachment : m_attachments) {
       attachment->m_attachedTo = nullptr;
-      wlr_scene_node_reparent(&attachment->m_sceneTree->node, m_server->xdgTree());
+      wlr_scene_node_reparent(&attachment->m_sceneTree->node, m_model.layers.windows());
     }
     m_attachments.clear();
     setWorkspace(nullptr);
@@ -405,7 +409,7 @@ namespace andromeda {
       m_server->modelEvents().windowsChanged(false);
       m_server->scheduleSuspensionSync();
     }
-    const bool hidden = walk.secure || m_server->sessionLocked();
+    const bool hidden = walk.secure || m_model.session.locked();
     wlr_scene_node* child = nullptr;
     wl_list_for_each(child, &m_captureScene->tree.children, link) {
       if (m_captureBlank == nullptr || child != &m_captureBlank->node) {
@@ -514,7 +518,7 @@ namespace andromeda {
       // root before the last output is destroyed, then addView() can rehome it when an output returns. Leaving it under
       // the dying output frees nodes that the live View still owns.
       if (placedPinned()) {
-        setSceneParent(m_server->pinnedTree());
+        setSceneParent(m_model.layers.pinned());
       }
       setOnActiveWorkspace(true);
       refreshStateRuleEffects();
@@ -631,7 +635,7 @@ namespace andromeda {
     }
     wl_event_source* timer = nullptr;
     if (timeoutMsec > 0) {
-      timer = wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onLaunchPlacementTimeout, this);
+      timer = wl_event_loop_add_timer(wl_display_get_event_loop(m_model.device.display()), onLaunchPlacementTimeout, this);
       if (timer == nullptr || wl_event_source_timer_update(timer, static_cast<int>(timeoutMsec)) < 0) {
         if (timer != nullptr) {
           wl_event_source_remove(timer);
@@ -661,8 +665,8 @@ namespace andromeda {
         || !origin.workspace
         || origin.workspace != m_launchWorkspace->workspace
         || !m_launchScratchpad.empty()
-        || m_server->sessionLocked()
-        || origin.sessionTicket != m_server->sessionActivityTicket()
+        || m_model.session.locked()
+        || origin.sessionTicket != m_model.session.activityTicket()
         || !reply
         || !reply->awaitingResult()) {
       return false;
@@ -704,13 +708,13 @@ namespace andromeda {
     m_launchWorkspaceId.clear();
     if (auto watch = std::exchange(m_launchReceipt, std::nullopt)) {
       if (const auto reply = watch->reply.lock()) {
-        reply->publish(false, m_server->sessionActivityTicket());
+        reply->publish(false, m_model.session.activityTicket());
       }
     }
     if (clearToken) {
       m_launchToken.reset();
     }
-    if (reconcile && group != nullptr && !m_server->stopping()) {
+    if (reconcile && group != nullptr && !m_model.session.stopping()) {
       group->reconcileDynamic();
     }
   }
@@ -918,7 +922,7 @@ namespace andromeda {
       wlr_scene_tree* parentTree = parent->m_sceneTree->node.parent;
       Output* output = currentOutput();
       const bool inRaisedFloatingLayer = !tiled() && !scheduledFullscreen() && m_workspace->floatingLayerRaised();
-      const bool parentElevated = parentTree == m_server->dragTree()
+      const bool parentElevated = parentTree == m_model.layers.drag()
           || (parentTree == m_workspace->fullscreenTree() && !inRaisedFloatingLayer)
           || (output != nullptr && parentTree == output->pinnedRoot());
       if (parentElevated) {
@@ -1238,15 +1242,15 @@ namespace andromeda {
                                                             : m_workspace->viewLayer(tiled());
     }
     if (m_inScratchpad) {
-      return fs ? m_server->fullscreenTree() : m_server->scratchpadManager()->treeFor(this);
+      return fs ? m_model.layers.fullscreen() : m_server->scratchpadManager()->treeFor(this);
     }
-    return fs ? m_server->fullscreenTree() : m_server->xdgTree();
+    return fs ? m_model.layers.fullscreen() : m_model.layers.windows();
   }
 
   void View::deferActivation(bool trusted, ActivationContext origin) {
     // A current trusted request beats a current untrusted one; a current
     // request always beats one retired by the session lock.
-    m_deferredActivation.offer(origin, m_server->activationContext(), trusted);
+    m_deferredActivation.offer(origin, m_model.session.activationContext(), trusted);
   }
 
   void View::setXdgTag(std::string_view tag) {

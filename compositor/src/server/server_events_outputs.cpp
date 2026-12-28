@@ -208,8 +208,8 @@ namespace andromeda {
     markDirty(Dirty::Backdrop | Dirty::Banner | Dirty::QuitConfirm);
     m_magnifier->outputsChanged();
     if (sessionLocked()) {
-      updateLockBlank();
-      raiseLockTree();
+      m_layers.updateLockBlank();
+      m_layers.raiseLock();
     }
     if (m_sessionLock != nullptr) {
       m_sessionLock->outputsChanged();
@@ -273,7 +273,7 @@ namespace andromeda {
       m_sessionLock->forgetOutput(output->wlr());
     }
     std::erase_if(m_outputs, [output](const std::unique_ptr<Output>& entry) { return entry.get() == output; });
-    if (!m_stopping) {
+    if (!m_sessionState.stopping()) {
       m_magnifier->outputsChanged();
       // A still may have waited for the removed screen's theme fade alone.
       if (m_stillCapture != nullptr) {
@@ -284,18 +284,18 @@ namespace andromeda {
       m_ipc->notifyConfiguredWork();
     }
     updatePresenting();
-    if (hadRuntimeEffect && !m_stopping) {
-      m_effects.prepare(m_renderer);
+    if (hadRuntimeEffect && !m_sessionState.stopping()) {
+      m_effects.prepare(m_device.renderer());
     }
     markDirty(Dirty::Banner | Dirty::QuitConfirm);
     if (sessionLocked()) {
-      updateLockBlank();
+      m_layers.updateLockBlank();
     }
     if (m_sessionLock != nullptr) {
       m_sessionLock->outputsChanged();
     }
     updateOutputManagerConfig();
-    if (!m_stopping) {
+    if (!m_sessionState.stopping()) {
       m_focus->refocusAfterUnplug();
     }
     // Scratchpad and pinned views rehome without going through setWorkspace.
@@ -610,11 +610,11 @@ namespace andromeda {
 
   // Outputs of one hotplug arrive one by one in a single dispatch: the idle sees the whole set.
   void Server::scheduleDisplayLayoutRestore() {
-    if (m_stopping || m_displayLayoutRestoreIdle != nullptr) {
+    if (m_sessionState.stopping() || m_displayLayoutRestoreIdle != nullptr) {
       return;
     }
     m_displayLayoutRestoreIdle =
-        wl_event_loop_add_idle(wl_display_get_event_loop(m_display), onDisplayLayoutRestoreIdle, this);
+        wl_event_loop_add_idle(wl_display_get_event_loop(m_device.display()), onDisplayLayoutRestoreIdle, this);
   }
 
   void Server::onDisplayLayoutRestoreIdle(void* data) {
@@ -704,7 +704,7 @@ namespace andromeda {
     if (m_displacedRestoreIdle != nullptr) {
       return;
     }
-    m_displacedRestoreIdle = wl_event_loop_add_idle(wl_display_get_event_loop(m_display), onDisplacedRestoreIdle, this);
+    m_displacedRestoreIdle = wl_event_loop_add_idle(wl_display_get_event_loop(m_device.display()), onDisplacedRestoreIdle, this);
     if (m_displacedRestoreIdle == nullptr) {
       kLog.error("failed to register displaced window restore idle source");
     }
@@ -1222,7 +1222,7 @@ namespace andromeda {
     Server* self;
     self = wl_container_of(listener, self, m_outputLayoutChange);
     // Before the next frame: a commit that lands late can grow the layout while the session is locked.
-    self->updateLockBlank();
+    self->m_layers.updateLockBlank();
     self->markDirty(Dirty::Backdrop);
     self->remapTouches();
     // A neighbour appearing, moving, or resizing changes where every output's content clip has to sit, and the clip is
@@ -1314,10 +1314,10 @@ namespace andromeda {
   }
 
   void Server::scheduleLidHoldReconcile() {
-    if (m_stopping || m_lidHoldReconcileIdle != nullptr) {
+    if (m_sessionState.stopping() || m_lidHoldReconcileIdle != nullptr) {
       return;
     }
-    m_lidHoldReconcileIdle = wl_event_loop_add_idle(wl_display_get_event_loop(m_display), onLidHoldReconcileIdle, this);
+    m_lidHoldReconcileIdle = wl_event_loop_add_idle(wl_display_get_event_loop(m_device.display()), onLidHoldReconcileIdle, this);
     if (m_lidHoldReconcileIdle == nullptr) {
       kLog.error("failed to register lid hold reconciliation idle source");
     }
@@ -1488,11 +1488,11 @@ namespace andromeda {
   }
 
   void Server::scheduleTabletUse() {
-    if (m_stopping) {
+    if (m_sessionState.stopping()) {
       return;
     }
     if (m_tabletUseTimer == nullptr) {
-      m_tabletUseTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_display), onTabletUseTimer, this);
+      m_tabletUseTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_device.display()), onTabletUseTimer, this);
       if (m_tabletUseTimer == nullptr) {
         kLog.error("failed to register the tablet use timer");
         return;
@@ -1531,7 +1531,7 @@ namespace andromeda {
     explicit OutputPolicy(Server& server) : m_server(server) {}
 
     [[nodiscard]] wlr_backend* backend() const override { return m_server.m_backend; }
-    [[nodiscard]] wlr_renderer* renderer() const override { return m_server.m_renderer; }
+    [[nodiscard]] wlr_renderer* renderer() const override { return m_server.renderer(); }
     [[nodiscard]] wlr_output_layout* outputLayout() const override { return m_server.m_outputLayout; }
     [[nodiscard]] Output* outputFromWlr(wlr_output* output) const override { return m_server.outputFromWlr(output); }
     [[nodiscard]] bool sessionLocked() const override { return m_server.sessionLocked(); }
@@ -1718,7 +1718,7 @@ namespace andromeda {
       m_server.scheduleDisplacedViewRestore();
       m_server.markDirty(Dirty::Banner | Dirty::QuitConfirm);
       if (m_server.sessionLocked()) {
-        m_server.updateLockBlank();
+        m_server.layers().updateLockBlank();
       }
       m_server.updateIdleInhibit();
       m_server.colorPort().updatePreferredDescriptions();

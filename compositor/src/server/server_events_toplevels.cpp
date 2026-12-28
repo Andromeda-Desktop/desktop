@@ -257,7 +257,7 @@ namespace andromeda {
 
   ov::AppIcons& Server::appIcons() {
     if (!m_appIcons) {
-      m_appIcons = std::make_unique<ov::AppIcons>(wl_display_get_event_loop(m_display));
+      m_appIcons = std::make_unique<ov::AppIcons>(wl_display_get_event_loop(m_device.display()));
     }
     return *m_appIcons;
   }
@@ -362,7 +362,7 @@ namespace andromeda {
     const char* tokenName = token != nullptr ? wlr_xdg_activation_token_v1_get_name(token) : nullptr;
     const auto* watch = token != nullptr ? static_cast<ActivationTokenWatch*>(token->data) : nullptr;
     const bool trusted = watch != nullptr && (watch->compositorIssued || watch->inputBacked);
-    const auto now = self->activationContext();
+    const auto now = self->m_sessionState.activationContext();
     const auto origin = watch != nullptr ? watch->context : now;
     const bool current = origin.current(now);
     const auto age = watch != nullptr
@@ -551,7 +551,7 @@ namespace andromeda {
     appIcons().refreshTheme();
     m_launchFeedback.emplace_back(
         token, std::make_unique<LaunchFeedback>(
-                   *m_animationLoop, m_launchFrom->output.get(), shellLayerTree(ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY),
+                   *m_animationLoop, m_launchFrom->output.get(), m_layers.shellLayer(ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY),
                    appIcons(), appId, m_launchFrom->from, m_launchFrom->output->usableArea()
                )
     );
@@ -636,7 +636,7 @@ namespace andromeda {
     auto* watch = new ActivationTokenWatch();
     watch->server = this;
     watch->createdAt = std::chrono::steady_clock::now();
-    watch->context = activationContext();
+    watch->context = m_sessionState.activationContext();
     watch->compositorIssued = compositorIssued;
     // wlroots has checked that the seat serial went to this client, not that it is recent. The seat's latest click or
     // touch counts; any other serial only from the client that holds the keyboard (a key in the focused window), so a
@@ -801,10 +801,10 @@ namespace andromeda {
         && tokenName != nullptr
         && view.assignLaunchOrigin(tokenName, std::move(launchWorkspace), timeoutMsec, watch->launchScratchpad);
     watch->launchWorkspace.reset();
-    if (sourceGroup != nullptr && !m_stopping) {
+    if (sourceGroup != nullptr && !m_sessionState.stopping()) {
       sourceGroup->reconcileDynamic();
     }
-    if (targetGroup != nullptr && targetGroup != sourceGroup && !m_stopping) {
+    if (targetGroup != nullptr && targetGroup != sourceGroup && !m_sessionState.stopping()) {
       targetGroup->reconcileDynamic();
     }
     kLog.debug(
@@ -943,7 +943,7 @@ namespace andromeda {
     claimLaunchOrigin(view, token);
     // Some startup clients honor placement from the environment without an
     // activate call. Don't fall back to normal startup focus for these old launches.
-    if (!origin.current(activationContext())) {
+    if (!origin.current(m_sessionState.activationContext())) {
       view.deferActivation(true, origin);
     }
   }
@@ -976,7 +976,7 @@ namespace andromeda {
     wl_list_remove(&watch->destroy.link);
     delete watch;
     // wlroots unlinks the token after this signal; the evaluation runs once the dispatch ends.
-    if (opened && server != nullptr && server->m_qos != nullptr && !server->m_stopping) {
+    if (opened && server != nullptr && server->m_qos != nullptr && !server->m_sessionState.stopping()) {
       server->m_qos->schedule();
     }
     if (server != nullptr && !tokenName.empty()) {
@@ -986,7 +986,7 @@ namespace andromeda {
         }
       }
     }
-    if (group != nullptr && server != nullptr && !server->m_stopping) {
+    if (group != nullptr && server != nullptr && !server->m_sessionState.stopping()) {
       group->reconcileDynamic();
     }
   }
@@ -1046,7 +1046,7 @@ namespace andromeda {
         return;
       }
       view->m_captureSource = wlr_ext_image_capture_source_v1_create_with_scene_node(
-          &captureTree->node, wl_display_get_event_loop(self->m_display), self->m_allocator, self->m_renderer
+          &captureTree->node, wl_display_get_event_loop(self->m_device.display()), self->m_device.allocator(), self->m_device.renderer()
       );
       if (view->m_captureSource == nullptr) {
         return;

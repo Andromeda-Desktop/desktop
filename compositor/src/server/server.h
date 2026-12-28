@@ -5,19 +5,22 @@
 #include "protocols/latest_request.h"
 #include "core/application_scope.h"
 #include "core/dirty.h"
+#include "core/render_device.h"
 #include "core/screencast_consent.h"
-#include "core/session_activity.h"
+#include "core/session_state.h"
 #include "input/keyboard_layout.h"
 #include "input/lid_state.h"
 #include "input/modifier_tap.h"
 #include "input/shortcuts_inhibit.h"
 #include "input/surface_layouts.h"
+#include "model/model_context.h"
 #include "model/model_events.h"
 #include "output/auto_rotate.h"
 #include "output/connector_hdr_state.h"
 #include "output/enable_overrides.h"
 #include "scene/effect_registry.h"
 #include "scene/effect_selection.h"
+#include "scene/scene_layers.h"
 #include "server/hang_watch.h"
 #include "server/xdg_session_state.h"
 #include "util/tracked.h"
@@ -255,8 +258,6 @@ namespace andromeda {
 
   class Server final : private ModelEvents {
   public:
-    static constexpr uint32_t kLayerCount = 4;
-
     Server();
     ~Server();
 
@@ -269,9 +270,22 @@ namespace andromeda {
     void stop();
     void requestSessionExit();
     [[nodiscard]] bool exitingSession() const { return m_sessionExit != SessionExit::Idle; }
-    [[nodiscard]] bool stopping() const { return m_stopping; }
 
-    [[nodiscard]] wl_display* display() const { return m_display; }
+    // What windows, screens, workspaces and layer surfaces stand on.
+    [[nodiscard]] const ModelContext& model() const { return m_model; }
+    [[nodiscard]] SceneLayers& layers() { return m_layers; }
+
+    // These forward for callers above the model that hold a Server anyway.
+    [[nodiscard]] bool stopping() const { return m_sessionState.stopping(); }
+    [[nodiscard]] bool sessionLocked() const { return m_sessionState.locked(); }
+    [[nodiscard]] SessionActivity activity() const { return m_sessionState.activity(); }
+    [[nodiscard]] LatestRequest::Ticket sessionActivityTicket() const { return m_sessionState.activityTicket(); }
+    [[nodiscard]] wl_display* display() const { return m_device.display(); }
+    [[nodiscard]] wlr_session* session() const { return m_device.session(); }
+    [[nodiscard]] wlr_renderer* renderer() const { return m_device.renderer(); }
+    [[nodiscard]] wlr_allocator* allocator() const { return m_device.allocator(); }
+    [[nodiscard]] wlr_scene* scene() const { return m_layers.scene(); }
+
     // The one app icon cache.
     ov::AppIcons& appIcons();
     [[nodiscard]] wlr_compositor* compositor() const { return m_compositor; }
@@ -297,10 +311,6 @@ namespace andromeda {
     [[nodiscard]] bool physicalInputDevice(const wlr_input_device* device) const;
     [[nodiscard]] bool keyboardKeyConsumed(wlr_keyboard* keyboard, uint32_t keycode) const;
     [[nodiscard]] wlr_backend* backend() const { return m_backend; }
-    [[nodiscard]] wlr_session* session() const { return m_session; }
-    [[nodiscard]] wlr_renderer* renderer() const { return m_renderer; }
-    [[nodiscard]] wlr_allocator* allocator() const { return m_allocator; }
-    [[nodiscard]] wlr_scene* scene() const { return m_scene; }
     [[nodiscard]] ContentType surfaceContentType(wlr_surface* surface) const;
     // The security-context metadata for a restricted client, or null for a
     // client on the ordinary socket.
@@ -320,18 +330,7 @@ namespace andromeda {
     void setColorPort(ColorPort& port) { m_colorPort = &port; }
     // The blur recipe of appearance.blur; Liquid glass drops the frost's dimming and grain.
     void applyBlurData();
-    [[nodiscard]] wlr_scene_tree* xdgTree() const { return m_xdgTree; }
     [[nodiscard]] ScratchpadManager* scratchpadManager() const { return m_scratchpadManager.get(); }
-    // Between layer-shell background and bottom: overview wallpaper blur renders
-    // before bottom-layer surfaces so they remain sharp.
-    [[nodiscard]] wlr_scene_tree* overviewBlurTree() const { return m_overviewBlurTree; }
-    // Holds each output's wallpaper blur cache, above the background and bottom layers it caches.
-    [[nodiscard]] wlr_scene_tree* blurCacheTree() const { return m_blurCacheTree; }
-    [[nodiscard]] wlr_scene_tree* desktopCoverTree() const { return m_desktopCoverTree; }
-    [[nodiscard]] wlr_scene_rect* backdrop() const { return m_backdrop; }
-    // Between windows and the drag/insert-hint tree: overview cards render here
-    // while the real window trees are disabled.
-    [[nodiscard]] wlr_scene_tree* overviewTree() const { return m_overviewTree; }
     [[nodiscard]] Overview* overview() const { return m_overview.get(); }
     // The overview as windows, screens and workspaces reach it: noOverview() while none exists.
     [[nodiscard]] OverviewPort& overviewPort() const { return *m_overviewPort; }
@@ -346,35 +345,13 @@ namespace andromeda {
     void dismissSnapChrome();
     // Shows the Snap Layouts flyout for `view`: at the window's top centre, or at (x, y) when given (layout coordinates).
     void openSnapLayouts(View& view, bool keyboard, std::optional<std::pair<int, int>> at = std::nullopt);
-    // Above xdg windows, below layer-shell top/overlay (drag/drop insert hint).
-    [[nodiscard]] wlr_scene_tree* dragTree() const { return m_dragTree; }
-    // Parent for wl_data_device drag icons; moved to the cursor while a drag is active.
-    [[nodiscard]] wlr_scene_tree* dragIconTree() const { return m_dragIconTree; }
-    // Creates the border light layer once the scene exists, or destroys it and unregisters it from the scene.
-    void setEffectLightLayer(bool present);
-    // Above top panels, below overlay/lock (fullscreen xdg views).
-    [[nodiscard]] wlr_scene_tree* fullscreenTree() const { return m_fullscreenTree; }
-    [[nodiscard]] wlr_scene_tree* pinnedTree() const { return m_pinnedTree; }
-    // Override-redirect X11 windows (menus, tooltips, drag icons), above every window.
-    [[nodiscard]] wlr_scene_tree* xwaylandUnmanagedTree() const { return m_xwaylandUnmanagedTree; }
-    [[nodiscard]] wlr_scene_tree* imPopupTree() const { return m_imPopupTree; }
-    [[nodiscard]] wlr_scene_tree* lockTree() const { return m_lockTree; }
-    [[nodiscard]] wlr_scene_tree* heldFrameTree() const { return m_heldFrameTree; }
-    // Above the held frame and the lock: the black screen corners (scene/screen_corners.h).
-    [[nodiscard]] wlr_scene_tree* screenCornersTree() const { return m_screenCornersTree; }
-    // Above everything: the held pictures of a capture still and its overlay (output/screen_freeze.h).
-    [[nodiscard]] wlr_scene_tree* stillTree() const { return m_stillTree; }
     [[nodiscard]] StillCapture* stillCapture() const { return m_stillCapture.get(); }
     [[nodiscard]] StillPort& stillPort() const { return *m_stillPort; }
     void setStillPort(StillPort& port) { m_stillPort = &port; }
-    // Puts the screen corners back above a tree that was just raised to the top.
-    void raiseScreenCorners();
     // Brings the screen corners in line with [screen_corners] and the output layout.
     void syncScreenCorners();
     [[nodiscard]] ScreenCorners* screenCorners() const { return m_screenCorners.get(); }
-    [[nodiscard]] wlr_scene_tree* shellLayerTree(uint32_t layer) const;
     [[nodiscard]] wlr_output_layout* outputLayout() const { return m_outputLayout; }
-    [[nodiscard]] wlr_scene_output_layout* sceneLayout() const { return m_sceneLayout; }
     [[nodiscard]] InputMethodRelay* inputMethodRelay() const { return m_inputMethodRelay.get(); }
     [[nodiscard]] KeyboardLift* keyboardLift() const { return m_keyboardLift.get(); }
     [[nodiscard]] Seat* seat() const { return m_seat.get(); }
@@ -473,13 +450,8 @@ namespace andromeda {
     [[nodiscard]] LockPort& lockPort() const { return *m_lockPort; }
     void setLockPort(LockPort& port) { m_lockPort = &port; }
     ConnectorHdrState& connectorHdrState() { return m_connectorHdrState; }
-    [[nodiscard]] bool sessionLocked() const { return locked(m_activity); }
-    [[nodiscard]] ActivationContext activationContext() const { return {m_activationLockEpoch.ticket().id, !sessionLocked()}; }
     // A lock client was granted the lock and the desktop still shows: key presses belong to nobody.
     [[nodiscard]] bool lockPending() const;
-    [[nodiscard]] SessionActivity activity() const { return m_activity; }
-    // Proof from a prior lock/sleep/session transition cannot be revived by returning to Active.
-    [[nodiscard]] LatestRequest::Ticket sessionActivityTicket() const { return m_sessionActivityEpoch.ticket(); }
     [[nodiscard]] const std::string& activeSubmap() const {
       static const std::string empty;
       return m_activeSubmaps.empty() ? empty : m_activeSubmaps.back();
@@ -780,13 +752,7 @@ namespace andromeda {
     // An output's configured-state run finished: a sleep may wait for its power-off.
     void noteOutputSettled();
     void unlockSession();
-    // Whether the session's phase takes a lock client's unlock: a restart lock or a suspend refuses it.
-    [[nodiscard]] bool sessionUnlockAllowed() const {
-      return nextActivity(m_activity, SessionEvent::Unlock).has_value();
-    }
-    void raiseLockTree();
-    void updateLockBlank();
-    void updateBackdrop();
+    [[nodiscard]] bool sessionUnlockAllowed() const { return m_sessionState.unlockAllowed(); }
     // Continuations such as releases and repeats still reset the idle timer, but only a new press or motion may wake
     // outputs that were powered off through a DPMS action.
     void notifyIdleActivity();
@@ -1046,7 +1012,6 @@ namespace andromeda {
     void configuredWorkEnded() override;
     void viewCommitted() override;
     void settleInputCleared() override;
-    void setLockBlankEnabled(bool enabled);
     void handleWorkspaceCommit(void* data);
     [[nodiscard]] Workspace* workspaceFromHandle(wlr_ext_workspace_handle_v1* handle) const;
     // The live state of every output, for the layout of the connected set; nullopt when two share a saved name.
@@ -1138,7 +1103,10 @@ namespace andromeda {
       wl_listener destroy{};
     };
 
-    // The ports come first, so every output and window can still ask while it dies.
+    // What the model asks comes first, so every output and window can still ask while it dies.
+    SessionState m_sessionState;
+    RenderDevice m_device;
+    SceneLayers m_layers;
     OverviewPort* m_overviewPort;
     PointerPort* m_pointerPort;
     XwaylandPort* m_xwaylandPort;
@@ -1147,28 +1115,23 @@ namespace andromeda {
     ColorPort* m_colorPort;
     MagnifierPort* m_magnifierPort;
     std::unique_ptr<FocusManager> m_focus;
-    wl_display* m_display = nullptr;
     wl_protocol_logger* m_protocolLogger = nullptr;
     wlr_backend* m_backend = nullptr;
-    wlr_session* m_session = nullptr;
     wl_listener m_sessionActive{};
     wl_listener m_sceneBufferVisibility{};
     wl_listener m_sceneInputRegion{};
-    wlr_renderer* m_renderer = nullptr;
-    wlr_allocator* m_allocator = nullptr;
     wlr_compositor* m_compositor = nullptr;
     wlr_output_layout* m_outputLayout = nullptr;
-    wlr_scene* m_scene = nullptr;
     wlr_content_type_manager_v1* m_contentTypeManager = nullptr;
     wlr_ext_data_control_manager_v1* m_extDataControlManager = nullptr;
     wlr_data_control_manager_v1* m_dataControlManager = nullptr;
     wlr_security_context_manager_v1* m_securityContextManager = nullptr;
     std::unique_ptr<AnimationLoop> m_animationLoop; // above m_effects, which reads its clock, and every owner it ticks
+    ModelContext m_model;
     EffectRegistry m_effects;
     EffectSelection m_effectSelection;
     EffectSlot m_cursorEffectSlot;
     unsigned m_outputFrameDepth = 0;
-    wlr_scene_output_layout* m_sceneLayout = nullptr;
     wlr_xdg_shell* m_xdgShell = nullptr;
     wlr_xdg_toplevel_tag_manager_v1* m_xdgToplevelTagManager = nullptr;
     wlr_xdg_decoration_manager_v1* m_xdgDecorationManager = nullptr;
@@ -1208,38 +1171,6 @@ namespace andromeda {
     [[nodiscard]] bool takeConfiguredCommitFailure() { return std::exchange(m_failNextConfiguredCommit, false); }
 
   private:
-    wlr_scene_tree* m_shellLayerTrees[kLayerCount]{};
-    wlr_scene_tree* m_xdgTree = nullptr;
-    wlr_scene_tree* m_overviewBlurTree = nullptr;
-    wlr_scene_tree* m_blurCacheTree = nullptr;
-    // Bottom-layer surfaces that cover the desktop (widget editing): over the blur cache, so their glass samples it and
-    // their own frames leave it as it is, and under the windows like the rest of their layer.
-    wlr_scene_tree* m_desktopCoverTree = nullptr;
-    wlr_scene_tree* m_overviewTree = nullptr;
-    wlr_scene_tree* m_dragTree = nullptr;
-    wlr_scene_tree* m_dragIconTree = nullptr;
-    wlr_scene_tree* m_effectLightTree = nullptr;
-    wlr_scene_tree* m_fullscreenTree = nullptr;
-    wlr_scene_tree* m_pinnedTree = nullptr;
-    wlr_scene_tree* m_xwaylandUnmanagedTree = nullptr;
-    wlr_scene_tree* m_imPopupTree = nullptr;
-    wlr_scene_tree* m_lockTree = nullptr;
-    // The greeter's last frame during the login cross (output/held_frame.h), above everything.
-    wlr_scene_tree* m_heldFrameTree = nullptr;
-    wlr_scene_tree* m_screenCornersTree = nullptr;
-    wlr_scene_tree* m_stillTree = nullptr;
-    wlr_scene_rect* m_lockBlank = nullptr;
-    wlr_scene_rect* m_backdrop = nullptr;
-    // The backdrop the blur caches last saw: an appearance reload that keeps it (a glass change) keeps the caches.
-    struct AppliedBackdrop {
-      std::array<float, 4> color;
-      int x, y, width, height;
-      bool operator==(const AppliedBackdrop&) const = default;
-    };
-    std::optional<AppliedBackdrop> m_appliedBackdrop;
-    SessionActivity m_activity = SessionActivity::Active;
-    RequestEpoch m_activationLockEpoch;
-    RequestEpoch m_sessionActivityEpoch;
     // The one place the session activity changes; returns false for a transition nextActivity rejects.
     bool applyActivity(SessionEvent event);
     void leaveLock();
@@ -1284,17 +1215,12 @@ namespace andromeda {
     std::unique_ptr<wlr_pointer, MouseForTestDeleter> m_mouseForTest;
     std::unique_ptr<wlr_pointer, MouseForTestDeleter> m_touchpadForTest;
 #endif
-    wlr_scene_tree* m_bannerTree = nullptr;
     std::unique_ptr<FpsOverlay> m_fpsOverlay;
-    wlr_scene_tree* m_quitConfirmTree = nullptr;
-    wlr_scene_tree* m_snapFlyoutTree = nullptr;
-    wlr_scene_tree* m_snapAssistTree = nullptr;
 
     bool m_nested = false;
     // Last keymap compileKeymap built and the names it came from.
     XkbNames m_compiledKeymapNames;
     xkb_keymap* m_compiledKeymap = nullptr;
-    bool m_stopping = false;
     bool m_applicationScopesRequired = false;
     bool m_sessionShutdownAvailable = false;
     SessionExit m_sessionExit = SessionExit::Idle;

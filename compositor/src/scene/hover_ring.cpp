@@ -52,7 +52,7 @@ namespace andromeda {
       m_pixels = 0;
     }
     // Above the lock, under the screen corners.
-    wlr_scene_node_place_below(&m_node->node, &m_server.screenCornersTree()->node);
+    wlr_scene_node_place_below(&m_node->node, &m_server.layers().screenCorners()->node);
     const Output* output = m_server.outputAt(x, y);
     if (output != nullptr) {
       m_output = output->wlr();

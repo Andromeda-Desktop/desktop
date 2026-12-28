@@ -73,7 +73,7 @@ namespace andromeda {
 
   XwaylandUnmanaged::XwaylandUnmanaged(Server& server, wlr_xwayland_surface* xsurface)
       : m_server(server), m_xsurface(xsurface) {
-    m_tree = wlr_scene_tree_create(server.xwaylandUnmanagedTree());
+    m_tree = wlr_scene_tree_create(server.layers().xwaylandUnmanaged());
     m_surfaces = wlr_scene_subsurface_tree_create(m_tree, xsurface->surface);
     syncPosition();
     wlr_scene_node_set_enabled(&m_tree->node, xsurface->surface->mapped);
@@ -177,7 +177,7 @@ namespace andromeda {
 
   PopupPlace XwaylandUnmanaged::place() const {
     return {
-        .host = m_server.xwaylandUnmanagedTree(),
+        .host = m_server.layers().xwaylandUnmanaged(),
         .surfaces = m_surfaces,
         .width = static_cast<int>(std::lround(m_xsurface->width / m_scale)),
         .height = static_cast<int>(std::lround(m_xsurface->height / m_scale)),

@@ -574,7 +574,7 @@ namespace andromeda {
 
   void Overview::buildState() {
     ANDROMEDA_ZONE("Overview::buildState");
-    m_tree = m_server->overviewTree();
+    m_tree = m_server->layers().overviewCards();
     for (const auto& output : m_server->outputs()) {
       WorkspaceGroup* group = output->workspaceGroup();
       if (group == nullptr || group->workspaceCount() == 0 || !output->onDesktop()) {

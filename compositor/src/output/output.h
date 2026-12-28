@@ -64,6 +64,7 @@ namespace andromeda {
   class Server;
   class View;
   class WorkspaceGroup;
+  struct ModelContext;
   struct OutputIdentity;
   struct OutputRule;
 
@@ -528,6 +529,7 @@ namespace andromeda {
     void updateHdrAvailability(bool activationRejected = false);
 
     Server* m_server = nullptr;
+    const ModelContext& m_model;
     wlr_output* m_output = nullptr;
     float m_defaultScale = 1.0F;
     std::optional<HdrStaticMetadata> m_hdrStaticMetadata;

@@ -2,8 +2,10 @@
 #include "core/color.h"
 #include "input/seat.h"
 #include "model/focus_port.h"
+#include "model/model_context.h"
 #include "model/overview_port.h"
 #include "output/output.h"
+#include "scene/scene_layers.h"
 #include "server/server.h"
 #include "view/view.h"
 // clang-format off
@@ -196,7 +198,7 @@ namespace andromeda {
     if (m_urgent) {
       parent->announceUrgency();
     }
-    wlr_scene_node_reparent(&m_sceneTree->node, m_server->xdgTree());
+    wlr_scene_node_reparent(&m_sceneTree->node, m_model.layers.windows());
     setPosition(x, y);
     parent->layoutAttachments();
     parent->retargetModalShade();

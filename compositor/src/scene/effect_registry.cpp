@@ -374,7 +374,7 @@ vec4 animation(vec2 uv) {
     const bool lit = std::ranges::any_of(config().effects.presets, [this](const EffectPreset& entry) {
       return entry.light && preset(entry.name, EffectKind::Border) != nullptr;
     });
-    m_server->setEffectLightLayer(lit || m_retainedLight > 0);
+    m_server->layers().setEffectLight(lit || m_retainedLight > 0);
   }
 
   fx_effect_shader* EffectRegistry::preset(std::string_view name, EffectKind kind) const {

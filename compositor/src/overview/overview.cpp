@@ -519,7 +519,7 @@ namespace andromeda {
       // output live on every frame of the open. The open fades the blur in by alpha.
       state.backgroundBlur->setAlpha(static_cast<float>(std::clamp(m_progress, 0.0, 1.0)));
       state.backgroundBlur->update(
-          m_server->overviewBlurTree(), nullptr, outputBox, outputBox, corner_radii_none(), nullptr,
+          m_server->layers().overviewBlur(), nullptr, outputBox, outputBox, corner_radii_none(), nullptr,
           {.enabled = true, .optimized = appearanceSettings().blur.optimized, .always = true}
       );
     } else if (state.backgroundBlur.has_value()) {
@@ -534,7 +534,7 @@ namespace andromeda {
     const bool tintable = state.backgroundBlur.has_value() && state.backgroundBlur->active() && backgroundTint[3] > 0.001F;
     const bool fadeTint = tintable
         && appearanceSettings().blur.optimized
-        && (!m_server->shellLayerTree(ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM)->node.enabled
+        && (!m_server->layers().shellLayer(ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM)->node.enabled
             || (countBuffers(state.output->layerTree(ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM)) == 0
                 && countBuffers(state.output->desktopCoverTree()) == 0));
     const bool blurTint = tintable && (m_progress >= 1.0 || fadeTint);
@@ -1290,7 +1290,7 @@ namespace andromeda {
     // Pinned windows get no card: the real ones fade over the filmstrip instead of blinking at either end.
     const float chrome = desktopChromeAlpha();
     applyPinnedOpacity(chrome);
-    wlr_scene_node_set_enabled(&m_server->pinnedTree()->node, chrome > 0.0F);
+    wlr_scene_node_set_enabled(&m_server->layers().pinned()->node, chrome > 0.0F);
     scheduleFrames();
   }
 
@@ -1418,14 +1418,14 @@ namespace andromeda {
     applyProgress();
     phase("layout");
 
-    wlr_scene_node_set_enabled(&m_server->xdgTree()->node, false);
-    wlr_scene_node_set_enabled(&m_server->fullscreenTree()->node, false);
+    wlr_scene_node_set_enabled(&m_server->layers().windows()->node, false);
+    wlr_scene_node_set_enabled(&m_server->layers().fullscreen()->node, false);
     wlr_scene_node_set_enabled(&m_tree->node, true);
     // Bottom-layer surfaces are mirrored into every row, so the real ones step aside the way windows do. The
     // background layer stays: it is the blur source and what shows around the filmstrip.
     if (overviewSettings().workspaceWallpaper) {
-      wlr_scene_node_set_enabled(&m_server->shellLayerTree(ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM)->node, false);
-      wlr_scene_node_set_enabled(&m_server->desktopCoverTree()->node, false);
+      wlr_scene_node_set_enabled(&m_server->layers().shellLayer(ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM)->node, false);
+      wlr_scene_node_set_enabled(&m_server->layers().desktopCover()->node, false);
     }
 
     m_server->clearKeyboardFocus();
@@ -1441,7 +1441,7 @@ namespace andromeda {
     }
     // The wallpaper blur cache holds only the background layer, which the overview leaves as it is: open and close
     // reuse it instead of re-blurring the whole output.
-    wlr_scene_node_set_enabled(&m_server->overviewBlurTree()->node, true);
+    wlr_scene_node_set_enabled(&m_server->layers().overviewBlur()->node, true);
     kLog.debug("overview opened on {} output(s)", m_outputs.size());
     for (const auto& state : m_outputs) {
       if (state->backgroundBlur.has_value()) {
@@ -1980,19 +1980,19 @@ namespace andromeda {
       wlr_buffer_drop(m_clearPixel);
       m_clearPixel = nullptr;
     }
-    wlr_scene_node_set_enabled(&m_server->overviewBlurTree()->node, false);
+    wlr_scene_node_set_enabled(&m_server->layers().overviewBlur()->node, false);
 
     if (m_tree != nullptr) {
       wlr_scene_node_set_enabled(&m_tree->node, false);
     }
-    wlr_scene_node_set_enabled(&m_server->xdgTree()->node, true);
-    wlr_scene_node_set_enabled(&m_server->fullscreenTree()->node, true);
-    wlr_scene_node_set_enabled(&m_server->pinnedTree()->node, true);
+    wlr_scene_node_set_enabled(&m_server->layers().windows()->node, true);
+    wlr_scene_node_set_enabled(&m_server->layers().fullscreen()->node, true);
+    wlr_scene_node_set_enabled(&m_server->layers().pinned()->node, true);
     if (m_active) {
       applyPinnedOpacity(1.0F);
     }
-    wlr_scene_node_set_enabled(&m_server->shellLayerTree(ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM)->node, true);
-    wlr_scene_node_set_enabled(&m_server->desktopCoverTree()->node, true);
+    wlr_scene_node_set_enabled(&m_server->layers().shellLayer(ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM)->node, true);
+    wlr_scene_node_set_enabled(&m_server->layers().desktopCover()->node, true);
 
     m_active = false;
     m_closing = false;

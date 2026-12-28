@@ -29,6 +29,7 @@ namespace andromeda {
   class View;
   class Workspace;
   struct DisplacedWorkspace;
+  struct ModelContext;
   struct WorkspaceLaunchAnchor;
   class ScratchpadManager : public Animatable {
   public:
@@ -177,6 +178,7 @@ namespace andromeda {
     [[nodiscard]] wlr_scene_tree* treeFor(Output* output);
 
     Server* m_server = nullptr;
+    const ModelContext& m_model;
     wlr_scene_tree* m_root = nullptr;
     // Above the fullscreen windows; holds the pads of an output while one of them has focus over a fullscreen window.
     wlr_scene_tree* m_raisedRoot = nullptr;

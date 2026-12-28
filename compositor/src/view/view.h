@@ -74,6 +74,7 @@ namespace andromeda {
   enum class LayoutAttachOrigin;
   struct WorkspaceLaunchAnchor;
   struct DisplacedWorkspace;
+  struct ModelContext;
   struct SizeHints;
   struct ToplevelThumbnailSource;
   struct XwaylandRegion;
@@ -1210,6 +1211,7 @@ namespace andromeda {
     std::optional<ColumnDisplay> m_ruleColumnDisplay;
 
     Server* m_server = nullptr;
+    const ModelContext& m_model;
     CloseSnapshots& m_closeSnapshots;
     wlr_xdg_toplevel* m_toplevel = nullptr;
     wlr_xwayland_surface* m_xsurface = nullptr;

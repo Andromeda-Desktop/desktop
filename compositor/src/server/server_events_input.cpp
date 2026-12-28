@@ -1085,11 +1085,11 @@ namespace andromeda {
   }
 
   void Server::scheduleLidStateReconcile() {
-    if (m_stopping || m_lidStateReconcileIdle != nullptr) {
+    if (m_sessionState.stopping() || m_lidStateReconcileIdle != nullptr) {
       return;
     }
     m_lidStateReconcileIdle =
-        wl_event_loop_add_idle(wl_display_get_event_loop(m_display), onLidStateReconcileIdle, this);
+        wl_event_loop_add_idle(wl_display_get_event_loop(m_device.display()), onLidStateReconcileIdle, this);
     if (m_lidStateReconcileIdle == nullptr) {
       kLog.error("failed to register lid-state reconciliation idle source");
     }
@@ -1142,7 +1142,7 @@ namespace andromeda {
       return;
     }
     if (m_lidResumeTimer == nullptr) {
-      m_lidResumeTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_display), onLidResumeTimer, this);
+      m_lidResumeTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_device.display()), onLidResumeTimer, this);
       if (m_lidResumeTimer == nullptr) {
         kLog.error("failed to register the lid resume timer");
         return;
@@ -1701,7 +1701,7 @@ namespace andromeda {
     if (m_inputMethodRelay == nullptr || !m_inputMethodRelay->ownsKeyboard(keyboard.wlr())) {
       m_keyboardInputSource = &keyboard;
     }
-    if (!m_stopping && m_keyboardLeds != nullptr) {
+    if (!m_sessionState.stopping() && m_keyboardLeds != nullptr) {
       m_keyboardLeds->update(keyboard.wlr());
     }
   }
@@ -1716,7 +1716,7 @@ namespace andromeda {
   bool Server::syncingKeyboardLocks() const { return m_keyboardLeds != nullptr && m_keyboardLeds->syncing(); }
 
   void Server::refreshKeyboardLeds() {
-    if (!m_stopping && m_keyboardLeds != nullptr) {
+    if (!m_sessionState.stopping() && m_keyboardLeds != nullptr) {
       m_keyboardLeds->update();
     }
   }
