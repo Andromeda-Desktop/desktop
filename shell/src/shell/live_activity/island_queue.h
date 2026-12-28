@@ -20,7 +20,8 @@
   return active && (!timed || hovered || restless);
 }
 
-// What the island shows, and the two timers that end it. An OSD outranks everything; an activity that hides the
+// What the island shows, and the two timers that end it. An OSD outranks everything, except banners that have a place of
+// their own (setApart), which show beside it; an activity that hides the
 // banner (activityHidesBanner) holds it with its timer paused. Banners are newest first: a new banner takes the island
 // at once, unless it is normal and a critical one shows, or a held banner (the user is replying to it) keeps the
 // island; the one it covers waits at the queue front, and shows again with its whole timeout when the newer one ends, so
@@ -60,15 +61,27 @@ public:
   [[nodiscard]] const std::optional<BannerT>& banner() const noexcept { return m_banner; }
   [[nodiscard]] const std::deque<BannerT>& queued() const noexcept { return m_queue; }
   [[nodiscard]] bool bannerHidden() const noexcept { return m_activity; }
+  // The front banner is on the screen, on its own or beside an OSD.
+  [[nodiscard]] bool bannerShows() const noexcept {
+    return m_banner.has_value() && !m_activity && (m_apart || !m_osd.has_value());
+  }
   [[nodiscard]] bool bannerTimerRunning() const noexcept { return m_bannerTiming; }
   [[nodiscard]] std::optional<std::uint32_t> held() const noexcept { return m_held; }
 
+  // Banners have a place of their own on every output: an OSD leaves them where they are.
+  Step setApart(bool apart) {
+    if (m_apart == apart) {
+      return advance(false);
+    }
+    m_apart = apart;
+    if (m_osd.has_value()) {
+      coverBanner();
+    }
+    return advance(m_osd.has_value());
+  }
   // A new OSD value restarts the OSD timer; the current banner goes back to the queue front and restarts later.
   Step showOsd(OsdT content) {
-    if (m_banner.has_value()) {
-      m_queue.push_front(std::move(*m_banner));
-      m_banner.reset();
-    }
+    coverBanner();
     m_osd = std::move(content);
     Step step = advance(true);
     step.osd = TimerCmd::Start;
@@ -186,6 +199,12 @@ public:
   }
 
 private:
+  void coverBanner() {
+    if (!m_apart && m_banner.has_value()) {
+      m_queue.push_front(std::move(*m_banner));
+      m_banner.reset();
+    }
+  }
   Step place(BannerT banner) {
     m_order[banner.id] = ++m_nextOrder;
     if (m_held.has_value() && m_banner.has_value() && m_banner->id == *m_held) {
@@ -229,7 +248,7 @@ private:
   }
   Step advance(bool changed) {
     bool promoted = false;
-    if (!m_osd.has_value() && !m_banner.has_value() && !m_queue.empty()) {
+    if ((m_apart || !m_osd.has_value()) && !m_banner.has_value() && !m_queue.empty()) {
       auto next = m_held.has_value()
                       ? std::ranges::find_if(m_queue, [this](const BannerT& b) { return b.id == *m_held; })
                       : m_queue.end();
@@ -244,7 +263,7 @@ private:
       m_queue.erase(next);
       promoted = true;
     }
-    const bool want = mode() == Mode::Banner && m_banner->timeoutMs != 0 && m_held != m_banner->id;
+    const bool want = bannerShows() && m_banner->timeoutMs != 0 && m_held != m_banner->id;
     Step step{.changed = changed || promoted};
     if (want && (!m_bannerTiming || promoted)) {
       step.banner = TimerCmd::Start;
@@ -262,5 +281,6 @@ private:
   std::uint64_t m_nextOrder = 0;
   std::optional<std::uint32_t> m_held;
   bool m_activity = false;
+  bool m_apart = false;
   bool m_bannerTiming = false;
 };

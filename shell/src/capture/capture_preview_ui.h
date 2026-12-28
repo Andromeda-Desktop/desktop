@@ -93,6 +93,9 @@ namespace capture {
     [[nodiscard]] bool onPointerEvent(const PointerEvent& event);
     [[nodiscard]] bool onKeyboardEvent(const KeyboardEvent& event);
     [[nodiscard]] bool ownsSurface(const wl_surface* surface) const noexcept;
+    // The room the preview takes in the lower right corner, from the output's edges, with its stack at its tallest;
+    // nothing on an output without one.
+    [[nodiscard]] CornerTaken cornerReach(const wl_output* output) const noexcept;
     [[nodiscard]] bool hasCards() const noexcept { return !m_state.cards.empty(); }
     [[nodiscard]] bool hasPins() const noexcept { return !m_state.pins.empty(); }
     [[nodiscard]] const capture_preview::State& state() const noexcept { return m_state; }

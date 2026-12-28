@@ -9,6 +9,7 @@
 #include "bar/center_island_space.h"
 #include "shell/chrome_leaving.h"
 #include "shell/focus/shell_focus.h"
+#include "shell/live_activity/banner_corner.h"
 #include "shell/live_activity/island_banner_swap.h"
 #include "shell/live_activity/island_banner_swipe.h"
 #include "shell/live_activity/island_morph_driver.h"
@@ -63,7 +64,9 @@ struct wl_output;
 struct wl_surface;
 
 // The center island of the top or bottom islands bar. At rest it is a pill in the bar row with the clock and the privacy
-// dots. A live activity grows it away from the bar edge, over windows, with a shadow and tint.
+// dots. A live activity grows it away from the bar edge, over windows, with a shadow and tint. An arriving notification
+// (a banner) shows in the trailing corner on the bar's side instead, on a surface of its own (Instance::corner), so it
+// covers neither the clock nor what opens under it. With a full-width bar the island itself is in that corner.
 class LiveActivityIsland : public ShellFocusSurfaces {
 public:
   using VisibilityCallback = std::function<void(wl_output*, bool)>;
@@ -79,6 +82,13 @@ public:
   // Runs per output with true when its island shows and false when it is gone, so the bar can hide that center section.
   void setVisibilityCallback(VisibilityCallback callback);
   void setSpaceProvider(SpaceProvider provider);
+  // The corner of an output where its banners show (nullopt: the island is there itself), and what else stands in that
+  // corner now. A banner takes its place as it opens and keeps it until it is gone.
+  using TakenProvider = std::function<std::vector<banner_corner::Taken>(wl_output*)>;
+  void setBannerCorner(SpaceProvider space, TakenProvider taken);
+  // How far up from the output's lower edge a card in its lower trailing corner reaches at its tallest; 0 without one,
+  // and for a card that opened past the one that asks.
+  [[nodiscard]] float cornerReach(const wl_output* output) const;
   // Runs when the island of an output opens over the bar row beside it, and when it is back at rest.
   // The clock's width at rest in a row, which the pills beside it stand clear of.
   void setClockWidthCallback(std::function<void(wl_output*, float width)> callback) { m_clockWidth = std::move(callback); }
@@ -196,6 +206,15 @@ private:
 
   struct Instance {
     wl_output* output = nullptr;
+    bool corner = false;       // shows only the banners, in the trailing corner
+    bool bannersApart = false; // an island beside such a surface: it shows no banner
+    // The way of a card in the corner past what stood there as it opened (banner_corner::clearOf), logical px.
+    std::int32_t cornerLift = 0;
+    std::int32_t cornerShift = 0;
+    bool cornerSecond = false; // it opened past a card that comes and goes (banner_corner::Taken::passing)
+    // A banner that opens from nothing in the corner, or closes there, grows from and shrinks to 0.92 of its own size.
+    bool cornerRest = false;
+    bool cornerStart = false; // it opens, and its first frame has not been drawn: its size can still change
     // Theme, palette and glass-slider changes re-apply the material, as on the bar and dock.
     Signal<>::ScopedConnection paletteConn;
     Signal<>::ScopedConnection glassConn;
@@ -434,6 +453,7 @@ private:
 
   void refreshNow();
   void ensureSurfaces();
+  [[nodiscard]] std::optional<CenterIslandSpace> spaceOf(wl_output* output, bool corner) const;
   void destroySurfaces();
   [[nodiscard]] shell::ChromeTransition::Hooks transitionHooks();
   // Takes a dropped surface out of every path; it fades out when `animate`, otherwise it is destroyed at once.
@@ -520,10 +540,17 @@ private:
   // The signed dismissal end of dragAxis, logical px: up leaves one row on the output, right one column.
   [[nodiscard]] float bannerLimit(const Instance& inst) const;
   void updateFace(Instance& inst);
+  // Nothing shows and nothing moves: the next card may take another place.
+  [[nodiscard]] static bool atRest(const Instance& inst);
+  // Gives a banner that is about to open in the corner its place there.
+  void placeInCorner(Instance& inst);
+  // The clip, the shapes and the scene stand at rest at once.
+  void snapToRest(Instance& inst);
   void applyLayer(Instance& inst);
   void updateAllFaces();
   [[nodiscard]] Face desiredFace(const Instance& inst) const;
   [[nodiscard]] bool hidesBanner(const Instance& inst) const;
+  [[nodiscard]] static bool showsBanners(const Instance& inst) { return inst.corner || !inst.bannersApart; }
   // The activity hides the banner on every island, so the banner timer pauses.
   // False where the bar shows running things in its own live places; a ringing call still comes as a card.
   [[nodiscard]] bool showsActivity(const Instance& inst) const;
@@ -549,6 +576,8 @@ private:
   // A driver that ended on its own ends its morph at the target.
   void driverDone(Instance& inst, AnimationManager::Id driver);
   struct MorphHost;
+  // The running morph opens a banner from nothing in the corner, or closes it there.
+  [[nodiscard]] static bool alone(const Instance& inst);
   [[nodiscard]] static bool mirrored(const Instance& inst);
   // The morph just settled: the layer, elevation and swipe offset of the shown face.
   void finishReveal(Instance& inst);
@@ -563,11 +592,13 @@ private:
   [[nodiscard]] static float surfaceHeight(const Instance& inst);
   // The bars' box height: the art beside them in the row, the level group in the lane.
   [[nodiscard]] static float barsHeight(const Instance& inst);
-  [[nodiscard]] static std::int32_t surfaceMargin(const CenterIslandSpace& space);
+  [[nodiscard]] static std::int32_t surfaceMargin(const Instance& inst, const CenterIslandSpace& space);
   [[nodiscard]] static std::uint32_t islandAnchor(const CenterIslandSpace& space);
   // Layer margins: top, right, bottom, left.
   [[nodiscard]] static std::array<std::int32_t, 4> surfaceMargins(const Instance& inst, const CenterIslandSpace& space);
-  [[nodiscard]] static std::int32_t endMargin();
+  [[nodiscard]] static std::int32_t endMargin(const Instance& inst, const CenterIslandSpace& space);
+  // The tallest card and the edges of the ones behind it, logical px.
+  [[nodiscard]] static float cornerCardHeight(const Instance& inst);
   [[nodiscard]] static float endPad(const Instance& inst);
   [[nodiscard]] Rect faceRect(const Instance& inst, Face face) const;
   // faceRect, but the outgoing face of a running morph keeps the card it had when the morph began.
@@ -632,6 +663,8 @@ private:
   RenderContext* m_renderContext = nullptr;
   VisibilityCallback m_visibilityCallback;
   SpaceProvider m_spaceProvider;
+  SpaceProvider m_bannerSpace;
+  TakenProvider m_cornerTaken;
   std::function<void(wl_output*, bool)> m_cover;
   std::function<void(wl_output*, float)> m_clockWidth;
   std::function<PipeWireService*()> m_pipewire;

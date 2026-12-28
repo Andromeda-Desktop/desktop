@@ -43,6 +43,9 @@ namespace {
     std::mt19937 rng(0x15a1);
     for (int run = 0; run < 2000; ++run) {
       Queue queue;
+      // Every other run: banners have a place of their own, so an OSD covers none.
+      const bool apart = (run & 1) != 0;
+      (void)queue.setApart(apart);
       FakeTimer bannerTimer;
       FakeTimer osdTimer;
       std::uint32_t nextId = 1;
@@ -190,13 +193,15 @@ namespace {
         }
 
         // The banner timer runs exactly while the banner shows and can expire; a compact timed call shows it.
-        const bool shown = !queue.osd().has_value() && queue.banner().has_value()
+        const bool covered = queue.osd().has_value() && !apart;
+        const bool shown = !covered && queue.banner().has_value()
                            && (!active || (timedCall && !hovered && !restless));
         const bool timed = shown && queue.banner()->timeoutMs != 0 && queue.held() != queue.banner()->id;
         TEST_CHECK(bannerTimer.running == timed);
+        TEST_CHECK(queue.bannerShows() == shown);
         // A held banner is the current one, or waits at the queue front while an OSD covers it.
         if (const auto held = queue.held(); held.has_value()) {
-          if (queue.osd().has_value()) {
+          if (covered) {
             TEST_CHECK(!queue.queued().empty() && queue.queued().front().id == *held);
           } else {
             TEST_CHECK(queue.banner().has_value() && queue.banner()->id == *held);
@@ -205,17 +210,17 @@ namespace {
         TEST_CHECK(queue.bannerTimerRunning() == timed);
         TEST_CHECK(osdTimer.running == queue.osd().has_value());
         // A free island never leaves banners waiting in the queue.
-        TEST_CHECK(queue.osd().has_value() || queue.banner().has_value() || queue.queued().empty());
-        TEST_CHECK(!queue.osd().has_value() || !queue.banner().has_value());
+        TEST_CHECK(covered || queue.banner().has_value() || queue.queued().empty());
+        TEST_CHECK(!covered || !queue.banner().has_value());
         // Newest first: a push shows the new banner unless an OSD, a critical banner or a held banner keeps the island
         // (behind a held banner the new one waits right behind it); apart from ever-held banners, each class runs from
         // newer to older.
-        if (pushed && !queue.osd().has_value() && !criticalFront && !queue.held().has_value()) {
+        if (pushed && !covered && !criticalFront && !queue.held().has_value()) {
           TEST_CHECK(queue.banner().has_value() && queue.banner()->id == nextId - 1);
         }
         if (pushed && queue.held().has_value()) {
           TEST_CHECK(!queue.queued().empty());
-          const std::size_t behind = queue.osd().has_value() ? 1 : 0;
+          const std::size_t behind = covered ? 1 : 0;
           TEST_CHECK(queue.queued().size() > behind && queue.queued()[behind].id == nextId - 1);
         }
         if (const auto heldId = queue.held(); heldId.has_value()) {
@@ -319,6 +324,22 @@ namespace {
     TEST_CHECK(queue.update(Banner{.id = 1}, step) && step.banner == TimerCmd::Keep);
   }
 
+  void testOsdLeavesABannerInItsOwnPlace() {
+    Queue queue;
+    (void)queue.setApart(true);
+    (void)queue.push(Banner{.id = 1});
+    auto step = queue.showOsd(Osd{.value = 1});
+    TEST_CHECK(step.changed && step.banner == TimerCmd::Keep && queue.bannerShows() && queue.bannerTimerRunning());
+    TEST_CHECK(queue.push(Banner{.id = 2}).changed && queue.banner()->id == 2);
+    TEST_CHECK(queue.endOsd().banner == TimerCmd::Keep && queue.banner()->id == 2);
+    // A layout where both share the island comes while a level shows: the banner waits, and has its whole time after.
+    (void)queue.showOsd(Osd{.value = 2});
+    step = queue.setApart(false);
+    TEST_CHECK(step.changed && step.banner == TimerCmd::Stop && !queue.banner().has_value() && queue.queued().front().id == 2);
+    step = queue.setApart(true);
+    TEST_CHECK(step.changed && step.banner == TimerCmd::Start && queue.bannerShows() && queue.banner()->id == 2);
+  }
+
   void testBannerWaitsBehindActivity() {
     Queue queue;
     (void)queue.setActivity(true);
@@ -398,6 +419,7 @@ int main() {
   testCriticalStaysInFront();
   testUrgencyChangeReordersTheBanner();
   testReplaceRestartsTheShownTimeout();
+  testOsdLeavesABannerInItsOwnPlace();
   testBannerWaitsBehindActivity();
   testBannerWaitsUnderAnOpenCard();
   testCompactTimedCallShowsAndExpiresTheBanner();
