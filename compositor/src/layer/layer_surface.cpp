@@ -972,6 +972,10 @@ namespace andromeda {
       m_inks.choose(*bright);
       applyInks();
     }
+    if (const auto bright = m_arrival.poll(output(), std::nullopt)) {
+      m_inks.arrive(*bright);
+      applyInks();
+    }
     m_nodeLuminance.resize(m_shapeBlurs.size() + 1);
     bool sampled = false;
     int recheckMs = 0;
@@ -1032,13 +1036,13 @@ namespace andromeda {
     return recheckMs;
   }
 
-  void LayerSurface::lookBehind(wlr_box box) {
+  void LayerSurface::lookBehind(OpeningLook& look, wlr_box box) {
     int x = 0;
     int y = 0;
     wlr_scene_node_coords(&m_scene->tree->node, &x, &y);
     box.x += x;
     box.y += y;
-    m_look.start(output(), box);
+    look.start(output(), box);
   }
 
   void LayerSurface::syncInks(DskSurfaceManager::State* state) {
@@ -1055,10 +1059,19 @@ namespace andromeda {
     }
     // The first commit has no place on the output yet: handleCommit looks once it is arranged.
     if (m_inks.choosing() && !m_layerSurface->initial_commit) {
-      lookBehind(read.opening);
+      lookBehind(m_look, read.opening);
     }
     m_opening = read.opening;
     const WorkspaceGroup* group = out != nullptr ? out->workspaceGroup() : nullptr;
+    // While workspaces slide, the last frame shows another one there: the ink waits for the end of the slide.
+    if (const auto seat = m_inks.takeArrival(); seat && (group == nullptr || !group->slideActive())) {
+      const auto& [left, top, width, height] = *seat;
+      m_arrival.reset();
+      lookBehind(m_arrival, {
+          static_cast<int>(std::floor(left)), static_cast<int>(std::floor(top)), static_cast<int>(std::ceil(width)),
+          static_cast<int>(std::ceil(height)),
+      });
+    }
     if (m_inks.followsBackdrop() && group != nullptr && group->active() != nullptr) {
       m_inks.recall(group->active()->id(), true);
     }
@@ -1831,6 +1844,7 @@ namespace andromeda {
     m_density.reset();
     m_inks.reset();
     m_look.reset();
+    m_arrival.reset();
     m_announced.reset();
     m_nodeShape.clear();
     m_luminance = {};
@@ -1880,7 +1894,7 @@ namespace andromeda {
         out->arrangeLayers();
       }
       if (m_inks.choosing()) {
-        lookBehind(m_opening);
+        lookBehind(m_look, m_opening);
       }
       applyInks();
       return;

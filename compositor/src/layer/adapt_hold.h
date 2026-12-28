@@ -96,6 +96,15 @@ namespace adapt {
     [[nodiscard]] glass::Ink ink() const noexcept { return m_ink; }
     [[nodiscard]] bool decided() const noexcept { return m_decided; }
     [[nodiscard]] bool held() const noexcept { return m_since.has_value(); }
+    // The ink is a guess: nothing was measured yet, or not since the glass went out of sight.
+    [[nodiscard]] bool guesses() const noexcept { return !m_decided || m_unseen; }
+
+    // The glass is out of sight. It keeps its ink as a guess, and the first look after it comes back decides.
+    void leave() noexcept {
+      m_unseen = true;
+      m_since.reset();
+      m_flipped.reset();
+    }
 
     // Takes `ink` with no hold: a remembered workspace, or a role that does not follow its backdrop.
     void take(glass::Ink ink) noexcept {
@@ -104,12 +113,18 @@ namespace adapt {
       m_since.reset();
     }
 
-    // Returns true when the ink changed or was decided for the first time. `dueMs` gets the ms until a held flip needs
-    // another look.
+    // Decides at once.
+    void see(float bright) noexcept {
+      take(glass::nextInk(m_ink, bright));
+      m_unseen = false;
+    }
+
+    // Returns true when the ink changed or was decided for the first time, also since leave(). `dueMs` gets the ms until
+    // a held flip needs another look.
     [[nodiscard]] bool measure(float bright, bool moving, Clock::time_point now, int& dueMs) {
       const glass::Ink to = glass::nextInk(m_ink, bright);
-      if (!m_decided) {
-        take(to);
+      if (guesses()) {
+        see(bright);
         return true;
       }
       if (to == m_ink) {
@@ -144,6 +159,7 @@ namespace adapt {
   private:
     glass::Ink m_ink = glass::Ink::White;
     bool m_decided = false;
+    bool m_unseen = false;
     std::optional<Clock::time_point> m_since;
     std::optional<Clock::time_point> m_flipped;
   };
