@@ -74,7 +74,18 @@ in_session() { # command|exec CMD...
     XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-0 ANDROMEDA_SOCKET="$RUNTIME/andromeda-wayland-0.sock" "${@:2}"
 }
 
-# stable_grim [-g GEOMETRY] FILE: shoot once two grabs 0.2 to 0.7 s apart are identical (fades settle). The pause grows
+# same_shot A B: equal but for one step in a channel. A grab makes the compositor draw again, and glass can round
+# differently in that frame.
+same_shot() {
+  cmp -s "$1" "$2" || python3 -I -c '
+import sys
+from PIL import Image, ImageChops
+a, b = (Image.open(p).convert("RGB") for p in sys.argv[1:])
+sys.exit(a.size != b.size or max(hi for _, hi in ImageChops.difference(a, b).getextrema()) > 1)' "$1" "$2"
+}
+export -f same_shot
+
+# stable_grim [-g GEOMETRY] FILE: shoot once two grabs 0.2 to 0.7 s apart are the same (fades settle). The pause grows
 # from try to try: with one length, a slow computer's grabs can fall in step with a blinking caret and always differ.
 # Exported into with_noctalia.
 stable_grim() {
@@ -82,7 +93,7 @@ stable_grim() {
   [[ $1 == -g ]] && { g=(-g "$2"); shift 2; }
   for try in {0..24}; do
     grim "${g[@]}" "$1.prev"; sleep "0.$((2 + try % 6))"; grim "${g[@]}" "$1"
-    cmp -s "$1.prev" "$1" && { rm -f "$1.prev"; return 0; }
+    same_shot "$1.prev" "$1" && { rm -f "$1.prev"; return 0; }
   done
   echo "FAIL: the screen did not settle for $1"
   exit 1
