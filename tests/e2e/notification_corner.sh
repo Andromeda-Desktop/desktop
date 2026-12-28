@@ -90,13 +90,14 @@ layout='
   sleep 1 # real time: the old bar and dock leave
 '
 beside='
-  clock=160x32+560+8
+  # The date and the end of its pill, and the notification without its time: a minute may pass between two shots.
+  clock=100x32+560+8
   cp "$OUT/$NAME-before.png" "$OUT/clock.png"
-  same "$clock" "$OUT/clock.png" "$OUT/$NAME.png" || note "the clock changed (a new minute?)"
+  same "$clock" "$OUT/clock.png" "$OUT/$NAME.png" || note "the clock changed"
   msg volume-osd 60 > /dev/null
   sleep 0.6 # real time: the level shows for 1.5 s
   grim "$OUT/$NAME-level.png"
-  same "360x72+912+48" "$OUT/$NAME.png" "$OUT/$NAME-level.png" || note "a level took the notification away"
+  same "240x50+922+60" "$OUT/$NAME.png" "$OUT/$NAME-level.png" || note "a level took the notification away"
 '
 run_case andromeda 1280x560+0+44 '' "$layout"'notice "Hello from Maya"; in_card 912 48; '"$beside"'
 leaves'
@@ -113,7 +114,8 @@ enabled = true
 place = "edge"
 position = "bottom"
 '
-# A dock above a bottom bar: a short one leaves the corner free, a wide one is passed, whether it shows or hides.
+# A dock above a bottom bar, 64 high and 8 from it: a short one leaves the corner free, a wide one is passed, whether it
+# shows or hides.
 clear_of_dock='
   read -r dx dy dw dh < <(layer andromeda-dock)
   echo "$NAME: dock surface $dx,$dy ${dw}x$dh, notification $x,$y ${w}x$h"
@@ -122,9 +124,7 @@ run_case short-dock 1280x676+0+0 "$bottom"'hide = "never"
 pinned = ["e2e.app1", "e2e.app2"]' 'notice "Hello from Maya"; in_card 912 596; leaves'
 run_case wide-dock 1280x676+0+0 "$bottom"'hide = "never"
 pinned = ['"$pinned"']' 'notice "Hello from Maya"; '"$clear_of_dock"'
-  in_card 912 524
-  same 1280x64+0+608 "$OUT/$NAME-before.png" "$OUT/$NAME.png" || note "the notification covers the dock"
-  leaves'
+  in_card 912 524; leaves'
 run_case hiding-dock 1280x676+0+0 "$bottom"'hide = "always"
 pinned = ['"$pinned"']' 'notice "Hello from Maya"; '"$clear_of_dock"'
   in_card 912 524; leaves'
@@ -160,8 +160,9 @@ for side in taskbar pills; do
     sleep 1 # real time: it has opened
     grim "$OUT/$NAME.png"
     same "${pw}x248+$px+$((py + ph - 248))" "$OUT/$NAME-before.png" "$OUT/$NAME.png" || note "the notification covers the preview"
-    read -r x y w h < <(box "$OUT/$NAME-before.png" "$OUT/$NAME.png")
-    ((y + h < py)) || note "the notification at $x,$y ${w}x$h is not above the preview at $px,$py"'
+    for shot in "$NAME-before" "$NAME"; do magick "$OUT/$shot.png" -crop "$AREA" +repage "$OUT/part-$shot.png"; done
+    read -r x y w h < <(box "$OUT/part-$NAME-before.png" "$OUT/part-$NAME.png")
+    ((h > 0 && y + h < py)) || note "the notification at $x,$y ${w}x$h is not above the preview at $px,$py"'
   run_case "preview-second-$side" 1280x660+0+0 "$config" "$shoot"'
     notice "Hello from Maya"
     ((x >= 912 && y > 560)) || note "the notification is at $x,$y ${w}x$h"
@@ -169,7 +170,8 @@ for side in taskbar pills; do
     sleep 1 # real time: the preview has come up
     grim "$OUT/$NAME-both.png"
     ((py + ph < y)) || note "the preview at $px,$py ${pw}x$ph covers the notification at $x,$y"
-    same "340x50+922+606" "$OUT/$NAME.png" "$OUT/$NAME-both.png" || note "the notification changed under the preview"'
+    # Its symbol and words; its time is at the other end, and a minute may have passed.
+    same "240x50+922+606" "$OUT/$NAME.png" "$OUT/$NAME-both.png" || note "the notification changed under the preview"'
 done
 ((failed == 0)) && echo "PASS; artifacts: $OUT"
 exit "$failed"

@@ -82,8 +82,8 @@ with_noctalia '
   stable_grim -g "320,0 640x48" "$OUT/busy.png"
   cmp -s "$OUT/clock-idle.png" "$OUT/clock-busy.png" || echo "note: the clock changed (a new minute?)"
 
-  # Its button: 16 from the end of the pill.
-  "'"$POINTER"'" 1280 720 move 872 24 pause 200 click 272 > /dev/null
+  # Its button: 16 from the end of the pill, which is as wide as its words.
+  "'"$POINTER"'" 1280 720 move 831 24 pause 200 click 272 > /dev/null
   poll_for 5 grep -qx resume "$OUT/a.txt" || fail "the pill did not press the button of its job"
   "'"$POINTER"'" 1280 720 move 900 300 > /dev/null
   expect "Photos||,Focus|25 min|" "after the job ended"
