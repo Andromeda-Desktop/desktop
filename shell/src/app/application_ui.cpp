@@ -1303,6 +1303,7 @@ void Application::initPanelManagerAndPanels() {
   m_shellFocus->setSurfaces(shell_focus::Area::Dock, &m_dock);
   m_shellFocus->setSurfaces(shell_focus::Area::Banner, &m_liveActivity);
   m_bar.setRowsChangedCallback([this] { m_shellFocus->rowsChanged(); });
+  m_bar.setPointerCallback([this](const shell::PointerOnBar& pointer) { m_dock.onBarPointer(pointer); });
   m_dock.setRowsChangedCallback([this] { m_shellFocus->rowsChanged(); });
   m_liveActivity.setRowsChangedCallback([this] { m_shellFocus->rowsChanged(); });
   m_panelManager.setPanelOpenedCallback([this] {
@@ -1531,6 +1532,7 @@ void Application::initNotificationAndOsd() {
   m_liveActivity.setClipboard(&clipboardService());
   m_liveActivity.setVisibilityCallback([this](wl_output* output, bool visible) { m_bar.setCenterIslandHidden(output, visible); });
   m_liveActivity.setSpaceProvider([this](wl_output* output) { return m_bar.centerIslandSpace(output); });
+  m_liveActivity.setPointerCallback([this](const shell::PointerOnBar& pointer) { m_bar.onClockPointer(pointer); });
   m_liveActivity.setCoverCallback([this](wl_output* output, bool covered) { m_bar.setCenterCovered(output, covered); });
   m_liveActivity.setClockWidthCallback([this](wl_output* output, float width) { m_bar.setClockWidth(output, width); });
   m_liveActivity.setTransitionPredicate([this](wl_output* output) { return m_bar.isTransitioning(output); });
