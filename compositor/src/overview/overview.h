@@ -740,7 +740,8 @@ namespace andromeda {
     // or on its + card, which retargetDrop then handles as in the other styles.
     bool retargetDeckDrop(double lx, double ly);
     // Edge auto-scroll: holding a dragged card within kEdgeZone of an output edge steps the rows along the workspace
-    // axis (Strip) or pans a scrolling workspace across it, after kEdgeDelayMs and then every kEdgeRepeatMs.
+    // axis (Strip) or the cards sideways (Deck), after kEdgeDelayMs and then every kEdgeRepeatMs, or pans a scrolling
+    // workspace across it.
     void updateEdgeScroll(double lx, double ly);
     void stopEdgeScroll();
     // Moves an armed pan by the frame's elapsed time; true while it can still move.
