@@ -65,11 +65,14 @@ with_noctalia "$READS"'
   current apps-tools
   current text-in-pictures
 '
-# The sidebar of an old page name is that of the page it stands on now.
-sidebar() { magick "$OUT/settings-$1.png" -crop 232x600+68+40 +repage ppm:- | md5sum; }
-[[ $(sidebar read-aloud) == $(sidebar accessibility) ]] || { echo "FAIL: read-aloud opens another page" >&2; exit 1; }
-[[ $(sidebar text-in-pictures) == $(sidebar apps-tools) ]] || { echo "FAIL: text-in-pictures opens another page" >&2; exit 1; }
-[[ $(sidebar accessibility) != $(sidebar apps-tools) ]] || { echo "FAIL: Settings does not change its page" >&2; exit 1; }
+# The sidebar of an old page name is that of the page it stands on now. Glass rounds a colour step differently each time.
+for page in accessibility read-aloud apps-tools text-in-pictures; do
+  magick "$OUT/settings-$page.png" -crop 232x600+68+40 +repage "$OUT/sidebar-$page.png"
+done
+same_sidebar() { magick compare -metric AE -fuzz 1% "$OUT/sidebar-$1.png" "$OUT/sidebar-$2.png" null: 2> /dev/null; }
+same_sidebar read-aloud accessibility || { echo "FAIL: read-aloud opens another page" >&2; exit 1; }
+same_sidebar text-in-pictures apps-tools || { echo "FAIL: text-in-pictures opens another page" >&2; exit 1; }
+! same_sidebar accessibility apps-tools || { echo "FAIL: Settings does not change its page" >&2; exit 1; }
 
 cp "$RUNTIME/base.toml" "$CONFIG"
 cat >> "$CONFIG" <<'CONFIG_END'

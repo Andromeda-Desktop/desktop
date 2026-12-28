@@ -180,6 +180,7 @@ namespace settings {
               .glyph = std::move(glyph),
               .glyphSize = Style::fontSizeBody * ctx.scale,
               .variant = ButtonVariant::Default,
+              .tooltip = options.title,
               .minWidth = Style::controlHeight * ctx.scale,
               .minHeight = Style::controlHeight * ctx.scale,
               .paddingV = Style::spaceXs * ctx.scale,

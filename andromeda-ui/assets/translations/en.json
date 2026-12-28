@@ -988,8 +988,6 @@
     },
     "network": {
       "anonymous-identity": "Anonymous identity (optional)",
-      "this-computer": "This computer",
-      "more": "More about this computer’s network",
       "available": "Available",
       "ca-certificate": "CA certificate path (optional)",
       "cellular": "Cellular",
@@ -4153,6 +4151,8 @@
       "connected-on": "Connected, {interface}",
       "connection": "Connection",
       "ethernet": "Ethernet",
+      "more": "More about this computer’s network",
+      "this-computer": "This computer",
       "unavailable": "Networking is not available",
       "vpn": "VPN"
     },
