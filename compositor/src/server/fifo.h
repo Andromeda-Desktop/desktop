@@ -31,6 +31,8 @@ namespace andromeda {
 
     // After `output` committed a frame: clears the barrier of every surface on it and applies the updates it held.
     void latched(wlr_output* output);
+    // Whether the surface's shown update set a barrier that still stands: its next one waits for a latch.
+    [[nodiscard]] bool barred(const wlr_surface* surface) const;
 
   private:
     struct Update {

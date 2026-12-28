@@ -38,7 +38,7 @@ namespace {
     while (vblank < end) {
       const uint64_t now = vblank + 100'000; // the event reaches the compositor a little after the vblank
       late.observe(&source, newest(now), now, refreshNs);
-      const uint64_t until = latch ? late.plan(now, vblank).atNs : 0;
+      const uint64_t until = latch ? late.plan(now, vblank, false).atNs : 0;
       const uint64_t commit = until != 0 ? until : now;
       const uint64_t frame = newest(commit);
       late.taking();
@@ -73,10 +73,13 @@ namespace {
     uint64_t kernelNs = kMs;
     // Whether something else asks for a frame at this instant.
     std::function<bool()> otherDamage = [] { return false; };
+    // Paces itself: starts the next frame when it commits one, whatever the callbacks do.
+    bool selfPaced = false;
   };
 
   struct PacedRun : Run {
-    uint64_t skipped = 0; // refreshes without a new frame, after the first second
+    double lateAgeMs = 0.0;  // the mean age over the last five seconds
+    uint64_t skipped = 0;    // refreshes without a new frame, after the first second
     uint64_t emptyEarly = 0; // commits ahead of the callbacks without a new frame
     uint64_t callbacks = 0;
     uint64_t refreshes = 0;
@@ -89,6 +92,8 @@ namespace {
     const int source = 0;
     PacedRun run;
     double ageNs = 0.0;
+    double lateAgeNs = 0.0;
+    uint64_t lateShown = 0;
     const uint64_t start = kSecond;
     const uint64_t end = start + 10 * kSecond;
     uint64_t vblank = start; // the last one that passed
@@ -107,12 +112,14 @@ namespace {
     bool event = true; // the compositor wants a frame event
     uint64_t timer = 0;
     Take waits = Take::Now;
+    bool unanswered = false; // the newest frame's callback, all that the compositor sees of a client that waits
     uint64_t callbackRefresh = 0;
     uint64_t heldRefresh = 0;
     const auto callback = [&](uint64_t now, uint64_t round) {
       ++run.callbacks;
       CHECK(callbackRefresh != round); // one round a refresh
       callbackRefresh = round;
+      unanswered = false;
       if (drawEnd == 0) {
         drawStart = now;
         drawEnd = now + p.drawNs();
@@ -153,6 +160,10 @@ namespace {
           if (flip->frame != 0 && flip->frameStart != 0) {
             ageNs += static_cast<double>(vblank - flip->frameStart);
             ++run.shown;
+            if (vblank > end - 5 * kSecond) {
+              lateAgeNs += static_cast<double>(vblank - flip->frameStart);
+              ++lateShown;
+            }
           }
           late.presented(vblank);
           flip.reset();
@@ -166,9 +177,14 @@ namespace {
       }
       if (drawEnd != 0 && drawEnd <= loop) {
         ++frames;
+        unanswered = true;
         frameStart = drawStart;
         arrived = drawEnd;
         drawEnd = 0;
+        if (p.selfPaced) {
+          drawStart = arrived;
+          drawEnd = arrived + p.drawNs();
+        }
         event = true;
       }
       now = loop;
@@ -191,7 +207,7 @@ namespace {
         continue;
       }
       late.observe(&source, frames, now, p.refreshNs);
-      const LateLatch::Plan plan = p.latch ? late.plan(now, vblank) : LateLatch::Plan{};
+      const LateLatch::Plan plan = p.latch ? late.plan(now, vblank, unanswered) : LateLatch::Plan{};
       event = false;
       switch (plan.take) {
       case Take::Hold:
@@ -216,6 +232,7 @@ namespace {
       CHECK(waits == Take::Now || (timer > now && timer < vblank + p.refreshNs)); // every wait ends in its refresh
     }
     run.meanAgeMs = ageNs / static_cast<double>(run.shown) / 1e6;
+    run.lateAgeMs = lateAgeNs / static_cast<double>(lateShown) / 1e6;
     run.missed = late.missed();
     run.engaged = late.engaged();
     return run;
@@ -303,6 +320,32 @@ ANDROMEDA_TEST(aFollowingClientIsShownWithoutAddedDelay) {
   CHECK(run.meanAgeMs < expected + 1.0);
 }
 
+ANDROMEDA_TEST(aStallLeavesNoDelayBehind) {
+  for (const uint64_t hz : {uint64_t{60}, uint64_t{120}}) {
+    const uint64_t refresh = kSecond / hz;
+    for (const bool selfPaced : {false, true}) {
+      for (const uint64_t draw : {refresh / 2, refresh * 15 / 16, refresh}) {
+        if (selfPaced != (draw != refresh / 2)) {
+          continue;
+        }
+        for (uint64_t stall = refresh / 16; stall < 3 * refresh; stall += refresh / 16) {
+          const auto freeAt = [&](uint64_t t) {
+            return t >= 4 * kSecond && t < 4 * kSecond + stall ? 4 * kSecond + stall : t;
+          };
+          const PacedRun run = simulatePaced(
+              {.refreshNs = refresh, .drawNs = [draw] { return draw; }, .freeAt = freeAt, .selfPaced = selfPaced}
+          );
+          // Drawn, then shown at the next vblank it can make; a refresh more is a queue that never empties.
+          CHECK(run.lateAgeMs < static_cast<double>(draw + refresh + LateLatch::startMargin(refresh)) / 1e6 + 0.5);
+          if (selfPaced) {
+            CHECK_EQ(run.emptyEarly, uint64_t{0});
+          }
+        }
+      }
+    }
+  }
+}
+
 ANDROMEDA_TEST(aSourceSlowerThanTheDisplayIsNeverHeld) {
   const uint64_t refresh = kSecond / 60;
   // 30 and 45 frames per second, and a client that needs more than a refresh per frame.
@@ -335,7 +378,7 @@ ANDROMEDA_TEST(aNewClientKeepsTheMarginTheDisplayNeeded) {
       const uint64_t now = vblank + 100'000;
       frames += 5;
       late.observe(source, frames, now, refresh);
-      const uint64_t until = late.plan(now, vblank).atNs;
+      const uint64_t until = late.plan(now, vblank, false).atNs;
       late.taking();
       late.committed();
       uint64_t show = vblank + refresh;
@@ -368,7 +411,7 @@ ANDROMEDA_TEST(oneLateFrameLeavesTheMargin) {
   uint64_t vblank = 2 * kSecond;
   // A held frame that shows `refreshes` after the vblank it was held from.
   const auto frame = [&](uint64_t refreshes) {
-    CHECK(late.plan(vblank + 100'000, vblank).take == LateLatch::Take::Hold);
+    CHECK(late.plan(vblank + 100'000, vblank, false).take == LateLatch::Take::Hold);
     late.taking();
     late.committed();
     vblank += refreshes * refresh;
@@ -387,6 +430,41 @@ ANDROMEDA_TEST(oneLateFrameLeavesTheMargin) {
   CHECK_EQ(late.margin(), LateLatch::startMargin(refresh) + LateLatch::kMarginStep);
 }
 
+ANDROMEDA_TEST(lateFramesFarApartLeaveTheMargin) {
+  const uint64_t refresh = kSecond / 60;
+  LateLatch late;
+  const int source = 0;
+  uint64_t vblank = 2 * kSecond;
+  uint64_t frames = 200;
+  late.observe(&source, 0, kSecond, refresh);
+  late.observe(&source, frames, vblank, refresh);
+  const auto frame = [&](uint64_t refreshes, bool clientWaits) {
+    late.observe(&source, ++frames, vblank + 100'000, refresh);
+    CHECK(late.plan(vblank + 100'000, vblank, clientWaits).take != LateLatch::Take::Now);
+    late.taking();
+    late.committed();
+    vblank += refreshes * refresh;
+    late.presented(vblank);
+  };
+  // The rate settles to one frame a refresh, so a client that waits is taken early.
+  for (int i = 0; i < 100; ++i) {
+    frame(1, true);
+  }
+  for (int i = 0; i < 6; ++i) {
+    frame(2, false);
+    for (int j = 0; j < 60; ++j) {
+      frame(1, true);
+    }
+  }
+  CHECK_EQ(late.missed(), uint64_t{6});
+  CHECK_EQ(late.margin(), LateLatch::startMargin(refresh));
+  // Early frames between two late ones close together say nothing about the display.
+  frame(2, false);
+  frame(1, true);
+  frame(2, false);
+  CHECK_EQ(late.margin(), LateLatch::startMargin(refresh) + LateLatch::kMarginStep);
+}
+
 ANDROMEDA_TEST(noHoldWithoutAKnownVblank) {
   const uint64_t refresh = kSecond / 60;
   LateLatch late;
@@ -394,12 +472,12 @@ ANDROMEDA_TEST(noHoldWithoutAKnownVblank) {
   late.observe(&source, 0, kSecond, refresh);
   late.observe(&source, 200, 2 * kSecond, refresh);
   CHECK(late.engaged());
-  CHECK(late.plan(2 * kSecond, 2 * kSecond).atNs != 0);
-  CHECK_EQ(late.plan(2 * kSecond, 0).atNs, uint64_t{0});
+  CHECK(late.plan(2 * kSecond, 2 * kSecond, false).atNs != 0);
+  CHECK_EQ(late.plan(2 * kSecond, 0, false).atNs, uint64_t{0});
   // The last vblank is too old to predict the next one from.
-  CHECK_EQ(late.plan(2 * kSecond, kSecond).atNs, uint64_t{0});
+  CHECK_EQ(late.plan(2 * kSecond, kSecond, false).atNs, uint64_t{0});
   // Already inside the margin.
-  CHECK_EQ(late.plan(2 * kSecond + refresh - kMs, 2 * kSecond).atNs, uint64_t{0});
+  CHECK_EQ(late.plan(2 * kSecond + refresh - kMs, 2 * kSecond, false).atNs, uint64_t{0});
   // Another game, a mode change or variable refresh starts over.
   const int other = 0;
   late.observe(&other, 500, 2 * kSecond, refresh);

@@ -402,6 +402,11 @@ namespace andromeda {
     enum class LateLatchWait { None, Frame, Callbacks };
     // Sets the timer for `wait` to an absolute CLOCK_MONOTONIC instant. False, and nothing waits, without a timer.
     bool armLateLatch(LateLatchWait wait, uint64_t untilNs);
+    // Ends a wait for a frame event that takes its frame itself. Callbacks that wait never get lost with it.
+    void endLateLatchWait();
+    // Whether the scanned-out surface's newest frame still has a callback or a barrier to answer. Not the surfaces it
+    // covers: theirs are never answered.
+    [[nodiscard]] bool clientWaitsForUs(const wlr_surface* surface) const;
     static void onRequestState(Output* self, void* data);
     static void onPresent(Output* self, void* data);
     // An output that turns off shows nothing: its last frame goes.
@@ -583,6 +588,8 @@ namespace andromeda {
       // The frame's round of callbacks is settled before the render: sent, or left to the next refresh. A round after
       // the commit would answer the callbacks clients asked for meanwhile within the same refresh.
       bool frameDoneSettled = false;
+      // Its callbacks and barriers belong to the late latch, which may answer them before this frame is committed.
+      bool callbacksHeld = false;
       // A mirror frame: completeMirrorFrame commits it.
       bool mirror = false;
       wlr_output_state state{};

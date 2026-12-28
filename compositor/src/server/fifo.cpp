@@ -202,6 +202,12 @@ namespace andromeda {
     }
   }
 
+  bool FifoManager::barred(const wlr_surface* surface) const {
+    return std::ranges::any_of(m_surfaces, [surface](const auto& state) {
+      return state->surface == surface && state->barrier;
+    });
+  }
+
   void FifoManager::destroy(Surface* state) {
     wl_list_remove(&state->clientCommit.link);
     wl_list_remove(&state->commit.link);

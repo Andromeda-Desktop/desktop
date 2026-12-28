@@ -77,16 +77,14 @@ namespace andromeda {
       startWindow(frames, nowNs);
     }
 
-    // What to do with a frame event. The one frame a refresh of a client that follows the display goes to the kernel at
-    // once, which shows it at the next vblank however busy the compositor is by then; the callbacks keep the later
-    // instant, so the client's next frame is as fresh as with a hold. An event without a new frame waits: its commit
-    // would take the refresh from the frame still to come.
-    [[nodiscard]] Plan plan(uint64_t nowNs, uint64_t lastPresentNs) {
+    // What to do with a frame event. `clientWaits`: the client draws its next frame only after we answer this one, so
+    // none is worth waiting for; without that, a frame taken now would leave every later one a refresh behind.
+    [[nodiscard]] Plan plan(uint64_t nowNs, uint64_t lastPresentNs, bool clientWaits) {
       const uint64_t at = holdUntil(nowNs, lastPresentNs);
       if (at == 0) {
         return {};
       }
-      if (m_overtakes || m_takenFrames == m_frames) {
+      if (!clientWaits || m_overtakes || m_takenFrames == m_frames) {
         return {.take = Take::Hold, .atNs = at};
       }
       m_aim = 0;
@@ -129,6 +127,9 @@ namespace andromeda {
         return;
       }
       ++m_missed;
+      if (whenNs > std::exchange(m_lateAt, whenNs) + kWindow * m_refreshNs) {
+        m_lateRun = 0;
+      }
       // One late frame can be the client's, a buffer it was still drawing: only two in a row are the display's.
       if (++m_lateRun < 2) {
         return;
@@ -175,6 +176,7 @@ namespace andromeda {
     uint64_t m_pausedUntil = 0;
     uint64_t m_missed = 0;
     unsigned m_lateRun = 0; // held frames in a row that showed late
+    uint64_t m_lateAt = 0;  // when the last of them showed
     bool m_engaged = false;
     bool m_overtakes = false;
     uint64_t m_frames = 0; // the client's frames at the last event

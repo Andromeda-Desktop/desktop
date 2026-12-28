@@ -2398,7 +2398,6 @@ namespace andromeda {
 
   void Output::onFrame(Output* self, void* /*data*/) {
     if (!self->holdForLateLatch()) {
-      self->m_lateLatch.taking();
       self->runFrame();
     }
   }
@@ -2434,7 +2433,7 @@ namespace andromeda {
     const View* view = surface != nullptr ? tearingCandidate() : nullptr;
     if (view == nullptr || View::fromSurface(wlr_surface_get_root_surface(surface)) != view) {
       m_lateLatch.reset();
-      armLateLatch(LateLatchWait::None, 0);
+      endLateLatchWait();
       return false;
     }
     const uint64_t nowNs = monotonicNsec();
@@ -2451,15 +2450,15 @@ namespace andromeda {
     // that frame cannot wait. A change nobody sees here waits: its own commit would take the refresh from the client.
     const wlr_scene_buffer* scanned = wlr_scene_output_direct_scanout_buffer(m_sceneOutput);
     const bool samePlainScanout = m_plainScanout.has_value() && m_plainScanout == plainScanoutOf(scanned);
-    const LateLatch::Plan plan = m_lateLatch.plan(nowNs, busy || !samePlainScanout ? 0 : m_lastPresentNs);
+    const LateLatch::Plan plan =
+        m_lateLatch.plan(nowNs, busy || !samePlainScanout ? 0 : m_lastPresentNs, clientWaitsForUs(surface));
     switch (plan.take) {
     case LateLatch::Take::Now:
-      armLateLatch(LateLatchWait::None, 0);
+      endLateLatchWait();
       return false;
     case LateLatch::Take::Early:
       if (armLateLatch(LateLatchWait::Callbacks, plan.atNs)) {
         m_heldRoundVblankNs = latestVblankNs(nowNs, m_lastPresentNs, m_refreshNs);
-        ++m_earlyFrames;
       }
       return false;
     case LateLatch::Take::Hold:
@@ -2478,6 +2477,19 @@ namespace andromeda {
     return set;
   }
 
+  void Output::endLateLatchWait() {
+    if (m_lateLatchWait != LateLatchWait::Callbacks) {
+      armLateLatch(LateLatchWait::None, 0);
+    } else if (m_frameState == FrameState::Idle) {
+      sendHeldCallbacks();
+    }
+  }
+
+  bool Output::clientWaitsForUs(const wlr_surface* surface) const {
+    const FifoManager* fifo = m_model.protocols.fifo.get();
+    return !wl_list_empty(&surface->current.frame_callback_list) || (fifo != nullptr && fifo->barred(surface));
+  }
+
   void Output::onLateLatch(void* data) {
     auto* self = static_cast<Output*>(data);
     if (self->m_lateLatchWait == LateLatchWait::Callbacks) {
@@ -2491,7 +2503,6 @@ namespace andromeda {
     if (view != nullptr) {
       self->observeLateLatch(surface, *view, monotonicNsec());
     }
-    self->m_lateLatch.taking();
     self->runFrame();
   }
 
@@ -2503,6 +2514,8 @@ namespace andromeda {
       const FrameLimit::SkipHeld skipHeld;
       wlr_scene_output_send_frame_done(m_sceneOutput, &now);
       wl_display_flush_clients(m_model.device.display());
+    } else {
+      requestTick();
     }
     if (FifoManager* fifo = m_model.protocols.fifo.get()) {
       fifo->latched(m_output);
@@ -3344,6 +3357,7 @@ namespace andromeda {
       fx_renderer_kick(m_model.device.renderer(), onRendererHome, this);
       return;
     }
+    m_lateLatch.taking();
     advanceHeldFrame(HeldFrameEvent::GreeterShown);
     const OutputFrameScope frameScope(m_model.animation);
     // A disarm is a timerfd_settime syscall: only when armed.
@@ -3528,6 +3542,7 @@ namespace andromeda {
     // "nothing to render" path, they never commit again, damage stays clean, and the output stops producing frames.
     PendingFrame& frame = m_pendingFrame.emplace();
     frame.now = now;
+    frame.callbacksHeld = m_lateLatchWait == LateLatchWait::Callbacks;
     frame.nowMsec = nowMsec;
     frame.requestTearing = requestTearing;
     frame.effectsEligible = effectsEligible;
@@ -3602,7 +3617,7 @@ namespace andromeda {
       // callbacks they ask for meanwhile a few milliseconds after these, in the same refresh. A frame that a commit
       // starts in a refresh whose callbacks already went out sends none either: the next refresh's frame event does.
       // A tearing frame is shown when it is ready, so each one has its own round.
-      if (m_lateLatchWait == LateLatchWait::Callbacks) {
+      if (frame.callbacksHeld) {
         // The late latch sends them.
       } else if (frameDoneRoundDue(nowNs, requestTearing)) {
         {
@@ -3806,6 +3821,7 @@ namespace andromeda {
           // A held frame that had to be drawn after all says nothing about the margin.
           if (commitOk && observation.plainScanout()) {
             m_lateLatch.committed();
+            m_earlyFrames += frame.callbacksHeld ? 1 : 0;
           }
           m_stallProbe.mark(StallProbe::Mark::CommitEnd);
           if (!commitOk && hasBuffer && errno == EBUSY) {
@@ -3932,7 +3948,7 @@ namespace andromeda {
     m_model.ports.events->outputFrameEnded(*this);
 
     // After the commit, so an update a barrier held is latched no earlier than the next frame.
-    if (FifoManager* fifo = m_model.protocols.fifo.get(); fifo != nullptr && m_lateLatchWait != LateLatchWait::Callbacks) {
+    if (FifoManager* fifo = m_model.protocols.fifo.get(); fifo != nullptr && !frame.callbacksHeld) {
       fifo->latched(m_output);
     }
 
@@ -3941,7 +3957,7 @@ namespace andromeda {
     // Once per refresh whatever became of the frame: see comment above. Never gate this on commit success. A second
     // frame in one refresh leaves the callbacks to the next refresh's frame event, which the tick brings when nothing
     // else does. A game with a frame limit gets its callback from the limit's own timer.
-    if (!frame.frameDoneSettled && m_lateLatchWait != LateLatchWait::Callbacks) {
+    if (!frame.frameDoneSettled && !frame.callbacksHeld) {
       if (frameDoneRoundDue(
               static_cast<uint64_t>(now.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(now.tv_nsec), frame.requestTearing
           )) {
