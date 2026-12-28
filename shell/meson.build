@@ -402,6 +402,7 @@ _noctalia_source_paths = [
   'src/app/modules/wallpaper_depth_module.cpp',
   'src/app/service_host.cpp',
   'src/app/application_ui.cpp',
+  'src/app/launcher_feature.cpp',
   'src/app/greeter_sync.cpp',
   'src/app/application_safe_mode.cpp',
   'src/app/lock_app.cpp',

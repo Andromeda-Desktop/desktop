@@ -20,13 +20,12 @@
 #include "app/speech_features.h"
 #include "application.h"
 #include "dbus/andromeda/software_update_service.h"
-#include "dbus/andromeda/store_service.h"
 #include "dbus/picture_text/dbus_picture_text_client.h"
 #include "growth_build.h"
 #ifdef ANDROMEDA_GROWTH_TEST
 #include "app/growth_features.h"
 #endif
-#include "app/launcher_hooks.h"
+#include "app/launcher_feature.h"
 #include "app_catalog/app_identity.h"
 #include "app_catalog/desktop_entry.h"
 #include "application_internal.h"
@@ -86,30 +85,7 @@
 #include "i18n/i18n.h"
 #include "i18n/i18n_service.h"
 #include "ipc/ipc_arg_parse.h"
-#include "launcher/app_provider.h"
-#include "launcher/clipboard_provider.h"
-#include "launcher/command_provider.h"
-#include "launcher/dmenu_provider.h"
-#include "launcher/emoji_provider.h"
-#include "launcher/files_provider.h"
-#include "launcher/focus_provider.h"
 #include "launcher/launcher_settings.h"
-#include "launcher/math_provider.h"
-#include "launcher/menu_provider.h"
-#include "launcher/panel_provider.h"
-#include "launcher/people_provider.h"
-#include "launcher/plugin_launcher_provider.h"
-#include "launcher/quicklink_provider.h"
-#include "launcher/script_provider.h"
-#include "launcher/session_provider.h"
-#include "launcher/snippet_provider.h"
-#include "launcher/sticker_provider.h"
-#include "launcher/store_provider.h"
-#include "launcher/symbol_provider.h"
-#include "launcher/timer_provider.h"
-#include "launcher/wallpaper_provider.h"
-#include "launcher/web_search_provider.h"
-#include "launcher/window_provider.h"
 #include "config/accessibility_settings.h"
 #include "config/theme_settings.h"
 #include "control_center/control_center_settings.h"
@@ -134,7 +110,6 @@
 #include "scripting/plugin_runtime_context.h"
 #include "session/session_settings.h"
 #include "shell/auth/person_avatar.h"
-#include "shell/bar/widgets/app_menu_source.h"
 #include "shell/bar/widgets/tray_drawer_panel.h"
 #include "shell/bar/widgets/tray_settings.h"
 #include "shell/calendar_panel/calendar_panel.h"
@@ -264,13 +239,6 @@ namespace {
   template <typename... Handlers> struct Overloaded : Handlers... {
     using Handlers::operator()...;
   };
-
-  [[nodiscard]] bool overviewCloseOnLaunchEnabled(const ConfigService& configService) {
-    if (compositors::isAndromeda()) {
-      return configService.config().shell.andromedaOverviewCloseOnLaunchEnabled;
-    }
-    return false;
-  }
 } // namespace
 
 bool Application::routeKeyToFocusOwner(const KeyboardEvent& event) {
@@ -1251,351 +1219,54 @@ void Application::initPanelManagerAndPanels() {
     return std::make_unique<ControlCenterPanel>(services);
   });
   {
-    auto launcherPanel = createLauncher(&m_configService, m_accountsService.get(), &m_asyncTextureCache);
-    const ActivationTokenRequest launcherActivation = launcherActivationOf(m_panelManager);
-    auto apps = std::make_unique<AppProvider>(
-        &m_configService, &m_compositorPlatform, launcherSurfaceOf(m_panelManager)
-    );
-    AppProvider* const appProvider = apps.get();
-    launcherPanel->addProvider(std::move(apps));
-    launcherPanel->addProvider(std::make_unique<WallpaperProvider>(&m_configService, &m_wayland, [this] {
-      const ThemeMode mode = wallpaper::effectiveThemeMode(
-          shellThemeMode(themeSettings(m_configService.config())), m_themeService.isLightMode()
-      );
-      return wallpaper::resolveGlobalWallpaperDirectory(wallpaperSettings(m_configService.config()), mode);
-    }));
-    launcherPanel->addProvider(std::make_unique<WindowProvider>(&m_compositorPlatform));
-    launcherPanel->addProvider(std::make_unique<MenuProvider>(
-        [this](std::function<void()> onChanged) -> std::shared_ptr<AppMenuSource> {
-          const auto address = focusedAppMenuAddress(m_compositorPlatform, m_appMenuRegistrar.get());
-          if (appMenuKey(address, m_bus != nullptr).empty()) {
-            return nullptr;
-          }
-          return openAppMenu(*address, m_compositorPlatform, m_bus.get(), std::move(onChanged));
-        }
-    ));
-    launcherPanel->addProvider(
-        std::make_unique<PanelProvider>(
-            &m_panelManager,
-            panelHooksOf(m_configService, controlCenterServices.shortcutServices())
-        )
-    );
-    launcherPanel->addProvider(std::make_unique<CommandProvider>(CommandProvider::Hooks{
-        .run =
-            [this](const std::string& action) {
-              if (const auto command = settings::shellCommand(action)) {
-                return !m_ipcService.execute(*command).starts_with("error");
-              }
-              return m_compositorPlatform.andromedaRuntime().requestAction(action);
-            },
-        .level = [this](std::string_view level) -> std::optional<CommandProvider::Level> {
-          if (level == "brightness") {
-            const auto* display = brightness() != nullptr
-                ? brightness()->findByOutput(m_compositorPlatform.preferredInteractiveOutput()) : nullptr;
-            return display != nullptr && display->controllable
-                ? std::optional(CommandProvider::Level{.value = display->brightness * 100.0}) : std::nullopt;
-          }
-          const bool volume = level == "volume";
-          const PipeWireService* audio = pipewire();
-          const AudioNode* node = audio == nullptr ? nullptr
-              : volume ? audio->defaultSink() : audio->defaultSource();
-          if (node == nullptr) {
-            return std::nullopt;
-          }
-          return CommandProvider::Level{
-              .value = node->volume * 100.0,
-              .max = std::round(maxAudioVolume(audioSettings(m_configService.config())) * 100.0F)
-          };
+    LauncherFeature launcher = makeLauncher(
+        {
+            .config = m_configService,
+            .panels = m_panelManager,
+            .platform = m_compositorPlatform,
+            .wayland = m_wayland,
+            .theme = m_themeService,
+            .liveAppearance = m_liveAppearance,
+            .settingsWindow = m_settingsWindow,
+            .ipc = m_ipcService,
+            .session = m_sessionActionRunner,
+            .notifications = m_notificationManager,
+            .toast = m_toastOverlay,
+            .desktopIcons = m_desktopIcons,
+            .clipboard = clipboardService(),
+            .timers = countdownService(),
+            .calculator = m_calculator,
+            .http = m_httpClient,
+            .thumbnails = m_thumbnailService,
+            .textures = m_asyncTextureCache,
+            .accounts = m_accountsService.get(),
+            .bus = m_bus.get(),
+            .appMenus = [this] { return m_appMenuRegistrar.get(); },
+            .brightness = [this] { return brightness(); },
+            .pipewire = [this] { return pipewire(); },
+            .people = [this] { return people(); },
+            .link = [this] { return m_linkService.get(); },
+            .switchUser = [this](const std::string& login, const std::string& name) { switchUser(login, name); },
+            .installProgress = [this] { syncLiveActivity(); },
+            .pasteCopied =
+                [this](bool isImage) {
+                  constexpr ClipboardAutoPasteMode mode = ClipboardAutoPasteMode::Auto;
+                  m_launcherAutoPasteTimer.stop();
+                  m_launcherAutoPasteTimer.start(std::chrono::milliseconds(150), [this, isImage] {
+                    DeferredCall::callLaterIfAlive(m_alive, [this, isImage] {
+                      (void)clipboard_paste::pasteEntry(isImage, mode, m_virtualKeyboardService);
+                    });
+                  });
+                },
         },
-        .compositor = [this]() -> const SettingsControl* { return m_liveAppearance.settingsControl(); },
-        .failed =
-            [this](const std::string& title) {
-              m_toastOverlay.showProblem(i18n::tr("launcher.commands.failed", "name", title));
-            },
-    }));
-    auto settingsProvider = std::make_unique<SettingsProvider>(m_panelManager, m_configService, SettingsProvider::Hooks{
-        .environment =
-            [this] {
-              auto environment = m_settingsWindow.buildRegistryEnvironment();
-              // The window knows the compositor's settings only while it is open.
-              const SettingsControl* compositor = m_liveAppearance.settingsControl();
-              if (environment.compositorSettings == nullptr && compositor != nullptr && compositor->ready()) {
-                environment.compositorSettings = compositor;
-              }
-              return environment;
-            },
-        .write =
-            [this](settings::SettingWrite write) {
-              const auto compositorWrites = settings::takeCompositorWrites(write, m_configService);
-              bool changed = false;
-              if ((!write.values.empty() || !write.clears.empty() || !write.stashes.empty())
-                  && !m_configService.mutateOverrides(write.values, write.clears, &changed, write.stashes)) {
-                return false;
-              }
-              SettingsControl* compositor = m_liveAppearance.settingsControl();
-              if (compositorWrites.empty()) {
-                return true;
-              }
-              if (compositor == nullptr || !compositor->ready()) {
-                return false;
-              }
-              settings::commitCompositorWrites(*compositor, m_configService, compositorWrites);
-              return true;
-            },
-        .failed =
-            [this](const std::string& title) {
-              m_toastOverlay.showProblem(i18n::tr("launcher.actions.setting-failed", "name", title));
-            },
-    });
-    m_settingsProvider = settingsProvider.get();
-    launcherPanel->addProvider(std::move(settingsProvider));
-    launcherPanel->addProvider(
-        std::make_unique<SessionProvider>(&m_configService, sessionHooksOf(m_sessionActionRunner))
+        controlCenterServices.shortcutServices()
     );
-    if (people() != nullptr) {
-      launcherPanel->addProvider(std::make_unique<PeopleProvider>(
-          [this] {
-            std::vector<PeopleProvider::Person> people;
-            for (const AuthPerson& person : authPeople(this->people())) {
-              people.push_back({
-                  .login = person.login,
-                  .name = person.name,
-                  .picture = person.picture,
-                  .initial = personInitial(person.name),
-                  .color = personColorHex(person.login),
-                  .loggedIn = person.loggedIn,
-              });
-            }
-            return people;
-          },
-          [this](const std::string& login, const std::string& name) { switchUser(login, name); }
-      ));
-    }
-    launcherPanel->addProvider(
-        std::make_unique<WebSearchProvider>(launcherActivation, &m_compositorPlatform, &clipboardService())
-    );
-    launcherPanel->addProvider(std::make_unique<QuicklinkProvider>(
-        &m_configService, launcherActivation, &m_compositorPlatform, &clipboardService()
-    ));
-    const auto openPath = [this](const std::filesystem::path& path) {
-      m_panelManager.requestActivationToken("launcher", [path = path.string()](const std::string& token) {
-        (void)net::openFile(path, token);
-      });
-    };
-    launcherPanel->addProvider(std::make_unique<ScriptProvider>(
-        std::filesystem::path(FileUtils::configDir()) / "scripts",
-        ScriptProvider::Hooks{
-            .run =
-                [](std::vector<std::string> argv, std::function<void(ScriptProvider::Finished)> done) {
-                  constexpr std::size_t kMaxOutput = 1024UL * 1024;
-                  return process::runAsync(
-                      argv,
-                      process::RunCallbacks{.onExit =
-                                                [done = std::move(done)](const process::RunResult& result) {
-                                                  DeferredCall::callLater([done, end = ScriptProvider::Finished{
-                                                                                     .exitCode = result.exitCode,
-                                                                                     .out = result.out,
-                                                                                     .err = result.err}] { done(end); });
-                                                }},
-                      process::RunOptions{.maxOutputBytes = kMaxOutput}
-                  );
-                },
-            .notify =
-                [](const std::string& title, const std::string& body, bool failed) {
-                  if (failed) {
-                    notify::error(i18n::tr("launcher.scripts.title"), title, body, NoticeTarget::Nothing{});
-                  } else {
-                    notify::info(i18n::tr("launcher.scripts.title"), title, body, NoticeTarget::Nothing{});
-                  }
-                },
-            .copy = [this](const std::string& text) { (void)clipboardService().copyText(text); },
-            .open = openPath,
-        }
-    ));
-    const auto trashPath = [this](const std::filesystem::path& path) {
-      const std::string name = path.filename().string();
-      DesktopFileOps* ops = m_desktopIcons.fileOps();
-      const bool started = ops != nullptr && ops->trash({path}, [this, name](bool done) {
-        if (!done) {
-          return; // the job's own error is shown by setOnError
-        }
-        m_toastOverlay.show(i18n::tr("launcher.actions.trashed", "name", name), [this] {
-          if (DesktopFileOps* undo = m_desktopIcons.fileOps(); undo != nullptr) {
-            (void)undo->undo();
-          }
-        });
-      });
-      if (!started) {
-        m_toastOverlay.showProblem(i18n::tr("launcher.actions.trash-failed", "name", name));
-      }
-    };
-    launcherPanel->addProvider(std::make_unique<SnippetProvider>(
-        std::filesystem::path(FileUtils::configDir()) / "snippets",
-        SnippetProvider::Hooks{
-            .copy =
-                [this](const std::string& text, bool secret) {
-                  return secret ? clipboardService().copySecretText(text) : clipboardService().copyText(text);
-                },
-            .clipboard = [this] { return clipboardService().clipboardText(); },
-            .clock =
-                [this] {
-                  return launcher::SnippetValues{
-                      .date = formatLocaleDate(),
-                      .time = formatLocalTime(m_configService.config().shell.timeFormat.c_str()),
-                      .clipboard = std::nullopt,
-                  };
-                },
-            .open = openPath,
-            .trash = trashPath,
-            .saved =
-                [this](const std::string& name, bool ok) {
-                  const char* said = ok ? "launcher.snippets.saved" : "launcher.snippets.not-saved";
-                  m_toastOverlay.show(i18n::tr(said, "name", name));
-                },
-        }
-    ));
-    launcherPanel->addProvider(std::make_unique<FocusProvider>(&m_notificationManager));
-    launcherPanel->addProvider(std::make_unique<TimerProvider>(countdownService(), m_configService));
-    launcherPanel->addProvider(std::make_unique<MathProvider>(&clipboardService(), m_calculator));
-    launcherPanel->addProvider(std::make_unique<EmojiProvider>(&clipboardService(), &m_configService));
-    auto clipboard = std::make_unique<ClipboardProvider>(&clipboardService(), m_bus.get(), launcherActivation);
-    m_clipboardProvider = clipboard.get();
-    m_clipboardProvider->warmThumbnails();
-    launcherPanel->addProvider(std::move(clipboard));
-    launcherPanel->addProvider(std::make_unique<StickerProvider>(&m_httpClient, &clipboardService()));
-    launcherPanel->addProvider(std::make_unique<SymbolProvider>(&clipboardService()));
-    if (m_bus != nullptr) {
-      // Any entry with the app's id, also one from a package: then the app is here.
-      const auto entryOf = [](const std::string& id) -> const DesktopEntry* {
-        return StoreProvider::entryOf(windowDesktopEntries(), id);
-      };
-      const std::vector<std::string> answer{"shell", "launcher", "providers", "store", "global"};
-      auto store = std::make_unique<StoreProvider>(
-          std::make_unique<StoreBusService>(*m_bus),
-          StoreProvider::Hooks{
-              .allowed = [this]() -> std::optional<bool> {
-                const auto& providers = launcherSettings(m_configService.config()).providers;
-                const auto it = std::ranges::find(providers, "store", &LauncherProviderConfig::name);
-                return it != providers.end() ? it->global : std::nullopt;
-              },
-              .allow = [this, answer](bool yes) { (void)m_configService.setOverride(answer, yes); },
-              .starts = [](const std::string& text) {
-                return std::ranges::any_of(desktopEntries(), [&text](const DesktopEntry& e) {
-                  return StoreProvider::startsWord(StringUtils::foldForSearch(e.name), text);
-                });
-              },
-              .installed = [entryOf](const std::string& id) { return entryOf(id) != nullptr; },
-              .named = [](const std::string& name) { return std::ranges::contains(desktopEntries(), name, &DesktopEntry::name); },
-              .open =
-                  [entryOf, appProvider](const std::string& id) {
-                    if (const DesktopEntry* entry = entryOf(id); entry != nullptr) {
-                      appProvider->launchEntry(*entry, nullptr);
-                    }
-                  },
-              .hasWindow = [entryOf] { return entryOf("dev.andromeda.AppStore") != nullptr; },
-              .show =
-                  [entryOf, appProvider](const std::string& id) {
-                    if (const DesktopEntry* store = entryOf("dev.andromeda.AppStore"); store != nullptr) {
-                      // Activate carries no address: the command line does, and hands it to a store that runs already.
-                      DesktopEntry page = *store;
-                      page.dbusActivatable = false;
-                      page.exec = "andromeda-app-store appstream:" + id;
-                      appProvider->launchEntry(page, nullptr);
-                    }
-                  },
-              .ended =
-                  [](const StoreApp& app, const std::string& reason) {
-                    if (reason.empty()) {
-                      notify::info(
-                          i18n::tr("launcher.providers.store.title"), i18n::tr("launcher.store.done-title", "name", app.name),
-                          i18n::tr("launcher.store.done-body"), NoticeTarget::App{app.id}, StoreProvider::iconOf(app)
-                      );
-                    } else {
-                      notify::error(
-                          i18n::tr("launcher.providers.store.title"),
-                          i18n::tr("launcher.store.failed-title", "name", app.name), StoreProvider::failureText(reason),
-                          NoticeTarget::App{"dev.andromeda.AppStore"}
-                      );
-                    }
-                  },
-              .progress = [this] { syncLiveActivity(); },
-          }
-      );
-      m_storeProvider = store.get();
-      launcherPanel->addProvider(std::move(store));
-    }
-    auto files = std::make_unique<FilesProvider>(&clipboardService(), m_bus.get(), launcherActivation);
-    m_filesProvider = files.get();
-    files->setHooks({
-        .trash = trashPath,
-        .phones =
-            [this] {
-              std::vector<std::pair<std::string, std::string>> phones;
-              if (m_linkService != nullptr) {
-                for (const LinkDevice& device : m_linkService->devices()) {
-                  if (device.connected) {
-                    phones.emplace_back(device.id, device.name);
-                  }
-                }
-              }
-              return phones;
-            },
-        .send =
-            [this](const std::string& device, const std::filesystem::path& path) {
-              if (m_linkService != nullptr) {
-                (void)m_linkService->sendFiles(device, {path.string()});
-              }
-            },
-    });
-    launcherPanel->addProvider(std::move(files));
-    launcherPanel->setCopiedActivationCallback([this](bool isImage) {
-      constexpr ClipboardAutoPasteMode mode = ClipboardAutoPasteMode::Auto;
-      m_launcherAutoPasteTimer.stop();
-      m_launcherAutoPasteTimer.start(std::chrono::milliseconds(150), [this, isImage] {
-        DeferredCall::callLaterIfAlive(m_alive, [this, isImage] {
-          (void)clipboard_paste::pasteEntry(isImage, mode, m_virtualKeyboardService);
-        });
-      });
-    });
-    launcherPanel->setThumbnails(m_thumbnailService);
-    launcherPanel->setCompositorKeys([this]() -> SettingsControl* {
-      SettingsControl* compositor = m_liveAppearance.settingsControl();
-      return compositor != nullptr && compositor->ready() ? compositor : nullptr;
-    });
-    launcherPanel->setAddToDesktopCallback([this](const std::filesystem::path& entry) {
-      m_desktopIcons.addShortcut(entry);
-    });
-    launcherPanel->setWindowCounter([this](const std::string& entryPath) {
-      std::size_t windows = 0;
-      for (const auto& run : app_identity::resolveRunningApps(m_compositorPlatform.runningAppIds(), windowDesktopEntries())) {
-        if (run.entry.path == entryPath) {
-          windows += m_compositorPlatform.windowsForApp(run.runningLower, run.runningLower).size();
-        }
-      }
-      return windows;
-    });
-    launcherPanel->setQuitAppCallback([this](const std::string& entryPath, bool force) {
-      for (const auto& run : app_identity::resolveRunningApps(m_compositorPlatform.runningAppIds(), windowDesktopEntries())) {
-        if (run.entry.path != entryPath) {
-          continue;
-        }
-        for (const ToplevelInfo& window : m_compositorPlatform.windowsForApp(run.runningLower, run.runningLower)) {
-          if (!force) {
-            m_compositorPlatform.closeToplevelInfo(window);
-          } else if (window.exactIdentity) {
-            (void)m_compositorPlatform.commandWindow(window.identifier, CompositorPlatform::WindowCommand::Kill);
-          }
-        }
-      }
-    });
-    launcherPanel->setOnAppLaunchCallback([this] {
-      if (!overviewCloseOnLaunchEnabled(m_configService)) {
-        return;
-      }
-      (void)m_compositorPlatform.closeOverview();
-    });
-    m_launcherPanel = launcherPanel.get();
-    m_panelManager.registerPanel("launcher", std::move(launcherPanel));
+    m_filesProvider = launcher.files;
+    m_clipboardProvider = launcher.clipboard;
+    m_settingsProvider = launcher.settings;
+    m_storeProvider = launcher.store;
+    m_launcherPanel = launcher.panel.get();
+    m_panelManager.registerPanel("launcher", std::move(launcher.panel));
   }
   m_panelManager.registerPanel("notification-center", [this] {
     return std::make_unique<NotificationCenterPanel>(
