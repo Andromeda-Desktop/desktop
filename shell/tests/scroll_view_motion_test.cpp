@@ -313,6 +313,37 @@ namespace {
     expect(bench.view.scrollOffset() == 9000.0F, "the view rests on a far goal");
   }
 
+  void selectingDragScrollsAtTheEdges() {
+    Bench bench(20000.0F);
+    ScrollView::DragHover drag;
+    const auto run = [&](int frames) {
+      const float before = bench.view.scrollOffset();
+      for (int i = 0; i < frames; ++i) {
+        (void)bench.frame();
+      }
+      return bench.view.scrollOffset() - before;
+    };
+    bench.view.setScrollOffset(5000.0F);
+    bench.view.dragSelect(drag, 100.0F, 198.0F, 197.0F);
+    expect(run(10) == 0.0F, "a press on the last line scrolls nothing");
+    bench.view.dragSelect(drag, 100.0F, 120.0F, 50.0F);
+    expect(run(10) == 0.0F, "a drag in the middle scrolls nothing");
+    bench.view.dragSelect(drag, 100.0F, 199.0F, 50.0F);
+    const float atEdge = run(10);
+    expect(atEdge > 0.0F, "a drag at the lower edge scrolls down while the pointer is still");
+    bench.view.dragSelect(drag, 400.0F, 250.0F, 50.0F);
+    const float past = run(10);
+    expect(past > 1.5F * atEdge, "farther past the edge it scrolls faster, also beside the view");
+    bench.view.dragSelect(drag, 100.0F, 2000.0F, 50.0F);
+    expect(run(10) < 3.0F * past, "but never too fast to follow");
+    bench.view.dragSelect(drag, 100.0F, -20.0F, 50.0F);
+    expect(run(10) < 0.0F, "above the view it scrolls up");
+    bench.view.dragSelect(drag, 100.0F, 150.0F, 50.0F, 60.0F);
+    expect(run(10) > 0.0F, "what covers the end of the view counts as past it");
+    drag.reset();
+    expect(run(10) == 0.0F, "the end of the drag ends the scroll");
+  }
+
 } // namespace
 
 int main() {
@@ -330,5 +361,6 @@ int main() {
   reducedMotionDoesNotGlide();
   fastWheelGoesFarther();
   glideCanEndOnAStep();
+  selectingDragScrollsAtTheEdges();
   return gFailures == 0 ? 0 : 1;
 }

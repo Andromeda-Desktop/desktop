@@ -65,13 +65,16 @@ namespace viewer {
         .selected =
             [this] {
               m_selection.reset();
-              m_flowMore = m_flow->selectedAreas();
               if (std::string text = m_flow->selected(); !text.empty()) {
                 m_selection = Selection{.text = std::move(text)};
-                if (!m_flowMore.empty()) {
-                  auto first = m_flowMore.extract(m_flowMore.begin());
+                auto areas = m_flow->selectedAreas();
+                if (!areas.empty()) {
+                  auto first = areas.extract(areas.begin());
                   m_selection->page = first.key();
                   m_selection->rects = std::move(first.mapped());
+                }
+                for (auto& [page, rects] : areas) {
+                  m_selection->more[page] = {.rects = std::move(rects), .known = true};
                 }
               }
             },

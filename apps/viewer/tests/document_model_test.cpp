@@ -25,6 +25,30 @@ int main() {
   using viewer::RectF;
   using viewer::turned;
 
+  // A drag that began on one page is measured on the page it has come to.
+  {
+    DocumentModel model;
+    model.reset(4, 600.0F, 800.0F);
+    model.setViewportWidth(1300.0F);
+    model.setZoom(0.5F);
+    const auto is = [&](DocumentModel::PagePoint from, std::size_t page, float x, float y) {
+      const DocumentModel::PagePoint at = model.nearestPage(from);
+      return at.page == page && std::abs(at.x - x) < 0.1F && std::abs(at.y - y) < 0.1F;
+    };
+    constexpr float kStep = 800.0F + DocumentModel::kPageGap / 0.5F; // from page to page, in points
+    expect(is({0, 100.0F, 200.0F}, 0, 100.0F, 200.0F), "a point on its own page stays there");
+    expect(is({0, 100.0F, kStep + 30.0F}, 1, 100.0F, 30.0F), "a drag down comes to the next page");
+    expect(is({0, 100.0F, 3.0F * kStep + 30.0F}, 3, 100.0F, 30.0F), "a drag down comes to a page farther on");
+    expect(is({2, 100.0F, 700.0F - 2.0F * kStep}, 0, 100.0F, 700.0F), "a drag up comes to a page before");
+    expect(is({0, 100.0F, 805.0F}, 0, 100.0F, 805.0F), "the first half of the gap is still the page above");
+    expect(is({0, 100.0F, -500.0F}, 0, 100.0F, -500.0F), "nothing stands above the first page");
+    expect(is({3, 100.0F, 5000.0F}, 3, 100.0F, 5000.0F), "nothing stands below the last page");
+    model.setSpreads(true); // 0, then 1 beside 2, then 3
+    expect(is({1, 650.0F, 200.0F}, 2, 650.0F - 600.0F - DocumentModel::kSpreadGap / 0.5F, 200.0F), "a drag goes on in the page beside");
+    expect(is({2, -50.0F, 200.0F}, 1, 550.0F + DocumentModel::kSpreadGap / 0.5F, 200.0F), "and back");
+    expect(is({3, 100.0F, 5000.0F}, 3, 100.0F, 5000.0F), "a row of one page has none beside it");
+  }
+
   // A zoom keeps the picture on screen, also in the middle of the one before it and at the end of the document.
   {
     DocumentModel model;
