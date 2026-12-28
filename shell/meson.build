@@ -410,6 +410,7 @@ _noctalia_source_paths = [
   'src/app/stats_feature.cpp',
   'src/app/greeter_sync.cpp',
   'src/app/application_safe_mode.cpp',
+  'src/app/application_settings_window.cpp',
   'src/app/lock_app.cpp',
   'src/app/frozen_end.cpp',
   'src/app/main_loop.cpp',

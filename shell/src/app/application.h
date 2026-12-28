@@ -280,6 +280,11 @@ private:
   void initUi();
   // Sub-phases of initUi(), called in order.
   void initUiRenderSurfacesAndSettings();
+  void initSettingsWindow();
+  void giveSettingsWindowServices();
+  void giveSettingsWindowLooks();
+  void giveSettingsWindowActions();
+  void giveSettingsWindowResets();
   void initLockScreenAndSession();
   void initInputDispatch();
   void initPanelManagerAndPanels();

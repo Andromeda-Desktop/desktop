@@ -116,8 +116,6 @@
 #include "shell/clipboard/clipboard_paste.h"
 #include "shell/control_center/control_center_panel.h"
 #include "shell/display_mode/display_mode_panel.h"
-#include "shell/greeter/greeter_appearance_sync.h"
-#include "shell/greeter/greeter_sync_settings.h"
 #include "shell/hover_click/hover_click_panel.h"
 #include "shell/large_text/large_text.h"
 #include "shell/launcher/launcher.h"
@@ -309,108 +307,10 @@ void Application::initUiRenderSurfacesAndSettings() {
     );
   });
   m_wallpaper.initialize(m_wayland, &m_configService, &m_renderContext, &m_sharedTextureCache, &m_themeService);
-  m_settingsWindow.initialize(
-      m_wayland, &m_configService, &m_renderContext, &m_dependencyService, upower(), &m_compositorPlatform,
-      m_accountsService.get()
-  );
-  m_settingsWindow.setWallpaperSources(&m_thumbnailService, &m_themeService);
-  m_settingsWindow.setSystemBus(m_systemBus.get());
-  m_settingsWindow.setSessionBus(m_bus.get());
-  m_settingsWindow.setConnectivityProviders([this] { return network(); }, [this] { return bluetooth(); });
-  m_settingsWindow.setHotspotProvider([this] { return m_hotspot.get(); });
-  m_settingsWindow.setBluetoothAgentProvider([this] { return bluetoothAgent(); });
-  m_settingsWindow.setSoundExtras(
-      [this] { return m_easyEffectsService.get(); },
-      [this] {
-        if (m_soundPlayer != nullptr) {
-          (void)m_soundPlayer->playAlert(std::string(SoundPlayer::kEventNotification));
-        }
-      }
-  );
-  m_settingsWindow.setAudioProvider([this] { return pipewire(); });
-  m_settingsWindow.setSpeakerTuning(&m_speakerTuning);
-  m_settingsWindow.setBrightnessProvider([this] { return brightness(); });
-  m_settingsWindow.setSpeechModels([this] { return m_speech ? &m_speech->models() : nullptr; });
-  m_settingsWindow.setPictureTextModels([this] { return m_pictureText ? &m_pictureText->models() : nullptr; });
-  m_settingsWindow.setMprisProvider([this] { return mpris(); });
-  m_settingsWindow.setLinkProvider([this] { return m_linkService.get(); });
-  m_settingsWindow.setOneAlertSwitch([this](bool on) { m_notificationManager.setOneAlert(on); });
-  m_settingsWindow.setPowerProfilesProvider([this] { return powerProfiles(); });
-  m_settingsWindow.setPowerConfigProvider([this] { return powerConfig(); });
-  m_settingsWindow.setIdleInhibitor(&idleInhibitor());
-  m_settingsWindow.setSystemHealthProvider([this] { return m_systemHealthService.get(); });
+  initSettingsWindow();
   m_notificationManager.setTargetOpener([this, files = std::make_shared<FileManager1>(m_bus.get())](
                                             const NoticeTarget& target, const std::string& token, bool userInput
                                         ) { openNoticeTarget(*files, target, token, userInput); });
-  m_settingsWindow.setSoftwareUpdateSources(
-      [this] { return softwareUpdateService(); },
-      [this] {
-        std::vector<std::pair<std::string, std::string>> failures;
-        for (const auto& failure : m_hooksModule->service().dirHookFailures()) {
-          failures.emplace_back(failure.event, failure.script);
-        }
-        return failures;
-      },
-      [this] { m_sessionActionRunner.requestReboot(); }
-  );
-  m_settingsWindow.setBatteryAppsSources(
-      [this] { return ensureActivityMonitor(); }, &m_activityDetails, &m_screenTimeModule->service(),
-      [this](const std::string& key) { openActivityWindow(key, true); }
-  );
-  m_settingsWindow.setFileWatcher(&m_fileWatcher);
-  m_settingsWindow.setPluginManager(&m_pluginManager);
-  m_settingsWindow.setIpcService(&m_ipcService);
-  m_settingsWindow.setActivity(
-      [this]() -> std::optional<std::size_t> {
-        return m_backgroundActivityMonitor != nullptr ? m_backgroundActivityMonitor->flaggedCount() : std::nullopt;
-      },
-      [this] { openActivityWindow({}, true); }
-  );
-  m_settingsWindow.setAsyncTextureCache(&m_asyncTextureCache);
-  m_settingsWindow.setOpenDesktopWidgetEditor([this] {
-    if (m_lockscreenWidgetsController.isEditing()) {
-      m_lockscreenWidgetsController.exitEdit();
-    }
-    const bool wasEditing = m_desktopWidgetsController.isEditing();
-    m_desktopWidgetsController.toggleEdit();
-    if (!wasEditing && m_desktopWidgetsController.isEditing()) {
-      notify::info(
-          kShellNotificationAppName, i18n::tr("notifications.internal.desktop-widgets-editor"),
-          i18n::tr("notifications.internal.desktop-widgets-editor-enabled"), NoticeTarget::Nothing{}
-      );
-    }
-  });
-  m_settingsWindow.setOpenLockscreenWidgetEditor([this] {
-    if (!isLockScreenEnabled(m_configService.config())) {
-      return;
-    }
-    if (m_lockScreen.isActive()) {
-      notify::info(
-          kShellNotificationAppName, i18n::tr("notifications.internal.lockscreen-widgets-editor"),
-          i18n::tr("notifications.internal.lockscreen-widgets-editor-blocked-locked"), NoticeTarget::Nothing{}
-      );
-      return;
-    }
-    if (m_desktopWidgetsController.isEditing()) {
-      m_desktopWidgetsController.exitEdit();
-    }
-    m_lockscreenWidgetsController.toggleEdit();
-  });
-  m_settingsWindow.setSyncGreeterAppearance(
-      [this] { m_greeterSync.sync(); },
-      [this] { return greeter::appearanceSyncAvailable(greeterSyncSettings(m_configService.config())); }
-  );
-  m_settingsWindow.setWallpaperAccent([this] {
-    refreshWallpaperAccent(true);
-    return m_wallpaperAccent;
-  });
-  m_settingsWindow.setAccentChoices([this](bool light) {
-    const auto custom = m_desktopTheme.userAccent(light);
-    return SettingsWindow::AccentChoices{
-        .theme = StringUtils::toLower(formatRgbHex(m_desktopTheme.themeAccent(light))),
-        .custom = custom ? StringUtils::toLower(formatRgbHex(*custom)) : std::string{},
-    };
-  });
 }
 
 void Application::initSpeech() {
@@ -1015,37 +915,6 @@ void Application::initPanelManagerAndPanels() {
       m_desktopWidgetsController.exitEdit();
     }
   });
-  m_settingsWindow.setOpenWallpaperPanel([this] {
-    m_panelManager.openWindowFromInput(true, m_wallpaperAppWindow.isOpen(), [this](std::string token) {
-      m_wallpaperAppWindow.open(token);
-    });
-  });
-  m_settingsWindow.setCalendarService(&calendarService());
-  calendarService().setCredentialChangeCallback([this] {
-    m_settingsWindow.onExternalOptionsChanged();
-    m_secretServiceWatch.consumerChanged();
-  });
-  m_settingsWindow.setClipboardService(&clipboardService());
-  m_settingsWindow.setNotificationManager(&m_notificationManager);
-  clipboardService().setPersistenceChangeCallback([this] { m_settingsWindow.onExternalOptionsChanged(); });
-  m_settingsWindow.setResetEncryptedStorage([this] {
-    clipboardService().clearEncryptedPersistenceForRecovery([this](bool clipboardCleared) {
-      calendarService().clearEncryptedCacheForRecovery([this, clipboardCleared](bool calendarCleared) {
-        const bool notificationsCleared = m_notificationManager.clearEncryptedHistoryForRecovery();
-        if (!clipboardCleared || !calendarCleared || !notificationsCleared) {
-          m_settingsWindow.showTransientStatus(i18n::tr("settings.storage-recovery.error-delete"), true);
-          m_settingsWindow.onExternalOptionsChanged();
-          return;
-        }
-        m_storageKeyProvider.resetAfterEncryptedDataCleared([this](bool success) {
-          m_settingsWindow.showTransientStatus(
-              i18n::tr(success ? "settings.storage-recovery.success" : "settings.storage-recovery.error-key"), !success
-          );
-          m_settingsWindow.onExternalOptionsChanged();
-        });
-      });
-    });
-  });
   m_panelManager.registerPanel("clipboard", [this] {
     auto clipboardPanel = std::make_unique<ClipboardPanel>(&clipboardService(), &m_configService, &m_asyncTextureCache);
     clipboardPanel->setShowInFilesCallback(
@@ -1245,32 +1114,6 @@ void Application::initPanelManagerAndPanels() {
       [this](const ConfigChangeSet&) { return m_launcherPanel != nullptr && m_panelManager.isOpenPanel("launcher"); },
       [this] { m_launcherPanel->syncUsageOrderingState(); }, "launcher-usage"
   );
-  m_settingsWindow.setResetLauncherUsage([this] {
-    if (m_launcherPanel != nullptr) {
-      m_launcherPanel->clearUsage();
-    }
-    notify::info(
-        kShellNotificationAppName, i18n::tr("notifications.internal.launcher-usage-reset"),
-        i18n::tr("notifications.internal.launcher-usage-reset-success"), NoticeTarget::Nothing{}
-    );
-  });
-  m_settingsWindow.setOpenScreenTime([this] {
-    m_panelManager.openPanel(
-        "control-center",
-        PanelOpenRequest{
-            .output = m_compositorPlatform.preferredInteractiveOutput(), .context = "detail-screen-time"
-        }
-    );
-  });
-  m_settingsWindow.setLocationProvider([this] { return &locationService(); });
-  locationService().addChangeCallback([this] { m_settingsWindow.onLocationChanged(); });
-  m_settingsWindow.setResetScreenTime([this] {
-    m_screenTimeModule->service().clearAll();
-    notify::info(
-        kShellNotificationAppName, i18n::tr("notifications.internal.screen-time-reset"),
-        i18n::tr("notifications.internal.screen-time-reset-success"), NoticeTarget::Nothing{}
-    );
-  });
   reloadPluginLauncherProviders();
   reloadDmenuProviders();
   reloadPluginPanels();
