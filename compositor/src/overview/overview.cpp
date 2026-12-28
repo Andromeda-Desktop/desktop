@@ -240,6 +240,7 @@ namespace andromeda {
     const int outerWidth = scaledWidth(outerBorderWidth);
     const int surfaceRadius = nestedRadius(outerRadius, innerWidth + outerWidth);
     const bool borderVisible = decorated && innerWidth + outerWidth > 0;
+    const bool inGrid = card.owner->placedStyle == ov::Style::Grid;
     wlr_scene_node_set_enabled(&card.border->node, borderVisible);
     if (borderVisible) {
       card.borderPadding = scaledWidth(view->borderEffectPadding());
@@ -250,14 +251,18 @@ namespace andromeda {
       // Placed once: a node that moves away and back counts as a change, and the Deck would bake the card again.
       ring.box.y -= titleHeight;
       applyBorderGeometry(card.border, ring, innerWidth, outerWidth);
-      const std::array<float, 4> innerColor = tint(cardBorderColor(card, liveTarget), presentedOpacity);
-      const std::array<float, 4> outerColor = tint(view->borderColors().outer, presentedOpacity);
+      // The Grid shows windows without their borders, which fade as it opens.
+      const float borderOpacity =
+          presentedOpacity * (inGrid ? static_cast<float>(1.0 - std::clamp(m_progress, 0.0, 1.0)) : 1.0F);
+      const std::array<float, 4> innerColor = tint(cardBorderColor(card, liveTarget), borderOpacity);
+      const std::array<float, 4> outerColor = tint(view->borderColors().outer, borderOpacity);
       wlr_scene_border_set_colors(card.border, innerColor.data(), outerColor.data());
     }
     // Rulebook §11: a 2 px accent ring, 2 px outside the card's decorated edge and concentric with it.
     // The Deck draws its selection's ring over the card (layoutDeck), where a baked ring would shrink with the card.
     const bool ringShown = card.role == CardRole::Window
         && !card.inDeck
+        && !inGrid // the keys go from desktop to desktop there
         && m_focusRing == FocusRing::Shown
         && interactive()
         && view == liveTarget

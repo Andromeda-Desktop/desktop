@@ -692,23 +692,15 @@ namespace andromeda::ov {
 
     // The shown workspace's card carries a 2 px ink ring just outside it (overview.css .ov-ws.cur; the handoff's 3 px
     // accent is the hover ring, docs/design/deviations.md).
-    // A Deck card draws its own ring inside the perspective.
+    // A Deck card draws its own ring inside the perspective; a Grid tile loses it as it is enlarged.
     if (!deck && current != nullptr && current->shown && current->card.width > 0) {
       const int width = 2;
       const wlr_box& card = current->card;
       const wlr_box box{card.x - width, card.y - width, card.width + 2 * width, card.height + 2 * width};
-      placeFrame(m_current, box, current->radius + width, width, {}, l1, labelAlpha(current->kind) * current->ring);
+      const float ringAlpha = labelAlpha(current->kind) * current->ring * (1.0F - current->lift);
+      placeFrame(m_current, box, current->radius + width, width, {}, l1, ringAlpha);
     } else {
       placeFrame(m_current, {}, 0, 2, {}, {}, 0.0F);
-    }
-    const auto lifted = std::ranges::max_element(frame.workspaces, {}, &ChromeWorkspace::lift);
-    if (grid && lifted != frame.workspaces.end() && lifted->lift > 0.0F && lifted->shown && &*lifted != current) {
-      const int width = 2;
-      const wlr_box& card = lifted->card;
-      const wlr_box box{card.x - width, card.y - width, card.width + 2 * width, card.height + 2 * width};
-      placeFrame(m_lifted, box, lifted->radius + width, width, {}, l1, labelAlpha(lifted->kind) * lifted->lift * 0.5F);
-    } else {
-      placeFrame(m_lifted, {}, 0, 2, {}, {}, 0.0F);
     }
 
     m_plusInteractive = ov::thumbInteractive(frame.style, frame.thumbAlpha);

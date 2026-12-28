@@ -335,7 +335,6 @@ namespace andromeda::ov {
     Label m_plusName;
     std::optional<wlr_box> m_plusBox; // where the + target is hit, as drawn by the last update
     Frame m_current; // ink ring around the shown workspace's thumb, row or tile
-    Frame m_lifted;  // Grid: a fainter ring around the enlarged desktop
     std::unordered_map<const void*, Title> m_titles;
     std::unordered_map<const void*, CloseButton> m_closeButtons; // the hovered card's, and those fading out
     const void* m_closeKey = nullptr; // the window whose button takes a click
