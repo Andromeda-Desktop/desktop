@@ -46,8 +46,8 @@ std::vector<PollSource*> Application::currentPollSources() {
   if (m_filesProvider != nullptr) {
     sources.push_back(m_filesProvider);
   }
-  if (m_shelf != nullptr) {
-    sources.push_back(&m_shelf->indexPollSource());
+  if (m_shelfPanel != nullptr) {
+    sources.push_back(&m_shelfPanel->indexPollSource());
   }
   sources.push_back(&m_poll.iconTheme);
   sources.push_back(&m_poll.clipboard);

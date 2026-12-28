@@ -119,6 +119,7 @@
 #include "shell/setup/setup_steps.h"
 #include "shell/session/session_ipc.h"
 #include "shell/setup_wizard/setup_wizard_panel.h"
+#include "shell/shelf/shelf.h"
 #include "shell/test/test_panel.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "shell/bar/widgets/tray_drawer_panel.h"

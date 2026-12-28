@@ -34,6 +34,7 @@
 #include <memory>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <wayland-client-protocol.h>
 
 using namespace control_center;
@@ -55,20 +56,27 @@ namespace {
 
 } // namespace
 
-ControlCenterPanel::ControlCenterPanel(const ControlCenterServices& services) {
+ControlCenterPanel::ControlCenterPanel(const ControlCenterServices& services) : m_services(services) {
   m_config = services.config;
   m_mpris = services.mpris;
   m_notificationManager = services.notifications;
   m_dependencies = services.dependencies;
-  m_tabs[tabIndex(TabId::Quick)] = std::make_unique<QuickPage>(services, [this](std::string_view tabKey) {
-    selectTab(tabFromContext(tabKey), /*animated=*/true);
-    PanelManager::instance().refresh();
-  });
-  m_tabs[tabIndex(TabId::Weather)] = std::make_unique<WeatherPage>(services.weather, services.config);
-  m_tabs[tabIndex(TabId::Session)] = std::make_unique<PowerMenuPage>(services);
-  m_tabs[tabIndex(TabId::Calendar)] = std::make_unique<CalendarPage>(
-      services.config, services.calendar, services.weather, services.platform
-  );
+  m_tabContainers.fill(nullptr);
+  m_tabHeaderActions.fill(nullptr);
+}
+
+SheetPage& ControlCenterPanel::pageFor(TabId tab) {
+  auto& page = m_tabs[tabIndex(tab)];
+  if (page == nullptr) {
+    page = makePage(tab);
+    page->setContentScale(contentScale());
+    page->setPanelCardOpacity(panelCardOpacity());
+  }
+  return *page;
+}
+
+std::unique_ptr<SheetPage> ControlCenterPanel::makePage(TabId tab) {
+  const ControlCenterServices& services = m_services;
   // A page opened straight from a bar icon closes on back (Esc), as a macOS / Windows flyout; one reached from the
   // quick sheet goes back to it.
   const auto back = [this] {
@@ -79,9 +87,9 @@ ControlCenterPanel::ControlCenterPanel(const ControlCenterServices& services) {
     selectTab(TabId::Quick, /*animated=*/true);
     PanelManager::instance().refresh();
   };
-  const auto addDetail = [this, &back](TabId id, auto page) {
+  const auto detail = [&back](auto page) -> std::unique_ptr<SheetPage> {
     page->setOnBack(back);
-    m_tabs[tabIndex(id)] = std::move(page);
+    return page;
   };
   const auto openFromWifi = [this](TabId target) {
     return [this, target] {
@@ -93,74 +101,117 @@ ControlCenterPanel::ControlCenterPanel(const ControlCenterServices& services) {
     selectTab(TabId::DetailWifi, /*animated=*/true);
     PanelManager::instance().refresh();
   };
-  auto wifiSignIn = std::make_unique<control_center::WifiSignInDetailPage>(services.network, backToWifi);
-  wifiSignIn->setOnBack(backToWifi);
-  control_center::WifiSignInDetailPage* signInPage = wifiSignIn.get();
-  m_tabs[tabIndex(TabId::DetailWifiSignIn)] = std::move(wifiSignIn);
-  auto wifiScan = std::make_unique<control_center::WifiScanDetailPage>(
-      services.network, backToWifi,
-      [this, signInPage](const AccessPointInfo& ap, const network_sign_in::EnterpriseSignIn::Prefill& prefill) {
-        signInPage->open(ap, prefill);
-        selectTab(TabId::DetailWifiSignIn, /*animated=*/true);
-        PanelManager::instance().refresh();
-      });
-  wifiScan->setOnBack(backToWifi);
-  m_tabs[tabIndex(TabId::DetailWifiScan)] = std::move(wifiScan);
-  addDetail(TabId::DetailWifi,
-            std::make_unique<control_center::WifiDetailPage>(
-                services.network, services.hotspot, openFromWifi(TabId::DetailWifiNetwork),
-                openFromWifi(TabId::DetailWifiShare), openFromWifi(TabId::DetailHotspot),
-                openFromWifi(TabId::DetailWifiOther), [this, signInPage](const AccessPointInfo& ap) {
-                  signInPage->open(ap);
-                  selectTab(TabId::DetailWifiSignIn, /*animated=*/true);
-                  PanelManager::instance().refresh();
-                },
-                openFromWifi(TabId::DetailWifiScan)));
-  auto wifiOther = std::make_unique<control_center::WifiOtherDetailPage>(services.network, backToWifi);
-  wifiOther->setOnBack(backToWifi);
-  m_tabs[tabIndex(TabId::DetailWifiOther)] = std::move(wifiOther);
-  auto wifiNetwork = std::make_unique<control_center::WifiNetworkDetailPage>(
-      services.network, services.clipboard, services.showToast, backToWifi, [this] {
-        selectTab(TabId::DetailWifiShare, /*animated=*/true);
-        PanelManager::instance().refresh();
-      });
-  wifiNetwork->setOnBack(backToWifi);
-  m_tabs[tabIndex(TabId::DetailWifiNetwork)] = std::move(wifiNetwork);
-  auto wifiShare =
-      std::make_unique<control_center::WifiSharePage>(services.network, services.clipboard, services.showToast);
-  wifiShare->setOnBack([this] {
-    selectTab(m_shareBack, /*animated=*/true);
-    PanelManager::instance().refresh();
-  });
-  m_tabs[tabIndex(TabId::DetailWifiShare)] = std::move(wifiShare);
-  auto hotspot = std::make_unique<control_center::HotspotDetailPage>(services.hotspot, services.network,
-                                                                      services.clipboard, services.showToast);
-  hotspot->setOnBack([this] {
-    selectTab(m_hotspotBack, /*animated=*/true);
-    PanelManager::instance().refresh();
-  });
-  m_tabs[tabIndex(TabId::DetailHotspot)] = std::move(hotspot);
-  addDetail(TabId::DetailBluetooth, std::make_unique<control_center::BluetoothDetailPage>(services.bluetooth, services.bluetoothAgent));
-  addDetail(TabId::DetailSound, std::make_unique<control_center::SoundDetailPage>(services.audio, services.easyEffects));
-  addDetail(TabId::DetailPower,
-            std::make_unique<control_center::PowerDetailPage>(services.powerProfiles, services.upower));
-  addDetail(TabId::DetailSearch, std::make_unique<control_center::SearchDetailPage>(services.network, [this](std::string_view key) {
-    selectTab(tabFromContext(key), /*animated=*/true);
-    PanelManager::instance().refresh();
-  }));
-  addDetail(TabId::DetailFocus, std::make_unique<control_center::FocusDetailPage>(services.notifications));
-  addDetail(TabId::DetailPhone, std::make_unique<control_center::PhoneDetailPage>(services.link, services.notifications));
-  addDetail(TabId::DetailDisplay,
-            std::make_unique<control_center::DisplayDetailPage>(services.brightness, services.shortcutServices()));
-  addDetail(TabId::DetailSystem, std::make_unique<control_center::SystemDetailPage>(services.sysmon, services.ipc));
-  addDetail(TabId::DetailScreenTime, std::make_unique<control_center::ScreenTimeDetailPage>(services.screenTime));
-  addDetail(TabId::DetailMedia, std::make_unique<control_center::MediaDetailPage>(services.mpris, services.httpClient, services.platform));
-  addDetail(TabId::DetailNightLight,
-            std::make_unique<control_center::NightLightDetailPage>(services.config, services.shortcutServices()));
-  addDetail(TabId::DetailVpn, std::make_unique<control_center::VpnDetailPage>(services.network, services.config));
-  addDetail(TabId::DetailCaffeine, std::make_unique<control_center::CaffeineDetailPage>(services.idleInhibitor));
-  m_tabContainers.fill(nullptr);
-  m_tabHeaderActions.fill(nullptr);
+  switch (tab) {
+  case TabId::Quick:
+    return std::make_unique<QuickPage>(services, [this](std::string_view tabKey) {
+      selectTab(tabFromContext(tabKey), /*animated=*/true);
+      PanelManager::instance().refresh();
+    });
+  case TabId::Weather:
+    return std::make_unique<WeatherPage>(services.weather, services.config);
+  case TabId::Session:
+    return std::make_unique<PowerMenuPage>(services);
+  case TabId::Calendar:
+    return std::make_unique<CalendarPage>(services.config, services.calendar, services.weather, services.platform);
+  case TabId::DetailWifi:
+    return detail(std::make_unique<control_center::WifiDetailPage>(
+        services.network, services.hotspot, openFromWifi(TabId::DetailWifiNetwork),
+        openFromWifi(TabId::DetailWifiShare), openFromWifi(TabId::DetailHotspot),
+        openFromWifi(TabId::DetailWifiOther), [this](const AccessPointInfo& ap) {
+          static_cast<control_center::WifiSignInDetailPage&>(pageFor(TabId::DetailWifiSignIn)).open(ap);
+          selectTab(TabId::DetailWifiSignIn, /*animated=*/true);
+          PanelManager::instance().refresh();
+        },
+        openFromWifi(TabId::DetailWifiScan)));
+  case TabId::DetailWifiNetwork: {
+    auto page = std::make_unique<control_center::WifiNetworkDetailPage>(
+        services.network, services.clipboard, services.showToast, backToWifi, [this] {
+          selectTab(TabId::DetailWifiShare, /*animated=*/true);
+          PanelManager::instance().refresh();
+        });
+    page->setOnBack(backToWifi);
+    return page;
+  }
+  case TabId::DetailWifiOther: {
+    auto page = std::make_unique<control_center::WifiOtherDetailPage>(services.network, backToWifi);
+    page->setOnBack(backToWifi);
+    return page;
+  }
+  case TabId::DetailWifiSignIn: {
+    auto page = std::make_unique<control_center::WifiSignInDetailPage>(services.network, backToWifi);
+    page->setOnBack(backToWifi);
+    return page;
+  }
+  case TabId::DetailWifiScan: {
+    auto page = std::make_unique<control_center::WifiScanDetailPage>(
+        services.network, backToWifi,
+        [this](const AccessPointInfo& ap, const network_sign_in::EnterpriseSignIn::Prefill& prefill) {
+          static_cast<control_center::WifiSignInDetailPage&>(pageFor(TabId::DetailWifiSignIn)).open(ap, prefill);
+          selectTab(TabId::DetailWifiSignIn, /*animated=*/true);
+          PanelManager::instance().refresh();
+        });
+    page->setOnBack(backToWifi);
+    return page;
+  }
+  case TabId::DetailWifiShare: {
+    auto page =
+        std::make_unique<control_center::WifiSharePage>(services.network, services.clipboard, services.showToast);
+    page->setOnBack([this] {
+      selectTab(m_shareBack, /*animated=*/true);
+      PanelManager::instance().refresh();
+    });
+    return page;
+  }
+  case TabId::DetailHotspot: {
+    auto page = std::make_unique<control_center::HotspotDetailPage>(
+        services.hotspot, services.network, services.clipboard, services.showToast);
+    page->setOnBack([this] {
+      selectTab(m_hotspotBack, /*animated=*/true);
+      PanelManager::instance().refresh();
+    });
+    return page;
+  }
+  case TabId::DetailBluetooth:
+    return detail(std::make_unique<control_center::BluetoothDetailPage>(services.bluetooth, services.bluetoothAgent));
+  case TabId::DetailSound:
+    return detail(std::make_unique<control_center::SoundDetailPage>(services.audio, services.easyEffects));
+  case TabId::DetailPower:
+    return detail(std::make_unique<control_center::PowerDetailPage>(services.powerProfiles, services.upower));
+  case TabId::DetailSearch:
+    return detail(
+        std::make_unique<control_center::SearchDetailPage>(services.network, [this](std::string_view key) {
+          selectTab(tabFromContext(key), /*animated=*/true);
+          PanelManager::instance().refresh();
+        })
+    );
+  case TabId::DetailFocus:
+    return detail(std::make_unique<control_center::FocusDetailPage>(services.notifications));
+  case TabId::DetailPhone:
+    return detail(std::make_unique<control_center::PhoneDetailPage>(services.link, services.notifications));
+  case TabId::DetailDisplay:
+    return detail(
+        std::make_unique<control_center::DisplayDetailPage>(services.brightness, services.shortcutServices())
+    );
+  case TabId::DetailSystem:
+    return detail(std::make_unique<control_center::SystemDetailPage>(services.sysmon, services.ipc));
+  case TabId::DetailScreenTime:
+    return detail(std::make_unique<control_center::ScreenTimeDetailPage>(services.screenTime));
+  case TabId::DetailMedia:
+    return detail(std::make_unique<control_center::MediaDetailPage>(
+        services.mpris, services.httpClient, services.platform
+    ));
+  case TabId::DetailNightLight:
+    return detail(
+        std::make_unique<control_center::NightLightDetailPage>(services.config, services.shortcutServices())
+    );
+  case TabId::DetailVpn:
+    return detail(std::make_unique<control_center::VpnDetailPage>(services.network, services.config));
+  case TabId::DetailCaffeine:
+    return detail(std::make_unique<control_center::CaffeineDetailPage>(services.idleInhibitor));
+  case TabId::Count:
+    break;
+  }
+  std::unreachable();
 }
 
 float ControlCenterPanel::preferredWidth() const {
@@ -217,8 +268,10 @@ void ControlCenterPanel::create() {
   const float scale = contentScale();
 
   for (auto& tab : m_tabs) {
-    tab->setContentScale(scale);
-    tab->setPanelCardOpacity(panelCardOpacity());
+    if (tab != nullptr) {
+      tab->setContentScale(scale);
+      tab->setPanelCardOpacity(panelCardOpacity());
+    }
   }
 
   auto rootLayout = ui::row({
@@ -329,11 +382,12 @@ void ControlCenterPanel::buildPage(TabId tab) {
   if (m_tabContainers[idx] != nullptr || m_tabBodies == nullptr) {
     return;
   }
-  if (auto actions = m_tabs[idx]->createHeaderActions(); actions != nullptr) {
+  SheetPage& page = pageFor(tab);
+  if (auto actions = page.createHeaderActions(); actions != nullptr) {
     actions->setVisible(false);
     m_tabHeaderActions[idx] = static_cast<Flex*>(m_contentHeaderActions->addChild(std::move(actions)));
   }
-  auto container = m_tabs[idx]->create();
+  auto container = page.create();
   container->setFlexGrow(1.0F);
   container->setParticipatesInLayout(false);
   container->setVisible(false);
@@ -423,7 +477,7 @@ void ControlCenterPanel::doLayout(Renderer& renderer, float width, float height)
 }
 
 void ControlCenterPanel::doUpdate(Renderer& renderer) {
-  if (!isTabFeatureAvailable(m_activeTab)) {
+  if (!isTabFeatureAvailable(m_activeTab, m_config)) {
     selectTab(TabId::Quick);
   }
   const std::size_t activeIdx = tabIndex(m_activeTab);
@@ -730,17 +784,18 @@ void ControlCenterPanel::onClose() {
   clearReleasedRoot();
 }
 
-bool ControlCenterPanel::isTabFeatureAvailable(TabId tab) const {
-  return tab != TabId::Weather || m_config == nullptr || weatherSettings(m_config->config()).enabled;
+bool ControlCenterPanel::isTabFeatureAvailable(TabId tab, const ConfigService* config) {
+  return tab != TabId::Weather || config == nullptr || weatherSettings(config->config()).enabled;
 }
 
-std::vector<ControlCenterPanel::LauncherTabEntry> ControlCenterPanel::visibleTabsForLauncher() const {
+std::vector<ControlCenterPanel::LauncherTabEntry>
+ControlCenterPanel::visibleTabsForLauncher(const ConfigService* config) {
   std::vector<LauncherTabEntry> out;
   out.reserve(kTabCount - 1);
   for (const auto& meta : kTabs) {
     if (meta.id == TabId::Quick || meta.id == TabId::DetailSearch || meta.id == TabId::DetailWifiNetwork
         || meta.id == TabId::DetailWifiOther || meta.id == TabId::DetailWifiSignIn || meta.id == TabId::DetailWifiScan
-        || meta.id == TabId::DetailWifiShare || !isTabFeatureAvailable(meta.id)) {
+        || meta.id == TabId::DetailWifiShare || !isTabFeatureAvailable(meta.id, config)) {
       continue;
     }
     out.push_back({.key = meta.key, .titleKey = meta.titleKey, .glyph = meta.glyph});
@@ -751,7 +806,7 @@ std::vector<ControlCenterPanel::LauncherTabEntry> ControlCenterPanel::visibleTab
 void ControlCenterPanel::updateTabChrome(TabId tab) {
   for (const auto& meta : kTabs) {
     const std::size_t idx = tabIndex(meta.id);
-    const bool tabEnabled = isTabFeatureAvailable(meta.id);
+    const bool tabEnabled = isTabFeatureAvailable(meta.id, m_config);
     if (m_tabContainers[idx] != nullptr) {
       m_tabs[idx]->setActive(tabEnabled && meta.id == tab);
     }
@@ -765,7 +820,7 @@ void ControlCenterPanel::updateTabChrome(TabId tab) {
 void ControlCenterPanel::updateHeader(TabId tab) {
   for (const auto& meta : kTabs) {
     const std::size_t idx = tabIndex(meta.id);
-    const bool tabEnabled = isTabFeatureAvailable(meta.id);
+    const bool tabEnabled = isTabFeatureAvailable(meta.id, m_config);
     if (meta.id == tab && m_contentTitle != nullptr) {
       const std::string dynamicTitle = m_tabs[idx] != nullptr ? m_tabs[idx]->headerTitle() : std::string{};
       m_contentTitle->setText(!dynamicTitle.empty() ? dynamicTitle : i18n::tr(meta.titleKey));
@@ -820,7 +875,7 @@ ControlCenterPanel::TabId ControlCenterPanel::backTarget(TabId tab) const noexce
 void ControlCenterPanel::applyTabContainerVisibility(TabId activeTab) {
   for (const auto& meta : kTabs) {
     const std::size_t idx = tabIndex(meta.id);
-    const bool tabEnabled = isTabFeatureAvailable(meta.id);
+    const bool tabEnabled = isTabFeatureAvailable(meta.id, m_config);
     if (m_tabContainers[idx] != nullptr) {
       m_tabContainers[idx]->setVisible(tabEnabled && meta.id == activeTab);
     }
@@ -887,7 +942,7 @@ void ControlCenterPanel::resetTabContainerTransforms() {
 int ControlCenterPanel::visibleTabOrdinal(TabId tab) const {
   int ordinal = 0;
   for (const auto& meta : kTabs) {
-    if (!isTabFeatureAvailable(meta.id)) {
+    if (!isTabFeatureAvailable(meta.id, m_config)) {
       continue;
     }
     if (meta.id == tab) {
@@ -943,7 +998,7 @@ void ControlCenterPanel::finishTabTransition() {
 }
 
 void ControlCenterPanel::selectTab(TabId tab, bool animated, bool preserveDetailBack) {
-  if (!isTabFeatureAvailable(tab)) {
+  if (!isTabFeatureAvailable(tab, m_config)) {
     tab = TabId::Quick;
   }
   buildPage(tab);
