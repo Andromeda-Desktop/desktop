@@ -444,7 +444,10 @@ namespace notes {
   void Library::writeCopy(std::filesystem::path file, std::filesystem::path from, std::string text, Reply<void> reply) {
     queue([this, file = std::move(file), from = std::move(from), text = std::move(text), reply = std::move(reply)] {
       std::expected<void, Failure> result;
-      if (!andromeda::writeFileReplacing(file, desk::notes::rebaseTargets(text, m_folder / from, file.parent_path()))) {
+      // The note is dropped once this is written, so the copy may be the only text left.
+      if (!andromeda::writeFileReplacing(
+              file, desk::notes::rebaseTargets(text, m_folder / from, file.parent_path()), 0666, 0777, true
+          )) {
         result = std::unexpected(Failure::Io);
       }
       answer<void>(reply, std::move(result));
