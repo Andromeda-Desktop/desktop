@@ -5,6 +5,7 @@
 #include "alerts/background_activity_monitor.h"
 #include "alerts/battery_warning_monitor.h"
 #include "app/app_poll_sources.h"
+#include "app/app_settings.h"
 #include "app/bluetooth_pairing_notice.h"
 #include "app/compositor_notices.h"
 #include "app/greeter_sync.h"
@@ -15,6 +16,7 @@
 #include "app/modules/pipewire_module.h"
 #include "app/modules/power_modules.h"
 #include "app/modules/ui_modules.h"
+#include "app/plugin_api.h"
 #include "app/service_host.h"
 #include "app/session_lock.h"
 #include "app/stats_feature.h"
@@ -221,7 +223,6 @@ class NmHotspot;
 class LinkService;
 class LockClient;
 class QuickShareService;
-class SettingsPortal;
 class AppMenuRegistrar;
 enum class BluetoothStateChangeOrigin : std::uint8_t;
 enum class NetworkChangeOrigin : std::uint8_t;
@@ -350,8 +351,6 @@ private:
   void onPeopleStarted(PeopleService& service);
   void onClipboardSynced(bool history);
   void syncStorageKeyProvider();
-  // Plugins read the calendar through noctalia.calendarEvents().
-  void mirrorCalendar(const CalendarSnapshot& snapshot);
   // Tells the person at the screen that another's timer or alarm ends; false when this user is at it.
   bool rangForOthers(bool alarm);
   void refreshWallpaperAccent(bool forSettingsRow = false);
@@ -460,7 +459,18 @@ private:
   std::string m_wallpaperAccent;
   std::shared_ptr<int> m_wallpaperAccentAlive = std::make_shared<int>(0);
   scripting::ScriptApiContext m_scriptApi;
-  std::function<void()> m_syncScriptApiOutputs;
+  PluginApi m_pluginApi{{
+      .scripts = m_scriptApi,
+      .config = m_configService,
+      .theme = m_themeService,
+      .wayland = m_wayland,
+      .platform = m_compositorPlatform,
+      .wallpaper = m_wallpaper,
+      .desktopWidgets = m_desktopWidgetsController,
+      .panels = m_panelManager,
+      .idleWatches = m_pluginIdleWatches,
+      .layers = m_pluginLayerHost,
+  }};
   scripting::PluginManager m_pluginManager{m_configService};
   TimeService m_timeService;
   LockKeysService m_lockKeysService;
@@ -562,7 +572,7 @@ private:
       &clipboardService()
   };
   std::unique_ptr<UDisksService> m_udisksService;
-  std::unique_ptr<SettingsPortal> m_settingsPortal;
+  AppSettings m_appSettings{m_configService, m_themeService};
   std::unique_ptr<AppMenuRegistrar> m_appMenuRegistrar;
   std::unique_ptr<InhibitPortal> m_inhibitPortal;
   std::unique_ptr<BackgroundPortal> m_backgroundPortal;

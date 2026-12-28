@@ -69,7 +69,6 @@
 #include "dbus/portal/background_portal.h"
 #include "dbus/portal/inhibit_portal.h"
 #include "dbus/notification/notification_portal.h"
-#include "dbus/portal/settings_portal.h"
 #include "dbus/appmenu/app_menu_registrar.h"
 #include "dbus/power/power_profiles_service.h"
 #include "dbus/sensor/ambient_light_service.h"
@@ -258,7 +257,7 @@ Application::Application()
       )),
       m_calendarModule(m_services.addWaiting<CalendarModule>(
           m_configService, m_httpClient, m_secretStore, m_storageKeyProvider, m_dirWatcher, m_notificationManager,
-          CalendarModule::Hooks{.snapshot = [this](const CalendarSnapshot& snapshot) { mirrorCalendar(snapshot); }}
+          CalendarModule::Hooks{.snapshot = [this](const CalendarSnapshot& snapshot) { m_pluginApi.setCalendar(snapshot); }}
       )),
       m_alarmsModule(m_services.addWaiting<AlarmsModule>(
           m_configService, m_notificationManager,
@@ -658,9 +657,7 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
   runStartupPhase("initPluginServices", [this] {
     // Outputs are enumerated by now (wallpaper created its surfaces in initUi); refresh
     // the script-visible output snapshot before any service/panel reads noctalia.outputs().
-    if (m_syncScriptApiOutputs) {
-      m_syncScriptApiOutputs();
-    }
+    m_pluginApi.syncOutputs();
     m_pluginServiceHost.start(m_configService.config().features.get<settings::PluginSettings>().byPlugin);
     // Reconcile services when plugin settings change (start new, stop removed, re-seed changed).
     m_configService.addReloadCallback(

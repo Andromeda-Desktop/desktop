@@ -67,7 +67,6 @@
 #include "dbus/polkit/polkit_poll_source.h"
 #include "dbus/polkit/polkit_session_support.h"
 #include "dbus/portal/inhibit_portal.h"
-#include "dbus/portal/settings_portal.h"
 #include "dbus/power/power_profiles_service.h"
 #include "dbus/session_bus.h"
 #include "dbus/session_bus_poll_source.h"
@@ -2297,17 +2296,7 @@ void Application::initWidgetControllersAndCallbacks() {
     MainLoop::setDeveloperDiagnostics(appearance.developerDiagnostics);
     applyLiveMotion(appearance);
     m_themeService.setLiveAppearance(appearance.accent, appearance.increaseContrast);
-    if (m_settingsPortal != nullptr) {
-      const Color accent = m_themeService.toolkitColors().accent;
-      m_settingsPortal->setAccent(accent.r, accent.g, accent.b);
-      m_settingsPortal->setHighContrast(appearance.increaseContrast);
-      m_settingsPortal->setReducedMotion(appearance.reduceMotion);
-      m_settingsPortal->setAnimationSpeed(appearance.animationEnabled ? appearance.animationSpeed : 0.0);
-      m_settingsPortal->setGlass(appearance.glass, appearance.blurEnabled);
-      m_settingsPortal->setButtonsLeft(appearance.titleBarButtonsLeft);
-      m_settingsPortal->setButtonStyle(appearance.titleBarStyle);
-      m_settingsPortal->publish();
-    }
+    m_appSettings.onAppearanceChanged(appearance);
     syncToolkitTheme();
     // Bar and dock re-apply their material fills on this signal; the other glass surfaces re-read them on reload.
     paletteChanged().emit();

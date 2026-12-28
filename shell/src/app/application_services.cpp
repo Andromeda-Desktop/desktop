@@ -76,7 +76,6 @@
 #include "dbus/portal/background_portal.h"
 #include "dbus/portal/global_shortcuts_portal.h"
 #include "dbus/portal/inhibit_portal.h"
-#include "dbus/portal/settings_portal.h"
 #include "dbus/power/power_profiles_service.h"
 #include "dbus/session_bus.h"
 #include "dbus/session_bus_poll_source.h"
@@ -158,7 +157,6 @@
 #include "util/file_utils.h"
 #include "util/string_utils.h"
 #include "wallpaper/wallpaper_choices.h"
-#include "wallpaper/wallpaper_paths.h"
 #include "wallpaper/wallpaper_settings.h"
 
 #include <mutex>
@@ -718,32 +716,6 @@ void Application::startWaiting(const ServiceModule& module) {
   }
 }
 
-// Converted once per sync on the main thread, then read race-free from plugin states.
-void Application::mirrorCalendar(const CalendarSnapshot& snapshot) {
-  if (!snapshot.valid) {
-    m_scriptApi.setCalendarEvents(nullptr);
-    return;
-  }
-  std::vector<scripting::ScriptCalendarEvent> events;
-  events.reserve(snapshot.events.size());
-  for (const CalendarEvent& event : snapshot.events) {
-    events.push_back(
-        scripting::ScriptCalendarEvent{
-            .id = event.id,
-            .title = event.title,
-            .calendarName = event.calendarName,
-            .colorHex = event.colorHex,
-            .location = event.location,
-            .url = event.url,
-            .startMs = std::chrono::duration<double, std::milli>(event.start.time_since_epoch()).count(),
-            .endMs = std::chrono::duration<double, std::milli>(event.end.time_since_epoch()).count(),
-            .allDay = event.allDay,
-        }
-    );
-  }
-  m_scriptApi.setCalendarEvents(std::make_shared<const std::vector<scripting::ScriptCalendarEvent>>(std::move(events)));
-}
-
 bool Application::rangForOthers(bool alarm) {
   if (!m_sessionModule->away() || people() == nullptr) {
     return false;
@@ -871,7 +843,6 @@ void Application::initStyleThemeAndWayland() {
   applyPasswordMaskStyle();
   applyInputConfig();
   m_httpClient.setOfflineMode(m_configService.config().shell.offlineMode);
-  m_scriptApi.setConfigSnapshot(m_configService.configTable());
   m_configService.addReloadCallback(
       [](const ConfigChangeSet& change) {
         return change.changed([](const Config& config) {
@@ -892,10 +863,7 @@ void Application::initStyleThemeAndWayland() {
       },
       [this] { m_httpClient.setOfflineMode(m_configService.config().shell.offlineMode); }, "offline-mode"
   );
-  // Plugin scripts read the whole table.
-  m_configService.addReloadCallback(
-      kEverySetting, [this] { m_scriptApi.setConfigSnapshot(m_configService.configTable()); }, "script-config"
-  );
+  m_pluginApi.start();
   // i18n has no dependencies on other services and must be ready before any
   // UI construction reads a translated string.
   i18n::Service::instance().init(m_configService.config().shell.lang);
@@ -914,111 +882,14 @@ void Application::initStyleThemeAndWayland() {
   );
 
   // Apply theme before any UI constructs palette-dependent scene nodes.
-  auto syncScriptApiWallpaperDirectory = [this] {
-    // Wallpapers are a shell surface, so they follow Noctalia's own mode.
-    const ThemeMode mode = m_themeService.isLightMode() ? ThemeMode::Light : ThemeMode::Dark;
-    m_scriptApi.setWallpaperDirectory(
-        wallpaper::resolveGlobalWallpaperDirectory(wallpaperSettings(m_configService.config()), mode)
-    );
-  };
-
-  auto syncScriptApiShellTimeFormats = [this] {
-    m_scriptApi.setTimeFormat(m_configService.config().shell.timeFormat);
-    m_scriptApi.setDateFormat(m_configService.config().shell.dateFormat);
-  };
-
-  // Publish the connected outputs to plugin scripts (noctalia.outputs()), refreshed on every
-  // output change so the worker-thread binding reads a race-free copy.
-  m_syncScriptApiOutputs = [this] {
-    std::vector<scripting::ScriptOutputInfo> infos;
-    std::unordered_map<std::string, std::string> wallpaperPaths;
-    wl_output* const focused = m_compositorPlatform.preferredInteractiveOutput();
-    for (const auto& out : m_wayland.outputs()) {
-      if (!out.done || out.connectorName.empty()) {
-        continue;
-      }
-      infos.push_back({
-          .name = out.connectorName,
-          .description = out.description,
-          .width = out.effectiveLogicalWidth(),
-          .height = out.effectiveLogicalHeight(),
-          .x = out.logicalX,
-          .y = out.logicalY,
-          .scale = out.scale,
-          .focused = out.output == focused,
-      });
-      wallpaperPaths.insert_or_assign(
-          out.connectorName, wallpaperChoices(m_configService).getWallpaperPath(out.connectorName)
-      );
-    }
-    m_scriptApi.setOutputs(std::move(infos));
-    m_scriptApi.setWallpaperPaths(std::move(wallpaperPaths));
-  };
-  m_syncScriptApiOutputs();
-
-  // Let a plugin (e.g. mpvpaper) take over an output's wallpaper surface.
-  m_scriptApi.setWallpaperEnabledHook([this](std::uint64_t ownerId, const std::string& connector, bool enabled) {
-    m_wallpaper.setOutputExternallyManaged(ownerId, connector, !enabled);
-  });
-
-  // Let a plugin apply a wallpaper image (e.g. wallhaven)
-  m_scriptApi.setWallpaperHook([this](const std::string& connector, const std::string& path) {
-    const std::optional<std::string> target = connector.empty() ? std::nullopt : std::optional<std::string>{connector};
-    if (!m_wallpaper.applyWallpaperImage(target, path)) {
-      kLog.warn("plugin setWallpaper failed for \"{}\"", path);
-    }
-  });
-
-  m_scriptApi.setWallpaperMaskHook([this](
-                                       std::uint64_t ownerId, const std::string& outputName, const std::string& path,
-                                       const std::string& wallpaperPath
-                                   ) {
-    if (path.empty()) {
-      m_desktopWidgetsController.setWallpaperMask(ownerId, outputName, std::nullopt);
-      return;
-    }
-    m_desktopWidgetsController.setWallpaperMask(
-        ownerId, outputName, OutputWallpaperMask{.ownerId = ownerId, .path = path, .wallpaperPath = wallpaperPath}
-    );
-  });
-  m_scriptApi.setReleaseWallpaperHook([this](std::uint64_t ownerId) {
-    m_desktopWidgetsController.clearWallpaperMasks(ownerId);
-    m_wallpaper.releaseExternallyManagedOutputs(ownerId);
-  });
-
-  // Let a plugin toggle one of its own panels.
-  m_scriptApi.setTogglePanelHook([this](const std::string& panelId) { m_panelManager.togglePanel(panelId); });
-
-  m_scriptApi.setIdleWatchHook([this](
-                                   std::uint64_t hostId, int watchId, std::uint32_t timeoutMs, bool ignoreInhibitors,
-                                   scripting::ScriptApiContext::IdleWatchDelivery delivery
-                               ) {
-    m_pluginIdleWatches.watch(hostId, watchId, timeoutMs, ignoreInhibitors, std::move(delivery));
-  });
-  m_scriptApi.setIdleUnwatchHook([this](std::uint64_t hostId, int watchId) {
-    m_pluginIdleWatches.unwatch(hostId, watchId);
-  });
-  m_scriptApi.setReleaseIdleWatchesHook([this](std::uint64_t hostId) { m_pluginIdleWatches.release(hostId); });
-  m_scriptApi.setLayerCommandHook([this](
-                                      scripting::PluginLayerCommand command, const std::string& entryId,
-                                      const scripting::PluginLayerConfigPatch& patch
-                                  ) { m_pluginLayerHost.command(command, entryId, patch); });
-
-  m_scriptApi.setOpenPluginSettingsHook([this](const std::string& pluginId) {
-    if (!m_panelManager.openPluginSettings(pluginId)) {
-      kLog.warn("plugin openSettings ignored: \"{}\" has no settings", pluginId);
-    }
-  });
-
+  m_pluginApi.connect();
   m_themeService.setResolvedCallback([this, lastResolvedThemeMode = std::optional<std::string>{},
-                                      lastGeneratedPalette = std::optional<noctalia::theme::GeneratedPalette>{},
-                                      syncScriptApiWallpaperDirectory](
+                                      lastGeneratedPalette = std::optional<noctalia::theme::GeneratedPalette>{}](
                                          const noctalia::theme::GeneratedPalette& generated, std::string_view mode
                                      ) mutable {
     const std::string resolvedMode(mode);
     const std::string configuredMode(enumToKey(kThemeModes, m_themeService.configuredMode()));
-    m_scriptApi.setDarkMode(!m_themeService.isLightMode());
-    syncScriptApiWallpaperDirectory();
+    m_pluginApi.onThemeResolved();
     const std::optional<std::string> previousMode = lastResolvedThemeMode;
     lastResolvedThemeMode = resolvedMode;
     const bool colorsChanged = !lastGeneratedPalette.has_value() || *lastGeneratedPalette != generated;
@@ -1057,13 +928,7 @@ void Application::initStyleThemeAndWayland() {
     if (themeSettings(m_configService.config()).toolkitThemes) {
       syncGSettingsColorScheme(m_bus.get(), resolvedMode);
     }
-    if (m_settingsPortal != nullptr) {
-      m_settingsPortal->setDark(resolvedMode != "light");
-      m_settingsPortal->setPureBlack(themeSettings(m_configService.config()).pureBlackDark);
-      const Color accent = m_themeService.toolkitColors().accent;
-      m_settingsPortal->setAccent(accent.r, accent.g, accent.b);
-      m_settingsPortal->publish();
-    }
+    m_appSettings.onThemeResolved(resolvedMode != "light");
     // Until the hooks module starts there is no hook to run.
     if (colorsChanged && m_hooksModule != nullptr) {
       m_hooksModule->service().fire(HookKind::ColorsChanged);
@@ -1081,11 +946,7 @@ void Application::initStyleThemeAndWayland() {
     }
   });
   if (m_bus != nullptr) {
-    try {
-      m_settingsPortal = std::make_unique<SettingsPortal>(*m_bus);
-    } catch (const sdbus::Error& e) {
-      kLog.warn("settings portal disabled: {}", e.what());
-    }
+    m_appSettings.open(*m_bus);
     try {
       m_appMenuRegistrar = std::make_unique<AppMenuRegistrar>(*m_bus);
     } catch (const sdbus::Error& e) {
@@ -1098,37 +959,7 @@ void Application::initStyleThemeAndWayland() {
     }
   }
   m_themeService.apply();
-  if (m_settingsPortal != nullptr) {
-    m_settingsPortal->setDark(!m_themeService.isLightMode());
-    m_settingsPortal->setPureBlack(themeSettings(m_configService.config()).pureBlackDark);
-    const Color accent = m_themeService.toolkitColors().accent;
-    m_settingsPortal->setAccent(accent.r, accent.g, accent.b);
-    const auto publishAppSettings = [this] {
-      const auto& config = m_configService.config();
-      const AccessibilityConfig& accessibility = accessibilitySettings(config);
-      m_settingsPortal->setScales(accessibility.uiScale, accessibility.textScale, config.shell.cornerRadiusScale);
-      m_settingsPortal->setLanguage(config.shell.lang);
-      m_settingsPortal->setClock(formatIs24Hour(config.shell.timeFormat));
-      m_settingsPortal->setNoteReminders(notesSettings(config).reminders);
-      const PictureTextConfig& pictureText = pictureTextSettings(config);
-      m_settingsPortal->setPictureText(pictureText.keepLineBreaks, pictureText.selectInViewer);
-      m_settingsPortal->publish();
-    };
-    publishAppSettings();
-    m_configService.addReloadCallback(
-        [](const ConfigChangeSet& change) {
-          return change.changed([](const Config& config) {
-            return std::tie(
-                accessibilitySettings(config).uiScale, accessibilitySettings(config).textScale,
-                config.shell.cornerRadiusScale, config.shell.lang, config.shell.timeFormat,
-                notesSettings(config).reminders, pictureTextSettings(config).keepLineBreaks,
-                pictureTextSettings(config).selectInViewer
-            );
-          });
-        },
-        publishAppSettings, "app-settings"
-    );
-  }
+  m_appSettings.start();
   syncToolkitTheme();
   m_configService.addReloadCallback(
       [](const ConfigChangeSet& change) {
@@ -1138,8 +969,6 @@ void Application::initStyleThemeAndWayland() {
       },
       [this] { syncToolkitTheme(); }, "toolkit-themes"
   );
-  syncScriptApiWallpaperDirectory();
-  syncScriptApiShellTimeFormats();
   m_configService.addReloadCallback(
       [](const ConfigChangeSet& change) {
         return change.changed<ThemeConfig>()
@@ -1150,26 +979,12 @@ void Application::initStyleThemeAndWayland() {
       },
       [this] { m_themeService.onConfigReload(); }, "theme"
   );
-  m_configService.addReloadCallback(
-      // The directory follows the light or dark mode too.
-      [](const ConfigChangeSet& change) {
-        return change.changed<WallpaperConfig>() || change.changed<ThemeConfig>() || change.changed<LocationConfig>();
-      },
-      syncScriptApiWallpaperDirectory, "wallpaper-directory"
-  );
+  m_pluginApi.followTheme();
   m_configService.addReloadCallback(
       [](const ConfigChangeSet& change) {
         return change.changed<WallpaperConfig>() || change.changed<ThemeConfig>() || change.changed<LocationConfig>();
       },
       [this] { refreshWallpaperBus(); }, "wallpaper-bus"
-  );
-  m_configService.addReloadCallback(
-      [](const ConfigChangeSet& change) {
-        return change.changed([](const Config& config) {
-          return std::tie(config.shell.timeFormat, config.shell.dateFormat);
-        });
-      },
-      syncScriptApiShellTimeFormats, "shell-time-formats"
   );
   m_configService.addReloadCallback(
       [](const ConfigChangeSet& change) {
@@ -1299,9 +1114,7 @@ void Application::initWaylandCallbacks() {
 
   m_wayland.setOutputChangeCallback([this] {
     m_focusModule->applyTriggers();
-    if (m_syncScriptApiOutputs) {
-      m_syncScriptApiOutputs();
-    }
+    m_pluginApi.syncOutputs();
     if (BrightnessService* service = brightness(); service != nullptr) {
       service->onOutputsChanged();
     }
@@ -1509,9 +1322,7 @@ void Application::initAuxServicesAndHooks() {
   wallpaperChoices(m_configService).setWallpaperChangeCallback([this] {
     refreshWallpaperAccent();
     const auto wallpaperChanges = m_wallpaper.onStateChange();
-    if (m_syncScriptApiOutputs) {
-      m_syncScriptApiOutputs();
-    }
+    m_pluginApi.syncOutputs();
     m_lockScreen.onWallpaperChanged();
     m_wallpaperDepthModule->sync();
     refreshWallpaperBus();
