@@ -1718,8 +1718,14 @@ andromeda_test_base_lib = shared_library('andromeda-test-base',
   override_options: ['b_lundef=false'],
   build_by_default: false,
 )
+# The protocol tables are hidden symbols of the library above.
+_test_protocols_lib = static_library('test_protocols',
+  sources: _protocol_sources + _protocol_headers,
+  dependencies: _noctalia_dependencies,
+  build_by_default: false,
+)
 shell_base_test_dep = declare_dependency(
-  link_with: andromeda_test_base_lib,
+  link_with: [andromeda_test_base_lib, _test_protocols_lib],
   dependencies: noctalia_core_dep.partial_dependency(compile_args: true, includes: true, sources: true),
 )
 
