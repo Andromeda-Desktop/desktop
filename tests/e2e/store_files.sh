@@ -102,6 +102,10 @@ with_noctalia '
   keys Tab Return
   wait_for "the answer did not go along" called "InstallFile remote.deb b1 remove old-helper"
   shot password-light
+  # The next install waits for this one.
+  touch "$STUB/password"
+  installed() { [[ -f $STUB/applications/remote-help.desktop ]]; }
+  wait_for "the package did not go in after the password" installed
   kill "$app"; wait "$app" 2> /dev/null || true
 
   "$NOCTALIA" msg theme-mode-set dark > /dev/null
