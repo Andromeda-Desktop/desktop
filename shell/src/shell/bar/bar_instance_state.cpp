@@ -686,6 +686,7 @@ bool Bar::syncIslandShapes(BarInstance& instance, bool material) const {
     auto shape = std::make_unique<DskShapeClient>(*instance.dsk);
     shape->setOnInk([inst = &instance](glass::Ink ink, bool animate) {
       inst->glassInk.take(ink);
+      kLog.debug("bar ink {} {}", ink == glass::Ink::Black ? "black" : "white", animate ? "glides" : "at once");
       if (inst->roleGlass && inst->sceneRoot != nullptr) {
         inst->glassInk.show(*inst->sceneRoot, glass::Role::Bar, animate);
         inst->surface->requestRedraw();

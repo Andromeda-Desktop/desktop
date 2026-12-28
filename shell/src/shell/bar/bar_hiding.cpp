@@ -1,4 +1,5 @@
 #include "compositors/compositor_platform.h"
+#include "core/log.h"
 #include "shell/bar/bar.h"
 #include "shell/bar/bar_instance.h"
 #include "shell/bar/bar_internal.h"
@@ -14,6 +15,8 @@ using namespace bar_detail;
 
 namespace {
 
+  constexpr Logger kLog("bar");
+
   // How far past its ends an island still answers the pointer.
   constexpr float kLaneReach = 12.0F;
 
@@ -21,6 +24,14 @@ namespace {
 
   std::size_t pieceCount(const BarInstance& instance) {
     return barHidesByIsland(instance.barConfig) ? instance.pieces.size() : 1;
+  }
+
+  void logMove(const BarInstance& instance, std::size_t i) {
+    const auto& piece = instance.pieces[i];
+    kLog.debug(
+        "bar island {} {} covered={} pointer={} peeking={}", i, piece.wanted ? "comes" : "leaves", piece.covered,
+        instance.pointerInside, instance.peeking
+    );
   }
 
   bool laneContains(const BarInstance& instance, std::size_t lane, float x, float y) {
@@ -139,6 +150,7 @@ void Bar::updateHiding(BarInstance& instance) {
     const bool wanted = pieceWanted(instance, 0);
     if (wanted != instance.pieces[0].wanted) {
       instance.pieces[0].wanted = wanted;
+      logMove(instance, 0);
       wanted ? revealAutoHideBar(instance) : startHideFadeOut(instance);
     }
     return;
@@ -151,6 +163,7 @@ void Bar::updateHiding(BarInstance& instance) {
       continue;
     }
     piece.wanted = wanted;
+    logMove(instance, i);
     changed = true;
     autoLayerMotionStarted(instance);
     piece.anim = instance.animations.driveReveal(
