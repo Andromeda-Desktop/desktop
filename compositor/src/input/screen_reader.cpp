@@ -5,6 +5,7 @@
 #include "core/process.h"
 #include "input/event_time.h"
 #include "input/keyboard.h"
+#include "input/keyboards.h"
 #include "protocols/bus_names.h"
 #include "server/desktop_settings_manager.h"
 #include "server/server.h"
@@ -377,7 +378,7 @@ namespace andromeda {
       self->stopRepeat();
       return 0;
     }
-    self->emit(*keyboard, self->m_repeatCode, self->m_server.keyboardModifiers(true), false);
+    self->emit(*keyboard, self->m_repeatCode, self->m_server.keyboards().modifiers(true), false);
     wl_event_source_timer_update(self->m_repeatTimer, std::max(1, 1000 / keyboard->wlr()->repeat_info.rate));
     return 0;
   }

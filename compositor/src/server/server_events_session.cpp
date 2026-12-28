@@ -12,6 +12,7 @@
 #include "input/keybinds.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
+#include "input/keyboards.h"
 #include "input/large_text_reader.h"
 #include "input/magnifier.h"
 #include "input/seat.h"
@@ -327,7 +328,7 @@ namespace andromeda {
       m_cursor->clearConstraint();
       clearNormalFocus();
       // After the focus is gone: per-window layouts remember the window's own.
-      usePasswordLayout();
+      m_keyboards->usePasswordLayout();
       updateIdleInhibit();
       scheduleSuspensionSync();
     } else {
@@ -405,9 +406,7 @@ namespace andromeda {
     scheduleSuspensionSync();
     m_layers.setLockBlankEnabled(false);
     // Before the focus returns, so the window gets its layout with it.
-    if (!m_layoutBeforeLock.empty()) {
-      setKeyboardLayout(std::exchange(m_layoutBeforeLock, {}));
-    }
+    m_keyboards->restoreLayoutAfterLock();
     // The cursor need not sit on the output that had focus, so restore the
     // remembered one. refocus() then keeps that output's active workspace, which
     // is what makes unlocking on an empty workspace stay there.

@@ -6,12 +6,21 @@
 
 namespace andromeda {
 
+  namespace qos {
+    class Controller;
+  }
+
+  class AssistKeyboard;
   class Cursor;
+  class EisInput;
   class FocusGrabManager;
   class FocusManager;
   class GlobalShortcutService;
   class InputCapture;
+  class InputMethodRelay;
   class Keybinds;
+  class Keyboards;
+  class LargeTextReader;
   class Overview;
   class QuitConfirm;
   class Seat;
@@ -22,11 +31,16 @@ namespace andromeda {
   // The parts that input, overview, lock and Xwayland reach each other through. Each refers to the pointer Server owns,
   // so it is null before the part exists and once teardown dropped it. Ask here for every call.
   struct PolicyParts {
+    const std::unique_ptr<AssistKeyboard>& assistKeyboard;
     const std::unique_ptr<Cursor>& cursor;
+    const std::unique_ptr<EisInput>& eisInput;
     const std::unique_ptr<FocusGrabManager>& focusGrabs;
     const std::unique_ptr<GlobalShortcutService>& globalShortcuts;
     const std::unique_ptr<InputCapture>& inputCapture;
+    const std::unique_ptr<InputMethodRelay>& inputMethodRelay;
+    const std::unique_ptr<LargeTextReader>& largeText;
     const std::unique_ptr<Overview>& overview;
+    const std::unique_ptr<qos::Controller>& qos;
     const std::unique_ptr<QuitConfirm>& quitConfirm;
     const std::unique_ptr<Seat>& seat;
     const std::unique_ptr<SessionLock>& sessionLock;
@@ -41,6 +55,7 @@ namespace andromeda {
     PolicyParts parts;
     FocusManager& focus;
     Keybinds& keybinds;
+    Keyboards& keyboards;
     ServerRequests& requests;
   };
 

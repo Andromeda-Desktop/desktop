@@ -8,7 +8,6 @@
 #include "core/session_state.h"
 #include "input/keyboard_layout.h"
 #include "input/lid_state.h"
-#include "input/surface_layouts.h"
 #include "model/activity_port.h"
 #include "model/model_context.h"
 #include "model/model_events.h"
@@ -178,6 +177,7 @@ namespace andromeda {
   enum class WheelDirection;
   struct Keybind;
   class Keybinds;
+  class Keyboards;
 
   class AssistKeyboard;
   class AssistPointer;
@@ -214,7 +214,6 @@ namespace andromeda {
   class SyncobjUnmapRelease;
   class HintRect;
   class Keyboard;
-  class KeyboardLeds;
   class KeyboardLift;
   class LayerSurface;
   class Output;
@@ -309,7 +308,6 @@ namespace andromeda {
     void setMagnifierPort(MagnifierPort& port) { m_ports.magnifier = &port; }
     [[nodiscard]] AssistPointer& assistPointer();
     [[nodiscard]] bool physicalInputDevice(const wlr_input_device* device) const;
-    [[nodiscard]] bool keyboardKeyConsumed(wlr_keyboard* keyboard, uint32_t keycode) const;
     [[nodiscard]] wlr_backend* backend() const { return m_backend; }
     [[nodiscard]] ContentType surfaceContentType(wlr_surface* surface) const override;
     // The security-context metadata for a restricted client, or null for a
@@ -443,6 +441,7 @@ namespace andromeda {
     [[nodiscard]] Gestures* gestures() const { return m_gestures.get(); }
     [[nodiscard]] bool nested() const { return m_nested; }
     [[nodiscard]] Keybinds& keybinds() const { return *m_keybinds; }
+    [[nodiscard]] Keyboards& keyboards() const { return *m_keyboards; }
     [[nodiscard]] GlobalShortcutService* globalShortcuts() const { return m_globalShortcutService.get(); }
     // False while another session owns the seat (VT switch).
     [[nodiscard]] bool sessionActive() const;
@@ -508,40 +507,10 @@ namespace andromeda {
     [[nodiscard]] bool outputCaptureListening(const wlr_output* output) const override;
     // A capture waits to take the output's next buffer itself, past the renderer that would read its capture copy.
     [[nodiscard]] bool outputExportPending(const wlr_output* output) const override;
-    // Lock the next group on one physical keyboard, then synchronize matching
-    // named layouts across the remaining keyboards.
-    bool cycleKeyboardLayout();
-    // Switch to a named layout through a compatible physical keyboard; false when none has it.
-    bool setKeyboardLayout(std::string_view layout);
-    // Leaves a layout that types no Latin letters, such as Nepali, for one that does while the session is locked: a
-    // password typed in the wrong script fails with no hint why. The layout can still be changed on the lock screen.
-    void usePasswordLayout();
-    // A physical keyboard changed groups through real input. It becomes the
-    // canonical source for IPC state and compatible keyboard synchronization.
-    void keyboardLayoutChanged(Keyboard* origin);
 
-    // The one way keyboard focus reaches a surface. Toplevels, layer-shell
-    // surfaces and the lock screen all route through here so that
-    // input.keyboard.track_layout sees every focus change. The short form respects
-    // an active keyboard grab.
-    void notifyKeyboardEnter(wlr_surface* surface);
-    void notifyKeyboardEnter(wlr_surface* surface, KeyboardGrab grab) override;
-    void notifyKeyboardClearFocus() override;
-    // Drop every keyboard's consumed-press bookkeeping, for transitions that
-    // eat the matching releases.
-    void forgetConsumedKeycodes();
-
-    struct KeyboardLayoutState {
-      std::vector<std::string> names;
-      uint32_t currentIndex = 0;
-      xkb_keymap* keymap = nullptr; // the keyboard's own; not referenced
-    };
-    // The canonical physical keyboard's layout vocabulary and effective group.
-    // Nullopt when no configured physical keyboard exists.
-    [[nodiscard]] std::optional<KeyboardLayoutState> keyboardLayoutState() const;
     // systemd-localed's keymap, for keyboards whose config sets no XKB names. Empty when unused or unavailable.
     [[nodiscard]] const XkbNames& systemKeymap() const { return m_systemKeymap; }
-    void notifyKeyboardLayoutIpc();
+    void keyboardLayoutChanged() override;
     void notifyOverviewChanged();
     // Coalesced windows-event notification: at most one idle callback per frame
     // regardless of how many window-list-relevant changes happened. A change that crash restore ignores (a title) passes
@@ -569,7 +538,6 @@ namespace andromeda {
     // Combined state across independent keyboard devices. Media and brightness
     // keys commonly come from a device separate from held modifiers. An input
     // method's mirrored keyboard is not independent and is excluded.
-    [[nodiscard]] uint32_t keyboardModifiers(bool includeCaptured = false) const override;
     // Reconcile existing client inhibitors after a window's rule or the user's override changes.
     void refreshKeyboardShortcutsInhibitors() override;
     // Forks a program the session runs for itself into its own scope under app.slice, where app launches get theirs;
@@ -650,12 +618,6 @@ namespace andromeda {
     void removeOutput(Output* output) override;
     // Sends closed to every layer surface on `output`, for an output leaving the desktop for good or to mirror.
     void closeLayerSurfaces(wlr_output* output) override;
-    void rememberKeyboardInputSource(Keyboard& keyboard);
-    // The keyboard synthetic keys run through; null when the seat has none.
-    [[nodiscard]] Keyboard* syntheticKeyboard() const;
-    void refreshKeyboardLeds();
-    [[nodiscard]] bool syncingKeyboardLocks() const;
-    void removeKeyboard(Keyboard* keyboard);
     void removeView(View* view) override;
     void removeLayerSurface(LayerSurface* layerSurface, wlr_output* output) override;
     void removeSessionLock(SessionLock* lock) override;
@@ -826,7 +788,6 @@ namespace andromeda {
       wl_listener destroy{};
     };
     static void destroyPendingVirtualKeyboard(PendingVirtualKeyboard* pending);
-    void syncKeyboardLayout(Keyboard* source);
     void addPointer(wlr_input_device* device);
     void addTouch(wlr_input_device* device);
     struct TabletDevice {
@@ -892,7 +853,7 @@ namespace andromeda {
     // The output holding keyboard focus, or nullptr when focus is not on any
     // output (no surface, or an unmapped workspace).
     [[nodiscard]] Output* focusedOutput() const;
-    void updateSeatCapabilities();
+    void updateSeatCapabilities() override;
     void beginSessionLock(wlr_session_lock_v1* lock);
     void recreateRenderer();
     // GPU submits run off the main thread; ANDROMEDA_RENDER_THREAD=0 keeps them on it.
@@ -1025,6 +986,7 @@ namespace andromeda {
     const bool m_nested;
     std::unique_ptr<FocusManager> m_focus;
     std::unique_ptr<Keybinds> m_keybinds;
+    std::unique_ptr<Keyboards> m_keyboards;
     wl_protocol_logger* m_protocolLogger = nullptr;
     wlr_backend* m_backend = nullptr;
     wl_listener m_sessionActive{};
@@ -1083,8 +1045,6 @@ namespace andromeda {
     // unlocking restores focus there instead of wherever the cursor rests.
     // Empty when no window was focused or that output is gone.
     std::string m_lockFocusOutput;
-    // The layout the lock left for one that types Latin letters; unlocking goes back to it. Empty when it stayed.
-    std::string m_layoutBeforeLock;
     std::unique_ptr<GlobalShortcutService> m_globalShortcutService;
 
     std::unique_ptr<GreeterChild> m_greeterChild; // greeter mode only
@@ -1330,16 +1290,12 @@ namespace andromeda {
     wl_listener m_layerKeyboardFocusChange{};
     wl_listener m_dataControlFocusChange{};
 
-    std::unique_ptr<KeyboardLeds> m_keyboardLeds;
-    SurfaceLayoutMemory m_surfaceLayouts;
     XkbNames m_systemKeymap;
     // localed D-Bus reads; created at the first input config reload.
     std::unique_ptr<MainLoopWorker> m_keymapWorker;
     // Delivers async file write results (protocol/async_file_writer) to the loop.
     std::unique_ptr<MainLoopWorker> m_fileWriteDone;
     std::unique_ptr<SystemKeymapQuery> m_keymapQuery;
-    Keyboard* m_keyboardLayoutSource = nullptr;
-    Keyboard* m_keyboardInputSource = nullptr;
     LidStateCoordinator m_lidState;
     std::vector<std::unique_ptr<VirtualPointerDevice>> m_virtualPointers;
     // Output-management choices are session state. Preserve them across
@@ -1357,7 +1313,6 @@ namespace andromeda {
     std::vector<std::unique_ptr<TabletPadDevice>> m_tabletPads;
     std::vector<std::unique_ptr<TouchDevice>> m_touchDevices;
     std::vector<std::unique_ptr<PointerDevice>> m_pointers;
-    std::vector<std::unique_ptr<Keyboard>> m_keyboards;
     std::unique_ptr<AssistKeyboard> m_assistKeyboard; // destroyed by clearKeyboards()
     std::unique_ptr<AssistPointer> m_assistPointer;   // destroyed by clearKeyboards()
     std::unique_ptr<HoverClicker> m_hoverClicker;     // destroyed by clearKeyboards()

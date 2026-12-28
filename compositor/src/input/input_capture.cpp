@@ -5,6 +5,7 @@
 #include "input/eis.h"
 #include "input/hover_clicker.h"
 #include "input/input_capture_geometry.h"
+#include "input/keyboards.h"
 #include "input/magnifier.h"
 #include "output/output.h"
 #include "server/server.h"
@@ -188,7 +189,7 @@ namespace andromeda {
         eis_device_start_emulating(keyboard.handle, activation);
         for (size_t index = 0; index < keyboard.source->num_keycodes; ++index) {
           const uint32_t code = keyboard.source->keycodes[index];
-          if (!owner.server.keyboardKeyConsumed(keyboard.source, code) && keyboard.keys.insert(code).second) {
+          if (!owner.server.keyboards().keyConsumed(keyboard.source, code) && keyboard.keys.insert(code).second) {
             eis_device_keyboard_key(keyboard.handle, code, true);
           }
         }

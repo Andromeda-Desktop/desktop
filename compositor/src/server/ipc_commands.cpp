@@ -8,6 +8,7 @@
 #include "input/cursor.h"
 #include "input/input_capture.h"
 #include "input/keybinds.h"
+#include "input/keyboards.h"
 #include "layer/layer_shell_permissions.h"
 #include "layer/layer_surface.h"
 #include "lock/session_lock.h"
@@ -1594,7 +1595,7 @@ namespace andromeda {
   }
 
   nlohmann::json IpcCommands::keyboardLayouts(Server& server, std::string_view /*arg*/) {
-    const auto state = server.keyboardLayoutState();
+    const auto state = server.keyboards().layoutState();
     if (!state.has_value()) {
       return nlohmann::json{{"err", "no keyboard"}};
     }

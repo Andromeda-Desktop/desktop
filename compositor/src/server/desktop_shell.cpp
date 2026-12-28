@@ -7,6 +7,7 @@
 #include "input/keybinds.h"
 #include "input/keyboard.h"
 #include "input/keyboard_lift.h"
+#include "input/keyboards.h"
 #include "input/large_text_reader.h"
 #include "input/magnifier.h"
 #include "input/text_input.h"
@@ -576,7 +577,7 @@ namespace andromeda {
       }
       return;
     }
-    Keyboard* keyboard = self->m_server.syntheticKeyboard();
+    Keyboard* keyboard = self->m_server.keyboards().synthetic();
     if (keyboard == nullptr) {
       kLog.debug("key dropped: no keyboard");
       return;
@@ -600,7 +601,7 @@ namespace andromeda {
   }
 
   void DesktopShell::releaseKeys() {
-    Keyboard* keyboard = m_server.syntheticKeyboard();
+    Keyboard* keyboard = m_server.keyboards().synthetic();
     for (const auto& [keysym, keycode] : m_pressedKeys) {
       if (keyboard != nullptr) {
         keyboard->injectKeycode(keycode, WL_KEYBOARD_KEY_STATE_RELEASED);
@@ -628,7 +629,7 @@ namespace andromeda {
     if (m_server.inputMethodRelay()->commitText(text)) {
       return;
     }
-    Keyboard* keyboard = m_server.syntheticKeyboard();
+    Keyboard* keyboard = m_server.keyboards().synthetic();
     if (keyboard == nullptr) {
       kLog.debug("insert_text dropped: no text input and no keyboard");
       return;

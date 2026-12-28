@@ -31,25 +31,6 @@
 
 namespace andromeda {
 
-  uint32_t Server::keyboardModifiers(bool includeCaptured) const {
-    if (!includeCaptured && m_inputCapture != nullptr && (m_inputCapture->capabilities() & 1U) != 0) {
-      return 0;
-    }
-    uint32_t modifiers = 0;
-    for (const auto& keyboard : m_keyboards) {
-      if (keyboard == nullptr
-          || keyboard->wlr() == nullptr
-          || (m_inputMethodRelay != nullptr && m_inputMethodRelay->ownsKeyboard(keyboard->wlr()))) {
-        continue;
-      }
-      // Input-method-owned virtual keyboards mirror events that already ran
-      // through shortcut matching. Their last mask can also outlive the grab,
-      // so folding it back in can turn a later plain key into a stale chord.
-      modifiers |= wlr_keyboard_get_modifiers(keyboard->wlr());
-    }
-    return modifiers;
-  }
-
   Workspace* Server::utilityShortcutTarget(View& view) const {
     // Re-run before commit: during a shell round trip we may lock, start a grab, move a window,
     // unplug an output or replace the bindings. Never activate an inactive workspace as a fallback.

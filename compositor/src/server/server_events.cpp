@@ -17,6 +17,7 @@
 #include "input/keybinds.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
+#include "input/keyboards.h"
 #include "input/large_text_reader.h"
 #include "input/magnifier.h"
 #include "input/screen_reader.h"
@@ -314,24 +315,7 @@ namespace andromeda {
     // A reload reads the XKB files again.
     xkb_keymap_unref(m_compiledKeymap);
     m_compiledKeymap = nullptr;
-    m_surfaceLayouts.clear();
-    m_seat->applyKeymap();
-    for (const auto& keyboard : m_keyboards) {
-      keyboard->applyConfig();
-      if (m_inputCapture != nullptr && !keyboard->virtualDevice()) {
-        m_inputCapture->updateKeymap(keyboard->wlr());
-      }
-      // A rebuilt keymap can gain locks absent from its predecessor. Reapply
-      // shared state after the per-device restoration has finished.
-      refreshKeyboardLeds();
-    }
-    if (m_eisInput != nullptr) {
-      m_eisInput->applyConfig();
-    }
-    if (m_keyboardLayoutSource != nullptr) {
-      syncKeyboardLayout(m_keyboardLayoutSource);
-      notifyKeyboardLayoutIpc();
-    }
+    m_keyboards->applyConfig();
   }
 
   void Server::applyAssistConfig() {

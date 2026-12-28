@@ -6,14 +6,11 @@
 #include <string>
 #include <string_view>
 
-struct wlr_surface;
-
 namespace andromeda {
 
   class SessionLock;
   class View;
   struct Keybind;
-  enum class KeyboardGrab : uint8_t;
 
   // What input, overview, lock and Xwayland ask that only Server can do, because it orders many other parts. Server
   // implements it; the calls are direct.
@@ -30,9 +27,10 @@ namespace andromeda {
     virtual void removeSessionLock(SessionLock* lock) = 0;
     virtual void readyForSleepIfLocked() = 0;
 
-    // Sends the keyboard to `surface`, with the layout it had, or takes it from every surface.
-    virtual void notifyKeyboardEnter(wlr_surface* surface, KeyboardGrab grab) = 0;
-    virtual void notifyKeyboardClearFocus() = 0;
+    // The layout in use, or the list of layouts, changed: the IPC clients hear of it.
+    virtual void keyboardLayoutChanged() = 0;
+    // An input device came or went.
+    virtual void updateSeatCapabilities() = 0;
 
     // The confirmation panel went away, with or without an answer.
     virtual void confirmationHidden(bool globalShortcuts) = 0;
@@ -44,9 +42,6 @@ namespace andromeda {
     virtual bool runActionHandler(const Keybind& bind, std::string* error) = 0;
     virtual void submapChanged() = 0;
 
-    // Combined state across independent keyboard devices. Media and brightness keys commonly come from a device
-    // separate from held modifiers. An input method's mirrored keyboard is not independent and is excluded.
-    [[nodiscard]] virtual uint32_t keyboardModifiers(bool includeCaptured = false) const = 0;
     // The session is ending: a log-out, restart or power-off was asked for.
     [[nodiscard]] virtual bool exitingSession() const = 0;
 

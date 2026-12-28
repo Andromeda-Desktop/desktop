@@ -4,6 +4,7 @@
 #include "core/session_state.h"
 #include "input/cursor.h"
 #include "input/input_settings.h"
+#include "input/keyboards.h"
 #include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "layout/layout.h"
@@ -60,7 +61,7 @@ namespace andromeda {
   } // namespace
 
   void FocusManager::enterKeyboard(wlr_surface* surface, KeyboardGrab grab) {
-    m_context.requests.notifyKeyboardEnter(surface, grab);
+    m_context.keyboards.enter(surface, grab);
   }
 
   void FocusManager::focusView(View* view, FocusReason reason) {
@@ -515,7 +516,7 @@ namespace andromeda {
     if (seat->drag == nullptr && wlr_seat_keyboard_has_grab(seat)) {
       wlr_seat_keyboard_end_grab(seat);
     }
-    m_context.requests.notifyKeyboardClearFocus();
+    m_context.keyboards.clearFocus();
     m_context.model.ports.outputPolicy->refreshOutputPolicies();
   }
 

@@ -6,6 +6,7 @@
 #include "input/input_capture.h"
 #include "input/keybinds.h"
 #include "input/keyboard.h"
+#include "input/keyboards.h"
 #include "input/seat.h"
 #include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
@@ -193,12 +194,10 @@ namespace andromeda {
         createKeyboard();
       }
       if (const auto found = std::ranges::find_if(
-              m_server.m_keyboards,
-              [&action](const auto& keyboard) {
-                return reinterpret_cast<uintptr_t>(keyboard.get()) == action.source;
-              }
+              m_server.keyboards().all(),
+              [&action](const auto& keyboard) { return reinterpret_cast<uintptr_t>(keyboard.get()) == action.source; }
           );
-          found != m_server.m_keyboards.end()) {
+          found != m_server.keyboards().all().end()) {
         keyboardFor(m_keyboard.get())->adoptKeymap(**found);
       }
       sendKey(action.code, true);
@@ -225,7 +224,7 @@ namespace andromeda {
       // Armed as a press by hand arms it; the release that follows completes the tap.
       if (Keyboard* keyboard = keyboardFor(m_keyboard.get()); keyboard != nullptr) {
         m_server.keybinds().armModifierTap(
-            keyboard, action.code, keysyms(action.code), m_server.keyboardModifiers(true)
+            keyboard, action.code, keysyms(action.code), m_server.keyboards().modifiers(true)
         );
       }
       break;
@@ -246,7 +245,7 @@ namespace andromeda {
   }
 
   Keyboard* AssistKeyboard::keyboardFor(const wlr_keyboard* keyboard) const {
-    for (const auto& entry : m_server.m_keyboards) {
+    for (const auto& entry : m_server.keyboards().all()) {
       if (entry->wlr() == keyboard) {
         return entry.get();
       }
@@ -255,7 +254,7 @@ namespace andromeda {
   }
 
   bool AssistKeyboard::hasPhysicalKeyboard() const {
-    return std::ranges::any_of(m_server.m_keyboards, [](const auto& keyboard) {
+    return std::ranges::any_of(m_server.keyboards().all(), [](const auto& keyboard) {
       return !keyboard->virtualDevice() && !owns(keyboard->wlr());
     });
   }
@@ -300,7 +299,7 @@ namespace andromeda {
         || (capture != nullptr && capture->active() && (capture->capabilities() & 1U) != 0)) {
       return false;
     }
-    return m_server.keybinds().modifierTapBind(keysyms(code), m_server.keyboardModifiers(true)) != nullptr;
+    return m_server.keybinds().modifierTapBind(keysyms(code), m_server.keyboards().modifiers(true)) != nullptr;
   }
 
   void AssistKeyboard::toggle(const KeyAssistAction& action) {

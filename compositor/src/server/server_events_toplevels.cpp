@@ -1,5 +1,5 @@
-#include "core/cpu_boost.h"
 #include "config/config_watcher.h"
+#include "core/cpu_boost.h"
 #include "core/log.h"
 #include "desktop-unstable-v1-protocol.h"
 #include "input/cursor.h"
@@ -8,6 +8,7 @@
 #include "input/input_capture.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
+#include "input/keyboards.h"
 #include "input/seat.h"
 #include "input/system_keymap.h"
 #include "input/text_input.h"
@@ -18,6 +19,7 @@
 #include "output/identity.h"
 #include "output/mirror.h"
 #include "output/output.h"
+#include "overview/app_icons.h"
 #include "overview/overview.h"
 #include "qos/controller.h"
 #include "scene/effect_registry.h"
@@ -31,11 +33,10 @@
 #include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
 #include "server/focus.h"
-#include "server/session_settings.h"
 #include "server/ipc.h"
-#include "overview/app_icons.h"
 #include "server/server.h"
 #include "server/server_events_internal.h"
+#include "server/session_settings.h"
 #include "util/surface_client.h"
 #include "view/popup.h"
 #include "view/view.h"
@@ -1008,7 +1009,7 @@ namespace andromeda {
       m_displaced.scheduleRestore();
     }
     if (hadKeyboardFocus) {
-      notifyKeyboardClearFocus();
+      m_keyboards->clearFocus();
       if (replacement != nullptr) {
         focusView(replacement, FocusReason::Directional);
       } else {

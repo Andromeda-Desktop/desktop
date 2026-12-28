@@ -2,6 +2,7 @@
 
 #include "input/input_capture.h"
 #include "input/keyboard_lift.h"
+#include "input/keyboards.h"
 #include "input/large_text_reader.h"
 #include "input/magnifier.h"
 #include "input/seat.h"
@@ -252,7 +253,7 @@ namespace andromeda {
     }
 
     m_inputMethod = inputMethod;
-    m_server->refreshKeyboardLeds();
+    m_server->keyboards().refreshLeds();
     m_inputMethodCommit.notify = onInputMethodCommit;
     wl_signal_add(&inputMethod->events.commit, &m_inputMethodCommit);
     m_inputMethodGrabKeyboard.notify = onInputMethodGrabKeyboard;
@@ -314,7 +315,7 @@ namespace andromeda {
       wlr_seat_set_keyboard(seat, grab->keyboard);
       wlr_seat_keyboard_notify_modifiers(seat, &grab->keyboard->modifiers);
     }
-    m_server->refreshKeyboardLeds();
+    m_server->keyboards().refreshLeds();
   }
 
   void InputMethodRelay::handleInputMethodDestroy() {
@@ -325,7 +326,7 @@ namespace andromeda {
     removeListener(m_grabDestroy);
     m_inputMethod = nullptr;
     m_composing = false;
-    m_server->refreshKeyboardLeds();
+    m_server->keyboards().refreshLeds();
     refreshTextInputFocus();
   }
   void InputMethodRelay::handleInputMethodNewPopup(wlr_input_popup_surface_v2* popup) {

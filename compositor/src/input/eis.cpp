@@ -1,12 +1,13 @@
 #include "input/eis.h"
 
-#include "input/input_settings.h"
 #include "core/log.h"
 #include "input/cursor.h"
 #include "input/eis_socket.h"
 #include "input/event_time.h"
+#include "input/input_settings.h"
 #include "input/keyboard.h"
 #include "input/keyboard_layout.h"
+#include "input/keyboards.h"
 #include "input/seat.h"
 #include "output/output.h"
 #include "scene/quit_confirm.h"
@@ -764,7 +765,7 @@ namespace andromeda {
   }
   void EisInput::addPointer(wlr_input_device* device) { m_impl->server.addPointer(device); }
   wlr_keyboard* EisInput::sourceKeyboard() const {
-    Keyboard* source = m_impl->server.m_keyboardLayoutSource;
+    Keyboard* source = m_impl->server.keyboards().layoutSource();
     return source != nullptr ? source->wlr() : nullptr;
   }
 

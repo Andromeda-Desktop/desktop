@@ -3,6 +3,7 @@
 #include "input/cursor.h"
 #include "input/input_settings.h"
 #include "input/keybinds.h"
+#include "input/keyboards.h"
 #include "input/magnifier.h"
 #include "input/seat.h"
 #include "layout/layout.h"
@@ -743,12 +744,12 @@ namespace andromeda {
     }
 
     bool actionKeyboardLayoutNext(Server& server, const Keybind& /*bind*/, std::string* /*error*/) {
-      return server.cycleKeyboardLayout();
+      return server.keyboards().cycleLayout();
     }
 
     bool actionKeyboardLayoutNextOrLauncher(Server& server, const Keybind& /*bind*/, std::string* error) {
       // The lock screen has no launcher: the chord then only switches.
-      if (server.cycleKeyboardLayout() || server.sessionLocked()) {
+      if (server.keyboards().cycleLayout() || server.sessionLocked()) {
         return true;
       }
       DesktopShell* shell = server.desktopShell();
@@ -760,7 +761,7 @@ namespace andromeda {
 
     bool actionKeyboardLayoutSet(Server& server, const Keybind& bind, std::string* error) {
       const auto* arg = payloadIf<KeyboardLayoutArg>(bind);
-      if (arg == nullptr || !server.setKeyboardLayout(arg->name)) {
+      if (arg == nullptr || !server.keyboards().setLayout(arg->name)) {
         return reject(error, "no keyboard has the layout: " + (arg != nullptr ? arg->name : std::string()));
       }
       return true;

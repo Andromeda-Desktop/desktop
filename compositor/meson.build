@@ -1163,6 +1163,7 @@ core_sources = files(
   'src/input/seat.cpp',
   'src/input/toplevel_drag.cpp',
   'src/input/keybinds.cpp',
+  'src/input/keyboards.cpp',
   'src/input/keyboard.cpp',
   'src/input/assist_keyboard.cpp',
   'src/input/assist_pointer.cpp',

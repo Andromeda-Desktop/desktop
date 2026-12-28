@@ -4,6 +4,7 @@
 #include "core/log.h"
 #include "core/render_device.h"
 #include "core/session_state.h"
+#include "input/keyboards.h"
 #include "input/seat.h"
 #include "model/activity_port.h"
 #include "model/output_policy_port.h"
@@ -651,7 +652,7 @@ namespace andromeda {
     if (surface != m_surfaces.end()) {
       (*surface)->focus();
     } else {
-      m_context.requests.notifyKeyboardClearFocus();
+      m_context.keyboards.clearFocus();
       m_context.model.ports.outputPolicy->refreshOutputPolicies();
     }
   }

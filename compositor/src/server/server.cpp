@@ -29,6 +29,7 @@
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
 #include "input/keyboard_lift.h"
+#include "input/keyboards.h"
 #include "input/large_text_reader.h"
 #include "input/magnifier.h"
 #include "input/orientation_watch.h"
@@ -189,7 +190,6 @@ namespace andromeda {
       }
       return {};
     }
-
 
     constexpr Logger kLog("server");
     // Long enough for a resumed GPU and panel to show one frame; an output still silent then is stuck.
@@ -524,7 +524,6 @@ namespace andromeda {
       }
       return command;
     }
-
 
     // A holder takes down only its own page: hiding another holder's page would answer that request as dismissed.
     void hidePage(QuitConfirm* panel, std::initializer_list<QuitConfirm::Kind> kinds) {
@@ -912,11 +911,11 @@ namespace andromeda {
       m_globalShortcutService->suspend();
     }
     if ((capabilities & 1U) != 0) {
-      for (const auto& keyboard : m_keyboards) {
+      for (const auto& keyboard : m_keyboards->all()) {
         keyboard->prepareInputCapture(!active);
       }
       if (active) {
-        notifyKeyboardClearFocus();
+        m_keyboards->clearFocus();
         m_seat->notifyPointerModifiers(true);
       } else if (!sessionLocked()) {
         refocus();
@@ -948,12 +947,6 @@ namespace andromeda {
         && std::ranges::none_of(m_virtualPointers, [device](const auto& pointer) {
              return &pointer->vpointer->pointer.base == device;
            });
-  }
-
-  bool Server::keyboardKeyConsumed(wlr_keyboard* keyboard, uint32_t keycode) const {
-    const auto entry =
-        std::ranges::find_if(m_keyboards, [keyboard](const auto& candidate) { return candidate->wlr() == keyboard; });
-    return entry != m_keyboards.end() && (*entry)->consumedKeycodes().contains(keycode);
   }
 
   void Server::onSessionActive(wl_listener* listener, void* /*data*/) {
@@ -995,7 +988,7 @@ namespace andromeda {
       if (self->m_inputMethodRelay != nullptr) {
         self->m_inputMethodRelay->endDictation();
       }
-      self->forgetConsumedKeycodes();
+      self->keyboards().forgetConsumedKeycodes();
       if (self->m_inputCapture != nullptr) {
         self->m_inputCapture->suspend();
       }
@@ -1085,7 +1078,8 @@ namespace andromeda {
 
   Server::Server()
       : m_nested(nestedSession()), m_focus(std::make_unique<FocusManager>(m_policy)),
-        m_keybinds(std::make_unique<Keybinds>(m_policy, m_nested)), m_animationLoop(std::make_unique<AnimationLoop>()),
+        m_keybinds(std::make_unique<Keybinds>(m_policy, m_nested)), m_keyboards(std::make_unique<Keyboards>(m_policy)),
+        m_animationLoop(std::make_unique<AnimationLoop>()),
         m_model{
             .device = m_device,
             .layers = m_layers,
@@ -1105,11 +1099,16 @@ namespace andromeda {
             .ports = m_ports,
             .parts =
                 {
+                    .assistKeyboard = m_assistKeyboard,
                     .cursor = m_cursor,
+                    .eisInput = m_eisInput,
                     .focusGrabs = m_focusGrabs,
                     .globalShortcuts = m_globalShortcutService,
                     .inputCapture = m_inputCapture,
+                    .inputMethodRelay = m_inputMethodRelay,
+                    .largeText = m_largeText,
                     .overview = m_overview,
+                    .qos = m_qos,
                     .quitConfirm = m_quitConfirm,
                     .seat = m_seat,
                     .sessionLock = m_sessionLock,
@@ -1117,6 +1116,7 @@ namespace andromeda {
                 },
             .focus = *m_focus,
             .keybinds = *m_keybinds,
+            .keyboards = *m_keyboards,
             .requests = *this,
         } {
     m_ports.activity = this;
@@ -1563,10 +1563,7 @@ namespace andromeda {
     wl_signal_add(&m_seat->wlr()->keyboard_state.events.focus_change, &m_dataControlFocusChange);
     m_inputMethodRelay = std::make_unique<InputMethodRelay>(*this);
     m_keyboardLift = std::make_unique<KeyboardLift>(*this);
-    m_keyboardLeds =
-        std::make_unique<KeyboardLeds>(wl_display_get_event_loop(m_device.display()), [this](wlr_keyboard* keyboard) {
-          return m_inputMethodRelay == nullptr || !m_inputMethodRelay->ownsKeyboard(keyboard);
-        });
+    m_keyboards->startLeds();
     m_gestures = std::make_unique<Gestures>(*this);
     m_overview = std::make_unique<Overview>(*this);
     updateSeatCapabilities();
@@ -1684,7 +1681,7 @@ namespace andromeda {
     if (m_sessionActive.link.next != nullptr) {
       wl_list_remove(&m_sessionActive.link);
     }
-    m_keyboardLeds.reset();
+    m_keyboards->stopLeds();
     // Their sources belong to the display's event loop, which is destroyed below.
     m_screenActivity.reset();
     m_keymapWorker.reset();
@@ -1802,7 +1799,7 @@ namespace andromeda {
     m_hoverClicker.reset();
     m_largeText.reset();
     m_screenReader.reset();
-    m_keyboards.clear();
+    m_keyboards->clear();
     // After the listeners above, so its keyboard finishes unheard.
     m_assistKeyboard.reset();
     m_assistPointer.reset();
@@ -2665,7 +2662,7 @@ namespace andromeda {
                                  ) { requestInputCapture(id, name, persistMode, capabilities, kind); });
     m_inputCapture->setAuthorizationCancelled([this](uint64_t id) { cancelInputCapture(id); });
     m_inputCapture->setActiveChanged([this](bool active) { inputCaptureStateChanged(active); });
-    for (const auto& keyboard : m_keyboards) {
+    for (const auto& keyboard : m_keyboards->all()) {
       if (!keyboard->virtualDevice()) {
         m_inputCapture->addKeyboard(keyboard->wlr());
       }

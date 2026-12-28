@@ -10,6 +10,7 @@
 #include "input/input_capture.h"
 #include "input/input_settings.h"
 #include "input/keybinds.h"
+#include "input/keyboards.h"
 #include "input/large_text_reader.h"
 #include "input/magnifier.h"
 #include "input/seat.h"
@@ -1375,7 +1376,7 @@ namespace andromeda {
     // Config mouse binds win over the overview and the built-in Mod+drag / Mod+resize grabs. Presses consumed here
     // swallow their paired release so clients never see an unmatched release.
     if (state == WL_POINTER_BUTTON_STATE_PRESSED && isPassthrough()) {
-      const uint32_t modifiers = m_server->keyboardModifiers();
+      const uint32_t modifiers = m_server->keyboards().modifiers();
       bool mouseBindExecuted = false;
       const std::optional<Keybind> bound = m_server->keybinds().handleMouseBind(button, modifiers, &mouseBindExecuted);
       if (bound.has_value()) {
@@ -1616,7 +1617,7 @@ namespace andromeda {
 
     // Scene hit testing lets covered chrome stay covered by windows and panels. Mod+left and Mod+right on the frame
     // grab the window as they do on its content.
-    const bool modHeld = (m_server->keyboardModifiers() & m_server->keybinds().modKey()) != 0;
+    const bool modHeld = (m_server->keyboards().modifiers() & m_server->keybinds().modKey()) != 0;
     const bool modGrab = modHeld && (button == BTN_LEFT || button == BTN_RIGHT);
     if (m_server->exclusiveKeyboardLayer() == nullptr
         && isPassthrough()
@@ -1835,7 +1836,7 @@ namespace andromeda {
     }
     cancelHotCorner();
 
-    const uint32_t modifiers = m_server->keyboardModifiers();
+    const uint32_t modifiers = m_server->keyboards().modifiers();
     const uint32_t effective = modifiers & ~(WLR_MODIFIER_CAPS | WLR_MODIFIER_MOD2);
 
     // Determine this event's signed wheel direction from delta and orientation.
@@ -3244,7 +3245,7 @@ namespace andromeda {
       return;
     }
 
-    const bool modHeld = (m_server->keyboardModifiers() & m_server->keybinds().modKey()) != 0;
+    const bool modHeld = (m_server->keyboards().modifiers() & m_server->keybinds().modKey()) != 0;
     if (modHeld && under != nullptr && under->mapped()) {
       const uint32_t edges = hoverResizeEdges(under);
       if (edges != 0) {

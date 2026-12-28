@@ -9,6 +9,7 @@
 #include "input/keybinds.h"
 #include "input/keyboard_layout.h"
 #include "input/keyboard_state.h"
+#include "input/keyboards.h"
 #include "input/large_text_reader.h"
 #include "input/mac_edit_chord.h"
 #include "input/screen_reader.h"
@@ -222,7 +223,7 @@ namespace andromeda {
       return;
     }
     m_lastNotifiedLayout = effective;
-    m_server->keyboardLayoutChanged(this);
+    m_server->keyboards().layoutChanged(this);
   }
 
   void Keyboard::withholdKey(uint32_t keycode, bool pressed) {
@@ -256,7 +257,7 @@ namespace andromeda {
         : xkb_state_serialize_layout(m_keyboard->xkb_state, XKB_STATE_LAYOUT_EFFECTIVE);
     // A synthetic keyboard may be the selected layout source or fallback.
     if (!m_virtual && (keymapChanged || previousGroup != currentGroup)) {
-      m_server->notifyKeyboardLayoutIpc();
+      m_server->keyboardLayoutChanged();
     }
   }
 
@@ -323,8 +324,8 @@ namespace andromeda {
     // A client gets the pointer's move before the key that came after it.
     m_server->cursor()->flushMotion();
     if (InputCapture* capture = m_server->inputCapture(); capture != nullptr && (capture->capabilities() & 1U) != 0) {
-      if (!m_syncingLayout && !m_server->syncingKeyboardLocks() && !m_virtual) {
-        m_server->rememberKeyboardInputSource(*this);
+      if (!m_syncingLayout && !m_server->keyboards().syncingLocks() && !m_virtual) {
+        m_server->keyboards().rememberInputSource(*this);
       }
       if (!m_virtual) {
         capture->captureModifiers(m_keyboard);
@@ -332,8 +333,8 @@ namespace andromeda {
       return;
     }
     wlr_seat* seat = m_server->seat()->wlr();
-    if (m_syncingLayout || m_server->syncingKeyboardLocks()) {
-      m_server->refreshKeyboardLeds();
+    if (m_syncingLayout || m_server->keyboards().syncingLocks()) {
+      m_server->keyboards().refreshLeds();
       // A config reload can remap the seat's current keyboard to a differently
       // ordered matching group. Forward that current state, but never select or
       // forward a sibling keyboard merely because it was synchronized.
@@ -352,7 +353,7 @@ namespace andromeda {
     if (!m_virtual && m_server->eisInput() != nullptr) {
       m_server->eisInput()->updateModifiers(m_keyboard->modifiers);
     }
-    m_server->rememberKeyboardInputSource(*this);
+    m_server->keyboards().rememberInputSource(*this);
     cancelRepeat();
     m_server->notifyIdleActivity();
     wlr_input_method_keyboard_grab_v2* grab = activeInputMethodGrab();
@@ -408,7 +409,7 @@ namespace andromeda {
       }
       return;
     }
-    m_server->rememberKeyboardInputSource(*this);
+    m_server->keyboards().rememberInputSource(*this);
     if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
       m_server->notifyInputActivity();
     } else {
@@ -425,7 +426,7 @@ namespace andromeda {
 
     // An XF86 key can arrive from a dedicated hotkey device while its modifiers are held on the main keyboard. Match
     // against the combined seat-wide state so those chords behave like keys on one device.
-    uint32_t modifiers = m_server->keyboardModifiers(true);
+    uint32_t modifiers = m_server->keyboards().modifiers(true);
     if (QuitConfirm* confirm = m_server->quitConfirm();
         confirm != nullptr && confirm->visible() && m_virtual && !confirm->acceptsVirtualKeyboard()) {
       if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
@@ -904,7 +905,7 @@ namespace andromeda {
       if (vtSwitched) {
         // Every release lands on the other VT, so keeping the pressed-key
         // bookkeeping would swallow a later, unrelated release on this one.
-        m_server->forgetConsumedKeycodes();
+        m_server->keyboards().forgetConsumedKeycodes();
       }
     } else if (event->state == WL_KEYBOARD_KEY_STATE_RELEASED) {
       if (m_repeat.has_value() && event->keycode == m_repeat->keycode) {
@@ -976,7 +977,7 @@ namespace andromeda {
     if (ScreenReader* reader = m_server->screenReader()) {
       reader->forget(*this);
     }
-    m_server->removeKeyboard(this);
+    m_server->keyboards().remove(this);
   }
 
   void Keyboard::forgetConsumedKeycodes() {
