@@ -13,6 +13,7 @@ ln -sfn "$root" "$srcdir/desktop"
 # A kept build dir (tools/ubuntu-deb.sh builds incrementally) is reconfigured, so changed flags still apply.
 arch-meson() {
   local reconfigure=()
+  _build_dir "$1" "$2"
   [[ -f $2/build.ninja ]] && reconfigure=(--reconfigure)
   meson setup "${reconfigure[@]}" --prefix=/usr --libdir=lib --libexecdir=lib --sbindir=bin --buildtype=plain \
     --auto-features=enabled -Db_pie=true "$@"
