@@ -35,14 +35,16 @@ with_noctalia '
   "$NOCTALIA" msg settings-open "search:background activity" > /dev/null
   sleep 1.5 # real time: the Settings window maps and paints
   grim "$OUT/settings.png"
-  printf "%s 100000\n" $(( $(nproc) * 25000 )) > "$OC/cpu.max" # CPU limit 25 %
+  # Settings floats over tiled windows: it would take the clicks meant for Activity.
+  "$ANDROMEDA" msg "window-close:$("$ANDROMEDA" windows --json | jq -r ".[] | select(.app_id == \"dev.andromeda.Settings\") | .id")" > /dev/null
+  printf "%s 100000\n" $(( $(getconf _NPROCESSORS_ONLN) * 25000 )) > "$OC/cpu.max" # CPU limit 25 %
   echo max > "$OC/memory.high"
   "$NOCTALIA" msg activity-open opencode.service > /dev/null
   sleep 1.5 # real time: the Activity window maps and paints
   settle_shell # and the workspace has scrolled to it: the click takes its place
   grim "$OUT/activity-limit.png"
   bash "$E2E/activity_click.sh" "10 %" # the Limit picker, a real click
-  poll_for 5 grep -q "^SetUnitProperties opencode.service True CPUQuotaPerSecUSec=$(( $(nproc) * 100000 )) " "$OUT/calls.txt" || true
+  poll_for 5 grep -q "^SetUnitProperties opencode.service True CPUQuotaPerSecUSec=$(( $(getconf _NPROCESSORS_ONLN) * 100000 )) " "$OUT/calls.txt" || true
   bash "$E2E/activity_click.sh" Pause
   poll_for 5 grep -qx "FreezeUnit opencode.service" "$OUT/calls.txt" || true
   echo "findings=$(findings)" > "$OUT/result.txt"
@@ -58,7 +60,7 @@ grep -q "background finding: opencode.service (uses resources" "$OUT/noctalia.lo
 grep -qx "state=saved" "$OUT/result.txt" || { echo "FAIL: notified state not saved" >&2; exit 1; }
 grep -qx "action=ok" "$OUT/result.txt" || { echo "FAIL: no stop action on the warning" >&2; exit 1; }
 grep -qx "StopUnit opencode.service replace" "$OUT/calls.txt" || { echo "FAIL: Stop did not reach systemd" >&2; exit 1; }
-grep -q "^SetUnitProperties opencode.service True CPUQuotaPerSecUSec=$(( $(nproc) * 100000 )) MemoryHigh=18446744073709551615$" "$OUT/calls.txt" \
+grep -q "^SetUnitProperties opencode.service True CPUQuotaPerSecUSec=$(( $(getconf _NPROCESSORS_ONLN) * 100000 )) MemoryHigh=18446744073709551615$" "$OUT/calls.txt" \
   || { echo "FAIL: clicking CPU 10 % did not set CPUQuota: $(grep SetUnit "$OUT/calls.txt" || true)" >&2; exit 1; }
 grep -qx "FreezeUnit opencode.service" "$OUT/calls.txt" || { echo "FAIL: clicking Pause did not freeze opencode" >&2; exit 1; }
 echo "PASS: one warning for opencode, none repeated, Stop reached systemd; the Limit and Pause clicks reached systemd; artifacts: $OUT"
