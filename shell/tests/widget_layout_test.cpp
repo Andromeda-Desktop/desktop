@@ -552,6 +552,25 @@ namespace {
     TEST_CHECK((spotOf(layout, "clock").size == GridSpan{5, 2}));
     TEST_CHECK(spotOf(layout, "clock").place == place);
 
+    // Settings can be tried before they are taken: where the clock would lie, or that it has no room.
+    columns = 6;
+    const auto tried = layout.previewSettings("clock", clock.settings);
+    TEST_CHECK(tried.has_value());
+    TEST_CHECK((tried->size == GridSpan{6, 2}));
+    TEST_CHECK((spotOf(layout, "clock").size == GridSpan{5, 2}));
+    TEST_CHECK(!layout.previewSettings("gone", {}).has_value());
+    WidgetLayout full;
+    full.setFootprint(footprint);
+    full.setScreens({makeScreen("DP-1", 900.0F, 400.0F)});
+    columns = 2;
+    GridWidgetState alone = old;
+    alone.spot = OldPlace{};
+    full.load({gridWidget("beside", "DP-1", WidgetSize::Large, {2, 0, 0})}, kVersion);
+    TEST_CHECK(full.add(std::move(alone), "DP-1", WidgetSize::Small, 0.0F, 0.0F));
+    columns = 3;
+    TEST_CHECK(!full.previewSettings("clock", {{"size", 200.0}}).has_value());
+    columns = 5;
+
     GridWidgetState added;
     added.id = "second";
     added.type = "clock";

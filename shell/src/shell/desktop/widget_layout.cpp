@@ -341,6 +341,29 @@ namespace desktop_widgets {
     return makeDropTarget(*screen, size, item->place);
   }
 
+  std::optional<DropTarget> WidgetLayout::previewSettings(
+      std::string_view id, const std::unordered_map<std::string, WidgetSettingValue>& settings
+  ) const {
+    const GridWidgetState* widget = find(id);
+    const auto shown = m_shown.find(std::string(id));
+    if (m_readOnly || widget == nullptr || shown == m_shown.end()) {
+      return std::nullopt;
+    }
+    const auto screen = std::ranges::find(m_screens, shown->second, &LayoutScreen::key);
+    const auto& spot = std::get<GridSpot>(widget->spot);
+    GridWidgetState probe = *widget;
+    probe.settings = settings;
+    const GridSpan size = spanOn(probe, *screen, spot.size, boxOf(screen->grid, spot.place, spot.size));
+    if (size == spot.size) {
+      return makeDropTarget(*screen, size, spot.place);
+    }
+    std::vector<GridItem> items = shownItems(shown->second);
+    if (!desktop_widgets::resize(screen->grid, items, id, size)) {
+      return std::nullopt;
+    }
+    return makeDropTarget(*screen, size, std::ranges::find(items, id, &GridItem::id)->place);
+  }
+
   bool WidgetLayout::move(std::string_view id, std::string_view screen, float x, float y) {
     const auto drop = previewMove(id, screen, x, y);
     if (!drop) {
