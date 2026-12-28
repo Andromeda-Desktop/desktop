@@ -101,6 +101,8 @@ if start files "$A/files/build/andromeda-files" "$H"; then
 fi
 if start files "$A/files/build/andromeda-files" "$H"; then
   width 520
+  run wtype -s 200 -M ctrl -k l -m ctrl; sleep 0.6; run wtype -s 200 "$H/Documents" -s 200 -k Return; sleep 1; top files-folder-opened-narrow
+  run wtype -s 200 -M alt -k Left -m alt; sleep 1
   run wtype -s 200 -M ctrl -k f -m ctrl; top files-search-opened-narrow
   run wtype -s 200 doc; top files-search-narrow
   width 1200; top files-search-wide
