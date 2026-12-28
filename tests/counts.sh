@@ -195,7 +195,7 @@ header_dependents() {
       for (header in dependents) print dependents[header], header
     }' \
     <(jq -r --arg build "$recorded/" '.[]
-        | select(.type == "static library" or (.installed and (.type | test("executable|shared"))))
+        | select((.type == "static library" and .build_by_default) or (.installed and (.type | test("executable|shared"))))
         | (.filename[0] | ltrimstr($build)) + ".p"' "$build/meson-info/intro-targets.json") \
     <(jq -r '.[].output' "$build/compile_commands.json") \
     <(cd "$build" && ninja -t deps)
