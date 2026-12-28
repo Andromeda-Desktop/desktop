@@ -1374,6 +1374,7 @@ namespace andromeda {
              {{"active", output->lateLatch().engaged()},
               {"margin_us", output->lateLatch().margin() / 1000},
               {"frames", output->lateLatchFrames()},
+              {"early", output->earlyFrames()},
               {"missed", output->lateLatch().missed()}}},
         };
       }

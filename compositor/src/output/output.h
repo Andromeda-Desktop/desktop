@@ -136,6 +136,8 @@ namespace andromeda {
     [[nodiscard]] const LateLatch& lateLatch() const { return m_lateLatch; }
     // Frames held until just before their vblank.
     [[nodiscard]] uint64_t lateLatchFrames() const { return m_lateLatchFrames; }
+    // Client frames committed ahead of their callbacks.
+    [[nodiscard]] uint64_t earlyFrames() const { return m_earlyFrames; }
     [[nodiscard]] bool fullscreenShown() const { return m_fullscreenApp.has_value(); }
     // The game that fills this output's active workspace, or null.
     [[nodiscard]] View* fullscreenGame() const;
@@ -385,16 +387,21 @@ namespace andromeda {
     static void onFrame(Output* self, void* data);
     // Runs handleFrame and reports a stall.
     void runFrame();
-    // Holds this frame event until just before the next vblank, for a scanned-out fullscreen client that fills every
-    // refresh (late_latch.h). False: draw now.
+    // Holds this frame event until just before the next vblank, for a scanned-out fullscreen client that overtakes the
+    // display or has no new frame yet (late_latch.h). False: draw now, with the callbacks held or not.
     bool holdForLateLatch();
+    // Tells the late latch how many frames `surface` has shown it so far.
+    void observeLateLatch(wlr_surface* surface, const View& view, uint64_t nowNs);
+    // The callbacks and the barriers that a frame taken early left for later.
+    void sendHeldCallbacks();
     // Whether a round of frame callbacks may go out now: one per refresh, so a client that draws a frame per callback
     // draws one per refresh, and one for each frame that asks to tear. Counts the round as sent. Always true without a
     // fixed refresh rate.
     bool frameDoneRoundDue(uint64_t nowNs, bool tearing);
     static void onLateLatch(void* data);
-    // Sets the timer to an absolute CLOCK_MONOTONIC instant, 0 to disarm.
-    void armLateLatch(uint64_t untilNs);
+    enum class LateLatchWait { None, Frame, Callbacks };
+    // Sets the timer for `wait` to an absolute CLOCK_MONOTONIC instant. False, and nothing waits, without a timer.
+    bool armLateLatch(LateLatchWait wait, uint64_t untilNs);
     static void onRequestState(Output* self, void* data);
     static void onPresent(Output* self, void* data);
     // An output that turns off shows nothing: its last frame goes.
@@ -643,7 +650,10 @@ namespace andromeda {
     wl_event_source* m_frameRetryTimer = nullptr;
     LateLatch m_lateLatch;
     PreciseTimer m_lateLatchTimer{onLateLatch, this};
+    LateLatchWait m_lateLatchWait = LateLatchWait::None;
+    uint64_t m_heldRoundVblankNs = 0; // the refresh whose callbacks wait
     uint64_t m_lateLatchFrames = 0;
+    uint64_t m_earlyFrames = 0;
     bool m_frameRetryArmed = false;
     wl_event_source* m_tickTimer = nullptr;
     bool m_tickArmed = false;

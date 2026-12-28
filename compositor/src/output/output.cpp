@@ -8,6 +8,7 @@
 #include "core/scanout_keeper.h"
 #include "core/session_state.h"
 #include "core/tracy.h"
+#include "input/event_time.h"
 #include "layer/layer_surface.h"
 #include "model/activity_port.h"
 #include "model/color_port.h"
@@ -2115,6 +2116,7 @@ namespace andromeda {
     }
     forgetFrame();
     m_lateLatchTimer.reset();
+    m_lateLatchWait = LateLatchWait::None;
     if (m_frameRetryTimer != nullptr) {
       wl_event_source_remove(m_frameRetryTimer);
       m_frameRetryTimer = nullptr;
@@ -2396,6 +2398,7 @@ namespace andromeda {
 
   void Output::onFrame(Output* self, void* /*data*/) {
     if (!self->holdForLateLatch()) {
+      self->m_lateLatch.taking();
       self->runFrame();
     }
   }
@@ -2431,13 +2434,15 @@ namespace andromeda {
     const View* view = surface != nullptr ? tearingCandidate() : nullptr;
     if (view == nullptr || View::fromSurface(wlr_surface_get_root_surface(surface)) != view) {
       m_lateLatch.reset();
-      armLateLatch(0);
+      armLateLatch(LateLatchWait::None, 0);
       return false;
     }
-    timespec now{};
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    const uint64_t nowNs = static_cast<uint64_t>(now.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(now.tv_nsec);
-    m_lateLatch.observe(surface, view->clientFrames(surface), nowNs, m_refreshNs);
+    const uint64_t nowNs = monotonicNsec();
+    // The loop was busy past the timer, and this event came first.
+    if (m_lateLatchWait == LateLatchWait::Callbacks && nowNs >= m_lateLatchTimer.at()) {
+      sendHeldCallbacks();
+    }
+    observeLateLatch(surface, *view, nowNs);
     const bool busy = m_frameState != FrameState::Idle || m_model.session.locked() || m_vrrPending || m_gammaDirty
         || m_mirrorSource != nullptr || m_hdrTransition.pending(m_output->enabled, hdrRequested())
         || m_model.animation.activeFor(this) || externalRenderLocks() > 0 || tearingRequested()
@@ -2446,18 +2451,62 @@ namespace andromeda {
     // that frame cannot wait. A change nobody sees here waits: its own commit would take the refresh from the client.
     const wlr_scene_buffer* scanned = wlr_scene_output_direct_scanout_buffer(m_sceneOutput);
     const bool samePlainScanout = m_plainScanout.has_value() && m_plainScanout == plainScanoutOf(scanned);
-    armLateLatch(m_lateLatch.holdUntil(nowNs, busy || !samePlainScanout ? 0 : m_lastPresentNs));
-    return m_lateLatchTimer.at() != 0;
+    const LateLatch::Plan plan = m_lateLatch.plan(nowNs, busy || !samePlainScanout ? 0 : m_lastPresentNs);
+    switch (plan.take) {
+    case LateLatch::Take::Now:
+      armLateLatch(LateLatchWait::None, 0);
+      return false;
+    case LateLatch::Take::Early:
+      if (armLateLatch(LateLatchWait::Callbacks, plan.atNs)) {
+        m_heldRoundVblankNs = latestVblankNs(nowNs, m_lastPresentNs, m_refreshNs);
+        ++m_earlyFrames;
+      }
+      return false;
+    case LateLatch::Take::Hold:
+      return armLateLatch(LateLatchWait::Frame, plan.atNs);
+    }
+    return false;
   }
 
-  void Output::armLateLatch(uint64_t untilNs) {
-    (void)m_lateLatchTimer.set(wl_display_get_event_loop(m_model.device.display()), untilNs);
+  void Output::observeLateLatch(wlr_surface* surface, const View& view, uint64_t nowNs) {
+    m_lateLatch.observe(surface, view.clientFrames(surface), nowNs, m_refreshNs);
+  }
+
+  bool Output::armLateLatch(LateLatchWait wait, uint64_t untilNs) {
+    const bool set = m_lateLatchTimer.set(wl_display_get_event_loop(m_model.device.display()), untilNs);
+    m_lateLatchWait = set ? wait : LateLatchWait::None;
+    return set;
   }
 
   void Output::onLateLatch(void* data) {
     auto* self = static_cast<Output*>(data);
+    if (self->m_lateLatchWait == LateLatchWait::Callbacks) {
+      self->sendHeldCallbacks();
+      return;
+    }
+    self->m_lateLatchWait = LateLatchWait::None;
     ++self->m_lateLatchFrames;
+    wlr_surface* surface = self->scannedOutSurface();
+    const View* view = surface != nullptr ? self->tearingCandidate() : nullptr;
+    if (view != nullptr) {
+      self->observeLateLatch(surface, *view, monotonicNsec());
+    }
+    self->m_lateLatch.taking();
     self->runFrame();
+  }
+
+  void Output::sendHeldCallbacks() {
+    armLateLatch(LateLatchWait::None, 0);
+    if (m_frameDoneRounds.send(m_heldRoundVblankNs, m_refreshNs, false)) {
+      timespec now{};
+      clock_gettime(CLOCK_MONOTONIC, &now);
+      const FrameLimit::SkipHeld skipHeld;
+      wlr_scene_output_send_frame_done(m_sceneOutput, &now);
+      wl_display_flush_clients(m_model.device.display());
+    }
+    if (FifoManager* fifo = m_model.protocols.fifo.get()) {
+      fifo->latched(m_output);
+    }
   }
 
   void Output::backgroundMapped() {
@@ -3553,7 +3602,9 @@ namespace andromeda {
       // callbacks they ask for meanwhile a few milliseconds after these, in the same refresh. A frame that a commit
       // starts in a refresh whose callbacks already went out sends none either: the next refresh's frame event does.
       // A tearing frame is shown when it is ready, so each one has its own round.
-      if (frameDoneRoundDue(nowNs, requestTearing)) {
+      if (m_lateLatchWait == LateLatchWait::Callbacks) {
+        // The late latch sends them.
+      } else if (frameDoneRoundDue(nowNs, requestTearing)) {
         {
           const FrameLimit::SkipHeld skipHeld;
           wlr_scene_output_send_frame_done(m_sceneOutput, &now);
@@ -3881,7 +3932,7 @@ namespace andromeda {
     m_model.ports.events->outputFrameEnded(*this);
 
     // After the commit, so an update a barrier held is latched no earlier than the next frame.
-    if (FifoManager* fifo = m_model.protocols.fifo.get()) {
+    if (FifoManager* fifo = m_model.protocols.fifo.get(); fifo != nullptr && m_lateLatchWait != LateLatchWait::Callbacks) {
       fifo->latched(m_output);
     }
 
@@ -3890,7 +3941,7 @@ namespace andromeda {
     // Once per refresh whatever became of the frame: see comment above. Never gate this on commit success. A second
     // frame in one refresh leaves the callbacks to the next refresh's frame event, which the tick brings when nothing
     // else does. A game with a frame limit gets its callback from the limit's own timer.
-    if (!frame.frameDoneSettled) {
+    if (!frame.frameDoneSettled && m_lateLatchWait != LateLatchWait::Callbacks) {
       if (frameDoneRoundDue(
               static_cast<uint64_t>(now.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(now.tv_nsec), frame.requestTearing
           )) {
