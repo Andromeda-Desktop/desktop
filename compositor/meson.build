@@ -1274,6 +1274,7 @@ core_sources = files(
   'src/workspace/strip_scroll.cpp',
   'src/workspace/tab_presenter.cpp',
   'src/workspace/displaced_windows.cpp',
+  'src/workspace/screen_content.cpp',
   'src/workspace/scratchpad.cpp',
   'src/cli/ipc_client.cpp',
   'src/cli/update.cpp',

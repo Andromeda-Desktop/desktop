@@ -9,7 +9,6 @@
 #include "core/session_state.h"
 #include "core/tracy.h"
 #include "input/event_time.h"
-#include "layer/layer_surface.h"
 #include "model/activity_port.h"
 #include "model/color_port.h"
 #include "model/focus_port.h"
@@ -32,6 +31,7 @@
 #include "output/identity.h"
 #include "output/mirror.h"
 #include "output/mode_selection.h"
+#include "output/output_content.h"
 #include "output/rendered_state_commit.h"
 #include "output/screen_freeze.h"
 #include "output/screens.h"
@@ -41,20 +41,14 @@
 #include "qos/holds.h"
 #include "scene/effect_registry.h"
 #include "scene/effect_slots.h"
-#include "scene/glass_panel.h"
 #include "scene/node.h"
 #include "scene/scene_layers.h"
 #include "server/client_protocols.h"
 #include "server/dsk_surface.h"
 #include "server/fifo.h"
 #include "server/greeter_mode.h"
-#include "view/popup.h"
-#include "view/view.h"
-#include "view/windows.h"
+#include "view/frame_limit.h"
 #include "wlr.h"
-#include "workspace/displaced_windows.h"
-#include "workspace/scratchpad.h"
-#include "workspace/workspace.h"
 
 extern "C" {
 #include <andromedafx/render/effect.h>
@@ -181,22 +175,6 @@ namespace andromeda {
       return mode;
     }
 
-    // The workspace's first mapped window in layout or client fullscreen, other than `ignored`.
-    View* fullscreenViewOf(const Workspace* workspace, const View* ignored = nullptr) {
-      if (workspace == nullptr) {
-        return nullptr;
-      }
-      const auto& views = workspace->allViews();
-      const auto it = std::ranges::find_if(views, [ignored](const View* view) {
-        return view != ignored && view->mapped() && (view->layoutFullscreen() || view->currentFullscreen());
-      });
-      return it != views.end() ? *it : nullptr;
-    }
-
-    bool holdsFullscreenView(const Workspace* workspace, const View* ignored = nullptr) {
-      return fullscreenViewOf(workspace, ignored) != nullptr;
-    }
-
 #ifdef TRACY_ENABLE
     // Tracy keeps a plot's name pointer and reads it while a capture runs, so
     // the per-output names live for the rest of the process.
@@ -234,6 +212,7 @@ namespace andromeda {
       : m_model(model), m_output(output), m_defaultScale(output->scale),
         m_hdrStaticMetadata(hdrStaticMetadataForOutput(output)) {
     m_output->data = this;
+    m_content = m_model.ports.outputPolicy->createOutputContent(*this);
     wlr_output_init_render(m_output, m_model.device.allocator(), m_model.device.renderer());
     // Create the scene output before the initial configuration so startup and
     // resume modesets carry rendered content instead of wlroots' empty buffer.
@@ -318,7 +297,7 @@ namespace andromeda {
     m_fullscreenRoot = wlr_scene_tree_create(m_model.layers.fullscreen());
     m_pinnedRoot = wlr_scene_tree_create(m_model.layers.pinned());
     arrangeLayers();
-    m_workspaceGroup = std::make_unique<WorkspaceGroup>(m_model, *this);
+    m_content->openWorkspaces();
   }
 
   bool Output::configuredEnabled() const {
@@ -477,16 +456,11 @@ namespace andromeda {
   }
 
   bool Output::hdrRequested() const {
-    if (wlr_surface* surface = m_model.ports.focus->focusedSurface()) {
-      if (View* view = View::fromSurface(surface); view != nullptr && view->mapped() && view->currentOutput() == this) {
-        if (const std::optional<HdrMode> mode = view->resolvedRules().hdr) {
-          const bool fullscreen = view->layoutFullscreen() || view->currentFullscreen();
-          return hdrEnabled(*mode, fullscreen, autoHdrEligible(view));
-        }
-      }
+    if (const std::optional<FocusedWindow> focused = m_content->focused(); focused && focused->hdr) {
+      return hdrEnabled(*focused->hdr, focused->hdrFullscreen, focused->autoHdr);
     }
     const HdrMode mode = hdrMode();
-    return hdrEnabled(mode, m_fullscreenHdrRequested, m_autoHdrOwner != nullptr);
+    return hdrEnabled(mode, m_fullscreenHdrRequested, m_content->autoHdrHeld());
   }
 
   bool Output::hdrActive() const { return m_output->image_description != nullptr; }
@@ -496,10 +470,8 @@ namespace andromeda {
       return false;
     }
     HdrMode mode = hdrMode();
-    if (wlr_surface* surface = m_model.ports.focus->focusedSurface()) {
-      if (View* view = View::fromSurface(surface); view != nullptr && view->mapped() && view->currentOutput() == this) {
-        mode = view->resolvedRules().hdr.value_or(mode);
-      }
+    if (const std::optional<FocusedWindow> focused = m_content->focused()) {
+      mode = focused->hdr.value_or(mode);
     }
     return mode == HdrMode::Auto;
   }
@@ -602,47 +574,16 @@ namespace andromeda {
     return rule != nullptr && rule->cyclicWorkspaces;
   }
 
-  View* Output::tearingCandidate() const {
-    const Workspace* workspace = m_workspaceGroup != nullptr ? m_workspaceGroup->active() : nullptr;
-    if (workspace == nullptr) {
-      return nullptr;
-    }
-    // Cheap facts first: the walk below runs on every frame without a fullscreen focus.
-    const auto eligible = [this](View* view) {
-      return view != nullptr
-          && view->mapped()
-          && view->layoutFullscreen()
-          && view->currentFullscreen()
-          && view->onActiveWorkspace()
-          && view->currentOutput() == this
-          && showsFullscreen(view);
-    };
-    if (View* focused = workspace->focusedView(); eligible(focused)) {
-      return focused;
-    }
-    const auto& views = workspace->allViews();
-    const auto candidate = std::ranges::find_if(views, eligible);
-    return candidate != views.end() ? *candidate : nullptr;
-  }
-
-  bool Output::clientTearingHintAsync(const View* view) const {
-    if (view == nullptr || m_model.protocols.tearingControl == nullptr) {
-      return false;
-    }
-    return wlr_tearing_control_manager_v1_surface_hint_from_surface(
-               m_model.protocols.tearingControl, view->rootSurface()
-           )
-        == WP_TEARING_CONTROL_V1_PRESENTATION_HINT_ASYNC;
-  }
-
   bool Output::tearingEligible(View* view) const {
-    if (view == nullptr || tearingCandidate() != view) {
-      return false;
-    }
-    return tearingEnabled(configuredTearingAllowed(), view->resolvedRules().allowTearing, clientTearingHintAsync(view));
+    const TearingWindow window = m_content->tearing();
+    return view != nullptr && window.view == view && tearingAllowed(window);
   }
 
-  bool Output::tearingRequested() const { return tearingEligible(tearingCandidate()); }
+  bool Output::tearingAllowed(const TearingWindow& window) const {
+    return window.view != nullptr && tearingEnabled(configuredTearingAllowed(), window.rule, window.asyncHint);
+  }
+
+  bool Output::tearingRequested() const { return tearingAllowed(m_content->tearing()); }
 
   std::optional<bool> Output::lastPresentationVsync() const {
     if (!m_lastPresentationFlags || *m_lastPresentationFlags == 0) {
@@ -869,9 +810,7 @@ namespace andromeda {
   std::optional<CommitOutcome>
   Output::commitConfiguredState(const ConfiguredRun& run, ConfiguredOrigin origin, std::string_view& failure) {
     const bool stageGeometry = run.stageGeometry;
-    if (m_workspaceGroup != nullptr) {
-      m_workspaceGroup->abandonReveal();
-    }
+    m_content->abandonReveal();
     const float previousScale = m_output->scale;
     const OutputRule* rule = findOutputRule(config(), identity());
     const auto sdrTransfer = configuredSdrTransfer() == SdrTransfer::Srgb ? WLR_COLOR_TRANSFER_FUNCTION_SRGB
@@ -1274,7 +1213,7 @@ namespace andromeda {
       );
       // An apply deferred past a pending page flip lands after the reload told every surface its scale.
       if (m_output->scale != data.previousScale) {
-        m_model.windows.refreshScales();
+        m_content->scaleChanged();
         m_model.ports.overlay->syncScreenCorners();
       }
     } else if (!desktopEnabled() && m_mirrorSource == nullptr) {
@@ -1429,7 +1368,7 @@ namespace andromeda {
     if (result == CommitResult::Applied) {
       m_model.ports.outputPolicy->updateOutputManagerConfig();
       // An output that comes up gets its workspace group with this commit: windows displaced from it return now.
-      m_model.displaced.scheduleRestore();
+      m_content->outputReturned();
     }
     if (submit.origin == ConfiguredOrigin::SceneFrame) {
       PendingFrame& frame = *m_pendingFrame;
@@ -1458,21 +1397,14 @@ namespace andromeda {
   bool Output::configuredVrrEnabled() const {
     const OutputRule* rule = findOutputRule(config(), identity());
     const VrrMode outputMode = rule != nullptr ? rule->vrr : OutputRule{}.vrr;
-    const bool fullscreen = outputMode == VrrMode::FullscreenAny ? hasFullscreenViewOnAnyWorkspace()
+    const bool fullscreen = outputMode == VrrMode::FullscreenAny ? m_content->hasFullscreenOnAnyWorkspace()
         : outputMode == VrrMode::Games                           ? fullscreenGame() != nullptr
                                                                  : hasFullscreenView();
 
-    View* focused = focusedView();
+    const std::optional<FocusedWindow> focused = m_content->focused();
     return effectiveVrrEnabled(
-        outputMode, fullscreen, focused != nullptr ? focused->resolvedRules().vrr : std::nullopt,
-        focused != nullptr && (focused->currentFullscreen() || focused->scheduledFullscreen())
+        outputMode, fullscreen, focused ? focused->vrr : std::nullopt, focused && focused->vrrFullscreen
     );
-  }
-
-  View* Output::focusedView() const {
-    wlr_surface* surface = m_model.ports.focus->focusedSurface();
-    View* view = surface != nullptr ? View::fromSurface(surface) : nullptr;
-    return view != nullptr && view->mapped() && view->currentOutput() == this ? view : nullptr;
   }
 
   // Some drivers (i915 on eDP) only accept a VRR_ENABLED change as part of a modeset, which blanks the display. Nobody
@@ -1480,86 +1412,34 @@ namespace andromeda {
   // chose another policy, for the output or with a window rule, asked for it, and turning it off always goes through.
   bool Output::vrrMayBlank(bool enabled) const {
     const OutputRule* rule = findOutputRule(config(), identity());
-    View* focused = focusedView();
+    const std::optional<FocusedWindow> focused = m_content->focused();
     return !enabled
         || (rule != nullptr ? rule->vrr : OutputRule{}.vrr) != VrrMode::Games
-        || (focused != nullptr && focused->resolvedRules().vrr.has_value());
+        || (focused && focused->vrr.has_value());
   }
 
   bool Output::vrrRejected(bool enabled) const {
     return m_vrrRejected == enabled && (m_vrrRejectedWithMode || !vrrMayBlank(enabled));
   }
 
-  bool Output::hasFullscreenView(const View* ignored) const {
-    const ScratchpadManager* pads = m_model.windows.scratchpads();
-    return holdsFullscreenView(m_workspaceGroup != nullptr ? m_workspaceGroup->active() : nullptr, ignored)
-        || (pads != nullptr && pads->fullscreenViewOn(this, ignored) != nullptr);
-  }
+  WorkspaceGroup* Output::workspaceGroup() const { return m_content->workspaceGroup(); }
 
-  bool Output::showsFullscreen(const View* view) const {
-    if (view == nullptr || !view->mapped() || !(view->layoutFullscreen() || view->currentFullscreen())) {
-      return false;
-    }
-    const wlr_box area = layoutBox();
-    const wlr_box box{view->layoutTargetX(), view->layoutTargetY(), area.width, area.height};
-    wlr_box overlap{};
-    return wlr_box_intersection(&overlap, &area, &box);
-  }
+  bool Output::hasFullscreenView(const View* ignored) const { return m_content->hasFullscreen(ignored); }
 
-  const View* Output::fullscreenViewShowing() const {
-    if (const Workspace* workspace = m_workspaceGroup != nullptr ? m_workspaceGroup->active() : nullptr) {
-      const auto& views = workspace->allViews();
-      const auto it = std::ranges::find_if(views, [this](const View* view) { return showsFullscreen(view); });
-      if (it != views.end()) {
-        return *it;
-      }
-    }
-    const ScratchpadManager* pads = m_model.windows.scratchpads();
-    return pads != nullptr ? pads->fullscreenViewOn(this) : nullptr;
-  }
-
-  bool Output::hasFullscreenViewOnAnyWorkspace() const {
-    if (m_workspaceGroup == nullptr) {
-      return false;
-    }
-    for (size_t index = 0; index < m_workspaceGroup->workspaceCount(); ++index) {
-      if (holdsFullscreenView(m_workspaceGroup->workspaceAt(index))) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  bool Output::autoHdrEligible(const View* view) const {
-    if (view == nullptr
-        || !view->mapped()
-        || !view->onActiveWorkspace()
-        || view->currentOutput() != this
-        || (!view->layoutFullscreen() && !view->currentFullscreen())) {
-      return false;
-    }
-    return m_model.ports.color->surfaceTreeHdrDescription(view->rootSurface()) != nullptr;
-  }
-
-  View* Output::findAutoHdrCandidate() const {
-    const auto candidate =
-        std::ranges::find_if(m_model.windows.all(), [this](const auto& view) { return autoHdrEligible(view.get()); });
-    return candidate != m_model.windows.all().end() ? candidate->get() : nullptr;
-  }
+  const View* Output::fullscreenViewShowing() const { return m_content->fullscreenShowing(); }
 
   View* Output::fullscreenGame() const {
-    if (!m_output->enabled || m_workspaceGroup == nullptr) {
+    if (!m_output->enabled) {
       return nullptr;
     }
-    View* view = fullscreenViewOf(m_workspaceGroup->active());
-    return view != nullptr && view->game() ? view : nullptr;
+    const std::optional<FullscreenWindow> window = m_content->activeFullscreen();
+    return window && window->game ? window->view : nullptr;
   }
 
   void Output::updateHdr() {
     std::optional<std::string> app;
-    if (const View* view = fullscreenViewOf(m_workspaceGroup != nullptr ? m_workspaceGroup->active() : nullptr)) {
-      const char* id = view->appId();
-      app = id != nullptr ? id : "";
+    if (const std::optional<FullscreenWindow> window = m_content->activeFullscreen()) {
+      app = window->app;
     }
     if (app != m_fullscreenApp) {
       m_fullscreenApp = std::move(app);
@@ -1567,16 +1447,14 @@ namespace andromeda {
     }
     const HdrMode mode = hdrMode();
     if (mode == HdrMode::Fullscreen) {
-      m_autoHdrOwner = nullptr;
+      m_content->trackAutoHdr(false);
       m_fullscreenHdrRequested = hasFullscreenView();
     } else if (mode == HdrMode::Auto) {
       m_fullscreenHdrRequested = false;
-      if (!autoHdrEligible(m_autoHdrOwner.get())) {
-        m_autoHdrOwner = findAutoHdrCandidate();
-      }
+      m_content->trackAutoHdr(true);
     } else {
       m_fullscreenHdrRequested = false;
-      m_autoHdrOwner = nullptr;
+      m_content->trackAutoHdr(false);
     }
 
     if (m_hdrTransition.pending(m_output->enabled, hdrRequested())) {
@@ -1713,14 +1591,12 @@ namespace andromeda {
     const HdrMode nextHdrMode = hdrMode();
     if (nextHdrMode == HdrMode::Auto) {
       m_fullscreenHdrRequested = false;
-      if (!autoHdrEligible(m_autoHdrOwner.get())) {
-        m_autoHdrOwner = findAutoHdrCandidate();
-      }
+      m_content->trackAutoHdr(true);
     } else if (nextHdrMode == HdrMode::Fullscreen) {
-      m_autoHdrOwner = nullptr;
+      m_content->trackAutoHdr(false);
       m_fullscreenHdrRequested = hasFullscreenView();
     } else {
-      m_autoHdrOwner = nullptr;
+      m_content->trackAutoHdr(false);
       m_fullscreenHdrRequested = false;
     }
     if (applyConfiguredState({.desktopEnabled = previousDesktopEnabled, .dpmsOff = previousDpmsOff})
@@ -1849,7 +1725,7 @@ namespace andromeda {
         m_model.layers.updateLockBlank();
       }
       wlr_output_schedule_frame(m_output);
-      m_model.displaced.scheduleRestore();
+      m_content->outputReturned();
     }
     m_model.ports.activity->scheduleSuspensionSync();
     m_model.ports.outputPolicy->updateOutputManagerConfig();
@@ -2160,7 +2036,7 @@ namespace andromeda {
     m_destroy.disconnect();
     // Workspace destructors reparent leftover views onto the server trees, so the group has to go before the roots it
     // hangs under.
-    m_workspaceGroup.reset();
+    m_content->closeWorkspaces();
     for (wlr_scene_tree*& layerTree : m_layerTrees) {
       if (layerTree != nullptr) {
         wlr_scene_node_destroy(&layerTree->node);
@@ -2204,42 +2080,7 @@ namespace andromeda {
   }
 
   void Output::arrangeLayer(wlr_scene_tree* tree, const wlr_box* fullArea, wlr_box* usableArea, bool exclusive) {
-    // The shell bar owns the screen edge: in the exclusive pass it claims its zone before other surfaces of its
-    // layer, whatever their stacking order (raiseStatusSurfaces moves it to the top of the tree).
-    for (const bool status : {true, false}) {
-      if (!exclusive && !status) {
-        break;
-      }
-      wlr_scene_node* node = nullptr;
-      wl_list_for_each(node, &tree->children, link) {
-        SceneNode* sceneNode = sceneNodeFrom(node->data);
-        if (sceneNode == nullptr || sceneNode->kind != SceneNodeKind::LayerSurface) {
-          continue;
-        }
-        auto* layerSurface = static_cast<LayerSurface*>(sceneNode);
-        if (layerSurface->scene() == nullptr) {
-          continue;
-        }
-        wlr_layer_surface_v1* surface = layerSurface->layerSurface();
-        // wlroots clears `initialized` in the unmapping commit, so an unmapped surface gets no configure.
-        if (surface == nullptr || !surface->initialized || layerSurface->awaitingAccess()) {
-          continue;
-        }
-        // Only exclusive_zone > 0 participates in the exclusive pass.
-        if ((surface->current.exclusive_zone > 0) != exclusive) {
-          continue;
-        }
-        if (exclusive && layerSurface->statusSurface() != status) {
-          continue;
-        }
-        const wlr_box before = *usableArea;
-        wlr_scene_layer_surface_v1_configure(layerSurface->scene(), fullArea, usableArea);
-        // A zone at the bottom edge leaves the area's top where it was.
-        if (surface->surface == m_model.ports.overlay->keyboardSurface() && usableArea->y == before.y) {
-          m_keyboardZone += before.height - usableArea->height;
-        }
-      }
-    }
+    m_keyboardZone += m_content->arrangeLayer(tree, fullArea, usableArea, exclusive);
   }
 
   void Output::arrangeLayers() {
@@ -2318,9 +2159,7 @@ namespace andromeda {
       m_arrangedLayoutY = m_sceneOutput->y;
     }
 
-    if (ScratchpadManager* scratchpad = m_model.windows.scratchpads()) {
-      scratchpad->refreshOutputGeometry(this);
-    }
+    m_content->layersArranged();
 
     // Layer geometry and the usable area settle here.
     m_model.ports.events->layersChanged();
@@ -2340,12 +2179,7 @@ namespace andromeda {
           "{} usable={}x{}+{}+{}", m_output->name, layoutUsableArea.width, layoutUsableArea.height, layoutUsableArea.x,
           layoutUsableArea.y
       );
-      if (m_workspaceGroup != nullptr && m_workspaceGroup->active() != nullptr) {
-        m_workspaceGroup->active()->markArrange(false);
-      }
-      if (ScratchpadManager* scratchpad = m_model.windows.scratchpads()) {
-        scratchpad->refitMaximized();
-      }
+      m_content->usableAreaChanged();
     }
   }
 
@@ -2430,8 +2264,8 @@ namespace andromeda {
     // the vblank.
     // m_refreshNs is 0 under variable refresh, where a frame shows as soon as it is ready.
     wlr_surface* surface = !kOff && m_refreshNs != 0 && m_builtScanout->active ? scannedOutSurface() : nullptr;
-    const View* view = surface != nullptr ? tearingCandidate() : nullptr;
-    if (view == nullptr || View::fromSurface(wlr_surface_get_root_surface(surface)) != view) {
+    const std::optional<LatchWindow> window = surface != nullptr ? m_content->latchWindow(surface) : std::nullopt;
+    if (!window || !window->ownsSurface) {
       m_lateLatch.reset();
       endLateLatchWait();
       return false;
@@ -2441,7 +2275,7 @@ namespace andromeda {
     if (m_lateLatchWait == LateLatchWait::Callbacks && nowNs >= m_lateLatchTimer.at()) {
       sendHeldCallbacks();
     }
-    observeLateLatch(surface, *view, nowNs);
+    m_lateLatch.observe(surface, window->frames, nowNs, m_refreshNs);
     const bool busy = m_frameState != FrameState::Idle || m_model.session.locked() || m_vrrPending || m_gammaDirty
         || m_mirrorSource != nullptr || m_hdrTransition.pending(m_output->enabled, hdrRequested())
         || m_model.animation.activeFor(this) || externalRenderLocks() > 0 || tearingRequested()
@@ -2465,10 +2299,6 @@ namespace andromeda {
       return armLateLatch(LateLatchWait::Frame, plan.atNs);
     }
     return false;
-  }
-
-  void Output::observeLateLatch(wlr_surface* surface, const View& view, uint64_t nowNs) {
-    m_lateLatch.observe(surface, view.clientFrames(surface), nowNs, m_refreshNs);
   }
 
   bool Output::armLateLatch(LateLatchWait wait, uint64_t untilNs) {
@@ -2499,9 +2329,8 @@ namespace andromeda {
     self->m_lateLatchWait = LateLatchWait::None;
     ++self->m_lateLatchFrames;
     wlr_surface* surface = self->scannedOutSurface();
-    const View* view = surface != nullptr ? self->tearingCandidate() : nullptr;
-    if (view != nullptr) {
-      self->observeLateLatch(surface, *view, monotonicNsec());
+    if (const auto window = surface != nullptr ? self->m_content->latchWindow(surface) : std::nullopt) {
+      self->m_lateLatch.observe(surface, window->frames, monotonicNsec(), self->m_refreshNs);
     }
     self->runFrame();
   }
@@ -2536,11 +2365,7 @@ namespace andromeda {
     return 0;
   }
 
-  bool Output::greeterShowsNothing() const {
-    return greeterMode()
-        && std::ranges::none_of(m_model.windows.layerSurfaces(), [](const auto& layer) { return layer->mapped(); })
-        && std::ranges::none_of(m_model.windows.all(), [](const auto& view) { return view->mapped(); });
-  }
+  bool Output::greeterShowsNothing() const { return greeterMode() && m_content->showsNothing(); }
 
   void Output::advanceHeldFrame(HeldFrameEvent event) {
     const std::optional<HeldFrameStep> next = heldFrameNext(m_heldFramePhase, event);
@@ -2624,18 +2449,7 @@ namespace andromeda {
   void Output::pollBackdrops() {
     int recheckMs = 0;
     const auto soonest = [&recheckMs](int ms) { recheckMs = ms > 0 && (recheckMs == 0 || ms < recheckMs) ? ms : recheckMs; };
-    for (const auto& layer : m_model.windows.layerSurfaces()) {
-      if (layer->output() == this) {
-        soonest(layer->pollBackdrop());
-      }
-    }
-    GlassPanel::pollOpening(this);
-    soonest(Popup::pollBackdrops(this));
-    for (const auto& view : m_model.windows.all()) {
-      if (view->currentOutput() == this) {
-        soonest(view->pollBackdrop());
-      }
-    }
+    soonest(m_content->pollBackdrops());
     soonest(m_model.ports.lock->pollBackdrops(*this));
     if (recheckMs > 0) {
       pollBackdropsIn(recheckMs);
@@ -3121,24 +2935,24 @@ namespace andromeda {
     // On an overlay plane the window still reaches the display uncopied; only the surfaces above it composite.
     const bool active = status == WLR_SCENE_DIRECT_SCANOUT_ACTIVE || status == WLR_SCENE_DIRECT_SCANOUT_OVERLAY;
     const std::string_view reason = directScanoutReason(status);
-    const View* view = nullptr;
+    WindowIdentity window;
     if (wlr_scene_buffer* buffer = wlr_scene_output_direct_scanout_buffer(m_sceneOutput)) {
-      wlr_scene_surface* sceneSurface = wlr_scene_surface_try_from_buffer(buffer);
-      view = sceneSurface != nullptr ? View::fromSurface(wlr_surface_get_root_surface(sceneSurface->surface)) : nullptr;
+      if (wlr_scene_surface* sceneSurface = wlr_scene_surface_try_from_buffer(buffer)) {
+        window = m_content->identityOf(sceneSurface->surface);
+      }
     }
-    auto text = [](const char* value) { return std::string_view(value != nullptr ? value : ""); };
-    const std::string_view windowId = view != nullptr ? text(view->extForeignIdentifier()) : "";
-    const std::string_view appId = view != nullptr ? text(view->appId()) : "";
-    const std::string_view title = view != nullptr ? text(view->title()) : "";
     const DirectScanoutState& last = *m_builtScanout;
-    if (last.active != active || last.reason != reason || last.windowId != windowId || last.appId != appId
-        || last.title != title) {
+    if (last.active != active
+        || last.reason != reason
+        || last.windowId != window.id
+        || last.appId != window.app
+        || last.title != window.title) {
       m_builtScanout = std::make_shared<const DirectScanoutState>(DirectScanoutState{
           .active = active,
           .reason = std::string(reason),
-          .windowId = std::string(windowId),
-          .appId = std::string(appId),
-          .title = std::string(title),
+          .windowId = std::string(window.id),
+          .appId = std::string(window.app),
+          .title = std::string(window.title),
       });
     }
     return m_builtScanout;
@@ -3315,8 +3129,8 @@ namespace andromeda {
       pending |= m_dirty;
       m_dirty = Dirty::None;
     }
-    if (has(pending, Dirty::Layout) && m_workspaceGroup != nullptr) {
-      m_workspaceGroup->flushArrange();
+    if (has(pending, Dirty::Layout) && workspaceGroup() != nullptr) {
+      m_content->flushArrange();
       m_model.ports.pointer->resumeSceneRefocus();
     }
     if (has(pending, Dirty::Banner)) {
@@ -3427,9 +3241,7 @@ namespace andromeda {
       applyOutputEffects();
     }
 
-    if (m_workspaceGroup != nullptr) {
-      m_workspaceGroup->refreshReveal();
-    }
+    m_content->refreshReveal();
 
     if (config().screenCorners.enabled) {
       // Over a fullscreen window the corners would keep its buffer off direct scanout.
@@ -3456,17 +3268,17 @@ namespace andromeda {
 
     const int externalLocks = externalRenderLocks();
     const bool captureActive = externalLocks > 0;
-    View* tearingView = tearingCandidate();
-    const bool tearingPolicyRequested = tearingEligible(tearingView);
+    const TearingWindow tearing = m_content->tearing();
+    const bool tearingPolicyRequested = tearingAllowed(tearing);
 
     bool tearingFrameEligible = tearingPolicyRequested;
     if (!configuredTearingAllowed()) {
       m_tearingFallbackReason.clear();
-    } else if (tearingView == nullptr) {
+    } else if (tearing.view == nullptr) {
       m_tearingFallbackReason.clear();
-    } else if (const std::optional<bool> rule = tearingView->resolvedRules().allowTearing; rule && !*rule) {
+    } else if (tearing.rule && !*tearing.rule) {
       m_tearingFallbackReason.clear();
-    } else if (!tearingView->resolvedRules().allowTearing && !clientTearingHintAsync(tearingView)) {
+    } else if (!tearing.rule && !tearing.asyncHint) {
       m_tearingFallbackReason.clear();
     } else if (m_model.session.locked()) {
       tearingFrameEligible = false;
@@ -3600,11 +3412,12 @@ namespace andromeda {
       sceneOptions.effect_capture_pending = effectCapturePending(captureLocks);
       m_effectCaptureBuilt = sceneOptions.effect_capture_pending;
       sceneOptions.hide_capture_excluded = prepareCaptureExclusion();
-      sceneOptions.require_animation_success = m_workspaceGroup != nullptr && m_workspaceGroup->revealActive();
+      const std::optional<WorkspaceReveal> reveal = m_content->reveal();
+      sceneOptions.require_animation_success = reveal.has_value();
       sceneOptions.animation_render_locks = m_animationRenderLocked ? 1 : 0;
-      if (sceneOptions.require_animation_success) {
-        sceneOptions.workspace_from = m_workspaceGroup->revealRoot(false);
-        sceneOptions.workspace_to = m_workspaceGroup->revealRoot(true);
+      if (reveal) {
+        sceneOptions.workspace_from = reveal->from;
+        sceneOptions.workspace_to = reveal->to;
       }
       if (FrameTimers::logPath() != nullptr) {
         if (m_frameTimers == nullptr) {
@@ -3663,7 +3476,7 @@ namespace andromeda {
       }
       if (!built && sceneOptions.require_animation_success) {
         // Reject the incomplete frame and resume native slide at the same progress.
-        m_workspaceGroup->abandonReveal();
+        m_content->abandonReveal();
       }
       if (built) {
         // Hardware gamma only (DRM). Nested Wayland has no gamma LUT; leave that alone.
@@ -3967,9 +3780,7 @@ namespace andromeda {
         m_tickWanted = true;
       }
     }
-    if (m_workspaceGroup != nullptr) {
-      m_workspaceGroup->sendSlideFrameDone(&now);
-    }
+    m_content->sendSlideFrameDone(&now);
 
     const bool dirty = m_frameState == FrameState::SubmittingDirty;
     m_frameState = FrameState::Idle;

@@ -49,6 +49,7 @@
 #include "view/view.h"
 #include "wlr.h"
 #include "workspace/scratchpad.h"
+#include "workspace/screen_content.h"
 #include "workspace/workspace.h"
 #include "xwayland/xwayland.h"
 
@@ -190,6 +191,10 @@ namespace andromeda {
     if (Output* out = self->outputFromWlr(event->output)) {
       out->onGammaChanged(event->control);
     }
+  }
+
+  std::unique_ptr<OutputContent> Server::createOutputContent(Output& output) {
+    return std::make_unique<ScreenContent>(m_model, output);
   }
 
   void Server::addOutput(wlr_output* output) {

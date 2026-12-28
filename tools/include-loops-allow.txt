@@ -12,14 +12,13 @@ compositor 12
   view
   workspace
   xwayland
-compositor-files 23
+compositor-files 22
   client_protocols
   close_snapshots
   displaced_windows
   effect_registry
   effect_slots
   fifo
-  glass_panel
   layer_surface
   opening_look
   output

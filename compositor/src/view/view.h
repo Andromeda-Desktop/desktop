@@ -673,7 +673,7 @@ namespace andromeda {
     friend class Windows;
     friend class ScratchpadManager;
     friend class ColorManager;
-    friend class Output;
+    friend class ScreenContent;
     friend class Server;
     friend class Popup;
     // Ends a move or resize by the pointer of this window where it is: one that fills the screen or takes a slot in the

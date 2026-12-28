@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <optional>
 
 struct wlr_output;
@@ -8,6 +9,7 @@ namespace andromeda {
 
   class ConnectorHdrState;
   class Output;
+  class OutputContent;
   struct OutputMode;
 
   // What an output asks of the rules over all screens and tells them. Server implements it.
@@ -27,6 +29,8 @@ namespace andromeda {
     // Sends closed to every layer surface on `output`, for an output leaving the desktop for good or to mirror.
     virtual void closeLayerSurfaces(wlr_output* output) = 0;
     virtual void removeOutput(Output* output) = 0;
+    // What `output` shows; the output keeps it.
+    [[nodiscard]] virtual std::unique_ptr<OutputContent> createOutputContent(Output& output) = 0;
     // True while a closed lid holds this built-in panel off the desktop.
     [[nodiscard]] virtual bool lidHoldsOff(const Output& output) = 0;
     [[nodiscard]] virtual bool initialOutputEnabled(const Output& output) = 0;

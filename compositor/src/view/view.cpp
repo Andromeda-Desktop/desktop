@@ -93,7 +93,7 @@ namespace andromeda {
     windowRuleWorkspaceGroup(const Screens& screens, const ResolvedWindowRule& rule, WorkspaceGroup* fallback) {
       if (rule.defaultWorkspace) {
         if (const auto* name = std::get_if<WorkspaceName>(&*rule.defaultWorkspace)) {
-          if (const auto target = screens.workspaceNamed(name->value, fallback, rule.defaultOutput.value_or(""))) {
+          if (const auto target = workspaceNamed(screens, name->value, fallback, rule.defaultOutput.value_or(""))) {
             return (*target)->group();
           }
           if (rule.defaultOutput) {
@@ -131,7 +131,7 @@ namespace andromeda {
           ruleTarget = group->workspaceAtClamped(position->value - 1);
         } else if (const auto* name = std::get_if<WorkspaceName>(&*rule.defaultWorkspace)) {
           if (rule.defaultOutput) {
-            if (const auto resolved = group->model().screens.workspaceNamed(name->value, group, *rule.defaultOutput);
+            if (const auto resolved = workspaceNamed(group->model().screens, name->value, group, *rule.defaultOutput);
                 resolved && (*resolved)->group() == group) {
               ruleTarget = *resolved;
             }

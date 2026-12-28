@@ -609,6 +609,7 @@ namespace andromeda {
     bool destroyOutput(const std::string& name, std::string* error);
 
     void removeOutput(Output* output) override;
+    [[nodiscard]] std::unique_ptr<OutputContent> createOutputContent(Output& output) override;
     // Sends closed to every layer surface on `output`, for an output leaving the desktop for good or to mirror.
     void closeLayerSurfaces(wlr_output* output) override;
     void removeView(View* view) override;

@@ -60,12 +60,14 @@ namespace andromeda {
   enum class HdrMode;
   enum class SdrTransfer;
   class DskSurfaceManager;
+  class OutputContent;
   class ScreenFreeze;
   class View;
   class WorkspaceGroup;
   struct ModelContext;
   struct OutputIdentity;
   struct OutputRule;
+  struct TearingWindow;
 
   class Output : public Trackable {
   public:
@@ -116,16 +118,14 @@ namespace andromeda {
     [[nodiscard]] wlr_box floatingArea() const;
     [[nodiscard]] OutputZoom& zoom() { return m_zoom; }
     [[nodiscard]] const OutputZoom& zoom() const { return m_zoom; }
-    [[nodiscard]] WorkspaceGroup* workspaceGroup() const { return m_workspaceGroup.get(); }
+    [[nodiscard]] OutputContent& content() const { return *m_content; }
+    [[nodiscard]] WorkspaceGroup* workspaceGroup() const;
     // True from the moment any view starts entering fullscreen until its client
     // has committed the exit. Output-wide fullscreen policies such as HDR and
     // VRR must cover both transitions.
     [[nodiscard]] bool hasFullscreenView(const View* ignored = nullptr) const;
-    // Like hasFullscreenView, but across every workspace of this output, active or not.
-    [[nodiscard]] bool hasFullscreenViewOnAnyWorkspace() const;
     // The fullscreen window that covers this output now; null while the only one is scrolled out of view.
     [[nodiscard]] const View* fullscreenViewShowing() const;
-    [[nodiscard]] bool showsFullscreen(const View* view) const;
     // The app id of the active workspace's fullscreen window (empty when it has none), as last published to
     // dsk_output_manager_v1 clients; nullopt: no fullscreen window.
     [[nodiscard]] const std::optional<std::string>& fullscreenApp() const { return m_fullscreenApp; }
@@ -320,9 +320,8 @@ namespace andromeda {
       std::shared_ptr<const DirectScanoutState> m_state;
       Listener m_commit;
     };
-    [[nodiscard]] bool clientTearingHintAsync(const View* view) const;
     [[nodiscard]] bool tearingEligible(View* view) const;
-    [[nodiscard]] View* tearingCandidate() const;
+    [[nodiscard]] bool tearingAllowed(const TearingWindow& window) const;
     void resetTearingState();
     void applyDirectScanoutConfig();
     // Zoom, a mirror and the theme fade read the frame back, so everything on screen has to be composited into it.
@@ -390,8 +389,6 @@ namespace andromeda {
     // Holds this frame event until just before the next vblank, for a scanned-out fullscreen client that overtakes the
     // display or has no new frame yet (late_latch.h). False: draw now, with the callbacks held or not.
     bool holdForLateLatch();
-    // Tells the late latch how many frames `surface` has shown it so far.
-    void observeLateLatch(wlr_surface* surface, const View& view, uint64_t nowNs);
     // The callbacks and the barriers that a frame taken early left for later.
     void sendHeldCallbacks();
     // Whether a round of frame callbacks may go out now: one per refresh, so a client that draws a frame per callback
@@ -491,11 +488,7 @@ namespace andromeda {
     [[nodiscard]] bool configuredPowered() const;
     // Commits a power change from `previous` and refreshes what follows the panel's power.
     [[nodiscard]] bool applyPowerChange(PowerState previous);
-    [[nodiscard]] bool autoHdrEligible(const View* view) const;
-    [[nodiscard]] View* findAutoHdrCandidate() const;
     [[nodiscard]] bool configuredVrrEnabled() const;
-    // The window with the keyboard, when it is on this output.
-    [[nodiscard]] View* focusedView() const;
     [[nodiscard]] bool vrrMayBlank(bool enabled) const;
     [[nodiscard]] bool vrrRejected(bool enabled) const;
     void setHdrFallbackReason(std::string_view reason);
@@ -555,7 +548,7 @@ namespace andromeda {
     wlr_scene_optimized_blur* m_optimizedBlur = nullptr;
     // Blur was on at the last arrange, so its buffers are still to be freed when it goes off.
     bool m_blurWasOn = false;
-    std::unique_ptr<WorkspaceGroup> m_workspaceGroup;
+    std::unique_ptr<OutputContent> m_content;
     wlr_box m_localUsableArea{};
     int m_keyboardZone = 0; // what the on-screen keyboard reserves at the bottom of the usable area
     int m_arrangedKeyboardZone = 0;
@@ -729,7 +722,6 @@ namespace andromeda {
     bool m_outputEffectsTimed = false; // a visible screen or cursor instance here reads andromeda_time
     char m_cursorEffectOwner{};        // ledger identity of the cursor slot; the screen slot uses `this`
     bool m_effectCaptureBuilt = false; // the last built frame had an effect capture pending
-    Ref<View> m_autoHdrOwner;
     std::string m_hdrFallbackReason;
     std::string m_tearingFallbackReason;
     std::string m_bitDepthFallbackReason;

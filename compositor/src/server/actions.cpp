@@ -96,7 +96,7 @@ namespace andromeda {
         group = window->workspace()->group(); // a window's positions count on its own output
       }
       if (const auto* name = std::get_if<WorkspaceName>(&selector->reference)) {
-        return server.model().screens.workspaceNamed(name->value, group, selector->output);
+        return workspaceNamed(server.model().screens, name->value, group, selector->output);
       }
       if (!selector->output.empty()) {
         Output* output = server.outputFromName(selector->output);

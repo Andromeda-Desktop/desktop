@@ -1,10 +1,8 @@
 #pragma once
 
-#include <expected>
 #include <memory>
 #include <span>
 #include <string>
-#include <string_view>
 #include <vector>
 
 struct wlr_box;
@@ -14,8 +12,6 @@ struct wlr_output_layout;
 namespace andromeda {
 
   class Output;
-  class Workspace;
-  class WorkspaceGroup;
   struct ModelPorts;
 
   // Every output that exists and where it lies on the desktop. It answers lookups only: what an output's arrival or
@@ -44,10 +40,6 @@ namespace andromeda {
     // The output under the pointer, or the first one on the desktop.
     [[nodiscard]] wlr_output* preferred() const;
     [[nodiscard]] wlr_box usableAreaAt(double lx, double ly, bool floats) const;
-    // Named workspaces on enabled outputs, with native local names taking precedence over displaced ones. A qualifier
-    // for an unavailable output identifies a displaced workspace's original output; positions remain output-local.
-    [[nodiscard]] std::expected<Workspace*, std::string>
-    workspaceNamed(std::string_view name, WorkspaceGroup* preferred = nullptr, std::string_view output = {}) const;
 
   private:
     const ModelPorts& m_ports;

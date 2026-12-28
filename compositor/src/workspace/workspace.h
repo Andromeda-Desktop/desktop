@@ -15,6 +15,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <memory>
 #include <optional>
 #include <span>
@@ -39,6 +40,7 @@ namespace andromeda {
   class ScrollingLayout;
   class View;
   class Workspace;
+  class Screens;
   class WorkspaceGroup;
   struct ModelContext;
 
@@ -641,5 +643,11 @@ namespace andromeda {
     // Touchpads report faster than the display: the workspace_slide IPC event goes out once per animation tick.
     bool m_slideEventPending = false;
   };
+
+  // Named workspaces on enabled outputs, with native local names taking precedence over displaced ones. A qualifier
+  // for an unavailable output identifies a displaced workspace's original output; positions remain output-local.
+  [[nodiscard]] std::expected<Workspace*, std::string> workspaceNamed(
+      const Screens& screens, std::string_view name, WorkspaceGroup* preferred = nullptr, std::string_view output = {}
+  );
 
 } // namespace andromeda
