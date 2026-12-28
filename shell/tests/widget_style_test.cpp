@@ -1,0 +1,144 @@
+#include "config/config_types.h"
+#include "i18n/i18n.h"
+#include "shell/desktop/clock_model.h"
+#include "shell/desktop/desktop_widget_settings_registry.h"
+#include "shell/desktop/edit/widget_catalogue.h"
+#include "shell/desktop/edit/widget_style.h"
+#include "tests/test_check.h"
+
+#include <algorithm>
+#include <print>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace {
+
+  using desktop_edit::styleSpecs;
+  using desktop_edit::WidgetSettings;
+  using settings::WidgetControlKind;
+  using settings::WidgetSettingSpec;
+
+  const Config kConfig;
+
+  const WidgetSettingSpec* find(const std::vector<WidgetSettingSpec>& specs, std::string_view key) {
+    const auto it = std::ranges::find(specs, key, [](const auto& spec) { return std::string_view(spec.schema.key); });
+    return it == specs.end() ? nullptr : &*it;
+  }
+
+  void testEveryRowHasAName() {
+    for (const desktop_edit::CatalogueEntry& entry : desktop_edit::catalogue()) {
+      std::set<std::string> names;
+      for (const WidgetSettingSpec& spec : styleSpecs(entry.type, entry.newSettings, kConfig)) {
+        // Two rows of one name cannot be told apart.
+        TEST_CHECK(names.insert(i18n::tr(spec.labelKey)).second);
+        TEST_CHECK(spec.literalLabel.empty() == !spec.labelKey.empty());
+        TEST_CHECK(!i18n::tr(spec.labelKey).starts_with("!!"));
+        for (const auto& option : spec.options) {
+          TEST_CHECK(spec.literalLabels || !i18n::tr(option.labelKey).starts_with("!!"));
+        }
+      }
+      // What a new widget starts with is a setting it has.
+      const auto known = desktop_settings::desktopWidgetSettingSchema(entry.type);
+      for (const auto& [key, value] : entry.newSettings) {
+        TEST_CHECK(std::ranges::contains(known, key, &noctalia::config::schema::WidgetSettingField::key));
+      }
+    }
+  }
+
+  void testClockHasEverythingItsModelReads() {
+    const auto specs = styleSpecs("clock", {}, kConfig);
+    for (const std::string_view key : {"size", "face", "weight", "width", "material", "behind", "stacked", "date"}) {
+      TEST_CHECK(find(specs, key) != nullptr);
+    }
+    TEST_CHECK(find(specs, "face")->options.size() == desktop_clock::faces().size());
+
+    // What a row shows for a clock that has no such setting is what the clock draws.
+    const desktop_clock::Settings drawn = desktop_clock::settingsFrom({});
+    TEST_CHECK(std::get<double>(find(specs, "size")->schema.defaultValue) == static_cast<double>(drawn.size));
+    TEST_CHECK(std::get<bool>(find(specs, "behind")->schema.defaultValue) == drawn.behind);
+    TEST_CHECK(std::get<bool>(find(specs, "date")->schema.defaultValue) == drawn.date);
+    TEST_CHECK(std::get<bool>(find(specs, "stacked")->schema.defaultValue) == drawn.stacked);
+
+    // Each face has its own range, and a face without a width axis no width.
+    for (const desktop_clock::Face& face : desktop_clock::faces()) {
+      const auto own = styleSpecs("clock", {{"face", std::string(face.id)}}, kConfig);
+      const WidgetSettingSpec* weight = find(own, "weight");
+      TEST_CHECK(std::get<std::int64_t>(weight->schema.defaultValue) == face.weight);
+      TEST_CHECK(weight->schema.maxValue == static_cast<double>(face.weightMax));
+      TEST_CHECK(face.weight >= *weight->schema.minValue);
+      TEST_CHECK((find(own, "width") != nullptr) == (face.widthMax > 0));
+    }
+
+    // The analog clock is another widget: the glass clock's settings do nothing for it.
+    const auto analog = styleSpecs("clock", {{"clock_style", std::string("analog")}}, kConfig);
+    TEST_CHECK(find(analog, "size") == nullptr && find(analog, "show_seconds") != nullptr);
+  }
+
+  void testANewFaceShowsAsItWasDrawn() {
+    const WidgetSettings heavy{{"face", std::string("light")}, {"weight", std::int64_t{900}}, {"size", 120.0}};
+    const WidgetSettings changed = desktop_edit::withSetting("clock", heavy, "face", std::string("serif"));
+    TEST_CHECK(!changed.contains("weight") && std::get<std::string>(changed.at("face")) == "serif");
+    TEST_CHECK(std::get<double>(changed.at("size")) == 120.0);
+    // Another widget keeps what it has.
+    const WidgetSettings label = desktop_edit::withSetting("label", {{"width", 3.0}}, "face", std::string("x"));
+    TEST_CHECK(label.contains("width"));
+  }
+
+  void testCardsOfferOnlyWhatTheyRead() {
+    TEST_CHECK(styleSpecs("weather", {}, kConfig).empty());
+    TEST_CHECK(styleSpecs("calendar", {}, kConfig).empty());
+    TEST_CHECK(styleSpecs("battery", {}, kConfig).empty());
+    const auto music = styleSpecs("media_player", {}, kConfig);
+    TEST_CHECK(music.size() == 1 && music.front().schema.key == "hide_when_no_media");
+
+    // One photo is a file; an album is a folder.
+    TEST_CHECK(find(styleSpecs("photo", {}, kConfig), "path")->control == WidgetControlKind::File);
+    TEST_CHECK(
+        find(styleSpecs("photo", {{"show", std::string("album")}}, kConfig), "path")->control
+        == WidgetControlKind::Folder
+    );
+    TEST_CHECK(find(styleSpecs("photo", {}, kConfig), "crop") == nullptr);
+
+    // A note is chosen only where one note shows.
+    const auto notes = styleSpecs("notes", {}, kConfig);
+    TEST_CHECK(find(notes, "show")->options.size() == 3);
+    TEST_CHECK(find(notes, "path")->control == WidgetControlKind::File && find(notes, "path")->visibleWhen.has_value());
+
+    const auto quick = styleSpecs("quick", {}, kConfig);
+    TEST_CHECK(quick.size() == 1 && quick.front().options.size() > 5);
+  }
+
+  void testTheSixOldWidgetsAreSetHere() {
+    TEST_CHECK(find(styleSpecs("sticker", {}, kConfig), "image_path") != nullptr);
+    TEST_CHECK(find(styleSpecs("label", {}, kConfig), "title") != nullptr);
+    TEST_CHECK(find(styleSpecs("button", {}, kConfig), "command") != nullptr);
+    TEST_CHECK(find(styleSpecs("volume", {}, kConfig), "device") != nullptr);
+    TEST_CHECK(find(styleSpecs("audio_visualizer", {}, kConfig), "bands") != nullptr);
+    TEST_CHECK(find(styleSpecs("fancy_audio_visualizer", {}, kConfig), "visualization_mode") != nullptr);
+  }
+
+  void testNearestWithRoom() {
+    const auto upTo = [](double most) { return [most](double value) { return value <= most; }; };
+    TEST_CHECK(desktop_edit::nearestWithRoom(80.0, 200.0, 4.0, upTo(130.0)) == 128.0);
+    TEST_CHECK(desktop_edit::nearestWithRoom(80.0, 84.0, 4.0, upTo(80.0)) == 80.0);
+    TEST_CHECK(desktop_edit::nearestWithRoom(80.0, 80.0, 4.0, upTo(0.0)) == 80.0);
+    // Room can run out downward too: narrower digits may need another row.
+    const auto from = [](double value) { return value >= 50.0; };
+    TEST_CHECK(desktop_edit::nearestWithRoom(80.0, 20.0, 4.0, from) == 52.0);
+  }
+
+} // namespace
+
+int main() {
+  i18n::Service::instance().init("en");
+  testEveryRowHasAName();
+  testClockHasEverythingItsModelReads();
+  testANewFaceShowsAsItWasDrawn();
+  testCardsOfferOnlyWhatTheyRead();
+  testTheSixOldWidgetsAreSetHere();
+  testNearestWithRoom();
+  std::println("widget_style_test: ok");
+  return 0;
+}

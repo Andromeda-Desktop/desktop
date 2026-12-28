@@ -7,6 +7,7 @@
 #include "shell/desktop/edit/widget_edit_session.h"
 #include "shell/desktop/edit/widget_edit_view.h"
 #include "shell/desktop/widget_layout.h"
+#include "shell/settings/widget_settings_registry.h"
 #include "ui/signal.h"
 #include "wayland/layer_surface.h"
 
@@ -126,6 +127,9 @@ private:
   void drawPill(OverlaySurface& surface, Node& parent);
   void drawBar(OverlaySurface& surface, Node& parent);
   void drawPopover(OverlaySurface& surface, Node& parent);
+  // Builds or drops the style panel, and says what it needs of the view.
+  [[nodiscard]] std::optional<desktop_edit::PanelInput> syncStylePanel(OverlaySurface& surface);
+  void placeStylePanel(OverlaySurface& surface);
   void drawFocusRing(OverlaySurface& surface, Node& parent);
   void syncGalleryMotion(OverlaySurface& surface, desktop_edit::GalleryState desired);
   void applyGalleryOffsets(OverlaySurface& surface);
@@ -148,6 +152,10 @@ private:
   [[nodiscard]] std::vector<std::string> widgetOrder(const std::string& screen) const;
   [[nodiscard]] std::optional<std::string> selectedId() const;
   [[nodiscard]] std::vector<desktop_widgets::WidgetSize> sizesOf(const std::string& id) const;
+  [[nodiscard]] const GridWidgetState* savedWidget(const std::string& id) const;
+  [[nodiscard]] const std::vector<settings::WidgetSettingSpec>& styleSpecsOf(const std::string& id) const;
+  // The surface whose style panel is open.
+  [[nodiscard]] OverlaySurface* styleSurface() const;
   [[nodiscard]] std::string widgetName(const std::string& type) const;
   [[nodiscard]] std::string placeText(const std::string& id) const;
 
@@ -166,6 +174,14 @@ private:
   void setSearchFocus(OverlaySurface* surface);
   void closePopover();
   void openWidget(const std::string& id);
+  void openStyle(const std::string& id);
+  void closeStyle();
+  void undo();
+  // From the style panel. What the setting holds when a larger clock had no room.
+  std::optional<double> changeSetting(const std::string& key, WidgetSettingValue value);
+  void settleSetting(const std::string& key);
+  // True when the panel took the key.
+  bool styleKey(OverlaySurface& surface, const KeyboardEvent& event);
   void resizeSelected(desktop_widgets::WidgetSize size);
   void addOffer(int index, const std::string& screen);
   void tidyUp(const std::string& screen);
@@ -207,6 +223,15 @@ private:
   std::unordered_map<std::string, std::unique_ptr<Preview>> m_previews;
   bool m_previewsPending = false;
 
+  // The settings last asked for: every frame of an open popover or panel asks again, and a font list is long.
+  struct StyleSpecs {
+    std::string id;
+    std::unordered_map<std::string, WidgetSettingValue> settings;
+    std::vector<settings::WidgetSettingSpec> specs;
+  };
+  mutable std::optional<StyleSpecs> m_styleSpecs;
+  // Said once while a slider pushes on.
+  bool m_noRoomSaid = false;
   // Which way a lifted widget goes home.
   bool m_refused = false;
   LatestRequest m_tidyRequest;

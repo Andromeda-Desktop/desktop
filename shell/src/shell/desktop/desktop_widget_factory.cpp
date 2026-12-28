@@ -4,6 +4,17 @@
 #include "core/log.h"
 #include "scripting/plugin_registry.h"
 #include "scripting/plugin_runtime_context.h"
+#include "shell/control_center/shortcut_registry.h"
+#include "shell/control_center/shortcut_services.h"
+#include "shell/desktop/cards/battery_card.h"
+#include "shell/desktop/cards/day_card.h"
+#include "shell/desktop/cards/focus_card.h"
+#include "shell/desktop/cards/music_card.h"
+#include "shell/desktop/cards/notes_card.h"
+#include "shell/desktop/cards/photo_card.h"
+#include "shell/desktop/cards/photo_card_model.h"
+#include "shell/desktop/cards/quick_card.h"
+#include "shell/desktop/cards/weather_card.h"
 #include "shell/desktop/glass_clock_widget.h"
 #include "shell/desktop/widgets/desktop_audio_visualizer_widget.h"
 #include "shell/desktop/widgets/desktop_button_widget.h"
@@ -12,16 +23,6 @@
 #include "shell/desktop/widgets/desktop_fancy_audio_visualizer_widget.h"
 #include "shell/desktop/widgets/desktop_label_widget.h"
 #include "shell/desktop/widgets/desktop_login_box_widget.h"
-#include "shell/desktop/cards/battery_card.h"
-#include "shell/desktop/cards/day_card.h"
-#include "shell/control_center/shortcut_registry.h"
-#include "shell/control_center/shortcut_services.h"
-#include "shell/desktop/cards/focus_card.h"
-#include "shell/desktop/cards/photo_card.h"
-#include "shell/desktop/cards/photo_card_model.h"
-#include "shell/desktop/cards/quick_card.h"
-#include "shell/desktop/cards/music_card.h"
-#include "shell/desktop/cards/weather_card.h"
 #include "shell/desktop/widgets/desktop_media_player_widget.h"
 #include "shell/desktop/widgets/desktop_sticker_widget.h"
 #include "shell/desktop/widgets/desktop_sysmon_widget.h"
@@ -194,11 +195,11 @@ namespace {
 } // namespace
 
 DesktopWidgetFactory::DesktopWidgetFactory(DesktopWidgetRuntimeServices services)
-    : m_calendar(services.calendar), m_platform(services.platform), m_pipewire(services.pipewire), m_pipewireSpectrum(services.pipewireSpectrum),
-      m_weather(services.weather), m_location(services.location), m_mpris(services.mpris),
-      m_httpClient(services.httpClient), m_sysmon(services.sysmon), m_upower(services.upower), m_link(services.link),
-      m_focusTimer(services.focusTimer), m_shortcuts(services.shortcuts), m_dirWatcher(services.dirWatcher),
-      m_scriptDeps(services.scriptDeps) {}
+    : m_calendar(services.calendar), m_platform(services.platform), m_pipewire(services.pipewire),
+      m_pipewireSpectrum(services.pipewireSpectrum), m_weather(services.weather), m_location(services.location),
+      m_mpris(services.mpris), m_httpClient(services.httpClient), m_sysmon(services.sysmon), m_upower(services.upower),
+      m_link(services.link), m_focusTimer(services.focusTimer), m_shortcuts(services.shortcuts),
+      m_dirWatcher(services.dirWatcher), m_notes(services.notes), m_scriptDeps(services.scriptDeps) {}
 
 std::unique_ptr<DesktopWidget> DesktopWidgetFactory::createCard(
     const std::string& type, const std::unordered_map<std::string, WidgetSettingValue>& settings, float contentScale,
@@ -238,6 +239,11 @@ std::unique_ptr<DesktopWidget> DesktopWidgetFactory::createCard(
     const std::string action = getStringSetting(settings, "action", "wifi");
     widget = std::make_unique<desktop_cards::QuickCard>(
         action, ShortcutRegistry::create(action, *m_shortcuts), m_scriptDeps.configService
+    );
+  } else if (type == "notes" && m_notes != nullptr) {
+    widget = std::make_unique<desktop_cards::NotesCard>(
+        drawn, *m_notes, desktop_cards::notesSettingsFrom(settings, desk::notes::defaultNotesFolder()),
+        m_scriptDeps.configService
     );
   } else if (type == "photo") {
     widget = std::make_unique<desktop_cards::PhotoCard>(drawn, desktop_cards::photoSettingsFrom(settings), m_dirWatcher);

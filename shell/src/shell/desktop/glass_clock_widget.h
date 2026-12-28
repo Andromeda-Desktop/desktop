@@ -40,6 +40,8 @@ public:
   // The wallpaper as its output shows it, for the halo round the letters; empty when unknown.
   void setBackdropLuma(LumaGrid luma);
   [[nodiscard]] const desktop_clock::Settings& settings() const noexcept { return m_settings; }
+  // The shown clock stays until the new one is drawn.
+  void setSettings(desktop_clock::Settings settings);
 
   [[nodiscard]] float clockGlassOpacity() const noexcept override { return 1.0F; }
   [[nodiscard]] GlassCoverage clockGlassMask(Renderer& renderer) const override;
@@ -78,14 +80,15 @@ private:
   void open();
 
   bool m_sample = false;
-  const desktop_clock::Settings m_settings;
+  desktop_clock::Settings m_settings;
   const ConfigService* m_config = nullptr;
 
   ClockState m_state;
   std::optional<ClockPlacement> m_place;
   std::optional<Frame> m_wanted;
   std::optional<Shown> m_shown;
-  std::uint64_t m_request = 0;
+  // Glass is being drawn off the UI thread, one frame at a time: the newest wanted one follows when it is done.
+  bool m_drawing = false;
   bool m_visible = true;
   Timer m_timer;
 
