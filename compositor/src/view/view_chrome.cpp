@@ -1,6 +1,5 @@
 #include "core/tracy.h"
 #include "design_tokens.h"
-#include "layer/layer_surface.h"
 #include "layout/layout_mode.h"
 #include "layout/scrolling.h"
 #include "model/model_context.h"

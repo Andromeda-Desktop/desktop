@@ -137,6 +137,7 @@ namespace andromeda {
     // Scale may have changed; every surface must hear about it or scale-aware
     // clients keep mapping input with the stale scale.
     m_windows.refreshScales();
+    m_layerSurfaces.refreshScales();
     scheduleLidHoldReconcile();
   }
 
@@ -995,7 +996,7 @@ namespace andromeda {
         int y = 0;
         inhibited = view->mapped() && wlr_scene_node_coords(&view->sceneTree()->node, &x, &y);
       } else if (wlr_layer_surface_v1* wlrLayer = wlr_layer_surface_v1_try_from_wlr_surface(root)) {
-        auto* layer = static_cast<LayerSurface*>(wlrLayer->data);
+        auto* layer = LayerSurface::fromSurface(wlrLayer->surface);
         Output* output = layer != nullptr ? layer->output() : nullptr;
         int x = 0;
         int y = 0;

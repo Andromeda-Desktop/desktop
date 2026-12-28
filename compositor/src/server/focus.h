@@ -39,6 +39,7 @@ namespace andromeda {
     [[nodiscard]] wlr_surface* focusedSurface() const override;
     [[nodiscard]] wlr_seat* seat() const override;
     [[nodiscard]] LayerSurface* exclusiveKeyboardLayer() const override;
+    void focusExclusiveLayer() override;
     View* viewAt(double lx, double ly, wlr_surface** surface, double* sx, double* sy, LayerSurface** layer) override;
 
     // A data-device drag suppresses seat keyboard enters while its grab is

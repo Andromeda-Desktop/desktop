@@ -1089,6 +1089,7 @@ namespace andromeda {
             .layers = m_layers,
             .screens = m_screens,
             .windows = m_windows,
+            .layerSurfaces = m_layerSurfaces,
             .displaced = m_displaced,
             .session = m_sessionState,
             .animation = *m_animationLoop,
@@ -1855,7 +1856,7 @@ namespace andromeda {
 
   void Server::clearRegistry() { registry().clear(); }
 
-  void Server::clearLayerSurfaces() { m_windows.clearLayerSurfaces(); }
+  void Server::clearLayerSurfaces() { m_layerSurfaces.clear(); }
 
   void Server::dropScratchpads() { m_windows.dropScratchpads(); }
 

@@ -221,6 +221,7 @@ namespace andromeda {
     }
     updateOutputManagerConfig();
     m_windows.refreshScales();
+    m_layerSurfaces.refreshScales();
     scheduleDisplayLayoutRestore();
     scheduleLidHoldReconcile();
     // Startup shows every output's diagnostics once the banner exists; a later hotplug may bring a shadowed table.
@@ -305,6 +306,7 @@ namespace andromeda {
     }
     // Scratchpad and pinned views rehome without going through setWorkspace.
     m_windows.refreshScales();
+    m_layerSurfaces.refreshScales();
     scheduleDisplayLayoutRestore();
     scheduleLidHoldReconcile();
     m_outputConfigurator->applyWaitingConfig();
@@ -972,6 +974,7 @@ namespace andromeda {
       m_server.colorPort().updatePreferredDescriptions();
       m_server.refocus();
       m_server.m_windows.refreshScales();
+      m_server.m_layerSurfaces.refreshScales();
 
       // 7: save displays.toml and remember the layout of the connected set for Client and Enable only.
       const bool userApply = origin == OutputApplyOrigin::Client || origin == OutputApplyOrigin::Enable;

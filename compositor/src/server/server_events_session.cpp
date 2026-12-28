@@ -95,7 +95,7 @@ namespace andromeda {
       if (std::ranges::find(ruleGlobals, std::string_view("zwlr_layer_shell_v1")) == ruleGlobals.end()) {
         if (self->m_deniedLayerShellApps.contains(app)) {
           LayerSurface* denied = surface.get();
-          self->m_windows.addLayerSurface(std::move(surface));
+          self->m_layerSurfaces.add(std::move(surface));
           // Sends closed; destroy removes the surface again.
           wlr_layer_surface_v1_destroy(denied->layerSurface());
           return;
@@ -126,8 +126,8 @@ namespace andromeda {
       self->holdQosThawIntent(true);
     }
     const bool awaiting = surface->awaitingAccess();
-    self->m_windows.addLayerSurface(std::move(surface));
-    self->m_windows.raiseStatusSurfaces();
+    self->m_layerSurfaces.add(std::move(surface));
+    self->m_layerSurfaces.raiseStatus();
     self->scheduleIpcLayersEvent();
     if (awaiting) {
       self->promptLayerShellAccess();
@@ -467,7 +467,7 @@ namespace andromeda {
   }
 
   void Server::removeLayerSurface(LayerSurface* layerSurface, wlr_output* output) {
-    m_windows.removeLayerSurface(layerSurface);
+    m_layerSurfaces.remove(layerSurface);
     arrangeLayers(output);
     scheduleIpcLayersEvent();
   }

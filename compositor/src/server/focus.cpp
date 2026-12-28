@@ -5,6 +5,7 @@
 #include "input/input_settings.h"
 #include "input/keyboards.h"
 #include "layer/layer_surface.h"
+#include "layer/layer_surfaces.h"
 #include "layout/layout.h"
 #include "model/output_policy_port.h"
 #include "output/output.h"
@@ -246,12 +247,18 @@ namespace andromeda {
   wlr_seat* FocusManager::seat() const { return m_context.above.seat->wlr(); }
 
   LayerSurface* FocusManager::exclusiveKeyboardLayer() const {
-    for (const auto& entry : m_context.model.windows.layerSurfaces()) {
+    for (const auto& entry : m_context.model.layerSurfaces.all()) {
       if (entry->exclusiveKeyboard()) {
         return entry.get();
       }
     }
     return nullptr;
+  }
+
+  void FocusManager::focusExclusiveLayer() {
+    if (LayerSurface* layer = exclusiveKeyboardLayer()) {
+      layer->focus();
+    }
   }
 
   bool FocusManager::retainCurrentKeyboardFocus() {

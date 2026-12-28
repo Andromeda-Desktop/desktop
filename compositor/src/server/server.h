@@ -8,6 +8,7 @@
 #include "core/session_state.h"
 #include "input/keyboard_layout.h"
 #include "input/lid_state.h"
+#include "layer/layer_surfaces.h"
 #include "model/activity_port.h"
 #include "model/model_context.h"
 #include "model/model_events.h"
@@ -451,9 +452,7 @@ namespace andromeda {
     [[nodiscard]] std::span<const std::unique_ptr<Output>> outputs() const { return m_screens.all(); }
     [[nodiscard]] std::span<const std::unique_ptr<View>> views() const { return m_windows.all(); }
     [[nodiscard]] ViewRegistry& registry() { return m_windows.registry(); }
-    [[nodiscard]] std::span<const std::unique_ptr<LayerSurface>> layerSurfaces() const {
-      return m_windows.layerSurfaces();
-    }
+    [[nodiscard]] std::span<const std::unique_ptr<LayerSurface>> layerSurfaces() const { return m_layerSurfaces.all(); }
     // Registers a view created for a new toplevel of either shell role.
     View& adoptView(std::unique_ptr<View> view) override;
 
@@ -1299,6 +1298,7 @@ namespace andromeda {
     std::unique_ptr<LargeTextReader> m_largeText;     // destroyed by clearKeyboards()
     std::unique_ptr<ScreenReader> m_screenReader;     // destroyed by clearKeyboards()
     Windows m_windows;
+    LayerSurfaces m_layerSurfaces;
     PopupReturns m_popupReturns;
 
     // Above the teardown block: destroyDisplay releases them before wl_display_destroy, so they must outlive its step.

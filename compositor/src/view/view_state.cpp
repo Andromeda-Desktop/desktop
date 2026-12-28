@@ -1,7 +1,7 @@
 #include "core/log.h"
 #include "core/session_state.h"
 #include "input/input_settings.h"
-#include "layer/layer_surface.h"
+#include "layer/layer_host.h"
 #include "layout/scrolling.h"
 #include "model/focus_port.h"
 #include "model/model_context.h"
@@ -1268,7 +1268,7 @@ namespace andromeda {
       m_model.ports.overview->onViewPinnedChanged(this);
     }
     if (fullscreen && mapped() && m_onActiveWorkspace) {
-      LayerSurface* layer = LayerSurface::fromSurface(m_model.ports.focus->focusedSurface());
+      LayerHost* layer = LayerHost::fromSurface(m_model.ports.focus->focusedSurface());
       if (layer != nullptr && layer->output() == currentOutput() && !layer->acceptsKeyboard()) {
         m_model.ports.focus->focusView(this, FocusReason::Startup);
       }

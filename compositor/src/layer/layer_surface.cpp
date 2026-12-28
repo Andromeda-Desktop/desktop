@@ -1,4 +1,5 @@
 #include "layer/layer_surface.h"
+#include "layer/layer_surfaces.h"
 #include "scene/surface_shape.h"
 #include "scene/rounded_glass_coverage.h"
 
@@ -40,6 +41,7 @@ extern "C" {
 
 #include <algorithm>
 #include <functional>
+#include <ranges>
 #include <array>
 #include <cmath>
 #include <vector>
@@ -321,31 +323,8 @@ namespace andromeda {
 
   } // namespace
 
-  std::optional<wlr_box> LayerSurface::boxToLayout(wlr_surface* surface, const wlr_box& box) {
-    const LayerSurface* layer = surface != nullptr ? LayerSurface::fromSurface(surface) : nullptr;
-    if (layer == nullptr || layer->scene() == nullptr || box.width <= 0 || box.height <= 0) {
-      return std::nullopt;
-    }
-    int x = 0;
-    int y = 0;
-    wlr_scene_node_coords(&layer->scene()->tree->node, &x, &y);
-    return wlr_box{x + box.x, y + box.y, box.width, box.height};
-  }
-
   LayerSurface* LayerSurface::fromSurface(wlr_surface* surface) {
-    wlr_surface* walk = surface;
-    while (walk != nullptr) {
-      walk = wlr_surface_get_root_surface(walk);
-      if (wlr_layer_surface_v1* layer = wlr_layer_surface_v1_try_from_wlr_surface(walk)) {
-        return static_cast<LayerSurface*>(layer->data);
-      }
-      if (wlr_xdg_popup* popup = wlr_xdg_popup_try_from_wlr_surface(walk)) {
-        walk = popup->parent;
-        continue;
-      }
-      break;
-    }
-    return nullptr;
+    return static_cast<LayerSurface*>(LayerHost::fromSurface(surface));
   }
 
   LayerSurface::LayerSurface(const ModelContext& model, wlr_layer_surface_v1* layerSurface)
@@ -403,7 +382,7 @@ namespace andromeda {
     m_rule =
         resolveLayerRules(config(), ruleText(m_layerSurface->namespace_), layerOf(layer), m_model.animation.uptimeMs());
     m_scene->tree->node.data = sceneNodeData(this);
-    m_layerSurface->data = this;
+    m_layerSurface->data = static_cast<LayerHost*>(this);
 
     m_map.notify = onMap;
     wl_signal_add(&m_layerSurface->surface->events.map, &m_map);
@@ -862,7 +841,7 @@ namespace andromeda {
     }
     wlr_scene_node_reparent(&m_popupTree->node, out->layerPopupTree(layer));
     wlr_scene_node_reparent(&m_scene->tree->node, homeTree(*out, layer));
-    m_model.windows.raiseStatusSurfaces();
+    m_model.layerSurfaces.raiseStatus();
   }
 
   void LayerSurface::lift(Output& output, wlr_scene_tree* tree) {
@@ -2027,6 +2006,35 @@ namespace andromeda {
     // The popup tree shares the surface origin and stacks above its shell layer's regular surfaces.
     wlr_scene_node_raise_to_top(&m_popupTree->node);
     new Popup(m_model, popup, m_popupTree, nullptr);
+  }
+
+  LayerSurfaces::LayerSurfaces() = default;
+
+  LayerSurfaces::~LayerSurfaces() = default;
+
+  void LayerSurfaces::add(std::unique_ptr<LayerSurface> surface) { m_surfaces.push_back(std::move(surface)); }
+
+  void LayerSurfaces::remove(const LayerSurface* surface) {
+    std::erase_if(m_surfaces, [surface](const std::unique_ptr<LayerSurface>& entry) { return entry.get() == surface; });
+  }
+
+  void LayerSurfaces::clear() { m_surfaces.clear(); }
+
+  void LayerSurfaces::raiseStatus() {
+    LayerSurface::RaisedStack raised;
+    for (const auto rank : {LayerSurface::Stacking::Cover, LayerSurface::Stacking::Status}) {
+      for (const auto& layer : m_surfaces | std::views::reverse) {
+        if (layer->stacking() == rank) {
+          layer->raiseUnder(raised);
+        }
+      }
+    }
+  }
+
+  void LayerSurfaces::refreshScales() {
+    for (const auto& layer : m_surfaces) {
+      layer->notifyOutputScale();
+    }
   }
 
 } // namespace andromeda

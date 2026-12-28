@@ -5,7 +5,6 @@
 #include "core/render_device.h"
 #include "core/session_state.h"
 #include "core/tracy.h"
-#include "layer/layer_surface.h"
 #include "layout/create_layout.h"
 #include "layout/scrolling.h"
 #include "model/activity_port.h"
@@ -1389,9 +1388,7 @@ namespace andromeda {
     }
     // The commit that leaves fullscreen uncovers top-layer surfaces, so an exclusive one takes the seat back.
     if (m_committedFullscreen && !currentFullscreen() && mapped()) {
-      if (LayerSurface* layer = m_model.ports.focus->exclusiveKeyboardLayer()) {
-        layer->focus();
-      }
+      m_model.ports.focus->focusExclusiveLayer();
     }
     // Until this commit the window still filled the display, and with it the variable refresh stayed on.
     if (m_committedFullscreen != currentFullscreen()) {

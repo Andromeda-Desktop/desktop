@@ -1,4 +1,6 @@
 #include "overview/overview_internal.h"
+
+#include "layer/layer_surfaces.h"
 #include "scene/appearance_settings.h"
 #include "server/client_protocols.h"
 #include "server/dsk_surface.h"
@@ -30,7 +32,7 @@ namespace andromeda {
           continue;
         }
         wlr_scene_tree* tree = wlr_scene_tree_from_node(child);
-        for (const auto& candidate : m_context.model.windows.layerSurfaces()) {
+        for (const auto& candidate : m_context.model.layerSurfaces.all()) {
           if (!candidate->mapped() || candidate->scene() == nullptr || candidate->scene()->tree != tree) {
             continue;
           }

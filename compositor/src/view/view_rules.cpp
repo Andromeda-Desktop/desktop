@@ -5,7 +5,6 @@
 #include "core/animation_loop.h"
 #include "core/log.h"
 #include "core/render_device.h"
-#include "layer/layer_surface.h"
 #include "layout/scrolling.h"
 #include "model/activity_port.h"
 #include "model/focus_port.h"

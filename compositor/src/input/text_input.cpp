@@ -4,7 +4,7 @@
 #include "input/keyboard_lift.h"
 #include "input/keyboards.h"
 #include "input/magnifier.h"
-#include "layer/layer_surface.h"
+#include "layer/layer_host.h"
 #include "output/output.h"
 #include "output/screens.h"
 #include "policy/desktop_shell_part.h"
@@ -696,7 +696,7 @@ namespace andromeda {
             root != nullptr ? wlr_layer_surface_v1_try_from_wlr_surface(root) : nullptr;
         layerSurface != nullptr && layerSurface->data != nullptr
     ) {
-      auto* layer = static_cast<LayerSurface*>(layerSurface->data);
+      auto* layer = static_cast<LayerHost*>(layerSurface->data);
       int lx = 0;
       int ly = 0;
       wlr_scene_node_coords(&layer->scene()->tree->node, &lx, &ly);

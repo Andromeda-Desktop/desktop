@@ -6,7 +6,6 @@
 #include "core/log.h"
 #include "core/render_device.h"
 #include "core/session_state.h"
-#include "layer/layer_surface.h"
 #include "layout/scrolling.h"
 #include "model/activity_port.h"
 #include "model/color_port.h"

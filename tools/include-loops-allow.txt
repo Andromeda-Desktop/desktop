@@ -12,10 +12,8 @@ compositor 12
   view
   workspace
   xwayland
-compositor-files 9
+compositor-files 7
   displaced_windows
-  layer_surface
-  popup
   registry
   scratchpad
   tab_presenter

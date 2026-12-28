@@ -3,6 +3,7 @@
 #include "config/store.h"
 #include "core/log.h"
 #include "core/render_device.h"
+#include "layer/layer_surfaces.h"
 #include "layout/scrolling.h"
 #include "model/focus_port.h"
 #include "model/model_context.h"
@@ -775,6 +776,7 @@ namespace andromeda {
     if (restored > 0) {
       kLog.info("restored {} displaced windows", restored);
       m_model.windows.refreshScales();
+      m_model.layerSurfaces.refreshScales();
     }
     if (restored > 0 || workspaceSelectionRestored) {
       m_model.ports.focus->refocusAfterReplug();

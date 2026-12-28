@@ -9,6 +9,7 @@ namespace andromeda {
   class DisplacedWindows;
   class EffectRegistry;
   class EffectSlots;
+  class LayerSurfaces;
   class PopupReturns;
   class RenderDevice;
   class SceneLayers;
@@ -23,6 +24,7 @@ namespace andromeda {
     SceneLayers& layers;
     Screens& screens;
     Windows& windows;
+    LayerSurfaces& layerSurfaces;
     DisplacedWindows& displaced;
     const SessionState& session; // the model reads it, only Server writes it
     AnimationLoop& animation;

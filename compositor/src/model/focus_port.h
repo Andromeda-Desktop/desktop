@@ -68,6 +68,7 @@ namespace andromeda {
     // The layer surface holding exclusive keyboard focus, if any. While one
     // exists it owns the seat and views only get chrome, not the keyboard.
     [[nodiscard]] virtual LayerSurface* exclusiveKeyboardLayer() const = 0;
+    virtual void focusExclusiveLayer() = 0;
     // Hit-test the scene. Returns the view under the point, or nullptr with `layer` set when a layer surface is there
     // instead. `surface` receives the wlr_surface under the point in either case, with `sx`/`sy` surface-local.
     virtual View* viewAt(double lx, double ly, wlr_surface** surface, double* sx, double* sy, LayerSurface** layer) = 0;

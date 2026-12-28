@@ -2,7 +2,7 @@
 
 #include "core/animation_loop.h"
 #include "dsk-surface-v1-protocol.h"
-#include "layer/layer_surface.h"
+#include "layer/layer_host.h"
 #include "model/activity_port.h"
 #include "model/model_context.h"
 #include "output/output.h"
@@ -65,7 +65,7 @@ namespace andromeda {
   }
 
   Output* Popup::parentOutput() const {
-    if (const LayerSurface* layer = LayerSurface::fromSurface(m_popup->parent)) {
+    if (const LayerHost* layer = LayerHost::fromSurface(m_popup->parent)) {
       return layer->output();
     }
     const View* view = View::fromSurface(m_popup->parent);
@@ -94,7 +94,7 @@ namespace andromeda {
       const auto parent = std::ranges::find_if(livePopups(), [this](const Popup* other) {
         return other->m_popup->base->surface == m_popup->parent;
       });
-      const LayerSurface* layer = LayerSurface::fromSurface(m_popup->parent);
+      const LayerHost* layer = LayerHost::fromSurface(m_popup->parent);
       const RoleInks* from = parent != livePopups().end() ? &(*parent)->m_inks : layer != nullptr ? &layer->inks() : nullptr;
       if (from == nullptr || !m_inks.adopt(*from)) {
         // The scene node takes the place the popup is configured with only once the client acks it.
@@ -321,9 +321,8 @@ namespace andromeda {
 
   glass::Material Popup::glassMaterial() const {
     // A shell popover takes the island glass.
-    glass::Material material = configGlass(
-        LayerSurface::fromSurface(m_popup->parent) != nullptr ? glass::Kind::Shape : glass::Kind::Menu
-    );
+    glass::Material material =
+        configGlass(LayerHost::fromSurface(m_popup->parent) != nullptr ? glass::Kind::Shape : glass::Kind::Menu);
     // Without a dsk shape the card edge is unknown: a rim or lens would trace the square buffer box.
     material.rim = 0.0F;
     material.lens = 0.0F;
@@ -377,7 +376,7 @@ namespace andromeda {
     PopupGlass glass{.options = {}, .material = glassMaterial(), .region = std::nullopt};
     const pixman_region32_t* region = nullptr;
     wlr_surface* surface = m_popup->base->surface;
-    if (LayerSurface* layer = LayerSurface::fromSurface(m_popup->parent)) {
+    if (LayerHost* layer = LayerHost::fromSurface(m_popup->parent)) {
       glass.options = layer->popupBlurOptions();
       region = layer->clientBlurRegion(surface);
     } else if (View* view = View::fromSurface(m_popup->parent)) {
@@ -419,7 +418,7 @@ namespace andromeda {
   }
 
   void Popup::unconstrain() {
-    if (LayerSurface* layer = LayerSurface::fromSurface(m_popup->parent)) {
+    if (LayerHost* layer = LayerHost::fromSurface(m_popup->parent)) {
       layer->unconstrainPopup(m_popup);
     } else if (View* view = View::fromSurface(m_popup->parent)) {
       view->unconstrainPopup(m_popup);
@@ -460,7 +459,7 @@ namespace andromeda {
     if (m_popup->seat == nullptr) {
       return;
     }
-    if (LayerSurface* layer = LayerSurface::fromSurface(m_popup->parent)) {
+    if (LayerHost* layer = LayerHost::fromSurface(m_popup->parent)) {
       layer->focusForPopupGrab();
     }
   }

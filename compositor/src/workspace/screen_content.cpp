@@ -1,6 +1,7 @@
 #include "workspace/screen_content.h"
 
 #include "layer/layer_surface.h"
+#include "layer/layer_surfaces.h"
 #include "model/color_port.h"
 #include "model/focus_port.h"
 #include "model/model_context.h"
@@ -232,7 +233,7 @@ namespace andromeda {
     const auto soonest = [&recheckMs](int ms) {
       recheckMs = ms > 0 && (recheckMs == 0 || ms < recheckMs) ? ms : recheckMs;
     };
-    for (const auto& layer : m_model.windows.layerSurfaces()) {
+    for (const auto& layer : m_model.layerSurfaces.all()) {
       if (layer->output() == &m_output) {
         soonest(layer->pollBackdrop());
       }
@@ -248,7 +249,7 @@ namespace andromeda {
   }
 
   bool ScreenContent::showsNothing() const {
-    return std::ranges::none_of(m_model.windows.layerSurfaces(), [](const auto& layer) { return layer->mapped(); })
+    return std::ranges::none_of(m_model.layerSurfaces.all(), [](const auto& layer) { return layer->mapped(); })
         && std::ranges::none_of(m_model.windows.all(), [](const auto& view) { return view->mapped(); });
   }
 
@@ -301,7 +302,10 @@ namespace andromeda {
         : WindowIdentity{};
   }
 
-  void ScreenContent::scaleChanged() { m_model.windows.refreshScales(); }
+  void ScreenContent::scaleChanged() {
+    m_model.windows.refreshScales();
+    m_model.layerSurfaces.refreshScales();
+  }
   void ScreenContent::outputReturned() { m_model.displaced.scheduleRestore(); }
 
 } // namespace andromeda

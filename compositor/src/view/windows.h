@@ -10,10 +10,9 @@
 namespace andromeda {
 
   class CloseSnapshots;
-  class LayerSurface;
   class ScratchpadManager;
 
-  // Every window and layer surface, the scratchpads that hold some of them, and the pictures closed ones leave behind.
+  // Every window, the scratchpads that hold some of them, and the pictures closed ones leave behind.
   class Windows final : public WindowEffectsPort {
   public:
     Windows();
@@ -28,14 +27,7 @@ namespace andromeda {
     [[nodiscard]] std::vector<View*> sorted() const;
     [[nodiscard]] std::vector<WindowEffectSlots> effectSlots() const override;
 
-    [[nodiscard]] std::span<const std::unique_ptr<LayerSurface>> layerSurfaces() const { return m_layerSurfaces; }
-    void addLayerSurface(std::unique_ptr<LayerSurface> surface);
-    void removeLayerSurface(const LayerSurface* surface);
-    void clearLayerSurfaces();
-    // Puts every status surface back on top of its layer, and every cover above them (LayerSurface::Stacking).
-    void raiseStatusSurfaces();
-
-    // Re-send every surface's output scale (views, layer surfaces, popups). Run after anything that changes an output's
+    // Re-send every window's output scale, popups included. Run after anything that changes an output's
     // scale or moves surfaces between outputs outside setWorkspace; the notifies dedup, so extra calls are cheap.
     void refreshScales();
 
@@ -48,7 +40,6 @@ namespace andromeda {
 
   private:
     ViewRegistry m_registry;
-    std::vector<std::unique_ptr<LayerSurface>> m_layerSurfaces;
     std::unique_ptr<CloseSnapshots> m_closeSnapshots;
     std::unique_ptr<ScratchpadManager> m_scratchpads;
   };

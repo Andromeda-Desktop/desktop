@@ -1,7 +1,7 @@
 #include "config/config.h"
 #include "config/resolve.h"
 #include "core/log.h"
-#include "layer/layer_surface.h"
+#include "layer/layer_host.h"
 #include "model/focus_port.h"
 #include "model/model_context.h"
 #include "model/model_events.h"
@@ -201,7 +201,7 @@ namespace andromeda {
 
   void View::handleForeignRectangle(void* data) {
     const auto* event = static_cast<wlr_foreign_toplevel_handle_v1_set_rectangle_event*>(data);
-    m_dockIconBox = LayerSurface::boxToLayout(event->surface, {event->x, event->y, event->width, event->height});
+    m_dockIconBox = LayerHost::boxToLayout(event->surface, {event->x, event->y, event->width, event->height});
   }
 
   void View::handleForeignDestroy() {
