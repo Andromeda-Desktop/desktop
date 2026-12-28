@@ -1,32 +1,32 @@
 #pragma once
 
-#include "output/held_frame.h"
-#include "output/held_frame_phase.h"
-
-#include <chrono>
-
 #include "config/value_parse.h"
 #include "core/dirty.h"
 #include "core/precise_timer.h"
 #include "layer/role_inks.h"
+#include "model/still_port.h"
 #include "output/color_profile.h"
 #include "output/configured_commit.h"
-#include "model/still_port.h"
 #include "output/cursor_plane_pace.h"
 #include "output/direct_scanout.h"
 #include "output/frame_schedule.h"
 #include "output/hdr_metadata.h"
 #include "output/hdr_transition.h"
+#include "output/held_frame.h"
+#include "output/held_frame_phase.h"
 #include "output/late_latch.h"
+#include "output/output_frame.h"
 #include "output/stall_probe.h"
 #include "output/zoom.h"
 #include "scene/effect_audio.h"
+#include "scene/effect_screens.h"
 #include "scene/effect_selection.h"
 #include "util/listener.h"
 #include "util/tracked.h"
 #include "view/frame_pace.h"
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -69,7 +69,7 @@ namespace andromeda {
   struct OutputRule;
   struct TearingWindow;
 
-  class Output : public Trackable {
+  class Output final : public Trackable, public OutputFrame, public EffectScreen {
   public:
     static constexpr uint32_t kLayerCount = 4;
 
@@ -79,7 +79,7 @@ namespace andromeda {
     Output(const Output&) = delete;
     Output& operator=(const Output&) = delete;
 
-    [[nodiscard]] wlr_output* wlr() const { return m_output; }
+    [[nodiscard]] wlr_output* wlr() const override { return m_output; }
     // The inks the role glass on this output shares across surfaces.
     [[nodiscard]] InkGroups& inkGroups() { return m_inkGroups; }
     enum class FrameSample : std::uint8_t { Started, Busy, None };
@@ -94,8 +94,8 @@ namespace andromeda {
     void refreshPointerOnHitChange();
     // Frees the frame-log GPU timers; call before their renderer is destroyed.
     void dropFrameTimers();
-    [[nodiscard]] OutputIdentity identity() const;
-    [[nodiscard]] wlr_scene_output* sceneOutput() const { return m_sceneOutput; }
+    [[nodiscard]] OutputIdentity identity() const override;
+    [[nodiscard]] wlr_scene_output* sceneOutput() const override { return m_sceneOutput; }
     // Create an opaque scene mask matching a pending configured state. The
     // caller owns the returned node and must keep it through the commit.
     [[nodiscard]] wlr_scene_rect* createConfiguredFrameMask(const wlr_output_state& state) const;
@@ -110,7 +110,7 @@ namespace andromeda {
     [[nodiscard]] wlr_scene_tree* fullscreenRoot() const { return m_fullscreenRoot; }
     [[nodiscard]] wlr_scene_tree* pinnedRoot() const { return m_pinnedRoot; }
     // Full logical box at the live layout origin, or the last arranged origin while temporarily removed.
-    [[nodiscard]] wlr_box layoutBox() const;
+    [[nodiscard]] wlr_box layoutBox() const override;
     // Whether any of `box`, in layout coordinates, is on this output.
     [[nodiscard]] bool overlaps(const wlr_box& box) const;
     [[nodiscard]] wlr_box usableArea() const;
@@ -150,7 +150,7 @@ namespace andromeda {
     void markDirty(Dirty what);
     // The one frame request from outside Output. Skips the idle wakeup when no frame can follow: wlroots drops frame
     // events of a disabled or powered-off output, handleFrame those of an inactive session or a stopping server.
-    void requestFrame();
+    void requestFrame() override;
     // A frame event at the next refresh, for motion and frame callbacks. Unlike requestFrame it commits nothing when
     // nothing on screen changed, so the display can stay in self refresh.
     void requestTick();
@@ -159,11 +159,11 @@ namespace andromeda {
     static void requestFrameOn(wlr_output* output);
     // Asks for a frame on behalf of persistent effects.
     void scheduleEffectFrame();
-    void scheduleAudioFrame();
+    void scheduleAudioFrame() override;
     // Pushes the effect capture policy and the screen and cursor presets to this output's scene. Detached while
     // effects are suspended; the instances are visible only while the output is enabled.
-    void applyOutputEffects();
-    [[nodiscard]] EffectSlot& screenEffectSlot() { return m_screenEffectSlot; }
+    void applyOutputEffects() override;
+    [[nodiscard]] EffectSlot& screenEffectSlot() override { return m_screenEffectSlot; }
     [[nodiscard]] const EffectSlot& screenEffectSlot() const { return m_screenEffectSlot; }
     // Captures are released only by a built frame: asks for one when the last frame kept effects out of a capture.
     void scheduleEffectCaptureRelease();
@@ -236,10 +236,10 @@ namespace andromeda {
     void dropMirrorSource();
     [[nodiscard]] HdrMode hdrMode() const;
     [[nodiscard]] bool hdrRequested() const;
-    [[nodiscard]] bool hdrActive() const;
+    [[nodiscard]] bool hdrActive() const override;
     // The transform from desktop content to this display's colors, or null. An HDR display takes standard colors and
     // corrects them itself.
-    [[nodiscard]] wlr_color_transform* displayTransform(bool hdr) const;
+    [[nodiscard]] wlr_color_transform* displayTransform(bool hdr) const override;
     [[nodiscard]] bool automaticHdrAvailable() const;
     [[nodiscard]] bool bitDepthActive() const;
     [[nodiscard]] const std::string& hdrFallbackReason() const { return m_hdrFallbackReason; }
@@ -323,7 +323,7 @@ namespace andromeda {
     [[nodiscard]] bool tearingEligible(View* view) const;
     [[nodiscard]] bool tearingAllowed(const TearingWindow& window) const;
     void resetTearingState();
-    void applyDirectScanoutConfig();
+    void applyDirectScanoutConfig() override;
     // Zoom, a mirror and the theme fade read the frame back, so everything on screen has to be composited into it.
     [[nodiscard]] bool frameRead() const;
     // Loads the configured color profile when the setting or the file changed, and says whether it did.
@@ -538,7 +538,7 @@ namespace andromeda {
     std::optional<HdrStaticMetadata> m_hdrStaticMetadata;
     std::optional<float> m_runtimeSdrWhite;
     wlr_scene_output* m_sceneOutput = nullptr;
-    OutputZoom m_zoom{m_model, *this};
+    OutputZoom m_zoom{m_model, *this, *this};
     wlr_scene_tree* m_layerTrees[kLayerCount]{};
     wlr_scene_tree* m_desktopCoverTree = nullptr; // see Server::desktopCoverTree
     wlr_scene_tree* m_layerPopupTrees[kLayerCount]{};

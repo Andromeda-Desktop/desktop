@@ -86,4 +86,19 @@ namespace andromeda {
     return fullArea;
   }
 
+  EffectScreen& Screens::effectScreen(size_t index) const { return *m_outputs[index]; }
+
+  const wlr_output* Screens::outputUnder(double lx, double ly) const {
+    const Output* output = at(lx, ly);
+    return output != nullptr ? output->wlr() : nullptr;
+  }
+
+  void Screens::scheduleEffectFrame(const void* output) const {
+    for (const auto& entry : m_outputs) {
+      if (entry.get() == output) {
+        entry->scheduleEffectFrame();
+      }
+    }
+  }
+
 } // namespace andromeda

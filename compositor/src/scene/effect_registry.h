@@ -77,7 +77,7 @@ namespace andromeda {
     // Records an instance; schedules its output's effect frame when that output gains its first eligible instance.
     void updateInstance(const void* owner, const EffectInstanceState& state);
     void removeInstance(const void* owner);
-    void removeOutput(const Output* output);
+    void removeOutput(const Output* output, const wlr_output* wlrOutput);
     // Keep the light layer while prepared programs or snapshots require it.
     void syncLightLayer();
     void retainRequirements(const fx_effect_requirements& requirements);

@@ -1,7 +1,6 @@
 #include "server/fifo.h"
 
 #include "fifo-v1-protocol.h"
-#include "output/output.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -15,7 +14,7 @@ namespace andromeda {
 
   } // namespace
 
-  FifoManager::FifoManager(wl_display* display) {
+  FifoManager::FifoManager(wl_display* display, RequestFrame requestFrame) : m_requestFrame(requestFrame) {
     m_global = wl_global_create(display, &wp_fifo_manager_v1_interface, kVersion, this, bind);
   }
 
@@ -145,7 +144,7 @@ namespace andromeda {
       update.lock = wlr_surface_lock_pending(state->surface);
       // A barrier clears only at a latch, and nothing else may be about to draw this output.
       wlr_surface_output* entry;
-      wl_list_for_each(entry, &state->surface->current_outputs, link) { Output::requestFrameOn(entry->output); }
+      wl_list_for_each(entry, &state->surface->current_outputs, link) { state->manager->m_requestFrame(entry->output); }
     }
     state->updates.push_back(update);
   }

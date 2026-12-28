@@ -8,7 +8,7 @@
 #include "design_tokens.h"
 #include "model/magnifier_port.h"
 #include "model/model_context.h"
-#include "output/output.h"
+#include "output/output_frame.h"
 #include "scene/animation_settings.h"
 #include "scene/appearance_settings.h"
 #include "scene/surface_shadow.h"
@@ -34,7 +34,8 @@ namespace andromeda {
     }
   } // namespace
 
-  OutputZoom::OutputZoom(const ModelContext& model, Output& output) : m_model(model), m_output(output) {
+  OutputZoom::OutputZoom(const ModelContext& model, Output& output, OutputFrame& frame)
+      : m_model(model), m_output(output), m_frame(frame) {
     m_view.setMetrics({.margin = Tokens::componentZoomMargin, .lens = Tokens::componentZoomLens});
     m_model.animation.add(*this);
   }
@@ -49,7 +50,7 @@ namespace andromeda {
   double OutputZoom::shown() const { return m_log.animating() ? std::max(1.0, std::exp(m_log.current())) : m_target; }
 
   void OutputZoom::updateScreen() {
-    const wlr_box box = m_output.layoutBox();
+    const wlr_box box = m_frame.layoutBox();
     m_view.setScreen(box.width, box.height);
   }
 
@@ -115,7 +116,7 @@ namespace andromeda {
 
   void OutputZoom::movePointer(double lx, double ly, bool absolute) {
     updateScreen();
-    const wlr_box box = m_output.layoutBox();
+    const wlr_box box = m_frame.layoutBox();
     const auto move = [&] { m_view.movePointer(lx - box.x, ly - box.y, absolute); };
     // Following the pointer is immediate; taking the view back from the caret or focus travels.
     if (!m_view.followsPointer()) {
@@ -131,20 +132,20 @@ namespace andromeda {
 
   void OutputZoom::warpPointer(double lx, double ly) {
     updateScreen();
-    const wlr_box box = m_output.layoutBox();
+    const wlr_box box = m_frame.layoutBox();
     glide([&] { m_view.warpPointer(lx - box.x, ly - box.y); });
   }
 
   void OutputZoom::follow(const wlr_fbox& rect) {
     updateScreen();
-    const wlr_box box = m_output.layoutBox();
+    const wlr_box box = m_frame.layoutBox();
     glide([&] {
       m_view.follow({.x = rect.x - box.x, .y = rect.y - box.y, .width = rect.width, .height = rect.height});
     });
   }
 
   ZoomPlacement OutputZoom::placement() const {
-    const wlr_box box = m_output.layoutBox();
+    const wlr_box box = m_frame.layoutBox();
     if (!magnifies()) {
       const ZoomRect screen{.x = 0, .y = 0, .width = double(box.width), .height = double(box.height)};
       return {.source = screen, .dest = screen};
@@ -166,7 +167,7 @@ namespace andromeda {
     if (!magnifies()) {
       return;
     }
-    const wlr_box box = m_output.layoutBox();
+    const wlr_box box = m_frame.layoutBox();
     double x = lx - box.x;
     double y = ly - box.y;
     placement().contentAt(x, y);
@@ -181,7 +182,7 @@ namespace andromeda {
   bool OutputZoom::tickAnimations(double nowMsec) {
     bool moved = false;
     if (m_log.tick(nowMsec)) {
-      static_cast<void>(m_log.finishSpringTail(m_output.layoutBox().width));
+      static_cast<void>(m_log.finishSpringTail(m_frame.layoutBox().width));
       moved = true;
     }
     for (AnimatedValue& offset : m_offset) {
@@ -200,7 +201,7 @@ namespace andromeda {
   void OutputZoom::redraw() {
     if (magnifies()) {
       // Nothing of the scene changed: the frame draws only what its buffer still misses, then the magnifying pass.
-      wlr_output_schedule_frame(m_output.wlr());
+      wlr_output_schedule_frame(m_frame.wlr());
     }
   }
 
@@ -209,18 +210,18 @@ namespace andromeda {
     if (magnified != m_magnified) {
       m_magnified = magnified;
       // The cursor is drawn into the frame so it is magnified with everything under it.
-      wlr_output_lock_software_cursors(m_output.wlr(), magnified);
-      m_output.applyDirectScanoutConfig();
+      wlr_output_lock_software_cursors(m_frame.wlr(), magnified);
+      m_frame.applyDirectScanoutConfig();
       if (!magnified && m_swapchain != nullptr) {
         wlr_swapchain_destroy(std::exchange(m_swapchain, nullptr));
       }
-      wlr_damage_ring_add_whole(&m_output.sceneOutput()->damage_ring);
+      wlr_damage_ring_add_whole(&m_frame.sceneOutput()->damage_ring);
     }
-    wlr_output_schedule_frame(m_output.wlr());
+    wlr_output_schedule_frame(m_frame.wlr());
   }
 
   std::optional<ZoomFrame> OutputZoom::draw(wlr_output_state& state) {
-    wlr_output* output = m_output.wlr();
+    wlr_output* output = m_frame.wlr();
     if (!magnifies()
         || shown() <= 1.0
         || output->swapchain == nullptr
@@ -259,7 +260,7 @@ namespace andromeda {
   }
 
   bool OutputZoom::render(wlr_buffer* target, wlr_buffer* plain, const ZoomPlacement& shownNow) const {
-    wlr_output* output = m_output.wlr();
+    wlr_output* output = m_frame.wlr();
     wlr_renderer* renderer = m_model.device.renderer();
     // The screen magnifies what it shows. A frame that holds a capture copy is magnified twice, so that captures of
     // the magnified frame (a mirror's) read the copy magnified.
@@ -268,7 +269,7 @@ namespace andromeda {
         fx_buffer_has_capture_copy(renderer, plain) ? wlr_texture_from_buffer(renderer, plain) : nullptr;
     wlr_buffer_pass_options options{};
     // Both read back without the display's color profile, so the magnified frame gets it here.
-    options.color_transform = m_output.displayTransform(m_output.hdrActive());
+    options.color_transform = m_frame.displayTransform(m_frame.hdrActive());
     wlr_render_pass* pass = texture != nullptr ? wlr_renderer_begin_buffer_pass(renderer, target, &options) : nullptr;
     if (pass == nullptr) {
       if (texture != nullptr) {

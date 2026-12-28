@@ -16,6 +16,7 @@ namespace andromeda {
 
   class HeldFrame;
   class Output;
+  class OutputFrame;
   struct ModelContext;
 
   // The buffers a held still shows on one output.
@@ -33,7 +34,7 @@ namespace andromeda {
   // and fades it out, a capture still holds it until it is released.
   class ScreenFreeze {
   public:
-    ScreenFreeze(const ModelContext& model, Output& output);
+    ScreenFreeze(const ModelContext& model, Output& output, OutputFrame& frame);
     ~ScreenFreeze();
     ScreenFreeze(const ScreenFreeze&) = delete;
     ScreenFreeze& operator=(const ScreenFreeze&) = delete;
@@ -65,6 +66,7 @@ namespace andromeda {
 
     const ModelContext& m_model;
     Output& m_output;
+    OutputFrame& m_frame;
     FreezePhase m_phase = FreezePhase::Idle;
     wl_event_source* m_timer = nullptr;
     // Exists in ThemeHeld, ThemeFading and ThemeRecapturing.

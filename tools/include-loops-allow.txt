@@ -22,15 +22,6 @@ compositor-files 9
   view
   windows
   workspace
-compositor-files 8
-  client_protocols
-  effect_registry
-  effect_slots
-  fifo
-  output
-  screen_freeze
-  screens
-  zoom
 compositor-files 4
   actions
   ipc

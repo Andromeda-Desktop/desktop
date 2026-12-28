@@ -7,8 +7,7 @@
 #include "model/model_context.h"
 #include "model/window_effects_port.h"
 #include "output/identity.h"
-#include "output/output.h"
-#include "output/screens.h"
+#include "scene/effect_screens.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -27,8 +26,9 @@ namespace andromeda {
         slots.push_back(pool.kind == EffectKind::Border ? &window.border : &window.window);
       }
     } else if (pool.kind == EffectKind::Screen) {
-      for (const auto& output : m_model.screens.all()) {
-        slots.push_back(&output->screenEffectSlot());
+      const EffectScreens& screens = *m_model.ports.effectScreens;
+      for (size_t index = 0; index < screens.effectScreenCount(); ++index) {
+        slots.push_back(&screens.effectScreen(index).screenEffectSlot());
       }
     } else if (pool.kind == EffectKind::Cursor) {
       slots.push_back(&m_cursor);
@@ -47,8 +47,9 @@ namespace andromeda {
       add(window.border);
       add(window.window);
     }
-    for (const auto& output : m_model.screens.all()) {
-      add(output->screenEffectSlot());
+    const EffectScreens& screens = *m_model.ports.effectScreens;
+    for (size_t index = 0; index < screens.effectScreenCount(); ++index) {
+      add(screens.effectScreen(index).screenEffectSlot());
     }
     add(m_cursor);
     return selectors;
@@ -70,9 +71,9 @@ namespace andromeda {
     m_selection.resolve(slot, settings, kind, counts, active);
   }
 
-  void EffectSlots::resolveOutput(Output& output) {
-    EffectSlot& slot = output.screenEffectSlot();
-    const OutputRule* rule = findOutputRule(config(), output.identity());
+  void EffectSlots::resolveOutput(EffectScreen& screen) {
+    EffectSlot& slot = screen.screenEffectSlot();
+    const OutputRule* rule = findOutputRule(config(), screen.identity());
     const bool overridden = rule != nullptr && rule->screenEffect.has_value();
     slot.configuredSelector = overridden ? *rule->screenEffect : config().effects.screen;
     slot.configuredSource = overridden ? EffectSelectorSource::Rule : EffectSelectorSource::Default;
@@ -97,15 +98,17 @@ namespace andromeda {
       prune(window.border, EffectKind::Border, owner);
       prune(window.window, EffectKind::Window, owner);
     }
-    std::vector<Output*> sorted;
-    for (const auto& output : m_model.screens.all()) {
-      prune(output->screenEffectSlot(), EffectKind::Screen, "output " + std::string(output->identity().connector));
-      sorted.push_back(output.get());
+    std::vector<EffectScreen*> sorted;
+    const EffectScreens& screens = *m_model.ports.effectScreens;
+    for (size_t index = 0; index < screens.effectScreenCount(); ++index) {
+      EffectScreen& screen = screens.effectScreen(index);
+      prune(screen.screenEffectSlot(), EffectKind::Screen, "output " + std::string(screen.identity().connector));
+      sorted.push_back(&screen);
     }
-    std::ranges::sort(sorted, {}, [](const Output* output) { return output->identity().connector; });
+    std::ranges::sort(sorted, {}, [](const EffectScreen* screen) { return screen->identity().connector; });
     prune(m_cursor, EffectKind::Cursor, "cursor");
-    for (Output* output : sorted) {
-      resolveOutput(*output);
+    for (EffectScreen* screen : sorted) {
+      resolveOutput(*screen);
     }
     resolveCursor();
   }

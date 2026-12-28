@@ -6,8 +6,7 @@
 #include "core/log.h"
 #include "core/render_device.h"
 #include "model/model_context.h"
-#include "output/output.h"
-#include "output/screens.h"
+#include "scene/effect_screens.h"
 #include "scene/effect_slots.h"
 #include "scene/scene_layers.h"
 #include "wlr.h"
@@ -147,8 +146,9 @@ vec4 animation(vec2 uv) {
       return;
     }
     m_audio = audio;
-    for (const auto& output : m_model.screens.all()) {
-      output->scheduleAudioFrame();
+    const EffectScreens& screens = *m_model.ports.effectScreens;
+    for (size_t index = 0; index < screens.effectScreenCount(); ++index) {
+      screens.effectScreen(index).scheduleAudioFrame();
     }
   }
 
@@ -157,9 +157,9 @@ vec4 animation(vec2 uv) {
     updateCursorActive();
   }
 
-  void EffectRegistry::removeOutput(const Output* output) {
+  void EffectRegistry::removeOutput(const Output* output, const wlr_output* wlrOutput) {
     m_ledger.removeOutput(output);
-    if (m_pointerWlrOutput == output->wlr()) {
+    if (m_pointerWlrOutput == wlrOutput) {
       m_pointerWlrOutput = nullptr;
     }
   }
@@ -310,14 +310,16 @@ vec4 animation(vec2 uv) {
     }
     syncLightLayer();
     applyOutputEffects();
-    for (const auto& output : m_model.screens.all()) {
-      output->requestFrame();
+    const EffectScreens& screens = *m_model.ports.effectScreens;
+    for (size_t index = 0; index < screens.effectScreenCount(); ++index) {
+      screens.effectScreen(index).requestFrame();
     }
   }
 
   void EffectRegistry::applyOutputEffects() {
-    for (const auto& output : m_model.screens.all()) {
-      output->applyOutputEffects();
+    const EffectScreens& screens = *m_model.ports.effectScreens;
+    for (size_t index = 0; index < screens.effectScreenCount(); ++index) {
+      screens.effectScreen(index).applyOutputEffects();
     }
   }
 
@@ -325,16 +327,16 @@ vec4 animation(vec2 uv) {
     // History that starts here needs its instance re-bound so it asks for fade frames; while it lasts, those frames
     // re-bind it and drop the request once it expires.
     bool motionStarted = false;
-    for (const auto& output : m_model.screens.all()) {
-      wlr_scene_output* sceneOutput = output->sceneOutput();
+    const EffectScreens& screens = *m_model.ports.effectScreens;
+    for (size_t index = 0; index < screens.effectScreenCount(); ++index) {
+      wlr_scene_output* sceneOutput = screens.effectScreen(index).sceneOutput();
       const bool motionBefore = wlr_scene_output_cursor_motion_active(sceneOutput);
       wlr_scene_output_set_effect_time(sceneOutput, m_model.animation.clockMsec());
       wlr_scene_output_set_effect_pointer(sceneOutput, lx, ly, visible);
       motionStarted = motionStarted || (!motionBefore && wlr_scene_output_cursor_motion_active(sceneOutput));
     }
     // The cursor instance's visibility follows the output under the pointer.
-    const Output* pointerOutput = m_model.screens.at(lx, ly);
-    const wlr_output* under = pointerOutput != nullptr ? pointerOutput->wlr() : nullptr;
+    const wlr_output* under = screens.outputUnder(lx, ly);
     if (under != m_pointerWlrOutput || visible != m_pointerVisible || motionStarted) {
       m_pointerWlrOutput = under;
       m_pointerVisible = visible;
@@ -346,11 +348,7 @@ vec4 animation(vec2 uv) {
     const unsigned before = m_ledger.eligible(state.output);
     m_ledger.update(owner, state);
     if (before == 0 && m_ledger.eligible(state.output) > 0) {
-      for (const auto& output : m_model.screens.all()) {
-        if (output.get() == state.output) {
-          output->scheduleEffectFrame();
-        }
-      }
+      m_model.ports.effectScreens->scheduleEffectFrame(state.output);
     }
   }
 

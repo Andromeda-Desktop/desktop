@@ -1155,6 +1155,8 @@ namespace andromeda {
     m_ports.events = this;
     m_ports.outputPolicy = this;
     m_ports.overlay = this;
+    m_ports.screens = &m_screens;
+    m_ports.effectScreens = &m_screens;
     m_ports.windowEffects = &m_windows;
 
     m_device.setDisplay(wl_display_create());
@@ -1336,7 +1338,7 @@ namespace andromeda {
           }
         }
     );
-    m_protocols.fifo = std::make_unique<FifoManager>(m_device.display());
+    m_protocols.fifo = std::make_unique<FifoManager>(m_device.display(), &Output::requestFrameOn);
     {
       const std::string state = xdg::stateHome();
       const std::filesystem::path dir = state.empty() ? std::filesystem::path() : std::filesystem::path(state) / "andromeda";

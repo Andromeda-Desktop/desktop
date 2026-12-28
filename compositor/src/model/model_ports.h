@@ -4,6 +4,7 @@ namespace andromeda {
 
   class ActivityPort;
   class ColorPort;
+  class EffectScreens;
   class FocusPort;
   class LockPort;
   class MagnifierPort;
@@ -12,6 +13,7 @@ namespace andromeda {
   class OverlayPort;
   class OverviewPort;
   class PointerPort;
+  class ScreenListPort;
   class StillPort;
   class WindowEffectsPort;
   class XwaylandPort;
@@ -29,6 +31,8 @@ namespace andromeda {
     ModelEvents* events = nullptr;
     OutputPolicyPort* outputPolicy = nullptr;
     OverlayPort* overlay = nullptr;
+    ScreenListPort* screens = nullptr;
+    EffectScreens* effectScreens = nullptr;
     WindowEffectsPort* windowEffects = nullptr;
 
     OverviewPort* overview;

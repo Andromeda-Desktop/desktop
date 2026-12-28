@@ -11,6 +11,7 @@
 namespace andromeda {
 
   class Output;
+  class OutputFrame;
   struct ModelContext;
 
   struct BufferUnlock {
@@ -30,7 +31,7 @@ namespace andromeda {
   // factor and speed on screen.
   class OutputZoom final : public Animatable {
   public:
-    OutputZoom(const ModelContext& model, Output& output);
+    OutputZoom(const ModelContext& model, Output& output, OutputFrame& frame);
     ~OutputZoom() override;
     OutputZoom(const OutputZoom&) = delete;
     OutputZoom& operator=(const OutputZoom&) = delete;
@@ -70,6 +71,7 @@ namespace andromeda {
 
     const ModelContext& m_model;
     Output& m_output;
+    OutputFrame& m_frame;
     ZoomView m_view;
     ZoomStyle m_style = ZoomStyle::Full;
     double m_target = 1.0;

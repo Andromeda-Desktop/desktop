@@ -8,7 +8,7 @@
 
 namespace andromeda {
 
-  class Output;
+  class EffectScreen;
   struct ModelContext;
 
   // Which preset every effect slot shows. Windows and outputs keep their own slots; the cursor's slot lives here, with
@@ -24,7 +24,7 @@ namespace andromeda {
     [[nodiscard]] EffectHoldCounts holdCounts(const EffectPool& pool, const EffectSlot* excluded = nullptr) const;
     [[nodiscard]] std::vector<std::string> runtimeSelectors() const;
     void resolve(EffectSlot& slot, EffectKind kind, bool active = true);
-    void resolveOutput(Output& output);
+    void resolveOutput(EffectScreen& screen);
     // Takes the cursor's preset from the configuration.
     void resolveCursor();
     // The effect settings changed: prunes every slot, then resolves the outputs and the cursor.

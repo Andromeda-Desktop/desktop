@@ -23,7 +23,8 @@ namespace andromeda {
   // allows, so a hidden client throttles on its frame callbacks instead.
   class FifoManager {
   public:
-    explicit FifoManager(wl_display* display);
+    using RequestFrame = void (*)(wlr_output*);
+    FifoManager(wl_display* display, RequestFrame requestFrame);
     ~FifoManager();
 
     FifoManager(const FifoManager&) = delete;
@@ -79,6 +80,7 @@ namespace andromeda {
     static bool idle(const Surface& state);
     void destroy(Surface* state);
 
+    RequestFrame m_requestFrame;
     wl_global* m_global = nullptr;
     std::vector<std::unique_ptr<Surface>> m_surfaces;
   };

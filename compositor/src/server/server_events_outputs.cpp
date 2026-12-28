@@ -249,7 +249,7 @@ namespace andromeda {
     if (!m_cursor->isPassthrough()) {
       m_cursor->resetMode();
     }
-    m_effects.removeOutput(output);
+    m_effects.removeOutput(output, output->wlr());
     if (m_insertHint != nullptr && m_insertHint->output() == output) {
       m_insertHint->hideImmediate();
     }
