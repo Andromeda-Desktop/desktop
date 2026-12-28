@@ -83,18 +83,30 @@ top() { # shot of the top of the window
 both() { width 1200; top "$NAME-wide"; width 520; top "$NAME-narrow"; }
 
 A=$ROOT/apps
+LONG="Holiday pictures from the mountains and the lakes"
+mkdir -p "$H/$LONG"
+tab_at() { run wtype -s 200 -M ctrl -k t -m ctrl; sleep 0.8; run wtype -s 200 -M ctrl -k l -m ctrl; sleep 0.6; run wtype -s 200 "$1" -s 200 -k Return; sleep 1; }
 if start files "$A/files/build/andromeda-files" "$H"; then
   both
   width 1200
   run wtype -s 200 -M ctrl -k t -m ctrl; sleep 0.8; top files-two-tabs-wide
   width 520; top files-two-tabs-narrow
   run wtype -s 200 -M ctrl -k w -m ctrl; sleep 0.8
+  width 1200
+  for f in Documents Downloads "$LONG"; do tab_at "$H/$f"; done
+  top files-four-tabs-wide
+  width 520; top files-four-tabs-narrow
+  grep -E "geometry tab|tab new|location" "$LOG" | tail -60
+  stop
+fi
+if start files "$A/files/build/andromeda-files" "$H"; then
+  width 520
   run wtype -s 200 -M ctrl -k f -m ctrl; top files-search-opened-narrow
   run wtype -s 200 doc; top files-search-narrow
   width 1200; top files-search-wide
-  run wtype -k Escape -s 200 -k Escape
   stop
 fi
+echo done; exit 0
 if start photos "$A/files/build/andromeda-files" --action=gallery; then both; stop; fi
 if start viewer "$A/viewer/build/andromeda-viewer" "$H/Documents/Report.pdf"; then both; stop; fi
 if start editor "$A/editor/build/andromeda-editor" "$H/Documents/notes.md"; then both; stop; fi
