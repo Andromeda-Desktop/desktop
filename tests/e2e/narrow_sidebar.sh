@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # The sidebar of a window too narrow for one beside its content: a strip of icons, from which the whole sidebar opens over
-# the content. Text Editor and Viewer (a strip of sections) and Files (a strip of places) in a tile, on an output as wide
+# the content. Text Editor and Viewer (a strip of sections), Files and Terminal (a strip of places) in a tile, on an output as wide
 # as the tile should be.
 # Fails when:
 #   - an app does not get as narrow as its tile, or the sidebar lies over the content before anyone asked for it,
 #   - it opens for a pointer that only passes the strip, or does not open for one that rests there,
 #   - the section that opens is not the one whose symbol the pointer rests on, or does not follow it to another symbol,
 #   - the content moves while the sidebar is open, or an icon of Files does,
-#   - it does not fold back when the pointer leaves,
+#   - it does not fold back when the pointer leaves, or opens over the button in Terminal's strip,
 #   - F9 does not bring it with every word of its search field, switch and document list readable,
 #   - a chosen document, Escape or a press beside it leaves it lying over the content,
 #   - Ctrl+F in the Viewer does not bring the search field, or a file dragged onto Files' strip does not open it,
@@ -205,9 +205,11 @@ grep -qi "Documents" <<< "$(words viewer-4-wide 0 0)" || fail "viewer: no sideba
 end "the Viewer"
 echo "PASS the Viewer"
 
+# Both link libghostty-vt, which not every build has.
 FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
+TERMINAL_APP=${TERMINAL_APP:-$ROOT/apps/terminal/build/andromeda-terminal}
 if [[ ! -x $FILES ]]; then
-  echo "SKIP Files: no $FILES"
+  echo "SKIP Files and Terminal: no $FILES"
   exit 0
 fi
 APP=dev.andromeda.Files
@@ -239,3 +241,17 @@ width 1000
 picture files-4-wide
 grep -qi "Favourites" <<< "$(words files-4-wide 0 0)" || fail "files: no sidebar beside the files at 1000"
 echo "PASS Files"
+
+if [[ ! -x $TERMINAL_APP ]]; then
+  echo "SKIP Terminal: no $TERMINAL_APP"
+  exit 0
+fi
+end Files
+APP=dev.andromeda.Terminal
+start terminal env SHELL=/bin/sh "$TERMINAL_APP"
+narrow terminal
+P at 28 24 pause 700 at 420 500 pause 300
+[[ $(shown) == 0 ]] || fail "terminal: the sidebar opens over the button for a new session"
+hold terminal-2-hover at 28 72 # the session
+grep -qi "Sessions" <<< "$(words terminal-2-hover 0 0)" || fail "terminal: no search field in the sidebar"
+echo "PASS Terminal"
