@@ -386,8 +386,10 @@
         The mean relative luminance, 0 (black) to 1 (white), of the backdrop
         under this surface. Sent with the first measurement after
         set_backdrop_probe enables the probe, then each time the value moves
-        by a visible step. Content drawn with no surface (text on the
-        wallpaper) picks its ink from it.
+        by a visible step or to the other side of the ink flip (tokens
+        bar_scrim.ink_flip), the latter once it lasts. Content drawn with no
+        surface (text on the wallpaper) picks its ink from the last value
+        alone.
       </description>
       <arg name="luminance" type="fixed"/>
     </event>

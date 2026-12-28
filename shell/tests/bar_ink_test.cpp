@@ -1,35 +1,28 @@
 #include "shell/bar/bar_ink.h"
 
-#include <algorithm>
+#include "ui/style.h"
+
 #include <cstdio>
 #include <print>
 #include <random>
 
-// Drives random luminance walks around the flip point and checks the ink after every sample.
+// One brightness gives one ink, whatever the bar had before: after any walk of random backdrops a wallpaper has the ink
+// it has on a new bar.
 int main() {
-  constexpr float kFlip = 0.15F;
-  constexpr float kBand = 0.04F;
+  const float kFlip = Tokens::componentBarScrimInkFlip;
   std::mt19937 rng(7);
-  std::uniform_real_distribution<float> step(-0.06F, 0.06F);
+  std::uniform_real_distribution<float> unit(0.0F, 1.0F);
   for (int walk = 0; walk < 200; ++walk) {
+    const float wallpaper = unit(rng);
+    const BarInk fresh = barInkOver(wallpaper, kFlip);
     BarInk ink = BarInk::Light;
-    float luminance = std::uniform_real_distribution<float>(0.0F, 1.0F)(rng);
-    for (int i = 0; i < 400; ++i) {
-      luminance = std::clamp(luminance + step(rng), 0.0F, 1.0F);
-      const BarInk next = nextBarInk(ink, luminance, kFlip, kBand);
-      if (luminance > kFlip + kBand && next != BarInk::Dark) {
-        std::println(stderr, "bar_ink_test: a bright backdrop {} must give dark ink", luminance);
-        return 1;
-      }
-      if (luminance < kFlip - kBand && next != BarInk::Light) {
-        std::println(stderr, "bar_ink_test: a dark backdrop {} must give white ink", luminance);
-        return 1;
-      }
-      if (luminance >= kFlip - kBand && luminance <= kFlip + kBand && next != ink) {
-        std::println(stderr, "bar_ink_test: ink flipped inside the deadband at {}", luminance);
-        return 1;
-      }
-      ink = next;
+    for (int i = 0; i < 100; ++i) {
+      ink = barInkOver(unit(rng), kFlip);
+    }
+    ink = barInkOver(wallpaper, kFlip);
+    if (ink != fresh || ink != (wallpaper > kFlip ? BarInk::Dark : BarInk::Light)) {
+      std::println(stderr, "bar_ink_test: the wallpaper {} changed its ink", wallpaper);
+      return 1;
     }
   }
   if (barInkTone(BarInk::Light) == barInkTone(BarInk::Dark)) {
