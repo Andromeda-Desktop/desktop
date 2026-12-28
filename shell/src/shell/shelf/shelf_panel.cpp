@@ -1,7 +1,6 @@
 #include "shell/shelf/shelf_panel.h"
 
 #include "system/recording_folder.h"
-#include "capture/screenshot_settings.h"
 #include "compositors/andromeda/andromeda_runtime.h"
 #include "config/config_service.h"
 #include "core/blocking_pool.h"
@@ -1192,7 +1191,7 @@ namespace shelf {
   void ShelfPanel::watchFolders() {
     if (m_dirs == nullptr) return;
     std::vector<std::filesystem::path> folders{
-        folder(Tab::Downloads, {}), folder(Tab::Screenshots, screenshotSettings(m_config.config()).directory), recording::folder()
+        folder(Tab::Downloads, {}), folder(Tab::Screenshots, m_screenshotFolder()), recording::folder()
     };
     std::ranges::sort(folders);
     const auto same = std::ranges::unique(folders);
