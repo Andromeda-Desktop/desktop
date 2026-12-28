@@ -54,6 +54,7 @@ LayerShellLayer layerShellLayerFromConfig(std::string_view layer) {
 LayerSurface::LayerSurface(WaylandConnection& connection, LayerSurfaceConfig config)
     : WaylandSurface(connection), m_config(std::move(config)) {
   setDebugName("layer:" + m_config.nameSpace);
+  setOwner(m_config.owner);
 }
 
 LayerSurface::~LayerSurface() {

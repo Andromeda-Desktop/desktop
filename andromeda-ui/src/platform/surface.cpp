@@ -82,6 +82,16 @@ namespace {
     }
   }
 
+  std::unordered_set<const Surface*>& liveSurfaces() {
+    static std::unordered_set<const Surface*> surfaces;
+    return surfaces;
+  }
+
+  std::unordered_map<std::string_view, std::uint64_t>& framesByOwner() {
+    static std::unordered_map<std::string_view, std::uint64_t> frames;
+    return frames;
+  }
+
   std::vector<Surface*>& pendingFrameWorkQueue() {
     static std::vector<Surface*> queue;
     return queue;
@@ -314,7 +324,10 @@ namespace {
 
 } // namespace
 
+Surface::Surface() { liveSurfaces().insert(this); }
+
 Surface::~Surface() {
+  liveSurfaces().erase(this);
   for (auto* list : activeDrains()) {
     std::ranges::replace(*list, this, nullptr);
   }
@@ -347,6 +360,29 @@ void Surface::setResolutionScale(float scale) {
 }
 
 void Surface::setDebugName(std::string name) { m_debugName = std::move(name); }
+
+void Surface::setOwner(std::source_location where) { m_ownerFile = where.file_name(); }
+
+std::vector<SurfaceUse> Surface::uses() {
+  std::unordered_map<std::string_view, SurfaceUse> byOwner;
+  for (const auto& [file, frames] : framesByOwner()) {
+    byOwner[file].frames = frames;
+  }
+  for (const Surface* surface : liveSurfaces()) {
+    if (const RenderTarget& target = surface->m_renderTarget; target.isReady()) {
+      SurfaceUse& use = byOwner[surface->m_ownerFile];
+      ++use.drawable;
+      use.bytes += std::size_t{4} * target.bufferWidth() * target.bufferHeight();
+    }
+  }
+  std::vector<SurfaceUse> uses;
+  uses.reserve(byOwner.size());
+  for (auto& [file, use] : byOwner) {
+    use.file = file;
+    uses.push_back(use);
+  }
+  return uses;
+}
 
 float Surface::effectiveBufferScale() const noexcept {
   if (scalesByViewport()) {
@@ -1379,6 +1415,7 @@ void Surface::render() {
     stats->endFrame();
   }
   if (presented) {
+    ++framesByOwner()[m_ownerFile];
     m_retryDelay = kFirstRetryDelay;
     m_retryTimer.stop();
     framePresented(now);
