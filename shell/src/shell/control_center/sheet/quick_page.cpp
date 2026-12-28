@@ -39,6 +39,7 @@
 #include "render/scene/input_area.h"
 #include "ui/controls/scroll_view.h"
 #include "config/config_service.h"
+#include "control_center/control_center_settings.h"
 #include "ui/controls/slider.h"
 #include "ui/controls/spinner.h"
 #include "ui/palette.h"
@@ -1052,7 +1053,8 @@ const std::vector<std::string>& QuickPage::tileIdsAll() {
 
 std::vector<quick_tiles::Tile> QuickPage::savedTileOrder() const {
   const auto* config = m_services.config;
-  const auto& stored = config != nullptr ? config->config().controlCenter.quickTiles : std::vector<std::string>{};
+  const auto& stored =
+      config != nullptr ? controlCenterSettings(config->config()).quickTiles : std::vector<std::string>{};
   std::vector<quick_tiles::Tile> order;
   for (const std::string& entry : stored.empty() ? tileOrderDefault() : stored) {
     if (quick_tiles::Tile tile = quick_tiles::parse(entry); !std::ranges::contains(order, tile.id, &quick_tiles::Tile::id)) {

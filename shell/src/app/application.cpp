@@ -1,5 +1,6 @@
 #include "core/sys/sys.h"
 #include "application.h"
+#include "lockscreen/lockscreen_settings.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/heap.h"
 #include "protocols/run_record.h"
@@ -317,7 +318,7 @@ Application::Application()
                     const auto request = m_idleGraceOverlayShow.begin();
                     // Snapshot before the overlay fades in. A lock behavior can join an
                     // already-active grace period after this callback has run.
-                    if (m_configService.isLockScreenEnabled()) {
+                    if (isLockScreenEnabled(m_configService.config())) {
                       m_lockScreen.primeDesktopCaptures();
                     }
                     DeferredCall::callLaterIfAlive(
@@ -335,7 +336,7 @@ Application::Application()
                     // Keep the overlay only when handing off to Noctalia's lock screen (avoids a flash).
                     // External lockers never take ownership; deferred hide also races with suspend.
                     const bool handoffToLockScreen =
-                        !userCancelled && willLockSession && m_configService.isLockScreenEnabled();
+                        !userCancelled && willLockSession && isLockScreenEnabled(m_configService.config());
                     if (!handoffToLockScreen) {
                       m_idleGraceOverlay.hide();
                       m_lockScreen.clearPrimedDesktopCaptures();
@@ -359,7 +360,7 @@ Application::Application()
               .wake = [this] { (void)setOutputPower(true); },
               .screensStayedOff =
                   [this] {
-                    if (m_configService.shouldLockAfterScreenOff() && !m_lockScreen.isLockHeldOrQueued()) {
+                    if (shouldLockAfterScreenOff(m_configService.config()) && !m_lockScreen.isLockHeldOrQueued()) {
                       kLog.info("screens off: locking the session");
                       (void)m_sessionActionRunner.lock();
                     }

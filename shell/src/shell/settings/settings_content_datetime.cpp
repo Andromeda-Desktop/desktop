@@ -1,5 +1,6 @@
 #include "shell/settings/settings_content_datetime.h"
 
+#include "control_center/control_center_settings.h"
 #include "core/timer_manager.h"
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content_common.h"
@@ -328,13 +329,13 @@ namespace settings {
       rows.add(
           card,
           switchRow(
-              i18n::tr("settings.datetime.week-numbers"), cfg.controlCenter.calendarTab.showWeekNumbers, scale,
+              i18n::tr("settings.datetime.week-numbers"), controlCenterSettings(cfg).calendarTab.showWeekNumbers, scale,
               writes({"control_center", "calendar", "show_week_numbers"})
           ),
           {rows.row("control_center.calendar.show_week_numbers")}
       );
       card.addChild(switchRow(
-          i18n::tr("settings.datetime.nepali-calendar"), cfg.controlCenter.calendarTab.nepaliCalendar, scale,
+          i18n::tr("settings.datetime.nepali-calendar"), controlCenterSettings(cfg).calendarTab.nepaliCalendar, scale,
           writes({"control_center", "calendar", "nepali_calendar"})
       ));
       if (cfg.calendar.enabled) {
@@ -346,7 +347,7 @@ namespace settings {
             {rows.row("calendar.enabled")}
         );
         card.addChild(switchRow(
-            i18n::tr("settings.datetime.show-events"), cfg.controlCenter.calendarTab.showEventsCard, scale,
+            i18n::tr("settings.datetime.show-events"), controlCenterSettings(cfg).calendarTab.showEventsCard, scale,
             writes({"control_center", "calendar", "show_events_card"})
         ));
         rows.control(card, rows.row("calendar.dedupe_events"), i18n::tr("settings.datetime.merge-events"));

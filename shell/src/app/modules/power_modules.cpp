@@ -1,5 +1,6 @@
 #include "app/modules/power_modules.h"
 
+#include "alerts/battery_settings.h"
 #include "config/config_types.h"
 #include "core/log.h"
 #include "ipc/ipc_events.h"
@@ -41,7 +42,7 @@ void PowerProfilesModule::start(const Config& /*config*/) {
 
 UPowerModule::UPowerModule(SystemBus& bus, Hooks hooks) : m_bus(bus), m_hooks(std::move(hooks)) {}
 
-bool UPowerModule::reads(const ConfigChangeSet& change) const { return change.battery; }
+bool UPowerModule::reads(const ConfigChangeSet& change) const { return change.changed<BatteryConfig>(); }
 
 void UPowerModule::start(const Config& /*config*/) {
   try {

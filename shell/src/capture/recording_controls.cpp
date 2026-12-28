@@ -4,6 +4,7 @@
 #include "capture/recording_controls_layout.h"
 #include "compositors/compositor_platform.h"
 #include "compositors/window_switcher_membership.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "core/deferred_call.h"
@@ -74,7 +75,7 @@ void RecordingControls::initialize(
 }
 
 float RecordingControls::uiScale() const {
-  return m_config != nullptr ? std::max(0.1F, m_config->config().accessibility.uiScale) : 1.0F;
+  return m_config != nullptr ? std::max(0.1F, accessibilitySettings(m_config->config()).uiScale) : 1.0F;
 }
 
 float RecordingControls::barWidth() const {

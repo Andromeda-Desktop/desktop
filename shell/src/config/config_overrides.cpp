@@ -1,3 +1,4 @@
+#include "config/accessibility_settings.h"
 #include "config/atomic_file.h"
 #include "config/config_merge.h"
 #include "config/config_service.h"
@@ -68,29 +69,17 @@ namespace {
   // member-wise compare) so that adding a field cannot silently break override persistence. The features each use
   // their own equality (FeatureSettings::equal).
   bool configEqual(const Config& a, const Config& b) {
-    return a.hotCorners == b.hotCorners
-        && a.onScreenKeyboard == b.onScreenKeyboard
-        && a.wallpaper == b.wallpaper
-        && a.lockscreen == b.lockscreen
-        && a.desktopIcons == b.desktopIcons
-        && a.storage == b.storage
+    return a.wallpaper == b.wallpaper
         && a.shell == b.shell
-        && a.osd == b.osd
         && a.weather == b.weather
         && a.calendar == b.calendar
         && a.notes == b.notes
-        && a.system == b.system
-        && a.audio == b.audio
         && a.brightness == b.brightness
-        && a.battery == b.battery
-        && a.bluetooth == b.bluetooth
         && a.nightlight == b.nightlight
         && a.location == b.location
         && a.features == b.features
         && a.hooks == b.hooks
-        && a.theme == b.theme
-        && a.accessibility == b.accessibility
-        && a.controlCenter == b.controlCenter;
+        && a.theme == b.theme;
   }
 
   toml::table* ensureTable(toml::table& parent, std::string_view key) {
@@ -265,29 +254,17 @@ namespace {
 ConfigChangeSet computeConfigChangeSet(const Config& prev, const Config& next) {
   return ConfigChangeSet{
       .wallpaper = !(prev.wallpaper == next.wallpaper),
-      .lockscreen = !(prev.lockscreen == next.lockscreen),
-      .desktopIcons = !(prev.desktopIcons == next.desktopIcons),
       .shell = !(prev.shell == next.shell),
-      .osd = !(prev.osd == next.osd),
       .weather = !(prev.weather == next.weather),
       .calendar = !(prev.calendar == next.calendar),
       .notes = !(prev.notes == next.notes),
-      .system = !(prev.system == next.system),
-      .audio = !(prev.audio == next.audio),
       .brightness = !(prev.brightness == next.brightness),
-      .battery = !(prev.battery == next.battery),
-      .bluetooth = !(prev.bluetooth == next.bluetooth),
       .nightlight = !(prev.nightlight == next.nightlight),
       .location = !(prev.location == next.location),
       .features =
           andromeda::config::FeatureChanges(prev.features, next.features, prev.shell.features, next.shell.features),
       .hooks = !(prev.hooks == next.hooks),
       .theme = !(prev.theme == next.theme),
-      .controlCenter = !(prev.controlCenter == next.controlCenter),
-      .hotCorners = !(prev.hotCorners == next.hotCorners),
-      .onScreenKeyboard = !(prev.onScreenKeyboard == next.onScreenKeyboard),
-      .storage = !(prev.storage == next.storage),
-      .accessibility = !(prev.accessibility == next.accessibility),
   };
 }
 
@@ -1598,7 +1575,7 @@ void ConfigService::seedScalesFromCompositor(
     }
   };
   seed(m_scaleKeysSet.uiScale, "appearance.ui_scale", andromeda::config::schema::kUiScaleRange,
-       m_config.accessibility.uiScale, {"accessibility", "ui_scale"});
+       m_config.features.get<AccessibilityConfig>().uiScale, {"accessibility", "ui_scale"});
   seed(m_scaleKeysSet.cornerScale, "appearance.corner_scale", andromeda::config::schema::kCornerRadiusScaleRange,
        m_config.shell.cornerRadiusScale, {"shell", "corner_radius_scale"});
   if (!seeds.empty() && setOverrides(seeds)) {

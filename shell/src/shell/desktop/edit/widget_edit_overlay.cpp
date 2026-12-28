@@ -1,5 +1,6 @@
 #include "shell/desktop/edit/widget_edit_overlay.h"
 
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
@@ -649,7 +650,7 @@ const WidgetEditOverlay::Screen* WidgetEditOverlay::screenAt(float x, float y) c
 
 float WidgetEditOverlay::uiScale() const {
   return desktop_widgets::widgetContentScale(
-      m_services.config != nullptr ? m_services.config->config().accessibility.uiScale : 1.0F
+      m_services.config != nullptr ? accessibilitySettings(m_services.config->config()).uiScale : 1.0F
   );
 }
 

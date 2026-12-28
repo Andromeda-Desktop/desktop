@@ -1,6 +1,7 @@
 #include "shell/captions/captions_panel.h"
 
 #include "compositors/compositor_platform.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/input/input_codes.h"
@@ -81,10 +82,10 @@ CaptionsPanel::Metrics CaptionsPanel::metrics(const Shape& shape) {
 }
 
 CaptionsPanel::Shape CaptionsPanel::shapeFor(const WaylandOutput& output) const {
-  const float scale = std::max(0.1F, m_config.config().accessibility.uiScale);
+  const float scale = std::max(0.1F, accessibilitySettings(m_config.config()).uiScale);
   return {
       .scale = scale,
-      .size = m_config.config().accessibility.captionsSize,
+      .size = accessibilitySettings(m_config.config()).captionsSize,
       .outputWidth = output.effectiveLogicalWidth(),
       .outputHeight = output.effectiveLogicalHeight(),
       .dock = m_hooks.dockReserves(output.output),
@@ -145,7 +146,7 @@ void CaptionsPanel::sync() {
   }
   const Shape shape = shapeFor(*output);
   if (m_surface && !m_closing && output->output == m_output && shape == m_shape) {
-    showInCaptures(m_config.config().accessibility.captionsInScreenshots);
+    showInCaptures(accessibilitySettings(m_config.config()).captionsInScreenshots);
     fade(m_captions.faded());
     m_surface->requestLayout();
     return;
@@ -205,7 +206,7 @@ void CaptionsPanel::create(const WaylandOutput& output, const Shape& shape) {
     destroy();
     return;
   }
-  showInCaptures(m_config.config().accessibility.captionsInScreenshots);
+  showInCaptures(accessibilitySettings(m_config.config()).captionsInScreenshots);
 }
 
 void CaptionsPanel::showInCaptures(bool shown) {
@@ -311,7 +312,7 @@ void CaptionsPanel::build() {
     }));
   };
   button(&m_source, [this] {
-    const bool computer = m_config.config().accessibility.captionsSource == CaptionsSource::Computer;
+    const bool computer = accessibilitySettings(m_config.config()).captionsSource == CaptionsSource::Computer;
     m_hooks.setSource(computer ? CaptionsSource::Microphone : CaptionsSource::Computer);
   });
   button(&m_smaller, [this] { m_hooks.setSize(step(m_shape.size, -1)); });
@@ -367,7 +368,7 @@ void CaptionsPanel::prepare() {
     node->setVisible(m_hovered);
   }
   if (m_hovered) {
-    const bool computer = m_config.config().accessibility.captionsSource == CaptionsSource::Computer;
+    const bool computer = accessibilitySettings(m_config.config()).captionsSource == CaptionsSource::Computer;
     const auto source = computer ? "captions.source.computer" : "captions.source.microphone";
     m_source->setGlyph(computer ? "volume" : "microphone");
     m_source->setText(i18n::tr(source));

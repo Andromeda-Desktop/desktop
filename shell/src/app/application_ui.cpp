@@ -103,9 +103,13 @@
 #include "launcher/wallpaper_provider.h"
 #include "launcher/web_search_provider.h"
 #include "launcher/window_provider.h"
+#include "config/accessibility_settings.h"
+#include "control_center/control_center_settings.h"
+#include "lockscreen/lockscreen_settings.h"
 #include "net/url_open.h"
 #include "notification/notification_settings.h"
 #include "notification/notifications.h"
+#include "pipewire/audio_settings.h"
 #include "pipewire/pipewire_poll_source.h"
 #include "pipewire/pipewire_service.h"
 #include "pipewire/pipewire_spectrum.h"
@@ -142,7 +146,16 @@
 #include "shell/lockscreen/lock_surface.h"
 #include "shell/network/vpn_prompt_panel.h"
 #include "shell/notification_center/notification_center_panel.h"
+#include "shell/hot_corners/hot_corners_settings.h"
+#include "shell/osd/osd_settings.h"
 #include "shell/osk/osk_overlay.h"
+#include "shell/osk/osk_settings.h"
+#include "desktop_icons/desktop_icons_settings.h"
+#include "shell/calendar_panel/calendar_panel.h"
+#include "shell/calendar_panel/timer_panel.h"
+#include "system/game_tools.h"
+#include "shell/stats/stats_panel.h"
+#include "system/battery_impact.h"
 #include "shell/panel/plugin_panel.h"
 #include "shell/phone/phone_panel.h"
 #include "shell/polkit/polkit_panel.h"
@@ -321,7 +334,7 @@ void Application::initUiRenderSurfacesAndSettings() {
   m_renderContext.setTextFontFamily(
       system_font::resolveFamily(system_font::themeFamily(), m_systemFontFamily)
   );
-  m_renderContext.setTextScale(m_configService.config().accessibility.textScale);
+  m_renderContext.setTextScale(accessibilitySettings(m_configService.config()).textScale);
   Style::setRtl(i18n::Service::instance().rtl());
   m_renderContext.setTextBaseDirection(i18n::Service::instance().rtl());
   m_wallpaper.setSunTimes([this] {
@@ -404,7 +417,7 @@ void Application::initUiRenderSurfacesAndSettings() {
     }
   });
   m_settingsWindow.setOpenLockscreenWidgetEditor([this] {
-    if (!m_configService.isLockScreenEnabled()) {
+    if (!isLockScreenEnabled(m_configService.config())) {
       return;
     }
     if (m_lockScreen.isActive()) {
@@ -464,7 +477,9 @@ void Application::initSpeech() {
   m_configService.addReloadCallback(
       // Live captions that could not start are tried again at the next reload.
       [this](const ConfigChangeSet& change) {
-        return change.accessibility || change.shell || m_configService.config().accessibility.liveCaptions;
+        return change.changed<AccessibilityConfig>()
+            || change.shell
+            || accessibilitySettings(m_configService.config()).liveCaptions;
       },
       [this] { m_speech->onConfigReload(); }, "speech"
   );
@@ -533,8 +548,8 @@ void Application::initLockScreenAndSession() {
       // A shown lock draws any setting; the greeter takes the clock format and the language too.
       [this](const ConfigChangeSet& change) {
         return m_lockScreen.isActive()
-            || change.lockscreen
-            || change.onScreenKeyboard
+            || change.changed<LockscreenConfig>()
+            || change.changed<OnScreenKeyboardConfig>()
             || change.changed<LockscreenWidgetsConfig>()
             || change.changed([](const Config& config) {
                  return std::tie(config.shell.timeFormat, config.shell.lang);
@@ -542,7 +557,7 @@ void Application::initLockScreenAndSession() {
       },
       [this] {
         if (logind() != nullptr) {
-          logind()->setSessionLockIntegrationEnabled(m_configService.isLockScreenEnabled());
+          logind()->setSessionLockIntegrationEnabled(isLockScreenEnabled(m_configService.config()));
         }
         m_lockScreen.onConfigChanged();
         m_lockscreenWidgetsController.onLockStateChanged();
@@ -635,9 +650,9 @@ void Application::initLockScreenAndSession() {
     }
   });
   if (logind() != nullptr) {
-    logind()->setSessionLockIntegrationEnabled(m_configService.isLockScreenEnabled());
+    logind()->setSessionLockIntegrationEnabled(isLockScreenEnabled(m_configService.config()));
     logind()->setLockCallback([this] {
-      if (!m_configService.isLockScreenEnabled()) {
+      if (!isLockScreenEnabled(m_configService.config())) {
         return;
       }
       if (!m_lockScreen.isLockHeldOrQueued()) {
@@ -885,7 +900,7 @@ void Application::initInputDispatch() {
     // A changed lock screen may be the way out of the crash: the next lock shows it.
     m_configService.addReloadCallback(
         [](const ConfigChangeSet& change) {
-          return change.lockscreen || change.changed<LockscreenWidgetsConfig>();
+          return change.changed<LockscreenConfig>() || change.changed<LockscreenWidgetsConfig>();
         },
         [this] { m_lockClient->leavePlain(); }, "lock-plain"
     );
@@ -1272,7 +1287,8 @@ void Application::initPanelManagerAndPanels() {
             return std::nullopt;
           }
           return CommandProvider::Level{
-              .value = node->volume * 100.0, .max = std::round(maxAudioVolume(m_configService.config().audio) * 100.0F)
+              .value = node->volume * 100.0,
+              .max = std::round(maxAudioVolume(audioSettings(m_configService.config())) * 100.0F)
           };
         },
         .compositor = [this]() -> const SettingsControl* { return m_liveAppearance.settingsControl(); },
@@ -1957,7 +1973,7 @@ void Application::initNotificationAndOsd() {
   }
 
   TooltipManager::instance().initialize(
-      m_wayland, [this] { return m_configService.config().accessibility.uiScale; }, &m_renderContext
+      m_wayland, [this] { return accessibilitySettings(m_configService.config()).uiScale; }, &m_renderContext
   );
   m_osdOverlay.initialize(&m_configService);
   m_toastOverlay.initialize(m_wayland, m_compositorPlatform, &m_configService, &m_renderContext);
@@ -1966,7 +1982,7 @@ void Application::initNotificationAndOsd() {
   m_configService.addReloadCallback(
       // Its size and text; the compositor turns it on, and it follows its output while on.
       [this](const ConfigChangeSet& change) {
-        return change.accessibility || change.shell || m_wayland.hoverClick().enabled;
+        return change.changed<AccessibilityConfig>() || change.shell || m_wayland.hoverClick().enabled;
       },
       [this] { m_hoverClickPanel->sync(); }, "hover-click-panel"
   );
@@ -2056,11 +2072,11 @@ void Application::initNotificationAndOsd() {
   m_configService.addReloadCallback(
       [](const ConfigChangeSet& change) {
         return change.shell
-            || change.accessibility
-            || change.controlCenter
+            || change.changed<AccessibilityConfig>()
+            || change.changed<ControlCenterConfig>()
             || change.weather
             || change.calendar
-            || change.audio
+            || change.changed<AudioConfig>()
             || change.changed<BarSettings>()
             || change.changed<BarWidgets>()
             || change.changed<NotificationSettings>();
@@ -2089,7 +2105,8 @@ void Application::initNotificationAndOsd() {
     }
   });
   m_configService.addReloadCallback(
-      [](const ConfigChangeSet& change) { return change.osd; }, [this] { m_osdOverlay.onConfigReload(); }, "osd"
+      [](const ConfigChangeSet& change) { return change.changed<OsdConfig>(); },
+      [this] { m_osdOverlay.onConfigReload(); }, "osd"
   );
   m_scriptApi.setShowOsdHook(
       [this](const std::string& icon, const std::string& value, std::optional<double> progress, bool inactive) {
@@ -2120,7 +2137,7 @@ void Application::initNotificationAndOsd() {
   );
   m_configService.addReloadCallback(
       // Locking on leave needs the lock screen.
-      [](const ConfigChangeSet& change) { return change.changed<IdleSettings>() || change.lockscreen; },
+      [](const ConfigChangeSet& change) { return change.changed<IdleSettings>() || change.changed<LockscreenConfig>(); },
       [this] { m_idleModule->syncPresenceSettings(); }, "presence"
   );
   m_audioOsd.bindOverlay(m_osdOverlay);
@@ -2281,7 +2298,7 @@ void Application::initBarDockAndLayout() {
       [this](const ConfigChangeSet& change) {
         return m_panelManager.isOpen()
             || change.shell
-            || change.accessibility
+            || change.changed<AccessibilityConfig>()
             || change.theme
             || change.changed<BarSettings>()
             || change.changed<BarWidgets>()
@@ -2336,19 +2353,20 @@ void Application::initBarDockAndLayout() {
   m_configService.addReloadCallback(
       // The corners sit on the layer of the bar in that place.
       [](const ConfigChangeSet& change) {
-        return change.hotCorners || change.changed<BarSettings>() || change.changed<DockSettings>();
+        return change.changed<HotCornersConfig>() || change.changed<BarSettings>() || change.changed<DockSettings>();
       },
       [this] { m_hotCorners.onConfigReload(); }, "hot-corners"
   );
   m_configService.addReloadCallback(
       [](const ConfigChangeSet& change) {
-        return change.onScreenKeyboard || change.accessibility || change.shell;
+        return change.changed<OnScreenKeyboardConfig>() || change.changed<AccessibilityConfig>() || change.shell;
       },
       [this] { m_onScreenKeyboard.onConfigReload(); }, "on-screen-keyboard"
   );
   // Its button comes and goes with the setting.
   m_configService.addReloadCallback(
-      [](const ConfigChangeSet& change) { return change.onScreenKeyboard; }, [this] { m_bar.refresh(); },
+      [](const ConfigChangeSet& change) { return change.changed<OnScreenKeyboardConfig>(); },
+      [this] { m_bar.refresh(); },
       "keyboard-button"
   );
 
@@ -2480,8 +2498,8 @@ void Application::initWidgetControllersAndCallbacks() {
   m_configService.addReloadCallback(
       // The icons keep clear of the bar and the dock.
       [](const ConfigChangeSet& change) {
-        return change.desktopIcons
-            || change.accessibility
+        return change.changed<DesktopIconsConfig>()
+            || change.changed<AccessibilityConfig>()
             || change.shell
             || change.changed<BarSettings>()
             || change.changed<DockSettings>();
@@ -2519,9 +2537,9 @@ void Application::initWidgetControllersAndCallbacks() {
   // Shared by the config reload and the system font watch, so both compare against the last applied values.
   auto syncShellFont = std::make_shared<std::function<void()>>(
       [this, shellFontFamily, lastShellFontFamily = shellFontFamily(),
-       lastTextScale = m_configService.config().accessibility.textScale] mutable {
+       lastTextScale = accessibilitySettings(m_configService.config()).textScale] mutable {
         const std::string newShellFontFamily = shellFontFamily();
-        const float newTextScale = m_configService.config().accessibility.textScale;
+        const float newTextScale = accessibilitySettings(m_configService.config()).textScale;
         if (newShellFontFamily == lastShellFontFamily && newTextScale == lastTextScale) {
           return;
         }
@@ -2548,7 +2566,7 @@ void Application::initWidgetControllersAndCallbacks() {
   );
   m_configService.addReloadCallback(
       // The family comes from the theme's tokens, the text scale from accessibility.
-      [](const ConfigChangeSet& change) { return change.theme || change.accessibility; },
+      [](const ConfigChangeSet& change) { return change.theme || change.changed<AccessibilityConfig>(); },
       [syncShellFont] { (*syncShellFont)(); }, "shell-font-family"
   );
   for (const auto& file : system_font::watchFiles()) {
@@ -2625,13 +2643,13 @@ void Application::initWidgetControllersAndCallbacks() {
       }
       syncAppActivity();
       if (pipewire() != nullptr) {
-        m_hdmiAudioSwitch.onAudioStateChanged(*pipewire(), m_configService.config().audio.autoSwitchHdmi);
+        m_hdmiAudioSwitch.onAudioStateChanged(*pipewire(), audioSettings(m_configService.config()).autoSwitchHdmi);
         m_audioOsd.onAudioStateChanged(*pipewire());
         m_privacyOsd.onPrivacyStateChanged(*pipewire());
       }
     });
     // The first sync can already have completed while the service was created, before this callback existed.
-    m_hdmiAudioSwitch.onAudioStateChanged(*pipewire(), m_configService.config().audio.autoSwitchHdmi);
+    m_hdmiAudioSwitch.onAudioStateChanged(*pipewire(), audioSettings(m_configService.config()).autoSwitchHdmi);
     m_audioOsd.onAudioStateChanged(*pipewire());
     // Headphones out of the jack: the music stops instead of moving to the speakers (docs/system-health.md §12.2).
     pipewire()->setHeadphonesUnpluggedCallback([this] {

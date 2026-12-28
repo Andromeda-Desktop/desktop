@@ -1,3 +1,4 @@
+#include "desktop_icons/desktop_icons_settings.h"
 #include "dock/dock_settings.h"
 #include "shell/launcher/launcher_panel.h"
 #include "shell/launcher/launcher_panel_detail.h"
@@ -58,7 +59,7 @@ std::vector<LauncherAction> LauncherPanel::actionsFor(std::size_t index) const {
                        .title = i18n::tr(docked ? "launcher.context-menu.unpin-from-dock" : "launcher.context-menu.pin-to-dock"),
                        .glyph = docked ? "pinned-off" : "pin"});
       }
-      if (m_addToDesktop && config.desktopIcons.enabled) {
+      if (m_addToDesktop && desktopIconsSettings(config).enabled) {
         out.push_back({.id = "add-to-desktop", .title = i18n::tr("launcher.context-menu.add-to-desktop"),
                        .glyph = "device-desktop"});
       }

@@ -2,6 +2,7 @@
 
 #include "config/config_service.h"
 #include "i18n/i18n.h"
+#include "lockscreen/lockscreen_settings.h"
 #include "session/session_action_meta.h"
 #include "session/session_settings.h"
 #include "util/fuzzy_match.h"
@@ -109,7 +110,7 @@ namespace {
       }
       if ((row.action == "lock" || row.action == "lock_down" || row.action == "lock_and_suspend")
           && config != nullptr
-          && !config->isLockScreenEnabled()) {
+          && !isLockScreenEnabled(config->config())) {
         continue;
       }
 

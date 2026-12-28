@@ -1,8 +1,8 @@
 #pragma once
 
-#include "config/config_types.h"
 #include "security/secret_store.h"
 #include "security/secure_key.h"
+#include "security/storage_settings.h"
 
 #include <cstdint>
 #include <functional>

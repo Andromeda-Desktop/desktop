@@ -59,20 +59,6 @@ struct OverrideStash {
 // Matches connector name exactly, or a word-boundary token within output description.
 [[nodiscard]] bool outputMatchesSelector(const std::string& match, const WaylandOutput& output);
 
-enum class LockscreenTransition : std::uint8_t {
-  Fade = 0,
-  Wipe = 1,
-  Disc = 2,
-  Stripes = 3,
-  Zoom = 4,
-  Honeycomb = 5,
-  Vortex = 6,
-  Pixel = 7,
-  Diamond = 8,
-  Golden = 9,
-  Melt = 10,
-};
-
 struct WallpaperMonitorOverride {
   std::string match;
   std::optional<bool> enabled;
@@ -124,126 +110,10 @@ struct WallpaperConfig {
   bool operator==(const WallpaperConfig&) const = default;
 };
 
-struct LockscreenConfig {
-  bool enabled = true;
-  // Lock on PrepareForSleep (lid close / systemctl suspend) via logind sleep-delay inhibit.
-  // Distinct from idle/session lock_and_suspend actions.
-  bool lockBeforeSuspend = true;
-  // Lock a few seconds after every screen went off (idle, a key, IPC): waking the screen needs the password.
-  bool lockAfterScreenOff = true;
-  // Do Not Disturb while locked; a Do Not Disturb the user started before locking stays on after unlock.
-  bool dnd = false;
-  // Opt-in convenience window: allow passwordless unlock for this many seconds
-  // after locking on any keypress or mouse movement beyond 5px. Defaults to 0
-  // (disabled) so existing configurations keep requiring authentication; grace is
-  // additionally revoked on sleep transitions (PrepareForSleep, Lock & Suspend)
-  // and on logind resume as a defense in depth.
-  int gracePeriodSeconds = 0;
-  bool fingerprint = true;
-  bool face = true;
-  // Face unlock starts only on a tap on the face glyph or Enter with an empty field, never on its own.
-  bool faceOnRequest = true;
-  // "andromeda" (rulebook 9.15) or "ryoku" (the greeter's look, so login and unlock match).
-  std::string theme = "andromeda";
-  // centered | glance | split | minimal | custom
-  std::string layout = "centered";
-  // hidden: app + count only, and "Incoming call" without the caller; shown: full content.
-  std::string notificationContent = "hidden";
-  // Shown under the account, for example a phone number to call if found.
-  std::string ownerMessage;
-  // The Andromeda logo above the clock (shell/auth/logo_mark.h). It comes to life on the login screen and after waking
-  // from sleep, and is still on every other lock.
-  bool logo = true;
-  // Greeting line under the clock (shell/auth/greeting_style.h): the user's text, at most 24 characters, played once
-  // with an animation at the moments switched on below.
-  bool greeting = false;
-  std::string greetingText = "Hello";
-  // flowing | handwritten | elegant | brush | serif | rounded | clock
-  std::string greetingFont = "flowing";
-  // write | rise | blur | type | shimmer
-  std::string greetingAnimation = "write";
-  // stay: the line stays after it plays; fade: it shows only while it plays.
-  std::string greetingAfter = "stay";
-  // Plays on the login screen, after waking from sleep, and on every other lock.
-  bool greetingOnStartup = true;
-  bool greetingOnWake = true;
-  bool greetingOnLock = false;
-  // Clock style id (shell/auth/clock_style.h); s | m | l | xl | fill, empty = the layout's size.
-  std::string clockStyle = "classic";
-  std::string clockSize;
-  bool clockSeconds = false;
-  // Font axes of the clock (clock_style.h ClockAxisValues): 0 (round -1) = the style's own value; slant in degrees.
-  int clockWeight = 0;
-  int clockWidth = 0;
-  int clockRound = -1;
-  int clockSlant = 0;
-  // solid | glass | tint
-  std::string clockMaterial = "solid";
-  // white | accent | wallpaper | gradient
-  std::string clockColor = "white";
-  // Motion styles animate (morph, breathing width, caret blink); off under Reduce Motion and power saver as well.
-  bool clockMotion = true;
-  // Small widgets in the widget row (weather | battery | phone | notifications), <= 4; empty = the layout's own row.
-  std::vector<std::string> widgets;
-  // Centered card under the widget row: media | phone | notifications | none.
-  std::string bottomSlot = "media";
-  bool allowEmptyPassword = false;
-  std::vector<LockscreenTransition> transitions = {LockscreenTransition::Fade,    LockscreenTransition::Wipe,
-                                                   LockscreenTransition::Disc,    LockscreenTransition::Stripes,
-                                                   LockscreenTransition::Zoom,    LockscreenTransition::Honeycomb,
-                                                   LockscreenTransition::Vortex,  LockscreenTransition::Pixel,
-                                                   LockscreenTransition::Diamond, LockscreenTransition::Golden,
-                                                   LockscreenTransition::Melt};
-  float blurIntensity = 0.5F;
-  float tintIntensity = Tokens::componentLockDim;
-  std::string wallpaper;
-  // Per display: connector name -> image path; wins over `wallpaper` on that display.
-  std::unordered_map<std::string, std::string> wallpaperOutputs;
-
-  bool operator==(const LockscreenConfig&) const = default;
-};
-
-[[nodiscard]] inline bool isLockScreenEnabled(const LockscreenConfig& lockscreen) noexcept {
-  return lockscreen.enabled;
-}
-
-[[nodiscard]] inline bool shouldLockBeforeSuspend(const LockscreenConfig& lockscreen) noexcept {
-  return lockscreen.enabled && lockscreen.lockBeforeSuspend;
-}
-
-[[nodiscard]] inline bool shouldLockAfterScreenOff(const LockscreenConfig& lockscreen) noexcept {
-  return lockscreen.enabled && lockscreen.lockAfterScreenOff;
-}
-
 constexpr EnumOption<shell::ChromeHiding> kChromeHidings[] = {
     {shell::ChromeHiding::Never, "never", "settings.options.chrome-hide.never"},
     {shell::ChromeHiding::WhenCovered, "covered", "settings.options.chrome-hide.covered"},
     {shell::ChromeHiding::Always, "always", "settings.options.chrome-hide.always"},
-};
-
-enum class DesktopIconsCorner : std::uint8_t { TopLeft, TopRight };
-
-constexpr EnumOption<DesktopIconsCorner> kDesktopIconsCorners[] = {
-    {DesktopIconsCorner::TopLeft, "top_left", "settings.options.corner.top-left"},
-    {DesktopIconsCorner::TopRight, "top_right", "settings.options.corner.top-right"},
-};
-
-// Desktop icons (DL3, .agent/DESIGN.md "Desktop icons"): ~/Desktop on the wallpaper. The macOS and Windows desktop
-// layouts turn them on; the column starts at their corner.
-struct DesktopIconsConfig {
-  bool enabled = true;
-  DesktopIconsCorner startCorner = DesktopIconsCorner::TopLeft;
-  std::int32_t iconSize = 64;
-  bool stacks = false; // Use Stacks: files grouped by kind (FILES-UI-SPEC §20)
-  bool snapToGrid = true; // off: an icon stays where it is dropped
-
-  bool operator==(const DesktopIconsConfig&) const = default;
-};
-
-struct OsdConfig {
-  bool enabled = true; // master gate for all OSD popups
-
-  bool operator==(const OsdConfig&) const = default;
 };
 
 struct NotesConfig {
@@ -266,11 +136,6 @@ constexpr EnumOption<ClipboardAutoPasteMode> kClipboardAutoPasteModes[] = {
     {ClipboardAutoPasteMode::CtrlV, "ctrl_v", "settings.options.clipboard.auto-paste.ctrl-v"},
     {ClipboardAutoPasteMode::CtrlShiftV, "ctrl_shift_v", "settings.options.clipboard.auto-paste.ctrl-shift-v"},
     {ClipboardAutoPasteMode::ShiftInsert, "shift_insert", "settings.options.clipboard.auto-paste.shift-insert"},
-};
-
-enum class StorageKeySource : std::uint8_t {
-  SecretService = 0,
-  File = 1,
 };
 
 enum class PasswordMaskStyle : std::uint8_t {
@@ -328,20 +193,6 @@ constexpr EnumOption<WallpaperTransition> kWallpaperTransitions[] = {
     {WallpaperTransition::Vortex, "vortex", "settings.options.wallpaper.transition.vortex"},
     {WallpaperTransition::Wipe, "wipe", "settings.options.wallpaper.transition.wipe"},
     {WallpaperTransition::Zoom, "zoom", "settings.options.wallpaper.transition.zoom"},
-};
-
-constexpr EnumOption<LockscreenTransition> kLockscreenTransitions[] = {
-    {LockscreenTransition::Diamond, "diamond", "settings.options.lockscreen.transition.diamond"},
-    {LockscreenTransition::Disc, "disc", "settings.options.lockscreen.transition.disc"},
-    {LockscreenTransition::Fade, "fade", "settings.options.lockscreen.transition.fade"},
-    {LockscreenTransition::Golden, "golden", "settings.options.lockscreen.transition.golden"},
-    {LockscreenTransition::Honeycomb, "honeycomb", "settings.options.lockscreen.transition.honeycomb"},
-    {LockscreenTransition::Melt, "melt", "settings.options.lockscreen.transition.melt"},
-    {LockscreenTransition::Pixel, "pixel", "settings.options.lockscreen.transition.pixel"},
-    {LockscreenTransition::Stripes, "stripes", "settings.options.lockscreen.transition.stripes"},
-    {LockscreenTransition::Vortex, "vortex", "settings.options.lockscreen.transition.vortex"},
-    {LockscreenTransition::Wipe, "wipe", "settings.options.lockscreen.transition.wipe"},
-    {LockscreenTransition::Zoom, "zoom", "settings.options.lockscreen.transition.zoom"},
 };
 
 struct ShellConfig {
@@ -418,13 +269,6 @@ struct WeatherConfig {
   bool operator==(const WeatherConfig&) const = default;
 };
 
-struct StorageConfig {
-  StorageKeySource keySource = StorageKeySource::SecretService;
-  std::string keyFile;
-
-  bool operator==(const StorageConfig&) const = default;
-};
-
 enum class CalendarCredentialSource : std::uint8_t {
   SecretService = 0,
   File = 1,
@@ -468,36 +312,6 @@ struct CalendarConfig {
   bool operator==(const CalendarConfig&) const = default;
 };
 
-struct SystemConfig {
-  // The background-service warning (Activity): windowless units over these limits notify once.
-  struct BackgroundConfig {
-    bool warn = true;
-    std::int32_t memoryMb = 200;
-    std::int32_t minUptimeMinutes = 30;
-    bool operator==(const BackgroundConfig&) const = default;
-  };
-  BackgroundConfig background;
-
-  bool operator==(const SystemConfig&) const = default;
-};
-
-struct AudioConfig {
-  bool enableOverdrive = false;
-  bool enableSounds = true;
-  bool enableVolumeSounds = true;
-  bool enableNotificationSounds = true;
-  bool enableScreenshotSounds = true;
-  float soundVolume = 0.5F;
-  bool autoSwitchHdmi = true;
-
-  bool operator==(const AudioConfig&) const = default;
-};
-
-// Normalized volume ceiling: overdrive raises it to 150%.
-[[nodiscard]] inline float maxAudioVolume(const AudioConfig& audio) noexcept {
-  return audio.enableOverdrive ? 1.5F : 1.0F;
-}
-
 enum class BrightnessBackendPreference : std::uint8_t {
   Auto = 0,
   None = 1,
@@ -536,34 +350,6 @@ struct BrightnessConfig {
   float scheduledNight = 0.5F;
 
   bool operator==(const BrightnessConfig&) const = default;
-};
-
-struct BatteryDeviceWarningThreshold {
-  std::string selector;
-  // 0 disables the low-battery warning notification and widget warning state for this device.
-  std::int32_t warningThreshold = 10;
-
-  bool operator==(const BatteryDeviceWarningThreshold&) const = default;
-};
-
-struct BatteryConfig {
-  // 0 disables the low-battery warning notification and widget warning state by default.
-  std::int32_t warningThreshold = 10;
-  std::vector<BatteryDeviceWarningThreshold> deviceThresholds;
-  // power-profiles-daemon profile applied when the machine switches to AC or battery; empty leaves it alone.
-  std::string profileOnAc;
-  std::string profileOnBattery;
-
-  bool operator==(const BatteryConfig&) const = default;
-};
-
-struct BluetoothConfig {
-  // Connect paired, trusted devices when Bluetooth turns on, at startup, and after resume.
-  bool connectWhenEnabled = false;
-  // Show a notification when a Bluetooth device connects or disconnects.
-  bool connectionNotifications = true;
-
-  bool operator==(const BluetoothConfig&) const = default;
 };
 
 struct NightLightConfig {
@@ -729,155 +515,34 @@ struct ThemeConfig {
   return theme.mode;
 }
 
-struct ControlCenterConfig {
-
-  struct CalendarTabConfig {
-    bool showEventsCard = true;
-    bool showWeekNumbers = false;
-    bool nepaliCalendar = false; // month grid in Bikram Sambat; toggled from the month heading
-    bool operator==(const CalendarTabConfig&) const = default;
-  };
-
-  std::vector<std::string> quickTiles; // quick-sheet tile ids in order (edit mode); empty = every available tile, default order
-  CalendarTabConfig calendarTab;
-  bool operator==(const ControlCenterConfig&) const = default;
-};
-
-enum class CaptionsSource : std::uint8_t { Computer, Microphone };
-enum class CaptionsSize : std::uint8_t { Small, Medium, Large };
-
-constexpr EnumOption<CaptionsSource> kCaptionsSources[] = {
-    {CaptionsSource::Computer, "computer", "captions.source.computer"},
-    {CaptionsSource::Microphone, "microphone", "captions.source.microphone"},
-};
-
-constexpr EnumOption<CaptionsSize> kCaptionsSizes[] = {
-    {CaptionsSize::Small, "small", "captions.size.small"},
-    {CaptionsSize::Medium, "medium", "captions.size.medium"},
-    {CaptionsSize::Large, "large", "captions.size.large"},
-};
-
-struct AccessibilityConfig {
-  float uiScale = Tokens::interfaceDefaultScale;
-  float textScale = 1.05F; // text only; ui_scale scales the whole interface
-  bool highContrast = false;
-  bool flashScreenOnAlerts = false;
-  bool liveCaptions = false;
-  CaptionsSource captionsSource = CaptionsSource::Computer;
-  CaptionsSize captionsSize = CaptionsSize::Medium;
-  // Off keeps the captions panel out of screenshots and shared screens.
-  bool captionsInScreenshots = false;
-  // Empty languages and voice: the user's language.
-  std::string captionsLanguage;
-  std::string dictationLanguage;
-  std::string readVoice;
-  float readRate = 1.0F;
-  bool operator==(const AccessibilityConfig&) const = default;
-};
-
-struct HotCornersConfig {
-  bool enabled = false;
-  // Hold time in the corner before the action runs. 0 = trigger immediately on enter.
-  std::int32_t delayMs = 0;
-
-  struct Corner {
-    std::string action = "none";
-    std::string command;
-    bool operator==(const Corner&) const = default;
-  };
-
-  Corner topLeft;
-  Corner topRight;
-  Corner bottomLeft;
-  Corner bottomRight;
-
-  bool operator==(const HotCornersConfig&) const = default;
-};
-
-// What opens the on-screen keyboard by itself: nothing, a finger (or pen) on a text field, or also a click.
-enum class OnScreenKeyboardOpen : std::uint8_t { Never, Touch, Click };
-
-constexpr EnumOption<OnScreenKeyboardOpen> kOnScreenKeyboardOpens[] = {
-    {OnScreenKeyboardOpen::Never, "never", "settings.schema.on-screen-keyboard.open.never"},
-    {OnScreenKeyboardOpen::Touch, "touch", "settings.schema.on-screen-keyboard.open.touch"},
-    {OnScreenKeyboardOpen::Click, "click", "settings.schema.on-screen-keyboard.open.click"},
-};
-
-// Whether a press on a password field of the lock or login screen opens it: a finger's, with Click a mouse's too.
-[[nodiscard]] constexpr bool opensOnPress(OnScreenKeyboardOpen open, bool touch) noexcept {
-  switch (open) {
-  case OnScreenKeyboardOpen::Never:
-    return false;
-  case OnScreenKeyboardOpen::Touch:
-    return touch;
-  case OnScreenKeyboardOpen::Click:
-    break;
-  }
-  return true;
-}
-
-// The on-screen keyboard (shell/osk): on the lock and login screens and over apps.
-struct OnScreenKeyboardConfig {
-  bool enabled = true;
-  std::string design = "deck";  // deck | pocket
-  std::string look = "backlit"; // backlit | clear
-  OnScreenKeyboardOpen open = OnScreenKeyboardOpen::Touch;
-
-  bool operator==(const OnScreenKeyboardConfig&) const = default;
-};
-
 struct Config {
   WallpaperConfig wallpaper;
-  LockscreenConfig lockscreen;
-  DesktopIconsConfig desktopIcons;
-  HotCornersConfig hotCorners;
-  OnScreenKeyboardConfig onScreenKeyboard;
-  StorageConfig storage;
   ShellConfig shell;
-  OsdConfig osd;
   WeatherConfig weather;
   CalendarConfig calendar;
   NotesConfig notes;
-  SystemConfig system;
-  AudioConfig audio;
   BrightnessConfig brightness;
-  BatteryConfig battery;
-  BluetoothConfig bluetooth;
   NightLightConfig nightlight;
   LocationConfig location;
   andromeda::config::FeatureValues features{""}; // the features whose section is at the root
   HooksConfig hooks;
   ThemeConfig theme;
-  ControlCenterConfig controlCenter;
-  AccessibilityConfig accessibility;
 };
 // Which top-level config sections changed across a reload. Default-constructed
 // to all-true (conservative: "assume everything changed") so any path that does
 // not compute a precise diff still fans the reload out to every subscriber.
 struct ConfigChangeSet {
   bool wallpaper = true;
-  bool lockscreen = true;
-  bool desktopIcons = true;
   bool shell = true;
-  bool osd = true;
   bool weather = true;
   bool calendar = true;
   bool notes = true;
-  bool system = true;
-  bool audio = true;
   bool brightness = true;
-  bool battery = true;
-  bool bluetooth = true;
   bool nightlight = true;
   bool location = true;
   andromeda::config::FeatureChanges features; // the features that own their settings, at the root or in [shell]
   bool hooks = true;
   bool theme = true;
-  bool controlCenter = true;
-  bool hotCorners = true;
-  bool onScreenKeyboard = true;
-  bool storage = true;
-  bool accessibility = true;
 
   // The config before this reload and the one in effect; `before` is null when everything counts as changed.
   std::shared_ptr<const Config> before = nullptr;

@@ -5,6 +5,7 @@
 #include "core/log.h"
 #include "dbus/system_bus.h"
 #include "idle/idle_settings.h"
+#include "lockscreen/lockscreen_settings.h"
 
 #include <exception>
 #include <utility>
@@ -43,7 +44,7 @@ void IdleModule::syncPresenceSettings() {
   const bool bus = m_systemBus != nullptr;
   using Leave = PresenceWatch::Leave;
   Leave onLeave = idle.onLeave == "dim" ? Leave::Dim : idle.onLeave == "lock" ? Leave::Lock : Leave::Off;
-  if (onLeave == Leave::Lock && !m_config.isLockScreenEnabled()) {
+  if (onLeave == Leave::Lock && !isLockScreenEnabled(m_config.config())) {
     onLeave = Leave::Dim;
   }
   applyPresence(m_presenceWatch.setSettings({
@@ -61,7 +62,7 @@ void IdleModule::applyPresence(const PresenceWatch::Effects& effects) {
   if (effects.dimChanged) {
     m_hooks.dim(m_presenceWatch.dimmed());
   }
-  if (effects.lock && m_config.isLockScreenEnabled()) {
+  if (effects.lock && isLockScreenEnabled(m_config.config())) {
     m_hooks.lock();
   }
   if (effects.wake) {

@@ -4,6 +4,7 @@
 #include "config/config_types.h"
 #include "ipc/ipc_arg_parse.h"
 #include "ipc/ipc_service.h"
+#include "lockscreen/lockscreen_settings.h"
 #include "session/session_settings.h"
 #include "session/session_action_meta.h"
 #include "shell/session/session_action_runner.h"
@@ -41,7 +42,7 @@ void registerSessionIpc(IpcService& ipc, SessionActionRunner& runner, ConfigServ
     }
 
     if (*action == "lock" || *action == "lock_down") {
-      if (!config.isLockScreenEnabled()) {
+      if (!isLockScreenEnabled(config.config())) {
         return "error: lock screen disabled\n";
       }
       if (*action == "lock_down" ? runner.sessionLock().lockDown() : runner.sessionLock().lock()) {
@@ -50,7 +51,7 @@ void registerSessionIpc(IpcService& ipc, SessionActionRunner& runner, ConfigServ
       return "error: lock screen unavailable\n";
     }
     if (*action == "lock_and_suspend") {
-      if (!config.isLockScreenEnabled()) {
+      if (!isLockScreenEnabled(config.config())) {
         runner.invoke(builtinAction("suspend"));
         return "ok\n";
       }

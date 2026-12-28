@@ -1,9 +1,11 @@
 #include "app/safe_mode.h"
 #include "bar/bar_settings.h"
 #include "capture/screenshot_settings.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "config/safe_layer.h"
 #include "idle/idle_settings.h"
+#include "lockscreen/lockscreen_settings.h"
 #include "scripting/plugins_config.h"
 #include "tests/test_check.h"
 #include "protocols/async_file_writer.h"
@@ -139,9 +141,9 @@ enabled = true
       // What reading, privacy and locking need, and what cannot crash it.
       TEST_CHECK(config.shell.lang == "ne");
       TEST_CHECK(config.shell.offlineMode);
-      TEST_CHECK(config.accessibility.textScale > 1.39F);
-      TEST_CHECK(config.accessibility.highContrast);
-      TEST_CHECK(!config.lockscreen.lockBeforeSuspend);
+      TEST_CHECK(accessibilitySettings(config).textScale > 1.39F);
+      TEST_CHECK(accessibilitySettings(config).highContrast);
+      TEST_CHECK(!lockscreenSettings(config).lockBeforeSuspend);
       TEST_CHECK(config.theme.mode == ThemeMode::Dark);
       TEST_CHECK(screenshotSettings(config).annotate);
       // The lock after some time goes on; the user's own command does not run.
@@ -182,7 +184,7 @@ enabled = true
       const ConfigService service;
       TEST_CHECK(service.config().shell.lang == "ne");
       TEST_CHECK(service.config().theme.mode == ThemeMode::Dark);
-      TEST_CHECK(!service.config().lockscreen.lockBeforeSuspend);
+      TEST_CHECK(!lockscreenSettings(service.config()).lockBeforeSuspend);
       TEST_CHECK(!screenshotSettings(service.config()).annotate);
       TEST_CHECK(service.config().features.get<PluginsConfig>().enabled.empty());
       TEST_CHECK(bars(service.config()).front().position == "bottom");

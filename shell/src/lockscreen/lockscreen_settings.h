@@ -1,0 +1,126 @@
+#pragma once
+
+#include "config/enum_option.h"
+#include "ui/style.h"
+
+#include <cstdint>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+struct Config;
+
+enum class LockscreenTransition : std::uint8_t {
+  Fade = 0,
+  Wipe = 1,
+  Disc = 2,
+  Stripes = 3,
+  Zoom = 4,
+  Honeycomb = 5,
+  Vortex = 6,
+  Pixel = 7,
+  Diamond = 8,
+  Golden = 9,
+  Melt = 10,
+};
+
+// [lockscreen]
+struct LockscreenConfig {
+  bool enabled = true;
+  // Lock on PrepareForSleep (lid close / systemctl suspend) via logind sleep-delay inhibit.
+  // Distinct from idle/session lock_and_suspend actions.
+  bool lockBeforeSuspend = true;
+  // Lock a few seconds after every screen went off (idle, a key, IPC): waking the screen needs the password.
+  bool lockAfterScreenOff = true;
+  // Do Not Disturb while locked; a Do Not Disturb the user started before locking stays on after unlock.
+  bool dnd = false;
+  // Opt-in convenience window: allow passwordless unlock for this many seconds
+  // after locking on any keypress or mouse movement beyond 5px. Defaults to 0
+  // (disabled) so existing configurations keep requiring authentication; grace is
+  // additionally revoked on sleep transitions (PrepareForSleep, Lock & Suspend)
+  // and on logind resume as a defense in depth.
+  int gracePeriodSeconds = 0;
+  bool fingerprint = true;
+  bool face = true;
+  // Face unlock starts only on a tap on the face glyph or Enter with an empty field, never on its own.
+  bool faceOnRequest = true;
+  // "andromeda" (rulebook 9.15) or "ryoku" (the greeter's look, so login and unlock match).
+  std::string theme = "andromeda";
+  // centered | glance | split | minimal | custom
+  std::string layout = "centered";
+  // hidden: app + count only, and "Incoming call" without the caller; shown: full content.
+  std::string notificationContent = "hidden";
+  // Shown under the account, for example a phone number to call if found.
+  std::string ownerMessage;
+  // The Andromeda logo above the clock (shell/auth/logo_mark.h). It comes to life on the login screen and after waking
+  // from sleep, and is still on every other lock.
+  bool logo = true;
+  // Greeting line under the clock (shell/auth/greeting_style.h): the user's text, at most 24 characters, played once
+  // with an animation at the moments switched on below.
+  bool greeting = false;
+  std::string greetingText = "Hello";
+  // flowing | handwritten | elegant | brush | serif | rounded | clock
+  std::string greetingFont = "flowing";
+  // write | rise | blur | type | shimmer
+  std::string greetingAnimation = "write";
+  // stay: the line stays after it plays; fade: it shows only while it plays.
+  std::string greetingAfter = "stay";
+  // Plays on the login screen, after waking from sleep, and on every other lock.
+  bool greetingOnStartup = true;
+  bool greetingOnWake = true;
+  bool greetingOnLock = false;
+  // Clock style id (shell/auth/clock_style.h); s | m | l | xl | fill, empty = the layout's size.
+  std::string clockStyle = "classic";
+  std::string clockSize;
+  bool clockSeconds = false;
+  // Font axes of the clock (clock_style.h ClockAxisValues): 0 (round -1) = the style's own value; slant in degrees.
+  int clockWeight = 0;
+  int clockWidth = 0;
+  int clockRound = -1;
+  int clockSlant = 0;
+  // solid | glass | tint
+  std::string clockMaterial = "solid";
+  // white | accent | wallpaper | gradient
+  std::string clockColor = "white";
+  // Motion styles animate (morph, breathing width, caret blink); off under Reduce Motion and power saver as well.
+  bool clockMotion = true;
+  // Small widgets in the widget row (weather | battery | phone | notifications), <= 4; empty = the layout's own row.
+  std::vector<std::string> widgets;
+  // Centered card under the widget row: media | phone | notifications | none.
+  std::string bottomSlot = "media";
+  bool allowEmptyPassword = false;
+  std::vector<LockscreenTransition> transitions = {LockscreenTransition::Fade,    LockscreenTransition::Wipe,
+                                                   LockscreenTransition::Disc,    LockscreenTransition::Stripes,
+                                                   LockscreenTransition::Zoom,    LockscreenTransition::Honeycomb,
+                                                   LockscreenTransition::Vortex,  LockscreenTransition::Pixel,
+                                                   LockscreenTransition::Diamond, LockscreenTransition::Golden,
+                                                   LockscreenTransition::Melt};
+  float blurIntensity = 0.5F;
+  float tintIntensity = Tokens::componentLockDim;
+  std::string wallpaper;
+  // Per display: connector name -> image path; wins over `wallpaper` on that display.
+  std::unordered_map<std::string, std::string> wallpaperOutputs;
+
+  bool operator==(const LockscreenConfig&) const = default;
+};
+
+constexpr EnumOption<LockscreenTransition> kLockscreenTransitions[] = {
+    {LockscreenTransition::Diamond, "diamond", "settings.options.lockscreen.transition.diamond"},
+    {LockscreenTransition::Disc, "disc", "settings.options.lockscreen.transition.disc"},
+    {LockscreenTransition::Fade, "fade", "settings.options.lockscreen.transition.fade"},
+    {LockscreenTransition::Golden, "golden", "settings.options.lockscreen.transition.golden"},
+    {LockscreenTransition::Honeycomb, "honeycomb", "settings.options.lockscreen.transition.honeycomb"},
+    {LockscreenTransition::Melt, "melt", "settings.options.lockscreen.transition.melt"},
+    {LockscreenTransition::Pixel, "pixel", "settings.options.lockscreen.transition.pixel"},
+    {LockscreenTransition::Stripes, "stripes", "settings.options.lockscreen.transition.stripes"},
+    {LockscreenTransition::Vortex, "vortex", "settings.options.lockscreen.transition.vortex"},
+    {LockscreenTransition::Wipe, "wipe", "settings.options.lockscreen.transition.wipe"},
+    {LockscreenTransition::Zoom, "zoom", "settings.options.lockscreen.transition.zoom"},
+};
+
+// The lock screen settings in a loaded config. A reload or a write of any setting ends the reference: do not store it.
+[[nodiscard]] const LockscreenConfig& lockscreenSettings(const Config& config);
+
+[[nodiscard]] bool isLockScreenEnabled(const Config& config);
+[[nodiscard]] bool shouldLockBeforeSuspend(const Config& config);
+[[nodiscard]] bool shouldLockAfterScreenOff(const Config& config);

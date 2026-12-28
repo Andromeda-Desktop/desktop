@@ -21,11 +21,18 @@
 #include "dbus/logind/power_config_service.h"
 #include "dbus/network/inetwork_service.h"
 #include "dbus/power/power_profiles_service.h"
+#include "alerts/battery_settings_schema.h"
+#include "dbus/bluetooth/bluetooth_settings_schema.h"
 #include "dbus/upower/upower_service.h"
+#include "lockscreen/lockscreen_settings.h"
+#include "pipewire/audio_settings_schema.h"
+#include "system/system_settings_schema.h"
 #include "dock/dock_panel.h"
 #include "dock/dock_settings_schema.h"
 #include "i18n/i18n.h"
 #include "idle/idle_settings_schema.h"
+#include "control_center/control_center_settings_schema.h"
+#include "lockscreen/lockscreen_settings_schema.h"
 #include "ipc/ipc_service.h"
 #include "notification/notification_manager.h"
 #include "notification/notification_settings_schema.h"
@@ -39,6 +46,9 @@
 #include "shell/desktop_layout/desktop_layout.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/lockscreen/lock_thumbnail.h"
+#include "shell/hot_corners/hot_corners_settings_schema.h"
+#include "shell/osd/osd_settings_schema.h"
+#include "shell/osk/osk_settings_schema.h"
 #include "shell/profile/avatar_path.h"
 #include "shell/settings/android_model.h"
 #include "shell/settings/bar_shown_lanes.h"
@@ -392,13 +402,13 @@ namespace {
     namespace schema = andromeda::config::schema;
 
     if (section == "audio") {
-      return schema::writeTable(cfg.audio, schema::audioSchema());
+      return schema::writeTable(audioSettings(cfg), audioSettingsSchema());
     }
     if (section == "battery") {
-      return schema::writeTable(cfg.battery, schema::batterySchema());
+      return schema::writeTable(batterySettings(cfg), batterySettingsSchema());
     }
     if (section == "bluetooth") {
-      return schema::writeTable(cfg.bluetooth, schema::bluetoothSchema());
+      return schema::writeTable(bluetoothSettings(cfg), bluetoothSettingsSchema());
     }
     if (section == "brightness") {
       return schema::writeTable(cfg.brightness, schema::brightnessSchema());
@@ -407,7 +417,7 @@ namespace {
       return schema::writeTable(cfg.calendar, schema::calendarSchema());
     }
     if (section == "control_center") {
-      return schema::writeTable(cfg.controlCenter, schema::controlCenterSchema());
+      return schema::writeTable(controlCenterSettings(cfg), controlCenterSettingsSchema());
     }
     if (section == "dock") {
       return schema::writeTable(dockSettings(cfg), dockSettingsSchema());
@@ -419,10 +429,10 @@ namespace {
       return schema::writeTable(cfg.hooks, schema::hooksSchema());
     }
     if (section == "hot_corners") {
-      return schema::writeTable(cfg.hotCorners, schema::hotCornersSchema());
+      return schema::writeTable(hotCornersSettings(cfg), hotCornersSettingsSchema());
     }
     if (section == "on_screen_keyboard") {
-      return schema::writeTable(cfg.onScreenKeyboard, schema::onScreenKeyboardSchema());
+      return schema::writeTable(onScreenKeyboardSettings(cfg), onScreenKeyboardSettingsSchema());
     }
     if (section == "idle") {
       return schema::writeTable(idleSettings(cfg), idleSettingsSchema());
@@ -431,7 +441,7 @@ namespace {
       return schema::writeTable(cfg.location, schema::locationSchema());
     }
     if (section == "lockscreen") {
-      return schema::writeTable(cfg.lockscreen, schema::lockscreenSchema());
+      return schema::writeTable(lockscreenSettings(cfg), lockscreenSettingsSchema());
     }
     if (section == "lockscreen_widgets") {
       return schema::writeTable(cfg.features.get<LockscreenWidgetsConfig>(), widgets::lockscreenWidgetsSchema());
@@ -443,7 +453,7 @@ namespace {
       return schema::writeTable(notificationSettings(cfg), notificationSettingsSchema());
     }
     if (section == "osd") {
-      return schema::writeTable(cfg.osd, schema::osdSchema());
+      return schema::writeTable(osdSettings(cfg), osdSettingsSchema());
     }
     if (section == "plugins") {
       return schema::writeTable(cfg.features.get<PluginsConfig>(), scripting::pluginsSchema());
@@ -452,7 +462,7 @@ namespace {
       return schema::writeTable(cfg.shell, schema::shellSchema());
     }
     if (section == "system") {
-      return schema::writeTable(cfg.system, schema::systemSchema());
+      return schema::writeTable(systemSettings(cfg), systemSettingsSchema());
     }
     if (section == "theme") {
       return schema::writeTable(cfg.theme, schema::themeSchema());
@@ -787,7 +797,8 @@ settings::RegistryEnvironment SettingsWindow::buildRegistryEnvironment() const {
   if (env.batteryAvailable && m_config != nullptr) {
     for (const auto& option : env.batteryDeviceOptions) {
       env.batteryWarningThresholds.emplace(
-          option.value, batteryWarningThresholdForSelector(m_config->config().battery, m_upower, option.value)
+          option.value,
+          batteryWarningThresholdForSelector(batterySettings(m_config->config()), m_upower, option.value)
       );
     }
   }
@@ -1262,11 +1273,11 @@ void SettingsWindow::addLockContent(const std::function<settings::SettingsConten
       .factory = &factory,
       .renderer = &m_surface->renderTarget().renderer(),
       .wallpaper = pictureWallpaper(),
-      .lock = m_config->config().lockscreen,
+      .lock = lockscreenSettings(m_config->config()),
       .parts = openParts(),
       .animations = &m_animations,
       .h24 = formatIs24Hour(m_config->config().shell.timeFormat),
-      .videoBroken = lockVideoBroken(m_config->config().lockscreen.wallpaper),
+      .videoBroken = lockVideoBroken(lockscreenSettings(m_config->config()).wallpaper),
   };
   for (const auto* row : ctx.rows) {
     if (row->path.empty() && row->group == "~lock") {
@@ -2634,7 +2645,7 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
                 .glyph = {}
             },
         .searchText = "lockscreen widgets editor edit layout clock size seconds",
-        .visibleWhen = [](const Config& c) { return c.lockscreen.enabled; },
+        .visibleWhen = [](const Config& c) { return lockscreenSettings(c).enabled; },
     };
     m_settingsRegistry.insert(it, std::move(btn));
   }

@@ -11,6 +11,7 @@
 
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "control_center/control_center_settings.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "core/ui_phase.h"
@@ -448,7 +449,7 @@ std::string LiveActivityIsland::clockText() const {
 }
 
 bool LiveActivityIsland::nepaliCalendar() const {
-  return m_config != nullptr && m_config->config().controlCenter.calendarTab.nepaliCalendar;
+  return m_config != nullptr && controlCenterSettings(m_config->config()).calendarTab.nepaliCalendar;
 }
 
 std::string LiveActivityIsland::clockTime() const {

@@ -1,11 +1,14 @@
 #include "app/greeter_sync.h"
 
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "i18n/i18n.h"
+#include "lockscreen/lockscreen_settings.h"
 #include "notification/notifications.h"
 #include "shell/greeter/greeter_appearance_sync.h"
+#include "shell/osk/osk_settings.h"
 #include "theme/theme_service.h"
 #include "time/time_format.h"
 #include "util/string_utils.h"
@@ -25,26 +28,26 @@ GreeterSync::GreeterSync(
 GreeterSync::~GreeterSync() { greeter::setLockWallpaperBakeReady({}); }
 
 void GreeterSync::start() {
-  m_lockscreen = m_config.config().lockscreen;
-  m_keyboard = m_config.config().onScreenKeyboard;
+  m_lockscreen = lockscreenSettings(m_config.config());
+  m_keyboard = onScreenKeyboardSettings(m_config.config());
   m_clock24h = formatIs24Hour(m_config.config().shell.timeFormat);
   m_language = i18n::Service::instance().language();
-  m_uiScale = m_config.config().accessibility.uiScale;
+  m_uiScale = accessibilitySettings(m_config.config()).uiScale;
   greeter::setLockWallpaperBakeReady([this] { scheduleAuto(); });
 }
 
 void GreeterSync::onConfigReload() {
   const bool clock24h = formatIs24Hour(m_config.config().shell.timeFormat);
   const std::string_view language = i18n::Service::instance().language();
-  const OnScreenKeyboardConfig& keyboard = m_config.config().onScreenKeyboard;
-  const float uiScale = m_config.config().accessibility.uiScale;
-  if (m_config.config().lockscreen != m_lockscreen
+  const OnScreenKeyboardConfig& keyboard = onScreenKeyboardSettings(m_config.config());
+  const float uiScale = accessibilitySettings(m_config.config()).uiScale;
+  if (lockscreenSettings(m_config.config()) != m_lockscreen
       || keyboard != m_keyboard
       || clock24h != m_clock24h
       || uiScale != m_uiScale
       || language != m_language) {
     m_uiScale = uiScale;
-    m_lockscreen = m_config.config().lockscreen;
+    m_lockscreen = lockscreenSettings(m_config.config());
     m_keyboard = keyboard;
     m_clock24h = clock24h;
     m_language = language;

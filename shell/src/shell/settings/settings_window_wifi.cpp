@@ -1,4 +1,5 @@
 #include "clipboard/clipboard_service.h"
+#include "alerts/battery_settings.h"
 #include "config/config_service.h"
 #include "core/shared_worker.h"
 #include "core/sys/secure_wipe.h"
@@ -332,7 +333,7 @@ void SettingsWindow::addBluetoothContent(
               return std::nullopt;
             }
             return batteryWarningThresholdForDevice(
-                m_config->config().battery, *device, m_upower->defaultSystemBattery()
+                batterySettings(m_config->config()), *device, m_upower->defaultSystemBattery()
             );
           },
       }

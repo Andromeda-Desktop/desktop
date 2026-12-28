@@ -1,6 +1,7 @@
 // Every typed widget definition validates itself lazily: `field()` and `WidgetDefinition::validate()`
 // throw std::logic_error on the first resolve()/schemaFields() call, and WidgetFactory::create() does
 // not catch. Without this test a malformed definition ships as an uncaught exception at bar build.
+#include "alerts/battery_settings.h"
 #include "bar/bar_widget_config.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/bar/widgets/active_window_widget_definition.h"

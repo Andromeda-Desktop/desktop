@@ -41,6 +41,7 @@
 #include "shell/auth/clock_style.h"
 #include "shell/auth/ryoku_auth_scene.h"
 #include "shell/osk/osk_overlay.h"
+#include "shell/osk/osk_settings.h"
 #include "ui/builders.h"
 #include "ui/controls/image.h"
 #include "ui/style.h"

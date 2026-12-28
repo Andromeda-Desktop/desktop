@@ -21,6 +21,7 @@
 #include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
 #include "i18n/i18n.h"
+#include "lockscreen/lockscreen_settings.h"
 #include "render/render_context.h"
 #include "security/secret_store.h"
 #include "session/session_settings.h"
@@ -316,7 +317,11 @@ bool LockScreen::startLock(const LockLifecycle::Request& request) {
   }
   // A held lock still takes a stronger reason (phone, sleep) after the lock screen was switched off. A switch to another
   // user always locks: this session stays open behind theirs.
-  if (!relock && reason != LockLifecycle::Relock::Switch && !isLockHeldOrQueued() && m_configService != nullptr && !m_configService->isLockScreenEnabled()) {
+  if (!relock
+      && reason != LockLifecycle::Relock::Switch
+      && !isLockHeldOrQueued()
+      && m_configService != nullptr
+      && !isLockScreenEnabled(m_configService->config())) {
     invalidateDesktopCaptures();
     kLog.debug("lock screen disabled");
     notifyLockAborted();
@@ -916,13 +921,13 @@ bool LockScreen::isInGracePeriod() const noexcept {
   if (m_lifecycle.reason() != LockLifecycle::Relock::Plain || !m_lifecycle.locked() || !graceFrom) {
     return false;
   }
-  if (m_configService == nullptr || m_configService->config().lockscreen.gracePeriodSeconds <= 0) {
+  if (m_configService == nullptr || lockscreenSettings(m_configService->config()).gracePeriodSeconds <= 0) {
     return false;
   }
   // Boottime deadline, evaluated fresh on every interaction: a cached timestamp
   // would keep the grace window alive indefinitely.
   const std::int64_t windowMillis =
-      static_cast<std::int64_t>(m_configService->config().lockscreen.gracePeriodSeconds) * 1000;
+      static_cast<std::int64_t>(lockscreenSettings(m_configService->config()).gracePeriodSeconds) * 1000;
   return bootTimeMillis() < *graceFrom + windowMillis;
 }
 
@@ -983,18 +988,18 @@ void LockScreen::playIntroWhenSeen(LockIntro intro) {
 }
 
 LockIntro LockScreen::wakeIntro() const {
-  if (m_configService == nullptr || m_configService->config().lockscreen.theme != "andromeda") {
+  if (m_configService == nullptr || lockscreenSettings(m_configService->config()).theme != "andromeda") {
     return {};
   }
-  const LockscreenConfig& lock = m_configService->config().lockscreen;
+  const LockscreenConfig& lock = lockscreenSettings(m_configService->config());
   return {.greeting = lock.greeting && lock.greetingOnWake, .logo = lock.logo};
 }
 
 LockIntro LockScreen::lockIntro() const {
-  if (m_configService == nullptr || m_configService->config().lockscreen.theme != "andromeda") {
+  if (m_configService == nullptr || lockscreenSettings(m_configService->config()).theme != "andromeda") {
     return {};
   }
-  const LockscreenConfig& lock = m_configService->config().lockscreen;
+  const LockscreenConfig& lock = lockscreenSettings(m_configService->config());
   return {.greeting = lock.greeting && lock.greetingOnLock};
 }
 
@@ -1586,7 +1591,7 @@ bool LockScreen::shouldCaptureDesktop() const {
   if (m_configService == nullptr || m_wayland == nullptr || !m_wayland->hasScreencopy()) {
     return false;
   }
-  const auto& lockscreen = m_configService->config().lockscreen;
+  const auto& lockscreen = lockscreenSettings(m_configService->config());
   return !m_transitionSuppressed && !lockscreen.transitions.empty();
 }
 
@@ -1607,7 +1612,7 @@ void LockScreen::primeDesktopCaptures() {
     m_remote->primeCapture();
     return;
   }
-  if (m_configService != nullptr && !m_configService->isLockScreenEnabled()) {
+  if (m_configService != nullptr && !isLockScreenEnabled(m_configService->config())) {
     return;
   }
   if (isActive() || starting()) {
@@ -1749,7 +1754,7 @@ void LockScreen::chooseTransition() {
     return;
   }
 
-  const auto& config = m_configService->config().lockscreen;
+  const auto& config = lockscreenSettings(m_configService->config());
   if (config.transitions.empty()) {
     return;
   }
@@ -1810,7 +1815,7 @@ void LockScreen::applyLockscreenStyle(LockSurface& surface) const {
   if (m_configService == nullptr) {
     return;
   }
-  const auto& lockscreen = m_configService->config().lockscreen;
+  const auto& lockscreen = lockscreenSettings(m_configService->config());
   surface.setBackgroundStyle(lockscreen.blurIntensity, lockscreen.tintIntensity);
 }
 
@@ -1853,13 +1858,14 @@ std::string LockScreen::wallpaperPathForOutput(const std::string& connectorName)
     return {};
   }
   const auto& config = m_configService->config();
-  if (const auto it = config.lockscreen.wallpaperOutputs.find(connectorName);
-      it != config.lockscreen.wallpaperOutputs.end() && !it->second.empty() && it->second != kDesktopWallpaper) {
+  const LockscreenConfig& lock = lockscreenSettings(config);
+  if (const auto it = lock.wallpaperOutputs.find(connectorName);
+      it != lock.wallpaperOutputs.end() && !it->second.empty() && it->second != kDesktopWallpaper) {
     return it->second;
   }
-  const bool desktop = config.lockscreen.wallpaperOutputs.contains(connectorName)
-      && config.lockscreen.wallpaperOutputs.at(connectorName) == kDesktopWallpaper;
-  const std::string& customWallpaper = config.lockscreen.wallpaper;
+  const bool desktop = lock.wallpaperOutputs.contains(connectorName)
+      && lock.wallpaperOutputs.at(connectorName) == kDesktopWallpaper;
+  const std::string& customWallpaper = lock.wallpaper;
   if (!customWallpaper.empty() && !desktop) {
     return customWallpaper;
   }
@@ -2012,7 +2018,7 @@ void LockScreen::updatePromptOnSurfaces() {
       || (m_fingerprint != nullptr && m_fingerprint->available());
   const auto reason = passwordReason();
   // A reader that is set up and off keeps its line under the field; only a phone lock explains itself without it.
-  const auto* lock = m_configService != nullptr ? &m_configService->config().lockscreen : nullptr;
+  const auto* lock = m_configService != nullptr ? &lockscreenSettings(m_configService->config()) : nullptr;
   const bool faceSetUp =
       m_face != nullptr && !passwordOnly() && (lock == nullptr || lock->face) && m_face->available();
   const bool fingerprintSetUp = m_fingerprint != nullptr && !passwordOnly() && (lock == nullptr || lock->fingerprint);
@@ -2148,7 +2154,7 @@ void LockScreen::tryAuthenticate() {
     return;
   }
   const bool allowEmptyPassword =
-      m_configService != nullptr && m_configService->config().lockscreen.allowEmptyPassword;
+      m_configService != nullptr && lockscreenSettings(m_configService->config()).allowEmptyPassword;
   if (m_password.empty() && !allowEmptyPassword && m_face != nullptr && faceEnabled() && faceOnRequest()
       && m_face->available()) {
     requestFace();
@@ -2324,15 +2330,19 @@ void LockScreen::stopFingerprint() {
 }
 
 bool LockScreen::fingerprintEnabled() const {
-  return here() && biometricsAllowed() && (m_configService == nullptr || m_configService->config().lockscreen.fingerprint);
+  return here()
+      && biometricsAllowed()
+      && (m_configService == nullptr || lockscreenSettings(m_configService->config()).fingerprint);
 }
 
 bool LockScreen::faceEnabled() const {
-  return here() && biometricsAllowed() && (m_configService == nullptr || m_configService->config().lockscreen.face);
+  return here()
+      && biometricsAllowed()
+      && (m_configService == nullptr || lockscreenSettings(m_configService->config()).face);
 }
 
 bool LockScreen::faceOnRequest() const {
-  return m_configService == nullptr || m_configService->config().lockscreen.faceOnRequest;
+  return m_configService == nullptr || lockscreenSettings(m_configService->config()).faceOnRequest;
 }
 
 // On request, locking only arms the mode: the camera stays off until requestFace().

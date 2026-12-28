@@ -1,6 +1,7 @@
 #include "shell/hover_click/hover_click_panel.h"
 
 #include "compositors/compositor_platform.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/input/input_codes.h"
@@ -69,7 +70,7 @@ HoverClickPanel::~HoverClickPanel() { destroy(); }
 
 // The set scale, smaller on an output too low for the whole panel.
 float HoverClickPanel::scaleFor(const WaylandOutput& output) const {
-  const float set = std::max(0.1F, m_config.config().accessibility.uiScale);
+  const float set = std::max(0.1F, accessibilitySettings(m_config.config()).uiScale);
   const float fits = static_cast<float>(output.effectiveLogicalHeight())
       / (metrics(1.0F).height + 2 * Tokens::componentHoverPanelEdge);
   return std::min(set, fits);

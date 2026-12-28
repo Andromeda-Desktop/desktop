@@ -6,6 +6,7 @@
 #include "calendar/calendar_service.h"
 #include "compositors/compositor_platform.h"
 #include "compositors/shell_wayland_connection.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "core/clamp.h"
@@ -297,7 +298,7 @@ float SettingsWindow::uiScale() const {
   if (m_config == nullptr) {
     return 1.0F;
   }
-  return std::max(0.1F, m_config->config().accessibility.uiScale);
+  return std::max(0.1F, accessibilitySettings(m_config->config()).uiScale);
 }
 
 bool SettingsWindow::headerDragRegionContains(float sceneX, float sceneY) const {

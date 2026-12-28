@@ -32,7 +32,7 @@ namespace {
 
   ConfigChangeSet only(bool ConfigChangeSet::*section) {
     ConfigChangeSet change;
-    for (bool* flag : {&change.hooks,&change.audio, &change.bluetooth, &change.theme}) {
+    for (bool* flag : {&change.hooks, &change.brightness, &change.nightlight, &change.theme}) {
       *flag = false;
     }
     change.*section = true;
@@ -48,9 +48,9 @@ int main() {
     ServiceHost host;
     host.add(std::make_unique<FakeModule>("panels", std::vector<std::string_view>{"audio", "bluetooth"},
                                           &ConfigChangeSet::hooks, log));
-    host.add(std::make_unique<FakeModule>("audio", std::vector<std::string_view>{"theme"}, &ConfigChangeSet::audio,
+    host.add(std::make_unique<FakeModule>("audio", std::vector<std::string_view>{"theme"}, &ConfigChangeSet::brightness,
                                           log));
-    host.add(std::make_unique<FakeModule>("bluetooth", std::vector<std::string_view>{}, &ConfigChangeSet::bluetooth,
+    host.add(std::make_unique<FakeModule>("bluetooth", std::vector<std::string_view>{}, &ConfigChangeSet::nightlight,
                                           log));
     host.add(std::make_unique<FakeModule>("theme", std::vector<std::string_view>{}, &ConfigChangeSet::theme, log));
     TEST_CHECK(host.start(config));
@@ -65,7 +65,7 @@ int main() {
     TEST_CHECK((log == std::vector<std::string>{"start session", "start mpris"}));
 
     log.clear();
-    host.reload(config, only(&ConfigChangeSet::audio));
+    host.reload(config, only(&ConfigChangeSet::brightness));
     TEST_CHECK((log == std::vector<std::string>{"reload audio"}));
 
     log.clear();

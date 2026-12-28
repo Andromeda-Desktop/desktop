@@ -1,5 +1,6 @@
 #include "shell/shelf/shelf_edge.h"
 
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/input/input_codes.h"
@@ -94,7 +95,7 @@ namespace shelf {
     edge->moveTo(edge->m_wantTop);
   }
 
-  float Edge::scale() const { return std::max(0.1F, m_config.config().accessibility.uiScale); }
+  float Edge::scale() const { return std::max(0.1F, accessibilitySettings(m_config.config()).uiScale); }
 
   void Edge::reset() {
     if (!m_surface && !m_root && !m_delay.active()) return;

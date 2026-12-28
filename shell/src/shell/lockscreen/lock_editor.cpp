@@ -5,6 +5,7 @@
 #include "shell/auth/auth_clock.h"
 
 #include "auth/pam_authenticator.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
@@ -114,7 +115,7 @@ void LockEditor::open() {
   m_connector = target->connectorName;
   m_outputName = target->name;
 
-  const auto& lock = m_config->config().lockscreen;
+  const auto& lock = lockscreenSettings(m_config->config());
   m_draft = {};
   m_draft.layout = indexOf(LockEditorBar::kLayoutNames, lock.layout);
   m_draft.theme = indexOf(LockEditorBar::kThemeNames, lock.theme);
@@ -364,7 +365,7 @@ void LockEditor::applyWallpaper() {
 void LockEditor::layoutScene(float width, float height) {
   Renderer& renderer = m_surface->renderTarget().renderer();
   const auto& config = m_config->config();
-  const float scale = config.accessibility.uiScale;
+  const float scale = accessibilitySettings(config).uiScale;
   m_root->setSize(width, height);
   m_wallpaper->setPosition(0.0F, 0.0F);
   m_wallpaper->setSize(width, height);
@@ -380,7 +381,7 @@ void LockEditor::layoutScene(float width, float height) {
   state.login = state.user;
   state.avatarPath = accountPicturePath(state.user, std::getenv("HOME") != nullptr ? std::getenv("HOME") : "");
   state.placeholder = i18n::tr("lockscreen.password-placeholder");
-  state.ownerMessage = config.lockscreen.ownerMessage;
+  state.ownerMessage = lockscreenSettings(config).ownerMessage;
   const auto [gradientFrom, gradientTo] =
       m_lockScreen != nullptr ? m_lockScreen->clockGradient() : std::pair<std::uint32_t, std::uint32_t>{0, 0};
   const LockscreenConfig preview = previewConfig();
@@ -551,7 +552,7 @@ void LockEditor::layoutScene(float width, float height) {
 }
 
 LockscreenConfig LockEditor::previewConfig() const {
-  LockscreenConfig lock = m_config->config().lockscreen;
+  LockscreenConfig lock = lockscreenSettings(m_config->config());
   lock.clockStyle = std::string(clockStyles()[static_cast<std::size_t>(m_clock.style)].id);
   lock.clockSize = LockEditorGallery::kSizeNames[static_cast<std::size_t>(m_clock.size)];
   lock.clockSeconds = m_clock.seconds;
@@ -1144,12 +1145,12 @@ void LockEditor::save() {
   // Free placement is its own layout: the lock keeps the Centered auth area and draws the placed widgets.
   const std::string layout = m_freeEdited ? std::string("custom")
       : m_layoutPicked                     ? std::string(LockEditorBar::kLayoutNames[static_cast<std::size_t>(m_draft.layout)])
-                                           : m_config->config().lockscreen.layout;
+                                           : lockscreenSettings(m_config->config()).layout;
   if (m_freeEdited || m_freeDiscard) {
     saveFree();
   }
   const std::string theme = LockEditorBar::kThemeNames[static_cast<std::size_t>(m_draft.theme)];
-  const auto& lock = m_config->config().lockscreen;
+  const auto& lock = lockscreenSettings(m_config->config());
   const LockscreenConfig preview = previewConfig();
   std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> changes;
   const auto change = [&](const char* key, const auto& next, const auto& now) {

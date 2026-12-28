@@ -8,6 +8,7 @@
 #include "compositors/compositor_detect.h"
 #include "compositors/compositor_platform.h"
 #include "compositors/window_switcher_membership.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/input/key_modifiers.h"
@@ -80,7 +81,7 @@ namespace {
   }
 
   [[nodiscard]] float shellUiScale(const ConfigService* config) noexcept {
-    return config != nullptr ? config->config().accessibility.uiScale : 1.0F;
+    return config != nullptr ? accessibilitySettings(config->config()).uiScale : 1.0F;
   }
 
   [[nodiscard]] const WaylandOutput* findOutput(const ShellWaylandConnection& wayland, wl_output* output) {

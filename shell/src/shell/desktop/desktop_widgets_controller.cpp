@@ -5,6 +5,7 @@
 
 #include "compositors/compositor_detect.h"
 #include "compositors/compositor_platform.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -135,7 +136,7 @@ void DesktopWidgetsController::initialize(const DesktopWidgetsControllerServices
           return !m_wallpaperMasks.empty()
               || change.wallpaper
               || change.calendar
-              || change.accessibility
+              || change.changed<AccessibilityConfig>()
               || change.changed<DesktopWidgetsConfig>()
               || change.changed<PluginsConfig>()
               || change.changed<settings::PluginSettings>();
@@ -563,7 +564,7 @@ std::optional<desktop_widgets::GridSpan> DesktopWidgetsController::clockSpan(
 }
 
 float DesktopWidgetsController::uiScale() const {
-  return desktop_widgets::widgetContentScale(m_config != nullptr ? m_config->config().accessibility.uiScale : 1.0F);
+  return desktop_widgets::widgetContentScale(m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F);
 }
 
 void DesktopWidgetsController::scheduleRelayout() {

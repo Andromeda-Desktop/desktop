@@ -1,5 +1,6 @@
 #pragma once
 
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "ui/surface_shadow.h"
@@ -40,7 +41,7 @@ namespace shell::panel_surface {
     if (configService == nullptr) {
       return 1.0F;
     }
-    return std::max(0.1F, configService->config().accessibility.uiScale);
+    return std::max(0.1F, accessibilitySettings(configService->config()).uiScale);
   }
 
   // The one island glass tint (rulebook: every shell surface uses the island glass).

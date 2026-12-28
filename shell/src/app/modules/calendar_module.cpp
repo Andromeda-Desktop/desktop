@@ -1,6 +1,7 @@
 #include "app/modules/calendar_module.h"
 
 #include "config/config_types.h"
+#include "control_center/control_center_settings.h"
 #include "dbus/andromeda/calendar_bus_service.h"
 #include "system/weather_service.h"
 
@@ -39,7 +40,7 @@ CalendarBusModule::CalendarBusModule(
 CalendarBusModule::~CalendarBusModule() = default;
 
 // The Nepali calendar switch is one of the control center's.
-bool CalendarBusModule::reads(const ConfigChangeSet& change) const { return change.controlCenter; }
+bool CalendarBusModule::reads(const ConfigChangeSet& change) const { return change.changed<ControlCenterConfig>(); }
 
 void CalendarBusModule::start(const Config& /*config*/) {
   m_weather.addChangeCallback([this] {

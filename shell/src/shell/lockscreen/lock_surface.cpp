@@ -4,6 +4,7 @@
 
 #include "core/shared_worker.h"
 #include "compositors/screencopy_capture.h"
+#include "config/accessibility_settings.h"
 #include "core/files/resource_paths.h"
 #include "core/log.h"
 #include "core/ui_phase.h"
@@ -33,6 +34,7 @@
 #include "widgets/lockscreen_login_box.h"
 #include "shell/lockscreen/lockscreen_session_actions.h"
 #include "shell/lockscreen/lockscreen_widgets_host.h"
+#include "shell/osk/osk_settings.h"
 #include "session/session_action_meta.h"
 #include "shell/session/session_action_runner.h"
 #include "system/weather_service.h"
@@ -617,7 +619,7 @@ LockSurface::LockSurface(WaylandConnection& connection, ConfigService* config) :
   });
   setPrepareFrameCallback([this](bool needsUpdate, bool needsLayout) { prepareFrame(needsUpdate, needsLayout); });
 
-  if (m_config != nullptr && m_config->config().lockscreen.theme == "ryoku") {
+  if (m_config != nullptr && lockscreenSettings(m_config->config()).theme == "ryoku") {
     (void)text::registerFontFile(paths::assetPath("fonts/Outfit-Black.ttf"));
     m_scene.emplace<RyokuScene>().scene.build(m_root, m_animations);
     startRyokuSweep();
@@ -1223,8 +1225,8 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
         && pressed
         && andromeda != nullptr
         && m_config != nullptr
-        && m_config->config().onScreenKeyboard.enabled
-        && opensOnPress(m_config->config().onScreenKeyboard.open, event.touch)
+        && onScreenKeyboardSettings(m_config->config()).enabled
+        && opensOnPress(onScreenKeyboardSettings(m_config->config()).open, event.touch)
         && andromeda->column.capsule().contains(x, y)
         && !andromeda->column.faceHit(x, y)) {
       m_keyboard.setOpen(true);
@@ -1985,14 +1987,14 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   m_loginPanel->setOpacity(0.0F);
   m_passwordField->setCaretShown(false);
   // Lock widgets show only in the Free layout ("custom"); the editor keeps them off the auth area.
-  m_widgetLayer->setVisible(m_config != nullptr && m_config->config().lockscreen.layout == "custom");
+  m_widgetLayer->setVisible(m_config != nullptr && lockscreenSettings(m_config->config()).layout == "custom");
   if (m_authPanel != nullptr) {
     m_authPanel->setVisible(false);
   }
   const bool visible = m_locked && !m_blackout;
   AuthColumn::State state;
   if (visible) {
-    const auto& lock = m_config != nullptr ? m_config->config().lockscreen : LockscreenConfig{};
+    const auto& lock = m_config != nullptr ? lockscreenSettings(m_config->config()) : LockscreenConfig{};
     const bool typing = !m_password.empty();
     state.user = m_user;
     state.login = m_user;
@@ -2055,7 +2057,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   }
   const bool shake = visible && m_error && m_authExtras.rejected && !andromeda.shownError;
   andromeda.shownError = m_error;
-  const float scale = m_config != nullptr ? m_config->config().accessibility.uiScale : 1.0F;
+  const float scale = m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F;
   LockCards::Data cards;
   if (visible) {
     cards = collectLockCards(m_mpris, m_link, m_notices);
@@ -2067,7 +2069,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   }
   cards.charging = visible ? m_statusIsland.chargingText : std::string{};
   if (visible && m_config != nullptr) {
-    fillLockWidgetData(cards, m_config->config().lockscreen, m_weather, m_statusIsland);
+    fillLockWidgetData(cards, lockscreenSettings(m_config->config()), m_weather, m_statusIsland);
   }
   m_cards.setData(std::move(cards));
   // What takes the reason card's place above the account leaves the reason on the line under the field.
@@ -2080,7 +2082,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   LockCallCard::State call;
   if (visible && m_link != nullptr) {
     if (const auto active = m_link->activeCall(); active.has_value() && active->ringing) {
-      const bool content = m_config != nullptr && m_config->config().lockscreen.notificationContent == "shown";
+      const bool content = m_config != nullptr && lockscreenSettings(m_config->config()).notificationContent == "shown";
       call.deviceId = active->deviceId;
       call.title = content && !active->caller.empty() ? active->caller : i18n::tr("lockscreen.call.incoming");
       call.detail = active->device;
@@ -2113,7 +2115,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
       }
     }
     if (m_config != nullptr) {
-      timer.showName = m_config->config().lockscreen.notificationContent == "shown";
+      timer.showName = lockscreenSettings(m_config->config()).notificationContent == "shown";
       timer.timeFormat = m_config->config().shell.timeFormat;
     }
   }
@@ -2123,7 +2125,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
     state.hintError = true;
   }
   AuthPlacementInput input{
-      .layout = authLayoutFromName(m_config != nullptr ? m_config->config().lockscreen.layout : std::string{}),
+      .layout = authLayoutFromName(m_config != nullptr ? lockscreenSettings(m_config->config()).layout : std::string{}),
       .sw = sw,
       .sh = sh,
       .scale = scale,
@@ -2138,8 +2140,8 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   const float keyboardTop = visible ? m_keyboard.top(sw, sh, scale) : 0.0F;
   input.keyboardTop = keyboardTop;
   if (m_config != nullptr) {
-    input.clockSize = clockSizeFor(m_config->config().lockscreen.clockSize);
-    input.clockFill = clockFillsSpace(m_config->config().lockscreen.clockSize);
+    input.clockSize = clockSizeFor(lockscreenSettings(m_config->config()).clockSize);
+    input.clockFill = clockFillsSpace(lockscreenSettings(m_config->config()).clockSize);
   }
   input.clockLines = std::max<int>(1, static_cast<int>(state.clockLines.size()));
   m_cards.fillPlacementInput(input);
@@ -2164,7 +2166,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   }
 
   AuthChrome::State chrome;
-  chrome.keyboard = m_config == nullptr || m_config->config().onScreenKeyboard.enabled;
+  chrome.keyboard = m_config == nullptr || onScreenKeyboardSettings(m_config->config()).enabled;
   chrome.keyboardOpen = m_keyboard.open();
   if (const auto* menu = std::get_if<PowerMenu>(&m_power)) {
     chrome.menu = AuthChrome::Menu::Power;
@@ -2308,7 +2310,7 @@ void LockSurface::attachKeyboard() {
 
 void LockSurface::configureKeyboard() {
   const OnScreenKeyboardConfig& config =
-      m_config != nullptr ? m_config->config().onScreenKeyboard : OnScreenKeyboardConfig{};
+      m_config != nullptr ? onScreenKeyboardSettings(m_config->config()) : OnScreenKeyboardConfig{};
   m_keyboard.configure(oskDesignFromName(config.design), oskLookFromName(config.look), OskPlace::Lock);
   if (!config.enabled || !m_locked) {
     m_keyboard.setOpen(false);
@@ -2465,7 +2467,7 @@ bool LockSurface::setPower(PowerState next) {
 // Rulebook 9.15: Glance unlocks on any key, click or pointer move, the other layouts on the first typed character or a
 // click on the field; out after 10 s idle with an empty field.
 bool LockSurface::glanceLayout() const {
-  return m_config != nullptr && authLayoutFromName(m_config->config().lockscreen.layout) == AuthLayout::Glance;
+  return m_config != nullptr && authLayoutFromName(lockscreenSettings(m_config->config()).layout) == AuthLayout::Glance;
 }
 
 void LockSurface::noteInput() {
@@ -2627,7 +2629,7 @@ void LockSurface::finishIntro() {
 
 void LockSurface::startAndromedaClock() {
   const bool seconds = m_config != nullptr && [&] {
-    const LockscreenConfig& lock = m_config->config().lockscreen;
+    const LockscreenConfig& lock = lockscreenSettings(m_config->config());
     const AuthClockOptions options = lockClockOptions(lock, formatIs24Hour(m_config->config().shell.timeFormat));
     return clockTicksSeconds(clockStyleById(lock.clockStyle), lock.clockSeconds, options.motion, options.axes);
   }();

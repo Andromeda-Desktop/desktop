@@ -1,5 +1,6 @@
 #include "capture/recording_drawing.h"
 
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "core/input/input_codes.h"
@@ -39,7 +40,7 @@ void RecordingDrawing::initialize(WaylandConnection& wayland, ConfigService* con
 }
 
 float RecordingDrawing::penWidth() const {
-  const float scale = m_config != nullptr ? std::max(0.1F, m_config->config().accessibility.uiScale) : 1.0F;
+  const float scale = m_config != nullptr ? std::max(0.1F, accessibilitySettings(m_config->config()).uiScale) : 1.0F;
   return Tokens::componentRecordingPenWidth * scale;
 }
 

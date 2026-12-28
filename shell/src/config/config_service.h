@@ -72,14 +72,9 @@ public:
   ConfigService& operator=(const ConfigService&) = delete;
 
   [[nodiscard]] const Config& config() const noexcept { return m_config; }
-  [[nodiscard]] float uiScale() const override { return m_config.accessibility.uiScale; }
+  [[nodiscard]] float uiScale() const override;
   [[nodiscard]] ShadowStyle shadowStyle() const override { return m_config.shell.shadow; }
   [[nodiscard]] std::shared_ptr<const toml::table> configTable() const noexcept { return m_configTable; }
-  [[nodiscard]] bool isLockScreenEnabled() const noexcept { return ::isLockScreenEnabled(m_config.lockscreen); }
-  [[nodiscard]] bool shouldLockBeforeSuspend() const noexcept { return ::shouldLockBeforeSuspend(m_config.lockscreen); }
-  [[nodiscard]] bool shouldLockAfterScreenOff() const noexcept {
-    return ::shouldLockAfterScreenOff(m_config.lockscreen);
-  }
   // Which sections changed in the reload currently being dispatched. Valid while
   // reload callbacks run; subscribers consult it to skip unaffected work.
   [[nodiscard]] const ConfigChangeSet& lastChange() const noexcept { return m_lastChange; }

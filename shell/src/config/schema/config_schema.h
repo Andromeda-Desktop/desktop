@@ -8,25 +8,13 @@
 // emission order.
 namespace andromeda::config::schema {
 
-  const Schema<AudioConfig>& audioSchema();
   const Schema<WeatherConfig>& weatherSchema();
-  const Schema<StorageConfig>& storageSchema();
-  const Schema<OsdConfig>& osdSchema();
-  const Schema<LockscreenConfig>& lockscreenSchema();
-  const Schema<SystemConfig>& systemSchema();
   const Schema<NightLightConfig>& nightlightSchema();
   const Schema<LocationConfig>& locationSchema();
-  const Schema<DesktopIconsConfig>& desktopIconsSchema();
   const Schema<BrightnessConfig>& brightnessSchema();
-  const Schema<BatteryConfig>& batterySchema();
-  const Schema<BluetoothConfig>& bluetoothSchema();
-  const Schema<ControlCenterConfig>& controlCenterSchema();
   const Schema<ShellConfig::PanelConfig>& panelSchema();           // [shell.panel]
-  const Schema<ControlCenterConfig::CalendarTabConfig>& calendarTabRowsSchema(); // [control_center.calendar]
   const Schema<WallpaperAutomationConfig>& wallpaperAutomationRowsSchema(); // [wallpaper.automation]
   const Schema<ShellConfig::ShadowConfig>& shellShadowRowsSchema();         // [shell.shadow]
-  const Schema<HotCornersConfig>& hotCornersSchema();
-  const Schema<OnScreenKeyboardConfig>& onScreenKeyboardSchema();
   const Schema<CalendarConfig::Reminders>& calendarRemindersSchema();
   const Schema<CalendarConfig>& calendarSchema();
   const Schema<NotesConfig>& notesSchema();
@@ -34,7 +22,6 @@ namespace andromeda::config::schema {
   const Schema<WallpaperConfig>& wallpaperSchema();
   const Schema<ThemeConfig>& themeSchema();
   const Schema<ShellConfig>& shellSchema();
-  const Schema<AccessibilityConfig>& accessibilitySchema();
 
   // True if `path` (a `{section, key, ...}` override path, e.g. {"shell","ui_scale"}
   // or {"bar","default","monitor","DP-1","thickness"}) resolves to a real key in the

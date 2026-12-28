@@ -26,6 +26,7 @@
 #include "ui/controls/checkbox.h"
 #include "util/file_utils.h"
 #include "util/string_utils.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/glyph.h"
@@ -480,7 +481,7 @@ void PowerOverlay::prepareFrame(bool needsUpdate, bool needsLayout) {
 }
 
 void PowerOverlay::buildScene(float width, float height) {
-  const float s = m_config != nullptr ? m_config->config().accessibility.uiScale : 1.0F;
+  const float s = m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F;
   m_root = ui::node({});
   m_root->setSize(width, height);
   m_root->addChild(ui::inputArea({
@@ -1371,7 +1372,7 @@ std::vector<session_end::BlockingApp> PowerOverlay::blockingApps() const {
 }
 
 std::vector<PowerOverlay::BlockerRow> PowerOverlay::blockerRows() {
-  const float s = m_config != nullptr ? m_config->config().accessibility.uiScale : 1.0F;
+  const float s = m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F;
   std::vector<BlockerRow> rows;
   for (const session_end::BlockingApp& app : blockingApps()) {
     const std::string title = app.windows.empty() ? std::string{} : m_blockers[app.windows.front()].title;
@@ -1403,7 +1404,7 @@ void PowerOverlay::syncBlockerList(Renderer& renderer) {
   if (m_blockersFilled && rows == m_blockerRows) {
     return;
   }
-  const float s = m_config != nullptr ? m_config->config().accessibility.uiScale : 1.0F;
+  const float s = m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F;
   const auto count = static_cast<long>(rows.size());
   m_blockerTitle->setText(i18n::trp("control-center.power-menu.blockers", count));
   m_blockerBody->setText(i18n::trp(endText("blockers-body"), count));
@@ -1477,7 +1478,7 @@ void PowerOverlay::syncBlockerList(Renderer& renderer) {
 }
 
 void PowerOverlay::layoutBlockers(Flex& card, Renderer& renderer, float room) {
-  const float s = m_config != nullptr ? m_config->config().accessibility.uiScale : 1.0F;
+  const float s = m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F;
   syncBlockerList(renderer);
   const float row = Tokens::sizeRowTwo * s;
   const float padding = Tokens::spaceP4 * s * 2.0F;

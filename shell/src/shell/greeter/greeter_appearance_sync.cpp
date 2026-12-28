@@ -1,4 +1,5 @@
 #include "protocols/greeter_state.h"
+#include "config/accessibility_settings.h"
 #include "protocols/xdg_dirs.h"
 #include "system/system_font.h"
 #include "time/time_format.h"
@@ -14,6 +15,7 @@
 #include "design_tokens.h"
 #include "i18n/i18n_service.h"
 #include "ipc/ipc_service.h"
+#include "lockscreen/lockscreen_settings.h"
 #include "render/core/color.h"
 #include "render/core/image_encoder.h"
 #include "render/core/box_blur.h"
@@ -25,6 +27,7 @@
 #include "shell/auth/auth_layout.h"
 #include "shell/auth/clock_style.h"
 #include "shell/auth/greeting_style.h"
+#include "shell/osk/osk_settings.h"
 #include "ui/palette.h"
 #include "util/file_utils.h"
 #include "util/string_utils.h"
@@ -551,7 +554,7 @@ namespace {
   // Each display gets the image its lock screen shows (LockScreen::wallpaperPathForOutput); a live lock wallpaper
   // (video, shader) cannot be shown by the greeter, which then keeps the desktop image.
   [[nodiscard]] std::unordered_map<std::string, std::string> outputWallpaperSources(const ConfigService& configService) {
-    const LockscreenConfig& lock = configService.config().lockscreen;
+    const LockscreenConfig& lock = lockscreenSettings(configService.config());
     std::unordered_map<std::string, std::string> outputs = configService.monitorWallpaperPaths();
     for (const auto& [connector, path] : lock.wallpaperOutputs) {
       outputs.try_emplace(connector);
@@ -817,7 +820,7 @@ namespace {
 
     root.insert("appearance", std::move(appearance));
 
-    const LockscreenConfig& ls = config.lockscreen;
+    const LockscreenConfig& ls = lockscreenSettings(config);
     toml::table lockscreen;
     lockscreen.insert_or_assign("theme", ls.theme);
     lockscreen.insert_or_assign("layout", ls.layout);
@@ -864,11 +867,11 @@ namespace {
     );
     lockscreen.insert_or_assign("greeting_after", oneOf(ls.greetingAfter, {"stay", "fade"}, "stay"));
     lockscreen.insert_or_assign("greeting_on_startup", ls.greetingOnStartup);
-    lockscreen.insert_or_assign("keyboard", config.onScreenKeyboard.enabled);
-    lockscreen.insert_or_assign("keyboard_design", oneOf(config.onScreenKeyboard.design, {"deck", "pocket"}, "deck"));
-    lockscreen.insert_or_assign("keyboard_look", oneOf(config.onScreenKeyboard.look, {"backlit", "clear"}, "backlit"));
+    lockscreen.insert_or_assign("keyboard", onScreenKeyboardSettings(config).enabled);
+    lockscreen.insert_or_assign("keyboard_design", oneOf(onScreenKeyboardSettings(config).design, {"deck", "pocket"}, "deck"));
+    lockscreen.insert_or_assign("keyboard_look", oneOf(onScreenKeyboardSettings(config).look, {"backlit", "clear"}, "backlit"));
     lockscreen.insert_or_assign(
-        "keyboard_open", std::string(enumToKey(kOnScreenKeyboardOpens, config.onScreenKeyboard.open))
+        "keyboard_open", std::string(enumToKey(kOnScreenKeyboardOpens, onScreenKeyboardSettings(config).open))
     );
     lockscreen.insert_or_assign("language", config.language);
     root.insert("lockscreen", std::move(lockscreen));
@@ -1243,11 +1246,11 @@ namespace {
         .themeMode = std::string(resolvedThemeMode),
         .shell = c.shell,
         .wallpaper = c.wallpaper,
-        .lockscreen = c.lockscreen,
-        .onScreenKeyboard = c.onScreenKeyboard,
+        .lockscreen = lockscreenSettings(c),
+        .onScreenKeyboard = onScreenKeyboardSettings(c),
         .palette = ::palette,
         .pureBlack = c.theme.pureBlackDark,
-        .uiScale = c.accessibility.uiScale,
+        .uiScale = accessibilitySettings(c).uiScale,
         .language = std::string(i18n::Service::instance().language()),
         .clockInkFrom = g_clockInkFrom,
         .clockInkTo = g_clockInkTo,
@@ -1277,7 +1280,8 @@ namespace {
       s.outputTransforms = buildGreeterOutputTransforms(*platform);
       s.outputScales = buildGreeterOutputScales(*platform);
     }
-    if (const std::string& lock = c.lockscreen.wallpaper; !lock.empty() && LockScreen::liveWallpaperType(lock).empty()) {
+    if (const std::string& lock = lockscreenSettings(c).wallpaper;
+        !lock.empty() && LockScreen::liveWallpaperType(lock).empty()) {
       s.lockWallpaper = FileUtils::expandUserPath(lock).string();
     }
     for (const auto& [connector, path] : configService.monitorWallpaperPaths()) {
@@ -1359,7 +1363,7 @@ namespace {
 
       const auto pin = readGreeterConfiguredOutput();
       wallpaperPath = resolveSyncWallpaperPath(config, pin);
-      const auto stagedWallpaper = stageWallpaper(staging, wallpaperPath, config.lockscreen, bakes);
+      const auto stagedWallpaper = stageWallpaper(staging, wallpaperPath, lockscreenSettings(config), bakes);
       result.bakes = std::move(bakes.pending);
       if (!stagedWallpaper.has_value()) {
         return result;

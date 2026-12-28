@@ -3,8 +3,10 @@
 #include "widgets/placed_widgets.h"
 #include "widgets/plugin_setting_specs.h"
 
+#include "config/accessibility_settings.h"
 #include "core/log.h"
 #include "ipc/ipc_service.h"
+#include "lockscreen/lockscreen_settings.h"
 #include "shell/bar/bar.h"
 #include "widgets/desktop_widget_layout.h"
 #include "shell/desktop/desktop_widgets_controller.h"
@@ -128,9 +130,9 @@ void LockscreenWidgetsController::initialize(const LockscreenWidgetsControllerSe
           // The editor and a shown lock draw any setting.
           return isEditing()
               || (m_lockScreen != nullptr && m_lockScreen->isActive())
-              || change.lockscreen
+              || change.changed<LockscreenConfig>()
               || change.wallpaper
-              || change.accessibility
+              || change.changed<AccessibilityConfig>()
               || change.changed<LockscreenWidgetsConfig>()
               || change.changed<PluginsConfig>()
               || change.changed<settings::PluginSettings>();
@@ -142,7 +144,7 @@ void LockscreenWidgetsController::initialize(const LockscreenWidgetsControllerSe
 
 void LockscreenWidgetsController::registerIpc(IpcService& ipc) {
   ipc.bind(noctalia::cli::msg::lockscreenWidgetsEdit, [this](const std::string&) -> std::string {
-    if (m_config != nullptr && !m_config->isLockScreenEnabled()) {
+    if (m_config != nullptr && !isLockScreenEnabled(m_config->config())) {
       return "error: lock screen disabled\n";
     }
     enterEdit();
@@ -155,7 +157,7 @@ void LockscreenWidgetsController::registerIpc(IpcService& ipc) {
   });
 
   ipc.bind(noctalia::cli::msg::lockscreenWidgetsToggleEdit, [this](const std::string&) -> std::string {
-    if (m_config != nullptr && !m_config->isLockScreenEnabled()) {
+    if (m_config != nullptr && !isLockScreenEnabled(m_config->config())) {
       return "error: lock screen disabled\n";
     }
     toggleEdit();
@@ -238,7 +240,7 @@ void LockscreenWidgetsController::enterEdit() {
   if (!m_initialized || m_editor == nullptr || m_host == nullptr || isEditing() || m_lockScreen == nullptr) {
     return;
   }
-  if (m_config != nullptr && !m_config->isLockScreenEnabled()) {
+  if (m_config != nullptr && !isLockScreenEnabled(m_config->config())) {
     return;
   }
   if (m_lockScreen->isActive()) {
@@ -387,7 +389,7 @@ void LockscreenWidgetsController::applyVisibility() {
     return;
   }
 
-  if (!m_config->isLockScreenEnabled() && !m_lockScreen->isActive()) {
+  if (!isLockScreenEnabled(m_config->config()) && !m_lockScreen->isActive()) {
     if (isEditing() && m_editor != nullptr) {
       m_snapshot = fromDesktopWidgetsEditorSnapshot(m_editor->close());
       saveSnapshotToConfig();

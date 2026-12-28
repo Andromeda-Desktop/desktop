@@ -5,6 +5,7 @@
 #include "cli/schema_msg.h"
 #include "compositors/andromeda/andromeda_runtime.h"
 #include "compositors/compositor_platform.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "i18n/i18n.h"
@@ -283,7 +284,7 @@ void WindowMenu::openPopup() {
   float scale = 1.0F;
   if (m_config != nullptr) {
     m_menu->setShadowConfig(m_config->config().shell.shadow);
-    scale = std::max(0.1F, m_config->config().accessibility.uiScale);
+    scale = std::max(0.1F, accessibilitySettings(m_config->config()).uiScale);
   }
   m_menu->open({
       .entries = std::move(rows),

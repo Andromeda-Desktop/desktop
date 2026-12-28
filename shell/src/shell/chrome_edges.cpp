@@ -1,6 +1,7 @@
 #include "shell/chrome_edges.h"
 
 #include "bar/bar_settings.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "dock/dock_in_panel.h"
 #include "dock/dock_settings.h"
@@ -37,7 +38,7 @@ namespace shell {
 
     template <typename Use> void forEachBar(const Config& config, const WaylandOutput& output, const Use& use) {
       for (const auto& base : bars(config)) {
-        const BarConfig bar = barForOutput(base, output, config.accessibility.uiScale);
+        const BarConfig bar = barForOutput(base, output, accessibilitySettings(config).uiScale);
         if (bar.enabled) {
           use(bar, reservedBarEdgeDistance(bar, config.shell.shadow));
         }
@@ -53,7 +54,7 @@ namespace shell {
           edgeOf(edges, edgeOf(bar)) += depth;
         }
       });
-      DockSettings dock = dockForOutput(dockSettings(config), output, config.accessibility.uiScale);
+      DockSettings dock = dockForOutput(dockSettings(config), output, accessibilitySettings(config).uiScale);
       if (!dock.enabled || !stands(dock.hide) || dock::panelHolding(config, output, std::nullopt).has_value()) {
         return edges;
       }

@@ -1,6 +1,9 @@
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
+#include "lockscreen/lockscreen_settings.h"
 #include "scripting/plugins_config.h"
 #include "shell/lockscreen/lock_recovery.h"
+#include "shell/osk/osk_settings.h"
 #include "tests/test_check.h"
 #include "widgets/placed_widgets.h"
 
@@ -83,28 +86,29 @@ enabled = ["me/plugin"]
 )";
 
   void checkPlain(const Config& config, Look look) {
-    TEST_CHECK(!config.lockscreen.enabled);
-    TEST_CHECK(!config.lockscreen.lockBeforeSuspend);
-    TEST_CHECK(config.lockscreen.allowEmptyPassword);
-    TEST_CHECK(!config.lockscreen.face);
-    TEST_CHECK(!config.lockscreen.fingerprint);
-    TEST_CHECK(config.lockscreen.gracePeriodSeconds == 0);
-    TEST_CHECK(config.lockscreen.wallpaper.empty());
-    TEST_CHECK(config.lockscreen.layout == std::string("centered"));
-    TEST_CHECK(config.lockscreen.clockStyle == std::string("classic"));
-    TEST_CHECK(config.lockscreen.widgets.empty());
-    TEST_CHECK(config.lockscreen.transitions.empty());
-    TEST_CHECK(!config.lockscreen.greeting);
+    const LockscreenConfig& lockscreen = lockscreenSettings(config);
+    TEST_CHECK(!lockscreen.enabled);
+    TEST_CHECK(!lockscreen.lockBeforeSuspend);
+    TEST_CHECK(lockscreen.allowEmptyPassword);
+    TEST_CHECK(!lockscreen.face);
+    TEST_CHECK(!lockscreen.fingerprint);
+    TEST_CHECK(lockscreen.gracePeriodSeconds == 0);
+    TEST_CHECK(lockscreen.wallpaper.empty());
+    TEST_CHECK(lockscreen.layout == std::string("centered"));
+    TEST_CHECK(lockscreen.clockStyle == std::string("classic"));
+    TEST_CHECK(lockscreen.widgets.empty());
+    TEST_CHECK(lockscreen.transitions.empty());
+    TEST_CHECK(!lockscreen.greeting);
     TEST_CHECK(!config.features.get<LockscreenWidgetsConfig>().enabled);
     TEST_CHECK(!config.wallpaper.enabled);
     TEST_CHECK(config.features.get<PluginsConfig>().enabled.empty());
     TEST_CHECK(config.shell.offlineMode);
     const bool kept = look == Look::Plain;
     TEST_CHECK(config.shell.lang == std::string(kept ? "ne" : ""));
-    TEST_CHECK(config.accessibility.highContrast == kept);
-    TEST_CHECK((config.accessibility.textScale > 1.3F) == kept);
-    TEST_CHECK((config.accessibility.uiScale > 1.2F) == kept);
-    TEST_CHECK(config.onScreenKeyboard.enabled != kept);
+    TEST_CHECK(accessibilitySettings(config).highContrast == kept);
+    TEST_CHECK((accessibilitySettings(config).textScale > 1.3F) == kept);
+    TEST_CHECK((accessibilitySettings(config).uiScale > 1.2F) == kept);
+    TEST_CHECK(onScreenKeyboardSettings(config).enabled != kept);
   }
 
   // The plain settings through the real reader, with the user's own files left as they were.
@@ -134,10 +138,11 @@ enabled = ["me/plugin"]
     ::setenv("XDG_CONFIG_HOME", (root / "home/.config").c_str(), 1);
     lock_recovery::enterOwnSettings(Look::Plain);
     const ConfigService config;
-    TEST_CHECK(config.config().lockscreen.enabled);
-    TEST_CHECK(!config.config().lockscreen.allowEmptyPassword);
-    TEST_CHECK(!config.config().lockscreen.face);
-    TEST_CHECK(config.config().lockscreen.gracePeriodSeconds == 0);
+    const LockscreenConfig& lockscreen = lockscreenSettings(config.config());
+    TEST_CHECK(lockscreen.enabled);
+    TEST_CHECK(!lockscreen.allowEmptyPassword);
+    TEST_CHECK(!lockscreen.face);
+    TEST_CHECK(lockscreen.gracePeriodSeconds == 0);
   }
 
 } // namespace

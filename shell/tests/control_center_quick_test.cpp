@@ -3,6 +3,7 @@
 // (name-WxH.rgba).
 #include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
+#include "control_center/control_center_settings.h"
 #include "core/timer_manager.h"
 #include "dbus/network/inetwork_service.h"
 #include "i18n/i18n_service.h"
@@ -455,7 +456,7 @@ quick_tiles = ["wifi", "bluetooth", "notification", "nightlight", "dark_mode", "
     sheet.settle();
     shot("7-after");
     TEST_CHECK(Access::tile(page, "caffeine").page == 0 && !Access::tile(page, "bluetooth").wide);
-    const std::vector<std::string>& stored = config.config().controlCenter.quickTiles;
+    const std::vector<std::string>& stored = controlCenterSettings(config.config()).quickTiles;
     TEST_CHECK(stored.size() == count && stored[0] == "caffeine" && stored[2] == "bluetooth:round");
     // Back to the first order for the light theme.
     config.setOverride({"control_center", "quick_tiles"}, std::vector<std::string>{

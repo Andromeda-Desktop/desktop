@@ -5,6 +5,7 @@
 #include "system/battery_impact.h"
 
 #include "compositors/shell_wayland_connection.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/input/key_modifiers.h"
@@ -102,7 +103,7 @@ std::string ActivityWindow::iconPath(const std::string& name, int sizePx) {
 }
 
 float ActivityWindow::uiScale() const {
-  return m_config != nullptr ? std::max(0.1F, m_config->config().accessibility.uiScale) : 1.0F;
+  return m_config != nullptr ? std::max(0.1F, accessibilitySettings(m_config->config()).uiScale) : 1.0F;
 }
 
 bool ActivityWindow::matchesQuery(const ActivityRow& row) const {

@@ -1,4 +1,5 @@
 #include "i18n/i18n.h"
+#include "alerts/battery_settings.h"
 #include "application.h"
 #include "application_internal.h"
 #include "app/modules/hooks_module.h"
@@ -129,7 +130,7 @@ void Application::refreshLockStatus() {
   AuthColumn::Status status;
   if (upower() != nullptr && upower()->state().isPresent) {
     const auto& battery = upower()->state();
-    fillBatteryStatus(status, battery, m_configService.config().battery.warningThreshold);
+    fillBatteryStatus(status, battery, batterySettings(m_configService.config()).warningThreshold);
     if (battery.state == BatteryState::Charging) {
       const std::int64_t minutes = battery.timeToFull / 60;
       status.chargingText = minutes <= 0 ? i18n::tr("lockscreen.cards.charging", "percent", std::lround(battery.percentage))

@@ -7,6 +7,7 @@
 #include "clipboard/clipboard_service.h"
 #include "compositors/compositor_platform.h"
 #include "compositors/shell_wayland_connection.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "core/blocking_pool.h"
@@ -1066,7 +1067,7 @@ void ScreenshotService::pickRegion(
 void ScreenshotService::openOverlay(
     capture::CaptureOverlay::Setup setup, capture::CaptureOverlay::Callbacks callbacks
 ) {
-  setup.uiScale = m_configService.config().accessibility.uiScale;
+  setup.uiScale = accessibilitySettings(m_configService.config()).uiScale;
   setup.bottomTaken = m_bottomTaken;
   m_overlay = std::make_unique<capture::CaptureOverlay>(
       m_wayland, *m_renderContext, std::move(setup), std::move(callbacks)
@@ -1203,7 +1204,8 @@ void ScreenshotService::countDown(capture_session::SessionId session, std::uint8
     return;
   }
   m_countdown = std::make_unique<capture::CaptureCountdown>(
-      m_wayland, *m_renderContext, output, seconds, m_configService.config().accessibility.uiScale, m_bottomTaken,
+      m_wayland, *m_renderContext, output, seconds, accessibilitySettings(m_configService.config()).uiScale,
+      m_bottomTaken,
       capture::CaptureCountdown::Callbacks{
           .done =
               [this, session] {
@@ -1223,7 +1225,7 @@ ScreenshotService::grow(const capture_session::PageTarget& target, std::function
       m_wayland, target,
       capture::PageCapture::Surfaces{
           .renderContext = m_renderContext,
-          .uiScale = m_configService.config().accessibility.uiScale,
+          .uiScale = accessibilitySettings(m_configService.config()).uiScale,
           .bottomTaken = m_bottomTaken,
       },
       [this](bool scrolling) {

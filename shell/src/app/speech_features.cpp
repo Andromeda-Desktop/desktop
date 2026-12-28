@@ -3,6 +3,7 @@
 #include "cli/schema_msg.h"
 #include "clipboard/clipboard_service.h"
 #include "compositors/shell_wayland_connection.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "i18n/i18n.h"
@@ -56,8 +57,8 @@ ReadAloud::Hooks SpeechFeatures::readHooks() {
       .selection = [this](std::function<void(std::optional<std::string>)> done) {
         m_services.clipboard.readPrimarySelection(std::move(done));
       },
-      .voice = [this] { return m_services.config.config().accessibility.readVoice; },
-      .rate = [this] { return static_cast<double>(m_services.config.config().accessibility.readRate); },
+      .voice = [this] { return accessibilitySettings(m_services.config.config()).readVoice; },
+      .rate = [this] { return static_cast<double>(accessibilitySettings(m_services.config.config()).readRate); },
       .saveRate = [this](double rate) { set("read_rate", std::round(rate * 100.0) / 100.0); },
       .duck = [this](bool on) {
         if (PipeWireService* pipewire = m_services.pipewire()) {
@@ -98,7 +99,7 @@ VoiceTyping::Hooks SpeechFeatures::typingHooks() {
       .preedit = [this](const std::string& text) { m_services.wayland.dictatePreedit(text); },
       .commit = [this](const std::string& text) { m_services.wayland.dictateCommit(text); },
       .end = [this] { m_services.wayland.dictateEnd(); },
-      .language = [this] { return m_services.config.config().accessibility.dictationLanguage; },
+      .language = [this] { return accessibilitySettings(m_services.config.config()).dictationLanguage; },
       .notice = [this](VoiceTyping::Notice notice) {
         switch (notice) {
         case VoiceTyping::Notice::Unavailable:
@@ -154,7 +155,8 @@ LiveCaptions::Hooks SpeechFeatures::captionHooks() {
 CaptionsPanel::Hooks SpeechFeatures::panelHooks() {
   return {
       .dockReserves = [this](wl_output* output) { return m_services.dockReserves(output); },
-      .language = [this] { return speechLanguageName(m_services.config.config().accessibility.captionsLanguage); },
+      .language =
+          [this] { return speechLanguageName(accessibilitySettings(m_services.config.config()).captionsLanguage); },
       .setSource = [this](CaptionsSource source) {
         set("captions_source", std::string(enumToKey(kCaptionsSources, source)));
       },
@@ -189,7 +191,7 @@ void SpeechFeatures::refresh() {
 }
 
 void SpeechFeatures::onConfigReload() {
-  const AccessibilityConfig& config = m_services.config.config().accessibility;
+  const AccessibilityConfig& config = accessibilitySettings(m_services.config.config());
   m_captions.sync({
       .on = config.liveCaptions,
       .source = std::string(enumToKey(kCaptionsSources, config.captionsSource)),
@@ -224,7 +226,7 @@ void SpeechFeatures::registerIpc(IpcService& ipc) {
   bind(noctalia::cli::msg::readAloud, [this] { m_reader.toggle(); });
   bind(noctalia::cli::msg::dictateToggle, [this] { m_typing.toggle(); });
   bind(noctalia::cli::msg::captionsToggle, [this] {
-    set("live_captions", !m_services.config.config().accessibility.liveCaptions);
+    set("live_captions", !accessibilitySettings(m_services.config.config()).liveCaptions);
   });
 }
 
@@ -268,7 +270,7 @@ std::optional<LiveActivity> SpeechFeatures::typingActivity() {
         ? i18n::tr("live-activity.listening-starting")
         : i18n::tr(
               "live-activity.listening-hint", "language",
-              speechLanguageName(m_services.config.config().accessibility.dictationLanguage)
+              speechLanguageName(accessibilitySettings(m_services.config.config()).dictationLanguage)
           );
     break;
   case VoiceTyping::Field::NoField:
@@ -301,7 +303,7 @@ std::optional<LiveActivity> SpeechFeatures::readingActivity() {
   case ReadAloud::State::Paused:
     break;
   }
-  const float rate = m_services.config.config().accessibility.readRate;
+  const float rate = accessibilitySettings(m_services.config.config()).readRate;
   LiveActivity::Transport transport{
       .speed = speedText(rate),
       .chosen = kSpeeds.size(),

@@ -1,6 +1,7 @@
 #include "core/input/cursor_shape.h"
 #include "shell/desktop/desktop_widgets_host.h"
 
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/log.h"
 #include "net/uri.h"
@@ -570,7 +571,7 @@ void DesktopWidgetsHost::createInstance(const desktop_widgets::PlacedWidget& pla
     return;
   }
 
-  const float baseUiScale = m_config != nullptr ? m_config->config().accessibility.uiScale : 1.0F;
+  const float baseUiScale = m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F;
   const float contentScale = desktop_widgets::widgetContentScale(baseUiScale);
   auto widget = m_factory->createCard(placed.widget.type, placed.widget.settings, contentScale, placed.size);
   const bool card = widget != nullptr;
@@ -835,7 +836,7 @@ void DesktopWidgetsHost::prepareFrame(DesktopWidgetInstance& instance, bool need
     }
   }
 
-  const float baseUiScale = m_config != nullptr ? m_config->config().accessibility.uiScale : 1.0F;
+  const float baseUiScale = m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F;
   instance.widget->setContentScale(desktop_widgets::widgetContentScale(baseUiScale));
   if (instance.card) {
     instance.widget->setBox(instance.placed.box.width, instance.placed.box.height);

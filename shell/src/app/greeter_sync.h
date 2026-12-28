@@ -2,6 +2,8 @@
 
 #include "config/config_types.h"
 #include "core/timer_manager.h"
+#include "lockscreen/lockscreen_settings.h"
+#include "shell/osk/osk_settings.h"
 
 #include <cstdint>
 #include <functional>

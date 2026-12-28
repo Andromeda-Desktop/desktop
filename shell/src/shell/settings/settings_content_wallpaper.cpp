@@ -3,6 +3,7 @@
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "core/input/keybind_matcher.h"
+#include "desktop_icons/desktop_icons_settings.h"
 #include "i18n/i18n.h"
 #include "render/core/renderer.h"
 #include "render/core/thumbnail_service.h"
@@ -499,7 +500,7 @@ namespace settings {
       const auto* stacks = page.row("desktop_icons.stacks");
       const auto* grid = page.row("desktop_icons.snap_to_grid");
       const auto* widgets = page.row("desktop_widgets.enabled");
-      std::string value = text(ctx.config.desktopIcons.enabled ? "icons-on" : "icons-off") + ", "
+      std::string value = text(desktopIconsSettings(ctx.config).enabled ? "icons-on" : "icons-off") + ", "
           + text(ctx.config.features.get<DesktopWidgetsConfig>().enabled ? "widgets-on" : "widgets-off");
       auto card = group::card(scale);
       page.part(

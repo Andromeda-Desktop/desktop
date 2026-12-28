@@ -1,6 +1,7 @@
 #include "config/config_service.h"
 #include "config/safe_layer.h"
 
+#include "config/accessibility_settings.h"
 #include "config/atomic_file.h"
 #include "config/config_export.h"
 #include "config/config_merge.h"
@@ -479,6 +480,8 @@ void ConfigService::forceReload() {
   fireReloadCallbacks();
 }
 
+float ConfigService::uiScale() const { return accessibilitySettings(m_config).uiScale; }
+
 void ConfigService::reloadAllSections() {
   loadAll();
   m_lastChange = ConfigChangeSet{};
@@ -508,21 +511,12 @@ void ConfigService::fireReloadCallbacks() {
         changed += name;
       }
     };
-    add(m_lastChange.hotCorners, "hotCorners");
-    add(m_lastChange.onScreenKeyboard, "onScreenKeyboard");
     add(m_lastChange.wallpaper, "wallpaper");
-    add(m_lastChange.lockscreen, "lockscreen");
-    add(m_lastChange.desktopIcons, "desktopIcons");
     add(m_lastChange.shell, "shell");
-    add(m_lastChange.osd, "osd");
     add(m_lastChange.weather, "weather");
     add(m_lastChange.calendar, "calendar");
     add(m_lastChange.notes, "notes");
-    add(m_lastChange.system, "system");
-    add(m_lastChange.audio, "audio");
     add(m_lastChange.brightness, "brightness");
-    add(m_lastChange.battery, "battery");
-    add(m_lastChange.bluetooth, "bluetooth");
     add(m_lastChange.nightlight, "nightlight");
     add(m_lastChange.location, "location");
     for (const std::string_view key : m_lastChange.features.changedKeys()) {
@@ -530,8 +524,6 @@ void ConfigService::fireReloadCallbacks() {
     }
     add(m_lastChange.hooks, "hooks");
     add(m_lastChange.theme, "theme");
-    add(m_lastChange.controlCenter, "controlCenter");
-    add(m_lastChange.accessibility, "accessibility");
     kLog.info("reload: changed sections = [{}]", changed.empty() ? "none" : changed);
   }
 

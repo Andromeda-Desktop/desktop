@@ -10,9 +10,17 @@
 //                    reference (locks the resolve-and-flatten monitor-override emit).
 //   - clamp goldens: pin parse-time range behavior.
 
+#include "alerts/battery_settings.h"
 #include "bar/bar_settings_schema.h"
+#include "dbus/bluetooth/bluetooth_settings.h"
+#include "pipewire/audio_settings_schema.h"
+#include "security/storage_settings_schema.h"
+#include "system/system_settings.h"
 #include "bar/bar_widget_config.h"
+#include "config/accessibility_settings.h"
 #include "capture/screenshot_settings.h"
+#include "control_center/control_center_settings_schema.h"
+#include "lockscreen/lockscreen_settings_schema.h"
 #include "config/config_export.h"
 #include "config/config_types.h"
 #include "config/schema/config_schema.h"
@@ -20,6 +28,7 @@
 #include "config/schema/engine.h"
 #include "config/schema/ranges.h"
 #include "core/input/key_chord.h"
+#include "desktop_icons/desktop_icons_settings.h"
 #include "dock/dock_settings.h"
 #include "idle/idle_action.h"
 #include "idle/idle_settings.h"
@@ -28,6 +37,9 @@
 #include "protocols/toml.h"
 #include "scripting/plugins_config.h"
 #include "session/session_settings.h"
+#include "shell/hot_corners/hot_corners_settings.h"
+#include "shell/osd/osd_settings.h"
+#include "shell/osk/osk_settings.h"
 #include "shell/switcher/window_switcher_settings.h"
 #include "util/plugin_id.h"
 #include "widgets/placed_widgets.h"
@@ -325,7 +337,7 @@ not_a_setting = true
   // checks exercise real serialization rather than all-defaults.
   Config makeProbe() {
     Config c;
-    c.audio = AudioConfig{
+    c.features.get<AudioConfig>() = AudioConfig{
         .enableOverdrive = true,
         .enableSounds = true,
         .enableVolumeSounds = false,
@@ -334,8 +346,8 @@ not_a_setting = true
         .soundVolume = 0.73F,
     };
     c.weather = WeatherConfig{false, "imperial"};
-    c.osd.enabled = false;
-    c.lockscreen = LockscreenConfig{
+    c.features.get<OsdConfig>().enabled = false;
+    c.features.get<LockscreenConfig>() = LockscreenConfig{
         .lockBeforeSuspend = false,
         .lockAfterScreenOff = false,
         .dnd = true,
@@ -365,11 +377,12 @@ not_a_setting = true
             .allowedUrgencies = {"normal", "critical"},
         }},
     };
-    c.desktopIcons.enabled = true;
-    c.desktopIcons.startCorner = DesktopIconsCorner::TopRight;
-    c.desktopIcons.iconSize = 80;
-    c.desktopIcons.stacks = true;
-    c.desktopIcons.snapToGrid = false;
+    DesktopIconsConfig& desktopIcons = c.features.get<DesktopIconsConfig>();
+    desktopIcons.enabled = true;
+    desktopIcons.startCorner = DesktopIconsCorner::TopRight;
+    desktopIcons.iconSize = 80;
+    desktopIcons.stacks = true;
+    desktopIcons.snapToGrid = false;
     DockSettings& dock = c.features.get<DockSettings>();
     dock.enabled = true;
     dock.position = DockEdge::Left;
@@ -393,12 +406,13 @@ not_a_setting = true
         {"DP-1", BrightnessBackendPreference::Ddcutil, std::nullopt, 7},
         {"eDP-1", std::nullopt, "intel_backlight", std::nullopt, 0.8F, 0.3F},
     };
-    c.battery.warningThreshold = 15;
-    c.battery.deviceThresholds = {{"BAT0", 10}, {"hidpp:1", 25}};
-    c.bluetooth.connectWhenEnabled = true;
-    c.controlCenter.calendarTab.showEventsCard = false;
-    c.controlCenter.calendarTab.showWeekNumbers = true;
-    c.controlCenter.calendarTab.nepaliCalendar = true;
+    c.features.get<BatteryConfig>().warningThreshold = 15;
+    c.features.get<BatteryConfig>().deviceThresholds = {{"BAT0", 10}, {"hidpp:1", 25}};
+    c.features.get<BluetoothConfig>().connectWhenEnabled = true;
+    ControlCenterConfig& controlCenter = c.features.get<ControlCenterConfig>();
+    controlCenter.calendarTab.showEventsCard = false;
+    controlCenter.calendarTab.showWeekNumbers = true;
+    controlCenter.calendarTab.nepaliCalendar = true;
     c.calendar.enabled = true;
     c.calendar.dedupeEvents = true;
     c.calendar.reminders.enabled = false;
@@ -438,15 +452,15 @@ not_a_setting = true
     c.wallpaper.monitorOverrides = {
         {"DP-1", true, colorSpecFromConfigString("#00ff00"), std::string("/srv/wp1"), std::nullopt, std::nullopt},
     };
-    c.accessibility.uiScale = 1.25F;
+    c.features.get<AccessibilityConfig>().uiScale = 1.25F;
     c.shell.borders = false;
     c.shell.lang = "en_US";
     c.shell.timeFormat = "{:%H:%M:%S}";
     c.shell.passwordMaskStyle = PasswordMaskStyle::RandomIcons;
     c.shell.clipboardHistoryMaxEntries = 80;
     c.shell.clipboardAutoPaste = ClipboardAutoPasteMode::CtrlV;
-    c.storage.keySource = StorageKeySource::File;
-    c.storage.keyFile = "/run/agenix/noctalia-storage-key";
+    c.features.get<StorageConfig>().keySource = StorageKeySource::File;
+    c.features.get<StorageConfig>().keyFile = "/run/agenix/noctalia-storage-key";
     c.shell.avatarPath = "/home/u/face.png";
     c.shell.settingsWindowTranslucent = true;
     c.shell.panel.controlCenterPlacement = PanelPlacement::Attached; // Keep an explicit join across a round trip.
@@ -501,13 +515,16 @@ not_a_setting = true
     session.power.shutdown = "sudo -n poweroff";
     c.theme.mode = ThemeMode::Light;
     c.theme.shellMode = ShellThemeMode::Auto;
-    c.accessibility.uiScale = 1.25F;
-    c.accessibility.highContrast = true;
-    c.onScreenKeyboard = {.enabled = false, .design = "pocket", .look = "clear", .open = OnScreenKeyboardOpen::Click};
+    c.features.get<AccessibilityConfig>().uiScale = 1.25F;
+    c.features.get<AccessibilityConfig>().highContrast = true;
+    c.features.get<OnScreenKeyboardConfig>() = {
+        .enabled = false, .design = "pocket", .look = "clear", .open = OnScreenKeyboardOpen::Click
+    };
 
-    c.hotCorners.enabled = true;
-    c.hotCorners.topLeft = {.action = "launcher", .command = ""};
-    c.hotCorners.bottomRight = {.action = "command", .command = "notify-send corner"};
+    HotCornersConfig& hotCorners = c.features.get<HotCornersConfig>();
+    hotCorners.enabled = true;
+    hotCorners.topLeft = {.action = "launcher", .command = ""};
+    hotCorners.bottomRight = {.action = "command", .command = "notify-send corner"};
 
     auto& plugins = c.features.get<PluginsConfig>();
     plugins.sources = {
@@ -532,7 +549,7 @@ not_a_setting = true
     lockscreen.enabled = true;
     lockscreen.widgets = {placed};
 
-    c.system.background = {.warn = false, .memoryMb = 350, .minUptimeMinutes = 45};
+    c.features.get<SystemConfig>().background = {.warn = false, .memoryMb = 350, .minUptimeMinutes = 45};
 
     c.features.get<BarSettings>().bars = {makeProbeBar()};
     return c;
@@ -554,7 +571,7 @@ not_a_setting = true
       auto t = toml::parse("sound_volume = 2.5");
       AudioConfig a{};
       Diagnostics d;
-      readInto(t, a, audioSchema(), "audio", d);
+      readInto(t, a, audioSettingsSchema(), "audio", d);
       if (a.soundVolume != 1.0F) {
         fail("audio.sound_volume clamp: expected 1.0");
       }
@@ -564,7 +581,7 @@ not_a_setting = true
       auto t = toml::parse("transition = []");
       LockscreenConfig lockscreen{};
       Diagnostics d;
-      readInto(t, lockscreen, lockscreenSchema(), "lockscreen", d);
+      readInto(t, lockscreen, lockscreenSettingsSchema(), "lockscreen", d);
       if (!lockscreen.transitions.empty()) {
         fail("lockscreen.transition: empty pool did not disable transitions");
       }
@@ -575,7 +592,7 @@ not_a_setting = true
       auto t = toml::parse(R"(transition = ["fade", "Fade", "unknown", 3])");
       LockscreenConfig lockscreen{};
       Diagnostics d;
-      readInto(t, lockscreen, lockscreenSchema(), "lockscreen", d);
+      readInto(t, lockscreen, lockscreenSettingsSchema(), "lockscreen", d);
       if (lockscreen.transitions != std::vector{LockscreenTransition::Fade}) {
         fail("lockscreen.transition: valid values were not retained");
       }
@@ -592,14 +609,14 @@ not_a_setting = true
       auto t = toml::parse("lock_before_suspend = true");
       LockscreenConfig lockscreen{};
       Diagnostics d;
-      readInto(t, lockscreen, lockscreenSchema(), "lockscreen", d);
+      readInto(t, lockscreen, lockscreenSettingsSchema(), "lockscreen", d);
       if (lockscreen.gracePeriodSeconds != 0) {
         fail("lockscreen.grace_period_seconds: missing key must default to 0 (passwordless unlock is opt-in)");
       }
       auto explicitZero = toml::parse("grace_period_seconds = 0");
       LockscreenConfig zero{};
       Diagnostics dZero;
-      readInto(explicitZero, zero, lockscreenSchema(), "lockscreen", dZero);
+      readInto(explicitZero, zero, lockscreenSettingsSchema(), "lockscreen", dZero);
       if (zero.gracePeriodSeconds != 0) {
         fail("lockscreen.grace_period_seconds: explicit 0 must stay disabled");
       }
@@ -634,7 +651,7 @@ type = "wifi"
 )");
       ControlCenterConfig c;
       Diagnostics d;
-      readInto(t, c, controlCenterSchema(), "control_center", d);
+      readInto(t, c, controlCenterSettingsSchema(), "control_center", d);
       if (!d.entries.empty()) {
         fail("control_center: retired keys produced diagnostics");
       }
@@ -865,7 +882,7 @@ credential_source = "automatic"
       const toml::table table = toml::parse(storageConfig);
       StorageConfig storage;
       Diagnostics diagnostics;
-      readInto(table, storage, storageSchema(), "storage", diagnostics);
+      readInto(table, storage, storageSettingsSchema(), "storage", diagnostics);
       return diagnostics;
     };
 

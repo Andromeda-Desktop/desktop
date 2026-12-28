@@ -6,6 +6,7 @@
 #include "config/config_service.h"
 #include "core/timer_manager.h"
 #include "lock_notice/lock_timers.h"
+#include "lockscreen/lockscreen_settings.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/color.h"
 #include "render/core/shared_texture_cache.h"
