@@ -2012,6 +2012,7 @@ void Application::initWidgetControllersAndCallbacks() {
         return m_desktopWidgetsController.dropFilesAt(output, x, y, paths);
       }
   );
+  m_desktopIcons.setSurfaceMadeHandler([this] { m_desktopWidgetsController.restack(); });
   m_desktopIcons.setEditWidgetsHandler([this] { m_desktopWidgetsController.enterEdit(); });
   if (DesktopFileOps* ops = m_desktopIcons.fileOps(); ops != nullptr) {
     ops->setOnProgress([this] { syncLiveActivity(); });

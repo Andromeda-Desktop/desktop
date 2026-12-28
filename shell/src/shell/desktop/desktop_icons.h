@@ -34,6 +34,7 @@ class LayerSurface;
 class Node;
 class RenderContext;
 class WaylandConnection;
+struct WaylandOutput;
 struct KeyboardEvent;
 struct PointerEvent;
 struct wl_output;
@@ -48,7 +49,8 @@ namespace sdbus {
 // wallpaper of the first output, on a bottom-layer surface over the usable area. Icons sit on a grid 16 from the edge,
 // cells 96 wide and high enough for two lines of name, in columns from the layout's corner, folders first. Click
 // selects (Ctrl toggles, Shift extends), a drag on empty space selects by rubber band, double-click or Enter opens,
-// Delete moves to Trash, right-click opens the desktop or item menu.
+// Delete moves to Trash, right-click opens the desktop or item menu. The other outputs have an empty surface for the
+// desktop menu.
 class DesktopIcons {
 public:
   DesktopIcons();
@@ -71,6 +73,8 @@ public:
   using FileDropHandler =
       std::function<bool(wl_output*, float, float, const std::vector<std::filesystem::path>&)>;
   void setFileDropHandler(FileDropHandler handler) { m_fileDropHandler = std::move(handler); }
+  // A new surface lies above everything on the desktop layer until then, the widgets too.
+  void setSurfaceMadeHandler(std::function<void()> handler) { m_surfaceMade = std::move(handler); }
   // The desktop menu's "Edit Widgets".
   void setEditWidgetsHandler(std::function<void()> handler) { m_editWidgets = std::move(handler); }
 
@@ -103,8 +107,17 @@ private:
     InputArea* area = nullptr;
     Box* plate = nullptr;
   };
+  // An output without icons: a clear surface that opens the desktop menu.
+  struct MenuSurface {
+    wl_output* output = nullptr;
+    std::unique_ptr<LayerSurface> surface;
+  };
   void open();
   void close();
+  // True when it made one.
+  bool syncMenuSurfaces(bool want);
+  [[nodiscard]] std::unique_ptr<LayerSurface> makeSurface(const WaylandOutput& output);
+  [[nodiscard]] MenuSurface* menuSurfaceFor(wl_surface* surface);
   void rebuildCells();
   void requestBuild();
   void build();
@@ -152,7 +165,8 @@ private:
   [[nodiscard]] Slot slotAt(float x, float y) const;
   void setDropHighlight(std::optional<std::size_t> index);
   void resetDraggedCells();
-  void openDesktopMenu(float x, float y);
+  // At a point of `surface`: the icons' own or a menu surface.
+  void openDesktopMenu(LayerSurface& surface, wl_output* output, float x, float y);
   void openItemMenu(std::size_t index, float x, float y);
   void updateBand(float x, float y);
   void onCellMotion(float sceneX, float sceneY);
@@ -196,7 +210,8 @@ private:
   void syncPlain();
   std::unique_ptr<Node> m_sceneRoot;
   InputDispatcher m_input;
-  std::unique_ptr<ContextMenuPopup> m_menu;
+  std::vector<MenuSurface> m_menuSurfaces;
+  std::unique_ptr<ContextMenuPopup> m_menu; // after the surfaces it opens on, so it goes first
   std::vector<Cell> m_cells;
   std::set<std::string> m_selected; // by file name, so a re-list keeps the selection
   std::optional<std::size_t> m_anchor; // Shift extends from here
@@ -258,6 +273,7 @@ private:
   std::unique_ptr<DesktopFileOps> m_fileOps;
   FileDropHandler m_fileDropHandler;
   std::function<void()> m_editWidgets;
+  std::function<void()> m_surfaceMade;
   SessionBus* m_bus = nullptr;
   std::unique_ptr<sdbus::IProxy> m_fileManager;
   // The files this client put on the clipboard (the compositor gives no offer back to the owner).
