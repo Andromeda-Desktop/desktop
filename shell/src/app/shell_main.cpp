@@ -262,7 +262,9 @@ namespace {
     capRsvgThreadPool();
     raiseMainThreadPriority();
     // Before the constructor: it reads the settings.
-    andromeda::crash::install("andromeda-shell", noctalia::build_info::displayVersion());
+    andromeda::crash::install(
+        "andromeda-shell", noctalia::build_info::displayVersion(), andromeda::crash::Core::Skip
+    );
     MainLoop::watchStart();
     try {
       Application app;

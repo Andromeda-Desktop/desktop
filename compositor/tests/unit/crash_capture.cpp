@@ -121,6 +121,41 @@ ANDROMEDA_TEST(anAbortSaysWhy) {
   CHECK(!reportOf([] { std::abort(); }).contains("message:"));
 }
 
+// The kernel hands a process on with its soft limit, and systemd-coredump stores nothing at 0.
+ANDROMEDA_TEST(aSkippedCoreLowersTheLimitOnlyAtTheCrash) {
+  const auto limitAfterCrash = [](andromeda::crash::Core core, const char* keep) {
+    const pid_t pid = fork();
+    if (pid == 0) {
+      setenv("XDG_STATE_HOME", "/proc/no-such-dir", 1);
+      keep != nullptr ? setenv("ANDROMEDA_CORE_DUMPS", keep, 1) : unsetenv("ANDROMEDA_CORE_DUMPS");
+      rlimit limit{};
+      getrlimit(RLIMIT_CORE, &limit);
+      limit.rlim_cur = std::min<rlim_t>(limit.rlim_max, 4096);
+      setrlimit(RLIMIT_CORE, &limit);
+      const rlim_t before = limit.rlim_cur;
+      andromeda::crash::install("crash-test", "1", core);
+      getrlimit(RLIMIT_CORE, &limit);
+      if (limit.rlim_cur != before) {
+        _exit(3);
+      }
+      // Blocked, so the raise of the handler stays pending and the limit can be read.
+      sigset_t blocked;
+      sigemptyset(&blocked);
+      sigaddset(&blocked, SIGABRT);
+      sigprocmask(SIG_BLOCK, &blocked, nullptr);
+      andromeda::crash::detail::resetAndRaise(SIGABRT);
+      getrlimit(RLIMIT_CORE, &limit);
+      _exit(limit.rlim_cur == 0 ? 1 : 0);
+    }
+    int status = 0;
+    waitpid(pid, &status, 0);
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+  };
+  CHECK_EQ(limitAfterCrash(andromeda::crash::Core::Skip, nullptr), 1);
+  CHECK_EQ(limitAfterCrash(andromeda::crash::Core::Skip, "1"), 0);
+  CHECK_EQ(limitAfterCrash(andromeda::crash::Core::Keep, nullptr), 0);
+}
+
 ANDROMEDA_TEST(theCoreLeavesOutOnlyMemoryWithoutContent) {
   constexpr std::size_t kSize = 64 * 1024 * 1024;
   constexpr std::size_t kMiddle = kSize / 2;

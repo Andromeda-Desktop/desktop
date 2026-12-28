@@ -3,7 +3,8 @@
 // Crash capture shared by the compositor and the shell (through andromeda-ui's logger): a fixed ring of the last log
 // lines and a fatal-signal handler. The handler writes <XDG_STATE_HOME>/andromeda/crashes/<component>-<UTC time>-<pid>.txt
 // (format read by `andromeda debug crashes`), prints its path to stderr, and re-raises so systemd-coredump still gets
-// the core. Header-only: each binary or dlopen module that includes it owns one ring and one handler.
+// the core, or with Core::Skip only the journal entry. Header-only: each binary or dlopen module that includes it owns
+// one ring and one handler.
 // Frames are raw `module+offset`, and each module comes with the build ID of the file that ran, which may be another one
 // by the time somebody reads the report; symbolization happens later, never in the handler (tools/trace-report.py).
 
@@ -28,6 +29,7 @@
 #include <string_view>
 #include <system_error>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <typeinfo>
 #include <ucontext.h>
 #include <unistd.h>
@@ -38,6 +40,10 @@ namespace andromeda::crash {
   constexpr std::size_t kLineBytes = 240;
   constexpr int kMaxFrames = 64;
   constexpr std::size_t kModulePathBytes = 256;
+
+  // Skip: the process ends without waiting for its core to be stored, so its unit restarts sooner.
+  // ANDROMEDA_CORE_DUMPS=1 in its environment keeps the core all the same.
+  enum class Core : std::uint8_t { Keep, Skip };
 
   namespace detail {
 
@@ -57,6 +63,7 @@ namespace andromeda::crash {
     alignas(16) inline char gAltStack[64 * 1024];
     constexpr std::size_t kThreadStackBytes = 64 * 1024;
     inline std::size_t gPageSize = 4096;
+    inline bool gSkipCore = false;
     // The thread id of the one thread writing the report, 0 before a fatal signal.
     inline std::atomic<pid_t> gClaimedBy{0};
     // Handler scratch: static, not on the alternate stack.
@@ -429,6 +436,11 @@ namespace andromeda::crash {
     }
 
     inline void resetAndRaise(int sig) noexcept {
+      // Here and not in the unit: apps started by this process would inherit the limit.
+      if (rlimit core{}; gSkipCore && ::getrlimit(RLIMIT_CORE, &core) == 0) {
+        core.rlim_cur = 0;
+        (void)::setrlimit(RLIMIT_CORE, &core);
+      }
       struct sigaction fallback{};
       fallback.sa_handler = SIG_DFL;
       sigemptyset(&fallback.sa_mask);
@@ -612,7 +624,9 @@ namespace andromeda::crash {
         err.str("\n");
         err.flush();
       }
-      leaveUnusedMemoryOut();
+      if (!gSkipCore) {
+        leaveUnusedMemoryOut();
+      }
       errno = savedErrno;
       resetAndRaise(sig);
     }
@@ -729,12 +743,15 @@ namespace andromeda::crash {
   // Installs the handler for SIGSEGV, SIGBUS, SIGILL, SIGFPE and SIGABRT. Call once from the main thread, which gets
   // the static alternate stack; other threads call installThreadStack(). A no-op under AddressSanitizer, whose own
   // handler reports better.
-  inline void install(std::string_view component, std::string_view version) {
+  inline void install(std::string_view component, std::string_view version, Core core = Core::Keep) {
 #if defined(__SANITIZE_ADDRESS__)
     (void)component;
     (void)version;
+    (void)core;
 #else
     using namespace detail;
+    const char* const keep = std::getenv("ANDROMEDA_CORE_DUMPS");
+    gSkipCore = core == Core::Skip && (keep == nullptr || std::string_view(keep) != "1");
     copyString(gComponent, sizeof(gComponent), component);
     copyString(gVersion, sizeof(gVersion), version);
     copyString(gDir, sizeof(gDir), crashDirectory());
