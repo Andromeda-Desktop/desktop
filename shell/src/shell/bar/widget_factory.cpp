@@ -37,7 +37,7 @@
 #include "shell/bar/widgets/live_pill_widget.h"
 #include "shell/bar/widgets/stats_widget_definition.h"
 #include "shell/bar/widgets/live_pill_widget_definition.h"
-#include "shell/bar/widgets/live_places_widget.h"
+#include "shell/bar/widgets/live_places_widget_definition.h"
 #include "shell/bar/widgets/lock_keys_widget.h"
 #include "shell/bar/widgets/lock_keys_widget_definition.h"
 #include "shell/bar/widgets/media_widget.h"
@@ -229,7 +229,12 @@ std::unique_ptr<Widget> WidgetFactory::create(
     );
   };
   static constexpr auto createLivePlaces = [](const WidgetFactory& f, const BuiltinWidgetContext& context, LivePlacesWidget::Look look) {
-    return createWidget<LivePlacesWidget>(context.contentScale, look, liveServices(f), f.m_configService, context.output);
+    const auto options = look == LivePlacesWidget::Look::Capsules
+        ? liveCapsulesWidgetDefinition().resolve(context.config, context.settingContext)
+        : LivePlacesWidget::Options{};
+    return createWidget<LivePlacesWidget>(
+        context.contentScale, look, liveServices(f), f.m_configService, context.output, options
+    );
   };
 
   // A clock without its own format follows the Date & Time settings. One with its own format and

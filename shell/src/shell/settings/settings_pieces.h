@@ -92,10 +92,11 @@ namespace settings::pieces {
   };
   inline constexpr float kChoiceWidth = 80.0F;
   inline constexpr float kChoiceHeight = 50.0F;
-  // One picture per option, the chosen one ringed; they are drawn smaller where `width` each finds no room.
+  // One picture per option, the chosen one ringed; they are drawn smaller where `width` each finds no room. With
+  // `columns` they stand in rows of that many, and a short row leaves its last places empty.
   [[nodiscard]] std::unique_ptr<Flex> pictures(
       std::vector<PictureChoice> choices, float scale, std::function<void(std::string value)> choose,
-      float width = kChoiceWidth
+      float width = kChoiceWidth, std::size_t columns = 0
   );
 
   // One of several that can be on together.

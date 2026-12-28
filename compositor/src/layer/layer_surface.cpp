@@ -1026,7 +1026,7 @@ namespace andromeda {
       out->requestFrame();
     }
     if (area > 0.0) {
-      soonest(sendLuminance(sampled));
+      soonest(sendLuminance());
       soonest(measureInks(sampled));
     }
     return recheckMs;
@@ -1148,56 +1148,23 @@ namespace andromeda {
     }
   }
 
-  int LayerSurface::sendLuminance(bool sampled) {
+  int LayerSurface::sendLuminance() {
     const DskSurfaceManager* dsk = m_server->dskSurfaces();
     const DskSurfaceManager::State* state = dsk != nullptr ? dsk->state(m_layerSurface->surface) : nullptr;
     if (state == nullptr || !state->probe) {
       return 0;
     }
-    const auto now = std::chrono::steady_clock::now();
-    // The glass or what lies behind it is in motion (its own dsk motion, as for the density, or a workspace slide).
+    // The surface or what lies behind it is in motion (its own dsk motion, as for the density, or a workspace slide).
     const Output* out = output();
     const WorkspaceGroup* group = out != nullptr ? out->workspaceGroup() : nullptr;
-    const bool sliding = state->motion.settling() || (group != nullptr && group->slideActive());
-    const Workspace* landing = group != nullptr && group->slideSettling() ? group->active() : nullptr;
-    if (sampled && group != nullptr && group->active() != nullptr) {
-      m_sampledOn = group->active()->id();
-    }
-    if (landing != nullptr && m_landingSent != landing->id()) {
-      m_landingSent = landing->id();
-      m_sampledOn.clear();
-      if (const auto it = m_remembered.find(landing->id()); it != m_remembered.end()) {
-        if (m_luminance.sent != it->second) {
-          m_luminance.deliver(it->second, it->second);
-          dsk->sendLuminance(m_layerSurface->surface, it->second);
-        }
-      }
-    }
-    if (!sliding) {
-      m_landingSent.clear();
-    }
+    const bool moving = state->motion.settling() || (group != nullptr && group->slideActive());
     int dueMs = 0;
-    const auto nearValue = [](float a, float b) { return std::abs(a - b) < glass::kAdaptDeadband; };
-    if (adapt::due(m_luminance, m_backdropLuminance, m_backdropLuminance, nearValue, sliding, now, dueMs)) {
-      m_luminance.deliver(m_backdropLuminance, m_backdropLuminance);
+    if (adapt::due(
+            m_luminance, m_backdropLuminance, Tokens::componentBarScrimInkFlip, moving, std::chrono::steady_clock::now(),
+            dueMs
+        )) {
+      m_luminance.deliver(m_backdropLuminance);
       dsk->sendLuminance(m_layerSurface->surface, m_backdropLuminance);
-    }
-    // With nothing moving and no flip held, the sent value is what the surface shows over this workspace, once a sample
-    // of it came in after the slide's first frame; a still backdrop brings no further sample.
-    if (!sliding && !m_luminance.flip && m_luminance.sent && group != nullptr && group->active() != nullptr
-        && m_sampledOn == group->active()->id()) {
-      // Workspaces that are gone leave their entries; drop them once the map outgrows the group.
-      if (m_remembered.size() > group->workspaceCount() * 2) {
-        std::erase_if(m_remembered, [group](const auto& entry) {
-          for (std::size_t i = 0; i < group->workspaceCount(); ++i) {
-            if (group->workspaceAt(i)->id() == entry.first) {
-              return false;
-            }
-          }
-          return true;
-        });
-      }
-      m_remembered[group->active()->id()] = *m_luminance.sent;
     }
     return dueMs;
   }
@@ -1706,7 +1673,7 @@ namespace andromeda {
     }
     // A glass that already samples may see no new sample after the probe turns on.
     if (probe && !m_luminance.sent && m_density.measured()) {
-      sendLuminance(false);
+      sendLuminance();
     }
     for (auto& covered : glassOcclusion) {
       pixman_region32_fini(&covered);

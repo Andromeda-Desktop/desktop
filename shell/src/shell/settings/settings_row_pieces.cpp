@@ -286,7 +286,8 @@ namespace settings {
   }
 
   std::unique_ptr<Flex> RowPieces::pictures(
-      const SettingEntry& row, std::initializer_list<std::string_view> order, Draw draw, Name name, float width
+      const SettingEntry& row, std::initializer_list<std::string_view> order, Draw draw, Name name, float width,
+      std::size_t columns
   ) const {
     const auto& select = std::get<SelectSetting>(row.control);
     std::vector<SelectOption> options = select.options;
@@ -302,7 +303,7 @@ namespace settings {
           .draw = [draw, value = option.value](float drawn) { return draw(value, drawn); },
       });
     }
-    return pieces::pictures(std::move(choices), m_scale, choose(row), width);
+    return pieces::pictures(std::move(choices), m_scale, choose(row), width, columns);
   }
 
   void RowPieces::buttons(Flex& group, SettingsSection section) const {

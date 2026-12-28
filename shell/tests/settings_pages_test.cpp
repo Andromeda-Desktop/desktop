@@ -48,14 +48,14 @@ int main() {
     );
     listed += page.listed ? 1 : 0;
   }
-  // The sidebar shows every name without scrolling at the window's first size (864 high, 142 of it over and under the
+  // The sidebar shows every name without scrolling at the window's first size (888 high, 142 of it over and under the
   // list). Users and password is not among them: the user's picture opens it.
   std::set<PageGroup> groups;
   for (const auto& page : settingsPages()) {
     groups.insert(page.group);
   }
   const std::size_t names = listed - 1;
-  check(sidebarRows(names, groups.size(), 722.0F).row == 34.0F, "the first size closes the sidebar's rows up");
+  check(sidebarRows(names, groups.size(), 746.0F).row == 34.0F, "the first size closes the sidebar's rows up");
   check(sidebarRows(names, groups.size(), 600.0F).row < 34.0F, "a short window does not make the rows lower");
   check(sidebarRows(names, groups.size(), 300.0F).row == 24.0F, "a sidebar row is too low to hit");
   for (const auto& part : settingsParts()) {
@@ -97,13 +97,19 @@ int main() {
     const auto* page = settingsPageFromId(legacy.id);
     check(page != nullptr && page->id == legacy.page, std::string(legacy.id) + " does not open " + std::string(legacy.page));
   }
-  // The bar, dock and windows pages are reached from Desktop layout, which the sidebar lists in their place.
-  for (const std::string_view id : {"bar", "desktop-dock", "windows"}) {
+  // The bar and dock pages are reached from Desktop layout, which the sidebar lists in their place.
+  for (const std::string_view id : {"bar", "desktop-dock"}) {
     const auto* page = settingsPageFromId(id);
     check(page != nullptr && !page->listed, std::string(id) + " is still listed");
     const auto* parent = settingsPageFromId(page->parent);
     check(parent != nullptr && parent->listed && parent->id == "desktop-layout", std::string(id) + " leads nowhere");
   }
+  // Windows is a page of its own in the sidebar and on the first screen; Back does not lead to Desktop layout.
+  const auto* windows = settingsPageFromId("windows");
+  check(
+      windows != nullptr && windows->listed && windows->parent.empty() && windows->group == PageGroup::WindowsAndApps,
+      "Windows is not a page of its own in the sidebar"
+  );
   // Page reset uses settingEntryOnPage: every section of a page must count as on that page.
   for (const auto& part : settingsParts()) {
     for (const auto section : part.sections) {

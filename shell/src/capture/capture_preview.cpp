@@ -67,30 +67,17 @@ namespace capture_preview {
       state.mode = Resting{};
     }
 
-    void beginFrontClose(State& state, bool pointer, bool focus, Effects& effects) {
-      if (state.cards.empty()) {
-        state.mode = Resting{};
-        return;
-      }
+    // The user closes the front card. The next one takes its place at once: only the last card fades.
+    void closeFront(State& state, bool pointer, bool focus, TimeMs now, Effects& effects) {
       const CardId id = state.cards.front().id;
-      state.mode = Closing{.id = id, .pointer = pointer, .focus = focus};
-      effects.emplace_back(BeginClose{id});
-    }
-
-    void finishFrontClose(State& state, CardId id, TimeMs now, Effects& effects) {
-      const auto it = std::ranges::find(state.cards, id, &Card::id);
-      if (it == state.cards.end()) {
+      if (state.cards.size() == 1) {
+        state.mode = Closing{.id = id, .pointer = pointer, .focus = focus};
+        effects.emplace_back(BeginClose{id});
         return;
       }
-      bool pointer = false;
-      bool focus = false;
-      if (const auto* closing = std::get_if<Closing>(&state.mode); closing != nullptr && closing->id == id) {
-        pointer = closing->pointer;
-        focus = closing->focus;
-      }
-      state.cards.erase(it);
+      state.cards.erase(state.cards.begin());
       effects.emplace_back(ReleaseCard{id});
-      if (!state.cards.empty() && (pointer || focus)) {
+      if (pointer || focus) {
         state.mode = Held{.pointer = pointer, .focus = focus, .menu = false};
       } else {
         setRest(state, now);
@@ -114,14 +101,9 @@ namespace capture_preview {
         state.screen = event.screen;
       }
       if (const auto* closing = std::get_if<Closing>(&state.mode)) {
-        const CardId closingId = closing->id;
         const bool pointer = closing->pointer;
         const bool focus = closing->focus;
-        const auto it = std::ranges::find(state.cards, closingId, &Card::id);
-        if (it != state.cards.end()) {
-          state.cards.erase(it);
-          effects.emplace_back(ReleaseCard{closingId});
-        }
+        releaseAllCards(state, effects);
         state.mode = (pointer || focus) ? Mode{Held{.pointer = pointer, .focus = focus, .menu = false}} : Mode{Resting{}};
       }
       while (state.cards.size() >= kMaxCards) {
@@ -361,9 +343,9 @@ namespace capture_preview {
       const Mode current = state.mode;
       std::visit(
           Overload{
-              [&](const Resting&) { beginFrontClose(state, false, false, effects); },
-              [&](const Held& held) { beginFrontClose(state, held.pointer, held.focus, effects); },
-              [&](const Dragging& dragging) { beginFrontClose(state, false, dragging.focus, effects); },
+              [&](const Resting&) { closeFront(state, false, false, event.now, effects); },
+              [&](const Held& held) { closeFront(state, held.pointer, held.focus, event.now, effects); },
+              [&](const Dragging& dragging) { closeFront(state, false, dragging.focus, event.now, effects); },
               [&](const Closing&) {},
           },
           current
@@ -375,7 +357,7 @@ namespace capture_preview {
       if (closing == nullptr || closing->id != event.id) {
         return;
       }
-      finishFrontClose(state, event.id, event.now, effects);
+      releaseAllCards(state, effects);
     }
 
     void on(State& state, const CloseAll&, Effects& effects) { releaseAllCards(state, effects); }
@@ -385,7 +367,21 @@ namespace capture_preview {
       if (resting == nullptr || !resting->deadline || event.now < *resting->deadline || state.cards.empty()) {
         return;
       }
-      beginFrontClose(state, false, false, effects);
+      if (std::ranges::none_of(state.cards, staysUntilClosed)) {
+        const CardId id = state.cards.front().id;
+        state.mode = Closing{.id = id};
+        effects.emplace_back(BeginClose{id});
+        return;
+      }
+      // A failure behind the front card comes forward and stays; the rest is done.
+      std::erase_if(state.cards, [&](const Card& card) {
+        if (staysUntilClosed(card)) {
+          return false;
+        }
+        effects.emplace_back(ReleaseCard{card.id});
+        return true;
+      });
+      setRest(state, event.now);
     }
 
     void on(State& state, const Locked&, Effects& effects) { releaseAllCards(state, effects); }

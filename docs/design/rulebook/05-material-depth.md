@@ -60,7 +60,9 @@ their sliders; Edge light rests at half of its brightest. Reduce transparency ma
 
 Bare text: a bar with no surface (macOS preset) puts its ink on the wallpaper. White ink has a scrim, 56 px from the
 screen edge: black 32 % -> 12 % at half -> 0; label_1 ink, on a bright wallpaper, has none. The compositor samples the
-backdrop under the bar; the ink flips at `bar_scrim.ink_flip` with glass::kAdaptDeadband hysteresis. No per-item shadow.
+backdrop under the bar, and its brightness alone picks the ink: dark past `bar_scrim.ink_flip`, white below, on every
+workspace alike (user, 2026-12-28). A change waits until it lasts 0.15 s, within 0.04 of the flip 1 s, and never comes in a
+workspace slide. No per-item shadow.
 Ink meets 4.5:1 over an even backdrop.
 
 ### 5.4 Elevation
