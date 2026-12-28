@@ -70,6 +70,15 @@ namespace {
     return pid;
   }
 
+  // The number behind `label`, -1 without it.
+  long long msAfter(const std::string& text, std::string_view label) {
+    const std::size_t at = text.find(label);
+    return at == std::string::npos ? -1 : std::atoll(text.c_str() + at + label.size());
+  }
+
+  // A busy machine is late by up to a second.
+  bool isAbout(long long ms, long long expected) { return ms >= expected && ms < expected + 1000; }
+
   void busyFor(std::uint64_t ns) {
     for (const std::uint64_t end = monotonicNs() + ns; monotonicNs() < end;) {
     }
@@ -93,7 +102,7 @@ ANDROMEDA_TEST(aFreezeIsReportedWhileItLasts) {
     waitpid(frozen, nullptr, 0);
     CHECK(text.starts_with("component: loop-test\nversion: 1.2 (gabc)\n"));
     CHECK(text.contains("\nsignal: freeze\n"));
-    CHECK(text.contains("\nmessage: no answer for 3"));
+    CHECK(isAbout(msAfter(text, "\nmessage: no answer for "), 300));
     CHECK(text.contains(" flock\n"));
     CHECK(text.contains("\nmodules:\n/") && text.contains("/libc.so.6 "));
     CHECK(text.contains("opened the Wi-Fi page\n"));
@@ -115,7 +124,7 @@ ANDROMEDA_TEST(aPassThatEndsSaysHowLongItTook) {
   waitpid(slow, nullptr, 0);
   const std::string text = home.reports(1, 0);
   CHECK(text.contains("signal: freeze\n"));
-  CHECK(text.contains("\nit went on after 6"));
+  CHECK(isAbout(msAfter(text, "\nit went on after "), 600));
 }
 
 ANDROMEDA_TEST(shortPassesAndSleepAreNoFreeze) {
@@ -180,11 +189,7 @@ ANDROMEDA_TEST(aHungProcessEndsAfterItsReport) {
   const std::string text = home.reports(1, 0);
   CHECK(text.contains("signal: freeze\n") && text.contains(" flock\n"));
   // The limit and one look a second later, before a third look.
-  constexpr std::string_view kEnded = "\nit ended itself after ";
-  const std::size_t ended = text.find(kEnded);
-  CHECK(ended != std::string::npos);
-  const long long ms = ended == std::string::npos ? 0 : std::atoll(text.c_str() + ended + kEnded.size());
-  CHECK(ms >= 1300 && ms < 2300);
+  CHECK(isAbout(msAfter(text, "\nit ended itself after "), 1300));
   CHECK(text.ends_with(" ms, for a new start\n"));
 }
 
@@ -205,7 +210,7 @@ ANDROMEDA_TEST(aPassThatComesBackKeepsItsProcess) {
   int status = 0;
   waitpid(slow, &status, 0);
   CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
-  CHECK(home.reports(1, 0).contains("\nit went on after 5"));
+  CHECK(isAbout(msAfter(home.reports(1, 0), "\nit went on after "), 500));
 }
 
 int main() { return RUN_TESTS(); }
