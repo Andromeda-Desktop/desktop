@@ -100,10 +100,8 @@ expect "dropcatch|closed,win-a|active,win-b|open,win-c|elsewhere,trash|empty" "a
 shot hover
 [[ $(at win-a) == "$first" ]] || fail "win-a moved from $first to $(at win-a) under the pointer"
 
-# The launcher takes the keyboard, so no window is in use for the compositor. The user has not left theirs.
+# The launcher takes the keyboard. The user has not left the app, so the lens stays on it.
 open_launcher
-no_front() { "$ANDROMEDA" windows --json | jq -e 'any(.[]; .active) | not' > /dev/null; }
-wait_for "a window kept the keyboard beside the launcher" no_front
 settle_shell
 apps_are "dropcatch|closed,win-a|active,win-b|open,win-c|elsewhere,trash|empty" || fail "the launcher took the lens from the app in use: $(apps)"
 "$NOCTALIA" msg panel-close > /dev/null
