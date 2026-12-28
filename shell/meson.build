@@ -1771,6 +1771,7 @@ if build_tests
     'config_reload_readers',
     'config_schema_roundtrip',
     'config_system_layer',
+    'config_wallpaper_batch',
     'config_wallpaper_precedence',
     'config_watch_echo',
     'config_widget',

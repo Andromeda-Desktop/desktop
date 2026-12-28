@@ -346,12 +346,25 @@ ConfigService::WallpaperBatch::WallpaperBatch(ConfigService& config) : m_config(
 }
 
 ConfigService::WallpaperBatch::~WallpaperBatch() {
-  --m_config.m_wallpaperBatchDepth;
-  if (m_config.m_wallpaperBatchDepth == 0 && m_config.m_wallpaperBatchDirty) {
-    m_config.m_wallpaperBatchDirty = false;
-    if (m_config.m_wallpaperChangeCallback) {
-      m_config.m_wallpaperChangeCallback();
-    }
+  if (--m_config.m_wallpaperBatchDepth == 0) {
+    m_config.announceWallpaper(std::exchange(m_config.m_wallpaperNotice, WallpaperNotice::None));
+  }
+}
+
+void ConfigService::announceWallpaper(WallpaperNotice notice) {
+  if (m_wallpaperBatchDepth > 0) {
+    m_wallpaperNotice = std::max(m_wallpaperNotice, notice);
+    return;
+  }
+  if (notice == WallpaperNotice::None) {
+    return;
+  }
+  if (notice == WallpaperNotice::Reload) {
+    loadAll();
+    fireReloadCallbacks();
+  }
+  if (m_wallpaperChangeCallback) {
+    m_wallpaperChangeCallback();
   }
 }
 
@@ -809,6 +822,7 @@ void ConfigService::applyPendingWatchReload() {
     m_wallpaperChangeCallback();
   }
   fireReloadCallbacks();
+  const WallpaperBatch batch(*this);
   for (const auto& mutation : std::exchange(m_deferredMutations, {})) {
     mutation();
   }
@@ -1127,6 +1141,7 @@ const std::optional<std::string>& ConfigService::themeOverridesInEffect() const 
 }
 
 void ConfigService::loadAll() {
+  m_unloadedThemeMode.reset();
   loadConfigFiles();
   if (m_tokenSource && m_tokenSource(m_config, themeOverridesInEffect())) {
     loadConfigFiles();
@@ -1326,9 +1341,6 @@ void ConfigService::loadConfigFiles() {
       m_loaded = true;
       m_configFileTables.clear();
       m_configFileCalendarAccountNames.clear();
-      m_defaultWallpaperPath.clear();
-      m_lastWallpaperPath.clear();
-      m_monitorWallpaperPaths.clear();
     } else {
       // The running config stays, so no value changed.
       m_lastChange = computeConfigChangeSet(m_config, m_config);

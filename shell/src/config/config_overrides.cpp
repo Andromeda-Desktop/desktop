@@ -73,6 +73,13 @@ namespace {
     return a.wallpaper == b.wallpaper && a.shell == b.shell && a.features == b.features;
   }
 
+  // The theme settings the next load gives.
+  ThemeConfig writtenTheme(const Config& loaded, std::optional<ThemeMode> unloadedMode) {
+    ThemeConfig theme = themeSettings(loaded);
+    theme.mode = unloadedMode.value_or(theme.mode);
+    return theme;
+  }
+
   toml::table* ensureTable(toml::table& parent, std::string_view key) {
     if (auto* existing = parent.get_as<toml::table>(key)) {
       return existing;
@@ -265,7 +272,7 @@ void ConfigService::decideThemeMode(ThemeMode mode, ThemeMode before) {
   if (deferWhileOverridesUnsettled(later)) {
     return;
   }
-  const ThemeMode now = shellThemeMode(themeSettings(m_config));
+  const ThemeMode now = shellThemeMode(writtenTheme(m_config, m_unloadedThemeMode));
   const bool adopted = now == before && now != mode;
   if (m_themeModeDecided) {
     m_themeModeDecided(adopted);
@@ -1701,13 +1708,7 @@ void ConfigService::setWallpaperPath(const std::optional<std::string>& connector
     kLog.warn("failed to write {}", m_overridesPath);
     return;
   }
-  if (m_wallpaperBatchDepth > 0) {
-    m_wallpaperBatchDirty = true;
-    return;
-  }
-  if (m_wallpaperChangeCallback) {
-    m_wallpaperChangeCallback();
-  }
+  announceWallpaper(WallpaperNotice::Callback);
 }
 
 void ConfigService::extractWallpaperFromOverrides() { extractWallpaperFromTable(m_overridesTable); }
@@ -1893,11 +1894,14 @@ void ConfigService::applyWallpaperSelection(
   }
 
   bool changed = false;
+  std::optional<ThemeMode> writtenMode;
 
   if (applyTheme != nullptr) {
     auto* themeTbl = ensureTable(m_overridesTable, "theme");
-    if (applyTheme->themeMode.has_value() && themeSettings(m_config).mode != *applyTheme->themeMode) {
-      themeTbl->insert_or_assign("mode", std::string(enumToKey(kThemeModes, *applyTheme->themeMode)));
+    if (applyTheme->themeMode.has_value()
+        && writtenTheme(m_config, m_unloadedThemeMode).mode != *applyTheme->themeMode) {
+      writtenMode = applyTheme->themeMode;
+      themeTbl->insert_or_assign("mode", std::string(enumToKey(kThemeModes, *writtenMode)));
       changed = true;
     }
   }
@@ -1950,11 +1954,10 @@ void ConfigService::applyWallpaperSelection(
     kLog.warn("failed to write {}", m_overridesPath);
     return;
   }
-  loadAll();
-  fireReloadCallbacks();
-  if (m_wallpaperChangeCallback) {
-    m_wallpaperChangeCallback();
+  if (writtenMode.has_value()) {
+    m_unloadedThemeMode = writtenMode;
   }
+  announceWallpaper(WallpaperNotice::Reload);
 }
 
 bool ConfigService::writeOverridesToFile(const OverrideDiagnostics& known) {

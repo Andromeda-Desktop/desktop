@@ -50,9 +50,8 @@ public:
   using ReloadReads = std::function<bool(const ConfigChangeSet&)>;
   using ChangeCallback = std::function<void()>;
 
-  // RAII scope that coalesces wallpaper changes: any setWallpaperPath() calls
-  // inside the scope skip the per-call callback, and a single callback is
-  // fired on scope exit if anything actually changed.
+  // RAII scope that coalesces wallpaper changes: the reload, the reload callbacks and the wallpaper callback that the
+  // choices inside it call for run once, at the end of the outermost scope.
   class WallpaperBatch {
   public:
     explicit WallpaperBatch(ConfigService& config);
@@ -482,7 +481,11 @@ private:
   std::optional<std::string> m_overridesOnDisk;
   std::string m_lastMutationError;
   int m_wallpaperBatchDepth = 0;
-  bool m_wallpaperBatchDirty = false;
+  // What a written wallpaper choice still has to announce, each value covering those before it.
+  enum class WallpaperNotice : std::uint8_t { None, Callback, Reload };
+  WallpaperNotice m_wallpaperNotice = WallpaperNotice::None;
+  void announceWallpaper(WallpaperNotice notice);
+  std::optional<ThemeMode> m_unloadedThemeMode; // [theme] mode written and not yet loaded
 
   ChangeCallback m_wallpaperChangeCallback;
   struct ReloadSubscriber {

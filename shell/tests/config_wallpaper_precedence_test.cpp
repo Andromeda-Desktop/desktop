@@ -168,9 +168,46 @@ namespace {
     removeTree(root);
   }
 
+  // A first load that fails on a broken config.toml keeps the pictures the overrides file gave.
+  void checkPicturesSurviveFailedFirstLoad() {
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path() / ("noctalia-wallpaper-failed-load-" + std::to_string(::getpid()));
+    removeTree(root);
+    std::filesystem::create_directories(root / "config" / "andromeda" / "shell");
+    std::filesystem::create_directories(root / "state" / "andromeda" / "shell");
+    std::filesystem::create_directories(root / "data");
+    ::setenv("ANDROMEDA_CONFIG_HOME", (root / "config").c_str(), 1);
+    ::setenv("ANDROMEDA_STATE_HOME", (root / "state").c_str(), 1);
+    ::setenv("ANDROMEDA_DATA_HOME", (root / "data").c_str(), 1);
+    const auto sidecar = root / "state" / "andromeda" / "shell" / "overrides.toml";
+
+    std::ofstream(root / "config" / "andromeda" / "shell" / "config.toml") << "[wallpaper\n";
+    std::ofstream(sidecar) << "[wallpaper.default]\npath = \"/tmp/chosen.png\"\n\n"
+                              "[wallpaper.monitors.DP-1]\npath = \"/tmp/dp1.png\"\n";
+    {
+      ConfigService config;
+      expect(config.getDefaultWallpaperPath() == "/tmp/chosen.png", "a failed first load dropped the chosen picture");
+      expect(config.getWallpaperPath("DP-1") == "/tmp/dp1.png", "a failed first load dropped a monitor's picture");
+    }
+
+    expect(waitWritesLanded(), "writes did not finish");
+    std::ofstream(sidecar) << "[wallpaper.default\n";
+    {
+      ConfigService config;
+      expect(config.getDefaultWallpaperPath().empty(), "a broken overrides file gave a picture");
+      expect(config.monitorWallpaperPaths().empty(), "a broken overrides file gave monitor pictures");
+    }
+
+    ::unsetenv("ANDROMEDA_CONFIG_HOME");
+    ::unsetenv("ANDROMEDA_STATE_HOME");
+    ::unsetenv("ANDROMEDA_DATA_HOME");
+    removeTree(root);
+  }
+
 } // namespace
 
 int main() {
+  checkPicturesSurviveFailedFirstLoad();
   checkConfigSurvivesFirstSidecarWrite();
   checkSidecarPathOutranksConfigFilePath();
   checkDirectoryExpandsEnvVars();
