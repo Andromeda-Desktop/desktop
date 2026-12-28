@@ -21,8 +21,8 @@ namespace settings {
     OpenPart parts;
   };
 
-  // The Windows page: how windows stand as pictures, the room between them and their title bars, then a row for each
-  // further part: snapping and focus, the overview, the window switcher and the corners of the screen.
+  // The Windows page: how windows stand, the overviews and the title bar buttons as pictures, each with its settings, then
+  // a row for each further part: snapping and focus, the window switcher and the corners of the screen.
   void addSettingsWindows(Flex& content, SettingsWindowsContext ctx);
 
 } // namespace settings
