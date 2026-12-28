@@ -82,6 +82,8 @@ void AuthColumn::build(Node& root, AnimationManager& animations) {
   m_greetingAfterLogo = false;
   m_glanceHint = addLockLabel(*m_glanceGroup, FontWeight::Medium, true);
 
+  m_eye.build(*m_group, animations);
+
   m_columnGroup = addGroup(*m_group);
   m_sheet = addRect(*m_columnGroup);
   m_card = addRect(*m_columnGroup);
@@ -166,6 +168,7 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
   // An empty placeholder means the session is not locked (or blacked out): draw nothing.
   m_group->setVisible(!m_state.placeholder.empty());
   if (m_state.placeholder.empty()) {
+    m_eye.hide();
     return;
   }
   const float s = std::max(0.1F, scale);
@@ -469,6 +472,16 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
     m_greeting.play(m_state.greetingMotion);
   }
 
+  // The state's password length goes no further than "typed or not", which the field shows as well.
+  m_eye.layout(
+      renderer, place, sw, s,
+      {.enabled = m_state.eye && !m_state.logo,
+       .idle = m_state.eyeIdle,
+       .typing = m_state.passwordLength > 0 || m_state.trailing == Trailing::Checking,
+       .ownerMessage = !m_state.ownerMessage.empty(),
+       .arrivals = m_state.eyeArrivals}
+  );
+
   // Glance hint: footnote label_2, centred, its line 72 above the bottom.
   m_glanceHint->setVisible(inSheet && !m_state.glanceHint.empty());
   if (inSheet && !m_state.glanceHint.empty()) {
@@ -624,6 +637,7 @@ void AuthColumn::playRejected() {
   if (m_animations == nullptr) {
     return;
   }
+  m_eye.playRejected();
   m_animations->cancelForOwner(this);
   const float baseX = m_capsuleRect.x;
   m_animations->animateSpring(

@@ -636,6 +636,28 @@ namespace {
     expect(hasIssuePath(issues, "on_screen_keyboard.open_on_touch"), "config.toml open_on_touch gave no reminder");
   }
 
+  void checkLockEyeMigration() {
+    const auto migrated = [](std::string_view text, const toml::table& base = kNoBase) {
+      toml::table root = toml::parse(text);
+      andromeda::config::schema::Diagnostics diag;
+      (void)andromeda::config::applyPendingConfigMigrations(root, base, 39, diag);
+      expect(!diag.hasErrors(), "the lock eye migration produced an error");
+      return root;
+    };
+    expect(!migrated("[dock]\nradius = 8\n")["lockscreen"], "an untouched logo wrote a setting");
+    const toml::table on = migrated("[lockscreen]\nlogo = true\n");
+    expect(on["lockscreen"]["logo"].value<bool>() == true && on["lockscreen"].as_table()->size() == 1,
+           "a logo that was switched on changed");
+    const toml::table off = migrated("[lockscreen]\nlogo = false\n");
+    expect(off["lockscreen"]["logo"].value<bool>() == false, "a logo that was switched off came on");
+    expect(off["lockscreen"]["logo_on_login"].value<bool>() == false, "the login screen's logo came back on");
+    expect(off["lockscreen"]["eye"].value<bool>() == false, "a logo that was switched off brought the eye");
+    const toml::table base = toml::parse("[lockscreen]\nlogo = false\n");
+    expect(migrated("[dock]\nradius = 8\n", base)["lockscreen"]["logo_on_login"].value<bool>() == false,
+           "a logo off in config.toml came back on the login screen");
+    expect(!migrated("[lockscreen]\nlogo = true\n", base)["lockscreen"]["eye"], "a saved logo lost to config.toml's");
+  }
+
   void checkPluginSourcesMigration() {
     const auto migrate = [](std::string_view text, const toml::table& base) {
       toml::table root = toml::parse(text);
@@ -957,6 +979,7 @@ int main() {
   checkPluginSourcesMigration();
   checkDockPlaceMigration();
   checkStatsMigration();
+  checkLockEyeMigration();
   checkLockedScreenOffMigration();
   checkKeyboardOpenMigration();
   checkHiddenCenterWidgetsMigration();

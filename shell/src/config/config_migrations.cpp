@@ -65,6 +65,7 @@ namespace andromeda::config {
     constexpr int kStatsMigrationVersion = 38;
     // Step 29 again: files written on `next` have a higher number and never ran it.
     constexpr int kKeyboardOpenAgainMigrationVersion = 39;
+    constexpr int kLockEyeMigrationVersion = 40;
 
     // Files written on `next` before these steps moved carry the old numbers: every step up to that one has run.
     constexpr std::array<std::pair<int, int>, 3> kNextNumbers{{
@@ -95,6 +96,25 @@ namespace andromeda::config {
       section->insert_or_assign("theme", style.value_or("ryoku") == "classic" ? "andromeda" : "ryoku");
       if (section->erase("style") > 0) {
         onChanged("lockscreen.style");
+      }
+    }
+
+    // lockscreen.logo was one switch for the lock screen and the login screen, on by default. The lock screen's is off
+    // by default now, with the logo's eye alone in its place. Who switched the logo off keeps both screens without it,
+    // and gets no eye either; who switched it on keeps it.
+    void migrateLockEye(toml::table& root, const toml::table& base, schema::Diagnostics&) {
+      const auto saved = root["lockscreen"]["logo"].value<bool>();
+      if (saved.value_or(base["lockscreen"]["logo"].value_or(true))) {
+        return;
+      }
+      auto* section = root["lockscreen"].as_table();
+      if (section == nullptr) {
+        section = root.insert_or_assign("lockscreen", toml::table{}).first->second.as_table();
+      }
+      for (const std::string_view key : {"logo_on_login", "eye"}) {
+        if (!base["lockscreen"][key]) {
+          section->insert(key, false); // a value already there stays
+        }
       }
     }
 
@@ -1087,6 +1107,11 @@ namespace andromeda::config {
             .toVersion = kKeyboardOpenAgainMigrationVersion,
             .summary = "on_screen_keyboard: open_on_touch is now open, for files that skipped step 29",
             .apply = migrateKeyboardOpenSidecar,
+        },
+        {
+            .toVersion = kLockEyeMigrationVersion,
+            .summary = "lockscreen: a logo that was off stays off on the login screen, and brings no eye",
+            .apply = migrateLockEye,
         },
     };
     return migrations;

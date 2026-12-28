@@ -853,7 +853,7 @@ namespace {
     }
     lockscreen.insert_or_assign("blur_intensity", static_cast<double>(ls.blurIntensity));
     lockscreen.insert_or_assign("tint_intensity", static_cast<double>(ls.tintIntensity));
-    lockscreen.insert_or_assign("logo", ls.logo);
+    lockscreen.insert_or_assign("logo", ls.logoOnLogin);
     lockscreen.insert_or_assign("ui_scale", static_cast<double>(config.uiScale));
     // The greeter validates these too; the text goes as the lock screen draws it (one line, 24 characters).
     lockscreen.insert_or_assign("greeting", ls.greeting);
