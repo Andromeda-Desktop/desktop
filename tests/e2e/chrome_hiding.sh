@@ -113,17 +113,28 @@ if [[ $BAR == covered ]]; then
     poll_for 2 on_workspace 2 || miss "the first click on workspace 2, $pause ms after the bar was asked for, is lost"
   done
 
-  # 6. The ink of the bar's glass, over a white window that ends above the screen's edge, with black under it: where the
-  # bar slides in it is dark, where it rests it is bright. The ink is black from the first look and never turns.
+  # 6. The ink of the bar's glass, over a white window that ends 10 above the screen's edge, with a dark one under it: where
+  # the bar slides in it is dark, where it rests it is bright. The ink is black from the first look and never turns.
   "$ANDROMEDA" msg workspace-switch:1 > /dev/null
-  APP_ID=white FILL_COLOR=0xFFFFFFFF "$UNMAP" white 1280 700 > /dev/null 2>&1 & windows+=($!)
-  wait_for "white did not map" mapped white
-  ends=$("$ANDROMEDA" windows --json | jq '[.. | objects | select(.title? == "white")][0] | .y + .h | floor')
-  (( ends >= 706 && ends <= 714 )) || miss "the white window ends at $ends, so this case says nothing"
+  wait_for "workspace 1 is not there" on_workspace 1
+  # stands TITLE: its x, y, width and height. A new window opens beside the last one, so each is moved to its place.
+  stands() { "$ANDROMEDA" windows --json | jq -r --arg t "$1" '[.. | objects | select(.title? == $t)][0] | "\(.x | floor) \(.y | floor) \(.w | floor) \(.h | floor)"'; }
+  open_at() { # TITLE COLOR HEIGHT
+    local x y
+    APP_ID=$1 FILL_COLOR=$2 "$UNMAP" "$1" 1280 "$3" > /dev/null 2>&1 & windows+=($!)
+    wait_for "$1 did not map" mapped "$1"
+    settle_shell
+    read -r x y _ <<< "$(stands "$1")"
+    "$ANDROMEDA" msg "window-move-by:$((-x))/$((710 - $3 - y))" > /dev/null
+    settle_shell
+    [[ $(stands "$1") == "0 $((710 - $3)) 1280 $3" ]] || miss "$1 stands at $(stands "$1"), so this case says nothing"
+  }
+  open_at white 0xFFFFFFFF 700
   inks() { since "$1" "bar (ink|island 0) " | grep -oE "ink .*|comes|leaves" | uniq | paste -sd, - || true; }
   hover() { ptr move 60 600 move 60 719 pause "$1"; }
   begin=$(mark)
   hover 1500
+  [[ $(inks "$begin") == *"ink black"* ]] || miss "the bar is not black over white: $(inks "$begin")"
   for _ in 1 2 3 4; do
     away
     sleep 0.6 # real time: the bar is gone
@@ -134,8 +145,7 @@ if [[ $BAR == covered ]]; then
   away
   sleep 0.6
   # Back over a black window: the ink is white from the first look, and does not turn on screen.
-  open black 0xFF000000
-  sleep 0.5
+  open_at black 0xFF000000 700
   from=$(mark)
   hover 80
   grim "$OUT/ink-080.png"
