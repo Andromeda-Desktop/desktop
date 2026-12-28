@@ -9,9 +9,11 @@
 #include "render/gl_shared_context.h"
 #include "render/render_context.h"
 #include "render/render_target.h"
+#include "render/scene/input_area.h"
 #include "shell/launcher/launcher_panel.h"
 #include "shell/panel/panel_manager.h"
 #include "tests/test_check.h"
+#include "ui/controls/button.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/image.h"
 #include "ui/controls/input.h"
@@ -150,7 +152,10 @@ public:
     }
     return ids;
   }
-  static bool picture(const LauncherPanel& panel) { return panel.m_ui.previewShot->visible(); }
+  static bool picture(const LauncherPanel& panel) { return panel.m_ui.previewShotArea->visible(); }
+  static bool clickPicture(LauncherPanel& panel) { return panel.m_ui.previewShotArea->activate(); }
+  static bool openShown(const LauncherPanel& panel) { return panel.m_ui.previewOpen->visible(); }
+  static bool clickOpen(LauncherPanel& panel) { return panel.m_ui.previewOpen->inputArea()->activate(); }
   static bool preview(const LauncherPanel& panel) { return panel.previewSplit(); }
   static const std::string& title(const LauncherPanel& panel, std::size_t i) { return panel.m_results[i].title; }
   static const LauncherResult& result(const LauncherPanel& panel) { return panel.m_results[panel.m_selectedIndex]; }
@@ -243,6 +248,7 @@ int main() {
       std::vector<LauncherResult>{
           {.id = "1", .title = "just build shell && meson test", .subtitle = "Terminal, 09:12", .glyphName = "clipboard-text", .category = "Today", .presentation = "clipboard-text"},
           {.id = "2", .title = "Meet at the river at five", .subtitle = "Notes, 08:40", .glyphName = "clipboard-text", .category = "Today", .presentation = "clipboard-text"},
+          {.id = "3", .title = "Image", .subtitle = "08:20", .glyphName = "photo", .category = "Today", .presentation = "clipboard-image"},
       }
   ));
   std::vector<LauncherResult> faces;
@@ -300,6 +306,10 @@ int main() {
   TEST_CHECK(Access::picture(panel));
   draw("2-results");
   TEST_CHECK(Access::preview(panel));
+  // A click on the picture opens the file.
+  TEST_CHECK(Access::clickPicture(panel));
+  TEST_CHECK(g_ran.size() == 1 && g_ran.front().ends_with("Quarterly report.pdf open"));
+  g_ran.clear();
   const float narrow = Access::listWidth(panel);
   TEST_CHECK(narrow < panel.preferredWidth() - 200.0F);
   TEST_CHECK(key(XKB_KEY_Down));
@@ -402,6 +412,14 @@ int main() {
   TEST_CHECK(key(XKB_KEY_k, KeyMod::Ctrl));
   draw("8-clipboard-actions");
   TEST_CHECK(key(XKB_KEY_Escape));
+  // Open pastes a clipboard entry: a click on its picture shows the picture instead.
+  TEST_CHECK(!Access::picture(panel) && !Access::openShown(panel));
+  TEST_CHECK(key(XKB_KEY_Down) && key(XKB_KEY_Down));
+  draw("8b-clipboard-image");
+  g_ran.clear();
+  TEST_CHECK(Access::picture(panel) && Access::clickPicture(panel));
+  TEST_CHECK(Access::openShown(panel) && Access::clickOpen(panel));
+  TEST_CHECK((g_ran == std::vector<std::string>{"3 open-image", "3 open-image"}));
   // The sheet has its size before the emoji are read, so it does not jump when they come.
   const auto measured = [&] {
     panel.layout(renderer, panel.preferredWidth(), panel.preferredHeight());
