@@ -8,6 +8,7 @@
 #include "desktop-unstable-v1-protocol.h"
 #include "input/event_time.h"
 #include "input/input_capture.h"
+#include "input/keybinds.h"
 #include "scene/quit_confirm.h"
 #include "server/server.h"
 #include "wlr.h"
@@ -163,7 +164,7 @@ namespace andromeda {
   }
 
   bool GlobalShortcutService::reserved(const ShortcutChord& chord) const {
-    const uint32_t mod = m_server.modKey();
+    const uint32_t mod = m_server.keybinds().modKey();
     return std::ranges::any_of(config().keybinds, [&](const Keybind& bind) {
       return !bind.modifierOnly && bind.wheel == WheelDirection::None && bind.mouseButton == 0
              && bind.keysym == chord.keysym && (bind.modifiers | (bind.useMod ? mod : 0U)) == chord.modifiers;
@@ -173,8 +174,11 @@ namespace andromeda {
   bool GlobalShortcutService::allowed() const {
     const QuitConfirm* confirm = m_server.quitConfirm();
     const InputCapture* capture = m_server.inputCapture();
-    return !m_server.sessionLocked() && m_server.sessionActive() && !m_server.keyboardShortcutsInhibited()
-           && (confirm == nullptr || !confirm->visible()) && (capture == nullptr || !capture->active());
+    return !m_server.sessionLocked()
+        && m_server.sessionActive()
+        && !m_server.keybinds().keyboardShortcutsInhibited()
+        && (confirm == nullptr || !confirm->visible())
+        && (capture == nullptr || !capture->active());
   }
 
   bool GlobalShortcutService::press(
@@ -217,7 +221,7 @@ namespace andromeda {
   }
 
   void GlobalShortcutService::applyConfig() {
-    const uint32_t mod = m_server.modKey();
+    const uint32_t mod = m_server.keybinds().modKey();
     ShortcutOverrides overrides;
     for (const auto& [app, shortcuts] : config().globalShortcuts) {
       auto& target = overrides[app];
@@ -258,7 +262,7 @@ namespace andromeda {
         return;
       }
       const ShortcutChord chord{
-          .modifiers = bind.modifiers | (bind.useMod ? m_server.modKey() : 0U), .keysym = bind.keysym
+          .modifiers = bind.modifiers | (bind.useMod ? m_server.keybinds().modKey() : 0U), .keysym = bind.keysym
       };
       if (chordTypesText(chord)) {
         done({.result = BadChord, .holder = {}});

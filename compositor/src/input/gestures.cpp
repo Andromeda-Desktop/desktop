@@ -1,11 +1,12 @@
 #include "input/gestures.h"
 
-#include "input/gesture_settings.h"
-#include "input/input_settings.h"
 #include "core/log.h"
 #include "input/cursor.h"
 #include "input/event_time.h"
 #include "input/gesture_physics.h"
+#include "input/gesture_settings.h"
+#include "input/input_settings.h"
+#include "input/keybinds.h"
 #include "input/seat.h"
 #include "layout/scrolling.h"
 #include "model/focus_port.h"
@@ -489,7 +490,7 @@ namespace andromeda {
     }
     const Keybind bind = *action;
     for (int run = 0; run < std::abs(runs); ++run) {
-      (void)m_server->executeKeybindAction(bind, KeybindSource::Input);
+      (void)m_server->keybinds().executeKeybindAction(bind, KeybindSource::Input);
     }
   }
 

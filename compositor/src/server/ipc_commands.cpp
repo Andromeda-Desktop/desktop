@@ -7,8 +7,7 @@
 #include "core/log.h"
 #include "input/cursor.h"
 #include "input/input_capture.h"
-#include "overview/overview.h"
-#include "overview/snap_assist.h"
+#include "input/keybinds.h"
 #include "layer/layer_shell_permissions.h"
 #include "layer/layer_surface.h"
 #include "lock/session_lock.h"
@@ -17,18 +16,20 @@
 #include "output/mode_selection.h"
 #include "output/output.h"
 #include "output/output_configurator.h"
+#include "overview/overview.h"
+#include "overview/snap_assist.h"
 #include "qos/holds.h"
 #include "scene/effect_registry.h"
 #include "scene/effect_selection.h"
+#include "server/app_menu.h"
 #include "server/color_manager.h"
 #include "server/desktop_shell.h"
 #include "server/focus.h"
 #include "server/global_shortcut_service.h"
 #include "server/server.h"
 #include "util/surface_client.h"
-#include "view/view.h"
 #include "view/snap.h"
-#include "server/app_menu.h"
+#include "view/view.h"
 #include "wlr.h"
 #include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
@@ -1238,8 +1239,8 @@ namespace andromeda {
 
   nlohmann::json IpcCommands::submap(Server& server, std::string_view /*arg*/) {
     nlohmann::json active = nullptr;
-    if (server.inSubmap()) {
-      active = server.activeSubmap();
+    if (server.keybinds().inSubmap()) {
+      active = server.keybinds().activeSubmap();
     }
     return nlohmann::json{{"ok", std::move(active)}};
   }
@@ -1606,7 +1607,7 @@ namespace andromeda {
       return nlohmann::json{{"err", "unknown action: " + std::string(arg)}};
     }
     std::string error;
-    server.executeKeybindAction(bind, KeybindSource::Program, &error);
+    server.keybinds().executeKeybindAction(bind, KeybindSource::Program, &error);
     if (!error.empty()) {
       return nlohmann::json{{"err", error}};
     }

@@ -5,6 +5,7 @@
 #include "input/event_time.h"
 #include "input/hover_clicker.h"
 #include "input/input_capture.h"
+#include "input/keybinds.h"
 #include "input/keyboard.h"
 #include "input/magnifier.h"
 #include "input/text_input.h"
@@ -55,7 +56,7 @@ namespace andromeda {
     const bool pressed = event.state == WL_KEYBOARD_KEY_STATE_PRESSED;
     // The Super that was held for the text must not open anything as it comes up.
     if (!pressed && m_text.holding()) {
-      m_server.cancelModifierTap();
+      m_server.keybinds().cancelModifierTap();
     }
     run(m_text.key(
         reinterpret_cast<uintptr_t>(&source), event.keycode, keyClass(*source.wlr(), event.keycode), pressed,

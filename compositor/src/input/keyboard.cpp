@@ -1,11 +1,12 @@
 #include "input/keyboard.h"
 
-#include "input/input_settings.h"
 #include "core/log.h"
 #include "input/assist_keyboard.h"
 #include "input/cursor.h"
 #include "input/eis.h"
 #include "input/input_capture.h"
+#include "input/input_settings.h"
+#include "input/keybinds.h"
 #include "input/keyboard_layout.h"
 #include "input/keyboard_state.h"
 #include "input/large_text_reader.h"
@@ -17,12 +18,12 @@
 #include "overview/overview.h"
 #include "overview/snap_assist.h"
 #include "overview/snap_flyout.h"
-#include "view/view.h"
 #include "scene/quit_confirm.h"
 #include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
 #include "server/global_shortcut_service.h"
 #include "server/server.h"
+#include "view/view.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -445,7 +446,7 @@ namespace andromeda {
                });
         bool vt = false;
         for (int index = 0; index < nsyms && !escape; ++index) {
-          vt = m_server->handleVtSwitch(syms[index], modifiers) || vt;
+          vt = m_server->keybinds().handleVtSwitch(syms[index], modifiers) || vt;
         }
         if (escape || vt) {
           capture->suspend();
@@ -476,15 +477,15 @@ namespace andromeda {
     if (ScreenReader* reader = m_server->screenReader(); reader != nullptr && !m_virtual) {
       const std::span<const xkb_keysym_t> keys(syms, nsyms > 0 ? static_cast<size_t>(nsyms) : 0);
       const bool reserved = std::ranges::any_of(keys, [&](xkb_keysym_t sym) {
-        const Keybind* bind = m_server->matchKeybind(sym, rawSym, modifiers);
-        return Server::vtSwitchTarget(sym, modifiers) != 0
+        const Keybind* bind = m_server->keybinds().matchKeybind(sym, rawSym, modifiers);
+        return Keybinds::vtSwitchTarget(sym, modifiers) != 0
             || (bind != nullptr && bind->action == KeybindAction::ScreenReaderToggle);
       });
       const bool pressed = event->state == WL_KEYBOARD_KEY_STATE_PRESSED;
       if (reader->key(*this, *event, modifiers, reserved)) {
         if (pressed) {
           cancelRepeat();
-          m_server->cancelModifierTap();
+          m_server->keybinds().cancelModifierTap();
           m_consumedKeycodes.insert(event->keycode);
         } else {
           m_consumedKeycodes.erase(event->keycode);
@@ -503,7 +504,7 @@ namespace andromeda {
     // client, so opening a surface cannot strand the old focus with Mod held.
     if (m_modifierTap.has_value()) {
       const Keybind tap = *std::exchange(m_modifierTap, std::nullopt);
-      m_server->executeKeybindAction(tap, KeybindSource::Input);
+      m_server->keybinds().executeKeybindAction(tap, KeybindSource::Input);
     }
   }
 
@@ -656,8 +657,10 @@ namespace andromeda {
   }
 
   KeyResult Keyboard::editShortcutStage(KeyEvent& event) {
-    if (event.state != WL_KEYBOARD_KEY_STATE_PRESSED || !inputSettings().macEditShortcuts || m_context->modifierOnly
-        || m_server->keyboardShortcutsInhibited()) {
+    if (event.state != WL_KEYBOARD_KEY_STATE_PRESSED
+        || !inputSettings().macEditShortcuts
+        || m_context->modifierOnly
+        || m_server->keybinds().keyboardShortcutsInhibited()) {
       return KeyResult::Pass;
     }
     // A recorded chord, a modal confirmation and the snap pickers take their keys in the bindings stage.
@@ -684,7 +687,7 @@ namespace andromeda {
       return KeyResult::Pass;
     }
     // Super alone opens the launcher on release; this chord used it.
-    m_server->cancelModifierTap();
+    m_server->keybinds().cancelModifierTap();
     cancelRepeat();
     // A tap with the chord's modifiers, then the real state again: the window never repeats the key, and a Super
     // released before the key cannot leave Ctrl held.
@@ -726,16 +729,16 @@ namespace andromeda {
       // is part of that chord and must not arm its own bind.
       const DesktopSettingsManager* recorder = m_server->desktopSettingsManager();
       if (recorder != nullptr && recorder->capturingChord()) {
-        m_server->cancelModifierTap();
+        m_server->keybinds().cancelModifierTap();
       } else if (!m_server->inputMethodRelay()->ownsKeyboard(m_keyboard)) {
-        m_server->armModifierTap(
+        m_server->keybinds().armModifierTap(
             this, event->keycode, std::span<const uint32_t>(syms, nsyms > 0 ? static_cast<size_t>(nsyms) : 0), modifiers
         );
       }
       cancelRepeat();
       bool vtSwitched = false;
       for (int i = 0; i < nsyms; ++i) {
-        if (m_server->handleVtSwitch(syms[i], modifiers)) {
+        if (m_server->keybinds().handleVtSwitch(syms[i], modifiers)) {
           vtSwitched = true;
           handled = true;
         }
@@ -759,7 +762,7 @@ namespace andromeda {
           // matchKeybind mirrors handleKeybind without running the action, so the pending screencast command remains
           // the one whose warning is visible.
           for (int i = 0; i < nsyms && !confirmed; ++i) {
-            const Keybind* matched = m_server->matchKeybind(syms[i], rawSym, modifiers);
+            const Keybind* matched = m_server->keybinds().matchKeybind(syms[i], rawSym, modifiers);
             if (matched == nullptr) {
               continue;
             }
@@ -797,7 +800,7 @@ namespace andromeda {
       // The Snap Layouts flyout holds the keyboard while open: arrows, Enter and Escape drive it, any other key closes it
       // and goes on to binds and clients.
       // A key that is a bind (Super+Left, Alt+Tab) goes to the bind: the flyout and assist step aside for it.
-      if (!modifierOnly && nsyms > 0 && m_server->matchKeybind(syms[0], rawSym, modifiers) != nullptr) {
+      if (!modifierOnly && nsyms > 0 && m_server->keybinds().matchKeybind(syms[0], rawSym, modifiers) != nullptr) {
         m_server->dismissSnapChrome();
       }
       if (!confirmationConsumed && !modifierOnly && nsyms > 0 && !m_server->sessionLocked()) {
@@ -852,7 +855,7 @@ namespace andromeda {
           // this press is consumed, or the incoming surface is handed a held key
           // whose release never comes.
           m_consumedKeycodes.insert(event->keycode);
-          std::optional<Keybind> result = m_server->handleKeybind(syms[i], rawSym, modifiers, *this);
+          std::optional<Keybind> result = m_server->keybinds().handleKeybind(syms[i], rawSym, modifiers, *this);
           if (result.has_value()) {
             matched = std::move(result);
             handled = true;
@@ -873,7 +876,7 @@ namespace andromeda {
           overview->setFocusRing(Overview::FocusRing::Shown);
         }
         armRepeat(*matched, event->keycode);
-        if (std::optional<Keybind> release = m_server->releasePhase(*matched)) {
+        if (std::optional<Keybind> release = m_server->keybinds().releasePhase(*matched)) {
           m_releaseBinds.insert_or_assign(event->keycode, std::move(*release));
         }
       }
@@ -907,7 +910,7 @@ namespace andromeda {
       if (m_repeat.has_value() && event->keycode == m_repeat->keycode) {
         cancelRepeat();
       }
-      modifierTap = m_server->releaseModifierTap(this, event->keycode);
+      modifierTap = m_server->keybinds().releaseModifierTap(this, event->keycode);
       handled = m_consumedKeycodes.erase(event->keycode) > 0;
       runReleaseBind(event->keycode);
     }
@@ -967,7 +970,7 @@ namespace andromeda {
     m_modifiers.link.next = nullptr;
     m_key.link.next = nullptr;
     m_destroy.link.next = nullptr;
-    m_server->cancelModifierTap();
+    m_server->keybinds().cancelModifierTap();
     // An unplugged device never sends the release: end each held action now.
     endReleaseBinds();
     if (ScreenReader* reader = m_server->screenReader()) {
@@ -997,7 +1000,7 @@ namespace andromeda {
     }
     const Keybind bind = std::move(it->second);
     m_releaseBinds.erase(it);
-    m_server->runReleasePhase(bind);
+    m_server->keybinds().runReleasePhase(bind);
   }
 
   void Keyboard::armRepeat(const Keybind& bind, uint32_t keycode) {
@@ -1032,12 +1035,12 @@ namespace andromeda {
       self->cancelRepeat();
       return 0;
     }
-    if (self->m_server->keyboardShortcutsInhibited() && !repeat.bind.allowWhenInhibited) {
+    if (self->m_server->keybinds().keyboardShortcutsInhibited() && !repeat.bind.allowWhenInhibited) {
       self->cancelRepeat();
       return 0;
     }
     self->m_server->notifyIdleActivity();
-    self->m_server->executeKeybindAction(repeat.bind, KeybindSource::Input);
+    self->m_server->keybinds().executeKeybindAction(repeat.bind, KeybindSource::Input);
     // The action may have cancelled the repeat (a lock, a config reload).
     if (self->m_repeat.has_value()) {
       wl_event_source_timer_update(self->m_repeatTimer, repeat.intervalMs);

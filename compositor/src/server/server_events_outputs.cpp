@@ -10,6 +10,7 @@
 #include "input/eis.h"
 #include "input/gestures.h"
 #include "input/input_capture.h"
+#include "input/keybinds.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
 #include "input/magnifier.h"
@@ -41,8 +42,8 @@
 #include "server/focus.h"
 #include "server/ipc.h"
 #include "server/server.h"
-#include "server/still_capture.h"
 #include "server/server_events_internal.h"
+#include "server/still_capture.h"
 #include "view/close_snapshots.h"
 #include "view/popup.h"
 #include "view/view.h"
@@ -919,7 +920,7 @@ namespace andromeda {
       }
 
       // 4: end running interactions.
-      m_server.cancelModifierTap();
+      m_server.keybinds().cancelModifierTap();
       m_server.m_cursor->cancelLayoutInteraction();
       m_server.m_gestures->cancelForLayoutChange();
       m_server.m_overview->forceClose();

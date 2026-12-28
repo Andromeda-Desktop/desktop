@@ -1,15 +1,15 @@
 #include "server/desktop_settings_manager.h"
 
-#include "server/greeter_mode.h"
-
 #include "config/config.h"
-#include "config/keybind_parse.h"
 #include "config/generated_file.h"
+#include "config/keybind_parse.h"
 #include "config/managed_settings.h"
 #include "config/plain_start.h"
 #include "config/store.h"
 #include "desktop-unstable-v1-protocol.h"
+#include "input/keybinds.h"
 #include "output/output.h"
+#include "server/greeter_mode.h"
 #include "server/server.h"
 #include "wlr.h"
 #include "workspace/workspace.h"
@@ -19,7 +19,6 @@
 #include <fstream>
 #include <iterator>
 #include <utility>
-
 #include <xkbcommon/xkbcommon.h>
 
 namespace andromeda {
@@ -312,7 +311,9 @@ namespace andromeda {
     const std::filesystem::path file = managedSettingsFile(configRootPath());
     for (const auto& [savedChord, savedAction] : documentKeybinds(readGeneratedFile(file))) {
       Keybind saved;
-      if (savedChord != chord && parseChord(savedChord, saved) && sameChord(saved, parsed, m_server.modKey())) {
+      if (savedChord != chord
+          && parseChord(savedChord, saved)
+          && sameChord(saved, parsed, m_server.keybinds().modKey())) {
         saveManagedKeybind(file, savedChord, {});
       }
     }
@@ -347,7 +348,7 @@ namespace andromeda {
         (action == kUnboundAction ? unbound : saved).push_back(std::move(bind));
       }
     }
-    const auto in = [mod = m_server.modKey()](const std::vector<Keybind>& binds, const Keybind& bind) {
+    const auto in = [mod = m_server.keybinds().modKey()](const std::vector<Keybind>& binds, const Keybind& bind) {
       return std::ranges::any_of(binds, [&](const Keybind& other) { return sameChord(other, bind, mod); });
     };
     for (const Keybind& bind : config().keybinds) {
@@ -374,7 +375,7 @@ namespace andromeda {
     Keybind bind;
     bind.keysym = xkb_keysym_to_lower(keysym);
     bind.modifiers = held;
-    const uint32_t mod = m_server.modKey();
+    const uint32_t mod = m_server.keybinds().modKey();
     if (mod != 0 && (held & mod) == mod) {
       bind.useMod = true;
       bind.modifiers &= ~mod;

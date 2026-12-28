@@ -1,5 +1,4 @@
 #include "config/config.h"
-#include "protocols/async_file_writer.h"
 #include "config/config_watcher.h"
 #include "config/resolve.h"
 #include "core/log.h"
@@ -10,6 +9,7 @@
 #include "input/gestures.h"
 #include "input/hover_clicker.h"
 #include "input/input_capture.h"
+#include "input/keybinds.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
 #include "input/large_text_reader.h"
@@ -26,6 +26,7 @@
 #include "output/mirror.h"
 #include "output/output.h"
 #include "overview/overview.h"
+#include "protocols/async_file_writer.h"
 #include "scene/effect_registry.h"
 #include "scene/hint_rect.h"
 #include "scene/quit_confirm.h"
@@ -38,12 +39,12 @@
 #include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
 #include "server/focus.h"
-#include "server/ipc.h"
 #include "server/global_shortcut_service.h"
+#include "server/ipc.h"
 #include "server/server.h"
+#include "server/server_events_internal.h"
 #include "server/sleep_watch.h"
 #include "server/still_capture.h"
-#include "server/server_events_internal.h"
 #include "view/popup.h"
 #include "view/view.h"
 #include "wlr.h"
@@ -56,13 +57,13 @@
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -313,7 +314,7 @@ namespace andromeda {
       dismissSnapChrome();
       m_effects.setSuspended(true);
       m_effects.applyOutputEffects();
-      cancelModifierTap();
+      m_keybinds->cancelModifierTap();
       // A running swipe ends now: the gesture handlers only settle it at its next event. A client's swipe, pinch or
       // hold gets its end while its surface still has the pointer; the handlers drop every later event.
       m_gestures->endClientGestures();

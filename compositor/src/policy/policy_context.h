@@ -11,7 +11,9 @@ namespace andromeda {
   class FocusManager;
   class GlobalShortcutService;
   class InputCapture;
+  class Keybinds;
   class Overview;
+  class QuitConfirm;
   class Seat;
   class ServerRequests;
   class SessionLock;
@@ -25,6 +27,7 @@ namespace andromeda {
     const std::unique_ptr<GlobalShortcutService>& globalShortcuts;
     const std::unique_ptr<InputCapture>& inputCapture;
     const std::unique_ptr<Overview>& overview;
+    const std::unique_ptr<QuitConfirm>& quitConfirm;
     const std::unique_ptr<Seat>& seat;
     const std::unique_ptr<SessionLock>& sessionLock;
     const std::unique_ptr<Xwayland>& xwayland;
@@ -37,6 +40,7 @@ namespace andromeda {
     ModelPorts& ports; // for a part that puts itself in and takes itself out
     PolicyParts parts;
     FocusManager& focus;
+    Keybinds& keybinds;
     ServerRequests& requests;
   };
 

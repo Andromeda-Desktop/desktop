@@ -1,16 +1,15 @@
-#include "protocols/glass_material.h"
-#include "server/focus_grab.h"
 #include "input/cursor.h"
 
 #include "config/keybind_parse.h"
 #include "core/animation_loop.h"
 #include "input/assist_keyboard.h"
-#include "input/event_time.h"
 #include "input/cursor_internal.h"
+#include "input/event_time.h"
 #include "input/gestures.h"
 #include "input/hover_clicker.h"
 #include "input/input_capture.h"
 #include "input/input_settings.h"
+#include "input/keybinds.h"
 #include "input/large_text_reader.h"
 #include "input/magnifier.h"
 #include "input/seat.h"
@@ -22,12 +21,14 @@
 #include "overview/overview_settings.h"
 #include "overview/snap_assist.h"
 #include "overview/snap_flyout.h"
+#include "protocols/glass_material.h"
 #include "scene/animation_settings.h"
 #include "scene/quit_confirm.h"
 #include "scene/ssd_frame.h"
 #include "server/area_scroller.h"
 #include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
+#include "server/focus_grab.h"
 #include "util/surface_client.h"
 #include "view/view.h"
 // clang-format off
@@ -1207,14 +1208,14 @@ namespace andromeda {
     while (!m_releaseBinds.empty()) {
       const Keybind release = std::move(m_releaseBinds.begin()->second);
       m_releaseBinds.erase(m_releaseBinds.begin());
-      m_server->runReleasePhase(release);
+      m_server->keybinds().runReleasePhase(release);
     }
   }
 
   void Cursor::setInputCaptured(bool captured) {
     if (captured) {
       cancelHotCorner();
-      m_server->cancelModifierTap();
+      m_server->keybinds().cancelModifierTap();
       // The capture client receives the releases, so held release actions end now.
       endReleaseBinds();
       clearPointerFocus();
@@ -1272,7 +1273,7 @@ namespace andromeda {
     }
     // A mouse bind's release action runs after the release has ended any grab it held.
     if (release) {
-      m_server->runReleasePhase(*release);
+      m_server->keybinds().runReleasePhase(*release);
     }
   }
 
@@ -1358,7 +1359,7 @@ namespace andromeda {
     }
     if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
       cancelHotCorner();
-      m_server->cancelModifierTap();
+      m_server->keybinds().cancelModifierTap();
       // Any pointer press cancels the confirmation without being consumed; the
       // click still reaches whatever it hit.
       if (QuitConfirm* confirm = m_server->quitConfirm(); confirm != nullptr && confirm->visible()) {
@@ -1376,7 +1377,7 @@ namespace andromeda {
     if (state == WL_POINTER_BUTTON_STATE_PRESSED && isPassthrough()) {
       const uint32_t modifiers = m_server->keyboardModifiers();
       bool mouseBindExecuted = false;
-      const std::optional<Keybind> bound = m_server->handleMouseBind(button, modifiers, &mouseBindExecuted);
+      const std::optional<Keybind> bound = m_server->keybinds().handleMouseBind(button, modifiers, &mouseBindExecuted);
       if (bound.has_value()) {
         if (mouseBindExecuted
             && bound->action == KeybindAction::LayoutScrollDrag
@@ -1392,7 +1393,7 @@ namespace andromeda {
           clearPointerFocus();
           return;
         }
-        if (std::optional<Keybind> phase = m_server->releasePhase(*bound)) {
+        if (std::optional<Keybind> phase = m_server->keybinds().releasePhase(*bound)) {
           m_releaseBinds.insert_or_assign(button, std::move(*phase));
         }
         m_swallowedButtons.push_back(button);
@@ -1615,7 +1616,7 @@ namespace andromeda {
 
     // Scene hit testing lets covered chrome stay covered by windows and panels. Mod+left and Mod+right on the frame
     // grab the window as they do on its content.
-    const bool modHeld = (m_server->keyboardModifiers() & m_server->modKey()) != 0;
+    const bool modHeld = (m_server->keyboardModifiers() & m_server->keybinds().modKey()) != 0;
     const bool modGrab = modHeld && (button == BTN_LEFT || button == BTN_RIGHT);
     if (m_server->exclusiveKeyboardLayer() == nullptr
         && isPassthrough()
@@ -1827,7 +1828,7 @@ namespace andromeda {
     if (event->delta == 0 && event->delta_discrete == 0) {
       m_server->notifyIdleActivity();
       // The end of a scroll is no new input.
-      m_server->cancelModifierTap();
+      m_server->keybinds().cancelModifierTap();
     } else {
       m_server->notifyInputActivity();
       m_server->otherInputUsed();
@@ -1848,11 +1849,12 @@ namespace andromeda {
     }
 
     const bool shiftWheel = effective == WLR_MODIFIER_SHIFT && event->source != WL_POINTER_AXIS_SOURCE_FINGER;
-    const bool boundShiftWheel = shiftWheel && std::ranges::any_of(keybindSettings(), [&](const Keybind& bind) {
-                                   return bind.submap == m_server->activeSubmap()
-                                       && bind.wheel == eventDir
-                                       && effective == (bind.modifiers | (bind.useMod ? m_server->modKey() : 0));
-                                 });
+    const bool boundShiftWheel =
+        shiftWheel && std::ranges::any_of(keybindSettings(), [&](const Keybind& bind) {
+          return bind.submap == m_server->keybinds().activeSubmap()
+              && bind.wheel == eventDir
+              && effective == (bind.modifiers | (bind.useMod ? m_server->keybinds().modKey() : 0));
+        });
     // Shift maps vertical wheel travel onto the horizontal axis. Explicit bindings and panels keep their input.
     if (Overview* overview = m_server->overview();
         overview != nullptr && overview->active() && (effective == 0 || (shiftWheel && !boundShiftWheel))) {
@@ -1909,7 +1911,7 @@ namespace andromeda {
       if (bind.wheel != eventDir) {
         continue;
       }
-      const uint32_t expected = bind.modifiers | (bind.useMod ? m_server->modKey() : 0);
+      const uint32_t expected = bind.modifiers | (bind.useMod ? m_server->keybinds().modKey() : 0);
       if (effective == expected) {
         armed = true;
         break;
@@ -1940,7 +1942,7 @@ namespace andromeda {
       } else {
         direction = acc < 0 ? WheelDirection::Left : WheelDirection::Right;
       }
-      if (m_server->handleWheelBind(direction, modifiers)) {
+      if (m_server->keybinds().handleWheelBind(direction, modifiers)) {
         // A wheel action can move the strip without pointer motion. Recompute
         // the active target so release drops where the pointer now points.
         updateDropTarget();
@@ -3242,7 +3244,7 @@ namespace andromeda {
       return;
     }
 
-    const bool modHeld = (m_server->keyboardModifiers() & m_server->modKey()) != 0;
+    const bool modHeld = (m_server->keyboardModifiers() & m_server->keybinds().modKey()) != 0;
     if (modHeld && under != nullptr && under->mapped()) {
       const uint32_t edges = hoverResizeEdges(under);
       if (edges != 0) {

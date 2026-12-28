@@ -8,8 +8,6 @@
 #include "core/session_state.h"
 #include "input/keyboard_layout.h"
 #include "input/lid_state.h"
-#include "input/modifier_tap.h"
-#include "input/shortcuts_inhibit.h"
 #include "input/surface_layouts.h"
 #include "model/activity_port.h"
 #include "model/model_context.h"
@@ -23,7 +21,6 @@
 #include "output/screens.h"
 #include "policy/policy_context.h"
 #include "policy/server_requests.h"
-#include "protocols/action_trail.h"
 #include "protocols/latest_request.h"
 #include "scene/effect_registry.h"
 #include "scene/effect_slots.h"
@@ -180,9 +177,7 @@ namespace andromeda {
 
   enum class WheelDirection;
   struct Keybind;
-  // Input: the user's own key, wheel, tap or hot corner ran the action. Program: IPC or the compositor itself.
-  // SeatPress is the initial key press on a hardware keyboard, not repeats, gestures or virtual devices.
-  enum class KeybindSource : uint8_t { Input, Program, SeatPress };
+  class Keybinds;
 
   class AssistKeyboard;
   class AssistPointer;
@@ -273,7 +268,7 @@ namespace andromeda {
     [[nodiscard]] bool run();
     void stop();
     void requestSessionExit();
-    [[nodiscard]] bool exitingSession() const { return m_sessionExit != SessionExit::Idle; }
+    [[nodiscard]] bool exitingSession() const override { return m_sessionExit != SessionExit::Idle; }
 
     // What windows, screens, workspaces and layer surfaces stand on.
     [[nodiscard]] const ModelContext& model() const { return m_model; }
@@ -440,15 +435,6 @@ namespace andromeda {
     ConnectorHdrState& connectorHdrState() override { return m_connectorHdrState; }
     // A lock client was granted the lock and the desktop still shows: key presses belong to nobody.
     [[nodiscard]] bool lockPending() const;
-    [[nodiscard]] const std::string& activeSubmap() const {
-      static const std::string empty;
-      return m_activeSubmaps.empty() ? empty : m_activeSubmaps.back();
-    }
-    // Distinct from activeSubmap(): the stack can hold an entry whose name is
-    // empty, and the submap-reset action keys off depth, not the name.
-    [[nodiscard]] bool inSubmap() const { return !m_activeSubmaps.empty(); }
-    void pushSubmap(const std::string& name);
-    void popSubmap();
     [[nodiscard]] wlr_pointer_constraints_v1* pointerConstraints() const { return m_pointerConstraints; }
     [[nodiscard]] wlr_relative_pointer_manager_v1* relativePointerManager() const { return m_relativePointerManager; }
     [[nodiscard]] wlr_pointer_gestures_v1* pointerGestures() const { return m_pointerGestures; }
@@ -456,14 +442,15 @@ namespace andromeda {
     [[nodiscard]] wlr_tablet_manager_v2* tabletManager() const { return m_tabletManager; }
     [[nodiscard]] Gestures* gestures() const { return m_gestures.get(); }
     [[nodiscard]] bool nested() const { return m_nested; }
-    [[nodiscard]] uint32_t modKey() const;
+    [[nodiscard]] Keybinds& keybinds() const { return *m_keybinds; }
     [[nodiscard]] GlobalShortcutService* globalShortcuts() const { return m_globalShortcutService.get(); }
     // False while another session owns the seat (VT switch).
     [[nodiscard]] bool sessionActive() const;
     // The confirmation panel closed; `globalShortcuts` when it showed a global shortcuts approval.
     void confirmationHidden(bool globalShortcuts) override;
     nlohmann::json runAction(std::string_view action) override;
-    [[nodiscard]] std::string_view modKeyName() const;
+    bool runActionHandler(const Keybind& bind, std::string* error) override;
+    void submapChanged() override;
 
     // Read-only iteration over the registries. These replace the friend list: callers can walk the registry without
     // reaching into Server's internals or being able to add to and remove from it.
@@ -476,15 +463,6 @@ namespace andromeda {
     // Registers a view created for a new toplevel of either shell role.
     View& adoptView(std::unique_ptr<View> view) override;
 
-    // Runs a parsed action. Shared by the keybind path and the IPC `msg` command.
-    bool executeKeybindAction(
-        const Keybind& bind, KeybindSource source, std::string* error = nullptr, bool* cooldownBlocked = nullptr
-    );
-    // The source of the action running now; Program outside executeKeybindAction.
-    [[nodiscard]] KeybindSource keybindSource() const { return m_keybindSource; }
-    bool cooldownAllows(const Keybind& bind);
-    // Re-evaluates alone rules on every workspace whose arrange is still pending.
-    void refreshPendingAloneRules();
     // Record that something server-wide became stale. The work happens once, in a fixed order, at the top of the next
     // frame (see Output::flushDirty). Schedules a frame on every output, so recording is always enough.
     void markDirty(Dirty what);
@@ -565,7 +543,6 @@ namespace andromeda {
     [[nodiscard]] const XkbNames& systemKeymap() const { return m_systemKeymap; }
     void notifyKeyboardLayoutIpc();
     void notifyOverviewChanged();
-    void notifySubmapChanged();
     // Coalesced windows-event notification: at most one idle callback per frame
     // regardless of how many window-list-relevant changes happened. A change that crash restore ignores (a title) passes
     // false, so it does not rewrite session.json.
@@ -589,41 +566,16 @@ namespace andromeda {
     void restoreActivatedViewKeyboardFocus();
     View* viewAt(double lx, double ly, wlr_surface** surface, double* sx, double* sy, LayerSurface** layer = nullptr);
     [[nodiscard]] std::optional<SsdFrameHit> ssdFrameAt(double lx, double ly) const;
-    std::optional<Keybind> handleKeybind(
-        uint32_t keysym, uint32_t rawKeysym, uint32_t modifiers, const Keyboard& keyboard
-    );
-    // The bind this press would fire, without running it. Null when nothing
-    // matches (locked sessions match nothing, matching handleKeybind).
-    [[nodiscard]] const Keybind* matchKeybind(uint32_t keysym, uint32_t rawKeysym, uint32_t modifiers) const;
     // Combined state across independent keyboard devices. Media and brightness
     // keys commonly come from a device separate from held modifiers. An input
     // method's mirrored keyboard is not independent and is excluded.
-    [[nodiscard]] uint32_t keyboardModifiers(bool includeCaptured = false) const;
-    [[nodiscard]] bool keyboardShortcutsInhibited() const;
-    bool toggleKeyboardShortcutsInhibit();
+    [[nodiscard]] uint32_t keyboardModifiers(bool includeCaptured = false) const override;
     // Reconcile existing client inhibitors after a window's rule or the user's override changes.
     void refreshKeyboardShortcutsInhibitors() override;
-    bool handleWheelBind(WheelDirection direction, uint32_t modifiers);
-    // Null when no bind matched or its action declined. A throttled bind still
-    // returns its chord so the caller can consume the press.
-    std::optional<Keybind> handleMouseBind(uint32_t button, uint32_t modifiers, bool* actionExecuted = nullptr);
     // Forks a program the session runs for itself into its own scope under app.slice, where app launches get theirs;
     // it runs without one when the scope cannot be made. As forkChild: the pid, or -1 and errno.
     [[nodiscard]] pid_t
     forkInOwnScope(std::string_view name, const char* description, const std::function<void()>& child);
-    // The virtual terminal this key asks for; 0 for any other key.
-    [[nodiscard]] static unsigned vtSwitchTarget(uint32_t keysym, uint32_t modifiers);
-    bool handleVtSwitch(uint32_t keysym, uint32_t modifiers);
-    // The modifier-only bind that a lone tap of this key would run now.
-    [[nodiscard]] const Keybind* modifierTapBind(std::span<const uint32_t> keysyms, uint32_t modifiers) const;
-    void armModifierTap(const void* source, uint32_t keycode, std::span<const uint32_t> keysyms, uint32_t modifiers);
-    [[nodiscard]] std::optional<Keybind> releaseModifierTap(const void* source, uint32_t keycode);
-    // The release action of a press bind, ready to run when its key or button comes up.
-    [[nodiscard]] std::optional<Keybind> releasePhase(const Keybind& press) const;
-    void runReleasePhase(const Keybind& release);
-    // Whether `action` confirms the visible confirmation dialog.
-    [[nodiscard]] bool confirmsVisibleDialog(KeybindAction action) const;
-    void cancelModifierTap() { m_modifierTap.cancel(); }
     // A scroll, touch, pen tip or touchpad gesture: a held modifier key was used, not tapped.
     void otherInputUsed();
     void arrangeLayers(wlr_output* output);
@@ -804,9 +756,6 @@ namespace andromeda {
     static void onVirtualPointerDestroy(wl_listener* listener, void* data);
     static void onNewIdleInhibitor(wl_listener* listener, void* data);
     static void onIdleInhibitorDestroy(wl_listener* listener, void* data);
-    static void onNewShortcutsInhibitor(wl_listener* listener, void* data);
-    [[nodiscard]] bool clientShortcutsInhibitAllowed(wlr_surface* surface) const;
-    static void onShortcutsInhibitorDestroy(wl_listener* listener, void* data);
     static void onNewImageCopySession(wl_listener* listener, void* data);
     static void onImageCopySessionDestroy(wl_listener* listener, void* data);
     void refreshCaptureRuleEffects(const wlr_ext_image_capture_source_v1* source);
@@ -1004,13 +953,6 @@ namespace andromeda {
       wlr_idle_inhibitor_v1* inhibitor = nullptr;
       wl_listener destroy{};
     };
-    struct ShortcutsInhibitorWatch {
-      Server* server = nullptr;
-      wlr_keyboard_shortcuts_inhibitor_v1* inhibitor = nullptr;
-      // Preserve the user's manual deactivation while a rule temporarily prevents client inhibition.
-      bool requestedActive = true;
-      wl_listener destroy{};
-    };
     struct ImageCopySessionWatch {
       Server* server = nullptr;
       // Owned by wlroots; freed at the end of session_destroy, after the destroy
@@ -1080,7 +1022,9 @@ namespace andromeda {
     // Emptied at its teardown slot below; its storage lives on, as later steps (client destruction, wl_display_destroy)
     // still read it.
     Screens m_screens{m_ports};
+    const bool m_nested;
     std::unique_ptr<FocusManager> m_focus;
+    std::unique_ptr<Keybinds> m_keybinds;
     wl_protocol_logger* m_protocolLogger = nullptr;
     wlr_backend* m_backend = nullptr;
     wl_listener m_sessionActive{};
@@ -1141,20 +1085,7 @@ namespace andromeda {
     std::string m_lockFocusOutput;
     // The layout the lock left for one that types Latin letters; unlocking goes back to it. Empty when it stayed.
     std::string m_layoutBeforeLock;
-    struct BindCooldown {
-      std::string submap;
-      uint32_t modifiers = 0;
-      bool useMod = false;
-      bool modifierOnly = false;
-      uint32_t keysym = 0;
-      WheelDirection wheel{};
-      uint32_t mouseButton = 0;
-      std::chrono::steady_clock::time_point lastTriggered;
-    };
-    std::vector<BindCooldown> m_bindCooldowns;
-    trail::Repeats m_actionRepeats;
     std::unique_ptr<GlobalShortcutService> m_globalShortcutService;
-    std::vector<std::string> m_activeSubmaps;
 
     std::unique_ptr<GreeterChild> m_greeterChild; // greeter mode only
     ScreenCastCommand m_screenCastCommand;
@@ -1177,7 +1108,6 @@ namespace andromeda {
 #endif
     std::unique_ptr<FpsOverlay> m_fpsOverlay;
 
-    bool m_nested = false;
     // Last keymap compileKeymap built and the names it came from.
     XkbNames m_compiledKeymapNames;
     xkb_keymap* m_compiledKeymap = nullptr;
@@ -1381,7 +1311,6 @@ namespace andromeda {
     wl_listener m_newVirtualKeyboard{};
     wl_listener m_newVirtualPointer{};
     wl_listener m_newIdleInhibitor{};
-    wl_listener m_newShortcutsInhibitor{};
     wl_listener m_newImageCopySession{};
     // Live ext-image-copy-capture sessions, the cursor-metadata pacing gate reads them per output, then
     // per client, to find the cursor session attached to that output's source.
@@ -1402,7 +1331,6 @@ namespace andromeda {
     wl_listener m_dataControlFocusChange{};
 
     std::unique_ptr<KeyboardLeds> m_keyboardLeds;
-    std::vector<std::unique_ptr<ShortcutsInhibitorWatch>> m_shortcutsInhibitors;
     SurfaceLayoutMemory m_surfaceLayouts;
     XkbNames m_systemKeymap;
     // localed D-Bus reads; created at the first input config reload.
@@ -1412,7 +1340,6 @@ namespace andromeda {
     std::unique_ptr<SystemKeymapQuery> m_keymapQuery;
     Keyboard* m_keyboardLayoutSource = nullptr;
     Keyboard* m_keyboardInputSource = nullptr;
-    ModifierTapState m_modifierTap;
     LidStateCoordinator m_lidState;
     std::vector<std::unique_ptr<VirtualPointerDevice>> m_virtualPointers;
     // Output-management choices are session state. Preserve them across
@@ -1436,7 +1363,6 @@ namespace andromeda {
     std::unique_ptr<HoverClicker> m_hoverClicker;     // destroyed by clearKeyboards()
     std::unique_ptr<LargeTextReader> m_largeText;     // destroyed by clearKeyboards()
     std::unique_ptr<ScreenReader> m_screenReader;     // destroyed by clearKeyboards()
-    ManualShortcutsInhibit m_manualShortcutsInhibit;
     Windows m_windows;
     PopupReturns m_popupReturns;
 
@@ -1505,7 +1431,6 @@ namespace andromeda {
     std::unique_ptr<ToplevelThumbnailManager> m_toplevelThumbnails;
     TeardownStep m_stepClients{this, &Server::destroyClients};
     std::unique_ptr<DesktopShell> m_desktopShell;
-    KeybindSource m_keybindSource = KeybindSource::Program;
     std::unique_ptr<DesktopOutputManager> m_desktopOutputManager;
     std::unique_ptr<DesktopSettingsManager> m_desktopSettingsManager;
     TeardownStep m_stepEventSources{this, &Server::removeEventSources};

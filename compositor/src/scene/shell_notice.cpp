@@ -1,13 +1,19 @@
 #include "scene/shell_notice.h"
 
 #include "config/keybind_parse.h"
+#include "core/color.h"
 #include "core/log.h"
+#include "core/render_device.h"
+#include "core/session_state.h"
+#include "input/keybinds.h"
+#include "model/model_events.h"
+#include "output/screens.h"
+#include "policy/policy_context.h"
+#include "policy/server_requests.h"
 #include "scene/appearance_settings.h"
 #include "scene/border_rect.h"
-#include "core/color.h"
 #include "scene/quit_confirm.h"
 #include "scene/text_buffer.h"
-#include "server/server.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -76,8 +82,9 @@ namespace andromeda {
 
   } // namespace
 
-  ShellNotice::ShellNotice(Server& server, wlr_scene_tree* parent) : m_server(server), m_parent(parent) {
-    wl_event_loop* loop = wl_display_get_event_loop(server.display());
+  ShellNotice::ShellNotice(const PolicyContext& context, wlr_scene_tree* parent)
+      : m_context(context), m_parent(parent) {
+    wl_event_loop* loop = wl_display_get_event_loop(context.model.device.display());
     m_missingTimer = wl_event_loop_add_timer(loop, onMissing, this);
     m_settledTimer = wl_event_loop_add_timer(loop, onSettled, this);
   }
@@ -89,7 +96,7 @@ namespace andromeda {
   }
 
   void ShellNotice::shellMissing() {
-    if (m_server.stopping() || m_server.exitingSession()) {
+    if (m_context.model.session.stopping() || m_context.requests.exitingSession()) {
       return;
     }
     m_bound = false;
@@ -117,7 +124,7 @@ namespace andromeda {
   int ShellNotice::onMissing(void* data) {
     auto* self = static_cast<ShellNotice*>(data);
     self->m_due = true;
-    if (!self->m_bound && !self->m_server.exitingSession()) {
+    if (!self->m_bound && !self->m_context.requests.exitingSession()) {
       self->show();
     }
     return 0;
@@ -133,15 +140,15 @@ namespace andromeda {
   }
 
   bool ShellNotice::runWithoutShell(std::string_view command) {
-    if (!visible() || m_bound || m_server.sessionLocked()) {
+    if (!visible() || m_bound || m_context.model.session.locked()) {
       return false;
     }
     switch (shellCommandRole(command)) {
     case Role::Terminal:
-      m_server.spawn(kTerminal, nullptr, true);
+      m_context.model.ports.events->spawn(kTerminal, nullptr, true);
       return true;
     case Role::LogOut:
-      if (QuitConfirm* confirm = m_server.quitConfirm(); confirm != nullptr && !confirm->visible()) {
+      if (QuitConfirm* confirm = m_context.parts.quitConfirm.get(); confirm != nullptr && !confirm->visible()) {
         confirm->show(QuitConfirm::Kind::SessionQuit);
       }
       return true;
@@ -168,12 +175,12 @@ namespace andromeda {
   void ShellNotice::render() {
     destroyTree();
 
-    wlr_output* output = m_server.preferredOutput();
+    wlr_output* output = m_context.model.screens.preferred();
     double scale = 1.0;
     wlr_box outputBox{};
     if (output != nullptr) {
       scale = rasterScale(output);
-      wlr_output_layout_get_box(m_server.outputLayout(), output, &outputBox);
+      wlr_output_layout_get_box(m_context.model.screens.layout(), output, &outputBox);
     }
     const int maxTextWidth = outputBox.width > 0 ? std::clamp(outputBox.width - 80, 200, kMaxWidth) : kMaxWidth;
 
@@ -184,7 +191,7 @@ namespace andromeda {
         rgbaHex(colors.textPrimary)
     );
     std::string keys;
-    const std::string_view modName = m_server.modKeyName();
+    const std::string_view modName = m_context.keybinds.modKeyName();
     if (const std::string terminal = shortcutFor(Role::Terminal, modName); !terminal.empty()) {
       keys = std::format("{} opens a terminal", terminal);
     }

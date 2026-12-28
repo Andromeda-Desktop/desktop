@@ -4,6 +4,7 @@
 #include "input/event_time.h"
 #include "input/hover_clicker.h"
 #include "input/input_capture.h"
+#include "input/keybinds.h"
 #include "input/keyboard.h"
 #include "input/seat.h"
 #include "server/desktop_settings_manager.h"
@@ -171,7 +172,7 @@ namespace andromeda {
     const uint32_t locked = m_assist.locked();
     if (((latched | locked) & ~(m_latched | m_locked)) != 0) {
       // The press that latched is no tap: releasing it later must not run a modifier-only bind.
-      m_server.cancelModifierTap();
+      m_server.keybinds().cancelModifierTap();
     }
     if (latched != m_latched || locked != m_locked) {
       m_latched = latched;
@@ -218,12 +219,14 @@ namespace andromeda {
       toggle(action);
       break;
     case KeyAssistAction::Kind::SwitchVt:
-      m_server.handleVtSwitch(XKB_KEY_XF86Switch_VT_1 + action.code - 1, 0);
+      m_server.keybinds().handleVtSwitch(XKB_KEY_XF86Switch_VT_1 + action.code - 1, 0);
       break;
     case KeyAssistAction::Kind::Tap:
       // Armed as a press by hand arms it; the release that follows completes the tap.
       if (Keyboard* keyboard = keyboardFor(m_keyboard.get()); keyboard != nullptr) {
-        m_server.armModifierTap(keyboard, action.code, keysyms(action.code), m_server.keyboardModifiers(true));
+        m_server.keybinds().armModifierTap(
+            keyboard, action.code, keysyms(action.code), m_server.keyboardModifiers(true)
+        );
       }
       break;
     }
@@ -274,7 +277,7 @@ namespace andromeda {
   }
 
   bool AssistKeyboard::shortcutsBlocked() const {
-    if (m_server.keyboardShortcutsInhibited()) {
+    if (m_server.keybinds().keyboardShortcutsInhibited()) {
       return true;
     }
     wlr_surface* focused = m_server.seat()->wlr()->keyboard_state.focused_surface;
@@ -297,7 +300,7 @@ namespace andromeda {
         || (capture != nullptr && capture->active() && (capture->capabilities() & 1U) != 0)) {
       return false;
     }
-    return m_server.modifierTapBind(keysyms(code), m_server.keyboardModifiers(true)) != nullptr;
+    return m_server.keybinds().modifierTapBind(keysyms(code), m_server.keyboardModifiers(true)) != nullptr;
   }
 
   void AssistKeyboard::toggle(const KeyAssistAction& action) {

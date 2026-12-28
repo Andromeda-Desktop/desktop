@@ -4,7 +4,7 @@
 #include "config/store.h"
 #include "core/json_text.h"
 #include "core/log.h"
-#include "util/main_loop_worker.h"
+#include "core/screen_activity_recorder.h"
 #include "desktop-unstable-v1-protocol.h"
 #include "input/assist_keyboard.h"
 #include "input/assist_pointer.h"
@@ -14,6 +14,7 @@
 #include "input/gestures.h"
 #include "input/hover_clicker.h"
 #include "input/input_capture.h"
+#include "input/keybinds.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
 #include "input/large_text_reader.h"
@@ -26,14 +27,16 @@
 #include "layout/scrolling.h"
 #include "lock/session_lock.h"
 #include "output/display_store.h"
-#include "output/stall_probe.h"
 #include "output/identity.h"
-#include "output/mirror.h"
 #include "output/lid_hold.h"
+#include "output/mirror.h"
 #include "output/output.h"
 #include "output/output_configurator.h"
+#include "output/stall_probe.h"
 #include "overview/overview.h"
+#include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
+#include "provider/provider.h"
 #include "qos/controller.h"
 #include "qos/holds.h"
 #include "scene/effect_registry.h"
@@ -45,20 +48,16 @@
 #include "server/desktop_output_manager.h"
 #include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
-#include "server/ipc.h"
-#include "provider/provider.h"
-#include "server/ipc_commands.h"
-
-#include <nlohmann/json.hpp>
-#include "server/global_shortcut_service.h"
-#include "server/server.h"
 #include "server/event_pacer.h"
-#include "util/driver_threads.h"
-#include "protocols/async_file_writer.h"
-#include "core/screen_activity_recorder.h"
+#include "server/global_shortcut_service.h"
+#include "server/ipc.h"
+#include "server/ipc_commands.h"
+#include "server/server.h"
 #include "server/server_events_internal.h"
 #include "server/toplevel_thumbnail.h"
 #include "server/xdg_session.h"
+#include "util/driver_threads.h"
+#include "util/main_loop_worker.h"
 #include "view/popup.h"
 #include "view/view.h"
 #include "wlr.h"
@@ -71,6 +70,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <nlohmann/json.hpp>
 #include <optional>
 #include <span>
 #include <string>
@@ -426,7 +426,7 @@ namespace andromeda {
   }
 
   void Server::handleConfigReload(const ConfigReloadResult& result) {
-    cancelModifierTap();
+    m_keybinds->cancelModifierTap();
     if (result.success) {
       StallProbe::setDeveloper(config().general.developerDiagnostics);
     }
@@ -446,7 +446,7 @@ namespace andromeda {
         kLog.warn("DRM configuration changed; restart Andromeda to apply it");
       }
       if (result.change.keybinds) {
-        m_bindCooldowns.clear();
+        m_keybinds->configChanged();
       }
       if ((result.change.globalShortcuts || result.change.general || result.change.keybinds)
           && m_globalShortcutService != nullptr) {
@@ -978,30 +978,6 @@ namespace andromeda {
     }
   }
 
-  void Server::onNewShortcutsInhibitor(wl_listener* listener, void* data) {
-    Server* self;
-    self = wl_container_of(listener, self, m_newShortcutsInhibitor);
-    auto* inhibitor = static_cast<wlr_keyboard_shortcuts_inhibitor_v1*>(data);
-    auto watch = std::make_unique<ShortcutsInhibitorWatch>();
-    watch->server = self;
-    watch->inhibitor = inhibitor;
-    watch->destroy.notify = onShortcutsInhibitorDestroy;
-    wl_signal_add(&inhibitor->events.destroy, &watch->destroy);
-    self->m_shortcutsInhibitors.push_back(std::move(watch));
-    self->refreshKeyboardShortcutsInhibitors();
-    kLog.debug("keyboard shortcuts inhibitor {}", inhibitor->active ? "activated" : "blocked by window rule");
-  }
-
-  void Server::onShortcutsInhibitorDestroy(wl_listener* listener, void* /*data*/) {
-    ShortcutsInhibitorWatch* watch;
-    watch = wl_container_of(listener, watch, destroy);
-    Server* server = watch->server;
-    wl_list_remove(&watch->destroy.link);
-    std::erase_if(server->m_shortcutsInhibitors, [watch](const std::unique_ptr<ShortcutsInhibitorWatch>& candidate) {
-      return candidate.get() == watch;
-    });
-    kLog.debug("keyboard shortcuts inhibitor removed");
-  }
   void Server::onPointerDestroy(wl_listener* listener, void* /*data*/) {
     PointerDevice* watch;
     watch = wl_container_of(listener, watch, destroy);
@@ -1189,7 +1165,7 @@ namespace andromeda {
     }
   }
 
-  void Server::notifySubmapChanged() {
+  void Server::submapChanged() {
     if (m_ipc != nullptr) {
       m_ipc->notifySubmapChanged();
     }

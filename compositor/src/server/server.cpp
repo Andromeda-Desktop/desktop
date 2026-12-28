@@ -25,6 +25,7 @@
 #include "input/gestures.h"
 #include "input/hover_clicker.h"
 #include "input/input_capture.h"
+#include "input/keybinds.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
 #include "input/keyboard_lift.h"
@@ -66,6 +67,7 @@
 #include "scene/ssd_frame.h"
 #include "scene/text_buffer.h"
 #include "scene/update_batch.h"
+#include "server/actions.h"
 #include "server/agent_session.h"
 #include "server/allocator.h"
 #include "server/app_menu.h"
@@ -811,6 +813,10 @@ namespace andromeda {
 
   nlohmann::json Server::runAction(std::string_view action) { return IpcCommands::msg(*this, action); }
 
+  bool Server::runActionHandler(const Keybind& bind, std::string* error) {
+    return actionHandlerFor(bind.action)(*this, bind, error);
+  }
+
   bool Server::sessionActive() const { return m_device.session() == nullptr || m_device.session()->active; }
 
   void Server::confirmationHidden(bool globalShortcuts) {
@@ -894,7 +900,7 @@ namespace andromeda {
     }
     const uint32_t capabilities = active ? m_inputCapture->capabilities() : m_inputCaptureCapabilities;
     m_inputCaptureCapabilities = active ? capabilities : 0;
-    cancelModifierTap();
+    m_keybinds->cancelModifierTap();
     if (m_hoverClicker != nullptr) {
       m_hoverClicker->hold(HoverHold::Capture, active && (capabilities & 2U) != 0);
     }
@@ -927,7 +933,7 @@ namespace andromeda {
   }
 
   void Server::otherInputUsed() {
-    cancelModifierTap();
+    m_keybinds->cancelModifierTap();
     if (m_assistKeyboard != nullptr) {
       m_assistKeyboard->interrupt();
     }
@@ -1078,7 +1084,8 @@ namespace andromeda {
   }
 
   Server::Server()
-      : m_focus(std::make_unique<FocusManager>(m_policy)), m_animationLoop(std::make_unique<AnimationLoop>()),
+      : m_nested(nestedSession()), m_focus(std::make_unique<FocusManager>(m_policy)),
+        m_keybinds(std::make_unique<Keybinds>(m_policy, m_nested)), m_animationLoop(std::make_unique<AnimationLoop>()),
         m_model{
             .device = m_device,
             .layers = m_layers,
@@ -1103,11 +1110,13 @@ namespace andromeda {
                     .globalShortcuts = m_globalShortcutService,
                     .inputCapture = m_inputCapture,
                     .overview = m_overview,
+                    .quitConfirm = m_quitConfirm,
                     .seat = m_seat,
                     .sessionLock = m_sessionLock,
                     .xwayland = m_xwayland,
                 },
             .focus = *m_focus,
+            .keybinds = *m_keybinds,
             .requests = *this,
         } {
     m_ports.activity = this;
@@ -1115,7 +1124,6 @@ namespace andromeda {
     m_ports.events = this;
     m_ports.outputPolicy = this;
     m_ports.overlay = this;
-    m_nested = nestedSession();
 
     m_device.setDisplay(wl_display_create());
     if (m_device.display() == nullptr) {
@@ -1503,8 +1511,7 @@ namespace andromeda {
     if (m_shortcutsInhibitManager == nullptr) {
       throw std::runtime_error("failed to create keyboard-shortcuts-inhibit manager");
     }
-    m_newShortcutsInhibitor.notify = onNewShortcutsInhibitor;
-    wl_signal_add(&m_shortcutsInhibitManager->events.new_inhibitor, &m_newShortcutsInhibitor);
+    m_keybinds->attachInhibitManager(m_shortcutsInhibitManager);
 
     m_screencopyManager = wlr_screencopy_manager_v1_create(m_device.display());
     m_protocols.exportDmabuf = wlr_export_dmabuf_manager_v1_create(m_device.display());
@@ -1747,7 +1754,7 @@ namespace andromeda {
     wl_list_remove(&m_newVirtualKeyboard.link);
     wl_list_remove(&m_newVirtualPointer.link);
     wl_list_remove(&m_newIdleInhibitor.link);
-    wl_list_remove(&m_newShortcutsInhibitor.link);
+    m_keybinds->detachInhibitManager();
     wl_list_remove(&m_newImageCopySession.link);
     // The manager listener is gone, so no new track can appear. Unlink each
     // session's destroy listener before freeing its track: otherwise a session
@@ -1807,7 +1814,7 @@ namespace andromeda {
 #endif
   }
 
-  void Server::clearManualShortcutsInhibit() { m_manualShortcutsInhibit.clear(); }
+  void Server::clearManualShortcutsInhibit() { m_keybinds->clearManualShortcutsInhibit(); }
 
   void Server::clearRegistry() { registry().clear(); }
 
@@ -2692,7 +2699,7 @@ namespace andromeda {
       watchFiles();
     });
     m_configBanner = std::make_unique<ConfigBanner>(m_device, m_screens, m_layers.banner());
-    m_shellNotice = std::make_unique<ShellNotice>(*this, m_layers.banner());
+    m_shellNotice = std::make_unique<ShellNotice>(m_policy, m_layers.banner());
     if (m_lockFileManaged && !greeterMode()) {
       m_shellNotice->shellMissing();
     }
@@ -3036,25 +3043,6 @@ namespace andromeda {
       stop();
     }
     close(resultPipe[1]);
-  }
-
-  uint32_t Server::modKey() const { return modMask(config().general.modKey); }
-
-  std::string_view Server::modKeyName() const {
-    if (!config().general.modKey) {
-      return m_nested ? "Alt" : "Super";
-    }
-    switch (*config().general.modKey) {
-    case ModifierKey::Super:
-      return "Super";
-    case ModifierKey::Alt:
-      return "Alt";
-    case ModifierKey::Control:
-      return "Ctrl";
-    case ModifierKey::Shift:
-      return "Shift";
-    }
-    return "Super";
   }
 
   HintRect& Server::insertHint() {

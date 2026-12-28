@@ -2,6 +2,7 @@
 
 #include "input/cursor.h"
 #include "input/input_settings.h"
+#include "input/keybinds.h"
 #include "input/magnifier.h"
 #include "input/seat.h"
 #include "layout/layout.h"
@@ -25,11 +26,11 @@
 #include "workspace/workspace_settings.h"
 
 #include <algorithm>
-#include <cctype>
-#include <functional>
 #include <array>
+#include <cctype>
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -590,7 +591,7 @@ namespace andromeda {
       if (arg != nullptr && server.shellNotice() != nullptr && server.shellNotice()->runWithoutShell(arg->command)) {
         return true;
       }
-      if (arg == nullptr || shell == nullptr || !shell->sendAction(arg->command, server.keybindSource())) {
+      if (arg == nullptr || shell == nullptr || !shell->sendAction(arg->command, server.keybinds().keybindSource())) {
         if (error != nullptr) {
           *error = "no desktop shell is bound";
         }
@@ -751,7 +752,7 @@ namespace andromeda {
         return true;
       }
       DesktopShell* shell = server.desktopShell();
-      if (shell == nullptr || !shell->sendAction("panel-toggle launcher", server.keybindSource())) {
+      if (shell == nullptr || !shell->sendAction("panel-toggle launcher", server.keybinds().keybindSource())) {
         return reject(error, "no desktop shell is bound");
       }
       return true;
@@ -766,7 +767,7 @@ namespace andromeda {
     }
 
     bool actionShortcutsInhibitToggle(Server& server, const Keybind& /*bind*/, std::string* error) {
-      if (server.toggleKeyboardShortcutsInhibit()) {
+      if (server.keybinds().toggleKeyboardShortcutsInhibit()) {
         return true;
       }
       return reject(error, "keyboard shortcuts inhibition requires an unlocked focused surface");
@@ -778,12 +779,12 @@ namespace andromeda {
         return false;
       }
       if (isSubmapReset(*arg)) {
-        if (!server.inSubmap()) {
+        if (!server.keybinds().inSubmap()) {
           return false;
         }
-        server.popSubmap();
+        server.keybinds().popSubmap();
       } else {
-        server.pushSubmap(arg->name);
+        server.keybinds().pushSubmap(arg->name);
       }
       return true;
     }

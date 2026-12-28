@@ -1,5 +1,6 @@
-#include "overview/overview_internal.h"
 #include "i18n/strings.h"
+#include "input/keybinds.h"
+#include "overview/overview_internal.h"
 
 namespace andromeda {
 
@@ -1690,7 +1691,7 @@ namespace andromeda {
     auto dispatch = [this](KeybindAction action) {
       Keybind bind;
       bind.action = action;
-      return m_server->executeKeybindAction(bind, KeybindSource::Input);
+      return m_server->keybinds().executeKeybindAction(bind, KeybindSource::Input);
     };
     // Local windows first, exactly like the composite focus actions. Only an arrow
     // pointing along the output's workspace axis falls through to a workspace step.
