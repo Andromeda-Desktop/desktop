@@ -1297,7 +1297,7 @@ void Dock::createInstance(const WaylandOutput& output) {
     }
     if (needsLayout && inst->sceneRoot != nullptr) {
       // Its controls get their names for assistive technology, and the keyboard focus hears of new ones.
-      shell_focus::markPressables(*inst->sceneRoot);
+      shell_focus::markPressables(*inst->sceneRoot, {});
       if (m_rowsChangedCallback) {
         m_rowsChangedCallback();
       }

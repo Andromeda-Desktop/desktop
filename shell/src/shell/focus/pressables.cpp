@@ -80,7 +80,7 @@ namespace shell_focus {
     }
   }
 
-  void markPressables(Node& node) {
+  void markPressables(Node& node, const std::string& fallback) {
     std::vector<InputArea*> areas;
     collect(node, areas);
     for (InputArea* area : areas) {
@@ -92,7 +92,11 @@ namespace shell_focus {
         area->setAccessible({
             .role = AccessibleRole::Button,
             .actionName = "press",
-            .nameSource = [area] { return pressableName(*area); },
+            .nameSource =
+                [area, fallback] {
+                  std::string name = pressableName(*area);
+                  return name.empty() ? fallback : name;
+                },
         });
       }
     }

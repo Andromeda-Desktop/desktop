@@ -18,6 +18,7 @@
 #include "dock/dock_geometry.h"
 #include "shell/dock/dock_instance.h"
 #include "shell/dock/dock_model.h"
+#include "render/scene/accessible.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "system/icon_resolver.h"
 #include "app_catalog/internal_app_metadata.h"
@@ -323,13 +324,17 @@ namespace {
     );
   }
 
+  [[nodiscard]] std::string dockItemName(const shell::dock::DockItemModel& model) {
+    const auto& entry = model.entry;
+    return !entry.name.empty() ? entry.name : !entry.genericName.empty() ? entry.genericName : entry.id;
+  }
+
   [[nodiscard]] std::string dockItemTooltipText(const shell::dock::DockItemModel& model) {
     // A running app shows its window previews on hover; their header names it, and a label would cover them.
     if (model.running) {
       return {};
     }
-    const auto& entry = model.entry;
-    std::string text = !entry.name.empty() ? entry.name : !entry.genericName.empty() ? entry.genericName : entry.id;
+    std::string text = dockItemName(model);
     if (model.minimizedCount != 0) {
       text += '\n';
       text += model.instanceCount == 1 ? i18n::tr("common.minimized")
@@ -863,6 +868,7 @@ namespace shell::dock {
 
       item.tooltipText = dockItemTooltipText(model);
       configureDockTooltip(*areaNode, cfg, item.tooltipText);
+      areaNode->setAccessible({.role = AccessibleRole::Button, .name = dockItemName(model), .actionName = "press"});
       areaNode->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}));
       const bool itemPinned = itemIndex < pinnedCount;
       // Retry a coalesced Shelf refresh after the normal InputArea click, or after capture was cancelled.

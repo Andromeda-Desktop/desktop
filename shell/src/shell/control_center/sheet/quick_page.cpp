@@ -26,6 +26,7 @@
 #include "system/brightness_service.h"
 #include "system/rfkill_helper.h"
 #include "notification/notification_manager.h"
+#include "render/scene/accessible.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"
@@ -904,6 +905,7 @@ std::unique_ptr<Flex> QuickPage::create() {
   m_brightnessValue = brightnessValue.get();
   auto brightness = makeMixerRow(m_brightnessSlider, std::move(brightnessIcon), std::move(brightnessValue));
   m_brightnessRow = brightness.get();
+  m_brightnessSlider->accessibleState().name = i18n::tr("control-center.detail.display.brightness");
   m_brightnessSlider->setOnValueChanged([this](double value) {
     if (m_syncingSliders) {
       return;
@@ -940,6 +942,7 @@ std::unique_ptr<Flex> QuickPage::create() {
   m_volumeChip = chip.get();
   auto volume = makeMixerRow(m_volumeSlider, std::move(volumeIcon), std::move(chip));
   m_volumeRow = volume.get();
+  m_volumeSlider->accessibleState().name = i18n::tr("settings.widgets.types.volume");
   m_volumeSlider->setOnValueChanged([this](double value) {
     if (m_syncingSliders) {
       return;

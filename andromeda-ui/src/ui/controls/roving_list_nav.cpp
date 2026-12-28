@@ -2,6 +2,7 @@
 
 #include "core/input/key_symbols.h"
 #include "core/input/keybind_matcher.h"
+#include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
 #include "ui/controls/button.h"
 
@@ -249,6 +250,7 @@ void RovingListNavController::activateKeyboardIndex() {
 
 RovingListNavHost::RovingListNavHost(RovingListNavController::Options options) {
   const bool keepItemsInTabOrder = options.keepItemsInTabOrder;
+  setAccessible({.role = AccessibleRole::List});
   setDirection(FlexDirection::Vertical);
   setAlign(FlexAlign::Stretch);
 
