@@ -2,7 +2,11 @@
 
 #include "protocols/async_file_writer.h"
 
+#include <cstdint>
 #include <filesystem>
+#include <functional>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -27,4 +31,38 @@ enum class AtomicWrite : bool { Fast, Durable };
 void writeTextFileAtomicAsync(
     std::filesystem::path path, std::string content, std::optional<std::filesystem::perms> mode = std::nullopt,
     andromeda::WriteDone done = {}
+);
+
+// A file that other programs edit too: what this process last saw in it, shared with the background writer.
+class GuardedFile {
+public:
+  // Refused: the file held something else, so it was left as it is.
+  enum class Write : std::uint8_t { Written, Failed, Refused };
+  struct State {
+    std::optional<std::string> text; // nullopt while there is no file
+    bool refused = false;            // a write was refused and no write landed or read took the file over since
+  };
+
+  // The main thread read `text` from the file with no write of it queued. Returns what stood until now.
+  State seen(std::optional<std::string> text);
+  [[nodiscard]] std::optional<std::string> held() const;
+  [[nodiscard]] bool refused() const;
+
+private:
+  friend void writeTextFileUnlessChangedAsync(
+      std::shared_ptr<GuardedFile> file, std::filesystem::path path, std::string content,
+      std::function<void(Write)> done
+  );
+  [[nodiscard]] Write replace(const std::filesystem::path& path, std::string_view content);
+
+  mutable std::mutex m_mutex;
+  State m_state;
+};
+
+// writeTextFileAtomicAsync that replaces the file only while it holds what `file` last saw, or already `content`,
+// checked just before the rename. `done` gets the result on the main loop, but not for a write that a newer one
+// replaced in the queue.
+void writeTextFileUnlessChangedAsync(
+    std::shared_ptr<GuardedFile> file, std::filesystem::path path, std::string content,
+    std::function<void(GuardedFile::Write)> done
 );

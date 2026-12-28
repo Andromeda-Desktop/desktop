@@ -1765,6 +1765,7 @@ if build_tests
     'clipboard_storage_permissions',
     'change_journal',
     'config_animation_move',
+    'config_hand_edit',
     'config_scale_seed',
     'config_migration',
     'config_notices',
