@@ -1,12 +1,15 @@
 #include "xwayland/xwayland.h"
 
 #include "core/log.h"
+#include "core/render_device.h"
 #include "input/cursor.h"
 #include "input/input_settings.h"
 #include "input/seat.h"
-#include "server/server.h"
+#include "output/screens.h"
+#include "policy/policy_context.h"
 #include "server/session_settings.h"
 #include "view/view.h"
+#include "view/windows.h"
 #include "wlr.h"
 #include "xwayland/shape.h"
 #include "xwayland/window.h"
@@ -71,17 +74,19 @@ namespace andromeda {
     );
   }
 
-  Xwayland::Xwayland(Server& server)
-      : m_server(server), m_gamesOnly(generalSettings().xwaylandNativeResolution == XwaylandResolution::Games),
+  Xwayland::Xwayland(const PolicyContext& context, wlr_compositor* compositor)
+      : m_context(context), m_gamesOnly(generalSettings().xwaylandNativeResolution == XwaylandResolution::Games),
         m_xsettingsEnabled(generalSettings().xwaylandXsettings) {
-    m_wlr = wlr_xwayland_create(server.display(), server.compositor(), /*lazy=*/true);
+    m_wlr = wlr_xwayland_create(context.model.device.display(), compositor, /*lazy=*/true);
     if (m_wlr == nullptr) {
       kLog.error("failed to create the Xwayland server");
       return;
     }
-    m_outputs = std::make_unique<XwaylandOutputs>(server.display(), server.outputLayout(),
-        generalSettings().xwaylandNativeResolution == XwaylandResolution::On);
-    m_shapes = std::make_unique<XwaylandShapes>(server.display());
+    m_outputs = std::make_unique<XwaylandOutputs>(
+        context.model.device.display(), context.model.screens.layout(),
+        generalSettings().xwaylandNativeResolution == XwaylandResolution::On
+    );
+    m_shapes = std::make_unique<XwaylandShapes>(context.model.device.display());
     m_wlr->data = this;
     m_wlr->user_event_handler = onXEvent;
     // wlroots drops the seat whenever the window manager goes away, which happens each time the lazy Xwayland exits
@@ -91,17 +96,19 @@ namespace andromeda {
     m_serverStart.notify = onServerStart;
     m_clientDestroy.notify = onClientDestroy;
     wl_signal_add(&m_wlr->server->events.start, &m_serverStart);
-    applyCursor(server.cursor()->xcursorManager());
+    applyCursor(context.parts.cursor->xcursorManager());
     m_ready.notify = onReady;
     wl_signal_add(&m_wlr->events.ready, &m_ready);
     m_newSurface.notify = onNewSurface;
     wl_signal_add(&m_wlr->events.new_surface, &m_newSurface);
-    m_focusClearTimer = wl_event_loop_add_timer(wl_display_get_event_loop(server.display()), onFocusClearTimer, this);
-    m_selectionRefreshTimer =
-        wl_event_loop_add_timer(wl_display_get_event_loop(server.display()), onSelectionRefreshTimer, this);
+    m_focusClearTimer =
+        wl_event_loop_add_timer(wl_display_get_event_loop(context.model.device.display()), onFocusClearTimer, this);
+    m_selectionRefreshTimer = wl_event_loop_add_timer(
+        wl_display_get_event_loop(context.model.device.display()), onSelectionRefreshTimer, this
+    );
     m_keyboardFocusChange.notify = onKeyboardFocusChange;
-    wl_signal_add(&server.seat()->wlr()->keyboard_state.events.focus_change, &m_keyboardFocusChange);
-    m_server.setXwaylandPort(*this);
+    wl_signal_add(&context.parts.seat->wlr()->keyboard_state.events.focus_change, &m_keyboardFocusChange);
+    m_context.ports.xwayland = this;
     kLog.info("Xwayland listening on DISPLAY={}", m_wlr->display_name);
   }
 
@@ -122,7 +129,7 @@ namespace andromeda {
     }
     // Windows only detach here; the server deletes views before destroying this.
     m_windows.clear();
-    m_server.setXwaylandPort(noXwayland());
+    m_context.ports.xwayland = &noXwayland();
     m_wlr->user_event_handler = nullptr;
     m_wlr->data = nullptr;
     m_shapes.reset();
@@ -288,7 +295,7 @@ namespace andromeda {
     if (!gamesOnly()) {
       return region;
     }
-    wlr_surface* focused = m_server.seat()->wlr()->keyboard_state.focused_surface;
+    wlr_surface* focused = m_context.parts.seat->wlr()->keyboard_state.focused_surface;
     return surfaceScale(focused) == region.scale ? region : region.atLayoutSize();
   }
 
@@ -331,7 +338,7 @@ namespace andromeda {
       self->m_inputSocketDevice = info.st_dev;
       self->m_inputSocketInode = info.st_ino;
     }
-    wlr_xwayland_set_seat(self->m_wlr, self->m_server.seat()->wlr());
+    wlr_xwayland_set_seat(self->m_wlr, self->m_context.parts.seat->wlr());
   }
 
   void Xwayland::onClientDestroy(wl_listener* listener, void* /*data*/) {
@@ -356,7 +363,7 @@ namespace andromeda {
     if (message->format != 32 || message->data.data32[0] != m_netWmPing) {
       return;
     }
-    for (const auto& view : m_server.registry().all()) {
+    for (const auto& view : m_context.model.windows.registry().all()) {
       if (view->xwaylandSurface() != nullptr && view->xwaylandSurface()->window_id == message->data.data32[2]) {
         view->setNotResponding(false);
       }
@@ -380,7 +387,7 @@ namespace andromeda {
 
   int Xwayland::onSelectionRefreshTimer(void* data) {
     auto* self = static_cast<Xwayland*>(data);
-    wlr_seat* seat = self->m_server.seat()->wlr();
+    wlr_seat* seat = self->m_context.parts.seat->wlr();
     if (seat->keyboard_state.focused_surface == nullptr
         || wlr_xwayland_surface_try_from_wlr_surface(seat->keyboard_state.focused_surface) == nullptr
         || self->m_wlr->xwm == nullptr) {
@@ -394,7 +401,7 @@ namespace andromeda {
 
   int Xwayland::onFocusClearTimer(void* data) {
     auto* self = static_cast<Xwayland*>(data);
-    wlr_surface* focused = self->m_server.seat()->wlr()->keyboard_state.focused_surface;
+    wlr_surface* focused = self->m_context.parts.seat->wlr()->keyboard_state.focused_surface;
     // An empty seat has left X11 too once the XWM has retired its focus record: PointerRoot would keep X11 clients
     // believing they still own input. While the record stands, a window is only between two roles.
     const bool leftXwayland = focused != nullptr ? wlr_xwayland_surface_try_from_wlr_surface(focused) == nullptr
@@ -428,7 +435,7 @@ namespace andromeda {
 
   void Xwayland::handleNewSurface(wlr_xwayland_surface* xsurface) {
     m_shapes->add(xsurface);
-    m_windows.push_back(std::make_unique<XwaylandWindow>(m_server, *this, xsurface));
+    m_windows.push_back(std::make_unique<XwaylandWindow>(m_context, *this, xsurface));
   }
 
   void Xwayland::handleKeyboardFocusChange(void* data) {

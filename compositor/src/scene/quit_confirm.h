@@ -10,7 +10,7 @@
 struct wlr_scene_tree;
 
 namespace andromeda {
-  class Server;
+  struct PolicyContext;
 
   // Modal confirmation panel. Rendering only: key and button handling live in
   // Keyboard::handleKey and Cursor::handleButton.
@@ -26,7 +26,7 @@ namespace andromeda {
       LayerShell,
     };
 
-    QuitConfirm(Server& server, wlr_scene_tree* parent);
+    QuitConfirm(const PolicyContext& context, wlr_scene_tree* parent);
     ~QuitConfirm();
 
     QuitConfirm(const QuitConfirm&) = delete;
@@ -56,7 +56,7 @@ namespace andromeda {
     void render();
     void destroyTree();
 
-    Server& m_server;
+    const PolicyContext& m_context;
     wlr_scene_tree* m_parent;
     wlr_scene_tree* m_tree = nullptr;
     Kind m_kind = Kind::SessionQuit;

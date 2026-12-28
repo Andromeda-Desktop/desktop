@@ -1,34 +1,22 @@
-#include "protocols/async_file_writer.h"
-#include "protocols/glass_material.h"
-#include "protocols/ipc_channel.h"
-#include "server/client_trust.h"
-#include "design_tokens.h"
-#include "core/cpu_boost.h"
-#include "core/systemd_units.h"
-#include "core/scanout_keeper.h"
-#include "protocols/xdg_dirs.h"
-#include "qos/controller.h"
 #include "server/server.h"
-#include "server/server_events_internal.h"
-#include "server/event_pacer.h"
-#include "server/global_shortcut_service.h"
-#include "scene/text_buffer.h"
-#include "server/apps_bus.h"
-
-#include "core/screen_activity_recorder.h"
 
 #include "config/change.h"
 #include "config/config.h"
 #include "config/config_diag.h"
 #include "config/config_watcher.h"
 #include "config/resolve.h"
-#include "core/animation_loop.h"
 #include "config/store.h"
+#include "core/animation_loop.h"
 #include "core/application_scope.h"
+#include "core/cpu_boost.h"
 #include "core/fdlimit.h"
 #include "core/log.h"
 #include "core/process.h"
+#include "core/scanout_keeper.h"
+#include "core/screen_activity_recorder.h"
+#include "core/systemd_units.h"
 #include "core/tracy.h"
+#include "design_tokens.h"
 #include "i18n/strings.h"
 #include "input/assist_keyboard.h"
 #include "input/assist_pointer.h"
@@ -36,14 +24,14 @@
 #include "input/eis.h"
 #include "input/gestures.h"
 #include "input/hover_clicker.h"
-#include "input/keyboard_lift.h"
 #include "input/input_capture.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
+#include "input/keyboard_lift.h"
 #include "input/large_text_reader.h"
 #include "input/magnifier.h"
-#include "input/screen_reader.h"
 #include "input/orientation_watch.h"
+#include "input/screen_reader.h"
 #include "input/seat.h"
 #include "input/system_keymap.h"
 #include "input/text_input.h"
@@ -60,48 +48,60 @@
 #include "overview/overview.h"
 #include "overview/snap_assist.h"
 #include "overview/snap_flyout.h"
+#include "protocols/async_file_writer.h"
+#include "protocols/glass_material.h"
+#include "protocols/ipc_channel.h"
+#include "protocols/xdg_dirs.h"
+#include "provider/provider.h"
+#include "qos/controller.h"
 #include "scene/config_banner.h"
-#include "scene/fps_overlay.h"
 #include "scene/effect_registry.h"
+#include "scene/fps_overlay.h"
 #include "scene/hint_rect.h"
 #include "scene/launch_feedback.h"
 #include "scene/popup_motion.h"
 #include "scene/quit_confirm.h"
 #include "scene/screen_corners.h"
-#include "util/main_loop_worker.h"
 #include "scene/shell_notice.h"
-#include "util/private_state_file.h"
-#include "util/surface_client.h"
-#include "view/close_snapshots.h"
 #include "scene/ssd_frame.h"
+#include "scene/text_buffer.h"
+#include "scene/update_batch.h"
+#include "server/agent_session.h"
 #include "server/allocator.h"
+#include "server/app_menu.h"
+#include "server/apps_bus.h"
 #include "server/backend_manager.h"
+#include "server/background_effect.h"
+#include "server/client_trust.h"
 #include "server/color_manager.h"
 #include "server/commit_timing.h"
 #include "server/desktop_output_manager.h"
 #include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
-#include "server/still_capture.h"
-#include "server/background_effect.h"
 #include "server/dsk_surface.h"
-#include "server/agent_session.h"
-#include "server/greeter_mode.h"
-#include "server/app_menu.h"
+#include "server/event_pacer.h"
+#include "server/fifo.h"
 #include "server/focus.h"
 #include "server/focus_grab.h"
-#include "server/toplevel_thumbnail.h"
-#include "server/fifo.h"
-#include "server/xdg_session.h"
+#include "server/global_shortcut_service.h"
+#include "server/greeter_mode.h"
 #include "server/ipc.h"
+#include "server/ipc_commands.h"
+#include "server/server_events_internal.h"
+#include "server/shm_residency_barrier.h"
 #include "server/sleep_watch.h"
 #include "server/socket_recovery.h"
-#include "provider/provider.h"
-#include "server/shm_residency_barrier.h"
+#include "server/still_capture.h"
 #include "server/syncobj_acquire_barrier.h"
 #include "server/syncobj_superseded_release.h"
 #include "server/syncobj_unmap_release.h"
+#include "server/toplevel_thumbnail.h"
+#include "server/xdg_session.h"
+#include "util/main_loop_worker.h"
+#include "util/private_state_file.h"
+#include "util/surface_client.h"
+#include "view/close_snapshots.h"
 #include "view/view.h"
-#include "scene/update_batch.h"
 #include "wlr.h"
 #include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
@@ -809,6 +809,8 @@ namespace andromeda {
     hidePage(m_quitConfirm.get(), {QuitConfirm::Kind::InputEmulation});
   }
 
+  nlohmann::json Server::runAction(std::string_view action) { return IpcCommands::msg(*this, action); }
+
   bool Server::sessionActive() const { return m_device.session() == nullptr || m_device.session()->active; }
 
   void Server::confirmationHidden(bool globalShortcuts) {
@@ -1076,7 +1078,7 @@ namespace andromeda {
   }
 
   Server::Server()
-      : m_focus(std::make_unique<FocusManager>(*this)), m_animationLoop(std::make_unique<AnimationLoop>()),
+      : m_focus(std::make_unique<FocusManager>(m_policy)), m_animationLoop(std::make_unique<AnimationLoop>()),
         m_model{
             .device = m_device,
             .layers = m_layers,
@@ -1090,6 +1092,23 @@ namespace andromeda {
             .popupReturns = m_popupReturns,
             .protocols = m_protocols,
             .ports = m_ports,
+        },
+        m_policy{
+            .model = m_model,
+            .ports = m_ports,
+            .parts =
+                {
+                    .cursor = m_cursor,
+                    .focusGrabs = m_focusGrabs,
+                    .globalShortcuts = m_globalShortcutService,
+                    .inputCapture = m_inputCapture,
+                    .overview = m_overview,
+                    .seat = m_seat,
+                    .sessionLock = m_sessionLock,
+                    .xwayland = m_xwayland,
+                },
+            .focus = *m_focus,
+            .requests = *this,
         } {
     m_ports.activity = this;
     m_ports.focus = m_focus.get();
@@ -2405,7 +2424,7 @@ namespace andromeda {
     m_eisInput->setAuthorize([this](uint64_t id, std::string_view name) { requestInputEmulation(id, name); });
     m_eisInput->setAuthorizationCancelled([this](uint64_t id) { cancelInputEmulation(id); });
     if (config().general.xwayland) {
-      m_xwayland = std::make_unique<Xwayland>(*this);
+      m_xwayland = std::make_unique<Xwayland>(m_policy, m_compositor);
       if (m_xwayland->available() && m_xwayland->setInputSocket(m_eisInput->socketFd())) {
         setenv("DISPLAY", m_xwayland->displayName(), 1);
       } else {
@@ -2551,7 +2570,7 @@ namespace andromeda {
     // The login screen exposes no control socket.
     if (!greeterMode()) {
       m_ipc = std::make_unique<Ipc>(*this, m_socketName);
-      m_provider = std::make_unique<Provider>(*this, m_socketName);
+      m_provider = std::make_unique<Provider>(m_policy, m_socketName);
       if (const std::string runtimeDir = xdg::runtimeDir(); !runtimeDir.empty()) {
         m_socketRecovery = std::make_unique<SocketRecovery>(wl_display_get_event_loop(m_device.display()), runtimeDir);
         if (m_waylandLockIno != 0 || m_waylandSocketAdopted) {
@@ -2681,7 +2700,7 @@ namespace andromeda {
     m_screenCorners = std::make_unique<ScreenCorners>(m_screens, m_layers.screenCorners());
     watchFiles();
     showConfigDiagnostics();
-    m_quitConfirm = std::make_unique<QuitConfirm>(*this, m_layers.quitConfirm());
+    m_quitConfirm = std::make_unique<QuitConfirm>(m_policy, m_layers.quitConfirm());
     m_snapFlyout = std::make_unique<SnapFlyout>(*this, m_layers.snapFlyout());
     m_titleBarMotion = std::make_unique<TitleBarMotion>(*m_animationLoop, m_screens);
     m_snapAssist = std::make_unique<SnapAssist>(*this, m_layers.snapAssist());

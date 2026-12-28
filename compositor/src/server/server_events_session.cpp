@@ -153,7 +153,7 @@ namespace andromeda {
 
     // The lock screen's clock is glass in the shape of digits: its program links while the lock client starts drawing.
     fx_renderer_warm_glass_part(m_device.renderer(), FX_GLASS_SHAPED);
-    m_sessionLock = std::make_unique<SessionLock>(*this, lock);
+    m_sessionLock = std::make_unique<SessionLock>(m_policy, lock);
     m_sessionLock->start();
     if (m_inputCapture != nullptr) {
       m_inputCapture->refreshBlocked();
@@ -414,7 +414,7 @@ namespace andromeda {
     m_lockFocusOutput.clear();
     if (View* requested = m_focus->takeUnlockFocus(); requested != nullptr) {
       focusView(requested, FocusReason::ForeignActivation);
-      if (seatFocusedWindow(*this) != nullptr) {
+      if (seatFocusedWindow(m_policy) != nullptr) {
         return;
       }
     }

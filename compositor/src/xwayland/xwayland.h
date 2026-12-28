@@ -16,6 +16,7 @@
 
 struct wl_client;
 struct wl_global;
+struct wlr_compositor;
 struct wlr_surface;
 struct wlr_xcursor_manager;
 struct wlr_xwayland;
@@ -25,7 +26,7 @@ struct xcb_connection_t;
 
 namespace andromeda {
 
-  class Server;
+  struct PolicyContext;
   class XwaylandWindow;
   class XwaylandShapes;
 
@@ -33,7 +34,7 @@ namespace andromeda {
   // process spawns when the first X client connects. Every X11 window it announces gets an XwaylandWindow.
   class Xwayland final : public XwaylandPort {
   public:
-    explicit Xwayland(Server& server);
+    Xwayland(const PolicyContext& context, wlr_compositor* compositor);
     ~Xwayland();
 
     Xwayland(const Xwayland&) = delete;
@@ -99,7 +100,7 @@ namespace andromeda {
     // Rewrites the settings property when the values announced to X11 clients changed.
     void publishXsettings();
 
-    Server& m_server;
+    const PolicyContext& m_context;
     wlr_xwayland* m_wlr = nullptr;
     bool m_gamesOnly = false;
     bool m_xsettingsEnabled = true;

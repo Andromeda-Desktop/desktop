@@ -1085,7 +1085,7 @@ namespace andromeda {
   }
 
   nlohmann::json IpcCommands::focusedWindow(Server& server, std::string_view /*arg*/) {
-    View* view = andromeda::focusedWindow(server);
+    View* view = andromeda::focusedWindow(server.policy());
     if (view == nullptr) {
       return nlohmann::json{{"err", "no focused window"}};
     }

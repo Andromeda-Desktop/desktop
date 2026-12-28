@@ -23,11 +23,11 @@ struct wlr_surface;
 namespace andromeda {
 
   class Output;
-  class Server;
+  struct PolicyContext;
 
   class LockSurface : public SceneNode, public Animatable {
   public:
-    LockSurface(Server& server, wlr_session_lock_surface_v1* lockSurface, wlr_scene_tree* parent);
+    LockSurface(const PolicyContext& context, wlr_session_lock_surface_v1* lockSurface, wlr_scene_tree* parent);
     ~LockSurface();
 
     LockSurface(const LockSurface&) = delete;
@@ -64,7 +64,7 @@ namespace andromeda {
     // Blurs the cached wallpaper behind the client's ext-background-effect-v1 region; no window content shows.
     void updateBlur();
 
-    Server* m_server = nullptr;
+    const PolicyContext& m_context;
     wlr_session_lock_surface_v1* m_lockSurface = nullptr;
     wlr_scene_tree* m_sceneTree = nullptr;
     bool m_mapped = false;
@@ -86,7 +86,7 @@ namespace andromeda {
 
   class SessionLock final : public LockPort {
   public:
-    SessionLock(Server& server, wlr_session_lock_v1* lock);
+    SessionLock(const PolicyContext& context, wlr_session_lock_v1* lock);
     ~SessionLock();
 
     SessionLock(const SessionLock&) = delete;
@@ -144,7 +144,7 @@ namespace andromeda {
     [[nodiscard]] bool surfacesReady() const;
     [[nodiscard]] OutputPresentation* presentationFor(wlr_output* output);
 
-    Server* m_server = nullptr;
+    const PolicyContext& m_context;
     wlr_session_lock_v1* m_lock = nullptr;
     wlr_scene_tree* m_sceneTree = nullptr;
     wl_event_source* m_deadline = nullptr; // the surface deadline, then the present deadline

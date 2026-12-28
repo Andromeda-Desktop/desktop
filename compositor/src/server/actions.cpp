@@ -125,7 +125,7 @@ namespace andromeda {
     // scratchpad owns the seat. Explicit workspace and layout actions continue
     // to use activeWorkspace(), which intentionally follows the pointer output.
     Workspace* windowActionWorkspace(Server& server) {
-      return scratchpadHoldsFocus(server) ? nullptr : activeWorkspace(server);
+      return scratchpadHoldsFocus(server.policy()) ? nullptr : activeWorkspace(server.policy());
     }
 
     // Window IDs are ext-foreign-toplevel identifiers, the same strings
@@ -169,14 +169,14 @@ namespace andromeda {
       }
       switch (source) {
       case FocusSource::Seat:
-        return root(focusedWindow(server));
+        return root(focusedWindow(server.policy()));
       case FocusSource::Scratchpad:
-        return root(focusedScratchpadWindow(server));
+        return root(focusedScratchpadWindow(server.policy()));
       case FocusSource::Workspace: {
-        if (seatFocusedWindow(server) == nullptr && scratchpadHoldsFocus(server)) {
+        if (seatFocusedWindow(server.policy()) == nullptr && scratchpadHoldsFocus(server.policy())) {
           return nullptr;
         }
-        Workspace* workspace = activeWorkspace(server);
+        Workspace* workspace = activeWorkspace(server.policy());
         return workspace != nullptr ? workspace->focusedView() : nullptr;
       }
       case FocusSource::Layout: {
@@ -201,7 +201,7 @@ namespace andromeda {
       if (!id.empty()) {
         return viewByForeignIdentifier(server, id);
       }
-      return focusedWindow(server);
+      return focusedWindow(server.policy());
     }
 
     const std::vector<double>& floatingPresetsFor(View& view) {
@@ -577,7 +577,7 @@ namespace andromeda {
       }
       std::ranges::sort(matches, std::greater{}, &View::focusSerial);
       View* target = matches.front();
-      if (target == seatFocusedWindow(server) && matches.size() > 1) {
+      if (target == seatFocusedWindow(server.policy()) && matches.size() > 1) {
         target = matches[1];
       }
       server.focusView(target, FocusReason::ForeignActivation);
@@ -874,7 +874,7 @@ namespace andromeda {
     };
 
     FocusedMove beginFocusedMove(Server& server) {
-      View* focused = seatFocusedWindow(server);
+      View* focused = seatFocusedWindow(server.policy());
       if ((!inputSettings().cursor.followsFocus && !inputSettings().focus.followsMouseEnabled()) || focused == nullptr) {
         return {};
       }
@@ -890,7 +890,7 @@ namespace andromeda {
       if (move.view == nullptr || !move.view->mapped()) {
         return;
       }
-      const View* focused = seatFocusedWindow(server);
+      const View* focused = seatFocusedWindow(server.policy());
       if (focused == nullptr || focused->placementRoot() != move.view) {
         return;
       }
@@ -920,7 +920,7 @@ namespace andromeda {
     }
 
     bool actionWindowCloseOrPowerOverlay(Server& server, const Keybind& /*bind*/, std::string* error) {
-      if (View* view = focusedWindow(server)) {
+      if (View* view = focusedWindow(server.policy())) {
         view->requestClose();
         return true;
       }
@@ -968,7 +968,7 @@ namespace andromeda {
     }
 
     bool actionWindowRestoreMinimized(Server& server, const Keybind& /*bind*/, std::string* /*error*/) {
-      Workspace* workspace = activeWorkspace(server);
+      Workspace* workspace = activeWorkspace(server.policy());
       if (workspace == nullptr) {
         return true;
       }
@@ -988,7 +988,7 @@ namespace andromeda {
     }
 
     bool actionWorkspaceToggleShowDesktop(Server& server, const Keybind& /*bind*/, std::string* /*error*/) {
-      if (Workspace* workspace = activeWorkspace(server)) {
+      if (Workspace* workspace = activeWorkspace(server.policy())) {
         workspace->toggleShowDesktop();
       }
       return true;
@@ -1007,7 +1007,7 @@ namespace andromeda {
     }
 
     template <int Sign> void scrollActiveLayout(Server& server, int multiplier = 1) {
-      Workspace* workspace = activeWorkspace(server);
+      Workspace* workspace = activeWorkspace(server.policy());
       ScrollingLayout* scrolling = workspace != nullptr ? workspace->scrollingLayout() : nullptr;
       if (scrolling == nullptr || workspace->group()->output() == nullptr) {
         return;
@@ -1150,7 +1150,7 @@ namespace andromeda {
       }
       // No layout window in this direction. A detached scratchpad has no
       // layout neighbor, so retain the composite action's workspace fallback.
-      Workspace* workspace = activeWorkspace(server);
+      Workspace* workspace = activeWorkspace(server.policy());
       WorkspaceGroup* group = workspace != nullptr ? workspace->group() : nullptr;
       if (group == nullptr) {
         return true;
@@ -1225,7 +1225,7 @@ namespace andromeda {
 
     template <int Direction, wlr_direction WlrDir>
     bool actionMoveHorizontalOrOutput(Server& server, const Keybind& bind, std::string* error) {
-      if (scratchpadHoldsFocus(server)) {
+      if (scratchpadHoldsFocus(server.policy())) {
         return true;
       }
       if (Workspace* workspace = windowActionWorkspace(server)) {
@@ -1243,7 +1243,7 @@ namespace andromeda {
 
     template <int Direction, wlr_direction WlrDir>
     bool actionMoveVerticalOrOutput(Server& server, const Keybind& bind, std::string* error) {
-      if (scratchpadHoldsFocus(server)) {
+      if (scratchpadHoldsFocus(server.policy())) {
         return true;
       }
       const FocusedMove move = beginFocusedMove(server);
@@ -1340,7 +1340,7 @@ namespace andromeda {
         cycleScratchpadSize<Direction>(*view, true);
         return true;
       }
-      if (Workspace* workspace = activeWorkspace(server)) {
+      if (Workspace* workspace = activeWorkspace(server.policy())) {
         invalidateHoverFocusAfterSceneChange(server, workspace->cycleFocusedWidth(Direction));
       }
       return true;
@@ -1351,7 +1351,7 @@ namespace andromeda {
         cycleScratchpadSize<Direction>(*view, false);
         return true;
       }
-      if (Workspace* workspace = activeWorkspace(server)) {
+      if (Workspace* workspace = activeWorkspace(server.policy())) {
         invalidateHoverFocusAfterSceneChange(server, workspace->cycleFocusedHeight(Direction));
       }
       return true;
@@ -1364,7 +1364,7 @@ namespace andromeda {
         }
         return true;
       }
-      if (Workspace* workspace = activeWorkspace(server)) {
+      if (Workspace* workspace = activeWorkspace(server.policy())) {
         if (const auto* arg = payloadIf<FractionArg>(bind)) {
           invalidateHoverFocusAfterSceneChange(server, workspace->setFocusedWidth(arg->fraction));
         }
@@ -1381,7 +1381,7 @@ namespace andromeda {
         }
         return true;
       }
-      if (Workspace* workspace = activeWorkspace(server)) {
+      if (Workspace* workspace = activeWorkspace(server.policy())) {
         if (const auto* arg = payloadIf<FractionArg>(bind)) {
           invalidateHoverFocusAfterSceneChange(server, workspace->modifyFocusedWidth(arg->fraction));
         }
@@ -1396,7 +1396,7 @@ namespace andromeda {
         }
         return true;
       }
-      if (Workspace* workspace = activeWorkspace(server)) {
+      if (Workspace* workspace = activeWorkspace(server.policy())) {
         if (const auto* arg = payloadIf<FractionArg>(bind)) {
           invalidateHoverFocusAfterSceneChange(server, workspace->setFocusedHeight(arg->fraction));
         }
@@ -1413,7 +1413,7 @@ namespace andromeda {
         }
         return true;
       }
-      if (Workspace* workspace = activeWorkspace(server)) {
+      if (Workspace* workspace = activeWorkspace(server.policy())) {
         if (const auto* arg = payloadIf<FractionArg>(bind)) {
           invalidateHoverFocusAfterSceneChange(server, workspace->modifyFocusedHeight(arg->fraction));
         }
@@ -1433,7 +1433,7 @@ namespace andromeda {
         view->resizeFloatingEdge(Edges, arg->fraction);
         return true;
       }
-      if (Workspace* workspace = activeWorkspace(server)) {
+      if (Workspace* workspace = activeWorkspace(server.policy())) {
         invalidateHoverFocusAfterSceneChange(server, workspace->resizeFocusedEdge(Edges, arg->fraction));
       }
       return true;
@@ -1449,7 +1449,7 @@ namespace andromeda {
         }
         return true;
       }
-      if (Workspace* workspace = activeWorkspace(server)) {
+      if (Workspace* workspace = activeWorkspace(server.policy())) {
         workspace->toggleFocusedFullWidth();
       }
       return true;
@@ -1461,7 +1461,7 @@ namespace andromeda {
         server.scratchpadManager()->restorePresentation(view);
         return true;
       }
-      if (Workspace* workspace = activeWorkspace(server)) {
+      if (Workspace* workspace = activeWorkspace(server.policy())) {
         workspace->toggleFocusedMaximizedToEdges();
       }
       return true;
@@ -1473,7 +1473,7 @@ namespace andromeda {
         server.scratchpadManager()->restorePresentation(view);
         return true;
       }
-      if (Workspace* workspace = activeWorkspace(server)) {
+      if (Workspace* workspace = activeWorkspace(server.policy())) {
         invalidateHoverFocusAfterSceneChange(server, workspace->toggleFocusedFullscreen());
       }
       return true;
@@ -1496,10 +1496,10 @@ namespace andromeda {
         return true;
       } else {
 
-        if (scratchpadHoldsFocus(server)) {
+        if (scratchpadHoldsFocus(server.policy())) {
           return true;
         }
-        if (Workspace* workspace = activeWorkspace(server)) {
+        if (Workspace* workspace = activeWorkspace(server.policy())) {
           if (workspace->layoutMode() == LayoutMode::Floating) {
             return reject(error, "window-toggle-floating needs a tiling layout");
           }
@@ -1510,7 +1510,7 @@ namespace andromeda {
     }
 
     bool actionTogglePinned(Server& server, const Keybind& /*bind*/, std::string* /*error*/) {
-      if (scratchpadHoldsFocus(server)) {
+      if (scratchpadHoldsFocus(server.policy())) {
         return true;
       }
       if (View* view = placementTarget(server, {}, FocusSource::Seat).value_or(nullptr)) {
@@ -1625,10 +1625,10 @@ namespace andromeda {
     }
 
     bool actionColumnCenter(Server& server, const Keybind& /*bind*/, std::string* error) {
-      if (scratchpadHoldsFocus(server)) {
+      if (scratchpadHoldsFocus(server.policy())) {
         return true;
       }
-      if (Workspace* workspace = activeWorkspace(server)) {
+      if (Workspace* workspace = activeWorkspace(server.policy())) {
         if (workspace->layoutMode() != LayoutMode::Scrolling) {
           return reject(error, "column-center requires the scrolling layout");
         }
@@ -1666,21 +1666,21 @@ namespace andromeda {
     }
 
     bool actionLayoutMasterCountIncrease(Server& server, const Keybind& /*bind*/, std::string* /*error*/) {
-      if (Workspace* workspace = activeWorkspace(server)) {
+      if (Workspace* workspace = activeWorkspace(server.policy())) {
         workspace->increaseMasterCount();
       }
       return true;
     }
 
     bool actionLayoutMasterCountDecrease(Server& server, const Keybind& /*bind*/, std::string* /*error*/) {
-      if (Workspace* workspace = activeWorkspace(server)) {
+      if (Workspace* workspace = activeWorkspace(server.policy())) {
         workspace->decreaseMasterCount();
       }
       return true;
     }
 
     bool actionLayoutToggleSplit(Server& server, const Keybind& /*bind*/, std::string* error) {
-      if (Workspace* workspace = activeWorkspace(server)) {
+      if (Workspace* workspace = activeWorkspace(server.policy())) {
         if (workspace->layoutMode() != LayoutMode::Dwindle) {
           return reject(error, "layout-toggle-split requires the dwindle layout");
         }
@@ -1739,7 +1739,7 @@ namespace andromeda {
     }
 
     bool actionWorkspaceFocusLast(Server& server, const Keybind& /*bind*/, std::string* /*error*/) {
-      Workspace* workspace = activeWorkspace(server);
+      Workspace* workspace = activeWorkspace(server.policy());
       if (workspace == nullptr) {
         return true;
       }
@@ -1817,7 +1817,7 @@ namespace andromeda {
       if (bind.action == KeybindAction::WindowMoveToWorkspace
           || bind.action == KeybindAction::WindowMoveToWorkspaceSilent) {
         View* view = placementTarget(server, {}, FocusSource::Scratchpad).value_or(nullptr);
-        if (view == nullptr && scratchpadHoldsFocus(server)) {
+        if (view == nullptr && scratchpadHoldsFocus(server.policy())) {
           return true;
         }
         const bool follow = bind.action == KeybindAction::WindowMoveToWorkspace;
@@ -1844,7 +1844,7 @@ namespace andromeda {
 
     template <int Direction>
     bool actionWorkspaceAdjacent(Server& server, const Keybind& /*bind*/, std::string* /*error*/) {
-      Workspace* workspace = activeWorkspace(server);
+      Workspace* workspace = activeWorkspace(server.policy());
       if (workspace == nullptr) {
         return true;
       }
@@ -1898,7 +1898,7 @@ namespace andromeda {
     }
 
     bool actionWorkspaceSetLayout(Server& server, const Keybind& bind, std::string* /*error*/) {
-      Workspace* workspace = activeWorkspace(server);
+      Workspace* workspace = activeWorkspace(server.policy());
       if (workspace == nullptr) {
         return true;
       }
@@ -1927,7 +1927,7 @@ namespace andromeda {
     }
 
     template <int Direction> bool actionWorkspaceMove(Server& server, const Keybind& /*bind*/, std::string* /*error*/) {
-      Workspace* workspace = activeWorkspace(server);
+      Workspace* workspace = activeWorkspace(server.policy());
       if (workspace == nullptr || workspace->group() == nullptr) {
         return true;
       }
@@ -1985,7 +1985,7 @@ namespace andromeda {
 
     template <wlr_direction D>
     bool actionWindowMoveToOutput(Server& server, const Keybind& /*bind*/, std::string* error) {
-      if (scratchpadHoldsFocus(server)) {
+      if (scratchpadHoldsFocus(server.policy())) {
         return true;
       }
       std::string message;
@@ -1998,7 +1998,7 @@ namespace andromeda {
 
     template <int Step>
     bool actionWindowMoveToOutputCycle(Server& server, const Keybind& /*bind*/, std::string* error) {
-      if (scratchpadHoldsFocus(server)) {
+      if (scratchpadHoldsFocus(server.policy())) {
         return true;
       }
       std::string message;
@@ -2011,7 +2011,7 @@ namespace andromeda {
 
     template <wlr_direction D>
     bool actionColumnMoveToOutput(Server& server, const Keybind& /*bind*/, std::string* error) {
-      if (scratchpadHoldsFocus(server)) {
+      if (scratchpadHoldsFocus(server.policy())) {
         return true;
       }
       std::string message;
@@ -2035,7 +2035,7 @@ namespace andromeda {
       if (target == nullptr) {
         return reject(error, std::move(message));
       }
-      Workspace* source = activeWorkspace(server);
+      Workspace* source = activeWorkspace(server.policy());
       if (source == nullptr || !source->hasViews()) {
         return reject(error, "workspace is empty");
       }
@@ -2116,7 +2116,7 @@ namespace andromeda {
 
       View* sourceFocused = sourceWs->focusedView();
       View* targetFocused = targetWs->focusedView();
-      View* seatFocus = seatFocusedWindow(server);
+      View* seatFocus = seatFocusedWindow(server.policy());
 
       double sourceScroll = 0.0;
       bool sourceCenteredRest = false;
@@ -2374,7 +2374,7 @@ namespace andromeda {
       if (scratchpad == nullptr) {
         return false;
       }
-      if (focusedScratchpadWindow(server) != nullptr && scratchpad->hasFocus(*name)) {
+      if (focusedScratchpadWindow(server.policy()) != nullptr && scratchpad->hasFocus(*name)) {
         return scratchpad->restoreFocused(*name);
       }
       View* view = placementTarget(server, {}, FocusSource::Workspace).value_or(nullptr);

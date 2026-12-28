@@ -1,8 +1,6 @@
 #pragma once
 #include "config/value_parse.h"
 #include "core/activation_context.h"
-#include "protocols/action_trail.h"
-#include "protocols/latest_request.h"
 #include "core/application_scope.h"
 #include "core/dirty.h"
 #include "core/render_device.h"
@@ -23,6 +21,10 @@
 #include "output/connector_hdr_state.h"
 #include "output/enable_overrides.h"
 #include "output/screens.h"
+#include "policy/policy_context.h"
+#include "policy/server_requests.h"
+#include "protocols/action_trail.h"
+#include "protocols/latest_request.h"
 #include "scene/effect_registry.h"
 #include "scene/effect_slots.h"
 #include "scene/popup_motion.h"
@@ -254,7 +256,11 @@ namespace andromeda {
   enum class FocusReason : uint8_t;
   enum class KeyboardGrab : uint8_t;
 
-  class Server final : private ModelEvents, private ActivityPort, private OutputPolicyPort, private OverlayPort {
+  class Server final : private ModelEvents,
+                       private ActivityPort,
+                       private OutputPolicyPort,
+                       private OverlayPort,
+                       private ServerRequests {
   public:
     Server();
     ~Server();
@@ -271,6 +277,7 @@ namespace andromeda {
 
     // What windows, screens, workspaces and layer surfaces stand on.
     [[nodiscard]] const ModelContext& model() const { return m_model; }
+    [[nodiscard]] const PolicyContext& policy() const { return m_policy; }
     [[nodiscard]] SceneLayers& layers() { return m_layers; }
 
     // These forward for callers above the model that hold a Server anyway.
@@ -454,7 +461,8 @@ namespace andromeda {
     // False while another session owns the seat (VT switch).
     [[nodiscard]] bool sessionActive() const;
     // The confirmation panel closed; `globalShortcuts` when it showed a global shortcuts approval.
-    void confirmationHidden(bool globalShortcuts);
+    void confirmationHidden(bool globalShortcuts) override;
+    nlohmann::json runAction(std::string_view action) override;
     [[nodiscard]] std::string_view modKeyName() const;
 
     // Read-only iteration over the registries. These replace the friend list: callers can walk the registry without
@@ -466,7 +474,7 @@ namespace andromeda {
       return m_windows.layerSurfaces();
     }
     // Registers a view created for a new toplevel of either shell role.
-    View& adoptView(std::unique_ptr<View> view);
+    View& adoptView(std::unique_ptr<View> view) override;
 
     // Runs a parsed action. Shared by the keybind path and the IPC `msg` command.
     bool executeKeybindAction(
@@ -539,8 +547,8 @@ namespace andromeda {
     // input.keyboard.track_layout sees every focus change. The short form respects
     // an active keyboard grab.
     void notifyKeyboardEnter(wlr_surface* surface);
-    void notifyKeyboardEnter(wlr_surface* surface, KeyboardGrab grab);
-    void notifyKeyboardClearFocus();
+    void notifyKeyboardEnter(wlr_surface* surface, KeyboardGrab grab) override;
+    void notifyKeyboardClearFocus() override;
     // Drop every keyboard's consumed-press bookkeeping, for transitions that
     // eat the matching releases.
     void forgetConsumedKeycodes();
@@ -698,19 +706,19 @@ namespace andromeda {
     void removeKeyboard(Keyboard* keyboard);
     void removeView(View* view) override;
     void removeLayerSurface(LayerSurface* layerSurface, wlr_output* output) override;
-    void removeSessionLock(SessionLock* lock);
-    void activateSessionLock(SessionLock* lock);
+    void removeSessionLock(SessionLock* lock) override;
+    void activateSessionLock(SessionLock* lock) override;
     // Lock file, Locked state and the secure blank over every output.
     void lockBehindBlank();
     // The shell lets a waiting sleep go ahead unlocked (dsk_shell_v1.sleep_ready).
     void sleepReady();
     // A waiting sleep goes ahead once the session is locked and the lock is on screen.
-    void readyForSleepIfLocked();
+    void readyForSleepIfLocked() override;
     void darkenForSleep(bool dark);
     void reopenSecondaryCards();
     // An output's configured-state run finished: a sleep may wait for its power-off.
     void noteOutputSettled() override;
-    void unlockSession();
+    void unlockSession() override;
     [[nodiscard]] bool sessionUnlockAllowed() const { return m_sessionState.unlockAllowed(); }
     // Continuations such as releases and repeats still reset the idle timer, but only a new press or motion may wake
     // outputs that were powered off through a DPMS action.
@@ -1085,6 +1093,7 @@ namespace andromeda {
     wlr_security_context_manager_v1* m_securityContextManager = nullptr;
     std::unique_ptr<AnimationLoop> m_animationLoop; // above m_effects, which reads its clock, and every owner it ticks
     ModelContext m_model;
+    PolicyContext m_policy;
     DisplacedWindows m_displaced{m_model};
     EffectRegistry m_effects{m_model};
     EffectSlots m_effectSlots{m_model};

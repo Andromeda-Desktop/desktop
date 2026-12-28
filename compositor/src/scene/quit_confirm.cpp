@@ -2,11 +2,13 @@
 
 #include "core/color.h"
 #include "input/input_capture.h"
+#include "output/screens.h"
+#include "policy/policy_context.h"
+#include "policy/server_requests.h"
 #include "scene/appearance_settings.h"
-#include "server/global_shortcut_service.h"
 #include "scene/border_rect.h"
 #include "scene/text_buffer.h"
-#include "server/server.h"
+#include "server/global_shortcut_service.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -27,15 +29,16 @@ namespace {
 
 namespace andromeda {
 
-  QuitConfirm::QuitConfirm(Server& server, wlr_scene_tree* parent) : m_server(server), m_parent(parent) {}
+  QuitConfirm::QuitConfirm(const PolicyContext& context, wlr_scene_tree* parent)
+      : m_context(context), m_parent(parent) {}
 
   QuitConfirm::~QuitConfirm() { destroyTree(); }
 
   void QuitConfirm::show(Kind kind) {
-    if (InputCapture* capture = m_server.inputCapture(); capture != nullptr && capture->active()) {
+    if (InputCapture* capture = m_context.parts.inputCapture.get(); capture != nullptr && capture->active()) {
       capture->suspend();
     }
-    if (GlobalShortcutService* shortcuts = m_server.globalShortcuts(); shortcuts != nullptr) {
+    if (GlobalShortcutService* shortcuts = m_context.parts.globalShortcuts.get(); shortcuts != nullptr) {
       // Another page replacing an approval refuses that approval.
       if (visible() && m_kind == Kind::GlobalShortcuts && kind != Kind::GlobalShortcuts) {
         shortcuts->denyApproval();
@@ -92,7 +95,7 @@ namespace andromeda {
       return;
     }
     destroyTree();
-    m_server.confirmationHidden(m_kind == Kind::GlobalShortcuts);
+    m_context.requests.confirmationHidden(m_kind == Kind::GlobalShortcuts);
   }
 
   void QuitConfirm::relayout() {
@@ -105,14 +108,14 @@ namespace andromeda {
     destroyTree();
 
     // Determine output scale and dimensions.
-    wlr_output* output = m_server.preferredOutput();
+    wlr_output* output = m_context.model.screens.preferred();
     double scale = 1.0;
     int outputLogicalWidth = 0;
     wlr_box outputBox{};
     bool haveOutput = false;
     if (output != nullptr) {
       scale = rasterScale(output);
-      wlr_output_layout_get_box(m_server.outputLayout(), output, &outputBox);
+      wlr_output_layout_get_box(m_context.model.screens.layout(), output, &outputBox);
       outputLogicalWidth = outputBox.width;
       haveOutput = true;
     }

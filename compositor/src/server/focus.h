@@ -9,7 +9,7 @@
 
 namespace andromeda {
 
-  class Server;
+  struct PolicyContext;
   class Workspace;
 
   struct SsdFrameHit {
@@ -26,7 +26,7 @@ namespace andromeda {
   // replayed on release; the difference is whether the keyboard enter is sent now or deferred.
   class FocusManager final : public FocusPort {
   public:
-    explicit FocusManager(Server& server) : m_server(server) {}
+    explicit FocusManager(const PolicyContext& context) : m_context(context) {}
 
     void focusView(View* view, FocusReason reason) override;
     void refocus() override;
@@ -72,7 +72,7 @@ namespace andromeda {
     void selectOn(Output* preferred);
     [[nodiscard]] static bool canTakeBack(View& view);
 
-    Server& m_server;
+    const PolicyContext& m_context;
     // The last raise decision focusView made. retainCurrentKeyboardFocus replays it, so a focus kept through a
     // popup grab or a seat handoff restacks exactly as the transition that selected the view did.
     bool m_lastRaise = true;
@@ -85,25 +85,25 @@ namespace andromeda {
 
   // The pointer output's active workspace: the target of explicit workspace and
   // layout actions, which intentionally follow the pointer.
-  Workspace* activeWorkspace(Server& server);
+  Workspace* activeWorkspace(const PolicyContext& context);
 
   // The view holding the seat's keyboard focus, if any.
-  View* seatFocusedWindow(Server& server);
+  View* seatFocusedWindow(const PolicyContext& context);
 
   // Scratchpad focus follows the seat, not the pointer-selected output. A
   // cursor on another monitor must not expose that monitor's remembered
   // workspace focus to window-relative actions.
-  View* focusedScratchpadWindow(Server& server);
+  View* focusedScratchpadWindow(const PolicyContext& context);
 
   // Whether a detached scratchpad owns the seat: its window holds the keyboard,
   // or no window does while a scratchpad is active on the pointer output.
-  bool scratchpadHoldsFocus(Server& server);
+  bool scratchpadHoldsFocus(const PolicyContext& context);
 
   // The window window-relative actions act on: the seat's focused view, else
   // none while a scratchpad holds the seat (the pointer output's remembered
   // focus must not leak), else the active workspace's remembered focus. A
   // layer surface or the overview borrowing the keyboard leaves the answer on
   // that remembered focus.
-  View* focusedWindow(Server& server);
+  View* focusedWindow(const PolicyContext& context);
 
 } // namespace andromeda
