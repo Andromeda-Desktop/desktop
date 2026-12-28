@@ -1,4 +1,5 @@
 #include "overview/overview_internal.h"
+#include "scene/appearance_settings.h"
 
 namespace andromeda {
 
@@ -92,7 +93,7 @@ namespace andromeda {
       state.gridLifts.try_emplace(target, 0.0);
     }
     const auto steer = [](AnimatedValue& value, double to, const Tokens::Spring& by) {
-      if (config().appearance.reduceMotion) {
+      if (appearanceSettings().reduceMotion) {
         value.snap(to);
       } else {
         drive(value, to, by);
