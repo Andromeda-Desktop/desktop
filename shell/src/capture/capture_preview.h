@@ -84,6 +84,8 @@ namespace capture_preview {
   // Every card leaves in one fade; `id` is the front one.
   struct Closing {
     CardId id = 0;
+    // The stack's time ran out; the user closed nothing. A failure that comes during this fade ends it.
+    bool automatic = false;
     bool pointer = false;
     bool focus = false;
     bool operator==(const Closing&) const = default;
@@ -238,6 +240,10 @@ namespace capture_preview {
     CardId id = 0;
     bool operator==(const BeginClose&) const = default;
   };
+  // The fade ends early: what is left of the stack comes back.
+  struct EndClose {
+    bool operator==(const EndClose&) const = default;
+  };
   struct ReleaseCard {
     CardId id = 0;
     bool operator==(const ReleaseCard&) const = default;
@@ -264,7 +270,8 @@ namespace capture_preview {
   };
 
   using Effect = std::variant<
-      SetTimer, CancelTimer, BeginClose, ReleaseCard, DropFullPicture, MoveStack, ShowPin, UpdatePin, ReleasePin>;
+      SetTimer, CancelTimer, BeginClose, EndClose, ReleaseCard, DropFullPicture, MoveStack, ShowPin, UpdatePin,
+      ReleasePin>;
 
   struct Transition {
     State state;
