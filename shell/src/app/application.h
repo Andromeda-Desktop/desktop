@@ -234,7 +234,10 @@ struct PowerProfilesState;
 
 class LivePanel;
 class StatsPanel;
-namespace shelf { class ShelfPanel; }
+namespace shelf {
+  class Shelf;
+  class ShelfPanel;
+}
 
 class Application {
 public:
@@ -644,7 +647,7 @@ private:
   std::unique_ptr<ShellFocus> m_shellFocus;
   Bar m_bar;
   Dock m_dock;
-  shelf::ShelfPanel* m_shelf = nullptr; // owned by m_panelManager
+  shelf::ShelfPanel* m_shelfPanel = nullptr; // the panel manager owns it; null until first opened
   // Before the controller: its host sets this and clears it as it goes.
   DesktopWidgetKeys m_desktopWidgetKeys;
   LivePanel* m_livePanel = nullptr; // the panel manager owns it; null until first opened
@@ -666,6 +669,8 @@ private:
   std::unique_ptr<setup::Folder> m_setupFolder;
   // Before m_panelManager: the first start shows its state.
   std::unique_ptr<setup::Steps> m_setupSteps;
+  // Before m_panelManager: the Shelf panel holds a reference to it. After m_dock, which it lets go of as it goes.
+  std::unique_ptr<shelf::Shelf> m_shelf;
   PanelManager m_panelManager;
   std::uint64_t m_phoneAskedPairing = 0; // the last pairing question a Link phone was asked about
   BluetoothPairingNotice m_bluetoothPairingNotice{

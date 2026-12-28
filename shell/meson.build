@@ -645,6 +645,7 @@ _noctalia_source_paths = [
   'src/shell/shelf/file_card.cpp',
   'src/shelf/held_files.cpp',
   'src/shelf/listing.cpp',
+  'src/shell/shelf/shelf.cpp',
   'src/shell/shelf/shelf_store.cpp',
   'src/shell/shelf/shelf_panel.cpp',
   'src/shell/shelf/shelf_edge.cpp',

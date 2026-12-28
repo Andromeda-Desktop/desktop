@@ -175,6 +175,7 @@
 #include "shell/setup/setup_keep_prompt.h"
 #include "shell/setup/setup_steps.h"
 #include "shell/setup_wizard/setup_wizard_panel.h"
+#include "shell/shelf/shelf.h"
 #include "shell/shelf/shelf_panel.h"
 #include "shell/stats/stats_card.h"
 #include "shell/stats/stats_panel.h"
@@ -1149,7 +1150,7 @@ void Application::initPanelManagerAndPanels() {
     });
     return clipboardPanel;
   });
-  auto shelfPanel = std::make_unique<shelf::ShelfPanel>(
+  m_shelf = std::make_unique<shelf::Shelf>(
       m_wayland, m_configService, m_renderContext,
       shelf::DockHooks{
           .setShelf = [this](shelf::Store* store, std::function<void()> changed) {
@@ -1158,11 +1159,16 @@ void Application::initPanelManagerAndPanels() {
           .shelfChanged = [this] { m_dock.shelfChanged(); },
           .visibleOn = [this](wl_output* output) { return m_dock.visibleOn(output); },
       },
-      m_toastOverlay, m_thumbnailService, m_bus.get(),
-      [this] { return screenshotSettings(m_configService.config()).directory; }
+      m_toastOverlay
   );
-  m_shelf = shelfPanel.get();
-  m_panelManager.registerPanel("shelf", std::move(shelfPanel));
+  m_panelManager.registerPanel("shelf", [this] {
+    auto shelfPanel = std::make_unique<shelf::ShelfPanel>(
+        *m_shelf, m_wayland, m_thumbnailService, m_bus.get(), m_dirWatcher,
+        [this] { return screenshotSettings(m_configService.config()).directory; }
+    );
+    m_shelfPanel = shelfPanel.get();
+    return shelfPanel;
+  });
   m_panelManager.registerPanel("quick-capture", [this] {
     return std::make_unique<QuickCapturePanel>(m_notesModule->service(), m_configService);
   });
@@ -1238,9 +1244,9 @@ void Application::initPanelManagerAndPanels() {
   m_desktopShortcuts = controlCenterServices.shortcutServices();
   // A plugin's button refreshes only while its panel is open, and the desktop has none.
   m_desktopShortcuts.scriptApi = nullptr;
-  auto controlCenterPanel = std::make_unique<ControlCenterPanel>(controlCenterServices);
-  ControlCenterPanel* controlCenterPanelPtr = controlCenterPanel.get();
-  m_panelManager.registerPanel("control-center", std::move(controlCenterPanel));
+  m_panelManager.registerPanel("control-center", [services = controlCenterServices] {
+    return std::make_unique<ControlCenterPanel>(services);
+  });
   {
     auto launcherPanel = createLauncher(&m_configService, m_accountsService.get(), &m_asyncTextureCache);
     const ActivationTokenRequest launcherActivation = launcherActivationOf(m_panelManager);
@@ -1268,7 +1274,7 @@ void Application::initPanelManagerAndPanels() {
     launcherPanel->addProvider(
         std::make_unique<PanelProvider>(
             &m_panelManager,
-            panelHooksOf(*controlCenterPanelPtr, m_configService, controlCenterServices.shortcutServices())
+            panelHooksOf(m_configService, controlCenterServices.shortcutServices())
         )
     );
     launcherPanel->addProvider(std::make_unique<CommandProvider>(CommandProvider::Hooks{

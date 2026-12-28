@@ -31,7 +31,7 @@
 }
 
 [[nodiscard]] inline PanelProvider::Hooks
-panelHooksOf(const ControlCenterPanel& controlCenter, const ConfigService& config, const ShortcutServices& services) {
+panelHooksOf(const ConfigService& config, const ShortcutServices& services) {
   // Every switch with a service behind it. Recording is a command: it waits until the launcher is off the screen.
   const std::pair<std::string_view, bool> toggles[]{
       {"wifi", services.network != nullptr},
@@ -57,9 +57,9 @@ panelHooksOf(const ControlCenterPanel& controlCenter, const ConfigService& confi
   }
   return {
       .tabs =
-          [&controlCenter] {
+          [&config] {
             std::vector<PanelTab> tabs;
-            for (const auto& tab : controlCenter.visibleTabsForLauncher()) {
+            for (const auto& tab : ControlCenterPanel::visibleTabsForLauncher(&config)) {
               tabs.push_back(
                   {.key = std::string(tab.key), .title = i18n::tr(tab.titleKey), .glyph = std::string(tab.glyph)}
               );

@@ -73,7 +73,7 @@ public:
     std::string_view titleKey;
     std::string_view glyph;
   };
-  [[nodiscard]] std::vector<LauncherTabEntry> visibleTabsForLauncher() const;
+  [[nodiscard]] static std::vector<LauncherTabEntry> visibleTabsForLauncher(const ConfigService* config);
 
   void create() override;
   void onFrameTick(float deltaMs) override;
@@ -181,6 +181,9 @@ private:
   void selectTab(TabId tab, bool animated = false, bool preserveDetailBack = false);
   // Adds the page's scene, hidden, when it has none yet.
   void buildPage(TabId tab);
+  // The page of `tab`, made at its first use and kept.
+  [[nodiscard]] SheetPage& pageFor(TabId tab);
+  [[nodiscard]] std::unique_ptr<SheetPage> makePage(TabId tab);
   // The next page without a scene that one press from the page on show can open.
   [[nodiscard]] std::optional<TabId> likelyPage() const;
   // Builds the likely pages one per turn of the loop once nothing moves.
@@ -199,11 +202,12 @@ private:
   void finishTabTransition();
   void applyTabTransitionLayout();
   [[nodiscard]] int visibleTabOrdinal(TabId tab) const;
-  [[nodiscard]] bool isTabFeatureAvailable(TabId tab) const;
+  [[nodiscard]] static bool isTabFeatureAvailable(TabId tab, const ConfigService* config);
   [[nodiscard]] TabId tabFromContext(std::string_view context) const;
   [[nodiscard]] static std::size_t tabIndex(TabId id);
 
-  // Page instances (long-lived, survive panel open/close cycles)
+  const ControlCenterServices m_services;
+  // Null until pageFor() made it; a made page survives panel open/close cycles.
   std::array<std::unique_ptr<SheetPage>, kTabCount> m_tabs;
 
   Timer m_buildTimer;
