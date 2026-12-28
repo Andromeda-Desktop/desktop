@@ -49,7 +49,12 @@ pointer() { run "$ROOT/compositor/build-debug/tests/pointer-client" 1280 720 "$@
 home() { run wtype -s 300 -k Home -s 300; sleep 1; }
 # drag COMMAND...: presses on the text, does the rest (X: straight up or down) and lets go. Each at a place of its own:
 # the clock of the pointer begins anew, and two presses at one place would count as a double click.
-drag() { X=$((X + 12)); pointer move "$X" "$Y" pause 200 press 272 pause 60 "${@/#%X/$X}" release 272; }
+drag() {
+  X=$((X + 12))
+  local step steps=()
+  for step; do [[ $step != X ]] || step=$X; steps+=("$step"); done
+  pointer move "$X" "$Y" pause 200 press 272 pause 60 "${steps[@]}" release 272
+}
 
 failed=0
 # copied NAME FROM TO: the drag before took whole lines one after the other, from line FROM or before to TO or after.
@@ -121,6 +126,8 @@ sleep 0.5
 action view.text
 wait_for "the text did not show" logged "the text fits the window"
 home
+text_there() { action edit.select-all; action edit.copy; sleep 0.3; run timeout 5 wl-paste -n 2> /dev/null | grep -q Line001; }
+wait_for "the first page's text did not come" text_there
 drag move X $((Y + 20)) pause 60 $(scroll 40 40) axis-stop vertical pause 400
 copied 7-text-scroll 39 42
 home
