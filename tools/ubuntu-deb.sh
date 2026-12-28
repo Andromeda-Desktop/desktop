@@ -124,7 +124,7 @@ docker run --rm --network host --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT:/o" -v 
   apt-get -o Acquire::Retries=5 update
   if [ -n "$ANDROMEDA_APP" ]; then
     debs=$(ls /o/andromeda-"$ANDROMEDA_APP"_*.deb 2> /dev/null)
-    [ "$ANDROMEDA_APP" != libdesk ] || debs="$debs $(ls /o/andromeda-files_*.deb /o/andromeda-terminal_*.deb /o/andromeda-player_*.deb /o/andromeda-viewer_*.deb /o/andromeda-calculator_*.deb /o/andromeda-time_*.deb /o/andromeda-store_*.deb /o/andromeda-editor_*.deb /o/andromeda-notes_*.deb /o/andromeda-markup_*.deb /o/andromeda-wallpaper_*.deb)"
+    [ "$ANDROMEDA_APP" != libdesk ] || debs="$debs $(ls /o/andromeda-kit_*.deb /o/andromeda-files_*.deb /o/andromeda-terminal_*.deb /o/andromeda-player_*.deb /o/andromeda-viewer_*.deb /o/andromeda-calculator_*.deb /o/andromeda-time_*.deb /o/andromeda-store_*.deb /o/andromeda-editor_*.deb /o/andromeda-notes_*.deb /o/andromeda-markup_*.deb /o/andromeda-wallpaper_*.deb)"
   else
     debs=$(ls /o/*.deb /o/extra/*.deb 2> /dev/null | grep -v "/andromeda_\|/andromeda-dbgsym_")
     # The shell needs andromeda-markup, which needs libdesk: their empty debs of this build stand in for the real ones,

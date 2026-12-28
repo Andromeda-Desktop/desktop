@@ -24,8 +24,10 @@ void WallpaperAppWindow::open(const std::string& token) {
   const auto entry = std::ranges::find(entries, wallpaper_wire::kApp, &DesktopEntry::id);
   if (entry == entries.end()) {
     (void)m_notifications.addInternal(
-        kShellNotificationAppName, i18n::tr("notifications.internal.wallpaper-missing-title"),
-        i18n::tr("notifications.internal.wallpaper-missing-body")
+        {.appName = kShellNotificationAppName,
+         .summary = i18n::tr("notifications.internal.wallpaper-missing-title"),
+         .body = i18n::tr("notifications.internal.wallpaper-missing-body"),
+         .target = NoticeTarget::Nothing{}}
     );
     return;
   }

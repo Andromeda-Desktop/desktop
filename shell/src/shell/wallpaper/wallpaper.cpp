@@ -1378,7 +1378,7 @@ void Wallpaper::createInstance(const WaylandOutput& output) {
     const auto sw = static_cast<float>(width);
     const auto sh = static_cast<float>(height);
     // Every panel that maps sends a configure; one of the same size leaves a released picture away.
-    if (inst->sourceReleased && inst->surface->parked() && inst->sceneRoot->width() == sw
+    if (inst->source != WallpaperSource::Shown && inst->surface->parked() && inst->sceneRoot->width() == sw
         && inst->sceneRoot->height() == sh) {
       return;
     }

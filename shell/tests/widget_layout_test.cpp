@@ -101,7 +101,7 @@ namespace {
     toml::array saved;
     for (const GridWidgetState& widget : widgets) {
       toml::table table;
-      andromeda::config::writeDesktopSpot(table, widget.spot);
+      widgets::writeDesktopSpot(table, widget.spot);
       saved.push_back(std::move(table));
     }
     toml::table root;
@@ -112,7 +112,7 @@ namespace {
 
     std::vector<GridWidgetState> out = widgets;
     for (std::size_t i = 0; i < out.size(); ++i) {
-      out[i].spot = andromeda::config::readDesktopSpot(*(*parsed["widget"].as_array())[i].as_table(), "test");
+      out[i].spot = widgets::readDesktopSpot(*(*parsed["widget"].as_array())[i].as_table(), "test");
     }
     return out;
   }
@@ -700,10 +700,10 @@ namespace {
         "size = 'large'\ncolumn = 9223372036854775807\nrow = -9223372036854775808\n"
         "[old]\ncx = nan\ncy = inf\nbox_width = -4.0\nplacement_width = 1e300\n"
     );
-    const auto spot = andromeda::config::readDesktopSpot(parsed, "test");
+    const auto spot = widgets::readDesktopSpot(parsed, "test");
     TEST_CHECK(std::get<GridSpot>(spot).place.column == kMax);
     TEST_CHECK(std::get<GridSpot>(spot).place.row == kMin);
-    const auto old = std::get<OldPlace>(andromeda::config::readDesktopSpot(*parsed["old"].as_table(), "test"));
+    const auto old = std::get<OldPlace>(widgets::readDesktopSpot(*parsed["old"].as_table(), "test"));
     TEST_CHECK(old.cx == 0.0F && old.cy == 0.0F && old.boxWidth == 0.0F);
   }
 
@@ -736,7 +736,7 @@ namespace {
 
   void checkUnknownSize() {
     const toml::table parsed = toml::parse("size = 'enormous'\ncolumn = 2\nrow = 1\n");
-    const auto spot = std::get<GridSpot>(andromeda::config::readDesktopSpot(parsed, "test"));
+    const auto spot = std::get<GridSpot>(widgets::readDesktopSpot(parsed, "test"));
     TEST_CHECK(spot.size == WidgetSize::Small);
     TEST_CHECK((spot.place == GridPlace{2, 1, 0}));
   }

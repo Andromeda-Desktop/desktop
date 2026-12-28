@@ -1,5 +1,6 @@
 #include "config/config_service.h"
 #include "scripting/plugin_manager.h"
+#include "capture/screenshot_settings.h"
 #include "config/config_types.h"
 #include "dbus/andromeda/system_health_service.h"
 #include "dbus/logind/power_config_service.h"
@@ -132,7 +133,7 @@ bool SettingsWindow::addPartRow(const settings::SettingsPart& part, Flex*& card,
   }
   std::string value;
   if (part.id == "screenshot" && m_config != nullptr) {
-    const auto& shot = m_config->config().shell.screenshot;
+    const auto& shot = screenshotSettings(m_config->config());
     value = i18n::tr(
         shot.copyToClipboard && shot.saveToFile ? "settings.window.shot-copy-save"
             : shot.copyToClipboard              ? "settings.window.shot-copy"

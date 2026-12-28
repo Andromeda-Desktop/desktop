@@ -821,7 +821,7 @@ namespace {
 
     root.insert("appearance", std::move(appearance));
 
-    const LockscreenConfig& ls = lockscreenSettings(config);
+    const LockscreenConfig& ls = config.lockscreen;
     toml::table lockscreen;
     lockscreen.insert_or_assign("theme", ls.theme);
     lockscreen.insert_or_assign("layout", ls.layout);
@@ -868,11 +868,11 @@ namespace {
     );
     lockscreen.insert_or_assign("greeting_after", oneOf(ls.greetingAfter, {"stay", "fade"}, "stay"));
     lockscreen.insert_or_assign("greeting_on_startup", ls.greetingOnStartup);
-    lockscreen.insert_or_assign("keyboard", onScreenKeyboardSettings(config).enabled);
-    lockscreen.insert_or_assign("keyboard_design", oneOf(onScreenKeyboardSettings(config).design, {"deck", "pocket"}, "deck"));
-    lockscreen.insert_or_assign("keyboard_look", oneOf(onScreenKeyboardSettings(config).look, {"backlit", "clear"}, "backlit"));
+    lockscreen.insert_or_assign("keyboard", config.onScreenKeyboard.enabled);
+    lockscreen.insert_or_assign("keyboard_design", oneOf(config.onScreenKeyboard.design, {"deck", "pocket"}, "deck"));
+    lockscreen.insert_or_assign("keyboard_look", oneOf(config.onScreenKeyboard.look, {"backlit", "clear"}, "backlit"));
     lockscreen.insert_or_assign(
-        "keyboard_open", std::string(enumToKey(kOnScreenKeyboardOpens, onScreenKeyboardSettings(config).open))
+        "keyboard_open", std::string(enumToKey(kOnScreenKeyboardOpens, config.onScreenKeyboard.open))
     );
     lockscreen.insert_or_assign("language", config.language);
     root.insert("lockscreen", std::move(lockscreen));
@@ -1364,7 +1364,7 @@ namespace {
 
       const auto pin = readGreeterConfiguredOutput();
       wallpaperPath = resolveSyncWallpaperPath(config, pin);
-      const auto stagedWallpaper = stageWallpaper(staging, wallpaperPath, lockscreenSettings(config), bakes);
+      const auto stagedWallpaper = stageWallpaper(staging, wallpaperPath, config.lockscreen, bakes);
       result.bakes = std::move(bakes.pending);
       if (!stagedWallpaper.has_value()) {
         return result;

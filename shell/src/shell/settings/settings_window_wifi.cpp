@@ -637,7 +637,7 @@ void SettingsWindow::addPowerContent(
   std::optional<std::chrono::seconds> locksAfter;
   if (m_config != nullptr) {
     const auto& behaviors = idleSettings(m_config->config()).behaviors;
-    const auto lock = std::ranges::find_if(behaviors, [](const IdleBehaviorConfig& behavior) {
+    const auto lock = std::ranges::find_if(behaviors, [](const IdleBehavior& behavior) {
       return behavior.enabled
           && behavior.timeoutSeconds > 0.0
           && (behavior.action == "lock" || behavior.action == "lock_and_suspend");

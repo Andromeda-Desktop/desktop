@@ -2,6 +2,7 @@
 
 #include "config/config_types.h"
 #include "i18n/i18n.h"
+#include "launcher/launcher_settings.h"
 #include "shell/settings/settings_group.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_control_factory.h"
@@ -94,10 +95,10 @@ namespace settings {
       const auto* width = page.row("shell.launcher.width");
       const auto* grid = page.row("shell.launcher.app_grid");
       const double now = width != nullptr ? std::get<SliderSetting>(width->control).value
-                                          : static_cast<double>(ShellConfig::LauncherConfig::kDefaultWidth);
+                                          : static_cast<double>(LauncherSettings::kDefaultWidth);
       // The usual width stands at a little over half the picture.
       const float wide = std::clamp(
-          static_cast<float>(now / ShellConfig::LauncherConfig::kDefaultWidth) * unit * 0.55F, 160.0F, unit - 24.0F
+          static_cast<float>(now / LauncherSettings::kDefaultWidth) * unit * 0.55F, 160.0F, unit - 24.0F
       );
       const bool icons = grid != nullptr && std::get<ToggleSetting>(grid->control).checked;
       Picture drawing(unit * scale, unit, kPreviewHeight, Tokens::radiusR12);
@@ -117,7 +118,7 @@ namespace settings {
         amount.low = pieces::amountWord(text("narrow"), scale);
         amount.high = pieces::amountWord(text("wide"), scale);
         page.add(*card, page.sliderRow(text("width"), std::move(amount)), {width});
-        constexpr auto kUsual = ShellConfig::LauncherConfig::kDefaultWidth;
+        static constexpr auto kUsual = LauncherSettings::kDefaultWidth;
         const double now = std::get<SliderSetting>(width->control).value;
         if (static_cast<std::int32_t>(std::lround(now)) != kUsual) {
           card->addChild(

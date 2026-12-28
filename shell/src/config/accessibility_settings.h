@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config/enum_option.h"
+#include "design_tokens.h"
 
 #include <cstdint>
 #include <string>
@@ -23,7 +24,7 @@ constexpr EnumOption<CaptionsSize> kCaptionsSizes[] = {
 
 // [accessibility]: the interface and text scale that every surface draws with, and the speech settings.
 struct AccessibilityConfig {
-  float uiScale = 1.0F;
+  float uiScale = Tokens::interfaceDefaultScale;
   float textScale = 1.05F; // text only; ui_scale scales the whole interface
   bool highContrast = false;
   bool flashScreenOnAlerts = false;

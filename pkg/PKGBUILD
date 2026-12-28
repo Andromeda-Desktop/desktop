@@ -458,7 +458,7 @@ package_andromeda-calculator-git() {
 package_andromeda-wallpaper-git() {
   _check_libdesk_abi || return 1
   pkgdesc='Andromeda Wallpaper: the wallpaper picker'
-  depends=("${_app_libs[@]}" "andromeda-libdesk-abi=$_libdesk_abi")
+  depends=("${_app_libs[@]}" "andromeda-kit-abi=$_libdesk_abi")
   meson install --no-rebuild -C build-wallpaper --destdir "$pkgdir" --skip-subprojects
   _notices
   _pin_depends
