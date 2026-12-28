@@ -4,7 +4,7 @@
 #include "input/finger_scroll.h"
 #include "input/large_pointer.h"
 #include "input/pointer_shake.h"
-#include "model/pointer_port.h"
+#include "policy/cursor_part.h"
 #include "scene/ssd_frame_geometry.h"
 #include "util/listener.h"
 #include "util/tracked.h"
@@ -57,7 +57,7 @@ namespace andromeda {
     wlr_tablet_manager_v2* tablets = nullptr;
   };
 
-  class Cursor final : public PointerPort {
+  class Cursor final : public CursorPart {
     struct PassthroughGrab {};
     // What the drop does with the dragged window. A press of the free mouse
     // button retargets it (input.window_drag_toggle). The window's own state is
@@ -183,7 +183,7 @@ namespace andromeda {
     Cursor(const Cursor&) = delete;
     Cursor& operator=(const Cursor&) = delete;
 
-    [[nodiscard]] wlr_cursor* wlr() const { return m_cursor; }
+    [[nodiscard]] wlr_cursor* wlr() const override { return m_cursor; }
 
     [[nodiscard]] std::optional<PointerPosition> position() const override;
     [[nodiscard]] bool visible() const override { return !m_cursorHidden; }
@@ -220,13 +220,10 @@ namespace andromeda {
     // Re-sends the pointer to the cursor effect after outputs were added, moved or removed. wlr_cursor must have
     // clamped the pointer onto the new layout first.
     void handleOutputLayoutChange();
-    // A client holds the pointer still and reads raw motion.
-    [[nodiscard]] bool pointerLocked() const;
-    // A client holds the pointer still or keeps it in a region.
-    [[nodiscard]] bool pointerConstrained() const { return m_activeConstraint != nullptr; }
-    // Re-resolve pointer focus against the surface under the cursor.
-    void refreshPointerFocus();
-    [[nodiscard]] wlr_xcursor_manager* xcursorManager() const { return m_xcursorManager; }
+    [[nodiscard]] bool pointerLocked() const override;
+    [[nodiscard]] bool pointerConstrained() const override { return m_activeConstraint != nullptr; }
+    void refreshPointerFocus() override;
+    [[nodiscard]] wlr_xcursor_manager* xcursorManager() const override { return m_xcursorManager; }
     [[nodiscard]] bool canCaptureInput() const;
     void setInputCaptured(bool captured);
     [[nodiscard]] View* grabbedView() const;
@@ -240,13 +237,9 @@ namespace andromeda {
     // Absolute motion from the device then spans only the output.
     void mapInputToOutput(wlr_input_device* device, wlr_output* output);
     void applyConfig();
-    // Discard partial notches when compositor-owned wheel input changes context.
-    void resetWheelAccumulation();
-    // Data-device drags can scroll a scrolling workspace while held at its
-    // primary-axis edge. Seat owns the drag lifecycle; Cursor owns its pointer
-    // position and timer-driven motion.
-    void beginToplevelDrag(View* view, int x, int y, bool tileOnDrop);
-    void finishToplevelDrag(bool place);
+    void resetWheelAccumulation() override;
+    void beginToplevelDrag(View* view, int x, int y, bool tileOnDrop) override;
+    void finishToplevelDrag(bool place) override;
     void handleDataDragStarted();
     void handleDataDragEnded();
     void setCursorSurface(wlr_surface* surface, int32_t hotspotX, int32_t hotspotY, wl_client* owner);
@@ -254,7 +247,7 @@ namespace andromeda {
     // Rulebook §10: the arrow becomes the busy cursor (arrow + spinner) while an app launch is pending.
     void setLaunchBusy(bool busy);
     void noteActivity();
-    void hideCursor();
+    void hideCursor() override;
     bool beginMove(View* view, uint32_t button, bool deferUntilThreshold = false);
     bool beginResize(View* view, uint32_t edges, uint32_t button);
     // A second title-bar press within the double-click time: exits fullscreen or toggles maximize.
@@ -265,16 +258,13 @@ namespace andromeda {
     void warpToPreservingFocus(double lx, double ly);
     // Where a view rests once pending arrangement settles, in layout coordinates.
     wlr_box viewTargetBox(View& view);
-    // A layout-mode reload can replace the layout that owns a tiled resize.
-    void cancelStaleTiledResize();
+    void cancelStaleTiledResize() override;
     // End the pointer grabs whose meaning depends on the workspace axis before a
     // layout change: pointer strip scrolling and a tiled resize session. Move and
     // floating resize keep running.
     void cancelLayoutInteraction();
     void handleNewConstraint(wlr_pointer_constraint_v1* constraint);
-    // A fullscreen game that has the focus and asked for the mouse gets it, also when the pointer rests on another
-    // display: focus that came from the keyboard brings the pointer along. Any other window leaves the pointer alone.
-    void bringPointerToGame(View& view);
+    void bringPointerToGame(View& view) override;
     // Recompute compositor cursor (mod-held resize/move affordance, or active grab).
     void refreshInteractiveCursor();
     // What lies at a point changed and no frame follows from it (a new input region): the output under the pointer
@@ -282,17 +272,12 @@ namespace andromeda {
     void refreshAfterHitChange();
     // Hide immediately after a non-modifier key press when configured.
     void noteTyping();
-    void cancelSceneRefocus() { setSceneRefocus(SceneRefocus::Idle); }
-    // A keyboard escape from confinement must wait for an actual pointer re-entry before hover can refocus it.
-    void releaseRuleConfinement(View& view);
-    // Compositor-owned cursor override for grabs the Cursor does not track
-    // (overview drag). nullptr restores the client cursor.
-    void overrideCursor(const char* name) { setCompositorCursor(name); }
+    void cancelSceneRefocus() override { setSceneRefocus(SceneRefocus::Idle); }
+    void releaseRuleConfinement(View& view) override;
+    void overrideCursor(const char* name) override { setCompositorCursor(name); }
     [[nodiscard]] bool compositorOwnsCursor() const { return m_compositorOwnsCursor; }
-    // Presses and one touch point that arrive while the overview zooms back in wait for the close to land, then reach
-    // what is under the pointer or finger at that moment. A press released during the close arrives as a click.
-    void deliverCloseHeldInput();
-    void dropCloseHeldInput();
+    void deliverCloseHeldInput() override;
+    void dropCloseHeldInput() override;
 #ifdef ANDROMEDA_TEST_IPC
     struct RenderedCursorStateForTest {
       uint32_t textureWidth = 0;
@@ -316,11 +301,8 @@ namespace andromeda {
     // on every focus change, which would leave the client with a button held forever. An already focused surface
     // receives a motion instead, so a press never uses a position from before the surface moved under the cursor.
     void setPointerFocus(wlr_surface* surface, double sx, double sy, uint32_t timeMsec);
-    void clearPointerFocus();
-    // Clear pointer focus even while a client holds a button: a session lock
-    // takes the seat away entirely, and a tablet handing a stroke back to
-    // tablet-v2 must not leave the surface receiving doubled input.
-    void clearPointerFocusOverridingGrab();
+    void clearPointerFocus() override;
+    void clearPointerFocusOverridingGrab() override;
     // Record the cursor shape the focused client asked for, so a compositor
     // override can hand it back without making the client resend it.
     void setCursorShape(const char* name, wl_client* owner);

@@ -29,6 +29,7 @@ namespace andromeda {
   class SessionLock;
   class View;
   class Workspace;
+  enum class KeybindAction;
   struct ConfigReloadResult;
   struct InputDeviceInfo;
   struct Keybind;
@@ -124,7 +125,8 @@ namespace andromeda {
     virtual void reconcileDynamicWorkspaces() = 0;
     // Runs `action` as `andromeda msg <action>` does, and returns its reply.
     virtual nlohmann::json runAction(std::string_view action) = 0;
-    // Runs the action of `bind`, which has a handler (actions.h). False, and why in `error`, when it did nothing.
+    [[nodiscard]] virtual bool hasActionHandler(KeybindAction action) const = 0;
+    // Runs the action of `bind`, which has a handler. False, and why in `error`, when it did nothing.
     virtual bool runActionHandler(const Keybind& bind, std::string* error) = 0;
     virtual void submapChanged() = 0;
     // Forks a program the session runs for itself into its own scope under app.slice, where app launches get theirs;

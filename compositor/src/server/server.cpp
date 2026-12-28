@@ -24,6 +24,7 @@
 #include "input/gestures.h"
 #include "input/hover_clicker.h"
 #include "input/input_capture.h"
+#include "input/key_dispatch.h"
 #include "input/keybinds.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
@@ -812,6 +813,8 @@ namespace andromeda {
 
   nlohmann::json Server::runAction(std::string_view action) { return IpcCommands::msg(*this, action); }
 
+  bool Server::hasActionHandler(KeybindAction action) const { return actionHandlerFor(action) != nullptr; }
+
   bool Server::runActionHandler(const Keybind& bind, std::string* error) {
     return actionHandlerFor(bind.action)(*this, bind, error);
   }
@@ -912,7 +915,7 @@ namespace andromeda {
     }
     if ((capabilities & 1U) != 0) {
       for (const auto& keyboard : m_keyboards->all()) {
-        keyboard->prepareInputCapture(!active);
+        m_keyDispatch->prepareInputCapture(*keyboard, !active);
       }
       if (active) {
         m_keyboards->clearFocus();
@@ -1078,7 +1081,8 @@ namespace andromeda {
 
   Server::Server()
       : m_nested(nestedSession()), m_focus(std::make_unique<FocusManager>(m_policy)),
-        m_keybinds(std::make_unique<Keybinds>(m_policy, m_nested)), m_keyboards(std::make_unique<Keyboards>(m_policy)),
+        m_keybinds(std::make_unique<Keybinds>(m_policy, m_nested)),
+        m_keyDispatch(std::make_unique<KeyDispatch>(m_policy)), m_keyboards(std::make_unique<Keyboards>(m_policy)),
         m_animationLoop(std::make_unique<AnimationLoop>()),
         m_model{
             .device = m_device,
@@ -1126,10 +1130,25 @@ namespace andromeda {
                     .stillCapture = m_stillCapture,
                     .xwayland = m_xwayland,
                 },
+            .above =
+                {
+                    .cursor = m_cursor,
+                    .desktopShell = m_desktopShell,
+                    .eisInput = m_eisInput,
+                    .gestures = m_gestures,
+                    .globalShortcuts = m_globalShortcutService,
+                    .inputCapture = m_inputCapture,
+                    .inputMethodRelay = m_inputMethodRelay,
+                    .largeText = m_largeText,
+                    .overview = m_overview,
+                    .seat = m_seat,
+                    .xwayland = m_xwayland,
+                },
             .focus = *m_focus,
             .keybinds = *m_keybinds,
             .keyboards = *m_keyboards,
             .requests = *this,
+            .keys = *m_keyDispatch,
         } {
     m_ports.activity = this;
     m_ports.focus = m_focus.get();

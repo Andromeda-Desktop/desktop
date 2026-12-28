@@ -97,6 +97,7 @@ namespace andromeda {
 
   private:
     void syncLayout(Keyboard* source);
+    void configure(Keyboard& keyboard);
     bool adoptSystemKeymap(XkbNames names);
 
     const PolicyContext& m_context;

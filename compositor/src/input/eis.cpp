@@ -3,21 +3,21 @@
 #include "core/log.h"
 #include "core/render_device.h"
 #include "core/session_state.h"
-#include "input/cursor.h"
 #include "input/eis_socket.h"
 #include "input/event_time.h"
 #include "input/input_settings.h"
 #include "input/keyboard.h"
 #include "input/keyboard_layout.h"
 #include "input/keyboards.h"
-#include "input/seat.h"
 #include "output/output.h"
 #include "output/screens.h"
+#include "policy/cursor_part.h"
 #include "policy/policy_context.h"
+#include "policy/seat_part.h"
 #include "policy/server_requests.h"
+#include "policy/xwayland_part.h"
 #include "scene/quit_confirm.h"
 #include "wlr.h"
-#include "xwayland/xwayland.h"
 
 #include <algorithm>
 #include <array>
@@ -453,7 +453,7 @@ namespace andromeda {
             }
             // Regions use Xwayland coordinates when it runs (X clients), else layout coordinates.
             wlr_box area = box;
-            if (Xwayland* xwayland = policy.parts.xwayland.get(); xwayland != nullptr) {
+            if (XwaylandPart* xwayland = policy.above.xwayland.get(); xwayland != nullptr) {
               const auto mapped = xwayland->region(output->output, box.x, box.y);
               area = {.x = mapped.x.x, .y = mapped.x.y, .width = mapped.x.width, .height = mapped.x.height};
             }
@@ -600,8 +600,8 @@ namespace andromeda {
         if (!std::isfinite(dx) || !std::isfinite(dy)) {
           break;
         }
-        if (Xwayland* xwayland = policy.parts.xwayland.get()) {
-          const wlr_cursor* cursor = policy.parts.cursor->wlr();
+        if (XwaylandPart* xwayland = policy.above.xwayland.get()) {
+          const wlr_cursor* cursor = policy.above.cursor->wlr();
           const Output* under = policy.model.screens.at(cursor->x, cursor->y);
           wlr_output* output = under != nullptr ? under->wlr() : nullptr;
           const auto mapped = xwayland->pointerRegion(xwayland->region(output, cursor->x, cursor->y));
@@ -635,7 +635,7 @@ namespace andromeda {
         }
         double logicalX = x;
         double logicalY = y;
-        if (Xwayland* xwayland = policy.parts.xwayland.get(); xwayland != nullptr) {
+        if (XwaylandPart* xwayland = policy.above.xwayland.get(); xwayland != nullptr) {
           const auto mapped = xwayland->pointerRegion(xwayland->regionAtX(x, y));
           logicalX = mapped.layout.x + (x - mapped.x.x) / mapped.scale;
           logicalY = mapped.layout.y + (y - mapped.x.y) / mapped.scale;

@@ -31,8 +31,7 @@ namespace andromeda {
 
     void setEnabled(bool enabled);
     // True: the reader took the key. `modifiers` are those in effect before it; `reserved` keys are never taken.
-    [[nodiscard]] bool
-    key(Keyboard& keyboard, wlr_keyboard_key_event& event, uint32_t modifiers, bool reserved);
+    [[nodiscard]] bool key(Keyboard& keyboard, wlr_keyboard_key_event& event, uint32_t modifiers, bool reserved);
     void forget(const Keyboard& keyboard);
     // Why the reader turned itself off; empty otherwise.
     [[nodiscard]] const std::string& notice() const { return m_notice; }

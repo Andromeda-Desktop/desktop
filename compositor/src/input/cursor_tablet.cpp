@@ -3,8 +3,8 @@
 #include "input/hover_clicker.h"
 #include "input/input_capture.h"
 #include "input/large_text_reader.h"
-#include "input/seat.h"
 #include "input/text_input.h"
+#include "policy/seat_part.h"
 #include "policy/server_requests.h"
 #include "server/focus.h"
 #include "server/focus_grab.h"
@@ -129,7 +129,7 @@ namespace andromeda {
     // Release a tip that was left down through emulation.
     if (state->emulating && state->tipDown) {
       processButton(event->time_msec, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED);
-      wlr_seat_pointer_notify_frame(m_context.parts.seat->wlr());
+      wlr_seat_pointer_notify_frame(m_context.above.seat->wlr());
     }
     if (!state->emulating && state->v2->focused_surface != nullptr) {
       wlr_tablet_v2_tablet_tool_notify_proximity_out(state->v2);
@@ -175,7 +175,7 @@ namespace andromeda {
           event->time_msec, BTN_LEFT, down ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED
       );
       m_buttonFromPen = false;
-      wlr_seat_pointer_notify_frame(m_context.parts.seat->wlr());
+      wlr_seat_pointer_notify_frame(m_context.above.seat->wlr());
       return;
     }
     if (down) {
@@ -247,7 +247,7 @@ namespace andromeda {
     processButton(
         event->time_msec, mapped, pressed ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED
     );
-    wlr_seat_pointer_notify_frame(m_context.parts.seat->wlr());
+    wlr_seat_pointer_notify_frame(m_context.above.seat->wlr());
   }
 
 } // namespace andromeda

@@ -2,17 +2,17 @@
 
 #include "core/log.h"
 #include "core/session_state.h"
-#include "input/cursor.h"
 #include "input/input_settings.h"
 #include "input/keyboards.h"
-#include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "layout/layout.h"
 #include "model/output_policy_port.h"
 #include "output/output.h"
 #include "output/screens.h"
-#include "overview/overview.h"
+#include "policy/cursor_part.h"
+#include "policy/overview_part.h"
 #include "policy/policy_context.h"
+#include "policy/seat_part.h"
 #include "policy/server_requests.h"
 #include "scene/node.h"
 #include "scene/scene_layers.h"
@@ -126,7 +126,7 @@ namespace andromeda {
       m_context.model.windows.scratchpads()->noteFocus(view);
     }
 
-    View* previous = View::fromSurface(m_context.parts.seat->wlr()->keyboard_state.focused_surface);
+    View* previous = View::fromSurface(m_context.above.seat->wlr()->keyboard_state.focused_surface);
     // Read the rule before changing activation: a match.is_focused rule stops matching as soon as focus moves.
     const bool leavingConfinement = previous != nullptr && previous != seatTarget && previous->confinePointer();
     m_context.model.windows.registry().promote(view);
@@ -146,12 +146,12 @@ namespace andromeda {
     m_lastRaise = raise;
     // A focus choice made after a scene change outranks the pending refocus of the window under the pointer.
     if (reason != FocusReason::PointerScene) {
-      m_context.parts.cursor->cancelSceneRefocus();
+      m_context.above.cursor->cancelSceneRefocus();
     }
     // Keep workspace focus while exclusive layer-shell holds the seat; refocus applies it later. focus() also returns
     // the seat to a layer that was uncovered by a fullscreen window leaving. Overview owns the seat the same way, but
     // keeps the chrome so card borders track the focused window; the keyboard enter replays when it closes.
-    const bool overviewActive = m_context.parts.overview != nullptr && m_context.parts.overview->active();
+    const bool overviewActive = m_context.above.overview != nullptr && m_context.above.overview->active();
     if (LayerSurface* layer = exclusiveKeyboardLayer()) {
       layer->focus();
       m_layerReturn = view;
@@ -165,7 +165,7 @@ namespace andromeda {
     }
     m_context.model.ports.outputPolicy->refreshOutputPolicies();
     if (overviewActive) {
-      m_context.parts.overview->onFocusChanged();
+      m_context.above.overview->onFocusChanged();
     }
     // Pointer presses, compositor grabs, and completed gestures already align focus with their target. Keyboard and
     // activation-driven focus can instead replace the scene beneath a stationary pointer, so let the next eligible
@@ -176,11 +176,11 @@ namespace andromeda {
         && reason != FocusReason::DragDrop
         && reason != FocusReason::Gesture) {
       if (leavingConfinement) {
-        m_context.parts.cursor->releaseRuleConfinement(*previous);
+        m_context.above.cursor->releaseRuleConfinement(*previous);
       } else {
-        m_context.parts.cursor->invalidateHoverFocus();
+        m_context.above.cursor->invalidateHoverFocus();
       }
-      m_context.parts.cursor->bringPointerToGame(*seatTarget);
+      m_context.above.cursor->bringPointerToGame(*seatTarget);
     }
 
     // Derive reveal policy from the focus reason.
@@ -216,7 +216,7 @@ namespace andromeda {
     if (view->mapped()
         && !view->acceptsKeyboardFocus()
         && view->rootSurface() != nullptr
-        && m_context.parts.seat->wlr()->keyboard_state.focused_surface == view->rootSurface()) {
+        && m_context.above.seat->wlr()->keyboard_state.focused_surface == view->rootSurface()) {
       clearKeyboardFocus();
       refocus();
     }
@@ -228,8 +228,8 @@ namespace andromeda {
     }
     // A pointer drag clears normal pointer focus even when keyboard focus returns to the same activated view. The
     // synthetic motion after release must still get one chance to select the drop target under the cursor.
-    m_context.parts.cursor->invalidateHoverFocus();
-    View* seatFocused = View::fromSurface(m_context.parts.seat->wlr()->keyboard_state.focused_surface);
+    m_context.above.cursor->invalidateHoverFocus();
+    View* seatFocused = View::fromSurface(m_context.above.seat->wlr()->keyboard_state.focused_surface);
     for (const auto& entry : m_context.model.windows.registry().all()) {
       if (entry->mapped() && entry->activated() && (entry->onActiveWorkspace() || entry->pinned())) {
         if (entry.get() == seatFocused) {
@@ -243,7 +243,7 @@ namespace andromeda {
 
   wlr_surface* FocusManager::focusedSurface() const { return seat()->keyboard_state.focused_surface; }
 
-  wlr_seat* FocusManager::seat() const { return m_context.parts.seat->wlr(); }
+  wlr_seat* FocusManager::seat() const { return m_context.above.seat->wlr(); }
 
   LayerSurface* FocusManager::exclusiveKeyboardLayer() const {
     for (const auto& entry : m_context.model.windows.layerSurfaces()) {
@@ -255,11 +255,11 @@ namespace andromeda {
   }
 
   bool FocusManager::retainCurrentKeyboardFocus() {
-    if (m_context.parts.overview != nullptr && m_context.parts.overview->active()) {
+    if (m_context.above.overview != nullptr && m_context.above.overview->active()) {
       return false;
     }
 
-    wlr_surface* focusedSurface = m_context.parts.seat->wlr()->keyboard_state.focused_surface;
+    wlr_surface* focusedSurface = m_context.above.seat->wlr()->keyboard_state.focused_surface;
     if (focusedSurface == nullptr || !focusedSurface->mapped) {
       return false;
     }
@@ -318,7 +318,7 @@ namespace andromeda {
       return;
     }
     if (LayerSurface* layer = exclusiveKeyboardLayer()) {
-      wlr_surface* focusedSurface = m_context.parts.seat->wlr()->keyboard_state.focused_surface;
+      wlr_surface* focusedSurface = m_context.above.seat->wlr()->keyboard_state.focused_surface;
       if (focusedSurface != nullptr && focusedSurface->mapped && LayerSurface::fromSurface(focusedSurface) == layer) {
         // Infrastructure changes must not replace this layer's popup with its
         // root surface. Explicit interactions still call focus() directly.
@@ -353,7 +353,7 @@ namespace andromeda {
   }
 
   void FocusManager::layerTakesSeat() {
-    wlr_surface* focused = m_context.parts.seat->wlr()->keyboard_state.focused_surface;
+    wlr_surface* focused = m_context.above.seat->wlr()->keyboard_state.focused_surface;
     if (View* view = View::fromSurface(focused)) {
       m_layerReturn = view;
     } else if (focused == nullptr) {
@@ -370,7 +370,7 @@ namespace andromeda {
 
   void FocusManager::refocusAfterUnplug() {
     const auto focused = [this] {
-      return View::fromSurface(m_context.parts.seat->wlr()->keyboard_state.focused_surface);
+      return View::fromSurface(m_context.above.seat->wlr()->keyboard_state.focused_surface);
     };
     View* before = focused();
     refocus();
@@ -387,7 +387,7 @@ namespace andromeda {
     if (view == nullptr) {
       return;
     }
-    if (View::fromSurface(m_context.parts.seat->wlr()->keyboard_state.focused_surface) != m_unplugStandIn.get()) {
+    if (View::fromSurface(m_context.above.seat->wlr()->keyboard_state.focused_surface) != m_unplugStandIn.get()) {
       m_unpluggedFocus.reset();
       return;
     }
@@ -399,7 +399,7 @@ namespace andromeda {
 
   void FocusManager::refocus(Output* preferred) {
     // If a scratchpad is open and it already has focus, don't steal it.
-    auto surface = m_context.parts.seat->wlr()->keyboard_state.focused_surface;
+    auto surface = m_context.above.seat->wlr()->keyboard_state.focused_surface;
     auto focused = View::fromSurface(surface);
     auto pad = m_context.model.windows.scratchpads();
     if (preferred != nullptr
@@ -508,7 +508,7 @@ namespace andromeda {
   void FocusManager::clearKeyboardFocus() {
     m_layerReturn.reset();
     deactivateViews(nullptr);
-    wlr_seat* seat = m_context.parts.seat->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     // Overview and other compositor-owned states must not leave an xdg popup
     // grab intercepting both this clear and the later focus restoration. Keep
     // an active data-device drag intact because its completion performs an
@@ -523,7 +523,7 @@ namespace andromeda {
   void FocusManager::clearNormalFocus() {
     // A lock takes the whole seat, so the pointer goes too. Everything else is
     // the same teardown as clearKeyboardFocus.
-    m_context.parts.cursor->clearPointerFocusOverridingGrab();
+    m_context.above.cursor->clearPointerFocusOverridingGrab();
     clearKeyboardFocus();
   }
 
@@ -536,7 +536,7 @@ namespace andromeda {
   std::optional<SsdFrameHit> FocusManager::ssdFrameAt(double lx, double ly) const {
     if (m_context.model.session.locked())
       return std::nullopt;
-    const View* carried = m_context.parts.cursor->toplevelDragView();
+    const View* carried = m_context.above.cursor->toplevelDragView();
     double sx = 0;
     double sy = 0;
     wlr_scene_node* node = wlr_scene_node_at_excluding(
@@ -578,7 +578,7 @@ namespace andromeda {
     if (view != nullptr
         || (*surface != nullptr && !belowWindows)
         || m_context.model.session.locked()
-        || (m_context.parts.overview != nullptr && m_context.parts.overview->active())
+        || (m_context.above.overview != nullptr && m_context.above.overview->active())
         || ssdFrameAt(lx, ly).has_value()) {
       return view;
     }
@@ -634,7 +634,7 @@ namespace andromeda {
       *layer = nullptr;
     }
 
-    const View* carried = m_context.parts.cursor->toplevelDragView();
+    const View* carried = m_context.above.cursor->toplevelDragView();
     wlr_scene_node* node = wlr_scene_node_at_excluding(
         &m_context.model.layers.scene()->tree.node, lx, ly, sx, sy,
         carried != nullptr ? &carried->sceneTree()->node : nullptr
@@ -696,7 +696,7 @@ namespace andromeda {
   }
 
   View* seatFocusedWindow(const PolicyContext& context) {
-    return View::fromSurface(context.parts.seat->wlr()->keyboard_state.focused_surface);
+    return View::fromSurface(context.above.seat->wlr()->keyboard_state.focused_surface);
   }
 
   View* focusedScratchpadWindow(const PolicyContext& context) {

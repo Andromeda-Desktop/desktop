@@ -14,6 +14,7 @@
 #include <vector>
 #include <wayland-server-core.h>
 
+struct wlr_keyboard;
 struct wlr_keyboard_shortcuts_inhibit_manager_v1;
 struct wlr_keyboard_shortcuts_inhibitor_v1;
 struct wlr_surface;
@@ -22,7 +23,6 @@ namespace andromeda {
 
   enum class KeybindAction;
   enum class WheelDirection;
-  class Keyboard;
   struct Keybind;
   struct PolicyContext;
 
@@ -46,8 +46,9 @@ namespace andromeda {
     // The source of the action running now; Program outside executeKeybindAction.
     [[nodiscard]] KeybindSource keybindSource() const { return m_keybindSource; }
 
+    // `physical`: the hardware keyboard that sent it; null for a virtual one.
     std::optional<Keybind>
-    handleKeybind(uint32_t keysym, uint32_t rawKeysym, uint32_t modifiers, const Keyboard& keyboard);
+    handleKeybind(uint32_t keysym, uint32_t rawKeysym, uint32_t modifiers, wlr_keyboard* physical);
     // The bind this press would fire, without running it. Null when nothing
     // matches (locked sessions match nothing, matching handleKeybind).
     [[nodiscard]] const Keybind* matchKeybind(uint32_t keysym, uint32_t rawKeysym, uint32_t modifiers) const;

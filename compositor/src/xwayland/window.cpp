@@ -3,10 +3,10 @@
 #include "core/log.h"
 #include "policy/policy_context.h"
 #include "policy/server_requests.h"
+#include "policy/xwayland_part.h"
 #include "view/view.h"
 #include "wlr.h"
 #include "xwayland/unmanaged.h"
-#include "xwayland/xwayland.h"
 
 #include <algorithm>
 #include <array>
@@ -33,7 +33,7 @@ namespace andromeda {
 
   } // namespace
 
-  XwaylandWindow::XwaylandWindow(const PolicyContext& context, Xwayland& owner, wlr_xwayland_surface* xsurface)
+  XwaylandWindow::XwaylandWindow(const PolicyContext& context, XwaylandPart& owner, wlr_xwayland_surface* xsurface)
       : m_context(context), m_owner(owner), m_xsurface(xsurface),
         m_clientGeometry{xsurface->x, xsurface->y, xsurface->width, xsurface->height} {
     // No wrapper until associate: the wl_surface does not exist before it.

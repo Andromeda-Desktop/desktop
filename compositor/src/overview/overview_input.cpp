@@ -1,8 +1,9 @@
 #include "i18n/strings.h"
-#include "input/cursor.h"
 #include "input/keybinds.h"
 #include "output/screens.h"
 #include "overview/overview_internal.h"
+#include "policy/cursor_part.h"
+#include "server/desktop_shell.h"
 #include "server/focus.h"
 
 namespace andromeda {
@@ -202,10 +203,10 @@ namespace andromeda {
 
   void Overview::clearMiddlePress() {
     if (m_middleScrolling) {
-      m_context.parts.gestures->endPointerScroll(true, 0);
+      m_context.above.gestures->endPointerScroll(true, 0);
     }
     if (m_middleDragging) {
-      m_context.parts.cursor->overrideCursor(nullptr);
+      m_context.above.cursor->overrideCursor(nullptr);
     }
     m_middlePressCard = nullptr;
     m_middleOutput = nullptr;
@@ -236,7 +237,7 @@ namespace andromeda {
         const bool closeCard = m_middlePressed && !m_middleDragging;
         if (m_middleScrolling) {
           // A release settles the strip; clearMiddlePress() cancels whatever is still running.
-          m_context.parts.gestures->endPointerScroll(false, timeMsec);
+          m_context.above.gestures->endPointerScroll(false, timeMsec);
           m_middleScrolling = false;
         }
         clearMiddlePress();
@@ -438,19 +439,19 @@ namespace andromeda {
         // Travel across the workspace axis pans the strip; travel along it steps rows.
         m_middlePanning = (std::abs(dx) > std::abs(dy)) != horizontal;
         if (m_middlePanning) {
-          m_middleScrolling = m_context.parts.gestures->beginPointerScroll(m_middlePressX, m_middlePressY);
+          m_middleScrolling = m_context.above.gestures->beginPointerScroll(m_middlePressX, m_middlePressY);
           if (m_middleScrolling) {
-            m_context.parts.gestures->updatePointerScroll(dx, dy, timeMsec);
+            m_context.above.gestures->updatePointerScroll(dx, dy, timeMsec);
           }
         }
         m_middleAccum = 0;
         m_middlePressX = lx;
         m_middlePressY = ly;
-        m_context.parts.cursor->overrideCursor("grabbing");
+        m_context.above.cursor->overrideCursor("grabbing");
       }
       if (m_middlePanning) {
         if (m_middleScrolling) {
-          m_context.parts.gestures->updatePointerScroll(lx - m_middlePressX, ly - m_middlePressY, timeMsec);
+          m_context.above.gestures->updatePointerScroll(lx - m_middlePressX, ly - m_middlePressY, timeMsec);
         }
         m_middlePressX = lx;
         m_middlePressY = ly;
@@ -481,7 +482,7 @@ namespace andromeda {
           return;
         }
         m_thumbDragging = true;
-        m_context.parts.cursor->overrideCursor("grabbing");
+        m_context.above.cursor->overrideCursor("grabbing");
       }
       updateThumbDrag(lx, ly);
       return;
@@ -754,7 +755,7 @@ namespace andromeda {
       if (workspace != nullptr && workspace->layoutMode() != mode) {
         workspace->overrideLayoutMode(mode);
         // The same swap as workspace-set-layout: a tiled resize on the old layout is stale.
-        m_context.parts.cursor->cancelStaleTiledResize();
+        m_context.above.cursor->cancelStaleTiledResize();
       }
     }
   }

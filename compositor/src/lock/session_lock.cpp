@@ -5,12 +5,12 @@
 #include "core/render_device.h"
 #include "core/session_state.h"
 #include "input/keyboards.h"
-#include "input/seat.h"
 #include "model/activity_port.h"
 #include "model/output_policy_port.h"
 #include "output/output.h"
 #include "output/screens.h"
 #include "policy/policy_context.h"
+#include "policy/seat_part.h"
 #include "policy/server_requests.h"
 #include "scene/scene_layers.h"
 #include "server/background_effect.h"
@@ -150,7 +150,7 @@ namespace andromeda {
       return;
     }
 
-    wlr_seat* seat = m_context.parts.seat->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     // Session lock takes the entire seat. Cancel any popup or drag keyboard
     // grab left by the unlocked desktop before delivering the lock surface's
     // enter, otherwise the first key can disappear into that stale grab.

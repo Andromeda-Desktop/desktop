@@ -4,19 +4,17 @@
 #include "core/log.h"
 #include "core/render_device.h"
 #include "core/session_state.h"
-#include "input/cursor.h"
-#include "input/input_capture.h"
-#include "input/keyboard.h"
-#include "input/seat.h"
 #include "output/output.h"
 #include "output/screens.h"
-#include "overview/overview.h"
+#include "policy/cursor_part.h"
+#include "policy/global_shortcuts_part.h"
+#include "policy/input_capture_part.h"
+#include "policy/overview_part.h"
 #include "policy/policy_context.h"
+#include "policy/seat_part.h"
 #include "policy/server_requests.h"
 #include "protocols/action_trail.h"
 #include "scene/quit_confirm.h"
-#include "server/actions.h"
-#include "server/global_shortcut_service.h"
 #include "server/greeter_mode.h"
 #include "server/session_settings.h"
 #include "view/view.h"
@@ -129,8 +127,8 @@ namespace andromeda {
       return false;
     }
 
-    if (m_context.parts.inputCapture != nullptr) {
-      m_context.parts.inputCapture->suspend();
+    if (m_context.above.inputCapture != nullptr) {
+      m_context.above.inputCapture->suspend();
     }
     if (!wlr_session_change_vt(m_context.model.device.session(), vt)) {
       wlr_log(WLR_ERROR, "failed to switch to VT %u", vt);
@@ -212,7 +210,7 @@ namespace andromeda {
       }
       return false;
     }
-    if (actionHandlerFor(bind.action) == nullptr) {
+    if (!m_context.requests.hasActionHandler(bind.action)) {
       if (error != nullptr) {
         *error = "action has no handler";
       }
@@ -227,7 +225,7 @@ namespace andromeda {
     if (logged) {
       kLog.info("{}", trail.line);
     }
-    Overview* overview = m_context.parts.overview.get();
+    OverviewPart* overview = m_context.above.overview.get();
     bool handled = overview != nullptr && overview->handleKeybindAction(bind.action);
     if (!handled) {
       handled = m_context.requests.runActionHandler(bind, error);
@@ -261,6 +259,7 @@ namespace andromeda {
     }
 
     const std::string_view currentSubmap = m_activeSubmaps.empty() ? std::string_view{} : m_activeSubmaps.back();
+    const bool inhibited = keyboardShortcutsInhibited();
     for (const Keybind& bind : keybindSettings()) {
       if (!bind.modifierOnly) {
         continue;
@@ -268,7 +267,7 @@ namespace andromeda {
       if (m_context.model.session.locked() && !bind.allowWhenLocked) {
         continue;
       }
-      if (keyboardShortcutsInhibited() && !bind.allowWhenInhibited) {
+      if (inhibited && !bind.allowWhenInhibited) {
         continue;
       }
       if (bind.submap != currentSubmap) {
@@ -307,10 +306,10 @@ namespace andromeda {
   }
 
   bool Keybinds::keyboardShortcutsInhibited() const {
-    if (m_context.parts.seat == nullptr) {
+    if (m_context.above.seat == nullptr) {
       return false;
     }
-    wlr_seat* seat = m_context.parts.seat->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     wlr_surface* focused = seat->keyboard_state.focused_surface;
     if (!m_context.model.session.locked() && m_manualShortcutsInhibit.enabled(focused)) {
       return true;
@@ -338,16 +337,16 @@ namespace andromeda {
         wlr_keyboard_shortcuts_inhibitor_v1_deactivate(inhibitor);
       }
     }
-    if (m_context.parts.globalShortcuts != nullptr && keyboardShortcutsInhibited()) {
-      m_context.parts.globalShortcuts->suspend();
+    if (m_context.above.globalShortcuts != nullptr && keyboardShortcutsInhibited()) {
+      m_context.above.globalShortcuts->suspend();
     }
   }
 
   bool Keybinds::toggleKeyboardShortcutsInhibit() {
-    if (m_context.parts.seat == nullptr || m_context.model.session.locked()) {
+    if (m_context.above.seat == nullptr || m_context.model.session.locked()) {
       return false;
     }
-    wlr_seat* seat = m_context.parts.seat->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     wlr_surface* focused = seat->keyboard_state.focused_surface;
     if (focused == nullptr) {
       return false;
@@ -369,8 +368,8 @@ namespace andromeda {
     refreshKeyboardShortcutsInhibitors();
     if (enable && !clientInhibitor) {
       m_manualShortcutsInhibit.enable(focused);
-      if (m_context.parts.globalShortcuts != nullptr) {
-        m_context.parts.globalShortcuts->suspend();
+      if (m_context.above.globalShortcuts != nullptr) {
+        m_context.above.globalShortcuts->suspend();
       }
     }
     return true;
@@ -380,6 +379,7 @@ namespace andromeda {
     const uint32_t effective = modifiers & ~(WLR_MODIFIER_CAPS | WLR_MODIFIER_MOD2);
     const uint32_t lowered = xkb_keysym_to_lower(keysym);
     const std::string_view currentSubmap = m_activeSubmaps.empty() ? std::string_view{} : m_activeSubmaps.back();
+    const bool inhibited = keyboardShortcutsInhibited();
 
     for (const Keybind& bind : keybindSettings()) {
       if (bind.submap != currentSubmap) {
@@ -394,7 +394,7 @@ namespace andromeda {
       if (m_context.model.session.locked() && !bind.allowWhenLocked) {
         continue;
       }
-      if (keyboardShortcutsInhibited() && !bind.allowWhenInhibited) {
+      if (inhibited && !bind.allowWhenInhibited) {
         continue;
       }
       if (bind.modifierOnly) {
@@ -414,7 +414,7 @@ namespace andromeda {
   }
 
   std::optional<Keybind>
-  Keybinds::handleKeybind(uint32_t keysym, uint32_t rawKeysym, uint32_t modifiers, const Keyboard& keyboard) {
+  Keybinds::handleKeybind(uint32_t keysym, uint32_t rawKeysym, uint32_t modifiers, wlr_keyboard* physical) {
     // The login screen runs no compositor actions; VT switching has its own path (handleVtSwitch).
     if (greeterMode()) {
       return std::nullopt;
@@ -423,13 +423,13 @@ namespace andromeda {
     if (bind == nullptr) {
       return std::nullopt;
     }
-    m_context.parts.cursor->flushMotion();
+    m_context.above.cursor->flushMotion();
     const Keybind matched = *bind;
     bool cooldownBlocked = false;
     // Match using the normal seat-wide mask. Only a complete chord from this keyboard carries
     // placement intent; a modifier held on a virtual device must not upgrade a plain key.
     const uint32_t chord = modifiers & ~(WLR_MODIFIER_CAPS | WLR_MODIFIER_MOD2);
-    const bool local = !keyboard.virtualDevice() && (wlr_keyboard_get_modifiers(keyboard.wlr()) & chord) == chord;
+    const bool local = physical != nullptr && (wlr_keyboard_get_modifiers(physical) & chord) == chord;
     const auto source = local ? KeybindSource::SeatPress : KeybindSource::Input;
     const bool handled = executeKeybindAction(matched, source, nullptr, &cooldownBlocked);
     return handled || cooldownBlocked ? std::optional<Keybind>{matched} : std::nullopt;

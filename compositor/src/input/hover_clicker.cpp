@@ -4,18 +4,18 @@
 #include "core/render_device.h"
 #include "core/session_state.h"
 #include "input/assist_pointer.h"
-#include "input/cursor.h"
 #include "input/event_time.h"
-#include "input/input_capture.h"
-#include "input/large_text_reader.h"
 #include "model/model_context.h"
 #include "output/screens.h"
+#include "policy/cursor_part.h"
+#include "policy/desktop_shell_part.h"
+#include "policy/input_capture_part.h"
+#include "policy/large_text_part.h"
 #include "policy/policy_context.h"
 #include "policy/server_requests.h"
 #include "scene/appearance_settings.h"
 #include "scene/hover_ring.h"
 #include "scene/scene_layers.h"
-#include "server/desktop_shell.h"
 #include "server/focus.h"
 #include "wlr.h"
 
@@ -27,12 +27,12 @@ namespace andromeda {
     // What already holds the pointer when the feature is turned on.
     pointerWarped();
     (void)m_hover.setLocked(context.model.session.locked());
-    (void)m_hover.hold(HoverHold::PointerLock, context.parts.cursor->pointerLocked(), monotonicNowMsec());
-    const InputCapture* capture = context.parts.inputCapture.get();
+    (void)m_hover.hold(HoverHold::PointerLock, context.above.cursor->pointerLocked(), monotonicNowMsec());
+    const InputCapturePart* capture = context.above.inputCapture.get();
     (void)m_hover.hold(
         HoverHold::Capture, capture != nullptr && (capture->capabilities() & 2U) != 0, monotonicNowMsec()
     );
-    const LargeTextReader* largeText = context.parts.largeText.get();
+    const LargeTextPart* largeText = context.above.largeText.get();
     (void)m_hover.hold(HoverHold::LargeText, largeText != nullptr && largeText->holding(), monotonicNowMsec());
   }
 
@@ -50,13 +50,13 @@ namespace andromeda {
     if (m_hover.paused()) {
       m_hover.setOnPanel(onPanel());
     }
-    const wlr_cursor* cursor = m_context.parts.cursor->wlr();
+    const wlr_cursor* cursor = m_context.above.cursor->wlr();
     m_hover.moved(cursor->x, cursor->y, monotonicNowMsec());
     schedule();
   }
 
   void HoverClicker::pointerWarped() {
-    const wlr_cursor* cursor = m_context.parts.cursor->wlr();
+    const wlr_cursor* cursor = m_context.above.cursor->wlr();
     m_hover.warped(cursor->x, cursor->y);
     schedule();
   }
@@ -91,7 +91,7 @@ namespace andromeda {
     m_touches.clear();
     run(m_hover.reset());
     // Keys outlive the device that left.
-    const LargeTextReader* largeText = m_context.parts.largeText.get();
+    const LargeTextPart* largeText = m_context.above.largeText.get();
     hold(HoverHold::LargeText, largeText != nullptr && largeText->holding());
   }
 
@@ -129,7 +129,7 @@ namespace andromeda {
     if (m_panel == nullptr) {
       return false;
     }
-    const wlr_cursor* cursor = m_context.parts.cursor->wlr();
+    const wlr_cursor* cursor = m_context.above.cursor->wlr();
     wlr_surface* surface = nullptr;
     LayerSurface* layer = nullptr;
     double sx = 0;
@@ -150,7 +150,7 @@ namespace andromeda {
   }
 
   void HoverClicker::publish() {
-    if (DesktopShell* shell = m_context.parts.desktopShell.get(); shell != nullptr) {
+    if (DesktopShellPart* shell = m_context.above.desktopShell.get(); shell != nullptr) {
       shell->setHoverClick(m_hover.enabled(), m_hover.choice(), m_hover.sticky(), m_hover.paused());
     }
   }
@@ -188,7 +188,7 @@ namespace andromeda {
       m_ring = std::make_unique<HoverRing>(model.animation, model.layers, model.screens);
     }
     const bool steps = appearanceSettings().reduceMotion;
-    const wlr_cursor* cursor = m_context.parts.cursor->wlr();
+    const wlr_cursor* cursor = m_context.above.cursor->wlr();
     m_ring->show(cursor->x, cursor->y, count->since, count->delay, steps);
     const uint64_t deadline = count->since + count->delay;
     arm(steps && now < deadline ? count->since + hoverRingNextStep(now - count->since, count->delay) : deadline);

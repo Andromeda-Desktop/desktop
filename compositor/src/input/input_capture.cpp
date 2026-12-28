@@ -3,7 +3,6 @@
 #include "core/log.h"
 #include "core/render_device.h"
 #include "core/session_state.h"
-#include "input/cursor.h"
 #include "input/eis.h"
 #include "input/hover_clicker.h"
 #include "input/input_capture_geometry.h"
@@ -11,6 +10,7 @@
 #include "input/magnifier.h"
 #include "output/output.h"
 #include "output/screens.h"
+#include "policy/cursor_part.h"
 #include "policy/policy_context.h"
 #include "wlr.h"
 
@@ -1102,7 +1102,7 @@ namespace andromeda {
                       && targetY < static_cast<double>(zone.y) + zone.height;
                 });
                 if (contained) {
-                  wlr_cursor_warp_closest(state.owner.policy.parts.cursor->wlr(), nullptr, targetX, targetY);
+                  wlr_cursor_warp_closest(state.owner.policy.above.cursor->wlr(), nullptr, targetX, targetY);
                   if (HoverClicker* hover = state.owner.policy.parts.hoverClicker.get(); hover != nullptr) {
                     hover->pointerWarped();
                   }
@@ -1365,7 +1365,7 @@ namespace andromeda {
       return false;
     }
     wlr_cursor_warp_closest(
-        m_impl->policy.parts.cursor->wlr(), nullptr, x + crossing->fraction * dx, y + crossing->fraction * dy
+        m_impl->policy.above.cursor->wlr(), nullptr, x + crossing->fraction * dx, y + crossing->fraction * dy
     );
     chosen->activate(crossing->id, x + dx, y + dy);
     // The activation position includes overshoot. Sending this triggering

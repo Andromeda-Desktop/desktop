@@ -9,8 +9,8 @@
 #include "core/session_state.h"
 #include "desktop-unstable-v1-protocol.h"
 #include "input/event_time.h"
-#include "input/input_capture.h"
 #include "input/keybinds.h"
+#include "policy/input_capture_part.h"
 #include "policy/policy_context.h"
 #include "policy/server_requests.h"
 #include "scene/quit_confirm.h"
@@ -178,7 +178,7 @@ namespace andromeda {
 
   bool GlobalShortcutService::allowed() const {
     const QuitConfirm* confirm = m_context.parts.quitConfirm.get();
-    const InputCapture* capture = m_context.parts.inputCapture.get();
+    const InputCapturePart* capture = m_context.above.inputCapture.get();
     return !m_context.model.session.locked()
         && m_context.requests.sessionActive()
         && !m_context.keybinds.keyboardShortcutsInhibited()

@@ -2,11 +2,11 @@
 
 #include "core/log.h"
 #include "core/render_device.h"
-#include "input/cursor.h"
 #include "input/input_settings.h"
-#include "input/seat.h"
 #include "output/screens.h"
+#include "policy/cursor_part.h"
 #include "policy/policy_context.h"
+#include "policy/seat_part.h"
 #include "server/session_settings.h"
 #include "view/view.h"
 #include "view/windows.h"
@@ -96,7 +96,7 @@ namespace andromeda {
     m_serverStart.notify = onServerStart;
     m_clientDestroy.notify = onClientDestroy;
     wl_signal_add(&m_wlr->server->events.start, &m_serverStart);
-    applyCursor(context.parts.cursor->xcursorManager());
+    applyCursor(context.above.cursor->xcursorManager());
     m_ready.notify = onReady;
     wl_signal_add(&m_wlr->events.ready, &m_ready);
     m_newSurface.notify = onNewSurface;
@@ -107,7 +107,7 @@ namespace andromeda {
         wl_display_get_event_loop(context.model.device.display()), onSelectionRefreshTimer, this
     );
     m_keyboardFocusChange.notify = onKeyboardFocusChange;
-    wl_signal_add(&context.parts.seat->wlr()->keyboard_state.events.focus_change, &m_keyboardFocusChange);
+    wl_signal_add(&context.above.seat->wlr()->keyboard_state.events.focus_change, &m_keyboardFocusChange);
     m_context.ports.xwayland = this;
     kLog.info("Xwayland listening on DISPLAY={}", m_wlr->display_name);
   }
@@ -295,7 +295,7 @@ namespace andromeda {
     if (!gamesOnly()) {
       return region;
     }
-    wlr_surface* focused = m_context.parts.seat->wlr()->keyboard_state.focused_surface;
+    wlr_surface* focused = m_context.above.seat->wlr()->keyboard_state.focused_surface;
     return surfaceScale(focused) == region.scale ? region : region.atLayoutSize();
   }
 
@@ -338,7 +338,7 @@ namespace andromeda {
       self->m_inputSocketDevice = info.st_dev;
       self->m_inputSocketInode = info.st_ino;
     }
-    wlr_xwayland_set_seat(self->m_wlr, self->m_context.parts.seat->wlr());
+    wlr_xwayland_set_seat(self->m_wlr, self->m_context.above.seat->wlr());
   }
 
   void Xwayland::onClientDestroy(wl_listener* listener, void* /*data*/) {
@@ -387,7 +387,7 @@ namespace andromeda {
 
   int Xwayland::onSelectionRefreshTimer(void* data) {
     auto* self = static_cast<Xwayland*>(data);
-    wlr_seat* seat = self->m_context.parts.seat->wlr();
+    wlr_seat* seat = self->m_context.above.seat->wlr();
     if (seat->keyboard_state.focused_surface == nullptr
         || wlr_xwayland_surface_try_from_wlr_surface(seat->keyboard_state.focused_surface) == nullptr
         || self->m_wlr->xwm == nullptr) {
@@ -401,7 +401,7 @@ namespace andromeda {
 
   int Xwayland::onFocusClearTimer(void* data) {
     auto* self = static_cast<Xwayland*>(data);
-    wlr_surface* focused = self->m_context.parts.seat->wlr()->keyboard_state.focused_surface;
+    wlr_surface* focused = self->m_context.above.seat->wlr()->keyboard_state.focused_surface;
     // An empty seat has left X11 too once the XWM has retired its focus record: PointerRoot would keep X11 clients
     // believing they still own input. While the record stands, a window is only between two roles.
     const bool leftXwayland = focused != nullptr ? wlr_xwayland_surface_try_from_wlr_surface(focused) == nullptr

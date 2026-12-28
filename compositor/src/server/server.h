@@ -177,6 +177,7 @@ namespace andromeda {
   enum class WheelDirection;
   struct Keybind;
   class Keybinds;
+  class KeyDispatch;
   class Keyboards;
 
   class AssistKeyboard;
@@ -441,6 +442,7 @@ namespace andromeda {
     // The confirmation panel closed; `globalShortcuts` when it showed a global shortcuts approval.
     void confirmationHidden(bool globalShortcuts) override;
     nlohmann::json runAction(std::string_view action) override;
+    [[nodiscard]] bool hasActionHandler(KeybindAction action) const override;
     bool runActionHandler(const Keybind& bind, std::string* error) override;
     void submapChanged() override;
 
@@ -969,6 +971,7 @@ namespace andromeda {
     const bool m_nested;
     std::unique_ptr<FocusManager> m_focus;
     std::unique_ptr<Keybinds> m_keybinds;
+    std::unique_ptr<KeyDispatch> m_keyDispatch;
     std::unique_ptr<Keyboards> m_keyboards;
     wl_protocol_logger* m_protocolLogger = nullptr;
     wlr_backend* m_backend = nullptr;

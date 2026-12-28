@@ -3,21 +3,21 @@
 #include "core/log.h"
 #include "core/render_device.h"
 #include "core/session_state.h"
-#include "input/assist_keyboard.h"
 #include "input/caps_lock.h"
-#include "input/eis.h"
-#include "input/input_capture.h"
 #include "input/input_settings.h"
 #include "input/keyboard.h"
 #include "input/keyboard_layout.h"
 #include "input/keyboard_leds.h"
-#include "input/large_text_reader.h"
-#include "input/seat.h"
 #include "input/system_keymap.h"
-#include "input/text_input.h"
 #include "model/focus_port.h"
+#include "policy/eis_part.h"
+#include "policy/input_capture_part.h"
+#include "policy/large_text_part.h"
 #include "policy/policy_context.h"
+#include "policy/seat_part.h"
 #include "policy/server_requests.h"
+#include "policy/text_input_part.h"
+#include "policy/xwayland_part.h"
 #include "qos/controller.h"
 #include "qos/holds.h"
 #include "server/global_shortcut_service.h"
@@ -25,7 +25,6 @@
 #include "util/surface_client.h"
 #include "view/view.h"
 #include "wlr.h"
-#include "xwayland/xwayland.h"
 
 #include <algorithm>
 #include <array>
@@ -41,10 +40,28 @@ namespace andromeda {
 
   Keyboards::~Keyboards() { xkb_keymap_unref(m_compiledKeymap); }
 
+  void Keyboards::configure(Keyboard& keyboard) {
+    xkb_keymap* keymap = nullptr;
+    if (!keyboard.virtualDevice()) {
+      const InputSettings& input = inputSettings();
+      keymap = compileKeymap(resolveXkbNames(input.keyboard, input.findDevice(keyboard.deviceName()), m_systemKeymap));
+    }
+    keyboard.applyConfig(keymap);
+    xkb_keymap_unref(keymap);
+  }
+
   void Keyboards::add(wlr_input_device* device) {
-    const PolicyParts& parts = m_context.parts;
-    const bool seatHasKeyboard = parts.seat->keyboard() != nullptr;
-    m_keyboards.push_back(std::make_unique<Keyboard>(m_context, device));
+    const PolicyAbove& above = m_context.above;
+    const bool seatHasKeyboard = above.seat->keyboard() != nullptr;
+    const bool virtualDevice = wlr_input_device_get_virtual_keyboard(device) != nullptr
+        || (above.eisInput != nullptr && above.eisInput->ownsDevice(device));
+    auto added = std::make_unique<Keyboard>(m_context, device, virtualDevice);
+    if (virtualDevice) {
+      above.inputMethodRelay->canonicalizeOwnedKeyboardKeymap(added->wlr());
+    }
+    configure(*added);
+    added->start();
+    m_keyboards.push_back(std::move(added));
     Keyboard* keyboard = m_keyboards.back().get();
 
     if (!keyboard->virtualDevice()) {
@@ -64,29 +81,17 @@ namespace andromeda {
     // Keep the same guard for physical-keymap setup failures so wlroots never
     // broadcasts a transient no-keymap event from this path.
     if (!seatHasKeyboard && keyboard->wlr()->keymap != nullptr) {
-      parts.seat->setKeyboard(keyboard->wlr());
+      above.seat->setKeyboard(keyboard->wlr());
     }
     m_leds->add(keyboard->wlr(), keyboard->virtualDevice(), inputSettings().keyboard.numlockToggle);
-    if (parts.inputCapture != nullptr && !keyboard->virtualDevice()) {
-      parts.inputCapture->addKeyboard(keyboard->wlr());
+    if (above.inputCapture != nullptr && !keyboard->virtualDevice()) {
+      above.inputCapture->addKeyboard(keyboard->wlr());
     }
   }
 
   void Keyboards::remove(Keyboard* keyboard) {
-    const PolicyParts& parts = m_context.parts;
-    if (parts.inputCapture != nullptr) {
-      parts.inputCapture->removeKeyboard(keyboard->wlr());
-    }
-    if (parts.globalShortcuts != nullptr) {
-      parts.globalShortcuts->removeKeyboard(reinterpret_cast<uintptr_t>(keyboard));
-    }
-    // A keyboard that leaves may take held keys with it.
-    if (parts.largeText != nullptr) {
-      parts.largeText->reset();
-    }
-    const bool physical = !keyboard->virtualDevice() && !AssistKeyboard::owns(keyboard->wlr());
-    const auto source = reinterpret_cast<uintptr_t>(keyboard);
-    const bool seatKeyboardRemoved = parts.seat->keyboard() == keyboard->wlr();
+    const PolicyAbove& above = m_context.above;
+    const bool seatKeyboardRemoved = above.seat->keyboard() == keyboard->wlr();
     const bool sourceRemoved = m_layoutSource == keyboard;
     const bool layoutKeyboardRemoved = !keyboard->virtualDevice();
     if (m_inputSource == keyboard) {
@@ -107,10 +112,10 @@ namespace andromeda {
         }
       }
       // Detach wlroots' later destroy listener so it cannot clear the replacement.
-      parts.seat->setKeyboard(replacement);
+      above.seat->setKeyboard(replacement);
       // Publish the replacement keymap before its masks, or neutralize the
       // pointer-only client once the last keyboard is gone.
-      parts.seat->notifyPointerModifiers(replacement == nullptr);
+      above.seat->notifyPointerModifiers(replacement == nullptr);
     }
     if (sourceRemoved) {
       m_layoutSource = nullptr;
@@ -126,10 +131,6 @@ namespace andromeda {
       m_context.requests.keyboardLayoutChanged();
     }
     m_context.requests.updateSeatCapabilities();
-    // Last: it can take the accessibility keyboard away, which comes back through here.
-    if (physical && parts.assistKeyboard != nullptr) {
-      parts.assistKeyboard->sourceRemoved(source);
-    }
   }
 
   void Keyboards::clear() {
@@ -141,7 +142,7 @@ namespace andromeda {
   void Keyboards::startLeds() {
     m_leds = std::make_unique<KeyboardLeds>(
         wl_display_get_event_loop(m_context.model.device.display()), [this](wlr_keyboard* keyboard) {
-          const auto& relay = m_context.parts.inputMethodRelay;
+          const auto& relay = m_context.above.inputMethodRelay;
           return relay == nullptr || !relay->ownsKeyboard(keyboard);
         }
     );
@@ -158,15 +159,15 @@ namespace andromeda {
   bool Keyboards::syncingLocks() const { return m_leds != nullptr && m_leds->syncing(); }
 
   uint32_t Keyboards::modifiers(bool includeCaptured) const {
-    const PolicyParts& parts = m_context.parts;
-    if (!includeCaptured && parts.inputCapture != nullptr && (parts.inputCapture->capabilities() & 1U) != 0) {
+    const PolicyAbove& above = m_context.above;
+    if (!includeCaptured && above.inputCapture != nullptr && (above.inputCapture->capabilities() & 1U) != 0) {
       return 0;
     }
     uint32_t modifiers = 0;
     for (const auto& keyboard : m_keyboards) {
       if (keyboard == nullptr
           || keyboard->wlr() == nullptr
-          || (parts.inputMethodRelay != nullptr && parts.inputMethodRelay->ownsKeyboard(keyboard->wlr()))) {
+          || (above.inputMethodRelay != nullptr && above.inputMethodRelay->ownsKeyboard(keyboard->wlr()))) {
         continue;
       }
       // Input-method-owned virtual keyboards mirror events that already ran
@@ -180,7 +181,7 @@ namespace andromeda {
   bool Keyboards::keyConsumed(wlr_keyboard* keyboard, uint32_t keycode) const {
     const auto entry =
         std::ranges::find_if(m_keyboards, [keyboard](const auto& candidate) { return candidate->wlr() == keyboard; });
-    return entry != m_keyboards.end() && (*entry)->consumedKeycodes().contains(keycode);
+    return entry != m_keyboards.end() && (*entry)->consumed().contains(keycode);
   }
 
   void Keyboards::forgetConsumedKeycodes() {
@@ -193,7 +194,7 @@ namespace andromeda {
   }
 
   void Keyboards::rememberInputSource(Keyboard& keyboard) {
-    const auto& relay = m_context.parts.inputMethodRelay;
+    const auto& relay = m_context.above.inputMethodRelay;
     if (relay == nullptr || !relay->ownsKeyboard(keyboard.wlr())) {
       m_inputSource = &keyboard;
     }
@@ -378,23 +379,23 @@ namespace andromeda {
   }
 
   void Keyboards::reloadKeymaps() {
-    const PolicyParts& parts = m_context.parts;
+    const PolicyAbove& above = m_context.above;
     // A reload reads the XKB files again.
     xkb_keymap_unref(m_compiledKeymap);
     m_compiledKeymap = nullptr;
     m_surfaceLayouts.clear();
-    parts.seat->applyKeymap();
+    above.seat->applyKeymap();
     for (const auto& keyboard : m_keyboards) {
-      keyboard->applyConfig();
-      if (parts.inputCapture != nullptr && !keyboard->virtualDevice()) {
-        parts.inputCapture->updateKeymap(keyboard->wlr());
+      configure(*keyboard);
+      if (above.inputCapture != nullptr && !keyboard->virtualDevice()) {
+        above.inputCapture->updateKeymap(keyboard->wlr());
       }
       // A rebuilt keymap can gain locks absent from its predecessor. Reapply
       // shared state after the per-device restoration has finished.
       refreshLeds();
     }
-    if (parts.eisInput != nullptr) {
-      parts.eisInput->applyConfig();
+    if (above.eisInput != nullptr) {
+      above.eisInput->applyConfig();
     }
     if (m_layoutSource != nullptr) {
       syncLayout(m_layoutSource);
@@ -404,12 +405,13 @@ namespace andromeda {
 
   void Keyboards::enter(wlr_surface* surface, KeyboardGrab grab) {
     const PolicyParts& parts = m_context.parts;
-    if (parts.inputCapture != nullptr && (parts.inputCapture->capabilities() & 1U) != 0) {
+    const PolicyAbove& above = m_context.above;
+    if (above.inputCapture != nullptr && (above.inputCapture->capabilities() & 1U) != 0) {
       return;
     }
-    wlr_seat* seat = parts.seat->wlr();
+    wlr_seat* seat = above.seat->wlr();
     wlr_surface* previous = seat->keyboard_state.focused_surface;
-    const bool leavesXwayland = parts.xwayland != nullptr
+    const bool leavesXwayland = above.xwayland != nullptr
         && previous != nullptr
         && wlr_xwayland_surface_try_from_wlr_surface(previous) != nullptr
         && surface != nullptr
@@ -465,7 +467,7 @@ namespace andromeda {
     if (keyboard == nullptr) {
       enterSeat(surface, nullptr, 0, nullptr);
       if (leavesXwayland) {
-        parts.xwayland->scheduleFocusClear();
+        above.xwayland->scheduleFocusClear();
       }
       return;
     }
@@ -476,14 +478,14 @@ namespace andromeda {
     const std::unordered_set<uint32_t>* consumed = nullptr;
     for (const std::unique_ptr<Keyboard>& entry : m_keyboards) {
       if (entry->wlr() == keyboard) {
-        consumed = &entry->consumedKeycodes();
+        consumed = &entry->consumed();
         break;
       }
     }
     if (consumed == nullptr || consumed->empty()) {
       enterSeat(surface, keyboard->keycodes, keyboard->num_keycodes, &keyboard->modifiers);
       if (leavesXwayland) {
-        parts.xwayland->scheduleFocusClear();
+        above.xwayland->scheduleFocusClear();
       }
       return;
     }
@@ -496,12 +498,12 @@ namespace andromeda {
     }
     enterSeat(surface, forwarded.data(), count, &keyboard->modifiers);
     if (leavesXwayland) {
-      parts.xwayland->scheduleFocusClear();
+      above.xwayland->scheduleFocusClear();
     }
   }
 
   void Keyboards::clearFocus() {
-    wlr_seat* seat = m_context.parts.seat->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     // Remember what the outgoing surface was using, but leave the active layout
     // alone because no incoming surface has a layout to restore.
     if (inputSettings().keyboard.trackLayout == TrackLayout::Window) {

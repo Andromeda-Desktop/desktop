@@ -3,12 +3,12 @@
 #include "input/cursor_internal.h"
 #include "input/gestures.h"
 #include "input/input_settings.h"
-#include "input/seat.h"
 #include "output/output.h"
 #include "output/screens.h"
 #include "overview/snap_assist.h"
 #include "overview/snap_flyout.h"
 #include "policy/policy_context.h"
+#include "policy/seat_part.h"
 #include "policy/server_requests.h"
 #include "scene/appearance_settings.h"
 #include "scene/hint_rect.h"
@@ -263,7 +263,7 @@ namespace andromeda {
         || grab->target != DragTarget::Floating
         || m_toplevelDrag
         || !inputSettings().windowSnapping
-        || m_context.parts.seat->wlr()->drag != nullptr
+        || m_context.above.seat->wlr()->drag != nullptr
         || !grab->view->canSnap()) {
       clearSnapPreview();
       return;

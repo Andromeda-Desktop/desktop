@@ -2,9 +2,9 @@
 #include "core/animation_loop.h"
 #include "core/render_device.h"
 #include "design_tokens.h"
-#include "input/cursor.h"
 #include "layout/layout_mode.h"
 #include "overview/overview_internal.h"
+#include "policy/cursor_part.h"
 #include "scene/animation_settings.h"
 #include "scene/appearance_settings.h"
 #include "server/focus.h"
@@ -82,7 +82,7 @@ namespace andromeda {
     if (card->owner != nullptr) {
       layoutCard(*card, liveTargetView());
     }
-    m_context.parts.cursor->overrideCursor("grabbing");
+    m_context.above.cursor->overrideCursor("grabbing");
   }
 
   void Overview::updateDrag(double lx, double ly, uint32_t timeMsec) {
@@ -361,7 +361,7 @@ namespace andromeda {
     m_dropThumb = nullptr;
     hideDropHint();
     stopEdgeScroll();
-    m_context.parts.cursor->overrideCursor(nullptr);
+    m_context.above.cursor->overrideCursor(nullptr);
 
     if (view == nullptr || !view->mapped()) {
       return;
@@ -640,7 +640,7 @@ namespace andromeda {
     m_pointer.release();
     hideDropHint();
     stopEdgeScroll();
-    m_context.parts.cursor->overrideCursor(nullptr);
+    m_context.above.cursor->overrideCursor(nullptr);
     if (target != nullptr && source != nullptr) {
       source->group()->moveWorkspace(source, target->index());
     }

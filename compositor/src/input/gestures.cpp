@@ -2,19 +2,20 @@
 
 #include "core/log.h"
 #include "core/session_state.h"
-#include "input/cursor.h"
 #include "input/event_time.h"
 #include "input/gesture_physics.h"
 #include "input/gesture_settings.h"
 #include "input/input_settings.h"
 #include "input/keybinds.h"
-#include "input/seat.h"
 #include "layout/scrolling.h"
 #include "model/focus_port.h"
 #include "output/output.h"
 #include "output/screens.h"
+#include "overview/navigation.h"
 #include "overview/overview.h"
+#include "policy/cursor_part.h"
 #include "policy/policy_context.h"
+#include "policy/seat_part.h"
 #include "policy/server_requests.h"
 #include "server/client_protocols.h"
 #include "server/desktop_shell.h"
@@ -110,7 +111,7 @@ namespace andromeda {
 
   Gestures::Gestures(const PolicyContext& context, wlr_pointer_gestures_v1* pointerGestures)
       : m_context(context), m_pointerGestures(pointerGestures) {
-    wlr_cursor* cursor = m_context.parts.cursor->wlr();
+    wlr_cursor* cursor = m_context.above.cursor->wlr();
 
     m_swipeBegin.notify = onSwipeBegin;
     wl_signal_add(&cursor->events.swipe_begin, &m_swipeBegin);
@@ -171,7 +172,7 @@ namespace andromeda {
   }
 
   void Gestures::endClientGestures() {
-    wlr_seat* seat = m_context.parts.seat->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     if (m_state == State::Forward) {
       wlr_pointer_gestures_v1_send_swipe_end(m_pointerGestures, seat, 0, true);
       m_state = State::Idle;
@@ -234,7 +235,7 @@ namespace andromeda {
       break;
     case State::Forward:
       // Forward a cancel end so clients see the end.
-      wlr_pointer_gestures_v1_send_swipe_end(m_pointerGestures, m_context.parts.seat->wlr(), 0, true);
+      wlr_pointer_gestures_v1_send_swipe_end(m_pointerGestures, m_context.above.seat->wlr(), 0, true);
       m_state = State::Idle;
       break;
     case State::OverviewSelect:
@@ -467,7 +468,7 @@ namespace andromeda {
   }
 
   void Gestures::beginOverviewSelect(wlr_pointer* pointer) {
-    const wlr_cursor* cursor = m_context.parts.cursor->wlr();
+    const wlr_cursor* cursor = m_context.above.cursor->wlr();
     m_context.parts.overview->beginNavigation(pointer, NavigationSource::Swipe, cursor->x, cursor->y);
     m_state = State::OverviewSelect;
     m_output = nullptr;
@@ -503,7 +504,7 @@ namespace andromeda {
   // ===== Swipe handlers =====
 
   void Gestures::handleSwipeBegin(void* data) {
-    m_context.parts.cursor->flushMotion();
+    m_context.above.cursor->flushMotion();
     auto* event = static_cast<wlr_pointer_swipe_begin_event*>(data);
     kLog.debug("swipe begin {} fingers, state {}", event->fingers, static_cast<int>(m_state));
     m_context.requests.notifyInputActivity();
@@ -522,12 +523,12 @@ namespace andromeda {
     if (greeterMode()) {
       m_state = State::Forward;
       wlr_pointer_gestures_v1_send_swipe_begin(
-          m_pointerGestures, m_context.parts.seat->wlr(), event->time_msec, event->fingers
+          m_pointerGestures, m_context.above.seat->wlr(), event->time_msec, event->fingers
       );
       return;
     }
     // Our clients' compositor-owned gestures win over compositor gestures inside their source region.
-    if (const wlr_seat_pointer_state& pointer = m_context.parts.seat->wlr()->pointer_state;
+    if (const wlr_seat_pointer_state& pointer = m_context.above.seat->wlr()->pointer_state;
         pointer.focused_surface != nullptr
         && m_context.model.protocols.dskSurfaces != nullptr
         && m_context.model.protocols.dskSurfaces->beginSwipe(
@@ -542,7 +543,7 @@ namespace andromeda {
     }
     m_state = State::Forward;
     wlr_pointer_gestures_v1_send_swipe_begin(
-        m_pointerGestures, m_context.parts.seat->wlr(), event->time_msec, event->fingers
+        m_pointerGestures, m_context.above.seat->wlr(), event->time_msec, event->fingers
     );
   }
 
@@ -564,7 +565,7 @@ namespace andromeda {
     }
     if (m_state == State::Forward) {
       wlr_pointer_gestures_v1_send_swipe_update(
-          m_pointerGestures, m_context.parts.seat->wlr(), event->time_msec, event->dx, event->dy
+          m_pointerGestures, m_context.above.seat->wlr(), event->time_msec, event->dx, event->dy
       );
       return;
     }
@@ -806,7 +807,7 @@ namespace andromeda {
     }
     if (m_state == State::Forward) {
       wlr_pointer_gestures_v1_send_swipe_end(
-          m_pointerGestures, m_context.parts.seat->wlr(), event->time_msec, event->cancelled
+          m_pointerGestures, m_context.above.seat->wlr(), event->time_msec, event->cancelled
       );
       m_state = State::Idle;
       return;
@@ -1064,9 +1065,9 @@ namespace andromeda {
     }
     m_switchGroup->slideSettle(delta, velocity);
     if (delta != 0) {
-      m_context.parts.cursor->clearConstraint();
+      m_context.above.cursor->clearConstraint();
       m_context.focus.refocus(m_output);
-      m_context.parts.cursor->refocusAfterSceneChange();
+      m_context.above.cursor->refocusAfterSceneChange();
     }
     m_switchGroup = nullptr;
     m_output = nullptr;
@@ -1076,7 +1077,7 @@ namespace andromeda {
   // ===== Pinch handlers =====
 
   void Gestures::handlePinchBegin(void* data) {
-    m_context.parts.cursor->flushMotion();
+    m_context.above.cursor->flushMotion();
     auto* event = static_cast<wlr_pointer_pinch_begin_event*>(data);
     kLog.debug("pinch begin {} fingers, state {}", event->fingers, static_cast<int>(m_state));
     m_context.requests.notifyInputActivity();
@@ -1084,7 +1085,7 @@ namespace andromeda {
     if (m_context.model.session.locked()) {
       return;
     }
-    if (const wlr_seat_pointer_state& pointer = m_context.parts.seat->wlr()->pointer_state;
+    if (const wlr_seat_pointer_state& pointer = m_context.above.seat->wlr()->pointer_state;
         pointer.focused_surface != nullptr
         && m_context.model.protocols.dskSurfaces != nullptr
         && m_context.model.protocols.dskSurfaces->beginPinch(
@@ -1099,7 +1100,7 @@ namespace andromeda {
     }
     m_clientPinch = true;
     wlr_pointer_gestures_v1_send_pinch_begin(
-        m_pointerGestures, m_context.parts.seat->wlr(), event->time_msec, event->fingers
+        m_pointerGestures, m_context.above.seat->wlr(), event->time_msec, event->fingers
     );
   }
 
@@ -1222,7 +1223,7 @@ namespace andromeda {
       return;
     }
     wlr_pointer_gestures_v1_send_pinch_update(
-        m_pointerGestures, m_context.parts.seat->wlr(), event->time_msec, event->dx, event->dy, event->scale,
+        m_pointerGestures, m_context.above.seat->wlr(), event->time_msec, event->dx, event->dy, event->scale,
         event->rotation
     );
   }
@@ -1253,14 +1254,14 @@ namespace andromeda {
       return;
     }
     wlr_pointer_gestures_v1_send_pinch_end(
-        m_pointerGestures, m_context.parts.seat->wlr(), event->time_msec, event->cancelled
+        m_pointerGestures, m_context.above.seat->wlr(), event->time_msec, event->cancelled
     );
   }
 
   // ===== Hold handlers (forward unconditionally) =====
 
   void Gestures::handleHoldBegin(void* data) {
-    m_context.parts.cursor->flushMotion();
+    m_context.above.cursor->flushMotion();
     auto* event = static_cast<wlr_pointer_hold_begin_event*>(data);
     m_context.requests.notifyInputActivity();
     m_context.requests.otherInputUsed();
@@ -1274,7 +1275,7 @@ namespace andromeda {
     }
     m_clientHold = true;
     wlr_pointer_gestures_v1_send_hold_begin(
-        m_pointerGestures, m_context.parts.seat->wlr(), event->time_msec, event->fingers
+        m_pointerGestures, m_context.above.seat->wlr(), event->time_msec, event->fingers
     );
   }
 
@@ -1287,7 +1288,7 @@ namespace andromeda {
       return;
     }
     wlr_pointer_gestures_v1_send_hold_end(
-        m_pointerGestures, m_context.parts.seat->wlr(), event->time_msec, event->cancelled
+        m_pointerGestures, m_context.above.seat->wlr(), event->time_msec, event->cancelled
     );
   }
 

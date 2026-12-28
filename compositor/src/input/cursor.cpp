@@ -15,7 +15,6 @@
 #include "input/keyboards.h"
 #include "input/large_text_reader.h"
 #include "input/magnifier.h"
-#include "input/seat.h"
 #include "input/text_input.h"
 #include "input/toplevel_drag.h"
 #include "input/xcursor_matcher.h"
@@ -28,10 +27,12 @@
 #include "overview/overview_settings.h"
 #include "overview/snap_assist.h"
 #include "overview/snap_flyout.h"
+#include "policy/seat_part.h"
 #include "policy/server_requests.h"
 #include "protocols/glass_material.h"
 #include "scene/animation_settings.h"
 #include "scene/effect_registry.h"
+#include "scene/hint_rect.h"
 #include "scene/quit_confirm.h"
 #include "scene/scene_layers.h"
 #include "scene/ssd_frame.h"
@@ -44,6 +45,7 @@
 #include "util/surface_client.h"
 #include "view/view.h"
 #include "view/windows.h"
+#include "xwayland/xwayland.h"
 // clang-format off
 extern "C" {
 #include <andromedafx/render/effect.h>
@@ -52,7 +54,6 @@ extern "C" {
 #include <linux/input-event-codes.h>
 // clang-format on
 #include "workspace/scratchpad.h"
-#include "xwayland/xwayland.h"
 
 #include <string_view>
 
@@ -209,7 +210,7 @@ namespace andromeda {
       applyClientCursor();
     } else if (m_activeXcursorManager == oldManager) {
       setXcursor(m_activeXcursorName.c_str());
-    } else if (m_context.parts.seat->wlr()->pointer_state.focused_surface == nullptr) {
+    } else if (m_context.above.seat->wlr()->pointer_state.focused_surface == nullptr) {
       setXcursor("default");
     }
     if (hasXwaylandClientCursor && !m_clientCursorShape.empty()) {
@@ -284,7 +285,7 @@ namespace andromeda {
     // disrupts simultaneous mouse and keyboard input in games and other
     // interactive clients. The release restarts the inactivity timer, and a
     // later keypress can hide the cursor normally.
-    if (m_cursorHidden || m_context.parts.seat->wlr()->pointer_state.button_count != 0) {
+    if (m_cursorHidden || m_context.above.seat->wlr()->pointer_state.button_count != 0) {
       return;
     }
     m_cursorHidden = true;
@@ -320,7 +321,7 @@ namespace andromeda {
         || clientHides
         || m_activeConstraint != nullptr
         || !isPassthrough()
-        || m_context.parts.seat->wlr()->pointer_state.button_count > 0) {
+        || m_context.above.seat->wlr()->pointer_state.button_count > 0) {
       endShake();
       return;
     }
@@ -766,17 +767,17 @@ namespace andromeda {
     return std::holds_alternative<ScrollDragGrab>(m_grab);
   }
 
-  wlr_surface* Cursor::pointedSurface() const { return m_context.parts.seat->wlr()->pointer_state.focused_surface; }
+  wlr_surface* Cursor::pointedSurface() const { return m_context.above.seat->wlr()->pointer_state.focused_surface; }
 
   bool Cursor::dataDragCarries(const wlr_xdg_toplevel* toplevel) const {
-    return m_context.parts.seat->toplevelDrags().attached(toplevel);
+    return m_context.above.seat->toplevelDrags().attached(toplevel);
   }
 
   void Cursor::viewMapped(View* view, bool tileOnDrop) {
-    m_context.parts.seat->toplevelDrags().mapped(view, tileOnDrop);
+    m_context.above.seat->toplevelDrags().mapped(view, tileOnDrop);
   }
 
-  void Cursor::viewUnmapped(View* view) { m_context.parts.seat->toplevelDrags().unmapped(view); }
+  void Cursor::viewUnmapped(View* view) { m_context.above.seat->toplevelDrags().unmapped(view); }
 
   bool Cursor::isDraggingView(const View* view) const {
     if (view == nullptr) {
@@ -808,7 +809,7 @@ namespace andromeda {
   }
 
   void Cursor::beginToplevelDrag(View* view, int x, int y, bool tileOnDrop) {
-    const uint32_t button = m_context.parts.seat->wlr()->pointer_state.grab_button;
+    const uint32_t button = m_context.above.seat->wlr()->pointer_state.grab_button;
     if (!beginMove(view, button)) {
       return;
     }
@@ -846,7 +847,7 @@ namespace andromeda {
     if (view == nullptr || !isPassthrough()) {
       return std::nullopt;
     }
-    wlr_seat* seat = m_context.parts.seat->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     wlr_surface* focused = seat->pointer_state.focused_surface;
     if (seat->drag != nullptr
         || wlr_seat_pointer_has_grab(seat)
@@ -897,7 +898,7 @@ namespace andromeda {
         || *button == 0
         || !m_clientPointerPress
         || m_clientPointerPress->button != *button
-        || m_clientPointerPress->serial != m_context.parts.seat->wlr()->pointer_state.grab_serial
+        || m_clientPointerPress->serial != m_context.above.seat->wlr()->pointer_state.grab_serial
         || !beginMove(view, *button, true)) {
       return;
     }
@@ -907,7 +908,7 @@ namespace andromeda {
     // xdg-shell transfers this device away from the client for an accepted
     // interactive operation. The notify variant also retires wlroots' implicit
     // button grab; m_grabButton keeps the raw release needed to finish ours.
-    wlr_seat_pointer_notify_clear_focus(m_context.parts.seat->wlr());
+    wlr_seat_pointer_notify_clear_focus(m_context.above.seat->wlr());
     // The client may already have crossed the threshold before requesting the move. Promote it now without another
     // motion event, keeping the current pointer grip instead of jumping back to the press position.
     processMotion(monotonicMsec(), m_cursor->x, m_cursor->y, false);
@@ -919,7 +920,7 @@ namespace andromeda {
     if (!button.has_value() || *button == 0 || !beginResize(view, edges, *button)) {
       return;
     }
-    wlr_seat_pointer_notify_clear_focus(m_context.parts.seat->wlr());
+    wlr_seat_pointer_notify_clear_focus(m_context.above.seat->wlr());
   }
 
   void Cursor::warpToPreservingFocus(double lx, double ly) { warpTo(lx, ly, false); }
@@ -1109,7 +1110,7 @@ namespace andromeda {
     }
 
     wlr_relative_pointer_manager_v1_send_relative_motion(
-        m_protocols.relativePointers, m_context.parts.seat->wlr(), static_cast<uint64_t>(event->time_msec) * 1000,
+        m_protocols.relativePointers, m_context.above.seat->wlr(), static_cast<uint64_t>(event->time_msec) * 1000,
         event->delta_x, event->delta_y, event->unaccel_dx, event->unaccel_dy
     );
 
@@ -1208,7 +1209,7 @@ namespace andromeda {
   }
 
   bool Cursor::canCaptureInput() const {
-    const wlr_seat* seat = m_context.parts.seat->wlr();
+    const wlr_seat* seat = m_context.above.seat->wlr();
     return isPassthrough()
         && m_activeConstraint == nullptr
         && !m_context.parts.gestures->movingContent()
@@ -1354,7 +1355,7 @@ namespace andromeda {
     } else if (
         button == BTN_LEFT && m_context.model.protocols.dskSurfaces != nullptr && !m_context.model.session.locked()
     ) {
-      const wlr_seat_pointer_state& pointer = m_context.parts.seat->wlr()->pointer_state;
+      const wlr_seat_pointer_state& pointer = m_context.above.seat->wlr()->pointer_state;
       if (pointer.focused_surface != nullptr) {
         if (const std::optional<bool> horizontal = m_context.model.protocols.dskSurfaces->dragAxisHorizontal(
                 pointer.focused_surface, pointer.sx, pointer.sy
@@ -1388,7 +1389,7 @@ namespace andromeda {
         m_context.requests.dismissConfirmation();
       }
       // A press outside an open shell panel closes it and still reaches what it hit.
-      const wlr_seat_pointer_state& pointer = m_context.parts.seat->wlr()->pointer_state;
+      const wlr_seat_pointer_state& pointer = m_context.above.seat->wlr()->pointer_state;
       if (m_context.parts.focusGrabs != nullptr && pointer.button_count == 0) {
         m_context.parts.focusGrabs->press(pointer.focused_surface);
       }
@@ -1450,10 +1451,10 @@ namespace andromeda {
 
     // A client data-device drag owns the seat grab. Its initiating release must reach wlroots even when the drag began
     // from a panel over the overview. Otherwise the drag icon and both input grabs remain active indefinitely.
-    if (wlr_seat* seat = m_context.parts.seat->wlr(); seat->drag != nullptr) {
-      m_context.parts.seat->notifyPointerModifiers();
+    if (wlr_seat* seat = m_context.above.seat->wlr(); seat->drag != nullptr) {
+      m_context.above.seat->notifyPointerModifiers();
       if (state == WL_POINTER_BUTTON_STATE_RELEASED) {
-        m_context.parts.seat->toplevelDrags().dropWithoutTarget(button);
+        m_context.above.seat->toplevelDrags().dropWithoutTarget(button);
       }
       wlr_seat_pointer_notify_button(seat, timeMsec, button, state);
       if (seat->drag == nullptr) {
@@ -1519,7 +1520,7 @@ namespace andromeda {
       wlr_surface* surface = nullptr;
       LayerSurface* layer = nullptr;
       m_context.focus.viewAt(m_cursor->x, m_cursor->y, &surface, &sx, &sy, &layer);
-      wlr_seat* seat = m_context.parts.seat->wlr();
+      wlr_seat* seat = m_context.above.seat->wlr();
       if (overviewPassthroughLayer(layer) && !overview->dragging()) {
         // A press the overview took and released over a panel does nothing there: it ends the overview's hold.
         if (!pressed && button == BTN_LEFT) {
@@ -1528,7 +1529,7 @@ namespace andromeda {
         if (surface != nullptr) {
           setPointerFocus(surface, sx, sy, timeMsec);
         }
-        m_context.parts.seat->notifyPointerModifiers();
+        m_context.above.seat->notifyPointerModifiers();
         wlr_seat_pointer_notify_button(seat, timeMsec, button, state);
         if (pressed && button == BTN_LEFT) {
           beginTapPress(surface, m_buttonFromPen);
@@ -1588,15 +1589,15 @@ namespace andromeda {
         resetMode();
         return;
       }
-      m_context.parts.seat->notifyPointerModifiers();
-      wlr_seat_pointer_notify_button(m_context.parts.seat->wlr(), timeMsec, button, state);
+      m_context.above.seat->notifyPointerModifiers();
+      wlr_seat_pointer_notify_button(m_context.above.seat->wlr(), timeMsec, button, state);
       if (button == BTN_LEFT) {
         endTapPress(true);
       }
 
       // After the final release, realign pointer focus (pinned by the implicit grab) with the surface under the cursor,
       // retaining panel focus in overview so release-driven menus keep their pointer anchor.
-      if (m_context.parts.seat->wlr()->pointer_state.button_count == 0) {
+      if (m_context.above.seat->wlr()->pointer_state.button_count == 0) {
         refreshPointerFocus();
       }
 
@@ -1606,10 +1607,10 @@ namespace andromeda {
 
     // An implicit grab belongs to the surface that received the first press.
     // Route additional presses there until every button has been released.
-    if (wlr_seat* seat = m_context.parts.seat->wlr(); seat->drag == nullptr
+    if (wlr_seat* seat = m_context.above.seat->wlr(); seat->drag == nullptr
         && seat->pointer_state.button_count > 0
         && seat->pointer_state.focused_surface != nullptr) {
-      m_context.parts.seat->notifyPointerModifiers();
+      m_context.above.seat->notifyPointerModifiers();
       wlr_seat_pointer_notify_button(seat, timeMsec, button, state);
       return;
     }
@@ -1621,8 +1622,8 @@ namespace andromeda {
     View* view = m_context.focus.viewAt(m_cursor->x, m_cursor->y, &surface, &sx, &sy, &layer);
 
     if (m_context.model.session.locked()) {
-      m_context.parts.seat->notifyPointerModifiers();
-      wlr_seat_pointer_notify_button(m_context.parts.seat->wlr(), timeMsec, button, state);
+      m_context.above.seat->notifyPointerModifiers();
+      wlr_seat_pointer_notify_button(m_context.above.seat->wlr(), timeMsec, button, state);
       if (button == BTN_LEFT && state == WL_POINTER_BUTTON_STATE_PRESSED) {
         beginTapPress(surface, m_buttonFromPen);
       }
@@ -1642,7 +1643,7 @@ namespace andromeda {
     const bool modGrab = modHeld && (button == BTN_LEFT || button == BTN_RIGHT);
     if (m_context.focus.exclusiveKeyboardLayer() == nullptr
         && isPassthrough()
-        && !wlr_seat_pointer_has_grab(m_context.parts.seat->wlr())) {
+        && !wlr_seat_pointer_has_grab(m_context.above.seat->wlr())) {
       if (const auto hit = m_context.focus.ssdFrameAt(m_cursor->x, m_cursor->y); hit && modGrab) {
         view = hit->view;
       } else if (hit) {
@@ -1759,14 +1760,14 @@ namespace andromeda {
 
     // Pointer focus must match the surface under the cursor before the button
     // event so wl_data_device drag serial validation succeeds.
-    wlr_seat* seat = m_context.parts.seat->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     if (surface != nullptr) {
       setPointerFocus(surface, sx, sy, timeMsec);
     } else {
       clearPointerFocus();
     }
 
-    m_context.parts.seat->notifyPointerModifiers();
+    m_context.above.seat->notifyPointerModifiers();
     const uint32_t serial = wlr_seat_pointer_notify_button(seat, timeMsec, button, state);
     // Before the focus moves, which the tap has to see.
     if (state == WL_POINTER_BUTTON_STATE_PRESSED && serial != 0 && button == BTN_LEFT) {
@@ -1923,7 +1924,7 @@ namespace andromeda {
     if (event->delta == 0 && event->delta_discrete == 0) {
       m_fingerRemainder[isVertical ? 0 : 1].reset();
       wlr_seat_pointer_notify_axis(
-          m_context.parts.seat->wlr(), event->time_msec, event->orientation, 0, 0, event->source,
+          m_context.above.seat->wlr(), event->time_msec, event->orientation, 0, 0, event->source,
           event->relative_direction
       );
       return;
@@ -1975,7 +1976,7 @@ namespace andromeda {
   }
 
   void Cursor::sendAxis(const wlr_pointer_axis_event& event, bool isVertical) {
-    wlr_surface* focused = m_context.parts.seat->wlr()->pointer_state.focused_surface;
+    wlr_surface* focused = m_context.above.seat->wlr()->pointer_state.focused_surface;
     wlr_surface* root = focused != nullptr ? wlr_surface_get_root_surface(focused) : nullptr;
     View* view = root != nullptr ? View::fromSurface(root) : nullptr;
     const std::optional<double> rule = view != nullptr ? view->touchpadScrollFactor() : std::nullopt;
@@ -1994,7 +1995,7 @@ namespace andromeda {
       }
     }
     wlr_seat_pointer_notify_axis(
-        m_context.parts.seat->wlr(), event.time_msec, event.orientation, delta, event.delta_discrete, event.source,
+        m_context.above.seat->wlr(), event.time_msec, event.orientation, delta, event.delta_discrete, event.source,
         event.relative_direction
     );
   }
@@ -2033,12 +2034,12 @@ namespace andromeda {
     }
     // The move this frame event closes is still waiting: its own frame event follows it.
     if (!m_waitingMotion) {
-      wlr_seat_pointer_notify_frame(m_context.parts.seat->wlr());
+      wlr_seat_pointer_notify_frame(m_context.above.seat->wlr());
     }
   }
 
   bool Cursor::motionWaits() const {
-    const wlr_seat* seat = m_context.parts.seat->wlr();
+    const wlr_seat* seat = m_context.above.seat->wlr();
     if (!isPassthrough()
         || m_trackerDrag
         || m_activeConstraint != nullptr
@@ -2089,7 +2090,7 @@ namespace andromeda {
     flushGrabMotion();
     if (const auto waiting = std::exchange(m_waitingMotion, std::nullopt)) {
       processMotion(waiting->timeMsec, waiting->oldX, waiting->oldY);
-      wlr_seat_pointer_notify_frame(m_context.parts.seat->wlr());
+      wlr_seat_pointer_notify_frame(m_context.above.seat->wlr());
     }
   }
 
@@ -2149,7 +2150,7 @@ namespace andromeda {
     if (SnapAssist* assist = m_context.parts.snapAssist.get(); assist != nullptr && assist->active()) {
       assist->hover(m_cursor->x, m_cursor->y);
     }
-    if (const wlr_drag* drag = m_context.parts.seat->wlr()->drag; drag != nullptr && drag->dropped) {
+    if (const wlr_drag* drag = m_context.above.seat->wlr()->drag; drag != nullptr && drag->dropped) {
       return;
     }
     if (auto* grab = std::get_if<ScrollDragGrab>(&m_grab)) {
@@ -2168,7 +2169,7 @@ namespace andromeda {
     if (Overview* overview = m_context.parts.overview.get(); overview != nullptr
         && overview->active()
         && !m_context.model.session.locked()
-        && m_context.parts.seat->wlr()->drag == nullptr) {
+        && m_context.above.seat->wlr()->drag == nullptr) {
       overview->handleMotion(m_cursor->x, m_cursor->y, timeMsec, ov::HoldSource::pointer());
       if (overview->dragging()) {
         clearPointerFocus();
@@ -2181,7 +2182,7 @@ namespace andromeda {
       m_context.focus.viewAt(m_cursor->x, m_cursor->y, &surface, &sx, &sy, &layer);
       if (overviewPassthroughLayer(layer) && surface != nullptr) {
         setPointerFocus(surface, sx, sy, timeMsec);
-        wlr_seat_pointer_notify_motion(m_context.parts.seat->wlr(), timeMsec, sx, sy);
+        wlr_seat_pointer_notify_motion(m_context.above.seat->wlr(), timeMsec, sx, sy);
         return;
       }
       clearPointerFocus();
@@ -2237,7 +2238,7 @@ namespace andromeda {
       resetMode();
     }
 
-    wlr_seat* seat = m_context.parts.seat->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     updateDataDragEdgeScroll();
     if (seat->drag == nullptr
         && seat->pointer_state.button_count > 0
@@ -2308,7 +2309,7 @@ namespace andromeda {
       // `focused` in the workspaces payload is the active workspace of the cursor's output, so crossing heads changes
       // it even when no workspace activates: a switch to a workspace already active elsewhere only warps the cursor.
       m_context.model.ports.events->workspacesChanged();
-      wlr_seat* seat = m_context.parts.seat->wlr();
+      wlr_seat* seat = m_context.above.seat->wlr();
       const WorkspaceGroup* group = under != nullptr ? under->workspaceGroup() : nullptr;
       const Workspace* workspace = group != nullptr ? group->active() : nullptr;
       const auto& focus = inputSettings().focus;
@@ -2328,7 +2329,7 @@ namespace andromeda {
   View* Cursor::hoverFocus(
       View* view, wlr_surface** surface, double* sx, double* sy, LayerSurface** layer, double oldX, double oldY
   ) {
-    wlr_seat* seat = m_context.parts.seat->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     // Hover must preserve a popup's seat grabs. Transferring keyboard focus would cancel the grab and dismiss it.
     // Leave explicit focus actions and outside clicks free to transfer focus through their normal paths.
     if (seat->drag != nullptr
@@ -2394,7 +2395,7 @@ namespace andromeda {
     }
     // A transient can open while the pointer remains over its parent. Hover within that ancestor must leave the child
     // focused so the pointer can reach it; crossing back into the ancestor still transfers focus.
-    const View* focused = View::fromSurface(m_context.parts.seat->wlr()->keyboard_state.focused_surface);
+    const View* focused = View::fromSurface(m_context.above.seat->wlr()->keyboard_state.focused_surface);
     if (focused == nullptr || focused->workspace() != view.workspace()) {
       return false;
     }
@@ -2481,7 +2482,7 @@ namespace andromeda {
     }
     setSceneRefocus(SceneRefocus::Idle);
     // The same gates as hover: grabs, lock, exclusive layers, and the overview keep their focus.
-    wlr_seat* seat = m_context.parts.seat->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     if (!isPassthrough()
         || seat->drag != nullptr
         || seat->pointer_state.button_count != 0
@@ -2553,7 +2554,7 @@ namespace andromeda {
     auto state = std::make_unique<TabletToolState>();
     state->cursor = this;
     state->tool = tool;
-    state->v2 = wlr_tablet_tool_create(m_protocols.tablets, m_context.parts.seat->wlr(), tool);
+    state->v2 = wlr_tablet_tool_create(m_protocols.tablets, m_context.above.seat->wlr(), tool);
     state->destroy.connect(&tool->events.destroy, state.get(), onToolDestroy);
     state->setCursor.connect(&state->v2->events.set_cursor, state.get(), onToolSetCursor);
     m_tools.push_back(std::move(state));
@@ -2563,7 +2564,7 @@ namespace andromeda {
   void
   Cursor::processTabletMotion(uint32_t timeMsec, double oldX, double oldY, TabletToolState* state, wlr_tablet* tablet) {
     wlr_tablet_v2_tablet* v2tablet = m_context.requests.tabletV2FromWlr(tablet);
-    wlr_seat* seat = m_context.parts.seat->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     // Emulation wholesale: no tablet-v2 handle for this device, or a compositor state (overview, grab, lock, drag) that
     // must see a plain pointer. A stroke already being emulated stays emulated for its whole tip-down so a mid-stroke
     // bind of tablet-v2 cannot split it.
@@ -3073,7 +3074,7 @@ namespace andromeda {
   }
 
   bool Cursor::pointerFocusPinned() const {
-    const wlr_seat* seat = m_context.parts.seat->wlr();
+    const wlr_seat* seat = m_context.above.seat->wlr();
     // A client drag owns the seat grab and moves its own focus, so it is not an
     // implicit grab.
     return seat->drag == nullptr
@@ -3082,7 +3083,7 @@ namespace andromeda {
   }
 
   bool Cursor::pointerContentsStale(const wlr_surface* surface, double sx, double sy) const {
-    const wlr_seat* seat = m_context.parts.seat->wlr();
+    const wlr_seat* seat = m_context.above.seat->wlr();
     if (surface != seat->pointer_state.focused_surface) {
       return true;
     }
@@ -3100,7 +3101,7 @@ namespace andromeda {
     if (pointerFocusPinned()) {
       return;
     }
-    wlr_seat* seat = m_context.parts.seat->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     // Drop placement can change the scene before wlroots releases its grab.
     // Retargeting then would invalidate the offer the recipient must finish.
     if (seat->drag != nullptr && seat->drag->dropped) {
@@ -3120,10 +3121,10 @@ namespace andromeda {
     if (pointerFocusPinned()) {
       return;
     }
-    wlr_seat_pointer_notify_clear_focus(m_context.parts.seat->wlr());
+    wlr_seat_pointer_notify_clear_focus(m_context.above.seat->wlr());
   }
 
-  void Cursor::clearPointerFocusOverridingGrab() { wlr_seat_pointer_clear_focus(m_context.parts.seat->wlr()); }
+  void Cursor::clearPointerFocusOverridingGrab() { wlr_seat_pointer_clear_focus(m_context.above.seat->wlr()); }
 
   std::optional<SsdFrameHit> Cursor::syncSsdHover(bool fade) {
     auto frameHit = m_context.focus.ssdFrameAt(m_cursor->x, m_cursor->y);
@@ -3161,7 +3162,7 @@ namespace andromeda {
     const bool stale = !pointerFocusPinned() && pointerContentsStale(surface, sx, sy);
     setPointerFocus(surface, sx, sy, monotonicMsec());
     if (stale) {
-      wlr_seat_pointer_notify_frame(m_context.parts.seat->wlr());
+      wlr_seat_pointer_notify_frame(m_context.above.seat->wlr());
     }
   }
 
@@ -3170,7 +3171,7 @@ namespace andromeda {
     if (m_sceneRefocus == SceneRefocus::Waiting) {
       setSceneRefocus(SceneRefocus::Queued);
     }
-    wlr_seat* seat = m_context.parts.seat->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     if (output == nullptr
         || m_cursorHidden
         || std::ranges::any_of(m_tools, [](const auto& tool) { return tool->inProximity; })
@@ -3241,7 +3242,7 @@ namespace andromeda {
       }
       clearPointerFocus();
     }
-    wlr_seat_pointer_notify_frame(m_context.parts.seat->wlr());
+    wlr_seat_pointer_notify_frame(m_context.above.seat->wlr());
     updateConstraintForSurface(surface);
     updateInteractiveCursor(view);
     return true;

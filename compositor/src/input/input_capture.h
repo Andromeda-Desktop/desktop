@@ -1,6 +1,7 @@
 #pragma once
 
 #include "input/input_capture_permissions.h"
+#include "policy/input_capture_part.h"
 
 #include <cstdint>
 #include <functional>
@@ -16,7 +17,7 @@ namespace andromeda {
   // The compositor owns portal input permission: capture sessions (local input to an EI receiver) and remote
   // sessions (RemoteDesktop: an EI sender through EisInput). The private Wayland bridges expose only
   // permission-scoped sessions and EI FDs.
-  class InputCapture {
+  class InputCapture final : public InputCapturePart {
   public:
     // (session id, application label, persist mode, capabilities, kind): the user answers through authorizeSession.
     using AuthorizationRequest =
@@ -37,16 +38,14 @@ namespace andromeda {
     [[nodiscard]] InputCapturePermissions& permissionStore();
     // Closes the sessions on the grant at once; `done` gets the store's answer after the save.
     void revokePermission(std::string_view id, std::function<void(bool)> done);
-    [[nodiscard]] bool active() const;
-    [[nodiscard]] uint32_t capabilities() const;
-    void addKeyboard(wlr_keyboard* keyboard);
+    [[nodiscard]] bool active() const override;
+    [[nodiscard]] uint32_t capabilities() const override;
+    void addKeyboard(wlr_keyboard* keyboard) override;
     void removeKeyboard(wlr_keyboard* keyboard);
     void forgetAbsoluteDevice(const void* device);
-    void updateKeymap(wlr_keyboard* keyboard);
+    void updateKeymap(wlr_keyboard* keyboard) override;
     void updateOutputs();
-    // Compositor escape, locking, and session deactivation stop capture and
-    // disarm barriers. A client must explicitly enable its session again.
-    void suspend();
+    void suspend() override;
     // Tells started remote input sessions when emulated input becomes blocked or unblocked. Call after any input of
     // the block (stopping, session lock, lock state, session activity) changes.
     void refreshBlocked();

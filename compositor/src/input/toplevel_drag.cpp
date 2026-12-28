@@ -2,9 +2,9 @@
 
 #include "core/render_device.h"
 #include "core/session_state.h"
-#include "input/cursor.h"
-#include "input/seat.h"
+#include "policy/cursor_part.h"
 #include "policy/policy_context.h"
+#include "policy/seat_part.h"
 #include "view/view.h"
 #include "view/view_internal.h"
 #include "wlr.h"
@@ -79,7 +79,7 @@ namespace andromeda {
 
   void ToplevelDragManager::getDrag(wl_client* client, wl_resource* resource, uint32_t id, wl_resource* source) {
     auto* manager = static_cast<ToplevelDragManager*>(wl_resource_get_user_data(resource));
-    wlr_seat* seat = manager->m_context.parts.seat->wlr();
+    wlr_seat* seat = manager->m_context.above.seat->wlr();
     const bool used = dataSource(source) == nullptr
         || seat->selection_source == dataSource(source)
         || (seat->drag != nullptr && seat->drag->source == dataSource(source))
@@ -151,7 +151,7 @@ namespace andromeda {
     // Wayland emits resource destroy listeners before wlroots tears down its
     // source and drag. Place a surviving window before clearing the link.
     if (drag->manager->m_active == drag) {
-      drag->manager->m_context.parts.cursor->finishToplevelDrag(true);
+      drag->manager->m_context.above.cursor->finishToplevelDrag(true);
     }
     drag->manager->detach(*drag);
     drag->source = nullptr;
@@ -167,12 +167,12 @@ namespace andromeda {
   void ToplevelDragManager::dropped(wl_listener* listener, void*) {
     Drag* drag = wl_container_of(listener, drag, drop);
     drag->ended = true;
-    drag->manager->m_context.parts.cursor->finishToplevelDrag(true);
+    drag->manager->m_context.above.cursor->finishToplevelDrag(true);
   }
 
   void ToplevelDragManager::detach(Drag& drag) {
     if (m_active == &drag) {
-      m_context.parts.cursor->finishToplevelDrag(false);
+      m_context.above.cursor->finishToplevelDrag(false);
     }
     view_detail::removeListener(drag.toplevelDestroy);
     drag.toplevel = nullptr;
@@ -203,12 +203,12 @@ namespace andromeda {
     Drag* drag = m_active;
     drag->ended = true;
     view_detail::removeListener(drag->drop);
-    m_context.parts.cursor->finishToplevelDrag(true);
+    m_context.above.cursor->finishToplevelDrag(true);
     m_active = nullptr;
   }
 
   void ToplevelDragManager::dropWithoutTarget(uint32_t button) {
-    wlr_seat* seat = m_context.parts.seat->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     wlr_drag* dataDrag = seat->drag;
     if (m_active == nullptr
         || m_active->source == nullptr
@@ -260,7 +260,7 @@ namespace andromeda {
     }
     View* view = View::fromSurface(drag.toplevel->base->surface);
     if (view != nullptr && view->mapped() && !view->attached()) {
-      m_context.parts.cursor->beginToplevelDrag(view, drag.x, drag.y, tileOnDrop);
+      m_context.above.cursor->beginToplevelDrag(view, drag.x, drag.y, tileOnDrop);
     }
   }
 

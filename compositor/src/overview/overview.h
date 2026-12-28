@@ -2,12 +2,12 @@
 
 #include "core/animation.h"
 #include "design_tokens.h"
-#include "model/overview_port.h"
 #include "overview/app_icons.h"
 #include "overview/card_pointer.h"
 #include "overview/chrome.h"
 #include "overview/navigation.h"
 #include "overview/style.h"
+#include "policy/overview_part.h"
 #include "scene/hint_rect.h"
 #include "scene/surface_blur.h"
 #include "scene/surface_shadow.h"
@@ -61,7 +61,7 @@ namespace andromeda {
   // sharing the client textures and scaled by the scene graph. Each card moves from its desktop rect to its placement
   // rect with the open progress. The overview is also an editor (click to focus, middle-click to
   // close, drag to relocate), so it owns pointer and keyboard input while open.
-  class Overview final : public Animatable, public OverviewPort {
+  class Overview final : public Animatable, public OverviewPart {
   public:
     explicit Overview(const PolicyContext& context);
     ~Overview();
@@ -124,7 +124,7 @@ namespace andromeda {
     void onWorkspaceInventoryChanged(WorkspaceGroup* group) override;
     void onDesktopLayerChanged(Output* output) override;
     void drawDeckFrame(const Output* output) override;
-    void onFocusChanged();
+    void onFocusChanged() override;
     // Rebind cached selections after renderer replacement without advancing policy.
     void refreshEffectBindings();
     // Moves the deck's cards to the renderer that replaces a lost one.
@@ -154,14 +154,13 @@ namespace andromeda {
     void cancelNavigation();
     void handleTouchpadAxis(wlr_pointer* pointer, bool vertical, double delta, uint32_t timeMsec, double lx, double ly);
     void handleTouchpadFrame();
-    // `shift`: Shift is held (Shift+arrows move the selected window to the neighbouring workspace). `ctrl`: Ctrl is held
-    // (Ctrl+W closes the selected window); no other Ctrl key reaches the overview.
+    // `shift`: Shift is held (Shift+arrows move the selected window to the neighbouring workspace). `ctrl`: Ctrl is
+    // held (Ctrl+W closes the selected window); no other Ctrl key reaches the overview.
     bool handleFallbackKey(uint32_t keysym, bool shift = false, bool ctrl = false);
     // The selection ring shows after keyboard input and hides on pointer motion (rulebook §11).
     enum class FocusRing : std::uint8_t { Hidden, Shown };
     void setFocusRing(FocusRing ring);
-    // Configured actions retain their regular handlers throughout the closing animation.
-    bool handleKeybindAction(KeybindAction action);
+    bool handleKeybindAction(KeybindAction action) override;
     // Step the active workspace `delta` rows along the workspaces on `output` (null: wherever the pointer is). Returns
     // false at either end. The wheel and middle-button drag use discrete steps;
     // touchpad navigation moves the rows continuously and selects on release.

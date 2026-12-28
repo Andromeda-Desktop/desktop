@@ -1,17 +1,19 @@
 #include "input/magnifier.h"
 
 #include "core/session_state.h"
-#include "input/cursor.h"
-#include "input/cursor_internal.h"
 #include "input/input_settings.h"
-#include "input/seat.h"
-#include "input/text_input.h"
+#include "output/output.h"
 #include "output/screens.h"
 #include "output/zoom.h"
+#include "policy/cursor_part.h"
+#include "policy/desktop_shell_part.h"
+#include "policy/policy_context.h"
+#include "policy/seat_part.h"
+#include "policy/text_input_part.h"
+#include "policy/xwayland_part.h"
 #include "scene/scene_layers.h"
+#include "scene/surface_position.h"
 #include "server/desktop_settings_manager.h"
-#include "server/desktop_shell.h"
-#include "xwayland/xwayland.h"
 
 #include <algorithm>
 #include <format>
@@ -98,21 +100,21 @@ namespace andromeda {
         return output.get();
       }
     }
-    const wlr_cursor* cursor = m_context.parts.cursor->wlr();
+    const wlr_cursor* cursor = m_context.above.cursor->wlr();
     Output* under = m_context.model.screens.at(cursor->x, cursor->y);
     return under != nullptr || m_context.model.screens.all().empty() ? under
                                                                      : m_context.model.screens.all().front().get();
   }
 
   void Magnifier::apply() {
-    if (m_context.parts.cursor == nullptr) {
+    if (m_context.above.cursor == nullptr) {
       return;
     }
     const Output* active = activeOutput();
     m_active = active;
     const ZoomSettings settings = shown();
     const bool lens = settings.style == ZoomStyle::Lens;
-    const wlr_cursor* cursor = m_context.parts.cursor->wlr();
+    const wlr_cursor* cursor = m_context.above.cursor->wlr();
     for (const auto& output : m_context.model.screens.all()) {
       OutputZoom& zoom = output->zoom();
       // A mirror shows its source's frame, magnified already.
@@ -128,14 +130,14 @@ namespace andromeda {
       }
       zoom.set(factor, settings.style, settings.pointer);
     }
-    if (InputMethodRelay* relay = m_context.parts.inputMethodRelay.get(); relay != nullptr) {
+    if (TextInputPart* relay = m_context.above.inputMethodRelay.get(); relay != nullptr) {
       relay->refreshTextInputFocus();
     }
     publishFollow();
   }
 
   void Magnifier::publishFollow() {
-    DesktopShell* shell = m_context.parts.desktopShell.get();
+    DesktopShellPart* shell = m_context.above.desktopShell.get();
     if (shell == nullptr) {
       return;
     }
@@ -158,7 +160,7 @@ namespace andromeda {
       return;
     }
     m_caretLedAt.reset();
-    const wlr_cursor* cursor = m_context.parts.cursor->wlr();
+    const wlr_cursor* cursor = m_context.above.cursor->wlr();
     if (Output* output = m_context.model.screens.at(cursor->x, cursor->y); output != nullptr) {
       activate(*output);
       output->zoom().movePointer(cursor->x, cursor->y, absolute);
@@ -169,7 +171,7 @@ namespace andromeda {
     if (!shown().enabled) {
       return;
     }
-    const wlr_cursor* cursor = m_context.parts.cursor->wlr();
+    const wlr_cursor* cursor = m_context.above.cursor->wlr();
     if (Output* output = m_context.model.screens.at(cursor->x, cursor->y); output != nullptr) {
       activate(*output);
       output->zoom().warpPointer(cursor->x, cursor->y);
@@ -177,7 +179,7 @@ namespace andromeda {
   }
 
   bool Magnifier::dragging() const {
-    return m_context.parts.seat->wlr()->pointer_state.button_count > 0 || !m_context.parts.cursor->isPassthrough();
+    return m_context.above.seat->wlr()->pointer_state.button_count > 0 || !m_context.above.cursor->isPassthrough();
   }
 
   void Magnifier::textCaret(wlr_surface* surface, const wlr_box* rect) {
@@ -206,7 +208,7 @@ namespace andromeda {
     if (!m_caretLedAt || !m_textCaret || &output != m_active || !followsCaret() || dragging()) {
       return;
     }
-    const auto at = cursor_detail::surfaceLayoutPosition(m_context.model.layers.scene(), m_textCaret->surface);
+    const auto at = surfaceLayoutPosition(m_context.model.layers.scene(), m_textCaret->surface);
     if (at && at != m_caretLedAt) {
       m_caretLedAt = follow(m_textCaret->surface, m_textCaret->rect);
     }
@@ -217,7 +219,7 @@ namespace andromeda {
     if (!m_settings.enabled || !wanted || m_context.model.session.locked() || dragging()) {
       return;
     }
-    wlr_surface* surface = m_context.parts.seat->wlr()->keyboard_state.focused_surface;
+    wlr_surface* surface = m_context.above.seat->wlr()->keyboard_state.focused_surface;
     if (surface == nullptr) {
       return;
     }
@@ -230,12 +232,12 @@ namespace andromeda {
   }
 
   std::optional<std::pair<int, int>> Magnifier::follow(wlr_surface* surface, const wlr_box& rect) {
-    const auto at = cursor_detail::surfaceLayoutPosition(m_context.model.layers.scene(), surface);
+    const auto at = surfaceLayoutPosition(m_context.model.layers.scene(), surface);
     if (!at) {
       return std::nullopt;
     }
     // Surface units per layout unit: above 1 for an X11 window drawn at native resolution.
-    const Xwayland* xwayland = m_context.parts.xwayland.get();
+    const XwaylandPart* xwayland = m_context.above.xwayland.get();
     const double scale = xwayland != nullptr ? xwayland->surfaceScale(surface) : 1.0;
     // What lies outside the window is another window's.
     const double width = surface->current.width;
@@ -258,7 +260,7 @@ namespace andromeda {
     activate(*output);
     output->zoom().follow(target);
     if (output->zoom().pointerDisplaced()) {
-      m_context.parts.cursor->hideCursor();
+      m_context.above.cursor->hideCursor();
     }
     return at;
   }

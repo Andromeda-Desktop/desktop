@@ -8,8 +8,8 @@
 #include "input/keybinds.h"
 #include "input/keyboard.h"
 #include "input/keyboards.h"
-#include "input/seat.h"
 #include "policy/policy_context.h"
+#include "policy/seat_part.h"
 #include "policy/server_requests.h"
 #include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
@@ -281,7 +281,7 @@ namespace andromeda {
     if (m_context.keybinds.keyboardShortcutsInhibited()) {
       return true;
     }
-    wlr_surface* focused = m_context.parts.seat->wlr()->keyboard_state.focused_surface;
+    wlr_surface* focused = m_context.above.seat->wlr()->keyboard_state.focused_surface;
     const View* view = focused != nullptr ? View::fromSurface(wlr_surface_get_root_surface(focused)) : nullptr;
     return view != nullptr && view->scheduledFullscreen();
   }

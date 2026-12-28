@@ -1,8 +1,10 @@
 #pragma once
 
+#include "policy/seat_part.h"
+
 #include <cstdint>
-#include <string>
 #include <memory>
+#include <string>
 #include <wayland-server-core.h>
 
 struct wlr_cursor_shape_manager_v1;
@@ -15,7 +17,7 @@ namespace andromeda {
   struct PolicyContext;
   class ToplevelDragManager;
 
-  class Seat {
+  class Seat final : public SeatPart {
   public:
     explicit Seat(const PolicyContext& context);
     ~Seat();
@@ -23,20 +25,17 @@ namespace andromeda {
     Seat(const Seat&) = delete;
     Seat& operator=(const Seat&) = delete;
 
-    [[nodiscard]] wlr_seat* wlr() const { return m_seat; }
+    [[nodiscard]] wlr_seat* wlr() const override { return m_seat; }
 
-    [[nodiscard]] ToplevelDragManager& toplevelDrags() const { return *m_toplevelDrags; }
+    [[nodiscard]] ToplevelDragManager& toplevelDrags() const override { return *m_toplevelDrags; }
 
     void applyConfig();
-    // The keyboard clients get their keymap from; null when no device has one yet.
-    [[nodiscard]] wlr_keyboard* keyboard() const;
-    // Null when the last keyboard left: clients then keep a keymap of the configured layout.
-    void setKeyboard(wlr_keyboard* keyboard);
-    // The configured layout, for clients that bind the keyboard while no device is there.
-    void applyKeymap();
+    [[nodiscard]] wlr_keyboard* keyboard() const override;
+    void setKeyboard(wlr_keyboard* keyboard) override;
+    void applyKeymap() override;
     void updateCapabilities(bool hasTouch);
-    void updateShelfDrag();
-    void notifyPointerModifiers(bool clear = false);
+    void updateShelfDrag() override;
+    void notifyPointerModifiers(bool clear = false) override;
     // Ends a pointer data drag without a drop; the source client hears it was cancelled. False when there is none.
     bool cancelPointerDrag();
 

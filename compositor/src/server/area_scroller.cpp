@@ -2,12 +2,12 @@
 
 #include "core/session_state.h"
 #include "desktop-unstable-v1-protocol.h"
-#include "input/cursor.h"
 #include "input/event_time.h"
-#include "input/seat.h"
 #include "output/screens.h"
-#include "overview/overview.h"
+#include "policy/cursor_part.h"
+#include "policy/overview_part.h"
 #include "policy/policy_context.h"
+#include "policy/seat_part.h"
 #include "server/focus.h"
 #include "view/view.h"
 #include "wlr.h"
@@ -134,19 +134,19 @@ namespace andromeda {
   }
 
   bool AreaScroller::blocked() const {
-    wlr_seat* seat = m_context.parts.seat->wlr();
-    const Cursor* cursor = m_context.parts.cursor.get();
+    wlr_seat* seat = m_context.above.seat->wlr();
+    const CursorPart* cursor = m_context.above.cursor.get();
     return m_context.model.session.locked()
         || m_context.parts.sessionLock != nullptr
         || seat->drag != nullptr
         || wlr_seat_pointer_has_grab(seat)
         || !cursor->isPassthrough()
         || cursor->pointerConstrained()
-        || (m_context.parts.overview != nullptr && m_context.parts.overview->active());
+        || (m_context.above.overview != nullptr && m_context.above.overview->active());
   }
 
   bool AreaScroller::reach(wlr_surface* surface, double sx, double sy) {
-    wlr_seat* seat = m_context.parts.seat->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     const wlr_surface* focused = seat->pointer_state.focused_surface;
     if (focused == surface) {
       leave();
@@ -178,7 +178,7 @@ namespace andromeda {
 
   void AreaScroller::send(wlr_surface* surface, int32_t notches) const {
     const uint32_t time = monotonicMsec();
-    forEachPointer(m_context.parts.seat->wlr(), surface, [&](wl_resource* pointer) {
+    forEachPointer(m_context.above.seat->wlr(), surface, [&](wl_resource* pointer) {
       // Without an enter of its own the client got one from the seat, on every wl_pointer it has.
       if (m_entered != nullptr && !std::ranges::contains(m_pointers, pointer)) {
         return;
@@ -205,7 +205,7 @@ namespace andromeda {
   }
 
   void AreaScroller::enter(wlr_surface* surface, double sx, double sy) {
-    wlr_seat* seat = m_context.parts.seat->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     wlr_seat_client* client = wlr_seat_client_for_wl_client(seat, wl_resource_get_client(surface->resource));
     if (client == nullptr) {
       return;
@@ -229,7 +229,7 @@ namespace andromeda {
     if (m_entered == nullptr) {
       return;
     }
-    wlr_seat* seat = m_context.parts.seat->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     wlr_seat_client* client = wlr_seat_client_for_wl_client(seat, wl_resource_get_client(m_entered->resource));
     if (client != nullptr) {
       const uint32_t serial = wlr_seat_client_next_serial(client);
@@ -274,7 +274,7 @@ namespace andromeda {
     m_view.reset();
     if (m_taken) {
       m_taken = false;
-      m_context.parts.cursor->refreshPointerFocus();
+      m_context.above.cursor->refreshPointerFocus();
     }
   }
 

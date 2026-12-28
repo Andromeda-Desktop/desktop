@@ -10,7 +10,7 @@ namespace andromeda {
 
   struct PolicyContext;
   class View;
-  class Xwayland;
+  class XwaylandPart;
   class XwaylandUnmanaged;
 
   // One X11 window for its whole lifetime. While it has a wl_surface, an override-redirect window or one typed as a
@@ -18,7 +18,7 @@ namespace andromeda {
   // whose type or override-redirect flag changes swaps wrappers without changing the Wayland surface's mapped state.
   class XwaylandWindow {
   public:
-    XwaylandWindow(const PolicyContext& context, Xwayland& owner, wlr_xwayland_surface* xsurface);
+    XwaylandWindow(const PolicyContext& context, XwaylandPart& owner, wlr_xwayland_surface* xsurface);
     // Detaches without touching the view: it only runs at server teardown, after the registry deleted every view.
     ~XwaylandWindow();
 
@@ -48,7 +48,7 @@ namespace andromeda {
     void removeListeners();
 
     const PolicyContext& m_context;
-    Xwayland& m_owner;
+    XwaylandPart& m_owner;
     wlr_xwayland_surface* m_xsurface = nullptr;
     // Client geometry is in X11 pixels. Managed layout configures must not overwrite the rectangle a late popup owns.
     struct ClientGeometry {

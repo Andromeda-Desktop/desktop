@@ -1,6 +1,6 @@
 #pragma once
 
-#include "model/xwayland_port.h"
+#include "policy/xwayland_part.h"
 #include "xwayland/outputs.h"
 #include "xwayland/xsettings.h"
 
@@ -32,7 +32,7 @@ namespace andromeda {
 
   // The wlroots Xwayland server. It starts lazily: the X display socket exists from construction, and the Xwayland
   // process spawns when the first X client connects. Every X11 window it announces gets an XwaylandWindow.
-  class Xwayland final : public XwaylandPort {
+  class Xwayland final : public XwaylandPart {
   public:
     Xwayland(const PolicyContext& context, wlr_compositor* compositor);
     ~Xwayland();
@@ -64,12 +64,9 @@ namespace andromeda {
     grantConfigureRequest(wlr_xwayland_surface* xsurface, const wlr_xwayland_surface_configure_event* event) override;
     [[nodiscard]] bool killClient(const wlr_xwayland_surface* xsurface) override;
 
-    // Called by a window whose X11 surface was destroyed; deletes it.
-    void forget(XwaylandWindow* window);
-    // The mapping for a pointer an X11 client moves in X coordinates: those of the window that has the keyboard.
-    [[nodiscard]] XwaylandRegion pointerRegion(const XwaylandRegion& region) const;
-    // X pixels per layout unit in `surface`: the scale its X11 window is drawn at. 1 for every other surface.
-    [[nodiscard]] double surfaceScale(wlr_surface* surface) const;
+    void forget(XwaylandWindow* window) override;
+    [[nodiscard]] XwaylandRegion pointerRegion(const XwaylandRegion& region) const override;
+    [[nodiscard]] double surfaceScale(wlr_surface* surface) const override;
     // Cursor surfaces have no wlr_xwayland_surface role. Identify them by the
     // Wayland client owned by this Xwayland server instead.
     [[nodiscard]] bool ownsSurface(const wlr_surface* surface) const;
@@ -77,9 +74,7 @@ namespace andromeda {
     [[nodiscard]] bool advertiseOutputManager(const wl_client* client, const wl_global* global) const;
     // Republishes the X screen and moves every X11 window to match it.
     void handleOutputLayoutChange();
-    // An Xwayland surface just yielded the keyboard, to a native Wayland client or to nothing. Clear both X focus
-    // channels after the Wayland enter has reached the client, so a native client holds keyboard focus first.
-    void scheduleFocusClear();
+    void scheduleFocusClear() override;
 
   private:
     static void onServerStart(wl_listener* listener, void* data);

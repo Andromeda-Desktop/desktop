@@ -1,7 +1,7 @@
-#include "input/cursor.h"
 #include "model/activity_port.h"
 #include "output/screens.h"
 #include "overview/overview_internal.h"
+#include "policy/cursor_part.h"
 #include "scene/appearance_settings.h"
 #include "scene/scene_layers.h"
 #include "server/client_protocols.h"
@@ -449,7 +449,7 @@ namespace andromeda {
       m_dragSourceWidth.reset();
       m_drop = {};
       m_dropWorkspaceGroup = nullptr;
-      m_context.parts.cursor->overrideCursor(nullptr);
+      m_context.above.cursor->overrideCursor(nullptr);
     }
     card->view->effects().detachNodes(
         card->surfaceTree != nullptr ? &card->surfaceTree->node : nullptr,

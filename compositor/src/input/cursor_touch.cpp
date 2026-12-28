@@ -5,10 +5,10 @@
 #include "input/hover_clicker.h"
 #include "input/input_capture.h"
 #include "input/magnifier.h"
-#include "input/seat.h"
 #include "input/text_input.h"
 #include "output/screens.h"
 #include "overview/overview.h"
+#include "policy/seat_part.h"
 #include "policy/server_requests.h"
 #include "scene/scene_layers.h"
 #include "server/client_protocols.h"
@@ -147,7 +147,7 @@ namespace andromeda {
           m_context.focus.focusView(view, FocusReason::PointerPress);
         }
       }
-      wlr_seat_touch_notify_down(m_context.parts.seat->wlr(), surface, timeMsec, touchId, sx, sy);
+      wlr_seat_touch_notify_down(m_context.above.seat->wlr(), surface, timeMsec, touchId, sx, sy);
     }
   }
 
@@ -185,7 +185,7 @@ namespace andromeda {
         return;
       }
     }
-    wlr_seat_touch_notify_up(m_context.parts.seat->wlr(), timeMsec, touchId);
+    wlr_seat_touch_notify_up(m_context.above.seat->wlr(), timeMsec, touchId);
     if (InputMethodRelay* relay = m_context.parts.inputMethodRelay.get()) {
       relay->tapUp(touchId);
     }
@@ -195,7 +195,7 @@ namespace andromeda {
     auto* event = static_cast<wlr_touch_motion_event*>(data);
     m_context.requests.notifyMotionActivity();
 
-    wlr_seat* seat = m_context.parts.seat->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     if (m_overviewTouch && m_overviewTouch->touchId == event->touch_id) {
       touchPoint(event->touch->base, event->x, event->y, &m_overviewTouch->lastX, &m_overviewTouch->lastY);
       if (Overview* overview = m_context.parts.overview.get(); overview != nullptr && overview->active()) {
@@ -274,7 +274,7 @@ namespace andromeda {
       relay->tapCancel();
     }
 
-    wlr_seat* seat = m_context.parts.seat->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     // Find the first client with an active touch point, then cancel outside
     // the iteration: wlr_seat_touch_notify_cancel may mutate the list.
     wlr_seat_client* client = nullptr;
@@ -290,7 +290,7 @@ namespace andromeda {
     }
   }
 
-  void Cursor::handleTouchFrame() { wlr_seat_touch_notify_frame(m_context.parts.seat->wlr()); }
+  void Cursor::handleTouchFrame() { wlr_seat_touch_notify_frame(m_context.above.seat->wlr()); }
 
   bool Cursor::handleTrackerTouchMotion(uint32_t timeMsec, double lx, double ly) {
     DskSurfaceManager* dsk = m_context.model.protocols.dskSurfaces.get();
@@ -311,7 +311,7 @@ namespace andromeda {
         return false;
       }
       touch.drag.claimed = true;
-      wlr_seat* seat = m_context.parts.seat->wlr();
+      wlr_seat* seat = m_context.above.seat->wlr();
       if (wlr_touch_point* point = wlr_seat_touch_get_point(seat, touch.touchId); point != nullptr && point->client) {
         wlr_seat_touch_notify_cancel(seat, point->client);
       }
@@ -357,7 +357,7 @@ namespace andromeda {
     }
     m_trackerDrag->claimed = true;
     // The leave ends the client's press: toolkits drop a pressed state when the pointer leaves.
-    wlr_seat_pointer_notify_clear_focus(m_context.parts.seat->wlr());
+    wlr_seat_pointer_notify_clear_focus(m_context.above.seat->wlr());
     dsk->updateSwipe(dx, dy, timeMsec);
     for (const auto& output : m_context.model.screens.all()) {
       output->requestFrame();

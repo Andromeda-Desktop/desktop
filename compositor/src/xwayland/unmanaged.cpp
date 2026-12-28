@@ -2,11 +2,12 @@
 
 #include "core/animation_loop.h"
 #include "core/session_state.h"
-#include "input/cursor.h"
-#include "input/seat.h"
 #include "output/output.h"
 #include "output/screens.h"
+#include "policy/cursor_part.h"
 #include "policy/policy_context.h"
+#include "policy/seat_part.h"
+#include "policy/xwayland_part.h"
 #include "scene/scene_layers.h"
 #include "scene/surface_shape.h"
 #include "server/client_protocols.h"
@@ -15,7 +16,6 @@
 #include "view/view.h"
 #include "view/windows.h"
 #include "wlr.h"
-#include "xwayland/xwayland.h"
 
 #include <algorithm>
 #include <array>
@@ -96,7 +96,7 @@ namespace andromeda {
     m_commit.notify = onCommit;
     wl_signal_add(&xsurface->surface->events.commit, &m_commit);
     m_shapeChanged.notify = onShapeChanged;
-    wl_signal_add(context.parts.xwayland->shapeChanged(), &m_shapeChanged);
+    wl_signal_add(context.above.xwayland->shapeChanged(), &m_shapeChanged);
     m_context.model.animation.add(*this);
     if (xsurface->surface->mapped) {
       handleMap();
@@ -149,7 +149,7 @@ namespace andromeda {
 
   void XwaylandUnmanaged::updateShape() {
     wlr_surface* surface = m_xsurface->surface;
-    applySurfaceTreeShape(&m_tree->node, surface, m_context.parts.xwayland->surfaceShape(surface));
+    applySurfaceTreeShape(&m_tree->node, surface, m_context.above.xwayland->surfaceShape(surface));
   }
 
   void XwaylandUnmanaged::handleMap() {
@@ -157,7 +157,7 @@ namespace andromeda {
     wlr_scene_node_set_enabled(&m_tree->node, true);
     wlr_scene_node_raise_to_top(&m_tree->node);
     if (!isDragIcon(m_xsurface)) {
-      const wlr_cursor* pointer = m_context.parts.cursor->wlr();
+      const wlr_cursor* pointer = m_context.above.cursor->wlr();
       m_anchorX = pointer->x;
       m_anchorY = pointer->y;
       m_motion.open(m_context.model.popupReturns, place(), !isMenu(m_xsurface));
@@ -172,7 +172,7 @@ namespace andromeda {
       return;
     }
     // A menu that takes the keyboard: the window it belongs to keeps its activated chrome, as with an xdg popup.
-    wlr_seat* seat = m_context.parts.seat->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     if (seat->drag == nullptr && wlr_seat_keyboard_has_grab(seat)) {
       wlr_seat_keyboard_end_grab(seat);
     }
@@ -180,7 +180,7 @@ namespace andromeda {
     // An override-redirect window sets X input focus itself; a managed one waits for the window manager. The
     // activated window reclaims it when it takes the seat back.
     if (!m_xsurface->override_redirect) {
-      m_context.parts.xwayland->activateSurface(m_xsurface, true);
+      m_context.above.xwayland->activateSurface(m_xsurface, true);
     }
   }
 
@@ -229,7 +229,7 @@ namespace andromeda {
   }
 
   void XwaylandUnmanaged::releaseKeyboard() {
-    wlr_seat* seat = m_context.parts.seat->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     if (m_xsurface->surface == nullptr || seat->keyboard_state.focused_surface != m_xsurface->surface) {
       return;
     }
@@ -242,10 +242,10 @@ namespace andromeda {
   void XwaylandUnmanaged::handleSetGeometry() { syncPosition(); }
 
   void XwaylandUnmanaged::syncPosition() {
-    XwaylandRegion region = m_context.parts.xwayland->regionAtX(m_xsurface->x, m_xsurface->y);
+    XwaylandRegion region = m_context.above.xwayland->regionAtX(m_xsurface->x, m_xsurface->y);
     int x = region.toLayoutX(m_xsurface->x);
     int y = region.toLayoutY(m_xsurface->y);
-    if (m_context.parts.xwayland->gamesOnly()) {
+    if (m_context.above.xwayland->gamesOnly()) {
       const View* owner = ownerOf(m_context, m_xsurface);
       if (owner == nullptr) {
         // A splash screen centred on the X screen, which is larger than the layout: its middle keeps its place.
@@ -270,7 +270,7 @@ namespace andromeda {
   }
 
   void XwaylandUnmanaged::handleRequestConfigure(const wlr_xwayland_surface_configure_event* event) {
-    m_context.parts.xwayland->grantConfigureRequest(m_xsurface, event);
+    m_context.above.xwayland->grantConfigureRequest(m_xsurface, event);
     // The configure setter already updates X geometry, so ConfigureNotify may report no further change.
     syncPosition();
   }

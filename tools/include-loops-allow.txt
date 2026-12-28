@@ -12,41 +12,6 @@ compositor 12
   view
   workspace
   xwayland
-compositor-files 34
-  actions
-  area_scroller
-  assist_keyboard
-  cursor
-  desktop_settings_manager
-  desktop_shell
-  eis
-  focus
-  gestures
-  global_shortcut_service
-  hover_clicker
-  input_capture
-  ipc
-  ipc_commands
-  keybinds
-  keyboard
-  keyboard_lift
-  keyboards
-  large_text_reader
-  magnifier
-  overview
-  quit_confirm
-  screen_reader
-  seat
-  server
-  session_lock
-  shell_notice
-  snap_assist
-  still_capture
-  text_input
-  toplevel_drag
-  unmanaged
-  window
-  xwayland
 compositor-files 23
   client_protocols
   close_snapshots
@@ -71,3 +36,8 @@ compositor-files 23
   windows
   workspace
   zoom
+compositor-files 4
+  actions
+  ipc
+  ipc_commands
+  server

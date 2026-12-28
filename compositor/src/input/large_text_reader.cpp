@@ -2,8 +2,6 @@
 
 #include "core/render_device.h"
 #include "core/session_state.h"
-#include "input/cursor.h"
-#include "input/cursor_internal.h"
 #include "input/event_time.h"
 #include "input/hover_clicker.h"
 #include "input/input_capture.h"
@@ -11,12 +9,17 @@
 #include "input/keyboard.h"
 #include "input/magnifier.h"
 #include "input/text_input.h"
+#include "layer/layer_surface.h"
+#include "output/output.h"
 #include "output/screens.h"
 #include "overview/overview.h"
+#include "policy/cursor_part.h"
 #include "policy/policy_context.h"
 #include "policy/server_requests.h"
 #include "scene/scene_layers.h"
+#include "scene/surface_position.h"
 #include "server/client_protocols.h"
+#include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
 #include "server/focus.h"
 #include "util/surface_client.h"
@@ -78,7 +81,7 @@ namespace andromeda {
   void LargeTextReader::otherInput() { run(m_text.otherInput()); }
 
   void LargeTextReader::pointerMoved() {
-    const wlr_cursor* cursor = m_context.parts.cursor->wlr();
+    const wlr_cursor* cursor = m_context.above.cursor->wlr();
     m_text.moved(
         static_cast<int>(std::floor(cursor->x)), static_cast<int>(std::floor(cursor->y)), monotonicNowMsec()
     );
@@ -117,7 +120,7 @@ namespace andromeda {
     }
     // With a password field focused only the shell, which knows the role under the pointer, may show anything.
     const bool secret = m_context.parts.inputMethodRelay->focusedFieldSecret();
-    const wlr_cursor* cursor = m_context.parts.cursor->wlr();
+    const wlr_cursor* cursor = m_context.above.cursor->wlr();
     const Output* output = m_context.model.screens.at(cursor->x, cursor->y);
     if (output == nullptr) {
       return {};
@@ -144,7 +147,7 @@ namespace andromeda {
     DesktopShell::LargeTextSpot& spot = found.spot;
     if (view != nullptr) {
       wlr_surface* root = view->rootSurface();
-      const auto at = cursor_detail::surfaceLayoutPosition(m_context.model.layers.scene(), root);
+      const auto at = surfaceLayoutPosition(m_context.model.layers.scene(), root);
       if (!at) {
         return picture;
       }

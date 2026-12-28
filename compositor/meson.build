@@ -1169,6 +1169,7 @@ core_sources = files(
   'src/input/keybinds.cpp',
   'src/input/keyboards.cpp',
   'src/input/keyboard.cpp',
+  'src/input/key_dispatch.cpp',
   'src/input/assist_keyboard.cpp',
   'src/input/assist_pointer.cpp',
   'src/input/hover_clicker.cpp',

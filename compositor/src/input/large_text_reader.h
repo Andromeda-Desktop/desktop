@@ -1,6 +1,7 @@
 #pragma once
 
 #include "input/large_text.h"
+#include "policy/large_text_part.h"
 #include "server/desktop_shell.h"
 
 #include <cstdint>
@@ -16,7 +17,7 @@ namespace andromeda {
 
   // Joins LargeText to the compositor: the keys and the pointer, the question to the shell and the magnifier's lens.
   // It exists only while large text is on.
-  class LargeTextReader {
+  class LargeTextReader final : public LargeTextPart {
   public:
     explicit LargeTextReader(const PolicyContext& context);
     ~LargeTextReader();
@@ -30,13 +31,12 @@ namespace andromeda {
     void otherInput();
     // After the cursor moved.
     void pointerMoved();
-    void answer(uint32_t serial, bool shown);
+    void answer(uint32_t serial, bool shown) override;
     // A pointer or tablet is gone, and any button it held.
     void pointerRemoved();
     // Locked, another VT, a keyboard gone, or the setting turned off: the text goes away.
     void reset();
-    // Super and Ctrl are held alone: hover click waits meanwhile.
-    [[nodiscard]] bool holding() const { return m_text.holding(); }
+    [[nodiscard]] bool holding() const override { return m_text.holding(); }
 
   private:
     struct Look {

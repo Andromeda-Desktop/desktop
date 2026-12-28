@@ -3,12 +3,12 @@
 #include "core/session_state.h"
 #include "input/cursor.h"
 #include "input/input_settings.h"
-#include "input/seat.h"
 #include "layout/scrolling.h"
 #include "output/output.h"
 #include "output/screens.h"
 #include "overview/overview.h"
 #include "policy/policy_context.h"
+#include "policy/seat_part.h"
 // clang-format off
 // clang-format on
 #include "workspace/workspace.h"
@@ -21,7 +21,7 @@ namespace andromeda {
     const InputSettings::DragEdgeScroll& edge = inputSettings().dragEdgeScroll;
     if (!edge.enabled
         || m_context.model.session.locked()
-        || (m_context.parts.seat->wlr()->drag == nullptr && !tiledMoveDragActive())
+        || (m_context.above.seat->wlr()->drag == nullptr && !tiledMoveDragActive())
         || (m_context.parts.overview != nullptr && m_context.parts.overview->active())) {
       return nullptr;
     }
@@ -64,7 +64,7 @@ namespace andromeda {
   }
 
   void Cursor::updateDataDragEdgeScroll() {
-    m_context.parts.seat->updateShelfDrag();
+    m_context.above.seat->updateShelfDrag();
     const InputSettings::DragEdgeScroll& edge = inputSettings().dragEdgeScroll;
     double speed = 0;
     Workspace* workspace = dataDragEdgeScrollTarget(&speed);

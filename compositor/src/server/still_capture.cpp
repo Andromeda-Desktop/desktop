@@ -4,11 +4,11 @@
 #include "core/render_device.h"
 #include "core/session_state.h"
 #include "desktop-unstable-v1-protocol.h"
-#include "input/cursor.h"
 #include "layer/layer_surface.h"
 #include "output/output.h"
 #include "output/screen_freeze.h"
 #include "output/screens.h"
+#include "policy/cursor_part.h"
 #include "policy/policy_context.h"
 #include "scene/scene_layers.h"
 #include "server/client_protocols.h"
@@ -440,7 +440,7 @@ namespace andromeda {
   }
 
   bool StillCapture::takePointer(Output& output, StillTake& take) {
-    const Cursor* cursor = m_context.parts.cursor.get();
+    const CursorPart* cursor = m_context.above.cursor.get();
     const wlr_box area = output.layoutBox();
     // At an edge its picture shows on two screens; it belongs to the one it points at.
     if (!m_still->pointer || cursor == nullptr

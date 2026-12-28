@@ -2,14 +2,14 @@
 
 #include "core/animation_loop.h"
 #include "core/render_device.h"
-#include "input/cursor.h"
 #include "input/event_time.h"
-#include "input/seat.h"
-#include "input/text_input.h"
 #include "layer/layer_surface.h"
 #include "output/output.h"
-#include "overview/overview.h"
+#include "policy/cursor_part.h"
+#include "policy/overview_part.h"
 #include "policy/policy_context.h"
+#include "policy/seat_part.h"
+#include "policy/text_input_part.h"
 #include "view/view.h"
 #include "wlr.h"
 
@@ -78,7 +78,7 @@ namespace andromeda {
   }
 
   View* KeyboardLift::focusedWindow() const {
-    wlr_surface* surface = m_context.parts.seat->wlr()->keyboard_state.focused_surface;
+    wlr_surface* surface = m_context.above.seat->wlr()->keyboard_state.focused_surface;
     View* view = surface != nullptr ? View::fromSurface(surface) : nullptr;
     return view != nullptr ? view->placementRoot() : nullptr;
   }
@@ -88,7 +88,7 @@ namespace andromeda {
       return;
     }
     const std::optional<wlr_box> area = caseInLayout();
-    const Overview* overview = m_context.parts.overview.get();
+    const OverviewPart* overview = m_context.above.overview.get();
     View* target = area && (overview == nullptr || !overview->active()) ? focusedWindow() : nullptr;
     if (target != nullptr && !target->liftable()) {
       target = nullptr;
@@ -104,7 +104,7 @@ namespace andromeda {
         m_reported = target->lift();
       }
       // A resize keeps the lift it started with: the pointer holds the window as it is shown.
-      if (!m_context.parts.cursor->isResizingView(target)) {
+      if (!m_context.above.cursor->isResizingView(target)) {
         follow(*target, *area);
       }
     }
@@ -114,7 +114,7 @@ namespace andromeda {
   }
 
   void KeyboardLift::follow(View& target, const wlr_box& area) {
-    const InputMethodRelay* relay = m_context.parts.inputMethodRelay.get();
+    const TextInputPart* relay = m_context.above.inputMethodRelay.get();
     std::optional<wlr_box> caret = relay != nullptr ? relay->caretInLayout() : std::nullopt;
     if (caret) {
       // The rule reads where the cursor would be with the window in its place.
@@ -131,7 +131,7 @@ namespace andromeda {
     const int lift = view->lift();
     if (lift != m_reported) {
       m_reported = lift;
-      if (InputMethodRelay* relay = m_context.parts.inputMethodRelay.get()) {
+      if (TextInputPart* relay = m_context.above.inputMethodRelay.get()) {
         relay->caretMoved();
       }
     }

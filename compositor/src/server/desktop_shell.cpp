@@ -10,14 +10,16 @@
 #include "input/keyboard.h"
 #include "input/keyboard_lift.h"
 #include "input/keyboards.h"
-#include "input/large_text_reader.h"
 #include "input/magnifier.h"
 #include "input/text_input.h"
 #include "model/activity_port.h"
 #include "output/output.h"
 #include "output/screens.h"
-#include "overview/overview.h"
+#include "policy/key_entry.h"
+#include "policy/large_text_part.h"
+#include "policy/overview_part.h"
 #include "policy/policy_context.h"
+#include "policy/seat_part.h"
 #include "policy/server_requests.h"
 #include "protocols/action_trail.h"
 #include "scene/shell_notice.h"
@@ -593,7 +595,7 @@ namespace andromeda {
     if (state == WL_KEYBOARD_KEY_STATE_RELEASED) {
       const auto pressed = self->m_pressedKeys.find(keysym);
       if (pressed != self->m_pressedKeys.end()) {
-        keyboard->injectKeycode(pressed->second, state);
+        self->m_context.keys.injectKeycode(*keyboard, pressed->second, state);
         self->m_pressedKeys.erase(pressed);
       }
       return;
@@ -601,7 +603,7 @@ namespace andromeda {
     if (self->m_pressedKeys.contains(keysym)) {
       return;
     }
-    if (const std::optional<uint32_t> keycode = keyboard->injectKeysym(keysym, state)) {
+    if (const std::optional<uint32_t> keycode = self->m_context.keys.injectKeysym(*keyboard, keysym, state)) {
       self->m_pressedKeys[keysym] = *keycode;
     } else {
       kLog.debug("key dropped: no key for it or the keyboard is captured");
@@ -612,7 +614,7 @@ namespace andromeda {
     Keyboard* keyboard = m_context.keyboards.synthetic();
     for (const auto& [keysym, keycode] : m_pressedKeys) {
       if (keyboard != nullptr) {
-        keyboard->injectKeycode(keycode, WL_KEYBOARD_KEY_STATE_RELEASED);
+        m_context.keys.injectKeycode(*keyboard, keycode, WL_KEYBOARD_KEY_STATE_RELEASED);
       }
     }
     m_pressedKeys.clear();
@@ -643,7 +645,7 @@ namespace andromeda {
       return;
     }
     // No text input is enabled, so type the text as key presses.
-    keyboard->typeText(text);
+    m_context.keys.typeText(*keyboard, text);
   }
 
   void DesktopShell::handleDictateStart(wl_client* /*client*/, wl_resource* resource) {
@@ -724,7 +726,7 @@ namespace andromeda {
     if (self == nullptr) {
       return;
     }
-    if (LargeTextReader* reader = self->m_context.parts.largeText.get(); reader != nullptr) {
+    if (LargeTextPart* reader = self->m_context.above.largeText.get(); reader != nullptr) {
       reader->answer(serial, shown != 0);
     }
   }
@@ -791,7 +793,8 @@ namespace andromeda {
       return;
     }
     // The overview owns window opacity while it is open.
-    if (const Overview* overview = self->m_context.parts.overview.get(); overview != nullptr && overview->active()) {
+    if (const OverviewPart* overview = self->m_context.above.overview.get();
+        overview != nullptr && overview->active()) {
       return;
     }
     const std::string_view id(identifier);
@@ -1007,7 +1010,7 @@ namespace andromeda {
       return false;
     }
     m_presentation = {
-        .seat = m_context.parts.seat.get(),
+        .seat = m_context.above.seat.get(),
         .source = slot.view->workspace(),
         .target = target,
         .output = target->group()->output(),
@@ -1087,7 +1090,7 @@ namespace andromeda {
         || !offer.source
         || !offer.target
         || !offer.output
-        || offer.seat != context.parts.seat.get()
+        || offer.seat != context.above.seat.get()
         || offer.config != configStore().generation()
         || offer.source.get() != view->workspace()
         || context.requests.utilityShortcutTarget(*view) != offer.target.get()

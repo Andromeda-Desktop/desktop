@@ -2,11 +2,11 @@
 #include "core/session_state.h"
 #include "input/cursor.h"
 #include "input/hover_clicker.h"
-#include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "output/output.h"
 #include "overview/overview.h"
 #include "policy/policy_context.h"
+#include "policy/seat_part.h"
 #include "server/focus.h"
 #include "view/view.h"
 #include "wlr.h"
@@ -15,7 +15,7 @@
 namespace andromeda {
 
   void Cursor::handleNewConstraint(wlr_pointer_constraint_v1* constraint) {
-    wlr_surface* focused = m_context.parts.seat->wlr()->pointer_state.focused_surface;
+    wlr_surface* focused = m_context.above.seat->wlr()->pointer_state.focused_surface;
     if (focused != nullptr && focused == constraint->surface) {
       updateConstraintForSurface(focused);
       return;
@@ -27,7 +27,7 @@ namespace andromeda {
   }
 
   void Cursor::bringPointerToGame(View& view) {
-    wlr_seat* seat = m_context.parts.seat->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     if (!view.mapped()
         || !view.layoutFullscreen()
         || !view.scheduledActivated()
@@ -130,7 +130,7 @@ namespace andromeda {
     wlr_pointer_constraint_v1* constraint = nullptr;
     if (surface != nullptr) {
       constraint = wlr_pointer_constraints_v1_constraint_for_surface(
-          m_protocols.constraints, surface, m_context.parts.seat->wlr()
+          m_protocols.constraints, surface, m_context.above.seat->wlr()
       );
       if (View* view = View::fromSurface(wlr_surface_get_root_surface(surface));
           view != nullptr && ruleConstraintApplies(*view) && !ruleConstraintEligible(*view)) {
@@ -163,12 +163,12 @@ namespace andromeda {
         && !m_context.model.session.locked()
         && isPassthrough()
         && !m_context.parts.overview->active()
-        && m_context.parts.seat->wlr()->drag == nullptr
-        && View::fromSurface(m_context.parts.seat->wlr()->keyboard_state.focused_surface) == &view;
+        && m_context.above.seat->wlr()->drag == nullptr
+        && View::fromSurface(m_context.above.seat->wlr()->keyboard_state.focused_surface) == &view;
   }
 
   void Cursor::confineRuleDelta(double* dx, double* dy) {
-    View* view = View::fromSurface(m_context.parts.seat->wlr()->keyboard_state.focused_surface);
+    View* view = View::fromSurface(m_context.above.seat->wlr()->keyboard_state.focused_surface);
     if (view == nullptr || !view->confinePointer() || !ruleConstraintEligible(*view)) {
       return;
     }
@@ -213,7 +213,7 @@ namespace andromeda {
       return;
     }
 
-    wlr_seat* seat = m_context.parts.seat->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     if (seat->pointer_state.focused_surface != constraint->surface) {
       return;
     }
@@ -237,7 +237,7 @@ namespace andromeda {
       return true;
     }
 
-    wlr_seat* seat = m_context.parts.seat->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     if (seat->pointer_state.focused_surface != m_activeConstraint->surface) {
       return true;
     }

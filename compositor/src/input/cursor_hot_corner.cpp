@@ -3,10 +3,10 @@
 #include "input/cursor.h"
 #include "input/gesture_settings.h"
 #include "input/keybinds.h"
-#include "input/seat.h"
 #include "output/output.h"
 #include "output/screens.h"
 #include "policy/policy_context.h"
+#include "policy/seat_part.h"
 #include "server/focus.h"
 #include "view/view.h"
 // clang-format off
@@ -25,7 +25,7 @@ namespace andromeda {
     if (!isPassthrough() || m_context.model.session.locked() || m_context.focus.exclusiveKeyboardLayer() != nullptr) {
       return nullptr;
     }
-    const wlr_seat* seat = m_context.parts.seat->wlr();
+    const wlr_seat* seat = m_context.above.seat->wlr();
     if (seat->drag != nullptr || seat->pointer_state.button_count != 0) {
       return nullptr;
     }

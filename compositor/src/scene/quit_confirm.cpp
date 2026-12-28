@@ -1,14 +1,14 @@
 #include "scene/quit_confirm.h"
 
 #include "core/color.h"
-#include "input/input_capture.h"
 #include "output/screens.h"
+#include "policy/global_shortcuts_part.h"
+#include "policy/input_capture_part.h"
 #include "policy/policy_context.h"
 #include "policy/server_requests.h"
 #include "scene/appearance_settings.h"
 #include "scene/border_rect.h"
 #include "scene/text_buffer.h"
-#include "server/global_shortcut_service.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -35,10 +35,10 @@ namespace andromeda {
   QuitConfirm::~QuitConfirm() { destroyTree(); }
 
   void QuitConfirm::show(Kind kind) {
-    if (InputCapture* capture = m_context.parts.inputCapture.get(); capture != nullptr && capture->active()) {
+    if (InputCapturePart* capture = m_context.above.inputCapture.get(); capture != nullptr && capture->active()) {
       capture->suspend();
     }
-    if (GlobalShortcutService* shortcuts = m_context.parts.globalShortcuts.get(); shortcuts != nullptr) {
+    if (GlobalShortcutsPart* shortcuts = m_context.above.globalShortcuts.get(); shortcuts != nullptr) {
       // Another page replacing an approval refuses that approval.
       if (visible() && m_kind == Kind::GlobalShortcuts && kind != Kind::GlobalShortcuts) {
         shortcuts->denyApproval();

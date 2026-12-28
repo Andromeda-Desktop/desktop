@@ -1,17 +1,18 @@
 #include "core/animation_loop.h"
 #include "core/session_state.h"
-#include "input/cursor.h"
-#include "input/seat.h"
 #include "model/activity_port.h"
 #include "model/overlay_port.h"
 #include "model/overview_port.h"
 #include "output/screens.h"
 #include "overview/overview_internal.h"
+#include "policy/cursor_part.h"
+#include "policy/seat_part.h"
 #include "policy/server_requests.h"
 #include "scene/animation_settings.h"
 #include "scene/appearance_settings.h"
 #include "scene/scene_layers.h"
 #include "server/client_protocols.h"
+#include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
 #include "server/focus.h"
 #include "view/windows.h"
@@ -1406,7 +1407,7 @@ namespace andromeda {
     }
     // A data-device drag owns wlroots' pointer and keyboard grabs until the initiating button is released. Taking
     // overview input ownership now would hide that release from the drag and leave both grabs active.
-    if (m_context.parts.seat->wlr()->drag != nullptr) {
+    if (m_context.above.seat->wlr()->drag != nullptr) {
       kLog.debug("overview open ignored during active client drag");
       return false;
     }
@@ -1419,9 +1420,9 @@ namespace andromeda {
       phases += std::format(" {} {:.1f}", name, std::chrono::duration<double, std::milli>(now - phaseMark).count());
       phaseMark = now;
     };
-    m_context.parts.cursor->resetMode();
+    m_context.above.cursor->resetMode();
     // An in-flight three-finger switch settles on the filmstrip instead of the hidden desktop slide.
-    const Gestures::SwitchPick switchPick = m_context.parts.gestures->pickSwitchForOverview();
+    const GesturesPart::SwitchPick switchPick = m_context.above.gestures->pickSwitchForOverview();
     // So does a slide that is still settling.
     std::vector<std::pair<WorkspaceGroup*, WorkspaceGroup::SlidePick>> slidePicks;
     for (const auto& output : m_context.model.screens.all()) {
@@ -1449,7 +1450,7 @@ namespace andromeda {
     if (m_outputs.empty()) {
       return false;
     }
-    m_context.parts.cursor->resetWheelAccumulation();
+    m_context.above.cursor->resetWheelAccumulation();
 
     if (ScratchpadManager* scratchpad = m_context.model.windows.scratchpads()) {
       scratchpad->hideAll();
@@ -1524,8 +1525,8 @@ namespace andromeda {
 
     m_context.focus.clearKeyboardFocus();
     activateLiveTarget();
-    m_context.parts.cursor->clearPointerFocus();
-    m_context.parts.cursor->clearConstraint();
+    m_context.above.cursor->clearPointerFocus();
+    m_context.above.cursor->clearConstraint();
 
     phase("hide");
     applyProgress();
@@ -1602,8 +1603,8 @@ namespace andromeda {
       return;
     }
     m_fingerProgress.reset();
-    m_context.parts.cursor->resetWheelAccumulation();
-    m_context.parts.cursor->dropCloseHeldInput();
+    m_context.above.cursor->resetWheelAccumulation();
+    m_context.above.cursor->dropCloseHeldInput();
     // A close releases any navigation mid-gesture. Input events carry monotonic milliseconds, so the release sample
     // shares their clock and bleeds the speed of fingers that came to rest before the close.
     endNavigation(false, monotonicMsec(), m_navigationSource);
@@ -1655,7 +1656,7 @@ namespace andromeda {
     m_pendingFocus = nullptr;
     teardown();
     restoreFocus(nullptr);
-    m_context.parts.cursor->dropCloseHeldInput();
+    m_context.above.cursor->dropCloseHeldInput();
   }
 
   void Overview::startAnimation(double target, bool closing, std::optional<double> release) {
@@ -2034,7 +2035,7 @@ namespace andromeda {
       }
     }
     restoreFocus(focus);
-    m_context.parts.cursor->deliverCloseHeldInput();
+    m_context.above.cursor->deliverCloseHeldInput();
   }
 
   void Overview::restoreFocus(View* focus) {
@@ -2053,7 +2054,7 @@ namespace andromeda {
   void Overview::teardown() {
     // Before the closed event: a stale gesture_progress would leave shell chrome following no fingers.
     m_fingerProgress.reset();
-    m_context.parts.cursor->resetWheelAccumulation();
+    m_context.above.cursor->resetWheelAccumulation();
     cancelGridDwell();
     m_return.reset();
     m_shownRects.clear();
