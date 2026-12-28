@@ -104,8 +104,10 @@ namespace desktop_edit {
     std::string id;
     // Of all it holds; it scrolls where the screen has less room.
     float height = 0.0F;
-    // Where it opened. It stays there while its widget changes size, so that no slider moves away under the pointer.
+    // Where it is. It stays there until its widget grows under it and another place covers less of the widget.
     std::optional<WidgetPoint> at = std::nullopt;
+    // The pointer holds one of its controls: it does not move, so that no slider goes away under the pointer.
+    bool held = false;
   };
 
   struct ViewInput {

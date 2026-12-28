@@ -256,11 +256,22 @@ namespace {
     input.widgets = {{"card", {700.0F, 120.0F, 160.0F, 160.0F}, 24.0F}};
     rect = panelOf(input);
     TEST_CHECK(rect.x + rect.width < 700.0F);
-    // Once open it does not follow a widget that grows under it.
+    // Once open it does not follow a widget that grows away from it, or under it while the pointer holds a control.
     input.rtl = false;
     input.panel->at = desktop_edit::WidgetPoint{rect.x, rect.y};
+    input.widgets = {{"card", {700.0F, 120.0F, 300.0F, 200.0F}, 24.0F}};
+    auto kept = panelOf(input);
+    TEST_CHECK(kept.x == rect.x && kept.y == rect.y);
+    input.panel->held = true;
     input.widgets = {{"card", {200.0F, 120.0F, 700.0F, 300.0F}, 24.0F}};
-    const auto kept = panelOf(input);
+    kept = panelOf(input);
+    TEST_CHECK(kept.x == rect.x && kept.y == rect.y);
+    // Let go, it uncovers the widget.
+    input.panel->held = false;
+    TEST_CHECK(panelOf(input).x >= 900.0F);
+    // With no place that covers less, it stays.
+    input.widgets = {{"card", {0.0F, 80.0F, 1440.0F, 700.0F}, 24.0F}};
+    kept = panelOf(input);
     TEST_CHECK(kept.x == rect.x && kept.y == rect.y);
     // A small screen still shows all of its width.
     input.panel->at.reset();

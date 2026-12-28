@@ -53,7 +53,7 @@ public:
 
   // With every row in view.
   [[nodiscard]] float fullHeight() const noexcept { return m_fullHeight; }
-  // Where the panel opened; it stays there.
+  // Where the panel is, once placed.
   [[nodiscard]] const std::optional<desktop_widgets::WidgetBox>& box() const noexcept { return m_box; }
   [[nodiscard]] const std::string& id() const noexcept { return m_content.id; }
   [[nodiscard]] Node* root() const noexcept;

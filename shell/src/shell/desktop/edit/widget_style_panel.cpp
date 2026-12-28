@@ -196,9 +196,7 @@ void WidgetStylePanel::place(Renderer& renderer, const desktop_widgets::WidgetBo
   if (m_panel == nullptr) {
     return;
   }
-  if (!m_box) {
-    m_box = box;
-  }
+  m_box = box;
   m_panel->setPosition(box.x, box.y);
   m_panel->setSize(box.width, box.height);
   m_panel->layout(renderer);

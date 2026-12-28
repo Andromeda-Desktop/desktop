@@ -1632,6 +1632,7 @@ std::optional<desktop_edit::PanelInput> WidgetEditOverlay::syncStylePanel(Overla
   desktop_edit::PanelInput panel{.id = widget->id, .height = surface.style->fullHeight()};
   if (const auto& box = surface.style->box()) {
     panel.at = desktop_edit::WidgetPoint{box->x, box->y};
+    panel.held = surface.dispatcher.pointerCaptured();
   }
   return panel;
 }

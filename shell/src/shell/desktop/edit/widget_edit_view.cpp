@@ -65,27 +65,41 @@ namespace desktop_edit {
       const float height = std::clamp(panel.height, 0.0F, std::max(m.panelHeight, bottom - top));
       const float left = usable.x + m.edge;
       const float right = usable.x + usable.width - m.edge - width;
+      const auto boxAt = [&](float x, float y) {
+        return WidgetBox{
+            std::round(within(x, left, right)), std::round(within(y, top, bottom - height)), width, height
+        };
+      };
+      // How much of the widget and its outline lies under a box.
+      const auto covered = [&](const WidgetBox& over) {
+        const float across = std::min(over.x + over.width, widget.x + widget.width + m.ringGap)
+            - std::max(over.x, widget.x - m.ringGap);
+        const float down = std::min(over.y + over.height, widget.y + widget.height + m.ringGap)
+            - std::max(over.y, widget.y - m.ringGap);
+        return std::max(0.0F, across) * std::max(0.0F, down);
+      };
+      const std::optional<WidgetBox> now =
+          panel.at.has_value() ? std::optional{boxAt(panel.at->x, panel.at->y)} : std::nullopt;
+      if (now.has_value() && (panel.held || covered(*now) == 0.0F)) {
+        return *now;
+      }
       float x = 0.0F;
       float y = widget.y;
-      if (panel.at.has_value()) {
-        x = panel.at->x;
-        y = panel.at->y;
+      const float after = widget.x + widget.width + m.ringGap + m.panelGap;
+      const float before = widget.x - m.ringGap - m.panelGap - width;
+      const bool fitsAfter = after <= right;
+      const bool fitsBefore = before >= left;
+      if (fitsAfter || fitsBefore) {
+        x = fitsAfter && (!input.rtl || !fitsBefore) ? after : before;
       } else {
-        const float after = widget.x + widget.width + m.ringGap + m.panelGap;
-        const float before = widget.x - m.ringGap - m.panelGap - width;
-        const bool fitsAfter = after <= right;
-        const bool fitsBefore = before >= left;
-        if (fitsAfter || fitsBefore) {
-          x = fitsAfter && (!input.rtl || !fitsBefore) ? after : before;
-        } else {
-          // As wide as the screen: under or over it, or on its far end.
-          const float below = widget.y + widget.height + m.ringGap + m.panelGap;
-          const float above = widget.y - m.ringGap - m.panelGap - height;
-          x = input.rtl ? left : right;
-          y = below + height <= bottom ? below : above >= top ? above : widget.y;
-        }
+        // As wide as the screen: under or over it, or on its far end.
+        const float below = widget.y + widget.height + m.ringGap + m.panelGap;
+        const float above = widget.y - m.ringGap - m.panelGap - height;
+        x = input.rtl ? left : right;
+        y = below + height <= bottom ? below : above >= top ? above : widget.y;
       }
-      return {std::round(within(x, left, right)), std::round(within(y, top, bottom - height)), width, height};
+      const WidgetBox next = boxAt(x, y);
+      return now.has_value() && covered(*now) <= covered(next) ? *now : next;
     }
 
   } // namespace
