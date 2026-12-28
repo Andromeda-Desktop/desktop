@@ -121,12 +121,16 @@ ANDROMEDA_TEST(anAbortSaysWhy) {
   CHECK(!reportOf([] { std::abort(); }).contains("message:"));
 }
 
-// The kernel hands a process on with its soft limit, and systemd-coredump stores nothing at 0.
+// At a soft limit of 1 the kernel starts no systemd-coredump; at 0 systemd-coredump writes its journal entry and stores
+// nothing.
 ANDROMEDA_TEST(aSkippedCoreLowersTheLimitOnlyAtTheCrash) {
-  const auto limitAfterCrash = [](andromeda::crash::Core core, const char* keep) {
+  char pattern[] = "/tmp/crash-capture-XXXXXX";
+  const std::string writable = mkdtemp(pattern);
+  constexpr int kUnchanged = 10;
+  const auto limitAfterCrash = [](const std::string& state, andromeda::crash::Core core, const char* keep) {
     const pid_t pid = fork();
     if (pid == 0) {
-      setenv("XDG_STATE_HOME", "/proc/no-such-dir", 1);
+      setenv("XDG_STATE_HOME", state.c_str(), 1);
       keep != nullptr ? setenv("ANDROMEDA_CORE_DUMPS", keep, 1) : unsetenv("ANDROMEDA_CORE_DUMPS");
       rlimit limit{};
       getrlimit(RLIMIT_CORE, &limit);
@@ -143,17 +147,20 @@ ANDROMEDA_TEST(aSkippedCoreLowersTheLimitOnlyAtTheCrash) {
       sigemptyset(&blocked);
       sigaddset(&blocked, SIGABRT);
       sigprocmask(SIG_BLOCK, &blocked, nullptr);
-      andromeda::crash::detail::resetAndRaise(SIGABRT);
+      andromeda::crash::detail::onFatalSignal(SIGABRT, nullptr, nullptr);
       getrlimit(RLIMIT_CORE, &limit);
-      _exit(limit.rlim_cur == 0 ? 1 : 0);
+      _exit(limit.rlim_cur == before ? kUnchanged : static_cast<int>(limit.rlim_cur));
     }
     int status = 0;
     waitpid(pid, &status, 0);
     return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
   };
-  CHECK_EQ(limitAfterCrash(andromeda::crash::Core::Skip, nullptr), 1);
-  CHECK_EQ(limitAfterCrash(andromeda::crash::Core::Skip, "1"), 0);
-  CHECK_EQ(limitAfterCrash(andromeda::crash::Core::Keep, nullptr), 0);
+  using enum andromeda::crash::Core;
+  CHECK_EQ(limitAfterCrash(writable, Skip, nullptr), 1);
+  CHECK_EQ(limitAfterCrash("/proc/no-such-dir", Skip, nullptr), 0);
+  CHECK_EQ(limitAfterCrash(writable, Skip, "1"), kUnchanged);
+  CHECK_EQ(limitAfterCrash(writable, Keep, nullptr), kUnchanged);
+  std::filesystem::remove_all(writable);
 }
 
 ANDROMEDA_TEST(theCoreLeavesOutOnlyMemoryWithoutContent) {

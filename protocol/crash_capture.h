@@ -3,8 +3,8 @@
 // Crash capture shared by the compositor and the shell (through andromeda-ui's logger): a fixed ring of the last log
 // lines and a fatal-signal handler. The handler writes <XDG_STATE_HOME>/andromeda/crashes/<component>-<UTC time>-<pid>.txt
 // (format read by `andromeda debug crashes`), prints its path to stderr, and re-raises so systemd-coredump still gets
-// the core, or with Core::Skip only the journal entry. Header-only: each binary or dlopen module that includes it owns
-// one ring and one handler.
+// the core; with Core::Skip it gets nothing, or only the journal entry when there is no report. Header-only: each binary
+// or dlopen module that includes it owns one ring and one handler.
 // Frames are raw `module+offset`, and each module comes with the build ID of the file that ran, which may be another one
 // by the time somebody reads the report; symbolization happens later, never in the handler (tools/trace-report.py).
 
@@ -41,7 +41,7 @@ namespace andromeda::crash {
   constexpr int kMaxFrames = 64;
   constexpr std::size_t kModulePathBytes = 256;
 
-  // Skip: the process ends without waiting for its core to be stored, so its unit restarts sooner.
+  // Skip: the process ends without waiting for systemd-coredump, so its unit restarts sooner.
   // ANDROMEDA_CORE_DUMPS=1 in its environment keeps the core all the same.
   enum class Core : std::uint8_t { Keep, Skip };
 
@@ -64,6 +64,7 @@ namespace andromeda::crash {
     constexpr std::size_t kThreadStackBytes = 64 * 1024;
     inline std::size_t gPageSize = 4096;
     inline bool gSkipCore = false;
+    inline bool gReported = false;
     // The thread id of the one thread writing the report, 0 before a fatal signal.
     inline std::atomic<pid_t> gClaimedBy{0};
     // Handler scratch: static, not on the alternate stack.
@@ -438,7 +439,8 @@ namespace andromeda::crash {
     inline void resetAndRaise(int sig) noexcept {
       // Here and not in the unit: apps started by this process would inherit the limit.
       if (rlimit core{}; gSkipCore && ::getrlimit(RLIMIT_CORE, &core) == 0) {
-        core.rlim_cur = 0;
+        // At 1 the kernel does not start systemd-coredump at all; at 0 it starts and stores no core.
+        core.rlim_cur = gReported ? 1 : 0;
         (void)::setrlimit(RLIMIT_CORE, &core);
       }
       struct sigaction fallback{};
@@ -613,6 +615,7 @@ namespace andromeda::crash {
           out.put("\n", 1);
         }
         out.flush();
+        gReported = ::lseek(fd, 0, SEEK_END) > 0; // not on a full disk
         ::close(fd);
 
         Out err{.fd = STDERR_FILENO, .buf = {}, .used = 0};
