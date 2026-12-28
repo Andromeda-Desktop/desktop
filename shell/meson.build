@@ -625,6 +625,7 @@ _noctalia_source_paths = [
   'src/shell/desktop/desktop_widgets_host.cpp',
   'src/shell/desktop/widget_grid.cpp',
   'src/shell/desktop/widget_layout.cpp',
+  'src/shell/desktop/widget_setting_rows.cpp',
   'src/shell/desktop/edit/tidy_up.cpp',
   'src/shell/desktop/edit/widget_catalogue.cpp',
   'src/shell/desktop/edit/widget_edit_overlay.cpp',
