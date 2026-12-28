@@ -471,6 +471,10 @@ namespace andromeda {
       if (result.change.windowRules && m_appsBus != nullptr) {
         m_appsBus->windowRulesChanged();
       }
+      // A rule can turn an open window into a game, and clients of the window list hear it from this event.
+      if (result.change.windowRules) {
+        scheduleIpcWindowsEvent(false);
+      }
       if ((result.change.colors || result.change.appearance) && m_ipc != nullptr) {
         m_ipc->notifyThemeChanged();
       }

@@ -17,27 +17,23 @@
 #include <optional>
 #include <utility>
 
-namespace {
-
-  // The id an app's windows carry. An open window knows; else StartupWMClass is the app's own word for it.
-  std::string windowAppId(const DesktopEntry& entry, const CompositorPlatform* platform) {
-    if (platform != nullptr) {
-      const auto windows = platform->windowsForApp(StringUtils::toLower(entry.id), entry.startupWmClassLower);
-      if (!windows.empty() && !windows.front().appId.empty()) {
-        return windows.front().appId;
-      }
+// The id an app's windows carry. An open window knows; else StartupWMClass is the app's own word for it.
+std::string SettingsWindow::windowAppId(const DesktopEntry& entry) const {
+  if (m_platform != nullptr) {
+    const auto windows = m_platform->windowsForApp(StringUtils::toLower(entry.id), entry.startupWmClassLower);
+    if (!windows.empty() && !windows.front().appId.empty()) {
+      return windows.front().appId;
     }
-    return entry.startupWmClass.empty() ? entry.id : entry.startupWmClass;
   }
-
-} // namespace
+  return entry.startupWmClass.empty() ? entry.id : entry.startupWmClass;
+}
 
 void SettingsWindow::setWindowRules(WindowRulesService* rules) {
   m_windowRules = rules;
   if (rules != nullptr) {
     // Rules come from the compositor, so the token is never taken back: the service goes with the application.
     (void)rules->addListener([this] {
-      if (isOpen() && pageHasPart("windows")) {
+      if (isOpen() && (pageHasPart("windows") || pageHasPart("games"))) {
         requestContentRebuild();
       }
     });
@@ -64,7 +60,7 @@ void SettingsWindow::addWindowRulesContent(float scale) {
                   const auto entries = desktopEntriesSnapshot();
                   const auto entry = std::ranges::find(*entries, id, &DesktopEntry::id);
                   if (entry != entries->end()) {
-                    openWindowRuleSheet(windowAppId(*entry, m_platform));
+                    openWindowRuleSheet(windowAppId(*entry));
                   }
                 }
             ));

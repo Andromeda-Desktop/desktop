@@ -219,7 +219,7 @@ app out, give it a rule with `qos = "never_throttle"`.
 
 A window counts as a game when it says so itself (the `game` content type), when Steam, Lutris, Heroic or umu started
 it, when its window class is `steam_app_…` or `gamescope`, or when its app is in the Game category. Stores and
-launchers do not count. A rule has the last word:
+launchers do not count. A rule has the last word, and **Add a game** in Settings → Games writes one for you:
 
 ```toml
 [[window_rule]]

@@ -19,16 +19,17 @@ namespace andromeda {
 
     // The keys windowRuleToml writes: what a rule may hold beside `match` and still be an app's rule from a settings
     // app.
-    constexpr std::array<std::string_view, 9> kRuleKeys = {
+    constexpr std::array<std::string_view, 10> kRuleKeys = {
         "default_workspace", "default_output",   "default_floating",         "default_pinned", "default_fullscreen",
-        "default_maximize",  "default_position", "default_floating_size_px", "opacity",
+        "default_maximize",  "default_position", "default_floating_size_px", "opacity",        "game",
     };
 
-    constexpr std::array<std::pair<std::string_view, std::string_view>, 4> kFlags = {{
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 5> kFlags = {{
         {"floating", "default_floating"},
         {"pinned", "default_pinned"},
         {"fullscreen", "default_fullscreen"},
         {"maximize", "default_maximize"},
+        {"game", "game"},
     }};
 
     template <typename T> void put(WindowRuleSettings& out, const char* key, const std::optional<T>& value) {
@@ -59,6 +60,7 @@ namespace andromeda {
       put(out, "width", rule.defaultFloatingWidthPx);
       put(out, "height", rule.defaultFloatingHeightPx);
       put(out, "opacity", rule.opacity);
+      put(out, "game", rule.game);
       if (rule.defaultPosition) {
         out.emplace("x", static_cast<int64_t>(rule.defaultPosition->x));
         out.emplace("y", static_cast<int64_t>(rule.defaultPosition->y));
@@ -80,6 +82,7 @@ namespace andromeda {
       rule.defaultFloatingHeightPx.reset();
       rule.defaultPosition.reset();
       rule.opacity.reset();
+      rule.game.reset();
       return rule;
     }
 

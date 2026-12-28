@@ -38,6 +38,8 @@ namespace settings {
     std::vector<Game> games; // the last played first
     std::function<void(const std::string& appId, const std::string& limit)> setLimit;
     std::function<void(const std::string& appId)> forget;
+    std::function<void()> add; // picks an app that counts as a game; empty: the compositor keeps no rules
+    std::string addFailed;     // why the compositor turned an added or removed game down
     std::function<std::unique_ptr<Node>(const std::string& appId, float size)> icon; // null for none
   };
 

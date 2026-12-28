@@ -36,6 +36,7 @@ namespace {
       out.position = {.x = *x, .y = *y, .anchor = read<std::string>(map, "anchor").value_or("center")};
     }
     out.opacity = read<double>(map, "opacity");
+    out.game = read<bool>(map, "game");
     return out;
   }
 
@@ -66,6 +67,7 @@ namespace {
       out.emplace("anchor", sdbus::Variant(settings.position->anchor));
     }
     put("opacity", settings.opacity);
+    put("game", settings.game);
     return out;
   }
 

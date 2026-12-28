@@ -178,7 +178,26 @@ namespace settings {
     }
 
     void addGames(Flex& content, const SettingsGamesContext& ctx) {
-      content.addChild(pieces::heading(text("yours"), ctx.scale));
+      std::unique_ptr<Node> add;
+      if (ctx.add) {
+        add = ui::button({
+            .text = text("add"),
+            .glyph = "plus",
+            .fontSize = Style::fontSizeBody * ctx.scale,
+            .glyphSize = Tokens::sizeSymbolInline * ctx.scale,
+            .variant = ButtonVariant::Default,
+            .minHeight = Tokens::sizeControlS * ctx.scale,
+            .paddingV = 0.0F,
+            .paddingH = Tokens::spaceP12 * ctx.scale,
+            .gap = Tokens::spaceP8 * ctx.scale,
+            .radius = Style::scaledRadiusMd(ctx.scale),
+            .onClick = ctx.add,
+        });
+      }
+      content.addChild(pieces::heading(text("yours"), ctx.scale, std::move(add)));
+      if (!ctx.addFailed.empty()) {
+        content.addChild(pieces::note(ctx.addFailed, ctx.scale));
+      }
       if (ctx.games.empty()) {
         content.addChild(pieces::note(text("none-yet"), ctx.scale));
         return;

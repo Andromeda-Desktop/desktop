@@ -542,6 +542,7 @@ private:
   void addWindowRulesContent(float scale);
   // How the windows of the app with this id open.
   void openWindowRuleSheet(std::string appId);
+  [[nodiscard]] std::string windowAppId(const DesktopEntry& entry) const;
   void addSoundContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void addUsersContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void addPrivacyContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
@@ -1010,6 +1011,7 @@ private:
   std::function<void()> m_gameLimitsChanged;
   std::function<std::optional<std::pair<std::string, double>>()> m_gameLimitHeld;
   bool m_gameFastAsked = false; // whether a refusal from the displays answers the last press on Games
+  std::string m_gameRuleFailed; // why the compositor turned down the last added or removed game
   std::function<void()> m_resetLauncherUsage;
   std::function<void()> m_resetScreenTime;
   std::function<void()> m_openScreenTime;

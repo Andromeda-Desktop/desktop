@@ -7,6 +7,7 @@
 #include "idle/idle_inhibitor.h"
 #include "shell/bar/widgets/stats_widget.h"
 #include "shell/settings/bar_shown_lanes.h"
+#include "shell/settings/settings_content.h"
 #include "shell/settings/settings_content_displays.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_content_games.h"
@@ -16,6 +17,7 @@
 #include "app_catalog/app_identity.h"
 #include "app_catalog/desktop_entry.h"
 #include "system/brightness_service.h"
+#include "system/window_rules_service.h"
 #include "ui/controls/label.h"
 #include "ui/controls/slider.h"
 #include "ui/dialogs/file_dialog.h"
@@ -590,11 +592,58 @@ void SettingsWindow::addGamesContent(
     }
   }
 
+  const auto entries = desktopEntriesSnapshot();
   const auto limits = stored("frame_limits");
+  const auto addGame = [&page, &limits](const std::string& appId, const std::string& title) {
+    page.games.push_back({.appId = appId, .title = title,
+                          .limit = game_tools::keptLimit(limits, appId).value_or("")});
+  };
+  // An added app goes by its own name: the title of its window is whatever it showed last.
+  const auto nameOf = [this, &entries](const std::string& appId, const std::string& title) {
+    if (m_windowRules != nullptr && m_windowRules->own(appId).game == true) {
+      const auto entry = app_identity::findDesktopEntry(appId, *entries);
+      return entry && !entry->name.empty() ? entry->name : appId;
+    }
+    return title;
+  };
   for (const auto& game : game_tools::playedGames(stored("played"))) {
-    page.games.push_back({.appId = game.appId, .title = game.title,
-                          .limit = game_tools::keptLimit(limits, game.appId).value_or("")});
+    addGame(game.appId, nameOf(game.appId, game.title));
   }
+  const auto setGame = [this](const std::string& appId, std::optional<bool> game) {
+    WindowRuleSettings rule = m_windowRules->own(appId);
+    rule.game = game;
+    m_gameRuleFailed.clear();
+    m_windowRules->set(appId, rule, [this](const std::string& reason) {
+      m_gameRuleFailed = reason;
+      requestContentRebuild();
+    });
+  };
+  if (m_windowRules != nullptr && m_windowRules->ready()) {
+    std::vector<std::string> listed;
+    for (const auto& game : page.games) {
+      listed.push_back(game.appId);
+    }
+    for (const WindowRuleInfo& rule : m_windowRules->rules()) {
+      if (rule.file.empty() && rule.apps.size() == 1 && rule.settings.game == true
+          && !std::ranges::contains(listed, rule.apps.front())) {
+        listed.push_back(rule.apps.front());
+        addGame(rule.apps.front(), nameOf(rule.apps.front(), rule.apps.front()));
+      }
+    }
+    page.add = [this, setGame, listed] {
+      openSearchPickerPopup(settings::appPickerRequest(
+          *desktopEntriesSnapshot(), listed,
+          [this, setGame](const std::string& id) {
+            const auto apps = desktopEntriesSnapshot();
+            const auto entry = std::ranges::find(*apps, id, &DesktopEntry::id);
+            if (entry != apps->end()) {
+              setGame(windowAppId(*entry), true);
+            }
+          }
+      ));
+    };
+  }
+  page.addFailed = m_gameRuleFailed;
   const auto saveLimits = [this](const std::vector<std::string>& kept) {
     (void)m_config->setStateStringArray("games", "frame_limits", kept);
     if (m_gameLimitsChanged) {
@@ -606,11 +655,13 @@ void SettingsWindow::addGamesContent(
     auto kept = stored("frame_limits");
     saveLimits(limit.empty() ? game_tools::dropLimit(std::move(kept), appId) : game_tools::keepLimit(std::move(kept), appId, limit));
   };
-  page.forget = [this, stored, saveLimits](const std::string& appId) {
+  page.forget = [this, stored, saveLimits, setGame](const std::string& appId) {
     (void)m_config->setStateStringArray("games", "played", game_tools::dropPlayed(stored("played"), appId));
+    if (m_windowRules != nullptr && m_windowRules->own(appId).game == true) {
+      setGame(appId, std::nullopt);
+    }
     saveLimits(game_tools::dropLimit(stored("frame_limits"), appId));
   };
-  const auto entries = desktopEntriesSnapshot();
   page.icon = [this, entries](const std::string& appId, float size) -> std::unique_ptr<Node> {
     if (const auto entry = app_identity::findDesktopEntry(appId, *entries)) {
       return appIcon(*entry, size);
