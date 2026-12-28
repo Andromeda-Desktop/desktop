@@ -385,6 +385,28 @@ int main() {
     }
   }
 
+  // Each pick reads back as its layout. An Andromeda setup saved with its overview from before the Deck keeps that
+  // overview and still reads as Andromeda; another layout with the Deck in it is the user's own.
+  for (const std::string_view preset : presets) {
+    resetState(root);
+    ConfigService config;
+    std::map<std::string, std::string> compositor;
+    pick(config, preset, compositor);
+    const auto named = [&] {
+      return desktop_layout::named(config.config(), [&](std::string_view key) { return compositor[std::string(key)]; });
+    };
+    expect(named() == preset, std::format("{} reads back as {}", preset, named()));
+    const std::string overview = compositor["overview.style"];
+    const std::string want = preset == "andromeda" ? "deck"
+        : preset == "windows"                      ? "taskview"
+        : preset == "tiling"                       ? "strip"
+                                                   : "spaces";
+    expect(overview == want, std::format("{} sets the overview to {}, not {}", preset, overview, want));
+    compositor["overview.style"] = preset == "andromeda" ? "spaces" : "deck";
+    const std::string_view after = preset == "andromeda" ? preset : desktop_layout::kCustom;
+    expect(named() == after, std::format("{} with {} reads as {}", preset, compositor["overview.style"], named()));
+  }
+
   // Bars saved with the v1 rows still read as their preset: every pick from them clears the row like from v2.
   const std::vector<std::pair<std::string_view, desktop_layout::Write>> v1Rows{
       {"windows", {{"bar", "default", "start"}, std::vector<std::string>{}}},
