@@ -1,5 +1,5 @@
-// An edit another program makes to the overrides file while a write of the shell is queued survives it, and so does
-// the change the shell was writing.
+// An edit another program makes to the overrides file or theme-overrides.toml while a write of the shell is queued
+// survives it, and so does the change the shell was writing.
 
 #include "config/config_migrations.h"
 #include "config/config_service.h"
@@ -10,6 +10,7 @@
 #include "tests/async_file_wait.h"
 
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -20,6 +21,7 @@
 #include <print>
 #include <string>
 #include <unistd.h>
+#include <vector>
 
 namespace {
 
@@ -210,6 +212,68 @@ namespace {
     }
   }
 
+  constexpr std::string_view kThemeBefore = "[values]\n\"corner.window\" = 9\n\"font.ui\" = \"Inter\"\n";
+  // The edit adds a dock icon size and drops the font.
+  constexpr std::string_view kThemeEdited = "[values]\n\"corner.window\" = 9\n\"dock.icon\" = 40\n";
+
+  const std::vector<std::string> kWindowCorner{std::string(ConfigService::kThemeOverridesRoot), "corner.window"};
+  const std::vector<std::string> kDockIcon{std::string(ConfigService::kThemeOverridesRoot), "dock.icon"};
+
+  bool themeKeptBoth(const toml::table& file) {
+    const auto* values = file["values"].as_table();
+    return values != nullptr && (*values)["corner.window"].value<std::int64_t>() == 12
+        && (*values)["dock.icon"].value<std::int64_t>() == 40 && !values->contains("font.ui");
+  }
+
+  void themeEditBetweenChangeAndWrite(const std::filesystem::path& root) {
+    const Home home = freshHome(root);
+    const auto theme = root / "config" / "andromeda" / "theme-overrides.toml";
+    save(theme, kThemeBefore);
+    DirectoryWatcher dirs;
+    ConfigService config(&dirs);
+    const auto alive = std::make_shared<int>(0);
+    int failures = 0;
+    config.addSaveFailedCallback(alive, [&failures] { ++failures; });
+    expect(waitWritesLanded(), "the startup writes land");
+
+    WriterGate gate;
+    expect(config.setOverride(kWindowCorner, std::int64_t{12}), "the window corner is set");
+    save(theme, kThemeEdited);
+    gate.open();
+
+    expect(
+        pump(dirs, [&] { return config.hasOverride(kDockIcon) && !andromeda::pendingFileText(theme); }),
+        "the theme edit is loaded"
+    );
+    expect(themeKeptBoth(toml::parse(read(theme))), "the theme file keeps the edit and the change");
+    expect(config.hasOverride(kWindowCorner), "the theme change stays in effect");
+    expect(failures == 0, "a refused write is not a failed save");
+  }
+
+  void shutdownWithAThemeConflict(const std::filesystem::path& root, bool refusedAlready) {
+    const Home home = freshHome(root);
+    const auto theme = root / "config" / "andromeda" / "theme-overrides.toml";
+    save(theme, kThemeBefore);
+    {
+      DirectoryWatcher dirs;
+      ConfigService config(&dirs);
+      expect(waitWritesLanded(), "the startup writes land");
+
+      WriterGate gate;
+      expect(config.setOverride(kWindowCorner, std::int64_t{12}), "the window corner is set");
+      save(theme, kThemeEdited);
+      gate.open();
+      if (refusedAlready) {
+        expect(waitWritesLanded(), "the writer is done with the theme change");
+      }
+    }
+    expect(waitWritesLanded(), "the theme writes of the shutdown land");
+    expect(themeKeptBoth(toml::parse(read(theme))), "shutdown keeps the theme edit and writes the change");
+    for (const auto& call : DeferredCall::takePending()) {
+      call();
+    }
+  }
+
 } // namespace
 
 int main() {
@@ -221,6 +285,9 @@ int main() {
   editThatBreaksTheFile(root);
   shutdownWithAConflict(root, false);
   shutdownWithAConflict(root, true);
+  themeEditBetweenChangeAndWrite(root);
+  shutdownWithAThemeConflict(root, false);
+  shutdownWithAThemeConflict(root, true);
 
   removeTree(root);
   return g_failures == 0 ? 0 : 1;

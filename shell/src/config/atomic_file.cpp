@@ -212,7 +212,7 @@ std::optional<std::string> GuardedFile::held() const {
 
 bool GuardedFile::refused() const {
   const std::scoped_lock lock(m_mutex);
-  return m_state.refused;
+  return m_state.refused.has_value();
 }
 
 GuardedFile::Write GuardedFile::replace(const std::filesystem::path& path, std::string_view content) {
@@ -228,11 +228,11 @@ GuardedFile::Write GuardedFile::replace(const std::filesystem::path& path, std::
     m_state = State{.text = std::string(content)};
     return Write::Written;
   }
-  if (disk != Disk::Changed) {
-    return Write::Failed;
+  // A write that fails behind a refused one holds newer unsaved text.
+  if (disk == Disk::Changed || m_state.refused.has_value()) {
+    m_state.refused = std::string(content);
   }
-  m_state.refused = true;
-  return Write::Refused;
+  return disk == Disk::Changed ? Write::Refused : Write::Failed;
 }
 
 void writeTextFileUnlessChangedAsync(

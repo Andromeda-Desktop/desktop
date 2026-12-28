@@ -21,6 +21,7 @@
 #include "ipc/ipc_service.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/setup_layer.h"
+#include "theme_files/theme_store.h"
 #include "util/file_utils.h"
 #include "util/string_utils.h"
 
@@ -248,44 +249,6 @@ namespace {
     landed->get_future().wait();
   }
 
-  // Replays on `onto` what turned `base` into `ours`: tables merge key by key, and where both changed one value
-  // (an array too), ours stands.
-  void replayChanges(const toml::table& base, const toml::table& ours, toml::table& onto) {
-    using View = toml::node_view<const toml::node>;
-    for (const auto& [key, was] : base) {
-      if (ours.contains(key)) {
-        continue;
-      }
-      if (auto* theirs = onto.get_as<toml::table>(key); theirs != nullptr && was.is_table()) {
-        replayChanges(*was.as_table(), toml::table{}, *theirs);
-        if (!theirs->empty()) {
-          continue;
-        }
-      }
-      onto.erase(key);
-    }
-    for (const auto& [key, is] : ours) {
-      const toml::node* was = base.get(key);
-      if (View{was} == View{&is}) {
-        continue;
-      }
-      const toml::table* table = is.as_table();
-      const toml::table* before = was != nullptr ? was->as_table() : nullptr;
-      if (auto* theirs = onto.get_as<toml::table>(key); theirs != nullptr && table != nullptr) {
-        replayChanges(before != nullptr ? *before : toml::table{}, *table, *theirs);
-      } else if (table != nullptr && before != nullptr) {
-        // They removed the table: only what changed in it comes back.
-        toml::table changed;
-        replayChanges(*before, *table, changed);
-        if (!changed.empty()) {
-          onto.insert_or_assign(key, std::move(changed));
-        }
-      } else {
-        onto.insert_or_assign(key, is);
-      }
-    }
-  }
-
   std::string formatToml(const toml::table& table) {
     std::ostringstream out;
     out << toml::toml_formatter{
@@ -368,6 +331,53 @@ namespace {
   }
 
 } // namespace
+
+void ConfigService::replayChanges(const toml::table& base, const toml::table& ours, toml::table& onto) {
+  using View = toml::node_view<const toml::node>;
+  for (const auto& [key, was] : base) {
+    if (ours.contains(key)) {
+      continue;
+    }
+    if (auto* theirs = onto.get_as<toml::table>(key); theirs != nullptr && was.is_table()) {
+      replayChanges(*was.as_table(), toml::table{}, *theirs);
+      if (!theirs->empty()) {
+        continue;
+      }
+    }
+    onto.erase(key);
+  }
+  for (const auto& [key, is] : ours) {
+    const toml::node* was = base.get(key);
+    if (View{was} == View{&is}) {
+      continue;
+    }
+    const toml::table* table = is.as_table();
+    const toml::table* before = was != nullptr ? was->as_table() : nullptr;
+    if (auto* theirs = onto.get_as<toml::table>(key); theirs != nullptr && table != nullptr) {
+      replayChanges(before != nullptr ? *before : toml::table{}, *table, *theirs);
+    } else if (table != nullptr && before != nullptr) {
+      // They removed the table: only what changed in it comes back.
+      toml::table changed;
+      replayChanges(*before, *table, changed);
+      if (!changed.empty()) {
+        onto.insert_or_assign(key, std::move(changed));
+      }
+    } else {
+      onto.insert_or_assign(key, is);
+    }
+  }
+}
+
+bool ConfigService::replayRefused(const GuardedFile::State& before, toml::table& onto) {
+  try {
+    const toml::table base = before.text.has_value() ? toml::parse(*before.text) : toml::table{};
+    replayChanges(base, toml::parse(*before.refused), onto);
+  } catch (const toml::parse_error& e) {
+    kLog.warn("the change of a refused write does not parse: {}", e.description());
+    return false;
+  }
+  return true;
+}
 
 std::string resolveOverridesPath(const std::string& stateDir) {
   if (const std::filesystem::path trial = setup_layer::trialFile("state/shell/overrides.toml"); !trial.empty()) {
@@ -477,9 +487,13 @@ ConfigService::~ConfigService() {
       m_dirs->unwatch(id);
     }
   }
-  // A queued write of the overrides file can still find a hand edit, and no main loop is left to hear of it.
-  if (andromeda::pendingFileText(m_overridesPath)) {
+  // A queued write can still find a hand edit, and no main loop is left to hear of it.
+  if (andromeda::pendingFileText(m_overridesPath)
+      || andromeda::pendingFileText(noctalia::theme::themeOverridesPath())) {
     waitForFileWrites();
+  }
+  if (m_themeOverridesFile->refused()) {
+    (void)readThemeOverrides(); // puts the change on top of the file
   }
   // Changes of a refused write, and mutations queued behind an unsettled hand edit, still reach the file: on top of
   // it as it is now, with nobody left to notify.
@@ -1017,7 +1031,6 @@ void ConfigService::loadOverridesFromFile() {
     kLog.info("loading {}", m_overridesPath);
   }
   const GuardedFile::State before = fromDisk ? m_overridesFile->seen(text) : GuardedFile::State{};
-  const toml::table unsaved = before.refused ? m_persistedOverridesTable : toml::table{};
 
   m_overridesTable = toml::table{};
   m_overridesParseError = {};
@@ -1043,7 +1056,7 @@ void ConfigService::loadOverridesFromFile() {
   }
   m_persistedOverridesTable = m_overridesTable;
   if (before.refused) {
-    replayUnsavedChanges(before.text, unsaved);
+    replayUnsavedChanges(before);
   }
   for (const auto& state : m_storedState) {
     if (exists || !m_overridesTable.empty()) {
@@ -1054,18 +1067,8 @@ void ConfigService::loadOverridesFromFile() {
   }
 }
 
-void ConfigService::replayUnsavedChanges(const std::optional<std::string>& seen, const toml::table& unsaved) {
-  toml::table base;
-  if (seen.has_value()) {
-    try {
-      base = toml::parse(*seen);
-    } catch (const toml::parse_error& e) {
-      kLog.warn("{}: the change made here is not saved: {}", m_overridesPath, e.description());
-      return;
-    }
-  }
-  replayChanges(base, unsaved, m_overridesTable);
-  if (m_overridesTable == m_persistedOverridesTable) {
+void ConfigService::replayUnsavedChanges(const GuardedFile::State& before) {
+  if (!replayRefused(before, m_overridesTable) || m_overridesTable == m_persistedOverridesTable) {
     return;
   }
   // The history holds the change already.
