@@ -26,11 +26,19 @@ SKIP = re.compile(r"(^|/)(tests?|subprojects|build[^/]*)/|_test\.|^shell/src/gre
 # id: (why and owner, path prefixes, suffixes, pattern, owner paths exempt from the rule)
 RULES = {
     "model-server": ("windows, screens, workspaces, layer surfaces and the scene stand on model/model_context.h and its "
-                     "ports; quit_confirm and shell_notice are policies",
+                     "ports",
                      ("compositor/src/layer/", "compositor/src/output/", "compositor/src/scene/", "compositor/src/view/",
                       "compositor/src/workspace/"), CPP,
                      r"#\s*include \"server/(?:server|toplevel_thumbnail)\.h\"|(?<!friend )\bclass Server;|\bServer\s*[&*]|\bm_server\b",
-                     ("compositor/src/scene/quit_confirm", "compositor/src/scene/shell_notice")),
+                     ()),
+    "policy-server": ("input, overview, lock, Xwayland and the managers stand on policy/policy_context.h and ask Server "
+                      "through policy/server_requests.h; only Server's own files, the actions and the IPC know it",
+                      ("compositor/src/",), CPP,
+                      r"#\s*include \"server/server\.h\"|(?<!friend )\bclass Server;|\bServer\s*[&*]|\bm_server\b",
+                      ("compositor/src/app/main.cpp", "compositor/src/server/actions.", "compositor/src/server/ipc.",
+                       "compositor/src/server/ipc_commands.", "compositor/src/server/server.",
+                       "compositor/src/server/server_events", "compositor/src/server/server_keybinds.",
+                       "compositor/src/server/server_outputs.")),
     "model-overview": ("windows, screens, workspaces and layer surfaces reach the overview through model/overview_port.h",
                        ("compositor/src/layer/", "compositor/src/output/", "compositor/src/view/",
                         "compositor/src/workspace/"), CPP,

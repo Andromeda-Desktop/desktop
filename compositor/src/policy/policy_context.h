@@ -34,8 +34,10 @@ namespace andromeda {
   class Seat;
   class ServerRequests;
   class SessionLock;
+  class ShellNotice;
   class SnapAssist;
   class SnapFlyout;
+  class StillCapture;
   class Xwayland;
 
   // The parts that input, overview, lock and Xwayland reach each other through. Each refers to the pointer Server owns,
@@ -62,8 +64,10 @@ namespace andromeda {
     const std::unique_ptr<ScreenReader>& screenReader;
     const std::unique_ptr<Seat>& seat;
     const std::unique_ptr<SessionLock>& sessionLock;
+    const std::unique_ptr<ShellNotice>& shellNotice;
     const std::unique_ptr<SnapAssist>& snapAssist;
     const std::unique_ptr<SnapFlyout>& snapFlyout;
+    const std::unique_ptr<StillCapture>& stillCapture;
     const std::unique_ptr<Xwayland>& xwayland;
   };
 

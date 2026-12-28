@@ -8,11 +8,11 @@ struct wl_global;
 
 namespace andromeda {
 
-  class Server;
+  struct PolicyContext;
 
   class ColorManager final : public ColorPort {
   public:
-    explicit ColorManager(Server& server);
+    explicit ColorManager(const PolicyContext& context);
     ~ColorManager();
 
     ColorManager(const ColorManager&) = delete;
@@ -29,7 +29,7 @@ namespace andromeda {
 
   private:
     struct Impl;
-    Server& m_server;
+    const PolicyContext& m_context;
     std::unique_ptr<Impl> m_impl;
   };
 

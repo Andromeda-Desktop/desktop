@@ -1,8 +1,11 @@
 #include "server/toplevel_thumbnail.h"
 
 #include "andromeda-toplevel-thumbnail-v1-server-protocol.h"
+#include "core/render_device.h"
+#include "core/session_state.h"
 #include "output/output.h"
-#include "server/server.h"
+#include "policy/policy_context.h"
+#include "policy/server_requests.h"
 #include "view/view.h"
 
 #include <algorithm>
@@ -54,14 +57,15 @@ namespace andromeda {
         return;
       }
       auto* manager = static_cast<ToplevelThumbnailManager*>(wl_resource_get_user_data(managerResource));
-      Server& server = manager->m_server;
+      const PolicyContext& context = manager->m_context;
       wlr_ext_foreign_toplevel_handle_v1* handle = wlr_ext_foreign_toplevel_handle_v1_from_resource(handleResource);
       auto* view = handle != nullptr ? static_cast<View*>(handle->data) : nullptr;
       wlr_scene_tree* captureTree = view != nullptr ? view->captureTree() : nullptr;
       wlr_ext_image_capture_source_v1* source = nullptr;
-      if (captureTree != nullptr && !server.sessionLocked()) {
+      if (captureTree != nullptr && !context.model.session.locked()) {
         source = wlr_ext_image_capture_source_v1_create_with_scene_node(
-            &captureTree->node, wl_display_get_event_loop(server.display()), server.allocator(), server.renderer()
+            &captureTree->node, wl_display_get_event_loop(context.model.device.display()),
+            context.model.device.allocator(), context.model.device.renderer()
         );
       }
       // An inert source: the client's capture session gets `stopped` at once.
@@ -108,10 +112,10 @@ namespace andromeda {
       .create_source = ToplevelThumbnailCallbacks::createSource,
   };
 
-  ToplevelThumbnailManager::ToplevelThumbnailManager(Server& server) : m_server(server) {
+  ToplevelThumbnailManager::ToplevelThumbnailManager(const PolicyContext& context) : m_context(context) {
     m_global = wl_global_create(
-        server.display(), &andromeda_toplevel_thumbnail_manager_v1_interface, static_cast<int>(kVersion), this,
-        ToplevelThumbnailCallbacks::bind
+        context.model.device.display(), &andromeda_toplevel_thumbnail_manager_v1_interface, static_cast<int>(kVersion),
+        this, ToplevelThumbnailCallbacks::bind
     );
   }
 
@@ -129,7 +133,8 @@ namespace andromeda {
 
   void ToplevelThumbnailManager::scheduleRelease() {
     if (m_releaseIdle == nullptr) {
-      m_releaseIdle = wl_event_loop_add_idle(wl_display_get_event_loop(m_server.display()), releaseUnused, this);
+      m_releaseIdle =
+          wl_event_loop_add_idle(wl_display_get_event_loop(m_context.model.device.display()), releaseUnused, this);
     }
   }
 
@@ -138,7 +143,7 @@ namespace andromeda {
     self->m_releaseIdle = nullptr;
     std::vector<wlr_ext_image_capture_source_v1*> unused;
     for (const ToplevelThumbnailSource* entry : self->m_sources) {
-      if (entry->resource == nullptr && !self->m_server.sourceCaptured(entry->source)) {
+      if (entry->resource == nullptr && !self->m_context.requests.sourceCaptured(entry->source)) {
         unused.push_back(entry->source);
       }
     }

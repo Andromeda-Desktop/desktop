@@ -1,13 +1,18 @@
 #include "server/still_capture.h"
 
 #include "core/log.h"
+#include "core/render_device.h"
+#include "core/session_state.h"
 #include "desktop-unstable-v1-protocol.h"
 #include "input/cursor.h"
 #include "layer/layer_surface.h"
 #include "output/output.h"
 #include "output/screen_freeze.h"
+#include "output/screens.h"
+#include "policy/policy_context.h"
+#include "scene/scene_layers.h"
+#include "server/client_protocols.h"
 #include "server/dsk_surface.h"
-#include "server/server.h"
 #include "util/listener.h"
 #include "view/view.h"
 #include "wlr.h"
@@ -223,7 +228,7 @@ namespace andromeda {
     wl_event_source* overlayTimer = nullptr;
   };
 
-  StillCapture::StillCapture(Server& server) : m_server(server) { m_server.setStillPort(*this); }
+  StillCapture::StillCapture(const PolicyContext& context) : m_context(context) { m_context.ports.still = this; }
 
   StillCapture::~StillCapture() {
     if (std::unique_ptr<Still> still = std::move(m_still)) {
@@ -232,7 +237,7 @@ namespace andromeda {
     for (wl_resource* resource : m_resources) {
       wl_resource_set_user_data(resource, nullptr);
     }
-    m_server.setStillPort(noStill());
+    m_context.ports.still = &noStill();
   }
 
   void StillCapture::create(wl_client* client, uint32_t id, bool pointer, bool sharedMemory) {
@@ -248,11 +253,11 @@ namespace andromeda {
     wl_resource_set_implementation(resource, &kImplementation, this, handleResourceDestroyed);
     m_resources.push_back(resource);
 
-    if (m_server.sessionLocked()) {
+    if (m_context.model.session.locked()) {
       dsk_still_v1_send_failed(resource, DSK_STILL_V1_FAILURE_LOCKED);
       return;
     }
-    if (sleeping(m_server.activity())) {
+    if (sleeping(m_context.model.session.activity())) {
       dsk_still_v1_send_failed(resource, DSK_STILL_V1_FAILURE_SLEEPING);
       return;
     }
@@ -271,7 +276,7 @@ namespace andromeda {
 
   void StillCapture::start() {
     std::vector<Output*> outputs;
-    for (const auto& output : m_server.outputs()) {
+    for (const auto& output : m_context.model.screens.all()) {
       if (output->wlr()->enabled && output->desktopEnabled() && output->mirrorSource() == nullptr && !output->dpmsOff()) {
         outputs.push_back(output.get());
       }
@@ -331,7 +336,8 @@ namespace andromeda {
                               )
                             : 0;
     take->hdr = hdr;
-    if (const DskSurfaceManager* dsk = m_server.dskSurfaces(); dsk != nullptr && dsk->anySecure()) {
+    if (const DskSurfaceManager* dsk = m_context.model.protocols.dskSurfaces.get();
+        dsk != nullptr && dsk->anySecure()) {
       // Before the magnifier: the still holds the frame unzoomed.
       take->secure = output.secureFrameBoxes(*dsk, nullptr);
     }
@@ -357,7 +363,7 @@ namespace andromeda {
     };
     Walk walk{.screens = m_still->screens, .views = {}};
     wlr_scene_node_for_each_buffer(
-        &m_server.scene()->tree.node,
+        &m_context.model.layers.scene()->tree.node,
         [](wlr_scene_buffer* buffer, int lx, int ly, void* data) {
           auto* walk = static_cast<Walk*>(data);
           ++walk->buffers;
@@ -408,8 +414,9 @@ namespace andromeda {
       wlr_scene_node_lower_to_bottom(&beneath->node);
       std::unique_ptr<ViewChromeAttachment> titleBar = view->makeStillTitleBar(beneath, output.wlr()->scale);
       LockedBuffer picture(andromedafx_scene_node_render(
-          &captureTree->node, output.wlr()->scale, DRM_FORMAT_ARGB8888, wl_display_get_event_loop(m_server.display()),
-          m_server.allocator(), m_server.renderer(), &extents
+          &captureTree->node, output.wlr()->scale, DRM_FORMAT_ARGB8888,
+          wl_display_get_event_loop(m_context.model.device.display()), m_context.model.device.allocator(),
+          m_context.model.device.renderer(), &extents
       ));
       titleBar.reset();
       wlr_scene_node_destroy(&beneath->node);
@@ -433,7 +440,7 @@ namespace andromeda {
   }
 
   bool StillCapture::takePointer(Output& output, StillTake& take) {
-    const Cursor* cursor = m_server.cursor();
+    const Cursor* cursor = m_context.parts.cursor.get();
     const wlr_box area = output.layoutBox();
     // At an edge its picture shows on two screens; it belongs to the one it points at.
     if (!m_still->pointer || cursor == nullptr
@@ -473,7 +480,7 @@ namespace andromeda {
   }
 
   LockedBuffer StillCapture::draw(Output& output, uint32_t format, const wlr_render_texture_options& options) {
-    wlr_renderer* renderer = m_server.renderer();
+    wlr_renderer* renderer = m_context.model.device.renderer();
     const wlr_drm_format_set* formats = fx_renderer_get_render_formats(renderer);
     const wlr_drm_format* drawable = formats != nullptr ? wlr_drm_format_set_get(formats, format) : nullptr;
     LockedBuffer target =
@@ -517,7 +524,7 @@ namespace andromeda {
       if (picture.format != DRM_FORMAT_XBGR2101010
           && attributes.format != DRM_FORMAT_XRGB8888
           && attributes.format != DRM_FORMAT_ARGB8888) {
-        wlr_texture* texture = wlr_texture_from_buffer(m_server.renderer(), copy->source.get());
+        wlr_texture* texture = wlr_texture_from_buffer(m_context.model.device.renderer(), copy->source.get());
         wlr_render_texture_options options{};
         options.texture = texture;
         options.dst_box = {.x = 0, .y = 0, .width = copy->source->width, .height = copy->source->height};
@@ -544,8 +551,8 @@ namespace andromeda {
     for (std::size_t i = 0; i < count; ++i) {
       ShmCopy& copy = *still.copies[i];
       wlr_capture_copy_start(
-          &copy.copy, m_server.renderer(), copy.source.get(), copy.destination.get(), nullptr, true, nullptr,
-          &StillCapture::onCopied, &copy
+          &copy.copy, m_context.model.device.renderer(), copy.source.get(), copy.destination.get(), nullptr, true,
+          nullptr, &StillCapture::onCopied, &copy
       );
     }
   }
@@ -784,7 +791,7 @@ namespace andromeda {
         return;
       }
       m_still->overlayTimer =
-          wl_event_loop_add_timer(wl_display_get_event_loop(m_server.display()), onOverlayTimer, this);
+          wl_event_loop_add_timer(wl_display_get_event_loop(m_context.model.device.display()), onOverlayTimer, this);
       wl_event_source_timer_update(m_still->overlayTimer, kOverlayTimeoutMs);
     } else if (shown) {
       wl_event_source_remove(std::exchange(m_still->overlayTimer, nullptr));

@@ -9,7 +9,10 @@
 #include <string_view>
 #include <sys/types.h>
 #include <utility>
+#include <vector>
 
+struct wl_client;
+struct wlr_ext_image_capture_source_v1;
 struct wlr_input_device;
 struct wlr_tablet;
 struct wlr_tablet_v2_tablet;
@@ -22,8 +25,12 @@ namespace andromeda {
 
   class AssistPointer;
   class HintRect;
+  class Output;
   class SessionLock;
   class View;
+  class Workspace;
+  struct ConfigReloadResult;
+  struct InputDeviceInfo;
   struct Keybind;
 
   // What input, overview, lock and Xwayland ask that only Server can do, because it orders many other parts. Server
@@ -40,11 +47,22 @@ namespace andromeda {
     // Destroys `lock`.
     virtual void removeSessionLock(SessionLock* lock) = 0;
     virtual void readyForSleepIfLocked() = 0;
+    // The shell says the lock is on screen: a waiting sleep goes ahead.
+    virtual void sleepReady() = 0;
+    // The virtual terminal shows this session.
+    [[nodiscard]] virtual bool sessionActive() const = 0;
+    virtual void scheduleSessionSave() = 0;
+
+    // Applies what a read of the settings files changed.
+    virtual void handleConfigReload(const ConfigReloadResult& result) = 0;
+    // Tells the shell what is wrong in the settings files.
+    virtual void showConfigDiagnostics() = 0;
 
     // The layout in use, or the list of layouts, changed: the IPC clients hear of it.
     virtual void keyboardLayoutChanged() = 0;
     // An input device came or went.
     virtual void updateSeatCapabilities() = 0;
+    [[nodiscard]] virtual std::vector<InputDeviceInfo> inputDevices() const = 0;
     virtual void addPointer(wlr_input_device* device) = 0;
     // Made at the first call; it leaves with the settings that need it.
     [[nodiscard]] virtual AssistPointer& assistPointer() = 0;
@@ -76,6 +94,21 @@ namespace andromeda {
     virtual void confirmInputCapture(bool remember) = 0;
     virtual void confirmLayerShellAccess(bool remember) = 0;
     virtual void dismissConfirmation() = 0;
+
+    virtual void setOutputMirror(Output& target, Output* source) = 0;
+    // Whether the closed lid keeps `output` on, and what Settings shows as its rotation.
+    [[nodiscard]] virtual bool lidHoldShown(const Output& output) = 0;
+    [[nodiscard]] virtual std::string_view rotationStatus(const Output& output) const = 0;
+    // A client captures `source` now.
+    [[nodiscard]] virtual bool sourceCaptured(const wlr_ext_image_capture_source_v1* source) const = 0;
+
+    // Whether `client` is the desktop's own shell.
+    [[nodiscard]] virtual bool isSessionShell(const wl_client* client) = 0;
+    // The shell started an app with this token: its first window may take the focus.
+    virtual void trustActivationToken(std::string_view tokenName) = 0;
+    // The workspace where a utility window opens by its shortcut now, or null; and opening it there.
+    [[nodiscard]] virtual Workspace* utilityShortcutTarget(View& view) const = 0;
+    virtual void presentUtility(View& view, Workspace& target) = 0;
 
     // The confirmation panel went away, with or without an answer.
     virtual void confirmationHidden(bool globalShortcuts) = 0;

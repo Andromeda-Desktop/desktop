@@ -29,7 +29,7 @@ namespace andromeda {
   class AreaScroller;
   class Output;
   class Seat;
-  class Server;
+  struct PolicyContext;
   class View;
   class Workspace;
   enum class KeybindSource : uint8_t;
@@ -37,7 +37,7 @@ namespace andromeda {
   // Serves dsk_shell_v1: keybind actions, lock-key state, and system bells for the desktop shell.
   class DesktopShell {
   public:
-    explicit DesktopShell(Server& server);
+    explicit DesktopShell(const PolicyContext& context);
     ~DesktopShell();
 
     DesktopShell(const DesktopShell&) = delete;
@@ -172,7 +172,7 @@ namespace andromeda {
     // Fades every window out but the peeked ones and the dialogs attached to them; with none peeked, fades all back.
     void applyPeek();
 
-    Server& m_server;
+    const PolicyContext& m_context;
     std::unique_ptr<AreaScroller> m_areaScroller;
     wl_global* m_global = nullptr;
     std::vector<wl_resource*> m_resources;

@@ -1120,8 +1120,10 @@ namespace andromeda {
                     .screenReader = m_screenReader,
                     .seat = m_seat,
                     .sessionLock = m_sessionLock,
+                    .shellNotice = m_shellNotice,
                     .snapAssist = m_snapAssist,
                     .snapFlyout = m_snapFlyout,
+                    .stillCapture = m_stillCapture,
                     .xwayland = m_xwayland,
                 },
             .focus = *m_focus,
@@ -1318,8 +1320,9 @@ namespace andromeda {
     {
       const std::string state = xdg::stateHome();
       const std::filesystem::path dir = state.empty() ? std::filesystem::path() : std::filesystem::path(state) / "andromeda";
-      m_xdgSessions =
-          std::make_unique<XdgSessionManager>(*this, m_device.display(), dir.empty() ? dir : dir / "xdg-sessions.json");
+      m_xdgSessions = std::make_unique<XdgSessionManager>(
+          m_policy, m_device.display(), dir.empty() ? dir : dir / "xdg-sessions.json"
+      );
     }
     m_appMenus = std::make_unique<AppMenuRegistry>(m_device.display(), [this] { scheduleIpcWindowsEvent(); });
     m_focusGrabs = std::make_unique<FocusGrabManager>(m_device.display());
@@ -1368,7 +1371,7 @@ namespace andromeda {
       wlr_scene_set_linux_dmabuf_v1(scene, linuxDmabuf);
     }
     if (m_device.renderer()->features.input_color_transform) {
-      m_colorManager = std::make_unique<ColorManager>(*this);
+      m_colorManager = std::make_unique<ColorManager>(m_policy);
       if (!m_colorManager->valid()) {
         throw std::runtime_error("failed to create color-management manager");
       }
@@ -1447,7 +1450,7 @@ namespace andromeda {
     m_toplevelCaptureSourceManager = wlr_ext_foreign_toplevel_image_capture_source_manager_v1_create(m_device.display(), 1);
     m_toplevelCaptureRequest.notify = onToplevelCaptureRequest;
     wl_signal_add(&m_toplevelCaptureSourceManager->events.new_request, &m_toplevelCaptureRequest);
-    m_toplevelThumbnails = std::make_unique<ToplevelThumbnailManager>(*this);
+    m_toplevelThumbnails = std::make_unique<ToplevelThumbnailManager>(m_policy);
 
     m_protocols.workspaces = wlr_ext_workspace_manager_v1_create(m_device.display(), 1);
     m_workspaceCommit.notify = onWorkspaceCommit;
@@ -1541,10 +1544,10 @@ namespace andromeda {
     m_displayLayouts =
         std::make_unique<DisplayLayoutStore>(wl_display_get_event_loop(m_device.display()), DisplayLayoutStore::defaultPath());
     m_displayLayouts->load();
-    m_desktopOutputManager = std::make_unique<DesktopOutputManager>(*this);
-    m_desktopSettingsManager = std::make_unique<DesktopSettingsManager>(*this);
-    m_desktopShell = std::make_unique<DesktopShell>(*this);
-    m_stillCapture = std::make_unique<StillCapture>(*this);
+    m_desktopOutputManager = std::make_unique<DesktopOutputManager>(m_policy);
+    m_desktopSettingsManager = std::make_unique<DesktopSettingsManager>(m_policy);
+    m_desktopShell = std::make_unique<DesktopShell>(m_policy);
+    m_stillCapture = std::make_unique<StillCapture>(m_policy);
     m_outputManagerApply.notify = onOutputManagerApply;
     wl_signal_add(&m_outputManager->events.apply, &m_outputManagerApply);
     wlr_output_power_manager_v1* outputPower = wlr_output_power_manager_v1_create(m_device.display());
@@ -2669,7 +2672,7 @@ namespace andromeda {
 
     applyAssistConfig();
     m_magnifier->configure();
-    m_globalShortcutService = std::make_unique<GlobalShortcutService>(*this);
+    m_globalShortcutService = std::make_unique<GlobalShortcutService>(m_policy);
     m_inputCapture = std::make_unique<InputCapture>(m_policy);
     m_inputCapture->setAuthorize([this](
                                      uint64_t id, std::string_view name, uint32_t persistMode, uint32_t capabilities,

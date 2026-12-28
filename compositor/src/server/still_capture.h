@@ -12,12 +12,12 @@ struct wlr_render_texture_options;
 
 namespace andromeda {
 
-  class Server;
+  struct PolicyContext;
 
   // dsk_still_v1: one still at a time holds every screen (output/screen_freeze.h) until its object is destroyed.
   class StillCapture final : public StillPort {
   public:
-    explicit StillCapture(Server& server);
+    explicit StillCapture(const PolicyContext& context);
     ~StillCapture();
     StillCapture(const StillCapture&) = delete;
     StillCapture& operator=(const StillCapture&) = delete;
@@ -58,7 +58,7 @@ namespace andromeda {
     [[nodiscard]] bool collectWindows(Output& output, StillTake& take);
     [[nodiscard]] bool takePointer(Output& output, StillTake& take);
 
-    Server& m_server;
+    const PolicyContext& m_context;
     std::unique_ptr<Still> m_still;
     // Every dsk_still_v1, the ended ones too.
     std::vector<wl_resource*> m_resources;

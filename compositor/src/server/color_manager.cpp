@@ -1,9 +1,13 @@
 #include "server/color_manager.h"
 
 #include "color-management-v1-server-protocol.h"
+#include "core/render_device.h"
+#include "core/session_state.h"
 #include "output/output.h"
+#include "output/screens.h"
+#include "policy/policy_context.h"
+#include "scene/scene_layers.h"
 #include "server/color_description.h"
-#include "server/server.h"
 #include "view/view.h"
 #include "wlr.h"
 
@@ -127,10 +131,12 @@ namespace andromeda {
       wl_listener destroy{};
     };
 
-    explicit Impl(Server& server_) : server(server_) {
+    explicit Impl(const PolicyContext& context) : context(context) {
       size_t transferFunctionCount = 0;
       wp_color_manager_v1_transfer_function* rendererTransferFunctions =
-          wlr_color_manager_v1_transfer_function_list_from_renderer(server.renderer(), &transferFunctionCount);
+          wlr_color_manager_v1_transfer_function_list_from_renderer(
+              context.model.device.renderer(), &transferFunctionCount
+          );
       if (rendererTransferFunctions != nullptr) {
         transferFunctions.assign(rendererTransferFunctions, rendererTransferFunctions + transferFunctionCount);
         std::free(rendererTransferFunctions);
@@ -138,7 +144,7 @@ namespace andromeda {
 
       size_t primariesCount = 0;
       wp_color_manager_v1_primaries* rendererPrimaries =
-          wlr_color_manager_v1_primaries_list_from_renderer(server.renderer(), &primariesCount);
+          wlr_color_manager_v1_primaries_list_from_renderer(context.model.device.renderer(), &primariesCount);
       if (rendererPrimaries != nullptr) {
         primaries.assign(rendererPrimaries, rendererPrimaries + primariesCount);
         std::free(rendererPrimaries);
@@ -152,10 +158,12 @@ namespace andromeda {
         return;
       }
 
-      if (!registerScene(server.scene())) {
+      if (!registerScene(context.model.layers.scene())) {
         return;
       }
-      global = wl_global_create(server.display(), &wp_color_manager_v1_interface, kProtocolVersion, this, handleBind);
+      global = wl_global_create(
+          context.model.device.display(), &wp_color_manager_v1_interface, kProtocolVersion, this, handleBind
+      );
     }
 
     ~Impl() {
@@ -983,7 +991,7 @@ namespace andromeda {
     }
 
     ColorDescription descriptionForOutput(wlr_output* output) const {
-      const Output* managedOutput = server.outputFromWlr(output);
+      const Output* managedOutput = context.model.screens.fromWlr(output);
       const float sdrWhite = managedOutput != nullptr ? managedOutput->sdrWhite() : kDefaultSdrWhite;
       const bool automaticHdr = managedOutput != nullptr && managedOutput->automaticHdrAvailable();
       return outputColorDescription(output->image_description, sdrWhite, automaticHdr);
@@ -1010,7 +1018,7 @@ namespace andromeda {
         }
       }
       if (selected == nullptr) {
-        selected = preferred != nullptr ? preferred : server.preferredOutput();
+        selected = preferred != nullptr ? preferred : context.model.screens.preferred();
       }
       return selected != nullptr ? descriptionForOutput(selected) : outputColorDescription(nullptr, kDefaultSdrWhite);
     }
@@ -1051,7 +1059,7 @@ namespace andromeda {
     }
 
     void refreshSurfaceHdr(wlr_surface* surface) {
-      if (server.stopping() || surface == nullptr) {
+      if (context.model.session.stopping() || surface == nullptr) {
         return;
       }
       View* view = View::fromSurface(wlr_surface_get_root_surface(surface));
@@ -1127,7 +1135,7 @@ namespace andromeda {
       wlr_scene_buffer_set_luminance_multiplier(buffer, state.luminance_multiplier);
     }
 
-    Server& server;
+    const PolicyContext& context;
     wl_global* global = nullptr;
     uint64_t lastIdentity = 0;
     std::vector<wp_color_manager_v1_transfer_function> transferFunctions;
@@ -1138,10 +1146,11 @@ namespace andromeda {
     std::unordered_map<wlr_scene*, std::unique_ptr<ManagedScene>> scenes;
   };
 
-  ColorManager::ColorManager(Server& server) : m_server(server), m_impl(std::make_unique<Impl>(server)) {
-    m_server.setColorPort(*this);
+  ColorManager::ColorManager(const PolicyContext& context)
+      : m_context(context), m_impl(std::make_unique<Impl>(context)) {
+    m_context.ports.color = this;
   }
-  ColorManager::~ColorManager() { m_server.setColorPort(noColor()); }
+  ColorManager::~ColorManager() { m_context.ports.color = &noColor(); }
 
   bool ColorManager::valid() const { return m_impl->global != nullptr; }
   wl_global* ColorManager::global() const { return m_impl->global; }

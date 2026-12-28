@@ -16,12 +16,12 @@ struct wl_resource;
 
 namespace andromeda {
 
-  class Server;
+  struct PolicyContext;
 
   // Serves dsk_global_shortcuts_session_v1: owns the registry, the key tracker, the grant store and the approval page.
   class GlobalShortcutService {
   public:
-    explicit GlobalShortcutService(Server& server);
+    explicit GlobalShortcutService(const PolicyContext& context);
     ~GlobalShortcutService();
 
     GlobalShortcutService(const GlobalShortcutService&) = delete;
@@ -93,7 +93,7 @@ namespace andromeda {
     void sync(uint32_t timeMsec);
     void send(const std::vector<ShortcutEvent>& events);
 
-    Server& m_server;
+    const PolicyContext& m_context;
     ShortcutRegistry m_registry;
     ShortcutKeyTracker m_keys;
     ShortcutGrantSync m_grants;

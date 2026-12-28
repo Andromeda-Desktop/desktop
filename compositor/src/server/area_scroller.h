@@ -12,13 +12,13 @@ struct wlr_surface;
 
 namespace andromeda {
 
-  class Server;
+  struct PolicyContext;
   class View;
 
   // dsk_area_scroller_v1: wheel steps to the window under a point, past the user's pointer. At most one object scrolls.
   class AreaScroller {
   public:
-    explicit AreaScroller(Server& server);
+    explicit AreaScroller(const PolicyContext& context);
     ~AreaScroller();
     AreaScroller(const AreaScroller&) = delete;
     AreaScroller& operator=(const AreaScroller&) = delete;
@@ -54,7 +54,7 @@ namespace andromeda {
     // Ends the scrolling and leaves the object inert.
     void stop();
 
-    Server& m_server;
+    const PolicyContext& m_context;
     wl_resource* m_active = nullptr;
     std::vector<wl_resource*> m_resources;
     Ref<View> m_view;

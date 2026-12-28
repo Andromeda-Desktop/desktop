@@ -7,13 +7,13 @@
 
 namespace andromeda {
 
-  class Server;
+  struct PolicyContext;
 
   // Serves andromeda_toplevel_thumbnail_manager_v1: a window capture source whose buffers fit a client-given size, so
   // a thumbnail is rendered and read back at thumbnail size instead of at the window's full pixel size.
   class ToplevelThumbnailManager {
   public:
-    explicit ToplevelThumbnailManager(Server& server);
+    explicit ToplevelThumbnailManager(const PolicyContext& context);
     ~ToplevelThumbnailManager();
     ToplevelThumbnailManager(const ToplevelThumbnailManager&) = delete;
     ToplevelThumbnailManager& operator=(const ToplevelThumbnailManager&) = delete;
@@ -29,7 +29,7 @@ namespace andromeda {
     // Runs from an idle: a session's destroy signal is followed by wlroots' stop call on its source.
     void scheduleRelease();
     static void releaseUnused(void* data);
-    Server& m_server;
+    const PolicyContext& m_context;
     wl_global* m_global = nullptr;
     wl_event_source* m_releaseIdle = nullptr;
     std::vector<ToplevelThumbnailSource*> m_sources;

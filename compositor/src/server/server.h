@@ -437,7 +437,7 @@ namespace andromeda {
     [[nodiscard]] Keyboards& keyboards() const { return *m_keyboards; }
     [[nodiscard]] GlobalShortcutService* globalShortcuts() const { return m_globalShortcutService.get(); }
     // False while another session owns the seat (VT switch).
-    [[nodiscard]] bool sessionActive() const;
+    [[nodiscard]] bool sessionActive() const override;
     // The confirmation panel closed; `globalShortcuts` when it showed a global shortcuts approval.
     void confirmationHidden(bool globalShortcuts) override;
     nlohmann::json runAction(std::string_view action) override;
@@ -466,7 +466,7 @@ namespace andromeda {
     }
     void relayoutBanner() override;
     // The shell shows the diagnostics when one is bound; the compositor banner only when none is.
-    void showConfigDiagnostics();
+    void showConfigDiagnostics() override;
     // The config-reload action: reads the settings again, and ends a plain start (config/plain_start.h).
     void reloadUserConfig();
     void relayoutQuitConfirm() override;
@@ -474,8 +474,8 @@ namespace andromeda {
     void completeIpcLaunch(std::string_view tokenName, pid_t pid);
     // The shell named this live token for a user action (dsk_shell_v1 name_token): QoS keeps the app it names thawed,
     // as for an input-backed token.
-    void trustActivationToken(std::string_view tokenName);
-    void handleConfigReload(const ConfigReloadResult& result);
+    void trustActivationToken(std::string_view tokenName) override;
+    void handleConfigReload(const ConfigReloadResult& result) override;
     // Re-evaluate application idle inhibitors after a surface's presentation
     // visibility changes.
     // `dying` is an inhibitor inside its destroy signal: wlroots unlinks it only after the signal.
@@ -494,7 +494,7 @@ namespace andromeda {
     // True while a live image-copy session reads `view`'s toplevel capture source.
     [[nodiscard]] bool viewCaptured(const View& view) const override;
     // True while a live image-copy session reads `source`.
-    [[nodiscard]] bool sourceCaptured(const wlr_ext_image_capture_source_v1* source) const;
+    [[nodiscard]] bool sourceCaptured(const wlr_ext_image_capture_source_v1* source) const override;
     // True while a client waits to read `output`'s next committed buffer: an image-copy session on the output, or a
     // pending screencopy or export-dmabuf frame.
     [[nodiscard]] bool outputCaptureListening(const wlr_output* output) const override;
@@ -552,8 +552,8 @@ namespace andromeda {
     void applyConfiguredMirrors();
     // Start or, with a null source, stop a mirror at runtime; windows on the target move to the source, and the change
     // is saved to displays.toml.
-    void setOutputMirror(Output& target, Output* source);
-    [[nodiscard]] bool isSessionShell(const wl_client* client);
+    void setOutputMirror(Output& target, Output* source) override;
+    [[nodiscard]] bool isSessionShell(const wl_client* client) override;
     // Marks the scene trees of the surfaces dsk_surface_v1 leaves out of captures; `changed` may have lost its mark.
     void syncCaptureExclusion(wlr_surface* changed = nullptr) override;
     [[nodiscard]] DesktopShell* desktopShell() const { return m_desktopShell.get(); }
@@ -565,7 +565,7 @@ namespace andromeda {
     [[nodiscard]] FocusGrabManager* focusGrabs() const { return m_focusGrabs.get(); }
     [[nodiscard]] DesktopSettingsManager* desktopSettingsManager() const { return m_desktopSettingsManager.get(); }
     // Physical keyboards, mice, touchpads, touchscreens, and tablets; virtual devices are left out.
-    [[nodiscard]] std::vector<InputDeviceInfo> inputDevices() const;
+    [[nodiscard]] std::vector<InputDeviceInfo> inputDevices() const override;
     void inputDevicesChanged();
     // input.touch.enabled, and also while a 2-in-1 is folded or no mouse or touchpad is switched on: touch may be the
     // only way to turn it on again.
@@ -581,10 +581,10 @@ namespace andromeda {
     // True while a closed lid holds this built-in panel off the desktop.
     [[nodiscard]] bool lidHoldsOff(const Output& output) override;
     // The panel is off only because of the hold, so opening the lid brings it back: what Settings shows as lid_hold.
-    [[nodiscard]] bool lidHoldShown(const Output& output);
+    [[nodiscard]] bool lidHoldShown(const Output& output) override;
     // What Settings shows as rotation: "" for a display that cannot turn by itself, "ready" for one that would, "on"
     // while it turns with the computer or is locked against it.
-    [[nodiscard]] std::string_view rotationStatus(const Output& output) const;
+    [[nodiscard]] std::string_view rotationStatus(const Output& output) const override;
     // Holds the built-in panel at what it shows now, or lets it turn again. False with `error` set when no display
     // turns by itself or the setting cannot be saved.
     bool toggleRotationLock(std::string* error);
@@ -616,7 +616,7 @@ namespace andromeda {
     // Lock file, Locked state and the secure blank over every output.
     void lockBehindBlank();
     // The shell lets a waiting sleep go ahead unlocked (dsk_shell_v1.sleep_ready).
-    void sleepReady();
+    void sleepReady() override;
     // A waiting sleep goes ahead once the session is locked and the lock is on screen.
     void readyForSleepIfLocked() override;
     void darkenForSleep(bool dark);
@@ -649,15 +649,11 @@ namespace andromeda {
     endLaunchBusy(const std::optional<std::string>& token, std::string_view windowAppId = {}) override;
 
   private:
-    friend class DesktopShell;
     void invalidateUtilityShortcut();
-    [[nodiscard]] Workspace* utilityShortcutTarget(View& view) const;
-    void presentUtility(View& view, Workspace& target);
+    [[nodiscard]] Workspace* utilityShortcutTarget(View& view) const override;
+    void presentUtility(View& view, Workspace& target) override;
     // Takes the assist pointer off the seat once neither mouse keys nor hover to click is on.
     void retireAssistPointer();
-    friend class AssistKeyboard;
-    friend class AssistPointer;
-    friend class EisInput;
     void requestInputEmulation(uint64_t id, std::string_view name);
     void cancelInputEmulation(uint64_t id);
     void requestInputCapture(
@@ -1176,7 +1172,7 @@ namespace andromeda {
     // Records where the session window of `toplevel` is before it unmaps.
     void xdgSessionWindowUnmapping(wlr_xdg_toplevel* toplevel) override;
     // Writes session.json and the xdg session store at most once a second (docs/resilience.md §5).
-    void scheduleSessionSave();
+    void scheduleSessionSave() override;
 
   private:
     void saveSession();
