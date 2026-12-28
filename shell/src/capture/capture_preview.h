@@ -142,6 +142,8 @@ namespace capture_preview {
   struct PointerOut {
     TimeMs now = 0;
   };
+  // The user moves among the card's buttons with the keyboard. A click that gives the surface the keyboard is not that:
+  // nothing takes the keyboard away again until another window is clicked, and the card would stay until then.
   struct FocusIn {};
   struct FocusOut {
     TimeMs now = 0;
