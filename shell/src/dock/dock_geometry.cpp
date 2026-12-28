@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <string_view>
 
 namespace shell::dock {
@@ -157,6 +158,21 @@ namespace shell::dock {
     const float iconGrowth = static_cast<float>(cfg.iconSize) * (peak - 1.0F);
     const float extra = iconGrowth + dockHoverZoomBadgeOverhang(cfg);
     return static_cast<std::int32_t>(std::ceil(extra + static_cast<float>(kCellPad)));
+  }
+
+  float hoverZoomScale(float pointerMain, float itemCenterMain, float itemPitch, float peak) {
+    if (peak <= 1.0F) {
+      return 1.0F;
+    }
+    constexpr float kReach = 1.5F; // pitches
+    const float distance = std::abs(pointerMain - itemCenterMain);
+    const float reach = itemPitch * kReach;
+    if (distance >= reach) {
+      return 1.0F;
+    }
+    // Squared cosine keeps the center pop but drops neighbors toward rest scale faster.
+    const float cosine = std::cos(distance / reach * std::numbers::pi_v<float> * 0.5F);
+    return 1.0F + (peak - 1.0F) * cosine * cosine;
   }
 
   std::vector<float> hoverSpreadOffsets(const std::vector<float>& scales, const std::vector<float>& sizes) {

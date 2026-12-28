@@ -78,6 +78,10 @@ namespace {
   constexpr float kDockBadge = 13.0F;
   constexpr float kDockBadgeText = 8.0F;
   constexpr float kDockMoreDot = 6.0F;
+  // An icon under the pointer grows by as much as in the dock, up to the width of its place: it never reaches the next
+  // icon, which grows less.
+  constexpr float kDockIconZoom = 32.0F / 22.0F;
+  constexpr const char* kDockMorePlace = "+";
 
   // The pane behind the app in use, and the lighter one under the pointer.
   struct DockLens {
@@ -402,7 +406,16 @@ void TaskbarWidget::syncProgress() {
   }
 }
 
-// Marks, count and pane follow the model in place: a tile keeps its size and its spot whatever it says.
+float TaskbarWidget::dockIconOverhang() noexcept { return Tokens::spaceP8; }
+
+std::string TaskbarWidget::dockPlace(const TaskModel& task) {
+  if (!task.desktopEntryId.empty()) {
+    return task.desktopEntryId;
+  }
+  return task.idLower.empty() ? std::format("window {}", task.handleKey) : task.idLower;
+}
+
+// Marks, count and lens follow the model in place: a tile keeps its size and its spot whatever it says.
 void TaskbarWidget::syncDockTiles(Renderer& renderer) {
   std::string says;
   for (const TaskModel& task : m_tasks) {
@@ -415,35 +428,28 @@ void TaskbarWidget::syncDockTiles(Renderer& renderer) {
     return;
   }
   m_dockSays = std::move(says);
-  const auto place = [this](Box& mark, float tile, float width, float height) {
-    mark.setSize(width, height);
-    mark.setRadius(height * 0.5F);
-    mark.setPosition(
-        std::round((tile - width) * 0.5F), tile - std::round(Tokens::spaceP2 * m_contentScale) - std::round((kDockMark * m_contentScale + height) * 0.5F)
-    );
-  };
+  std::string_view front;
   for (const TaskTile& tile : m_taskTiles) {
     if (tile.taskIndex >= m_tasks.size() || tile.area == nullptr) {
       continue;
     }
     const TaskModel& task = m_tasks[tile.taskIndex];
-    if (tile.activeCell != nullptr) {
-      tile.activeCell->setVisible(task.active);
+    if (task.active && front.empty()) {
+      front = tile.place;
     }
-    if (tile.activeIndicator != nullptr) {
-      // The progress line stands on the mark's place.
-      const bool working = tile.progress != nullptr && tile.progress->visible();
-      tile.activeIndicator->setVisible(task.running && !working);
-      const float mark = std::round(kDockMark * m_contentScale);
-      if (task.here) {
-        tile.activeIndicator->setFill(colorSpecFromRole(ColorRole::Label1));
-        place(*tile.activeIndicator, tile.area->height(), std::round(kDockOpenMark * m_contentScale), mark);
-      } else {
-        const float dot = std::round((kDockMark + 1.0F) * m_contentScale);
-        tile.activeIndicator->setFill(colorSpecFromRole(ColorRole::Label2));
-        place(*tile.activeIndicator, tile.area->height(), dot, dot);
-      }
+    // The progress line stands on the mark's place. A mark that goes shrinks to nothing where it is.
+    const bool working = tile.progress != nullptr && tile.progress->visible();
+    const float mark = std::round(kDockMark * m_contentScale);
+    const float dot = std::round((kDockMark + 1.0F) * m_contentScale);
+    DockPillMotion::Mark look;
+    if (task.running && !working) {
+      look = task.here ? DockPillMotion::Mark{std::round(kDockOpenMark * m_contentScale), mark, 1.0F}
+                       : DockPillMotion::Mark{dot, dot, 1.0F};
     }
+    if (tile.activeIndicator != nullptr && task.running) {
+      tile.activeIndicator->setFill(colorSpecFromRole(task.here ? ColorRole::Label1 : ColorRole::Label2));
+    }
+    m_motion.setMark(tile.place, look);
     if (tile.badge != nullptr && tile.badgeLabel != nullptr) {
       tile.badge->setVisible(task.unread > 0);
       if (task.unread > 0) {
@@ -456,13 +462,63 @@ void TaskbarWidget::syncDockTiles(Renderer& renderer) {
   const auto anyHidden = [this](auto test) {
     return std::ranges::any_of(m_more.hidden, [&](std::size_t i) { return i < m_tasks.size() && test(m_tasks[i]); });
   };
-  if (m_more.lens != nullptr) {
-    m_more.lens->setVisible(anyHidden([](const TaskModel& task) { return task.active; }));
+  if (front.empty() && m_more.area != nullptr && anyHidden([](const TaskModel& task) { return task.active; })) {
+    front = kDockMorePlace;
   }
+  m_motion.setActive(front);
   if (m_more.dot != nullptr) {
     m_more.dot->setVisible(anyHidden([](const TaskModel& task) { return task.unread > 0; }));
   }
   requestRedraw();
+}
+
+void TaskbarWidget::placeDockTiles() {
+  const float left = m_root->x() + m_taskStrip->x();
+  std::vector<DockPillMotion::Place> places;
+  places.reserve(m_taskTiles.size() + 1);
+  for (const TaskTile& tile : m_taskTiles) {
+    places.push_back({
+        .name = tile.place,
+        .tile = tile.area,
+        .icon = tile.icon,
+        .mark = tile.activeIndicator,
+        .x = left + tile.area->x(),
+    });
+  }
+  if (m_more.area != nullptr) {
+    places.push_back({.name = kDockMorePlace, .tile = m_more.area, .x = left + m_more.area->x()});
+  }
+  const float size = m_tilePitchMain - m_tileGap;
+  const DockLens lens = dockLens(size, size, m_contentScale);
+  const bool dragged = m_drag.active || m_dragParked || m_dragSpacer != nullptr;
+  m_motion.setPlaces(
+      std::move(places), m_root->width(),
+      {
+          .place = size,
+          .lensInset = lens.x,
+          .lensY = lens.y,
+          .lensHeight = lens.height,
+          .lensRadius = lens.radius,
+          .markCentre = size - std::round(Tokens::spaceP2 * m_contentScale) - kDockMark * m_contentScale * 0.5F,
+          .zoom = std::min(m_configOptions.dockMagnification, kDockIconZoom),
+      },
+      dragged
+  );
+}
+
+void TaskbarWidget::pressDockTile(const InputArea* area, bool down) {
+  const auto tile = std::ranges::find(m_taskTiles, area, [](const TaskTile& t) -> const InputArea* { return t.area; });
+  if (isDock() && tile != m_taskTiles.end()) {
+    m_motion.press(tile->place, down);
+  }
+}
+
+// The lens goes along with the tile of the app in use while a drag moves that.
+void TaskbarWidget::moveDockTile(const InputArea* area) {
+  const auto tile = std::ranges::find(m_taskTiles, area, [](const TaskTile& t) -> const InputArea* { return t.area; });
+  if (isDock() && tile != m_taskTiles.end()) {
+    m_motion.moveTile(tile->place, m_root->x() + m_taskStrip->x() + area->x());
+  }
 }
 
 void TaskbarWidget::markWorkspacesShown(
@@ -507,7 +563,7 @@ std::string TaskbarWidget::describeDock() const {
     }
   }
   if (m_more.area != nullptr) {
-    const bool active = m_more.lens != nullptr && m_more.lens->visible();
+    const bool active = std::ranges::any_of(m_more.hidden, [this](std::size_t i) { return i < m_tasks.size() && m_tasks[i].active; });
     const bool unread = m_more.dot != nullptr && m_more.dot->visible();
     line(std::format("+{}", m_more.hidden.size()), active ? "active" : "open", unread ? 1 : 0, *m_more.area);
   }
@@ -906,6 +962,7 @@ void TaskbarWidget::beginDrag() {
     return;
   }
   m_drag.active = true;
+  m_motion.pointerLeft(); // a dragged icon has its rest size, as in the dock
   if (m_contextMenuPopup != nullptr && m_contextMenuPopup->isOpen()) {
     m_contextMenuPopup->close(); // the finger that opened it moves on: it sorts
   }
@@ -945,6 +1002,7 @@ void TaskbarWidget::moveDragTile() {
   } else {
     m_drag.area->setPosition(main, m_drag.restCross);
   }
+  moveDockTile(m_drag.area);
   requestRedraw();
 }
 
@@ -997,6 +1055,7 @@ void TaskbarWidget::endDrag(bool commit) {
         dropped->setPosition(
             std::round(startX + (m_dragSpacer->x() - startX) * p), std::round(startY + (m_dragSpacer->y() - startY) * p)
         );
+        moveDockTile(dropped);
         requestRedraw();
       },
       [write] {}, dropped, 0.0F, Unit::Progress
@@ -1512,6 +1571,12 @@ void TaskbarWidget::create() {
   );
 
   container->addChild(std::move(root));
+  if (isDock()) {
+    m_motion.attach(
+        *container, m_animations, [this] { resizeLaidOut(m_motion.width(), this->root()->height()); },
+        [this] { requestRedraw(); }
+    );
+  }
   if (m_appMenu) {
     m_rebuildPending = true;
     m_menuTile = nullptr;
@@ -1557,9 +1622,9 @@ void TaskbarWidget::doLayout(Renderer& renderer, float containerWidth, float con
   if (m_appMenu) {
     m_appMenu->layout(renderer, containerWidth, containerHeight);
   }
-  if (m_rebuildPending) {
+  const bool rebuilt = std::exchange(m_rebuildPending, false);
+  if (rebuilt) {
     rebuild(renderer);
-    m_rebuildPending = false;
   }
 
   const bool showArrow = m_menuTile != nullptr && !m_drag.active && !m_dragParked;
@@ -1606,6 +1671,14 @@ void TaskbarWidget::doLayout(Renderer& renderer, float containerWidth, float con
   if (Node* container = root(); container != nullptr && container != m_root) {
     container->setFrameSize(m_root->width(), m_root->height());
     if (isDock()) {
+      // The places are known now: what is new opens in them, what moved glides, and the pill grows or shrinks to them.
+      placeDockTiles();
+      if (rebuilt) {
+        syncDockTiles(renderer);
+      }
+      container->setFrameSize(m_motion.width(), m_root->height());
+      container->setClipChildren(m_motion.resizing());
+      container->setClipOutset(0.0F, 0.0F, 0.0F, dockIconOverhang());
       container->setVisible(!m_tasks.empty());
       container->setParticipatesInLayout(!m_tasks.empty());
     }
@@ -1620,7 +1693,7 @@ void TaskbarWidget::doUpdate(Renderer& renderer) {
       return;
     }
     if (visible != m_appMenu->root()->visible()) {
-      m_rebuildPending = true;
+      m_rebuildPending = m_rebuildPending || !isDock(); // no arrow in the pill, so no icon makes room
       root()->markLayoutDirty();
     }
   }
@@ -1652,8 +1725,6 @@ void TaskbarWidget::rebuild(Renderer& renderer) {
   m_menuTile = nullptr;
   m_menuCell = nullptr;
   m_clocks.clear();
-  m_taskTiles.clear();
-  m_taskTiles.reserve(m_tasks.size());
   // The strip's children are about to be destroyed; drop the gesture and its visuals so nothing
   // outlives the nodes they point at.
   m_drag = {};
@@ -1664,11 +1735,28 @@ void TaskbarWidget::rebuild(Renderer& renderer) {
   m_dragParked = false;
   m_more = {};
   m_dockSays.clear();
+  // What a dock showed until now: a place that is gone fades out where it stood.
+  struct Shown {
+    std::string place;
+    std::unique_ptr<Node> tile;
+  };
+  std::vector<Shown> before;
+  if (isDock()) {
+    for (const TaskTile& tile : std::exchange(m_taskTiles, {})) {
+      before.push_back({.place = tile.place, .tile = m_taskStrip->removeChild(tile.area)});
+    }
+  }
+  m_taskTiles.clear();
+  m_taskTiles.reserve(m_tasks.size());
   clearChildren(m_taskStrip);
   buildTaskButtons(renderer);
   syncProgress();
-  if (isDock()) {
-    syncDockTiles(renderer);
+  for (Shown& shown : before) {
+    if (shown.tile != nullptr && !std::ranges::contains(m_taskTiles, shown.place, &TaskTile::place)) {
+      const float x = m_root->x() + m_taskStrip->x() + shown.tile->x() + shown.tile->translationX();
+      const float y = m_root->y() + m_taskStrip->y() + shown.tile->y();
+      m_motion.takeLeaving(std::move(shown.tile), x, y);
+    }
   }
 }
 
@@ -1760,7 +1848,8 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
     auto* hoverBoxPtr = static_cast<Box*>(area.addChild(std::move(hoverBox)));
 
     auto progress = std::make_shared<float>(0.0F);
-    area.setOnEnter([this, hoverBoxPtr, progress, onHover, cells](const InputArea::PointerData&) {
+    area.setOnEnter([this, hoverBoxPtr, progress, onHover, cells, place = &area](const InputArea::PointerData& data) {
+      pointDockAt(*place, data.localX);
       if (onHover) {
         onHover(true);
       }
@@ -1863,6 +1952,9 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
         (*pressBox)->setFill(colorSpecFromRole(data.pressed ? ColorRole::Fill3 : ColorRole::Fill2));
         requestRedraw();
       }
+      if (isDock() && data.button == BTN_LEFT) {
+        pressDockTile(dragArea, data.pressed);
+      }
       // m_drag.area is set on press and cleared when the gesture ends, so pointer identity alone
       // says whether this tile owns the live gesture.
       const bool ownsGesture = m_drag.area == dragArea;
@@ -1926,6 +2018,7 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
                 >= Style::dragStartThreshold * m_contentScale) {
           m_touchHold = {};
         }
+        pointDockAt(*dragArea, data.localX);
         // Without the ownership check a plain hover would satisfy the distance check below and
         // start a drag on a tile nobody is holding.
         if (m_drag.area != dragArea) {
@@ -1953,6 +2046,7 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
         if (m_touchHold.area == dragArea) {
           m_touchHold = {};
         }
+        pressDockTile(dragArea, false);
         if (m_drag.area != dragArea) {
           return;
         }
@@ -1975,7 +2069,8 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
         || !task.workspaceWindowId.empty()
         || taskWorkspace != nullptr
         || !cycleCandidates.empty()
-        || task.pinned) {
+        || task.pinned
+        || isDock()) {
       auto* areaPtr = area.get();
       area->setOnClick([this, taskRef, areaPtr, cycleCandidates = std::move(cycleCandidates),
                         cycleKey = std::move(cycleKey)](const InputArea::PointerData& data) {
@@ -2114,7 +2209,7 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
       iconHost->addChild(std::move(glyph));
     }
 
-    content->addChild(std::move(iconHost));
+    Node* iconPtr = content->addChild(std::move(iconHost));
 
     Label* titleLabelPtr = nullptr;
     if (showWindowTitle) {
@@ -2177,22 +2272,19 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
 
     Box* indicatorPtr = nullptr;
     Box* activeCellPtr = nullptr;
-    if (m_configOptions.runningBar && task.running) {
-      const DockLens lens = dockLens(tileSize, tileSize, m_contentScale);
-      auto cell = ui::box({.fill = colorSpecFromRole(isDock() ? ColorRole::Lens : ColorRole::Fill1),
-                           .radius = isDock() ? lens.radius : Style::spaceSm * m_contentScale,
-                           .width = isDock() ? lens.width : tileSize, .height = isDock() ? lens.height : tileSize});
-      if (isDock()) {
-        cell->setPosition(lens.x, lens.y);
-      }
+    if (isDock()) {
+      // Its mark; the lens behind the app in use belongs to the pill (m_motion).
+      indicatorPtr = static_cast<Box*>(area->addChild(ui::box({.visible = false})));
+      indicatorPtr->setHitTestVisible(false);
+    } else if (m_configOptions.runningBar && task.running) {
+      auto cell = ui::box({.fill = colorSpecFromRole(ColorRole::Fill1), .radius = Style::spaceSm * m_contentScale,
+                           .width = tileSize, .height = tileSize});
       cell->setHitTestVisible(false);
       cell->setZIndex(-2);
       activeCellPtr = static_cast<Box*>(area->addChild(std::move(cell)));
       indicatorPtr = static_cast<Box*>(area->addChild(ui::box({})));
       indicatorPtr->setHitTestVisible(false);
-      if (!isDock()) {
-        styleRunningBar(*indicatorPtr, activeCellPtr, task.active, tileSize);
-      }
+      styleRunningBar(*indicatorPtr, activeCellPtr, task.active, tileSize);
     }
     ProgressBar* progressPtr = nullptr;
     if (m_configOptions.runningBar && m_activities != nullptr) {
@@ -2274,6 +2366,10 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
       const std::string text = taskTooltip(*current, minimized, count);
       return !text.empty() ? TooltipContent{text} : TooltipContent{std::monostate{}};
     });
+    std::string place = isDock() ? dockPlace(task) : std::string();
+    while (isDock() && std::ranges::contains(m_taskTiles, place, &TaskTile::place)) {
+      place += '\''; // an app the desktop entries know under two names
+    }
     m_taskTiles.push_back({
         .taskIndex = taskRef.index,
         .area = area.get(),
@@ -2284,6 +2380,8 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
         .progress = progressPtr,
         .badge = badgePtr,
         .badgeLabel = badgeLabelPtr,
+        .icon = iconPtr,
+        .place = place,
     });
     InputArea* hoverArea = area.get();
     Box* hoverBox = attachHover(*area, tileWidthWithTitle, tileSize, [this, taskRef, hoverArea](bool entered) {
@@ -2776,16 +2874,6 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
       for (const TaskRef& ref : hidden) {
         m_more.hidden.push_back(ref.index);
       }
-      const DockLens lens = dockLens(tileSize, tileSize, m_contentScale);
-      overflow->addChild(ui::box({
-          .out = &m_more.lens, .fill = colorSpecFromRole(ColorRole::Lens), .radius = lens.radius, .width = lens.width,
-          .height = lens.height, .visible = false,
-          .configure = [&lens](Box& box) {
-            box.setPosition(lens.x, lens.y);
-            box.setHitTestVisible(false);
-            box.setZIndex(-2);
-          },
-      }));
       const float dot = std::round(kDockMoreDot * m_contentScale);
       overflow->addChild(ui::box({
           .out = &m_more.dot, .fill = colorSpecFromRole(ColorRole::Danger), .radius = dot * 0.5F, .width = dot, .height = dot,
@@ -2838,6 +2926,7 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
       });
     }
     attachHover(*overflow, tileSize, tileSize);
+    overflow->setOnMotion([this, overflowPtr](const InputArea::PointerData& data) { pointDockAt(*overflowPtr, data.localX); });
     m_taskStrip->addChild(std::move(overflow));
   }
   if (fit.menuSlot) {
@@ -2873,9 +2962,11 @@ void TaskbarWidget::updateModels(bool combineWhenFull) {
     }
   }
 
-  const auto active = m_platform.activeToplevel();
-  const auto* activeHandle = active.has_value() ? active->handle : nullptr;
-  const auto focusedCompositorWindowId = m_platform.focusedCompositorWindowId();
+  // The dock keeps its lens while a panel or the launcher has the keyboard, as the app's name does.
+  const auto front = isDock() ? m_front.update(m_platform)
+                              : FrontWindow::Front{m_platform.activeToplevel(), m_platform.focusedCompositorWindowId()};
+  const auto* activeHandle = front.toplevel.has_value() ? front.toplevel->handle : nullptr;
+  const auto& focusedCompositorWindowId = front.windowId;
 
   wl_output* const topFilter = toplevelOutputFilter();
   const auto assignmentMode = m_platform.taskbarAssignmentMode();
@@ -3826,9 +3917,14 @@ void TaskbarWidget::updateModels(bool combineWhenFull) {
     }
   }
 
-  const ModelComparison comparison =
-      compareModels(m_groupByWorkspace, m_tasks, m_workspaces, nextTasks, nextWorkspaces);
-  const bool movesActive = (m_stripFolded && !isDock()) || (m_appMenu && m_appMenu->root() && m_appMenu->root()->visible());
+  const ModelComparison comparison = isDock()
+      ? compareDockModels(m_tasks, nextTasks)
+      : compareModels(m_groupByWorkspace, m_tasks, m_workspaces, nextTasks, nextWorkspaces);
+  const bool withArrow = m_appMenu && m_appMenu->root() && m_appMenu->root()->visible();
+  const bool movesActive = !isDock() && (m_stripFolded || withArrow);
+  if (isDock() && withArrow && comparison.activesChanged && root() != nullptr) {
+    root()->markLayoutDirty(); // the menu hangs from the app in use
+  }
   if (comparison.layoutEqual && !(movesActive && comparison.activesChanged)) {
     m_tasks = std::move(nextTasks);
     m_workspaces = std::move(nextWorkspaces);
@@ -3883,7 +3979,30 @@ void TaskbarWidget::updateModels(bool combineWhenFull) {
   }
 }
 
+void TaskbarWidget::pointDockAt(const InputArea& area, float localX) {
+  if (isDock() && !m_drag.active) {
+    m_motion.pointAt(m_root->x() + m_taskStrip->x() + area.x() + localX);
+  }
+}
+
+// The icon under the pointer may have been built anew meanwhile, and nothing tells the new one that the pointer leaves:
+// the pill looks itself.
+void TaskbarWidget::releaseDockPointer(const PointerEvent& event) {
+  if (!m_motion.pointed() || root() == nullptr) {
+    return;
+  }
+  float x = 0.0F;
+  float y = 0.0F;
+  const bool over = event.type != PointerEvent::Type::Leave
+      && Node::mapFromScene(root(), static_cast<float>(event.sx), static_cast<float>(event.sy), x, y) && x >= 0.0F
+      && y >= 0.0F && x < root()->width() && y < root()->height();
+  if (!over) {
+    m_motion.pointerLeft();
+  }
+}
+
 bool TaskbarWidget::onPointerEvent(const PointerEvent& event) {
+  releaseDockPointer(event);
   if (m_appMenu && event.type == PointerEvent::Type::Button && event.pressed) {
     m_previewOpenTimer.stop();
   }
@@ -4384,6 +4503,30 @@ TaskbarFit fitTaskbarTiles(
     fit.visible.push_back(*activeIndex);
   }
   return fit;
+}
+
+TaskbarWidget::ModelComparison
+TaskbarWidget::compareDockModels(const std::vector<TaskModel>& previous, const std::vector<TaskModel>& next) {
+  const bool same = std::ranges::equal(previous, next, [](const TaskModel& a, const TaskModel& b) {
+    return dockPlace(a) == dockPlace(b) && a.pinned == b.pinned && a.icon == b.icon;
+  });
+  if (!same) {
+    return {};
+  }
+  const auto changed = [&](auto test) { return !std::ranges::equal(previous, next, test); };
+  return {
+      .layoutEqual = true,
+      .titlesChanged = changed([](const TaskModel& a, const TaskModel& b) {
+        return a.title == b.title && a.displayName == b.displayName && a.running == b.running
+            && a.instanceCount == b.instanceCount;
+      }),
+      .activesChanged = changed([](const TaskModel& a, const TaskModel& b) {
+        return a.active == b.active && a.running == b.running;
+      }),
+      .minimizeStatesChanged = changed([](const TaskModel& a, const TaskModel& b) {
+        return a.minimizeState == b.minimizeState && a.minimizedCount == b.minimizedCount;
+      }),
+  };
 }
 
 bool TaskbarWidget::setStripRoom(float room) {

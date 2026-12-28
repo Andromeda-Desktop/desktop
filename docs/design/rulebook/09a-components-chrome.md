@@ -74,11 +74,14 @@ bottom bar before this keeps its place.
 | Part | Spec |
 |---|---|
 | pill | h 32; icon 22 in a place of 32, no gap, 5 more at both ends: 10 before the first icon, between two and after the last |
-| app in use | lens 30 x 28 r 12 behind the icon |
+| app in use | lens 30 x 28 r 12 behind the icon; it travels to the next app (P1) |
 | open here | bar 8 x 2 label_1, 2 from the pill's edge, under the app in use too |
 | open on another workspace | dot 3 label_2 on the same line |
 | app progress | bar 22 x 2 on that line, in place of the mark |
 | badge | h 13, danger, 700 8, inside the place's top right corner |
+| pointer | the icon under it grows as in the dock (its magnification, at most to 32, the width of a place) and its neighbours less, on the same curve. It grows up from its lower edge and stands up to 5 out of the pill, so its mark stays free; no place and no pill size changes. On open, and back on close. Off where the dock's magnification is off (user, 2026-12-28; until then the pill had only the fill) |
+| press | the place to 0.96 (P2) |
+| what changes | an app that opens grows into its place while the others and the pill make room on move; one that goes fades where it stood; a mark changes its shape and size on snap (user, 2026-12-28) |
 | order | an app keeps its place while it is there, whatever opens, closes or changes workspace; a new one comes last |
 | workspaces before it | the track is 56 long, the room of four dots, however many there are, so a workspace that comes or goes moves no icon: the current capsule fills what the others leave (56, 44, 32, 20 with one to four); past four, four show, whole dots, the current one second while more follow on both sides |
 | right click | the app's own menus first (File, Edit and the rest, each a submenu), a separator, then the icon's rows: for every open app, of its window in front, else of the one the user had last. A pick there brings that window to the front first. An app that answers later than 300 ms gets its menus in the next opening: no row moves under the pointer |
@@ -86,5 +89,5 @@ bottom bar before this keeps its place.
 | no more room | the pill ends 8 before the pills beside the clock, whose room is kept also while they say nothing. The rest wait behind "+N" (600 12), in the last place. It takes the lens while the app in use is behind it and a red dot 6 when one of them has something unread; no icon trades places |
 | "+N" card | role menu, 8 from the bar, over a bottom bar and under a top one; places of 72 x 80, at most 5 in a row: icon 40, name 12 under it, the same marks and badges. A press on the app opens it, the right button opens its menu |
 | Trash | a 16 symbol before the Shelf; accent while a file is held over it |
-| left out | size, magnification, hiding, launcher and stacks: the panel has its own |
+| left out | size, hiding, launcher and stacks: the panel has its own |
 

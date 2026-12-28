@@ -3,7 +3,8 @@
 # which takes the dock by itself, and one at the top, which takes it when asked. Fails when:
 #   - the pill is not in the panel, or a dock stands beside it, or an app moves while others open, close or change workspace, or while
 #     a workspace is added or goes away,
-#   - an app says the wrong thing: in use, open here, open on another workspace, closed,
+#   - an app says the wrong thing: in use, open here, open on another workspace, closed, or the launcher takes the lens from the
+#     app in use,
 #   - the menu of the app in use does not open, or a right click on an app that is not in front does not offer File, Edit
 #     and the rest, or a pick there does not reach the app and bring it to the front,
 #   - many apps reach the pills beside the clock, on a wide or a small screen, instead of waiting behind "+N", or "+N" does
@@ -94,6 +95,19 @@ ptr move "$ax" "$ay" pause 200 click 272
 poll_for 5 expect_front win-a || fail "a press on an app did not bring it to the front"
 expect "dropcatch|closed,win-a|active,win-b|open,win-c|elsewhere,trash|empty" "a press on an app"
 [[ $(at win-a) == "$first" ]] || fail "win-a moved from $first to $(at win-a)"
+
+# The pointer rests on it: its icon is larger, and no place has moved for that.
+shot hover
+[[ $(at win-a) == "$first" ]] || fail "win-a moved from $first to $(at win-a) under the pointer"
+
+# The launcher takes the keyboard, so no window is in use for the compositor. The user has not left theirs.
+open_launcher
+no_front() { "$ANDROMEDA" windows --json | jq -e 'any(.[]; .active) | not' > /dev/null; }
+wait_for "a window kept the keyboard beside the launcher" no_front
+settle_shell
+apps_are "dropcatch|closed,win-a|active,win-b|open,win-c|elsewhere,trash|empty" || fail "the launcher took the lens from the app in use: $(apps)"
+"$NOCTALIA" msg panel-close > /dev/null
+poll_for 5 expect_front win-a || fail "win-a did not come back once the launcher closed"
 
 # The app in use still has its menu, though the pill draws no arrow for it.
 GDK_BACKEND=wayland python3 -I "$ROOT/tests/e2e/menu_app.py" Notes > "$OUT/menu-$EDGE.log" 2>&1 &

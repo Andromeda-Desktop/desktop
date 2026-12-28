@@ -163,6 +163,31 @@ public:
     return {comparison.layoutEqual, comparison.titlesChanged};
   }
 
+  // In the dock's pill only a place that comes, goes, moves or changes its icon builds the icons anew.
+  static void checkDockModels() {
+    const auto app = [](std::string id, bool running, bool active) {
+      return TaskbarWidget::TaskModel{
+          .handleKey = running ? 11U : 0U, .appId = id, .idLower = id, .active = active, .pinned = true,
+          .running = running,
+      };
+    };
+    const auto keeps = [](const std::vector<TaskbarWidget::TaskModel>& a, const std::vector<TaskbarWidget::TaskModel>& b) {
+      return TaskbarWidget::compareDockModels(a, b).layoutEqual;
+    };
+    const std::vector before{app("files", true, true), app("terminal", true, false), app("photos", false, false)};
+    TEST_CHECK(keeps(before, {app("files", true, false), app("terminal", true, true), app("photos", false, false)}));
+    TEST_CHECK(keeps(before, {app("files", true, false), app("terminal", false, false), app("photos", true, true)}));
+    TEST_CHECK(TaskbarWidget::compareDockModels(before, {app("files", true, false), before[1], before[2]}).activesChanged);
+    TEST_CHECK(TaskbarWidget::compareDockModels(before, {before[0], before[1], app("photos", true, false)}).activesChanged);
+    TEST_CHECK(!TaskbarWidget::compareDockModels(before, before).activesChanged);
+    TEST_CHECK(!keeps(before, {before[0], before[1]}));
+    TEST_CHECK(!keeps(before, {before[1], before[0], before[2]}));
+    TEST_CHECK(!keeps(before, {before[0], before[1], before[2], app("notes", true, true)}));
+    auto unpinned = before;
+    unpinned[1].pinned = false;
+    TEST_CHECK(!keeps(before, unpinned));
+  }
+
   static std::string bindingWindowId(std::string workspaceWindowId, std::string exactId) {
     return std::string(
         TaskbarWidget::workspaceBindingWindowId(
@@ -221,6 +246,7 @@ public:
 
 int main() {
   TaskbarWidgetTestAccess::checkScopedWindows();
+  TaskbarWidgetTestAccess::checkDockModels();
   // Title changes are patched into retained labels and tooltips, never treated as structural.
   TEST_CHECK(TaskbarWidgetTestAccess::compare(11, 11, "old", "new") == std::pair(true, true));
   TEST_CHECK(TaskbarWidgetTestAccess::compare(11, 11, "same", "same") == std::pair(true, false));

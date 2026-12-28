@@ -8,6 +8,8 @@
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_area.h"
 #include "shell/bar/widget.h"
+#include "shell/bar/widgets/dock_pill_motion.h"
+#include "shell/bar/widgets/front_window.h"
 #include "shell/clock_icon.h"
 #include "shell/drag_hold.h"
 #include "system/icon_resolver.h"
@@ -41,6 +43,7 @@ class TaskbarPreview;
 class WindowMenuWidget;
 class TaskbarWidgetTestAccess;
 struct DragPoint;
+struct PointerEvent;
 struct wl_output;
 struct wl_surface;
 struct zwlr_foreign_toplevel_handle_v1;
@@ -125,6 +128,8 @@ struct TaskbarWidgetOptions {
   // The dock as a pill of its own in an islands bar (dock_panel.h): one place per app that never moves, a mark for an app
   // open here or on another workspace, its unread count, and "+N" for the apps without room.
   bool dock = false;
+  // How large the dock draws the icon under the pointer; 1: it stays as it is. The pill holds it to its own height.
+  float dockMagnification = 1.0F;
 };
 
 struct TaskbarWidgetContext {
@@ -155,6 +160,8 @@ public:
   [[nodiscard]] bool noGapAroundMe() const noexcept override { return isDock(); }
   // For the dock-apps message: a line for each place, "app|state|unread|x,y".
   [[nodiscard]] std::string describeDock() const;
+  // How far an icon under the pointer may stand out of the dock's pill, away from its mark.
+  [[nodiscard]] static float dockIconOverhang() noexcept;
   // What a dock's pill adds to its places, both ends together.
   [[nodiscard]] float endRoom() const noexcept;
   // A drag from any app over the bar `surface`, in its coordinates; null when it left. Resting on an app opens it, so the
@@ -253,6 +260,9 @@ private:
     // A dock's unread count.
     Box* badge = nullptr;
     Label* badgeLabel = nullptr;
+    Node* icon = nullptr;
+    // Names a dock's place across rebuilds of the strip.
+    std::string place = {};
   };
 
   // Gesture state for drag-to-reorder of pinned tiles in the flat strip. Holds no obligation to
@@ -321,8 +331,19 @@ private:
   // Running-bar mode (board desktop-layouts.html section 1): 6 x 4 label_3 bar, focused 16 x 4 accent on a fill_1 cell.
   // The progress under each icon, from what runs now.
   void syncProgress();
-  // A dock's tiles after the model changed: nothing in them moves.
+  // A dock's marks, counts and lens after the model changed.
   void syncDockTiles(Renderer& renderer);
+  // Tells m_motion where a dock's places are after a layout.
+  void placeDockTiles();
+  [[nodiscard]] static std::string dockPlace(const TaskModel& task);
+  // Whether the same places stand in the same order: what else a dock's apps do shows on their tiles as they are.
+  [[nodiscard]] static ModelComparison
+  compareDockModels(const std::vector<TaskModel>& previous, const std::vector<TaskModel>& next);
+  // The pointer is over `area`, a place of the dock; and it may have left the pill.
+  void pointDockAt(const InputArea& area, float localX);
+  void releaseDockPointer(const PointerEvent& event);
+  void moveDockTile(const InputArea* area);
+  void pressDockTile(const InputArea* area, bool down);
   void markWorkspacesShown(std::vector<TaskModel>& tasks, const std::vector<WorkspaceModel>& workspaces) const;
   void keepDockOrder(std::vector<TaskModel>& tasks) const;
   void openHiddenApps(InputArea& area);
@@ -468,11 +489,12 @@ private:
   // A dock's "+N": the apps without room, and its marks for the app in use and for unread ones.
   struct MoreTile {
     InputArea* area = nullptr;
-    Box* lens = nullptr;
     Box* dot = nullptr;
     std::vector<std::size_t> hidden;
   };
   MoreTile m_more;
+  DockPillMotion m_motion;
+  FrontWindow m_front;
   std::string m_dockSays; // the marks as drawn
   std::unique_ptr<DockMorePopup> m_morePopup;
   // The bar's surface while a menu opens from the card of hidden apps, which has the pointer then.

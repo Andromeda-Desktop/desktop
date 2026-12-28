@@ -35,7 +35,6 @@
 #include <cstdint>
 #include <linux/input-event-codes.h>
 #include <memory>
-#include <numbers>
 #include <utility>
 #include <vector>
 
@@ -63,8 +62,6 @@ namespace {
   constexpr float kHoverZoomReferenceFrameMs = 1000.0F / 60.0F;
   // Pointer hit padding (in item pitches) — keep generous so edge icons still magnify.
   constexpr float kHoverZoomInfluence = 2.25F;
-  // Scale falloff radius — tighter than hit padding so neighbors stay closer to rest size.
-  constexpr float kHoverZoomFalloffInfluence = 1.5F;
   constexpr std::int32_t kHoverZoomZScale = 100;
   // Pinned caps of a scrolling dock draw and take input above every app, zoomed or not.
   constexpr std::int32_t kPinnedCapZ = 1 << 20;
@@ -282,24 +279,6 @@ namespace {
         scaledIconTooltipAnchor(area, cfg.position, iconBaseX, iconBaseY, iconSize, scale)
     );
     TooltipManager::instance().syncAnchor(area);
-  }
-
-  [[nodiscard]] float computeHoverMultiplier(
-      float pointerMain, float itemCenterMain, float itemPitch, float maxMultiplier, float falloffInfluence
-  ) {
-    if (maxMultiplier <= 1.0F) {
-      return 1.0F;
-    }
-    const float distance = std::abs(pointerMain - itemCenterMain);
-    const float influence = itemPitch * falloffInfluence;
-    if (distance >= influence) {
-      return 1.0F;
-    }
-    const float t = distance / influence;
-    const float cosine = std::cos(t * std::numbers::pi_v<float> * 0.5F);
-    // Squared cosine keeps the center pop but drops neighbors toward rest scale faster.
-    const float falloff = cosine * cosine;
-    return 1.0F + (maxMultiplier - 1.0F) * falloff;
   }
 
   void setDockTooltipText(InputArea& area, std::string text) {
@@ -1471,11 +1450,9 @@ namespace shell::dock {
     std::vector<float> slotScales;
     slotScales.reserve(slots.size());
     for (HoverSlot& slot : slots) {
-      const float fullMultiplier = zoomActive ? computeHoverMultiplier(
-                                                   instance.hoverPointerMain, slot.restCenterMain, itemPitch,
-                                                   cfg.magnificationScale, kHoverZoomFalloffInfluence
-                                               )
-                                             : 1.0F;
+      const float fullMultiplier = zoomActive
+          ? hoverZoomScale(instance.hoverPointerMain, slot.restCenterMain, itemPitch, cfg.magnificationScale)
+          : 1.0F;
       const float hoverMultiplier = 1.0F + (fullMultiplier - 1.0F) * amount;
       slot.targetScale = hoverMultiplier;
       slotScales.push_back(slot.targetScale);

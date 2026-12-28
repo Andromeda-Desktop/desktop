@@ -1395,7 +1395,7 @@ white 18 %. Inside the lens, text goes to label_1 and weight 600; the symbol tak
 <td>1.00</td>
 <td>140 ms</td>
 <td>0</td>
-<td>motion a window open or close causes: left island width and title</td>
+<td>motion a window open or close causes: the app's name and window title where the bar is one strip</td>
 </tr>
 </tbody>
 </table>
@@ -1530,6 +1530,12 @@ focused control as the source; global shortcuts use the island that owns the sur
 <td>Center island rest change</td>
 <td>music starts or stops, a call or recording, a privacy dot</td>
 <td>the width on morph when it grows, collapse when it shrinks; an element in both states (the time) moves on that spring from its old place to its new one; an element that leaves fades out in the first quarter of the travel and shrinks to 0.92 in place; one that arrives fades in from 50 % of the travel, from 0.92 (§7.4 Cross the faces), and moves with its nearest neighbour in both states (the next element, else the previous one), so the gaps are final throughout</td>
+</tr>
+<tr>
+<td>P7b</td>
+<td>App island change</td>
+<td>another app comes to the front, the last one closes</td>
+<td>the width on morph when it grows, collapse when it shrinks; the app's icon and name are one face, and the two faces overlap so the island is never empty: the last one fades out over the first half of the travel, the next one in from 15 % of it, both to and from 0.92 in place; a name the island has no room for yet ends softly before the arrow, which keeps its distance to the island's end. Without an app the island closes on close and is out of sight halfway: no empty circle is left to blink. It opens on open. A panel, the launcher or a menu that takes the keyboard is no change: the island and the dock in the panel (§9.4) keep the app the user was in (user, 2026-12-28: "its appearing and closing expand contract all feels cheap")</td>
 </tr>
 <tr>
 <td>P8</td>
@@ -2170,6 +2176,10 @@ itself grows, as elsewhere, and the live pills step back.</p>
 <td>tooltip</td>
 <td>app name, 8 above the dock (§9.11)</td>
 </tr>
+<tr>
+<td>held drag</td>
+<td>whatever is dragged can rest on an app, here and in the taskbar: after 500 ms its window comes up and the drag goes on, so the drop lands inside it. More than one window: their pictures open as on a hover, and resting 500 ms on one brings it up. An app that is not open starts after 1 s, for files only. A drop on the icon still opens the files with the app</td>
+</tr>
 </tbody>
 </table>
 <p><strong>In the panel</strong> (user, 2026-12-24). An islands bar along the bottom or the top can hold the dock as one of its pills, after
@@ -2190,7 +2200,7 @@ bottom bar before this keeps its place.</p>
 </tr>
 <tr>
 <td>app in use</td>
-<td>lens 30 x 28 r 12 behind the icon</td>
+<td>lens 30 x 28 r 12 behind the icon; it travels to the next app (P1)</td>
 </tr>
 <tr>
 <td>open here</td>
@@ -2207,6 +2217,18 @@ bottom bar before this keeps its place.</p>
 <tr>
 <td>badge</td>
 <td>h 13, danger, 700 8, inside the place's top right corner</td>
+</tr>
+<tr>
+<td>pointer</td>
+<td>the icon under it grows as in the dock (its magnification, at most to 32, the width of a place) and its neighbours less, on the same curve. It grows up from its lower edge and stands up to 5 out of the pill, so its mark stays free; no place and no pill size changes. On open, and back on close. Off where the dock's magnification is off (user, 2026-12-28; until then the pill had only the fill)</td>
+</tr>
+<tr>
+<td>press</td>
+<td>the place to 0.96 (P2)</td>
+</tr>
+<tr>
+<td>what changes</td>
+<td>an app that opens grows into its place while the others and the pill make room on move; one that goes fades where it stood; a mark changes its shape and size on snap (user, 2026-12-28)</td>
 </tr>
 <tr>
 <td>order</td>
@@ -2238,7 +2260,7 @@ bottom bar before this keeps its place.</p>
 </tr>
 <tr>
 <td>left out</td>
-<td>size, magnification, hiding, launcher and stacks: the panel has its own</td>
+<td>size, hiding, launcher and stacks: the panel has its own</td>
 </tr>
 </tbody>
 </table>
@@ -4175,11 +4197,20 @@ that asks for more input ("Rename..."). Numbers as digits; percent without a spa
 <li>Link desktop Mirror v2 (2026-11-28): no "Keep the phone awake" switch, no "Open in its own window" row and no Rotate key. Link1 has no phone stay-awake or rotate input (its KeepAwake keeps this desktop awake), and the window has no second mirror window. The status line shows the stat and the keys hint ("Click the screen to type"), not the codec and latency, which Link1 does not report.</li>
 <li>Link desktop Pair v2 (2026-11-28): no "Pair over Bluetooth" button (see Pair 2026-11-21), no "Get Link for Android" button on Pair or the unpaired Home (no download page yet), no steps footnote (Link1 pairing has no digit-check step: the typed or scanned code finishes it). The card holds a Cancel pill when the window can go back (a paired phone, or Home). Type snaps: the title and code digits use title_1 (mockup 24 for digits), the text paragraph 13/20 (mockup 14/21), card padding and gap p24 (mockup 28).</li>
 <li>Link desktop window v2 Home (2026-11-28): no "Link" send tile; the Clipboard tile sends a copied link as a link, which opens on the phone. No Speaker or Touchpad live rows: Link1 reports no running speaker stream or touchpad session to the window (link-session owns both). The via line has no latency: Link1 reports none.</li>
+<li>Desktop widget cards (2026-12-24, approved widgets mockup): the large temperature is 48/48 light with -2 px tracking and the medium music title is 17/20 medium, neither in the type tokens. Card ink is white at 1, 0.88, 0.86 and 0.82, the current hour and the weather dot are amber #ffb84d, and skies, record and cover are painted colours of the mockup, not tokens. The curve, rules, controls and day icons use the mockup's shapes. Text grows with the text size setting only up to L: the grid box does not grow with it.</li>
+<li>Desktop weather and music cards (2026-12-25, contrast): painted grounds hold white text at 4.5:1 over glass on any wallpaper. A clear or partly sunny day is one blue, only lightness lowered, so its horizon is deeper than in the mockup and has no warm band; the sun is a soft disc in a halo that ends 1.6 disc radii out. Overcast and fog days are cool grey. A light cover or album ground is darker under the lines, and the large music card's next row uses 0.82 ink (mockup 0.78 and 0.72). Clouds and the sun move or narrow so they lie under no line. Rain, snow, storm, fog and overcast skies are not in the mockup and follow its style. The curve has a point every two hours to its end (the mockup's last step is three). A large music card whose player gives no next track has no next row: its cover and record grow and the text stands above the bottom padding.</li>
+<li>Desktop day and battery cards (2026-12-25, approved widgets mockup): the leading line of the medium day card is 20/24 medium with -0.3 px tracking, not in the type tokens. Where the wallpaper under a card is too bright for text on the module glass (these two cards, and the notices of Weather and Music), a black layer lies over the glass, only as dark as the card's weakest ink needs for 4.5:1 on the brightest tenth under it (0.48 while the picture is unknown); past days of the month rise from 0.62 ink where 0.62 does not hold there. The device, calendar and no-battery symbols of these cards, and the symbols of the Weather and Music notices, are outlines (andromeda-outline-* in symbols.toml, as the mockup draws them), not our solid drawings of those objects (rulebook 10). A calendar's colour is raised to OKLCH lightness 0.78 so it shows on glass. The timeline spans 08 to 20 when the day's events fit, else 8 to 24, 6 to 22, 4 to 20 or the whole day. A month of six weeks lists two events instead of three. A large battery card starts its device bars after the longest device name (mockup: a fixed place).</li>
+<li>Desktop Focus card (2026-12-25, approved widgets mockup): the time is 32/36 light with -1 px tracking, and 24/28 as "1:05:00" from an hour on; neither is in the type tokens. A circle of 80 radius that follows the corner setting as a pill does. The amber glow is the mockup's, not a token, and the black layer counts it, so a running card is darker over a bright picture than an idle one. A paused card is not in the mockup: ticks and glow stay, the symbol is play and "Reset" stands where "Focus" stood.</li>
+<li>Desktop quick button (2026-12-25, approved widgets mockup): it draws on and off only. A button that cannot act now (no adapter, airplane mode) keeps the off glass with its symbol at the disabled ink.</li>
+<li>Desktop Photo card (2026-12-25, approved widgets mockup): empty state centres the dashed frame contents on M and L; missing/unreadable/huge files and empty folders use the standard notice card on Module glass ("This photo is gone" / "No photos here" with "Choose Another"). Shapes draw their picture, mask and <code>kind:'art'</code> bevel/rim in the worker with no compositor GlassCard behind a picture; Pill uses the mockup shape picker's 5:8 aspect on square cards and full width on M, Circle centres inside M, Arch fits M height, and there is no tall 1x2 size.</li>
 <li>2026-12-09 floating app sidebar (Terminal opt-in, PR #19): the rulebook has no floating sidebar. It overlays the content as an opaque solid_regular card (component.window.card_radius, stroke hairline) below the caption, shows after the pointer rests floating_sidebar_show_ms inside the left floating_sidebar_edge, hides floating_sidebar_hide_ms after it leaves, and fades in with a floating_sidebar_slide slide (tokens in component.window). The sidebar toggle flips what is shown; showing by toggle pins it, and the pin is saved (user 2026-12-09).</li>
 <li>Notes time panel (2026-12-24): the quick-day segments keep 4, not 12 (§9.6 text inset), beside their names. The approved mockup is 248 wide, where "Tomorrow" has about 5 at each side; the panel grows only when a name would have less than 4.</li>
 <li>2026-12-25 read aloud island card (accessibility-2.html screen 6, 400 wide): the card keeps the island's one activity width (360), so it does not change width against every other activity.</li>
 <li>2026-12-25 live captions source (screen 9): the header button switches between Computer and Microphone instead of opening a menu. A menu grabs the keyboard, which the panel never does.</li>
 <li>2026-12-25 Settings speech rows (screens 5 and 11): the Read Aloud row shows the voice's name only after a speech page asked for the list, so opening Accessibility starts no speech service. The Languages footnote says nothing about which computers a language needs: the service's list carries no such fact.</li>
+<li>2026-12-26 desktop widget gallery fold button and pill: the mockup has no fold control; the gallery head carries a 32 x 32 round icon button (<code>chevron-down</code>, <code>component.desktop_edit.button_height</code>, <code>size.symbol</code>, <code>fill_1</code> / <code>fill_2</code> hover) at its trailing end, and folding turns the gallery into a 48 px tall <code>Notice</code> glass pill at bottom middle (<code>component.desktop_edit.panel_height</code>, min width <code>component.desktop_edit.button</code>, <code>space.p16</code> padding, <code>chevron-up</code>, <code>space.p8</code> gap, "Widgets" in <code>type.body</code> SemiBold, <code>fill_1</code> hover).</li>
+<li>2026-12-28 desktop widget settings panel: the approved widgets mockup has no panel for a widget's settings. It is a popover (§9 popover: r 20, p 12, menu glass) of <code>component.desktop_edit.style_width</code> beside the widget, on the side with room and never over it unless the screen is too small, with rows of <code>component.desktop_edit.style_row</code> that are those of the widget inspector. It opens from a gear after the S, M and L of the size popover and takes that popover's place.</li>
+<li>2026-12-28 desktop Notes card: no mockup; it follows the "Your day" card (title 16 from the top, body lines, <code>white</code> inks). Checks are 16 white rings, filled when ticked, with a 24 target on M and L; the S card is one button, so nothing on it is ticked. Amber marks only a line whose day or time has come.</li>
 </ul>
 </section>
 </main>

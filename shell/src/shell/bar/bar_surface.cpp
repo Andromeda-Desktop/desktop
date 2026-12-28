@@ -58,6 +58,11 @@ using namespace bar_detail;
 
 namespace {
 
+  // An icon of the dock's pill stands out of its island while the pointer is on it: what clips the widgets leaves it room.
+  float dockIconRoom(const BarConfig& config, bool isVertical) {
+    return config.islands && !isVertical ? TaskbarWidget::dockIconOverhang() : 0.0F;
+  }
+
   constexpr float kAutoHideSlideExtraPx = 4.0F;
 
   // Sizes a run's hover overlays after the capsule geometry is final. Single runs (and plain
@@ -1020,6 +1025,7 @@ namespace {
 
     auto configureSlot = [&](Node* slot, float mainOffset, float mainSize) {
       slot->setClipChildren(true);
+      slot->setClipOutset(0.0F, 0.0F, 0.0F, dockIconRoom(instance.barConfig, isVertical));
       if (isVertical) {
         slot->setPosition(0.0F, mainOffset);
         slot->setSize(slotCross, mainSize);
@@ -1533,6 +1539,7 @@ void Bar::buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t h
   if (instance.contentClip != nullptr) {
     instance.contentClip->setPosition(barAreaX, barAreaY);
     instance.contentClip->setSize(barAreaW, barAreaH);
+    instance.contentClip->setClipOutset(0.0F, 0.0F, 0.0F, dockIconRoom(instance.barConfig, isVertical));
   }
 
   applyBarShadowStyle(instance, shadowConfig, w, h);
