@@ -14,7 +14,7 @@ DESK=$RUNTIME/home/Desktop
 mkdir -p "$DESK/Projects" "$DESK/Kathmandu trip"
 printf '%%PDF-1.4\n' > "$DESK/Quarterly report final version 2026.pdf"
 cp "$ROOT/andromeda-ui/assets/andromeda-wallpaper.png" "$DESK/Wallpaper photo.png"
-printf 'notes\n' > "$DESK/notes.txt"
+printf 'notes\n' > "$DESK/Notes.txt"
 cat >> "$RUNTIME/home/.config/andromeda/shell/config.toml" <<'CONFIG'
 
 [desktop_icons]
@@ -62,14 +62,14 @@ with_noctalia '
   "'"$POINTER"'" 1280 720 move "$x" "$y" click 272 tap '"$K_DELETE"' > /dev/null
   WAIT_S=2 wait_for "Delete left Projects on the desktop" test ! -e "'"$DESK"'/Projects"
   ls "'"$RUNTIME"'/home/.local/share/Trash/files" | grep -q "^Projects$" || fail "Projects is not in Trash"
-  grim "$OUT/after-trash.png"
+  stable_grim "$OUT/after-trash.png" # the icons below have moved up
   # F2 renames in place: the name without its extension starts selected, so typing "x" gives x.txt. With Projects gone,
-  # notes.txt moved up into the second cell.
+  # Notes.txt moved up into the second cell.
   "'"$POINTER"'" 1280 720 move "$x" "$y" click 272 tap 60 > /dev/null
   "$NOCTALIA" msg status > /dev/null; "$ANDROMEDA" settle > /dev/null
   grim "$OUT/rename.png"
   "'"$POINTER"'" 1280 720 tap 45 tap 28 > /dev/null
-  WAIT_S=2 wait_for "F2 + x + Enter did not rename notes.txt to x.txt" test -e "'"$DESK"'/x.txt"
+  WAIT_S=2 wait_for "F2 + x + Enter did not rename Notes.txt to x.txt" test -e "'"$DESK"'/x.txt"
   echo "PASS: desktop icons select, band-select, move to Trash and rename"
 '
 ls "$OUT"/*.png
