@@ -213,7 +213,7 @@ build = "compositor"
 name = "drag and drop: window drop targets"
 keywords = ["drop target", "drag", "drop", "dnd"]
 module = "compositor"
-entry = ["compositor/src/layout/drop_target.cpp", "compositor/src/input/cursor_data_drag.cpp"]
+entry = ["compositor/src/workspace/drop_target.cpp", "compositor/src/input/cursor_data_drag.cpp"]
 test = "tests/e2e/desktop_dnd.sh"
 build = "compositor"
 

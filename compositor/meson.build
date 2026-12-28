@@ -1108,7 +1108,7 @@ core_sources = files(
   'src/config/overrides.cpp',
   'src/config/config_watcher.cpp',
   'src/config/schema.cpp',
-  'src/layout/drop_target.cpp',
+  'src/workspace/drop_target.cpp',
   'src/server/color_manager.cpp',
   'src/server/color_description.cpp',
   'src/server/backend_manager.cpp',

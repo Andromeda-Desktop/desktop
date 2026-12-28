@@ -17,7 +17,6 @@ extern "C" {
 #include "input/gestures.h"
 #include "input/seat.h"
 #include "layer/layer_surface.h"
-#include "layout/drop_target.h"
 #include "layout/layout.h"
 #include "layout/master.h"
 #include "layout/scrolling.h"
@@ -46,6 +45,7 @@ extern "C" {
 #include <xkbcommon/xkbcommon.h>
 #include "wlr.h"
 // clang-format on
+#include "workspace/drop_target.h"
 #include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
 #include "xwayland/xwayland.h"

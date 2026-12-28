@@ -4,11 +4,11 @@
 #include "input/finger_scroll.h"
 #include "input/large_pointer.h"
 #include "input/pointer_shake.h"
-#include "layout/drop_target.h"
 #include "scene/ssd_frame_geometry.h"
 #include "util/listener.h"
 #include "util/tracked.h"
 #include "view/snap.h"
+#include "workspace/drop_target.h"
 
 #include <array>
 #include <chrono>

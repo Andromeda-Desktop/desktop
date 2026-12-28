@@ -2,7 +2,6 @@
 
 #include "core/animation.h"
 #include "design_tokens.h"
-#include "layout/drop_target.h"
 #include "overview/app_icons.h"
 #include "overview/card_pointer.h"
 #include "overview/chrome.h"
@@ -14,6 +13,7 @@
 #include "util/listener.h"
 #include "util/tracked.h"
 #include "view/chrome_attachment.h"
+#include "workspace/drop_target.h"
 
 #include <array>
 #include <chrono>
