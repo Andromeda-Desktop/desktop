@@ -23,6 +23,10 @@ namespace andromeda {
     }
   } // namespace
 
+  // How long after its last step glass that its client moves still counts as moving: a few frames.
+  constexpr std::chrono::milliseconds kPlaceRest{50};
+  constexpr int kArrivalRecheckMs = 16;
+
   bool opens(const RoleGlass& glass) {
     return glass::choosesAtOpen(glass.becomes) || (glass::choosesAtOpen(glass.from) && glass.progress < 1.0F)
         || (glass::choosesAtOpen(glass.to) && glass.progress > 0.0F);
@@ -120,6 +124,15 @@ namespace andromeda {
     for (const Piece& piece : pieces) {
       const Member* known = member(piece.identity);
       Member next = known != nullptr ? *known : Member{};
+      if (!piece.shown) {
+        next.added.clear();
+        next.vote.clear();
+        next.small = false;
+        next.arrives = false;
+      } else if (known != nullptr && glass::followsBackdrop(piece.glass.becomes)) {
+        next.arrives = next.arrives || !known->piece.shown;
+        m_placed = m_placed || !known->piece.shown || known->piece.place != piece.place;
+      }
       next.piece = piece;
       next.key = keyOf(piece);
       Group* owner = group(next.key);
@@ -136,8 +149,14 @@ namespace andromeda {
     m_members = std::move(members);
     std::erase_if(m_groups, [this](const Group& group) {
       const bool gone = std::ranges::find(m_members, group.key, &Member::key) == m_members.end();
-      if (gone || !group.follows) {
+      const bool shown = std::ranges::any_of(m_members, [&group](const Member& m) {
+        return m.key == group.key && m.piece.shown;
+      });
+      if (gone || !group.follows || !shown) {
         group.ink->patches.erase(this);
+      }
+      if (!gone && !shown && group.ink->patches.empty()) {
+        group.ink->hold.leave();
       }
       return gone;
     });
@@ -153,6 +172,10 @@ namespace andromeda {
   }
 
   void RoleInks::measure(bool moving, adapt::Clock::time_point now, int& dueMs) {
+    if (std::exchange(m_placed, false)) {
+      m_placedAt = now;
+    }
+    moving = moving || (m_placedAt && now - *m_placedAt < kPlaceRest);
     for (Member& piece : m_members) {
       const bool follows = glass::followsBackdrop(piece.piece.glass.becomes);
       if (piece.added.empty()) {
@@ -164,6 +187,9 @@ namespace andromeda {
           std::swap(piece.vote, piece.added);
         }
         piece.small = follows && !piece.piece.grown;
+      }
+      if (!moving && piece.small && !piece.piece.grown) {
+        piece.seat = piece.piece.place;
       }
       piece.added.clear();
     }
@@ -184,7 +210,12 @@ namespace andromeda {
       for (const auto& [surface, patches] : ink.patches) {
         std::ranges::copy(patches, std::back_inserter(all));
       }
-      const bool first = !ink.hold.decided();
+      const bool first = ink.hold.guesses();
+      if (moving && first && ink.hold.decided()) {
+        // On its way back in it is over the edge of the screen, not over what it will rest on.
+        dueMs = dueMs == 0 ? kArrivalRecheckMs : std::min(dueMs, kArrivalRecheckMs);
+        continue;
+      }
       if (!ink.hold.measure(adapt::brightOver(all), moving, now, dueMs)) {
         continue;
       }
@@ -197,11 +228,47 @@ namespace andromeda {
     }
   }
 
+  std::optional<std::array<float, 4>> RoleInks::takeArrival() {
+    std::optional<std::array<float, 4>> box;
+    for (Member& piece : m_members) {
+      const Group* owner = group(piece.key);
+      if (!std::exchange(piece.arrives, false) || !piece.seat || owner == nullptr || !owner->ink->hold.guesses()) {
+        continue;
+      }
+      const auto& [x, y, w, h] = *piece.seat;
+      if (!box) {
+        box = piece.seat;
+        continue;
+      }
+      const float right = std::max((*box)[0] + (*box)[2], x + w);
+      const float bottom = std::max((*box)[1] + (*box)[3], y + h);
+      const float left = std::min((*box)[0], x);
+      const float top = std::min((*box)[1], y);
+      box = {left, top, right - left, bottom - top};
+    }
+    return box;
+  }
+
+  void RoleInks::arrive(float bright) {
+    for (Group& group : m_groups) {
+      SharedInk& ink = *group.ink;
+      const bool shown = std::ranges::any_of(m_members, [&group](const Member& m) {
+        return m.key == group.key && m.piece.shown;
+      });
+      if (!group.follows || !shown || !ink.hold.guesses()) {
+        continue;
+      }
+      ink.hold.see(bright);
+      ink.shown.snap(position(ink.hold.ink()));
+      group.ticked = ink.shown.current();
+    }
+  }
+
   void RoleInks::remember(const std::string& workspace) {
     auto& inks = m_remembered[workspace];
     inks.clear();
     for (const Group& group : m_groups) {
-      if (group.follows && group.ink->hold.decided()) {
+      if (group.follows && !group.ink->hold.guesses()) {
         inks.emplace_back(group.key, group.ink->hold.ink());
       }
     }
@@ -224,7 +291,7 @@ namespace andromeda {
         continue;
       }
       SharedInk& shared = *known->ink;
-      if (!shared.hold.decided()) {
+      if (shared.hold.guesses()) {
         shared.shown.snap(position(ink));
         known->ticked = shared.shown.current();
       } else if (shared.hold.ink() != ink) {
@@ -248,6 +315,8 @@ namespace andromeda {
     m_members.clear();
     m_open = {};
     m_light.reset();
+    m_placed = false;
+    m_placedAt.reset();
   }
 
   float RoleInks::shownOf(glass::Role role, const Group* group) const {
@@ -276,7 +345,7 @@ namespace andromeda {
       const glass::Role role = piece.piece.glass.becomes;
       const Group* owner = group(piece.key);
       const bool follows = glass::followsBackdrop(role);
-      const bool decided = !follows || (owner != nullptr && owner->ink->hold.decided());
+      const bool decided = !follows || (owner != nullptr && !owner->ink->hold.guesses());
       glass::Ink ink = glass::Ink::White;
       if (follows) {
         ink = owner != nullptr ? owner->ink->hold.ink() : ink;
