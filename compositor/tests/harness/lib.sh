@@ -193,12 +193,15 @@ mirror_open() {
   printf '\n[output.%s]\nmirror = "%s"\n' "$1" "$2" >> "$ANDROMEDA_CONFIG"
   "$ANDROMEDA" msg config-reload > /dev/null
 }
-# mirror_shot FILE: saves what the screen shows now.
+# mirror_shot FILE: saves what the screen shows now. The client asks for its next frame only once it has the last one, so
+# the first sync gets that request to the compositor, the second settle draws for it and the second sync takes it in.
 mirror_shot() {
-  "$ANDROMEDA" settle > /dev/null
-  MIRROR_SYNCS=$((MIRROR_SYNCS + 1))
-  echo "sync $MIRROR_SYNCS" >&"$MIRROR_CONTROL"
-  await_lines "$MIRROR_LOG" "synced $MIRROR_SYNCS " 1
+  for _ in 1 2; do
+    "$ANDROMEDA" settle > /dev/null
+    MIRROR_SYNCS=$((MIRROR_SYNCS + 1))
+    echo "sync $MIRROR_SYNCS" >&"$MIRROR_CONTROL"
+    await_lines "$MIRROR_LOG" "synced $MIRROR_SYNCS " 1
+  done
   cp "$MIRROR_FRAME" "$1"
 }
 
