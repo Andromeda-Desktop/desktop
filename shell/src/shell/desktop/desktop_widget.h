@@ -79,6 +79,9 @@ public:
     m_limitWidth = width;
     m_limitHeight = height;
   }
+  // Its box on the desktop's grid. A widget is scaled down into it and never up; one that has something to show for
+  // a larger size takes it as its box.
+  virtual void setGridBox(float width, float height) { setFitLimit(width, height); }
   // Font family for the widget's text (empty = inherit the shell font). Stored here and applied to
   // labels during layout() so it survives widget rebuilds, not just live setting changes.
   void setFontFamily(const std::string& family) { m_fontFamily = family; }
