@@ -45,9 +45,11 @@ namespace {
 
 } // namespace
 
-LivePlacesWidget::LivePlacesWidget(Look look, LiveFaces::Services services, ConfigService& config, wl_output* output)
-    : m_look(look), m_activities(services.activities), m_weather(services.weather), m_calendar(services.calendar),
-      m_config(config), m_output(output),
+LivePlacesWidget::LivePlacesWidget(
+    Look look, LiveFaces::Services services, ConfigService& config, wl_output* output, Options options
+)
+    : m_look(look), m_options(options), m_activities(services.activities), m_weather(services.weather),
+      m_calendar(services.calendar), m_config(config), m_output(output),
       // The taskbar's weather has a place of its own.
       m_faces(services, config, {.weather = look == Look::Capsules}, LiveFaces::Hooks{
                                                                          .changed = [this] { requestUpdate(); },
@@ -101,10 +103,23 @@ bool LivePlacesWidget::setPlaces(int places, bool dot) {
     m_nodes.push_back(m_row->addChild(m_views.back()->takeRoot()));
   }
   m_ended.resize(count);
-  m_row->setVisible(count > 0);
-  m_row->setParticipatesInLayout(count > 0);
   sync();
+  showRow();
   return true;
+}
+
+std::size_t LivePlacesWidget::firstPlace() const {
+  if (m_options.atRest) {
+    return 0;
+  }
+  const auto shown = std::ranges::find_if(m_views, [](const auto& view) { return view->face().has_value(); });
+  return static_cast<std::size_t>(shown - m_views.begin());
+}
+
+void LivePlacesWidget::showRow() {
+  const bool shows = firstPlace() < m_views.size();
+  m_row->setVisible(shows);
+  m_row->setParticipatesInLayout(shows);
 }
 
 float LivePlacesWidget::placeWidth() const noexcept {
@@ -126,7 +141,7 @@ void LivePlacesWidget::doLayout(Renderer& renderer, float containerWidth, float 
     const int places = std::max(0, menuBarPlaces(containerWidth / std::max(0.1F, m_contentScale), m_besideStats));
     setPlaces(std::max(1, places), places == 0);
   }
-  const auto count = static_cast<float>(m_views.size());
+  const auto count = static_cast<float>(m_views.size() - firstPlace());
   const float width = count > 0.0F ? count * (placeWidth() + gap()) - gap() : 0.0F;
   const float height = m_look == Look::Capsules ? Tokens::sizeControlS : Tokens::sizeControlL;
   m_row->setSize(std::round(width * m_contentScale), count > 0.0F ? height * m_contentScale : 0.0F);
@@ -135,9 +150,11 @@ void LivePlacesWidget::doLayout(Renderer& renderer, float containerWidth, float 
 
 void LivePlacesWidget::layoutViews(Renderer& renderer) {
   const float step = (placeWidth() + gap()) * m_contentScale;
-  for (std::size_t i = 0; i < m_views.size(); ++i) {
+  const std::size_t first = firstPlace();
+  for (std::size_t i = first; i < m_views.size(); ++i) {
     m_views[i]->layout(
-        renderer, std::round(static_cast<float>(i) * step), std::round(placeWidth() * m_contentScale), m_row->height()
+        renderer, std::round(static_cast<float>(i - first) * step), std::round(placeWidth() * m_contentScale),
+        m_row->height()
     );
   }
 }
@@ -147,6 +164,7 @@ void LivePlacesWidget::doUpdate(Renderer& renderer) {
     return;
   }
   sync();
+  showRow(); // the bar lays its widgets out after each update, so the row takes its new width there
   layoutViews(renderer);
 }
 
@@ -170,7 +188,8 @@ void LivePlacesWidget::sync() {
     if (i < m_rest.size()) {
       resting[i] = m_rest[i].face;
     }
-    rests[i] = resting[i].has_value();
+    // With nothing said at rest every place counts as taken alike, so what runs starts beside the symbols.
+    rests[i] = resting[i].has_value() || !m_options.atRest;
     if (m_views[i]->hovered()) {
       held = i;
     }
@@ -285,7 +304,7 @@ LivePlaceFace LivePlacesWidget::liveFace(const LiveActivity& item) const {
 
 std::vector<LiveFaces::Shown> LivePlacesWidget::restFaces() {
   std::vector<LiveFaces::Shown> out;
-  if (m_views.empty()) {
+  if (m_views.empty() || !m_options.atRest) {
     return out;
   }
   auto left = m_faces.left();

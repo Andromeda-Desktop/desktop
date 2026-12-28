@@ -295,6 +295,24 @@ namespace viewer {
     return m_pageCount == 0 ? 0 : rowPages(first).first;
   }
 
+  DocumentModel::PagePoint DocumentModel::nearestPage(PagePoint from) const {
+    if (from.page >= m_pageCount) {
+      return from;
+    }
+    const RectF start = pageBox(from.page);
+    const float x = start.x0 + from.x * zoom();
+    const float y = start.y0 + from.y * zoom();
+    std::size_t row = rowOf(pageAt(y));
+    // The gap between two rows is shared.
+    if (row + 1 < rowCount() && y > rowTop(row + 1) - kPageGap / 2.0F) {
+      ++row;
+    }
+    const auto [first, last] = rowPages(row);
+    const std::size_t page = first != last && x > (pageBox(first).x1 + pageBox(last).x0) / 2.0F ? last : first;
+    const RectF box = pageBox(page);
+    return {.page = page, .x = (x - box.x0) / zoom(), .y = (y - box.y0) / zoom()};
+  }
+
   std::pair<std::size_t, std::size_t> DocumentModel::visiblePages(float top, float bottom) const {
     return {pageAt(top), m_pageCount == 0 ? 0 : rowPages(rowOf(pageAt(bottom))).second};
   }

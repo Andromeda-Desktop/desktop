@@ -146,15 +146,27 @@ namespace viewer {
   // ---- marks on words ----
 
   void ViewerWindow::markSelection(std::uint32_t kind) {
-    if (m_selection && !m_selection->rects.empty()) {
-      std::vector<RectF> rects;
-      for (const RectF& r : m_selection->rects) {
-        rects.push_back(toFile(m_selection->page, r));
+    if (!m_selection) {
+      return;
+    }
+    // Words can be chosen over the end of a page: each page gets a mark of its own.
+    std::map<std::size_t, std::vector<RectF>> pages;
+    pages[m_selection->page] = std::move(m_selection->rects);
+    for (auto& [page, part] : m_selection->more) {
+      pages[page] = std::move(part.rects);
+    }
+    m_selection.reset();
+    for (const auto& [page, boxes] : pages) {
+      if (boxes.empty()) {
+        continue;
       }
-      const std::size_t page = m_selection->page;
+      std::vector<RectF> rects;
+      for (const RectF& r : boxes) {
+        rects.push_back(toFile(page, r));
+      }
       const std::uint32_t rgb = markColor(kind).rgb;
       // The colour is there at once, in place of the selection's, until the page comes back with it.
-      const std::uint64_t kept = keepInk({.page = page, .words = [boxes = m_selection->rects, rgb, kind, turns = m_model.turns().of(page)](Node& layer, float zoom) {
+      const std::uint64_t kept = keepInk({.page = page, .words = [boxes, rgb, kind, turns = m_model.turns().of(page)](Node& layer, float zoom) {
         for (RectF r : boxes) {
           float opacity = 0.5F;
           if (kind != preview::kAnnotHighlight) {
@@ -177,20 +189,9 @@ namespace viewer {
           layer.addChild(std::move(box));
         }
       }});
-      m_selection.reset();
       fillMarks(page);
       change({.msg = {.op = preview::op::AnnotAdd, .a = static_cast<std::uint32_t>(page), .b = kind, .c = rgb}, .body = annot::wordsBody(rects)},
              [this, kept](std::uint32_t) { inkTaken(kept); }, [this, kept](std::uint32_t) { inkDropped(kept); });
-    }
-    m_selection.reset();
-    // In the text that fits the window words can be chosen over the end of a page.
-    if (!m_flowMore.empty()) {
-      auto next = m_flowMore.extract(m_flowMore.begin());
-      if (flows()) {
-        m_selection = Selection{.page = next.key(), .rects = std::move(next.mapped())};
-        markSelection(kind);
-      }
-      m_flowMore.clear();
     }
   }
 

@@ -51,6 +51,10 @@ public:
   void glideTo(float offset);
   using DragHover = std::shared_ptr<const ScrollView*>;
   void dragHover(DragHover& token, float sceneX, float sceneY);
+  // The same for a drag that selects text, which goes on past the edges: the farther out the pointer, the faster. Only
+  // toward an edge the pointer came nearer to since the press at `pressY`, so that a click on the first line stays put.
+  // `below`: how much of the view's end something else covers.
+  void dragSelect(DragHover& token, float sceneX, float sceneY, float pressY, float below = 0.0F);
   void setScrollbarVisible(bool visible);
   [[nodiscard]] bool scrollbarVisible() const noexcept { return m_showScrollbar; }
   // Vertical clearance at both track ends (e.g. the host card's corner radius).
@@ -128,6 +132,7 @@ private:
   void scrollShown(bool moved);
   void releaseDrag();
   void updateTouchScrollAxis();
+  void edgeScroll(DragHover& token, float speed);
 
   RectNode* m_background = nullptr;
   InputArea* m_viewportArea = nullptr;

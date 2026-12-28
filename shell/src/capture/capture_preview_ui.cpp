@@ -683,9 +683,7 @@ namespace capture {
       m_focusedSurface = nullptr;
     }
     if (m_cardSurface != nullptr && surface == m_cardSurface->wlSurface()) {
-      if (entered) {
-        feed(capture_preview::FocusIn{});
-      } else {
+      if (!entered) {
         feed(capture_preview::FocusOut{.now = nowMs()});
       }
       return;
@@ -2170,10 +2168,12 @@ namespace capture {
         return true;
       }
       if (KeybindMatcher::matches(KeybindAction::TabNext, event.sym, event.modifiers)) {
+        feed(capture_preview::FocusIn{});
         (void)m_cardInput.cycleTabFocus(false);
         return true;
       }
       if (KeybindMatcher::matches(KeybindAction::TabPrevious, event.sym, event.modifiers)) {
+        feed(capture_preview::FocusIn{});
         (void)m_cardInput.cycleTabFocus(true);
         return true;
       }

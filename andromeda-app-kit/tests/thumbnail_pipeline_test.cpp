@@ -111,6 +111,7 @@ int main() {
   auto made = thumbnail_pipeline::generateWith(heif.string(), 128, fakeThumbnailer);
   expect(thumbnailerRuns == 1, "a HEIF request goes to the thumbnailer");
   expect(made && made->width == 96, "the HEIF thumbnail comes from the thumbnailer's cache entry");
+  expect(!thumbnail_pipeline::generateHere(heif.string(), 128), "a HEIF is not decoded in this process");
 
   const fs::path png = root / "shot.png";
   const std::vector<std::uint8_t> rgba(64U * 32U * 4U, 90);
@@ -118,6 +119,8 @@ int main() {
   std::ofstream(png, std::ios::binary).write(reinterpret_cast<const char*>(pngBytes.data()),
                                              static_cast<std::streamsize>(pngBytes.size()));
   thumbnailerRuns = 0;
+  const auto here = thumbnail_pipeline::generateHere(png.string(), 48);
+  expect(here && here->width == 48, "a PNG is decoded in this process");
   auto decoded = thumbnail_pipeline::generateWith(png.string(), 128, fakeThumbnailer);
   expect(thumbnailerRuns == 0 && decoded && decoded->width == 64, "a PNG decodes in process");
 
