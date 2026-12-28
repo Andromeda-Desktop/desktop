@@ -71,6 +71,13 @@ void LockEditor::initialize(
 ) {
   m_widgetFactory = std::make_unique<DesktopWidgetFactory>(widgetServices);
   m_wayland = &wayland;
+  // Keys typed before the compositor hands the keyboard over are lost; tests wait for this line before typing.
+  m_focusConnection = m_wayland->keyboardFocusChanged().connect([this](wl_surface* surface, bool entered) {
+    if (entered && !m_focusReported && m_surface != nullptr && surface == m_surface->wlSurface()) {
+      m_focusReported = true;
+      kLog.info("keyboard focus");
+    }
+  });
   m_config = config;
   m_renderContext = renderContext;
   m_textureCache = textureCache;
@@ -193,6 +200,7 @@ void LockEditor::open() {
     m_surface.reset();
     return;
   }
+  m_focusReported = false;
   startClock();
   kLog.info("opened on {}", m_connector);
   if (m_openChanged) {
@@ -260,17 +268,6 @@ void LockEditor::prepareFrame(bool needsUpdate, bool needsLayout) {
   if (build) {
     UiPhaseScope phase(UiPhase::Layout);
     buildScene(width, height);
-    m_focusFrames = 120;
-  }
-  // Keys typed before the compositor hands the keyboard over are lost; tests wait for this line before typing.
-  if (m_focusFrames > 0) {
-    if (m_wayland->lastKeyboardSurface() == m_surface->wlSurface()) {
-      m_focusFrames = -1;
-      kLog.info("keyboard focus");
-    } else {
-      --m_focusFrames;
-      m_surface->requestLayout();
-    }
   }
   if (build || needsUpdate || needsLayout) {
     UiPhaseScope phase(UiPhase::Layout);
