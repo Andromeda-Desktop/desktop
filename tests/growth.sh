@@ -63,7 +63,7 @@ session_body() {
   # The test panels' own row: closed panels have none, or one of zeros.
   msg debug-owners > "$OUT/owners.tsv"
   result own_use "$(awk -F'\t' '$1 == "app/features/growth" {s = $2 + $3 + $4 + $5 + $6 + $7} END {printf "%.0f", s}' "$OUT/owners.tsv")"
-  result ready_ms"$(sed -nE 's/.*first frame at ([0-9]+) ms after process start.*/\1/p' "$OUT/noctalia.log" | head -n 1)"
+  result ready_ms "$(sed -nE 's/.*first frame at ([0-9]+) ms after process start.*/\1/p' "$OUT/noctalia.log" | head -n 1)"
 
   ((COUNT > 0)) || return 0
   drawn() { (($(grep -c 'panel "growth-0" open to first frame' "$OUT/noctalia.log" || true) > $1)); }
