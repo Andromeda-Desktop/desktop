@@ -371,7 +371,7 @@ namespace ui {
       control->setMinHeight(*props.minHeight);
     } else if (props.height.has_value() && !props.controlHeight.has_value()) {
       // A height under the button's own minimum wins, or the button hangs out of a low row.
-      control->setMinHeight(std::min(*props.height, Style::controlHeight));
+      control->setMinHeight(std::min(*props.height, Style::scaledDefault(Style::controlHeight)));
     }
     if (props.maxWidth.has_value()) {
       control->setMaxWidth(*props.maxWidth);

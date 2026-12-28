@@ -73,9 +73,9 @@ private:
   double m_high = 75.0;
   ActiveThumb m_activeThumb = ActiveThumb::None;
   bool m_enabled = true;
-  float m_trackHeight = Style::sliderTrackHeight;
-  float m_thumbSizePx = Style::sliderThumbSize;
-  float m_controlHeightPx = Style::controlHeight;
+  float m_trackHeight = Style::scaledDefault(Style::sliderTrackHeight);
+  float m_thumbSizePx = Style::scaledDefault(Style::sliderThumbSize);
+  float m_controlHeightPx = Style::scaledDefault(Style::controlHeight);
   float m_grabOffset = 0.0F; // pointer minus knob centre, while a knob is held
   FocusRing m_focusRing;
 };

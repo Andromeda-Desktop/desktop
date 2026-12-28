@@ -88,6 +88,7 @@ namespace settings {
         setMinWidth(width);
         setMinHeight(kScreenHeight * m_scale);
 
+        const Style::PlainDefaults plain; // the stage scales it all
         auto stage = std::make_unique<Node>();
         stage->setParticipatesInLayout(false);
         stage->setHitTestVisible(false);

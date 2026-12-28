@@ -10,7 +10,9 @@
 #include "render/core/startup_metrics.h"
 #include "render/render_context.h"
 #include "render/scene/accessible.h"
+#include "render/scene/glyph_node.h"
 #include "render/scene/node.h"
+#include "render/scene/text_node.h"
 #include "util/sys_utils.h"
 
 #include <algorithm>
@@ -126,6 +128,36 @@ namespace {
         kLog.warn("a11y strict: {} in \"{}\", {} at {:.0f},{:.0f}, inside \"{}\", with the text \"{}\"", fault,
                   surfaceTraceName(surface), size, gap.x, gap.y, Private{gap.inside}, Private{gap.text});
       }
+    }
+  }
+
+  // DESK_TEXT_SIZES=1 logs each text and symbol that shows with its size, for tests/e2e/ui_scale_text.sh.
+  bool textSizesReported() {
+    static const bool enabled = SysUtils::isEnvFlagOn("DESK_TEXT_SIZES");
+    return enabled;
+  }
+
+  // `scale` is what the nodes above enlarge this one by: the size is the one on screen.
+  void reportTextSizes(const Surface& surface, const Node& node, float scale) {
+    static std::unordered_set<std::string> reported;
+    if (!node.visible() || node.opacity() <= 0.0F) {
+      return;
+    }
+    scale *= node.scaleY();
+    std::string shown;
+    float size = 0.0F;
+    if (const auto* text = dynamic_cast<const TextNode*>(&node); text != nullptr && !text->sensitive()) {
+      shown = text->text();
+      size = text->fontSize() * scale;
+    } else if (const auto* glyph = dynamic_cast<const GlyphNode*>(&node); glyph != nullptr) {
+      shown = std::format("symbol U+{:04X}", static_cast<std::uint32_t>(glyph->codepoint()));
+      size = glyph->fontSize() * scale;
+    }
+    if (!shown.empty() && reported.insert(std::format("{}\n{:.2f}\n{}", surfaceTraceName(surface), size, shown)).second) {
+      kLog.info("text size: {:.2f} in \"{}\": {}", size, surfaceTraceName(surface), Private{shown});
+    }
+    for (const auto& child : node.children()) {
+      reportTextSizes(surface, *child, scale);
     }
   }
 
@@ -1376,6 +1408,9 @@ void Surface::render() {
 
   if (m_sceneRoot != nullptr) {
     m_sceneRoot->clearDirty();
+    if (textSizesReported() && (m_animationManager == nullptr || !m_animationManager->hasActive())) {
+      reportTextSizes(*this, *m_sceneRoot, 1.0F);
+    }
   }
   if (const std::uint64_t generation = Node::accessibleGeneration(); generation != m_accessibleGeneration) {
     m_accessibleGeneration = generation;

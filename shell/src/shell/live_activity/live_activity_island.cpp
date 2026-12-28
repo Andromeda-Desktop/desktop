@@ -1938,6 +1938,7 @@ void LiveActivityIsland::prepareFrame(Instance& inst, bool needsUpdate, bool nee
 }
 
 void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
+  const Style::PlainDefaults plain; // sceneRoot scales it all
   inst.sceneRoot = std::make_unique<HoverRoot>([this, target = &inst](InputArea* area) {
     if (area == nullptr) {
       hoverLeave(*target);

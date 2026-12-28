@@ -824,6 +824,7 @@ void Application::initStyle() {
     Style::setCornerRadiusScale(corner);
     m_liveAppearance.setCornerScale(corner);
     m_liveAppearance.setUiScale(m_configService.uiScale());
+    Style::setInterfaceScale(m_configService.uiScale());
     const bool borders = m_configService.config().shell.borders;
     Style::setButtonBordersEnabled(borders);
     Style::setInputBordersEnabled(borders);

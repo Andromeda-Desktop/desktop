@@ -86,10 +86,10 @@ private:
   float m_caretProgress = 0.0F;
   std::uint32_t m_caretAnimId = 0;
   float m_fixedWidth = 0.0F;
-  float m_fontSize = Style::fontSizeBody;
-  float m_controlHeight = Style::controlHeight;
-  float m_horizontalPadding = Style::spaceMd;
-  float m_glyphSize = 14.0F;
+  float m_fontSize = Style::scaledDefault(Style::fontSizeBody);
+  float m_controlHeight = Style::scaledDefault(Style::controlHeight);
+  float m_horizontalPadding = Style::scaledDefault(Style::spaceMd);
+  float m_glyphSize = Style::scaledDefault(14.0F);
   std::vector<ColorSpec> m_indicatorColors;
   std::vector<ColorSwatchPreview> m_optionSwatchPreviews;
   bool m_notifyOnReselect = false;
