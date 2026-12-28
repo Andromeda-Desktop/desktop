@@ -78,7 +78,8 @@ jobs:
         id: e2e
       # A run that compiled more than 300 files (5 %) itself, or built Link anew, leaves them for the next one, whatever its tests said.
       - name: Keep the build cache
-        if: (steps.e2e.outcome == 'success' || steps.e2e.outcome == 'failure') && startsWith(matrix.shard, '1/')
+        # always(): without it GitHub skips the step after a failed one, and some script nearly always fails.
+        if: always() && contains(fromJSON('["success", "failure"]'), steps.e2e.outcome) && startsWith(matrix.shard, '1/')
         continue-on-error: true
         env:
           LINK_TARGET_RESTORED: ${{ steps.cache.outputs.link-target }}
