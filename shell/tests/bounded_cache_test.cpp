@@ -214,6 +214,10 @@ namespace {
         std::println(stderr, "bounded_cache_test: a destroyed cache is still listed");
         ok = false;
       }
+      ReportedCache page{"test.page", 100};
+      page.report(3, 64);
+      BoundedCacheList::releaseUnderPressure();
+      holds("test.page", 3, 64, "as reported, pressure or not");
     }
     if (!BoundedCacheList::usage().empty()) {
       std::println(stderr, "bounded_cache_test: destroyed caches are still listed");

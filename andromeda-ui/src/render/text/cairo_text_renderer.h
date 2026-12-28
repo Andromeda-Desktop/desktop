@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/sys/secure_wipe.h"
 #include "render/core/renderer.h"
 #include "render/core/texture_handle.h"
 #include "render/text/text_glyph_atlas.h"
@@ -266,10 +267,16 @@ private:
   };
 
   using Shaped = ShapedText;
-  using MetricsMap = std::unordered_map<MetricsKey, TextMetrics, MetricsKeyHash>;
-  using ShapedMap = std::unordered_map<MetricsKey, Shaped, MetricsKeyHash>;
-  using FontMetricsMap = std::unordered_map<FontMetricsKey, TextMetrics, FontMetricsKeyHash>;
-  using SpaceAdvanceMap = std::unordered_map<FontMetricsKey, int, FontMetricsKeyHash>;
+  struct MeasuredText {
+    TextMetrics metrics;
+    std::size_t keyBytes = 0;
+  };
+  struct ShapedFrame {
+    Shaped shaped;
+    std::uint64_t frame = 0;
+  };
+  // Pango does not report a layout's memory: the listed bytes are this estimate.
+  static std::size_t layoutBytes(const Shaped& shaped) noexcept;
 
   // Font description for `font` at a raster pixel size; an empty family resolves to
   // the active family. Caller owns it (pango_font_description_free).
@@ -292,7 +299,6 @@ private:
   struct ParagraphKeyHash {
     std::size_t operator()(const ParagraphKey& k) const noexcept;
   };
-  using ParagraphMap = std::unordered_map<ParagraphKey, ShapedText, ParagraphKeyHash>;
 
   // shape() for a wrapping spanned text, a layout per paragraph.
   Shaped shapeParagraphs(float contentScale, std::string_view text, float fontSize, const TextFont& font, float maxWidthPxScaled) const;
@@ -347,7 +353,7 @@ private:
   void releaseEntry(CacheKey& key, CacheEntry& entry, bool unload) noexcept;
   // The text measure() shaped for `key`, now owned by the caller; empty when none is kept.
   Shaped takeShaped(const MetricsKey& key);
-  void dropShaped(ShapedMap& map);
+  void rememberMetrics(MetricsKey key, const TextMetrics& metrics);
   void clearCaches();
   // Re-read fontconfig when a font has been registered (by any surface) since the
   // last measure/draw, so newly loaded plugin fonts become resolvable here.
@@ -368,29 +374,52 @@ private:
   BoundedCache<CacheKey, CacheEntry, CacheKeyHash> m_cache;
   int m_glMaxTextureSize = 0; // lazy-queried on first rasterize
 
-  MetricsMap m_metricsCache;
-  mutable FontMetricsMap m_fontMetricsCache;
-  mutable SpaceAdvanceMap m_spaceAdvanceCache;
-  mutable std::map<std::tuple<std::string, int, std::uint32_t>, TypeExtent> m_typeExtents;
+  static constexpr std::size_t kMaxMetricsEntries = 1024;
+  static constexpr std::size_t kMaxShapedLayouts = 256; // per frame
+  static constexpr std::size_t kMaxParagraphs = 1024;
+  static constexpr std::size_t kMaxFontMetricsEntries = 64;
+
+  // The memos below that are read per label and frame are only peeked: a hit is a hash and a compare, and the entry
+  // shaped longest ago leaves first. Evicting a measured text wipes its key.
+  BoundedCache<MetricsKey, MeasuredText, MetricsKeyHash> m_metricsCache{
+      "text.metrics", {.entries = kMaxMetricsEntries},
+      [](const MeasuredText& m) { return sizeof(MetricsKey) + sizeof(MeasuredText) + m.keyBytes; },
+      [](MetricsKey& key, MeasuredText&) { util::secureWipe(key.text); }
+  };
+  // Font numbers every measure needs: kept while hidden and locked.
+  mutable BoundedCache<FontMetricsKey, TextMetrics, FontMetricsKeyHash> m_fontMetricsCache{
+      "text.font-metrics", {.entries = kMaxFontMetricsEntries},
+      [](const TextMetrics&) { return sizeof(FontMetricsKey) + sizeof(TextMetrics); }
+  };
+  mutable BoundedCache<FontMetricsKey, int, FontMetricsKeyHash> m_spaceAdvanceCache{
+      "text.space-advance", {.entries = kMaxFontMetricsEntries},
+      [](const int&) { return sizeof(FontMetricsKey) + sizeof(int); }
+  };
+  // Keyed by family, weight and raster size.
+  mutable BoundedCache<FontMetricsKey, TypeExtent, FontMetricsKeyHash> m_typeExtents{
+      "text.type-extents", {.entries = kMaxFontMetricsEntries},
+      [](const TypeExtent&) { return sizeof(FontMetricsKey) + sizeof(TypeExtent); }
+  };
   float m_textScale = 1.0F;
   bool m_caching = true;
   std::list<CacheEntry> m_transient;
-  TextGlyphAtlas m_atlas{TextureDataFormat::Alpha, 1024, 2048};
+  // Glyph pages are kept while hidden and locked: entries hold quads into them.
+  TextGlyphAtlas m_atlas{"glyphs.text", TextureDataFormat::Alpha, 1024, 2048};
   // Colour-only text (emoji): its glyphs outlive the 15 s idle expiry of cache entries, so a reopen only places quads.
-  TextGlyphAtlas m_colorAtlas{TextureDataFormat::Rgba, 1024, 1024};
+  TextGlyphAtlas m_colorAtlas{"glyphs.emoji", TextureDataFormat::Rgba, 1024, 1024};
   std::vector<float> m_runPositions; // draw() scratch: atlas quads in surface pixels
-  // Layouts measure() shaped, so a draw miss of the same key takes one instead of shaping again. Owned. Each
-  // releaseTransient() (frame start) drops m_shapedOld and moves m_shaped there: a layout lives about one frame.
-  ShapedMap m_shaped;
-  ShapedMap m_shapedOld;
-  std::size_t m_shapedLayouts = 0; // layouts held by m_shaped: kMaxShapedLayouts, or one larger text alone
-  mutable ParagraphMap m_paragraphs;
-  mutable ParagraphMap m_paragraphsOld; // the generation before m_paragraphs filled up
+  // Layouts measure() shaped, so a draw miss of the same key takes one instead of shaping again. releaseTransient()
+  // (frame start) drops those of the frame before the last: a layout lives about one frame.
+  BoundedCache<MetricsKey, ShapedFrame, MetricsKeyHash> m_shaped{
+      "text.shaped", {.entries = 2 * kMaxShapedLayouts},
+      [](const ShapedFrame& s) { return layoutBytes(s.shaped); }
+  };
+  std::uint64_t m_frame = 0;
+  std::size_t m_shapedLayouts = 0; // layouts m_shaped holds of m_frame: kMaxShapedLayouts, or one larger text alone
+  // Shaped paragraphs of long spanned texts; read only when a text is shaped, so least recently used leaves first.
+  mutable BoundedCache<ParagraphKey, ShapedText, ParagraphKeyHash> m_paragraphs{
+      "text.paragraphs", {.entries = kMaxParagraphs}, [](const ShapedText& s) { return layoutBytes(s); }
+  };
   std::uint64_t m_textEpoch = 0; // the s_textEpoch this renderer's caches were last cleared for
   inline static std::atomic<std::uint64_t> s_textEpoch{0};
-
-  static constexpr std::size_t kMaxMetricsEntries = 1024;
-  static constexpr std::size_t kMaxShapedLayouts = 256;
-  static constexpr std::size_t kMaxParagraphs = 512;
-  static constexpr std::size_t kMaxFontMetricsEntries = 64;
 };

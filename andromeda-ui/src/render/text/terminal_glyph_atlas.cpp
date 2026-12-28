@@ -171,7 +171,13 @@ bool TerminalGlyphAtlas::load(const std::string& family, float pixelSize, float 
   m_strokeThickness = std::max(1, fromFixed(FT_MulFix(face->underline_thickness, yScale)));
   m_underlinePosition =
       std::min(m_cellHeight - m_strokeThickness, m_baseline + std::max(1, fromFixed(-FT_MulFix(face->underline_position, yScale))));
+  reportSize();
   return true;
+}
+
+void TerminalGlyphAtlas::reportSize() noexcept {
+  const std::size_t page = static_cast<std::size_t>(kWidth) * static_cast<std::size_t>(m_height) * kBytesPerPixel;
+  m_report.report(m_glyphs.size(), m_texture.valid() ? 2 * page : page);
 }
 
 TerminalGlyphAtlas::FontFace* TerminalGlyphAtlas::openFace(const std::string& file, int index, bool boldMissing, Face face) {
@@ -533,5 +539,6 @@ bool TerminalGlyphAtlas::commit(TextureManager& textures) {
   m_dirtyTop = m_height;
   m_dirtyBottom = 0;
   m_uploadFailed = false;
+  reportSize();
   return renew;
 }

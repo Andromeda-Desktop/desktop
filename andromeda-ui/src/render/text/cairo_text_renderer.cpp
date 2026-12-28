@@ -158,15 +158,6 @@ void setGrayscaleFontOptions(PangoContext* context) {
     return true;
   }
 
-  // Cache keys can hold text drawn before a password field was masked again; wipe each one as it leaves the cache.
-  // extract() keeps the bucket valid: wiping a key in place would change its hash.
-  template <typename Map> void wipeAndClear(Map& map) {
-    while (!map.empty()) {
-      auto node = map.extract(map.begin());
-      util::secureWipe(node.key().text);
-    }
-  }
-
   constexpr float kAxisAlignedEpsilon = 0.0001F;
   constexpr float kAtlasMaxPx = 96.0F; // device px font size; glyphs stay far below an atlas page
 
@@ -769,13 +760,6 @@ void CairoTextRenderer::initialize(RenderBackend* backend, TextureManager* textu
   pango_context_set_base_dir(m_pangoContext, m_baseDirRtl ? PANGO_DIRECTION_RTL : PANGO_DIRECTION_LTR);
 
   setGrayscaleFontOptions(m_pangoContext);
-
-
-  m_metricsCache.max_load_factor(1.0F);
-  m_metricsCache.reserve(kMaxMetricsEntries + 16);
-
-  m_fontMetricsCache.max_load_factor(1.0F);
-  m_fontMetricsCache.reserve(kMaxFontMetricsEntries + 16);
 }
 
 void CairoTextRenderer::preloadFonts(const std::vector<std::filesystem::path>& files) {
@@ -843,12 +827,25 @@ void CairoTextRenderer::clearCaches() {
 }
 
 void CairoTextRenderer::releaseLayouts() {
-  wipeAndClear(m_metricsCache);
-  dropShaped(m_shaped);
-  dropShaped(m_shapedOld);
+  m_metricsCache.clear();
+  m_shaped.clear();
   m_shapedLayouts = 0;
   m_paragraphs.clear();
-  m_paragraphsOld.clear();
+}
+
+std::size_t CairoTextRenderer::layoutBytes(const Shaped& shaped) noexcept {
+  constexpr std::size_t kLayoutBytes = 2048;
+  constexpr std::size_t kCharacterBytes = 64;
+  std::size_t bytes = 0;
+  for (const auto& block : shaped.blocks) {
+    bytes += kLayoutBytes + kCharacterBytes * static_cast<std::size_t>(pango_layout_get_character_count(block.layout));
+  }
+  return bytes;
+}
+
+void CairoTextRenderer::rememberMetrics(MetricsKey key, const TextMetrics& metrics) {
+  const std::size_t keyBytes = key.text.size();
+  m_metricsCache.put(std::move(key), MeasuredText{.metrics = metrics, .keyBytes = keyBytes});
 }
 
 void CairoTextRenderer::invalidateGlyphTextures() {
@@ -863,9 +860,9 @@ void CairoTextRenderer::invalidateGlyphTextures() {
 bool CairoTextRenderer::holdsText(std::string_view text) const {
   bool held = false;
   m_cache.forEach([&](const CacheKey& key, const CacheEntry&) { held = held || key.text == text; });
-  const auto holds = [&](const auto& entry) { return entry.first.text == text; };
-  return held || std::ranges::any_of(m_metricsCache, holds) || std::ranges::any_of(m_paragraphs, holds)
-      || std::ranges::any_of(m_paragraphsOld, holds);
+  m_metricsCache.forEach([&](const MetricsKey& key, const MeasuredText&) { held = held || key.text == text; });
+  m_paragraphs.forEach([&](const ParagraphKey& key, const ShapedText&) { held = held || key.text == text; });
+  return held;
 }
 
 void CairoTextRenderer::releaseTransient() {
@@ -884,25 +881,20 @@ void CairoTextRenderer::releaseTransient() {
     }
   }
   m_transient.clear();
-  dropShaped(m_shapedOld);
-  std::swap(m_shaped, m_shapedOld);
+  m_shaped.eraseIf([this](const MetricsKey&, const ShapedFrame& held) { return held.frame != m_frame; });
+  ++m_frame;
   m_shapedLayouts = 0;
 }
 
-void CairoTextRenderer::dropShaped(ShapedMap& map) { map.clear(); }
-
 CairoTextRenderer::Shaped CairoTextRenderer::takeShaped(const MetricsKey& key) {
-  for (ShapedMap* map : {&m_shaped, &m_shapedOld}) {
-    if (auto it = map->find(key); it != map->end()) {
-      Shaped shaped = std::move(it->second);
-      map->erase(it);
-      if (map == &m_shaped) {
-        m_shapedLayouts -= shaped.blocks.size();
-      }
-      return shaped;
-    }
+  auto held = m_shaped.extract(key);
+  if (!held) {
+    return {};
   }
-  return {};
+  if (held->frame == m_frame) {
+    m_shapedLayouts -= held->shaped.blocks.size();
+  }
+  return std::move(held->shaped);
 }
 
 void CairoTextRenderer::abandonGlyphTextures() noexcept {
@@ -994,8 +986,8 @@ int CairoTextRenderer::spaceAdvance(float contentScale, float fontSize, const Te
   dropMarkFields(key.font);
   key.sizeBits = sizeKey(fontSize);
   key.scaleBits = scaleKey(contentScale);
-  if (auto it = m_spaceAdvanceCache.find(key); it != m_spaceAdvanceCache.end()) {
-    return it->second;
+  if (const int* advance = m_spaceAdvanceCache.peek(key)) {
+    return *advance;
   }
   PangoLayout* layout = pango_layout_new(m_pangoContext);
   PangoFontDescription* desc = newFontDescription(font, std::max(1.0F, fontSize * contentScale), fontSize);
@@ -1005,10 +997,7 @@ int CairoTextRenderer::spaceAdvance(float contentScale, float fontSize, const Te
   PangoRectangle logical;
   pango_layout_get_extents(layout, nullptr, &logical);
   g_object_unref(layout);
-  if (m_spaceAdvanceCache.size() >= kMaxFontMetricsEntries) {
-    m_spaceAdvanceCache.clear();
-  }
-  m_spaceAdvanceCache.emplace(std::move(key), logical.width);
+  m_spaceAdvanceCache.put(std::move(key), logical.width);
   return logical.width;
 }
 
@@ -1139,9 +1128,12 @@ PangoLayout* CairoTextRenderer::buildLayout(
 
 CairoTextRenderer::TypeExtent
 CairoTextRenderer::typeExtent(const TextFont& font, FontWeight weight, float rasterSize, float opsz) const {
-  const auto key = std::tuple(font.family, static_cast<int>(weight), sizeKey(rasterSize));
-  if (const auto it = m_typeExtents.find(key); it != m_typeExtents.end()) {
-    return it->second;
+  FontMetricsKey key;
+  key.font.family = font.family;
+  key.font.weight = weight;
+  key.sizeBits = sizeKey(rasterSize);
+  if (const TypeExtent* extent = m_typeExtents.peek(key)) {
+    return *extent;
   }
   TextFont typed = font;
   typed.weight = weight;
@@ -1153,10 +1145,7 @@ CairoTextRenderer::typeExtent(const TextFont& font, FontWeight weight, float ras
   }
   const TypeExtent extent{pango_font_metrics_get_ascent(metrics), pango_font_metrics_get_descent(metrics)};
   pango_font_metrics_unref(metrics);
-  if (m_typeExtents.size() >= kMaxFontMetricsEntries) {
-    m_typeExtents.clear();
-  }
-  m_typeExtents.emplace(key, extent);
+  m_typeExtents.put(std::move(key), extent);
   return extent;
 }
 
@@ -1260,29 +1249,18 @@ std::size_t CairoTextRenderer::ParagraphKeyHash::operator()(const ParagraphKey& 
 PangoLayout* CairoTextRenderer::paragraphLayout(
     ParagraphKey key, float contentScale, float fontSize, float maxWidthPxScaled
 ) const {
-  auto it = m_paragraphs.find(key);
-  if (it == m_paragraphs.end()) {
-    ShapedText kept;
-    if (auto node = m_paragraphsOld.extract(key)) {
-      kept = std::move(node.mapped());
-    } else {
-      TextFont typed = key.font;
-      typed.spans = std::make_shared<const TextSpans>(key.spans);
-      PangoLayout* layout =
-          buildLayout(contentScale, key.text, fontSize, typed, maxWidthPxScaled, 0, TextAlign::Start);
-      pango_layout_set_indent(layout, -key.hang);
-      g_object_set_data_full(G_OBJECT(layout), kParagraphCaretsKey, new ParagraphCarets, [](gpointer data) {
-        delete static_cast<ParagraphCarets*>(data);
-      });
-      kept = ShapedText(layout);
-    }
-    if (m_paragraphs.size() >= kMaxParagraphs) {
-      m_paragraphsOld = std::move(m_paragraphs);
-      m_paragraphs.clear();
-    }
-    it = m_paragraphs.emplace(std::move(key), std::move(kept)).first;
+  ShapedText* kept = m_paragraphs.find(key);
+  if (kept == nullptr) {
+    TextFont typed = key.font;
+    typed.spans = std::make_shared<const TextSpans>(key.spans);
+    PangoLayout* layout = buildLayout(contentScale, key.text, fontSize, typed, maxWidthPxScaled, 0, TextAlign::Start);
+    pango_layout_set_indent(layout, -key.hang);
+    g_object_set_data_full(G_OBJECT(layout), kParagraphCaretsKey, new ParagraphCarets, [](gpointer data) {
+      delete static_cast<ParagraphCarets*>(data);
+    });
+    kept = &m_paragraphs.put(std::move(key), ShapedText(layout));
   }
-  PangoLayout* layout = it->second.blocks.front().layout;
+  PangoLayout* layout = kept->blocks.front().layout;
   g_object_ref(layout);
   return layout;
 }
@@ -1702,25 +1680,22 @@ CairoTextRenderer::TextMetrics CairoTextRenderer::measure(
   key.ellipsize = ellipsize;
   key.useMarkup = useMarkup;
 
-  auto it = m_metricsCache.find(key);
-  if (it != m_metricsCache.end()) {
-    return it->second;
+  if (const MeasuredText* measured = m_metricsCache.peek(key)) {
+    return measured->metrics;
   }
 
   Shaped shaped =
       shape(contentScale, text, fontSize, font, maxWidth * contentScale, maxLines, align, ellipsize, useMarkup);
   const auto metrics = metricsFromLayout(contentScale, shaped);
+  const ShapedFrame* held = m_shaped.peek(key);
   if (const std::size_t layouts = shaped.blocks.size();
-      m_shaped.empty() || m_shapedLayouts + layouts <= kMaxShapedLayouts) {
-    if (m_shaped.try_emplace(key, std::move(shaped)).second) {
-      m_shapedLayouts += layouts;
-    }
+      (held == nullptr || held->frame != m_frame)
+      && (m_shapedLayouts == 0 || m_shapedLayouts + layouts <= kMaxShapedLayouts)) {
+    m_shaped.put(key, ShapedFrame{.shaped = std::move(shaped), .frame = m_frame});
+    m_shapedLayouts += layouts;
   }
 
-  if (m_metricsCache.size() >= kMaxMetricsEntries) {
-    wipeAndClear(m_metricsCache);
-  }
-  m_metricsCache.emplace(std::move(key), metrics);
+  rememberMetrics(std::move(key), metrics);
   return metrics;
 }
 
@@ -1736,8 +1711,8 @@ CairoTextRenderer::measureFont(float contentScale, float fontSize, const TextFon
   cacheKey.font.spans.reset();
   cacheKey.sizeBits = sizeKey(fontSize);
   cacheKey.scaleBits = scaleKey(contentScale);
-  if (auto it = m_fontMetricsCache.find(cacheKey); it != m_fontMetricsCache.end()) {
-    return it->second;
+  if (const TextMetrics* metrics = m_fontMetricsCache.peek(cacheKey)) {
+    return *metrics;
   }
 
   PangoFontDescription* desc = newFontDescription(font, std::max(1.0F, fontSize * contentScale), fontSize);
@@ -1782,10 +1757,7 @@ CairoTextRenderer::measureFont(float contentScale, float fontSize, const TextFon
 
   pango_font_description_free(desc);
 
-  if (m_fontMetricsCache.size() >= kMaxFontMetricsEntries) {
-    m_fontMetricsCache.clear();
-  }
-  m_fontMetricsCache.emplace(cacheKey, out);
+  m_fontMetricsCache.put(cacheKey, out);
   return out;
 }
 
@@ -2706,10 +2678,9 @@ CairoTextRenderer::CacheEntry* CairoTextRenderer::lookupOrRasterize(
     key.colorRgba = 0U;
   }
 
-  if (m_metricsCache.size() >= kMaxMetricsEntries) {
-    wipeAndClear(m_metricsCache);
+  if (!m_metricsCache.contains(mkey)) {
+    rememberMetrics(std::move(mkey), entry.metrics);
   }
-  m_metricsCache.emplace(std::move(mkey), entry.metrics);
 
   return &m_cache.put(std::move(key), std::move(entry));
 }

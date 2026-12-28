@@ -233,14 +233,21 @@ RULES = {
                       "part of an exported setup carries it, or that it is never exported (docs/setup-file.md)",
                       CPP_DIRS + ("protocol/",), CPP + (".rs",),
                       r"\"(?:[^\"\n]*/)?([\w.-]+\.(?:toml|jsonl?|enc|conf))\"", ()),
-    # Allowlisted: lock_screen.h holds one capture per output while the screen is locked; window_switcher.cpp holds the
-    # pictures of the cards it shows and drops them when it hides.
-    "cache-map": ("a map of textures, decoded images, layouts or snapshots is a cache: use BoundedCache (andromeda-ui "
-                  "util/bounded_cache.h), which has a name, a byte cap and a place in `msg debug-caches`",
-                  ("shell/src/", "andromeda-ui/src/", "andromeda-app-kit/src/", "andromeda-services/src/", "apps/"), CPP,
-                  r"^\s*(?:static\s+)?(?:mutable\s+)?std::(?:unordered_)?map<[^;=()]*,[^;=()]*"
-                  r"\b(?:\w*Texture(?:Handle)?|\w*Image(?:Data|File)?|ScreencopyImage|PangoLayout|ShapedText|\w*Snapshot)\b"
-                  r"(?!\s*\*)[^;=()]*>\s+\w+\s*(?:;|\{)", ()),
+    # Why each file in core-check-allow.txt is not a BoundedCache:
+    # lock_screen.h holds one capture per output while the screen is locked; window_switcher.cpp holds the pictures of
+    # the cards it shows and drops them when it hides; kitty_images.h holds the textures of the placements on screen;
+    # tray_service.h holds the menus of the live tray items; luau_host.h holds the modules require() has loaded, which
+    # must stay the same objects; annotation_raster.cpp is libdesk-markup, which links no andromeda-ui (text sizes,
+    # emptied at 512); editorconfig.cpp is the editor app's parsed files under its own mutex, emptied at its cap.
+    "cache-map": ("a map of textures, decoded images, layouts, measurements or lookups is a cache: use BoundedCache "
+                  "(andromeda-ui util/bounded_cache.h), which has a name, a cap and a place in `msg debug-caches`",
+                  ("shell/src/", "andromeda-ui/src/", "andromeda-app-kit/src/", "andromeda-services/src/", "andromeda-term/src/",
+                   "libdesk-markup/src/", "apps/"), CPP,
+                  r"^\s*(?:(?:static|thread_local|mutable|inline)\s+)*std::(?:unordered_)?"
+                  r"(?:map<[^;=()]*,[^;=()]*"
+                  r"\b(?:\w*Texture(?:Handle)?|\w*Image(?:Data|File)?|ScreencopyImage|PangoLayout|ShapedText|\w*Snapshot|"
+                  r"\w*TextMetrics|TypeExtent|ResolvedIcon)\b(?!\s*\*)[^;=()]*>\s+\w+"
+                  r"|(?:map|set)<[^;=()]*>\s+\w*(?:[Cc]ache|[Mm]emo(?!ry))\w*)\s*(?:;|\{)", ()),
     "notice-raw": ("a message of the shell names what a tap opens: notify::*, service_notice or "
                    "NotificationManager::addInternal with a ShellNotice; NotificationRequest is for the two D-Bus "
                    "protocols (docs/app-contracts.md)", ("shell/src/",), CPP,

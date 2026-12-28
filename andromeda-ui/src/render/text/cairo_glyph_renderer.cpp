@@ -204,7 +204,9 @@ CairoGlyphRenderer::CairoGlyphRenderer()
               m_textureManager->unload(e.texture);
             }
           }
-      ) {}
+      ),
+      m_metrics("glyphs.icon-metrics", {.entries = kMaxMetrics},
+                [](const TextMetrics&) { return sizeof(CacheKey) + sizeof(TextMetrics); }) {}
 CairoGlyphRenderer::~CairoGlyphRenderer() { cleanup(); }
 
 void CairoGlyphRenderer::initialize(const std::string& fontPath, RenderBackend* backend, TextureManager* textures) {
@@ -269,8 +271,8 @@ CairoGlyphRenderer::measureGlyph(float contentScale, char32_t codepoint, float f
   }
 
   const CacheKey key{.codepoint = codepoint, .sizeQ = quantizeSize(fontSize), .scaleQ = quantizeScale(contentScale)};
-  if (const auto it = m_metrics.find(key); it != m_metrics.end()) {
-    return it->second;
+  if (const TextMetrics* metrics = m_metrics.peek(key)) {
+    return *metrics;
   }
   const float rasterSize = std::max(1.0F, fontSize * contentScale);
   const float invScale = 1.0F / contentScale;
@@ -297,10 +299,7 @@ CairoGlyphRenderer::measureGlyph(float contentScale, char32_t codepoint, float f
   cairo_scaled_font_glyph_extents(scaledFont, &glyph, 1, &extents);
   const TextMetrics out = metrics_from_extents(extents, invScale);
   cairo_scaled_font_destroy(scaledFont);
-  if (m_metrics.size() >= kMaxMetrics) {
-    m_metrics.clear();
-  }
-  m_metrics.emplace(key, out);
+  m_metrics.put(key, out);
   return out;
 }
 

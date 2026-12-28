@@ -40,10 +40,23 @@ namespace {
 
 } // namespace
 
+// The decoder stops after the frame that reaches its byte cap, so an animation is under twice that cap and no frame of a
+// whole one leaves the cache.
 DesktopStickerWidget::DesktopStickerWidget(std::string imagePath, float opacity)
-    : m_imagePath(std::move(imagePath)), m_opacity(std::clamp(opacity, 0.0F, 1.0F)) {}
+    : m_imagePath(std::move(imagePath)), m_opacity(std::clamp(opacity, 0.0F, 1.0F)),
+      m_frames(
+          "desktop.sticker-frames", {.entries = kMaxStickerGifFrames, .bytes = 2 * kMaxStickerGifBytes},
+          [](const AnimatedFrame& frame) {
+            return static_cast<std::size_t>(frame.handle.width) * static_cast<std::size_t>(frame.handle.height) * 4;
+          },
+          [this](std::size_t&, AnimatedFrame& frame) {
+            if (m_renderer != nullptr) {
+              m_renderer->textureManager().unload(frame.handle);
+            }
+          }
+      ) {}
 
-DesktopStickerWidget::~DesktopStickerWidget() { unloadFrames(); }
+DesktopStickerWidget::~DesktopStickerWidget() { m_frames.clear(); }
 
 void DesktopStickerWidget::create() {
   auto rootNode = ui::node({});
@@ -148,27 +161,33 @@ void DesktopStickerWidget::decodeAnimation() {
 
 void DesktopStickerWidget::showAnimation(Renderer& renderer) {
   const DecodedRasterAnimation decoded = *std::exchange(m_decoded, std::nullopt);
-  // The frame on screen stays until the new ones are up.
-  std::vector<AnimatedFrame> held = std::exchange(m_frames, {});
-  m_frames.reserve(decoded.frames.size());
+  // The frames on screen stay until the new ones are up.
+  std::vector<AnimatedFrame> uploaded;
+  uploaded.reserve(decoded.frames.size());
   for (const auto& frame : decoded.frames) {
     TextureHandle handle =
         renderer.textureManager().loadFromRgba(frame.rgba.data(), decoded.width, decoded.height, /*mipmap=*/false);
     if (handle.id == 0) {
       kLog.warn("sticker: GPU upload failed for GIF \"{}\"", m_imagePath);
-      unloadFrames();
-      m_frames = std::move(held);
+      for (auto& done : uploaded) {
+        renderer.textureManager().unload(done.handle);
+      }
       return;
     }
-    m_frames.push_back(AnimatedFrame{handle, std::chrono::milliseconds(frame.durationMs)});
+    uploaded.push_back(AnimatedFrame{handle, std::chrono::milliseconds(frame.durationMs)});
   }
 
-  m_currentFrame %= m_frames.size();
-  m_image->setExternalTexture(renderer, m_frames[m_currentFrame].handle);
-  for (auto& frame : held) {
-    renderer.textureManager().unload(frame.handle);
+  m_frames.clear();
+  for (std::size_t i = 0; i < uploaded.size(); ++i) {
+    m_frames.put(i, uploaded[i]);
   }
+  m_currentFrame %= uploaded.size();
+  showCurrentFrame(renderer);
   scheduleNextFrame();
+}
+
+void DesktopStickerWidget::showCurrentFrame(Renderer& renderer) {
+  m_image->setExternalTexture(renderer, m_frames.find(m_currentFrame)->handle);
 }
 
 void DesktopStickerWidget::setShown(bool shown) {
@@ -187,22 +206,16 @@ void DesktopStickerWidget::setShown(bool shown) {
   }
 }
 
-void DesktopStickerWidget::unloadHiddenFrames() {
-  const AnimatedFrame kept = m_frames[m_currentFrame];
-  m_frames.erase(m_frames.begin() + static_cast<std::ptrdiff_t>(m_currentFrame));
-  unloadFrames();
-  m_frames.push_back(kept);
-}
-
 void DesktopStickerWidget::scheduleNextFrame() {
   if (m_frames.size() <= 1) {
     return;
   }
   if (!m_shown) {
-    m_frameTimer.start(kHiddenFramesKept, [this] { unloadHiddenFrames(); });
+    // The shown frame is the one used last, so it is the one left.
+    m_frameTimer.start(kHiddenFramesKept, [this] { m_frames.trim({.entries = 1}); });
     return;
   }
-  const auto delay = m_frames[m_currentFrame].duration;
+  const auto delay = m_frames.find(m_currentFrame)->duration;
   m_frameTimer.start(delay, [this] { onFrameTimer(); });
 }
 
@@ -211,18 +224,7 @@ void DesktopStickerWidget::onFrameTimer() {
     return;
   }
   m_currentFrame = (m_currentFrame + 1) % m_frames.size();
-  m_image->setExternalTexture(*m_renderer, m_frames[m_currentFrame].handle);
+  showCurrentFrame(*m_renderer);
   requestRedraw();
   scheduleNextFrame();
-}
-
-void DesktopStickerWidget::unloadFrames() {
-  if (m_renderer == nullptr) {
-    m_frames.clear();
-    return;
-  }
-  for (auto& frame : m_frames) {
-    m_renderer->textureManager().unload(frame.handle);
-  }
-  m_frames.clear();
 }

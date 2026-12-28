@@ -12,6 +12,7 @@
 #include "core/timer_manager.h"
 #include "protocols/toml.h"
 #include "ui/ui_settings.h"
+#include "util/bounded_cache.h"
 
 #include <array>
 #include <cstdint>
@@ -413,7 +414,10 @@ private:
   std::string m_lastWallpaperPath;
   std::unordered_map<std::string, std::string> m_monitorWallpaperPaths;
   std::vector<WallpaperFavorite> m_wallpaperFavorites;
-  mutable std::unordered_map<std::string, bool> m_effectiveOverrideCache;
+  // By settings key, emptied on reload.
+  mutable BoundedCache<std::string, bool> m_effectiveOverrideCache{
+      "config.override-answers", {.entries = 4096}, [](const bool&) { return sizeof(bool); }
+  };
 
   enum class ScaleSeed : std::uint8_t { Pending, Done };
   ScaleSeed m_scaleSeed = ScaleSeed::Pending;

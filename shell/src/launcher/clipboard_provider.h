@@ -5,6 +5,7 @@
 #include "dbus/file_manager1.h"
 #include "launcher/launcher_provider.h"
 #include "launcher/provider_roles.h"
+#include "util/bounded_cache.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -74,7 +75,10 @@ private:
   std::function<void(std::string, bool)> m_onActivationDone;
   // Row thumbnails as data URIs (the texture cache decodes them off the main thread), by storage id; empty while one
   // loads. They load one per timer tick when the history changes: a payload read decrypts it from disk.
-  mutable std::unordered_map<std::string, std::string> m_thumbs;
+  // The history's byte budget bounds it: the cap is above that budget as base64, so a listed row never leaves.
+  mutable BoundedCache<std::string, std::string> m_thumbs{
+      "launcher.clip-thumbs", {.bytes = 384 * 1024 * 1024}, [](const std::string& uri) { return uri.size(); }
+  };
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
   mutable std::vector<std::string> m_pendingThumbs;
   mutable Timer m_thumbTimer;
