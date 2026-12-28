@@ -39,8 +39,7 @@ namespace andromeda {
       return {};
     }
 
-    // The entries naming a window class, in the order their directories are searched. The compositor asks for each new
-    // window on its own thread, so the entries are read again only after a directory has changed.
+    // Cached until a directory changes: the compositor's own thread asks for each new window.
     std::vector<fs::path> entriesOfClass(const std::vector<fs::path>& dirs, const std::string& wmClass) {
       static std::mutex mutex;
       static std::vector<std::pair<fs::path, fs::file_time_type>> indexed;
@@ -48,7 +47,9 @@ namespace andromeda {
       std::vector<std::pair<fs::path, fs::file_time_type>> now;
       for (const fs::path& dir : dirs) {
         std::error_code ec;
-        now.emplace_back(dir, fs::last_write_time(dir, ec));
+        // Nix keeps every time fixed: a new profile shows only as another directory behind the same path.
+        const fs::path target = fs::canonical(dir, ec);
+        now.emplace_back(target, fs::last_write_time(dir, ec));
       }
       const std::scoped_lock lock(mutex);
       if (now != indexed) {
