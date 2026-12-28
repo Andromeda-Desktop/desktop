@@ -4,6 +4,7 @@
 
 #include "render/backend/render_backend.h"
 #include "render/core/box_blur.h"
+#include "render/core/pixel_snap.h"
 #include "render/core/texture_manager.h"
 #include "symbols.h"
 
@@ -23,7 +24,6 @@ namespace {
 
   constexpr std::uint32_t kSizeQuant = 64;
   constexpr std::uint32_t kScaleQuant = 64;
-  constexpr float kAxisAlignedEpsilon = 0.0001F;
   constexpr std::size_t kMaxMetrics = 1024;
 
   inline std::uint32_t quantizeSize(float v) {
@@ -34,14 +34,6 @@ namespace {
     return static_cast<std::uint16_t>(std::max(0.0F, v) * static_cast<float>(kScaleQuant) + 0.5F);
   }
 
-  bool isAxisAligned(const Mat3& transform) {
-    return std::abs(transform.m[1]) <= kAxisAlignedEpsilon && std::abs(transform.m[3]) <= kAxisAlignedEpsilon;
-  }
-
-  float snapToBufferPixel(float value, float scale) {
-    const float safeScale = std::max(1.0F, scale);
-    return std::round(value * safeScale) / safeScale;
-  }
 
   void hashCombine(std::size_t& seed, std::size_t v) { seed ^= v + 0x9E3779B97F4A7C15ULL + (seed << 12) + (seed >> 4); }
 
@@ -435,12 +427,7 @@ void CairoGlyphRenderer::drawGlyph(
 
   // Snap the visible ink origin to the nearest buffer pixel so linear filtering
   // samples land on texel centers without the 1px texture pad biasing icon alignment.
-  // Skip when the transform has rotation/skew — snapping then introduces
-  // whole-pixel jumps per frame and makes animations look jittery.
-  if (isAxisAligned(world)) {
-    world.m[6] = snapToBufferPixel(world.m[6], contentScale);
-    world.m[7] = snapToBufferPixel(world.m[7], contentScale);
-  }
+  snapOriginToPixels(world, contentScale);
 
   m_backend->drawGlyph(
       RenderGlyphDraw{

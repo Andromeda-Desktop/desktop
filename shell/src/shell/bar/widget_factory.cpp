@@ -274,6 +274,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
             // The app's island ends at 200: beside the longest one the live pill left of the clock still has its room.
             options.maxWidth = std::min(options.maxWidth, static_cast<int>(kAppIslandMax - 2.0F * Tokens::componentIslandEndInset));
             options.appName = true;
+            options.morphs = true;
             options.iconGap = Tokens::componentIslandGap * context.contentScale;
             if (f.m_renderContext != nullptr) {
               return createWidget<WindowMenuWidget>(
@@ -315,6 +316,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
             options.runningBar = true;
             options.windowPreviews = true;
             options.dock = true;
+            options.dockMagnification = dock.config.magnification ? dock.config.magnificationScale : 1.0F;
             return createWidget<TaskbarWidget>(
                 context.contentScale, f.m_platform, f.m_configService, context.output, std::move(options),
                 TaskbarWidgetContext{

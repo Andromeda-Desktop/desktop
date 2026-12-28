@@ -62,10 +62,19 @@ namespace shell::dock {
   // border and the pinned apps apply to a live dock, so a change in only those is not a surface change.
   // current.iconSize is the configured size, not the fitted one.
   [[nodiscard]] bool dockSurfaceFieldsEqual(const DockSettings& current, const DockSettings& next);
+  // How large an icon is drawn while the pointer is at `pointerMain`: `peak` right under it, falling to 1 over one and a
+  // half pitches. The dock and its pill in the bar share it.
+  [[nodiscard]] float hoverZoomScale(float pointerMain, float itemCenterMain, float itemPitch, float peak);
   // Main-axis offsets of icons drawn at `scales` (1 = rest) so no two grown icons overlap: each moves by the growth of
   // the icons before it plus half its own; the largest stays put and the rest spread out on both sides. sizes[i] is
   // icon i's rest main-axis size.
   [[nodiscard]] std::vector<float> hoverSpreadOffsets(const std::vector<float>& scales, const std::vector<float>& sizes);
+  struct MainSpan {
+    float start = 0.0F;
+    float end = 0.0F;
+  };
+  // The lens behind an icon drawn at `icon`: it keeps round it, its inset growing with it.
+  [[nodiscard]] MainSpan lensAround(MainSpan icon, float restSize, float restInset);
   [[nodiscard]] std::size_t dockLauncherButtonCount(DockLauncherPosition position);
   [[nodiscard]] std::size_t dockLauncherButtonCount(const DockSettings& cfg);
   // Cells drawn as a glyph (launcher without a custom image, trash), which use dockGlyphCellSize.

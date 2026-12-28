@@ -1397,7 +1397,7 @@ white 18 %. Inside the lens, text goes to label_1 and weight 600; the symbol tak
 <td>1.00</td>
 <td>140 ms</td>
 <td>0</td>
-<td>motion a window open or close causes: left island width and title</td>
+<td>motion a window open or close causes: the app's name and window title where the bar is one strip</td>
 </tr>
 </tbody>
 </table>
@@ -1532,6 +1532,12 @@ focused control as the source; global shortcuts use the island that owns the sur
 <td>Center island rest change</td>
 <td>music starts or stops, a call or recording, a privacy dot</td>
 <td>the width on morph when it grows, collapse when it shrinks; an element in both states (the time) moves on that spring from its old place to its new one; an element that leaves fades out in the first quarter of the travel and shrinks to 0.92 in place; one that arrives fades in from 50 % of the travel, from 0.92 (§7.4 Cross the faces), and moves with its nearest neighbour in both states (the next element, else the previous one), so the gaps are final throughout</td>
+</tr>
+<tr>
+<td>P7b</td>
+<td>App island change</td>
+<td>another app comes to the front, the last one closes</td>
+<td>the width on morph when it grows, collapse when it shrinks; the app's icon and name are one face, and the two faces overlap so the island is never empty: the last one fades out over the first half of the travel, the next one in from 15 % of it, both to and from 0.92 in place; a name the island has no room for yet ends softly before the arrow, which keeps its distance to the island's end. Without an app the island closes on close and is out of sight halfway: no empty circle is left to blink. It opens on open. A panel, the launcher or a menu that takes the keyboard is no change: the island and the dock in the panel (§9.4) keep the app the user was in (user, 2026-12-28: "its appearing and closing expand contract all feels cheap")</td>
 </tr>
 <tr>
 <td>P8</td>
@@ -2213,7 +2219,7 @@ bottom bar before this keeps its place.</p>
 </tr>
 <tr>
 <td>app in use</td>
-<td>lens 30 x 28 r 12 behind the icon</td>
+<td>lens 30 x 28 r 12 behind the icon; it travels to the next app (P1)</td>
 </tr>
 <tr>
 <td>open here</td>
@@ -2230,6 +2236,18 @@ bottom bar before this keeps its place.</p>
 <tr>
 <td>badge</td>
 <td>h 13, danger, 700 8, inside the place's top right corner</td>
+</tr>
+<tr>
+<td>pointer</td>
+<td>the dock's own motion, from the same code: the icon under it grows (the dock's magnification, at most to 32) and its neighbours less, and they move apart so the gaps stay even. The lens keeps round its icon as that grows and moves. The pill's ends go out with the icons, by up to half of the gap to the next pill (4): nothing beside the pill moves, the clock neither, and the icon under the pointer stays under it. An icon grows up from its lower edge and stands up to 5 out of the pill, as out of the dock, so its mark stays free. On open, and back on close; from there to the screen's edge the pointer is still on the pill. Off where the dock's magnification is off, and with reduced motion: then the fill (user, 2026-12-28)</td>
+</tr>
+<tr>
+<td>press</td>
+<td>the place to 0.96 (P2)</td>
+</tr>
+<tr>
+<td>what changes</td>
+<td>an app that opens grows into its place while the others and the pill make room on move; one that goes fades where it stood; a mark changes its shape and size on snap (user, 2026-12-28)</td>
 </tr>
 <tr>
 <td>order</td>
@@ -2261,7 +2279,7 @@ bottom bar before this keeps its place.</p>
 </tr>
 <tr>
 <td>left out</td>
-<td>size, magnification, hiding, launcher and stacks: the panel has its own</td>
+<td>size, hiding, launcher and stacks: the panel has its own</td>
 </tr>
 </tbody>
 </table>
