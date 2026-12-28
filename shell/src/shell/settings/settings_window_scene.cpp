@@ -99,6 +99,8 @@
 #include "ui/style.h"
 #include "util/string_utils.h"
 #include "util/sys_utils.h"
+#include "wallpaper/wallpaper_choices.h"
+#include "wallpaper/wallpaper_settings_schema.h"
 #include "wayland/toplevel_surface.h"
 #include "widgets/font_family_catalog.h"
 #include "widgets/placed_widgets.h"
@@ -476,7 +478,7 @@ namespace {
       return schema::writeTable(themeSettings(cfg), themeSettingsSchema());
     }
     if (section == "wallpaper") {
-      return schema::writeTable(cfg.wallpaper, schema::wallpaperSchema());
+      return schema::writeTable(wallpaperSettings(cfg), wallpaperSettingsSchema());
     }
     if (section == "weather") {
       return schema::writeTable(weatherSettings(cfg), weatherSettingsSchema());
@@ -1490,7 +1492,7 @@ std::vector<const settings::SettingEntry*> SettingsWindow::shownRows() const {
 }
 
 std::string SettingsWindow::pictureWallpaper() const {
-  std::string path = m_config != nullptr ? m_config->getWallpaperPath({}) : std::string{};
+  std::string path = m_config != nullptr ? wallpaperChoices(*m_config).getWallpaperPath({}) : std::string{};
   return path.starts_with("color:") ? std::string{} : path;
 }
 

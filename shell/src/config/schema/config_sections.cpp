@@ -6,9 +6,7 @@
 
 #include <algorithm>
 #include <array>
-#include <format>
-#include <stdexcept>
-#include <utility>
+#include <cstddef>
 
 namespace andromeda::config::schema {
   namespace {
@@ -19,45 +17,17 @@ namespace andromeda::config::schema {
 
         t.push_back(makeSection("shell", &Config::shell, shellSchema()));
 
-        // [wallpaper] also carries app-managed state (the selected wallpapers), which
-        // ConfigService reads separately — those keys are not settings.
-        SectionSpec wallpaper = makeSection("wallpaper", &Config::wallpaper, wallpaperSchema());
-        wallpaper.allowUnknownPaths = {
-            "wallpaper.default", "wallpaper.last", "wallpaper.monitors", "wallpaper.favorite"
-        };
-        t.push_back(std::move(wallpaper));
-
-        // A root feature's row stands after the section it names, or leads the list when it names none: rows are loaded,
-        // warned about and exported in order.
-        std::ptrdiff_t leading = 0;
-        std::vector<const FeatureSettings*> waiting;
+        // Rows are loaded, warned about and exported in order.
+        std::ptrdiff_t before = 0;
         for (const FeatureSettings* feature : featureSettings()) {
           if (!feature->rootRow) {
             continue;
           }
-          if (feature->after.empty()) {
-            t.insert(t.begin() + leading++, *feature->rootRow);
+          if (feature->rootPlace == RootPlace::BeforeStore) {
+            t.insert(t.begin() + before++, *feature->rootRow);
           } else {
-            waiting.push_back(feature);
+            t.push_back(*feature->rootRow);
           }
-        }
-        // A row may follow the row of a feature listed later, so each pass places those whose row is there.
-        while (!waiting.empty()) {
-          std::vector<const FeatureSettings*> blocked;
-          for (const FeatureSettings* feature : waiting) {
-            const auto previous = std::ranges::find(t, feature->after, &SectionSpec::name);
-            if (previous == t.end()) {
-              blocked.push_back(feature);
-              continue;
-            }
-            t.insert(std::next(previous), *feature->rootRow);
-          }
-          if (blocked.size() == waiting.size()) {
-            throw std::logic_error(
-                std::format("no section {} for [{}] to follow", blocked.front()->after, blocked.front()->rootRow->name)
-            );
-          }
-          waiting = std::move(blocked);
         }
 
         return t;
@@ -68,13 +38,6 @@ namespace andromeda::config::schema {
   } // namespace
 
   std::span<const SectionSpec> sections() { return sectionTable(); }
-
-  std::span<const SectionSpec> leadingSections() {
-    static const auto count = std::ranges::count_if(featureSettings(), [](const FeatureSettings* feature) {
-      return feature->rootRow && feature->after.empty();
-    });
-    return sections().first(static_cast<std::size_t>(count));
-  }
 
   const SectionSpec* findSection(std::string_view name) {
     const std::vector<SectionSpec>& table = sectionTable();

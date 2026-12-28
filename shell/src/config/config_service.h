@@ -7,6 +7,7 @@
 #include "config/override_draft.h"
 #include "config/schema/diagnostics.h"
 #include "config/state_store.h"
+#include "config/stored_state.h"
 #include "core/files/directory_watcher.h"
 #include "core/files/file_watcher.h"
 #include "core/timer_manager.h"
@@ -19,9 +20,11 @@
 #include <deque>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <set>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -30,6 +33,7 @@
 #include <vector>
 
 class IpcService;
+enum class ThemeMode : std::uint8_t;
 
 // The `reads` of a reload callback that needs every reload, also one that changed no value.
 inline constexpr auto kEverySetting = [](const ConfigChangeSet&) noexcept { return true; };
@@ -48,20 +52,6 @@ class ConfigService : public UiSettings {
 public:
   using ReloadCallback = std::function<void()>;
   using ReloadReads = std::function<bool(const ConfigChangeSet&)>;
-  using ChangeCallback = std::function<void()>;
-
-  // RAII scope that coalesces wallpaper changes: the reload, the reload callbacks and the wallpaper callback that the
-  // choices inside it call for run once, at the end of the outermost scope.
-  class WallpaperBatch {
-  public:
-    explicit WallpaperBatch(ConfigService& config);
-    ~WallpaperBatch();
-    WallpaperBatch(const WallpaperBatch&) = delete;
-    WallpaperBatch& operator=(const WallpaperBatch&) = delete;
-
-  private:
-    ConfigService& m_config;
-  };
 
   // Without `dirs` (tests, tools) the config does not follow file changes.
   explicit ConfigService(DirectoryWatcher* dirs = nullptr);
@@ -125,29 +115,23 @@ public:
 
   void registerIpc(IpcService& ipc);
 
-  // Persisted wallpaper paths (written to overrides.toml, app-managed).
-  [[nodiscard]] std::string getWallpaperPath(const std::string& connectorName) const;
-  [[nodiscard]] const std::unordered_map<std::string, std::string>& monitorWallpaperPaths() const {
-    return m_monitorWallpaperPaths;
-  }
-  [[nodiscard]] std::string getDefaultWallpaperPath() const;
-  // First-run bundled wallpaper, else last applied, else default. Drives palette generation and template previews.
-  [[nodiscard]] std::string getPaletteWallpaperPath() const;
-  // Greeter sync fallback when no monitor-specific path is chosen.
-  [[nodiscard]] std::string getGreeterSyncWallpaperPath() const;
-  void setWallpaperPath(const std::optional<std::string>& connectorName, const std::string& path);
-  void setWallpaperChangeCallback(ChangeCallback callback);
+  // The app-managed state a feature keeps in the settings files (config/stored_state.h). Throws std::logic_error when
+  // no listed feature keeps a `State`.
+  template <typename State> [[nodiscard]] State& state() { return findState<State>(); }
+  template <typename State> [[nodiscard]] const State& state() const { return findState<State>(); }
 
-  [[nodiscard]] const std::vector<WallpaperFavorite>& wallpaperFavorites() const noexcept;
-  [[nodiscard]] bool isWallpaperFavorite(std::string_view path) const;
-  [[nodiscard]] const WallpaperFavorite* wallpaperFavorite(std::string_view path) const;
-  void addWallpaperFavorite(std::string path, const std::optional<WallpaperFavorite>& preset = std::nullopt);
-  void removeWallpaperFavorite(std::string_view path);
-  void setWallpaperFavoriteThemeMode(std::string_view path, ThemeMode themeMode);
-  void applyWallpaperSelection(
-      const std::optional<std::string>& connectorName, const std::string& path, const WallpaperFavorite* applyTheme,
-      const std::vector<std::string>& allConnectors
-  );
+  // For a StoredState. False when an edit cannot run now: `replay` is queued behind a hand edit of the overrides file,
+  // or there is no file to write.
+  [[nodiscard]] bool stateEditable(std::function<void()> replay);
+  // The table `key` of the overrides, made when absent: an edit changes it in place and saveStoredState() writes it.
+  [[nodiscard]] toml::table& storedStateTable(std::string_view key);
+  // The theme mode the next load gives.
+  [[nodiscard]] ThemeMode writtenThemeMode() const;
+  // Writes the overrides file, with `themeMode` when the edit changed [theme] mode. A failed write leaves the tables as
+  // they were.
+  [[nodiscard]] bool saveStoredState(std::optional<ThemeMode> themeMode = std::nullopt);
+  // Loads the config again and runs its reload callbacks, for a saved edit that a setting reads.
+  void reloadForStoredState();
 
   // The ids the user's files turn on, also while safe mode keeps them out of config().
   [[nodiscard]] const std::vector<std::string>& savedPlugins() const noexcept { return m_savedPlugins; }
@@ -367,11 +351,6 @@ private:
   // Validates m_overridesTable against the persisted table and writes it; restores the persisted
   // table on failure.
   bool writeOverridesToFile(const OverrideDiagnostics& known = {});
-  void extractWallpaperFromOverrides();
-  void extractWallpaperFromTable(const toml::table& table);
-  void syncWallpaperFavoritesToOverridesTable();
-  [[nodiscard]] bool hasConfiguredWallpaper() const;
-  [[nodiscard]] std::string firstRunWallpaperPath() const;
 
   Config m_config;
   bool m_loaded = false; // a load has filled m_config; until then a failed one falls back to the defaults
@@ -404,10 +383,6 @@ private:
   toml::table m_persistedOverridesTable;
   std::set<std::vector<std::string>> m_configFileTables; // what the OverrideHooks::tablesInFiles list
   std::unordered_set<std::string> m_configFileCalendarAccountNames;
-  std::string m_defaultWallpaperPath;
-  std::string m_lastWallpaperPath;
-  std::unordered_map<std::string, std::string> m_monitorWallpaperPaths;
-  std::vector<WallpaperFavorite> m_wallpaperFavorites;
   // By settings key, emptied on reload.
   mutable BoundedCache<std::string, bool> m_effectiveOverrideCache{
       "config.override-answers", {.entries = 4096}, [](const bool&) { return sizeof(bool); }
@@ -480,14 +455,20 @@ private:
   // What the file is known to hold.
   std::optional<std::string> m_overridesOnDisk;
   std::string m_lastMutationError;
-  int m_wallpaperBatchDepth = 0;
-  // What a written wallpaper choice still has to announce, each value covering those before it.
-  enum class WallpaperNotice : std::uint8_t { None, Callback, Reload };
-  WallpaperNotice m_wallpaperNotice = WallpaperNotice::None;
-  void announceWallpaper(WallpaperNotice notice);
   std::optional<ThemeMode> m_unloadedThemeMode; // [theme] mode written and not yet loaded
+  // One per listed feature that keeps state (FeatureSettings::makeState).
+  std::vector<std::unique_ptr<andromeda::config::StoredState>> m_storedState;
+  template <typename State> [[nodiscard]] State& findState() const {
+    for (const auto& held : m_storedState) {
+      if (auto* found = dynamic_cast<State*>(held.get())) {
+        return *found;
+      }
+    }
+    throw std::logic_error("no listed feature keeps this state");
+  }
+  // What watchChanges() of each state returned, run as one.
+  [[nodiscard]] std::function<void()> watchStoredState();
 
-  ChangeCallback m_wallpaperChangeCallback;
   struct ReloadSubscriber {
     ReloadReads reads;
     ReloadCallback callback;

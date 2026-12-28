@@ -28,6 +28,7 @@
 #include "ui/dialogs/file_dialog.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "wallpaper/wallpaper_settings.h"
 #include "wayland/wayland_connection.h"
 #include "widgets/placed_widgets.h"
 
@@ -545,7 +546,7 @@ namespace settings {
     }
     const RowPieces page(*picker.factory, std::move(picker.rows));
     // The pictures of the day are the same on every display.
-    const WallpaperAutomationConfig& automation = ctx.config.wallpaper.automation;
+    const WallpaperAutomationConfig& automation = wallpaperSettings(ctx.config).automation;
     const auto day = std::ranges::find(kDayPictures, picker.dayPart, &DayPicture::key);
     const bool byTheDay = automation.enabled && automation.order == WallpaperAutomationConfig::Order::TimeOfDay
         && day != kDayPictures.end();
@@ -581,14 +582,14 @@ namespace settings {
     }
 
     const auto* show = page.row("wallpaper.enabled");
-    if (show != nullptr && !ctx.config.wallpaper.enabled) {
+    if (show != nullptr && !wallpaperSettings(ctx.config).enabled) {
       auto off = group::card(scale);
       page.control(*off, show, text("show"));
       content.addChild(std::move(off));
     }
     addPreview(content, ctx, picker, page, current, byTheDay);
 
-    const WallpaperConfig& wallpaperConfig = ctx.config.wallpaper;
+    const WallpaperConfig& wallpaperConfig = wallpaperSettings(ctx.config);
     const ThemeMode mode = wallpaper::effectiveThemeMode(shellThemeMode(themeSettings(ctx.config)), picker.lightMode);
     const std::filesystem::path directory =
         wallpaper::selectionDirectory(wallpaperConfig, outputs, picker.display, mode);
@@ -705,7 +706,7 @@ namespace settings {
     // Where the pictures come from stands over them once asked for.
     if (folders) {
       auto card = group::card(scale);
-      page.control(*card, ctx.config.wallpaper.enabled ? show : nullptr, text("show"));
+      page.control(*card, wallpaperSettings(ctx.config).enabled ? show : nullptr, text("show"));
       page.control(*card, each, text("folder-each"));
       for (const std::string& root : roots) {
         const std::string screen = root == "wallpaper" ? std::string{} : root.substr(root.rfind('.') + 1);

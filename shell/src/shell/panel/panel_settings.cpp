@@ -23,6 +23,6 @@ const Schema<ShellPanelConfig>& panelSettingsSchema() {
 
 const andromeda::config::FeatureSettings& panelFeatureSettings() {
   static const andromeda::config::FeatureSettings feature =
-      andromeda::config::declareSettings<ShellPanelConfig>("shell", "panel", "shadow", panelSettingsSchema());
+      andromeda::config::declareSettings<ShellPanelConfig>("shell", "panel", panelSettingsSchema());
   return feature;
 }

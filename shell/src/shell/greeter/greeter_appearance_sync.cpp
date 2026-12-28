@@ -60,6 +60,8 @@
 #include <sys/vfs.h>
 #include <system_error>
 #include "protocols/toml.h"
+#include "wallpaper/wallpaper_choices.h"
+#include "wallpaper/wallpaper_settings.h"
 #include <unistd.h>
 #include <utility>
 #include <vector>
@@ -558,7 +560,7 @@ namespace {
   // (video, shader) cannot be shown by the greeter, which then keeps the desktop image.
   [[nodiscard]] std::unordered_map<std::string, std::string> outputWallpaperSources(const ConfigService& configService) {
     const LockscreenConfig& lock = lockscreenSettings(configService.config());
-    std::unordered_map<std::string, std::string> outputs = configService.monitorWallpaperPaths();
+    std::unordered_map<std::string, std::string> outputs = wallpaperChoices(configService).monitorWallpaperPaths();
     for (const auto& [connector, path] : lock.wallpaperOutputs) {
       outputs.try_emplace(connector);
     }
@@ -1248,7 +1250,7 @@ namespace {
     SyncSnapshot s{
         .themeMode = std::string(resolvedThemeMode),
         .shell = c.shell,
-        .wallpaper = c.wallpaper,
+        .wallpaper = wallpaperSettings(c),
         .lockscreen = lockscreenSettings(c),
         .onScreenKeyboard = onScreenKeyboardSettings(c),
         .greeterSync = greeterSyncSettings(c),
@@ -1260,8 +1262,8 @@ namespace {
         .clockInkTo = g_clockInkTo,
         .hasPlatform = platform != nullptr,
         .outputWallpaperSources = outputWallpaperSources(configService),
-        .defaultWallpaper = configService.getDefaultWallpaperPath(),
-        .greeterSyncWallpaper = configService.getGreeterSyncWallpaperPath(),
+        .defaultWallpaper = wallpaperChoices(configService).getDefaultWallpaperPath(),
+        .greeterSyncWallpaper = wallpaperChoices(configService).getGreeterSyncWallpaperPath(),
         .bakesInFlight = g_bakesInFlight,
         .inSessionPolkit = polkit_session::likelySupportsInSessionPolkitAgent(logindOnSystemBus),
         .greeterScreens = {},
@@ -1288,8 +1290,8 @@ namespace {
         !lock.empty() && LockScreen::liveWallpaperType(lock).empty()) {
       s.lockWallpaper = FileUtils::expandUserPath(lock).string();
     }
-    for (const auto& [connector, path] : configService.monitorWallpaperPaths()) {
-      s.connectorWallpapers.emplace(connector, configService.getWallpaperPath(connector));
+    for (const auto& [connector, path] : wallpaperChoices(configService).monitorWallpaperPaths()) {
+      s.connectorWallpapers.emplace(connector, wallpaperChoices(configService).getWallpaperPath(connector));
     }
     return s;
   }

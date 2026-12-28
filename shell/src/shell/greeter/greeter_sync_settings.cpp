@@ -34,8 +34,7 @@ const Schema<ShellGreeterSyncConfig>& greeterSyncSettingsSchema() {
 }
 
 const andromeda::config::FeatureSettings& greeterSyncFeatureSettings() {
-  static const andromeda::config::FeatureSettings feature = andromeda::config::declareSettings<ShellGreeterSyncConfig>(
-      "shell", "greeter_sync", "session", greeterSyncSettingsSchema()
-  );
+  static const andromeda::config::FeatureSettings feature =
+      andromeda::config::declareSettings<ShellGreeterSyncConfig>("shell", "greeter_sync", greeterSyncSettingsSchema());
   return feature;
 }

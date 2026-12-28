@@ -107,7 +107,8 @@ const Schema<BrightnessConfig>& brightnessSettingsSchema() {
 }
 
 const andromeda::config::FeatureSettings& brightnessFeatureSettings() {
-  static const andromeda::config::FeatureSettings feature =
-      andromeda::config::declareSettings<BrightnessConfig>("", "brightness", "audio", brightnessSettingsSchema());
+  static const andromeda::config::FeatureSettings feature = andromeda::config::declareSettings<BrightnessConfig>(
+      andromeda::config::RootPlace::AfterStore, "brightness", brightnessSettingsSchema()
+  );
   return feature;
 }

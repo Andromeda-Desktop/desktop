@@ -38,7 +38,8 @@ const Schema<SystemConfig>& systemSettingsSchema() {
 }
 
 const andromeda::config::FeatureSettings& systemFeatureSettings() {
-  static const andromeda::config::FeatureSettings feature =
-      andromeda::config::declareSettings<SystemConfig>("", "system", "osd", systemSettingsSchema());
+  static const andromeda::config::FeatureSettings feature = andromeda::config::declareSettings<SystemConfig>(
+      andromeda::config::RootPlace::AfterStore, "system", systemSettingsSchema()
+  );
   return feature;
 }

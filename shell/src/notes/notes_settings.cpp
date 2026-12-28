@@ -23,7 +23,8 @@ const Schema<NotesConfig>& notesSettingsSchema() {
 }
 
 const andromeda::config::FeatureSettings& notesFeatureSettings() {
-  static const andromeda::config::FeatureSettings feature =
-      andromeda::config::declareSettings<NotesConfig>("", "notes", "calendar", notesSettingsSchema());
+  static const andromeda::config::FeatureSettings feature = andromeda::config::declareSettings<NotesConfig>(
+      andromeda::config::RootPlace::AfterStore, "notes", notesSettingsSchema()
+  );
   return feature;
 }

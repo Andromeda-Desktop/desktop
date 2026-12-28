@@ -124,8 +124,9 @@ const Schema<HooksConfig>& hooksSettingsSchema() {
 
 const andromeda::config::FeatureSettings& hooksFeatureSettings() {
   static const andromeda::config::FeatureSettings feature = [] {
-    andromeda::config::FeatureSettings declared =
-        andromeda::config::declareSettings<HooksConfig>("", "hooks", "plugin_settings", hooksSettingsSchema());
+    andromeda::config::FeatureSettings declared = andromeda::config::declareSettings<HooksConfig>(
+        andromeda::config::RootPlace::AfterStore, "hooks", hooksSettingsSchema()
+    );
     declared.loadSummary = loadSummary;
     return declared;
   }();

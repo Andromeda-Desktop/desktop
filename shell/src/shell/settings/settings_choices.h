@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config/config_types.h"
+#include "render/core/wallpaper_types.h"
 
 #include <span>
 #include <string>

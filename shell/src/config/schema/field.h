@@ -1,5 +1,6 @@
 #pragma once
 
+#include "config/color_spec.h"
 #include "config/enum_option.h"
 #include "config/schema/diagnostics.h"
 #include "protocols/toml.h"
@@ -10,6 +11,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -597,6 +599,40 @@ namespace andromeda::config::schema {
             tbl.insert_or_assign(key, *(in.*member));
           }
         }
+    );
+  }
+
+  // optional<ColorSpec> stored as a config string. alwaysEmit writes string-or-empty unconditionally, otherwise only
+  // when set. A present non-string value is a hard error.
+  template <typename Struct>
+  Field<Struct> colorSpecField(
+      std::optional<ColorSpec> Struct::* member, std::string_view key, bool alwaysEmit,
+      std::optional<RowSpec> row = std::nullopt
+  ) {
+    return custom<Struct>(
+        key,
+        [member, key](const toml::table& tbl, Struct& out, std::string_view parentPath, Diagnostics&) {
+          if (!tbl.contains(key)) {
+            return;
+          }
+          auto v = tbl[key].value<std::string>();
+          if (!v) {
+            throw std::runtime_error(joinPath(parentPath, key) + ": expected string ColorSpec");
+          }
+          if (StringUtils::trim(*v).empty()) {
+            out.*member = std::nullopt;
+          } else {
+            out.*member = colorSpecFromConfigString(*v, joinPath(parentPath, key));
+          }
+        },
+        [member, key, alwaysEmit](toml::table& tbl, const Struct& in) {
+          if ((in.*member).has_value()) {
+            tbl.insert_or_assign(key, colorSpecToConfigString(*(in.*member)));
+          } else if (alwaysEmit) {
+            tbl.insert_or_assign(key, std::string{});
+          }
+        },
+        std::move(row)
     );
   }
 

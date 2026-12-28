@@ -9,6 +9,7 @@
 #include "config/theme_settings.h"
 #include "dock/dock_settings.h"
 #include "shell/settings/settings_registry.h"
+#include "wallpaper/wallpaper_settings.h"
 
 #include <fontconfig/fontconfig.h>
 #include <nlohmann/json.hpp>

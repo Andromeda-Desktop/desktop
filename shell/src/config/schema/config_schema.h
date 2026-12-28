@@ -8,9 +8,7 @@
 // emission order.
 namespace andromeda::config::schema {
 
-  const Schema<WallpaperAutomationConfig>& wallpaperAutomationRowsSchema(); // [wallpaper.automation]
-  const Schema<ShellConfig::ShadowConfig>& shellShadowRowsSchema();         // [shell.shadow]
-  const Schema<WallpaperConfig>& wallpaperSchema();
+  const Schema<ShellConfig::ShadowConfig>& shellShadowRowsSchema(); // [shell.shadow]
   const Schema<ShellConfig>& shellSchema();
 
   // True if `path` (a `{section, key, ...}` override path, e.g. {"shell","ui_scale"}

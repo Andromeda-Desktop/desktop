@@ -1,4 +1,5 @@
 #include "shell/settings/settings_choices.h"
+#include "wallpaper/wallpaper_settings.h"
 
 #include <array>
 #include <print>

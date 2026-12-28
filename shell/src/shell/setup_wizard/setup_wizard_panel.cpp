@@ -39,6 +39,7 @@
 #include "ui/scroll_into_view.h"
 #include "ui/style.h"
 #include "util/qr_image.h"
+#include "wallpaper/wallpaper_choices.h"
 
 #include <algorithm>
 #include <chrono>
@@ -695,7 +696,7 @@ std::unique_ptr<Flex> SetupWizardPanel::buildAppearance(float scale) {
 
   {
     const std::string bundled = paths::assetPath("andromeda-wallpaper.png").string();
-    const std::string current = m_config->getDefaultWallpaperPath();
+    const std::string current = wallpaperChoices(*m_config).getDefaultWallpaperPath();
     if (!current.empty() && current != bundled) {
       m_pickedPath = current;
       m_wallpaper = 1;
@@ -707,7 +708,7 @@ std::unique_ptr<Flex> SetupWizardPanel::buildAppearance(float scale) {
         scale, i18n::tr("setup-wizard.andromeda-wallpaper"),
         [this, bundled] {
           m_wallpaper = 0;
-          m_config->setWallpaperPath(std::nullopt, bundled);
+          wallpaperChoices(*m_config).setWallpaperPath(std::nullopt, bundled);
           syncSelection();
         },
         &frame, &m_wallpaperRings[0], &m_wallpaperLabels[0]
@@ -1553,7 +1554,7 @@ void SetupWizardPanel::chooseWallpaper() {
       m_wallpaperLabels[1]->setText(result->filename().string());
     }
     m_config->setOverride({"wallpaper", "directory"}, m_wallpaperDir);
-    m_config->setWallpaperPath(std::nullopt, m_pickedPath);
+    wallpaperChoices(*m_config).setWallpaperPath(std::nullopt, m_pickedPath);
     syncSelection();
   });
 }

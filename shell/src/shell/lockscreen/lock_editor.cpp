@@ -31,6 +31,8 @@
 #include "wayland/wayland_connection.h"
 #include "wayland/wayland_seat.h"
 #include "ui/style.h"
+#include "wallpaper/wallpaper_choices.h"
+#include "wallpaper/wallpaper_settings.h"
 
 #include <cstdlib>
 #include <algorithm>
@@ -305,12 +307,12 @@ void LockEditor::applyWallpaper() {
   if (m_lockScreen == nullptr || m_textureCache == nullptr || m_wallpaper == nullptr) {
     return;
   }
-  const auto& wallpaperConfig = m_config->config().wallpaper;
+  const auto& wallpaperConfig = wallpaperSettings(m_config->config());
   m_wallpaper->setFillMode(wallpaperConfig.fillMode);
   std::string path = m_wall.picked;
   // "Same as desktop", a colour and a live wallpaper show the desktop image here (a colour fills the dim layer).
   if (path.empty() || path.starts_with("color:") || !LockScreen::liveWallpaperType(path).empty()) {
-    path = wallpaperConfig.enabled ? m_config->getWallpaperPath(m_connector) : std::string{};
+    path = wallpaperConfig.enabled ? wallpaperChoices(*m_config).getWallpaperPath(m_connector) : std::string{};
   }
   const WallpaperSpanParams span = wallpaperConfig.fillMode == WallpaperFillMode::Span
       ? computeWallpaperSpanParams(m_wayland->outputs(), m_outputName)
@@ -440,11 +442,12 @@ void LockEditor::layoutScene(float width, float height) {
       && !Style::reduceTransparency()) {
     backdrop = {
         .wallpaper = m_wallpaperPath,
-        .view =
-            {.screenWidth = width,
-             .screenHeight = height,
-             .fillMode = config.wallpaper.fillMode,
-             .span = m_wallpaper->spanParams()},
+        .view = {
+            .screenWidth = width,
+            .screenHeight = height,
+            .fillMode = wallpaperSettings(config).fillMode,
+            .span = m_wallpaper->spanParams()
+        },
     };
   }
   reportDepthWallpaper(preview.clockMaterial == "glass" ? backdrop.wallpaper : std::string{});
@@ -464,7 +467,7 @@ void LockEditor::layoutScene(float width, float height) {
                                     m_sharpLease.luma(), shown.width, shown.height,
                                     {.width = static_cast<int>(width),
                                      .height = static_cast<int>(height),
-                                     .fillMode = config.wallpaper.fillMode,
+                                     .fillMode = wallpaperSettings(config).fillMode,
                                      .fillColor = m_wallpaper->fillColor(),
                                      .span = m_wallpaper->spanParams()}
                                 );
@@ -868,7 +871,7 @@ void LockEditor::setFocus(const Focus& focus) {
 void LockEditor::loadWallpaperItems() {
   const ThemeMode configured = shellThemeMode(themeSettings(m_config->config()));
   const std::string directory = wallpaper::resolveGlobalWallpaperDirectory(
-      m_config->config().wallpaper, wallpaper::effectiveThemeMode(configured, configured == ThemeMode::Light)
+      wallpaperSettings(m_config->config()), wallpaper::effectiveThemeMode(configured, configured == ThemeMode::Light)
   );
   m_wallItems = LockEditorWallpaper::items(m_wall.tab, directory);
   std::vector<std::string> live;

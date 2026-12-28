@@ -5,6 +5,7 @@
 #include "shell/lockscreen/lock_recovery.h"
 #include "shell/osk/osk_settings.h"
 #include "tests/test_check.h"
+#include "wallpaper/wallpaper_settings.h"
 #include "widgets/placed_widgets.h"
 
 #include <cstdlib>
@@ -100,7 +101,7 @@ enabled = ["me/plugin"]
     TEST_CHECK(lockscreen.transitions.empty());
     TEST_CHECK(!lockscreen.greeting);
     TEST_CHECK(!config.features.get<LockscreenWidgetsConfig>().enabled);
-    TEST_CHECK(!config.wallpaper.enabled);
+    TEST_CHECK(!wallpaperSettings(config).enabled);
     TEST_CHECK(config.features.get<PluginsConfig>().enabled.empty());
     TEST_CHECK(config.shell.offlineMode);
     const bool kept = look == Look::Plain;

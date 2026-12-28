@@ -57,7 +57,8 @@ const Schema<ThemeConfig>& themeSettingsSchema() {
 }
 
 const andromeda::config::FeatureSettings& themeFeatureSettings() {
-  static const andromeda::config::FeatureSettings feature =
-      andromeda::config::declareSettings<ThemeConfig>("", "theme", "wallpaper", themeSettingsSchema());
+  static const andromeda::config::FeatureSettings feature = andromeda::config::declareSettings<ThemeConfig>(
+      andromeda::config::RootPlace::AfterStore, "theme", themeSettingsSchema()
+  );
   return feature;
 }

@@ -65,7 +65,8 @@ const Schema<LocationConfig>& locationSettingsSchema() {
 }
 
 const andromeda::config::FeatureSettings& locationFeatureSettings() {
-  static const andromeda::config::FeatureSettings feature =
-      andromeda::config::declareSettings<LocationConfig>("", "location", "nightlight", locationSettingsSchema());
+  static const andromeda::config::FeatureSettings feature = andromeda::config::declareSettings<LocationConfig>(
+      andromeda::config::RootPlace::AfterStore, "location", locationSettingsSchema()
+  );
   return feature;
 }

@@ -162,8 +162,9 @@ const Schema<DockSettings>& dockSettingsSchema() {
 
 const andromeda::config::FeatureSettings& dockFeatureSettings() {
   static const andromeda::config::FeatureSettings feature = [] {
-    andromeda::config::FeatureSettings declared =
-        andromeda::config::declareSettings<DockSettings>("", "dock", "idle", dockSettingsSchema());
+    andromeda::config::FeatureSettings declared = andromeda::config::declareSettings<DockSettings>(
+        andromeda::config::RootPlace::AfterStore, "dock", dockSettingsSchema()
+    );
     declared.overrides = {.tablesInFiles = monitorTablesInFiles, .listedTable = listedDockTable};
     return declared;
   }();

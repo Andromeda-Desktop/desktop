@@ -18,6 +18,7 @@
 #include "shell/lockscreen/lock_surface.h"
 #include "widgets/lockscreen_login_box.h"
 #include "shell/lockscreen/lockscreen_widgets_host.h"
+#include "wallpaper/wallpaper_settings.h"
 
 #include <algorithm>
 #include <charconv>
@@ -131,7 +132,7 @@ void LockscreenWidgetsController::initialize(const LockscreenWidgetsControllerSe
           return isEditing()
               || (m_lockScreen != nullptr && m_lockScreen->isActive())
               || change.changed<LockscreenConfig>()
-              || change.wallpaper
+              || change.changed<WallpaperConfig>()
               || change.changed<AccessibilityConfig>()
               || change.changed<LockscreenWidgetsConfig>()
               || change.changed<PluginsConfig>()

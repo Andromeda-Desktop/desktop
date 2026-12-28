@@ -54,6 +54,7 @@
 #include "dbus/mpris/mpris_settings.h"
 #include "shell/greeter/greeter_sync_settings.h"
 #include "shell/panel/panel_settings.h"
+#include "wallpaper/wallpaper_settings.h"
 #include "widgets/placed_widgets.h"
 #include "widgets/plugin_setting_specs.h"
 
@@ -453,18 +454,19 @@ not_a_setting = true
         {"dim", true, 60, "lock", "", "", true},
         {"off", false, 300, "screen_off", "", "", true, 30},
     };
-    c.wallpaper.enabled = false;
-    c.wallpaper.fillColor = colorSpecFromConfigString("#ff8800");
-    c.wallpaper.transitions = {WallpaperTransition::Wipe, WallpaperTransition::Zoom};
-    c.wallpaper.directory = "/srv/wallpapers"; // absolute: expandUserPath leaves it unchanged
-    c.wallpaper.automation.enabled = true;
-    c.wallpaper.automation.intervalSeconds = 30;
-    c.wallpaper.automation.order = WallpaperAutomationConfig::Order::TimeOfDay;
-    c.wallpaper.automation.morning = "/pictures/morning.jpg";
-    c.wallpaper.automation.day = "/pictures/day.jpg";
-    c.wallpaper.automation.evening = "/pictures/evening.jpg";
-    c.wallpaper.automation.night = "/pictures/night.jpg";
-    c.wallpaper.monitorOverrides = {
+    auto& wallpaper = c.features.get<WallpaperConfig>();
+    wallpaper.enabled = false;
+    wallpaper.fillColor = colorSpecFromConfigString("#ff8800");
+    wallpaper.transitions = {WallpaperTransition::Wipe, WallpaperTransition::Zoom};
+    wallpaper.directory = "/srv/wallpapers"; // absolute: expandUserPath leaves it unchanged
+    wallpaper.automation.enabled = true;
+    wallpaper.automation.intervalSeconds = 30;
+    wallpaper.automation.order = WallpaperAutomationConfig::Order::TimeOfDay;
+    wallpaper.automation.morning = "/pictures/morning.jpg";
+    wallpaper.automation.day = "/pictures/day.jpg";
+    wallpaper.automation.evening = "/pictures/evening.jpg";
+    wallpaper.automation.night = "/pictures/night.jpg";
+    wallpaper.monitorOverrides = {
         {"DP-1", true, colorSpecFromConfigString("#00ff00"), std::string("/srv/wp1"), std::nullopt, std::nullopt},
     };
     c.features.get<AccessibilityConfig>().uiScale = 1.25F;

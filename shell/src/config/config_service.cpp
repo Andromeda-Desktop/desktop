@@ -12,6 +12,7 @@
 #include "config/schema/config_sections.h"
 #include "config/schema/engine.h"
 #include "config/schema/ranges.h"
+#include "config/theme_settings.h"
 #include "core/build_info.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -341,34 +342,50 @@ std::string resolveOverridesPath(const std::string& stateDir) {
 
 // ── Lifecycle ────────────────────────────────────────────────────────────────
 
-ConfigService::WallpaperBatch::WallpaperBatch(ConfigService& config) : m_config(config) {
-  ++m_config.m_wallpaperBatchDepth;
+std::function<void()> ConfigService::watchStoredState() {
+  std::vector<std::function<void()>> announce;
+  for (const auto& state : m_storedState) {
+    announce.push_back(state->watchChanges());
+  }
+  return [announce = std::move(announce)] {
+    for (const auto& one : announce) {
+      one();
+    }
+  };
 }
 
-ConfigService::WallpaperBatch::~WallpaperBatch() {
-  if (--m_config.m_wallpaperBatchDepth == 0) {
-    m_config.announceWallpaper(std::exchange(m_config.m_wallpaperNotice, WallpaperNotice::None));
-  }
+bool ConfigService::stateEditable(std::function<void()> replay) {
+  return !deferWhileOverridesUnsettled(std::move(replay)) && !m_overridesPath.empty();
 }
 
-void ConfigService::announceWallpaper(WallpaperNotice notice) {
-  if (m_wallpaperBatchDepth > 0) {
-    m_wallpaperNotice = std::max(m_wallpaperNotice, notice);
-    return;
+toml::table& ConfigService::storedStateTable(std::string_view key) {
+  return *andromeda::config::ensureTable(m_overridesTable, key);
+}
+
+ThemeMode ConfigService::writtenThemeMode() const { return m_unloadedThemeMode.value_or(themeSettings(m_config).mode); }
+
+bool ConfigService::saveStoredState(std::optional<ThemeMode> themeMode) {
+  if (!writeOverridesToFile()) {
+    kLog.warn("failed to write {}", m_overridesPath);
+    return false;
   }
-  if (notice == WallpaperNotice::None) {
-    return;
+  if (themeMode.has_value()) {
+    m_unloadedThemeMode = themeMode;
   }
-  if (notice == WallpaperNotice::Reload) {
-    loadAll();
-    fireReloadCallbacks();
-  }
-  if (m_wallpaperChangeCallback) {
-    m_wallpaperChangeCallback();
-  }
+  return true;
+}
+
+void ConfigService::reloadForStoredState() {
+  loadAll();
+  fireReloadCallbacks();
 }
 
 ConfigService::ConfigService(DirectoryWatcher* dirs) : m_dirs(dirs) {
+  for (const andromeda::config::FeatureSettings* feature : andromeda::config::featureSettings()) {
+    if (feature->makeState != nullptr) {
+      m_storedState.push_back(feature->makeState(*this));
+    }
+  }
   if (m_dirs != nullptr) {
     m_files.emplace(*m_dirs);
   }
@@ -417,7 +434,9 @@ ConfigService::~ConfigService() {
   if (!m_deferredMutations.empty()) {
     m_dirs = nullptr;
     m_reloadCallbacks.clear();
-    m_wallpaperChangeCallback = {};
+    for (const auto& state : m_storedState) {
+      state->dropCallbacks();
+    }
     m_themeModeDecided = {};
     m_tokenSource = {};
     m_notices = {};
@@ -477,19 +496,11 @@ void ConfigService::addSaveFailedCallback(std::weak_ptr<const void> owner, std::
 }
 
 void ConfigService::forceReload() {
-  const auto oldDefault = m_defaultWallpaperPath;
-  const auto oldLast = m_lastWallpaperPath;
-  const auto oldMonitors = m_monitorWallpaperPaths;
+  const auto announceState = watchStoredState();
 
   loadAll();
 
-  const bool wallpaperChanged =
-      (oldDefault != m_defaultWallpaperPath
-       || oldLast != m_lastWallpaperPath
-       || oldMonitors != m_monitorWallpaperPaths);
-  if (wallpaperChanged && m_wallpaperChangeCallback) {
-    m_wallpaperChangeCallback();
-  }
+  announceState();
   fireReloadCallbacks();
 }
 
@@ -524,7 +535,6 @@ void ConfigService::fireReloadCallbacks() {
         changed += name;
       }
     };
-    add(m_lastChange.wallpaper, "wallpaper");
     add(m_lastChange.shell, "shell");
     for (const std::string_view key : m_lastChange.features.changedKeys()) {
       add(true, key);
@@ -803,9 +813,7 @@ void ConfigService::applyPendingWatchReload() {
     return;
   }
 
-  const auto oldDefault = m_defaultWallpaperPath;
-  const auto oldLast = m_lastWallpaperPath;
-  const auto oldMonitors = m_monitorWallpaperPaths;
+  const auto announceState = watchStoredState();
 
   if (reload == WatchReload::Overrides) {
     kLog.info("reloading {}", m_overridesPath);
@@ -814,15 +822,12 @@ void ConfigService::applyPendingWatchReload() {
 
   kLog.info("config changed, reloading");
   loadAll();
-  const bool wallpaperChanged =
-      (oldDefault != m_defaultWallpaperPath
-       || oldLast != m_lastWallpaperPath
-       || oldMonitors != m_monitorWallpaperPaths);
-  if (wallpaperChanged && m_wallpaperChangeCallback) {
-    m_wallpaperChangeCallback();
-  }
+  announceState();
   fireReloadCallbacks();
-  const WallpaperBatch batch(*this);
+  std::vector<std::shared_ptr<void>> held;
+  for (const auto& state : m_storedState) {
+    held.push_back(state->holdAnnouncements());
+  }
   for (const auto& mutation : std::exchange(m_deferredMutations, {})) {
     mutation();
   }
@@ -950,9 +955,9 @@ void ConfigService::loadOverridesFromFile() {
   m_overridesUnwritten = false;
 
   if (m_overridesPath.empty() || !configFileExists(m_overridesPath)) {
-    m_defaultWallpaperPath.clear();
-    m_lastWallpaperPath.clear();
-    m_monitorWallpaperPaths.clear();
+    for (const auto& state : m_storedState) {
+      state->clear();
+    }
     m_persistedOverridesTable = toml::table{};
     m_appliedOverridesContent.reset();
     m_overridesOnDisk.reset();
@@ -970,10 +975,12 @@ void ConfigService::loadOverridesFromFile() {
     kLog.warn("{}", origin.prefixed(e.description()));
     m_overridesParseError = ConfigProblem{std::move(origin), std::string(e.description())};
     m_overridesTable = toml::table{};
-    // The wallpaper paths stay, as loadAll() keeps the last good config.
+    // The stored state stays, as loadAll() keeps the last good config.
     return;
   }
-  extractWallpaperFromOverrides();
+  for (const auto& state : m_storedState) {
+    state->read(m_overridesTable);
+  }
 }
 
 void ConfigService::setConfigParseError(ConfigProblem problem) {
@@ -1259,9 +1266,9 @@ void ConfigService::loadConfigFiles() {
     m_loaded = true;
     m_configFileTables.clear();
     m_configFileCalendarAccountNames.clear();
-    m_defaultWallpaperPath.clear();
-    m_lastWallpaperPath.clear();
-    m_monitorWallpaperPaths.clear();
+    for (const auto& state : m_storedState) {
+      state->clear();
+    }
     updateLegacyConfigIssues({});
     setConfigParseError({});
     m_configTable = std::make_shared<const toml::table>(config_export::serialize(m_config));
@@ -1322,7 +1329,9 @@ void ConfigService::loadConfigFiles() {
     m_loaded = true;
     m_configFileTables = std::move(configFileTables);
     m_configFileCalendarAccountNames = std::move(configFileCalendarAccountNames);
-    extractWallpaperFromTable(merged);
+    for (const auto& state : m_storedState) {
+      state->read(merged);
+    }
     updateLegacyConfigIssues(std::move(legacyIssues));
 
     if (sidecarNeedsPersist && !safe_layer::active()) {
@@ -1368,23 +1377,18 @@ void ConfigService::parseConfigTable(
 
   // Every schema-backed section is read through the section registry, so the loader
   // cannot recognize a section that the validator and exporter do not.
-  const auto readSections = [&](std::span<const schema::SectionSpec> rows) {
-    for (const schema::SectionSpec& spec : rows) {
-      const auto* sectionTbl = tbl[spec.name].as_table();
-      if (sectionTbl == nullptr) {
-        continue;
-      }
-      try {
-        spec.read(*sectionTbl, config, schemaDiag);
-      } catch (const std::exception& e) {
-        schemaDiag.error(std::string(spec.name), e.what());
-        kLog.warn("{}: {}", spec.name, e.what());
-      }
+  for (const schema::SectionSpec& spec : schema::sections()) {
+    const auto* sectionTbl = tbl[spec.name].as_table();
+    if (sectionTbl == nullptr) {
+      continue;
     }
-  };
-  readSections(schema::leadingSections());
-
-  readSections(schema::sections().subspan(schema::leadingSections().size()));
+    try {
+      spec.read(*sectionTbl, config, schemaDiag);
+    } catch (const std::exception& e) {
+      schemaDiag.error(std::string(spec.name), e.what());
+      kLog.warn("{}: {}", spec.name, e.what());
+    }
+  }
 
   andromeda::config::amendForFeatures(config);
 

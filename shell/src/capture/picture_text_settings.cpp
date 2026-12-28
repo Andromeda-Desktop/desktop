@@ -18,8 +18,7 @@ const Schema<PictureTextConfig>& pictureTextSettingsSchema() {
 }
 
 const andromeda::config::FeatureSettings& pictureTextFeatureSettings() {
-  static const andromeda::config::FeatureSettings feature = andromeda::config::declareSettings<PictureTextConfig>(
-      "shell", "picture_text", "screenshot", pictureTextSettingsSchema()
-  );
+  static const andromeda::config::FeatureSettings feature =
+      andromeda::config::declareSettings<PictureTextConfig>("shell", "picture_text", pictureTextSettingsSchema());
   return feature;
 }

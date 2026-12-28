@@ -15,6 +15,7 @@
 #include "theme/desktop_theme.h"
 #include "tests/async_file_wait.h"
 #include "ui/token_slots.h"
+#include "wallpaper/wallpaper_settings.h"
 
 #include <algorithm>
 #include <array>
@@ -212,7 +213,7 @@ namespace {
       return std::format("theme-overrides.toml lost dock.icon {}", *o.dockIcon);
     }
     const Config& c = shell.config->config();
-    if (c.wallpaper.fillMode != (o.fill ? kFills[*o.fill].first : builtIn.fill)) {
+    if (wallpaperSettings(c).fillMode != (o.fill ? kFills[*o.fill].first : builtIn.fill)) {
       return "config fill_mode differs";
     }
     if (themeSettings(c).mode != (o.mode ? kModes[*o.mode].first : builtIn.mode)) {
@@ -252,7 +253,7 @@ int main() {
       .windowCorner = Tokens::componentWindowRadius,
       .dockIcon = Tokens::componentDockIcon,
       .dockCorner = Tokens::componentDockRadius,
-      .fill = Config{}.wallpaper.fillMode,
+      .fill = wallpaperSettings(Config{}).fillMode,
       .mode = themeSettings(Config{}).mode,
   };
   const std::string s4Root(ConfigService::kThemeOverridesRoot);

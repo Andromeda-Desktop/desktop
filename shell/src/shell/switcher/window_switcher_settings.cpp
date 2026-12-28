@@ -63,7 +63,7 @@ const Schema<WindowSwitcherSettings>& windowSwitcherSettingsSchema() {
 
 const andromeda::config::FeatureSettings& windowSwitcherFeatureSettings() {
   static const andromeda::config::FeatureSettings feature = andromeda::config::declareSettings<WindowSwitcherSettings>(
-      "shell", "window_switcher", "launcher", windowSwitcherSettingsSchema()
+      "shell", "window_switcher", windowSwitcherSettingsSchema()
   );
   return feature;
 }

@@ -32,7 +32,8 @@ const Schema<BluetoothConfig>& bluetoothSettingsSchema() {
 }
 
 const andromeda::config::FeatureSettings& bluetoothFeatureSettings() {
-  static const andromeda::config::FeatureSettings feature =
-      andromeda::config::declareSettings<BluetoothConfig>("", "bluetooth", "battery", bluetoothSettingsSchema());
+  static const andromeda::config::FeatureSettings feature = andromeda::config::declareSettings<BluetoothConfig>(
+      andromeda::config::RootPlace::AfterStore, "bluetooth", bluetoothSettingsSchema()
+  );
   return feature;
 }

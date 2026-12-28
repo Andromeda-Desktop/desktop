@@ -2,6 +2,8 @@
 #include "config/config_types.h"
 #include "config/theme_settings.h"
 #include "async_file_wait.h"
+#include "wallpaper/wallpaper_choices.h"
+#include "wallpaper/wallpaper_settings.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -44,13 +46,16 @@ namespace {
     expect(!std::filesystem::exists(sidecar), "state dir should start without overrides.toml");
 
     ConfigService config;
-    expect(config.getDefaultWallpaperPath() == "/tmp/from-config.png", "path was not read from config.toml");
+    expect(
+        wallpaperChoices(config).getDefaultWallpaperPath() == "/tmp/from-config.png",
+        "path was not read from config.toml"
+    );
 
     expect(config.setOverride({"accessibility", "ui_scale"}, 1.25), "setOverride failed");
     expect(waitFileWritten(sidecar) && std::filesystem::exists(sidecar), "setOverride did not create overrides.toml");
 
     expect(
-        config.getDefaultWallpaperPath() == "/tmp/from-config.png",
+        wallpaperChoices(config).getDefaultWallpaperPath() == "/tmp/from-config.png",
         "config.toml path was dropped by the first sidecar write"
     );
 
@@ -77,16 +82,25 @@ namespace {
       out << "[wallpaper]\nenabled = true\n\n[wallpaper.default]\npath = \"/tmp/from-config.png\"\n";
     }
     ConfigService config;
-    config.setWallpaperPath(std::nullopt, "/tmp/picked.png");
-    expect(config.getDefaultWallpaperPath() == "/tmp/picked.png", "sidecar path did not win once set");
+    wallpaperChoices(config).setWallpaperPath(std::nullopt, "/tmp/picked.png");
+    expect(
+        wallpaperChoices(config).getDefaultWallpaperPath() == "/tmp/picked.png", "sidecar path did not win once set"
+    );
 
     config.forceReload();
-    expect(config.getDefaultWallpaperPath() == "/tmp/picked.png", "sidecar path did not survive a reload");
+    expect(
+        wallpaperChoices(config).getDefaultWallpaperPath() == "/tmp/picked.png", "sidecar path did not survive a reload"
+    );
 
-    config.setWallpaperPath("DP-9", "/tmp/dp9.png");
+    wallpaperChoices(config).setWallpaperPath("DP-9", "/tmp/dp9.png");
     config.forceReload();
-    expect(config.getWallpaperPath("DP-9") == "/tmp/dp9.png", "per-monitor path did not survive a reload");
-    expect(config.getWallpaperPath("DP-8") == "/tmp/picked.png", "unconfigured monitor did not fall back to default");
+    expect(
+        wallpaperChoices(config).getWallpaperPath("DP-9") == "/tmp/dp9.png", "per-monitor path did not survive a reload"
+    );
+    expect(
+        wallpaperChoices(config).getWallpaperPath("DP-8") == "/tmp/picked.png",
+        "unconfigured monitor did not fall back to default"
+    );
     expect(waitFileWritten(root / "state" / "andromeda" / "shell" / "overrides.toml"), "overrides.toml write did not finish");
 
     ::unsetenv("ANDROMEDA_CONFIG_HOME");
@@ -116,7 +130,7 @@ namespace {
 
     ConfigService config;
     expect(
-        config.config().wallpaper.directory == "/tmp/wp-root/pics",
+        wallpaperSettings(config.config()).directory == "/tmp/wp-root/pics",
         "wallpaper.directory did not expand $ANDROMEDA_WP_TEST"
     );
 
@@ -148,16 +162,16 @@ namespace {
     ConfigService config;
     expect(themeSettings(config.config()).mode == ThemeMode::Dark, "global theme mode was not read");
 
-    config.addWallpaperFavorite("/tmp/bookmark.png");
+    wallpaperChoices(config).addWallpaperFavorite("/tmp/bookmark.png");
     config.forceReload();
-    const WallpaperFavorite* bookmark = config.wallpaperFavorite("/tmp/bookmark.png");
+    const WallpaperFavorite* bookmark = wallpaperChoices(config).wallpaperFavorite("/tmp/bookmark.png");
     expect(bookmark != nullptr && !bookmark->themeMode.has_value(), "path-only favorite gained a theme mode");
 
-    config.applyWallpaperSelection(std::nullopt, "/tmp/bookmark.png", bookmark, {});
+    wallpaperChoices(config).applyWallpaperSelection(std::nullopt, "/tmp/bookmark.png", bookmark, {});
     expect(themeSettings(config.config()).mode == ThemeMode::Dark, "path-only favorite changed the global theme mode");
 
-    config.applyWallpaperSelection(
-        std::nullopt, "/tmp/explicit.png", config.wallpaperFavorite("/tmp/explicit.png"), {}
+    wallpaperChoices(config).applyWallpaperSelection(
+        std::nullopt, "/tmp/explicit.png", wallpaperChoices(config).wallpaperFavorite("/tmp/explicit.png"), {}
     );
     expect(themeSettings(config.config()).mode == ThemeMode::Light, "favorite theme_mode was not applied");
     expect(waitFileWritten(root / "state" / "andromeda" / "shell" / "overrides.toml"), "overrides.toml write did not finish");
@@ -186,16 +200,22 @@ namespace {
                               "[wallpaper.monitors.DP-1]\npath = \"/tmp/dp1.png\"\n";
     {
       ConfigService config;
-      expect(config.getDefaultWallpaperPath() == "/tmp/chosen.png", "a failed first load dropped the chosen picture");
-      expect(config.getWallpaperPath("DP-1") == "/tmp/dp1.png", "a failed first load dropped a monitor's picture");
+      expect(
+          wallpaperChoices(config).getDefaultWallpaperPath() == "/tmp/chosen.png",
+          "a failed first load dropped the chosen picture"
+      );
+      expect(
+          wallpaperChoices(config).getWallpaperPath("DP-1") == "/tmp/dp1.png",
+          "a failed first load dropped a monitor's picture"
+      );
     }
 
     expect(waitWritesLanded(), "writes did not finish");
     std::ofstream(sidecar) << "[wallpaper.default\n";
     {
       ConfigService config;
-      expect(config.getDefaultWallpaperPath().empty(), "a broken overrides file gave a picture");
-      expect(config.monitorWallpaperPaths().empty(), "a broken overrides file gave monitor pictures");
+      expect(wallpaperChoices(config).getDefaultWallpaperPath().empty(), "a broken overrides file gave a picture");
+      expect(wallpaperChoices(config).monitorWallpaperPaths().empty(), "a broken overrides file gave monitor pictures");
     }
 
     ::unsetenv("ANDROMEDA_CONFIG_HOME");

@@ -16,6 +16,6 @@ const Schema<MprisConfig>& mprisSettingsSchema() {
 
 const andromeda::config::FeatureSettings& mprisFeatureSettings() {
   static const andromeda::config::FeatureSettings feature =
-      andromeda::config::declareSettings<MprisConfig>("shell", "mpris", "window_switcher", mprisSettingsSchema());
+      andromeda::config::declareSettings<MprisConfig>("shell", "mpris", mprisSettingsSchema());
   return feature;
 }

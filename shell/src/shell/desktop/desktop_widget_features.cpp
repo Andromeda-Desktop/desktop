@@ -51,14 +51,14 @@ namespace desktop_settings {
 
   const andromeda::config::FeatureSettings& desktopWidgetsFeature() {
     static const andromeda::config::FeatureSettings feature = widgets::declarePlacedSection<DesktopWidgetsConfig>(
-        kDesktop, "hooks", widgets::desktopWidgetsSchema, restoreDesktopWidget
+        kDesktop, widgets::desktopWidgetsSchema, restoreDesktopWidget
     );
     return feature;
   }
 
   const andromeda::config::FeatureSettings& lockscreenWidgetsFeature() {
     static const andromeda::config::FeatureSettings feature = widgets::declarePlacedSection<LockscreenWidgetsConfig>(
-        kLockscreen, "desktop_widgets", widgets::lockscreenWidgetsSchema, restoreLockscreenWidget
+        kLockscreen, widgets::lockscreenWidgetsSchema, restoreLockscreenWidget
     );
     return feature;
   }

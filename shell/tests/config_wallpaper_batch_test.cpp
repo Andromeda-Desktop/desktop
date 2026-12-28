@@ -6,6 +6,7 @@
 #include "core/files/directory_watcher.h"
 #include "core/timer_manager.h"
 #include "tests/async_file_wait.h"
+#include "wallpaper/wallpaper_choices.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -48,7 +49,8 @@ namespace {
                                           "[[wallpaper.favorite]]\npath = \"/tmp/night.png\"\ntheme_mode = \"dark\"\n";
 
   void choose(ConfigService& config, const std::string& connector, const std::string& path) {
-    config.applyWallpaperSelection(connector, path, config.wallpaperFavorite(path), {});
+    WallpaperChoices& choices = wallpaperChoices(config);
+    choices.applyWallpaperSelection(connector, path, choices.wallpaperFavorite(path), {});
   }
 
   // T: a reload callback of the theme. W: the wallpaper callback.
@@ -56,9 +58,10 @@ namespace {
     config.addReloadCallback(
         [](const ConfigChangeSet& change) { return change.changed<ThemeConfig>(); }, [&calls] { calls += 'T'; }, "theme"
     );
-    config.setWallpaperChangeCallback([&config, &calls, &shownAtCall] {
+    WallpaperChoices& choices = wallpaperChoices(config);
+    choices.setWallpaperChangeCallback([&choices, &calls, &shownAtCall] {
       calls += 'W';
-      shownAtCall = config.getWallpaperPath("DP-1") + " " + config.getWallpaperPath("DP-2");
+      shownAtCall = choices.getWallpaperPath("DP-1") + " " + choices.getWallpaperPath("DP-2");
     });
   }
 
@@ -70,7 +73,7 @@ namespace {
       std::string shown;
       record(config, calls, shown);
       {
-        const ConfigService::WallpaperBatch batch(config);
+        const WallpaperChoices::Batch batch(wallpaperChoices(config));
         choose(config, "DP-1", "/tmp/one.png");
         choose(config, "DP-2", "/tmp/two.png");
         expect(calls.empty(), "nothing is announced inside the batch");
@@ -81,7 +84,7 @@ namespace {
 
       calls.clear();
       {
-        const ConfigService::WallpaperBatch batch(config);
+        const WallpaperChoices::Batch batch(wallpaperChoices(config));
         choose(config, "DP-1", "/tmp/night.png");
         choose(config, "DP-2", "/tmp/one.png");
       }
@@ -89,7 +92,7 @@ namespace {
 
       calls.clear();
       try {
-        const ConfigService::WallpaperBatch batch(config);
+        const WallpaperChoices::Batch batch(wallpaperChoices(config));
         choose(config, "DP-1", "/tmp/night.png");
         throw std::runtime_error("left early");
       } catch (const std::runtime_error&) {
@@ -111,8 +114,8 @@ namespace {
       expect(waitWritesLanded(), "the startup writes land");
 
       std::ofstream(overrides) << "[accessibility]\nui_scale = 1.25\n";
-      config.setWallpaperPath("DP-1", "/tmp/one.png");
-      config.setWallpaperPath("DP-2", "/tmp/two.png");
+      wallpaperChoices(config).setWallpaperPath("DP-1", "/tmp/one.png");
+      wallpaperChoices(config).setWallpaperPath("DP-2", "/tmp/two.png");
       expect(calls.empty(), "choices wait for the hand edit");
 
       const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
