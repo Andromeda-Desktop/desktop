@@ -25,14 +25,35 @@ if [[ -n ${UBUNTU_E2E_SHARD:-} ]]; then
   mapfile -t scripts < <(printf '%s\n' "${scripts[@]}" | awk -v s="$UBUNTU_E2E_SHARD" '{ split(s, p, "/"); if (NR % p[2] == p[1] % p[2]) print }')
 fi
 mkdir -p "$OUT/src"
-# Tracked and new files without the Link submodule; rsync keeps the build dirs and the wrap download.
-git -C "$ROOT" ls-files -co --exclude-standard -z | grep -zv '^link/' |
+git -C "$ROOT" ls-files -co --exclude-standard -z -- . ':(exclude)link' |
   rsync -a --from0 --files-from=- "$ROOT/" "$OUT/src/"
 
 # Kept between runs: compiled objects, Rust crates and libghostty (tools/ci-cache.sh keeps them for CI).
 CACHE=$OUT/cache
 mkdir -p "$CACHE"/{ccache,cargo,target,libghostty-vt} "$OUT/src/system/target"
 [[ -f $OUT/src/andromeda-term/libghostty-vt/.version ]] || cp -a "$CACHE/libghostty-vt" "$OUT/src/andromeda-term/"
+link_bins=()
+for t in "${scripts[@]}"; do
+  case ${t##*/} in
+    link_clipboard.sh|link_control.sh|link_devices.sh|link_notifications.sh|link_notifications_sync.sh)
+      link_bins+=(andromeda-linkd andromeda-link-phone andromeda-link-session) ;;
+    link_calls.sh|link_files_shell.sh|link_media.sh|link_phone_page.sh|link_ring.sh|link_share_shell.sh|link_status_shell.sh|lock_call.sh)
+      link_bins+=(andromeda-linkd andromeda-link-phone) ;;
+    link_mirror.sh) link_bins+=(andromeda-linkd andromeda-link-phone andromeda-link-mirror) ;;
+    link_apps.sh) link_bins+=(andromeda-link-apps) ;;
+    quickshare_daemon.sh|quickshare_shell.sh) link_bins+=(andromeda-linkd andromeda-quickshare) ;;
+    quickshare.sh) link_bins+=(andromeda-quickshare) ;;
+  esac
+done
+link_mount=()
+if ((${#link_bins[@]})); then
+  [[ -f $ROOT/link/Cargo.toml ]] || { echo 'Link tests need the Link checkout: git submodule update --init link' >&2; exit 2; }
+  mapfile -t link_bins < <(printf '%s\n' "${link_bins[@]}" | sort -u)
+  mkdir -p "$OUT/src/link" "$CACHE/link-target"
+  git -C "$ROOT/link" ls-files -co --exclude-standard -z |
+    rsync -a --from0 --files-from=- "$ROOT/link/" "$OUT/src/link/"
+  link_mount=(-v "$CACHE/link-target:/src/link/target" -e "LINK_BINS=${link_bins[*]}")
+fi
 # The same switches as in tools/ubuntu-build.sh: mold, and no debug info (same code and checks). Without debug info an
 # object does not name its build directory, so ccache serves the andromeda-ui of one app to every other.
 build_env=()
@@ -51,7 +72,7 @@ RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-
   libei-dev libxcb-xtest0-dev dbus dbus-bin libglib2.0-bin grim wtype jq wl-clipboard foot imagemagick ffmpeg pipewire pipewire-bin wireplumber \
   pulseaudio-utils gstreamer1.0-tools xdotool mpv flatpak libgl1-mesa-dri mesa-vulkan-drivers fonts-inter fonts-noto-core \
   fonts-noto-color-emoji python3-gi python3-dbus python3-pil gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
-  gstreamer1.0-plugins-bad gstreamer1.0-libav \
+  gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-pipewire qt6-base-dev qt6-wayland protobuf-compiler libclang-dev \
   xkb-data gdb systemd procps iproute2 openssl tesseract-ocr tesseract-ocr-eng attr libnotify-bin libjpeg-turbo-progs python3-cairo bc xdg-desktop-portal xdg-utils gstreamer1.0-plugins-ugly at-spi2-core gir1.2-atspi-2.0
 # The container runs as the caller's uid; dbus-daemon and id need it in the passwd database.
 RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e
@@ -74,7 +95,8 @@ done
 # quickshare and link_mirror unshare a user and net namespace; the default seccomp profile refuses it.
 docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${gpu[@]}" -e HOME=/tmp --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT/src:/src" -w /src \
   -v "$CACHE/ccache:/ccache" -e CCACHE_DIR=/ccache -e CCACHE_BASEDIR=/src -e CCACHE_NOHASHDIR=1 -e CCACHE_MAXSIZE=3G -v "$CACHE/cargo:/tmp/.cargo" -v "$CACHE/target:/src/system/target" "${build_env[@]}" \
-  -e USER="$(id -un)" -e E2E_PASSWORD=andromeda-e2e -e NOCTALIA -e SCRIPTS="${scripts[*]}" -e UBUNTU_E2E_SHARD -e PORTAL=/usr/libexec/xdg-desktop-portal "$IMAGE" bash -c '
+  "${link_mount[@]}" -e USER="$(id -un)" -e E2E_PASSWORD=andromeda-e2e -e "NOCTALIA=${NOCTALIA:-/src/shell/build-debug/andromeda-shell}" \
+  -e SCRIPTS="${scripts[*]}" -e UBUNTU_E2E_SHARD -e PORTAL=/usr/libexec/xdg-desktop-portal "$IMAGE" bash -c '
   set -o pipefail
   step() { echo "time: $((SECONDS / 60))m$((SECONDS % 60))s $1"; }
   # A setup that failed halfway leaves a dir without build.ninja; remove it and set up again. Setups mostly wait on one
@@ -119,6 +141,21 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
       for dir in apps/files apps/terminal apps/viewer apps/markup apps/player apps/editor apps/time apps/store apps/wallpaper andromeda-app-kit; do meson compile -C $dir/build --ninja-args=-k0 || exit 10; done &&
       meson compile -C andromeda-preview/build-debug && step apps >&3 && wait "$cargo" && step system >&3
   } 3>&1 > /src/build.log 2>&1 || exit 10
+  if [ -n "${LINK_BINS:-}" ]; then
+    link_args=()
+    for bin in $LINK_BINS; do
+      case $bin in
+        andromeda-linkd) package=link-daemon ;;
+        andromeda-link-apps) package=link-mirror ;;
+        andromeda-quickshare) package=link-quickshare ;;
+        *) package=${bin#andromeda-} ;;
+      esac
+      link_args+=(-p "$package" --bin "$bin")
+    done
+    (cd link && PATH=/usr/lib/rust-1.97/bin:$PATH cargo build --locked --target-dir /src/link/target "${link_args[@]}") \
+      >> /src/build.log 2>&1 || exit 10
+    step Link
+  fi
   if [ -n "$units" ]; then
     meson test -C compositor/build-debug --no-rebuild --print-errorlogs > /src/unit.log 2>&1 || unit=1
     meson test -C shell/build-debug --no-rebuild --print-errorlogs >> /src/unit.log 2>&1 || unit=1
@@ -165,7 +202,11 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
     n=$(basename "$t" .sh); ! grep -qx "$n" tests/e2e/helpers.txt || continue
     touch "$d/started"
     rc=0; timeout -k 10 900 bash "$t" > "$d/$n.log" 2>&1 || rc=$?
-    case $rc in 0) echo "pass $n" ;; 77) echo "skip $n" ;; *) echo "FAIL $n"; why "$n"; echo "$n" >> /src/e2e-failed.txt ;; esac
+    case $rc in
+      0) echo "pass $n" ;;
+      77) echo "skip $n"; grep -m 1 "^SKIP:" "$d/$n.log" || true ;;
+      *) echo "FAIL $n"; why "$n"; echo "$n" >> /src/e2e-failed.txt ;;
+    esac
   done
   step scripts
   mkdir -p /src/e2e-logs && cp "$d"/*.log /src/e2e-logs/ 2> /dev/null

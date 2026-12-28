@@ -11,6 +11,7 @@ OUT=${OUT:-$(pwd)/artifacts/link-desk-mirror}
 source "$(dirname "$0")/lib.sh"
 LINK_BIN=${LINK_BIN:-$ROOT/link/target/debug}
 LINK_APP=${LINK_APP:-$ROOT/link/target/window/window/andromeda-link-app}
+[[ -x $LINK_APP ]] || { echo "SKIP: no libdesk-built Link window at $LINK_APP"; exit 77; }
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 boot_headless 1
 rm -f "$OUT"/*.png "$OUT/steps.txt" "$OUT/hold.jsonl" "$OUT/app.log"

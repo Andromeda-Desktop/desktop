@@ -141,6 +141,12 @@ export -f start_andromeda_system
 
 source "$ROOT/tests/e2e/wait.sh"
 
+require_user_manager() {
+  env -u DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR="$1" systemctl --user show-environment > /dev/null 2>&1 && return 0
+  echo "SKIP: no systemd user manager answers in $1 (real transient cgroups required)"
+  exit 77
+}
+
 # install_wallpaper_app: the shell opens Wallpaper, a process of its own, through its desktop entry; this one starts
 # this tree's build. Call after boot_headless and before the shell starts.
 install_wallpaper_app() {
