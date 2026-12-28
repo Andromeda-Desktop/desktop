@@ -24,7 +24,7 @@
 #include "output/enable_overrides.h"
 #include "output/screens.h"
 #include "scene/effect_registry.h"
-#include "scene/effect_selection.h"
+#include "scene/effect_slots.h"
 #include "scene/scene_layers.h"
 #include "server/hang_watch.h"
 #include "server/xdg_session_state.h"
@@ -364,16 +364,8 @@ namespace andromeda {
     void setPointerPort(PointerPort& port) { m_ports.pointer = &port; }
     [[nodiscard]] EffectRegistry& effects() { return m_effects; }
     [[nodiscard]] const EffectRegistry& effects() const { return m_effects; }
-    [[nodiscard]] EffectSlot& cursorEffectSlot() { return m_cursorEffectSlot; }
-    [[nodiscard]] const EffectSlot& cursorEffectSlot() const { return m_cursorEffectSlot; }
-    [[nodiscard]] EffectHoldCounts effectHoldCounts(const EffectPool& pool, const EffectSlot* excluded = nullptr) const;
-    [[nodiscard]] std::vector<std::string> runtimeEffectSelectors() const;
-    [[nodiscard]] std::vector<View*> sortedEffectViews() const;
-    void resolveEffectSlot(EffectSlot& slot, EffectKind kind, bool active = true);
-    void resolveOutputEffect(Output& output);
-    void reconcileEffectSelections();
-    [[nodiscard]] EffectSlotActionResult
-    applyEffectAction(EffectSlot& slot, EffectKind kind, EffectSlotAction action, std::string_view argument);
+    [[nodiscard]] EffectSlots& effectSlots() { return m_effectSlots; }
+    [[nodiscard]] const EffectSlots& effectSlots() const { return m_effectSlots; }
 
     [[nodiscard]] AnimationLoop& animationLoop() const { return *m_animationLoop; }
     [[nodiscard]] CloseSnapshots& closeSnapshots() const { return m_windows.closeSnapshots(); }
@@ -1109,9 +1101,8 @@ namespace andromeda {
     std::unique_ptr<AnimationLoop> m_animationLoop; // above m_effects, which reads its clock, and every owner it ticks
     ModelContext m_model;
     DisplacedWindows m_displaced{m_model};
-    EffectRegistry m_effects;
-    EffectSelection m_effectSelection;
-    EffectSlot m_cursorEffectSlot;
+    EffectRegistry m_effects{m_model};
+    EffectSlots m_effectSlots{m_model};
     wlr_xdg_shell* m_xdgShell = nullptr;
     wlr_xdg_toplevel_tag_manager_v1* m_xdgToplevelTagManager = nullptr;
     wlr_xdg_decoration_manager_v1* m_xdgDecorationManager = nullptr;

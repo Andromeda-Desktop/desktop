@@ -920,7 +920,7 @@ namespace andromeda {
     m_effects.detach();
     m_effects.resetSlots();
     if (hadRuntimeEffects) {
-      m_server->effects().prepare(m_model.device.renderer());
+      m_model.effects.prepare(m_model.device.renderer());
     }
     m_openingParentRequested = false;
     m_launchToken.reset();

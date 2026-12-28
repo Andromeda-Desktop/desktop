@@ -1093,9 +1093,10 @@ namespace andromeda {
             .displaced = m_displaced,
             .session = m_sessionState,
             .animation = *m_animationLoop,
+            .effects = m_effects,
+            .effectSlots = m_effectSlots,
             .ports = m_ports,
-        },
-        m_effects(*this) {
+        } {
     m_ports.activity = this;
     m_ports.focus = m_focus.get();
     m_ports.events = this;
@@ -1174,8 +1175,7 @@ namespace andromeda {
       throw std::runtime_error("renderer or allocator opened an excluded GPU");
     }
 
-    m_cursorEffectSlot.configuredSelector = config().effects.cursor;
-    resolveEffectSlot(m_cursorEffectSlot, EffectKind::Cursor);
+    m_effectSlots.resolveCursor();
     effectRegistry().prepare(m_device.renderer());
     m_compositor = wlr_compositor_create(m_device.display(), 5, m_device.renderer());
     m_shmResidencyBarrier = std::make_unique<ShmResidencyBarrier>(m_device.display(), m_compositor);
@@ -2688,18 +2688,18 @@ namespace andromeda {
       refreshColorProfiles();
       watchFiles();
     });
-    m_configBanner = std::make_unique<ConfigBanner>(*this, m_layers.banner());
+    m_configBanner = std::make_unique<ConfigBanner>(m_device, m_screens, m_layers.banner());
     m_shellNotice = std::make_unique<ShellNotice>(*this, m_layers.banner());
     if (m_lockFileManaged && !greeterMode()) {
       m_shellNotice->shellMissing();
     }
-    m_fpsOverlay = std::make_unique<FpsOverlay>(*this, m_layers.banner());
-    m_screenCorners = std::make_unique<ScreenCorners>(*this, m_layers.screenCorners());
+    m_fpsOverlay = std::make_unique<FpsOverlay>(m_device, m_screens, m_layers.banner());
+    m_screenCorners = std::make_unique<ScreenCorners>(m_screens, m_layers.screenCorners());
     watchFiles();
     showConfigDiagnostics();
     m_quitConfirm = std::make_unique<QuitConfirm>(*this, m_layers.quitConfirm());
     m_snapFlyout = std::make_unique<SnapFlyout>(*this, m_layers.snapFlyout());
-    m_titleBarMotion = std::make_unique<TitleBarMotion>(*this);
+    m_titleBarMotion = std::make_unique<TitleBarMotion>(*m_animationLoop, m_screens);
     m_snapAssist = std::make_unique<SnapAssist>(*this, m_layers.snapAssist());
     m_snapFlyout->setOnSnapped([this](View& view, SnapZone zone) { m_snapAssist->start(view, zone); });
     m_startupCmd = startupCmd;

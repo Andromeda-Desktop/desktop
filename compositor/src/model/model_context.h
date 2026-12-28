@@ -6,6 +6,8 @@ namespace andromeda {
 
   class AnimationLoop;
   class DisplacedWindows;
+  class EffectRegistry;
+  class EffectSlots;
   class RenderDevice;
   class SceneLayers;
   class Screens;
@@ -22,6 +24,8 @@ namespace andromeda {
     DisplacedWindows& displaced;
     const SessionState& session; // the model reads it, only Server writes it
     AnimationLoop& animation;
+    EffectRegistry& effects;
+    EffectSlots& effectSlots;
     const ModelPorts& ports;
   };
 

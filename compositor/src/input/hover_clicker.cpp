@@ -5,6 +5,7 @@
 #include "input/event_time.h"
 #include "input/input_capture.h"
 #include "input/large_text_reader.h"
+#include "model/model_context.h"
 #include "scene/appearance_settings.h"
 #include "scene/hover_ring.h"
 #include "server/desktop_shell.h"
@@ -176,7 +177,8 @@ namespace andromeda {
       return;
     }
     if (m_ring == nullptr) {
-      m_ring = std::make_unique<HoverRing>(m_server);
+      const ModelContext& model = m_server.model();
+      m_ring = std::make_unique<HoverRing>(model.animation, model.layers, model.screens);
     }
     const bool steps = appearanceSettings().reduceMotion;
     const wlr_cursor* cursor = m_server.cursor()->wlr();

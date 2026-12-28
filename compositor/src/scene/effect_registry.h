@@ -23,7 +23,7 @@ struct wlr_renderer;
 namespace andromeda {
 
   class Output;
-  class Server;
+  struct ModelContext;
 
   // One compiled program per referenced preset for the current renderer, plus
   // the built-in lifecycle fade. Prepares at startup, on reload with the
@@ -31,7 +31,7 @@ namespace andromeda {
   // a render callback. Failures are cached as null with a diagnostic.
   class EffectRegistry {
   public:
-    explicit EffectRegistry(Server& server);
+    explicit EffectRegistry(const ModelContext& model);
     ~EffectRegistry();
     EffectRegistry(const EffectRegistry&) = delete;
     EffectRegistry& operator=(const EffectRegistry&) = delete;
@@ -104,7 +104,7 @@ namespace andromeda {
     // Forgets the deformation program so the next prepare() that needs it compiles afresh.
     void dropDeformation();
 
-    Server* m_server = nullptr;
+    const ModelContext& m_model;
     wlr_renderer* m_renderer = nullptr;
     // The renderer a prepare() waits on while a render job holds the GL context; null when none waits.
     wlr_renderer* m_prepareWaiting = nullptr;

@@ -38,6 +38,8 @@
 #include "output/zoom.h"
 #include "protocols/async_file_writer.h"
 #include "qos/holds.h"
+#include "scene/effect_registry.h"
+#include "scene/effect_slots.h"
 #include "scene/glass_panel.h"
 #include "scene/node.h"
 #include "scene/scene_layers.h"
@@ -302,7 +304,7 @@ namespace andromeda {
         placeHeldFrame(m_configuredSubmit.has_value() ? &m_configuredSubmit->state : nullptr);
       }
     }
-    m_server->resolveOutputEffect(*this);
+    m_model.effectSlots.resolveOutput(*this);
     applyOutputEffects();
 
     for (uint32_t layer = 0; layer < kLayerCount; ++layer) {
@@ -350,11 +352,11 @@ namespace andromeda {
   }
 
   bool Output::audioPending() const {
-    return m_effectAudio != m_server->effects().audio() && wlr_scene_output_audio_active(m_sceneOutput);
+    return m_effectAudio != m_model.effects.audio() && wlr_scene_output_audio_active(m_sceneOutput);
   }
 
   void Output::applyOutputEffects() {
-    EffectRegistry& registry = m_server->effects();
+    EffectRegistry& registry = m_model.effects;
     const Effects& settings = config().effects;
     // Nothing configured: touch nothing (no addon, no scene calls). The registry's counts are zero too; a bound
     // screen or cursor slot keeps a ledger instance, so it is still detached below.
@@ -363,7 +365,7 @@ namespace andromeda {
     }
     wlr_scene_output_set_effect_capture_policy(m_sceneOutput, settings.inCapture);
     const std::string_view screenName = m_screenEffectSlot.effectiveName();
-    const std::string_view cursorName = m_server->cursorEffectSlot().effectiveName();
+    const std::string_view cursorName = m_model.effectSlots.cursorSlot().effectiveName();
     const bool suspended = registry.ledger().suspended();
     fx_effect_shader* screen = suspended ? nullptr : registry.preset(screenName, EffectKind::Screen);
     const EffectPreset* screenPreset = screen != nullptr ? registry.presetConfig(screenName) : nullptr;
@@ -434,10 +436,10 @@ namespace andromeda {
 
   bool Output::effectCapturePending(int captureLocks) const {
     // Keyed on configuration, not instances: a close snapshot keeps its window slots after its instances leave.
-    return captureLocks > 0 && !config().effects.inCapture && m_server->effects().inPlaceReferenced();
+    return captureLocks > 0 && !config().effects.inCapture && m_model.effects.inPlaceReferenced();
   }
 
-  unsigned Output::effectEligible() const { return m_server->effects().ledger().eligible(this); }
+  unsigned Output::effectEligible() const { return m_model.effects.ledger().eligible(this); }
 
   wlr_box Output::layoutBox() const {
     wlr_box box{.x = m_arrangedLayoutX, .y = m_arrangedLayoutY, .width = 0, .height = 0};
@@ -3334,7 +3336,7 @@ namespace andromeda {
     // Effect time moves only on effect frames, which caps them at max_fps. It follows the clock while nothing here
     // needs frames of its own, so a new instance starts from now, and while the clock is frozen, so the first frozen
     // frame draws the frozen instant.
-    const EffectRegistry& effects = m_server->effects();
+    const EffectRegistry& effects = m_model.effects;
     bool stampEffectTime =
         effectFrame || (effectEligible() == 0 && (effects.persistentReferenced() || effects.active()));
 #ifdef ANDROMEDA_TEST_IPC

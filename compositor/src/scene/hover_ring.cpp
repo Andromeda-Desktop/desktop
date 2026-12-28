@@ -6,9 +6,10 @@
 #include "input/event_time.h"
 #include "input/hover_click.h"
 #include "output/output.h"
+#include "output/screens.h"
 #include "scene/appearance_settings.h"
+#include "scene/scene_layers.h"
 #include "scene/text_buffer.h"
-#include "server/server.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -31,11 +32,14 @@ namespace andromeda {
     }
   } // namespace
 
-  HoverRing::HoverRing(Server& server) : m_server(server) { m_server.animationLoop().add(*this); }
+  HoverRing::HoverRing(AnimationLoop& loop, const SceneLayers& layers, const Screens& screens)
+      : m_loop(loop), m_layers(layers), m_screens(screens) {
+    m_loop.add(*this);
+  }
 
   HoverRing::~HoverRing() {
     hide();
-    m_server.animationLoop().remove(*this);
+    m_loop.remove(*this);
   }
 
   void HoverRing::show(double x, double y, uint64_t since, uint64_t delay, bool steps) {
@@ -44,7 +48,7 @@ namespace andromeda {
     m_steps = steps;
     if (m_node == nullptr) {
       // In the scene only while shown, so hit tests and frames cost nothing more without it.
-      m_node = wlr_scene_buffer_create(&m_server.scene()->tree, nullptr);
+      m_node = wlr_scene_buffer_create(&m_layers.scene()->tree, nullptr);
       if (m_node == nullptr) {
         return;
       }
@@ -52,8 +56,8 @@ namespace andromeda {
       m_pixels = 0;
     }
     // Above the lock, under the screen corners.
-    wlr_scene_node_place_below(&m_node->node, &m_server.layers().screenCorners()->node);
-    const Output* output = m_server.outputAt(x, y);
+    wlr_scene_node_place_below(&m_node->node, &m_layers.screenCorners()->node);
+    const Output* output = m_screens.at(x, y);
     if (output != nullptr) {
       m_output = output->wlr();
     }

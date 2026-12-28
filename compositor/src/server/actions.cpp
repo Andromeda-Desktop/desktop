@@ -2461,9 +2461,9 @@ namespace andromeda {
         }
         slot = &output->screenEffectSlot();
       } else {
-        slot = &server.cursorEffectSlot();
+        slot = &server.effectSlots().cursorSlot();
       }
-      const EffectSlotActionResult result = server.applyEffectAction(*slot, Kind, Action, name);
+      const EffectSlotActionResult result = server.effectSlots().apply(*slot, Kind, Action, name);
       if (result.error) {
         return reject(error, *result.error);
       }

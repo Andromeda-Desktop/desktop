@@ -15,6 +15,7 @@
 #include "model/overview_port.h"
 #include "output/output.h"
 #include "scene/effect_registry.h"
+#include "scene/effect_slots.h"
 #include "scene/surface_blur.h"
 #include "server/server.h"
 #include "view/game_identity.h"
@@ -781,7 +782,7 @@ namespace andromeda {
       slot.configuredSelector = selector;
       slot.configuredSource = source;
       if (!frame) {
-        m_server->resolveEffectSlot(slot, kind, mapped());
+        m_model.effectSlots.resolve(slot, kind, mapped());
       }
       if (mapped() && before != std::tuple(slot.name, slot.pool, slot.source(), slot.suppressed)) {
         scheduleFrame();

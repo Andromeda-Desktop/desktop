@@ -150,7 +150,10 @@ namespace andromeda {
       endLayoutInteractions();
     }
     if (effects.effects) {
-      reconcileEffectSelections();
+      m_effectSlots.reconcile();
+      // Pruning can change source before the later rule refresh sees it; overlay
+      // metadata can change without changing the selected border name.
+      scheduleIpcWindowsEvent();
     }
     if (effects.animation || effects.effects) {
       effectRegistry().prepare(m_device.renderer());
@@ -230,7 +233,7 @@ namespace andromeda {
       m_cursor->cancelStaleTiledResize();
     }
     if (effects.viewChrome) {
-      for (View* view : sortedEffectViews()) {
+      for (View* view : m_effectSlots.sortedViews()) {
         view->refreshConfigChrome();
       }
       Popup::applyGlassToAll();
@@ -245,7 +248,7 @@ namespace andromeda {
       }
     }
     if (effects.effects && !effects.viewChrome) {
-      for (View* view : sortedEffectViews()) {
+      for (View* view : m_effectSlots.sortedViews()) {
         view->applyDynamicRules();
       }
     }
