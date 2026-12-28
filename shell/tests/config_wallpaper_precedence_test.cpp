@@ -226,9 +226,41 @@ namespace {
     removeTree(root);
   }
 
+  // A fresh profile shows the bundled picture until setup is complete, also with the wizard turned off.
+  void checkBundledPictureWithoutWizard() {
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path() / ("noctalia-wallpaper-no-wizard-" + std::to_string(::getpid()));
+    removeTree(root);
+    const auto state = root / "state" / "andromeda" / "shell";
+    std::filesystem::create_directories(root / "config" / "andromeda" / "shell");
+    std::filesystem::create_directories(state);
+    std::filesystem::create_directories(root / "data");
+    ::setenv("ANDROMEDA_CONFIG_HOME", (root / "config").c_str(), 1);
+    ::setenv("ANDROMEDA_STATE_HOME", (root / "state").c_str(), 1);
+    ::setenv("ANDROMEDA_DATA_HOME", (root / "data").c_str(), 1);
+    std::ofstream(root / "config" / "andromeda" / "shell" / "config.toml") << "[shell]\nsetup_wizard_enabled = false\n";
+
+    {
+      ConfigService config;
+      expect(!config.shouldRunSetupWizard(), "the wizard runs although it is turned off");
+      expect(
+          wallpaperChoices(config).getWallpaperPath("DP-1").ends_with("andromeda-wallpaper.png"),
+          "a fresh profile without the wizard has no picture"
+      );
+      std::ofstream(state / ".setup-complete") << "";
+      expect(wallpaperChoices(config).getWallpaperPath("DP-1").empty(), "the bundled picture outlived the setup");
+    }
+
+    ::unsetenv("ANDROMEDA_CONFIG_HOME");
+    ::unsetenv("ANDROMEDA_STATE_HOME");
+    ::unsetenv("ANDROMEDA_DATA_HOME");
+    removeTree(root);
+  }
+
 } // namespace
 
 int main() {
+  checkBundledPictureWithoutWizard();
   checkPicturesSurviveFailedFirstLoad();
   checkConfigSurvivesFirstSidecarWrite();
   checkSidecarPathOutranksConfigFilePath();

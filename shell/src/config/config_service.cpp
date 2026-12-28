@@ -626,14 +626,13 @@ void ConfigService::fireReloadCallbacks() {
   kLog.info("reload: {} of {} subscribers ran, {:.1F} ms", ran, subscribers, total.elapsedMs());
 }
 
-bool ConfigService::shouldRunSetupWizard() const {
-  if (!m_config.shell.setupWizardEnabled) {
-    return false;
-  }
+bool ConfigService::setupPending() const {
   // Single canonical signal: the marker file. If we have no state dir we cannot
   // persist completion, so never show the wizard (it would loop forever).
   return !m_setupMarkerPath.empty() && !setupMarkerPresent();
 }
+
+bool ConfigService::shouldRunSetupWizard() const { return m_config.shell.setupWizardEnabled && setupPending(); }
 
 bool ConfigService::setupMarkerPresent() const { return configFileExists(m_setupMarkerPath); }
 

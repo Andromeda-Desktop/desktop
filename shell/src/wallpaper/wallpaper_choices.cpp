@@ -72,7 +72,7 @@ bool WallpaperChoices::hasConfiguredWallpaper() const {
 }
 
 std::string WallpaperChoices::firstRunWallpaperPath() const {
-  if (!m_store.shouldRunSetupWizard()) {
+  if (!m_store.setupPending()) {
     return {};
   }
   if (hasConfiguredWallpaper()) {
