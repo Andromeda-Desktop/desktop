@@ -175,7 +175,7 @@ namespace andromeda {
   int ScreenContent::arrangeLayer(wlr_scene_tree* tree, const wlr_box* fullArea, wlr_box* usableArea, bool exclusive) {
     int keyboardZone = 0;
     // The shell bar owns the screen edge: in the exclusive pass it claims its zone before other surfaces of its
-    // layer, whatever their stacking order (raiseStatusSurfaces moves it to the top of the tree).
+    // layer, whatever their stacking order (LayerSurfaces::raiseStatus moves it to the top of the tree).
     for (const bool status : {true, false}) {
       if (!exclusive && !status) {
         break;
