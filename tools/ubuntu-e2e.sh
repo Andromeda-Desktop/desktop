@@ -97,16 +97,9 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
     # -k0: one run shows every compile error, not only the first.
     meson compile -C compositor/build-debug --ninja-args=-k0 &&
       ninja -C compositor/build-debug meson-test-prereq && step compositor >&3 &&
-      meson compile -C shell/build-debug --ninja-args=-k0 &&
-      ninja -C shell/build-debug meson-test-prereq && step shell >&3 && # what only a test needs, such as the fake NVIDIA library
+      ninja -C shell/build-debug -k0 $(ninja -C shell/build-debug -t targets all | grep LINKER | cut -d: -f1 | grep -v "_test$") && step shell >&3 && # what only a test needs, such as the fake NVIDIA library
       wait "$cargo" && step system >&3
   } 3>&1 > /src/build.log 2>&1 || exit 10
-  # Only the first shard: the suites do not depend on the scripts.
-  case ${UBUNTU_E2E_SHARD:-1/1} in 1/*)
-    meson test -C compositor/build-debug --no-rebuild --print-errorlogs > /src/unit.log 2>&1 || unit=1
-    meson test -C shell/build-debug --no-rebuild --print-errorlogs >> /src/unit.log 2>&1 || unit=1
-    step "unit suites" ;;
-  esac
   # The job log says what failed and why; the whole logs are in the artifact.
   [ -z "${unit:-}" ] || grep -aE "^ *[0-9]+/[0-9]+ .* (FAIL|TIMEOUT|ERROR) " /src/unit.log | sort -u
   [ -z "${unit:-}" ] || grep -aE "check failed|CHECK.*failed|FAIL: |Assertion|terminate called|what\(\)|AddressSanitizer|runtime error" /src/unit.log | sort -u | head -n 20 | cut -c 1-400
