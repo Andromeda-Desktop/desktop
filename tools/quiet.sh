@@ -213,7 +213,7 @@ cmd_build() {
   mkdir -p "$tmp-build"
   SECONDS=0
   case $m in
-    shell) base=shell/build-f7; build_step "build $m" "$log" "$m" andromeda-shell andromeda-shell.so ;;
+    shell) base=shell/build-f7; build_step "build $m" "$log" "$m" andromeda-shell andromeda-shell.so andromeda-greeter.so ;;
     system | link) base=$m; build_step "build $m" "$log" "$m" ;;
     fake) base=.; build_step "build $m" "$log" "$m" ;;
     *)

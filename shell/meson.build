@@ -1627,17 +1627,29 @@ if zxing_dep.found()
 endif
 
 # Small on purpose: greeter mode runs from it before any login (.agent/DESIGN.md "Shell greeter mode").
-noctalia_exe = executable('andromeda-shell',
-  sources: files('src/main.cpp', 'src/greeter/greeter_host.cpp', 'src/greeter/greetd_client.cpp', 'protocols/ipc_channel.cpp',
-    'tools/greeter-apply-appearance/src/greeter/lockscreen_sync.cpp')
-    + _protocol_headers
-    # The sanitizer runtime reads the suppressions from the executable, not from the RTLD_LOCAL module.
-    + (sanitize ? files('src/core/lsan_suppressions.cpp') : []),
-  dependencies: [desk_ui_dep, desk_system_dep, tomlplusplus_dep, nlohmann_dep, libsodium_dep, xkbcommon_dep]
-    + (dl_dep.found() ? [dl_dep] : []),
+noctalia_greeter_module = shared_module('andromeda-greeter',
+  sources: files('src/greeter/greeter_main.cpp', 'src/greeter/greeter_host.cpp', 'src/greeter/greetd_client.cpp',
+    'protocols/ipc_channel.cpp', 'tools/greeter-apply-appearance/src/greeter/lockscreen_sync.cpp')
+    + _protocol_headers,
+  dependencies: [desk_ui_dep, desk_system_dep, tomlplusplus_dep, nlohmann_dep, libsodium_dep, xkbcommon_dep],
   include_directories: _noctalia_inc + [include_directories('tools/greeter-apply-appearance/src')],
   cpp_args: _noctalia_cpp_args,
   link_with: noctalia_auth_ui_lib,
+  link_args: ['-Wl,-Bsymbolic', '-Wl,-z,defs', '-Wl,--version-script=' + meson.current_source_dir() / 'src/greeter/greeter_module.map'],
+  link_depends: files('src/greeter/greeter_module.map'),
+  name_prefix: '',
+  install: true,
+  install_dir: get_option('libdir') / 'noctalia',
+)
+
+# No library but the C++ runtime: a shell run starts it twice (src/main.cpp, jemalloc).
+noctalia_exe = executable('andromeda-shell',
+  sources: files('src/main.cpp')
+    # The sanitizer runtime reads the suppressions from the executable, not from the RTLD_LOCAL module.
+    + (sanitize ? files('src/core/lsan_suppressions.cpp') : []),
+  dependencies: [desk_ui_dep.partial_dependency(includes: true)] + (dl_dep.found() ? [dl_dep] : []),
+  include_directories: _noctalia_inc,
+  cpp_args: _noctalia_cpp_args,
   install: true,
 )
 

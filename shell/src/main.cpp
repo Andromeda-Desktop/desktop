@@ -1,11 +1,8 @@
-#include "core/sys/sys.h"
-#include "dbus/network/openvpn_import.h"
-#include "greeter/greeter_host.h"
 #include "protocols/heap.h"
-#include "time/time_locale.h"
 
 #include <cerrno>
 #include <clocale>
+#include <csignal>
 #include <cstdlib>
 #include <cstring>
 #include <dlfcn.h>
@@ -68,19 +65,24 @@ namespace {
   }
 #endif
 
-  constexpr const char* kShellModule = "andromeda-shell.so";
-  constexpr const char* kShellEntry = "noctalia_shell_main_v1";
+  struct Module {
+    const char* file;
+    const char* entry;
+  };
+  constexpr Module kShell{.file = "andromeda-shell.so", .entry = "noctalia_shell_main_v1"};
+  constexpr Module kGreeter{.file = "andromeda-greeter.so", .entry = "andromeda_greeter_main_v1"};
 
-  using ShellMain = int (*)(int, char*[]);
+  using ModuleMain = int (*)(int, char*[]);
 
-  // The shell and its library tree live in andromeda-shell.so, so greeter mode maps neither. The build directory copy
-  // wins over the installed one, as for noctalia-calc.so.
-  ShellMain loadShell() {
+  // The shell and the login screen are modules with their own library trees: greeter mode does not map the shell, and
+  // the start for jemalloc above loads neither. The build directory copy wins over the installed one, as for
+  // noctalia-calc.so.
+  ModuleMain load(const Module& wanted) {
     std::error_code ec;
     const auto exeDir = std::filesystem::read_symlink("/proc/self/exe", ec).parent_path();
     for (const auto& path :
-         {exeDir / kShellModule,
-          std::filesystem::path(NOCTALIA_INSTALL_PREFIX) / NOCTALIA_INSTALL_LIBDIR / "noctalia" / kShellModule}) {
+         {exeDir / wanted.file,
+          std::filesystem::path(NOCTALIA_INSTALL_PREFIX) / NOCTALIA_INSTALL_LIBDIR / "noctalia" / wanted.file}) {
       if (!std::filesystem::exists(path, ec)) {
         continue;
       }
@@ -89,18 +91,18 @@ namespace {
         std::println(stderr, "error: cannot load {}", dlerror());
         return nullptr;
       }
-      void* symbol = dlsym(module, kShellEntry);
+      void* symbol = dlsym(module, wanted.entry);
       if (symbol == nullptr) {
         std::println(
-            stderr, "error: {} has no {}; it is from another andromeda-shell version", path.string(), kShellEntry
+            stderr, "error: {} has no {}; it is from another andromeda-shell version", path.string(), wanted.entry
         );
         return nullptr;
       }
-      ShellMain entry = nullptr;
+      ModuleMain entry = nullptr;
       std::memcpy(&entry, &symbol, sizeof(entry));
       return entry;
     }
-    std::println(stderr, "error: {} is not installed next to andromeda-shell or in its libdir", kShellModule);
+    std::println(stderr, "error: {} is not installed next to andromeda-shell or in its libdir", wanted.file);
     return nullptr;
   }
 
@@ -113,7 +115,7 @@ int main(int argc, char* argv[]) {
     execWithJemalloc(argv);
 #endif
   }
-  sys::ignoreSigpipe();
+  std::signal(SIGPIPE, SIG_IGN);
 #ifdef __GLIBC__
   mallopt(M_ARENA_MAX, 2);
 #endif
@@ -121,17 +123,8 @@ int main(int argc, char* argv[]) {
   std::setlocale(LC_ALL, "");
   std::setlocale(LC_NUMERIC, "C");
 
-  if (argc >= 2 && std::strcmp(argv[1], "greeter") == 0) {
-    // greetd starts the greeter without the system locale environment.
-    if (!initializeTimeLocale()) {
-      std::println(stderr, "greeter: could not initialize LC_TIME; check that the locale is installed");
-    }
-    return runGreeterHost(argc, argv);
-  }
-  // NetworkManager's importer, in a process of its own (andromeda-services dbus/network/openvpn_import.h).
-  if (argc == 3 && std::strcmp(argv[1], "vpn-import") == 0) {
-    return openvpn_import::helperMain(argv[2]);
-  }
-  const ShellMain shell = loadShell();
-  return shell != nullptr ? shell(argc, argv) : 1;
+  const bool greeter = (argc >= 2 && std::strcmp(argv[1], "greeter") == 0)
+      || (argc == 3 && std::strcmp(argv[1], "vpn-import") == 0);
+  const ModuleMain run = load(greeter ? kGreeter : kShell);
+  return run != nullptr ? run(argc, argv) : 1;
 }
