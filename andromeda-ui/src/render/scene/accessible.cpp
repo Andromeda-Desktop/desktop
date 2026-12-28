@@ -137,25 +137,28 @@ namespace {
     return area != nullptr && (area->focusable() || area->clickable()) ? area : nullptr;
   }
 
-  InputArea* inputBelow(Node& node) {
-    if (InputArea* area = asInput(node); area != nullptr) {
+  InputArea* inputBelow(Node& node, bool focusable) {
+    if (InputArea* area = asInput(node); area != nullptr && (area->focusable() || !focusable)) {
       return area;
     }
     for (const auto& child : node.children()) {
       if (exposed(*child)) {
         continue;
       }
-      if (InputArea* area = inputBelow(*child); area != nullptr) {
+      if (InputArea* area = inputBelow(*child, focusable); area != nullptr) {
         return area;
       }
     }
     return nullptr;
   }
 
-  // Input areas are often children of the node with the role, or wrap it (a list row inside its click area).
+  // Input areas are often children of the node with the role, or wrap it (a list row inside its click area). The one
+  // that takes the keyboard wins: a list also holds its scrollbar.
   InputArea* inputSource(Node& node) {
-    if (InputArea* area = inputBelow(node); area != nullptr) {
-      return area;
+    for (const bool focusable : {true, false}) {
+      if (InputArea* area = inputBelow(node, focusable); area != nullptr) {
+        return area;
+      }
     }
     for (Node* parent = node.parent(); parent != nullptr && !exposed(*parent); parent = parent->parent()) {
       if (InputArea* area = asInput(*parent); area != nullptr) {
@@ -250,6 +253,55 @@ namespace {
     }
   }
 
+  bool namedByRow(AccessibleRole role) noexcept {
+    switch (role) {
+    case AccessibleRole::ToggleButton:
+    case AccessibleRole::CheckBox:
+    case AccessibleRole::RadioButton:
+    case AccessibleRole::Slider:
+    case AccessibleRole::SpinButton:
+    case AccessibleRole::TextField:
+    case AccessibleRole::PasswordField:
+      return true;
+    default:
+      return false;
+    }
+  }
+
+  // Walks to `control` in tree order; `text` is then the first label after the control before it, a row's title.
+  bool walkTo(const Node& node, const Node& control, std::string& text) {
+    if (&node == &control) {
+      return true;
+    }
+    if (!node.visible()) {
+      return false;
+    }
+    if (const Accessible* accessible = node.accessible(); accessible != nullptr) {
+      if (accessible->role == AccessibleRole::Label && text.empty()) {
+        text = accessibleName(node);
+      } else if (accessibleRoleNeedsName(accessible->role)) {
+        text.clear();
+        return false;
+      }
+    }
+    return std::ranges::any_of(node.children(), [&](const auto& child) { return walkTo(*child, control, text); });
+  }
+
+  std::string rowTitle(const Node& control) {
+    constexpr int kRowDepth = 3;
+    const Node* row = control.parent();
+    for (int depth = 0; depth < kRowDepth && row != nullptr; ++depth, row = row->parent()) {
+      std::string text;
+      if (walkTo(*row, control, text) && !text.empty()) {
+        return text;
+      }
+      if (exposed(*row)) {
+        break;
+      }
+    }
+    return {};
+  }
+
 } // namespace
 
 std::string accessibleContent(const Node& node) {
@@ -266,7 +318,14 @@ std::string accessibleName(const Node& node) {
   if (accessible->nameSource) {
     return accessible->nameSource();
   }
-  return accessible->name.empty() && namedByContent(accessible->role) ? accessibleContent(node) : accessible->name;
+  std::string name = accessible->name;
+  if (name.empty() && namedByContent(accessible->role)) {
+    name = accessibleContent(node);
+  }
+  if (name.empty() && namedByRow(accessible->role)) {
+    name = rowTitle(node);
+  }
+  return name;
 }
 
 std::vector<const Node*> unnamedAccessibles(const std::vector<AccessibleEntry>& tree) {

@@ -100,7 +100,8 @@ struct Accessible {
 [[nodiscard]] std::string accessibleContent(const Node& node);
 
 // What assistive technology calls `node`: its nameSource, its name, or, for a control whose content is its name (a
-// button, a row, a tab), that content. Empty without a role.
+// button, a row, a tab), that content; a switch, slider or field without any takes the text before it in its row. Empty
+// without a role.
 [[nodiscard]] std::string accessibleName(const Node& node);
 
 // One accessible object of a surface, in tree order. Nodes without a role are left out; their accessible

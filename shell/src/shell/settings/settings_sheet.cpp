@@ -1,7 +1,9 @@
 #include "shell/settings/settings_sheet.h"
 
 #include "core/deferred_call.h"
+#include "i18n/i18n.h"
 #include "render/core/renderer.h"
+#include "render/scene/accessible.h"
 #include "render/scene/node.h"
 #include "shell/settings/settings_content_common.h"
 #include "ui/builders.h"
@@ -106,6 +108,7 @@ namespace settings {
                   DeferredCall::callLater(removeAction);
                 }
               },
+              .configure = [](Button& button) { button.accessibleState().name = i18n::tr("settings.app-picker.remove"); },
           })
       );
     }
@@ -127,6 +130,7 @@ namespace settings {
                   performCloseRequest(onCloseRequested, closeAction);
                 });
               },
+              .configure = [](Button& button) { button.accessibleState().name = i18n::tr("window-menu.close"); },
           })
       );
     }

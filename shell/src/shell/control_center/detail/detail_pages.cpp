@@ -1790,7 +1790,7 @@ namespace control_center {
       addRow(*card, row)->setTooltip(row.title);
       if (choice.current) {
         const auto id = state.defaultSinkId;
-        addSliderRow(*card, {.glyph = "volume", .compact = true,
+        addSliderRow(*card, {.glyph = "volume", .title = tr("settings.widgets.types.volume"), .compact = true,
                              .value = level(id, false),
                              .onChange = [this, id](float v) { m_audio->setSinkVolume(id, v); }});
       }
@@ -1818,7 +1818,7 @@ namespace control_center {
     };
     if (source != nullptr) {
       addInput(*source);
-      addSliderRow(*inputs, {.glyph = "microphone", .compact = true,
+      addSliderRow(*inputs, {.glyph = "microphone", .title = audioDeviceLabel(*source), .compact = true,
                              .value = level(source->id, true),
                              .onChange = [this, id = source->id](float v) { m_audio->setSourceVolume(id, v); }});
     } else if (std::ranges::none_of(state.sources, &AudioNode::available) && state.otherProfileInputs.empty()) {

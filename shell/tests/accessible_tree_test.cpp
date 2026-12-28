@@ -89,6 +89,27 @@ int main() {
   TEST_CHECK(accessibleName(*unnamed).empty());
   unnamed->accessibleState() = {.role = AccessibleRole::Button, .name = "Network"};
   TEST_CHECK(accessibleName(*unnamed) == "Network");
+
+  // A switch without a name takes its row's title, never the text of another control.
+  auto* line = box->addChild(std::make_unique<Node>());
+  auto* title = line->addChild(std::make_unique<Node>());
+  title->setAccessible({.role = AccessibleRole::Label, .name = "Night Light"});
+  line->addChild(std::make_unique<Node>())->setAccessible({.role = AccessibleRole::Label, .name = "Until sunrise"});
+  auto* toggle = line->addChild(std::make_unique<Node>());
+  toggle->setAccessible({.role = AccessibleRole::ToggleButton});
+  auto* second = line->addChild(std::make_unique<Node>());
+  second->setAccessible({.role = AccessibleRole::ToggleButton});
+  TEST_CHECK(accessibleName(*toggle) == "Night Light" && accessibleName(*second).empty());
+  box->removeChild(line);
+
+  // A list is where its keys go, not its scrollbar.
+  auto* bar = static_cast<InputArea*>(list->insertChildAt(0, std::make_unique<InputArea>()));
+  bar->setOnClick([](const InputArea::PointerData&) {});
+  auto* keys = static_cast<InputArea*>(list->addChild(std::make_unique<InputArea>()));
+  keys->setFocusable(true);
+  TEST_CHECK(accessibleInputSource(*list) == keys);
+  list->removeChild(bar);
+  list->removeChild(keys);
   // What AT-SPI reads moves the generation; a paint-only change does not, so a spinner or video rebuilds no tree.
   const auto moves = [](auto&& change) {
     const auto before = Node::accessibleGeneration();

@@ -17,6 +17,7 @@
 #include "protocols/async_file_writer.h"
 #include "render/render_context.h"
 #include "render/render_target.h"
+#include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "shell/chrome_edges.h"
@@ -1533,6 +1534,7 @@ void DesktopIcons::build() {
           .submitOnFocusLoss = true,
           .configure = [this, nameY, stem, fresh](Input& field) {
             field.setPosition(static_cast<float>(m_cellW - m_nameW) * 0.5F, nameY);
+            field.accessibleState().name = i18n::tr("desktop-icons.rename");
             if (fresh) {
               field.selectRange(0, stem);
             }

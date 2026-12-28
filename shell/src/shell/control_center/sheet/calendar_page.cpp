@@ -12,6 +12,7 @@
 #include "render/animation/animation.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/renderer.h"
+#include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
 #include "shell/control_center/sheet/sheet_page.h"
@@ -205,7 +206,8 @@ std::unique_ptr<Flex> CalendarPage::create() {
   ));
   // Pieces: round 32 well buttons (proto .o-rb).
   const float nav = (pieces ? Tokens::sizeControlM : kCalendarNavButtonSize) * scale;
-  const auto navButton = [scale, nav, pieces](Button** out, const char* glyph, std::function<void()> onClick) {
+  const auto navButton = [scale, nav, pieces](Button** out, const char* glyph, const char* name,
+                                              std::function<void()> onClick) {
     return ui::button({
         .out = out,
         .glyph = glyph,
@@ -216,10 +218,13 @@ std::unique_ptr<Flex> CalendarPage::create() {
         .padding = 0.0F,
         .radius = nav * 0.5F,
         .onClick = std::move(onClick),
+        .configure = [name](Button& button) { button.accessibleState().name = i18n::tr(name); },
     });
   };
-  header->addChild(navButton(&m_previousButton, Style::rtl() ? "chevron-right" : "chevron-left", [this] { changeMonthBy(-1); }));
-  header->addChild(navButton(&m_nextButton, Style::rtl() ? "chevron-left" : "chevron-right", [this] { changeMonthBy(1); }));
+  header->addChild(navButton(&m_previousButton, Style::rtl() ? "chevron-right" : "chevron-left",
+                             "control-center.calendar.previous-month", [this] { changeMonthBy(-1); }));
+  header->addChild(navButton(&m_nextButton, Style::rtl() ? "chevron-left" : "chevron-right",
+                             "control-center.calendar.next-month", [this] { changeMonthBy(1); }));
   calendarCard->addChild(std::move(header));
 
   // Wheel events bubble from day buttons to ancestors, not to the card's background sibling.

@@ -42,7 +42,9 @@
 #include "pipewire/pipewire_service.h"
 #include "render/animation/motion_service.h"
 #include "render/render_context.h"
+#include "render/scene/accessible.h"
 #include "render/scene/hover_tracker.h"
+#include "shell/live_activity/live_place_view.h"
 #include "render/scene/node.h"
 #include "ui/builders.h"
 #include "render/scene/input_area.h"
@@ -2976,15 +2978,18 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   );
   if (!a.actionGlyph.empty()) {
     inst.action->setGlyph(a.actionGlyph);
+    inst.action->accessibleState().name = liveActionName(a.actionGlyph);
   }
   inst.secondary->setVisible(!a.secondaryGlyph.empty());
   inst.secondary->setCustomPalette(a.secondaryDestructive ? destructivePalette(inst.secondary) : livePalette());
   if (!a.secondaryGlyph.empty()) {
     inst.secondary->setGlyph(a.secondaryGlyph);
+    inst.secondary->accessibleState().name = liveActionName(a.secondaryGlyph);
   }
   inst.third->setVisible(!a.thirdGlyph.empty());
   if (!a.thirdGlyph.empty()) {
     inst.third->setGlyph(a.thirdGlyph);
+    inst.third->accessibleState().name = liveActionName(a.thirdGlyph);
   }
   inst.meter->setVisible(a.levels.has_value());
   inst.meter->setParticipatesInLayout(a.levels.has_value());

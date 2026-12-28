@@ -8,6 +8,7 @@
 #include "i18n/i18n.h"
 #include "render/core/renderer.h"
 #include "render/core/thumbnail_service.h"
+#include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
 #include "shell/path_browse.h"
@@ -60,6 +61,7 @@ namespace settings {
       )
           : m_entries(std::move(entries)), m_current(current), m_scale(scale), m_thumbnails(thumbnails),
             m_requestFrame(std::move(requestFrame)), m_pick(std::move(pick)) {
+        setAccessible({.role = AccessibleRole::List, .name = i18n::tr("settings.wallpaper-page.pictures")});
         if (m_thumbnails != nullptr) {
           m_subscription = m_thumbnails->subscribePendingUpload([this] {
             m_uploadPending = true;
