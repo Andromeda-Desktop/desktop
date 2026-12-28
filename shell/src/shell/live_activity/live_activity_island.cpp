@@ -2301,6 +2301,8 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
           ui::row({.out = &inst.speedBalance})
       )
   );
+  inst.back->accessibleState().name = i18n::tr("live-activity.previous-sentence");
+  inst.forward->accessibleState().name = i18n::tr("live-activity.next-sentence");
   inst.speed->setCustomPalette(livePalette());
   inst.back->setCustomPalette(ghostPalette());
   inst.pause->setCustomPalette(accentPalette());
@@ -2333,6 +2335,7 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
         .onClick = std::move(onClick),
     });
     (*out)->setCustomPalette(filled ? onPalette() : livePalette());
+    (*out)->accessibleState().name = liveActionName(glyph);
     return button;
   };
   const float hoverArtRadius = Style::innerRadius(cardRadius(kBannerHeight), kBannerPad);
@@ -3012,6 +3015,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   if (a.transport.has_value()) {
     inst.speed->setText(a.transport->speed);
     inst.pause->setGlyph(a.transport->paused ? "media-play" : "media-pause");
+    inst.pause->accessibleState().name = liveActionName(a.transport->paused ? "media-play" : "media-pause");
     inst.speed->layout(renderer);
     inst.speedBalance->setMinWidth(inst.speed->width());
   }
@@ -3049,8 +3053,10 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   inst.hoverArtist->setText(byline);
   inst.hoverArtist->setVisible(!byline.empty());
   inst.playPause->setGlyph(playing ? "media-pause" : "media-play");
+  inst.playPause->accessibleState().name = liveActionName(playing ? "media-pause" : "media-play");
   inst.hoverStatus->setVisible(resting);
   if (resting) {
+    inst.hoverStatus->accessibleState().name = m_activity->title;
     inst.hoverStatus->setGlyph(m_activity->glyph);
     inst.hoverStatus->setGlyphColor(colorSpecFromRole(ColorRole::Warning));
   }

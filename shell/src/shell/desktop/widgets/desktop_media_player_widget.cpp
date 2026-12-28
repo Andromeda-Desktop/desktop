@@ -9,6 +9,7 @@
 #include "net/http_client.h"
 #include "pipewire/pipewire_spectrum.h"
 #include "render/core/renderer.h"
+#include "render/scene/accessible.h"
 #include "render/scene/node.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
@@ -134,6 +135,8 @@ void DesktopMediaPlayerWidget::create() {
           },
       })
   );
+  m_prev->accessibleState().name = i18n::tr("desktop-widgets.cards.music.previous");
+  m_next->accessibleState().name = i18n::tr("desktop-widgets.cards.music.next");
 
   rootNode->addChild(std::move(controls));
   setRoot(std::move(rootNode));
@@ -659,7 +662,10 @@ void DesktopMediaPlayerWidget::sync(Renderer& renderer) {
   m_artist->setText(m_lastArtist);
   m_artist->setVisible(!m_lastArtist.empty());
 
-  m_playPause->setGlyph(m_lastPlaybackStatus == PlaybackStatus::Playing ? "media-pause" : "media-play");
+  const bool playing = m_lastPlaybackStatus == PlaybackStatus::Playing;
+  m_playPause->setGlyph(playing ? "media-pause" : "media-play");
+  m_playPause->accessibleState().name =
+      i18n::tr(playing ? "desktop-widgets.cards.music.pause" : "desktop-widgets.cards.music.play");
   if (m_prev != nullptr) {
     m_prev->setVisible(canGoPrevious);
   }
