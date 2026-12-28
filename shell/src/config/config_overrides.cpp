@@ -405,17 +405,6 @@ bool ConfigService::hasEffectiveOverride(const std::vector<std::string>& path) c
   if (path.empty() || findOverrideNode(m_overridesTable, path) == nullptr) {
     return false;
   }
-  // A layout from a newer release holds forms this one does not know: it is never overwritten.
-  if (m_config.desktopWidgets.schemaVersion > kDesktopWidgetsSchemaVersion) {
-    return false;
-  }
-  if (m_copyingWidgets) {
-    m_widgetsAfterCopy = desktopWidgets;
-    return true;
-  }
-  if (copyOldDesktopWidgets(desktopWidgets)) {
-    return true;
-  }
 
   return cachedOverrideAnswer(overrideCacheKey(path), [this, &path] {
     return overridePathEffectiveInTable(path, m_overridesTable, &m_config);
