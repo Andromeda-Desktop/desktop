@@ -711,7 +711,7 @@ namespace andromeda {
           .placed = placed,
           .rect = rect,
           .appears = appears,
-          .radius = grid ? Tokens::radiusR12 * slot.w / std::max(1.0, placed.w) : Tokens::radiusR20,
+          .radius = grid ? scaledRadius(Tokens::radiusR12, slot.w / std::max(1.0, placed.w)) : Tokens::radiusR20,
       };
     }
     state.mainBox.reset();
