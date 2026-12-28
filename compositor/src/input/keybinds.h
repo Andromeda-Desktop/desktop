@@ -30,8 +30,7 @@ namespace andromeda {
   // SeatPress is the initial key press on a hardware keyboard, not repeats, gestures or virtual devices.
   enum class KeybindSource : uint8_t { Input, Program, SeatPress };
 
-  // Which configured bind a key, wheel turn, button or lone modifier runs, and running it. It holds what that depends
-  // on over time: the submaps, the cooldowns, the pressed modifier, and who turned the shortcuts off.
+  // Finds and runs the configured bind of a key, wheel turn, button or lone modifier.
   class Keybinds {
   public:
     // `nested`: another compositor runs around this one and keeps Super, so Alt is the default mod key.

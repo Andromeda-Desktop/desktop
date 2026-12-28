@@ -40,8 +40,7 @@ namespace andromeda {
   class StillCapture;
   class Xwayland;
 
-  // The parts that input, overview, lock and Xwayland reach each other through. Each refers to the pointer Server owns,
-  // so it is null before the part exists and once teardown dropped it. Ask here for every call.
+  // Each refers to the pointer Server owns: null before the part exists and after teardown dropped it.
   struct PolicyParts {
     const std::unique_ptr<AssistKeyboard>& assistKeyboard;
     const std::unique_ptr<ColorManager>& colors;
@@ -71,8 +70,7 @@ namespace andromeda {
     const std::unique_ptr<Xwayland>& xwayland;
   };
 
-  // What input, overview, lock and Xwayland stand on: the model, the other parts and the owners above the model. It
-  // holds no state and has no function, so nothing can be decided here. It outlives every part.
+  // What the parts above the model stand on. It holds no state and no function, and outlives every part.
   struct PolicyContext {
     const ModelContext& model;
     ModelPorts& ports; // for a part that puts itself in and takes itself out

@@ -33,8 +33,7 @@ namespace andromeda {
   struct InputDeviceInfo;
   struct Keybind;
 
-  // What input, overview, lock and Xwayland ask that only Server can do, because it orders many other parts. Server
-  // implements it; the calls are direct.
+  // What the parts above the model ask that only Server can do, because it orders many other parts.
   class ServerRequests {
   public:
     ServerRequests(const ServerRequests&) = delete;
@@ -114,8 +113,7 @@ namespace andromeda {
     virtual void confirmationHidden(bool globalShortcuts) = 0;
     // Takes over a new window and places it by the launch that opened it.
     virtual View& adoptView(std::unique_ptr<View> view) = 0;
-    // Shows the Snap Layouts flyout for `view`: at the window's top centre, or at (x, y) when given (layout
-    // coordinates).
+    // Shows the Snap Layouts flyout for `view`: at its top centre, or at `at` in layout coordinates.
     virtual void openSnapLayouts(View& view, bool keyboard, std::optional<std::pair<int, int>> at) = 0;
     // The rectangle that shows where a dragged window will land.
     [[nodiscard]] virtual HintRect& insertHint() = 0;

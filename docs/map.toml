@@ -10,7 +10,7 @@
 name = "input: keyboard"
 keywords = ["keyboard", "key", "keymap", "xkb", "keys"]
 module = "compositor"
-entry = ["compositor/src/input/keyboard.cpp", "compositor/src/input/key_pipeline.cpp", "compositor/src/input/keyboard_layout.cpp"]
+entry = ["compositor/src/input/keyboard.cpp", "compositor/src/input/keyboards.cpp", "compositor/src/input/key_pipeline.cpp", "compositor/src/input/keyboard_layout.cpp"]
 test = "compositor/tests/harness"
 build = "compositor"
 
