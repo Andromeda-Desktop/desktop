@@ -97,6 +97,11 @@ namespace {
     );
     TEST_CHECK(find(styleSpecs("photo", {}, kConfig), "crop") == nullptr);
 
+    // A note is chosen only where one note shows.
+    const auto notes = styleSpecs("notes", {}, kConfig);
+    TEST_CHECK(find(notes, "show")->options.size() == 3);
+    TEST_CHECK(find(notes, "path")->control == WidgetControlKind::File && find(notes, "path")->visibleWhen.has_value());
+
     const auto quick = styleSpecs("quick", {}, kConfig);
     TEST_CHECK(quick.size() == 1 && quick.front().options.size() > 5);
   }

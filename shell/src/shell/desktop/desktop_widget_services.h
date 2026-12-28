@@ -17,6 +17,7 @@ class HttpClient;
 class LinkPhoneState;
 class LocationService;
 class MprisService;
+class NotesService;
 class PipeWireService;
 class PipeWireSpectrum;
 class RenderContext;
@@ -67,6 +68,8 @@ struct DesktopWidgetRuntimeServices {
   // What the quick buttons act on; only the desktop sets it, so no lock screen can switch anything.
   const ShortcutServices* shortcuts = nullptr;
   DirectoryWatcher* dirWatcher = nullptr;
+  // Only the desktop sets it, so no lock screen shows a note.
+  NotesService* notes = nullptr;
   DesktopWidgetScriptDeps scriptDeps;
 };
 

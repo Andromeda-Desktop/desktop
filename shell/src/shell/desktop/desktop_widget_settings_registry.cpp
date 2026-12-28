@@ -32,6 +32,7 @@ namespace desktop_settings {
         {.type = "focus", .labelKey = "desktop-widgets.editor.types.focus", .offered = false},
         {.type = "label", .labelKey = "desktop-widgets.editor.types.label"},
         {.type = "media_player", .labelKey = "desktop-widgets.editor.types.media-player"},
+        {.type = "notes", .labelKey = "desktop-widgets.editor.types.notes", .offered = false},
         {.type = "photo", .labelKey = "desktop-widgets.editor.types.photo", .offered = false},
         {.type = "quick", .labelKey = "desktop-widgets.editor.types.quick", .offered = false},
         {.type = "sticker", .labelKey = "desktop-widgets.editor.types.sticker"},
@@ -335,6 +336,16 @@ namespace desktop_settings {
       add(colorSpec("secondary_color", "secondary"));
     } else if (type == "focus") {
       add(intSpec("minutes", 25, 5.0, 180.0, 1.0));
+    } else if (type == "notes") {
+      add(selectSpec(
+          "show", "latest",
+          {{"latest", "desktop-widgets.editor.settings.notes-show-latest"},
+           {"one", "desktop-widgets.editor.settings.notes-show-one"},
+           {"points", "desktop-widgets.editor.settings.notes-show-points"}}
+      ));
+      auto path = stringSpec("path");
+      path.visibleWhen = WidgetSettingVisibility{"show", {"one"}};
+      add(std::move(path));
     } else if (type == "photo") {
       add(stringSpec("path"));
       add(selectSpec(

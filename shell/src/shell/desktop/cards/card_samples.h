@@ -3,6 +3,7 @@
 #include "calendar/calendar_types.h"
 #include "dbus/mpris/mpris_service.h"
 #include "shell/desktop/cards/battery_card_model.h"
+#include "shell/desktop/cards/notes_card_model.h"
 #include "system/weather_service.h"
 
 #include <chrono>
@@ -16,5 +17,6 @@ namespace desktop_cards::sample {
   [[nodiscard]] const std::vector<CalendarEvent>& events();
   [[nodiscard]] const MprisPlayerInfo& player();
   [[nodiscard]] BatteryInput battery();
+  [[nodiscard]] NotesFacts note();
 
 } // namespace desktop_cards::sample

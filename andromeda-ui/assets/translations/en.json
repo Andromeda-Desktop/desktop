@@ -1536,6 +1536,20 @@
         "previous": "Previous track",
         "quiet": "Quiet now"
       },
+      "notes": {
+        "choose-line": "Pick one in this widget's settings",
+        "choose-title": "Choose a note",
+        "gone-title": "This note is gone",
+        "more": "{count} more",
+        "no-points-line": "Lines you mark as key points show here",
+        "no-points-title": "No open key points",
+        "none-line": "What you write in Notes shows here",
+        "none-title": "No notes yet",
+        "open": "Open Notes",
+        "points": "Key points",
+        "tick": "Tick {line}",
+        "untick": "Untick {line}"
+      },
       "photo": {
         "choose-another": "Choose Another",
         "choose-line": "or drop one here",
@@ -1600,6 +1614,10 @@
         "call": "Team call",
         "lunch": "Lunch with Asha",
         "mouse": "Mouse",
+        "note": "Weekend trip",
+        "note-asha": "Call Asha",
+        "note-tent": "Pack the tent",
+        "note-tickets": "Book the train",
         "phone": "Phone",
         "review": "Design review",
         "track": "First Bloom"
@@ -1696,6 +1714,9 @@
         "network-speed-unit-auto": "Auto",
         "network-speed-unit-kilobytes": "kB/s",
         "network-speed-unit-megabytes": "MB/s",
+        "notes-show-latest": "The last note",
+        "notes-show-one": "One note",
+        "notes-show-points": "Open key points",
         "opacity": "Opacity",
         "path": "Photo",
         "photo-shape-arch": "Arch",
@@ -1784,6 +1805,7 @@
         "label": "Label",
         "login-box": "Login Box",
         "media-player": "Media Player",
+        "notes": "Notes",
         "photo": "Photo",
         "quick": "Quick Button",
         "sticker": "Sticker",
@@ -1861,6 +1883,7 @@
         "tint": "Tint"
       },
       "no-room": "No more room here",
+      "note-file": "Note",
       "open": "Settings",
       "photo-file": "Photo",
       "photo-folder": "Folder",

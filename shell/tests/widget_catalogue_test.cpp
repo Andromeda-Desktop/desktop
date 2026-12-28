@@ -32,9 +32,6 @@ namespace {
       factoryTypes.insert(spec.type);
     }
 
-    // Listed, but no widget draws it yet.
-    const std::set<std::string_view> pendingFactoryTypes{"notes"};
-
     std::set<std::string_view> seen;
     std::set<desktop_edit::Category> seenCategories;
     for (const auto& entry : entries) {
@@ -48,11 +45,7 @@ namespace {
       for (const std::string_view wordKey : entry.searchWordKeys) {
         TEST_CHECK(isTranslated(wordKey));
       }
-      if (pendingFactoryTypes.contains(entry.type)) {
-        TEST_CHECK(!factoryTypes.contains(entry.type));
-      } else {
-        TEST_CHECK(factoryTypes.contains(entry.type));
-      }
+      TEST_CHECK(factoryTypes.contains(entry.type));
     }
     TEST_CHECK(seen == expectedKinds);
     TEST_CHECK(std::ranges::includes(seen, factoryTypes));

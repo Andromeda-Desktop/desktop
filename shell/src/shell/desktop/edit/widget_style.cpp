@@ -3,6 +3,7 @@
 #include "core/files/directory_scanner.h"
 #include "design_tokens.h"
 #include "i18n/i18n.h"
+#include "notes/store.h"
 #include "shell/control_center/shortcut_registry.h"
 #include "shell/desktop/clock_model.h"
 #include "shell/desktop/desktop_widget_settings_registry.h"
@@ -140,6 +141,18 @@ namespace desktop_edit {
     std::vector<WidgetSettingSpec> specs = desktop_settings::desktopWidgetSettingSpecs(type);
     if (type == "photo") {
       return photoSpecs(settings, std::move(specs));
+    }
+    if (type == "notes") {
+      for (WidgetSettingSpec& spec : specs) {
+        if (spec.schema.key == "path") {
+          spec.control = WidgetControlKind::File;
+          spec.labelKey = "desktop-widgets.style.note-file";
+          spec.extensions = {".md"};
+          // Browsing starts in the Notes folder; the slash says that it is no note itself.
+          spec.schema.defaultValue = desk::notes::defaultNotesFolder().string() + "/";
+        }
+      }
+      return specs;
     }
     if (type == "focus") {
       return specs;

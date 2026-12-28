@@ -2303,6 +2303,7 @@ void Application::initWidgetControllersAndCallbacks() {
   DesktopWidgetRuntimeServices desktopRuntime = desktopWidgetRuntime;
   desktopRuntime.shortcuts = &m_desktopShortcuts;
   desktopRuntime.dirWatcher = &m_dirWatcher;
+  desktopRuntime.notes = &m_notes;
   const DesktopWidgetServices desktopWidgetServices{
       .wayland = m_wayland,
       .config = &m_configService,
