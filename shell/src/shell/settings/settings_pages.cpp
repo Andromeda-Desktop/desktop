@@ -58,7 +58,7 @@ namespace settings {
         {"bluetooth", kConn, "bluetooth"},
         {"network", kConn, "shield"},
         {"phone-printers", kConn, "device-mobile"},
-        {"windows", kApps, "app-window", false, "desktop-layout"},
+        {"windows", kApps, "app-window"},
         {"launcher", kApps, "rocket"},
         {"apps-tools", kApps, "apps"},
         {"games", kApps, "device-gamepad-2"},

@@ -64,7 +64,7 @@ echo "ok: white $bright, black $dark"
 # only the probe rectangle and must flip the reading, so a value held from an earlier step cannot pass it: the white
 # block reads bright, the black strip above it dark, and a cleared rectangle the whole, mostly black surface. The
 # probe samples the blurred backdrop, so a small block reads below its own white and the strip picks up some of it:
-# bright and dark are the two sides of the bar's ink flip (tokens ink_flip 0.45, glass::kAdaptDeadband 0.04 each way).
+# bright and dark lie on either side of 0.45, 0.04 away from it.
 layer "dsk-probe off 0"
 layer "color make-source-white FFFFFFFF"
 layer "source bleed 0 60"

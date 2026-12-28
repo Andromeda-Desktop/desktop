@@ -80,126 +80,111 @@ ANDROMEDA_TEST(convertedLiquidBlurKeepsItsLook) {
 
 namespace {
   using Ms = std::chrono::milliseconds;
+  constexpr float kFlip = 0.55F;
 
-  bool nearValue(float a, float b) { return std::abs(a - b) < glass::kAdaptDeadband; }
-
-  // Offers `value` at `ms`; on delivery the client runs compactTone as the shell does. Returns whether it went.
-  bool offer(adapt::Stream<float>& stream, glass::Tone& client, float value, int ms, bool sliding, int& dueMs) {
-    if (!adapt::due(stream, value, value, nearValue, sliding, adapt::Clock::time_point{} + Ms(ms), dueMs)) {
+  // Offers `value` at `ms`; on delivery the client takes its ink from it, as the shell's bar does. Returns whether it went.
+  bool offer(adapt::BareStream& stream, glass::Ink& client, float value, int ms, bool moving, int& dueMs) {
+    if (!adapt::due(stream, value, kFlip, moving, adapt::Clock::time_point{} + Ms(ms), dueMs)) {
       return false;
     }
-    stream.deliver(value, value);
-    client = glass::compactTone(client, adapt::onWire(value));
+    stream.deliver(value);
+    client = glass::bareInk(adapt::onWire(value), kFlip);
     return true;
+  }
+
+  // The ink a bar ends with when `value` stays behind it from `ms` on, looked at only when asked to.
+  glass::Ink settle(adapt::BareStream& stream, glass::Ink client, float value, int ms) {
+    for (int looks = 0; looks < 8; ++looks) {
+      int dueMs = 0;
+      (void)offer(stream, client, value, ms, false, dueMs);
+      if (dueMs == 0) {
+        break;
+      }
+      ms += dueMs;
+    }
+    return client;
   }
 } // namespace
 
-// Random backdrops (drift, ramps, one-sample spikes, jumps around the tone band), probe samples 80-120 ms apart, frame
-// polls between them, rechecks when asked, and slides: the stream always knows the client's tone, a flip goes only after
-// every sample for a full hold pointed to it and no later than the first look after that, a move that keeps the tone
-// never waits, and nothing goes during a slide.
-ANDROMEDA_TEST(adaptHoldTracksClientToneAndFlipsOnTime) {
-  std::mt19937 rng(20261217);
+// The bar on one wallpaper has one ink (user, 2026-12-28): after any walk over other backdrops and through workspace
+// slides, the wallpaper gives the ink it gives a new bar, also right beside the flip point and with no further sample.
+ANDROMEDA_TEST(oneWallpaperGivesOneInk) {
+  std::mt19937 rng(20261228);
   std::uniform_real_distribution<float> unit(0.0F, 1.0F);
   for (int run = 0; run < 3000; ++run) {
-    adapt::Stream<float> stream;
-    glass::Tone client = glass::Tone::Scheme;
-    float value = 0.3F + 0.3F * unit(rng);
-    float target = value;
-    std::optional<float> spikeReturn;
-    std::optional<glass::Tone> crossTo; // every sample since crossSince pointed the client to this tone
-    int crossSince = 0;
-    bool sliding = false;
+    const float wallpaper = run % 2 == 0 ? unit(rng) : kFlip + 0.1F * (unit(rng) - 0.5F);
+    adapt::BareStream fresh;
+    const glass::Ink want = settle(fresh, glass::Ink::White, wallpaper, 0);
+    CHECK(want == glass::bareInk(adapt::onWire(wallpaper), kFlip));
+
+    adapt::BareStream stream;
+    glass::Ink client = glass::Ink::White;
+    int nowMs = 0;
+    for (int step = 0; step < 40; ++step) {
+      int dueMs = 0;
+      const float value = unit(rng) < 0.5F ? wallpaper + 0.08F * (unit(rng) - 0.5F) : unit(rng);
+      (void)offer(stream, client, value, nowMs, unit(rng) < 0.3F, dueMs);
+      nowMs += 16 + static_cast<int>(unit(rng) * 300.0F);
+    }
+    CHECK(settle(stream, client, wallpaper, nowMs) == want);
+  }
+}
+
+// Random backdrops (drift, one-sample spikes, jumps round the flip point), samples 80-120 ms apart, looks when asked for
+// one, and motion: the ink changes only after every sample for the whole hold asked for it, never in motion, and no
+// later than the first look after that; a step that keeps the ink never waits.
+ANDROMEDA_TEST(bareInkChangesOnlyOnceItLasts) {
+  std::mt19937 rng(20261217);
+  std::uniform_real_distribution<float> unit(0.0F, 1.0F);
+  int changes = 0;
+  for (int run = 0; run < 3000; ++run) {
+    adapt::BareStream stream;
+    glass::Ink client = glass::Ink::White;
+    float value = 0.4F + 0.3F * unit(rng);
+    std::optional<int> asked; // every look since then asked for the other ink, at rest
+    bool moving = false;
     int nowMs = 0;
     int nextSample = 0;
     int dueAt = -1;
     for (int step = 0; step < 300; ++step) {
-      const int nextFrame = nowMs + 16;
-      int at = std::min(nextSample, nextFrame);
-      if (dueAt >= 0) {
-        at = std::min(at, dueAt);
-      }
-      nowMs = at;
+      nowMs = dueAt >= 0 ? std::min(nextSample, dueAt) : nextSample;
       if (nowMs == nextSample) {
         nextSample += 80 + static_cast<int>(unit(rng) * 40.0F);
         const float mode = unit(rng);
-        if (spikeReturn) {
-          value = *spikeReturn;
-          spikeReturn.reset();
-        } else if (mode < 0.15F) {
-          spikeReturn = value;
-          value = value < 0.45F ? 0.5F + 0.4F * unit(rng) : 0.4F * unit(rng);
-        } else if (mode < 0.25F) {
-          value = 0.3F + 0.3F * unit(rng);
-        } else if (mode < 0.35F) {
-          target = 0.3F + 0.3F * unit(rng);
-        } else {
-          value = std::clamp(value + (target - value) * 0.3F + 0.02F * (unit(rng) - 0.5F), 0.0F, 1.0F);
-        }
-        if (unit(rng) < 0.03F) {
-          sliding = !sliding;
-        }
+        value = mode < 0.1F ? unit(rng) : mode < 0.3F ? kFlip + 0.12F * (unit(rng) - 0.5F) : value + 0.01F * (unit(rng) - 0.5F);
+        value = std::clamp(value, 0.0F, 1.0F);
+        moving = unit(rng) < 0.05F ? !moving : moving;
       }
-      const glass::Tone before = client;
-      const glass::Tone to = glass::compactTone(client, adapt::onWire(value));
-      if (to == client) {
-        crossTo.reset();
-      } else if (crossTo != to) {
-        crossTo = to;
-        crossSince = nowMs;
-      }
-      int dueMs = 0;
+      const glass::Ink before = client;
       const bool first = !stream.sent;
-      const bool went = offer(stream, client, value, nowMs, sliding, dueMs);
+      const float sent = stream.sent.value_or(0.0F);
+      const bool other = !first && glass::bareInk(adapt::onWire(value), kFlip) != client;
+      if (!other || moving) {
+        asked.reset();
+      } else if (!asked) {
+        asked = nowMs;
+      }
+      const bool lasted = asked && nowMs - *asked >= adapt::bareHoldMs(adapt::onWire(value), kFlip);
+      int dueMs = 0;
+      const bool went = offer(stream, client, value, nowMs, moving, dueMs);
       dueAt = dueMs > 0 ? nowMs + dueMs : -1;
-      CHECK(stream.tone == client);
-      CHECK(!went || first || !sliding);
-      if (went && !first && client != before) {
-        CHECK(crossTo == client);
-        CHECK(nowMs - crossSince >= glass::kAdaptFlipHoldMs);
+      if (first) {
+        CHECK(went);
+        continue;
       }
-      if (client != before || first) {
-        crossTo.reset();
+      CHECK_EQ(client != before, lasted);
+      CHECK(!went || !moving);
+      if (!other && !moving) {
+        CHECK_EQ(went, std::abs(adapt::onWire(value) - sent) >= glass::kAdaptDeadband);
       }
-      if (!sliding && crossTo && nowMs - crossSince >= glass::kAdaptFlipHoldMs) {
-        CHECK(false);
-      }
-      if (!sliding && !crossTo) {
-        CHECK(nearValue(*stream.sent, value));
+      CHECK(!other || went || dueMs > 0);
+      if (client != before) {
+        ++changes;
+        asked.reset();
       }
     }
   }
-}
-
-// Islands over one backdrop that brightens through the band flip together, kAdaptFlipHoldMs after the backdrop crossed,
-// though one last saw 0.441 and the other 0.453, and though the backdrop is still brightening when they flip.
-ANDROMEDA_TEST(adaptHoldFlipsNeighboursTogetherDuringARamp) {
-  adapt::Stream<float> a;
-  adapt::Stream<float> b;
-  glass::Tone toneA = glass::Tone::Scheme;
-  glass::Tone toneB = glass::Tone::Scheme;
-  int dueMs = 0;
-  CHECK(offer(a, toneA, 0.40F, 0, false, dueMs));
-  CHECK(offer(b, toneB, 0.40F, 0, false, dueMs));
-  CHECK(offer(a, toneA, 0.441F, 100, false, dueMs));
-  CHECK(offer(b, toneB, 0.453F, 100, false, dueMs));
-  CHECK(toneA == glass::Tone::Dark);
-  CHECK(toneB == glass::Tone::Dark);
-  int flippedA = -1;
-  int flippedB = -1;
-  for (int ms = 200; ms <= 1000; ms += 16) {
-    const float ramp = std::min(0.47F + 0.0004F * static_cast<float>(ms - 200), 0.80F);
-    if (offer(a, toneA, ramp, ms, false, dueMs) && toneA == glass::Tone::Light && flippedA < 0) {
-      flippedA = ms;
-    }
-    if (offer(b, toneB, ramp, ms, false, dueMs) && toneB == glass::Tone::Light && flippedB < 0) {
-      flippedB = ms;
-    }
-  }
-  const int crossed = 200 + 16 * 2; // the first frame at or above 0.48
-  CHECK_EQ(flippedA, flippedB);
-  CHECK(flippedA >= crossed + glass::kAdaptFlipHoldMs);
-  CHECK(flippedA < crossed + glass::kAdaptFlipHoldMs + 16);
+  CHECK(changes > 1000);
 }
 
 // Black ink needs four fifths of the whole group's area over a bright backdrop, however the area splits into islands.

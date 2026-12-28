@@ -23,9 +23,10 @@
 class TextureManager;
 
 // Shared async thumbnail loader. Worker threads run thumbnail_pipeline (cache
-// first, then a decode or Thumbnailer1); the main loop uploads finished
-// pixmaps through TextureManager via uploadPending(). The service keeps
-// explicit in-memory acquire/release ownership.
+// first, then a decode); the main loop uploads finished pixmaps through
+// TextureManager via uploadPending(). A file that only Thumbnailer1 can read
+// waits for it on a thread of its own, never on a decode worker. The service
+// keeps explicit in-memory acquire/release ownership.
 class ThumbnailService : public PollSource {
 public:
   using PendingUploadCallback = std::function<void()>;
@@ -57,12 +58,13 @@ public:
     std::function<void()> m_disconnect;
   };
 
-  // The blocking work of one request; the default is thumbnail_pipeline (cache, then decode or Thumbnailer1).
+  // The blocking work of one request; the default is thumbnail_pipeline (cache, then a decode in this process).
   using Resolver = std::function<std::optional<thumbnail_pipeline::Pixels>(const std::string& path, int targetPx)>;
 
   ThumbnailService();
-  // workers 0 = by core count.
-  ThumbnailService(Resolver resolver, std::size_t workers);
+  // workers 0 = by core count. outside: the work of a request that `resolver` had no pixels for and that waits for
+  // another process (the default asks Thumbnailer1); it runs one request at a time, beside the workers.
+  ThumbnailService(Resolver resolver, std::size_t workers, Resolver outside = {});
   ~ThumbnailService() override;
 
   ThumbnailService(const ThumbnailService&) = delete;
@@ -138,7 +140,24 @@ private:
     bool failed = false;
   };
 
-  void workerLoop(std::size_t slot);
+  // Where a request waits and runs; a queue is guarded by m_queueMutex.
+  struct Lane {
+    struct Queued {
+      RequestKey key;
+      Priority priority = Priority::Visible;
+    };
+    std::deque<Queued> visible; // Now ones at its front
+    std::deque<Queued> prefetch;
+    std::unordered_set<RequestKey, RequestKeyHash> visibleQueued; // keys with a copy in `visible`
+    std::condition_variable cv;
+    std::unique_ptr<IdleWorkerSlots> workers;
+  };
+
+  void workerLoop(Lane& lane, std::size_t slot);
+  // With m_queueMutex held:
+  [[nodiscard]] Lane& laneOf(const RequestKey& key) { return m_outsideKeys.contains(key) ? m_outside : m_decodes; }
+  void queueIn(Lane& lane, const RequestKey& key, Priority priority);
+  void forget(const RequestKey& key);
   void signalMain();
   void pushResult(DecodedJob job);
   void deleteAllTextures();
@@ -163,20 +182,19 @@ private:
   };
 
   const Resolver m_resolver;
+  const Resolver m_outsideResolver;
   sys::WakeFd m_wake;
-  std::unique_ptr<IdleWorkerSlots> m_workers; // guarded by m_queueMutex
   std::atomic<bool> m_shutdown{false};
 
   mutable std::mutex m_queueMutex;
-  std::condition_variable m_queueCv;
-  std::deque<RequestKey> m_jobQueue;
-  std::deque<RequestKey> m_prefetchQueue;
+  Lane m_decodes;
+  Lane m_outside; // one thread: Thumbnailer1 runs one job at a time, so more would only wait
   // Queued and running requests; m_canceled holds running ones released before their result arrived.
   std::unordered_set<RequestKey, RequestKeyHash> m_inFlight;
   std::unordered_set<RequestKey, RequestKeyHash> m_canceled;
   std::unordered_set<RequestKey, RequestKeyHash> m_running; // popped by a worker, result not yet taken
   std::unordered_set<RequestKey, RequestKeyHash> m_rerun; // running ones whose file changed: decode again
-  std::unordered_set<RequestKey, RequestKeyHash> m_visibleQueued; // keys with a copy in m_jobQueue
+  std::unordered_set<RequestKey, RequestKeyHash> m_outsideKeys; // those of m_inFlight that are in m_outside
 
   mutable std::mutex m_resultMutex;
   std::deque<DecodedJob> m_results;

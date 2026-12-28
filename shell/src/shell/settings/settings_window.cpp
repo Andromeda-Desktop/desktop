@@ -78,7 +78,7 @@ namespace {
   constexpr float kWindowOutputFraction = 0.66F;
   // The sidebar shows every name at this size.
   constexpr float kWindowWidth = 1160.0F;
-  constexpr float kWindowHeight = 864.0F;
+  constexpr float kWindowHeight = 888.0F;
   constexpr float kWindowRoom = 0.92F; // of the output
   constexpr float kWindowMinWidth = 360.0F;
   constexpr float kWindowMinHeight = 500.0F;

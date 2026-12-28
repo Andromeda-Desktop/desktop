@@ -594,6 +594,58 @@ namespace {
     expect(lane("edited_macos", "end")->size() == 3, "a macOS bar the user rearranged got the numbers");
   }
 
+  void checkPlainMenuBarMigration() {
+    const std::string_view lanes = R"(
+      start = ["brand", "macos_app"]
+      center = []
+      end = ["stats", "live_capsules", "tray", "group:tools", "group:status", "launcher_button", "control_center_button", "macos_clock", "notifications"]
+    )";
+    const auto migrated = [](const std::string& text, int version, const toml::table& base = kNoBase) {
+      toml::table root = toml::parse(std::format("config_version = {}\n{}", version, text));
+      andromeda::config::schema::Diagnostics diag;
+      (void)andromeda::config::applyPendingConfigMigrations(root, base, version, diag);
+      expect(!diag.hasErrors(), "the menu bar migration produced an error");
+      return root;
+    };
+    const auto stats = [](const toml::table& root) { return root["widget"]["stats"]["enabled"].value<bool>(); };
+    const auto capsules = [](const toml::table& root) {
+      return root["widget"]["live_capsules"]["show_at_rest"].value<bool>();
+    };
+    const std::string bar = std::format("[bar.default]\n{}", lanes);
+
+    const toml::table saved = migrated(bar, 39);
+    expect(stats(saved) == false, "a saved menu bar kept its numbers");
+    expect(capsules(saved) == false, "a saved menu bar kept its capsules at rest");
+    expect(saved["bar"]["default"]["end"].as_array()->size() == 9, "the lanes of a saved menu bar changed");
+
+    // With the typing language, and from before the numbers: the older steps add what this one turns off.
+    std::string language = bar;
+    language.replace(language.find("\"group:status\""), 0, "\"typing_language\", ");
+    expect(stats(migrated(language, 39)) == false, "a menu bar with a typing language kept its numbers");
+    const std::string old = "[bar.default]\nstart = [\"brand\", \"macos_app\"]\ncenter = []\n"
+                            "end = [\"tray\", \"group:tools\", \"group:status\", \"launcher_button\", "
+                            "\"control_center_button\", \"macos_clock\", \"notifications\"]\n";
+    expect(stats(migrated(old, 35)) == false && capsules(migrated(old, 35)) == false, "an older menu bar got pills");
+
+    // What the user chose stays: a value of their own, another lane, another layout, a second bar.
+    const toml::table own = migrated(bar + "[widget.stats]\nenabled = true\n", 39);
+    expect(stats(own) == true && capsules(own) == false, "the user's own switch changed");
+    const toml::table base = toml::parse("[widget.stats]\nenabled = true\n");
+    expect(!stats(migrated(bar, 39, base)).has_value(), "config.toml's own switch was overridden");
+    std::string moved = bar;
+    moved.replace(moved.find("\"tray\", "), 8, "");
+    expect(!stats(migrated(moved, 39)).has_value(), "a menu bar the user rearranged lost its numbers");
+    expect(!stats(migrated("[bar.default]\nend = [\"stats\", \"clock\"]\n", 39)).has_value(),
+           "another layout lost its numbers");
+    expect(!stats(migrated(bar + "[bar.second]\nposition = \"bottom\"\n", 39)).has_value(),
+           "the second bar lost its numbers");
+    expect(!stats(migrated(bar, 39, toml::parse("[bar.second]\nposition = \"bottom\"\n"))).has_value(),
+           "config.toml's second bar lost its numbers");
+    expect(stats(migrated("[bar]\norder = [\"default\"]\n" + bar, 39, toml::parse("[bar.default]\n"))) == false,
+           "the order of the bars counted as a bar");
+    expect(!stats(migrated(bar, 40)).has_value(), "ran again on version 40");
+  }
+
   void checkDockPlaceMigration() {
     const auto place = [](std::string_view text) {
       toml::table root = toml::parse(text);
@@ -656,6 +708,23 @@ namespace {
     expect(migrated("[dock]\nradius = 8\n", base)["lockscreen"]["logo_on_login"].value<bool>() == false,
            "a logo off in config.toml came back on the login screen");
     expect(!migrated("[lockscreen]\nlogo = true\n", base)["lockscreen"]["eye"], "a saved logo lost to config.toml's");
+
+    // A file from before the menu bar's step runs both; one that already ran it still gets this one.
+    const std::string both = "[lockscreen]\nlogo = false\n[bar.default]\nstart = [\"brand\", \"macos_app\"]\n"
+                             "center = []\nend = [\"stats\", \"live_capsules\", \"tray\", \"group:tools\", "
+                             "\"group:status\", \"launcher_button\", \"control_center_button\", \"macos_clock\", "
+                             "\"notifications\"]\n";
+    for (const int version : {39, 40}) {
+      toml::table root = toml::parse(both);
+      andromeda::config::schema::Diagnostics diag;
+      const int reached = andromeda::config::applyPendingConfigMigrations(root, kNoBase, version, diag);
+      expect(reached == 41 && !diag.hasErrors(), "a file did not reach version 41");
+      expect(root["lockscreen"]["eye"].value<bool>() == false, "the lock eye's step was skipped");
+      expect(
+          root["widget"]["stats"]["enabled"].value<bool>().has_value() == (version == 39),
+          "the menu bar's step ran on the wrong version"
+      );
+    }
   }
 
   void checkPluginSourcesMigration() {
@@ -979,6 +1048,7 @@ int main() {
   checkPluginSourcesMigration();
   checkDockPlaceMigration();
   checkStatsMigration();
+  checkPlainMenuBarMigration();
   checkLockEyeMigration();
   checkLockedScreenOffMigration();
   checkKeyboardOpenMigration();

@@ -1210,6 +1210,7 @@ message = [
   "widget.<name>.show",
   "widget.<name>.show_active_indicator",
   "widget.<name>.show_all_outputs",
+  "widget.<name>.show_at_rest",
   "widget.<name>.show_caps_lock",
   "widget.<name>.show_codes",
   "widget.<name>.show_condition",

@@ -5,6 +5,7 @@
 
 #include "render/core/renderer.h"
 #include "render/scene/input_area.h"
+#include "ui/controls/scroll_view.h"
 #include "ui/palette.h"
 
 #include <cstddef>
@@ -90,6 +91,7 @@ namespace viewer {
     [[nodiscard]] std::string selected() const;
     void selectPage(); // the words of the page the view is on
     bool clearSelection();
+    [[nodiscard]] bool selecting() const { return m_selecting; }
     // Where the chosen words stand, page by page, in points of the page as it shows.
     [[nodiscard]] std::map<std::size_t, std::vector<RectF>> selectedAreas() const;
 
@@ -163,8 +165,10 @@ namespace viewer {
     [[nodiscard]] std::optional<std::pair<Key, std::pair<std::size_t, std::size_t>>> find(const Place& place) const;
     void keepPlace(float offset);
     void dirty();
-    void onPress(float x, float y, bool pressed, std::uint32_t time);
-    void onMotion(float x, float y);
+    void onPress(const InputArea::PointerData& data);
+    void onMotion(const InputArea::PointerData& data);
+    void selectTo(float x, float y);
+    void followPointer(); // the text moved under a pointer that may be still
     [[nodiscard]] static TextAlign alignOf(const flowing::Block& block);
 
     Host m_host;
@@ -197,6 +201,9 @@ namespace viewer {
     bool m_moved = false;
     std::uint32_t m_pressTime = 0;
     std::pair<float, float> m_pressed;
+    std::pair<float, float> m_pointer; // scene, while selecting
+    float m_pressSceneY = 0.0F;
+    ScrollView::DragHover m_edge;
     std::uint64_t m_run = 0; // goes up when the answers under way are out of date
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
   };
