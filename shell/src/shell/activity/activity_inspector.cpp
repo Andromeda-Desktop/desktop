@@ -143,7 +143,6 @@ std::unique_ptr<Flex> ActivityWindow::buildInspector(Renderer& renderer, float s
                                                       {.label = i18n::tr("activity.inspector-files")},
                                                       {.label = i18n::tr("activity.inspector-threads")}},
           .selectedIndex = static_cast<std::size_t>(m_inspectTab),
-          .fontSize = Style::fontSizeBody * scale,
           .scale = scale,
           .onChange = [this](std::size_t index) {
             m_inspectTab = static_cast<InspectTab>(index);
