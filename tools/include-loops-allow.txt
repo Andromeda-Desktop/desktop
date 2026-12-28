@@ -12,9 +12,6 @@ compositor 12
   view
   workspace
   xwayland
-compositor 2
-  core
-  qos
 compositor-files 34
   actions
   area_scroller
@@ -74,20 +71,3 @@ compositor-files 23
   windows
   workspace
   zoom
-compositor-files 9
-  change
-  config
-  fields
-  managed_settings
-  overrides
-  plain_start
-  resolve
-  store
-  window_rule_settings
-compositor-files 6
-  dwindle
-  layout
-  layout/floating
-  layout_settings
-  master
-  scrolling

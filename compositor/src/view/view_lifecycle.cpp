@@ -6,6 +6,7 @@
 #include "core/session_state.h"
 #include "core/tracy.h"
 #include "layer/layer_surface.h"
+#include "layout/create_layout.h"
 #include "layout/scrolling.h"
 #include "model/activity_port.h"
 #include "model/focus_port.h"

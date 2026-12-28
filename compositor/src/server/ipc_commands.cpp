@@ -2,6 +2,7 @@
 
 #include "config/change.h"
 #include "config/config.h"
+#include "config/loader.h"
 #include "config/overrides.h"
 #include "config/store.h"
 #include "core/log.h"
@@ -1657,7 +1658,7 @@ namespace andromeda {
     }
     toml::table overrides = configStore().overrides();
     configoverrides::overlay(overrides, *delta);
-    const ConfigReloadResult result = configStore().applyOverrides(std::move(overrides), true, error);
+    const ConfigReloadResult result = configLoader().applyOverrides(std::move(overrides), true, error);
     if (!result.success) {
       return nlohmann::json{{"err", error}};
     }
@@ -1706,7 +1707,7 @@ namespace andromeda {
       }
     }
     // Dropping an override can uncover a file value whose warning it hid; that is no reason to keep the override.
-    const ConfigReloadResult result = configStore().applyOverrides(std::move(overrides), false, error);
+    const ConfigReloadResult result = configLoader().applyOverrides(std::move(overrides), false, error);
     if (!result.success) {
       return nlohmann::json{{"err", error}};
     }

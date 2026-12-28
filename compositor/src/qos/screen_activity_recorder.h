@@ -1,10 +1,10 @@
 #pragma once
 
-#include "util/main_loop_worker.h"
 #include "core/package_energy.h"
 #include "core/session_activity.h"
 #include "protocols/app_energy_log.h"
 #include "protocols/screen_activity_log.h"
+#include "util/main_loop_worker.h"
 
 #include <cstdint>
 #include <functional>
@@ -30,7 +30,8 @@ namespace andromeda {
     void setScreenOn(bool on);
     // Every input event; costs one clock read unless the session is Idle.
     void inputActivity();
-    // An active idle inhibitor counts as user activity: it ends idle and holds it off; the countdown restarts when it ends.
+    // An active idle inhibitor counts as user activity: it ends idle and holds it off; the countdown restarts when it
+    // ends.
     void setInhibited(bool inhibited);
     // Takes the activity the session owner (Server::applyActivity) decided; the countdown runs only while Active.
     void setActivity(SessionActivity activity);
@@ -70,7 +71,7 @@ namespace andromeda {
     std::function<void(SessionEvent)> m_events;
     bool m_timerArmed = false;
     bool m_gpuScanBusy = false;
-    bool m_closing = false; // the destructor books the GPU synchronously: no loop runs after it
+    bool m_closing = false;  // the destructor books the GPU synchronously: no loop runs after it
     MainLoopWorker m_worker; // last: joined before the logs its results book into go away
   };
 

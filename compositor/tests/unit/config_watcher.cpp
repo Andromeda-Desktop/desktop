@@ -1,6 +1,7 @@
 #include "config/config_watcher.h"
 
 #include "check.h"
+#include "config/loader.h"
 #include "config/store.h"
 
 #include <chrono>
@@ -147,7 +148,7 @@ ANDROMEDA_TEST(anIncludedFileReloadsThroughASymlinkedConfigDirectory) {
   const SymlinkedConfigTree tree;
   const std::string root = tree.root().string();
   ConfigStore& store = andromeda::configStore();
-  store.load(root.c_str());
+  andromeda::configLoader().load(root.c_str());
 
   CHECK_EQ(store.config().layout.gap, 5);
   CHECK_EQ(store.config().appearance.borderWidth, 2);
@@ -161,7 +162,7 @@ ANDROMEDA_TEST(anIncludedFileReloadsThroughASymlinkedConfigDirectory) {
   int reloads = 0;
   std::unique_ptr<ConfigWatcher> watcher;
   watcher = std::make_unique<ConfigWatcher>(loop, [&] {
-    const andromeda::ConfigReloadResult result = store.reload();
+    const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
     if (result.success) {
       ++reloads;
     }
@@ -185,7 +186,7 @@ ANDROMEDA_TEST(aWriteThatAnExplicitReloadAppliedDoesNotReloadAgain) {
   const SymlinkedConfigTree tree;
   const std::string root = tree.root().string();
   ConfigStore& store = andromeda::configStore();
-  store.load(root.c_str());
+  andromeda::configLoader().load(root.c_str());
 
   wl_event_loop* loop = wl_event_loop_create();
   CHECK(loop != nullptr);
@@ -198,7 +199,8 @@ ANDROMEDA_TEST(aWriteThatAnExplicitReloadAppliedDoesNotReloadAgain) {
   std::unique_ptr<ConfigWatcher> watcher;
   watcher = std::make_unique<ConfigWatcher>(loop, [&] {
     ++events;
-    if (const std::optional<andromeda::ConfigReloadResult> result = store.reloadIfChanged(); result && result->success) {
+    if (const std::optional<andromeda::ConfigReloadResult> result = andromeda::configLoader().reloadIfChanged();
+        result && result->success) {
       ++reloads;
     }
     watcher->watch(store.watchPaths());
@@ -212,7 +214,7 @@ ANDROMEDA_TEST(aWriteThatAnExplicitReloadAppliedDoesNotReloadAgain) {
 
   // A managed settings write: the writer reloads at once, then the watcher sees its own write.
   tree.writeRoot(11);
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(dispatchUntil(loop, events, 2));
   CHECK_EQ(reloads, 1);
   CHECK_EQ(store.config().layout.gap, 11);
@@ -230,7 +232,7 @@ ANDROMEDA_TEST(aRetargetedSymlinkedConfigDirectoryReloadsFromTheNewTarget) {
   const SymlinkedConfigTree tree;
   const std::string root = tree.root().string();
   ConfigStore& store = andromeda::configStore();
-  store.load(root.c_str());
+  andromeda::configLoader().load(root.c_str());
 
   CHECK_EQ(store.config().layout.gap, 5);
 
@@ -243,7 +245,7 @@ ANDROMEDA_TEST(aRetargetedSymlinkedConfigDirectoryReloadsFromTheNewTarget) {
   int reloads = 0;
   std::unique_ptr<ConfigWatcher> watcher;
   watcher = std::make_unique<ConfigWatcher>(loop, [&] {
-    const andromeda::ConfigReloadResult result = store.reload();
+    const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
     if (result.success) {
       ++reloads;
     }
@@ -268,7 +270,7 @@ ANDROMEDA_TEST(aNewHigherPriorityUserConfigIsAdoptedWithoutRestart) {
   const ScopedEnvironment configDirs("XDG_CONFIG_DIRS", tree.systemDir().string());
 
   ConfigStore& store = andromeda::configStore();
-  store.load(nullptr);
+  andromeda::configLoader().load(nullptr);
 
   CHECK_EQ(store.rootPath(), tree.systemConfig());
   CHECK_EQ(store.config().layout.gap, 17);
@@ -282,7 +284,7 @@ ANDROMEDA_TEST(aNewHigherPriorityUserConfigIsAdoptedWithoutRestart) {
   int adoptions = 0;
   std::unique_ptr<ConfigWatcher> watcher;
   watcher = std::make_unique<ConfigWatcher>(loop, [&] {
-    const andromeda::ConfigReloadResult result = store.reload();
+    const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
     if (result.success && store.rootPath() == tree.userConfig() && store.config().layout.gap == 19) {
       ++adoptions;
     }
@@ -304,7 +306,7 @@ ANDROMEDA_TEST(aDeletedSymlinkTargetIsRewatchedWhenItReappears) {
   const ScopedEnvironment configDirs("XDG_CONFIG_DIRS", tree.systemDir().string());
 
   ConfigStore& store = andromeda::configStore();
-  store.load(nullptr);
+  andromeda::configLoader().load(nullptr);
 
   CHECK_EQ(store.rootPath(), tree.userConfig());
   CHECK_EQ(store.config().layout.gap, 19);
@@ -318,7 +320,7 @@ ANDROMEDA_TEST(aDeletedSymlinkTargetIsRewatchedWhenItReappears) {
   int reloads = 0;
   std::unique_ptr<ConfigWatcher> watcher;
   watcher = std::make_unique<ConfigWatcher>(loop, [&] {
-    const andromeda::ConfigReloadResult result = store.reload();
+    const andromeda::ConfigReloadResult result = andromeda::configLoader().reload();
     if (result.success) {
       ++reloads;
     }

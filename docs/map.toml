@@ -286,7 +286,7 @@ build = "compositor"
 name = "config: parser, schema and fields"
 keywords = ["config", "configuration", "settings", "schema", "toml", "fields"]
 module = "compositor"
-entry = ["compositor/src/config/config.cpp", "compositor/src/config/schema.cpp", "compositor/src/config/fields.h"]
+entry = ["compositor/src/config/parse.cpp", "compositor/src/config/loader.cpp", "compositor/src/config/schema.cpp", "compositor/src/config/fields.h"]
 test = "compositor/tests/unit/config_schema.cpp"
 build = "compositor"
 

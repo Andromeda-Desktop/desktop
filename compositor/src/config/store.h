@@ -19,26 +19,6 @@ namespace andromeda {
   // it against the generation they cached at.
   class ConfigStore {
   public:
-    // Resolve the user, system, or packaged config and load it. Any error,
-    // including a missing explicit path, starts with defaults and leaves the
-    // diagnostics for the error banner.
-    void load(const char* explicitPath);
-    // Replace the root config file. On failure the previous configuration is kept
-    // and the generation does not move: a config with a syntax error must not take
-    // the session down.
-    [[nodiscard]] ConfigReloadResult replace(const std::filesystem::path& explicitPath, std::string& errors);
-    // Re-parse. On failure the previous configuration is kept and the generation
-    // does not move: a config with a syntax error must not take the session down.
-    [[nodiscard]] ConfigReloadResult reload();
-    // reload(), unless every watched file is the one the last successful reload read: the watcher's event for a write
-    // that an explicit reload already applied then changes nothing. nullopt when it skipped.
-    [[nodiscard]] std::optional<ConfigReloadResult> reloadIfChanged();
-    // Re-reads the current config file with `overrides` in place of the active runtime overrides and commits the
-    // result. A load that fails, or, when `rejectNewDiagnostics`, reports a diagnostic the active configuration did
-    // not, changes nothing and lists why in `errors`, one diagnostic per line.
-    [[nodiscard]] ConfigReloadResult
-    applyOverrides(toml::table overrides, bool rejectNewDiagnostics, std::string& errors);
-
     [[nodiscard]] const Config& config() const { return m_config; }
     // What the file, overrides and settings layers set, before a plain start, the accessibility layer
     // (applyLiveAppearance) and animation.speed resolve config(). Settings read back these values.
@@ -82,7 +62,6 @@ namespace andromeda {
     [[nodiscard]] ConfigReloadResult
     commit(Config&& config, toml::table&& effective, std::filesystem::path rootPath, bool fileMissing);
     void setMissingIncludes(bool missing) { m_missingIncludes = missing; }
-    void setRootPath(std::filesystem::path path, bool explicitPath);
     // A plain start (config/plain_start.h): every load from now on leaves the user's extras out of config().
     void setPlain(bool plain) { m_plain = plain; }
     [[nodiscard]] bool plain() const { return m_plain; }
@@ -91,17 +70,8 @@ namespace andromeda {
     void setLayeredKeybinds(bool layered) { m_layeredKeybinds = layered; }
 
   private:
-    // A watched file's identity; an atomic rename gives a new inode, an in-place write a new size or change time.
-    struct FileStamp {
-      bool exists = false;
-      std::uint64_t device = 0;
-      std::uint64_t inode = 0;
-      std::int64_t size = 0;
-      std::int64_t modifiedNs = 0;
-      std::int64_t changedNs = 0;
-      bool operator==(const FileStamp&) const = default;
-    };
-    static FileStamp stamp(const std::filesystem::path& path);
+    // Reads files into this state, and puts it back when a load fails.
+    friend class ConfigLoader;
 
     Config m_resolved;
     Config m_config;
@@ -109,16 +79,12 @@ namespace andromeda {
     toml::table m_effective;
     std::vector<ConfigDiagnostic> m_diagnostics;
     std::vector<std::filesystem::path> m_watchPaths;
-    // Taken before the last successful reload read its files, so a write during that read counts as a change. A watch
-    // path without a stamp (a new include) counts as changed.
-    std::vector<std::pair<std::filesystem::path, FileStamp>> m_loadedStamps;
     // Captured before configured environment variables are applied. Reloads
     // recheck this fixed search order instead of letting the config redirect
     // its own source through HOME or the XDG variables.
     std::vector<std::filesystem::path> m_implicitCandidates;
     std::filesystem::path m_rootPath;
     std::vector<RootOutputTable> m_rootOutputTables;
-    bool m_explicitPath = false;
     bool m_layeredKeybinds = false;
     bool m_plain = false;
     bool m_fileMissing = false;

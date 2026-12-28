@@ -1,11 +1,8 @@
-#include "core/screen_activity_recorder.h"
+#include "qos/screen_activity_recorder.h"
 
 #include "core/drm_clients.h"
 #include "protocols/async_file_writer.h"
 #include "qos/holds.h"
-
-#include <unistd.h>
-#include <wayland-server-core.h>
 
 #include <cmath>
 #include <ctime>
@@ -15,7 +12,9 @@
 #include <optional>
 #include <set>
 #include <sstream>
+#include <unistd.h>
 #include <vector>
+#include <wayland-server-core.h>
 
 namespace andromeda {
 
@@ -27,8 +26,8 @@ namespace andromeda {
       return ts.tv_sec;
     }
 
-    // Seconds since boot, suspends included. Pauses are measured with it: the wall clock, which the log's entries carry,
-    // jumps when the time is set.
+    // Seconds since boot, suspends included. Pauses are measured with it: the wall clock, which the log's entries
+    // carry, jumps when the time is set.
     std::int64_t uptime() {
       timespec ts{};
       clock_gettime(CLOCK_BOOTTIME, &ts);

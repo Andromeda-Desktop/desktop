@@ -6,6 +6,7 @@
 #include "core/animation_loop.h"
 #include "core/log.h"
 #include "core/session_state.h"
+#include "layout/create_layout.h"
 #include "layout/dwindle.h"
 #include "layout/master.h"
 #include "layout/scrolling.h"
