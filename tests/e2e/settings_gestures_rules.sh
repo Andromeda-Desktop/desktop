@@ -34,7 +34,6 @@ BEFORE_NOCTALIA='
   start_a11y_bus
 ' with_noctalia '
   wait_for "the shell did not publish its tree" eval "grep -q \"accessibility tree published\" \"$OUT/noctalia.log\""
-  press() { python3 -I "$E2E_DIR/a11y_press.py" "$1" "$OUT/tree.txt"; settle_shell; }
   saved() { grep -qF -- "$1" "$RUNTIME/settings.toml" 2> /dev/null; }
   gone() { ! saved "$1"; }
   apps() { busctl --user call org.andromeda.Compositor1 /org/andromeda/Compositor1/Apps org.andromeda.Compositor1.Apps "$@" > /dev/null; }
