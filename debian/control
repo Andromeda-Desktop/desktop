@@ -137,7 +137,7 @@ Description: Andromeda Calculator
 
 Package: andromeda-wallpaper
 Architecture: amd64
-Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, andromeda-libdesk-abi-${libdesk:Abi}
+Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, andromeda-kit-abi-${libdesk:Abi}
 Replaces: andromeda-shell (<< 2026.12.34~)
 Breaks: andromeda-shell (<< 2026.12.34~)
 Description: Andromeda Wallpaper
