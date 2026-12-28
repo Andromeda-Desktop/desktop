@@ -29,6 +29,7 @@ void TextGlyphAtlas::forgetGlyphs() {
   m_shelves.clear();
   m_nextShelfY = 0;
   ++m_generation;
+  reportSize();
 }
 
 void TextGlyphAtlas::clear(TextureManager* textures) {
@@ -164,5 +165,6 @@ TextGlyphAtlas::glyph(TextureManager& textures, cairo_scaled_font_t* font, std::
     };
   }
   auto [it, inserted] = m_glyphs.emplace(Key{.font = cairo_scaled_font_reference(font), .glyph = glyphIndex, .phase = phase}, slot);
+  reportSize();
   return it->second.ink ? &it->second.glyph : nullptr;
 }

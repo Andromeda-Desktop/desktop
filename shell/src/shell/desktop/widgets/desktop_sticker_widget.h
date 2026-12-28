@@ -5,6 +5,7 @@
 #include "render/core/image_decoder.h"
 #include "render/core/texture_handle.h"
 #include "shell/desktop/desktop_widget.h"
+#include "util/bounded_cache.h"
 
 #include <chrono>
 #include <cstddef>
@@ -40,8 +41,7 @@ private:
   // While shown, waits for the next frame; while hidden, for the time to unload the others.
   void scheduleNextFrame();
   void onFrameTimer();
-  void unloadHiddenFrames();
-  void unloadFrames();
+  void showCurrentFrame(Renderer& renderer);
 
   std::string m_imagePath;
   float m_opacity = 1.0F;
@@ -53,8 +53,8 @@ private:
   std::optional<DecodedRasterAnimation> m_decoded;
   LatestRequest m_decodeRequest;
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
-  // The whole animation, or only the shown frame once the others are unloaded.
-  std::vector<AnimatedFrame> m_frames;
+  // By frame index: the whole animation, or only the shown frame once the others are unloaded.
+  BoundedCache<std::size_t, AnimatedFrame> m_frames;
   // Counts in the whole animation.
   std::size_t m_currentFrame = 0;
   Timer m_frameTimer;

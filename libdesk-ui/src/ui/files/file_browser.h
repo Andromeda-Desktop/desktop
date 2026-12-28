@@ -9,6 +9,7 @@
 #include "ui/files/file_gallery.h"
 #include "ui/files/type_ahead.h"
 #include "ui/palette.h"
+#include "util/bounded_cache.h"
 
 #include <array>
 #include <chrono>
@@ -737,7 +738,10 @@ private:
     std::string duration;
     std::string artist;
   };
-  std::map<std::string, MediaText> m_media;
+  // Kept while the browser lives.
+  BoundedCache<std::string, MediaText> m_media{"files.media-text", {.entries = 8192}, [](const MediaText& text) {
+    return sizeof(MediaText) + text.dimensions.size() + text.duration.size() + text.artist.size();
+  }};
   std::set<std::string> m_mediaPending;
   std::vector<std::string> m_mediaWanted;
   bool m_mediaPosted = false;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -35,7 +36,7 @@ public:
   BoundedCacheList(const BoundedCacheList&) = delete;
   BoundedCacheList& operator=(const BoundedCacheList&) = delete;
 
-  // Largest first. Call on the main thread: it reads the counts that thread changes.
+  // Largest first. The counts are atomic, so a cache another thread owns may be listed; its limits are set once.
   [[nodiscard]] static std::vector<CacheUsage> usage() {
     std::vector<CacheUsage> out;
     {
@@ -65,8 +66,17 @@ public:
   }
 
 protected:
-  explicit BoundedCacheList(CacheRelease release) : m_release(release) {}
+  BoundedCacheList(CacheName name, CacheRelease release) : m_name(name.text), m_release(release) {}
   ~BoundedCacheList() = default;
+
+  void publish(std::size_t entries, std::size_t bytes) noexcept {
+    m_entryCount.store(entries, std::memory_order_relaxed);
+    m_byteCount.store(bytes, std::memory_order_relaxed);
+  }
+  [[nodiscard]] CacheUsage usageWith(std::size_t entryLimit, std::size_t byteLimit) const noexcept {
+    return {m_name, m_entryCount.load(std::memory_order_relaxed), m_byteCount.load(std::memory_order_relaxed),
+            entryLimit, byteLimit};
+  }
 
   void link() {
     const std::scoped_lock lock(s_mutex);
@@ -93,10 +103,35 @@ private:
   static inline constinit BoundedCacheList* s_head = nullptr;
   BoundedCacheList* m_previous = nullptr;
   BoundedCacheList* m_next = nullptr;
+  const char* m_name;
+  std::atomic<std::size_t> m_entryCount{0};
+  std::atomic<std::size_t> m_byteCount{0};
   const CacheRelease m_release;
 };
 
+// Memory whose owner cannot hand single entries to a BoundedCache (a glyph atlas page), listed with the caches. The
+// owner reports its size on every change.
+class ReportedCache final : public BoundedCacheList {
+public:
+  ReportedCache(CacheName name, std::size_t byteLimit)
+      : BoundedCacheList(name, CacheRelease::ByOwner), m_byteLimit(byteLimit) {
+    link();
+  }
+  ~ReportedCache() { unlink(); }
+
+  void report(std::size_t entries, std::size_t bytes) noexcept { publish(entries, bytes); }
+
+private:
+  [[nodiscard]] CacheUsage ownUsage() const override {
+    return usageWith(std::numeric_limits<std::size_t>::max(), m_byteLimit);
+  }
+  void releaseAll() override {}
+
+  const std::size_t m_byteLimit;
+};
+
 // An LRU map with an entry cap and a byte cap; the one owner of bounded caches. Not thread-safe.
+// A caller that reads with peek() only gets insertion order: the oldest entry leaves first, at the cost of a lookup.
 // The evict callback runs for every value that leaves the cache (cap, erase, clear, trim, idle), on the caller's
 // thread. It gets the only copy of the key, mutable, so it can wipe it.
 template <typename K, typename V, typename Hash = std::hash<K>>
@@ -112,8 +147,7 @@ public:
 
   BoundedCache(CacheName name, Limits limits, SizeFn size, EvictFn evict = {},
                CacheRelease release = CacheRelease::ByOwner)
-      : BoundedCacheList(release), m_name(name.text), m_limits(limits), m_size(std::move(size)),
-        m_evict(std::move(evict)) {
+      : BoundedCacheList(name, release), m_limits(limits), m_size(std::move(size)), m_evict(std::move(evict)) {
     link();
   }
   // Runs no evict callback: an owner with resources to release clears first.
@@ -146,6 +180,7 @@ public:
     m_order.push_front(&it->first);
     it->second.order = m_order.begin();
     m_bytes += bytes;
+    publish(m_map.size(), m_bytes);
     fit(m_limits, 1);
     return it->second.value;
   }
@@ -159,6 +194,7 @@ public:
     m_bytes -= it->second.bytes;
     it->second.bytes = m_size(it->second.value);
     m_bytes += it->second.bytes;
+    publish(m_map.size(), m_bytes);
     fit(m_limits, 1);
   }
 
@@ -170,7 +206,9 @@ public:
     }
     m_bytes -= it->second.bytes;
     m_order.erase(it->second.order);
-    return std::move(m_map.extract(it).mapped().value);
+    auto node = m_map.extract(it);
+    publish(m_map.size(), m_bytes);
+    return std::move(node.mapped().value);
   }
 
   bool erase(const K& key) {
@@ -242,9 +280,7 @@ private:
   };
   using Map = std::unordered_map<K, Node, Hash>;
 
-  [[nodiscard]] CacheUsage ownUsage() const override {
-    return {m_name, m_map.size(), m_bytes, m_limits.entries, m_limits.bytes};
-  }
+  [[nodiscard]] CacheUsage ownUsage() const override { return usageWith(m_limits.entries, m_limits.bytes); }
   void releaseAll() override { clear(); }
 
   // Keeps at least `keep` most recently used entries.
@@ -258,12 +294,12 @@ private:
     m_bytes -= it->second.bytes;
     m_order.erase(it->second.order);
     auto node = m_map.extract(it);
+    publish(m_map.size(), m_bytes);
     if (evict) {
       evict(node.key(), node.mapped().value);
     }
   }
 
-  const char* m_name;
   Limits m_limits;
   SizeFn m_size;
   EvictFn m_evict;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "render/core/texture_handle.h"
+#include "util/bounded_cache.h"
 
 #include <cstdint>
 #include <cstdlib>
@@ -144,4 +145,8 @@ private:
   bool m_uploadFailed = false;
   TextureManager* m_textures = nullptr;
   TextureHandle m_texture;
+  // Listed with the caches: the page rows and, once sent, their texture. Kept while hidden and locked; freed with the
+  // last grid.
+  ReportedCache m_report{"glyphs.terminal", std::size_t{2} * 4 * kWidth * kMaxHeight};
+  void reportSize() noexcept;
 };

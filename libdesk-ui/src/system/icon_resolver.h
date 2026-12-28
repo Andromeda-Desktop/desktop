@@ -1,12 +1,12 @@
 #pragma once
 
+#include "util/bounded_cache.h"
+
 #include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>
 #include <string_view>
-#include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 // One concrete icon-theme directory to search, with the metadata needed for
@@ -78,9 +78,15 @@ private:
   const IconDirIndex& dirIndex(std::size_t searchDir) const;
   bool dirHasIcon(std::size_t searchDir, const std::string& name, std::string_view extension) const;
 
-  std::unordered_map<std::string, std::string> m_cache;
-  std::unordered_map<std::string, ResolvedIcon> m_symbolicPreferredCache;
-  std::unordered_set<std::string> m_missingCache;
+  // Above what one opening of a launcher with 300 apps asks for, at several sizes; only an idle name leaves.
+  static constexpr std::size_t kMaxLookups = 2048;
+
+  // By name and size; an empty path is a remembered miss. A key with the symbolic suffix holds the answer of
+  // resolveSymbolicPreferred().
+  BoundedCache<std::string, ResolvedIcon> m_cache{
+      "icons.names", {.entries = kMaxLookups},
+      [](const ResolvedIcon& icon) { return sizeof(ResolvedIcon) + icon.path.capacity(); }
+  };
   // This resolver's references to the shared indexes, parallel to m_plan->searchDirs; empty until its first search.
   mutable std::vector<std::shared_ptr<const IconDirIndex>> m_dirIndexes;
   std::shared_ptr<const IconThemePlan> m_plan; // one copy for all resolvers of a generation

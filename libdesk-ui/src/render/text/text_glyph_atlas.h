@@ -1,6 +1,7 @@
 #pragma once
 
 #include "render/core/texture_manager.h"
+#include "util/bounded_cache.h"
 
 #include <cairo.h>
 #include <cstdint>
@@ -26,9 +27,12 @@ public:
     std::uint32_t ink = 0; // where its inked() bits start (Alpha pages)
   };
 
-  // The page is `size` texels square. When it is full it starts over at twice that, up to `maxSize`.
-  TextGlyphAtlas(TextureDataFormat format, int size, int maxSize)
-      : m_format(format), m_size(size), m_maxSize(maxSize) {}
+  // The page is `size` texels square. When it is full it starts over at twice that, up to `maxSize`. It is listed under
+  // `name` with the caches.
+  TextGlyphAtlas(CacheName name, TextureDataFormat format, int size, int maxSize)
+      : m_format(format), m_size(size), m_maxSize(maxSize),
+        m_report(name, static_cast<std::size_t>(maxSize) * static_cast<std::size_t>(maxSize)
+                           * static_cast<std::size_t>(bytesPerTexel())) {}
   ~TextGlyphAtlas();
   TextGlyphAtlas(const TextGlyphAtlas&) = delete;
   TextGlyphAtlas& operator=(const TextGlyphAtlas&) = delete;
@@ -73,6 +77,11 @@ private:
   // False when the page is full.
   bool place(int width, int height, int& x, int& y);
   void forgetGlyphs();
+  // The page's texture; the ink bits and the slots beside it are small.
+  void reportSize() noexcept {
+    m_report.report(m_glyphs.size(), m_texture.id == 0 ? 0 : static_cast<std::size_t>(m_size)
+                                         * static_cast<std::size_t>(m_size) * static_cast<std::size_t>(bytesPerTexel()));
+  }
 
   TextureDataFormat m_format;
   int m_size;
@@ -84,4 +93,5 @@ private:
   std::uint64_t m_generation = 1;
   std::vector<std::uint8_t> m_scratch;
   std::vector<bool> m_ink; // Alpha pages: a bit per texel of every glyph, set where it covers a good part of the pixel
+  ReportedCache m_report;
 };

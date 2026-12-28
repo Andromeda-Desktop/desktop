@@ -20,6 +20,7 @@
 #include <set>
 #include <string_view>
 #include <system_error>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
@@ -60,6 +61,8 @@ namespace {
   constexpr Logger kLog("icon-resolver");
   constexpr std::string_view kSvgExtension = ".svg";
   constexpr std::string_view kPngExtension = ".png";
+  // Lookup keys end in the size's digits, so a suffixed key is never one of them.
+  constexpr std::string_view kSymbolicPreferredSuffix = "\x1Fs";
   // Image flags in GTK's icon-theme.cache.
   constexpr std::uint16_t kCacheSvgFlag = 1 << 1;
   constexpr std::uint16_t kCachePngFlag = 1 << 2;
@@ -674,8 +677,6 @@ void IconResolver::rebuild() {
   ensureThemeStateLocked(state);
   m_plan = state.plan;
   m_cache.clear();
-  m_symbolicPreferredCache.clear();
-  m_missingCache.clear();
   m_dirIndexes.clear();
   m_generation = state.generation;
 }
@@ -692,26 +693,17 @@ const std::string& IconResolver::resolve(const std::string& iconName, int target
   }
   ensureFresh();
   const std::string key = iconName + '\x1F' + std::to_string(std::max(0, targetSize));
-  auto it = m_cache.find(key);
-  if (it != m_cache.end()) {
-    if (iconName.front() != '/' || pathExists(it->second)) {
-      return it->second;
+  if (const ResolvedIcon* hit = m_cache.find(key)) {
+    if (iconName.front() != '/' || pathExists(hit->path)) {
+      return hit->path;
     }
-    m_cache.erase(it);
-  }
-  const bool canCacheMissing = m_cacheMissing && iconName.front() != '/';
-  if (canCacheMissing && m_missingCache.contains(key)) {
-    return m_empty;
+    m_cache.erase(key);
   }
   auto icon = findIcon(iconName, targetSize);
-  if (icon.empty()) {
-    if (canCacheMissing) {
-      m_missingCache.emplace(key);
-    }
+  if (icon.empty() && (!m_cacheMissing || iconName.front() == '/')) {
     return m_empty;
   }
-  auto [ins, _] = m_cache.emplace(key, icon);
-  return ins->second;
+  return m_cache.put(key, ResolvedIcon{.path = std::move(icon)}).path;
 }
 
 void IconResolver::prime(const std::string& iconName, int targetSize, std::string path, std::uint64_t generation) {
@@ -719,7 +711,10 @@ void IconResolver::prime(const std::string& iconName, int targetSize, std::strin
   if (iconName.empty() || path.empty() || generation != m_generation) {
     return;
   }
-  m_cache.try_emplace(iconName + '\x1F' + std::to_string(std::max(0, targetSize)), std::move(path));
+  std::string key = iconName + '\x1F' + std::to_string(std::max(0, targetSize));
+  if (!m_cache.contains(key)) {
+    m_cache.put(std::move(key), ResolvedIcon{.path = std::move(path)});
+  }
 }
 
 ResolvedIcon IconResolver::resolveSymbolicPreferred(const std::string& iconName, int targetSize) {
@@ -732,8 +727,8 @@ ResolvedIcon IconResolver::resolveSymbolicPreferred(const std::string& iconName,
   const bool cacheable = iconName.front() != '/';
   const std::string key = iconName + '\x1F' + std::to_string(normalizedSize);
   if (cacheable) {
-    if (const auto it = m_symbolicPreferredCache.find(key); it != m_symbolicPreferredCache.end()) {
-      return it->second;
+    if (const ResolvedIcon* hit = m_cache.find(key + std::string(kSymbolicPreferredSuffix))) {
+      return *hit;
     }
   }
 
@@ -758,7 +753,7 @@ ResolvedIcon IconResolver::resolveSymbolicPreferred(const std::string& iconName,
   }
 
   if (cacheable && !result.path.empty()) {
-    m_symbolicPreferredCache.insert_or_assign(key, result);
+    m_cache.put(key + std::string(kSymbolicPreferredSuffix), result);
   }
   return result;
 }
@@ -813,8 +808,9 @@ std::string IconResolver::resolveStatusVector(const std::string& iconName, int t
 }
 
 void IconResolver::invalidateMissingCache() {
-  m_missingCache.clear();
-  m_symbolicPreferredCache.clear();
+  m_cache.eraseIf([](const std::string& key, const ResolvedIcon& icon) {
+    return icon.path.empty() || key.ends_with(kSymbolicPreferredSuffix);
+  });
   m_dirIndexes.clear();
   // Drop the shared indexes too, so new lookups see the current directory contents.
   auto& state = iconThemeState();

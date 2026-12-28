@@ -412,11 +412,11 @@ bool ConfigService::hasEffectiveOverride(const std::vector<std::string>& path) c
 }
 
 bool ConfigService::cachedOverrideAnswer(const std::string& key, const std::function<bool()>& answer) const {
-  if (const auto it = m_effectiveOverrideCache.find(key); it != m_effectiveOverrideCache.end()) {
-    return it->second;
+  if (const bool* cached = m_effectiveOverrideCache.peek(key)) {
+    return *cached;
   }
   const bool value = answer();
-  m_effectiveOverrideCache[key] = value;
+  m_effectiveOverrideCache.put(key, value);
   return value;
 }
 
