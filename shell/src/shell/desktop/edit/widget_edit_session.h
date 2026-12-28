@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config/config_types.h"
+#include "widgets/placed_widgets.h"
 #include "render/core/image_file_loader.h"
 #include "shell/desktop/edit/tidy_up.h"
 #include "widgets/widget_grid.h"

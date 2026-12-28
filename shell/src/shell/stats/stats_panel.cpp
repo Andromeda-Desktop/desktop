@@ -18,6 +18,7 @@
 #include "ui/controls/separator.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "util/memory_text.h"
 
 #include <algorithm>
 #include <chrono>

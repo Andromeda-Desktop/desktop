@@ -45,6 +45,7 @@
 #include "wayland/layer_surface.h"
 #include "wayland/wayland_connection.h"
 #include "wayland/wayland_seat.h"
+#include "widgets/placed_widgets.h"
 
 #include <algorithm>
 #include <cerrno>

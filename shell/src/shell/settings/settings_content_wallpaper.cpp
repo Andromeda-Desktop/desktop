@@ -27,6 +27,7 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "wayland/wayland_connection.h"
+#include "widgets/placed_widgets.h"
 
 #include <algorithm>
 #include <array>

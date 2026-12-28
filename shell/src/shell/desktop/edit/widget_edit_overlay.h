@@ -9,6 +9,7 @@
 #include "shell/desktop/widget_layout.h"
 #include "core/signal.h"
 #include "wayland/layer_surface.h"
+#include "widgets/placed_widgets.h"
 
 #include <cstdint>
 #include <functional>
