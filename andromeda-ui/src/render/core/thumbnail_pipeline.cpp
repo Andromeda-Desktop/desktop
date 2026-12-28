@@ -186,6 +186,22 @@ namespace thumbnail_pipeline {
       return std::nullopt;
     }
 
+    // A decode's pixels as the service takes them, and in the disk cache for the next time.
+    Pixels finished(const std::string& path, int targetPx, const std::vector<std::uint8_t>& rgb, Pixels out) {
+      // Only thumbnail sizes go to the disk cache: encoding a stage-size (Gallery) decode costs more than decoding again.
+      if (const auto cachePath = targetPx <= kMaxCachedPx ? cachePathForSource(path, targetPx) : std::nullopt) {
+        std::uint8_t* encoded = nullptr;
+        const std::size_t encodedSize =
+            webp().WebPEncodeRGB(rgb.data(), out.width, out.height, out.width * 3, kThumbnailWebPQuality, &encoded);
+        if (encoded != nullptr && encodedSize > 0) {
+          (void)writeFile(*cachePath, encoded, encodedSize);
+          webp().WebPFree(encoded);
+        }
+      }
+      out.rgba = rgbToRgba(rgb);
+      return out;
+    }
+
   } // namespace
 
   std::optional<Pixels> resolve(const std::string& path, int targetPx, const Generator& generate) {
@@ -209,7 +225,7 @@ namespace thumbnail_pipeline {
     });
   }
 
-  std::optional<Pixels> generateWith(const std::string& path, int targetPx, const Thumbnailer& thumbnailer) {
+  std::optional<Pixels> generateHere(const std::string& path, int targetPx) {
     Pixels out;
     std::optional<std::vector<std::uint8_t>> rgb;
     if (decodesInProcess(path)) {
@@ -219,33 +235,25 @@ namespace thumbnail_pipeline {
         rgb = decodeFitted(taken->jpeg, targetPx, out.width, out.height, decodeWuffsImage, taken->orientation);
       }
     }
-    if (!rgb) {
-      if (thumbnailer && thumbnailer(path, targetPx)) {
-        const auto made = freedesktop_thumbnails::lookup(path, targetPx);
-        return made ? fromFile(*made, targetPx) : std::nullopt;
-      }
-      // Without a working Thumbnailer1 a WebP (common for wallpapers) still decodes in process, by libwebp only.
-      if (lowerExtension(path) != ".webp") {
-        return std::nullopt;
-      }
-      kLog.info("no thumbnailer result for {}; decoding the WebP in process", path);
-      rgb = decodeFitted(FileUtils::readBinaryFile(path), targetPx, out.width, out.height, decodeWebPImage);
-      if (!rgb) {
-        return std::nullopt;
-      }
+    return rgb ? std::optional(finished(path, targetPx, *rgb, std::move(out))) : std::nullopt;
+  }
+
+  std::optional<Pixels> generateWith(const std::string& path, int targetPx, const Thumbnailer& thumbnailer) {
+    if (auto here = generateHere(path, targetPx)) {
+      return here;
     }
-    // Only thumbnail sizes go to the disk cache: encoding a stage-size (Gallery) decode costs more than decoding again.
-    if (const auto cachePath = targetPx <= kMaxCachedPx ? cachePathForSource(path, targetPx) : std::nullopt) {
-      std::uint8_t* encoded = nullptr;
-      const std::size_t encodedSize =
-          webp().WebPEncodeRGB(rgb->data(), out.width, out.height, out.width * 3, kThumbnailWebPQuality, &encoded);
-      if (encoded != nullptr && encodedSize > 0) {
-        (void)writeFile(*cachePath, encoded, encodedSize);
-        webp().WebPFree(encoded);
-      }
+    if (thumbnailer && thumbnailer(path, targetPx)) {
+      const auto made = freedesktop_thumbnails::lookup(path, targetPx);
+      return made ? fromFile(*made, targetPx) : std::nullopt;
     }
-    out.rgba = rgbToRgba(*rgb);
-    return out;
+    // Without a working Thumbnailer1 a WebP (common for wallpapers) still decodes in process, by libwebp only.
+    if (lowerExtension(path) != ".webp") {
+      return std::nullopt;
+    }
+    kLog.info("no thumbnailer result for {}; decoding the WebP in process", path);
+    Pixels out;
+    const auto rgb = decodeFitted(FileUtils::readBinaryFile(path), targetPx, out.width, out.height, decodeWebPImage);
+    return rgb ? std::optional(finished(path, targetPx, *rgb, std::move(out))) : std::nullopt;
   }
 
   std::optional<std::filesystem::path> copyPath(const std::string& path, int targetPx) {

@@ -16,6 +16,7 @@ namespace capture_preview {
   using TimeMs = std::uint64_t;
 
   inline constexpr std::size_t kMaxCards = 5;
+  // The whole stack leaves together after this time without the pointer or the keyboard on it.
   inline constexpr TimeMs kRestMs = 6000;
   inline constexpr int kPinMinVisible = 48;
 
@@ -80,6 +81,7 @@ namespace capture_preview {
     bool focus = false;
     bool operator==(const Dragging&) const = default;
   };
+  // Every card leaves in one fade; `id` is the front one.
   struct Closing {
     CardId id = 0;
     bool pointer = false;
@@ -140,6 +142,8 @@ namespace capture_preview {
   struct PointerOut {
     TimeMs now = 0;
   };
+  // The user moves among the card's buttons with the keyboard. A click that gives the surface the keyboard is not that:
+  // nothing takes the keyboard away again until another window is clicked, and the card would stay until then.
   struct FocusIn {};
   struct FocusOut {
     TimeMs now = 0;

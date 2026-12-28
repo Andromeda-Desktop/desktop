@@ -110,11 +110,12 @@ namespace viewer {
 
   void ViewerWindow::chapterHere(std::function<void(Chapter)> then) {
     auto [page, down] = readingAt();
-    if (m_selection && !m_selection->text.empty() && !m_selection->rects.empty()) {
-      const auto top = std::ranges::min_element(m_selection->rects, {}, &RectF::y0);
+    if (m_selection && !m_selection->text.empty() && !m_selection->first().second->empty()) {
+      const auto [first, rects] = m_selection->first();
+      const auto top = std::ranges::min_element(*rects, {}, &RectF::y0);
       std::string text = m_selection->text;
       std::ranges::replace(text, '\n', ' ');
-      then({.page = m_selection->page, .down = toFile(m_selection->page, *top).y0, .title = std::move(text)});
+      then({.page = first, .down = toFile(first, *top).y0, .title = std::move(text)});
       return;
     }
     Chapter here{.page = page, .down = down < 1e6F ? down : -1.0F, .title = i18n::tr("viewer.sidebar.page", "number", page + 1)};

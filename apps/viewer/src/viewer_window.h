@@ -345,6 +345,31 @@ namespace viewer {
       // x0..y1, are photo pixels, or points of the page.
       std::optional<picture_text::Range> words;
       std::vector<picture_text::Quad> quads;
+      // A drag that left its page, down (1) or up (-1), takes `page` from the press to that end of it, and `more` holds
+      // the other pages. `text` is then that of all of them, and `own` what `page` adds. The text that fits the window
+      // has its further pages in `more` too.
+      struct Part {
+        std::optional<annot::Point> from; // without: the page's start
+        std::optional<annot::Point> to;   // without: its end
+        std::vector<RectF> rects;
+        std::string text;
+        bool known = false; // rects and text are those between `from` and `to`
+      };
+      int over = 0;
+      bool whole = false; // the page from start to end
+      std::map<std::size_t, Part> more;
+      std::string own;
+
+      [[nodiscard]] Part* partOn(std::size_t at) {
+        const auto it = more.find(at);
+        return it != more.end() ? &it->second : nullptr;
+      }
+      // The first page with a part of it, and its boxes there.
+      [[nodiscard]] std::pair<std::size_t, const std::vector<RectF>*> first() const {
+        return !more.empty() && more.begin()->first < page ? std::pair{more.begin()->first, &more.begin()->second.rects}
+                                                           : std::pair{page, &rects};
+      }
+      void join(); // makes `text`
     };
 
     [[nodiscard]] std::unique_ptr<Node> buildPages(Renderer& renderer);
@@ -412,6 +437,7 @@ namespace viewer {
     void textChanged(const TextKey& key);
     void pressSelect(std::size_t page, float x, float y, std::uint32_t time);
     void selectRead();
+    void selectReadPart(std::size_t page, Selection::Part& part);
     void showReadSelection(const PageResult& result, const picture_text::Range& range);
     void refreshSelection(std::size_t page);
     void clearSelection();
@@ -471,7 +497,28 @@ namespace viewer {
     void moveHit(bool forward);
     void beginSelect(std::size_t page, float x, float y);
     void updateSelect(float x, float y);
+    // The same for a drag that goes on over the end of its page; the point is still one of that page.
+    void dragSelect(float x, float y);
     void requestSelect();
+    [[nodiscard]] bool requestPart(); // asks for a page of `more`; false when all are known
+    void selectNext();                // what an answer leaves to do
+    // From one point of a page to another, or its start and end, for the helper.
+    [[nodiscard]] std::vector<std::uint8_t> dragPayload(std::size_t page, const std::optional<annot::Point>& from,
+                                                        const std::optional<annot::Point>& to) const;
+    // The left button is held on a page. While it selects, the view scrolls at its edges, and the selection goes on
+    // under the pointer whatever scrolls the view.
+    struct PageDrag {
+      std::size_t page = 0;
+      float sceneX = 0.0F;
+      float sceneY = 0.0F;
+      float pressY = 0.0F; // scene
+    };
+    std::optional<PageDrag> m_drag;
+    ScrollView::DragHover m_dragEdge;
+    [[nodiscard]] bool dragSelects() const;
+    void dragMoved(float sceneX, float sceneY);
+    void followDrag();
+    void endDrag();
     void rebuild(unsigned parts = kAllParts);
     [[nodiscard]] std::size_t currentPage() const;
     // Where a running glide ends; otherwise currentPage().
@@ -518,7 +565,6 @@ namespace viewer {
     void setFlowSize(int step);
     std::unique_ptr<FlowView> m_flow;
     bool m_flowing = false;       // chosen for this document
-    std::map<std::size_t, std::vector<RectF>> m_flowMore; // the words chosen on the pages after that of m_selection
     float m_flowWheel = 0.0F;     // turns that made no whole step yet
     std::size_t m_restoreBlock = 0; // of the page to restore
     float m_restoreDown = 0.0F;   // below the top of that page, in points of the file

@@ -46,13 +46,6 @@ namespace glass {
   extern const float kGlassInk1;
   extern const float kGlassInk2;
 
-  // The palette a kind's glass and content take. Dark: dark glass with white content in both schemes.
-  enum class Tone : std::uint8_t { Scheme, Dark, Light };
-
-  // The ink tone over a backdrop of `luminance`. The first measurement (from Scheme) splits at 0.45, so glass that first
-  // meets one backdrop picks one tone, whatever the scheme; a measured tone holds until the backdrop leaves 0.42-0.48.
-  [[nodiscard]] Tone compactTone(Tone current, float luminance) noexcept;
-
   // Glass shapes of one surface with the same material join by a smooth union within this many logical px, so shapes
   // that move together merge and split like one liquid (gaps under about half of it bridge).
   extern const float kMergeReach;
@@ -142,9 +135,9 @@ namespace glass {
   // kAdaptFadeMs stays constexpr: callers derive constexpr steps from it.
   extern const float kAdaptDeadband;
   inline constexpr int kAdaptFadeMs = 600;
-  // A backdrop move that flips the ink's tone (compactTone) reaches the client this long after the backdrop first crossed
-  // toward that tone, even while it keeps moving. One and a half probe periods (andromedafx samples once per 100 ms):
-  // the sample after a one-sample spike always lands inside it, so a spike does not flip. Moves inside a tone go at once.
+  // A backdrop move that changes an ink goes this long after the backdrop first crossed. One and a half probe periods
+  // (andromedafx samples once per 100 ms): the sample after a one-sample spike always lands inside it, so a spike does
+  // not flip.
   inline constexpr int kAdaptFlipHoldMs = 150;
   [[nodiscard]] float adaptDensity(bool lightTint, float luminance) noexcept;
 

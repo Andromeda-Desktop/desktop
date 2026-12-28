@@ -480,6 +480,14 @@ test = "tests/e2e/live_places.sh"
 build = "shell"
 
 [[feature]]
+name = "macOS layout bar (plain menu bar, its text color)"
+keywords = ["macos layout", "mac bar", "menu bar", "bare bar", "ink", "text color", "wallpaper", "live capsules", "stats"]
+module = "shell"
+entry = ["shell/src/shell/desktop_layout/desktop_layout.cpp", "shell/src/shell/bar/bar_ink.h", "compositor/src/layer/adapt_hold.h"]
+test = "tests/e2e/macos_bar.sh"
+build = "shell"
+
+[[feature]]
 name = "bar tools (Shelf, clipboard, capture)"
 keywords = ["bar", "tools", "shelf", "clipboard", "screenshot", "drop files"]
 module = "shell"

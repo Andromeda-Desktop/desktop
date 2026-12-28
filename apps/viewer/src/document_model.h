@@ -105,6 +105,14 @@ namespace viewer {
     [[nodiscard]] float widestRow() const;
     // The first page of the row under content y (the last row below the end).
     [[nodiscard]] std::size_t pageAt(float y) const;
+    // A point of a page, in points from its top left corner; it may lie outside the page.
+    struct PagePoint {
+      std::size_t page = 0;
+      float x = 0.0F;
+      float y = 0.0F;
+    };
+    // The same place, measured on the page it is on or nearest to: where a drag that began on another page is now.
+    [[nodiscard]] PagePoint nearestPage(PagePoint from) const;
     // Pages that intersect [top, bottom].
     [[nodiscard]] std::pair<std::size_t, std::size_t> visiblePages(float top, float bottom) const;
 

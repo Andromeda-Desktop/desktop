@@ -2,6 +2,7 @@
 
 #include "i18n/i18n.h"
 #include "shell/desktop_layout/desktop_layout.h"
+#include "shell/settings/settings_content_changes.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_group.h"
 #include "shell/settings/settings_page_rows.h"
@@ -22,8 +23,6 @@ namespace settings {
   namespace {
 
     constexpr float kIconSizeSliderWidth = 240.0F;
-    // The most room between windows the slider offers, as the Windows page does.
-    constexpr double kWideGap = 48.0;
 
     std::string label(std::string_view key) { return i18n::tr(std::string(key)); }
 
@@ -56,21 +55,13 @@ namespace settings {
       });
     }
 
-    void controlRow(Flex& card, const RowPieces& page, const SettingEntry* row, std::string name) {
-      if (row != nullptr) {
-        page.add(card, group::row(std::move(name), page.factory().makeEntryControl(*row), page.scale()), {row});
-      }
-    }
-
-    void sliderRow(
-        Flex& card, const RowPieces& page, const SettingEntry* row, std::string name, double most = 0.0
-    ) {
+    void sliderRow(Flex& card, const RowPieces& page, const SettingEntry* row, std::string name) {
       if (row == nullptr) {
         return;
       }
       const float scale = page.scale();
       auto slider = ui::row({.align = FlexAlign::Center, .width = kIconSizeSliderWidth * scale});
-      auto amount = pieces::amount(page.slider(*row, name, most), scale);
+      auto amount = pieces::amount(page.slider(*row, name), scale);
       amount->setFlexGrow(1.0F);
       slider->addChild(std::move(amount));
       page.add(card, group::row(std::move(name), std::move(slider), scale), {row});
@@ -179,23 +170,18 @@ namespace settings {
       }
     });
 
-    addPart(*stack, ctx, "windows", scale, [&](Flex& card) {
-      page.words(card, page.row("andromeda.layout.mode"), label("settings.windows-page.arrangement"));
-      sliderRow(card, page, page.row("andromeda.layout.gap"), label("settings.windows-page.gaps"), kWideGap);
-      if (const auto* each = page.row("andromeda.workspaces.per-workspace"); each != nullptr) {
-        page.add(
-            card,
-            group::link(
-                label("settings.windows-page.each-workspace"), each->subtitle, scale,
-                std::get<ButtonSetting>(each->control).action
-            ),
-            {each}
-        );
-      }
-      if (const auto* focus = page.row("andromeda.input.focus.follows_mouse"); focus != nullptr) {
-        controlRow(card, page, focus, label("settings.windows-page.focus-follows"));
-      }
-    });
+    // Windows are a page of their own: this only says how they stand, and leads there.
+    if (const auto* mode = page.row("andromeda.layout.mode"); mode != nullptr) {
+      auto card = group::card(scale);
+      page.add(
+          *card,
+          group::link(
+              i18n::tr(settingsPageLabelKey(*settingsPageFromId("windows"))), settingShownText(*mode), scale,
+              open("windows", nullptr)
+          )
+      );
+      stack->addChild(std::move(card));
+    }
 
     content.addChild(std::move(stack));
   }

@@ -76,6 +76,7 @@ namespace viewer {
 
     void press(std::size_t page, annot::Point at, bool pressed, std::uint32_t time);
     void motion(std::size_t page, annot::Point at);
+    [[nodiscard]] bool selecting() const { return m_selecting && m_open != nullptr; } // a drag over the open words
     void leave();
     [[nodiscard]] CursorShape cursor(std::size_t page, annot::Point at) const;
     [[nodiscard]] bool onKey(const KeyboardEvent& event); // while no text takes the keys

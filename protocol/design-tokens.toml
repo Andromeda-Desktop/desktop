@@ -683,7 +683,7 @@ height = 56.0
 mid_at = 0.5        # depth fraction of height where the wash reaches its mid alpha
 dark_edge = 0.32    # black, behind white ink over a dark backdrop
 dark_mid = 0.12
-ink_flip = 0.55    # mean backdrop luminance (the probe's, display-encoded: linear^(1/2.2)) where white ink over the dark scrim and label_1 ink on the bare backdrop give the same contrast at text height (both ~5:1); glass::kAdaptDeadband each side
+ink_flip = 0.55    # mean backdrop luminance (the probe's, display-encoded: linear^(1/2.2)) where white ink over the dark scrim and label_1 ink on the bare backdrop give the same contrast at text height (both ~5:1)
 
 [component.button]  # 9.5; small and regular r 8, large and primary capsules
 radius = 8.0
