@@ -25,7 +25,8 @@ namespace settings {
     std::function<void(std::string page, std::string highlight)> open;
   };
 
-  // The Desktop layout page: the four layouts, then the bar, the dock and the windows with their common settings.
+  // The Desktop layout page: the four layouts, then the bar and the dock with their common settings, and the way to the
+  // Windows page.
   void addSettingsDesktopLayout(Flex& content, const SettingsDesktopLayoutContext& ctx);
 
 } // namespace settings

@@ -72,10 +72,10 @@ namespace settings {
     using Draw = std::function<std::unique_ptr<Node>(const std::string& value, float width)>;
     using Name = std::function<std::string(const SelectOption& option)>;
     // The options of a select row as pictures, those of `order` first. `draw` outlives this object: a narrower window
-    // draws them again.
+    // draws them again. `width` and `columns` as in pieces::pictures.
     [[nodiscard]] std::unique_ptr<Flex> pictures(
         const SettingEntry& row, std::initializer_list<std::string_view> order, Draw draw, Name name = {},
-        float width = pieces::kChoiceWidth
+        float width = pieces::kChoiceWidth, std::size_t columns = 0
     ) const;
 
     // Whether the part named `key` shows: it does while open, and for a search result among `rows`.
