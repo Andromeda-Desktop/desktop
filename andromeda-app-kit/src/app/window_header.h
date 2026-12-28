@@ -3,6 +3,15 @@
 #include <algorithm>
 
 namespace window_header {
+  struct Vertical {
+    float height;
+    float top;
+  };
+
+  constexpr Vertical vertical(float row, float topInset, float scale) {
+    return {(row + topInset) * scale, topInset * scale};
+  }
+
   // Host controls stay at the window edge as a docked sidebar slides past them.
   constexpr float leadingPadding(float inset, float sidebarWidth, float padding) {
     return std::max(padding, inset - sidebarWidth);

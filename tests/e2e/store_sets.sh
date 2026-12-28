@@ -50,20 +50,20 @@ with_noctalia '
   wait_for "the store drew no first frame" grep -q "first frame" "$OUT/store.log"
   wait_for "the store did not follow the light scheme" grep -q "scheme light" "$OUT/store.log"
   shot page-light
-  click -280 92
+  click -280 84
   wait_for "the trial was not asked for" called "TryOut org.gimp.GIMP"
   touch "$STUB/go"
   wait_for "the app did not arrive" test -e "$STUB/applications/org.gimp.GIMP.desktop"
   shot tried-light
-  click -240 92
+  click -240 84
   wait_for "the app was not kept" called "KeepTried org.gimp.GIMP"
   shot kept-light
 
   store --action=sets > /dev/null 2>&1 || fail "a second start did not hand its action over"
   shot sets-light
-  click 320 380
+  click 320 372
   sleep 0.4
-  click 672 311
+  click 672 303
   wait_for "the set did not install" called "Install org.kde.ktouch"
   grep -qx "Install org.libreoffice.LibreOffice" "$STUB/calls" && fail "the app that was taken off came too"
   WAIT_S=20 # eight apps, one after another

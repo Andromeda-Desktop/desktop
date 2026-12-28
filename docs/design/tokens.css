@@ -620,7 +620,6 @@
   --component-files-usage-height: 4.0px;
   --component-files-tag-dot: 12.0px;
   --component-files-search-width-min: 160.0px;
-  --component-files-tab-width: 240.0px;
   --component-files-view-item-width: 36.0px;
   --component-files-view-item-height: 28.0px;
   --component-files-view-padding: 2.0px;
@@ -839,9 +838,8 @@
   --component-window-card-gap: 8.0px;
   --component-window-card-radius: 16.0px;
   --component-window-title-bar: 40.0px;
-  --component-window-header: 44.0px;
-  --component-window-caption: 44.0px;
-  --component-window-header-top: 4.0px;
+  --component-window-header: 36.0px;
+  --component-window-caption: 36.0px;
   --component-window-button: 24.0px;
   --component-window-button-inset: 8.0px;
   --component-window-resize-band: 8.0px;

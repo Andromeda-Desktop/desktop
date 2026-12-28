@@ -22,6 +22,12 @@ static_assert(slotFits());
 bool fits(float s) {
   const float normal = 8 * s;
   const float native = 80 * s;
+  const auto plain = window_header::vertical(Tokens::componentWindowHeader, 0.0F, s);
+  const auto files = window_header::vertical(Tokens::componentWindowHeader, Tokens::spaceP4, s);
+  if (plain.height != 36 * s || plain.top != 0.0F || files.height != 40 * s || files.top != 4 * s
+      || files.height - files.top != plain.height) {
+    return false;
+  }
   for (int visible = 0; visible <= 240; ++visible) {
     const float sidebar = static_cast<float>(visible) * s;
     if (leadingPadding(0, sidebar, normal) != normal || sidebar + leadingPadding(native, sidebar, normal) < native) {
@@ -39,14 +45,9 @@ bool fits(float s) {
          accessory(400) == 176 * s && accessory(240) == 144 * s;
 }
 
-// A control in the middle of what header_top leaves of a row stands as far from the top edge as from the side: 8.
-bool clearOfTop(float row) {
-  const float top = Tokens::componentWindowHeaderTop;
-  return top + (row - top - Tokens::sizeControlM) / 2.0F == Tokens::spaceP8;
-}
-
 int main() {
-  return fits(1.0F) && fits(1.25F) && fits(1.5F) && fits(2.0F) && clearOfTop(Tokens::componentWindowHeader) &&
-                 clearOfTop(Tokens::componentWindowCaption)
+  return fits(1.0F) && fits(1.25F) && fits(1.5F) && fits(2.0F) && Tokens::componentWindowHeader == 36.0F && Tokens::componentWindowCaption == 36.0F &&
+                 Tokens::sizeControlM + Tokens::spaceP4 <= Tokens::componentWindowHeader &&
+                 Tokens::sizeControlM + Tokens::spaceP4 <= Tokens::componentWindowCaption
              ? 0 : 1;
 }

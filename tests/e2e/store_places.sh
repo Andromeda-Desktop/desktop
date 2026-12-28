@@ -52,12 +52,12 @@ with_noctalia '
   wait_for "the store did not follow the light scheme" grep -q "scheme light" "$OUT/store.log"
   shot flathub-light
   grep -q "^SnapOffer" "$STUB/calls" 2> /dev/null && fail "the Snap Store was asked although nobody wanted to see it"
-  click -95 200
+  click -95 192
   wait_for "the Snap Store was not asked" called "SnapOffer org.gimp.GIMP"
   shot places-light
-  click -425 361
+  click -425 353
   shot package-light
-  click -116 92
+  click -116 84
   wait_for "the package was not asked for" called "InstallFrom org.gimp.GIMP system"
   shot password-light
   touch "$STUB/password" "$STUB/go"
@@ -70,7 +70,7 @@ with_noctalia '
   store appstream:org.videolan.VLC > /dev/null 2>&1 || fail "a second start did not hand its address over"
   store appstream:org.kde.kdenlive > /dev/null 2>&1 || fail "a third start did not hand its address over"
   shot kdenlive-dark
-  click -95 200
+  click -95 192
   shot places-dark
   kill -0 "$app" || fail "the store ended by itself"
   kill "$app"; wait "$app" 2> /dev/null || true

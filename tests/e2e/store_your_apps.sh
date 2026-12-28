@@ -63,10 +63,10 @@ with_noctalia '
   grep -q " org.gnome.Mines$" "$RECORD" || fail "the shell lost what it knew"
 
   # Only the ones nobody opened: Firefox, Foliate, FreeCAD, ... by name. Two go, and come back.
-  click -112 176
+  click -112 168
   sleep 0.4
-  click 282 289
-  click 282 339
+  click 282 281
+  click 282 331
   shot chosen-light
   click -309 -60
   wait_for "Remove did not reach the store" called "RemoveSoon com.github.johnfactotum.Foliate org.mozilla.firefox False 10"
@@ -78,7 +78,7 @@ with_noctalia '
   shot undone-light
 
   # Without an Undo it happens, with the files when the tick is off.
-  click 282 289
+  click 282 281
   sleep 0.4
   click -521 -60
   sleep 0.4
