@@ -12,6 +12,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <iterator>
 #include <utility>
 
 namespace settings::pieces {
@@ -30,6 +32,9 @@ namespace settings::pieces {
         m_pictures.push_back({.tile = &tile, .picture = tile.addChild(draw(m_natural)), .draw = std::move(draw)});
         addChild(std::move(cell));
       }
+
+      // A picture's room with nothing in it, at the end of a short row.
+      void addEmptyPlace() { m_places.push_back(static_cast<Flex*>(addChild(ui::column({})))); }
 
     protected:
       LayoutSize doMeasure(Renderer& renderer, const LayoutConstraints& constraints) override {
@@ -56,9 +61,12 @@ namespace settings::pieces {
         if (m_pictures.empty() || available <= 0.0F) {
           return;
         }
-        const auto count = static_cast<float>(m_pictures.size());
+        const auto count = static_cast<float>(m_pictures.size() + m_places.size());
         const float room = std::floor((available - gap() * (count - 1.0F)) / count - 2.0F * m_ring);
         const float width = std::clamp(room, 1.0F, m_natural);
+        for (Flex* place : m_places) {
+          place->setMinWidth(width + 2.0F * m_ring);
+        }
         if (width == m_width) {
           return;
         }
@@ -73,6 +81,7 @@ namespace settings::pieces {
       float m_ring;
       float m_width;
       std::vector<Shown> m_pictures;
+      std::vector<Flex*> m_places;
     };
 
     std::unique_ptr<Flex> plate(FlexDirection direction, float scale) {
@@ -362,8 +371,20 @@ namespace settings::pieces {
   }
 
   std::unique_ptr<Flex> pictures(
-      std::vector<PictureChoice> choices, float scale, std::function<void(std::string value)> choose, float width
+      std::vector<PictureChoice> choices, float scale, std::function<void(std::string value)> choose, float width,
+      std::size_t columns
   ) {
+    if (columns > 0 && choices.size() > columns) {
+      auto rows = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP12 * scale, .fillWidth = true});
+      for (std::size_t first = 0; first < choices.size(); first += columns) {
+        const auto from = std::next(choices.begin(), static_cast<std::ptrdiff_t>(first));
+        const auto count = static_cast<std::ptrdiff_t>(std::min(columns, choices.size() - first));
+        rows->addChild(pictures(
+            {std::make_move_iterator(from), std::make_move_iterator(from + count)}, scale, choose, width, columns
+        ));
+      }
+      return rows;
+    }
     const float ring = (Style::focusRingWidth + Style::focusRingGap) * scale;
     const float radius = Style::scaledRadius(Tokens::radiusR8, scale);
     auto row = std::make_unique<PictureRow>(width * scale, ring);
@@ -373,7 +394,9 @@ namespace settings::pieces {
     row->setGap(Tokens::spaceP4 * scale);
     row->setFillWidth(true);
     // Three stand closer together than four, and two closer still, so all rows keep the same rhythm.
-    if (choices.size() == 2) {
+    if (columns > 0) {
+      // The empty places at the end hold the columns.
+    } else if (choices.size() == 2) {
       row->setJustify(FlexJustify::Center);
       row->setGap(Tokens::spaceP48 * scale);
     } else if (choices.size() < 4) {
@@ -412,6 +435,9 @@ namespace settings::pieces {
           })
       );
       row->addPicture(std::move(cell), *pressed, std::move(choice.draw));
+    }
+    for (std::size_t place = choices.size(); place < columns; ++place) {
+      row->addEmptyPlace();
     }
     return row;
   }

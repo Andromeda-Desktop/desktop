@@ -4,6 +4,7 @@
 #   - an entry lands in a section the sidebar never shows,
 #   - `settings-open <page>` (or `bar:<name>`) does not switch pages while Settings is already open (two pages
 #     paint identically),
+#   - the Windows page selects Desktop layout in the sidebar instead of its own name,
 #   - an old page or section id (mouse, printers, templates, osd) no longer opens the page that absorbed it.
 # Pages merged by the sidebar keep their old ids as aliases.
 # Writes the registry listing and one screenshot per page to $OUT (default ./artifacts/settings-navigation).
@@ -50,6 +51,8 @@ with_noctalia '
     from_wifi "${target/#bar/bar:default}" "target-${pair%%:*}"
     from_wifi "${pair%%:*}" "alias-${pair%%:*}"
   done
+  from_wifi windows own-windows
+  from_wifi desktop-layout own-desktop-layout
   shot search:screenshot search-hit
   shot search:zzqqxx search-none
 '
@@ -69,4 +72,6 @@ for pair in $aliases; do
   [[ $(sidebar "alias-${pair%%:*}") == $(sidebar "target-${pair%%:*}") ]] \
     || { echo "FAIL: settings-open ${pair%%:*} did not open ${pair##*:}" >&2; exit 1; }
 done
+[[ $(sidebar own-windows) != $(sidebar own-desktop-layout) ]] \
+  || { echo "FAIL: the Windows page has no place of its own in the sidebar" >&2; exit 1; }
 echo "PASS: $(wc -l < "$OUT/paths.txt") settings on ${#pages[@]} sidebar pages, none lost or duplicated; artifacts: $OUT"
