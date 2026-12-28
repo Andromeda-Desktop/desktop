@@ -297,6 +297,12 @@ void DesktopWidgetsController::pruneWallpaperMasks() {
   }
 }
 
+void DesktopWidgetsController::restack() {
+  if (m_host != nullptr && !isEditing()) {
+    m_host->restack();
+  }
+}
+
 void DesktopWidgetsController::onOutputChange() {
   if (!m_initialized) {
     return;

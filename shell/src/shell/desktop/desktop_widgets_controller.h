@@ -44,6 +44,8 @@ public:
 
   void registerIpc(IpcService& ipc);
   void onOutputChange();
+  // Puts the widgets above a surface that joined the desktop layer. The editor keeps its own order.
+  void restack();
   void onSecondTick();
   // True when a visible widget renders a value that changes every second.
   [[nodiscard]] bool wantsSecondTicks() const;
