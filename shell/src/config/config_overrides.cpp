@@ -1574,11 +1574,11 @@ bool ConfigService::writeOverridesToFile(const OverrideDiagnostics& known) {
     return false;
   }
   std::string text = out.str();
-  writeTextFileAtomicAsync(
-      m_overridesPath, text, std::nullopt,
-      [this, alive = std::weak_ptr<int>(m_alive), path = m_overridesPath, text](bool ok) {
+  writeTextFileUnlessChangedAsync(
+      m_overridesFile, m_overridesPath, text,
+      [this, alive = std::weak_ptr<int>(m_alive), path = m_overridesPath](GuardedFile::Write result) {
         if (!alive.expired()) {
-          overridesWritten(path, text, ok);
+          overridesWritten(path, result);
         }
       }
   );
@@ -1588,13 +1588,16 @@ bool ConfigService::writeOverridesToFile(const OverrideDiagnostics& known) {
   return true;
 }
 
-void ConfigService::overridesWritten(const std::filesystem::path& path, const std::string& text, bool ok) {
-  m_overridesUnwritten = !ok;
-  if (ok) {
-    m_overridesOnDisk = text;
+void ConfigService::overridesWritten(const std::filesystem::path& path, GuardedFile::Write result) {
+  if (result == GuardedFile::Write::Refused) {
+    kLog.info("{} was changed by another program", path.string());
+    reloadOverridesWhenSettled();
     return;
   }
-  // What the file still holds is no outside edit: loading it would drop the change before a later save writes it.
-  m_appliedOverridesContent = m_overridesOnDisk;
-  notifySaveFailed(path);
+  m_overridesUnwritten = result == GuardedFile::Write::Failed;
+  if (m_overridesUnwritten) {
+    // What the file still holds is no outside edit: loading it would drop the change before a later save writes it.
+    m_appliedOverridesContent = m_overridesFile->held();
+    notifySaveFailed(path);
+  }
 }

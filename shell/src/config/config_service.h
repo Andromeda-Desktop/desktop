@@ -1,5 +1,6 @@
 #pragma once
 
+#include "config/atomic_file.h"
 #include "config/change_journal.h"
 #include "config/config_migrations.h"
 #include "config/config_notices.h"
@@ -313,8 +314,10 @@ private:
   void loadThemeOverridesTable();
   // Copies of overrides sections on their way to the disk: what runs once each landed.
   std::map<std::filesystem::path, std::function<void()>> m_overrideCopies;
-  // A write of the overrides file landed or failed.
-  void overridesWritten(const std::filesystem::path& path, const std::string& text, bool ok);
+  // A write of the overrides file landed, failed, or found an edit of another program.
+  void overridesWritten(const std::filesystem::path& path, GuardedFile::Write result);
+  // Puts what turned `seen` into `unsaved`, a change whose write was refused, on top of the loaded overrides.
+  void replayUnsavedChanges(const std::optional<std::string>& seen, const toml::table& unsaved);
   bool m_overridesUnwritten = false;
   // What m_overridesTable changes in the persisted table.
   [[nodiscard]] std::vector<andromeda::config::SettingChange> overrideChanges() const;
@@ -433,6 +436,7 @@ private:
   using WatchMatch = std::function<WatchReload(std::string_view name)>;
   DirectoryWatcher::WatchId watchDirectory(const std::filesystem::path& dir, WatchMatch match);
   void onWatchedChange(WatchReload reload);
+  void reloadOverridesWhenSettled();
   // overrides.toml holds a hand edit (or a save in progress) that the debounced watch reload has not applied.
   [[nodiscard]] bool overridesUnsettled() const;
   std::vector<std::function<void()>> m_deferredMutations;
@@ -452,8 +456,8 @@ private:
 
   // Overrides text in effect (last write or last load): the watcher ignores an event while the file holds it.
   std::optional<std::string> m_appliedOverridesContent;
-  // What the file is known to hold.
-  std::optional<std::string> m_overridesOnDisk;
+  // What the overrides file is known to hold: a write is refused once it holds something else.
+  std::shared_ptr<GuardedFile> m_overridesFile = std::make_shared<GuardedFile>();
   std::string m_lastMutationError;
   std::optional<ThemeMode> m_unloadedThemeMode; // [theme] mode written and not yet loaded
   // One per listed feature that keeps state (FeatureSettings::makeState).
