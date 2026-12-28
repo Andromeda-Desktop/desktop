@@ -676,7 +676,7 @@ void Button::applyColors(const Color& bg, const Color& border, const Color& labe
   if (m_badge != nullptr) {
     m_badge->setFill(Color{label.r, label.g, label.b, label.a * 0.85F});
     if (m_badgeLabel != nullptr) {
-      m_badgeLabel->setColor(bg);
+      m_badgeLabel->setColor(readableTextColorForBackground(label));
     }
   }
 }
