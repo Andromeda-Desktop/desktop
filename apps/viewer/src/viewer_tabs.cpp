@@ -10,7 +10,6 @@
 #include "app/file_chooser.h"
 #include "core/deferred_call.h"
 #include "core/input/key_modifiers.h"
-#include "core/input/key_symbols.h"
 #include "core/input/cursor_shape.h"
 #include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
@@ -106,11 +105,16 @@ namespace viewer {
     m_window.setSidebarBuilder([this](Renderer& renderer, float width, float /*height*/) {
       return buildSidebar(renderer, width);
     });
+    m_window.setSidebarSections(
+        [this] { return active() != nullptr ? active()->sidebarSections() : SidebarSections{}; },
+        [this](std::size_t section) {
+          if (ViewerWindow* tab = active()) {
+            tab->chooseSection(section);
+          }
+        }
+    );
     m_window.setSidebarDocked(false);
     m_window.setKeyHandler([this](const KeyboardEvent& event) {
-      if (event.pressed && KeySymbol::isEscape(event.sym) && m_window.closeFloatingSidebar()) {
-        return true;
-      }
       ViewerWindow* tab = active();
       return tab != nullptr && tab->onKey(event);
     });
@@ -886,7 +890,7 @@ namespace viewer {
         return;
       }
       if (immersive) {
-        m_window.closeFloatingSidebar();
+        m_window.closeSidebarOverlay();
         m_sidebarBeforeImmersive = m_window.sidebarDocked();
         m_window.setSidebarDocked(false);
       } else {
@@ -967,6 +971,7 @@ namespace viewer {
     auto side = ui::column({.align = FlexAlign::Stretch, .gap = pad, .padding = pad, .width = width});
     ViewerWindow* tab = active();
     m_manyRow = nullptr;
+    m_window.refreshSidebarStrip(); // another document has other sections
     if (tab == nullptr) {
       return side;
     }
@@ -1093,7 +1098,7 @@ namespace viewer {
       const std::string title = m_docs.at(id)->title();
       row("file", title, id == m_set.focused(), ColorRole::Label1, [id](ViewerTabs& t) {
         t.clickRow(id);
-        t.m_window.closeFloatingSidebar();
+        t.m_window.sidebarChosen();
       }, title, id);
     }
     if (tabs.size() > kShown + 1) {

@@ -1677,16 +1677,14 @@ void FileBrowser::refreshSidebar() {
   selectSidebarRow(false);
 }
 
-// A narrow window gives an icon rail (AppWindow compact width): icons only, groups split by space.
+// A narrow window gives an icon rail (AppWindow::Config::narrowBelow): icons only, each at the height it has in the whole
+// sidebar, so the captions keep their room.
 bool FileBrowser::sidebarRail() const { return m_ui->sidebarWidth < 120.0F * m_ui->scale; }
 
 // Mockup .ghd: 600 11/16 label_2, padding 16 8 4 (12 on top for the first); the last group has no caption.
 std::unique_ptr<Node> FileBrowser::buildSidebarCaption(const std::string& text, bool first) const {
   const float s = m_ui->scale;
-  if (sidebarRail()) {
-    return ui::row({.height = first ? 0.0F : Tokens::spaceP12 * s});
-  }
-  auto head = ui::row({.align = FlexAlign::Center});
+  auto head = ui::row({.align = FlexAlign::Center, .opacity = sidebarRail() ? 0.0F : 1.0F});
   const float top = (first ? Tokens::spaceP12 : Tokens::componentSidebarGroupTop) * s;
   if (text.empty()) {
     head->setPadding(top, 0.0F, 0.0F, 0.0F);
@@ -1818,6 +1816,9 @@ std::unique_ptr<Node> FileBrowser::buildSidebarRow() {
         place.onClick();
       } else {
         jump(place.path);
+      }
+      if (m_host.placeOpened && !alive.expired()) {
+        m_host.placeOpened();
       }
     });
   });

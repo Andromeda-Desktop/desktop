@@ -40,7 +40,7 @@ namespace viewer {
         .go =
             [this](const Chapter& chapter) {
               goTo(chapter);
-              m_window.closeFloatingSidebar();
+              m_window.sidebarChosen();
             },
         .here = [this](std::function<void(Chapter)> then) { chapterHere(std::move(then)); },
         .toast =

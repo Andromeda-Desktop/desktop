@@ -78,6 +78,8 @@ namespace editor {
     // The next sync leaves the keys to the open panel's field or the focused pane.
     void focusText();
     void showChosen(); // the text takes the focus, and a sidebar that lies over it goes
+    [[nodiscard]] SidebarSections sideSections() const;
+    void showSide(std::size_t view);
     void resizeContent(float width, float height);
     // Shows the content `shown` px wide over its layout while the sidebar slides.
     PaneContent slideContent(float shown);
@@ -290,6 +292,7 @@ namespace editor {
     // The sidebar's scene.
     Flex* m_side = nullptr;
     Node* m_sideSearch = nullptr;
+    Segmented* m_sideSwitch = nullptr;
     ScrollView* m_sideScroll = nullptr;
     Flex* m_sideHead = nullptr; // the replace controls of the Search view
     Flex* m_sideSlot = nullptr;

@@ -127,8 +127,7 @@ namespace notes {
                                    .sidebarWidth = Tokens::componentSidebarWidth,
                                    .material = AppWindow::Material::GlassSidebar,
                                    .header = false,
-                                   .narrowSidebar = AppWindow::NarrowSidebar::Keep,
-                                   .floatingSidebarInset = NotesWindow::captionHeight()});
+                                   .narrowBelow = NotesWindow::kNarrow});
     m_view = std::make_unique<NotesWindow>(window, loop().display(), *m_hub, m_linkShare.get(),
                                            [this] { return hour24(); }, [this] { return noteReminders(); },
                                            [this] { listShown(); },

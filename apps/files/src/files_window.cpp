@@ -429,6 +429,7 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
       .menu = [this](std::size_t index, float x, float y) { showItemMenu(index, x, y); },
       .backgroundMenu = [this](float x, float y) { showBackgroundMenu(x, y); },
       .placeMenu = [this](const FileBrowser::Place& place, float x, float y) { showPlaceMenu(place, x, y); },
+      .placeOpened = [this] { m_window.sidebarChosen(); },
       .pathTyped =
           [this](const std::string& path) {
             // Runs inside the search field's own change callback, and the path field takes the focus from it.
@@ -524,7 +525,7 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
             if (m_photosPage != nullptr) {
               m_photosPage->viewChanged(view);
             } else if (!m_photos) {
-              m_window.setSidebarVisible(m_sidebarWanted && view != FileBrowser::View::Gallery);
+              m_window.setSidebarDocked(m_sidebarWanted && view != FileBrowser::View::Gallery);
             }
           },
       .barActions = [this](Flex& row, float s) { fillCommandBar(row, s); },
@@ -635,7 +636,7 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
           },
   };
   m_host = std::move(host);
-  m_sidebarWanted = m_window.sidebarVisible(); // the saved choice
+  m_sidebarWanted = m_window.sidebarDocked(); // the saved choice
   makePane(0);
   m_browser = m_panes[0].get();
   if (m_photos) {
@@ -801,6 +802,7 @@ void FilesWindow::registerDropTarget() {
             if (m_picker.has_value()) {
               return DragAndDrop::None;
             }
+            m_window.dragOverSidebar(std::pair{x, y});
             const auto target = dragOver(x, y);
             if (!target.has_value() || (target->kind == FileBrowser::DropTarget::Kind::Place && !m_dragHasUris)) {
               return DragAndDrop::None; // a phone takes files only
@@ -824,6 +826,7 @@ void FilesWindow::registerDropTarget() {
           },
       .leave =
           [this] {
+            m_window.dragOverSidebar(std::nullopt);
             for (const auto& pane : m_panes) {
               if (pane != nullptr) {
                 pane->dragLeave(true);
@@ -841,6 +844,7 @@ void FilesWindow::registerDropTarget() {
             } else {
               done(false);
             }
+            m_window.dragOverSidebar(std::nullopt);
             for (const auto& pane : m_panes) {
               if (pane != nullptr) {
                 pane->dragEnded();
@@ -1992,9 +1996,11 @@ void FilesWindow::newViewChanged() {
 }
 
 void FilesWindow::toggleSidebar() {
-  beginPaneSlide();
+  if (!m_window.sidebarOverlays()) {
+    beginPaneSlide();
+  }
   m_window.toggleSidebar(); // saved for the next window
-  m_sidebarWanted = m_window.sidebarVisible();
+  m_sidebarWanted = m_window.sidebarDocked();
 }
 
 void FilesWindow::toggleSplit() {

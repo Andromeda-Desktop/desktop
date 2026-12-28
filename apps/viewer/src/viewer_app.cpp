@@ -321,8 +321,7 @@ namespace viewer {
                                        .material = AppWindow::Material::Glass,
                                        .contentCard = true,
                                        .headerWhenFullscreen = false,
-                                       .sidebarToggle = true,
-                                       .narrowSidebar = AppWindow::NarrowSidebar::Float});
+                                       .sidebarToggle = true});
     m_windows[&window] = std::make_unique<ViewerTabs>(loop(), window, state(), m_text);
     m_windows.at(&window)->openDropped = [this, target = &window](const auto& paths) {
       return openPaths(target, paths, {});

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/sidebar_strip.h"
 #include "core/latest_request.h"
 #include "annotations.h"
 #include "core/timer_manager.h"
@@ -114,6 +115,9 @@ namespace viewer {
     void zoomFitPage();
     void zoomActual();
     void toggleSidebar();
+    // What a narrow window's strip shows, and which of it the sidebar holds.
+    [[nodiscard]] SidebarSections sidebarSections() const;
+    void chooseSection(std::size_t section);
     void step(int direction);
     void undo();
     void redo();
@@ -828,6 +832,8 @@ namespace viewer {
     SidebarView m_sidebarView = SidebarView::Pages;
     SidebarView m_viewBeforeSearch = SidebarView::Pages;
     void setSidebarView(SidebarView view);
+    [[nodiscard]] std::vector<SidebarView> sidebarViews() const;
+    [[nodiscard]] static SidebarSections::Section sectionOf(SidebarView view);
     // The switch and the list under it follow m_sidebarView and the views there are; the rest of the sidebar stays.
     void refreshSidebarList();
     void fillSidebarList(Renderer& renderer);

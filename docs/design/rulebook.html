@@ -1964,9 +1964,16 @@ row says so.</p>
   document name (user, 2026-11-16). Files keeps a second fixed band below it: the tab strip,
   which shows with one tab too, so opening a second never moves the files.</li>
 <li><strong>Sidebars never collapse for good:</strong> each has a toggle in the caption (F9) and a key that reopens it into its main
-  task (Ctrl+F opens the Viewer sidebar with focus in search).
-  In a window narrower than 760 the Text Editor's and the Viewer's sidebar floats at its full width over the content
-  (§9.17, narrow): the toggle or the pointer at the window's start edge brings it, a choice in it or Escape closes it.</li>
+  task (Ctrl+F opens the Viewer sidebar with focus in search).</li>
+<li><strong>Narrow windows keep a strip of the sidebar</strong> (user, 2026-11-08 and 2026-12-28), in every app, from the shared window:
+  under 760 the sidebar is a strip 56 wide with its symbols, and the content keeps the rest. When the pointer rests on
+  the strip for 200 ms, the whole sidebar opens from it over the content, which does not move, on spring.open; 250 ms
+  after the pointer leaves, it folds back on spring.close. A sidebar of places (Files, Terminal, App Store, Time, Player,
+  Notes) unfolds in place: every symbol stands where it stood, so a click aimed at it still lands. One of sections (Text
+  Editor, Viewer) opens beside the strip at the section whose symbol the pointer is on. A click on a symbol acts at once.
+  F9, the caption's button and the search key open it to stay until something in it is chosen, Escape, or a press beside
+  it; a menu, a drag, a name being changed and typing in its search hold it open. Its card is solid_regular, r 16, with
+  the stroke hairline and the E3 shadow. With reduced motion it fades.</li>
 <li><strong>Content that appears on input</strong> (search results, filters) takes an existing slot and never pushes siblings: in a
   sidebar it becomes one more choice of the list switch; everything above the switch keeps its position.</li>
 <li><strong>Pane commands:</strong> a command surface that acts on one pane (Terminal palette, Ctrl+Shift+P) docks to the bottom of
@@ -3676,7 +3683,7 @@ top start, close at the end, title-1, then reading text.</p>
 <tbody>
 <tr>
 <td>narrow</td>
-<td>below 960 the inspector goes, below 800 the sidebar floats (F9 or the sidebar button that then leads the list's header; no icon rail) and search moves over the list, below 560 list and page become one column with Back</td>
+<td>below 960 the inspector goes, below 800 the sidebar is a strip of icons that opens over the content (§8, narrow windows; F9 or the sidebar button that then leads the list's header) and search moves over the list, below 616 list and page become one column with Back</td>
 </tr>
 <tr>
 <td>rest</td>
@@ -4177,7 +4184,7 @@ that asks for more input ("Rename..."). Numbers as digits; percent without a spa
 <li>Link desktop Mirror v2 (2026-11-28): no "Keep the phone awake" switch, no "Open in its own window" row and no Rotate key. Link1 has no phone stay-awake or rotate input (its KeepAwake keeps this desktop awake), and the window has no second mirror window. The status line shows the stat and the keys hint ("Click the screen to type"), not the codec and latency, which Link1 does not report.</li>
 <li>Link desktop Pair v2 (2026-11-28): no "Pair over Bluetooth" button (see Pair 2026-11-21), no "Get Link for Android" button on Pair or the unpaired Home (no download page yet), no steps footnote (Link1 pairing has no digit-check step: the typed or scanned code finishes it). The card holds a Cancel pill when the window can go back (a paired phone, or Home). Type snaps: the title and code digits use title_1 (mockup 24 for digits), the text paragraph 13/20 (mockup 14/21), card padding and gap p24 (mockup 28).</li>
 <li>Link desktop window v2 Home (2026-11-28): no "Link" send tile; the Clipboard tile sends a copied link as a link, which opens on the phone. No Speaker or Touchpad live rows: Link1 reports no running speaker stream or touchpad session to the window (link-session owns both). The via line has no latency: Link1 reports none.</li>
-<li>2026-12-09 floating app sidebar (Terminal opt-in, PR #19; the Text Editor and the Viewer in a narrow window, 2026-12-28): the rulebook has no recipe for a floating sidebar. It overlays the content as an opaque solid_regular card (component.window.card_radius, stroke hairline) below the caption, shows after the pointer rests floating_sidebar_show_ms inside the left floating_sidebar_edge, hides floating_sidebar_hide_ms after it leaves, and fades in with a floating_sidebar_slide slide (tokens in component.window). The sidebar toggle flips what is shown; showing by toggle pins it, and the pin is saved (user 2026-12-09).</li>
+<li>2026-12-09 floating app sidebar (Terminal opt-in, PR #19): the rulebook has no recipe for a sidebar that floats in a wide window. It overlays the content as an opaque solid_regular card (component.window.card_radius, stroke hairline, E3 shadow) below the caption, shows after the pointer rests floating_sidebar_show_ms inside the left floating_sidebar_edge, hides floating_sidebar_hide_ms after it leaves, and fades in with a floating_sidebar_slide slide (tokens in component.window). The sidebar toggle flips what is shown; showing by toggle pins it, and the pin is saved (user 2026-12-09).</li>
 <li>Notes time panel (2026-12-24): the quick-day segments keep 4, not 12 (§9.6 text inset), beside their names. The approved mockup is 248 wide, where "Tomorrow" has about 5 at each side; the panel grows only when a name would have less than 4.</li>
 <li>2026-12-25 read aloud island card (accessibility-2.html screen 6, 400 wide): the card keeps the island's one activity width (360), so it does not change width against every other activity.</li>
 <li>2026-12-25 live captions source (screen 9): the header button switches between Computer and Microphone instead of opening a menu. A menu grabs the keyboard, which the panel never does.</li>
