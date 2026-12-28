@@ -79,7 +79,7 @@ if [[ $BAR == covered ]]; then
   sleep 1.5 # real time: the look after a workspace change ends
   since "$from" "bar island" > "$OUT/peek.txt"
   for lane in 0 2; do
-    moves=$(grep -oE "island $lane (comes|leaves)" "$OUT/peek.txt" | awk '{print $3}' | paste -sd, -)
+    moves=$(grep -oE "island $lane (comes|leaves)" "$OUT/peek.txt" | awk '{print $3}' | paste -sd, - || true)
     [[ $moves == leaves ]] || miss "island $lane does not leave once after a workspace change: ${moves:-nothing}"
   done
 
