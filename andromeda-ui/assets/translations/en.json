@@ -8459,6 +8459,10 @@
         "show-all-workspaces": {
           "label": "Workspaces From All Displays"
         },
+        "show-at-rest": {
+          "description": "The file you used last, the music and your next event",
+          "label": "When Nothing Runs"
+        },
         "show-caps-lock": {
           "label": "Show Caps Lock"
         },
