@@ -8,6 +8,7 @@
 #include "render/scene/accessible.h"
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
+#include "shell/desktop/clock_model.h"
 #include "shell/desktop/edit/widget_catalogue.h"
 #include "shell/desktop/edit/widget_style.h"
 #include "shell/desktop/edit/widget_style_panel.h"
@@ -195,10 +196,10 @@ namespace {
     TEST_CHECK(std::get<double>(host.changes[1].value) > std::get<double>(host.changes[0].value));
 
     TEST_CHECK(host.focus("Depth effect"));
-    host.press(XKB_KEY_space);
+    host.press(XKB_KEY_Return);
     TEST_CHECK(host.changes.back().key == "behind" && !std::get<bool>(host.changes.back().value));
     TEST_CHECK(host.focusedName() == "Depth effect");
-    host.press(XKB_KEY_space);
+    host.press(XKB_KEY_Return);
     TEST_CHECK(std::get<bool>(host.settings().at("behind")));
     TEST_CHECK(!host.settled.empty());
 
@@ -212,12 +213,11 @@ namespace {
   }
 
   void aFaceBringsItsOwnRows(RenderContext& context) {
-    Host light(context, "clock", {{"face", std::string("light")}});
-    const float before = light.height;
-    TEST_CHECK(light.focus("Width"));
-    Host serif(context, "clock", {{"face", std::string("serif")}});
-    TEST_CHECK(!serif.focus("Width"));
-    TEST_CHECK(serif.height < before);
+    for (const desktop_clock::Face& face : desktop_clock::faces()) {
+      Host host(context, "clock", {{"face", std::string(face.id)}});
+      TEST_CHECK(host.focus("Weight"));
+      TEST_CHECK(host.focus("Width") == (face.widthMax > face.widthMin));
+    }
   }
 
 } // namespace

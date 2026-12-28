@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <print>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -28,7 +29,10 @@ namespace {
 
   void testEveryRowHasAName() {
     for (const desktop_edit::CatalogueEntry& entry : desktop_edit::catalogue()) {
+      std::set<std::string> names;
       for (const WidgetSettingSpec& spec : styleSpecs(entry.type, entry.newSettings, kConfig)) {
+        // Two rows of one name cannot be told apart.
+        TEST_CHECK(names.insert(i18n::tr(spec.labelKey)).second);
         TEST_CHECK(spec.literalLabel.empty() == !spec.labelKey.empty());
         TEST_CHECK(!i18n::tr(spec.labelKey).starts_with("!!"));
         for (const auto& option : spec.options) {

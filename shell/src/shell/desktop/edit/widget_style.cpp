@@ -7,6 +7,7 @@
 #include "shell/control_center/shortcut_registry.h"
 #include "shell/desktop/clock_model.h"
 #include "shell/desktop/desktop_widget_settings_registry.h"
+#include "util/string_utils.h"
 
 #include <algorithm>
 #include <cmath>
@@ -160,7 +161,14 @@ namespace desktop_edit {
     if (type == "media_player") {
       return only(std::move(specs), "hide_when_no_media");
     }
-    std::ranges::move(desktop_settings::commonDesktopWidgetSettingSpecs(type), std::back_inserter(specs));
+    std::vector<WidgetSettingSpec> background = desktop_settings::commonDesktopWidgetSettingSpecs(type);
+    for (WidgetSettingSpec& spec : background) {
+      // The rows have no heading over them, and the widget has a colour and an opacity of its own.
+      if (spec.schema.key.starts_with("background_")) {
+        spec.labelKey = "desktop-widgets.style." + StringUtils::snakeToKebab(spec.schema.key);
+      }
+    }
+    std::ranges::move(background, std::back_inserter(specs));
     return specs;
   }
 

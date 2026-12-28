@@ -1864,6 +1864,10 @@
       "nothing-playing": "Nothing Playing"
     },
     "style": {
+      "background-color": "Background color",
+      "background-opacity": "Background opacity",
+      "background-padding": "Padding",
+      "background-radius": "Corner radius",
       "date": "Date",
       "depth": "Depth effect",
       "face": "Font",
