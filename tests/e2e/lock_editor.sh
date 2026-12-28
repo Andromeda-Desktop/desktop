@@ -10,6 +10,8 @@ OUT=${OUT:-$(pwd)/artifacts/lock-editor}
 source "$(dirname "$0")/lib.sh"
 rm -rf "$OUT"
 boot_headless 1
+# The grid of placed widgets follows the interface size; the positions below are for size 1.
+printf '\n[accessibility]\nui_scale = 1.0\n' >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
 
 with_noctalia '
   fail() { echo "FAIL: $*" >&2; exit 1; }
