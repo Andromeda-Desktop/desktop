@@ -72,7 +72,7 @@ RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-
   libei-dev libxcb-xtest0-dev dbus dbus-bin libglib2.0-bin grim wtype jq wl-clipboard foot imagemagick ffmpeg pipewire pipewire-bin wireplumber \
   pulseaudio-utils gstreamer1.0-tools xdotool mpv flatpak libgl1-mesa-dri mesa-vulkan-drivers fonts-inter fonts-noto-core \
   fonts-noto-color-emoji python3-gi python3-dbus python3-pil gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
-  gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-pipewire qt6-base-dev qt6-wayland protobuf-compiler libprotobuf-dev libclang-dev \
+  gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-pipewire qt6-base-dev qt6-wayland protobuf-compiler libprotobuf-dev libclang-dev xxd sound-theme-freedesktop \
   xkb-data gdb systemd procps iproute2 openssl tesseract-ocr tesseract-ocr-eng attr libnotify-bin libjpeg-turbo-progs python3-cairo bc xdg-desktop-portal xdg-utils gstreamer1.0-plugins-ugly at-spi2-core gir1.2-atspi-2.0
 # The container runs as the caller's uid; dbus-daemon and id need it in the passwd database.
 RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e
@@ -92,8 +92,9 @@ for card in /dev/dri/card*; do
   [[ $(readlink -f "/sys/class/drm/${card##*/}/device" 2> /dev/null) == *vkms* ]] || continue
   gpu+=(--device "$card" -e "VKMS_CARD=$card" --group-add "$(stat -c %g "$card")")
 done
-# quickshare and link_mirror unshare a user and net namespace; the default seccomp profile refuses it.
-docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${gpu[@]}" -e HOME=/tmp --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT/src:/src" -w /src \
+# quickshare and link_mirror unshare a user and net namespace, which the default seccomp profile refuses; the picture
+# loaders' sandbox (bwrap) also mounts, which Docker's AppArmor profile refuses.
+docker run --rm --security-opt seccomp=unconfined --security-opt apparmor=unconfined --user "$(id -u):$(id -g)" "${gpu[@]}" -e HOME=/tmp --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT/src:/src" -w /src \
   -v "$CACHE/ccache:/ccache" -e CCACHE_DIR=/ccache -e CCACHE_BASEDIR=/src -e CCACHE_NOHASHDIR=1 -e CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime -e CCACHE_MAXSIZE=3G -v "$CACHE/cargo:/tmp/.cargo" -v "$CACHE/target:/src/system/target" "${build_env[@]}" \
   "${link_mount[@]}" -e USER="$(id -un)" -e E2E_PASSWORD=andromeda-e2e -e "NOCTALIA=${NOCTALIA:-/src/shell/build-debug/andromeda-shell}" \
   -e SCRIPTS="${scripts[*]}" -e UBUNTU_E2E_SHARD -e PORTAL=/usr/libexec/xdg-desktop-portal "$IMAGE" bash -c '
@@ -192,7 +193,7 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
       tail -n 20 "$d/$1.log" | cut -c 1-400
       find artifacts -name "*.log" -size +0 -newer "$d/started" | sort | while read -r f; do
         echo "-- $f"
-        sed "s/\x1b\[[0-9;]*m//g" "$f" | grep -avE "geometry (place|segment|chevron|chip|item|header-row|tab|view|surface)|\[(motion|render|surface)\]" | tail -n 40 | cut -c 1-200
+        sed "s/\x1b\[[0-9;]*m//g" "$f" | grep -avE "geometry (place|segment|chevron|chip|item|header-row|tab|view|surface)|\[(motion|render|surface)\]" | tail -n 40 | cut -c 1-600
       done
     } 2> /dev/null | sed "s/^/  /"
   }
