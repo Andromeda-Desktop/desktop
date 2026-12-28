@@ -76,13 +76,13 @@ namespace andromeda {
     beginResizeAnimation(box->width, box->height);
     animateTo(box->x, box->y);
     syncSsdFrame();
-    m_server->scheduleIpcWindowsEvent();
+    m_server->modelEvents().windowsChanged();
     return true;
   }
 
   void View::clearSnapState() {
     if (snapSpot()) {
-      m_server->scheduleIpcWindowsEvent();
+      m_server->modelEvents().windowsChanged();
     }
     transitionPlacement({.event = PlacementEvent::Unsnap});
     m_snapRestore.reset();

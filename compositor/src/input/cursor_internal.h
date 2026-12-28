@@ -2,6 +2,7 @@
 
 #include "layer/layer_surface.h"
 #include "output/output.h"
+#include "server/focus.h"
 #include "server/server.h"
 #include "workspace/workspace.h"
 

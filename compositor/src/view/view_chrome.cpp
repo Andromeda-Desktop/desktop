@@ -147,7 +147,7 @@ namespace andromeda {
     if (previousHeight != titleBarHeight()) {
       if (m_workspace != nullptr)
         m_workspace->markArrange();
-      m_server->scheduleIpcWindowsEvent();
+      m_server->modelEvents().windowsChanged();
     }
     if ((titleBarHeight() > 0 || !tiled()) && m_ssdFrame == nullptr) {
       m_ssdFrame = std::make_unique<SsdFrame>(chromeParent(), TabLabelCache::shared(), m_sceneTree);
@@ -288,7 +288,7 @@ namespace andromeda {
     }
     m_urgent = urgent;
     announceUrgency();
-    m_server->scheduleIpcWindowsEvent();
+    m_server->modelEvents().windowsChanged();
   }
 
   bool View::wantsAttention() const {

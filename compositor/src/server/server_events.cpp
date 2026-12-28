@@ -1296,4 +1296,34 @@ namespace andromeda {
     m_provider->notifyChanged(Provider::Family::Outputs);
   }
 
+  void Server::workspaceSlid(const WorkspaceGroup& group, double nowMsec) {
+    if (m_ipc != nullptr) {
+      m_ipc->notifyWorkspaceSlide(group, nowMsec);
+    }
+  }
+
+  void Server::outputFrameEnded(const Output& output) {
+    if (m_ipc != nullptr) {
+      m_ipc->notifyOutputFrame(output);
+    }
+  }
+
+  void Server::configuredWorkEnded() {
+    if (m_ipc != nullptr) {
+      m_ipc->notifyConfiguredWork();
+    }
+  }
+
+  void Server::viewCommitted() {
+    if (m_ipc != nullptr) {
+      m_ipc->notifyViewCommitted();
+    }
+  }
+
+  void Server::settleInputCleared() {
+    if (m_ipc != nullptr) {
+      m_ipc->notifySettleInputCleared();
+    }
+  }
+
 } // namespace andromeda

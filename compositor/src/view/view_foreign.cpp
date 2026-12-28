@@ -2,6 +2,7 @@
 #include "config/resolve.h"
 #include "core/log.h"
 #include "input/seat.h"
+#include "model/focus_port.h"
 #include "model/overview_port.h"
 #include "model/pointer_port.h"
 #include "output/output.h"
@@ -25,7 +26,7 @@ namespace andromeda {
     if (m_foreign != nullptr) {
       wlr_foreign_toplevel_handle_v1_set_activated(m_foreign, activated);
     }
-    m_server->scheduleIpcWindowsEvent();
+    m_server->modelEvents().windowsChanged();
   }
 
   void View::updateForeignIdentity(bool titleOnly) {
@@ -40,7 +41,7 @@ namespace andromeda {
       };
       wlr_ext_foreign_toplevel_handle_v1_update_state(m_extForeign, &state);
     }
-    m_server->scheduleIpcWindowsEvent(!titleOnly);
+    m_server->modelEvents().windowsChanged(!titleOnly);
   }
 
   void View::updateForeignState() {
@@ -174,7 +175,7 @@ namespace andromeda {
     const bool fromShellClick = pointed != nullptr
         && (wlr_layer_surface_v1_try_from_wlr_surface(wlr_surface_get_root_surface(pointed)) != nullptr
             || wlr_xdg_popup_try_from_wlr_surface(wlr_surface_get_root_surface(pointed)) != nullptr);
-    m_server->focusView(this, FocusReason::ForeignActivation);
+    m_server->focusPort().focusView(this, FocusReason::ForeignActivation);
     const auto& pointer = config().input.cursor;
     const bool follows = workspace != nullptr ? pointer.followsFocusIn(workspace->layoutMode()) : pointer.followsFocus;
     if (follows && !fromShellClick && !m_server->overviewPort().active()) {

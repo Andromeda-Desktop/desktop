@@ -8,6 +8,7 @@
 #include "input/gesture_physics.h"
 #include "input/seat.h"
 #include "layout/scrolling.h"
+#include "model/focus_port.h"
 #include "output/output.h"
 #include "overview/overview.h"
 #include "server/desktop_shell.h"

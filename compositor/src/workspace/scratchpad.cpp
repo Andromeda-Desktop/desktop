@@ -2,6 +2,7 @@
 
 #include "core/animation_loop.h"
 #include "input/seat.h"
+#include "model/focus_port.h"
 #include "model/overview_port.h"
 #include "model/pointer_port.h"
 #include "output/output.h"
@@ -396,11 +397,11 @@ namespace andromeda {
     view->notifyOutputScale();
     output->updateVrr();
     output->updateHdr();
-    m_server->scheduleIpcWindowsEvent();
+    m_server->modelEvents().windowsChanged();
     // A focused window that ends up off screen gives up focus: its scratchpad may be hidden, or may show another
     // window on its own.
     if (admission == Admission::Interactive || (wasActivated && !presents(*scratchpad, view))) {
-      m_server->refocus(sourceOutput);
+      m_server->focusPort().refocus(sourceOutput);
     }
     return true;
   }
@@ -620,7 +621,7 @@ namespace andromeda {
       output->updateVrr();
       output->updateHdr();
     }
-    m_server->scheduleIpcWindowsEvent();
+    m_server->modelEvents().windowsChanged();
   }
 
   void ScratchpadManager::refreshOutputGeometry(Output* output) {
@@ -676,7 +677,7 @@ namespace andromeda {
       updateDimAndBlur(output);
     }
     if (movedEntry) {
-      m_server->scheduleIpcWindowsEvent();
+      m_server->modelEvents().windowsChanged();
     }
   }
 
@@ -901,7 +902,7 @@ namespace andromeda {
     const bool covered = !scratchpad->active && fullscreen != nullptr && fullscreen->workspace() != nullptr;
     if (scratchpad->visible && scratchpad->output == invokingOutput && !covered) {
       setVisible(name, false);
-      m_server->refocus(invokingOutput);
+      m_server->focusPort().refocus(invokingOutput);
       return true;
     }
 
@@ -951,11 +952,11 @@ namespace andromeda {
       if (!view->inputDelegate()->acceptsKeyboardFocus()) {
         return false;
       }
-      m_server->focusView(view, FocusReason::Directional);
-    } else if (m_server->exclusiveKeyboardLayer() != nullptr) {
-      m_server->refocus();
+      m_server->focusPort().focusView(view, FocusReason::Directional);
+    } else if (m_server->focusPort().exclusiveKeyboardLayer() != nullptr) {
+      m_server->focusPort().refocus();
     } else {
-      m_server->clearKeyboardFocus();
+      m_server->focusPort().clearKeyboardFocus();
     }
     return true;
   }
@@ -1126,7 +1127,7 @@ namespace andromeda {
     View* current = focused(name);
     const auto it = std::ranges::find(views, current);
     View* target = it == views.end() || std::next(it) == views.end() ? views.front() : *std::next(it);
-    m_server->focusView(target, FocusReason::Directional);
+    m_server->focusPort().focusView(target, FocusReason::Directional);
     return true;
   }
 
@@ -1176,7 +1177,7 @@ namespace andromeda {
       scratchpad->solo = nullptr;
       return false;
     }
-    m_server->focusView(target, FocusReason::Directional);
+    m_server->focusPort().focusView(target, FocusReason::Directional);
     return true;
   }
 
@@ -1313,7 +1314,7 @@ namespace andromeda {
       scratchpadOutput->updateHdr();
     }
     if (focus) {
-      m_server->focusView(view, FocusReason::Startup);
+      m_server->focusPort().focusView(view, FocusReason::Startup);
     }
     return true;
   }
@@ -1363,7 +1364,7 @@ namespace andromeda {
       const bool heldFocus = View::fromSurface(m_server->seat()->wlr()->keyboard_state.focused_surface) == view;
       setVisible(name, false);
       if (heldFocus) {
-        m_server->refocus(scratchpad->output);
+        m_server->focusPort().refocus(scratchpad->output);
       }
     }
   }
@@ -1444,7 +1445,7 @@ namespace andromeda {
       m_scratchpads.try_emplace(name);
     }
     if (refocusNeeded) {
-      m_server->refocus();
+      m_server->focusPort().refocus();
     }
   }
 

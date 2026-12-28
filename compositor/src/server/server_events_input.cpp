@@ -35,6 +35,7 @@
 #include "server/desktop_output_manager.h"
 #include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
+#include "server/focus.h"
 #include "server/global_shortcut_service.h"
 #include "server/ipc.h"
 #include "server/server.h"
@@ -1576,6 +1577,8 @@ namespace andromeda {
       m_layoutBeforeLock = state->names[state->currentIndex];
     }
   }
+
+  void Server::notifyKeyboardEnter(wlr_surface* surface) { notifyKeyboardEnter(surface, KeyboardGrab::Respect); }
 
   void Server::notifyKeyboardEnter(wlr_surface* surface, KeyboardGrab grab) {
     if (m_inputCapture != nullptr && (m_inputCapture->capabilities() & 1U) != 0) {

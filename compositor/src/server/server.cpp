@@ -86,6 +86,7 @@
 #include "server/agent_session.h"
 #include "server/greeter_mode.h"
 #include "server/app_menu.h"
+#include "server/focus.h"
 #include "server/focus_grab.h"
 #include "server/toplevel_thumbnail.h"
 #include "server/fifo.h"
@@ -1083,8 +1084,8 @@ namespace andromeda {
   }
 
   Server::Server()
-      : m_overviewPort(&noOverview()), m_pointerPort(&noPointer()), m_animationLoop(std::make_unique<AnimationLoop>()),
-        m_effects(*this) {
+      : m_overviewPort(&noOverview()), m_pointerPort(&noPointer()), m_focus(std::make_unique<FocusManager>(*this)),
+        m_animationLoop(std::make_unique<AnimationLoop>()), m_effects(*this) {
     m_nested = nestedSession();
 
     m_display = wl_display_create();
@@ -3544,13 +3545,19 @@ namespace andromeda {
 
 namespace andromeda {
 
-  void Server::focusView(View* view, FocusReason reason) {
-    // An open shell panel keeps the keyboard while the pointer passes over windows (focus grab, as on Hyprland); a
-    // press outside clears the grab first, so click-to-focus still works.
-    if (reason == FocusReason::PointerHover && m_focusGrabs != nullptr && m_focusGrabs->active()) {
-      return;
-    }
-    m_focus.focusView(view, reason);
+  FocusPort& Server::focusPort() const { return *m_focus; }
+  void Server::focusView(View* view, FocusReason reason) { m_focus->focusView(view, reason); }
+  void Server::restoreActivatedViewKeyboardFocus() { m_focus->restoreActivatedViewKeyboardFocus(); }
+  View* Server::viewAt(double lx, double ly, wlr_surface** surface, double* sx, double* sy, LayerSurface** layer) {
+    return m_focus->viewAt(lx, ly, surface, sx, sy, layer);
   }
+  std::optional<SsdFrameHit> Server::ssdFrameAt(double lx, double ly) const { return m_focus->ssdFrameAt(lx, ly); }
+  void Server::refocus() { m_focus->refocus(); }
+  void Server::refocus(Output* preferred) { m_focus->refocus(preferred); }
+  void Server::refocusExplicit(Output* preferred) { m_focus->refocusExplicit(preferred); }
+  void Server::clearKeyboardFocus() { m_focus->clearKeyboardFocus(); }
+  void Server::clearNormalFocus() { m_focus->clearNormalFocus(); }
+  void Server::deactivateViews(View* except) { m_focus->deactivateViews(except); }
+  LayerSurface* Server::exclusiveKeyboardLayer() const { return m_focus->exclusiveKeyboardLayer(); }
 
 } // namespace andromeda

@@ -30,6 +30,7 @@
 #include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
+#include "server/focus.h"
 #include "server/session_settings.h"
 #include "server/ipc.h"
 #include "overview/app_icons.h"

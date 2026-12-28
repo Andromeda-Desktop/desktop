@@ -12,12 +12,12 @@
 #include "input/modifier_tap.h"
 #include "input/shortcuts_inhibit.h"
 #include "input/surface_layouts.h"
+#include "model/model_events.h"
 #include "output/auto_rotate.h"
 #include "output/connector_hdr_state.h"
 #include "output/enable_overrides.h"
 #include "scene/effect_registry.h"
 #include "scene/effect_selection.h"
-#include "server/focus.h"
 #include "server/hang_watch.h"
 #include "server/xdg_session_state.h"
 #include "util/tracked.h"
@@ -244,8 +244,12 @@ namespace andromeda {
   class Ipc;
   class Provider;
   class SocketRecovery;
+  class FocusPort;
+  struct SsdFrameHit;
+  enum class FocusReason : uint8_t;
+  enum class KeyboardGrab : uint8_t;
 
-  class Server {
+  class Server final : private ModelEvents {
   public:
     static constexpr uint32_t kLayerCount = 4;
 
@@ -572,10 +576,10 @@ namespace andromeda {
 
     // The one way keyboard focus reaches a surface. Toplevels, layer-shell
     // surfaces and the lock screen all route through here so that
-    // input.keyboard.track_layout sees every focus change. Bypass delivers the
-    // enter through an active keyboard grab instead of letting the grab swallow it.
-    enum class KeyboardGrab : uint8_t { Respect, Bypass };
-    void notifyKeyboardEnter(wlr_surface* surface, KeyboardGrab grab = KeyboardGrab::Respect);
+    // input.keyboard.track_layout sees every focus change. The short form respects
+    // an active keyboard grab.
+    void notifyKeyboardEnter(wlr_surface* surface);
+    void notifyKeyboardEnter(wlr_surface* surface, KeyboardGrab grab);
     void notifyKeyboardClearFocus();
     // Drop every keyboard's consumed-press bookkeeping, for transitions that
     // eat the matching releases.
@@ -606,17 +610,17 @@ namespace andromeda {
     // Same coalescing for the output list.
     void scheduleIpcOutputsEvent();
 
+    // What windows, screens, workspaces and layer surfaces report.
+    [[nodiscard]] ModelEvents& modelEvents() { return *this; }
+    // Keyboard focus as windows, workspaces and layer surfaces reach it.
+    [[nodiscard]] FocusPort& focusPort() const;
+
     // Focus lives in FocusManager; these forward so call sites that already
     // hold a Server do not need a second reference.
     void focusView(View* view, FocusReason reason);
-    void xwaylandHintsChanged(View* view) { m_focus.xwaylandHintsChanged(view); }
-    void restoreActivatedViewKeyboardFocus() { m_focus.restoreActivatedViewKeyboardFocus(); }
-    View* viewAt(double lx, double ly, wlr_surface** surface, double* sx, double* sy, LayerSurface** layer = nullptr) {
-      return m_focus.viewAt(lx, ly, surface, sx, sy, layer);
-    }
-    [[nodiscard]] std::optional<SsdFrameHit> ssdFrameAt(double lx, double ly) const {
-      return m_focus.ssdFrameAt(lx, ly);
-    }
+    void restoreActivatedViewKeyboardFocus();
+    View* viewAt(double lx, double ly, wlr_surface** surface, double* sx, double* sy, LayerSurface** layer = nullptr);
+    [[nodiscard]] std::optional<SsdFrameHit> ssdFrameAt(double lx, double ly) const;
     std::optional<Keybind> handleKeybind(
         uint32_t keysym, uint32_t rawKeysym, uint32_t modifiers, const Keyboard& keyboard
     );
@@ -782,14 +786,13 @@ namespace andromeda {
     // Input wake applies only when every configured output is powered off. A named DPMS action therefore remains in
     // effect while another configured output is still awake.
     void wakeDpmsOutputs();
-    void refocus() { m_focus.refocus(); }
-    void refocus(Output* preferred) { m_focus.refocus(preferred); }
-    void refocusExplicit(Output* preferred) { m_focus.refocusExplicit(preferred); }
+    void refocus();
+    void refocus(Output* preferred);
+    void refocusExplicit(Output* preferred);
     void reconcileDynamicWorkspaces();
-    void clearKeyboardFocus() { m_focus.clearKeyboardFocus(); }
-    void layerTakesSeat() { m_focus.layerTakesSeat(); }
-    void deactivateViews(View* except = nullptr) { m_focus.deactivateViews(except); }
-    [[nodiscard]] LayerSurface* exclusiveKeyboardLayer() const { return m_focus.exclusiveKeyboardLayer(); }
+    void clearKeyboardFocus();
+    void deactivateViews(View* except = nullptr);
+    [[nodiscard]] LayerSurface* exclusiveKeyboardLayer() const;
     // Keeps the picture of a closed popup until it has faded.
     void showPopupReturn(std::unique_ptr<PopupReturn> picture);
     // Ends the pictures a new popup in `host` at `box` covers; the motion of the last one, for the popup to go on with.
@@ -1021,7 +1024,17 @@ namespace andromeda {
     // Re-read the system keymap on a worker when the config uses it; applies the keyboard config when it changed.
     void refreshSystemKeymapAsync();
     bool adoptSystemKeymap(XkbNames names);
-    void clearNormalFocus() { m_focus.clearNormalFocus(); }
+    void clearNormalFocus();
+
+    void windowsChanged(bool sessionChanged) override { scheduleIpcWindowsEvent(sessionChanged); }
+    void workspacesChanged() override { scheduleIpcWorkspacesEvent(); }
+    void layersChanged() override { scheduleIpcLayersEvent(); }
+    void outputsChanged() override { scheduleIpcOutputsEvent(); }
+    void workspaceSlid(const WorkspaceGroup& group, double nowMsec) override;
+    void outputFrameEnded(const Output& output) override;
+    void configuredWorkEnded() override;
+    void viewCommitted() override;
+    void settleInputCleared() override;
     void setLockBlankEnabled(bool enabled);
     void handleWorkspaceCommit(void* data);
     [[nodiscard]] Workspace* workspaceFromHandle(wlr_ext_workspace_handle_v1* handle) const;
@@ -1117,6 +1130,7 @@ namespace andromeda {
     // The ports come first, so every output and window can still ask while it dies.
     OverviewPort* m_overviewPort;
     PointerPort* m_pointerPort;
+    std::unique_ptr<FocusManager> m_focus;
     wl_display* m_display = nullptr;
     wl_protocol_logger* m_protocolLogger = nullptr;
     wlr_backend* m_backend = nullptr;
@@ -1516,7 +1530,6 @@ namespace andromeda {
     OutputEnableOverrides m_outputEnableOverrides;
     ConnectorHdrState m_connectorHdrState;
     Dirty m_dirty = Dirty::None;
-    FocusManager m_focus{*this};
 
     // These containers are emptied at their teardown slot below but their storage lives to the end, as later steps
     // (client destruction, wl_display_destroy) still read them.

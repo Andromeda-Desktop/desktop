@@ -6,11 +6,11 @@
 #include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
+#include "model/focus_port.h"
 #include "model/overview_port.h"
 #include "output/output.h"
 #include "scene/effect_registry.h"
 #include "scene/surface_blur.h"
-#include "server/ipc.h"
 #include "server/server.h"
 #include "view/game_identity.h"
 #include "view/size_hints.h"
@@ -440,7 +440,7 @@ namespace andromeda {
             }
           }
           if (wasActivated) {
-            m_server->focusView(this, FocusReason::Startup);
+            m_server->focusPort().focusView(this, FocusReason::Startup);
           }
         }
       }
@@ -531,7 +531,7 @@ namespace andromeda {
             && rule.defaultFocused.value_or(false)
             && scratchpadManager->summon(*scratchpadTarget, targetOutput, this)
             && wasActivated) {
-          m_server->focusView(this, FocusReason::Startup);
+          m_server->focusPort().focusView(this, FocusReason::Startup);
         }
       }
     }
@@ -712,7 +712,7 @@ namespace andromeda {
   void View::refreshEffectSelection() {
     applyDynamicRules();
     scheduleFrame();
-    m_server->scheduleIpcWindowsEvent();
+    m_server->modelEvents().windowsChanged();
   }
 
   void View::onEffectSelectionIdle(void* data) {
@@ -721,9 +721,7 @@ namespace andromeda {
     if (view->mapped()) {
       view->refreshEffectSelection();
     }
-    if (Ipc* ipc = view->m_server->ipc()) {
-      ipc->notifySettleInputCleared();
-    }
+    view->m_server->modelEvents().settleInputCleared();
   }
 
   void View::applyDynamicRules(const ResolvedWindowRule* resolved) {
@@ -731,9 +729,7 @@ namespace andromeda {
     if (!frame && m_effectSelectionIdle != nullptr) {
       wl_event_source_remove(m_effectSelectionIdle);
       m_effectSelectionIdle = nullptr;
-      if (Ipc* ipc = m_server->ipc()) {
-        ipc->notifySettleInputCleared();
-      }
+      m_server->modelEvents().settleInputCleared();
     }
     const ResolvedWindowRule& rule = resolved != nullptr ? *resolved : resolvedRules();
     m_appliedRuleState = ruleState();
@@ -782,7 +778,7 @@ namespace andromeda {
       }
       if (mapped() && before != std::tuple(slot.name, slot.pool, slot.source(), slot.suppressed)) {
         scheduleFrame();
-        m_server->scheduleIpcWindowsEvent();
+        m_server->modelEvents().windowsChanged();
       }
     };
     resolve(EffectKind::Border, config().effects.border, rule.borderEffect);

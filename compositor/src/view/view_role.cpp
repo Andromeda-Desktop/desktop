@@ -1,10 +1,10 @@
 #include "core/log.h"
+#include "model/focus_port.h"
 #include "model/overview_port.h"
 #include "output/output.h"
 #include "protocols/ipc_channel.h"
 #include "scene/surface_shape.h"
 #include "server/dsk_surface.h"
-#include "server/ipc.h"
 #include "server/server.h"
 #include "server/session_settings.h"
 #include "view/floating.h"
@@ -196,7 +196,7 @@ namespace andromeda {
 
   void View::setFullscreenState(bool fullscreen) {
     // The IPC window listing reports the scheduled state.
-    m_server->scheduleIpcWindowsEvent();
+    m_server->modelEvents().windowsChanged();
     if (m_toplevel != nullptr) {
       wlr_xdg_toplevel_set_fullscreen(m_toplevel, fullscreen);
       transitionConfigure(ConfigureEvent::Scheduled);
@@ -209,7 +209,7 @@ namespace andromeda {
   }
 
   void View::setMaximizedState(bool maximized) {
-    m_server->scheduleIpcWindowsEvent();
+    m_server->modelEvents().windowsChanged();
     if (m_toplevel != nullptr) {
       wlr_xdg_toplevel_set_maximized(m_toplevel, maximized);
       transitionConfigure(ConfigureEvent::Scheduled);
@@ -239,7 +239,7 @@ namespace andromeda {
     }
     m_notResponding = notResponding;
     kPingLog.info("window {}", notResponding ? "not responding" : "responds again");
-    m_server->scheduleIpcWindowsEvent(false);
+    m_server->modelEvents().windowsChanged(false);
   }
 
   void View::requestClose() {
@@ -384,9 +384,7 @@ namespace andromeda {
       };
     }
     return applyConfigureEvent(m_configureState, event, facts, [this] {
-      if (Ipc* ipc = m_server->ipc()) {
-        ipc->notifySettleInputCleared();
-      }
+      m_server->modelEvents().settleInputCleared();
     });
   }
 
@@ -694,14 +692,14 @@ namespace andromeda {
       return;
     }
     if (resolvedRules().focusOnActivate.value_or(generalSettings().focusOnActivate)) {
-      m_server->focusView(this, FocusReason::XdgActivation);
+      m_server->focusPort().focusView(this, FocusReason::XdgActivation);
     } else {
       setUrgent(true);
     }
   }
 
   void View::handleXwaylandSetHints() {
-    m_server->xwaylandHintsChanged(this);
+    m_server->focusPort().xwaylandHintsChanged(this);
     if (m_activated) {
       return;
     }

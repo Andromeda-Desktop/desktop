@@ -41,7 +41,6 @@
 #include "server/dsk_surface.h"
 #include "server/fifo.h"
 #include "server/greeter_mode.h"
-#include "server/ipc.h"
 #include "server/server.h"
 #include "server/still_capture.h"
 #include "view/popup.h"
@@ -858,9 +857,7 @@ namespace andromeda {
         lock->handleOutputStateChanged(*this);
       }
     }
-    if (Ipc* ipc = m_server->ipc()) {
-      ipc->notifyConfiguredWork();
-    }
+    m_server->modelEvents().configuredWorkEnded();
     m_server->noteOutputSettled();
     return finished.result;
   }
@@ -1445,9 +1442,7 @@ namespace andromeda {
     const bool dirty = m_frameState == FrameState::SubmittingDirty;
     m_frameState = FrameState::Idle;
     if (submit.origin == ConfiguredOrigin::MirrorFrame) {
-      if (Ipc* ipc = m_server->ipc()) {
-        ipc->notifyOutputFrame(*this);
-      }
+      m_server->modelEvents().outputFrameEnded(*this);
     }
     // A run queued meanwhile follows a request at once (a disabled output draws no frame), a mirror frame at the next.
     const ConfiguredWait next =
@@ -2335,8 +2330,8 @@ namespace andromeda {
     }
 
     // Layer geometry and the usable area settle here.
-    m_server->scheduleIpcLayersEvent();
-    m_server->scheduleIpcOutputsEvent();
+    m_server->modelEvents().layersChanged();
+    m_server->modelEvents().outputsChanged();
     const wlr_box layoutUsableArea = this->usableArea();
     // Arrangement runs on every layer commit; only a changed usable area re-lays the workspace, so a commit that changes
     // nothing cannot replace a pending animated arrange (a window opening in the same frame) with an instant one.
@@ -3130,7 +3125,7 @@ namespace andromeda {
         );
       }
     }
-    self->m_server->scheduleIpcOutputsEvent();
+    self->m_server->modelEvents().outputsChanged();
     return 0;
   }
 
@@ -3492,9 +3487,7 @@ namespace andromeda {
         return;
       }
       m_handlingFrame = false;
-      if (Ipc* ipc = m_server->ipc()) {
-        ipc->notifyOutputFrame(*this);
-      }
+      m_server->modelEvents().outputFrameEnded(*this);
       if (const std::optional<RequestedMode> mode = m_configuredCommit.endFrame()) {
         applyMode(mode->width, mode->height, mode->refreshMHz);
       }
@@ -3686,9 +3679,7 @@ namespace andromeda {
       armFrameRetry(kFrameRetryDelayMs);
     }
     m_handlingFrame = false;
-    if (Ipc* ipc = m_server->ipc()) {
-      ipc->notifyOutputFrame(*this);
-    }
+    m_server->modelEvents().outputFrameEnded(*this);
     const bool dirty = m_frameState == FrameState::SubmittingDirty;
     m_frameState = FrameState::Idle;
     wlr_output_state_finish(&state);
@@ -3911,9 +3902,7 @@ namespace andromeda {
     }
     m_handlingFrame = false;
 
-    if (Ipc* ipc = m_server->ipc()) {
-      ipc->notifyOutputFrame(*this);
-    }
+    m_server->modelEvents().outputFrameEnded(*this);
 
     // After the commit, so an update a barrier held is latched no earlier than the next frame.
     if (FifoManager* fifo = m_server->fifoManager()) {

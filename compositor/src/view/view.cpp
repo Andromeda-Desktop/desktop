@@ -8,6 +8,7 @@
 #include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
+#include "model/focus_port.h"
 #include "model/overview_port.h"
 #include "model/pointer_port.h"
 #include "output/output.h"
@@ -402,7 +403,7 @@ namespace andromeda {
     }
     if (walk.secure != m_captureBlocked) {
       m_captureBlocked = walk.secure;
-      m_server->scheduleIpcWindowsEvent(false);
+      m_server->modelEvents().windowsChanged(false);
       m_server->scheduleSuspensionSync();
     }
     const bool hidden = walk.secure || m_server->sessionLocked();
@@ -570,7 +571,7 @@ namespace andromeda {
       }
     }
     if (mapped()) {
-      m_server->scheduleIpcWindowsEvent();
+      m_server->modelEvents().windowsChanged();
       syncMinimizeEligibility();
       if (previousOutput != nullptr) {
         previousOutput->updateVrr();
@@ -740,7 +741,7 @@ namespace andromeda {
       return;
     }
     // The IPC window listing reports visibility.
-    m_server->scheduleIpcWindowsEvent();
+    m_server->modelEvents().windowsChanged();
     if (active) {
       enterForeignOutput();
     } else {
@@ -768,7 +769,7 @@ namespace andromeda {
     m_tabHidden = hidden;
     syncShown();
     m_server->overviewPort().onViewPresentationChanged(this);
-    m_server->scheduleIpcWindowsEvent();
+    m_server->modelEvents().windowsChanged();
   }
 
   void View::setNodeEnabled(bool placeShows) {
@@ -1016,7 +1017,7 @@ namespace andromeda {
     wlr_surface* surface = rootSurface();
     // Always clear other views first: the previous seat surface may be a layer, so
     // deactivating only that surface can leave another window's focus border on.
-    m_server->deactivateViews(this);
+    m_server->focusPort().deactivateViews(this);
     static std::uint64_t lastFocusSerial = 0;
     m_focusSerial = ++lastFocusSerial;
 
@@ -1050,7 +1051,7 @@ namespace andromeda {
     if (seat->drag == nullptr && wlr_seat_keyboard_has_grab(seat)) {
       wlr_seat_keyboard_end_grab(seat);
     }
-    m_server->notifyKeyboardEnter(surface);
+    m_server->focusPort().enterKeyboard(surface, KeyboardGrab::Respect);
   }
 
   void View::scheduleFrame() {
@@ -1254,7 +1255,7 @@ namespace andromeda {
       return;
     }
     m_xdgTag = std::string(tag);
-    m_server->scheduleIpcWindowsEvent();
+    m_server->modelEvents().windowsChanged();
     if (mapped()) {
       applyDynamicRules();
     }
@@ -1265,6 +1266,6 @@ namespace andromeda {
       return;
     }
     m_iconName = std::string(name);
-    m_server->scheduleIpcWindowsEvent();
+    m_server->modelEvents().windowsChanged();
   }
 } // namespace andromeda

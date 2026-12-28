@@ -3,6 +3,7 @@
 #include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
+#include "model/focus_port.h"
 #include "model/overview_port.h"
 #include "model/pointer_port.h"
 #include "output/output.h"
@@ -379,7 +380,7 @@ namespace andromeda {
       wlr_xwayland_surface_set_minimized(m_xsurface, minimized);
     }
     m_server->overviewPort().onViewPresentationChanged(this);
-    m_server->scheduleIpcWindowsEvent();
+    m_server->modelEvents().windowsChanged();
     m_server->pointerPort().invalidateHoverFocus();
     if (!minimized || m_workspace == nullptr) {
       return;
@@ -388,7 +389,7 @@ namespace andromeda {
     if (workspace->focusedView() == this) {
       if (View* replacement = workspace->focusReplacementForRemoval(this)) {
         if (workspace->active() && !m_server->sessionLocked()) {
-          m_server->focusView(replacement, FocusReason::Directional);
+          m_server->focusPort().focusView(replacement, FocusReason::Directional);
         } else {
           workspace->setFocusedView(replacement);
         }
@@ -407,7 +408,7 @@ namespace andromeda {
       // Nothing else on the workspace took the keyboard, so clear it rather than leave it on a hidden window.
       keyboardView = View::fromSurface(m_server->seat()->wlr()->keyboard_state.focused_surface);
       if (keyboardView != nullptr && keyboardView->placementRoot() == this) {
-        m_server->refocus(workspace->group() != nullptr ? workspace->group()->output() : nullptr);
+        m_server->focusPort().refocus(workspace->group() != nullptr ? workspace->group()->output() : nullptr);
       }
     }
     m_server->pointerPort().refocusAfterSceneChange();
@@ -650,7 +651,7 @@ namespace andromeda {
 
   void View::handleSetParent() {
     if (m_xsurface != nullptr) {
-      m_server->xwaylandHintsChanged(this);
+      m_server->focusPort().xwaylandHintsChanged(this);
     }
     if (mapped()) {
       reconcileAttachment();
@@ -667,7 +668,7 @@ namespace andromeda {
       raiseToTop();
     }
     // The IPC window listing reports the parent.
-    m_server->scheduleIpcWindowsEvent();
+    m_server->modelEvents().windowsChanged();
   }
 
   void View::recordOpeningParentRequest(bool parentRequested) {
@@ -796,7 +797,7 @@ namespace andromeda {
   }
 
   void View::applyPinnedState() {
-    m_server->scheduleIpcWindowsEvent();
+    m_server->modelEvents().windowsChanged();
     restorePinnedSceneParent();
     if (m_workspace != nullptr) {
       m_workspace->syncViewPresentation(this);
@@ -825,7 +826,7 @@ namespace andromeda {
       transitionPlacement({.event = fromTile ? PlacementEvent::PinTile : PlacementEvent::Pin});
       applyPinnedState();
       if (focus) {
-        m_server->focusView(this, FocusReason::Startup);
+        m_server->focusPort().focusView(this, FocusReason::Startup);
       }
       refreshStateRuleEffects();
       // A float pins without touching the layout, so the occupancy questions need a pass of their own.
@@ -837,7 +838,7 @@ namespace andromeda {
 
     const bool restoreTiled = restoresTiledOnUnpin();
     transitionPlacement({.event = PlacementEvent::Unpin});
-    m_server->scheduleIpcWindowsEvent();
+    m_server->modelEvents().windowsChanged();
     if (restoreTiled) {
       setFloating(false, focus);
       m_server->overviewPort().onViewPinnedChanged(this);
@@ -1049,7 +1050,7 @@ namespace andromeda {
       // Keep the focus ring when floating a tiled window.
       showDecorations(true);
       if (focus) {
-        m_server->focusView(this, FocusReason::Startup);
+        m_server->focusPort().focusView(this, FocusReason::Startup);
       }
       updateForeignState();
       m_server->overviewPort().onViewFloatingChanged(this);
@@ -1090,7 +1091,7 @@ namespace andromeda {
     applyCornerRadius();
     updateShadow();
     if (focus) {
-      m_server->focusView(this, FocusReason::Startup);
+      m_server->focusPort().focusView(this, FocusReason::Startup);
     }
     // setFullscreen(true) is not re-run on this path, so its scroll snap does not happen; without it the strip can rest
     // showing the neighbor column beside a viewport-wide fullscreen column.
@@ -1268,7 +1269,7 @@ namespace andromeda {
     if (fullscreen && mapped() && m_onActiveWorkspace) {
       LayerSurface* layer = LayerSurface::fromSurface(m_server->seat()->wlr()->keyboard_state.focused_surface);
       if (layer != nullptr && layer->output() == currentOutput() && !layer->acceptsKeyboard()) {
-        m_server->focusView(this, FocusReason::Startup);
+        m_server->focusPort().focusView(this, FocusReason::Startup);
       }
     }
     if (refreshHoverFocus) {

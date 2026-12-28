@@ -4,6 +4,7 @@
 #include "layout/layout.h"
 #include "layout/master.h"
 #include "layout/scrolling.h"
+#include "model/focus_port.h"
 #include "output/output.h"
 #include "server/server.h"
 #include "view/view.h"
@@ -495,7 +496,7 @@ namespace andromeda {
       view.floatForLayout();
       view.moveToWorkspace(&target);
       target.markArrange(animate);
-      server.focusView(&view, FocusReason::DragDrop);
+      server.focusPort().focusView(&view, FocusReason::DragDrop);
       return;
     }
     const auto restoreSceneParent = [&view, &target]() {
@@ -522,7 +523,7 @@ namespace andromeda {
       }
       restoreSceneParent();
       target.markArrange(animate);
-      server.focusView(&view, FocusReason::DragDrop);
+      server.focusPort().focusView(&view, FocusReason::DragDrop);
       return;
     }
 
@@ -558,7 +559,7 @@ namespace andromeda {
     }
     restoreSceneParent();
     target.markArrange(animate);
-    server.focusView(&view, FocusReason::DragDrop);
+    server.focusPort().focusView(&view, FocusReason::DragDrop);
   }
 
 } // namespace andromeda

@@ -10,6 +10,7 @@
 #include "overview/overview.h"
 #include "scene/node.h"
 #include "scene/ssd_frame.h"
+#include "server/focus_grab.h"
 #include "server/server.h"
 #include "view/view.h"
 #include "wlr.h"
@@ -52,7 +53,17 @@ namespace andromeda {
     }
   } // namespace
 
+  void FocusManager::enterKeyboard(wlr_surface* surface, KeyboardGrab grab) {
+    m_server.notifyKeyboardEnter(surface, grab);
+  }
+
   void FocusManager::focusView(View* view, FocusReason reason) {
+    // An open shell panel keeps the keyboard while the pointer passes over windows (focus grab, as on Hyprland); a
+    // press outside clears the grab first, so click-to-focus still works.
+    if (const FocusGrabManager* grabs = m_server.focusGrabs();
+        reason == FocusReason::PointerHover && grabs != nullptr && grabs->active()) {
+      return;
+    }
     if (view == nullptr) {
       return;
     }

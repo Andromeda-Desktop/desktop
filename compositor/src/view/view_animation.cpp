@@ -852,7 +852,7 @@ namespace andromeda {
     m_posY.snap(y);
     m_positioned = true;
     if (mapped() && !tiled() && changed) {
-      m_server->scheduleIpcWindowsEvent();
+      m_server->modelEvents().windowsChanged();
     }
   }
 
@@ -1338,13 +1338,13 @@ namespace andromeda {
     const bool changed = layoutX() != x || layoutY() != y;
     setScenePosition(x, y);
     if (mapped() && (!tiled() || m_server->pointerPort().toplevelDragView() == this) && changed) {
-      m_server->scheduleIpcWindowsEvent();
+      m_server->modelEvents().windowsChanged();
     }
   }
 
   void View::animateTo(int x, int y) {
     if (mapped() && !tiled() && (layoutTargetX() != x || layoutTargetY() != y)) {
-      m_server->scheduleIpcWindowsEvent();
+      m_server->modelEvents().windowsChanged();
     }
     // First placement snaps: the node starts at the default (0,0) world origin, so animating would fly the window
     // across the layout on open. The fade-in covers the appear instead.

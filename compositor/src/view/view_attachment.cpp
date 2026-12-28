@@ -1,6 +1,7 @@
 #include "config/config.h"
 #include "core/color.h"
 #include "input/seat.h"
+#include "model/focus_port.h"
 #include "model/overview_port.h"
 #include "output/output.h"
 #include "server/server.h"
@@ -170,7 +171,7 @@ namespace andromeda {
     parent->retargetModalShade();
     notifyOutputScale();
     enterForeignOutput();
-    m_server->scheduleIpcWindowsEvent();
+    m_server->modelEvents().windowsChanged();
     syncMinimizeEligibility();
     // The application waits on a modal dialog, so the window it attaches to shows.
     if (View* root = placementRoot(); root->minimized()) {
@@ -182,7 +183,7 @@ namespace andromeda {
     }
     m_server->overviewPort().onViewAttachmentsChanged(parent);
     if (takesInput) {
-      m_server->focusView(placementRoot(), FocusReason::Directional);
+      m_server->focusPort().focusView(placementRoot(), FocusReason::Directional);
     }
   }
 
@@ -231,7 +232,7 @@ namespace andromeda {
     syncOwnedPresentation();
     raiseToTop();
     if (heldInput) {
-      m_server->focusView(this, FocusReason::Directional);
+      m_server->focusPort().focusView(this, FocusReason::Directional);
     }
     syncMinimizeEligibility();
   }

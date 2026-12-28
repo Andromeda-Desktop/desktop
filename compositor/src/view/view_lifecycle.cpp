@@ -6,6 +6,7 @@
 #include "input/toplevel_drag.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
+#include "model/focus_port.h"
 #include "model/overview_port.h"
 #include "model/pointer_port.h"
 #include "output/output.h"
@@ -16,7 +17,6 @@
 #include "server/background_effect.h"
 #include "server/dsk_surface.h"
 #include "server/greeter_mode.h"
-#include "server/ipc.h"
 #include "server/server.h"
 #include "view/border_ring.h"
 #include "view/game_identity.h"
@@ -251,9 +251,7 @@ namespace andromeda {
     if (self->m_presence.presence != Presence::Shown) {
       self->m_server->armBackgroundFrameTimer();
     }
-    if (Ipc* ipc = self->m_server->ipc()) {
-      ipc->notifyViewCommitted();
-    }
+    self->m_server->modelEvents().viewCommitted();
   }
 
   void View::onViewSurfaceCommit(wl_listener* listener, void* /*data*/) {
@@ -377,9 +375,9 @@ namespace andromeda {
       m_acceptClientMaximizeRequests = true;
     }
     m_server->pointerPort().windowOpened(*this);
-    m_server->scheduleIpcWindowsEvent();
+    m_server->modelEvents().windowsChanged();
     // The workspace listing counts mapped windows.
-    m_server->scheduleIpcWorkspacesEvent();
+    m_server->modelEvents().workspacesChanged();
     transitionPlacement({.event = PlacementEvent::Map, .flag = looksTiled()});
     const wlr_box& mapGeo = geometryBox();
     m_presentation.setSize(mapGeo.width, mapGeo.height);
@@ -616,7 +614,7 @@ namespace andromeda {
         && receipt->receipt.validOrigin(FirstMapReceipt::Clock::now(), m_server->sessionActivityTicket()));
     if (guardedOriginCurrent && !m_server->sessionLocked() && focusOnMap != MapFocus::Background && !hiddenScratchpad
         && !launchPlacementSilent && !dialogElsewhere) {
-      m_server->focusView(this, focusOnMap == MapFocus::Activation ? FocusReason::XdgActivation : FocusReason::Startup);
+      m_server->focusPort().focusView(this, focusOnMap == MapFocus::Activation ? FocusReason::XdgActivation : FocusReason::Startup);
     } else if (dialogElsewhere || trusted || deferredActivation == DeferredActivationKind::Untrusted) {
       if (dialogElsewhere && focusOnMap != MapFocus::Background && acceptsKeyboardFocus()) {
         openedOn->setFocusedView(placementRoot());
@@ -790,7 +788,7 @@ namespace andromeda {
       View* root = placementRoot();
       unlinkAttachment();
       if (heldInput) {
-        m_server->focusView(root, FocusReason::Directional);
+        m_server->focusPort().focusView(root, FocusReason::Directional);
       }
     }
     Workspace* closingWorkspace = m_workspace;
@@ -803,8 +801,9 @@ namespace andromeda {
       double pointerSx = 0.0;
       double pointerSy = 0.0;
       LayerSurface* pointerLayer = nullptr;
-      pointerView =
-          m_server->viewAt(pointerPosition->x, pointerPosition->y, &pointerSurface, &pointerSx, &pointerSy, &pointerLayer);
+      pointerView = m_server->focusPort().viewAt(
+          pointerPosition->x, pointerPosition->y, &pointerSurface, &pointerSx, &pointerSy, &pointerLayer
+      );
       if (pointerLayer != nullptr) {
         pointerView = nullptr;
       }
@@ -816,7 +815,7 @@ namespace andromeda {
         && !shellParentRequested()
         && config().input.focus.followsMouseEnabled()
         && !m_server->sessionLocked()
-        && m_server->exclusiveKeyboardLayer() == nullptr
+        && m_server->focusPort().exclusiveKeyboardLayer() == nullptr
         && !m_server->overviewPort().active()
         && pointerPosition
         && pointer.isPassthrough()
@@ -866,7 +865,7 @@ namespace andromeda {
         // The layout judges the pair once this column is gone, so the reveal this unblocks may only fit the survivor.
         m_workspace->noteRemovalOfFocusedColumn(m_workspace->layout().columnOf(this));
         if (m_workspace->active() && !m_server->sessionLocked()) {
-          m_server->focusView(replacement, FocusReason::Directional);
+          m_server->focusPort().focusView(replacement, FocusReason::Directional);
         } else {
           m_workspace->setFocusedView(replacement);
         }
@@ -935,8 +934,8 @@ namespace andromeda {
         scratchpad->syncStacking(output);
       }
     }
-    m_server->scheduleIpcWindowsEvent();
-    m_server->scheduleIpcWorkspacesEvent();
+    m_server->modelEvents().windowsChanged();
+    m_server->modelEvents().workspacesChanged();
     m_positioned = false;
     m_presentedTiledBox = {};
     if (m_workspace != nullptr) {
@@ -950,7 +949,7 @@ namespace andromeda {
         m_workspace->flushArrange();
         View* replacement = tiledViewAtLayoutPoint(*m_workspace, pointerPosition->x, pointerPosition->y);
         if (replacement != nullptr && m_workspace->focusedView() != replacement) {
-          m_server->focusView(replacement, FocusReason::PointerHover);
+          m_server->focusPort().focusView(replacement, FocusReason::PointerHover);
         }
       }
     }
@@ -1037,7 +1036,7 @@ namespace andromeda {
       return;
     }
     m_contentType = next;
-    m_server->scheduleIpcWindowsEvent();
+    m_server->modelEvents().windowsChanged();
     if (mapped()) {
       if (!m_initialContentTypeRulesSettled && next != ContentType::None) {
         m_initialContentTypeRulesSettled = true;
@@ -1379,7 +1378,7 @@ namespace andromeda {
     }
     // The commit that leaves fullscreen uncovers top-layer surfaces, so an exclusive one takes the seat back.
     if (m_committedFullscreen && !currentFullscreen() && mapped()) {
-      if (LayerSurface* layer = m_server->exclusiveKeyboardLayer()) {
+      if (LayerSurface* layer = m_server->focusPort().exclusiveKeyboardLayer()) {
         layer->focus();
       }
     }
@@ -1407,7 +1406,7 @@ namespace andromeda {
     if (content.width != m_ipcContentSize.width || content.height != m_ipcContentSize.height) {
       m_ipcContentSize = {.width = content.width, .height = content.height};
       if (mapped()) {
-        m_server->scheduleIpcWindowsEvent();
+        m_server->modelEvents().windowsChanged();
       }
     }
   }

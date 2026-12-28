@@ -20,6 +20,7 @@ extern "C" {
 #include "core/dirty.h"
 #include "core/log.h"
 #include "input/seat.h"
+#include "model/focus_port.h"
 #include "model/overview_port.h"
 #include "output/output.h"
 #include "scene/border_rect.h"
@@ -906,8 +907,8 @@ namespace andromeda {
     wlr_seat_keyboard_end_grab(seat);
 
     // Give the layer seat keyboard focus so clients (e.g. Noctalia) receive Escape.
-    m_server->layerTakesSeat();
-    m_server->notifyKeyboardEnter(surface);
+    m_server->focusPort().layerTakesSeat();
+    m_server->focusPort().enterKeyboard(surface, KeyboardGrab::Respect);
     m_server->refreshOutputPolicies();
   }
 
@@ -915,13 +916,14 @@ namespace andromeda {
     if (m_server->sessionLocked() || !acceptsKeyboard() || hasKeyboardFocus()) {
       return;
     }
-    if (const LayerSurface* exclusive = m_server->exclusiveKeyboardLayer(); exclusive != nullptr && exclusive != this) {
+    if (const LayerSurface* exclusive = m_server->focusPort().exclusiveKeyboardLayer();
+        exclusive != nullptr && exclusive != this) {
       return;
     }
 
     // focus() would end the popup's keyboard grab, and wlroots answers that by dismissing the popup. Enter past it.
-    m_server->layerTakesSeat();
-    m_server->notifyKeyboardEnter(m_layerSurface->surface, Server::KeyboardGrab::Bypass);
+    m_server->focusPort().layerTakesSeat();
+    m_server->focusPort().enterKeyboard(m_layerSurface->surface, KeyboardGrab::Bypass);
     m_server->refreshOutputPolicies();
   }
 
@@ -1778,7 +1780,7 @@ namespace andromeda {
     m_mapped = true;
     syncPopupTree();
     m_server->layerSurfaceMapped();
-    m_server->scheduleIpcLayersEvent();
+    m_server->modelEvents().layersChanged();
     m_server->updateIdleInhibit();
     if (Output* out = output()) {
       out->markDirty(Dirty::LayerArrange);
@@ -1821,7 +1823,7 @@ namespace andromeda {
     const bool hadFocus = hasKeyboardFocus();
     m_mapped = false;
     syncPopupTree();
-    m_server->scheduleIpcLayersEvent();
+    m_server->modelEvents().layersChanged();
     m_server->updateIdleInhibit();
     m_blur.hide();
     m_glassMask.hide();
@@ -1848,7 +1850,7 @@ namespace andromeda {
     }
     notifyDesktopStack();
     if (hadFocus) {
-      m_server->refocus();
+      m_server->focusPort().refocus();
     }
   }
 
@@ -1901,7 +1903,7 @@ namespace andromeda {
       if (exclusiveKeyboard()) {
         focus();
       } else if (hasKeyboardFocus() && !acceptsKeyboard()) {
-        m_server->refocus();
+        m_server->focusPort().refocus();
       }
     }
 

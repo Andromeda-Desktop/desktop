@@ -38,6 +38,7 @@
 #include "server/desktop_output_manager.h"
 #include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
+#include "server/focus.h"
 #include "server/ipc.h"
 #include "server/server.h"
 #include "server/still_capture.h"
@@ -294,7 +295,7 @@ namespace andromeda {
     }
     updateOutputManagerConfig();
     if (!m_stopping) {
-      m_focus.refocusAfterUnplug();
+      m_focus->refocusAfterUnplug();
     }
     // Scratchpad and pinned views rehome without going through setWorkspace.
     refreshSurfaceScales();
@@ -1157,7 +1158,7 @@ namespace andromeda {
       refreshSurfaceScales();
     }
     if (restored > 0 || workspaceSelectionRestored) {
-      m_focus.refocusAfterReplug();
+      m_focus->refocusAfterReplug();
     }
 
     // Refocus can reveal another scrolling lane. Reapply the snapshot anchor
