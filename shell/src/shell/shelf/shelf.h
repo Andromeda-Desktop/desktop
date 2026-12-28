@@ -21,8 +21,9 @@ namespace shelf {
       std::function<void()> locked;
     };
     Shelf(ShellWaylandConnection&, ConfigService&, RenderContext&, DockHooks, ToastOverlay&);
-    ~Shelf();
     void start(DirectoryWatcher&);
+    // Lets go of the dock and the drags, while they are still there.
+    void stop();
     void lock(bool);
     [[nodiscard]] Store& store() noexcept { return m_store; }
     void setListener(Listener listener) { m_listener = std::move(listener); }

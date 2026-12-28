@@ -618,6 +618,7 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
   m_output = output;
 
   m_surface = std::make_unique<ToplevelSurface>(*m_wayland);
+  m_surface->setOwner();
   m_surface->setRenderContext(m_renderContext);
   m_surface->setPresenceChangedCallback([this](SurfacePresence presence) {
     syncPageHolds();

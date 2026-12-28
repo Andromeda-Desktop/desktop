@@ -19,10 +19,8 @@
 #include "app/plugin_api.h"
 #include "app/service_host.h"
 #include "app/session_lock.h"
-#include "app/setup_feature.h"
 #include "app/shell_feature.h"
 #include "app/shell_services.h"
-#include "app/stats_feature.h"
 #include "app_catalog/desktop_entry.h"
 #include "calculator/calculator_service.h"
 #include "capture/recording_interface.h"
@@ -48,7 +46,6 @@
 #include "idle/refused_sleep.h"
 #include "ipc/ipc_service.h"
 #include "ipc/pixel_stream_service.h"
-#include "launcher/dmenu_ipc.h"
 #include "net/http_client.h"
 #include "notification/notification_manager.h"
 #include "pipewire/hdmi_audio_switch.h"
@@ -133,7 +130,6 @@ namespace sdbus {
   class IProxy;
 }
 
-class Launcher;
 class AccountsService;
 class FileManager1;
 class BluetoothAgent;
@@ -196,10 +192,6 @@ class PipeWireSpectrum;
 class PolkitModule;
 class PowerProfilesService;
 class ScreenSaverService;
-class ClipboardProvider;
-class SettingsProvider;
-class FilesProvider;
-class StoreProvider;
 class SessionBus;
 class SoundPlayer;
 class SystemBus;
@@ -305,7 +297,6 @@ private:
   void initPanelManager();
   void offerShellServices();
   void registerPanels();
-  void registerControlCenterAndLauncher();
   void registerPromptPanels();
   void initPluginSurfaces();
   void initShellFocus();
@@ -342,10 +333,7 @@ private:
   void reloadCompositorConfig();
   void writeShellHandoff() const;
   void restoreShellHandoff();
-  // (Re)register plugin-backed launcher providers from the enabled plugin set.
-  void reloadPluginLauncherProviders();
-  // (Re)register config-driven dmenu launcher providers ([shell.launcher.dmenu.entry.*]).
-  void reloadDmenuProviders();
+  void tellPluginsChanged();
   // (Re)register plugin-backed panels from the enabled plugin set.
   void reloadPluginPanels();
   // Re-register plugin-backed [[layer]] entries from the enabled plugin set.
@@ -364,7 +352,8 @@ private:
   Timer m_shutdownWarnTimer;
   void syncAuthPanel();
   void openPromptPanel(const char* panelId);
-  [[nodiscard]] bool passwordAsked() const;
+  // To the features, unless a panel or a password prompt is still open.
+  void tellScreenFree();
   // Shows, refreshes or closes the VPN sign-in to match the network agent's pending request.
   void syncVpnPrompt();
   void openBluetoothPage();
@@ -503,8 +492,6 @@ private:
   TimeService m_timeService;
   LockKeysService m_lockKeysService;
   NotificationManager m_notificationManager;
-  // What the desktop's quick buttons act on: the Quick Settings services.
-  ShortcutServices m_desktopShortcuts;
   std::unique_ptr<SessionBus> m_bus;
   std::unique_ptr<SystemBus> m_systemBus;
   // Declared before m_services: PipeWireService points to it and must be destroyed first.
@@ -639,23 +626,10 @@ private:
   PixelStreamService m_pixelStreamService;
   ThumbnailService m_thumbnailService;
   LiveActivities m_liveActivities; // before every surface that reads it
-  // Before the bar, whose stats listen to its games.
-  StatsFeature m_statsFeature{{
-      .config = m_configService,
-      .panels = m_panelManager,
-      .platform = m_compositorPlatform,
-      .wayland = m_wayland,
-      .renderContext = m_renderContext,
-      .settingsWindow = m_settingsWindow,
-      .screenshots = m_screenshotService,
-      .systemMonitor = [this] { return m_systemMonitor.get(); },
-      .activityMonitor = [this] { return ensureActivityMonitor(); },
-      .pipewire = [this] { return pipewire(); },
-      .recorder = [this] { return m_screenRecorder.get(); },
-      .powerProfiles = [this] { return powerProfiles(); },
-      .upower = [this] { return upower(); },
-      .openActivity = [this] { openActivityWindow({}, true); },
-  }};
+  UserSwitch m_userSwitch{[this](const std::string& login, const std::string& name) { switchUser(login, name); }};
+  ShellServices m_shellServices;
+  // Before the bar, the panels and the settings window, which hold references to what they own.
+  std::vector<std::unique_ptr<shell_features::Feature>> m_features;
   // Before the bar and dock, which tell it of their layouts until they are gone.
   std::unique_ptr<ShellFocus> m_shellFocus;
   Bar m_bar;
@@ -669,25 +643,6 @@ private:
   SessionActionRunner m_sessionActionRunner{m_compositorPlatform, sessionLockOf(m_lockScreen)};
   // Before m_panelManager: the polkit panel holds a pointer to it.
   AskpassBroker m_askpassBroker;
-  // Before m_panelManager and m_settingsWindow, which show its state.
-  SetupFeature m_setupFeature{{
-      .config = m_configService,
-      .panels = m_panelManager,
-      .settingsWindow = m_settingsWindow,
-      .wayland = m_wayland,
-      .folders = m_dirWatcher,
-      .files = m_fileWatcher,
-      .notifications = m_notificationManager,
-      .systemBus = [this] { return m_systemBus.get(); },
-      .link = [this] { return m_linkService.get(); },
-      .logind = [this] { return logind(); },
-      .updates = [this] { return softwareUpdateService(); },
-      .copy = [this](const std::string& text) { (void)clipboardService().copyText(text); },
-      .passwordAsked = [this] { return passwordAsked(); },
-  }};
-  ShellServices m_shellServices;
-  // Before m_panelManager, whose panels hold references to them. After m_dock, which the shelf lets go of as it goes.
-  std::vector<std::unique_ptr<shell_features::Feature>> m_features;
   PanelManager m_panelManager;
   std::uint64_t m_phoneAskedPairing = 0; // the last pairing question a Link phone was asked about
   BluetoothPairingNotice m_bluetoothPairingNotice{
@@ -702,14 +657,6 @@ private:
           .openPage = [this] { openBluetoothPage(); },
       }
   };
-  // Owned by m_panelManager; kept raw so plugin launcher providers can be re-applied.
-  Launcher* m_launcherPanel = nullptr;
-  // Owned by the launcher panel; polled for index daemon answers.
-  FilesProvider* m_filesProvider = nullptr;
-  StoreProvider* m_storeProvider = nullptr; // of the launcher panel, like the one above
-  // Owned by the launcher panel; warms its thumbnails when the clipboard history changes.
-  ClipboardProvider* m_clipboardProvider = nullptr;
-  SettingsProvider* m_settingsProvider = nullptr;
   // Ids of plugin-backed panels currently registered with m_panelManager, so a
   // reload can retire the previous set before registering the new one.
   std::vector<std::string> m_pluginPanelIds;
@@ -749,7 +696,6 @@ private:
 
   // Poll sources (must outlive MainLoop)
   IpcService m_ipcService;
-  DmenuIpcService m_dmenuIpc;
   AppPollSources m_poll{
       .notification{m_notificationManager},
       .process{process::AsyncProcessManager::instance()},
@@ -789,7 +735,6 @@ private:
           .settingsError = [this](const std::string& message) { m_settingsWindow.markSettingsWriteError(message); },
       }
   };
-  Timer m_launcherAutoPasteTimer;
   Timer m_pluginAutoUpdateTimer;
   GraphicsRecovery m_graphicsRecovery{[this] { recoverGraphicsAfterReset(); }};
 

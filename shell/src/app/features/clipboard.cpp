@@ -33,6 +33,12 @@ namespace {
       }
     }
 
+    void clipboardChanged() override {
+      if (m_panels.isOpenPanel("clipboard")) {
+        m_panels.refresh();
+      }
+    }
+
   private:
     std::unique_ptr<Panel> makePanel() {
       auto panel = std::make_unique<ClipboardPanel>(

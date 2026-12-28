@@ -320,7 +320,7 @@ build = "system"
 name = "setup file: Settings page Your Setup, export and import sheets"
 keywords = ["your setup", "setup page", "import sheet", "export sheet", "kept folder", "keep this setup"]
 module = "shell"
-entry = ["shell/src/shell/settings/settings_window_setup.cpp", "shell/src/shell/settings/settings_content_setup.cpp", "shell/src/shell/setup/setup_client.cpp", "shell/src/shell/setup/setup_import_model.cpp", "shell/src/shell/setup/setup_folder.cpp", "shell/src/app/setup_feature.cpp"]
+entry = ["shell/src/shell/settings/settings_window_setup.cpp", "shell/src/shell/settings/settings_content_setup.cpp", "shell/src/shell/setup/setup_client.cpp", "shell/src/shell/setup/setup_import_model.cpp", "shell/src/shell/setup/setup_folder.cpp", "shell/src/app/features/setup.cpp"]
 test = "shell/tests/setup_import_model_test.cpp"
 build = "shell"
 
@@ -459,7 +459,7 @@ build = "shell"
 name = "stats (the computer's numbers in the bar)"
 keywords = ["stats", "cpu", "processor", "memory", "temperature", "gpu", "graphics", "network", "live pills", "center"]
 module = "shell"
-entry = ["shell/src/shell/bar/widgets/stats_widget.cpp", "shell/src/shell/live_activity/stats_pick.h", "shell/src/shell/stats/stats_panel.cpp", "shell/src/app/stats_feature.cpp","shell/src/system/system_monitor_service.cpp"]
+entry = ["shell/src/shell/bar/widgets/stats_widget.cpp", "shell/src/shell/live_activity/stats_pick.h", "shell/src/shell/stats/stats_panel.cpp", "shell/src/app/features/stats.cpp","shell/src/system/system_monitor_service.cpp"]
 test = "tests/e2e/stats_pill.sh"
 build = "shell"
 

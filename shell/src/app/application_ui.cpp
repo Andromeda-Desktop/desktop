@@ -18,7 +18,6 @@
 #include "app/safe_mode.h"
 #include "application.h"
 #include "dbus/andromeda/software_update_service.h"
-#include "app/launcher_feature.h"
 #include "app_catalog/app_identity.h"
 #include "app_catalog/desktop_entry.h"
 #include "application_internal.h"
@@ -34,7 +33,6 @@
 #include "config/config_types.h"
 #include "config/locale_settings.h"
 #include "config/look_settings.h"
-#include "launcher/launcher_settings.h"
 #include "shell/panel/panel_settings.h"
 #include "system/screen_time_settings.h"
 #include "ui/shadow_style.h"
@@ -83,7 +81,6 @@
 #include "i18n/i18n.h"
 #include "i18n/i18n_service.h"
 #include "ipc/ipc_arg_parse.h"
-#include "launcher/launcher_settings.h"
 #include "config/accessibility_settings.h"
 #include "config/theme_settings.h"
 #include "control_center/control_center_settings.h"
@@ -109,9 +106,7 @@
 #include "session/session_settings.h"
 #include "shell/auth/person_avatar.h"
 #include "shell/bar/widgets/tray_settings.h"
-#include "shell/clipboard/clipboard_paste.h"
 #include "shell/control_center/control_center_panel.h"
-#include "shell/launcher/launcher.h"
 #include "shell/live_activity/left_behind.h"
 #include "shell/lockscreen/lock_client.h"
 #include "shell/lockscreen/lock_recovery.h"
@@ -221,8 +216,7 @@ bool Application::routeKeyToFocusOwner(const KeyboardEvent& event) {
   };
   if (m_powerOverlay.ownsSurface(focus)) {
     (void)m_powerOverlay.onKeyboardEvent(event);
-  } else if (m_statsFeature.gameView().ownsSurface(focus)) {
-    (void)m_statsFeature.gameView().onKeyboardEvent(event);
+  } else if (std::ranges::any_of(m_features, [&](const auto& feature) { return feature->key(focus, event); })) {
   } else if (m_screenshotService.ownsSurface(focus)) {
     (void)m_screenshotService.onKeyboardEvent(event);
   } else if (dialogOwns(m_colorPickerDialogPopup)) {
@@ -264,7 +258,6 @@ void Application::initUi() {
   initPluginSurfaces();
   initShellFocus();
   initPanelCallbacks();
-  m_setupFeature.openOnFirstRun();
   initNotificationAndOsd();
   initBarDockAndLayout();
   initDockAndWidgetControllers();
@@ -384,7 +377,6 @@ void Application::initLockScreenAndSession() {
         syncAppIdleInhibit();
         m_panelManager.endClosingPanels();
         (void)m_onScreenKeyboard.setOpen(false);
-        m_statsFeature.gameView().hide();
         for (const auto& feature : m_features) {
           feature->setLocked(true);
         }
@@ -555,7 +547,7 @@ void Application::initInputDispatch() {
     if (m_screenshotService.onPointerEvent(event)) {
       return;
     }
-    if (m_powerOverlay.onPointerEvent(event) || m_statsFeature.gameView().onPointerEvent(event)) {
+    if (m_powerOverlay.onPointerEvent(event)) {
       return;
     }
     if (m_windowSwitcher.onPointerEvent(event)) {
@@ -860,33 +852,73 @@ void Application::initPanelManager() {
 
 void Application::offerShellServices() {
   m_shellServices.offer(m_accessibilityBus);
+  m_shellServices.offer(m_activityWindow);
   m_shellServices.offer(m_asyncTextureCache);
   m_shellServices.offer(m_bar);
+  m_shellServices.offer(m_calculator);
   m_shellServices.offer(m_compositorPlatform);
   m_shellServices.offer(m_configService);
+  m_shellServices.offer(m_dependencyService);
+  m_shellServices.offer(m_desktopIcons);
   m_shellServices.offer(m_dirWatcher);
   m_shellServices.offer(m_dock);
+  m_shellServices.offer(m_fileWatcher);
+  m_shellServices.offer(m_httpClient);
+  m_shellServices.offer(m_ipcService);
   m_shellServices.offer(m_liveActivities);
   m_shellServices.offer(m_liveActivity);
+  m_shellServices.offer(m_liveAppearance);
+  m_shellServices.offer(m_nightLightModule->service());
   m_shellServices.offer(m_notificationManager);
   m_shellServices.offer(m_osdOverlay);
   m_shellServices.offer(m_panelManager);
   m_shellServices.offer(m_renderContext);
+  m_shellServices.offer(m_rotationLock);
+  m_shellServices.offer(m_screenTimeModule->service());
   m_shellServices.offer(m_screenshotService);
+  m_shellServices.offer(m_scriptApi);
+  m_shellServices.offer(m_sessionActionRunner);
   m_shellServices.offer(m_settingsWindow);
+  m_shellServices.offer(m_themeService);
   m_shellServices.offer(m_thumbnailService);
   m_shellServices.offer(m_toastOverlay);
+  m_shellServices.offer(m_userSwitch);
   m_shellServices.offer(m_virtualKeyboardService);
+  m_shellServices.offer(m_wallpaper);
   m_shellServices.offer(m_wayland);
   m_shellServices.offer(calendarService());
   m_shellServices.offer(clipboardService());
   m_shellServices.offer(countdownService());
+  m_shellServices.offer(idleInhibitor());
   m_shellServices.offer(m_notesModule->service());
+  m_shellServices.offer(sessionGuard());
   m_shellServices.offer(weatherService());
+  // The activity monitor and the update client are made when they are first asked for.
+  m_shellServices.offer<ActivityMonitor>([this] { return ensureActivityMonitor(); });
+  m_shellServices.offer<AccountsService>([this] { return m_accountsService.get(); });
+  m_shellServices.offer<AppMenuRegistrar>([this] { return m_appMenuRegistrar.get(); });
+  m_shellServices.offer<BluetoothAgent>([this] { return bluetoothAgent(); });
+  m_shellServices.offer<BluetoothService>([this] { return bluetooth(); });
+  m_shellServices.offer<BrightnessService>([this] { return brightness(); });
+  m_shellServices.offer<EasyEffectsService>([this] { return m_easyEffectsService.get(); });
+  m_shellServices.offer<INetworkService>([this] { return network(); });
+  m_shellServices.offer<ModemManagerService>([this] { return m_modemManagerService.get(); });
+  m_shellServices.offer<NetworkSecretAgent>([this] { return networkSecretAgent(); });
+  m_shellServices.offer<NmHotspot>([this] { return m_hotspot.get(); });
+  m_shellServices.offer<PeopleService>([this] { return people(); });
+  m_shellServices.offer<PipeWireSpectrum>([this] { return m_pipewireSpectrum.get(); });
+  m_shellServices.offer<QuickShareService>([this] { return m_quickShareService.get(); });
   m_shellServices.offer<LinkService>([this] { return m_linkService.get(); });
+  m_shellServices.offer<LogindService>([this] { return logind(); });
   m_shellServices.offer<MprisService>([this] { return mpris(); });
   m_shellServices.offer<PipeWireService>([this] { return pipewire(); });
+  m_shellServices.offer<PowerProfilesService>([this] { return powerProfiles(); });
+  m_shellServices.offer<ScreenRecorder>([this] { return m_screenRecorder.get(); });
   m_shellServices.offer<SessionBus>([this] { return m_bus.get(); });
+  m_shellServices.offer<SoftwareUpdateService>([this] { return softwareUpdateService(); });
+  m_shellServices.offer<SystemBus>([this] { return m_systemBus.get(); });
+  m_shellServices.offer<SystemMonitorService>([this] { return m_systemMonitor.get(); });
+  m_shellServices.offer<UPowerService>([this] { return upower(); });
   m_shellServices.offer<TrayService>([this] { return m_trayService.get(); });
 }
 
@@ -898,125 +930,11 @@ void Application::registerPanels() {
     feature->registerPanels(m_panelManager);
   }
   startWaiting(*m_clipboardModule);
-  m_panelManager.setPanelAlias("session", "control-center", "session");
-  registerControlCenterAndLauncher();
-  m_statsFeature.start();
   registerPromptPanels();
-  m_setupFeature.registerPanels();
   initSafeMode();
 }
 
-void Application::registerControlCenterAndLauncher() {
-  const ControlCenterServices controlCenterServices{
-      .notifications = &m_notificationManager,
-      .audio = pipewire(),
-      .easyEffects = m_easyEffectsService.get(),
-      .mpris = mpris(),
-      .config = &m_configService,
-      .httpClient = &m_httpClient,
-      .weather = &weatherService(),
-      .spectrum = m_pipewireSpectrum.get(),
-      .upower = upower(),
-      .powerProfiles = powerProfiles(),
-      .network = network(),
-      .hotspot = m_hotspot.get(),
-      .link = m_linkService.get(),
-      .quickShare = m_quickShareService.get(),
-      .screenRecorder = m_screenRecorder.get(),
-      .modem = m_modemManagerService.get(),
-      .networkSecrets = networkSecretAgent(),
-      .bluetooth = bluetooth(),
-      .bluetoothAgent = bluetoothAgent(),
-      .brightness = brightness(),
-      .sysmon = m_systemMonitor.get(),
-      .screenTime = &m_screenTimeModule->service(),
-      .nightLight = &m_nightLightModule->service(),
-      .theme = &m_themeService,
-      .idleInhibitor = &idleInhibitor(),
-      .rotationLock = &m_rotationLock,
-      .dependencies = &m_dependencyService,
-      .platform = &m_compositorPlatform,
-      .ipc = &m_ipcService,
-      .wallpaper = &m_wallpaper,
-      .calendar = &calendarService(),
-      .scriptApi = &m_scriptApi,
-      .fileWatcher = &m_fileWatcher,
-      .clipboard = &clipboardService(),
-      .accounts = m_accountsService.get(),
-      .thumbnails = &m_thumbnailService,
-      .sessionGuard = &sessionGuard(),
-      .people = people(),
-      .switchUser = [this](const std::string& login, const std::string& name) { switchUser(login, name); },
-      .requestFirmwareReboot = [this] { m_sessionActionRunner.requestFirmwareReboot(true); },
-      .softwareUpdates = [this] { return softwareUpdateService(); },
-      .showToast = [this](std::string text) { m_toastOverlay.show(std::move(text)); },
-  };
-  m_desktopShortcuts = controlCenterServices.shortcutServices();
-  // A plugin's button refreshes only while its panel is open, and the desktop has none.
-  m_desktopShortcuts.scriptApi = nullptr;
-  m_panelManager.registerPanel("control-center", [services = controlCenterServices] {
-    return std::make_unique<ControlCenterPanel>(services);
-  });
-  {
-    LauncherFeature launcher = makeLauncher(
-        {
-            .config = m_configService,
-            .panels = m_panelManager,
-            .platform = m_compositorPlatform,
-            .wayland = m_wayland,
-            .theme = m_themeService,
-            .liveAppearance = m_liveAppearance,
-            .settingsWindow = m_settingsWindow,
-            .ipc = m_ipcService,
-            .session = m_sessionActionRunner,
-            .notifications = m_notificationManager,
-            .toast = m_toastOverlay,
-            .desktopIcons = m_desktopIcons,
-            .clipboard = clipboardService(),
-            .timers = countdownService(),
-            .calculator = m_calculator,
-            .http = m_httpClient,
-            .thumbnails = m_thumbnailService,
-            .textures = m_asyncTextureCache,
-            .accounts = m_accountsService.get(),
-            .bus = m_bus.get(),
-            .appMenus = [this] { return m_appMenuRegistrar.get(); },
-            .brightness = [this] { return brightness(); },
-            .pipewire = [this] { return pipewire(); },
-            .people = [this] { return people(); },
-            .link = [this] { return m_linkService.get(); },
-            .switchUser = [this](const std::string& login, const std::string& name) { switchUser(login, name); },
-            .installProgress = [this] { syncLiveActivity(); },
-            .pasteCopied =
-                [this](bool isImage) {
-                  constexpr ClipboardAutoPasteMode mode = ClipboardAutoPasteMode::Auto;
-                  m_launcherAutoPasteTimer.stop();
-                  m_launcherAutoPasteTimer.start(std::chrono::milliseconds(150), [this, isImage] {
-                    DeferredCall::callLaterIfAlive(m_alive, [this, isImage] {
-                      (void)clipboard_paste::pasteEntry(isImage, mode, m_virtualKeyboardService);
-                    });
-                  });
-                },
-        },
-        controlCenterServices.shortcutServices()
-    );
-    m_filesProvider = launcher.files;
-    m_clipboardProvider = launcher.clipboard;
-    m_settingsProvider = launcher.settings;
-    m_storeProvider = launcher.store;
-    m_launcherPanel = launcher.panel.get();
-    m_panelManager.registerPanel("launcher", std::move(launcher.panel));
-  }
-  m_configService.addReloadCallback(
-      // The launcher's providers answer the open query from any setting.
-      [this](const ConfigChangeSet&) { return m_launcherPanel != nullptr && m_panelManager.isOpenPanel("launcher"); },
-      [this] { m_launcherPanel->syncUsageOrderingState(); }, "launcher-usage"
-  );
-}
-
 void Application::initPluginSurfaces() {
-  reloadPluginLauncherProviders();
-  reloadDmenuProviders();
   reloadPluginPanels();
   reloadPluginLayers();
   m_configService.addReloadCallback(
@@ -1053,7 +971,6 @@ void Application::initPanelCallbacks() {
   m_panelManager.setPanelOpenedCallback([this] {
     syncLiveActivity(); // the card and the island take turns with a ringing call
     m_shellFocus->panelOpened();
-    m_launcherAutoPasteTimer.stop(); // the copied text was for the window, not for the field that opens over it
     if (m_panelManager.isAttachedOpen()) {
       m_bar.revealAutoHideForAttachedPanel(
           m_panelManager.attachedPanelOutput(), m_panelManager.attachedSourceBarName()
@@ -1081,7 +998,7 @@ void Application::initPanelCallbacks() {
     m_bar.refresh();
     m_shellFocus->panelClosed();
     // Deferred: the panel that took this one's place is open by then.
-    DeferredCall::callLaterIfAlive(m_alive, [this] { m_setupFeature.comeBack(); });
+    DeferredCall::callLaterIfAlive(m_alive, [this] { tellScreenFree(); });
   });
   m_panelManager.setWindowPanel("wallpaper", [this](bool toggle, wl_output* output, std::string token) {
     if (!toggle) {
@@ -1416,7 +1333,7 @@ void Application::initBarDockAndLayout() {
       .easyEffects = m_easyEffectsService.get(),
       .upower = upower(),
       .sysmon = m_systemMonitor.get(),
-      .games = m_statsFeature.games(),
+      .games = m_shellServices.find<compositors::andromeda::AndromedaGames>(),
       .powerProfiles = powerProfiles(),
       .network = network(),
       .modem = m_modemManagerService.get(),
@@ -1521,22 +1438,9 @@ void Application::initBarDockAndLayout() {
       },
       [this] { m_panelManager.onConfigReloaded(); }, "panels"
   );
-  m_setupFeature.start();
-  // The settings files changed, also when no value did: an override was written, or an import, undo or restore swapped
-  // the setup in use.
+  // It shows every setting.
   m_configService.addReloadCallback(
-      kEverySetting,
-      [this] {
-        m_settingsWindow.onConfigReloaded();
-        m_setupFeature.settingsChanged();
-      },
-      "settings-files"
-  );
-  m_configService.addReloadCallback(
-      [](const ConfigChangeSet& change) {
-        return change.changed([](const Config& config) { return std::tie(launcherSettings(config).dmenu); });
-      },
-      [this] { reloadDmenuProviders(); }, "dmenu-providers"
+      kEverySetting, [this] { m_settingsWindow.onConfigReloaded(); }, "settings-files"
   );
   m_configService.addReloadCallback(
       // The corners sit on the layer of the bar in that place.
@@ -1634,7 +1538,7 @@ void Application::initDockAndWidgetControllers() {
       .textureCache = &m_sharedTextureCache,
   };
   DesktopWidgetRuntimeServices desktopRuntime = desktopWidgetRuntime;
-  desktopRuntime.shortcuts = &m_desktopShortcuts;
+  desktopRuntime.shortcuts = m_shellServices.find<ShortcutServices>();
   desktopRuntime.dirWatcher = &m_dirWatcher;
   desktopRuntime.notes = &m_notesModule->service();
   const DesktopWidgetServices desktopWidgetServices{
@@ -1917,7 +1821,9 @@ SoftwareUpdateService* Application::softwareUpdateService() {
       m_softwareUpdateService->setChangeCallback([this] {
         m_settingsWindow.onSoftwareUpdateChanged();
         sessionGuard().onUpdateChanged();
-        m_setupFeature.updatesChanged();
+        for (const auto& feature : m_features) {
+          feature->softwareUpdatesChanged();
+        }
       });
     } catch (const std::exception& e) {
       kLog.warn("software update client disabled: {}", e.what());

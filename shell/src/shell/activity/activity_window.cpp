@@ -224,6 +224,7 @@ void ActivityWindow::open(const std::string& rowKey, const std::string& activati
   m_output = output;
 
   m_surface = std::make_unique<ToplevelSurface>(*m_wayland);
+  m_surface->setOwner();
   m_surface->setRenderContext(m_renderContext);
   m_surface->setAnimationManager(&m_animations);
   m_surface->setClosedCallback([this] { destroyWindow(); });

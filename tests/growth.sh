@@ -60,7 +60,10 @@ session_body() {
   result frames "$rest_frames"
   result built "$(jq '[.panelsBuilt | to_entries[] | select((.key | startswith("growth-")) and .value)] | length' "$OUT/status.json")"
   result timers "$rest_timers"
-  result ready_ms "$(sed -nE 's/.*first frame at ([0-9]+) ms after process start.*/\1/p' "$OUT/noctalia.log" | head -n 1)"
+  # The test panels' own row: closed panels have none, or one of zeros.
+  msg debug-owners > "$OUT/owners.tsv"
+  result own_use "$(awk -F'\t' '$1 == "app/features/growth" {s = $2 + $3 + $4 + $5 + $6 + $7} END {printf "%.0f", s}' "$OUT/owners.tsv")"
+  result ready_ms"$(sed -nE 's/.*first frame at ([0-9]+) ms after process start.*/\1/p' "$OUT/noctalia.log" | head -n 1)"
 
   ((COUNT > 0)) || return 0
   drawn() { (($(grep -c 'panel "growth-0" open to first frame' "$OUT/noctalia.log" || true) > $1)); }
@@ -187,10 +190,11 @@ for session in "${sessions[@]}"; do
 done
 
 for kind in empty full; do
-  for metric in timers frames; do
-    zero "$metric"
-    check 50 "$kind" "$metric in ${WINDOW_S} s" "$(value "$kind-50" "$metric")" $((median + spread))
-  done
+  check 50 "$kind" "wake-ups, timers, frames and bytes of the panels themselves" "$(value "$kind-50" own_use)" 0
+  zero frames
+  check 50 "$kind" "frames in ${WINDOW_S} s" "$(value "$kind-50" frames)" $((median + spread))
+  # Not judged: 15 to 23 with any count, by how the shell's own timers fall together.
+  echo "info count 50 $kind: timers in ${WINDOW_S} s $(value "$kind-50" timers)"
   zero threads
   check 50 "$kind" "threads at rest" "$(value "$kind-50" threads)" $((median + spread))
   # Not judged: one read of the temperature sensor counts as 1 or 17, by the core it runs on.

@@ -208,6 +208,7 @@ void TaskbarPreview::open(Request request) {
     m_scale = 0.92F;
     m_opacity = 0.0F;
     m_surface = std::make_unique<PopupSurface>(m_platform.wayland());
+    m_surface->setOwner();
     m_surface->setRenderContext(&m_renderContext);
     m_surface->setAnimationManager(&m_animations);
     m_surface->setConfigureCallback([this](std::uint32_t, std::uint32_t) { m_surface->requestLayout(); });

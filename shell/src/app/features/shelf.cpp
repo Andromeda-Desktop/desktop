@@ -54,6 +54,7 @@ namespace {
 
     bool pointer(const PointerEvent& event) override { return m_shelf.pointer(event); }
     void setLocked(bool locked) override { m_shelf.lock(locked); }
+    void stop() override { m_shelf.stop(); }
 
     void addPollSources(std::vector<PollSource*>& sources) override {
       if (m_panel != nullptr) {

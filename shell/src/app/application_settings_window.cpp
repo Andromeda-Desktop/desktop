@@ -18,7 +18,6 @@
 #include "pipewire/sound_player.h"
 #include "shell/greeter/greeter_appearance_sync.h"
 #include "shell/greeter/greeter_sync_settings.h"
-#include "shell/launcher/launcher.h"
 #include "system/easyeffects_service.h"
 #include "ui/palette.h"
 #include "util/string_utils.h"
@@ -190,15 +189,6 @@ void Application::giveSettingsWindowResets() {
         });
       });
     });
-  });
-  m_settingsWindow.setResetLauncherUsage([this] {
-    if (m_launcherPanel != nullptr) {
-      m_launcherPanel->clearUsage();
-    }
-    notify::info(
-        kShellNotificationAppName, i18n::tr("notifications.internal.launcher-usage-reset"),
-        i18n::tr("notifications.internal.launcher-usage-reset-success"), NoticeTarget::Nothing{}
-    );
   });
   m_settingsWindow.setResetScreenTime([this] {
     m_screenTimeModule->service().clearAll();

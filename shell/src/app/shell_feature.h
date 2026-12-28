@@ -8,7 +8,9 @@ class PanelManager;
 class PollSource;
 class SettingsControl;
 class ShellServices;
+struct KeyboardEvent;
 struct PointerEvent;
+struct wl_surface;
 
 namespace shell_features {
 
@@ -29,9 +31,21 @@ namespace shell_features {
     virtual void registerIpc(IpcService& /*ipc*/) {}
     // Whether it took the event. Never called while the screen is locked.
     virtual bool pointer(const PointerEvent& /*event*/) { return false; }
+    // Whether `focus`, the surface with the keyboard, is its own; it has handled the key then.
+    virtual bool key(wl_surface* /*focus*/, const KeyboardEvent& /*event*/) { return false; }
     virtual void setLocked(bool /*locked*/) {}
+    // Its panel opens by itself when the shell starts, so no other panel does.
+    [[nodiscard]] virtual bool opensAtStart() const { return false; }
+    // A password prompt opens in the place of the open panel.
+    virtual void promptOpens() {}
+    // A panel or a password prompt went, and no other is open.
+    virtual void screenFree() {}
     virtual void outputsChanged() {}
     virtual void mediaChanged() {}
+    virtual void softwareUpdatesChanged() {}
+    virtual void clipboardChanged() {}
+    // A plugin was turned on or off, or its settings or files changed.
+    virtual void pluginsChanged() {}
     virtual void compositorSettings(const SettingsControl& /*settings*/) {}
     virtual void addPollSources(std::vector<PollSource*>& /*sources*/) {}
     // The shell ends; the services still run.

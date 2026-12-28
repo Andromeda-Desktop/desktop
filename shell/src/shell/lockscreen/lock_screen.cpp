@@ -1925,6 +1925,7 @@ void LockScreen::createInstance(const WaylandOutput& output) {
     return;
   }
   auto surface = std::make_unique<LockSurface>(*m_wayland, m_configService);
+  surface->setOwner();
   surface->setRenderContext(m_renderContext);
   surface->setTextureCache(m_textureCache);
   surface->setPlain(m_plain);

@@ -95,7 +95,6 @@
 #include "i18n/i18n_service.h"
 #include "ipc/ipc_arg_parse.h"
 #include "ipc/ipc_events.h"
-#include "launcher/clipboard_provider.h"
 #include "launcher/web_search_provider.h"
 #include "config/accessibility_settings.h"
 #include "config/theme_settings.h"
@@ -124,7 +123,6 @@
 #include "shell/announcer.h"
 #include "shell/control_center/control_center_panel.h"
 #include "shell/greeter/greeter_appearance_sync.h"
-#include "shell/launcher/launcher.h"
 #include "shell/lockscreen/lock_client.h"
 #include "shell/network/vpn_prompt_panel.h"
 #include "shell/osd/accessibility_osd.h"
@@ -317,7 +315,6 @@ void Application::addLiveSources() {
       m_liveActivities, sessionGuard(), [this] { return m_softwareUpdateService.get(); }, m_panelManager
   );
   live_sources::addFileJobs(m_liveActivities, m_desktopIcons, m_compositorPlatform);
-  live_sources::addStoreInstalls(m_liveActivities, [this] { return m_storeProvider; });
   m_liveActivities.add(LiveRank::CameBack, [this](std::vector<LiveActivity>& items, bool watched) {
     if (const auto& back = m_awayModule->cameBackCard(); back.has_value()) {
       items.push_back(*back);
@@ -398,7 +395,7 @@ void Application::syncAuthPanel() {
       m_panelManager.close();
     }
     syncVpnPrompt();
-    m_setupFeature.comeBack();
+    tellScreenFree();
   } else if (!open) {
     openPromptPanel("polkit");
   } else {
@@ -406,10 +403,19 @@ void Application::syncAuthPanel() {
   }
 }
 
-bool Application::passwordAsked() const { return m_polkitModule->mode() != AuthDialogMode::Closed; }
+void Application::tellScreenFree() {
+  if (m_polkitModule->mode() != AuthDialogMode::Closed || m_panelManager.isOpen()) {
+    return;
+  }
+  for (const auto& feature : m_features) {
+    feature->screenFree();
+  }
+}
 
 void Application::openPromptPanel(const char* panelId) {
-  m_setupFeature.promptOpens();
+  for (const auto& feature : m_features) {
+    feature->promptOpens();
+  }
   wl_output* output = m_compositorPlatform.preferredInteractiveOutput(std::chrono::milliseconds(1200));
   m_panelManager.openPanel(panelId, PanelOpenRequest{.output = output});
 }
@@ -879,7 +885,6 @@ void Application::reconcileOutputSurfaces() {
   m_liveActivity.onOutputChange();
   m_windowSwitcher.onOutputChange();
   m_powerOverlay.onOutputChange();
-  m_statsFeature.gameView().onOutputChange();
   m_pluginLayerHost.onOutputChange();
   for (const auto& feature : m_features) {
     feature->outputsChanged();
@@ -903,11 +908,8 @@ void Application::initWaylandCallbacks() {
   clipboardService().setChangeCallback([this] {
     m_scriptApi.setClipboardText(clipboardService().clipboardText());
     m_bar.refresh();
-    if (m_clipboardProvider != nullptr) {
-      m_clipboardProvider->warmThumbnails();
-    }
-    if (m_panelManager.isOpenPanel("clipboard")) {
-      m_panelManager.refresh();
+    for (const auto& feature : m_features) {
+      feature->clipboardChanged();
     }
   });
   m_scriptApi.setClipboardText(clipboardService().clipboardText());

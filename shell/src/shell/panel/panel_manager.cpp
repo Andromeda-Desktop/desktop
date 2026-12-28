@@ -1296,6 +1296,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
       .defaultHeight = fallbackSurfaceHeight,
       .prewarmBlur = true,
       .opening = OpeningGlass{.role = sheetRole(), .rect = openingRect},
+      .owner = m_activePanel->owner(),
   };
 
   const auto configureSurfaceCallbacks = [this](Surface& surface) {

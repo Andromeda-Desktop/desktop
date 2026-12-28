@@ -8,7 +8,6 @@
 #include "core/log.h"
 #include "dbus/session_bus.h"
 #include "i18n/i18n_service.h"
-#include "shell/settings/settings_provider.h"
 #include "system/system_font.h"
 #include "ui/controls/context_menu_popup.h"
 #include "ui/palette.h"
@@ -132,9 +131,6 @@ void Application::onCompositorSettings(const SettingsControl& compositor) {
       [this](const std::string& key, const std::string& value) { m_liveAppearance.set(key, value); },
       m_liveAppearance.paletteAccent()
   );
-  if (m_settingsProvider != nullptr) {
-    m_settingsProvider->onCompositorSettings(compositor.lastFailure());
-  }
 }
 
 void Application::applyAppearance(const LiveAppearance& appearance) {

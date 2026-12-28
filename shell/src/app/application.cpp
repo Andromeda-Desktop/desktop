@@ -108,7 +108,6 @@
 #include "shell/greeter/greeter_appearance_sync.h"
 #include "shell/hover_click/hover_click_panel.h"
 #include "shell/large_text/large_text.h"
-#include "shell/launcher/launcher.h"
 #include "shell/panel/plugin_panel.h"
 #include "shell/polkit/polkit_panel.h"
 #include "shell/safe_mode/safe_mode_panel.h"
@@ -227,8 +226,7 @@ void Application::restoreShellHandoff() {
   if (std::filesystem::exists(runtimePath("andromeda/locked"), ec)) {
     return;
   }
-  // An unfinished first start opens on its own; another panel would take its place.
-  if (m_setupFeature.isFirstRun()) {
+  if (std::ranges::any_of(m_features, [](const auto& feature) { return feature->opensAtStart(); })) {
     return;
   }
   const std::string panel = handoff.value("panel", "");
@@ -663,7 +661,7 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
         },
         [this] {
           m_pluginServiceHost.refresh(m_configService.config().features.get<settings::PluginSettings>().byPlugin);
-          reloadPluginLauncherProviders();
+          tellPluginsChanged();
           reloadPluginPanels();
           reloadPluginLayers();
           m_settingsWindow.onPluginsChanged();
@@ -677,7 +675,7 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
     m_pluginManager.setOnChanged([this] {
       m_pluginServiceHost.refresh(m_configService.config().features.get<settings::PluginSettings>().byPlugin);
       m_bar.reload();
-      reloadPluginLauncherProviders();
+      tellPluginsChanged();
       reloadPluginPanels();
       reloadPluginLayers();
       m_settingsWindow.onPluginsChanged();

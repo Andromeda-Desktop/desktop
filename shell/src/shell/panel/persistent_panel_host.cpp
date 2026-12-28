@@ -251,6 +251,7 @@ void PersistentPanelHost::open(const std::string& id, wl_output* output, std::st
       .defaultWidth = fallbackWidth,
       .defaultHeight = fallbackHeight,
       .prewarmBlur = true,
+      .owner = panel->owner(),
   };
 
   instance->surface = std::make_unique<LayerSurface>(m_platform->wayland(), std::move(surfaceConfig));

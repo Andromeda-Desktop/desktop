@@ -6,6 +6,11 @@
 #include <unordered_map>
 #include <utility>
 
+// Hands the screen to another person of this computer; asks first during a call.
+struct UserSwitch {
+  std::function<void(const std::string& login, const std::string& name)> to;
+};
+
 // What the shell's features share, found by type. The key needs no complete type, so a feature includes only the
 // services it uses, and a new service rebuilds none of the others.
 class ShellServices {

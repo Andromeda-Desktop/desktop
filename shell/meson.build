@@ -414,8 +414,6 @@ _noctalia_source_paths = [
   'src/app/panel_feature.cpp',
   'src/app/application_ui.cpp',
   'src/app/launcher_feature.cpp',
-  'src/app/setup_feature.cpp',
-  'src/app/stats_feature.cpp',
   'src/app/greeter_sync.cpp',
   'src/app/application_looks.cpp',
   'src/app/application_safe_mode.cpp',
@@ -423,6 +421,7 @@ _noctalia_source_paths = [
   'src/app/lock_app.cpp',
   'src/app/frozen_end.cpp',
   'src/app/main_loop.cpp',
+  'src/app/owner_report.cpp',
   'src/app/single_instance_lock.cpp',
   'src/auth/biometric_enrollment.cpp',
   'src/auth/password_changer.cpp',
@@ -1092,6 +1091,10 @@ _noctalia_cold_dirs = ['src/shell/settings/', 'src/calendar/', 'src/compositors/
 # The shell's features, each one file in src/app/features (src/app/shell_feature.h). A pointer event goes to the first
 # that takes it.
 _shell_features = [
+  'stats', # the view around a game takes every press while it shows
+  'setup',
+  'control_center',
+  'launcher', # its switches are the control center's
   'shelf',
   'hover_click',
   'speech',
