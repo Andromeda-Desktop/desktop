@@ -190,7 +190,7 @@ void ScrollView::dragSelect(DragHover& token, float sceneX, float sceneY, float 
   const float far = sceneY > pressY + kSlop ? std::max(0.0F, y - (end - band)) : 0.0F;
   // Slow enough at the edge to stop at a line; a screen's edge may leave no room to go past it.
   constexpr float kEdgeSpeed = 300.0F;
-  constexpr float kMostBands = 4.0F;
+  constexpr float kMostBands = 3.0F;
   edgeScroll(token, band > 0.0F ? kEdgeSpeed * m_contentScale * std::clamp((far - near) / band, -kMostBands, kMostBands) : 0.0F);
 }
 

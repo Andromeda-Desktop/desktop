@@ -91,6 +91,7 @@ namespace viewer {
     [[nodiscard]] std::string selected() const;
     void selectPage(); // the words of the page the view is on
     bool clearSelection();
+    [[nodiscard]] bool selecting() const { return m_selecting; }
     // Where the chosen words stand, page by page, in points of the page as it shows.
     [[nodiscard]] std::map<std::size_t, std::vector<RectF>> selectedAreas() const;
 

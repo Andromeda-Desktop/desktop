@@ -4,6 +4,7 @@
 # Fails when:
 #   - scrolling with the button held leaves the selection where it was, or ends it with its page,
 #   - a drag held still at the lower or upper edge scrolls nothing,
+#   - a drag down and to the left takes more than the words from its start to its end,
 #   - words chosen over the end of a page are not marked on both pages,
 #   - the same drags fail in the text that fits the window.
 # Writes viewer.log, what each drag copied (*.txt) and a picture after each (*.png) to $OUT (default
@@ -45,6 +46,11 @@ action() {
 }
 pointer() { run "$ROOT/compositor/build-debug/tests/pointer-client" 1280 720 "$@" > /dev/null; }
 
+home() { run wtype -s 300 -k Home -s 300; sleep 1; }
+# drag COMMAND...: presses on the text, does the rest (X: straight up or down) and lets go. Each at a place of its own:
+# the clock of the pointer begins anew, and two presses at one place would count as a double click.
+drag() { X=$((X + 12)); pointer move "$X" "$Y" pause 200 press 272 pause 60 "${@/#%X/$X}" release 272; }
+
 failed=0
 # copied NAME FROM TO: the drag before took whole lines one after the other, from line FROM or before to TO or after.
 copied() {
@@ -78,36 +84,47 @@ END=$(jq '.y + .h - 3' <<< "$W")
 scroll() { local i; for ((i = 0; i < $1; ++i)); do echo axis vertical "$2" pause 30; done; }
 
 # The pointer rests while two fingers scroll, past the end of page 1.
-pointer move "$X" "$Y" pause 200 press 272 pause 60 move "$X" $((Y + 20)) pause 60 $(scroll 40 40) axis-stop vertical pause 400 release 272
+drag move X $((Y + 20)) pause 60 $(scroll 40 40) axis-stop vertical pause 400
 copied 1-scroll 39 42
 # The same with a wheel, back up. The notches come at a hand's pace.
-pointer move "$X" "$Y" pause 200 press 272 pause 60 move "$X" $((Y - 20)) pause 60 \
-  $(for i in {1..40}; do echo notch -1 pause 40; done) pause 600 release 272
+drag move X $((Y - 20)) pause 60 \
+  $(for i in {1..40}; do echo notch -1 pause 40; done) pause 600
 copied 2-wheel 38 41
-run wtype -k Home
-sleep 1
+home
 # Held still at the lower edge of the window.
-pointer move "$X" "$Y" pause 200 press 272 pause 60 move "$X" $((Y + 40)) pause 60 move "$X" "$END" pause 4000 release 272
+drag move X $((Y + 40)) pause 60 move X "$END" pause 4000
 copied 3-lower-edge 39 42
 # Up from there, held at the upper edge.
-pointer move "$X" "$Y" pause 200 press 272 pause 60 move "$X" $((Y - 40)) pause 60 move "$X" "$TOP" pause 5000 release 272
+drag move X $((Y - 40)) pause 60 move X "$TOP" pause 5000
 copied 4-upper-edge 38 41
 
-pointer move "$X" "$Y" pause 200 press 273 pause 60 release 273; sleep 0.6
-run wtype -k Down -k Down -k Return # Copy, Highlight
-poll_for 5 logged "annotated page 1 kind 1" && poll_for 5 logged "annotated page 2 kind 1" && echo "ok 5-mark" ||
-  { echo "FAIL: the words of two pages were not marked on both"; failed=1; }
-run grim "$OUT/5-mark.png"
+# Down and to the left on one page: from the press to the pointer, not from the left corner of the box around both.
+home
+drag move X $((Y + 40)) pause 60 move $((X - 188)) $((Y + 90)) pause 200
+sleep 0.5
+action edit.copy
+sleep 0.5
+run timeout 5 wl-paste -n > "$OUT/5-down-left.txt" 2> /dev/null || true
+if awk 'NR == 1 { first = length($0) } { last = length($0) } END { exit !(NR >= 3 && first > 0 && first < 40 && last < 40) }' "$OUT/5-down-left.txt"
+then echo "ok 5-down-left"; else echo "FAIL: 5-down-left"; failed=1; fi
+
+action tool.mark
+sleep 1
+drag move X $((Y + 40)) pause 60 move X "$END" pause 3000
+if poll_for 5 logged "annotated page 1 kind 1" && poll_for 5 logged "annotated page 2 kind 1"; then echo "ok 6-mark"
+else echo "FAIL: the words of two pages were not marked on both"; failed=1; fi
+sleep 0.5
+run grim "$OUT/6-mark.png"
+action tool.read
+sleep 0.5
 
 action view.text
 wait_for "the text did not show" logged "the text fits the window"
-run wtype -k Home
-sleep 1
-pointer move "$X" "$Y" pause 200 press 272 pause 60 move "$X" $((Y + 20)) pause 60 $(scroll 40 40) axis-stop vertical pause 400 release 272
-copied 6-text-scroll 39 42
-run wtype -k Home
-sleep 1
-pointer move "$X" "$Y" pause 200 press 272 pause 60 move "$X" $((Y + 40)) pause 60 move "$X" "$END" pause 4000 release 272
-copied 7-text-lower-edge 30 42
+home
+drag move X $((Y + 20)) pause 60 $(scroll 40 40) axis-stop vertical pause 400
+copied 7-text-scroll 39 42
+home
+drag move X $((Y + 40)) pause 60 move X "$END" pause 4000
+copied 8-text-lower-edge 30 42
 ((failed == 0)) || exit 1
 echo "PASS a selection goes on while the document scrolls, over the pages and in the text that fits the window"

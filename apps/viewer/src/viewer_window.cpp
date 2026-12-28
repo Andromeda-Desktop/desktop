@@ -1796,7 +1796,7 @@ namespace viewer {
 
   void ViewerWindow::fillMarks(std::size_t i) {
     if (flows()) {
-      if (!m_selection) {
+      if (!m_selection && !m_flow->selecting()) { // a drag hands its words over at its end
         m_flow->clearSelection();
       }
       m_flow->repaint();
