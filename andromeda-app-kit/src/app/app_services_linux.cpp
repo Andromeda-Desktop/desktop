@@ -60,6 +60,7 @@ namespace {
       // A new icon theme rebuilds the windows, as a new appearance does.
       m_iconTheme = std::make_unique<IconThemePollSource>(m_dirs, IconThemePollSource::Scope::Choice);
       m_iconTheme->setChangeCallback(m_callbacks.appearanceChanged);
+      m_iconTheme->start();
       loop.addSource(&m_dirs);
       loop.addSource(m_iconTheme.get());
       if (m_bus == nullptr) {

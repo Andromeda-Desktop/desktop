@@ -562,13 +562,26 @@ void Application::refreshWallpaperAccent(bool forSettingsRow) {
 void Application::initStyleThemeAndWayland() {
   std::signal(SIGTERM, signal_handler);
   std::signal(SIGINT, signal_handler);
-  initStyle();
-  m_pluginApi.start();
-  // Before any UI construction reads a translated string.
-  initLanguage();
-  // Before any UI constructs palette-dependent scene nodes.
-  initTheme();
-  startAudioServices();
+  openDisplay();
+  try {
+    m_poll.iconTheme.start();
+    initStyle();
+    m_pluginApi.start();
+    // Before any UI construction reads a translated string.
+    initLanguage();
+    // Before any UI constructs palette-dependent scene nodes.
+    initTheme();
+    startAudioServices();
+    if (!m_wayland.connect()) {
+      throw std::runtime_error("failed to connect to Wayland display");
+    }
+  } catch (...) {
+    m_wayland.disconnect();
+    m_wayland.setDisplayHooks({});
+    throw;
+  }
+  // The hooks capture members that are destroyed before m_wayland.
+  m_wayland.setDisplayHooks({});
   connectWayland();
   initTextureCaches();
   initKeybindMatchers();
@@ -760,10 +773,10 @@ void Application::initTheme() {
   );
 }
 
-void Application::connectWayland() {
-  // EGL init loads Mesa (30 ms idle, 110 ms at login); it starts before the first round trip, which waits until the
-  // compositor's loop runs, and joins in initUi. Mesa uses its own Wayland event queue, and no context is made current
-  // on the worker.
+void Application::openDisplay() {
+  // EGL init loads Mesa (30 ms idle, 110 ms at login); it starts before the other services and before the first round
+  // trip, which waits until the compositor's loop runs, and joins in initUi. Until Mesa is loaded, the start of any
+  // other thread waits for it. Mesa uses its own Wayland event queue, and no context is made current on the worker.
   m_wayland.setDisplayHooks({
       .opened =
           [this, sharedGlContext = m_configService.config().shell.sharedGlContext](wl_display* display) {
@@ -778,11 +791,10 @@ void Application::connectWayland() {
             }
           },
   });
-  if (!m_wayland.connect()) {
-    throw std::runtime_error("failed to connect to Wayland display");
-  }
-  // The hooks capture members that are destroyed before m_wayland.
-  m_wayland.setDisplayHooks({});
+  m_wayland.openDisplay();
+}
+
+void Application::connectWayland() {
   m_compositorPlatform.initialize();
   m_screenTimeModule = m_services.add<ScreenTimeModule>(m_compositorPlatform, [this] {
     if (m_panelManager.isOpenPanel("control-center") && m_panelManager.isActivePanelContext("detail-screen-time")) {

@@ -23,6 +23,8 @@ public:
   IconThemePollSource(const IconThemePollSource&) = delete;
   IconThemePollSource& operator=(const IconThemePollSource&) = delete;
 
+  // Reads the theme and watches its folders, over a thousand with Scope::Content. Before the first icon lookup.
+  void start();
   void setChangeCallback(std::function<void()> callback);
   [[nodiscard]] int pollTimeoutMs() const override;
   void dispatch(const std::vector<pollfd>& fds, std::size_t startIdx) override;

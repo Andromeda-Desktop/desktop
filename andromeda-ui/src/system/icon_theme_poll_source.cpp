@@ -64,7 +64,7 @@ struct IconThemePollSource::Impl {
   // The 60 s re-check stats every icon dir; it runs only when inotify could not watch them all.
   bool watchesComplete = false;
 
-  Impl(DirectoryWatcher& watcher, Scope watchScope) : dirs(watcher), scope(watchScope) { resetWatches(); }
+  Impl(DirectoryWatcher& watcher, Scope watchScope) : dirs(watcher), scope(watchScope) {}
   ~Impl() { clearWatches(); }
 
   Impl(const Impl&) = delete;
@@ -213,6 +213,8 @@ IconThemePollSource::IconThemePollSource(DirectoryWatcher& dirs, Scope scope)
     : m_impl(std::make_unique<Impl>(dirs, scope)) {}
 
 IconThemePollSource::~IconThemePollSource() = default;
+
+void IconThemePollSource::start() { m_impl->resetWatches(); }
 
 void IconThemePollSource::setChangeCallback(std::function<void()> callback) {
   m_impl->changeCallback = std::move(callback);

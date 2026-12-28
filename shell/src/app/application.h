@@ -266,6 +266,7 @@ private:
   void syncFullscreenOutputs();
   // Sub-phases of initServices(), called in order.
   void initStyleThemeAndWayland();
+  void openDisplay();
   void initStyle();
   void initLanguage();
   void initTheme();
