@@ -1,9 +1,9 @@
 #include "workspace/scratchpad.h"
 
 #include "core/animation_loop.h"
-#include "input/cursor.h"
 #include "input/seat.h"
 #include "model/overview_port.h"
+#include "model/pointer_port.h"
 #include "output/output.h"
 #include "scene/animation_settings.h"
 #include "scene/effect_registry.h"
@@ -634,7 +634,7 @@ namespace andromeda {
 
     bool geometryChanged = false;
     bool movedEntry = false;
-    Cursor* cursor = m_server->cursor();
+    const PointerPort& pointer = m_server->pointerPort();
     for (auto& [name, scratchpad] : m_scratchpads) {
       if (scratchpad.output != output) {
         continue;
@@ -651,9 +651,7 @@ namespace andromeda {
       geometryChanged = true;
 
       for (Entry& entry : m_entries) {
-        if (entry.scratchpad != name
-            || entry.view == nullptr
-            || (cursor != nullptr && cursor->isDraggingView(entry.view))) {
+        if (entry.scratchpad != name || entry.view == nullptr || pointer.isDraggingView(entry.view)) {
           continue;
         }
         View* view = entry.view;
@@ -1071,7 +1069,7 @@ namespace andromeda {
     if (view == nullptr || entry == nullptr || !view->mapped()) {
       return;
     }
-    if (Cursor* cursor = m_server->cursor(); cursor != nullptr && cursor->isDraggingView(view)) {
+    if (m_server->pointerPort().isDraggingView(view)) {
       return;
     }
     if (view->scheduledFullscreen()) {
@@ -1433,12 +1431,9 @@ namespace andromeda {
           views.push_back(entry.view);
         }
       }
-      if (Cursor* cursor = m_server->cursor(); cursor != nullptr) {
-        const bool removesGrabbedView =
-            std::ranges::any_of(views, [&](const View* view) { return cursor->isDraggingView(view); });
-        if (removesGrabbedView) {
-          cursor->resetMode();
-        }
+      PointerPort& pointer = m_server->pointerPort();
+      if (std::ranges::any_of(views, [&](const View* view) { return pointer.isDraggingView(view); })) {
+        pointer.resetMode();
       }
       for (View* view : views) {
         refocusNeeded = restoreView(view, fallback, false) || refocusNeeded;

@@ -1,10 +1,10 @@
 #include "core/log.h"
-#include "input/cursor.h"
 #include "input/input_settings.h"
 #include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
 #include "model/overview_port.h"
+#include "model/pointer_port.h"
 #include "output/output.h"
 #include "scene/effect_registry.h"
 #include "scene/surface_blur.h"
@@ -100,26 +100,25 @@ namespace andromeda {
       return;
     }
     if (m_toplevel == nullptr) {
-      m_server->cursor()->beginClientMove(this, nullptr, 0);
+      m_server->pointerPort().beginClientMove(this, nullptr, 0);
       return;
     }
     auto* event = static_cast<wlr_xdg_toplevel_move_event*>(data);
-    m_server->cursor()->beginClientMove(this, event->seat, event->serial);
+    m_server->pointerPort().beginClientMove(this, event->seat, event->serial);
   }
 
   void View::handleRequestResize(void* data) {
     if (m_toplevel == nullptr) {
-      m_server->cursor()->beginClientResize(this, nullptr, 0, static_cast<wlr_xwayland_resize_event*>(data)->edges);
+      m_server->pointerPort().beginClientResize(this, nullptr, 0, static_cast<wlr_xwayland_resize_event*>(data)->edges);
       return;
     }
     auto* event = static_cast<wlr_xdg_toplevel_resize_event*>(data);
-    m_server->cursor()->beginClientResize(this, event->seat, event->serial, event->edges);
+    m_server->pointerPort().beginClientResize(this, event->seat, event->serial, event->edges);
   }
 
   void View::leaveGrab() {
-    if (Cursor* cursor = m_server->cursor();
-        cursor != nullptr && (cursor->isDraggingView(this) || cursor->isResizingView(this))) {
-      cursor->resetMode();
+    if (PointerPort& pointer = m_server->pointerPort(); pointer.isDraggingView(this) || pointer.isResizingView(this)) {
+      pointer.resetMode();
     }
   }
 
@@ -231,7 +230,7 @@ namespace andromeda {
     if (tiled() || !mapped() || !floatingMaximized() || m_workspace == nullptr || scheduledFullscreen()) {
       return;
     }
-    if (m_server->cursor()->isDraggingView(this)) {
+    if (m_server->pointerPort().isDraggingView(this)) {
       return;
     }
     const wlr_box box = floatingMaximizedBox(maximizedUsableArea());
@@ -338,8 +337,8 @@ namespace andromeda {
     if (!minimizable()
         || scheduledFullscreen()
         || currentFullscreen()
-        || m_server->cursor()->isDraggingView(this)
-        || m_server->cursor()->isResizingView(this)) {
+        || m_server->pointerPort().isDraggingView(this)
+        || m_server->pointerPort().isResizingView(this)) {
       return false;
     }
     setMinimized(true);
@@ -381,7 +380,7 @@ namespace andromeda {
     }
     m_server->overviewPort().onViewPresentationChanged(this);
     m_server->scheduleIpcWindowsEvent();
-    m_server->cursor()->invalidateHoverFocus();
+    m_server->pointerPort().invalidateHoverFocus();
     if (!minimized || m_workspace == nullptr) {
       return;
     }
@@ -411,7 +410,7 @@ namespace andromeda {
         m_server->refocus(workspace->group() != nullptr ? workspace->group()->output() : nullptr);
       }
     }
-    m_server->cursor()->refocusAfterSceneChange();
+    m_server->pointerPort().refocusAfterSceneChange();
   }
 
   void View::syncMinimizeEligibility() {
@@ -911,7 +910,7 @@ namespace andromeda {
     if (!floating && m_minimized) {
       setMinimized(false);
     }
-    if (const Cursor* cursor = m_server->cursor(); cursor != nullptr && cursor->isResizingView(this)) {
+    if (m_server->pointerPort().isResizingView(this)) {
       leaveGrab();
     }
     if (!floating) {
@@ -1276,8 +1275,8 @@ namespace andromeda {
       // A client-side fullscreen exit, such as leaving a browser video, bypasses the compositor action that normally
       // invalidates hover focus. The restored scene may put another tile beneath a stationary pointer, so its next
       // eligible motion must re-run focus selection even without crossing a border.
-      m_server->cursor()->invalidateHoverFocus();
-      m_server->cursor()->refocusAfterSceneChange();
+      m_server->pointerPort().invalidateHoverFocus();
+      m_server->pointerPort().refocusAfterSceneChange();
     }
     refreshStateRuleEffects();
   }

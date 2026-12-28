@@ -3,11 +3,11 @@
 #include "core/animation_loop.h"
 #include "core/log.h"
 #include "design_tokens.h"
-#include "input/cursor.h"
 #include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
 #include "model/overview_port.h"
+#include "model/pointer_port.h"
 #include "output/output.h"
 #include "scene/animation_settings.h"
 #include "scene/appearance_settings.h"
@@ -483,8 +483,8 @@ namespace andromeda {
   void View::applyPresentedSize() {
     // A dragged window is out of the layout's hands, so it derives its own
     // presentation instead of going through the workspace below.
-    if (Cursor* cursor = m_server->cursor(); cursor != nullptr && cursor->isDraggingView(this)) {
-      cursor->followGrabbedSize();
+    if (PointerPort& pointer = m_server->pointerPort(); pointer.isDraggingView(this)) {
+      pointer.followGrabbedSize();
       return;
     }
     // Buffer scale + crop is derived in applyPresentation (applyPresentedCrop) via syncViewPresentation below, so the
@@ -500,7 +500,7 @@ namespace andromeda {
   }
 
   void View::syncOwnedPresentation() {
-    if (const Cursor* cursor = m_server->cursor(); cursor != nullptr && cursor->isDraggingView(this)) {
+    if (m_server->pointerPort().isDraggingView(this)) {
       applyDragPresentation();
       return;
     }
@@ -562,18 +562,12 @@ namespace andromeda {
   }
 
   bool View::sizeGrabActive() const {
-    const Cursor* cursor = m_server->cursor();
-    if (cursor == nullptr) {
-      return false;
-    }
-    return cursor->isDraggingView(this) || sizeGrabTracksPointer();
+    return m_server->pointerPort().isDraggingView(this) || sizeGrabTracksPointer();
   }
 
   bool View::sizeGrabTracksPointer() const {
-    const Cursor* cursor = m_server->cursor();
-    return cursor != nullptr
-        && (cursor->isResizingView(this) || cursor->isResizingWorkspace(m_workspace))
-        && !tiledResizeWaitsForClient();
+    const PointerPort& pointer = m_server->pointerPort();
+    return (pointer.isResizingView(this) || pointer.isResizingWorkspace(m_workspace)) && !tiledResizeWaitsForClient();
   }
 
   bool View::tiledResizeWaitsForClient() const {
@@ -790,12 +784,11 @@ namespace andromeda {
   void View::snapPosition(int x, int y) { setPosition(x, y); }
 
   bool View::liftable() const {
-    const Cursor* cursor = m_server->cursor();
     return mapped()
         && shown()
         && !attached()
         && (layoutFullscreen() || (floating() && !maximizedToEdges() && !floatingMaximized()))
-        && (cursor == nullptr || !cursor->isDraggingView(this));
+        && !m_server->pointerPort().isDraggingView(this);
   }
 
   void View::setLift(int pixels) {
@@ -1344,7 +1337,7 @@ namespace andromeda {
     }
     const bool changed = layoutX() != x || layoutY() != y;
     setScenePosition(x, y);
-    if (mapped() && (!tiled() || m_server->cursor()->toplevelDragView() == this) && changed) {
+    if (mapped() && (!tiled() || m_server->pointerPort().toplevelDragView() == this) && changed) {
       m_server->scheduleIpcWindowsEvent();
     }
   }
@@ -1506,11 +1499,8 @@ namespace andromeda {
 
     // Disable sibling size animations during a tiled resize, so they do not
     // trail the pointer while clients acknowledge successive configures.
-    const Cursor* cursor = m_server->cursor();
-    if (cursor != nullptr
-        && cursor->isResizingWorkspace(m_workspace)
-        && !tiledResizeWaitsForClient()
-        && sizeAnimating()) {
+    const PointerPort& pointer = m_server->pointerPort();
+    if (pointer.isResizingWorkspace(m_workspace) && !tiledResizeWaitsForClient() && sizeAnimating()) {
       cancelSizeAnimation();
     }
 
@@ -1542,7 +1532,7 @@ namespace andromeda {
       m_server->overviewPort().onViewPresentationChanged(this);
       if (sizeAnimating()) {
         active = true;
-      } else if (cursor == nullptr || !cursor->isDraggingView(this)) {
+      } else if (!pointer.isDraggingView(this)) {
         // A drag keeps the size it retargeted to: settling on committed
         // geometry here would snap the window back until the client acks.
         finishSizeAnimation();
@@ -1976,11 +1966,10 @@ namespace andromeda {
   }
 
   bool View::cropsPresentedSize() const {
-    const Cursor* cursor = m_server->cursor();
     if (layoutFullscreen()
         || currentFullscreen()
         || tiledOpeningActive()
-        || (cursor != nullptr && cursor->isDraggingView(this))) {
+        || m_server->pointerPort().isDraggingView(this)) {
       return false;
     }
     return m_layoutMotion

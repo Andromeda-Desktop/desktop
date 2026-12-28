@@ -6,12 +6,12 @@
 #include "core/log.h"
 #include "core/scanout_keeper.h"
 #include "core/tracy.h"
-#include "input/cursor.h"
 #include "input/keyboard_lift.h"
 #include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "lock/session_lock.h"
 #include "model/overview_port.h"
+#include "model/pointer_port.h"
 #include "output/cursor_plane_pace.h"
 #include "output/format_sequence.h"
 #include "output/frame_schedule.h"
@@ -392,18 +392,17 @@ namespace andromeda {
       wlr_scene_output_set_screen_effect(m_sceneOutput, nullptr, nullptr);
       registry.removeInstance(this);
     }
-    const Cursor* pointer = m_server->cursor();
-    if (cursorPreset != nullptr && pointer != nullptr) {
-      const double lx = pointer->wlr()->x;
-      const double ly = pointer->wlr()->y;
+    const PointerPort& pointer = m_server->pointerPort();
+    if (const auto position = pointer.position(); cursorPreset != nullptr && position) {
+      const auto [lx, ly] = *position;
       const bool here = m_server->outputAt(lx, ly) == this;
       fx_animation_parameters parameters{};
       registry.fillTimeUniforms(parameters, m_effectSeconds, *cursorPreset, cursor);
       wlr_scene_output_set_cursor_effect(m_sceneOutput, cursor, &parameters, cursorPreset->radius);
       // A newly set cursor program draws nothing until the pointer is pushed after it.
       wlr_scene_output_set_effect_time(m_sceneOutput, m_server->animationLoop().clockMsec());
-      wlr_scene_output_set_effect_pointer(m_sceneOutput, lx, ly, pointer->visible());
-      bind(&m_cursorEffectOwner, cursor, m_output->enabled && here && pointer->visible());
+      wlr_scene_output_set_effect_pointer(m_sceneOutput, lx, ly, pointer.visible());
+      bind(&m_cursorEffectOwner, cursor, m_output->enabled && here && pointer.visible());
     } else {
       wlr_scene_output_set_cursor_effect(m_sceneOutput, nullptr, nullptr, 0);
       registry.removeInstance(&m_cursorEffectOwner);
@@ -1898,7 +1897,7 @@ namespace andromeda {
       m_cursorPlaneFrames = kUnlockedFrames;
     } else if (m_cursorPlaneFrames && --*m_cursorPlaneFrames == 0) {
       m_cursorPlaneFrames.reset();
-      m_server->cursor()->restorePlane();
+      m_server->pointerPort().restorePlane();
     }
     m_hadCursorPlane = m_output->hardware_cursor != nullptr;
   }
@@ -2561,8 +2560,7 @@ namespace andromeda {
 
   void Output::refreshPointerOnHitChange() {
     const uint64_t serial = wlr_scene_hit_serial(m_server->scene());
-    if (Cursor* cursor = m_server->cursor(); cursor != nullptr && serial != m_pointerSceneSerial
-        && cursor->refreshPointerContents(this)) {
+    if (serial != m_pointerSceneSerial && m_server->pointerPort().refreshPointerContents(this)) {
       m_pointerSceneSerial = serial;
     }
   }
@@ -3277,9 +3275,7 @@ namespace andromeda {
     }
     if (has(pending, Dirty::Layout) && m_workspaceGroup != nullptr) {
       m_workspaceGroup->flushArrange();
-      if (Cursor* cursor = m_server->cursor(); cursor != nullptr) {
-        cursor->resumeSceneRefocus();
-      }
+      m_server->pointerPort().resumeSceneRefocus();
     }
     if (has(pending, Dirty::Banner)) {
       m_server->relayoutBanner();
@@ -3333,9 +3329,7 @@ namespace andromeda {
     m_handlingFrame = true;
 
     restoreCursorPlane();
-    if (Cursor* cursor = m_server->cursor(); cursor != nullptr) {
-      cursor->flushMotion();
-    }
+    m_server->pointerPort().flushMotion();
     flushDirty();
     timespec now{};
     clock_gettime(CLOCK_MONOTONIC, &now);

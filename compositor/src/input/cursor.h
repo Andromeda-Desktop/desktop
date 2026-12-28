@@ -4,6 +4,7 @@
 #include "input/finger_scroll.h"
 #include "input/large_pointer.h"
 #include "input/pointer_shake.h"
+#include "model/pointer_port.h"
 #include "scene/ssd_frame_geometry.h"
 #include "util/listener.h"
 #include "util/tracked.h"
@@ -46,7 +47,7 @@ namespace andromeda {
   struct ResizeGrab;
   struct SsdFrameHit;
 
-  class Cursor {
+  class Cursor final : public PointerPort {
     struct PassthroughGrab {};
     // What the drop does with the dragged window. A press of the free mouse
     // button retargets it (input.window_drag_toggle). The window's own state is
@@ -173,7 +174,35 @@ namespace andromeda {
     Cursor& operator=(const Cursor&) = delete;
 
     [[nodiscard]] wlr_cursor* wlr() const { return m_cursor; }
-    [[nodiscard]] bool visible() const { return !m_cursorHidden; }
+
+    [[nodiscard]] std::optional<PointerPosition> position() const override;
+    [[nodiscard]] bool visible() const override { return !m_cursorHidden; }
+    [[nodiscard]] bool isPassthrough() const override;
+    [[nodiscard]] bool isDraggingView(const View* view) const override;
+    [[nodiscard]] bool isResizingView(const View* view) const override;
+    [[nodiscard]] bool isResizingWorkspace(const Workspace* workspace) const override;
+    [[nodiscard]] View* toplevelDragView() const override { return m_toplevelDrag ? grabbedView() : nullptr; }
+    [[nodiscard]] bool grabDependsOn(const View* view) const override;
+    void beginClientMove(View* view, wlr_seat_client* seatClient, uint32_t serial) override;
+    void beginClientResize(View* view, wlr_seat_client* seatClient, uint32_t serial, uint32_t edges) override;
+    void resetMode() override;
+    void followGrabbedSize() override;
+    void resumeTiledResize(const Workspace* workspace) override;
+    void flushMotion() override;
+    void windowOpened(View& view) override;
+    bool warpToView(View& view) override;
+    void restorePlane() override;
+    bool refreshPointerContents(const Output* output) override;
+    void clearConstraint() override;
+    void invalidateHoverFocus() override { m_hoverFocusInvalidated = true; }
+    void refocusAfterSceneChange() override;
+    void refocusAfterWorkspaceSwitch() override;
+    void resumeSceneRefocus() override {
+      if (m_sceneRefocus == SceneRefocus::Waiting) {
+        setSceneRefocus(SceneRefocus::Queued);
+      }
+    }
+
     // Re-sends the pointer to the cursor effect after outputs were added, moved or removed. wlr_cursor must have
     // clamped the pointer onto the new layout first.
     void handleOutputLayoutChange();
@@ -184,35 +213,13 @@ namespace andromeda {
     // Re-resolve pointer focus against the surface under the cursor.
     void refreshPointerFocus();
     [[nodiscard]] wlr_xcursor_manager* xcursorManager() const { return m_xcursorManager; }
-    [[nodiscard]] bool isPassthrough() const;
     [[nodiscard]] bool canCaptureInput() const;
     void setInputCaptured(bool captured);
     [[nodiscard]] View* grabbedView() const;
-    // True when the grab holds `view` or layout state of its workspace, so unmapping `view` must end the grab. A grab
-    // on another window and workspace (a floating resize, a move elsewhere) goes on.
-    [[nodiscard]] bool grabDependsOn(const View* view) const;
-    // True while `view` is under an interactive move and spans outputs
-    // unclipped. Layout code must not re-clip it during the drag.
-    [[nodiscard]] bool isDraggingView(const View* view) const;
-    // Presents the dragged window after its size on screen changed, with the pointer's grip on it unchanged.
-    void followGrabbedSize();
-    // Lets the pointer's newest position take effect, on what it holds or on what lies under it: call it before a frame
-    // and before any other input.
-    void flushMotion();
     // True while an interactive move will drop its window back into the tiled
     // layout, so layout-directed input (wheel scrolling, insert hints) applies
     // to the drag.
     [[nodiscard]] bool isDraggingIntoLayout() const;
-    // Pending presses do not own geometry until they become an actual resize.
-    [[nodiscard]] bool isResizingView(const View* view) const;
-    // A tiled resize updates every view in its workspace without size
-    // animations trailing the pointer.
-    [[nodiscard]] bool isResizingWorkspace(const Workspace* workspace) const;
-    // Applies pointer motion a tiled resize on this workspace deferred while its last step waited for clients.
-    void resumeTiledResize(const Workspace* workspace);
-
-    // The app's process opened a window: its scrolling is measured before a finger reaches it.
-    void windowOpened(View& view);
     void attachInputDevice(wlr_input_device* device);
     // wlr_cursor detaches a destroyed device itself; no release comes for the buttons it held.
     void inputDeviceGone(const wlr_input_device* device);
@@ -226,32 +233,22 @@ namespace andromeda {
     // position and timer-driven motion.
     void beginToplevelDrag(View* view, int x, int y, bool tileOnDrop);
     void finishToplevelDrag(bool place);
-    [[nodiscard]] View* toplevelDragView() const { return m_toplevelDrag ? grabbedView() : nullptr; }
     void handleDataDragStarted();
     void handleDataDragEnded();
     void setCursorSurface(wlr_surface* surface, int32_t hotspotX, int32_t hotspotY, wl_client* owner);
     void setXcursor(const char* name);
-    // Shows the current image again, so an output that drew it in software can move it back to its hardware plane.
-    void restorePlane();
     // Rulebook §10: the arrow becomes the busy cursor (arrow + spinner) while an app launch is pending.
     void setLaunchBusy(bool busy);
     void noteActivity();
     void hideCursor();
     bool beginMove(View* view, uint32_t button, bool deferUntilThreshold = false);
     bool beginResize(View* view, uint32_t edges, uint32_t button);
-    // A null seat client is an X11 move/resize request, which carries no serial.
-    void beginClientMove(View* view, wlr_seat_client* seatClient, uint32_t serial);
     // A second title-bar press within the double-click time: exits fullscreen or toggles maximize.
     bool titleBarDoubleClick(View* target, uint32_t timeMsec, double x, double y);
-    void beginClientResize(View* view, wlr_seat_client* seatClient, uint32_t serial, uint32_t edges);
-    void resetMode();
     // Warp the cursor to a layout position and run the motion pipeline (pointer focus, xcursor, pointer-output
     // tracking, idle) without letting pointer crossing replace an explicit keyboard-focus choice. Output actions use it
     // so the cursor reaches the target monitor while the window the action focused keeps its focus.
     void warpToPreservingFocus(double lx, double ly);
-    // Warp to the visible logical center of a view after flushing any pending tiled arrangement. The explicit focus
-    // choice is preserved while the cursor crosses other surfaces on its way there.
-    bool warpToView(View& view);
     // Where a view rests once pending arrangement settles, in layout coordinates.
     wlr_box viewTargetBox(View& view);
     // A layout-mode reload can replace the layout that owns a tiled resize.
@@ -264,33 +261,14 @@ namespace andromeda {
     // A fullscreen game that has the focus and asked for the mouse gets it, also when the pointer rests on another
     // display: focus that came from the keyboard brings the pointer along. Any other window leaves the pointer alone.
     void bringPointerToGame(View& view);
-    void clearConstraint();
     // Recompute compositor cursor (mod-held resize/move affordance, or active grab).
     void refreshInteractiveCursor();
-    // Re-resolve what lies under a stationary cursor on `output` once its content has settled, so the client under it
-    // sees the pointer where it is drawn.
-    // False while content under the pointer still moves: the caller asks again on a later frame.
-    bool refreshPointerContents(const Output* output);
     // What lies at a point changed and no frame follows from it (a new input region): the output under the pointer
     // re-resolves it once, at the next idle.
     void refreshAfterHitChange();
     // Hide immediately after a non-modifier key press when configured.
     void noteTyping();
-    // A logical focus change can leave the pointer over a different window without crossing a scene boundary. Let the
-    // next eligible pointer or tablet hover re-evaluate focus once.
-    void invalidateHoverFocus() { m_hoverFocusInvalidated = true; }
-    // With follows_mouse = "always", focus the window under a stationary pointer once the scene settles after a change
-    // nobody aimed at a window: a workspace switch, a close, a layout command. Any later focus choice cancels it.
-    void refocusAfterSceneChange();
-    // Under sloppy and always: the window under a still pointer takes focus once the switch settles.
-    void refocusAfterWorkspaceSwitch();
     void cancelSceneRefocus() { setSceneRefocus(SceneRefocus::Idle); }
-    // A waiting refocus runs again: an arrange that moves nothing draws no frame to retry it.
-    void resumeSceneRefocus() {
-      if (m_sceneRefocus == SceneRefocus::Waiting) {
-        setSceneRefocus(SceneRefocus::Queued);
-      }
-    }
     // A keyboard escape from confinement must wait for an actual pointer re-entry before hover can refocus it.
     void releaseRuleConfinement(View& view);
     // Compositor-owned cursor override for grabs the Cursor does not track

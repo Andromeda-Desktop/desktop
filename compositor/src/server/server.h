@@ -223,6 +223,7 @@ namespace andromeda {
   class OutputConfigurator;
   class Overview;
   class OverviewPort;
+  class PointerPort;
   class Seat;
   class SessionLock;
   class StillCapture;
@@ -365,6 +366,9 @@ namespace andromeda {
     [[nodiscard]] KeyboardLift* keyboardLift() const { return m_keyboardLift.get(); }
     [[nodiscard]] Seat* seat() const { return m_seat.get(); }
     [[nodiscard]] Cursor* cursor() const { return m_cursor.get(); }
+    // The pointer as windows, screens and workspaces reach it: noPointer() while none exists.
+    [[nodiscard]] PointerPort& pointerPort() const { return *m_pointerPort; }
+    void setPointerPort(PointerPort& port) { m_pointerPort = &port; }
     [[nodiscard]] EffectRegistry& effects() { return m_effects; }
     [[nodiscard]] const EffectRegistry& effects() const { return m_effects; }
     [[nodiscard]] EffectSlot& cursorEffectSlot() { return m_cursorEffectSlot; }
@@ -1110,7 +1114,9 @@ namespace andromeda {
       wl_listener destroy{};
     };
 
-    OverviewPort* m_overviewPort; // first, so every output and window can still ask while it dies
+    // The ports come first, so every output and window can still ask while it dies.
+    OverviewPort* m_overviewPort;
+    PointerPort* m_pointerPort;
     wl_display* m_display = nullptr;
     wl_protocol_logger* m_protocolLogger = nullptr;
     wlr_backend* m_backend = nullptr;

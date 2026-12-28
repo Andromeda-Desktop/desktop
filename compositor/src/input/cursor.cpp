@@ -97,6 +97,7 @@ namespace andromeda {
     m_tabletToolButton.connect(&m_cursor->events.tablet_tool_button, this, onTabletToolButton);
 
     updateHideTimer();
+    m_server->setPointerPort(*this);
   }
 
   Cursor::~Cursor() {
@@ -125,9 +126,12 @@ namespace andromeda {
                                &m_tabletToolTip, &m_tabletToolButton}) {
       listener->disconnect();
     }
+    m_server->setPointerPort(noPointer());
     wlr_cursor_destroy(m_cursor);
     wlr_xcursor_manager_destroy(m_xcursorManager);
   }
+
+  std::optional<PointerPosition> Cursor::position() const { return PointerPosition{.x = m_cursor->x, .y = m_cursor->y}; }
 
   void Cursor::attachInputDevice(wlr_input_device* device) {
     wlr_cursor_attach_input_device(m_cursor, device);

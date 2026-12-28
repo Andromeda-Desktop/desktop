@@ -1,9 +1,9 @@
 #include "config/config.h"
 #include "config/resolve.h"
 #include "core/log.h"
-#include "input/cursor.h"
 #include "input/seat.h"
 #include "model/overview_port.h"
+#include "model/pointer_port.h"
 #include "output/output.h"
 #include "server/server.h"
 #include "server/toplevel_thumbnail.h"
@@ -178,7 +178,7 @@ namespace andromeda {
     const auto& pointer = config().input.cursor;
     const bool follows = workspace != nullptr ? pointer.followsFocusIn(workspace->layoutMode()) : pointer.followsFocus;
     if (follows && !fromShellClick && !m_server->overviewPort().active()) {
-      m_server->cursor()->warpToView(*this);
+      m_server->pointerPort().warpToView(*this);
     }
   }
 

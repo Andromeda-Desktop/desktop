@@ -30,6 +30,12 @@ RULES = {
                        ("compositor/src/layer/", "compositor/src/output/", "compositor/src/view/",
                         "compositor/src/workspace/"), CPP,
                        r"#\s*include \"overview/|\boverview\(\)", ("compositor/src/view/snap_assist.cpp",)),
+    "model-pointer": ("windows, screens, workspaces and layer surfaces reach the pointer through model/pointer_port.h; "
+                      "the magnifier follows the pointer itself",
+                      ("compositor/src/layer/", "compositor/src/output/", "compositor/src/view/",
+                       "compositor/src/workspace/"), CPP,
+                      r"#\s*include \"input/cursor(?:_internal)?\.h\"|\bcursor\(\)",
+                      ("compositor/src/output/magnifier.cpp",)),
     "blur-mark": ("the scene keys its blur cache; no hand marks (C1)", ("compositor/src/",), CPP,
                   r"markBlurBackgroundDirty|wlr_scene_optimized_blur_mark_dirty", ()),
     "blur-create": ("blur nodes come from SurfaceBlur (C1b)", ("compositor/src/",), CPP,

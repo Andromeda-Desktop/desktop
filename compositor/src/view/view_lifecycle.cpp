@@ -2,12 +2,12 @@
 #include "config/resolve.h"
 #include "core/log.h"
 #include "core/tracy.h"
-#include "input/cursor.h"
 #include "input/seat.h"
 #include "input/toplevel_drag.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
 #include "model/overview_port.h"
+#include "model/pointer_port.h"
 #include "output/output.h"
 #include "scene/effect_registry.h"
 #include "scene/ssd_frame.h"
@@ -376,7 +376,7 @@ namespace andromeda {
       kLog.error("failed to register opening maximize idle source");
       m_acceptClientMaximizeRequests = true;
     }
-    m_server->cursor()->windowOpened(*this);
+    m_server->pointerPort().windowOpened(*this);
     m_server->scheduleIpcWindowsEvent();
     // The workspace listing counts mapped windows.
     m_server->scheduleIpcWorkspacesEvent();
@@ -794,16 +794,17 @@ namespace andromeda {
       }
     }
     Workspace* closingWorkspace = m_workspace;
-    Cursor* cursor = m_server->cursor();
+    PointerPort& pointer = m_server->pointerPort();
+    const std::optional<PointerPosition> pointerPosition = pointer.position();
     wlr_seat* seat = m_server->seat()->wlr();
     View* pointerView = nullptr;
-    if (cursor != nullptr) {
+    if (pointerPosition) {
       wlr_surface* pointerSurface = nullptr;
       double pointerSx = 0.0;
       double pointerSy = 0.0;
       LayerSurface* pointerLayer = nullptr;
       pointerView =
-          m_server->viewAt(cursor->wlr()->x, cursor->wlr()->y, &pointerSurface, &pointerSx, &pointerSy, &pointerLayer);
+          m_server->viewAt(pointerPosition->x, pointerPosition->y, &pointerSurface, &pointerSx, &pointerSy, &pointerLayer);
       if (pointerLayer != nullptr) {
         pointerView = nullptr;
       }
@@ -817,15 +818,13 @@ namespace andromeda {
         && !m_server->sessionLocked()
         && m_server->exclusiveKeyboardLayer() == nullptr
         && !m_server->overviewPort().active()
-        && cursor != nullptr
-        && cursor->isPassthrough()
+        && pointerPosition
+        && pointer.isPassthrough()
         && seat->drag == nullptr
         && seat->pointer_state.button_count == 0
         && View::fromSurface(seat->keyboard_state.focused_surface) == this
         && pointerView == this
-        && wlr_box_contains_point(&m_presentedBox, cursor->wlr()->x, cursor->wlr()->y);
-    const double closePointerX = cursor != nullptr ? cursor->wlr()->x : 0.0;
-    const double closePointerY = cursor != nullptr ? cursor->wlr()->y : 0.0;
+        && wlr_box_contains_point(&m_presentedBox, pointerPosition->x, pointerPosition->y);
 
     setUrgent(false);
     m_fullscreenRestoreBox.reset();
@@ -949,7 +948,7 @@ namespace andromeda {
         // The scene may still be animating from its old geometry. Arrange now, then read the authoritative layout
         // targets once so compositor motion cannot produce a chain of hover focus changes.
         m_workspace->flushArrange();
-        View* replacement = tiledViewAtLayoutPoint(*m_workspace, closePointerX, closePointerY);
+        View* replacement = tiledViewAtLayoutPoint(*m_workspace, pointerPosition->x, pointerPosition->y);
         if (replacement != nullptr && m_workspace->focusedView() != replacement) {
           m_server->focusView(replacement, FocusReason::PointerHover);
         }
@@ -959,15 +958,14 @@ namespace andromeda {
     setForeignActivated(false);
     invalidateRefs();
     if (m_onActiveWorkspace) {
-      m_server->cursor()->refocusAfterSceneChange();
+      pointer.refocusAfterSceneChange();
     }
     // Detaching a browser's last tab can unmap the origin while a different
     // toplevel is being carried by that same data drag. Any other grab ends
     // only when it holds this window or its workspace's layout.
-    const View* carried = m_server->cursor()->toplevelDragView();
-    if (!m_server->cursor()->isPassthrough()
-        && (carried == this || (carried == nullptr && m_server->cursor()->grabDependsOn(this)))) {
-      m_server->cursor()->resetMode();
+    const View* carried = pointer.toplevelDragView();
+    if (!pointer.isPassthrough() && (carried == this || (carried == nullptr && pointer.grabDependsOn(this)))) {
+      pointer.resetMode();
     }
     m_initialTitleRulesSettled = false;
     m_initialContentTypeRulesSettled = false;
@@ -1054,7 +1052,6 @@ namespace andromeda {
   }
 
   bool View::presentationOwed() const {
-    const Cursor* cursor = m_server->cursor();
     return m_tiledSizeRequest
         || m_floatingSizeConfigure
         || m_heldFrame
@@ -1067,7 +1064,7 @@ namespace andromeda {
         // The scene's own commit handler put a centred fullscreen surface back at the corner.
         || m_presentation.offsetX() != 0
         || m_presentation.offsetY() != 0
-        || (cursor != nullptr && cursor->isResizingWorkspace(m_workspace));
+        || m_server->pointerPort().isResizingWorkspace(m_workspace);
   }
 
   CommitLook::Role View::committedRole() const {
@@ -1346,9 +1343,8 @@ namespace andromeda {
     trackDeclaredGeometry();
     commitFloatingSize();
     (void)settleTiledSizeRequest();
-    if (const Cursor* cursor = m_server->cursor(); cursor != nullptr
-        && m_workspace != nullptr
-        && cursor->isResizingWorkspace(m_workspace)
+    if (m_workspace != nullptr
+        && m_server->pointerPort().isResizingWorkspace(m_workspace)
         && !tiledSizeRequestInFlight()) {
       m_workspace->requestSlotSize(this);
     }

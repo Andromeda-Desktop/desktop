@@ -1,6 +1,6 @@
 #include "config/config.h"
 #include "config/resolve.h"
-#include "input/cursor.h"
+#include "model/pointer_port.h"
 #include "server/server.h"
 #include "view/size_hints.h"
 #include "view/view.h"
@@ -104,7 +104,7 @@ namespace andromeda {
   }
 
   void View::refitFloatingSnapped() {
-    if (!snapSpot() || !canSnap() || scheduledMaximized() || m_server->cursor()->isDraggingView(this)) {
+    if (!snapSpot() || !canSnap() || scheduledMaximized() || m_server->pointerPort().isDraggingView(this)) {
       return;
     }
     const auto box = floatingSnappedBox(*snapSpot(), floatingUsableArea());

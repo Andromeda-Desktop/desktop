@@ -1241,6 +1241,7 @@ core_sources = files(
   'src/scene/tab_label_cache.cpp',
   'src/lock/session_lock.cpp',
   'src/model/overview_port.cpp',
+  'src/model/pointer_port.cpp',
   'src/overview/chrome.cpp',
   'src/overview/overview.cpp',
   'src/overview/overview_cards.cpp',

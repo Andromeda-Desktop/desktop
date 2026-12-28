@@ -1,11 +1,11 @@
 #include "core/tracy.h"
 #include "design_tokens.h"
-#include "input/cursor.h"
 #include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "layout/layout_mode.h"
 #include "layout/scrolling.h"
 #include "model/overview_port.h"
+#include "model/pointer_port.h"
 #include "output/output.h"
 #include "scene/animation_settings.h"
 #include "scene/appearance_settings.h"
@@ -167,7 +167,7 @@ namespace andromeda {
     m_ssdFrame->setFocusLevel(static_cast<float>(m_focusLevel.current()));
     m_ssdFrame->setAlphas(chromeAlpha(), m_fadeAlpha * overlayOpacity());
     m_ssdFrame->setBlurOptions(blurOptions());
-    m_ssdFrame->setBlurLive(m_server->cursor() != nullptr && m_server->cursor()->isDraggingView(this));
+    m_ssdFrame->setBlurLive(m_server->pointerPort().isDraggingView(this));
     const wlr_box content =
         m_presentedBox.width > 0 && m_presentedBox.height > 0 ? m_presentedBox : committedContentBox();
     layoutChromeAttachment(content.width, content.height);

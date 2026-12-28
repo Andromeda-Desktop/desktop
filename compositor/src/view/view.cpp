@@ -5,11 +5,11 @@
 #include "config/resolve.h"
 #include "core/animation_loop.h"
 #include "core/log.h"
-#include "input/cursor.h"
 #include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
 #include "model/overview_port.h"
+#include "model/pointer_port.h"
 #include "output/output.h"
 #include "scene/effect_registry.h"
 #include "scene/ssd_frame.h"
@@ -494,10 +494,10 @@ namespace andromeda {
         m_workspace != nullptr && m_workspace->group() != nullptr ? m_workspace->group()->output() : nullptr;
     if (m_workspace != nullptr) {
       Workspace* previous = m_workspace;
-      if (Cursor* cursor = m_server->cursor();
-          cursor != nullptr && cursor->isResizingView(this) && cursor->isResizingWorkspace(previous)) {
+      if (PointerPort& pointer = m_server->pointerPort();
+          pointer.isResizingView(this) && pointer.isResizingWorkspace(previous)) {
         // The resize works on the columns this window is about to leave.
-        cursor->resetMode();
+        pointer.resetMode();
       }
       const bool sameGroup = workspace != nullptr && workspace->group() == previous->group();
       releaseColumnWideAloneEffect();
@@ -909,7 +909,7 @@ namespace andromeda {
   }
 
   void View::syncTransientSceneParent() {
-    if (!mapped() || m_workspace == nullptr || placedPinned() || m_server->cursor()->isDraggingView(this)) {
+    if (!mapped() || m_workspace == nullptr || placedPinned() || m_server->pointerPort().isDraggingView(this)) {
       return;
     }
 

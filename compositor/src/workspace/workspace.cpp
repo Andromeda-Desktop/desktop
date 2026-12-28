@@ -5,12 +5,12 @@
 #include "config/store.h"
 #include "core/animation_loop.h"
 #include "core/log.h"
-#include "input/cursor.h"
 #include "input/seat.h"
 #include "layout/dwindle.h"
 #include "layout/master.h"
 #include "layout/scrolling.h"
 #include "model/overview_port.h"
+#include "model/pointer_port.h"
 #include "output/output.h"
 #include "scene/effect_registry.h"
 #include "server/ipc.h"
@@ -610,11 +610,10 @@ namespace andromeda {
       // The pointer only means something here while it is over this workspace as shown on its output.
       Server* server = m_group != nullptr ? m_group->server() : nullptr;
       Output* output = m_group != nullptr ? m_group->output() : nullptr;
-      const Cursor* cursor = server != nullptr ? server->cursor() : nullptr;
-      const wlr_cursor* pointer = cursor != nullptr ? cursor->wlr() : nullptr;
+      const auto pointer = server != nullptr ? server->pointerPort().position() : std::nullopt;
       if (m_active
           && output != nullptr
-          && pointer != nullptr
+          && pointer
           && !server->overviewPort().active()
           && server->outputAt(pointer->x, pointer->y) == output) {
         dwindle->insertViewToward(view, layoutAttachIndex(view), pointer->x, pointer->y);
@@ -1098,8 +1097,7 @@ namespace andromeda {
     arrangePhase("positions");
     // Clients get their final size as the motion starts, so they lay out once and early. Under the pointer a client is
     // sent one size at a time: its next commit asks for the box of that moment (requestSlotSize).
-    const Cursor* cursor = m_group->server()->cursor();
-    const bool pointerResize = cursor != nullptr && cursor->isResizingWorkspace(this);
+    const bool pointerResize = m_group->server()->pointerPort().isResizingWorkspace(this);
     for (const ResizeRequest& request : resizeRequests) {
       if (!pointerResize || !request.view->tiledSizeRequestInFlight()) {
         request.view->requestTiledSize(request.width, request.height);
@@ -1120,7 +1118,7 @@ namespace andromeda {
     }
     // A window under an interactive move spans outputs unclipped; leave it as presentGrabbedViewSpanning set it
     // (re-deriving presentation mid-drag flickers A<->B).
-    if (Cursor* cursor = m_group->server()->cursor(); cursor != nullptr && cursor->isDraggingView(view)) {
+    if (m_group->server()->pointerPort().isDraggingView(view)) {
       return;
     }
     Output* output = m_group->output();
@@ -1388,8 +1386,7 @@ namespace andromeda {
     const auto& animation = config().animation;
     const auto& move = animation.windowsMove;
     // An interactive resize steps with the pointer: it may hold a step for its clients, but never slides into one.
-    const Cursor* cursor = m_group->server()->cursor();
-    const bool pointerResize = cursor != nullptr && cursor->isResizingWorkspace(this);
+    const bool pointerResize = m_group->server()->pointerPort().isResizingWorkspace(this);
     const bool animateMove = animate && !pointerResize && animation.enabled && move.enabled && move.durationMs > 0;
     std::vector<LayoutMotion::ViewEntry> views;
     std::vector<Member> stableViews;
@@ -1652,8 +1649,8 @@ namespace andromeda {
     resumeHeldOpeners();
     m_motion.progress.snap(1.0);
     m_motion.size.snap(1.0);
-    if (Cursor* cursor = m_group != nullptr ? m_group->server()->cursor() : nullptr; cursor != nullptr) {
-      cursor->resumeTiledResize(this);
+    if (m_group != nullptr) {
+      m_group->server()->pointerPort().resumeTiledResize(this);
     }
     return false;
   }
@@ -3352,7 +3349,7 @@ namespace andromeda {
     m_server->overviewPort().onWorkspaceInventoryChanged(this);
 
     if (relocatedViews > 0 || !activeSurvives) {
-      m_server->cursor()->clearConstraint();
+      m_server->pointerPort().clearConstraint();
       m_server->refocus();
     }
     kLog.info(
@@ -4127,9 +4124,9 @@ namespace andromeda {
       selected = m_previous;
     }
     activate(selected);
-    m_server->cursor()->clearConstraint();
+    m_server->pointerPort().clearConstraint();
     m_server->refocus(m_output);
-    m_server->cursor()->refocusAfterWorkspaceSwitch();
+    m_server->pointerPort().refocusAfterWorkspaceSwitch();
   }
 
   void WorkspaceGroup::deactivate(Workspace* workspace) {
@@ -4142,13 +4139,13 @@ namespace andromeda {
     }
     if (fallback != nullptr) {
       activate(fallback, false);
-      m_server->cursor()->clearConstraint();
+      m_server->pointerPort().clearConstraint();
       m_server->refocus(m_output);
       return;
     }
     m_active->setActive(false);
     m_active = nullptr;
-    m_server->cursor()->clearConstraint();
+    m_server->pointerPort().clearConstraint();
     m_server->refocus(m_output);
   }
 
