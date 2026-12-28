@@ -23,7 +23,8 @@ const Schema<OsdConfig>& osdSettingsSchema() {
 }
 
 const andromeda::config::FeatureSettings& osdFeatureSettings() {
-  static const andromeda::config::FeatureSettings feature =
-      andromeda::config::declareSettings<OsdConfig>("", "osd", "notification", osdSettingsSchema());
+  static const andromeda::config::FeatureSettings feature = andromeda::config::declareSettings<OsdConfig>(
+      andromeda::config::RootPlace::AfterStore, "osd", osdSettingsSchema()
+  );
   return feature;
 }

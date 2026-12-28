@@ -1,10 +1,13 @@
 // Rows that depend on a switch: they show while it is on, and the switch itself never hides. The choice of
 // a display's own dock shows when displays can differ.
 
+#include "calendar/calendar_settings.h"
 #include "config/config_types.h"
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content_dock.h"
 #include "shell/settings/settings_registry.h"
+#include "system/brightness_settings.h"
+#include "system/location_settings.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -42,17 +45,18 @@ namespace {
   void testCalendar() {
     const Path merge{"calendar", "dedupe_events"};
     Config config;
-    config.calendar.enabled = true;
-    config.calendar.dedupeEvents = false;
+    CalendarConfig& calendar = config.features.get<CalendarConfig>();
+    calendar.enabled = true;
+    calendar.dedupeEvents = false;
     expect(shows(config, merge), "Merge Duplicate Events stays when it is off");
-    config.calendar.enabled = false;
+    calendar.enabled = false;
     expect(!shows(config, merge), "Merge Duplicate Events hides without calendars");
   }
 
   void testSchedules() {
     Config config;
-    config.location.customSchedule = false;
-    config.brightness.scheduled = false;
+    config.features.get<LocationConfig>().customSchedule = false;
+    config.features.get<BrightnessConfig>().scheduled = false;
     for (const Path& path :
          {Path{"location", "sunset"}, Path{"location", "sunrise"}, Path{"brightness", "scheduled_day"},
           Path{"brightness", "scheduled_night"}}) {
@@ -62,8 +66,8 @@ namespace {
         shows(config, {"location", "custom_schedule"}) && shows(config, {"brightness", "scheduled"}),
         "the switches stay"
     );
-    config.location.customSchedule = true;
-    config.brightness.scheduled = true;
+    config.features.get<LocationConfig>().customSchedule = true;
+    config.features.get<BrightnessConfig>().scheduled = true;
     for (const Path& path :
          {Path{"location", "sunset"}, Path{"location", "sunrise"}, Path{"brightness", "scheduled_day"},
           Path{"brightness", "scheduled_night"}}) {
@@ -73,8 +77,8 @@ namespace {
 
   void testScheduleFillsTimes() {
     Config config;
-    config.location.sunset = "20:15";
-    config.location.sunrise.clear();
+    config.features.get<LocationConfig>().sunset = "20:15";
+    config.features.get<LocationConfig>().sunrise.clear();
     const auto registry = settings::buildSettingsRegistry(config, nullptr);
     const auto* row = rowAt(registry, {"location", "custom_schedule"});
     const auto* toggle = row != nullptr ? std::get_if<settings::ToggleSetting>(&row->control) : nullptr;

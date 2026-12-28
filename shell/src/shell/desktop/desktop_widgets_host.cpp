@@ -18,7 +18,9 @@
 #include "ui/builders.h"
 #include "ui/style.h"
 #include "util/plugin_id.h"
+#include "wallpaper/wallpaper_choices.h"
 #include "wallpaper/wallpaper_depth.h"
+#include "wallpaper/wallpaper_settings.h"
 #include "wayland/drag_and_drop.h"
 #include "wayland/layer_surface.h"
 #include "wayland/wayland_connection.h"
@@ -180,7 +182,7 @@ TextureCoverage DesktopWidgetsHost::wallpaperMaskCoverage(const std::string& out
   if (output == nullptr) {
     return {};
   }
-  return wallpaperTextureCoverage(m_wayland->outputs(), output->name, m_config->config().wallpaper.fillMode);
+  return wallpaperTextureCoverage(m_wayland->outputs(), output->name, wallpaperSettings(m_config->config()).fillMode);
 }
 
 void DesktopWidgetsHost::refreshWallpaperMasks() {
@@ -319,6 +321,15 @@ void DesktopWidgetsHost::reloadPluginWidgets() {
   syncInstances();
 }
 
+void DesktopWidgetsHost::restack() {
+  if (!m_visible || m_instances.empty()) {
+    return;
+  }
+  m_instances.clear();
+  syncInstances();
+  refreshWallpaperMasks();
+}
+
 void DesktopWidgetsHost::onOutputChange() {
   if (m_visible) {
     syncInstances();
@@ -449,6 +460,9 @@ void DesktopWidgetsHost::syncInstances() {
           continue;
         }
       }
+      if (restyle(*existing, placed)) {
+        continue;
+      }
       std::erase_if(m_instances, [&id](const auto& instance) { return instance->placed.widget.id == id; });
       createInstance(placed, *output);
       continue;
@@ -470,6 +484,46 @@ void DesktopWidgetsHost::syncInstances() {
     }
   }
   syncDepthWallpapers();
+}
+
+bool DesktopWidgetsHost::restyle(DesktopWidgetInstance& instance, const desktop_widgets::PlacedWidget& placed) {
+  const GridWidgetState& shown = instance.placed.widget;
+  if (instance.surface == nullptr
+      || instance.widget == nullptr
+      || shown.type != placed.widget.type
+      || instance.placed.screen != placed.screen) {
+    return false;
+  }
+  if (instance.clock != nullptr) {
+    // Its place and its box follow with the layout.
+    if (!desktop_clock::drawsClock(placed.widget.settings)) {
+      return false;
+    }
+    instance.clock->setSettings(desktop_clock::settingsFrom(placed.widget.settings));
+  } else {
+    // A card and a plugin read their settings as they are made, and so does a widget that lost one.
+    if (instance.card || instance.placed.size != placed.size || instance.sceneRoot == nullptr) {
+      return false;
+    }
+    const bool lost = std::ranges::any_of(shown.settings, [&placed](const auto& setting) {
+      return !placed.widget.settings.contains(setting.first);
+    });
+    if (lost) {
+      return false;
+    }
+    m_renderContext->makeCurrent(instance.surface->renderTarget());
+    Renderer& renderer = instance.surface->renderTarget().renderer();
+    for (const auto& [key, value] : placed.widget.settings) {
+      const auto before = shown.settings.find(key);
+      if ((before == shown.settings.end() || before->second != value)
+          && !instance.widget->applySetting(key, value, placed.widget.settings, renderer)) {
+        return false;
+      }
+    }
+  }
+  instance.placed = placed;
+  instance.surface->requestLayout();
+  return true;
 }
 
 desktop_widgets::PlacedWidget DesktopWidgetsHost::lifted(const desktop_widgets::PlacedWidget& placed) const {
@@ -496,6 +550,9 @@ void DesktopWidgetsHost::setEditing(bool editing) {
       // What a widget holds is cancelled; no release reaches it.
       instance->inputDispatcher.pointerLeave();
       redrawAfterInput(*instance);
+    }
+    if (instance->widget != nullptr) {
+      instance->widget->setEditorPreview(editing);
     }
     if (instance->card && instance->surface != nullptr) {
       instance->surface->setKeyboardInteractivity(editing ? LayerShellKeyboard::None : LayerShellKeyboard::OnDemand);
@@ -591,11 +648,14 @@ void DesktopWidgetsHost::createInstance(const desktop_widgets::PlacedWidget& pla
   }
 
   widget->create();
-  // A card draws at its grid box; every other widget is scaled down into it.
+  // A card draws at its grid box; every other widget takes it as setGridBox() says.
   if (card) {
     widget->setBox(placed.box.width, placed.box.height);
   } else {
-    widget->setFitLimit(placed.box.width, placed.box.height);
+    widget->setGridBox(placed.box.width, placed.box.height);
+  }
+  if (m_editing) {
+    widget->setEditorPreview(true);
   }
   ScaledRenderer measureRenderer(*m_renderContext, output.configuredScale());
   widget->update(measureRenderer);
@@ -781,12 +841,13 @@ void DesktopWidgetsHost::updateWallpaperMask(DesktopWidgetInstance& instance) {
   if (maskIt == m_wallpaperMasks.end()
       || !maskIt->second.validated
       || output == nullptr
-      || m_config->getWallpaperPath(instance.placed.screen) != maskIt->second.descriptor.wallpaperPath) {
+      || wallpaperChoices(*m_config).getWallpaperPath(instance.placed.screen)
+          != maskIt->second.descriptor.wallpaperPath) {
     instance.surface->setWallpaperMask(std::nullopt);
     return;
   }
 
-  const auto fillMode = m_config->config().wallpaper.fillMode;
+  const auto fillMode = wallpaperSettings(m_config->config()).fillMode;
   maskIt->second.mask.setCoverage(wallpaperTextureCoverage(m_wayland->outputs(), output->name, fillMode));
   const TextureHandle texture = maskIt->second.mask.texture();
   if (!texture.valid() || texture.width <= 0 || texture.height <= 0) {
@@ -841,7 +902,7 @@ void DesktopWidgetsHost::prepareFrame(DesktopWidgetInstance& instance, bool need
   if (instance.card) {
     instance.widget->setBox(instance.placed.box.width, instance.placed.box.height);
   } else {
-    instance.widget->setFitLimit(instance.placed.box.width, instance.placed.box.height);
+    instance.widget->setGridBox(instance.placed.box.width, instance.placed.box.height);
   }
 
   if (needsUpdate) {

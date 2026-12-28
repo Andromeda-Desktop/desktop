@@ -13,7 +13,11 @@ case "$SHELF_TEST_SCALE" in 1.0|1.25) ;; *) echo "unsupported SHELF_TEST_SCALE" 
 mkdir -p "$H/Downloads"
 printf "file in Downloads\n" > "$H/Downloads/probe.txt"
 printf "file to park\n" > "$H/held.txt"
-printf 'XDG_DOWNLOAD_DIR="$HOME/Downloads"\n' > "$H/.config/user-dirs.dirs"
+# Recent lists new downloads and screenshots: two files there, one in Downloads.
+mkdir -p "$H/Pictures"
+base64 -d <<< iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg== \
+  > "$H/Pictures/shot.png"
+printf 'XDG_DOWNLOAD_DIR="$HOME/Downloads"\nXDG_PICTURES_DIR="$HOME/Pictures"\n' > "$H/.config/user-dirs.dirs"
 printf '\n[accessibility]\nui_scale = %s\n' "$SHELF_TEST_SCALE" >> "$H/.config/andromeda/shell/config.toml"
 export H STATE POINTER TARGET SHELF_TEST_SCALE DESK_SHELF_GEOMETRY=1
 
@@ -81,7 +85,7 @@ with_noctalia '
   # Recent is the segment underneath the first held tile in the buggy layout.
   settle_shell
   tab recent
-  wait_for "held tile intercepted the Recent tab" results 0
+  wait_for "held tile intercepted the Recent tab" results 2
   wait_for "held row moved across the tabs on tab change" separated
   ptr tap 1
   wait_for "could not dismiss compact Shelf" closed

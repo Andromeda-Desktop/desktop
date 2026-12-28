@@ -52,7 +52,8 @@ const Schema<AudioConfig>& audioSettingsSchema() {
 }
 
 const andromeda::config::FeatureSettings& audioFeatureSettings() {
-  static const andromeda::config::FeatureSettings feature =
-      andromeda::config::declareSettings<AudioConfig>("", "audio", "notes", audioSettingsSchema());
+  static const andromeda::config::FeatureSettings feature = andromeda::config::declareSettings<AudioConfig>(
+      andromeda::config::RootPlace::AfterStore, "audio", audioSettingsSchema()
+  );
   return feature;
 }

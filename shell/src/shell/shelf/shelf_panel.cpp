@@ -2,7 +2,6 @@
 
 #include "system/recording_folder.h"
 #include "compositors/andromeda/andromeda_runtime.h"
-#include "config/config_service.h"
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
 #include "core/files/file_model.h"
@@ -15,7 +14,6 @@
 #include "render/render_context.h"
 #include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
-#include "shell/osd/toast_overlay.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/shelf/file_card.h"
 #include "ui/builders.h"
@@ -54,22 +52,6 @@ namespace shelf {
     constexpr auto kPlaceNames =
         std::array{"shelf.places.home", "shelf.places.downloads", "shelf.places.recent", "shelf.places.screenshots"};
     constexpr auto kPlaceGlyphs = std::array{"home", "download", "clock", "photo"};
-    std::string noticeText(Reason reason, const std::string& name) {
-      switch (reason) {
-        case Reason::None: break;
-        case Reason::Refused: return i18n::tr("shelf.notice.refused");
-        case Reason::OnlyWeb: return i18n::tr("shelf.notice.only-web");
-        case Reason::Full: return i18n::tr("shelf.notice.full");
-        case Reason::ImageTooLarge: return i18n::tr("shelf.notice.image-too-large");
-        case Reason::TextTooLarge: return i18n::tr("shelf.notice.text-too-large");
-        case Reason::SomeRefused: return i18n::tr("shelf.notice.some-refused");
-        case Reason::Unpinned: return i18n::tr("shelf.notice.unpinned", "name", name);
-        case Reason::Removed: return i18n::tr("shelf.notice.removed");
-        case Reason::NotRestored: return i18n::tr("shelf.notice.not-restored");
-        case Reason::NotSaved: return i18n::tr("shelf.notice.not-saved");
-      }
-      return {};
-    }
     std::string itemsText(std::size_t count) { return i18n::trp("shelf.items", static_cast<long>(count)); }
     std::string onShelfText(std::size_t count) {
       return count == 0 ? i18n::tr("shelf.on-shelf") : i18n::tr("shelf.on-shelf-count", "count", count);
@@ -543,61 +525,34 @@ namespace shelf {
     fs::path pressed;
   };
 
-  ShelfPanel::ShelfPanel(ShellWaylandConnection& connection, ConfigService& config, RenderContext& context, DockHooks dock,
-                         ToastOverlay& toast, ThumbnailService& thumbnails, SessionBus* bus,
-                         std::function<std::string()> screenshotFolder)
-      : m_wayland(connection), m_config(config), m_dock(std::move(dock)), m_thumbnails(thumbnails),
+  ShelfPanel::ShelfPanel(Shelf& shelf, ShellWaylandConnection& connection, ThumbnailService& thumbnails,
+                         SessionBus* bus, DirectoryWatcher& dirs, std::function<std::string()> screenshotFolder)
+      : m_shelf(shelf), m_store(shelf.store()), m_wayland(connection), m_thumbnails(thumbnails),
         m_screenshotFolder(std::move(screenshotFolder)), m_manager(bus),
-        m_preview(bus ? std::make_unique<QuickLookClient>(*bus) : nullptr), m_toast(toast),
-        m_store([this](Reason reason, const std::string& name, auto undo) {
-                  const bool done = reason == Reason::Removed || reason == Reason::Unpinned;
-                  m_undoReceipt = done ? m_toast.show(noticeText(reason, name), std::move(undo))
-                                       : m_toast.showProblem(noticeText(reason, name));
-                },
-                [this] { changed(); }), m_edge(m_store, connection, config, context, m_dock.visibleOn),
+        m_preview(bus ? std::make_unique<QuickLookClient>(*bus) : nullptr), m_dirs(dirs),
         m_parked(std::make_unique<Held>(*this)), m_browse(std::make_unique<Browse>(*this)),
-        m_cards(std::make_unique<Cards>(*this)) {}
+        m_cards(std::make_unique<Cards>(*this)) {
+    m_shelf.setListener({.changed = [this] { changed(); }, .locked = [this] { forget(); }});
+  }
 
   ShelfPanel::~ShelfPanel() {
     m_alive.reset();
-    m_wayland.setShelfDragCallback({});
-    m_dock.setShelf(nullptr, {});
+    m_shelf.setListener({});
     onClose();
     m_icon.reset();
   }
 
-  void ShelfPanel::start(DirectoryWatcher& dirs) {
-    m_dirs = &dirs;
-    m_wayland.setShelfDragCallback([this](const auto& event) { onDrag(event); });
-    m_dock.setShelf(&m_store, [this, alive = std::weak_ptr(m_alive)] {
-      if (!alive.expired()) DeferredCall::callLaterIfAlive(m_alive, [this] { m_edge.sync(); });
-    });
-    m_store.start(dirs);
-  }
-
-  void ShelfPanel::lock(bool locked) {
-    m_store.setLocked(locked);
-    if (locked) {
-      invalidateSearch();
-      m_browseResume.reset();
-      m_transition.reset();
-      m_undoReceipt = 0;
-      m_last = {};
-      m_browseLocations = {};
-      m_compactView.reset();
-      if (m_open) PanelManager::instance().closePanelById("shelf");
-    } else {
-      m_store.validate();
-    }
-    changed();
+  void ShelfPanel::forget() {
+    invalidateSearch();
+    m_browseResume.reset();
+    m_transition.reset();
+    m_last = {};
+    m_browseLocations = {};
+    m_compactView.reset();
+    if (m_open) PanelManager::instance().closePanelById("shelf");
   }
 
   void ShelfPanel::changed() {
-    m_dock.shelfChanged();
-    m_edge.sync();
-    if (m_onChanged) {
-      m_onChanged();
-    }
     if (m_open && m_store.enabled()) {
       syncHeld(true);
       PanelManager::instance().requestLayout();
@@ -954,7 +909,7 @@ namespace shelf {
     }
     invalidateSearch();
     m_settle.stop();
-    for (const auto id : std::exchange(m_watches, {})) m_dirs->unwatch(id);
+    for (const auto id : std::exchange(m_watches, {})) m_dirs.unwatch(id);
     m_hover.reset();
     m_pending.disconnect();
     if (auto* dnd = m_wayland.dragAndDrop(); dnd && m_target) dnd->clearTarget(m_target);
@@ -1091,7 +1046,7 @@ namespace shelf {
     for (const auto& mime : types) limit = std::max(limit, byteLimit(mime));
     dnd->readSelection(types, [this, alive = std::weak_ptr(m_alive), seq = m_sequence](const auto& mime, auto bytes) {
       if (alive.expired() || !m_open || seq != m_sequence) return;
-      if (mime.empty()) m_toast.showProblem(i18n::tr("shelf.paste-nothing"));
+      if (mime.empty()) m_shelf.warn(i18n::tr("shelf.paste-nothing"));
       else m_store.paste(mime, std::move(bytes));
     }, limit + 1);
   }
@@ -1129,19 +1084,19 @@ namespace shelf {
     if (payload.mimes.empty() ||
         !dnd->setSelection(m_wayland.lastInputSerial(), {.mimeTypes = std::move(payload.mimes), .data = std::move(payload.data),
                                                          .dataLater = std::move(payload.later)})) {
-      m_toast.showProblem(i18n::tr(kind == Kind::Text ? "shelf.copy-text-failed"
-                                   : kind == Kind::Link ? "shelf.copy-link-failed" : "shelf.copy-file-failed"));
+      m_shelf.warn(i18n::tr(kind == Kind::Text ? "shelf.copy-text-failed"
+                            : kind == Kind::Link ? "shelf.copy-link-failed" : "shelf.copy-file-failed"));
       return;
     }
-    if (kind == Kind::Text) m_toast.show(i18n::tr("shelf.copied"));
-    else if (kind == Kind::Link) m_toast.show(i18n::tr("shelf.link-copied"));
+    if (kind == Kind::Text) m_shelf.say(i18n::tr("shelf.copied"));
+    else if (kind == Kind::Link) m_shelf.say(i18n::tr("shelf.link-copied"));
   }
 
   void ShelfPanel::activateHeld(std::size_t index) {
     if (index >= m_held.size()) return;
     const auto& detail = m_store.detail(m_held[index]);
     if (detail.kind == Kind::Link) {
-      if (!net::openInBrowser(detail.url)) m_toast.showProblem(i18n::tr("shelf.open-link-failed"));
+      if (!net::openInBrowser(detail.url)) m_shelf.warn(i18n::tr("shelf.open-link-failed"));
       else PanelManager::instance().closePanelById("shelf");
     } else if (detail.kind == Kind::Text) {
       copySelection();
@@ -1189,7 +1144,6 @@ namespace shelf {
   }
 
   void ShelfPanel::watchFolders() {
-    if (m_dirs == nullptr) return;
     std::vector<std::filesystem::path> folders{
         folder(Tab::Downloads, {}), folder(Tab::Screenshots, m_screenshotFolder()), recording::folder()
     };
@@ -1197,7 +1151,7 @@ namespace shelf {
     const auto same = std::ranges::unique(folders);
     folders.erase(same.begin(), same.end());
     for (const auto& dir : folders) {
-      const auto id = m_dirs->watch(dir, [this](DirectoryWatcher::Event event, const std::string&, const std::string&) {
+      const auto id = m_dirs.watch(dir, [this](DirectoryWatcher::Event event, const std::string&, const std::string&) {
         // A download changes its file many times a second; only a name that comes or goes, or a finished write, counts.
         if (event != DirectoryWatcher::Event::Changed) m_settle.start(kFolderSettle, [this] { listChanged(); });
       }, DirectoryWatcher::Follow::Path);
@@ -1740,8 +1694,8 @@ namespace shelf {
     m_status->setText(i18n::tr("shelf.status.loading"));
     if (m_searchIndexed || m_browseDirectory.empty()) {
       requestList();
-    } else if (m_dirs != nullptr) {
-      m_browseView = std::make_unique<FileModelView>(FileModel::open(m_browseDirectory, *m_dirs));
+    } else {
+      m_browseView = std::make_unique<FileModelView>(FileModel::open(m_browseDirectory, m_dirs));
       m_browseView->setFilter(m_query);
       m_browseView->setChangedCallback([this] { presentFolder(true); });
       // Name sort can patch metadata in place without changing displayed rows.
@@ -1880,7 +1834,7 @@ namespace shelf {
       choose(false, 0, true);
       return true;
     }
-    if (mods == KeyMod::Ctrl && key == XKB_KEY_z) return m_toast.undo(m_undoReceipt);
+    if (mods == KeyMod::Ctrl && key == XKB_KEY_z) return m_shelf.undo();
     if (mods == KeyMod::Ctrl && key == XKB_KEY_v) {
       pasteClipboard();
       return true;
@@ -1901,7 +1855,7 @@ namespace shelf {
       else open(paths[m_selectedIndex]);
     } else if (KeySymbol::isSpace(key) && !directory) {
       if (!m_preview || !m_preview->show(uri::fileUri(paths[m_selectedIndex].string()), "", true)) {
-        m_toast.showProblem(i18n::tr("shelf.quick-look-unavailable"));
+        m_shelf.warn(i18n::tr("shelf.quick-look-unavailable"));
       }
     } else if (KeySymbol::isDelete(key) && m_inTray) {
       m_store.remove({m_ids[m_selectedIndex]});
@@ -1917,11 +1871,6 @@ namespace shelf {
       else if (!m_expanded && m_inTray && down && !m_listing.paths.empty()) choose(false, 0, true);
     } else return false;
     return true;
-  }
-
-  void ShelfPanel::onDrag(const ShellWaylandConnection::ShelfDrag& event) {
-    if (m_store.outgoing(event.id, event.own, event.ended, event.dropped, event.alt)) return;
-    m_edge.drag(event);
   }
 
   bool ShelfPanel::interceptPointerEvent(const PointerEvent& event, float, float) {
@@ -1968,7 +1917,7 @@ namespace shelf {
         m_icon ? m_icon->wlSurface() : nullptr, [this, alive = std::weak_ptr(m_alive)] {
           if (alive.expired()) return;
           m_icon.reset();
-          m_edge.sync();
+          m_shelf.syncEdge();
           PanelManager::instance().closePanelById("shelf");
         });
     if (started) manager.suspendInputForOutgoingDrag(origin);

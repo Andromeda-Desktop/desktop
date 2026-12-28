@@ -513,6 +513,7 @@ namespace andromeda::ov {
     const float shown = static_cast<float>(std::clamp(frame.progress, 0.0, 1.0));
     const float late = frame.appearAlpha;
     const bool deck = frame.style == Style::Deck;
+    const bool grid = frame.style == Style::Grid;
     const auto thumbInteractive = [&](CardKind kind) {
       return kind != CardKind::Thumb || ov::thumbInteractive(frame.style, frame.thumbAlpha);
     };
@@ -556,7 +557,7 @@ namespace andromeda::ov {
       // A thumb's name is plain text centred under it; a row name carries its arrangement chip. The shown workspace's
       // name turns into a text field with an accent ring while it is renamed (F2); the caret ends the text.
       const bool renaming = frame.renaming.has_value() && index == frame.current;
-      const bool chip = !deck && workspace.kind != CardKind::Thumb && !workspace.arrangement.empty() && !renaming;
+      const bool chip = !deck && !grid && workspace.kind != CardKind::Thumb && !workspace.arrangement.empty() && !renaming;
       const bool receded = deck && index != frame.current;
       std::string markup = renaming ? span(l1, "600", *frame.renaming) + caret(colors.accentPrimary)
           : receded                 ? span(l2, "normal", workspace.name)
@@ -576,8 +577,8 @@ namespace andromeda::ov {
           scale
       );
       const wlr_box& card = workspace.card;
-      const bool above = !deck && (workspace.kind == CardKind::Frame || frame.style == Style::TaskView);
-      const int x = workspace.kind == CardKind::Thumb || deck ? card.x + (card.width - label.width) / 2 : card.x;
+      const bool above = !deck && !grid && (workspace.kind == CardKind::Frame || frame.style == Style::TaskView);
+      const int x = workspace.kind == CardKind::Thumb || deck || grid ? card.x + (card.width - label.width) / 2 : card.x;
       const int y =
           above ? card.y - label.height - u(kNameGap) : card.y + card.height + u(deck ? Tokens::spaceP16 : kNameGap);
       // Deck names come in over the card's unfold (desktop-deck.html .desk-label).
@@ -588,7 +589,8 @@ namespace andromeda::ov {
       if (chip && shown > 0.5F) {
         m_chips.emplace_back(index, box);
       }
-      if (index == frame.current && thumbInteractive(workspace.kind)) {
+      // A name that faded out beside an enlarged desktop takes no press.
+      if (index == frame.current && thumbInteractive(workspace.kind) && (!grid || workspace.opacity > 0.5F)) {
         m_nameBox = box;
         placeFrame(m_nameRing, box, box.height / 2, 2, {}, colors.accentPrimary, renaming ? alpha : 0.0F);
       }
@@ -690,12 +692,13 @@ namespace andromeda::ov {
 
     // The shown workspace's card carries a 2 px ink ring just outside it (overview.css .ov-ws.cur; the handoff's 3 px
     // accent is the hover ring, docs/design/deviations.md).
-    // A Deck card draws its own ring inside the perspective.
+    // A Deck card draws its own ring inside the perspective; a Grid tile loses it as it is enlarged.
     if (!deck && current != nullptr && current->shown && current->card.width > 0) {
       const int width = 2;
       const wlr_box& card = current->card;
       const wlr_box box{card.x - width, card.y - width, card.width + 2 * width, card.height + 2 * width};
-      placeFrame(m_current, box, current->radius + width, width, {}, l1, labelAlpha(current->kind));
+      const float ringAlpha = labelAlpha(current->kind) * current->ring * (1.0F - current->lift);
+      placeFrame(m_current, box, current->radius + width, width, {}, l1, ringAlpha);
     } else {
       placeFrame(m_current, {}, 0, 2, {}, {}, 0.0F);
     }
@@ -705,7 +708,7 @@ namespace andromeda::ov {
     if (placement.plus.has_value()) {
       const Rect& plus = *placement.plus;
       const wlr_box box = rideStrip(plus);
-      if (frame.thumbAlpha > 0.004F && box.width > 0 && box.height > 0) {
+      if (frame.thumbAlpha > 0.004F && frame.plusAlpha > kPlusHitAlpha && box.width > 0 && box.height > 0) {
         m_plusBox = box;
       }
       if (deck) {
@@ -728,11 +731,11 @@ namespace andromeda::ov {
         }
       } else {
         hidePlusCard();
-        placeFrame(m_plus, box, plusRadius(m_ui), 2, {0.5F, 0.5F, 0.5F, 0.08F}, l3, frame.thumbAlpha);
+        placeFrame(m_plus, box, plusRadius(m_ui), 2, {0.5F, 0.5F, 0.5F, 0.08F}, l3, frame.thumbAlpha * frame.plusAlpha);
         setLabel(m_plusMark, span(l2, "normal", "+"), {.font = tokenFont(Tokens::typeLarge, m_ui)}, scale);
         placeLabel(
             m_plusMark, box.x + (box.width - m_plusMark.width) / 2, box.y + (box.height - m_plusMark.height) / 2,
-            frame.thumbAlpha
+            frame.thumbAlpha * frame.plusAlpha
         );
       }
     } else {
@@ -883,10 +886,9 @@ namespace andromeda::ov {
       return std::nullopt;
     }
     const auto chip = std::ranges::find(m_chips, frame.menu->workspace, &std::pair<size_t, wlr_box>::first);
-    if (chip == m_chips.end()) {
-      return std::nullopt;
-    }
-    const wlr_box& anchor = chip->second;
+    // A card without a chip opens it, from the window menu, at its name's place under the card.
+    const wlr_box& card = frame.workspaces[frame.menu->workspace].card;
+    const wlr_box anchor = chip != m_chips.end() ? chip->second : wlr_box{card.x, card.y + card.height, card.width, 0};
     MenuContent menu{
         .id = {.window = false, .x = static_cast<int>(frame.menu->workspace)},
         .hovered = frame.menu->hovered,

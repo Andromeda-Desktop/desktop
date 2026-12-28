@@ -1,4 +1,5 @@
 // Text in pictures (docs/copy-text.md), under the screenshots of the Apps and tools page.
+#include "capture/picture_text_settings.h"
 #include "models/model_text.h"
 #include "picture_text/picture_text_models.h"
 #include "shell/settings/settings_content_common.h"
@@ -52,7 +53,7 @@ namespace settings::registry_detail {
     if (models == nullptr) {
       return;
     }
-    const auto& cfg = ctx.cfg.shell.pictureText;
+    const auto& cfg = pictureTextSettings(ctx.cfg);
     const auto openPage = ctx.env.openPage;
 
     if (openPage) {

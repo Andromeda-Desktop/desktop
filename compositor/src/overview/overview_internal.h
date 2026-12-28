@@ -68,6 +68,7 @@ namespace andromeda::ovimpl {
 
   static_assert(static_cast<int>(OverviewStyle::Strip) == static_cast<int>(ov::Style::Strip));
   static_assert(static_cast<int>(OverviewStyle::Deck) == static_cast<int>(ov::Style::Deck));
+  static_assert(static_cast<int>(OverviewStyle::Grid) == static_cast<int>(ov::Style::Grid));
   inline ov::Style configuredStyle() { return static_cast<ov::Style>(overviewSettings().style); }
 
   inline std::string_view arrangementLabel(LayoutMode mode) {

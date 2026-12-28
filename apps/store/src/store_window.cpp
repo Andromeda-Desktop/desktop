@@ -131,7 +131,7 @@ void StoreWindow::prepare() {
       .write = [this](const StoreApp& app) { writeReview(app); },
       .takeBack = [this](const std::string& id) { takeBackReview(id); },
       .system = [this] { return systemUpdates(); },
-      .openUpdateSettings = [this] { openUpdateSettings(); },
+      .openUpdateSettings = [] { openSettings("software-update"); },
       .inPlace = [this](const std::function<void()>& change) {
         m_window->updateInPlace([&change](Renderer& /*renderer*/) { change(); });
       },
@@ -211,6 +211,7 @@ void StoreWindow::openFile(const std::string& path, const std::string& activatio
   m_files.push_back(std::make_unique<FileWindow>(*this, path, senderAppName(*bus(), openSender()), FileWindow::Actions{
       .yours = [this] { action("your-apps", {}, {}); },
       .launch = [this](const std::string& launch, AppWindow& from) { return start(launch, from); },
+      .settings = [](const char* page) { openSettings(page); },
   }));
   m_files.back()->raise(activationToken);
 }
@@ -701,8 +702,8 @@ SoftwareUpdateService* StoreWindow::systemUpdates() {
   return m_systemUpdates.get();
 }
 
-void StoreWindow::openUpdateSettings() {
-  const gchar* argv[] = {"andromeda-shell", "msg", "settings-open", "software-update", nullptr};
+void StoreWindow::openSettings(const char* page) {
+  const gchar* argv[] = {"andromeda-shell", "msg", "settings-open", page, nullptr};
   GError* error = nullptr;
   if (!g_spawn_async(nullptr, const_cast<gchar**>(argv), nullptr, G_SPAWN_SEARCH_PATH, nullptr, nullptr, nullptr, &error)) {
     kLog.warn("open Settings: {}", error != nullptr ? error->message : "?");

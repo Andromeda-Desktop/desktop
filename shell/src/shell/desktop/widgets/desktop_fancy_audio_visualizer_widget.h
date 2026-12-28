@@ -35,6 +35,7 @@ public:
       const std::unordered_map<std::string, WidgetSettingValue>& allSettings, Renderer& renderer
   ) override;
   void setEditorPreview(bool enabled) noexcept override;
+  void setGridBox(float width, float height) override { setBox(width, height); }
   [[nodiscard]] bool needsFrameTick() const override;
   void onFrameTick(float deltaMs, Renderer& renderer) override;
 

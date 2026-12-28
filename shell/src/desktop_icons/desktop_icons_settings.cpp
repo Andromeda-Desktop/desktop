@@ -45,7 +45,7 @@ const Schema<DesktopIconsConfig>& desktopIconsSettingsSchema() {
 
 const andromeda::config::FeatureSettings& desktopIconsFeatureSettings() {
   static const andromeda::config::FeatureSettings feature = andromeda::config::declareSettings<DesktopIconsConfig>(
-      "", "desktop_icons", "dock", desktopIconsSettingsSchema()
+      andromeda::config::RootPlace::AfterStore, "desktop_icons", desktopIconsSettingsSchema()
   );
   return feature;
 }

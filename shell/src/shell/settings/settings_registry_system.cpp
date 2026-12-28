@@ -10,6 +10,13 @@
 #include "pipewire/audio_settings_schema.h"
 #include "config/schema/config_schema.h"
 #include "config/schema/ranges.h"
+#include "calendar/calendar_settings_schema.h"
+#include "hooks/hook_settings.h"
+#include "notes/notes_settings_schema.h"
+#include "system/brightness_settings_schema.h"
+#include "system/location_settings_schema.h"
+#include "system/night_light_settings_schema.h"
+#include "system/weather_settings_schema.h"
 #include "core/files/directory_scanner.h"
 #include "core/log.h"
 #include "core/process/process.h"
@@ -117,16 +124,16 @@ namespace settings {
     appendRow(entries, shellRows, "screen_time_enabled");
 
     // Location: single source of "where am I"; shared by weather, night light, and theme auto mode.
-    auto locationRows = generateSchemaEntries(andromeda::config::schema::locationSchema(), cfg.location, {"location"});
+    auto locationRows = generateSchemaEntries(locationSettingsSchema(), locationSettings(cfg), {"location"});
     appendRow(entries, locationRows, "auto_locate");
-    const SettingVisibility autoLocateOff = [](const Config& c) { return !c.location.autoLocate; };
+    const SettingVisibility autoLocateOff = [](const Config& c) { return !locationSettings(c).autoLocate; };
     appendRow(entries, locationRows, "address");
     entries.back().visibleWhen = autoLocateOff;
 
     // Custom scheduling: explicit sunrise/sunset times for night light and theme auto mode.
     appendRow(entries, locationRows, "custom_schedule");
     // A schedule needs both times, so turning it on fills in a missing one.
-    std::get<ToggleSetting>(entries.back().control).groupedCommit = [location = cfg.location](bool on) {
+    std::get<ToggleSetting>(entries.back().control).groupedCommit = [location = locationSettings(cfg)](bool on) {
       std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> writes{
           {{"location", "custom_schedule"}, on}
       };
@@ -138,32 +145,33 @@ namespace settings {
       }
       return writes;
     };
-    const SettingVisibility customScheduleOn = [](const Config& c) { return c.location.customSchedule; };
+    const SettingVisibility customScheduleOn = [](const Config& c) { return locationSettings(c).customSchedule; };
     appendRow(entries, locationRows, "sunset");
     entries.back().visibleWhen = customScheduleOn;
     appendRow(entries, locationRows, "sunrise");
     entries.back().visibleWhen = customScheduleOn;
 
     // Weather: consumes the resolved location.
-    auto weatherRows = generateSchemaEntries(andromeda::config::schema::weatherSchema(), cfg.weather, {"weather"});
+    auto weatherRows = generateSchemaEntries(weatherSettingsSchema(), weatherSettings(cfg), {"weather"});
     appendRow(entries, weatherRows, "enabled");
-    const SettingVisibility weatherOn = [](const Config& c) { return c.weather.enabled; };
+    const SettingVisibility weatherOn = [](const Config& c) { return weatherSettings(c).enabled; };
     appendRow(entries, weatherRows, "unit");
     entries.back().visibleWhen = weatherOn;
 
-    auto nightLightRows =
-        generateSchemaEntries(andromeda::config::schema::nightlightSchema(), cfg.nightlight, {"nightlight"}, &env);
+    const NightLightConfig& nightLight = nightLightSettings(cfg);
+    auto nightLightRows = generateSchemaEntries(nightLightSettingsSchema(), nightLight, {"nightlight"}, &env);
     appendRow(entries, nightLightRows, "enabled");
     if (env.gammaControlAvailable) {
       appendRow(entries, nightLightRows, "adaptive");
-      const SettingVisibility nightLightOn = [](const Config& c) { return c.nightlight.enabled; };
+      const SettingVisibility nightLightOn = [](const Config& c) { return nightLightSettings(c).enabled; };
       appendRow(entries, nightLightRows, "force");
       entries.back().visibleWhen = nightLightOn;
       // Both sliders span the same range; the day > night invariant is enforced at commit time
       // via SliderSetting::linkedCommit, which pushes the other temperature when needed.
       appendRow(entries, nightLightRows, "temperature_day");
       entries.back().visibleWhen = nightLightOn;
-      std::get<SliderSetting>(entries.back().control).linkedCommit = [curNight = cfg.nightlight.nightTemperature](double v) {
+      std::get<SliderSetting>(entries.back().control).linkedCommit = [curNight =
+                                                                          nightLight.nightTemperature](double v) {
         std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> overrides;
         const auto newDay = std::clamp(
             static_cast<std::int32_t>(std::lround(v)), NightLightConfig::kTemperatureMin,
@@ -190,7 +198,7 @@ namespace settings {
 
       appendRow(entries, nightLightRows, "temperature_night");
       entries.back().visibleWhen = nightLightOn;
-      std::get<SliderSetting>(entries.back().control).linkedCommit = [curDay = cfg.nightlight.dayTemperature](double v) {
+      std::get<SliderSetting>(entries.back().control).linkedCommit = [curDay = nightLight.dayTemperature](double v) {
         std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> overrides;
         const auto newNight = std::clamp(
             static_cast<std::int32_t>(std::lround(v)), NightLightConfig::kTemperatureMin,
@@ -214,8 +222,8 @@ namespace settings {
       };
     }
 
-    const SettingVisibility calendarOn = [](const Config& c) { return c.calendar.enabled; };
-    auto calendarRows = generateSchemaEntries(andromeda::config::schema::calendarSchema(), cfg.calendar, {"calendar"});
+    const SettingVisibility calendarOn = [](const Config& c) { return calendarSettings(c).enabled; };
+    auto calendarRows = generateSchemaEntries(calendarSettingsSchema(), calendarSettings(cfg), {"calendar"});
     appendRow(entries, calendarRows, "enabled");
     appendRow(entries, calendarRows, "dedupe_events");
     entries.back().visibleWhen = calendarOn;
@@ -225,17 +233,16 @@ namespace settings {
         {"control_center", "calendar"}
     );
     appendGroup(entries, calendarTabRows, "general");
-    auto reminderRows = generateSchemaEntries(
-        andromeda::config::schema::calendarRemindersSchema(), cfg.calendar.reminders, {"calendar", "reminders"}
-    );
+    auto reminderRows =
+        generateSchemaEntries(calendarRemindersSchema(), calendarSettings(cfg).reminders, {"calendar", "reminders"});
     appendRow(entries, reminderRows, "enabled");
     entries.back().visibleWhen = calendarOn;
     const SettingVisibility remindersOn = [](const Config& c) {
-      return c.calendar.enabled && c.calendar.reminders.enabled;
+      return calendarSettings(c).enabled && calendarSettings(c).reminders.enabled;
     };
     appendRow(entries, reminderRows, "default_lead_minutes");
     entries.back().visibleWhen = remindersOn;
-    auto noteRows = generateSchemaEntries(andromeda::config::schema::notesSchema(), cfg.notes, {"notes"});
+    auto noteRows = generateSchemaEntries(notesSettingsSchema(), notesSettings(cfg), {"notes"});
     appendRow(entries, noteRows, "reminders");
     {
       // timedated keeps the RTC mode in /etc/adjtime (third line LOCAL or UTC).
@@ -292,8 +299,8 @@ namespace settings {
             }}
           : SettingVisibility{[](const Config& c) { return audioSettings(c).enableSounds; }};
     }
-    auto brightnessRows =
-        generateSchemaEntries(andromeda::config::schema::brightnessSchema(), cfg.brightness, {"brightness"}, &env);
+    const BrightnessConfig& brightness = brightnessSettings(cfg);
+    auto brightnessRows = generateSchemaEntries(brightnessSettingsSchema(), brightness, {"brightness"}, &env);
     appendRow(entries, brightnessRows, "enable_ddcutil");
     appendRow(entries, brightnessRows, "minimum_brightness");
     appendRow(entries, brightnessRows, "sync_all_monitors");
@@ -303,9 +310,9 @@ namespace settings {
     for (const std::string_view key : {"scheduled_day", "scheduled_night"}) {
       appendRow(entries, brightnessRows, key);
       auto& slider = std::get<SliderSetting>(entries.back().control);
-      slider.minValue = std::max(slider.minValue, static_cast<double>(cfg.brightness.minimumBrightness));
+      slider.minValue = std::max(slider.minValue, static_cast<double>(brightness.minimumBrightness));
       slider.value = std::max(slider.value, slider.minValue);
-      entries.back().visibleWhen = [](const Config& c) { return c.brightness.scheduled; };
+      entries.back().visibleWhen = [](const Config& c) { return brightnessSettings(c).scheduled; };
     }
     auto bluetoothRows = generateSchemaEntries(bluetoothSettingsSchema(), bluetoothSettings(cfg), {"bluetooth"});
     appendGroup(entries, bluetoothRows, "bluetooth");
@@ -515,11 +522,12 @@ namespace settings {
       return tags;
     };
 
+    const HooksConfig& hooks = hooksSettings(cfg);
     for (const auto& kind : kHookKinds) {
       const auto index = static_cast<std::size_t>(kind.value);
       const std::string key(kind.key);
       const std::string baseKey = "settings.schema.hooks.events." + i18n::keySegment(key);
-      const std::string hookCmd = cfg.hooks.commands[index].empty() ? "" : cfg.hooks.commands[index][0];
+      const std::string hookCmd = hooks.commands[index].empty() ? "" : hooks.commands[index][0];
       entries.push_back(makeEntry(
           SettingsSection::Hooks, hookGroup(kind.value), tr(baseKey + ".label"), tr(baseKey + ".description"),
           {"hooks", key},

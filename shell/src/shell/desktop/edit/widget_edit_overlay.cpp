@@ -30,6 +30,8 @@
 #include "widgets/desktop_widget_layout.h"
 #include "shell/desktop/desktop_widget_settings_registry.h"
 #include "shell/desktop/desktop_widgets_host.h"
+#include "shell/desktop/edit/widget_style.h"
+#include "shell/desktop/edit/widget_style_panel.h"
 #include "shell/desktop/glass_clock_widget.h"
 #include "wallpaper/shown_wallpaper.h"
 #include "wallpaper/wallpaper_depth.h"
@@ -40,6 +42,7 @@
 #include "ui/controls/image.h"
 #include "ui/controls/input.h"
 #include "ui/controls/label.h"
+#include "ui/controls/select_dropdown_popup.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "wayland/dsk_surface_client.h"
@@ -230,8 +233,14 @@ struct WidgetEditOverlay::OverlaySurface {
   Input* search = nullptr;
   Node* barGroup = nullptr;
   Node* popoverGroup = nullptr;
+  Node* styleGroup = nullptr;
   Node* ringGroup = nullptr;
   ImageNode* ghost = nullptr;
+  // The lists its controls open, and the controls; both go before the scene.
+  std::unique_ptr<SelectDropdownPopup> selects;
+  std::unique_ptr<WidgetStylePanel> style;
+  // The pointer was over the style panel last.
+  bool styleHovered = false;
   desktop_edit::View view;
   // Set until everything on it is drawn anew.
   bool stale = true;
@@ -329,6 +338,7 @@ void WidgetEditOverlay::finish() {
   m_previews.clear();
   m_previewsPending = false;
   m_offers.clear();
+  m_styleSpecs.reset();
   m_state = {};
   m_services.host.setEditing(false);
   if (m_actions.ended) {
@@ -338,6 +348,7 @@ void WidgetEditOverlay::finish() {
 
 void WidgetEditOverlay::done() {
   endPress(false);
+  closeStyle();
   dispatch(desktop_edit::Done{});
 }
 
@@ -436,6 +447,11 @@ void WidgetEditOverlay::apply(const desktop_edit::Effect& effect, std::vector<de
             if (layout.add(add.widget, add.screen, add.size, add.x, add.y)) {
               const std::string id = layout.widgets().back().id;
               follow.emplace_back(desktop_edit::WidgetAdded{id});
+              // Nothing to look at until it is told what to show.
+              if (const desktop_edit::CatalogueEntry* entry = entryOf(add.widget.type);
+                  entry != nullptr && entry->setup) {
+                follow.emplace_back(desktop_edit::OpenStyle{id});
+              }
               announce(placeText(id));
             }
           },
@@ -466,7 +482,7 @@ void WidgetEditOverlay::apply(const desktop_edit::Effect& effect, std::vector<de
           },
           [&](const desktop_edit::ReturnLive&) { m_refused = true; },
           [&](const desktop_edit::CancelPreview&) { m_ghost.reset(); },
-          // The popover is drawn from the session's mode; the crop and style panels have no entry yet.
+          // The popover and the style panel are drawn from the session's mode; the crop panel has no entry yet.
           [](const desktop_edit::OpenPanel&) {},
           [](const desktop_edit::ClosePanel&) {},
           [&](const desktop_edit::Save&) {
@@ -619,6 +635,12 @@ void WidgetEditOverlay::createSurface(const Screen& screen) {
   raw->dispatcher.setCursorShapeCallback([this](std::uint32_t serial, CursorShape shape) {
     m_services.wayland.setCursorShape(serial, std::to_underlying(shape));
   });
+  raw->dispatcher.setTextInputContext(raw->surface.get(), m_services.wayland.textInputService());
+  raw->selects = std::make_unique<SelectDropdownPopup>(m_services.wayland, m_services.renderContext);
+  if (m_services.config != nullptr) {
+    raw->selects->setShadowConfig(m_services.config->config().shell.shadow);
+  }
+  raw->selects->setParent(raw->surface.get(), m_services.wayland.outputId(output->output));
   raw->glassChanged = Style::glassChanged().connect([this, raw] { restyle(*raw); });
   if (!raw->surface->initialize(output->output)) {
     return;
@@ -671,7 +693,32 @@ std::optional<std::string> WidgetEditOverlay::selectedId() const {
   if (const auto* choosing = std::get_if<desktop_edit::Choosing>(&m_state.mode)) {
     return choosing->id;
   }
+  if (const auto* styling = std::get_if<desktop_edit::Styling>(&m_state.mode)) {
+    return styling->id;
+  }
   return std::nullopt;
+}
+
+const GridWidgetState* WidgetEditOverlay::savedWidget(const std::string& id) const {
+  const auto& widgets = m_services.layout.widgets();
+  const auto it = std::ranges::find(widgets, id, &GridWidgetState::id);
+  return it == widgets.end() ? nullptr : &*it;
+}
+
+const std::vector<settings::WidgetSettingSpec>& WidgetEditOverlay::styleSpecsOf(const std::string& id) const {
+  static const std::vector<settings::WidgetSettingSpec> kNone;
+  const GridWidgetState* widget = savedWidget(id);
+  if (widget == nullptr || m_services.config == nullptr) {
+    return kNone;
+  }
+  if (!m_styleSpecs || m_styleSpecs->id != id || m_styleSpecs->settings != widget->settings) {
+    m_styleSpecs = StyleSpecs{
+        .id = id,
+        .settings = widget->settings,
+        .specs = desktop_edit::styleSpecs(widget->type, widget->settings, m_services.config->config()),
+    };
+  }
+  return m_styleSpecs->specs;
 }
 
 std::vector<WidgetSize> WidgetEditOverlay::sizesOf(const std::string& id) const {
@@ -824,6 +871,16 @@ void WidgetEditOverlay::renderPreviews() {
       solid->showSample();
       solid->setBox(preview->width, preview->height);
       solid->setPlace(preview->width, preview->height, {0.0F, 0.0F, preview->width, preview->height});
+    } else if (offer.entry->still) {
+      if (offer.type == "label") {
+        settings.insert_or_assign("title", offer.name);
+      }
+      widget = factory->create(offer.type, settings, scale);
+      if (widget != nullptr) {
+        const WidgetBox box = desktop_widgets::boxOf(grid, {}, size);
+        widget->setGridBox(box.width, box.height);
+        widget->setEditorPreview(true);
+      }
     } else {
       widget.reset();
     }
@@ -943,18 +1000,20 @@ void WidgetEditOverlay::draw(OverlaySurface& surface) {
     surface.pillGroup = surface.root->addChild(ui::node({}));
     surface.barGroup = surface.root->addChild(ui::node({}));
     surface.popoverGroup = surface.root->addChild(ui::node({}));
+    surface.styleGroup = surface.root->addChild(ui::node({}));
     surface.ringGroup = surface.root->addChild(ui::node({}));
     auto ghost = std::make_unique<ImageNode>();
     ghost->setPremultiplied(true);
     ghost->setUvRect({0.0F, 1.0F, 1.0F, -1.0F}); // a still's rows start at the bottom
     ghost->setVisible(false);
     surface.ghost = static_cast<ImageNode*>(surface.root->addChild(std::move(ghost)));
-    // The dispatcher serves the search field only: nothing drawn above the gallery takes its presses.
+    // The dispatcher serves the search field and the style panel: nothing else drawn above the gallery takes a press.
     for (Node* above :
          {surface.pillGroup, surface.barGroup, surface.popoverGroup, surface.ringGroup,
           static_cast<Node*>(surface.ghost)}) {
       above->setHitTestVisible(false);
     }
+    surface.root->setPopupContext(surface.selects.get());
     surface.dispatcher.setSceneRoot(surface.root.get());
     surface.surface->setSceneRoot(surface.root.get());
   }
@@ -964,7 +1023,7 @@ void WidgetEditOverlay::draw(OverlaySurface& surface) {
   surface.root->setSize(width, height);
   for (Node* group :
        {surface.under, surface.galleryGroup, surface.galleryContent, surface.pillGroup, surface.barGroup,
-        surface.popoverGroup, surface.ringGroup}) {
+        surface.popoverGroup, surface.styleGroup, surface.ringGroup}) {
     group->setSize(width, height);
   }
 
@@ -1018,8 +1077,10 @@ void WidgetEditOverlay::draw(OverlaySurface& surface) {
     }
   }
   if (const auto* choosing = std::get_if<desktop_edit::Choosing>(&m_state.mode)) {
-    input.popover = desktop_edit::PopoverInput{choosing->id, sizesOf(choosing->id)};
+    input.popover =
+        desktop_edit::PopoverInput{choosing->id, sizesOf(choosing->id), !styleSpecsOf(choosing->id).empty()};
   }
+  input.panel = syncStylePanel(surface);
   for (const desktop_edit::GalleryFilter filter : m_filters) {
     auto probe = ui::label({
         .text = i18n::tr(desktop_edit::filterNameKey(filter)),
@@ -1033,6 +1094,7 @@ void WidgetEditOverlay::draw(OverlaySurface& surface) {
   input.tileWidths = tileWidths();
   surface.chipWidths = input.chipWidths;
   surface.view = desktop_edit::buildView(input, metrics);
+  placeStylePanel(surface);
 
   if (std::exchange(surface.stale, false)) {
     input.held.reset();
@@ -1127,11 +1189,15 @@ void WidgetEditOverlay::drawWidgets(OverlaySurface& surface, Node& parent, const
   // A widget under the gallery (or under the folded pill) lies under its glass, and its outline with it.
   std::optional<WidgetBox> galleryRect;
   std::optional<WidgetBox> pillRect;
+  // So does the outline of a widget that grew under its style panel.
+  std::optional<WidgetBox> panelRect;
   for (const ViewItem& item : surface.view.items) {
     if (item.part == Part::Gallery) {
       galleryRect = item.rect;
     } else if (item.part == Part::ShowGallery) {
       pillRect = item.rect;
+    } else if (item.part == Part::Panel) {
+      panelRect = item.rect;
     }
   }
   auto above = ui::node({});
@@ -1160,8 +1226,27 @@ void WidgetEditOverlay::drawWidgets(OverlaySurface& surface, Node& parent, const
           ringParent = outlines.addChild(std::move(pillClip));
         }
         const float radius = m_services.host.cornerRadiusOf(item.id).value_or(cardRadius) + gap;
-        Box* box = addBox(*ringParent, ring, std::min(radius, ring.height * 0.5F), clearColorSpec());
-        box->setBorder(fixedColorSpec(Color{1.0F, 1.0F, 1.0F, 0.95F}), Tokens::componentDesktopEditRing * scale);
+        const auto draw = [&](Node& on, const WidgetBox& rect) {
+          Box* box = addBox(on, rect, std::min(radius, ring.height * 0.5F), clearColorSpec());
+          box->setBorder(fixedColorSpec(Color{1.0F, 1.0F, 1.0F, 0.95F}), Tokens::componentDesktopEditRing * scale);
+        };
+        if (!panelRect) {
+          draw(*ringParent, ring);
+          continue;
+        }
+        const float right = panelRect->x + panelRect->width;
+        const float bottom = panelRect->y + panelRect->height;
+        for (const WidgetBox& part :
+             {WidgetBox{0.0F, 0.0F, parent.width(), panelRect->y},
+              WidgetBox{0.0F, panelRect->y, panelRect->x, panelRect->height},
+              WidgetBox{right, panelRect->y, parent.width() - right, panelRect->height},
+              WidgetBox{0.0F, bottom, parent.width(), parent.height() - bottom}}) {
+          auto clip = ui::node({});
+          clip->setPosition(part.x, part.y);
+          clip->setSize(std::max(0.0F, part.width), std::max(0.0F, part.height));
+          clip->setClipChildren(true);
+          draw(*ringParent->addChild(std::move(clip)), {ring.x - part.x, ring.y - part.y, ring.width, ring.height});
+        }
       }
     }
   }
@@ -1311,7 +1396,8 @@ void WidgetEditOverlay::drawGallery(OverlaySurface& surface, Node& parent) {
         // Nothing of its own to show: its symbol and name.
         addBox(*strip, slot, Style::scaledRadius(Tokens::radiusR24, scale), colorSpecFromRole(ColorRole::Fill1));
         Glyph* symbol = addGlyph(
-            *strip, renderer, "apps", Tokens::spaceP32 * scale, colorSpecFromRole(ColorRole::Label1)
+            *strip, renderer, offer.entry != nullptr ? offer.entry->symbol : "apps", Tokens::spaceP32 * scale,
+            colorSpecFromRole(ColorRole::Label1)
         );
         centre(*symbol, slot);
       }
@@ -1474,6 +1560,158 @@ void WidgetEditOverlay::drawPopover(OverlaySurface& surface, Node& parent) {
     );
     centre(*label, item.rect);
     addAccessible(parent, item.rect, i18n::tr(sizeNameKey(size)), [this, size] { resizeSelected(size); });
+  }
+  const auto style = std::ranges::find(surface.view.items, Part::Style, &ViewItem::part);
+  if (style == surface.view.items.end()) {
+    return;
+  }
+  if (m_hover && m_hover->part == Part::Style) {
+    addBox(parent, style->rect, style->rect.height * 0.5F, colorSpecFromRole(ColorRole::Fill1));
+  }
+  Glyph* symbol =
+      addGlyph(parent, renderer, "settings", Tokens::sizeSymbol * scale, colorSpecFromRole(ColorRole::Label1));
+  centre(*symbol, style->rect);
+  addAccessible(parent, style->rect, i18n::tr("desktop-widgets.style.open"), [this, id = *selected, key] {
+    click({.part = Part::Style, .id = id}, key);
+  });
+}
+
+WidgetEditOverlay::OverlaySurface* WidgetEditOverlay::styleSurface() const {
+  if (!std::holds_alternative<desktop_edit::Styling>(m_state.mode)) {
+    return nullptr;
+  }
+  const auto it = std::ranges::find_if(m_surfaces, [](const auto& surface) { return surface->style != nullptr; });
+  return it == m_surfaces.end() ? nullptr : it->get();
+}
+
+std::optional<desktop_edit::PanelInput> WidgetEditOverlay::syncStylePanel(OverlaySurface& surface) {
+  const auto* styling = std::get_if<desktop_edit::Styling>(&m_state.mode);
+  const GridWidgetState* widget = styling != nullptr ? savedWidget(styling->id) : nullptr;
+  bool here = false;
+  if (widget != nullptr) {
+    here = std::ranges::any_of(m_services.layout.shown(), [&](const auto& placed) {
+      return placed.widget.id == widget->id && placed.screen == surface.key;
+    });
+  }
+  if (surface.style != nullptr && (!here || surface.style->id() != styling->id)) {
+    surface.selects->closeSelectDropdown();
+    surface.style.reset();
+    surface.styleHovered = false;
+  }
+  if (!here) {
+    return std::nullopt;
+  }
+  const bool opens = surface.style == nullptr;
+  if (opens) {
+    surface.style = std::make_unique<WidgetStylePanel>(
+        *surface.styleGroup, surface.dispatcher,
+        WidgetStylePanel::Actions{
+            .change = [this](
+                          const std::string& key, WidgetSettingValue value
+                      ) { return changeSetting(key, std::move(value)); },
+            .settle = [this](const std::string& key) { settleSetting(key); },
+        }
+    );
+  }
+  const float scale = uiScale();
+  const auto screen = std::ranges::find(m_screens, surface.key, &Screen::key);
+  const EditMetrics metrics = EditMetrics::at(scale);
+  surface.style->sync(
+      surface.surface->renderTarget().renderer(),
+      {
+          .id = widget->id,
+          .title = widgetName(widget->type),
+          .specs = styleSpecsOf(widget->id),
+          .settings = widget->settings,
+          .width = std::min(metrics.styleWidth, screen->usable.width - metrics.edge - metrics.edge),
+          .scale = scale,
+      }
+  );
+  if (opens && m_keyboardFocus) {
+    surface.style->focusFirst();
+  }
+  desktop_edit::PanelInput panel{.id = widget->id, .height = surface.style->fullHeight()};
+  if (const auto& box = surface.style->box()) {
+    panel.at = desktop_edit::WidgetPoint{box->x, box->y};
+    panel.held = surface.dispatcher.pointerCaptured();
+  }
+  return panel;
+}
+
+void WidgetEditOverlay::placeStylePanel(OverlaySurface& surface) {
+  if (surface.style == nullptr) {
+    return;
+  }
+  const auto panel = std::ranges::find(surface.view.items, Part::Panel, &ViewItem::part);
+  if (panel != surface.view.items.end()) {
+    surface.style->place(surface.surface->renderTarget().renderer(), panel->rect);
+  }
+}
+
+std::optional<double> WidgetEditOverlay::changeSetting(const std::string& key, WidgetSettingValue value) {
+  const auto* styling = std::get_if<desktop_edit::Styling>(&m_state.mode);
+  const GridWidgetState* widget = styling != nullptr ? savedWidget(styling->id) : nullptr;
+  OverlaySurface* surface = styleSurface();
+  if (widget == nullptr || surface == nullptr) {
+    return std::nullopt;
+  }
+  const std::string id = widget->id;
+  const std::string type = widget->type;
+  const desktop_edit::WidgetSettings before = widget->settings;
+  const auto hasRoom = [&](const WidgetSettingValue& tried) {
+    return m_services.layout.previewSettings(id, desktop_edit::withSetting(type, before, key, tried)).has_value();
+  };
+  std::optional<double> kept;
+  const bool refused = !hasRoom(value);
+  if (refused) {
+    const auto number = [](const WidgetSettingValue& from) -> std::optional<double> {
+      if (const auto* real = std::get_if<double>(&from)) {
+        return *real;
+      }
+      if (const auto* whole = std::get_if<std::int64_t>(&from)) {
+        return static_cast<double>(*whole);
+      }
+      return std::nullopt;
+    };
+    const std::optional<double> wanted = number(value);
+    const auto& specs = styleSpecsOf(id);
+    const auto spec = std::ranges::find(specs, key, [](const auto& each) { return each.schema.key; });
+    if (wanted && spec != specs.end()) {
+      const auto held = before.find(key);
+      const std::optional<double> now = number(held != before.end() ? held->second : spec->schema.defaultValue);
+      const auto valued = [&value](double tried) {
+        return std::holds_alternative<double>(value)
+            ? WidgetSettingValue{tried}
+            : WidgetSettingValue{static_cast<std::int64_t>(std::llround(tried))};
+      };
+      kept = desktop_edit::nearestWithRoom(
+          now.value_or(*wanted), *wanted, spec->schema.step.value_or(1.0),
+          [&](double tried) { return hasRoom(valued(tried)); }
+      );
+      value = valued(*kept);
+    } else {
+      surface->style->refuse();
+    }
+    if (!m_noRoomSaid) {
+      m_noRoomSaid = true;
+      announce(i18n::tr("desktop-widgets.edit.no-room", "name", widgetName(type)));
+    }
+  }
+  surface->style->setNoRoom(refused);
+  if (!refused || kept) {
+    dispatch(desktop_edit::AdjustSettings{id, desktop_edit::withSetting(type, before, key, value), key, false});
+  } else {
+    refresh();
+  }
+  return kept;
+}
+
+void WidgetEditOverlay::settleSetting(const std::string& key) {
+  m_noRoomSaid = false;
+  const auto* styling = std::get_if<desktop_edit::Styling>(&m_state.mode);
+  const GridWidgetState* widget = styling != nullptr ? savedWidget(styling->id) : nullptr;
+  if (widget != nullptr) {
+    dispatch(desktop_edit::AdjustSettings{widget->id, widget->settings, key, true});
   }
 }
 
@@ -1664,6 +1902,8 @@ void WidgetEditOverlay::updateGlass(OverlaySurface& surface) {
       card(item.rect, item.rect.height * 0.5F, glass::Role::Notice, surface.barGroup, true);
     } else if (item.part == Part::Popover) {
       card(item.rect, item.rect.height * 0.5F, glass::Role::Menu, surface.popoverGroup, true);
+    } else if (item.part == Part::Panel) {
+      card(item.rect, Style::scaledRadius(Tokens::radiusR20, scale), glass::Role::Menu, surface.styleGroup, true);
     }
   }
   for (Node* old : surface.glassFallbackNodes) {
@@ -1708,7 +1948,11 @@ void WidgetEditOverlay::updateContentRegion(OverlaySurface& surface) {
     add(*surface.pillRect, surface.pillOffset);
   }
   for (const ViewItem& item : surface.view.items) {
-    if (item.part == Part::Widget || item.part == Part::Close || item.part == Part::Bar || item.part == Part::Popover) {
+    if (item.part == Part::Widget
+        || item.part == Part::Close
+        || item.part == Part::Bar
+        || item.part == Part::Popover
+        || item.part == Part::Panel) {
       add(item.rect, 0.0F);
     }
   }
@@ -1725,6 +1969,19 @@ void WidgetEditOverlay::updateContentRegion(OverlaySurface& surface) {
 bool WidgetEditOverlay::onPointerEvent(const PointerEvent& event) {
   if (!isOpen()) {
     return false;
+  }
+  // An open list takes every press: one outside it closes it and does nothing else.
+  for (const auto& surface : m_surfaces) {
+    if (surface->selects == nullptr || !surface->selects->isSelectDropdownOpen()) {
+      continue;
+    }
+    if (surface->selects->onPointerEvent(event)) {
+      return true;
+    }
+    if (event.type == PointerEvent::Type::Button && event.pressed) {
+      surface->selects->closeSelectDropdown();
+      return true;
+    }
   }
   auto* target = static_cast<wl_surface*>(event.nativeSurface);
   if (target == nullptr) {
@@ -1749,6 +2006,7 @@ bool WidgetEditOverlay::onPointerEvent(const PointerEvent& event) {
     break;
   case PointerEvent::Type::Leave:
     surface.dispatcher.pointerLeave();
+    surface.styleHovered = false;
     // Also a cancelled touch: the release of this press never comes.
     if (m_press && m_press->screen == surface.key) {
       endPress(false);
@@ -1773,6 +2031,12 @@ bool WidgetEditOverlay::onPointerEvent(const PointerEvent& event) {
     break;
   case PointerEvent::Type::Axis: {
     const ViewItem* item = desktop_edit::hitTest(surface.view, x, y);
+    if (item != nullptr && item->part == Part::Panel) {
+      surface.dispatcher.pointerAxis(
+          x, y, event.axis, event.axisSource, event.axisValue, event.axisDiscrete, event.axisValue120, event.axisLines
+      );
+      break;
+    }
     if (item != nullptr && (item->part == Part::Tile || item->part == Part::Gallery || item->part == Part::Chip)) {
       float step = event.axisLines != 0.0F ? event.axisLines * Tokens::spaceP48 * uiScale()
                                            : static_cast<float>(event.axisValue) * 4.0F;
@@ -1793,8 +2057,10 @@ bool WidgetEditOverlay::onPointerEvent(const PointerEvent& event) {
     break;
   }
   }
-  // Only the search field draws anything of its own on input.
-  if (m_session != nullptr && surface.root->paintDirty()) {
+  // Only the search field and the style panel draw anything of their own on input.
+  if (m_session != nullptr && surface.style != nullptr && surface.style->layoutDirty()) {
+    surface.surface->requestLayout();
+  } else if (m_session != nullptr && surface.root->paintDirty()) {
     surface.surface->requestRedraw();
   }
   return true;
@@ -1811,6 +2077,13 @@ void WidgetEditOverlay::press(OverlaySurface& surface, const PointerEvent& event
   m_press = Press{surface.key, item != nullptr ? std::optional(*item) : std::nullopt, x, y, false};
   if (item != nullptr && item->part == Part::Search) {
     setSearchFocus(&surface);
+    surface.dispatcher.pointerButton(x, y, event.button, true, event.serial, event.time, event.touch);
+    return;
+  }
+  if (item != nullptr && item->part == Part::Panel) {
+    if (typingSurface() != nullptr) {
+      setSearchFocus(nullptr);
+    }
     surface.dispatcher.pointerButton(x, y, event.button, true, event.serial, event.time, event.touch);
     return;
   }
@@ -1837,6 +2110,11 @@ void WidgetEditOverlay::motion(OverlaySurface& surface, const PointerEvent& even
       return;
     }
   }
+  if (surface.dispatcher.pointerCaptured() && m_press && m_press->item && m_press->item->part == Part::Panel) {
+    // A held slider follows the pointer off the panel too.
+    surface.dispatcher.pointerMotion(x, y, event.serial);
+    return;
+  }
   const ViewItem* item = desktop_edit::hitTest(surface.view, x, y);
   const auto same = [](const std::optional<ViewItem>& a, const ViewItem* b) {
     return a.has_value() == (b != nullptr)
@@ -1846,9 +2124,13 @@ void WidgetEditOverlay::motion(OverlaySurface& surface, const PointerEvent& even
     m_hover = item != nullptr ? std::optional(*item) : std::nullopt;
     invalidate(surface);
   }
-  if (item != nullptr && item->part == Part::Search) {
+  const bool overStyle = item != nullptr && item->part == Part::Panel;
+  // One motion past the panel's edge, so that the control the pointer left hears of it.
+  if (std::exchange(surface.styleHovered, overStyle) || overStyle || (item != nullptr && item->part == Part::Search)) {
     surface.dispatcher.pointerMotion(x, y, event.serial);
-    return;
+    if (overStyle || (item != nullptr && item->part == Part::Search)) {
+      return;
+    }
   }
   CursorShape shape = CursorShape::Default;
   if (item != nullptr && (item->part == Part::Widget || item->part == Part::Tile)) {
@@ -1869,7 +2151,7 @@ void WidgetEditOverlay::release(OverlaySurface& surface, const PointerEvent& eve
   if (!press || press->dragging) {
     return;
   }
-  if (press->item && press->item->part == Part::Search) {
+  if (press->item && (press->item->part == Part::Search || press->item->part == Part::Panel)) {
     surface.dispatcher.pointerButton(x, y, event.button, false, event.serial, event.time, event.touch);
     return;
   }
@@ -1896,6 +2178,9 @@ void WidgetEditOverlay::beginDrag(const Screen& screen) {
     m_ghostType = offer.type;
     GridWidgetState widget;
     widget.type = offer.type;
+    if (offer.entry != nullptr) {
+      widget.settings = offer.entry->newSettings;
+    }
     dispatch(
         desktop_edit::BeginDragNew{
             std::move(widget), offer.entry != nullptr ? offer.entry->defaultSize : WidgetSize::Small, screen.key,
@@ -1938,6 +2223,7 @@ void WidgetEditOverlay::click(const ViewItem& item, const std::string& screen) {
     break;
   case Part::Close:
     m_focus.reset();
+    closeStyle();
     dispatch(desktop_edit::Remove{item.id});
     break;
   case Part::Size:
@@ -1948,9 +2234,11 @@ void WidgetEditOverlay::click(const ViewItem& item, const std::string& screen) {
       }
     }
     break;
+  case Part::Style:
+    openStyle(item.id);
+    break;
   case Part::Undo:
-    closePopover();
-    dispatch(desktop_edit::Undo{});
+    undo();
     break;
   case Part::Tidy:
     closePopover();
@@ -1978,6 +2266,7 @@ void WidgetEditOverlay::click(const ViewItem& item, const std::string& screen) {
   case Part::Gallery:
   case Part::Bar:
   case Part::Popover:
+  case Part::Panel:
     refresh();
     break;
   }
@@ -1988,16 +2277,52 @@ void WidgetEditOverlay::openWidget(const std::string& id) {
       choosing != nullptr && choosing->id == id) {
     return;
   }
+  if (const auto* styling = std::get_if<desktop_edit::Styling>(&m_state.mode);
+      styling != nullptr && styling->id == id) {
+    return;
+  }
+  closeStyle();
   dispatch(desktop_edit::Select{id});
   if (sizesOf(id).size() >= 2) {
     dispatch(desktop_edit::OpenPopover{id});
+  } else {
+    openStyle(id);
   }
+}
+
+void WidgetEditOverlay::openStyle(const std::string& id) {
+  m_styleSpecs.reset();
+  if (!styleSpecsOf(id).empty()) {
+    m_noRoomSaid = false;
+    dispatch(desktop_edit::OpenStyle{id});
+    announce(i18n::tr("desktop-widgets.style.open"));
+  }
+}
+
+void WidgetEditOverlay::closeStyle() {
+  if (!std::holds_alternative<desktop_edit::Styling>(m_state.mode)) {
+    return;
+  }
+  // A text still being typed is taken as its field loses the focus.
+  if (OverlaySurface* surface = styleSurface()) {
+    surface->dispatcher.setFocus(nullptr);
+  }
+  dispatch(desktop_edit::Escape{});
+}
+
+void WidgetEditOverlay::undo() {
+  // The style panel stays open and shows what came back.
+  if (std::holds_alternative<desktop_edit::Choosing>(m_state.mode)) {
+    closePopover();
+  }
+  dispatch(desktop_edit::Undo{});
 }
 
 void WidgetEditOverlay::closePopover() {
   if (const auto* choosing = std::get_if<desktop_edit::Choosing>(&m_state.mode)) {
     dispatch(desktop_edit::Select{std::string(choosing->id)});
   }
+  closeStyle();
 }
 
 void WidgetEditOverlay::resizeSelected(WidgetSize size) {
@@ -2020,6 +2345,9 @@ void WidgetEditOverlay::addOffer(int index, const std::string& screen) {
   const desktop_edit::Offer offer = m_offers[static_cast<std::size_t>(index)];
   GridWidgetState widget;
   widget.type = offer.type;
+  if (offer.entry != nullptr) {
+    widget.settings = offer.entry->newSettings;
+  }
   closePopover();
   // The free place nearest to the middle of the room above what is shown at the bottom.
   float roomHeight = found->usable.height;
@@ -2127,7 +2455,7 @@ void WidgetEditOverlay::moveFocus(bool backwards) {
     closePopover();
     dispatch(desktop_edit::Select{next.id});
     announce(placeText(next.id));
-  } else if (next.part != Part::Size) {
+  } else if (next.part != Part::Size && next.part != Part::Style) {
     closePopover();
     dispatch(desktop_edit::Select{});
     const EditMetrics metrics = EditMetrics::at(uiScale());
@@ -2148,6 +2476,8 @@ void WidgetEditOverlay::moveFocus(bool backwards) {
     announce(i18n::tr("desktop-widgets.edit.tidy-up"));
   } else if (next.part == Part::Done) {
     announce(i18n::tr("desktop-widgets.edit.done"));
+  } else if (next.part == Part::Style) {
+    announce(i18n::tr("desktop-widgets.style.open"));
   } else if (next.part == Part::Chip && index < m_filters.size()) {
     announce(i18n::tr(desktop_edit::filterNameKey(m_filters[index])));
   } else if (next.part == Part::Tile && index < m_offers.size()) {
@@ -2183,6 +2513,12 @@ void WidgetEditOverlay::onKeyboardEvent(const KeyboardEvent& event) {
   if (!isOpen()) {
     return;
   }
+  for (const auto& each : m_surfaces) {
+    if (each->selects != nullptr && each->selects->isSelectDropdownOpen()) {
+      each->selects->onKeyboardEvent(event);
+      return;
+    }
+  }
   OverlaySurface* surface = typingSurface();
   const bool typing = surface != nullptr;
   const bool tab = event.sym == XKB_KEY_Tab || event.sym == XKB_KEY_ISO_Left_Tab;
@@ -2190,6 +2526,9 @@ void WidgetEditOverlay::onKeyboardEvent(const KeyboardEvent& event) {
   if (typing && !tab && event.sym != XKB_KEY_Escape && !enter) {
     surface->dispatcher.keyEvent(event.sym, event.utf32, event.modifiers, event.pressed, event.preedit);
     surface->surface->requestRedraw();
+    return;
+  }
+  if (OverlaySurface* styled = styleSurface(); !typing && styled != nullptr && styleKey(*styled, event)) {
     return;
   }
   if (!event.pressed || event.preedit) {
@@ -2264,8 +2603,7 @@ void WidgetEditOverlay::onKeyboardEvent(const KeyboardEvent& event) {
   }
   if ((event.modifiers & KeyMod::Ctrl) != 0) {
     if (event.sym == XKB_KEY_z || event.sym == XKB_KEY_Z) {
-      closePopover();
-      dispatch(desktop_edit::Undo{});
+      undo();
     }
     return;
   }
@@ -2277,6 +2615,37 @@ void WidgetEditOverlay::onKeyboardEvent(const KeyboardEvent& event) {
     resizeSelected(WidgetSize::Large);
   } else if ((event.sym == XKB_KEY_Delete || event.sym == XKB_KEY_BackSpace) && selected) {
     m_focus.reset();
+    closeStyle();
     dispatch(desktop_edit::Remove{*selected});
   }
+}
+
+bool WidgetEditOverlay::styleKey(OverlaySurface& surface, const KeyboardEvent& event) {
+  const bool tab = event.sym == XKB_KEY_Tab || event.sym == XKB_KEY_ISO_Left_Tab;
+  const InputArea* focused = surface.style->focused() ? surface.dispatcher.focusedArea() : nullptr;
+  if (tab || event.sym == XKB_KEY_Escape) {
+    if (!event.pressed || event.preedit) {
+      return true;
+    }
+    if (tab) {
+      m_keyboardFocus = true;
+      surface.style->cycleFocus(event.sym == XKB_KEY_ISO_Left_Tab || (event.modifiers & KeyMod::Shift) != 0);
+      surface.surface->requestLayout();
+    } else {
+      // Back on the widget it belongs to.
+      m_focus = FocusStop{Part::Widget, surface.style->id(), 0};
+      closeStyle();
+    }
+    return true;
+  }
+  const bool typing = focused != nullptr && focused->textInputClient() != nullptr;
+  if (focused == nullptr
+      || (!typing && (event.modifiers & KeyMod::Ctrl) != 0 && (event.sym == XKB_KEY_z || event.sym == XKB_KEY_Z))) {
+    return false;
+  }
+  surface.dispatcher.keyEvent(event.sym, event.utf32, event.modifiers, event.pressed, event.preedit);
+  if (m_session != nullptr) {
+    surface.surface->requestLayout();
+  }
+  return true;
 }

@@ -117,7 +117,8 @@
     "password": "Asks for your password",
     "file": "A file",
     "file-packed": "Installed from a file you opened",
-    "file-stays": "No updates from the App Store"
+    "file-stays": "No updates from the App Store",
+    "android": "An Android app"
   },
   "access": {
     "title": "What it can touch",
@@ -180,6 +181,10 @@
     "broken": "The file is damaged.",
     "distribution": "It is made for another system.",
     "architecture": "It is made for another kind of processor.",
+    "runner": "Droiduin, which runs Android apps, isn't on this computer.",
+    "phone": "It is made only for phones.",
+    "refused": "It can't be installed on this computer.",
+    "android": "It couldn't be installed.",
     "file-gone": "The file isn't there any more.",
     "file-update-first": "It needs something that this computer can't get.",
     "file-conflict": "It would remove or replace something you were not asked about.",
@@ -491,7 +496,7 @@
     },
     "other": {
       "title": "This isn't an app",
-      "why": "There is no AppImage and no Debian package in it, whatever its name says."
+      "why": "There is no AppImage, Debian package or Android app in it, whatever its name says."
     },
     "broken": {
       "title": "This file can't be read",
@@ -501,6 +506,22 @@
       "title": "It didn't install",
       "as-before": "Your computer is as it was before."
     },
+    "android": {
+      "kind": "Android app",
+      "runner": "Android apps need Droiduin to run, and it isn't on this computer. Nothing was installed.",
+      "look-again": "Look again",
+      "phone": "It is made only for phones. Settings has an extra part for such apps, which may run it. Nothing was installed.",
+      "settings": "Open Settings",
+      "refused": "It can't be installed on this computer.",
+      "signature-none": "Nobody signed it, so there is no telling who made it",
+      "signature-broken": "Changed after its maker signed it, so it may not be what it says",
+      "other-maker": "The one you have was made by someone else, and this one gets its files",
+      "guarded": "Checks that it runs on a phone, so it may not work here",
+      "no-app": "Brings nothing to open, like a part for another app",
+      "preparing": "Getting it ready, which can take a minute",
+      "goes-on": "It goes on if you close this window"
+    },
+    "install-anyway": "Install anyway",
     "foot": {
       "from": "Downloaded from {host}",
       "from-by": "Downloaded from {host}, opened by {name}",

@@ -74,9 +74,10 @@ LocationService::LocationService(ConfigService& configService, HttpClient& httpC
     : m_configService(configService), m_httpClient(httpClient) {}
 
 void LocationService::initialize() {
-  m_config = m_configService.config().location;
+  m_config = locationSettings(m_configService.config());
   m_configService.addReloadCallback(
-      [](const ConfigChangeSet& change) { return change.location; }, [this] { onConfigReload(); }, "location"
+      [](const ConfigChangeSet& change) { return change.changed<LocationConfig>(); }, [this] { onConfigReload(); },
+      "location"
   );
   loadCache();
   if (m_systemBus != nullptr) {
@@ -169,7 +170,7 @@ void LocationService::tick() {
 }
 
 void LocationService::onConfigReload() {
-  const LocationConfig next = m_configService.config().location;
+  const LocationConfig next = locationSettings(m_configService.config());
   if (next == m_config) {
     return;
   }

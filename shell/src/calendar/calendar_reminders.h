@@ -1,7 +1,7 @@
 #pragma once
 
+#include "calendar/calendar_settings.h"
 #include "calendar/calendar_types.h"
-#include "config/config_types.h"
 
 #include <chrono>
 #include <cstdint>

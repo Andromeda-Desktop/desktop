@@ -258,7 +258,7 @@ const Schema<SessionSettings>& sessionSettingsSchema() {
 
 const andromeda::config::FeatureSettings& sessionFeatureSettings() {
   static const andromeda::config::FeatureSettings feature = andromeda::config::declareSettings<SessionSettings>(
-      "shell", "session", "picture_text", sessionSettingsSchema(), resolveSessionSettings, nullptr, mergeSessionTable
+      "shell", "session", sessionSettingsSchema(), resolveSessionSettings, nullptr, mergeSessionTable
   );
   return feature;
 }

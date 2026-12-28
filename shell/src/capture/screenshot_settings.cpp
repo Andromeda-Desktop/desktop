@@ -145,8 +145,7 @@ const Schema<ScreenshotSettings>& screenshotSettingsSchema() {
 }
 
 const andromeda::config::FeatureSettings& screenshotFeatureSettings() {
-  static const andromeda::config::FeatureSettings feature = andromeda::config::declareSettings<ScreenshotSettings>(
-      "shell", "screenshot", "mpris", screenshotSettingsSchema()
-  );
+  static const andromeda::config::FeatureSettings feature =
+      andromeda::config::declareSettings<ScreenshotSettings>("shell", "screenshot", screenshotSettingsSchema());
   return feature;
 }

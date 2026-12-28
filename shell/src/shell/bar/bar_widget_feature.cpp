@@ -152,8 +152,9 @@ namespace settings {
           .allowUnknownPaths = {},
           .knowsPath = [](const std::vector<std::string>&) { return false; },
       };
-      andromeda::config::FeatureSettings declared =
-          andromeda::config::declareRootSection<BarWidgets>("bar", std::move(row), barWidgetsEqual);
+      andromeda::config::FeatureSettings declared = andromeda::config::declareRootSection<BarWidgets>(
+          andromeda::config::RootPlace::BeforeStore, std::move(row), barWidgetsEqual
+      );
       declared.defaults = [] {
         BarWidgets widgets;
         andromeda::config::seedBuiltinWidgets(widgets);

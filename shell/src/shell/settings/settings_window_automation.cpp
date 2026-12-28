@@ -2,6 +2,8 @@
 #include "core/deferred_call.h"
 #include "core/process/process.h"
 #include "dbus/mpris/mpris_service.h"
+#include "dbus/mpris/mpris_settings.h"
+#include "hooks/hook_settings.h"
 #include "hooks/legacy_env.h"
 #include "i18n/i18n.h"
 #include "protocols/xdg_dirs.h"
@@ -79,15 +81,17 @@ void SettingsWindow::addAutomationContent(float scale) {
       *m_contentContainer,
       settings::SettingsAutomationContext{
           .scale = scale,
-          .hooks = &m_config->config().hooks,
-          .openRule = [this](std::optional<std::size_t> hook,
-                             std::optional<std::size_t> command) { openHookRuleEditor(hook, command); },
+          .hooks = &hooksSettings(m_config->config()),
+          .openRule = [this](
+                          std::optional<std::size_t> hook, std::optional<std::size_t> command
+                      ) { openHookRuleEditor(hook, command); },
           .setEnabled =
               [this](std::size_t hook, std::string command, bool enabled) {
                 if (m_config == nullptr) {
                   return;
                 }
-                auto disabled = m_config->config().hooks.disabled[static_cast<std::size_t>(kHookKinds[hook].value)];
+                auto disabled =
+                    hooksSettings(m_config->config()).disabled[static_cast<std::size_t>(kHookKinds[hook].value)];
                 std::erase(disabled, command);
                 if (!enabled) {
                   disabled.push_back(std::move(command));
@@ -111,10 +115,10 @@ void SettingsWindow::openHookRuleEditor(std::optional<std::size_t> hookIndex, st
   }
 
   const auto commandsOf = [this](std::size_t hook) {
-    return m_config->config().hooks.commands[static_cast<std::size_t>(kHookKinds[hook].value)];
+    return hooksSettings(m_config->config()).commands[static_cast<std::size_t>(kHookKinds[hook].value)];
   };
   const auto disabledOf = [this](std::size_t hook) {
-    return m_config->config().hooks.disabled[static_cast<std::size_t>(kHookKinds[hook].value)];
+    return hooksSettings(m_config->config()).disabled[static_cast<std::size_t>(kHookKinds[hook].value)];
   };
   const auto hookPath = [](std::size_t hook) {
     return std::vector<std::string>{"hooks", std::string(kHookKinds[hook].key)};
@@ -345,12 +349,12 @@ void SettingsWindow::addServicesContent(
     return nullptr;
   };
 
-  const std::vector<std::string>& blacklist = m_config->config().shell.mpris.blacklist;
+  const std::vector<std::string>& blacklist = mprisSettings(m_config->config()).blacklist;
   const auto setHidden = [this](const MprisPlayerInfo& player, bool shown) {
     if (m_config == nullptr) {
       return;
     }
-    auto next = m_config->config().shell.mpris.blacklist;
+    auto next = mprisSettings(m_config->config()).blacklist;
     std::erase_if(next, [&](const std::string& token) { return mprisPlayerBlacklisted({token}, player); });
     if (!shown) {
       next.push_back(mprisPlayerBlacklistToken(player));

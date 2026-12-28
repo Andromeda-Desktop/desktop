@@ -8,7 +8,7 @@ set -euo pipefail
 kind=$1 out=$(realpath "$2") release=${3:-}
 here=$(cd "$(dirname "$(realpath "$0")")/.." && pwd)
 
-for folder in picture-text-models; do
+for folder in picture-text-models depth-model; do
   pkgbuild=$here/pkg/$folder/PKGBUILD
   case $kind in
     arch) file=$(source "$pkgbuild" && echo "$pkgname-$pkgver-$pkgrel-any.pkg.tar.zst") ;;

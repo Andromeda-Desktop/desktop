@@ -459,7 +459,7 @@ build = "shell"
 name = "stats (the computer's numbers in the bar)"
 keywords = ["stats", "cpu", "processor", "memory", "temperature", "gpu", "graphics", "network", "live pills", "center"]
 module = "shell"
-entry = ["shell/src/shell/bar/widgets/stats_widget.cpp", "shell/src/shell/live_activity/stats_pick.h", "shell/src/shell/stats/stats_panel.cpp", "shell/src/system/system_monitor_service.cpp"]
+entry = ["shell/src/shell/bar/widgets/stats_widget.cpp", "shell/src/shell/live_activity/stats_pick.h", "shell/src/shell/stats/stats_panel.cpp", "shell/src/app/stats_feature.cpp","shell/src/system/system_monitor_service.cpp"]
 test = "tests/e2e/stats_pill.sh"
 build = "shell"
 
@@ -705,7 +705,7 @@ build = "shell"
 name = "notification focus and do not disturb"
 keywords = ["focus", "do not disturb", "dnd", "focus mode", "quiet"]
 module = "shell"
-entry = ["shell/src/notification/focus.cpp", "shell/src/notification/notification_filter.cpp"]
+entry = ["shell/src/notification/focus.cpp", "shell/src/notification/notification_filter.cpp", "shell/src/app/modules/focus_module.cpp"]
 test = "tests/e2e/desktop_dnd.sh"
 build = "shell"
 
@@ -1369,7 +1369,7 @@ notes = "Every release carries andromeda-symbols-TAG[-ubuntu|-debian]-x86_64.tar
 name = "plain start of the compositor after repeated crashes"
 keywords = ["plain start", "compositor crash", "crash loop", "start limit", "session ends", "without effects"]
 module = "compositor"
-entry = ["compositor/src/config/plain_start.cpp", "compositor/data/andromeda.service.in", "protocol/crash_times.h", "shell/src/app/application_ipc.cpp"]
+entry = ["compositor/src/config/plain_start.cpp", "compositor/data/andromeda.service.in", "protocol/crash_times.h", "shell/src/app/compositor_notices.cpp"]
 test = "tests/e2e/plain_start.sh"
 build = "compositor"
 notes = "Unit test: plain-start; harness check: session/restart_plain. The config-reload action ends it. Notes in compositor/docs/design/configuration-reload.md."
@@ -1518,13 +1518,13 @@ build = "system"
 notes = "Apps from other places: packages.rs (apt and pacman, through UpdateHelper1.Apps) and snap.rs (snapd). Which package is which app is in the andromeda-packages crate, which the helper reads too, so it takes an app's id and never a package's name. Apps tried for a day: trials.rs, woken every hour by andromeda-store-trials.timer while there is one."
 
 [[feature]]
-name = "Store1: downloaded .deb and AppImage files"
-keywords = ["deb", "appimage", "app file", "downloaded app", "install file", "open once", "double-click install"]
+name = "Store1: downloaded .deb, AppImage and Android files"
+keywords = ["deb", "appimage", "apk", "xapk", "android app file", "app file", "downloaded app", "install file", "open once", "double-click install"]
 module = "system"
-entry = ["system/crates/andromeda-store/src/service/from_file.rs", "system/crates/andromeda-store/src/appimages.rs", "system/crates/andromeda-store/src/debs.rs", "system/crates/andromeda-app-file/src", "system/crates/andromeda-update-helper/src/transaction_apt_file.rs"]
+entry = ["system/crates/andromeda-store/src/service/from_file.rs", "system/crates/andromeda-store/src/appimages.rs", "system/crates/andromeda-store/src/debs.rs", "system/crates/andromeda-store/src/android.rs", "system/crates/andromeda-app-file/src", "system/crates/andromeda-update-helper/src/transaction_apt_file.rs"]
 test = "system/tests/app_files_bus.py"
 build = "system"
-notes = "andromeda-app-file reads a file nobody trusts yet: no network, no files but its input, nothing in it runs. An AppImage is unpacked into ~/.local/share/andromeda/apps, so it needs no FUSE. A package goes through UpdateHelper1.Apps.InstallFile, which undoes everything when it fails and keeps a record, so that a removal takes what came along. The test changes the packages of its machine: containers only."
+notes = "andromeda-app-file reads a file nobody trusts yet: no network, no files but its input, nothing in it runs. An AppImage is unpacked into ~/.local/share/andromeda/apps, so it needs no FUSE. A package goes through UpdateHelper1.Apps.InstallFile, which undoes everything when it fails and keeps a record, so that a removal takes what came along. An Android app is droiduin's to read, install and remove (docs/install-window.md in Andromeda-Desktop/droiduin); the sandboxed reader only tells it from other ZIP files. The test changes the packages of its machine: containers only."
 
 [[feature]]
 name = "UpdateHelper1.Apps (installs and removes one app of the distribution)"
@@ -1697,7 +1697,7 @@ notes = "Others logged in: Sleep first, and an administrator's password before a
 name = "switch user: coming back (Away 42 min)"
 keywords = ["switch user", "came back", "away", "welcome back", "resume playing"]
 module = "shell"
-entry = ["shell/src/shell/live_activity/came_back.h", "shell/src/app/application_services.cpp"]
+entry = ["shell/src/shell/live_activity/came_back.h", "shell/src/app/modules/away_module.cpp"]
 test = "tests/e2e/switch_user_return.sh"
 build = "shell"
 
@@ -1705,7 +1705,7 @@ build = "shell"
 name = "switch user: a timer of somebody in the background"
 keywords = ["switch user", "timer", "alarm", "ring", "background timer"]
 module = "shell"
-entry = ["system/crates/andromeda-system/src/people.rs", "shell/src/app/application_services.cpp"]
+entry = ["system/crates/andromeda-system/src/people.rs", "shell/src/app/modules/away_module.cpp"]
 test = "tests/e2e/switch_user_ring.sh"
 build = "shell"
 
@@ -1920,7 +1920,7 @@ module = "shell"
 entry = ["apps/store/src", "apps/store/meson.build", "system/crates/andromeda-store/src/shelves.rs"]
 test = "tests/e2e/store_window.sh"
 build = "shell"
-notes = "Entry is a directory. Own meson tree (apps/store/meson.build). A window over org.andromeda.Store1 (andromeda-services store_service); places, tasks and what is compared are in shelves.rs, permissions the user takes away in access.rs, updates and the way back in updates.rs (page: store_updates.cpp, test: tests/e2e/store_updates.sh). Your apps: store_yours.cpp (test: tests/e2e/store_your_apps.sh); where an app comes from: sourcePicker in store_pages.cpp (test: tests/e2e/store_places.sh); sets of apps and the button to try one for a day: store_sets.cpp and appHeader (test: tests/e2e/store_sets.sh); ratings, reviews and download counts: store_reviews.cpp over opinions.rs, asked only after a yes on an app's page and never for a list (test: tests/e2e/store_reviews.sh); the window for a downloaded .deb or AppImage: file_window.cpp (test: tests/e2e/store_files.sh); when an app was last opened comes from the shell (shell/src/system/app_opened.cpp, format in protocol/app_opened_log.h)."
+notes = "Entry is a directory. Own meson tree (apps/store/meson.build). A window over org.andromeda.Store1 (andromeda-services store_service); places, tasks and what is compared are in shelves.rs, permissions the user takes away in access.rs, updates and the way back in updates.rs (page: store_updates.cpp, test: tests/e2e/store_updates.sh). Your apps: store_yours.cpp (test: tests/e2e/store_your_apps.sh); where an app comes from: sourcePicker in store_pages.cpp (test: tests/e2e/store_places.sh); sets of apps and the button to try one for a day: store_sets.cpp and appHeader (test: tests/e2e/store_sets.sh); ratings, reviews and download counts: store_reviews.cpp over opinions.rs, asked only after a yes on an app's page and never for a list (test: tests/e2e/store_reviews.sh); the window for a downloaded .deb, AppImage or Android app: file_window.cpp (test: tests/e2e/store_files.sh); when an app was last opened comes from the shell (shell/src/system/app_opened.cpp, format in protocol/app_opened_log.h)."
 
 [[feature]]
 name = "apps: Notes"
@@ -2217,6 +2217,54 @@ keywords = ["hook", "hooks", "battery hook", "event hook", "user script"]
 module = "shell"
 entry = ["shell/src/hooks/hook_manager.cpp", "shell/src/hooks/battery_hook_state.cpp"]
 test = "shell/tests/hook_manager_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "shell: service modules (start order, reload, stop)"
+keywords = ["service module", "service host", "module", "startup", "start order"]
+module = "shell"
+entry = ["shell/src/app/service_host.h", "shell/src/app/modules", "shell/src/app/application_services.cpp"]
+test = "shell/tests/service_host_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "shell: settings owned by their feature"
+keywords = ["feature settings", "settings owner", "feature list", "stored state", "config schema", "setting"]
+module = "shell"
+entry = ["shell/src/config/feature_settings.h", "shell/src/config/stored_state.h", "shell/src/app/feature_list.cpp", "shell/src/config/config_service.cpp"]
+test = "shell/tests/config_wallpaper_batch_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "brightness, schedule and ambient light"
+keywords = ["brightness", "backlight", "ambient light", "brightness schedule", "idle dim"]
+module = "shell"
+entry = ["shell/src/app/modules/brightness_module.cpp", "shell/src/system/brightness_service.cpp", "shell/src/system/brightness_schedule.cpp"]
+test = "shell/tests/brightness_service_test.cpp"
+build = "shell"
+
+[[feature]]
+name = "night light"
+keywords = ["night light", "gamma", "warm", "colour temperature", "day night"]
+module = "shell"
+entry = ["shell/src/app/modules/night_light_module.cpp", "shell/src/system/gamma_service.cpp", "shell/src/system/day_night_schedule.cpp"]
+test = ""
+build = "shell"
+
+[[feature]]
+name = "screen time"
+keywords = ["screen time", "usage", "app time"]
+module = "shell"
+entry = ["shell/src/app/modules/screen_time_module.cpp", "shell/src/system/screen_time_service.cpp"]
+test = ""
+build = "shell"
+
+[[feature]]
+name = "checks: runtime counts and growth"
+keywords = ["counts", "growth", "wake-ups", "draw calls", "frames per scene", "memory per panel"]
+module = "shell"
+entry = ["tests/counts.sh", "tests/counts-limits.tsv", "tests/growth.sh", "shell/src/app/growth_features.cpp"]
+test = "tests/counts.sh"
 build = "shell"
 
 [[feature]]

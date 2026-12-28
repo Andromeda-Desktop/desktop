@@ -119,7 +119,7 @@ int main() {
     DirectoryWatcher dirs;
     CalendarService service(config, http, store, keys, dirs);
     service.initialize();
-    TEST_CHECK(!config.config().calendar.enabled);
+    TEST_CHECK(!calendarSettings(config.config()).enabled);
     TEST_CHECK(service.localCalendars().empty());
 
     const local_seconds start = floor<days>(current_zone()->to_local(system_clock::now())) + days{2} + 13h;
@@ -128,8 +128,8 @@ int main() {
     TEST_CHECK(added.status == EditStatus::Done);
     TEST_CHECK(!added.id.empty());
     pumpUntil(service, [&] { return service.snapshot().events.size() == 5; });
-    TEST_CHECK(config.config().calendar.enabled);
-    TEST_CHECK(config.config().calendar.accounts.size() == 1);
+    TEST_CHECK(calendarSettings(config.config()).enabled);
+    TEST_CHECK(calendarSettings(config.config()).accounts.size() == 1);
     TEST_CHECK(service.localCalendars().size() == 1);
     TEST_CHECK(service.localCalendars()[0].name == "Personal");
     const auto folder = root / "data" / "calendars" / "personal";

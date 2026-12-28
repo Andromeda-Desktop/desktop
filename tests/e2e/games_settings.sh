@@ -14,7 +14,7 @@ export GAME=$ROOT/compositor/build-debug/tests/game-client
 boot_headless 1
 printf '\n[include.optional]\nfiles = ["displays.toml"]\n\n[[window_rule]]\nmatch.app_id = "^game-client$"\ngame = true\n' >> "$RUNTIME/andromeda.toml"
 run "$ANDROMEDA" msg config-reload > /dev/null
-printf '\n[weather]\nenabled = false\n' >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
+printf '\n[weather]\nenabled = false\n\n[accessibility]\nui_scale = 1.0\n' >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
 with_noctalia '
   fail() { echo "FAIL: $*" >&2; "$ANDROMEDA" frame-rates --json >&2; "$NOCTALIA" msg stats >&2; exit 1; }
   at() { "$POINTER" 1280 720 move "$@" > /dev/null; }
@@ -57,14 +57,19 @@ with_noctalia '
   poll_for 5 says "^[0-9]+fps" || fail "the bar does not show the frame rate"
   at 756 400 notch 1 notch 1 notch 1 notch 1 notch 1 notch 1 notch 1 notch 1
   picture end
-  press 1204 331 # Frame Rate
+  press 1054 574 # In the system bar while a game is open: its values come below
+  picture opened
+  at 756 400 notch 1 notch 1 notch 1 notch 1 notch 1 notch 1 notch 1 notch 1
+  picture values
+  press 1161 338 # Frame Rate
   no_rate() { ! says "fps"; }
   poll_for 5 no_rate || fail "the switch leaves the frame rate in the bar"
   kill "$player"; wait "$player" 2> /dev/null || true
 
   # Its name stays when it is closed, until it is removed.
+  "$NOCTALIA" msg settings-open games > /dev/null # from the top again
   picture closed
-  press 574 190 # Remove
+  press 630 605 # Remove
   gone() { ! grep -rqs "Hollow Vale" "$RUNTIME/home/.local/state"; }
   poll_for 5 gone || fail "a removed game is still kept"
 '

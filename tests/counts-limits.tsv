@@ -6,29 +6,33 @@ rest_timeouts	<=28	17 to 22 seen; a timer that runs once a second adds 20
 control_center_frames	<=30	screen frames for opening Control Center; 21 to 23 seen
 control_center_shell_frames	<=30	shell repaints for opening Control Center; 21 to 23 seen
 dock_frames	<=32	screen frames for showing the dock; 24 to 26 seen
-rest_frames	5	an idle desktop draws nothing
-rest_panels_built	3	a panel nobody opened costs memory
+rest_frames	<=5	an idle desktop draws nothing but the bar's stats, every 4 s: 0 to 5 in the window
+rest_panels_built	2	a panel nobody opened costs memory
 tick_frames	<=4	screen frames for a clock tick; 3, and 4 when the bar's stats repaint in the same second
 tick_shell_frames	<=4	shell repaints for a clock tick; 3, and 4 when the bar's stats repaint in the same second
 launcher_frames	16	screen frames for opening the launcher
 launcher_shell_frames	14	shell repaints for opening the launcher
-dock_shell_frames	3	shell repaints for showing the dock
-dock_draws	21	merged draw calls in the busiest shell frame of showing the dock
-deps_rank_01	662	objects compiled after an edit of the header at this place among the most included
-deps_rank_02	624	objects compiled after an edit of the header at this place among the most included
-deps_rank_03	616	objects compiled after an edit of the header at this place among the most included
-deps_rank_04	589	objects compiled after an edit of the header at this place among the most included
-deps_rank_05	587	objects compiled after an edit of the header at this place among the most included
-deps_rank_06	577	objects compiled after an edit of the header at this place among the most included
-deps_rank_07	523	objects compiled after an edit of the header at this place among the most included
-deps_rank_08	512	objects compiled after an edit of the header at this place among the most included
-deps_rank_09	503	objects compiled after an edit of the header at this place among the most included
-deps_rank_10	502	objects compiled after an edit of the header at this place among the most included
-deps_rank_11	498	objects compiled after an edit of the header at this place among the most included
-deps_rank_12	497	objects compiled after an edit of the header at this place among the most included
-deps_rank_13	477	objects compiled after an edit of the header at this place among the most included
-deps_rank_14	469	objects compiled after an edit of the header at this place among the most included
-deps_rank_15	465	objects compiled after an edit of the header at this place among the most included
-deps_config_types_h	422	objects compiled after an edit of config/config_types.h
-deps_panel_h	49	objects compiled after an edit of shell/panel/panel.h
-deps_builders_h	297	objects compiled after an edit of ui/builders.h
+dock_shell_frames	<=4	shell repaints for showing the dock; 3, and 4 when the bar's stats repaint in the same second
+dock_draws	14	merged draw calls in the busiest shell frame of showing the dock
+focus_frames	<=30	screen frames while focus moves to another window: the dock's mark slides for 0.4 s; 22 seen
+focus_beside_bar_frames	<=28	shell repaints for it outside the bar; 20 seen
+title_beside_bar_frames	0	a new window title is the bar's alone
+title_shell_frames	<=2	shell repaints for a new title of the focused window; 1, and 2 when the bar's stats repaint in the same second
+deps_rank_01	707	objects compiled after an edit of the header at this place among the most included
+deps_rank_02	685	objects compiled after an edit of the header at this place among the most included
+deps_rank_03	632	objects compiled after an edit of the header at this place among the most included
+deps_rank_04	630	objects compiled after an edit of the header at this place among the most included
+deps_rank_05	619	objects compiled after an edit of the header at this place among the most included
+deps_rank_06	576	objects compiled after an edit of the header at this place among the most included
+deps_rank_07	544	objects compiled after an edit of the header at this place among the most included
+deps_rank_08	531	objects compiled after an edit of the header at this place among the most included
+deps_rank_09	527	objects compiled after an edit of the header at this place among the most included
+deps_rank_10	526	objects compiled after an edit of the header at this place among the most included
+deps_rank_11	518	objects compiled after an edit of the header at this place among the most included
+deps_rank_12	515	objects compiled after an edit of the header at this place among the most included
+deps_rank_13	491	objects compiled after an edit of the header at this place among the most included
+deps_rank_14	486	objects compiled after an edit of the header at this place among the most included
+deps_rank_15	481	objects compiled after an edit of the header at this place among the most included
+deps_config_types_h	450	objects compiled after an edit of config/config_types.h
+deps_panel_h	48	objects compiled after an edit of shell/panel/panel.h
+deps_builders_h	311	objects compiled after an edit of ui/builders.h

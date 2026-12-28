@@ -94,6 +94,30 @@ session_body() {
   msg dock-show > /dev/null
   wait_for "the dock did not come" dock_mapped
   scene dock
+
+  # Two windows of apps the dock shows: focus moves between them, then the focused one changes its title.
+  windows_are() { "$ANDROMEDA" windows --json | jq -e "$1" > /dev/null; }
+  beside_bar() { # NAME: repaints since the snapshot of surfaces narrower than the screen: the dock, the island, panels
+    result "${1}_beside_bar_frames" "$(grep 'frame-stats ' "$OUT/noctalia.log" | tail -n +"$((shell0 + 1))" |
+      grep -vc 'frame-stats 1280x' || true)"
+  }
+  local app
+  for app in Files Terminal; do
+    foot --config=/dev/null --app-id="dev.andromeda.$app" --title="$app" bash -c \
+      'trap "printf \"\e]2;Renamed\a\"" USR1; echo $$ > "$1"; while :; do sleep 600 & wait; done' _ "$OUT/$app.pid" \
+      > "$OUT/$app.log" 2>&1 &
+    wait_for "$app did not open" windows_are "any(.[]; .title == \"$app\" and .active)"
+  done
+  snapshot
+  "$ANDROMEDA" msg window-focus-left > /dev/null
+  wait_for "focus did not move" windows_are 'any(.[]; .title == "Files" and .active)'
+  scene focus
+  beside_bar focus
+  snapshot
+  kill -USR1 "$(< "$OUT/Files.pid")"
+  wait_for "the title did not change" windows_are 'any(.[]; .title == "Renamed")'
+  scene title
+  beside_bar title
   [[ $(date +%H%M) == "$minute" ]] || fail "the minute changed during the scenes"
 }
 

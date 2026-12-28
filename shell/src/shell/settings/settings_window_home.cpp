@@ -33,6 +33,7 @@
 #include "ui/controls/label.h"
 #include "ui/scroll_into_view.h"
 #include "ui/style.h"
+#include "wallpaper/wallpaper_choices.h"
 
 #include <algorithm>
 #include <cctype>
@@ -79,7 +80,7 @@ std::string SettingsWindow::homeValue(std::string_view page) const {
     return shownSetting({"theme", "mode"});
   }
   if (page == "wallpaper") {
-    const std::string path = m_config->getWallpaperPath({});
+    const std::string path = wallpaperChoices(*m_config).getWallpaperPath({});
     std::string name = path.starts_with("color:") ? std::string{} : std::filesystem::path(path).stem().string();
     std::ranges::replace(name, '_', ' ');
     std::ranges::replace(name, '-', ' ');

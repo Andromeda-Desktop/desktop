@@ -1,5 +1,6 @@
 #include "calendar/calendar_discovery_state.h"
 #include "calendar/calendar_service.h"
+#include "calendar/calendar_settings.h"
 #include "calendar/vdir_reader.h"
 #include "compositors/shell_wayland_connection.h"
 #include "config/atomic_file.h"
@@ -158,7 +159,7 @@ namespace {
   }
 
   bool calendarAccountIdExists(const Config& cfg, std::string_view id) {
-    return std::ranges::contains(cfg.calendar.accounts, id, &CalendarConfig::Account::id);
+    return std::ranges::contains(calendarSettings(cfg).accounts, id, &CalendarConfig::Account::id);
   }
 
   bool pluginSourceNameExists(const Config& cfg, std::string_view name) {
@@ -168,8 +169,9 @@ namespace {
   std::size_t pluginSourceKindIndex(PluginSourceKind kind) { return kind == PluginSourceKind::Path ? 1U : 0U; }
 
   const CalendarConfig::Account* findCalendarAccount(const Config& cfg, std::string_view id) {
-    const auto it = std::ranges::find(cfg.calendar.accounts, id, &CalendarConfig::Account::id);
-    return it != cfg.calendar.accounts.end() ? &*it : nullptr;
+    const std::vector<CalendarConfig::Account>& accounts = calendarSettings(cfg).accounts;
+    const auto it = std::ranges::find(accounts, id, &CalendarConfig::Account::id);
+    return it != accounts.end() ? &*it : nullptr;
   }
 
   std::string_view calendarProviderKey(CalendarAccountProvider provider) {
@@ -914,10 +916,10 @@ void SettingsWindow::openNewCalendarAccountEditor() {
   }
   const std::vector<std::string> enabled{"calendar", "enabled"};
   std::function<void()> restore;
-  if (!m_config->config().calendar.enabled) {
+  if (!calendarSettings(m_config->config()).enabled) {
     restore = [this, enabled, overridden = m_config->hasOverride(enabled),
-               accounts = m_config->config().calendar.accounts.size()] {
-      if (m_config == nullptr || m_config->config().calendar.accounts.size() > accounts) {
+               accounts = calendarSettings(m_config->config()).accounts.size()] {
+      if (m_config == nullptr || calendarSettings(m_config->config()).accounts.size() > accounts) {
         return;
       }
       if (overridden) {

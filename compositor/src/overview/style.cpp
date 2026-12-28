@@ -10,7 +10,7 @@ namespace andromeda::ov {
 
   namespace {
 
-    constexpr std::array<std::string_view, 4> kStyleNames = {"spaces", "taskview", "strip", "deck"};
+    constexpr std::array<std::string_view, 5> kStyleNames = {"spaces", "taskview", "strip", "deck", "grid"};
 
     // Spaces + Task View (overview handoff): one row of workspace pieces, their height a share of the output's,
     // sized down when they would not fit between the frame margins.
@@ -46,6 +46,15 @@ namespace andromeda::ov {
     constexpr double kStripPlusShare = 0.45; // the Strip's New row is this share of a row's extent along the axis
     constexpr double kDimmed = 0.5;
     constexpr double kHiddenFade = 2; // a window the placement hides is gone halfway into the open
+
+    constexpr double kGridMargin = 36;      // Grid: tiles to the work area's side edges
+    constexpr double kGridGap = 18;         // Grid: between tiles, and between a row's names and the next row
+    constexpr double kGridName = 36;        // Grid: room under each tile for its name
+    constexpr double kGridBottom = 48;      // Grid: last row to the work area's bottom
+    constexpr double kGridMaxShare = 0.36;  // Grid: a tile is at most this share of the output's width
+    constexpr double kGridBigShare = 0.56;  // Grid: the enlarged tile's share of the output's width
+    constexpr double kGridBigMargin = 24;   // Grid: the enlarged tile to the work area's edges
+    constexpr double kGridBigBottom = 52;   // Grid: the same at the bottom, where its name sits
 
     constexpr double kDeckRestScale = 0.38;
     constexpr double kDeckMinScale = 0.05;
@@ -121,6 +130,15 @@ namespace andromeda::ov {
       const Insets cut{
           std::max(0.0, -r.y), std::max(0.0, r.x + r.w - in.width), std::max(0.0, r.y + r.h - in.height),
           std::max(0.0, -r.x)
+      };
+      return cut == Insets{} ? std::nullopt : std::optional<Insets>{cut};
+    }
+
+    // What of a window at `r` lies outside `area`.
+    std::optional<Insets> areaClip(const Rect& r, const Rect& area) {
+      const Insets cut{
+          std::max(0.0, area.y - r.y), std::max(0.0, r.x + r.w - area.x - area.w),
+          std::max(0.0, r.y + r.h - area.y - area.h), std::max(0.0, area.x - r.x)
       };
       return cut == Insets{} ? std::nullopt : std::optional<Insets>{cut};
     }
@@ -373,6 +391,63 @@ namespace andromeda::ov {
       return out;
     }
 
+    // Every workspace and the + in equal tiles, in the column count that makes them widest; a short last row is centred.
+    // A tile shows the work area, not the output, so a tiled window fills it.
+    Placement placeGrid(const Input& in) {
+      Placement out;
+      const size_t n = in.workspaces.size();
+      const size_t count = n + 1;
+      const double gap = kGridGap * in.ui;
+      const double name = kGridName * in.ui;
+      const double ratio = in.usable.h / in.usable.w;
+      const double availW = std::max(1.0, in.usable.w - 2 * kGridMargin * in.ui);
+      const double top = topFilterY(in) + (kTaskViewTop - kTopFilterY) * in.ui;
+      const double availH = std::max(1.0, in.usable.y + in.usable.h - kGridBottom * in.ui - top);
+      size_t columns = 1;
+      double w = 0;
+      for (size_t c = 1; c <= count; ++c) {
+        const auto rows = static_cast<double>((count + c - 1) / c);
+        const auto cols = static_cast<double>(c);
+        const double fit = std::min({
+            (availW - (cols - 1) * gap) / cols, ((availH - (rows - 1) * gap) / rows - name) / ratio,
+            in.width * kGridMaxShare
+        });
+        // Of equal widths the most columns win: tiles at the size limit stand side by side.
+        if (fit > 0 && fit >= w - 0.5) {
+          w = fit;
+          columns = c;
+        }
+      }
+      w = std::max(1.0, w);
+      const double h = w * ratio;
+      const size_t rows = (count + columns - 1) / columns;
+      const double used = static_cast<double>(rows) * (h + name) + static_cast<double>(rows - 1) * gap;
+      const double y0 = top + (availH - used) / 2;
+      for (size_t i = 0; i < count; ++i) {
+        const size_t row = i / columns;
+        const auto inRow = static_cast<double>(row + 1 == rows ? count - columns * row : columns);
+        const double x0 = in.usable.x + (in.usable.w - inRow * w - (inRow - 1) * gap) / 2;
+        const Rect tile{
+            x0 + static_cast<double>(i % columns) * (w + gap), y0 + static_cast<double>(row) * (h + name + gap), w, h
+        };
+        if (i == n) {
+          out.plus = tile;
+        } else {
+          out.cards.push_back({i, tile, CardKind::Frame});
+        }
+      }
+      for (const Card& card : out.cards) {
+        const Fit fit = gridFit(in, card.rect);
+        for (const Member& m : in.workspaces[card.workspace].members) {
+          WindowPlace w = win(m.id, card.workspace, mapRect(m.desk, fit), memberOpacity(m, in));
+          w.clip = areaClip(m.desk, in.usable);
+          out.windows.push_back(w);
+        }
+      }
+      out.filter = Point{(in.width - kFilterWidth * in.ui) / 2, topFilterY(in)};
+      return out;
+    }
+
     Insets lerpInsets(const Insets& a, const Insets& b, double t) {
       return {lerp(a.top, b.top, t), lerp(a.right, b.right, t), lerp(a.bottom, b.bottom, t), lerp(a.left, b.left, t)};
     }
@@ -444,8 +519,61 @@ namespace andromeda::ov {
       return placeStrip(input);
     case Style::Deck:
       return placeDeckAsPlacement(input);
+    case Style::Grid:
+      return placeGrid(input);
     }
     return {};
+  }
+
+  Fit gridFit(const Input& input, const Rect& tile) {
+    const double s = tile.w / input.usable.w;
+    return {s, tile.x - input.usable.x * s, tile.y - input.usable.y * s};
+  }
+
+  Rect gridEnlarged(const Input& input, const Rect& tile) {
+    const double side = kGridBigMargin * input.ui;
+    const double bottom = kGridBigBottom * input.ui;
+    const Rect& area = input.usable;
+    // The tile keeps the work area's aspect, so on a short one the height is the limit.
+    const double zoom = std::min({
+        kGridBigShare * input.width / tile.w, (area.w - 2 * side) / tile.w,
+        (area.h - side - bottom) / tile.h
+    });
+    const double w = tile.w * zoom;
+    const double h = tile.h * zoom;
+    return {
+        std::max(area.x + side, std::min(tile.x + (tile.w - w) / 2, area.x + area.w - side - w)),
+        std::max(area.y + side, std::min(tile.y + (tile.h - h) / 2, area.y + area.h - bottom - h)), w, h
+    };
+  }
+
+  std::optional<size_t> gridStep(const Placement& placement, size_t from, int dx, int dy) {
+    const auto& cards = placement.cards;
+    if (from >= cards.size()) {
+      return std::nullopt;
+    }
+    if (dx != 0) {
+      const bool ends = dx < 0 ? from == 0 : from + 1 >= cards.size();
+      return ends ? std::nullopt : std::optional(dx < 0 ? from - 1 : from + 1);
+    }
+    const Rect& start = cards[from].rect;
+    std::optional<size_t> best;
+    double bestRow = 0;
+    double bestAside = 0;
+    for (size_t i = 0; i < cards.size(); ++i) {
+      const Rect& r = cards[i].rect;
+      const double row = (r.y - start.y) * dy;
+      if (row < start.h / 2) {
+        continue;
+      }
+      const double aside = std::abs((r.x + r.w / 2) - (start.x + start.w / 2));
+      if (!best.has_value() || row < bestRow - 0.5 || (row < bestRow + 0.5 && aside < bestAside - 0.5)) {
+        best = i;
+        bestRow = row;
+        bestAside = aside;
+      }
+    }
+    return best;
   }
 
   std::optional<Point> projectDeckPoint(const DeckCard& card, double u, double v) {

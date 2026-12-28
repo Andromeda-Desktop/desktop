@@ -69,7 +69,7 @@ void CalendarReminderMonitor::initialize() {
 }
 
 bool CalendarReminderMonitor::active() const noexcept {
-  const CalendarConfig& config = m_configService.config().calendar;
+  const CalendarConfig& config = calendarSettings(m_configService.config());
   return config.enabled && config.reminders.enabled;
 }
 
@@ -158,7 +158,7 @@ void CalendarReminderMonitor::evaluate(std::chrono::system_clock::time_point now
   calendar::pruneFiredKeys(m_fired, now);
   bool dirty = m_fired.size() != firedBefore;
 
-  const CalendarConfig::Reminders& config = m_configService.config().calendar.reminders;
+  const CalendarConfig::Reminders& config = calendarSettings(m_configService.config()).reminders;
   const calendar::ReminderPlan plan = calendar::planReminders(*m_snapshot, config, m_fired, m_lastDigestDate, now);
 
   // A long offline period can leave many reminders due at once; show the soonest few and collapse

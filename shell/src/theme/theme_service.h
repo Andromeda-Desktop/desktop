@@ -16,6 +16,7 @@
 class ConfigService;
 class HttpClient;
 class IpcService;
+enum class ThemeMode : std::uint8_t;
 
 namespace noctalia::theme {
 

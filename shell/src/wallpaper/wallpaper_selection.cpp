@@ -2,8 +2,11 @@
 
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "config/theme_settings.h"
 #include "util/file_utils.h"
+#include "wallpaper/wallpaper_choices.h"
 #include "wallpaper/wallpaper_paths.h"
+#include "wallpaper/wallpaper_settings.h"
 #include "wayland/wayland_connection.h"
 
 #include <algorithm>
@@ -59,7 +62,8 @@ bool wallpaper::includesSubfolders(const ConfigService& config) {
 }
 
 std::string wallpaper::selectionWallpaper(const ConfigService& config, std::string_view connector) {
-  return connector.empty() ? config.getDefaultWallpaperPath() : config.getWallpaperPath(std::string(connector));
+  const WallpaperChoices& choices = wallpaperChoices(config);
+  return connector.empty() ? choices.getDefaultWallpaperPath() : choices.getWallpaperPath(std::string(connector));
 }
 
 bool wallpaper::samePicture(std::string_view a, std::string_view b) {
@@ -67,14 +71,15 @@ bool wallpaper::samePicture(std::string_view a, std::string_view b) {
 }
 
 const WallpaperFavorite* wallpaper::favoriteTheme(const ConfigService& config, std::string_view path) {
-  return config.isWallpaperFavorite(path) ? config.wallpaperFavorite(path) : nullptr;
+  const WallpaperChoices& choices = wallpaperChoices(config);
+  return choices.isWallpaperFavorite(path) ? choices.wallpaperFavorite(path) : nullptr;
 }
 
 void wallpaper::applySelection(
     ConfigService& config, std::span<const WaylandOutput> outputs, std::string_view connector, const std::string& path,
     const WallpaperFavorite* theme
 ) {
-  config.applyWallpaperSelection(
+  wallpaperChoices(config).applyWallpaperSelection(
       connector.empty() ? std::optional<std::string>{} : std::optional<std::string>{std::string(connector)}, path,
       theme, displayConnectors(outputs)
   );
@@ -88,11 +93,11 @@ wallpaper::ReplacedSelection wallpaper::replacedSelection(
       .connector = std::string(connector),
       .picked = std::string(picked),
       .path = selectionWallpaper(config, connector),
-      .themeMode = config.config().theme.mode,
+      .themeMode = themeSettings(config.config()).mode,
   };
   if (connector.empty()) {
     for (auto& name : displayConnectors(outputs)) {
-      std::string path = config.getWallpaperPath(name);
+      std::string path = wallpaperChoices(config).getWallpaperPath(name);
       replaced.displays.emplace_back(std::move(name), std::move(path));
     }
   }

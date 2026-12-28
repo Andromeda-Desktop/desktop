@@ -17,9 +17,6 @@ SVG
 
 cat >> "$ANDROMEDA_CONFIG" <<'EOF2'
 
-[appearance]
-ui_scale = 1.0
-
 [layout]
 mode = "floating"
 
@@ -30,6 +27,9 @@ background_blur = false
 
 [animation]
 enabled = false
+
+[appearance]
+ui_scale = 1.0
 EOF2
 "$ANDROMEDA" msg config-reload > /dev/null
 

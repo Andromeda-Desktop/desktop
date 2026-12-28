@@ -38,6 +38,8 @@ public:
   // Queues the image data URI next; results refresh when it lands.
   virtual void requestThumbnail(const LauncherResult& result) = 0;
   [[nodiscard]] virtual std::size_t byteSize(const LauncherResult& result) const = 0;
+  // The path of a one-file copy; empty for any other entry.
+  [[nodiscard]] virtual std::string onlyFile(const LauncherResult& result) const = 0;
 };
 
 class LauncherQuicklinkRole {

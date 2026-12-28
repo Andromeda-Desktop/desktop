@@ -71,6 +71,16 @@ namespace desktop_edit {
     PanelKind panelOf(const Cropping&) { return PanelKind::Crop; }
     PanelKind panelOf(const Styling&) { return PanelKind::Style; }
 
+    // A run of changes still open is saved with its panel's close.
+    void closePanel(const AnyOf<Choosing, Cropping, Styling> auto& panel, Effects& effects) {
+      effects.emplace_back(ClosePanel{panelOf(panel), panel.id});
+      if constexpr (std::same_as<std::remove_cvref_t<decltype(panel)>, Styling>) {
+        if (panel.run) {
+          effects.emplace_back(Save{});
+        }
+      }
+    }
+
     void leaveActive(State& state, Effects& effects) {
       const Mode current = state.mode;
       std::visit(
@@ -86,7 +96,7 @@ namespace desktop_edit {
                 effects.emplace_back(End{});
               },
               [&](const AnyOf<Choosing, Cropping, Styling> auto& panel) {
-                effects.emplace_back(ClosePanel{panelOf(panel), panel.id});
+                closePanel(panel, effects);
                 state.mode = Closed{};
                 effects.emplace_back(End{});
               },
@@ -175,7 +185,7 @@ namespace desktop_edit {
                 state.mode = Resting{selected};
               },
               [&](const AnyOf<Choosing, Cropping, Styling> auto& panel) {
-                effects.emplace_back(ClosePanel{panelOf(panel), panel.id});
+                closePanel(panel, effects);
                 state.mode = Resting{panel.id};
               },
           },
@@ -441,13 +451,13 @@ namespace desktop_edit {
     }
 
     void openTypedPanel(
-        State& state, const WidgetLayout& layout, const std::string& id, std::string_view requiredType, PanelKind kind,
-        Effects& effects
+        State& state, const WidgetLayout& layout, const std::string& id, std::optional<std::string_view> requiredType,
+        PanelKind kind, Effects& effects
     ) {
       const auto open = [&](std::optional<std::string> closingPopover) {
         const auto shown = layout.shown();
         const PlacedWidget* placed = findShown(shown, id);
-        if (placed == nullptr || placed->widget.type != requiredType) {
+        if (placed == nullptr || (requiredType && placed->widget.type != *requiredType)) {
           return;
         }
         if (layout.readOnly()) {
@@ -480,7 +490,7 @@ namespace desktop_edit {
     }
 
     void on(State& state, const WidgetLayout& layout, const OpenStyle& event, Effects& effects) {
-      openTypedPanel(state, layout, event.id, "clock", PanelKind::Style, effects);
+      openTypedPanel(state, layout, event.id, std::nullopt, PanelKind::Style, effects);
     }
 
     void on(State& state, const WidgetLayout& layout, const Resize& event, Effects& effects) {
@@ -562,6 +572,9 @@ namespace desktop_edit {
           state.mode = Resting{saved != nullptr ? std::optional(event.id) : std::nullopt};
         }
         if (saved == nullptr || saved->settings == event.settings) {
+          if (const auto* styling = std::get_if<Styling>(&current); styling != nullptr && styling->run) {
+            effects.emplace_back(Save{});
+          }
           return;
         }
         pushUndo(state, layout);
@@ -591,9 +604,42 @@ namespace desktop_edit {
       );
     }
 
+    void on(State& state, const WidgetLayout& layout, const AdjustSettings& event, Effects& effects) {
+      auto* styling = std::get_if<Styling>(&state.mode);
+      if (styling == nullptr || styling->id != event.id) {
+        return;
+      }
+      if (layout.readOnly()) {
+        effects.emplace_back(Notice{NoticeKind::ReadOnly, {}});
+        return;
+      }
+      const GridWidgetState* saved = findSaved(layout, event.id);
+      if (saved == nullptr) {
+        return;
+      }
+      bool unsaved = styling->run.has_value();
+      if (saved->settings != event.settings) {
+        if (styling->run != event.key) {
+          pushUndo(state, layout);
+        }
+        effects.emplace_back(UpdateWidget{event.id, saved->type, saved->enabled, event.settings});
+        unsaved = true;
+      }
+      if (!unsaved) {
+        return;
+      }
+      if (event.last) {
+        styling->run.reset();
+        effects.emplace_back(Save{});
+      } else {
+        styling->run = event.key;
+      }
+    }
+
     void on(State& state, const WidgetLayout& layout, const Undo&, Effects& effects) {
       const auto* resting = std::get_if<Resting>(&state.mode);
-      if (resting == nullptr) {
+      const auto* styling = std::get_if<Styling>(&state.mode);
+      if (resting == nullptr && styling == nullptr) {
         return;
       }
       if (layout.readOnly()) {
@@ -605,11 +651,16 @@ namespace desktop_edit {
       }
       SavedWidgets previous = std::move(state.undo.back());
       state.undo.pop_back();
-      std::optional<std::string> selected = resting->selected;
-      if (selected && !std::ranges::contains(previous, *selected, &GridWidgetState::id)) {
-        selected.reset();
+      const std::optional<std::string> selected = resting != nullptr ? resting->selected : std::optional(styling->id);
+      const bool kept = selected && std::ranges::contains(previous, *selected, &GridWidgetState::id);
+      if (styling != nullptr && kept) {
+        state.mode = Styling{*selected};
+      } else {
+        if (styling != nullptr) {
+          effects.emplace_back(ClosePanel{PanelKind::Style, *selected});
+        }
+        state.mode = Resting{kept ? selected : std::nullopt};
       }
-      state.mode = Resting{selected};
       effects.emplace_back(RestoreLayout{std::move(previous), kDesktopWidgetsSchemaVersion});
       effects.emplace_back(Save{});
     }
@@ -767,7 +818,7 @@ namespace desktop_edit {
               [&](const AnyOf<Choosing, Cropping, Styling> auto& panel) {
                 const PlacedWidget* placed = findShown(shown, panel.id);
                 if (placed == nullptr || placed->screen == event.screen) {
-                  effects.emplace_back(ClosePanel{panelOf(panel), panel.id});
+                  closePanel(panel, effects);
                   state.mode = Resting{};
                 }
               },
@@ -812,7 +863,7 @@ namespace desktop_edit {
               },
               [&](const AnyOf<Choosing, Cropping, Styling> auto& panel) {
                 if (findShown(shown, panel.id) == nullptr) {
-                  effects.emplace_back(ClosePanel{panelOf(panel), panel.id});
+                  closePanel(panel, effects);
                   state.mode = Resting{};
                 }
               },

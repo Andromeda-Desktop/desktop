@@ -30,7 +30,8 @@ with_noctalia '
   [[ $(msg screen-record-region) == ok ]] || fail "the region picker did not open"
   sleep 1 # real time: the overlay maps and paints
   grim "$OUT/picker.png"
-  mean() { magick "$1" -colorspace Gray -format "%[fx:mean]" info:; }
+  # The middle of the desktop: the notice comes in above it and the Trim panel below.
+  mean() { magick "$1" -crop 360x280+460+160+repage -colorspace Gray -format "%[fx:mean]" info:; }
   echo "mean_desktop=$(mean "$OUT/desktop.png") mean_picker=$(mean "$OUT/picker.png")" > "$OUT/picker.txt"
   awk -v d="$(mean "$OUT/desktop.png")" -v p="$(mean "$OUT/picker.png")" "BEGIN {exit !(p < d * 0.8)}" \
     || fail "no dimmed picker over the desktop: $(cat "$OUT/picker.txt")"

@@ -3,6 +3,7 @@
 #include "widgets/placed_widgets.h"
 #include "widgets/plugin_setting_specs.h"
 
+#include "calendar/calendar_settings.h"
 #include "compositors/compositor_detect.h"
 #include "compositors/compositor_platform.h"
 #include "config/accessibility_settings.h"
@@ -16,6 +17,8 @@
 #include "shell/desktop/desktop_widgets_host.h"
 #include "shell/desktop/glass_clock_widget.h"
 #include "time/time_format.h"
+#include "wallpaper/wallpaper_choices.h"
+#include "wallpaper/wallpaper_settings.h"
 #include "wayland/wayland_connection.h"
 #include "widgets/desktop_widget_layout.h"
 
@@ -134,8 +137,8 @@ void DesktopWidgetsController::initialize(const DesktopWidgetsControllerServices
         [this](const ConfigChangeSet& change) {
           // A mask is dropped when its output's wallpaper path changes, which is not part of the config.
           return !m_wallpaperMasks.empty()
-              || change.wallpaper
-              || change.calendar
+              || change.changed<WallpaperConfig>()
+              || change.changed<CalendarConfig>()
               || change.changed<AccessibilityConfig>()
               || change.changed<DesktopWidgetsConfig>()
               || change.changed<PluginsConfig>()
@@ -253,7 +256,7 @@ void DesktopWidgetsController::setWallpaperMask(
     kLog.warn("rejected wallpaper mask for unknown output {}", outputName);
     return;
   }
-  if (m_config == nullptr || m_config->getWallpaperPath(outputName) != mask->wallpaperPath) {
+  if (m_config == nullptr || wallpaperChoices(*m_config).getWallpaperPath(outputName) != mask->wallpaperPath) {
     kLog.warn("rejected wallpaper mask for stale wallpaper on {}", outputName);
     return;
   }
@@ -287,10 +290,16 @@ void DesktopWidgetsController::pruneWallpaperMasks() {
     return;
   }
   const auto removed = std::erase_if(m_wallpaperMasks, [this](const auto& item) {
-    return m_config->getWallpaperPath(item.first) != item.second.wallpaperPath;
+    return wallpaperChoices(*m_config).getWallpaperPath(item.first) != item.second.wallpaperPath;
   });
   if (removed != 0) {
     syncWallpaperMasks();
+  }
+}
+
+void DesktopWidgetsController::restack() {
+  if (m_host != nullptr && !isEditing()) {
+    m_host->restack();
   }
 }
 
@@ -556,11 +565,26 @@ std::optional<desktop_widgets::GridSpan> DesktopWidgetsController::clockSpan(
   }
   const WaylandOutput* output =
       m_wayland != nullptr ? desktop_widgets::findOutputByKey(*m_wayland, screen.key) : nullptr;
-  ScaledRenderer renderer(*m_renderContext, output != nullptr ? output->configuredScale() : 1.0F);
-  return clockFootprint(
-      renderer, desktop_clock::settingsFrom(widget.settings),
-      m_config == nullptr || formatIs24Hour(m_config->config().shell.timeFormat), screen.grid
-  );
+  const ClockCells wanted{
+      .settings = desktop_clock::settingsFrom(widget.settings),
+      .hour24 = m_config == nullptr || formatIs24Hour(m_config->config().shell.timeFormat),
+      .outputScale = output != nullptr ? output->configuredScale() : 1.0F,
+      .scale = screen.grid.scale,
+      .columns = screen.grid.columns,
+      .rows = screen.grid.rows,
+  };
+  const auto known = std::ranges::find(m_clockSpans, wanted, &std::pair<ClockCells, desktop_widgets::GridSpan>::first);
+  if (known != m_clockSpans.end()) {
+    return known->second;
+  }
+  ScaledRenderer renderer(*m_renderContext, wanted.outputScale);
+  const desktop_widgets::GridSpan span = clockFootprint(renderer, wanted.settings, wanted.hour24, screen.grid);
+  constexpr std::size_t kKept = 16;
+  if (m_clockSpans.size() >= kKept) {
+    m_clockSpans.erase(m_clockSpans.begin());
+  }
+  m_clockSpans.emplace_back(wanted, span);
+  return span;
 }
 
 float DesktopWidgetsController::uiScale() const {
@@ -744,8 +768,9 @@ void DesktopWidgetsController::handleConfigReload() {
     }
   }
   pruneWallpaperMasks();
+  m_clockSpans.clear();
 
-  const bool calendarChanged = m_config != nullptr && m_config->lastChange().calendar;
+  const bool calendarChanged = m_config != nullptr && m_config->lastChange().changed<CalendarConfig>();
   loadFromConfig();
   if (const float scale = uiScale(); scale != m_uiScale) {
     m_uiScale = scale;

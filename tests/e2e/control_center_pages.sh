@@ -28,13 +28,14 @@ with_noctalia '
     magick "$OUT/words.png" -colorspace Gray -negate -resize 300% png:- | tesseract - - --psm 11 2> /dev/null
   }
   says() { words | grep -qi "$1"; }
-  # find_word WORD: sets $at to the middle of the word on the screen; fails while the page does not show it.
+  # find_word WORD: sets $at to the middle of the word on the screen; fails while the page does not show it. The word
+  # may end a longer one: tesseract reads "For 1 hour" as "For1hour" at some sizes.
   find_word() {
     local x y w h
     read -r x y w h _ <<< "$("$NOCTALIA" msg panel-rect)"
     grim -g "$x,$y ${w}x$h" "$OUT/words.png"
     at=$(magick "$OUT/words.png" -colorspace Gray -negate -resize 300% png:- | tesseract - - --psm 11 tsv 2> /dev/null |
-      awk -F"\t" -v word="$1" "tolower(\$12) == tolower(word) { print int((\$7 + \$9 / 2) / 3), int((\$8 + \$10 / 2) / 3); exit }")
+      awk -F"\t" -v word="$1" "tolower(\$12) ~ (tolower(word) \"\$\") { print int((\$7 + \$9 / 2) / 3), int((\$8 + \$10 / 2) / 3); exit }")
     [[ -n $at ]] && at="$((x + ${at% *})) $((y + ${at#* }))"
   }
   # The page is named before its first frame, so a word can be late, and it moves until the page has settled.

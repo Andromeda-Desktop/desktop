@@ -59,10 +59,11 @@ git -C "$ROOT" ls-files -co --exclude-standard -z | grep -zv -e '^link/' -e '^pk
 rsync -a --from0 --files-from="$OUT/files.new" "$ROOT/" "$OUT/src/"
 mv "$OUT/files.new" "$OUT/files"
 rsync -a "$ROOT/pkg/PKGBUILD" "$ROOT/pkg/deb-build.sh" "$OUT/src/pkg/"
-# A release sets DEB_VERSION from its tag, so apt upgrades between releases; other builds keep 0~git0, which sorts
-# below every release.
+# A release sets DEB_VERSION from its tag, so apt upgrades between releases. Any other build stands for the next core
+# release: it sorts below that release and above what debian/control excludes with (<< that release~).
+DEB=${DEB_VERSION:-$("$ROOT/tools/unit-version.sh" core next)~git0}
+sed -i "1s/([^)]*)/($DEB)/" "$OUT/src/debian/changelog"
 if [[ -n ${DEB_VERSION:-} ]]; then
-  sed -i "1s/([^)]*)/($DEB_VERSION)/" "$OUT/src/debian/changelog"
   # `andromeda --version` and the log's start line report the release, not the source tree's placeholder.
   printf '%s\n' "$DEB_VERSION" > "$OUT/src/compositor/VERSION"
 fi

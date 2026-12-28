@@ -18,18 +18,19 @@ namespace {
 
   void testEveryKindHasMetadataAndFactoryType() {
     const auto& entries = desktop_edit::catalogue();
-    TEST_CHECK(entries.size() == 10);
+    TEST_CHECK(entries.size() == 16);
 
-    const std::set<std::string_view> expectedKinds{"clock", "weather", "media_player", "calendar", "battery",
-                                                   "focus", "photo",   "quick",        "notes",    "sysmon"};
+    const std::set<std::string_view> expectedKinds{
+        "clock",  "weather", "media_player", "calendar", "battery",          "focus",
+        "photo",  "quick",   "notes",        "sysmon",   "audio_visualizer", "fancy_audio_visualizer",
+        "button", "label",   "sticker",      "volume",
+    };
+    // Every kind that the desktop can draw is in the gallery.
     const auto& factorySpecs = desktop_settings::desktopWidgetTypeSpecs();
     std::set<std::string_view> factoryTypes;
     for (const auto& spec : factorySpecs) {
       factoryTypes.insert(spec.type);
     }
-
-    // Listed, but no widget draws it yet.
-    const std::set<std::string_view> pendingFactoryTypes{"notes"};
 
     std::set<std::string_view> seen;
     std::set<desktop_edit::Category> seenCategories;
@@ -44,13 +45,10 @@ namespace {
       for (const std::string_view wordKey : entry.searchWordKeys) {
         TEST_CHECK(isTranslated(wordKey));
       }
-      if (pendingFactoryTypes.contains(entry.type)) {
-        TEST_CHECK(!factoryTypes.contains(entry.type));
-      } else {
-        TEST_CHECK(factoryTypes.contains(entry.type));
-      }
+      TEST_CHECK(factoryTypes.contains(entry.type));
     }
     TEST_CHECK(seen == expectedKinds);
+    TEST_CHECK(std::ranges::includes(seen, factoryTypes));
     TEST_CHECK(seenCategories.size() == 6);
   }
 
@@ -87,7 +85,7 @@ namespace {
 
     // Category match.
     const auto devices = desktop_edit::search("devices");
-    TEST_CHECK(devices.size() == 3);
+    TEST_CHECK(devices.size() == 5);
 
     // No match.
     TEST_CHECK(desktop_edit::search("zzzznotawidget").empty());
@@ -98,9 +96,11 @@ namespace {
       return entry.type != "weather" && entry.type != "photo";
     };
     const auto all = desktop_edit::search("", withoutWeatherOrPhoto);
-    TEST_CHECK(all.size() == 8);
+    TEST_CHECK(all.size() == 14);
     TEST_CHECK(desktop_edit::search("weather", withoutWeatherOrPhoto).empty());
-    TEST_CHECK(desktop_edit::search("photo", withoutWeatherOrPhoto).empty());
+    // The sticker is found by its category.
+    const auto photos = desktop_edit::search("photo", withoutWeatherOrPhoto);
+    TEST_CHECK(photos.size() == 1 && photos[0]->type == "sticker");
 
     const auto timeEntries = desktop_edit::filterByCategory(desktop_edit::Category::Time);
     TEST_CHECK(timeEntries.size() == 3);
@@ -108,7 +108,7 @@ namespace {
       TEST_CHECK(entry->category == desktop_edit::Category::Time);
     }
     const auto photoEntries = desktop_edit::filterByCategory(desktop_edit::Category::Photos, withoutWeatherOrPhoto);
-    TEST_CHECK(photoEntries.empty());
+    TEST_CHECK(photoEntries.size() == 1 && photoEntries[0]->type == "sticker");
   }
 
 } // namespace

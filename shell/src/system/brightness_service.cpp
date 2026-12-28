@@ -14,6 +14,7 @@
 #include "dbus/system_bus.h"
 #include "ipc/ipc_arg_parse.h"
 #include "ipc/ipc_service.h"
+#include "system/brightness_settings.h"
 #include "util/string_utils.h"
 #include "compositors/shell_wayland_connection.h"
 

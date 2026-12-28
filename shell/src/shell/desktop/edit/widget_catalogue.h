@@ -22,7 +22,15 @@ namespace desktop_edit {
     desktop_widgets::WidgetSize defaultSize = desktop_widgets::WidgetSize::Small;
     std::vector<std::string_view> searchWordKeys;
     std::unordered_map<std::string, WidgetSettingValue> previewSettings;
+    // What a widget added from the gallery starts with, where that is not its type's own default.
+    std::unordered_map<std::string, WidgetSettingValue> newSettings = {};
     bool ownFootprint = false;
+    // Shows nothing of its own before it is set up: its settings open as it is added.
+    bool setup = false;
+    // A widget without a card whose preview says what it is: one that needs sound or a picture shows neither here.
+    bool still = false;
+    // Its tile where no preview is drawn.
+    std::string_view symbol = "apps";
   };
 
   using Availability = std::function<bool(const CatalogueEntry&)>;

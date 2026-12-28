@@ -8,6 +8,8 @@
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "config/theme_settings.h"
+#include "shell/greeter/greeter_sync_settings.h"
 #include "core/log.h"
 #include "core/process/process.h"
 #include "core/shared_worker.h"
@@ -58,6 +60,8 @@
 #include <sys/vfs.h>
 #include <system_error>
 #include "protocols/toml.h"
+#include "wallpaper/wallpaper_choices.h"
+#include "wallpaper/wallpaper_settings.h"
 #include <unistd.h>
 #include <utility>
 #include <vector>
@@ -294,6 +298,7 @@ namespace {
     WallpaperConfig wallpaper;
     LockscreenConfig lockscreen;
     OnScreenKeyboardConfig onScreenKeyboard;
+    ShellGreeterSyncConfig greeterSync;
     Palette palette;
     bool pureBlack = false;
     float uiScale = Tokens::interfaceDefaultScale;
@@ -555,7 +560,7 @@ namespace {
   // (video, shader) cannot be shown by the greeter, which then keeps the desktop image.
   [[nodiscard]] std::unordered_map<std::string, std::string> outputWallpaperSources(const ConfigService& configService) {
     const LockscreenConfig& lock = lockscreenSettings(configService.config());
-    std::unordered_map<std::string, std::string> outputs = configService.monitorWallpaperPaths();
+    std::unordered_map<std::string, std::string> outputs = wallpaperChoices(configService).monitorWallpaperPaths();
     for (const auto& [connector, path] : lock.wallpaperOutputs) {
       outputs.try_emplace(connector);
     }
@@ -1245,19 +1250,20 @@ namespace {
     SyncSnapshot s{
         .themeMode = std::string(resolvedThemeMode),
         .shell = c.shell,
-        .wallpaper = c.wallpaper,
+        .wallpaper = wallpaperSettings(c),
         .lockscreen = lockscreenSettings(c),
         .onScreenKeyboard = onScreenKeyboardSettings(c),
+        .greeterSync = greeterSyncSettings(c),
         .palette = ::palette,
-        .pureBlack = c.theme.pureBlackDark,
+        .pureBlack = themeSettings(c).pureBlackDark,
         .uiScale = accessibilitySettings(c).uiScale,
         .language = std::string(i18n::Service::instance().language()),
         .clockInkFrom = g_clockInkFrom,
         .clockInkTo = g_clockInkTo,
         .hasPlatform = platform != nullptr,
         .outputWallpaperSources = outputWallpaperSources(configService),
-        .defaultWallpaper = configService.getDefaultWallpaperPath(),
-        .greeterSyncWallpaper = configService.getGreeterSyncWallpaperPath(),
+        .defaultWallpaper = wallpaperChoices(configService).getDefaultWallpaperPath(),
+        .greeterSyncWallpaper = wallpaperChoices(configService).getGreeterSyncWallpaperPath(),
         .bakesInFlight = g_bakesInFlight,
         .inSessionPolkit = polkit_session::likelySupportsInSessionPolkitAgent(logindOnSystemBus),
         .greeterScreens = {},
@@ -1284,8 +1290,8 @@ namespace {
         !lock.empty() && LockScreen::liveWallpaperType(lock).empty()) {
       s.lockWallpaper = FileUtils::expandUserPath(lock).string();
     }
-    for (const auto& [connector, path] : configService.monitorWallpaperPaths()) {
-      s.connectorWallpapers.emplace(connector, configService.getWallpaperPath(connector));
+    for (const auto& [connector, path] : wallpaperChoices(configService).monitorWallpaperPaths()) {
+      s.connectorWallpapers.emplace(connector, wallpaperChoices(configService).getWallpaperPath(connector));
     }
     return s;
   }
@@ -1317,7 +1323,7 @@ namespace {
       kLog.info("custom greeter state directory requires administrator-authenticated legacy sync");
     }
 
-    const ShellGreeterSyncConfig& greeterSync = config.shell.greeterSync;
+    const ShellGreeterSyncConfig& greeterSync = config.greeterSync;
     if (!hasPrivilegeCommandOverride(greeterSync)) {
       if (mode == GreeterSyncMode::Constrained && !process::commandExists(kPkexecName.data())) {
         kLog.warn("secure greeter sync requires pkexec");
@@ -1519,7 +1525,7 @@ namespace greeter {
               }
             };
             if (!launchPrivilegedApplyHelper(
-                    snapshot->shell.greeterSync, staged.helper, staged.staging, staged.stateDirectory, staged.mode,
+                    snapshot->greeterSync,staged.helper, staged.staging, staged.stateDirectory, staged.mode,
                     std::move(callbacks)
                 )) {
               kLog.warn("failed to launch the greeter sync helper");
@@ -1547,7 +1553,7 @@ namespace greeter {
       IpcService& ipc, const ConfigService& config, std::function<std::string_view()> resolvedThemeMode,
       const CompositorPlatform* platform, std::function<bool()> logindOnSystemBus
   ) {
-    if (!appearanceSyncAvailable(config.config().shell.greeterSync)) {
+    if (!appearanceSyncAvailable(greeterSyncSettings(config.config()))) {
       return;
     }
     ipc.bind(
@@ -1557,7 +1563,7 @@ namespace greeter {
           if (!StringUtils::trim(args).empty()) {
             return "error: usage: greeter-sync\n";
           }
-          if (!appearanceSyncAvailable(config.config().shell.greeterSync)) {
+          if (!appearanceSyncAvailable(greeterSyncSettings(config.config()))) {
             return "error: andromeda greeter is not installed\n";
           }
           if (!sessionOwnsDisplays(platform)) {

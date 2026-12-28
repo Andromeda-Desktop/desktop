@@ -9,7 +9,6 @@
 #include <cstdint>
 #include <format>
 #include <functional>
-#include <iterator>
 #include <memory>
 #include <optional>
 #include <set>
@@ -23,12 +22,15 @@
 #include <utility>
 #include <vector>
 
+class ConfigService;
 class OverrideDraft;
 
 // How a feature hands its settings to the store. The feature owns the type, its defaults, its schema (keys, limits,
 // retired keys, settings rows) and the two checks a schema cannot express; the store reads, writes, compares and
 // validates it through this and never includes the feature.
 namespace andromeda::config {
+
+  class StoredState;
 
   using TableMergeFn = void (*)(toml::table& base, const toml::table& overlay);
 
@@ -87,11 +89,13 @@ namespace andromeda::config {
     return std::string(ownerPath.substr(prefix.size()));
   }
 
+  // Where the row of a feature at the root stands in sections(), which is in list order on either side.
+  enum class RootPlace : std::uint8_t { BeforeStore, AfterStore };
+
   struct FeatureSettings {
     std::string_view section; // the table that holds the feature's own: "shell" for [shell.launcher], "" for the root
-    // What its table follows, the place of its warnings: a key of `section`, or a root section; "" leads the root.
-    std::string_view after;
-    schema::Field<FeatureValues> table; // empty for a feature that hands over its row
+    RootPlace rootPlace = RootPlace::AfterStore; // read for a feature at the root
+    schema::Field<FeatureValues> table;          // empty for a feature that hands over its row
     std::optional<schema::SectionSpec> rootRow; // its row of sections(), for a feature at the root
     std::function<std::any()> defaults;
     std::function<bool(const std::any&, const std::any&)> equal;
@@ -110,6 +114,10 @@ namespace andromeda::config {
     OverrideHooks overrides;
     // Copies what the settings give to another part of `config`, once the sections are read. Empty: nothing.
     std::function<void(Config& config)> amendConfig;
+    // The line a load logs about the settings. Empty: none.
+    std::string (*loadSummary)(const Config& config) = nullptr;
+    // Makes the owner of the app-managed state the feature keeps in the settings files. Empty: it keeps none.
+    std::unique_ptr<StoredState> (*makeState)(ConfigService& store) = nullptr;
   };
 
   // The name of the feature's table.
@@ -128,10 +136,10 @@ namespace andromeda::config {
     return path;
   }
 
+  // A feature whose table the Schema describes, inside `section`: "shell" for [shell.<key>].
   template <typename Settings>
   FeatureSettings declareSettings(
-      std::string_view section, std::string_view key, std::string_view after,
-      const schema::Schema<Settings>& settingsSchema,
+      std::string_view section, std::string_view key, const schema::Schema<Settings>& settingsSchema,
       void (*resolve)(std::type_identity_t<Settings>&, const toml::table& root, schema::Diagnostics& diag) = nullptr,
       void (*validate)(const toml::table& root, schema::Diagnostics& diag, ValidationScope& scope) = nullptr,
       void (*merge)(toml::table& base, const toml::table& overlay, TableMergeFn mergeTable) = nullptr,
@@ -139,7 +147,6 @@ namespace andromeda::config {
   ) {
     FeatureSettings feature{
         .section = section,
-        .after = after,
         .table = schema::subTableAt<FeatureValues>(
             [](auto& values) -> auto& { return values.template get<Settings>(); }, key, settingsSchema
         ),
@@ -168,11 +175,25 @@ namespace andromeda::config {
     return feature;
   }
 
+  // A feature at the root whose table the Schema describes: [<key>].
+  template <typename Settings>
+  FeatureSettings declareSettings(
+      RootPlace place, std::string_view key, const schema::Schema<Settings>& settingsSchema,
+      void (*resolve)(std::type_identity_t<Settings>&, const toml::table& root, schema::Diagnostics& diag) = nullptr,
+      void (*validate)(const toml::table& root, schema::Diagnostics& diag, ValidationScope& scope) = nullptr,
+      void (*merge)(toml::table& base, const toml::table& overlay, TableMergeFn mergeTable) = nullptr,
+      NamedRows namedRows = {}
+  ) {
+    FeatureSettings feature = declareSettings<Settings>("", key, settingsSchema, resolve, validate, merge, namedRows);
+    feature.rootPlace = place;
+    return feature;
+  }
+
   // The second way in, for a feature at the root whose table no Schema describes: it hands over its own row of
   // sections() and its own equality, which also becomes the row's sectionEqual.
   template <typename Settings>
   FeatureSettings declareRootSection(
-      std::string_view after, schema::SectionSpec row,
+      RootPlace place, schema::SectionSpec row,
       bool (*equal)(const std::type_identity_t<Settings>&, const std::type_identity_t<Settings>&)
   ) {
     row.sectionEqual = [equal](const Config& a, const Config& b) {
@@ -180,12 +201,13 @@ namespace andromeda::config {
     };
     return FeatureSettings{
         .section = "",
-        .after = after,
+        .rootPlace = place,
         .table = {},
         .rootRow = std::move(row),
         .defaults = [] { return std::any(Settings{}); },
-        .equal = [equal](const std::any& a,
-                         const std::any& b) { return equal(*std::any_cast<Settings>(&a), *std::any_cast<Settings>(&b)); },
+        .equal = [equal](
+                     const std::any& a, const std::any& b
+                 ) { return equal(*std::any_cast<Settings>(&a), *std::any_cast<Settings>(&b)); },
         .resolve = nullptr,
         .validate = nullptr,
         .restore = nullptr,
@@ -220,20 +242,21 @@ namespace andromeda::config {
     }
   }
 
-  // `fields`, the store's own of `section`, with each feature's table of that section after the key it names: one of
-  // `fields`, or the table of a feature listed before it. Throws std::logic_error when neither has that key.
+  // `fields`, the store's own of `section`, with the tables of the section's features in list order after its key
+  // `after`. Throws std::logic_error when `fields` has no such key.
   template <typename Struct>
-  schema::Schema<Struct>
-  withFeatureTables(schema::Schema<Struct> fields, FeatureValues Struct::* member, std::string_view section) {
+  schema::Schema<Struct> withFeatureTables(
+      schema::Schema<Struct> fields, FeatureValues Struct::* member, std::string_view section, std::string_view after
+  ) {
+    const auto previous = std::ranges::find(fields, after, &schema::Field<Struct>::key);
+    if (previous == fields.end()) {
+      throw std::logic_error(std::format("[{}] has no key {} for its tables to follow", section, after));
+    }
+    auto at = previous - fields.begin() + 1;
     for (const FeatureSettings* feature : featureSettings()) {
-      if (feature->section != section) {
-        continue;
+      if (feature->section == section) {
+        fields.insert(fields.begin() + at++, schema::fieldOfMember(member, feature->table));
       }
-      const auto previous = std::ranges::find(fields, feature->after, &schema::Field<Struct>::key);
-      if (previous == fields.end()) {
-        throw std::logic_error(std::format("[{}] has no key {} for a table to follow", section, feature->after));
-      }
-      fields.insert(std::next(previous), schema::fieldOfMember(member, feature->table));
     }
     return fields;
   }

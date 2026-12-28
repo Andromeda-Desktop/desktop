@@ -11,6 +11,7 @@
 #include "config/config_service.h"
 #include "config/schema/config_schema.h"
 #include "config/schema/engine.h"
+#include "config/theme_settings_schema.h"
 #include "core/deferred_call.h"
 #include "core/input/cursor_shape.h"
 #include "core/log.h"
@@ -27,10 +28,16 @@
 #include "lockscreen/lockscreen_settings.h"
 #include "pipewire/audio_settings_schema.h"
 #include "system/system_settings_schema.h"
+#include "system/brightness_settings_schema.h"
+#include "system/location_settings_schema.h"
+#include "system/night_light_settings_schema.h"
+#include "system/weather_settings_schema.h"
 #include "dock/dock_panel.h"
 #include "dock/dock_settings_schema.h"
 #include "i18n/i18n.h"
 #include "idle/idle_settings_schema.h"
+#include "calendar/calendar_settings_schema.h"
+#include "hooks/hook_settings_schema.h"
 #include "control_center/control_center_settings_schema.h"
 #include "lockscreen/lockscreen_settings_schema.h"
 #include "ipc/ipc_service.h"
@@ -44,6 +51,7 @@
 #include "scripting/plugins_config.h"
 #include "session/session_settings.h"
 #include "shell/desktop_layout/desktop_layout.h"
+#include "shell/greeter/greeter_sync_settings.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/lockscreen/lock_thumbnail.h"
 #include "shell/hot_corners/hot_corners_settings_schema.h"
@@ -91,6 +99,8 @@
 #include "ui/style.h"
 #include "util/string_utils.h"
 #include "util/sys_utils.h"
+#include "wallpaper/wallpaper_choices.h"
+#include "wallpaper/wallpaper_settings_schema.h"
 #include "wayland/toplevel_surface.h"
 #include "widgets/font_family_catalog.h"
 #include "widgets/placed_widgets.h"
@@ -411,10 +421,10 @@ namespace {
       return schema::writeTable(bluetoothSettings(cfg), bluetoothSettingsSchema());
     }
     if (section == "brightness") {
-      return schema::writeTable(cfg.brightness, schema::brightnessSchema());
+      return schema::writeTable(brightnessSettings(cfg), brightnessSettingsSchema());
     }
     if (section == "calendar") {
-      return schema::writeTable(cfg.calendar, schema::calendarSchema());
+      return schema::writeTable(calendarSettings(cfg), calendarSettingsSchema());
     }
     if (section == "control_center") {
       return schema::writeTable(controlCenterSettings(cfg), controlCenterSettingsSchema());
@@ -426,7 +436,7 @@ namespace {
       return schema::writeTable(cfg.features.get<DesktopWidgetsConfig>(), widgets::desktopWidgetsSchema());
     }
     if (section == "hooks") {
-      return schema::writeTable(cfg.hooks, schema::hooksSchema());
+      return schema::writeTable(hooksSettings(cfg), hooksSettingsSchema());
     }
     if (section == "hot_corners") {
       return schema::writeTable(hotCornersSettings(cfg), hotCornersSettingsSchema());
@@ -438,7 +448,7 @@ namespace {
       return schema::writeTable(idleSettings(cfg), idleSettingsSchema());
     }
     if (section == "location") {
-      return schema::writeTable(cfg.location, schema::locationSchema());
+      return schema::writeTable(locationSettings(cfg), locationSettingsSchema());
     }
     if (section == "lockscreen") {
       return schema::writeTable(lockscreenSettings(cfg), lockscreenSettingsSchema());
@@ -447,7 +457,7 @@ namespace {
       return schema::writeTable(cfg.features.get<LockscreenWidgetsConfig>(), widgets::lockscreenWidgetsSchema());
     }
     if (section == "nightlight") {
-      return schema::writeTable(cfg.nightlight, schema::nightlightSchema());
+      return schema::writeTable(nightLightSettings(cfg), nightLightSettingsSchema());
     }
     if (section == "notification") {
       return schema::writeTable(notificationSettings(cfg), notificationSettingsSchema());
@@ -465,13 +475,13 @@ namespace {
       return schema::writeTable(systemSettings(cfg), systemSettingsSchema());
     }
     if (section == "theme") {
-      return schema::writeTable(cfg.theme, schema::themeSchema());
+      return schema::writeTable(themeSettings(cfg), themeSettingsSchema());
     }
     if (section == "wallpaper") {
-      return schema::writeTable(cfg.wallpaper, schema::wallpaperSchema());
+      return schema::writeTable(wallpaperSettings(cfg), wallpaperSettingsSchema());
     }
     if (section == "weather") {
-      return schema::writeTable(cfg.weather, schema::weatherSchema());
+      return schema::writeTable(weatherSettings(cfg), weatherSettingsSchema());
     }
     return std::nullopt;
   }
@@ -1482,7 +1492,7 @@ std::vector<const settings::SettingEntry*> SettingsWindow::shownRows() const {
 }
 
 std::string SettingsWindow::pictureWallpaper() const {
-  std::string path = m_config != nullptr ? m_config->getWallpaperPath({}) : std::string{};
+  std::string path = m_config != nullptr ? wallpaperChoices(*m_config).getWallpaperPath({}) : std::string{};
   return path.starts_with("color:") ? std::string{} : path;
 }
 
@@ -2349,7 +2359,7 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
             },
         .captionAlways = true,
         .searchText = "calendar events cache encryption storage keyring retry migration unlock",
-        .visibleWhen = [](const Config& config) { return config.calendar.enabled; },
+        .visibleWhen = [](const Config& config) { return calendarSettings(config).enabled; },
     };
     m_settingsRegistry.insert(it, std::move(retry));
   }
@@ -2525,7 +2535,7 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
         .title = i18n::tr("settings.schema.shell.greeter-sync-auto.label"),
         .subtitle = i18n::tr("settings.schema.shell.greeter-sync-auto.description"),
         .path = {"shell", "greeter_sync", "auto_sync"},
-        .control = settings::ToggleSetting{cfg.shell.greeterSync.autoSync},
+        .control = settings::ToggleSetting{greeterSyncSettings(cfg).autoSync},
         .searchText = "greeter sync auto automatic",
     });
   }
@@ -2659,7 +2669,7 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
     if (it != m_settingsRegistry.end()) {
       ++it;
     }
-    const settings::SettingVisibility calendarOn = [](const Config& c) { return c.calendar.enabled; };
+    const settings::SettingVisibility calendarOn = [](const Config& c) { return calendarSettings(c).enabled; };
     settings::SettingEntry addBtn{
         .section = settings::SettingsSection::Calendar,
         .group = "calendar-accounts",
@@ -2677,7 +2687,7 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
     it = m_settingsRegistry.insert(it, std::move(addBtn));
     ++it;
 
-    for (const CalendarConfig::Account& account : cfg.calendar.accounts) {
+    for (const CalendarConfig::Account& account : calendarSettings(cfg).accounts) {
       if (account.type != "google" && account.type != "caldav" && account.type != "ics" && account.type != "vdir") {
         continue;
       }

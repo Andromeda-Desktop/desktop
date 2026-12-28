@@ -12,6 +12,7 @@
 #include "config/schema/config_sections.h"
 #include "config/schema/engine.h"
 #include "config/schema/ranges.h"
+#include "config/theme_settings.h"
 #include "core/build_info.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -20,6 +21,7 @@
 #include "ipc/ipc_service.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/setup_layer.h"
+#include "theme_files/theme_store.h"
 #include "util/file_utils.h"
 #include "util/string_utils.h"
 
@@ -32,6 +34,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <future>
 #include <iomanip>
 #include <optional>
 #include <ranges>
@@ -236,6 +239,16 @@ namespace {
     return out.str();
   }
 
+  // Returns once every file write queued so far has landed or failed.
+  void waitForFileWrites() {
+    const auto landed = std::make_shared<std::promise<void>>();
+    andromeda::runFileOpAsync([landed] {
+      landed->set_value();
+      return true;
+    });
+    landed->get_future().wait();
+  }
+
   std::string formatToml(const toml::table& table) {
     std::ostringstream out;
     out << toml::toml_formatter{
@@ -319,6 +332,53 @@ namespace {
 
 } // namespace
 
+void ConfigService::replayChanges(const toml::table& base, const toml::table& ours, toml::table& onto) {
+  using View = toml::node_view<const toml::node>;
+  for (const auto& [key, was] : base) {
+    if (ours.contains(key)) {
+      continue;
+    }
+    if (auto* theirs = onto.get_as<toml::table>(key); theirs != nullptr && was.is_table()) {
+      replayChanges(*was.as_table(), toml::table{}, *theirs);
+      if (!theirs->empty()) {
+        continue;
+      }
+    }
+    onto.erase(key);
+  }
+  for (const auto& [key, is] : ours) {
+    const toml::node* was = base.get(key);
+    if (View{was} == View{&is}) {
+      continue;
+    }
+    const toml::table* table = is.as_table();
+    const toml::table* before = was != nullptr ? was->as_table() : nullptr;
+    if (auto* theirs = onto.get_as<toml::table>(key); theirs != nullptr && table != nullptr) {
+      replayChanges(before != nullptr ? *before : toml::table{}, *table, *theirs);
+    } else if (table != nullptr && before != nullptr) {
+      // They removed the table: only what changed in it comes back.
+      toml::table changed;
+      replayChanges(*before, *table, changed);
+      if (!changed.empty()) {
+        onto.insert_or_assign(key, std::move(changed));
+      }
+    } else {
+      onto.insert_or_assign(key, is);
+    }
+  }
+}
+
+bool ConfigService::replayRefused(const GuardedFile::State& before, toml::table& onto) {
+  try {
+    const toml::table base = before.text.has_value() ? toml::parse(*before.text) : toml::table{};
+    replayChanges(base, toml::parse(*before.refused), onto);
+  } catch (const toml::parse_error& e) {
+    kLog.warn("the change of a refused write does not parse: {}", e.description());
+    return false;
+  }
+  return true;
+}
+
 std::string resolveOverridesPath(const std::string& stateDir) {
   if (const std::filesystem::path trial = setup_layer::trialFile("state/shell/overrides.toml"); !trial.empty()) {
     return trial.string();
@@ -341,21 +401,50 @@ std::string resolveOverridesPath(const std::string& stateDir) {
 
 // ── Lifecycle ────────────────────────────────────────────────────────────────
 
-ConfigService::WallpaperBatch::WallpaperBatch(ConfigService& config) : m_config(config) {
-  ++m_config.m_wallpaperBatchDepth;
+std::function<void()> ConfigService::watchStoredState() {
+  std::vector<std::function<void()>> announce;
+  for (const auto& state : m_storedState) {
+    announce.push_back(state->watchChanges());
+  }
+  return [announce = std::move(announce)] {
+    for (const auto& one : announce) {
+      one();
+    }
+  };
 }
 
-ConfigService::WallpaperBatch::~WallpaperBatch() {
-  --m_config.m_wallpaperBatchDepth;
-  if (m_config.m_wallpaperBatchDepth == 0 && m_config.m_wallpaperBatchDirty) {
-    m_config.m_wallpaperBatchDirty = false;
-    if (m_config.m_wallpaperChangeCallback) {
-      m_config.m_wallpaperChangeCallback();
-    }
+bool ConfigService::stateEditable(std::function<void()> replay) {
+  return !deferWhileOverridesUnsettled(std::move(replay)) && !m_overridesPath.empty();
+}
+
+toml::table& ConfigService::storedStateTable(std::string_view key) {
+  return *andromeda::config::ensureTable(m_overridesTable, key);
+}
+
+ThemeMode ConfigService::writtenThemeMode() const { return m_unloadedThemeMode.value_or(themeSettings(m_config).mode); }
+
+bool ConfigService::saveStoredState(std::optional<ThemeMode> themeMode) {
+  if (!writeOverridesToFile()) {
+    kLog.warn("failed to write {}", m_overridesPath);
+    return false;
   }
+  if (themeMode.has_value()) {
+    m_unloadedThemeMode = themeMode;
+  }
+  return true;
+}
+
+void ConfigService::reloadForStoredState() {
+  loadAll();
+  fireReloadCallbacks();
 }
 
 ConfigService::ConfigService(DirectoryWatcher* dirs) : m_dirs(dirs) {
+  for (const andromeda::config::FeatureSettings* feature : andromeda::config::featureSettings()) {
+    if (feature->makeState != nullptr) {
+      m_storedState.push_back(feature->makeState(*this));
+    }
+  }
   if (m_dirs != nullptr) {
     m_files.emplace(*m_dirs);
   }
@@ -390,21 +479,30 @@ ConfigService::ConfigService(DirectoryWatcher* dirs) : m_dirs(dirs) {
 }
 
 ConfigService::~ConfigService() {
-  if (m_dirs == nullptr) {
-    return;
+  if (m_dirs != nullptr) {
+    for (const auto id : m_watches) {
+      m_dirs->unwatch(id);
+    }
+    for (const auto& [dir, id] : m_includeDirWatches) {
+      m_dirs->unwatch(id);
+    }
   }
-  for (const auto id : m_watches) {
-    m_dirs->unwatch(id);
+  // A queued write can still find a hand edit, and no main loop is left to hear of it.
+  if (andromeda::pendingFileText(m_overridesPath)
+      || andromeda::pendingFileText(noctalia::theme::themeOverridesPath())) {
+    waitForFileWrites();
   }
-  for (const auto& [dir, id] : m_includeDirWatches) {
-    m_dirs->unwatch(id);
+  if (m_themeOverridesFile->refused()) {
+    (void)readThemeOverrides(); // puts the change on top of the file
   }
-  // Mutations queued behind an unsettled hand edit still reach the file: on top of it as it is now, with nobody left
-  // to notify.
-  if (!m_deferredMutations.empty()) {
+  // Changes of a refused write, and mutations queued behind an unsettled hand edit, still reach the file: on top of
+  // it as it is now, with nobody left to notify.
+  if (!m_deferredMutations.empty() || m_overridesFile->refused()) {
     m_dirs = nullptr;
     m_reloadCallbacks.clear();
-    m_wallpaperChangeCallback = {};
+    for (const auto& state : m_storedState) {
+      state->dropCallbacks();
+    }
     m_themeModeDecided = {};
     m_tokenSource = {};
     m_notices = {};
@@ -464,19 +562,11 @@ void ConfigService::addSaveFailedCallback(std::weak_ptr<const void> owner, std::
 }
 
 void ConfigService::forceReload() {
-  const auto oldDefault = m_defaultWallpaperPath;
-  const auto oldLast = m_lastWallpaperPath;
-  const auto oldMonitors = m_monitorWallpaperPaths;
+  const auto announceState = watchStoredState();
 
   loadAll();
 
-  const bool wallpaperChanged =
-      (oldDefault != m_defaultWallpaperPath
-       || oldLast != m_lastWallpaperPath
-       || oldMonitors != m_monitorWallpaperPaths);
-  if (wallpaperChanged && m_wallpaperChangeCallback) {
-    m_wallpaperChangeCallback();
-  }
+  announceState();
   fireReloadCallbacks();
 }
 
@@ -511,19 +601,10 @@ void ConfigService::fireReloadCallbacks() {
         changed += name;
       }
     };
-    add(m_lastChange.wallpaper, "wallpaper");
     add(m_lastChange.shell, "shell");
-    add(m_lastChange.weather, "weather");
-    add(m_lastChange.calendar, "calendar");
-    add(m_lastChange.notes, "notes");
-    add(m_lastChange.brightness, "brightness");
-    add(m_lastChange.nightlight, "nightlight");
-    add(m_lastChange.location, "location");
     for (const std::string_view key : m_lastChange.features.changedKeys()) {
       add(true, key);
     }
-    add(m_lastChange.hooks, "hooks");
-    add(m_lastChange.theme, "theme");
     kLog.info("reload: changed sections = [{}]", changed.empty() ? "none" : changed);
   }
 
@@ -545,14 +626,13 @@ void ConfigService::fireReloadCallbacks() {
   kLog.info("reload: {} of {} subscribers ran, {:.1F} ms", ran, subscribers, total.elapsedMs());
 }
 
-bool ConfigService::shouldRunSetupWizard() const {
-  if (!m_config.shell.setupWizardEnabled) {
-    return false;
-  }
+bool ConfigService::setupPending() const {
   // Single canonical signal: the marker file. If we have no state dir we cannot
   // persist completion, so never show the wizard (it would loop forever).
   return !m_setupMarkerPath.empty() && !setupMarkerPresent();
 }
+
+bool ConfigService::shouldRunSetupWizard() const { return m_config.shell.setupWizardEnabled && setupPending(); }
 
 bool ConfigService::setupMarkerPresent() const { return configFileExists(m_setupMarkerPath); }
 
@@ -771,9 +851,13 @@ bool ConfigService::deferWhileOverridesUnsettled(std::function<void()> mutation)
     return false;
   }
   m_deferredMutations.push_back(std::move(mutation));
+  reloadOverridesWhenSettled();
+  return true;
+}
+
+void ConfigService::reloadOverridesWhenSettled() {
   m_pendingWatchReload = WatchReload::Overrides;
   m_watchReloadTimer.start(kWatchReloadDebounce, [this] { applyPendingWatchReload(); });
-  return true;
 }
 
 void ConfigService::onWatchedChange(WatchReload reload) {
@@ -798,9 +882,7 @@ void ConfigService::applyPendingWatchReload() {
     return;
   }
 
-  const auto oldDefault = m_defaultWallpaperPath;
-  const auto oldLast = m_lastWallpaperPath;
-  const auto oldMonitors = m_monitorWallpaperPaths;
+  const auto announceState = watchStoredState();
 
   if (reload == WatchReload::Overrides) {
     kLog.info("reloading {}", m_overridesPath);
@@ -809,14 +891,12 @@ void ConfigService::applyPendingWatchReload() {
 
   kLog.info("config changed, reloading");
   loadAll();
-  const bool wallpaperChanged =
-      (oldDefault != m_defaultWallpaperPath
-       || oldLast != m_lastWallpaperPath
-       || oldMonitors != m_monitorWallpaperPaths);
-  if (wallpaperChanged && m_wallpaperChangeCallback) {
-    m_wallpaperChangeCallback();
-  }
+  announceState();
   fireReloadCallbacks();
+  std::vector<std::shared_ptr<void>> held;
+  for (const auto& state : m_storedState) {
+    held.push_back(state->holdAnnouncements());
+  }
   for (const auto& mutation : std::exchange(m_deferredMutations, {})) {
     mutation();
   }
@@ -938,36 +1018,63 @@ void ConfigService::refreshIncludeWatches() {
 }
 
 void ConfigService::loadOverridesFromFile() {
+  // A queued write's text, else the disk. Asked once: the writer may finish the write at any moment.
+  std::optional<std::string> text = andromeda::pendingFileText(m_overridesPath);
+  const bool fromDisk = !m_overridesPath.empty() && !text.has_value();
+  std::string readError;
+  if (fromDisk && std::filesystem::exists(m_overridesPath)) {
+    text = readTextFile(m_overridesPath, &readError);
+  }
+  const bool exists = text.has_value();
+  if (exists) {
+    kLog.info("loading {}", m_overridesPath);
+  }
+  const GuardedFile::State before = fromDisk ? m_overridesFile->seen(text) : GuardedFile::State{};
+
   m_overridesTable = toml::table{};
   m_overridesParseError = {};
   // The file is what counts from here.
   m_overridesUnwritten = false;
+  m_appliedOverridesContent = text;
 
-  if (m_overridesPath.empty() || !configFileExists(m_overridesPath)) {
-    m_defaultWallpaperPath.clear();
-    m_lastWallpaperPath.clear();
-    m_monitorWallpaperPaths.clear();
-    m_persistedOverridesTable = toml::table{};
-    m_appliedOverridesContent.reset();
-    m_overridesOnDisk.reset();
+  if (exists) {
+    try {
+      // parse_file names why a file cannot be read.
+      m_overridesTable = readError.empty() ? toml::parse(*text, m_overridesPath) : toml::parse_file(m_overridesPath);
+    } catch (const toml::parse_error& e) {
+      auto origin = andromeda::config::parseErrorOrigin(e, std::filesystem::path(m_overridesPath));
+      kLog.warn("{}", origin.prefixed(e.description()));
+      m_overridesParseError = ConfigProblem{std::move(origin), std::string(e.description())};
+      m_overridesTable = toml::table{};
+      if (before.refused) {
+        kLog.warn("{} does not parse; the change made here is not saved", m_overridesPath);
+      }
+      // The stored state stays, as loadAll() keeps the last good config.
+      return;
+    }
+  }
+  m_persistedOverridesTable = m_overridesTable;
+  if (before.refused) {
+    replayUnsavedChanges(before);
+  }
+  for (const auto& state : m_storedState) {
+    if (exists || !m_overridesTable.empty()) {
+      state->read(m_overridesTable);
+    } else {
+      state->clear();
+    }
+  }
+}
+
+void ConfigService::replayUnsavedChanges(const GuardedFile::State& before) {
+  if (!replayRefused(before, m_overridesTable) || m_overridesTable == m_persistedOverridesTable) {
     return;
   }
-
-  kLog.info("loading {}", m_overridesPath);
-  m_appliedOverridesContent = readTextFile(m_overridesPath);
-  m_overridesOnDisk = m_appliedOverridesContent;
-  try {
-    m_overridesTable = parseConfigFile(m_overridesPath);
-    m_persistedOverridesTable = m_overridesTable;
-  } catch (const toml::parse_error& e) {
-    auto origin = andromeda::config::parseErrorOrigin(e, std::filesystem::path(m_overridesPath));
-    kLog.warn("{}", origin.prefixed(e.description()));
-    m_overridesParseError = ConfigProblem{std::move(origin), std::string(e.description())};
-    m_overridesTable = toml::table{};
-    // The wallpaper paths stay, as loadAll() keeps the last good config.
-    return;
+  // The history holds the change already.
+  const JournalPause pause(*this);
+  if (!writeOverridesToFile()) {
+    kLog.warn("{}: the change made here is not saved: {}", m_overridesPath, m_lastMutationError);
   }
-  extractWallpaperFromOverrides();
 }
 
 void ConfigService::setConfigParseError(ConfigProblem problem) {
@@ -1135,6 +1242,7 @@ const std::optional<std::string>& ConfigService::themeOverridesInEffect() const 
 }
 
 void ConfigService::loadAll() {
+  m_unloadedThemeMode.reset();
   loadConfigFiles();
   if (m_tokenSource && m_tokenSource(m_config, themeOverridesInEffect())) {
     loadConfigFiles();
@@ -1252,9 +1360,9 @@ void ConfigService::loadConfigFiles() {
     m_loaded = true;
     m_configFileTables.clear();
     m_configFileCalendarAccountNames.clear();
-    m_defaultWallpaperPath.clear();
-    m_lastWallpaperPath.clear();
-    m_monitorWallpaperPaths.clear();
+    for (const auto& state : m_storedState) {
+      state->clear();
+    }
     updateLegacyConfigIssues({});
     setConfigParseError({});
     m_configTable = std::make_shared<const toml::table>(config_export::serialize(m_config));
@@ -1315,7 +1423,9 @@ void ConfigService::loadConfigFiles() {
     m_loaded = true;
     m_configFileTables = std::move(configFileTables);
     m_configFileCalendarAccountNames = std::move(configFileCalendarAccountNames);
-    extractWallpaperFromTable(merged);
+    for (const auto& state : m_storedState) {
+      state->read(merged);
+    }
     updateLegacyConfigIssues(std::move(legacyIssues));
 
     if (sidecarNeedsPersist && !safe_layer::active()) {
@@ -1334,9 +1444,6 @@ void ConfigService::loadConfigFiles() {
       m_loaded = true;
       m_configFileTables.clear();
       m_configFileCalendarAccountNames.clear();
-      m_defaultWallpaperPath.clear();
-      m_lastWallpaperPath.clear();
-      m_monitorWallpaperPaths.clear();
     } else {
       // The running config stays, so no value changed.
       m_lastChange = computeConfigChangeSet(m_config, m_config);
@@ -1364,23 +1471,18 @@ void ConfigService::parseConfigTable(
 
   // Every schema-backed section is read through the section registry, so the loader
   // cannot recognize a section that the validator and exporter do not.
-  const auto readSections = [&](std::span<const schema::SectionSpec> rows) {
-    for (const schema::SectionSpec& spec : rows) {
-      const auto* sectionTbl = tbl[spec.name].as_table();
-      if (sectionTbl == nullptr) {
-        continue;
-      }
-      try {
-        spec.read(*sectionTbl, config, schemaDiag);
-      } catch (const std::exception& e) {
-        schemaDiag.error(std::string(spec.name), e.what());
-        kLog.warn("{}: {}", spec.name, e.what());
-      }
+  for (const schema::SectionSpec& spec : schema::sections()) {
+    const auto* sectionTbl = tbl[spec.name].as_table();
+    if (sectionTbl == nullptr) {
+      continue;
     }
-  };
-  readSections(schema::leadingSections());
-
-  readSections(schema::sections().subspan(schema::leadingSections().size()));
+    try {
+      spec.read(*sectionTbl, config, schemaDiag);
+    } catch (const std::exception& e) {
+      schemaDiag.error(std::string(spec.name), e.what());
+      kLog.warn("{}: {}", spec.name, e.what());
+    }
+  }
 
   andromeda::config::amendForFeatures(config);
 
@@ -1388,13 +1490,11 @@ void ConfigService::parseConfigTable(
   andromeda::config::resolveFeatures(config, tbl, schemaDiag);
 
   if (logSummary) {
-    std::size_t hookKindsUsed = 0;
-    for (const auto& cmds : config.hooks.commands) {
-      if (!cmds.empty()) {
-        ++hookKindsUsed;
+    for (const andromeda::config::FeatureSettings* feature : andromeda::config::featureSettings()) {
+      if (feature->loadSummary != nullptr) {
+        kLog.info("{}", feature->loadSummary(config));
       }
     }
-    kLog.info("hooks kinds with commands={}", hookKindsUsed);
   }
 
   if (logSchemaDiagnostics) {

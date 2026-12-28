@@ -1,14 +1,18 @@
-//! What the service does with a downloaded `AppImage` or Debian package: tells what it is, installs it in the same line as
-//! every other app, opens it once, and finds it again among the apps that are here.
+//! What the service does with a downloaded `AppImage`, Debian package or Android app: tells what it is, installs it in the
+//! same line as every other app, opens it once, and finds it again among the apps that are here.
 
 use super::{
     Cancellable, CancellableExt, Catalogue, Connection, Dict, Error, Job, Kind, Logged, Path, PathBuf, Source, State,
     Store, blocking, catalogue, failed, flatpak, lock, now, put,
 };
+use std::collections::HashMap;
+
+use crate::android::{Runner, Signature};
 use crate::app_files::{self, Seen};
 use crate::appimages::{self, Place};
 use crate::debs::{self, Plan};
 use crate::packages::{self, Distribution, Manager};
+use crate::queue::ANDROID;
 
 use andromeda_app_file::Kind as FileKind;
 
@@ -20,6 +24,7 @@ fn kind_name(kind: FileKind) -> &'static str {
     match kind {
         FileKind::Deb => "deb",
         FileKind::AppImage => "appimage",
+        FileKind::Apk => "apk",
         FileKind::Page => "page",
         FileKind::Empty => "empty",
         FileKind::Other => "other",
@@ -30,7 +35,7 @@ fn kind_name(kind: FileKind) -> &'static str {
 fn describe(seen: &Seen, distribution: Option<&Distribution>) -> Dict {
     let look = &seen.look;
     let (mut name, version) = app_files::from_name(&seen.path);
-    if !look.package.is_empty() {
+    if look.kind == FileKind::Deb && !look.package.is_empty() {
         name = app_files::title(&look.package);
     }
     let given = |own: &str, other: String| if own.is_empty() { other } else { own.to_owned() };
@@ -62,6 +67,11 @@ fn fits(seen: &Seen, distribution: Option<&Distribution>) -> &'static str {
         FileKind::AppImage if !["", app_files::architecture()].contains(&seen.look.architecture.as_str()) => {
             "architecture"
         }
+        FileKind::Apk => match &seen.android {
+            Some(found) => found.fits(),
+            None if Runner::find().is_none() => "runner",
+            None => "",
+        },
         _ => "",
     }
 }
@@ -92,10 +102,11 @@ impl Store {
             let seen = looking.rest(&app_files::icons());
             (seen, plan.and_then(|plan| plan.join().ok()))
         });
-        let seen = seen?;
+        let mut seen = seen?;
+        Self::ask_runner(&mut seen)?;
         let mut dict = describe(&seen, distribution);
         let look = &seen.look;
-        let app = matches!(look.kind, FileKind::Deb | FileKind::AppImage) && !look.cut;
+        let app = is_app(&seen);
         if app {
             let fits = fits(&seen, distribution);
             put(&mut dict, "fits", fits);
@@ -111,12 +122,26 @@ impl Store {
                     put(&mut dict, "relation", order(&look.version, &here.version).map_or("", relation));
                 }
             }
+            describe_android(&mut dict, &seen);
         }
         if app && !look.no_app {
             Self::describe_same(&mut dict, &seen, catalogue)?;
         }
         lock(&self.0.files).put(seen);
         Ok(dict)
+    }
+
+    /// What only droiduin can tell of an Android app.
+    fn ask_runner(seen: &mut Seen) -> anyhow::Result<()> {
+        if seen.look.kind != FileKind::Apk || seen.look.cut {
+            return Ok(());
+        }
+        if let Some(runner) = Runner::find() {
+            return app_files::ask_runner(seen, &runner, &app_files::icons());
+        }
+        // So that the store can still know the app.
+        seen.look.name = app_files::from_name(&seen.path).0;
+        Ok(())
     }
 
     /// What apt says to the package.
@@ -147,7 +172,9 @@ impl Store {
         let version = seen.look.version.split_once(':').map_or(seen.look.version.as_str(), |(_, rest)| rest);
         put(dict, "store", app.id.as_str());
         put(dict, "store-version", app.version.as_str());
-        put(dict, "store-relation", order(&app.version, version).map_or("", relation));
+        // A phone's version of an app counts by itself.
+        let counted = if seen.look.kind == FileKind::Apk { None } else { order(&app.version, version) };
+        put(dict, "store-relation", counted.map_or("", relation));
         if seen.look.summary.is_empty() {
             put(dict, "summary", app.summary.as_str());
         }
@@ -186,10 +213,13 @@ impl Store {
     /// The file as the person saw it; one that was exchanged since is refused.
     fn seen(&self, path: &Path, stamp: &str) -> anyhow::Result<Seen> {
         let known = lock(&self.0.files).get(path).cloned();
-        let seen = match known {
-            Some(seen) => seen,
+        let seen = if let Some(seen) = known {
+            seen
+        } else {
             // The service was started again since.
-            None => app_files::look(path, &self.0.languages)?.1.rest(&app_files::icons())?,
+            let mut seen = app_files::look(path, &self.0.languages)?.1.rest(&app_files::icons())?;
+            Self::ask_runner(&mut seen)?;
+            seen
         };
         seen.open()?;
         if seen.stamp.text() != stamp {
@@ -203,8 +233,7 @@ impl Store {
         let (this, path, stamp) = (self.clone(), absolute(path)?, stamp.to_owned());
         blocking(move || {
             let seen = this.seen(&path, &stamp)?;
-            let app = matches!(seen.look.kind, FileKind::Deb | FileKind::AppImage) && !seen.look.cut;
-            let why = if app { fits(&seen, this.0.distribution.as_ref()) } else { "broken" };
+            let why = if is_app(&seen) { fits(&seen, this.0.distribution.as_ref()) } else { "broken" };
             if why.is_empty() { Ok(seen) } else { Err(flatpak::Failure::error(why_word(why), why)) }
         })
         .await
@@ -219,10 +248,10 @@ impl Store {
         conn: &Connection,
     ) -> Result<u32, Error> {
         let seen = self.fitting(path, stamp).await?;
-        let id = if seen.look.kind == FileKind::Deb {
-            format!("{DEB}{}", seen.look.package)
-        } else {
-            format!("{APPIMAGE}{}", appimages::key_of(&seen))
+        let id = match seen.look.kind {
+            FileKind::Deb => format!("{DEB}{}", seen.look.package),
+            FileKind::Apk => format!("{ANDROID}{}", seen.look.package),
+            _ => format!("{APPIMAGE}{}", appimages::key_of(&seen)),
         };
         let number = {
             // One lock for both: the job must not start without its file.
@@ -264,9 +293,13 @@ impl Store {
             let Some(seen) = seen else { return State::Failed("gone", "no file".to_owned()) };
             return packages::install_file(&seen, &job.accepted, &cancel, progress).await;
         }
+        let android = job.app.strip_prefix(ANDROID).map(|package| (package.to_owned(), job.accepted.clone()));
         let key = job.app.strip_prefix(APPIMAGE).unwrap_or_default().to_owned();
         let (this, number, kind, stop) = (self.clone(), job.number, job.kind, cancel.clone());
         let done = blocking(move || {
+            if let Some((package, accepted)) = android {
+                return change_android(kind, &package, seen.as_ref(), &accepted);
+            }
             let place = Place::get()?;
             if kind != Kind::Install {
                 return place.remove(&key);
@@ -325,6 +358,18 @@ impl Store {
                 rows.push(dict);
             }
         }
+        for app in Runner::find().and_then(|runner| runner.installed().logged("the Android apps")).unwrap_or_default() {
+            let icon = app.icon.to_string_lossy().into_owned();
+            let id = format!("{ANDROID}{}", app.package);
+            let mut dict = row(id, app.name, String::new(), String::new(), icon, app.launch);
+            put(&mut dict, "version", app.version);
+            put(&mut dict, "bytes", app.bytes);
+            put(&mut dict, "since", 0_i64);
+            put(&mut dict, "mine", true);
+            // droiduin keeps it in a sandbox, and Settings has what it may use.
+            put(&mut dict, "permissions", Vec::<String>::new());
+            rows.push(dict);
+        }
         rows
     }
 
@@ -332,6 +377,9 @@ impl Store {
     pub(super) fn is_from_file(&self, id: &str) -> bool {
         if let Some(key) = id.strip_prefix(APPIMAGE) {
             return Place::get().is_ok_and(|place| place.installed().iter().any(|app| app.key == key));
+        }
+        if let Some(package) = id.strip_prefix(ANDROID) {
+            return Runner::find().is_some_and(|runner| runner.has(package));
         }
         id.strip_prefix(DEB).is_some_and(|name| debs::installed(&self.0.languages).iter().any(|a| a.package == name))
     }
@@ -346,13 +394,65 @@ impl Store {
     }
 }
 
+/// Something to install, all of it.
+fn is_app(seen: &Seen) -> bool {
+    matches!(seen.look.kind, FileKind::Deb | FileKind::AppImage | FileKind::Apk) && !seen.look.cut
+}
+
+fn describe_android(dict: &mut Dict, seen: &Seen) {
+    let Some(found) = &seen.android else { return };
+    put(dict, "accept", found.questions());
+    put(dict, "why", found.refused.as_str());
+    put(dict, "guarded", found.guarded);
+    put(dict, "other-maker", found.other_maker);
+    let signature = match found.signature {
+        Signature::Good => "",
+        Signature::None => "none",
+        Signature::Broken => "broken",
+    };
+    put(dict, "signature", signature);
+    if let Some((version, code)) = &found.here {
+        put(dict, "here", if version.is_empty() { code.to_string() } else { version.clone() });
+        put(dict, "here-id", format!("{ANDROID}{}", found.package));
+        put(dict, "here-launch", if found.no_app { "" } else { seen.look.launch.as_str() });
+        put(dict, "relation", relation(found.code.cmp(code) as i32));
+    }
+}
+
+/// Installs or removes an Android app. Blocking.
+fn change_android(kind: Kind, package: &str, seen: Option<&Seen>, accepted: &[String]) -> anyhow::Result<()> {
+    let runner = Runner::find().ok_or_else(|| flatpak::Failure::error("runner", "no droiduin"))?;
+    if let Kind::Remove { data } = kind {
+        return runner.remove(package, data);
+    }
+    let seen = seen.ok_or_else(|| flatpak::Failure::error("gone", "no file"))?;
+    let asked = seen.android.as_ref().map(crate::android::Inspected::questions).unwrap_or_default();
+    if let Some(open) = asked.iter().find(|word| !accepted.contains(word)) {
+        return Err(flatpak::Failure::error("conflict", format!("{package}: {open} was not agreed to")));
+    }
+    seen.open()?;
+    runner.install(&seen.path, seen.look.bundle, accepted)
+}
+
+/// Bytes of the own files of the Android apps among `ids`. Blocking.
+pub(super) fn own_files(ids: &[String]) -> HashMap<String, u64> {
+    if !ids.iter().any(|id| id.starts_with(ANDROID)) {
+        return HashMap::new();
+    }
+    let sizes = Runner::find().map(|runner| runner.sizes()).unwrap_or_default();
+    sizes.into_iter().map(|(package, (_, own))| (format!("{ANDROID}{package}"), own)).collect()
+}
+
 /// Only Flathub's removals and those of this user's own files wait to be taken back; a package asks for the password.
 pub(super) fn waits(source: Source, id: &str) -> bool {
-    source == Source::Flathub || id.starts_with(APPIMAGE)
+    source == Source::Flathub || id.starts_with(APPIMAGE) || id.starts_with(ANDROID)
 }
 
 fn why_word(why: &str) -> &'static str {
-    ["distribution", "architecture", "broken"].into_iter().find(|word| *word == why).unwrap_or("other")
+    ["distribution", "architecture", "broken", "runner", "phone", "refused"]
+        .into_iter()
+        .find(|word| *word == why)
+        .unwrap_or("other")
 }
 
 fn absolute(path: &str) -> Result<PathBuf, Error> {

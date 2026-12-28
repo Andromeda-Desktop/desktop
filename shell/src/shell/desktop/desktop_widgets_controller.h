@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config/config_types.h"
+#include "shell/desktop/clock_model.h"
 #include "shell/desktop/desktop_widget_services.h"
 #include "shell/desktop/edit/widget_edit_overlay.h"
 #include "shell/desktop/wallpaper_mask.h"
@@ -12,6 +13,7 @@
 #include <functional>
 #include <memory>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 class CompositorPlatform;
@@ -42,6 +44,8 @@ public:
 
   void registerIpc(IpcService& ipc);
   void onOutputChange();
+  // Puts the widgets above a surface that joined the desktop layer. The editor keeps its own order.
+  void restack();
   void onSecondTick();
   // True when a visible widget renders a value that changes every second.
   [[nodiscard]] bool wantsSecondTicks() const;
@@ -113,12 +117,26 @@ private:
       GridWidgetState& widget, const desktop_widgets::LayoutScreen& screen, const desktop_widgets::WidgetBox& box
   ) const;
 
+  // A clock's cells take a day of texts to measure, and a slider asks for the same ones several times per step.
+  struct ClockCells {
+    desktop_clock::Settings settings;
+    bool hour24 = false;
+    float outputScale = 1.0F;
+    float scale = 1.0F;
+    int columns = 0;
+    int rows = 0;
+
+    bool operator==(const ClockCells&) const = default;
+  };
+
   WaylandConnection* m_wayland = nullptr;
   ConfigService* m_config = nullptr;
   std::function<void()> m_closeLockEditor;
   CompositorPlatform* m_platform = nullptr;
   RenderContext* m_renderContext = nullptr;
 
+  // The last few measured; a new config may change the language of the date.
+  mutable std::vector<std::pair<ClockCells, desktop_widgets::GridSpan>> m_clockSpans;
   desktop_widgets::WidgetLayout m_layout;
   // The desktop section as the config last held it, and as it was last read into the layout or handed to a save.
   DesktopWidgetsConfig m_configSeen;

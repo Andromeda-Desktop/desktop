@@ -16,7 +16,12 @@
 #include "pipewire/audio_settings_schema.h"
 #include "security/storage_settings_schema.h"
 #include "system/system_settings.h"
+#include "system/brightness_settings.h"
+#include "system/location_settings.h"
+#include "system/night_light_settings.h"
+#include "system/weather_settings.h"
 #include "bar/bar_widget_config.h"
+#include "calendar/calendar_settings_schema.h"
 #include "config/accessibility_settings.h"
 #include "capture/screenshot_settings.h"
 #include "control_center/control_center_settings_schema.h"
@@ -27,11 +32,14 @@
 #include "config/schema/config_sections.h"
 #include "config/schema/engine.h"
 #include "config/schema/ranges.h"
+#include "config/theme_settings.h"
 #include "core/input/key_chord.h"
 #include "desktop_icons/desktop_icons_settings.h"
 #include "dock/dock_settings.h"
 #include "idle/idle_action.h"
+#include "hooks/hook_settings.h"
 #include "idle/idle_settings.h"
+#include "notes/notes_settings.h"
 #include "launcher/launcher_settings_schema.h"
 #include "notification/notification_settings.h"
 #include "protocols/toml.h"
@@ -42,6 +50,11 @@
 #include "shell/osk/osk_settings.h"
 #include "shell/switcher/window_switcher_settings.h"
 #include "util/plugin_id.h"
+#include "capture/picture_text_settings.h"
+#include "dbus/mpris/mpris_settings.h"
+#include "shell/greeter/greeter_sync_settings.h"
+#include "shell/panel/panel_settings.h"
+#include "wallpaper/wallpaper_settings.h"
 #include "widgets/placed_widgets.h"
 #include "widgets/plugin_setting_specs.h"
 
@@ -345,7 +358,7 @@ not_a_setting = true
         .enableScreenshotSounds = false,
         .soundVolume = 0.73F,
     };
-    c.weather = WeatherConfig{false, "imperial"};
+    c.features.get<WeatherConfig>() = WeatherConfig{false, "imperial"};
     c.features.get<OsdConfig>().enabled = false;
     c.features.get<LockscreenConfig>() = LockscreenConfig{
         .lockBeforeSuspend = false,
@@ -356,12 +369,13 @@ not_a_setting = true
         .blurIntensity = 0.6F,
         .tintIntensity = 0.25F,
     };
-    c.nightlight = NightLightConfig{true, true, 6000, 3500}; // gap satisfied
-    c.location.autoLocate = true;
-    c.location.address = "Berlin";
-    c.location.customSchedule = true;
-    c.location.sunset = "20:30";
-    c.location.sunrise = "06:15";
+    c.features.get<NightLightConfig>() = NightLightConfig{true, true, 6000, 3500}; // gap satisfied
+    LocationConfig& location = c.features.get<LocationConfig>();
+    location.autoLocate = true;
+    location.address = "Berlin";
+    location.customSchedule = true;
+    location.sunset = "20:30";
+    location.sunrise = "06:15";
     c.features.get<NotificationSettings>() = NotificationSettings{
         .enableDaemon = false,
         .showAppName = false,
@@ -398,11 +412,12 @@ not_a_setting = true
         .launcherPosition = DockLauncherPosition::End,
         .pinned = std::vector<std::string>{"org.gnome.Nautilus.desktop"},
     }};
-    c.brightness.enableDdcutil = true;
-    c.brightness.ddcutilIgnoreMmids = {"ABC123"};
-    c.brightness.scheduled = true;
-    c.brightness.scheduledNight = 0.25F;
-    c.brightness.monitorOverrides = {
+    BrightnessConfig& brightness = c.features.get<BrightnessConfig>();
+    brightness.enableDdcutil = true;
+    brightness.ddcutilIgnoreMmids = {"ABC123"};
+    brightness.scheduled = true;
+    brightness.scheduledNight = 0.25F;
+    brightness.monitorOverrides = {
         {"DP-1", BrightnessBackendPreference::Ddcutil, std::nullopt, 7},
         {"eDP-1", std::nullopt, "intel_backlight", std::nullopt, 0.8F, 0.3F},
     };
@@ -413,12 +428,13 @@ not_a_setting = true
     controlCenter.calendarTab.showEventsCard = false;
     controlCenter.calendarTab.showWeekNumbers = true;
     controlCenter.calendarTab.nepaliCalendar = true;
-    c.calendar.enabled = true;
-    c.calendar.dedupeEvents = true;
-    c.calendar.reminders.enabled = false;
-    c.calendar.reminders.defaultLeadMinutes = 25;
-    c.notes.reminders = false;
-    c.calendar.accounts = {
+    CalendarConfig& calendar = c.features.get<CalendarConfig>();
+    calendar.enabled = true;
+    calendar.dedupeEvents = true;
+    calendar.reminders.enabled = false;
+    calendar.reminders.defaultLeadMinutes = 25;
+    c.features.get<NotesConfig>().reminders = false;
+    calendar.accounts = {
         {"acc1", "google", "Work", "#ff0000", "", "", "", {}},
         {"acc2",
          "caldav",
@@ -431,25 +447,26 @@ not_a_setting = true
          CalendarCredentialSource::File,
          "/run/agenix/noctalia-caldav"},
     };
-    c.hooks.commands[0] = {"notify-send hi"};
-    c.hooks.commands[2] = {"cmd-a", "cmd-b"};
+    c.features.get<HooksConfig>().commands[0] = {"notify-send hi"};
+    c.features.get<HooksConfig>().commands[2] = {"cmd-a", "cmd-b"};
     // Explicit normalized actions so normalizeIdleBehaviorAction is a no-op on read.
     c.features.get<IdleSettings>().behaviors = {
         {"dim", true, 60, "lock", "", "", true},
         {"off", false, 300, "screen_off", "", "", true, 30},
     };
-    c.wallpaper.enabled = false;
-    c.wallpaper.fillColor = colorSpecFromConfigString("#ff8800");
-    c.wallpaper.transitions = {WallpaperTransition::Wipe, WallpaperTransition::Zoom};
-    c.wallpaper.directory = "/srv/wallpapers"; // absolute: expandUserPath leaves it unchanged
-    c.wallpaper.automation.enabled = true;
-    c.wallpaper.automation.intervalSeconds = 30;
-    c.wallpaper.automation.order = WallpaperAutomationConfig::Order::TimeOfDay;
-    c.wallpaper.automation.morning = "/pictures/morning.jpg";
-    c.wallpaper.automation.day = "/pictures/day.jpg";
-    c.wallpaper.automation.evening = "/pictures/evening.jpg";
-    c.wallpaper.automation.night = "/pictures/night.jpg";
-    c.wallpaper.monitorOverrides = {
+    auto& wallpaper = c.features.get<WallpaperConfig>();
+    wallpaper.enabled = false;
+    wallpaper.fillColor = colorSpecFromConfigString("#ff8800");
+    wallpaper.transitions = {WallpaperTransition::Wipe, WallpaperTransition::Zoom};
+    wallpaper.directory = "/srv/wallpapers"; // absolute: expandUserPath leaves it unchanged
+    wallpaper.automation.enabled = true;
+    wallpaper.automation.intervalSeconds = 30;
+    wallpaper.automation.order = WallpaperAutomationConfig::Order::TimeOfDay;
+    wallpaper.automation.morning = "/pictures/morning.jpg";
+    wallpaper.automation.day = "/pictures/day.jpg";
+    wallpaper.automation.evening = "/pictures/evening.jpg";
+    wallpaper.automation.night = "/pictures/night.jpg";
+    wallpaper.monitorOverrides = {
         {"DP-1", true, colorSpecFromConfigString("#00ff00"), std::string("/srv/wp1"), std::nullopt, std::nullopt},
     };
     c.features.get<AccessibilityConfig>().uiScale = 1.25F;
@@ -463,7 +480,7 @@ not_a_setting = true
     c.features.get<StorageConfig>().keyFile = "/run/agenix/noctalia-storage-key";
     c.shell.avatarPath = "/home/u/face.png";
     c.shell.settingsWindowTranslucent = true;
-    c.shell.panel.controlCenterPlacement = PanelPlacement::Attached; // Keep an explicit join across a round trip.
+    c.shell.features.get<ShellPanelConfig>().controlCenterPlacement = PanelPlacement::Attached; // Keep an explicit join across a round trip.
     auto& launcher = c.shell.features.get<LauncherSettings>();
     launcher.layout = LauncherLayout::Simple;
     launcher.width = 680;
@@ -486,14 +503,14 @@ not_a_setting = true
     auto& windowSwitcher = c.shell.features.get<WindowSwitcherSettings>();
     windowSwitcher.style = WindowSwitcherStyle::Compact;
     windowSwitcher.mru = true;
-    c.shell.mpris.blacklist = {"firefox"};
+    c.shell.features.get<MprisConfig>().blacklist = {"firefox"};
     auto& screenshot = c.shell.features.get<ScreenshotSettings>();
     screenshot.directory = "/shots";
     screenshot.pipeToCommand = true;
     screenshot.appendModeSuffix = false;
     screenshot.format = ScreenshotFormat::Webp;
-    c.shell.pictureText.keepLineBreaks = false;
-    c.shell.pictureText.selectInViewer = false;
+    c.shell.features.get<PictureTextConfig>().keepLineBreaks = false;
+    c.shell.features.get<PictureTextConfig>().selectInViewer = false;
     auto& session = c.shell.features.get<SessionSettings>();
     session.actions = {
         SessionAction{
@@ -513,8 +530,8 @@ not_a_setting = true
     session.power.suspend = "zzz";
     session.power.reboot = "sudo -n reboot";
     session.power.shutdown = "sudo -n poweroff";
-    c.theme.mode = ThemeMode::Light;
-    c.theme.shellMode = ShellThemeMode::Auto;
+    c.features.get<ThemeConfig>().mode = ThemeMode::Light;
+    c.features.get<ThemeConfig>().shellMode = ShellThemeMode::Auto;
     c.features.get<AccessibilityConfig>().uiScale = 1.25F;
     c.features.get<AccessibilityConfig>().highContrast = true;
     c.features.get<OnScreenKeyboardConfig>() = {
@@ -832,7 +849,7 @@ location = "https://example.invalid/untrusted"
       const toml::table table = toml::parse(accountConfig);
       CalendarConfig calendar;
       Diagnostics diagnostics;
-      readInto(table, calendar, calendarSchema(), "calendar", diagnostics);
+      readInto(table, calendar, calendarSettingsSchema(), "calendar", diagnostics);
       return diagnostics;
     };
 

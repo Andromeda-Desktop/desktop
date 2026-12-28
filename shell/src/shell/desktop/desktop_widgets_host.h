@@ -47,6 +47,8 @@ public:
   // cannot see them change.
   void reloadPluginWidgets();
   void onOutputChange();
+  // Makes every widget's surface again, above the others of the desktop layer.
+  void restack();
   void onSecondTick();
   // True when a live widget renders a value that changes every second.
   [[nodiscard]] bool wantsSecondTicks() const;
@@ -126,6 +128,8 @@ private:
 
   void syncInstances();
   void createInstance(const desktop_widgets::PlacedWidget& placed, const WaylandOutput& output);
+  // Gives the shown widget its new settings; false when it has to be made anew.
+  bool restyle(DesktopWidgetInstance& instance, const desktop_widgets::PlacedWidget& placed);
   void buildScene(DesktopWidgetInstance& instance);
   void prepareFrame(DesktopWidgetInstance& instance, bool needsUpdate, bool needsLayout);
   // A key on the surface with the keyboard; false when it is not one of this host's.

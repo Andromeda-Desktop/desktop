@@ -53,7 +53,7 @@ const Schema<ControlCenterConfig>& controlCenterSettingsSchema() {
 
 const andromeda::config::FeatureSettings& controlCenterFeatureSettings() {
   static const andromeda::config::FeatureSettings feature = andromeda::config::declareSettings<ControlCenterConfig>(
-      "", "control_center", "on_screen_keyboard", controlCenterSettingsSchema()
+      andromeda::config::RootPlace::AfterStore, "control_center", controlCenterSettingsSchema()
   );
   return feature;
 }

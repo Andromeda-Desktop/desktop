@@ -101,6 +101,8 @@ namespace desktop_edit {
 
   struct Styling {
     std::string id;
+    // The setting that is changing now, as while its slider moves: its changes are one undo step, saved at its end.
+    std::optional<std::string> run = std::nullopt;
 
     bool operator==(const Styling&) const = default;
   };
@@ -167,6 +169,14 @@ namespace desktop_edit {
     std::string id;
     std::unordered_map<std::string, WidgetSettingValue> settings;
   };
+  // Settings that show at once while the style panel stays open. `key` names the one that changed, and `last` ends
+  // its run of changes.
+  struct AdjustSettings {
+    std::string id;
+    std::unordered_map<std::string, WidgetSettingValue> settings;
+    std::string key;
+    bool last = true;
+  };
   struct Undo {};
   struct TidyUp {
     std::string screen;
@@ -193,8 +203,8 @@ namespace desktop_edit {
 
   using Event = std::variant<
       Enter, Done, Escape, ScreenLocked, Select, Tab, ArrowMove, BeginDragExisting, BeginDragNew, DragMove, DragEnd,
-      DragCancel, OpenPopover, OpenCrop, OpenStyle, Resize, Remove, CommitSettings, Undo, TidyUp, WidgetRemovedByPlugin,
-      ConfigReload, SaveFailed, ScreenRemoved, ScreensChanged, WidgetAdded>;
+      DragCancel, OpenPopover, OpenCrop, OpenStyle, Resize, Remove, CommitSettings, AdjustSettings, Undo, TidyUp,
+      WidgetRemovedByPlugin, ConfigReload, SaveFailed, ScreenRemoved, ScreensChanged, WidgetAdded>;
 
   struct MoveWidget {
     std::string id;

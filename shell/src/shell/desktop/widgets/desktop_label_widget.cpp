@@ -1,10 +1,12 @@
 #include "shell/desktop/widgets/desktop_label_widget.h"
 
+#include "core/ui_phase.h"
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "util/string_utils.h"
 
 #include <algorithm>
 #include <memory>
@@ -13,6 +15,9 @@
 namespace {
 
   constexpr float kBaseMaxWidth = 320.0F;
+  // How far the text shrinks and grows to fill a grid box.
+  constexpr float kLeastFit = 0.6F;
+  constexpr float kMostFit = 3.0F;
   constexpr float kShadowAlpha = 0.6F;
   constexpr float kShadowOffset = 1.5F;
 
@@ -53,6 +58,56 @@ void DesktopLabelWidget::create() {
   setRoot(std::move(rootNode));
   applyLabelColors();
   applyShadow();
+}
+
+void DesktopLabelWidget::setGridBox(float width, float height) {
+  m_onGrid = true;
+  setBox(width, height);
+}
+
+float DesktopLabelWidget::wordFit(Renderer& renderer, float width) const {
+  float widest = 1.0F;
+  const auto measure = [&](const std::string& text, float size, FontWeight weight) {
+    for (const std::string& word : StringUtils::splitWhitespace(text)) {
+      widest = std::max(widest, renderer.measureText(word, size, {.weight = weight, .family = m_fontFamily}).width);
+    }
+  };
+  measure(m_title, titleFontSize(m_baseScale), static_cast<FontWeight>(Tokens::typeTitle2.weight));
+  measure(m_description, descriptionFontSize(m_baseScale), FontWeight::Normal);
+  return width / widest;
+}
+
+void DesktopLabelWidget::layout(Renderer& renderer) {
+  const float width = boxInnerWidth();
+  const float height = boxInnerHeight();
+  if (!m_onGrid || width <= 0.0F || height <= 0.0F || root() == nullptr) {
+    m_wrapWidth = 0.0F;
+    DesktopWidget::layout(renderer);
+    return;
+  }
+
+  UiPhaseScope layoutPhase(UiPhase::Layout);
+  m_inLayout = true;
+  onFontFamilyChanged(m_fontFamily, renderer);
+  m_wrapWidth = width;
+  const auto fits = [&](float fit) {
+    m_contentScale = m_baseScale * fit;
+    doLayout(renderer);
+    return root()->height() <= height;
+  };
+  float most = std::clamp(wordFit(renderer, width), kLeastFit, kMostFit);
+  if (!fits(most)) {
+    float least = kLeastFit;
+    while (most - least > 0.05F) {
+      const float middle = (least + most) * 0.5F;
+      (fits(middle) ? least : most) = middle;
+    }
+    (void)fits(least);
+  }
+  // A text too long for the smallest size is cut at the end of the box.
+  root()->setSize(root()->width(), std::min(root()->height(), height));
+  applyBackground();
+  m_inLayout = false;
 }
 
 bool DesktopLabelWidget::applySetting(
@@ -131,11 +186,12 @@ void DesktopLabelWidget::doLayout(Renderer& renderer) {
   }
 
   const float scale = contentScale();
-  const float maxWidth = std::max(1.0F, kBaseMaxWidth * scale);
+  const float maxWidth = m_wrapWidth > 0.0F ? m_wrapWidth : std::max(1.0F, kBaseMaxWidth * scale);
   const bool showDescription = !m_description.empty();
 
   m_titleLabel->setFontSize(titleFontSize(scale));
   m_titleLabel->setMaxWidth(maxWidth);
+  m_titleLabel->setMaxLines(m_wrapWidth > 0.0F ? 0 : 3);
   m_titleLabel->setText(m_title);
   m_titleLabel->measure(renderer);
 

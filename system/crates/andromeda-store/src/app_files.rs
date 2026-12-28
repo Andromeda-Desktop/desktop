@@ -13,6 +13,7 @@ use andromeda_app_file::{Kind, Look};
 use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
 
+use crate::android::{self, Inspected, Runner};
 use crate::catalogue::{App, Catalogue};
 use crate::flatpak::Failure;
 
@@ -55,6 +56,8 @@ pub struct Seen {
     pub sha256: String,
     /// The icon's file, or empty.
     pub icon: PathBuf,
+    /// Only of an Android app, once droiduin was asked.
+    pub android: Option<Inspected>,
 }
 
 impl Seen {
@@ -67,6 +70,34 @@ impl Seen {
         }
         Ok(file)
     }
+}
+
+/// Asks droiduin about an Android app and fills in what the file does not tell in the sandbox. What it can't read it can't
+/// install either, and says why. Blocking.
+pub fn ask_runner(seen: &mut Seen, runner: &Runner, icons: &Path) -> Result<()> {
+    fs::create_dir_all(icons)?;
+    let icon = tempfile::Builder::new().prefix("icon-").suffix(".png").tempfile_in(icons)?;
+    let found = match runner.inspect(&seen.path, seen.look.bundle, icon.path()) {
+        Ok(found) => found,
+        Err(e) => {
+            log::warn!("{}: {e:#}", seen.path.display());
+            Inspected { refused: format!("{e:#}"), ..Inspected::default() }
+        }
+    };
+    let mut head = [0; 8];
+    if File::open(icon.path())?.read(&mut head)? == head.len() && head == *b"\x89PNG\r\n\x1a\n" {
+        seen.icon = icon.keep()?.1;
+    }
+    let look = &mut seen.look;
+    look.name.clone_from(&found.name);
+    look.version.clone_from(&found.version);
+    look.package.clone_from(&found.package);
+    look.no_app = found.no_app;
+    if !found.package.is_empty() {
+        look.launch = android::launch(&found.package);
+    }
+    seen.android = Some(found);
+    Ok(())
 }
 
 #[derive(Debug, Default)]
@@ -140,7 +171,14 @@ impl Looking {
 
     /// Without the rest.
     pub fn only(self, look: Look) -> Seen {
-        Seen { path: self.path.clone(), stamp: self.stamp, look, sha256: String::new(), icon: PathBuf::new() }
+        Seen {
+            path: self.path.clone(),
+            stamp: self.stamp,
+            look,
+            sha256: String::new(),
+            icon: PathBuf::new(),
+            android: None,
+        }
     }
 
     /// The rest, with the icon in `icons`. Blocking, seconds for a large package.
@@ -158,7 +196,7 @@ impl Looking {
             icon = file.keep()?.1;
         }
         let sha256 = if look.kind == Kind::Deb && !look.cut { digest(&mut self.file)? } else { String::new() };
-        Ok(Seen { path: self.path.clone(), stamp: self.stamp, look, sha256, icon })
+        Ok(Seen { path: self.path.clone(), stamp: self.stamp, look, sha256, icon, android: None })
     }
 }
 
@@ -222,7 +260,10 @@ pub fn host(address: &str) -> Option<&str> {
 pub fn from_name(path: &Path) -> (String, String) {
     let stem = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let lower = stem.to_lowercase();
-    let end = [".appimage", ".deb"].iter().find_map(|e| lower.strip_suffix(e)).map_or(stem.len(), str::len);
+    let end = [".appimage", ".deb", ".apk", ".apks", ".apkm", ".xapk"]
+        .iter()
+        .find_map(|e| lower.strip_suffix(e))
+        .map_or(stem.len(), str::len);
     let stem = stem.get(..end).unwrap_or(&stem);
     // "name (1)", the browser's second copy.
     let stem = stem.split(" (").next().unwrap_or(stem);
@@ -234,7 +275,8 @@ pub fn from_name(path: &Path) -> (String, String) {
             number.clone_into(&mut version);
             break;
         }
-        let machine = ["x86", "x86_64", "x64", "amd64", "arm64", "aarch64", "linux", "64", "i386"];
+        let machine =
+            ["x86", "x86_64", "x64", "amd64", "arm64", "aarch64", "linux", "64", "i386", "android", "universal"];
         if machine.contains(&part.to_lowercase().as_str()) {
             break;
         }
@@ -260,7 +302,9 @@ fn squeezed(text: &str) -> String {
 /// The same app in the catalogue. An id that both have settles it. A name alone does not, because many apps are called
 /// Notes: something else has to tie them together, the maker, the address of the project or the id.
 pub fn same_app<'a>(catalogue: &'a Catalogue, look: &Look, origin: Option<&str>) -> Option<&'a App> {
-    let ids = [&look.component, &look.launch, &look.window].map(|id| andromeda_packages::plain(id));
+    // An Android app of the same name has the package of its Linux version, where the makers use one id for both.
+    let package = if look.kind == Kind::Apk { look.package.as_str() } else { "" };
+    let ids = [&look.component, &look.launch, &look.window, package].map(andromeda_packages::plain);
     let by_id = |app: &&App| ids.iter().any(|id| id.contains('.') && *id == andromeda_packages::plain(&app.id));
     if let Some(app) = catalogue.apps.iter().find(by_id) {
         return Some(app);
@@ -351,6 +395,9 @@ mod tests {
         let origin = Some("https://github.com/rustdesk/rustdesk/releases/download/x");
         assert_eq!(same(&look("rustdesk"), origin), Some("com.rustdesk.RustDesk"));
         assert_eq!(same(&look("Etcher"), None), None);
+        let android = Look { kind: Kind::Apk, package: "com.rustdesk.rustdesk".into(), ..look("Remote") };
+        assert_eq!(same(&android, None), Some("com.rustdesk.RustDesk"));
+        assert_eq!(same(&Look { kind: Kind::Deb, ..android }, None), None);
     }
 
     #[test]
@@ -360,6 +407,8 @@ mod tests {
         assert_eq!(name("My_Paint_v2.0 (1).appimage"), ("My Paint".into(), "2.0".into()));
         assert_eq!(name("tool-x86_64.AppImage"), ("tool".into(), String::new()));
         assert_eq!(name("1.2.AppImage"), ("1.2".into(), "1.2".into()));
+        assert_eq!(name("LocalSend-1.17.0-android-arm64v8.apk"), ("LocalSend".into(), "1.17.0".into()));
+        assert_eq!(name("notes-android.xapk"), ("notes".into(), String::new()));
         assert_eq!(title("balena-etcher"), "Balena Etcher");
     }
 

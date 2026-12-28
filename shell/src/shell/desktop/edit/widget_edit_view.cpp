@@ -53,6 +53,55 @@ namespace desktop_edit {
       return std::nullopt;
     }
 
+    // Beside the widget, on the side it reads towards where there is room, between the bar and the gallery.
+    WidgetBox panelBox(
+        const ViewInput& input, const PanelInput& panel, const WidgetBox& widget, const WidgetBox& bar,
+        const std::optional<WidgetBox>& blocker, const EditMetrics& m
+    ) {
+      const WidgetBox& usable = input.usable;
+      const float top = bar.y + bar.height + m.panelGap;
+      const float bottom = blocker.has_value() ? blocker->y - m.panelGap : usable.y + usable.height - m.edge;
+      const float width = std::min(m.styleWidth, usable.width - 2.0F * m.edge);
+      const float height = std::clamp(panel.height, 0.0F, std::max(m.panelHeight, bottom - top));
+      const float left = usable.x + m.edge;
+      const float right = usable.x + usable.width - m.edge - width;
+      const auto boxAt = [&](float x, float y) {
+        return WidgetBox{
+            std::round(within(x, left, right)), std::round(within(y, top, bottom - height)), width, height
+        };
+      };
+      // How much of the widget and its outline lies under a box.
+      const auto covered = [&](const WidgetBox& over) {
+        const float across = std::min(over.x + over.width, widget.x + widget.width + m.ringGap)
+            - std::max(over.x, widget.x - m.ringGap);
+        const float down = std::min(over.y + over.height, widget.y + widget.height + m.ringGap)
+            - std::max(over.y, widget.y - m.ringGap);
+        return std::max(0.0F, across) * std::max(0.0F, down);
+      };
+      const std::optional<WidgetBox> now =
+          panel.at.has_value() ? std::optional{boxAt(panel.at->x, panel.at->y)} : std::nullopt;
+      if (now.has_value() && (panel.held || covered(*now) == 0.0F)) {
+        return *now;
+      }
+      float x = 0.0F;
+      float y = widget.y;
+      const float after = widget.x + widget.width + m.ringGap + m.panelGap;
+      const float before = widget.x - m.ringGap - m.panelGap - width;
+      const bool fitsAfter = after <= right;
+      const bool fitsBefore = before >= left;
+      if (fitsAfter || fitsBefore) {
+        x = fitsAfter && (!input.rtl || !fitsBefore) ? after : before;
+      } else {
+        // As wide as the screen: under or over it, or on its far end.
+        const float below = widget.y + widget.height + m.ringGap + m.panelGap;
+        const float above = widget.y - m.ringGap - m.panelGap - height;
+        x = input.rtl ? left : right;
+        y = below + height <= bottom ? below : above >= top ? above : widget.y;
+      }
+      const WidgetBox next = boxAt(x, y);
+      return now.has_value() && covered(*now) <= covered(next) ? *now : next;
+    }
+
   } // namespace
 
   EditMetrics EditMetrics::at(float scale) {
@@ -79,6 +128,7 @@ namespace desktop_edit {
         .previewGap = Tokens::componentDesktopEditPreviewGap * scale,
         .captionTop = Tokens::componentDesktopEditCaptionTop * scale,
         .captionHeight = Tokens::spaceP16 * scale,
+        .styleWidth = Tokens::componentDesktopEditStyleWidth * scale,
     };
   }
 
@@ -194,8 +244,8 @@ namespace desktop_edit {
     if (input.popover.has_value() && !input.popover->sizes.empty()) {
       const auto widget = std::ranges::find(input.widgets, input.popover->id, &ViewWidget::id);
       if (widget != input.widgets.end()) {
-        const float popoverWidth =
-            static_cast<float>(input.popover->sizes.size()) * m.segment + 2.0F * m.panelGap;
+        const std::size_t buttons = input.popover->sizes.size() + (input.popover->style ? 1 : 0);
+        const float popoverWidth = static_cast<float>(buttons) * m.segment + 2.0F * m.panelGap;
         const float below = widget->box.y + widget->box.height + m.ringGap + m.panelGap;
         const float above = widget->box.y - m.ringGap - m.panelGap - m.panelHeight;
         const float leading = input.rtl ? widget->box.x + widget->box.width - popoverWidth : widget->box.x;
@@ -207,19 +257,28 @@ namespace desktop_edit {
         const float top = fitsBelow && below + m.panelHeight <= usable.y + usable.height ? below : above;
         const WidgetBox popover{left, within(top, usable.y, usable.y + usable.height - m.panelHeight), popoverWidth,
                                 m.panelHeight};
+        const auto button = [&](std::size_t index) {
+          return placed(
+              popover,
+              {popover.x + m.panelGap + static_cast<float>(index) * m.segment,
+               popover.y + (popover.height - m.buttonHeight) * 0.5F, m.segment, m.buttonHeight}
+          );
+        };
         view.items.push_back({.part = Part::Popover, .rect = popover, .id = widget->id});
         for (std::size_t i = 0; i < input.popover->sizes.size(); ++i) {
-          view.items.push_back(
-              {.part = Part::Size,
-               .rect = placed(
-                   popover,
-                   {popover.x + m.panelGap + static_cast<float>(i) * m.segment,
-                    popover.y + (popover.height - m.buttonHeight) * 0.5F, m.segment, m.buttonHeight}
-               ),
-               .id = widget->id,
-               .index = static_cast<int>(i)}
-          );
+          view.items.push_back({.part = Part::Size, .rect = button(i), .id = widget->id, .index = static_cast<int>(i)});
         }
+        if (input.popover->style) {
+          view.items.push_back({.part = Part::Style, .rect = button(buttons - 1), .id = widget->id});
+        }
+      }
+    }
+    if (input.panel.has_value()) {
+      const auto widget = std::ranges::find(input.widgets, input.panel->id, &ViewWidget::id);
+      if (widget != input.widgets.end()) {
+        view.items.push_back(
+            {.part = Part::Panel, .rect = panelBox(input, *input.panel, widget->box, bar, blocker, m), .id = widget->id}
+        );
       }
     }
 
@@ -232,7 +291,8 @@ namespace desktop_edit {
       if (item.part == Part::Gallery
           || item.part == Part::ShowGallery
           || item.part == Part::Bar
-          || item.part == Part::Popover) {
+          || item.part == Part::Popover
+          || item.part == Part::Panel) {
         panels.push_back(item.rect);
       }
     }
@@ -270,8 +330,8 @@ namespace desktop_edit {
       order.push_back({.part = Part::Widget, .id = id});
     }
     for (const Part part :
-         {Part::Size, Part::Undo, Part::Tidy, Part::Done, Part::Search, Part::Chip, Part::HideGallery, Part::Tile,
-          Part::ShowGallery}) {
+         {Part::Size, Part::Style, Part::Undo, Part::Tidy, Part::Done, Part::Search, Part::Chip, Part::HideGallery,
+          Part::Tile, Part::ShowGallery}) {
       for (const ViewItem& item : view.items) {
         if (item.part == part) {
           order.push_back({.part = part, .id = item.id, .index = item.index});

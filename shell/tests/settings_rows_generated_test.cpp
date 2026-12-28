@@ -6,8 +6,10 @@
 #include "wallpaper/wallpaper_paths.h"
 #include "bar/bar_settings.h"
 #include "config/config_types.h"
+#include "config/theme_settings.h"
 #include "dock/dock_settings.h"
 #include "shell/settings/settings_registry.h"
+#include "wallpaper/wallpaper_settings.h"
 
 #include <fontconfig/fontconfig.h>
 #include <nlohmann/json.hpp>

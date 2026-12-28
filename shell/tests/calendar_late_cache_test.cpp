@@ -154,7 +154,7 @@ int main() {
   {
     Session session(keyFile);
     session.service.initialize();
-    const auto accounts = session.config.config().calendar.accounts;
+    const auto accounts = calendarSettings(session.config.config()).accounts;
     TEST_CHECK(accounts.size() == 2);
     session.pumpUntil([&] { return session.service.snapshot().valid; });
     TEST_CHECK(session.titles() == std::vector<std::string>{"New meeting"});

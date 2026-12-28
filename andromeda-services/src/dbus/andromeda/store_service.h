@@ -194,9 +194,9 @@ struct StoreJob {
   [[nodiscard]] bool ended() const noexcept { return state != "waiting" && state != "running"; }
 };
 
-// A downloaded AppImage or Debian package, and what an install of it would do on this computer.
+// A downloaded AppImage, Debian package or Android app, and what an install of it would do on this computer.
 struct StoreFile {
-  // deb, appimage, page (a web page saved in its place), empty or other.
+  // deb, appimage, apk (an Android app), page (a web page saved in its place), empty or other.
   std::string kind;
   // Of whoever made the file; `name` comes from the file's name when nothing inside tells it.
   std::string name;
@@ -219,7 +219,8 @@ struct StoreFile {
   std::string system;
   // What lookInside saw: an install of a file that changed since is refused.
   std::string stamp;
-  // Empty, distribution (a Debian package on another system) or architecture (another kind of processor).
+  // Empty, distribution (a Debian package on another system) or architecture (another kind of processor). Of an Android
+  // app also runner (droiduin, which runs them, isn't here), phone (made only for phones) or refused.
   std::string fits;
   // The same app in the store, or empty; its version is same, newer or older than the file, or it can't be compared.
   std::string store;
@@ -231,8 +232,15 @@ struct StoreFile {
   std::string hereId; // its id in installed(), empty when it did not come from a file
   std::string hereLaunch;
   std::string relation;
-  // Of a Debian package: what the person has to agree to, in words for installFile; and names of packages.
+  // Of an Android app: empty, none (nobody signed it) or broken (it was changed after that); the one here is by someone
+  // else; it looks out for being run off a phone; and droiduin's own words on why it can't be installed.
+  std::string signature;
+  bool otherMaker = false;
+  bool guarded = false;
+  std::string why;
+  // What the person has to agree to, in words for installFile.
   std::vector<std::string> accept;
+  // Of a Debian package: names of packages.
   std::vector<std::string> adds;
   std::vector<std::string> renews;
   std::vector<std::string> removes;

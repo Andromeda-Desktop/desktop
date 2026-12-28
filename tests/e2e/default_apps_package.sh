@@ -38,6 +38,7 @@ declare -A want=(
   [video/mp4]=dev.andromeda.Player.desktop [video/x-matroska]=dev.andromeda.Player.desktop
   [text/plain]=dev.andromeda.TextEditor.desktop [text/markdown]=dev.andromeda.TextEditor.desktop
   [application/vnd.debian.binary-package]=dev.andromeda.AppStore.desktop [application/vnd.appimage]=dev.andromeda.AppStore.desktop
+  [application/vnd.android.package-archive]=dev.andromeda.AppStore.desktop [application/x-xapk]=dev.andromeda.AppStore.desktop
 )
 for mime in "${!want[@]}"; do
   got=$(query andromeda "$mime")

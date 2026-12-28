@@ -12,9 +12,11 @@
 
 #include "app/main_loop.h"
 #include "app/modules/alarms_module.h"
+#include "app/modules/away_module.h"
 #include "app/modules/brightness_module.h"
 #include "app/modules/calendar_module.h"
 #include "app/modules/clipboard_module.h"
+#include "app/modules/focus_module.h"
 #include "app/modules/hooks_module.h"
 #include "app/modules/idle_module.h"
 #include "app/modules/location_module.h"
@@ -22,11 +24,12 @@
 #include "shell/settings/settings_pages.h"
 #include "app/modules/polkit_module.h"
 #include "app/modules/session_module.h"
+#include "app/modules/wallpaper_depth_module.h"
 #include "capture/screen_recorder.h"
 #include "compositors/andromeda/andromeda_audio_provider.h"
-#include "compositors/andromeda/andromeda_games.h"
 #include "compositors/compositor_detect.h"
 #include "config/config_types.h"
+#include "config/theme_settings.h"
 #include "core/build_info.h"
 #include "core/deferred_call.h"
 #include "core/files/resource_paths.h"
@@ -66,7 +69,6 @@
 #include "dbus/portal/background_portal.h"
 #include "dbus/portal/inhibit_portal.h"
 #include "dbus/notification/notification_portal.h"
-#include "dbus/portal/settings_portal.h"
 #include "dbus/appmenu/app_menu_registrar.h"
 #include "dbus/power/power_profiles_service.h"
 #include "dbus/sensor/ambient_light_service.h"
@@ -115,6 +117,7 @@
 #include "shell/setup/setup_steps.h"
 #include "shell/session/session_ipc.h"
 #include "shell/setup_wizard/setup_wizard_panel.h"
+#include "shell/shelf/shelf.h"
 #include "shell/test/test_panel.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "shell/bar/widgets/tray_drawer_panel.h"
@@ -136,7 +139,6 @@
 #include "util/json_text.h"
 #include "util/string_utils.h"
 
-#include <charconv>
 #include <ctime>
 #include <algorithm>
 #include <cerrno>
@@ -255,7 +257,7 @@ Application::Application()
       )),
       m_calendarModule(m_services.addWaiting<CalendarModule>(
           m_configService, m_httpClient, m_secretStore, m_storageKeyProvider, m_dirWatcher, m_notificationManager,
-          CalendarModule::Hooks{.snapshot = [this](const CalendarSnapshot& snapshot) { mirrorCalendar(snapshot); }}
+          CalendarModule::Hooks{.snapshot = [this](const CalendarSnapshot& snapshot) { m_pluginApi.setCalendar(snapshot); }}
       )),
       m_alarmsModule(m_services.addWaiting<AlarmsModule>(
           m_configService, m_notificationManager,
@@ -303,7 +305,7 @@ Application::Application()
                     onPowerStarted(logindService, powerConfigService);
                   },
               .logindStarted = [this](LogindService& logindService) { onLogindStarted(logindService); },
-              .away = [this](bool away) { onAway(away); },
+              .away = [this](bool away) { m_awayModule->onAway(away); },
               .peopleStarted = [this](PeopleService& service) { onPeopleStarted(service); },
           }
       )),
@@ -394,6 +396,98 @@ Application::Application()
                   [](std::string_view page) { return settings::settingsPageFromId(page) != nullptr; },
           }
       )),
+      m_focusModule(m_services.addWaiting<FocusModule>(
+          m_configService, m_notificationManager,
+          FocusModule::Hooks{
+              .sessionActivity = [this] { return m_sessionActivity.get(); },
+              .pipewire = [this] { return pipewire(); },
+              .network = [this] { return network(); },
+              .systemHealth = [this] { return m_systemHealthService.get(); },
+              .fullscreenApp = [this] { return fullscreenApp(); },
+              .outputs =
+                  [this] {
+                    std::vector<std::string> names;
+                    for (const auto& output : m_wayland.outputs()) {
+                      names.push_back(output.connectorName);
+                    }
+                    return names;
+                  },
+              .lockShown = [this] { return m_lockScreen.isActive(); },
+              .screenSharedChanged = [this] { syncLiveActivity(); },
+              .liveScheme = [this](const std::string& scheme) { m_liveAppearance.setFocusScheme(scheme); },
+              .themeMode = [this](const std::string& mode) { m_themeService.setModeOverride(mode); },
+              .wallpaper = [this](const std::string& path) { m_wallpaper.setFocusPath(path); },
+              .bars =
+                  [this](const std::optional<std::vector<std::string>>& names) {
+                    m_bar.setFocusBars(names);
+                    m_dock.setFocusBars(names);
+                  },
+              .badgesChanged = [this] { m_dock.refresh(); },
+          }
+      )),
+      m_awayModule(m_services.addWaiting<AwayModule>(
+          m_notificationManager,
+          AwayModule::Hooks{
+              .pipewire = [this] { return pipewire(); },
+              .mpris = [this] { return mpris(); },
+              .screenRecorder = [this] { return m_screenRecorder.get(); },
+              .link = [this] { return m_linkService.get(); },
+              .people = [this] { return people(); },
+              .screenAway =
+                  [this](bool away) {
+                    m_lockScreen.setAway(away); // the lock process follows it by itself; this is for a lock without one
+                    idleManager().setAway(away);
+                    m_refusedSleep.drop();
+                  },
+              .camerasAway =
+                  [this](bool away, std::vector<std::uint32_t> clients) {
+                    m_sessionModule->setCamerasAway(away, std::move(clients));
+                  },
+              .somebodyElse = [this] { return m_sessionModule->away(); },
+              .lockShown = [this] { return m_lockScreen.isActive(); },
+              .cardChanged = [this] { syncLiveActivity(); },
+              .ringSound =
+                  [this] {
+                    if (m_soundPlayer != nullptr) {
+                      m_soundPlayer->playAlert(std::string(SoundPlayer::kEventAlarm));
+                    }
+                  },
+              .wokeForRing =
+                  [this] {
+                    if (!m_sleepAfterTimers.has_value()) {
+                      m_sleepAfterTimers = IdleActionRequest{.kind = IdleActionKind::Suspend, .command = {}};
+                    }
+                  },
+              .ringingStopped = [this] { sleepAfterTimers(); },
+              .switchUser =
+                  [this](const std::string& login, const std::string& name) { switchUser(login, name); },
+          }
+      )),
+      m_wallpaperDepthModule(m_services.addWaiting<WallpaperDepthModule>(
+          m_configService, m_wayland,
+          WallpaperDepthModule::Hooks{
+              .powerProfiles = [this] { return powerProfiles(); },
+              .listen =
+                  [this](
+                      std::function<void()> desktopChanged, std::function<void(const std::string&)> editorShows
+                  ) {
+                    m_desktopWidgetsController.setDepthWallpapersChanged(std::move(desktopChanged));
+                    m_lockscreenWidgetsController.setLockEditorDepthCallback(std::move(editorShows));
+                  },
+              .lockPicture =
+                  [this](const std::string& connector) {
+                    std::string path = m_lockScreen.wallpaperPathForOutput(connector);
+                    return LockScreen::liveWallpaperType(path).empty() ? path : std::string();
+                  },
+              .desktopPictures = [this] { return m_desktopWidgetsController.depthWallpapers(); },
+              .masksChanged =
+                  [this] {
+                    m_lockScreen.onDepthMasksChanged();
+                    m_lockscreenWidgetsController.onDepthMasksChanged();
+                    m_desktopWidgetsController.onDepthMasksChanged();
+                  },
+          }
+      )),
       m_hotCorners({
           .runCommand = [this](const std::string& command) { (void)runShellCommand(command); },
           .triggerAction = [this](const std::string& action, wl_output* output) { triggerShellAction(action, output); },
@@ -418,45 +512,7 @@ Application::Application()
     }
   });
 
-  // The active Focus survives a shell restart (docs/focus.md §3); one whose end time passed meanwhile is dropped. A
-  // rule's Focus (Presenting) is not saved: its rule starts it again.
-  // A timed Focus that runs out hands Do Not Disturb to a hold that still wants it (rule, lock screen).
-  m_notificationManager.setFocusExpiredHandler([this] { endAutomaticFocus(); });
-  m_notificationManager.setFocusChangedCallback([this] {
-    if (m_ruleDnd == RuleDnd::Held && !m_notificationManager.doNotDisturb()) {
-      m_ruleDnd = RuleDnd::UserCleared;
-    }
-    auto active = m_notificationManager.focus().active();
-    // A rule, trigger or lock-screen Focus comes back from its own source, not from saved state.
-    if (active.has_value()
-        && (active->startedBy == "rule" || active->startedBy == "lockscreen" || active->startedBy.starts_with("trigger:"))) {
-      active.reset();
-    }
-    (void)m_configService.setStateString("focus", "active", active.has_value() ? active->focusId : "");
-    (void)m_configService.setStateString(
-        "focus", "until", active.has_value() && active->untilEpochSec.has_value() ? std::to_string(*active->untilEpochSec) : ""
-    );
-    (void)m_configService.setStateString("focus", "started_by", active.has_value() ? active->startedBy : "");
-    (void)m_configService.setStateString("focus", "last", m_notificationManager.lastFocusId());
-    scheduleFocusUpdate();
-  });
-  m_notificationManager.setLastFocusId(m_configService.stateString("focus", "last").value_or("dnd"));
-  if (const auto id = m_configService.stateString("focus", "active"); id.has_value() && !id->empty()) {
-    const std::string until = m_configService.stateString("focus", "until").value_or("");
-    std::int64_t untilSec = 0;
-    const auto parsed = std::from_chars(until.data(), until.data() + until.size(), untilSec);
-    // A damaged end time drops the Focus: kept, it would never end.
-    if (until.empty() || (parsed.ec == std::errc{} && parsed.ptr == until.data() + until.size())) {
-      m_notificationManager.restoreFocus({
-          .focusId = *id,
-          .untilEpochSec = until.empty() ? std::nullopt : std::optional(untilSec),
-          .startedBy = m_configService.stateString("focus", "started_by").value_or("user"),
-      });
-    }
-  }
-  m_focusTimerSaved = m_focusTimer.changed().connect([this] {
-    (void)m_configService.setStateString("focus", "timer", focus_timer::store(m_focusTimer.state()));
-  });
+  m_focusModule->restore();
   m_notificationManager.restoreMutes(m_configService.stateString("notifications", "muted").value_or(""));
   m_notificationManager.setOneAlert(m_configService.stateBool("android", "one_alert").value_or(true));
   m_notificationManager.setMutesChangedCallback([this] {
@@ -563,6 +619,9 @@ Application::~Application() {
   m_wayland.setTextInputService(nullptr);
   m_wayland.setVirtualKeyboardService(nullptr);
   notify::setInstance(nullptr);
+  // Their callbacks use members that go before m_services does.
+  m_focusModule->stop();
+  m_wallpaperDepthModule->stop();
 }
 
 void Application::run(const std::function<void()>& startupReadyCallback) {
@@ -572,7 +631,8 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
   initLogLevelFromEnvironment();
   kLog.info("andromeda-shell {}", noctalia::build_info::displayVersion());
   m_configService.setTokenSource([this](const Config& config, const std::optional<std::string>& overridesText) {
-    return m_desktopTheme.sync(config.theme.desktopTheme, config.theme.accentSource == AccentSource::Custom, overridesText);
+    const ThemeConfig& theme = themeSettings(config);
+    return m_desktopTheme.sync(theme.desktopTheme, theme.accentSource == AccentSource::Custom, overridesText);
   });
   m_desktopTheme.setChangeCallback([this] { m_configService.reloadAllSections(); });
   m_configService.moveLegacyThemeKeys();
@@ -597,9 +657,7 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
   runStartupPhase("initPluginServices", [this] {
     // Outputs are enumerated by now (wallpaper created its surfaces in initUi); refresh
     // the script-visible output snapshot before any service/panel reads noctalia.outputs().
-    if (m_syncScriptApiOutputs) {
-      m_syncScriptApiOutputs();
-    }
+    m_pluginApi.syncOutputs();
     m_pluginServiceHost.start(m_configService.config().features.get<settings::PluginSettings>().byPlugin);
     // Reconcile services when plugin settings change (start new, stop removed, re-seed changed).
     m_configService.addReloadCallback(
@@ -639,7 +697,7 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
   runStartupPhase("buildPollSources", [this] { (void)buildPollSources(); });
 
   runStartupPhase("startup hooks", [this] {
-    m_hooksModule->service().reload(m_configService.config().hooks);
+    m_hooksModule->service().reload(hooksSettings(m_configService.config()));
     m_hooksModule->service().fire(HookKind::Started);
   });
 

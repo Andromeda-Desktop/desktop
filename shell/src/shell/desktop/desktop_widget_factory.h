@@ -15,6 +15,7 @@ class CompositorPlatform;
 class DirectoryWatcher;
 class FocusTimer;
 class MprisService;
+class NotesService;
 class SystemMonitorService;
 class PipeWireService;
 class PipeWireSpectrum;
@@ -49,5 +50,6 @@ private:
   FocusTimer* m_focusTimer = nullptr;
   const ShortcutServices* m_shortcuts = nullptr;
   DirectoryWatcher* m_dirWatcher = nullptr;
+  NotesService* m_notes = nullptr;
   DesktopWidgetScriptDeps m_scriptDeps;
 };

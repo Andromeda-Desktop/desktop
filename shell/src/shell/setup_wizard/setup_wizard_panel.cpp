@@ -5,6 +5,7 @@
 #include "compositors/settings_control.h"
 #include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
+#include "config/theme_settings.h"
 #include "core/deferred_call.h"
 #include "core/files/directory_scanner.h"
 #include "core/files/resource_paths.h"
@@ -38,6 +39,7 @@
 #include "ui/scroll_into_view.h"
 #include "ui/style.h"
 #include "util/qr_image.h"
+#include "wallpaper/wallpaper_choices.h"
 
 #include <algorithm>
 #include <chrono>
@@ -637,7 +639,8 @@ std::unique_ptr<Flex> SetupWizardPanel::buildAppearance(float scale) {
   const auto& cfg = m_config->config();
   auto page = makePage(kAppearance, scale, "setup-wizard.appearance-title", "setup-wizard.appearance-body");
 
-  m_mode = cfg.theme.mode == ThemeMode::Dark ? 1 : (cfg.theme.mode == ThemeMode::Auto ? 2 : 0);
+  const ThemeMode mode = themeSettings(cfg).mode;
+  m_mode = mode == ThemeMode::Dark ? 1 : (mode == ThemeMode::Auto ? 2 : 0);
   {
     auto card = makeCard(scale);
     auto thumbs = ui::row({.align = FlexAlign::Start, .gap = Tokens::spaceP8 * scale, .padding = Tokens::spaceP8 * scale});
@@ -693,7 +696,7 @@ std::unique_ptr<Flex> SetupWizardPanel::buildAppearance(float scale) {
 
   {
     const std::string bundled = paths::assetPath("andromeda-wallpaper.png").string();
-    const std::string current = m_config->getDefaultWallpaperPath();
+    const std::string current = wallpaperChoices(*m_config).getDefaultWallpaperPath();
     if (!current.empty() && current != bundled) {
       m_pickedPath = current;
       m_wallpaper = 1;
@@ -705,7 +708,7 @@ std::unique_ptr<Flex> SetupWizardPanel::buildAppearance(float scale) {
         scale, i18n::tr("setup-wizard.andromeda-wallpaper"),
         [this, bundled] {
           m_wallpaper = 0;
-          m_config->setWallpaperPath(std::nullopt, bundled);
+          wallpaperChoices(*m_config).setWallpaperPath(std::nullopt, bundled);
           syncSelection();
         },
         &frame, &m_wallpaperRings[0], &m_wallpaperLabels[0]
@@ -1551,7 +1554,7 @@ void SetupWizardPanel::chooseWallpaper() {
       m_wallpaperLabels[1]->setText(result->filename().string());
     }
     m_config->setOverride({"wallpaper", "directory"}, m_wallpaperDir);
-    m_config->setWallpaperPath(std::nullopt, m_pickedPath);
+    wallpaperChoices(*m_config).setWallpaperPath(std::nullopt, m_pickedPath);
     syncSelection();
   });
 }

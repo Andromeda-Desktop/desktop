@@ -594,7 +594,7 @@ mod tests {
             ..Look::default()
         };
         let stamp = app_files::Stamp::of(&File::open(&path)?)?;
-        Ok(Seen { path, stamp, look, sha256: String::new(), icon: PathBuf::new() })
+        Ok(Seen { path, stamp, look, sha256: String::new(), icon: PathBuf::new(), android: None })
     }
 
     #[test]

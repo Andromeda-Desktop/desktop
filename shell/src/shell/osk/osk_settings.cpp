@@ -57,7 +57,7 @@ const Schema<OnScreenKeyboardConfig>& onScreenKeyboardSettingsSchema() {
 
 const andromeda::config::FeatureSettings& onScreenKeyboardFeatureSettings() {
   static const andromeda::config::FeatureSettings feature = andromeda::config::declareSettings<OnScreenKeyboardConfig>(
-      "", "on_screen_keyboard", "hot_corners", onScreenKeyboardSettingsSchema()
+      andromeda::config::RootPlace::AfterStore, "on_screen_keyboard", onScreenKeyboardSettingsSchema()
   );
   return feature;
 }

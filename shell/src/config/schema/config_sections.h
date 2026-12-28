@@ -79,9 +79,6 @@ namespace andromeda::config::schema {
 
   [[nodiscard]] std::span<const SectionSpec> sections();
 
-  // The first rows of sections(), of the root features that follow nothing: [widget.*] is read after them.
-  [[nodiscard]] std::span<const SectionSpec> leadingSections();
-
   [[nodiscard]] const SectionSpec* findSection(std::string_view name);
 
   // Root keys that no section reads: config meta keys and retired sections.

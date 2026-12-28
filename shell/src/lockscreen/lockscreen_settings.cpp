@@ -207,7 +207,8 @@ const Schema<LockscreenConfig>& lockscreenSettingsSchema() {
 }
 
 const andromeda::config::FeatureSettings& lockscreenFeatureSettings() {
-  static const andromeda::config::FeatureSettings feature =
-      andromeda::config::declareSettings<LockscreenConfig>("", "lockscreen", "theme", lockscreenSettingsSchema());
+  static const andromeda::config::FeatureSettings feature = andromeda::config::declareSettings<LockscreenConfig>(
+      andromeda::config::RootPlace::AfterStore, "lockscreen", lockscreenSettingsSchema()
+  );
   return feature;
 }

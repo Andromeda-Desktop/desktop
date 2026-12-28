@@ -1,4 +1,5 @@
 #include "core/deferred_call.h"
+#include "launcher/launcher_provider.h"
 #include "shell/launcher/launcher_panel.h"
 #include "shell/panel/panel_manager.h"
 #include "tests/test_check.h"

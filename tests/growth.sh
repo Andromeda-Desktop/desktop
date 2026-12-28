@@ -54,8 +54,8 @@ session_body() {
     msg status > "$OUT/status.json"
   }
   rest_window sample
-  # Only threads that live through the whole window; a pool thread that ends would take its count with it.
-  result threads "$(wc -l < "$OUT/switches-after")"
+  # Mesa's shader cache has 1 to 4 threads (name:disk$N), as many as its first burst of shaders asked for.
+  result threads "$(grep -cv ':disk\$' "$OUT/switches-after")"
   result switches "$(join "$OUT/switches-before" "$OUT/switches-after" | awk '{s += $5 - $3} END {print s + 0}')"
   result frames "$rest_frames"
   result built "$(jq '[.panelsBuilt | to_entries[] | select((.key | startswith("growth-")) and .value)] | length' "$OUT/status.json")"
@@ -163,6 +163,8 @@ zero() {
   median=$(sed -n 2p <<< "$sorted")
   spread=$(($(sed -n 3p <<< "$sorted") - $(sed -n 1p <<< "$sorted")))
   [[ $1 != *_private ]] || ((spread >= NOISE_BYTES)) || spread=$NOISE_BYTES
+  # The bar's stats repaint every 4 s when a number changed: 0 to 5 in a window, which says nothing about the panels.
+  [[ $1 != frames ]] || ((median + spread >= 5)) || spread=$((5 - median))
 }
 failed=0
 check() { # COUNT KIND WHAT VALUE LIMIT

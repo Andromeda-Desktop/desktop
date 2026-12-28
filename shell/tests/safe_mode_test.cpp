@@ -4,12 +4,15 @@
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "config/safe_layer.h"
+#include "config/theme_settings.h"
+#include "hooks/hook_settings.h"
 #include "idle/idle_settings.h"
 #include "lockscreen/lockscreen_settings.h"
 #include "scripting/plugins_config.h"
 #include "tests/test_check.h"
 #include "protocols/async_file_writer.h"
 #include "util/file_utils.h"
+#include "wallpaper/wallpaper_choices.h"
 #include "widgets/placed_widgets.h"
 #include "widgets/plugin_setting_specs.h"
 
@@ -144,7 +147,7 @@ enabled = true
       TEST_CHECK(accessibilitySettings(config).textScale > 1.39F);
       TEST_CHECK(accessibilitySettings(config).highContrast);
       TEST_CHECK(!lockscreenSettings(config).lockBeforeSuspend);
-      TEST_CHECK(config.theme.mode == ThemeMode::Dark);
+      TEST_CHECK(themeSettings(config).mode == ThemeMode::Dark);
       TEST_CHECK(screenshotSettings(config).annotate);
       // The lock after some time goes on; the user's own command does not run.
       const auto& behaviors = idleSettings(config).behaviors;
@@ -158,8 +161,8 @@ enabled = true
       TEST_CHECK(!config.features.get<DesktopWidgetsConfig>().enabled);
       TEST_CHECK(config.shell.avatarPath.empty());
       TEST_CHECK(!screenshotSettings(config).pipeToCommand);
-      TEST_CHECK(service.getDefaultWallpaperPath().ends_with("andromeda-wallpaper.png"));
-      for (const auto& commands : config.hooks.commands) {
+      TEST_CHECK(wallpaperChoices(service).getDefaultWallpaperPath().ends_with("andromeda-wallpaper.png"));
+      for (const auto& commands : hooksSettings(config).commands) {
         TEST_CHECK(commands.empty());
       }
       // The layout stays, its lanes are the built-in ones.
@@ -183,7 +186,7 @@ enabled = true
       enter(Level::Bare);
       const ConfigService service;
       TEST_CHECK(service.config().shell.lang == "ne");
-      TEST_CHECK(service.config().theme.mode == ThemeMode::Dark);
+      TEST_CHECK(themeSettings(service.config()).mode == ThemeMode::Dark);
       TEST_CHECK(!lockscreenSettings(service.config()).lockBeforeSuspend);
       TEST_CHECK(!screenshotSettings(service.config()).annotate);
       TEST_CHECK(service.config().features.get<PluginsConfig>().enabled.empty());

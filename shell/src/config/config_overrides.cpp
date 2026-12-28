@@ -6,7 +6,7 @@
 #include "config/feature_settings.h"
 #include "config/safe_layer.h"
 #include "config/schema/ranges.h"
-#include "core/files/resource_paths.h"
+#include "config/theme_settings.h"
 #include "core/log.h"
 #include "design_tokens.h"
 #include "i18n/i18n.h"
@@ -31,6 +31,7 @@
 #include <vector>
 
 using andromeda::config::changedValues;
+using andromeda::config::ensureTable;
 using andromeda::config::kChangeJournalOwner;
 using andromeda::config::parseStoredValue;
 using andromeda::config::SettingChange;
@@ -68,27 +69,7 @@ namespace {
   // Override-effectiveness equality. Every config section uses its compiler-generated operator== (exact
   // member-wise compare) so that adding a field cannot silently break override persistence. The features each use
   // their own equality (FeatureSettings::equal).
-  bool configEqual(const Config& a, const Config& b) {
-    return a.wallpaper == b.wallpaper
-        && a.shell == b.shell
-        && a.weather == b.weather
-        && a.calendar == b.calendar
-        && a.notes == b.notes
-        && a.brightness == b.brightness
-        && a.nightlight == b.nightlight
-        && a.location == b.location
-        && a.features == b.features
-        && a.hooks == b.hooks
-        && a.theme == b.theme;
-  }
-
-  toml::table* ensureTable(toml::table& parent, std::string_view key) {
-    if (auto* existing = parent.get_as<toml::table>(key)) {
-      return existing;
-    }
-    auto [it, _] = parent.insert_or_assign(key, toml::table{});
-    return it->second.as_table();
-  }
+  bool configEqual(const Config& a, const Config& b) { return a.shell == b.shell && a.features == b.features; }
 
   template <typename T> void insertPlainValue(toml::table& table, std::string_view key, const T& value) {
     if constexpr (std::is_same_v<T, std::vector<std::string>>) {
@@ -253,22 +234,13 @@ namespace {
 
 ConfigChangeSet computeConfigChangeSet(const Config& prev, const Config& next) {
   return ConfigChangeSet{
-      .wallpaper = !(prev.wallpaper == next.wallpaper),
       .shell = !(prev.shell == next.shell),
-      .weather = !(prev.weather == next.weather),
-      .calendar = !(prev.calendar == next.calendar),
-      .notes = !(prev.notes == next.notes),
-      .brightness = !(prev.brightness == next.brightness),
-      .nightlight = !(prev.nightlight == next.nightlight),
-      .location = !(prev.location == next.location),
       .features =
           andromeda::config::FeatureChanges(prev.features, next.features, prev.shell.features, next.shell.features),
-      .hooks = !(prev.hooks == next.hooks),
-      .theme = !(prev.theme == next.theme),
   };
 }
 
-void ConfigService::adoptThemeMode(ThemeMode mode) { decideThemeMode(mode, shellThemeMode(m_config.theme)); }
+void ConfigService::adoptThemeMode(ThemeMode mode) { decideThemeMode(mode, shellThemeMode(themeSettings(m_config))); }
 
 void ConfigService::decideThemeMode(ThemeMode mode, ThemeMode before) {
   if (m_dirs != nullptr) {
@@ -282,7 +254,9 @@ void ConfigService::decideThemeMode(ThemeMode mode, ThemeMode before) {
   if (deferWhileOverridesUnsettled(later)) {
     return;
   }
-  const ThemeMode now = shellThemeMode(m_config.theme);
+  ThemeConfig next = themeSettings(m_config);
+  next.mode = writtenThemeMode();
+  const ThemeMode now = shellThemeMode(next);
   const bool adopted = now == before && now != mode;
   if (m_themeModeDecided) {
     m_themeModeDecided(adopted);
@@ -346,14 +320,8 @@ void ConfigService::markSetupWizardCompleted() {
     return;
   }
 
-  // The bundled wallpaper is served via firstRunWallpaperPath() until setup
-  // completes. Persist it so finishing the wizard does not clear the desktop.
-  if (!hasConfiguredWallpaper()) {
-    const auto bundled = paths::assetPath("andromeda-wallpaper.png");
-    std::error_code ec;
-    if (std::filesystem::exists(bundled, ec)) {
-      setWallpaperPath(std::nullopt, bundled.string());
-    }
+  for (const auto& state : m_storedState) {
+    state->setupCompleted();
   }
 
   writeTextFileAtomicAsync(m_setupMarkerPath, "", std::nullopt, [path = m_setupMarkerPath](bool ok) {
@@ -558,9 +526,6 @@ std::optional<Config> ConfigService::configWithoutOverride(const std::vector<std
 std::optional<Config> ConfigService::configWithoutOverrides() const { return configForOverrides(toml::table{}); }
 
 std::size_t ConfigService::overridePreserveDepthForPath(const std::vector<std::string>& path) const {
-  if (path.size() > 4 && path[0] == "wallpaper" && path[2] == "monitor" && !path[3].empty()) {
-    return 4;
-  }
   for (std::size_t depth = path.size(); depth-- > 1;) {
     const std::vector<std::string> table(path.begin(), path.begin() + static_cast<std::ptrdiff_t>(depth));
     const bool kept =
@@ -1106,7 +1071,7 @@ std::optional<ConfigService::ThemeOverridesEdit> ConfigService::editThemeOverrid
   }
   const std::filesystem::path path = noctalia::theme::themeOverridesPath();
   // Read again for each write: a hand edit since the last load is kept, and a file that does not parse is refused.
-  auto text = noctalia::theme::readThemeOverridesText(path);
+  auto text = readThemeOverrides();
   if (!text) {
     m_lastMutationError = std::format("{}: {}", path.string(), text.error().message);
     return std::nullopt;
@@ -1184,22 +1149,57 @@ std::optional<ConfigService::ThemeOverridesEdit> ConfigService::editThemeOverrid
   static const toml::table kNone;
   const auto* oldValues = before["values"].as_table();
   const auto* newValues = next["values"].as_table();
+  auto changes = andromeda::config::changedValues(
+      oldValues != nullptr ? *oldValues : kNone, newValues != nullptr ? *newValues : kNone, kThemeOverridesRoot
+  );
   return ThemeOverridesEdit{
       .path = path,
-      .text = std::move(nextText),
-      .changes = andromeda::config::changedValues(
-          oldValues != nullptr ? *oldValues : kNone, newValues != nullptr ? *newValues : kNone, kThemeOverridesRoot
-      ),
+      .before = std::move(before),
+      .next = std::move(next),
+      .changes = std::move(changes),
       .changed = true,
   };
 }
 
 void ConfigService::writeThemeOverrides(ThemeOverridesEdit edit) {
+  // The file as last known, since a load after the check may have found an edit; only a refused write needs the disk.
+  std::expected<std::optional<std::string>, noctalia::theme::ThemeIssue> text;
+  if (!andromeda::pendingFileText(edit.path) && !m_themeOverridesFile->refused()) {
+    text = m_themeOverridesFile->held();
+  } else {
+    text = readThemeOverrides();
+  }
+  if (!text) {
+    kLog.warn("{}: the change made here is not saved: {}", edit.path.string(), text.error().message);
+    return;
+  }
+  toml::table table;
+  if (*text) {
+    try {
+      table = toml::parse(**text, edit.path.string());
+    } catch (const toml::parse_error& e) {
+      kLog.warn("{}: the change made here is not saved: {}", edit.path.string(), e.description());
+      return;
+    }
+  }
+  replayChanges(edit.before, edit.next, table);
   noteChanges(std::move(edit.changes));
-  writeTextFileAtomicAsync(
-      edit.path, std::move(edit.text), std::nullopt,
-      [this, alive = std::weak_ptr<int>(m_alive), path = edit.path](bool ok) {
-        if (!ok && !alive.expired()) {
+  std::ostringstream out;
+  out << toml::toml_formatter{table, toml::toml_formatter::default_flags & ~toml::format_flags::allow_literal_strings};
+  queueThemeOverrides(edit.path, out.str());
+}
+
+void ConfigService::queueThemeOverrides(const std::filesystem::path& path, std::string text) {
+  writeTextFileUnlessChangedAsync(
+      m_themeOverridesFile, path, std::move(text),
+      [this, alive = std::weak_ptr<int>(m_alive), path](GuardedFile::Write result) {
+        if (alive.expired()) {
+          return;
+        }
+        if (result == GuardedFile::Write::Refused) {
+          kLog.info("{} was changed by another program", path.string());
+          onWatchedChange(WatchReload::Config);
+        } else if (result == GuardedFile::Write::Failed) {
           notifySaveFailed(path);
           reloadAllSections(); // the tokens follow the file on disk again
         }
@@ -1207,16 +1207,47 @@ void ConfigService::writeThemeOverrides(ThemeOverridesEdit edit) {
   );
 }
 
+std::expected<std::optional<std::string>, noctalia::theme::ThemeIssue> ConfigService::readThemeOverrides() {
+  const std::filesystem::path path = noctalia::theme::themeOverridesPath();
+  const bool queued = andromeda::pendingFileText(path).has_value();
+  auto text = noctalia::theme::readThemeOverridesText(path);
+  // With a write queued the disk was not read; an unreadable file leaves a refusal for the next read.
+  if (queued || !text) {
+    return text;
+  }
+  const GuardedFile::State before = m_themeOverridesFile->seen(*text);
+  if (!before.refused) {
+    return text;
+  }
+  toml::table onto;
+  if (*text) {
+    try {
+      onto = toml::parse(**text, path.string());
+    } catch (const toml::parse_error& e) {
+      kLog.warn("{}: the change made here is not saved: {}", path.string(), e.description());
+      return text;
+    }
+  }
+  const toml::table theirs = onto;
+  if (!replayRefused(before, onto) || onto == theirs) {
+    return text;
+  }
+  std::ostringstream out;
+  out << toml::toml_formatter{onto, toml::toml_formatter::default_flags & ~toml::format_flags::allow_literal_strings};
+  std::string merged = out.str();
+  queueThemeOverrides(path, merged);
+  return std::optional(std::move(merged));
+}
+
 void ConfigService::loadThemeOverridesTable() {
   m_themeOverridesTable = toml::table{};
-  const std::filesystem::path path = noctalia::theme::themeOverridesPath();
-  auto text = noctalia::theme::readThemeOverridesText(path);
+  auto text = readThemeOverrides();
   m_themeOverridesText = text ? std::move(*text) : std::nullopt;
   if (!m_themeOverridesText) {
     return;
   }
   try {
-    m_themeOverridesTable = toml::parse(*m_themeOverridesText, path.string());
+    m_themeOverridesTable = toml::parse(*m_themeOverridesText, noctalia::theme::themeOverridesPath().string());
   } catch (const toml::parse_error&) {
     // DesktopTheme reports the error and keeps its last good copy.
   }
@@ -1523,7 +1554,7 @@ void ConfigService::moveLegacyCompositorThemeKeys(
     const std::string hex = StringUtils::toLower(formatRgbHex(accent));
     sets.emplace_back(darkAccent, hex);
     sets.emplace_back(lightAccent, hex);
-    if (m_config.theme.accentSource != AccentSource::Wallpaper) {
+    if (themeSettings(m_config).accentSource != AccentSource::Wallpaper) {
       sets.emplace_back(std::vector<std::string>{"theme", "accent_source"}, std::string("custom"));
     }
     if (!accentSaved) {
@@ -1591,389 +1622,6 @@ bool ConfigService::renameOverrideTable(
   );
 }
 
-bool ConfigService::hasConfiguredWallpaper() const {
-  if (!m_defaultWallpaperPath.empty() || !m_lastWallpaperPath.empty()) {
-    return true;
-  }
-  return !m_monitorWallpaperPaths.empty();
-}
-
-std::string ConfigService::firstRunWallpaperPath() const {
-  if (m_setupMarkerPath.empty() || setupMarkerPresent()) {
-    return {};
-  }
-  if (hasConfiguredWallpaper()) {
-    return {};
-  }
-  const auto path = paths::assetPath("andromeda-wallpaper.png");
-  std::error_code ec;
-  if (!std::filesystem::exists(path, ec)) {
-    return {};
-  }
-  return path.string();
-}
-
-std::string ConfigService::getWallpaperPath(const std::string& connectorName) const {
-  if (const std::string bundled = firstRunWallpaperPath(); !bundled.empty()) {
-    return bundled;
-  }
-  auto it = m_monitorWallpaperPaths.find(connectorName);
-  if (it != m_monitorWallpaperPaths.end()) {
-    return it->second;
-  }
-  return m_defaultWallpaperPath;
-}
-
-std::string ConfigService::getDefaultWallpaperPath() const {
-  if (const std::string bundled = firstRunWallpaperPath(); !bundled.empty()) {
-    return bundled;
-  }
-  return m_defaultWallpaperPath;
-}
-
-std::string ConfigService::getPaletteWallpaperPath() const {
-  if (const std::string bundled = firstRunWallpaperPath(); !bundled.empty()) {
-    return bundled;
-  }
-  if (!m_lastWallpaperPath.empty()) {
-    return m_lastWallpaperPath;
-  }
-  return m_defaultWallpaperPath;
-}
-
-std::string ConfigService::getGreeterSyncWallpaperPath() const {
-  std::string palettePath = getPaletteWallpaperPath();
-  if (!palettePath.empty()) {
-    return palettePath;
-  }
-
-  std::vector<std::string> connectors;
-  connectors.reserve(m_monitorWallpaperPaths.size());
-  for (const auto& [connector, path] : m_monitorWallpaperPaths) {
-    if (!path.empty()) {
-      connectors.push_back(connector);
-    }
-  }
-  std::ranges::sort(connectors);
-  for (const std::string& connector : connectors) {
-    return m_monitorWallpaperPaths.at(connector);
-  }
-  return {};
-}
-
-void ConfigService::setWallpaperChangeCallback(ChangeCallback callback) {
-  m_wallpaperChangeCallback = std::move(callback);
-}
-
-void ConfigService::setWallpaperPath(const std::optional<std::string>& connectorName, const std::string& path) {
-  if (deferWhileOverridesUnsettled([this, connectorName, path] { setWallpaperPath(connectorName, path); })) {
-    return;
-  }
-  if (m_overridesPath.empty()) {
-    return;
-  }
-
-  bool changed = false;
-  if (connectorName.has_value()) {
-    auto it = m_monitorWallpaperPaths.find(*connectorName);
-    if (it == m_monitorWallpaperPaths.end() || it->second != path) {
-      m_monitorWallpaperPaths[*connectorName] = path;
-      changed = true;
-    }
-  } else {
-    if (m_defaultWallpaperPath != path) {
-      m_defaultWallpaperPath = path;
-      changed = true;
-    }
-  }
-
-  // Track the most recently applied wallpaper so palette generation still has a usable image
-  // when wallpaper management is only used on a subset of displays (no default path set).
-  const bool lastChanged = (m_lastWallpaperPath != path);
-  if (lastChanged) {
-    m_lastWallpaperPath = path;
-    changed = true;
-  }
-
-  if (!changed) {
-    return;
-  }
-
-  // Mirror the change into the overrides table so writeOverridesToFile() serializes it.
-  auto* wallpaperTbl = ensureTable(m_overridesTable, "wallpaper");
-  if (connectorName.has_value()) {
-    auto* monitorsTbl = ensureTable(*wallpaperTbl, "monitors");
-    auto* monTbl = ensureTable(*monitorsTbl, *connectorName);
-    monTbl->insert_or_assign("path", path);
-  } else {
-    auto* defaultTbl = ensureTable(*wallpaperTbl, "default");
-    defaultTbl->insert_or_assign("path", path);
-  }
-  if (lastChanged) {
-    auto* lastTbl = ensureTable(*wallpaperTbl, "last");
-    lastTbl->insert_or_assign("path", path);
-  }
-
-  if (!writeOverridesToFile()) {
-    kLog.warn("failed to write {}", m_overridesPath);
-    return;
-  }
-  if (m_wallpaperBatchDepth > 0) {
-    m_wallpaperBatchDirty = true;
-    return;
-  }
-  if (m_wallpaperChangeCallback) {
-    m_wallpaperChangeCallback();
-  }
-}
-
-void ConfigService::extractWallpaperFromOverrides() { extractWallpaperFromTable(m_overridesTable); }
-
-void ConfigService::extractWallpaperFromTable(const toml::table& table) {
-  m_defaultWallpaperPath.clear();
-  m_lastWallpaperPath.clear();
-  m_monitorWallpaperPaths.clear();
-  m_wallpaperFavorites.clear();
-
-  if (const auto* wpDefault = table["wallpaper"]["default"].as_table()) {
-    if (auto v = (*wpDefault)["path"].value<std::string>()) {
-      m_defaultWallpaperPath = FileUtils::expandUserPath(*v).string();
-    }
-  }
-  if (const auto* wpLast = table["wallpaper"]["last"].as_table()) {
-    if (auto v = (*wpLast)["path"].value<std::string>()) {
-      m_lastWallpaperPath = FileUtils::expandUserPath(*v).string();
-    }
-  }
-  if (const auto* monitors = table["wallpaper"]["monitors"].as_table()) {
-    for (const auto& [key, value] : *monitors) {
-      if (const auto* monTbl = value.as_table()) {
-        if (auto v = (*monTbl)["path"].value<std::string>()) {
-          m_monitorWallpaperPaths[std::string(key.str())] = FileUtils::expandUserPath(*v).string();
-        }
-      }
-    }
-  }
-  if (const auto* favorites = table["wallpaper"]["favorite"].as_array()) {
-    for (const auto& node : *favorites) {
-      const auto* favTbl = node.as_table();
-      if (favTbl == nullptr) {
-        continue;
-      }
-      WallpaperFavorite favorite;
-      if (auto path = (*favTbl)["path"].value<std::string>()) {
-        favorite.path = FileUtils::normalizeWallpaperPath(FileUtils::expandEnvVars(*path));
-        favorite.configuredPath = *path;
-      }
-      if (favorite.path.empty()) {
-        continue;
-      }
-      if (auto modeKey = (*favTbl)["theme_mode"].value<std::string>()) {
-        if (auto parsed = enumFromKey(kThemeModes, *modeKey)) {
-          favorite.themeMode = parsed;
-        }
-      }
-      m_wallpaperFavorites.push_back(std::move(favorite));
-    }
-  }
-}
-
-void ConfigService::syncWallpaperFavoritesToOverridesTable() {
-  auto* wallpaperTbl = ensureTable(m_overridesTable, "wallpaper");
-  if (m_wallpaperFavorites.empty()) {
-    wallpaperTbl->erase("favorite");
-    return;
-  }
-
-  toml::array favoritesArray;
-  favoritesArray.reserve(m_wallpaperFavorites.size());
-  for (const auto& favorite : m_wallpaperFavorites) {
-    toml::table entry;
-    entry.insert("path", favorite.configuredPath.empty() ? favorite.path : favorite.configuredPath);
-    if (favorite.themeMode.has_value()) {
-      entry.insert("theme_mode", std::string(enumToKey(kThemeModes, *favorite.themeMode)));
-    }
-    favoritesArray.push_back(std::move(entry));
-  }
-  wallpaperTbl->insert_or_assign("favorite", std::move(favoritesArray));
-}
-
-const std::vector<WallpaperFavorite>& ConfigService::wallpaperFavorites() const noexcept {
-  return m_wallpaperFavorites;
-}
-
-bool ConfigService::isWallpaperFavorite(std::string_view path) const {
-  const std::string normalized = FileUtils::normalizeWallpaperPath(path);
-  return std::ranges::any_of(m_wallpaperFavorites, [&](const auto& favorite) { return favorite.path == normalized; });
-}
-
-const WallpaperFavorite* ConfigService::wallpaperFavorite(std::string_view path) const {
-  const std::string normalized = FileUtils::normalizeWallpaperPath(path);
-  for (const auto& favorite : m_wallpaperFavorites) {
-    if (favorite.path == normalized) {
-      return &favorite;
-    }
-  }
-  return nullptr;
-}
-
-void ConfigService::addWallpaperFavorite(std::string path, const std::optional<WallpaperFavorite>& preset) {
-  if (deferWhileOverridesUnsettled([this, path, preset] { addWallpaperFavorite(path, preset); })) {
-    return;
-  }
-  if (m_overridesPath.empty()) {
-    return;
-  }
-
-  path = FileUtils::normalizeWallpaperPath(path);
-  if (path.empty()) {
-    return;
-  }
-
-  std::erase_if(m_wallpaperFavorites, [&](const WallpaperFavorite& favorite) { return favorite.path == path; });
-  WallpaperFavorite favorite = preset.value_or(WallpaperFavorite{});
-  favorite.path = std::move(path);
-  m_wallpaperFavorites.push_back(std::move(favorite));
-
-  syncWallpaperFavoritesToOverridesTable();
-  if (!writeOverridesToFile()) {
-    kLog.warn("failed to write {}", m_overridesPath);
-    return;
-  }}
-
-void ConfigService::removeWallpaperFavorite(std::string_view path) {
-  if (deferWhileOverridesUnsettled([this, path = std::string(path)] { removeWallpaperFavorite(path); })) {
-    return;
-  }
-  if (m_overridesPath.empty()) {
-    return;
-  }
-
-  const std::string normalized = FileUtils::normalizeWallpaperPath(path);
-  const auto before = m_wallpaperFavorites.size();
-  std::erase_if(m_wallpaperFavorites, [&](const WallpaperFavorite& favorite) { return favorite.path == normalized; });
-  if (m_wallpaperFavorites.size() == before) {
-    return;
-  }
-
-  syncWallpaperFavoritesToOverridesTable();
-  if (!writeOverridesToFile()) {
-    kLog.warn("failed to write {}", m_overridesPath);
-    return;
-  }}
-
-void ConfigService::setWallpaperFavoriteThemeMode(std::string_view path, ThemeMode themeMode) {
-  if (deferWhileOverridesUnsettled([this, path = std::string(path), themeMode] {
-        setWallpaperFavoriteThemeMode(path, themeMode);
-      })) {
-    return;
-  }
-  if (m_overridesPath.empty()) {
-    return;
-  }
-
-  const std::string normalized = FileUtils::normalizeWallpaperPath(path);
-  bool changed = false;
-  for (auto& favorite : m_wallpaperFavorites) {
-    if (favorite.path != normalized) {
-      continue;
-    }
-    if (favorite.themeMode != themeMode) {
-      favorite.themeMode = themeMode;
-      changed = true;
-    }
-    break;
-  }
-  if (!changed) {
-    return;
-  }
-
-  syncWallpaperFavoritesToOverridesTable();
-  if (!writeOverridesToFile()) {
-    kLog.warn("failed to write {}", m_overridesPath);
-    return;
-  }}
-
-void ConfigService::applyWallpaperSelection(
-    const std::optional<std::string>& connectorName, const std::string& path, const WallpaperFavorite* applyTheme,
-    const std::vector<std::string>& allConnectors
-) {
-  if (deferWhileOverridesUnsettled([this, connectorName, path,
-                                    favorite = applyTheme != nullptr ? std::optional(*applyTheme) : std::nullopt,
-                                    allConnectors] {
-        applyWallpaperSelection(connectorName, path, favorite ? &*favorite : nullptr, allConnectors);
-      })) {
-    return;
-  }
-  if (m_overridesPath.empty()) {
-    return;
-  }
-
-  bool changed = false;
-
-  if (applyTheme != nullptr) {
-    auto* themeTbl = ensureTable(m_overridesTable, "theme");
-    if (applyTheme->themeMode.has_value() && m_config.theme.mode != *applyTheme->themeMode) {
-      themeTbl->insert_or_assign("mode", std::string(enumToKey(kThemeModes, *applyTheme->themeMode)));
-      changed = true;
-    }
-  }
-
-  auto* wallpaperTbl = ensureTable(m_overridesTable, "wallpaper");
-
-  if (connectorName.has_value() && !connectorName->empty()) {
-    auto it = m_monitorWallpaperPaths.find(*connectorName);
-    if (it == m_monitorWallpaperPaths.end() || it->second != path) {
-      m_monitorWallpaperPaths[*connectorName] = path;
-      changed = true;
-    }
-    auto* monitorsTbl = ensureTable(*wallpaperTbl, "monitors");
-    auto* monTbl = ensureTable(*monitorsTbl, *connectorName);
-    monTbl->insert_or_assign("path", path);
-  } else {
-    for (const auto& connector : allConnectors) {
-      if (connector.empty()) {
-        continue;
-      }
-      auto it = m_monitorWallpaperPaths.find(connector);
-      if (it == m_monitorWallpaperPaths.end() || it->second != path) {
-        m_monitorWallpaperPaths[connector] = path;
-        changed = true;
-      }
-      auto* monitorsTbl = ensureTable(*wallpaperTbl, "monitors");
-      auto* monTbl = ensureTable(*monitorsTbl, connector);
-      monTbl->insert_or_assign("path", path);
-    }
-    if (m_defaultWallpaperPath != path) {
-      m_defaultWallpaperPath = path;
-      changed = true;
-    }
-    auto* defaultTbl = ensureTable(*wallpaperTbl, "default");
-    defaultTbl->insert_or_assign("path", path);
-  }
-
-  if (m_lastWallpaperPath != path) {
-    m_lastWallpaperPath = path;
-    changed = true;
-    auto* lastTbl = ensureTable(*wallpaperTbl, "last");
-    lastTbl->insert_or_assign("path", path);
-  }
-
-  if (!changed) {
-    return;
-  }
-
-  if (!writeOverridesToFile()) {
-    kLog.warn("failed to write {}", m_overridesPath);
-    return;
-  }
-  loadAll();
-  fireReloadCallbacks();
-  if (m_wallpaperChangeCallback) {
-    m_wallpaperChangeCallback();
-  }
-}
-
 bool ConfigService::writeOverridesToFile(const OverrideDiagnostics& known) {
   if (m_overridesPath.empty()) {
     m_overridesTable = m_persistedOverridesTable;
@@ -1992,11 +1640,11 @@ bool ConfigService::writeOverridesToFile(const OverrideDiagnostics& known) {
     return false;
   }
   std::string text = out.str();
-  writeTextFileAtomicAsync(
-      m_overridesPath, text, std::nullopt,
-      [this, alive = std::weak_ptr<int>(m_alive), path = m_overridesPath, text](bool ok) {
+  writeTextFileUnlessChangedAsync(
+      m_overridesFile, m_overridesPath, text,
+      [this, alive = std::weak_ptr<int>(m_alive), path = m_overridesPath](GuardedFile::Write result) {
         if (!alive.expired()) {
-          overridesWritten(path, text, ok);
+          overridesWritten(path, result);
         }
       }
   );
@@ -2006,13 +1654,16 @@ bool ConfigService::writeOverridesToFile(const OverrideDiagnostics& known) {
   return true;
 }
 
-void ConfigService::overridesWritten(const std::filesystem::path& path, const std::string& text, bool ok) {
-  m_overridesUnwritten = !ok;
-  if (ok) {
-    m_overridesOnDisk = text;
+void ConfigService::overridesWritten(const std::filesystem::path& path, GuardedFile::Write result) {
+  if (result == GuardedFile::Write::Refused) {
+    kLog.info("{} was changed by another program", path.string());
+    reloadOverridesWhenSettled();
     return;
   }
-  // What the file still holds is no outside edit: loading it would drop the change before a later save writes it.
-  m_appliedOverridesContent = m_overridesOnDisk;
-  notifySaveFailed(path);
+  m_overridesUnwritten = result == GuardedFile::Write::Failed;
+  if (m_overridesUnwritten) {
+    // What the file still holds is no outside edit: loading it would drop the change before a later save writes it.
+    m_appliedOverridesContent = m_overridesFile->held();
+    notifySaveFailed(path);
+  }
 }

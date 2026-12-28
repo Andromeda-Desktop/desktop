@@ -170,6 +170,7 @@ struct BarInstance {
   std::array<float, 9> lastCenterSpaceKey{-2.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
   float clockWidth = 0.0F; // as the island draws it, 0 before it has
   std::int32_t clockOffset = 0; // of the clock's room from the middle of the bar
+  float clockMiddle = 0.0F; // of the clock in its room: a pill beside it may have its own inset in there
   std::optional<CenterIslandSpace> centerSpace;
   // The Windows taskbar's Start button, from the bar's leading edge (bar_fixed_start.h).
   float fixedStart = 0.0F;

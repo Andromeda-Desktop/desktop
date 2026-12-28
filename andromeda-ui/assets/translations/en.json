@@ -1536,6 +1536,20 @@
         "previous": "Previous track",
         "quiet": "Quiet now"
       },
+      "notes": {
+        "choose-line": "Pick one in this widget's settings",
+        "choose-title": "Choose a note",
+        "gone-title": "This note is gone",
+        "more": "{count} more",
+        "no-points-line": "Lines you mark as key points show here",
+        "no-points-title": "No open key points",
+        "none-line": "What you write in Notes shows here",
+        "none-title": "No notes yet",
+        "open": "Open Notes",
+        "points": "Key points",
+        "tick": "Tick {line}",
+        "untick": "Untick {line}"
+      },
       "photo": {
         "choose-another": "Choose Another",
         "choose-line": "or drop one here",
@@ -1600,6 +1614,10 @@
         "call": "Team call",
         "lunch": "Lunch with Asha",
         "mouse": "Mouse",
+        "note": "Weekend trip",
+        "note-asha": "Call Asha",
+        "note-tent": "Pack the tent",
+        "note-tickets": "Book the train",
         "phone": "Phone",
         "review": "Design review",
         "track": "First Bloom"
@@ -1696,6 +1714,9 @@
         "network-speed-unit-auto": "Auto",
         "network-speed-unit-kilobytes": "kB/s",
         "network-speed-unit-megabytes": "MB/s",
+        "notes-show-latest": "The last note",
+        "notes-show-one": "One note",
+        "notes-show-points": "Open key points",
         "opacity": "Opacity",
         "path": "Photo",
         "photo-shape-arch": "Arch",
@@ -1714,6 +1735,8 @@
         "secondary-color": "Secondary Color",
         "sensitivity": "Sensitivity",
         "shadow": "Shadow",
+        "shape": "Shape",
+        "show": "Show",
         "show-caps-lock": "Caps Lock Warning",
         "show-device": "Show Device",
         "show-events": "Show Events",
@@ -1782,6 +1805,7 @@
         "label": "Label",
         "login-box": "Login Box",
         "media-player": "Media Player",
+        "notes": "Notes",
         "photo": "Photo",
         "quick": "Quick Button",
         "sticker": "Sticker",
@@ -1801,31 +1825,76 @@
       },
       "names": {
         "battery": "Batteries",
+        "button": "Button",
         "calendar": "Your day",
         "clock": "Clock",
         "focus": "Focus",
+        "label": "Label",
         "music": "Music",
         "notes": "Notes",
         "photo": "Photo",
         "quick-buttons": "Quick buttons",
+        "round-visualizer": "Round visualizer",
+        "sticker": "Sticker",
         "system": "System",
+        "visualizer": "Visualizer",
+        "volume": "Volume",
         "weather": "Weather"
       },
       "words": {
         "battery": "power charge level laptop phone",
+        "button": "command run launch action script open",
         "calendar": "calendar events schedule agenda next",
         "clock": "time date digital glass",
         "focus": "timer countdown work break pomodoro",
+        "label": "text title heading caption words",
         "music": "media player song album audio track",
         "notes": "note todo tasks key points reminders",
         "photo": "picture image album crop frame",
         "quick-buttons": "wifi bluetooth toggles shortcuts controls",
+        "round-visualizer": "sound audio spectrum rings bars wave bloom",
+        "sticker": "picture image gif drawing decoration",
         "system": "cpu memory ram gpu network monitor",
+        "visualizer": "sound audio spectrum bars wave",
+        "volume": "sound speaker microphone mute loud audio",
         "weather": "forecast temperature rain sun snow sky"
       }
     },
     "media": {
       "nothing-playing": "Nothing Playing"
+    },
+    "style": {
+      "background-color": "Background color",
+      "background-opacity": "Background opacity",
+      "background-padding": "Padding",
+      "background-radius": "Corner radius",
+      "date": "Date",
+      "depth": "Depth effect",
+      "face": "Font",
+      "faces": {
+        "bold": "Bold",
+        "devanagari": "Devanagari",
+        "grotesk": "Grotesk",
+        "light": "Light",
+        "serif": "Serif",
+        "slim": "Slim",
+        "soft": "Soft"
+      },
+      "material": "Digits",
+      "materials": {
+        "glass": "Glass",
+        "solid": "Solid",
+        "tint": "Tint"
+      },
+      "no-room": "No more room here",
+      "note-file": "Note",
+      "open": "Settings",
+      "photo-file": "Photo",
+      "photo-folder": "Folder",
+      "size": "Size",
+      "stacked": "Stacked",
+      "weight": "Weight",
+      "width": "Width"
     },
     "volume": {
       "mic": "Mic",
@@ -2192,6 +2261,7 @@
       "meta-text": "Text, {count} character",
       "meta-text-plural": "Text, {count} characters",
       "open": "Open",
+      "play": "Play",
       "pin": "Pin",
       "pinned": "Pinned",
       "size": "Size",
@@ -7216,7 +7286,8 @@
             "spaces": "Spaces",
             "taskview": "Task view",
             "strip": "Strip",
-            "deck": "Deck"
+            "deck": "Deck",
+            "grid": "Grid"
           }
         },
         "overview-titles": {
