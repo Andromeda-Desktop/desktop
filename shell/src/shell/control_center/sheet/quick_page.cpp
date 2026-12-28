@@ -1026,6 +1026,13 @@ void QuickPage::fillDots(std::size_t pages) {
     dot->addChild(std::move(area));
     m_dotsRow->addChild(std::move(dot));
   }
+  colorDots();
+}
+
+void QuickPage::colorDots() {
+  for (std::size_t i = 0; i < m_dots.size(); ++i) {
+    m_dots[i]->setFill(colorSpecFromRole(i == m_page ? ColorRole::Label1 : ColorRole::Label3));
+  }
 }
 
 void QuickPage::goToPage(std::size_t page) {
@@ -1505,9 +1512,7 @@ void QuickPage::refreshDots(float offset) {
     return;
   }
   m_page = std::min(static_cast<std::size_t>(std::lround(std::max(offset, 0.0F) / m_pageStep)), m_pages.size() - 1);
-  for (std::size_t i = 0; i < m_dots.size(); ++i) {
-    m_dots[i]->setFill(colorSpecFromRole(i == m_page ? ColorRole::Label1 : ColorRole::Label3));
-  }
+  colorDots();
 }
 
 void QuickPage::syncPager() {
