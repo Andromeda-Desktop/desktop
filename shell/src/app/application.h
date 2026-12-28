@@ -266,15 +266,37 @@ private:
   void syncFullscreenOutputs();
   // Sub-phases of initServices(), called in order.
   void initStyleThemeAndWayland();
+  void initStyle();
+  void initLanguage();
+  void initTheme();
+  void connectWayland();
+  void initTextureCaches();
+  void initKeybindMatchers();
   void initWaylandCallbacks();
   void initAuxServicesAndHooks();
   void initSystemBusServices();
+  // On the system bus, which is there.
+  void startAccounts();
+  void startDrives();
+  void addPowerModules();
+  void addNetworkModule();
+  void addBluetoothModule();
+  void startKeyboardBacklight();
+  void startModem();
   void startAudioServices();
   // A bell or an alert sound: the screen flashes while Flash the Screen on Alerts is on.
   void flashOnAlert();
   void initBrightnessAndPipewire();
   void initEarlySessionBusAndTray();
   void initSessionBusServices();
+  // On the session bus, which is there.
+  void startSessionWatches();
+  void publishBusObjects();
+  void startSystemHealth();
+  void startPortals();
+  void startPhones();
+  void startMedia();
+  void followLocationAndWeather();
   ActivityMonitor* ensureActivityMonitor();
   void initActivity();
   void initUi();

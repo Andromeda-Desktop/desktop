@@ -1889,9 +1889,8 @@ void Application::initClockTick() {
 }
 
 void Application::initAudioCallbacks() {
-  auto shouldRefreshControlCenter = [this] { return m_panelManager.isOpenPanel("control-center"); };
   if (pipewire() != nullptr) {
-    pipewire()->setChangeCallback([this, shouldRefreshControlCenter] {
+    pipewire()->setChangeCallback([this] {
       if (m_pipewireSpectrum != nullptr) {
         m_pipewireSpectrum->handleAudioStateChanged();
       }
@@ -1900,9 +1899,7 @@ void Application::initAudioCallbacks() {
       m_liveActivity.refresh();
       m_settingsWindow.onAudioChanged();
       m_desktopWidgetsController.requestUpdate();
-      if (shouldRefreshControlCenter()) {
-        m_panelManager.refresh();
-      }
+      m_panelManager.refreshPanel("control-center");
       syncAppActivity();
       if (pipewire() != nullptr) {
         m_hdmiAudioSwitch.onAudioStateChanged(*pipewire(), audioSettings(m_configService.config()).autoSwitchHdmi);
@@ -1928,12 +1925,10 @@ void Application::initAudioCallbacks() {
     });
   }
   if (m_easyEffectsService != nullptr) {
-    m_easyEffectsService->setChangeCallback([this, shouldRefreshControlCenter] {
+    m_easyEffectsService->setChangeCallback([this] {
       m_settingsWindow.onExternalOptionsChanged();
       m_bar.refresh();
-      if (shouldRefreshControlCenter()) {
-        m_panelManager.refresh();
-      }
+      m_panelManager.refreshPanel("control-center");
     });
   }
 }
