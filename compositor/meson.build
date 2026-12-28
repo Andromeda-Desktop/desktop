@@ -960,6 +960,7 @@ pure_sources = files(
   'src/config/generated_file.cpp',
   'src/config/managed_settings.cpp',
   'src/config/window_rule_settings.cpp',
+  'src/core/desktop_entry.cpp',
   'src/config/keybind_parse.cpp',
   'src/config/value_parse.cpp',
   'src/config/section.cpp',

@@ -70,6 +70,9 @@ ANDROMEDA_TEST(theDesktopEntryNamesAGame) {
   CHECK(!desktopEntryIsGame("editor"));
   CHECK(!desktopEntryIsGame("missing"));
   CHECK(!desktopEntryIsGame("../applications/kart"));
+  // A Flatpak files its entry under a long name, and its window goes by the class the entry names.
+  entry("net.example.Racer.desktop", "[Desktop Entry]\nCategories=Game;\nStartupWMClass=ExampleRacer\n");
+  CHECK(desktopEntryIsGame("exampleracer"));
   fs::remove_all(root);
 }
 
