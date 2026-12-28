@@ -12,6 +12,7 @@
 #include "output/output.h"
 #include "overview/overview.h"
 #include "scene/effect_registry.h"
+#include "scene/fps_overlay.h"
 #include "scene/ssd_frame.h"
 #include "scene/surface_blur.h"
 #include "server/color_manager.h"

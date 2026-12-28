@@ -22,6 +22,7 @@ class StatsPanel;
 class SystemMonitorService;
 class UPowerService;
 class WaylandConnection;
+class WindowRulesService;
 
 namespace compositors::andromeda {
   class AndromedaGames;
@@ -56,6 +57,8 @@ public:
 
   // Once the services are up, before the bar.
   void start();
+  // The rules a game's own choices are kept in; they come with the bar.
+  void useWindowRules(WindowRulesService& rules);
   void registerIpc(IpcService& ipc);
   [[nodiscard]] GameView& gameView() noexcept { return m_view; }
   // Null on other compositors.
@@ -72,6 +75,7 @@ private:
 
   Services m_services;
   std::unique_ptr<compositors::andromeda::AndromedaGames> m_games;
+  WindowRulesService* m_rules = nullptr;
   GameView m_view;
   Timer m_afterCard;             // what the card asked for, once it is gone
   StatsPanel* m_panel = nullptr; // the panel manager owns it; null until first opened

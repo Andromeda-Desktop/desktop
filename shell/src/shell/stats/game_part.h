@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/timer_manager.h"
+#include "system/window_rule_settings.h"
 
 #include <cstdint>
 #include <functional>
@@ -19,6 +20,7 @@ class PipeWireService;
 class Renderer;
 class Segmented;
 class Slider;
+class Toggle;
 struct SystemStats;
 namespace compositors::andromeda {
   class AndromedaGames;
@@ -37,6 +39,13 @@ public:
     std::function<bool()> recording;
     std::function<void(const std::string& id)> closeWindow;
     std::function<void()> relayout;
+    // The window rule of the game's app, for how it feels and its frame rate. nullopt: no rules to keep them in.
+    std::function<std::optional<WindowRuleSettings>(const std::string& appId)> rule;
+    // `failed` gets the reason when the compositor refuses the change.
+    std::function<void(
+        const std::string& appId, const WindowRuleSettings& rule, std::function<void(std::string)> failed
+    )>
+        setRule;
   };
 
   explicit GamePart(Hooks hooks) : m_hooks(std::move(hooks)) {}
@@ -49,6 +58,7 @@ public:
     std::unique_ptr<Flex> speed;
     std::unique_ptr<Flex> limit;
     std::unique_ptr<Flex> sound;
+    std::unique_ptr<Flex> own; // kept for this game alone
     std::unique_ptr<Flex> tools;
     std::unique_ptr<Button> close;
   };
@@ -78,6 +88,9 @@ private:
   void syncFrames(const SystemStats& stats);
   void syncSteps(double refresh, double limit);
   void syncSound();
+  [[nodiscard]] std::unique_ptr<Flex> ownRows();
+  void syncOwn();
+  void changeRule(const std::function<void(WindowRuleSettings&)>& change);
   void setText(Label* label, const std::string& text);
   void setShown(Node* node, bool shown);
 
@@ -103,6 +116,14 @@ private:
   Volume m_voice;
   Button* m_mic = nullptr;
   Button* m_record = nullptr;
+  Flex* m_own = nullptr; // what is kept for this game alone
+  Segmented* m_feel = nullptr;
+  Toggle* m_fps = nullptr;
+  Flex* m_refused = nullptr; // why the last change was not kept
+  Label* m_refusedWhy = nullptr;
+  std::string m_refusedApp;
+  std::string m_refusedReason;
+  std::shared_ptr<int> m_alive = std::make_shared<int>(0); // a refusal may arrive after the part is gone
   Button* m_close = nullptr;
   bool m_recordingShown = false;
   bool m_micOffShown = false;

@@ -609,16 +609,27 @@ void SettingsWindow::addGamesContent(
   for (const auto& game : game_tools::playedGames(stored("played"))) {
     addGame(game.appId, nameOf(game.appId, game.title));
   }
-  const auto setGame = [this](const std::string& appId, std::optional<bool> game) {
+  const auto changeRule = [this](const std::string& appId, const std::function<void(WindowRuleSettings&)>& change) {
     WindowRuleSettings rule = m_windowRules->own(appId);
-    rule.game = game;
+    change(rule);
     m_gameRuleFailed.clear();
     m_windowRules->set(appId, rule, [this](const std::string& reason) {
       m_gameRuleFailed = reason;
       requestContentRebuild();
     });
   };
+  const auto setGame = [changeRule](const std::string& appId, std::optional<bool> game) {
+    changeRule(appId, [game](WindowRuleSettings& rule) { rule.game = game; });
+  };
   if (m_windowRules != nullptr && m_windowRules->ready()) {
+    page.setTearing = [changeRule](const std::string& appId, std::optional<bool> tearing) {
+      changeRule(appId, [tearing](WindowRuleSettings& rule) { rule.tearing = tearing; });
+    };
+    page.setShowFps = [changeRule](const std::string& appId, bool on) {
+      changeRule(appId, [on](WindowRuleSettings& rule) {
+        rule.showFps = on ? std::optional(true) : std::nullopt;
+      });
+    };
     std::vector<std::string> listed;
     for (const auto& game : page.games) {
       listed.push_back(game.appId);
@@ -629,6 +640,11 @@ void SettingsWindow::addGamesContent(
         listed.push_back(rule.apps.front());
         addGame(rule.apps.front(), nameOf(rule.apps.front(), rule.apps.front()));
       }
+    }
+    for (auto& game : page.games) {
+      const WindowRuleSettings rule = m_windowRules->own(game.appId);
+      game.tearing = rule.tearing;
+      game.showFps = rule.showFps.value_or(false);
     }
     page.add = [this, setGame, listed] {
       openSearchPickerPopup(settings::appPickerRequest(
@@ -655,10 +671,19 @@ void SettingsWindow::addGamesContent(
     auto kept = stored("frame_limits");
     saveLimits(limit.empty() ? game_tools::dropLimit(std::move(kept), appId) : game_tools::keepLimit(std::move(kept), appId, limit));
   };
-  page.forget = [this, stored, saveLimits, setGame](const std::string& appId) {
+  page.forget = [this, stored, saveLimits, changeRule](const std::string& appId) {
     (void)m_config->setStateStringArray("games", "played", game_tools::dropPlayed(stored("played"), appId));
-    if (m_windowRules != nullptr && m_windowRules->own(appId).game == true) {
-      setGame(appId, std::nullopt);
+    if (m_windowRules != nullptr && m_windowRules->ready()) {
+      const WindowRuleSettings rule = m_windowRules->own(appId);
+      if (rule.game == true || rule.tearing || rule.showFps) {
+        changeRule(appId, [](WindowRuleSettings& kept) {
+          if (kept.game == true) {
+            kept.game.reset();
+          }
+          kept.tearing.reset();
+          kept.showFps.reset();
+        });
+      }
     }
     saveLimits(game_tools::dropLimit(stored("frame_limits"), appId));
   };

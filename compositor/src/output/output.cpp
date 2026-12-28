@@ -3425,13 +3425,7 @@ namespace andromeda {
     const bool tearingPolicyRequested = tearingEligible(tearingView);
 
     bool tearingFrameEligible = tearingPolicyRequested;
-    if (!configuredTearingAllowed()) {
-      m_tearingFallbackReason.clear();
-    } else if (tearingView == nullptr) {
-      m_tearingFallbackReason.clear();
-    } else if (const std::optional<bool> rule = tearingView->resolvedRules().allowTearing; rule && !*rule) {
-      m_tearingFallbackReason.clear();
-    } else if (!tearingView->resolvedRules().allowTearing && !clientTearingHintAsync(tearingView)) {
+    if (!tearingPolicyRequested) {
       m_tearingFallbackReason.clear();
     } else if (m_server->sessionLocked()) {
       tearingFrameEligible = false;

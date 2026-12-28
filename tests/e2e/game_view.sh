@@ -67,8 +67,8 @@ with_noctalia '
   touch "$RUNTIME/before"
   tools
   sleep 1
-  # Back to Game, Close Game, the limits, Screenshot.
-  "$POINTER" 1280 720 keyboard-only tap 15 tap 15 tap 15 tap 15 > /dev/null
+  # Back to Game, Close Game, the picture, the frame rate, the limits, Screenshot.
+  "$POINTER" 1280 720 keyboard-only tap 15 tap 15 tap 15 tap 15 tap 15 tap 15 > /dev/null
   picture keys
   "$POINTER" 1280 720 keyboard-only tap 28 > /dev/null
   poll_for 10 saved || fail "Enter on Screenshot saves nothing"

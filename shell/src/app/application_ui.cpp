@@ -1721,6 +1721,7 @@ void Application::initBarDockAndLayout() {
     m_windowMenu.setRules(m_windowRules.get());
     m_windowMenu.setOpenRule([this](const std::string& appId) { m_settingsWindow.open("window-rule:" + appId); });
     m_settingsWindow.setWindowRules(m_windowRules.get());
+    m_statsFeature.useWindowRules(*m_windowRules);
   }
 
   m_bar.initialize({

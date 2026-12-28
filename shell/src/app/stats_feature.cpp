@@ -18,6 +18,7 @@
 #include "system/activity_monitor.h"
 #include "system/battery_impact.h"
 #include "system/game_tools.h"
+#include "system/window_rules_service.h"
 
 #include <chrono>
 #include <optional>
@@ -38,6 +39,16 @@ void StatsFeature::start() {
     auto panel = makePanel();
     m_panel = panel.get();
     return panel;
+  });
+}
+
+void StatsFeature::useWindowRules(WindowRulesService& rules) {
+  m_rules = &rules;
+  (void)rules.addListener([this] {
+    if (m_services.panels.isOpenPanel("stats")) {
+      m_services.panels.requestUpdateOnly();
+    }
+    m_view.onGamesChanged();
   });
 }
 
@@ -121,6 +132,19 @@ GamePart::Hooks StatsFeature::gameHooks() {
             m_services.panels.closePanelById("stats");
             m_view.closeSoon();
             (void)m_services.platform.commandWindow(id, CompositorPlatform::WindowCommand::Close);
+          },
+      // Not until the compositor has answered: a change made before would drop what the rule already says.
+      .rule = [this](const std::string& appId) -> std::optional<WindowRuleSettings> {
+        if (m_rules == nullptr || !m_rules->ready()) {
+          return std::nullopt;
+        }
+        return m_rules->own(appId);
+      },
+      .setRule =
+          [this](const std::string& appId, const WindowRuleSettings& rule, std::function<void(std::string)> failed) {
+            if (m_rules != nullptr) {
+              m_rules->set(appId, rule, std::move(failed));
+            }
           },
   };
 }

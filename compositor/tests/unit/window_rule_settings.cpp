@@ -97,7 +97,8 @@ ANDROMEDA_TEST(anAppsRuleComesBackAsItWasSet) {
                                 {"x", int64_t{20}},        {"y", int64_t{-4}},
                                 {"opacity", 0.9},          {"anchor", std::string("top_right")}};
   const WindowRuleSettings notes{
-      {"workspace", std::string("Notes")}, {"maximize", true}, {"fullscreen", false}, {"game", true}
+      {"workspace", std::string("Notes")}, {"maximize", true}, {"fullscreen", false}, {"game", true},
+      {"tearing", false},                  {"show_fps", true}
   };
   files.save("org.example.Chat", chat);
   files.save("Notes (beta)", notes);

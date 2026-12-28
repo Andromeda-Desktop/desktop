@@ -26,6 +26,8 @@ struct WindowRuleSettings {
   std::optional<Position> position; // from an edge or corner of the space windows have on their display
   std::optional<double> opacity;
   std::optional<bool> game;
+  std::optional<bool> tearing; // each frame as soon as it is drawn, or whole pictures; unset: as the display and app say
+  std::optional<bool> showFps;
 
   [[nodiscard]] bool empty() const { return *this == WindowRuleSettings{}; }
   bool operator==(const WindowRuleSettings&) const = default;

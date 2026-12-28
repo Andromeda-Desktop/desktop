@@ -37,6 +37,8 @@ namespace {
     }
     out.opacity = read<double>(map, "opacity");
     out.game = read<bool>(map, "game");
+    out.tearing = read<bool>(map, "tearing");
+    out.showFps = read<bool>(map, "show_fps");
     return out;
   }
 
@@ -68,6 +70,8 @@ namespace {
     }
     put("opacity", settings.opacity);
     put("game", settings.game);
+    put("tearing", settings.tearing);
+    put("show_fps", settings.showFps);
     return out;
   }
 
@@ -84,16 +88,20 @@ WindowRulesService::WindowRulesService(SessionBus& bus)
 
 WindowRulesService::~WindowRulesService() = default;
 
-void WindowRulesService::refresh() {
+void WindowRulesService::refresh(std::function<void()> first) {
   m_apps->callMethodAsync("WindowRules")
       .onInterface(kInterface)
       .uponReplyInvoke(
-          [this, alive = std::weak_ptr<int>(m_alive)](std::optional<sdbus::Error> error, const std::vector<Row>& rows) {
+          [this, alive = std::weak_ptr<int>(m_alive),
+           first = std::move(first)](std::optional<sdbus::Error> error, const std::vector<Row>& rows) {
             if (alive.expired()) {
               return;
             }
             if (error.has_value()) {
               kLog.debug("the compositor lists no window rules: {}", error->getMessage());
+              if (first) {
+                first();
+              }
               return;
             }
             std::vector<WindowRuleInfo> rules;
@@ -109,19 +117,36 @@ void WindowRulesService::refresh() {
                   .line = static_cast<std::int32_t>(row.get<6>()),
               });
             }
-            if (std::exchange(m_ready, true) && rules == m_rules) {
-              return;
-            }
+            const bool changed = !std::exchange(m_ready, true) || rules != m_rules;
             m_rules = std::move(rules);
-            // A listener may remove itself.
-            for (const auto& [token, listener] : std::vector(m_listeners)) {
-              listener();
+            if (first) {
+              first();
+            }
+            if (changed) {
+              notify();
             }
           }
       );
 }
 
+void WindowRulesService::notify() {
+  // A listener may remove itself.
+  for (const auto& [token, listener] : std::vector(m_listeners)) {
+    listener();
+  }
+}
+
+void WindowRulesService::settle(const std::string& appId, int asked) {
+  // A later change for the app is still on its way otherwise.
+  if (const auto it = m_pending.find(appId); it != m_pending.end() && it->second.asked == asked) {
+    m_pending.erase(it);
+  }
+}
+
 WindowRuleSettings WindowRulesService::own(const std::string& appId) const {
+  if (const auto pending = m_pending.find(appId); pending != m_pending.end()) {
+    return pending->second.settings;
+  }
   const auto it = std::ranges::find_if(m_rules, [&appId](const WindowRuleInfo& rule) {
     return rule.file.empty() && rule.apps.size() == 1 && rule.apps.front() == appId;
   });
@@ -131,17 +156,26 @@ WindowRuleSettings WindowRulesService::own(const std::string& appId) const {
 void WindowRulesService::set(
     const std::string& appId, const WindowRuleSettings& settings, std::function<void(std::string)> failed
 ) {
+  const int asked = ++m_asked;
+  m_pending.insert_or_assign(appId, Pending{settings, asked});
   m_apps->callMethodAsync("SetWindowRule")
       .onInterface(kInterface)
       .withArguments(appId, toMap(settings))
-      .uponReplyInvoke([appId, failed = std::move(failed)](std::optional<sdbus::Error> error) {
+      .uponReplyInvoke([this, alive = std::weak_ptr<int>(m_alive), appId, asked,
+                        failed = std::move(failed)](std::optional<sdbus::Error> error) {
+        if (alive.expired()) {
+          return;
+        }
         if (!error.has_value()) {
+          refresh([this, appId, asked] { settle(appId, asked); });
           return;
         }
         kLog.warn("could not set how {} opens: {}", appId, error->getMessage());
+        settle(appId, asked);
         if (failed) {
           failed(error->getMessage());
         }
+        notify();
       });
 }
 

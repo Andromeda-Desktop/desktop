@@ -15,6 +15,7 @@
 #include "ui/controls/label.h"
 #include "ui/controls/segmented.h"
 #include "ui/controls/slider.h"
+#include "ui/controls/toggle.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 
@@ -182,6 +183,8 @@ GamePart::Parts GamePart::createParts(Look look, float scale, float width) {
     parts.sound->addChild(volumeRow(m_voice, "headphones", i18n::tr("stats.game.voice")));
   }
 
+  parts.own = ownRows();
+
   // Four things to do, each a press away.
   auto tools = ui::row({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * scale});
   const auto tool = [&](Button** out, const char* glyph, std::string text, std::function<void()> press) {
@@ -243,6 +246,118 @@ GamePart::Parts GamePart::createParts(Look look, float scale, float width) {
   return parts;
 }
 
+std::unique_ptr<Flex> GamePart::ownRows() {
+  const float body = Style::fontSizeBody * m_scale;
+  const bool card = m_look == Look::Card;
+  auto column = ui::column({.out = &m_own, .align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * m_scale});
+  auto head = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * m_scale});
+  head->addChild(word(nullptr, i18n::tr("stats.game.feel"), body, ColorRole::Label1, FontWeight::SemiBold, 1.0F));
+  // In the order of syncOwn: as Settings has it, whole pictures, each frame at once.
+  auto feel = ui::segmented({
+      .out = &m_feel,
+      .options =
+          std::vector<ui::SegmentedOption>{
+              {.label = i18n::tr("stats.game.feel-usual")},
+              {.label = i18n::tr("stats.game.feel-smooth")},
+              {.label = i18n::tr("stats.game.feel-fast")},
+          },
+      .selectedIndex = 0U,
+      .fontSize = Style::fontSizeCaption,
+      .scale = m_scale,
+      .equalSegmentWidths = true,
+      .onChange =
+          [this](std::size_t index) {
+            changeRule([index](WindowRuleSettings& rule) {
+              rule.tearing = index == 0 ? std::nullopt : std::optional(index == 2);
+            });
+          },
+  });
+  m_feel->setSegmentPadding(Tokens::spaceP4 * 0.5F); // three words in the narrow column beside the game
+  // The card is short of height, so the frame rate shares the heading's line; the column beside the game is narrow.
+  auto fps = card ? std::move(head) : ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * m_scale});
+  fps->addChild(word(nullptr, i18n::tr("stats.game.show-rate"), body, ColorRole::Label1, FontWeight::Medium, card ? 0.0F : 1.0F));
+  fps->addChild(ui::toggle({
+      .out = &m_fps,
+      .scale = m_scale,
+      .onChange =
+          [this](bool on) {
+            changeRule([on](WindowRuleSettings& rule) {
+              rule.showFps = on ? std::optional(true) : std::nullopt;
+            });
+          },
+  }));
+  if (card) {
+    column->addChild(std::move(fps));
+    column->addChild(std::move(feel));
+  } else {
+    column->addChild(std::move(head));
+    column->addChild(std::move(feel));
+    column->addChild(std::move(fps));
+  }
+  auto refused = ui::row({.out = &m_refused, .align = FlexAlign::Start, .gap = Tokens::spaceP8 * m_scale});
+  refused->addChild(ui::glyph(
+      {.glyph = "alert-triangle",
+       .glyphSize = Tokens::sizeSymbolInline * m_scale,
+       .color = colorSpecFromRole(ColorRole::Danger)}
+  ));
+  refused->addChild(ui::label({
+      .out = &m_refusedWhy,
+      .fontSize = Style::fontSizeCaption * m_scale,
+      .color = colorSpecFromRole(ColorRole::Label2),
+      .maxLines = 3,
+      .flexGrow = 1.0F,
+  }));
+  refused->setVisible(false);
+  refused->setParticipatesInLayout(false);
+  column->addChild(std::move(refused));
+  return column;
+}
+
+void GamePart::changeRule(const std::function<void(WindowRuleSettings&)>& change) {
+  if (m_syncing || !m_hooks.rule || !m_hooks.setRule) {
+    return;
+  }
+  const auto& game = m_hooks.games->current();
+  if (!game) {
+    return;
+  }
+  if (std::optional<WindowRuleSettings> rule = m_hooks.rule(game->appId)) {
+    change(*rule);
+    m_refusedReason.clear();
+    m_hooks.setRule(
+        game->appId, *rule,
+        [this, alive = std::weak_ptr<int>(m_alive), appId = game->appId](std::string reason) {
+          if (!alive.expired()) {
+            m_refusedApp = appId;
+            m_refusedReason = std::move(reason);
+          }
+        }
+    );
+  }
+}
+
+void GamePart::syncOwn() {
+  const std::string& appId = m_hooks.games->current()->appId;
+  const std::optional<WindowRuleSettings> rule =
+      m_hooks.rule && !appId.empty() ? m_hooks.rule(appId) : std::nullopt;
+  setShown(m_own, rule.has_value());
+  if (!rule) {
+    return;
+  }
+  const bool refused = !m_refusedReason.empty() && m_refusedApp == appId;
+  setShown(m_refused, refused);
+  if (refused) {
+    setText(m_refusedWhy, m_refusedReason);
+  }
+  const std::size_t feel = !rule->tearing ? 0U : *rule->tearing ? 2U : 1U;
+  if (m_feel->selectedIndex() != feel) {
+    m_feel->setSelectedIndex(feel);
+  }
+  if (const bool on = rule->showFps.value_or(false); m_fps->checked() != on) {
+    m_fps->setChecked(on);
+  }
+}
+
 std::unique_ptr<Flex> GamePart::create(float scale, float width) {
   Parts parts = createParts(Look::Card, scale, width);
   auto root = ui::column({.out = &m_root, .align = FlexAlign::Stretch, .gap = Tokens::spaceP12 * scale});
@@ -252,6 +367,7 @@ std::unique_ptr<Flex> GamePart::create(float scale, float width) {
   root->addChild(std::move(head));
   root->addChild(std::move(parts.limit));
   root->addChild(std::move(parts.sound));
+  root->addChild(std::move(parts.own));
   parts.tools->addChild(std::move(parts.close));
   root->addChild(std::move(parts.tools));
   return root;
@@ -260,6 +376,9 @@ std::unique_ptr<Flex> GamePart::create(float scale, float width) {
 void GamePart::watch(bool on) {
   if (m_hooks.games == nullptr || std::exchange(m_watching, on) == on) {
     return;
+  }
+  if (!on) {
+    m_refusedReason.clear();
   }
   on ? m_hooks.games->watch() : m_hooks.games->unwatch();
 }
@@ -275,6 +394,11 @@ void GamePart::reset() {
   m_graph = nullptr;
   m_stutters.clear();
   m_limit = nullptr;
+  m_own = nullptr;
+  m_feel = nullptr;
+  m_fps = nullptr;
+  m_refused = nullptr;
+  m_refusedWhy = nullptr;
   m_steps.clear();
   m_game = {};
   m_voice = {};
@@ -312,6 +436,7 @@ void GamePart::sync(const SystemStats& stats) {
   setText(m_title, m_hooks.games->current()->title);
   syncFrames(stats);
   syncSound();
+  syncOwn();
   m_syncing = false;
   if (m_record != nullptr) {
     const bool on = m_hooks.recording && m_hooks.recording();

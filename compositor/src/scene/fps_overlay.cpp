@@ -5,6 +5,7 @@
 #include "scene/appearance_settings.h"
 #include "scene/text_buffer.h"
 #include "server/server.h"
+#include "view/frame_pace.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -18,6 +19,7 @@ namespace {
   constexpr int kTickMs = 1000;
   constexpr int kMargin = 12;
   constexpr int kPadding = 8;
+  constexpr int kStaleMs = 2000;
 
   std::string vrrLabel(const wlr_output& output) {
     if (output.adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED) {
@@ -29,6 +31,70 @@ namespace {
 } // namespace
 
 namespace andromeda {
+
+  FpsBadge::FpsBadge(wl_event_loop* loop, wlr_scene_tree* window)
+      : m_window(window), m_stale(wl_event_loop_add_timer(loop, onStale, this)) {}
+
+  FpsBadge::~FpsBadge() {
+    wl_event_source_remove(m_stale);
+    if (m_node != nullptr) {
+      wlr_scene_node_destroy(&m_node->node);
+    }
+  }
+
+  bool FpsBadge::due(std::uint64_t nowNs) const { return m_drawnNs == 0 || nowNs - m_drawnNs >= FrameTimes::kSecond; }
+
+  void FpsBadge::show(std::uint64_t nowNs, const FrameTimes& times, const wlr_output* output) {
+    long rate = std::lround(times.rates(nowNs).now);
+    if (rate <= 0) {
+      // Too few frames in the last second to say: nothing before the first number, and 1 once a game crawls.
+      if (m_node == nullptr) {
+        return;
+      }
+      rate = 1;
+    }
+    m_drawnNs = nowNs;
+    draw(rate, rasterScale(output));
+    wl_event_source_timer_update(m_stale, kStaleMs);
+  }
+
+  int FpsBadge::onStale(void* data) {
+    auto* self = static_cast<FpsBadge*>(data);
+    self->draw(0, self->m_scale);
+    return 0;
+  }
+
+  void FpsBadge::draw(long rate, double scale) {
+    const auto& colors = colorSettings();
+    const std::string markup = std::format("<span foreground='{}'>{} fps</span>", rgbaHex(colors.textPrimary), rate);
+    if (markup != m_markup || scale != m_scale) {
+      m_markup = markup;
+      m_scale = scale;
+      if (m_node != nullptr) {
+        wlr_scene_node_destroy(&m_node->node);
+      }
+      m_node = addTextNode(
+          m_window,
+          renderTextBuffer({
+              .markup = markup,
+              .font = "monospace bold 11",
+              .padding = kPadding,
+              .scale = scale,
+              .bgR = colors.background[0],
+              .bgG = colors.background[1],
+              .bgB = colors.background[2],
+              .bgA = 0.75,
+          })
+      );
+      if (m_node != nullptr) {
+        wlr_scene_node_set_position(&m_node->node, kMargin, kMargin);
+      }
+    }
+    // The window's surfaces may have been restacked since.
+    if (m_node != nullptr) {
+      wlr_scene_node_raise_to_top(&m_node->node);
+    }
+  }
 
   FpsOverlay::FpsOverlay(Server& server, wlr_scene_tree* parent) : m_server(server), m_parent(parent) {}
 

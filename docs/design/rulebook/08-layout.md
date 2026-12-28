@@ -53,8 +53,8 @@
   value changes. It reads the frame rate once a second, and only while it is open.
 - **Around the game:** Super+G over a fullscreen game makes its picture 65.5% of the display in both directions, 13.2% from
   the top, and puts the same tools around it: its name, Back to Game and Close Game above, what it does and the
-  computer's readings on the left, the volumes on the right, the frame limit, the screenshot, the recording and the
-  microphone below. Everywhere else the desktop is blurred under `card` at 60%. The game keeps its size, is told nothing
+  computer's readings on the left, the volumes on the right with this game's own picture (Usual, Smooth, Fast) and Show
+  FPS under them, the frame limit, the screenshot, the recording and the microphone below. Everywhere else the desktop is blurred under `card` at 60%. The game keeps its size, is told nothing
   and draws on; Escape, Super+G or a press on it goes back, and a crashed shell gives it the display back too. With a
   game in a window, or none, Super+G opens the stats card (user, 2026-12-25).
 - **Beside the clock (islands bar):** the stats before it, a live pill as wide as its words (up to 160) after it, 8 from it. The clock
