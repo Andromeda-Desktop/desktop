@@ -19,6 +19,8 @@ namespace andromeda {
       return;
     }
     View* view = card->view;
+    endGridLift();
+    card->deckArea.reset();
     const bool deck = card->owner != nullptr && card->owner->placedStyle == ov::Style::Deck;
     if (deck) {
       // The window sits on a tilted, baked card: the grab point is where the press fell on the window in its desktop,
@@ -33,7 +35,6 @@ namespace andromeda {
       m_dragScale = m_dragSlotScale;
       card->inDeck = false;
       card->frameOutput = nullptr;
-      card->deckArea.reset();
       card->cut.reset();
     } else {
       m_dragGrabX = card->box.width > 0 ? (m_pressX - card->box.x) / card->box.width : 0.5;
@@ -111,7 +112,13 @@ namespace andromeda {
       x = std::clamp(x, 0.0, 1.0);
       return x * x * (3.0 - 2.0 * x);
     };
-    const double lift = kDragLiftShare * m_dragSlotScale;
+    // A window lifted from an enlarged Grid desktop shrinks to its size in the tile, which its neighbours have too.
+    double slotScale = m_dragSlotScale;
+    if (const Card* card = dragCard(); card != nullptr && card->owner != nullptr
+        && card->owner->placedStyle == ov::Style::Grid && !card->owner->placement.cards.empty()) {
+      slotScale = std::min(slotScale, card->owner->placement.cards.front().rect.w / std::max(1.0, card->owner->placedInput.width));
+    }
+    const double lift = kDragLiftShare * slotScale;
     const double lifted =
         std::lerp(m_dragSlotScale, lift, smoothstep(std::hypot(lx - m_dragClaimX, ly - m_dragClaimY) / kDragThreshold));
     // The thumb row of the output under the pointer: its thumbs' vertical extent and the scale a window has inside one.
@@ -170,7 +177,9 @@ namespace andromeda {
       }
       for (size_t index = 0; index < state->workspaceViews.size(); ++index) {
         const WorkspaceView& view = state->workspaceViews[index];
-        if (view.shown && view.kind == ov::CardKind::Thumb && boxContains(view.box, lx, ly)) {
+        // A Grid tile is a miniature like a thumb: one target, "move there".
+        const bool target = view.kind == ov::CardKind::Thumb || state->placedStyle == ov::Style::Grid;
+        if (view.shown && target && boxContains(view.box, lx, ly)) {
           *outBox = view.box;
           *outRadius = cardRadius(view);
           return group->workspaceAt(index);
@@ -502,7 +511,8 @@ namespace andromeda {
         || !card->view->mapped()
         || !card->view->tiled()
         || card->box.width <= 0
-        || card->owner->placedStyle == ov::Style::Deck) {
+        || card->owner->placedStyle == ov::Style::Deck
+        || card->owner->placedStyle == ov::Style::Grid) {
       return nullptr;
     }
     const Workspace* workspace = card->view->workspace();

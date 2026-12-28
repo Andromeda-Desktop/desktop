@@ -42,6 +42,8 @@ namespace andromeda::ov {
     bool shown = false;
     bool empty = false;   // holds no window: the card reads "No windows"
     float opacity = 1.0F; // the card's own fade (Deck cards far from the chosen one)
+    float ring = 1.0F;    // what the current workspace's ring keeps beside an enlarged Grid desktop over it
+    float lift = 0.0F;    // Grid: how far it is enlarged
   };
 
   // One window card as drawn this frame.
@@ -92,6 +94,7 @@ namespace andromeda::ov {
     Style style = Style::Spaces;
     double progress = 0;
     float thumbAlpha = 1.0F; // every part of the workspace preview strip shares this opacity
+    float plusAlpha = 1.0F; // Grid: the + fades under an enlarged desktop, and takes no press below kPlusHitAlpha
     float appearAlpha = 1.0F; // the surrounding overview content's appear spring
     float filterAlpha = 0.0F; // the filter field's own fade: 0 with no filter typed
     wlr_box output{}; // layout coordinates
@@ -136,6 +139,7 @@ namespace andromeda::ov {
     [[nodiscard]] bool animating() const;
     // Keeps the chrome above cards created after it.
     void raise();
+    [[nodiscard]] wlr_scene_tree* tree() const { return m_tree; }
     // The window whose close button holds the layout point, as drawn by the last update; null when none does.
     [[nodiscard]] const void* closeAt(double lx, double ly) const;
     // Drops the close button of a window whose card is gone, so a later window at its address cannot inherit it.
@@ -331,6 +335,7 @@ namespace andromeda::ov {
     Label m_plusName;
     std::optional<wlr_box> m_plusBox; // where the + target is hit, as drawn by the last update
     Frame m_current; // ink ring around the shown workspace's thumb, row or tile
+    Frame m_lifted;  // Grid: a fainter ring around the enlarged desktop
     std::unordered_map<const void*, Title> m_titles;
     std::unordered_map<const void*, CloseButton> m_closeButtons; // the hovered card's, and those fading out
     const void* m_closeKey = nullptr; // the window whose button takes a click

@@ -16,8 +16,14 @@ namespace andromeda {
       // the card's inverse homography, not by its box.
       const bool deck = state->placedStyle == ov::Style::Deck;
       const std::optional<DeckHit> deckHit = deck ? deckHitAt(*state, lx, ly) : std::nullopt;
+      // An enlarged Grid desktop covers its neighbours: only the windows of the desktop the point acts on are hit.
+      const bool grid = state->placedStyle == ov::Style::Grid;
+      const std::optional<size_t> gridHit = grid ? gridDesktopAt(*state, lx, ly) : std::nullopt;
       for (size_t k = state->cards.size(); k-- > 0;) {
         const auto& card = state->cards[k];
+        if (grid && card.get() != dragCard() && gridHit != card->workspaceIndex) {
+          continue;
+        }
         if (card.get() == skip || card->tree == nullptr || !card->tree->node.enabled
             || (cardInThumb(*card) && !ov::thumbInteractive(state->placedStyle, state->thumbAlpha))) {
           continue;
@@ -478,6 +484,10 @@ namespace andromeda {
       return;
     }
     if (pressCard() == nullptr) {
+      // A finger has no hover: a tap opens the desktop.
+      if (from == ov::HoldSource::pointer()) {
+        hoverGrid(lx, ly);
+      }
       updateHover(lx, ly);
       return;
     }
@@ -534,9 +544,12 @@ namespace andromeda {
     for (const auto& state : std::views::reverse(m_outputs)) {
       const bool deck = state->placedStyle == ov::Style::Deck;
       const std::optional<DeckHit> deckHit = deck ? deckHitAt(*state, lx, ly) : std::nullopt;
+      const bool grid = state->placedStyle == ov::Style::Grid;
+      const std::optional<size_t> gridHit = grid ? gridDesktopAt(*state, lx, ly) : std::nullopt;
       for (size_t k = state->cards.size(); k-- > 0;) {
         const auto& card = state->cards[k];
-        if (card->tree == nullptr
+        if ((grid && gridHit != card->workspaceIndex)
+            || card->tree == nullptr
             || !card->tree->node.enabled
             || card->view == nullptr
             || card->view->workspace() == nullptr
@@ -660,6 +673,8 @@ namespace andromeda {
     if (workspace->group()->active() != workspace) {
       workspace->group()->select(workspace);
     }
+    // An enlarged desktop hides the name of every other one.
+    endGridLift();
     m_menu.reset();
     m_rename = Rename{.workspace = workspace, .text = workspace->displayName()};
     setMenu(std::nullopt);
@@ -716,6 +731,9 @@ namespace andromeda {
   }
 
   void Overview::setMenu(std::optional<ArrangementMenu> menu) {
+    if (menu.has_value()) {
+      endGridLift();
+    }
     m_menu = menu;
     const View* liveTarget = liveTargetView();
     for (const auto& state : m_outputs) {
@@ -784,6 +802,9 @@ namespace andromeda {
   }
 
   void Overview::setWindowMenu(std::optional<WindowMenu> menu) {
+    if (menu.has_value()) {
+      endGridLift();
+    }
     m_windowMenu = std::move(menu);
     const View* liveTarget = liveTargetView();
     for (const auto& state : m_outputs) {
@@ -974,8 +995,8 @@ namespace andromeda {
     const int sign = direction < 0 ? -1 : 1;
     const OutputState* state = output != nullptr ? stateFor(output) : nullptr;
     // Wheel input commits discrete targets on its physical axis, unlike continuous touchpad navigation. The Deck has
-    // one row of cards, so either wheel axis steps it.
-    if ((state != nullptr && state->placedStyle == ov::Style::Deck) || vertical != horizontalWorkspaces) {
+    // one row of cards and the Grid small tiles with no strip to pan, so either wheel axis steps them.
+    if ((state != nullptr && (state->placedStyle == ov::Style::Deck || state->placedStyle == ov::Style::Grid)) || vertical != horizontalWorkspaces) {
       selectRelativeWorkspace(sign, output);
       return true;
     }
@@ -1431,6 +1452,9 @@ namespace andromeda {
       return;
     }
     m_filter = std::move(filter);
+    if (!m_filter.empty()) {
+      endGridLift(); // it could cover a match
+    }
     drive(m_filterOpacity, m_filter.empty() ? 0.0 : 1.0, m_filter.empty() ? Tokens::springFadeOut : Tokens::springFade);
     if (!m_filter.empty() && selectedCard() == nullptr) {
       const std::vector<Card*> matches = selectableCards();
@@ -1592,6 +1616,21 @@ namespace andromeda {
       }
       if (keysym == XKB_KEY_Up || keysym == XKB_KEY_Down) {
         return moveSelection(0, keysym == XKB_KEY_Up ? -1 : 1);
+      }
+    }
+    // The Grid's arrows walk its desktops, each shown large; with a filter typed they walk the matching windows.
+    if (OutputState* state = m_filter.empty() ? gridKeyState() : nullptr) {
+      switch (keysym) {
+      case XKB_KEY_Left:
+        return stepGrid(*state, -1, 0);
+      case XKB_KEY_Right:
+        return stepGrid(*state, 1, 0);
+      case XKB_KEY_Up:
+        return stepGrid(*state, 0, -1);
+      case XKB_KEY_Down:
+        return stepGrid(*state, 0, 1);
+      default:
+        break;
       }
     }
     if (!m_filter.empty()) {

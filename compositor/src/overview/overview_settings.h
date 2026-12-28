@@ -22,7 +22,8 @@ namespace andromeda {
   struct OverviewSettings {
     // How the overview arranges workspaces (overview/style.h): Spaces (thumbs on top, current workspace below),
     // TaskView (current workspace spread out, desktops along the bottom), Strip (a zoomed row per
-    // workspace) or Deck (workspaces fanned along a horizontal perspective carousel).
+    // workspace), Deck (workspaces fanned along a horizontal perspective carousel) or Grid (every workspace in rows
+    // and columns, the hovered one enlarged).
     OverviewStyle style = OverviewStyle::Spaces;
     // Title capsule under each window card: always, or only on the hovered or selected card.
     OverviewTitles titles = OverviewTitles::Always;

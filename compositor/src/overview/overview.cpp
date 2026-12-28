@@ -46,6 +46,9 @@ namespace andromeda {
     if (m_edgeTimer != nullptr) {
       wl_event_source_remove(m_edgeTimer);
     }
+    if (m_gridTimer != nullptr) {
+      wl_event_source_remove(m_gridTimer);
+    }
   }
 
   float Overview::desktopChromeAlpha() const {
@@ -130,6 +133,9 @@ namespace andromeda {
       const std::optional<DeckHit> hit = deckHitAt(state, lx, ly);
       return hit.has_value() && hit->workspace == index;
     }
+    if (state.placedStyle == ov::Style::Grid) {
+      return gridDesktopAt(state, lx, ly) == index;
+    }
     if (state.mainBox.has_value() && index == state.mainWorkspace && boxContains(*state.mainBox, lx, ly)) {
       return true;
     }
@@ -153,7 +159,9 @@ namespace andromeda {
       }
       for (const ov::Card& card : placement.cards) {
         if (card.workspace == index && state->placedInput.width > 0) {
-          return std::max(0.01, card.rect.w / state->placedInput.width);
+          const bool enlarged = state->placedStyle == ov::Style::Grid && state->gridTarget == workspace;
+          const ov::Rect rect = enlarged ? ov::gridEnlarged(state->placedInput, card.rect) : card.rect;
+          return std::max(0.01, rect.w / state->placedInput.width);
         }
       }
     }
@@ -283,9 +291,16 @@ namespace andromeda {
     if (card.deckArea.has_value() && card.deckRadius > 0) {
       const wlr_box& area = *card.deckArea;
       roundedBox = card.clip.value_or(roundedBox);
-      const auto cornerAt = [&](int x, int y, int ax, int ay, int own, bool windowCorner) {
-        const bool reaches = std::abs(x - ax) <= 1 && std::abs(y - ay) <= 1;
-        return std::max(windowCorner ? own : 0, reaches ? card.deckRadius : 0);
+      // Content under a title bar is square at the top: the bar has the corners there.
+      const auto cornerAt = [&](int x, int y, int ax, int ay, int own, bool windowCorner, bool underTitle = false) {
+        const int dx = std::abs(x - ax);
+        const int dy = std::abs(y - ay);
+        int needed = dx <= 1 && dy <= 1 ? card.deckRadius : 0;
+        // A Grid tile is small: a window beside its corner, a scaled gap away, must stay inside the curve as well.
+        if (needed == 0 && !underTitle && card.owner->placedStyle == ov::Style::Grid && std::max(dx, dy) < card.deckRadius) {
+          needed = card.deckRadius - std::min(dx, dy);
+        }
+        return std::max(windowCorner ? own : 0, needed);
       };
       const int left = roundedBox.x;
       const int top = roundedBox.y;
@@ -296,8 +311,8 @@ namespace andromeda {
       const bool wholeRight = right >= contentW;
       const bool wholeBottom = bottom >= contentH;
       contentCorners = corner_radii_new(
-          cornerAt(left, top, area.x, area.y, titled ? 0 : surfaceRadius, wholeLeft && wholeTop),
-          cornerAt(right, top, area.x + area.width, area.y, titled ? 0 : surfaceRadius, wholeRight && wholeTop),
+          cornerAt(left, top, area.x, area.y, titled ? 0 : surfaceRadius, wholeLeft && wholeTop, titled),
+          cornerAt(right, top, area.x + area.width, area.y, titled ? 0 : surfaceRadius, wholeRight && wholeTop, titled),
           cornerAt(right, bottom, area.x + area.width, area.y + area.height, surfaceRadius, wholeRight && wholeBottom),
           cornerAt(left, bottom, area.x, area.y + area.height, surfaceRadius, wholeLeft && wholeBottom)
       );
@@ -445,6 +460,11 @@ namespace andromeda {
     wlr_scene_tree* parent = card.view->shadowPooled() ? card.owner->tileShadows : card.tree;
     if (parent == nullptr) {
       return;
+    }
+    // layoutGridOrder keeps the pooled shadows of a raised Grid desktop with it.
+    if (parent != card.tree && card.shadowTree != nullptr && card.owner->gridTree != nullptr
+        && card.shadowTree->node.parent == card.owner->gridTree) {
+      parent = card.owner->gridTree;
     }
     if (card.shadowTree == nullptr) {
       card.shadowTree = wlr_scene_tree_create(parent);
@@ -644,6 +664,10 @@ namespace andromeda {
     };
     const WorkspaceGroup* group = state.output->workspaceGroup();
 
+    const bool grid = style == ov::Style::Grid;
+    if (!grid) {
+      releaseGrid(state);
+    }
     if (style == ov::Style::Deck) {
       const View* target = liveTargetView();
       layoutDeck(state, target, reflowed);
@@ -663,10 +687,14 @@ namespace andromeda {
       const Workspace* workspace = group != nullptr ? group->workspaceAt(card.workspace) : nullptr;
       const ov::Rect placed =
           workspace != nullptr ? toLocal(reflowRect({.owner = workspace}, toLayout(card.rect), reflowed)) : card.rect;
+      const bool appears = grid && workspace != state.entrance;
+      const ov::Rect slot =
+          grid ? ov::lerpRect(placed, ov::gridEnlarged(in, card.rect), gridLift(state, workspace)) : placed;
       // A thumb stays in its slot and grows on the appear scale's spring, as other desktops' windows do, while it fades:
       // riding the zoom made it slide in from the frame.
-      ov::Rect rect = card.kind == ov::CardKind::Thumb ? placed : travelRect(ov::cardDeskRect(in, card, row), placed);
-      if (card.kind == ov::CardKind::Thumb) {
+      ov::Rect rect = card.kind == ov::CardKind::Thumb || appears ? slot
+          : travelRect(grid ? output : ov::cardDeskRect(in, card, row), slot);
+      if (card.kind == ov::CardKind::Thumb || appears) {
         const double grown = (m_appearScale.current() - kAppearScaleIn) / (1.0 - kAppearScaleIn) * reveal;
         const double s = Tokens::motionOverviewPieceScale + (1.0 - Tokens::motionOverviewPieceScale) * grown;
         rect = {rect.x + rect.w * (1.0 - s) / 2, rect.y + rect.h * (1.0 - s) / 2, rect.w * s, rect.h * s};
@@ -682,6 +710,8 @@ namespace andromeda {
           .opacity = workspace != nullptr ? reflowOpacity({.owner = workspace}) : 1.0F,
           .placed = placed,
           .rect = rect,
+          .appears = appears,
+          .radius = grid ? Tokens::radiusR12 * slot.w / std::max(1.0, placed.w) : Tokens::radiusR20,
       };
     }
     state.mainBox.reset();
@@ -700,7 +730,7 @@ namespace andromeda {
     for (size_t index = 0; index < state.workspaceBackgrounds.size(); ++index) {
       const WorkspaceBackground& background = state.workspaceBackgrounds[index];
       const WorkspaceView& view = state.workspaceViews[index];
-      const bool thumb = view.kind == ov::CardKind::Thumb;
+      const bool thumb = view.kind == ov::CardKind::Thumb || view.appears;
       const bool visible = view.shown && (!thumb || thumbAlpha >= kHiddenOpacity);
       wlr_scene_node_set_enabled(&background.tree->node, visible);
       if (!visible) {
@@ -756,13 +786,13 @@ namespace andromeda {
     }
 
     const View* liveTarget = liveTargetView();
-    // A window in a thumb rides it: the thumb's zoom travel and piece scale map the window's settled slot.
+    // A window in a thumb or a Grid desktop rides it: the card's travel and scale map the window's settled slot.
     const auto inThumb = [&](const ov::WindowPlace& place, const ov::Rect& placed) -> std::optional<ov::Rect> {
       if (place.workspace >= state.workspaceViews.size()) {
         return std::nullopt;
       }
       const WorkspaceView& thumb = state.workspaceViews[place.workspace];
-      if (!thumb.shown || thumb.kind != ov::CardKind::Thumb || thumb.placed.w <= 0 || thumb.placed.h <= 0) {
+      if (!thumb.shown || (thumb.kind != ov::CardKind::Thumb && !grid) || thumb.placed.w <= 0 || thumb.placed.h <= 0) {
         return std::nullopt;
       }
       const double sx = thumb.rect.w / thumb.placed.w;
@@ -807,7 +837,15 @@ namespace andromeda {
       const ov::Rect placed = toLocal(reflowRect({.owner = card.view}, toLayout(place->rect), reflowed));
       ov::Rect rect;
       double opacity = 1.0;
-      if (growsFromDesk(state, card)) {
+      card.deckArea.reset();
+      if (grid) {
+        rect = inThumb(*place, placed).value_or(placed);
+        opacity = card.grows ? ov::windowOpacity(*place, card.view->minimized(), p)
+                             : ov::windowOpacity(*place, card.view->minimized(), 1.0) * thumbAlpha;
+        if (card.grows && reduceMotion) {
+          opacity *= std::clamp(std::abs(1.0 - 2.0 * p), 0.0, 1.0);
+        }
+      } else if (growsFromDesk(state, card)) {
         const ov::Rect desk = desktopWindow(card, *place);
         opacity = ov::windowOpacity(*place, card.view->minimized(), p);
         if (reduceMotion) {
@@ -832,11 +870,20 @@ namespace andromeda {
         // The pointer owns a dragged card, its scale and its origin.
         placeDragCard(card);
       }
+      if (grid && &card != dragCard() && place->workspace < state.workspaceViews.size()) {
+        const WorkspaceView& desktop = state.workspaceViews[place->workspace];
+        card.deckArea =
+            wlr_box{desktop.box.x - card.box.x, desktop.box.y - card.box.y, desktop.box.width, desktop.box.height};
+        card.deckRadius = cardRadius(desktop);
+      }
       driveCardFilter(card);
       card.opacity = static_cast<float>(opacity * card.filter.current())
           * (&card != dragCard() ? reflowOpacity({.owner = card.view}) : 1.0F);
       card.cut = place->clip;
       layoutCard(card, liveTarget);
+    }
+    if (grid) {
+      layoutGridOrder(state);
     }
     layoutChrome(state, liveTarget);
   }
@@ -898,9 +945,9 @@ namespace andromeda {
   }
 
   int Overview::cardRadius(const WorkspaceView& view) const {
-    // A thumb keeps the desktop's corners scaled; a frame rounds from square to r20 as the desktop zooms out.
+    // A thumb keeps the desktop's corners scaled; a frame rounds from square to its corner as the desktop zooms out.
     return view.kind == ov::CardKind::Thumb ? windowCornerRadius(view.fit.s)
-                                            : scaledRadius(Tokens::radiusR20, std::clamp(m_progress, 0.0, 1.0));
+                                            : scaledRadius(static_cast<float>(view.radius), std::clamp(m_progress, 0.0, 1.0));
   }
 
   void Overview::layoutChrome(OutputState& state, const View* liveTarget) {
@@ -936,13 +983,18 @@ namespace andromeda {
           .radius = cardRadius(view),
           .kind = view.kind,
           .shown = view.shown && workspace != nullptr,
-          .empty = !holdsWindows[index],
-          .opacity = state.placedStyle == ov::Style::Deck ? view.opacity : 1.0F,
+          .empty = !holdsWindows[index] && state.placedStyle != ov::Style::Grid,
+          .opacity = state.placedStyle == ov::Style::Deck ? view.opacity
+              : state.placedStyle == ov::Style::Grid      ? gridRecede(state, workspace)
+                                                          : 1.0F,
+          .ring = state.placedStyle == ov::Style::Grid ? gridUncovered(state, view.placed, workspace) : 1.0F,
+          .lift = static_cast<float>(std::min(gridLift(state, workspace), 1.0)),
       });
     }
     m_chromeWindows.clear();
     const auto addWindow = [&](const Card& card) {
-      if (card.opacity <= 0.0F || card.view == nullptr || card.inDeck) {
+      // A Grid desktop is a glance, as a thumb is: its windows carry no titles.
+      if (card.opacity <= 0.0F || card.view == nullptr || card.inDeck || state.placedStyle == ov::Style::Grid) {
         return;
       }
       const char* title = card.view->title();
@@ -1019,6 +1071,9 @@ namespace andromeda {
         .style = state.placedStyle,
         .progress = m_progress,
         .thumbAlpha = state.thumbAlpha,
+        .plusAlpha = state.placedStyle == ov::Style::Grid && state.placement.plus.has_value()
+            ? gridUncovered(state, *state.placement.plus, nullptr)
+            : 1.0F,
         .appearAlpha = static_cast<float>(std::clamp(m_appearOpacity.current(), 0.0, 1.0)),
         .filterAlpha = static_cast<float>(std::clamp(m_filterOpacity.current(), 0.0, 1.0)),
         .output = state.outputBox,
@@ -1048,10 +1103,19 @@ namespace andromeda {
     }
     // Cards rebuilt after the chrome was made land above it.
     state.chrome->raise();
+    if (state.gridTree != nullptr) {
+      wlr_scene_node_place_below(&state.gridTree->node, &state.chrome->tree()->node);
+    }
     // Windows travelling to or from the desktop, or into the desktop being switched to, pass in front of the strip,
     // its thumbs and labels, and the windows leaving.
     const bool opening = !openSettled();
     const bool switching = !opening && state.rowScroll.animating();
+    if (state.placedStyle == ov::Style::Grid) {
+      if (opening && state.gridTree != nullptr) {
+        wlr_scene_node_raise_to_top(&state.gridTree->node);
+      }
+      return;
+    }
     if ((opening || switching) && state.placedStyle != ov::Style::Deck) {
       const auto travels = [&](const Card& card) {
         return opening ? growsFromDesk(state, card)
@@ -1516,6 +1580,7 @@ namespace andromeda {
     }
     endThumbDrag(false, 0, 0);
     hideDropHint();
+    endGridLift(Tokens::springClose);
     m_pointer.release();
     m_pressWorkspace = nullptr;
     m_hoverView = nullptr;
@@ -1537,7 +1602,8 @@ namespace andromeda {
     }
     // Close mirrors the open: what the desktop will show returns to its rect, the rest fades in place. A close before
     // the open settled keeps the open's classes, which the cards are still drawn by.
-    if (openSettled()) {
+    // The Grid always returns the desktop that was picked: its others only fade in their slots.
+    if (openSettled() || configuredStyle() == ov::Style::Grid) {
       classifyEntrance();
     }
     startAnimation(0.0, true, release);
@@ -1651,6 +1717,10 @@ namespace andromeda {
   void Overview::classifyEntrance() {
     for (const auto& state : m_outputs) {
       const long row = std::lround(state->rowScroll.target());
+      const WorkspaceGroup* group = state->output->workspaceGroup();
+      state->entrance = group != nullptr && row >= 0 && static_cast<size_t>(row) < group->workspaceCount()
+          ? group->workspaceAt(static_cast<size_t>(row))
+          : nullptr;
       for (const auto& card : state->cards) {
         card->grows = !card->view->minimized() && static_cast<long>(card->workspaceIndex) == row;
       }
@@ -1806,6 +1876,11 @@ namespace andromeda {
         active = active || card->filter.animating();
       }
     }
+    bool gridTicked = false;
+    for (const auto& state : m_outputs) {
+      gridTicked = tickGrid(*state, nowMsec) || gridTicked;
+      active = active || gridAnimating(*state);
+    }
     active = active || m_appearOpacity.animating() || m_filterOpacity.animating() || m_appearScale.animating();
     for (const auto& state : m_outputs) {
       const bool ticked = state->rowScroll.tick(nowMsec);
@@ -1815,11 +1890,11 @@ namespace andromeda {
       rowTicked = ticked || rowTicked;
       active = active || state->rowScroll.animating();
     }
-    if (zoomTicked || rowTicked || appearTicked || m_cardPresentationDirty) {
+    if (zoomTicked || rowTicked || appearTicked || gridTicked || m_cardPresentationDirty) {
       applyProgress();
     }
-    if ((rowTicked || m_cardPresentationDirty) && dragCard() != nullptr) {
-      // Rows slide under a held card while the edge steps them, and the other cards close up behind a lifted one; the
+    if ((rowTicked || gridTicked || m_cardPresentationDirty) && dragCard() != nullptr) {
+      // An enlarged Grid desktop shrinks away from under the card. Rows slide under a held card while the edge steps them, and the other cards close up behind a lifted one; the
       // target follows what is under it.
       retargetDrop(m_dragX, m_dragY);
     }
@@ -1887,7 +1962,9 @@ namespace andromeda {
                  return std::ranges::any_of(state->cards, [](const auto& card) { return card->filter.animating(); });
                }
         )
-        || std::ranges::any_of(m_outputs, [](const auto& state) { return state->rowScroll.animating(); });
+        || std::ranges::any_of(m_outputs, [](const auto& state) {
+             return state->rowScroll.animating() || gridAnimating(*state);
+           });
   }
 
   void Overview::finishAnimation() {
@@ -1945,6 +2022,7 @@ namespace andromeda {
     // Before the closed event: a stale gesture_progress would leave shell chrome following no fingers.
     m_fingerProgress.reset();
     m_server->cursor()->resetWheelAccumulation();
+    cancelGridDwell();
     m_return.reset();
     m_shownRects.clear();
     m_reflows.clear();
@@ -1957,6 +2035,7 @@ namespace andromeda {
       }
     }
     for (const auto& state : m_outputs) {
+      releaseGrid(*state);
       releaseDeck(*state);
       clearDesktop(*state);
       for (const auto& card : state->cards) {
@@ -2034,6 +2113,7 @@ namespace andromeda {
     if (!m_active) {
       return 0.0;
     }
+    endGridLift(Tokens::springClose);
     // A swipe from the settled overview may close it: classify for the row it shows.
     if (openSettled()) {
       classifyEntrance();
@@ -2317,6 +2397,11 @@ namespace andromeda {
     }
     const auto row = static_cast<double>(group->active()->index());
     target->activeWorkspaceIndex = group->active()->index();
+    if (target->gridTarget != nullptr && !m_closing) {
+      // The enlarged desktop is the one Enter opens.
+      cancelGridDwell();
+      setGridTarget(*target, group->active());
+    }
     if (m_navigationReleasing
         || (std::abs(target->rowScroll.target() - row) < 0.001 && target->rowScroll.animating())) {
       return;
@@ -2359,6 +2444,7 @@ namespace andromeda {
       state->rowJump.to += delta;
     }
     syncWorkspaceRows(*state, *group);
+    pruneGrid(*state);
     layoutOutput(*state);
     state->output->requestFrame();
     applyProgress();
@@ -2424,6 +2510,7 @@ namespace andromeda {
     if (m_middleOutput == output) {
       clearMiddlePress();
     }
+    releaseGrid(**it);
     releaseDeck(**it);
     clearDesktop(**it);
     for (const auto& card : (*it)->cards) {
