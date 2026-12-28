@@ -38,6 +38,8 @@ jobs:
           echo "CCACHE_DIR=$PWD/.ccache" >> "$GITHUB_ENV"
           echo "CCACHE_BASEDIR=$PWD" >> "$GITHUB_ENV"
           echo "CCACHE_NOHASHDIR=1" >> "$GITHUB_ENV"
+          # No debug info, as in the Ubuntu checks: same code and checks, and the cache below holds every object.
+          printf '%s\n' CFLAGS=-g0 CXXFLAGS=-g0 CARGO_PROFILE_DEV_DEBUG=0 >> "$GITHUB_ENV"
           # No limit while building: a trim mid-build would drop entries this build has not reached yet.
           mkdir -p .ccache && echo 'max_size = 0' > .ccache/ccache.conf
           # The container runs as root on a checkout the runner user owns; git refuses it without this.
