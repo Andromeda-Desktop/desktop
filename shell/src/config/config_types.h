@@ -28,17 +28,6 @@
 
 struct WaylandOutput;
 
-struct ShellGreeterSyncConfig {
-  // Optional shell prefix before the apply helper and staging directory. Legacy
-  // sync accepts the configured escalator directly. Secure sync also appends
-  // --sync, so that prefix must ultimately invoke pkexec to provide PKEXEC_UID.
-  // Empty selects the protocol's default escalator.
-  std::string privilegeCommand;
-  bool autoSync = true;
-
-  bool operator==(const ShellGreeterSyncConfig&) const = default;
-};
-
 [[nodiscard]] std::vector<KeyChord> defaultKeybindSet(KeybindAction action);
 
 // Keeps the user's own override values at `paths` and outside values at `outside` across grouped commits (a Desktop
@@ -192,29 +181,6 @@ constexpr EnumOption<WallpaperTransition> kWallpaperTransitions[] = {
 struct ShellConfig {
   using ShadowConfig = ShadowStyle;
 
-  struct PanelConfig {
-    PanelPlacement controlCenterPlacement = PanelPlacement::Floating;
-    std::string launcherPosition = "center";
-    std::int32_t floatingOffset = 8; // logical px gap between a floating/detached panel and the bar edge
-    bool openNearClickControlCenter = true;
-
-    bool operator==(const PanelConfig&) const = default;
-  };
-
-  struct MprisConfig {
-    std::vector<std::string> blacklist;
-
-    bool operator==(const MprisConfig&) const = default;
-  };
-
-  // Text copied from pictures (docs/copy-text.md); the apps read both through the Settings portal.
-  struct PictureTextConfig {
-    bool keepLineBreaks = true;
-    bool selectInViewer = true;
-
-    bool operator==(const PictureTextConfig&) const = default;
-  };
-
   float cornerRadiusScale = 1.0F;
   bool borders = true;
   std::string lang; // empty = auto-detect from $LC_ALL/$LC_MESSAGES/$LANG
@@ -246,12 +212,8 @@ struct ShellConfig {
   ClipboardAutoPasteMode clipboardAutoPaste = ClipboardAutoPasteMode::Auto;
   std::string clipboardImageActionCommand;
   ShadowConfig shadow;
-  PanelConfig panel;
   // The [shell.<name>] tables whose types belong to a feature.
   andromeda::config::FeatureValues features{"shell"};
-  MprisConfig mpris;
-  PictureTextConfig pictureText;
-  ShellGreeterSyncConfig greeterSync;
 
   bool operator==(const ShellConfig&) const = default;
 };

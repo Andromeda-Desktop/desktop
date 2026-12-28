@@ -8,7 +8,6 @@
 // emission order.
 namespace andromeda::config::schema {
 
-  const Schema<ShellConfig::PanelConfig>& panelSchema();           // [shell.panel]
   const Schema<WallpaperAutomationConfig>& wallpaperAutomationRowsSchema(); // [wallpaper.automation]
   const Schema<ShellConfig::ShadowConfig>& shellShadowRowsSchema();         // [shell.shadow]
   const Schema<WallpaperConfig>& wallpaperSchema();

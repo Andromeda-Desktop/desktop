@@ -16,6 +16,7 @@
 #include "shell/panel/panel_button_style.h"
 #include "render/animation/motion_service.h"
 #include "shell/panel/panel_manager.h"
+#include "shell/panel/panel_settings.h"
 #include "system/dependency_service.h"
 #include "system/easyeffects_service.h"
 #include "system/screen_time_service.h"
@@ -204,7 +205,7 @@ float ControlCenterPanel::measureContentHeight(Renderer& renderer, float content
 }
 
 PanelPlacement ControlCenterPanel::panelPlacement() const noexcept {
-  return m_config != nullptr ? m_config->config().shell.panel.controlCenterPlacement : PanelPlacement::Floating;
+  return m_config != nullptr ? panelSettings(m_config->config()).controlCenterPlacement : PanelPlacement::Floating;
 }
 
 bool ControlCenterPanel::dismissTransientUi() {

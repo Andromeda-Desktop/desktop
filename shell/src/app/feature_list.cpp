@@ -1,7 +1,11 @@
 #include "alerts/battery_settings_schema.h"
 #include "bar/bar_settings_schema.h"
 #include "calendar/calendar_settings_schema.h"
+#include "capture/picture_text_settings_schema.h"
 #include "capture/screenshot_settings_schema.h"
+#include "dbus/mpris/mpris_settings_schema.h"
+#include "shell/greeter/greeter_sync_settings_schema.h"
+#include "shell/panel/panel_settings_schema.h"
 #include "config/accessibility_settings_schema.h"
 #include "config/feature_settings.h"
 #include "config/theme_settings_schema.h"
@@ -39,10 +43,14 @@ namespace andromeda::config {
   std::span<const FeatureSettings* const> featureSettings() {
     static const std::array features{
         &barFeatureSettings(),
+        &panelFeatureSettings(),
         &launcherFeatureSettings(),
         &windowSwitcherFeatureSettings(),
+        &mprisFeatureSettings(),
         &screenshotFeatureSettings(),
+        &pictureTextFeatureSettings(),
         &sessionFeatureSettings(),
+        &greeterSyncFeatureSettings(),
         &idleFeatureSettings(),
         &lockscreenFeatureSettings(),
         &notificationFeatureSettings(),

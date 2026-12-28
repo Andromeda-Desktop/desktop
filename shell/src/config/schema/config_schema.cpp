@@ -164,60 +164,9 @@ namespace andromeda::config::schema {
       return s;
     }
 
-    const Schema<ShellConfig::PanelConfig>& shellPanelSchema() {
-      static const Schema<ShellConfig::PanelConfig> s = {
-          retiredField<ShellConfig::PanelConfig>("session_placement"),
-          retiredField<ShellConfig::PanelConfig>("session_position"),
-          retiredField<ShellConfig::PanelConfig>("transparency_mode"),
-          enumField(&ShellConfig::PanelConfig::controlCenterPlacement, "control_center_placement", kPanelPlacements),
-          field(&ShellConfig::PanelConfig::launcherPosition, "launcher_position"),
-          field(&ShellConfig::PanelConfig::floatingOffset, "floating_offset", Range<std::int64_t>{0, 100}),
-          field(&ShellConfig::PanelConfig::openNearClickControlCenter, "open_near_click_control_center"),
-      };
-      return s;
-    }
-
-    const Schema<ShellConfig::MprisConfig>& shellMprisSchema() {
-      static const Schema<ShellConfig::MprisConfig> s = {
-          field(&ShellConfig::MprisConfig::blacklist, "blacklist"),
-      };
-      return s;
-    }
-
-    const Schema<ShellConfig::PictureTextConfig>& shellPictureTextSchema() {
-      static const Schema<ShellConfig::PictureTextConfig> s = {
-          field(&ShellConfig::PictureTextConfig::keepLineBreaks, "keep_line_breaks"),
-          field(&ShellConfig::PictureTextConfig::selectInViewer, "select_in_viewer"),
-      };
-      return s;
-    }
-
-    const Schema<ShellGreeterSyncConfig>& shellGreeterSyncSchema() {
-      static const Schema<ShellGreeterSyncConfig> s = {
-          field(&ShellGreeterSyncConfig::autoSync, "auto_sync"),
-          custom<ShellGreeterSyncConfig>(
-              "privilege_command",
-              [](const toml::table& tbl, ShellGreeterSyncConfig& out, std::string_view parentPath, Diagnostics& diag) {
-                if (auto v = tbl["privilege_command"].value<std::string>()) {
-                  out.privilegeCommand = StringUtils::trim(*v);
-                } else {
-                  warnWrongType(tbl, "privilege_command", parentPath, diag, "a string");
-                }
-              },
-              [](toml::table& tbl, const ShellGreeterSyncConfig& in) {
-                if (!in.privilegeCommand.empty()) {
-                  tbl.insert_or_assign("privilege_command", in.privilegeCommand);
-                }
-              }
-          ),
-      };
-      return s;
-    }
   } // namespace
 
   const Schema<ShellConfig::ShadowConfig>& shellShadowRowsSchema() { return shellShadowSchema(); }
-
-  const Schema<ShellConfig::PanelConfig>& panelSchema() { return shellPanelSchema(); }
 
   const Schema<ShellConfig>& shellSchema() {
     static const Schema<ShellConfig> own = {
@@ -387,10 +336,6 @@ namespace andromeda::config::schema {
         ),
         pathStringField(&ShellConfig::avatarPath, "avatar_path"),
         subTable(&ShellConfig::shadow, "shadow", shellShadowSchema()),
-        subTable(&ShellConfig::panel, "panel", shellPanelSchema()),
-        subTable(&ShellConfig::mpris, "mpris", shellMprisSchema()),
-        subTable(&ShellConfig::pictureText, "picture_text", shellPictureTextSchema()),
-        subTable(&ShellConfig::greeterSync, "greeter_sync", shellGreeterSyncSchema()),
     };
     // Warnings come in the order of the fields.
     static const Schema<ShellConfig> s = withFeatureTables(own, &ShellConfig::features, "shell");

@@ -14,6 +14,7 @@
 #include "notification/notification_settings_schema.h"
 #include "pipewire/audio_settings_schema.h"
 #include "shell/osd/osd_settings_schema.h"
+#include "shell/panel/panel_settings_schema.h"
 #include "system/brightness_settings_schema.h"
 #include "system/location_settings_schema.h"
 #include "system/night_light_settings_schema.h"
@@ -28,6 +29,7 @@ namespace andromeda::config {
     // A table follows another one in the root table, so the list holds each chain back to a table of the store.
     static const std::array features{
         &barFeatureSettings(),
+        &panelFeatureSettings(),
         &launcherFeatureSettings(),
         &idleFeatureSettings(),
         &dockFeatureSettings(),

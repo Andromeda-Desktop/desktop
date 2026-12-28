@@ -8,6 +8,7 @@
 #include "lockscreen/lockscreen_settings.h"
 #include "notification/notifications.h"
 #include "shell/greeter/greeter_appearance_sync.h"
+#include "shell/greeter/greeter_sync_settings.h"
 #include "shell/osk/osk_settings.h"
 #include "theme/theme_service.h"
 #include "time/time_format.h"
@@ -67,7 +68,7 @@ void GreeterSync::reportFailure(bool quiet) {
 }
 
 void GreeterSync::sync(bool quiet) {
-  if (!greeter::appearanceSyncAvailable(m_config.config().shell.greeterSync)) {
+  if (!greeter::appearanceSyncAvailable(greeterSyncSettings(m_config.config()))) {
     return;
   }
   if (!greeter::sessionOwnsDisplays(&m_platform)) {
@@ -143,7 +144,7 @@ void GreeterSync::onLaunched(std::uint64_t generation, bool quiet, greeter::Gree
     return;
   }
   const bool legacySync = launch == greeter::GreeterSyncLaunch::LaunchedLegacy;
-  const bool customPrivilege = !StringUtils::trim(m_config.config().shell.greeterSync.privilegeCommand).empty();
+  const bool customPrivilege = !StringUtils::trim(greeterSyncSettings(m_config.config()).privilegeCommand).empty();
   const bool polkitAgentActive = m_hooks.polkitAgentActive();
   const bool inSessionPolkit = m_hooks.inSessionPolkit();
   const char* pendingBodyKey =
@@ -187,8 +188,8 @@ void GreeterSync::onLaunched(std::uint64_t generation, bool quiet, greeter::Gree
 }
 
 void GreeterSync::scheduleAuto() {
-  if (!m_config.config().shell.greeterSync.autoSync
-      || !greeter::appearanceSyncAvailable(m_config.config().shell.greeterSync)) {
+  if (!greeterSyncSettings(m_config.config()).autoSync
+      || !greeter::appearanceSyncAvailable(greeterSyncSettings(m_config.config()))) {
     return;
   }
   if (!greeter::sessionOwnsDisplays(&m_platform)) {

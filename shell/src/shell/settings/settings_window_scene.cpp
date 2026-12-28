@@ -51,6 +51,7 @@
 #include "scripting/plugins_config.h"
 #include "session/session_settings.h"
 #include "shell/desktop_layout/desktop_layout.h"
+#include "shell/greeter/greeter_sync_settings.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/lockscreen/lock_thumbnail.h"
 #include "shell/hot_corners/hot_corners_settings_schema.h"
@@ -2532,7 +2533,7 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
         .title = i18n::tr("settings.schema.shell.greeter-sync-auto.label"),
         .subtitle = i18n::tr("settings.schema.shell.greeter-sync-auto.description"),
         .path = {"shell", "greeter_sync", "auto_sync"},
-        .control = settings::ToggleSetting{cfg.shell.greeterSync.autoSync},
+        .control = settings::ToggleSetting{greeterSyncSettings(cfg).autoSync},
         .searchText = "greeter sync auto automatic",
     });
   }

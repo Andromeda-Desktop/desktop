@@ -20,6 +20,7 @@
 #include "app/store_install_face.h"
 #include "application.h"
 #include "application_internal.h"
+#include "capture/picture_text_settings.h"
 #include "capture/screen_recorder.h"
 #include "compositors/andromeda/andromeda_audio_provider.h"
 #include "compositors/compositor_detect.h"
@@ -1143,7 +1144,8 @@ void Application::initStyleThemeAndWayland() {
       m_settingsPortal->setLanguage(config.shell.lang);
       m_settingsPortal->setClock(formatIs24Hour(config.shell.timeFormat));
       m_settingsPortal->setNoteReminders(notesSettings(config).reminders);
-      m_settingsPortal->setPictureText(config.shell.pictureText.keepLineBreaks, config.shell.pictureText.selectInViewer);
+      const PictureTextConfig& pictureText = pictureTextSettings(config);
+      m_settingsPortal->setPictureText(pictureText.keepLineBreaks, pictureText.selectInViewer);
       m_settingsPortal->publish();
     };
     publishAppSettings();
@@ -1153,8 +1155,8 @@ void Application::initStyleThemeAndWayland() {
             return std::tie(
                 accessibilitySettings(config).uiScale, accessibilitySettings(config).textScale,
                 config.shell.cornerRadiusScale, config.shell.lang, config.shell.timeFormat,
-                notesSettings(config).reminders, config.shell.pictureText.keepLineBreaks,
-                config.shell.pictureText.selectInViewer
+                notesSettings(config).reminders, pictureTextSettings(config).keepLineBreaks,
+                pictureTextSettings(config).selectInViewer
             );
           });
         },

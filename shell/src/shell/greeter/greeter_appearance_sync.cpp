@@ -9,6 +9,7 @@
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "config/theme_settings.h"
+#include "shell/greeter/greeter_sync_settings.h"
 #include "core/log.h"
 #include "core/process/process.h"
 #include "core/shared_worker.h"
@@ -295,6 +296,7 @@ namespace {
     WallpaperConfig wallpaper;
     LockscreenConfig lockscreen;
     OnScreenKeyboardConfig onScreenKeyboard;
+    ShellGreeterSyncConfig greeterSync;
     Palette palette;
     bool pureBlack = false;
     float uiScale = Tokens::interfaceDefaultScale;
@@ -1249,6 +1251,7 @@ namespace {
         .wallpaper = c.wallpaper,
         .lockscreen = lockscreenSettings(c),
         .onScreenKeyboard = onScreenKeyboardSettings(c),
+        .greeterSync = greeterSyncSettings(c),
         .palette = ::palette,
         .pureBlack = themeSettings(c).pureBlackDark,
         .uiScale = accessibilitySettings(c).uiScale,
@@ -1318,7 +1321,7 @@ namespace {
       kLog.info("custom greeter state directory requires administrator-authenticated legacy sync");
     }
 
-    const ShellGreeterSyncConfig& greeterSync = config.shell.greeterSync;
+    const ShellGreeterSyncConfig& greeterSync = config.greeterSync;
     if (!hasPrivilegeCommandOverride(greeterSync)) {
       if (mode == GreeterSyncMode::Constrained && !process::commandExists(kPkexecName.data())) {
         kLog.warn("secure greeter sync requires pkexec");
@@ -1520,7 +1523,7 @@ namespace greeter {
               }
             };
             if (!launchPrivilegedApplyHelper(
-                    snapshot->shell.greeterSync, staged.helper, staged.staging, staged.stateDirectory, staged.mode,
+                    snapshot->greeterSync,staged.helper, staged.staging, staged.stateDirectory, staged.mode,
                     std::move(callbacks)
                 )) {
               kLog.warn("failed to launch the greeter sync helper");
@@ -1548,7 +1551,7 @@ namespace greeter {
       IpcService& ipc, const ConfigService& config, std::function<std::string_view()> resolvedThemeMode,
       const CompositorPlatform* platform, std::function<bool()> logindOnSystemBus
   ) {
-    if (!appearanceSyncAvailable(config.config().shell.greeterSync)) {
+    if (!appearanceSyncAvailable(greeterSyncSettings(config.config()))) {
       return;
     }
     ipc.bind(
@@ -1558,7 +1561,7 @@ namespace greeter {
           if (!StringUtils::trim(args).empty()) {
             return "error: usage: greeter-sync\n";
           }
-          if (!appearanceSyncAvailable(config.config().shell.greeterSync)) {
+          if (!appearanceSyncAvailable(greeterSyncSettings(config.config()))) {
             return "error: andromeda greeter is not installed\n";
           }
           if (!sessionOwnsDisplays(platform)) {

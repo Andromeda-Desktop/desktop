@@ -50,6 +50,10 @@
 #include "shell/osk/osk_settings.h"
 #include "shell/switcher/window_switcher_settings.h"
 #include "util/plugin_id.h"
+#include "capture/picture_text_settings.h"
+#include "dbus/mpris/mpris_settings.h"
+#include "shell/greeter/greeter_sync_settings.h"
+#include "shell/panel/panel_settings.h"
 #include "widgets/placed_widgets.h"
 #include "widgets/plugin_setting_specs.h"
 
@@ -474,7 +478,7 @@ not_a_setting = true
     c.features.get<StorageConfig>().keyFile = "/run/agenix/noctalia-storage-key";
     c.shell.avatarPath = "/home/u/face.png";
     c.shell.settingsWindowTranslucent = true;
-    c.shell.panel.controlCenterPlacement = PanelPlacement::Attached; // Keep an explicit join across a round trip.
+    c.shell.features.get<ShellPanelConfig>().controlCenterPlacement = PanelPlacement::Attached; // Keep an explicit join across a round trip.
     auto& launcher = c.shell.features.get<LauncherSettings>();
     launcher.layout = LauncherLayout::Simple;
     launcher.width = 680;
@@ -497,14 +501,14 @@ not_a_setting = true
     auto& windowSwitcher = c.shell.features.get<WindowSwitcherSettings>();
     windowSwitcher.style = WindowSwitcherStyle::Compact;
     windowSwitcher.mru = true;
-    c.shell.mpris.blacklist = {"firefox"};
+    c.shell.features.get<MprisConfig>().blacklist = {"firefox"};
     auto& screenshot = c.shell.features.get<ScreenshotSettings>();
     screenshot.directory = "/shots";
     screenshot.pipeToCommand = true;
     screenshot.appendModeSuffix = false;
     screenshot.format = ScreenshotFormat::Webp;
-    c.shell.pictureText.keepLineBreaks = false;
-    c.shell.pictureText.selectInViewer = false;
+    c.shell.features.get<PictureTextConfig>().keepLineBreaks = false;
+    c.shell.features.get<PictureTextConfig>().selectInViewer = false;
     auto& session = c.shell.features.get<SessionSettings>();
     session.actions = {
         SessionAction{
