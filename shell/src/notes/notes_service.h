@@ -7,10 +7,12 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <deque>
 #include <expected>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -31,7 +33,9 @@ public:
   NotesService(const NotesService&) = delete;
   NotesService& operator=(const NotesService&) = delete;
 
-  void addChangeCallback(Changed callback);
+  // Returns what removeChangeCallback takes.
+  std::uint64_t addChangeCallback(Changed callback);
+  void removeChangeCallback(std::uint64_t id);
   // Reading starts with the first start(), nothing before it, and ends with the stop() of the last user.
   void start();
   void stop();
@@ -68,7 +72,9 @@ private:
 
   std::filesystem::path m_folder;
   int m_users = 0;
-  std::vector<Changed> m_callbacks;
+  // By the order they came; one may go while they are called.
+  std::map<std::uint64_t, Changed> m_callbacks;
+  std::uint64_t m_nextCallback = 0;
   std::thread m_thread;
   std::atomic<bool> m_stop{false};
   sys::WakeFd m_wake;
