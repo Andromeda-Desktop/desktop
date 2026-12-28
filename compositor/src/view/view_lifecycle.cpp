@@ -995,13 +995,8 @@ namespace andromeda {
     m_aloneOpeningSeed = AloneSeed::None;
     m_maximizeRestore.reset();
     clearFloatingSizeRequest();
-    m_pendingFloatingWidthPx.reset();
-    m_pendingFloatingHeightPx.reset();
-    m_pendingFloatingWidth.reset();
-    m_pendingFloatingHeight.reset();
-    m_pendingFloatingPosition.reset();
-    m_savedScrollingExtentPx.reset();
-    m_savedScrollingExtent.reset();
+    m_floatDefaults.clear();
+    m_savedExtent.clear();
     if (m_displacedHome) {
       m_model.displaced.scheduleRestore();
     }
@@ -1321,11 +1316,9 @@ namespace andromeda {
         }
 
         // Keep floating defaults symbolic until the first float transition, when the target usable area is known.
-        m_pendingFloatingWidthPx = rule.defaultFloatingWidthPx;
-        m_pendingFloatingHeightPx = rule.defaultFloatingHeightPx;
-        m_pendingFloatingWidth = rule.defaultFloatingWidth;
-        m_pendingFloatingHeight = rule.defaultFloatingHeight;
-        m_pendingFloatingPosition = rule.defaultPosition;
+        m_floatDefaults.setWidth(rule);
+        m_floatDefaults.setHeight(rule);
+        m_floatDefaults.setPosition(rule);
       } else {
         if (wantMaximized) {
           // The maximized box, as placeFloatingMaximized sizes it after map: not a floating size the client may adopt.
@@ -1342,8 +1335,7 @@ namespace andromeda {
         }
 
         // Keep the configured unit until the window first enters the scrolling layout.
-        m_savedScrollingExtentPx = rule.defaultScrollingExtentPx;
-        m_savedScrollingExtent = rule.defaultScrollingExtent;
+        m_savedExtent.setFromRule(rule);
       }
     }
     // Asked before the requests below settle: the commit that answers one has a frame to update.

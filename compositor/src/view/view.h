@@ -13,15 +13,16 @@
 #include "view/chrome_attachment.h"
 #include "view/commit_look.h"
 #include "view/configure_state.h"
-#include "view/first_map_launch_receipt.h"
-#include "view/placement_state.h"
 #include "view/decoration.h"
 #include "view/deferred_activation.h"
 #include "view/deferred_unfullscreen.h"
 #include "view/drag_physics.h"
 #include "view/effects.h"
+#include "view/first_map_launch_receipt.h"
+#include "view/float_defaults.h"
 #include "view/floating.h"
 #include "view/frame_limit.h"
+#include "view/placement_state.h"
 #include "view/presence.h"
 #include "view/presentation.h"
 #include "view/snap.h"
@@ -31,8 +32,8 @@
 #include <algorithm>
 #include <array>
 #include <climits>
-#include <cstdint>
 #include <cmath>
+#include <cstdint>
 #include <expected>
 #include <memory>
 #include <optional>
@@ -1490,15 +1491,8 @@ namespace andromeda {
     // The box a maximized float was last placed in, so a refit acts only when its settings moved it.
     wlr_box m_floatingMaximizedBox{};
     FloatingGeometry m_floating;
-    // Unapplied floating defaults stay in their configured units until the first float transition.
-    std::optional<int> m_pendingFloatingWidthPx;
-    std::optional<int> m_pendingFloatingHeightPx;
-    std::optional<double> m_pendingFloatingWidth;
-    std::optional<double> m_pendingFloatingHeight;
-    std::optional<WindowPosition> m_pendingFloatingPosition;
-    // The scrolling extent to restore when returned to tiled. A pixel rule stays pixel-based until first use.
-    std::optional<int> m_savedScrollingExtentPx;
-    std::optional<double> m_savedScrollingExtent;
+    FloatDefaults m_floatDefaults;
+    SavedExtent m_savedExtent;
 
     wl_listener m_map{};
     wl_listener m_unmap{};

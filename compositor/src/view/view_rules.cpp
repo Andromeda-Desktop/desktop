@@ -461,15 +461,13 @@ namespace andromeda {
       if (wantFloat != !tiled()) {
         if (wantFloat) {
           if (floatingWidthChanged) {
-            m_pendingFloatingWidthPx = rule.defaultFloatingWidthPx;
-            m_pendingFloatingWidth = rule.defaultFloatingWidth;
+            m_floatDefaults.setWidth(rule);
           }
           if (floatingHeightChanged) {
-            m_pendingFloatingHeightPx = rule.defaultFloatingHeightPx;
-            m_pendingFloatingHeight = rule.defaultFloatingHeight;
+            m_floatDefaults.setHeight(rule);
           }
           if (floatingPositionChanged) {
-            m_pendingFloatingPosition = rule.defaultPosition;
+            m_floatDefaults.setPosition(rule);
           }
         }
         setFloating(wantFloat);
@@ -577,8 +575,7 @@ namespace andromeda {
       }
     }
     if (defaultExtentChanged && !tiled()) {
-      m_savedScrollingExtentPx = rule.defaultScrollingExtentPx;
-      m_savedScrollingExtent = rule.defaultScrollingExtent;
+      m_savedExtent.setFromRule(rule);
     }
 
     if (!inScratchpad && !floatingGeometryAppliedOnTransition && (floatingWidthChanged || floatingHeightChanged)) {
@@ -606,12 +603,10 @@ namespace andromeda {
         }
       } else {
         if (floatingWidthChanged) {
-          m_pendingFloatingWidthPx = rule.defaultFloatingWidthPx;
-          m_pendingFloatingWidth = rule.defaultFloatingWidth;
+          m_floatDefaults.setWidth(rule);
         }
         if (floatingHeightChanged) {
-          m_pendingFloatingHeightPx = rule.defaultFloatingHeightPx;
-          m_pendingFloatingHeight = rule.defaultFloatingHeight;
+          m_floatDefaults.setHeight(rule);
         }
       }
     }
@@ -620,7 +615,7 @@ namespace andromeda {
       if (!tiled()) {
         placeInUsableArea(rule.defaultPosition);
       } else {
-        m_pendingFloatingPosition = rule.defaultPosition;
+        m_floatDefaults.setPosition(rule);
       }
     }
 

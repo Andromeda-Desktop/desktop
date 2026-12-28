@@ -725,8 +725,7 @@ namespace andromeda {
         keepMaximized && !wasTiled && m_maximizeRestore ? std::get_if<wlr_box>(&*m_maximizeRestore) : nullptr;
     const std::optional<wlr_box> floatingRestore = restoreBox != nullptr ? std::optional{*restoreBox} : std::nullopt;
     if (floatingRestore
-        && !m_savedScrollingExtent
-        && !m_savedScrollingExtentPx
+        && m_savedExtent.empty()
         && m_workspace != nullptr
         && m_workspace->scrollingLayout() != nullptr
         && !m_workspace->layoutConfig().scrolling.defaultExtentFraction) {
@@ -734,7 +733,7 @@ namespace andromeda {
       // size rather than the maximized client buffer; explicit layout defaults still choose their own extent. A
       // client-chosen width is one tile (same boundary as Workspace::layoutAttach) and never creates a wide column.
       const int primary = m_workspace->scrollingVertical() ? floatingRestore->height : floatingRestore->width;
-      m_savedScrollingExtentPx = std::min(primary, m_workspace->scrollViewportExtent());
+      m_savedExtent.setPixels(std::min(primary, m_workspace->scrollViewportExtent()));
     }
     if (keepMaximized && wasTiled) {
       // Recover the ordinary column geometry before detaching. A first-time float restores that size; a window
@@ -966,8 +965,7 @@ namespace andromeda {
         if (m_workspace->scrollingLayout() != nullptr && column >= 0) {
           // A full-width column keeps its normal width in savedWidthFrac; re-tiling restores that width.
           const Column& tile = m_workspace->scrollingLayout()->columns()[static_cast<size_t>(column)];
-          m_savedScrollingExtentPx.reset();
-          m_savedScrollingExtent = tile.savedWidthFrac > 0 ? tile.savedWidthFrac : tile.widthFrac;
+          m_savedExtent.setFraction(tile.savedWidthFrac > 0 ? tile.savedWidthFrac : tile.widthFrac);
         }
         if (ColumnOps* ops = m_workspace->layout().columnOps(); column >= 0 && ops != nullptr && ops->isFullWidth(column)) {
           leftFullWidth = true;
@@ -994,22 +992,9 @@ namespace andromeda {
       if (usable.height > 0) {
         keepHeight = std::min(keepHeight, clampHeight(usable.height - 2 * border - titleBarHeight(), hints));
       }
-      if (m_pendingFloatingWidthPx) {
-        keepWidth = clampWidth(*m_pendingFloatingWidthPx, hints);
-        m_pendingFloatingWidthPx.reset();
-        m_pendingFloatingWidth.reset();
-      } else if (m_pendingFloatingWidth && usable.width > 0) {
-        keepWidth = clampWidth(floatingFractionSize(*m_pendingFloatingWidth, usable.width), hints);
-        m_pendingFloatingWidth.reset();
-      }
-      if (m_pendingFloatingHeightPx) {
-        keepHeight = clampHeight(*m_pendingFloatingHeightPx, hints);
-        m_pendingFloatingHeightPx.reset();
-        m_pendingFloatingHeight.reset();
-      } else if (m_pendingFloatingHeight && usable.height > 0) {
-        keepHeight = clampHeight(floatingFractionSize(*m_pendingFloatingHeight, usable.height), hints);
-        m_pendingFloatingHeight.reset();
-      }
+      const std::array taken = m_floatDefaults.takeSize({keepWidth, keepHeight}, usable, hints);
+      keepWidth = taken[0];
+      keepHeight = taken[1];
       // Do not clear xdg tiled edges: GTK/Qt often resize (CSD / preferred size) when
       // tiled state is dropped. Floating is a compositor layout concern.
       if (keepWidth > 0
@@ -1021,12 +1006,12 @@ namespace andromeda {
       int floatX = keepX + 50;
       int floatY = keepY + 50;
       bool usedPendingPosition = false;
-      if (m_pendingFloatingPosition) {
+      if (m_floatDefaults.position()) {
         if (const auto positioned =
-                getFloatingPosition(usable, m_pendingFloatingPosition, std::array{keepWidth, keepHeight})) {
+                getFloatingPosition(usable, m_floatDefaults.position(), std::array{keepWidth, keepHeight})) {
           floatX = positioned->x;
           floatY = positioned->y;
-          m_pendingFloatingPosition.reset();
+          m_floatDefaults.dropPosition();
           usedPendingPosition = true;
         }
       }
@@ -1107,13 +1092,10 @@ namespace andromeda {
       const int column = scrolling->columnOf(this);
       if (column >= 0) {
         const bool ownsExtent = !m_namedScrollingColumnName || m_ownsNamedScrollingColumnExtent;
-        if (ownsExtent && m_savedScrollingExtentPx) {
-          scrolling->setWidthFromPixels(column, m_workspace->scrollViewportExtent(), *m_savedScrollingExtentPx);
-        } else if (ownsExtent && m_savedScrollingExtent) {
-          scrolling->setWidthFraction(column, *m_savedScrollingExtent);
+        if (ownsExtent) {
+          m_savedExtent.applyTo(*scrolling, column, m_workspace->scrollViewportExtent());
         }
-        m_savedScrollingExtentPx.reset();
-        m_savedScrollingExtent.reset();
+        m_savedExtent.clear();
       }
     }
     if (refullWidth && !wantFullscreen && m_workspace != nullptr && placement == TilePlacement::Layout) {

@@ -527,42 +527,23 @@ namespace andromeda {
       refreshStateRuleEffects();
     }
     notifyOutputScale();
-    if (mapped()
-        && !tiled()
-        && m_workspace != nullptr
-        && (m_pendingFloatingWidthPx
-            || m_pendingFloatingHeightPx
-            || m_pendingFloatingWidth
-            || m_pendingFloatingHeight
-            || m_pendingFloatingPosition)) {
+    if (mapped() && !tiled() && m_workspace != nullptr && m_floatDefaults.waiting()) {
       auto [width, height] = floatingSize();
       const wlr_box usable = floatingUsableArea();
       const SizeHints hints = sizeHints();
-      if (m_pendingFloatingWidthPx) {
-        width = clampWidth(*m_pendingFloatingWidthPx, hints);
-        m_pendingFloatingWidthPx.reset();
-        m_pendingFloatingWidth.reset();
-      } else if (m_pendingFloatingWidth && usable.width > 0) {
-        width = clampWidth(floatingFractionSize(*m_pendingFloatingWidth, usable.width), hints);
-        m_pendingFloatingWidth.reset();
-      }
-      if (m_pendingFloatingHeightPx) {
-        height = clampHeight(*m_pendingFloatingHeightPx, hints);
-        m_pendingFloatingHeightPx.reset();
-        m_pendingFloatingHeight.reset();
-      } else if (m_pendingFloatingHeight && usable.height > 0) {
-        height = clampHeight(floatingFractionSize(*m_pendingFloatingHeight, usable.height), hints);
-        m_pendingFloatingHeight.reset();
-      }
+      const std::array taken = m_floatDefaults.takeSize({width, height}, usable, hints);
+      width = taken[0];
+      height = taken[1];
       if (width > 0 && height > 0 && (scheduledSize().width != width || scheduledSize().height != height)) {
         requestFloatingSize(width, height);
         beginResizeAnimation(width, height);
       }
-      if (m_pendingFloatingPosition) {
-        if (const auto positioned = getFloatingPosition(usable, m_pendingFloatingPosition, std::array{width, height})) {
+      if (m_floatDefaults.position()) {
+        if (const auto positioned =
+                getFloatingPosition(usable, m_floatDefaults.position(), std::array{width, height})) {
           animateTo(positioned->x, positioned->y);
           m_floating.rememberPositionFraction(*positioned, usable);
-          m_pendingFloatingPosition.reset();
+          m_floatDefaults.dropPosition();
         }
       }
     }

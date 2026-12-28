@@ -2911,12 +2911,12 @@ namespace andromeda {
     if (isMovingFromScroll) {
       for (const Column& column : scrollingLayout()->columns()) {
         for (View* view : column.views) {
-          view->m_savedScrollingExtentPx.reset();
-          view->m_savedScrollingExtent.reset();
+          view->m_savedExtent.clear();
         }
         if (!column.views.empty()) {
-          column.views.front()->m_savedScrollingExtent =
-              column.savedWidthFrac > 0 ? column.savedWidthFrac : column.widthFrac;
+          column.views.front()->m_savedExtent.setFraction(
+              column.savedWidthFrac > 0 ? column.savedWidthFrac : column.widthFrac
+          );
         }
       }
     }
@@ -2960,13 +2960,8 @@ namespace andromeda {
       ScrollingLayout* scrolling = scrollingLayout();
       for (int i = 0; i < static_cast<int>(scrolling->columns().size()); ++i) {
         View* view = scrolling->columns()[static_cast<size_t>(i)].views.front();
-        if (view->m_savedScrollingExtentPx) {
-          scrolling->setWidthFromPixels(i, scrollViewportExtent(), *view->m_savedScrollingExtentPx);
-        } else if (view->m_savedScrollingExtent) {
-          scrolling->setWidthFraction(i, *view->m_savedScrollingExtent);
-        }
-        view->m_savedScrollingExtentPx.reset();
-        view->m_savedScrollingExtent.reset();
+        view->m_savedExtent.applyTo(*scrolling, i, scrollViewportExtent());
+        view->m_savedExtent.clear();
       }
       if (m_focusedView != nullptr) {
         scrolling->ensureVisible(scrolling->columnOf(m_focusedView), scrollViewportExtent());
