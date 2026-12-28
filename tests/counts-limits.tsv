@@ -18,21 +18,21 @@ focus_frames	<=30	screen frames while focus moves to another window: the dock's 
 focus_beside_bar_frames	<=28	shell repaints for it outside the bar; 20 seen
 title_beside_bar_frames	0	a new window title is the bar's alone
 title_shell_frames	<=2	shell repaints for a new title of the focused window; 1, and 2 when the bar's stats repaint in the same second
-deps_rank_01	694	objects compiled after an edit of the header at this place among the most included
-deps_rank_02	671	objects compiled after an edit of the header at this place among the most included
-deps_rank_03	619	objects compiled after an edit of the header at this place among the most included
-deps_rank_04	617	objects compiled after an edit of the header at this place among the most included
-deps_rank_05	606	objects compiled after an edit of the header at this place among the most included
-deps_rank_06	564	objects compiled after an edit of the header at this place among the most included
-deps_rank_07	531	objects compiled after an edit of the header at this place among the most included
-deps_rank_08	524	objects compiled after an edit of the header at this place among the most included
-deps_rank_09	520	objects compiled after an edit of the header at this place among the most included
-deps_rank_10	518	objects compiled after an edit of the header at this place among the most included
-deps_rank_11	511	objects compiled after an edit of the header at this place among the most included
-deps_rank_12	504	objects compiled after an edit of the header at this place among the most included
-deps_rank_13	484	objects compiled after an edit of the header at this place among the most included
-deps_rank_14	479	objects compiled after an edit of the header at this place among the most included
-deps_rank_15	469	objects compiled after an edit of the header at this place among the most included
-deps_config_types_h	440	objects compiled after an edit of config/config_types.h
-deps_panel_h	47	objects compiled after an edit of shell/panel/panel.h
-deps_builders_h	307	objects compiled after an edit of ui/builders.h
+deps_rank_01	701	objects compiled after an edit of the header at this place among the most included
+deps_rank_02	679	objects compiled after an edit of the header at this place among the most included
+deps_rank_03	626	objects compiled after an edit of the header at this place among the most included
+deps_rank_04	624	objects compiled after an edit of the header at this place among the most included
+deps_rank_05	613	objects compiled after an edit of the header at this place among the most included
+deps_rank_06	573	objects compiled after an edit of the header at this place among the most included
+deps_rank_07	538	objects compiled after an edit of the header at this place among the most included
+deps_rank_08	528	objects compiled after an edit of the header at this place among the most included
+deps_rank_09	524	objects compiled after an edit of the header at this place among the most included
+deps_rank_10	522	objects compiled after an edit of the header at this place among the most included
+deps_rank_11	515	objects compiled after an edit of the header at this place among the most included
+deps_rank_12	512	objects compiled after an edit of the header at this place among the most included
+deps_rank_13	488	objects compiled after an edit of the header at this place among the most included
+deps_rank_14	482	objects compiled after an edit of the header at this place among the most included
+deps_rank_15	477	objects compiled after an edit of the header at this place among the most included
+deps_config_types_h	446	objects compiled after an edit of config/config_types.h
+deps_panel_h	48	objects compiled after an edit of shell/panel/panel.h
+deps_builders_h	308	objects compiled after an edit of ui/builders.h
