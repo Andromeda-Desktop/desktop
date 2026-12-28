@@ -10,6 +10,7 @@ namespace andromeda {
     TaskView,
     Strip,
     Deck,
+    Grid,
   };
 
   // `[overview] titles`: when a window card shows its title capsule.
