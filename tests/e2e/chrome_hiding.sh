@@ -115,21 +115,23 @@ if [[ $BAR == covered ]]; then
 
   # 6. The ink of the bar's glass, over a white window that ends 10 above the screen's edge, with a dark one under it: where
   # the bar slides in it is dark, where it rests it is bright. The ink is black from the first look and never turns.
-  "$ANDROMEDA" msg workspace-switch:1 > /dev/null
-  wait_for "workspace 1 is not there" on_workspace 1
-  # stands TITLE: its x, y, width and height. A new window opens beside the last one, so each is moved to its place.
-  stands() { "$ANDROMEDA" windows --json | jq -r --arg t "$1" '[.. | objects | select(.title? == $t)][0] | "\(.x | floor) \(.y | floor) \(.w | floor) \(.h | floor)"'; }
-  open_at() { # TITLE COLOR HEIGHT
-    local x y
-    APP_ID=$1 FILL_COLOR=$2 "$UNMAP" "$1" 1280 "$3" > /dev/null 2>&1 & windows+=($!)
+  "$ANDROMEDA" msg workspace-switch:3 > /dev/null
+  wait_for "workspace 3 is not there" on_workspace 3
+  ptr move 640 200
+  sleep 1.5 # real time: the slide and the look after it end
+  window() { "$ANDROMEDA" windows --json | jq -r --arg t "$1" "[.. | objects | select(.title? == \$t)][0] | $2"; }
+  colour() { grim -g "$1,$2 1x1" -t ppm - | tail -c 3 | od -An -tu1 | tr -s " " | sed 's/^ //'; }
+  open_at() { # TITLE COLOR TOP RED: 700 high; RED is what the screen has to show where the bar rests
+    APP_ID=$1 FILL_COLOR=$2 "$UNMAP" "$1" 1280 700 > /dev/null 2>&1 & windows+=($!)
     wait_for "$1 did not map" mapped "$1"
     settle_shell
-    read -r x y _ <<< "$(stands "$1")"
-    "$ANDROMEDA" msg "window-move-by:$((-x))/$((710 - $3 - y))" > /dev/null
-    settle_shell
-    [[ $(stands "$1") == "0 $((710 - $3)) 1280 $3" ]] || miss "$1 stands at $(stands "$1"), so this case says nothing"
+    "$ANDROMEDA" msg "window-move-by:$(window "$1" "\"\(0 - .x | round)/\($3 - .y | round)/\(.id)\"")" > /dev/null
+    "$ANDROMEDA" msg "window-focus:$(window "$1" .id)" > /dev/null
+    on_top() { [[ $(colour 100 690) == "$4 "* ]]; }
+    poll_for 5 on_top "$@" || miss "$1 is not behind the bar, so this case says nothing: $(colour 100 690) at 690, $(colour 100 715) at 715, $("$ANDROMEDA" windows --json | jq -c '[.. | objects | select(.title?) | [.title, .x, .y, .w, .h]]')"
   }
-  open_at white 0xFFFFFFFF 700
+  open_at dark 0xFF202020 20 32
+  open_at white 0xFFFFFFFF 10 255
   inks() { since "$1" "bar (ink|island 0) " | grep -oE "ink .*|comes|leaves" | uniq | paste -sd, - || true; }
   hover() { ptr move 60 600 move 60 719 pause "$1"; }
   begin=$(mark)
@@ -145,7 +147,7 @@ if [[ $BAR == covered ]]; then
   away
   sleep 0.6
   # Back over a black window: the ink is white from the first look, and does not turn on screen.
-  open_at black 0xFF000000 700
+  open_at black 0xFF000000 10 0
   from=$(mark)
   hover 80
   grim "$OUT/ink-080.png"
