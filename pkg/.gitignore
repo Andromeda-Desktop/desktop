@@ -6,6 +6,10 @@
 !picture-text-models/
 picture-text-models/*
 !picture-text-models/PKGBUILD
+!depth-model/
+depth-model/*
+!depth-model/PKGBUILD
+!depth-model/quantize.py
 !andromeda-link.install
 !andromeda-compositor.install
 !andromeda-power.install
