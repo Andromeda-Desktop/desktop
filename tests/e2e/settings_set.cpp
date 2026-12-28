@@ -72,7 +72,10 @@ int main(int argc, char** argv) {
 
   settings.set(key, value);
   check(
-      dispatchUntil([&] { return settings.value(key) == expected || !settings.lastFailure().empty(); }),
+      // The value reads as the one sent until the compositor has answered.
+      dispatchUntil([&] {
+        return (settings.settled() && settings.value(key) == expected) || !settings.lastFailure().empty();
+      }),
       "set " + key + "=" + value
   );
   check(settings.lastFailure().empty(), "no failure (" + settings.lastFailure() + ")");
