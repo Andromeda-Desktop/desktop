@@ -1066,7 +1066,9 @@ bar 3.6:1, module 3.2:1, dock 2.9:1 (dots and badges only).</p>
 their sliders; Edge light rests at half of its brightest. Reduce transparency makes every role one flat tone.</p>
 <p>Bare text: a bar with no surface (macOS preset) puts its ink on the wallpaper. White ink has a scrim, 56 px from the
 screen edge: black 32 % -&gt; 12 % at half -&gt; 0; label_1 ink, on a bright wallpaper, has none. The compositor samples the
-backdrop under the bar; the ink flips at <code>bar_scrim.ink_flip</code> with glass::kAdaptDeadband hysteresis. No per-item shadow.
+backdrop under the bar, and its brightness alone picks the ink: dark past <code>bar_scrim.ink_flip</code>, white below, on every
+workspace alike (user, 2026-12-28). A change waits until it lasts 0.15 s, within 0.04 of the flip 1 s, and never comes in a
+workspace slide. No per-item shadow.
 Ink meets 4.5:1 over an even backdrop.</p>
 <h3 id="ch-5-5-4-elevation">5.4 Elevation</h3>
 <p>Two shadows per level: a key shadow (y offset = 3/8 of blur) and a contact shadow. Shadow colour: light
@@ -1876,7 +1878,7 @@ row says so.</p>
   for a ringing call.
   While the screen is shared or recorded a place names nothing: "Phone call", "Paused job", "Event", and no tooltip
   (user, 2026-12-24).</li>
-<li><strong>Stats (every layout):</strong> the computer's numbers, always in the bar: up to three plain values without names, in the
+<li><strong>Stats (every layout, off at first in the macOS one):</strong> the computer's numbers, in the bar all the time: up to three plain values without names, in the
   user's order, by default processor load, memory in use and processor temperature ("12%", "24G", "54°"). Before each stands
   its symbol from the symbol set, 16 square: a chip, a stack for memory, a graphics card, a thermometer, a pair of arrows for
   the network. A symbol says what the number is and never fills up (user, 2026-12-27). The sign
@@ -1892,7 +1894,8 @@ row says so.</p>
   (the processor's where the graphics have no sensor); the values fade out and the others in, and back when it closes. They
   are read every 4 s, every 10 s on battery, and not at all under a fullscreen window. They stand before the clock in
   the islands bar, in the first place left of Start on the taskbar from two places up, and before the live capsules of
-  the macOS bar, which have one capsule less beside them below 1920.</li>
+  the macOS bar, which have one capsule less beside them below 1920. A new macOS bar has them turned off, because a menu
+  bar has no pills (user, 2026-12-28); Settings › System Bar turns them on.</li>
 <li><strong>A game in the stats card:</strong> while a game is open its card starts with the game: how fast it draws, its 1% low and the
   slowest frame of each tenth of a second as a line, where an orange dot is a stutter. Then a frame limit (whole parts
   of the display's rate, kept for each game), the volume of the game and of the voice chat when they play something,
@@ -1929,9 +1932,12 @@ row says so.</p>
   accent round, and its button (a check) stops it. In Andromeda it keeps the pill after the clock until the last timer is
   stopped, before an event and before other running things, which wait as "+1" (user, 2026-12-23). It never shows in the
   clock's island while it counts; when it ends, its notice opens there. A press opens the timer card at it (§9.2).</li>
-<li><strong>Live capsules (macOS layout):</strong> the same things in capsules of 160 x 24 before the tray, 8 apart: two from 1600 up,
-  one from 1280, by the bar's width alone. One line, ends 12, everything round 20 with an inset of 2. The first says what
-  the user left, the second what is ahead; one alone says what is about to happen, else what the user left.</li>
+<li><strong>Live capsules (macOS layout):</strong> what runs, in capsules of 160 x 24 before the tray, 8 apart: two from 1600 up,
+  one from 1280, by the bar's width alone. One line, ends 12, everything round 20 with an inset of 2. The first thing that
+  runs takes the capsule beside the tray, and one that ends takes its capsule with it: with nothing running the bar has
+  none, and no room for one either (user, 2026-12-28). "When Nothing Runs" in their settings keeps them all the time: then
+  the first says what the user left, the second what is ahead; one alone says what is about to happen, else what the
+  user left.</li>
 <li><strong>Narrow bars:</strong> a pill, place or capsule without room for its words becomes its symbol alone, as wide as high, with the
   ring while something counts. A press opens the card of everything live. Pills from 968 to 1224, places from 992 to 1112,
   the capsule below 1280. Nothing live floats over windows in its stead, except a ringing call, and that not while the
@@ -2171,6 +2177,10 @@ itself grows, as elsewhere, and the live pills step back.</p>
 <tr>
 <td>tooltip</td>
 <td>app name, 8 above the dock (§9.11)</td>
+</tr>
+<tr>
+<td>held drag</td>
+<td>whatever is dragged can rest on an app, here and in the taskbar: after 500 ms its window comes up and the drag goes on, so the drop lands inside it. More than one window: their pictures open as on a hover, and resting 500 ms on one brings it up. An app that is not open starts after 1 s, for files only. A drop on the icon still opens the files with the app</td>
 </tr>
 </tbody>
 </table>
@@ -4177,11 +4187,20 @@ that asks for more input ("Rename..."). Numbers as digits; percent without a spa
 <li>Link desktop Mirror v2 (2026-11-28): no "Keep the phone awake" switch, no "Open in its own window" row and no Rotate key. Link1 has no phone stay-awake or rotate input (its KeepAwake keeps this desktop awake), and the window has no second mirror window. The status line shows the stat and the keys hint ("Click the screen to type"), not the codec and latency, which Link1 does not report.</li>
 <li>Link desktop Pair v2 (2026-11-28): no "Pair over Bluetooth" button (see Pair 2026-11-21), no "Get Link for Android" button on Pair or the unpaired Home (no download page yet), no steps footnote (Link1 pairing has no digit-check step: the typed or scanned code finishes it). The card holds a Cancel pill when the window can go back (a paired phone, or Home). Type snaps: the title and code digits use title_1 (mockup 24 for digits), the text paragraph 13/20 (mockup 14/21), card padding and gap p24 (mockup 28).</li>
 <li>Link desktop window v2 Home (2026-11-28): no "Link" send tile; the Clipboard tile sends a copied link as a link, which opens on the phone. No Speaker or Touchpad live rows: Link1 reports no running speaker stream or touchpad session to the window (link-session owns both). The via line has no latency: Link1 reports none.</li>
+<li>Desktop widget cards (2026-12-24, approved widgets mockup): the large temperature is 48/48 light with -2 px tracking and the medium music title is 17/20 medium, neither in the type tokens. Card ink is white at 1, 0.88, 0.86 and 0.82, the current hour and the weather dot are amber #ffb84d, and skies, record and cover are painted colours of the mockup, not tokens. The curve, rules, controls and day icons use the mockup's shapes. Text grows with the text size setting only up to L: the grid box does not grow with it.</li>
+<li>Desktop weather and music cards (2026-12-25, contrast): painted grounds hold white text at 4.5:1 over glass on any wallpaper. A clear or partly sunny day is one blue, only lightness lowered, so its horizon is deeper than in the mockup and has no warm band; the sun is a soft disc in a halo that ends 1.6 disc radii out. Overcast and fog days are cool grey. A light cover or album ground is darker under the lines, and the large music card's next row uses 0.82 ink (mockup 0.78 and 0.72). Clouds and the sun move or narrow so they lie under no line. Rain, snow, storm, fog and overcast skies are not in the mockup and follow its style. The curve has a point every two hours to its end (the mockup's last step is three). A large music card whose player gives no next track has no next row: its cover and record grow and the text stands above the bottom padding.</li>
+<li>Desktop day and battery cards (2026-12-25, approved widgets mockup): the leading line of the medium day card is 20/24 medium with -0.3 px tracking, not in the type tokens. Where the wallpaper under a card is too bright for text on the module glass (these two cards, and the notices of Weather and Music), a black layer lies over the glass, only as dark as the card's weakest ink needs for 4.5:1 on the brightest tenth under it (0.48 while the picture is unknown); past days of the month rise from 0.62 ink where 0.62 does not hold there. The device, calendar and no-battery symbols of these cards, and the symbols of the Weather and Music notices, are outlines (andromeda-outline-* in symbols.toml, as the mockup draws them), not our solid drawings of those objects (rulebook 10). A calendar's colour is raised to OKLCH lightness 0.78 so it shows on glass. The timeline spans 08 to 20 when the day's events fit, else 8 to 24, 6 to 22, 4 to 20 or the whole day. A month of six weeks lists two events instead of three. A large battery card starts its device bars after the longest device name (mockup: a fixed place).</li>
+<li>Desktop Focus card (2026-12-25, approved widgets mockup): the time is 32/36 light with -1 px tracking, and 24/28 as "1:05:00" from an hour on; neither is in the type tokens. A circle of 80 radius that follows the corner setting as a pill does. The amber glow is the mockup's, not a token, and the black layer counts it, so a running card is darker over a bright picture than an idle one. A paused card is not in the mockup: ticks and glow stay, the symbol is play and "Reset" stands where "Focus" stood.</li>
+<li>Desktop quick button (2026-12-25, approved widgets mockup): it draws on and off only. A button that cannot act now (no adapter, airplane mode) keeps the off glass with its symbol at the disabled ink.</li>
+<li>Desktop Photo card (2026-12-25, approved widgets mockup): empty state centres the dashed frame contents on M and L; missing/unreadable/huge files and empty folders use the standard notice card on Module glass ("This photo is gone" / "No photos here" with "Choose Another"). Shapes draw their picture, mask and <code>kind:'art'</code> bevel/rim in the worker with no compositor GlassCard behind a picture; Pill uses the mockup shape picker's 5:8 aspect on square cards and full width on M, Circle centres inside M, Arch fits M height, and there is no tall 1x2 size.</li>
 <li>2026-12-09 floating app sidebar (Terminal opt-in, PR #19): the rulebook has no floating sidebar. It overlays the content as an opaque solid_regular card (component.window.card_radius, stroke hairline) below the caption, shows after the pointer rests floating_sidebar_show_ms inside the left floating_sidebar_edge, hides floating_sidebar_hide_ms after it leaves, and fades in with a floating_sidebar_slide slide (tokens in component.window). The sidebar toggle flips what is shown; showing by toggle pins it, and the pin is saved (user 2026-12-09).</li>
 <li>Notes time panel (2026-12-24): the quick-day segments keep 4, not 12 (§9.6 text inset), beside their names. The approved mockup is 248 wide, where "Tomorrow" has about 5 at each side; the panel grows only when a name would have less than 4.</li>
 <li>2026-12-25 read aloud island card (accessibility-2.html screen 6, 400 wide): the card keeps the island's one activity width (360), so it does not change width against every other activity.</li>
 <li>2026-12-25 live captions source (screen 9): the header button switches between Computer and Microphone instead of opening a menu. A menu grabs the keyboard, which the panel never does.</li>
 <li>2026-12-25 Settings speech rows (screens 5 and 11): the Read Aloud row shows the voice's name only after a speech page asked for the list, so opening Accessibility starts no speech service. The Languages footnote says nothing about which computers a language needs: the service's list carries no such fact.</li>
+<li>2026-12-26 desktop widget gallery fold button and pill: the mockup has no fold control; the gallery head carries a 32 x 32 round icon button (<code>chevron-down</code>, <code>component.desktop_edit.button_height</code>, <code>size.symbol</code>, <code>fill_1</code> / <code>fill_2</code> hover) at its trailing end, and folding turns the gallery into a 48 px tall <code>Notice</code> glass pill at bottom middle (<code>component.desktop_edit.panel_height</code>, min width <code>component.desktop_edit.button</code>, <code>space.p16</code> padding, <code>chevron-up</code>, <code>space.p8</code> gap, "Widgets" in <code>type.body</code> SemiBold, <code>fill_1</code> hover).</li>
+<li>2026-12-28 desktop widget settings panel: the approved widgets mockup has no panel for a widget's settings. It is a popover (§9 popover: r 20, p 12, menu glass) of <code>component.desktop_edit.style_width</code> beside the widget, on the side with room and never over it unless the screen is too small, with rows of <code>component.desktop_edit.style_row</code> that are those of the widget inspector. It opens from a gear after the S, M and L of the size popover and takes that popover's place.</li>
+<li>2026-12-28 desktop Notes card: no mockup; it follows the "Your day" card (title 16 from the top, body lines, <code>white</code> inks). Checks are 16 white rings, filled when ticked, with a 24 target on M and L; the S card is one button, so nothing on it is ticked. Amber marks only a line whose day or time has come.</li>
 </ul>
 </section>
 </main>

@@ -895,6 +895,7 @@ _noctalia_source_paths = [
   'src/shell/live_activity/stats_symbol.cpp',
   'src/shell/bar/widgets/stats_widget_definition.cpp',
   'src/shell/bar/widgets/live_places_widget.cpp',
+  'src/shell/bar/widgets/live_places_widget_definition.cpp',
   'src/shell/bar/widgets/lock_keys_widget.cpp',
   'src/shell/bar/widgets/lock_keys_widget_definition.cpp',
   'src/shell/bar/widgets/nightlight_widget.cpp',

@@ -89,10 +89,10 @@ namespace andromeda {
     // Moves the density toward the tone of the last backdrop sample.
     // Sends the density target to the client and draws the tint at the current density; `glides` asks for a frame.
     void densityChanged(bool glides);
-    // dsk_surface_v1.backdrop_luminance (v21) when the probe is on and the value moved a visible step; a tone flip holds
-    // glass::kAdaptFlipHoldMs, and a workspace slide sends at its start what the surface last showed over the workspace
-    // it lands on, then nothing until it ends. Returns the ms until a held change needs another look, or 0.
-    int sendLuminance(bool sampled);
+    // dsk_surface_v1.backdrop_luminance (v21) when the probe is on and adapt::due lets the last measurement go. It goes
+    // by the backdrop alone: a value kept from the last visit to a workspace could be that of another wallpaper. Returns
+    // the ms until a value that waits needs another look, or 0.
+    int sendLuminance();
     // Sends the density to the blur nodes as a backdrop pre-mix toward the tint.
     void applyDensity();
     [[nodiscard]] SurfaceBlurOptions popupBlurOptions() const;
@@ -172,7 +172,7 @@ namespace andromeda {
     // The surface's dsk_surface_v1 glass; shapes without their own material take it.
     DskGlass m_glass;
     float m_backdropLuminance = kUnmeasuredBackdrop; // the last probe sample, 0 to 1
-    adapt::Stream<float> m_luminance; // backdrop_luminance; reset when the probe turns off
+    adapt::BareStream m_luminance; // backdrop_luminance; reset when the probe turns off
     // Per blur node (m_blur, then m_shapeBlurs): the last backdrop sample and the node's area in px; m_backdropLuminance
     // is their area-weighted mean for the surface shadow and legacy probe.
     std::vector<std::optional<fx_backdrop_luminance>> m_nodeLuminance;
@@ -198,11 +198,6 @@ namespace andromeda {
     OpeningLook m_look;
     std::string m_inksRecalled; // the workspace whose inks the running slide already took
     std::string m_inksSampledOn; // the workspace active at the last sample, cleared at a slide's first frame
-    // The luminance last sent while each workspace (by id) showed settled behind the surface: a slide toward it sends it
-    // at its start, so the client turns with the slide instead of after it.
-    std::unordered_map<std::string, float> m_remembered;
-    std::string m_landingSent; // the workspace whose remembered value the running slide already sent
-    std::string m_sampledOn; // the workspace active at the last probe sample, cleared at a slide's first frame
     // Per m_shapeBlurs entry: its shape's opacity, multiplied into the fade alpha.
     std::vector<float> m_shapeBlurOpacity;
     // m_blur's shape opacity when it draws shapes[0], else 1.

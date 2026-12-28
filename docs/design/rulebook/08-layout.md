@@ -29,7 +29,7 @@
   for a ringing call.
   While the screen is shared or recorded a place names nothing: "Phone call", "Paused job", "Event", and no tooltip
   (user, 2026-12-24).
-- **Stats (every layout):** the computer's numbers, always in the bar: up to three plain values without names, in the
+- **Stats (every layout, off at first in the macOS one):** the computer's numbers, in the bar all the time: up to three plain values without names, in the
   user's order, by default processor load, memory in use and processor temperature ("12%", "24G", "54°"). Before each stands
   its symbol from the symbol set, 16 square: a chip, a stack for memory, a graphics card, a thermometer, a pair of arrows for
   the network. A symbol says what the number is and never fills up (user, 2026-12-27). The sign
@@ -45,7 +45,8 @@
   (the processor's where the graphics have no sensor); the values fade out and the others in, and back when it closes. They
   are read every 4 s, every 10 s on battery, and not at all under a fullscreen window. They stand before the clock in
   the islands bar, in the first place left of Start on the taskbar from two places up, and before the live capsules of
-  the macOS bar, which have one capsule less beside them below 1920.
+  the macOS bar, which have one capsule less beside them below 1920. A new macOS bar has them turned off, because a menu
+  bar has no pills (user, 2026-12-28); Settings › System Bar turns them on.
 - **A game in the stats card:** while a game is open its card starts with the game: how fast it draws, its 1% low and the
   slowest frame of each tenth of a second as a line, where an orange dot is a stutter. Then a frame limit (whole parts
   of the display's rate, kept for each game), the volume of the game and of the voice chat when they play something,
@@ -82,9 +83,12 @@
   accent round, and its button (a check) stops it. In Andromeda it keeps the pill after the clock until the last timer is
   stopped, before an event and before other running things, which wait as "+1" (user, 2026-12-23). It never shows in the
   clock's island while it counts; when it ends, its notice opens there. A press opens the timer card at it (§9.2).
-- **Live capsules (macOS layout):** the same things in capsules of 160 x 24 before the tray, 8 apart: two from 1600 up,
-  one from 1280, by the bar's width alone. One line, ends 12, everything round 20 with an inset of 2. The first says what
-  the user left, the second what is ahead; one alone says what is about to happen, else what the user left.
+- **Live capsules (macOS layout):** what runs, in capsules of 160 x 24 before the tray, 8 apart: two from 1600 up,
+  one from 1280, by the bar's width alone. One line, ends 12, everything round 20 with an inset of 2. The first thing that
+  runs takes the capsule beside the tray, and one that ends takes its capsule with it: with nothing running the bar has
+  none, and no room for one either (user, 2026-12-28). "When Nothing Runs" in their settings keeps them all the time: then
+  the first says what the user left, the second what is ahead; one alone says what is about to happen, else what the
+  user left.
 - **Narrow bars:** a pill, place or capsule without room for its words becomes its symbol alone, as wide as high, with the
   ring while something counts. A press opens the card of everything live. Pills from 968 to 1224, places from 992 to 1112,
   the capsule below 1280. Nothing live floats over windows in its stead, except a ringing call, and that not while the
