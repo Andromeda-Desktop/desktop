@@ -1032,6 +1032,7 @@ pure_sources = files(
   'src/view/client_maximize_gate.cpp',
   'src/view/float_defaults.cpp',
   'src/view/float_return.cpp',
+  'src/view/opening_rules.cpp',
   'src/view/launch_origin.cpp',
   'src/view/game_identity.cpp',
   'src/view/snap.cpp',

@@ -117,10 +117,8 @@ namespace andromeda {
     }
     // A title the client set settles the opening rules even when it is empty: an empty title is matchable, an absent
     // one is not. applyWindowRules refreshes dynamic effects itself.
-    if (!m_initialTitleRulesSettled && title() != nullptr) {
-      m_initialTitleRulesSettled = true;
-      m_initialRulesAppId = ruleText(appId());
-      m_initialRulesTitle = ruleText(title());
+    if (!m_opening.namesSettled() && title() != nullptr) {
+      m_opening.settleNames(ruleText(appId()), ruleText(title()));
       applyWindowRules();
     } else {
       applyDynamicRules();
@@ -139,13 +137,11 @@ namespace andromeda {
     if (m_workspace != nullptr) {
       m_workspace->tabs().memberChanged(this);
     }
-    if (!m_initialTitleRulesSettled) {
+    if (!m_opening.namesSettled()) {
       // Title hasn't arrived yet. If no rule cares about title, we can settle now.
       // Otherwise only update non-disruptive effects; disruptive rules wait for the title.
       if (!anyWindowRuleHasTitlePattern(config())) {
-        m_initialTitleRulesSettled = true;
-        m_initialRulesAppId = ruleText(appId());
-        m_initialRulesTitle = ruleText(title());
+        m_opening.settleNames(ruleText(appId()), ruleText(title()));
         applyWindowRules();
       } else {
         applyDynamicRules();

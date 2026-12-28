@@ -832,9 +832,9 @@ namespace andromeda {
     if (!mapped()
         || scratchpad == nullptr
         || scratchpad->contains(this)
-        || m_initialRules.defaultScratchpad
-        || m_initialRules.defaultWorkspace
-        || m_initialRules.defaultPinned.value_or(false)) {
+        || m_opening.rule().defaultScratchpad
+        || m_opening.rule().defaultWorkspace
+        || m_opening.rule().defaultPinned.value_or(false)) {
       return false;
     }
     View* parent = shellParent();

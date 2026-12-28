@@ -10,6 +10,7 @@
 #include "scene/node.h"
 #include "scene/ssd_frame_geometry.h"
 #include "util/tracked.h"
+#include "view/alone_effect.h"
 #include "view/chrome_attachment.h"
 #include "view/client_maximize_gate.h"
 #include "view/commit_look.h"
@@ -25,6 +26,7 @@
 #include "view/floating.h"
 #include "view/frame_limit.h"
 #include "view/launch_origin.h"
+#include "view/opening_rules.h"
 #include "view/placement_state.h"
 #include "view/presence.h"
 #include "view/presentation.h"
@@ -1145,6 +1147,7 @@ namespace andromeda {
     // terminal that retitles per command would otherwise pay the whole rule set on each one. Window state is part of
     // the key because `match.is_focused` and its siblings make it a matching criterion, not just a consumer of the
     // result.
+    [[nodiscard]] RuleIdentityRef ruleIdentity() const;
     [[nodiscard]] const ResolvedWindowRule& resolvedRules();
 
     // What game() read for this app id.
@@ -1160,47 +1163,12 @@ namespace andromeda {
     std::optional<std::string> m_gameAppId;
     bool m_launchedAsGame = false;
     bool m_desktopEntryGame = false;
-    // Cache for resolvedRules(); m_rulesGeneration 0 means never resolved.
-    ResolvedWindowRule m_rules;
-    uint64_t m_rulesGeneration = 0;
-    std::optional<std::string> m_rulesAppId;
-    std::optional<std::string> m_rulesTitle;
-    std::optional<std::string> m_rulesXdgTag;
-    ContentType m_rulesContentType = ContentType::None;
-    WindowRuleState m_rulesState;
+    CurrentRules m_currentRules;
     // The state applyDynamicRules last applied effects for. Any resolvedRules() caller refreshes the cache above, so
     // only this tells a transition whether the effects on screen still match the window's state.
     WindowRuleState m_appliedRuleState;
-    // Alone effects: one of the four size effects applies while the window is alone, and the window remembers which
-    // one to undo once it is not alone anymore.
-    bool m_aloneEffectsActive = false;
-    enum class AloneAction {
-      None,
-      Fullscreen,
-      MaximizeToEdges,
-      Maximize,
-      Width,
-    };
-    AloneAction m_aloneAction = AloneAction::None;
-    ResolvedWindowRule m_lastAloneDelta;
-    std::optional<double> m_aloneSavedWidthFrac;
-    // What the opening configure seeded from an alone-only rule, so map can hand that state to the alone effect.
-    enum class AloneSeed : uint8_t {
-      None,
-      Fullscreen,
-      MaximizeToEdges,
-      Maximize,
-    };
-    AloneSeed m_aloneOpeningSeed = AloneSeed::None;
-    // Latest settled opening rules, plus every earlier resolution considered. The history keeps an earlier one-shot
-    // value from replaying when independent identity signals temporarily remove and then restore it.
-    ResolvedWindowRule m_initialRules;
-    std::vector<ResolvedWindowRule> m_initialRuleHistory;
-    WindowRuleState m_initialRuleState;
-    std::optional<std::string> m_initialRulesAppId;
-    std::optional<std::string> m_initialRulesTitle;
-    std::optional<std::string> m_initialRulesXdgTag;
-    ContentType m_initialRulesContentType = ContentType::None;
+    AloneEffect m_alone;
+    OpeningRules m_opening;
     std::optional<std::string> m_namedScrollingColumnName;
     std::optional<int> m_namedScrollingColumnOrder;
     // True for the member that created its current named scrolling column.
@@ -1455,8 +1423,6 @@ namespace andromeda {
     bool m_focusDimInitialized = false;
     // Opening identity can settle independently. The first title and first
     // non-none content type each get one chance to add one-shot rule effects.
-    bool m_initialTitleRulesSettled = false;
-    bool m_initialContentTypeRulesSettled = false;
     float m_ruleOpacity = 1.0F;
     bool m_backgroundRender = false;
     PresenceFacts m_presence;

@@ -265,8 +265,7 @@ namespace andromeda {
     }
     // Alone-owned maximize is compositor policy. Clients that closed unmaximized (Firefox) re-assert that after map
     // and would otherwise undo the is_alone default_maximize flash.
-    if (m_aloneEffectsActive
-        && (m_aloneAction == AloneAction::Maximize || m_aloneAction == AloneAction::MaximizeToEdges)) {
+    if (m_alone.maximizes()) {
       m_clientMaximize.dropRestore();
       if (requestedMaximized() != scheduledMaximized()) {
         setMaximizedState(scheduledMaximized());
@@ -571,7 +570,7 @@ namespace andromeda {
             }
           } else {
             static_assert(std::is_same_v<T, ClientSizedRestore>);
-            const auto [width, height] = ruleFloatingSize(m_initialRules, floatingUsableArea());
+            const auto [width, height] = ruleFloatingSize(m_opening.rule(), floatingUsableArea());
             requestFloatingSize(width, height);
             m_placeWhenClientSized = true;
           }
@@ -649,7 +648,7 @@ namespace andromeda {
     }
     if (mapped() && !attached()) {
       if (inheritScratchpadFromParent(tiled())) {
-        placeInUsableArea(m_initialRules.defaultPosition);
+        placeInUsableArea(m_opening.rule().defaultPosition);
         if (ScratchpadManager* scratchpad = m_model.windows.scratchpads()) {
           scratchpad->syncViewPresentation(this);
         }

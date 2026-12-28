@@ -387,21 +387,15 @@ namespace andromeda {
 
     // Resolve opening rules before startup focus and placement can change
     // state-based matches. Dynamic rules use the live state later.
-    m_initialRuleState = ruleState();
-    m_initialRuleState.focused = false;
-    m_initialRuleState.alone = false;
+    WindowRuleState openingState = ruleState();
+    openingState.focused = false;
+    openingState.alone = false;
     ResolvedWindowRule rule = resolveWindowRules(
-        config(), ruleText(appId()), ruleText(title()), m_xdgTag, m_contentType, m_initialRuleState,
+        config(), ruleText(appId()), ruleText(title()), m_xdgTag, m_contentType, openingState,
         m_model.animation.uptimeMs()
     );
     applyOpeningRestore(rule, OpeningRestorePhase::Map);
-    m_initialRules = rule;
-    m_initialRuleHistory.clear();
-    m_initialRuleHistory.push_back(rule);
-    m_initialRulesAppId = ruleText(appId());
-    m_initialRulesTitle = ruleText(title());
-    m_initialRulesXdgTag = m_xdgTag;
-    m_initialRulesContentType = m_contentType;
+    m_opening.open(rule, ruleIdentity(), openingState);
     m_namedScrollingColumnName = rule.defaultScrollingColumn;
     m_namedScrollingColumnOrder = rule.defaultScrollingColumnOrder;
     m_ruleColumnDisplay = rule.defaultColumnDisplay;
@@ -448,10 +442,13 @@ namespace andromeda {
     }
     // Unsettled when any rule uses a title pattern: the first handleSetTitle after map re-applies disruptive effects
     // with the real title, even if the client mapped with a placeholder.
-    m_initialTitleRulesSettled = !anyWindowRuleHasTitlePattern(config());
-    m_initialContentTypeRulesSettled = m_contentType != ContentType::None
-        || std::ranges::none_of(config().windowRules,
-                                [](const WindowRule& candidate) { return candidate.matchContentType.has_value(); });
+    m_opening.awaitLate(
+        anyWindowRuleHasTitlePattern(config()),
+        m_contentType == ContentType::None
+            && std::ranges::any_of(config().windowRules, [](const WindowRule& candidate) {
+                 return candidate.matchContentType.has_value();
+               })
+    );
 
     showDecorations(!scheduledFullscreen());
 
@@ -971,26 +968,14 @@ namespace andromeda {
     if (!pointer.isPassthrough() && (carried == this || (carried == nullptr && pointer.grabDependsOn(this)))) {
       pointer.resetMode();
     }
-    m_initialTitleRulesSettled = false;
-    m_initialContentTypeRulesSettled = false;
-    m_initialRules = {};
-    m_initialRuleHistory.clear();
-    m_initialRuleState = {};
-    m_initialRulesAppId.reset();
-    m_initialRulesTitle.reset();
-    m_initialRulesXdgTag.reset();
-    m_initialRulesContentType = ContentType::None;
+    m_opening.clear();
     m_namedScrollingColumnName.reset();
     m_namedScrollingColumnOrder.reset();
     m_ownsNamedScrollingColumnExtent = false;
     m_ruleOpacity = 1.0F;
     m_appliedRuleState = {};
     // An unmapped window keeps no layout state. The detach released its alone effect when the column survives it.
-    m_aloneEffectsActive = false;
-    m_aloneAction = AloneAction::None;
-    m_lastAloneDelta = {};
-    m_aloneSavedWidthFrac.reset();
-    m_aloneOpeningSeed = AloneSeed::None;
+    m_alone.clear();
     m_floatReturn.setMaximize(std::nullopt);
     clearFloatingSizeRequest();
     m_floatDefaults.clear();
@@ -1038,9 +1023,8 @@ namespace andromeda {
     m_contentType = next;
     m_model.ports.events->windowsChanged();
     if (mapped()) {
-      if (!m_initialContentTypeRulesSettled && next != ContentType::None) {
-        m_initialContentTypeRulesSettled = true;
-        m_initialRulesContentType = next;
+      if (!m_opening.contentTypeSettled() && next != ContentType::None) {
+        m_opening.settleContentType(next);
         applyWindowRules();
         m_model.ports.activity->updateGame();
         return;
@@ -1190,9 +1174,9 @@ namespace andromeda {
         // usual and the restore is ignored (and consumed after map if the client re-asserts it).
         const bool clientOwnsRestoredMaximize = honorsRestoredMaximize() && requestedMaximized();
         if (seedFullscreen && !requestedFullscreen()) {
-          m_aloneOpeningSeed = AloneSeed::Fullscreen;
+          m_alone.setSeed(AloneEffect::Action::Fullscreen);
         } else if (seedMaximized && !requestedFullscreen() && !clientOwnsRestoredMaximize) {
-          m_aloneOpeningSeed = seedMaximizeToEdges ? AloneSeed::MaximizeToEdges : AloneSeed::Maximize;
+          m_alone.setSeed(seedMaximizeToEdges ? AloneEffect::Action::MaximizeToEdges : AloneEffect::Action::Maximize);
         }
         if (openingSoleTiled) {
           rule.defaultFullscreen = alone.defaultFullscreen;

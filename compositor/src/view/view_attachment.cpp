@@ -155,7 +155,7 @@ namespace andromeda {
       if (scheduledMaximized()) {
         setMaximizedState(false);
       }
-      m_aloneOpeningSeed = AloneSeed::None;
+      m_alone.setSeed(AloneEffect::Action::None);
       cancelPositionAnimation();
     }
 

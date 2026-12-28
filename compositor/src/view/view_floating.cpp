@@ -306,14 +306,14 @@ namespace andromeda {
   std::optional<wlr_box> View::defaultFloatingBox() {
     const wlr_box usable = floatingUsableArea();
     const SizeHints hints = sizeHints();
-    auto [width, height] = ruleFloatingSize(m_initialRules, usable);
+    auto [width, height] = ruleFloatingSize(m_opening.rule(), usable);
     if (width <= 0) {
       width = clampWidth(usable.width * 2 / 3, hints);
     }
     if (height <= 0) {
       height = clampHeight(usable.height * 2 / 3, hints);
     }
-    const auto origin = getFloatingPosition(usable, m_initialRules.defaultPosition, std::array{width, height});
+    const auto origin = getFloatingPosition(usable, m_opening.rule().defaultPosition, std::array{width, height});
     if (!origin) {
       return std::nullopt;
     }
@@ -393,10 +393,10 @@ namespace andromeda {
         && transientParent() == nullptr
         && m_workspace != nullptr
         && m_workspace->layoutMode() == LayoutMode::Floating
-        && !m_initialRules.defaultFloatingWidth
-        && !m_initialRules.defaultFloatingWidthPx
-        && !m_initialRules.defaultFloatingHeight
-        && !m_initialRules.defaultFloatingHeightPx
+        && !m_opening.rule().defaultFloatingWidth
+        && !m_opening.rule().defaultFloatingWidthPx
+        && !m_opening.rule().defaultFloatingHeight
+        && !m_opening.rule().defaultFloatingHeightPx
         && !scheduledFullscreen()
         && !scheduledMaximized();
     wlr_box frameArea = usable;
@@ -832,7 +832,7 @@ namespace andromeda {
         setPosition(origin.x, origin.y);
         rememberFloatingPosition();
       } else if (placeNew) {
-        placeInUsableArea(m_initialRules.defaultPosition);
+        placeInUsableArea(m_opening.rule().defaultPosition);
       } else if (!requested
           && !openingSize
           && m_workspace != nullptr
@@ -852,7 +852,7 @@ namespace andromeda {
         }
       }
     } else if (placeNew) {
-      placeInUsableArea(m_initialRules.defaultPosition);
+      placeInUsableArea(m_opening.rule().defaultPosition);
     }
   }
 
