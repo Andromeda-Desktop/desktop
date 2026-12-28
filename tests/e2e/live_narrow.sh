@@ -9,7 +9,6 @@ source "$(dirname "$0")/lib.sh"
 export POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 
 boot_headless 1
-printf '\n[accessibility]\nui_scale = 1.0\n' >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
 printf '\n[output.HEADLESS-1]\nmode = "1024x720@60"\nscale = 1\n' >> "$RUNTIME/andromeda.toml"
 run "$ANDROMEDA" msg config-reload > /dev/null
 is_narrow() { run "$ANDROMEDA" outputs --json | jq -e ".[0].usable_area.width == 1024" > /dev/null; }
