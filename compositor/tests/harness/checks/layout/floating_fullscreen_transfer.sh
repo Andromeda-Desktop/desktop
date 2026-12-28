@@ -3,6 +3,8 @@
 set -euo pipefail
 source "$(dirname "$ANDROMEDA_HARNESS_LIB")/title_bar.sh"
 cat >> "$ANDROMEDA_CONFIG" <<'CONFIG'
+[appearance]
+ui_scale = 1.0
 [animation]
 enabled = false
 [appearance.title_bar]
