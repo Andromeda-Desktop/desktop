@@ -7285,7 +7285,8 @@
             "spaces": "Spaces",
             "taskview": "Task view",
             "strip": "Strip",
-            "deck": "Deck"
+            "deck": "Deck",
+            "grid": "Grid"
           }
         },
         "overview-titles": {

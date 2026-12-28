@@ -172,7 +172,7 @@ namespace settings {
     const auto* each = page.row("andromeda.workspaces.per-workspace");
     page.part(*parts, open, "overview-part", text("overview-part"), chosen(overview), {overview, closes, each},
               [&](Flex& card) {
-      page.words(card, overview, text("overview"), {"spaces", "taskview", "strip", "deck"});
+      page.words(card, overview, text("overview"), {"spaces", "taskview", "strip", "deck", "grid"});
       page.control(card, closes, text("overview-closes"));
       if (each != nullptr) {
         page.add(
