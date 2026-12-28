@@ -45,6 +45,8 @@ Exec=/usr/bin/python3 -I "$E2E_DIR/store_stub.py" "$STUB"
 SERVICE
 PRIVATE_BUS_CONFIG="$RUNTIME/activation-bus.conf" boot_headless 1
 printf '\n[output.HEADLESS-1]\nmode = "2880x1800@60"\nscale = 2\n' >> "$RUNTIME/andromeda.toml"
+# The places this script clicks and measures are those of interface size 1, not of the default (1.1).
+printf '\n[accessibility]\nui_scale = 1.0\n' >> "$H/.config/andromeda/shell/config.toml"
 
 export STORE STUB H
 with_noctalia '
