@@ -1,4 +1,4 @@
-#include "view/snap_flyout.h"
+#include "overview/snap_flyout.h"
 
 #include "core/animation.h"
 #include "core/animation_loop.h"
@@ -16,7 +16,6 @@
 #include <cmath>
 
 #include <xkbcommon/xkbcommon-keysyms.h>
-
 
 namespace andromeda {
   namespace {
@@ -191,8 +190,7 @@ namespace andromeda {
   }
 
   bool SnapFlyout::hasActiveAnimations() const {
-    return m_grow.animating()
-        || std::ranges::any_of(m_zoneFill, [](const auto& fill) {
+    return m_grow.animating() || std::ranges::any_of(m_zoneFill, [](const auto& fill) {
              return std::ranges::any_of(fill, [](const AnimatedValue& channel) { return channel.animating(); });
            });
   }
@@ -277,7 +275,9 @@ namespace andromeda {
   void SnapFlyout::snap(SnapZone zone) {
     View* view = m_view.get();
     close();
-    if (view != nullptr && view->snapTo(SnapSpot{zone}) && view->snapSpot() == std::optional<SnapSpot>(zone)
+    if (view != nullptr
+        && view->snapTo(SnapSpot{zone})
+        && view->snapSpot() == std::optional<SnapSpot>(zone)
         && m_onSnapped) {
       m_onSnapped(*view, zone);
     }

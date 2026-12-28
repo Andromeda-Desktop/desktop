@@ -5,11 +5,11 @@
 #include "input/input_settings.h"
 #include "input/seat.h"
 #include "output/output.h"
+#include "overview/snap_assist.h"
+#include "overview/snap_flyout.h"
 #include "scene/appearance_settings.h"
 #include "scene/hint_rect.h"
 #include "server/server.h"
-#include "view/snap_assist.h"
-#include "view/snap_flyout.h"
 #include "view/size_hints.h"
 #include "view/view.h"
 // clang-format off

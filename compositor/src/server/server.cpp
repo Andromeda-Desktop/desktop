@@ -58,6 +58,8 @@
 #include "output/stall_probe.h"
 #include "overview/app_icons.h"
 #include "overview/overview.h"
+#include "overview/snap_assist.h"
+#include "overview/snap_flyout.h"
 #include "scene/config_banner.h"
 #include "scene/fps_overlay.h"
 #include "scene/effect_registry.h"
@@ -70,9 +72,7 @@
 #include "scene/shell_notice.h"
 #include "util/private_state_file.h"
 #include "view/close_snapshots.h"
-#include "view/snap_assist.h"
 #include "scene/ssd_frame.h"
-#include "view/snap_flyout.h"
 #include "server/allocator.h"
 #include "server/backend_manager.h"
 #include "server/color_manager.h"
@@ -1095,6 +1095,7 @@ namespace andromeda {
             .animation = *m_animationLoop,
             .effects = m_effects,
             .effectSlots = m_effectSlots,
+            .popupReturns = m_popupReturns,
             .ports = m_ports,
         } {
     m_ports.activity = this;
@@ -1801,22 +1802,6 @@ namespace andromeda {
     m_popupReturns.clear();
     m_launchFeedback.clear();
     dropLaunchFrom();
-  }
-
-  void Server::showPopupReturn(std::unique_ptr<PopupReturn> picture) {
-    if (picture->hasActiveAnimations()) {
-      m_popupReturns.push_back(std::move(picture));
-    }
-  }
-
-  std::optional<GrowMotion> Server::takePopupReturn(const wlr_scene_tree* host, const wlr_box& box) {
-    std::optional<GrowMotion> motion;
-    for (const auto& picture : m_popupReturns) {
-      if (picture->coveredBy(host, box)) {
-        motion = picture->take();
-      }
-    }
-    return motion;
   }
 
   void Server::dropMirrorSources() {
@@ -3295,7 +3280,7 @@ namespace andromeda {
     }
 
     std::erase_if(m_launchFeedback, [](const auto& entry) { return entry.second->finished(); });
-    std::erase_if(m_popupReturns, [](const auto& picture) { return !picture->hasActiveAnimations(); });
+    m_popupReturns.reap();
     closeSnapshots().reap();
     return active;
   }

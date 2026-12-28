@@ -247,7 +247,7 @@ namespace andromeda {
     if (m_insertHint != nullptr && m_insertHint->output() == output) {
       m_insertHint->hideImmediate();
     }
-    std::erase_if(m_popupReturns, [output](const auto& picture) { return picture->animatesOn(output); });
+    m_popupReturns.removeOutput(output);
     closeSnapshots().removeFor(*output);
     // wlroots 0.20 does not track output lifetime for layer surfaces, so their wlr_output pointer would dangle once the
     // output is freed. Destroy them now while the wlr_output is still valid.

@@ -1,4 +1,4 @@
-#include "view/snap_assist.h"
+#include "overview/snap_assist.h"
 
 #include "config/config.h"
 #include "config/resolve.h"
@@ -99,16 +99,17 @@ namespace andromeda {
       if (surface == walk->view->rootSurface()) {
         const int top = walk->roundTop ? walk->radius : 0;
         wlr_scene_buffer_set_corner_radii(copy, corner_radii_new(top, top, walk->radius, walk->radius));
-        const wlr_box corners{scaled(walk->geometry.x - sx), scaled(walk->geometry.y - sy),
-                              scaled(walk->geometry.width), scaled(walk->geometry.height)};
+        const wlr_box corners{
+            scaled(walk->geometry.x - sx), scaled(walk->geometry.y - sy), scaled(walk->geometry.width),
+            scaled(walk->geometry.height)
+        };
         wlr_scene_buffer_set_corner_box(copy, &corners);
       }
     }
   } // namespace
 
   SnapAssist::SnapAssist(Server& server, wlr_scene_tree* parent)
-      : m_server(server), m_tree(wlr_scene_tree_create(parent)),
-        m_iconListener(server.appIcons().subscribe([this] {
+      : m_server(server), m_tree(wlr_scene_tree_create(parent)), m_iconListener(server.appIcons().subscribe([this] {
           if (active()) {
             build(front(), *front().mode.picture());
           }
@@ -173,7 +174,10 @@ namespace andromeda {
       for (View* view : std::views::reverse(workspace->allViews())) {
         const auto spot = view->snapSpot();
         const auto* zone = spot ? std::get_if<SnapZone>(&*spot) : nullptr;
-        if (view->mapped() && view->floating() && !view->minimized() && view->canSnap()
+        if (view->mapped()
+            && view->floating()
+            && !view->minimized()
+            && view->canSnap()
             && (zone == nullptr || zone->layout != layout)) {
           auto card = std::make_unique<Card>();
           card->view = Ref<View>(view);
@@ -185,7 +189,8 @@ namespace andromeda {
       return false;
     }
     m_zone = *target;
-    const auto resolved = anchor->workspace() != nullptr ? anchor->workspace()->layoutConfig() : resolveGlobalLayout(config());
+    const auto resolved =
+        anchor->workspace() != nullptr ? anchor->workspace()->layoutConfig() : resolveGlobalLayout(config());
     const wlr_box box =
         snapZoneBox(anchor->floatingMarginArea(anchor->floatingUsableArea(), &resolved), m_zone, resolved.totalGap);
     const Output* output = m_server.outputAt(box.x + box.width / 2.0, box.y + box.height / 2.0);
@@ -457,9 +462,7 @@ namespace andromeda {
     return hasActiveAnimations();
   }
 
-  bool SnapAssist::hasActiveAnimations() const {
-    return std::ranges::any_of(m_stages, &Stage::animating);
-  }
+  bool SnapAssist::hasActiveAnimations() const { return std::ranges::any_of(m_stages, &Stage::animating); }
 
   bool SnapAssist::animatesOn(const Output* output) const {
     return output != nullptr && std::ranges::any_of(m_stages, [output](const Stage& stage) {
@@ -544,7 +547,9 @@ namespace andromeda {
 
   bool SnapAssist::anchorHolds() {
     const View* anchor = m_members.empty() ? nullptr : m_members.front().view.get();
-    if (anchor != nullptr && anchor->mapped() && anchor->snapSpot() == std::optional<SnapSpot>(m_members.front().zone)) {
+    if (anchor != nullptr
+        && anchor->mapped()
+        && anchor->snapSpot() == std::optional<SnapSpot>(m_members.front().zone)) {
       return true;
     }
     finish();
@@ -620,7 +625,9 @@ namespace andromeda {
       const Workspace* home = first != nullptr ? first->workspace() : nullptr;
       std::erase_if(group.members, [&](const Member& member) {
         const View* v = member.view.get();
-        return v == nullptr || !v->mapped() || v->workspace() != home
+        return v == nullptr
+            || !v->mapped()
+            || v->workspace() != home
             || v->snapSpot() != std::optional<SnapSpot>(member.zone);
       });
     }

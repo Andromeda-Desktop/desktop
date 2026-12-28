@@ -8,6 +8,7 @@ namespace andromeda {
   class DisplacedWindows;
   class EffectRegistry;
   class EffectSlots;
+  class PopupReturns;
   class RenderDevice;
   class SceneLayers;
   class Screens;
@@ -26,6 +27,7 @@ namespace andromeda {
     AnimationLoop& animation;
     EffectRegistry& effects;
     EffectSlots& effectSlots;
+    PopupReturns& popupReturns;
     const ModelPorts& ports;
   };
 

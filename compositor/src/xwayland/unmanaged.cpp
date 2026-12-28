@@ -153,7 +153,7 @@ namespace andromeda {
       const wlr_cursor* pointer = m_server.cursor()->wlr();
       m_anchorX = pointer->x;
       m_anchorY = pointer->y;
-      m_motion.open(m_server, place(), !isMenu(m_xsurface));
+      m_motion.open(m_server.model().popupReturns, place(), !isMenu(m_xsurface));
       updateShape();
       if (Output* shown = output()) {
         shown->requestFrame();
@@ -210,7 +210,9 @@ namespace andromeda {
 
   void XwaylandUnmanaged::handleUnmap() {
     if (!isDragIcon(m_xsurface)) {
-      m_motion.close(m_server, output(), place(), nullptr);
+      m_motion.close(
+          m_server.model().popupReturns, m_server.model().animation, m_server.dskSurfaces(), output(), place(), nullptr
+      );
     }
     wlr_scene_node_set_enabled(&m_tree->node, false);
     releaseKeyboard();

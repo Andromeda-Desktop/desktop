@@ -15,14 +15,14 @@
 #include "input/shortcut_keysym.h"
 #include "input/text_input.h"
 #include "overview/overview.h"
+#include "overview/snap_assist.h"
+#include "overview/snap_flyout.h"
 #include "view/view.h"
 #include "scene/quit_confirm.h"
 #include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
 #include "server/global_shortcut_service.h"
 #include "server/server.h"
-#include "view/snap_assist.h"
-#include "view/snap_flyout.h"
 #include "wlr.h"
 
 #include <algorithm>

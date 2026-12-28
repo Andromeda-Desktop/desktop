@@ -25,11 +25,10 @@ SKIP = re.compile(r"(^|/)(tests?|subprojects|build[^/]*)/|_test\.|^shell/src/gre
 
 # id: (why and owner, path prefixes, suffixes, pattern, owner paths exempt from the rule)
 RULES = {
-    "model-overview": ("windows, screens, workspaces and layer surfaces reach the overview through model/overview_port.h; "
-                       "snap assist draws overview cards itself",
+    "model-overview": ("windows, screens, workspaces and layer surfaces reach the overview through model/overview_port.h",
                        ("compositor/src/layer/", "compositor/src/output/", "compositor/src/view/",
                         "compositor/src/workspace/"), CPP,
-                       r"#\s*include \"overview/|\boverview\(\)", ("compositor/src/view/snap_assist.cpp",)),
+                       r"#\s*include \"overview/|\boverview\(\)", ()),
     "model-pointer": ("windows, screens, workspaces and layer surfaces reach the pointer through model/pointer_port.h",
                       ("compositor/src/layer/", "compositor/src/output/", "compositor/src/view/",
                        "compositor/src/workspace/"), CPP,
@@ -47,12 +46,10 @@ RULES = {
                     r"#\s*include \"server/focus\.h\"|\b(?:m_server|server|server\(\))(?:->|\.)(?:focusView|refocus\w*|"
                     r"deactivateViews|clear(?:Keyboard|Normal)Focus|notifyKeyboard(?:Enter|ClearFocus)|"
                     r"exclusiveKeyboardLayer|viewAt)\(", ()),
-    "model-events": ("windows, screens, workspaces and layer surfaces report through model/model_events.h; "
-                     "snap assist is a policy",
+    "model-events": ("windows, screens, workspaces and layer surfaces report through model/model_events.h",
                      ("compositor/src/layer/", "compositor/src/output/", "compositor/src/view/",
                       "compositor/src/workspace/"), CPP,
-                     r"#\s*include \"server/ipc\.h\"|\bscheduleIpc\w+\(|(?:->|\.)ipc\(\)",
-                     ("compositor/src/view/snap_assist.cpp",)),
+                     r"#\s*include \"server/ipc\.h\"|\bscheduleIpc\w+\(|(?:->|\.)ipc\(\)", ()),
     "blur-mark": ("the scene keys its blur cache; no hand marks (C1)", ("compositor/src/",), CPP,
                   r"markBlurBackgroundDirty|wlr_scene_optimized_blur_mark_dirty", ()),
     "blur-create": ("blur nodes come from SurfaceBlur (C1b)", ("compositor/src/",), CPP,

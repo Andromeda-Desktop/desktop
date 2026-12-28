@@ -296,7 +296,10 @@ namespace andromeda {
     m_mapping = false;
     if (!m_ownClient) {
       const PopupGlass glass = popupGlass();
-      m_motion.close(*m_server, parentOutput(), place(), m_blur.active() ? &glass : nullptr);
+      m_motion.close(
+          m_server->model().popupReturns, m_server->model().animation, m_server->dskSurfaces(), parentOutput(), place(),
+          m_blur.active() ? &glass : nullptr
+      );
     }
     m_blur.hide();
     m_density.reset();
@@ -350,7 +353,7 @@ namespace andromeda {
   void Popup::handleCommit() {
     if (std::exchange(m_mapping, false)) {
       // A popup without a grab is a tooltip or a completion list: it comes and goes under the user's hands.
-      m_motion.open(*m_server, place(), m_popup->seat == nullptr);
+      m_motion.open(m_server->model().popupReturns, place(), m_popup->seat == nullptr);
     } else if (m_motion.animating()) {
       m_motion.apply(place());
     }

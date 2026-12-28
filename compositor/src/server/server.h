@@ -25,6 +25,7 @@
 #include "output/screens.h"
 #include "scene/effect_registry.h"
 #include "scene/effect_slots.h"
+#include "scene/popup_motion.h"
 #include "scene/scene_layers.h"
 #include "server/hang_watch.h"
 #include "server/xdg_session_state.h"
@@ -220,9 +221,7 @@ namespace andromeda {
   class ShmResidencyBarrier;
   class SyncobjSupersededRelease;
   class SyncobjUnmapRelease;
-  class GrowMotion;
   class HintRect;
-  class PopupReturn;
   class Keyboard;
   class KeyboardLeds;
   class KeyboardLift;
@@ -741,11 +740,6 @@ namespace andromeda {
     void clearKeyboardFocus();
     void deactivateViews(View* except = nullptr);
     [[nodiscard]] LayerSurface* exclusiveKeyboardLayer() const;
-    // Keeps the picture of a closed popup until it has faded.
-    void showPopupReturn(std::unique_ptr<PopupReturn> picture);
-    // Ends the pictures a new popup in `host` at `box` covers; the motion of the last one, for the popup to go on with.
-    [[nodiscard]] std::optional<GrowMotion> takePopupReturn(const wlr_scene_tree* host, const wlr_box& box);
-
     // Busy cursor of a pending launch (rulebook §10): ends when the window maps, or after 5 s.
     // Returns the launch icon's box when the launch had icon feedback (rulebook P15: the window grows from it).
     // windowAppId names the window in the launch-time log when the launch had no app id hint.
@@ -1450,9 +1444,7 @@ namespace andromeda {
     std::unique_ptr<ScreenReader> m_screenReader;     // destroyed by clearKeyboards()
     ManualShortcutsInhibit m_manualShortcutsInhibit;
     Windows m_windows;
-    // unique_ptr because the animation loop holds raw pointers to these: a vector of
-    // values would move them out from under it on reallocation.
-    std::vector<std::unique_ptr<PopupReturn>> m_popupReturns;
+    PopupReturns m_popupReturns;
 
     // Above the teardown block: destroyDisplay releases them before wl_display_destroy, so they must outlive its step.
     // Recreates the Wayland and IPC socket files when something deletes them (socket_recovery.h).

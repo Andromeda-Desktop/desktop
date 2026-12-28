@@ -20,14 +20,14 @@
 #include "lock/session_lock.h"
 #include "overview/overview.h"
 #include "overview/overview_settings.h"
+#include "overview/snap_assist.h"
+#include "overview/snap_flyout.h"
 #include "scene/animation_settings.h"
 #include "scene/quit_confirm.h"
 #include "scene/ssd_frame.h"
 #include "server/area_scroller.h"
 #include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
-#include "view/snap_assist.h"
-#include "view/snap_flyout.h"
 #include "view/view.h"
 // clang-format off
 extern "C" {
