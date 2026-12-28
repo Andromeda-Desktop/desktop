@@ -1,6 +1,7 @@
 #include "shell/switcher/window_switcher_tile.h"
 
 #include "core/input/cursor_shape.h"
+#include "i18n/i18n.h"
 #include "render/core/renderer.h"
 #include "render/core/texture_manager.h"
 #include "ui/builders.h"
@@ -97,6 +98,7 @@ WindowSwitcherTile::WindowSwitcherTile(float contentScale)
       ui::button({
           .out = &m_close,
           .glyph = "close",
+          .name = i18n::tr("window-menu.close"),
           .glyphSize = Style::fontSizeCaption * m_contentScale,
           .controlHeight = (Style::controlHeight - Style::spaceSm) * m_contentScale,
           .variant = ButtonVariant::Outline,

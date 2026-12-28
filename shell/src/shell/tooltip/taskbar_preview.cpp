@@ -7,6 +7,7 @@
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/ui_phase.h"
+#include "i18n/i18n.h"
 #include "render/animation/motion_service.h"
 #include "render/core/texture_manager.h"
 #include "render/render_context.h"
@@ -790,6 +791,7 @@ void TaskbarPreview::build() {
     m_sceneRoot->addChild(ui::button({
         .out = &closeButton,
         .glyph = "close",
+        .name = i18n::tr("window-menu.close"),
         .glyphSize = Style::fontSizeCaption * s,
         .controlHeight = kHeader * s,
         .variant = ButtonVariant::Ghost,

@@ -1874,6 +1874,7 @@ namespace {
       row->addChild(
           ui::button({
               .glyph = "close",
+              .name = i18n::tr("settings.app-picker.remove"),
               .fontSize = Style::fontSizeCaption * scale,
               .glyphSize = Style::fontSizeCaption * scale,
               .variant = ButtonVariant::Ghost,

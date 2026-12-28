@@ -287,9 +287,28 @@ namespace {
     return std::ranges::any_of(node.children(), [&](const auto& child) { return walkTo(*child, control, text); });
   }
 
+  int controlsIn(const Node& node) {
+    if (const Accessible* accessible = node.accessible();
+        accessible != nullptr && accessibleRoleNeedsName(accessible->role)) {
+      return 1;
+    }
+    int count = 0;
+    for (const auto& child : node.children()) {
+      count += controlsIn(*child);
+    }
+    return count;
+  }
+
   std::string rowTitle(const Node& control) {
     constexpr int kRowDepth = 3;
     const Node* row = control.parent();
+    // A radio button or a check box stands before its text.
+    if (const AccessibleRole role = control.accessible()->role;
+        row != nullptr && (role == AccessibleRole::RadioButton || role == AccessibleRole::CheckBox) && controlsIn(*row) == 1) {
+      if (std::string text = accessibleContent(*row); !text.empty()) {
+        return text;
+      }
+    }
     for (int depth = 0; depth < kRowDepth && row != nullptr; ++depth, row = row->parent()) {
       std::string text;
       if (walkTo(*row, control, text) && !text.empty()) {

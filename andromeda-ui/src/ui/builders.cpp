@@ -1,5 +1,6 @@
 #include "ui/builders.h"
 
+#include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
 
@@ -302,6 +303,9 @@ namespace ui {
     }
     if (props.glyph.has_value()) {
       control->setGlyph(*props.glyph);
+    }
+    if (props.name.has_value()) {
+      control->accessibleState().name = std::move(*props.name);
     }
     if (props.fontSize.has_value()) {
       control->setFontSize(*props.fontSize);

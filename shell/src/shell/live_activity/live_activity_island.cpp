@@ -2547,6 +2547,7 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
   banner->addChild(ui::button({
       .out = &inst.bannerClose,
       .glyph = "close",
+      .name = i18n::tr("window-menu.close"),
       .glyphSize = Tokens::sizeSymbolInline,
       .controlHeight = Tokens::sizeControlS,
       .radius = Tokens::sizeControlS * 0.5F,

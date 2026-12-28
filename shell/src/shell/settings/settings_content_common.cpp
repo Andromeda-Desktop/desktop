@@ -309,6 +309,7 @@ namespace settings {
       banner->addChild(
           ui::button({
               .glyph = "close",
+              .name = i18n::tr("window-menu.close"),
               .glyphSize = Style::fontSizeCaption * scale,
               .variant = ButtonVariant::Ghost,
               .minWidth = Style::controlHeight * scale,

@@ -491,6 +491,7 @@ namespace desktop_settings {
         }));
         row->addChild(ui::button({
             .glyph = "close",
+            .name = i18n::tr("settings.app-picker.remove"),
             .glyphSize = Style::fontSizeCaption * ctx.scale,
             .variant = ButtonVariant::Ghost,
             .minWidth = Style::controlHeight * ctx.scale,

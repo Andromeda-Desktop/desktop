@@ -195,6 +195,8 @@ namespace ui {
     Button** out = nullptr;
     std::optional<std::string> text = std::nullopt;
     std::optional<std::string> glyph = std::nullopt;
+    // For assistive technology, on a button that shows only its symbol and has no tooltip.
+    std::optional<std::string> name = std::nullopt;
     std::optional<float> fontSize = std::nullopt;
     std::optional<float> glyphSize = std::nullopt;
     std::optional<float> controlHeight = std::nullopt;

@@ -364,6 +364,7 @@ void DesktopWidgetsEditor::buildInspector(
           ui::spacer(),
           ui::button({
               .glyph = "close",
+              .name = i18n::tr("window-menu.close"),
               .glyphSize = 12.0F,
               .controlHeight = kInspectorCloseSize,
               .variant = ButtonVariant::Ghost,
