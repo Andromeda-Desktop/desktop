@@ -5,7 +5,7 @@
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
 #include "shell/control_center/sheet/quick_tile_grid.h"
-#include "shell/control_center/sheet/sheet_page.h"
+#include "shell/sheet_page.h"
 
 #include <array>
 #include <chrono>

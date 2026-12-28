@@ -502,6 +502,18 @@ std::optional<LogicalRect> ScreenshotService::loadRememberedRegion() const {
 
 bool ScreenshotService::available() const noexcept { return m_wayland.hasScreencopy() && m_wayland.shm() != nullptr; }
 
+void ScreenshotService::takeFullscreen() {
+  if (auto* renderContext = m_renderContextSource(); renderContext != nullptr) {
+    captureFullscreenInteractive(*renderContext, outputOptionsFromConfig(m_configService.config()));
+  }
+}
+
+void ScreenshotService::takeRegion() {
+  if (auto* renderContext = m_renderContextSource(); renderContext != nullptr) {
+    beginRegionCapture(*renderContext, outputOptionsFromConfig(m_configService.config()));
+  }
+}
+
 std::optional<capture_session::SessionId> ScreenshotService::unpickedSession() const noexcept {
   const auto& phase = m_capture.state().phase;
   if (const auto* stilling = std::get_if<capture_session::Stilling>(&phase)) {

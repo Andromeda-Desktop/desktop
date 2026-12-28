@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -125,6 +126,10 @@ namespace shell::dock {
   // The hover zoom is on, or its last frames still have to be drawn.
   [[nodiscard]] bool hoverZoomRunning(const DockInstance& instance);
   void dismissDockTooltip();
+  // The app item under a surface point (the launcher button is not an item).
+  [[nodiscard]] std::optional<std::size_t> itemAt(const DockInstance& instance, float x, float y);
+  // True when the surface point is over the Trash cell.
+  [[nodiscard]] bool onTrash(const DockInstance& instance, float x, float y);
   [[nodiscard]] std::size_t
   computeDragTargetIndex(const DockInstance& instance, const DockSettings& cfg, float mainPos);
 

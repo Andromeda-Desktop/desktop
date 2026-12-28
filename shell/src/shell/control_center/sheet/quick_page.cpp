@@ -22,7 +22,7 @@
 #include "shell/panel/panel_manager.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "shell/control_center/bluetooth_glyph.h"
-#include "shell/phone/phone_state.h"
+#include "phone/phone_state.h"
 #include "system/brightness_service.h"
 #include "system/rfkill_helper.h"
 #include "notification/notification_manager.h"

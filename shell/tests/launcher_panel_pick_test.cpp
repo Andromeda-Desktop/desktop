@@ -4,6 +4,7 @@
 #include "tests/test_check.h"
 
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -31,7 +32,11 @@ int main() {
       },
       [&open] { open = false; }, [&open] { return open; }
   );
-  PanelProvider provider(&manager);
+  PanelProvider provider({
+      .open = [&manager](std::string id, std::string context) {
+        manager.openFromLauncher(std::move(id), std::move(context));
+      },
+  });
 
   TEST_CHECK(provider.activate(LauncherResult{.id = "wallpaper"}));
   runDeferred();

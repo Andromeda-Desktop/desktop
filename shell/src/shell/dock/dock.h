@@ -1,6 +1,6 @@
 #pragma once
 
-#include "shell/dock/dock_trash.h"
+#include "dock/dock_trash.h"
 #include "config/config_types.h"
 #include "dock/dock_settings.h"
 #include "core/signal.h"

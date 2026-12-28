@@ -1,4 +1,4 @@
-#include "shell/session/session_action_runner.h"
+#include "session/session_action_runner.h"
 #include "tests/test_check.h"
 #include "tests/test_deferred.h"
 

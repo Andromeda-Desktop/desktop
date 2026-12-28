@@ -62,7 +62,7 @@
 #include "shell/lockscreen/lock_surface.h"
 #include "shell/lockscreen/lockscreen_widgets_controller.h"
 #include "shell/lockscreen/lockscreen_widgets_host.h"
-#include "shell/session/session_action_runner.h"
+#include "session/session_action_runner.h"
 #include "system/lock_keys_poll_source.h"
 #include "system/lock_keys_service.h"
 #include "system/system_font.h"

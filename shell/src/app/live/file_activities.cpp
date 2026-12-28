@@ -4,7 +4,7 @@
 #include "dbus/desktop_file_ops.h"
 #include "launcher/store_provider.h"
 #include "net/url_open.h"
-#include "shell/desktop/desktop_icons.h"
+#include "shell/desktop_layer/desktop_icons.h"
 #include "shell/live_activity.h"
 #include "shell/live_activity/file_job_face.h"
 #include "util/string_utils.h"

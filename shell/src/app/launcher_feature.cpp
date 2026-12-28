@@ -54,7 +54,7 @@
 #include "pipewire/pipewire_service.h"
 #include "shell/auth/person_avatar.h"
 #include "shell/bar/widgets/app_menu_source.h"
-#include "shell/desktop/desktop_icons.h"
+#include "shell/desktop_layer/desktop_icons.h"
 #include "shell/launcher/launcher.h"
 #include "shell/osd/toast_overlay.h"
 #include "shell/settings/settings_provider.h"
@@ -430,7 +430,7 @@ LauncherFeature makeLauncher(const LauncherServices& services, const ShortcutSer
         return openAppMenu(*address, platform, bus, std::move(onChanged));
       }
   ));
-  panel.addProvider(std::make_unique<PanelProvider>(&services.panels, panelHooksOf(config, shortcuts)));
+  panel.addProvider(std::make_unique<PanelProvider>(panelHooksOf(services.panels, config, shortcuts)));
   panel.addProvider(std::make_unique<CommandProvider>(commandHooks(services)));
   auto settings = std::make_unique<SettingsProvider>(services.panels, config, settingsHooks(services));
   feature.settings = settings.get();

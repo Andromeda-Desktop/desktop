@@ -7,7 +7,7 @@
 #include "shell/live_activity.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/session/power_overlay.h"
-#include "shell/session/session_guard.h"
+#include "session/session_guard.h"
 #include "time/time_format.h"
 
 #include <cstdint>

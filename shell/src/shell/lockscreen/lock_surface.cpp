@@ -10,7 +10,7 @@
 #include "core/ui_phase.h"
 #include "dbus/andromeda/people_service.h"
 #include "dbus/link/link_phone_state.h"
-#include "shell/session/power_inhibitors.h"
+#include "session/power_inhibitors.h"
 
 #include <cstdlib>
 #include <unistd.h>
@@ -36,7 +36,7 @@
 #include "shell/lockscreen/lockscreen_widgets_host.h"
 #include "shell/osk/osk_settings.h"
 #include "session/session_action_meta.h"
-#include "shell/session/session_action_runner.h"
+#include "session/session_action_runner.h"
 #include "system/weather_service.h"
 #include "time/time_format.h"
 #include "render/animation/motion_service.h"

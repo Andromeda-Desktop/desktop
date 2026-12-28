@@ -2,7 +2,7 @@
 // long names, names without a break, Nepali, and every text size and interface scale Settings offers.
 #include "render/render_context.h"
 #include "render/render_target.h"
-#include "shell/desktop/desktop_icon_name.h"
+#include "shell/desktop_layer/desktop_icon_name.h"
 #include "tests/test_check.h"
 #include "ui/builders.h"
 

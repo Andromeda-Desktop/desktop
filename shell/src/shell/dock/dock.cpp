@@ -17,14 +17,14 @@
 #include "render/scene/node.h"
 #include "shell/chrome_motion.h"
 #include "dbus/desktop_file_ops.h"
-#include "shell/dock/dock_context_menu.h"
-#include "shell/dock/dock_drop.h"
+#include "shell/dock_context_menu.h"
+#include "dock/dock_drop.h"
 #include "render/scene/input_area.h"
 #include "dock/dock_geometry.h"
 #include "shell/dock/dock_instance.h"
 #include "shell/dock/dock_items.h"
 #include "shell/chrome_edges.h"
-#include "shell/dock/dock_model.h"
+#include "dock/dock_model.h"
 #include "shell/dock/dock_preview.h"
 #include "system/pinned_apps.h"
 #include "net/uri.h"
@@ -60,7 +60,7 @@
 #include <unordered_map>
 #include <wayland-client-core.h>
 
-#include "shell/shelf/shelf_store.h"
+#include "shelf/shelf_store.h"
 
 using shell::chromeAnimateArrival;
 using shell::chromeAnimateExit;

@@ -4,7 +4,7 @@
 #include "dbus/mpris/mpris_service.h"
 #include "i18n/i18n.h"
 #include "render/core/renderer.h"
-#include "shell/phone/phone_state.h"
+#include "phone/phone_state.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/glyph.h"

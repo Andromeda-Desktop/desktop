@@ -21,6 +21,7 @@
 #include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
 #include "i18n/i18n.h"
+#include "lockscreen/lock_wallpaper.h"
 #include "lockscreen/lockscreen_settings.h"
 #include "render/render_context.h"
 #include "security/secret_store.h"
@@ -30,7 +31,7 @@
 #include "shell/lockscreen/lock_surface.h"
 #include "shell/lockscreen/lockscreen_session_actions.h"
 #include "shell/osd/accessibility_osd.h"
-#include "shell/session/session_action_runner.h"
+#include "session/session_action_runner.h"
 #include "wallpaper/wallpaper_geometry.h"
 #include "ui/palette.h"
 #include "compositors/shell_wayland_connection.h"
@@ -1864,11 +1865,11 @@ std::string LockScreen::wallpaperPathForOutput(const std::string& connectorName)
   const auto& config = m_configService->config();
   const LockscreenConfig& lock = lockscreenSettings(config);
   if (const auto it = lock.wallpaperOutputs.find(connectorName);
-      it != lock.wallpaperOutputs.end() && !it->second.empty() && it->second != kDesktopWallpaper) {
+      it != lock.wallpaperOutputs.end() && !it->second.empty() && it->second != lock_wallpaper::kDesktop) {
     return it->second;
   }
   const bool desktop = lock.wallpaperOutputs.contains(connectorName)
-      && lock.wallpaperOutputs.at(connectorName) == kDesktopWallpaper;
+      && lock.wallpaperOutputs.at(connectorName) == lock_wallpaper::kDesktop;
   const std::string& customWallpaper = lock.wallpaper;
   if (!customWallpaper.empty() && !desktop) {
     return customWallpaper;
@@ -1879,22 +1880,10 @@ std::string LockScreen::wallpaperPathForOutput(const std::string& connectorName)
   return wallpaperChoices(*m_configService).getWallpaperPath(connectorName);
 }
 
-std::string LockScreen::liveWallpaperType(const std::string& path) {
-  std::string extension = std::filesystem::path(path).extension().string();
-  std::ranges::transform(extension, extension.begin(), [](unsigned char c) { return std::tolower(c); });
-  if (extension == ".mp4" || extension == ".webm" || extension == ".mkv" || extension == ".mov" || extension == ".m4v") {
-    return "video";
-  }
-  if (extension == ".frag" || extension == ".glsl") {
-    return "shader";
-  }
-  return {};
-}
-
 void LockScreen::applyWallpaperPath(LockSurface& surface, const std::string& connectorName) const {
   const std::string path = wallpaperPathForOutput(connectorName);
-  surface.setLiveWallpaper(!liveWallpaperType(path).empty());
-  if (liveWallpaperType(path).empty()) {
+  surface.setLiveWallpaper(!lock_wallpaper::liveType(path).empty());
+  if (lock_wallpaper::liveType(path).empty()) {
     surface.setWallpaperPath(path);
     return;
   }

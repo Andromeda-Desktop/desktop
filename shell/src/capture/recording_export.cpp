@@ -1,7 +1,7 @@
 #include "capture/recording_export.h"
 
 #include "capture/gif_writer.h"
-#include "capture/gstreamer_api.h"
+#include "system/gstreamer_api.h"
 #include "capture/recording_elements.h"
 #include "core/log.h"
 

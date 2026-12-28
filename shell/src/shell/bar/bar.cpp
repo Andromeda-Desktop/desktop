@@ -425,7 +425,7 @@ void Bar::closeAllInstances() {
 void Bar::onOutputChange() { syncInstances(); }
 
 void Bar::onWorkspaceChanged() {
-  if (m_platform == nullptr || m_overlayDisplaySuppressed) {
+  if (m_platform == nullptr) {
     return;
   }
 
@@ -1530,27 +1530,6 @@ void Bar::hide() {
     }
   }
   applyIpcVisibility(false);
-}
-
-void Bar::suppressDisplay() {
-  if (m_overlayDisplaySuppressed) {
-    return;
-  }
-  m_overlayDisplaySuppressed = true;
-  m_wasVisibleBeforeOverlaySuppress = isVisible();
-  hide();
-}
-
-void Bar::unsuppressDisplay() {
-  if (!m_overlayDisplaySuppressed) {
-    return;
-  }
-  m_overlayDisplaySuppressed = false;
-  if (m_wasVisibleBeforeOverlaySuppress) {
-    show();
-  }
-  // The overview may have opened or closed while suppressed.
-  scheduleHidingUpdate();
 }
 
 void Bar::toggle() {

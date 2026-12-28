@@ -1,5 +1,6 @@
 #pragma once
 
+#include "compositors/display_layout.h"
 #include "compositors/mirror_control.h"
 #include "compositors/output_management.h"
 #include "shell/settings/settings_color_profiles.h"
@@ -81,12 +82,10 @@ namespace settings {
 
   void addSettingsDisplays(Flex& content, const SettingsDisplaysContext& ctx);
 
-  enum class DisplayPlacement : std::uint8_t {
-    RightOf,
-    LeftOf,
-    Above,
-    Below,
-  };
+  using display_layout::displayLogicalSize;
+  using display_layout::DisplayPlacement;
+  using display_layout::displayPlacementPosition;
+  using display_layout::effectiveDisplayLogicalSize;
 
   struct DisplayLayoutRect {
     std::size_t index = 0;
@@ -101,20 +100,6 @@ namespace settings {
   // turns the pick with it, unless the pick turns the display itself.
   [[nodiscard]] OutputHeadConfig
   editAfterChange(OutputHeadConfig edit, const OutputHeadConfig& before, const OutputHeadConfig& now);
-
-  // Size in layout coordinates: mode size divided by scale, with width and height swapped for 90 and 270 degree
-  // transforms.
-  [[nodiscard]] std::pair<int, int> displayLogicalSize(const OutputHead& head, const OutputHeadConfig& config);
-
-  // Like displayLogicalSize, falling back to the head's preferred/first mode and scale 1.0 when unset so a freshly
-  // enabled or incomplete head still has a valid box on the canvas and placement controls.
-  [[nodiscard]] std::pair<int, int> effectiveDisplayLogicalSize(const OutputHead& head, const OutputHeadConfig& config);
-
-  // Top-left position that puts a display of `size` against the given edge of `anchor`, aligned to its top or left.
-  [[nodiscard]] std::pair<int, int> displayPlacementPosition(
-      const OutputHeadConfig& anchor, std::pair<int, int> anchorSize, std::pair<int, int> size,
-      DisplayPlacement placement
-  );
 
   // Moves `moved` by (dx, dy), snaps to nearby edges/alignments within `snapThreshold`, and pushes out of any overlap
   // with active neighbours: the moved centre picks the neighbour's side, so a drag across a screen lands beside it.

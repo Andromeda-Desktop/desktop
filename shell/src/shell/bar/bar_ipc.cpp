@@ -21,7 +21,7 @@
 #include "shell/bar/widgets/plugin_widget.h"
 #include "shell/bar/widgets/dock_trash_widget.h"
 #include "shell/bar/widgets/taskbar_widget.h"
-#include "shell/dock/dock_trash.h"
+#include "dock/dock_trash.h"
 #include "shell/bar/widgets/window_menu_widget.h"
 #include "shell/bar/widgets/spacer_widget.h"
 #include "shell/bar/widgets/tray_widget.h"

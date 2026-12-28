@@ -17,6 +17,7 @@
 #include "design_tokens.h"
 #include "i18n/i18n_service.h"
 #include "ipc/ipc_service.h"
+#include "lockscreen/lock_wallpaper.h"
 #include "lockscreen/lockscreen_settings.h"
 #include "render/core/color.h"
 #include "render/core/image_encoder.h"
@@ -24,7 +25,6 @@
 #include "render/core/image_file_loader.h"
 #include "render/core/shared_texture_cache.h"
 #include "session/session_settings.h"
-#include "shell/lockscreen/lock_screen.h"
 #include "session/session_action_meta.h"
 #include "shell/auth/auth_layout.h"
 #include "shell/auth/clock_style.h"
@@ -566,12 +566,12 @@ namespace {
     }
     for (auto& [connector, path] : outputs) {
       const auto it = lock.wallpaperOutputs.find(connector);
-      const bool desktop = it != lock.wallpaperOutputs.end() && it->second == LockScreen::kDesktopWallpaper;
+      const bool desktop = it != lock.wallpaperOutputs.end() && it->second == lock_wallpaper::kDesktop;
       std::string own = it != lock.wallpaperOutputs.end() && !desktop ? it->second : std::string{};
       if (own.empty() && !desktop) {
         own = lock.wallpaper;
       }
-      if (!own.empty() && LockScreen::liveWallpaperType(own).empty()) {
+      if (!own.empty() && lock_wallpaper::liveType(own).empty()) {
         path = FileUtils::expandUserPath(own).string();
       }
     }
@@ -1287,7 +1287,7 @@ namespace {
       s.outputScales = buildGreeterOutputScales(*platform);
     }
     if (const std::string& lock = lockscreenSettings(c).wallpaper;
-        !lock.empty() && LockScreen::liveWallpaperType(lock).empty()) {
+        !lock.empty() && lock_wallpaper::liveType(lock).empty()) {
       s.lockWallpaper = FileUtils::expandUserPath(lock).string();
     }
     for (const auto& [connector, path] : wallpaperChoices(configService).monitorWallpaperPaths()) {

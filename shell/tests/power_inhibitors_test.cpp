@@ -1,4 +1,4 @@
-#include "shell/session/power_inhibitors.h"
+#include "session/power_inhibitors.h"
 #include "tests/test_check.h"
 
 int main() {

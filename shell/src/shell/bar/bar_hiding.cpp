@@ -186,7 +186,7 @@ void Bar::islandsSettled(BarInstance& instance) {
 }
 
 void Bar::updateHiding() {
-  if (m_platform == nullptr || m_overlayDisplaySuppressed) {
+  if (m_platform == nullptr) {
     return;
   }
   for (const auto& instance : m_instances) {

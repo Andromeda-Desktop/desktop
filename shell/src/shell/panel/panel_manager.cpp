@@ -2826,6 +2826,33 @@ void PanelManager::openWindowFromInput(
   open({});
 }
 
+void PanelManager::openFromLauncher(std::string panelId, std::string context) {
+  wl_output* output = nullptr;
+  std::string sourceBarName;
+  if (isOpenPanel("launcher")) {
+    output = attachedPanelOutput();
+    sourceBarName = attachedSourceBarName();
+  }
+  const bool windowOpen = windowPanelOpen(panelId);
+  openWindowFromInput(
+      true, windowOpen,
+      [this, windowOpen, panelId = std::move(panelId), context = std::move(context), output,
+       sourceBarName = std::move(sourceBarName)](std::string token) {
+        DeferredCall::callLaterIfAlive(m_alive, [this, windowOpen, panelId, context, output, sourceBarName,
+                                                 token = std::move(token)] {
+          PanelOpenRequest request{
+              .output = output, .context = context, .sourceBarName = sourceBarName, .activationToken = token
+          };
+          if (windowOpen) {
+            openPanel(panelId, std::move(request));
+          } else {
+            togglePanel(panelId, std::move(request));
+          }
+        });
+      }
+  );
+}
+
 void PanelManager::openWindowPanel(const WindowPanel& window, bool toggle, const PanelOpenRequest& request) const {
   if (!request.activationToken.empty()) {
     window.open(toggle, request.output, request.activationToken);

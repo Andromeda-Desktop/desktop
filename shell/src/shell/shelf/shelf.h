@@ -1,7 +1,7 @@
 #pragma once
 
 #include "shell/shelf/shelf_edge.h"
-#include "shell/shelf/shelf_store.h"
+#include "shelf/shelf_store.h"
 
 #include <cstdint>
 #include <functional>

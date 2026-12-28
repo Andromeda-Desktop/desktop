@@ -8,7 +8,7 @@
 #include "core/log.h"
 #include "idle/plugin_idle_watches.h"
 #include "scripting/script_api_context.h"
-#include "shell/desktop/desktop_widgets_controller.h"
+#include "shell/desktop_layer/desktop_widgets_controller.h"
 #include "shell/desktop/wallpaper_mask.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/plugin_layer/plugin_layer_host.h"

@@ -26,7 +26,7 @@ class PipeWireService;
 class PipeWireSpectrum;
 class PowerProfilesService;
 class RenderContext;
-class ScreenshotService;
+class ScreenshotSwitch;
 class SystemMonitorService;
 class TrayService;
 class UPowerService;
@@ -79,7 +79,7 @@ struct BarServices {
   LockKeysService* lockKeys = nullptr;
   ClipboardService* clipboard = nullptr;
   FileWatcher* fileWatcher = nullptr;
-  ScreenshotService* screenshots = nullptr;
+  ScreenshotSwitch* screenshots = nullptr;
   scripting::ScriptApiContext* scriptApi = nullptr;
   // Session bus for widgets that read other apps' D-Bus objects (the macOS-layout app menus).
   SessionBus* bus = nullptr;

@@ -17,7 +17,7 @@
 #include "render/scene/node.h"
 #include "dock/dock_geometry.h"
 #include "shell/dock/dock_instance.h"
-#include "shell/dock/dock_model.h"
+#include "dock/dock_model.h"
 #include "render/scene/accessible.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "system/icon_resolver.h"
@@ -40,7 +40,7 @@
 #include <utility>
 #include <vector>
 
-#include "shell/shelf/shelf_store.h"
+#include "shelf/shelf_store.h"
 #include "wayland/drag_icon_surface.h"
 
 namespace {
@@ -1954,5 +1954,32 @@ namespace shell::dock {
   }
 
   void dismissDockTooltip() { dismissDockTooltipImpl(); }
+
+  std::optional<std::size_t> itemAt(const DockInstance& instance, float x, float y) {
+    for (std::size_t i = 0; i < instance.items.size(); ++i) {
+      const InputArea* area = instance.items[i].area;
+      if (area == nullptr) {
+        continue;
+      }
+      float ax = 0.0F;
+      float ay = 0.0F;
+      Node::absolutePosition(area, ax, ay);
+      if (x >= ax && x < ax + area->width() && y >= ay && y < ay + area->height()) {
+        return i;
+      }
+    }
+    return std::nullopt;
+  }
+
+  bool onTrash(const DockInstance& instance, float x, float y) {
+    const InputArea* area = instance.trash.area;
+    if (area == nullptr) {
+      return false;
+    }
+    float ax = 0.0F;
+    float ay = 0.0F;
+    Node::absolutePosition(area, ax, ay);
+    return x >= ax && x < ax + area->width() && y >= ay && y < ay + area->height();
+  }
 
 } // namespace shell::dock

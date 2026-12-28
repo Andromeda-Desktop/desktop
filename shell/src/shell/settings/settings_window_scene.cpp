@@ -52,7 +52,7 @@
 #include "session/session_settings.h"
 #include "shell/desktop_layout/desktop_layout.h"
 #include "shell/greeter/greeter_sync_settings.h"
-#include "shell/lockscreen/lock_screen.h"
+#include "lockscreen/lock_wallpaper.h"
 #include "shell/lockscreen/lock_thumbnail.h"
 #include "shell/hot_corners/hot_corners_settings_schema.h"
 #include "shell/osd/osd_settings_schema.h"
@@ -1248,7 +1248,7 @@ void SettingsWindow::addDockContent(
 }
 
 bool SettingsWindow::lockVideoBroken(const std::string& file) {
-  if (LockScreen::liveWallpaperType(file) != "video") {
+  if (lock_wallpaper::liveType(file) != "video") {
     return false;
   }
   if (file != m_lockVideoFile) {

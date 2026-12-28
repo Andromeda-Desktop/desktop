@@ -6,7 +6,7 @@
 #include "shell/auth/auth_column.h"
 #include "shell/auth/auth_layout.h"
 #include "shell/auth/clock_style.h"
-#include "shell/lockscreen/lock_screen.h"
+#include "lockscreen/lock_wallpaper.h"
 #include "shell/lockscreen/lock_surface.h"
 #include "shell/lockscreen/lock_thumbnail.h"
 #include "shell/settings/settings_control_factory.h"
@@ -44,7 +44,7 @@ namespace settings {
       if (own.empty()) {
         return ctx.wallpaper;
       }
-      if (LockScreen::liveWallpaperType(own).empty()) {
+      if (lock_wallpaper::liveType(own).empty()) {
         return own;
       }
       std::error_code error;

@@ -3,7 +3,7 @@
 
 #include "dbus/upower/upower_service.h"
 #include "render/scene/accessible.h"
-#include "shell/settings/settings_selection_style.h"
+#include "shell/group_card.h"
 #include "core/deferred_call.h"
 #include "system/activity_monitor.h"
 #include "system/battery_impact.h"
@@ -658,7 +658,7 @@ void ActivityWindow::bindTableSlot(Renderer& renderer, TableSlot& slot, const Ta
   }
   const float scale = uiScale();
   const bool selected = row->key == m_selectedKey;
-  const auto& selection = settings::selectionStyle();
+  const auto& selection = group_card::selectionStyle();
   slot.root->setFill(
       selected ? selection.rowFill : hovered ? colorSpecFromRole(ColorRole::Fill3) : clearColorSpec()
   );

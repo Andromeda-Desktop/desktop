@@ -1,6 +1,6 @@
 #include "shell/notification_center/notification_center_panel.h"
 
-#include "shell/notification_center/quiet_menu.h"
+#include "shell/notifications/quiet_menu.h"
 
 #include "clipboard/clipboard_service.h"
 #include "compositors/compositor_platform.h"
@@ -15,8 +15,8 @@
 #include "notification/verification_code.h"
 #include "render/scene/hover_tracker.h"
 #include "render/scene/input_area.h"
-#include "shell/notification_center/notification_icon.h"
-#include "shell/notification_center/notification_reply_field.h"
+#include "shell/notifications/notification_icon.h"
+#include "shell/notifications/notification_reply_field.h"
 #include "ui/controls/input.h"
 #include "shell/panel/panel_manager.h"
 #include "system/app_open.h"

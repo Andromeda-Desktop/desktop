@@ -7,7 +7,7 @@
 #include "lockscreen/lockscreen_settings.h"
 #include "session/session_settings.h"
 #include "session/session_action_meta.h"
-#include "shell/session/session_action_runner.h"
+#include "session/session_action_runner.h"
 
 #include <string>
 #include <string_view>

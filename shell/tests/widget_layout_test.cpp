@@ -5,7 +5,6 @@
 #include "core/deferred_call.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/toml.h"
-#include "shell/desktop/widget_editor_adapter.h"
 #include "shell/desktop/widget_layout.h"
 #include "tests/async_file_wait.h"
 #include "tests/test_check.h"
@@ -577,18 +576,6 @@ namespace {
     TEST_CHECK(layout.add(std::move(added), "DP-1", WidgetSize::Small, 0.0F, 1000.0F));
     TEST_CHECK((spotOf(layout, "second").size == GridSpan{5, 2}));
 
-    // The old editor's resize of a clock resizes its digits.
-    TEST_CHECK(layout.update("clock", "clock", true, {{"size", 100.0}}));
-    auto base = desktop_widgets::editorWidgets(layout);
-    auto edited = base;
-    const auto resized = std::ranges::find(edited, "clock", &DesktopWidgetState::id);
-    TEST_CHECK(resized != edited.end());
-    resized->boxWidth *= 2.0F;
-    resized->boxHeight *= 2.0F;
-    TEST_CHECK(desktop_widgets::applyEditorWidgets(layout, base, edited));
-    TEST_CHECK(std::get<double>(layout.widgets().front().settings.at("size")) == 200.0);
-    TEST_CHECK((spotOf(layout, "clock").size == GridSpan{5, 2}));
-
     // A footprint larger than a small screen is cut to its grid and comes back on the large one.
     const LayoutScreen small = makeScreen("DP-1", 640.0F, 480.0F);
     layout.setScreens({small});
@@ -795,80 +782,6 @@ namespace {
     const auto before = layout.widgets();
     TEST_CHECK(!layout.add(oldWidget("b", "", 0, 0), "DP-1", WidgetSize::Small, 0.0F, 0.0F));
     TEST_CHECK(layout.widgets() == before);
-  }
-
-  // The old editor's edits, and a config reload between two of them.
-  void checkEditorAdapter() {
-    const LayoutScreen first = makeScreen("DP-1", 1920.0F, 1080.0F);
-    const LayoutScreen second = makeScreen("DP-2", 1280.0F, 720.0F);
-    WidgetLayout layout;
-    // A widget that takes named sizes; a clock's resize is checkFootprints'.
-    GridWidgetState card = gridWidget("b", "DP-1", WidgetSize::Small, {4, 0, 0});
-    card.type = "weather";
-    layout.load(
-        {
-            gridWidget("a", "DP-1", WidgetSize::Small, {0, 0, 0}),
-            card,
-            oldWidget("away", "HDMI-A-1", 5.0F, 5.0F),
-        },
-        kVersion
-    );
-    layout.setScreens({first, second});
-
-    auto base = desktop_widgets::editorWidgets(layout);
-    TEST_CHECK(base.size() == 2 && base[0].boxWidth == 160.0F && base[0].outputName == "DP-1");
-    auto edited = base;
-
-    // Rotate and flip do nothing.
-    edited[0].rotationRad = 1.0F;
-    edited[0].flipX = true;
-    auto before = layout.widgets();
-    TEST_CHECK(!desktop_widgets::applyEditorWidgets(layout, base, edited));
-    TEST_CHECK(layout.widgets() == before && edited[0].rotationRad == 0.0F && !edited[0].flipX);
-
-    // A move onto a taken place goes to the nearest free one.
-    edited[0].cx = edited[1].cx;
-    edited[0].cy = edited[1].cy;
-    TEST_CHECK(desktop_widgets::applyEditorWidgets(layout, base, edited));
-    TEST_CHECK(!(spotOf(layout, "a").place == spotOf(layout, "b").place));
-    TEST_CHECK(spotOf(layout, "b").place == (GridPlace{4, 0, 0}));
-    // The editor is told where the widget went.
-    TEST_CHECK(edited.size() == 2 && (edited[0].cx != edited[1].cx || edited[0].cy != edited[1].cy));
-
-    // A resize picks the nearest size.
-    edited[1].boxWidth = 330.0F;
-    edited[1].boxHeight = 320.0F;
-    TEST_CHECK(desktop_widgets::applyEditorWidgets(layout, base, edited));
-    TEST_CHECK(spotOf(layout, "b").size == WidgetSize::Large && edited[1].boxWidth == 336.0F);
-
-    // A config reload while editing: the edit applies to the reloaded layout.
-    auto reloaded = layout.widgets();
-    reloaded.push_back(gridWidget("from-config", "DP-1", WidgetSize::Small, {0, 3, 0}));
-    layout.load(reloaded, kVersion);
-    edited[0].cx = second.width / 2.0F;
-    edited[0].cy = second.height / 2.0F;
-    edited[0].outputName = "DP-2";
-    TEST_CHECK(desktop_widgets::applyEditorWidgets(layout, base, edited));
-    TEST_CHECK(std::ranges::find(layout.widgets(), "a", &GridWidgetState::id)->outputName == "DP-2");
-    TEST_CHECK(std::ranges::contains(layout.widgets(), "from-config", &GridWidgetState::id));
-    TEST_CHECK(edited.size() == 3);
-
-    // Add, disable and remove.
-    DesktopWidgetState added;
-    added.id = "new";
-    added.outputName = "DP-1";
-    added.cx = 960.0F;
-    added.cy = 540.0F;
-    edited.push_back(added);
-    edited[0].enabled = false;
-    TEST_CHECK(desktop_widgets::applyEditorWidgets(layout, base, edited));
-    TEST_CHECK(spotOf(layout, "new").size == WidgetSize::Small);
-    TEST_CHECK(!std::ranges::find(layout.widgets(), "a", &GridWidgetState::id)->enabled);
-    std::erase_if(edited, [](const DesktopWidgetState& widget) { return widget.id == "b"; });
-    TEST_CHECK(desktop_widgets::applyEditorWidgets(layout, base, edited));
-    TEST_CHECK(!std::ranges::contains(layout.widgets(), "b", &GridWidgetState::id));
-    // The widget of an absent screen was never in the editor and is kept.
-    TEST_CHECK(std::ranges::contains(layout.widgets(), "away", &GridWidgetState::id));
   }
 
   // --- The saved file: the real ConfigService in a temporary home. ---
@@ -1163,7 +1076,6 @@ int main() {
   checkNewerVersion();
   checkTwoScreensOneName();
   checkFullGridRefusesAdd();
-  checkEditorAdapter();
   checkFootprints();
   for (unsigned seed = 1; seed <= 1500; ++seed) {
     Model(seed).run();

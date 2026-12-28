@@ -1,5 +1,6 @@
 #include "core/sys/sys.h"
 #include "application.h"
+#include "lockscreen/lock_wallpaper.h"
 #include "lockscreen/lockscreen_settings.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/heap.h"
@@ -473,7 +474,7 @@ Application::Application()
               .lockPicture =
                   [this](const std::string& connector) {
                     std::string path = m_lockScreen.wallpaperPathForOutput(connector);
-                    return LockScreen::liveWallpaperType(path).empty() ? path : std::string();
+                    return lock_wallpaper::liveType(path).empty() ? path : std::string();
                   },
               .desktopPictures = [this] { return m_desktopWidgetsController.depthWallpapers(); },
               .masksChanged =

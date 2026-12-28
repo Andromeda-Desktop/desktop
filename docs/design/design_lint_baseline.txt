@@ -1,4 +1,4 @@
-andromeda-ui/src/ui/controls/button.cpp|S1|badge->setPadding(2.0F, Style::spaceXs);
+andromeda-ui/src/ui/controls/button.cpp|S1|badge->setPadding(Style::scaledDefault(2.0F), Style::scaledDefault(Style::spaceXs));
 andromeda-ui/src/ui/controls/color_picker.cpp|S1|constexpr float kAlphaFieldWidth = 56.0F;
 andromeda-ui/src/ui/controls/color_picker.cpp|S1|constexpr float kFormatSelectWidth = 76.0F;
 andromeda-ui/src/ui/controls/color_picker.cpp|S1|constexpr float kHueThumbSize = 16.0F;
@@ -47,19 +47,10 @@ shell/src/shell/clipboard/clipboard_panel.cpp|S1|constexpr float kPreviewImageHe
 shell/src/shell/clipboard/clipboard_panel.cpp|S1|constexpr float kPreviewPlaceholderGlyphSize = 64.0F;
 shell/src/shell/clipboard/clipboard_panel.cpp|S1|constexpr float kRowHeightEstimate = 46.0F;
 shell/src/shell/control_center/detail/detail_page.cpp|S1|constexpr float kEmptyBodyMaxWidth = 320.0F; // rulebook 9.13
-shell/src/shell/control_center/sheet/calendar_page.cpp|S1|constexpr float kCalendarWeekColumnMinFontScale = 1.45F;
+shell/src/shell/calendar/calendar_page.cpp|S1|constexpr float kCalendarWeekColumnMinFontScale = 1.45F;
 shell/src/shell/control_center/sheet/quick_page.cpp|S1|strip->setGap(2.0F * Tokens::componentSheetPadding * s);
 shell/src/shell/desktop/desktop_widget_factory.cpp|S1|constexpr float kDefaultBgPadding = 10.0F;
 shell/src/shell/desktop/desktop_widget_factory.cpp|S1|constexpr float kDefaultBgRadius = 12.0F;
-shell/src/shell/desktop/editor/desktop_widgets_editor.cpp|S1|.configure = [](Select& select) { select.setMinWidth(200.0F); },
-shell/src/shell/desktop/editor/desktop_widgets_editor.cpp|S1|constexpr float kCenterGuideThickness = 3.0F;
-shell/src/shell/desktop/editor/desktop_widgets_editor.cpp|S1|constexpr float kHandleSize = 14.0F;
-shell/src/shell/desktop/editor/desktop_widgets_editor.cpp|S1|constexpr float kRotatePadding = 14.0F;
-shell/src/shell/desktop/editor/desktop_widgets_editor_settings.cpp|S1|.padding = 2.0F,
-shell/src/shell/desktop/editor/desktop_widgets_editor_settings.cpp|S1|.width = 52.0F,
-shell/src/shell/desktop/editor/desktop_widgets_editor_settings.cpp|S1|constexpr float kInspectorCloseSize = 22.0F;
-shell/src/shell/desktop/editor/desktop_widgets_editor_settings.cpp|S1|constexpr float kInspectorWidth = 520.0F;
-shell/src/shell/desktop/editor/desktop_widgets_editor_settings.cpp|S1|constexpr float kSettingRowHeight = 34.0F;
 shell/src/shell/desktop/widgets/desktop_audio_visualizer_widget.cpp|S1|constexpr float kDefaultVisualizerHeight = 96.0F;
 shell/src/shell/desktop/widgets/desktop_audio_visualizer_widget.cpp|S1|constexpr float kDefaultVisualizerWidth = 240.0F;
 shell/src/shell/desktop/widgets/desktop_calendar_widget.cpp|S1|constexpr float kCalendarWidth = 340.0F;
@@ -97,25 +88,25 @@ shell/src/shell/desktop/widgets/desktop_weather_widget.cpp|S1|constexpr float kG
 shell/src/shell/desktop/widgets/desktop_weather_widget.cpp|S1|constexpr float kLineGap = 2.0F;
 shell/src/shell/display_mode/display_mode_panel.cpp|S1|constexpr float kButtonHeight = 112.0F;
 shell/src/shell/display_mode/display_mode_panel.cpp|S1|constexpr float kButtonWidth = 176.0F;
-shell/src/shell/dock/dock_context_menu.cpp|S1|constexpr float kMenuWidth = 240.0F;
+shell/src/shell/dock_context_menu.cpp|S1|constexpr float kMenuWidth = 240.0F;
 shell/src/dock/dock_geometry.cpp|S1|constexpr float kBadgeMinSize = 16.0F;
 shell/src/shell/dock/dock_items.cpp|S1|constexpr float kBadgeMinSize = 16.0F;
 shell/src/shell/dock/dock_items.cpp|S1|constexpr float kDotMinSize = 4.0F;
 shell/src/shell/dock/dock_items.cpp|S1|constexpr float kDotSizeRatio = 0.09F;
-shell/src/shell/live_activity/live_activity_island.cpp|S1|auto bar = ui::box({.out = &inst.barBox[i], .fill = colorSpecFromRole(ColorRole::Accent), .radius = 1.5F});
-shell/src/shell/live_activity/live_activity_island.cpp|S1|bar->setSize(kBarWidth, 6.0F);
-shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kBarGap = 2.0F;
-shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kBarWidth = 3.0F;
-shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kCaptionGap = 8.0F;
-shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kCompactWidth = 360.0F;
-shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kHoverButtonGap = 8.0F;
-shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kHoverGap = 12.0F;
-shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kMinCardHeight = 56.0F;
-shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kMinCardWidth = 240.0F;
-shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kOsdBarHeight = 4.0F;
-shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kTitleMaxWidth = 158.0F;
-shell/src/shell/live_activity/live_activity_island.cpp|S1|constexpr float kWidth = 440.0F;
-shell/src/shell/live_activity/live_activity_island.cpp|S1|{.align = FlexAlign::Center, .gap = 12.0F, .paddingH = 16.0F, .width = inst.width, .height = kHeight},
+shell/src/shell/island/live_activity_island.cpp|S1|auto bar = ui::box({.out = &inst.barBox[i], .fill = colorSpecFromRole(ColorRole::Accent), .radius = 1.5F});
+shell/src/shell/island/live_activity_island.cpp|S1|bar->setSize(kBarWidth, 6.0F);
+shell/src/shell/island/live_activity_island.cpp|S1|constexpr float kBarGap = 2.0F;
+shell/src/shell/island/live_activity_island.cpp|S1|constexpr float kBarWidth = 3.0F;
+shell/src/shell/island/live_activity_island.cpp|S1|constexpr float kCaptionGap = 8.0F;
+shell/src/shell/island/live_activity_island.cpp|S1|constexpr float kCompactWidth = 360.0F;
+shell/src/shell/island/live_activity_island.cpp|S1|constexpr float kHoverButtonGap = 8.0F;
+shell/src/shell/island/live_activity_island.cpp|S1|constexpr float kHoverGap = 12.0F;
+shell/src/shell/island/live_activity_island.cpp|S1|constexpr float kMinCardHeight = 56.0F;
+shell/src/shell/island/live_activity_island.cpp|S1|constexpr float kMinCardWidth = 240.0F;
+shell/src/shell/island/live_activity_island.cpp|S1|constexpr float kOsdBarHeight = 4.0F;
+shell/src/shell/island/live_activity_island.cpp|S1|constexpr float kTitleMaxWidth = 158.0F;
+shell/src/shell/island/live_activity_island.cpp|S1|constexpr float kWidth = 440.0F;
+shell/src/shell/island/live_activity_island.cpp|S1|{.align = FlexAlign::Center, .gap = 12.0F, .paddingH = 16.0F, .width = inst.width, .height = kHeight},
 shell/src/shell/lockscreen/lock_phone_row.cpp|S1|constexpr float kMaxPlayerWidth = 320.0F;
 shell/src/shell/lockscreen/lock_surface.cpp|D1|m_transitionProgress, 0.0F, durationMs, Easing::EaseInOutCubic,
 shell/src/shell/lockscreen/lock_surface.cpp|S1|.gap = 2.0F,

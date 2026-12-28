@@ -1,9 +1,7 @@
 #include "launcher/panel_provider.h"
 
-#include "core/deferred_call.h"
 #include "i18n/i18n.h"
 #include "launcher/panel_catalog.h"
-#include "shell/panel/panel_manager.h"
 #include "util/fuzzy_match.h"
 #include "util/string_utils.h"
 
@@ -24,8 +22,7 @@ namespace {
 
 } // namespace
 
-PanelProvider::PanelProvider(PanelManager* panelManager, Hooks hooks)
-    : m_hooks(std::move(hooks)), m_panelManager(panelManager) {}
+PanelProvider::PanelProvider(Hooks hooks) : m_hooks(std::move(hooks)) {}
 
 std::string PanelProvider::displayName() const { return i18n::tr("launcher.providers.panel.title"); }
 
@@ -42,15 +39,11 @@ std::optional<LauncherResult> PanelProvider::resultById(const std::string& id) c
 }
 
 std::vector<LauncherResult> PanelProvider::panels(std::string_view text, bool prefixed) const {
-  if (m_panelManager == nullptr) {
-    return {};
-  }
-
   static const std::vector<std::string> kIgnoredPanels{"polkit", "setup-wizard", "test", "launcher"};
   const std::vector<std::string>& ignored = kIgnoredPanels;
 
   std::vector<std::pair<std::string, panel_catalog::Description>> entries;
-  const auto ids = prefixed ? m_panelManager->availablePanelIds() : std::vector<std::string>{};
+  const auto ids = prefixed && m_hooks.panelIds ? m_hooks.panelIds() : std::vector<std::string>{};
   entries.reserve(ids.size());
   for (const auto& panelId : ids) {
     if (std::ranges::contains(ignored, panelId)) {
@@ -214,19 +207,8 @@ bool PanelProvider::setControl(const LauncherResult& result, double value) {
 }
 
 bool PanelProvider::activate(const LauncherResult& result) {
-  if (m_panelManager == nullptr) {
+  if (!m_hooks.open || (!result.providerId.empty() && result.providerId != id())) {
     return false;
-  }
-  if (!result.providerId.empty() && result.providerId != id()) {
-    return false;
-  }
-
-  PanelManager* panelManager = m_panelManager;
-  wl_output* output = nullptr;
-  std::string sourceBarName;
-  if (panelManager->isOpenPanel("launcher")) {
-    output = panelManager->attachedPanelOutput();
-    sourceBarName = panelManager->attachedSourceBarName();
   }
 
   std::string panelId = result.id;
@@ -235,29 +217,7 @@ bool PanelProvider::activate(const LauncherResult& result) {
     context = panelId.substr(kControlCenterTabPrefix.size());
     panelId = "control-center";
   }
-
-  // Preserve the launcher's output and source bar across its close, then defer
-  // the toggle so that close cannot immediately undo the selected panel's open.
-  // An open app window (Wallpaper) gets its token from the pick now, while the launcher surface is alive, and a pick
-  // of it opens it: a toggle would close the focused window the user asked for.
-  const bool windowOpen = panelManager->windowPanelOpen(panelId);
-  panelManager->openWindowFromInput(
-      true, windowOpen,
-      [panelManager, windowOpen, panelId = std::move(panelId), context = std::move(context), output,
-       sourceBarName = std::move(sourceBarName)](std::string token) {
-        DeferredCall::callLater([panelManager, windowOpen, panelId, context, output, sourceBarName,
-                                 token = std::move(token)] {
-          PanelOpenRequest request{
-              .output = output, .context = context, .sourceBarName = sourceBarName, .activationToken = token
-          };
-          if (windowOpen) {
-            panelManager->openPanel(panelId, std::move(request));
-          } else {
-            panelManager->togglePanel(panelId, std::move(request));
-          }
-        });
-      }
-  );
+  m_hooks.open(std::move(panelId), std::move(context));
   return true;
 }
 

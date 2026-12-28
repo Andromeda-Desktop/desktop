@@ -1,7 +1,7 @@
 #pragma once
 
 #include "app/service_host.h"
-#include "shell/session/session_guard.h"
+#include "session/session_guard.h"
 
 #include <cstdint>
 #include <functional>

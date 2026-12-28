@@ -11,7 +11,7 @@
 #include "dock/dock_geometry.h"
 #include "render/scene/input_dispatcher.h"
 #include "shell/dock/dock_items.h"
-#include "shell/dock/dock_model.h"
+#include "dock/dock_model.h"
 #include "shell/dock/dock_state.h"
 #include "ui/style.h"
 #include "wayland/glass_surface.h"

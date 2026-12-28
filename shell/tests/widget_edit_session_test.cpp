@@ -1,4 +1,4 @@
-#include "shell/desktop/edit/widget_edit_session.h"
+#include "shell/desktop_layer/edit/widget_edit_session.h"
 #include "tests/test_check.h"
 
 #include <algorithm>

@@ -1,4 +1,4 @@
-#include "shell/live_activity/island_banner_swap.h"
+#include "shell/island/island_banner_swap.h"
 #include "tests/test_check.h"
 
 namespace {

@@ -43,7 +43,7 @@ class LinkService;
 class BrightnessService;
 class ClipboardService;
 class EasyEffectsService;
-class ScreenshotService;
+class ScreenshotSwitch;
 class INetworkService;
 class NotificationManager;
 class PipeWireService;
@@ -83,9 +83,6 @@ public:
   void show();
   void hide();
   void toggle();
-  /// Hides bars while a full-screen overlay editor (e.g. lockscreen widget layout) is active.
-  void suppressDisplay();
-  void unsuppressDisplay();
   [[nodiscard]] bool isVisible() const noexcept;
   void onOutputChange();
   void onWorkspaceChanged();
@@ -291,7 +288,7 @@ private:
   BrightnessService* m_brightness = nullptr;
   LockKeysService* m_lockKeys = nullptr;
   ClipboardService* m_clipboard = nullptr;
-  ScreenshotService* m_screenshots = nullptr;
+  ScreenshotSwitch* m_screenshots = nullptr;
   FileWatcher* m_fileWatcher = nullptr;
   scripting::ScriptApiContext* m_scriptApi = nullptr;
   // Every widget factory, the first and each one a reload builds, gets all of these.
@@ -326,8 +323,6 @@ private:
   Timer m_workspacePeekHideTimer;
   std::unordered_set<std::uint32_t> m_pendingWorkspaceRevealOutputs;
   std::unordered_map<std::uint32_t, std::string> m_lastActiveWorkspaceByOutput;
-  bool m_overlayDisplaySuppressed = false;
-  bool m_wasVisibleBeforeOverlaySuppress = false;
   bool m_hidingUpdateQueued = false;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
 };

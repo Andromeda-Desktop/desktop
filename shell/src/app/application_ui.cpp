@@ -136,7 +136,7 @@
 #include "shell/phone/phone_panel.h"
 #include "shell/polkit/polkit_panel.h"
 #include "shell/quick_capture/quick_capture_panel.h"
-#include "shell/session/power_inhibitors.h"
+#include "session/power_inhibitors.h"
 #include "shell/session/session_ipc.h"
 #include "shell/settings/settings_provider.h"
 #include "shell/settings/speaker_sound.h"
@@ -1715,10 +1715,6 @@ void Application::initBarDockAndLayout() {
   );
 
   m_layerPopupHosts.registerHost(
-      [this](Surface* surface) { return m_lockscreenWidgetsController.popupParentContextForSurface(surface); }, {}, {},
-      [this] { return m_lockscreenWidgetsController.fallbackPopupParentContext(); }
-  );
-  m_layerPopupHosts.registerHost(
       [this](Surface* surface) { return m_panelManager.popupParentContextForSurface(surface); },
       [this](Surface* surface) {
         m_panelManager.beginAttachedPopup(surface);
@@ -1806,9 +1802,6 @@ void Application::initDockAndWidgetControllers() {
   m_lockscreenWidgetsController.initialize({
       .widgets = lockscreenWidgetServices,
       .lockScreen = m_lockScreen,
-      .bar = m_bar,
-      .dock = m_dock,
-      .desktopWidgets = &m_desktopWidgetsController,
   });
   m_desktopWidgetsController.initialize({
       .widgets = desktopWidgetServices,
@@ -1860,21 +1853,18 @@ void Application::initDockAndWidgetControllers() {
       [this] { m_desktopWidgetsController.requestUpdate(); }, "desktop-quick-buttons"
   );
   m_desktopWidgetsController.setOnEnterEditCallback([this] { m_settingsWindow.closeForWidgetEditor(); });
-  m_lockscreenWidgetsController.setOnEnterEditCallback([this] { m_settingsWindow.closeForWidgetEditor(); });
   // The editor is a full-screen preview on the overlay layer: the island must not draw over its top bar.
   m_lockscreenWidgetsController.setLockEditorOpenChangedCallback([this](bool open) {
     m_liveActivity.setUnderEditor(open);
   });
   startWaiting(*m_wallpaperDepthModule);
-  const auto restoreSettingsAfterWidgetEditor = [this] {
+  m_desktopWidgetsController.setOnExitEditCallback([this] {
     DeferredCall::callLaterIfAlive(m_alive, [this] {
       if (!m_desktopWidgetsController.isEditing() && !m_lockscreenWidgetsController.isEditing()) {
         m_settingsWindow.reopenAfterWidgetEditor();
       }
     });
-  };
-  m_desktopWidgetsController.setOnExitEditCallback(restoreSettingsAfterWidgetEditor);
-  m_lockscreenWidgetsController.setOnExitEditCallback(restoreSettingsAfterWidgetEditor);
+  });
   m_poll.iconTheme.setChangeCallback([this] { onIconThemeChanged(); });
 }
 

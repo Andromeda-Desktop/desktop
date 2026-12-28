@@ -10,7 +10,7 @@
 #include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
-#include "shell/control_center/sheet/calendar_page.h"
+#include "shell/calendar/calendar_page.h"
 #include "shell/control_center/sheet/power_menu_page.h"
 #include "shell/control_center/sheet/quick_page.h"
 #include "shell/control_center/sheet/weather_page.h"
