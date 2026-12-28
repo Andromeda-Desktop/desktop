@@ -66,7 +66,9 @@ namespace {
       andromeda::crash::install(component, "1.2 (gabc)");
       record::RunRecord run(component, "1.2 (gabc)", log);
       home.addLine("the last thing " + component + " did");
-      while (!fs::exists(home.root / "andromeda/running" / (component + "-" + std::to_string(getpid()) + ".txt"))) {
+      const fs::path note = home.root / "andromeda/running" / (component + "-" + std::to_string(getpid()) + ".txt");
+      // The note is a file before it has its text; log_from is its last line.
+      while (!record::detail::parseNote(record::detail::readFile(note)).contains("log_from")) {
         usleep(1000);
       }
       if (end == End::Killed) {
