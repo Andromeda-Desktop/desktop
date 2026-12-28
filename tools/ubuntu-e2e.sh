@@ -155,7 +155,7 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
   for t in $SCRIPTS; do
     n=$(basename "$t" .sh); ! grep -qx "$n" tests/e2e/helpers.txt || continue
     touch "$d/started"
-    rc=0; timeout -k 10 900 bash "$t" > "$d/$n.log" 2>&1 || rc=$?
+    rc=0; timeout -k 10 900 bash "$t" > "$d/$n.log" 2>&1 || rc=$?; sed -n "/^@@SHOT/,/^@@END/p" "$d/$n.log"
     case $rc in 0) echo "pass $n" ;; 77) echo "skip $n" ;; *) echo "FAIL $n"; why "$n"; echo "$n" >> /src/e2e-failed.txt ;; esac
   done
   step scripts
