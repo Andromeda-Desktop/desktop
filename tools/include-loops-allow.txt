@@ -12,28 +12,24 @@ compositor 12
   view
   workspace
   xwayland
-compositor-files 22
-  client_protocols
-  close_snapshots
+compositor-files 9
   displaced_windows
+  layer_surface
+  popup
+  registry
+  scratchpad
+  tab_presenter
+  view
+  windows
+  workspace
+compositor-files 8
+  client_protocols
   effect_registry
   effect_slots
   fifo
-  layer_surface
-  opening_look
   output
-  popup
-  popup_motion
-  registry
-  scratchpad
   screen_freeze
   screens
-  ssd_frame
-  tab_presenter
-  view
-  view/effects
-  windows
-  workspace
   zoom
 compositor-files 4
   actions

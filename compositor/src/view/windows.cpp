@@ -5,7 +5,9 @@
 #include "view/view.h"
 #include "workspace/scratchpad.h"
 
+#include <algorithm>
 #include <ranges>
+#include <string_view>
 #include <utility>
 
 namespace andromeda {
@@ -44,6 +46,37 @@ namespace andromeda {
     for (const auto& layer : m_layerSurfaces) {
       layer->notifyOutputScale();
     }
+  }
+
+  std::vector<View*> Windows::sorted() const {
+    std::vector<View*> sorted;
+    for (const auto& view : m_registry.all()) {
+      if (view->mapped()) {
+        sorted.push_back(view.get());
+      }
+    }
+    std::ranges::stable_sort(sorted, [](const View* lhs, const View* rhs) {
+      const char* left = lhs->extForeignIdentifier();
+      const char* right = rhs->extForeignIdentifier();
+      if (left == nullptr || right == nullptr) {
+        return left != nullptr && right == nullptr;
+      }
+      return std::string_view(left) < std::string_view(right);
+    });
+    return sorted;
+  }
+
+  std::vector<WindowEffectSlots> Windows::effectSlots() const {
+    std::vector<WindowEffectSlots> slots;
+    for (View* view : sorted()) {
+      const char* id = view->extForeignIdentifier();
+      slots.push_back({
+          .id = id != nullptr ? id : "",
+          .border = view->effectSlot(EffectKind::Border),
+          .window = view->effectSlot(EffectKind::Window),
+      });
+    }
+    return slots;
   }
 
   void Windows::attachScratchpads(std::unique_ptr<ScratchpadManager> scratchpads) {

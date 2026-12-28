@@ -5,11 +5,10 @@
 #include "core/animation_loop.h"
 #include "core/log.h"
 #include "model/model_context.h"
+#include "model/window_effects_port.h"
 #include "output/identity.h"
 #include "output/output.h"
 #include "output/screens.h"
-#include "view/view.h"
-#include "view/windows.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -24,10 +23,8 @@ namespace andromeda {
     assert(!m_model.animation.handlingOutputFrame());
     std::vector<const EffectSlot*> slots;
     if (pool.kind == EffectKind::Border || pool.kind == EffectKind::Window) {
-      for (const auto& view : m_model.windows.all()) {
-        if (view->mapped()) {
-          slots.push_back(&view->effectSlot(pool.kind));
-        }
+      for (const WindowEffectSlots& window : m_model.ports.windowEffects->effectSlots()) {
+        slots.push_back(pool.kind == EffectKind::Border ? &window.border : &window.window);
       }
     } else if (pool.kind == EffectKind::Screen) {
       for (const auto& output : m_model.screens.all()) {
@@ -46,35 +43,15 @@ namespace andromeda {
         selectors.push_back(*slot.runtimeSelector);
       }
     };
-    for (const auto& view : m_model.windows.all()) {
-      if (view->mapped()) {
-        add(view->effectSlot(EffectKind::Border));
-        add(view->effectSlot(EffectKind::Window));
-      }
+    for (const WindowEffectSlots& window : m_model.ports.windowEffects->effectSlots()) {
+      add(window.border);
+      add(window.window);
     }
     for (const auto& output : m_model.screens.all()) {
       add(output->screenEffectSlot());
     }
     add(m_cursor);
     return selectors;
-  }
-
-  std::vector<View*> EffectSlots::sortedViews() const {
-    std::vector<View*> sorted;
-    for (const auto& view : m_model.windows.all()) {
-      if (view->mapped()) {
-        sorted.push_back(view.get());
-      }
-    }
-    std::ranges::stable_sort(sorted, [](const View* lhs, const View* rhs) {
-      const char* left = lhs->extForeignIdentifier();
-      const char* right = rhs->extForeignIdentifier();
-      if (left == nullptr || right == nullptr) {
-        return left != nullptr && right == nullptr;
-      }
-      return std::string_view(left) < std::string_view(right);
-    });
-    return sorted;
   }
 
   void EffectSlots::resolve(EffectSlot& slot, EffectKind kind, bool active) {
@@ -115,11 +92,10 @@ namespace andromeda {
         kLog.warn("{}: dropping invalid {} effect override '{}'", owner, effectKindName(kind), *dropped);
       }
     };
-    for (View* view : sortedViews()) {
-      const char* id = view->extForeignIdentifier();
-      const std::string owner = "window " + std::string(id != nullptr ? id : "<unidentified>");
-      prune(view->effectSlot(EffectKind::Border), EffectKind::Border, owner);
-      prune(view->effectSlot(EffectKind::Window), EffectKind::Window, owner);
+    for (const WindowEffectSlots& window : m_model.ports.windowEffects->effectSlots()) {
+      const std::string owner = "window " + std::string(!window.id.empty() ? window.id : "<unidentified>");
+      prune(window.border, EffectKind::Border, owner);
+      prune(window.window, EffectKind::Window, owner);
     }
     std::vector<Output*> sorted;
     for (const auto& output : m_model.screens.all()) {

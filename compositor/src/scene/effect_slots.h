@@ -9,7 +9,6 @@
 namespace andromeda {
 
   class Output;
-  class View;
   struct ModelContext;
 
   // Which preset every effect slot shows. Windows and outputs keep their own slots; the cursor's slot lives here, with
@@ -24,8 +23,6 @@ namespace andromeda {
     [[nodiscard]] const EffectSlot& cursorSlot() const { return m_cursor; }
     [[nodiscard]] EffectHoldCounts holdCounts(const EffectPool& pool, const EffectSlot* excluded = nullptr) const;
     [[nodiscard]] std::vector<std::string> runtimeSelectors() const;
-    // Mapped windows in stable foreign-identifier order, those without one last.
-    [[nodiscard]] std::vector<View*> sortedViews() const;
     void resolve(EffectSlot& slot, EffectKind kind, bool active = true);
     void resolveOutput(Output& output);
     // Takes the cursor's preset from the configuration.

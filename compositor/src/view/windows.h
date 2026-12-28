@@ -1,5 +1,6 @@
 #pragma once
 
+#include "model/window_effects_port.h"
 #include "view/registry.h"
 
 #include <memory>
@@ -13,7 +14,7 @@ namespace andromeda {
   class ScratchpadManager;
 
   // Every window and layer surface, the scratchpads that hold some of them, and the pictures closed ones leave behind.
-  class Windows {
+  class Windows final : public WindowEffectsPort {
   public:
     Windows();
     ~Windows();
@@ -23,6 +24,9 @@ namespace andromeda {
     [[nodiscard]] ViewRegistry& registry() { return m_registry; }
     [[nodiscard]] const ViewRegistry& registry() const { return m_registry; }
     [[nodiscard]] std::span<const std::unique_ptr<View>> all() const { return m_registry.all(); }
+    // Mapped windows in stable foreign-identifier order, those without one last.
+    [[nodiscard]] std::vector<View*> sorted() const;
+    [[nodiscard]] std::vector<WindowEffectSlots> effectSlots() const override;
 
     [[nodiscard]] std::span<const std::unique_ptr<LayerSurface>> layerSurfaces() const { return m_layerSurfaces; }
     void addLayerSurface(std::unique_ptr<LayerSurface> surface);

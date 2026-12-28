@@ -1155,6 +1155,7 @@ namespace andromeda {
     m_ports.events = this;
     m_ports.outputPolicy = this;
     m_ports.overlay = this;
+    m_ports.windowEffects = &m_windows;
 
     m_device.setDisplay(wl_display_create());
     if (m_device.display() == nullptr) {

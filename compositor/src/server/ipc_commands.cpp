@@ -1168,7 +1168,7 @@ namespace andromeda {
       );
     }
     nlohmann::json owners = nlohmann::json::array();
-    for (const View* view : server.effectSlots().sortedViews()) {
+    for (const View* view : server.model().windows.sorted()) {
       const char* id = view->extForeignIdentifier();
       owners.push_back({
           {"type", "window"},

@@ -13,6 +13,7 @@ namespace andromeda {
   class OverviewPort;
   class PointerPort;
   class StillPort;
+  class WindowEffectsPort;
   class XwaylandPort;
 
   // The parts of the policies that the model talks to. Most put themselves in while they live, and a stand-in that does
@@ -28,6 +29,7 @@ namespace andromeda {
     ModelEvents* events = nullptr;
     OutputPolicyPort* outputPolicy = nullptr;
     OverlayPort* overlay = nullptr;
+    WindowEffectsPort* windowEffects = nullptr;
 
     OverviewPort* overview;
     PointerPort* pointer;

@@ -234,7 +234,7 @@ namespace andromeda {
       m_cursor->cancelStaleTiledResize();
     }
     if (effects.viewChrome) {
-      for (View* view : m_effectSlots.sortedViews()) {
+      for (View* view : m_windows.sorted()) {
         view->refreshConfigChrome();
       }
       Popup::applyGlassToAll();
@@ -249,7 +249,7 @@ namespace andromeda {
       }
     }
     if (effects.effects && !effects.viewChrome) {
-      for (View* view : m_effectSlots.sortedViews()) {
+      for (View* view : m_windows.sorted()) {
         view->applyDynamicRules();
       }
     }
