@@ -547,11 +547,14 @@ void TaskbarWidget::keepDockOrder(std::vector<TaskModel>& tasks) const {
 
 std::string TaskbarWidget::describeDock() const {
   std::string out;
-  const auto line = [&out](std::string_view name, std::string_view state, std::size_t unread, const Node& node) {
-    float x = 0.0F;
-    float y = 0.0F;
-    Node::absolutePosition(&node, x, y);
-    out += std::format("{}|{}|{}|{:.0f},{:.0f}\n", name, state, unread, x + node.width() * 0.5F, y + node.height() * 0.5F);
+  // Where a place is, also while its icon still grows or glides into it.
+  float x = 0.0F;
+  float y = 0.0F;
+  Node::absolutePosition(m_taskStrip, x, y);
+  const auto line = [&](std::string_view name, std::string_view state, std::size_t unread, const Node& node) {
+    out += std::format(
+        "{}|{}|{}|{:.0f},{:.0f}\n", name, state, unread, x + node.x() + node.width() * 0.5F, y + node.y() + node.height() * 0.5F
+    );
   };
   const auto stateOf = [](const TaskModel& task) {
     return !task.running ? "closed" : task.active ? "active" : task.here ? "open" : "elsewhere";
