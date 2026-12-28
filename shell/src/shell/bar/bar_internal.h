@@ -120,6 +120,12 @@ namespace bar_detail {
   };
   // The lane's islands: split at every shown island_break, so one segment when no break is shown.
   [[nodiscard]] std::vector<BarLaneSegment> barLaneSegments(const BarInstance& instance, std::size_t lane);
+  // How far the lane's first and last islands reach past its widgets. An end with a whole island's widget has none.
+  struct BarLaneOverhang {
+    float start = 0.0F;
+    float end = 0.0F;
+  };
+  [[nodiscard]] BarLaneOverhang barLaneOverhang(const BarInstance& instance, std::size_t lane);
   // Shows or hides each island_break of the lanes and sizes it so the islands it separates sit islandGap apart.
   void resolveIslandBreaks(BarInstance& instance, Renderer& renderer, float areaW, float areaH);
   // Adds extra islands until every island_break of the bar has one.
