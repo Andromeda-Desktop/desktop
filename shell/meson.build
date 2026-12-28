@@ -620,7 +620,6 @@ _noctalia_source_paths = [
   'src/shell/safe_mode/safe_mode_panel.cpp',
   'src/shell/stats/stats_panel.cpp',
   'src/shell/switcher/window_switcher.cpp',
-  'src/shell/switcher/window_switcher_settings.cpp',
   'src/shell/switcher/window_switcher_style.cpp',
   'src/shell/switcher/window_switcher_carousel_style.cpp',
   'src/shell/switcher/window_switcher_compact_style.cpp',
@@ -992,7 +991,6 @@ _noctalia_source_paths = [
   'src/capture/code_reader.cpp',
   'src/capture/color_reader.cpp',
   'src/capture/screenshot_service.cpp',
-  'src/capture/screenshot_settings.cpp',
   'src/capture/capture_selection.cpp',
   'src/capture/capture_preview.cpp',
   'src/capture/capture_preview_ui.cpp',
@@ -1120,17 +1118,74 @@ configure_file(output: 'shell_feature_list.h', configuration: _shell_feature_lis
 foreach feature : _shell_features
   _noctalia_source_paths += 'src/app/features/@0@.cpp'.format(feature)
 endforeach
-_noctalia_sources = []
-_noctalia_cold_sources = []
+# Every source belongs to one library by its folder: a feature, the app layer that joins the features, or the services
+# and shared UI below them (the layers of docs/modules.toml).
+_feature_dirs = {
+  'activity': 'src/shell/activity/',
+  'bar': 'src/shell/bar/',
+  'calendar': 'src/shell/calendar_panel/',
+  'capture': 'src/capture/',
+  'captions': 'src/shell/captions/',
+  'clipboard': 'src/shell/clipboard/',
+  'control-center': 'src/shell/control_center/',
+  'desktop-layer': 'src/shell/desktop_layer/',
+  'desktop-layout': 'src/shell/desktop_layout/',
+  'display-mode': 'src/shell/display_mode/',
+  'dock': 'src/shell/dock/',
+  'greeter-sync': 'src/shell/greeter/',
+  'hot-corners': 'src/shell/hot_corners/',
+  'hover-click': 'src/shell/hover_click/',
+  'island': 'src/shell/island/',
+  'large-text': 'src/shell/large_text/',
+  'lock-screen': 'src/shell/lockscreen/',
+  'notification-center': 'src/shell/notification_center/',
+  'phone': 'src/shell/phone/',
+  'plugin-layer': 'src/shell/plugin_layer/',
+  'polkit': 'src/shell/polkit/',
+  'quick-capture': 'src/shell/quick_capture/',
+  'safe-mode': 'src/shell/safe_mode/',
+  'session': 'src/shell/session/',
+  'shelf': 'src/shell/shelf/',
+  'stats': 'src/shell/stats/',
+  'switcher': 'src/shell/switcher/',
+  'tray': 'src/shell/tray/',
+  'wallpaper': 'src/shell/wallpaper/',
+  'window-menu': 'src/shell/window_menu/',
+}
+_app_dirs = [
+  'src/app/', 'src/askpass/', 'src/debug/', 'src/greeter/', 'src/shell/settings/', 'src/shell/setup/',
+  'src/shell/setup_wizard/', 'src/shell/test/',
+]
+_feature_sources = {}
+_app_sources = []
+_app_cold_sources = []
+_shared_sources = []
+_shared_cold_sources = []
 foreach path : _noctalia_source_paths
+  owner = ''
+  foreach name, dir : _feature_dirs
+    if path.startswith(dir)
+      owner = name
+    endif
+  endforeach
+  app = false
+  foreach dir : _app_dirs
+    app = app or path.startswith(dir)
+  endforeach
   cold = false
   foreach dir : _noctalia_cold_dirs
     cold = cold or path.startswith(dir)
   endforeach
-  if cold
-    _noctalia_cold_sources += files(path)
+  if owner != ''
+    _feature_sources += {owner: _feature_sources.get(owner, []) + files(path)}
+  elif app and cold
+    _app_cold_sources += files(path)
+  elif app
+    _app_sources += files(path)
+  elif cold
+    _shared_cold_sources += files(path)
   else
-    _noctalia_sources += files(path)
+    _shared_sources += files(path)
   endif
 endforeach
 
@@ -1461,6 +1516,9 @@ shell_chrome_lib = static_library('shell_chrome',
     'src/dbus/bluetooth/bluetooth_settings.cpp',
     'src/dbus/mpris/mpris_settings.cpp',
     'src/capture/picture_text_settings.cpp',
+    'src/capture/screenshot_settings.cpp',
+    'src/launcher/launcher_settings.cpp',
+    'src/shell/switcher/window_switcher_settings.cpp',
     'src/shell/greeter/greeter_sync_settings.cpp',
     'src/shell/panel/panel_settings.cpp',
     'src/desktop_icons/desktop_icons_settings.cpp',
@@ -1509,22 +1567,6 @@ shell_chrome_lib = static_library('shell_chrome',
   cpp_args: _noctalia_cpp_args,
 )
 
-# What a feature's library and tests link instead of the shell.
-shell_base_dep = declare_dependency(
-  link_with: [
-    shell_chrome_lib,
-    shell_scripting_lib,
-    shell_config_lib,
-    shell_services_lib,
-    shell_services_cold_lib,
-    atomic_file_lib,
-  ],
-  dependencies: _noctalia_dependencies,
-  include_directories: _noctalia_inc,
-  compile_args: _noctalia_compile_definitions,
-  sources: _protocol_headers,
-)
-
 launcher_lib = static_library('launcher',
   sources: files(
     'src/launcher/app_provider.cpp',
@@ -1538,7 +1580,6 @@ launcher_lib = static_library('launcher',
     'src/launcher/emoji_provider.cpp',
     'src/launcher/files_provider.cpp',
     'src/launcher/focus_provider.cpp',
-    'src/launcher/launcher_settings.cpp',
     'src/launcher/math_provider.cpp',
     'src/launcher/menu_provider.cpp',
     'src/launcher/panel_catalog.cpp',
@@ -1573,8 +1614,33 @@ launcher_lib = static_library('launcher',
   cpp_pch: _feature_pch,
 )
 
+# The rest of the services and the UI that several features share.
+shell_shared_lib = static_library('shell_shared',
+  sources: _shared_sources + _protocol_headers + [_git_revision_h],
+  dependencies: _noctalia_dependencies,
+  include_directories: _noctalia_inc,
+  cpp_args: _noctalia_cpp_args,
+)
+shell_shared_cold_lib = static_library('shell_shared_cold',
+  sources: _shared_cold_sources + _protocol_headers + [_git_revision_h],
+  dependencies: _noctalia_dependencies,
+  include_directories: _noctalia_inc,
+  cpp_args: _noctalia_cpp_args + _noctalia_cold_args,
+)
+
+_feature_libs = {'launcher': launcher_lib}
+foreach name, sources : _feature_sources
+  _feature_libs += {name: static_library('feature-' + name,
+    sources: sources + _protocol_headers,
+    dependencies: _noctalia_dependencies,
+    include_directories: _noctalia_inc,
+    cpp_args: [_noctalia_cpp_args, _quick_args],
+    cpp_pch: _feature_pch,
+  )}
+endforeach
+
 noctalia_core_lib = static_library('noctalia_core',
-  sources: _noctalia_sources + _protocol_headers + [_git_revision_h],
+  sources: _app_sources + _protocol_headers + [_git_revision_h],
   dependencies: _noctalia_dependencies,
   include_directories: _noctalia_inc,
   cpp_args: _noctalia_cpp_args,
@@ -1582,29 +1648,28 @@ noctalia_core_lib = static_library('noctalia_core',
 
 # Target arguments follow the build's -O level in the compile line, so -Os wins.
 noctalia_cold_lib = static_library('noctalia_cold',
-  sources: _noctalia_cold_sources + _protocol_headers + [_git_revision_h],
+  sources: _app_cold_sources + _protocol_headers + [_git_revision_h],
   dependencies: _noctalia_dependencies,
   include_directories: _noctalia_inc,
   cpp_args: _noctalia_cpp_args + _noctalia_cold_args,
 )
 
-_shell_module_libs = [
-  noctalia_core_lib,
-  noctalia_cold_lib,
+_shell_base_libs = [
   noctalia_auth_ui_lib,
   shell_services_lib,
   shell_services_cold_lib,
   shell_config_lib,
   shell_scripting_lib,
   shell_chrome_lib,
-  launcher_lib,
+  shell_shared_lib,
+  shell_shared_cold_lib,
   launcher_model_lib,
   atomic_file_lib,
 ]
-launcher_dep = declare_dependency(
-  link_with: [launcher_lib, launcher_model_lib],
-  dependencies: shell_base_dep,
-)
+_shell_module_libs = [noctalia_core_lib, noctalia_cold_lib] + _shell_base_libs
+foreach name, lib : _feature_libs
+  _shell_module_libs += lib
+endforeach
 _shell_module_objects = []
 foreach _lib : _shell_module_libs
   _shell_module_objects += _lib.extract_all_objects(recursive: false)
@@ -1632,6 +1697,25 @@ noctalia_core_dep = declare_dependency(
   include_directories: _noctalia_inc,
   compile_args: _noctalia_compile_definitions,
   sources: _protocol_headers,
+)
+
+# The same without any feature or the app layer. A feature's own checks link it, so a use of another feature is a link error.
+_shell_base_objects = []
+foreach _lib : _shell_base_libs
+  _shell_base_objects += _lib.extract_all_objects(recursive: false)
+endforeach
+andromeda_test_base_lib = shared_library('andromeda-test-base',
+  sources: _protocol_headers,
+  objects: _shell_base_objects,
+  link_whole: [_desk_ui_sp.get_variable('desk_ui_lib'), _desk_system.get_variable('desk_system_lib')],
+  dependencies: _noctalia_dependencies,
+  # The program that links it defines config::featureSettings().
+  override_options: ['b_lundef=false'],
+  build_by_default: false,
+)
+shell_base_test_dep = declare_dependency(
+  link_with: andromeda_test_base_lib,
+  dependencies: noctalia_core_dep.partial_dependency(compile_args: true, includes: true, sources: true),
 )
 
 # The shell and its library tree; `andromeda-shell` loads it with dlopen except in greeter mode. -Bsymbolic binds the
@@ -1793,12 +1877,9 @@ if build_tests
     'speaker_sound',
     'sound_alert',
     'ambient_brightness',
-    'bar_fixed_start',
     'dock_panel',
     'bar_shown_lanes',
     'island_lanes',
-    'bar_ink',
-    'bar_scrim',
     'battery_tone',
     'brightness_schedule',
     'idle_dim',
@@ -1807,7 +1888,6 @@ if build_tests
     'battery_health',
     'battery_hook_state',
     'battery_warning_threshold',
-    'bikram_sambat',
     'bluetooth_pairing_notice',
     'bluetooth_uuid_names',
     'bounded_cache',
@@ -1850,7 +1930,6 @@ if build_tests
     'config_scale_seed',
     'config_migration',
     'config_notices',
-    'config_override_mutation',
     'config_path_resolution',
     'config_reload_readers',
     'config_schema_roundtrip',
@@ -1861,9 +1940,6 @@ if build_tests
     'config_widget',
     'context_menu_popup',
     'popup_glass_motion',
-    'control_center_devices',
-    'control_center_quick',
-    'control_center_tiles',
     'dialog_request',
     'alarm',
     'alarm_service',
@@ -1871,8 +1947,6 @@ if build_tests
     'countdown_service',
     'timer_card',
     'live_timer_face',
-    'lock_timer_card',
-    'lock_reason_hint',
     'cpu_freq',
     'cpu_stat',
     'cpu_temp_sensor',
@@ -1882,17 +1956,10 @@ if build_tests
     'desktop_layout_switch',
     'desktop_entry_symlink',
     'desktop_entry_watch',
-    'desktop_icon_name',
     'desktop_widget_output',
     'clock_model',
     'widget_grid',
     'widget_layout',
-    'tidy_up',
-    'widget_catalogue',
-    'widget_edit_session',
-    'widget_edit_view',
-    'widget_style',
-    'widget_style_panel',
     'weather_card_model',
     'music_card_model',
     'day_card_model',
@@ -1915,14 +1982,11 @@ if build_tests
     'dock_drag_hold',
     'dock_drop_launch',
     'dock_edge_overlap',
-    'dock_launch',
     'dock_launch_nobus',
     'dock_pinned_apps',
-    'dock_preview',
     'dock_shelf',
     'dock_shelf_press',
     'dock_slide',
-    'dock_state',
     'first_start_state',
     'enterprise_cert_store',
     'enterprise_certificate',
@@ -1941,7 +2005,6 @@ if build_tests
     'font_family_catalog',
     'google_client_calendar_list',
     'google_client_reminders',
-    'greeter_appearance_sync',
     'grid_item_cursor',
     'hook_manager',
     'hotspot_clients',
@@ -1957,26 +2020,17 @@ if build_tests
     'image_orientation',
     'image_source_log',
     'image_load',
-    'island_queue',
     'list_reflow',
-    'island_morph',
-    'island_lane_layout',
-    'island_banner_swap',
-    'island_banner_swipe',
-    'island_privacy_rows',
     'latest_request_model',
     'input_area',
     'input_bidi',
     'input_dispatcher',
     'input_password_mode',
     'input_late_paste',
-    'large_text',
     'shell_focus',
     'input_readline_shortcuts',
     'multi_click',
     'ipc_service',
-    'askpass_request',
-    'auth_dialog_state',
     'scheme_follow',
     'plugin_permissions',
     'iwd_diagnostics',
@@ -1986,10 +2040,6 @@ if build_tests
     'launcher_setting_rows',
     'layout_measure_reuse',
     'location_service',
-    'bar_symbol_margin',
-    'bar_width_motion',
-    'island_dot_window',
-    'app_menu_rows',
     'live_motion',
     'live_places',
     'came_back',
@@ -1998,27 +2048,20 @@ if build_tests
     'finished_downloads',
     'live_rest_faces',
     'live_rest_plan',
-    'stats_card',
     'stats_pick',
     'game_tools',
     'pam_authenticator',
     'expired_password',
     'pam_fingerprint',
     'polkit_helper_turn',
-    'lock_lifecycle',
     'lock_before_sleep',
     'screen_off_lock',
     'refused_sleep',
-    'password_requirement',
     'safe_mode',
     'session_action_runner',
-    'lock_client_state',
-    'lock_recovery',
     'lock_notice_groups',
-    'lock_prompt_hint',
     'power_inhibitors',
     'auth_layout',
-    'lock_free_layout',
     'clock_style',
     'greeting_line',
     'greeting_style',
@@ -2035,7 +2078,6 @@ if build_tests
     'joined_letters_render',
     'render_occlusion',
     'texture_parking',
-    'lockscreen_session_actions',
     'legacy_home_move',
     'log',
     'monitor_selector',
@@ -2056,7 +2098,6 @@ if build_tests
     'android_info',
     'app_mutes',
     'one_alert',
-    'notification_center_panel',
     'notification_dnd',
     'notification_filter',
     'notification_history_dismiss',
@@ -2097,16 +2138,12 @@ if build_tests
     'reorder_drag',
     'rounded_rect_region',
     'shell_palette',
-    'shelf',
-    'screenshot_ipc_request',
     'scrollbar_geometry',
     'selection_list',
     'secret_store',
     'secret_service_state',
     'security_primitives',
     'service_host',
-    'session_end_blockers',
-    'session_end_phase',
     'settings_color_profiles',
     'settings_day_pictures',
     'settings_display_models',
@@ -2117,7 +2154,6 @@ if build_tests
     'settings_search',
     'settings_tile_open',
     'settings_choices',
-    'settings_scopes',
     'settings_duration_choices',
     'settings_update_problem',
     'settings_reachable_rows',
@@ -2134,7 +2170,6 @@ if build_tests
     'surface_blur_region',
     'system_monitor_service',
     'systemd_unit_name',
-    'taskbar_widget',
     'theme_freeze_switch',
     'theme_shell_mode',
     'time_format',
@@ -2143,7 +2178,6 @@ if build_tests
     'tray_identifier',
     'tray_theme_path_index',
     'ui_tree_reconciler',
-    'upower_charge_limit',
     'upower_device_catalog',
     'uri',
     'uri_codec',
@@ -2155,43 +2189,154 @@ if build_tests
     'virtual_grid_view_gesture',
     'virtual_list_view',
     'wallpaper_scan_symlink',
-    'wallpaper_day',
-    'wallpaper_external_outputs',
-    'wallpaper_shuffle_state',
     'wayland_output_scale',
     'wayland_toplevels_identity',
     'webp_decoder',
     'color_profile',
     'widget_action',
-    'widget_definition',
-    'widget_settings_schema',
     'wifi_join_form',
-    'wifi_other_form',
     'window_rule_choices',
     'window_minimize_state',
     'window_switcher_membership',
-    'window_switcher_mode',
-    'window_switcher_shortcut_state',
     'workspace_alert_service',
-    'workspaces_widget',
     'zoom_pan',
     'xdg_autostart',
     'launcher_settings',
-    'notification_center_model',
     'notification_link',
     'verification_code',
     'link_commands',
     'caption_text',
-    'captions_places',
     'live_captions',
     'read_aloud',
     'speech_models',
     'speech_settings',
     'copy_text',
-    'screen_text',
     'picture_text_settings',
     'voice_typing',
+    'settings_scopes',
+    'config_override_mutation',
+    'bikram_sambat',
   ]
+  # The tests of one feature: they link its library and the shared layers, no other feature.
+  _feature_test_names = {
+    'bar': [
+      'bar_fixed_start',
+      'bar_ink',
+      'bar_scrim',
+      'bar_symbol_margin',
+      'bar_width_motion',
+      'island_dot_window',
+      'app_menu_rows',
+      'taskbar_widget',
+      'widget_definition',
+      'widget_settings_schema',
+      'workspaces_widget',
+    ],
+    'captions': [
+      'captions_places',
+    ],
+    'capture': [
+      'screenshot_ipc_request',
+      'screen_text',
+    ],
+    'control-center': [
+      'control_center_devices',
+      'control_center_quick',
+      'control_center_tiles',
+      'upower_charge_limit',
+      'wifi_other_form',
+    ],
+    'desktop-layer': [
+      'desktop_icon_name',
+      'tidy_up',
+      'widget_catalogue',
+      'widget_edit_session',
+      'widget_edit_view',
+      'widget_style',
+      'widget_style_panel',
+    ],
+    'dock': [
+      'dock_launch',
+      'dock_preview',
+      'dock_state',
+    ],
+    'greeter-sync': [
+      'greeter_appearance_sync',
+    ],
+    'island': [
+      'island_queue',
+      'island_morph',
+      'island_lane_layout',
+      'island_banner_swap',
+      'island_banner_swipe',
+      'island_privacy_rows',
+    ],
+    'large-text': [
+      'large_text',
+    ],
+    'launcher': [
+      'app_provider_typo',
+      'command_provider',
+      'default_apps',
+      'desktop_entry_localization',
+      'dmenu_exec',
+      'dmenu_ipc',
+      'emoji_provider',
+      'files_provider',
+      'launcher_category_state',
+      'launcher_full_look',
+      'launcher_panel_pick',
+      'launcher_sheet',
+      'math_provider',
+      'menu_provider',
+      'plugin_launcher_provider',
+      'quicklink_provider',
+      'script_provider',
+      'snippet_panel',
+      'snippet_provider',
+      'store_provider',
+      'typed_path',
+      'window_provider',
+    ],
+    'lock-screen': [
+      'lock_timer_card',
+      'lock_reason_hint',
+      'lock_lifecycle',
+      'password_requirement',
+      'lock_client_state',
+      'lock_recovery',
+      'lock_prompt_hint',
+      'lock_free_layout',
+      'lockscreen_session_actions',
+    ],
+    'notification-center': [
+      'notification_center_panel',
+      'notification_center_model',
+    ],
+    'polkit': [
+      'askpass_request',
+      'auth_dialog_state',
+    ],
+    'session': [
+      'session_end_blockers',
+      'session_end_phase',
+    ],
+    'shelf': [
+      'shelf',
+    ],
+    'stats': [
+      'stats_card',
+    ],
+    'switcher': [
+      'window_switcher_mode',
+      'window_switcher_shortcut_state',
+    ],
+    'wallpaper': [
+      'wallpaper_day',
+      'wallpaper_external_outputs',
+      'wallpaper_shuffle_state',
+    ],
+  }
 
   _launcher_model_test_names = [
     'launcher_actions',
@@ -2201,49 +2346,38 @@ if build_tests
     'web_links',
   ]
 
-  _launcher_test_names = [
-    'app_provider_typo',
-    'command_provider',
-    'default_apps',
-    'desktop_entry_localization',
-    'dmenu_exec',
-    'dmenu_ipc',
-    'emoji_provider',
-    'files_provider',
-    'launcher_category_state',
-    'launcher_full_look',
-    'launcher_panel_pick',
-    'launcher_sheet',
-    'math_provider',
-    'menu_provider',
-    'plugin_launcher_provider',
-    'quicklink_provider',
-    'script_provider',
-    'snippet_panel',
-    'snippet_provider',
-    'store_provider',
-    'typed_path',
-    'window_provider',
-  ]
-
-  # A feature's tests define config::featureSettings() themselves, with only the features they use.
-  launcher_test_dep = declare_dependency(
-    link_with: static_library('launcher_test_features',
-      sources: files('tests/launcher_feature_list.cpp') + _protocol_headers,
+  # The settings of the shared layers, and of the bar for its own tests.
+  _test_feature_lists = {}
+  foreach _name, _args : {'shared': [], 'bar': ['-DWITH_BAR_WIDGETS']}
+    _test_feature_lists += {_name: static_library('test_feature_list_' + _name,
+      sources: files('tests/feature_list.cpp') + _protocol_headers,
       dependencies: _noctalia_dependencies,
       include_directories: _noctalia_inc,
-      cpp_args: _noctalia_cpp_args,
+      cpp_args: _noctalia_cpp_args + _args,
       build_by_default: false,
-    ),
-    dependencies: launcher_dep,
-  )
+    )}
+  endforeach
 
-  _feature_tests = {}
-  foreach _test_group : [
+  _test_groups = [
     [noctalia_core_dep, _cpp_test_names, '', []],
     [launcher_model_dep, _launcher_model_test_names, 'launcher', _std_pch],
-    [launcher_test_dep, _launcher_test_names, 'launcher', _std_pch],
   ]
+  _feature_tests = {}
+  foreach _feature, _lib : _feature_libs
+    _list = _test_feature_lists.get(_feature, _test_feature_lists['shared'])
+    # Links the whole feature with the shared layers alone: a use of another feature is an undefined symbol.
+    _feature_tests += {_feature: [executable(_feature + '-alone',
+      sources: files('tests/feature_alone.cpp'),
+      link_whole: _lib,
+      link_with: _list,
+      dependencies: shell_base_test_dep,
+    )]}
+    _test_groups += [[
+      declare_dependency(link_with: [_lib, _list], dependencies: shell_base_test_dep),
+      _feature_test_names.get(_feature, []), _feature, _std_pch,
+    ]]
+  endforeach
+  foreach _test_group : _test_groups
     _test_dep = _test_group[0]
     foreach test_name : _test_group[1]
       if test_name == 'plugin_git_export' and not git_program.found()
