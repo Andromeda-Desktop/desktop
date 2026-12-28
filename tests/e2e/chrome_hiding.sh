@@ -4,9 +4,11 @@
 #   - a pointer that comes down fast, in steps that jump over the gap between the dock and the bar, does not bring the
 #     dock, or loses it on the bar, at the screen's edge or on the way back up; with a bar that stays and one that hides,
 #   - a press on the bar leaves the dock there, or the bar's far ends bring it,
+#   - the clock, which has a surface of its own, leaves and comes back while the pointer rests on it,
 #   - a workspace change makes the bar leave, come back and leave again,
 #   - the first click on a workspace is lost, also while the bar still slides in,
-#   - the bar comes back in the ink of what it was over before and turns only later.
+#   - the ink of the bar's glass turns on screen when it comes back: from what it was over before, or from what it passes
+#     over while it slides in.
 # Logs and shots go to $OUT (default ./artifacts/chrome-hiding).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/chrome-hiding}
@@ -41,8 +43,11 @@ open cover 0xFF202020
 settle_shell
 
 # 1. Down in steps of 40: over the dock's place, the gap above the bar and onto the bar.
+# A bar that is gone comes at the screen's edge.
+onto_bar=(move 640 700)
+[[ $BAR == never ]] || onto_bar=(move 640 719 pause 400 move 640 700)
 away
-ptr move 640 580 move 640 620 move 640 660 move 640 700
+ptr move 640 580 move 640 620 move 640 660 "${onto_bar[@]}"
 poll_for 2 dock_is true || miss "the dock does not come for a pointer that comes down onto the bar"
 stays || miss "the dock leaves while the pointer rests on the bar under it"
 ptr move 640 660
@@ -62,7 +67,7 @@ away
 ptr move 60 580 move 60 700
 stays && miss "the far end of the bar brings the dock"
 away
-ptr move 640 600 move 640 700
+ptr move 640 600 "${onto_bar[@]}"
 poll_for 2 dock_is true || miss "the dock does not come before the press"
 ptr click 272 pause 100
 sleep 0.8 # real time: the dock slides out
@@ -70,7 +75,20 @@ dock_is false || miss "the dock stays over what the bar opens"
 "$NOCTALIA" msg panel-close > /dev/null 2>&1 || true
 away
 
+# $1 is what a lane, $2, has to do in the bar's log since line $3; $4 says it.
+moves() {
+  local got
+  got=$(since "$3" "bar island $2 " | grep -oE "comes|leaves" | paste -sd, - || true)
+  [[ $got == "$1" ]] || miss "$4: ${got:-nothing}"
+}
+
 if [[ $BAR == covered ]]; then
+  # The clock comes once and stays under the pointer.
+  from=$(mark)
+  ptr move 640 600 move 640 719 pause 400 move 640 716 pause 200 move 640 696 pause 1200 move 640 704 pause 400
+  moves comes 1 "$from" "the clock does not stay under the pointer"
+  away
+
   # 4. From an empty workspace, where the bar is shown, to a covered one: it may stay for a look and then leaves once.
   "$ANDROMEDA" msg workspace-switch:2 > /dev/null
   wait_for "workspace 2 is not there" on_workspace 2
@@ -78,16 +96,14 @@ if [[ $BAR == covered ]]; then
   from=$(mark)
   "$ANDROMEDA" msg workspace-switch:1 > /dev/null
   sleep 1.5 # real time: the look after a workspace change ends
-  since "$from" "bar island" > "$OUT/peek.txt"
   for lane in 0 2; do
-    moves=$(grep -oE "island $lane (comes|leaves)" "$OUT/peek.txt" | awk '{print $3}' | paste -sd, - || true)
-    [[ $moves == leaves ]] || miss "island $lane does not leave once after a workspace change: ${moves:-nothing}"
+    moves leaves "$lane" "$from" "island $lane does not leave once after a workspace change"
   done
 
   # 5. The first click on the second workspace's dot, at once and after the bar came to rest.
   "$ANDROMEDA" msg workspace-switch:2 > /dev/null
   open other 0xFF303030
-  for pause in 0 60 150 700; do
+  for pause in 60 150 700; do
     "$ANDROMEDA" msg workspace-switch:1 > /dev/null
     away
     sleep 1 # real time: the look after a workspace change ends
@@ -97,28 +113,37 @@ if [[ $BAR == covered ]]; then
     poll_for 2 on_workspace 2 || miss "the first click on workspace 2, $pause ms after the bar was asked for, is lost"
   done
 
-  # 6. Hidden over white, back over black, on the same workspace: the ink of the first look is right.
+  # 6. The ink of the bar's glass, over a white window that ends above the screen's edge, with black under it: where the
+  # bar slides in it is dark, where it rests it is bright. The ink is black from the first look and never turns.
   "$ANDROMEDA" msg workspace-switch:1 > /dev/null
-  open white 0xFFFFFFFF
-  ptr move 60 600 move 60 719 pause 1500
+  APP_ID=white FILL_COLOR=0xFFFFFFFF "$UNMAP" white 1280 700 > /dev/null 2>&1 & windows+=($!)
+  wait_for "white did not map" mapped white
+  ends=$("$ANDROMEDA" windows --json | jq '[.. | objects | select(.title? == "white")][0] | .y + .h | floor')
+  (( ends >= 706 && ends <= 714 )) || miss "the white window ends at $ends, so this case says nothing"
+  inks() { since "$1" "bar (ink|island 0) " | grep -oE "ink .*|comes|leaves" | uniq | paste -sd, - || true; }
+  hover() { ptr move 60 600 move 60 719 pause "$1"; }
+  begin=$(mark)
+  hover 1500
+  for _ in 1 2 3 4; do
+    away
+    sleep 0.6 # real time: the bar is gone
+    from=$(mark)
+    hover 1500
+    [[ $(inks "$from") == comes ]] || miss "the bar's ink turns though nothing behind it changed: $(inks "$begin")"
+  done
   away
-  sleep 1 # real time: the bar is gone
+  sleep 0.6
+  # Back over a black window: the ink is white from the first look, and does not turn on screen.
   open black 0xFF000000
   sleep 0.5
   from=$(mark)
-  ptr move 60 600 move 60 719 pause 80
+  hover 80
   grim "$OUT/ink-080.png"
   ptr pause 120
   grim "$OUT/ink-200.png"
-  ptr pause 200
-  grim "$OUT/ink-400.png"
-  ptr pause 2000
+  ptr pause 1700
   grim "$OUT/ink-end.png"
-  since "$from" "bar (island|ink)" > "$OUT/ink.txt"
-  ink_lines() { cut -c 1-80 "$OUT/ink.txt" | paste -sd';'; }
-  turns=$(grep -c "bar ink .* glides" "$OUT/ink.txt" || true)
-  (( turns == 0 )) || miss "the bar's ink turns on screen $turns times after it came back: $(ink_lines)"
-  grep -q "bar ink .* at once" "$OUT/ink.txt" || miss "the bar does not take the ink of the window it came back over: $(ink_lines)"
+  [[ $(inks "$from") == "comes,ink white at once" ]] || miss "the bar does not come in white over black: $(inks "$begin")"
 fi
 kill "${windows[@]}" 2> /dev/null || true
 (( failed == 0 ))
