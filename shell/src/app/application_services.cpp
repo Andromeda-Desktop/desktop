@@ -28,7 +28,14 @@
 #include "compositors/andromeda/andromeda_audio_provider.h"
 #include "compositors/compositor_detect.h"
 #include "config/app_icon_settings.h"
+#include "auth/sign_in_settings.h"
+#include "compositors/compositor_link_settings.h"
 #include "config/config_types.h"
+#include "config/graphics_settings.h"
+#include "config/locale_settings.h"
+#include "config/look_settings.h"
+#include "net/offline_settings.h"
+#include "system/automount_settings.h"
 #include "core/blocking_pool.h"
 #include "core/build_info.h"
 #include "core/deferred_call.h"
@@ -589,14 +596,14 @@ void Application::initStyleThemeAndWayland() {
 
 void Application::initStyle() {
   auto applyStyleConfig = [this, lastCornerRadiusScale = std::optional<float>{}] mutable {
-    const float corner = m_configService.config().shell.cornerRadiusScale;
+    const float corner = lookSettings(m_configService.config()).cornerRadiusScale;
     const bool cornerChanged =
         lastCornerRadiusScale.has_value() && std::abs(corner - *lastCornerRadiusScale) > 1.0e-4F;
     Style::setCornerRadiusScale(corner);
     m_liveAppearance.setCornerScale(corner);
     m_liveAppearance.setUiScale(m_configService.uiScale());
     Style::setInterfaceScale(m_configService.uiScale());
-    const bool borders = m_configService.config().shell.borders;
+    const bool borders = lookSettings(m_configService.config()).borders;
     Style::setButtonBordersEnabled(borders);
     Style::setInputBordersEnabled(borders);
     Style::setPopupBordersEnabled(borders);
@@ -609,7 +616,7 @@ void Application::initStyle() {
     }
   };
   auto applyPasswordMaskStyle = [this] {
-    const auto style = m_configService.config().shell.passwordMaskStyle == PasswordMaskStyle::RandomIcons
+    const auto style = signInSettings(m_configService.config()).passwordMaskStyle == PasswordMaskStyle::RandomIcons
         ? Input::PasswordMaskStyle::RandomIcons
         : Input::PasswordMaskStyle::CircleFilled;
     Input::setPasswordMaskStyle(style);
@@ -618,39 +625,38 @@ void Application::initStyle() {
   applyStyleConfig();
   applyPasswordMaskStyle();
   applyInputConfig();
-  m_httpClient.setOfflineMode(m_configService.config().shell.offlineMode);
+  m_httpClient.setOfflineMode(offlineMode(m_configService.config()));
   m_configService.addReloadCallback(
       [](const ConfigChangeSet& change) {
         return change.changed([](const Config& config) {
-          return std::tie(config.shell.cornerRadiusScale, config.shell.borders, accessibilitySettings(config).uiScale);
+          const LookSettings& look = lookSettings(config);
+          return std::tie(look.cornerRadiusScale, look.borders, accessibilitySettings(config).uiScale);
         });
       },
       applyStyleConfig, "style"
   );
   m_configService.addReloadCallback(
       [](const ConfigChangeSet& change) {
-        return change.changed([](const Config& config) { return std::tie(config.shell.passwordMaskStyle); });
+        return change.changed([](const Config& config) { return std::tie(signInSettings(config).passwordMaskStyle); });
       },
       applyPasswordMaskStyle, "password-mask"
   );
   m_configService.addReloadCallback(
-      [](const ConfigChangeSet& change) {
-        return change.changed([](const Config& config) { return std::tie(config.shell.offlineMode); });
-      },
-      [this] { m_httpClient.setOfflineMode(m_configService.config().shell.offlineMode); }, "offline-mode"
+      [](const ConfigChangeSet& change) { return change.changed<OfflineSettings>(); },
+      [this] { m_httpClient.setOfflineMode(offlineMode(m_configService.config())); }, "offline-mode"
   );
 }
 
 void Application::initLanguage() {
-  i18n::Service::instance().init(m_configService.config().shell.lang);
+  i18n::Service::instance().init(localeSettings(m_configService.config()).lang);
   setDesktopEntryLanguage(i18n::Service::instance().requestedLanguage());
   m_liveAppearance.setLanguage(i18n::Service::instance().language());
   m_configService.addReloadCallback(
       [](const ConfigChangeSet& change) {
-        return change.changed([](const Config& config) { return std::tie(config.shell.lang); });
+        return change.changed([](const Config& config) { return std::tie(localeSettings(config).lang); });
       },
       [this] {
-        i18n::Service::instance().setLanguage(m_configService.config().shell.lang);
+        i18n::Service::instance().setLanguage(localeSettings(m_configService.config()).lang);
         setDesktopEntryLanguage(i18n::Service::instance().requestedLanguage());
         m_liveAppearance.setLanguage(i18n::Service::instance().language());
       },
@@ -764,11 +770,7 @@ void Application::initTheme() {
       [this] { refreshWallpaperBus(); }, "wallpaper-bus"
   );
   m_configService.addReloadCallback(
-      [](const ConfigChangeSet& change) {
-        return change.changed([](const Config& config) {
-          return std::tie(config.shell.appIconColorize, config.shell.appIconColor);
-        });
-      },
+      [](const ConfigChangeSet& change) { return change.changed<AppIconSettings>(); },
       [] { notifyShellAppIconColorizationChanged(); }, "app-icon-colorization"
   );
 }
@@ -779,7 +781,7 @@ void Application::openDisplay() {
   // other thread waits for it. Mesa uses its own Wayland event queue, and no context is made current on the worker.
   m_wayland.setDisplayHooks({
       .opened =
-          [this, sharedGlContext = m_configService.config().shell.sharedGlContext](wl_display* display) {
+          [this, sharedGlContext = graphicsSettings(m_configService.config()).sharedGlContext](wl_display* display) {
             m_glSharedInit = std::async(std::launch::async, [this, display, sharedGlContext] {
               m_glShared.initialize(reinterpret_cast<EGLNativeDisplayType>(display), sharedGlContext);
             });
@@ -810,10 +812,10 @@ void Application::connectWayland() {
 }
 
 void Application::initTextureCaches() {
-  if (m_configService.config().shell.disableMipmaps) {
+  if (graphicsSettings(m_configService.config()).disableMipmaps) {
     TextureManager::setGlobalMipmapsEnabled(false);
   }
-  const bool sharedGlContext = m_configService.config().shell.sharedGlContext;
+  const bool sharedGlContext = graphicsSettings(m_configService.config()).sharedGlContext;
   // initialize() creates the root context or throws, so the config decides the share group up front.
   auto* sharedGlPtr = sharedGlContext ? &m_glShared : nullptr;
   m_sharedTextureCache.initialize(sharedGlPtr);
@@ -1302,8 +1304,8 @@ void Application::initSystemBusServices() {
     m_configService.addReloadCallback(
         // An agent that failed to register is tried again at the next reload.
         [this](const ConfigChangeSet& change) {
-          return (m_configService.config().shell.polkitAgent && m_polkitModule->agent() == nullptr)
-              || change.changed([](const Config& config) { return std::tie(config.shell.polkitAgent); });
+          return (signInSettings(m_configService.config()).polkitAgent && m_polkitModule->agent() == nullptr)
+              || change.changed([](const Config& config) { return std::tie(signInSettings(config).polkitAgent); });
         },
         [this] { m_polkitModule->syncAgent(); }, "polkit-agent"
     );
@@ -1332,14 +1334,12 @@ void Application::startAccounts() {
 void Application::startDrives() {
   try {
     m_udisksService = std::make_unique<UDisksService>(*m_systemBus);
-    m_udisksService->setAutomount(m_configService.config().shell.automountDrives);
+    m_udisksService->setAutomount(automountDrives(m_configService.config()));
     m_configService.addReloadCallback(
-        [](const ConfigChangeSet& change) {
-          return change.changed([](const Config& config) { return std::tie(config.shell.automountDrives); });
-        },
+        [](const ConfigChangeSet& change) { return change.changed<AutomountSettings>(); },
         [this] {
           if (m_udisksService != nullptr) {
-            m_udisksService->setAutomount(m_configService.config().shell.automountDrives);
+            m_udisksService->setAutomount(automountDrives(m_configService.config()));
           }
         },
         "automount"
@@ -1675,7 +1675,7 @@ void Application::initBrightnessAndPipewire() {
         }
     );
     auto applyAndromedaAudioConfig = [this] {
-      const bool enabled = compositors::isAndromeda() && m_configService.config().shell.andromedaAudioProviderEnabled;
+      const bool enabled = compositors::isAndromeda() && compositorLinkSettings(m_configService.config()).audioProvider;
       m_andromedaAudioProvider->setEnabled(enabled);
       if (enabled && m_andromedaAudioListener == 0) {
         m_andromedaAudioListener =
@@ -1689,7 +1689,7 @@ void Application::initBrightnessAndPipewire() {
     m_configService.addReloadCallback(
         [](const ConfigChangeSet& change) {
           return change.changed([](const Config& config) {
-            return std::tie(config.shell.andromedaAudioProviderEnabled);
+            return std::tie(compositorLinkSettings(config).audioProvider);
           });
         },
         [this, applyAndromedaAudioConfig] {

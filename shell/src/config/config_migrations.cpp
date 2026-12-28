@@ -1,6 +1,7 @@
 #include "config/config_migrations.h"
 
 #include "config/schema/config_sections.h"
+#include "config/widget_config.h"
 
 #include <algorithm>
 #include <array>

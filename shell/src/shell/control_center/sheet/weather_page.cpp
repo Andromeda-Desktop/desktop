@@ -1,6 +1,7 @@
 #include "shell/control_center/sheet/weather_page.h"
 
 #include "config/config_service.h"
+#include "config/locale_settings.h"
 #include "i18n/i18n.h"
 #include "shell/panel/panel_manager.h"
 #include "system/weather_service.h"
@@ -90,7 +91,7 @@ int WeatherPage::temperature(double celsius) const {
 }
 
 std::string WeatherPage::timeFormat() const {
-  const std::string fmt = m_config != nullptr ? m_config->config().shell.timeFormat : std::string{};
+  const std::string fmt = m_config != nullptr ? localeSettings(m_config->config()).timeFormat : std::string{};
   return fmt.empty() ? std::string("%H:%M") : fmt;
 }
 

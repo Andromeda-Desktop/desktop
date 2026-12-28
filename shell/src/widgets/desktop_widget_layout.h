@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/config_types.h"
+#include "config/output_selector.h"
 #include "widgets/widget_transform.h"
 #include "wayland/wayland_connection.h"
 #include "widgets/placed_widgets.h"

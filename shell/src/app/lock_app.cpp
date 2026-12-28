@@ -25,7 +25,12 @@
 #include "core/files/file_watcher.h"
 #include "alerts/battery_settings.h"
 #include "config/accessibility_settings.h"
+#include "auth/sign_in_settings.h"
 #include "config/config_service.h"
+#include "config/graphics_settings.h"
+#include "config/locale_settings.h"
+#include "config/look_settings.h"
+#include "net/offline_settings.h"
 #include "config/legacy_home_move.h"
 #include "config/theme_settings.h"
 #include "core/deferred_call.h"
@@ -122,12 +127,12 @@ namespace {
       });
       m_desktopTheme.setChangeCallback([this] { m_config.reloadAllSections(); });
       applyStyle();
-      i18n::Service::instance().init(m_config.config().shell.lang);
+      i18n::Service::instance().init(localeSettings(m_config.config()).lang);
       m_theme.apply();
       // The lock screen and its widgets read settings from every section, and the system font no setting holds.
       m_config.addReloadCallback(kEverySetting, [this] {
         applyStyle();
-        i18n::Service::instance().setLanguage(m_config.config().shell.lang);
+        i18n::Service::instance().setLanguage(localeSettings(m_config.config()).lang);
         m_theme.onConfigReload();
         m_renderContext.setTextFontFamily(
             system_font::resolveFamily(system_font::themeFamily(), system_font::readFamily())
@@ -152,7 +157,7 @@ namespace {
         return Application::kDisplayLostExitCode;
       }
       m_platform.initialize();
-      const bool sharedGl = m_config.config().shell.sharedGlContext;
+      const bool sharedGl = graphicsSettings(m_config.config()).sharedGlContext;
       m_textures.initialize(sharedGl ? &m_glShared : nullptr);
       m_renderContext.initializeText();
       // EGL and Mesa load on the first GL use (a lock or a desktop capture), not at login.
@@ -206,15 +211,17 @@ namespace {
     [[nodiscard]] bool plain() const noexcept { return m_look != lock_recovery::Look::Full; }
 
     void applyStyle() {
-      const auto& shell = m_config.config().shell;
-      Style::setCornerRadiusScale(shell.cornerRadiusScale);
-      Style::setInputBordersEnabled(shell.borders);
-      Style::setButtonBordersEnabled(shell.borders);
+      const Config& config = m_config.config();
+      const LookSettings& look = lookSettings(config);
+      Style::setCornerRadiusScale(look.cornerRadiusScale);
+      Style::setInputBordersEnabled(look.borders);
+      Style::setButtonBordersEnabled(look.borders);
       Input::setPasswordMaskStyle(
-          shell.passwordMaskStyle == PasswordMaskStyle::RandomIcons ? Input::PasswordMaskStyle::RandomIcons
-                                                                    : Input::PasswordMaskStyle::CircleFilled
+          signInSettings(config).passwordMaskStyle == PasswordMaskStyle::RandomIcons
+              ? Input::PasswordMaskStyle::RandomIcons
+              : Input::PasswordMaskStyle::CircleFilled
       );
-      m_http.setOfflineMode(shell.offlineMode);
+      m_http.setOfflineMode(offlineMode(config));
     }
 
     void bindKeybinds() {
@@ -362,8 +369,8 @@ namespace {
         return;
       }
       m_scriptApi.setDarkMode(!m_theme.isLightMode());
-      m_scriptApi.setTimeFormat(m_config.config().shell.timeFormat);
-      m_scriptApi.setDateFormat(m_config.config().shell.dateFormat);
+      m_scriptApi.setTimeFormat(localeSettings(m_config.config()).timeFormat);
+      m_scriptApi.setDateFormat(localeSettings(m_config.config()).dateFormat);
       auto snapshot = LockscreenWidgetsController::lockSnapshot(
           m_config.config().features.get<LockscreenWidgetsConfig>(), m_wayland
       );

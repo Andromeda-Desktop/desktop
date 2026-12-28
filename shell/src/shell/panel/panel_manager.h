@@ -1,7 +1,6 @@
 #pragma once
 #include "bar/bar_settings.h"
 #include "core/latest_request.h"
-#include "config/config_types.h"
 #include "design_tokens.h"
 #include "platform/surface.h"
 #include "core/timer_manager.h"

@@ -8,6 +8,7 @@
 #include "compositors/compositor_platform.h"
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
+#include "config/locale_settings.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "design_tokens.h"
@@ -545,7 +546,7 @@ std::optional<desktop_widgets::GridSpan> DesktopWidgetsController::clockSpan(
       m_wayland != nullptr ? desktop_widgets::findOutputByKey(*m_wayland, screen.key) : nullptr;
   const ClockCells wanted{
       .settings = desktop_clock::settingsFrom(widget.settings),
-      .hour24 = m_config == nullptr || formatIs24Hour(m_config->config().shell.timeFormat),
+      .hour24 = m_config == nullptr || formatIs24Hour(localeSettings(m_config->config()).timeFormat),
       .outputScale = output != nullptr ? output->configuredScale() : 1.0F,
       .scale = screen.grid.scale,
       .columns = screen.grid.columns,

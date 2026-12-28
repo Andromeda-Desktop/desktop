@@ -2,6 +2,8 @@
 
 #include "bar/bar_settings.h"
 #include "config/config_types.h"
+#include "config/override_stash.h"
+#include "config/override_value.h"
 #include "dock/dock_settings.h"
 
 #include <array>

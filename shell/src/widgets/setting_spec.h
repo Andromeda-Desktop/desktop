@@ -1,8 +1,9 @@
 #pragma once
 
-#include "config/config_types.h"
+#include "config/color_spec.h"
 #include "config/override_value.h"
 #include "config/schema/widget_schema.h"
+#include "config/widget_setting_value.h"
 
 #include <cstdint>
 #include <initializer_list>

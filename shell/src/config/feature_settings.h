@@ -95,7 +95,9 @@ namespace andromeda::config {
   struct FeatureSettings {
     std::string_view section; // the table that holds the feature's own: "shell" for [shell.launcher], "" for the root
     RootPlace rootPlace = RootPlace::AfterStore; // read for a feature at the root
-    schema::Field<FeatureValues> table;          // empty for a feature that hands over its row
+    schema::Field<FeatureValues> table;          // empty for a feature that hands over its row or has `keys`
+    std::string_view name = {};                  // what the log calls a feature with `keys`
+    std::vector<schema::Field<FeatureValues>> keys = {}; // keys that stand in the table of `section` itself
     std::optional<schema::SectionSpec> rootRow; // its row of sections(), for a feature at the root
     std::function<std::any()> defaults;
     std::function<bool(const std::any&, const std::any&)> equal;
@@ -120,8 +122,11 @@ namespace andromeda::config {
     std::unique_ptr<StoredState> (*makeState)(ConfigService& store) = nullptr;
   };
 
-  // The name of the feature's table.
+  // The name of the feature's table, or of the feature when its keys stand in the section's own.
   [[nodiscard]] inline std::string_view tableKey(const FeatureSettings& feature) {
+    if (!feature.keys.empty()) {
+      return feature.name;
+    }
     return feature.rootRow ? feature.rootRow->name : feature.table.key;
   }
 
@@ -218,6 +223,33 @@ namespace andromeda::config {
     };
   }
 
+  // A feature whose keys stand in the table of `section` itself, beside those of others: `lang` of [shell].
+  template <typename Settings>
+  FeatureSettings declareKeys(
+      std::string_view section, std::string_view name, const schema::Schema<Settings>& settingsSchema
+  ) {
+    FeatureSettings feature{
+        .section = section,
+        .table = {},
+        .name = name,
+        .rootRow = std::nullopt,
+        .defaults = [] { return std::any(Settings{}); },
+        .equal = [](const std::any& a,
+                    const std::any& b) { return *std::any_cast<Settings>(&a) == *std::any_cast<Settings>(&b); },
+        .resolve = nullptr,
+        .validate = nullptr,
+        .namedRows = {},
+        .overrides = {},
+        .amendConfig = nullptr,
+    };
+    for (const schema::Field<Settings>& field : settingsSchema) {
+      feature.keys.push_back(schema::fieldOfPart<FeatureValues>(
+          [](auto& values) -> auto& { return values.template get<Settings>(); }, field
+      ));
+    }
+    return feature;
+  }
+
   // The features that own settings, in the order their tables are read. The final program defines it (the shell in
   // app/feature_list.cpp): without a list it does not link, so no store can take a feature's keys for unknown ones.
   [[nodiscard]] std::span<const FeatureSettings* const> featureSettings();
@@ -242,20 +274,21 @@ namespace andromeda::config {
     }
   }
 
-  // `fields`, the store's own of `section`, with the tables of the section's features in list order after its key
-  // `after`. Throws std::logic_error when `fields` has no such key.
+  // `fields`, the store's own of `section`, then the keys and then the tables of the section's features, each in list
+  // order.
   template <typename Struct>
-  schema::Schema<Struct> withFeatureTables(
-      schema::Schema<Struct> fields, FeatureValues Struct::* member, std::string_view section, std::string_view after
-  ) {
-    const auto previous = std::ranges::find(fields, after, &schema::Field<Struct>::key);
-    if (previous == fields.end()) {
-      throw std::logic_error(std::format("[{}] has no key {} for its tables to follow", section, after));
-    }
-    auto at = previous - fields.begin() + 1;
+  schema::Schema<Struct>
+  withFeatures(schema::Schema<Struct> fields, FeatureValues Struct::* member, std::string_view section) {
     for (const FeatureSettings* feature : featureSettings()) {
       if (feature->section == section) {
-        fields.insert(fields.begin() + at++, schema::fieldOfMember(member, feature->table));
+        for (const schema::Field<FeatureValues>& key : feature->keys) {
+          fields.push_back(schema::fieldOfPart<Struct>(member, key));
+        }
+      }
+    }
+    for (const FeatureSettings* feature : featureSettings()) {
+      if (feature->section == section && feature->keys.empty()) {
+        fields.push_back(schema::fieldOfPart<Struct>(member, feature->table));
       }
     }
     return fields;

@@ -1,7 +1,13 @@
 #pragma once
 
 #include "bar/bar_widget_config.h"
+#include "config/color_spec.h"
 #include "config/config_types.h"
+#include "config/enum_option.h"
+#include "config/override_value.h"
+#include "config/widget_setting_value.h"
+#include "ui/style.h"
+#include "util/chrome_hiding.h"
 
 #include <cstdint>
 #include <optional>

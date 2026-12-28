@@ -30,6 +30,7 @@
 #include "compositors/andromeda/andromeda_audio_provider.h"
 #include "compositors/compositor_detect.h"
 #include "config/config_types.h"
+#include "net/offline_settings.h"
 #include "config/theme_settings.h"
 #include "core/build_info.h"
 #include "core/deferred_call.h"
@@ -246,7 +247,7 @@ void trimAllocator() {
 }
 
 Application::Application()
-    : m_calculator(&m_httpClient, &m_dirWatcher, [this] { return m_configService.config().shell.offlineMode; }),
+    : m_calculator(&m_httpClient, &m_dirWatcher, [this] { return offlineMode(m_configService.config()); }),
       m_lockKeysService(m_wayland),
       m_clipboardModule(m_services.addWaiting<ClipboardModule>(
           m_storageKeyProvider, m_wayland,

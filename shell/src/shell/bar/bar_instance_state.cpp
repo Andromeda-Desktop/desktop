@@ -3,6 +3,7 @@
 #include "shell/bar/bar_internal.h"
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
+#include "config/shadow_settings.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "core/process/process.h"
@@ -212,7 +213,7 @@ namespace {
 
 
   [[nodiscard]] InputRect
-  barContentInputRegion(const BarConfig& cfg, const ShellConfig::ShadowConfig& shadow, int surfW, int surfH) {
+  barContentInputRegion(const BarConfig& cfg, const ShadowStyle&shadow, int surfW, int surfH) {
     const float innerSurfaceExtension =
         barInnerSurfaceExtension(cfg, shadow, static_cast<float>(surfW), static_cast<float>(surfH));
     const auto barVisual = computeBarVisualGeometry(
@@ -598,7 +599,7 @@ bool Bar::syncIslandLiquid(BarInstance& instance) {
       // The visible scrim can extend over a workspace. Only the backdrop directly under
       // the menu text should choose its contrast, not a window below the bar.
       instance.dsk->setBackdropProbeRect(barContentInputRegion(
-          instance.barConfig, m_config->config().shell.shadow,
+          instance.barConfig, shadowSettings(m_config->config()),
           static_cast<int>(instance.surface->width()), static_cast<int>(instance.surface->height())
       ));
     }
@@ -784,7 +785,7 @@ void Bar::syncBarAutoHideInputRegion(BarInstance& instance) const {
     instance.surface->setInputRegion(hidingInputRegion(instance, surfW, surfH));
     return;
   }
-  const auto barRect = barContentInputRegion(instance.barConfig, m_config->config().shell.shadow, surfW, surfH);
+  const auto barRect = barContentInputRegion(instance.barConfig, shadowSettings(m_config->config()), surfW, surfH);
   instance.surface->setInputRegion({barRect});
 }
 

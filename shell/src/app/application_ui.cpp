@@ -37,7 +37,14 @@
 #include "compositors/settings_writes.h"
 #include "compositors/shortcut_actions.h"
 #include "calendar/calendar_settings.h"
+#include "clipboard/clipboard_settings.h"
 #include "config/config_types.h"
+#include "config/locale_settings.h"
+#include "config/look_settings.h"
+#include "launcher/launcher_settings.h"
+#include "shell/panel/panel_settings.h"
+#include "system/screen_time_settings.h"
+#include "ui/shadow_style.h"
 #include "core/build_info.h"
 #include "core/deferred_call.h"
 #include "core/files/resource_paths.h"
@@ -354,9 +361,7 @@ void Application::initSpeech() {
   m_configService.addReloadCallback(
       // Live captions that could not start are tried again at the next reload.
       [this](const ConfigChangeSet& change) {
-        return change.changed<AccessibilityConfig>()
-            || change.shell
-            || accessibilitySettings(m_configService.config()).liveCaptions;
+        return change.changed<AccessibilityConfig>() || accessibilitySettings(m_configService.config()).liveCaptions;
       },
       [this] { m_speech->onConfigReload(); }, "speech"
   );
@@ -435,7 +440,7 @@ void Application::initLockScreenAndSession() {
             || change.changed<OnScreenKeyboardConfig>()
             || change.changed<LockscreenWidgetsConfig>()
             || change.changed([](const Config& config) {
-                 return std::tie(config.shell.timeFormat, config.shell.lang);
+                 return std::tie(localeSettings(config).timeFormat, localeSettings(config).lang);
                });
       },
       [this] {
@@ -947,7 +952,7 @@ void Application::registerClipboardAndShelf() {
         }
     );
     clipboardPanel->setActivateCallback([this](const ClipboardEntry& entry) {
-      const ClipboardAutoPasteMode mode = m_configService.config().shell.clipboardAutoPaste;
+      const ClipboardAutoPasteMode mode = clipboardSettings(m_configService.config()).autoPaste;
       if (mode == ClipboardAutoPasteMode::Off) {
         m_panelManager.close();
         return;
@@ -961,7 +966,7 @@ void Application::registerClipboardAndShelf() {
       m_clipboardAutoPasteTimer.stop();
       m_clipboardAutoPasteTimer.start(std::chrono::milliseconds(150), [this, isImage] {
         DeferredCall::callLaterIfAlive(m_alive, [this, isImage] {
-          const ClipboardAutoPasteMode activeMode = m_configService.config().shell.clipboardAutoPaste;
+          const ClipboardAutoPasteMode activeMode = clipboardSettings(m_configService.config()).autoPaste;
           (void)clipboard_paste::pasteEntry(isImage, activeMode, m_virtualKeyboardService);
         });
       });
@@ -1354,7 +1359,10 @@ void Application::initNotificationAndOsd() {
   m_configService.addReloadCallback(
       // Its size and text; the compositor turns it on, and it follows its output while on.
       [this](const ConfigChangeSet& change) {
-        return change.changed<AccessibilityConfig>() || change.shell || m_wayland.hoverClick().enabled;
+        return change.changed<AccessibilityConfig>()
+            || change.changed<LookSettings>()
+            || change.changed<LocaleSettings>()
+            || m_wayland.hoverClick().enabled;
       },
       [this] { m_hoverClickPanel->sync(); }, "hover-click-panel"
   );
@@ -1443,7 +1451,9 @@ void Application::initNotificationAndOsd() {
   m_bar.setCenterIslandSpaceCallback(m_liveActivity.refresher());
   m_configService.addReloadCallback(
       [](const ConfigChangeSet& change) {
-        return change.shell
+        return change.changed<LookSettings>()
+            || change.changed<LocaleSettings>()
+            || change.changed<ShadowStyle>()
             || change.changed<AccessibilityConfig>()
             || change.changed<ControlCenterConfig>()
             || change.changed<WeatherConfig>()
@@ -1544,9 +1554,6 @@ void Application::initNotificationAndOsd() {
   m_keyboardLayoutOsd.prime(m_compositorPlatform);
   m_mediaOsd.bindOverlay(m_osdOverlay);
   m_privacyOsd.bindOverlay(m_osdOverlay);
-  m_configService.addReloadCallback(
-      [](const ConfigChangeSet& change) { return change.shell; }, [this] { m_bar.refresh(); }, "bar-shell-settings"
-  );
   // Here the banners are up: a run that ended while the shell was not running is told and seen.
   m_focusModule->restoreTimer();
 }
@@ -1669,7 +1676,10 @@ void Application::initBarDockAndLayout() {
       // Panels beside the open one take their scale and background from these too.
       [this](const ConfigChangeSet& change) {
         return m_panelManager.isOpen()
-            || change.shell
+            || change.changed<ShellPanelConfig>()
+            || change.changed<LookSettings>()
+            || change.changed<LocaleSettings>()
+            || change.changed<ShadowStyle>()
             || change.changed<AccessibilityConfig>()
             || change.changed<ThemeConfig>()
             || change.changed<BarSettings>()
@@ -1692,7 +1702,10 @@ void Application::initBarDockAndLayout() {
       "settings-files"
   );
   m_configService.addReloadCallback(
-      [](const ConfigChangeSet& change) { return change.shell; }, [this] { reloadDmenuProviders(); }, "dmenu-providers"
+      [](const ConfigChangeSet& change) {
+        return change.changed([](const Config& config) { return std::tie(launcherSettings(config).dmenu); });
+      },
+      [this] { reloadDmenuProviders(); }, "dmenu-providers"
   );
   m_configService.addReloadCallback(
       // The corners sit on the layer of the bar in that place.
@@ -1703,7 +1716,10 @@ void Application::initBarDockAndLayout() {
   );
   m_configService.addReloadCallback(
       [](const ConfigChangeSet& change) {
-        return change.changed<OnScreenKeyboardConfig>() || change.changed<AccessibilityConfig>() || change.shell;
+        return change.changed<OnScreenKeyboardConfig>()
+            || change.changed<AccessibilityConfig>()
+            || change.changed<LookSettings>()
+            || change.changed<LocaleSettings>();
       },
       [this] { m_onScreenKeyboard.onConfigReload(); }, "on-screen-keyboard"
   );
@@ -1836,7 +1852,9 @@ void Application::initDockAndWidgetControllers() {
       [](const ConfigChangeSet& change) {
         return change.changed<DesktopIconsConfig>()
             || change.changed<AccessibilityConfig>()
-            || change.shell
+            || change.changed<LookSettings>()
+            || change.changed<LocaleSettings>()
+            || change.changed<ShadowStyle>()
             || change.changed<BarSettings>()
             || change.changed<DockSettings>();
       },
@@ -1847,7 +1865,9 @@ void Application::initDockAndWidgetControllers() {
       [](const ConfigChangeSet& change) {
         return change.changed<NightLightConfig>()
             || change.changed<WeatherConfig>()
-            || change.shell
+            || change.changed<ClipboardSettings>()
+            || change.changed<ScreenTimeSettings>()
+            || change.changed<LocaleSettings>()
             || change.changed<settings::PluginSettings>();
       },
       [this] { m_desktopWidgetsController.requestUpdate(); }, "desktop-quick-buttons"

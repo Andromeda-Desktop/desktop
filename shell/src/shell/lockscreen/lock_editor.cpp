@@ -7,6 +7,7 @@
 #include "auth/pam_authenticator.h"
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
+#include "config/locale_settings.h"
 #include "config/theme_settings.h"
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
@@ -131,7 +132,7 @@ void LockEditor::open() {
     }
   }
   m_clock.size = indexOf(LockEditorGallery::kSizeNames, lock.clockSize);
-  m_clock.hour24 = formatIs24Hour(m_config->config().shell.timeFormat);
+  m_clock.hour24 = formatIs24Hour(localeSettings(m_config->config()).timeFormat);
   m_clock.seconds = lock.clockSeconds;
   m_clock.axes = {lock.clockWeight, lock.clockWidth, lock.clockRound, lock.clockSlant};
   m_clock.color = std::max(0, indexOf(LockEditorGallery::kColorNames, lock.clockColor));
@@ -1168,7 +1169,7 @@ void LockEditor::save() {
   change("clock_style", preview.clockStyle, lock.clockStyle);
   change("clock_size", preview.clockSize, lock.clockSize);
   // The editor's 24-hour chip sets the system clock format, which the lock clock follows.
-  if (const std::string& format = m_config->config().shell.timeFormat; m_clock.hour24 != formatIs24Hour(format)) {
+  if (const std::string& format = localeSettings(m_config->config()).timeFormat; m_clock.hour24 != formatIs24Hour(format)) {
     changes.push_back({{"shell", "time_format"}, formatWithHourCycle(format, m_clock.hour24)});
   }
   change("clock_seconds", preview.clockSeconds, lock.clockSeconds);

@@ -1,5 +1,6 @@
 #include "shell/clipboard/clipboard_panel.h"
 
+#include "clipboard/clipboard_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/input/key_symbols.h"
@@ -1193,7 +1194,7 @@ void ClipboardPanel::updatePreviewActions() {
       isImage = history[historyIndex].isImage();
       isFiles = history[historyIndex].isFiles();
       showImageAction = m_config != nullptr
-          && !StringUtils::trim(m_config->config().shell.clipboardImageActionCommand).empty()
+          && !StringUtils::trim(clipboardSettings(m_config->config()).imageActionCommand).empty()
           && isImage;
     }
   }
@@ -1784,7 +1785,7 @@ void ClipboardPanel::runImageAction() {
     return;
   }
 
-  const std::string configuredCommand = StringUtils::trim(m_config->config().shell.clipboardImageActionCommand);
+  const std::string configuredCommand = StringUtils::trim(clipboardSettings(m_config->config()).imageActionCommand);
   if (configuredCommand.empty()) {
     return;
   }

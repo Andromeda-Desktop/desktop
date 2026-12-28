@@ -3,6 +3,7 @@
 #include "config/config_types.h"
 #include "config/enum_option.h"
 #include "design_tokens.h"
+#include "util/chrome_hiding.h"
 
 #include <cstdint>
 #include <optional>
@@ -11,6 +12,7 @@
 #include <vector>
 
 class ConfigService;
+struct WaylandOutput;
 
 enum class DockEdge : std::uint8_t {
   Top = 0,

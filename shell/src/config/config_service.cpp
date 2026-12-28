@@ -1,4 +1,8 @@
 #include "config/config_service.h"
+
+#include "config/keybind_defaults.h"
+#include "config/setup_settings.h"
+#include "config/shadow_settings.h"
 #include "config/safe_layer.h"
 
 #include "config/accessibility_settings.h"
@@ -595,15 +599,9 @@ void ConfigService::fireReloadCallbacks() {
 
   {
     std::string changed;
-    const auto add = [&](bool on, std::string_view name) {
-      if (on) {
-        changed += changed.empty() ? "" : ", ";
-        changed += name;
-      }
-    };
-    add(m_lastChange.shell, "shell");
-    for (const std::string_view key : m_lastChange.features.changedKeys()) {
-      add(true, key);
+    for (const std::string_view key : change.features.changedKeys()) {
+      changed += changed.empty() ? "" : ", ";
+      changed += key;
     }
     kLog.info("reload: changed sections = [{}]", changed.empty() ? "none" : changed);
   }
@@ -632,7 +630,9 @@ bool ConfigService::setupPending() const {
   return !m_setupMarkerPath.empty() && !setupMarkerPresent();
 }
 
-bool ConfigService::shouldRunSetupWizard() const { return m_config.shell.setupWizardEnabled && setupPending(); }
+bool ConfigService::shouldRunSetupWizard() const { return setupSettings(m_config).wizardEnabled && setupPending(); }
+
+ShadowStyle ConfigService::shadowStyle() const { return shadowSettings(m_config); }
 
 bool ConfigService::setupMarkerPresent() const { return configFileExists(m_setupMarkerPath); }
 

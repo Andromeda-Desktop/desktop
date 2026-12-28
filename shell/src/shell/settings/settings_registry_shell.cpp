@@ -3,6 +3,7 @@
 #include "widgets/placed_widgets.h"
 
 #include "capture/screenshot_settings_schema.h"
+#include "clipboard/clipboard_settings.h"
 #include "config/config_types.h"
 #include "config/schema/config_schema.h"
 #include "config/schema/ranges.h"
@@ -177,7 +178,7 @@ namespace settings {
       appendRow(entries, shellRows, key);
     }
     appendRow(entries, shellRows, "automount_drives");
-    const SettingVisibility clipboardOn = [](const Config& c) { return c.shell.clipboardEnabled; };
+    const SettingVisibility clipboardOn = [](const Config& c) { return clipboardSettings(c).enabled; };
     appendRow(entries, shellRows, "clipboard_enabled");
     for (const auto* key : {"clipboard_history_max_entries", "clipboard_auto_paste", "clipboard_image_action_command"}) {
       appendRow(entries, shellRows, key);

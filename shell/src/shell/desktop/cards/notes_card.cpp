@@ -1,6 +1,7 @@
 #include "shell/desktop/cards/notes_card.h"
 
 #include "config/config_service.h"
+#include "config/locale_settings.h"
 #include "i18n/i18n.h"
 #include "notes/notes_service.h"
 #include "shell/desktop/cards/card_color.h"
@@ -143,7 +144,7 @@ namespace desktop_cards {
     NotesInput out{.facts = m_facts, .settings = m_settings};
     out.now = sampled() ? sample::now() : std::chrono::system_clock::now();
     if (m_config != nullptr) {
-      const std::string& format = m_config->config().shell.timeFormat;
+      const std::string& format = localeSettings(m_config->config()).timeFormat;
       out.hour24 = format.empty() || formatIs24Hour(format);
     }
     return out;

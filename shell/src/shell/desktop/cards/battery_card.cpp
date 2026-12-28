@@ -2,6 +2,7 @@
 
 #include "alerts/battery_settings.h"
 #include "config/config_service.h"
+#include "config/locale_settings.h"
 #include "dbus/link/link_phone_state.h"
 #include "i18n/i18n.h"
 #include "shell/desktop/cards/card_color.h"
@@ -115,7 +116,7 @@ namespace desktop_cards {
     const BatteryConfig* config = &kNoConfig;
     if (m_services.config != nullptr) {
       config = &batterySettings(m_services.config->config());
-      const std::string& format = m_services.config->config().shell.timeFormat;
+      const std::string& format = localeSettings(m_services.config->config()).timeFormat;
       input.hour24 = format.empty() || formatIs24Hour(format);
     }
     std::vector<std::string> phones;

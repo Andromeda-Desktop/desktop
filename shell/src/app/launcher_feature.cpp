@@ -3,6 +3,8 @@
 #include "app/launcher_hooks.h"
 #include "app_catalog/app_identity.h"
 #include "app_catalog/desktop_entry.h"
+#include "compositors/compositor_link_settings.h"
+#include "config/locale_settings.h"
 #include "calculator/calculator_service.h"
 #include "clipboard/clipboard_service.h"
 #include "compositors/andromeda/andromeda_runtime.h"
@@ -81,7 +83,7 @@ namespace {
 
   bool overviewCloseOnLaunchEnabled(const ConfigService& configService) {
     if (compositors::isAndromeda()) {
-      return configService.config().shell.andromedaOverviewCloseOnLaunchEnabled;
+      return compositorLinkSettings(configService.config()).overviewClosesOnLaunch;
     }
     return false;
   }
@@ -263,7 +265,7 @@ namespace {
             [&config] {
               return launcher::SnippetValues{
                   .date = formatLocaleDate(),
-                  .time = formatLocalTime(config.config().shell.timeFormat.c_str()),
+                  .time = formatLocalTime(localeSettings(config.config()).timeFormat.c_str()),
                   .clipboard = std::nullopt,
               };
             },

@@ -3,6 +3,7 @@
 
 #include "config/config_migrations.h"
 #include "config/config_service.h"
+#include "config/locale_settings.h"
 #include "config/config_types.h"
 #include "core/deferred_call.h"
 #include "core/timer_manager.h"
@@ -127,14 +128,14 @@ namespace {
 
     expect(
         pump(dirs, [&] {
-          return config.config().shell.timeFormat == "{:%I:%M}" && !andromeda::pendingFileText(home.overrides);
+          return localeSettings(config.config()).timeFormat == "{:%I:%M}" && !andromeda::pendingFileText(home.overrides);
         }),
         "the edit is loaded"
     );
     const toml::table file = toml::parse(read(home.overrides));
     expect(editKept(file), "the file keeps the edit");
     expect(file.at_path("shell.lang").value<std::string>() == "de", "the file has the change too");
-    expect(config.config().shell.lang == "de", "the change stays in effect");
+    expect(localeSettings(config.config()).lang == "de", "the change stays in effect");
   }
 
   void twoChangesAndOneEdit(const std::filesystem::path& root) {
@@ -155,7 +156,7 @@ namespace {
 
     expect(
         pump(dirs, [&] {
-          return config.config().shell.timeFormat == "{:%I:%M}" && !andromeda::pendingFileText(home.overrides);
+          return localeSettings(config.config()).timeFormat == "{:%I:%M}" && !andromeda::pendingFileText(home.overrides);
         }),
         "the edit is loaded beside two changes"
     );
@@ -184,7 +185,7 @@ namespace {
     expect(pump(dirs, [&] { return reloads > 0; }), "the broken file is read");
     expect(waitWritesLanded(), "whatever was queued lands");
     expect(read(home.overrides) == broken, "the broken file stays as the user left it");
-    expect(config.config().shell.lang == "de", "the running config keeps the change");
+    expect(localeSettings(config.config()).lang == "de", "the running config keeps the change");
   }
 
   void shutdownWithAConflict(const std::filesystem::path& root, bool refusedAlready) {

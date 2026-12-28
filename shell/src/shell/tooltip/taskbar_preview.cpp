@@ -5,6 +5,7 @@
 #include "compositors/shell_wayland_connection.h"
 #include "compositors/toplevel_thumbnail_capture.h"
 #include "config/config_service.h"
+#include "config/shadow_settings.h"
 #include "core/deferred_call.h"
 #include "core/ui_phase.h"
 #include "i18n/i18n.h"
@@ -288,7 +289,7 @@ PopupSurfaceConfig TaskbarPreview::surfaceConfig() {
   const int sep = hasGroup() && n > 1 ? kSepExtra : 0;
   const float width = std::round(static_cast<float>(2 * kPad + n * cardW() + (n - 1) * kGap + sep) * s);
   const float height = std::round(static_cast<float>(2 * kPad + cardH()) * s);
-  m_chrome = popup_chrome::computeGeometry(width, height, m_config.config().shell.shadow, Style::popupShadowsEnabled());
+  m_chrome = popup_chrome::computeGeometry(width, height, shadowSettings(m_config.config()), Style::popupShadowsEnabled());
 
   const auto place = ContextMenuPopup::edgePlacement(
       m_request.barPosition, static_cast<std::int32_t>(std::lround(Tokens::spaceChromeGap * s))
@@ -595,7 +596,7 @@ void TaskbarPreview::build() {
   m_sceneRoot->setScale(m_scale);
   m_sceneRoot->setOpacity(m_opacity);
   popup_chrome::addShadow(
-      *m_sceneRoot, m_surface.get(), m_chrome, m_config.config().shell.shadow, Style::scaledMenuRadius(s)
+      *m_sceneRoot, m_surface.get(), m_chrome, shadowSettings(m_config.config()), Style::scaledMenuRadius(s)
   );
   Box* card = popup_chrome::addCardBackground(*m_sceneRoot, m_chrome, s, true);
   m_cardGlass.build(

@@ -1,5 +1,19 @@
 #include "alerts/battery_settings_schema.h"
+#include "auth/sign_in_settings.h"
 #include "bar/bar_settings_schema.h"
+#include "bar/panel_anchor_settings.h"
+#include "clipboard/clipboard_settings.h"
+#include "compositors/compositor_link_settings.h"
+#include "config/app_icon_settings.h"
+#include "config/graphics_settings.h"
+#include "config/locale_settings.h"
+#include "config/look_settings.h"
+#include "config/setup_settings.h"
+#include "config/shadow_settings_schema.h"
+#include "net/offline_settings.h"
+#include "system/app_launch_settings.h"
+#include "system/automount_settings.h"
+#include "system/screen_time_settings.h"
 #include "calendar/calendar_settings_schema.h"
 #include "capture/picture_text_settings_schema.h"
 #include "capture/screenshot_settings_schema.h"
@@ -42,8 +56,22 @@
 namespace andromeda::config {
 
   std::span<const FeatureSettings* const> featureSettings() {
-    // Root features stand in the order of the written file, those of [shell] in the order of its tables.
+    // Root features stand in the order of the written file, those of [shell] in the order of its keys and tables.
     static const std::array features{
+        &lookFeatureSettings(),
+        &localeFeatureSettings(),
+        &offlineFeatureSettings(),
+        &panelAnchorFeatureSettings(),
+        &setupFeatureSettings(),
+        &compositorLinkFeatureSettings(),
+        &signInFeatureSettings(),
+        &automountFeatureSettings(),
+        &appIconFeatureSettings(),
+        &appLaunchFeatureSettings(),
+        &clipboardFeatureSettings(),
+        &screenTimeFeatureSettings(),
+        &graphicsFeatureSettings(),
+        &shadowFeatureSettings(),
         &barFeatureSettings(),
         &settings::barWidgetsFeature(),
         &storageFeatureSettings(),

@@ -3,6 +3,7 @@
 #include "compositors/compositor_platform.h"
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
+#include "config/shadow_settings.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "dock/dock_settings.h"
@@ -69,7 +70,7 @@ namespace shell::dock {
       const float scale = std::max(0.1F, accessibilitySettings(config.config()).uiScale);
 
       menu->menu = std::make_unique<ContextMenuPopup>(platform.wayland(), renderContext);
-      menu->menu->setShadowConfig(config.config().shell.shadow);
+      menu->menu->setShadowConfig(shadowSettings(config.config()));
       menu->menu->setOnActivate([onActivate](const ContextMenuControlEntry& e) { onActivate(e.id); });
       menu->menu->setOnDismissed([closeMenu, lifetime = std::weak_ptr<int>(menu->lifetime)] {
         DeferredCall::callLater([closeMenu, lifetime] {

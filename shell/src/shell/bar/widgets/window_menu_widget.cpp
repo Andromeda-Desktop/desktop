@@ -7,6 +7,7 @@
 #include "compositors/andromeda/andromeda_runtime.h"
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
+#include "config/shadow_settings.h"
 #include "dbus/session_bus.h"
 #include "i18n/i18n.h"
 #include "render/scene/accessible.h"
@@ -541,7 +542,7 @@ void WindowMenuWidget::openMenu(std::size_t item) {
   if (m_menu == nullptr) {
     m_menu = std::make_unique<ContextMenuPopup>(m_platform.wayland(), m_renderContext);
   }
-  m_menu->setShadowConfig(m_config.config().shell.shadow);
+  m_menu->setShadowConfig(shadowSettings(m_config.config()));
   m_menu->setSubmenuLoader({}, {});
   m_menu->setOnDismissed([this] {
     m_openItem = static_cast<std::size_t>(-1);
@@ -638,7 +639,7 @@ void WindowMenuWidget::showAppMenu(
   if (m_menu == nullptr) {
     m_menu = std::make_unique<ContextMenuPopup>(m_platform.wayland(), m_renderContext);
   }
-  m_menu->setShadowConfig(m_config.config().shell.shadow);
+  m_menu->setShadowConfig(shadowSettings(m_config.config()));
   const std::weak_ptr<AppMenuSource> source = m_appMenu;
   if (m_appMenu->fillsOnOpen()) {
     m_menu->setSubmenuLoader(

@@ -1,6 +1,7 @@
 #include "app/growth_features.h"
 
 #include "config/config_service.h"
+#include "net/offline_settings.h"
 #include "core/timer_manager.h"
 #include "shell/panel/panel.h"
 #include "shell/panel/panel_manager.h"
@@ -96,7 +97,7 @@ namespace {
 
     void showValue() {
       if (m_value != nullptr) {
-        m_value->setText(std::format("Offline {}, open for {} s", m_config.config().shell.offlineMode, m_seconds));
+        m_value->setText(std::format("Offline {}, open for {} s", offlineMode(m_config.config()), m_seconds));
       }
     }
 

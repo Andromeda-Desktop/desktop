@@ -2,6 +2,7 @@
 
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
+#include "config/shadow_settings.h"
 #include "i18n/i18n.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
@@ -121,7 +122,7 @@ void ScreenshotWidget::openCaptureMenu() {
   if (m_menuPopup == nullptr) {
     m_menuPopup = std::make_unique<ContextMenuPopup>(m_platform.wayland(), m_renderContext);
   }
-  m_menuPopup->setShadowConfig(m_configService.config().shell.shadow);
+  m_menuPopup->setShadowConfig(shadowSettings(m_configService.config()));
   m_menuPopup->setOnActivate([this, pointerSurface](const ContextMenuControlEntry& entry) {
     popup_return::endOver(pointerSurface); // the menu on its way out must not be in the picture
     if (entry.id == 1) {

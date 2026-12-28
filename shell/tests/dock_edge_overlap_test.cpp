@@ -24,7 +24,7 @@ namespace {
   }
 
   shell::dock::DockSurfaceGeometry geometryFor(const DockSettings& cfg, bool fractionalScale) {
-    const ShellConfig::ShadowConfig shadow;
+    const ShadowStyle shadow;
     return shell::dock::computeSurfaceGeometry(cfg, shadow, kItemCount, fractionalScale, 1920, 1080);
   }
 
@@ -44,7 +44,7 @@ namespace {
 
   float panelGap(const DockSettings& cfg, DockEdge edge) {
     const auto surface = geometryFor(cfg, /*fractionalScale=*/false);
-    const ShellConfig::ShadowConfig shadow;
+    const ShadowStyle shadow;
     const auto panel = shell::dock::computePanelGeometry(
         cfg, shadow, static_cast<float>(surface.surfaceW), static_cast<float>(surface.surfaceH)
     );
@@ -131,7 +131,7 @@ int main() {
     top.magnification = true;
     DockSettings bottom = top;
     bottom.position = DockEdge::Bottom;
-    ShellConfig::ShadowConfig shadow;
+    ShadowStyle shadow;
     shadow.direction = ShadowDirection::Center;
     TEST_CHECK(
         shell::dock::computeSurfaceGeometry(top, shadow, kItemCount, false, 1920, 1080).surfaceH
@@ -142,7 +142,7 @@ int main() {
   // Overflowing docks stop at the output ends so their item viewport can scroll.
   for (const DockEdge edge : kEdges) {
     const DockSettings cfg = dockAt(edge);
-    const ShellConfig::ShadowConfig shadow;
+    const ShadowStyle shadow;
     const auto geometry = shell::dock::computeSurfaceGeometry(
         cfg, shadow, 100, false, /*outputLogicalWidth=*/800, /*outputLogicalHeight=*/600
     );

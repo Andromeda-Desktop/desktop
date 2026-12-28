@@ -1,6 +1,8 @@
 #include "capture/screenshot_service.h"
 
 #include "capture/picture_text_settings.h"
+#include "config/keybind_defaults.h"
+#include "config/output_selector.h"
 #include "cli/help.h"
 #include "cli/parse.h"
 #include "cli/schema.h"

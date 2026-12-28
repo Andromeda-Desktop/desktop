@@ -2,6 +2,7 @@
 
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
+#include "config/shadow_settings.h"
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
 #include "core/input/cursor_shape.h"
@@ -638,7 +639,7 @@ void WidgetEditOverlay::createSurface(const Screen& screen) {
   raw->dispatcher.setTextInputContext(raw->surface.get(), m_services.wayland.textInputService());
   raw->selects = std::make_unique<SelectDropdownPopup>(m_services.wayland, m_services.renderContext);
   if (m_services.config != nullptr) {
-    raw->selects->setShadowConfig(m_services.config->config().shell.shadow);
+    raw->selects->setShadowConfig(shadowSettings(m_services.config->config()));
   }
   raw->selects->setParent(raw->surface.get(), m_services.wayland.outputId(output->output));
   raw->glassChanged = Style::glassChanged().connect([this, raw] { restyle(*raw); });

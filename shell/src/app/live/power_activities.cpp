@@ -1,5 +1,6 @@
 #include "app/live/live_sources.h"
 #include "config/config_service.h"
+#include "config/locale_settings.h"
 #include "dbus/andromeda/software_update_service.h"
 #include "dbus/logind/power_config_service.h"
 #include "i18n/i18n.h"
@@ -45,7 +46,7 @@ namespace live_sources {
             return;
           }
           const auto at = static_cast<std::int64_t>(service->state().scheduledUsec / 1000000U);
-          const std::string time = formatLocalUnixTime(at, config.config().shell.timeFormat);
+          const std::string time = formatLocalUnixTime(at, localeSettings(config.config()).timeFormat);
           const bool reboot = service->state().scheduledAction == "reboot";
           items.push_back(LiveActivity{
               .key = "shutdown",

@@ -7,6 +7,8 @@
 #include "compositors/compositor_platform.h"
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
+#include "config/locale_settings.h"
+#include "config/shadow_settings.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "core/process/process.h"
@@ -123,8 +125,8 @@ namespace {
   // rebuilt — avoiding the screen-shift caused by destroying and recreating
   // the exclusive zone.
   bool barConfigSurfaceFieldsEqual(
-      const BarConfig& a, const BarConfig& b, const ShellConfig::ShadowConfig& previousShadow,
-      const ShellConfig::ShadowConfig& nextShadow
+      const BarConfig& a, const BarConfig& b, const ShadowStyle&previousShadow,
+      const ShadowStyle&nextShadow
   ) {
     const bool sameShadowSurface =
         (!a.shadow && !b.shadow) || ui::surface_shadow::sameSurfaceMetrics(previousShadow, nextShadow);
@@ -207,7 +209,7 @@ bool Bar::initialize(const BarServices& services) {
   m_widgetFactory = std::make_unique<WidgetFactory>(*m_services);
 
   m_lastBars = bars(m_config->config());
-  m_lastShadow = m_config->config().shell.shadow;
+  m_lastShadow = shadowSettings(m_config->config());
   m_config->addReloadCallback(
       [](const ConfigChangeSet& change) {
         // The time and date format are for clocks without their own; a plugin turned on or off changes which widget
@@ -219,7 +221,7 @@ bool Bar::initialize(const BarServices& services) {
             || change.changed<settings::PluginSettings>()
             || change.changed([](const Config& config) {
                  return std::tie(
-                     config.shell.shadow, config.shell.timeFormat, config.shell.dateFormat,
+                     shadowSettings(config), localeSettings(config).timeFormat, localeSettings(config).dateFormat,
                      accessibilitySettings(config).uiScale
                  );
                });
@@ -274,7 +276,7 @@ void Bar::reload() {
   const auto previousShadow = m_lastShadow;
   const bool recreateForOrder = barSurfaceOrderRequiresRecreate(previousBars, bars(m_config->config()));
   m_lastBars = bars(m_config->config());
-  m_lastShadow = m_config->config().shell.shadow;
+  m_lastShadow = shadowSettings(m_config->config());
   m_widgetFactory = std::make_unique<WidgetFactory>(*m_services);
 
   if (recreateForOrder) {
@@ -857,7 +859,7 @@ float Bar::bottomReserved(wl_output* output) const {
   for (const auto& instance : m_instances) {
     if (instance->output == output && instance->barConfig.position == "bottom" && shouldReserveExclusiveZone(*instance)
         && instanceEffectivelyVisible(*instance)) {
-      reserved += reservedBarEdgeDistance(instance->barConfig, m_config->config().shell.shadow);
+      reserved += reservedBarEdgeDistance(instance->barConfig, shadowSettings(m_config->config()));
     }
   }
   return static_cast<float>(reserved);
@@ -868,7 +870,7 @@ float Bar::rightReserved(wl_output* output) const {
   for (const auto& instance : m_instances) {
     if (instance->output == output && instance->barConfig.position == "right" && shouldReserveExclusiveZone(*instance)
         && instanceEffectivelyVisible(*instance)) {
-      reserved += reservedBarEdgeDistance(instance->barConfig, m_config->config().shell.shadow);
+      reserved += reservedBarEdgeDistance(instance->barConfig, shadowSettings(m_config->config()));
     }
   }
   return static_cast<float>(reserved);
@@ -965,7 +967,7 @@ void Bar::syncBarExclusiveZone(BarInstance& instance) {
     return;
   }
   const std::int32_t zone = shouldReserveExclusiveZone(instance)
-      ? reservedBarExclusiveZone(instance.barConfig, m_config->config().shell.shadow)
+      ? reservedBarExclusiveZone(instance.barConfig, shadowSettings(m_config->config()))
       : shell::chromeReservesEdge(instance.barConfig.hide) ? 0
                                                            : kBarPlacedFromScreenEdge;
   instance.surface->setExclusiveZone(zone);
@@ -1465,7 +1467,7 @@ void Bar::setAttachedPanelGeometry(
   instance->attachedPanelGeometry = geometry;
   if (instance->surface != nullptr && instance->surface->width() > 0 && instance->surface->height() > 0) {
     applyBarShadowStyle(
-        *instance, m_config->config().shell.shadow, static_cast<float>(instance->surface->width()),
+        *instance, shadowSettings(m_config->config()), static_cast<float>(instance->surface->width()),
         static_cast<float>(instance->surface->height())
     );
     instance->surface->requestRedraw();

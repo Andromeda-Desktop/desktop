@@ -1,4 +1,5 @@
 #include "shell/lockscreen/lock_surface.h"
+#include "config/locale_settings.h"
 #include "core/input/cursor_shape.h"
 #include "widgets/placed_widgets.h"
 
@@ -2035,7 +2036,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
         : m_authExtras.faceOnRequest ? "lockscreen.glance-hint-face-request"
                                      : "lockscreen.glance-hint-face"
     );
-    fillAuthClock(state, lockClockOptions(lock, formatIs24Hour(m_config->config().shell.timeFormat)), m_clockGradientFrom, m_clockGradientTo);
+    fillAuthClock(state, lockClockOptions(lock, formatIs24Hour(localeSettings(m_config->config()).timeFormat)), m_clockGradientFrom, m_clockGradientTo);
     fillAuthGreeting(
         state, lockGreetingOptions(lock, m_greetingPlay, m_introHeld.greeting || m_introAfterEnter.greeting)
     );
@@ -2116,7 +2117,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
     }
     if (m_config != nullptr) {
       timer.showName = lockscreenSettings(m_config->config()).notificationContent == "shown";
-      timer.timeFormat = m_config->config().shell.timeFormat;
+      timer.timeFormat = localeSettings(m_config->config()).timeFormat;
     }
   }
   m_timerCard.setState(std::move(timer));
@@ -2630,7 +2631,7 @@ void LockSurface::finishIntro() {
 void LockSurface::startAndromedaClock() {
   const bool seconds = m_config != nullptr && [&] {
     const LockscreenConfig& lock = lockscreenSettings(m_config->config());
-    const AuthClockOptions options = lockClockOptions(lock, formatIs24Hour(m_config->config().shell.timeFormat));
+    const AuthClockOptions options = lockClockOptions(lock, formatIs24Hour(localeSettings(m_config->config()).timeFormat));
     return clockTicksSeconds(clockStyleById(lock.clockStyle), lock.clockSeconds, options.motion, options.axes);
   }();
   const std::int64_t period = seconds ? 1000 : 60000;

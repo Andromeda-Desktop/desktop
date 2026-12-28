@@ -6,6 +6,7 @@
 #include "calendar/calendar_settings.h"
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
+#include "config/locale_settings.h"
 #include "control_center/control_center_settings.h"
 #include "core/ui_phase.h"
 #include "i18n/i18n.h"
@@ -920,7 +921,7 @@ void CalendarPage::rebuildEventList(float scale) {
       .selected = {.year = m_selectedYear, .month = m_selectedMonth, .day = m_selectedDay},
       .scale = scale,
       .dateFormat = "%A %e %B",
-      .timeFormat = m_config->config().shell.timeFormat,
+      .timeFormat = localeSettings(m_config->config()).timeFormat,
       .state = &m_eventListState,
       .platform = m_platform,
       .requestRedraw = [] { PanelManager::instance().requestRedraw(); },
@@ -1005,7 +1006,7 @@ void CalendarPage::addEventsEmptyState(float scale) {
   const auto start = duration_cast<seconds>(next->start.time_since_epoch()).count();
   std::string when = formatLocalUnixTime(start, "%A %e %B");
   if (!next->allDay && m_config != nullptr) {
-    when += " " + formatLocalUnixTime(start, m_config->config().shell.timeFormat);
+    when += " " + formatLocalUnixTime(start, localeSettings(m_config->config()).timeFormat);
   }
   content->addChild(headline(i18n::tr("control-center.calendar.next-event", "title", next->title, "when", when),
                              ColorRole::Label2, Tokens::typeFootnote, FontWeight::Medium));

@@ -5,6 +5,11 @@
 #include "compositors/compositor_platform.h"
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
+#include "config/chrome_hiding_option.h"
+#include "config/look_settings.h"
+#include "config/output_selector.h"
+#include "config/shadow_settings.h"
+#include "system/app_launch_settings.h"
 #include "core/deferred_call.h"
 #include "core/files/directory_watcher.h"
 #include "core/log.h"
@@ -104,7 +109,7 @@ namespace {
       std::function<void(desktop_entry_launch::LaunchOptions)> launch
   ) {
     desktop_entry_launch::LaunchOptions options{
-        .runAsSystemdService = config.config().shell.launchAppsAsSystemdServices,
+        .runAsSystemdService = launchAppsAsSystemdServices(config.config()),
         .dbusActivatable = entry.dbusActivatable,
         .dbusAppId = entry.id,
     };
@@ -159,7 +164,7 @@ namespace {
       shell::dock::clearHoverZoom(*inst, inst->snapshot);
       // A pointer still on the dock after the drop gets its enter from the compositor, which shows the dock again.
       if (!shell::chromeReservesEdge(inst->config.hide)
-          && !shell::dock::dockShouldShow(*inst, platform, config.config().shell.shadow, false)) {
+          && !shell::dock::dockShouldShow(*inst, platform, shadowSettings(config.config()), false)) {
         inst->shown = false;
         shell::dock::startHideFadeOut(*inst);
         kLog.debug("dock hides after a drag");
@@ -456,14 +461,14 @@ bool Dock::initialize(
             || change.changed<BarSettings>()
             || change.changed([](const Config& config) {
                  return std::tie(
-                     config.shell.shadow, config.shell.cornerRadiusScale, accessibilitySettings(config).uiScale
+                     shadowSettings(config), lookSettings(config).cornerRadiusScale, accessibilitySettings(config).uiScale
                  );
                })
             || outputsInPanel() != m_lastInPanel;
       },
       [this] {
         const auto& newCfg = dockSettings(m_config->config());
-        const auto& newShadow = m_config->config().shell.shadow;
+        const auto& newShadow = shadowSettings(m_config->config());
         const auto newBarLayerStack = barLayerStackSignature(m_config->config());
         if (newBarLayerStack != m_lastBarLayerStack && newCfg == m_lastDockConfig && newShadow == m_lastShadow) {
           kLog.info("bar layer stack changed; recreating dock surfaces");
@@ -486,11 +491,11 @@ bool Dock::initialize(
   });
 
   m_lastDockConfig = cfg;
-  m_lastShadow = m_config->config().shell.shadow;
+  m_lastShadow = shadowSettings(m_config->config());
   m_lastBarLayerStack = barLayerStackSignature(m_config->config());
   m_lastInPanel = outputsInPanel();
   m_lastUiScale = accessibilitySettings(m_config->config()).uiScale;
-  m_lastCornerRadiusScale = m_config->config().shell.cornerRadiusScale;
+  m_lastCornerRadiusScale = lookSettings(m_config->config()).cornerRadiusScale;
 
   if (!dockMayBeEnabled(cfg)) {
     kLog.info("dock disabled in config");
@@ -504,14 +509,14 @@ void Dock::reload() {
   const auto& cfg = dockSettings(m_config->config());
   const auto barLayerStack = barLayerStackSignature(m_config->config());
   const float uiScale = accessibilitySettings(m_config->config()).uiScale;
-  const bool globalChange = m_config->config().shell.shadow != m_lastShadow || barLayerStack != m_lastBarLayerStack
-      || uiScale != m_lastUiScale || m_config->config().shell.cornerRadiusScale != m_lastCornerRadiusScale;
+  const bool globalChange = shadowSettings(m_config->config()) != m_lastShadow || barLayerStack != m_lastBarLayerStack
+      || uiScale != m_lastUiScale || lookSettings(m_config->config()).cornerRadiusScale != m_lastCornerRadiusScale;
   m_lastDockConfig = cfg;
-  m_lastShadow = m_config->config().shell.shadow;
+  m_lastShadow = shadowSettings(m_config->config());
   m_lastBarLayerStack = barLayerStack;
   m_lastInPanel = outputsInPanel();
   m_lastUiScale = uiScale;
-  m_lastCornerRadiusScale = m_config->config().shell.cornerRadiusScale;
+  m_lastCornerRadiusScale = lookSettings(m_config->config()).cornerRadiusScale;
 
   if (!dockMayBeEnabled(cfg)) {
     retireAllInstances();
@@ -746,7 +751,7 @@ float Dock::bottomReach(wl_output* output) const {
     if (!shell::chromeReservesEdge(inst->config.hide) && inst->restPanel.panelW <= 0.0F) {
       continue;
     }
-    const shell::ChromeRect panel = shell::dock::dockRestPanelRect(*inst, m_config->config().shell.shadow);
+    const shell::ChromeRect panel = shell::dock::dockRestPanelRect(*inst, shadowSettings(m_config->config()));
     reach = std::max(reach, static_cast<float>(inst->outputLogicalHeight) - panel.y);
   }
   return reach;
@@ -762,7 +767,7 @@ float Dock::rightReach(wl_output* output) const {
     if (!shell::chromeReservesEdge(inst->config.hide) && inst->restPanel.panelW <= 0.0F) {
       continue;
     }
-    const shell::ChromeRect panel = shell::dock::dockRestPanelRect(*inst, m_config->config().shell.shadow);
+    const shell::ChromeRect panel = shell::dock::dockRestPanelRect(*inst, shadowSettings(m_config->config()));
     reach = std::max(reach, static_cast<float>(inst->outputLogicalWidth) - panel.x);
   }
   return reach;
@@ -915,7 +920,7 @@ bool Dock::onPointerEvent(const PointerEvent& event) {
       if (!shell::chromeReservesEdge(m_hoveredInstance->config.hide) && !m_hoveredInstance->visibility.aside()
           && m_config != nullptr && m_platform != nullptr) {
         const bool shown = shell::dock::dockShouldShow(
-            *m_hoveredInstance, *m_platform, m_config->config().shell.shadow, popupHolds(*m_hoveredInstance)
+            *m_hoveredInstance, *m_platform, shadowSettings(m_config->config()), popupHolds(*m_hoveredInstance)
         );
         m_hoveredInstance->shown = shown;
         if (!shown) {
@@ -1183,7 +1188,7 @@ void Dock::reevaluateSmartAutoHide() {
     }
 
     const bool shown = shell::dock::dockShouldShow(
-        *instance, *m_platform, m_config->config().shell.shadow, popupHolds(*instance)
+        *instance, *m_platform, shadowSettings(m_config->config()), popupHolds(*instance)
     );
     const bool changed = shown != instance->shown;
     instance->shown = shown;
@@ -1239,7 +1244,7 @@ void Dock::createInstance(const WaylandOutput& output) {
     instance->trashOverridden = override->showTrash.has_value();
   }
 
-  const auto& shadowConfig = m_config->config().shell.shadow;
+  const auto& shadowConfig = shadowSettings(m_config->config());
   LayerSurfaceConfig lsCfg = shell::dock::makeLayerSurfaceConfig(
       instance->config, shadowConfig, cfg.pinned.size() + shell::dock::dockLauncherButtonCount(cfg) + instance->trashCells(),
       instance->fractionalScale, instance->outputLogicalWidth, instance->outputLogicalHeight, instance->separatorCount(),
@@ -1555,7 +1560,7 @@ void Dock::rebuildItems(shell::dock::DockInstance& instance) {
                   const float w = source->width();
                   const float h = source->height();
                   auto geometry = shell::dock::computeSurfaceGeometry(
-                      inst.config, m_config->config().shell.shadow,
+                      inst.config, shadowSettings(m_config->config()),
                       inst.items.size() + shell::dock::dockLauncherButtonCount(inst.config) + inst.trashCells(),
                       inst.fractionalScale, inst.outputLogicalWidth, inst.outputLogicalHeight,
                       inst.separatorCount(), shell::dock::dockGlyphCells(inst.config, inst.trashCells())
@@ -1846,7 +1851,7 @@ void Dock::hideAfterPopup(shell::dock::DockInstance& instance) {
     return;
   }
   const bool shown =
-      shell::dock::dockShouldShow(instance, *m_platform, m_config->config().shell.shadow, popupHolds(instance));
+      shell::dock::dockShouldShow(instance, *m_platform, shadowSettings(m_config->config()), popupHolds(instance));
   instance.shown = shown;
   if (!shown) {
     shell::dock::startHideFadeOut(instance);
@@ -2267,7 +2272,7 @@ void Dock::registerIpc(IpcService& ipc) {
       const auto active = std::ranges::find_if(workspaces, [](const Workspace& w) { return w.active; });
       const auto unminimized = m_platform->hasUnminimizedToplevels(inst->output);
       const WaylandOutput* wlOut = m_platform->findOutputByWl(inst->output);
-      const auto restRect = shell::dock::dockRestPanelRect(*inst, m_config->config().shell.shadow);
+      const auto restRect = shell::dock::dockRestPanelRect(*inst, shadowSettings(m_config->config()));
       const bool covered = shell::chromeCovered(restRect, shell::chromeWindowRects(*m_platform, inst->output));
       const bool overview =
           m_platform->hasOverviewState() && m_platform->isOverviewOpen() && !m_platform->overviewStepsChromeAside();

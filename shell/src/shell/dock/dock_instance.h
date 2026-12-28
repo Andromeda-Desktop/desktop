@@ -218,7 +218,7 @@ namespace shell::dock {
       bool needsLayout
   );
   void buildScene(DockInstance& instance, DockInstanceDependencies deps, const DockInstanceCallbacks& callbacks);
-  void resizeSurface(DockInstance& instance, const DockSettings& cfg, const ShellConfig::ShadowConfig& shadowConfig);
+  void resizeSurface(DockInstance& instance, const DockSettings& cfg, const ShadowStyle&shadowConfig);
   void applyPanelPalette(DockInstance& instance, const DockSettings& cfg);
   void syncDockSlideLayerTransform(DockInstance& instance, const DockSettings& cfg);
   void applyDockCompositorBlur(DockInstance& instance, const DockSettings& cfg);
@@ -234,10 +234,10 @@ namespace shell::dock {
   void setOverviewSteppedAside(DockInstance& instance, bool aside);
 
   [[nodiscard]] ChromeRect
-  dockRestPanelRect(const DockInstance& instance, const ShellConfig::ShadowConfig& shadowConfig);
+  dockRestPanelRect(const DockInstance& instance, const ShadowStyle&shadowConfig);
   [[nodiscard]] bool dockShouldShow(
       const DockInstance& instance, const CompositorPlatform& platform,
-      const ShellConfig::ShadowConfig& shadowConfig, bool held
+      const ShadowStyle&shadowConfig, bool held
   );
 
 } // namespace shell::dock

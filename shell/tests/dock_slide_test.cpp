@@ -74,7 +74,7 @@ namespace {
     cfg.iconSize = iconSize;
     const std::int32_t marginEdge = shell::dock::dockMarginEdge(cfg);
     cfg.hide = shell::ChromeHiding::Always;
-    ShellConfig::ShadowConfig shadow;
+    ShadowStyle shadow;
     shadow.direction = shadowToward(edge);
 
     const DockSurfaceGeometry surface = shell::dock::computeSurfaceGeometry(cfg, shadow, 5, false, 1920, 1080);

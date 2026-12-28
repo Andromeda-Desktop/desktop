@@ -1,8 +1,9 @@
 #pragma once
 
-#include "config/config_types.h"
+#include "config/panel_placement.h"
 #include "core/ui_phase.h"
 #include "render/scene/node.h"
+#include "ui/style.h"
 #include "wayland/layer_surface.h"
 
 #include <algorithm>

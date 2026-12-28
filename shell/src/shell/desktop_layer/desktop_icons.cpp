@@ -7,6 +7,7 @@
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "config/safe_layer.h"
+#include "config/shadow_settings.h"
 #include "desktop_icons/desktop_icons_settings.h"
 #include "dbus/session_bus.h"
 #include "core/deferred_call.h"
@@ -1828,7 +1829,7 @@ void DesktopIcons::openDesktopMenu(float x, float y) {
   if (m_menu == nullptr) {
     m_menu = std::make_unique<ContextMenuPopup>(*m_wayland, *m_renderContext);
   }
-  m_menu->setShadowConfig(m_config->config().shell.shadow);
+  m_menu->setShadowConfig(shadowSettings(m_config->config()));
   m_menu->setOnActivate([this, x, y](const ContextMenuControlEntry& entry) {
     const auto sortBy = [this](FileSortKey key) {
       // Sorting re-arranges every icon, as Finder's Sort By does.
@@ -1915,7 +1916,7 @@ void DesktopIcons::confirmDelete() {
   if (m_menu == nullptr) {
     m_menu = std::make_unique<ContextMenuPopup>(*m_wayland, *m_renderContext);
   }
-  m_menu->setShadowConfig(m_config->config().shell.shadow);
+  m_menu->setShadowConfig(shadowSettings(m_config->config()));
   m_menu->setOnActivate([this, paths](const ContextMenuControlEntry& entry) {
     if (entry.id == DeletePermanently && (m_fileOps == nullptr || !m_fileOps->remove(paths))) {
       kLog.warn("deleting {} items failed: no FileOps1", paths.size());
@@ -1991,7 +1992,7 @@ void DesktopIcons::openItemMenu(std::size_t index, float x, float y) {
   if (m_menu == nullptr) {
     m_menu = std::make_unique<ContextMenuPopup>(*m_wayland, *m_renderContext);
   }
-  m_menu->setShadowConfig(m_config->config().shell.shadow);
+  m_menu->setShadowConfig(shadowSettings(m_config->config()));
   m_menu->setOnActivate([this, openWith = std::move(apps), contentType, folder = pathOf(info),
                          shortcut = std::move(shortcut)](const ContextMenuControlEntry& entry) {
     if (entry.id >= AlwaysFirst && static_cast<std::size_t>(entry.id - AlwaysFirst) < openWith.size()) {

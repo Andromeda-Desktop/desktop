@@ -312,7 +312,7 @@ private:
 
   // What the instances were built from: reload() keeps the surfaces that still fit.
   std::vector<BarConfig> m_lastBars;
-  ShellConfig::ShadowConfig m_lastShadow;
+  ShadowStyle m_lastShadow;
 
   // Surface → BarInstance mapping for pointer event routing
   std::unordered_map<Surface*, BarInstance*> m_surfaceMap;

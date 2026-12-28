@@ -1,5 +1,6 @@
 #include "bar/bar_settings_schema.h"
 
+#include "config/chrome_hiding_option.h"
 #include "config/schema/engine.h"
 
 #include <stdexcept>

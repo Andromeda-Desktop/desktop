@@ -11,6 +11,8 @@
 
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "config/locale_settings.h"
+#include "config/shadow_settings.h"
 #include "control_center/control_center_settings.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -416,7 +418,7 @@ void LiveActivityIsland::openSpeedMenu(Instance& inst) {
   if (m_quietMenu == nullptr) {
     m_quietMenu = std::make_unique<ContextMenuPopup>(*m_wayland, *m_renderContext);
   }
-  m_quietMenu->setShadowConfig(m_config->config().shell.shadow);
+  m_quietMenu->setShadowConfig(shadowSettings(m_config->config()));
   m_quietMenu->setOnActivate([this, pick = transport.pick](const ContextMenuControlEntry& entry) {
     if (entry.id >= 0 && pick) {
       pick(static_cast<std::size_t>(entry.id));
@@ -455,7 +457,7 @@ bool LiveActivityIsland::nepaliCalendar() const {
 }
 
 std::string LiveActivityIsland::clockTime() const {
-  return m_config != nullptr ? formatLocalTime(m_config->config().shell.timeFormat.c_str()) : timeText();
+  return m_config != nullptr ? formatLocalTime(localeSettings(m_config->config()).timeFormat.c_str()) : timeText();
 }
 
 void LiveActivityIsland::onTimeTick() {
@@ -1974,7 +1976,7 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
 
   auto shadowBox = ui::box({.out = &inst.shadow});
   shadowBox->setStyle(ui::surface_shadow::style(
-      m_config->config().shell.shadow, Style::islandGlass().tint, ui::surface_shadow::Shape{}
+      shadowSettings(m_config->config()), Style::islandGlass().tint, ui::surface_shadow::Shape{}
   ));
   auto material = ui::box({.out = &inst.material});
   material->setClipChildren(true);
@@ -3086,7 +3088,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     if (next != nullptr) {
       event = next->title;
       if (!next->allDay) {
-        const std::string format = m_config != nullptr ? m_config->config().shell.timeFormat : "%H:%M";
+        const std::string format = m_config != nullptr ? localeSettings(m_config->config()).timeFormat : "%H:%M";
         event = formatLocalUnixTime(std::chrono::system_clock::to_time_t(next->start), format) + "  " + event;
       }
     }
@@ -3492,7 +3494,7 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
   inst.ring->setOpacity(pillMix);
   {
     // The style cuts the pill out at +offset, so the shadow node sits at the pill + offset.
-    const auto offset = shadowDirectionOffset(m_config->config().shell.shadow.direction);
+    const auto offset = shadowDirectionOffset(shadowSettings(m_config->config()).direction);
     inst.shadow->setPosition(ringR.x + static_cast<float>(offset.x), ringR.y + static_cast<float>(offset.y));
   }
   inst.shadow->setFrameSize(ringR.w, ringR.h);
@@ -4800,7 +4802,7 @@ void LiveActivityIsland::openQuietMenu(Instance& inst, float x, float y) {
   if (m_quietMenu == nullptr) {
     m_quietMenu = std::make_unique<ContextMenuPopup>(*m_wayland, *m_renderContext);
   }
-  m_quietMenu->setShadowConfig(m_config->config().shell.shadow);
+  m_quietMenu->setShadowConfig(shadowSettings(m_config->config()));
   m_quietMenu->setOnActivate([this, app = m_banner->app](const ContextMenuControlEntry& entry) {
     if (entry.id < 0) {
       return;

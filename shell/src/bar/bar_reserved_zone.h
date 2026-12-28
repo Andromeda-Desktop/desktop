@@ -16,7 +16,7 @@
 
 /// Room the bar surface keeps past the bar: the shadow bleed, and on the inner side of a bare bar the scrim.
 [[nodiscard]] inline ui::surface_shadow::Bleed
-barSurfaceBleed(const BarConfig& barConfig, const ShellConfig::ShadowConfig& shadowConfig) {
+barSurfaceBleed(const BarConfig& barConfig, const ShadowStyle&shadowConfig) {
   auto bleed = ui::surface_shadow::bleed(barConfig.shadow, shadowConfig);
   if (!barIsBare(barConfig)) {
     return bleed;
@@ -36,7 +36,7 @@ barSurfaceBleed(const BarConfig& barConfig, const ShellConfig::ShadowConfig& sha
 /// Canonical definition shared by the bar surface and attached panels so a panel
 /// can anchor against the same reserved edge the compositor places the bar on.
 [[nodiscard]] inline std::int32_t
-reservedBarExclusiveZone(const BarConfig& barConfig, const ShellConfig::ShadowConfig& shadowConfig) {
+reservedBarExclusiveZone(const BarConfig& barConfig, const ShadowStyle&shadowConfig) {
   const std::int32_t mEdge = barConfig.marginEdge;
   // Auto-hide folds the edge margin into the surface as a gutter and sets the
   // layer margin to 0, so the compositor adds no margin to the exclusive zone.
@@ -66,7 +66,7 @@ reservedBarExclusiveZone(const BarConfig& barConfig, const ShellConfig::ShadowCo
 /// bleed lives inside the surface, and the remainder becomes the layer margin.
 /// Auto-hide folds the whole gap into the surface as a gutter, so the margin is 0.
 [[nodiscard]] inline std::int32_t
-barEdgeLayerMargin(const BarConfig& barConfig, const ShellConfig::ShadowConfig& shadowConfig) {
+barEdgeLayerMargin(const BarConfig& barConfig, const ShadowStyle&shadowConfig) {
   const std::int32_t mEdge = std::max<std::int32_t>(0, barConfig.marginEdge);
   if (!shell::chromeReservesEdge(barConfig.hide) && mEdge > 0) {
     return 0;
@@ -93,6 +93,6 @@ barEdgeLayerMargin(const BarConfig& barConfig, const ShellConfig::ShadowConfig& 
 /// zone) to track the bar's real inner edge — otherwise a floating bar whose
 /// shadow bleed is smaller than its edge margin leaves the margin uncounted.
 [[nodiscard]] inline std::int32_t
-reservedBarEdgeDistance(const BarConfig& barConfig, const ShellConfig::ShadowConfig& shadowConfig) {
+reservedBarEdgeDistance(const BarConfig& barConfig, const ShadowStyle&shadowConfig) {
   return reservedBarExclusiveZone(barConfig, shadowConfig) + barEdgeLayerMargin(barConfig, shadowConfig);
 }

@@ -1,7 +1,10 @@
 // The service host starts modules after their needs, stops them in reverse, and reloads only affected modules.
 
 #include "app/service_host.h"
+#include "auth/sign_in_settings.h"
+#include "bar/panel_anchor_settings.h"
 #include "config/config_types.h"
+#include "config/locale_settings.h"
 #include "tests/test_check.h"
 
 #include <initializer_list>
@@ -13,13 +16,22 @@
 namespace {
 
   // A setting a fake module reads; any string of [shell] serves.
-  using Setting = std::string ShellConfig::*;
+  struct Setting {
+    const std::string& (*read)(const Config& config);
+    std::string& (*write)(Config& config);
+  };
 
-  constexpr Setting kFirst = &ShellConfig::lang;
-  constexpr Setting kSecond = &ShellConfig::timeFormat;
-  constexpr Setting kThird = &ShellConfig::dateFormat;
-  constexpr Setting kFourth = &ShellConfig::avatarPath;
-  constexpr Setting kUnchanged = &ShellConfig::panelAnchorBar;
+  template <typename Settings, std::string Settings::* Member>
+  constexpr Setting kSettingOf{
+      .read = [](const Config& config) -> const std::string& { return config.shell.features.get<Settings>().*Member; },
+      .write = [](Config& config) -> std::string& { return config.shell.features.get<Settings>().*Member; },
+  };
+
+  constexpr Setting kFirst = kSettingOf<LocaleSettings, &LocaleSettings::lang>;
+  constexpr Setting kSecond = kSettingOf<LocaleSettings, &LocaleSettings::timeFormat>;
+  constexpr Setting kThird = kSettingOf<LocaleSettings, &LocaleSettings::dateFormat>;
+  constexpr Setting kFourth = kSettingOf<SignInSettings, &SignInSettings::avatarPath>;
+  constexpr Setting kUnchanged = kSettingOf<PanelAnchorSettings, &PanelAnchorSettings::bar>;
 
   class FakeModule : public ServiceModule {
   public:
@@ -29,7 +41,7 @@ namespace {
     [[nodiscard]] std::string_view name() const override { return m_name; }
     [[nodiscard]] std::vector<std::string_view> needs() const override { return m_needs; }
     [[nodiscard]] bool reads(const ConfigChangeSet& change) const override {
-      return change.changed([this](const Config& config) { return std::tie(config.shell.*m_setting); });
+      return change.changed([this](const Config& config) { return std::tie(m_setting.read(config)); });
     }
     void start(const Config& /*config*/) override { m_log.push_back("start " + m_name); }
     void stop() override { m_log.push_back("stop " + m_name); }
@@ -45,8 +57,8 @@ namespace {
   // A reload after which only `settings` differ from before.
   ConfigChangeSet only(const Config& after, std::initializer_list<Setting> settings) {
     auto before = std::make_shared<Config>(after);
-    for (const Setting setting : settings) {
-      before->shell.*setting = "before";
+    for (const Setting& setting : settings) {
+      setting.write(*before) = "before";
     }
     ConfigChangeSet change;
     change.before = std::move(before);

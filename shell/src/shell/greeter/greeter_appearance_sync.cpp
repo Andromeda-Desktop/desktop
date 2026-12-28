@@ -7,6 +7,8 @@
 
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
+#include "config/locale_settings.h"
+#include "config/look_settings.h"
 #include "config/config_types.h"
 #include "config/theme_settings.h"
 #include "shell/greeter/greeter_sync_settings.h"
@@ -380,7 +382,7 @@ namespace {
     localtime_r(&now, &local);
     const auto lines = clockLines(
         clockStyleById(lock.clockStyle), local,
-        {.h24 = formatIs24Hour(snapshot.shell.timeFormat), .seconds = lock.clockSeconds}
+        {.h24 = formatIs24Hour(snapshot.shell.features.get<LocaleSettings>().timeFormat), .seconds = lock.clockSeconds}
     );
     const bool greeting = lock.greeting && !greetingTextClean(lock.greetingText).empty();
     return {
@@ -757,7 +759,9 @@ namespace {
     toml::table appearance;
     appearance.insert_or_assign("scheme", "Synced");
     appearance.insert_or_assign("theme_mode", config.themeMode);
-    appearance.insert_or_assign("corner_radius_scale", static_cast<double>(config.shell.cornerRadiusScale));
+    appearance.insert_or_assign(
+        "corner_radius_scale", static_cast<double>(config.shell.features.get<LookSettings>().cornerRadiusScale)
+    );
     appearance.insert_or_assign("pure_black", config.pureBlack);
     if (const std::string_view family = system_font::themeFamily(); !family.empty()) {
       appearance.insert_or_assign("font_family", std::string(family));
@@ -831,7 +835,9 @@ namespace {
     lockscreen.insert_or_assign("layout", ls.layout);
     lockscreen.insert_or_assign("clock_style", ls.clockStyle);
     lockscreen.insert_or_assign("clock_size", ls.clockSize);
-    lockscreen.insert_or_assign("clock_format_24h", formatIs24Hour(config.shell.timeFormat));
+    lockscreen.insert_or_assign(
+        "clock_format_24h", formatIs24Hour(config.shell.features.get<LocaleSettings>().timeFormat)
+    );
     lockscreen.insert_or_assign("clock_seconds", ls.clockSeconds);
     // The greeter validator accepts only these forms; out-of-range values go as the style default.
     lockscreen.insert_or_assign("clock_weight", ls.clockWeight >= 100 && ls.clockWeight <= 1000 ? ls.clockWeight : 0);

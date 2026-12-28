@@ -7,6 +7,7 @@
 #include "config/app_icon_settings.h"
 
 #include "config/config_service.h"
+#include "config/shadow_settings.h"
 #include "core/ui_phase.h"
 #include "dock/dock_settings.h"
 #include "i18n/i18n.h"
@@ -164,11 +165,11 @@ namespace {
     applyBadgeVisual(badge, edge, iconBaseX, iconBaseY, iconSize, badgeSize, scale);
   }
 
-  void applyShellAppIconColorization(Image* image, const ShellConfig& shell) {
+  void applyAppIconTint(Image* image, const AppIconSettings& icons) {
     if (image == nullptr) {
       return;
     }
-    image->setAppIconColorization(effectiveShellAppIconColorizationTint(shell));
+    image->setAppIconColorization(effectiveAppIconTint(icons));
   }
 
   [[nodiscard]] float itemRestCenterMain(float restMainPos, float cellMain) { return restMainPos + cellMain * 0.5F; }
@@ -532,8 +533,8 @@ namespace shell::dock {
       icon = ui::image({
           .width = g,
           .height = g,
-          .configure = [&cfg, &shell = deps.model.config.config().shell](Image& image) {
-            image.setAppIconColorization(effectiveShellAppIconColorizationTint(shell));
+          .configure = [&cfg, &icons = appIconSettings(deps.model.config.config())](Image& image) {
+            image.setAppIconColorization(effectiveAppIconTint(icons));
             image.setPosition(glyphBaseX(cfg), glyphBaseY(cfg));
           },
       });
@@ -735,9 +736,9 @@ namespace shell::dock {
           .width = iSize,
           .height = iSize,
           .configure = [&renderer, iconPath, iconDecodeTarget, isShelf,
-                        &shell = deps.model.config.config().shell](Image& image) {
+                        &icons = appIconSettings(deps.model.config.config())](Image& image) {
             if (!isShelf) {
-              image.setAppIconColorization(effectiveShellAppIconColorizationTint(shell));
+              image.setAppIconColorization(effectiveAppIconTint(icons));
             }
             if (!iconPath.empty()) {
               image.load(renderer, iconPath, {.targetSize = iconDecodeTarget, .mipmap = true});
@@ -754,7 +755,7 @@ namespace shell::dock {
         if (!clockFace.empty()) {
           item.clock = addClockHands(
               renderer, *item.iconImage, iSize, iconDecodeTarget,
-              effectiveShellAppIconColorizationTint(deps.model.config.config().shell)
+              effectiveAppIconTint(deps.model.config.config())
           );
         }
       } else {
@@ -1047,7 +1048,7 @@ namespace shell::dock {
       );
     }
 
-    shell::dock::resizeSurface(instance, cfg, deps.model.config.config().shell.shadow);
+    shell::dock::resizeSurface(instance, cfg, shadowSettings(deps.model.config.config()));
 
     if (cfg.magnification && instance.surface != nullptr) {
       instance.surface->requestFrameTick();
@@ -1063,7 +1064,7 @@ namespace shell::dock {
     Renderer& renderer = instance.surface->renderTarget().renderer();
 
     const auto& cfg = instance.config;
-    const auto& shell = deps.model.config.config().shell;
+    const AppIconSettings& icons = appIconSettings(deps.model.config.config());
     const DockEdge edge = cfg.position;
     const std::size_t itemCount = std::min(instance.items.size(), snapshot.items.size());
 
@@ -1072,9 +1073,9 @@ namespace shell::dock {
       const auto& model = snapshot.items[itemIndex];
       const bool dragActive = instance.drag.active();
       const bool isDraggedItem = dragActive && itemIndex == instance.drag.sourceIndex;
-      applyShellAppIconColorization(item.iconImage, shell);
-      applyShellAppIconColorization(item.clock.hour, shell);
-      applyShellAppIconColorization(item.clock.minute, shell);
+      applyAppIconTint(item.iconImage, icons);
+      applyAppIconTint(item.clock.hour, icons);
+      applyAppIconTint(item.clock.minute, icons);
       Node* iconNode =
           item.iconImage != nullptr ? static_cast<Node*>(item.iconImage) : static_cast<Node*>(item.iconFallback);
 

@@ -142,7 +142,7 @@ private:
   const NotificationManager* m_notifications = nullptr;
   std::unordered_map<std::string, std::array<int, 4>> m_sentRects; // window identifier -> last window_icon box sent
   DockSettings m_lastDockConfig{};
-  ShellConfig::ShadowConfig m_lastShadow;
+  ShadowStyle m_lastShadow;
   std::vector<std::string> m_lastBarLayerStack;
   float m_lastUiScale = 1.0F;
   float m_lastCornerRadiusScale = 1.0F;

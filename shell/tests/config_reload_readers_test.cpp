@@ -2,6 +2,7 @@
 // cannot say what changed.
 
 #include "config/config_service.h"
+#include "config/locale_settings.h"
 #include "config/config_types.h"
 #include "config/theme_settings.h"
 #include "idle/idle_settings.h"
@@ -52,13 +53,13 @@ int main() {
     std::string calls;
     config.addReloadCallback(
         [](const ConfigChangeSet& change) {
-          return change.changed([](const Config& c) { return std::tie(c.shell.lang); });
+          return change.changed([](const Config& c) { return std::tie(localeSettings(c).lang); });
         },
         [&calls] { calls += 'l'; }, "language"
     );
     config.addReloadCallback(
         [](const ConfigChangeSet& change) {
-          return change.changed([](const Config& c) { return std::tie(c.shell.timeFormat); });
+          return change.changed([](const Config& c) { return std::tie(localeSettings(c).timeFormat); });
         },
         [&calls] { calls += 't'; }, "time-format"
     );
@@ -108,13 +109,13 @@ int main() {
     ConfigService config;
     std::string calls;
     const auto readsLang = [](const ConfigChangeSet& change) {
-      return change.changed([](const Config& c) { return std::tie(c.shell.lang); });
+      return change.changed([](const Config& c) { return std::tie(localeSettings(c).lang); });
     };
     config.addReloadCallback(
         readsLang,
         [&] {
           calls += 'a';
-          if (config.config().shell.lang == "de") {
+          if (localeSettings(config.config()).lang == "de") {
             expect(config.setOverride({"shell", "offline_mode"}, true), "a reload inside a callback");
           }
         },

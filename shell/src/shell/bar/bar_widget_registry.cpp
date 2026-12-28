@@ -5,6 +5,7 @@
 #include "bar/widget_action.h"
 #include "bar/widget_gesture.h"
 #include "config/schema/ranges.h"
+#include "config/widget_config.h"
 #include "i18n/i18n.h"
 #include "scripting/plugin_i18n.h"
 #include "scripting/plugin_registry.h"
@@ -841,7 +842,7 @@ namespace settings {
       if (projection != nullptr) {
         applyCommonOverrides(specs, projection->commonOverrides(), type);
       }
-      if (widgetTypeReadsCapsuleRadius(type)) {
+      if (andromeda::config::widgetTypeReadsCapsuleRadius(type)) {
         specs.push_back(optionalDoubleSpec("capsule_radius", 0.0, 80.0));
       }
       return specs;

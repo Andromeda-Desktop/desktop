@@ -2,6 +2,7 @@
 #include "app/modules/wallpaper_depth_module.h"
 #include "application.h"
 #include "compositors/settings_control.h"
+#include "config/locale_settings.h"
 #include "config/accessibility_settings.h"
 #include "config/theme_settings.h"
 #include "core/log.h"
@@ -67,7 +68,7 @@ void Application::initTextAndLanguage() {
 
   m_configService.addReloadCallback(
       [](const ConfigChangeSet& change) {
-        return change.changed([](const Config& config) { return std::tie(config.shell.lang); });
+        return change.changed([](const Config& config) { return std::tie(localeSettings(config).lang); });
       },
       [this, lastRtl = i18n::Service::instance().rtl()] mutable {
         const bool rtl = i18n::Service::instance().rtl();

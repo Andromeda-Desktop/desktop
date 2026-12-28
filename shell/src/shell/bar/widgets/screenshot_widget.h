@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/config_types.h"
+#include "ui/shadow_style.h"
 #include "shell/bar/widget.h"
 #include "shell/bar/widget_custom_image.h"
 #include "shell/shortcuts/screenshot_switch.h"
@@ -50,7 +50,7 @@ private:
   ConfigService& m_configService;
   CompositorPlatform& m_platform;
   RenderContext& m_renderContext;
-  ShellConfig::ShadowConfig m_shadowConfig;
+  ShadowStyle m_shadowConfig;
   std::string m_barPosition;
   WidgetCustomImage m_customImage;
   Glyph* m_glyph = nullptr;

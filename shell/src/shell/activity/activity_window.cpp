@@ -7,6 +7,7 @@
 #include "compositors/shell_wayland_connection.h"
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
+#include "config/look_settings.h"
 #include "core/deferred_call.h"
 #include "core/input/key_modifiers.h"
 #include "core/log.h"
@@ -481,7 +482,7 @@ void ActivityWindow::buildScene(Renderer& renderer, float width, float height) {
   m_sceneRoot->setSize(width, height);
   m_sceneRoot->setAnimationManager(&m_animations);
 
-  m_glass = m_config != nullptr && m_config->config().shell.settingsWindowTranslucent && !Style::reduceTransparency();
+  m_glass = m_config != nullptr && lookSettings(m_config->config()).settingsWindowTranslucent && !Style::reduceTransparency();
   ColorSpec fill = colorSpecFromRole(ColorRole::SolidRegular);
   if (m_glass) {
     fill = Style::windowGlassFill();
