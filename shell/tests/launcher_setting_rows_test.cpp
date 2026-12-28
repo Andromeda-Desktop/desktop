@@ -7,6 +7,7 @@
 #include "dock/dock_settings.h"
 #include "i18n/i18n_service.h"
 #include "launcher/command_provider.h"
+#include "launcher/launcher_settings.h"
 #include "launcher/quicklink_provider.h"
 #include "shell/settings/settings_provider.h"
 #include "render/core/renderer.h"

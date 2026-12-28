@@ -1,12 +1,12 @@
 #include "launcher/launcher_settings.h"
 
 #include "config/config_types.h"
-#include "launcher/launcher_provider.h"
 #include "launcher/launcher_settings_schema.h"
 #include "util/plugin_id.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -19,6 +19,11 @@
 using namespace andromeda::config::schema;
 
 namespace {
+
+  constexpr std::array kBuiltinProviders = {std::string_view("calculator"), std::string_view("emoji"),
+                                            std::string_view("panels"),     std::string_view("session"),
+                                            std::string_view("store"),      std::string_view("wallpaper"),
+                                            std::string_view("windows")};
 
   constexpr Range<std::int64_t> kWidthRange{560, 1100, 10};
 
@@ -116,7 +121,7 @@ namespace {
     if (name == "applications") {
       return "custom settings are not allowed (Applications is always global)";
     }
-    if (std::ranges::contains(launcher::kBuiltinProviders, name)) {
+    if (std::ranges::contains(kBuiltinProviders, name)) {
       return std::nullopt;
     }
     const std::size_t colon = name.find(':');
