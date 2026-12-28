@@ -846,6 +846,8 @@
   --component-window-floating-sidebar-edge: 8.0px;
   --component-window-floating-sidebar-show-ms: 70ms;
   --component-window-floating-sidebar-hide-ms: 90ms;
+  --component-window-sidebar-strip-show-ms: 200ms;
+  --component-window-sidebar-strip-hide-ms: 250ms;
   --component-window-scene-idle-ms: 10000ms;
   --component-window-scene-resolution: 0.5px;
   --component-window-scene-pulse-ms: 1200ms;

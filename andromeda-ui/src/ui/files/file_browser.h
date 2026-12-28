@@ -95,6 +95,7 @@ public:
     std::function<void(std::size_t index, float sceneX, float sceneY)> menu; // secondary click (FB4)
     std::function<void(float sceneX, float sceneY)> backgroundMenu;           // secondary click on empty space
     std::function<void(const Place& place, float sceneX, float sceneY)> placeMenu; // secondary click on a sidebar row
+    std::function<void()> placeOpened; // a click on a sidebar row opened its place
     // A search that starts with "/" or "~" is a path: the host opens its path field with the text.
     std::function<void(const std::string& path)> pathTyped;
     // Starts a system drag of these paths; false when the platform has none. The host calls dragEnded() after.

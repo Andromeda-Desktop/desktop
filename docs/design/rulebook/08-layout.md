@@ -124,6 +124,15 @@
   which shows with one tab too, so opening a second never moves the files.
 - **Sidebars never collapse for good:** each has a toggle in the caption (F9) and a key that reopens it into its main
   task (Ctrl+F opens the Viewer sidebar with focus in search).
+- **Narrow windows keep a strip of the sidebar** (user, 2026-11-08 and 2026-12-28), in every app, from the shared window:
+  under 760 the sidebar is a strip 56 wide with its symbols, and the content keeps the rest. When the pointer rests on
+  the strip for 200 ms, the whole sidebar opens from it over the content, which does not move, on spring.open; 250 ms
+  after the pointer leaves, it folds back on spring.close. A sidebar of places (Files, Terminal, App Store, Time, Player,
+  Notes) unfolds in place: every symbol stands where it stood, so a click aimed at it still lands. One of sections (Text
+  Editor, Viewer) opens beside the strip at the section whose symbol the pointer is on. A click on a symbol acts at once.
+  F9, the caption's button and the search key open it to stay until something in it is chosen, Escape, or a press beside
+  it; a menu, a drag, a name being changed and typing in its search hold it open. Its card is solid_regular, r 16, with
+  the stroke hairline and the E3 shadow. With reduced motion it fades.
 - **Content that appears on input** (search results, filters) takes an existing slot and never pushes siblings: in a
   sidebar it becomes one more choice of the list switch; everything above the switch keeps its position.
 - **Pane commands:** a command surface that acts on one pane (Terminal palette, Ctrl+Shift+P) docks to the bottom of
