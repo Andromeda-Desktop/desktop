@@ -1,7 +1,7 @@
 #include "app/modules/power_modules.h"
 
 #include "alerts/battery_settings.h"
-#include "config/config_types.h"
+#include "config/config_service.h"
 #include "core/log.h"
 #include "ipc/ipc_events.h"
 
@@ -40,7 +40,10 @@ void PowerProfilesModule::start(const Config& /*config*/) {
   }
 }
 
-UPowerModule::UPowerModule(SystemBus& bus, Hooks hooks) : m_bus(bus), m_hooks(std::move(hooks)) {}
+UPowerModule::UPowerModule(
+    SystemBus& bus, ConfigService& config, const PowerProfilesModule& profiles, Hooks hooks
+)
+    : m_bus(bus), m_config(config), m_profiles(profiles), m_hooks(std::move(hooks)) {}
 
 bool UPowerModule::reads(const ConfigChangeSet& change) const { return change.changed<BatteryConfig>(); }
 
@@ -62,6 +65,33 @@ void UPowerModule::start(const Config& /*config*/) {
 
 void UPowerModule::reload(const Config& /*config*/) {
   if (m_service != nullptr) {
+    m_profileAppliedOnBattery.reset();
+    applySourceProfile();
     m_hooks.batteryChanged();
   }
+}
+
+void UPowerModule::applySourceProfile() {
+  if (m_service == nullptr) {
+    return;
+  }
+  const UPowerState& power = m_service->state();
+  const bool onBattery = power.onBattery;
+  m_hooks.onBattery(onBattery);
+  if (m_profileAppliedOnBattery == onBattery) {
+    return;
+  }
+  const bool sourceChanged = m_profileAppliedOnBattery.has_value();
+  m_profileAppliedOnBattery = onBattery;
+  if (sourceChanged && power.isPresent) {
+    m_hooks.sourceSwitched(power);
+  }
+  PowerProfilesService* profiles = m_profiles.service();
+  if (profiles == nullptr) {
+    return;
+  }
+  const BatteryConfig& battery = batterySettings(m_config.config());
+  const std::string& profile = onBattery ? battery.profileOnBattery : battery.profileOnAc;
+  kLog.info("power source {}: holding profile {}", onBattery ? "battery" : "ac", profile.empty() ? "(none)" : profile);
+  profiles->holdProfile(profile, onBattery ? "battery.profile_on_battery" : "battery.profile_on_ac");
 }

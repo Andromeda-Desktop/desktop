@@ -43,10 +43,7 @@
 #include "ipc/pixel_stream_service.h"
 #include "launcher/dmenu_ipc.h"
 #include "net/http_client.h"
-#include "notification/focus_timer.h"
-#include "notification/focus_triggers.h"
 #include "notification/notification_manager.h"
-#include "notification/notification_settings.h"
 #include "pipewire/hdmi_audio_switch.h"
 #include "render/core/async_texture_cache.h"
 #include "render/core/shared_texture_cache.h"
@@ -67,7 +64,6 @@
 #include "shell/desktop/desktop_widgets_controller.h"
 #include "shell/dock/dock.h"
 #include "shell/hot_corners/hot_corners.h"
-#include "shell/live_activity/came_back.h"
 #include "shell/live_activity/left_behind.h"
 #include "shell/live_activity/live_activity_island.h"
 #include "shell/lockscreen/lock_screen.h"
@@ -116,7 +112,6 @@
 #include "ui/dialogs/glyph_picker_dialog_popup.h"
 #include "ui/dialogs/layer_popup_host.h"
 #include "ui/dialogs/search_picker_popup.h"
-#include "wallpaper/wallpaper_depth.h"
 #include "wayland/text_input_service.h"
 
 #include <atomic>
@@ -155,6 +150,9 @@ class WallpaperBusService;
 class AlarmService;
 class AlarmsModule;
 class AndromedaShellService;
+class AwayModule;
+class FocusModule;
+class WallpaperDepthModule;
 class CalendarBusModule;
 class CalendarModule;
 class CalendarReminderMonitor;
@@ -359,9 +357,6 @@ private:
   bool setOutputPower(bool on);
   // Lock helper slots stop under the power-saver profile and on outputs that are off.
   void syncLockStreamPause();
-  // The lock clock's depth masks: the service when the helper and its model are installed, and what it makes them for.
-  void initWallpaperDepth();
-  void syncWallpaperDepth();
   [[nodiscard]] bool wallpaperAppRunning() const;
   // Tells the Wallpaper app what changed; does nothing while it is not running.
   void refreshWallpaperBus();
@@ -380,7 +375,6 @@ private:
   void onUpowerStateChangedForHooks();
   // Battery and network for the lock screen's status island.
   void refreshLockStatus();
-  void applyPowerSourceProfile();
   void syncToolkitTheme();
   [[nodiscard]] UPowerService* upower() const noexcept {
     return m_upowerModule != nullptr ? m_upowerModule->service() : nullptr;
@@ -462,9 +456,6 @@ private:
   TimeService m_timeService;
   LockKeysService m_lockKeysService;
   NotificationManager m_notificationManager;
-  // A run that ends hands Do Not Disturb to a hold that still wants it.
-  FocusTimer m_focusTimer{m_notificationManager, [this] { endAutomaticFocus(); }};
-  Signal<>::ScopedConnection m_focusTimerSaved;
   // What the desktop's quick buttons act on: the Quick Settings services.
   ShortcutServices m_desktopShortcuts;
   std::optional<std::uint32_t> m_configNotice; // the notice for the compositor's configuration problems
@@ -485,6 +476,9 @@ private:
   IdleModule* m_idleModule;
   PolkitModule* m_polkitModule;
   NotificationsModule* m_notificationsModule;
+  FocusModule* m_focusModule;
+  AwayModule* m_awayModule;
+  WallpaperDepthModule* m_wallpaperDepthModule;
   CalendarBusModule* m_calendarBusModule = nullptr;
   PowerProfilesModule* m_powerProfilesModule = nullptr;
   UPowerModule* m_upowerModule = nullptr;
@@ -504,8 +498,6 @@ private:
   Timer m_pausedInBarEnd;
   std::optional<IdleActionRequest> m_sleepAfterTimers;
   RefusedSleep m_refusedSleep;
-  std::optional<std::chrono::steady_clock::time_point> m_resumedAt;
-  Timer m_othersRingEnd; // runs while another person's timer or alarm rings here
   bool m_screenOnForAlarm = false;
   // Declared before its clients, so it is destroyed after them.
   AccessibilityBus m_accessibilityBus;
@@ -514,18 +506,6 @@ private:
   // Set when the early session bus connection fails. Reported once i18n has been
   // initialized in initStyleThemeAndWayland().
   std::optional<std::string> m_earlySessionBusError;
-  // What stopped when this user left the screen; shown once after the unlock that brings them back.
-  std::optional<LeftScreen> m_leftScreen;
-  std::optional<LiveActivity> m_cameBack;
-  Timer m_cameBackTimer;
-  void showCameBack();
-  // Another person's timer or alarm, by uid: when it last rang here and its notification.
-  struct OthersRing {
-    std::chrono::steady_clock::time_point last;
-    std::uint32_t notification = 0;
-  };
-  std::map<std::uint32_t, OthersRing> m_othersRings;
-  void onOthersRing(std::uint32_t uid, const std::string& name, bool alarm);
   LockBeforeSleep m_lockBeforeSleep{lockBeforeSleepHooks()};
   LatestRequest m_outputPowerRequest;
   std::unique_ptr<AccountsService> m_accountsService;
@@ -554,23 +534,9 @@ private:
   PolkitPanel* m_polkitPanel = nullptr;
   VpnPromptPanel* m_vpnPromptPanel = nullptr;
   SoftwareUpdateService* softwareUpdateService();
-  void applyRuleDoNotDisturb();
   void syncAppIdleInhibit();
-  // lockscreen.dnd: Do Not Disturb while locked, as a Focus started by "lockscreen" that unlock ends.
-  void syncLockScreenDoNotDisturb();
-  // Switch user: somebody else came to the screen, or this user is back.
-  void onAway(bool away);
   // To another person's session; asks first while an app of this one uses the microphone.
   void switchUser(const std::string& login, const std::string& name);
-  // Reads the trigger inputs, starts or ends the trigger Focus, and arms the timer for the next schedule edge. Not the
-  // filters: a Focus that changes here calls scheduleFocusUpdate().
-  void applyFocusTriggers();
-  // Applies the [notification.focus.<id>] filters of the Focus on now, or drops them; the user's settings stay.
-  void applyFocusFilters();
-  // Triggers and filters on the next loop turn: after startup (the saved Focus is restored in the constructor), and
-  // after startFocus ends the old Focus first, an interim change that must not read as a dismissal. Also at a schedule
-  // edge and after a sleep, which can jump over one.
-  void scheduleFocusUpdate();
   // After an unlock: the wrong passwords typed while locked, with their times (docs/system-health.md §12.4).
   void notifyFailedUnlocks(const std::vector<std::int64_t>& rejectedAtMs);
   [[nodiscard]] BrightnessService* brightness() const noexcept;
@@ -589,7 +555,6 @@ private:
       [](const std::string& key) { PanelManager::instance().openSettingsWindow("entry:" + key, true); },
       &clipboardService()
   };
-  std::optional<bool> m_profileAppliedOnBattery;
   std::unique_ptr<UDisksService> m_udisksService;
   std::unique_ptr<SettingsPortal> m_settingsPortal;
   std::unique_ptr<AppMenuRegistrar> m_appMenuRegistrar;
@@ -723,11 +688,6 @@ private:
   TrayMenu m_trayMenu;
   WindowMenu m_windowMenu;
   Wallpaper m_wallpaper;
-  // Null without the helper and its model.
-  std::unique_ptr<WallpaperDepth> m_wallpaperDepth;
-  Signal<>::ScopedConnection m_wallpaperDepthChanged;
-  // The wallpaper the lock editor's preview wants a mask for; empty = none.
-  std::string m_editorDepthWallpaper;
   settings::SpeakerTuning m_speakerTuning;
   SettingsWindow m_settingsWindow;
   LayerPopupHostRegistry m_layerPopupHosts;
@@ -759,16 +719,6 @@ private:
   DesktopEntryWatch m_desktopEntryWatch{m_dirWatcher};
 
   Timer m_polkitInitTimer;
-  std::vector<focus::Trigger> m_focusTriggers;
-  focus::TriggerState m_focusTriggerState;
-  Timer m_focusUpdateTimer;
-  Timer m_focusScheduleTimer;
-  FocusRules m_appliedFocusFilter;
-  // The notifications.dnd rule hold. Held keeps DND on while the hold lasts, also when a trigger or lock-screen Focus
-  // that covered it ends; UserCleared: the user ended DND during the hold, so it stays off until the next hold.
-  enum class RuleDnd : std::uint8_t { Off, Held, UserCleared };
-  RuleDnd m_ruleDnd = RuleDnd::Off;
-  void endAutomaticFocus();
   Timer m_speakerOfferTimer;
   Timer m_plainStartTimer;
   Timer m_panelPrewarmTimer;

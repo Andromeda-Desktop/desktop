@@ -705,7 +705,7 @@ build = "shell"
 name = "notification focus and do not disturb"
 keywords = ["focus", "do not disturb", "dnd", "focus mode", "quiet"]
 module = "shell"
-entry = ["shell/src/notification/focus.cpp", "shell/src/notification/notification_filter.cpp"]
+entry = ["shell/src/notification/focus.cpp", "shell/src/notification/notification_filter.cpp", "shell/src/app/modules/focus_module.cpp"]
 test = "tests/e2e/desktop_dnd.sh"
 build = "shell"
 
@@ -1697,7 +1697,7 @@ notes = "Others logged in: Sleep first, and an administrator's password before a
 name = "switch user: coming back (Away 42 min)"
 keywords = ["switch user", "came back", "away", "welcome back", "resume playing"]
 module = "shell"
-entry = ["shell/src/shell/live_activity/came_back.h", "shell/src/app/application_services.cpp"]
+entry = ["shell/src/shell/live_activity/came_back.h", "shell/src/app/modules/away_module.cpp"]
 test = "tests/e2e/switch_user_return.sh"
 build = "shell"
 
@@ -1705,7 +1705,7 @@ build = "shell"
 name = "switch user: a timer of somebody in the background"
 keywords = ["switch user", "timer", "alarm", "ring", "background timer"]
 module = "shell"
-entry = ["system/crates/andromeda-system/src/people.rs", "shell/src/app/application_services.cpp"]
+entry = ["system/crates/andromeda-system/src/people.rs", "shell/src/app/modules/away_module.cpp"]
 test = "tests/e2e/switch_user_ring.sh"
 build = "shell"
 
