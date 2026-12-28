@@ -47,7 +47,6 @@
 #include "shell/notification_center/notification_ipc.h"
 #include "shell/osd/osd_ipc.h"
 #include "shell/session/session_ipc.h"
-#include "shell/stats/stats_panel.h"
 #include "system/app_launch_ipc.h"
 #include "system/brightness_service.h"
 #include "system/crash_report.h"
@@ -182,6 +181,7 @@ void Application::registerFeatureCommands() {
       m_ipcService, m_audioOsd, m_brightnessOsd, m_keyboardBacklightOsd,
       {.service = [this] { return pipewire(); }, .maxVolume = maxVolume}
   );
+  m_statsFeature.registerIpc(m_ipcService);
   m_bar.registerIpc(m_ipcService);
   m_dock.registerIpc(m_ipcService);
   m_wallpaper.registerIpc(m_ipcService);
@@ -404,16 +404,6 @@ void Application::registerActivityCommands() {
   });
   m_ipcService.bind(msg::statsStatus, [this](const std::string&) -> std::string {
     return m_bar.describeStats() + "\n";
-  });
-  m_ipcService.bind(msg::statsCardStatus, [this](const std::string&) -> std::string {
-    if (m_gameView.isActive()) {
-      return m_gameView.describe();
-    }
-    return (m_panelManager.isOpenPanel("stats") && m_statsPanel != nullptr ? m_statsPanel->describe() : "none") + "\n";
-  });
-  m_ipcService.bind(msg::gameTools, [this](const std::string&) -> std::string {
-    toggleGameTools();
-    return "ok\n";
   });
 
   m_ipcService.bind(

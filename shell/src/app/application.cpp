@@ -27,7 +27,6 @@
 #include "app/modules/wallpaper_depth_module.h"
 #include "capture/screen_recorder.h"
 #include "compositors/andromeda/andromeda_audio_provider.h"
-#include "compositors/andromeda/andromeda_games.h"
 #include "compositors/compositor_detect.h"
 #include "config/config_types.h"
 #include "config/theme_settings.h"

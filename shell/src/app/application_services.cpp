@@ -1286,7 +1286,7 @@ void Application::reconcileOutputSurfaces() {
   m_liveActivity.onOutputChange();
   m_windowSwitcher.onOutputChange();
   m_powerOverlay.onOutputChange();
-  m_gameView.onOutputChange();
+  m_statsFeature.gameView().onOutputChange();
   m_pluginLayerHost.onOutputChange();
   if (m_hoverClickPanel)
     m_hoverClickPanel->sync();

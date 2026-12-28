@@ -17,6 +17,7 @@
 #include "app/modules/ui_modules.h"
 #include "app/service_host.h"
 #include "app/session_lock.h"
+#include "app/stats_feature.h"
 #include "app_catalog/desktop_entry.h"
 #include "calculator/calculator_service.h"
 #include "capture/recording_interface.h"
@@ -89,7 +90,6 @@
 #include "shell/session/session_guard.h"
 #include "shell/settings/settings_window.h"
 #include "shell/settings/speaker_tuning.h"
-#include "shell/stats/game_view.h"
 #include "shell/switcher/window_switcher.h"
 #include "shell/tray/tray_menu.h"
 #include "shell/wallpaper/wallpaper.h"
@@ -195,7 +195,6 @@ class PipeWireService;
 class WirePlumberMixer;
 namespace compositors::andromeda {
   class AndromedaAudioProvider;
-  class AndromedaGames;
 }
 class PipeWireSpectrum;
 class PolkitModule;
@@ -611,7 +610,23 @@ private:
     m_bar.refresh();
     m_panelManager.refreshPanel("live");
   }};
-  std::unique_ptr<compositors::andromeda::AndromedaGames> m_games; // before the bar, whose stats listen to it
+  // Before the bar, whose stats listen to its games.
+  StatsFeature m_statsFeature{{
+      .config = m_configService,
+      .panels = m_panelManager,
+      .platform = m_compositorPlatform,
+      .wayland = m_wayland,
+      .renderContext = m_renderContext,
+      .settingsWindow = m_settingsWindow,
+      .screenshots = m_screenshotService,
+      .systemMonitor = [this] { return m_systemMonitor.get(); },
+      .activityMonitor = [this] { return ensureActivityMonitor(); },
+      .pipewire = [this] { return pipewire(); },
+      .recorder = [this] { return m_screenRecorder.get(); },
+      .powerProfiles = [this] { return powerProfiles(); },
+      .upower = [this] { return upower(); },
+      .openActivity = [this] { openActivityWindow({}, true); },
+  }};
   // Before the bar and dock, which tell it of their layouts until they are gone.
   std::unique_ptr<ShellFocus> m_shellFocus;
   Bar m_bar;
@@ -620,12 +635,6 @@ private:
   // Before the controller: its host sets this and clears it as it goes.
   DesktopWidgetKeys m_desktopWidgetKeys;
   LivePanel* m_livePanel = nullptr; // the panel manager owns it; null until first opened
-  // Closes the card of the computer's numbers and does `what` once it is off the screen.
-  void afterStatsCard(std::function<void()> what); // or the view around the game
-  void toggleGameTools();
-  GameView m_gameView;
-  Timer m_afterStatsCard; // what the card asked for, once it is gone
-  StatsPanel* m_statsPanel = nullptr; // the panel manager owns it; null until first opened
   DesktopWidgetsController m_desktopWidgetsController;
   DesktopIcons m_desktopIcons;
   LockScreen m_lockScreen;

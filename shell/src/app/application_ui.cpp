@@ -31,7 +31,6 @@
 #include "application_internal.h"
 #include "capture/screen_recorder.h"
 #include "capture/screenshot_settings.h"
-#include "compositors/andromeda/andromeda_games.h"
 #include "compositors/andromeda/andromeda_runtime.h"
 #include "compositors/compositor_detect.h"
 #include "compositors/settings_control.h"
@@ -116,7 +115,6 @@
 #include "shell/calendar_panel/timer_panel.h"
 #include "shell/clipboard/clipboard_panel.h"
 #include "shell/clipboard/clipboard_paste.h"
-#include "shell/control_center/battery_reading.h"
 #include "shell/control_center/control_center_panel.h"
 #include "shell/display_mode/display_mode_panel.h"
 #include "shell/greeter/greeter_appearance_sync.h"
@@ -137,9 +135,6 @@
 #include "desktop_icons/desktop_icons_settings.h"
 #include "shell/calendar_panel/calendar_panel.h"
 #include "shell/calendar_panel/timer_panel.h"
-#include "system/game_tools.h"
-#include "shell/stats/stats_panel.h"
-#include "system/battery_impact.h"
 #include "shell/panel/plugin_panel.h"
 #include "shell/phone/phone_panel.h"
 #include "shell/polkit/polkit_panel.h"
@@ -155,19 +150,15 @@
 #include "shell/setup_wizard/setup_wizard_panel.h"
 #include "shell/shelf/shelf.h"
 #include "shell/shelf/shelf_panel.h"
-#include "shell/stats/stats_card.h"
-#include "shell/stats/stats_panel.h"
 #include "shell/test/test_panel.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "system/app_open.h"
-#include "system/battery_impact.h"
 #include "system/brightness_service.h"
 #include "system/crash_report.h"
 #include "system/day_night_schedule.h"
 #include "system/desktop_entry_launch.h"
 #include "system/distro_info.h"
 #include "system/easyeffects_service.h"
-#include "system/game_tools.h"
 #include "system/media_player_open.h"
 #include "system/system_font.h"
 #include "system/system_monitor_service.h"
@@ -253,8 +244,8 @@ bool Application::routeKeyToFocusOwner(const KeyboardEvent& event) {
   };
   if (m_powerOverlay.ownsSurface(focus)) {
     (void)m_powerOverlay.onKeyboardEvent(event);
-  } else if (m_gameView.ownsSurface(focus)) {
-    (void)m_gameView.onKeyboardEvent(event);
+  } else if (m_statsFeature.gameView().ownsSurface(focus)) {
+    (void)m_statsFeature.gameView().onKeyboardEvent(event);
   } else if (m_screenshotService.ownsSurface(focus)) {
     (void)m_screenshotService.onKeyboardEvent(event);
   } else if (dialogOwns(m_colorPickerDialogPopup)) {
@@ -559,7 +550,7 @@ void Application::initLockScreenAndSession() {
         syncAppIdleInhibit();
         m_panelManager.endClosingPanels();
         (void)m_onScreenKeyboard.setOpen(false);
-        m_gameView.hide();
+        m_statsFeature.gameView().hide();
         if (m_shelf) m_shelf->lock(true);
         m_idleModule->presenceLocked(true);
         m_screenTimeModule->service().setPaused(ScreenTimeService::Locked, true);
@@ -728,7 +719,7 @@ void Application::initInputDispatch() {
     if (m_screenshotService.onPointerEvent(event)) {
       return;
     }
-    if (m_powerOverlay.onPointerEvent(event) || m_gameView.onPointerEvent(event)) {
+    if (m_powerOverlay.onPointerEvent(event) || m_statsFeature.gameView().onPointerEvent(event)) {
       return;
     }
     if (m_windowSwitcher.onPointerEvent(event)) {
@@ -944,35 +935,6 @@ void Application::initInputDispatch() {
     }
     (void)m_windowSwitcher.onKeyboardEvent(event);
   });
-}
-
-void Application::afterStatsCard(std::function<void()> what) {
-  m_panelManager.closePanelById("stats");
-  m_gameView.closeSoon();
-  // The compositor may still fade the card out when the panel is done with it.
-  constexpr std::chrono::milliseconds kLook{30};
-  constexpr int kStill = 12; // and the game grows back to its size
-  constexpr int kMostLooks = 40;
-  m_afterStatsCard.startRepeating(kLook, [this, what = std::move(what), still = 0, looks = 0]() mutable {
-    still = m_panelManager.isOpen() || m_panelManager.isPanelTransitionActive() ? 0 : still + 1;
-    // A panel that was opened meanwhile stays: what was asked for comes now or it comes as a surprise.
-    if (still < kStill && ++looks < kMostLooks) {
-      return;
-    }
-    const auto run = std::move(what);
-    m_afterStatsCard.stop();
-    run();
-  });
-}
-
-void Application::toggleGameTools() {
-  if (m_gameView.isActive()) {
-    m_gameView.hide();
-    return;
-  }
-  if (!m_gameView.show()) {
-    m_panelManager.togglePanel("stats");
-  }
 }
 
 void Application::openActivityWindow(const std::string& rowKey, bool userInput, std::string activationToken) {
@@ -1283,117 +1245,7 @@ void Application::initPanelManagerAndPanels() {
   m_panelManager.registerPanel("timer", [this] {
     return std::make_unique<TimerPanel>(m_configService, countdownService(), &calendarService());
   });
-  if (compositors::isAndromeda()) {
-    m_games = std::make_unique<compositors::andromeda::AndromedaGames>(
-        m_compositorPlatform.andromedaRuntime(),
-        compositors::andromeda::AndromedaGames::Limits{
-            .load = [this](const std::string& appId) -> std::optional<std::string> {
-              return game_tools::keptLimit(m_configService.stateStringArray("games", "frame_limits").value_or({}), appId);
-            },
-            .save =
-                [this](const std::string& appId, const std::string& limit) {
-                  (void)m_configService.setStateStringArray(
-                      "games", "frame_limits",
-                      game_tools::keepLimit(m_configService.stateStringArray("games", "frame_limits").value_or({}), appId, limit)
-                  );
-                },
-            .usual = [this]() -> std::optional<std::string> {
-              auto usual = m_configService.stateString("games", "usual_limit");
-              return usual && !usual->empty() ? usual : std::nullopt;
-            },
-            .played =
-                [this](const compositors::andromeda::AndromedaGames::Game& game) {
-                  const auto before = m_configService.stateStringArray("games", "played").value_or({});
-                  if (auto now = game_tools::keepPlayed(before, game.appId, game.title); now != before) {
-                    (void)m_configService.setStateStringArray("games", "played", now);
-                  }
-                },
-        }
-    );
-    m_settingsWindow.setGameLimitsChanged([this] { m_games->applyLimits(); });
-    m_settingsWindow.setGameLimitHeld([this]() -> std::optional<std::pair<std::string, double>> {
-      if (auto held = m_games->held()) {
-        return std::pair{std::move(held->title), held->limit};
-      }
-      return std::nullopt;
-    });
-    (void)m_games->listen([this] {
-      if (m_panelManager.isOpenPanel("stats")) {
-        m_panelManager.requestUpdateOnly();
-      }
-      m_gameView.onGamesChanged();
-    });
-  }
-  const GamePart::Hooks gameHooks{
-      .games = m_games.get(),
-      .audio = pipewire(),
-      .screenshot =
-          [this] {
-            afterStatsCard([this] {
-              m_screenshotService.captureFullscreen(ScreenshotService::outputOptionsFromConfig(m_configService.config()));
-            });
-          },
-      .record =
-          [this] {
-            afterStatsCard([this] {
-              if (m_screenRecorder != nullptr) {
-                (void)m_screenRecorder->toggle(); // it says itself what went wrong
-              }
-            });
-          },
-      .recording = [this] { return m_screenRecorder != nullptr && m_screenRecorder->active(); },
-      .closeWindow =
-          [this](const std::string& id) {
-            m_panelManager.closePanelById("stats");
-            m_gameView.closeSoon();
-            (void)m_compositorPlatform.commandWindow(id, CompositorPlatform::WindowCommand::Close);
-          },
-  };
-  if (m_games != nullptr) {
-    m_gameView.initialize(
-        {.wayland = &m_wayland, .renderContext = &m_renderContext, .config = &m_configService, .platform = &m_compositorPlatform,
-         .monitor = m_systemMonitor.get()},
-        gameHooks
-    );
-  }
-  m_panelManager.registerPanel("stats", [this, gameHooks] {
-  auto statsPanel = std::make_unique<StatsPanel>(
-      m_systemMonitor.get(),
-      StatsPanel::Hooks{
-          .watchApps =
-              [this](bool on) {
-                if (ActivityMonitor* monitor = ensureActivityMonitor(); monitor != nullptr) {
-                  on ? monitor->retain() : monitor->release();
-                }
-              },
-          .busiest =
-              [this]() {
-                std::vector<StatsPanel::App> apps;
-                if (m_activityMonitor != nullptr) {
-                  for (const ActivityRow* row : stats_card::mostMemory(m_activityMonitor->activity().rows(), 3)) {
-                    const RowIdentity identity = identityFor(*row);
-                    apps.push_back(
-                        {.name = identity.name, .icon = identity.icon, .cpuPercent = row->cpuPercent, .memoryBytes = row->memoryBytes}
-                    );
-                  }
-                }
-                return apps;
-              },
-          .profiles = [this] { return powerProfiles(); },
-          .batteryDraw = [this]() -> std::optional<double> {
-            const UPowerService* service = upower();
-            if (service == nullptr || !service->state().onBattery) {
-              return std::nullopt;
-            }
-            return control_center::batteryReading(service->state(), false).watts;
-          },
-          .openActivity = [this] { openActivityWindow({}, true); },
-      },
-      gameHooks
-  );
-  m_statsPanel = statsPanel.get();
-  return statsPanel;
-  });
+  m_statsFeature.start();
   m_configService.addReloadCallback(
       // The launcher's providers answer the open query from any setting.
       [this](const ConfigChangeSet&) { return m_launcherPanel != nullptr && m_panelManager.isOpenPanel("launcher"); },
@@ -1881,7 +1733,7 @@ void Application::initBarDockAndLayout() {
       .easyEffects = m_easyEffectsService.get(),
       .upower = upower(),
       .sysmon = m_systemMonitor.get(),
-      .games = m_games.get(),
+      .games = m_statsFeature.games(),
       .powerProfiles = powerProfiles(),
       .network = network(),
       .modem = m_modemManagerService.get(),
