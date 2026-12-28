@@ -1012,6 +1012,7 @@ private:
   std::function<std::optional<std::pair<std::string, double>>()> m_gameLimitHeld;
   bool m_gameFastAsked = false; // whether a refusal from the displays answers the last press on Games
   std::string m_gameRuleFailed; // why the compositor turned down the last added or removed game
+  bool m_ruleSheetOpen = false; // the editor sheet shows a window rule
   std::function<void()> m_resetLauncherUsage;
   std::function<void()> m_resetScreenTime;
   std::function<void()> m_openScreenTime;

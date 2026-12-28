@@ -15,8 +15,7 @@ namespace andromeda {
   class FrameTimes;
   class Server;
 
-  // A game's own frame rate in a corner of its window, redrawn by its frames at most once a second; 0 after two seconds
-  // without one.
+  // A window's frame rate in its corner, redrawn by its frames at most once a second; 0 after two seconds without one.
   class FpsBadge {
   public:
     FpsBadge(wl_event_loop* loop, wlr_scene_tree* window);

@@ -36,6 +36,9 @@ void SettingsWindow::setWindowRules(WindowRulesService* rules) {
       if (isOpen() && (pageHasPart("windows") || pageHasPart("games"))) {
         requestContentRebuild();
       }
+      if (m_ruleSheetOpen) {
+        m_editorSheetModal->rebuildBody();
+      }
     });
   }
 }
@@ -101,6 +104,7 @@ void SettingsWindow::openWindowRuleSheet(std::string appId) {
           [this, entry](float scale) { return entry ? appIcon(*entry, Tokens::sizeControlM * scale) : nullptr; },
       .populateSheetBody =
           [this, appId, draft, change](Flex& body, float scale) {
+            *draft = m_windowRules->own(appId); // the game tools and the window menu write the same rule
             const auto screens = availableOutputs();
             settings::WindowRuleSheetContext ctx{
                 .scale = scale,
@@ -142,6 +146,11 @@ void SettingsWindow::openWindowRuleSheet(std::string appId) {
           },
       .minWidth = 480.0F,
       .maxWidth = 560.0F,
-      .onClosed = [token]() mutable { token.reset(); },
+      .onClosed =
+          [this, token]() mutable {
+            token.reset();
+            m_ruleSheetOpen = false;
+          },
   });
+  m_ruleSheetOpen = true;
 }

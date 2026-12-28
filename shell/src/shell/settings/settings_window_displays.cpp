@@ -647,8 +647,15 @@ void SettingsWindow::addGamesContent(
       game.showFps = rule.showFps.value_or(false);
     }
     page.add = [this, setGame, listed] {
+      const auto offered = desktopEntriesSnapshot();
+      std::vector<std::string> taken; // the picker goes by entry ids, the list by window app ids
+      for (const DesktopEntry& entry : *offered) {
+        if (std::ranges::contains(listed, windowAppId(entry))) {
+          taken.push_back(entry.id);
+        }
+      }
       openSearchPickerPopup(settings::appPickerRequest(
-          *desktopEntriesSnapshot(), listed,
+          *offered, taken,
           [this, setGame](const std::string& id) {
             const auto apps = desktopEntriesSnapshot();
             const auto entry = std::ranges::find(*apps, id, &DesktopEntry::id);
