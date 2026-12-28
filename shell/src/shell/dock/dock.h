@@ -7,7 +7,7 @@
 #include "core/timer_manager.h"
 #include "shell/chrome_leaving.h"
 #include "shell/dock/dock_launch.h"
-#include "shell/dock/drag_hold.h"
+#include "shell/drag_hold.h"
 #include "shell/focus/shell_focus.h"
 #include "shell/tooltip/taskbar_preview.h"
 #include "app_catalog/desktop_entry.h"
@@ -186,7 +186,7 @@ private:
   bool m_pendingPreviewHandoff = false;
   Timer m_previewOpenTimer;
   Timer m_previewCloseTimer;
-  shell::dock::DragHold m_dragHold;
+  shell::DragHold m_dragHold;
   Signal<>::ScopedConnection m_appIconColorizeConn;
   bool m_overlayDisplaySuppressed = false;
   bool m_smartAutoHideReevalQueued = false;

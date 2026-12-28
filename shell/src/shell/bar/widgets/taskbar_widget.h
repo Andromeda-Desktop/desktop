@@ -9,7 +9,7 @@
 #include "render/scene/input_area.h"
 #include "shell/bar/widget.h"
 #include "shell/clock_icon.h"
-#include "shell/dock/drag_hold.h"
+#include "shell/drag_hold.h"
 #include "system/icon_resolver.h"
 #include "ui/controls/context_menu.h"
 #include "ui/palette.h"
@@ -495,7 +495,7 @@ private:
   TouchHold m_touchHold;
   Timer m_previewOpenTimer;
   Timer m_previewCloseTimer;
-  shell::dock::DragHold m_dragHold;
+  shell::DragHold m_dragHold;
   std::vector<zwlr_foreign_toplevel_handle_v1*> m_contextMenuHandles;
   zwlr_foreign_toplevel_handle_v1* m_contextMenuPrimaryHandle = nullptr;
   // Exact-identity ext-foreign-toplevel tasks close through ToplevelInfo rather

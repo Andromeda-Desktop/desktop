@@ -22,7 +22,7 @@
 #include "shell/desktop/desktop_widget_factory.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/lockscreen/lock_surface.h"
-#include "shell/wallpaper/wallpaper_geometry.h"
+#include "wallpaper/wallpaper_geometry.h"
 #include "shell/auth/auth_layout.h"
 #include "shell/auth/clock_style.h"
 #include "ui/controls/label.h"

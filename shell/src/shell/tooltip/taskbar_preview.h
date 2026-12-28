@@ -5,7 +5,7 @@
 #include "render/animation/animation_manager.h"
 #include "core/timer_manager.h"
 #include "render/scene/input_dispatcher.h"
-#include "shell/dock/drag_hold.h"
+#include "shell/drag_hold.h"
 #include "system/icon_resolver.h"
 #include "ui/controls/lens_track.h"
 #include "ui/popup_chrome.h"
@@ -148,7 +148,7 @@ private:
   std::function<void()> m_onClosed;
   // The window of each slot as drawn: while the cards of another button load, m_cards is ahead of the scene.
   std::vector<ToplevelInfo> m_shown;
-  shell::dock::DragHold m_dragHold;
+  shell::DragHold m_dragHold;
   bool m_dragInside = false;
   Timer m_swapTimer;
   std::size_t m_nextCapture = 0;

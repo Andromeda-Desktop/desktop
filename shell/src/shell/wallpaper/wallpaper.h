@@ -1,13 +1,13 @@
 #pragma once
 
 #include "config/config_types.h"
-#include "core/signal.h"
 #include "render/core/shared_texture_cache.h"
 #include "render/core/wallpaper_types.h"
 #include "shell/wallpaper/external_outputs.h"
 #include "shell/wallpaper/wallpaper_day.h"
 #include "shell/wallpaper/wallpaper_shuffle_state.h"
 #include "system/day_night_schedule.h"
+#include "wallpaper/shown_wallpaper.h"
 
 #include <chrono>
 #include <cstdint>
@@ -37,17 +37,7 @@ struct WallpaperChange {
   std::string connector;
 };
 
-// What one output shows, for what is drawn over the wallpaper.
-struct ShownWallpaper {
-  // The still picture drawn now; empty during a change, for a colour and where another program draws the wallpaper.
-  std::string picture;
-  WallpaperFillMode fillMode = WallpaperFillMode::Crop;
-  WallpaperSpanParams span{};
-  // The drawn or incoming picture as the output shows it; empty when unknown.
-  LumaGrid luma;
-};
-
-class Wallpaper {
+class Wallpaper final : public ShownWallpapers {
 public:
   Wallpaper();
   ~Wallpaper();
@@ -86,10 +76,7 @@ public:
   [[nodiscard]] TextureHandle currentTexture() const;
   [[nodiscard]] std::string currentPath() const;
 
-  // Emits whenever what an output shows changes, at the start and the end of a change, including
-  // automation rotation. Lets consumers pre-warm previews while their UI is closed.
-  [[nodiscard]] Signal<>& changed() noexcept { return m_changed; }
-  [[nodiscard]] ShownWallpaper shownOn(const std::string& connector) const;
+  [[nodiscard]] ShownWallpaper shownOn(const std::string& connector) const override;
 
 private:
   enum class PickWallpaper {
@@ -187,7 +174,6 @@ private:
   std::optional<wallpaper::DayPart> m_shownPart; // nullopt: followDay has not run with these pictures
   wallpaper::ShuffleState m_shuffleState;
   Signal<>::ScopedConnection m_paletteConn;
-  Signal<> m_changed;
   std::vector<std::unique_ptr<WallpaperInstance>> m_instances;
   wallpaper::ExternalOutputs m_externallyManagedOutputs;
 };

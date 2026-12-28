@@ -7,7 +7,7 @@
 #include <string>
 #include <string_view>
 
-namespace shell::dock {
+namespace shell {
 
   // How long a drag rests on an app before its window comes up, and before an app that is not open starts. Starting takes
   // longer, since it cannot be undone by moving on.
@@ -36,4 +36,4 @@ namespace shell::dock {
     Timer m_timer;
   };
 
-} // namespace shell::dock
+} // namespace shell

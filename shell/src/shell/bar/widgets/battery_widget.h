@@ -1,7 +1,7 @@
 #pragma once
 
 #include "dbus/upower/upower_service.h"
-#include "shell/bar/widgets/battery_tone.h"
+#include "shell/battery_tone.h"
 #include "render/animation/animation_manager.h"
 #include "shell/bar/widget.h"
 #include "ui/palette.h"

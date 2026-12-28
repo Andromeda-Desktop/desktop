@@ -6,8 +6,8 @@
 #include "launcher/panel_provider.h"
 #include "launcher/session_provider.h"
 #include "shell/control_center/control_center_panel.h"
-#include "shell/control_center/shortcut_registry.h"
-#include "shell/control_center/shortcut_services.h"
+#include "shell/shortcuts/shortcut_registry.h"
+#include "shell/shortcuts/shortcut_services.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/session/session_action_runner.h"
 

@@ -7,6 +7,7 @@
 #include "ui/controls/label.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "util/memory_text.h"
 
 #include <algorithm>
 #include <chrono>
@@ -46,11 +47,6 @@ namespace activity_ui {
   inline constexpr auto kSkeletonFor = std::chrono::milliseconds(300);
   inline constexpr auto kSampleFor = std::chrono::seconds(5);
   inline constexpr auto kResortEvery = std::chrono::seconds(5);
-
-  inline std::string memoryText(std::uint64_t bytes) {
-    const double mb = static_cast<double>(bytes) / (1024.0 * 1024.0);
-    return mb >= 1024.0 ? std::format("{:.1f} GB", mb / 1024.0) : std::format("{:.0f} MB", mb);
-  }
 
   inline std::string cpuText(double percent) { return std::format("{:.1f} %", percent); }
 

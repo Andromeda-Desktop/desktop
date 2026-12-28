@@ -854,7 +854,7 @@ void TaskbarPreview::dragOver(const DragPoint* at) {
   m_dragInside = true;
   m_input.pointerMotion(at->x, at->y, 0);
   if (m_hasHover && m_hovered < m_shown.size()) {
-    m_dragHold.over(std::format("{} {}", m_hovered, m_shown[m_hovered].identifier), shell::dock::kHoldRaise, [this] {
+    m_dragHold.over(std::format("{} {}", m_hovered, m_shown[m_hovered].identifier), shell::kHoldRaise, [this] {
       if (isOpen() && m_hasHover) {
         activateSlot(m_hovered);
       }

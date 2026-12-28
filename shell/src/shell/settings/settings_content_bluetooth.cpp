@@ -4,7 +4,7 @@
 #include "dbus/bluetooth/bluetooth_service.h"
 #include "i18n/i18n.h"
 #include "render/scene/accessible.h"
-#include "shell/bluetooth/pairing_prompt.h"
+#include "shell/pairing_prompt.h"
 #include "shell/control_center/bluetooth_glyph.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_group.h"

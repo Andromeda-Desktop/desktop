@@ -145,7 +145,7 @@ private:
   void syncDepthWallpapers();
 
   WaylandConnection* m_wayland = nullptr;
-  Wallpaper* m_wallpaper = nullptr;
+  ShownWallpapers* m_wallpaper = nullptr;
   Signal<>::ScopedConnection m_wallpaperConn;
   std::function<void()> m_onDepthWallpapers;
   SettingWriter m_writeSetting;

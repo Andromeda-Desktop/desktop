@@ -25,7 +25,7 @@ class Input;
 class Node;
 class RenderContext;
 class RenderTarget;
-class Wallpaper;
+class ShownWallpapers;
 class WaylandConnection;
 struct KeyboardEvent;
 struct PointerEvent;
@@ -53,7 +53,7 @@ public:
     WaylandConnection& wayland;
     RenderContext& renderContext;
     ConfigService* config = nullptr;
-    Wallpaper* wallpaper = nullptr;
+    ShownWallpapers* wallpaper = nullptr;
     DesktopWidgetsHost& host;
     desktop_widgets::WidgetLayout& layout;
   };

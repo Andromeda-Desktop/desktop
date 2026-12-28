@@ -2,7 +2,7 @@
 
 #include "core/blocking_pool.h"
 #include "dbus/mpris/mpris_service.h"
-#include "launcher/files_provider.h"
+#include "system/recent_files.h"
 #include "notification/notification.h"
 #include "notification/notification_manager.h"
 #include "notification/verification_code.h"
@@ -129,7 +129,7 @@ void LeftBehind::readRecent() {
   BlockingPool::instance().run<std::optional<File>>(
       m_alive,
       []() -> std::optional<File> {
-        const auto recent = FilesProvider::recentEntries();
+        const auto recent = recent_files::entries();
         std::error_code ec;
         const auto last = std::ranges::find_if(*recent, [&ec](const auto& entry) {
           return shelf::validPath(entry.second) && std::filesystem::is_regular_file(entry.second, ec);

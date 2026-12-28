@@ -16,7 +16,7 @@
 #include "render/scene/input_dispatcher.h"
 #include "shell/control_center/detail/detail_pages.h"
 #include "shell/control_center/sheet/quick_page.h"
-#include "shell/control_center/shortcut_registry.h"
+#include "shell/shortcuts/shortcut_registry.h"
 #include "shell/panel/panel_manager.h"
 #include "system/gamma_service.h"
 #include "tests/async_file_wait.h"

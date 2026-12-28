@@ -5,7 +5,7 @@
 #include "scripting/plugin_script_watcher.h"
 #include "scripting/plugin_update_timer.h"
 #include "scripting/script_runtime.h"
-#include "shell/control_center/shortcut_registry.h"
+#include "shell/shortcuts/shortcut_registry.h"
 
 #include <filesystem>
 #include <memory>

@@ -30,7 +30,7 @@
 #include "shell/desktop/desktop_widget_settings_registry.h"
 #include "shell/desktop/desktop_widgets_host.h"
 #include "shell/desktop/glass_clock_widget.h"
-#include "shell/wallpaper/wallpaper.h"
+#include "wallpaper/shown_wallpaper.h"
 #include "wallpaper/wallpaper_depth.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"

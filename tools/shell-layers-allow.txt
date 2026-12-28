@@ -7,12 +7,9 @@ shell/bar shell/phone 1
 shell/bar shell/shelf 2
 shell/calendar_panel shell/control_center 1
 shell/calendar_panel shell/live_activity 1
-shell/control_center capture 1
-shell/control_center shell/network 3
 shell/control_center shell/notification_center 2
 shell/control_center shell/phone 2
 shell/control_center shell/session 2
-shell/desktop shell/wallpaper 2
 shell/display_mode shell/settings 1
 shell/dock shell/shelf 2
 shell/greeter shell/lockscreen 1
@@ -27,6 +24,5 @@ shell/lockscreen shell/notification_center 1
 shell/lockscreen shell/osd 1
 shell/lockscreen shell/phone 2
 shell/lockscreen shell/session 3
-shell/lockscreen shell/wallpaper 2
 shell/shelf shell/osd 1
 shell/stats shell/live_activity 4

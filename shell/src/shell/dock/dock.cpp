@@ -2356,7 +2356,7 @@ void Dock::dragOver(shell::dock::DockInstance& instance, const DragPoint* at) {
     return;
   }
   m_dragHold.over(
-      item->idLower, item->running ? shell::dock::kHoldRaise : shell::dock::kHoldStart,
+      item->idLower, item->running ? shell::kHoldRaise : shell::kHoldStart,
       [this, inst = &instance, idLower = item->idLower] { openHeldItem(inst, idLower); }
   );
 }

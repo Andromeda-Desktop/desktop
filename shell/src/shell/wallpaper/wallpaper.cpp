@@ -13,7 +13,7 @@
 #include "render/core/render_styles.h"
 #include "render/core/shared_texture_cache.h"
 #include "render/render_context.h"
-#include "shell/wallpaper/wallpaper_geometry.h"
+#include "wallpaper/wallpaper_geometry.h"
 #include "shell/wallpaper/wallpaper_instance.h"
 #include "shell/wallpaper/wallpaper_shuffle_state.h"
 #include "theme/theme_service.h"

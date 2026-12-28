@@ -1,4 +1,4 @@
-#include "shell/control_center/plugin_shortcut.h"
+#include "shell/shortcuts/plugin_shortcut.h"
 
 #include "compositors/compositor_platform.h"
 #include "core/log.h"

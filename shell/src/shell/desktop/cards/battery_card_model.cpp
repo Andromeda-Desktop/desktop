@@ -1,7 +1,7 @@
 #include "shell/desktop/cards/battery_card_model.h"
 
 #include "i18n/i18n.h"
-#include "shell/bar/widgets/battery_tone.h"
+#include "shell/battery_tone.h"
 #include "system/battery_history.h"
 #include "time/time_format.h"
 

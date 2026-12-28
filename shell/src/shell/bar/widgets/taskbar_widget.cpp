@@ -567,7 +567,7 @@ void TaskbarWidget::dragOver(const DragPoint* at, wl_surface* surface) {
   const TaskModel& task = m_tasks[over->taskIndex];
   const std::string place = placeName(*over, task);
   m_dragHold.over(
-      place, task.running ? shell::dock::kHoldRaise : shell::dock::kHoldStart,
+      place, task.running ? shell::kHoldRaise : shell::kHoldStart,
       [this, place, surface] { openHeldTile(place, surface); }
   );
 }

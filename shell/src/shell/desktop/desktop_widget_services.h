@@ -22,7 +22,7 @@ class PipeWireSpectrum;
 class RenderContext;
 class SharedTextureCache;
 struct ShortcutServices;
-class Wallpaper;
+class ShownWallpapers;
 class SystemMonitorService;
 class UPowerService;
 class WaylandConnection;
@@ -78,5 +78,5 @@ struct DesktopWidgetServices {
   SharedTextureCache* textureCache = nullptr;
   DesktopWidgetKeys* keys = nullptr;
   // The desktop wallpaper's place on each output, for a clock drawn over it.
-  Wallpaper* wallpaper = nullptr;
+  ShownWallpapers* wallpaper = nullptr;
 };

@@ -38,6 +38,9 @@ services = [
   "time", "util", "wallpaper", "widgets",
 ]
 # UI and small models that several features share.
-chrome = ["shell", "shell/auth", "shell/focus", "shell/osk", "shell/panel", "shell/profile", "shell/surface", "shell/tooltip"]
+chrome = [
+  "shell", "shell/auth", "shell/focus", "shell/network", "shell/osk", "shell/panel", "shell/profile", "shell/shortcuts",
+  "shell/surface", "shell/tooltip",
+]
 # What joins the features: Settings configures all of them.
 app = ["app", "askpass", "debug", "greeter", "shell/settings", "shell/setup", "shell/setup_wizard", "shell/test"]

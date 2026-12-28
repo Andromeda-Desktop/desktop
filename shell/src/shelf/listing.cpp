@@ -1,4 +1,4 @@
-#include "capture/recording_folder.h"
+#include "system/recording_folder.h"
 #include "core/files/file_info.h"
 #include "core/files/media_info.h"
 #include "i18n/i18n.h"

@@ -1,6 +1,6 @@
 #include "shell/shelf/shelf_panel.h"
 
-#include "capture/recording_folder.h"
+#include "system/recording_folder.h"
 #include "compositors/andromeda/andromeda_runtime.h"
 #include "config/config_service.h"
 #include "core/blocking_pool.h"

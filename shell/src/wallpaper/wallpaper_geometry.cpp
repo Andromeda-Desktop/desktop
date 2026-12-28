@@ -1,4 +1,4 @@
-#include "shell/wallpaper/wallpaper_geometry.h"
+#include "wallpaper/wallpaper_geometry.h"
 
 #include "wayland/wayland_connection.h"
 

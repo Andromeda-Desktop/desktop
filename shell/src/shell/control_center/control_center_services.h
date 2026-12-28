@@ -1,6 +1,6 @@
 #pragma once
 
-#include "shell/control_center/shortcut_services.h"
+#include "shell/shortcuts/shortcut_services.h"
 
 #include <functional>
 #include <string>
@@ -26,7 +26,7 @@ class ModemManagerService;
 class MprisService;
 class NetworkSecretAgent;
 class NmHotspot;
-class ScreenRecorder;
+class RecordingSwitch;
 class NotificationManager;
 class PeopleService;
 class PipeWireService;
@@ -64,7 +64,7 @@ struct ControlCenterServices {
   NmHotspot* hotspot = nullptr;
   LinkService* link = nullptr;
   QuickShareService* quickShare = nullptr;
-  ScreenRecorder* screenRecorder = nullptr;
+  RecordingSwitch* screenRecorder = nullptr;
   ModemManagerService* modem = nullptr;
   NetworkSecretAgent* networkSecrets = nullptr;
   BluetoothService* bluetooth = nullptr;

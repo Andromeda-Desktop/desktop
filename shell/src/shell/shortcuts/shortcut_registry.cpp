@@ -1,9 +1,8 @@
-#include "shell/control_center/shortcut_registry.h"
+#include "shell/shortcuts/shortcut_registry.h"
 #include "widgets/plugin_setting_specs.h"
 
-#include "shell/control_center/clock_time.h"
+#include "shell/shortcuts/clock_time.h"
 
-#include "capture/screen_recorder.h"
 #include "compositors/compositor_platform.h"
 #include "compositors/rotation_lock.h"
 #include "config/config_service.h"
@@ -21,8 +20,9 @@
 #include "scripting/plugin_manifest.h"
 #include "scripting/plugin_registry.h"
 #include "scripting/plugin_runtime_context.h"
-#include "shell/control_center/plugin_shortcut.h"
-#include "shell/control_center/shortcut_services.h"
+#include "shell/shortcuts/plugin_shortcut.h"
+#include "shell/shortcuts/recording_switch.h"
+#include "shell/shortcuts/shortcut_services.h"
 #include "shell/keyboard_layout_label.h"
 #include "shell/panel/panel_manager.h"
 #include "system/gamma_service.h"
@@ -180,7 +180,7 @@ namespace {
 
   class ScreenRecordShortcut final : public Shortcut {
   public:
-    explicit ScreenRecordShortcut(ScreenRecorder* recorder) : m_recorder(recorder) {}
+    explicit ScreenRecordShortcut(RecordingSwitch* recorder) : m_recorder(recorder) {}
     std::string_view id() const override { return "screen-record"; }
     std::string defaultLabel() const override { return i18n::tr("control-center.shortcuts.screen-record"); }
     std::string_view iconOn() const override { return "player-record"; }
@@ -192,12 +192,12 @@ namespace {
     }
     void onClick() override {
       if (m_recorder != nullptr) {
-        (void)m_recorder->toggle();
+        m_recorder->press();
       }
     }
 
   private:
-    ScreenRecorder* m_recorder;
+    RecordingSwitch* m_recorder;
   };
 
   class BluetoothShortcut final : public Shortcut {

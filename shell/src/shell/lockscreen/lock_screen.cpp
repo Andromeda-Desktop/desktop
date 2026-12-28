@@ -30,7 +30,7 @@
 #include "shell/lockscreen/lockscreen_session_actions.h"
 #include "shell/osd/accessibility_osd.h"
 #include "shell/session/session_action_runner.h"
-#include "shell/wallpaper/wallpaper_geometry.h"
+#include "wallpaper/wallpaper_geometry.h"
 #include "ui/palette.h"
 #include "compositors/shell_wayland_connection.h"
 #include "wayland/wayland_seat.h"

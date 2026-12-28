@@ -61,7 +61,7 @@
 #include "security/storage_key_provider.h"
 #include "shell/activity/activity_window.h"
 #include "shell/bar/bar.h"
-#include "shell/control_center/shortcut_services.h"
+#include "shell/shortcuts/shortcut_services.h"
 #include "shell/desktop/desktop_icons.h"
 #include "shell/desktop/desktop_widget_services.h"
 #include "shell/desktop/desktop_widgets_controller.h"

@@ -3,7 +3,6 @@
 #include "dbus/power/power_profiles_service.h"
 #include "i18n/i18n.h"
 #include "render/scene/node.h"
-#include "shell/activity/activity_ui.h"
 #include "shell/live_activity/stats_pick.h"
 #include "shell/live_activity/stats_symbol.h"
 #include "shell/panel/panel_manager.h"
@@ -451,7 +450,7 @@ void StatsPanel::syncApps() {
     const App& app = apps[i];
     setText(row.name, app.name);
     setText(row.cpu, stats_pick::percent(app.cpuPercent));
-    setText(row.memory, activity_ui::memoryText(app.memoryBytes));
+    setText(row.memory, memoryText(app.memoryBytes));
     const int px = static_cast<int>(std::ceil(size));
     std::string path = app.icon.empty() ? std::string() : m_icons.resolve(app.icon, px);
     if (path.empty()) {

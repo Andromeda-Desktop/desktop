@@ -9,7 +9,7 @@ class IdleInhibitor;
 class INetworkService;
 class MprisService;
 class NmHotspot;
-class ScreenRecorder;
+class RecordingSwitch;
 class GammaService;
 class IpcService;
 class LinkService;
@@ -32,7 +32,7 @@ struct ShortcutServices {
   INetworkService* network = nullptr;
   NmHotspot* hotspot = nullptr;
   LinkService* link = nullptr;
-  ScreenRecorder* screenRecorder = nullptr;
+  RecordingSwitch* screenRecorder = nullptr;
   BluetoothService* bluetooth = nullptr;
   GammaService* nightLight = nullptr;
   noctalia::theme::ThemeService* theme = nullptr;
