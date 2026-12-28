@@ -159,7 +159,7 @@ modules:
 shell-layers *flags:
     @tools/shell-layers.py {{flags}}
 
-# Include loops: fails when a loop in shell, compositor or andromeda-ui grows or forms; --update tightens tools/include-loops-allow.txt; --print shows cheapest cuts.
+# Include loops: fails when a loop in shell, compositor (folders and classes) or andromeda-ui grows or forms; --update tightens tools/include-loops-allow.txt; --print shows cheapest cuts.
 include-loops *flags:
     @tools/include-loops.py {{flags}}
 
