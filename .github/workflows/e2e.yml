@@ -72,7 +72,7 @@ jobs:
         id: e2e
       # A run that compiled more than 300 files (5 %) itself leaves them for the next one, whatever its tests said.
       - name: Keep the build cache
-        if: (steps.e2e.outcome == 'success' || steps.e2e.outcome == 'failure') && startsWith(matrix.shard, '1/')
+        if: false
         continue-on-error: true
         run: |
           misses=$(cat "$HOME/$CACHE/ccache-misses" || echo 0)
