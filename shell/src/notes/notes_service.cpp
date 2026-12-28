@@ -104,7 +104,12 @@ NotesService::NotesService(std::filesystem::path folder) : m_folder(std::move(fo
 
 NotesService::~NotesService() { halt(); }
 
-void NotesService::addChangeCallback(Changed callback) { m_callbacks.push_back(std::move(callback)); }
+std::uint64_t NotesService::addChangeCallback(Changed callback) {
+  m_callbacks.emplace(m_nextCallback, std::move(callback));
+  return m_nextCallback++;
+}
+
+void NotesService::removeChangeCallback(std::uint64_t id) { m_callbacks.erase(id); }
 
 void NotesService::start() {
   ++m_users;
@@ -201,8 +206,13 @@ void NotesService::work() {
 
   const auto announce = [this](std::vector<desk::notes::TimedLine> appeared) {
     post([this, appeared = std::move(appeared)] {
-      for (const Changed& callback : m_callbacks) {
+      const std::uint64_t end = m_nextCallback;
+      for (auto it = m_callbacks.begin(); it != m_callbacks.end() && it->first < end;) {
+        const std::uint64_t id = it->first;
+        // A copy: the callback may remove itself.
+        const Changed callback = it->second;
         callback(appeared);
+        it = m_callbacks.upper_bound(id);
       }
     });
   };

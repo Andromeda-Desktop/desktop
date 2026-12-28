@@ -138,4 +138,17 @@ namespace desktop_cards::sample {
     return input;
   }
 
+  NotesFacts note() {
+    NotesFacts facts{.found = NotesFound::Read, .title = i18n::tr("desktop-widgets.edit.sample.note")};
+    const auto line = [&facts](const char* key, bool done) {
+      facts.lines.push_back(
+          {.words = i18n::tr(key), .kind = desk::notes::LineKind::Check, .done = done, .when = std::nullopt}
+      );
+    };
+    line("desktop-widgets.edit.sample.note-tickets", true);
+    line("desktop-widgets.edit.sample.note-tent", false);
+    line("desktop-widgets.edit.sample.note-asha", false);
+    return facts;
+  }
+
 } // namespace desktop_cards::sample

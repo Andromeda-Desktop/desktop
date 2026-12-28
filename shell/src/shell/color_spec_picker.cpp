@@ -103,6 +103,8 @@ namespace settings {
       selectedValue = std::string(kCustomColorValue);
     } else if (const auto selectedRole = colorRoleFromToken(selectedValue); selectedRole.has_value()) {
       *customInitialColor = colorForRole(*selectedRole);
+      // A saved name of before stands for a role of now.
+      selectedValue = std::string(colorRoleToken(*selectedRole));
     }
 
     const auto selectedIndex = choiceIndex(choices, selectedValue);

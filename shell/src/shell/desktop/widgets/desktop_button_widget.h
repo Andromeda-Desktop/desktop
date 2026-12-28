@@ -23,6 +23,7 @@ public:
 
   void create() override;
   void setEditorPreview(bool enabled) noexcept override;
+  void setGridBox(float width, float height) override { setBox(width, height); }
   void layout(Renderer& renderer) override;
   bool applySetting(
       const std::string& key, const WidgetSettingValue& value,

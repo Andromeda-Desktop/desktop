@@ -31,7 +31,7 @@ flip_y   = false
 format = "{:%H:%M}"
 ```
 
-When enabled, Andromeda renders each desktop widget as its own tightly-sized layer-shell surface on the `Bottom` layer. The current implementation ships `button`, `calendar`, `clock`, `label`, `audio_visualizer`, `fancy_audio_visualizer`, `sticker`, `weather`, `media_player`, `volume`, and `sysmon` widget types plus an interactive edit mode.
+When enabled, Andromeda renders each desktop widget as its own tightly-sized layer-shell surface on the `Bottom` layer. The widget types are `audio_visualizer`, `battery`, `button`, `calendar`, `clock`, `fancy_audio_visualizer`, `focus`, `label`, `media_player`, `notes`, `photo`, `quick`, `sticker`, `sysmon`, `volume` and `weather`, plus an interactive edit mode.
 
 ---
 
@@ -51,25 +51,34 @@ Widget previews are non-interactive in edit mode. Clicking anywhere within a wid
 
 ### Controls
 
-| Action                                     | Effect                                                            |
-| ------------------------------------------ | ----------------------------------------------------------------- |
-| Drag widget body                           | Move (moves the whole multi-selection together)                   |
-| Drag empty desktop                         | Lasso-select widgets whose bounds intersect the rectangle         |
-| `Ctrl` + click widget                      | Add/remove that widget from the selection                         |
-| `Ctrl` + lasso                             | Add intersecting widgets to the current selection                 |
-| Drag outer selection ring                  | Rotate (rotates and orbits the whole multi-selection)             |
-| Drag corner handles                        | Resize (scales the whole multi-selection about the resize anchor) |
-| Drag toolbar handle                        | Reposition the editor toolbar on that output                      |
-| `G`                                        | Toggle snap grid                                                  |
-| `Shift` + drag                             | Temporarily disable snapping                                      |
-| `Delete` / `Backspace`                     | Remove selected widgets                                           |
-| `Ctrl`+`C` / `Ctrl`+`V`                    | Copy / paste selection                                            |
-| Settings inspector → **Reset to Defaults** | Restore all settings for the selected widget to built-in defaults |
-| `Escape` / click `Done`                    | Exit edit mode                                                    |
+The gallery along the bottom holds every widget. Drag one onto the desktop, or click it to put it in the first free place. Widgets stand on a grid and never overlap.
 
-When the snap grid is active, moving a widget snaps the nearest outer edge or center line to the grid, screen edges, and nearby widgets. Resizing keeps the opposite edge anchored and snaps the dragged edge to the same guides, with a horizontal bias for corner drags so matching widget widths is easier.
+| Action                                | Effect                                                                  |
+| ------------------------------------- | ----------------------------------------------------------------------- |
+| Drag a widget                         | Move it; it settles in the nearest free place                           |
+| Click a widget                        | Show its sizes and its **Settings** button                              |
+| `S` / `M` / `L`                       | Give the selected widget that size, where it has it                     |
+| Arrow keys                            | Move the selected widget by one place                                   |
+| `Tab` / `Shift`+`Tab`                 | Go through the widgets, their buttons and the gallery                   |
+| `Enter` / `Space`                     | Press what has the focus                                                |
+| `Delete` / `Backspace`                | Remove the selected widget                                              |
+| `Ctrl`+`Z` / **Undo**                 | Take back the last change; one drag of a slider is one change           |
+| **Tidy Up**                           | Close the gaps between the widgets                                      |
+| `Escape`                              | Close the sizes or the settings, or leave edit mode                     |
+| **Done**                              | Leave edit mode; every change is already saved                          |
 
-Primary-colored center guides are always shown in edit mode. Dragging a widget snaps its center to the monitor center when nearby, even if the snap grid is hidden or temporarily disabled with `Shift`.
+### Settings of a widget
+
+The **Settings** button opens a panel beside the widget, and each change shows on the widget at once. When the widget grows under the panel, the panel moves off it as you let go. For a clock it holds:
+
+- **Size**: how large the digits are. The slider stops where the grid has no more room.
+- **Font**, **Weight** and, for a font that has one, **Width**. A new font starts at its own weight.
+- **Digits**: glass, solid or tinted.
+- **Depth effect**: glass digits stand behind what is in front in a still wallpaper, like a person or a peak. Drag the clock until it overlaps the subject. Where more than about a third of the time would be hidden, the clock stays whole. The first time takes a moment, and waits while power saver is on.
+- **Stacked**: the hours over the minutes.
+- **Date**: the day with the time.
+
+A label, button, sticker, visualizer, volume or system widget has the settings listed under its type below. A new label, button or sticker opens its settings by itself. A weather, day or battery widget has none.
 
 ---
 
@@ -369,6 +378,23 @@ audio_visualizer = false
 | `album_art_blur`       | int    | `24`           | Album-art background blur radius from `0` (sharp) to `96` pixels                                                                                                          |
 | `audio_visualizer`     | bool   | `false`        | Show a subtle PipeWire spectrum behind the metadata and playback controls                                                                                                 |
 | `hide_when_no_media`   | bool   | `false`        | Hide the widget when no MPRIS player is active                                                                                                                            |
+
+---
+
+### notes
+
+Shows the start of a note from the Notes folder, or the key points that are still open. In the medium and large sizes a check ticks the line in its note, and a click anywhere else opens the note in the Notes app. It follows the files, so a change from any program shows at once. The lock screen never shows it.
+
+```toml
+[desktop_widgets.widget.notes_main.settings]
+show = "one"
+path = "Work/Launch.md"
+```
+
+| Setting | Type   | Default    | Description                                                                                                        |
+| ------- | ------ | ---------- | ------------------------------------------------------------------------------------------------------------------ |
+| `show`  | string | `"latest"` | `"latest"` shows the note last written, `"one"` the note in `path`, `"points"` the open key points of all notes    |
+| `path`  | string | `""`       | A note inside the Notes folder, as a full path or one from that folder. Only used with `show = "one"`              |
 
 ---
 

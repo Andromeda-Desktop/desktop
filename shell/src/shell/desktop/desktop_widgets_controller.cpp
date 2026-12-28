@@ -559,11 +559,26 @@ std::optional<desktop_widgets::GridSpan> DesktopWidgetsController::clockSpan(
   }
   const WaylandOutput* output =
       m_wayland != nullptr ? desktop_widgets::findOutputByKey(*m_wayland, screen.key) : nullptr;
-  ScaledRenderer renderer(*m_renderContext, output != nullptr ? output->configuredScale() : 1.0F);
-  return clockFootprint(
-      renderer, desktop_clock::settingsFrom(widget.settings),
-      m_config == nullptr || formatIs24Hour(m_config->config().shell.timeFormat), screen.grid
-  );
+  const ClockCells wanted{
+      .settings = desktop_clock::settingsFrom(widget.settings),
+      .hour24 = m_config == nullptr || formatIs24Hour(m_config->config().shell.timeFormat),
+      .outputScale = output != nullptr ? output->configuredScale() : 1.0F,
+      .scale = screen.grid.scale,
+      .columns = screen.grid.columns,
+      .rows = screen.grid.rows,
+  };
+  const auto known = std::ranges::find(m_clockSpans, wanted, &std::pair<ClockCells, desktop_widgets::GridSpan>::first);
+  if (known != m_clockSpans.end()) {
+    return known->second;
+  }
+  ScaledRenderer renderer(*m_renderContext, wanted.outputScale);
+  const desktop_widgets::GridSpan span = clockFootprint(renderer, wanted.settings, wanted.hour24, screen.grid);
+  constexpr std::size_t kKept = 16;
+  if (m_clockSpans.size() >= kKept) {
+    m_clockSpans.erase(m_clockSpans.begin());
+  }
+  m_clockSpans.emplace_back(wanted, span);
+  return span;
 }
 
 float DesktopWidgetsController::uiScale() const {
@@ -747,6 +762,7 @@ void DesktopWidgetsController::handleConfigReload() {
     }
   }
   pruneWallpaperMasks();
+  m_clockSpans.clear();
 
   const bool calendarChanged = m_config != nullptr && m_config->lastChange().changed<CalendarConfig>();
   loadFromConfig();

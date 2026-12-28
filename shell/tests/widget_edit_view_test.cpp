@@ -197,6 +197,90 @@ namespace {
     TEST_CHECK(popover != nullptr && popover->rect.y + popover->rect.height < 680.0F);
   }
 
+  void testSettingsButtonFollowsTheSizes() {
+    const EditMetrics m = EditMetrics::at(1.0F);
+    ViewInput input = screen();
+    input.popover = {"card", {WidgetSize::Small, WidgetSize::Medium}, true};
+    View view = desktop_edit::buildView(input, m);
+    const ViewItem* popover = find(view, Part::Popover, "card");
+    const ViewItem* last = find(view, Part::Size, "card", 1);
+    const ViewItem* style = find(view, Part::Style, "card");
+    TEST_CHECK(popover != nullptr && last != nullptr && style != nullptr);
+    TEST_CHECK(hitCentre(view, *style) == style);
+    TEST_CHECK(style->rect.x == last->rect.x + last->rect.width);
+    TEST_CHECK(style->rect.x + style->rect.width + m.panelGap == popover->rect.x + popover->rect.width);
+    const std::vector<std::string> widgets{"card"};
+    const auto order = desktop_edit::focusOrder(view, widgets);
+    TEST_CHECK(order[1].part == Part::Size && order[2].part == Part::Size && order[3].part == Part::Style);
+    // The other way round, it leads.
+    input.rtl = true;
+    view = desktop_edit::buildView(input, m);
+    TEST_CHECK(find(view, Part::Style, "card")->rect.x < find(view, Part::Size, "card", 1)->rect.x);
+  }
+
+  void testSettingsPanelStaysBesideItsWidget() {
+    const EditMetrics m = EditMetrics::at(1.0F);
+    const auto panelOf = [&m](const ViewInput& input) {
+      const View view = desktop_edit::buildView(input, m);
+      const ViewItem* panel = find(view, Part::Panel, input.panel->id);
+      TEST_CHECK(panel != nullptr && hitCentre(view, *panel) == panel);
+      const auto& rect = panel->rect;
+      TEST_CHECK(rect.x >= input.usable.x && rect.x + rect.width <= input.usable.x + input.usable.width);
+      for (const ViewItem& item : view.items) {
+        if (item.part == Part::Bar) {
+          TEST_CHECK(rect.y >= item.rect.y + item.rect.height);
+        } else if (item.part == Part::Gallery) {
+          TEST_CHECK(rect.y + rect.height <= item.rect.y);
+        }
+      }
+      return rect;
+    };
+    ViewInput input = screen();
+    input.panel = {"card", 300.0F};
+    auto rect = panelOf(input);
+    TEST_CHECK(rect.width == m.styleWidth && rect.height == 300.0F);
+    TEST_CHECK(rect.x > 260.0F && rect.y == 120.0F);
+    // A widget at the right end has it on the left.
+    input.widgets = {{"card", {1200.0F, 120.0F, 160.0F, 160.0F}, 24.0F}};
+    rect = panelOf(input);
+    TEST_CHECK(rect.x + rect.width < 1200.0F);
+    // More rows than there is room for: it scrolls between the bar and the gallery.
+    input.panel->height = 5000.0F;
+    TEST_CHECK(panelOf(input).height < 500.0F);
+    // A widget as wide as the screen leaves no side.
+    input.panel->height = 200.0F;
+    input.widgets = {{"card", {40.0F, 110.0F, 1360.0F, 100.0F}, 24.0F}};
+    TEST_CHECK(panelOf(input).y >= 210.0F);
+    // Right to left it reads the other way, and stays beside the widget.
+    input.rtl = true;
+    input.widgets = {{"card", {700.0F, 120.0F, 160.0F, 160.0F}, 24.0F}};
+    rect = panelOf(input);
+    TEST_CHECK(rect.x + rect.width < 700.0F);
+    // Once open it does not follow a widget that grows away from it, or under it while the pointer holds a control.
+    input.rtl = false;
+    input.panel->at = desktop_edit::WidgetPoint{rect.x, rect.y};
+    input.widgets = {{"card", {700.0F, 120.0F, 300.0F, 200.0F}, 24.0F}};
+    auto kept = panelOf(input);
+    TEST_CHECK(kept.x == rect.x && kept.y == rect.y);
+    input.panel->held = true;
+    input.widgets = {{"card", {200.0F, 120.0F, 700.0F, 300.0F}, 24.0F}};
+    kept = panelOf(input);
+    TEST_CHECK(kept.x == rect.x && kept.y == rect.y);
+    // Let go, it uncovers the widget.
+    input.panel->held = false;
+    TEST_CHECK(panelOf(input).x >= 900.0F);
+    // With no place that covers less, it stays.
+    input.widgets = {{"card", {0.0F, 80.0F, 1440.0F, 700.0F}, 24.0F}};
+    kept = panelOf(input);
+    TEST_CHECK(kept.x == rect.x && kept.y == rect.y);
+    // A small screen still shows all of its width.
+    input.panel->at.reset();
+    input.screenWidth = 340.0F;
+    input.usable = {0.0F, 0.0F, 340.0F, 900.0F};
+    input.widgets = {{"card", {20.0F, 100.0F, 160.0F, 160.0F}, 24.0F}};
+    TEST_CHECK(panelOf(input).width < m.styleWidth);
+  }
+
   void testFocusWalksWidgetsThenControlsAndWraps() {
     ViewInput input = screen();
     input.popover = {"card", {WidgetSize::Small, WidgetSize::Medium}};
@@ -384,6 +468,8 @@ int main() {
   testRightToLeftTurnsThePanelsAndKeepsTheWidgets();
   testBarAndGalleryKeepToTheUsableArea();
   testPopoverStaysBesideItsWidget();
+  testSettingsButtonFollowsTheSizes();
+  testSettingsPanelStaysBesideItsWidget();
   testFocusWalksWidgetsThenControlsAndWraps();
   testGalleryFilterAndSearch();
   testGalleryStateDerivation();

@@ -76,6 +76,9 @@ namespace desktop_widgets {
     [[nodiscard]] std::optional<DropTarget>
     previewAdd(const GridWidgetState& widget, std::string_view screen, GridSpan size, float x, float y) const;
     [[nodiscard]] std::optional<DropTarget> previewResize(std::string_view id, GridSpan size) const;
+    // Where a shown widget would lie with these settings; nullopt when its footprint would have no room.
+    [[nodiscard]] std::optional<DropTarget>
+    previewSettings(std::string_view id, const std::unordered_map<std::string, WidgetSettingValue>& settings) const;
 
     // (x, y) is the wanted box centre in the screen's logical px. False: nothing changed.
     bool move(std::string_view id, std::string_view screen, float x, float y);

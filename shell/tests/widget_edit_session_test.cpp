@@ -77,6 +77,7 @@ namespace {
             [](const Resize&) { return "Resize"; },
             [](const Remove&) { return "Remove"; },
             [](const CommitSettings&) { return "CommitSettings"; },
+            [](const AdjustSettings&) { return "AdjustSettings"; },
             [](const Undo&) { return "Undo"; },
             [](const TidyUp&) { return "TidyUp"; },
             [](const WidgetRemovedByPlugin&) { return "WidgetRemovedByPlugin"; },
@@ -360,6 +361,9 @@ namespace {
   Event sampleEvent(std::type_identity<CommitSettings>) {
     return CommitSettings{"photo-1", {{"shape", std::string("arch")}}};
   }
+  Event sampleEvent(std::type_identity<AdjustSettings>) {
+    return AdjustSettings{"clock-1", {{"face", std::string("serif")}}, "face", true};
+  }
   Event sampleEvent(std::type_identity<Undo>) { return Undo{}; }
   Event sampleEvent(std::type_identity<TidyUp>) { return TidyUp{"DP-1", busyLeftLuma(), std::nullopt}; }
   Event sampleEvent(std::type_identity<WidgetRemovedByPlugin>) { return WidgetRemovedByPlugin{"photo-1"}; }
@@ -409,7 +413,8 @@ namespace {
       {"Resize", {"-", "Resting|ResizeWidget,Save", "-", "Choosing|ResizeWidget,Save", "-", "-"}},
       {"Remove", {"-", "Resting|RemoveWidget,Save", "-", "Resting|ClosePanel,RemoveWidget,Save", "-", "-"}},
       {"CommitSettings", {"-", "-", "-", "Choosing|UpdateWidget,Save", "Resting|ClosePanel,UpdateWidget,Save", "-"}},
-      {"Undo", {"-", "Resting|RestoreLayout,Save", "-", "-", "-", "-"}},
+      {"AdjustSettings", {"-", "-", "-", "-", "-", "Styling|UpdateWidget,Save"}},
+      {"Undo", {"-", "Resting|RestoreLayout,Save", "-", "-", "-", "Styling|RestoreLayout,Save"}},
       {"TidyUp", {"-", "Resting|ApplyPlaces,Save", "-", "-", "-", "-"}},
       {"WidgetRemovedByPlugin",
        {"-", "Resting|RemoveWidget,Save", "Resting|CancelPreview,RemoveWidget,Save",
@@ -508,6 +513,64 @@ namespace {
     state = std::move(undoTidy.state);
     applyEffects(layout, undoTidy.effects);
     check(layout.widgets() == beforeTidy, "undo after tidy must restore pre-tidy layout");
+  }
+
+  // A slider's run of changes shows at once, is one undo step, and is saved when it ends.
+  void testStylePanel() {
+    g_where = "style panel";
+    const auto size = [](double value) { return std::unordered_map<std::string, WidgetSettingValue>{{"size", value}}; };
+    const auto sizeOf = [](const WidgetLayout& layout) {
+      const auto it = std::ranges::find(layout.widgets(), std::string("clock-1"), &GridWidgetState::id);
+      const auto setting = it->settings.find("size");
+      return setting == it->settings.end() ? 0.0 : std::get<double>(setting->second);
+    };
+    WidgetLayout layout = makeTableLayout();
+    State state{.mode = Resting{}, .undo = {}};
+    ApplyResult applied;
+    const auto send = [&](const Event& event) {
+      Transition step = transition(state, layout, event);
+      applied = applyEffects(layout, step.effects);
+      state = std::move(step.state);
+    };
+
+    send(OpenStyle{"weather-1"});
+    check(std::holds_alternative<Styling>(state.mode), "any widget can have the panel");
+    send(Escape{});
+
+    send(OpenStyle{"clock-1"});
+    send(AdjustSettings{"clock-1", size(80.0), "size", false});
+    check(!applied.saved && sizeOf(layout) == 80.0, "a moving slider shows its value without a save");
+    send(AdjustSettings{"clock-1", size(90.0), "size", false});
+    send(AdjustSettings{"clock-1", size(90.0), "size", true});
+    check(applied.saved && sizeOf(layout) == 90.0, "the end of the run saves");
+    check(state.undo.size() == 1, "one run is one undo step");
+    send(AdjustSettings{"clock-1", size(90.0), "size", true});
+    check(!applied.saved && state.undo.size() == 1, "an end without a change does nothing");
+    send(AdjustSettings{"clock-1", size(100.0), "size", true});
+    check(state.undo.size() == 2, "the next run is a step of its own");
+    send(AdjustSettings{"weather-1", size(100.0), "size", true});
+    check(state.undo.size() == 2, "only the panel's widget changes");
+
+    send(Undo{});
+    check(applied.saved && sizeOf(layout) == 90.0, "undo gives the last run back");
+    check(std::holds_alternative<Styling>(state.mode), "undo keeps the panel open");
+    send(Undo{});
+    check(sizeOf(layout) == 0.0, "undo gives the size before the panel back");
+
+    send(AdjustSettings{"clock-1", size(120.0), "size", false});
+    send(Escape{});
+    check(applied.saved && state.mode == Mode{Resting{"clock-1"}}, "closing the panel in a run saves it");
+
+    // Undo past the moment the widget was added takes its panel with it.
+    state = State{
+        .mode = Styling{"clock-1"},
+        .undo = {{makeWidget("photo-1", "photo", "DP-1", WidgetSize::Small, {0, 0, 0})}},
+    };
+    const Transition gone = transition(state, layout, Undo{});
+    check(gone.state.mode == Mode{Resting{}}, "undoing the add closes the panel");
+    check(
+        effectNames(gone.effects) == "ClosePanel,RestoreLayout,Save", "undoing the add: " + effectNames(gone.effects)
+    );
   }
 
   void testReadOnlyAndErrors() {
@@ -1020,6 +1083,11 @@ namespace {
         if (const auto id = randomShownId()) {
           event = CommitSettings{*id, {{"variant", std::int64_t{pick(3)}}}};
         }
+        if (const auto* styling = std::get_if<Styling>(&state.mode); styling != nullptr && chance(70)) {
+          event = AdjustSettings{
+              styling->id, {{"variant", std::int64_t{pick(5)}}}, chance(80) ? "variant" : "other", chance(40)
+          };
+        }
       } else if (roll < 89) {
         event = Undo{};
       } else if (roll < 92) {
@@ -1177,6 +1245,7 @@ namespace {
 int main() {
   testTable();
   testUndoCapAndWallpaperChange();
+  testStylePanel();
   testReadOnlyAndErrors();
   testTwoScreensDragAndUnplug();
   testPluginRemovalAndLateEvents();

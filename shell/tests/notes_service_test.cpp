@@ -114,6 +114,26 @@ int main() {
   );
   until([&] { return edited && appearedIn("Plans.md"); }, "its own write");
 
+  // A callback that is removed is not called again, also when it removes itself.
+  int once = 0;
+  std::uint64_t own = 0;
+  own = notes.addChangeCallback([&](const std::vector<TimedLine>&) {
+    ++once;
+    notes.removeChangeCallback(own);
+  });
+  int after = 0;
+  notes.addChangeCallback([&](const std::vector<TimedLine>&) { ++after; });
+  write(root / "One.md", "One\n");
+  until([&] { return after == 1; }, "a change");
+  write(root / "Two.md", "Two\n");
+  until([&] { return after == 2; }, "another change");
+  TEST_CHECK(once == 1);
+  fs::remove(root / "One.md");
+  fs::remove(root / "Two.md");
+  until(
+      [&] { return titles() == std::vector<std::string>{"Job/Launch.md", "Job/Second.md", "Plans.md"}; }, "both gone"
+  );
+
   notes.stop();
   const int before = changes;
   notes.run([](desk::notes::Index&, desk::notes::Store&) { std::abort(); });
