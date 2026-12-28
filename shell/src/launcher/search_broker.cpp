@@ -1,6 +1,7 @@
 #include "launcher/search_broker.h"
 
 #include "core/log.h"
+#include "launcher/launcher_provider.h"
 #include "launcher/search_ranker.h"
 #include "launcher/usage_tracker.h"
 #include "util/string_utils.h"

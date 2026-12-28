@@ -1,3 +1,4 @@
+#include "launcher/launcher_provider.h"
 #include "launcher/search_broker.h"
 #include "launcher/search_ranker.h"
 #include "launcher/usage_tracker.h"

@@ -3,8 +3,6 @@
 #include "core/signal.h"
 #include "core/timer_manager.h"
 #include "launcher/launcher_actions.h"
-#include "launcher/launcher_provider.h"
-#include "launcher/launcher_settings.h"
 #include "launcher/search_broker.h"
 #include "launcher/usage_tracker.h"
 #include "render/core/thumbnail_service.h"
@@ -42,6 +40,8 @@ struct LauncherStartCard;
 class LauncherFilesRole;
 class LauncherSnippetRole;
 class LauncherSectionsAdapter;
+class LauncherProvider;
+enum class LauncherStartView : std::uint8_t;
 class Renderer;
 class Segmented;
 class Separator;
@@ -179,6 +179,8 @@ private:
   // Enter or a click on a result with a control: flips the switch, starts the level, opens the choices.
   void activateControl(std::size_t index);
   bool moveControl(std::size_t index, double value);
+  // A row's slider is let go: keeps the level.
+  void settleControl(std::size_t index);
   void syncControl(std::size_t index);
   [[nodiscard]] bool isAdjusting(const LauncherResult& result) const;
   // Ends the level that Left and Right move; `keep` false puts back what it was.
@@ -509,13 +511,7 @@ private:
   std::function<SettingsControl*()> m_compositorKeys;
   launcher_detail::LauncherRowControls m_rowControls{
       .move = [this](std::size_t index, double value) { (void)moveControl(index, value); },
-      .settle =
-          [this](std::size_t index) {
-            if (LauncherProvider* provider = index < m_results.size() ? providerOf(m_results[index]) : nullptr) {
-              provider->endControl(m_results[index], true);
-              selectResult(index, false);
-            }
-          },
+      .settle = [this](std::size_t index) { settleControl(index); },
   };
   std::string m_confirmTitle; // the asking row's own title
   // An app row pressed and dragged out of the launcher becomes a system drag of its .desktop file (text/uri-list),

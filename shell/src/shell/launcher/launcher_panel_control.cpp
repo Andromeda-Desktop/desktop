@@ -55,6 +55,13 @@ bool LauncherPanel::moveControl(std::size_t index, double value) {
   return true;
 }
 
+void LauncherPanel::settleControl(std::size_t index) {
+  if (LauncherProvider* provider = index < m_results.size() ? providerOf(m_results[index]) : nullptr) {
+    provider->endControl(m_results[index], true);
+    selectResult(index, false);
+  }
+}
+
 void LauncherPanel::activateControl(std::size_t index) {
   const LauncherControl control = *m_results[index].control;
   const auto used = [this, providerId = m_results[index].providerId, id = m_results[index].id] {

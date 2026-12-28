@@ -16,6 +16,8 @@
 #include "core/ui_phase.h"
 #include "core/input/cursor_shape.h"
 #include "i18n/i18n.h"
+#include "launcher/launcher_provider.h"
+#include "launcher/launcher_settings.h"
 #include "launcher/provider_roles.h"
 #include "launcher/search_ranker.h"
 #include "render/animation/animation_manager.h"
