@@ -95,6 +95,9 @@ float LauncherPanel::measureContentHeight(Renderer& /*renderer*/, float /*conten
   } else if (previewSplit()) {
     side = (Tokens::spaceP8 + Tokens::componentLauncherPreviewMedia + Tokens::spaceP20 + 2.0F * Tokens::typeBody.line
             + 2.0F * Tokens::typeFootnote.line) * scale;
+    if (modeProviderId() == "Clipboard") {
+      side += (Tokens::spaceP12 + Tokens::sizeControlS) * scale; // the Open button
+    }
     if (m_previewTextShown) {
       side += (Tokens::spaceP8 + kPreviewTextLines * Tokens::typeFootnote.line - Tokens::typeBody.line) * scale;
     }

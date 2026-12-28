@@ -396,6 +396,10 @@ private:
     Label* previewBody = nullptr;
     Flex* previewBodyBox = nullptr;
     Image* previewShot = nullptr;
+    InputArea* previewShotArea = nullptr; // holds previewShot; a click opens what it shows
+    Flex* previewBadge = nullptr; // on previewShot: play for a video, open for a picture
+    Glyph* previewBadgeGlyph = nullptr;
+    Button* previewOpen = nullptr; // under a copied picture or file
     Glyph* pillSearchGlyph = nullptr;
     // Files view ("Show all files"): a "Files" token in the field; every query goes to Files only (50 rows, newest first).
     Flex* filesToken = nullptr;
@@ -446,6 +450,7 @@ private:
   int m_previewThumbPx = 0;
   ThumbnailService* m_thumbnails = nullptr;
   ThumbnailService::Subscription m_thumbnailUploads;
+  void openPreviewed();
   void releasePreviewThumb();
   struct ActionsView {
     bool open = false;

@@ -3,6 +3,7 @@
 #include "shell/launcher/launcher_adapters.h"
 #include "shell/launcher/launcher_panel_detail.h"
 
+#include <gio/gio.h>
 
 bool LauncherPanel::pasteModeActive() const noexcept {
   return std::ranges::find(kModeProviders, modeProviderId()) != kModeProviders.end();
@@ -334,17 +335,42 @@ std::unique_ptr<Flex> LauncherPanel::createPreviewPane() {
       .participatesInLayout = false,
   });
   const float media = Tokens::componentLauncherPreviewMedia * scale;
-  pane->addChild(ui::image({
+  auto shotArea = std::make_unique<InputArea>();
+  m_ui.previewShotArea = shotArea.get();
+  shotArea->setCursorShape(CursorShape::Pointer);
+  shotArea->setVisible(false);
+  shotArea->setParticipatesInLayout(false);
+  shotArea->setOnClick([this](const InputArea::PointerData&) { openPreviewed(); });
+  shotArea->addChild(ui::image({
       .out = &m_ui.previewShot,
       .width = Tokens::componentLauncherPreviewPane * scale,
       .height = media,
-      .visible = false,
-      .participatesInLayout = false,
       .configure = [scale](Image& image) {
         image.setFit(ImageFit::Contain);
         image.setRadius(Style::scaledRadius(Tokens::radiusR8, scale));
       },
   }));
+  const float badge = Tokens::sizeControlL * scale;
+  auto badgeNode = ui::row({
+      .out = &m_ui.previewBadge,
+      .align = FlexAlign::Center,
+      .justify = FlexJustify::Center,
+      .fill = fixedColorSpec(rgba(0.0F, 0.0F, 0.0F, 0.55F)),
+      .radius = badge / 2.0F,
+      .minHeight = badge,
+  });
+  badgeNode->setMinWidth(badge);
+  badgeNode->addChild(ui::glyph({
+      .out = &m_ui.previewBadgeGlyph,
+      .glyphSize = Tokens::sizeSymbolL * scale,
+      .color = fixedColorSpec(rgba(1.0F, 1.0F, 1.0F, 1.0F)),
+  }));
+  badgeNode->setFrameSize(badge, badge);
+  shotArea->addChild(std::move(badgeNode));
+  // The clipboard's pane stretches its rows; the picture keeps its own width, in the middle.
+  auto shotRow = ui::row({.justify = FlexJustify::Center});
+  shotRow->addChild(std::move(shotArea));
+  pane->addChild(std::move(shotRow));
   const float icon = Tokens::componentLauncherIcon * scale;
   pane->addChild(ui::image({.out = &m_ui.previewImage, .width = icon, .height = icon, .visible = false}));
   pane->addChild(ui::glyph({
@@ -409,6 +435,22 @@ std::unique_ptr<Flex> LauncherPanel::createPreviewPane() {
   line->setPadding(Tokens::spaceP8 * scale, 0.0F, 0.0F, 0.0F);
   text->addChild(std::move(line));
   pane->addChild(std::move(text));
+  auto open = ui::row({.justify = FlexJustify::Center});
+  open->setPadding(Tokens::spaceP12 * scale, 0.0F, 0.0F, 0.0F);
+  open->addChild(ui::button({
+      .out = &m_ui.previewOpen,
+      .text = i18n::tr("launcher.clipboard.open"),
+      .glyph = "external-link",
+      .fontSize = Style::fontSizeCaption * scale,
+      .glyphSize = Tokens::sizeSymbolInline * scale,
+      .controlHeight = Tokens::sizeControlS * scale,
+      .variant = ButtonVariant::Tonal,
+      .paddingH = Tokens::spaceP12 * scale,
+      .gap = Tokens::spaceP4 * scale,
+      .radius = Style::scaledRadius(Tokens::radiusR12, scale),
+      .onClick = [this] { openPreviewed(); },
+  }));
+  pane->addChild(std::move(open));
   return pane;
 }
 
@@ -419,6 +461,18 @@ void LauncherPanel::setThumbnails(ThumbnailService& thumbnails) {
       PanelManager::instance().requestLayout();
     }
   });
+}
+
+void LauncherPanel::openPreviewed() {
+  if (m_selectedIndex >= m_results.size()) {
+    return;
+  }
+  // Open pastes a clipboard entry, so its viewer has an action of its own.
+  const std::string& kind = m_results[m_selectedIndex].presentation;
+  (void)runAction(
+      m_selectedIndex,
+      kind == "clipboard-image" ? "open-image" : kind == "clipboard-files" ? "open-file" : launcher_actions::kOpen
+  );
 }
 
 void LauncherPanel::releasePreviewThumb() {
@@ -441,7 +495,6 @@ void LauncherPanel::bindPreview(Renderer& renderer) {
   const bool clip = result.presentation.starts_with("clipboard");
   const bool file = result.providerId == "Files" && result.presentation.starts_with("file");
   const bool snippet = result.presentation == "snippet";
-  const bool body = snippet || result.presentation == "clipboard-text" || result.presentation == "clipboard-files";
   LauncherClipboardRole* clipboard = nullptr;
   if (clip) {
     const auto provider = std::ranges::find(m_providers, "Clipboard", [](const auto& p) { return p->id(); });
@@ -449,12 +502,14 @@ void LauncherPanel::bindPreview(Renderer& renderer) {
   }
 
   bool shot = result.presentation == "clipboard-image";
+  const bool copiedFiles = result.presentation == "clipboard-files";
+  const std::string path = file ? result.id : copiedFiles && clipboard != nullptr ? clipboard->onlyFile(result) : std::string();
   TextureHandle picture;
-  if (file && m_thumbnails != nullptr) {
-    const int px = static_cast<int>(std::round(Tokens::componentLauncherPreviewPane * scale));
-    if (m_previewThumb != result.id || m_previewThumbPx != px) {
+  if (!path.empty() && m_thumbnails != nullptr) {
+    const int px = static_cast<int>(std::round(m_ui.previewPane->minWidth()));
+    if (m_previewThumb != path || m_previewThumbPx != px) {
       releasePreviewThumb();
-      m_previewThumb = result.id;
+      m_previewThumb = path;
       m_previewThumbPx = px;
       (void)m_thumbnails->acquire(m_previewThumb, px, ThumbnailService::Priority::Now);
     }
@@ -470,7 +525,7 @@ void LauncherPanel::bindPreview(Renderer& renderer) {
   }
   // A clipboard image comes from the row's data URI (decrypted and encoded on the SharedWorker) and decodes in the
   // async texture cache; an image without one yet asks for it and shows when the results refresh.
-  if (shot && clipboard != nullptr && m_previewShotId != result.id + result.iconPath) {
+  if (shot && !copiedFiles && clipboard != nullptr && m_previewShotId != result.id + result.iconPath) {
     m_previewShotId = result.id + result.iconPath;
     if (result.iconPath.empty()) {
       m_ui.previewShot->clear(renderer);
@@ -492,7 +547,23 @@ void LauncherPanel::bindPreview(Renderer& renderer) {
       fit > 0.0F ? std::round(static_cast<float>(picture.width) * fit) : boxWidth,
       fit > 0.0F ? std::round(static_cast<float>(picture.height) * fit) : boxHeight
   );
-  show(m_ui.previewShot, shot);
+  m_ui.previewShotArea->setSize(m_ui.previewShot->width(), m_ui.previewShot->height());
+  show(m_ui.previewShotArea, shot);
+  gchar* type = g_content_type_guess(path.c_str(), nullptr, 0, nullptr);
+  const bool video = !path.empty() && type != nullptr && std::string_view(type).starts_with("video/");
+  g_free(type);
+  const std::string open = i18n::tr(video ? "launcher.clipboard.play" : "launcher.clipboard.open");
+  m_ui.previewShotArea->setTooltip(open);
+  m_ui.previewBadgeGlyph->setGlyph(video ? "media-play" : "maximize");
+  m_ui.previewBadge->setPosition(
+      std::round((m_ui.previewShot->width() - m_ui.previewBadge->width()) / 2.0F),
+      std::round((m_ui.previewShot->height() - m_ui.previewBadge->height()) / 2.0F)
+  );
+  m_ui.previewOpen->setText(open);
+  m_ui.previewOpen->setGlyph(video ? "player-play" : "external-link");
+  show(m_ui.previewOpen, result.presentation == "clipboard-image" || (copiedFiles && !path.empty()));
+  // Several copied files, or one without a picture, list their paths.
+  const bool body = snippet || result.presentation == "clipboard-text" || (copiedFiles && !shot);
 
   bool icon = false;
   if (!shot && !body && !result.iconPath.empty()) {
