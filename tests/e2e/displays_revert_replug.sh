@@ -23,6 +23,7 @@ BEFORE_NOCTALIA='
   python3 -I "$E2E_DIR/a11y_bus_mock.py" "$(head -n1 "$RUNTIME/a11y-address")" >> "$OUT/at-spi.log" 2>&1 &
   poll_for 5 gdbus call --session -d org.a11y.Bus -o /org/a11y/bus -m org.a11y.Bus.GetAddress > /dev/null 2>&1 || true
 ' with_noctalia '
+  shell=$!
   fail() { echo "FAIL: $*" >&2; "$ANDROMEDA" outputs --json > "$OUT/outputs-fail.json" || true; grim "$OUT/fail.png" 2> /dev/null || true; exit 1; }
   press() { python3 -I "$E2E_DIR/a11y_press.py" "$1" "$OUT/tree.txt" || fail "no control called $1"; settle_shell; }
   field() { "$ANDROMEDA" outputs --json | jq -r --arg n "$1" ".[] | select(.name == \$n) | $2"; }
@@ -34,8 +35,7 @@ BEFORE_NOCTALIA='
   alive() { "$NOCTALIA" msg status > /dev/null 2>&1; }
   try_turn() { # turns the display the page shows by 180 degrees; sets $on to it and $beside to the other one
     press "180°"
-    press "Apply"
-    wait_for "$1: Apply did not turn a display" any_turned
+    wait_for "$1: the choice did not turn a display" any_turned
     on=$(turned)
     beside=HEADLESS-1
     [[ $on == HEADLESS-1 ]] && beside=HEADLESS-2
@@ -46,6 +46,7 @@ BEFORE_NOCTALIA='
   "$NOCTALIA" msg settings-open displays > /dev/null
   wait_for "Settings did not open" eval "\"$ANDROMEDA\" windows --json | grep -q dev.andromeda.Settings"
   settle_shell
+  press "More about this screen"
 
   try_turn R1
   before=$(size "$beside")
@@ -78,7 +79,7 @@ BEFORE_NOCTALIA='
   echo "R3 pass: a display goes back when it is connected again"
 
   try_turn R4
-  kill -s KILL "$(pgrep -f -x "$NOCTALIA" | head -n 1)" || fail "R4: no shell to end"
+  kill -s KILL "$shell" || fail "R4: no shell to end"
   any_turned || fail "R4: the turn went without a shell"
   "$NOCTALIA" > "$OUT/noctalia-2.log" 2>&1 &
   wait_for "R4: the next shell does not answer" alive
