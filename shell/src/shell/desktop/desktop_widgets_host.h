@@ -47,6 +47,8 @@ public:
   // cannot see them change.
   void reloadPluginWidgets();
   void onOutputChange();
+  // Makes every widget's surface again, above the others of the desktop layer.
+  void restack();
   void onSecondTick();
   // True when a live widget renders a value that changes every second.
   [[nodiscard]] bool wantsSecondTicks() const;

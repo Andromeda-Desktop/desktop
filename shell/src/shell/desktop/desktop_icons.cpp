@@ -213,18 +213,105 @@ void DesktopIcons::sync() {
   if (!want || first != m_output) {
     close();
   }
+  bool made = false;
   if (want && m_surface == nullptr) {
     m_output = first;
     open();
+    made = m_surface != nullptr;
   } else if (want) {
     const shell::ChromeEdges edges = shell::unreservedRestingEdges(m_config->config(), outputs.front());
     m_surface->setMargins(edges.top, edges.right, edges.bottom, edges.left);
     rebuildCells();
   }
+  made = syncMenuSurfaces(want) || made;
+  if (made && m_surfaceMade) {
+    m_surfaceMade();
+  }
+}
+
+bool DesktopIcons::syncMenuSurfaces(bool want) {
+  const auto stale = [&](const MenuSurface& menu) {
+    return !want || menu.output == m_output || m_wayland->findOutputByWl(menu.output) == nullptr;
+  };
+  if (m_menu != nullptr && std::ranges::any_of(m_menuSurfaces, stale)) {
+    m_menu->close();
+  }
+  std::erase_if(m_menuSurfaces, stale);
+  if (!want) {
+    return false;
+  }
+  bool any = false;
+  for (const WaylandOutput& output : m_wayland->outputs()) {
+    if (output.output == nullptr || output.output == m_output) {
+      continue;
+    }
+    if (const auto it = std::ranges::find(m_menuSurfaces, output.output, &MenuSurface::output); it != m_menuSurfaces.end()) {
+      const shell::ChromeEdges edges = shell::unreservedRestingEdges(m_config->config(), output);
+      it->surface->setMargins(edges.top, edges.right, edges.bottom, edges.left);
+      continue;
+    }
+    std::unique_ptr<LayerSurface> made = makeSurface(output);
+    LayerSurface* surface = made.get();
+    // A layer map or unmap on the output re-sends the same size: painting again would damage the whole desktop.
+    surface->setConfigureCallback([surface, shown = std::pair<std::uint32_t, std::uint32_t>{}](
+                                      std::uint32_t width, std::uint32_t height
+                                  ) mutable {
+      if (shown != std::pair{width, height}) {
+        shown = {width, height};
+        surface->requestLayout();
+      }
+    });
+    surface->setPrepareFrameCallback([this, surface](bool, bool) {
+      if (DskSurfaceClient* dsk = surface->dsk(); dsk != nullptr) {
+        (void)dsk->setContentRegion(m_wayland->compositor(), {});
+      }
+      surface->holdRender(surface->showPlain(rgba(0.0F, 0.0F, 0.0F, 0.0F)));
+    });
+    if (!surface->initialize(output.output)) {
+      kLog.warn("desktop menu: no surface on {}", output.connectorName);
+      continue;
+    }
+    m_menuSurfaces.push_back({.output = output.output, .surface = std::move(made)});
+    any = true;
+  }
+  return any;
+}
+
+DesktopIcons::MenuSurface* DesktopIcons::menuSurfaceFor(wl_surface* surface) {
+  const auto it = std::ranges::find_if(m_menuSurfaces, [surface](const MenuSurface& menu) {
+    return surface != nullptr && menu.surface->wlSurface() == surface;
+  });
+  return it != m_menuSurfaces.end() ? &*it : nullptr;
 }
 
 bool DesktopIcons::ownsSurface(wl_surface* surface) const {
-  return surface != nullptr && m_surface != nullptr && m_surface->wlSurface() == surface;
+  return surface != nullptr
+      && ((m_surface != nullptr && m_surface->wlSurface() == surface)
+          || std::ranges::any_of(m_menuSurfaces, [surface](const MenuSurface& menu) {
+               return menu.surface->wlSurface() == surface;
+             }));
+}
+
+std::unique_ptr<LayerSurface> DesktopIcons::makeSurface(const WaylandOutput& output) {
+  // Covers the usable area (exclusive zone 0) that no resting bar or dock stands on, under windows; the keyboard only
+  // after a click on it.
+  const shell::ChromeEdges edges = shell::unreservedRestingEdges(m_config->config(), output);
+  auto surface = std::make_unique<LayerSurface>(
+      *m_wayland,
+      LayerSurfaceConfig{
+          .nameSpace = "andromeda-desktop-icons",
+          .layer = LayerShellLayer::Bottom,
+          .anchor = LayerShellAnchor::Top | LayerShellAnchor::Bottom | LayerShellAnchor::Left | LayerShellAnchor::Right,
+          .exclusiveZone = 0,
+          .marginTop = edges.top,
+          .marginRight = edges.right,
+          .marginBottom = edges.bottom,
+          .marginLeft = edges.left,
+          .keyboard = LayerShellKeyboard::OnDemand,
+      }
+  );
+  surface->setRenderContext(m_renderContext);
+  return surface;
 }
 
 void DesktopIcons::open() {
@@ -241,24 +328,7 @@ void DesktopIcons::open() {
       rebuildCells();
     });
   }
-  // Covers the usable area (exclusive zone 0) that no resting bar or dock stands on, under windows; the keyboard only
-  // after a click on it.
-  const shell::ChromeEdges edges = shell::unreservedRestingEdges(m_config->config(), m_wayland->outputs().front());
-  m_surface = std::make_unique<LayerSurface>(
-      *m_wayland,
-      LayerSurfaceConfig{
-          .nameSpace = "andromeda-desktop-icons",
-          .layer = LayerShellLayer::Bottom,
-          .anchor = LayerShellAnchor::Top | LayerShellAnchor::Bottom | LayerShellAnchor::Left | LayerShellAnchor::Right,
-          .exclusiveZone = 0,
-          .marginTop = edges.top,
-          .marginRight = edges.right,
-          .marginBottom = edges.bottom,
-          .marginLeft = edges.left,
-          .keyboard = LayerShellKeyboard::OnDemand,
-      }
-  );
-  m_surface->setRenderContext(m_renderContext);
+  m_surface = makeSurface(m_wayland->outputs().front());
   m_surface->setAnimationManager(&m_animations);
   // Every layer map or unmap on the output re-sends a configure; one with the built size changes nothing, and a
   // rebuild would repaint and damage the whole desktop under each opening panel.
@@ -1327,7 +1397,7 @@ void DesktopIcons::build() {
       .onPress =
           [this](const InputArea::PointerData& data) {
             if (data.button == BTN_RIGHT && data.pressed) {
-              openDesktopMenu(data.localX, data.localY);
+              openDesktopMenu(*m_surface, m_output, data.localX, data.localY);
               return;
             }
             if (data.button != BTN_LEFT) {
@@ -1784,7 +1854,7 @@ void DesktopIcons::trash(const std::vector<std::filesystem::path>& paths) {
   }
 }
 
-void DesktopIcons::openDesktopMenu(float x, float y) {
+void DesktopIcons::openDesktopMenu(LayerSurface& surface, wl_output* output, float x, float y) {
   m_selected.clear();
   requestBuild();
   const FileSortKey key = m_view != nullptr ? m_view->sort().key : FileSortKey::Name;
@@ -1827,7 +1897,9 @@ void DesktopIcons::openDesktopMenu(float x, float y) {
     m_menu = std::make_unique<ContextMenuPopup>(*m_wayland, *m_renderContext);
   }
   m_menu->setShadowConfig(m_config->config().shell.shadow);
-  m_menu->setOnActivate([this, x, y](const ContextMenuControlEntry& entry) {
+  // Away from the icons the point is no place for one: new items take the next free cell.
+  const auto at = &surface == m_surface.get() ? std::optional(std::pair{x, y}) : std::nullopt;
+  m_menu->setOnActivate([this, at](const ContextMenuControlEntry& entry) {
     const auto sortBy = [this](FileSortKey key) {
       // Sorting re-arranges every icon, as Finder's Sort By does.
       m_slots.clear();
@@ -1838,13 +1910,13 @@ void DesktopIcons::openDesktopMenu(float x, float y) {
     };
     switch (entry.id) {
     case NewFolder:
-      createNew(true, std::pair{x, y});
+      createNew(true, at);
       break;
     case NewDocument:
-      createNew(false, std::pair{x, y});
+      createNew(false, at);
       break;
     case Paste:
-      paste(m_dir, std::pair{x, y});
+      paste(m_dir, at);
       break;
     case SortName:
       sortBy(FileSortKey::Name);
@@ -1897,8 +1969,8 @@ void DesktopIcons::openDesktopMenu(float x, float y) {
       .contentScale = m_scale,
       .maxVisible = 24, // every row shows: a scrolling desktop menu hides Change Wallpaper
       .anchor = ContextMenuPopup::pointerAnchor(static_cast<std::int32_t>(x), static_cast<std::int32_t>(y)),
-      .parent = PopupParent{.surface = m_surface.get(), .output = m_wayland->outputId(m_output)},
-      .pointerParentSurface = m_surface.get(),
+      .parent = PopupParent{.surface = &surface, .output = m_wayland->outputId(output)},
+      .pointerParentSurface = &surface,
       .placement = ContextMenuPopup::pointerPlacement(),
   });
 }
@@ -2047,6 +2119,19 @@ bool DesktopIcons::onPointerEvent(const PointerEvent& event) {
     if (event.type == PointerEvent::Type::Button && event.pressed) {
       m_menu->close();
     }
+  }
+  if (const MenuSurface* menu = menuSurfaceFor(WaylandSurface::wlOf(event.surface)); menu != nullptr) {
+    if (event.type == PointerEvent::Type::Enter) {
+      m_wayland->setCursorShape(event.serial, std::to_underlying(CursorShape::Default));
+    } else if (event.type == PointerEvent::Type::Button && event.pressed && event.button == BTN_RIGHT) {
+      openDesktopMenu(*menu->surface, menu->output, static_cast<float>(event.sx), static_cast<float>(event.sy));
+    } else if (event.type == PointerEvent::Type::Button && event.pressed && event.button == BTN_LEFT
+               && (m_wayland->keyboardModifiers() & (KeyMod::Ctrl | KeyMod::Shift)) == 0) {
+      // The press gives this surface the keyboard: Delete must not reach icons the user has just left.
+      m_selected.clear();
+      requestBuild();
+    }
+    return true;
   }
   if (!ownsSurface(WaylandSurface::wlOf(event.surface))) {
     if (event.type == PointerEvent::Type::Leave && m_banding) {

@@ -2261,6 +2261,7 @@
       "meta-text": "Text, {count} character",
       "meta-text-plural": "Text, {count} characters",
       "open": "Open",
+      "play": "Play",
       "pin": "Pin",
       "pinned": "Pinned",
       "size": "Size",
@@ -7285,7 +7286,8 @@
             "spaces": "Spaces",
             "taskview": "Task view",
             "strip": "Strip",
-            "deck": "Deck"
+            "deck": "Deck",
+            "grid": "Grid"
           }
         },
         "overview-titles": {

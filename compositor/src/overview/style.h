@@ -15,8 +15,12 @@ namespace andromeda::ov {
 
   // `overview.style`. Spaces = workspace thumbs on top, current workspace below (macOS Mission Control). TaskView =
   // the current workspace's windows spread out, desktops along the bottom (Windows 11). Strip = one zoomed row per
-  // workspace stacked vertically (niri). Deck = workspaces fanned along a horizontal perspective carousel.
-  enum class Style : uint8_t { Spaces, TaskView, Strip, Deck };
+  // workspace stacked vertically (niri). Deck = workspaces fanned along a horizontal perspective carousel. Grid = every
+  // workspace on screen at once in rows and columns; the one under the pointer enlarges.
+  enum class Style : uint8_t { Spaces, TaskView, Strip, Deck, Grid };
+
+  // How much of the + must show before it takes a press.
+  inline constexpr float kPlusHitAlpha = 0.5F;
 
   [[nodiscard]] std::string_view styleName(Style style);
   [[nodiscard]] std::optional<Style> styleNamed(std::string_view name);
@@ -159,6 +163,13 @@ namespace andromeda::ov {
   pickDeckCard(const DeckCard& card, double width, double height, double radius, double x, double y);
 
   [[nodiscard]] Placement place(Style style, const Input& input);
+  // Grid: maps the output onto a tile, which shows the work area.
+  [[nodiscard]] Fit gridFit(const Input& input, const Rect& tile);
+  // Grid: the rect the workspace in `tile` enlarges to, centred on the tile and kept inside the work area.
+  [[nodiscard]] Rect gridEnlarged(const Input& input, const Rect& tile);
+  // Grid: the desktop an arrow key goes to from `from`: `dx` the previous or next one, `dy` the nearest one in the row
+  // above or below. Nothing past either end.
+  [[nodiscard]] std::optional<size_t> gridStep(const Placement& placement, size_t from, int dx, int dy);
   [[nodiscard]] const WindowPlace* findWindow(const Placement& placement, uint32_t id);
 
   // The placement while the chosen workspace is `row`, fractional while the wheel, a key or a swipe moves it. Strip

@@ -44,12 +44,15 @@ public:
   // Pin or unpin, and delete, by result id; the launcher's preview buttons call these.
   bool togglePinned(const LauncherResult& result);
   bool remove(const LauncherResult& result);
-  // Opens an image entry in the default image viewer, from a plain copy in the state dir. These three finish through
+  // Opens an image entry in the default image viewer, from a plain copy in the state dir. These four finish through
   // the activation done callback (nothing copied) once the payload is read.
   void openImage(const LauncherResult& result);
-  // A copied-files entry: copies its paths as text, one per line; shows the first one in its folder.
+  // A copied-files entry: opens the file of a one-file copy in its default app; copies its paths as text, one per
+  // line; shows the first one in its folder.
+  void openFile(const LauncherResult& result);
   void copyPaths(const LauncherResult& result);
   void reveal(const LauncherResult& result);
+  [[nodiscard]] std::string onlyFile(const LauncherResult& result) const override;
   [[nodiscard]] std::string text(const LauncherResult& result) const override;
   void withText(const LauncherResult& result, std::function<void(const std::string&)> use) override;
   void requestThumbnail(const LauncherResult& result) override;

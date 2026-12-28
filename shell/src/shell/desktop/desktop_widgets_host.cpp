@@ -321,6 +321,15 @@ void DesktopWidgetsHost::reloadPluginWidgets() {
   syncInstances();
 }
 
+void DesktopWidgetsHost::restack() {
+  if (!m_visible || m_instances.empty()) {
+    return;
+  }
+  m_instances.clear();
+  syncInstances();
+  refreshWallpaperMasks();
+}
+
 void DesktopWidgetsHost::onOutputChange() {
   if (m_visible) {
     syncInstances();
