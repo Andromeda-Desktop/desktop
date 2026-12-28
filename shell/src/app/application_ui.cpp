@@ -1,8 +1,16 @@
 #include "dbus/andromeda/software_update_service.h"
 #include "dbus/andromeda/store_service.h"
 #include "app/main_loop.h"
+#include "app/modules/alarms_module.h"
 #include "app/modules/brightness_module.h"
+#include "app/modules/calendar_module.h"
+#include "app/modules/clipboard_module.h"
 #include "app/modules/hooks_module.h"
+#include "app/modules/idle_module.h"
+#include "app/modules/location_module.h"
+#include "app/modules/polkit_module.h"
+#include "app/modules/session_module.h"
+#include "dbus/andromeda/people_service.h"
 #include "app/modules/night_light_module.h"
 #include "app/modules/notes_module.h"
 #include "app/modules/screen_time_module.h"
@@ -313,7 +321,7 @@ void Application::initUiRenderSurfacesAndSettings() {
   Style::setRtl(i18n::Service::instance().rtl());
   m_renderContext.setTextBaseDirection(i18n::Service::instance().rtl());
   m_wallpaper.setSunTimes([this] {
-    const auto place = m_locationService.resolvedLocation();
+    const auto place = locationService().resolvedLocation();
     return day_night_schedule::sunTimes(
         m_configService.config().location, place ? std::optional(place->latitude) : std::nullopt,
         place ? std::optional(place->longitude) : std::nullopt
@@ -336,8 +344,8 @@ void Application::initUiRenderSurfacesAndSettings() {
   m_settingsWindow.setLinkProvider([this] { return m_linkService.get(); });
   m_settingsWindow.setOneAlertSwitch([this](bool on) { m_notificationManager.setOneAlert(on); });
   m_settingsWindow.setPowerProfilesProvider([this] { return powerProfiles(); });
-  m_settingsWindow.setPowerConfigProvider([this] { return m_powerConfigService.get(); });
-  m_settingsWindow.setIdleInhibitor(&m_idleInhibitor);
+  m_settingsWindow.setPowerConfigProvider([this] { return powerConfig(); });
+  m_settingsWindow.setIdleInhibitor(&idleInhibitor());
   m_settingsWindow.setSystemHealthProvider([this] { return m_systemHealthService.get(); });
   m_notificationManager.setSettingsPageCallback([this](const std::string& page, bool userInput) {
     m_panelManager.openSettingsWindow(page, userInput);
@@ -423,7 +431,7 @@ void Application::initSpeech() {
       .platform = m_compositorPlatform,
       .config = m_configService,
       .renderContext = m_renderContext,
-      .clipboard = m_clipboardService,
+      .clipboard = clipboardService(),
       .osd = m_osdOverlay,
       .pipewire = [this] { return pipewire(); },
       .activityChanged = [this] { syncLiveActivity(); },
@@ -458,7 +466,7 @@ void Application::initPictureText() {
   m_pictureText = std::make_unique<PictureTextFeatures>(
       std::make_unique<picture_text::DbusClient>(m_bus->connection()),
       PictureTextFeatures::Services{
-          .clipboard = m_clipboardService,
+          .clipboard = clipboardService(),
           .readAloud = std::move(readAloud),
           .openSettings = [this] { m_panelManager.openSettingsWindow("text-in-pictures", true); },
           .activityChanged = [this] { syncLiveActivity(); },
@@ -474,23 +482,23 @@ void Application::initLockScreenAndSession() {
   m_lockScreen.initialize(
       m_wayland, &m_renderContext, &m_configService, &m_sharedTextureCache, m_systemBus.get(), &m_compositorPlatform
   );
-  m_lockScreen.setLoginBoxServices(&m_sessionActionRunner, mpris(), &m_weatherService, &m_httpClient);
+  m_lockScreen.setLoginBoxServices(&m_sessionActionRunner, mpris(), &weatherService(), &m_httpClient);
   m_lockScreen.setNoticeProvider([this] { return groupUnseenNotices(m_notificationManager.history()); });
   m_lockScreen.setTimers({
-      .list = [this] { return m_countdownService.timers().sorted(); },
-      .stop = [this](std::uint32_t id) { (void)m_countdownService.stop(id); },
-      .addMinute = [this](std::uint32_t id) { (void)m_countdownService.add(id, std::chrono::minutes(1)); },
-      .alarms = [this] { return lockAlarms(m_alarmService); },
-      .stopAlarm = [this](std::uint32_t id) { (void)m_alarmService.stop(id); },
-      .snoozeAlarm = [this](std::uint32_t id) { (void)m_alarmService.snooze(id); },
+      .list = [this] { return countdownService().timers().sorted(); },
+      .stop = [this](std::uint32_t id) { (void)countdownService().stop(id); },
+      .addMinute = [this](std::uint32_t id) { (void)countdownService().add(id, std::chrono::minutes(1)); },
+      .alarms = [this] { return lockAlarms(alarmService()); },
+      .stopAlarm = [this](std::uint32_t id) { (void)alarmService().stop(id); },
+      .snoozeAlarm = [this](std::uint32_t id) { (void)alarmService().snooze(id); },
   });
   const auto updateLock = [this] {
     if (m_lockScreen.isActive()) {
       m_lockScreen.requestUpdate();
     }
   };
-  m_countdownService.addChangeCallback(updateLock);
-  m_alarmService.addChangeCallback(updateLock);
+  countdownService().addChangeCallback(updateLock);
+  alarmService().addChangeCallback(updateLock);
   m_lockScreen.setOpenPlayer([this](const std::string& busName, const std::string& desktopEntry) {
     if (MprisService* service = mpris(); service != nullptr) {
       media_player_open::openPlayer(
@@ -518,8 +526,8 @@ void Application::initLockScreenAndSession() {
                });
       },
       [this] {
-        if (m_logindService != nullptr) {
-          m_logindService->setSessionLockIntegrationEnabled(m_configService.isLockScreenEnabled());
+        if (logind() != nullptr) {
+          logind()->setSessionLockIntegrationEnabled(m_configService.isLockScreenEnabled());
         }
         m_lockScreen.onConfigChanged();
         m_lockscreenWidgetsController.onLockStateChanged();
@@ -536,20 +544,20 @@ void Application::initLockScreenAndSession() {
           m_screenRecorder->screenLocked();
         }
         m_lockscreenWidgetsController.onLockStateChanged();
-        m_idleManager.setSessionLocked(true);
+        idleManager().setSessionLocked(true);
         syncBarUnseen();
         syncAppIdleInhibit();
         m_panelManager.endClosingPanels();
         (void)m_onScreenKeyboard.setOpen(false);
         m_gameView.hide();
         if (m_shelf) m_shelf->lock(true);
-        applyPresence(m_presenceWatch.setLocked(true));
+        m_idleModule->presenceLocked(true);
         m_screenTimeModule->service().setPaused(ScreenTimeService::Locked, true);
         if (m_speech) m_speech->setLocked(true);
         m_hooksModule->service().fire(HookKind::SessionLocked);
         syncLockScreenDoNotDisturb();
-        if (m_logindService != nullptr) {
-          m_logindService->setSessionLockedHint(true);
+        if (logind() != nullptr) {
+          logind()->setSessionLockedHint(true);
         }
         if (screenSaver() != nullptr) {
           screenSaver()->emitActiveChanged(true);
@@ -558,13 +566,12 @@ void Application::initLockScreenAndSession() {
       [this] {
         m_idleGraceOverlay.hide();
         m_lockscreenWidgetsController.onLockStateChanged();
-        m_idleManager.setSessionLocked(false);
+        idleManager().setSessionLocked(false);
         syncBarUnseen();
         syncAppIdleInhibit();
         if (m_shelf) m_shelf->lock(false);
-        applyPresence(m_presenceWatch.setLocked(false));
-        m_screenOffLock.onUnlocked();
-        syncScreenOffLock();
+        m_idleModule->presenceLocked(false);
+        m_idleModule->sessionUnlocked();
         m_screenTimeModule->service().setPaused(ScreenTimeService::Locked, false);
         if (m_speech) m_speech->setLocked(false);
         m_hooksModule->service().fire(HookKind::SessionUnlocked);
@@ -578,8 +585,8 @@ void Application::initLockScreenAndSession() {
           m_timeService.forceTick();
           showCameBack();
         });
-        if (m_logindService != nullptr) {
-          m_logindService->setSessionLockedHint(false);
+        if (logind() != nullptr) {
+          logind()->setSessionLockedHint(false);
         }
         if (screenSaver() != nullptr) {
           screenSaver()->emitActiveChanged(false);
@@ -600,9 +607,8 @@ void Application::initLockScreenAndSession() {
     syncBarUnseen();
     m_brightnessModule->syncAmbientPause();
     const bool screenOn = !m_compositorPlatform.allOutputsOff();
-    applyPresence(m_presenceWatch.setScreenOn(screenOn));
-    m_screenOffLock.setScreenOn(screenOn);
-    syncScreenOffLock();
+    m_idleModule->presenceScreenOn(screenOn);
+    m_idleModule->screensPowered(screenOn);
     if (m_andromedaShellService) {
       m_andromedaShellService->screenPowerChanged();
     }
@@ -610,9 +616,9 @@ void Application::initLockScreenAndSession() {
       m_nightLightModule->service().onOutputsChanged();
     }
   });
-  if (m_logindService != nullptr) {
-    m_logindService->setSessionLockIntegrationEnabled(m_configService.isLockScreenEnabled());
-    m_logindService->setLockCallback([this] {
+  if (logind() != nullptr) {
+    logind()->setSessionLockIntegrationEnabled(m_configService.isLockScreenEnabled());
+    logind()->setLockCallback([this] {
       if (!m_configService.isLockScreenEnabled()) {
         return;
       }
@@ -620,7 +626,7 @@ void Application::initLockScreenAndSession() {
         (void)m_lockScreen.lock();
       }
     });
-    m_logindService->setUnlockCallback([this] {
+    logind()->setUnlockCallback([this] {
       if (m_lockScreen.isActive()) {
         m_lockScreen.unlock();
       }
@@ -1017,17 +1023,17 @@ void Application::initPanelManagerAndPanels() {
       m_wallpaperWindow.open(output, token);
     });
   });
-  m_settingsWindow.setCalendarService(&m_calendarService);
-  m_calendarService.setCredentialChangeCallback([this] {
+  m_settingsWindow.setCalendarService(&calendarService());
+  calendarService().setCredentialChangeCallback([this] {
     m_settingsWindow.onExternalOptionsChanged();
     m_secretServiceWatch.consumerChanged();
   });
-  m_settingsWindow.setClipboardService(&m_clipboardService);
+  m_settingsWindow.setClipboardService(&clipboardService());
   m_settingsWindow.setNotificationManager(&m_notificationManager);
-  m_clipboardService.setPersistenceChangeCallback([this] { m_settingsWindow.onExternalOptionsChanged(); });
+  clipboardService().setPersistenceChangeCallback([this] { m_settingsWindow.onExternalOptionsChanged(); });
   m_settingsWindow.setResetEncryptedStorage([this] {
-    m_clipboardService.clearEncryptedPersistenceForRecovery([this](bool clipboardCleared) {
-      m_calendarService.clearEncryptedCacheForRecovery([this, clipboardCleared](bool calendarCleared) {
+    clipboardService().clearEncryptedPersistenceForRecovery([this](bool clipboardCleared) {
+      calendarService().clearEncryptedCacheForRecovery([this, clipboardCleared](bool calendarCleared) {
         const bool notificationsCleared = m_notificationManager.clearEncryptedHistoryForRecovery();
         if (!clipboardCleared || !calendarCleared || !notificationsCleared) {
           m_settingsWindow.showTransientStatus(i18n::tr("settings.storage-recovery.error-delete"), true);
@@ -1044,7 +1050,7 @@ void Application::initPanelManagerAndPanels() {
     });
   });
   m_panelManager.registerPanel("clipboard", [this] {
-    auto clipboardPanel = std::make_unique<ClipboardPanel>(&m_clipboardService, &m_configService, &m_asyncTextureCache);
+    auto clipboardPanel = std::make_unique<ClipboardPanel>(&clipboardService(), &m_configService, &m_asyncTextureCache);
     clipboardPanel->setShowInFilesCallback(
         [this, fileManager = std::make_shared<FileManager1>(m_bus.get())](const std::filesystem::path& path) {
           m_panelManager.requestActivationToken("clipboard", [fileManager, path](const std::string& token) {
@@ -1095,7 +1101,7 @@ void Application::initPanelManagerAndPanels() {
   if (launcherSettings(m_configService.config()).layout == LauncherLayout::Full) {
     m_panelManager.setPanelAlias("clipboard", "launcher", "mode:Clipboard");
   }
-  syncClipboardService();
+  startWaiting(*m_clipboardModule);
   m_panelManager.setPanelAlias("session", "control-center", "session");
   m_panelManager.registerPanel("display-mode", [this] { return std::make_unique<DisplayModePanel>(m_wayland); });
   m_panelManager.registerPanel("test", [] { return std::make_unique<TestPanel>(); });
@@ -1105,10 +1111,10 @@ void Application::initPanelManagerAndPanels() {
             .activities = &m_liveActivities,
             .left = &m_leftBehind,
             .mpris = mpris(),
-            .weather = &m_weatherService,
-            .calendar = &m_calendarService,
+            .weather = &weatherService(),
+            .calendar = &calendarService(),
             .notifications = &m_notificationManager,
-            .clipboard = &m_clipboardService,
+            .clipboard = &clipboardService(),
         },
         m_configService, m_compositorPlatform
     );
@@ -1123,7 +1129,7 @@ void Application::initPanelManagerAndPanels() {
       .mpris = mpris(),
       .config = &m_configService,
       .httpClient = &m_httpClient,
-      .weather = &m_weatherService,
+      .weather = &weatherService(),
       .spectrum = m_pipewireSpectrum.get(),
       .upower = upower(),
       .powerProfiles = powerProfiles(),
@@ -1141,20 +1147,20 @@ void Application::initPanelManagerAndPanels() {
       .screenTime = &m_screenTimeModule->service(),
       .nightLight = &m_nightLightModule->service(),
       .theme = &m_themeService,
-      .idleInhibitor = &m_idleInhibitor,
+      .idleInhibitor = &idleInhibitor(),
       .rotationLock = &m_rotationLock,
       .dependencies = &m_dependencyService,
       .platform = &m_compositorPlatform,
       .ipc = &m_ipcService,
       .wallpaper = &m_wallpaper,
-      .calendar = &m_calendarService,
+      .calendar = &calendarService(),
       .scriptApi = &m_scriptApi,
       .fileWatcher = &m_fileWatcher,
-      .clipboard = &m_clipboardService,
+      .clipboard = &clipboardService(),
       .accounts = m_accountsService.get(),
       .thumbnails = &m_thumbnailService,
-      .sessionGuard = &m_sessionGuard,
-      .people = m_peopleService.get(),
+      .sessionGuard = &sessionGuard(),
+      .people = people(),
       .switchUser = [this](const std::string& login, const std::string& name) { switchUser(login, name); },
       .requestFirmwareReboot = [this] { m_sessionActionRunner.requestFirmwareReboot(true); },
       .softwareUpdates = [this] { return softwareUpdateService(); },
@@ -1264,11 +1270,11 @@ void Application::initPanelManagerAndPanels() {
     launcherPanel->addProvider(
         std::make_unique<SessionProvider>(&m_configService, sessionHooksOf(m_sessionActionRunner))
     );
-    if (m_peopleService != nullptr) {
+    if (people() != nullptr) {
       launcherPanel->addProvider(std::make_unique<PeopleProvider>(
           [this] {
             std::vector<PeopleProvider::Person> people;
-            for (const AuthPerson& person : authPeople(m_peopleService.get())) {
+            for (const AuthPerson& person : authPeople(this->people())) {
               people.push_back({
                   .login = person.login,
                   .name = person.name,
@@ -1284,10 +1290,10 @@ void Application::initPanelManagerAndPanels() {
       ));
     }
     launcherPanel->addProvider(
-        std::make_unique<WebSearchProvider>(launcherActivation, &m_compositorPlatform, &m_clipboardService)
+        std::make_unique<WebSearchProvider>(launcherActivation, &m_compositorPlatform, &clipboardService())
     );
     launcherPanel->addProvider(std::make_unique<QuicklinkProvider>(
-        &m_configService, launcherActivation, &m_compositorPlatform, &m_clipboardService
+        &m_configService, launcherActivation, &m_compositorPlatform, &clipboardService()
     ));
     const auto openPath = [this](const std::filesystem::path& path) {
       m_panelManager.requestActivationToken("launcher", [path = path.string()](const std::string& token) {
@@ -1320,7 +1326,7 @@ void Application::initPanelManagerAndPanels() {
                     notify::info(i18n::tr("launcher.scripts.title"), title, body);
                   }
                 },
-            .copy = [this](const std::string& text) { (void)m_clipboardService.copyText(text); },
+            .copy = [this](const std::string& text) { (void)clipboardService().copyText(text); },
             .open = openPath,
         }
     ));
@@ -1346,9 +1352,9 @@ void Application::initPanelManagerAndPanels() {
         SnippetProvider::Hooks{
             .copy =
                 [this](const std::string& text, bool secret) {
-                  return secret ? m_clipboardService.copySecretText(text) : m_clipboardService.copyText(text);
+                  return secret ? clipboardService().copySecretText(text) : clipboardService().copyText(text);
                 },
-            .clipboard = [this] { return m_clipboardService.clipboardText(); },
+            .clipboard = [this] { return clipboardService().clipboardText(); },
             .clock =
                 [this] {
                   return launcher::SnippetValues{
@@ -1367,15 +1373,15 @@ void Application::initPanelManagerAndPanels() {
         }
     ));
     launcherPanel->addProvider(std::make_unique<FocusProvider>(&m_notificationManager));
-    launcherPanel->addProvider(std::make_unique<TimerProvider>(m_countdownService, m_configService));
-    launcherPanel->addProvider(std::make_unique<MathProvider>(&m_clipboardService, m_calculator));
-    launcherPanel->addProvider(std::make_unique<EmojiProvider>(&m_clipboardService, &m_configService));
-    auto clipboard = std::make_unique<ClipboardProvider>(&m_clipboardService, m_bus.get(), launcherActivation);
+    launcherPanel->addProvider(std::make_unique<TimerProvider>(countdownService(), m_configService));
+    launcherPanel->addProvider(std::make_unique<MathProvider>(&clipboardService(), m_calculator));
+    launcherPanel->addProvider(std::make_unique<EmojiProvider>(&clipboardService(), &m_configService));
+    auto clipboard = std::make_unique<ClipboardProvider>(&clipboardService(), m_bus.get(), launcherActivation);
     m_clipboardProvider = clipboard.get();
     m_clipboardProvider->warmThumbnails();
     launcherPanel->addProvider(std::move(clipboard));
-    launcherPanel->addProvider(std::make_unique<StickerProvider>(&m_httpClient, &m_clipboardService));
-    launcherPanel->addProvider(std::make_unique<SymbolProvider>(&m_clipboardService));
+    launcherPanel->addProvider(std::make_unique<StickerProvider>(&m_httpClient, &clipboardService()));
+    launcherPanel->addProvider(std::make_unique<SymbolProvider>(&clipboardService()));
     if (m_bus != nullptr) {
       // Any entry with the app's id, also one from a package: then the app is here.
       const auto entryOf = [](const std::string& id) -> const DesktopEntry* {
@@ -1435,7 +1441,7 @@ void Application::initPanelManagerAndPanels() {
       m_storeProvider = store.get();
       launcherPanel->addProvider(std::move(store));
     }
-    auto files = std::make_unique<FilesProvider>(&m_clipboardService, m_bus.get(), launcherActivation);
+    auto files = std::make_unique<FilesProvider>(&clipboardService(), m_bus.get(), launcherActivation);
     m_filesProvider = files.get();
     files->setHooks({
         .trash = trashPath,
@@ -1510,18 +1516,18 @@ void Application::initPanelManagerAndPanels() {
   }
   m_panelManager.registerPanel("notification-center", [this] {
     return std::make_unique<NotificationCenterPanel>(
-        &m_notificationManager, &m_compositorPlatform, &m_configService, &m_clipboardService
+        &m_notificationManager, &m_compositorPlatform, &m_configService, &clipboardService()
     );
   });
   // Keep keybinds saved before the shortcut used the registered panel id.
   m_panelManager.setPanelAlias("notifications", "notification-center", {});
   m_panelManager.registerPanel("calendar", [this] {
     return std::make_unique<CalendarPanel>(
-        &m_configService, &m_calendarService, &m_compositorPlatform, &m_countdownService
+        &m_configService, &calendarService(), &m_compositorPlatform, &countdownService()
     );
   });
   m_panelManager.registerPanel("timer", [this] {
-    return std::make_unique<TimerPanel>(m_configService, m_countdownService, &m_calendarService);
+    return std::make_unique<TimerPanel>(m_configService, countdownService(), &calendarService());
   });
   if (compositors::isAndromeda()) {
     m_games = std::make_unique<compositors::andromeda::AndromedaGames>(
@@ -1728,8 +1734,8 @@ void Application::initPanelManagerAndPanels() {
   });
   m_panelManager.registerPanel("polkit", [this] {
     auto polkitPanel = std::make_unique<PolkitPanel>(
-        &m_configService, [this] { return m_polkitAgent.get(); }, &m_askpassBroker,
-        [this] { return m_authDialog.mode(); }, [this](AuthDialogEvent event) { handleAuthDialog(event); }
+        &m_configService, [this] { return m_polkitModule->agent(); }, &m_askpassBroker,
+        [this] { return m_polkitModule->mode(); }, [this](AuthDialogEvent event) { m_polkitModule->handle(event); }
     );
     m_polkitPanel = polkitPanel.get();
     return polkitPanel;
@@ -1925,7 +1931,7 @@ void Application::initNotificationAndOsd() {
   );
   if (m_shelf) m_shelf->start(m_dirWatcher);
   m_liveActivity.initialize(m_wayland, &m_configService, &m_renderContext);
-  m_liveActivity.setClipboard(&m_clipboardService);
+  m_liveActivity.setClipboard(&clipboardService());
   m_liveActivity.setVisibilityCallback([this](wl_output* output, bool visible) { m_bar.setCenterIslandHidden(output, visible); });
   m_liveActivity.setSpaceProvider([this](wl_output* output) { return m_bar.centerIslandSpace(output); });
   m_liveActivity.setCoverCallback([this](wl_output* output, bool covered) { m_bar.setCenterCovered(output, covered); });
@@ -1963,7 +1969,7 @@ void Application::initNotificationAndOsd() {
   });
   m_liveActivity.setOpenApp([this](const std::string& app) { return app_open::open(&m_compositorPlatform, app); });
   m_liveActivity.setHoverGate([this] { return !m_panelManager.isOpen(); });
-  m_liveActivity.setExtraSources(&m_httpClient, [this] { return m_pipewireSpectrum.get(); }, &m_calendarService);
+  m_liveActivity.setExtraSources(&m_httpClient, [this] { return m_pipewireSpectrum.get(); }, &calendarService());
   m_liveActivity.setPrivacyActions({
       .remoteViewers =
           [this] {
@@ -1989,8 +1995,8 @@ void Application::initNotificationAndOsd() {
             }
           },
   });
-  (void)m_calendarService.addChangeCallback(m_liveActivity.refresher());
-  (void)m_calendarService.addChangeCallback([this] { m_bar.refresh(); });
+  (void)calendarService().addChangeCallback(m_liveActivity.refresher());
+  (void)calendarService().addChangeCallback([this] { m_bar.refresh(); });
   m_osdOverlay.setIsland(
       [this](const OsdContent& content) { return m_liveActivity.showOsd(content); },
       [this] { return m_liveActivity.osdVisible(); }
@@ -2043,57 +2049,10 @@ void Application::initNotificationAndOsd() {
   m_screenFlash.initialize(m_wayland, &m_renderContext);
   m_pluginIdleWatches.initialize(m_wayland);
   m_wayland.setIdleCapabilitiesReadyCallback([this] {
-    m_idleManager.reload(idleSettings(m_configService.config()));
+    idleManager().reload(idleSettings(m_configService.config()));
     m_pluginIdleWatches.onCapabilitiesReady();
   });
-  m_idleManager.initialize(
-      m_wayland,
-      [this](
-          const std::string& behaviorName, std::chrono::milliseconds fadeIn, bool willLockSession,
-          std::function<void()> onFadeComplete
-      ) {
-        (void)behaviorName;
-        (void)willLockSession;
-        const auto request = m_idleGraceOverlayShow.begin();
-        // Snapshot before the overlay fades in. A lock behavior can join an
-        // already-active grace period after this callback has run.
-        if (m_configService.isLockScreenEnabled()) {
-          m_lockScreen.primeDesktopCaptures();
-        }
-        DeferredCall::callLaterIfAlive(m_alive, [this, request, fadeIn, done = std::move(onFadeComplete)] mutable {
-          if (!m_idleGraceOverlayShow.current(request)) {
-            return;
-          }
-          m_idleGraceOverlay.show(fadeIn, std::move(done));
-        });
-      },
-      [this](bool userCancelled, bool willLockSession) {
-        m_idleGraceOverlayShow.cancel();
-        // Keep the overlay only when handing off to Noctalia's lock screen (avoids a flash).
-        // External lockers never take ownership; deferred hide also races with suspend.
-        const bool handoffToLockScreen = !userCancelled && willLockSession && m_configService.isLockScreenEnabled();
-        if (!handoffToLockScreen) {
-          m_idleGraceOverlay.hide();
-          m_lockScreen.clearPrimedDesktopCaptures();
-        }
-      }
-  );
-  m_idleManager.setActionRunner(
-      [this](const IdleBehavior& /*behavior*/, const IdleActionRequest& action) -> bool {
-        return runIdleAction(action);
-      }
-  );
-  m_idleManager.setLiveIdleChangeCallback([this] {
-    if (m_idleManager.liveIdleSeconds() == 0) {
-      m_sleepAfterTimers.reset();
-      m_refusedSleep.drop();
-      m_screenOnForAlarm = false;
-      applyPresence(m_presenceWatch.activity());
-    }
-  });
-  m_idleManager.reload(idleSettings(m_configService.config()));
-  m_idleInhibitor.setLidKeepAwake(idleSettings(m_configService.config()).keepAwakeOnLid);
-  syncPresenceSettings();
+  startWaiting(*m_idleModule);
   m_screenSaverModule = m_services.add<ScreenSaverModule>(m_systemBus.get());
   if (!m_services.start(m_configService.config())) {
     kLog.error("service modules: {}", m_services.error());
@@ -2106,16 +2065,12 @@ void Application::initNotificationAndOsd() {
   }
   m_configService.addReloadCallback(
       [](const ConfigChangeSet& change) { return change.changed<IdleSettings>(); },
-      [this] {
-        m_idleManager.reload(idleSettings(m_configService.config()));
-        m_idleInhibitor.setLidKeepAwake(idleSettings(m_configService.config()).keepAwakeOnLid);
-      },
-      "idle"
+      [this] { m_idleModule->applySettings(m_configService.config()); }, "idle"
   );
   m_configService.addReloadCallback(
       // Locking on leave needs the lock screen.
       [](const ConfigChangeSet& change) { return change.changed<IdleSettings>() || change.lockscreen; },
-      [this] { syncPresenceSettings(); }, "presence"
+      [this] { m_idleModule->syncPresenceSettings(); }, "presence"
   );
   m_audioOsd.bindOverlay(m_osdOverlay);
   m_audioOsd.setSoundPlayer(m_soundPlayer.get());
@@ -2181,12 +2136,12 @@ void Application::initBarDockAndLayout() {
       .powerProfiles = powerProfiles(),
       .network = network(),
       .modem = m_modemManagerService.get(),
-      .idleInhibitor = &m_idleInhibitor,
+      .idleInhibitor = &idleInhibitor(),
       .mpris = mpris(),
       .audioSpectrum = m_pipewireSpectrum.get(),
       .httpClient = &m_httpClient,
-      .weather = &m_weatherService,
-      .calendar = &m_calendarService,
+      .weather = &weatherService(),
+      .calendar = &calendarService(),
       .liveActivities = &m_liveActivities,
       .renderContext = &m_renderContext,
       .nightLight = &m_nightLightModule->service(),
@@ -2195,7 +2150,7 @@ void Application::initBarDockAndLayout() {
       .link = m_linkService.get(),
       .brightness = brightness(),
       .lockKeys = kLockKeysEnabled ? &m_lockKeysService : nullptr,
-      .clipboard = &m_clipboardService,
+      .clipboard = &clipboardService(),
       .fileWatcher = &m_fileWatcher,
       .screenshots = &m_screenshotService,
       .scriptApi = &m_scriptApi,
@@ -2214,7 +2169,7 @@ void Application::initBarDockAndLayout() {
     m_appMenuRegistrar->setChangedCallback([this] { m_bar.refresh(); });
   }
   m_wayland.setStickyModifiersCallback([this] { m_bar.syncStickyModifiers(); });
-  m_idleInhibitor.setAnchorSurfacesProvider([this] { return m_bar.caffeineAnchorSurfaces(); });
+  idleInhibitor().setAnchorSurfacesProvider([this] { return m_bar.caffeineAnchorSurfaces(); });
   m_panelManager.setOpenWidgetSettingsCallback([this](std::string barName, std::string widgetName) {
     m_settingsWindow.openToBarWidget(std::move(barName), std::move(widgetName));
   });
@@ -2301,7 +2256,7 @@ void Application::initBarDockAndLayout() {
       setup::Steps::Host{
           .updates = [this] { return softwareUpdateService(); },
           .bus = m_systemBus.get(),
-          .logind = [this] { return m_logindService.get(); },
+          .logind = [this] { return logind(); },
           .shown =
               [this] {
                 return m_settingsWindow.showsSetupSteps()
@@ -2314,7 +2269,7 @@ void Application::initBarDockAndLayout() {
                   m_setupWizard->onSetupStepsChanged();
                 }
               },
-          .copy = [this](const std::string& text) { (void)m_clipboardService.copyText(text); },
+          .copy = [this](const std::string& text) { (void)clipboardService().copyText(text); },
           .words = setup::stepsText,
       },
       m_notificationManager
@@ -2412,15 +2367,15 @@ void Application::initWidgetControllersAndCallbacks() {
   const DesktopWidgetScriptDeps desktopWidgetScriptDeps{
       .scriptApi = &m_scriptApi,
       .fileWatcher = &m_fileWatcher,
-      .clipboard = &m_clipboardService,
+      .clipboard = &clipboardService(),
       .configService = &m_configService,
   };
   const DesktopWidgetRuntimeServices desktopWidgetRuntime{
-      .calendar = &m_calendarService,
+      .calendar = &calendarService(),
       .platform = &m_compositorPlatform,
       .pipewire = pipewire(),
       .pipewireSpectrum = m_pipewireSpectrum.get(),
-      .weather = &m_weatherService,
+      .weather = &weatherService(),
       .mpris = mpris(),
       .httpClient = &m_httpClient,
       .sysmon = m_systemMonitor.get(),
@@ -2753,7 +2708,7 @@ TimeService::Precision Application::timePrecisionNeeded() const {
 }
 
 void Application::syncBarUnseen() {
-  m_bar.setUnseen(m_idleManager.sessionLocked() || m_compositorPlatform.allOutputsOff());
+  m_bar.setUnseen(idleManager().sessionLocked() || m_compositorPlatform.allOutputsOff());
 }
 
 void Application::syncLockStreamPause() {
@@ -2802,7 +2757,7 @@ void Application::syncAppActivity() {
 
 void Application::refreshSleepInhibitors() {
   using Row = sdbus::Struct<std::string, std::string, std::string, std::string, std::uint32_t, std::uint32_t>;
-  m_system1Login->callMethodAsync("ListInhibitors")
+  m_sessionModule->system1Login()->callMethodAsync("ListInhibitors")
       .onInterface("org.andromeda.System1.Login")
       .uponReplyInvoke([this](std::optional<sdbus::Error> error, const std::vector<Row>& rows) {
         if (error.has_value()) {
@@ -2821,7 +2776,7 @@ void Application::refreshSleepInhibitors() {
           syncAppActivity();
         }
         if (const auto sleep = m_refusedSleep.onBlocked(!m_sleepInhibitorPids.empty());
-            sleep.has_value() && m_idleManager.liveIdleSeconds() > 0) {
+            sleep.has_value() && idleManager().liveIdleSeconds() > 0) {
           kLog.info("nothing blocks the idle sleep any more, and nobody came");
           (void)runIdleAction(*sleep);
         }
@@ -2835,7 +2790,7 @@ SoftwareUpdateService* Application::softwareUpdateService() {
       m_softwareUpdateService = std::make_unique<SoftwareUpdateService>(*m_bus, m_systemBus.get());
       m_softwareUpdateService->setChangeCallback([this] {
         m_settingsWindow.onSoftwareUpdateChanged();
-        m_sessionGuard.onUpdateChanged();
+        sessionGuard().onUpdateChanged();
         if (m_setupWizard != nullptr) {
           m_setupWizard->onSoftwareUpdateChanged();
         }
@@ -2857,8 +2812,8 @@ void Application::syncAppIdleInhibit() {
   const std::int64_t locks = (screenSaver() != nullptr ? screenSaver()->inhibitLocks() : 0)
       + (m_inhibitPortal != nullptr ? m_inhibitPortal->idleInhibitorCount() : 0)
       + (m_screenshotService.pageScrolling() ? 1 : 0);
-  m_idleManager.setScreenSaverInhibitLocks(locks);
-  const bool inhibited = locks > 0 && !m_idleManager.sessionLocked();
-  m_pluginIdleWatches.setScreenSaverInhibited(inhibited || m_idleInhibitor.enabled());
-  m_idleInhibitor.setAppInhibited(inhibited);
+  idleManager().setScreenSaverInhibitLocks(locks);
+  const bool inhibited = locks > 0 && !idleManager().sessionLocked();
+  m_pluginIdleWatches.setScreenSaverInhibited(inhibited || idleInhibitor().enabled());
+  idleInhibitor().setAppInhibited(inhibited);
 }

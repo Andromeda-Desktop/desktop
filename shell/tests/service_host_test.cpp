@@ -94,5 +94,42 @@ int main() {
     TEST_CHECK(host.error().find("gone") != std::string::npos);
   }
   TEST_CHECK(log.empty());
+
+  {
+    ServiceHost host;
+    ServiceModule* late = host.addWaiting<FakeModule>("late", std::vector<std::string_view>{"theme"},
+                                                      &ConfigChangeSet::hooks, log);
+    host.addWaiting<FakeModule>("never", std::vector<std::string_view>{}, &ConfigChangeSet::audio, log);
+    host.add<FakeModule>("theme", std::vector<std::string_view>{}, &ConfigChangeSet::theme, log);
+    TEST_CHECK(host.start(config));
+    TEST_CHECK((log == std::vector<std::string>{"start theme"}));
+    TEST_CHECK(!host.reads(only(&ConfigChangeSet::hooks)));
+    log.clear();
+    host.reload(config, only(&ConfigChangeSet::hooks));
+    TEST_CHECK(log.empty());
+
+    host.add<FakeModule>("mpris", std::vector<std::string_view>{}, &ConfigChangeSet::hooks, log);
+    TEST_CHECK(host.start(config));
+    TEST_CHECK(host.start(config, *late));
+    TEST_CHECK((log == std::vector<std::string>{"start mpris", "start late"}));
+    log.clear();
+    host.reload(config, only(&ConfigChangeSet::hooks));
+    TEST_CHECK((log == std::vector<std::string>{"reload mpris", "reload late"}));
+    log.clear();
+  }
+  TEST_CHECK((log == std::vector<std::string>{"stop late", "stop mpris", "stop theme"}));
+
+  log.clear();
+  {
+    ServiceHost host;
+    ServiceModule* base = host.addWaiting<FakeModule>("base", std::vector<std::string_view>{},
+                                                      &ConfigChangeSet::hooks, log);
+    host.add<FakeModule>("user", std::vector<std::string_view>{"base"}, &ConfigChangeSet::hooks, log);
+    TEST_CHECK(!host.start(config));
+    TEST_CHECK(host.error() == "user needs module base, which has not started");
+    TEST_CHECK(log.empty());
+    TEST_CHECK(host.start(config, *base));
+    TEST_CHECK((log == std::vector<std::string>{"start base", "start user"}));
+  }
   return 0;
 }

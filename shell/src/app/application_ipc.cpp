@@ -1,6 +1,13 @@
 #include "app/main_loop.h"
+#include "alarm/alarm_service.h"
 #include "app/modules/brightness_module.h"
+#include "app/modules/idle_module.h"
+#include "app/modules/polkit_module.h"
 #include "app/modules/night_light_module.h"
+#include "calendar/calendar_service.h"
+#include "clipboard/clipboard_service.h"
+#include "countdown/countdown_service.h"
+#include "system/location_service.h"
 #include "scripting/plugins_config.h"
 #include <charconv>
 #include <cstdlib>
@@ -154,15 +161,16 @@ void Application::initIpc() {
   }
 
   m_ipcService.setAskpassHandler([this](ipc::Peer& peer) {
-    // A polkit request without a prompt yet is not in the dialog state, so ask the agent too.
-    if (!m_authDialog.canBeginAskpass() || (m_polkitAgent != nullptr && m_polkitAgent->hasPendingRequest())) {
+    if (!m_polkitModule->canBeginAskpass()) {
       AskpassBroker::refuse(peer.conn.get(), "another password request is open");
       return false;
     }
     return m_askpassBroker.begin(peer);
   });
   m_askpassBroker.setStateCallback([this] {
-    handleAuthDialog(m_askpassBroker.hasPendingRequest() ? AuthDialogEvent::AskpassBegin : AuthDialogEvent::AskpassEnded);
+    m_polkitModule->handle(
+        m_askpassBroker.hasPendingRequest() ? AuthDialogEvent::AskpassBegin : AuthDialogEvent::AskpassEnded
+    );
   });
 
   if (m_launcherPanel != nullptr) {
@@ -776,7 +784,7 @@ void Application::initIpc() {
 
   m_ipcService.bind(noctalia::cli::msg::clipboardClear, [this](const std::string&) -> std::string {
     // Pinned entries survive; with nothing pinned this clears the whole history.
-    m_clipboardService.clearUnpinnedHistory();
+    clipboardService().clearUnpinnedHistory();
     return "ok\n";
   });
 
@@ -784,7 +792,7 @@ void Application::initIpc() {
     if (args.empty()) {
       return "error: clipboard-copy requires <text>\n";
     }
-    if (!m_clipboardService.copyText(args)) {
+    if (!clipboardService().copyText(args)) {
       return "error: failed to set the clipboard selection\n";
     }
     return "ok\n";
@@ -793,7 +801,7 @@ void Application::initIpc() {
   m_ipcService.bind(
       noctalia::cli::msg::clipboardText, // The response is the clipboard payload itself, so it carries no trailing
                                          // newline.
-      [this](const std::string&) -> std::string { return m_clipboardService.clipboardText().value_or(""); },
+      [this](const std::string&) -> std::string { return clipboardService().clipboardText().value_or(""); },
       IpcService::HandlerOptions{.actionEditorVisibility = IpcService::ActionEditorVisibility::Hidden}
   );
 
@@ -1125,7 +1133,7 @@ void Application::initIpc() {
       IpcService::HandlerOptions{.actionEditorVisibility = IpcService::ActionEditorVisibility::Hidden}
   );
 
-  registerCalendarIpc(m_ipcService, m_calendarService);
+  registerCalendarIpc(m_ipcService, calendarService());
   registerSessionIpc(m_ipcService, m_sessionActionRunner, m_configService);
 
   if (powerProfiles() != nullptr) {
@@ -1142,9 +1150,9 @@ void Application::initIpc() {
   if (m_quickShareService != nullptr) {
     m_quickShareService->registerIpc(m_ipcService);
   }
-  m_locationService.registerIpc(m_ipcService);
-  m_countdownService.registerIpc(m_ipcService);
-  m_alarmService.registerIpc(m_ipcService);
+  locationService().registerIpc(m_ipcService);
+  countdownService().registerIpc(m_ipcService);
+  alarmService().registerIpc(m_ipcService);
   if (bluetooth() != nullptr) {
     registerBluetoothIpc(m_ipcService, *bluetooth(), [this](bool enabled) {
       m_osdOverlay.show(bluetoothOsdContent(enabled));
@@ -1341,14 +1349,14 @@ void Application::initIpc() {
   m_desktopWidgetsController.registerIpc(m_ipcService);
   m_lockscreenWidgetsController.registerIpc(m_ipcService);
   m_panelManager.registerIpc(m_ipcService);
-  m_idleInhibitor.registerIpc(m_ipcService);
+  idleInhibitor().registerIpc(m_ipcService);
   m_nightLightModule->service().registerIpc(m_ipcService);
   m_themeService.registerIpc(m_ipcService);
   m_dock.registerIpc(m_ipcService);
   m_wallpaper.registerIpc(m_ipcService);
   greeter::registerIpc(
       m_ipcService, m_configService, [this] { return m_themeService.resolvedShellMode(); }, &m_compositorPlatform,
-      [this] { return m_logindService != nullptr; }
+      [this] { return logind() != nullptr; }
   );
   if (mpris() != nullptr) {
     registerMprisIpc(m_ipcService, *mpris());
@@ -1405,8 +1413,7 @@ bool Application::setOutputPower(bool on) {
     m_lockScreen.markOutputsWoke();
     const bool success = m_compositorPlatform.setOutputPower(true);
     if (success) {
-      m_screenOffLock.setScreenOn(true);
-      syncScreenOffLock();
+      m_idleModule->screensPowered(true);
     }
     return success;
   }
@@ -1422,29 +1429,11 @@ bool Application::setOutputPower(bool on) {
     m_compositorPlatform.setOutputPowerOffPending(false);
     if (success) {
       // Compositors without power events: the shell's own request is all it learns.
-      m_screenOffLock.setScreenOn(false);
-      syncScreenOffLock();
+      m_idleModule->screensPowered(false);
     }
     *result = success;
   });
   return result->has_value() ? **result : true;
-}
-
-void Application::syncScreenOffLock() {
-  if (!m_screenOffLock.waiting()) {
-    m_screenOffLockTimer.stop();
-    return;
-  }
-  if (m_screenOffLockTimer.active()) {
-    return;
-  }
-  m_screenOffLockTimer.start(ScreenOffLock::kDelay, [this] {
-    m_screenOffLock.onDelayElapsed();
-    if (m_configService.shouldLockAfterScreenOff() && !m_lockScreen.isLockHeldOrQueued()) {
-      kLog.info("screens off: locking the session");
-      (void)m_sessionActionRunner.lock();
-    }
-  });
 }
 
 bool Application::runIdleAction(const IdleActionRequest& action) {
@@ -1457,7 +1446,7 @@ bool Application::runIdleAction(const IdleActionRequest& action) {
     return action.kind != IdleActionKind::LockAndSuspend || runIdleAction({.kind = IdleActionKind::Lock, .command = {}});
   }
   const auto refused = [this, action] {
-    if (m_idleManager.liveIdleSeconds() > 0) {
+    if (idleManager().liveIdleSeconds() > 0) {
       m_refusedSleep.refused(action);
     }
   };
@@ -1494,7 +1483,7 @@ bool Application::runIdleAction(const IdleActionRequest& action) {
     return true;
   case IdleActionKind::Hibernate:
     // Resume is not proven since the last kernel, command line or swap change: sleep keeps the session safe.
-    if (m_powerConfigService != nullptr && !m_powerConfigService->hibernateVerified()) {
+    if (powerConfig() != nullptr && !powerConfig()->hibernateVerified()) {
       kLog.warn("idle hibernate: resume not proven, sleeping instead");
       m_sessionActionRunner.requestSuspend(refused);
       return true;
@@ -1506,30 +1495,24 @@ bool Application::runIdleAction(const IdleActionRequest& action) {
 }
 
 bool Application::timerHoldsSleep() const {
-  if (m_alarmService.needsAwake() || m_othersRingEnd.active()) {
+  if (alarmService().needsAwake() || m_othersRingEnd.active()) {
     return true;
   }
-  return (m_countdownService.keepsAwake() || m_alarmService.keepsAwake())
+  return (countdownService().keepsAwake() || alarmService().keepsAwake())
       && (upower() == nullptr || !runsOnLowBattery(m_configService.config().battery, upower()->state()));
 }
 
 void Application::lightScreenForAlarms() {
-  if (!m_alarmService.ringing().empty() || m_countdownService.rings()) {
-    if (!m_screenOnForAlarm && !m_screenOffLock.screenOn()) {
+  if (!alarmService().ringing().empty() || countdownService().rings()) {
+    if (!m_screenOnForAlarm && !m_idleModule->screensOn()) {
       kLog.info("an alarm or a timer turns the screen on");
       m_screenOnForAlarm = setOutputPower(true);
     }
     return;
   }
   // The idle timers fire again only after someone was here; that cleared this already (the live idle callback).
-  if (std::exchange(m_screenOnForAlarm, false) && m_idleManager.liveIdleSeconds() > 0) {
+  if (std::exchange(m_screenOnForAlarm, false) && idleManager().liveIdleSeconds() > 0) {
     (void)setOutputPower(false);
-  }
-}
-
-void Application::wakeForAlarms() {
-  if (m_alarmWake != nullptr) {
-    m_alarmWake->follow(m_alarmService.wakeTime(), m_alarmService.needsAwake());
   }
 }
 
@@ -1539,7 +1522,7 @@ void Application::sleepAfterTimers() {
   }
   const IdleActionRequest action = *std::exchange(m_sleepAfterTimers, std::nullopt);
   // Whoever is back at the computer cleared it already (the live idle callback); an app may hold it awake by now.
-  if (m_idleManager.liveIdleSeconds() > 0) {
+  if (idleManager().liveIdleSeconds() > 0) {
     kLog.info("nothing holds the sleep any more, and nobody came");
     (void)runIdleAction(action);
   }

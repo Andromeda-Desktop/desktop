@@ -1,6 +1,7 @@
 #include "app/main_loop.h"
 #include "application.h"
 #include "application_internal.h"
+#include "clipboard/clipboard_service.h"
 #include "dbus/session_bus.h"
 #include "dbus/system_bus.h"
 #include "util/file_utils.h"
@@ -47,7 +48,7 @@ void Application::initActivity() {
     if (m_linkService != nullptr) {
       features.insert(ShellFeature::Link);
     }
-    if (polkitAgentActive()) {
+    if (polkitActive()) {
       features.insert(ShellFeature::PolkitAgent);
     }
     if (m_udisksService != nullptr) {
@@ -78,7 +79,7 @@ void Application::initActivity() {
   );
   m_activityWindow.setBackgroundMonitor(m_backgroundActivityMonitor.get());
   m_activityWindow.setDetails(&m_activityDetails);
-  m_activityWindow.setClipboard(&m_clipboardService);
+  m_activityWindow.setClipboard(&clipboardService());
   m_activityWindow.setSystemMonitorProvider([this]() { return m_systemMonitor.get(); });
   m_activityWindow.setUPowerProvider([this]() { return upower(); });
   // ANDROMEDA_CONTAINER_SOCKETS (colon-separated) replaces the engine socket search, for tests.

@@ -2,9 +2,24 @@
 
 #include <algorithm>
 
-ServiceHost::~ServiceHost() { stop(); }
+ServiceHost::~ServiceHost() {
+  stop();
+  // A module that never started may hold what an earlier one owns.
+  while (!m_modules.empty()) {
+    m_modules.pop_back();
+  }
+}
 
 void ServiceHost::add(std::unique_ptr<ServiceModule> module) { m_modules.push_back(std::move(module)); }
+
+void ServiceHost::addWaiting(std::unique_ptr<ServiceModule> module) {
+  m_waiting.push_back(module.get());
+  add(std::move(module));
+}
+
+bool ServiceHost::waiting(const ServiceModule& module) const {
+  return std::ranges::find(m_waiting, &module) != m_waiting.end();
+}
 
 bool ServiceHost::computeOrder() {
   m_order.resize(m_started);
@@ -12,22 +27,30 @@ bool ServiceHost::computeOrder() {
     return std::ranges::any_of(m_order, [name](const ServiceModule* module) { return module->name() == name; });
   };
   for (const auto& module : m_modules) {
+    if (waiting(*module)) {
+      continue;
+    }
     for (std::string_view need : module->needs()) {
-      if (!std::ranges::any_of(m_modules, [need](const auto& other) { return other->name() == need; })) {
+      const auto needed =
+          std::ranges::find_if(m_modules, [need](const auto& other) { return other->name() == need; });
+      if (needed == m_modules.end()) {
         m_error = std::string(module->name()) + " needs missing module " + std::string(need);
-        m_order.resize(m_started);
+        return false;
+      }
+      if (waiting(**needed)) {
+        m_error = std::string(module->name()) + " needs module " + std::string(need) + ", which has not started";
         return false;
       }
     }
   }
+  const auto unplaced = [&](const auto& module) { return !waiting(*module) && !placed(module->name()); };
   // The first module in registration order whose needs are all placed goes next.
-  while (m_order.size() < m_modules.size()) {
+  while (m_order.size() + m_waiting.size() < m_modules.size()) {
     const auto next = std::ranges::find_if(m_modules, [&](const auto& module) {
-      return !placed(module->name()) && std::ranges::all_of(module->needs(), placed);
+      return unplaced(module) && std::ranges::all_of(module->needs(), placed);
     });
     if (next == m_modules.end()) {
-      const auto stuck =
-          std::ranges::find_if(m_modules, [&](const auto& module) { return !placed(module->name()); });
+      const auto stuck = std::ranges::find_if(m_modules, unplaced);
       m_error = std::string((*stuck)->name()) + " is in or needs a dependency cycle";
       m_order.resize(m_started);
       return false;
@@ -46,6 +69,17 @@ bool ServiceHost::start(const Config& config) {
     m_order[m_started++]->start(config);
   }
   return true;
+}
+
+bool ServiceHost::start(const Config& config, const ServiceModule& module) {
+  if (std::erase(m_waiting, &module) == 0) {
+    return start(config);
+  }
+  if (start(config)) {
+    return true;
+  }
+  m_waiting.push_back(&module);
+  return false;
 }
 
 void ServiceHost::stop() {
