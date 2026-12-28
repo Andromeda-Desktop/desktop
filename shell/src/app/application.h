@@ -18,8 +18,6 @@
 #include "app/session_lock.h"
 #include "app_catalog/desktop_entry.h"
 #include "calculator/calculator_service.h"
-#include "calendar/calendar_reminder_monitor.h"
-#include "calendar/calendar_service.h"
 #include "capture/recording_interface.h"
 #include "capture/screenshot_service.h"
 #include "clipboard/clipboard_service.h"
@@ -35,18 +33,12 @@
 #include "core/latest_request.h"
 #include "core/timer_manager.h"
 #include "countdown/countdown_service.h"
-#include "dbus/andromeda/people_service.h"
 #include "dbus/name_owner_watch.h"
 #include "hooks/battery_hook_state.h"
-#include "idle/away_cameras.h"
-#include "idle/away_watch.h"
 #include "idle/idle_grace_overlay.h"
-#include "idle/idle_inhibitor.h"
-#include "idle/idle_manager.h"
+#include "idle/idle_action.h"
 #include "idle/plugin_idle_watches.h"
-#include "idle/presence_watch.h"
 #include "idle/refused_sleep.h"
-#include "idle/screen_off_lock.h"
 #include "ipc/ipc_service.h"
 #include "ipc/pixel_stream_service.h"
 #include "launcher/dmenu_ipc.h"
@@ -113,9 +105,7 @@
 #include "system/background_warning_state.h"
 #include "system/container_service.h"
 #include "system/dependency_service.h"
-#include "system/location_service.h"
 #include "system/lock_keys_service.h"
-#include "system/weather_service.h"
 #include "system/window_rules_service.h"
 #include "theme/desktop_theme.h"
 #include "theme/live_appearance_sync.h"
@@ -161,10 +151,27 @@ class AccessibilityFollow;
 class PictureTextFeatures;
 class SpeechFeatures;
 class SessionActivityWatch;
-class AlarmBusService;
 class WallpaperBusService;
+class AlarmService;
+class AlarmsModule;
 class AndromedaShellService;
-class CalendarBusService;
+class CalendarBusModule;
+class CalendarModule;
+class CalendarReminderMonitor;
+class CalendarService;
+struct CalendarSnapshot;
+class ClipboardModule;
+class ClipboardService;
+class CountdownService;
+class IdleInhibitor;
+class IdleManager;
+class IdleModule;
+class PeopleService;
+class SessionGuard;
+class SessionModule;
+class LocationModule;
+class LocationService;
+class WeatherService;
 class SystemHealthService;
 class SoftwareUpdateService;
 class SetupWizardPanel;
@@ -184,7 +191,7 @@ class MainLoop;
 class ModemManagerService;
 class MprisService;
 class NetworkSecretAgent;
-class NotificationDBusHost;
+class NotificationsModule;
 class PipeWireService;
 class WirePlumberMixer;
 namespace compositors::andromeda {
@@ -192,7 +199,7 @@ namespace compositors::andromeda {
   class AndromedaGames;
 }
 class PipeWireSpectrum;
-class PolkitAgent;
+class PolkitModule;
 class PowerProfilesService;
 class ScreenSaverService;
 class ClipboardProvider;
@@ -218,7 +225,6 @@ class LockClient;
 class QuickShareService;
 class SettingsPortal;
 class AppMenuRegistrar;
-class NotificationPortal;
 enum class BluetoothStateChangeOrigin : std::uint8_t;
 enum class NetworkChangeOrigin : std::uint8_t;
 enum class PowerProfilesChangeOrigin : std::uint8_t;
@@ -310,8 +316,6 @@ private:
   // startup and on a 6h repeating timer so long-lived sessions pick up new plugin versions.
   void runPluginAutoUpdate();
   void startTrayService();
-  void syncNotificationDaemon();
-  void installNotificationBusNameWatch();
   // Re-drives the consumers that gave up before the provider appeared or its default collection unlocked.
   [[nodiscard]] security::SecretServiceConsumers secretServiceConsumers();
   void scheduleNotificationShellRefresh();
@@ -321,10 +325,6 @@ private:
   // logind's scheduled shutdown: an island live activity with Cancel, and banners at 5 and 1 minute (D3).
   void syncScheduledShutdown();
   Timer m_shutdownWarnTimer;
-  void syncPolkitAgent();
-  [[nodiscard]] bool polkitAgentActive() const noexcept;
-  // The one way to change what the authentication dialog shows.
-  void handleAuthDialog(AuthDialogEvent event);
   void syncAuthPanel();
   // Opens a password prompt; the setup wizard it replaces comes back when no prompt or other panel is open.
   void openPromptPanel(const char* panelId);
@@ -336,10 +336,17 @@ private:
   void openNoticeTarget(
       FileManager1& files, const NoticeTarget& target, const std::string& activationToken, bool userInput
   );
-  void dropPolkitAgent();
   [[nodiscard]] bool likelySupportsInSessionPolkit() const noexcept;
-  void syncClipboardService();
+  void startWaiting(const ServiceModule& module);
+  void onPowerStarted(LogindService& logindService, PowerConfigService& powerConfigService);
+  void onLogindStarted(LogindService& logindService);
+  void onPeopleStarted(PeopleService& service);
+  void onClipboardSynced(bool history);
   void syncStorageKeyProvider();
+  // Plugins read the calendar through noctalia.calendarEvents().
+  void mirrorCalendar(const CalendarSnapshot& snapshot);
+  // Tells the person at the screen that another's timer or alarm ends; false when this user is at it.
+  bool rangForOthers(bool alarm);
   void refreshWallpaperAccent(bool forSettingsRow = false);
   bool runShellCommandBlocking(const std::string& command);
   bool runIdleAction(const IdleActionRequest& action);
@@ -349,11 +356,7 @@ private:
   void sleepAfterTimers();
   // Turns a dark screen on while an alarm or a timer that ended rings, and off again if nobody came.
   void lightScreenForAlarms();
-  // Tells the next alarm to what wakes the computer for it.
-  void wakeForAlarms();
   bool setOutputPower(bool on);
-  // lockscreen.lock_after_screen_off.
-  void syncScreenOffLock();
   // Lock helper slots stop under the power-saver profile and on outputs that are off.
   void syncLockStreamPause();
   // The lock clock's depth masks: the service when the helper and its model are installed, and what it makes them for.
@@ -406,6 +409,20 @@ private:
   [[nodiscard]] BluetoothAgent* bluetoothAgent() const noexcept {
     return m_bluetoothModule != nullptr ? m_bluetoothModule->agent() : nullptr;
   }
+  [[nodiscard]] ClipboardService& clipboardService() const noexcept;
+  [[nodiscard]] CalendarService& calendarService() const noexcept;
+  [[nodiscard]] CalendarReminderMonitor& calendarReminders() const noexcept;
+  [[nodiscard]] CountdownService& countdownService() const noexcept;
+  [[nodiscard]] AlarmService& alarmService() const noexcept;
+  [[nodiscard]] LocationService& locationService() const noexcept;
+  [[nodiscard]] WeatherService& weatherService() const noexcept;
+  [[nodiscard]] IdleManager& idleManager() const noexcept;
+  [[nodiscard]] IdleInhibitor& idleInhibitor() const noexcept;
+  [[nodiscard]] LogindService* logind() const noexcept;
+  [[nodiscard]] PowerConfigService* powerConfig() const noexcept;
+  [[nodiscard]] PeopleService* people() const noexcept;
+  [[nodiscard]] SessionGuard& sessionGuard() const noexcept;
+  [[nodiscard]] bool polkitActive() const noexcept;
   void onNetworkStateChangedForEvents(const NetworkState& state, NetworkChangeOrigin origin);
   void onBluetoothStateChangedForEvents(const BluetoothState& state, BluetoothStateChangeOrigin origin);
   void onPowerProfileChangedForEvents(const PowerProfilesState& state, PowerProfilesChangeOrigin origin);
@@ -423,7 +440,6 @@ private:
   std::unique_ptr<MirrorControl> m_outputState;
   security::SecretStore m_secretStore;
   security::StorageKeyProvider m_storageKeyProvider{m_secretStore};
-  ClipboardService m_clipboardService{m_storageKeyProvider};
   WaylandTextInputService m_textInputService;
   VirtualKeyboardService m_virtualKeyboardService;
   DirectoryWatcher m_dirWatcher;
@@ -443,7 +459,6 @@ private:
   scripting::ScriptApiContext m_scriptApi;
   std::function<void()> m_syncScriptApiOutputs;
   scripting::PluginManager m_pluginManager{m_configService};
-  scripting::PluginServiceHost m_pluginServiceHost{m_scriptApi, &m_httpClient, &m_clipboardService, &m_fileWatcher};
   TimeService m_timeService;
   LockKeysService m_lockKeysService;
   NotificationManager m_notificationManager;
@@ -455,19 +470,43 @@ private:
   std::optional<std::uint32_t> m_configNotice; // the notice for the compositor's configuration problems
   std::string m_configNoticeText; // the problem list that notice shows
   std::optional<std::uint32_t> m_plainStartNotice; // while the compositor runs plain after crashes
-  CalendarService m_calendarService;
-  CalendarReminderMonitor m_calendarReminderMonitor{m_configService, m_notificationManager};
-  CountdownService m_countdownService{m_configService, m_notificationManager};
+  std::unique_ptr<SessionBus> m_bus;
+  std::unique_ptr<SystemBus> m_systemBus;
+  // Declared before m_services: PipeWireService points to it and must be destroyed first.
+  std::unique_ptr<WirePlumberMixer> m_wirePlumberMixer;
+  // Owns the service modules (docs/m0-foundation.md §4); stops them in reverse start order. Declared after what the
+  // modules take by reference, and before every member that uses a module's service.
+  ServiceHost m_services;
+  ClipboardModule* m_clipboardModule;
+  CalendarModule* m_calendarModule;
+  AlarmsModule* m_alarmsModule;
+  LocationModule* m_locationModule;
+  SessionModule* m_sessionModule;
+  IdleModule* m_idleModule;
+  PolkitModule* m_polkitModule;
+  NotificationsModule* m_notificationsModule;
+  CalendarBusModule* m_calendarBusModule = nullptr;
+  PowerProfilesModule* m_powerProfilesModule = nullptr;
+  UPowerModule* m_upowerModule = nullptr;
+  NetworkModule* m_networkModule = nullptr;
+  BluetoothModule* m_bluetoothModule = nullptr;
+  MprisModule* m_mprisModule = nullptr;
+  PipeWireModule* m_pipewireModule = nullptr;
+  ScreenSaverModule* m_screenSaverModule = nullptr;
+  ScreenTimeModule* m_screenTimeModule = nullptr;
+  HooksModule* m_hooksModule = nullptr;
+  NightLightModule* m_nightLightModule = nullptr;
+  BrightnessModule* m_brightnessModule = nullptr;
+  NotesModule* m_notesModule = nullptr;
+  scripting::PluginServiceHost m_pluginServiceHost{m_scriptApi, &m_httpClient, &clipboardService(), &m_fileWatcher};
   // The timer just paused from the bar: it stays there a moment, so a second press goes on with it and not with the next.
   std::uint32_t m_pausedInBar = 0;
   Timer m_pausedInBarEnd;
-  AlarmService m_alarmService{m_configService, m_notificationManager};
   std::optional<IdleActionRequest> m_sleepAfterTimers;
   RefusedSleep m_refusedSleep;
   std::optional<std::chrono::steady_clock::time_point> m_resumedAt;
   Timer m_othersRingEnd; // runs while another person's timer or alarm rings here
   bool m_screenOnForAlarm = false;
-  std::unique_ptr<SessionBus> m_bus;
   // Declared before its clients, so it is destroyed after them.
   AccessibilityBus m_accessibilityBus;
   std::unique_ptr<AccessibilityFollow> m_accessibilityFollow;
@@ -475,11 +514,6 @@ private:
   // Set when the early session bus connection fails. Reported once i18n has been
   // initialized in initStyleThemeAndWayland().
   std::optional<std::string> m_earlySessionBusError;
-  std::unique_ptr<SystemBus> m_systemBus;
-  // Declared after m_systemBus, so it is destroyed before its bus.
-  std::unique_ptr<sdbus::IProxy> m_system1Login;
-  std::unique_ptr<AwayWatch> m_awayWatch;
-  std::unique_ptr<AwayCameras> m_awayCameras;
   // What stopped when this user left the screen; shown once after the unlock that brings them back.
   std::optional<LeftScreen> m_leftScreen;
   std::optional<LiveActivity> m_cameBack;
@@ -492,14 +526,8 @@ private:
   };
   std::map<std::uint32_t, OthersRing> m_othersRings;
   void onOthersRing(std::uint32_t uid, const std::string& name, bool alarm);
-  std::unique_ptr<PeopleService> m_peopleService;
-  std::unique_ptr<LogindService> m_logindService;
-  std::unique_ptr<AlarmWake> m_alarmWake;
-  std::unique_ptr<PowerConfigService> m_powerConfigService;
   LockBeforeSleep m_lockBeforeSleep{lockBeforeSleepHooks()};
   LatestRequest m_outputPowerRequest;
-  ScreenOffLock m_screenOffLock;
-  Timer m_screenOffLockTimer;
   std::unique_ptr<AccountsService> m_accountsService;
   std::unique_ptr<SystemMonitorService> m_systemMonitor;
   // Created on the first Activity request; samples only under a lease.
@@ -517,9 +545,7 @@ private:
   std::unique_ptr<DebugService> m_debugService;
   std::unique_ptr<LauncherEntryWatch> m_launcherEntries;
   std::unique_ptr<AndromedaShellService> m_andromedaShellService;
-  std::unique_ptr<AlarmBusService> m_alarmBusService;
   std::unique_ptr<WallpaperBusService> m_wallpaperBusService;
-  std::unique_ptr<CalendarBusService> m_calendarBusService;
   std::unique_ptr<SystemHealthService> m_systemHealthService;
   std::unique_ptr<SoftwareUpdateService> m_softwareUpdateService;
   // Owned by m_panelManager, null until first opened; told when m_softwareUpdateService changes.
@@ -528,14 +554,6 @@ private:
   PolkitPanel* m_polkitPanel = nullptr;
   VpnPromptPanel* m_vpnPromptPanel = nullptr;
   SoftwareUpdateService* softwareUpdateService();
-  // Lock-on-leave and wake-on-approach (idle.lock_on_leave, idle.wake_on_approach): the claim exists iff the watch
-  // asks for it.
-  PresenceWatch m_presenceWatch;
-  std::unique_ptr<PresenceService> m_presence;
-  Timer m_presenceTimer;
-  void syncPresenceSettings();
-  void applyPresence(const PresenceWatch::Effects& effects);
-  void syncPresenceClaim();
   void applyRuleDoNotDisturb();
   void syncAppIdleInhibit();
   // lockscreen.dnd: Do Not Disturb while locked, as a Focus started by "lockscreen" that unlock ends.
@@ -556,9 +574,7 @@ private:
   // After an unlock: the wrong passwords typed while locked, with their times (docs/system-health.md §12.4).
   void notifyFailedUnlocks(const std::vector<std::int64_t>& rejectedAtMs);
   [[nodiscard]] BrightnessService* brightness() const noexcept;
-  IdleInhibitor m_idleInhibitor;
   RotationLock m_rotationLock;
-  IdleManager m_idleManager;
   PluginIdleWatches m_pluginIdleWatches;
   IdleGraceOverlay m_idleGraceOverlay;
   LatestRequest m_idleGraceOverlayShow;
@@ -571,29 +587,12 @@ private:
       m_notificationManager,
       [] { return PanelManager::instance().renderContext(); },
       [](const std::string& key) { PanelManager::instance().openSettingsWindow("entry:" + key, true); },
-      &m_clipboardService
+      &clipboardService()
   };
-  // Declared before m_services: PipeWireService points to it and must be destroyed first.
-  std::unique_ptr<WirePlumberMixer> m_wirePlumberMixer;
-  // Owns the moved service modules (docs/m0-foundation.md §4); stops them in reverse start order.
-  ServiceHost m_services;
-  PowerProfilesModule* m_powerProfilesModule = nullptr;
-  UPowerModule* m_upowerModule = nullptr;
-  NetworkModule* m_networkModule = nullptr;
-  BluetoothModule* m_bluetoothModule = nullptr;
-  MprisModule* m_mprisModule = nullptr;
-  PipeWireModule* m_pipewireModule = nullptr;
-  ScreenSaverModule* m_screenSaverModule = nullptr;
-  ScreenTimeModule* m_screenTimeModule = nullptr;
-  HooksModule* m_hooksModule = nullptr;
-  NightLightModule* m_nightLightModule = nullptr;
-  BrightnessModule* m_brightnessModule = nullptr;
-  NotesModule* m_notesModule = nullptr;
   std::optional<bool> m_profileAppliedOnBattery;
   std::unique_ptr<UDisksService> m_udisksService;
   std::unique_ptr<SettingsPortal> m_settingsPortal;
   std::unique_ptr<AppMenuRegistrar> m_appMenuRegistrar;
-  std::unique_ptr<NotificationPortal> m_notificationPortal;
   std::unique_ptr<InhibitPortal> m_inhibitPortal;
   std::unique_ptr<BackgroundPortal> m_backgroundPortal;
   std::unique_ptr<GlobalShortcutsPortal> m_globalShortcutsPortal;
@@ -605,10 +604,6 @@ private:
   std::unique_ptr<ScreenRecorder> m_screenRecorder;
   std::unique_ptr<ModemManagerService> m_modemManagerService;
   Timer m_bluetoothResumeTimer;
-  std::unique_ptr<PolkitAgent> m_polkitAgent;
-  // Owner holds m_notificationDbus; Unset means not yet tried, so the next sync claims the name.
-  enum class NotificationDaemonMode { Unset, Disabled, Owner, Failed };
-  NotificationDaemonMode m_notificationDaemonMode = NotificationDaemonMode::Unset;
   bool m_notificationShellRefreshScheduled = false;
   BatteryHookState m_batteryHookState;
   BatteryWarningMonitor m_batteryWarningMonitor;
@@ -618,8 +613,6 @@ private:
   std::optional<std::string> m_prevPowerProfileActiveForEvents;
   std::unique_ptr<KeyboardBacklightService> m_keyboardBacklightService;
   std::unique_ptr<TrayService> m_trayService;
-  std::unique_ptr<NotificationDBusHost> m_notificationDbus;
-  NameOwnerWatch m_notificationBusNameWatch;
   security::SecretServiceWatch m_secretServiceWatch;
   std::unique_ptr<EasyEffectsService> m_easyEffectsService;
   std::unique_ptr<PipeWireSpectrum> m_pipewireSpectrum;
@@ -668,7 +661,6 @@ private:
   SessionActionRunner m_sessionActionRunner{m_compositorPlatform, sessionLockOf(m_lockScreen)};
   // Before m_panelManager: the polkit panel holds a pointer to it.
   AskpassBroker m_askpassBroker;
-  AuthDialogState m_authDialog;
   // Before m_panelManager: its "Keep this setup?" panel holds a reference to it.
   std::unique_ptr<setup::KeepPrompt> m_setupKeep;
   std::unique_ptr<setup::Folder> m_setupFolder;
@@ -703,11 +695,10 @@ private:
       PluginLayerServices{
           .platform = m_compositorPlatform, .renderContext = &m_renderContext, .config = &m_configService
       },
-      m_scriptApi, &m_fileWatcher, &m_httpClient, &m_clipboardService
+      m_scriptApi, &m_fileWatcher, &m_httpClient, &clipboardService()
   };
   WindowSwitcher m_windowSwitcher;
   PowerOverlay m_powerOverlay;
-  SessionGuard m_sessionGuard;
   AudioOsd m_audioOsd;
   HdmiAudioSwitch m_hdmiAudioSwitch;
   BrightnessOsd m_brightnessOsd;
@@ -748,24 +739,22 @@ private:
   // Poll sources (must outlive MainLoop)
   IpcService m_ipcService;
   DmenuIpcService m_dmenuIpc;
-  LocationService m_locationService;
-  WeatherService m_weatherService;
   AppPollSources m_poll{
       .notification{m_notificationManager},
       .process{process::AsyncProcessManager::instance()},
       .time{m_timeService},
       .iconTheme{m_dirWatcher},
-      .clipboard{m_clipboardService},
+      .clipboard{clipboardService()},
       .keyRepeat{m_wayland},
       .workspace{m_compositorPlatform},
       .keyboardLayout{m_compositorPlatform},
       .lockKeys{m_lockKeysService},
       .ipc{m_ipcService},
       .httpClient{m_httpClient},
-      .location{m_locationService},
-      .weather{m_weatherService},
-      .calendar{m_calendarService},
-      .calendarReminder{m_calendarReminderMonitor},
+      .location{locationService()},
+      .weather{weatherService()},
+      .calendar{calendarService()},
+      .calendarReminder{calendarReminders()},
   };
   DesktopEntryWatch m_desktopEntryWatch{m_dirWatcher};
 
@@ -790,12 +779,11 @@ private:
   bool m_safeModeCardDue = false;
   bool m_safeModeCardShown = false;
   std::vector<std::string> m_safeModePlugins; // on when safe mode started: what the card lists
-  Timer m_polkitIdleCloseTimer;
   GreeterSync m_greeterSync{
       m_configService, m_themeService, m_compositorPlatform,
       GreeterSync::Hooks{
-          .logindOnSystemBus = [this] { return m_logindService != nullptr; },
-          .polkitAgentActive = [this] { return polkitAgentActive(); },
+          .logindOnSystemBus = [this] { return logind() != nullptr; },
+          .polkitAgentActive = [this] { return polkitActive(); },
           .inSessionPolkit = [this] { return likelySupportsInSessionPolkit(); },
           .settingsError = [this](const std::string& message) { m_settingsWindow.markSettingsWriteError(message); },
       }

@@ -1,8 +1,17 @@
 #include "a11y/atspi_bridge.h"
 #include "app/launcher_hooks.h"
 #include "app/main_loop.h"
+#include "app/modules/alarms_module.h"
 #include "app/modules/brightness_module.h"
+#include "app/modules/calendar_module.h"
+#include "app/modules/clipboard_module.h"
 #include "app/modules/hooks_module.h"
+#include "app/modules/idle_module.h"
+#include "app/modules/location_module.h"
+#include "app/modules/notifications_module.h"
+#include "app/modules/polkit_module.h"
+#include "app/modules/session_module.h"
+#include "dbus/andromeda/people_service.h"
 #include "app/modules/night_light_module.h"
 #include "app/modules/notes_module.h"
 #include "app/modules/screen_time_module.h"
@@ -25,7 +34,6 @@
 #include "core/process/process.h"
 #include "core/shared_worker.h"
 #include "dbus/accounts/accounts_service.h"
-#include "dbus/andromeda/alarm_bus_service.h"
 #include "dbus/andromeda/calendar_bus_service.h"
 #include "dbus/andromeda/session_activity_watch.h"
 #include "dbus/andromeda/shell_service.h"
@@ -250,13 +258,13 @@ namespace {
 void Application::syncScheduledShutdown() {
   syncLiveActivity();
   m_shutdownWarnTimer.stop();
-  if (m_powerConfigService == nullptr || m_powerConfigService->state().scheduledUsec == 0) {
+  if (powerConfig() == nullptr || powerConfig()->state().scheduledUsec == 0) {
     return;
   }
   using namespace std::chrono;
-  const auto at = system_clock::time_point(microseconds(m_powerConfigService->state().scheduledUsec));
+  const auto at = system_clock::time_point(microseconds(powerConfig()->state().scheduledUsec));
   const auto left = duration_cast<seconds>(at - system_clock::now());
-  const std::string& scheduled = m_powerConfigService->state().scheduledAction;
+  const std::string& scheduled = powerConfig()->state().scheduledAction;
   // The "dry-" kinds only test logind's schedule; the session end would power off for real.
   if (scheduled != "poweroff" && scheduled != "reboot" && scheduled != "halt") {
     return;
@@ -264,10 +272,10 @@ void Application::syncScheduledShutdown() {
   // One minute before, the session end takes over from logind: apps get the close request and the countdown alert
   // (with Cancel) is the last warning, so a logind power-off never cuts open windows.
   const auto handOver = [this] {
-    const std::string action = m_powerConfigService->state().scheduledAction == "reboot" ? "reboot" : "shutdown";
+    const std::string action = powerConfig()->state().scheduledAction == "reboot" ? "reboot" : "shutdown";
     // Refused (no layer shell for the sheet): logind keeps its schedule and runs it itself.
     if (m_ipcService.execute("power-overlay end " + action).starts_with("ok")) {
-      m_powerConfigService->cancelScheduledShutdown();
+      powerConfig()->cancelScheduledShutdown();
     }
   };
   if (left <= minutes(1)) {
@@ -282,7 +290,7 @@ void Application::syncScheduledShutdown() {
         return;
       }
       m_shutdownWarnTimer.start(duration_cast<milliseconds>(left - mark), [this, mark] {
-        const bool reboot = m_powerConfigService->state().scheduledAction == "reboot";
+        const bool reboot = powerConfig()->state().scheduledAction == "reboot";
         notify::info("Andromeda",
                      i18n::tr(reboot ? "control-center.power-menu.scheduled-reboot-soon"
                                      : "control-center.power-menu.scheduled-shutdown-soon",
@@ -389,7 +397,7 @@ void Application::syncLiveActivity() {
     });
   }
   // All timers of the user share one place, which says the next to end; the timer card has the others.
-  if (std::vector<countdown::Item> timers = m_countdownService.timers().sorted(); !timers.empty()) {
+  if (std::vector<countdown::Item> timers = countdownService().timers().sorted(); !timers.empty()) {
     if (const auto held = std::ranges::find(timers, m_pausedInBar, &countdown::Item::id);
         held != timers.end() && held->state == countdown::State::Paused && timers.front().state != countdown::State::Done) {
       std::swap(timers.front(), *held);
@@ -397,7 +405,7 @@ void Application::syncLiveActivity() {
     const countdown::Item& first = timers.front();
     const bool done = first.state == countdown::State::Done;
     const bool paused = first.state == countdown::State::Paused;
-    const std::string time = m_countdownService.endText(first);
+    const std::string time = countdownService().endText(first);
     const std::string when = paused ? i18n::tr("timer.is-paused") : i18n::tr(done ? "timer.ended-at" : "timer.ends-at", "time", time);
     LiveActivity activity{
         .key = "timer",
@@ -409,16 +417,16 @@ void Application::syncLiveActivity() {
         .actionGlyph = done ? "check" : paused ? "player-play" : "player-pause",
         .action = [this, id = first.id, done, paused] {
           if (done) {
-            (void)m_countdownService.stop(id);
+            (void)countdownService().stop(id);
           } else if (paused) {
-            (void)m_countdownService.resume(id);
+            (void)countdownService().resume(id);
           } else {
             m_pausedInBar = id;
             m_pausedInBarEnd.start(std::chrono::seconds(4), [this] {
               m_pausedInBar = 0;
               syncLiveActivity();
             });
-            (void)m_countdownService.pause(id);
+            (void)countdownService().pause(id);
           }
         },
         .timers = LiveActivity::Timers{.first = first, .count = timers.size()},
@@ -429,7 +437,7 @@ void Application::syncLiveActivity() {
     }
     if (!done) {
       activity.secondaryGlyph = "close";
-      activity.secondaryAction = [this, id = first.id] { (void)m_countdownService.stop(id); };
+      activity.secondaryAction = [this, id = first.id] { (void)countdownService().stop(id); };
     }
     items.push_back(std::move(activity));
   }
@@ -468,8 +476,8 @@ void Application::syncLiveActivity() {
     }
     items.push_back(std::move(activity));
   }
-  if (m_powerConfigService != nullptr && m_powerConfigService->state().scheduledUsec > 0) {
-    const PowerConfigState& power = m_powerConfigService->state();
+  if (powerConfig() != nullptr && powerConfig()->state().scheduledUsec > 0) {
+    const PowerConfigState& power = powerConfig()->state();
     const auto at = static_cast<std::int64_t>(power.scheduledUsec / 1000000U);
     const bool reboot = power.scheduledAction == "reboot";
     items.push_back(LiveActivity{
@@ -482,18 +490,18 @@ void Application::syncLiveActivity() {
             "live-activity.place-at", "time", formatLocalUnixTime(at, m_configService.config().shell.timeFormat)
         ),
         .actionGlyph = "close",
-        .action = [this] { m_powerConfigService->cancelScheduledShutdown(); },
+        .action = [this] { powerConfig()->cancelScheduledShutdown(); },
     });
   }
   // Restart or Shut Down waiting behind a block inhibitor or an update ("When done", DESIGN.md D3).
-  if (const std::string& queued = m_sessionGuard.queued(); !queued.empty()) {
-    const bool updating = m_sessionGuard.updating();
+  if (const std::string& queued = sessionGuard().queued(); !queued.empty()) {
+    const bool updating = sessionGuard().updating();
     std::string subtitle;
     if (updating && m_softwareUpdateService != nullptr) {
       subtitle = m_softwareUpdateService->stagePackage().empty() ? m_softwareUpdateService->stage()
                                                                  : m_softwareUpdateService->stagePackage();
-    } else if (!m_sessionGuard.blockers().empty()) {
-      const SessionGuard::Blocker& first = m_sessionGuard.blockers().front();
+    } else if (!sessionGuard().blockers().empty()) {
+      const SessionGuard::Blocker& first = sessionGuard().blockers().front();
       subtitle = watched ? std::string() : first.who + " · " + first.why;
     }
     items.push_back(LiveActivity{
@@ -505,7 +513,7 @@ void Application::syncLiveActivity() {
         .placeTitle = i18n::tr(queued == "shutdown" ? "live-activity.place-shutdown" : "live-activity.place-reboot"),
         .placeSubtitle = i18n::tr(updating ? "live-activity.place-after-update" : "live-activity.place-when-done"),
         .actionGlyph = "close",
-        .action = [this] { m_sessionGuard.cancel(); },
+        .action = [this] { sessionGuard().cancel(); },
         .open = [this](wl_output* output) {
           m_panelManager.openPanel("control-center", PanelOpenRequest{.output = output, .context = "session"});
         },
@@ -598,124 +606,31 @@ void Application::scheduleNotificationShellRefresh() {
   });
 }
 
-void Application::syncNotificationDaemon() {
-  if (m_bus == nullptr) {
-    m_poll.notification.setDbusService(nullptr);
-    m_notificationDbus.reset();
-    m_notificationDaemonMode = NotificationDaemonMode::Unset;
-    return;
-  }
-
-  if (!notificationSettings(m_configService.config()).enableDaemon) {
-    if (m_notificationDaemonMode == NotificationDaemonMode::Owner) {
-      kLog.info("notification daemon disabled by config");
-    }
-    m_poll.notification.setDbusService(nullptr);
-    m_notificationDbus.reset();
-    m_notificationDaemonMode = NotificationDaemonMode::Disabled;
-    return;
-  }
-
-  if (m_notificationDaemonMode == NotificationDaemonMode::Owner) {
-    if (m_notificationDbus->isHealthy()) {
-      return;
-    }
-    kLog.info("notification daemon connection lost; re-registering");
-    m_poll.notification.setDbusService(nullptr);
-    m_notificationDbus.reset();
-  }
-
-  if (m_notificationDaemonMode == NotificationDaemonMode::Failed) {
-    return;
-  }
-
-  try {
-    m_notificationDbus =
-        std::make_unique<NotificationService>(*m_bus, m_notificationManager, [](std::string_view page) {
-          return settings::settingsPageFromId(page) != nullptr;
-        });
-    m_poll.notification.setDbusService(m_notificationDbus.get());
-    m_notificationDaemonMode = NotificationDaemonMode::Owner;
-    kLog.info("listening on org.freedesktop.Notifications");
-  } catch (const std::exception& ownerError) {
-    kLog.warn("notifications disabled: {}", ownerError.what());
-    m_notificationDbus.reset();
-    m_poll.notification.setDbusService(nullptr);
-    m_notificationDaemonMode = NotificationDaemonMode::Failed;
-    m_notificationManager.addInternal(
-        {.appName = kShellNotificationAppName,
-         .summary = i18n::tr("notifications.internal.dbus-disabled"),
-         .body = ownerError.what(),
-         .target = NoticeTarget::SettingsPage{"problems"},
-         .urgency = Urgency::Low}
-    );
-  }
-}
-
-void Application::installNotificationBusNameWatch() {
-  if (m_notificationBusNameWatch || m_bus == nullptr) {
-    return;
-  }
-
-  m_notificationBusNameWatch = NameOwnerWatch::changes(
-      m_bus->connection(), notification_dbus::kFreedesktopNotificationsBusName,
-      [this](const std::string& /*name*/, const std::string& /*oldOwner*/, const std::string& /*newOwner*/) {
-        DeferredCall::callLaterIfAlive(m_alive, [this] {
-          if (m_notificationDaemonMode == NotificationDaemonMode::Failed) {
-            m_notificationDaemonMode = NotificationDaemonMode::Unset;
-          }
-          syncNotificationDaemon();
-        });
-      }
-  );
-}
-
 security::SecretServiceConsumers Application::secretServiceConsumers() {
   return {
       .states =
           [this] {
-            const calendar::CredentialState calendarState = m_calendarService.credentialState();
+            const calendar::CredentialState calendarState = calendarService().credentialState();
             return security::SecretConsumerStates{
                 .storageKey = m_storageKeyProvider.state(),
                 .calendarDeniedOrLocked = calendarState == calendar::CredentialState::DeniedOrLocked,
                 .calendarRetryNeeded = calendarState == calendar::CredentialState::Unavailable
                     || calendarState == calendar::CredentialState::DeniedOrLocked
-                    || m_calendarService.hasMissingRefreshTokens(),
+                    || calendarService().hasMissingRefreshTokens(),
             };
           },
       .retryStorageKey = [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { m_storageKeyProvider.retry(); }); },
-      .retryCalendar = [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { m_calendarService.retryCredentialMigration(); }); },
+      .retryCalendar = [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { calendarService().retryCredentialMigration(); }); },
   };
 }
 
 bool Application::likelySupportsInSessionPolkit() const noexcept {
-  return polkit_session::likelySupportsInSessionPolkitAgent(m_logindService != nullptr);
-}
-
-void Application::handleAuthDialog(AuthDialogEvent event) {
-  const AuthDialogActions actions = m_authDialog.handle(event);
-  if (actions.clearInput && m_polkitPanel != nullptr) {
-    m_polkitPanel->clearInput();
-  }
-  if ((actions.cancelAskpass || actions.refuseAskpass) && m_askpassBroker.hasPendingRequest()) {
-    m_askpassBroker.cancelRequest();
-  }
-  if (actions.cancelPolkit && m_polkitAgent != nullptr && m_polkitAgent->hasPendingRequest()) {
-    m_polkitAgent->cancelRequest();
-  }
-  if (actions.armIdleTimer) {
-    m_polkitIdleCloseTimer.start(std::chrono::milliseconds(150), [this] {
-      handleAuthDialog(AuthDialogEvent::IdleTimer);
-    });
-  }
-  if (actions.syncPanel) {
-    DeferredCall::callLaterIfAlive(m_alive, [this] { syncAuthPanel(); });
-  }
+  return polkit_session::likelySupportsInSessionPolkitAgent(logind() != nullptr);
 }
 
 void Application::syncAuthPanel() {
   const bool open = m_panelManager.isOpenPanel("polkit") && !m_panelManager.isClosing();
-  if (m_authDialog.mode() == AuthDialogMode::Closed) {
+  if (m_polkitModule->mode() == AuthDialogMode::Closed) {
     if (open) {
       m_panelManager.close();
     }
@@ -737,7 +652,7 @@ void Application::openPromptPanel(const char* panelId) {
 }
 
 void Application::returnSetupWizard() {
-  if (m_setupWizard != nullptr && m_authDialog.mode() == AuthDialogMode::Closed && !m_panelManager.isOpen()) {
+  if (m_setupWizard != nullptr && m_polkitModule->mode() == AuthDialogMode::Closed && !m_panelManager.isOpen()) {
     m_setupWizard->onPromptGone();
   }
 }
@@ -750,7 +665,7 @@ void Application::syncVpnPrompt() {
     if (request == nullptr || request->id != m_vpnPromptPanel->shownRequest()) {
       m_panelManager.close();
     }
-  } else if (request != nullptr && m_authDialog.mode() == AuthDialogMode::Closed) {
+  } else if (request != nullptr && m_polkitModule->mode() == AuthDialogMode::Closed) {
     // An open administrator prompt goes first; syncAuthPanel comes back here when it closes.
     openPromptPanel(VpnPromptPanel::kPanelId);
   }
@@ -760,67 +675,6 @@ void Application::syncVpnPrompt() {
 void Application::openBluetoothPage() {
   wl_output* output = m_compositorPlatform.preferredInteractiveOutput(std::chrono::milliseconds(1200));
   m_panelManager.openPanel("control-center", PanelOpenRequest{.output = output, .context = "detail-bluetooth"});
-}
-
-void Application::dropPolkitAgent() {
-  m_poll.polkit.reset();
-  m_polkitAgent.reset();
-  handleAuthDialog(AuthDialogEvent::PolkitAgentRemoved);
-}
-
-bool Application::polkitAgentActive() const noexcept {
-  return m_configService.config().shell.polkitAgent && m_polkitAgent != nullptr && m_polkitAgent->registered();
-}
-
-void Application::syncPolkitAgent() {
-  if (m_systemBus == nullptr) {
-    dropPolkitAgent();
-    return;
-  }
-
-  if (!m_configService.config().shell.polkitAgent) {
-    if (m_polkitAgent != nullptr) {
-      kLog.info("polkit agent disabled by config");
-    }
-    dropPolkitAgent();
-    return;
-  }
-
-  if (m_polkitAgent != nullptr) {
-    return;
-  }
-
-  m_polkitAgent = std::make_unique<PolkitAgent>(*m_systemBus);
-  m_polkitAgent->setReadyCallback([this](bool ok, const std::string& error) {
-    if (!ok) {
-      kLog.warn("polkit agent disabled: {}", error);
-      DeferredCall::callLaterIfAlive(m_alive, [this, error] {
-        if (polkit_session::isNoSessionForPidError(error)) {
-          notify::error(
-              kShellNotificationAppName, i18n::tr("notifications.internal.polkit-agent"),
-              i18n::tr("notifications.internal.polkit-no-session"), NoticeTarget::SettingsPage{"problems"}
-          );
-        }
-        dropPolkitAgent();
-      });
-      return;
-    }
-    kLog.info("polkit authentication agent active");
-  });
-  m_polkitAgent->setStateCallback([this] {
-    if (m_polkitAgent == nullptr) {
-      return;
-    }
-    if (!m_polkitAgent->hasPendingRequest()) {
-      handleAuthDialog(AuthDialogEvent::PolkitEnded);
-      return;
-    }
-    // BeginAuthentication alone has no prompt yet; show-info and request both do.
-    const bool hasContent = m_polkitAgent->isResponseRequired() || !m_polkitAgent->supplementaryMessage().empty();
-    handleAuthDialog(hasContent ? AuthDialogEvent::PolkitReady : AuthDialogEvent::PolkitWaiting);
-  });
-  m_poll.polkit = std::make_unique<PolkitPollSource>(*m_polkitAgent);
-  m_polkitAgent->start();
 }
 
 void Application::syncToolkitTheme() {
@@ -842,7 +696,7 @@ void Application::applyPowerSourceProfile() {
   }
   const UPowerState& power = upower()->state();
   const bool onBattery = power.onBattery;
-  m_idleManager.setOnBattery(onBattery);
+  idleManager().setOnBattery(onBattery);
   if (m_systemMonitor != nullptr) {
     m_systemMonitor->setOnBattery(onBattery);
   }
@@ -870,26 +724,8 @@ void Application::applyPowerSourceProfile() {
   powerProfiles()->holdProfile(profile, onBattery ? "battery.profile_on_battery" : "battery.profile_on_ac");
 }
 
-void Application::syncClipboardService() {
-  const bool enabled = m_configService.config().shell.clipboardEnabled;
-  const auto shouldRefreshControlCenter = [this] { return m_panelManager.isOpenPanel("control-center"); };
-
-  // The live clipboard transport (read current selection + set selection)
-  // stays active regardless of config so basic copy/paste keeps working in
-  // every text field. The toggle only controls history retention/persistence
-  // and the history UI.
-  m_wayland.setClipboardService(&m_clipboardService);
-  Input::setTextClipboard(&m_clipboardService);
-  m_clipboardService.setPrimarySelectionSource(&m_wayland);
-  m_clipboardService.setHistoryRetentionEnabled(enabled);
-  // Taking the selection over when its owner exits belongs to that same live
-  // transport, so it follows its own setting rather than history retention.
-  m_clipboardService.setKeepFromClosedApps(true);
-  m_clipboardService.setMaxHistoryEntries(
-      static_cast<std::size_t>(m_configService.config().shell.clipboardHistoryMaxEntries)
-  );
-
-  if (!enabled) {
+void Application::onClipboardSynced(bool history) {
+  if (!history) {
     if (m_panelManager.isOpenPanel("clipboard")) {
       m_panelManager.close();
     }
@@ -897,15 +733,55 @@ void Application::syncClipboardService() {
   }
 
   m_bar.refresh();
-  if (shouldRefreshControlCenter()) {
+  if (m_panelManager.isOpenPanel("control-center")) {
     m_panelManager.refresh();
   }
 }
 
+void Application::startWaiting(const ServiceModule& module) {
+  if (!m_services.start(m_configService.config(), module)) {
+    kLog.error("service modules: {}", m_services.error());
+  }
+}
+
+// Converted once per sync on the main thread, then read race-free from plugin states.
+void Application::mirrorCalendar(const CalendarSnapshot& snapshot) {
+  if (!snapshot.valid) {
+    m_scriptApi.setCalendarEvents(nullptr);
+    return;
+  }
+  std::vector<scripting::ScriptCalendarEvent> events;
+  events.reserve(snapshot.events.size());
+  for (const CalendarEvent& event : snapshot.events) {
+    events.push_back(
+        scripting::ScriptCalendarEvent{
+            .id = event.id,
+            .title = event.title,
+            .calendarName = event.calendarName,
+            .colorHex = event.colorHex,
+            .location = event.location,
+            .url = event.url,
+            .startMs = std::chrono::duration<double, std::milli>(event.start.time_since_epoch()).count(),
+            .endMs = std::chrono::duration<double, std::milli>(event.end.time_since_epoch()).count(),
+            .allDay = event.allDay,
+        }
+    );
+  }
+  m_scriptApi.setCalendarEvents(std::make_shared<const std::vector<scripting::ScriptCalendarEvent>>(std::move(events)));
+}
+
+bool Application::rangForOthers(bool alarm) {
+  if (!m_sessionModule->away() || people() == nullptr) {
+    return false;
+  }
+  people()->ring(alarm);
+  return true;
+}
+
 void Application::syncStorageKeyProvider() {
   const StorageConfig& storage = m_configService.config().storage;
-  const bool encryptedDataExists = m_clipboardService.hasEncryptedPersistence()
-      || m_calendarService.hasEncryptedCache()
+  const bool encryptedDataExists = clipboardService().hasEncryptedPersistence()
+      || calendarService().hasEncryptedCache()
       || m_notificationManager.hasEncryptedHistory();
   m_storageKeyProvider.configure(storage.keySource, storage.keyFile, encryptedDataExists);
 }
@@ -915,8 +791,8 @@ void Application::initServices() {
     kLog.error("libsodium initialization failed; encrypted persistence is unavailable");
   }
   m_storageKeyProvider.setChangeCallback([this] {
-    m_clipboardService.syncPersistence();
-    m_calendarService.syncCachePersistence();
+    clipboardService().syncPersistence();
+    calendarService().syncCachePersistence();
     m_notificationManager.syncHistoryPersistence(m_storageKeyProvider);
     m_settingsWindow.onExternalOptionsChanged();
     m_secretServiceWatch.consumerChanged();
@@ -1044,15 +920,6 @@ void Application::initStyleThemeAndWayland() {
   m_configService.addReloadCallback(
       kEverySetting, [this] { m_scriptApi.setConfigSnapshot(m_configService.configTable()); }, "script-config"
   );
-  m_configService.addReloadCallback(
-      [](const ConfigChangeSet& change) {
-        return change.changed([](const Config& config) {
-          return std::tie(config.shell.clipboardEnabled, config.shell.clipboardHistoryMaxEntries);
-        });
-      },
-      [this] { syncClipboardService(); }, "clipboard"
-  );
-
   // i18n has no dependencies on other services and must be ready before any
   // UI construction reads a translated string.
   i18n::Service::instance().init(m_configService.config().shell.lang);
@@ -1246,7 +1113,7 @@ void Application::initStyleThemeAndWayland() {
       kLog.warn("app menu registrar disabled: {}", e.what());
     }
     try {
-      m_notificationPortal = std::make_unique<NotificationPortal>(*m_bus, m_notificationManager);
+      m_notificationsModule->openPortal(*m_bus);
     } catch (const sdbus::Error& e) {
       kLog.warn("notification portal disabled: {}", e.what());
     }
@@ -1499,7 +1366,7 @@ void Application::reconcileOutputSurfaces() {
   syncWallpaperDepth();
   m_idleGraceOverlay.onOutputChange();
   m_screenFlash.onOutputChange();
-  m_idleInhibitor.onOutputChange();
+  idleInhibitor().onOutputChange();
   m_screenshotService.onOutputChange();
   m_recordingInterface.onOutputChange();
   m_liveActivity.onOutputChange();
@@ -1531,8 +1398,8 @@ void Application::initWaylandCallbacks() {
     reconcileOutputSurfaces();
     refreshWallpaperBus();
   });
-  m_clipboardService.setChangeCallback([this] {
-    m_scriptApi.setClipboardText(m_clipboardService.clipboardText());
+  clipboardService().setChangeCallback([this] {
+    m_scriptApi.setClipboardText(clipboardService().clipboardText());
     m_bar.refresh();
     if (m_clipboardProvider != nullptr) {
       m_clipboardProvider->warmThumbnails();
@@ -1541,7 +1408,7 @@ void Application::initWaylandCallbacks() {
       m_panelManager.refresh();
     }
   });
-  m_scriptApi.setClipboardText(m_clipboardService.clipboardText());
+  m_scriptApi.setClipboardText(clipboardService().clipboardText());
   m_compositorPlatform.setWorkspaceAlertService(&m_workspaceAlertService);
   m_compositorPlatform.setWorkspaceChangeCallback([this] {
     // Clear alerts for the workspace the user just switched to. Limit to the
@@ -1665,20 +1532,20 @@ void Application::initWaylandCallbacks() {
         }
     );
   }
-  m_idleInhibitor.initialize(m_wayland);
-  m_idleInhibitor.setChangeCallback([this, shouldRefreshControlCenter] {
-    m_idleManager.setCaffeine(m_idleInhibitor.enabled());
+  idleInhibitor().initialize(m_wayland);
+  idleInhibitor().setChangeCallback([this, shouldRefreshControlCenter] {
+    idleManager().setCaffeine(idleInhibitor().enabled());
     syncAppIdleInhibit();
-    m_osdOverlay.show(caffeineOsdContent(m_idleInhibitor.enabled()));
+    m_osdOverlay.show(caffeineOsdContent(idleInhibitor().enabled()));
     m_bar.refresh();
     m_desktopWidgetsController.requestUpdate();
     if (shouldRefreshControlCenter()) {
       m_panelManager.refresh();
     }
   });
-  m_idleInhibitor.setLidChangeCallback([this, shouldRefreshControlCenter] {
-    if (idleSettings(m_configService.config()).keepAwakeOnLid != m_idleInhibitor.lidKeepAwake()) {
-      m_configService.setOverride({"idle", "keep_awake_on_lid"}, m_idleInhibitor.lidKeepAwake());
+  idleInhibitor().setLidChangeCallback([this, shouldRefreshControlCenter] {
+    if (idleSettings(m_configService.config()).keepAwakeOnLid != idleInhibitor().lidKeepAwake()) {
+      m_configService.setOverride({"idle", "keep_awake_on_lid"}, idleInhibitor().lidKeepAwake());
     }
     m_settingsWindow.onPowerChanged();
     m_desktopWidgetsController.requestUpdate();
@@ -1696,7 +1563,7 @@ void Application::initAuxServicesAndHooks() {
       .runBlocking = [this](const std::string& command) { return runShellCommandBlocking(command); },
   });
   m_nightLightModule = m_services.add<NightLightModule>(
-      m_wayland, m_configService, m_locationService,
+      m_wayland, m_configService, locationService(),
       NightLightModule::Hooks{
           .changed =
               [this, shouldRefreshControlCenter] {
@@ -1833,8 +1700,8 @@ void Application::onSessionSleep(bool sleeping) {
   m_screenTimeModule->service().setPaused(ScreenTimeService::Suspended, false);
   m_lockBeforeSleep.onPrepareForSleep(false);
   m_lockScreen.onSessionSleep(false);
-  if (m_powerConfigService != nullptr) {
-    m_powerConfigService->onResumed();
+  if (powerConfig() != nullptr) {
+    powerConfig()->onResumed();
   }
   kLog.info("system resumed; rechecking night light and auto theme schedules");
   // Drivers may discard glyph textures while suspended without reporting a
@@ -1849,17 +1716,17 @@ void Application::onSessionSleep(bool sleeping) {
     m_lockScreen.forceRepaintAfterResume();
     m_lockScreen.onSystemResumed();
   }
-  m_weatherService.requestRefresh();
-  m_calendarService.requestRefresh();
+  weatherService().requestRefresh();
+  calendarService().requestRefresh();
   m_nightLightModule->service().reevaluateSchedule();
   m_notificationManager.onSystemResumed();
   m_focusTimer.apply(focus_timer::Sync{});
   scheduleFocusUpdate();
-  m_countdownService.onSystemResumed();
-  m_alarmService.onSystemResumed();
-  wakeForAlarms();
+  countdownService().onSystemResumed();
+  alarmService().onSystemResumed();
+  m_alarmsModule->followWake();
   m_resumedAt = std::chrono::steady_clock::now();
-  if (m_alarmService.needsAwake() && (m_awayWatch == nullptr || !m_awayWatch->away())) {
+  if (alarmService().needsAwake() && !m_sessionModule->away()) {
     // Awake for an alarm: it goes back to sleep when that is over, unless someone came (the live idle callback).
     m_sleepAfterTimers = IdleActionRequest{.kind = IdleActionKind::Suspend, .command = {}};
   }
@@ -1882,6 +1749,38 @@ void Application::onSessionSleep(bool sleeping) {
   DeferredCall::callLaterIfAlive(m_alive, [this] { m_timeService.forceTick(); });
 }
 
+void Application::onPowerStarted(LogindService& logindService, PowerConfigService& powerConfigService) {
+  powerConfigService.setChangeCallback([this] {
+    m_settingsWindow.onPowerChanged();
+    syncScheduledShutdown();
+  });
+  m_powerOverlay.setPowerKeyHandling(&logindService, &powerConfigService, [this] { return m_lockScreen.isActive(); });
+}
+
+void Application::onLogindStarted(LogindService& logindService) {
+  m_powerOverlay.setSessionGuard(&sessionGuard());
+  sessionGuard().setChangeCallback([this] {
+    m_panelManager.refresh();
+    m_powerOverlay.onGuardChanged();
+    syncLiveActivity();
+  });
+  kLog.info("logind service active");
+  idleInhibitor().setLogindService(&logindService);
+  m_alarmsModule->wakeThrough(*m_systemBus, logindService);
+}
+
+void Application::onPeopleStarted(PeopleService& service) {
+  service.setChangeCallback([this] {
+    m_lockScreen.setPeople(people());
+    m_panelManager.refresh();
+  });
+  m_lockScreen.setPeople(&service);
+  service.setRangCallback([this](std::uint32_t uid, const std::string& name, bool alarm) {
+    onOthersRing(uid, name, alarm);
+  });
+  m_powerOverlay.setPeople(&service);
+}
+
 void Application::initSystemBusServices() {
   auto shouldRefreshControlCenter = [this] { return m_panelManager.isOpenPanel("control-center"); };
 
@@ -1893,67 +1792,9 @@ void Application::initSystemBusServices() {
     m_systemBus.reset();
   }
 
+  startWaiting(*m_sessionModule);
+
   if (m_systemBus != nullptr) {
-    if (m_systemBus->nameHasOwner(LogindService::kBusName)) {
-      try {
-        m_logindService = std::make_unique<LogindService>(*m_systemBus);
-        m_powerConfigService = std::make_unique<PowerConfigService>(*m_systemBus);
-        // logind changes BlockInhibited on every inhibitor start and stop; System1 relays the change.
-        m_system1Login = sdbus::createProxy(
-            m_systemBus->connection(), sdbus::ServiceName{busname::kSystem1},
-            sdbus::ObjectPath{"/org/andromeda/System1/Login"}
-        );
-        m_system1Login->uponSignal("ManagerPropertiesChanged")
-            .onInterface("org.andromeda.System1.Login")
-            .call([this](const std::vector<std::string>& names) {
-              if (std::ranges::contains(names, "BlockInhibited")) {
-                refreshSleepInhibitors();
-              }
-            });
-        refreshSleepInhibitors();
-        m_powerConfigService->setChangeCallback([this] {
-          m_settingsWindow.onPowerChanged();
-          syncScheduledShutdown();
-        });
-        m_powerOverlay.setPowerKeyHandling(m_logindService.get(), m_powerConfigService.get(), [this] {
-          return m_lockScreen.isActive();
-        });
-        m_sessionGuard.initialize(m_systemBus.get(), &m_ipcService);
-        m_powerOverlay.setSessionGuard(&m_sessionGuard);
-        m_sessionGuard.setChangeCallback([this] {
-          m_panelManager.refresh();
-          m_powerOverlay.onGuardChanged();
-          syncLiveActivity();
-        });
-        kLog.info("logind service active");
-        m_idleInhibitor.setLogindService(m_logindService.get());
-        m_alarmWake = std::make_unique<AlarmWake>(*m_systemBus, *m_logindService, [this](bool can) {
-          m_alarmService.setCanWake(can);
-        });
-      } catch (const std::exception& e) {
-        kLog.warn("logind service disabled: {}", e.what());
-        m_logindService.reset();
-      }
-    } else {
-      kLog.info("logind not available on system bus");
-    }
-
-    try {
-      m_awayWatch = std::make_unique<AwayWatch>(*m_systemBus, [this](bool away) { onAway(away); });
-      m_peopleService = std::make_unique<PeopleService>(*m_systemBus);
-      m_peopleService->setChangeCallback([this] {
-        m_lockScreen.setPeople(m_peopleService.get());
-        m_panelManager.refresh();
-      });
-      m_lockScreen.setPeople(m_peopleService.get());
-      m_peopleService->setRangCallback([this](std::uint32_t uid, const std::string& name, bool alarm) {
-        onOthersRing(uid, name, alarm);
-      });
-      m_powerOverlay.setPeople(m_peopleService.get());
-    } catch (const std::exception& e) {
-      kLog.warn("switch user is not followed: {}", e.what());
-    }
-
     try {
       m_accountsService = std::make_unique<AccountsService>(*m_systemBus);
       m_accountsService->setChangeCallback([this] {
@@ -2220,10 +2061,10 @@ void Application::initSystemBusServices() {
     m_configService.addReloadCallback(
         // An agent that failed to register is tried again at the next reload.
         [this](const ConfigChangeSet& change) {
-          return (m_configService.config().shell.polkitAgent && m_polkitAgent == nullptr)
+          return (m_configService.config().shell.polkitAgent && m_polkitModule->agent() == nullptr)
               || change.changed([](const Config& config) { return std::tie(config.shell.polkitAgent); });
         },
-        [this] { syncPolkitAgent(); }, "polkit-agent"
+        [this] { m_polkitModule->syncAgent(); }, "polkit-agent"
     );
   }
 
@@ -2269,7 +2110,7 @@ void Application::initBrightnessAndPipewire() {
   auto shouldRefreshControlCenter = [this] { return m_panelManager.isOpenPanel("control-center"); };
 
   m_brightnessModule = m_services.add<BrightnessModule>(
-      m_systemBus.get(), m_compositorPlatform, m_dirWatcher, m_configService, m_locationService,
+      m_systemBus.get(), m_compositorPlatform, m_dirWatcher, m_configService, locationService(),
       BrightnessModule::Hooks{
           .changed =
               [this, shouldRefreshControlCenter](BrightnessService& service) {
@@ -2545,25 +2386,20 @@ void Application::endAutomaticFocus() {
 
 void Application::onAway(bool away) {
   m_lockScreen.setAway(away); // the lock process follows it by itself; this is for a lock without one
-  m_idleManager.setAway(away);
+  idleManager().setAway(away);
   m_refusedSleep.drop();
   if (PipeWireService* pipewire = this->pipewire(); pipewire != nullptr) {
     pipewire->setAway(away);
   }
-  if (m_awayCameras == nullptr && m_bus != nullptr) {
-    m_awayCameras = std::make_unique<AwayCameras>(m_bus->connection());
-  }
-  if (m_awayCameras != nullptr) {
-    std::vector<std::uint32_t> clients;
-    if (PipeWireService* pipewire = this->pipewire(); away && pipewire != nullptr) {
-      for (const PrivacyCapture& capture : pipewire->privacyState().captures) {
-        if (capture.kind == PrivacyCaptureKind::Camera) {
-          clients.push_back(capture.processId);
-        }
+  std::vector<std::uint32_t> clients;
+  if (PipeWireService* pipewire = this->pipewire(); away && pipewire != nullptr) {
+    for (const PrivacyCapture& capture : pipewire->privacyState().captures) {
+      if (capture.kind == PrivacyCaptureKind::Camera) {
+        clients.push_back(capture.processId);
       }
     }
-    m_awayCameras->setAway(away, std::move(clients));
   }
+  m_sessionModule->setCamerasAway(away, std::move(clients));
   if (!away) {
     if (!m_lockScreen.isActive()) {
       showCameBack(); // otherwise after the unlock
@@ -2598,7 +2434,7 @@ void Application::onAway(bool away) {
 
 void Application::showCameBack() {
   constexpr auto kShown = std::chrono::seconds(12);
-  if (!m_leftScreen.has_value() || (m_awayWatch != nullptr && m_awayWatch->away())) {
+  if (!m_leftScreen.has_value() || m_sessionModule->away()) {
     return;
   }
   const LeftScreen left = *std::exchange(m_leftScreen, std::nullopt);
@@ -2622,7 +2458,7 @@ void Application::showCameBack() {
 void Application::onOthersRing(std::uint32_t uid, const std::string& name, bool alarm) {
   // The timer rings on in its own session until it is answered there; here it is one ring and one notification.
   constexpr auto kSameRing = std::chrono::seconds(60);
-  if (m_awayWatch != nullptr && m_awayWatch->away()) {
+  if (m_sessionModule->away()) {
     return;
   }
   // The computer woke for it: once that session stops asking, it goes back to sleep, unless someone came. The session
@@ -2654,10 +2490,10 @@ void Application::onOthersRing(std::uint32_t uid, const std::string& name, bool 
        .buttons = {
            {"switch", i18n::tr("launcher.providers.people.switch-to", "name", name),
             [this, uid](std::uint32_t, const std::string&) {
-              if (m_peopleService == nullptr) {
+              if (people() == nullptr) {
                 return;
               }
-              const auto& others = m_peopleService->others();
+              const auto& others = people()->others();
               if (const auto person = std::ranges::find(others, uid, &PeopleService::Person::uid);
                   person != others.end()) {
                 switchUser(person->login, person->name);
@@ -2671,11 +2507,11 @@ void Application::onOthersRing(std::uint32_t uid, const std::string& name, bool 
 }
 
 void Application::switchUser(const std::string& login, const std::string& name) {
-  if (m_peopleService == nullptr) {
+  if (people() == nullptr) {
     return;
   }
   const auto go = [this, login, name] {
-    m_peopleService->switchTo(login, [this, name](const std::string&) {
+    people()->switchTo(login, [this, name](const std::string&) {
       m_toastOverlay.show(i18n::tr("lockscreen.people.failed", "name", name));
     });
   };
@@ -2720,61 +2556,6 @@ void Application::notifyFailedUnlocks(const std::vector<std::int64_t>& rejectedA
   );
 }
 
-void Application::syncPresenceSettings() {
-  const auto& idle = idleSettings(m_configService.config());
-  const bool bus = m_systemBus != nullptr;
-  using Leave = PresenceWatch::Leave;
-  Leave onLeave = idle.onLeave == "dim" ? Leave::Dim : idle.onLeave == "lock" ? Leave::Lock : Leave::Off;
-  if (onLeave == Leave::Lock && !m_configService.isLockScreenEnabled()) {
-    onLeave = Leave::Dim;
-  }
-  applyPresence(m_presenceWatch.setSettings({
-      .onLeave = bus ? onLeave : Leave::Off,
-      .wakeOnApproach = bus && idle.wakeOnApproach,
-      .leaveDelaySeconds = idle.leaveDelaySeconds,
-  }));
-}
-
-void Application::applyPresence(const PresenceWatch::Effects& effects) {
-  if (effects.dimChanged) {
-    m_brightnessModule->applyIdleDim(BrightnessModule::IdleDimSource::Presence, m_presenceWatch.dimmed());
-  }
-  if (effects.lock && m_configService.isLockScreenEnabled()) {
-    (void)m_sessionActionRunner.lock();
-  }
-  if (effects.wake) {
-    (void)setOutputPower(true);
-  }
-  if (effects.rearm) {
-    if (const auto delay = m_presenceWatch.timerDelay(); delay.has_value()) {
-      m_presenceTimer.start(*delay, [this] { applyPresence(m_presenceWatch.timer(m_idleManager.liveIdleSeconds())); });
-    } else {
-      m_presenceTimer.stop();
-    }
-  }
-  // Deferred: a change can come from the client's own D-Bus callback, which must not destroy the client.
-  if (m_presenceWatch.claimed() != (m_presence != nullptr)) {
-    DeferredCall::callLaterIfAlive(m_alive, [this] { syncPresenceClaim(); });
-  }
-}
-
-void Application::syncPresenceClaim() {
-  if (m_presenceWatch.claimed() == (m_presence != nullptr)) {
-    return;
-  }
-  if (!m_presenceWatch.claimed()) {
-    m_presence.reset();
-    return;
-  }
-  try {
-    m_presence = std::make_unique<PresenceService>(*m_systemBus, [this](Presence presence) {
-      applyPresence(m_presenceWatch.reading(presence));
-    });
-  } catch (const std::exception& e) {
-    kLog.warn("presence sensing disabled: {}", e.what());
-  }
-}
-
 BrightnessService* Application::brightness() const noexcept {
   return m_brightnessModule != nullptr ? m_brightnessModule->service() : nullptr;
 }
@@ -2817,7 +2598,7 @@ void Application::initSessionBusServices() {
     }
     try {
       m_andromedaShellService = std::make_unique<AndromedaShellService>(
-          *m_bus, m_notificationManager, m_calculator, m_countdownService, m_alarmService, [this](bool on) { return setOutputPower(on); },
+          *m_bus, m_notificationManager, m_calculator, countdownService(), alarmService(), [this](bool on) { return setOutputPower(on); },
           [this] { return m_compositorPlatform.allOutputsOff(); },
           [this] { return m_lockScreen.lockFromPhone(); },
           AndromedaShellService::TextActions{
@@ -2845,8 +2626,8 @@ void Application::initSessionBusServices() {
     }
     if (m_andromedaShellService != nullptr) {
       try {
-        m_calendarBusService =
-            std::make_unique<CalendarBusService>(*m_bus, m_calendarService, m_weatherService, m_configService);
+        m_calendarBusModule =
+            m_services.addWaiting<CalendarBusModule>(*m_bus, calendarService(), weatherService(), m_configService);
       } catch (const std::exception& e) {
         kLog.warn("org.andromeda.Calendar1 disabled: {}", e.what());
       }
@@ -2854,7 +2635,7 @@ void Application::initSessionBusServices() {
     // On the name that Shell1 owns.
     if (m_andromedaShellService != nullptr) {
       try {
-        m_alarmBusService = std::make_unique<AlarmBusService>(*m_bus, m_alarmService);
+        m_alarmsModule->publish(*m_bus);
       } catch (const std::exception& e) {
         kLog.warn("org.andromeda.Alarms1 disabled: {}", e.what());
       }
@@ -2886,7 +2667,7 @@ void Application::initSessionBusServices() {
     }
 
     try {
-      m_inhibitPortal = std::make_unique<InhibitPortal>(*m_bus, m_logindService.get());
+      m_inhibitPortal = std::make_unique<InhibitPortal>(*m_bus, logind());
       m_inhibitPortal->setChangeCallback([this] {
         m_powerOverlay.onToplevelChange();
         syncAppActivity();
@@ -2934,7 +2715,7 @@ void Application::initSessionBusServices() {
     }
 
     try {
-      m_linkService = std::make_unique<LinkService>(*m_bus, m_notificationManager, m_clipboardService, m_soundPlayer);
+      m_linkService = std::make_unique<LinkService>(*m_bus, m_notificationManager, clipboardService(), m_soundPlayer);
       m_linkService->setChangeCallback([this, shouldRefreshControlCenter]() {
         m_bar.refresh();
         m_liveActivity.refresh();
@@ -2954,7 +2735,7 @@ void Application::initSessionBusServices() {
         }
       });
       m_lockScreen.setPhoneServices(m_linkService.get());
-      m_quickShareService = std::make_unique<QuickShareService>(*m_bus, m_notificationManager, m_clipboardService);
+      m_quickShareService = std::make_unique<QuickShareService>(*m_bus, m_notificationManager, clipboardService());
       m_quickShareService->setChangeCallback([this, shouldRefreshControlCenter]() {
         if (shouldRefreshControlCenter()) {
           m_panelManager.refresh();
@@ -2984,12 +2765,12 @@ void Application::initSessionBusServices() {
           m_panelManager.refresh();
         }
       });
-      m_lockScreen.setLoginBoxServices(&m_sessionActionRunner, mpris(), &m_weatherService, &m_httpClient);
+      m_lockScreen.setLoginBoxServices(&m_sessionActionRunner, mpris(), &weatherService(), &m_httpClient);
       kLog.info("mpris discovery active");
     } else {
       const std::string& error = m_mprisModule->startError();
       kLog.warn("mpris disabled: {}", error);
-      m_lockScreen.setLoginBoxServices(&m_sessionActionRunner, nullptr, &m_weatherService, &m_httpClient);
+      m_lockScreen.setLoginBoxServices(&m_sessionActionRunner, nullptr, &weatherService(), &m_httpClient);
       m_notificationManager.addInternal(
           {.appName = kShellNotificationAppName,
            .summary = i18n::tr("notifications.internal.mpris-disabled"),
@@ -2999,124 +2780,23 @@ void Application::initSessionBusServices() {
       );
     }
 
-    installNotificationBusNameWatch();
-    syncNotificationDaemon();
+    startWaiting(*m_notificationsModule);
     m_configService.addReloadCallback(
         // A lost or never made bus registration is tried again at the next reload.
         [this](const ConfigChangeSet& change) {
-          return change.changed<NotificationSettings>()
-              || m_notificationDaemonMode == NotificationDaemonMode::Unset
-              || (m_notificationDaemonMode == NotificationDaemonMode::Owner && !m_notificationDbus->isHealthy());
+          return change.changed<NotificationSettings>() || m_notificationsModule->needsSync();
         },
-        [this] { syncNotificationDaemon(); }, "notification-daemon"
+        [this] { m_notificationsModule->syncDaemon(); }, "notification-daemon"
     );
     m_secretServiceWatch.start(*m_bus, secretServiceConsumers());
   }
 
-  m_locationService.setSystemBus(m_systemBus.get());
-  m_locationService.initialize();
-  m_weatherService.initialize();
-
-  // Mirror the calendar snapshot into the script API so plugins can read it through
-  // noctalia.calendarEvents(). Same pattern as the clipboard text mirror: converted once per sync on
-  // the main thread, then read race-free from plugin states. Registered before initialize() so the
-  // first sync is not missed.
-  auto pushCalendar = [this] {
-    const CalendarSnapshot& snapshot = m_calendarService.snapshot();
-    if (!snapshot.valid) {
-      m_scriptApi.setCalendarEvents(nullptr);
-      return;
-    }
-    std::vector<scripting::ScriptCalendarEvent> events;
-    events.reserve(snapshot.events.size());
-    for (const CalendarEvent& event : snapshot.events) {
-      events.push_back(
-          scripting::ScriptCalendarEvent{
-              .id = event.id,
-              .title = event.title,
-              .calendarName = event.calendarName,
-              .colorHex = event.colorHex,
-              .location = event.location,
-              .url = event.url,
-              .startMs = std::chrono::duration<double, std::milli>(event.start.time_since_epoch()).count(),
-              .endMs = std::chrono::duration<double, std::milli>(event.end.time_since_epoch()).count(),
-              .allDay = event.allDay,
-          }
-      );
-    }
-    m_scriptApi.setCalendarEvents(
-        std::make_shared<const std::vector<scripting::ScriptCalendarEvent>>(std::move(events))
-    );
-  };
-  (void)m_calendarService.addChangeCallback(pushCalendar);
-  m_calendarService.initialize();
-  pushCalendar();
-
-  // Load the persisted fired set before the first evaluation, or a restart would re-notify.
-  m_calendarReminderMonitor.initialize();
-  (void)m_calendarService.addChangeCallback([this] {
-    m_calendarReminderMonitor.onSnapshotChanged(m_calendarService.snapshot());
-  });
-  // initialize() already loaded the encrypted cache, so the snapshot can be valid before the first
-  // network sync; seed from it so missed reminders fire at startup rather than after a refresh.
-  m_calendarReminderMonitor.onSnapshotChanged(m_calendarService.snapshot());
-  m_configService.addReloadCallback(
-      [](const ConfigChangeSet& change) { return change.calendar; },
-      [this] { m_calendarReminderMonitor.onConfigReload(); }, "calendar-reminders"
-  );
-  if (m_calendarBusService != nullptr) {
-    m_configService.addReloadCallback(
-        // The Nepali calendar switch is one of the control center's.
-        [](const ConfigChangeSet& change) { return change.controlCenter; },
-        [this] { m_calendarBusService->changed(); }, "calendar-bus"
-    );
-    m_weatherService.addChangeCallback([this] { m_calendarBusService->changed(); });
+  startWaiting(*m_locationModule);
+  startWaiting(*m_calendarModule);
+  if (m_calendarBusModule != nullptr) {
+    startWaiting(*m_calendarBusModule);
   }
-
-  // Somebody else is at the screen: they hear it once, and that it is this user's.
-  const auto rangForOthers = [this](bool alarm) {
-    if (m_awayWatch == nullptr || !m_awayWatch->away() || m_peopleService == nullptr) {
-      return false;
-    }
-    m_peopleService->ring(alarm);
-    return true;
-  };
-  // Before the callback that lets the computer sleep: the screen goes first.
-  m_countdownService.addChangeCallback([this] { lightScreenForAlarms(); });
-  m_countdownService.initialize({
-      .ring =
-          [this, rangForOthers] {
-            if (!rangForOthers(false) && m_soundPlayer != nullptr) {
-              m_soundPlayer->playAlert(std::string(SoundPlayer::kEventAlarm));
-            }
-          },
-      .canPopUp = [this] { return !m_liveActivity.surfaces().empty(); },
-  });
-  m_countdownService.addChangeCallback([this] {
-    sleepAfterTimers();
-    syncLiveActivity();
-  });
-  m_alarmService.initialize({
-      .ring =
-          [this, rangForOthers](const std::string& event, float gain) {
-            if (rangForOthers(true)) {
-              return;
-            }
-            if (m_soundPlayer != nullptr
-                && !m_soundPlayer->playAlert(event, gain)
-                && event != SoundPlayer::kEventAlarm) {
-              // A theme without the chosen sound still wakes the user.
-              m_soundPlayer->playAlert(std::string(SoundPlayer::kEventAlarm), gain);
-            }
-          },
-      .canPopUp = [this] { return !m_liveActivity.surfaces().empty(); },
-  });
-  m_alarmService.addChangeCallback([this] {
-    lightScreenForAlarms();
-    wakeForAlarms();
-    sleepAfterTimers();
-  });
-  wakeForAlarms();
+  startWaiting(*m_alarmsModule);
 
   m_notesModule = m_services.add<NotesModule>(m_configService, m_notificationManager);
   if (!m_services.start(m_configService.config())) {
@@ -3128,23 +2808,23 @@ void Application::initSessionBusServices() {
   // sunrise/sunset live in [location] and reach night light/theme through their config reloads.
   auto pushLocation = [this] {
     GammaService& gamma = m_nightLightModule->service();
-    gamma.setLocationResolving(m_locationService.resolving());
-    const auto location = m_locationService.resolvedLocation();
+    gamma.setLocationResolving(locationService().resolving());
+    const auto location = locationService().resolvedLocation();
     if (location.has_value()) {
-      m_weatherService.setLocation(
+      weatherService().setLocation(
           WeatherCoordinates{.latitude = location->latitude, .longitude = location->longitude}, location->name,
           location->sourceLabel
       );
       gamma.setResolvedCoordinates(location->latitude, location->longitude);
       m_themeService.setAutoCoordinates(location->latitude, location->longitude);
     } else {
-      m_weatherService.setLocation(std::nullopt, {}, {});
+      weatherService().setLocation(std::nullopt, {}, {});
       gamma.setResolvedCoordinates(std::nullopt, std::nullopt);
       m_themeService.setAutoCoordinates(std::nullopt, std::nullopt);
     }
   };
   pushLocation();
-  m_locationService.addChangeCallback([this, pushLocation, shouldRefreshControlCenter] {
+  locationService().addChangeCallback([this, pushLocation, shouldRefreshControlCenter] {
     pushLocation();
     m_brightnessModule->applySchedule();
     m_bar.refresh();
@@ -3153,7 +2833,7 @@ void Application::initSessionBusServices() {
       m_panelManager.refresh();
     }
   });
-  m_weatherService.addChangeCallback([this, shouldRefreshControlCenter] {
+  weatherService().addChangeCallback([this, shouldRefreshControlCenter] {
     m_bar.refresh();
     m_desktopWidgetsController.requestLayout();
     if (m_lockScreen.isActive()) {

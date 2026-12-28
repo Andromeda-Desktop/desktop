@@ -1,4 +1,5 @@
 #include "application.h"
+#include "clipboard/clipboard_service.h"
 #include "core/log.h"
 #include "launcher/dmenu_provider.h"
 #include "launcher/launcher_provider.h"
@@ -54,7 +55,7 @@ void Application::reloadPluginLauncherProviders() {
                 .scriptApi = m_scriptApi,
                 .fileWatcher = &m_fileWatcher,
                 .httpClient = &m_httpClient,
-                .clipboard = &m_clipboardService,
+                .clipboard = &clipboardService(),
             },
             PluginLauncherProviderOptions{
                 .displayName = resolved.manifest->name,
@@ -82,7 +83,7 @@ void Application::reloadDmenuProviders() {
     if (entry.prefix.value_or("").empty() && !entry.global) {
       kLog.warn("[{}] no prefix and global=false; unreachable until configured", entry.id);
     }
-    m_launcherPanel->addProvider(std::make_unique<DmenuProvider>(entry, &m_clipboardService));
+    m_launcherPanel->addProvider(std::make_unique<DmenuProvider>(entry, &clipboardService()));
   }
 }
 
@@ -121,7 +122,7 @@ void Application::reloadPluginPanels() {
                 .scriptApi = m_scriptApi,
                 .fileWatcher = &m_fileWatcher,
                 .httpClient = &m_httpClient,
-                .clipboard = &m_clipboardService,
+                .clipboard = &clipboardService(),
             },
             PluginPanelOptions{
                 .width = resolved.entry->panelWidth,
