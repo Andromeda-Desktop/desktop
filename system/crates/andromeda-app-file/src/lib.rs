@@ -1,6 +1,7 @@
-//! What a downloaded app file is, told from what is in it and never by running it: a Debian package or an `AppImage`.
-//! `andromeda-app-file` does the reading in a sandbox; the app store starts it with the file as stdin.
+//! What a downloaded app file is, told from what is in it and never by running it: a Debian package, an `AppImage` or an
+//! Android app. `andromeda-app-file` does the reading in a sandbox; the app store starts it with the file as stdin.
 
+pub mod apk;
 pub mod appimage;
 pub mod deb;
 pub mod desktop;
@@ -20,6 +21,8 @@ pub const MAX_TEXT: u64 = 1024 * 1024;
 pub enum Kind {
     Deb,
     AppImage,
+    /// An Android app, whole or in parts.
+    Apk,
     /// A web page that was saved in place of the file.
     Page,
     Empty,
@@ -66,9 +69,11 @@ pub struct Look {
     pub old_runtime: bool,
     /// An `AppImage` whose contents only its own program can read.
     pub closed: bool,
+    /// An Android app that came in parts, packed into one file.
+    pub bundle: bool,
 }
 
-/// What the first bytes say, whatever the file is called.
+/// What the first bytes say, whatever the file is called. An Android app starts like any ZIP file: `look` tells it apart.
 pub fn kind_of(head: &[u8]) -> Kind {
     if head.is_empty() {
         return Kind::Empty;
@@ -104,7 +109,11 @@ pub fn look<F: Read + Seek + Send>(
     let icon = match look.kind {
         Kind::Deb => deb::look(file, languages, &mut look, first)?,
         Kind::AppImage => appimage::look(file, languages, &mut look, first)?,
-        Kind::Page | Kind::Empty | Kind::Other => {
+        Kind::Other if head.starts_with(apk::START) => {
+            apk::look(file, &mut look, first)?;
+            Vec::new()
+        }
+        Kind::Apk | Kind::Page | Kind::Empty | Kind::Other => {
             first(&look);
             Vec::new()
         }

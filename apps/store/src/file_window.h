@@ -21,14 +21,15 @@ class ProgressBar;
 class Renderer;
 class SessionBus;
 
-// The window for a downloaded AppImage or Debian package: what it is, whether the store has the same app, and the choice
-// between the two. Nothing of the file runs before the person asks for it.
+// The window for a downloaded AppImage, Debian package or Android app: what it is, whether the store has the same app, and
+// the choice between the two. Nothing of the file runs before the person asks for it.
 class FileWindow {
 public:
   struct Actions {
     std::function<void()> yours; // shows the apps on this computer in the store
     // Starts an app by its desktop file, from this window; false when it did not start.
     std::function<bool(const std::string& launch, AppWindow& from)> launch;
+    std::function<void(const char* page)> settings; // opens a page of Settings
   };
 
   // `opener`: the name of the app that asked for the file, or empty.
@@ -64,7 +65,10 @@ private:
   void openOnce();
   void openApp();
   void trash();
-  void failed(const std::string& reason);
+  // `words`: the installer's own, or empty.
+  void failed(const std::string& reason, const std::string& words = {});
+  // Whether the install that waits or runs can still be taken back.
+  [[nodiscard]] bool stoppable() const;
 
   [[nodiscard]] std::unique_ptr<Node> build(Renderer& renderer, float width, float height);
   [[nodiscard]] std::unique_ptr<Flex> header();
@@ -73,7 +77,9 @@ private:
   [[nodiscard]] std::unique_ptr<Flex> oneWay();
   [[nodiscard]] std::unique_ptr<Flex> noWay(const std::string& why);
   [[nodiscard]] std::unique_ptr<Flex> stopped();
+  [[nodiscard]] std::unique_ptr<Flex> said(const std::string& words) const;
   [[nodiscard]] std::unique_ptr<Flex> working();
+  [[nodiscard]] std::unique_ptr<Flex> cancelButton();
   [[nodiscard]] std::unique_ptr<Flex> done();
   [[nodiscard]] std::unique_ptr<Flex> footer();
   void showProgress();
@@ -94,7 +100,13 @@ private:
   [[nodiscard]] std::unique_ptr<Node> button(const std::string& name, bool primary, std::function<void()> press) const;
   [[nodiscard]] std::unique_ptr<Node> link(const std::string& name, std::function<void()> press, const char* key = nullptr) const;
   [[nodiscard]] bool isDeb() const noexcept { return m_file.kind == "deb"; }
-  [[nodiscard]] bool isApp() const noexcept { return isDeb() || m_file.kind == "appimage"; }
+  [[nodiscard]] bool isImage() const noexcept { return m_file.kind == "appimage"; }
+  [[nodiscard]] bool isAndroid() const noexcept { return m_file.kind == "apk"; }
+  [[nodiscard]] bool isApp() const noexcept { return isDeb() || isImage() || isAndroid(); }
+  // An install that needs a second thought: it was changed on its way, or is not by who made the app here.
+  [[nodiscard]] bool risky() const noexcept { return isAndroid() && !m_file.accept.empty(); }
+  // The version as people say it. Android's makers write it for people already.
+  [[nodiscard]] std::string shown(const std::string& version) const;
   [[nodiscard]] std::string fileName() const;
 
   DeskApp& m_app;
@@ -114,12 +126,14 @@ private:
   bool m_whole = false; // lookInside answered
   bool m_unreadable = false;
   std::string m_reason;      // of Failed
+  std::string m_said;        // of Failed, in the installer's words
   bool m_fromStore = false;  // the install that runs, or ran, is the store's
   std::uint32_t m_job = 0;   // 0 while the service has not named it
   std::uint32_t m_before = 0; // the newest job before the store's own was asked for
   std::string m_launch;      // the desktop file of what was installed
   std::string m_id;          // its id among the installed apps
   bool m_partsShown = false;
+  bool m_stoppable = true;   // as the page shows it
   bool m_trashed = false;
   bool m_opening = false;    // once
   std::uint32_t m_height = 0; // of the window, in logical px

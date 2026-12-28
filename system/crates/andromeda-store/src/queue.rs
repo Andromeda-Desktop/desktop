@@ -3,6 +3,8 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+/// How the ids of Android apps start.
+pub const ANDROID: &str = "apk/";
 /// Finished jobs a window can still show.
 const KEEP: usize = 20;
 
@@ -39,7 +41,7 @@ pub enum Source {
     /// The distribution's own packages.
     System,
     Snap,
-    /// A downloaded `AppImage` or Debian package.
+    /// A downloaded `AppImage`, Debian package or Android app.
     File,
 }
 
@@ -110,9 +112,12 @@ pub struct Job {
 pub type Row = (u32, String, String, String, u64, u64, String, String, String);
 
 impl Job {
-    /// The system's package manager finishes what it began. It takes back only the install of a downloaded file.
+    /// The system's package manager finishes what it began. It takes back only the install of a downloaded file. An
+    /// Android app is installed in place of its version before, so stopping halfway would leave neither.
     fn cannot_stop(&self) -> bool {
-        self.source == Source::System || (self.source == Source::File && matches!(self.kind, Kind::Remove { .. }))
+        self.source == Source::System
+            || (self.source == Source::File
+                && (matches!(self.kind, Kind::Remove { .. }) || self.app.starts_with(ANDROID)))
     }
 }
 
@@ -417,6 +422,13 @@ mod tests {
         assert_eq!(queue.cancel(system), Cancel::Refused);
         let waits = queue.add_from(Source::System, Kind::Install, "org.b.B", "");
         assert_eq!(queue.cancel(waits), Cancel::Dropped);
+        queue.end(system, State::Done);
+        for (id, found) in [("appimage/a", Cancel::Stop), ("apk/org.a.A", Cancel::Refused)] {
+            let file = queue.add_from(Source::File, Kind::Install, id, "/a");
+            assert_eq!(queue.start().map(|j| j.number), Some(file));
+            assert_eq!(queue.cancel(file), found, "{id}");
+            queue.end(file, State::Done);
+        }
     }
 
     #[test]

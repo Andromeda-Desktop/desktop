@@ -36,7 +36,7 @@ int main() {
   // Another place has its own words where Flathub's would be wrong.
   assert(failure("network", "system") != failure("network") && failure("space", "system") == failure("space"));
   assert(failure("conflict", "file") != failure("conflict") && failure("space", "file") == failure("space"));
-  for (const char* reason : {"changed", "script", "half", "broken", "distribution", "architecture"}) {
+  for (const char* reason : {"changed", "script", "half", "broken", "distribution", "architecture", "runner", "phone", "refused", "android"}) {
     assert(failure(reason, "file") != failure("other"));
   }
   // What a window or a file manager hands over: a file, never another address.

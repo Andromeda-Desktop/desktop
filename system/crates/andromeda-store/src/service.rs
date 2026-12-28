@@ -1322,7 +1322,13 @@ impl Store {
     async fn own_files(&self, ids: Vec<String>) -> Result<Vec<u64>, Error> {
         self.used();
         let apps = self.0.app_data.clone();
-        blocking(move || Ok(ids.iter().map(|id| data::size(&apps, id)).collect())).await.map_err(|e| failed(&e))
+        blocking(move || {
+            let android = from_file::own_files(&ids);
+            let bytes = |id: &String| android.get(id).copied().unwrap_or_else(|| data::size(&apps, id));
+            Ok(ids.iter().map(bytes).collect())
+        })
+        .await
+        .map_err(|e| failed(&e))
     }
 
     /// Takes a waiting job out of the line or stops the running one. A job that ended stays as it is. A running change of
@@ -1336,7 +1342,7 @@ impl Store {
                 Cancel::Stop => cancel.cancel(),
                 Cancel::Dropped => drop(lock(&self.0.installing).remove(&job)),
                 Cancel::Refused => {
-                    return Err(Error::Failed("other: a change of the system's packages cannot be stopped".into()));
+                    return Err(Error::Failed("other: this change cannot be stopped any more".into()));
                 }
                 Cancel::Nothing => {}
             }

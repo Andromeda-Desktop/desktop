@@ -897,11 +897,14 @@ void StorePages::fromFile(Flex& page, const StoreInstalled& here, float width) {
   const float s = m_parts.scale();
   page.addChild(appHeader(here.app, width >= kTwoColumns * s));
   auto box = m_parts.plate(tr("source.title"));
-  box->addChild(fact("file", ColorRole::Label2, tr("source.file-packed")));
+  const bool android = here.app.id.starts_with("apk/");
+  box->addChild(android ? fact("device-mobile", ColorRole::Label2, tr("source.android"))
+                        : fact("file", ColorRole::Label2, tr("source.file-packed")));
   box->addChild(line());
   box->addChild(fact("clock", ColorRole::Label2, tr("source.file-stays")));
   box->addChild(line());
-  box->addChild(fact("lock-open", ColorRole::Warning, tr("source.no-box")));
+  box->addChild(android ? fact("shield-check", ColorRole::Success, tr("source.box"))
+                        : fact("lock-open", ColorRole::Warning, tr("source.no-box")));
   auto facts = m_parts.plate(tr("fact.title"));
   facts->addChild(pair(tr("fact.version"), here.app.version.empty() ? tr("unknown") : here.app.version));
   facts->addChild(line());

@@ -7,7 +7,8 @@ were updated lately.
 With DIR/many there are more apps on the computer, and with DIR/undo-seconds a removal waits that long, not as long as
 the store asks. DIR/places holds the distribution's name: its packages have every app but VLC, and snaps are set up,
 which have GIMP, Krita and VLC. An install from there waits for the "password", the file DIR/password.
-DIR/files.json has the downloaded files by their name, each with the answer of LookInside; a .deb waits for the password.
+DIR/files.json has the downloaded files by their name, each with the answer of LookInside; a .deb waits for the password,
+and an Android app tells no bytes and waits for DIR/go.
 DIR/opinions holds the answer about ratings and download counts, and with DIR/silent both services are away.
 
 Usage: store_stub.py DIR [ICONS [SHOTS]]    ICONS: <app id>.png or .svg; SHOTS: <app id>.jpg
@@ -369,7 +370,7 @@ class Store(dbus.service.Object):
         for app, file in self.brought.items():
             row = {k: file[k] for k in ("name", "summary", "version", "icon") if k in file}
             row |= {"id": app, "developer": file.get("maker", ""), "source": "file", "launch": app.split("/")[1], "since": since,
-                    "mine": dbus.Boolean(app.startswith("appimage/")), "bytes": file["size"]}
+                    "mine": dbus.Boolean(not app.startswith("deb/")), "bytes": file["size"]}
             rows.append(dbus.Dictionary(row, signature="sv"))
         return dbus.Array(rows, signature="a{sv}")
 
@@ -497,7 +498,7 @@ class Store(dbus.service.Object):
             self.brought[app] = file
             self.launcher(app.split("/")[1], file["name"])
 
-        return self.start("install", app, int(file["size"]), arrived)
+        return self.start("install", app, 0 if file["kind"] == "apk" else int(file["size"]), arrived)
 
     @dbus.service.method(NAME, in_signature="sss")
     def OpenOnce(self, path, stamp, token):
@@ -537,7 +538,10 @@ class Store(dbus.service.Object):
                 return True
             elif job[2] != "running":
                 return False
-            if job[0] in self.sources and not app.startswith("appimage/") and not (folder / "password").exists():
+            if app.startswith("apk/"):
+                if not (folder / "go").exists():
+                    return True
+            elif job[0] in self.sources and not app.startswith("appimage/") and not (folder / "password").exists():
                 return True
             job[4] = total
             stop = total if (folder / "go").exists() else total * 62 // 100

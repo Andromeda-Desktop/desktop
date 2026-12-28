@@ -68,7 +68,7 @@ private:
   void takeBackReview(const std::string& id);
   // The system's own updates, asked for when their page first shows.
   [[nodiscard]] SoftwareUpdateService* systemUpdates();
-  void openUpdateSettings();
+  static void openSettings(const char* page);
   void openLink(const std::string& address);
   void showNote(const std::string& title, const std::string& body);
   [[nodiscard]] std::unique_ptr<Node> buildSearch();

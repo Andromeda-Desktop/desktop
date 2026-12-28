@@ -85,6 +85,8 @@ namespace {
             .stamp = text("stamp"), .fits = text("fits"), .store = text("store"), .storeVersion = text("store-version"),
             .storeRelation = text("store-relation"), .storeHere = field<bool>(row, "store-here"), .here = text("here"),
             .hereId = text("here-id"), .hereLaunch = text("here-launch"), .relation = text("relation"),
+            .signature = text("signature"), .otherMaker = field<bool>(row, "other-maker"),
+            .guarded = field<bool>(row, "guarded"), .why = text("why"),
             .accept = field<Names>(row, "accept"), .adds = field<Names>(row, "adds"), .renews = field<Names>(row, "renews"),
             .removes = field<Names>(row, "removes"), .missing = field<Names>(row, "missing"),
             .download = field<std::uint64_t>(row, "download")};

@@ -132,7 +132,8 @@ namespace store_words {
   std::string failure(std::string_view reason, std::string_view source) {
     constexpr std::array kKnown{"network", "timeout", "space",        "signature", "denied", "gone",
                                 "old",     "busy",    "update-first", "conflict",  "needed", "permissions",
-                                "changed", "script",  "half",         "broken",    "distribution", "architecture"};
+                                "changed", "script",  "half",         "broken",    "distribution", "architecture",
+                                "runner",  "phone",   "refused",      "android"};
     // Of a file that somebody opened, they mean something else.
     constexpr std::array kFile{"gone", "update-first", "conflict"};
     if (source == "file" && std::ranges::contains(kFile, reason)) {

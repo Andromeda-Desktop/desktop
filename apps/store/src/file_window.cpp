@@ -103,6 +103,8 @@ FileWindow::FileWindow(DeskApp& app, std::string path, std::string opener, Actio
 
 FileWindow::~FileWindow() = default;
 
+std::string FileWindow::shown(const std::string& version) const { return isAndroid() ? version : plainVersion(version); }
+
 std::string FileWindow::fileName() const { return std::filesystem::path(m_path).filename().string(); }
 
 void FileWindow::again() {
@@ -207,11 +209,14 @@ void FileWindow::jobsMoved() {
   }
   m_job = now->number;
   if (!now->ended()) {
+    if (m_stoppable != stoppable()) {
+      rebuild();
+    }
     showProgress();
     return;
   }
   if (now->state == "failed") {
-    failed(now->reason);
+    failed(now->reason, now->message);
     return;
   }
   if (now->state == "cancelled") {
@@ -241,9 +246,15 @@ void FileWindow::jobsMoved() {
   });
 }
 
-void FileWindow::failed(const std::string& reason) {
+bool FileWindow::stoppable() const {
+  const StoreJob* now = job();
+  return !isAndroid() || m_fromStore || now == nullptr || now->state != "running";
+}
+
+void FileWindow::failed(const std::string& reason, const std::string& words) {
   m_step = Step::Failed;
   m_reason = reason;
+  m_said = words;
   m_job = 0;
   rebuild();
 }
@@ -425,10 +436,10 @@ std::unique_ptr<Flex> FileWindow::header() {
     }
     const auto add = [&about](const std::string& part) { about += (about.empty() || part.empty() ? "" : " · ") + part; };
     add(m_file.maker.empty() ? std::string() : named("by", m_file.maker));
-    const std::string version = m_fromStore && m_step >= Step::Working ? m_file.storeVersion : plainVersion(m_file.version);
+    const std::string version = m_fromStore && m_step >= Step::Working ? m_file.storeVersion : shown(m_file.version);
     add(version.empty() ? std::string() : i18n::tr("store.file.version", "version", version));
     if (m_step != Step::Done && !(m_fromStore && m_step == Step::Working)) {
-      add(isDeb() ? "deb" : "AppImage");
+      add(isAndroid() ? tr("android.kind") : isDeb() ? "deb" : "AppImage");
       add(m_file.maker.empty() || m_file.maker.size() < 20 ? formatFileSize(m_file.size) : std::string());
     }
   }
@@ -472,18 +483,28 @@ std::vector<FileWindow::Fact> FileWindow::storeFacts() const {
 
 std::vector<FileWindow::Fact> FileWindow::fileFacts(bool brief) const {
   std::vector<Fact> facts;
-  const std::string version = plainVersion(m_file.version);
+  const std::string version = shown(m_file.version);
+  const auto warn = [&facts](std::string text) { facts.push_back({.symbol = "alert-triangle", .text = std::move(text), .warning = true}); };
+  if (!m_file.signature.empty()) {
+    warn(tr("android.signature-" + m_file.signature));
+  }
+  if (m_file.otherMaker) {
+    warn(tr("android.other-maker"));
+  }
+  if (m_file.guarded) {
+    warn(tr("android.guarded"));
+  }
   if (!m_file.removes.empty()) {
     facts.push_back({.symbol = "trash", .text = named("fact.removes", joined(m_file.removes)), .warning = true});
   }
   if (!m_file.here.empty()) {
-    const std::string here = plainVersion(m_file.here);
+    const std::string here = shown(m_file.here);
     const std::string how = m_file.relation.empty() ? "newer" : m_file.relation;
     facts.push_back({.symbol = how == "same" ? "check" : how == "older" ? "alert-triangle" : "refresh",
                      .text = i18n::tr("store.file.fact.here-" + how, "version", here), .warning = how == "older"});
   }
   if (m_file.noApp) {
-    facts.push_back({.symbol = "package", .text = tr("fact.no-app")});
+    facts.push_back({.symbol = "package", .text = tr(isAndroid() ? "android.no-app" : "fact.no-app")});
   }
   // In a narrow box the removal says more than the version.
   if (m_file.updates) {
@@ -498,6 +519,8 @@ std::vector<FileWindow::Fact> FileWindow::fileFacts(bool brief) const {
       facts.push_back({.symbol = "box", .text = i18n::trp(brief ? "store.file.fact.brings" : "store.file.fact.brings-needed", parts,
                                                           "size", formatFileSize(m_file.download))});
     }
+  } else if (isAndroid()) {
+    facts.push_back({.symbol = "shield-check", .text = i18n::tr("store.source.box")});
   } else {
     facts.push_back({.symbol = "files", .text = tr(brief ? "fact.reach" : "fact.reach-all")});
   }
@@ -521,6 +544,9 @@ std::unique_ptr<Flex> FileWindow::choice() {
     row->addChild(text(tr("looking"), Tokens::typeBody.size, 1, true));
     body->addChild(std::move(row));
     return body;
+  }
+  if (isAndroid() && !m_file.fits.empty()) {
+    return noWay(tr("android." + m_file.fits));
   }
   if (!m_file.fits.empty()) {
     return noWay(m_file.fits == "distribution"
@@ -600,9 +626,9 @@ std::unique_ptr<Flex> FileWindow::twoWays() {
        .press = [this] { m_file.storeHere ? openApp() : installFromStore(); }},
       {.icon = ui::glyph({.glyph = std::string("file"), .glyphSize = Tokens::sizeSymbolL * s, .color = colorSpecFromRole(ColorRole::Label2)}),
        .title = tr("way.file"), .facts = fileFacts(true),
-       .button = tr(m_file.removes.empty() ? "install-this" : "remove-and-install"), .press = [this] { install(); }}
+       .button = tr(risky() ? "install-anyway" : m_file.removes.empty() ? "install-this" : "remove-and-install"), .press = [this] { install(); }}
   ));
-  if (!isDeb()) {
+  if (isImage()) {
     auto once = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::Center});
     once->addChild(link(tr(m_opening ? "opening" : "once-long"), [this] { openOnce(); }));
     body->addChild(std::move(once));
@@ -652,19 +678,23 @@ std::unique_ptr<Flex> FileWindow::oneWay() {
   }
   std::vector<std::unique_ptr<Node>> buttons;
   const bool same = !m_file.here.empty() && m_file.relation == "same";
-  if (same && !m_file.hereLaunch.empty()) {
+  if (same && !risky() && !m_file.hereLaunch.empty()) {
     buttons.push_back(button(tr("install-again"), false, [this] { install(); }));
     buttons.push_back(button(i18n::tr("store.open"), true, [this] { openApp(); }));
   } else {
-    if (!isDeb()) {
+    if (isImage()) {
       buttons.push_back(button(tr(m_opening ? "opening" : "once"), false, [this] { openOnce(); }));
     }
-    const std::string word = !m_file.removes.empty()                             ? "remove-and-install"
+    if (risky()) {
+      buttons.push_back(button(tr("trash"), false, [this] { trash(); }));
+    }
+    const std::string word = risky()                                             ? "install-anyway"
+        : !m_file.removes.empty()                                                ? "remove-and-install"
         : same                                                                   ? "install-again"
         : !m_file.here.empty() && m_file.relation == "older"                     ? "go-back"
         : !m_file.here.empty()                                                   ? "update"
                                                                                  : "install";
-    buttons.push_back(button(tr(word), true, [this] { install(); }));
+    buttons.push_back(button(tr(word), !risky(), [this] { install(); }));
   }
   body->addChild(actions(std::move(buttons)));
   return body;
@@ -694,19 +724,32 @@ std::unique_ptr<Flex> FileWindow::noWay(const std::string& why) {
   lead->setLineHeight(Tokens::spaceP24 * s);
   lead->setMaxWidth((kWidth - 2.0F * kEdge) * s);
   body->addChild(std::move(lead));
+  if (m_file.fits == "refused" && !m_file.why.empty()) {
+    body->addChild(said(m_file.why));
+  }
   std::vector<std::unique_ptr<Node>> buttons;
   const std::string page = !m_file.page.empty() ? m_file.page : m_file.homepage;
-  const bool link = page.starts_with("https://") || page.starts_with("http://");
+  // What stands in the way of an Android app can change here.
+  const bool noRunner = m_file.fits == "runner";
+  const bool forPhones = m_file.fits == "phone";
+  const bool link = !noRunner && !forPhones && (page.starts_with("https://") || page.starts_with("http://"));
   std::error_code ignored;
   if (m_unreadable && !std::filesystem::exists(m_path, ignored)) {
     buttons.push_back(button(tr("close"), true, [this] { m_app.closeWindow(*m_window); }));
   } else {
-    buttons.push_back(button(tr("trash"), !inStore && !link, [this] { trash(); }));
+    buttons.push_back(button(tr("trash"), !inStore && !link && !noRunner && !forPhones, [this] { trash(); }));
   }
   if (inStore) {
     buttons.push_back(button(m_file.storeHere ? i18n::tr("store.open") : tr("get"), true, [this] {
       m_file.storeHere ? openApp() : installFromStore();
     }));
+  } else if (noRunner) {
+    buttons.push_back(button(tr("android.look-again"), true, [this] {
+      again();
+      rebuild();
+    }));
+  } else if (forPhones) {
+    buttons.push_back(button(tr("android.settings"), true, [this] { m_actions.settings("android"); }));
   } else if (link) {
     buttons.push_back(button(tr(m_file.page.empty() ? "website" : "download-page"), true, [this, page] {
       GError* error = nullptr;
@@ -720,6 +763,17 @@ std::unique_ptr<Flex> FileWindow::noWay(const std::string& why) {
   return body;
 }
 
+// The installer's own words, under ours.
+std::unique_ptr<Flex> FileWindow::said(const std::string& words) const {
+  auto held = ui::column({.align = FlexAlign::Stretch});
+  held->setPadding(Tokens::spaceP8 * m_scale, 0.0F, 0.0F, 0.0F);
+  auto line = text(words, Tokens::typeBody.size, 4, true);
+  line->setLineHeight(Tokens::typeBody.line * m_scale);
+  line->setMaxWidth((kWidth - 2.0F * kEdge) * m_scale);
+  held->addChild(std::move(line));
+  return held;
+}
+
 std::unique_ptr<Flex> FileWindow::stopped() {
   const float s = m_scale;
   auto body = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP4 * s});
@@ -728,10 +782,15 @@ std::unique_ptr<Flex> FileWindow::stopped() {
   title->setFontWeight(FontWeight::SemiBold);
   title->setColor(colorSpecFromRole(ColorRole::DangerText));
   body->addChild(std::move(title));
-  auto why = text(m_reason == "half" ? about : about + " " + tr("failed.as-before"), Tokens::typeBody.size, 5);
+  // droiduin puts a new version in the place of the old one, so nobody can say what an update that failed left.
+  const bool asBefore = m_reason != "half" && (!isAndroid() || m_fromStore || m_file.here.empty());
+  auto why = text(asBefore ? about + " " + tr("failed.as-before") : about, Tokens::typeBody.size, 5);
   why->setLineHeight(Tokens::typeTitle3.line * s);
   why->setMaxWidth((kWidth - 2.0F * kEdge) * s);
   body->addChild(std::move(why));
+  if (m_reason == "android" && !m_said.empty()) {
+    body->addChild(said(m_said));
+  }
   std::vector<std::unique_ptr<Node>> buttons;
   buttons.push_back(button(i18n::tr("store.again"), true, [this] {
     again();
@@ -744,6 +803,18 @@ std::unique_ptr<Flex> FileWindow::stopped() {
 std::unique_ptr<Flex> FileWindow::working() {
   const float s = m_scale;
   auto body = ui::column({.align = FlexAlign::Stretch});
+  m_stoppable = stoppable();
+  if (isAndroid() && !m_fromStore) {
+    // droiduin does not tell how far it is.
+    auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s, .minHeight = Tokens::sizeRow * s});
+    row->addChild(ui::spinner({.color = colorSpecFromRole(ColorRole::Label2), .spinnerSize = Tokens::sizeSymbol * s}));
+    row->addChild(text(m_stoppable ? i18n::tr("store.waiting-turn") : tr("android.preparing"), Tokens::typeBody.size, 1, true));
+    body->addChild(std::move(row));
+    if (m_stoppable) {
+      body->addChild(cancelButton());
+    }
+    return body;
+  }
   body->addChild(ui::progressBar({.out = &m_bar, .radius = Tokens::spaceP2 * s, .width = (kWidth - 2.0F * kEdge) * s,
                                   .height = Tokens::spaceP4 * s}));
   auto row = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::SpaceBetween});
@@ -752,15 +823,19 @@ std::unique_ptr<Flex> FileWindow::working() {
   m_what->setFlexGrow(1.0F);
   m_howFar = static_cast<Label*>(row->addChild(text({}, Tokens::typeBody.size, 1, true)));
   body->addChild(std::move(row));
+  body->addChild(cancelButton());
+  showProgress();
+  return body;
+}
+
+std::unique_ptr<Flex> FileWindow::cancelButton() {
   std::vector<std::unique_ptr<Node>> buttons;
   buttons.push_back(button(i18n::tr("store.cancel"), false, [this] {
     if (m_job != 0) {
       m_store.cancel(m_job);
     }
   }));
-  body->addChild(actions(std::move(buttons)));
-  showProgress();
-  return body;
+  return actions(std::move(buttons));
 }
 
 void FileWindow::showProgress() {
@@ -817,8 +892,8 @@ std::unique_ptr<Flex> FileWindow::footer() {
   std::string symbol = "download";
   std::string words;
   if (m_step == Step::Working) {
-    symbol = "restore";
-    words = tr("foot.cancel");
+    symbol = m_stoppable ? "restore" : "clock";
+    words = tr(m_stoppable ? "foot.cancel" : "android.goes-on");
   } else if (m_step == Step::Done) {
     symbol = "apps";
     words = tr("foot.remove");
