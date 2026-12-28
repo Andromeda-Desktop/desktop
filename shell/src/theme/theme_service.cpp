@@ -2,6 +2,7 @@
 
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
+#include "config/theme_settings.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "core/scoped_timer.h"
@@ -9,6 +10,7 @@
 #include "ipc/ipc_service.h"
 #include "net/http_client.h"
 #include "system/day_night_schedule.h"
+#include "system/location_settings.h"
 #include "theme/builtin_palettes.h"
 #include "theme/desktop_theme.h"
 #include "theme/fixed_palette.h"
@@ -139,7 +141,7 @@ namespace noctalia::theme {
     m_config.setThemeMode(next);
   }
 
-  ThemeMode ThemeService::configuredMode() const noexcept { return m_config.config().theme.mode; }
+  ThemeMode ThemeService::configuredMode() const noexcept { return themeSettings(m_config.config()).mode; }
 
   bool ThemeService::isLightMode() const noexcept { return m_isShellLightMode; }
 
@@ -193,7 +195,7 @@ namespace noctalia::theme {
 
   void ThemeService::resolveAndSet(bool animate) {
     profiling::ScopedTimer t(kLog, "theme: resolveAndSet");
-    const auto& cfg = m_config.config().theme;
+    const auto& cfg = themeSettings(m_config.config());
     // [theme].mode is the app-facing mode; the shell either follows it or runs its own.
     // Both resolve `auto` against one schedule evaluation.
     std::optional<bool> scheduleNight;
@@ -202,7 +204,8 @@ namespace noctalia::theme {
         return themeMode == ThemeMode::Light ? "light" : "dark";
       }
       if (!scheduleNight.has_value()) {
-        scheduleNight = day_night_schedule::evaluate(m_config.config().location, m_autoLatitude, m_autoLongitude).night;
+        scheduleNight =
+            day_night_schedule::evaluate(locationSettings(m_config.config()), m_autoLatitude, m_autoLongitude).night;
       }
       return *scheduleNight ? "dark" : "light";
     };
@@ -268,14 +271,15 @@ namespace noctalia::theme {
     }
     constexpr auto kAutoRecheckInterval = std::chrono::minutes(1);
     const auto nextBoundary =
-        day_night_schedule::evaluate(m_config.config().location, m_autoLatitude, m_autoLongitude).untilBoundary;
+        day_night_schedule::evaluate(locationSettings(m_config.config()), m_autoLatitude, m_autoLongitude)
+            .untilBoundary;
     const auto delay =
         std::min(nextBoundary, std::chrono::duration_cast<std::chrono::milliseconds>(kAutoRecheckInterval));
     m_autoTimer.start(delay, [this] { onAutoSchemeChanged(); });
   }
 
   bool ThemeService::hasAutoMode() const noexcept {
-    const auto& theme = m_config.config().theme;
+    const auto& theme = themeSettings(m_config.config());
     return theme.mode == ThemeMode::Auto || shellThemeMode(theme) == ThemeMode::Auto;
   }
 

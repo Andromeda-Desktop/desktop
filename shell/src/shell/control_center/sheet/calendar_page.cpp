@@ -3,6 +3,7 @@
 #include "core/input/pointer_axis.h"
 
 #include "calendar/calendar_service.h"
+#include "calendar/calendar_settings.h"
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
 #include "control_center/control_center_settings.h"
@@ -950,7 +951,7 @@ void CalendarPage::addEventsEmptyState(float scale) {
     return label;
   };
   // No account: the card offers the set-up instead of an empty list.
-  if (m_config->config().calendar.accounts.empty()) {
+  if (calendarSettings(m_config->config()).accounts.empty()) {
     while (!content->children().empty()) {
       content->removeChild(content->children().back().get());
     }

@@ -5,6 +5,7 @@
 #include "compositors/settings_control.h"
 #include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
+#include "config/theme_settings.h"
 #include "core/deferred_call.h"
 #include "core/files/directory_scanner.h"
 #include "core/files/resource_paths.h"
@@ -637,7 +638,8 @@ std::unique_ptr<Flex> SetupWizardPanel::buildAppearance(float scale) {
   const auto& cfg = m_config->config();
   auto page = makePage(kAppearance, scale, "setup-wizard.appearance-title", "setup-wizard.appearance-body");
 
-  m_mode = cfg.theme.mode == ThemeMode::Dark ? 1 : (cfg.theme.mode == ThemeMode::Auto ? 2 : 0);
+  const ThemeMode mode = themeSettings(cfg).mode;
+  m_mode = mode == ThemeMode::Dark ? 1 : (mode == ThemeMode::Auto ? 2 : 0);
   {
     auto card = makeCard(scale);
     auto thumbs = ui::row({.align = FlexAlign::Start, .gap = Tokens::spaceP8 * scale, .padding = Tokens::spaceP8 * scale});

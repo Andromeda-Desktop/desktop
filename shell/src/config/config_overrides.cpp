@@ -6,6 +6,7 @@
 #include "config/feature_settings.h"
 #include "config/safe_layer.h"
 #include "config/schema/ranges.h"
+#include "config/theme_settings.h"
 #include "core/files/resource_paths.h"
 #include "core/log.h"
 #include "design_tokens.h"
@@ -69,17 +70,7 @@ namespace {
   // member-wise compare) so that adding a field cannot silently break override persistence. The features each use
   // their own equality (FeatureSettings::equal).
   bool configEqual(const Config& a, const Config& b) {
-    return a.wallpaper == b.wallpaper
-        && a.shell == b.shell
-        && a.weather == b.weather
-        && a.calendar == b.calendar
-        && a.notes == b.notes
-        && a.brightness == b.brightness
-        && a.nightlight == b.nightlight
-        && a.location == b.location
-        && a.features == b.features
-        && a.hooks == b.hooks
-        && a.theme == b.theme;
+    return a.wallpaper == b.wallpaper && a.shell == b.shell && a.features == b.features;
   }
 
   toml::table* ensureTable(toml::table& parent, std::string_view key) {
@@ -255,20 +246,12 @@ ConfigChangeSet computeConfigChangeSet(const Config& prev, const Config& next) {
   return ConfigChangeSet{
       .wallpaper = !(prev.wallpaper == next.wallpaper),
       .shell = !(prev.shell == next.shell),
-      .weather = !(prev.weather == next.weather),
-      .calendar = !(prev.calendar == next.calendar),
-      .notes = !(prev.notes == next.notes),
-      .brightness = !(prev.brightness == next.brightness),
-      .nightlight = !(prev.nightlight == next.nightlight),
-      .location = !(prev.location == next.location),
       .features =
           andromeda::config::FeatureChanges(prev.features, next.features, prev.shell.features, next.shell.features),
-      .hooks = !(prev.hooks == next.hooks),
-      .theme = !(prev.theme == next.theme),
   };
 }
 
-void ConfigService::adoptThemeMode(ThemeMode mode) { decideThemeMode(mode, shellThemeMode(m_config.theme)); }
+void ConfigService::adoptThemeMode(ThemeMode mode) { decideThemeMode(mode, shellThemeMode(themeSettings(m_config))); }
 
 void ConfigService::decideThemeMode(ThemeMode mode, ThemeMode before) {
   if (m_dirs != nullptr) {
@@ -282,7 +265,7 @@ void ConfigService::decideThemeMode(ThemeMode mode, ThemeMode before) {
   if (deferWhileOverridesUnsettled(later)) {
     return;
   }
-  const ThemeMode now = shellThemeMode(m_config.theme);
+  const ThemeMode now = shellThemeMode(themeSettings(m_config));
   const bool adopted = now == before && now != mode;
   if (m_themeModeDecided) {
     m_themeModeDecided(adopted);
@@ -1523,7 +1506,7 @@ void ConfigService::moveLegacyCompositorThemeKeys(
     const std::string hex = StringUtils::toLower(formatRgbHex(accent));
     sets.emplace_back(darkAccent, hex);
     sets.emplace_back(lightAccent, hex);
-    if (m_config.theme.accentSource != AccentSource::Wallpaper) {
+    if (themeSettings(m_config).accentSource != AccentSource::Wallpaper) {
       sets.emplace_back(std::vector<std::string>{"theme", "accent_source"}, std::string("custom"));
     }
     if (!accentSaved) {
@@ -1913,7 +1896,7 @@ void ConfigService::applyWallpaperSelection(
 
   if (applyTheme != nullptr) {
     auto* themeTbl = ensureTable(m_overridesTable, "theme");
-    if (applyTheme->themeMode.has_value() && m_config.theme.mode != *applyTheme->themeMode) {
+    if (applyTheme->themeMode.has_value() && themeSettings(m_config).mode != *applyTheme->themeMode) {
       themeTbl->insert_or_assign("mode", std::string(enumToKey(kThemeModes, *applyTheme->themeMode)));
       changed = true;
     }

@@ -6,6 +6,7 @@
 #include "config/config_types.h"
 #include "config/schema/config_schema.h"
 #include "config/schema/ranges.h"
+#include "config/theme_settings.h"
 #include "core/files/directory_scanner.h"
 #include "core/log.h"
 #include "core/process/process.h"
@@ -132,7 +133,7 @@ namespace settings {
               .browseFallbackDirectory = wallpaper::resolveGlobalWallpaperDirectory(
                   cfg.wallpaper,
                   wallpaper::effectiveThemeMode(
-                      shellThemeMode(cfg.theme), shellThemeMode(cfg.theme) == ThemeMode::Light
+                      shellThemeMode(themeSettings(cfg)), shellThemeMode(themeSettings(cfg)) == ThemeMode::Light
                   )
               ),
           },

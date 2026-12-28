@@ -2,6 +2,7 @@
 
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "config/theme_settings.h"
 #include "core/input/keybind_matcher.h"
 #include "desktop_icons/desktop_icons_settings.h"
 #include "i18n/i18n.h"
@@ -588,7 +589,7 @@ namespace settings {
     addPreview(content, ctx, picker, page, current, byTheDay);
 
     const WallpaperConfig& wallpaperConfig = ctx.config.wallpaper;
-    const ThemeMode mode = wallpaper::effectiveThemeMode(shellThemeMode(ctx.config.theme), picker.lightMode);
+    const ThemeMode mode = wallpaper::effectiveThemeMode(shellThemeMode(themeSettings(ctx.config)), picker.lightMode);
     const std::filesystem::path directory =
         wallpaper::selectionDirectory(wallpaperConfig, outputs, picker.display, mode);
     const bool subfolders = wallpaper::includesSubfolders(*config);

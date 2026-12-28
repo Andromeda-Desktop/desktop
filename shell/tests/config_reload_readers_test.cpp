@@ -3,6 +3,7 @@
 
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "config/theme_settings.h"
 #include "idle/idle_settings.h"
 #include "notification/notification_settings.h"
 #include "protocols/async_file_writer.h"
@@ -62,7 +63,7 @@ int main() {
         [&calls] { calls += 't'; }, "time-format"
     );
     config.addReloadCallback(
-        [](const ConfigChangeSet& change) { return change.theme; }, [&calls] { calls += 'T'; }, "theme"
+        [](const ConfigChangeSet& change) { return change.changed<ThemeConfig>(); }, [&calls] { calls += 'T'; }, "theme"
     );
     config.addReloadCallback(
         [](const ConfigChangeSet& change) { return change.changed<IdleSettings>(); }, [&calls] { calls += 'i'; }, "idle"
@@ -132,7 +133,7 @@ int main() {
     ConfigService config;
     int calls = 0;
     config.addReloadCallback(
-        [](const ConfigChangeSet& change) { return change.theme; }, [&calls] { ++calls; }, "theme"
+        [](const ConfigChangeSet& change) { return change.changed<ThemeConfig>(); }, [&calls] { ++calls; }, "theme"
     );
     config.forceReload();
     expect(calls == 1, "a load without any file calls every reader");

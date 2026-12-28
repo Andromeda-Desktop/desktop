@@ -3,6 +3,7 @@
 #include "core/deferred_call.h"
 #include "core/files/directory_watcher.h"
 #include "system/brightness_service.h"
+#include "system/brightness_settings.h"
 #include "tests/test_check.h"
 #include "compositors/shell_wayland_connection.h"
 

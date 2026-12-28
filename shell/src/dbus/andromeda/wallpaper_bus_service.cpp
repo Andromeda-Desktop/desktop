@@ -2,6 +2,7 @@
 
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "config/theme_settings.h"
 #include "core/log.h"
 #include "dbus/session_bus.h"
 #include "render/core/color.h"
@@ -200,7 +201,7 @@ std::vector<wallpaper_wire::Favorite> WallpaperBusService::favorites() const {
 }
 
 bool WallpaperBusService::lightMode() const {
-  const ThemeMode configured = shellThemeMode(m_config.config().theme);
+  const ThemeMode configured = shellThemeMode(themeSettings(m_config.config()));
   return wallpaper::effectiveThemeMode(configured, m_paletteIsLight()) == ThemeMode::Light;
 }
 
@@ -246,7 +247,7 @@ void WallpaperBusService::addFavorite(const std::string& output, const std::stri
   const std::string current = wallpaper::selectionWallpaper(m_config, output);
   if (!current.empty() && wallpaper::samePicture(path, current)) {
     preset = WallpaperFavorite{};
-    preset->themeMode = m_config.config().theme.mode;
+    preset->themeMode = themeSettings(m_config.config()).mode;
   }
   m_config.addWallpaperFavorite(path, preset);
   refresh();

@@ -40,6 +40,7 @@
 #include "ui/controls/scroll_view.h"
 #include "config/config_service.h"
 #include "control_center/control_center_settings.h"
+#include "system/brightness_settings.h"
 #include "ui/controls/slider.h"
 #include "ui/controls/spinner.h"
 #include "ui/palette.h"
@@ -873,7 +874,9 @@ std::unique_ptr<Flex> QuickPage::create() {
   brightnessIcon->setPadding(0.0F);
   brightnessIcon->setOnClick([this] {
     if (m_services.config != nullptr) {
-      m_services.config->setOverride({"brightness", "automatic"}, !m_services.config->config().brightness.automatic);
+      m_services.config->setOverride(
+          {"brightness", "automatic"}, !brightnessSettings(m_services.config->config()).automatic
+      );
     }
   });
   const float iconOutset = Tokens::componentMixerIconGap * 0.5F * s;
@@ -1882,7 +1885,7 @@ void QuickPage::showVolumeIcon(const AudioNode& sink, float volume) {
 
 void QuickPage::syncSliders() {
   if (m_services.config != nullptr) {
-    m_brightnessIcon->setGlyph(m_services.config->config().brightness.automatic ? "brightness-auto" : "sun");
+    m_brightnessIcon->setGlyph(brightnessSettings(m_services.config->config()).automatic ? "brightness-auto" : "sun");
   }
   if (m_brightnessSlider->dragging() || m_volumeSlider->dragging()) {
     return;

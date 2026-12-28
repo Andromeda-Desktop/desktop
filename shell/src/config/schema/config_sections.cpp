@@ -27,33 +27,37 @@ namespace andromeda::config::schema {
         };
         t.push_back(std::move(wallpaper));
 
-        t.push_back(makeSection("theme", &Config::theme, themeSchema()));
-        t.push_back(makeSection("weather", &Config::weather, weatherSchema()));
-        t.push_back(makeSection("calendar", &Config::calendar, calendarSchema()));
-        t.push_back(makeSection("notes", &Config::notes, notesSchema()));
-        t.push_back(makeSection("brightness", &Config::brightness, brightnessSchema()));
-        t.push_back(makeSection("nightlight", &Config::nightlight, nightlightSchema()));
-        t.push_back(makeSection("location", &Config::location, locationSchema()));
-        t.push_back(makeSection("hooks", &Config::hooks, hooksSchema()));
-
         // A root feature's row stands after the section it names, or leads the list when it names none: rows are loaded,
         // warned about and exported in order.
         std::ptrdiff_t leading = 0;
+        std::vector<const FeatureSettings*> waiting;
         for (const FeatureSettings* feature : featureSettings()) {
           if (!feature->rootRow) {
             continue;
           }
           if (feature->after.empty()) {
             t.insert(t.begin() + leading++, *feature->rootRow);
-            continue;
+          } else {
+            waiting.push_back(feature);
           }
-          const auto previous = std::ranges::find(t, feature->after, &SectionSpec::name);
-          if (previous == t.end()) {
+        }
+        // A row may follow the row of a feature listed later, so each pass places those whose row is there.
+        while (!waiting.empty()) {
+          std::vector<const FeatureSettings*> blocked;
+          for (const FeatureSettings* feature : waiting) {
+            const auto previous = std::ranges::find(t, feature->after, &SectionSpec::name);
+            if (previous == t.end()) {
+              blocked.push_back(feature);
+              continue;
+            }
+            t.insert(std::next(previous), *feature->rootRow);
+          }
+          if (blocked.size() == waiting.size()) {
             throw std::logic_error(
-                std::format("no section {} for [{}] to follow", feature->after, feature->rootRow->name)
+                std::format("no section {} for [{}] to follow", blocked.front()->after, blocked.front()->rootRow->name)
             );
           }
-          t.insert(std::next(previous), *feature->rootRow);
+          waiting = std::move(blocked);
         }
 
         return t;

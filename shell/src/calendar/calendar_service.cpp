@@ -296,10 +296,11 @@ CalendarService::~CalendarService() {
 }
 
 void CalendarService::initialize() {
-  m_activeConfig = m_configService.config().calendar;
+  m_activeConfig = calendarSettings(m_configService.config());
   loadLastSynced();
   m_configService.addReloadCallback(
-      [](const ConfigChangeSet& change) { return change.calendar; }, [this] { onConfigReload(); }, "calendar"
+      [](const ConfigChangeSet& change) { return change.changed<CalendarConfig>(); }, [this] { onConfigReload(); },
+      "calendar"
   );
   m_credentials.setChangeCallback([this] {
     // A Google account's authorization may have changed (accountStatus).
@@ -507,7 +508,7 @@ void CalendarService::notifyGoogleCredentialLocked() const {
 }
 
 void CalendarService::onConfigReload() {
-  const CalendarConfig& next = m_configService.config().calendar;
+  const CalendarConfig& next = calendarSettings(m_configService.config());
   if (next == m_activeConfig) {
     return;
   }

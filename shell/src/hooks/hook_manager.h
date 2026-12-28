@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/config_types.h"
+#include "hooks/hook_settings.h"
 
 #include <chrono>
 #include <cstdint>

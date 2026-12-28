@@ -110,6 +110,8 @@ namespace andromeda::config {
     OverrideHooks overrides;
     // Copies what the settings give to another part of `config`, once the sections are read. Empty: nothing.
     std::function<void(Config& config)> amendConfig;
+    // The line a load logs about the settings. Empty: none.
+    std::string (*loadSummary)(const Config& config) = nullptr;
   };
 
   // The name of the feature's table.

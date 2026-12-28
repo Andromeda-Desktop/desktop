@@ -6,6 +6,7 @@
 #include "wallpaper/wallpaper_paths.h"
 #include "bar/bar_settings.h"
 #include "config/config_types.h"
+#include "config/theme_settings.h"
 #include "dock/dock_settings.h"
 #include "shell/settings/settings_registry.h"
 

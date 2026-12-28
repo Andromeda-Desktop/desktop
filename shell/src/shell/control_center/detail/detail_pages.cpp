@@ -37,6 +37,7 @@
 #include "dbus/power/power_profiles_service.h"
 #include "dbus/upower/upower_service.h"
 #include "config/config_service.h"
+#include "system/night_light_settings.h"
 #include "i18n/i18n.h"
 #include "idle/idle_inhibitor.h"
 #include "notification/notification_manager.h"
@@ -2988,8 +2989,10 @@ namespace control_center {
     if (m_shortcut == nullptr || !m_shortcut->enabled()) {
       return "unavailable";
     }
-    return std::format("{}|{}|{}|{}", m_gamma->enabled(), m_gamma->forceEnabled(), m_shortcut->displayLabel(),
-                       m_config != nullptr && m_config->config().nightlight.adaptive);
+    return std::format(
+        "{}|{}|{}|{}", m_gamma->enabled(), m_gamma->forceEnabled(), m_shortcut->displayLabel(),
+        m_config != nullptr && nightLightSettings(m_config->config()).adaptive
+    );
   }
 
   void NightLightDetailPage::build() {
@@ -3031,7 +3034,7 @@ namespace control_center {
     warmth.glyph = "temperature";
     warmth.title = tr("control-center.detail.night-light.warmth");
     warmth.value = [this]() -> std::optional<float> {
-      const auto kelvin = static_cast<float>(m_config->config().nightlight.nightTemperature);
+      const auto kelvin = static_cast<float>(nightLightSettings(m_config->config()).nightTemperature);
       return std::clamp((kCoolNight - kelvin) / (kCoolNight - kWarmNight), 0.0F, 1.0F);
     };
     warmth.onChange = [this](float value) {
@@ -3043,7 +3046,7 @@ namespace control_center {
     room.glyph = "room-light";
     room.title = tr("control-center.shortcuts.room-light");
     room.secondary = tr("control-center.detail.night-light.room-light-body");
-    room.toggle = m_config->config().nightlight.adaptive;
+    room.toggle = nightLightSettings(m_config->config()).adaptive;
     room.onToggle = [this](bool enabled) { m_config->setOverride({"nightlight", "adaptive"}, enabled); };
     addRow(*look, room);
   }

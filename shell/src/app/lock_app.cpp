@@ -27,6 +27,7 @@
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "config/legacy_home_move.h"
+#include "config/theme_settings.h"
 #include "core/deferred_call.h"
 #include "core/input/keybind_matcher.h"
 #include "core/log.h"
@@ -116,7 +117,8 @@ namespace {
       m_lock.setPlain(plain());
 
       m_config.setTokenSource([this](const Config& config, const std::optional<std::string>& overridesText) {
-        return m_desktopTheme.sync(config.theme.desktopTheme, config.theme.accentSource == AccentSource::Custom, overridesText);
+        const ThemeConfig& theme = themeSettings(config);
+        return m_desktopTheme.sync(theme.desktopTheme, theme.accentSource == AccentSource::Custom, overridesText);
       });
       m_desktopTheme.setChangeCallback([this] { m_config.reloadAllSections(); });
       applyStyle();

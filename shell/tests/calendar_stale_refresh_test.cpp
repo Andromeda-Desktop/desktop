@@ -94,7 +94,7 @@ namespace {
     CalendarService calendar(config, http, store, keys, dirs);
     calendar.initialize();
 
-    const CalendarConfig::Account account = config.config().calendar.accounts.at(0);
+    const CalendarConfig::Account account = calendarSettings(config.config()).accounts.at(0);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (!calendar.accountStatus(account).phase.has_value()) {
       if (std::chrono::steady_clock::now() > deadline) {

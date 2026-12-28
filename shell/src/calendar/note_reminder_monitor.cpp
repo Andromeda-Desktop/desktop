@@ -5,6 +5,7 @@
 #include "core/log.h"
 #include "i18n/i18n.h"
 #include "notes/notes_service.h"
+#include "notes/notes_settings.h"
 #include "notification/notification_manager.h"
 #include "time/time_format.h"
 
@@ -78,7 +79,7 @@ void NoteReminderMonitor::initialize() {
 void NoteReminderMonitor::onConfigReload() { apply(); }
 
 void NoteReminderMonitor::apply() {
-  if (!m_configService.config().notes.reminders) {
+  if (!notesSettings(m_configService.config()).reminders) {
     if (m_engine != nullptr) {
       m_engine->closeAll();
       m_engine.reset();

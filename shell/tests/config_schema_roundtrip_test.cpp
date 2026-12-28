@@ -16,7 +16,12 @@
 #include "pipewire/audio_settings_schema.h"
 #include "security/storage_settings_schema.h"
 #include "system/system_settings.h"
+#include "system/brightness_settings.h"
+#include "system/location_settings.h"
+#include "system/night_light_settings.h"
+#include "system/weather_settings.h"
 #include "bar/bar_widget_config.h"
+#include "calendar/calendar_settings_schema.h"
 #include "config/accessibility_settings.h"
 #include "capture/screenshot_settings.h"
 #include "control_center/control_center_settings_schema.h"
@@ -27,11 +32,14 @@
 #include "config/schema/config_sections.h"
 #include "config/schema/engine.h"
 #include "config/schema/ranges.h"
+#include "config/theme_settings.h"
 #include "core/input/key_chord.h"
 #include "desktop_icons/desktop_icons_settings.h"
 #include "dock/dock_settings.h"
 #include "idle/idle_action.h"
+#include "hooks/hook_settings.h"
 #include "idle/idle_settings.h"
+#include "notes/notes_settings.h"
 #include "launcher/launcher_settings_schema.h"
 #include "notification/notification_settings.h"
 #include "protocols/toml.h"
@@ -345,7 +353,7 @@ not_a_setting = true
         .enableScreenshotSounds = false,
         .soundVolume = 0.73F,
     };
-    c.weather = WeatherConfig{false, "imperial"};
+    c.features.get<WeatherConfig>() = WeatherConfig{false, "imperial"};
     c.features.get<OsdConfig>().enabled = false;
     c.features.get<LockscreenConfig>() = LockscreenConfig{
         .lockBeforeSuspend = false,
@@ -356,12 +364,13 @@ not_a_setting = true
         .blurIntensity = 0.6F,
         .tintIntensity = 0.25F,
     };
-    c.nightlight = NightLightConfig{true, true, 6000, 3500}; // gap satisfied
-    c.location.autoLocate = true;
-    c.location.address = "Berlin";
-    c.location.customSchedule = true;
-    c.location.sunset = "20:30";
-    c.location.sunrise = "06:15";
+    c.features.get<NightLightConfig>() = NightLightConfig{true, true, 6000, 3500}; // gap satisfied
+    LocationConfig& location = c.features.get<LocationConfig>();
+    location.autoLocate = true;
+    location.address = "Berlin";
+    location.customSchedule = true;
+    location.sunset = "20:30";
+    location.sunrise = "06:15";
     c.features.get<NotificationSettings>() = NotificationSettings{
         .enableDaemon = false,
         .showAppName = false,
@@ -398,11 +407,12 @@ not_a_setting = true
         .launcherPosition = DockLauncherPosition::End,
         .pinned = std::vector<std::string>{"org.gnome.Nautilus.desktop"},
     }};
-    c.brightness.enableDdcutil = true;
-    c.brightness.ddcutilIgnoreMmids = {"ABC123"};
-    c.brightness.scheduled = true;
-    c.brightness.scheduledNight = 0.25F;
-    c.brightness.monitorOverrides = {
+    BrightnessConfig& brightness = c.features.get<BrightnessConfig>();
+    brightness.enableDdcutil = true;
+    brightness.ddcutilIgnoreMmids = {"ABC123"};
+    brightness.scheduled = true;
+    brightness.scheduledNight = 0.25F;
+    brightness.monitorOverrides = {
         {"DP-1", BrightnessBackendPreference::Ddcutil, std::nullopt, 7},
         {"eDP-1", std::nullopt, "intel_backlight", std::nullopt, 0.8F, 0.3F},
     };
@@ -413,12 +423,13 @@ not_a_setting = true
     controlCenter.calendarTab.showEventsCard = false;
     controlCenter.calendarTab.showWeekNumbers = true;
     controlCenter.calendarTab.nepaliCalendar = true;
-    c.calendar.enabled = true;
-    c.calendar.dedupeEvents = true;
-    c.calendar.reminders.enabled = false;
-    c.calendar.reminders.defaultLeadMinutes = 25;
-    c.notes.reminders = false;
-    c.calendar.accounts = {
+    CalendarConfig& calendar = c.features.get<CalendarConfig>();
+    calendar.enabled = true;
+    calendar.dedupeEvents = true;
+    calendar.reminders.enabled = false;
+    calendar.reminders.defaultLeadMinutes = 25;
+    c.features.get<NotesConfig>().reminders = false;
+    calendar.accounts = {
         {"acc1", "google", "Work", "#ff0000", "", "", "", {}},
         {"acc2",
          "caldav",
@@ -431,8 +442,8 @@ not_a_setting = true
          CalendarCredentialSource::File,
          "/run/agenix/noctalia-caldav"},
     };
-    c.hooks.commands[0] = {"notify-send hi"};
-    c.hooks.commands[2] = {"cmd-a", "cmd-b"};
+    c.features.get<HooksConfig>().commands[0] = {"notify-send hi"};
+    c.features.get<HooksConfig>().commands[2] = {"cmd-a", "cmd-b"};
     // Explicit normalized actions so normalizeIdleBehaviorAction is a no-op on read.
     c.features.get<IdleSettings>().behaviors = {
         {"dim", true, 60, "lock", "", "", true},
@@ -513,8 +524,8 @@ not_a_setting = true
     session.power.suspend = "zzz";
     session.power.reboot = "sudo -n reboot";
     session.power.shutdown = "sudo -n poweroff";
-    c.theme.mode = ThemeMode::Light;
-    c.theme.shellMode = ShellThemeMode::Auto;
+    c.features.get<ThemeConfig>().mode = ThemeMode::Light;
+    c.features.get<ThemeConfig>().shellMode = ShellThemeMode::Auto;
     c.features.get<AccessibilityConfig>().uiScale = 1.25F;
     c.features.get<AccessibilityConfig>().highContrast = true;
     c.features.get<OnScreenKeyboardConfig>() = {
@@ -825,7 +836,7 @@ location = "https://example.invalid/untrusted"
       const toml::table table = toml::parse(accountConfig);
       CalendarConfig calendar;
       Diagnostics diagnostics;
-      readInto(table, calendar, calendarSchema(), "calendar", diagnostics);
+      readInto(table, calendar, calendarSettingsSchema(), "calendar", diagnostics);
       return diagnostics;
     };
 

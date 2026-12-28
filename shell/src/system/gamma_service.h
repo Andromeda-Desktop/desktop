@@ -2,6 +2,8 @@
 
 #include "config/config_service.h"
 #include "core/timer_manager.h"
+#include "system/location_settings.h"
+#include "system/night_light_settings.h"
 
 #include <chrono>
 #include <cstdint>

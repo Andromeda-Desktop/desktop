@@ -1,6 +1,7 @@
 #include "wallpaper/wallpaper_paths.h"
 
 #include "config/config_types.h"
+#include "config/theme_settings.h"
 #include "util/file_utils.h"
 
 #include <filesystem>

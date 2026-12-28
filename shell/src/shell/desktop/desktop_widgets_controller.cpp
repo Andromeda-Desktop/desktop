@@ -3,6 +3,7 @@
 #include "widgets/placed_widgets.h"
 #include "widgets/plugin_setting_specs.h"
 
+#include "calendar/calendar_settings.h"
 #include "compositors/compositor_detect.h"
 #include "compositors/compositor_platform.h"
 #include "config/accessibility_settings.h"
@@ -135,7 +136,7 @@ void DesktopWidgetsController::initialize(const DesktopWidgetsControllerServices
           // A mask is dropped when its output's wallpaper path changes, which is not part of the config.
           return !m_wallpaperMasks.empty()
               || change.wallpaper
-              || change.calendar
+              || change.changed<CalendarConfig>()
               || change.changed<AccessibilityConfig>()
               || change.changed<DesktopWidgetsConfig>()
               || change.changed<PluginsConfig>()
@@ -745,7 +746,7 @@ void DesktopWidgetsController::handleConfigReload() {
   }
   pruneWallpaperMasks();
 
-  const bool calendarChanged = m_config != nullptr && m_config->lastChange().calendar;
+  const bool calendarChanged = m_config != nullptr && m_config->lastChange().changed<CalendarConfig>();
   loadFromConfig();
   if (const float scale = uiScale(); scale != m_uiScale) {
     m_uiScale = scale;

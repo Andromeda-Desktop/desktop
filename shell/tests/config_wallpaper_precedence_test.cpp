@@ -1,5 +1,6 @@
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "config/theme_settings.h"
 #include "async_file_wait.h"
 
 #include <cstdlib>
@@ -145,7 +146,7 @@ namespace {
              "[[wallpaper.favorite]]\npath = \"/tmp/explicit.png\"\ntheme_mode = \"light\"\n";
     }
     ConfigService config;
-    expect(config.config().theme.mode == ThemeMode::Dark, "global theme mode was not read");
+    expect(themeSettings(config.config()).mode == ThemeMode::Dark, "global theme mode was not read");
 
     config.addWallpaperFavorite("/tmp/bookmark.png");
     config.forceReload();
@@ -153,12 +154,12 @@ namespace {
     expect(bookmark != nullptr && !bookmark->themeMode.has_value(), "path-only favorite gained a theme mode");
 
     config.applyWallpaperSelection(std::nullopt, "/tmp/bookmark.png", bookmark, {});
-    expect(config.config().theme.mode == ThemeMode::Dark, "path-only favorite changed the global theme mode");
+    expect(themeSettings(config.config()).mode == ThemeMode::Dark, "path-only favorite changed the global theme mode");
 
     config.applyWallpaperSelection(
         std::nullopt, "/tmp/explicit.png", config.wallpaperFavorite("/tmp/explicit.png"), {}
     );
-    expect(config.config().theme.mode == ThemeMode::Light, "favorite theme_mode was not applied");
+    expect(themeSettings(config.config()).mode == ThemeMode::Light, "favorite theme_mode was not applied");
     expect(waitFileWritten(root / "state" / "andromeda" / "shell" / "overrides.toml"), "overrides.toml write did not finish");
 
     ::unsetenv("ANDROMEDA_CONFIG_HOME");

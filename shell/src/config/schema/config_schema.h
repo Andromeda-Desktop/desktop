@@ -8,19 +8,10 @@
 // emission order.
 namespace andromeda::config::schema {
 
-  const Schema<WeatherConfig>& weatherSchema();
-  const Schema<NightLightConfig>& nightlightSchema();
-  const Schema<LocationConfig>& locationSchema();
-  const Schema<BrightnessConfig>& brightnessSchema();
   const Schema<ShellConfig::PanelConfig>& panelSchema();           // [shell.panel]
   const Schema<WallpaperAutomationConfig>& wallpaperAutomationRowsSchema(); // [wallpaper.automation]
   const Schema<ShellConfig::ShadowConfig>& shellShadowRowsSchema();         // [shell.shadow]
-  const Schema<CalendarConfig::Reminders>& calendarRemindersSchema();
-  const Schema<CalendarConfig>& calendarSchema();
-  const Schema<NotesConfig>& notesSchema();
-  const Schema<HooksConfig>& hooksSchema();
   const Schema<WallpaperConfig>& wallpaperSchema();
-  const Schema<ThemeConfig>& themeSchema();
   const Schema<ShellConfig>& shellSchema();
 
   // True if `path` (a `{section, key, ...}` override path, e.g. {"shell","ui_scale"}

@@ -270,9 +270,10 @@ WeatherService::WeatherService(ConfigService& configService, HttpClient& httpCli
     : m_configService(configService), m_httpClient(httpClient) {}
 
 void WeatherService::initialize() {
-  m_activeConfig = m_configService.config().weather;
+  m_activeConfig = weatherSettings(m_configService.config());
   m_configService.addReloadCallback(
-      [](const ConfigChangeSet& change) { return change.weather; }, [this] { onConfigReload(); }, "weather"
+      [](const ConfigChangeSet& change) { return change.changed<WeatherConfig>(); }, [this] { onConfigReload(); },
+      "weather"
   );
   loadCache();
   requestRefresh();
@@ -480,7 +481,7 @@ std::string WeatherService::descriptionForCode(std::int32_t code) {
 
 void WeatherService::onConfigReload() {
   const WeatherConfig previousConfig = m_activeConfig;
-  const WeatherConfig nextConfig = m_configService.config().weather;
+  const WeatherConfig nextConfig = weatherSettings(m_configService.config());
   if (previousConfig == nextConfig) {
     return;
   }

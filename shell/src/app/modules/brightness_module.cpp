@@ -10,8 +10,10 @@
 #include "protocols/xdg_dirs.h"
 #include "system/brightness_schedule.h"
 #include "system/brightness_service.h"
+#include "system/brightness_settings.h"
 #include "system/day_night_schedule.h"
 #include "system/location_service.h"
+#include "system/night_light_settings.h"
 
 #include <algorithm>
 #include <cmath>
@@ -55,12 +57,12 @@ BrightnessModule::~BrightnessModule() = default;
 
 // The schedule also reads the sunrise and sunset settings.
 bool BrightnessModule::reads(const ConfigChangeSet& change) const {
-  return m_service != nullptr && (change.brightness || change.location);
+  return m_service != nullptr && (change.changed<BrightnessConfig>() || change.changed<LocationConfig>());
 }
 
 void BrightnessModule::start(const Config& config) {
   try {
-    m_service = std::make_unique<BrightnessService>(m_systemBus, m_platform, config.brightness, m_dirs);
+    m_service = std::make_unique<BrightnessService>(m_systemBus, m_platform, brightnessSettings(config), m_dirs);
     m_service->setChangeCallback([this] {
       giveBackOwedLevels();
       applyStep();
@@ -89,7 +91,7 @@ void BrightnessModule::reload(const Config& config) {
   if (m_service == nullptr) {
     return;
   }
-  m_service->reload(config.brightness);
+  m_service->reload(brightnessSettings(config));
   syncAmbientLight();
   applySchedule();
   m_hooks.reloaded();
@@ -151,7 +153,7 @@ void BrightnessModule::applyStep() {
 }
 
 float BrightnessModule::lowPowerLevel(float from) const {
-  return DimmedLevels::lowPower(from, m_config.config().brightness.minimumBrightness);
+  return DimmedLevels::lowPower(from, brightnessSettings(m_config.config()).minimumBrightness);
 }
 
 DimmedLevels BrightnessModule::dimmedLevels() const {
@@ -220,14 +222,14 @@ void BrightnessModule::giveBackLevelsAtExit() {
 }
 
 void BrightnessModule::syncAmbientLight() {
-  if (!m_config.config().brightness.automatic) {
+  if (!brightnessSettings(m_config.config()).automatic) {
     // The schedule or the user moves the panels now; automatic brightness must not learn from that when it is back.
     m_ambientSet.clear();
     m_ambientLux = -1.0;
   }
   const bool want = m_systemBus != nullptr
-      && ((m_service != nullptr && m_config.config().brightness.automatic)
-          || m_config.config().nightlight.adaptive);
+      && ((m_service != nullptr && brightnessSettings(m_config.config()).automatic)
+          || nightLightSettings(m_config.config()).adaptive);
   if (want == (m_ambientLight != nullptr)) {
     return;
   }
@@ -240,7 +242,7 @@ void BrightnessModule::syncAmbientLight() {
   }
   try {
     const auto onReading = [this](double lux, int kelvin) {
-      if (m_config.config().brightness.automatic) {
+      if (brightnessSettings(m_config.config()).automatic) {
         applyAmbientLight(lux);
       }
       m_hooks.ambientKelvin(kelvin);
@@ -259,7 +261,7 @@ void BrightnessModule::applyAmbientLight(double lux) {
   if (m_service == nullptr || idleDimHeld()) {
     return;
   }
-  const float floor = m_config.config().brightness.minimumBrightness;
+  const float floor = brightnessSettings(m_config.config()).minimumBrightness;
   const std::vector<BrightnessDisplay> displays = m_service->displays();
   for (const auto& d : displays) {
     if (!d.controllable || !ambientSetsBrightness(d.id, true, true)) {
@@ -294,25 +296,24 @@ void BrightnessModule::applyAmbientLight(double lux) {
 // or low-power step.
 void BrightnessModule::applySchedule() {
   const auto& config = m_config.config();
-  const LocationConfig& location = config.location;
+  const LocationConfig& location = locationSettings(config);
+  const BrightnessConfig& brightness = brightnessSettings(config);
   const auto resolved = m_location.resolvedLocation();
   const std::optional<double> lat = resolved ? std::optional(resolved->latitude) : std::nullopt;
   const std::optional<double> lon = resolved ? std::optional(resolved->longitude) : std::nullopt;
   const bool usable = day_night_schedule::isManualMode(location) ? day_night_schedule::hasUsableCustomTimes(location)
                                                                  : lat && lon;
-  if (m_service == nullptr || !config.brightness.scheduled || !usable) {
+  if (m_service == nullptr || !brightness.scheduled || !usable) {
     m_scheduleTimer.stop();
     return;
   }
   const auto at = day_night_schedule::evaluate(location, lat, lon);
-  auto delay = brightness_schedule::nextDelay(at, config.brightness.scheduledDay, config.brightness.scheduledNight);
+  auto delay = brightness_schedule::nextDelay(at, brightness.scheduledDay, brightness.scheduledNight);
   if (!idleDimHeld()) {
     const bool sensor = m_ambientLight != nullptr && !m_ambientLight->noSensor();
     const std::vector<BrightnessDisplay> displays = m_service->displays();
     for (const auto& d : displays) {
-      if (!d.controllable
-          || ambientSetsBrightness(d.id, sensor, config.brightness.automatic)
-          || m_dimmedFrom.contains(d.id)) {
+      if (!d.controllable || ambientSetsBrightness(d.id, sensor, brightness.automatic) || m_dimmedFrom.contains(d.id)) {
         continue;
       }
       const auto [day, night] = m_service->scheduledLevels(d.id);
@@ -338,7 +339,7 @@ void BrightnessModule::applyIdleDim(IdleDimSource source, bool dim) {
   }
   const idle_dim::Level previous = std::exchange(m_idleDimLevel, next);
   constexpr auto kDimFade = std::chrono::milliseconds(1500);
-  const float minimum = m_config.config().brightness.minimumBrightness;
+  const float minimum = brightnessSettings(m_config.config()).minimumBrightness;
   m_hooks.suppressOsd(std::chrono::seconds(2));
   for (const auto& d : m_service->displays()) {
     if (previous == idle_dim::Level::None) {

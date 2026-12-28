@@ -1,6 +1,5 @@
 #pragma once
 
-#include "config/config_types.h"
 #include "dbus/upower/upower_service.h"
 #include "hooks/hook_manager.h"
 

@@ -2,7 +2,7 @@
 
 #include "core/latest_request.h"
 #include "protocols/backoff.h"
-#include "config/config_types.h"
+#include "system/weather_settings.h"
 
 #include <chrono>
 #include <cstdint>

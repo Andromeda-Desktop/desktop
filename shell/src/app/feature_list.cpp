@@ -1,17 +1,25 @@
 #include "alerts/battery_settings_schema.h"
 #include "bar/bar_settings_schema.h"
+#include "calendar/calendar_settings_schema.h"
 #include "capture/screenshot_settings_schema.h"
 #include "config/accessibility_settings_schema.h"
 #include "config/feature_settings.h"
+#include "config/theme_settings_schema.h"
 #include "control_center/control_center_settings_schema.h"
 #include "dbus/bluetooth/bluetooth_settings_schema.h"
 #include "lockscreen/lockscreen_settings_schema.h"
 #include "pipewire/audio_settings_schema.h"
 #include "security/storage_settings_schema.h"
 #include "system/system_settings_schema.h"
+#include "system/brightness_settings_schema.h"
+#include "system/location_settings_schema.h"
+#include "system/night_light_settings_schema.h"
+#include "system/weather_settings_schema.h"
 #include "desktop_icons/desktop_icons_settings_schema.h"
 #include "dock/dock_settings_schema.h"
 #include "idle/idle_settings_schema.h"
+#include "hooks/hook_settings_schema.h"
+#include "notes/notes_settings_schema.h"
 #include "launcher/launcher_settings_schema.h"
 #include "notification/notification_settings_schema.h"
 #include "scripting/plugins_config.h"
@@ -55,6 +63,14 @@ namespace andromeda::config {
         &settings::pluginSettingsFeature(),
         &desktop_settings::desktopWidgetsFeature(),
         &desktop_settings::lockscreenWidgetsFeature(),
+        &weatherFeatureSettings(),
+        &brightnessFeatureSettings(),
+        &nightLightFeatureSettings(),
+        &locationFeatureSettings(),
+        &notesFeatureSettings(),
+        &hooksFeatureSettings(),
+        &calendarFeatureSettings(),
+        &themeFeatureSettings(),
     };
     return features;
   }

@@ -27,6 +27,7 @@
 #include "compositors/andromeda/andromeda_games.h"
 #include "compositors/compositor_detect.h"
 #include "config/config_types.h"
+#include "config/theme_settings.h"
 #include "core/build_info.h"
 #include "core/deferred_call.h"
 #include "core/files/resource_paths.h"
@@ -572,7 +573,8 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
   initLogLevelFromEnvironment();
   kLog.info("andromeda-shell {}", noctalia::build_info::displayVersion());
   m_configService.setTokenSource([this](const Config& config, const std::optional<std::string>& overridesText) {
-    return m_desktopTheme.sync(config.theme.desktopTheme, config.theme.accentSource == AccentSource::Custom, overridesText);
+    const ThemeConfig& theme = themeSettings(config);
+    return m_desktopTheme.sync(theme.desktopTheme, theme.accentSource == AccentSource::Custom, overridesText);
   });
   m_desktopTheme.setChangeCallback([this] { m_configService.reloadAllSections(); });
   m_configService.moveLegacyThemeKeys();
@@ -639,7 +641,7 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
   runStartupPhase("buildPollSources", [this] { (void)buildPollSources(); });
 
   runStartupPhase("startup hooks", [this] {
-    m_hooksModule->service().reload(m_configService.config().hooks);
+    m_hooksModule->service().reload(hooksSettings(m_configService.config()));
     m_hooksModule->service().fire(HookKind::Started);
   });
 

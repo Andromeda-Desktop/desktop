@@ -1,6 +1,7 @@
 #include "app/modules/night_light_module.h"
 
 #include "config/config_service.h"
+#include "system/brightness_settings.h"
 #include "system/location_service.h"
 
 #include <utility>
@@ -12,12 +13,12 @@ NightLightModule::NightLightModule(
 
 // Automatic brightness decides with night light whether the sensor is followed.
 bool NightLightModule::reads(const ConfigChangeSet& change) const {
-  return change.nightlight || change.location || change.brightness;
+  return change.changed<NightLightConfig>() || change.changed<LocationConfig>() || change.changed<BrightnessConfig>();
 }
 
 void NightLightModule::start(const Config& config) {
   m_service.setLocationResolving(m_location.resolving());
-  m_service.reload(config.nightlight, config.location);
+  m_service.reload(nightLightSettings(config), locationSettings(config));
   m_service.setModeWriter([this](bool enabled, bool force) {
     (void)m_config.setOverrides({{{"nightlight", "enabled"}, enabled}, {{"nightlight", "force"}, force}});
   });
@@ -26,6 +27,6 @@ void NightLightModule::start(const Config& config) {
 }
 
 void NightLightModule::reload(const Config& config) {
-  m_service.reload(config.nightlight, config.location);
+  m_service.reload(nightLightSettings(config), locationSettings(config));
   m_hooks.reloaded();
 }

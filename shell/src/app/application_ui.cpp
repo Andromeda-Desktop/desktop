@@ -35,6 +35,7 @@
 #include "compositors/settings_control.h"
 #include "compositors/settings_writes.h"
 #include "compositors/shortcut_actions.h"
+#include "calendar/calendar_settings.h"
 #include "config/config_types.h"
 #include "core/build_info.h"
 #include "core/deferred_call.h"
@@ -74,6 +75,9 @@
 #include "dbus/tray/tray_service.h"
 #include "dbus/udisks/udisks_service.h"
 #include "dbus/upower/upower_service.h"
+#include "system/location_settings.h"
+#include "system/night_light_settings.h"
+#include "system/weather_settings.h"
 #include "debug/debug_service.h"
 #include "dock/dock_settings.h"
 #include "i18n/i18n.h"
@@ -104,6 +108,7 @@
 #include "launcher/web_search_provider.h"
 #include "launcher/window_provider.h"
 #include "config/accessibility_settings.h"
+#include "config/theme_settings.h"
 #include "control_center/control_center_settings.h"
 #include "lockscreen/lockscreen_settings.h"
 #include "net/url_open.h"
@@ -340,7 +345,7 @@ void Application::initUiRenderSurfacesAndSettings() {
   m_wallpaper.setSunTimes([this] {
     const auto place = locationService().resolvedLocation();
     return day_night_schedule::sunTimes(
-        m_configService.config().location, place ? std::optional(place->latitude) : std::nullopt,
+        locationSettings(m_configService.config()), place ? std::optional(place->latitude) : std::nullopt,
         place ? std::optional(place->longitude) : std::nullopt
     );
   });
@@ -1244,7 +1249,7 @@ void Application::initPanelManagerAndPanels() {
     launcherPanel->addProvider(std::move(apps));
     launcherPanel->addProvider(std::make_unique<WallpaperProvider>(&m_configService, &m_wayland, [this] {
       const ThemeMode mode = wallpaper::effectiveThemeMode(
-          shellThemeMode(m_configService.config().theme), m_themeService.isLightMode()
+          shellThemeMode(themeSettings(m_configService.config())), m_themeService.isLightMode()
       );
       return wallpaper::resolveGlobalWallpaperDirectory(m_configService.config().wallpaper, mode);
     }));
@@ -2074,8 +2079,8 @@ void Application::initNotificationAndOsd() {
         return change.shell
             || change.changed<AccessibilityConfig>()
             || change.changed<ControlCenterConfig>()
-            || change.weather
-            || change.calendar
+            || change.changed<WeatherConfig>()
+            || change.changed<CalendarConfig>()
             || change.changed<AudioConfig>()
             || change.changed<BarSettings>()
             || change.changed<BarWidgets>()
@@ -2299,7 +2304,7 @@ void Application::initBarDockAndLayout() {
         return m_panelManager.isOpen()
             || change.shell
             || change.changed<AccessibilityConfig>()
-            || change.theme
+            || change.changed<ThemeConfig>()
             || change.changed<BarSettings>()
             || change.changed<BarWidgets>()
             || change.changed<DockSettings>()
@@ -2509,7 +2514,10 @@ void Application::initWidgetControllersAndCallbacks() {
   // A quick button on the desktop shows a setting (room light), or is off while its feature is off.
   m_configService.addReloadCallback(
       [](const ConfigChangeSet& change) {
-        return change.nightlight || change.weather || change.shell || change.changed<settings::PluginSettings>();
+        return change.changed<NightLightConfig>()
+            || change.changed<WeatherConfig>()
+            || change.shell
+            || change.changed<settings::PluginSettings>();
       },
       [this] { m_desktopWidgetsController.requestUpdate(); }, "desktop-quick-buttons"
   );
@@ -2566,7 +2574,9 @@ void Application::initWidgetControllersAndCallbacks() {
   );
   m_configService.addReloadCallback(
       // The family comes from the theme's tokens, the text scale from accessibility.
-      [](const ConfigChangeSet& change) { return change.theme || change.changed<AccessibilityConfig>(); },
+      [](const ConfigChangeSet& change) {
+        return change.changed<ThemeConfig>() || change.changed<AccessibilityConfig>();
+      },
       [syncShellFont] { (*syncShellFont)(); }, "shell-font-family"
   );
   for (const auto& file : system_font::watchFiles()) {

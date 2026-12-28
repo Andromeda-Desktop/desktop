@@ -8,6 +8,7 @@
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "config/theme_settings.h"
 #include "core/log.h"
 #include "core/process/process.h"
 #include "core/shared_worker.h"
@@ -1249,7 +1250,7 @@ namespace {
         .lockscreen = lockscreenSettings(c),
         .onScreenKeyboard = onScreenKeyboardSettings(c),
         .palette = ::palette,
-        .pureBlack = c.theme.pureBlackDark,
+        .pureBlack = themeSettings(c).pureBlackDark,
         .uiScale = accessibilitySettings(c).uiScale,
         .language = std::string(i18n::Service::instance().language()),
         .clockInkFrom = g_clockInkFrom,

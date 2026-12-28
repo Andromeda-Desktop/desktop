@@ -7,6 +7,7 @@
 #include "core/input/keybind_matcher.h"
 #include "i18n/i18n.h"
 #include "notes/notes_service.h"
+#include "notes/notes_settings.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/color.h"
 #include "render/core/renderer.h"
@@ -552,7 +553,7 @@ void QuickCapturePanel::showInfo() {
     }
     m_when->setText(text);
   }
-  m_reminds->setVisible(told && m_config.config().notes.reminders && desk::notes::ahead(m_phrase->when, now));
+  m_reminds->setVisible(told && notesSettings(m_config.config()).reminders && desk::notes::ahead(m_phrase->when, now));
   if (timeComes) {
     fadeIn(*m_clockGlyph);
     fadeIn(*m_when);

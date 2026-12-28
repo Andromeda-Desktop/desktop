@@ -2,6 +2,7 @@
 // the same inotify batch as that echo, or after an echo that never arrived, must still reload.
 
 #include "config/config_service.h"
+#include "config/theme_settings.h"
 #include "protocols/async_file_writer.h"
 #include "core/timer_manager.h"
 #include "scripting/plugins_config.h"
@@ -193,7 +194,7 @@ int main() {
   expect(waitFor(dirs, [&] { return !onStartup(); }), "an undo applies while the shell runs");
 
   // The compositor may tell of the imported scheme before the shell reads the new files.
-  const auto mode = [&] { return shellThemeMode(config.config().theme); };
+  const auto mode = [&] { return shellThemeMode(themeSettings(config.config())); };
   const auto overridesText = [&] {
     std::ifstream in(overrides);
     return std::string(std::istreambuf_iterator<char>(in), {});
