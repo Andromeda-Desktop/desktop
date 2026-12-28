@@ -10,6 +10,8 @@ OUT=${OUT:-$(pwd)/artifacts/lock-editor}
 source "$(dirname "$0")/lib.sh"
 rm -rf "$OUT"
 boot_headless 1
+# The Free part counts on a widget 160 wide: the size at scale 1.
+printf '\n[accessibility]\nui_scale = 1.0\n' >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
 
 with_noctalia '
   fail() { echo "FAIL: $*" >&2; exit 1; }
