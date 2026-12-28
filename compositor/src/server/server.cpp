@@ -3490,7 +3490,7 @@ namespace andromeda {
       if (!output->wlr()->enabled) {
         continue;
       }
-      if (fx_renderer_redraw_pending(m_renderer, output->wlr())) {
+      if (fx_renderer_redraw_pending(m_renderer, output->wlr()) || output->effectFrameLeft()) {
         return false;
       }
       const WorkspaceGroup* group = output->workspaceGroup();

@@ -172,6 +172,10 @@ namespace andromeda {
     [[nodiscard]] float effectSeconds() const { return m_effectSeconds; }
     // Effect instances on this output that need frames of their own.
     [[nodiscard]] unsigned effectEligible() const;
+    // Nothing asks for effect frames any more, but one asked for earlier is still to come.
+    [[nodiscard]] bool effectFrameLeft() const {
+      return effectEligible() == 0 && (m_effectFrameDue || m_effectFrameArmed);
+    }
     void onGammaChanged(wlr_gamma_control_v1* control);
     [[nodiscard]] bool applyOutputState();
     // Re-applies the output state only when the refresh cap changes the automatic mode.
