@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Files tabs and Open In. Fails when:
-#   - one tab shows no strip, fills it, or shows a close button that would close the window,
+#   - one tab shows no strip, is wider than its name needs, or shows a close button that would close the window,
+#   - a tab beside it changes its width,
 #   - a right click on a tab opens no menu, or Duplicate Tab in it does not copy the tab,
 #   - a drag along the strip does not move the tab, or a drag off it does not open the tab in a window of its own,
 #   - a middle click does not close a tab, or closing another tab changes the shown one,
@@ -49,7 +50,7 @@ P() { run "$POINTER" 1280 720 "$@" > /dev/null; }
 wait_log 0 "geometry tab 0 " || fail "one tab shows no tab strip"
 wait_log 0 "geometry tab-add " || fail "the strip has no + button"
 read -r x _ <<< "$(at "tab 0")"; read -r x2 _ <<< "$(at "tab-add")"
-((x2 - x < 200)) || fail "the only tab is stretched: its middle is $((x2 - x)) px before the + button"
+((x2 - x < 100)) || fail "the only tab is stretched: its middle is $((x2 - x)) px before the + button"
 ! grep -q "geometry tab-close" "$LOG" || fail "the only tab has a close button"
 m=$(mark); keys tap 102 tap 28 # Home, Enter
 wait_log "$m" "geometry tab 0 beta " || fail "the only tab does not follow the folder"
@@ -63,6 +64,8 @@ m=$(mark); keys mod control tap 28 mod none
 wait_log "$m" "tab new 2 of 2" || fail "Ctrl+Enter opened no tab"
 wait_log "$m" "location $A/beta\$" || fail "Ctrl+Enter did not open beta"
 settle
+read -r x2 _ <<< "$(at "tab 0")"
+((x2 - x <= 1 && x - x2 <= 1)) || fail "the first tab changed its width when a second one opened: its middle went from $x to $x2"
 m=$(mark); P move $(at "tab 0") click 273
 wait_log "$m" "menu tab 1\$" || fail "a right click on the first tab opened no menu"
 settle; run grim "$OUT/1-tab-menu.png"

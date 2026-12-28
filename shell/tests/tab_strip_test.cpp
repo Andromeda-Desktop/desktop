@@ -1,11 +1,13 @@
 // Tabs that open, close, move and resize at random, also while others still travel. In every frame a change by itself moves
-// no tab, tabs never overlap once they rest, and each ends where the layout puts it.
+// no tab, tabs never overlap once they rest, and each ends where the layout puts it: as wide as its name, or with too
+// little room as wide as every other that has to give way.
 #include "render/animation/animation_manager.h"
 #include "render/core/renderer.h"
 #include "render/core/texture_manager.h"
 #include "tests/test_check.h"
 #include "ui/files/tab_strip.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -55,17 +57,18 @@ int main() {
   std::map<std::uint64_t, Node*> nodes;
   std::vector<std::uint64_t> tabs{1, 2};
   float width = 800.0F;
-  float most = 0.0F; // a tab's maximum width; 0 is none
+  std::map<std::uint64_t, float> names; // the widths of some names; the others have one of their own
+  const auto name = [&](std::uint64_t id) { return names.contains(id) ? names[id] : 40.0F + static_cast<float>(id * 37 % 260); };
+  const auto wanted = [&](std::uint64_t id) { return std::min(240.0F, name(id)); };
   const auto build = [&](std::uint64_t current) {
     strip.begin(1.0F);
     nodes.clear();
     for (const std::uint64_t id : tabs) {
       auto tab = std::make_unique<Flex>();
       tab->setMinHeight(32.0F);
-      tab->setFlexGrow(1.0F);
-      tab->setMaxWidth(most);
+      tab->setMaxWidth(240.0F);
       auto content = std::make_unique<Content>();
-      content->setMinWidth(40.0F);
+      content->setMinWidth(name(id));
       tab->addChild(std::move(content));
       nodes[id] = tab.get();
       strip.addTab(id, std::move(tab), id == current);
@@ -76,12 +79,22 @@ int main() {
   // The layout puts each tab on a whole pixel.
   const auto resting = [&] {
     float edge = 8.0F;
+    float widest = 0.0F;
     for (const std::uint64_t id : tabs) {
       const auto [left, right] = strip.restOf(nodes[id]);
       TEST_CHECK(std::abs(left - edge) <= 1.0F && right > left);
       edge = right + 4.0F;
+      widest = std::max(widest, right - left);
     }
-    TEST_CHECK(std::abs(edge - 4.0F - (width - 8.0F)) <= 1.0F);
+    const float end = edge - 4.0F;
+    TEST_CHECK(end <= width - 8.0F + 1.0F);
+    for (const std::uint64_t id : tabs) {
+      const auto [left, right] = strip.restOf(nodes[id]);
+      const float shown = right - left;
+      TEST_CHECK(shown <= wanted(id) + 0.01F);
+      // Only a full strip cuts a tab, and only the widest.
+      TEST_CHECK(shown >= wanted(id) - 0.01F || (std::abs(end - (width - 8.0F)) <= 1.0F && shown >= widest - 0.01F));
+    }
   };
   build(1);
   layout();
@@ -141,19 +154,54 @@ int main() {
   }
   TEST_CHECK(!animations.hasActive());
 
-  // With a maximum a lone tab keeps it, and a second one opens beside it and leaves it where it is.
-  most = 240.0F;
+  const auto rests = [&](std::uint64_t id, float left, float right) {
+    const auto at = strip.restOf(nodes[id]);
+    TEST_CHECK(std::abs(at.first - left) <= 0.01F && std::abs(at.second - right) <= 0.01F);
+  };
+  // A lone tab is as wide as its name, a second one opens beside it and leaves it where it is, and a long name ends at
+  // the maximum.
+  names = {{1, 90.0F}, {2, 500.0F}, {3, 150.0F}};
   width = 800.0F;
   strip.begin(1.0F);
   strip.forget();
   tabs = {1};
   build(1);
   layout();
-  TEST_CHECK(strip.restOf(nodes[1]) == std::pair(8.0F, 248.0F));
+  rests(1, 8.0F, 98.0F);
   tabs = {1, 2};
   build(2);
   layout();
-  TEST_CHECK(strip.restOf(nodes[1]) == std::pair(8.0F, 248.0F));
-  TEST_CHECK(strip.restOf(nodes[2]) == std::pair(252.0F, 492.0F));
+  rests(1, 8.0F, 98.0F);
+  rests(2, 102.0F, 342.0F);
+
+  // The name of a new tab can come while the tab still grows: it goes on growing to the new width.
+  step(16);
+  step(16);
+  const float grown = nodes[2]->width();
+  TEST_CHECK(grown > 0.0F && grown < 200.0F);
+  names[2] = 120.0F;
+  build(2);
+  layout();
+  rests(2, 102.0F, 222.0F);
+  TEST_CHECK(std::abs(nodes[2]->width() - grown) < 0.01F);
+  for (int i = 0; i < 200; ++i) {
+    step(16);
+  }
+  TEST_CHECK(nodes[2]->width() == 120.0F && nodes[2]->opacity() == 1.0F && !animations.hasActive());
+
+  // With too little room the widest tabs give way and a short name stays whole; then all are as wide.
+  names[2] = 500.0F;
+  tabs = {1, 2, 3};
+  width = 344.0F;
+  build(1);
+  layout();
+  rests(1, 8.0F, 98.0F);
+  rests(2, 102.0F, 217.0F);
+  rests(3, 221.0F, 336.0F);
+  width = 204.0F;
+  layout();
+  rests(1, 8.0F, 68.0F);
+  rests(2, 72.0F, 132.0F);
+  rests(3, 136.0F, 196.0F);
   return 0;
 }

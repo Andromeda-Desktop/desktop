@@ -2895,13 +2895,14 @@ void FileBrowser::refreshTabs() {
     tab->setDirection(FlexDirection::Horizontal);
     tab->setAlign(FlexAlign::Center);
     tab->setGap(Tokens::spaceP8 * s);
-    tab->setPadding(0.0F, Tokens::spaceP8 * s);
+    // A lone tab keeps the room of its close button, so it stays as it is when a second one brings the button.
+    const float closeRoom = m_tabs.size() < 2 ? (Tokens::spaceP8 + Tokens::spaceP20) * s : 0.0F;
+    tab->setPadding(0.0F, Tokens::spaceP8 * s + closeRoom, 0.0F, Tokens::spaceP8 * s);
     tab->setRadius(Style::scaledRadius(Tokens::radiusR8, s));
     tab->setFill(on ? clearColorSpec() : colorSpecFromRole(ColorRole::Fill1));
     tab->setMinHeight(Tokens::sizeControlM * s);
     tab->setMaxHeight(Tokens::sizeControlM * s);
     tab->setMaxWidth(Tokens::componentFilesTabWidth * s);
-    tab->setFlexGrow(1.0F);
     const ColorSpec ink = colorSpecFromRole(on ? ColorRole::Label1 : ColorRole::Label2);
     tab->addChild(ui::glyph({.glyph = std::string("folder"), .glyphSize = Tokens::sizeSymbolInline * s, .color = ink}));
     tab->addChild(ui::label({.text = tabTitle(i), .fontSize = Style::fontSizeCaption * s, .fontWeight = FontWeight::Medium,
