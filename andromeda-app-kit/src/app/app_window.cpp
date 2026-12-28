@@ -1768,7 +1768,7 @@ void AppWindow::applySceneFills() {
 
 float AppWindow::headerHeight() const noexcept {
   const float row = m_config.contentCard ? Tokens::componentWindowCaption : Tokens::componentWindowHeader;
-  return window_header::vertical(row, m_config.headerTopInset, m_uiScale).height;
+  return row * m_uiScale;
 }
 
 void AppWindow::setMainFill(std::optional<ColorSpec> fill) {
@@ -2381,7 +2381,7 @@ void AppWindow::updateHeaderInset(float sidebarWidth) {
   if (m_headerNode == nullptr || m_nativeControlsInset <= 0.0F) {
     return;
   }
-  const float top = window_header::vertical(0.0F, m_config.headerTopInset, m_uiScale).top;
+  const float top = Tokens::componentWindowHeaderTop * m_uiScale;
   m_headerNode->setPadding(top, kNavInset * m_uiScale, 0.0F, headerLeading(sidebarWidth));
 }
 
@@ -2498,7 +2498,7 @@ std::unique_ptr<Flex> AppWindow::buildHeader() {
   header->setAlign(FlexAlign::Center);
   header->setGap(kHeaderGap * s);
   // A card's header is its caption: 0 8 0 16 (split mockup .cap); window buttons on the left take the 8 there.
-  const float top = window_header::vertical(0.0F, m_config.headerTopInset, s).top;
+  const float top = Tokens::componentWindowHeaderTop * s;
   const float left = m_config.contentCard && !Style::windowButtonsLeft() ? Tokens::spaceP16 : kNavInset;
   header->setPadding(top, kNavInset * s, 0.0F, left * s);
   header->setFillWidth(true);
@@ -2762,7 +2762,8 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
   auto main = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
   const bool header = m_config.header && !m_contentCards && (m_config.headerWhenFullscreen || !fullscreen());
   const bool native = header && !fullscreen() && !m_config.fixedSize && m_config.parentWindow.empty();
-  m_nativeControlsInset = m_surface->setNativeWindowControls(native ? headerHeight() + 2.0F * m_cardGap : 0.0F);
+  m_nativeControlsInset = m_surface->setNativeWindowControls(
+      native ? headerHeight() + Tokens::componentWindowHeaderTop * m_uiScale + 2.0F * m_cardGap : 0.0F);
   if (header) {
     const auto headerStart = std::chrono::steady_clock::now();
     auto bar = buildHeader();

@@ -55,6 +55,7 @@ int main() {
   std::map<std::uint64_t, Node*> nodes;
   std::vector<std::uint64_t> tabs{1, 2};
   float width = 800.0F;
+  float most = 0.0F; // a tab's maximum width; 0 is none
   const auto build = [&](std::uint64_t current) {
     strip.begin(1.0F);
     nodes.clear();
@@ -62,6 +63,7 @@ int main() {
       auto tab = std::make_unique<Flex>();
       tab->setMinHeight(32.0F);
       tab->setFlexGrow(1.0F);
+      tab->setMaxWidth(most);
       auto content = std::make_unique<Content>();
       content->setMinWidth(40.0F);
       tab->addChild(std::move(content));
@@ -138,5 +140,20 @@ int main() {
     TEST_CHECK(nodes[id]->x() == left && nodes[id]->width() == right - left && nodes[id]->opacity() == 1.0F);
   }
   TEST_CHECK(!animations.hasActive());
+
+  // With a maximum a lone tab keeps it, and a second one opens beside it and leaves it where it is.
+  most = 240.0F;
+  width = 800.0F;
+  strip.begin(1.0F);
+  strip.forget();
+  tabs = {1};
+  build(1);
+  layout();
+  TEST_CHECK(strip.restOf(nodes[1]) == std::pair(8.0F, 248.0F));
+  tabs = {1, 2};
+  build(2);
+  layout();
+  TEST_CHECK(strip.restOf(nodes[1]) == std::pair(8.0F, 248.0F));
+  TEST_CHECK(strip.restOf(nodes[2]) == std::pair(252.0F, 492.0F));
   return 0;
 }

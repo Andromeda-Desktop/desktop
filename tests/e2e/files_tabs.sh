@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Files tabs and Open In. Fails when:
-#   - one tab shows no strip, or shows a close button that would close the window,
+#   - one tab shows no strip, fills it, or shows a close button that would close the window,
 #   - a right click on a tab opens no menu, or Duplicate Tab in it does not copy the tab,
 #   - a drag along the strip does not move the tab, or a drag off it does not open the tab in a window of its own,
 #   - a middle click does not close a tab, or closing another tab changes the shown one,
@@ -48,6 +48,8 @@ P() { run "$POINTER" 1280 720 "$@" > /dev/null; }
 # One tab: the strip shows, without a close button.
 wait_log 0 "geometry tab 0 " || fail "one tab shows no tab strip"
 wait_log 0 "geometry tab-add " || fail "the strip has no + button"
+read -r x _ <<< "$(at "tab 0")"; read -r x2 _ <<< "$(at "tab-add")"
+((x2 - x < 200)) || fail "the only tab is stretched: its middle is $((x2 - x)) px before the + button"
 ! grep -q "geometry tab-close" "$LOG" || fail "the only tab has a close button"
 m=$(mark); keys tap 102 tap 28 # Home, Enter
 wait_log "$m" "geometry tab 0 beta " || fail "the only tab does not follow the folder"
