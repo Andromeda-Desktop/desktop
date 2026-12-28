@@ -36,6 +36,8 @@ jobs:
           # builds libopus with cmake.
           pacman -S --noconfirm --needed "${makedepends[@]}" python-gobject python-dbus clang cmake
           echo "CCACHE_DIR=$PWD/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$PWD" >> "$GITHUB_ENV"
+          echo "CCACHE_NOHASHDIR=1" >> "$GITHUB_ENV"
           # No limit while building: a trim mid-build would drop entries this build has not reached yet.
           mkdir -p .ccache && echo 'max_size = 0' > .ccache/ccache.conf
           # The container runs as root on a checkout the runner user owns; git refuses it without this.

@@ -24,7 +24,7 @@ if get_option('buildtype') != 'release'
     add_project_arguments('-D_GLIBCXX_ASSERTIONS', language: 'cpp')
   endif
 endif
-if get_option('buildtype') == 'release'
+if get_option('buildtype') in ['release', 'plain']
   add_project_arguments('-ffunction-sections', '-fdata-sections', language: 'cpp')
 endif
 
@@ -177,26 +177,28 @@ desk_system_dep = declare_dependency(
   include_directories: _inc,
 )
 
-test('picture_text', executable('picture_text_test', 'tests/picture_text_test.cpp', 'src/dbus/picture_text/picture_text.cpp',
-  dependencies: dependency('glib-2.0'), include_directories: _inc))
-test('index_files', executable('index_files_test', 'tests/index_files_test.cpp', link_with: desk_system_lib,
-  dependencies: _deps, include_directories: _inc))
-test('requested', executable('requested_test', 'tests/requested_test.cpp', link_with: desk_system_lib,
-  dependencies: _deps, include_directories: _inc))
-_dbus_run_session = find_program('dbus-run-session', required: false)
-if _dbus_run_session.found()
-  test('picture_text_client', _dbus_run_session, args: ['--',
-    executable('picture_text_client_test', 'tests/picture_text_client_test.cpp', link_with: desk_system_lib,
-      dependencies: _deps, include_directories: _inc)])
-  test('shell_text_client', _dbus_run_session, args: ['--',
-    executable('shell_text_client_test', 'tests/shell_text_client_test.cpp', link_with: desk_system_lib,
-      dependencies: _deps, include_directories: _inc)])
-  test('secret_agents', _dbus_run_session, args: ['--',
-    executable('secret_agents_test', 'tests/secret_agents_test.cpp', link_with: desk_system_lib,
-      dependencies: _deps, include_directories: _inc)])
-  test('network_manager', _dbus_run_session, args: ['--',
-    executable('network_manager_test', 'tests/network_manager_test.cpp', link_with: desk_system_lib,
-      dependencies: _deps, include_directories: _inc)])
+if not get_option('tests').disabled()
+  test('picture_text', executable('picture_text_test', 'tests/picture_text_test.cpp', 'src/dbus/picture_text/picture_text.cpp',
+    dependencies: dependency('glib-2.0'), include_directories: _inc))
+  test('index_files', executable('index_files_test', 'tests/index_files_test.cpp', link_with: desk_system_lib,
+    dependencies: _deps, include_directories: _inc))
+  test('requested', executable('requested_test', 'tests/requested_test.cpp', link_with: desk_system_lib,
+    dependencies: _deps, include_directories: _inc))
+  _dbus_run_session = find_program('dbus-run-session', required: false)
+  if _dbus_run_session.found()
+    test('picture_text_client', _dbus_run_session, args: ['--',
+      executable('picture_text_client_test', 'tests/picture_text_client_test.cpp', link_with: desk_system_lib,
+        dependencies: _deps, include_directories: _inc)])
+    test('shell_text_client', _dbus_run_session, args: ['--',
+      executable('shell_text_client_test', 'tests/shell_text_client_test.cpp', link_with: desk_system_lib,
+        dependencies: _deps, include_directories: _inc)])
+    test('secret_agents', _dbus_run_session, args: ['--',
+      executable('secret_agents_test', 'tests/secret_agents_test.cpp', link_with: desk_system_lib,
+        dependencies: _deps, include_directories: _inc)])
+    test('network_manager', _dbus_run_session, args: ['--',
+      executable('network_manager_test', 'tests/network_manager_test.cpp', link_with: desk_system_lib,
+        dependencies: _deps, include_directories: _inc)])
+  endif
 endif
 
 if not get_option('calculator').disabled()

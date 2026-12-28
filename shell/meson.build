@@ -47,7 +47,7 @@ tests_opt = get_option('tests')
 build_tests = tests_opt.enabled() or (tests_opt.auto() and get_option('buildtype') == 'debug' and not sanitize)
 
 # ── Release-only optimizations ────────────────────────────────────────────────
-if get_option('buildtype') == 'release'
+if get_option('buildtype') in ['release', 'plain']
   add_project_arguments(
     '-ffunction-sections', '-fdata-sections',
     language: ['c', 'cpp'],

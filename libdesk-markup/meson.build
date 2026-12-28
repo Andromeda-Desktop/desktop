@@ -35,7 +35,7 @@ desk_markup_dep = declare_dependency(
   dependencies: _deps,
 )
 
-if get_option('buildtype') != 'release'
+if not get_option('tests').disabled() and get_option('buildtype') != 'release'
   foreach name : ['annotation_document', 'annotation_frame', 'annotation_raster', 'annotation_redact']
     test(name, executable(name + '_test', 'tests' / name + '_test.cpp',
       dependencies: desk_markup_dep, build_by_default: false, override_options: ['b_ndebug=false']))

@@ -121,7 +121,7 @@ build() {
   if [[ -n ${ANDROMEDA_APP:-} ]]; then
     local app
     for app in "${_app_units[@]}"; do
-      arch-meson "desktop/apps/$app" "build-$app" -Dcpp_std=c++23 -Db_lto=true -Dandromeda-ui:dev_tokens=false $(_app_wrap "$app")
+      arch-meson "desktop/apps/$app" "build-$app" -Dcpp_std=c++23 -Dtests=disabled -Db_lto=true -Dandromeda-ui:dev_tokens=false $(_app_wrap "$app")
       _compile "build-$app"
       _app_crates "$app"
     done
@@ -136,12 +136,12 @@ build() {
     -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=shared -Dlibliftoff:werror=false -Dwlroots:renderers=gles2
   # A greeter-only release builds only the greeter's apply helper from the shell tree.
   { _want shell || _want greeter; } && arch-meson desktop/shell build-shell -Dcpp_std=c++23 -Dtests=disabled -Db_lto=true -Dandromeda-ui:dev_tokens=false
-  _want portal && arch-meson desktop/portal build-portal -Dcpp_std=c++23
-  _want preview && arch-meson desktop/andromeda-preview build-preview -Dcpp_std=c++23 -Db_lto=true -Dandromeda-ui:dev_tokens=false
+  _want portal && arch-meson desktop/portal build-portal -Dcpp_std=c++23 -Dtests=disabled
+  _want preview && arch-meson desktop/andromeda-preview build-preview -Dcpp_std=c++23 -Dtests=disabled -Db_lto=true -Dandromeda-ui:dev_tokens=false
   # The indexer ships in the meta package, which only a full release builds.
-  [[ -n ${ANDROMEDA_ONLY:-} ]] || arch-meson desktop/indexer build-indexer -Db_lto=true
+  [[ -n ${ANDROMEDA_ONLY:-} ]] || arch-meson desktop/indexer build-indexer -Dtests=disabled -Db_lto=true
   for app in "${_apps[@]}"; do
-    arch-meson desktop/apps/$app build-$app -Dcpp_std=c++23 -Db_lto=true -Dandromeda-ui:dev_tokens=false $(_app_wrap "$app")
+    arch-meson desktop/apps/$app build-$app -Dcpp_std=c++23 -Dtests=disabled -Db_lto=true -Dandromeda-ui:dev_tokens=false $(_app_wrap "$app")
   done
   for part in compositor shell portal preview; do _want $part && _compile build-$part; done
   _want shell || ! _want greeter || _compile build-shell tools/greeter-apply-appearance/andromeda-greeter-apply-appearance
