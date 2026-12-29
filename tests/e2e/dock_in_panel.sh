@@ -140,8 +140,12 @@ poll_for 10 behind || fail "\"+N\" does not hold the rest of thirteen apps, the 
 more=$("$NOCTALIA" msg dock-apps | grep "^+")
 hidden=$(cut -d"|" -f1 <<< "$more" | tr -d +)
 read -r mx my <<< "$(at "+$hidden")"
-# The place is 32 wide, the pill ends 5 after it, and the pill before the clock starts at 392 at the latest.
-(( mx + 16 + 5 <= 392 - 8 )) || fail "the pill reaches the pills beside the clock ($mx)"
+# The place is 32 wide, the pill ends 5 after it, and the room before the clock starts at 392 at the latest with three
+# numbers in the stats. A computer without a temperature sensor has two: then the longer pill after the clock sets the
+# room, the same on both sides, and it starts at 407.
+numbers=$("$NOCTALIA" msg stats | awk -F'|' '{print NF}')
+beside=$(( numbers >= 3 ? 392 : 407 ))
+(( mx + 16 + 5 <= beside - 8 )) || fail "the pill reaches the pills beside the clock ($mx)"
 [[ $(at win-a) == "$first" ]] || fail "win-a moved when the pill filled up"
 shot many
 
