@@ -700,6 +700,8 @@ std::unique_ptr<Flex> QuickPage::makeMediaTile() {
     }
   }, kMediaControl, ButtonVariant::Ghost));
   m_playButton = m_mediaKeys[1];
+  m_mediaKeys[0]->accessibleState().name = i18n::tr("desktop-widgets.cards.music.previous");
+  m_mediaKeys[2]->accessibleState().name = i18n::tr("desktop-widgets.cards.music.next");
   m_mediaControls = controls.get();
   media->addChild(std::move(controls));
 
@@ -868,6 +870,7 @@ std::unique_ptr<Flex> QuickPage::create() {
   brightnessIcon->setStateFillless(true);
   brightnessIcon->setJustify(FlexJustify::Center);
   brightnessIcon->setGlyph("sun");
+  brightnessIcon->accessibleState().name = i18n::tr("settings.schema.services.automatic-brightness.label");
   brightnessIcon->setGlyphSize(iconGlyph);
   // Glyph-high, so the icon-only button squares to the glyph and the track starts where the volume row's does.
   brightnessIcon->setControlHeight(iconGlyph);
@@ -1953,8 +1956,13 @@ void QuickPage::syncMedia(Renderer& renderer) {
   }
   m_mediaArtist->setText(artist);
   const char* playGlyph = player->playbackStatus == PlaybackStatus::Playing ? "player-pause" : "player-play";
-  m_playButton->setGlyph(playGlyph);
-  m_artPlayButton->setGlyph(playGlyph);
+  const std::string playName = i18n::tr(
+      player->playbackStatus == PlaybackStatus::Playing ? "desktop-widgets.cards.music.pause" : "desktop-widgets.cards.music.play"
+  );
+  for (Button* play : {m_playButton, m_artPlayButton}) {
+    play->setGlyph(playGlyph);
+    play->accessibleState().name = playName;
+  }
   syncProgress(*player);
 
   const std::string url = mpris::effectiveArtUrl(*player);

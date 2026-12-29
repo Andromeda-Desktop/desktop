@@ -1488,6 +1488,7 @@ namespace {
 
     auto pickerButton = ui::button({
         .glyph = "apps",
+        .name = i18n::tr("ui.dialogs.glyph-picker.title"),
         .glyphSize = Style::fontSizeBody * m_scale,
         .variant = ButtonVariant::Default,
         .minWidth = Style::controlHeight * m_scale,
@@ -1820,6 +1821,7 @@ namespace {
           ui::button({
               // nullopt, not "": an empty glyph name resolves to the missing-glyph skull.
               .glyph = value.empty() ? std::nullopt : std::optional<std::string>{"close"},
+              .name = i18n::tr("settings.app-picker.remove"),
               .fontSize = Style::fontSizeCaption * scale,
               .glyphSize = Style::fontSizeCaption * scale,
               .variant = ButtonVariant::Ghost,
@@ -1935,6 +1937,7 @@ namespace {
     addRow->addChild(
         ui::button({
             .glyph = "add",
+            .name = i18n::tr("common.actions.add"),
             .fontSize = Style::fontSizeCaption * scale,
             .glyphSize = Style::fontSizeCaption * scale,
             .variant = ButtonVariant::Ghost,

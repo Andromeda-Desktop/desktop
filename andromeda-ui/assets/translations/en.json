@@ -567,8 +567,15 @@
   "clipboard": {
     "actions": {
       "clear-all": "Clear everything",
+      "copy": "Copy",
+      "copy-path": "Copy path",
       "delete-item": "Delete item",
-      "keep-pinned": "Keep pinned"
+      "edit-image": "Edit image",
+      "keep-pinned": "Keep pinned",
+      "open-image": "Open image",
+      "pin": "Pin",
+      "show-in-files": "Show in Files",
+      "unpin": "Unpin"
     },
     "confirm": {
       "clear-desc": "Choose whether pinned items should be kept.",
@@ -602,8 +609,15 @@
   },
   "common": {
     "actions": {
+      "add": "Add",
       "apply": "Apply",
-      "cancel": "Cancel"
+      "back": "Back",
+      "cancel": "Cancel",
+      "close": "Close",
+      "forward": "Forward",
+      "hide-details": "Hide details",
+      "remove": "Remove",
+      "show-details": "Show details"
     },
     "minimize": "Minimise",
     "minimized": "Minimised",
@@ -809,6 +823,7 @@
         "pause-failed": "Couldn't pause",
         "paused": "Paused",
         "photo-failed": "Couldn't save",
+        "photo-save": "Save {name} to Downloads",
         "photo-saved": "Saved to Downloads",
         "photos-denied": "Photos access is off on the phone",
         "photos-unavailable": "Photos aren't available from this phone",
@@ -967,6 +982,9 @@
         "paused": "Paused",
         "playback-unavailable": "Playback unavailable",
         "playing": "Playing",
+        "repeat": "Repeat",
+        "repeat-once": "Repeat one track",
+        "shuffle": "Shuffle",
         "unavailable": "Unavailable",
         "unknown-artist": "Unknown artist",
         "unknown-track": "Unknown track"
@@ -1044,9 +1062,11 @@
       "show-password": "Show password"
     },
     "notifications": {
+      "clear": "Clear notification",
       "clear-all": "Clear all notifications",
       "clear-group": "Clear group",
       "collapse-group": "Show Less",
+      "expand": "Show More",
       "group-more": "{count} More",
       "dnd-off": "Turn Do Not Disturb Off",
       "dnd-on": "Turn Do Not Disturb On",
@@ -2358,6 +2378,11 @@
     "wet-all-day": "Rain all day"
   },
   "recording": {
+    "computer": "Computer sound",
+    "draw": "Draw on the screen",
+    "microphone": "Microphone",
+    "pause": "Pause recording",
+    "resume": "Resume recording",
     "stop": "Stop",
     "trim": {
       "title": "Trim",

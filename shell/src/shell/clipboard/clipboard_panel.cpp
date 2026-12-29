@@ -14,6 +14,7 @@
 #include "render/core/async_texture_cache.h"
 #include "render/core/color.h"
 #include "render/core/renderer.h"
+#include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
 #include "shell/panel/panel_manager.h"
 #include "time/time_format.h"
@@ -194,12 +195,13 @@ namespace {
   }
 
   std::unique_ptr<Button> makeCompactIconButton(
-      Button** out, std::string glyph, ButtonVariant variant, float scale, std::function<void()> onClick,
+      Button** out, std::string glyph, const char* name, ButtonVariant variant, float scale, std::function<void()> onClick,
       bool visible = true, bool participatesInLayout = true
   ) {
     return ui::button({
         .out = out,
         .glyph = std::move(glyph),
+        .name = i18n::tr(name),
         .glyphSize = Style::fontSizeBody * scale,
         .variant = variant,
         .minWidth = Style::controlHeight * scale,
@@ -657,9 +659,10 @@ void ClipboardPanel::create() {
           .fontWeight = static_cast<FontWeight>(Tokens::typeHeadline.weight),
           .color = colorSpecFromRole(ColorRole::AccentText),
       }),
-      makeCompactIconButton(&m_clearHistoryButton, "trash", ButtonVariant::Destructive, scale, [this] {
-        requestClearUnpinnedHistory();
-      })
+      makeCompactIconButton(
+          &m_clearHistoryButton, "trash", "clipboard.actions.clear-all", ButtonVariant::Destructive, scale,
+          [this] { requestClearUnpinnedHistory(); }
+      )
   );
   sidebar->addChild(std::move(sidebarHeader));
 
@@ -779,30 +782,38 @@ void ClipboardPanel::create() {
 
   auto previewActions = ui::row(
       {.align = FlexAlign::Center, .gap = Style::spaceSm * scale},
-      makeCompactIconButton(&m_copyButton, "copy", ButtonVariant::Default, scale, [this] { activateSelected(); }),
       makeCompactIconButton(
-          &m_openImageButton, "external-link", ButtonVariant::Default, scale, [this] { openSelectedImage(); }, false,
-          false
+          &m_copyButton, "copy", "clipboard.actions.copy", ButtonVariant::Default, scale, [this] { activateSelected(); }
       ),
       makeCompactIconButton(
-          &m_copyPathButton, "route", ButtonVariant::Default, scale, [this] { copySelectedPaths(); }, false, false
+          &m_openImageButton, "external-link", "clipboard.actions.open-image", ButtonVariant::Default, scale,
+          [this] { openSelectedImage(); }, false, false
       ),
       makeCompactIconButton(
-          &m_showInFilesButton, "folder-open", ButtonVariant::Default, scale, [this] { showSelectedInFiles(); }, false,
-          false
+          &m_copyPathButton, "route", "clipboard.actions.copy-path", ButtonVariant::Default, scale,
+          [this] { copySelectedPaths(); }, false, false
       ),
       makeCompactIconButton(
-          &m_imageActionButton, "photo-edit", ButtonVariant::Default, scale, [this] { runImageAction(); }, false, false
+          &m_showInFilesButton, "folder-open", "clipboard.actions.show-in-files", ButtonVariant::Default, scale,
+          [this] { showSelectedInFiles(); }, false, false
       ),
-      makeCompactIconButton(&m_pinButton, "pin", ButtonVariant::Default, scale, [this] { togglePinSelected(); }),
-      makeCompactIconButton(&m_deleteEntryButton, "trash", ButtonVariant::Destructive, scale, [this] {
-        requestDeleteSelectedEntry();
-      })
+      makeCompactIconButton(
+          &m_imageActionButton, "photo-edit", "clipboard.actions.edit-image", ButtonVariant::Default, scale,
+          [this] { runImageAction(); }, false, false
+      ),
+      makeCompactIconButton(
+          &m_pinButton, "pin", "clipboard.actions.pin", ButtonVariant::Default, scale, [this] { togglePinSelected(); }
+      ),
+      makeCompactIconButton(
+          &m_deleteEntryButton, "trash", "clipboard.actions.delete-item", ButtonVariant::Destructive, scale,
+          [this] { requestDeleteSelectedEntry(); }
+      )
   );
   if (Style::closeButtonsEnabled()) {
-    previewActions->addChild(makeCompactIconButton(&m_closeButton, "close", ButtonVariant::Default, scale, [] {
-      PanelManager::instance().close();
-    }));
+    previewActions->addChild(makeCompactIconButton(
+        &m_closeButton, "close", "common.actions.close", ButtonVariant::Default, scale,
+        [] { PanelManager::instance().close(); }
+    ));
   }
 
   auto previewHeader = ui::row(
@@ -1235,6 +1246,7 @@ void ClipboardPanel::updatePreviewActions() {
     m_pinButton->setVisible(hasSelection);
     m_pinButton->setParticipatesInLayout(hasSelection);
     m_pinButton->setGlyph(pinned ? "unpin" : "pin");
+    m_pinButton->accessibleState().name = i18n::tr(pinned ? "clipboard.actions.unpin" : "clipboard.actions.pin");
     m_pinButton->setVariant(pinned ? ButtonVariant::Primary : ButtonVariant::Default);
   }
 }

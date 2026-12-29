@@ -366,6 +366,7 @@ namespace settings {
           }
           return ui::button({
               .glyph = Style::rtl() ? "chevron-right" : "chevron-left",
+              .name = i18n::tr("common.actions.back"),
               .glyphSize = Tokens::sizeSymbol * s,
               .variant = ButtonVariant::Ghost,
               .minWidth = Tokens::sizeControlM * s,
