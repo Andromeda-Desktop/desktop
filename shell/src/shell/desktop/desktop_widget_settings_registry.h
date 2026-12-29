@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/config_types.h"
+#include "config/widget_setting_value.h"
 #include "widgets/desktop_widget_settings_scope.h"
 #include "widgets/setting_spec.h"
 

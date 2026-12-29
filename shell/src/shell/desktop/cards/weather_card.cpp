@@ -1,6 +1,7 @@
 #include "shell/desktop/cards/weather_card.h"
 
 #include "config/config_service.h"
+#include "config/locale_settings.h"
 #include "i18n/i18n.h"
 #include "shell/desktop/cards/card_samples.h"
 #include "shell/panel/panel_manager.h"
@@ -72,7 +73,7 @@ namespace desktop_cards {
   }
 
   WeatherInput WeatherCard::facts() const {
-    const std::string format = m_config != nullptr ? m_config->config().shell.timeFormat : std::string{};
+    const std::string format = m_config != nullptr ? localeSettings(m_config->config()).timeFormat : std::string{};
     if (sampled()) {
       return {
           .placeConfigured = true,

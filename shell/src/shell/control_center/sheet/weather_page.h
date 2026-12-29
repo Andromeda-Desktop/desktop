@@ -1,6 +1,6 @@
 #pragma once
 
-#include "shell/control_center/sheet/sheet_page.h"
+#include "shell/sheet_page.h"
 
 #include <chrono>
 #include <memory>

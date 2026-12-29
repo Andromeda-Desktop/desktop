@@ -458,9 +458,9 @@ private:
   std::function<void()> m_onFocusGain;
   bool m_submitOnFocusLoss = false;
   bool m_submitOnEnter = false;
-  float m_fontSize = Style::fontSizeBody;
-  float m_controlHeight = Style::controlHeight;
-  float m_horizontalPadding = Style::spaceMd;
+  float m_fontSize = Style::scaledDefault(Style::fontSizeBody);
+  float m_controlHeight = Style::scaledDefault(Style::controlHeight);
+  float m_horizontalPadding = Style::scaledDefault(Style::spaceMd);
   bool m_clearButtonEnabled = false;
   bool m_passwordMode = false;
   bool m_passwordRevealed = false;

@@ -1,5 +1,6 @@
 #include "app/app_popover.h"
 
+#include "render/animation/motion_service.h"
 #include "render/scene/node.h"
 #include "ui/controls/box.h"
 #include "ui/style.h"
@@ -12,6 +13,11 @@ namespace {
   constexpr float kFaceScale = 0.92F; // rulebook 7.4: a face that leaves or arrives in a Morph
 
   [[nodiscard]] float lerp(float a, float b, float t) { return a + (b - a) * t; }
+
+  // The scale of a face while `shown` of it is there; with reduced motion it only fades.
+  [[nodiscard]] float faceScale(float shown) {
+    return MotionService::instance().reduced() ? 1.0F : lerp(kFaceScale, 1.0F, shown);
+  }
 
 } // namespace
 
@@ -251,7 +257,7 @@ void AppPopover::morphTo(float width, float height, Content content) {
     } else {
       m_body->setTransformOrigin(0.0F, 0.0F);
       m_body->setOpacity(0.0F);
-      m_body->setScale(kFaceScale);
+      m_body->setScale(faceScale(0.0F));
     }
   } else {
     crossFaces();
@@ -308,7 +314,7 @@ void AppPopover::crossFaces() {
         [this, start](float v) {
           if (m_outgoing != nullptr) {
             m_outgoing->setOpacity(v);
-            m_outgoing->setScale(lerp(kFaceScale, 1.0F, start > 0.0F ? v / start : 0.0F));
+            m_outgoing->setScale(faceScale(start > 0.0F ? v / start : 0.0F));
           }
         },
         [this] {
@@ -324,7 +330,7 @@ void AppPopover::crossFaces() {
   m_body->setHitTestVisible(false);
   m_body->setTransformOrigin(0.0F, 0.0F);
   m_body->setOpacity(0.0F);
-  m_body->setScale(kFaceScale);
+  m_body->setScale(faceScale(0.0F));
   m_incomingStarted = false;
 }
 
@@ -356,7 +362,7 @@ void AppPopover::startIncoming() {
       [this](float v) {
         if (m_body != nullptr) {
           m_body->setOpacity(v);
-          m_body->setScale(lerp(kFaceScale, 1.0F, v));
+          m_body->setScale(faceScale(v));
         }
       },
       [this] { m_incomingAnim = 0; }
@@ -429,7 +435,7 @@ void AppPopover::refresh() {
     m_body->setHitTestVisible(false);
     m_body->setTransformOrigin(0.0F, 0.0F);
     m_body->setOpacity(0.0F);
-    m_body->setScale(kFaceScale);
+    m_body->setScale(faceScale(0.0F));
   }
   focusContent();
   requestLayout();

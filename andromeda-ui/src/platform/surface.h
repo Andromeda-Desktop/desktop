@@ -16,6 +16,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <source_location>
 #include <span>
 #include <string>
 #include <string_view>
@@ -122,6 +123,14 @@ struct SurfaceIdleProfileSnapshot {
   std::vector<SurfaceIdleProfileEntry> surfaces;
 };
 
+// The surfaces one source file owns.
+struct SurfaceUse {
+  std::string_view file;
+  std::uint64_t frames = 0; // drawn since the start, those of closed surfaces too
+  std::size_t drawable = 0; // surfaces with buffers now
+  std::size_t bytes = 0;    // one full picture of each
+};
+
 // What the user can see of a toplevel window, from the compositor (dsk_surface_v1.presence). Off: the session is
 // locked or every output the window is on is off. Hidden: minimized, on another workspace or a background tab.
 // Occluded: opaque windows cover all of it. Layer surfaces get only Shown or Off. Other surfaces, and compositors
@@ -143,7 +152,7 @@ public:
   using ScaleChangedCallback = std::function<void(float scale)>;
   using PresenceChangedCallback = std::function<void(SurfacePresence presence)>;
 
-  Surface() = default;
+  Surface();
   virtual ~Surface();
 
   Surface(const Surface&) = delete;
@@ -218,6 +227,8 @@ public:
   // complete. A surface that must show at once (the lock screen) skips the wait.
   void skipFirstFrameHold();
   void setDebugName(std::string name);
+  // Counts its frames and pixels for the source file that calls; a surface without an owner counts under "".
+  void setOwner(std::source_location where = std::source_location::current());
   // Window name for assistive technology; empty = derived from the debug name (layer namespace).
   void setAccessibleTitle(std::string title) { m_accessibleTitle = std::move(title); }
 
@@ -302,6 +313,7 @@ public:
   [[nodiscard]] static bool hasPendingRenders();
   static void drainPendingRenders();
   [[nodiscard]] static SurfaceIdleProfileSnapshot takeIdleProfileSnapshot(bool reset);
+  [[nodiscard]] static std::vector<SurfaceUse> uses();
 
 protected:
   void applyGlassDensity(bool instant);
@@ -401,6 +413,7 @@ private:
   std::uint32_t m_glassLiftAnimation = 0;
   std::optional<WallpaperMaskDrawParams> m_wallpaperMask;
   std::string m_debugName;
+  std::string_view m_ownerFile;
   std::string m_accessibleTitle;
   std::shared_ptr<InvalidationToken> m_invalidationToken = std::make_shared<InvalidationToken>();
   ConfigureCallback m_configureCallback;

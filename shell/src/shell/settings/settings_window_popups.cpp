@@ -6,6 +6,8 @@
 #include "config/atomic_file.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "config/shadow_settings.h"
+#include "net/offline_settings.h"
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
 #include "core/shared_worker.h"
@@ -311,7 +313,7 @@ void SettingsWindow::openActionsMenu() {
   }
 
   if (m_config != nullptr) {
-    m_actionsMenuPopup->setShadowConfig(m_config->config().shell.shadow);
+    m_actionsMenuPopup->setShadowConfig(shadowSettings(m_config->config()));
   }
   m_actionsMenuPopup->open(
       ContextMenuPopupRequest{
@@ -1035,7 +1037,7 @@ void SettingsWindow::openCalendarAccountEditor(
   }
 
   auto populateSheetBody = [this, draft](Flex& body, float scale) mutable {
-    if (m_config != nullptr && m_config->config().shell.offlineMode) {
+    if (m_config != nullptr && offlineMode(m_config->config())) {
       body.addChild(
           settings::makeOfflineModeNotice(scale, i18n::tr("settings.window.offline-mode-notice.calendar-account"))
       );
@@ -2334,7 +2336,7 @@ void SettingsWindow::openPluginStore() {
                       return;
                     }
                     storeContent->setScale(scale);
-                    if (m_config != nullptr && m_config->config().shell.offlineMode) {
+                    if (m_config != nullptr && offlineMode(m_config->config())) {
                       body.addChild(
                           settings::makeOfflineModeNotice(
                               scale, i18n::tr("settings.window.offline-mode-notice.plugin-store")

@@ -18,7 +18,7 @@ public:
 
   void setEnabled(bool enabled);
   void setSpeed(float speed);
-  void setReduced(bool reduced) { m_reduced = reduced; }
+  void setReduced(bool reduced);
 
   [[nodiscard]] bool enabled() const noexcept { return m_enabled; }
   // Reduced motion (rulebook 7.8): spatial springs jump; the caller crossfades. enabled() == false is instant.
@@ -38,6 +38,7 @@ public:
 
 private:
   MotionService() = default;
+  void endRunning();
 
   bool m_enabled = true;
   bool m_reduced = false;

@@ -3,6 +3,7 @@
 #include "bar/bar_settings.h"
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
+#include "config/shadow_settings.h"
 #include "dock/dock_in_panel.h"
 #include "dock/dock_settings.h"
 #include "bar/bar_reserved_zone.h"
@@ -40,7 +41,7 @@ namespace shell {
       for (const auto& base : bars(config)) {
         const BarConfig bar = barForOutput(base, output, accessibilitySettings(config).uiScale);
         if (bar.enabled) {
-          use(bar, reservedBarEdgeDistance(bar, config.shell.shadow));
+          use(bar, reservedBarEdgeDistance(bar, shadowSettings(config)));
         }
       }
     }
@@ -61,7 +62,7 @@ namespace shell {
       // Measured as a dock that stays: a hiding one says it reserves nothing.
       dock.hide = ChromeHiding::Never;
       const auto geometry = dock::computeSurfaceGeometry(
-          dock, config.shell.shadow, 0, false, output.effectiveLogicalWidth(), output.effectiveLogicalHeight()
+          dock, shadowSettings(config), 0, false, output.effectiveLogicalWidth(), output.effectiveLogicalHeight()
       );
       const std::int32_t margin = dock.position == DockEdge::Top ? geometry.marginTop
           : dock.position == DockEdge::Bottom                    ? geometry.marginBottom

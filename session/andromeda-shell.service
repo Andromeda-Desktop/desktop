@@ -29,6 +29,6 @@ RestartMaxDelaySec=30
 # (shell/src/app/safe_mode.h). A shell killed for memory or by a compositor restart (75) did not crash. An end on
 # purpose (log out, restart, leaving safe mode) forgets them, so what comes next is a normal start.
 # The result of a 75 before READY=1 is "protocol", so the exit status decides too.
-ExecStopPost=/bin/sh -c 'd=$XDG_RUNTIME_DIR; case $SERVICE_RESULT in success) [ "$EXIT_STATUS" = 75 ] || rm -f "$d/andromeda-shell-crashes" "$d/andromeda-safe-mode" ;; *) [ "$EXIT_STATUS" = 75 ] || touch "$d/andromeda-shell-crashed" ;; esac; case $SERVICE_RESULT in signal | core-dump | exit-code | watchdog) read -r up idle < /proc/uptime && echo "$up" >> "$d/andromeda-shell-crashes" ;; esac'
-# The second failure soon after a setup import brings the settings before it back.
-ExecStopPost=-/bin/sh -c '[ "$EXIT_STATUS" = 75 ] || exec /usr/lib/andromeda/andromeda-setup session-end shell'
+# andromeda-setup: the second failure soon after a setup import brings the settings before it back.
+# One command: the next start waits for each of them.
+ExecStopPost=/bin/sh -c '[ "$EXIT_STATUS" = 75 ] && exit 0; d=$XDG_RUNTIME_DIR; case $SERVICE_RESULT in success) rm -f "$d/andromeda-shell-crashes" "$d/andromeda-safe-mode" ;; *) true > "$d/andromeda-shell-crashed" ;; esac; case $SERVICE_RESULT in signal | core-dump | exit-code | watchdog) read -r up idle < /proc/uptime && echo "$up" >> "$d/andromeda-shell-crashes" ;; esac; /usr/lib/andromeda/andromeda-setup session-end shell || true'

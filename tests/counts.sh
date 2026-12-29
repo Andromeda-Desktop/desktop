@@ -180,7 +180,7 @@ header_dependents() {
   awk '
     FILENAME == ARGV[1] { target[$0] = 1; next }
     FILENAME == ARGV[2] {
-      dir = $0; if (sub(/\.p\/.*/, ".p", dir) && dir in target && !/growth_features/) wanted[$0] = 1
+      dir = $0; if (sub(/\.p\/.*/, ".p", dir) && dir in target && !/features_growth/) wanted[$0] = 1
       next
     }
     /^[^ ].*: #deps / { object = $0; sub(/: #deps .*/, "", object); keep = object in wanted; if (keep) seen[object] = 1; next }
@@ -195,7 +195,7 @@ header_dependents() {
       for (header in dependents) print dependents[header], header
     }' \
     <(jq -r --arg build "$recorded/" '.[]
-        | select(.type == "static library" or (.installed and (.type | test("executable|shared"))))
+        | select((.type == "static library" and .build_by_default) or (.installed and (.type | test("executable|shared"))))
         | (.filename[0] | ltrimstr($build)) + ".p"' "$build/meson-info/intro-targets.json") \
     <(jq -r '.[].output' "$build/compile_commands.json") \
     <(cd "$build" && ninja -t deps)
@@ -245,6 +245,9 @@ while IFS= read -r row || [[ -n $row ]]; do
       echo "FAIL $shown: no limit yet, run --update"
       failed=1
     fi
+  elif [[ ! ${limit#<=} =~ ^[0-9]+$ ]]; then
+    echo "FAIL $name: '$limit' is not a limit; columns are separated by tabs"
+    failed=1
   elif ((value > ${limit#<=})); then
     echo "FAIL $shown, limit $limit: $why"
     failed=1

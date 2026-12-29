@@ -107,7 +107,8 @@ PointedText pointedInScene(const Node& root, float x, float y) {
   if (at == 0) {
     return {};
   }
-  const Accessible& accessible = *tree[static_cast<std::size_t>(at)].node->accessible();
+  const Node& node = *tree[static_cast<std::size_t>(at)].node;
+  const Accessible& accessible = *node.accessible();
   if (accessible.role == AccessibleRole::PasswordField) {
     return {PointedText::Kind::Secret, {}};
   }
@@ -122,7 +123,7 @@ PointedText pointedInScene(const Node& root, float x, float y) {
       }
     }
   }
-  return pointedLine(accessibleName(accessible), 0);
+  return pointedLine(accessibleName(node), 0);
 }
 
 AccessibilityText::~AccessibilityText() {

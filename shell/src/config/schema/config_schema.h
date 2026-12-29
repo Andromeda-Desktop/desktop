@@ -8,7 +8,6 @@
 // emission order.
 namespace andromeda::config::schema {
 
-  const Schema<ShellConfig::ShadowConfig>& shellShadowRowsSchema(); // [shell.shadow]
   const Schema<ShellConfig>& shellSchema();
 
   // True if `path` (a `{section, key, ...}` override path, e.g. {"shell","ui_scale"}

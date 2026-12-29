@@ -3,6 +3,7 @@
 #include "compositors/settings_writes.h"
 #include "shell/settings/settings_group.h"
 #include "config/config_service.h"
+#include "config/locale_settings.h"
 #include "i18n/i18n.h"
 #include "render/scene/input_area.h"
 #include "shell/settings/settings_content_common.h"
@@ -191,13 +192,13 @@ namespace settings {
 
     // The clock and date formats read as the time they write: "14:20", not "{:%H:%M}".
     std::optional<std::string> formattedNow(const std::optional<toml::table>& stored, const SettingEntry* entry) {
-      static const ShellConfig kShell;
+      static const LocaleSettings kLocale;
       static const std::vector<std::string> kTime{"shell", "time_format"};
       static const std::vector<std::string> kDate{"shell", "date_format"};
       if (entry == nullptr || (entry->path != kTime && entry->path != kDate)) {
         return std::nullopt;
       }
-      const std::string& byDefault = entry->path == kTime ? kShell.timeFormat : kShell.dateFormat;
+      const std::string& byDefault = entry->path == kTime ? kLocale.timeFormat : kLocale.dateFormat;
       const std::string format =
           stored ? andromeda::config::storedNode(*stored)->value_or(std::string(byDefault)) : byDefault;
       return formatLocalTime(format.c_str());

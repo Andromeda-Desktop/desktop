@@ -1,6 +1,6 @@
 #include "shell/clipboard/clipboard_paste.h"
 
-#include "config/config_types.h"
+#include "clipboard/clipboard_settings.h"
 #include "core/log.h"
 #include "compositors/virtual_keyboard_service.h"
 

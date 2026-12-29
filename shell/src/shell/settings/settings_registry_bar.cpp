@@ -13,7 +13,6 @@
 #include "pipewire/sound_player.h"
 #include "bar/widget_gesture.h"
 #include "shell/bar/widget_gesture_defaults.h"
-#include "shell/control_center/control_center_panel.h"
 #include "shell/shortcuts/shortcut_registry.h"
 #include "shell/color_spec_picker.h"
 #include "wallpaper/wallpaper_paths.h"

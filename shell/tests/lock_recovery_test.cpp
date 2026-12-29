@@ -1,5 +1,7 @@
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
+#include "config/locale_settings.h"
+#include "net/offline_settings.h"
 #include "lockscreen/lockscreen_settings.h"
 #include "scripting/plugins_config.h"
 #include "shell/lockscreen/lock_recovery.h"
@@ -103,9 +105,9 @@ enabled = ["me/plugin"]
     TEST_CHECK(!config.features.get<LockscreenWidgetsConfig>().enabled);
     TEST_CHECK(!wallpaperSettings(config).enabled);
     TEST_CHECK(config.features.get<PluginsConfig>().enabled.empty());
-    TEST_CHECK(config.shell.offlineMode);
+    TEST_CHECK(offlineMode(config));
     const bool kept = look == Look::Plain;
-    TEST_CHECK(config.shell.lang == std::string(kept ? "ne" : ""));
+    TEST_CHECK(localeSettings(config).lang == std::string(kept ? "ne" : ""));
     TEST_CHECK(accessibilitySettings(config).highContrast == kept);
     TEST_CHECK((accessibilitySettings(config).textScale > 1.3F) == kept);
     TEST_CHECK((accessibilitySettings(config).uiScale > 1.2F) == kept);
@@ -118,7 +120,7 @@ enabled = ["me/plugin"]
     write(user, kUser);
     ::setenv("XDG_CONFIG_HOME", (root / "home/.config").c_str(), 1);
     ::setenv("XDG_STATE_HOME", (root / "home/.local/state").c_str(), 1);
-    TEST_CHECK(ConfigService().config().shell.lang == std::string("ne"));
+    TEST_CHECK(localeSettings(ConfigService().config()).lang == std::string("ne"));
     lock_recovery::enterOwnSettings(look);
     TEST_CHECK(std::string(std::getenv("XDG_CONFIG_HOME")).starts_with((root / "run").string()));
     TEST_CHECK(read(user) == std::string(kUser));
@@ -127,7 +129,7 @@ enabled = ["me/plugin"]
     lock_recovery::restoreUserEnvironment();
     TEST_CHECK(std::getenv("XDG_CONFIG_HOME") == (root / "home/.config").string());
     TEST_CHECK(std::getenv("XDG_DATA_HOME") == nullptr);
-    TEST_CHECK(ConfigService().config().shell.lang == "ne");
+    TEST_CHECK(localeSettings(ConfigService().config()).lang == "ne");
   }
 
   // A file that takes the reader too long (a fifo nobody writes) costs its time limit and no more.

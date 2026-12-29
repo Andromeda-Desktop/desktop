@@ -6,11 +6,15 @@
 #include "config/config_notices.h"
 #include "config/config_types.h"
 #include "config/override_draft.h"
+#include "config/override_stash.h"
+#include "config/override_value.h"
 #include "config/schema/diagnostics.h"
 #include "config/state_store.h"
 #include "config/stored_state.h"
 #include "core/files/directory_watcher.h"
 #include "core/files/file_watcher.h"
+#include "core/input/key_chord.h"
+#include "core/input/keybind_matcher.h"
 #include "core/timer_manager.h"
 #include "protocols/toml.h"
 #include "ui/ui_settings.h"
@@ -67,7 +71,7 @@ public:
 
   [[nodiscard]] const Config& config() const noexcept { return m_config; }
   [[nodiscard]] float uiScale() const override;
-  [[nodiscard]] ShadowStyle shadowStyle() const override { return m_config.shell.shadow; }
+  [[nodiscard]] ShadowStyle shadowStyle() const override;
   [[nodiscard]] std::shared_ptr<const toml::table> configTable() const noexcept { return m_configTable; }
   // Which sections changed in the reload currently being dispatched. Valid while
   // reload callbacks run; subscribers consult it to skip unaffected work.

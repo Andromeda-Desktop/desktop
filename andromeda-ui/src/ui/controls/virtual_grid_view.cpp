@@ -3,6 +3,7 @@
 #include "core/input/pointer_axis.h"
 #include "render/animation/animation_manager.h"
 #include "render/animation/motion_service.h"
+#include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
 #include "ui/controls/box.h"
@@ -118,6 +119,7 @@ struct VirtualGridView::Reflow {
 VirtualGridView::~VirtualGridView() = default;
 
 VirtualGridView::VirtualGridView() {
+  setAccessible({.role = AccessibleRole::List});
   setDirection(FlexDirection::Vertical);
   setAlign(FlexAlign::Stretch);
   setGap(0.0F);

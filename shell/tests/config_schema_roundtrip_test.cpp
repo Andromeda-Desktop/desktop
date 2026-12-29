@@ -27,7 +27,11 @@
 #include "control_center/control_center_settings_schema.h"
 #include "lockscreen/lockscreen_settings_schema.h"
 #include "config/config_export.h"
+#include "auth/sign_in_settings.h"
+#include "clipboard/clipboard_settings.h"
 #include "config/config_types.h"
+#include "config/locale_settings.h"
+#include "config/look_settings.h"
 #include "config/schema/config_schema.h"
 #include "config/schema/config_sections.h"
 #include "config/schema/engine.h"
@@ -470,16 +474,16 @@ not_a_setting = true
         {"DP-1", true, colorSpecFromConfigString("#00ff00"), std::string("/srv/wp1"), std::nullopt, std::nullopt},
     };
     c.features.get<AccessibilityConfig>().uiScale = 1.25F;
-    c.shell.borders = false;
-    c.shell.lang = "en_US";
-    c.shell.timeFormat = "{:%H:%M:%S}";
-    c.shell.passwordMaskStyle = PasswordMaskStyle::RandomIcons;
-    c.shell.clipboardHistoryMaxEntries = 80;
-    c.shell.clipboardAutoPaste = ClipboardAutoPasteMode::CtrlV;
+    c.shell.features.get<LookSettings>().borders = false;
+    c.shell.features.get<LocaleSettings>().lang = "en_US";
+    c.shell.features.get<LocaleSettings>().timeFormat = "{:%H:%M:%S}";
+    c.shell.features.get<SignInSettings>().passwordMaskStyle = PasswordMaskStyle::RandomIcons;
+    c.shell.features.get<ClipboardSettings>().historyMaxEntries = 80;
+    c.shell.features.get<ClipboardSettings>().autoPaste = ClipboardAutoPasteMode::CtrlV;
     c.features.get<StorageConfig>().keySource = StorageKeySource::File;
     c.features.get<StorageConfig>().keyFile = "/run/agenix/noctalia-storage-key";
-    c.shell.avatarPath = "/home/u/face.png";
-    c.shell.settingsWindowTranslucent = true;
+    c.shell.features.get<SignInSettings>().avatarPath = "/home/u/face.png";
+    c.shell.features.get<LookSettings>().settingsWindowTranslucent = true;
     c.shell.features.get<ShellPanelConfig>().controlCenterPlacement = PanelPlacement::Attached; // Keep an explicit join across a round trip.
     auto& launcher = c.shell.features.get<LauncherSettings>();
     launcher.layout = LauncherLayout::Simple;
@@ -652,7 +656,7 @@ not_a_setting = true
       ShellConfig s{};
       Diagnostics d;
       readInto(t, s, shellSchema(), "shell", d);
-      if (s.clipboardHistoryMaxEntries != 10000) {
+      if (s.features.get<ClipboardSettings>().historyMaxEntries != 10000) {
         fail("shell.clipboard_history_max_entries clamp: expected 10000");
       }
     }

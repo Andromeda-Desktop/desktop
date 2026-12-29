@@ -3,6 +3,7 @@
 
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
+#include "config/shadow_settings.h"
 #include "core/log.h"
 #include "core/ui_phase.h"
 #include "render/render_context.h"
@@ -151,7 +152,7 @@ void PersistentPanelHost::open(const std::string& id, wl_output* output, std::st
   panel->setContentScale(shell::panel_surface::contentScale(m_config));
   panel->setPendingOpenContext(context);
 
-  const auto& shadowConfig = m_config->config().shell.shadow;
+  const auto& shadowConfig = shadowSettings(m_config->config());
   const auto bleed = shell::panel_surface::bleed(panel->hasDecoration(), shadowConfig);
 
   const auto* wlOutput = m_platform->findOutputByWl(output);
@@ -250,6 +251,7 @@ void PersistentPanelHost::open(const std::string& id, wl_output* output, std::st
       .defaultWidth = fallbackWidth,
       .defaultHeight = fallbackHeight,
       .prewarmBlur = true,
+      .owner = panel->owner(),
   };
 
   instance->surface = std::make_unique<LayerSurface>(m_platform->wayland(), std::move(surfaceConfig));
@@ -356,7 +358,7 @@ void PersistentPanelHost::buildScene(Instance& instance, std::uint32_t width, st
   instance.sceneRoot->setAnimationManager(&instance.animations);
   instance.sceneRoot->setSize(static_cast<float>(width), static_cast<float>(height));
 
-  const auto& shadowConfig = m_config->config().shell.shadow;
+  const auto& shadowConfig = shadowSettings(m_config->config());
   if (hasDecoration && ui::surface_shadow::enabled(true, shadowConfig)) {
     auto shadow = ui::box({});
     instance.shadowNode = static_cast<Box*>(instance.sceneRoot->addChild(std::move(shadow)));
@@ -439,7 +441,7 @@ void PersistentPanelHost::layoutScene(Instance& instance, std::uint32_t width, s
   const float panelH = instance.visualHeight > 0 ? static_cast<float>(instance.visualHeight) : h;
 
   if (instance.shadowNode != nullptr) {
-    const auto& shadowConfig = m_config->config().shell.shadow;
+    const auto& shadowConfig = shadowSettings(m_config->config());
     const bool panelShadow = ui::surface_shadow::enabled(true, shadowConfig);
     instance.shadowNode->setVisible(panelShadow && !instance.surface->supportsGlassRoles());
     const auto shadowOff = shadowDirectionOffset(shadowConfig.direction);

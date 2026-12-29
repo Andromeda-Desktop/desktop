@@ -118,6 +118,24 @@ namespace Style {
   [[nodiscard]] float cornerRadiusScale() noexcept;
   void setCornerRadiusScale(float scale) noexcept;
 
+  // The interface size (accessibility.ui_scale). A control whose caller gives no size takes its default times this; a
+  // size the caller gives is used as it is. The host sets it before it builds anything.
+  [[nodiscard]] float interfaceScale() noexcept;
+  void setInterfaceScale(float scale) noexcept;
+  // `size` at the interface size.
+  [[nodiscard]] float scaledDefault(float size) noexcept;
+  // While one lives, defaults are plain: for content built at size 1 under a node that scales it as a whole.
+  class PlainDefaults {
+  public:
+    PlainDefaults() noexcept;
+    ~PlainDefaults();
+    PlainDefaults(const PlainDefaults&) = delete;
+    PlainDefaults& operator=(const PlainDefaults&) = delete;
+
+  private:
+    float m_previous;
+  };
+
   [[nodiscard]] bool buttonBordersEnabled() noexcept;
   void setButtonBordersEnabled(bool enabled);
   Signal<>& buttonBordersChanged();

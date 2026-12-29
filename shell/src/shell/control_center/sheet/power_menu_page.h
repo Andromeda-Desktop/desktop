@@ -2,7 +2,7 @@
 
 #include "dbus/andromeda/people_service.h"
 #include "shell/control_center/control_center_services.h"
-#include "shell/control_center/sheet/sheet_page.h"
+#include "shell/sheet_page.h"
 
 #include <cstdint>
 #include <memory>

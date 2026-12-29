@@ -3,6 +3,8 @@
 #include "config/app_icon_settings.h"
 #include "config/accessibility_settings_schema.h"
 #include "config/config_service.h"
+#include "config/shadow_settings.h"
+#include "config/shadow_settings_schema.h"
 #include "config/theme_settings_schema.h"
 #include "widgets/placed_widgets.h"
 
@@ -22,7 +24,6 @@
 #include "pipewire/sound_player.h"
 #include "bar/widget_gesture.h"
 #include "shell/bar/widget_gesture_defaults.h"
-#include "shell/control_center/control_center_panel.h"
 #include "shell/shortcuts/shortcut_registry.h"
 #include "shell/color_spec_picker.h"
 #include "shell/hot_corners/hot_corners_settings_schema.h"
@@ -126,11 +127,10 @@ namespace settings {
     appendRow(entries, shellRows, "corner_radius_scale");
     appendRow(entries, shellRows, "app_icon_colorize");
     {
-      const SettingVisibility colorizeOn = [](const Config& c) { return c.shell.appIconColorize; };
-      ShellConfig colorizeShell = cfg.shell;
-      colorizeShell.appIconColorize = true;
-      const ColorSpec pickerColor =
-          cfg.shell.appIconColor.value_or(*effectiveShellAppIconColorizationTint(colorizeShell));
+      const SettingVisibility colorizeOn = [](const Config& c) { return appIconSettings(c).colorize; };
+      AppIconSettings colorized = appIconSettings(cfg);
+      colorized.colorize = true;
+      const ColorSpec pickerColor = appIconSettings(cfg).color.value_or(*effectiveAppIconTint(colorized));
       auto e = makeEntry(
           SettingsSection::Appearance, "icons", tr("settings.schema.appearance.app-icon-color.label"),
           tr("settings.schema.appearance.app-icon-color.description"), {"shell", "app_icon_color"},
@@ -180,7 +180,7 @@ namespace settings {
     appendRow(entries, shellRows, "borders");
     entries.back().section = SettingsSection::WindowStyle;
     auto shadowRows = generateSchemaEntries(
-        andromeda::config::schema::shellShadowRowsSchema(), cfg.shell.shadow, {"shell", "shadow"}
+        shadowSettingsSchema(), shadowSettings(cfg), {"shell", "shadow"}
     );
     appendRow(entries, shadowRows, "alpha");
   }

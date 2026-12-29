@@ -8,7 +8,7 @@
 #include "launcher/session_provider.h"
 #include "protocols/bus_names.h"
 #include "shell/lockscreen/lock_screen.h"
-#include "shell/session/session_action_runner.h"
+#include "session/session_action_runner.h"
 #include "tests/test_check.h"
 
 #include <algorithm>

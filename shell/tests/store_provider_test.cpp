@@ -2,7 +2,7 @@
 // an install from its first moment to the menu, its failures, and what the preview tells.
 #include "i18n/i18n_service.h"
 #include "launcher/store_provider.h"
-#include "shell/live_activity/island_queue.h"
+#include "shell/island/island_queue.h"
 #include "app/store_install_face.h"
 #include "tests/test_check.h"
 #include "util/string_utils.h"

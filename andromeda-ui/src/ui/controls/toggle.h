@@ -4,6 +4,7 @@
 #include "ui/controls/flex.h"
 #include "ui/controls/focus_ring.h"
 #include "ui/palette.h"
+#include "ui/style.h"
 
 #include <functional>
 #include <optional>
@@ -84,7 +85,7 @@ private:
   float m_inset = 0.0F;
   float m_travel = 0.0F;
   float m_thumbSize = 0.0F;
-  float m_scale = 1.0F;
+  float m_scale = Style::interfaceScale();
   float m_animationProgress = 0.0F;
   std::optional<Colors> m_colors;
   FocusRing m_focusRing;

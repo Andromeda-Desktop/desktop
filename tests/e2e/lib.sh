@@ -79,7 +79,18 @@ in_session() { # command|exec CMD...
     XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-0 ANDROMEDA_SOCKET="$RUNTIME/andromeda-wayland-0.sock" "${@:2}"
 }
 
-# stable_grim [-g GEOMETRY] FILE: shoot once two grabs 0.2 to 0.7 s apart are identical (fades settle). The pause grows
+# same_shot A B: equal but for one step in a channel. A grab makes the compositor draw again, and glass can round
+# differently in that frame.
+same_shot() {
+  cmp -s "$1" "$2" || python3 -I -c '
+import sys
+from PIL import Image, ImageChops
+a, b = (Image.open(p).convert("RGB") for p in sys.argv[1:])
+sys.exit(a.size != b.size or max(hi for _, hi in ImageChops.difference(a, b).getextrema()) > 1)' "$1" "$2"
+}
+export -f same_shot
+
+# stable_grim [-g GEOMETRY] FILE: shoot once two grabs 0.2 to 0.7 s apart are the same (fades settle). The pause grows
 # from try to try: with one length, a slow computer's grabs can fall in step with a blinking caret and always differ.
 # Exported into with_noctalia.
 stable_grim() {
@@ -87,7 +98,7 @@ stable_grim() {
   [[ $1 == -g ]] && { g=(-g "$2"); shift 2; }
   for try in {0..24}; do
     grim "${g[@]}" "$1.prev"; sleep "0.$((2 + try % 6))"; grim "${g[@]}" "$1"
-    cmp -s "$1.prev" "$1" && { rm -f "$1.prev"; return 0; }
+    same_shot "$1.prev" "$1" && { rm -f "$1.prev"; return 0; }
   done
   echo "FAIL: the screen did not settle for $1"
   exit 1
@@ -199,9 +210,10 @@ export -f settle_wallpaper wallpaper_exited
 # with_noctalia SCRIPT: run a bash script while Noctalia runs on the session's private bus, used as both session and
 # system bus so the test shell never reaches the real BlueZ, NetworkManager, or logind. The script sees $NOCTALIA, $OUT,
 # $ANDROMEDA, $DESKTOP_CLIENT, and $RUNTIME, and Noctalia is answering IPC when it starts. $BEFORE_NOCTALIA runs on
-# that bus before Noctalia starts (for a mock service the shell must find at startup).
+# that bus before Noctalia starts (for a mock service the shell must find at startup). A control that shows and has no
+# name or role for assistive technology fails the script.
 with_noctalia() {
-  run env NOCTALIA="$NOCTALIA" OUT="$OUT" BEFORE_NOCTALIA="${BEFORE_NOCTALIA:-}" ANDROMEDA="$ANDROMEDA" DESKTOP_CLIENT="$DESKTOP_CLIENT" RUNTIME="$RUNTIME" \
+  run env DESK_A11Y_STRICT=1 NOCTALIA="$NOCTALIA" OUT="$OUT" BEFORE_NOCTALIA="${BEFORE_NOCTALIA:-}" ANDROMEDA="$ANDROMEDA" DESKTOP_CLIENT="$DESKTOP_CLIENT" RUNTIME="$RUNTIME" \
     DBUS_SESSION_BUS_ADDRESS="$BUS_ADDRESS" bash -c '
       set -euo pipefail
       export DBUS_SYSTEM_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS
@@ -214,4 +226,13 @@ with_noctalia() {
       poll_for 5 bar_mapped || true
       eval "$1"
     ' _ "$1"
+  # DESK_LAYOUT_STRICT=1, set by the script: the shell looks for these.
+  if [[ -n ${DESK_LAYOUT_STRICT:-} ]] && grep -h "layout strict:" "$OUT/noctalia.log"; then
+    echo "FAIL: these are cut off or lie over each other (cutContent in render/scene/cut_content.h)" >&2
+    return 1
+  fi
+  if grep -h "a11y strict:" "$OUT/noctalia.log"; then
+    echo "FAIL: a screen reader cannot tell these controls (accessibleGaps in render/scene/accessible.h)" >&2
+    return 1
+  fi
 }

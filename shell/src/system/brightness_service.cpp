@@ -5,7 +5,7 @@
 #include "util/thread_name.h"
 
 #include "compositors/compositor_platform.h"
-#include "config/config_types.h"
+#include "config/output_selector.h"
 #include "core/deferred_call.h"
 #include "core/files/directory_watcher.h"
 #include "core/log.h"

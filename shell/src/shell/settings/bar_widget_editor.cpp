@@ -180,6 +180,7 @@ namespace settings {
               .glyph = std::move(glyph),
               .glyphSize = Style::fontSizeBody * ctx.scale,
               .variant = ButtonVariant::Default,
+              .tooltip = options.title,
               .minWidth = Style::controlHeight * ctx.scale,
               .minHeight = Style::controlHeight * ctx.scale,
               .paddingV = Style::spaceXs * ctx.scale,
@@ -1139,6 +1140,7 @@ namespace settings {
             std::move(textNode),
             ui::button({
                 .glyph = "apps",
+                .name = i18n::tr("ui.dialogs.glyph-picker.title"),
                 .glyphSize = Style::fontSizeBody * ctx.scale,
                 .variant = ButtonVariant::Default,
                 .minWidth = Style::controlHeight * ctx.scale,

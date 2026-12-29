@@ -1,6 +1,8 @@
 #pragma once
 
-#include "config/config_types.h"
+#include "config/color_spec.h"
+#include "config/enum_option.h"
+#include "config/widget_setting_value.h"
 
 #include <cstdint>
 #include <optional>

@@ -60,6 +60,56 @@ int main() {
 
   const std::vector<const Node*> missing = unnamedAccessibles(tree);
   TEST_CHECK(missing.size() == 1 && missing.front() == unnamed);
+
+  // A control that takes the keyboard and has no role is a gap too; a hidden one or one that is off is not.
+  auto* untold = static_cast<InputArea*>(box->addChild(std::make_unique<InputArea>()));
+  untold->setFocusable(true);
+  std::vector<AccessibleGap> gaps = accessibleGaps(root);
+  TEST_CHECK(gaps.size() == 2);
+  TEST_CHECK(gaps[0].node == unnamed && gaps[0].role == AccessibleRole::Button && gaps[0].inside == "Launcher");
+  TEST_CHECK(gaps[1].node == untold && gaps[1].role == AccessibleRole::None);
+  untold->setEnabled(false);
+  TEST_CHECK(accessibleGaps(root).size() == 1);
+  untold->setEnabled(true);
+  untold->setVisible(false);
+  TEST_CHECK(accessibleGaps(root).size() == 1);
+  box->removeChild(untold);
+
+  // A button's visible labels name it; a name of its own wins, and a field never tells what it holds.
+  const auto label = [&](const char* text) {
+    auto* node = unnamed->addChild(std::make_unique<Node>());
+    node->setAccessible({.role = AccessibleRole::Label, .name = text});
+    return node;
+  };
+  label("Wi-Fi");
+  label("Home");
+  label("Hint")->setVisible(false);
+  TEST_CHECK(accessibleName(*unnamed) == "Wi-Fi, Home" && accessibleGaps(root).empty());
+  unnamed->accessibleState().role = AccessibleRole::PasswordField;
+  TEST_CHECK(accessibleName(*unnamed).empty());
+  unnamed->accessibleState() = {.role = AccessibleRole::Button, .name = "Network"};
+  TEST_CHECK(accessibleName(*unnamed) == "Network");
+
+  // A switch without a name takes its row's title, never the text of another control.
+  auto* line = box->addChild(std::make_unique<Node>());
+  auto* title = line->addChild(std::make_unique<Node>());
+  title->setAccessible({.role = AccessibleRole::Label, .name = "Night Light"});
+  line->addChild(std::make_unique<Node>())->setAccessible({.role = AccessibleRole::Label, .name = "Until sunrise"});
+  auto* toggle = line->addChild(std::make_unique<Node>());
+  toggle->setAccessible({.role = AccessibleRole::ToggleButton});
+  auto* second = line->addChild(std::make_unique<Node>());
+  second->setAccessible({.role = AccessibleRole::ToggleButton});
+  TEST_CHECK(accessibleName(*toggle) == "Night Light" && accessibleName(*second).empty());
+  box->removeChild(line);
+
+  // A list is where its keys go, not its scrollbar.
+  auto* bar = static_cast<InputArea*>(list->insertChildAt(0, std::make_unique<InputArea>()));
+  bar->setOnClick([](const InputArea::PointerData&) {});
+  auto* keys = static_cast<InputArea*>(list->addChild(std::make_unique<InputArea>()));
+  keys->setFocusable(true);
+  TEST_CHECK(accessibleInputSource(*list) == keys);
+  list->removeChild(bar);
+  list->removeChild(keys);
   // What AT-SPI reads moves the generation; a paint-only change does not, so a spinner or video rebuilds no tree.
   const auto moves = [](auto&& change) {
     const auto before = Node::accessibleGeneration();

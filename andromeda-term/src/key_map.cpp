@@ -222,9 +222,17 @@ namespace term {
     }
   }
 
+  // Keys that write a character on every layout: the encoder sends their text, never a control code of their own.
+  bool writes(GhosttyKey key) {
+    return key >= GHOSTTY_KEY_BACKQUOTE && key <= GHOSTTY_KEY_SLASH;
+  }
+
   GhosttyKey fromCodepoint(std::uint32_t cp) {
     if (cp >= U'a' && cp <= U'z') {
       return static_cast<GhosttyKey>(GHOSTTY_KEY_A + (cp - U'a'));
+    }
+    if (cp >= U'A' && cp <= U'Z') {
+      return static_cast<GhosttyKey>(GHOSTTY_KEY_A + (cp - U'A'));
     }
     if (cp >= U'1' && cp <= U'9') {
       return static_cast<GhosttyKey>(GHOSTTY_KEY_DIGIT_1 + (cp - U'1'));
@@ -256,7 +264,10 @@ namespace term {
     if (const GhosttyKey key = fromCodepoint(unshifted); key != GHOSTTY_KEY_UNIDENTIFIED) {
       return key;
     }
-    return fromEvdev(evdev);
+    const GhosttyKey key = fromEvdev(evdev);
+    // A virtual keyboard may write a character with the code of Backspace or Enter.
+    const bool character = unshifted > 0x20 && unshifted != 0x7f;
+    return character && !writes(key) ? GHOSTTY_KEY_UNIDENTIFIED : key;
   }
 
 } // namespace term

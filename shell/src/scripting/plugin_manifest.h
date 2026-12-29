@@ -1,7 +1,7 @@
 #pragma once
 
 #include "scripting/plugin_permissions.h"
-#include "config/config_types.h"
+#include "config/widget_setting_value.h"
 #include "scripting/plugin_layer_config.h"
 
 #include <cstdint>

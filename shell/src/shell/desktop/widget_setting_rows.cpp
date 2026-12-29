@@ -98,7 +98,7 @@ namespace desktop_settings {
         return;
       }
       const Accessible* accessible = node.accessible();
-      if (accessible != nullptr && accessibleRoleNeedsName(accessible->role) && accessibleName(*accessible).empty()) {
+      if (accessible != nullptr && accessibleRoleNeedsName(accessible->role) && accessibleName(node).empty()) {
         node.accessibleState().name = name;
       }
       for (const auto& child : node.children()) {
@@ -333,6 +333,7 @@ namespace desktop_settings {
       });
       auto picker = ui::button({
           .glyph = "apps",
+          .name = i18n::tr("ui.dialogs.glyph-picker.title"),
           .glyphSize = Style::fontSizeBody * ctx.scale,
           .variant = ButtonVariant::Default,
           .minWidth = Style::controlHeight * ctx.scale,
@@ -491,6 +492,7 @@ namespace desktop_settings {
         }));
         row->addChild(ui::button({
             .glyph = "close",
+            .name = i18n::tr("settings.app-picker.remove"),
             .glyphSize = Style::fontSizeCaption * ctx.scale,
             .variant = ButtonVariant::Ghost,
             .minWidth = Style::controlHeight * ctx.scale,
@@ -527,6 +529,7 @@ namespace desktop_settings {
       }));
       addRow->addChild(ui::button({
           .glyph = "add",
+          .name = i18n::tr("common.actions.add"),
           .glyphSize = Style::fontSizeCaption * ctx.scale,
           .variant = ButtonVariant::Ghost,
           .minWidth = Style::controlHeight * ctx.scale,

@@ -9,7 +9,7 @@
 #include "shell/shortcuts/shortcut_registry.h"
 #include "shell/shortcuts/shortcut_services.h"
 #include "shell/panel/panel_manager.h"
-#include "shell/session/session_action_runner.h"
+#include "session/session_action_runner.h"
 
 #include <functional>
 #include <memory>
@@ -31,7 +31,7 @@
 }
 
 [[nodiscard]] inline PanelProvider::Hooks
-panelHooksOf(const ConfigService& config, const ShortcutServices& services) {
+panelHooksOf(PanelManager& panels, const ConfigService& config, const ShortcutServices& services) {
   // Every switch with a service behind it. Recording is a command: it waits until the launcher is off the screen.
   const std::pair<std::string_view, bool> toggles[]{
       {"wifi", services.network != nullptr},
@@ -94,6 +94,10 @@ panelHooksOf(const ConfigService& config, const ShortcutServices& services) {
             }
             return switches;
           },
+      .panelIds = [&panels] { return panels.availablePanelIds(); },
+      .open = [&panels](std::string id, std::string context) {
+        panels.openFromLauncher(std::move(id), std::move(context));
+      },
   };
 }
 

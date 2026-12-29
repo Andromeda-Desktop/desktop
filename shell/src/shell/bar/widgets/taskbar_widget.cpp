@@ -4,14 +4,16 @@
 #include "compositors/compositor_detect.h"
 #include "compositors/workspace_backend.h"
 #include "config/config_service.h"
+#include "config/shadow_settings.h"
+#include "system/app_launch_settings.h"
 #include "core/deferred_call.h"
 #include "i18n/i18n.h"
 #include "render/core/color.h"
 #include "render/core/renderer.h"
 #include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
-#include "shell/dock/dock_drop.h"
-#include "shell/dock/dock_model.h"
+#include "dock/dock_drop.h"
+#include "dock/dock_model.h"
 #include "system/pinned_apps.h"
 #include "shell/live_activity.h"
 #include "shell/bar/widgets/app_menu_rows.h"
@@ -604,7 +606,7 @@ bool TaskbarWidget::openWithFiles(const DesktopEntry& entry, const std::string& 
     return false;
   }
   auto launch = [entry, lines = std::move(lines),
-                 systemd = m_configService.config().shell.launchAppsAsSystemdServices](std::string token) {
+                 systemd = launchAppsAsSystemdServices(m_configService.config())](std::string token) {
     desktop_entry_launch::LaunchOptions options{.runAsSystemdService = systemd, .dbusAppId = entry.id};
     options.activationToken = std::move(token);
     (void)shell::dock::launchDropExecs(entry, lines, std::move(options));
@@ -1241,7 +1243,7 @@ void TaskbarWidget::launchDesktopEntry(const TaskModel& task, bool preferNewWind
       : nullptr;
   const std::string appId = action.has_value() ? entry->id : std::string{};
   desktop_entry_launch::LaunchOptions options{
-      .runAsSystemdService = m_configService.config().shell.launchAppsAsSystemdServices,
+      .runAsSystemdService = launchAppsAsSystemdServices(m_configService.config()),
       .dbusActivatable = entry->dbusActivatable,
       .dbusAppId = entry->id,
   };
@@ -1484,7 +1486,7 @@ bool TaskbarWidget::toggleAppMenu() {
   if (m_preview != nullptr) {
     m_preview->close();
   }
-  return m_appMenu->toggleAttached(true);
+  return m_appMenu->toggleAppMenu(true);
 }
 
 float TaskbarWidget::minMenuRoom() const {
@@ -2069,7 +2071,7 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
       if (task.icon.symbolic) {
         image->setForegroundTint(widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)));
       } else {
-        image->setAppIconColorization(effectiveShellAppIconColorizationTint(m_configService.config().shell));
+        image->setAppIconColorization(effectiveAppIconTint(m_configService.config()));
       }
       // A task change rebuilds every tile: the shared cache decodes each icon once, off the main thread.
       // A failed decode rebuilds the tiles, which then take the glyph.
@@ -2093,7 +2095,7 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
         if (!clockFace.empty()) {
           m_clocks.push_back(shell::addClockHands(
               renderer, *image, iconSize, decodeSize,
-              effectiveShellAppIconColorizationTint(m_configService.config().shell), [this] { requestRedraw(); }
+              effectiveAppIconTint(m_configService.config()), [this] { requestRedraw(); }
           ));
         }
         iconHost->addChild(std::move(image));
@@ -4242,7 +4244,7 @@ void TaskbarWidget::openTaskContextMenu(const TaskModel& task, InputArea& area, 
       DeferredCall::callLater([app = *menuEntry, &platform = m_platform, &configService = m_configService,
                                output = m_output] {
         auto launch = [app, options = desktop_entry_launch::LaunchOptions{
-                                .runAsSystemdService = configService.config().shell.launchAppsAsSystemdServices,
+                                .runAsSystemdService = launchAppsAsSystemdServices(configService.config()),
                                 .dbusActivatable = app.dbusActivatable,
                                 .dbusAppId = app.id,
                                 .fastGraphics = true,
@@ -4276,7 +4278,7 @@ void TaskbarWidget::openTaskContextMenu(const TaskModel& task, InputArea& area, 
                                  dbusActivatable, &platform, &configService] {
           auto launch = [action, appName, workingDir, terminal,
                          options = desktop_entry_launch::LaunchOptions{
-                             .runAsSystemdService = configService.config().shell.launchAppsAsSystemdServices,
+                             .runAsSystemdService = launchAppsAsSystemdServices(configService.config()),
                              .dbusActivatable = dbusActivatable,
                              .dbusAppId = appName,
                          }](std::string token) mutable {
@@ -4330,7 +4332,7 @@ ContextMenuPopup* TaskbarWidget::taskMenuPopup() {
   if (m_contextMenuPopup == nullptr) {
     m_contextMenuPopup = std::make_unique<ContextMenuPopup>(m_platform.wayland(), *renderContext);
   }
-  m_contextMenuPopup->setShadowConfig(m_configService.config().shell.shadow);
+  m_contextMenuPopup->setShadowConfig(shadowSettings(m_configService.config()));
   m_contextMenuPopup->setSubmenuLoader({}, {});
   m_appMenus.waiting.clear();
   return m_contextMenuPopup.get();

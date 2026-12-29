@@ -9,6 +9,7 @@
 int main() {
   struct FakeBuffer {
     std::uint64_t key = 0;
+    bool held = false; // the model's own mark: attached, not yet released
   };
   struct Owner {};
   using Pool = preview::FramePool<FakeBuffer, Owner>;
@@ -30,9 +31,7 @@ int main() {
     const std::uint64_t ring = 1 + rng() % 12; // memory blocks the helper cycles through
     std::uint32_t nextFrame = 1;
     auto destroy = [&](FakeBuffer* buffer) {
-      for (Pool::Entry* e : held) {
-        check(e->buffer != buffer, "destroyed a buffer the compositor holds", seed, 0);
-      }
+      check(!buffer->held, "destroyed a buffer the compositor holds", seed, 0);
       check(live.erase(buffer) == 1, "destroyed an unknown buffer", seed, 0);
       delete buffer;
     };
@@ -43,11 +42,7 @@ int main() {
         const std::uint64_t key = rng() % ring;
         bool idleExists = false;
         for (FakeBuffer* b : live) {
-          bool isHeld = false;
-          for (Pool::Entry* e : held) {
-            isHeld = isHeld || e->buffer == b;
-          }
-          idleExists = idleExists || (!isHeld && b->key == key);
+          idleExists = idleExists || (!b->held && b->key == key);
         }
         const std::uint32_t frame = nextFrame++;
         Pool::Entry* entry = pool.reuse({key}, frame);
@@ -61,6 +56,7 @@ int main() {
         check(entry->buffer->key == key && entry->key == Pool::Key{key}, "buffer shows another key", seed, step);
         check(entry->frame == frame && entry->owner == &owner, "entry lost its frame or owner", seed, step);
         held.insert(entry);
+        entry->buffer->held = true;
         lastUse[entry->buffer] = ++uses;
         pool.trim(destroy);
       } else {
@@ -70,17 +66,14 @@ int main() {
         const auto frame = Pool::release(*entry);
         check(frame.has_value(), "a release returned no frame", seed, step);
         check(!Pool::release(*entry).has_value(), "a second release returned a frame", seed, step);
+        entry->buffer->held = false;
         held.erase(it);
       }
       check(pool.size() == live.size(), "pool size differs from live buffers", seed, step);
       check(!present || pool.size() <= held.size() + Pool::kWindow, "idle buffers past the window", seed, step);
       for (FakeBuffer* b : live) {
-        bool isHeld = false;
-        for (Pool::Entry* e : held) {
-          isHeld = isHeld || e->buffer == b;
-        }
         // The pool trims on present; a release between presents only makes a buffer idle.
-        check(!present || isHeld || lastUse[b] + Pool::kWindow > uses, "kept an idle buffer outside the window", seed,
+        check(!present || b->held || lastUse[b] + Pool::kWindow > uses, "kept an idle buffer outside the window", seed,
               step);
       }
     }

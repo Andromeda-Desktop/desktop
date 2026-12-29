@@ -7,6 +7,7 @@
 #include "bar/bar_widget_config.h"
 #include "calendar/calendar_settings.h"
 #include "capture/screenshot_settings.h"
+#include "bar/panel_anchor_settings.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "dock/dock_settings.h"
@@ -213,17 +214,17 @@ int main() {
         kEverySetting,
         [&] {
           ++reloads;
-          anchorAtReload = config.config().shell.panelAnchorBar;
+          anchorAtReload = panelAnchorBar(config.config());
         },
         "anchor-test"
     );
     expect(renameBarOverride(config, "default", "topbar"), "anchor bar was renamed");
     expect(reloads == 1 && anchorAtReload == "topbar", "the rename and its anchor bar arrive in one reload");
-    expect(config.config().shell.panelAnchorBar == "topbar", "rename carried panel_anchor_bar to the new name");
+    expect(panelAnchorBar(config.config()) == "topbar", "rename carried panel_anchor_bar to the new name");
     expect(renameBarOverride(config, "second", "other"), "non-anchor bar was renamed");
-    expect(config.config().shell.panelAnchorBar == "topbar", "renaming another bar left panel_anchor_bar alone");
+    expect(panelAnchorBar(config.config()) == "topbar", "renaming another bar left panel_anchor_bar alone");
     expect(deleteBarOverride(config, "topbar"), "anchor bar was deleted");
-    expect(config.config().shell.panelAnchorBar.empty(), "deleting the anchor bar cleared panel_anchor_bar");
+    expect(panelAnchorBar(config.config()).empty(), "deleting the anchor bar cleared panel_anchor_bar");
   }
 
   // A file's monitor table counts by its `match`, also when its key is another word.

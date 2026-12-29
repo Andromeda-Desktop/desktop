@@ -1,6 +1,7 @@
 #include "launcher/timer_provider.h"
 
 #include "config/config_service.h"
+#include "config/locale_settings.h"
 #include "countdown/countdown_service.h"
 #include "i18n/i18n.h"
 #include "time/time_format.h"
@@ -49,7 +50,7 @@ LauncherResult TimerProvider::newTimer(std::chrono::milliseconds total, const st
       .id = std::format("{}{}:{}", kStart, total.count(), name),
       .title = name.empty() ? i18n::tr("timer.start", "length", length)
                             : i18n::tr("timer.start-named", "length", length, "name", name),
-      .subtitle = i18n::tr("timer.ends-at", "time", formatLocalUnixTime(end.count(), m_config.config().shell.timeFormat)),
+      .subtitle = i18n::tr("timer.ends-at", "time", formatLocalUnixTime(end.count(), localeSettings(m_config.config()).timeFormat)),
       .glyphName = "hourglass",
       .score = score,
   };

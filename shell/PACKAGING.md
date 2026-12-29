@@ -44,6 +44,7 @@ The main files are:
 <prefix>/bin/andromeda-shell
 <prefix>/bin/andromeda-askpass
 <prefix>/<libdir>/noctalia/andromeda-shell.so
+<prefix>/<libdir>/noctalia/andromeda-greeter.so
 <prefix>/share/noctalia/assets/...
 <prefix>/share/applications/dev.andromeda.*.desktop
 <prefix>/share/icons/hicolor/scalable/apps/dev.andromeda.Settings.svg

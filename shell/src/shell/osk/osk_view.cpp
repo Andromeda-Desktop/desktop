@@ -2,6 +2,7 @@
 
 #include "design_tokens.h"
 #include "i18n/i18n.h"
+#include "render/animation/motion_service.h"
 #include "render/core/color.h"
 #include "render/core/render_styles.h"
 #include "render/core/renderer.h"
@@ -175,13 +176,12 @@ void OskView::setOpen(bool open) {
   }
   m_open = open;
   m_root->setVisible(true);
-  const auto& spring = open ? Tokens::springOpen : Tokens::springClose;
-  m_openAnim = m_animations->drive(
-      m_openAnim, m_shown, open ? 1.0F : 0.0F, Style::spring(spring),
+  m_openAnim = m_animations->driveReveal(
+      m_openAnim, m_shown, open, Style::spring(open ? Tokens::springOpen : Tokens::springClose), m_travel,
       [this](float shown) {
         m_shown = shown;
         m_root->setOpacity(std::clamp(shown, 0.0F, 1.0F));
-        m_root->setTranslation(0.0F, (1.0F - shown) * m_travel);
+        m_root->setTranslation(0.0F, MotionService::instance().reveal(shown).away * m_travel);
       },
       [this] { settle(); }, m_root
   );

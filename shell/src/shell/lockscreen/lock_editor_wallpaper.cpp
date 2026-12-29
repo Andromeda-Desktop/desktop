@@ -3,7 +3,7 @@
 #include "core/files/directory_scanner.h"
 #include "i18n/i18n.h"
 #include "shell/auth/lock_ink.h"
-#include "shell/lockscreen/lock_screen.h"
+#include "lockscreen/lock_wallpaper.h"
 #include "render/core/render_styles.h"
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
@@ -97,14 +97,14 @@ std::vector<LockEditorWallpaper::Item> LockEditorWallpaper::items(int tab, const
       continue;
     }
     const std::string path = entry.path().string();
-    const bool live = !LockScreen::liveWallpaperType(path).empty();
+    const bool live = !lock_wallpaper::liveType(path).empty();
     if (tab == 0 ? DirectoryScanner::isImagePath(entry.path()) : live) {
       files.push_back(entry.path());
     }
   }
   std::ranges::sort(files);
   for (const auto& file : files) {
-    const bool video = LockScreen::liveWallpaperType(file.string()) == "video";
+    const bool video = lock_wallpaper::liveType(file.string()) == "video";
     list.push_back({
         .kind = tab == 0 ? Item::Kind::Image : video ? Item::Kind::Video : Item::Kind::Shader,
         .value = file.string(),

@@ -1,6 +1,7 @@
 #pragma once
 
-#include "config/config_types.h"
+#include "config/panel_placement.h"
+#include "config/widget_setting_value.h"
 
 #include <array>
 #include <string>

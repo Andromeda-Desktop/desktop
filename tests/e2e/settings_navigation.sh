@@ -67,11 +67,15 @@ cmp -s "$OUT/search-hit.png" "$OUT/search-none.png" && { echo "FAIL: search for 
 cmp -s "$OUT/search-hit.png" "$OUT/bar.png" && { echo "FAIL: search did not leave the page" >&2; exit 1; }
 # An alias may open its page scrolled to the absorbed section: compare the sidebar column (240 wide, 64 from the
 # screen's edge), not the page.
-sidebar() { magick "$OUT/$1.png" -crop 232x600+68+0 +repage ppm:- | md5sum; }
+sidebar() { magick "$OUT/$1.png" -crop 232x600+68+0 +repage "$OUT/sidebar-$1.png"; }
 for pair in $aliases; do
-  [[ $(sidebar "alias-${pair%%:*}") == $(sidebar "target-${pair%%:*}") ]] \
+  sidebar "alias-${pair%%:*}"
+  sidebar "target-${pair%%:*}"
+  same_shot "$OUT/sidebar-alias-${pair%%:*}.png" "$OUT/sidebar-target-${pair%%:*}.png" \
     || { echo "FAIL: settings-open ${pair%%:*} did not open ${pair##*:}" >&2; exit 1; }
 done
-[[ $(sidebar own-windows) != $(sidebar own-desktop-layout) ]] \
-  || { echo "FAIL: the Windows page has no place of its own in the sidebar" >&2; exit 1; }
+sidebar own-windows
+sidebar own-desktop-layout
+same_shot "$OUT/sidebar-own-windows.png" "$OUT/sidebar-own-desktop-layout.png" \
+  && { echo "FAIL: the Windows page has no place of its own in the sidebar" >&2; exit 1; }
 echo "PASS: $(wc -l < "$OUT/paths.txt") settings on ${#pages[@]} sidebar pages, none lost or duplicated; artifacts: $OUT"

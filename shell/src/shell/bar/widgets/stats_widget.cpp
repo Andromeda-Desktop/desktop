@@ -3,6 +3,7 @@
 #include "compositors/andromeda/andromeda_games.h"
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
+#include "config/shadow_settings.h"
 #include "core/deferred_call.h"
 #include "dbus/upower/upower_service.h"
 #include "i18n/i18n.h"
@@ -481,7 +482,7 @@ void StatsWidget::openMenu() {
   if (m_menu == nullptr) {
     m_menu = std::make_unique<ContextMenuPopup>(m_services.platform.wayland(), *m_services.renderContext);
   }
-  m_menu->setShadowConfig(m_services.config.config().shell.shadow);
+  m_menu->setShadowConfig(shadowSettings(m_services.config.config()));
   m_menu->setOnActivate([this](const ContextMenuControlEntry& entry) {
     if (entry.id > 0) {
       pick(static_cast<Metric>(entry.id - 1));

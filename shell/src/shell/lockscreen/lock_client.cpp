@@ -160,8 +160,14 @@ void LockClient::sendLock(const std::string& reason) {
 }
 
 void LockClient::call(const char* method) {
-  if (m_state.owned()) {
+  if (!m_state.owned()) {
+    return;
+  }
+  // Throws when the bus is gone, as at the end of a session.
+  try {
     m_lock->callMethodAsync(method).onInterface(kLockInterface).uponReplyInvoke(logReply(kLog, method));
+  } catch (const sdbus::Error& e) {
+    kLog.warn("{} failed: {}", method, e.what());
   }
 }
 
@@ -180,13 +186,20 @@ void LockClient::prepareOutputPowerOff(std::function<void(bool)> done) {
     }
     return;
   }
-  m_lock->callMethodAsync("PrepareOutputPowerOff")
-      .onInterface(kLockInterface)
-      .uponReplyInvoke([done = std::move(done)](std::optional<sdbus::Error> error, bool ready) {
-        if (done) {
-          done(error.has_value() || ready);
-        }
-      });
+  try {
+    m_lock->callMethodAsync("PrepareOutputPowerOff")
+        .onInterface(kLockInterface)
+        .uponReplyInvoke([done](std::optional<sdbus::Error> error, bool ready) {
+          if (done) {
+            done(error.has_value() || ready);
+          }
+        });
+  } catch (const sdbus::Error& e) {
+    kLog.warn("PrepareOutputPowerOff failed: {}", e.what());
+    if (done) {
+      done(true);
+    }
+  }
 }
 
 // Blocks for the reply: the process must hold the skip before logind's PrepareForSleep, which comes on the system bus.

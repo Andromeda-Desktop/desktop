@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/config_types.h"
+#include "config/widget_setting_value.h"
 
 #include <filesystem>
 #include <string>

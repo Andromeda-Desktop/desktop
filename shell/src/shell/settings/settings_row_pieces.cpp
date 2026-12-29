@@ -192,7 +192,7 @@ namespace settings {
   }
 
   std::unique_ptr<Flex> RowPieces::sliderRow(std::string title, pieces::Amount amount) const {
-    constexpr float kSliderWidth = 400.0F;
+    constexpr const float& kSliderWidth = Tokens::componentSettingsSliderWide;
     auto slot = ui::row({.align = FlexAlign::Center, .width = kSliderWidth * m_scale});
     auto slider = pieces::amount(std::move(amount), m_scale);
     slider->setFlexGrow(1.0F);

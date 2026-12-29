@@ -2,7 +2,7 @@
 
 #include "dbus/link/link_service.h"
 #include "i18n/i18n.h"
-#include "shell/phone/phone_state.h"
+#include "phone/phone_state.h"
 #include "shell/settings/settings_group.h"
 #include "shell/settings/settings_row_pieces.h"
 #include "ui/builders.h"

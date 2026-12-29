@@ -5,8 +5,10 @@
 #include "compositors/shell_wayland_connection.h"
 #include "compositors/toplevel_thumbnail_capture.h"
 #include "config/config_service.h"
+#include "config/shadow_settings.h"
 #include "core/deferred_call.h"
 #include "core/ui_phase.h"
+#include "i18n/i18n.h"
 #include "render/animation/motion_service.h"
 #include "render/core/texture_manager.h"
 #include "render/render_context.h"
@@ -206,6 +208,7 @@ void TaskbarPreview::open(Request request) {
     m_scale = 0.92F;
     m_opacity = 0.0F;
     m_surface = std::make_unique<PopupSurface>(m_platform.wayland());
+    m_surface->setOwner();
     m_surface->setRenderContext(&m_renderContext);
     m_surface->setAnimationManager(&m_animations);
     m_surface->setConfigureCallback([this](std::uint32_t, std::uint32_t) { m_surface->requestLayout(); });
@@ -287,7 +290,7 @@ PopupSurfaceConfig TaskbarPreview::surfaceConfig() {
   const int sep = hasGroup() && n > 1 ? kSepExtra : 0;
   const float width = std::round(static_cast<float>(2 * kPad + n * cardW() + (n - 1) * kGap + sep) * s);
   const float height = std::round(static_cast<float>(2 * kPad + cardH()) * s);
-  m_chrome = popup_chrome::computeGeometry(width, height, m_config.config().shell.shadow, Style::popupShadowsEnabled());
+  m_chrome = popup_chrome::computeGeometry(width, height, shadowSettings(m_config.config()), Style::popupShadowsEnabled());
 
   const auto place = ContextMenuPopup::edgePlacement(
       m_request.barPosition, static_cast<std::int32_t>(std::lround(Tokens::spaceChromeGap * s))
@@ -594,7 +597,7 @@ void TaskbarPreview::build() {
   m_sceneRoot->setScale(m_scale);
   m_sceneRoot->setOpacity(m_opacity);
   popup_chrome::addShadow(
-      *m_sceneRoot, m_surface.get(), m_chrome, m_config.config().shell.shadow, Style::scaledMenuRadius(s)
+      *m_sceneRoot, m_surface.get(), m_chrome, shadowSettings(m_config.config()), Style::scaledMenuRadius(s)
   );
   Box* card = popup_chrome::addCardBackground(*m_sceneRoot, m_chrome, s, true);
   m_cardGlass.build(
@@ -790,6 +793,7 @@ void TaskbarPreview::build() {
     m_sceneRoot->addChild(ui::button({
         .out = &closeButton,
         .glyph = "close",
+        .name = i18n::tr("window-menu.close"),
         .glyphSize = Style::fontSizeCaption * s,
         .controlHeight = kHeader * s,
         .variant = ButtonVariant::Ghost,

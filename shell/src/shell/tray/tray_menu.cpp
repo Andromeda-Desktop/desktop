@@ -3,6 +3,7 @@
 #include "bar/bar_settings.h"
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
+#include "config/shadow_settings.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "i18n/i18n.h"
@@ -162,7 +163,7 @@ void TrayMenu::openPopup(float contentScale, const TrayMenuAnchor& anchor) {
     dismissed();
   });
   if (m_config != nullptr) {
-    m_menu->setShadowConfig(m_config->config().shell.shadow);
+    m_menu->setShadowConfig(shadowSettings(m_config->config()));
   }
 
   m_open = true;

@@ -5,7 +5,9 @@
 
 #include "compositors/compositor_platform.h"
 #include "compositors/rotation_lock.h"
+#include "clipboard/clipboard_settings.h"
 #include "config/config_service.h"
+#include "system/screen_time_settings.h"
 #include "config/theme_settings.h"
 #include "dbus/bluetooth/bluetooth_service.h"
 #include "dbus/mpris/mpris_service.h"
@@ -859,7 +861,7 @@ namespace {
       builtinShortcut<ScreenTimeShortcut>({
           .type = "screen_time",
           .labelKey = "control-center.shortcuts.screen-time",
-          .isAvailable = [](const Config& config) { return config.shell.screenTimeEnabled; },
+          .isAvailable = [](const Config& config) { return screenTimeEnabled(config); },
       }),
       builtinShortcut<KeyboardLayoutShortcut, &ShortcutServices::platform, &ShortcutServices::config>({
           .type = "keyboard_layout",
@@ -876,7 +878,7 @@ namespace {
       builtinShortcut<ClipboardShortcut>({
           .type = "clipboard",
           .labelKey = "control-center.shortcuts.clipboard",
-          .isAvailable = [](const Config& config) { return config.shell.clipboardEnabled; },
+          .isAvailable = [](const Config& config) { return clipboardSettings(config).enabled; },
       }),
   });
 

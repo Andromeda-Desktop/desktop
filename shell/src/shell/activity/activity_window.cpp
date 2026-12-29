@@ -7,6 +7,7 @@
 #include "compositors/shell_wayland_connection.h"
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
+#include "config/look_settings.h"
 #include "core/deferred_call.h"
 #include "core/input/key_modifiers.h"
 #include "core/log.h"
@@ -223,6 +224,7 @@ void ActivityWindow::open(const std::string& rowKey, const std::string& activati
   m_output = output;
 
   m_surface = std::make_unique<ToplevelSurface>(*m_wayland);
+  m_surface->setOwner();
   m_surface->setRenderContext(m_renderContext);
   m_surface->setAnimationManager(&m_animations);
   m_surface->setClosedCallback([this] { destroyWindow(); });
@@ -481,7 +483,7 @@ void ActivityWindow::buildScene(Renderer& renderer, float width, float height) {
   m_sceneRoot->setSize(width, height);
   m_sceneRoot->setAnimationManager(&m_animations);
 
-  m_glass = m_config != nullptr && m_config->config().shell.settingsWindowTranslucent && !Style::reduceTransparency();
+  m_glass = m_config != nullptr && lookSettings(m_config->config()).settingsWindowTranslucent && !Style::reduceTransparency();
   ColorSpec fill = colorSpecFromRole(ColorRole::SolidRegular);
   if (m_glass) {
     fill = Style::windowGlassFill();
@@ -770,8 +772,8 @@ std::string ActivityWindow::structureKey() const {
   key += m_order.empty() ? "|empty" : "|rows";
   if (const ActivityRow* row = selectedRow(); row != nullptr) {
     const auto* history = m_details != nullptr ? m_details->history(row->key) : nullptr;
-    key += history != nullptr && history->cpuPercent.size() > 1 ? "|graph" : "|nograph";
     key += history != nullptr && !history->longMemoryMb.empty() ? "|long" : "";
+    key += row->hasWindow ? "|window" : "";
     key += isFrozen(*row) ? "|frozen" : "";
     key += row->swapBytes > 0 ? "|swap" : "";
     const Limits limits = shownLimits(*row);

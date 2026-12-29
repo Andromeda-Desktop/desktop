@@ -385,6 +385,7 @@ namespace settings {
       header->addChild(
           ui::button({
               .glyph = "close",
+              .name = i18n::tr("window-menu.close"),
               .glyphSize = Style::fontSizeBody * m_scale,
               .variant = ButtonVariant::Default,
               .minWidth = Style::controlHeight * m_scale,

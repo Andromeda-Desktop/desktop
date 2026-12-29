@@ -2,7 +2,10 @@
 #include "bar/bar_settings.h"
 #include "capture/screenshot_settings.h"
 #include "config/accessibility_settings.h"
+#include "auth/sign_in_settings.h"
 #include "config/config_service.h"
+#include "config/locale_settings.h"
+#include "net/offline_settings.h"
 #include "config/safe_layer.h"
 #include "config/theme_settings.h"
 #include "hooks/hook_settings.h"
@@ -142,8 +145,8 @@ enabled = true
       ConfigService service;
       const Config& config = service.config();
       // What reading, privacy and locking need, and what cannot crash it.
-      TEST_CHECK(config.shell.lang == "ne");
-      TEST_CHECK(config.shell.offlineMode);
+      TEST_CHECK(localeSettings(config).lang == "ne");
+      TEST_CHECK(offlineMode(config));
       TEST_CHECK(accessibilitySettings(config).textScale > 1.39F);
       TEST_CHECK(accessibilitySettings(config).highContrast);
       TEST_CHECK(!lockscreenSettings(config).lockBeforeSuspend);
@@ -159,7 +162,7 @@ enabled = true
       TEST_CHECK(config.features.get<PluginsConfig>().enabled.empty());
       TEST_CHECK(config.features.get<settings::PluginSettings>().byPlugin.empty());
       TEST_CHECK(!config.features.get<DesktopWidgetsConfig>().enabled);
-      TEST_CHECK(config.shell.avatarPath.empty());
+      TEST_CHECK(signInSettings(config).avatarPath.empty());
       TEST_CHECK(!screenshotSettings(config).pipeToCommand);
       TEST_CHECK(wallpaperChoices(service).getDefaultWallpaperPath().ends_with("andromeda-wallpaper.png"));
       for (const auto& commands : hooksSettings(config).commands) {
@@ -175,7 +178,7 @@ enabled = true
       TEST_CHECK(!service.setOverride({"bar", "default", "position"}, std::string("top")));
       TEST_CHECK(!service.lastMutationError().empty());
       TEST_CHECK(service.setOverride({"shell", "time_format"}, std::string("{:%H}")));
-      TEST_CHECK(service.config().shell.timeFormat == "{:%H}");
+      TEST_CHECK(localeSettings(service.config()).timeFormat == "{:%H}");
       // A switch of the card.
       TEST_CHECK(service.savedPlugins().size() == 2);
       scripting::setPluginEnabled(service, "me/translate", false);
@@ -185,7 +188,7 @@ enabled = true
     {
       enter(Level::Bare);
       const ConfigService service;
-      TEST_CHECK(service.config().shell.lang == "ne");
+      TEST_CHECK(localeSettings(service.config()).lang == "ne");
       TEST_CHECK(themeSettings(service.config()).mode == ThemeMode::Dark);
       TEST_CHECK(!lockscreenSettings(service.config()).lockBeforeSuspend);
       TEST_CHECK(!screenshotSettings(service.config()).annotate);
@@ -198,7 +201,7 @@ enabled = true
     TEST_CHECK(service.config().features.get<PluginsConfig>().enabled == std::vector<std::string>{"me/weather-map"});
     TEST_CHECK(bars(service.config()).front().name == "mine");
     TEST_CHECK(screenshotSettings(service.config()).annotate);
-    TEST_CHECK(service.config().shell.avatarPath == "/nowhere/me.png");
+    TEST_CHECK(signInSettings(service.config()).avatarPath == "/nowhere/me.png");
     TEST_CHECK(service.config().features.get<DesktopWidgetsConfig>().enabled);
     TEST_CHECK(read(file) == kUser);
   }
@@ -251,7 +254,7 @@ enabled = true
     TEST_CHECK(FileUtils::stateDir().starts_with(runtime.string()));
     TEST_CHECK(!safe_layer::layer().scratch.empty());
     const ConfigService service;
-    TEST_CHECK(service.config().shell.lang.empty());
+    TEST_CHECK(localeSettings(service.config()).lang.empty());
     TEST_CHECK(!service.shouldRunSetupWizard());
     fs::remove(endless);
     safe_mode::forget();

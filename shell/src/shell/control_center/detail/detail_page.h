@@ -1,8 +1,8 @@
 #pragma once
 
 #include "notification/notification.h"
-#include "shell/control_center/sheet/sheet_page.h"
 #include "shell/list_reflow.h"
+#include "shell/sheet_page.h"
 
 #include <cstdint>
 #include <functional>

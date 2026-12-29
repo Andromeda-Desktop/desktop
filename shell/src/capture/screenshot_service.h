@@ -10,6 +10,7 @@
 #include "capture/screenshot_settings.h"
 #include "capture/still_port.h"
 #include "config/config_types.h"
+#include "shell/shortcuts/screenshot_switch.h"
 
 #include <cstdint>
 #include <expected>
@@ -42,7 +43,8 @@ namespace noctalia::cli {
 
 // The screenshot entry points and what the capture session needs from the shell. The session itself is
 // capture::CaptureSession's.
-class ScreenshotService : private capture::OverlayPort,
+class ScreenshotService : public ScreenshotSwitch,
+                          private capture::OverlayPort,
                           private capture::PagePort,
                           private capture::ClipboardPort,
                           private capture::EncodePort,
@@ -82,7 +84,9 @@ public:
   );
   ~ScreenshotService();
 
-  [[nodiscard]] bool available() const noexcept;
+  [[nodiscard]] bool available() const noexcept override;
+  void takeFullscreen() override;
+  void takeRegion() override;
 
   void captureFullscreen(const OutputOptions& options, wl_output* output = nullptr);
   void captureFullscreenInteractive(RenderContext& renderContext, const OutputOptions& options);

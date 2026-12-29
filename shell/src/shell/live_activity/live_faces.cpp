@@ -3,6 +3,7 @@
 #include "calendar/calendar_service.h"
 #include "clipboard/clipboard_service.h"
 #include "config/config_service.h"
+#include "config/locale_settings.h"
 #include "dbus/mpris/mpris_service.h"
 #include "i18n/i18n.h"
 #include "net/url_open.h"
@@ -199,7 +200,7 @@ std::string LiveFaces::fileTime(std::int64_t unixTime) const {
 }
 
 std::string LiveFaces::clock(std::int64_t unixTime) const {
-  return formatLocalUnixTime(unixTime, m_config.config().shell.timeFormat);
+  return formatLocalUnixTime(unixTime, localeSettings(m_config.config()).timeFormat);
 }
 
 std::optional<LivePlaceFace> LiveFaces::leftFace() {
@@ -351,7 +352,7 @@ std::optional<LivePlaceFace> LiveFaces::aheadFace() {
         .key = "rain",
         .glyph = std::string(WeatherService::glyphForCode(hour.weatherCode, hour.isDay)),
         .title = WeatherService::shortDescriptionForCode(hour.weatherCode),
-        .subtitle = formatIsoTime(hour.timeIso, m_config.config().shell.timeFormat.c_str()),
+        .subtitle = formatIsoTime(hour.timeIso, localeSettings(m_config.config()).timeFormat.c_str()),
         .hoverTitle = i18n::tr("live-pill.show-weather"),
         .opens = true,
     };
@@ -395,7 +396,7 @@ std::optional<LivePlaceFace> LiveFaces::aheadFace() {
             .glyph = std::string(WeatherService::glyphForCode(weatherNow, weather->snapshot().current.isDay)),
             .title = wet ? i18n::tr("live-pill.till", "condition", WeatherService::shortDescriptionForCode(weatherNow))
                          : i18n::tr(weatherNow <= 1 ? "live-pill.clear-till" : "live-pill.dry-till"),
-            .subtitle = formatIsoTime(hours[pick.hour].timeIso, m_config.config().shell.timeFormat.c_str()),
+            .subtitle = formatIsoTime(hours[pick.hour].timeIso, localeSettings(m_config.config()).timeFormat.c_str()),
         },
         "control-center", "weather", "live-pill.show-weather"
     );

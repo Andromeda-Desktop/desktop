@@ -1,4 +1,4 @@
-#include "shell/dock/dock_model.h"
+#include "dock/dock_model.h"
 #include "tests/test_check.h"
 
 int main() {

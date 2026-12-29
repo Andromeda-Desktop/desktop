@@ -256,15 +256,18 @@ namespace andromeda::config::schema {
     return subTableAt<Struct>(member, key, subSchema);
   }
 
-  // A field of a member of `Struct`, as a field of `Struct`: its key stands in the table of `Struct` itself.
-  template <typename Struct, typename Sub>
-  Field<Struct> fieldOfMember(Sub Struct::* member, const Field<Sub>& inner) {
+  // A field of the part of `Struct` that `part` reaches (a member pointer or a callable), as a field of `Struct`: its key
+  // stands in the table of `Struct` itself.
+  template <typename Struct, typename Part, typename Sub>
+  Field<Struct> fieldOfPart(Part part, const Field<Sub>& inner) {
     return Field<Struct>{
         .key = inner.key,
-        .read = [member, read = inner.read](
+        .read = [part, read = inner.read](
                     const toml::table& tbl, Struct& out, std::string_view parentPath, Diagnostics& diag
-                ) { read(tbl, out.*member, parentPath, diag); },
-        .write = [member, write = inner.write](toml::table& tbl, const Struct& in) { write(tbl, in.*member); },
+                ) { read(tbl, std::invoke(part, out), parentPath, diag); },
+        .write = [part, write = inner.write](
+                     toml::table& tbl, const Struct& in
+                 ) { write(tbl, std::invoke(part, in)); },
         .findUnknown = inner.findUnknown,
         .row = inner.row,
         .listChildren = inner.listChildren,

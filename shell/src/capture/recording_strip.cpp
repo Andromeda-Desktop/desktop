@@ -1,6 +1,6 @@
 #include "capture/recording_strip.h"
 
-#include "capture/gstreamer_api.h"
+#include "system/gstreamer_api.h"
 #include "capture/recording_elements.h"
 #include "core/log.h"
 #include "core/sys/sys.h"

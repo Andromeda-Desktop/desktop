@@ -617,7 +617,7 @@ namespace {
       for (auto& l : labels)
         options.push_back({.label = std::move(l)});
       auto wrap = ui::row({.align = FlexAlign::Center});
-      wrap->addChild(ui::segmented({.options = std::move(options), .selectedIndex = on, .fontSize = body,
+      wrap->addChild(ui::segmented({.options = std::move(options), .selectedIndex = on, .scale = s,
                                     .onChange = std::move(change)}));
       return wrap;
     }

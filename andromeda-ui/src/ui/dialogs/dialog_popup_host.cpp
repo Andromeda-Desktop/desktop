@@ -117,6 +117,7 @@ bool DialogPopupHost::openPopup(std::uint32_t width, std::uint32_t height) {
   }
 
   auto surface = m_display->createPopup();
+  surface->setOwner();
   surface->setRenderContext(m_renderContext);
   surface->setAnimationManager(&m_animations);
   surface->setConfigureCallback([this](std::uint32_t /*w*/, std::uint32_t /*h*/) { requestLayout(); });
@@ -164,6 +165,7 @@ bool DialogPopupHost::openPopupAsChild(PopupSurfaceConfig config, const PopupPar
   m_parentOutput = parent.output;
 
   auto surface = m_display->createPopup();
+  surface->setOwner();
   surface->setRenderContext(m_renderContext);
   surface->setAnimationManager(&m_animations);
   surface->setConfigureCallback([this](std::uint32_t /*w*/, std::uint32_t /*h*/) { requestLayout(); });

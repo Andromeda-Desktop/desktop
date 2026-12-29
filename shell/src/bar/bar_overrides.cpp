@@ -1,6 +1,7 @@
 #include "bar/bar_overrides.h"
 
 #include "bar/bar_settings.h"
+#include "bar/panel_anchor_settings.h"
 #include "config/config_service.h"
 #include "config/feature_settings.h"
 #include "util/string_utils.h"
@@ -362,7 +363,7 @@ bool renameBarOverride(ConfigService& config, std::string_view oldName, std::str
         }
         draft.set({"bar", "order"}, std::move(order));
         // shell.panel_anchor_bar names a bar; follow the rename so panels keep opening.
-        if (config.config().shell.panelAnchorBar == oldName) {
+        if (panelAnchorBar(config.config()) == oldName) {
           draft.set({"shell", "panel_anchor_bar"}, newName);
         }
         return draft.rename(barPath(oldName), barPath(newName));
@@ -383,7 +384,7 @@ bool deleteBarOverride(ConfigService& config, std::string_view name) {
         draft.set({"bar", "order"}, std::move(order));
         draft.erase(barPath(name));
         // shell.panel_anchor_bar names a bar; drop it with the bar so panels fall back to per-source resolution.
-        if (config.config().shell.panelAnchorBar == name) {
+        if (panelAnchorBar(config.config()) == name) {
           draft.erase({"shell", "panel_anchor_bar"});
         }
         reconcileCapsuleGroupOverrides(draft);

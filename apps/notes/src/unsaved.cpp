@@ -42,7 +42,8 @@ namespace notes {
     const auto now = std::chrono::system_clock::now().time_since_epoch().count();
     const std::string notebook = notebookOf(note).string();
     return andromeda::writeFileReplacing(
-        folder / std::format("{}-{}{}", now, ++count, kExtension), {notebook, std::string_view("\0", 1), text}, 0600, 0700
+        folder / std::format("{}-{}{}", now, ++count, kExtension), {notebook, std::string_view("\0", 1), text}, 0600, 0700,
+        true
     );
   }
 

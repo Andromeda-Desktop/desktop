@@ -1,0 +1,273 @@
+#include "shell/desktop_layer/edit/widget_catalogue.h"
+
+#include "i18n/i18n.h"
+#include "util/string_utils.h"
+
+#include <algorithm>
+#include <glib.h>
+#include <utility>
+
+namespace desktop_edit {
+  namespace {
+
+    using desktop_widgets::WidgetSize;
+
+    std::vector<CatalogueEntry> makeCatalogue() {
+      return {
+          {
+              .type = "clock",
+              .nameKey = "desktop-widgets.gallery.names.clock",
+              .category = Category::Time,
+              .sizes = {WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large},
+              .defaultSize = WidgetSize::Medium,
+              .searchWordKeys = {"desktop-widgets.gallery.words.clock"},
+              .previewSettings = {{"face", std::string("light")}, {"material", std::string("glass")}},
+              // As large as its preview; without a size it would be the smallest there is.
+              .newSettings = {{"size", 80.0}},
+              .ownFootprint = true,
+          },
+          {
+              .type = "weather",
+              .nameKey = "desktop-widgets.gallery.names.weather",
+              .category = Category::Weather,
+              .sizes = {WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large},
+              .defaultSize = WidgetSize::Medium,
+              .searchWordKeys = {"desktop-widgets.gallery.words.weather"},
+              .previewSettings = {},
+          },
+          {
+              .type = "media_player",
+              .nameKey = "desktop-widgets.gallery.names.music",
+              .category = Category::Music,
+              .sizes = {WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large},
+              .defaultSize = WidgetSize::Medium,
+              .searchWordKeys = {"desktop-widgets.gallery.words.music"},
+              .previewSettings = {},
+          },
+          {
+              .type = "calendar",
+              .nameKey = "desktop-widgets.gallery.names.calendar",
+              .category = Category::Time,
+              .sizes = {WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large},
+              .defaultSize = WidgetSize::Medium,
+              .searchWordKeys = {"desktop-widgets.gallery.words.calendar"},
+              .previewSettings = {},
+          },
+          {
+              .type = "battery",
+              .nameKey = "desktop-widgets.gallery.names.battery",
+              .category = Category::Devices,
+              .sizes = {WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large},
+              .defaultSize = WidgetSize::Small,
+              .searchWordKeys = {"desktop-widgets.gallery.words.battery"},
+              .previewSettings = {},
+          },
+          {
+              .type = "focus",
+              .nameKey = "desktop-widgets.gallery.names.focus",
+              .category = Category::Time,
+              .sizes = {WidgetSize::Small},
+              .defaultSize = WidgetSize::Small,
+              .searchWordKeys = {"desktop-widgets.gallery.words.focus"},
+              .previewSettings = {{"minutes", std::int64_t{25}}},
+          },
+          {
+              .type = "photo",
+              .nameKey = "desktop-widgets.gallery.names.photo",
+              .category = Category::Photos,
+              .sizes = {WidgetSize::Small, WidgetSize::Large},
+              .defaultSize = WidgetSize::Small,
+              .searchWordKeys = {"desktop-widgets.gallery.words.photo"},
+              .previewSettings = {{"shape", std::string("rounded")}},
+          },
+          {
+              .type = "quick",
+              .nameKey = "desktop-widgets.gallery.names.quick-buttons",
+              .category = Category::Devices,
+              .sizes = {WidgetSize::Mini},
+              .defaultSize = WidgetSize::Mini,
+              .searchWordKeys = {"desktop-widgets.gallery.words.quick-buttons"},
+              .previewSettings = {},
+          },
+          {
+              .type = "notes",
+              .nameKey = "desktop-widgets.gallery.names.notes",
+              .category = Category::Notes,
+              .sizes = {WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large},
+              .defaultSize = WidgetSize::Small,
+              .searchWordKeys = {"desktop-widgets.gallery.words.notes"},
+              .previewSettings = {},
+          },
+          {
+              .type = "sysmon",
+              .nameKey = "desktop-widgets.gallery.names.system",
+              .category = Category::Devices,
+              .sizes = {WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large},
+              .defaultSize = WidgetSize::Medium,
+              .searchWordKeys = {"desktop-widgets.gallery.words.system"},
+              .previewSettings = {{"stat", std::string("cpu_usage")}, {"display", std::string("graph")}},
+              .symbol = "chart-line",
+          },
+          {
+              .type = "volume",
+              .nameKey = "desktop-widgets.gallery.names.volume",
+              .category = Category::Devices,
+              .sizes = {WidgetSize::Small, WidgetSize::Medium},
+              .defaultSize = WidgetSize::Medium,
+              .searchWordKeys = {"desktop-widgets.gallery.words.volume"},
+              .previewSettings = {},
+              .still = true,
+          },
+          {
+              .type = "audio_visualizer",
+              .nameKey = "desktop-widgets.gallery.names.visualizer",
+              .category = Category::Music,
+              .sizes = {WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large},
+              .defaultSize = WidgetSize::Medium,
+              .searchWordKeys = {"desktop-widgets.gallery.words.visualizer"},
+              .previewSettings = {},
+              .symbol = "chart-bar",
+          },
+          {
+              .type = "fancy_audio_visualizer",
+              .nameKey = "desktop-widgets.gallery.names.round-visualizer",
+              .category = Category::Music,
+              .sizes = {WidgetSize::Small, WidgetSize::Large},
+              .defaultSize = WidgetSize::Small,
+              .searchWordKeys = {"desktop-widgets.gallery.words.round-visualizer"},
+              .previewSettings = {},
+              .symbol = "disc",
+          },
+          {
+              .type = "label",
+              .nameKey = "desktop-widgets.gallery.names.label",
+              .category = Category::Notes,
+              .sizes = {WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large},
+              .defaultSize = WidgetSize::Medium,
+              .searchWordKeys = {"desktop-widgets.gallery.words.label"},
+              .previewSettings = {},
+              .setup = true,
+              .still = true,
+          },
+          {
+              .type = "button",
+              .nameKey = "desktop-widgets.gallery.names.button",
+              .category = Category::Devices,
+              .sizes = {WidgetSize::Small, WidgetSize::Medium},
+              .defaultSize = WidgetSize::Small,
+              .searchWordKeys = {"desktop-widgets.gallery.words.button"},
+              .previewSettings = {{"glyph", std::string("heart")}},
+              .newSettings = {{"glyph", std::string("heart")}},
+              .setup = true,
+              .still = true,
+          },
+          {
+              .type = "sticker",
+              .nameKey = "desktop-widgets.gallery.names.sticker",
+              .category = Category::Photos,
+              .sizes = {WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large},
+              .defaultSize = WidgetSize::Small,
+              .searchWordKeys = {"desktop-widgets.gallery.words.sticker"},
+              .previewSettings = {},
+              // A cut-out picture lies on the wallpaper itself.
+              .newSettings = {{"background", false}},
+              .setup = true,
+              .symbol = "sticker",
+          },
+      };
+    }
+
+    std::string entrySearchText(const CatalogueEntry& entry) {
+      std::string text = i18n::tr(entry.nameKey);
+      text.push_back(' ');
+      text += i18n::tr(categoryNameKey(entry.category));
+      for (const std::string_view key : entry.searchWordKeys) {
+        text.push_back(' ');
+        text += i18n::tr(key);
+      }
+      return foldQuery(text);
+    }
+
+    bool matchesAll(std::string_view haystack, const std::vector<std::string>& tokens) {
+      return std::ranges::all_of(tokens, [&](const std::string& token) { return haystack.contains(token); });
+    }
+
+  } // namespace
+
+  std::string_view categoryNameKey(Category category) noexcept {
+    switch (category) {
+    case Category::Time:
+      return "desktop-widgets.gallery.categories.time";
+    case Category::Weather:
+      return "desktop-widgets.gallery.categories.weather";
+    case Category::Music:
+      return "desktop-widgets.gallery.categories.music";
+    case Category::Photos:
+      return "desktop-widgets.gallery.categories.photos";
+    case Category::Devices:
+      return "desktop-widgets.gallery.categories.devices";
+    case Category::Notes:
+      return "desktop-widgets.gallery.categories.notes";
+    }
+    return "desktop-widgets.gallery.categories.time";
+  }
+
+  const std::vector<CatalogueEntry>& catalogue() {
+    static const std::vector<CatalogueEntry> kEntries = makeCatalogue();
+    return kEntries;
+  }
+
+  std::string foldQuery(std::string_view text) {
+    const std::string folded = StringUtils::foldForSearch(text);
+    if (!g_utf8_validate(folded.data(), static_cast<gssize>(folded.size()), nullptr)) {
+      return folded;
+    }
+    gchar* decomposed = g_utf8_normalize(folded.data(), static_cast<gssize>(folded.size()), G_NORMALIZE_NFD);
+    if (decomposed == nullptr) {
+      return folded;
+    }
+    std::string out;
+    out.reserve(folded.size());
+    for (const char* p = decomposed; *p != '\0'; p = g_utf8_next_char(p)) {
+      const gunichar ch = g_utf8_get_char(p);
+      if (g_unichar_type(ch) == G_UNICODE_NON_SPACING_MARK) {
+        continue;
+      }
+      gchar buf[6];
+      const gint len = g_unichar_to_utf8(ch, buf);
+      out.append(buf, static_cast<std::size_t>(len));
+    }
+    g_free(decomposed);
+    return out;
+  }
+
+  std::vector<const CatalogueEntry*> search(std::string_view text, const Availability& available) {
+    const std::string folded = foldQuery(text);
+    const std::vector<std::string> tokens = StringUtils::splitWhitespace(folded);
+    std::vector<const CatalogueEntry*> out;
+    for (const CatalogueEntry& entry : catalogue()) {
+      if (available && !available(entry)) {
+        continue;
+      }
+      if (tokens.empty() || matchesAll(entrySearchText(entry), tokens)) {
+        out.push_back(&entry);
+      }
+    }
+    return out;
+  }
+
+  std::vector<const CatalogueEntry*> filterByCategory(Category category, const Availability& available) {
+    std::vector<const CatalogueEntry*> out;
+    for (const CatalogueEntry& entry : catalogue()) {
+      if (entry.category != category) {
+        continue;
+      }
+      if (available && !available(entry)) {
+        continue;
+      }
+      out.push_back(&entry);
+    }
+    return out;
+  }
+
+} // namespace desktop_edit

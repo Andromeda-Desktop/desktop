@@ -177,11 +177,16 @@ namespace {
 
 } // namespace
 
-SoundPlayer::SoundPlayer() {
+SoundPlayer::SoundPlayer() = default;
+
+bool SoundPlayer::startLoop() {
+  if (m_threadLoop != nullptr) {
+    return true;
+  }
   m_threadLoop = pw_thread_loop_new("andromeda-sound", nullptr);
   if (m_threadLoop == nullptr) {
     kLog.warn("failed to create sound playback loop");
-    return;
+    return false;
   }
   m_loop = pw_thread_loop_get_loop(m_threadLoop);
   m_streamCloseTimer = pw_loop_add_timer(m_loop, onStreamCloseTimer, this);
@@ -193,7 +198,9 @@ SoundPlayer::SoundPlayer() {
     m_loop = nullptr;
     m_streamCloseTimer = nullptr;
     m_startTimeoutTimer = nullptr;
+    return false;
   }
+  return true;
 }
 
 std::vector<std::pair<std::string, std::string>> SoundPlayer::availableThemes() {
@@ -409,7 +416,7 @@ void SoundPlayer::playPluginSound(std::uint64_t ownerId, const std::string& name
 }
 
 void SoundPlayer::playBuffer(const std::string& name, const std::shared_ptr<const SoundBuffer>& buffer, float gain) {
-  if (m_loop == nullptr || gain <= 0.0F || buffer->samples.empty()) {
+  if (gain <= 0.0F || buffer->samples.empty() || !startLoop()) {
     return;
   }
 

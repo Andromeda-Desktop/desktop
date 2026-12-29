@@ -25,7 +25,13 @@ namespace {
     std::chrono::milliseconds interval{0};
     std::function<void()> callback;
     bool repeating = false;
+    const char* file = "";
   };
+
+  std::unordered_map<std::string_view, std::uint64_t>& firedByFile() {
+    static std::unordered_map<std::string_view, std::uint64_t> fired;
+    return fired;
+  }
 
   std::unordered_map<TimerManager::TimerId, TimerEntry>& timerEntries() {
     static std::unordered_map<TimerManager::TimerId, TimerEntry> entries;
@@ -66,7 +72,8 @@ TimerManager& TimerManager::instance() {
 }
 
 TimerManager::TimerId TimerManager::start(
-    TimerId existingId, std::chrono::milliseconds delay, std::function<void()> callback, bool repeating
+    TimerId existingId, std::chrono::milliseconds delay, std::function<void()> callback, bool repeating,
+    std::source_location where
 ) {
   if (existingId != 0) {
     cancel(existingId);
@@ -83,8 +90,26 @@ TimerManager::TimerId TimerManager::start(
       .interval = std::max(delay, std::chrono::milliseconds(0)),
       .callback = std::move(callback),
       .repeating = repeating,
+      .file = where.file_name(),
   };
   return id;
+}
+
+std::vector<TimerUse> TimerManager::uses() const {
+  std::unordered_map<std::string_view, TimerUse> byFile;
+  for (const auto& [file, fired] : firedByFile()) {
+    byFile[file].fired = fired;
+  }
+  for (const auto& [id, entry] : timerEntries()) {
+    ++byFile[entry.file].active;
+  }
+  std::vector<TimerUse> uses;
+  uses.reserve(byFile.size());
+  for (auto& [file, use] : byFile) {
+    use.file = file;
+    uses.push_back(use);
+  }
+  return uses;
 }
 
 bool TimerManager::cancel(TimerId id) {
@@ -132,11 +157,12 @@ int TimerManager::pollTimeoutMs() const {
 }
 
 void TimerManager::tick() {
-  if (timerEntries().empty()) {
-    return;
+  if (!timerEntries().empty()) {
+    tickAt(std::chrono::steady_clock::now());
   }
+}
 
-  const auto now = std::chrono::steady_clock::now();
+void TimerManager::tickAt(std::chrono::steady_clock::time_point now) {
   std::vector<TimerEntry> dueEntries;
   dueEntries.reserve(timerEntries().size());
 
@@ -158,6 +184,7 @@ void TimerManager::tick() {
       continue;
     }
 
+    ++firedByFile()[entry.file];
     if (entry.callback) {
       const auto callbackStart = std::chrono::steady_clock::now();
       entry.callback();
@@ -174,7 +201,7 @@ void TimerManager::tick() {
 
     if (entry.repeating && entry.id != 0 && !canceledTimerIds().contains(entry.id)) {
       auto next = entry;
-      next.dueAt = std::chrono::steady_clock::now() + next.interval;
+      next.dueAt = std::max(now, std::chrono::steady_clock::now()) + next.interval;
       timerEntries()[entry.id] = std::move(next);
     }
 
@@ -198,12 +225,14 @@ Timer& Timer::operator=(Timer&& other) noexcept {
   return *this;
 }
 
-void Timer::start(std::chrono::milliseconds delay, std::function<void()> callback) {
-  m_id = TimerManager::instance().start(m_id, delay, std::move(callback), false);
+void Timer::start(std::chrono::milliseconds delay, std::function<void()> callback, std::source_location where) {
+  m_id = TimerManager::instance().start(m_id, delay, std::move(callback), false, where);
 }
 
-void Timer::startRepeating(std::chrono::milliseconds interval, std::function<void()> callback) {
-  m_id = TimerManager::instance().start(m_id, interval, std::move(callback), true);
+void Timer::startRepeating(
+    std::chrono::milliseconds interval, std::function<void()> callback, std::source_location where
+) {
+  m_id = TimerManager::instance().start(m_id, interval, std::move(callback), true, where);
 }
 
 void Timer::stop() {

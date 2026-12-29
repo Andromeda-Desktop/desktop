@@ -26,7 +26,7 @@
 namespace settings {
   namespace {
 
-    constexpr float kPreviewHeight = 200.0F;
+    constexpr const float& kPreviewHeight = Tokens::componentSettingsLauncherPreview;
 
     std::string text(std::string_view key) { return i18n::tr("settings.launcher-page." + std::string(key)); }
 

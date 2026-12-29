@@ -2,6 +2,7 @@
 
 #include "calendar/calendar_service.h"
 #include "config/config_service.h"
+#include "config/locale_settings.h"
 #include "core/deferred_call.h"
 #include "core/input/key_modifiers.h"
 #include "countdown/countdown_service.h"
@@ -172,7 +173,7 @@ void TimerPanel::sync() {
   if (event != nullptr) {
     m_nextEvent->setText(i18n::tr("timer.next-event", "event", event->title));
     m_nextTime->setText(formatLocalUnixTime(
-        std::chrono::system_clock::to_time_t(event->start), m_config.config().shell.timeFormat
+        std::chrono::system_clock::to_time_t(event->start), localeSettings(m_config.config()).timeFormat
     ));
   }
   const auto timers = m_timers.timers().sorted();

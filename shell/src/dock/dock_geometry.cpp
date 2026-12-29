@@ -219,7 +219,7 @@ namespace shell::dock {
   }
 
   DockSurfaceGeometry computeSurfaceGeometry(
-      const DockSettings& cfg, const ShellConfig::ShadowConfig& shadow, std::size_t itemCount, bool fractionalScale,
+      const DockSettings& cfg, const ShadowStyle&shadow, std::size_t itemCount, bool fractionalScale,
       std::int32_t outputLogicalWidth, std::int32_t outputLogicalHeight, std::size_t separators, std::size_t glyphCells
   ) {
     const DockEdge edge = cfg.position;
@@ -282,7 +282,7 @@ namespace shell::dock {
   }
 
   LayerSurfaceConfig makeLayerSurfaceConfig(
-      const DockSettings& cfg, const ShellConfig::ShadowConfig& shadow, std::size_t itemCount, bool fractionalScale,
+      const DockSettings& cfg, const ShadowStyle&shadow, std::size_t itemCount, bool fractionalScale,
       std::int32_t outputLogicalWidth, std::int32_t outputLogicalHeight, std::size_t separators, std::size_t glyphCells
   ) {
     const auto geometry = computeSurfaceGeometry(
@@ -306,7 +306,7 @@ namespace shell::dock {
 
   DockPanelGeometry
   computePanelGeometry(
-      const DockSettings& cfg, const ShellConfig::ShadowConfig& shadow, float surfaceW, float surfaceH
+      const DockSettings& cfg, const ShadowStyle&shadow, float surfaceW, float surfaceH
   ) {
     const DockEdge edge = cfg.position;
     const bool vertical = isVerticalEdge(edge);
@@ -355,7 +355,7 @@ namespace shell::dock {
   }
 
   std::pair<float, float> computeHiddenSlideDelta(
-      const DockSettings& cfg, const ShellConfig::ShadowConfig& shadow, float surfaceW, float surfaceH,
+      const DockSettings& cfg, const ShadowStyle&shadow, float surfaceW, float surfaceH,
       const DockPanelGeometry& panel
   ) {
     float contentLeft = panel.panelX;

@@ -1,0 +1,4 @@
+{
+  global: andromeda_greeter_main_v1;
+  local: *;
+};

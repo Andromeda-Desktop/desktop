@@ -1,4 +1,4 @@
-#include "config/config_types.h"
+#include "config/output_selector.h"
 #include "tests/test_check.h"
 #include "wayland/wayland_connection.h"
 

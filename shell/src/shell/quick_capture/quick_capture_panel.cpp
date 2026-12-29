@@ -2,6 +2,7 @@
 
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
+#include "config/locale_settings.h"
 #include "core/input/key_modifiers.h"
 #include "core/input/key_symbols.h"
 #include "core/input/keybind_matcher.h"
@@ -341,7 +342,7 @@ void QuickCapturePanel::create() {
 
 void QuickCapturePanel::onOpen(std::string_view /*context*/) {
   m_words = phraseWords();
-  m_clock = desk::notes::clockOf(formatIs24Hour(m_config.config().shell.timeFormat));
+  m_clock = desk::notes::clockOf(formatIs24Hour(localeSettings(m_config.config()).timeFormat));
   m_targets.reset();
   m_submitPending = false;
   m_opening = std::make_shared<int>(0);

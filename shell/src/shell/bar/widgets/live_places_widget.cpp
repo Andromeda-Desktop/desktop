@@ -2,6 +2,7 @@
 
 #include "calendar/calendar_service.h"
 #include "config/config_service.h"
+#include "config/locale_settings.h"
 #include "i18n/i18n.h"
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
@@ -359,7 +360,7 @@ std::optional<LivePlaceFace> LivePlacesWidget::weatherFace() const {
   };
   if (const auto change = live_rest::nextChange(snapshot.current.weatherCode, snapshot.forecastHours); change.has_value()) {
     const WeatherForecastHour& hour = snapshot.forecastHours[*change];
-    const std::string at = formatIsoTime(hour.timeIso, m_config.config().shell.timeFormat.c_str());
+    const std::string at = formatIsoTime(hour.timeIso, localeSettings(m_config.config()).timeFormat.c_str());
     face.subtitle = live_rest::wet(hour.weatherCode)
         ? i18n::tr("live-activity.weather-from", "condition", WeatherService::shortDescriptionForCode(hour.weatherCode), "time", at)
         : i18n::tr("live-activity.weather-dry-from", "time", at);
@@ -394,7 +395,7 @@ std::optional<LivePlaceFace> LivePlacesWidget::eventFace() const {
     when = i18n::tr("live-activity.event-now");
   } else {
     when = i18n::tr(
-        "live-activity.event-at", "day", day, "time", formatLocalUnixTime(start, m_config.config().shell.timeFormat)
+        "live-activity.event-at", "day", day, "time", formatLocalUnixTime(start, localeSettings(m_config.config()).timeFormat)
     );
   }
   const bool watched = m_activities != nullptr && m_activities->watched();

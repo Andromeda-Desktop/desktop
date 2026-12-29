@@ -89,6 +89,7 @@ ENTRY
 printf "MimeType=inode/directory;\n" >> "$apps/$cold_mod.desktop"
 
 : > "$OUT/launches"
+: > "$OUT/providers"
 
 BEFORE_NOCTALIA='
   export LC_ALL=C.UTF-8 XDG_CURRENT_DESKTOP=andromeda

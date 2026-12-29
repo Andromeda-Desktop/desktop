@@ -18,7 +18,7 @@ configure m=mode install_prefix=prefix:
 build m=mode: (_ensure-configured m)
     # Named targets fail on a dir configured before they existed; regenerate first (no-op when current).
     ../tools/build.sh ninja -C build-{{m}} build.ninja
-    ../tools/build.sh meson compile -C build-{{m}} andromeda-shell:executable andromeda-shell:shared_module noctalia-calc
+    ../tools/build.sh meson compile -C build-{{m}} andromeda-shell:executable andromeda-shell:shared_module andromeda-greeter noctalia-calc
 
 _ensure-configured m=mode:
     #!/usr/bin/env bash

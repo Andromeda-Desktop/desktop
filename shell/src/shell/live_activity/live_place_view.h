@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 
 class AnimationManager;
 class Box;
@@ -46,6 +47,9 @@ struct LivePlaceFace {
 
   bool operator==(const LivePlaceFace&) const = default;
 };
+
+// What the button with this symbol does, for assistive technology.
+[[nodiscard]] std::string liveActionName(std::string_view glyph);
 
 // Draws one place in the size its owner gives it; a new face fades in where the old one fades out (rulebook 7.3).
 // Every bar that has live places draws them with this.

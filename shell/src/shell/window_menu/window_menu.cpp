@@ -7,6 +7,7 @@
 #include "compositors/compositor_platform.h"
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
+#include "config/shadow_settings.h"
 #include "core/deferred_call.h"
 #include "i18n/i18n.h"
 #include "ipc/ipc_arg_parse.h"
@@ -283,7 +284,7 @@ void WindowMenu::openPopup() {
   }
   float scale = 1.0F;
   if (m_config != nullptr) {
-    m_menu->setShadowConfig(m_config->config().shell.shadow);
+    m_menu->setShadowConfig(shadowSettings(m_config->config()));
     scale = std::max(0.1F, accessibilitySettings(m_config->config()).uiScale);
   }
   m_menu->open({

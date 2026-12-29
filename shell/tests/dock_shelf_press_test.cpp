@@ -1,7 +1,7 @@
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
-#include "shell/dock/dock_model.h"
+#include "dock/dock_model.h"
 #include "tests/test_check.h"
 
 #include <linux/input-event-codes.h>

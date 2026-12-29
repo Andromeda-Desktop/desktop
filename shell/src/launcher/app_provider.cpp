@@ -2,6 +2,7 @@
 
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
+#include "system/app_launch_settings.h"
 #include "core/log.h"
 #include "i18n/i18n.h"
 #include "launcher/launcher_provider.h"
@@ -447,7 +448,7 @@ void AppProvider::launchEntry(const DesktopEntry& entry, const DesktopAction* ch
   }
 
   desktop_entry_launch::LaunchOptions launchOptions{
-      .runAsSystemdService = m_config->config().shell.launchAppsAsSystemdServices,
+      .runAsSystemdService = launchAppsAsSystemdServices(m_config->config()),
       .dbusActivatable = entry.dbusActivatable,
       .dbusAppId = entry.id,
       .fastGraphics = fastGraphics,

@@ -7,6 +7,7 @@
 #include "auth/pam_authenticator.h"
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
+#include "config/locale_settings.h"
 #include "config/theme_settings.h"
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
@@ -22,6 +23,7 @@
 #include "render/scene/rect_node.h"
 #include "render/scene/wallpaper_node.h"
 #include "shell/desktop/desktop_widget_factory.h"
+#include "lockscreen/lock_wallpaper.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/lockscreen/lock_surface.h"
 #include "wallpaper/wallpaper_geometry.h"
@@ -69,6 +71,13 @@ void LockEditor::initialize(
 ) {
   m_widgetFactory = std::make_unique<DesktopWidgetFactory>(widgetServices);
   m_wayland = &wayland;
+  // Keys typed before the compositor hands the keyboard over are lost; tests wait for this line before typing.
+  m_focusConnection = m_wayland->keyboardFocusChanged().connect([this](wl_surface* surface, bool entered) {
+    if (entered && !m_focusReported && m_surface != nullptr && surface == m_surface->wlSurface()) {
+      m_focusReported = true;
+      kLog.info("keyboard focus");
+    }
+  });
   m_config = config;
   m_renderContext = renderContext;
   m_textureCache = textureCache;
@@ -130,7 +139,7 @@ void LockEditor::open() {
     }
   }
   m_clock.size = indexOf(LockEditorGallery::kSizeNames, lock.clockSize);
-  m_clock.hour24 = formatIs24Hour(m_config->config().shell.timeFormat);
+  m_clock.hour24 = formatIs24Hour(localeSettings(m_config->config()).timeFormat);
   m_clock.seconds = lock.clockSeconds;
   m_clock.axes = {lock.clockWeight, lock.clockWidth, lock.clockRound, lock.clockSlant};
   m_clock.color = std::max(0, indexOf(LockEditorGallery::kColorNames, lock.clockColor));
@@ -154,7 +163,7 @@ void LockEditor::open() {
   const auto own = lock.wallpaperOutputs.find(m_connector);
   m_wall.allDisplays = own == lock.wallpaperOutputs.end() || own->second.empty();
   m_wall.picked = m_wall.allDisplays                     ? lock.wallpaper
-      : own->second == LockScreen::kDesktopWallpaper ? std::string{}
+      : own->second == lock_wallpaper::kDesktop ? std::string{}
                                                      : own->second;
   m_wall.blur = std::clamp(lock.blurIntensity, 0.0F, 1.0F);
   m_wall.dim = std::clamp(lock.tintIntensity, 0.0F, LockEditorWallpaper::kMaxDim);
@@ -191,6 +200,7 @@ void LockEditor::open() {
     m_surface.reset();
     return;
   }
+  m_focusReported = false;
   startClock();
   kLog.info("opened on {}", m_connector);
   if (m_openChanged) {
@@ -258,17 +268,6 @@ void LockEditor::prepareFrame(bool needsUpdate, bool needsLayout) {
   if (build) {
     UiPhaseScope phase(UiPhase::Layout);
     buildScene(width, height);
-    m_focusFrames = 120;
-  }
-  // Keys typed before the compositor hands the keyboard over are lost; tests wait for this line before typing.
-  if (m_focusFrames > 0) {
-    if (m_wayland->lastKeyboardSurface() == m_surface->wlSurface()) {
-      m_focusFrames = -1;
-      kLog.info("keyboard focus");
-    } else {
-      --m_focusFrames;
-      m_surface->requestLayout();
-    }
   }
   if (build || needsUpdate || needsLayout) {
     UiPhaseScope phase(UiPhase::Layout);
@@ -311,7 +310,7 @@ void LockEditor::applyWallpaper() {
   m_wallpaper->setFillMode(wallpaperConfig.fillMode);
   std::string path = m_wall.picked;
   // "Same as desktop", a colour and a live wallpaper show the desktop image here (a colour fills the dim layer).
-  if (path.empty() || path.starts_with("color:") || !LockScreen::liveWallpaperType(path).empty()) {
+  if (path.empty() || path.starts_with("color:") || !lock_wallpaper::liveType(path).empty()) {
     path = wallpaperConfig.enabled ? wallpaperChoices(*m_config).getWallpaperPath(m_connector) : std::string{};
   }
   const WallpaperSpanParams span = wallpaperConfig.fillMode == WallpaperFillMode::Span
@@ -348,8 +347,8 @@ void LockEditor::applyWallpaper() {
     m_wallpaperLease = m_textureCache->acquire(std::move(blurred), &m_renderContext->backend(), [this] { refresh(); });
   }
   m_restsSharp = m_draft.theme != 1
-      && LockScreen::liveWallpaperType(m_wall.picked).empty()
-      && LockScreen::liveWallpaperType(path).empty();
+      && lock_wallpaper::liveType(m_wall.picked).empty()
+      && lock_wallpaper::liveType(path).empty();
   const bool blurChanging = m_wall.open
       && (m_wallDrag == LockEditorWallpaper::Target::Blur
           || m_wall.focus.target == LockEditorWallpaper::Target::Blur);
@@ -437,8 +436,8 @@ void LockEditor::layoutScene(float width, float height) {
   if (!ryoku
       && shown.id != 0
       && !m_wall.picked.starts_with("color:")
-      && LockScreen::liveWallpaperType(m_wall.picked).empty()
-      && LockScreen::liveWallpaperType(m_wallpaperPath).empty()
+      && lock_wallpaper::liveType(m_wall.picked).empty()
+      && lock_wallpaper::liveType(m_wallpaperPath).empty()
       && !Style::reduceTransparency()) {
     backdrop = {
         .wallpaper = m_wallpaperPath,
@@ -927,7 +926,7 @@ void LockEditor::loadWallpaperItems() {
 void LockEditor::checkPickedVideo() {
   const std::string file = m_wall.picked;
   m_wall.softwareVideo = false;
-  if (LockScreen::liveWallpaperType(file) != "video") {
+  if (lock_wallpaper::liveType(file) != "video") {
     return;
   }
   if (const auto known = m_softwareVideos.find(file); known != m_softwareVideos.end()) {
@@ -1167,7 +1166,7 @@ void LockEditor::save() {
   change("clock_style", preview.clockStyle, lock.clockStyle);
   change("clock_size", preview.clockSize, lock.clockSize);
   // The editor's 24-hour chip sets the system clock format, which the lock clock follows.
-  if (const std::string& format = m_config->config().shell.timeFormat; m_clock.hour24 != formatIs24Hour(format)) {
+  if (const std::string& format = localeSettings(m_config->config()).timeFormat; m_clock.hour24 != formatIs24Hour(format)) {
     changes.push_back({{"shell", "time_format"}, formatWithHourCycle(format, m_clock.hour24)});
   }
   change("clock_seconds", preview.clockSeconds, lock.clockSeconds);
@@ -1199,7 +1198,7 @@ void LockEditor::save() {
       }
     } else {
       // "Same as desktop" on one display needs its own value: an empty entry would show lockscreen.wallpaper.
-      const std::string next = m_wall.picked.empty() ? std::string(LockScreen::kDesktopWallpaper) : m_wall.picked;
+      const std::string next = m_wall.picked.empty() ? std::string(lock_wallpaper::kDesktop) : m_wall.picked;
       if (next != ownNow) {
         changes.push_back({{"lockscreen", "wallpaper_outputs", m_connector}, next});
       }

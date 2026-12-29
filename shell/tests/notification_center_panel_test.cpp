@@ -13,7 +13,7 @@
 #include "render/scene/input_dispatcher.h"
 #include "render/text/glyph_registry.h"
 #include "shell/notification_center/notification_center_panel.h"
-#include "shell/notification_center/notification_icon.h"
+#include "shell/notifications/notification_icon.h"
 #include "shell/panel/panel_manager.h"
 #include "tests/test_check.h"
 #include "ui/controls/box.h"

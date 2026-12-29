@@ -4,6 +4,7 @@
 #include "ui/controls/check_motion.h"
 #include "ui/controls/focus_ring.h"
 #include "ui/palette.h"
+#include "ui/style.h"
 
 #include <functional>
 #include <optional>
@@ -53,5 +54,5 @@ private:
   FocusRing m_focusRing;
   bool m_checked = false;
   bool m_enabled = true;
-  float m_scale = 1.0F;
+  float m_scale = Style::interfaceScale();
 };

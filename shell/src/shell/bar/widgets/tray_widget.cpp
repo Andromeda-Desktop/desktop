@@ -209,7 +209,7 @@ float TrayWidget::resolvedInlineEntryGap() const {
 }
 
 std::optional<ColorSpec> TrayWidget::currentAppIconColorizeTint() const {
-  return effectiveShellAppIconColorizationTint(m_config.config().shell);
+  return effectiveAppIconTint(m_config.config());
 }
 
 void TrayWidget::refreshAppIconColorization(Renderer& renderer) {

@@ -519,5 +519,5 @@ void FileColumns::scrollToCurrent(bool revealCurrent) {
           m_scroll->setScrollOffset(v);
         }
       },
-      [this] { m_scrollAnim = 0; }, m_scroll);
+      [this] { m_scrollAnim = 0; }, m_scroll, 0.0F, Unit::Px);
 }

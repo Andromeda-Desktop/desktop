@@ -1,9 +1,11 @@
 #pragma once
 
-#include "config/config_types.h"
+#include "config/panel_placement.h"
 
 #include <cstdint>
 #include <string>
+
+struct Config;
 
 struct ShellPanelConfig {
   PanelPlacement controlCenterPlacement = PanelPlacement::Floating;

@@ -3,6 +3,7 @@
 #include "compositors/compositor_platform.h"
 #include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
+#include "config/shadow_settings.h"
 #include "core/deferred_call.h"
 #include "core/input/cursor_shape.h"
 #include "core/ui_phase.h"
@@ -74,7 +75,7 @@ void DockMorePopup::open(Request request) {
   const float s = m_request.contentScale;
   m_chrome = popup_chrome::computeGeometry(
       std::round((2.0F * kPad + static_cast<float>(m_columns) * kCellW) * s),
-      std::round((2.0F * kPad + static_cast<float>(rows) * kCellH) * s), m_config.config().shell.shadow,
+      std::round((2.0F * kPad + static_cast<float>(rows) * kCellH) * s), shadowSettings(m_config.config()),
       Style::popupShadowsEnabled()
   );
   const auto place = ContextMenuPopup::edgePlacement(
@@ -100,6 +101,7 @@ void DockMorePopup::open(Request request) {
   m_scale = 0.92F;
   m_opacity = 0.0F;
   m_surface = std::make_unique<PopupSurface>(m_platform.wayland());
+  m_surface->setOwner();
   m_surface->setRenderContext(&m_renderContext);
   m_surface->setAnimationManager(&m_animations);
   m_surface->setConfigureCallback([this](std::uint32_t, std::uint32_t) { m_surface->requestLayout(); });
@@ -197,7 +199,7 @@ void DockMorePopup::build() {
   m_sceneRoot->setScale(m_scale);
   m_sceneRoot->setOpacity(m_opacity);
   popup_chrome::addShadow(
-      *m_sceneRoot, m_surface.get(), m_chrome, m_config.config().shell.shadow, Style::scaledMenuRadius(s)
+      *m_sceneRoot, m_surface.get(), m_chrome, shadowSettings(m_config.config()), Style::scaledMenuRadius(s)
   );
   Box* card = popup_chrome::addCardBackground(*m_sceneRoot, m_chrome, s, true);
   m_cardGlass.build(

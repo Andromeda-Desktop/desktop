@@ -2,6 +2,7 @@
 
 #include "cli/schema_msg.h"
 #include "config/config_service.h"
+#include "config/locale_settings.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "i18n/i18n.h"
@@ -340,7 +341,7 @@ std::optional<milliseconds> AlarmService::wakeTime() const {
 }
 
 std::string AlarmService::timeText(milliseconds at) const {
-  return formatLocalUnixTime(unixSeconds(at), m_config.config().shell.timeFormat);
+  return formatLocalUnixTime(unixSeconds(at), localeSettings(m_config.config()).timeFormat);
 }
 
 void AlarmService::show(const alarms::Alarm& alarm) {

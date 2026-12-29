@@ -30,11 +30,25 @@ void MotionService::setEnabled(bool enabled) {
   }
   m_enabled = enabled;
   if (!m_enabled) {
-    const std::vector<AnimationManager*> managers(m_managers.begin(), m_managers.end());
-    for (auto* manager : managers) {
-      if (manager != nullptr && m_managers.contains(manager)) {
-        manager->reduceMotion();
-      }
+    endRunning();
+  }
+}
+
+void MotionService::setReduced(bool reduced) {
+  if (m_reduced == reduced) {
+    return;
+  }
+  m_reduced = reduced;
+  if (m_reduced) {
+    endRunning();
+  }
+}
+
+void MotionService::endRunning() {
+  const std::vector<AnimationManager*> managers(m_managers.begin(), m_managers.end());
+  for (auto* manager : managers) {
+    if (manager != nullptr && m_managers.contains(manager)) {
+      manager->reduceMotion();
     }
   }
 }

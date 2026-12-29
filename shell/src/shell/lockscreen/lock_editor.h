@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config/config_types.h"
+#include "core/signal.h"
 #include "core/timer_manager.h"
 #include "lockscreen/lockscreen_settings.h"
 #include "render/animation/animation_manager.h"
@@ -176,8 +177,8 @@ private:
   bool m_layoutPicked = false;
   LockAlert m_alert;
   int m_pendingLayout = -1;
-  // Frames left to wait for keyboard focus after open; -1 = focus logged.
-  int m_focusFrames = 0;
+  bool m_focusReported = false;
+  Signal<wl_surface*, bool>::ScopedConnection m_focusConnection;
   bool m_alertConfirmFocus = false;
   lock_free::Zones m_zones;
   float m_width = 0.0F;

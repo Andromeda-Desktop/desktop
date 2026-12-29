@@ -1,6 +1,8 @@
 #include "dock/dock_settings.h"
 
+#include "config/chrome_hiding_option.h"
 #include "config/config_service.h"
+#include "config/output_selector.h"
 #include "core/log.h"
 #include "dock/dock_settings_schema.h"
 #include "wayland/wayland_connection.h"

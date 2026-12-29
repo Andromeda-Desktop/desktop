@@ -7,8 +7,7 @@
 #include "core/input/key_modifiers.h"
 #include "dbus/systemd/systemd_unit_name.h"
 #include "render/scene/accessible.h"
-#include "shell/settings/settings_content_common.h"
-#include "shell/settings/settings_selection_style.h"
+#include "shell/group_card.h"
 #include "system/activity_actions.h"
 #include "system/activity_monitor.h"
 #include "system/battery_impact.h"
@@ -144,7 +143,6 @@ std::unique_ptr<Flex> ActivityWindow::buildInspector(Renderer& renderer, float s
                                                       {.label = i18n::tr("activity.inspector-files")},
                                                       {.label = i18n::tr("activity.inspector-threads")}},
           .selectedIndex = static_cast<std::size_t>(m_inspectTab),
-          .fontSize = Style::fontSizeBody * scale,
           .scale = scale,
           .onChange = [this](std::size_t index) {
             m_inspectTab = static_cast<InspectTab>(index);
@@ -195,21 +193,20 @@ void ActivityWindow::addOverview(Flex& details, const ActivityRow& row, float sc
         text(cpuNow(), Style::fontSizeCaption * scale, ColorRole::Label1, FontWeight::SemiBold, &value)
     ));
     m_liveText.push_back({value, std::move(cpuNow)});
-    if (history != nullptr && history->cpuPercent.size() > 1) {
-      const auto minute = [this, key = row.key] {
-        const auto* found = m_details != nullptr ? m_details->history(key) : nullptr;
-        if (found == nullptr) {
-          return std::vector<float>{};
-        }
-        const auto& all = found->cpuPercent;
-        const auto from = all.size() > 60 ? all.end() - 60 : all.begin();
-        return normalized(std::vector<float>(from, all.end()), 10.0F);
-      };
-      auto* graph = static_cast<Graph*>(
-          cpuCard->addChild(makeGraph(minute(), innerWidth, kMiniGraphHeight * scale, ColorRole::Accent))
-      );
-      m_liveGraphs.push_back({graph, minute});
-    }
+    const auto minute = [this, key = row.key] {
+      const auto* found = m_details != nullptr ? m_details->history(key) : nullptr;
+      if (found == nullptr || found->cpuPercent.size() < 2) {
+        return std::vector<float>{};
+      }
+      const auto& all = found->cpuPercent;
+      const auto from = all.size() > 60 ? all.end() - 60 : all.begin();
+      return normalized(std::vector<float>(from, all.end()), 10.0F);
+    };
+    // The graph has its room before its first values: what lies below must not move under the pointer.
+    auto* graph = static_cast<Graph*>(
+        cpuCard->addChild(makeGraph(minute(), innerWidth, kMiniGraphHeight * scale, ColorRole::Accent))
+    );
+    m_liveGraphs.push_back({graph, minute});
     details.addChild(std::move(cpuCard));
   }
 
@@ -241,7 +238,7 @@ void ActivityWindow::addOverview(Flex& details, const ActivityRow& row, float sc
           i18n::tr("activity.fact-at-login"), i18n::tr(state->atLogin ? "activity.yes" : "activity.no"), scale
       ));
     }
-    settings::addSettingsRowSeparators(*facts, scale);
+    group_card::addRowSeparators(*facts, scale);
     details.addChild(std::move(facts));
   }
 
@@ -426,7 +423,7 @@ void ActivityWindow::addInspection(Flex& details, const ActivityRow& row, float 
   case InspectTab::Overview:
     break;
   }
-  settings::addSettingsRowSeparators(*list, scale);
+  group_card::addRowSeparators(*list, scale);
   details.addChild(std::move(list));
 }
 
@@ -548,7 +545,9 @@ void ActivityWindow::addContainerCards(Flex& list, float scale) {
       return text;
     };
     Label* summaryLabel = nullptr;
-    Flex* engineCard = settings::addSettingsGroupCard(list, i18n::tr("activity.group-engine"), scale);
+    Flex* engineCard = group_card::add(
+        list, i18n::tr("activity.group-engine"), group_card::windowLook(m_glass), scale
+    );
     auto engineRow = ui::row(
         {.align = FlexAlign::Center, .gap = Style::spaceSm * scale, .minHeight = Tokens::sizeRowTwoCompact * scale},
         ui::glyph({
@@ -635,7 +634,7 @@ void ActivityWindow::addContainerCards(Flex& list, float scale) {
         continue;
       }
       if (rows == nullptr) {
-        rows = settings::addSettingsGroupCard(list, name, scale);
+        rows = group_card::add(list, name, group_card::windowLook(m_glass), scale);
       }
       const std::string key = "ctr:" + container.id;
       const bool selected = key == m_selectedKey;
@@ -645,8 +644,8 @@ void ActivityWindow::addContainerCards(Flex& list, float scale) {
           .fontSize = Style::fontSizeBody * scale,
           .contentAlign = ButtonContentAlign::Start,
           .variant = ButtonVariant::Tab,
-          .customPalette = selected ? std::optional{settings::selectedRowPalette(
-                                          settings::selectionStyle().rowFill, settings::selectionStyle().rowLabel
+          .customPalette = selected ? std::optional{group_card::selectedRowPalette(
+                                          group_card::selectionStyle().rowFill, group_card::selectionStyle().rowLabel
                                       )}
                                     : std::nullopt,
           .minHeight = kRowHeight * scale,
@@ -739,7 +738,7 @@ void ActivityWindow::addContainerInspector(Flex& inspector, const ContainerInfo&
     return hasUsage(c) ? memoryText(c.memoryBytes) : std::string("–");
   });
   fact(i18n::tr("activity.fact-status"), [](const ContainerInfo& c) { return c.status; });
-  settings::addSettingsRowSeparators(*facts, scale);
+  group_card::addRowSeparators(*facts, scale);
   inspector.addChild(std::move(facts));
   inspector.addChild(ui::spacer());
   if (!m_actionError.empty()) {

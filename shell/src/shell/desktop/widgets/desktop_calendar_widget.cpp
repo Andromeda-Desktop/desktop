@@ -4,6 +4,7 @@
 #include "calendar/calendar_service.h"
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
+#include "config/locale_settings.h"
 #include "i18n/i18n.h"
 #include "render/core/renderer.h"
 #include "render/scene/input_area.h"
@@ -78,7 +79,7 @@ void DesktopCalendarWidget::create() {
   calendarColumn->addChild(
       ui::label({
           .out = &m_todayLabel,
-          .text = formatLocalTime(m_config != nullptr ? m_config->config().shell.dateFormat.c_str() : "%A, %x"),
+          .text = formatLocalTime(m_config != nullptr ? localeSettings(m_config->config()).dateFormat.c_str() : "%A, %x"),
           .fontSize = Style::fontSizeTitle * contentScale(),
           .fontWeight = FontWeight::Medium,
           .fontFamily = m_fontFamily,
@@ -101,6 +102,7 @@ void DesktopCalendarWidget::create() {
       ui::button({
           .out = &m_previousButton,
           .glyph = Style::rtl() ? "chevron-right" : "chevron-left",
+          .name = i18n::tr("control-center.calendar.previous-month"),
           .variant = ButtonVariant::Ghost,
           .onClick = [this] { changeMonthBy(-1); },
       })
@@ -125,6 +127,7 @@ void DesktopCalendarWidget::create() {
       ui::button({
           .out = &m_nextButton,
           .glyph = Style::rtl() ? "chevron-left" : "chevron-right",
+          .name = i18n::tr("control-center.calendar.next-month"),
           .variant = ButtonVariant::Ghost,
           .onClick = [this] { changeMonthBy(1); },
       })
@@ -271,7 +274,7 @@ void DesktopCalendarWidget::doUpdate(Renderer& /*renderer*/) {
   }
   if (m_todayLabel != nullptr) {
     m_todayLabel->setText(
-        formatLocalTime(m_config != nullptr ? m_config->config().shell.dateFormat.c_str() : "%A, %x")
+        formatLocalTime(m_config != nullptr ? localeSettings(m_config->config()).dateFormat.c_str() : "%A, %x")
     );
   }
   if (m_dirty && !isLayingOut()) {
@@ -379,7 +382,7 @@ void DesktopCalendarWidget::rebuildEventList() {
       .selected = {.year = m_selectedYear, .month = m_selectedMonth, .day = m_selectedDay},
       .scale = contentScale(),
       .dateFormat = "%A %e %B",
-      .timeFormat = m_config->config().shell.timeFormat,
+      .timeFormat = localeSettings(m_config->config()).timeFormat,
       .fontFamily = m_fontFamily,
       .state = &m_eventListState,
       .platform = m_platform,

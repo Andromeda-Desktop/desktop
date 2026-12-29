@@ -9,7 +9,11 @@
 #include "render/backend/native_egl_window.h"
 #include "render/core/startup_metrics.h"
 #include "render/render_context.h"
+#include "render/scene/accessible.h"
+#include "render/scene/cut_content.h"
+#include "render/scene/glyph_node.h"
 #include "render/scene/node.h"
+#include "render/scene/text_node.h"
 #include "util/sys_utils.h"
 
 #include <algorithm>
@@ -23,6 +27,7 @@
 #include <string_view>
 #include <typeinfo>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace {
@@ -78,6 +83,16 @@ namespace {
     }
   }
 
+  std::unordered_set<const Surface*>& liveSurfaces() {
+    static std::unordered_set<const Surface*> surfaces;
+    return surfaces;
+  }
+
+  std::unordered_map<std::string_view, std::uint64_t>& framesByOwner() {
+    static std::unordered_map<std::string_view, std::uint64_t> frames;
+    return frames;
+  }
+
   std::vector<Surface*>& pendingFrameWorkQueue() {
     static std::vector<Surface*> queue;
     return queue;
@@ -104,6 +119,76 @@ namespace {
       return "surface";
     }
     return name;
+  }
+
+  bool accessibleGapsReported() {
+    static const bool enabled = SysUtils::isEnvFlagOn("DESK_A11Y_STRICT");
+    return enabled;
+  }
+
+  void reportAccessibleGaps(const Surface& surface, const Node& root) {
+    static std::unordered_set<std::string> reported;
+    for (const AccessibleGap& gap : accessibleGaps(root)) {
+      const std::string fault = gap.role == AccessibleRole::None
+          ? std::string("a control without a role")
+          : std::format("a {} without a name", accessibleRoleName(gap.role));
+      const std::string size = std::format("{:.0f}x{:.0f}", gap.node->width(), gap.node->height());
+      if (reported
+              .insert(std::format("{}\n{}\n{}\n{}\n{}", fault, surfaceTraceName(surface), size, gap.inside, gap.text))
+              .second) {
+        kLog.warn("a11y strict: {} in \"{}\", {} at {:.0f},{:.0f}, inside \"{}\", with the text \"{}\"", fault,
+                  surfaceTraceName(surface), size, gap.x, gap.y, Private{gap.inside}, Private{gap.text});
+      }
+    }
+  }
+
+  // DESK_TEXT_SIZES=1 logs each text and symbol that shows with its size, for tests/e2e/ui_scale_text.sh.
+  bool textSizesReported() {
+    static const bool enabled = SysUtils::isEnvFlagOn("DESK_TEXT_SIZES");
+    return enabled;
+  }
+
+  // `scale` is what the nodes above enlarge this one by: the size is the one on screen.
+  void reportTextSizes(const Surface& surface, const Node& node, float scale) {
+    static std::unordered_set<std::string> reported;
+    if (!node.visible() || node.opacity() <= 0.0F) {
+      return;
+    }
+    scale *= node.scaleY();
+    std::string shown;
+    float size = 0.0F;
+    if (const auto* text = dynamic_cast<const TextNode*>(&node); text != nullptr && !text->sensitive()) {
+      shown = text->text();
+      size = text->fontSize() * scale;
+    } else if (const auto* glyph = dynamic_cast<const GlyphNode*>(&node); glyph != nullptr) {
+      shown = std::format("symbol U+{:04X}", static_cast<std::uint32_t>(glyph->codepoint()));
+      size = glyph->fontSize() * scale;
+    }
+    if (!shown.empty() && reported.insert(std::format("{}\n{:.2f}\n{}", surfaceTraceName(surface), size, shown)).second) {
+      kLog.info("text size: {:.2f} in \"{}\": {}", size, surfaceTraceName(surface), Private{shown});
+    }
+    for (const auto& child : node.children()) {
+      reportTextSizes(surface, *child, scale);
+    }
+  }
+
+  bool cutContentReported() {
+    static const bool enabled = SysUtils::isEnvFlagOn("DESK_LAYOUT_STRICT");
+    return enabled;
+  }
+
+  void reportCutContent(const Surface& surface, const Node& root) {
+    static std::unordered_set<std::string> reported;
+    for (const CutContent& cut :
+         cutContent(root, static_cast<float>(surface.width()), static_cast<float>(surface.height()))) {
+      const char* edge = cut.edge == CutContent::Edge::Surface ? "cut by the window"
+          : cut.edge == CutContent::Edge::Parent             ? "cut by a parent that does not scroll"
+                                                             : "over its neighbour";
+      if (reported.insert(std::format("{}\n{}\n{}", surfaceTraceName(surface), edge, cut.what)).second) {
+        kLog.warn("layout strict: {} in \"{}\", by {:.0f} at {:.0f},{:.0f}: {}", edge,
+                  surfaceTraceName(surface), cut.past, cut.x, cut.y, Private{cut.what});
+      }
+    }
   }
 
   void traceSurfaceEvent(const Surface& surface, std::string_view event) {
@@ -259,7 +344,10 @@ namespace {
 
 } // namespace
 
+Surface::Surface() { liveSurfaces().insert(this); }
+
 Surface::~Surface() {
+  liveSurfaces().erase(this);
   for (auto* list : activeDrains()) {
     std::ranges::replace(*list, this, nullptr);
   }
@@ -292,6 +380,29 @@ void Surface::setResolutionScale(float scale) {
 }
 
 void Surface::setDebugName(std::string name) { m_debugName = std::move(name); }
+
+void Surface::setOwner(std::source_location where) { m_ownerFile = where.file_name(); }
+
+std::vector<SurfaceUse> Surface::uses() {
+  std::unordered_map<std::string_view, SurfaceUse> byOwner;
+  for (const auto& [file, frames] : framesByOwner()) {
+    byOwner[file].frames = frames;
+  }
+  for (const Surface* surface : liveSurfaces()) {
+    if (const RenderTarget& target = surface->m_renderTarget; target.isReady()) {
+      SurfaceUse& use = byOwner[surface->m_ownerFile];
+      ++use.drawable;
+      use.bytes += std::size_t{4} * target.bufferWidth() * target.bufferHeight();
+    }
+  }
+  std::vector<SurfaceUse> uses;
+  uses.reserve(byOwner.size());
+  for (auto& [file, use] : byOwner) {
+    use.file = file;
+    uses.push_back(use);
+  }
+  return uses;
+}
 
 float Surface::effectiveBufferScale() const noexcept {
   if (scalesByViewport()) {
@@ -1324,6 +1435,7 @@ void Surface::render() {
     stats->endFrame();
   }
   if (presented) {
+    ++framesByOwner()[m_ownerFile];
     m_retryDelay = kFirstRetryDelay;
     m_retryTimer.stop();
     framePresented(now);
@@ -1353,10 +1465,19 @@ void Surface::render() {
 
   if (m_sceneRoot != nullptr) {
     m_sceneRoot->clearDirty();
+    if (textSizesReported() && (m_animationManager == nullptr || !m_animationManager->hasActive())) {
+      reportTextSizes(*this, *m_sceneRoot, 1.0F);
+    }
+    if (cutContentReported() && (m_animationManager == nullptr || !m_animationManager->hasActive())) {
+      reportCutContent(*this, *m_sceneRoot);
+    }
   }
   if (const std::uint64_t generation = Node::accessibleGeneration(); generation != m_accessibleGeneration) {
     m_accessibleGeneration = generation;
     a11y::markDirty();
+    if (m_sceneRoot != nullptr && accessibleGapsReported()) {
+      reportAccessibleGaps(*this, *m_sceneRoot);
+    }
   }
   m_redrawRequested = false;
   if (m_renderTarget.takeStaleSizeSwap()) {

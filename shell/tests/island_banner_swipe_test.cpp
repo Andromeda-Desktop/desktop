@@ -1,5 +1,5 @@
 #include "motion/desk_motion.h"
-#include "shell/live_activity/island_banner_swipe.h"
+#include "shell/island/island_banner_swipe.h"
 #include "tests/test_check.h"
 
 #include <cmath>

@@ -753,6 +753,16 @@ namespace noctalia::cli {
         {},
         false
     };
+    inline constexpr Command debugOwners{
+        "debug-owners",
+        "List what each part of the shell cost since it started: wake-ups, frames, surface and cache memory",
+        {},
+        {},
+        {},
+        {},
+        {},
+        false
+    };
     inline constexpr Command debugThreads{
         "debug-threads", "List the threads the shell created (dsk- prefix)", {}, {}, {}, {}, {}, false
     };
@@ -1480,6 +1490,7 @@ namespace noctalia::cli {
       msg::logLevelSet,
       msg::logLevelStatus,
       msg::debugCaches,
+      msg::debugOwners,
       msg::debugThreads,
       msg::media,
       msg::micMute,

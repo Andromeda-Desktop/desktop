@@ -11,7 +11,7 @@
 #include "dock/dock_geometry.h"
 #include "render/scene/input_dispatcher.h"
 #include "shell/dock/dock_items.h"
-#include "shell/dock/dock_model.h"
+#include "dock/dock_model.h"
 #include "shell/dock/dock_state.h"
 #include "ui/style.h"
 #include "wayland/glass_surface.h"
@@ -218,7 +218,7 @@ namespace shell::dock {
       bool needsLayout
   );
   void buildScene(DockInstance& instance, DockInstanceDependencies deps, const DockInstanceCallbacks& callbacks);
-  void resizeSurface(DockInstance& instance, const DockSettings& cfg, const ShellConfig::ShadowConfig& shadowConfig);
+  void resizeSurface(DockInstance& instance, const DockSettings& cfg, const ShadowStyle&shadowConfig);
   void applyPanelPalette(DockInstance& instance, const DockSettings& cfg);
   void syncDockSlideLayerTransform(DockInstance& instance, const DockSettings& cfg);
   void applyDockCompositorBlur(DockInstance& instance, const DockSettings& cfg);
@@ -234,10 +234,10 @@ namespace shell::dock {
   void setOverviewSteppedAside(DockInstance& instance, bool aside);
 
   [[nodiscard]] ChromeRect
-  dockRestPanelRect(const DockInstance& instance, const ShellConfig::ShadowConfig& shadowConfig);
+  dockRestPanelRect(const DockInstance& instance, const ShadowStyle&shadowConfig);
   [[nodiscard]] bool dockShouldShow(
       const DockInstance& instance, const CompositorPlatform& platform,
-      const ShellConfig::ShadowConfig& shadowConfig, bool held
+      const ShadowStyle&shadowConfig, bool held
   );
 
 } // namespace shell::dock

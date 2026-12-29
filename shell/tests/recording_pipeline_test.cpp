@@ -1,7 +1,7 @@
 // Records drawn pictures and tones with the real pipeline and a software encoder, then reads the files back with
 // ffprobe and ffmpeg: pauses, sound switches, a still screen, a crash and a full disk. Every case runs in a process of
 // its own, all at once. Without the encoder or ffprobe the test is skipped.
-#include "capture/gstreamer_api.h"
+#include "system/gstreamer_api.h"
 #include "capture/recording_pipeline.h"
 
 #include <algorithm>
