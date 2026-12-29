@@ -227,6 +227,7 @@ private:
   std::optional<Lift> m_lift;
   Handling m_handling;
   std::optional<Press> m_press;
+  std::shared_ptr<int> m_alive = std::make_shared<int>(0);
   std::unique_ptr<desktop_edit::DropFrameSurface> m_dropFrame;
   std::vector<std::unique_ptr<DesktopWidgetInstance>> m_instances;
   std::unordered_map<std::string, LoadedWallpaperMask> m_wallpaperMasks;

@@ -4,6 +4,7 @@
 #include "compositors/compositor_detect.h"
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
+#include "core/deferred_call.h"
 #include "core/log.h"
 #include "net/uri.h"
 #include "render/core/shared_texture_cache.h"
@@ -1260,10 +1261,13 @@ void DesktopWidgetsHost::endDrag(bool drop) {
     return;
   }
   m_dropFrame->hide();
-  const bool moved = drop && press->drop && m_handling.drop;
-  if (moved) {
-    const auto& box = press->drop->box;
-    m_handling.drop(press->id, press->drop->screen, box.x + box.width * 0.5F, box.y + box.height * 0.5F);
+  if (!drop || !press->drop || !m_handling.drop) {
+    endLift(DskSurfaceClient::Curve::SpringRelease);
+    return;
   }
-  endLift(moved ? DskSurfaceClient::Curve::SpringStandard : DskSurfaceClient::Curve::SpringRelease);
+  // A drop on another screen replaces the widget's surface, which the event that ends the drag still names.
+  DeferredCall::callLaterIfAlive(m_alive, [this, id = press->id, target = *press->drop] {
+    m_handling.drop(id, target.screen, target.box.x + target.box.width * 0.5F, target.box.y + target.box.height * 0.5F);
+    endLift(DskSurfaceClient::Curve::SpringStandard);
+  });
 }
