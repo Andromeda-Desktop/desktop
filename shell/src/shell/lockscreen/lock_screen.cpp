@@ -412,15 +412,9 @@ bool LockScreen::startLock(const LockLifecycle::Request& request) {
   }
   syncInstances();
   if (m_instances.empty()) {
-    if (m_lifecycle.relockMode()) {
-      kLog.error("no surface for the lock screen; the session stays locked behind the blank");
-      return true;
-    }
-    // The compositor still answers this request; endLock() fires the abort hook then.
-    kLog.warn("no outputs available for lock screen");
-    abortLockStart();
-    m_transitionSuppressed = false;
-    return false;
+    // Never the desktop: the surface check tries again, then restarts the process.
+    kLog.error("no surface for the lock screen; the session stays locked behind the blank");
+    return true;
   }
   wl_display_flush(m_wayland->display());
   return true;
