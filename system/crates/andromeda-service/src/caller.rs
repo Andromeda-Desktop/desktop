@@ -3,6 +3,7 @@
 //! of the same user.
 
 use anyhow::{Result, ensure};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use zbus::Connection;
 use zbus::message::Header;
@@ -26,16 +27,27 @@ fn ours(exe: &Path, trusted: &[PathBuf]) -> bool {
         })
 }
 
+/// Whether `exe`, read from `process`'s /proc folder, is that file here too. A container or sandbox chooses what lies at
+/// a path inside it, so a process with mounts of its own counts only when it runs the very file seen here.
+fn same_binary(process: &Path, exe: &Path) -> bool {
+    let id = |path: &Path| std::fs::metadata(path).ok().map(|meta| (meta.dev(), meta.ino()));
+    let same = |theirs: &Path, ours: &Path| id(theirs).is_some_and(|theirs| Some(theirs) == id(ours));
+    same(&process.join("ns/mnt"), Path::new("/proc/self/ns/mnt")) || same(&process.join("exe"), exe)
+}
+
 /// The binary of the caller, when it runs as this user and as long as it was looked up.
 async fn binary(conn: &Connection, header: &Header<'_>) -> Result<PathBuf> {
     let caller = andromeda_rt::bus::caller(conn, header).await?;
     ensure!(caller.uid == rustix::process::getuid().as_raw(), "uid {}", caller.uid);
-    let exe = tokio::fs::read_link(format!("/proc/{}/exe", caller.pid)).await?;
-    // Still running after the lookup, so the binary was this caller's.
-    ensure!(caller.alive(), "process {} is gone", caller.pid);
+    let process = PathBuf::from(format!("/proc/{}", caller.pid));
+    let exe = tokio::fs::read_link(process.join("exe")).await?;
     // A program that was updated while it runs.
     let updated = exe.to_str().and_then(|exe| exe.strip_suffix(" (deleted)")).map(PathBuf::from);
-    Ok(updated.unwrap_or(exe))
+    let exe = updated.unwrap_or(exe);
+    ensure!(same_binary(&process, &exe), "{} is a file of that program's own mounts", exe.display());
+    // Still running after the lookups, so the binary was this caller's.
+    ensure!(caller.alive(), "process {} is gone", caller.pid);
+    Ok(exe)
 }
 
 /// The caller's bus name, when it is one of ours.
@@ -57,6 +69,19 @@ pub async fn check(conn: &Connection, header: &Header<'_>, trusted: &[PathBuf]) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_program_with_other_mounts_is_known_by_its_file() {
+        let own = std::env::current_exe().unwrap();
+        assert!(same_binary(Path::new("/proc/self"), &own));
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("ns")).unwrap();
+        std::fs::write(dir.path().join("ns/mnt"), "").unwrap();
+        std::os::unix::fs::symlink(&own, dir.path().join("exe")).unwrap();
+        assert!(same_binary(dir.path(), &own), "the same file");
+        assert!(!same_binary(dir.path(), Path::new("/usr/bin/env")), "another file at the path it says");
+        assert!(!same_binary(dir.path(), Path::new("/usr/bin/andromeda-none")));
+    }
 
     #[test]
     fn only_installed_andromeda_programs_and_trusted_builds_are_ours() {
