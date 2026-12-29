@@ -439,7 +439,7 @@ fn bwrap(args: &[OsString], input: &Path, work: &Path, status: Option<OwnedFd>) 
     c.args(["--seccomp", &SECCOMP_FD.to_string()]);
     c.args(["--setenv", "PATH", "/usr/bin", "--setenv", "HOME", "/tmp"]);
     c.args(["--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib"]);
-    c.args(["--symlink", "usr/lib", "/lib64", "--symlink", "usr/bin", "/sbin"]);
+    c.args(["--symlink", "usr/lib64", "/lib64", "--symlink", "usr/bin", "/sbin"]);
     for dir in ["/etc/fonts", "/etc/ld.so.cache", "/var/cache/fontconfig"] {
         c.args(["--ro-bind-try", dir, dir]);
     }
