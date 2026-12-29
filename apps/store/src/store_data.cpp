@@ -580,6 +580,7 @@ void StoreData::jobsMoved() {
     // A version that came since the page was drawn wants more: the page asks again what that is.
     if (job.kind == "install" && job.state == "failed" && job.reason == "permissions" && m_askedAgain.insert(job.number).second) {
       m_offers.erase(job.app);
+      (void)offer(job.app);
       askAgain = true;
     }
   }

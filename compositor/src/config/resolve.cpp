@@ -466,6 +466,9 @@ namespace andromeda {
       if (rule.game) {
         resolved.game = rule.game;
       }
+      if (rule.showFps) {
+        resolved.showFps = rule.showFps;
+      }
       if (rule.frameLimit) {
         resolved.frameLimit = rule.frameLimit;
       }

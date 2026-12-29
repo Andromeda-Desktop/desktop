@@ -24,7 +24,7 @@ namespace andromeda {
     // TaskView (current workspace spread out, desktops along the bottom), Strip (a zoomed row per
     // workspace), Deck (workspaces fanned along a horizontal perspective carousel) or Grid (every workspace in rows
     // and columns, the hovered one enlarged).
-    OverviewStyle style = OverviewStyle::Spaces;
+    OverviewStyle style = OverviewStyle::Deck;
     // Title capsule under each window card: always, or only on the hovered or selected card.
     OverviewTitles titles = OverviewTitles::Always;
     // Strip only: each workspace row's scale.

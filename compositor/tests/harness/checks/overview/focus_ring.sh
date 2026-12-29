@@ -36,8 +36,8 @@ EOF
 pointer() { "$POINTER" "$OUTPUT_W" "$OUTPUT_H" "$@"; }
 # Pixels of the accent colour on screen.
 ring_pixels() {
-  grim -o HEADLESS-1 "$SHOT"
-  magick "$SHOT" -fx 'r > 0.8 && g < 0.25 && b > 0.8' -format '%[fx:round(mean*w*h)]' info:
+  grim -l 0 -o HEADLESS-1 "$SHOT"
+  "$ANDROMEDA_PIXEL_PROBE" "$SHOT" count 'r > 0.8 && g < 0.25 && b > 0.8'
 }
 
 for name in ring-a ring-b ring-c; do

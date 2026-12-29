@@ -36,6 +36,8 @@ namespace andromeda {
     // A background- or bottom-layer surface on `output` mapped, unmapped, or changed layer: the mirrored stack has
     // to catch up while the real bottom layer is hidden.
     virtual void onDesktopLayerChanged(Output* output) = 0;
+    // Only the desktop shows from now on: an open overview goes at once.
+    virtual void onDesktopAlone() = 0;
     // Draws the deck cards that wait for a frame, on the frame of the output that shows them.
     virtual void drawDeckFrame(const Output* output) = 0;
 

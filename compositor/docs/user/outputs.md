@@ -234,14 +234,14 @@ A focused window can override this policy through a [window rule](window-rules.m
 
 ### Tearing
 
-Tearing requires an output-level opt-in:
+A window that asks for tearing gets it only on an output that allows it:
 
 ```toml
 [output.DP-1]
 tearing = true
 ```
 
-Andromeda uses asynchronous presentation only for an eligible fullscreen window that requests it or matches a `tearing = true` window rule. A window rule can also veto a client request. Run `andromeda tearing` to inspect eligibility and fallback reasons.
+Andromeda uses asynchronous presentation only for an eligible fullscreen window. With the output's `tearing` on, that is a window that requests it. A window rule has the last word: `tearing = true` tears on any output, and `tearing = false` vetoes the request. Run `andromeda tearing` to inspect eligibility and fallback reasons.
 
 ### HDR
 

@@ -187,7 +187,7 @@ namespace editor {
 
   AppWindow& Editor::createWindow() {
     if (m_window) return *m_window;
-    auto& w = addWindow({.appId=id, .title=info().name, .width=1280, .height=800, .minWidth=760, .minHeight=480,
+    auto& w = addWindow({.appId=id, .title=info().name, .width=1280, .height=800, .minWidth=480, .minHeight=480,
                          .sidebarWidth=Tokens::componentSidebarWidth, .material=AppWindow::Material::GlassSidebar,
                          .contentCard=true, .moreMenu=true,
                          .moreTop={"file.new", "file.open", "file.save", "go.commands", "app.preferences"}, .sidebarToggle=true});
@@ -220,6 +220,7 @@ namespace editor {
     w.setCloseGuard([this] { remember(); return m_session->requestExit(); });
     w.setContentBuilder([this](Renderer&, float width, float height) { return content(width, height); });
     w.setSidebarBuilder([this](Renderer&, float width, float height) { return sidebar(width, height); });
+    w.setSidebarSections([this] { return sideSections(); }, [this](std::size_t view) { showSide(view); });
     w.setHeaderAccessoryBuilder([this] { return tools(m_window->uiScale()); });
     w.setContentSizeCallback([this](float width, float height) { resizeContent(width, height); });
     w.setContentSlide([this](float shown, float) { return slideContent(shown); });
@@ -336,6 +337,11 @@ namespace editor {
     if (!m_window) return;
     update();
     scheduleSync();
+  }
+
+  void Editor::showChosen() {
+    m_window->sidebarChosen();
+    focusText();
   }
 
   void Editor::focusText() {
@@ -547,6 +553,7 @@ namespace editor {
 
   void Editor::show(Panel panel, std::string query) {
     remember();
+    if (panel!=Panel::None && m_window && m_window->sidebarOverlays()) m_window->closeSidebarOverlay(); // it would lie over the panel
     if (m_palette) m_palette->ui->detach();
     const bool started=finding();
     m_panel = panel;

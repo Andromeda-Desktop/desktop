@@ -3,6 +3,7 @@
 #include "tests/test_check.h"
 
 #include <algorithm>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -340,6 +341,46 @@ namespace {
     TEST_CHECK(!std::ranges::contains(desktop_edit::galleryFilters(available, {}), GalleryFilter::Plugins));
   }
 
+  void testOffersOfACategoryAndASearch() {
+    const auto offers = [](GalleryFilter filter, std::string_view query) {
+      return desktop_edit::galleryOffers(filter, query, {}, {});
+    };
+    // "For you" has every widget once.
+    const auto forYou = offers(GalleryFilter::ForYou, "");
+    TEST_CHECK(forYou.size() == desktop_edit::catalogue().size());
+
+    std::set<std::string> keys;
+    int sizes = 0;
+    for (const auto& offer : offers(GalleryFilter::Weather, "")) {
+      TEST_CHECK(offer.type == "weather" && keys.insert(offer.key()).second);
+      ++sizes;
+    }
+    TEST_CHECK(sizes == 3);
+    // A symbol looks the same at every size.
+    TEST_CHECK(std::ranges::count(offers(GalleryFilter::Photos, ""), "sticker", &desktop_edit::Offer::type) == 1);
+
+    const auto time = offers(GalleryFilter::Time, "");
+    const auto serif = std::ranges::find_if(time, [](const auto& offer) {
+      return offer.variant != nullptr && offer.variant->settings.contains("face")
+          && offer.variant->settings.at("face") == WidgetSettingValue{std::string("serif")};
+    });
+    TEST_CHECK(serif != time.end() && serif->type == "clock" && serif->size == serif->entry->defaultSize);
+    // It starts as the clock does, with its own face.
+    TEST_CHECK(serif->newSettings().at("face") == WidgetSettingValue{std::string("serif")});
+    TEST_CHECK(serif->newSettings().contains("size"));
+    TEST_CHECK(serif->previewSettings().at("face") == WidgetSettingValue{std::string("serif")});
+    // A clock is as large as its digits, so its sizes are no offers.
+    TEST_CHECK(std::ranges::count_if(time, [](const auto& offer) {
+                 return offer.type == "clock" && offer.variant == nullptr;
+               }) == 1);
+
+    keys.clear();
+    for (const auto& offer : offers(GalleryFilter::ForYou, "volume")) {
+      TEST_CHECK(keys.insert(offer.key()).second);
+    }
+    TEST_CHECK(keys.size() == 3); // two sizes and the microphone
+  }
+
   void testGalleryStateDerivation() {
     TEST_CHECK(desktop_edit::galleryState(false, false) == GalleryState::Open);
     TEST_CHECK(desktop_edit::galleryState(false, true) == GalleryState::Folded);
@@ -472,6 +513,7 @@ int main() {
   testSettingsPanelStaysBesideItsWidget();
   testFocusWalksWidgetsThenControlsAndWraps();
   testGalleryFilterAndSearch();
+  testOffersOfACategoryAndASearch();
   testGalleryStateDerivation();
   testFoldedAndAwayGalleryStates();
   return 0;

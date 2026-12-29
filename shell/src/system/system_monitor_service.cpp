@@ -8,6 +8,7 @@
 #include "system/cpu_temp_sensor.h"
 #include "system/format_units.h"
 #include "system/intel_gpu.h"
+#include "system/throttle_watch.h"
 #include "util/file_utils.h"
 #include "util/string_utils.h"
 
@@ -120,6 +121,21 @@ namespace {
   constexpr auto kSamplingLease = std::chrono::seconds(10);
 
   constexpr auto kCpuInterval = std::chrono::seconds(2);
+
+  struct ThrottleCounts {
+    std::uint64_t totalMs = 0;
+    std::uint64_t spells = 0;
+  };
+
+  // How often and how long the processor's package has slowed itself for heat since boot (Intel). One package is
+  // assumed.
+  std::optional<ThrottleCounts> readThrottle() {
+    std::ifstream total("/sys/devices/system/cpu/cpu0/thermal_throttle/package_throttle_total_time_ms");
+    std::ifstream count("/sys/devices/system/cpu/cpu0/thermal_throttle/package_throttle_count");
+    ThrottleCounts out;
+    return total >> out.totalMs && count >> out.spells ? std::optional(out) : std::nullopt;
+  }
+
   constexpr auto kGpuInterval = std::chrono::seconds(5);
   constexpr auto kMemoryInterval = std::chrono::seconds(2);
   constexpr auto kNetworkInterval = std::chrono::seconds(3);
@@ -1277,6 +1293,7 @@ void SystemMonitorService::samplingLoop() {
   bool wasResting = false;
   bool gpuUsageWasPolled = false;
   bool firstCpu = true;
+  ThrottleWatch throttle;
 
   while (m_running.load()) {
     const std::uint64_t wakeGeneration = m_wakeGeneration.load();
@@ -1352,8 +1369,9 @@ void SystemMonitorService::samplingLoop() {
         m_latest.loadAvg15 = (*la)[2];
       }
 
+      std::optional<double> cpuTemp;
       if (m_cpuTempRefs.load(std::memory_order_relaxed) > 0) {
-        std::optional<double> cpuTemp = readCpuTempCelsius();
+        cpuTemp = readCpuTempCelsius();
         std::scoped_lock lock{m_statsMutex};
         if (cpuTemp.has_value()) {
           m_latest.cpuTempC = cpuTemp;
@@ -1362,6 +1380,13 @@ void SystemMonitorService::samplingLoop() {
           m_latest.cpuTempC = 40.0;
           m_latest.cpuTempAvailable = false;
         }
+      }
+
+      // Counted on every round, so a spell that began while nobody looked is known when somebody does.
+      if (const std::optional<ThrottleCounts> counts = readThrottle()) {
+        const bool throttled = throttle.sample(now, counts->totalMs, counts->spells, cpuTemp);
+        std::scoped_lock lock{m_statsMutex};
+        m_latest.cpuThrottled = throttled;
       }
 
       // The first one only starts the count, and the second comes between the others: at rest it then joins their round.

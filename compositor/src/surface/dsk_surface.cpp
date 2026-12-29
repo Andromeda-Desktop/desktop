@@ -429,6 +429,19 @@ namespace andromeda {
 
   void DskSurfaceManager::markSecureCopy(wlr_scene_buffer* copy) { addCopy(copy, nullptr); }
 
+  void DskSurfaceManager::setSecureCopy(wlr_scene_buffer* copy, bool secure) {
+    if (secure) {
+      addCopy(copy, nullptr);
+      return;
+    }
+    const auto it = m_secureCopies.find(copy);
+    if (it != m_secureCopies.end() && it->second->kind == SecureCopy::Kind::Fixed) {
+      wl_list_remove(&it->second->destroy.link);
+      --m_fixedCopies;
+      m_secureCopies.erase(it);
+    }
+  }
+
   void DskSurfaceManager::markMirror(wlr_scene_buffer* copy, wlr_surface* source) { addCopy(copy, source); }
 
   void DskSurfaceManager::addCopy(wlr_scene_buffer* copy, wlr_surface* source) {

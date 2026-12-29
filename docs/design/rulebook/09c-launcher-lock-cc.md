@@ -47,7 +47,8 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 | clock | hero role, tabular figures; sizes S 64 / M 80 (default) / L 96 / XL 120, line height = size; clock styles are presets of font, weight, layout and effect and may use any weight of their font |
 | date | title-3 (15 / 20, 600), 8 above the clock (Minimal: 8 below, label_2) |
 | materials | dark glass in both modes: regular = rgb 28 28 32 at 40 %, thick = rgb 32 32 36 at 56 %, 0.5 px white 14 % stroke. Cards, widgets, island, session button = regular; password capsule, auth sheet, call card, reason card, menus, editor chrome = thick. The values are the `[component.lock]` tokens; the lock screen, its editor and the greeter read them through `shell/auth/lock_ink.h` |
-| logo | the Andromeda logo without its tile (`lockscreen.logo`, on by default), the A 13.4 % of the output height (64 to 160), 24 above the date (Minimal: above the clock); it takes only free room and hides under 64. Glance and Split move the clock block down for it |
+| logo | the Andromeda logo without its tile (`lockscreen.logo`, off by default; on the login screen `lockscreen.logo_on_login`, on by default), the A 13.4 % of the output height (64 to 160), 24 above the date (Minimal: above the clock); it takes only free room and hides under 64. Glance and Split move the clock block down for it |
+| eye | where the logo is off, its eye alone (`lockscreen.eye`, on by default), as large as on the logo; it stands over the top or bottom edge of the screen, away from the clock, the chrome and the field's texts, and takes no press. The login screen has none of its own |
 
 **Auth area** (one component; every layout places it, no layout covers it)
 
@@ -130,9 +131,22 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 | gallery | thick glass, r 28, p 16, w 720 (wallpaper 880), bottom 24, centred; title-3 header, g 12; items fill_1 r 16 (72 high, 5 columns, g 8); current fill_2 + 1.5 px accent_text inset |
 | keyboard | Tab selects, arrows move 4 px (Shift 32), Ctrl+arrows resize, Delete removes, Enter or Done saves, Escape discards |
 
-Logo motion (`shell/auth/logo_motion.h`): after sleep the eye hops in from the left and lands on the A, the ring spins once and settles (4.7 s); the login
+Logo motion (`shell/auth/logo_motion.h`), where the logo is on: after sleep the eye hops in from the left and lands on the A, the ring spins once and settles (4.7 s); the login
 screen plays two peeks over the bottom and top left edges first (9.4 s); every other lock shows it still. The greeting
 is written as the A draws itself. A typed key, click, touch or unlock ends it (200 ms). Reduce motion: a 300 ms fade.
+
+Eye motion (`shell/auth/lock_eye.h`, `lock_eye_mind.h`), where the logo is off:
+
+| When | The eye |
+|---|---|
+| waiting | peeks 1.2 s after the lock screen comes up or the computer wakes, then 18 s and 45 s later, each time at another edge: up on `morph`, a look each way, a blink, down on `close` (2.6 s). Then it stays away until the user does something, so a lock screen left alone draws nothing |
+| the pointer moves | comes up at an edge the pointer is not at and looks at it; goes 2.5 s after the pointer rests, and not back within 4 s |
+| typing, checking | comes up under the password field and shuts its eyes tight (two flat lines) after 240 ms. It knows only that something is typed: no key and no length changes it |
+| wrong password | opens its eyes and shakes its head with the field, on the same `snap` |
+| unlock | the logo's closed smile while it slips away; the unlock never waits for it |
+| on-screen keyboard open | the top edge only |
+| power saver | nothing on its own and nothing for the pointer; the rest stays |
+| reduced motion | only while a password is typed: it fades in with its eyes shut, and out; no peeks, no shake |
 
 Motion: lock and unlock P20; the auth sheet Grows on P5 springs; wrong password shake on snap; fail-delay
 countdown ticks without motion. Reduce motion: the sheet and the shake become fades.

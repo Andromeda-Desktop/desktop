@@ -58,7 +58,7 @@ top start, close at the end, title-1, then reading text.
 
 | Case | Rule |
 |---|---|
-| narrow | below 960 the inspector goes, below 800 the sidebar floats (F9 or the sidebar button that then leads the list's header; no icon rail) and search moves over the list, below 560 list and page become one column with Back |
+| narrow | below 960 the inspector goes, below 800 the sidebar is a strip of icons that opens over the content (§8, narrow windows; F9 or the sidebar button that then leads the list's header) and search moves over the list, below 616 list and page become one column with Back |
 | rest | no visible save button and no saved message: content saves itself; the page line says "Edited 10:02" |
 | keyboard | Up and Down in the list, Enter to the page, Escape back to the list, Ctrl+N new, Ctrl+F search |
 | empty app | §9.13: one sentence and one button on the page; the list shows nothing |

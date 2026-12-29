@@ -396,6 +396,16 @@ foreach name : [
   )
 endforeach
 
+# Speaks the protocol to the manager, so it comes after the client sources.
+fifo_test = executable(
+  'fifo-test',
+  ['unit/fifo.cpp', staging_client_sources],
+  include_directories: include_directories('unit'),
+  dependencies: [andromeda_pure_dep, andromeda_core_dep, wayland_client_dep],
+)
+unit_test_targets += fifo_test
+test('fifo', fifo_test, workdir: meson.project_source_root())
+
 # Harness helper that reserves an exclusive zone on a named output. Output
 # restoration checks use it to reproduce a panel returning after windows do.
 layer_client = executable(
