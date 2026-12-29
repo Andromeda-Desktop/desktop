@@ -171,7 +171,7 @@ core-check *flags:
 map-check:
     @tools/tests/map_test.sh
 
-# Regression counts of a built shell against tests/counts-limits.tsv, in its own headless session: `just counts shell/build-f7`; --update lowers the limits.
+# Regression counts of a built shell against tests/counts-limits.tsv, in its own headless session: `just counts build`; --update lowers the limits.
 counts *args:
     @tests/counts.sh {{args}}
 
@@ -256,12 +256,12 @@ design-reference:
     python3 protocol/gen-design-tokens.py protocol/design-tokens.toml /tmp/design_tokens.h docs/design/tokens.css
     google-chrome-stable --headless=new --disable-gpu --hide-scrollbars --force-device-scale-factor=1 --window-size=1600,1100 --screenshot="$PWD/docs/design/reference.png" "file://$PWD/docs/design/reference.html"
 
-# Live shell loop: the user session runs shell/build-f7/andromeda-shell; each new build-f7 binary (mold link) restarts the shell and captures the screen to /tmp/andromeda-live/last.png.
+# Live shell loop: the user session runs build/subprojects/shell/andromeda-shell; each new binary (mold link) restarts the shell and captures the screen to /tmp/andromeda-live/last.png.
 dev-live:
-    tools/build.sh meson configure shell/build-f7 -Dcpp_link_args=-fuse-ld=mold -Dc_link_args=-fuse-ld=mold -Dbackend_max_links=1
-    tools/f7.sh andromeda-shell andromeda-shell.so andromeda-greeter.so subprojects/andromeda-services/noctalia-calc.so
+    tools/build.sh meson configure build -Dcpp_link_args=-fuse-ld=mold -Dc_link_args=-fuse-ld=mold -Dbackend_max_links=1
+    tools/f7.sh subprojects/shell/andromeda-shell subprojects/shell/andromeda-shell.so subprojects/shell/andromeda-greeter.so subprojects/andromeda-services/noctalia-calc.so
     mkdir -p ~/.config/systemd/user/andromeda-shell.service.d /tmp/andromeda-live
-    printf '[Service]\nEnvironment=ANDROMEDA_DEV_TOKENS=%s/protocol/design-tokens.toml\nExecStart=\nExecStart=%s/shell/build-f7/andromeda-shell\n' "$PWD" "$PWD" > ~/.config/systemd/user/andromeda-shell.service.d/dev-live.conf
+    printf '[Service]\nEnvironment=ANDROMEDA_DEV_TOKENS=%s/protocol/design-tokens.toml\nExecStart=\nExecStart=%s/build/subprojects/shell/andromeda-shell\n' "$PWD" "$PWD" > ~/.config/systemd/user/andromeda-shell.service.d/dev-live.conf
     # The compositor grants the shell globals only to installed binaries: trust the repo from the next login (dev-comp does it too).
     mkdir -p ~/.config/systemd/user/andromeda.service.d
     [ -f ~/.config/systemd/user/andromeda.service.d/dev-live.conf ] || printf '[Service]\nExecStart=\nExecStart=/usr/bin/andromeda --trust-binary %s/\n' "$PWD" > ~/.config/systemd/user/andromeda.service.d/dev-live.conf
@@ -270,7 +270,7 @@ dev-live:
     printf '[Service]\nExecStart=\nExecStart=%s --trust-shell %s/\n' "$(sed -n 's/^ExecStart=//p' /usr/lib/systemd/user/xdg-desktop-portal-andromeda.service)" "$PWD" > ~/.config/systemd/user/xdg-desktop-portal-andromeda.service.d/dev-live.conf
     systemctl --user daemon-reload && systemctl --user try-restart xdg-desktop-portal-andromeda.service && systemctl --user restart andromeda-shell.service
     # Restart only on a new binary: a source watch restarts the live shell on every half-done agent edit.
-    watchexec -p -w shell/build-f7/andromeda-shell --debounce 500ms -- 'systemctl --user restart andromeda-shell.service && sleep 1 && grim /tmp/andromeda-live/last.png'
+    watchexec -p -w build/subprojects/shell/andromeda-shell --debounce 500ms -- 'systemctl --user restart andromeda-shell.service && sleep 1 && grim /tmp/andromeda-live/last.png'
 
 # Back to the packaged shell.
 dev-live-off:
