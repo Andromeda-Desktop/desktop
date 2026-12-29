@@ -6,6 +6,7 @@
 #include "shell/desktop_layer/edit/widget_edit_overlay.h"
 #include "shell/desktop/wallpaper_mask.h"
 #include "shell/desktop/widget_layout.h"
+#include "wallpaper/wallpaper_depth.h"
 #include "widgets/placed_widgets.h"
 
 #include <cstdint>
@@ -63,6 +64,7 @@ public:
   [[nodiscard]] std::vector<std::string> depthWallpapers() const;
   void setDepthWallpapersChanged(std::function<void()> callback);
   void onDepthMasksChanged();
+  void setDepthStatus(std::function<std::optional<WallpaperDepth::Status>(const std::string& picture)> status);
 
   void enterEdit();
   void exitEdit();

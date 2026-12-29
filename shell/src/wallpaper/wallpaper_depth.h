@@ -19,6 +19,9 @@
 class WallpaperDepth {
 public:
   enum class State : std::uint8_t { Unknown, Looking, Waiting, Running, Ready, Failed };
+  // What there is to say of a wallpaper's mask to whoever turned the effect on. NotAllowed: `allowed` says no for now;
+  // Moving: an animated picture never gets one.
+  enum class Status : std::uint8_t { Making, NotAllowed, Moving, Unreadable, Ready };
 
   static constexpr std::size_t kCachedMasks = 8;
 
@@ -49,6 +52,10 @@ public:
 
   [[nodiscard]] std::optional<std::string> maskPath(const std::string& wallpaperPath) const;
   [[nodiscard]] std::optional<State> state(const std::string& wallpaperPath) const;
+  [[nodiscard]] Status status(const std::string& wallpaperPath) const;
+  // A shown wallpaper has its turn to come.
+  [[nodiscard]] bool waiting() const;
+  // A shown wallpaper got its mask or lost it, or gets none.
   [[nodiscard]] Signal<>& changed() noexcept { return m_changed; }
 
 private:
@@ -59,6 +66,7 @@ private:
     std::string key; // the file version being made
     std::optional<std::string> mask;
     std::optional<std::string> failedKey; // empty: the file could not be read
+    bool animated = false;                // why it failed
     std::uint64_t lookup = 0;
   };
 

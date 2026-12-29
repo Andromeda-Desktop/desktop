@@ -309,6 +309,60 @@ void DesktopWidgetsHost::onDepthMasksChanged() {
       instance->surface->requestLayout();
     }
   }
+  if (m_onDepthNote) {
+    m_onDepthNote();
+  }
+}
+
+std::string_view DesktopWidgetsHost::depthNote(std::string_view id) const {
+  const auto found = std::ranges::find_if(m_instances, [id](const auto& each) { return each->placed.widget.id == id; });
+  if (found == m_instances.end() || (*found)->clock == nullptr || !(*found)->clock->settings().behind) {
+    return {};
+  }
+  const DesktopWidgetInstance& instance = **found;
+  if (instance.clock->settings().material != desktop_clock::Material::Glass) {
+    return "desktop-widgets.style.depth-notes.glass";
+  }
+  if (Style::reduceTransparency()) {
+    return "desktop-widgets.style.depth-notes.transparency";
+  }
+  const WaylandOutput* output =
+      m_wayland != nullptr ? desktop_widgets::findOutputByKey(*m_wayland, instance.placed.screen) : nullptr;
+  if (output == nullptr || m_wallpaper == nullptr || !m_depthStatus) {
+    return {};
+  }
+  const std::string picture = m_wallpaper->shownOn(output->connectorName).picture;
+  if (picture.empty()) {
+    return "desktop-widgets.style.depth-notes.still";
+  }
+  const auto status = m_depthStatus(picture);
+  if (!status) {
+    return "desktop-widgets.style.depth-notes.missing";
+  }
+  switch (*status) {
+  case WallpaperDepth::Status::Making:
+    return "desktop-widgets.style.depth-notes.making";
+  case WallpaperDepth::Status::NotAllowed:
+    return "desktop-widgets.style.depth-notes.memory";
+  case WallpaperDepth::Status::Moving:
+    return "desktop-widgets.style.depth-notes.still";
+  case WallpaperDepth::Status::Unreadable:
+    return "desktop-widgets.style.depth-notes.unreadable";
+  case WallpaperDepth::Status::Ready:
+    break;
+  }
+  switch (instance.clockDepth->answer()) {
+  case ClockDepth::Answer::Flat:
+    return "desktop-widgets.style.depth-notes.flat";
+  case ClockDepth::Answer::Beside:
+    return "desktop-widgets.style.depth-notes.beside";
+  case ClockDepth::Answer::Hides:
+    return "desktop-widgets.style.depth-notes.hides";
+  case ClockDepth::Answer::Nothing:
+  case ClockDepth::Answer::Shown:
+    break;
+  }
+  return {};
 }
 
 void DesktopWidgetsHost::reloadPluginWidgets() {
@@ -574,6 +628,7 @@ void DesktopWidgetsHost::setEditing(bool editing) {
 }
 
 void DesktopWidgetsHost::lift(const std::string& id, const std::string& screen, float x, float y) {
+  const bool picked = !m_lift || m_lift->id != id;
   m_lift = Lift{id, screen, x, y};
   DesktopWidgetInstance* instance = findInstance(id);
   if (instance == nullptr || instance->placed.screen != screen) {
@@ -589,6 +644,10 @@ void DesktopWidgetsHost::lift(const std::string& id, const std::string& screen, 
   instance->placed.box.y = y - instance->placed.box.height * 0.5F;
   const auto geometry =
       fitInBox(instance->placed.box, instance->intrinsicWidth, instance->intrinsicHeight, *output).geometry;
+  // A held clock is whole: what stands in front of it is cut for one place.
+  if (picked && instance->clock != nullptr) {
+    instance->surface->requestLayout();
+  }
   // Only the margins move, unless the screen's edge cuts the surface.
   if (instance->surface->width() != geometry.surfaceWidth || instance->surface->height() != geometry.surfaceHeight) {
     instance->surface->requestLayout();
@@ -707,9 +766,12 @@ void DesktopWidgetsHost::createInstance(const desktop_widgets::PlacedWidget& pla
   auto* rawInstance = instance.get();
   if (instance->clock != nullptr) {
     instance->clockDepth = std::make_unique<ClockDepth>(WallpaperDepth::defaultCacheDir());
-    instance->clockDepth->setOnReady([rawInstance] {
+    instance->clockDepth->setOnReady([this, rawInstance] {
       rawInstance->clockGlass->depthChanged();
       rawInstance->surface->requestLayout();
+      if (m_onDepthNote) {
+        m_onDepthNote();
+      }
     });
     instance->clockGlass = std::make_unique<ClockGlassSync>(instance->clockDepth.get());
   }
@@ -739,14 +801,15 @@ void DesktopWidgetsHost::createInstance(const desktop_widgets::PlacedWidget& pla
     if (rawInstance->widget != nullptr) {
       // A widget frees its textures when it is not shown.
       m_renderContext->makeCurrent(rawInstance->surface->renderTarget());
-      rawInstance->widget->setShown(presence == SurfacePresence::Shown);
-    }
-    // A clock that is not shown keeps no glass buffers; its next frame sends them again.
-    if (rawInstance->clock != nullptr && presence != SurfacePresence::Shown) {
-      if (DskSurfaceClient* dsk = rawInstance->surface->dsk(); dsk != nullptr) {
-        dsk->setGlassMask(m_wayland->shm(), {});
+      // A clock behind a window keeps its picture: it is there at once when the window goes, and then takes the time.
+      const bool behindWindow = rawInstance->clock != nullptr && presence == SurfacePresence::Occluded;
+      rawInstance->widget->setShown(presence == SurfacePresence::Shown || behindWindow);
+      if (rawInstance->clock != nullptr) {
+        rawInstance->clock->setPaused(behindWindow);
       }
-      rawInstance->clockGlass = std::make_unique<ClockGlassSync>(rawInstance->clockDepth.get());
+      if (rawInstance->clock != nullptr && presence != SurfacePresence::Shown && !behindWindow) {
+        rawInstance->clockGlass->drop(*m_wayland, *rawInstance->surface);
+      }
     }
   });
   instance->surface->setConfigureCallback([rawInstance](std::uint32_t /*width*/, std::uint32_t /*height*/) {
@@ -1027,6 +1090,7 @@ void DesktopWidgetsHost::syncClockGlass(
   const desktop_clock::Settings& settings = instance.clock->settings();
   ClockBackdrop backdrop;
   if (m_wallpaper != nullptr
+      && (!m_lift || m_lift->id != instance.placed.widget.id)
       && settings.behind
       && settings.material == desktop_clock::Material::Glass
       && !Style::reduceTransparency()) {

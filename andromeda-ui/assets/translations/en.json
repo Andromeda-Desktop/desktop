@@ -1943,6 +1943,18 @@
       "background-radius": "Corner radius",
       "date": "Date",
       "depth": "Depth effect",
+      "depth-notes": {
+        "beside": "Drag the clock over something in front.",
+        "flat": "Nothing in this wallpaper stands out in front.",
+        "glass": "Only glass digits stand behind things.",
+        "hides": "Too much of the time would be hidden here. Move the clock a little.",
+        "making": "Finding what stands in front…",
+        "memory": "Waits for free memory.",
+        "missing": "The depth model is not installed.",
+        "still": "Works with a still picture as the wallpaper.",
+        "transparency": "Off while transparency is reduced.",
+        "unreadable": "This wallpaper cannot be read."
+      },
       "face": "Font",
       "faces": {
         "bold": "Bold",

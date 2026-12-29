@@ -317,6 +317,12 @@ void WidgetEditOverlay::enter(std::vector<Screen> screens) {
   m_keyboardFocus = false;
   m_activeScreen = m_screens.empty() ? std::string{} : m_screens.front().key;
   m_services.host.setEditing(true);
+  // A clock that settles where nothing stands in front of it says so in its settings.
+  m_services.host.setDepthNoteChanged([this] {
+    if (std::holds_alternative<desktop_edit::Styling>(m_state.mode)) {
+      refresh();
+    }
+  });
   openGallery();
   dispatch(desktop_edit::Enter{});
   syncSurfaces();
@@ -352,6 +358,7 @@ void WidgetEditOverlay::finish() {
   m_offers.clear();
   m_styleSpecs.reset();
   m_state = {};
+  m_services.host.setDepthNoteChanged({});
   m_services.host.setEditing(false);
   if (m_actions.ended) {
     m_actions.ended();
@@ -756,9 +763,11 @@ std::string WidgetEditOverlay::placeText(const std::string& id) const {
       continue;
     }
     if (const auto* spot = std::get_if<GridSpot>(&placed.widget.spot)) {
+      const int perCell = spot->size.fine ? desktop_widgets::kFinePerCell : 1;
       return i18n::tr(
           "desktop-widgets.edit.place", "name", desktop_edit::widgetName(placed.widget.type), "column",
-          std::to_string(spot->place.column + 1), "row", std::to_string(spot->place.row + 1)
+          std::to_string(std::max(0, spot->place.column) / perCell + 1), "row",
+          std::to_string(std::max(0, spot->place.row) / perCell + 1)
       );
     }
   }
@@ -1590,12 +1599,18 @@ std::optional<desktop_edit::PanelInput> WidgetEditOverlay::syncStylePanel(Overla
   const float scale = uiScale();
   const auto screen = std::ranges::find(m_screens, surface.key, &Screen::key);
   const EditMetrics metrics = EditMetrics::at(scale);
+  std::vector<settings::WidgetSettingSpec> specs = styleSpecsOf(widget->id);
+  if (const auto depth = std::ranges::find(specs, "behind", [](const auto& spec) { return spec.schema.key; });
+      depth != specs.end()) {
+    const std::string_view note = m_services.host.depthNote(widget->id);
+    depth->note = note.empty() ? std::string() : i18n::tr(note);
+  }
   surface.style->sync(
       surface.surface->renderTarget().renderer(),
       {
           .id = widget->id,
           .title = desktop_edit::widgetName(widget->type),
-          .specs = styleSpecsOf(widget->id),
+          .specs = std::move(specs),
           .settings = widget->settings,
           .width = std::min(metrics.styleWidth, screen->controls.width - metrics.edge - metrics.edge),
           .scale = scale,
@@ -2568,7 +2583,7 @@ void WidgetEditOverlay::onKeyboardEvent(const KeyboardEvent& event) {
     } else if (selected) {
       closePopover();
       m_focus = FocusStop{Part::Widget, *selected, 0};
-      dispatch(desktop_edit::ArrowMove{*direction});
+      dispatch(desktop_edit::ArrowMove{.direction = *direction, .far = (event.modifiers & KeyMod::Shift) != 0});
     }
     return;
   }

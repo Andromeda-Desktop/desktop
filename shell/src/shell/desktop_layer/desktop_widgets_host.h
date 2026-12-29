@@ -13,6 +13,7 @@
 #include "shell/desktop_layer/desktop_widgets_controller.h"
 #include "shell/desktop_layer/edit/drop_frame.h"
 #include "shell/desktop/wallpaper_mask.h"
+#include "wallpaper/wallpaper_depth.h"
 #include "wayland/layer_surface.h"
 #include "widgets/placed_widgets.h"
 
@@ -78,6 +79,14 @@ public:
   void setDepthWallpapersChanged(std::function<void()> callback) { m_onDepthWallpapers = std::move(callback); }
   // A wallpaper's mask may have been made.
   void onDepthMasksChanged();
+  // What the maker of the masks says of a wallpaper; nullopt when masks cannot be made here.
+  using DepthStatus = std::function<std::optional<WallpaperDepth::Status>(const std::string& picture)>;
+  void setDepthStatus(DepthStatus status) { m_depthStatus = std::move(status); }
+  // Why nothing stands in front of a clock that asks for it, as an i18n key; empty when something does, or it does not
+  // ask.
+  [[nodiscard]] std::string_view depthNote(std::string_view id) const;
+  // Runs when a depthNote() may have changed.
+  void setDepthNoteChanged(std::function<void()> callback) { m_onDepthNote = std::move(callback); }
   using SettingWriter = std::function<void(const std::string& id, const std::string& key, WidgetSettingValue value)>;
   void setWidgetSettingWriter(SettingWriter writer) { m_writeSetting = std::move(writer); }
   bool dropFilesAt(wl_output* output, float x, float y, const std::vector<std::filesystem::path>& paths);
@@ -214,6 +223,8 @@ private:
   ShownWallpapers* m_wallpaper = nullptr;
   Signal<>::ScopedConnection m_wallpaperConn;
   std::function<void()> m_onDepthWallpapers;
+  DepthStatus m_depthStatus;
+  std::function<void()> m_onDepthNote;
   SettingWriter m_writeSetting;
   std::vector<std::string> m_depthWallpapers;
   ConfigService* m_config = nullptr;

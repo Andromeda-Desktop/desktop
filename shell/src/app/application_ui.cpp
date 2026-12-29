@@ -1559,6 +1559,9 @@ void Application::initDockAndWidgetControllers() {
     m_liveActivity.setUnderEditor(open || m_desktopWidgetsController.isEditing());
   });
   startWaiting(*m_wallpaperDepthModule);
+  m_desktopWidgetsController.setDepthStatus([this](const std::string& picture) {
+    return m_wallpaperDepthModule->status(picture);
+  });
   m_desktopWidgetsController.setOnExitEditCallback([this, islandUnderEditor] {
     islandUnderEditor();
     DeferredCall::callLaterIfAlive(m_alive, [this] {

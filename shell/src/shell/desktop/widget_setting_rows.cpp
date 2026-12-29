@@ -882,6 +882,14 @@ namespace desktop_settings {
       default:
         break;
       }
+      if (!spec.note.empty()) {
+        content.addChild(ui::label({
+            .text = spec.note,
+            .fontSize = Tokens::typeFootnote.size * ctx.scale,
+            .color = colorSpecFromRole(ColorRole::Label2),
+            .maxLines = 3,
+        }));
+      }
     }
   }
 
