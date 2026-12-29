@@ -7,6 +7,7 @@
 #include "motion/desk_motion.h"
 #include "notification/notification.h"
 #include "bar/center_island_space.h"
+#include "shell/chrome_edges.h"
 #include "shell/chrome_leaving.h"
 #include "shell/focus/shell_focus.h"
 #include "shell/island/banner_corner.h"
@@ -31,6 +32,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 class ContextMenuPopup;
@@ -92,6 +94,9 @@ public:
   // Runs when the island of an output opens over the bar row beside it, and when it is back at rest.
   // The clock's width at rest in a row, which the pills beside it stand clear of.
   void setClockWidthCallback(std::function<void(wl_output*, float width)> callback) { m_clockWidth = std::move(callback); }
+  // The pointer on the clock at rest in a bar. On a card that opened out of it, it comes as a press: the dock beside the
+  // bar would stand under the card.
+  void setPointerCallback(std::function<void(const shell::PointerOnBar&)> callback) { m_pointer = std::move(callback); }
   void setCoverCallback(std::function<void(wl_output*, bool covered)> callback) { m_cover = std::move(callback); }
   // True while a look change is moving the bars on this output: an island surface created or dropped then fades
   // and scales instead of appearing or vanishing. Unset, every island surface appears and vanishes at once.
@@ -629,6 +634,9 @@ private:
   void syncElapsedTimer();
   // The lane pill as a sheet's source, so the sheet sits beside the bar at the island's top; nullopt in a bar row.
   [[nodiscard]] std::optional<SheetSource> sheetSource(const Instance& inst, Face face) const;
+  // Where the surface stands on its output; empty while there is none.
+  [[nodiscard]] std::optional<std::pair<float, float>> surfaceOrigin(const Instance& inst) const;
+  void tellPointer(const Instance& inst, shell::BarPointer event, float x, float y) const;
   // The lane pill's glass shape: at the pill while `shown`, else no clip.
   void syncLanePill(Instance& inst, bool shown) const;
   void syncContentRegion(Instance& inst, bool shown, std::optional<Rect> pill) const;
@@ -666,6 +674,7 @@ private:
   SpaceProvider m_bannerSpace;
   TakenProvider m_cornerTaken;
   std::function<void(wl_output*, bool)> m_cover;
+  std::function<void(const shell::PointerOnBar&)> m_pointer;
   std::function<void(wl_output*, float)> m_clockWidth;
   std::function<PipeWireService*()> m_pipewire;
   PrivacyActions m_privacyActions;

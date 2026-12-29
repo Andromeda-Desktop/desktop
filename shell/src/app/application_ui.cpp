@@ -982,6 +982,7 @@ void Application::initShellFocus() {
   m_shellFocus->setSurfaces(shell_focus::Area::Dock, &m_dock);
   m_shellFocus->setSurfaces(shell_focus::Area::Banner, &m_liveActivity);
   m_bar.setRowsChangedCallback([this] { m_shellFocus->rowsChanged(); });
+  m_bar.setPointerCallback([this](const shell::PointerOnBar& pointer) { m_dock.onBarPointer(pointer); });
   m_dock.setRowsChangedCallback([this] { m_shellFocus->rowsChanged(); });
   m_liveActivity.setRowsChangedCallback([this] { m_shellFocus->rowsChanged(); });
 }
@@ -1101,6 +1102,7 @@ void Application::initNotificationAndOsd() {
       [this](wl_output* output) { return m_bar.bannerSpace(output); },
       [this](wl_output* output) { return bannerCornerTaken(output); }
   );
+  m_liveActivity.setPointerCallback([this](const shell::PointerOnBar& pointer) { m_bar.onClockPointer(pointer); });
   m_liveActivity.setCoverCallback([this](wl_output* output, bool covered) { m_bar.setCenterCovered(output, covered); });
   m_liveActivity.setClockWidthCallback([this](wl_output* output, float width) { m_bar.setClockWidth(output, width); });
   m_liveActivity.setTransitionPredicate([this](wl_output* output) { return m_bar.isTransitioning(output); });

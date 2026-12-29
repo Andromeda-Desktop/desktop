@@ -4,6 +4,7 @@
 #include "protocols/glass_role.h"
 #include "scene/adapt_hold.h"
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -74,6 +75,10 @@ namespace andromeda {
       RoleGlass glass;
       // Bar glass that opened into a card: it takes the group's ink, and its vote stays the one it had when small.
       bool grown = false;
+      // False while the client keeps it empty or invisible: it has no backdrop then.
+      bool shown = true;
+      // Its box on the surface. A client that moves its glass itself sends a new one per frame.
+      std::array<float, 4> place{};
     };
     struct Change {
       std::uint64_t identity;
@@ -105,8 +110,13 @@ namespace andromeda {
     // Adds a measured backdrop part of the piece's group; measure() then decides from all of them.
     void addPatch(std::uint64_t identity, float brightness, float area);
     // Decides every group from the patches added since the last call and what the other surfaces measured. `moving`: the
-    // glass or what lies behind it is in motion. `dueMs` gets the ms until a held flip needs another look.
+    // glass or what lies behind it is in motion; so is glass whose place changed since the last call. `dueMs` gets the ms
+    // until a held flip needs another look.
     void measure(bool moving, adapt::Clock::time_point now, int& dueMs);
+    // Glass that follows its backdrop came back since the last call: the box on the surface where it rested before, to look
+    // behind before it slides there. arrive() tells what was seen, `bright` as for glass::nextInk.
+    [[nodiscard]] std::optional<std::array<float, 4>> takeArrival();
+    void arrive(float bright);
     // The inks this surface settled on over `workspace`, taken again when a slide toward it starts, or by the groups
     // with no measurement yet (`undecidedOnly`).
     void remember(const std::string& workspace);
@@ -145,6 +155,9 @@ namespace andromeda {
       std::vector<adapt::Patch> added{};
       std::vector<adapt::Patch> vote{};
       bool small = false;
+      // Where it was last measured at rest.
+      std::optional<std::array<float, 4>> seat{};
+      bool arrives = false;
     };
 
     [[nodiscard]] const Group* group(std::uint64_t key) const;
@@ -167,6 +180,9 @@ namespace andromeda {
     std::vector<Member> m_members;
     InkGroups* m_shared = nullptr;
     std::optional<bool> m_light;
+    // A shown piece that follows its backdrop changed its place since the last measure(), and when one last did.
+    bool m_placed = false;
+    std::optional<adapt::Clock::time_point> m_placedAt;
     AnimatedValue m_scheme{0.0};
     std::unordered_map<std::string, std::vector<std::pair<std::uint64_t, glass::Ink>>> m_remembered;
   };

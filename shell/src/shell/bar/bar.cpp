@@ -440,7 +440,12 @@ void Bar::onWorkspaceChanged() {
 
     auto& last = m_lastActiveWorkspaceByOutput[output.name];
     if (!last.empty() && last != activeId) {
-      m_pendingWorkspaceRevealOutputs.insert(output.name);
+      for (const auto& instance : m_instances) {
+        if (instance->outputName == output.name && instance->barConfig.enabled
+            && barSupportsSlideBehavior(instance->barConfig)) {
+          instance->look.due();
+        }
+      }
       anyChanged = true;
     }
     last = activeId;
@@ -468,14 +473,9 @@ void Bar::applyPendingWorkspaceReveal() {
     return;
   }
 
-  const auto pendingOutputs = std::move(m_pendingWorkspaceRevealOutputs);
-  m_pendingWorkspaceRevealOutputs.clear();
-
   bool peeked = false;
   for (const auto& instance : m_instances) {
-    if (instance != nullptr && pendingOutputs.contains(instance->outputName) && instance->barConfig.enabled
-        && barSupportsSlideBehavior(instance->barConfig)) {
-      instance->peeking = true;
+    if (instance->look.begin()) {
       updateHiding(*instance);
       peeked = true;
     }
@@ -488,8 +488,7 @@ void Bar::applyPendingWorkspaceReveal() {
 void Bar::startPeekEnd() {
   m_workspacePeekHideTimer.start(kWorkspacePeekHold, [this] {
     for (const auto& instance : m_instances) {
-      if (instance->peeking) {
-        instance->peeking = false;
+      if (instance->look.end()) {
         updateHiding(*instance);
       }
     }
@@ -924,7 +923,11 @@ void Bar::setInstanceIpcVisible(BarInstance& instance, bool visible) {
   }
   if (barSupportsSlideBehavior(instance.barConfig)) {
     instance.forcedHidden = !visible;
-    instance.peeking = visible;
+    if (visible) {
+      instance.look.start();
+    } else {
+      instance.look.end();
+    }
     updateHiding(instance);
     if (visible) {
       startPeekEnd();

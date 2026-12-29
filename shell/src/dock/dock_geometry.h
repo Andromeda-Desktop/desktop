@@ -87,32 +87,21 @@ namespace shell::dock {
       std::int32_t outputLogicalWidth, std::int32_t outputLogicalHeight, std::size_t separators = 0,
       std::size_t glyphCells = 0
   );
-  // Moves the dock's surface in from its edge; `Margins` is a DockSurfaceGeometry or a LayerSurfaceConfig.
-  template <typename Margins> void raiseFromEdge(Margins& margins, DockEdge edge, std::int32_t depth) {
-    switch (edge) {
-    case DockEdge::Top:
-      margins.marginTop += depth;
-      break;
-    case DockEdge::Bottom:
-      margins.marginBottom += depth;
-      break;
-    case DockEdge::Left:
-      margins.marginLeft += depth;
-      break;
-    case DockEdge::Right:
-      margins.marginRight += depth;
-      break;
-    }
-  }
+  // Stands the dock `barDepth` in from its edge, past the bars there that reserve nothing. A dock that stays moves its
+  // surface in. One that hides keeps its surface on the screen's edge and grows it: a pointer pushed against the edge
+  // brings the dock, and keeps it on the way from there to its pill.
+  void standPastBars(DockSurfaceGeometry& geometry, const DockSettings& cfg, std::int32_t barDepth);
 
+  // `barDepth` as for standPastBars.
   [[nodiscard]] LayerSurfaceConfig makeLayerSurfaceConfig(
       const DockSettings& cfg, const ShadowStyle&shadow, std::size_t itemCount, bool fractionalScale,
       std::int32_t outputLogicalWidth, std::int32_t outputLogicalHeight,
-      std::size_t separators = 0, std::size_t glyphCells = 0
+      std::size_t separators = 0, std::size_t glyphCells = 0, std::int32_t barDepth = 0
   );
   [[nodiscard]] DockPanelGeometry
   computePanelGeometry(
-      const DockSettings& cfg, const ShadowStyle&shadow, float surfaceW, float surfaceH
+      const DockSettings& cfg, const ShadowStyle& shadow, float surfaceW, float surfaceH,
+      std::int32_t barDepth = 0
   );
   [[nodiscard]] std::pair<float, float> computeHiddenSlideDelta(
       const DockSettings& cfg, const ShadowStyle&shadow, float surfaceW, float surfaceH,

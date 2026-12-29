@@ -11,6 +11,7 @@
 #include "bar/center_island_space.h"
 #include "shell/bar/widget_action_dispatcher.h"
 #include "shell/bar/widget_factory.h"
+#include "shell/chrome_edges.h"
 #include "shell/chrome_leaving.h"
 #include "shell/focus/shell_focus.h"
 #include "ui/dialogs/layer_popup_host.h"
@@ -72,6 +73,12 @@ public:
   // Keyboard reach: one row per island lane. A bar holding the keyboard stays shown, above fullscreen windows.
   [[nodiscard]] std::vector<Row> focusRows(wl_output* output) override;
   void holdKeyboard(wl_surface* surface, LayerShellKeyboard mode) override;
+  // The pointer on any bar, for a dock on the same edge.
+  void setPointerCallback(std::function<void(const shell::PointerOnBar&)> callback) {
+    m_pointerCallback = std::move(callback);
+  }
+  // The pointer on the clock, which has a surface of its own and is still a part of the bar.
+  void onClockPointer(const shell::PointerOnBar& pointer);
   // A bar laid out again or went.
   void setRowsChangedCallback(std::function<void()> callback) { m_rowsChangedCallback = std::move(callback); }
 
@@ -240,9 +247,15 @@ private:
   void placeHidingPieces(BarInstance& instance);
   void readCoveredPieces(BarInstance& instance);
   [[nodiscard]] bool pieceHeld(const BarInstance& instance, std::size_t piece) const;
+  // A pointer that left the bar can be on its clock already, so the bar decides after the events that came with this one.
+  void scheduleHiding();
+  [[nodiscard]] bool pointerOnClock(const BarInstance& instance) const;
   [[nodiscard]] bool pieceWanted(const BarInstance& instance, std::size_t piece) const;
   static void syncShownFromPieces(BarInstance& instance);
   void islandsSettled(BarInstance& instance);
+  // A point on the bar in the scene that its islands are laid out in at rest: while one slides in, what will stand under
+  // the pointer already takes it.
+  [[nodiscard]] static std::pair<float, float> pointAtRest(const BarInstance& instance, float x, float y);
   [[nodiscard]] std::vector<InputRect> hidingInputRegion(const BarInstance& instance, int surfW, int surfH) const;
   void startHideFadeOut(BarInstance& instance);
   void applyBackgroundPalette(BarInstance& instance);
@@ -311,6 +324,8 @@ private:
   std::unordered_set<wl_output*> m_centerIslandHiddenOutputs;
   std::function<void()> m_centerIslandSpaceCallback;
   std::function<void()> m_rowsChangedCallback;
+  std::function<void(const shell::PointerOnBar&)> m_pointerCallback;
+  void tellPointer(const BarInstance& instance, shell::BarPointer event) const;
   void notifyCenterIslandSpace(BarInstance& instance);
   // Wall-clock minute of the last full second-tick update, so minute-changing
   // widgets refresh on the first tick of a new minute even when it lands off
@@ -328,8 +343,8 @@ private:
   noctalia::bar::WidgetActionDispatcher m_actionDispatcher;
   Timer m_workspaceRevealDebounce;
   Timer m_workspacePeekHideTimer;
-  std::unordered_set<std::uint32_t> m_pendingWorkspaceRevealOutputs;
   std::unordered_map<std::uint32_t, std::string> m_lastActiveWorkspaceByOutput;
   bool m_hidingUpdateQueued = false;
+  bool m_hidingQueued = false;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
 };

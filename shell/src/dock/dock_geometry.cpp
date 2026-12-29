@@ -302,13 +302,36 @@ namespace shell::dock {
     return geometry;
   }
 
+  void standPastBars(DockSurfaceGeometry& geometry, const DockSettings& cfg, std::int32_t barDepth) {
+    if (!shell::chromeReservesEdge(cfg.hide)) {
+      (isVerticalEdge(cfg.position) ? geometry.surfaceW : geometry.surfaceH) += static_cast<std::uint32_t>(barDepth);
+      return;
+    }
+    switch (cfg.position) {
+    case DockEdge::Top:
+      geometry.marginTop += barDepth;
+      break;
+    case DockEdge::Bottom:
+      geometry.marginBottom += barDepth;
+      break;
+    case DockEdge::Left:
+      geometry.marginLeft += barDepth;
+      break;
+    case DockEdge::Right:
+      geometry.marginRight += barDepth;
+      break;
+    }
+  }
+
   LayerSurfaceConfig makeLayerSurfaceConfig(
-      const DockSettings& cfg, const ShadowStyle&shadow, std::size_t itemCount, bool fractionalScale,
-      std::int32_t outputLogicalWidth, std::int32_t outputLogicalHeight, std::size_t separators, std::size_t glyphCells
+      const DockSettings& cfg, const ShadowStyle& shadow, std::size_t itemCount, bool fractionalScale,
+      std::int32_t outputLogicalWidth, std::int32_t outputLogicalHeight, std::size_t separators, std::size_t glyphCells,
+      std::int32_t barDepth
   ) {
-    const auto geometry = computeSurfaceGeometry(
+    auto geometry = computeSurfaceGeometry(
         cfg, shadow, itemCount, fractionalScale, outputLogicalWidth, outputLogicalHeight, separators, glyphCells
     );
+    standPastBars(geometry, cfg, barDepth);
     return LayerSurfaceConfig{
         .nameSpace = "andromeda-dock",
         .layer = LayerShellLayer::Top,
@@ -327,7 +350,8 @@ namespace shell::dock {
 
   DockPanelGeometry
   computePanelGeometry(
-      const DockSettings& cfg, const ShadowStyle&shadow, float surfaceW, float surfaceH
+      const DockSettings& cfg, const ShadowStyle& shadow, float surfaceW, float surfaceH,
+      std::int32_t barDepth
   ) {
     const DockEdge edge = cfg.position;
     const bool vertical = isVerticalEdge(edge);
@@ -341,6 +365,8 @@ namespace shell::dock {
     const bool isRight = edge == DockEdge::Right;
     const auto panelThickness = static_cast<float>(dockThickness(cfg));
     const auto mainPad = static_cast<float>(dockHoverZoomMainPad(cfg));
+    // The surface of a dock that hides reaches the screen's edge past the bars (standPastBars).
+    const float past = shell::chromeReservesEdge(cfg.hide) ? 0.0F : static_cast<float>(barDepth);
 
     if (!vertical) {
       float y = isBottom ? surfaceH - std::min(mEdge, bleedD) - panelThickness : std::min(mEdge, bleedU);
@@ -353,7 +379,7 @@ namespace shell::dock {
       }
       return DockPanelGeometry{
           .panelX = bleedL + mainPad,
-          .panelY = y,
+          .panelY = isBottom ? y - past : y + past,
           .panelW = surfaceW - bleedL - bleedR - mainPad * 2.0F,
           .panelH = panelThickness,
       };
@@ -368,7 +394,7 @@ namespace shell::dock {
       }
     }
     return DockPanelGeometry{
-        .panelX = x,
+        .panelX = isRight ? x - past : x + past,
         .panelY = bleedU + mainPad,
         .panelW = panelThickness,
         .panelH = surfaceH - bleedU - bleedD - mainPad * 2.0F,

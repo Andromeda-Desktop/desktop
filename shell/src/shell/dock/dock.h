@@ -5,6 +5,7 @@
 #include "dock/dock_settings.h"
 #include "core/signal.h"
 #include "core/timer_manager.h"
+#include "shell/chrome_edges.h"
 #include "shell/chrome_leaving.h"
 #include "shell/dock/dock_launch.h"
 #include "shell/drag_hold.h"
@@ -69,6 +70,7 @@ public:
   void unsuppressDisplay();
   void onWorkspaceChanged();
   void scheduleSmartAutoHideReevaluation();
+  void onBarPointer(const shell::PointerOnBar& pointer);
   void closeAllInstances();
   void onOutputChange();
   void refresh();

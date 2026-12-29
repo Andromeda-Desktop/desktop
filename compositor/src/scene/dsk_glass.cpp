@@ -119,7 +119,14 @@ namespace andromeda {
         include(read.opening, pixels(clip));
       }
       const bool grown = role->becomes == glass::Role::Bar && std::min(clip[2], clip[3]) > glass::kBarSide;
-      read.pieces.push_back({.identity = shape->identity, .glass = *role, .grown = grown});
+      read.pieces.push_back({
+          .identity = shape->identity,
+          .glass = *role,
+          .grown = grown,
+          .shown = shows(*shape),
+          .place = {static_cast<float>(clip[0]), static_cast<float>(clip[1]), static_cast<float>(clip[2]),
+                    static_cast<float>(clip[3])},
+      });
     }
     if (open) {
       announced.reset();

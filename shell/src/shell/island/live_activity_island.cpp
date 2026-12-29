@@ -15,6 +15,7 @@
 #include "config/shadow_settings.h"
 #include "control_center/control_center_settings.h"
 #include "core/deferred_call.h"
+#include "dock/dock_settings.h"
 #include "core/log.h"
 #include "core/ui_phase.h"
 #include "shell/island/island_date.h"
@@ -1804,31 +1805,34 @@ void LiveActivityIsland::syncElapsedTimer() {
   }
 }
 
-std::optional<LiveActivityIsland::SheetSource> LiveActivityIsland::sheetSource(const Instance& inst, Face face) const {
-  if (inst.surface == nullptr) {
-    return std::nullopt;
-  }
+std::optional<std::pair<float, float>> LiveActivityIsland::surfaceOrigin(const Instance& inst) const {
   const auto& outputs = m_wayland->outputs();
   const auto output = std::ranges::find_if(outputs, [&inst](const auto& o) { return o.output == inst.output; });
-  if (output == outputs.end()) {
+  if (inst.surface == nullptr || output == outputs.end()) {
     return std::nullopt;
   }
-  const Rect p = faceRect(inst, face);
-  const float k = inst.scale;
   const auto w = static_cast<float>(inst.surface->width());
   const auto h = static_cast<float>(inst.surface->height());
   const auto outW = static_cast<float>(output->effectiveLogicalWidth());
   const auto outH = static_cast<float>(output->effectiveLogicalHeight());
   const auto margin = static_cast<float>(surfaceMargin(inst, inst.space));
   // islandAnchor: the compositor centres a lane surface on the output's height and a Top or Bottom row on its width.
-  float x0 = std::floor((outW - w) * 0.5F) + static_cast<float>(inst.space.clockOffset);
-  float y0 = inst.space.bottom ? outH - margin - h : margin;
   if (inLane(inst)) {
-    x0 = inst.space.lane == IslandLane::Right ? outW - margin - w : margin;
-    y0 = std::floor((outH - h) * 0.5F);
-  } else if (inst.space.end) {
-    x0 = outW - static_cast<float>(endMargin(inst, inst.space)) - w;
+    return std::pair(inst.space.lane == IslandLane::Right ? outW - margin - w : margin, std::floor((outH - h) * 0.5F));
   }
+  const float x = inst.space.end ? outW - static_cast<float>(endMargin(inst, inst.space)) - w
+                                 : std::floor((outW - w) * 0.5F) + static_cast<float>(inst.space.clockOffset);
+  return std::pair(x, inst.space.bottom ? outH - margin - h : margin);
+}
+
+std::optional<LiveActivityIsland::SheetSource> LiveActivityIsland::sheetSource(const Instance& inst, Face face) const {
+  const auto origin = surfaceOrigin(inst);
+  if (!origin.has_value()) {
+    return std::nullopt;
+  }
+  const auto [x0, y0] = *origin;
+  const Rect p = faceRect(inst, face);
+  const float k = inst.scale;
   const std::array<float, 4> rect{p.x * k, p.y * k, p.w * k, p.h * k};
   return SheetSource{
       .surface = inst.surface->wlSurface(),
@@ -1837,6 +1841,26 @@ std::optional<LiveActivityIsland::SheetSource> LiveActivityIsland::sheetSource(c
       .anchorY = y0 + rect[1] + rect[3] * 0.5F,
       .outputRect = {x0 + rect[0], y0 + rect[1], rect[2], rect[3]},
   };
+}
+
+void LiveActivityIsland::tellPointer(const Instance& inst, shell::BarPointer event, float x, float y) const {
+  const auto origin = surfaceOrigin(inst);
+  if (!m_pointer || !origin.has_value() || inst.space.restless || inst.space.end) {
+    return;
+  }
+  const bool lane = inLane(inst);
+  if (event != shell::BarPointer::Leave && inst.morph.shown() != Face::Rest) {
+    event = shell::BarPointer::Press;
+  }
+  m_pointer({
+      .event = event,
+      .surface = inst.surface->wlSurface(),
+      .output = inst.output,
+      .edge = lane ? (inst.space.lane == IslandLane::Right ? DockEdge::Right : DockEdge::Left)
+          : inst.space.bottom ? DockEdge::Bottom
+                              : DockEdge::Top,
+      .along = lane ? origin->second + y : origin->first + x,
+  });
 }
 
 void LiveActivityIsland::syncLanePill(Instance& inst, bool shown) const {
@@ -4993,22 +5017,28 @@ bool LiveActivityIsland::onPointerEvent(const PointerEvent& event) {
     case PointerEvent::Type::Enter:
       if (ours) {
         inst->pointerInside = true;
+        tellPointer(*inst, shell::BarPointer::Enter, x, y);
         inst->inputDispatcher.pointerEnter(x, y, event.serial);
       }
       break;
     case PointerEvent::Type::Leave:
       if (ours) {
         inst->pointerInside = false;
+        tellPointer(*inst, shell::BarPointer::Leave, x, y);
         inst->inputDispatcher.pointerLeave();
       }
       break;
     case PointerEvent::Type::Motion:
       if (inst->pointerInside) {
+        tellPointer(*inst, shell::BarPointer::Move, x, y);
         inst->inputDispatcher.pointerMotion(x, y, 0);
       }
       break;
     case PointerEvent::Type::Button:
       if (inst->pointerInside) {
+        if (event.pressed) {
+          tellPointer(*inst, shell::BarPointer::Press, x, y);
+        }
         inst->inputDispatcher.pointerMotion(x, y, event.serial);
         inst->inputDispatcher.pointerButton(x, y, event.button, event.pressed, event.serial, event.time, event.touch);
         consumed = true;

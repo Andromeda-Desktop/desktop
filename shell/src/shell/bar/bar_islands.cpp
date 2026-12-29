@@ -15,6 +15,7 @@
 #include "shell/bar/bar.h"
 #include "bar/bar_corner_shape.h"
 #include "shell/bar/bar_internal.h"
+#include "shell/chrome_edges.h"
 #include "bar/bar_reserved_zone.h"
 #include "shell/bar/widget.h"
 #include "shell/bar/widget_gesture_defaults.h"
@@ -695,6 +696,23 @@ void Bar::finishSheetTracker(BarInstance& instance, double position) {
   });
 }
 
+void Bar::tellPointer(const BarInstance& instance, shell::BarPointer event) const {
+  const auto* output = m_platform != nullptr ? m_platform->findOutputByWl(instance.output) : nullptr;
+  if (!m_pointerCallback || output == nullptr || instance.surface == nullptr) {
+    return;
+  }
+  const auto [x, y] = surfaceOriginForOutputLocal(instance, *output);
+  const DockEdge edge = shell::edgeOf(instance.barConfig);
+  const bool vertical = edge == DockEdge::Left || edge == DockEdge::Right;
+  m_pointerCallback({
+      .event = event,
+      .surface = instance.surface->wlSurface(),
+      .output = instance.output,
+      .edge = edge,
+      .along = vertical ? y + instance.lastPointerSy : x + instance.lastPointerSx,
+  });
+}
+
 bool Bar::onPointerEvent(const PointerEvent& event) {
   bool consumed = false;
   BarInstance* targetInstance = nullptr;
@@ -772,7 +790,8 @@ bool Bar::onPointerEvent(const PointerEvent& event) {
     entered->lastPointerSx = static_cast<float>(event.sx);
     entered->lastPointerSy = static_cast<float>(event.sy);
     entered->pointerInside = true;
-    entered->inputDispatcher.pointerEnter(static_cast<float>(event.sx), static_cast<float>(event.sy), event.serial);
+    const auto [sx, sy] = pointAtRest(*entered, entered->lastPointerSx, entered->lastPointerSy);
+    entered->inputDispatcher.pointerEnter(sx, sy, event.serial);
     // pointerEnter can re-enter the Wayland event loop (tooltip popup work),
     // which may clear or change m_hoveredInstance before we dereference it.
     if (m_hoveredInstance != entered) {
@@ -781,14 +800,16 @@ bool Bar::onPointerEvent(const PointerEvent& event) {
     if (barSupportsSlideBehavior(m_hoveredInstance->barConfig) && m_hoveredInstance->sceneRoot != nullptr) {
       updateHiding(*m_hoveredInstance);
     }
+    tellPointer(*entered, shell::BarPointer::Enter);
     break;
   }
   case PointerEvent::Type::Leave: {
     if (m_hoveredInstance != nullptr) {
+      tellPointer(*m_hoveredInstance, shell::BarPointer::Leave);
       m_hoveredInstance->pointerInside = false;
       m_hoveredInstance->inputDispatcher.pointerLeave();
       updateAccordionExpansion(*m_hoveredInstance, nullptr);
-      updateHiding(*m_hoveredInstance);
+      scheduleHiding();
       m_hoveredInstance = nullptr;
     }
     break;
@@ -799,7 +820,9 @@ bool Bar::onPointerEvent(const PointerEvent& event) {
     BarInstance* const hovered = m_hoveredInstance;
     hovered->lastPointerSx = static_cast<float>(event.sx);
     hovered->lastPointerSy = static_cast<float>(event.sy);
-    hovered->inputDispatcher.pointerMotion(static_cast<float>(event.sx), static_cast<float>(event.sy), 0);
+    tellPointer(*hovered, shell::BarPointer::Move);
+    const auto [sx, sy] = pointAtRest(*hovered, hovered->lastPointerSx, hovered->lastPointerSy);
+    hovered->inputDispatcher.pointerMotion(sx, sy, 0);
     // pointerMotion can re-enter the Wayland event loop (tooltip popup work),
     // which may clear or change m_hoveredInstance before we dereference it.
     if (m_hoveredInstance != hovered) {
@@ -815,11 +838,13 @@ bool Bar::onPointerEvent(const PointerEvent& event) {
     if (m_hoveredInstance == nullptr)
       break;
     BarInstance* const hovered = m_hoveredInstance;
-    const auto sx = static_cast<float>(event.sx);
-    const auto sy = static_cast<float>(event.sy);
-    hovered->lastPointerSx = sx;
-    hovered->lastPointerSy = sy;
+    hovered->lastPointerSx = static_cast<float>(event.sx);
+    hovered->lastPointerSy = static_cast<float>(event.sy);
+    const auto [sx, sy] = pointAtRest(*hovered, hovered->lastPointerSx, hovered->lastPointerSy);
     const bool pressed = event.pressed;
+    if (pressed) {
+      tellPointer(*hovered, shell::BarPointer::Press);
+    }
     consumed = hovered->inputDispatcher.pointerButton(sx, sy, event.button, pressed, event.serial, event.time, event.touch);
     // Opening a widget's panel can change which bar is under the pointer during dispatch.
     if (m_hoveredInstance != hovered) {
@@ -838,8 +863,8 @@ bool Bar::onPointerEvent(const PointerEvent& event) {
       break;
     m_hoveredInstance->lastPointerSx = static_cast<float>(event.sx);
     m_hoveredInstance->lastPointerSy = static_cast<float>(event.sy);
-    const auto sx = static_cast<float>(event.sx);
-    const auto sy = static_cast<float>(event.sy);
+    const auto [sx, sy] =
+        pointAtRest(*m_hoveredInstance, m_hoveredInstance->lastPointerSx, m_hoveredInstance->lastPointerSy);
     const bool axisConsumed = m_hoveredInstance->inputDispatcher.pointerAxis(
         sx, sy, event.axis, event.axisSource, event.axisValue, event.axisDiscrete, event.axisValue120, event.axisLines,
         event.axisGestureSerial
