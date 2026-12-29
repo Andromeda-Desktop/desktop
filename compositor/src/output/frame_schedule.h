@@ -64,6 +64,23 @@ namespace andromeda {
     return lastPresentNs + (nowNs - lastPresentNs) / refreshNs * refreshNs;
   }
 
+  // The start of the refresh whose frame shows at the first vblank at or after `targetNs`: content applied before it
+  // can show too early, content applied at the target shows a refresh late. The target itself when nothing predicts the
+  // vblanks: without a fixed refresh a frame shows as soon as it is built, and a last one older than `staleNs` has
+  // drifted, where a late frame is allowed and an early one is not.
+  [[nodiscard]] inline uint64_t
+  frameForTargetNs(uint64_t targetNs, uint64_t nowNs, uint64_t lastPresentNs, uint64_t refreshNs, uint64_t staleNs) {
+    // A client takes its target from reported vblanks, and those are a few microseconds off the even cadence.
+    constexpr uint64_t kJitterNs = 20'000;
+    if (lastPresentNs == 0 || refreshNs == 0 || nowNs > lastPresentNs + staleNs) {
+      return targetNs;
+    }
+    if (targetNs <= lastPresentNs + kJitterNs) {
+      return std::min(targetNs, lastPresentNs);
+    }
+    return lastPresentNs + (targetNs - kJitterNs - lastPresentNs - 1) / refreshNs * refreshNs;
+  }
+
   // How long until an output that drew nothing gets its next frame event: 0 when the last one is a refresh ago, else
   // the vblank after it, so an output gets at most one per refresh.
   [[nodiscard]] inline uint64_t

@@ -44,8 +44,10 @@
 #include "scene/effect_slots.h"
 #include "scene/node.h"
 #include "scene/scene_layers.h"
+#include "scene/surface_position.h"
 #include "settings/identity.h"
 #include "surface/client_protocols.h"
+#include "surface/commit_timing.h"
 #include "surface/dsk_surface.h"
 #include "surface/fifo.h"
 #include "wlr.h"
@@ -3123,6 +3125,26 @@ namespace andromeda {
     }
   }
 
+  uint64_t Output::frameForTargetOf(const wlr_surface* surface, uint64_t targetNs) {
+    const Output* owner = nullptr;
+    int outputs = 0;
+    const wlr_surface_output* entry;
+    wl_list_for_each(entry, &surface->current_outputs, link) {
+      ++outputs;
+      if (owner == nullptr) {
+        owner = static_cast<const Output*>(entry->output->data);
+      }
+    }
+    if (outputs > 1 && owner != nullptr && owner->m_sceneOutput != nullptr) {
+      const wlr_output* pacing = surfacePacingOutput(owner->m_sceneOutput->scene, surface);
+      owner = pacing != nullptr ? static_cast<const Output*>(pacing->data) : nullptr;
+    }
+    if (owner == nullptr) {
+      return targetNs;
+    }
+    return frameForTargetNs(targetNs, monotonicNsec(), owner->m_lastPresentNs, owner->m_refreshNs, LateLatch::kStale);
+  }
+
   void Output::scheduleFullFrame() {
     m_mirrorDirty = true;
     wlr_damage_ring_add_whole(&m_sceneOutput->damage_ring);
@@ -3228,6 +3250,9 @@ namespace andromeda {
     if (m_tickArmed) {
       wl_event_source_timer_update(m_tickTimer, 0);
       m_tickArmed = false;
+    }
+    if (CommitTimingManager* commitTiming = m_model.protocols.commitTiming.get()) {
+      commitTiming->releaseReady();
     }
     m_handlingFrame = true;
 

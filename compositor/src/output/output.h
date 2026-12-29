@@ -159,6 +159,9 @@ namespace andromeda {
     static void requestFrameOn(wlr_output* output);
     // requestTick, likewise.
     static void requestTickOn(wlr_output* output);
+    // From when a frame built for the surface shows no earlier than `targetNs`. On several outputs the one that paces it
+    // decides.
+    [[nodiscard]] static uint64_t frameForTargetOf(const wlr_surface* surface, uint64_t targetNs);
     // Start of the refresh that `nowNs` lies in; `nowNs` itself without a fixed refresh rate.
     [[nodiscard]] uint64_t refreshStartNs(uint64_t nowNs) const;
     // Asks for a frame on behalf of persistent effects.
