@@ -32,6 +32,7 @@
 #include "ui/style.h"
 #include "wayland/drag_icon_surface.h"
 #include "tokens/button.h"
+#include "tokens/sheet.h"
 #include "tokens/shelf.h"
 
 #include <algorithm>

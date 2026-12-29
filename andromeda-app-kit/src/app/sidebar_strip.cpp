@@ -1,5 +1,6 @@
 #include "app/sidebar_strip.h"
 
+#include "tokens/sidebar.h"
 #include "ui/builders.h"
 #include "ui/controls/selection_list.h"
 #include "ui/controls/status_row.h"

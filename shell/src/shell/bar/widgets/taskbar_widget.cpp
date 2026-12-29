@@ -41,6 +41,7 @@
 #include "wayland/wayland_seat.h"
 #include "compositors/wayland_toplevels.h"
 #include "xdg-shell-client-protocol.h"
+#include "tokens/island.h"
 #include "tokens/taskbar.h"
 #include "tokens/menu.h"
 
