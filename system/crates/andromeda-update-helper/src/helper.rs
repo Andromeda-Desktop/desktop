@@ -95,6 +95,8 @@ const MAX_QUESTION: usize = 4096;
 
 const MAX_PACKAGES: usize = 500;
 const MAX_PACKAGE_NAME: usize = 128;
+/// How many of them the password question names.
+const NAMED: usize = 5;
 
 /// A pacman package name, so never an option, a path, a URL or a `repository/name`.
 fn package_name(name: &str) -> bool {
@@ -111,6 +113,13 @@ fn check_packages(packages: &[String]) -> zbus::fdo::Result<()> {
         return Err(zbus::fdo::Error::InvalidArgs("packages: 1 to 500 package names".into()));
     }
     Ok(())
+}
+
+/// The question names what comes: `packages` passed `check_packages`.
+fn install_message(packages: &[String]) -> String {
+    let (told, more) = packages.split_at(packages.len().min(NAMED));
+    let more = if more.is_empty() { String::new() } else { format!(" and {} more", more.len()) };
+    format!("Authentication is required to install {}{more}, and update the system", told.join(", "))
 }
 
 fn questions_bounded(questions: &[String]) -> bool {
@@ -550,7 +559,9 @@ impl Helper {
             return Err(zbus::fdo::Error::InvalidArgs("questions: at most 256, each at most 4096 bytes".into()).into());
         }
         self.refuse_if_running()?;
-        authorize(conn, &header, "org.andromeda.update.install").await?;
+        let message = install_message(&packages);
+        let details = HashMap::from([("polkit.message", message.as_str())]);
+        authorize_for(conn, &header, "org.andromeda.update.install", &details, &AtomicBool::new(false)).await?;
         Ok(self.start(Scope::All, packages, false, questions, conn, emitter).await?)
     }
 
@@ -731,7 +742,10 @@ mod tests {
 
     use zbus::{DBusError, Message};
 
-    use super::{Duration, Helper, Ordering, accepts, consented, on_battery, package_name, taken_over, told, verdict};
+    use super::{
+        Duration, Helper, Ordering, accepts, consented, install_message, on_battery, package_name, taken_over, told,
+        verdict,
+    };
     use crate::apps::Stop;
     use crate::guard;
     use crate::transaction::{NEEDS_SYSTEM, Outcome, Scope};
@@ -778,6 +792,15 @@ mod tests {
         ] {
             assert!(!package_name(name), "{name}");
         }
+    }
+
+    #[test]
+    fn the_question_names_what_is_installed() {
+        let names = |n: usize| -> Vec<String> { (1..=n).map(|i| format!("p{i}")).collect() };
+        let message = |n| install_message(&names(n));
+        assert_eq!(message(1), "Authentication is required to install p1, and update the system");
+        let end = "p1, p2, p3, p4, p5 and 2 more, and update the system";
+        assert_eq!(message(7), format!("Authentication is required to install {end}"));
     }
 
     #[test]

@@ -687,13 +687,12 @@ pub mod file {
 
     use anyhow::Result;
 
-    use crate::apps::{Report, Stop};
+    use crate::apps::{Report, Stop, Wanted};
     use crate::guard::Journal;
 
     pub fn install(
         _file: File,
-        _sha256: &str,
-        _accepted: &[String],
+        _wanted: &Wanted,
         _state_dir: &Path,
         _stop: &AtomicBool,
         _report: &Report,

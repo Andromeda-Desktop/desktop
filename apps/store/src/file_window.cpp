@@ -494,6 +494,17 @@ std::vector<FileWindow::Fact> FileWindow::fileFacts(bool brief) const {
   if (m_file.guarded) {
     warn(tr("android.guarded"));
   }
+  // The name on top is the maker's to choose; apt goes by this one.
+  if (isDeb() && !m_file.package.empty()) {
+    if (!m_file.here.empty() && m_file.hereId.empty()) {
+      warn(named("fact.package-replaces", m_file.package));
+    } else {
+      facts.push_back({.symbol = "package", .text = named("fact.package", m_file.package)});
+    }
+  }
+  if (!m_file.renews.empty()) {
+    facts.push_back({.symbol = "refresh", .text = named("fact.renews", joined(m_file.renews))});
+  }
   if (!m_file.removes.empty()) {
     facts.push_back({.symbol = "trash", .text = named("fact.removes", joined(m_file.removes)), .warning = true});
   }

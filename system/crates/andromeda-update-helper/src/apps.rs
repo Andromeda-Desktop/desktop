@@ -20,12 +20,21 @@ use andromeda_rt::logged::Logged;
 
 use crate::guard;
 use crate::helper::{CallError, Helper, LoginProxy, authorize_for};
+use crate::named::{self, Named};
 use crate::transaction;
 
 pub const PATH: &str = "/org/andromeda/UpdateHelper1/Apps";
 const EMIT_INTERVAL: Duration = Duration::from_millis(100);
 /// What Progress calls the install of a downloaded file.
 const FILE: &str = "file";
+
+/// The file that the person looked at and agreed to, and what the password question called it.
+#[cfg_attr(feature = "arch", allow(dead_code))] // read by the deb installer alone
+pub struct Wanted {
+    pub sha256: String,
+    pub accepted: Vec<String>,
+    pub named: Named,
+}
 
 /// (bytes here, bytes in all) of the download.
 pub type Report = Rc<dyn Fn(u64, u64)>;
@@ -254,10 +263,12 @@ impl Apps {
         header.sender().map(ToString::to_string).unwrap_or_default().clone_into(&mut self.asked_by());
         let (stop, stopped, sha256) = (self.stop.clone(), self.stop.clone(), sha256.to_ascii_lowercase());
         let file = std::fs::File::from(std::os::fd::OwnedFd::from(file));
+        let named = named::of(&file).await.map_err(|e| failed(&e))?;
+        let message = format!("Authentication is required to install {} {} from a file", named.package, named.version);
+        let wanted = Wanted { sha256, accepted, named };
         let work: Work = Box::new(move |state_dir, report, commit| {
-            transaction::file::install(file, &sha256, &accepted, state_dir, &stopped, report, commit)
+            transaction::file::install(file, &wanted, state_dir, &stopped, report, commit)
         });
-        let message = "Authentication is required to install a downloaded app".to_owned();
         let action = "org.andromeda.store.install-file";
         let task = Task { action, message, why: "Installing an app", id: FILE.to_owned(), stop, work };
         self.run(task, &header, conn, &emitter).await
