@@ -225,9 +225,8 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ env.REF }}
-      # Ubuntu's ccache (saved on main by check-ubuntu); Debian testing has none (cache space goes to Arch and Ubuntu).
+      # The core packages' ccache, which release-ubuntu and release-debian save on main.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: matrix.base == '26.04'
         with:
           path: ~/.cache/andromeda-ubuntu/ccache-deb-${{ matrix.base }}
           key: ccache-deb-${{ matrix.base }}-${{ github.run_id }}

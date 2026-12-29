@@ -95,6 +95,20 @@ jobs:
     secrets: inherit
     with: { tag: "v${{ needs.plan.outputs.core }}", ref: "${{ github.sha }}" }
 
+  caches:
+    needs: [core-arch, core-ubuntu, core-debian]
+    if: ${{ !cancelled() && needs.core-arch.result != 'skipped' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { sparse-checkout: tools/cache-prune.sh, sparse-checkout-cone-mode: false, persist-credentials: false }
+      - run: tools/cache-prune.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   # The builds install the apps against the published core and the core without the apps; here the new ones meet.
   install:
     needs: [apps, core-ubuntu, core-debian]
