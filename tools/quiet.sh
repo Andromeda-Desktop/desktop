@@ -127,10 +127,11 @@ run() {
   pid=$!
   setsid bash -c 'n=0; while sleep 60; do n=$((n + 60)); echo "$0: still running (${n}s)"; done' "$label" &
   tick=$!
-  trap 'kill -- -"$pid" -"$tick" 2> /dev/null; exit 130' INT TERM
+  # The process as well as its group: right after the fork the group does not exist yet.
+  trap 'kill -- "$pid" -"$pid" "$tick" -"$tick" 2> /dev/null; exit 130' INT TERM
   wait "$pid"
   rc=$?
-  kill -- -"$tick" 2> /dev/null
+  kill -- "$tick" -"$tick" 2> /dev/null
   trap - INT TERM
   return "$rc"
 }
