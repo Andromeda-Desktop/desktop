@@ -70,7 +70,6 @@ preview_audio_module = shared_module('andromeda-preview-audio',
   gnu_symbol_visibility: 'hidden',
   install: true,
   install_dir: get_option('libdir') / 'andromeda',
-  install_tag: 'preview',
 )
 _media = static_library('preview_media',
   'src/video_view.cpp', 'src/audio_player.cpp', _dmabuf_c, _dmabuf_h,
@@ -95,10 +94,8 @@ executable('andromeda-preview',
   dependencies: [desk_app_dep, glycin_dep, gio_dep, wayland_client_dep, dependency('gstreamer-1.0')],
   cpp_args: ['-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"'],
   install: true,
-  install_tag: 'preview',
 )
-install_subdir('translations', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'preview',
-  strip_directory: true, install_tag: 'preview')
+install_subdir('translations', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'preview', strip_directory: true)
 
 # Stand-ins for Preeti and the other Nepali fonts from before Unicode, for every program that asks for one that is not
 # installed. fonts/make.py makes them.
@@ -108,13 +105,11 @@ install_data(
   'fonts/AndromedaHimaliKeys-Regular.ttf', 'fonts/AndromedaHimaliKeys-Bold.ttf',
   'fonts/AndromedaBishallKeys-Regular.ttf', 'fonts/AndromedaBishallKeys-Bold.ttf', 'fonts/OFL.txt',
   install_dir: get_option('datadir') / 'fonts' / 'andromeda',
-  install_tag: 'preview',
 )
-install_data('fonts' / _old_nepali, install_dir: get_option('datadir') / 'fontconfig' / 'conf.avail', install_tag: 'preview')
+install_data('fonts' / _old_nepali, install_dir: get_option('datadir') / 'fontconfig' / 'conf.avail')
 install_symlink(_old_nepali,
   install_dir: get_option('sysconfdir') / 'fonts' / 'conf.d',
   pointing_to: get_option('prefix') / get_option('datadir') / 'fontconfig' / 'conf.avail' / _old_nepali,
-  install_tag: 'preview',
 )
 
 configure_file(
@@ -122,7 +117,6 @@ configure_file(
   output: 'org.gnome.NautilusPreviewer.service',
   configuration: {'bindir': get_option('prefix') / get_option('bindir')},
   install_dir: get_option('datadir') / 'dbus-1' / 'services',
-  install_tag: 'preview',
 )
 
 # The Rust helper builds with cargo into this build dir (or CARGO_TARGET_DIR, which the Ubuntu check sets so every
@@ -141,7 +135,6 @@ helper_bin = custom_target('andromeda-preview-helper',
   ],
   install: true,
   install_dir: get_option('libexecdir') / 'andromeda',
-  install_tag: 'preview',
 )
 
 thumbnailer_bin = custom_target('andromeda-thumbnailer',
@@ -156,7 +149,6 @@ thumbnailer_bin = custom_target('andromeda-thumbnailer',
   ],
   install: true,
   install_dir: get_option('libexecdir') / 'andromeda',
-  install_tag: 'preview',
 )
 
 # PDF, video and font thumbnails for Thumbnailer1 (and any freedesktop thumbnailer host) from the sandboxed helper.
@@ -166,7 +158,6 @@ foreach kind : ['pdf', 'video', 'font']
     output: 'andromeda-' + kind + '.thumbnailer',
     configuration: {'helper': helper_path},
     install_dir: get_option('datadir') / 'thumbnailers',
-    install_tag: 'preview',
   )
 endforeach
 
@@ -175,7 +166,6 @@ configure_file(
   output: 'org.freedesktop.thumbnails.Thumbnailer1.service',
   configuration: {'libexecdir': get_option('prefix') / get_option('libexecdir')},
   install_dir: get_option('datadir') / 'dbus-1' / 'services',
-  install_tag: 'preview',
 )
 
 if not get_option('tests').disabled()

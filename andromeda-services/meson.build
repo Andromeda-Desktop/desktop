@@ -212,7 +212,6 @@ if not get_option('calculator').disabled()
       gnu_symbol_visibility: 'hidden',
       install: true,
       install_dir: get_option('libdir') / 'noctalia',
-      install_tag: 'shell',
     )
   endif
 endif

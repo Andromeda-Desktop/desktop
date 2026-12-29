@@ -1763,7 +1763,6 @@ noctalia_shell_module = shared_module('andromeda-shell',
   name_prefix: '',
   install: true,
   install_dir: get_option('libdir') / 'noctalia',
-  install_tag: 'shell',
 )
 
 # ZXing (Apache-2.0) reads QR codes and bar codes in a picture. The shell loads this module with the first picture to
@@ -1778,7 +1777,6 @@ if zxing_dep.found()
     gnu_symbol_visibility: 'hidden',
     install: true,
     install_dir: get_option('libdir') / 'noctalia',
-    install_tag: 'shell',
   )
 endif
 
@@ -1796,7 +1794,6 @@ noctalia_greeter_module = shared_module('andromeda-greeter',
   name_prefix: '',
   install: true,
   install_dir: get_option('libdir') / 'noctalia',
-  install_tag: 'shell',
 )
 
 # No library but the C++ runtime: a shell run starts it twice (src/main.cpp, jemalloc).
@@ -1808,14 +1805,12 @@ noctalia_exe = executable('andromeda-shell',
   include_directories: _noctalia_inc,
   cpp_args: _noctalia_cpp_args,
   install: true,
-  install_tag: 'shell',
 )
 
 askpass_exe = executable('andromeda-askpass',
   sources: files('src/askpass/askpass_main.cpp', 'protocols/ipc_channel.cpp'),
   cpp_args: _noctalia_cpp_args,
   install: true,
-  install_tag: 'shell',
 )
 
 subdir('tools/greeter-apply-appearance')
@@ -1829,36 +1824,30 @@ _cursor_builder = executable('andromeda-build-cursors',
 meson.add_install_script(_cursor_builder, get_option('datadir') / 'icons',
   files('cursors/Glass.svg', 'cursors/Ink.svg', 'cursors/Nib.svg', 'cursors/Orbit.svg', 'cursors/Outline.svg',
     'cursors/Pearl.svg'),
-  install_tag: 'shell',
 )
 
 install_subdir(_assets_dir,
   install_dir: get_option('datadir') / 'noctalia' / 'assets',
   strip_directory: true,
   exclude_files: ['dev.andromeda.Settings.desktop', 'dev.andromeda.Annotator.desktop', 'dev.andromeda.Activity.desktop'],
-  install_tag: 'shell',
 )
 
 install_data(
   'data/andromeda-shell.portal',
   install_dir: get_option('datadir') / 'xdg-desktop-portal' / 'portals',
-  install_tag: 'shell',
 )
 install_data(
   'data/org.freedesktop.impl.portal.desktop.andromeda.shell.service',
   install_dir: get_option('datadir') / 'dbus-1' / 'services',
-  install_tag: 'shell',
 )
 install_data(
   _desk_ui_sp.get_variable('desk_ui_asset_desktop_entries'),
   install_dir: get_option('datadir') / 'applications',
-  install_tag: 'shell',
 )
 
 install_data(
   _desk_ui_sp.get_variable('desk_ui_asset_app_icons'),
   install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps',
-  install_tag: 'shell',
 )
 
 if build_tests

@@ -12,7 +12,6 @@ foreach scheme : ['light', 'dark']
       command: [_tokens_gen, '@OUTPUT@'],
       install: true,
       install_dir: get_option('datadir') / 'andromeda/gtk',
-      install_tag: 'shell',
     )
   endforeach
   custom_target('andromeda-qt-@0@'.format(scheme),
@@ -22,7 +21,6 @@ foreach scheme : ['light', 'dark']
     install: true,
     install_dir: get_option('datadir') / 'qt6ct/colors',
     install_mode: 'rw-r--r--',
-    install_tag: 'shell',
   )
   # KDE resolves a scheme by file name, which must match its ColorScheme key.
   custom_target('andromeda-kde-@0@'.format(scheme),
@@ -31,7 +29,6 @@ foreach scheme : ['light', 'dark']
     command: [_tokens_gen, '@OUTPUT@'],
     install: true,
     install_dir: get_option('datadir') / 'color-schemes',
-    install_tag: 'shell',
   )
 endforeach
 

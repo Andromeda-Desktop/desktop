@@ -50,7 +50,6 @@ _ptyd = custom_target('andromeda-ptyd',
   ],
   install: true,
   install_dir: get_option('libexecdir') / 'andromeda',
-  install_tag: 'terminal',
 )
 # Agent sessions daemon (Rust, ACP over stdio; fork of kkestell/claude-code-acp, MIT): the app starts one per instance.
 _agentd = custom_target('andromeda-agentd',
@@ -65,7 +64,6 @@ _agentd = custom_target('andromeda-agentd',
   ],
   install: true,
   install_dir: get_option('libexecdir') / 'andromeda',
-  install_tag: 'terminal',
 )
 _term_hook_path = get_option('prefix') / get_option('libexecdir') / 'andromeda' / 'andromeda-term-hook'
 _opencode_plugin_path = get_option('prefix') / get_option('datadir') / 'andromeda' / 'terminal' / 'opencode-andromeda.js'
@@ -82,16 +80,14 @@ _term_hook = custom_target('andromeda-term-hook',
   ],
   install: true,
   install_dir: get_option('libexecdir') / 'andromeda',
-  install_tag: 'terminal',
 )
 configure_file(input: 'data/50-andromeda.json.in', output: '50-andromeda.json',
   configuration: {'hook': _term_hook_path},
-  install_dir: get_option('prefix') / get_option('sysconfdir') / 'claude-code' / 'managed-settings.d',
-  install_tag: 'terminal')
+  install_dir: get_option('prefix') / get_option('sysconfdir') / 'claude-code' / 'managed-settings.d')
 # The opencode chat plugin; `andromeda-term-hook install opencode` links a user plugin file to it. @hook@ is a JS string.
 configure_file(input: 'data/opencode-andromeda.js.in', output: 'opencode-andromeda.js',
   configuration: {'hook': '"' + _term_hook_path.replace('\\', '\\\\').replace('"', '\\"') + '"'},
-  install_dir: get_option('datadir') / 'andromeda' / 'terminal', install_tag: 'terminal')
+  install_dir: get_option('datadir') / 'andromeda' / 'terminal')
 if not get_option('tests').disabled()
   test('pty_session', executable('pty_session_test', 'tests/pty_session_test.cpp',
     dependencies: _core_dep, cpp_args: _warnings), args: [_ptyd.full_path()], depends: _ptyd, timeout: 60)
@@ -201,7 +197,6 @@ executable('andromeda-terminal', _app_src, 'src/main.cpp',
   objcpp_args: ['-fobjc-arc'],
   link_args: ['-Wl,-rpath,@executable_path/../Frameworks'],
   install: true,
-  install_tag: 'terminal',
 )
 else
 # The app is a library (desk_app_main) so andromeda-appd can load it in a forked child; the executable only calls it.
@@ -216,19 +211,17 @@ _terminal_app = shared_library('andromeda-terminal', _app_src,
   install: true,
   install_dir: _app_dir,
   install_rpath: _app_dir,
-  install_tag: 'terminal',
 )
 executable('andromeda-terminal', 'src/main.cpp',
   link_with: _terminal_app,
   dependencies: _desk_shared_dep.partial_dependency(includes: true),
   install: true,
   install_rpath: _app_dir,
-  install_tag: 'terminal',
 )
 endif
 find_program('tic')
 meson.add_install_script('sh', '-c', 'mkdir -p "$DESTDIR$1" && tic -x -o "$DESTDIR$1" "$2"', 'tic',
-  _terminfo_dir, meson.current_source_dir() / 'data' / 'andromeda.terminfo', install_tag: 'terminal')
+  _terminfo_dir, meson.current_source_dir() / 'data' / 'andromeda.terminfo')
 
 _user_unit_dir = get_option('prefix') / 'lib' / 'systemd' / 'user'
 configure_file(input: 'data/andromeda-ptyd.service.in', output: 'andromeda-ptyd.service',
@@ -236,26 +229,21 @@ configure_file(input: 'data/andromeda-ptyd.service.in', output: 'andromeda-ptyd.
     'libexecdir': get_option('prefix') / get_option('libexecdir'),
     'bindir': get_option('prefix') / get_option('bindir'),
   },
-  install_dir: _user_unit_dir, install_tag: 'terminal')
-install_data('data/andromeda-ptyd.socket', install_dir: _user_unit_dir, install_tag: 'terminal')
+  install_dir: _user_unit_dir)
+install_data('data/andromeda-ptyd.socket', install_dir: _user_unit_dir)
 install_symlink('andromeda-ptyd.socket', pointing_to: '../andromeda-ptyd.socket',
-  install_dir: _user_unit_dir / 'sockets.target.wants', install_tag: 'terminal')
+  install_dir: _user_unit_dir / 'sockets.target.wants')
 
-install_subdir(_desk_term_sp.get_variable('shell_integration_dir'),
-  install_dir: get_option('datadir') / 'andromeda' / 'terminal', install_tag: 'terminal')
-install_subdir('translations', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'terminal',
-  strip_directory: true, install_tag: 'terminal')
+install_subdir(_desk_term_sp.get_variable('shell_integration_dir'), install_dir: get_option('datadir') / 'andromeda' / 'terminal')
+install_subdir('translations', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'terminal', strip_directory: true)
 install_data('data/settings-defaults.toml', rename: 'terminal.toml',
-  install_dir: get_option('datadir') / 'andromeda' / 'settings-defaults', install_tag: 'terminal')
-install_data('data/dev.andromeda.Terminal.desktop', install_dir: get_option('datadir') / 'applications',
-  install_tag: 'terminal')
+  install_dir: get_option('datadir') / 'andromeda' / 'settings-defaults')
+install_data('data/dev.andromeda.Terminal.desktop', install_dir: get_option('datadir') / 'applications')
 # DBusActivatable=true in the .desktop file: the bus starts the app by its id, then calls Activate or Open.
 configure_file(
   input: 'data/dev.andromeda.Terminal.service.in',
   output: 'dev.andromeda.Terminal.service',
   configuration: {'bindir': get_option('prefix') / get_option('bindir')},
   install_dir: get_option('datadir') / 'dbus-1' / 'services',
-  install_tag: 'terminal',
 )
-install_data('data/icons/dev.andromeda.Terminal.svg',
-  install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps', install_tag: 'terminal')
+install_data('data/icons/dev.andromeda.Terminal.svg', install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps')

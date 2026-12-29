@@ -81,7 +81,7 @@ if not get_option('tests').disabled()
     args: [meson.current_source_dir() / '../../protocol/settings-scopes.toml', files('data/settings-defaults.toml')[0]])
 endif
 install_data('data/settings-defaults.toml', rename: 'player.toml',
-  install_dir: get_option('datadir') / 'andromeda' / 'settings-defaults', install_tag: 'player')
+  install_dir: get_option('datadir') / 'andromeda' / 'settings-defaults')
 
 if not get_option('tests').disabled()
   test('guarded_map_order', executable('guarded_map_order_test', 'tests/guarded_map_order_test.cpp',
@@ -104,8 +104,8 @@ if is_macos
     objcpp_args: ['-std=c++23', '-fobjc-arc'] + _warnings,
     link_args: ['-Wl,-rpath,@executable_path/../Frameworks'],
     install: true,
-    install_tag: 'player',
   )
+  install_subdir('translations', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'player', strip_directory: true)
 else
   _scanner = find_program('wayland-scanner')
   _inhibit_xml = dependency('wayland-protocols').get_variable('pkgdatadir') / 'unstable/idle-inhibit/idle-inhibit-unstable-v1.xml'
@@ -125,27 +125,24 @@ else
     install: true,
     install_dir: _app_dir,
     install_rpath: _app_dir,
-    install_tag: 'player',
   )
   executable('andromeda-player', 'src/main.cpp',
     link_with: _player_app,
     dependencies: _desk_app_sp.get_variable('desk_app_shared_dep').partial_dependency(includes: true),
     install: true,
     install_rpath: _app_dir,
-    install_tag: 'player',
   )
 
-  install_data('data/dev.andromeda.Player.desktop', install_dir: get_option('datadir') / 'applications', install_tag: 'player')
+  install_data('data/dev.andromeda.Player.desktop', install_dir: get_option('datadir') / 'applications')
+  install_subdir('translations', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'player', strip_directory: true)
   # DBusActivatable=true in the .desktop file: the bus starts the app by its id, then calls Activate or Open.
   configure_file(
     input: 'data/dev.andromeda.Player.service.in',
     output: 'dev.andromeda.Player.service',
     configuration: {'bindir': get_option('prefix') / get_option('bindir')},
     install_dir: get_option('datadir') / 'dbus-1' / 'services',
-    install_tag: 'player',
   )
-  install_data('data/icons/dev.andromeda.Player.svg',
-    install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps', install_tag: 'player')
+  install_data('data/icons/dev.andromeda.Player.svg', install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps')
 
   if not get_option('tests').disabled()
     test('music_library', executable('music_library_test', 'tests/music_library_test.cpp',
@@ -188,5 +185,3 @@ else
     endif
   endif
 endif
-install_subdir('translations', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'player',
-  strip_directory: true, install_tag: 'player')

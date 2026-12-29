@@ -4,5 +4,4 @@ custom_target('andromeda-fcitx5-dark',
   command: [_tokens_gen, '@OUTPUT0@'],
   install: true,
   install_dir: get_option('datadir') / 'fcitx5/themes/andromeda-dark',
-  install_tag: 'shell',
 )
