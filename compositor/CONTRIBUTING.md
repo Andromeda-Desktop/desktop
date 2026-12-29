@@ -208,7 +208,7 @@ If the value goes to another library untouched, keep that library's spelling.
 ### Compositor invariants
 
 - Output and layout geometry are logical coordinates. Never derive compositor geometry from physical pixel dimensions on a scaled output.
-- Fixed-vocabulary TOML sections use `Section` readers (`src/config/section.h`). When direct boolean parsing is required, check `is_boolean()` before calling `value<bool>()`. Claim every recognized key before semantic validation can return or continue, so valid keys are never reported as unknown.
+- Fixed-vocabulary TOML sections use `Section` readers (`src/settings/section.h`). When direct boolean parsing is required, check `is_boolean()` before calling `value<bool>()`. Claim every recognized key before semantic validation can return or continue, so valid keys are never reported as unknown.
 
 ## Pull Request Template
 

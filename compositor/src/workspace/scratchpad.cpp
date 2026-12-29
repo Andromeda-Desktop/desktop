@@ -9,14 +9,14 @@
 #include "model/pointer_port.h"
 #include "output/output.h"
 #include "output/screens.h"
-#include "scene/animation_settings.h"
 #include "scene/effect_registry.h"
 #include "scene/surface_blur.h"
+#include "settings/animation_settings.h"
+#include "settings/workspace_settings.h"
 #include "view/view.h"
 #include "wlr.h"
 #include "workspace/displaced_windows.h"
 #include "workspace/workspace.h"
-#include "workspace/workspace_settings.h"
 
 #include <algorithm>
 #include <cassert>

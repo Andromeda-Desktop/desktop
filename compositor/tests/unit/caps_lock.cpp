@@ -1,4 +1,4 @@
-#include "input/caps_lock.h"
+#include "seat/caps_lock.h"
 
 #include "check.h"
 

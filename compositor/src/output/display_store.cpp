@@ -2,7 +2,7 @@
 
 #include "config/generated_file.h"
 #include "protocols/toml.h"
-#include "output/identity.h"
+#include "settings/identity.h"
 
 #include <algorithm>
 #include <array>

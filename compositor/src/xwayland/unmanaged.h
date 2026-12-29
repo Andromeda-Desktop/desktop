@@ -1,7 +1,7 @@
 #pragma once
 
+#include "chrome/popup_motion.h"
 #include "core/animation.h"
-#include "scene/popup_motion.h"
 #include "util/scene_node_ref.h"
 
 #include <wayland-server-core.h>

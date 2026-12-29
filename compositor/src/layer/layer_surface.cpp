@@ -1,10 +1,10 @@
 #include "layer/layer_surface.h"
-#include "layer/layer_surfaces.h"
+#include "model/layer_surfaces.h"
 #include "scene/surface_shape.h"
 #include "scene/rounded_glass_coverage.h"
 
 #include "view/view.h"
-#include "server/background_effect.h"
+#include "surface/background_effect.h"
 
 #include "scene/effect_draw.h"
 #include "scene/effect_registry.h"
@@ -32,8 +32,8 @@ extern "C" {
 #include "scene/border_rect.h"
 #include "scene/buffer_copy.h"
 #include "scene/scene_layers.h"
-#include "server/client_protocols.h"
-#include "server/dsk_surface.h"
+#include "surface/client_protocols.h"
+#include "surface/dsk_surface.h"
 #include "view/close_snapshots.h"
 #include "view/popup.h"
 #include "view/windows.h"

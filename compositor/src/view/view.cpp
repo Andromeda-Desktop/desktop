@@ -1,5 +1,6 @@
 #include "view/view.h"
 
+#include "chrome/ssd_frame.h"
 #include "config/config.h"
 #include "config/resolve.h"
 #include "core/animation_loop.h"
@@ -20,10 +21,9 @@
 #include "output/screens.h"
 #include "scene/effect_registry.h"
 #include "scene/scene_layers.h"
-#include "scene/ssd_frame.h"
 #include "scene/surface_blur.h"
-#include "server/client_protocols.h"
-#include "server/dsk_surface.h"
+#include "surface/client_protocols.h"
+#include "surface/dsk_surface.h"
 extern "C" {
 #include <andromedafx/render/effect.h>
 }

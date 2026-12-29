@@ -1,6 +1,6 @@
 #pragma once
 
-#include "input/key_assist.h"
+#include "settings/key_assist.h"
 
 #include <cstddef>
 #include <cstdint>

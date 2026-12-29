@@ -1,7 +1,7 @@
 #include "config/window_rule_settings.h"
 
-#include "config/keybind_parse.h"
-#include "config/window_position.h"
+#include "settings/keybind_parse.h"
+#include "settings/window_position.h"
 
 #include <algorithm>
 #include <array>

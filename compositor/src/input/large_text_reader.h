@@ -2,7 +2,7 @@
 
 #include "input/large_text.h"
 #include "policy/large_text_part.h"
-#include "server/desktop_shell.h"
+#include "shell_link/desktop_shell.h"
 
 #include <cstdint>
 #include <optional>

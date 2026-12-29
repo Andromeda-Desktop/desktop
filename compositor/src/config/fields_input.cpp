@@ -1,8 +1,8 @@
 // [input], its device classes, and [[input.device]] rules.
 
 #include "config/fields.h"
-#include "config/keybind_parse.h"
 #include "config/store.h"
+#include "settings/keybind_parse.h"
 
 // clang-format off
 #include <linux/input-event-codes.h>

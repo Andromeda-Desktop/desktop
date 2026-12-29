@@ -1,13 +1,13 @@
 #include "core/render_device.h"
 #include "core/session_state.h"
 #include "input/cursor.h"
-#include "input/gesture_settings.h"
-#include "input/keybinds.h"
 #include "output/output.h"
 #include "output/screens.h"
 #include "policy/policy_context.h"
 #include "policy/seat_part.h"
-#include "server/focus.h"
+#include "seat/focus.h"
+#include "seat/keybinds.h"
+#include "settings/gesture_settings.h"
 #include "view/view.h"
 // clang-format off
 // clang-format on

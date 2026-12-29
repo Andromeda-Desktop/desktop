@@ -1,9 +1,9 @@
 #include "view/floating.h"
 
 #include "check.h"
+#include "settings/window_rule.h"
 #include "view/float_defaults.h"
 #include "view/size_hints.h"
-#include "view/window_rule.h"
 
 using andromeda::anchoredContentOrigin;
 using andromeda::attachmentOffset;

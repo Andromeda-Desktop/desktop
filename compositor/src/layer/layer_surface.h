@@ -11,10 +11,10 @@
 #include <vector>
 
 #include "core/animation.h"
-#include "layer/adapt_hold.h"
-#include "layer/layer_host.h"
-#include "layer/layer_rule.h"
-#include "layer/opening_look.h"
+#include "scene/adapt_hold.h"
+#include "model/layer_host.h"
+#include "settings/layer_rule.h"
+#include "chrome/opening_look.h"
 #include "scene/node.h"
 #include "scene/dsk_glass.h"
 #include "scene/glass_mask.h"

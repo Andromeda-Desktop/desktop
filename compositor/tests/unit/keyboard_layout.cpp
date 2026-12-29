@@ -1,4 +1,4 @@
-#include "input/keyboard_layout.h"
+#include "seat/keyboard_layout.h"
 
 #include "check.h"
 

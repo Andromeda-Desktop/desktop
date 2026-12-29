@@ -7,11 +7,12 @@ extern "C" {
 #include <andromedafx/render/effect.h>
 }
 
+#include "chrome/hint_rect.h"
+#include "chrome/ssd_frame.h"
 #include "core/color.h"
+#include "core/event_time.h"
 #include "core/log.h"
 #include "core/tracy.h"
-#include "input/event_time.h"
-#include "input/gesture_physics.h"
 #include "layer/layer_surface.h"
 #include "layout/layout.h"
 #include "layout/master.h"
@@ -19,17 +20,16 @@ extern "C" {
 #include "model/focus_port.h"
 #include "output/output.h"
 #include "overview/interact.h"
-#include "overview/overview_settings.h"
 #include "policy/cursor_part.h"
 #include "policy/gestures_part.h"
 #include "policy/policy_context.h"
 #include "scene/border_rect.h"
 #include "scene/effect_registry.h"
-#include "scene/hint_rect.h"
-#include "scene/ssd_frame.h"
 #include "scene/surface_shape.h"
 #include "scene/text_buffer.h"
-#include "server/color_manager.h"
+#include "settings/overview_settings.h"
+#include "shell_link/color_manager.h"
+#include "surface/gesture_physics.h"
 #include "view/view.h"
 // clang-format off
 #include <algorithm>

@@ -1,6 +1,6 @@
 #include "andromeda_data_dir.h"
 #include "check.h"
-#include "server/client_trust.h"
+#include "shell_link/client_trust.h"
 
 #include <array>
 #include <string>

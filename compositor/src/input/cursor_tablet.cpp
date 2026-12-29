@@ -1,13 +1,13 @@
+#include "assist/hover_clicker.h"
+#include "assist/text_input.h"
 #include "input/cursor.h"
 #include "input/cursor_internal.h"
-#include "input/hover_clicker.h"
 #include "input/input_capture.h"
 #include "input/large_text_reader.h"
-#include "input/text_input.h"
 #include "policy/seat_part.h"
 #include "policy/server_requests.h"
-#include "server/focus.h"
-#include "server/focus_grab.h"
+#include "seat/focus.h"
+#include "seat/focus_grab.h"
 // clang-format off
 #include <linux/input-event-codes.h>
 // clang-format on

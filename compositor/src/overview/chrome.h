@@ -2,9 +2,9 @@
 
 #include <cmath>
 
+#include "chrome/glass_panel.h"
 #include "core/animation.h"
 #include "overview/style.h"
-#include "scene/glass_panel.h"
 #include "scene/grow_motion.h"
 #include "scene/selection_lens.h"
 #include "scene/text_buffer.h"

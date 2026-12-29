@@ -1,10 +1,10 @@
 // [output.<name>] rules.
 
 #include "config/fields.h"
-#include "config/keybind_parse.h"
-#include "config/value_parse.h"
-#include "output/identity.h"
 #include "protocols/path_expand.h"
+#include "settings/identity.h"
+#include "settings/keybind_parse.h"
+#include "settings/value_parse.h"
 
 #include <algorithm>
 #include <array>

@@ -4,7 +4,6 @@
 #include "core/log.h"
 #include "core/render_device.h"
 #include "core/session_state.h"
-#include "input/keyboards.h"
 #include "model/activity_port.h"
 #include "model/output_policy_port.h"
 #include "output/output.h"
@@ -13,10 +12,11 @@
 #include "policy/seat_part.h"
 #include "policy/server_requests.h"
 #include "scene/scene_layers.h"
-#include "server/background_effect.h"
-#include "server/client_protocols.h"
-#include "server/dsk_surface.h"
-#include "server/focus.h"
+#include "seat/focus.h"
+#include "seat/keyboards.h"
+#include "surface/background_effect.h"
+#include "surface/client_protocols.h"
+#include "surface/dsk_surface.h"
 #include "wlr.h"
 
 #include <algorithm>

@@ -10,7 +10,7 @@
 name = "input: keyboard"
 keywords = ["keyboard", "key", "keymap", "xkb", "keys"]
 module = "compositor"
-entry = ["compositor/src/input/keyboard.cpp", "compositor/src/input/keyboards.cpp", "compositor/src/input/key_dispatch.cpp", "compositor/src/input/key_pipeline.cpp", "compositor/src/input/keyboard_layout.cpp"]
+entry = ["compositor/src/seat/keyboard.cpp", "compositor/src/seat/keyboards.cpp", "compositor/src/input/key_dispatch.cpp", "compositor/src/input/key_pipeline.cpp", "compositor/src/seat/keyboard_layout.cpp"]
 test = "compositor/tests/harness"
 build = "compositor"
 
@@ -34,7 +34,7 @@ build = "compositor"
 name = "accessibility: screen magnifier (zoom)"
 keywords = ["zoom", "magnifier", "magnify", "lens", "low vision"]
 module = "compositor"
-entry = ["compositor/src/input/magnifier.cpp", "compositor/src/output/zoom_view.cpp", "compositor/src/output/zoom.cpp", "shell/src/system/accessibility_follow.cpp"]
+entry = ["compositor/src/assist/magnifier.cpp", "compositor/src/core/zoom_view.cpp", "compositor/src/output/zoom.cpp", "shell/src/system/accessibility_follow.cpp"]
 test = "compositor/tests/unit/zoom_view.cpp"
 build = "compositor"
 
@@ -66,7 +66,7 @@ build = "shell"
 name = "input: gestures"
 keywords = ["gesture", "swipe", "pinch", "touchpad", "gestures"]
 module = "compositor"
-entry = ["compositor/src/input/gestures.cpp", "compositor/src/input/gesture_choice.h", "compositor/src/input/gesture_physics.h"]
+entry = ["compositor/src/input/gestures.cpp", "compositor/src/input/gesture_choice.h", "compositor/src/surface/gesture_physics.h"]
 test = "compositor/tests/harness/checks/input/gesture_choice.sh"
 build = "compositor"
 
@@ -90,7 +90,7 @@ build = "compositor"
 name = "output: turn the screen with the computer"
 keywords = ["rotate", "rotation", "auto rotate", "rotation lock", "orientation", "accelerometer", "tablet mode", "2-in-1", "convertible"]
 module = "compositor"
-entry = ["compositor/src/output/auto_rotate.cpp", "compositor/src/input/orientation_watch.cpp", "compositor/src/server/server_events_outputs.cpp", "system/crates/andromeda-system/src/orientation.rs", "shell/src/compositors/rotation_lock.cpp"]
+entry = ["compositor/src/core/auto_rotate.cpp", "compositor/src/input/orientation_watch.cpp", "compositor/src/server/server_events_outputs.cpp", "system/crates/andromeda-system/src/orientation.rs", "shell/src/compositors/rotation_lock.cpp"]
 test = "compositor/tests/harness/checks/output/auto_rotate.sh"
 build = "compositor"
 
@@ -114,7 +114,7 @@ build = "compositor"
 name = "output: color management (ICC, LCMS)"
 keywords = ["color", "icc", "lcms", "color manager", "color management", "gamma"]
 module = "compositor"
-entry = ["compositor/src/server/color_manager.cpp", "compositor/src/output/color_profile.cpp", "compositor/andromedafx/render/color_lcms2.c", "compositor/src/output/gamma_transition.cpp"]
+entry = ["compositor/src/shell_link/color_manager.cpp", "compositor/src/output/color_profile.cpp", "compositor/andromedafx/render/color_lcms2.c", "compositor/src/output/gamma_transition.cpp"]
 test = "compositor/tests/unit/color_profile.cpp"
 build = "compositor"
 
@@ -139,7 +139,7 @@ notes = "andromedafx is the effect renderer; fx_renderer is a directory."
 name = "rendering: glass material"
 keywords = ["glass", "glass material", "frosted", "translucent", "glass panel"]
 module = "compositor"
-entry = ["compositor/src/scene/glass_panel.cpp", "compositor/src/scene/glass_mask.cpp", "compositor/src/scene/effect_registry.cpp"]
+entry = ["compositor/src/chrome/glass_panel.cpp", "compositor/src/scene/glass_mask.cpp", "compositor/src/scene/effect_registry.cpp"]
 test = "compositor/tests/harness/checks/render/glass_tone_all_shapes.sh"
 build = "compositor"
 notes = "Every glass surface reads one API: protocol/glass_material.h."
@@ -148,7 +148,7 @@ notes = "Every glass surface reads one API: protocol/glass_material.h."
 name = "blur (surface and background)"
 keywords = ["blur", "background blur", "surface blur", "backdrop", "background effect"]
 module = "compositor"
-entry = ["compositor/src/scene/surface_blur.cpp", "compositor/src/server/background_effect.cpp", "compositor/src/view/effects.cpp"]
+entry = ["compositor/src/scene/surface_blur.cpp", "compositor/src/surface/background_effect.cpp", "compositor/src/view/effects.cpp"]
 test = "tests/e2e/glass_matrix.sh"
 build = "compositor"
 
@@ -156,7 +156,7 @@ build = "compositor"
 name = "shadows and borders"
 keywords = ["shadow", "border", "border ring", "outline", "surface shadow"]
 module = "compositor"
-entry = ["compositor/src/scene/surface_shadow.cpp", "compositor/src/view/border_ring.cpp"]
+entry = ["compositor/src/scene/surface_shadow.cpp", "compositor/src/scene/border_ring.cpp"]
 test = "compositor/tests/unit/border_ring.cpp"
 build = "compositor"
 
@@ -164,7 +164,7 @@ build = "compositor"
 name = "server-side decorations (SSD)"
 keywords = ["decoration", "ssd", "titlebar", "title bar", "window frame"]
 module = "compositor"
-entry = ["compositor/src/scene/ssd_frame.cpp", "compositor/src/view/decoration.cpp"]
+entry = ["compositor/src/chrome/ssd_frame.cpp", "compositor/src/view/decoration.cpp"]
 test = "tests/e2e/snap_title_shots.sh"
 build = "compositor"
 
@@ -172,7 +172,7 @@ build = "compositor"
 name = "tab bar (window tabs)"
 keywords = ["tab", "tabs", "tab bar", "tabbed"]
 module = "compositor"
-entry = ["compositor/src/scene/tab_bar.cpp", "compositor/src/workspace/tab_presenter.cpp"]
+entry = ["compositor/src/chrome/tab_bar.cpp", "compositor/src/workspace/tab_presenter.cpp"]
 test = "compositor/tests/harness/title_bar.sh"
 build = "compositor"
 
@@ -180,7 +180,7 @@ build = "compositor"
 name = "FPS overlay"
 keywords = ["fps", "fps overlay", "frame rate", "frames"]
 module = "compositor"
-entry = ["compositor/src/scene/fps_overlay.cpp"]
+entry = ["compositor/src/chrome/fps_overlay.cpp"]
 test = "tests/e2e/fps_overlay.sh"
 build = "compositor"
 
@@ -205,7 +205,7 @@ build = "compositor"
 name = "snap and snap assist"
 keywords = ["snap", "snap assist", "snap flyout", "tile snap", "half"]
 module = "compositor"
-entry = ["compositor/src/view/snap.cpp", "compositor/src/overview/snap_assist.cpp", "compositor/src/overview/snap_flyout.cpp"]
+entry = ["compositor/src/settings/snap.cpp", "compositor/src/overview/snap_assist.cpp", "compositor/src/overview/snap_flyout.cpp"]
 test = "tests/e2e/snap_title_shots.sh"
 build = "compositor"
 
@@ -294,7 +294,7 @@ build = "compositor"
 name = "action trail"
 keywords = ["action trail", "what the user did", "shortcut in the log", "command in the log", "press in the log"]
 module = "compositor"
-entry = ["protocol/action_trail.h", "compositor/src/input/keybinds.cpp", "shell/src/ipc/ipc_service.cpp", "andromeda-ui/src/render/scene/input_dispatcher.cpp"]
+entry = ["protocol/action_trail.h", "compositor/src/seat/keybinds.cpp", "shell/src/ipc/ipc_service.cpp", "andromeda-ui/src/render/scene/input_dispatcher.cpp"]
 test = "tests/e2e/action_trail.sh"
 build = "compositor"
 notes = "The compositor and the shell log one shortcut with the same id. A line names the action, never what it was given."
@@ -344,7 +344,7 @@ build = "shell"
 name = "keybinds (compositor)"
 keywords = ["keybind", "keybinding", "shortcut", "hotkey", "binds"]
 module = "compositor"
-entry = ["compositor/src/config/keybind_parse.cpp", "compositor/src/input/keybinds.cpp", "compositor/src/config/action_groups.cpp"]
+entry = ["compositor/src/settings/keybind_parse.cpp", "compositor/src/seat/keybinds.cpp", "compositor/src/config/action_groups.cpp"]
 test = "tests/e2e/global_shortcuts.sh"
 build = "compositor"
 
@@ -360,7 +360,7 @@ build = "compositor"
 name = "window menu (title bar right-click)"
 keywords = ["window menu", "title bar menu", "keep on top", "always for"]
 module = "shell"
-entry = ["shell/src/shell/window_menu/window_menu.cpp", "compositor/src/server/desktop_shell.cpp"]
+entry = ["shell/src/shell/window_menu/window_menu.cpp", "compositor/src/shell_link/desktop_shell.cpp"]
 test = "tests/e2e/window_menu.sh"
 build = "shell"
 
@@ -376,7 +376,7 @@ build = "compositor"
 name = "greeter mode (compositor side)"
 keywords = ["greeter mode", "greeter", "login screen", "greetd", "greeting"]
 module = "compositor"
-entry = ["compositor/src/server/greeter_mode.h", "compositor/src/app/main.cpp"]
+entry = ["compositor/src/core/greeter_mode.h", "compositor/src/app/main.cpp"]
 test = "tests/e2e/greeter_mode_session.sh"
 build = "compositor"
 
@@ -483,7 +483,7 @@ build = "shell"
 name = "macOS layout bar (plain menu bar, its text color)"
 keywords = ["macos layout", "mac bar", "menu bar", "bare bar", "ink", "text color", "wallpaper", "live capsules", "stats"]
 module = "shell"
-entry = ["shell/src/shell/desktop_layout/desktop_layout.cpp", "shell/src/shell/bar/bar_ink.h", "compositor/src/layer/adapt_hold.h"]
+entry = ["shell/src/shell/desktop_layout/desktop_layout.cpp", "shell/src/shell/bar/bar_ink.h", "compositor/src/scene/adapt_hold.h"]
 test = "tests/e2e/macos_bar.sh"
 build = "shell"
 
@@ -507,7 +507,7 @@ build = "shell"
 name = "typing language: switching"
 keywords = ["typing language", "language switcher", "input source", "keyboard layout", "super+space", "win+space"]
 module = "shell"
-entry = ["shell/src/shell/bar/widgets/keyboard_layout_widget.cpp", "shell/src/shell/keyboard_layout_label.cpp", "shell/src/shell/osd/keyboard_layout_osd.cpp", "compositor/src/input/keyboard_layout.cpp"]
+entry = ["shell/src/shell/bar/widgets/keyboard_layout_widget.cpp", "shell/src/shell/keyboard_layout_label.cpp", "shell/src/shell/osd/keyboard_layout_osd.cpp", "compositor/src/seat/keyboard_layout.cpp"]
 test = "compositor/tests/harness/checks/input/typing_language.sh"
 build = "shell"
 
@@ -515,7 +515,7 @@ build = "shell"
 name = "on-screen keyboard"
 keywords = ["osk", "on-screen keyboard", "touch keyboard", "virtual keyboard", "deck", "pocket"]
 module = "shell"
-entry = ["shell/src/shell/osk/osk_model.cpp", "shell/src/shell/osk/osk_view.cpp", "shell/src/shell/osk/osk_panel.cpp", "shell/src/shell/osk/osk_overlay.cpp", "compositor/src/input/text_field_tap.h"]
+entry = ["shell/src/shell/osk/osk_model.cpp", "shell/src/shell/osk/osk_view.cpp", "shell/src/shell/osk/osk_panel.cpp", "shell/src/shell/osk/osk_overlay.cpp", "compositor/src/assist/text_field_tap.h"]
 test = "shell/tests/osk_model_test.cpp"
 build = "shell"
 
@@ -1078,7 +1078,7 @@ build = "shell"
 name = "screen corners (rounded display corners)"
 keywords = ["screen corner", "screen_corners", "rounded corners", "display corners"]
 module = "compositor"
-entry = ["compositor/src/scene/screen_corners.cpp"]
+entry = ["compositor/src/chrome/screen_corners.cpp"]
 test = "compositor/tests/harness/checks/render/screen_corners.sh"
 build = "compositor"
 
@@ -1395,7 +1395,7 @@ notes = "Super+Alt+B, Settings > Problems and andromeda debug report write the s
 name = "safe mode (the desktop after repeated crashes)"
 keywords = ["safe mode", "keeps crashing", "crash loop", "plain desktop", "without plugins", "try normal again", "desktop isn't running"]
 module = "shell"
-entry = ["shell/src/app/safe_mode.cpp", "shell/src/app/features/safe_mode.cpp", "shell/src/shell/safe_mode/safe_mode_panel.cpp", "shell/src/shell/bar/widgets/safe_mode_widget.cpp", "session/andromeda-shell.service", "compositor/src/scene/shell_notice.cpp"]
+entry = ["shell/src/app/safe_mode.cpp", "shell/src/app/features/safe_mode.cpp", "shell/src/shell/safe_mode/safe_mode_panel.cpp", "shell/src/shell/bar/widgets/safe_mode_widget.cpp", "session/andromeda-shell.service", "compositor/src/chrome/shell_notice.cpp"]
 test = "tests/e2e/safe_mode.sh"
 build = "shell"
 notes = "The unit counts the crashes; config/safe_layer.h is what ConfigService asks. Unit test: safe_mode_test."
