@@ -2019,6 +2019,7 @@ bool SettingsWindow::askPluginPermissions(const scripting::PluginManifest& manif
   add(p.process, "settings.plugins.perm-process");
   add(p.clipboardRead, "settings.plugins.perm-clipboard");
   add(p.environment, "settings.plugins.perm-environment");
+  add(p.calendar, "settings.plugins.perm-calendar");
   if (!p.filesRead.empty()) {
     wants.push_back(i18n::tr("settings.plugins.perm-files-read") + " (" + StringUtils::join(p.filesRead, ", ") + ")");
   }
@@ -2149,6 +2150,7 @@ void SettingsWindow::openPluginSettingsEditor(std::string pluginId) {
                 {p.process, {"terminal-2", "settings.plugins.perm-process"}},
                 {p.clipboardRead, {"clipboard", "settings.plugins.perm-clipboard"}},
                 {p.environment, {"variable", "settings.plugins.perm-environment"}},
+                {p.calendar, {"calendar", "settings.plugins.perm-calendar"}},
             };
             for (const auto& [on, meta] : flags) {
               if (on) {

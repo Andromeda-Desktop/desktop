@@ -43,6 +43,7 @@ namespace scripting {
   bool PluginPermissions::covers(const PluginPermissions& requested) const {
     return (process || !requested.process) && (network || !requested.network)
         && (clipboardRead || !requested.clipboardRead) && (environment || !requested.environment)
+        && (calendar || !requested.calendar)
         && rootsCover(filesRead, requested.filesRead) && rootsCover(filesWrite, requested.filesWrite);
   }
 
@@ -58,6 +59,7 @@ namespace scripting {
     out.network = (*tbl)["network"].value_or(false);
     out.clipboardRead = (*tbl)["clipboard_read"].value_or(false);
     out.environment = (*tbl)["environment"].value_or(false);
+    out.calendar = (*tbl)["calendar"].value_or(false);
     out.filesRead = stringArray(*tbl, "files_read");
     out.filesWrite = stringArray(*tbl, "files_write");
     return out;
@@ -123,6 +125,7 @@ namespace scripting {
                                                       {"network", granted.network},
                                                       {"clipboard_read", granted.clipboardRead},
                                                       {"environment", granted.environment},
+                                                      {"calendar", granted.calendar},
                                                       {"files_read", array(granted.filesRead)},
                                                       {"files_write", array(granted.filesWrite)},
                                                   }}});

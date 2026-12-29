@@ -18,6 +18,7 @@ namespace scripting {
     bool network = false;
     bool clipboardRead = false;
     bool environment = false;
+    bool calendar = false;
     std::vector<std::string> filesRead;
     std::vector<std::string> filesWrite;
 
