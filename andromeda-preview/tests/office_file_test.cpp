@@ -1,6 +1,9 @@
 #include "../src/office_file.h"
 
+#include <algorithm>
 #include <cstdio>
+#include <initializer_list>
+#include <string>
 
 // A file's name may hold anything: it must reach LibreOffice as a name, never as more of the call.
 int main() {
@@ -16,5 +19,18 @@ int main() {
   expect("/a/My report.docx", "/a/My%2520report.docx");
   expect("/a/x\",\"file:///home/b.pdf\").docx", "/a/x%2522,%2522file:///home/b.pdf%2522).docx");
   expect("/a/100%22.docx", "/a/100%252522.docx");
+
+  // LibreOffice runs with no network and only the document, its profile and the work folder; nothing else of the user's.
+  const auto args = preview::officeSandbox("/usr/bin/true", "/home/a/Letter.docx", "/c/profile", "/c/work");
+  const auto has = [&](std::initializer_list<const char*> wanted) {
+    return std::ranges::search(args, wanted, [](const std::string& a, const char* b) { return a == b; }).begin() != args.end();
+  };
+  const auto writable = std::ranges::count(args, "--bind");
+  if (args.front() != "bwrap" || !has({"--unshare-all"}) || !has({"--ro-bind", "/home/a/Letter.docx", "/home/a/Letter.docx"})
+      || !has({"--bind", "/c/profile", "/c/profile"}) || !has({"--bind", "/c/work", "/c/work"}) || writable != 2
+      || std::ranges::contains(args, "/") || std::ranges::contains(args, "/home/a")) {
+    std::fprintf(stderr, "FAIL: LibreOffice is not in its sandbox\n");
+    ++failures;
+  }
   return failures;
 }

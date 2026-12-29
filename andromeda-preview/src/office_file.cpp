@@ -119,28 +119,23 @@ Sub Heads(sheet As Object, area As Object)
 End Sub
 )BASIC";
 
-    // LibreOffice makes its profile at the first start and overwrites what stands there, so the module goes in after it.
-    void prepare(const std::string& program, const std::string& profile, const fs::path& folder) {
-      const fs::path basic = folder / "user" / "basic" / "Standard";
-      std::error_code ec;
-      if (!fs::exists(basic / "script.xlb", ec)) {
-        const char* argv[] = {"timeout", "60", program.c_str(), profile.c_str(), "--headless", "--norestore", "--terminate_after_init", nullptr};
-        g_spawn_sync(nullptr, const_cast<gchar**>(argv), nullptr,
-                     static_cast<GSpawnFlags>(G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL), nullptr, nullptr,
-                     nullptr, nullptr, nullptr, nullptr);
+    // `password` goes in the program's surroundings, since every user can read its arguments. Flatpak needs the
+    // user's own surroundings to start; anything else gets none of them.
+    void run(const std::vector<std::string>& sandbox, std::initializer_list<std::string> command, const std::string& password) {
+      std::vector<std::string> args{"timeout", kPatience};
+      args.insert(args.end(), sandbox.begin(), sandbox.end());
+      args.insert(args.end(), command);
+      gchar** env = sandbox.front() == "flatpak" ? g_get_environ() : nullptr;
+      if (env == nullptr) {
+        env = g_environ_setenv(env, "PATH", "/usr/bin:/bin", TRUE);
+        env = g_environ_setenv(env, "HOME", g_get_home_dir(), TRUE);
+        for (const char* name : {"LANG", "LC_ALL", "XDG_CONFIG_HOME", "XDG_DATA_HOME"}) {
+          if (const char* value = g_getenv(name); value != nullptr) {
+            env = g_environ_setenv(env, name, value, TRUE);
+          }
+        }
       }
-      gchar* text = g_markup_escape_text(kModule, -1);
-      const std::string module = std::format("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE script:module PUBLIC \"-//OpenOffice.org//DTD "
-                                             "OfficeDocument 1.0//EN\" \"module.dtd\">\n<script:module xmlns:script=\"http://openoffice.org/2000/script\" "
-                                             "script:name=\"Module1\" script:language=\"StarBasic\">{}</script:module>\n",
-                                             text);
-      g_free(text);
-      andromeda::writeFileReplacing(basic / "Module1.xba", module, 0600, 0700);
-    }
-
-    // `password` goes in the program's surroundings, since every user can read its arguments.
-    void run(const std::vector<std::string>& args, const std::string& password) {
-      gchar** env = g_environ_setenv(g_get_environ(), "ANDROMEDA_OFFICE_PASSWORD", password.c_str(), TRUE);
+      env = g_environ_setenv(env, "ANDROMEDA_OFFICE_PASSWORD", password.c_str(), TRUE);
       std::vector<gchar*> argv;
       for (const std::string& arg : args) {
         argv.push_back(const_cast<gchar*>(arg.c_str()));
@@ -150,6 +145,22 @@ End Sub
                    static_cast<GSpawnFlags>(G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL), nullptr, nullptr,
                    nullptr, nullptr, nullptr, nullptr);
       g_strfreev(env);
+    }
+
+    // LibreOffice makes its profile at the first start and overwrites what stands there, so the module goes in after it.
+    void prepare(const std::vector<std::string>& sandbox, const std::string& profile, const fs::path& folder) {
+      const fs::path basic = folder / "user" / "basic" / "Standard";
+      std::error_code ec;
+      if (!fs::exists(basic / "script.xlb", ec)) {
+        run(sandbox, {profile, "--headless", "--norestore", "--terminate_after_init"}, {});
+      }
+      gchar* text = g_markup_escape_text(kModule, -1);
+      const std::string module = std::format("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE script:module PUBLIC \"-//OpenOffice.org//DTD "
+                                             "OfficeDocument 1.0//EN\" \"module.dtd\">\n<script:module xmlns:script=\"http://openoffice.org/2000/script\" "
+                                             "script:name=\"Module1\" script:language=\"StarBasic\">{}</script:module>\n",
+                                             text);
+      g_free(text);
+      andromeda::writeFileReplacing(basic / "Module1.xba", module, 0600, 0700);
     }
 
     // A Word, Excel or PowerPoint file with a password is another kind of file inside: a list of streams, one of which
@@ -250,6 +261,47 @@ End Sub
     return std::format("macro:///Standard.Module1.Make(\"{}\",\"{}\")", address(source), address(target));
   }
 
+  std::vector<std::string> officeSandbox(const std::string& program, const fs::path& source, const fs::path& profile, const fs::path& work) {
+    std::error_code ec;
+    const std::string real = fs::canonical(program, ec).string();
+    if (fs::path(program).filename() == "org.libreoffice.LibreOffice") { // Flathub's: Flatpak has the sandbox
+      // A colon in a name would end the path.
+      const auto access = [](const fs::path& path) {
+        std::string out = "--filesystem=";
+        for (const char c : path.string()) {
+          out += c == ':' || c == '\\' ? std::string{'\\', c} : std::string(1, c);
+        }
+        return out;
+      };
+      std::vector<std::string> args{"flatpak", "run", "--sandbox", access(profile), access(work)};
+      if (!source.empty()) {
+        args.push_back(access(source) + ":ro");
+      }
+      args.emplace_back("org.libreoffice.LibreOffice");
+      return args;
+    }
+    std::vector<std::string> args{"bwrap", "--unshare-all", "--die-with-parent", "--new-session"};
+    const auto add = [&args](std::initializer_list<std::string> more) { args.insert(args.end(), more); };
+    add({"--ro-bind", "/usr", "/usr"});
+    for (const char* dir : {"bin", "sbin", "lib", "lib64"}) {
+      add({"--symlink", std::string("usr/") + dir, std::string("/") + dir});
+    }
+    for (const char* dir : {"/etc/fonts", "/etc/ld.so.cache", "/etc/alternatives", "/etc/libreoffice",
+                            "/var/cache/fontconfig", "/opt"}) {
+      add({"--ro-bind-try", dir, dir});
+    }
+    add({"--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"});
+    for (const fs::path& fonts : {fs::path(g_get_home_dir()) / ".fonts", fs::path(g_get_user_data_dir()) / "fonts",
+                                  fs::path(g_get_user_config_dir()) / "fontconfig"}) {
+      add({"--ro-bind-try", fonts.string(), fonts.string()});
+    }
+    if (!source.empty()) {
+      add({"--ro-bind", source.string(), source.string()});
+    }
+    add({"--bind", profile.string(), profile.string(), "--bind", work.string(), work.string(), "--", real});
+    return args;
+  }
+
   OfficePdf officePdf(const fs::path& source, const std::string& password) {
     const std::string program = officeProgram();
     if (program.empty()) {
@@ -283,12 +335,14 @@ End Sub
       fs::create_directories(work, ec);
       // A running LibreOffice with the user's own profile would take the job and never write the file.
       const std::string profile = "-env:UserInstallation=" + uri::fileUri((dir / "profile").string());
-      prepare(program, profile, dir / "profile");
+      fs::create_directories(dir / "profile", ec);
+      prepare(officeSandbox(program, {}, dir / "profile", work), profile, dir / "profile");
+      const auto sandbox = officeSandbox(program, source, dir / "profile", work);
       const fs::path made = work / "made.pdf";
-      run({"timeout", kPatience, program, profile, "--headless", "--norestore", officeMacroUrl(source, made)}, password);
+      run(sandbox, {profile, "--headless", "--norestore", officeMacroUrl(source, made)}, password);
       const bool plain = !fs::exists(made, ec) && !locked;
       if (plain) { // where modules may not run
-        run({"timeout", kPatience, program, profile, "--headless", "--norestore", "--convert-to", "pdf", "--outdir", work.string(), source.string()}, {});
+        run(sandbox, {profile, "--headless", "--norestore", "--convert-to", "pdf", "--outdir", work.string(), source.string()}, {});
         fs::rename(work / source.filename().replace_extension(".pdf"), made, ec);
       }
       fs::rename(made, pdf, ec);
