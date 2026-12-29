@@ -1,4 +1,4 @@
-#include "server/greeter_mode.h"
+#include "core/greeter_mode.h"
 
 #include "core/log.h"
 #include "core/process.h"

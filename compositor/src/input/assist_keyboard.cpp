@@ -1,8 +1,8 @@
 #include "input/assist_keyboard.h"
 
+#include "core/event_time.h"
 #include "core/render_device.h"
 #include "input/assist_pointer.h"
-#include "input/event_time.h"
 #include "input/hover_clicker.h"
 #include "input/input_capture.h"
 #include "input/keybinds.h"

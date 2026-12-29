@@ -2,8 +2,8 @@
 
 #include "core/animation_loop.h"
 #include "core/color.h"
+#include "core/event_time.h"
 #include "design_tokens.h"
-#include "input/event_time.h"
 #include "input/hover_click.h"
 #include "output/output.h"
 #include "output/screens.h"

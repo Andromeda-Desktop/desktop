@@ -1,8 +1,9 @@
 #include "input/gestures.h"
 
+#include "core/event_time.h"
+#include "core/greeter_mode.h"
 #include "core/log.h"
 #include "core/session_state.h"
-#include "input/event_time.h"
 #include "input/gesture_physics.h"
 #include "input/gesture_settings.h"
 #include "input/input_settings.h"
@@ -21,7 +22,6 @@
 #include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
 #include "server/focus.h"
-#include "server/greeter_mode.h"
 #include "view/view.h"
 // clang-format off
 #include <algorithm>

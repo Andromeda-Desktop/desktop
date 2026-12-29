@@ -1,6 +1,7 @@
 #include "input/keybinds.h"
 
 #include "config/keybind_parse.h"
+#include "core/greeter_mode.h"
 #include "core/log.h"
 #include "core/render_device.h"
 #include "core/session_state.h"
@@ -15,7 +16,6 @@
 #include "policy/server_requests.h"
 #include "protocols/action_trail.h"
 #include "scene/quit_confirm.h"
-#include "server/greeter_mode.h"
 #include "server/session_settings.h"
 #include "view/view.h"
 #include "wlr.h"

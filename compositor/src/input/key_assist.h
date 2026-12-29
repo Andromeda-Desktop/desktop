@@ -1,6 +1,6 @@
 #pragma once
 
-#include "output/zoom_view.h"
+#include "core/zoom_view.h"
 
 #include <array>
 #include <cstddef>

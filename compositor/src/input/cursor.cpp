@@ -2,11 +2,11 @@
 
 #include "config/keybind_parse.h"
 #include "core/animation_loop.h"
+#include "core/event_time.h"
 #include "core/render_device.h"
 #include "core/session_state.h"
 #include "input/assist_keyboard.h"
 #include "input/cursor_internal.h"
-#include "input/event_time.h"
 #include "input/gestures.h"
 #include "input/hover_clicker.h"
 #include "input/input_capture.h"

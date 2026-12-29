@@ -1,7 +1,7 @@
 #pragma once
 
+#include "core/zoom_view.h"
 #include "model/magnifier_port.h"
-#include "output/zoom_view.h"
 #include "wlr.h"
 
 #include <optional>

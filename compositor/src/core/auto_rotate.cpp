@@ -1,4 +1,4 @@
-#include "output/auto_rotate.h"
+#include "core/auto_rotate.h"
 
 namespace andromeda {
 

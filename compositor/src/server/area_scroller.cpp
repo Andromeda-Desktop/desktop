@@ -1,8 +1,8 @@
 #include "server/area_scroller.h"
 
+#include "core/event_time.h"
 #include "core/session_state.h"
 #include "desktop-unstable-v1-protocol.h"
-#include "input/event_time.h"
 #include "output/screens.h"
 #include "policy/cursor_part.h"
 #include "policy/overview_part.h"

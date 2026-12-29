@@ -34,7 +34,7 @@ build = "compositor"
 name = "accessibility: screen magnifier (zoom)"
 keywords = ["zoom", "magnifier", "magnify", "lens", "low vision"]
 module = "compositor"
-entry = ["compositor/src/input/magnifier.cpp", "compositor/src/output/zoom_view.cpp", "compositor/src/output/zoom.cpp", "shell/src/system/accessibility_follow.cpp"]
+entry = ["compositor/src/input/magnifier.cpp", "compositor/src/core/zoom_view.cpp", "compositor/src/output/zoom.cpp", "shell/src/system/accessibility_follow.cpp"]
 test = "compositor/tests/unit/zoom_view.cpp"
 build = "compositor"
 
@@ -90,7 +90,7 @@ build = "compositor"
 name = "output: turn the screen with the computer"
 keywords = ["rotate", "rotation", "auto rotate", "rotation lock", "orientation", "accelerometer", "tablet mode", "2-in-1", "convertible"]
 module = "compositor"
-entry = ["compositor/src/output/auto_rotate.cpp", "compositor/src/input/orientation_watch.cpp", "compositor/src/server/server_events_outputs.cpp", "system/crates/andromeda-system/src/orientation.rs", "shell/src/compositors/rotation_lock.cpp"]
+entry = ["compositor/src/core/auto_rotate.cpp", "compositor/src/input/orientation_watch.cpp", "compositor/src/server/server_events_outputs.cpp", "system/crates/andromeda-system/src/orientation.rs", "shell/src/compositors/rotation_lock.cpp"]
 test = "compositor/tests/harness/checks/output/auto_rotate.sh"
 build = "compositor"
 
@@ -376,7 +376,7 @@ build = "compositor"
 name = "greeter mode (compositor side)"
 keywords = ["greeter mode", "greeter", "login screen", "greetd", "greeting"]
 module = "compositor"
-entry = ["compositor/src/server/greeter_mode.h", "compositor/src/app/main.cpp"]
+entry = ["compositor/src/core/greeter_mode.h", "compositor/src/app/main.cpp"]
 test = "tests/e2e/greeter_mode_session.sh"
 build = "compositor"
 

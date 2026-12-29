@@ -1,6 +1,6 @@
 #include "input/assist_pointer.h"
 
-#include "input/event_time.h"
+#include "core/event_time.h"
 #include "policy/policy_context.h"
 #include "policy/server_requests.h"
 #include "wlr.h"

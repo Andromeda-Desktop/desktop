@@ -1,10 +1,10 @@
 #include "input/eis.h"
 
+#include "core/event_time.h"
 #include "core/log.h"
 #include "core/render_device.h"
 #include "core/session_state.h"
 #include "input/eis_socket.h"
-#include "input/event_time.h"
 #include "input/input_settings.h"
 #include "input/keyboard.h"
 #include "input/keyboard_layout.h"

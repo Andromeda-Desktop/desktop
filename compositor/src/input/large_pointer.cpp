@@ -1,9 +1,9 @@
 #include "input/large_pointer.h"
 
 #include "core/animation_loop.h"
+#include "core/event_time.h"
 #include "core/render_device.h"
 #include "design_tokens.h"
-#include "input/event_time.h"
 #include "output/output.h"
 #include "output/screens.h"
 #include "policy/policy_context.h"

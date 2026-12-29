@@ -6,6 +6,7 @@
 #include "config/managed_settings.h"
 #include "config/plain_start.h"
 #include "config/store.h"
+#include "core/greeter_mode.h"
 #include "core/render_device.h"
 #include "desktop-unstable-v1-protocol.h"
 #include "input/keybinds.h"
@@ -13,7 +14,6 @@
 #include "output/screens.h"
 #include "policy/policy_context.h"
 #include "policy/server_requests.h"
-#include "server/greeter_mode.h"
 #include "wlr.h"
 #include "workspace/workspace.h"
 

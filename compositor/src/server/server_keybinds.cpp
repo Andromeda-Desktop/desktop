@@ -1,4 +1,5 @@
 #include "config/keybind_parse.h"
+#include "core/greeter_mode.h"
 #include "core/log.h"
 #include "input/cursor.h"
 #include "input/input_capture.h"
@@ -16,7 +17,6 @@
 #include "scene/quit_confirm.h"
 #include "server/focus_grab.h"
 #include "server/global_shortcut_service.h"
-#include "server/greeter_mode.h"
 #include "server/server.h"
 #include "view/view.h"
 #include "wlr.h"

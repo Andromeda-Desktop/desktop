@@ -26,7 +26,7 @@
 #include "protocols/toml.h"
 #include "server/agent_session.h"
 #include "server/client_trust.h"
-#include "server/greeter_mode.h"
+#include "core/greeter_mode.h"
 #include "server/server.h"
 #include "wlr.h"
 #include "protocols/crash_capture.h"
