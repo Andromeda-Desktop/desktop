@@ -4,7 +4,7 @@ name: check-compositor
 
 on:
   push:
-    branches: [main]
+    branches: [main, v5.1/compositor-checks]
     paths:
       - "compositor/**"
       - "protocol/**"
