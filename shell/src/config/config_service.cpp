@@ -1568,8 +1568,9 @@ void ConfigService::registerIpc(IpcService& ipc) {
       return "ok\n";
     }
 
-    const auto baselineDiagnostics = diagnosticsForOverrides(m_persistedOverridesTable);
-    const auto candidateDiagnostics = diagnosticsForOverrides(candidateOverrides);
+    const auto files = readConfigFiles();
+    const auto baselineDiagnostics = diagnosticsForOverrides(m_persistedOverridesTable, files);
+    const auto candidateDiagnostics = diagnosticsForOverrides(candidateOverrides, files);
     const auto introduced = candidateDiagnostics.introducedDiagnosticsComparedTo(baselineDiagnostics);
     if (!introduced.entries.empty()) {
       std::ostringstream oss;
@@ -1587,7 +1588,7 @@ void ConfigService::registerIpc(IpcService& ipc) {
     }
     if (!commitOverrideTable(
             std::move(candidateOverrides), nullptr,
-            {.baseline = &baselineDiagnostics, .candidate = &candidateDiagnostics}
+            {.baseline = &baselineDiagnostics, .candidate = &candidateDiagnostics, .files = &files}
         )) {
       return std::format(
           "error: {}\n", m_lastMutationError.empty() ? "failed to write config overrides" : m_lastMutationError

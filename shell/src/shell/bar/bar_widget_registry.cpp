@@ -48,7 +48,9 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <functional>
 #include <iterator>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -981,27 +983,26 @@ namespace settings {
     return std::nullopt;
   }
 
-  namespace {
-
-    std::optional<schema::WidgetSettingSchema> typedWidgetSettingSchema(std::string_view type) {
-      const auto* projection = findTypedWidgetDefinitionProjection(type);
-      if (projection == nullptr) {
-        return std::nullopt;
+  const schema::WidgetSettingSchema* typedWidgetSettingSchema(std::string_view type) {
+    static const auto schemas = [] {
+      std::map<std::string, schema::WidgetSettingSchema, std::less<>> all;
+      for (const TypedWidgetDefinitionProjection& projection : kTypedWidgetDefinitions) {
+        auto fields = projection.schemaFields();
+        std::ranges::transform(
+            sharedSettingSpecs(projection.type(), &projection), std::back_inserter(fields),
+            [](const WidgetSettingSpec& spec) { return spec.schema; }
+        );
+        all.emplace(projection.type(), std::move(fields));
       }
-
-      auto fields = projection->schemaFields();
-      std::ranges::transform(
-          sharedSettingSpecs(type, projection), std::back_inserter(fields),
-          [](const WidgetSettingSpec& spec) { return spec.schema; }
-      );
-      return fields;
-    }
-
-  } // namespace
+      return all;
+    }();
+    const auto fields = schemas.find(type);
+    return fields != schemas.end() ? &fields->second : nullptr;
+  }
 
   andromeda::config::schema::WidgetSettingSchema widgetSettingSchema(std::string_view type) {
-    if (auto fields = typedWidgetSettingSchema(type)) {
-      return std::move(*fields);
+    if (const auto* fields = typedWidgetSettingSchema(type)) {
+      return *fields;
     }
     andromeda::config::schema::WidgetSettingSchema out;
     for (const auto& spec : widgetSettingSpecs(type, nullptr)) {
@@ -1038,8 +1039,8 @@ namespace settings {
       }
       return out;
     }
-    if (auto fields = typedWidgetSettingSchema(type)) {
-      return std::move(*fields);
+    if (const auto* fields = typedWidgetSettingSchema(type)) {
+      return *fields;
     }
     for (const auto& spec : sharedSettingSpecs(type, nullptr)) {
       out.push_back(spec.schema);

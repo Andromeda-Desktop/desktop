@@ -82,6 +82,8 @@ namespace settings {
       const std::vector<WidgetSettingSpec>& allSpecs, const WidgetSettingCapabilities& capabilities
   );
 
+  // The schema of a type that has a definition of its own, made once; null for every other type.
+  [[nodiscard]] const andromeda::config::schema::WidgetSettingSchema* typedWidgetSettingSchema(std::string_view type);
   // Schema projection (the validity half of the specs): the load asks the live plugin registry.
   [[nodiscard]] andromeda::config::schema::WidgetSettingSchema widgetSettingSchema(std::string_view type);
   // For `config validate`: a built-in type, or a plugin type of `pluginRegistry`. The live registry is left alone.
