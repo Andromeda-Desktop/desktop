@@ -4,9 +4,9 @@
 #include "check.h"
 #include "config/config.h"
 #include "config/config_registry.h"
-#include "config/keybind_parse.h"
 #include "config/schema.h"
 #include "core/log.h"
+#include "settings/keybind_parse.h"
 
 #include <algorithm>
 #include <filesystem>
