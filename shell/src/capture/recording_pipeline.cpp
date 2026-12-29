@@ -974,18 +974,23 @@ struct RecordingPipeline::Impl : std::enable_shared_from_this<Impl> {
   bool pushingSound = false;
 };
 
-RecordingPipeline::RecordingPipeline(Setup setup) : m_impl(std::make_shared<Impl>(std::move(setup))) { prepare(); }
+RecordingPipeline::RecordingPipeline(Setup setup) : m_impl(std::make_shared<Impl>(std::move(setup))) {
+  prepare(m_impl->setup.testParts);
+}
 
 namespace {
 
+  // Two, because the test parts are other plugins.
   std::atomic<bool> gPrepared = false;
+  std::atomic<bool> gTestPartsPrepared = false;
 
 } // namespace
 
 bool RecordingPipeline::prepared() { return gPrepared; }
 
-void RecordingPipeline::prepare() {
-  if (gPrepared) {
+void RecordingPipeline::prepare(bool testParts) {
+  std::atomic<bool>& done = testParts ? gTestPartsPrepared : gPrepared;
+  if (done) {
     return;
   }
   if (!gstreamer().gst_is_initialized()) {
@@ -994,7 +999,7 @@ void RecordingPipeline::prepare() {
   // A plugin's library is read when its first element is made, so this makes one of each that start() makes.
   GstElement* unused = gstreamer().gst_pipeline_new(nullptr);
   recording::ElementMaker make(unused);
-  (void)addVideoEncoder(make, false);
+  (void)addVideoEncoder(make, testParts);
   (void)Impl::addSoundEncoder(make);
   for (const char* name :
        {"pipewiresrc", "queue", "videocrop", "mp4mux", "filesink", "audiotestsrc", "audiomixer", "audioconvert",
@@ -1002,7 +1007,7 @@ void RecordingPipeline::prepare() {
     make.add(name);
   }
   gstreamer().gst_object_unref(unused);
-  gPrepared = true;
+  done = true;
 }
 
 RecordingPipeline::~RecordingPipeline() { (void)drop(); }
