@@ -1,5 +1,5 @@
+#include "scene/border_ring.h"
 #include "settings/appearance_settings.h"
-#include "view/border_ring.h"
 
 #include "check.h"
 

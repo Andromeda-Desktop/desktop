@@ -156,7 +156,7 @@ build = "compositor"
 name = "shadows and borders"
 keywords = ["shadow", "border", "border ring", "outline", "surface shadow"]
 module = "compositor"
-entry = ["compositor/src/scene/surface_shadow.cpp", "compositor/src/view/border_ring.cpp"]
+entry = ["compositor/src/scene/surface_shadow.cpp", "compositor/src/scene/border_ring.cpp"]
 test = "compositor/tests/unit/border_ring.cpp"
 build = "compositor"
 
@@ -483,7 +483,7 @@ build = "shell"
 name = "macOS layout bar (plain menu bar, its text color)"
 keywords = ["macos layout", "mac bar", "menu bar", "bare bar", "ink", "text color", "wallpaper", "live capsules", "stats"]
 module = "shell"
-entry = ["shell/src/shell/desktop_layout/desktop_layout.cpp", "shell/src/shell/bar/bar_ink.h", "compositor/src/layer/adapt_hold.h"]
+entry = ["shell/src/shell/desktop_layout/desktop_layout.cpp", "shell/src/shell/bar/bar_ink.h", "compositor/src/scene/adapt_hold.h"]
 test = "tests/e2e/macos_bar.sh"
 build = "shell"
 

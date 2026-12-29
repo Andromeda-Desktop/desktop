@@ -9,12 +9,12 @@
 #include "overview/navigation.h"
 #include "overview/style.h"
 #include "policy/overview_part.h"
+#include "scene/chrome_attachment.h"
 #include "scene/hint_rect.h"
 #include "scene/surface_blur.h"
 #include "scene/surface_shadow.h"
 #include "util/listener.h"
 #include "util/tracked.h"
-#include "view/chrome_attachment.h"
 #include "workspace/drop_target.h"
 
 #include <array>

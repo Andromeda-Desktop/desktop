@@ -10,7 +10,7 @@
 #include "scene/tab_label_cache.h"
 #include "output/output.h"
 #include "output/screens.h"
-#include "view/border_ring.h"
+#include "scene/border_ring.h"
 #include "wlr.h"
 
 #include <algorithm>

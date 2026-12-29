@@ -18,6 +18,7 @@
 #include "model/xwayland_port.h"
 #include "output/output.h"
 #include "output/screens.h"
+#include "scene/border_ring.h"
 #include "scene/effect_registry.h"
 #include "scene/scene_layers.h"
 #include "scene/ssd_frame.h"
@@ -26,7 +27,6 @@
 #include "surface/background_effect.h"
 #include "surface/client_protocols.h"
 #include "surface/dsk_surface.h"
-#include "view/border_ring.h"
 #include "view/game_identity.h"
 #include "view/view.h"
 extern "C" {

@@ -5,11 +5,11 @@
 #include "core/color.h"
 #include "design_tokens.h"
 #include "output/output.h"
+#include "scene/border_ring.h"
 #include "scene/effect_draw.h"
 #include "scene/effect_registry.h"
 #include "settings/animation_settings.h"
 #include "settings/effects.h"
-#include "view/border_ring.h"
 #include "wlr.h"
 
 extern "C" {

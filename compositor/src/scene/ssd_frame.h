@@ -1,10 +1,10 @@
 #pragma once
 
 #include "core/animation.h"
+#include "scene/chrome_attachment.h"
 #include "scene/surface_blur.h"
 #include "scene/tab_label_cache.h"
 #include "settings/ssd_frame_geometry.h"
-#include "view/chrome_attachment.h"
 
 #include <array>
 #include <memory>

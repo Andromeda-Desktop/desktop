@@ -2,7 +2,6 @@
 
 #include "core/dirty.h"
 #include "core/precise_timer.h"
-#include "layer/role_inks.h"
 #include "model/still_port.h"
 #include "output/color_profile.h"
 #include "output/configured_commit.h"
@@ -20,6 +19,7 @@
 #include "scene/effect_audio.h"
 #include "scene/effect_screens.h"
 #include "scene/effect_selection.h"
+#include "scene/role_inks.h"
 #include "settings/value_parse.h"
 #include "util/listener.h"
 #include "util/tracked.h"

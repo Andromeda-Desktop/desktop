@@ -1,8 +1,8 @@
 #pragma once
 
 #include "core/animation.h"
-#include "layer/adapt_hold.h"
 #include "protocols/glass_role.h"
+#include "scene/adapt_hold.h"
 
 #include <cstdint>
 #include <map>

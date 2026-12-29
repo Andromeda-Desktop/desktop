@@ -1,8 +1,8 @@
 #include "layer/opening_look.h"
 
 #include "core/log.h"
-#include "layer/adapt_hold.h"
 #include "output/output.h"
+#include "scene/adapt_hold.h"
 #include "wlr.h"
 
 extern "C" {

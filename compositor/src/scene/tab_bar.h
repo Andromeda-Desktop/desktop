@@ -1,9 +1,9 @@
 #pragma once
 
+#include "scene/chrome_attachment.h"
 #include "scene/tab_bar_geometry.h"
 #include "scene/tab_bar_style.h"
 #include "scene/tab_label_cache.h"
-#include "view/chrome_attachment.h"
 
 #include <array>
 #include <cstddef>
