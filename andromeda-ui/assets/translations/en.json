@@ -1262,6 +1262,7 @@
       "server-certificate": "Server certificate",
       "server-file-title": "Choose the server certificate",
       "server-name": "Server name ends with",
+      "server-name-needed": "Your user name doesn't say whose network this is. Enter the end of its server's name, such as example.edu. Your network's IT knows it.",
       "server-name-placeholder": "radius.example.edu",
       "server-view-name": "Server",
       "server-view-signed-by": "Signed by",
