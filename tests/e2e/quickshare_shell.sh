@@ -9,6 +9,7 @@ set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/quickshare-shell}
 source "$(dirname "$0")/lib.sh"
 LINK_BIN=${LINK_BIN:-$ROOT/link/target/debug}
+export ANDROMEDA_LOG_LEVEL=debug
 boot_headless 1
 rm -f "$OUT"/*.png "$OUT/steps.txt" "$OUT/send.log"
 mkdir -p "$RUNTIME/home/.config" "$RUNTIME/home/Incoming"
@@ -20,8 +21,8 @@ with_noctalia '
   fail() { echo "FAIL: $*" >&2; exit 1; }
   msg() { "$NOCTALIA" msg "$@" 2>&1 || true; }
   step() { printf "%s\n" "$*" >> "$OUT/steps.txt"; }
-  # Grey caption text on the light sheet needs the threshold to read.
-  ocr() { magick "$1" -colorspace Gray -resize 300% -threshold 55% png:- | tesseract - - 2> /dev/null; }
+  # Only the place of the toast under the clock: light text on dark glass, read as dark text on light.
+  ocr() { magick "$1" -crop 420x150+430+45 +repage -colorspace Gray -negate -resize 300% png:- | tesseract - - --psm 6 2> /dev/null; }
 
   XDG_STATE_HOME=$RUNTIME/linkd "$BIN/andromeda-linkd" > "$OUT/linkd.log" 2>&1 &
   wait_for "shell never saw Quick Share" eval "[[ \$(msg quickshare-visible) == off ]]"
@@ -35,6 +36,9 @@ with_noctalia '
   wait_for "no connection reached the daemon" grep -q "quick share: connection" "$OUT/linkd.log"
   # shown NAME TEXT: takes $OUT/NAME.png and reads TEXT in it. The text of a toast fades in after its card.
   shown() { grim "$OUT/$1.png" && ocr "$OUT/$1.png" > "$OUT/$1.txt" && grep -q "$2" "$OUT/$1.txt"; }
+  # arrived COUNT: a toast that arrives during a screen capture hides its text, so the first picture waits for this.
+  arrived() { log_since "$OUT/noctalia.log" 0 "notification added .* from=\"Quick Share\"" "$1"; }
+  wait_for "the shell got no offer" arrived 1
   wait_for "no offer notification" shown offer "Test Phone wants to share"
   PIN=$(sed -n "s/.*\"pin\":\"\([0-9]*\)\".*/\1/p" "$RUNTIME/send.jsonl")
   [[ -n $PIN ]] || fail "the sender names no PIN"
@@ -45,6 +49,7 @@ with_noctalia '
   [[ $(msg notification-invoke-latest accept) == ok ]] || fail "could not press Accept"
   wait "$SENDER" || fail "the sender failed after Accept"
   cmp -s "$RUNTIME/photo.jpg" "$RUNTIME/home/Incoming/photo.jpg" || fail "saved file differs"
+  wait_for "the shell did not hear of the received file" arrived 2
   wait_for "no received notification" shown received "Files from Test Phone"
   step "accepted and saved; result notification shown"
   # The island shows one toast at a time, and the result toast with actions stays until it is cleared.
@@ -59,6 +64,7 @@ with_noctalia '
   [[ $(msg quickshare-send "$PEER" "$RUNTIME/photo.jpg") == ok ]] || fail "quickshare-send refused"
   wait_for "the nearby phone did not get the file" test -f "$RUNTIME/nearby-in/photo.jpg"
   cmp -s "$RUNTIME/photo.jpg" "$RUNTIME/nearby-in/photo.jpg" || fail "the sent file differs"
+  wait_for "the shell did not hear of the sent file" arrived 3
   wait_for "no sent notification" shown sent "Sent to Nearby Phone"
   msg quickshare-nearby off > /dev/null
   step "sent to a nearby receiver found by discovery; sent notification shown"
