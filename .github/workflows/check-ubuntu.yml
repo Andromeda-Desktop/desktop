@@ -48,12 +48,15 @@ jobs:
     outputs:
       all: ${{ steps.scope.outputs.all }}
       modules: ${{ steps.scope.outputs.modules }}
+      unit_shards: ${{ steps.scope.outputs.unit_shards }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Compute affected modules
         id: scope
+        # Named bash fails on every part of a pipe: a broken list of suites must not read as an empty one.
+        shell: bash
         run: |
           base=
           if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
@@ -79,9 +82,16 @@ jobs:
           all=$(jq -r '.all' <<< "$result")
           reason=$(jq -r '.reason' <<< "$result")
           modules=$(jq -r '.modules | join(" ")' <<< "$result")
+          unit_shards='[]'
+          if [[ -n $modules ]]; then
+            read -ra mod_list <<< "$modules"
+            unit_shards=$(tools/ubuntu-e2e.sh --dry-run --units --shards "${mod_list[@]}" |
+              jq -R -s -c 'split("\n") | map(select(length > 0) | split("|") | {shard: .[0], modules: .[1]})')
+          fi
           {
             echo "all=$all"
             echo "modules=$modules"
+            echo "unit_shards=$unit_shards"
           } >> "$GITHUB_OUTPUT"
           would_skip=none
           if [[ $all == false ]]; then
@@ -99,67 +109,55 @@ jobs:
               ((has_ubuntu)) || would_skip="desktop-ubuntu, debs-ubuntu"
             fi
           fi
+          shard_names=$(jq -r 'map(.shard) | join(", ")' <<< "$unit_shards")
           {
             echo "### Scope"
             echo
             echo "- **all:** \`$all\`${reason:+ ($reason)}"
             echo "- **base:** \`${base:-none}\`"
             echo "- **modules:** ${modules:+\`$modules\`}${modules:-(none)}"
+            echo "- **unit shards:** ${shard_names:+\`$shard_names\`}${shard_names:-(none)}"
             echo "- **would skip (still run in full for now):** $would_skip"
           } >> "$GITHUB_STEP_SUMMARY"
 
   units:
     needs: scope
+    if: needs.scope.outputs.unit_shards != '[]' && needs.scope.outputs.unit_shards != ''
+    name: units (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.scope.outputs.unit_shards) }}
     env:
       CACHE: .cache/andromeda-ubuntu/e2e-26.04
-      MODULES: ${{ needs.scope.outputs.modules }}
+      MODULES: ${{ matrix.modules }}
     steps:
-      - name: Empty scope
-        if: needs.scope.outputs.modules == ''
-        run: echo "No affected modules; nothing to test." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.scope.outputs.modules != ''
-      - name: Select unit suites
-        id: select
-        if: needs.scope.outputs.modules != ''
+      - name: List unit suites
         run: |
-          read -ra mods <<< "$MODULES"
-          selected=$(tools/ubuntu-e2e.sh --dry-run --units "${mods[@]}")
-          if [[ -n $selected ]]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            {
-              echo "### Unit suites"
-              echo
-              sed 's/^/- /' <<< "$selected"
-            } >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "No unit suites affected by: $MODULES" >> "$GITHUB_STEP_SUMMARY"
-          fi
+          {
+            echo "### Unit suites (${{ matrix.shard }})"
+            echo
+            for m in $MODULES; do echo "- $m"; done
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Log in to ghcr.io
-        if: steps.select.outputs.run == 'true'
         continue-on-error: true
         run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       - name: Image
-        if: steps.select.outputs.run == 'true'
         run: UBUNTU_IMAGE_ONLY=1 tools/ubuntu-build.sh 26.04
       # Read e2e's cache without pushing, so check-ubuntu adds no cache storage.
       - name: Build cache (read-only)
-        if: steps.select.outputs.run == 'true'
         continue-on-error: true
         run: tools/ci-cache.sh pull e2e-26.04 "$HOME/$CACHE/cache"
       - name: udmabuf
-        if: steps.select.outputs.run == 'true'
         run: |
           sudo modprobe udmabuf 2> /dev/null || { sudo apt-get -o Acquire::Retries=5 update -qq && sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" > /dev/null && sudo modprobe udmabuf; }
           sudo chmod 666 /dev/udmabuf
       - name: User namespaces
-        if: steps.select.outputs.run == 'true'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Unit suites
-        if: steps.select.outputs.run == 'true'
         env:
           UBUNTU_BUILD_LINKER: mold
           UBUNTU_BUILD_DEBUG_INFO: "0"
@@ -167,9 +165,9 @@ jobs:
           read -ra mods <<< "$MODULES"
           UBUNTU_BUILD_CPUS=$(nproc) tools/ubuntu-e2e.sh 26.04 --units "${mods[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && steps.select.outputs.run == 'true'
+        if: always()
         with:
-          name: ubuntu-26.04-unit-logs
+          name: ubuntu-26.04-unit-logs-${{ matrix.shard }}
           path: |
             ~/.cache/andromeda-ubuntu/e2e-26.04/src/build.log
             ~/.cache/andromeda-ubuntu/e2e-26.04/src/unit*.log

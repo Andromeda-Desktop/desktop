@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Usage: tools/ubuntu-e2e.sh [ubuntu-version] [e2e-name...]
-#        tools/ubuntu-e2e.sh [ubuntu-version] --units [--dry-run] [module...]
+#        tools/ubuntu-e2e.sh [ubuntu-version] --units [--dry-run [--shards]] [module...]
 # The unit suites and the headless E2E scripts in a clean Ubuntu container (default 26.04), on the working tree
 # (docs/ubuntu-port.md 4). No names: every script in tests/e2e. --units builds and runs only the unit suites of the
-# listed modules (tools/affected.py names); --dry-run prints the selected suites without building.
+# listed modules (tools/affected.py names); --dry-run prints the selected suites without building, and --shards groups them
+# as "shard|module..." lines for CI.
 # Build dirs stay in the output dir, so a rerun is incremental. NOCTALIA (a path inside the container, /src = the
 # copied tree) overrides the shell binary. UBUNTU_BUILD_LINKER and UBUNTU_BUILD_DEBUG_INFO as in tools/ubuntu-build.sh.
 # Output in ~/.cache/andromeda-ubuntu/e2e-<version>/src/: build.log, unit.log, unit-summary.log, e2e-failed.txt, e2e-logs/.
@@ -65,15 +66,38 @@ select_unit_modules() {
   ((${#selected[@]} == 0)) || printf '%s\n' "${selected[@]}"
 }
 
+unit_shard() {
+  case $1 in
+    shell) echo shell ;;
+    compositor | portal | andromeda-ui | andromeda-app-kit | andromeda-preview | libdesk-markup | indexer) echo core ;;
+    apps/*) echo apps ;;
+    system) echo system ;;
+    *) return 1 ;;
+  esac
+}
+
+print_unit_shards() {
+  local shard m list
+  for shard in shell core apps system; do
+    list=()
+    for m in "$@"; do
+      if [[ $(unit_shard "$m") == "$shard" ]]; then list+=("$m"); fi
+    done
+    ((${#list[@]} == 0)) || printf '%s|%s\n' "$shard" "${list[*]}"
+  done
+}
+
 VERSION=26.04
 units_only=0
 dry_run=0
+shards_only=0
 args=()
 seen_pos=0
 while (($#)); do
   case $1 in
     --units) units_only=1 ;;
     --dry-run) dry_run=1 ;;
+    --shards) shards_only=1 ;;
     --) shift; args+=("$@"); break ;;
     --*) echo "unknown flag: $1" >&2; exit 2 ;;
     *)
@@ -92,12 +116,20 @@ if ((dry_run && !units_only)); then
   echo "--dry-run requires --units" >&2
   exit 2
 fi
+if ((shards_only && (!units_only || !dry_run))); then
+  echo "--shards requires --units --dry-run" >&2
+  exit 2
+fi
 
 selected_units=()
 if ((units_only)); then
   mapfile -t selected_units < <(select_unit_modules "${args[@]}")
   if ((dry_run)); then
-    ((${#selected_units[@]} == 0)) || printf '%s\n' "${selected_units[@]}"
+    if ((shards_only)); then
+      ((${#selected_units[@]} == 0)) || print_unit_shards "${selected_units[@]}"
+    else
+      ((${#selected_units[@]} == 0)) || printf '%s\n' "${selected_units[@]}"
+    fi
     exit 0
   fi
   if ((${#selected_units[@]} == 0)); then
@@ -378,6 +410,8 @@ docker run --rm --cgroupns=private --cap-add SYS_ADMIN --security-opt seccomp=un
   [ -z "${unit:-}" ] || exit 11
   [ ! -s /src/e2e-failed.txt ] || exit 12
 ' || status=$?
+echo "ccache:"
+docker run --rm --user "$(id -u):$(id -g)" -v "$CACHE/ccache:/ccache" -e CCACHE_DIR=/ccache "$IMAGE" ccache --show-stats --verbose || true
 ccache_misses "$IMAGE" "$CACHE/ccache" > "$OUT/ccache-misses"
 ((need_ghostty == 0)) || keep_libghostty "$OUT/src" "$CACHE"
 # What failed and its last words, so the job log on GitHub answers without the artifact.
