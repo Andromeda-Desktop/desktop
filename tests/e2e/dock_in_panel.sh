@@ -33,6 +33,7 @@ Exec=sh -c 'for f; do echo "\$f"; done >> $OUT/caught.txt' sh %F
 Icon=text-x-generic
 MimeType=text/plain;
 DESKTOP
+# Places are measured, so the interface is drawn at 1.0 and not at the 1.1 it starts with.
 printf '\n[accessibility]\nui_scale = 1.0\n' >> "$CONFIG"
 cp "$CONFIG" "$RUNTIME/base.toml"
 export ROOT POINTER UNMAP FILEOPS H
@@ -239,8 +240,7 @@ for EDGE in bottom top; do
   export EDGE
   place=auto; [[ $EDGE == top ]] && place=panel
   cp "$RUNTIME/base.toml" "$CONFIG"
-  # Places are measured, so the interface is drawn at 1.0 and not at the 1.1 it starts with.
-  printf '\n[bar.default]\nposition = "%s"\n\n[weather]\nenabled = false\n\n[desktop_icons]\nenabled = true\n\n[dock]\nenabled = true\nplace = "%s"\npinned = ["dropcatch"]\n\n[accessibility]\nui_scale = 1.0\n' \
+  printf '\n[bar.default]\nposition = "%s"\n\n[weather]\nenabled = false\n\n[desktop_icons]\nenabled = true\n\n[dock]\nenabled = true\nplace = "%s"\npinned = ["dropcatch"]\n' \
     "$EDGE" "$place" >> "$CONFIG"
   with_noctalia 'source "$CHECKS"'
   echo "PASS a panel at the $EDGE"
