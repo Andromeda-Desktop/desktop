@@ -719,8 +719,8 @@ namespace ui {
 
   std::unique_ptr<Segmented> segmented(SegmentedProps props) {
     auto control = std::make_unique<Segmented>();
-    if (props.fontSize.has_value()) {
-      control->setFontSize(*props.fontSize);
+    if (props.text.has_value()) {
+      control->setText(*props.text);
     }
     if (props.scale.has_value()) {
       control->setScale(*props.scale);

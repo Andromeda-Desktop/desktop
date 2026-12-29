@@ -170,7 +170,7 @@ namespace editor {
                             .height=height});
     side->addChild(ui::segmented({.options=std::vector<ui::SegmentedOption>{{i18n::tr("editor.sidebar.open")},
             {i18n::tr("editor.sidebar.folder")},{i18n::tr("editor.sidebar.outline")},{i18n::tr("editor.sidebar.search")}},
-        .selectedIndex=m_sidebar, .fontSize=Tokens::typeFootnote.size, .scale=s, .compact=true,
+        .selectedIndex=m_sidebar, .text=Segmented::Text::Footnote, .scale=s, .compact=true,
         .onChange=[this](std::size_t i){ remember(); m_sidebar=i; redraw(); }}));
     auto scroll = ui::scrollView({.out=&m_sideScroll, .contentScale=s, .viewportPaddingH=0.0F, .viewportPaddingV=0.0F,
                                   .flexGrow=1.0F});
@@ -226,7 +226,7 @@ namespace editor {
           .onSubmit=[this](const std::string&){remember();m_session->review(m_filter,m_substitute,m_folder);}}));
         controls->addChild(ui::segmented({.options=std::vector<ui::SegmentedOption>{{i18n::tr("editor.review.open-files")},
               {i18n::tr("editor.review.in-folder")}},
-          .selectedIndex=m_folder ? 1U : 0U, .fontSize=Tokens::typeFootnote.size, .scale=s, .compact=true,
+          .selectedIndex=m_folder ? 1U : 0U, .text=Segmented::Text::Footnote, .scale=s, .compact=true,
           .onChange=[this](std::size_t i){remember();m_folder=i==1;m_session->reviewPlan.reset();redraw();}}));
         auto folder=actionButton(i18n::tr("editor.sidebar.choose-folder"),"folder-open","file.project");
         m_folderButton=static_cast<Button*>(folder.get());

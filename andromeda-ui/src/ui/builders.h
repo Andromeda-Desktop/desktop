@@ -412,7 +412,7 @@ namespace ui {
     Segmented** out = nullptr;
     std::optional<std::vector<SegmentedOption>> options = std::nullopt;
     std::optional<std::size_t> selectedIndex = std::nullopt;
-    std::optional<float> fontSize = std::nullopt;
+    std::optional<Segmented::Text> text = std::nullopt;
     std::optional<float> scale = std::nullopt;
     std::optional<bool> compact = std::nullopt;
     std::optional<bool> enabled = std::nullopt;

@@ -117,7 +117,6 @@ namespace notes {
     const std::array<std::string, 3> quick = quickDays();
     m_quick = static_cast<Segmented*>(addChild(ui::segmented({
         .options = std::vector<ui::SegmentedOption>{{.label = quick[0]}, {.label = quick[1]}, {.label = quick[2]}},
-        .fontSize = Tokens::typeBody.size, // the control scales it
         .scale = s,
         .equalSegmentWidths = true,
         .height = cell,

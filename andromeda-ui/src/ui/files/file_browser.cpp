@@ -1002,7 +1002,7 @@ std::unique_ptr<Node> FileBrowser::buildHeaderAccessory(bool keepFirstAction) {
                                                   {.glyph = "columns-3", .tooltip = i18n::tr("file-browser.view.columns")},
                                                   {.tooltip = i18n::tr("file-browser.view.gallery")}},
       .selectedIndex = static_cast<std::size_t>(m_options.view),
-      .fontSize = Tokens::sizeSymbol,
+      .text = Segmented::Text::Symbol,
       .scale = s,
       .height = Tokens::sizeControlM * s,
       .onChange = [this](std::size_t i) { setView(static_cast<View>(i)); },

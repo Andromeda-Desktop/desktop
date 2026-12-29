@@ -454,7 +454,7 @@ namespace settings {
           ui::segmented({
               .options = allSources,
               .selectedIndex = selectedSourceIndex,
-              .fontSize = Style::fontSizeCaption,
+              .text = Segmented::Text::Footnote,
               .scale = scale,
               .compact = true,
               .onChange = [this](std::size_t i) {

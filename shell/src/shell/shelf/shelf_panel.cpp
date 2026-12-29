@@ -744,7 +744,7 @@ namespace shelf {
     scope->addChild(ui::segmented({.out = &m_scopeControl,
                                   .options = std::vector<ui::SegmentedOption>{{i18n::tr("shelf.browser.this-location")},
                                                                               {i18n::tr("shelf.browser.this-pc")}},
-                                  .fontSize = Tokens::typeCaption.size, .scale = s,
+                                  .text = Segmented::Text::Caption, .scale = s,
                                   .compact = true,
                                   .onChange = [this](std::size_t i) { setSearchScope(i == 1); },
                                   .configure = [](Segmented& control) {
