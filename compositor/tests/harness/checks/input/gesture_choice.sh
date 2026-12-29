@@ -2,6 +2,7 @@
 # Touchpad gestures do what [gestures] says: a swipe takes another gesture's use, runs its own actions once or per step,
 # or does nothing, a pinch the same, and a use set from a settings app holds until it is cleared.
 set -euo pipefail
+source "$ANDROMEDA_HARNESS_LIB"
 readonly DESKTOP=${ANDROMEDA_DESKTOP_CLIENT:-./build-debug/tests/desktop-client}
 readonly SAVED=$(dirname "$ANDROMEDA_CONFIG")/settings.toml
 readonly RUNS="$ANDROMEDA_RUNTIME_DIR/gesture-runs"
@@ -102,7 +103,8 @@ for _ in $(seq 40); do
   [[ $("$DESKTOP" settings-state | grep '^gestures.four_pinch.use=') == *=overview* ]] && break
   sleep 0.1
 done
-grep -q four_pinch "$SAVED" || { echo "settings.toml lacks the gesture:"; sed 's/^/  | /' "$SAVED"; exit 1; }
+# A setting applies before it is on disk.
+await_log_count "$SAVED" four_pinch
 swipe 4 40 0
 expect "four fingers right as nothing" "$(workspace)" 4
 pinch 0.5
