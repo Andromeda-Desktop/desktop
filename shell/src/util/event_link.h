@@ -13,4 +13,8 @@ namespace event_link {
   [[nodiscard]] std::string
   resolveEventLink(std::string_view location, std::string_view preferredLink, std::string_view urlProperty);
 
+  // Whether all of `text` is one http(s) address. A link from another device opens only then: other schemes start
+  // programs, mount shares or open local files.
+  [[nodiscard]] bool isWebLink(std::string_view text);
+
 } // namespace event_link
