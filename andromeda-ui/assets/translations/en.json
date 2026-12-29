@@ -2681,6 +2681,10 @@
       "type": "Type your key"
     },
     "unlocked": "Unlocked",
+    "try-again-minutes": "Too many wrong passwords. Try again in {count} minute.",
+    "try-again-minutes-plural": "Too many wrong passwords. Try again in {count} minutes.",
+    "try-again-seconds": "Too many wrong passwords. Try again in {count} second.",
+    "try-again-seconds-plural": "Too many wrong passwords. Try again in {count} seconds.",
     "window-title": "Lock screen",
     "wrong-password": "Wrong password",
     "wrong-password-forgotten": "Wrong password. Forgot it? Another administrator of this computer can set a new one.",

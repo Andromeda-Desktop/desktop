@@ -2336,6 +2336,7 @@ if build_tests
       'lock_timer_card',
       'lock_reason_hint',
       'lock_lifecycle',
+      'password_pause',
       'password_requirement',
       'lock_client_state',
       'lock_recovery',
