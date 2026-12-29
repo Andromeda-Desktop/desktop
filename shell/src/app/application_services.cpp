@@ -1577,7 +1577,7 @@ void Application::startModem() {
 // PipeWire and WirePlumber need no compositor: they connect before the first Wayland round trip, which waits until the
 // compositor's event loop runs.
 void Application::startAudioServices() {
-  m_pipewireModule = m_services.add<PipeWireModule>();
+  m_pipewireModule = m_services.add<PipeWireModule>(m_fileWatcher);
   if (!m_services.start(m_configService.config())) {
     kLog.error("service modules: {}", m_services.error());
   }
@@ -1586,7 +1586,7 @@ void Application::startAudioServices() {
     return;
   }
   try {
-    m_wirePlumberMixer = std::make_unique<WirePlumberMixer>();
+    m_wirePlumberMixer = std::make_unique<WirePlumberMixer>([svc = pipewire()] { return svc->serverConnected(); });
     pipewire()->setWirePlumberMixer(m_wirePlumberMixer.get());
     m_wirePlumberMixer->setChangeCallback([svc = pipewire()](std::uint32_t id, float volume, bool muted) {
       svc->onMixerVolumeChanged(id, volume, muted);
