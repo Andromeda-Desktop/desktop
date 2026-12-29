@@ -212,6 +212,11 @@ with_noctalia() {
       poll_for 5 bar_mapped || true
       eval "$1"
     ' _ "$1"
+  # DESK_LAYOUT_STRICT=1, set by the script: the shell looks for these.
+  if [[ -n ${DESK_LAYOUT_STRICT:-} ]] && grep -h "layout strict:" "$OUT/noctalia.log"; then
+    echo "FAIL: these are cut off or lie over each other (cutContent in render/scene/cut_content.h)" >&2
+    return 1
+  fi
   if grep -h "a11y strict:" "$OUT/noctalia.log"; then
     echo "FAIL: a screen reader cannot tell these controls (accessibleGaps in render/scene/accessible.h)" >&2
     return 1

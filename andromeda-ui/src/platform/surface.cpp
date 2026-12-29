@@ -10,6 +10,7 @@
 #include "render/core/startup_metrics.h"
 #include "render/render_context.h"
 #include "render/scene/accessible.h"
+#include "render/scene/cut_content.h"
 #include "render/scene/glyph_node.h"
 #include "render/scene/node.h"
 #include "render/scene/text_node.h"
@@ -168,6 +169,25 @@ namespace {
     }
     for (const auto& child : node.children()) {
       reportTextSizes(surface, *child, scale);
+    }
+  }
+
+  bool cutContentReported() {
+    static const bool enabled = SysUtils::isEnvFlagOn("DESK_LAYOUT_STRICT");
+    return enabled;
+  }
+
+  void reportCutContent(const Surface& surface, const Node& root) {
+    static std::unordered_set<std::string> reported;
+    for (const CutContent& cut :
+         cutContent(root, static_cast<float>(surface.width()), static_cast<float>(surface.height()))) {
+      const char* edge = cut.edge == CutContent::Edge::Surface ? "cut by the window"
+          : cut.edge == CutContent::Edge::Parent             ? "cut by a parent that does not scroll"
+                                                             : "over its neighbour";
+      if (reported.insert(std::format("{}\n{}\n{}", surfaceTraceName(surface), edge, cut.what)).second) {
+        kLog.warn("layout strict: {} in \"{}\", by {:.0f} at {:.0f},{:.0f}: {}", edge,
+                  surfaceTraceName(surface), cut.past, cut.x, cut.y, Private{cut.what});
+      }
     }
   }
 
@@ -1447,6 +1467,9 @@ void Surface::render() {
     m_sceneRoot->clearDirty();
     if (textSizesReported() && (m_animationManager == nullptr || !m_animationManager->hasActive())) {
       reportTextSizes(*this, *m_sceneRoot, 1.0F);
+    }
+    if (cutContentReported() && (m_animationManager == nullptr || !m_animationManager->hasActive())) {
+      reportCutContent(*this, *m_sceneRoot);
     }
   }
   if (const std::uint64_t generation = Node::accessibleGeneration(); generation != m_accessibleGeneration) {
