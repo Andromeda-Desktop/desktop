@@ -111,18 +111,20 @@ _files_app = shared_library('andromeda-files',
   install: true,
   install_dir: _app_dir,
   install_rpath: _app_dir,
+  install_tag: 'files',
 )
-executable('andromeda-files', 'src/main.cpp',
+files_exe = executable('andromeda-files', 'src/main.cpp',
   link_with: _files_app,
   dependencies: _desk_app_sp.get_variable('desk_app_shared_dep').partial_dependency(includes: true),
   install: true,
   install_rpath: _app_dir,
+  install_tag: 'files',
 )
 
 if not get_option('tests').disabled()
   test('files_settings', executable('files_settings_test', 'tests/files_settings_test.cpp', link_with: _files_lib,
     dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings),
-    args: files('../../protocol/settings-scopes.toml', 'data/settings-defaults.toml'))
+    args: [meson.current_source_dir() / '../../protocol/settings-scopes.toml', files('data/settings-defaults.toml')[0]])
   test('permission_access', executable('permission_access_test', 'tests/permission_access_test.cpp',
     link_with: _files_lib, dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
   test('permission_change_feedback', executable('permission_change_feedback_test', 'tests/permission_change_feedback_test.cpp',
@@ -208,20 +210,23 @@ if not get_option('tests').disabled()
 endif
 
 install_data('data/dev.andromeda.Files.desktop', 'data/dev.andromeda.Photos.desktop',
-  install_dir: get_option('datadir') / 'applications')
+  install_dir: get_option('datadir') / 'applications', install_tag: 'files')
 # DBusActivatable=true in the .desktop file: the bus starts the app by its id, then calls Activate or Open.
 configure_file(
   input: 'data/dev.andromeda.Files.service.in',
   output: 'dev.andromeda.Files.service',
   configuration: {'bindir': get_option('prefix') / get_option('bindir')},
   install_dir: get_option('datadir') / 'dbus-1' / 'services',
+  install_tag: 'files',
 )
-install_data('data/andromeda-files.portal', install_dir: get_option('datadir') / 'xdg-desktop-portal' / 'portals')
+install_data('data/andromeda-files.portal',
+  install_dir: get_option('datadir') / 'xdg-desktop-portal' / 'portals', install_tag: 'files')
 configure_file(
   input: 'data/org.freedesktop.impl.portal.desktop.andromeda.Files.service.in',
   output: 'org.freedesktop.impl.portal.desktop.andromeda.Files.service',
   configuration: {'bindir': get_option('prefix') / get_option('bindir')},
   install_dir: get_option('datadir') / 'dbus-1' / 'services',
+  install_tag: 'files',
 )
 configure_file(
   input: 'data/org.freedesktop.FileManager1.service.in',
@@ -229,14 +234,18 @@ configure_file(
   output: 'dev.andromeda.Files.FileManager1.service',
   configuration: {'bindir': get_option('prefix') / get_option('bindir')},
   install_dir: get_option('datadir') / 'dbus-1' / 'services',
+  install_tag: 'files',
 )
 configure_file(
   input: 'data/andromeda-files-reconnect.service.in',
   output: 'andromeda-files-reconnect.service',
   configuration: {'bindir': get_option('prefix') / get_option('bindir')},
   install_dir: get_option('prefix') / 'lib' / 'systemd' / 'user',
+  install_tag: 'files',
 )
-install_data('data/icons/dev.andromeda.Files.svg', 'data/icons/dev.andromeda.Photos.svg', install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps')
-install_subdir('translations', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'files', strip_directory: true)
+install_data('data/icons/dev.andromeda.Files.svg', 'data/icons/dev.andromeda.Photos.svg',
+  install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps', install_tag: 'files')
+install_subdir('translations', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'files',
+  strip_directory: true, install_tag: 'files')
 install_data('data/settings-defaults.toml', rename: 'files.toml',
-  install_dir: get_option('datadir') / 'andromeda' / 'settings-defaults')
+  install_dir: get_option('datadir') / 'andromeda' / 'settings-defaults', install_tag: 'files')
