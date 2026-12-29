@@ -17,6 +17,11 @@ one_run() { # one_run SIZE
   printf '\n[weather]\nenabled = false\n\n[accessibility]\nui_scale = %s\n' "$1" >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
   with_noctalia '
     seen() { settle_shell; stable_grim "$OUT/$1.png"; }
+    # The graphics tile joins with a later reading, where the computer has one.
+    stats_drew() {
+      grep -q "panel \"stats\" open to first frame" "$OUT/noctalia.log" \
+        && grep -qE "GPU usage source: unavailable|in \"layer:andromeda-panel\": Graphics" "$OUT/noctalia.log"
+    }
     for page in appearance wallpaper desktop-dock lock-screen notifications launcher windows apps-tools power sound \
       keyboard-mouse accessibility wifi network phone-printers users-password privacy date-language updates-about bar:default; do
       "$NOCTALIA" msg settings-open "$page" > /dev/null
@@ -25,7 +30,14 @@ one_run() { # one_run SIZE
     "$NOCTALIA" msg settings-close > /dev/null
     for panel in control-center launcher calendar notification-center clipboard stats display-mode; do
       "$NOCTALIA" msg panel-open "$panel" > /dev/null
-      seen "panel-$panel"
+      if [[ $panel == stats ]]; then
+        # Its readings change all the time, so two pictures of it need never be the same.
+        wait_for "the stats panel did not draw" stats_drew
+        settle_shell
+        grim "$OUT/panel-stats.png"
+      else
+        seen "panel-$panel"
+      fi
       "$NOCTALIA" msg panel-close > /dev/null
       settle_shell
     done
