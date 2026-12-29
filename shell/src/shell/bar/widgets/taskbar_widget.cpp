@@ -87,23 +87,6 @@ namespace {
   constexpr float kDockSwell = 0.5F;
   constexpr const char* kDockMorePlace = "+";
 
-  // The pictures of an icon: its image, and the hands on a clock's.
-  void addImages(Node* node, std::vector<Image*>& images) {
-    if (auto* image = dynamic_cast<Image*>(node); image != nullptr) {
-      images.push_back(image);
-    }
-    for (const auto& child : node->children()) {
-      addImages(child.get(), images);
-    }
-  }
-  [[nodiscard]] std::vector<Image*> imagesIn(Node* icon) {
-    std::vector<Image*> images;
-    if (icon != nullptr) {
-      addImages(icon, images);
-    }
-    return images;
-  }
-
   // The pane behind the app in use, and the lighter one under the pointer.
   struct DockLens {
     float x = 0.0F;
@@ -502,7 +485,6 @@ void TaskbarWidget::placeDockTiles() {
         .name = tile.place,
         .tile = tile.area,
         .icon = tile.icon,
-        .images = imagesIn(tile.icon),
         .mark = tile.activeIndicator,
         .x = left + tile.area->x(),
     });
@@ -4006,6 +3988,15 @@ void TaskbarWidget::updateModels(bool combineWhenFull) {
   }
 }
 
+// The bar passes on events of other surfaces too, for its widgets' popups.
+bool TaskbarWidget::onOwnSurface(const PointerEvent& event) const {
+  const Node* top = root();
+  while (top->parent() != nullptr) {
+    top = top->parent();
+  }
+  return event.surface != nullptr && event.surface->sceneRoot() == top;
+}
+
 // The pill looks at the pointer itself and not through its icons: those move aside for it, and one that is built anew
 // under it is never told that it leaves. From an icon that is grown out of the pill to the screen's edge the pointer is
 // still on the pill, as on the dock.
@@ -4019,9 +4010,10 @@ void TaskbarWidget::trackDockPointer(const PointerEvent& event) {
   }
   float x = 0.0F;
   float y = 0.0F;
-  const bool over = moves
-      && Node::mapFromScene(root(), static_cast<float>(event.sx), static_cast<float>(event.sy), x, y) && x >= 0.0F
-      && x < root()->width() && y >= (m_motion.pointed() ? -dockIconOverhang() : 0.0F);
+  // Also outside the pill, where mapFromScene answers false.
+  (void)Node::mapFromScene(root(), static_cast<float>(event.sx), static_cast<float>(event.sy), x, y);
+  const bool over = moves && onOwnSurface(event) && x >= 0.0F && x < root()->width()
+      && y >= (m_motion.pointed() ? -dockIconOverhang() : 0.0F) && (m_motion.pointed() || y < root()->height());
   if (over && !m_drag.active) {
     m_motion.pointAt(x);
   } else {

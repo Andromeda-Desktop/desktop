@@ -73,16 +73,6 @@ public:
     markPaintDirty();
   }
 
-  // It is on its way across the screen: drawn where it is, to a part of a pixel, not on the nearest whole one.
-  [[nodiscard]] bool sliding() const noexcept { return m_sliding; }
-  void setSliding(bool sliding) {
-    if (m_sliding == sliding) {
-      return;
-    }
-    m_sliding = sliding;
-    markPaintDirty();
-  }
-
   // Samples only this texture sub-rect (u, v, width, height in 0..1), e.g. the part of a full-screen image a panel covers.
   void setUvRect(const std::array<float, 4>& uvRect) {
     if (m_uvRect == uvRect) {
@@ -139,7 +129,6 @@ private:
   bool m_monochromeTint = false;
   bool m_alphaMaskTint = false;
   bool m_premultiplied = false;
-  bool m_sliding = false;
   float m_radius = 0.0F;
   std::array<float, 4> m_uvRect{0.0F, 0.0F, 1.0F, 1.0F};
   Color m_borderColor = {0.0F, 0.0F, 0.0F, 0.0F};

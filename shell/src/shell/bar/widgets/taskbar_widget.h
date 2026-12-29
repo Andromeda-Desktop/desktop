@@ -345,6 +345,7 @@ private:
   // The pointer is over `area`, a place of the dock; and it may have left the pill.
   // Tells m_motion where the pointer is in the pill.
   void trackDockPointer(const PointerEvent& event);
+  [[nodiscard]] bool onOwnSurface(const PointerEvent& event) const;
   void moveDockTile(const InputArea* area);
   void pressDockTile(const InputArea* area, bool down);
   void markWorkspacesShown(std::vector<TaskModel>& tasks, const std::vector<WorkspaceModel>& workspaces) const;

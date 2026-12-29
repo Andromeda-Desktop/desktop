@@ -13,7 +13,7 @@ namespace {
   // The left edge of an icon that is drawn `scale` large around `centre`.
   float leftEdge(float centre, float scale, float renderScale) {
     Mat3 at = Mat3::translation(centre - kIcon * scale * 0.5F, 0.0F) * Mat3::scale(scale, scale);
-    snapOriginToPixels(at, renderScale);
+    snapOriginToPixels(at, renderScale, scale != 1.0F);
     return at.m[6];
   }
 
@@ -35,9 +35,16 @@ namespace {
     }
   }
 
+  // A surface that is drawn larger as a whole, as the island with a larger bar.
+  void checkScaledSurface() {
+    Mat3 at = Mat3::scale(1.25F, 1.25F) * Mat3::translation(10.3F, 7.1F);
+    snapOriginToPixels(at, 1.0F, false);
+    TEST_CHECK(at.m[6] == std::round(at.m[6]) && at.m[7] == std::round(at.m[7]));
+  }
+
   void checkTurned() {
     Mat3 turned = Mat3::translation(10.4F, 20.4F) * Mat3::rotation(0.3F);
-    snapOriginToPixels(turned, 1.0F);
+    snapOriginToPixels(turned, 1.0F, false);
     TEST_CHECK(turned.m[6] == 10.4F && turned.m[7] == 20.4F);
   }
 
@@ -46,6 +53,7 @@ namespace {
 int main() {
   checkRest();
   checkGrowth();
+  checkScaledSurface();
   checkTurned();
   return 0;
 }

@@ -13,7 +13,6 @@
 #include <vector>
 
 class Box;
-class Image;
 class Node;
 
 // What moves in the dock's pill (rulebook 9.4, In the panel): the lens that travels between apps, the icons that grow
@@ -26,7 +25,6 @@ public:
     std::string name;
     Node* tile = nullptr;
     Node* icon = nullptr; // null: nothing in it grows ("+N")
-    std::vector<Image*> images; // of the icon
     Box* mark = nullptr;
     float x = 0.0F; // in the pill, at rest
   };

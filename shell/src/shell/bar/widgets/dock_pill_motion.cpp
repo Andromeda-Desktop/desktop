@@ -4,7 +4,6 @@
 #include "render/animation/motion_service.h"
 #include "render/scene/node.h"
 #include "ui/controls/box.h"
-#include "ui/controls/image.h"
 #include "ui/style.h"
 
 #include <algorithm>
@@ -241,9 +240,7 @@ void DockPillMotion::drawIcons() {
     if (Node* icon = state->at.icon; icon != nullptr) {
       icon->setTransformOrigin(icon->width() * 0.5F, icon->height() * kIconRiseOrigin);
       icon->setScale(state->scale);
-    }
-    for (Image* image : state->at.images) {
-      image->setSliding(m_zoom > 0.0F || state->glideId != 0);
+      icon->setSliding(m_zoom > 0.0F || state->glideId != 0 || state->scale != 1.0F);
     }
     drawTile(*state);
   }

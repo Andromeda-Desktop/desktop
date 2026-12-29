@@ -1574,17 +1574,14 @@ namespace shell::dock {
       }
 
       const float paintScale = *slot.visualScale > 0.0F ? *slot.visualScale : slot.targetScale;
+      if (slot.iconNode != nullptr) {
+        slot.iconNode->setSliding(zoomActive || paintScale != 1.0F);
+      }
       if (!slot.carried) {
         applyHoverZoomZIndex(slot.area, paintScale);
       }
       if (!instance.drag.active()) {
         syncHoveredTooltipAnchor(slot.area, cfg, slot.iconBaseX, slot.iconBaseY, slot.size, paintScale);
-      }
-    }
-
-    for (std::size_t itemIndex = 0; itemIndex < itemCount; ++itemIndex) {
-      if (Image* icon = instance.items[itemIndex].iconImage; icon != nullptr) {
-        icon->setSliding(zoomActive);
       }
     }
 

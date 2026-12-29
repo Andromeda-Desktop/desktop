@@ -184,8 +184,6 @@ void Image::setFit(ImageFit fit) {
   updateLayout();
 }
 
-void Image::setSliding(bool sliding) { m_image->setSliding(sliding); }
-
 void Image::setUvRect(const std::array<float, 4>& uvRect) { m_image->setUvRect(uvRect); }
 
 void Image::setPadding(float padding) {

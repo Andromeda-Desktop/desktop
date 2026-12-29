@@ -400,7 +400,7 @@ void CairoGlyphRenderer::evictUnusedBefore(std::chrono::steady_clock::time_point
 
 void CairoGlyphRenderer::drawGlyph(
     float contentScale, float surfaceWidth, float surfaceHeight, float x, float baselineY, char32_t codepoint,
-    float fontSize, const Color& color, const Mat3& transform, float blur
+    float fontSize, const Color& color, const Mat3& transform, float blur, bool sliding
 ) {
   if (m_face == nullptr || m_backend == nullptr || codepoint == 0) {
     return;
@@ -427,7 +427,7 @@ void CairoGlyphRenderer::drawGlyph(
 
   // Snap the visible ink origin to the nearest buffer pixel so linear filtering
   // samples land on texel centers without the 1px texture pad biasing icon alignment.
-  snapOriginToPixels(world, contentScale);
+  snapOriginToPixels(world, contentScale, sliding);
 
   m_backend->drawGlyph(
       RenderGlyphDraw{

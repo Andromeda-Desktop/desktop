@@ -1379,9 +1379,7 @@ void RenderContext::drawNodeSelf(
     const auto* img = static_cast<const ImageNode*>(node);
     if (img->textureId() != 0) {
       Mat3 imageTransform = worldTransform;
-      if (!img->sliding()) {
-        snapOriginToPixels(imageTransform, renderScale);
-      }
+      snapOriginToPixels(imageTransform, renderScale, img->sliding());
       m_backend->drawImage(
           RenderImageDraw{
               .texture = img->textureId(),
@@ -1417,13 +1415,14 @@ void RenderContext::drawNodeSelf(
         const Mat3 shadowTransform = worldTransform * Mat3::translation(icon->shadowOffsetX(), icon->shadowOffsetY());
         m_glyphRenderer.drawGlyph(
             renderScale, sw, sh, 0.0F, 0.0F, icon->codepoint(), icon->fontSize(), shadowColor, shadowTransform,
-            icon->shadowBlur()
+            icon->shadowBlur(), icon->sliding()
         );
       }
       auto color = icon->color();
       color.a *= effectiveOpacity;
       m_glyphRenderer.drawGlyph(
-          renderScale, sw, sh, 0.0F, 0.0F, icon->codepoint(), icon->fontSize(), color, worldTransform
+          renderScale, sw, sh, 0.0F, 0.0F, icon->codepoint(), icon->fontSize(), color, worldTransform, 0.0F,
+          icon->sliding()
       );
     }
     break;
