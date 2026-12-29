@@ -220,9 +220,15 @@ namespace thumbnail_pipeline {
   }
 
   std::optional<Pixels> generate(const std::string& path, int targetPx) {
+    bool none = false;
+    return generateOrNone(path, targetPx, none);
+  }
+
+  std::optional<Pixels> generateOrNone(const std::string& path, int targetPx, bool& noThumbnailer) {
     return generateWith(path, targetPx, [](const std::string& file, int px) {
-      return !freedesktop_thumbnails::knownFailure(file) && freedesktop_thumbnails::generate(file, px);
-    });
+      return freedesktop_thumbnails::knownFailure(file) ? freedesktop_thumbnails::Answer::Failed
+                                                        : freedesktop_thumbnails::generate(file, px);
+    }, &noThumbnailer);
   }
 
   std::optional<Pixels> generateHere(const std::string& path, int targetPx) {
@@ -238,19 +244,24 @@ namespace thumbnail_pipeline {
     return rgb ? std::optional(finished(path, targetPx, *rgb, std::move(out))) : std::nullopt;
   }
 
-  std::optional<Pixels> generateWith(const std::string& path, int targetPx, const Thumbnailer& thumbnailer) {
+  std::optional<Pixels> generateWith(const std::string& path, int targetPx, const Thumbnailer& thumbnailer, bool* noThumbnailer) {
     if (auto here = generateHere(path, targetPx)) {
       return here;
     }
-    if (thumbnailer && thumbnailer(path, targetPx)) {
+    using freedesktop_thumbnails::Answer;
+    const Answer answer = thumbnailer ? thumbnailer(path, targetPx) : Answer::None;
+    if (noThumbnailer != nullptr) {
+      *noThumbnailer = answer == Answer::None;
+    }
+    if (answer == Answer::Ready) {
       const auto made = freedesktop_thumbnails::lookup(path, targetPx);
       return made ? fromFile(*made, targetPx) : std::nullopt;
     }
-    // Without a working Thumbnailer1 a WebP (common for wallpapers) still decodes in process, by libwebp only.
-    if (lowerExtension(path) != ".webp") {
+    // Without a Thumbnailer1 a WebP (common for wallpapers) still decodes in process, by libwebp only.
+    if (answer == Answer::Failed || lowerExtension(path) != ".webp") {
       return std::nullopt;
     }
-    kLog.info("no thumbnailer result for {}; decoding the WebP in process", path);
+    kLog.info("no thumbnailer for {}; decoding the WebP in process", path);
     Pixels out;
     const auto rgb = decodeFitted(FileUtils::readBinaryFile(path), targetPx, out.width, out.height, decodeWebPImage);
     return rgb ? std::optional(finished(path, targetPx, *rgb, std::move(out))) : std::nullopt;

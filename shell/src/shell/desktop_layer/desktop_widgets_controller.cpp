@@ -95,7 +95,11 @@ namespace {
 
 DesktopWidgetsController::DesktopWidgetsController() = default;
 
-DesktopWidgetsController::~DesktopWidgetsController() = default;
+DesktopWidgetsController::~DesktopWidgetsController() {
+  if (m_host != nullptr) {
+    m_host->setHandling({}); // its surfaces go after the menu that they would close
+  }
+}
 
 void DesktopWidgetsController::initialize(const DesktopWidgetsControllerServices& services) {
   m_wayland = &services.widgets.wayland;

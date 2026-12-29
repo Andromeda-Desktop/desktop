@@ -25,6 +25,9 @@ default_extent_fraction = 0.5
 [output.HEADLESS-1]
 workspace_axis = "vertical"
 
+[overview]
+style = "spaces"
+
 [keybinds]
 "Mod+MouseMiddle" = "layout-scroll-drag"
 EOF

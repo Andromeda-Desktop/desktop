@@ -235,6 +235,7 @@ namespace andromeda {
           boolean("background_render", &W::backgroundRender),
           boolean("tearing", &W::allowTearing),
           boolean("game", &W::game),
+          boolean("show_fps", &W::showFps),
           real("frame_limit", 0.0, kMostFrameLimit, &W::frameLimit),
           boolean("blur", &W::blur),
           boolean("blur_popups", &W::blurPopups),

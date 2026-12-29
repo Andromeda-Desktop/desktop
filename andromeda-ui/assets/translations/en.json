@@ -1262,6 +1262,7 @@
       "server-certificate": "Server certificate",
       "server-file-title": "Choose the server certificate",
       "server-name": "Server name ends with",
+      "server-name-needed": "Your user name doesn't say whose network this is. Enter the end of its server's name, such as example.edu. Your network's IT knows it.",
       "server-name-placeholder": "radius.example.edu",
       "server-view-name": "Server",
       "server-view-signed-by": "Signed by",
@@ -2145,6 +2146,7 @@
         "network": "No connection to Flathub",
         "old": "Needs a newer Flatpak",
         "other": "Couldn’t install",
+        "permissions": "Now wants more access than shown",
         "signature": "Stopped: not signed by Flathub",
         "space": "Not enough space",
         "timeout": "Flathub did not answer"
@@ -2802,6 +2804,10 @@
       "type": "Type your key"
     },
     "unlocked": "Unlocked",
+    "try-again-minutes": "Too many wrong passwords. Try again in {count} minute.",
+    "try-again-minutes-plural": "Too many wrong passwords. Try again in {count} minutes.",
+    "try-again-seconds": "Too many wrong passwords. Try again in {count} second.",
+    "try-again-seconds-plural": "Too many wrong passwords. Try again in {count} seconds.",
     "window-title": "Lock screen",
     "wrong-password": "Wrong password",
     "wrong-password-forgotten": "Wrong password. Forgot it? Another administrator of this computer can set a new one.",
@@ -2904,6 +2910,8 @@
       "action-no-service": "The service for this is not running. Try again.",
       "action-retry": "The request failed. Try again.",
       "link": "Andromeda Link",
+      "link-bluetooth-paired": "Paired with {device} over Bluetooth",
+      "link-bluetooth-paired-body": "Your phone showed the same code. If this wasn't you, remove it in Bluetooth settings.",
       "link-copy": "Copy",
       "link-open": "Open",
       "link-received-link": "Link from {device}",
@@ -2915,7 +2923,7 @@
       "link-hotspot-allow": "Use hotspot",
       "link-hotspot-always": "Always",
       "link-hotspot-ask": "Use {device}'s hotspot?",
-      "link-hotspot-ask-body": "This is too slow over Bluetooth. Your laptop leaves its Wi-Fi and has no internet until it's done, then joins your Wi-Fi again.",
+      "link-hotspot-ask-body": "This is too slow over Bluetooth. Your laptop may leave its Wi-Fi and have no internet until it's done, then it joins your Wi-Fi again.",
       "link-hotspot-decline": "Not now",
       "link-hotspot-joined": "Joining {device}'s hotspot",
       "link-hotspot-joined-body": "Bluetooth is too slow for this, so your laptop leaves its Wi-Fi for the phone's. Your Wi-Fi comes back when it's done.",
@@ -3161,6 +3169,11 @@
       "body-incompatible": "{plugin} targets plugin API {version}; this Andromeda supports API {oldest}–{current}.",
       "body-timeout": "{plugin} took too long to install.",
       "title": "Plugin not enabled"
+    },
+    "wants-permissions": {
+      "body-new": "It has not started. Switch it on in Settings to see what it asks for and allow it.",
+      "body": "It runs without them until you allow them. Open its page in Settings to see what it asks for.",
+      "title": "“{plugin}” asks for more permissions"
     }
   },
   "power": {
@@ -3281,9 +3294,18 @@
     "open-in-files": "Open in Files",
     "open-link-failed": "Couldn't open the link",
     "paste-hint": "or Ctrl V",
+    "place": "Drop or Ctrl\u00a0V",
     "paste-nothing": "Nothing to paste",
     "quick-look-unavailable": "Quick Look unavailable",
     "show-in-files": "Show in Files",
+    "board": {
+      "downloads-empty": "New downloads stand here",
+      "held": "On the Shelf",
+      "held-count": "On the Shelf · {count}",
+      "held-empty": "Drop files, links or text here, or press Ctrl V",
+      "recent-empty": "Files you open or save stand here",
+      "screenshots-empty": "Your screenshots lean here"
+    },
     "browser": {
       "back": "Back (Alt+Left)",
       "indexed-only": "Indexed locations only",
@@ -3307,6 +3329,7 @@
       "copy": "Copy",
       "copy-tooltip": "Click to copy",
       "folder": "Folder",
+      "keep": "Keep on the Shelf",
       "open": "Open",
       "open-link": "Open link",
       "remove": "Remove from Shelf",
@@ -4126,6 +4149,7 @@
       "text": "Text in pictures"
     },
     "games-page": {
+      "add": "Add a game",
       "at-most": "At most {rate} frames a second",
       "cool": "Cool",
       "cool-why": "Games draw at most 60 frames a second, for less heat and noise.",
@@ -4140,8 +4164,12 @@
       "on-limit": "{game} at most {limit} frames a second",
       "fast-refused": "Fast is not possible on this screen: {reason}",
       "like-all": "Like all games",
+      "feel-like-all": "Picture like all games",
+      "feel-smooth": "Smooth picture",
+      "feel-fast": "Fast picture",
+      "show-rate": "Show frame rate",
       "no-limit": "No limit",
-      "none-yet": "Games show here once you have played them.",
+      "none-yet": "Games show here once you have played them. Add any app that is missing.",
       "smooth": "Smooth",
       "smooth-why": "Only whole pictures, and always the newest one.",
       "tools": "Open the game tools while you play",
@@ -4836,8 +4864,13 @@
         "fills": "fills the space",
         "floats": "floats",
         "full-screen": "full screen",
+        "game": "counts as a game",
         "high": "{height} high",
         "more": "and more",
+        "not-game": "does not count as a game",
+        "tears": "shows each frame at once",
+        "whole": "shows whole pictures only",
+        "fps": "shows its frame rate",
         "on-top": "stays on top",
         "only-more": "has rules of its own",
         "opens-on": "opens on {place}",
@@ -4951,7 +4984,9 @@
       "greeting-startup": "At startup",
       "greeting-text": "Words",
       "greeting-wake": "After sleep",
-      "logo": "Andromeda logo",
+      "eye": "Eye that peeks over the edges",
+      "logo": "Andromeda logo above the clock",
+      "logo-login": "Andromeda logo on the login screen",
       "look": "Look",
       "look-centered": "Centered",
       "look-custom": "Your own",
@@ -5039,7 +5074,10 @@
       "place": "Where",
       "same": "The same dock",
       "shelf": "Folders as stacks",
+      "shelf-look": "Look",
+      "shelf-look-note": "Glass shelf shows every place at once. Classic is one list with tabs.",
       "size": "Size",
+      "the-shelf": "Shelf",
       "this-screen": "Only apps on this screen",
       "trash": "Trash",
       "add": "Add",
@@ -5083,6 +5121,7 @@
     },
     "navigation": {
       "groups": {
+        "shelf": "Shelf",
         "accessibility": "Accessibility",
         "audio": "Audio",
         "authentication": "Authentication",
@@ -5438,6 +5477,10 @@
           "filled-circles": "Circles",
           "random-icons": "Random icons"
         },
+        "shelf-design": {
+          "classic": "Classic",
+          "glass": "Glass shelf"
+        },
         "window-switcher-style": {
           "carousel": "Carousel",
           "compact": "Compact"
@@ -5617,8 +5660,8 @@
       "installed": "Installed",
       "loading": "Loading plugins…",
       "get": "Get plugins…",
-      "footnote": "Plugins run in a helper process and ask before they use the network or files.",
-      "footnote-precedence": "When two sources have the same plugin, the lower source wins. Plugins run in a helper process.",
+      "footnote": "Plugins are programs by other people. You see what each one asks for before it first starts.",
+      "footnote-precedence": "When two sources have the same plugin, the lower source wins.",
       "page-about": "About",
       "page-version": "Version",
       "page-source": "Source",
@@ -5630,9 +5673,15 @@
       "perm-process": "Run Commands",
       "perm-clipboard": "Read the Clipboard",
       "perm-environment": "Environment Variables",
+      "perm-calendar": "Read Your Calendar",
       "perm-files-read": "Read Files",
       "perm-files-write": "Write Files",
-      "page-permissions-footnote": "The plugin asks for these when you switch it on; it runs only after you allow all of them."
+      "page-permissions-footnote": "The plugin starts only after you allow these. If an update asks for more, it runs without that until you allow it.",
+      "allow-title": "Allow “{name}”?",
+      "allow-title-update": "“{name}” asks for more",
+      "allow-body": "This plugin asks for: {permissions}. Allow it only if you trust who made it.",
+      "allow-body-process": "Run Commands lets it do anything you can do.",
+      "allow": "Allow"
     },
     "schema": {
       "accessibility": {
@@ -6283,7 +6332,15 @@
         },
         "logo": {
           "label": "Andromeda Logo",
-          "description": "Above the clock; it comes to life at startup and after sleep"
+          "description": "Above the clock; it comes to life after sleep"
+        },
+        "logo-on-login": {
+          "label": "Andromeda Logo at Login",
+          "description": "Above the clock on the login screen; it comes to life at startup"
+        },
+        "eye": {
+          "label": "Peeking Eye",
+          "description": "The eye of the logo looks over the edges and shuts its eyes while you type your password"
         },
         "greeting": {
           "label": "Greeting",
@@ -7092,6 +7149,10 @@
         "window-switcher-show-all-outputs": {
           "description": "Off: only windows on the display where the switcher shows",
           "label": "Windows From All Displays"
+        },
+        "shelf-design": {
+          "description": "Files on glass boards, or in one list with tabs",
+          "label": "Shelf Look"
         },
         "window-switcher-style": {
           "description": "Choose the freestanding depth carousel or the boxed compact strip",
@@ -9911,6 +9972,14 @@
       "back": "Back to Game",
       "close": "Close Game",
       "close-sure": "Press Again",
+      "feel": "Picture",
+      "feel-fast": "Fast",
+      "feel-smooth": "Smooth",
+      "feel-usual": "Usual",
+      "show-rate": "Show FPS",
+      "holds-busy": "{app} is loading the processor",
+      "holds-heat": "Too hot: the processor slowed down",
+      "holds-heat-busy": "Too hot, with {app} loading it",
       "holds-display": "As fast as the display",
       "holds-graphics": "The graphics card is the limit",
       "holds-limit": "Held by the frame limit",
@@ -10173,6 +10242,7 @@
   "quick-share": {
     "app": "Quick Share",
     "offer": "{device} wants to share",
+    "offer-files": "{device} wants to share {count} files ({size})",
     "accept": "Accept",
     "decline": "Decline",
     "pin": "PIN {pin}",
@@ -10214,6 +10284,9 @@
     "delete-confirm": "Delete {count} item permanently?",
     "delete-confirm-plural": "Delete {count} items permanently?",
     "delete-permanently": "Delete Permanently",
+    "start-confirm": "“{name}” starts a program",
+    "start-confirm-detail": "Start it only if you trust where it came from.",
+    "start-program": "Start Program",
     "cancel": "Cancel",
     "untitled-folder": "untitled folder",
     "clean-up": "Clean Up",

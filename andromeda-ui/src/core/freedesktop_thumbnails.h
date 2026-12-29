@@ -14,11 +14,17 @@ namespace freedesktop_thumbnails {
   [[nodiscard]] std::optional<std::filesystem::path> lookup(const std::filesystem::path& path, int targetPx,
                                                             bool allowSmaller = true);
 
-  // A thumbnailer already failed on this version of the file (a fail/<app>/ entry with a matching Thumb::MTime).
+  // andromeda-thumbnailer already failed on this version of the file (its fail/ entry with a matching Thumb::MTime).
   [[nodiscard]] bool knownFailure(const std::filesystem::path& path);
 
-  // Asks Thumbnailer1 for a thumbnail and waits for its answer. True when it reports the file ready.
-  bool generate(const std::filesystem::path& path, int targetPx,
+  enum class Answer {
+    Ready,
+    Failed, // on this file, or no answer in time: its decoder must not run again outside the sandbox
+    None,   // no thumbnailer runs here, or none knows this type
+  };
+
+  // Asks Thumbnailer1 for a thumbnail and waits for its answer.
+  Answer generate(const std::filesystem::path& path, int targetPx,
                 std::chrono::milliseconds timeout = std::chrono::seconds(10));
 
 } // namespace freedesktop_thumbnails

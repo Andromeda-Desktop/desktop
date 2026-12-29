@@ -174,6 +174,27 @@ int main() {
     pump([&] { return agent->isResponseRequired(); });
   };
 
+  // Behind the lock screen no request has a helper, which could take a finger meant for the lock; the shown one starts
+  // again after the unlock, and one that came meanwhile follows it.
+  begin("l");
+  Helper beforeLock = nextHelper();
+  prompt(beforeLock);
+  agent->setHeld(true);
+  begin("m");
+  settle();
+  TEST_CHECK(beforeLock.closed() && noHelper() && !agent->hasPendingRequest() && ended.empty());
+  agent->setHeld(false);
+  for (const std::string cookie : {"l", "m"}) {
+    const Helper after = nextHelper();
+    TEST_CHECK(after.cookie == cookie);
+    prompt(after);
+    after.say("SUCCESS");
+    pump([&] { return ended.contains(cookie); });
+    TEST_CHECK(ended[cookie].empty());
+  }
+  ended.clear();
+  shown.clear();
+
   // A second and a third request wait: the first keeps its helper, and only it gets the answer.
   begin("a");
   Helper a = nextHelper();

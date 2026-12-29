@@ -532,7 +532,7 @@ namespace {
       if (w <= 0 || h <= 0 || data.empty()) {
         continue;
       }
-      if (static_cast<std::size_t>(w * h * 4) > data.size()) {
+      if (static_cast<std::uint64_t>(w) * static_cast<std::uint64_t>(h) > data.size() / 4) {
         continue;
       }
 

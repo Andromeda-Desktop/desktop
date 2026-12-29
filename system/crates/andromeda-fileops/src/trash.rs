@@ -95,9 +95,31 @@ fn ensure_trash(dir: &Path) -> io::Result<()> {
 /// owned by this user. No mode check: FAT, exFAT and NTFS drives show every folder as 0777.
 fn check_own_trash(dir: &Path) -> io::Result<()> {
     for path in [dir.to_path_buf(), dir.join("files"), dir.join("info")] {
-        let meta = fs::symlink_metadata(&path)?;
-        if !meta.is_dir() || meta.uid() != uid() {
-            return Err(io::Error::other(format!("{} is not a trash folder of this user", path.display())));
+        check_real_folder(&path)?;
+    }
+    Ok(())
+}
+
+fn check_real_folder(path: &Path) -> io::Result<()> {
+    let meta = fs::symlink_metadata(path)?;
+    if meta.is_dir() && meta.uid() == uid() {
+        return Ok(());
+    }
+    Err(io::Error::other(format!("{} is not a trash folder of this user", path.display())))
+}
+
+/// Before an item goes for good: a per-device trash that is not this user's own could lead out of the drive.
+pub fn check_delete(path: &Path) -> io::Result<()> {
+    let own = format!(".Trash-{}", uid());
+    let shared = Path::new(".Trash").join(uid().to_string());
+    for inside in path.ancestors().skip(1).filter(|dir| dir.ends_with("files") || dir.ends_with("info")) {
+        match inside.parent() {
+            // One without its info folder still empties: a missing part leads nowhere.
+            Some(dir) if dir.ends_with(&own) || dir.ends_with(&shared) => match check_own_trash(dir) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                _ => check_real_folder(inside)?,
+            },
+            _ => {}
         }
     }
     Ok(())
@@ -253,6 +275,25 @@ pub fn restore(entry: &Trashed) -> io::Result<PathBuf> {
     Ok(target)
 }
 
+/// An item to put back, from the home trash or from a per-device trash of this user. A drive names only places on it.
+pub fn restorable(trash_dir: &Path, name: &str) -> io::Result<Trashed> {
+    if trash_dir == home_trash()? {
+        return read_info(trash_dir, name);
+    }
+    check_own_trash(trash_dir)?;
+    let entry = read_info(trash_dir, name)?;
+    if !entry.original.starts_with(volume_top(trash_dir)) {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "Path= is not on this drive"));
+    }
+    Ok(entry)
+}
+
+/// The folder that `$topdir/.Trash/$uid` or `$topdir/.Trash-$uid` belongs to.
+fn volume_top(trash_dir: &Path) -> &Path {
+    let parent = trash_dir.parent().unwrap_or(Path::new("/"));
+    if parent.ends_with(".Trash") { parent.parent().unwrap_or(Path::new("/")) } else { parent }
+}
+
 /// Reads the original path from an info file, for items trashed by another program.
 pub fn read_info(trash_dir: &Path, name: &str) -> io::Result<Trashed> {
     let text = fs::read_to_string(trash_dir.join("info").join(format!("{name}.trashinfo")))?;
@@ -265,17 +306,7 @@ pub fn read_info(trash_dir: &Path, name: &str) -> io::Result<Trashed> {
         .find_map(|line| line.strip_prefix("Path="))
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "no Path="))?;
     let stored = PathBuf::from(OsString::from_vec(percent_decode_str(stored).collect()));
-    let original = if stored.is_absolute() {
-        stored
-    } else {
-        // Per-device trash: $topdir/.Trash/$uid or $topdir/.Trash-$uid.
-        let top = if trash_dir.parent().and_then(Path::file_name).is_some_and(|n| n == ".Trash") {
-            trash_dir.parent().and_then(Path::parent)
-        } else {
-            trash_dir.parent()
-        };
-        top.unwrap_or(Path::new("/")).join(stored)
-    };
+    let original = if stored.is_absolute() { stored } else { volume_top(trash_dir).join(stored) };
     if original.components().any(|c| c == Component::ParentDir) {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "'..' in Path="));
     }
@@ -325,6 +356,30 @@ mod tests {
         fs::set_permissions(&info_dir, fs::Permissions::from_mode(0o755)).expect("chmod");
         assert_eq!(restore(&entry).expect("restore"), entry.original);
         assert!(!entry.info().exists());
+    }
+
+    #[test]
+    fn a_drives_trash_that_leads_elsewhere_deletes_and_restores_nothing() {
+        let (drive, home) = (tempfile::tempdir().expect("tmp"), tempfile::tempdir().expect("tmp"));
+        fs::create_dir(home.path().join("Documents")).expect("mkdir");
+        let trash_dir = drive.path().join(format!(".Trash-{}", uid()));
+        fs::create_dir_all(trash_dir.join("info")).expect("mkdir");
+        std::os::unix::fs::symlink(home.path(), trash_dir.join("files")).expect("link");
+        let info = trash_dir.join("info/Documents.trashinfo");
+        fs::write(&info, "[Trash Info]\nPath=Documents\n").expect("write");
+        let item = trash_dir.join("files/Documents");
+        assert!(
+            check_delete(&item).is_err() && check_delete(&item.join("inside")).is_err() && check_delete(&info).is_err()
+        );
+        assert!(restorable(&trash_dir, "Documents").is_err());
+
+        fs::remove_file(trash_dir.join("files")).expect("unlink");
+        fs::create_dir(trash_dir.join("files")).expect("mkdir");
+        fs::write(&item, "x").expect("write");
+        assert!(check_delete(&item).is_ok() && check_delete(&info).is_ok());
+        assert_eq!(restorable(&trash_dir, "Documents").expect("info").original, drive.path().join("Documents"));
+        fs::write(&info, format!("[Trash Info]\nPath={}\n", home.path().join("a").display())).expect("write");
+        assert!(restorable(&trash_dir, "Documents").is_err(), "a drive puts nothing outside it");
     }
 
     #[test]

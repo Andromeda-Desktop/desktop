@@ -1,10 +1,12 @@
 #include "chrome/app_icons.h"
 
-#include "util/main_loop_worker.h"
+#include "core/desktop_entry.h"
 #include "protocols/xdg_dirs.h"
 #include "scene/text_buffer.h"
+#include "util/main_loop_worker.h"
 
 #include <array>
+#include <cstdint>
 #include <cairo.h>
 #include <cctype>
 #include <cstdlib>
@@ -43,51 +45,14 @@ namespace andromeda::ov {
       return dirs;
     }
 
-    // The value of `key` in the file's first group, or empty.
-    std::string keyValue(const fs::path& file, std::string_view key) {
-      std::ifstream in(file);
-      std::string line;
-      bool first = true;
-      while (std::getline(in, line)) {
-        if (!line.empty() && line.front() == '[') {
-          if (!first) {
-            break;
-          }
-          first = false;
-          continue;
-        }
-        if (line.size() > key.size() && line.compare(0, key.size(), key) == 0 && line[key.size()] == '=') {
-          return line.substr(key.size() + 1);
-        }
+    // The Icon= of the app's desktop entry; else the app id itself. An app picks its own id: one that is a path would
+    // have this process read a file of the app's choice.
+    std::string iconName(const std::string& appId) {
+      if (appId.contains('/') || appId.starts_with('.')) {
+        return {};
       }
-      return {};
-    }
-
-    // The Icon= of the app's .desktop file: by file name, then by StartupWMClass; else the app id itself.
-    std::string iconName(const std::string& appId, const std::vector<fs::path>& dirs) {
-      for (const std::string& name : {appId, lower(appId)}) {
-        for (const fs::path& dir : dirs) {
-          const fs::path file = dir / "applications" / (name + ".desktop");
-          std::error_code ec;
-          if (fs::is_regular_file(file, ec)) {
-            if (std::string icon = keyValue(file, "Icon"); !icon.empty()) {
-              return icon;
-            }
-          }
-        }
-      }
-      const std::string wanted = lower(appId);
-      for (const fs::path& dir : dirs) {
-        std::error_code ec;
-        for (const auto& entry : fs::directory_iterator(dir / "applications", ec)) {
-          if (entry.path().extension() == ".desktop" && lower(keyValue(entry.path(), "StartupWMClass")) == wanted) {
-            if (std::string icon = keyValue(entry.path(), "Icon"); !icon.empty()) {
-              return icon;
-            }
-          }
-        }
-      }
-      return lower(appId);
+      std::string icon = desktopEntryValue(appId, "Icon");
+      return icon.empty() ? lower(appId) : icon;
     }
 
     std::string gtkIconTheme() {
@@ -109,7 +74,10 @@ namespace andromeda::ov {
 
     std::optional<fs::path> findIcon(const std::string& name, const std::vector<fs::path>& dirs, const std::string& theme) {
       std::error_code ec;
-      if (name.starts_with('/')) {
+      if (name.empty()) {
+        return std::nullopt;
+      }
+      if (name.starts_with('/')) { // from the Icon= of an installed app's file
         return fs::is_regular_file(name, ec) ? std::optional<fs::path>(name) : std::nullopt;
       }
       std::vector<std::string> themes;
@@ -151,6 +119,20 @@ namespace andromeda::ov {
       return std::nullopt;
     }
 
+    // Of an icon's size by its header: a few kilobytes of PNG can hold gigabytes of pixels.
+    bool smallPng(const fs::path& file) {
+      constexpr std::uint32_t kLargest = 2048;
+      std::ifstream in(file, std::ios::binary);
+      std::array<unsigned char, 24> head{};
+      if (!in.read(reinterpret_cast<char*>(head.data()), head.size())) {
+        return false;
+      }
+      const auto at = [&](std::size_t i) {
+        return std::uint32_t{head[i]} << 24 | std::uint32_t{head[i + 1]} << 16 | std::uint32_t{head[i + 2]} << 8 | head[i + 3];
+      };
+      return at(16) <= kLargest && at(20) <= kLargest;
+    }
+
     Surface render(const fs::path& file, int px) {
       Surface out(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, px, px), cairo_surface_destroy);
       cairo_t* cr = cairo_create(out.get());
@@ -162,7 +144,8 @@ namespace andromeda::ov {
           g_object_unref(handle);
         }
       } else {
-        cairo_surface_t* png = cairo_image_surface_create_from_png(file.c_str());
+        cairo_surface_t* png = smallPng(file) ? cairo_image_surface_create_from_png(file.c_str())
+                                              : cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 0, 0);
         const int w = cairo_image_surface_get_width(png);
         const int h = cairo_image_surface_get_height(png);
         if (cairo_surface_status(png) == CAIRO_STATUS_SUCCESS && w > 0 && h > 0) {
@@ -262,7 +245,7 @@ namespace andromeda::ov {
         [id = std::string(appId), px]() -> Loaded {
           const std::vector<fs::path> dirs = dataDirs();
           std::string theme = gtkIconTheme();
-          const std::optional<fs::path> file = findIcon(iconName(id, dirs), dirs, theme);
+          const std::optional<fs::path> file = findIcon(iconName(id), dirs, theme);
           return {.surface = file.has_value() ? render(*file, px) : nullptr, .theme = std::move(theme)};
         },
         [this, key](Loaded loaded) {

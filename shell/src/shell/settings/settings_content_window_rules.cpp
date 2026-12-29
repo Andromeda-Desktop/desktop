@@ -365,6 +365,15 @@ namespace settings {
     if (settings.maximize == true) {
       parts.push_back(text("says.fills"));
     }
+    if (settings.game) {
+      parts.push_back(text(*settings.game ? "says.game" : "says.not-game"));
+    }
+    if (settings.tearing) {
+      parts.push_back(text(*settings.tearing ? "says.tears" : "says.whole"));
+    }
+    if (settings.showFps == true) {
+      parts.push_back(text("says.fps"));
+    }
     if (settings.width && settings.height) {
       parts.push_back(i18n::tr(
           "settings.window-rules.says.size", "width", std::to_string(*settings.width), "height",

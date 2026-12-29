@@ -1,10 +1,10 @@
 #pragma once
 
-// The fragment shaders of LogoMark (contract: TextureShaderDraw). They work in the units of the logo's 512 x 512
+// The fragment shaders of LogoMark and LockEye (contract: TextureShaderDraw). They work in the units of the logo's 512 x 512
 // artwork: u_x, u_y, u_w, u_h place the node's rect there, and u_px is the size of one device pixel.
 // GLSL ES 1.0; every colour below is premultiplied.
 
-// The eye: a black visor in a white border, with open pupils or the logo's closed smile.
+// The eye: a black visor in a white border, with open pupils, the logo's closed smile or eyes shut tight.
 #define LOGO_SHADER_EYE                                                                                                \
   R"(
 precision highp float;
@@ -13,7 +13,7 @@ uniform sampler2D u_texture;
 uniform float u_opacity;
 uniform float u_x, u_y, u_w, u_h, u_px;
 uniform float u_eye_x, u_eye_y, u_eye_w, u_eye_h, u_eye_turn, u_eye_alpha, u_shadow;
-uniform float u_open, u_lid, u_look_x, u_look_y, u_sheen;
+uniform float u_open, u_flat, u_lid, u_look_x, u_look_y, u_sheen;
 
 vec4 over(vec4 below, vec4 above) { return above + below * (1.0 - above.a); }
 vec4 ink(vec3 color, float a) { return vec4(color * a, a); }
@@ -52,7 +52,7 @@ vec4 eye(vec2 at) {
   } else {
     // The pill flattens to a dash, and the dash spreads into the smile: a shallow parabola with round ends.
     float reach = mix(20.0, 6.5, u_open);
-    float depth = mix(9.0, 0.0, u_open);
+    float depth = mix(9.0, 0.0, u_open) * (1.0 - u_flat);
     float x = clamp(q.x, -reach, reach);
     float slope = 2.0 * depth * x / (reach * reach);
     vec2 from = q - vec2(x, depth * (1.0 - x * x / (reach * reach)));

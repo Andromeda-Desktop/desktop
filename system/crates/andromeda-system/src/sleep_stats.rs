@@ -143,9 +143,14 @@ pub fn record(text: &str, max_hw_sleep_us: Option<u64>) -> Option<Record> {
     Some(Record { slept_s, drain_w, hw_sleep_pct })
 }
 
-/// The daemon's copy of [`PHASES`]: in `RUNTIME_DIRECTORY` (tests point it at a temp dir).
+/// The daemon's copy of [`PHASES`]: in the one of `RUNTIME_DIRECTORY` that is the daemon's own (tests point it at a temp dir).
 pub fn phases_path() -> std::path::PathBuf {
-    std::env::var_os("RUNTIME_DIRECTORY").map_or_else(|| PHASES.into(), |d| Path::new(&d).join("sleep-phases"))
+    let dirs = std::env::var_os("RUNTIME_DIRECTORY").unwrap_or_default();
+    std::env::split_paths(&dirs)
+        .filter(|dir| dir.is_absolute() && !dir.ends_with("faillock"))
+        .map(|dir| dir.join("sleep-phases"))
+        .next()
+        .unwrap_or_else(|| PHASES.into())
 }
 
 /// Takes the hook lines left since the last call and returns the sleep they describe.

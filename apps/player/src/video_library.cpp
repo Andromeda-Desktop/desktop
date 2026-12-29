@@ -295,8 +295,12 @@ std::optional<thumbnail_pipeline::Pixels> VideoLibrary::picture(const std::strin
     if (auto kept = thumbnail_pipeline::readCopy(*copy)) {
       return kept;
     }
-    if (auto made = thumbnail_pipeline::generate(file, px)) {
+    bool noThumbnailer = false;
+    if (auto made = thumbnail_pipeline::generateOrNone(file, px, noThumbnailer)) {
       return made;
+    }
+    if (!noThumbnailer) {
+      return std::nullopt; // the sandboxed one failed on this file: its decoder does not run on it in this process
     }
     // No thumbnailer here, or none that knows this video: a frame of our own, a tenth in, past a black start or a title.
     constexpr int kWidth = 320;

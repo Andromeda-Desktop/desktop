@@ -5,6 +5,7 @@
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "core/timer_manager.h"
+#include "dbus/caller.h"
 #include "dbus/session_bus.h"
 #include "util/string_utils.h"
 
@@ -2460,6 +2461,7 @@ void MprisService::clearPlayerState(const std::string& busName) {
   m_players.erase(busName);
   m_trackLists.erase(busName);
   m_logicalTrackSignatures.erase(busName);
+  m_fetchesArt.erase(busName);
   m_positionOffsetsUs.erase(busName);
   if (auto it = m_positionResyncTimers.find(busName); it != m_positionResyncTimers.end()) {
     TimerManager::instance().cancel(it->second);
@@ -3084,6 +3086,21 @@ std::tuple<bool, std::string, std::vector<std::string>> MprisService::onGetPlaye
   return {true, *m_pinnedPlayerPreference, m_preferredPlayers};
 }
 
+std::string MprisService::artUrlOf(const std::string& busName, std::string url) const {
+  if (!url.starts_with("http://") && !url.starts_with("https://")) {
+    return url;
+  }
+  auto known = m_fetchesArt.find(busName);
+  if (known == m_fetchesArt.end()) {
+    const auto player = busCaller(m_bus.connection(), busName);
+    if (!player.has_value()) {
+      return {}; // it has just left, or the bus cannot say who it is: asked again with the next song
+    }
+    known = m_fetchesArt.emplace(busName, player->network).first;
+  }
+  return known->second ? url : std::string{};
+}
+
 MprisPlayerInfo MprisService::readPlayerInfoFromProperties(
     const std::string& busName, const std::map<std::string, sdbus::Variant>& rootProps,
     const std::map<std::string, sdbus::Variant>& playerProps
@@ -3102,7 +3119,7 @@ MprisPlayerInfo MprisService::readPlayerInfoFromProperties(
       .artists = std::move(artists),
       .album = get_string_from_variant(metadata, "xesam:album"),
       .sourceUrl = get_string_from_variant(metadata, "xesam:url"),
-      .artUrl = get_string_from_variant(metadata, "mpris:artUrl"),
+      .artUrl = artUrlOf(busName, get_string_from_variant(metadata, "mpris:artUrl")),
       .loopStatus = get_string_from_props_or(playerProps, "LoopStatus", "None"),
       .shuffle = get_bool_from_props(playerProps, "Shuffle"),
       .volume = get_double_from_props(playerProps, "Volume", 1.0),

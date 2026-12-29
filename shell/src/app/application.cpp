@@ -684,6 +684,14 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
     m_pluginManager.setOnSourceUpdated([this](const std::string& sourceName) {
       m_settingsWindow.invalidatePluginSourceCache(sourceName);
     });
+    m_pluginManager.setOnPermissionsWanted([this](const scripting::PluginManifest& manifest) {
+      if (!m_settingsWindow.askPluginPermissions(manifest)) {
+        notify::info(
+            kShellNotificationAppName, i18n::tr("plugins.wants-permissions.title", "plugin", manifest.name),
+            i18n::tr("plugins.wants-permissions.body-new"), NoticeTarget::SettingsPage{"plugins"}
+        );
+      }
+    });
     m_pluginManager.setOnEnabled([this](std::string_view pluginId) { m_pluginServiceHost.enablePlugin(pluginId); });
   });
   runStartupPhase("initIpc", [this] { initIpc(); });

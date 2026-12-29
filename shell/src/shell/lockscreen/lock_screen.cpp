@@ -412,15 +412,9 @@ bool LockScreen::startLock(const LockLifecycle::Request& request) {
   }
   syncInstances();
   if (m_instances.empty()) {
-    if (m_lifecycle.relockMode()) {
-      kLog.error("no surface for the lock screen; the session stays locked behind the blank");
-      return true;
-    }
-    // The compositor still answers this request; endLock() fires the abort hook then.
-    kLog.warn("no outputs available for lock screen");
-    abortLockStart();
-    m_transitionSuppressed = false;
-    return false;
+    // Never the desktop: the surface check tries again, then restarts the process.
+    kLog.error("no surface for the lock screen; the session stays locked behind the blank");
+    return true;
   }
   wl_display_flush(m_wayland->display());
   return true;
@@ -997,7 +991,7 @@ LockIntro LockScreen::wakeIntro() const {
     return {};
   }
   const LockscreenConfig& lock = lockscreenSettings(m_configService->config());
-  return {.greeting = lock.greeting && lock.greetingOnWake, .logo = lock.logo};
+  return {.greeting = lock.greeting && lock.greetingOnWake, .logo = lock.logo, .eye = lockEyeShown(lock)};
 }
 
 LockIntro LockScreen::lockIntro() const {
@@ -1005,7 +999,7 @@ LockIntro LockScreen::lockIntro() const {
     return {};
   }
   const LockscreenConfig& lock = lockscreenSettings(m_configService->config());
-  return {.greeting = lock.greeting && lock.greetingOnLock};
+  return {.greeting = lock.greeting && lock.greetingOnLock, .eye = lockEyeShown(lock)};
 }
 
 void LockScreen::setStatus(AuthColumn::Status status) {
@@ -1466,6 +1460,7 @@ void LockScreen::handleLocked(void* data, ext_session_lock_v1* /*lock*/) {
   self->m_accountNotice.clear();
   self->m_statusKind = StatusKind::Info;
   self->m_rejectedPasswords = 0;
+  self->m_passwordPause.clear();
   if (self->passwordOnly()) {
     self->m_status = i18n::tr("lockscreen.password-required");
   }
@@ -2160,6 +2155,15 @@ void LockScreen::tryAuthenticate() {
   if (m_password.empty() && !allowEmptyPassword) {
     return;
   }
+  if (const auto left = m_passwordPause.left(std::chrono::milliseconds(bootTimeMillis())); left.count() > 0) {
+    m_password.clear();
+    const auto minutes = std::chrono::ceil<std::chrono::minutes>(left);
+    m_status = left < std::chrono::minutes(1) ? i18n::trp("lockscreen.try-again-seconds", static_cast<long>(left.count()))
+                                              : i18n::trp("lockscreen.try-again-minutes", static_cast<long>(minutes.count()));
+    m_statusKind = StatusKind::PasswordError;
+    updatePromptOnSurfaces();
+    return;
+  }
 
   // The wrong-password line offers the sensor only if it was listening when the password went in.
   m_fingerprintListened = m_fingerprint != nullptr && fingerprintEnabled() && m_fingerprint->available();
@@ -2276,6 +2280,11 @@ void LockScreen::handleAuthResult(LatestRequest::Ticket request, const PamAuthen
     if (++m_rejectedPasswords == kMaxRejectedPasswords) {
       kLog.info("{} wrong passwords", m_rejectedPasswords);
       requirePassword(PasswordRequirement::Reason::Attempts);
+    } else if (m_rejectedPasswords > kMaxRejectedPasswords && result.message.empty()) {
+      kLog.warn("pam_faillock does not limit wrong passwords; the lock screen does");
+      m_passwordPause.rejected(
+          std::chrono::milliseconds(bootTimeMillis()), m_rejectedPasswords - kMaxRejectedPasswords
+      );
     }
   }
   updatePromptOnSurfaces();

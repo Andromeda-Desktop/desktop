@@ -2,6 +2,7 @@
 
 #include "app/app_popover.h"
 #include "app/pane_slide.h"
+#include "app/sidebar_strip.h"
 #include "core/deferred_close.h"
 #include "core/shown_timer.h"
 #include "ui/controls/context_menu.h"
@@ -93,11 +94,10 @@ public:
     // The content builder lays out for the width and height it gets: a size change rebuilds the scene, once an
     // interactive resize ends.
     bool contentFollowsSize = false;
-    float headerTopInset = 0.0F; // extra logical space above the header row
     FirstSizeAxis firstWidth;
     FirstSizeAxis firstHeight;
-    bool sidebarRail = true; // a narrow window shrinks the sidebar to an icon rail
-    float floatingSidebarInset = 0.0F; // header: false, logical px: a floating sidebar leaves the content's caption free
+    float narrowBelow = 760.0F;  // logical px of window: a narrower one keeps a strip of icons of its sidebar
+    float stripInset = 0.0F;     // logical px: the whole sidebar's icons stand this much further in than the strip's
   };
 
   // Builds the content under the header; called on open, on requestRebuild(), when the scale changes and, with
@@ -113,6 +113,8 @@ public:
   void syncMenuBar();
   // Grows each time a window of this process gains focus; 0 for a window never focused.
   [[nodiscard]] std::uint64_t focusOrder() const noexcept { return m_focusOrder; }
+  // When the window last gained focus; the epoch before that.
+  [[nodiscard]] std::chrono::steady_clock::time_point focusedAt() const noexcept { return m_focusedAt; }
   ~AppWindow();
 
   AppWindow(const AppWindow&) = delete;
@@ -127,7 +129,17 @@ public:
   }
 
   void setContentBuilder(ContentBuilder builder) { m_builder = std::move(builder); }
+  // Under Config::narrowBelow it is asked for a strip of icons, or for the whole sidebar at its own width, which opens
+  // over the content from the strip. An icon stands at the same height in both, so a click aimed at it still lands.
   void setSidebarBuilder(SidebarBuilder builder) { m_sidebarBuilder = std::move(builder); }
+  // For a sidebar that shows one of several sections: the strip shows their symbols and the section opens beside it, so the
+  // builder makes no strip. `choose` puts a section in the sidebar.
+  void setSidebarSections(std::function<SidebarSections()> sections, std::function<void(std::size_t)> choose) {
+    m_sections = std::move(sections);
+    m_chooseSection = std::move(choose);
+  }
+  // The sections, or the one in the sidebar, changed.
+  void refreshSidebarStrip();
   // App controls in the header between the title and the window buttons (rulebook 9.12: view switch, search).
   void setHeaderAccessoryBuilder(std::function<std::unique_ptr<Node>()> builder) {
     m_headerAccessory = std::move(builder);
@@ -246,8 +258,19 @@ public:
   void setSidebarVisible(bool visible);
   // Keep the sidebar out of content layout; reveal from the window edge or pin using the normal toggle.
   void setSidebarFloating(bool floating);
-  // Search can take focus in a hidden floating sidebar without pinning it open.
-  void revealSidebarForFocus();
+  // Shows or hides the sidebar, or a narrow window's strip, beside the content; nothing covers the content.
+  void setSidebarDocked(bool docked);
+  [[nodiscard]] bool sidebarDocked() const noexcept { return m_sidebarVisible; }
+  // The whole sidebar lies over the content when it shows: in a narrow window, or when it floats.
+  [[nodiscard]] bool sidebarOverlays() const noexcept { return m_sidebarFloating || m_compact; }
+  // Closes a sidebar that lies over the content. False when there is none.
+  bool closeSidebarOverlay();
+  // Something in the sidebar was chosen: one that lies over the content in a narrow window goes, unless the pointer is on it.
+  void sidebarChosen();
+  // Shows the whole sidebar, for its search field.
+  void revealSidebar();
+  // A drag over the window, in scene coordinates: the strip opens under it as under the pointer. nullopt: it left.
+  void dragOverSidebar(std::optional<std::pair<float, float>> at);
   // Gives the keys to the content when a hiding sidebar had them.
   void setContentFocus(std::function<void()> focus) { m_contentFocus = std::move(focus); }
   // The user's show/hide: this one is saved and restored at the next start.
@@ -257,7 +280,7 @@ public:
   // The header accessory builds again in place (setHeaderAccessoryBuilder).
   void rebuildHeaderAccessory();
   [[nodiscard]] bool sidebarVisible() const noexcept {
-    return m_sidebarFloating ? m_floatingSidebarShown : m_sidebarVisible;
+    return sidebarOverlays() ? m_floatingSidebarShown : m_sidebarVisible;
   }
   // Runs before the layout that gives the content a new size (px): the window resized or its sidebar toggled. Content that
   // sizes its own parts sets them here, and that one layout places them.
@@ -471,6 +494,8 @@ private:
   Config m_config;
   ContentBuilder m_builder;
   SidebarBuilder m_sidebarBuilder;
+  std::function<SidebarSections()> m_sections;
+  std::function<void(std::size_t)> m_chooseSection;
   std::function<std::unique_ptr<Node>()> m_headerAccessory;
   std::optional<std::string> m_updateVersion; // the verified update that waits for Restart
   Node* m_updateButtons[2] = {nullptr, nullptr}; // the header's labelled button and its fold
@@ -528,7 +553,7 @@ private:
   std::function<void(float, float)> m_captionMenu;
   void applyCaption();
   std::function<void()> m_titleClick;
-  bool m_compact = false; // narrow window: icon-rail sidebar
+  bool m_compact = false; // a narrow window whose sidebar builder makes the strip
   void swapSidebar(Renderer& renderer, float height);
   Node* m_titleRow = nullptr;
   Button* m_sidebarButton = nullptr;
@@ -552,10 +577,34 @@ private:
   void placeFloatingSidebar(float height, float margin);
   [[nodiscard]] bool focusInside(const Node* subtree) const noexcept;
   [[nodiscard]] bool focusInFloatingSidebar() const noexcept;
+  void attachFloatingSidebar(Renderer& renderer, float height, float margin);
+  std::unique_ptr<Flex> buildSidebarList(Renderer& renderer, float width, float height);
+  // The window is narrow and keeps a strip of its sidebar.
+  [[nodiscard]] bool stripped() const noexcept { return m_compact || (m_sidebarFloating && m_sections != nullptr); }
+  // The whole sidebar stands over the strip that it takes the place of.
+  [[nodiscard]] bool unfolded() const noexcept { return m_compact && (m_floatingSidebarShown || m_panelMix > 0.0F); }
+  void foldSidebar(); // at once, before the scene changes
+  struct SidebarSpot {
+    bool strip = false;
+    bool panel = false; // on what shows of the whole sidebar
+    bool edge = false;  // where a sidebar without a strip comes from
+  };
+  [[nodiscard]] SidebarSpot sidebarSpot(float x, float y) const;
+  void pressBesideSidebar(const PointerEvent& event);
+  void chooseSection(std::size_t section);
   InputArea* m_floatingSidebar = nullptr;
+  // Inside it: the slot, which clips a card that slides, the card's shadow, and the card with what it holds.
+  Node* m_floatingSlot = nullptr;
+  Box* m_floatingShade = nullptr;
+  Node* m_floatingView = nullptr;
+  Box* m_floatingCard = nullptr;
   float m_floatingSidebarBuildHeight = 0.0F;
-  Flex* m_sidebarNode = nullptr;
+  Flex* m_dockNode = nullptr;    // beside the content: the sidebar, or the strip
+  Flex* m_sidebarNode = nullptr; // holds what the builder made: m_dockNode, or in m_floatingSidebar
   Flex* m_sidebarList = nullptr;
+  SidebarStrip* m_strip = nullptr;
+  std::optional<std::size_t> m_sectionDue; // the pointer rests on its symbol
+  Timer m_sectionTimer;
   InputArea* m_sidebarGrip = nullptr; // over the sidebar's edge (config sidebarResizable)
   float m_sidebarWide = 0.0F;         // the full sidebar's width in logical px
   void buildSidebarGrip();
@@ -629,8 +678,9 @@ private:
     float gap = 0.0F;
   };
   [[nodiscard]] Pane pane(float bodyWidth, float sidebarMix) const noexcept;
-  [[nodiscard]] float sidebarFullWidth() const noexcept;
-  [[nodiscard]] float dockWidth() const noexcept; // sidebarFullWidth(), or 0 for a floating sidebar
+  [[nodiscard]] float dockWidth() const noexcept; // of the sidebar or strip beside the content; 0 without one
+  [[nodiscard]] float dockTop() const noexcept;
+  [[nodiscard]] float dockBottom() const noexcept;
   void dockSidebar();
   void showSidebar();
   [[nodiscard]] float headerLeading(float sidebarWidth) const noexcept;
@@ -653,6 +703,8 @@ private:
   bool m_floatingSidebarPendingReveal = false;
   std::function<void()> m_contentFocus;
   std::uint32_t m_sidebarAnim = 0;
+  float m_panelMix = 0.0F; // how far a sidebar over the content is out
+  std::uint32_t m_panelAnim = 0;
   std::unique_ptr<ContextMenuPopup> m_menu;
   std::unique_ptr<class SelectDropdownPopup> m_select;
   std::unique_ptr<AppPopover> m_popover;
@@ -668,4 +720,5 @@ private:
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true); // deferred lambdas skip a destroyed window
   std::vector<MenuBarItem> m_menuBar; // as last sent
   std::uint64_t m_focusOrder = 0;
+  std::chrono::steady_clock::time_point m_focusedAt;
 };

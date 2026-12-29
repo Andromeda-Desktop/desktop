@@ -30,10 +30,11 @@ namespace {
     }
   }
 
-  // Addresses go to xdg-email as positional words: one that starts with '-' would be read as an option.
+  // Addresses go to xdg-email as positional words: one that starts with '-' would be read as an option, and the rest are
+  // the marks of a mailto address, which can name a file to attach.
   bool plainAddress(const std::string& address) {
     return !address.empty() && address.front() != '-' && address.find('@') != std::string::npos
-        && address.find_first_of(" \t\r\n") == std::string::npos;
+        && address.find_first_of(" \t\r\n?&=%#") == std::string::npos;
   }
 
   // Empty when an address is unsafe to pass on.
