@@ -431,7 +431,7 @@ fn bwrap(args: &[OsString], input: &Path, work: &Path, status: Option<OwnedFd>) 
     c.fd_mappings(fds).map_err(|_| "fd mapping".to_string())?;
     c.args(["--user", "--scope", "--quiet", "--collect", "--slice=background.slice"]);
     // A hostile file can make a decoder balloon or fork: cap memory (no swap) and tasks per thumbnail.
-    c.args(["-p", "MemoryMax=512M", "-p", "MemorySwapMax=0", "-p", "TasksMax=32", "--"]);
+    c.args(["-p", "MemoryMax=512M", "-p", "MemorySwapMax=0", "-p", "TasksMax=128", "--"]);
     c.args(["bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--clearenv"]);
     if let Some(fd) = status_fd {
         c.args(["--json-status-fd", &fd.to_string()]);
