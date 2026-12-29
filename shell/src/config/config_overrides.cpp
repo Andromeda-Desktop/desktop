@@ -927,9 +927,20 @@ bool ConfigService::mutateOverrides(
 
   // An override that now matches the merged config carries no information; drop it so the file only
   // holds real deviations.
+  std::optional<Config> parsedNext;
   for (const auto& [path, value] : overrides) {
-    if (!overridePresenceIsSemantic(path) && !overridePathEffectiveInTable(path, next)) {
+    if (overridePresenceIsSemantic(path)) {
+      continue;
+    }
+    if (!parsedNext.has_value()) {
+      parsedNext = configForOverrides(next);
+      if (!parsedNext.has_value()) {
+        break; // no override can be compared, so each stays
+      }
+    }
+    if (!overridePathEffectiveInTable(path, next, &*parsedNext)) {
       erasePath(next, path);
+      parsedNext.reset();
     }
   }
 
