@@ -1,16 +1,20 @@
 #include "workspace/scratchpad.h"
 
 #include "core/animation_loop.h"
-#include "input/cursor.h"
-#include "input/seat.h"
+#include "core/session_state.h"
+#include "model/focus_port.h"
+#include "model/model_context.h"
+#include "model/model_events.h"
+#include "model/overview_port.h"
+#include "model/pointer_port.h"
 #include "output/output.h"
-#include "overview/overview.h"
+#include "output/screens.h"
 #include "scene/animation_settings.h"
 #include "scene/effect_registry.h"
 #include "scene/surface_blur.h"
-#include "server/server.h"
 #include "view/view.h"
 #include "wlr.h"
+#include "workspace/displaced_windows.h"
 #include "workspace/workspace.h"
 #include "workspace/workspace_settings.h"
 
@@ -31,16 +35,16 @@ namespace andromeda {
     // Presented opacity at or below which a fading window counts as hidden.
     constexpr float kFadedOutOpacity = 0.002F;
 
-    wlr_box areaOrOutput(Server& server, Output* output, wlr_box area) {
+    wlr_box areaOrOutput(const Screens& screens, Output* output, wlr_box area) {
       if (area.width <= 0 || area.height <= 0) {
-        wlr_output_layout_get_box(server.outputLayout(), output->wlr(), &area);
+        wlr_output_layout_get_box(screens.layout(), output->wlr(), &area);
       }
       return area;
     }
 
     // Where the floating members keep their places.
-    wlr_box floatingArea(Server& server, Output* output) {
-      return output != nullptr ? areaOrOutput(server, output, output->floatingArea()) : wlr_box{};
+    wlr_box floatingArea(const Screens& screens, Output* output) {
+      return output != nullptr ? areaOrOutput(screens, output, output->floatingArea()) : wlr_box{};
     }
 
     bool sameBox(const wlr_box& first, const wlr_box& second) {
@@ -48,10 +52,7 @@ namespace andromeda {
     }
 
     // Opening the overview hides every scratchpad, and nothing shows one again until it closes.
-    bool overviewOpen(Server& server) {
-      const Overview* overview = server.overview();
-      return overview != nullptr && overview->active();
-    }
+    bool overviewOpen(const ModelContext& model) { return model.ports.overview->active(); }
 
     // A pad's `[[scratchpad]]` definition, or null when it has none, as the implicit pad does.
     const ScratchpadConfig* definitionFor(std::string_view name) {
@@ -61,9 +62,9 @@ namespace andromeda {
     }
   } // namespace
 
-  ScratchpadManager::ScratchpadManager(Server& server, wlr_scene_tree* root, wlr_scene_tree* raisedRoot)
-      : m_server(&server), m_root(root), m_raisedRoot(raisedRoot) {
-    m_server->animationLoop().add(*this);
+  ScratchpadManager::ScratchpadManager(const ModelContext& model, wlr_scene_tree* root, wlr_scene_tree* raisedRoot)
+      : m_model(model), m_root(root), m_raisedRoot(raisedRoot) {
+    m_model.animation.add(*this);
     const auto& scratchpads = scratchpadSettings();
     if (scratchpads.empty()) {
       m_scratchpads.try_emplace(std::string(kImplicitScratchpad));
@@ -75,7 +76,7 @@ namespace andromeda {
   }
 
   ScratchpadManager::~ScratchpadManager() {
-    m_server->animationLoop().remove(*this);
+    m_model.animation.remove(*this);
     for (auto& [output, rect] : m_dimRects) {
       wlr_scene_node_destroy(&rect->node);
     }
@@ -229,7 +230,7 @@ namespace andromeda {
 
   Output* ScratchpadManager::restoreOutputFor(const View* view) const {
     const Entry* entry = view != nullptr ? findEntry(view->placementRoot()) : nullptr;
-    return entry != nullptr ? m_server->outputFromName(entry->returnOutput) : nullptr;
+    return entry != nullptr ? m_model.screens.fromName(entry->returnOutput) : nullptr;
   }
 
   bool ScratchpadManager::moveToScratchpad(View* view, std::string_view name, Output* invokingOutput) {
@@ -265,7 +266,7 @@ namespace andromeda {
   ) {
     assert(!view->attached());
     Scratchpad* scratchpad = findScratchpad(name);
-    if (scratchpad == nullptr || invokingOutput == nullptr || m_server == nullptr || m_root == nullptr) {
+    if (scratchpad == nullptr || invokingOutput == nullptr || m_root == nullptr) {
       return false;
     }
     if (view == nullptr || !view->mapped()) {
@@ -399,11 +400,11 @@ namespace andromeda {
     view->notifyOutputScale();
     output->updateVrr();
     output->updateHdr();
-    m_server->scheduleIpcWindowsEvent();
+    m_model.ports.events->windowsChanged();
     // A focused window that ends up off screen gives up focus: its scratchpad may be hidden, or may show another
     // window on its own.
     if (admission == Admission::Interactive || (wasActivated && !presents(*scratchpad, view))) {
-      m_server->refocus(sourceOutput);
+      m_model.ports.focus->refocus(sourceOutput);
     }
     return true;
   }
@@ -439,7 +440,7 @@ namespace andromeda {
       state->active = false;
     }
     Output* output = state->output;
-    const wlr_box targetArea = floatingArea(*m_server, output);
+    const wlr_box targetArea = floatingArea(m_model.screens, output);
     const auto& animation = animationSettings();
     const auto& scratchpad = animation.scratchpad;
     const bool animate = animateTransition && output != nullptr && animation.enabled && scratchpad.enabled;
@@ -543,8 +544,8 @@ namespace andromeda {
       }
     }
 
-    const wlr_box previousArea = state->floatingArea.value_or(floatingArea(*m_server, previous));
-    const wlr_box targetArea = floatingArea(*m_server, output);
+    const wlr_box previousArea = state->floatingArea.value_or(floatingArea(m_model.screens, previous));
+    const wlr_box targetArea = floatingArea(m_model.screens, output);
     state->output = output;
     state->floatingArea = output != nullptr && targetArea.width > 0 && targetArea.height > 0
         ? std::optional<wlr_box>{targetArea}
@@ -623,21 +624,21 @@ namespace andromeda {
       output->updateVrr();
       output->updateHdr();
     }
-    m_server->scheduleIpcWindowsEvent();
+    m_model.ports.events->windowsChanged();
   }
 
   void ScratchpadManager::refreshOutputGeometry(Output* output) {
-    if (output == nullptr || m_server == nullptr) {
+    if (output == nullptr) {
       return;
     }
-    const wlr_box targetArea = floatingArea(*m_server, output);
+    const wlr_box targetArea = floatingArea(m_model.screens, output);
     if (targetArea.width <= 0 || targetArea.height <= 0) {
       return;
     }
 
     bool geometryChanged = false;
     bool movedEntry = false;
-    Cursor* cursor = m_server->cursor();
+    const PointerPort& pointer = *m_model.ports.pointer;
     for (auto& [name, scratchpad] : m_scratchpads) {
       if (scratchpad.output != output) {
         continue;
@@ -654,9 +655,7 @@ namespace andromeda {
       geometryChanged = true;
 
       for (Entry& entry : m_entries) {
-        if (entry.scratchpad != name
-            || entry.view == nullptr
-            || (cursor != nullptr && cursor->isDraggingView(entry.view))) {
+        if (entry.scratchpad != name || entry.view == nullptr || pointer.isDraggingView(entry.view)) {
           continue;
         }
         View* view = entry.view;
@@ -681,7 +680,7 @@ namespace andromeda {
       updateDimAndBlur(output);
     }
     if (movedEntry) {
-      m_server->scheduleIpcWindowsEvent();
+      m_model.ports.events->windowsChanged();
     }
   }
 
@@ -709,7 +708,7 @@ namespace andromeda {
     const float currentAlpha = fade != m_backdropFades.end() ? static_cast<float>(fade->second.current()) : 0.0F;
 
     wlr_box box{};
-    wlr_output_layout_get_box(m_server->outputLayout(), output->wlr(), &box);
+    wlr_output_layout_get_box(m_model.screens.layout(), output->wlr(), &box);
 
     if (wlr_scene_rect* rect = dimRectFor(output)) {
       if ((!visible && currentAlpha <= 0.001F) || dim <= 0.0 || currentAlpha <= 0.001F) {
@@ -856,7 +855,7 @@ namespace andromeda {
 
   bool ScratchpadManager::summon(std::string_view name, Output* invokingOutput, View* member) {
     Scratchpad* scratchpad = findScratchpad(name);
-    if (scratchpad == nullptr || invokingOutput == nullptr || overviewOpen(*m_server)) {
+    if (scratchpad == nullptr || invokingOutput == nullptr || overviewOpen(m_model)) {
       return false;
     }
     // A pad showing one window shows the member asked for instead; a dialog shows with the member it belongs to.
@@ -898,7 +897,7 @@ namespace andromeda {
 
   bool ScratchpadManager::toggle(std::string_view name, Output* invokingOutput) {
     Scratchpad* scratchpad = findScratchpad(name);
-    if (scratchpad == nullptr || invokingOutput == nullptr || overviewOpen(*m_server)) {
+    if (scratchpad == nullptr || invokingOutput == nullptr || overviewOpen(m_model)) {
       return false;
     }
     // A pad that a fullscreen window covers comes to the front instead of hiding unseen.
@@ -906,7 +905,7 @@ namespace andromeda {
     const bool covered = !scratchpad->active && fullscreen != nullptr && fullscreen->workspace() != nullptr;
     if (scratchpad->visible && scratchpad->output == invokingOutput && !covered) {
       setVisible(name, false);
-      m_server->refocus(invokingOutput);
+      m_model.ports.focus->refocus(invokingOutput);
       return true;
     }
 
@@ -920,7 +919,7 @@ namespace andromeda {
       const ScratchpadConfig* definition = definitionFor(name);
       if (definition != nullptr && !definition->spawnWhenEmpty.empty()) {
         scratchpad->pendingSpawn = PendingSpawn{.expiresAt = std::chrono::steady_clock::now() + kSpawnTimeout};
-        m_server->spawn(definition->spawnWhenEmpty.c_str(), "scratchpad.spawn_when_empty", true);
+        m_model.ports.events->spawn(definition->spawnWhenEmpty.c_str(), "scratchpad.spawn_when_empty", true);
       }
     }
     return true;
@@ -949,18 +948,18 @@ namespace andromeda {
     if (name.empty()) {
       return false;
     }
-    if (m_server->sessionLocked()) {
+    if (m_model.session.locked()) {
       return true;
     }
     if (View* view = focused(name)) {
       if (!view->inputDelegate()->acceptsKeyboardFocus()) {
         return false;
       }
-      m_server->focusView(view, FocusReason::Directional);
-    } else if (m_server->exclusiveKeyboardLayer() != nullptr) {
-      m_server->refocus();
+      m_model.ports.focus->focusView(view, FocusReason::Directional);
+    } else if (m_model.ports.focus->exclusiveKeyboardLayer() != nullptr) {
+      m_model.ports.focus->refocus();
     } else {
-      m_server->clearKeyboardFocus();
+      m_model.ports.focus->clearKeyboardFocus();
     }
     return true;
   }
@@ -1074,7 +1073,7 @@ namespace andromeda {
     if (view == nullptr || entry == nullptr || !view->mapped()) {
       return;
     }
-    if (Cursor* cursor = m_server->cursor(); cursor != nullptr && cursor->isDraggingView(view)) {
+    if (m_model.ports.pointer->isDraggingView(view)) {
       return;
     }
     if (view->scheduledFullscreen()) {
@@ -1087,7 +1086,7 @@ namespace andromeda {
         && scratchpad->output != nullptr
         && (view->maximizedToEdges() || view->floatingMaximized())) {
       const wlr_box area = view->floatingMaximizedBox(
-          areaOrOutput(*m_server, scratchpad->output, scratchpad->output->usableArea())
+          areaOrOutput(m_model.screens, scratchpad->output, scratchpad->output->usableArea())
       );
       if (area.width > 0 && area.height > 0) {
         view->cancelPositionAnimation();
@@ -1131,7 +1130,7 @@ namespace andromeda {
     View* current = focused(name);
     const auto it = std::ranges::find(views, current);
     View* target = it == views.end() || std::next(it) == views.end() ? views.front() : *std::next(it);
-    m_server->focusView(target, FocusReason::Directional);
+    m_model.ports.focus->focusView(target, FocusReason::Directional);
     return true;
   }
 
@@ -1140,7 +1139,7 @@ namespace andromeda {
     if (scratchpad == nullptr
         || invokingOutput == nullptr
         || (direction != -1 && direction != 1)
-        || overviewOpen(*m_server)) {
+        || overviewOpen(m_model)) {
       return false;
     }
     if (!hasEntries(name)) {
@@ -1181,7 +1180,7 @@ namespace andromeda {
       scratchpad->solo = nullptr;
       return false;
     }
-    m_server->focusView(target, FocusReason::Directional);
+    m_model.ports.focus->focusView(target, FocusReason::Directional);
     return true;
   }
 
@@ -1206,7 +1205,7 @@ namespace andromeda {
 
     view->setInScratchpad(false);
     Output* restoreOutput =
-        target != nullptr ? target->group()->output() : m_server->outputFromName(entry.returnOutput);
+        target != nullptr ? target->group()->output() : m_model.screens.fromName(entry.returnOutput);
     if (restoreOutput == nullptr) {
       restoreOutput = scratchpadOutput;
     }
@@ -1214,7 +1213,7 @@ namespace andromeda {
     const auto origin = target == nullptr ? entry.returnDisplacedWorkspace : nullptr;
     bool homeAvailable = false;
     if (origin) {
-      Output* homeOutput = m_server->outputFromName(origin->outputName);
+      Output* homeOutput = m_model.screens.fromName(origin->outputName);
       WorkspaceGroup* homeGroup = homeOutput != nullptr ? homeOutput->workspaceGroup() : nullptr;
       homeAvailable = homeGroup != nullptr;
       if (homeAvailable) {
@@ -1255,7 +1254,7 @@ namespace andromeda {
           }
         }
         if (workspace == nullptr) {
-          workspace = m_server->displacedWorkspaceDestination(origin, restoreOutput);
+          workspace = m_model.displaced.refugeFor(origin, restoreOutput);
         }
       }
       if (workspace != nullptr) {
@@ -1286,7 +1285,7 @@ namespace andromeda {
       home.configGeneration = origin->configGeneration;
       home.workspaceOrigin = origin;
       view->markDisplaced(std::move(home));
-      m_server->scheduleDisplacedViewRestore();
+      m_model.displaced.scheduleRestore();
     }
     if (entry.returnTiled) {
       view->setFloating(false, false);
@@ -1318,7 +1317,7 @@ namespace andromeda {
       scratchpadOutput->updateHdr();
     }
     if (focus) {
-      m_server->focusView(view, FocusReason::Startup);
+      m_model.ports.focus->focusView(view, FocusReason::Startup);
     }
     return true;
   }
@@ -1365,10 +1364,10 @@ namespace andromeda {
         && definition != nullptr
         && definition->hideWhenEmpty
         && !hasEntries(name)) {
-      const bool heldFocus = View::fromSurface(m_server->seat()->wlr()->keyboard_state.focused_surface) == view;
+      const bool heldFocus = View::fromSurface(m_model.ports.focus->focusedSurface()) == view;
       setVisible(name, false);
       if (heldFocus) {
-        m_server->refocus(scratchpad->output);
+        m_model.ports.focus->refocus(scratchpad->output);
       }
     }
   }
@@ -1436,12 +1435,9 @@ namespace andromeda {
           views.push_back(entry.view);
         }
       }
-      if (Cursor* cursor = m_server->cursor(); cursor != nullptr) {
-        const bool removesGrabbedView =
-            std::ranges::any_of(views, [&](const View* view) { return cursor->isDraggingView(view); });
-        if (removesGrabbedView) {
-          cursor->resetMode();
-        }
+      PointerPort& pointer = *m_model.ports.pointer;
+      if (std::ranges::any_of(views, [&](const View* view) { return pointer.isDraggingView(view); })) {
+        pointer.resetMode();
       }
       for (View* view : views) {
         refocusNeeded = restoreView(view, fallback, false) || refocusNeeded;
@@ -1452,12 +1448,12 @@ namespace andromeda {
       m_scratchpads.try_emplace(name);
     }
     if (refocusNeeded) {
-      m_server->refocus();
+      m_model.ports.focus->refocus();
     }
   }
 
   size_t ScratchpadManager::restoreDisplaced(Output* fallback) {
-    if (fallback == nullptr || m_server == nullptr) {
+    if (fallback == nullptr) {
       return 0;
     }
     size_t restored = 0;
@@ -1474,7 +1470,7 @@ namespace andromeda {
         continue;
       }
       Output* home =
-          scratchpad->displacedOutput.empty() ? nullptr : m_server->outputFromName(scratchpad->displacedOutput);
+          scratchpad->displacedOutput.empty() ? nullptr : m_model.screens.fromName(scratchpad->displacedOutput);
       Output* target = home != nullptr ? home : (scratchpad->output == nullptr ? fallback : nullptr);
       if (target == nullptr) {
         continue;

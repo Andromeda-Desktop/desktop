@@ -1,7 +1,7 @@
 #pragma once
 
 #include "config/config.h"
-#include "config/managed_settings.h"
+#include "config/settings_file.h"
 #include "protocols/toml.h"
 
 #include <filesystem>

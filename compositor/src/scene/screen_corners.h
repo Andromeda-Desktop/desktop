@@ -10,13 +10,13 @@ struct wlr_scene_buffer;
 struct wlr_scene_tree;
 
 namespace andromeda {
-  class Server;
+  class Screens;
 
   // The black rounded screen corners: four buffer nodes per output, above every surface, so no glass samples them. The
   // buffers change only when an output's box, scale or the [screen_corners] setting changes.
   class ScreenCorners {
   public:
-    ScreenCorners(Server& server, wlr_scene_tree* parent);
+    ScreenCorners(const Screens& screens, wlr_scene_tree* parent);
     ~ScreenCorners();
 
     ScreenCorners(const ScreenCorners&) = delete;
@@ -49,7 +49,7 @@ namespace andromeda {
     void build(Entry& entry, const Placement& placement);
     void destroy(Entry& entry);
 
-    Server& m_server;
+    const Screens& m_screens;
     wlr_scene_tree* m_parent;
     Listener m_layoutChange;
     std::vector<Entry> m_entries;

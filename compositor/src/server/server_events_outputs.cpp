@@ -4,31 +4,32 @@
 #include "config/resolve.h"
 #include "config/store.h"
 #include "core/log.h"
-#include "core/screen_activity_recorder.h"
 #include "desktop-unstable-v1-protocol.h"
 #include "input/cursor.h"
 #include "input/eis.h"
 #include "input/gestures.h"
 #include "input/input_capture.h"
+#include "input/keybinds.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
+#include "input/magnifier.h"
 #include "input/orientation_watch.h"
 #include "input/seat.h"
 #include "input/system_keymap.h"
 #include "input/text_input.h"
 #include "layer/layer_surface.h"
-#include "layout/scrolling.h"
 #include "lock/session_lock.h"
+#include "model/color_port.h"
 #include "output/auto_rotate.h"
 #include "output/display_layouts.h"
 #include "output/display_store.h"
 #include "output/identity.h"
 #include "output/lid_hold.h"
-#include "output/magnifier.h"
 #include "output/mirror.h"
 #include "output/output.h"
 #include "output/output_configurator.h"
 #include "overview/overview.h"
+#include "qos/screen_activity_recorder.h"
 #include "scene/effect_registry.h"
 #include "scene/hint_rect.h"
 #include "scene/popup_motion.h"
@@ -38,15 +39,16 @@
 #include "server/desktop_output_manager.h"
 #include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
-#include "server/ipc.h"
+#include "server/focus.h"
 #include "server/server.h"
-#include "server/still_capture.h"
 #include "server/server_events_internal.h"
+#include "server/still_capture.h"
 #include "view/close_snapshots.h"
 #include "view/popup.h"
 #include "view/view.h"
 #include "wlr.h"
 #include "workspace/scratchpad.h"
+#include "workspace/screen_content.h"
 #include "workspace/workspace.h"
 #include "xwayland/xwayland.h"
 
@@ -190,6 +192,10 @@ namespace andromeda {
     }
   }
 
+  std::unique_ptr<OutputContent> Server::createOutputContent(Output& output) {
+    return std::make_unique<ScreenContent>(m_model, output);
+  }
+
   void Server::addOutput(wlr_output* output) {
     // The kernel marks a VR headset as not for desktops: as a screen it would hold windows and the pointer out of sight.
     if (output->non_desktop) {
@@ -200,25 +206,26 @@ namespace andromeda {
       // Before the Output exists: adding it to the layout advertises the name to clients, and it cannot change after.
       wlr_output_set_name(output, m_pendingOutputName.c_str());
     }
-    m_outputs.push_back(std::make_unique<Output>(*this, output));
+    m_screens.add(std::make_unique<Output>(m_model, output));
     applyConfiguredMirrors();
-    scheduleDisplacedViewRestore();
+    m_displaced.scheduleRestore();
     markDirty(Dirty::Backdrop | Dirty::Banner | Dirty::QuitConfirm);
     m_magnifier->outputsChanged();
     if (sessionLocked()) {
-      updateLockBlank();
-      raiseLockTree();
+      m_layers.updateLockBlank();
+      m_layers.raiseLock();
     }
     if (m_sessionLock != nullptr) {
       m_sessionLock->outputsChanged();
     }
     updateOutputManagerConfig();
-    refreshSurfaceScales();
+    m_windows.refreshScales();
+    m_layerSurfaces.refreshScales();
     scheduleDisplayLayoutRestore();
     scheduleLidHoldReconcile();
     // Startup shows every output's diagnostics once the banner exists; a later hotplug may bring a shadowed table.
     if (m_configBanner != nullptr
-        && !shadowedRootOutputTables(config(), configRootOutputTables(), m_outputs.back()->identity()).empty()) {
+        && !shadowedRootOutputTables(config(), configRootOutputTables(), outputs().back()->identity()).empty()) {
       showConfigDiagnostics();
     }
   }
@@ -230,7 +237,7 @@ namespace andromeda {
     if (m_stillCapture != nullptr) {
       m_stillCapture->outputRemoved(*output);
     }
-    for (const auto& entry : m_outputs) {
+    for (const auto& entry : outputs()) {
       if (entry->mirrorSource() == output) {
         entry->setMirrorSource(nullptr);
       }
@@ -242,18 +249,18 @@ namespace andromeda {
     if (!m_cursor->isPassthrough()) {
       m_cursor->resetMode();
     }
-    m_effects.removeOutput(output);
+    m_effects.removeOutput(output, output->wlr());
     if (m_insertHint != nullptr && m_insertHint->output() == output) {
       m_insertHint->hideImmediate();
     }
-    std::erase_if(m_popupReturns, [output](const auto& picture) { return picture->animatesOn(output); });
-    m_closeSnapshots->removeFor(*output);
+    m_popupReturns.removeOutput(output);
+    closeSnapshots().removeFor(*output);
     // wlroots 0.20 does not track output lifetime for layer surfaces, so their wlr_output pointer would dangle once the
     // output is freed. Destroy them now while the wlr_output is still valid.
     closeLayerSurfaces(output->wlr());
 
     Output* fallback = nullptr;
-    for (const auto& entry : m_outputs) {
+    for (const auto& entry : outputs()) {
       // Prefer a live monitor: rehoming windows onto a disabled one would
       // strand them off-screen.
       if (entry.get() != output && entry->onDesktop()) {
@@ -262,338 +269,50 @@ namespace andromeda {
       }
     }
 
-    reassignOutputViews(output, fallback);
-    if (m_scratchpadManager != nullptr) {
-      m_scratchpadManager->releaseOutput(output);
+    m_displaced.evacuate(output, fallback);
+    if (scratchpadManager() != nullptr) {
+      scratchpadManager()->releaseOutput(output);
     }
 
     if (m_sessionLock != nullptr) {
       m_sessionLock->forgetOutput(output->wlr());
     }
-    std::erase_if(m_outputs, [output](const std::unique_ptr<Output>& entry) { return entry.get() == output; });
-    if (!m_stopping) {
+    m_screens.remove(*output);
+    if (!m_sessionState.stopping()) {
       m_magnifier->outputsChanged();
       // A still may have waited for the removed screen's theme fade alone.
       if (m_stillCapture != nullptr) {
         m_stillCapture->screenIdle();
       }
     }
-    if (m_ipc != nullptr) {
-      m_ipc->notifyConfiguredWork();
-    }
+    m_frontDoor->notify(FrontDoor::Notice::ConfiguredWork);
     updatePresenting();
-    if (hadRuntimeEffect && !m_stopping) {
-      m_effects.prepare(m_renderer);
+    if (hadRuntimeEffect && !m_sessionState.stopping()) {
+      m_effects.prepare(m_device.renderer());
     }
     markDirty(Dirty::Banner | Dirty::QuitConfirm);
     if (sessionLocked()) {
-      updateLockBlank();
+      m_layers.updateLockBlank();
     }
     if (m_sessionLock != nullptr) {
       m_sessionLock->outputsChanged();
     }
     updateOutputManagerConfig();
-    if (!m_stopping) {
-      m_focus.refocusAfterUnplug();
+    if (!m_sessionState.stopping()) {
+      m_focus->refocusAfterUnplug();
     }
     // Scratchpad and pinned views rehome without going through setWorkspace.
-    refreshSurfaceScales();
+    m_windows.refreshScales();
+    m_layerSurfaces.refreshScales();
     scheduleDisplayLayoutRestore();
     scheduleLidHoldReconcile();
     m_outputConfigurator->applyWaitingConfig();
   }
 
-  void Server::reassignOutputViews(Output* source, Output* destination, bool joinActive) {
-    if (source == nullptr || source == destination) {
-      return;
-    }
-    WorkspaceGroup* sourceGroup = source->workspaceGroup();
-    Workspace* targetWorkspace = destination != nullptr && destination->workspaceGroup() != nullptr
-        ? destination->workspaceGroup()->active()
-        : nullptr;
-    if (sourceGroup != nullptr) {
-      for (size_t index = 0; index < sourceGroup->workspaceCount(); ++index) {
-        sourceGroup->workspaceAt(index)->invalidateLaunchReservations();
-      }
-    }
-    const wlr_box sourceBox = source->layoutBox();
-    const char* sourceName = source->wlr()->name;
-    if (sourceGroup != nullptr
-        && sourceGroup->active() != nullptr
-        && !sourceGroup->active()->displacedWorkspace()
-        && sourceName != nullptr) {
-      const auto existing = std::ranges::find_if(m_displacedWorkspaceSelections, [sourceName](const auto& selection) {
-        return selection.outputName == sourceName;
-      });
-      if (existing == m_displacedWorkspaceSelections.end()) {
-        m_displacedWorkspaceSelections.push_back({
-            .outputName = sourceName,
-            .workspaceName = sourceGroup->active()->name(),
-            .workspaceIndex = sourceGroup->active()->index(),
-            .workspaceNamed = sourceGroup->active()->named(),
-        });
-      }
-    }
-    const auto rememberWorkspace = [this](Workspace* workspace, Output* output, bool tiledOnly) {
-      std::shared_ptr<const DisplacedWorkspace> origin = workspace->displacedWorkspace();
-      if (!origin) {
-        const OutputIdentity identity = output->identity();
-        origin = std::make_shared<const DisplacedWorkspace>(DisplacedWorkspace{
-            .outputName = std::string(identity.connector),
-            .outputMake = std::string(identity.make),
-            .outputModel = std::string(identity.model),
-            .outputSerial = std::string(identity.serial),
-            .workspaceName = workspace->name(),
-            .workspaceIndex = workspace->index(),
-            .workspaceNamed = workspace->named(),
-            .configGeneration = configStore().generation(),
-            .layoutModeOverride = workspace->layoutModeOverride(),
-        });
-      }
-      const wlr_box outputBox = output->layoutBox();
-      const LayoutCapture capture = workspace->scrollingLayout() != nullptr
-          ? workspace->scrollingLayout()->captureStateForViewport(workspace->scrollViewportExtent())
-          : workspace->layout().captureState();
-      for (const auto& view : m_registry.placementRoots()) {
-        if (view->workspace() != workspace || view->displacedHome()) {
-          continue;
-        }
-        const auto member = std::ranges::find_if(capture.members, [view = view.get()](const LayoutMember& entry) {
-          return entry.view == view;
-        });
-        if (tiledOnly && member == capture.members.end()) {
-          continue;
-        }
-        if (view->floating()) {
-          view->rememberFloatingPosition();
-        }
-        View::DisplacedHome home{
-            .outputName = origin->outputName,
-            .workspaceName = origin->workspaceName,
-            .workspaceIndex = origin->workspaceIndex,
-            .workspaceNamed = origin->workspaceNamed,
-            .layoutSnapshot = nullptr,
-            .layoutMember = 0,
-            .ownsNamedScrollingColumnExtent = view->m_ownsNamedScrollingColumnExtent,
-            .pendingNamedScrollingColumnExtentPx = std::nullopt,
-            .pendingNamedScrollingColumnExtent = std::nullopt,
-            .layoutModeOverride = workspace->layoutModeOverride(),
-            .floatingOutputPosition = std::nullopt,
-            .configGeneration = configStore().generation(),
-            .layoutProtectionOnly = tiledOnly,
-            .workspaceOrigin = origin,
-        };
-        if (view->floating() && outputBox.width > 0 && outputBox.height > 0) {
-          home.floatingOutputPosition = {{
-              static_cast<double>(view->layoutTargetX() - outputBox.x) / outputBox.width,
-              static_cast<double>(view->layoutTargetY() - outputBox.y) / outputBox.height,
-          }};
-        }
-        if (member != capture.members.end()) {
-          home.layoutSnapshot = capture.snapshot;
-          home.layoutMember = member->id;
-        }
-        view->markDisplaced(std::move(home));
-      }
-      return origin;
-    };
-
-    if (sourceGroup != nullptr) {
-      std::vector<View*> leaving;
-      for (const auto& view : m_registry.placementRoots()) {
-        Workspace* workspace = view->workspace();
-        if (workspace == nullptr || workspace->group() != sourceGroup) {
-          continue;
-        }
-        leaving.push_back(view.get());
-      }
-
-      struct EvacuatedWorkspace {
-        std::shared_ptr<WorkspaceLaunchAnchor> source;
-        std::shared_ptr<const DisplacedWorkspace> origin;
-        ResolvedLayoutConfig layout;
-        std::optional<LayoutMode> layoutOverride;
-        LayoutCapture capture;
-        std::vector<View*> views;
-        View* focused = nullptr;
-      };
-      std::vector<EvacuatedWorkspace> workspaces;
-      // Capture every source before moving a view. Reservation anchors keep
-      // dynamic reconciliation from deleting the batches still being moved.
-      for (size_t index = 0; index < sourceGroup->workspaceCount(); ++index) {
-        Workspace* workspace = sourceGroup->workspaceAt(index);
-        refreshDisplacedWorkspace(*workspace);
-        EvacuatedWorkspace batch{
-            .source = workspace->reserveForLaunch(),
-            .origin = rememberWorkspace(workspace, source, false),
-            .layout = workspace->layoutConfig(),
-            .layoutOverride = workspace->layoutModeOverride(),
-            .capture = workspace->scrollingLayout() != nullptr
-                ? workspace->scrollingLayout()->captureStateForViewport(workspace->scrollViewportExtent())
-                : workspace->layout().captureState(),
-            .views = {},
-            .focused = workspace->focusedView(),
-        };
-        for (View* view : leaving) {
-          if (view->workspace() == workspace) {
-            batch.views.push_back(view);
-          }
-        }
-        if (!batch.views.empty()) {
-          workspaces.push_back(std::move(batch));
-        }
-      }
-
-      bool protectedFallback = false;
-      for (const EvacuatedWorkspace& batch : workspaces) {
-        const bool hasOrdinaryViews =
-            std::ranges::any_of(batch.views, [](const View* view) { return !view->pinned(); });
-        const bool join = joinActive && targetWorkspace != nullptr;
-        Workspace* refuge = hasOrdinaryViews && !join
-            ? displacedWorkspaceDestination(batch.origin, destination, source)
-            : targetWorkspace;
-        // A joined active workspace keeps its own layout, even when it is itself a refuge.
-        const bool separate = !join && refuge != nullptr && refuge->displacedWorkspace() != nullptr;
-        const auto hold = refuge != nullptr ? refuge->reserveForLaunch() : nullptr;
-        bool capturedLayout = false;
-        if (separate) {
-          refuge->applyLayoutConfig(batch.layout);
-          if (batch.layoutOverride) {
-            refuge->overrideLayoutMode(*batch.layoutOverride);
-          }
-          capturedLayout = batch.capture.snapshot != nullptr
-              && refuge->layout().restoreState(*batch.capture.snapshot, batch.capture.members);
-        } else if (refuge != nullptr && !protectedFallback) {
-          // Only exhausted inventories need to mix with a native workspace.
-          // Keep its clean layout available for the existing restore path.
-          rememberWorkspace(refuge, refuge->group()->output(), true);
-          protectedFallback = true;
-        }
-        for (View* view : batch.views) {
-          if (view->displacedHome() && view->displacedHome()->layoutProtectionOnly) {
-            View::DisplacedHome home = *view->displacedHome();
-            home.layoutProtectionOnly = false;
-            view->markDisplaced(std::move(home));
-          }
-          const bool floating = view->floating();
-          Workspace* target = view->pinned() ? targetWorkspace : refuge;
-          if (target != nullptr && target->group() != nullptr && target->group()->output() != nullptr) {
-            view->remapRestoreBoxes(sourceBox, target->group()->output()->layoutBox());
-          }
-          view->setWorkspace(target, !capturedLayout || target != refuge);
-          if (floating && target != nullptr) {
-            view->restoreFloatingPosition(false);
-          }
-        }
-        if (separate) {
-          refuge->setFocusedView(batch.focused);
-          if (capturedLayout && refuge->scrollingLayout() != nullptr) {
-            refuge->scrollingLayout()->restoreSnapshotViewport(
-                *batch.capture.snapshot, refuge->scrollViewportExtent(), false
-            );
-          }
-          refuge->markArrange(false);
-        }
-      }
-    }
-    if (m_scratchpadManager != nullptr) {
-      m_scratchpadManager->moveOutput(source, destination);
-    }
-    if (sourceGroup != nullptr) {
-      // A disabled output draws no frame to finish its now-empty layouts.
-      sourceGroup->reconcileDynamic();
-      sourceGroup->flushArrange();
-    }
-  }
-
-  void Server::refreshDisplacedWorkspace(Workspace& workspace) {
-    const auto& origin = workspace.displacedWorkspace();
-    if (!origin) {
-      return;
-    }
-    const auto belongsToOrigin = [&origin](const View::DisplacedHome& home) {
-      return home.outputName == origin->outputName
-          && home.workspaceName == origin->workspaceName
-          && home.workspaceIndex == origin->workspaceIndex
-          && home.workspaceNamed == origin->workspaceNamed;
-    };
-    // An unmapped peer still needs its slot in the original complete snapshot.
-    // Otherwise the live temporary layout is authoritative, including edits
-    // and new members made while the original output was absent.
-    if (std::ranges::any_of(m_registry.all(), [&belongsToOrigin](const auto& view) {
-          return !view->mapped()
-              && view->displacedHome()
-              && view->displacedHome()->layoutSnapshot
-              && belongsToOrigin(*view->displacedHome());
-        })) {
-      return;
-    }
-    const LayoutCapture capture = workspace.scrollingLayout() != nullptr
-        ? workspace.scrollingLayout()->captureStateForViewport(workspace.scrollViewportExtent())
-        : workspace.layout().captureState();
-    for (const LayoutMember& member : capture.members) {
-      View* view = member.view;
-      if (view == nullptr || !view->mapped() || !view->displacedHome() || !belongsToOrigin(*view->displacedHome())) {
-        continue;
-      }
-      View::DisplacedHome home = *view->displacedHome();
-      home.layoutSnapshot = capture.snapshot;
-      home.layoutMember = member.id;
-      home.layoutModeOverride = workspace.layoutModeOverride();
-      home.configGeneration = configStore().generation();
-      home.ownsNamedScrollingColumnExtent = view->m_ownsNamedScrollingColumnExtent;
-      view->markDisplaced(std::move(home));
-    }
-  }
-
-  Workspace* Server::displacedWorkspaceDestination(
-      const std::shared_ptr<const DisplacedWorkspace>& home, Output* preferred, Output* excluded
-  ) {
-    const auto onOutput = [&](Output* output) -> Workspace* {
-      if (output == nullptr
-          || output == excluded
-          || !output->desktopEnabled()
-          || !output->wlr()->enabled
-          || output->workspaceGroup() == nullptr) {
-        return nullptr;
-      }
-      return output->workspaceGroup()->displacedDestination(home);
-    };
-    if (Workspace* workspace = onOutput(preferred)) {
-      return workspace;
-    }
-    for (const auto& output : m_outputs) {
-      if (output.get() != preferred) {
-        if (Workspace* workspace = onOutput(output.get())) {
-          return workspace;
-        }
-      }
-    }
-    if (preferred != nullptr
-        && preferred != excluded
-        && preferred->wlr()->enabled
-        && preferred->workspaceGroup() != nullptr) {
-      kLog.warn(
-          "all enabled outputs reached the workspace limit; merging displaced workspace {} from {}",
-          Private{home->workspaceName}, home->outputName
-      );
-      WorkspaceGroup* group = preferred->workspaceGroup();
-      if (!group->active()->displacedWorkspace()) {
-        return group->active();
-      }
-      for (size_t index = 0; index < group->workspaceCount(); ++index) {
-        if (!group->workspaceAt(index)->displacedWorkspace()) {
-          return group->workspaceAt(index);
-        }
-      }
-    }
-    return nullptr;
-  }
-
   std::optional<std::vector<SavedOutput>> Server::liveDisplayLayout(std::span<const Output* const> heldOff) {
     std::vector<SavedOutput> outputs;
     std::vector<std::string> names;
-    for (const auto& output : m_outputs) {
+    for (const auto& output : m_screens.all()) {
       outputs.push_back(liveSavedOutput(*output, output->mirrorSource() != nullptr));
       if (lidHoldsOff(*output) || std::ranges::contains(heldOff, output.get())) {
         outputs.back().enabled = policyOutputEnabled(*output);
@@ -608,11 +327,11 @@ namespace andromeda {
 
   // Outputs of one hotplug arrive one by one in a single dispatch: the idle sees the whole set.
   void Server::scheduleDisplayLayoutRestore() {
-    if (m_stopping || m_displayLayoutRestoreIdle != nullptr) {
+    if (m_sessionState.stopping() || m_displayLayoutRestoreIdle != nullptr) {
       return;
     }
     m_displayLayoutRestoreIdle =
-        wl_event_loop_add_idle(wl_display_get_event_loop(m_display), onDisplayLayoutRestoreIdle, this);
+        wl_event_loop_add_idle(wl_display_get_event_loop(m_device.display()), onDisplayLayoutRestoreIdle, this);
   }
 
   void Server::onDisplayLayoutRestoreIdle(void* data) {
@@ -625,8 +344,9 @@ namespace andromeda {
     const std::optional<std::vector<SavedOutput>> live = liveDisplayLayout();
     // A DPMS-off output refuses mode, scale and transform changes: the wake schedules the restore again. A panel
     // under a closed lid keeps those keys until the lid opens, which restores again.
-    if (!live || m_displayLayouts == nullptr
-        || std::ranges::any_of(m_outputs, [](const auto& output) { return output->dpmsOff() && !output->lidDark(); })) {
+    if (!live || m_displayLayouts == nullptr || std::ranges::any_of(outputs(), [](const auto& output) {
+          return output->dpmsOff() && !output->lidDark();
+        })) {
       return;
     }
     std::vector<std::string> names;
@@ -641,7 +361,7 @@ namespace andromeda {
     std::vector<HeldOutputEnable> heldEnables;
     bool differs = false;
     for (SavedOutput& output : wanted) {
-      const auto target = std::ranges::find_if(m_outputs, [&output](const auto& candidate) {
+      const auto target = std::ranges::find_if(outputs(), [&output](const auto& candidate) {
         return savedOutputName(candidate->identity()) == output.name;
       });
       // config.toml wins over every saved display state.
@@ -680,10 +400,10 @@ namespace andromeda {
     if (!differs) {
       // No apply runs: the set is connected now, so its held choices hold now.
       for (const HeldOutputEnable& held : heldEnables) {
-        const auto target = std::ranges::find_if(m_outputs, [&held](const auto& output) {
+        const auto target = std::ranges::find_if(outputs(), [&held](const auto& output) {
           return savedOutputName(output->identity()) == held.name;
         });
-        if (target != m_outputs.end()) {
+        if (target != outputs().end()) {
           rememberOutputEnableOverride(**target, held.enabled);
         }
       }
@@ -696,493 +416,10 @@ namespace andromeda {
     }});
   }
 
-  // Deferred to idle: outputs come back one at a time, and a returning one has no workspace group until addOutput is
-  // done with it.
-  void Server::scheduleDisplacedViewRestore() {
-    if (m_displacedRestoreIdle != nullptr) {
-      return;
-    }
-    m_displacedRestoreIdle = wl_event_loop_add_idle(wl_display_get_event_loop(m_display), onDisplacedRestoreIdle, this);
-    if (m_displacedRestoreIdle == nullptr) {
-      kLog.error("failed to register displaced window restore idle source");
-    }
-  }
-
-  void Server::onDisplacedRestoreIdle(void* data) {
-    auto* server = static_cast<Server*>(data);
-    server->m_displacedRestoreIdle = nullptr;
-    server->restoreDisplacedViews();
-  }
-
-  void Server::restoreDisplacedViews() {
-    Output* fallback = outputFromWlr(preferredOutput());
-    if (fallback == nullptr) {
-      return;
-    }
-    // A returning output's new mode sets its usable area only at its next frame; scroll anchors restore against it.
-    for (const auto& output : m_outputs) {
-      output->flushLayerArrange();
-    }
-    const auto nativeFallback = [](WorkspaceGroup* group) -> Workspace* {
-      if (group->active() != nullptr && !group->active()->displacedWorkspace()) {
-        return group->active();
-      }
-      for (size_t index = 0; index < group->workspaceCount(); ++index) {
-        Workspace* workspace = group->workspaceAt(index);
-        if (!workspace->displacedWorkspace()) {
-          return workspace;
-        }
-      }
-      return nullptr;
-    };
-    for (const auto& output : m_outputs) {
-      if (WorkspaceGroup* group = output->workspaceGroup()) {
-        for (size_t index = 0; index < group->workspaceCount(); ++index) {
-          refreshDisplacedWorkspace(*group->workspaceAt(index));
-        }
-      }
-    }
-    std::vector<View*> displaced;
-    for (const auto& entry : m_registry.all()) {
-      if (entry->displacedHome()) {
-        displaced.push_back(entry.get());
-      }
-    }
-    const auto homeIsAvailable = [this](const View* view) {
-      const View::DisplacedHome& home = *view->displacedHome();
-      Output* output = outputFromName(home.outputName);
-      return output != nullptr && output->workspaceGroup() != nullptr;
-    };
-    // Available homes go first, before refugees can occupy their layouts.
-    // Within an output, resolving and populating numbered workspaces in order
-    // lets a dynamic group create workspace N+1 before it is requested.
-    std::ranges::sort(displaced, [homeIsAvailable](const View* lhs, const View* rhs) {
-      const View::DisplacedHome& left = *lhs->displacedHome();
-      const View::DisplacedHome& right = *rhs->displacedHome();
-      const bool leftAvailable = homeIsAvailable(lhs);
-      const bool rightAvailable = homeIsAvailable(rhs);
-      if (leftAvailable != rightAvailable) {
-        return leftAvailable;
-      }
-      if (leftAvailable && left.layoutProtectionOnly != right.layoutProtectionOnly) {
-        return !left.layoutProtectionOnly;
-      }
-      if (left.outputName != right.outputName) {
-        return left.outputName < right.outputName;
-      }
-      return left.workspaceIndex != right.workspaceIndex ? left.workspaceIndex < right.workspaceIndex
-                                                         : left.workspaceName < right.workspaceName;
-    });
-
-    struct RestoredViewport {
-      std::shared_ptr<const LayoutSnapshot> snapshot;
-      Workspace* workspace = nullptr;
-      bool geometryUnchanged = false;
-    };
-    std::vector<RestoredViewport> restoredViewports;
-    size_t restored = 0;
-
-    for (size_t first = 0; first < displaced.size();) {
-      const View::DisplacedHome groupHome = *displaced[first]->displacedHome();
-      size_t last = first + 1;
-      while (last < displaced.size()) {
-        const View::DisplacedHome& candidate = *displaced[last]->displacedHome();
-        if (candidate.outputName != groupHome.outputName
-            || candidate.workspaceName != groupHome.workspaceName
-            || candidate.workspaceIndex != groupHome.workspaceIndex
-            || candidate.workspaceNamed != groupHome.workspaceNamed
-            || candidate.layoutProtectionOnly != groupHome.layoutProtectionOnly) {
-          break;
-        }
-        ++last;
-      }
-
-      Output* target = outputFromName(groupHome.outputName);
-      WorkspaceGroup* targetGroup = target != nullptr ? target->workspaceGroup() : nullptr;
-      const bool homeAvailable = targetGroup != nullptr;
-      Workspace* workspace = nullptr;
-      std::shared_ptr<WorkspaceLaunchAnchor> refugeHold;
-      if (!homeAvailable) {
-        for (size_t index = first; index < last; ++index) {
-          View* view = displaced[index];
-          if (view->pinned() && view->workspace() == nullptr) {
-            view->setWorkspace(fallback->workspaceGroup()->active());
-            view->restoreFloatingPosition(false);
-            ++restored;
-          }
-        }
-        const bool needsRefuge = std::ranges::any_of(
-            displaced.begin() + static_cast<std::ptrdiff_t>(first),
-            displaced.begin() + static_cast<std::ptrdiff_t>(last),
-            [](const View* view) { return !view->pinned() && view->workspace() == nullptr; }
-        );
-        if (!needsRefuge) {
-          first = last;
-          continue;
-        }
-        workspace = groupHome.workspaceOrigin ? displacedWorkspaceDestination(groupHome.workspaceOrigin, fallback)
-                                              : fallback->workspaceGroup()->active();
-        if (workspace == nullptr || !workspace->displacedWorkspace()) {
-          if (workspace != nullptr) {
-            for (size_t index = first; index < last; ++index) {
-              View* view = displaced[index];
-              if (view->workspace() == nullptr) {
-                const bool floating = view->floating();
-                view->setWorkspace(workspace);
-                if (floating) {
-                  view->restoreFloatingPosition(false);
-                }
-                ++restored;
-              }
-            }
-          }
-          first = last;
-          continue;
-        }
-        refugeHold = workspace->reserveForLaunch();
-        targetGroup = workspace->group();
-        target = targetGroup->output();
-      } else if (groupHome.workspaceNamed) {
-        workspace = targetGroup->workspaceNamed(groupHome.workspaceName);
-      } else {
-        if (targetGroup->dynamic()) {
-          // A recreated dynamic group starts with its configured names and
-          // sentinel. Materialize the saved anonymous position before
-          // restoring its surviving windows.
-          while (targetGroup->workspaceCount() <= groupHome.workspaceIndex) {
-            if (targetGroup->insertDynamicWorkspace(targetGroup->workspaceCount()) == nullptr) {
-              break;
-            }
-          }
-        }
-        workspace = targetGroup->workspaceAt(groupHome.workspaceIndex);
-        if (targetGroup->dynamic() && workspace != nullptr && (workspace->named() || workspace->displacedWorkspace())) {
-          workspace = targetGroup->insertDynamicWorkspace(groupHome.workspaceIndex);
-        }
-      }
-      if (workspace != nullptr && workspace->displacedWorkspace() && homeAvailable) {
-        workspace = nullptr;
-      }
-      const bool selectorMatched = workspace != nullptr;
-      if (workspace == nullptr) {
-        workspace = nativeFallback(targetGroup);
-      }
-      if (workspace == nullptr) {
-        first = last;
-        continue;
-      }
-      const auto applyPendingNamedScrollingColumnExtent = [workspace](View* view, const View::DisplacedHome& home) {
-        if ((!home.pendingNamedScrollingColumnExtentPx && !home.pendingNamedScrollingColumnExtent)
-            || !view->namedScrollingColumnName()) {
-          return;
-        }
-        ScrollingLayout* scrolling = workspace->scrollingLayout();
-        const int column = scrolling != nullptr ? scrolling->columnOf(view) : -1;
-        if (column >= 0) {
-          if (home.pendingNamedScrollingColumnExtentPx) {
-            scrolling->setWidthFromPixels(
-                column, workspace->scrollViewportExtent(), *home.pendingNamedScrollingColumnExtentPx
-            );
-          } else if (home.pendingNamedScrollingColumnExtent) {
-            scrolling->setWidthFraction(column, *home.pendingNamedScrollingColumnExtent);
-          }
-          workspace->markArrange(false);
-        }
-      };
-
-      struct SnapshotCandidate {
-        std::shared_ptr<const LayoutSnapshot> snapshot;
-        std::vector<View*> views;
-        View::DisplacedHome representative;
-      };
-      std::vector<SnapshotCandidate> candidates;
-      if (selectorMatched) {
-        for (size_t index = first; index < last; ++index) {
-          View* view = displaced[index];
-          const View::DisplacedHome& home = *view->displacedHome();
-          if (!view->tiled() || home.layoutSnapshot == nullptr) {
-            continue;
-          }
-          auto candidate = std::ranges::find_if(candidates, [&home](const SnapshotCandidate& entry) {
-            return entry.snapshot.get() == home.layoutSnapshot.get();
-          });
-          if (candidate == candidates.end()) {
-            candidates.push_back({
-                .snapshot = home.layoutSnapshot,
-                .views = {},
-                .representative = home,
-            });
-            candidate = std::prev(candidates.end());
-          }
-          candidate->views.push_back(view);
-        }
-      }
-
-      SnapshotCandidate* exact = nullptr;
-      for (SnapshotCandidate& candidate : candidates) {
-        if (exact == nullptr
-            || candidate.views.size() > exact->views.size()
-            || (candidate.views.size() == exact->views.size()
-                && candidate.snapshot->memberCount() > exact->snapshot->memberCount())) {
-          exact = &candidate;
-        }
-      }
-      if (exact != nullptr
-          && workspace->layoutMode() != exact->snapshot->mode()
-          && exact->representative.layoutModeOverride.has_value()
-          && *exact->representative.layoutModeOverride == exact->snapshot->mode()
-          && exact->representative.configGeneration == configStore().generation()) {
-        workspace->overrideLayoutMode(*exact->representative.layoutModeOverride);
-      }
-      if (exact != nullptr && workspace->layoutMode() != exact->snapshot->mode()) {
-        exact = nullptr;
-      }
-      const bool snapshotMemberIsUnmapped = exact != nullptr
-          && std::ranges::any_of(displaced.begin() + static_cast<std::ptrdiff_t>(first),
-                                 displaced.begin() + static_cast<std::ptrdiff_t>(last), [exact](const View* view) {
-                                   const auto& home = view->displacedHome();
-                                   return !view->mapped()
-                                       && home.has_value()
-                                       && home->layoutSnapshot.get() == exact->snapshot.get();
-                                 });
-
-      std::vector<View*> exactViews;
-      if (exact != nullptr) {
-        for (View* view : exact->views) {
-          const bool ownsNamedScrollingColumnExtent = view->displacedHome()->ownsNamedScrollingColumnExtent;
-          view->setWorkspace(workspace, false);
-          view->m_ownsNamedScrollingColumnExtent = ownsNamedScrollingColumnExtent;
-          if (view->workspace() == workspace && view->mapped() && view->tiled()) {
-            exactViews.push_back(view);
-          }
-        }
-      }
-
-      if (exact != nullptr && !exactViews.empty()) {
-        std::vector<View*> previousOrder;
-        for (const Column& column : workspace->layout().columns()) {
-          for (View* view : column.views) {
-            if (view != nullptr && std::ranges::find(previousOrder, view) == previousOrder.end()) {
-              previousOrder.push_back(view);
-            }
-          }
-        }
-        for (View* view : previousOrder) {
-          if (view->workspace() == workspace && workspace->layout().columnOf(view) >= 0) {
-            workspace->layoutDetach(view, false);
-          }
-        }
-
-        std::vector<LayoutMember> members;
-        members.reserve(exactViews.size());
-        for (View* view : exactViews) {
-          const View::DisplacedHome& home = *view->displacedHome();
-          members.push_back({.id = home.layoutMember, .view = view});
-        }
-        const bool restoredState = workspace->layout().restoreState(*exact->snapshot, members);
-        for (View* view : previousOrder) {
-          if (view->workspace() == workspace && view->mapped() && view->tiled()) {
-            workspace->layoutAttach(view);
-          }
-        }
-        if (!restoredState) {
-          for (View* view : exactViews) {
-            if (view->workspace() == workspace && view->mapped() && view->tiled()) {
-              workspace->layoutAttach(view);
-            }
-          }
-        } else {
-          if (workspace->scrollingLayout() != nullptr) {
-            restoredViewports.push_back({
-                .snapshot = exact->snapshot,
-                .workspace = workspace,
-                .geometryUnchanged = exact->representative.configGeneration == configStore().generation(),
-            });
-          }
-          workspace->markArrange(false);
-        }
-        for (View* view : exactViews) {
-          applyPendingNamedScrollingColumnExtent(view, *view->displacedHome());
-        }
-        restored += exactViews.size();
-      }
-
-      const bool foreignRefugeesRemain =
-          std::ranges::any_of(m_registry.all(), [&groupHome, workspace](const auto& entry) {
-            const auto& home = entry->displacedHome();
-            return entry->workspace() == workspace && home.has_value() && home->outputName != groupHome.outputName;
-          });
-      const bool retainLayoutProtection =
-          exact != nullptr && exact->representative.layoutProtectionOnly && foreignRefugeesRemain;
-      const auto retainHome = [exact, retainLayoutProtection, snapshotMemberIsUnmapped, selectorMatched, workspace,
-                               homeAvailable](const View* view) {
-        const auto& home = view->displacedHome();
-        if (!home) {
-          return false;
-        }
-        return !homeAvailable
-            || (retainLayoutProtection && home->layoutProtectionOnly)
-            || (snapshotMemberIsUnmapped && home->layoutSnapshot.get() == exact->snapshot.get())
-            || (!view->mapped()
-                && selectorMatched
-                && home->layoutSnapshot != nullptr
-                && workspace->layoutMode() == home->layoutSnapshot->mode());
-      };
-
-      for (size_t index = first; index < last; ++index) {
-        View* view = displaced[index];
-        if (!homeAvailable && view->pinned()) {
-          continue;
-        }
-        if (std::ranges::find(exactViews, view) != exactViews.end()) {
-          if (!retainHome(view)) {
-            view->clearDisplaced();
-          }
-          continue;
-        }
-        const View::DisplacedHome home = *view->displacedHome();
-        const bool floating = view->floating();
-        if (!retainHome(view)) {
-          view->clearDisplaced();
-        }
-        const bool moved = view->workspace() != workspace;
-        if (moved) {
-          if (const Output* from = view->workspace() != nullptr && view->workspace()->group() != nullptr
-                  ? view->workspace()->group()->output()
-                  : nullptr;
-              from != nullptr && target != nullptr) {
-            view->remapRestoreBoxes(from->layoutBox(), target->layoutBox());
-          }
-          view->setWorkspace(workspace);
-        }
-        applyPendingNamedScrollingColumnExtent(view, home);
-        if (floating && home.floatingOutputPosition && target != nullptr) {
-          const wlr_box outputBox = target->layoutBox();
-          if (outputBox.width > 0 && outputBox.height > 0) {
-            view->cancelPositionAnimation();
-            // The fractions are proportional to the output box; on a smaller output the result can resolve outside
-            // the grabbable margin, so the placement is clamped like any other restore.
-            const FloatingPoint restored{
-                .x = outputBox.x + static_cast<int>(std::lround((*home.floatingOutputPosition)[0] * outputBox.width)),
-                .y = outputBox.y + static_cast<int>(std::lround((*home.floatingOutputPosition)[1] * outputBox.height)),
-            };
-            const FloatingPoint origin = view->grabbableOrigin(restored, view->floatingUsableArea());
-            view->setPosition(origin.x, origin.y);
-          }
-        } else if (floating && moved) {
-          view->restoreFloatingPosition(true);
-        }
-        restored += moved ? 1 : 0;
-      }
-
-      first = last;
-    }
-
-    if (m_scratchpadManager != nullptr) {
-      restored += m_scratchpadManager->restoreDisplaced(fallback);
-    }
-
-    // A fixed-size client can finish mapping while every output is absent. It never had a workspace, so it has no
-    // displaced home for the restore pass above to find. Scratchpad entries are intentionally workspace-less; attach
-    // every other mapped orphan once an output can own it.
-    WorkspaceGroup* fallbackGroup = fallback->workspaceGroup();
-    Workspace* refuge = fallbackGroup != nullptr ? fallbackGroup->active() : nullptr;
-    if (refuge != nullptr) {
-      for (const auto& entry : m_registry.placementRoots()) {
-        View* view = entry.get();
-        if (!view->mapped()
-            || view->workspace() != nullptr
-            || (m_scratchpadManager != nullptr && m_scratchpadManager->contains(view))) {
-          continue;
-        }
-        const bool floating = view->floating();
-        const bool positioned = view->m_positioned;
-        const ResolvedWindowRule rule = view->resolvedRules();
-        if (!view->attachToAvailableWorkspace(rule, LayoutAttachOrigin::ExistingView)) {
-          continue;
-        }
-        if (floating) {
-          if (positioned) {
-            view->restoreFloatingPosition(false);
-          } else {
-            view->placeInUsableArea(rule.defaultPosition);
-          }
-          if (Workspace* workspace = view->workspace()) {
-            workspace->syncViewPresentation(view);
-          }
-        }
-        ++restored;
-      }
-    }
-
-    bool workspaceSelectionRestored = false;
-    for (auto selection = m_displacedWorkspaceSelections.begin(); selection != m_displacedWorkspaceSelections.end();) {
-      Output* output = outputFromName(selection->outputName);
-      WorkspaceGroup* group = output != nullptr ? output->workspaceGroup() : nullptr;
-      if (group == nullptr) {
-        ++selection;
-        continue;
-      }
-
-      Workspace* workspace = selection->workspaceNamed ? group->workspaceNamed(selection->workspaceName) : nullptr;
-      if (!selection->workspaceNamed && group->dynamic()) {
-        while (group->workspaceCount() <= selection->workspaceIndex) {
-          if (group->insertDynamicWorkspace(group->workspaceCount()) == nullptr) {
-            break;
-          }
-        }
-        workspace = group->workspaceAt(selection->workspaceIndex);
-        if (workspace != nullptr && (workspace->named() || workspace->displacedWorkspace())) {
-          Workspace* inserted = group->insertDynamicWorkspace(selection->workspaceIndex);
-          workspace = inserted != nullptr ? inserted : group->active();
-        }
-      }
-      if (workspace == nullptr && group->workspaceCount() > 0) {
-        workspace = group->workspaceAt(std::min(selection->workspaceIndex, group->workspaceCount() - 1));
-      }
-      if (workspace != nullptr && workspace->displacedWorkspace()) {
-        workspace = nativeFallback(group);
-      }
-      if (workspace == nullptr) {
-        ++selection;
-        continue;
-      }
-      group->activate(workspace, false);
-      selection = m_displacedWorkspaceSelections.erase(selection);
-      workspaceSelectionRestored = true;
-    }
-
-    if (restored > 0) {
-      kLog.info("restored {} displaced windows", restored);
-      refreshSurfaceScales();
-    }
-    if (restored > 0 || workspaceSelectionRestored) {
-      m_focus.refocusAfterReplug();
-    }
-
-    // Refocus can reveal another scrolling lane. Reapply the snapshot anchor
-    // synchronously while both the snapshot and its surviving views are alive.
-    for (const RestoredViewport& restoredViewport : restoredViewports) {
-      Workspace* workspace = restoredViewport.workspace;
-      if (workspace == nullptr || workspace->layoutMode() != restoredViewport.snapshot->mode()) {
-        continue;
-      }
-      if (ScrollingLayout* scrolling = workspace->scrollingLayout(); scrolling != nullptr) {
-        scrolling->restoreSnapshotViewport(
-            *restoredViewport.snapshot, workspace->scrollViewportExtent(), restoredViewport.geometryUnchanged
-        );
-      }
-      workspace->markArrange(false);
-    }
-    if (restored > 0 || workspaceSelectionRestored) {
-      scheduleIpcWindowsEvent();
-    }
-  }
-
   void Server::onOutputPowerSetMode(wl_listener* listener, void* data) {
     Server* self = wl_container_of(listener, self, m_outputPowerSetMode);
     const auto* event = static_cast<wlr_output_power_v1_set_mode_event*>(data);
-    for (const auto& output : self->m_outputs) {
+    for (const auto& output : self->outputs()) {
       if (output->wlr() == event->output) {
         (void)output->setPowered(event->mode == ZWLR_OUTPUT_POWER_V1_MODE_ON);
         // The panel's orientation sensor stops and starts with it.
@@ -1198,9 +435,9 @@ namespace andromeda {
 
   void Server::syncScreenActivity() {
     if (m_screenActivity != nullptr) {
-      m_screenActivity->setScreenOn(
-          std::ranges::any_of(m_outputs, [](const auto& o) { return o->desktopEnabled() && !o->dpmsOff(); })
-      );
+      m_screenActivity->setScreenOn(std::ranges::any_of(outputs(), [](const auto& o) {
+        return o->desktopEnabled() && !o->dpmsOff();
+      }));
     }
   }
 
@@ -1220,12 +457,12 @@ namespace andromeda {
     Server* self;
     self = wl_container_of(listener, self, m_outputLayoutChange);
     // Before the next frame: a commit that lands late can grow the layout while the session is locked.
-    self->updateLockBlank();
+    self->m_layers.updateLockBlank();
     self->markDirty(Dirty::Backdrop);
     self->remapTouches();
     // A neighbour appearing, moving, or resizing changes where every output's content clip has to sit, and the clip is
     // refreshed from arrangeLayers.
-    for (const auto& output : self->m_outputs) {
+    for (const auto& output : self->outputs()) {
       output->markDirty(Dirty::LayerArrange);
     }
     if (self->m_stillCapture != nullptr) {
@@ -1257,12 +494,12 @@ namespace andromeda {
       return;
     }
     wlr_output_configuration_v1* cfg = wlr_output_configuration_v1_create();
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       wlr_output_configuration_head_v1* head = wlr_output_configuration_head_v1_create(cfg, output->wlr());
       // Physical DPMS is not logical disablement. Protocol-disabled heads are
       // absent from the desktop; DPMS-off heads remain mapped there.
       head->state.enabled = output->desktopEnabled() || output->mirrorSource() != nullptr;
-      if (wlr_output_layout_output* lo = wlr_output_layout_get(m_outputLayout, output->wlr())) {
+      if (wlr_output_layout_output* lo = wlr_output_layout_get(outputLayout(), output->wlr())) {
         head->state.x = lo->x;
         head->state.y = lo->y;
       }
@@ -1272,6 +509,18 @@ namespace andromeda {
 
   bool Server::initialOutputEnabled(const Output& output) {
     return !lidHoldsOff(output) && policyOutputEnabled(output);
+  }
+
+  void Server::outputPropertiesChanged(Output& output) {
+    if (m_desktopOutputManager != nullptr) {
+      m_desktopOutputManager->outputPropertiesChanged(output);
+    }
+  }
+
+  void Server::broadcastOutput(Output& output) {
+    if (m_desktopOutputManager != nullptr) {
+      m_desktopOutputManager->broadcast(output);
+    }
   }
 
   bool Server::policyOutputEnabled(const Output& output) {
@@ -1289,10 +538,11 @@ namespace andromeda {
       return false;
     }
     std::vector<LidHoldOutput> outputs = lidHoldOutputs();
-    const auto found = std::ranges::find_if(m_outputs, [&output](const auto& candidate) { return candidate.get() == &output; });
-    const auto index = static_cast<size_t>(found - m_outputs.begin());
-    // An output still being created is not in m_outputs yet.
-    if (found == m_outputs.end()) {
+    const auto screens = m_screens.all();
+    const auto found = std::ranges::find(screens, &output, &std::unique_ptr<Output>::get);
+    const auto index = static_cast<size_t>(found - screens.begin());
+    // An output still being created is not in the list yet.
+    if (found == screens.end()) {
       const OutputRule* rule = findOutputRule(config(), output.identity());
       outputs.push_back({
           .builtIn = true,
@@ -1312,10 +562,10 @@ namespace andromeda {
   }
 
   void Server::scheduleLidHoldReconcile() {
-    if (m_stopping || m_lidHoldReconcileIdle != nullptr) {
+    if (m_sessionState.stopping() || m_lidHoldReconcileIdle != nullptr) {
       return;
     }
-    m_lidHoldReconcileIdle = wl_event_loop_add_idle(wl_display_get_event_loop(m_display), onLidHoldReconcileIdle, this);
+    m_lidHoldReconcileIdle = wl_event_loop_add_idle(wl_display_get_event_loop(m_device.display()), onLidHoldReconcileIdle, this);
     if (m_lidHoldReconcileIdle == nullptr) {
       kLog.error("failed to register lid hold reconciliation idle source");
     }
@@ -1329,7 +579,7 @@ namespace andromeda {
 
   std::vector<LidHoldOutput> Server::lidHoldOutputs() {
     std::vector<LidHoldOutput> outputs;
-    for (const auto& output : m_outputs) {
+    for (const auto& output : m_screens.all()) {
       const bool builtIn = builtInPanelName(output->wlr()->name);
       const OutputRule* rule = findOutputRule(config(), output->identity());
       outputs.push_back({
@@ -1350,6 +600,7 @@ namespace andromeda {
       return;
     }
     const bool lidClosed = lidClosedForHold();
+    const auto screens = m_screens.all();
     const std::vector<LidHoldOutput> outputs = lidHoldOutputs();
     // Each commit schedules the next pass, so one change per pass reaches the settled state.
     for (size_t i = 0; i < outputs.size(); ++i) {
@@ -1357,12 +608,12 @@ namespace andromeda {
       case LidHoldAction::None:
         continue;
       case LidHoldAction::Disable:
-        kLog.info("output '{}': lid closed, taking the panel off the desktop", m_outputs[i]->wlr()->name);
-        (void)m_outputConfigurator->submitPolicy(OutputRequest{OutputEnableRequest{m_outputs[i].get(), false, true}});
+        kLog.info("output '{}': lid closed, taking the panel off the desktop", screens[i]->wlr()->name);
+        (void)m_outputConfigurator->submitPolicy(OutputRequest{OutputEnableRequest{screens[i].get(), false, true}});
         return;
       case LidHoldAction::Enable:
-        kLog.info("output '{}': lid hold released, putting the panel back", m_outputs[i]->wlr()->name);
-        (void)m_outputConfigurator->submitPolicy(OutputRequest{OutputEnableRequest{m_outputs[i].get(), true, true}});
+        kLog.info("output '{}': lid hold released, putting the panel back", screens[i]->wlr()->name);
+        (void)m_outputConfigurator->submitPolicy(OutputRequest{OutputEnableRequest{screens[i].get(), true, true}});
         return;
       }
     }
@@ -1370,10 +621,9 @@ namespace andromeda {
     bool darkChanged = false;
     bool lit = false;
     for (size_t i = 0; i < outputs.size(); ++i) {
-      Output& output = *m_outputs[i];
-      const bool mirrored = std::ranges::any_of(m_outputs, [&output](const auto& other) {
-        return other->mirrorSource() == &output;
-      });
+      Output& output = *screens[i];
+      const bool mirrored =
+          std::ranges::any_of(screens, [&output](const auto& other) { return other->mirrorSource() == &output; });
       const bool shown = outputs[i].desktopEnabled || outputs[i].mirroring;
       const bool dark = outputs[i].builtIn && lidClosed && shown && !mirrored;
       const bool wasDark = output.lidDark();
@@ -1390,7 +640,7 @@ namespace andromeda {
       scheduleDisplayLayoutRestore();
     }
     std::vector<std::string> held;
-    for (const auto& output : m_outputs) {
+    for (const auto& output : screens) {
       if (lidHoldShown(*output)) {
         held.emplace_back(output->wlr()->name);
       }
@@ -1406,7 +656,7 @@ namespace andromeda {
 
   Output* Server::turningPanel() const {
     Output* panel = nullptr;
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       if (!builtInPanelName(output->wlr()->name) || !output->desktopEnabled()) {
         continue;
       }
@@ -1486,11 +736,11 @@ namespace andromeda {
   }
 
   void Server::scheduleTabletUse() {
-    if (m_stopping) {
+    if (m_sessionState.stopping()) {
       return;
     }
     if (m_tabletUseTimer == nullptr) {
-      m_tabletUseTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_display), onTabletUseTimer, this);
+      m_tabletUseTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_device.display()), onTabletUseTimer, this);
       if (m_tabletUseTimer == nullptr) {
         kLog.error("failed to register the tablet use timer");
         return;
@@ -1529,8 +779,8 @@ namespace andromeda {
     explicit OutputPolicy(Server& server) : m_server(server) {}
 
     [[nodiscard]] wlr_backend* backend() const override { return m_server.m_backend; }
-    [[nodiscard]] wlr_renderer* renderer() const override { return m_server.m_renderer; }
-    [[nodiscard]] wlr_output_layout* outputLayout() const override { return m_server.m_outputLayout; }
+    [[nodiscard]] wlr_renderer* renderer() const override { return m_server.renderer(); }
+    [[nodiscard]] wlr_output_layout* outputLayout() const override { return m_server.outputLayout(); }
     [[nodiscard]] Output* outputFromWlr(wlr_output* output) const override { return m_server.outputFromWlr(output); }
     [[nodiscard]] bool sessionLocked() const override { return m_server.sessionLocked(); }
 
@@ -1545,11 +795,10 @@ namespace andromeda {
                 }
                 const bool lidClosed = m_server.lidClosedForHold();
                 const std::vector<LidHoldOutput> holds = m_server.lidHoldOutputs();
-                const auto target =
-                    std::ranges::find(m_server.m_outputs, enable.output, &std::unique_ptr<Output>::get);
+                const auto target = std::ranges::find(m_server.outputs(), enable.output, &std::unique_ptr<Output>::get);
                 const LidHoldAction wanted = enable.enabled ? LidHoldAction::Enable : LidHoldAction::Disable;
-                const bool stale = target == m_server.m_outputs.end()
-                    || lidHoldAction(holds, static_cast<size_t>(target - m_server.m_outputs.begin()), lidClosed)
+                const bool stale = target == m_server.outputs().end()
+                    || lidHoldAction(holds, static_cast<size_t>(target - m_server.outputs().begin()), lidClosed)
                         != wanted;
                 if (stale) {
                   m_server.scheduleLidHoldReconcile();
@@ -1565,7 +814,7 @@ namespace andromeda {
               },
               [this](const OutputLayoutRequest& layout) {
                 std::vector<std::string> names;
-                for (const auto& output : m_server.m_outputs) {
+                for (const auto& output : m_server.outputs()) {
                   names.push_back(savedOutputName(output->identity()));
                 }
                 std::ranges::sort(names);
@@ -1581,7 +830,7 @@ namespace andromeda {
           Overloaded{
               [this](const OutputLayoutRequest& layout) {
                 wlr_output_configuration_v1* built = wlr_output_configuration_v1_create();
-                for (const auto& output : m_server.m_outputs) {
+                for (const auto& output : m_server.outputs()) {
                   wlr_output_configuration_head_v1* head = wlr_output_configuration_head_v1_create(built, output->wlr());
                   head->state.enabled = output->desktopEnabled() || output->mirrorSource() != nullptr;
                   const wlr_box box = output->layoutBox();
@@ -1600,7 +849,7 @@ namespace andromeda {
               [this](const OutputTurn& turn) { return turnConfig(m_server, turn); },
               [this](const OutputEnableRequest& enable) {
                 wlr_output_configuration_v1* built = wlr_output_configuration_v1_create();
-                for (const auto& output : m_server.m_outputs) {
+                for (const auto& output : m_server.outputs()) {
                   wlr_output_configuration_head_v1* head = wlr_output_configuration_head_v1_create(built, output->wlr());
                   // A mirror is reported enabled: an off head would end it.
                   head->state.enabled = output.get() == enable.output
@@ -1665,21 +914,21 @@ namespace andromeda {
       }
       if (heldEnables != nullptr) {
         for (const HeldOutputEnable& held : *heldEnables) {
-          const auto target = std::ranges::find_if(m_server.m_outputs, [&held](const auto& output) {
+          const auto target = std::ranges::find_if(m_server.outputs(), [&held](const auto& output) {
             return savedOutputName(output->identity()) == held.name;
           });
-          if (target != m_server.m_outputs.end()) {
+          if (target != m_server.outputs().end()) {
             m_server.rememberOutputEnableOverride(**target, held.enabled);
           }
         }
       }
 
       // 4: end running interactions.
-      m_server.cancelModifierTap();
+      m_server.keybinds().cancelModifierTap();
       m_server.m_cursor->cancelLayoutInteraction();
       m_server.m_gestures->cancelForLayoutChange();
       m_server.m_overview->forceClose();
-      for (const auto& output : m_server.m_outputs) {
+      for (const auto& output : m_server.outputs()) {
         if (WorkspaceGroup* group = output->workspaceGroup()) {
           group->slideFinish();
         }
@@ -1705,23 +954,24 @@ namespace andromeda {
           continue;
         }
         Output* fallback = nullptr;
-        for (const auto& candidate : m_server.m_outputs) {
+        for (const auto& candidate : m_server.outputs()) {
           if (candidate.get() != entry.output && candidate->desktopEnabled() && candidate->wlr()->enabled) {
             fallback = candidate.get();
             break;
           }
         }
-        m_server.reassignOutputViews(entry.output, fallback);
+        m_server.m_displaced.evacuate(entry.output, fallback);
       }
-      m_server.scheduleDisplacedViewRestore();
+      m_server.m_displaced.scheduleRestore();
       m_server.markDirty(Dirty::Banner | Dirty::QuitConfirm);
       if (m_server.sessionLocked()) {
-        m_server.updateLockBlank();
+        m_server.layers().updateLockBlank();
       }
       m_server.updateIdleInhibit();
-      m_server.updateColorPreferences();
+      m_server.colorPort().updatePreferredDescriptions();
       m_server.refocus();
-      m_server.refreshSurfaceScales();
+      m_server.m_windows.refreshScales();
+      m_server.m_layerSurfaces.refreshScales();
 
       // 7: save displays.toml and remember the layout of the connected set for Client and Enable only.
       const bool userApply = origin == OutputApplyOrigin::Client || origin == OutputApplyOrigin::Enable;
@@ -1800,11 +1050,7 @@ namespace andromeda {
       };
     }
 
-    void queueSettled() override {
-      if (Ipc* ipc = m_server.ipc()) {
-        ipc->notifyConfiguredWork();
-      }
-    }
+    void queueSettled() override { m_server.m_frontDoor->notify(FrontDoor::Notice::ConfiguredWork); }
 
     static OutputApplyOrigin originOf(const OutputRequest* request) {
       if (request == nullptr) {
@@ -1829,7 +1075,7 @@ namespace andromeda {
       }
       const Output* panel = server.turningPanel();
       const std::optional<AutoRotateState> state = panel != nullptr ? server.autoRotateState(*panel) : std::nullopt;
-      for (const auto& output : server.m_outputs) {
+      for (const auto& output : server.outputs()) {
         // A dark output takes no transform: its wake runs this pass again. A display that can no longer turn goes back.
         if (output->dpmsOff() || !output->desktopEnabled()) {
           continue;
@@ -1880,7 +1126,7 @@ namespace andromeda {
           const std::optional<AutoRotateState> state = server.autoRotateState(*entry.output);
           server.m_turnDismissed = state ? std::optional(state->edge) : std::nullopt;
           // The displays beside it stay where they are now.
-          for (const auto& output : server.m_outputs) {
+          for (const auto& output : server.outputs()) {
             output->setTurnShift({});
           }
         }
@@ -1904,7 +1150,7 @@ namespace andromeda {
         return std::array{box.x - output.turnShift()[0], box.y - output.turnShift()[1]};
       };
       wlr_output_configuration_v1* built = wlr_output_configuration_v1_create();
-      for (const auto& output : server.m_outputs) {
+      for (const auto& output : server.outputs()) {
         wlr_output_configuration_head_v1* head = wlr_output_configuration_head_v1_create(built, output->wlr());
         head->state.enabled = output->desktopEnabled() || output->mirrorSource() != nullptr;
         std::array<int, 2> position = place(*output);
@@ -1932,7 +1178,7 @@ namespace andromeda {
       m_orientationWatch->setClaimed(state && autoRotates(*state) && !panel->dpmsOff() && sessionActive());
     }
     std::vector<std::string> status;
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       status.emplace_back(rotationStatus(*output));
     }
     if (status != m_rotationReported) {

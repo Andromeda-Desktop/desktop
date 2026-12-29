@@ -15,13 +15,13 @@ struct wlr_surface;
 namespace andromeda {
 
   class HoverRing;
-  class Server;
+  struct PolicyContext;
 
   // Joins HoverClick to the compositor: the pointer and what holds it, the panel's surface, the clicks and the ring.
   // It exists only while hover to click is on.
   class HoverClicker {
   public:
-    explicit HoverClicker(Server& server);
+    explicit HoverClicker(const PolicyContext& context);
     ~HoverClicker();
 
     HoverClicker(const HoverClicker&) = delete;
@@ -62,7 +62,7 @@ namespace andromeda {
     void arm(uint64_t wake);
     void disarm();
 
-    Server& m_server;
+    const PolicyContext& m_context;
     HoverClick m_hover;
     std::unique_ptr<HoverRing> m_ring;
     std::set<std::pair<const void*, uint32_t>> m_buttons; // held by hand

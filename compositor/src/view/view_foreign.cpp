@@ -1,12 +1,15 @@
 #include "config/config.h"
 #include "config/resolve.h"
 #include "core/log.h"
-#include "input/cursor.h"
-#include "input/seat.h"
+#include "layer/layer_host.h"
+#include "model/focus_port.h"
+#include "model/model_context.h"
+#include "model/model_events.h"
+#include "model/overview_port.h"
+#include "model/pointer_port.h"
 #include "output/output.h"
-#include "overview/overview.h"
-#include "server/server.h"
-#include "server/toplevel_thumbnail.h"
+#include "output/screens.h"
+#include "view/thumbnail_source.h"
 #include "view/view.h"
 #include "wlr.h"
 #include "workspace/workspace.h"
@@ -25,7 +28,7 @@ namespace andromeda {
     if (m_foreign != nullptr) {
       wlr_foreign_toplevel_handle_v1_set_activated(m_foreign, activated);
     }
-    m_server->scheduleIpcWindowsEvent();
+    m_model.ports.events->windowsChanged();
   }
 
   void View::updateForeignIdentity(bool titleOnly) {
@@ -40,7 +43,7 @@ namespace andromeda {
       };
       wlr_ext_foreign_toplevel_handle_v1_update_state(m_extForeign, &state);
     }
-    m_server->scheduleIpcWindowsEvent(!titleOnly);
+    m_model.ports.events->windowsChanged(!titleOnly);
   }
 
   void View::updateForeignState() {
@@ -56,7 +59,7 @@ namespace andromeda {
     if (m_workspace != nullptr && m_workspace->group() != nullptr && m_workspace->group()->output() != nullptr) {
       output = m_workspace->group()->output();
     } else {
-      output = m_server->outputFromWlr(m_server->preferredOutput());
+      output = m_model.screens.fromWlr(m_model.screens.preferred());
     }
     enterForeignOutput(output);
   }
@@ -114,10 +117,8 @@ namespace andromeda {
     }
     // A title the client set settles the opening rules even when it is empty: an empty title is matchable, an absent
     // one is not. applyWindowRules refreshes dynamic effects itself.
-    if (!m_initialTitleRulesSettled && title() != nullptr) {
-      m_initialTitleRulesSettled = true;
-      m_initialRulesAppId = ruleText(appId());
-      m_initialRulesTitle = ruleText(title());
+    if (!m_opening.namesSettled() && title() != nullptr) {
+      m_opening.settleNames(ruleText(appId()), ruleText(title()));
       applyWindowRules();
     } else {
       applyDynamicRules();
@@ -136,13 +137,11 @@ namespace andromeda {
     if (m_workspace != nullptr) {
       m_workspace->tabs().memberChanged(this);
     }
-    if (!m_initialTitleRulesSettled) {
+    if (!m_opening.namesSettled()) {
       // Title hasn't arrived yet. If no rule cares about title, we can settle now.
       // Otherwise only update non-disruptive effects; disruptive rules wait for the title.
       if (!anyWindowRuleHasTitlePattern(config())) {
-        m_initialTitleRulesSettled = true;
-        m_initialRulesAppId = ruleText(appId());
-        m_initialRulesTitle = ruleText(title());
+        m_opening.settleNames(ruleText(appId()), ruleText(title()));
         applyWindowRules();
       } else {
         applyDynamicRules();
@@ -170,16 +169,15 @@ namespace andromeda {
         workspace != nullptr && !workspace->active()
     );
     // A click on the dock, a bar or their popups activated the window: the pointer is already where the user wants it.
-    wlr_surface* pointed = m_server->seat()->wlr()->pointer_state.focused_surface;
+    wlr_surface* pointed = m_model.ports.pointer->pointedSurface();
     const bool fromShellClick = pointed != nullptr
         && (wlr_layer_surface_v1_try_from_wlr_surface(wlr_surface_get_root_surface(pointed)) != nullptr
             || wlr_xdg_popup_try_from_wlr_surface(wlr_surface_get_root_surface(pointed)) != nullptr);
-    m_server->focusView(this, FocusReason::ForeignActivation);
-    Overview* overview = m_server->overview();
+    m_model.ports.focus->focusView(this, FocusReason::ForeignActivation);
     const auto& pointer = config().input.cursor;
     const bool follows = workspace != nullptr ? pointer.followsFocusIn(workspace->layoutMode()) : pointer.followsFocus;
-    if (follows && !fromShellClick && (overview == nullptr || !overview->active())) {
-      m_server->cursor()->warpToView(*this);
+    if (follows && !fromShellClick && !m_model.ports.overview->active()) {
+      m_model.ports.pointer->warpToView(*this);
     }
   }
 
@@ -199,7 +197,7 @@ namespace andromeda {
 
   void View::handleForeignRectangle(void* data) {
     const auto* event = static_cast<wlr_foreign_toplevel_handle_v1_set_rectangle_event*>(data);
-    m_dockIconBox = m_server->layerBoxToLayout(event->surface, {event->x, event->y, event->width, event->height});
+    m_dockIconBox = LayerHost::boxToLayout(event->surface, {event->x, event->y, event->width, event->height});
   }
 
   void View::handleForeignDestroy() {

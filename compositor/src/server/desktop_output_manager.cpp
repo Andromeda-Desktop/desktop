@@ -4,11 +4,14 @@
 #include "config/config.h"
 #include "config/resolve.h"
 #include "core/log.h"
+#include "core/render_device.h"
 #include "desktop-unstable-v1-protocol.h"
 #include "output/display_store.h"
 #include "output/output.h"
+#include "output/screens.h"
+#include "policy/policy_context.h"
+#include "policy/server_requests.h"
 #include "qos/holds.h"
-#include "server/server.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -32,8 +35,8 @@ namespace andromeda {
       return static_cast<DesktopOutputManager*>(wl_resource_get_user_data(resource));
     }
 
-    Output* outputNamed(const Server& server, std::string_view connector) {
-      for (const auto& output : server.outputs()) {
+    Output* outputNamed(const PolicyContext& context, std::string_view connector) {
+      for (const auto& output : context.model.screens.all()) {
         if (connector == output->wlr()->name) {
           return output.get();
         }
@@ -165,8 +168,8 @@ namespace andromeda {
 
   } // namespace
 
-  DesktopOutputManager::DesktopOutputManager(Server& server) : m_server(server) {
-    m_global = wl_global_create(server.display(), &dsk_output_manager_v1_interface, kVersion, this, bind);
+  DesktopOutputManager::DesktopOutputManager(const PolicyContext& context) : m_context(context) {
+    m_global = wl_global_create(context.model.device.display(), &dsk_output_manager_v1_interface, kVersion, this, bind);
   }
 
   DesktopOutputManager::~DesktopOutputManager() {
@@ -187,7 +190,7 @@ namespace andromeda {
     }
     wl_resource_set_implementation(resource, &kImplementation, self, handleResourceDestroyed);
     self->m_resources.push_back(resource);
-    for (const auto& output : self->m_server.outputs()) {
+    for (const auto& output : self->m_context.model.screens.all()) {
       sendState(resource, *output);
       self->sendProperties(resource, *output);
     }
@@ -225,8 +228,8 @@ namespace andromeda {
 
   void DesktopOutputManager::apply(wl_resource* resource, std::string_view target, std::string_view source) {
     const std::string targetName(target);
-    Output* targetOutput = outputNamed(m_server, target);
-    Output* sourceOutput = source.empty() ? nullptr : outputNamed(m_server, source);
+    Output* targetOutput = outputNamed(m_context, target);
+    Output* sourceOutput = source.empty() ? nullptr : outputNamed(m_context, source);
     const char* reason = nullptr;
     if (targetOutput == nullptr || (!source.empty() && sourceOutput == nullptr)) {
       reason = "unknown output";
@@ -235,7 +238,7 @@ namespace andromeda {
     } else if (sourceOutput != nullptr && (sourceOutput->mirrorSource() != nullptr || !sourceOutput->desktopEnabled())) {
       // desktopEnabled, not onDesktop: an output's first enable commit is still in flight right after it appears.
       reason = "the source is not on the desktop";
-    } else if (sourceOutput != nullptr && std::ranges::any_of(m_server.outputs(), [&](const auto& output) {
+    } else if (sourceOutput != nullptr && std::ranges::any_of(m_context.model.screens.all(), [&](const auto& output) {
                  return output->mirrorSource() == targetOutput;
                })) {
       reason = "the target is being mirrored";
@@ -244,7 +247,7 @@ namespace andromeda {
       dsk_output_manager_v1_send_failed(resource, targetName.c_str(), reason);
       return;
     }
-    m_server.setOutputMirror(*targetOutput, sourceOutput);
+    m_context.requests.setOutputMirror(*targetOutput, sourceOutput);
   }
 
   void DesktopOutputManager::setProperty(
@@ -257,7 +260,7 @@ namespace andromeda {
 
   std::optional<std::string>
   DesktopOutputManager::saveProperty(std::string_view target, std::string_view key, std::string_view value) {
-    Output* output = outputNamed(m_server, target);
+    Output* output = outputNamed(m_context, target);
     if (output == nullptr) {
       return "unknown output";
     }
@@ -313,7 +316,7 @@ namespace andromeda {
     saveOutputProperty(file, name, key, *parsed, [this, logFailure](bool ok) {
       logFailure(ok);
       if (ok) {
-        m_server.handleConfigReload(reloadConfig());
+        m_context.requests.handleConfigReload(reloadConfig());
       }
     });
     return std::nullopt;
@@ -321,7 +324,7 @@ namespace andromeda {
 
   void DesktopOutputManager::propertiesChanged() {
     for (wl_resource* resource : m_resources) {
-      for (const auto& output : m_server.outputs()) {
+      for (const auto& output : m_context.model.screens.all()) {
         sendProperties(resource, *output);
       }
       dsk_output_manager_v1_send_done(resource);
@@ -352,7 +355,9 @@ namespace andromeda {
         ? std::format("{} {}", qos::registry().refreshCap, qos::Registry::kRefreshCapReason)
         : std::string();
     dsk_output_manager_v1_send_property(resource, output.wlr()->name, "refresh_cap", cap.c_str());
-    dsk_output_manager_v1_send_property(resource, output.wlr()->name, "lid_hold", m_server.lidHoldShown(output) ? "1" : "");
+    dsk_output_manager_v1_send_property(
+        resource, output.wlr()->name, "lid_hold", m_context.requests.lidHoldShown(output) ? "1" : ""
+    );
     const ColorProfile& profile = output.colorProfile();
     dsk_output_manager_v1_send_property(resource, output.wlr()->name, "color_profile_name", profile.name.c_str());
     dsk_output_manager_v1_send_property(
@@ -361,7 +366,7 @@ namespace andromeda {
     );
     dsk_output_manager_v1_send_property(resource, output.wlr()->name, "native_colors", output.describesColors() ? "1" : "");
     dsk_output_manager_v1_send_property(
-        resource, output.wlr()->name, "rotation", std::string(m_server.rotationStatus(output)).c_str()
+        resource, output.wlr()->name, "rotation", std::string(m_context.requests.rotationStatus(output)).c_str()
     );
     dsk_output_manager_v1_send_property(resource, output.wlr()->name, "fullscreen", output.fullscreenShown() ? "1" : "");
     dsk_output_manager_v1_send_property(

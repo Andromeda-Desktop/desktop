@@ -1,6 +1,7 @@
 #pragma once
 
 #include "layout/layout_mode.h"
+#include "layout/layout_types.h"
 #include "layout/tab_state.h"
 #include "protocols/dwindle_tree.h"
 
@@ -20,39 +21,6 @@ namespace andromeda {
   class View;
   class Layout;
   struct ResolvedLayoutConfig;
-
-  enum class ScrollingDirection {
-    Horizontal,
-    Vertical,
-  };
-
-  enum class MasterPosition {
-    Left,
-    Right,
-    Center,
-  };
-
-  enum class CenterFocusedColumn {
-    Never,
-    Always,
-    OnOverflow,
-  };
-
-  struct LayoutStruts {
-    int left = 0;
-    int right = 0;
-    int top = 0;
-    int bottom = 0;
-    bool operator==(const LayoutStruts&) const = default;
-  };
-
-  struct LayoutStrutOverrides {
-    std::optional<int> left;
-    std::optional<int> right;
-    std::optional<int> top;
-    std::optional<int> bottom;
-    bool operator==(const LayoutStrutOverrides&) const = default;
-  };
 
   // Apply the configured tiled-layout inset after layer-shell exclusive zones.
   // Negative values deliberately expand the area beyond those bounds.
@@ -192,11 +160,6 @@ namespace andromeda {
   // Fractions this close count as the same size: looser than the ULP wobble a
   // basis accumulates, tighter than any preset difference a user can perceive.
   constexpr double kFractionEpsilon = 0.0001;
-
-  // Widest a scrolling column may span, in viewports. A constant rather than unbounded so one column cannot ask a
-  // client for an unreasonably huge buffer. Config and keybinds accept up to this; each layout clamps to what it
-  // realizes through Layout::maxExtentFraction, so shared presets stay usable in every layout.
-  constexpr double kMaxWideFraction = 4.0;
 
   // Presets a layout capped at `max` can realize. Dropping the rest keeps a cycling step from stalling on a preset
   // the layout would clamp away; the 100 % preset stays reachable.
@@ -426,7 +389,5 @@ namespace andromeda {
   // the outer thirds of the box propose that side's edge per axis, the middle third proposes none, and a
   // corner ninth proposes both axes. Callers guard degenerate boxes; layouts mask via sanitizeResizeEdges.
   [[nodiscard]] uint32_t resizeEdgesForPoint(const wlr_box& box, double cx, double cy);
-
-  [[nodiscard]] std::unique_ptr<Layout> createLayout(LayoutMode mode);
 
 } // namespace andromeda

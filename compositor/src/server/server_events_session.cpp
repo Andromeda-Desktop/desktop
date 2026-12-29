@@ -1,18 +1,19 @@
 #include "config/config.h"
-#include "protocols/async_file_writer.h"
 #include "config/config_watcher.h"
 #include "config/resolve.h"
 #include "core/log.h"
-#include "core/screen_activity_recorder.h"
 #include "desktop-unstable-v1-protocol.h"
 #include "input/cursor.h"
 #include "input/eis.h"
 #include "input/gestures.h"
 #include "input/hover_clicker.h"
 #include "input/input_capture.h"
+#include "input/keybinds.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
+#include "input/keyboards.h"
 #include "input/large_text_reader.h"
+#include "input/magnifier.h"
 #include "input/seat.h"
 #include "input/system_keymap.h"
 #include "input/text_input.h"
@@ -22,10 +23,11 @@
 #include "lock/session_lock.h"
 #include "output/display_store.h"
 #include "output/identity.h"
-#include "output/magnifier.h"
 #include "output/mirror.h"
 #include "output/output.h"
 #include "overview/overview.h"
+#include "protocols/async_file_writer.h"
+#include "qos/screen_activity_recorder.h"
 #include "scene/effect_registry.h"
 #include "scene/hint_rect.h"
 #include "scene/quit_confirm.h"
@@ -37,12 +39,12 @@
 #include "server/desktop_output_manager.h"
 #include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
-#include "server/ipc.h"
+#include "server/focus.h"
 #include "server/global_shortcut_service.h"
 #include "server/server.h"
+#include "server/server_events_internal.h"
 #include "server/sleep_watch.h"
 #include "server/still_capture.h"
-#include "server/server_events_internal.h"
 #include "view/popup.h"
 #include "view/view.h"
 #include "wlr.h"
@@ -55,13 +57,13 @@
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -75,7 +77,7 @@ namespace andromeda {
   void Server::onNewLayerSurface(wl_listener* listener, void* data) {
     Server* self;
     self = wl_container_of(listener, self, m_newLayerSurface);
-    auto surface = std::make_unique<LayerSurface>(*self, static_cast<wlr_layer_surface_v1*>(data));
+    auto surface = std::make_unique<LayerSurface>(self->m_model, static_cast<wlr_layer_surface_v1*>(data));
     if (surface->layerSurface() == nullptr) {
       return;
     }
@@ -92,7 +94,7 @@ namespace andromeda {
       if (std::ranges::find(ruleGlobals, std::string_view("zwlr_layer_shell_v1")) == ruleGlobals.end()) {
         if (self->m_deniedLayerShellApps.contains(app)) {
           LayerSurface* denied = surface.get();
-          self->m_layerSurfaces.push_back(std::move(surface));
+          self->m_layerSurfaces.add(std::move(surface));
           // Sends closed; destroy removes the surface again.
           wlr_layer_surface_v1_destroy(denied->layerSurface());
           return;
@@ -123,8 +125,8 @@ namespace andromeda {
       self->holdQosThawIntent(true);
     }
     const bool awaiting = surface->awaitingAccess();
-    self->m_layerSurfaces.push_back(std::move(surface));
-    self->raiseStatusSurfaces();
+    self->m_layerSurfaces.add(std::move(surface));
+    self->m_layerSurfaces.raiseStatus();
     self->scheduleIpcLayersEvent();
     if (awaiting) {
       self->promptLayerShellAccess();
@@ -151,8 +153,8 @@ namespace andromeda {
     }
 
     // The lock screen's clock is glass in the shape of digits: its program links while the lock client starts drawing.
-    fx_renderer_warm_glass_part(m_renderer, FX_GLASS_SHAPED);
-    m_sessionLock = std::make_unique<SessionLock>(*this, lock);
+    fx_renderer_warm_glass_part(m_device.renderer(), FX_GLASS_SHAPED);
+    m_sessionLock = std::make_unique<SessionLock>(m_policy, lock);
     m_sessionLock->start();
     if (m_inputCapture != nullptr) {
       m_inputCapture->refreshBlocked();
@@ -168,7 +170,7 @@ namespace andromeda {
       return;
     }
     lockBehindBlank();
-    if (m_activity == SessionActivity::RestartLocked) {
+    if (activity() == SessionActivity::RestartLocked) {
       applyActivity(SessionEvent::Lock);
       // A restart lock has no phase for a sleep: one that began in it goes on here, and its hold waits for this lock.
       if (m_sleepWatch != nullptr && m_sleepWatch->sleeping()) {
@@ -189,7 +191,7 @@ namespace andromeda {
   // The lock client's frames are presented (or their deadline passed); with no lock client, the blank lock has
   // just been raised: the hold is nearly spent or a restart locked the session, so it does not wait for a frame.
   void Server::readyForSleepIfLocked() {
-    if (m_sleepWatch != nullptr && m_activity == SessionActivity::SleepingLocked
+    if (m_sleepWatch != nullptr && activity() == SessionActivity::SleepingLocked
         && (m_sessionLock == nullptr || m_sessionLock->locked())) {
       m_sleepWatch->ready();
     }
@@ -204,7 +206,7 @@ namespace andromeda {
   // The sleep hooks run after user processes are frozen and may hold sleep while the CPU cools: the panels must not
   // show the frozen session meanwhile. Runs as the sleep hold ends and again at resume.
   void Server::darkenForSleep(bool dark) {
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       if (!output->setSleepDark(dark)) {
         kLog.warn("output '{}': cannot power {} for sleep", output->wlr()->name, dark ? "off" : "on");
       }
@@ -215,12 +217,12 @@ namespace andromeda {
   // an inactive session takes no modeset, and its outputs would stay off. A stalled resume does not end by itself, so
   // when no screen of the primary card shows the session, each closed card that answers opens before the end.
   void Server::reopenSecondaryCards() {
-    if (m_session == nullptr || !m_session->active || m_sleepWatch == nullptr) {
+    if (m_device.session() == nullptr || !m_device.session()->active || m_sleepWatch == nullptr) {
       return;
     }
     if (m_sleepWatch->systemAwake()) {
       m_backendManager->reopenSecondaryCards();
-    } else if (m_sleepWatch->resumeStalled() && std::ranges::none_of(m_outputs, [](const auto& output) {
+    } else if (m_sleepWatch->resumeStalled() && std::ranges::none_of(outputs(), [](const auto& output) {
                  return output->desktopEnabled() && !output->lidDark();
                })) {
       m_backendManager->askSecondaryCards();
@@ -237,18 +239,18 @@ namespace andromeda {
     }
 
     // A restart lock is behind the blank already. Only a lock client ends it, so its escape runs on without one.
-    if (!locked(m_activity)) {
+    if (!sessionLocked()) {
       applyActivity(SessionEvent::Lock);
     }
 
-    updateLockBlank();
-    setLockBlankEnabled(true);
-    raiseLockTree();
+    // Security boundary: never defer this through Dirty.
+    m_layers.updateLockBlank();
+    m_layers.setLockBlankEnabled(true);
   }
 
   // Every lock entry runs the same steps, so the restart lock cannot skip any.
   bool Server::applyActivity(SessionEvent event) {
-    const SessionActivity from = m_activity;
+    const SessionActivity from = activity();
     const std::optional<SessionActivity> to = nextActivity(from, event);
     if (!to) {
       kLog.error("invalid session transition {} on {}", static_cast<int>(event), static_cast<int>(from));
@@ -267,7 +269,7 @@ namespace andromeda {
         m_stillCapture->sessionLocked();
       }
     }
-    m_sessionActivityEpoch.advance();
+    m_sessionState.endActivityTickets();
     if (m_restartLockEscape != nullptr) {
       wl_event_source_remove(m_restartLockEscape);
       m_restartLockEscape = nullptr;
@@ -285,7 +287,7 @@ namespace andromeda {
         m_largeText->reset();
       }
       // Focus authority granted before lock may never become current on unlock.
-      m_activationLockEpoch.advance();
+      m_sessionState.endActivations();
       m_lockFocusOutput.clear();
       if (View* focused = View::fromSurface(m_seat->wlr()->keyboard_state.focused_surface)) {
         if (Workspace* workspace = focused->workspace(); workspace != nullptr && workspace->group() != nullptr) {
@@ -308,11 +310,11 @@ namespace andromeda {
         m_desktopShell->releaseKeys();
         m_desktopShell->areaScroller().end();
       }
-      m_activity = next;
+      m_sessionState.apply(event);
       dismissSnapChrome();
       m_effects.setSuspended(true);
       m_effects.applyOutputEffects();
-      cancelModifierTap();
+      m_keybinds->cancelModifierTap();
       // A running swipe ends now: the gesture handlers only settle it at its next event. A client's swipe, pinch or
       // hold gets its end while its surface still has the pointer; the handlers drop every later event.
       m_gestures->endClientGestures();
@@ -325,13 +327,13 @@ namespace andromeda {
       m_cursor->clearConstraint();
       clearNormalFocus();
       // After the focus is gone: per-window layouts remember the window's own.
-      usePasswordLayout();
+      m_keyboards->usePasswordLayout();
       updateIdleInhibit();
       scheduleSuspensionSync();
     } else {
-      m_activity = next;
+      m_sessionState.apply(event);
       if (locked(from) && !locked(next)) {
-        m_activationLockEpoch.advance();
+        m_sessionState.endActivations();
         leaveLock();
         promptLayerShellAccess();
       }
@@ -349,7 +351,7 @@ namespace andromeda {
     readyForSleepIfLocked();
     if (next == SessionActivity::RestartLocked) {
       m_restartLockEscape = wl_event_loop_add_timer(
-          wl_display_get_event_loop(m_display),
+          wl_display_get_event_loop(m_device.display()),
           [](void* data) {
             auto* server = static_cast<Server*>(data);
             kLog.error("no lock client in time after a restart; ending the session");
@@ -366,7 +368,7 @@ namespace andromeda {
     }
     // Running window captures show black while locked and resume on unlock (output captures: redactedCaptureFrame).
     if (locked(from) != locked(next)) {
-      for (const auto& view : m_registry.all()) {
+      for (const auto& view : views()) {
         if (view != nullptr) {
           view->refreshCaptureHidden();
         }
@@ -394,26 +396,24 @@ namespace andromeda {
     }
     m_effects.setSuspended(false);
     m_effects.applyOutputEffects();
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       if (output->effectEligible() > 0) {
         output->scheduleEffectFrame();
       }
     }
     updateIdleInhibit();
     scheduleSuspensionSync();
-    setLockBlankEnabled(false);
+    m_layers.setLockBlankEnabled(false);
     // Before the focus returns, so the window gets its layout with it.
-    if (!m_layoutBeforeLock.empty()) {
-      setKeyboardLayout(std::exchange(m_layoutBeforeLock, {}));
-    }
+    m_keyboards->restoreLayoutAfterLock();
     // The cursor need not sit on the output that had focus, so restore the
     // remembered one. refocus() then keeps that output's active workspace, which
     // is what makes unlocking on an empty workspace stay there.
     Output* output = m_lockFocusOutput.empty() ? nullptr : outputFromName(m_lockFocusOutput);
     m_lockFocusOutput.clear();
-    if (View* requested = m_focus.takeUnlockFocus(); requested != nullptr) {
+    if (View* requested = m_focus->takeUnlockFocus(); requested != nullptr) {
       focusView(requested, FocusReason::ForeignActivation);
-      if (seatFocusedWindow(*this) != nullptr) {
+      if (seatFocusedWindow(m_policy) != nullptr) {
         return;
       }
     }
@@ -434,63 +434,9 @@ namespace andromeda {
       m_inputCapture->refreshBlocked();
     }
     if (!sessionLocked()) {
-      wlr_scene_node_set_enabled(&m_lockTree->node, false);
+      m_layers.hideLock();
     } else if (m_desktopShell != nullptr) {
       m_desktopShell->sendRelock();
-    }
-  }
-
-  void Server::setLockBlankEnabled(bool enabled) {
-    wlr_scene_node_set_enabled(&m_lockTree->node, enabled);
-    wlr_scene_node_set_enabled(&m_lockBlank->node, enabled);
-    if (enabled) {
-      raiseLockTree();
-    }
-  }
-
-  // Security boundary: never defer this through Dirty. One stale frame can
-  // expose content that the lock exists to hide.
-  void Server::updateLockBlank() {
-    wlr_box layoutBox{};
-    wlr_output_layout_get_box(m_outputLayout, nullptr, &layoutBox);
-    if (layoutBox.width <= 0 || layoutBox.height <= 0) {
-      return;
-    }
-    auto color = config().colors.backdrop;
-    color[3] = 1.0F;
-    wlr_scene_rect_set_color(m_lockBlank, color.data());
-    wlr_scene_rect_set_size(m_lockBlank, layoutBox.width, layoutBox.height);
-    wlr_scene_node_set_position(&m_lockBlank->node, layoutBox.x, layoutBox.y);
-  }
-
-  void Server::updateBackdrop() {
-    wlr_box layoutBox{};
-    wlr_output_layout_get_box(m_outputLayout, nullptr, &layoutBox);
-    if (layoutBox.width <= 0 || layoutBox.height <= 0) {
-      return;
-    }
-    wlr_scene_set_background_color(m_scene, config().colors.backdrop.data());
-    wlr_scene_rect_set_color(m_backdrop, config().colors.backdrop.data());
-    wlr_scene_rect_set_size(m_backdrop, layoutBox.width, layoutBox.height);
-    wlr_scene_node_set_position(&m_backdrop->node, layoutBox.x, layoutBox.y);
-    const AppliedBackdrop applied{config().colors.backdrop, layoutBox.x, layoutBox.y, layoutBox.width, layoutBox.height};
-    if (m_appliedBackdrop == applied) {
-      return;
-    }
-    m_appliedBackdrop = applied;
-  }
-
-  void Server::raiseLockTree() {
-    wlr_scene_node_raise_to_top(&m_lockTree->node);
-    raiseScreenCorners();
-  }
-
-  void Server::raiseScreenCorners() {
-    if (m_screenCornersTree != nullptr) {
-      wlr_scene_node_raise_to_top(&m_screenCornersTree->node);
-    }
-    if (m_stillTree != nullptr) {
-      wlr_scene_node_raise_to_top(&m_stillTree->node);
     }
   }
 
@@ -509,7 +455,7 @@ namespace andromeda {
 
   void Server::closeLayerSurfaces(wlr_output* output) {
     std::vector<wlr_layer_surface_v1*> toClose;
-    for (const auto& ls : m_layerSurfaces) {
+    for (const auto& ls : layerSurfaces()) {
       if (ls->layerSurface() != nullptr && ls->layerSurface()->output == output) {
         toClose.push_back(ls->layerSurface());
       }
@@ -520,9 +466,7 @@ namespace andromeda {
   }
 
   void Server::removeLayerSurface(LayerSurface* layerSurface, wlr_output* output) {
-    std::erase_if(m_layerSurfaces, [layerSurface](const std::unique_ptr<LayerSurface>& entry) {
-      return entry.get() == layerSurface;
-    });
+    m_layerSurfaces.remove(layerSurface);
     arrangeLayers(output);
     scheduleIpcLayersEvent();
   }

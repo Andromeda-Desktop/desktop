@@ -1,14 +1,18 @@
 #include "input/assist_keyboard.h"
 
+#include "core/render_device.h"
 #include "input/assist_pointer.h"
 #include "input/event_time.h"
 #include "input/hover_clicker.h"
 #include "input/input_capture.h"
+#include "input/keybinds.h"
 #include "input/keyboard.h"
-#include "input/seat.h"
+#include "input/keyboards.h"
+#include "policy/policy_context.h"
+#include "policy/seat_part.h"
+#include "policy/server_requests.h"
 #include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
-#include "server/server.h"
 #include "view/view.h"
 #include "wlr.h"
 
@@ -71,8 +75,8 @@ namespace andromeda {
     return keyboard != nullptr && keyboard->impl == &kKeyboardImpl;
   }
 
-  AssistKeyboard::AssistKeyboard(Server& server)
-      : m_server(server), m_assist([this](uint32_t code) { return tapRuns(code); }) {}
+  AssistKeyboard::AssistKeyboard(const PolicyContext& context)
+      : m_context(context), m_assist([this](uint32_t code) { return tapRuns(code); }) {}
 
   AssistKeyboard::~AssistKeyboard() {
     if (m_timer != nullptr) {
@@ -117,9 +121,9 @@ namespace andromeda {
     if (taken) {
       // A key still waiting, or rejected, wakes the screen too.
       if (pressed) {
-        m_server.notifyInputActivity();
+        m_context.requests.notifyInputActivity();
       } else {
-        m_server.notifyIdleActivity();
+        m_context.requests.notifyIdleActivity();
       }
       event.update_state = false;
       source.withholdKey(event.keycode, pressed);
@@ -171,7 +175,7 @@ namespace andromeda {
     const uint32_t locked = m_assist.locked();
     if (((latched | locked) & ~(m_latched | m_locked)) != 0) {
       // The press that latched is no tap: releasing it later must not run a modifier-only bind.
-      m_server.cancelModifierTap();
+      m_context.keybinds.cancelModifierTap();
     }
     if (latched != m_latched || locked != m_locked) {
       m_latched = latched;
@@ -180,7 +184,7 @@ namespace andromeda {
     }
     arm();
     retire();
-    if (HoverClicker* hover = m_server.hoverClicker(); hover != nullptr) {
+    if (HoverClicker* hover = m_context.parts.hoverClicker.get(); hover != nullptr) {
       hover->hold(HoverHold::MouseKey, m_assist.pointing());
     }
   }
@@ -192,12 +196,10 @@ namespace andromeda {
         createKeyboard();
       }
       if (const auto found = std::ranges::find_if(
-              m_server.m_keyboards,
-              [&action](const auto& keyboard) {
-                return reinterpret_cast<uintptr_t>(keyboard.get()) == action.source;
-              }
+              m_context.keyboards.all(),
+              [&action](const auto& keyboard) { return reinterpret_cast<uintptr_t>(keyboard.get()) == action.source; }
           );
-          found != m_server.m_keyboards.end()) {
+          found != m_context.keyboards.all().end()) {
         keyboardFor(m_keyboard.get())->adoptKeymap(**found);
       }
       sendKey(action.code, true);
@@ -206,7 +208,7 @@ namespace andromeda {
       sendKey(action.code, false);
       break;
     case KeyAssistAction::Kind::Motion:
-      m_server.assistPointer().move(action.dx, action.dy);
+      m_context.requests.assistPointer().move(action.dx, action.dy);
       break;
     case KeyAssistAction::Kind::ButtonDown:
       sendButton(action.code, true);
@@ -218,12 +220,14 @@ namespace andromeda {
       toggle(action);
       break;
     case KeyAssistAction::Kind::SwitchVt:
-      m_server.handleVtSwitch(XKB_KEY_XF86Switch_VT_1 + action.code - 1, 0);
+      m_context.keybinds.handleVtSwitch(XKB_KEY_XF86Switch_VT_1 + action.code - 1, 0);
       break;
     case KeyAssistAction::Kind::Tap:
       // Armed as a press by hand arms it; the release that follows completes the tap.
       if (Keyboard* keyboard = keyboardFor(m_keyboard.get()); keyboard != nullptr) {
-        m_server.armModifierTap(keyboard, action.code, keysyms(action.code), m_server.keyboardModifiers(true));
+        m_context.keybinds.armModifierTap(
+            keyboard, action.code, keysyms(action.code), m_context.keyboards.modifiers(true)
+        );
       }
       break;
     }
@@ -243,7 +247,7 @@ namespace andromeda {
   }
 
   Keyboard* AssistKeyboard::keyboardFor(const wlr_keyboard* keyboard) const {
-    for (const auto& entry : m_server.m_keyboards) {
+    for (const auto& entry : m_context.keyboards.all()) {
       if (entry->wlr() == keyboard) {
         return entry.get();
       }
@@ -252,7 +256,7 @@ namespace andromeda {
   }
 
   bool AssistKeyboard::hasPhysicalKeyboard() const {
-    return std::ranges::any_of(m_server.m_keyboards, [](const auto& keyboard) {
+    return std::ranges::any_of(m_context.keyboards.all(), [](const auto& keyboard) {
       return !keyboard->virtualDevice() && !owns(keyboard->wlr());
     });
   }
@@ -262,22 +266,22 @@ namespace andromeda {
     auto* keyboard = new wlr_keyboard{};
     wlr_keyboard_init(keyboard, &kKeyboardImpl, "Andromeda accessibility keyboard");
     m_keyboard.reset(keyboard);
-    m_server.addKeyboard(&keyboard->base);
-    m_server.updateSeatCapabilities();
+    m_context.keyboards.add(&keyboard->base);
+    m_context.requests.updateSeatCapabilities();
   }
 
   void AssistKeyboard::sendButton(uint32_t button, bool pressed) {
     const bool clicking = m_clicking;
     m_clicking = true;
-    m_server.assistPointer().button(button, pressed);
+    m_context.requests.assistPointer().button(button, pressed);
     m_clicking = clicking;
   }
 
   bool AssistKeyboard::shortcutsBlocked() const {
-    if (m_server.keyboardShortcutsInhibited()) {
+    if (m_context.keybinds.keyboardShortcutsInhibited()) {
       return true;
     }
-    wlr_surface* focused = m_server.seat()->wlr()->keyboard_state.focused_surface;
+    wlr_surface* focused = m_context.above.seat->wlr()->keyboard_state.focused_surface;
     const View* view = focused != nullptr ? View::fromSurface(wlr_surface_get_root_surface(focused)) : nullptr;
     return view != nullptr && view->scheduledFullscreen();
   }
@@ -290,14 +294,14 @@ namespace andromeda {
 
   bool AssistKeyboard::tapRuns(uint32_t code) const {
     // A recording of a shortcut and input capture keep a tap by hand from every bind.
-    const DesktopSettingsManager* recorder = m_server.desktopSettingsManager();
-    const InputCapture* capture = m_server.inputCapture();
+    const DesktopSettingsManager* recorder = m_context.parts.desktopSettings.get();
+    const InputCapture* capture = m_context.parts.inputCapture.get();
     if (m_keyboard == nullptr
         || (recorder != nullptr && recorder->capturingChord())
         || (capture != nullptr && capture->active() && (capture->capabilities() & 1U) != 0)) {
       return false;
     }
-    return m_server.modifierTapBind(keysyms(code), m_server.keyboardModifiers(true)) != nullptr;
+    return m_context.keybinds.modifierTapBind(keysyms(code), m_context.keyboards.modifiers(true)) != nullptr;
   }
 
   void AssistKeyboard::toggle(const KeyAssistAction& action) {
@@ -305,19 +309,19 @@ namespace andromeda {
       return;
     }
     const bool sticky = action.feature == AssistFeature::StickyKeys;
-    if (DesktopSettingsManager* settings = m_server.desktopSettingsManager(); settings != nullptr) {
+    if (DesktopSettingsManager* settings = m_context.parts.desktopSettings.get(); settings != nullptr) {
       settings->write(
           sticky ? "input.accessibility.sticky_keys" : "input.accessibility.slow_keys",
           action.enable ? "true" : "false"
       );
     }
-    if (DesktopShell* shell = m_server.desktopShell(); shell != nullptr) {
+    if (DesktopShell* shell = m_context.parts.desktopShell.get(); shell != nullptr) {
       shell->sendAccessibilityToggled(action.feature, action.enable);
     }
   }
 
   void AssistKeyboard::publish() {
-    if (DesktopShell* shell = m_server.desktopShell(); shell != nullptr) {
+    if (DesktopShell* shell = m_context.parts.desktopShell.get(); shell != nullptr) {
       shell->setAccessibility(m_assist.settings(), m_assist.latched(), m_assist.locked());
     }
   }
@@ -328,7 +332,7 @@ namespace andromeda {
       return;
     }
     if (m_timer == nullptr) {
-      m_timer = wl_event_loop_add_timer(wl_display_get_event_loop(m_server.display()), onTimer, this);
+      m_timer = wl_event_loop_add_timer(wl_display_get_event_loop(m_context.model.device.display()), onTimer, this);
     }
     m_wake = wake;
     if (m_timer == nullptr) {

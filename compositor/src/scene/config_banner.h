@@ -10,7 +10,8 @@ struct wlr_scene_tree;
 
 namespace andromeda {
   struct ConfigDiagnostic;
-  class Server;
+  class RenderDevice;
+  class Screens;
 
   // Configuration diagnostics panel, drawn with the same chrome as the
   // session-quit confirmation: shadow, severity-colored
@@ -21,7 +22,7 @@ namespace andromeda {
 
   class ConfigBanner {
   public:
-    ConfigBanner(Server& server, wlr_scene_tree* parent);
+    ConfigBanner(const RenderDevice& device, const Screens& screens, wlr_scene_tree* parent);
     ~ConfigBanner();
 
     ConfigBanner(const ConfigBanner&) = delete;
@@ -35,7 +36,8 @@ namespace andromeda {
   private:
     void render(const std::vector<ConfigDiagnostic>& diagnostics);
 
-    Server& m_server;
+    const RenderDevice& m_device;
+    const Screens& m_screens;
     wlr_scene_tree* m_parent;
     wlr_scene_tree* m_tree = nullptr;
     SurfaceShadow m_shadow;

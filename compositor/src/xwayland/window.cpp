@@ -1,11 +1,12 @@
 #include "xwayland/window.h"
 
 #include "core/log.h"
-#include "server/server.h"
+#include "policy/policy_context.h"
+#include "policy/server_requests.h"
+#include "policy/xwayland_part.h"
 #include "view/view.h"
 #include "wlr.h"
 #include "xwayland/unmanaged.h"
-#include "xwayland/xwayland.h"
 
 #include <algorithm>
 #include <array>
@@ -32,8 +33,8 @@ namespace andromeda {
 
   } // namespace
 
-  XwaylandWindow::XwaylandWindow(Server& server, Xwayland& owner, wlr_xwayland_surface* xsurface)
-      : m_server(server), m_owner(owner), m_xsurface(xsurface),
+  XwaylandWindow::XwaylandWindow(const PolicyContext& context, XwaylandPart& owner, wlr_xwayland_surface* xsurface)
+      : m_context(context), m_owner(owner), m_xsurface(xsurface),
         m_clientGeometry{xsurface->x, xsurface->y, xsurface->width, xsurface->height} {
     // No wrapper until associate: the wl_surface does not exist before it.
     m_associate.notify = onAssociate;
@@ -109,7 +110,7 @@ namespace andromeda {
     }
     // A view or unmanaged window answers for itself once it exists.
     if (self->m_view == nullptr && self->m_unmanaged == nullptr) {
-      grantConfigureRequest(self->m_xsurface, event);
+      self->m_owner.grantConfigureRequest(self->m_xsurface, event);
     }
   }
 
@@ -182,9 +183,9 @@ namespace andromeda {
 
   void XwaylandWindow::createWrapper() {
     if (isPopup(m_xsurface)) {
-      m_unmanaged = std::make_unique<XwaylandUnmanaged>(m_server, m_xsurface);
+      m_unmanaged = std::make_unique<XwaylandUnmanaged>(m_context, m_xsurface);
     } else {
-      m_view = &m_server.adoptView(std::make_unique<View>(m_server, m_xsurface));
+      m_view = &m_context.requests.adoptView(std::make_unique<View>(m_context.model, m_xsurface));
       if (m_xsurface->surface->mapped && !m_view->mapped()) {
         m_view->handleMap();
       }

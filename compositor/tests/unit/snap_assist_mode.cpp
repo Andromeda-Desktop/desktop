@@ -1,5 +1,5 @@
 #include "check.h"
-#include "view/snap_assist_mode.h"
+#include "overview/snap_assist_mode.h"
 
 #include <random>
 #include <set>

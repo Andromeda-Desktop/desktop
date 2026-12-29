@@ -1,16 +1,18 @@
 #include "config/config.h"
 #include "config/resolve.h"
-#include "input/cursor.h"
-#include "server/server.h"
+#include "model/model_context.h"
+#include "model/model_events.h"
+#include "model/pointer_port.h"
 #include "view/size_hints.h"
 #include "view/view.h"
 #include "view/view_internal.h"
+#include "view/windows.h"
 #include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
 
 namespace andromeda {
   bool View::canSnap() const {
-    const ScratchpadManager* scratchpad = m_server->scratchpadManager();
+    const ScratchpadManager* scratchpad = m_model.windows.scratchpads();
     return mapped()
         && !tiled()
         && !attached()
@@ -60,40 +62,39 @@ namespace andromeda {
     }
     if (!snapSpot()) {
       const auto [width, height] = floatingSize();
-      FloatRestore restore = m_maximizeRestore.value_or(
+      FloatRestore restore = m_floatReturn.maximize().value_or(
           wlr_box{.x = layoutTargetX(), .y = layoutTargetY(), .width = width, .height = height}
       );
       if (wlr_box* box = std::get_if<wlr_box>(&restore); box != nullptr && restoreOrigin) {
         box->x = restoreOrigin->x;
         box->y = restoreOrigin->y;
       }
-      m_snapRestore = width > 0 && height > 0 ? std::optional(restore) : std::nullopt;
+      m_floatReturn.setSnap(width > 0 && height > 0 ? std::optional(restore) : std::nullopt);
     }
     dropMaximizedForResize();
     transitionPlacement({.event = PlacementEvent::Snap, .spot = spot});
-    m_snappedBox = *box;
+    m_floatReturn.placeSnapped(*box);
     requestFloatingSize(box->width, box->height);
     beginResizeAnimation(box->width, box->height);
     animateTo(box->x, box->y);
     syncSsdFrame();
-    m_server->scheduleIpcWindowsEvent();
+    m_model.ports.events->windowsChanged();
     return true;
   }
 
   void View::clearSnapState() {
     if (snapSpot()) {
-      m_server->scheduleIpcWindowsEvent();
+      m_model.ports.events->windowsChanged();
     }
     transitionPlacement({.event = PlacementEvent::Unsnap});
-    m_snapRestore.reset();
-    m_snappedBox = {};
+    m_floatReturn.clearSnap();
   }
 
   void View::unsnap(bool animate) {
     if (!snapSpot() || !canSnap()) {
       return;
     }
-    const std::optional<FloatRestore> restore = m_snapRestore;
+    const std::optional<FloatRestore> restore = m_floatReturn.snap();
     clearSnapState();
     dropMaximizedForResize();
     if (!restore) {
@@ -104,7 +105,7 @@ namespace andromeda {
   }
 
   void View::refitFloatingSnapped() {
-    if (!snapSpot() || !canSnap() || scheduledMaximized() || m_server->cursor()->isDraggingView(this)) {
+    if (!snapSpot() || !canSnap() || scheduledMaximized() || m_model.ports.pointer->isDraggingView(this)) {
       return;
     }
     const auto box = floatingSnappedBox(*snapSpot(), floatingUsableArea());
@@ -112,13 +113,10 @@ namespace andromeda {
       unsnap();
       return;
     }
-    if (box->x == m_snappedBox.x
-        && box->y == m_snappedBox.y
-        && box->width == m_snappedBox.width
-        && box->height == m_snappedBox.height) {
+    if (m_floatReturn.snappedAt(*box)) {
       return;
     }
-    m_snappedBox = *box;
+    m_floatReturn.placeSnapped(*box);
     requestFloatingSize(box->width, box->height);
     setPosition(box->x, box->y);
     syncFloatingSurfaceClip();

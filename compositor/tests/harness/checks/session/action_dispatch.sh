@@ -107,16 +107,16 @@ if [[ $("$ANDROMEDA" windows --json | jq -r '.[0].active') != true ]]; then
 fi
 
 accepts "window-move-to-workspace-previous"
-returned_workspace=$moved_workspace
 for _ in $(seq 40); do
-  returned_workspace=$("$ANDROMEDA" windows --json | jq -r '.[0].workspace')
-  [[ $returned_workspace == "$start_workspace" ]] && break
+  position=$(window_position ws-flip)
+  [[ $position == 1 ]] && break
   sleep 0.1
 done
-if [[ $returned_workspace != "$start_workspace" ]]; then
-  echo "expected the focused window to return to $start_workspace, got $returned_workspace"
+if [[ $position != 1 ]]; then
+  echo "expected the focused window to return to workspace 1, got $position"
   exit 1
 fi
+start_workspace=$("$ANDROMEDA" windows --json | jq -r '.[0].workspace')
 
 # The cross-workspace variants first use an available vertical neighbor. Only
 # the workspace boundary falls through to workspace navigation.
@@ -206,12 +206,12 @@ if [[ $position != 2 ]]; then
 fi
 accepts "window-move-or-workspace-up"
 for _ in $(seq 40); do
-  returned_workspace=$("$ANDROMEDA" windows --json | jq -r '.[0].workspace')
-  [[ $returned_workspace == "$start_workspace" ]] && break
+  position=$(window_position ws-flip)
+  [[ $position == 1 ]] && break
   sleep 0.1
 done
-if [[ $returned_workspace != "$start_workspace" ]]; then
-  echo "expected move-up variant to return to $start_workspace"
+if [[ $position != 1 ]]; then
+  echo "expected move-up variant to return to workspace 1, got $position"
   exit 1
 fi
 
@@ -291,12 +291,12 @@ fi
 
 accepts "window-move-to-workspace-previous"
 for _ in $(seq 40); do
-  current_workspace=$("$ANDROMEDA" windows --json | jq -r '.[] | select(.title == "stacked-move") | .workspace')
-  [[ $current_workspace == "$start_workspace" ]] && break
+  position=$(window_position stacked-move)
+  [[ $position == 1 ]] && break
   sleep 0.1
 done
-if [[ $current_workspace != "$start_workspace" ]]; then
-  echo "expected stacked-move back on $start_workspace, got $current_workspace"
+if [[ $position != 1 ]]; then
+  echo "expected stacked-move back on workspace 1, got $position"
   exit 1
 fi
 accepts "window-close"

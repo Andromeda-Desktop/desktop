@@ -14,12 +14,12 @@ struct wl_resource;
 namespace andromeda {
 
   class Output;
-  class Server;
+  struct PolicyContext;
 
   // Serves dsk_output_manager_v1: mirror control for the desktop shell.
   class DesktopOutputManager {
   public:
-    explicit DesktopOutputManager(Server& server);
+    explicit DesktopOutputManager(const PolicyContext& context);
     ~DesktopOutputManager();
 
     DesktopOutputManager(const DesktopOutputManager&) = delete;
@@ -51,7 +51,7 @@ namespace andromeda {
     void sendProperties(wl_resource* resource, const Output& output);
     void setProperty(wl_resource* resource, std::string_view target, std::string_view key, std::string_view value);
 
-    Server& m_server;
+    const PolicyContext& m_context;
     wl_global* m_global = nullptr;
     std::vector<wl_resource*> m_resources;
   };

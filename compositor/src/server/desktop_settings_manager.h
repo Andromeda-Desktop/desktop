@@ -17,7 +17,7 @@ struct wl_resource;
 
 namespace andromeda {
 
-  class Server;
+  struct PolicyContext;
 
   struct InputDeviceInfo {
     std::string name;
@@ -29,7 +29,7 @@ namespace andromeda {
   // and the connected input devices.
   class DesktopSettingsManager {
   public:
-    explicit DesktopSettingsManager(Server& server);
+    explicit DesktopSettingsManager(const PolicyContext& context);
     ~DesktopSettingsManager();
 
     DesktopSettingsManager(const DesktopSettingsManager&) = delete;
@@ -72,7 +72,7 @@ namespace andromeda {
     void sendKeybinds(wl_resource* resource) const;
     void finishCapture(std::string_view chord);
 
-    Server& m_server;
+    const PolicyContext& m_context;
     wl_global* m_global = nullptr;
     std::vector<wl_resource*> m_resources;
     std::vector<InputDeviceInfo> m_devices;

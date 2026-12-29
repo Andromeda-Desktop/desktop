@@ -9,13 +9,15 @@ struct wlr_scene_buffer;
 
 namespace andromeda {
 
+  class AnimationLoop;
   class Output;
-  class Server;
+  class SceneLayers;
+  class Screens;
 
   // The ring around the pointer that fills while hover to click counts.
   class HoverRing : public Animatable {
   public:
-    explicit HoverRing(Server& server);
+    HoverRing(AnimationLoop& loop, const SceneLayers& layers, const Screens& screens);
     ~HoverRing() override;
     HoverRing(const HoverRing&) = delete;
     HoverRing& operator=(const HoverRing&) = delete;
@@ -33,7 +35,9 @@ namespace andromeda {
   private:
     void draw(double fill);
 
-    Server& m_server;
+    AnimationLoop& m_loop;
+    const SceneLayers& m_layers;
+    const Screens& m_screens;
     wlr_scene_buffer* m_node = nullptr; // only while shown
     wlr_output* m_output = nullptr;     // under the pointer, compared and never followed
     uint64_t m_since = 0;

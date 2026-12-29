@@ -1,7 +1,8 @@
 #include "input/assist_pointer.h"
 
 #include "input/event_time.h"
-#include "server/server.h"
+#include "policy/policy_context.h"
+#include "policy/server_requests.h"
 #include "wlr.h"
 
 extern "C" {
@@ -19,7 +20,7 @@ namespace andromeda {
     delete pointer;
   }
 
-  AssistPointer::AssistPointer(Server& server) : m_server(server) {}
+  AssistPointer::AssistPointer(const PolicyContext& context) : m_context(context) {}
 
   AssistPointer::~AssistPointer() = default;
 
@@ -52,7 +53,7 @@ namespace andromeda {
   void AssistPointer::remove() {
     if (m_pointer != nullptr) {
       m_pointer.reset();
-      m_server.updateSeatCapabilities();
+      m_context.requests.updateSeatCapabilities();
     }
   }
 
@@ -61,8 +62,8 @@ namespace andromeda {
       auto* pointer = new wlr_pointer{};
       wlr_pointer_init(pointer, &kPointerImpl, "Andromeda accessibility pointer");
       m_pointer.reset(pointer);
-      m_server.addPointer(&pointer->base);
-      m_server.updateSeatCapabilities();
+      m_context.requests.addPointer(&pointer->base);
+      m_context.requests.updateSeatCapabilities();
     }
     return *m_pointer;
   }

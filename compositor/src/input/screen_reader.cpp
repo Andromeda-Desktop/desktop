@@ -3,11 +3,15 @@
 #include "core/bus_caller.h"
 #include "core/log.h"
 #include "core/process.h"
+#include "core/render_device.h"
+#include "core/session_state.h"
 #include "input/event_time.h"
 #include "input/keyboard.h"
+#include "input/keyboards.h"
+#include "policy/policy_context.h"
+#include "policy/server_requests.h"
 #include "protocols/bus_names.h"
 #include "server/desktop_settings_manager.h"
-#include "server/server.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -57,7 +61,7 @@ namespace andromeda {
 
   } // namespace
 
-  ScreenReader::ScreenReader(Server& server) : m_server(server) {}
+  ScreenReader::ScreenReader(const PolicyContext& context) : m_context(context) {}
 
   ScreenReader::~ScreenReader() {
     endProcess();
@@ -96,7 +100,7 @@ namespace andromeda {
       apply(ReaderEvent::NotInstalled);
       return;
     }
-    wl_event_loop* loop = wl_display_get_event_loop(m_server.display());
+    wl_event_loop* loop = wl_display_get_event_loop(m_context.model.device.display());
     m_repeatTimer = wl_event_loop_add_timer(loop, onRepeat, this);
     m_bus = std::make_unique<bus::Client>(loop, bus::Kind::User);
     m_bus->onChange([this](sd_bus* opened) {
@@ -174,7 +178,7 @@ namespace andromeda {
       return;
     }
     char* const argv[] = {const_cast<char*>(kProgram), const_cast<char*>("--replace"), nullptr};
-    const pid_t pid = m_server.forkInOwnScope(kProgram, "Andromeda screen reader", [&path, &argv] {
+    const pid_t pid = m_context.requests.forkInOwnScope(kProgram, "Andromeda screen reader", [&path, &argv] {
       (void)closeChildFileDescriptors();
       const int null = open("/dev/null", O_RDONLY | O_CLOEXEC);
       if (null >= 0) {
@@ -195,8 +199,9 @@ namespace andromeda {
     }
     m_pid = pid;
     m_pidfd = pidfd;
-    m_exitSource =
-        wl_event_loop_add_fd(wl_display_get_event_loop(m_server.display()), pidfd, WL_EVENT_READABLE, onExit, this);
+    m_exitSource = wl_event_loop_add_fd(
+        wl_display_get_event_loop(m_context.model.device.display()), pidfd, WL_EVENT_READABLE, onExit, this
+    );
     if (m_exitSource == nullptr) {
       endProcess();
       apply(ReaderEvent::SpawnFailed);
@@ -245,7 +250,7 @@ namespace andromeda {
     }
     m_notice = std::string("The screen reader was turned off: ") + why;
     kLog.warn("{}", m_notice);
-    if (DesktopSettingsManager* settings = m_server.desktopSettingsManager()) {
+    if (DesktopSettingsManager* settings = m_context.parts.desktopSettings.get()) {
       settings->write("input.accessibility.screen_reader", "false");
     }
   }
@@ -324,7 +329,7 @@ namespace andromeda {
             .state = modifiers & 0xFFU,
             .timeMs = event.time_msec,
             .pressed = pressed,
-            .locked = m_server.sessionLocked() || m_server.lockPending(),
+            .locked = m_context.model.session.locked() || m_context.requests.lockPending(),
             .reserved = reserved,
         },
         static_cast<std::uint32_t>(wlr->repeat_info.delay)
@@ -373,11 +378,11 @@ namespace andromeda {
   int ScreenReader::onRepeat(void* data) {
     auto* self = static_cast<ScreenReader*>(data);
     Keyboard* keyboard = self->m_repeatKeyboard;
-    if (keyboard == nullptr || self->m_server.sessionLocked() || keyboard->wlr()->repeat_info.rate <= 0) {
+    if (keyboard == nullptr || self->m_context.model.session.locked() || keyboard->wlr()->repeat_info.rate <= 0) {
       self->stopRepeat();
       return 0;
     }
-    self->emit(*keyboard, self->m_repeatCode, self->m_server.keyboardModifiers(true), false);
+    self->emit(*keyboard, self->m_repeatCode, self->m_context.keyboards.modifiers(true), false);
     wl_event_source_timer_update(self->m_repeatTimer, std::max(1, 1000 / keyboard->wlr()->repeat_info.rate));
     return 0;
   }

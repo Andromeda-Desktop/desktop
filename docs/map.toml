@@ -10,7 +10,7 @@
 name = "input: keyboard"
 keywords = ["keyboard", "key", "keymap", "xkb", "keys"]
 module = "compositor"
-entry = ["compositor/src/input/keyboard.cpp", "compositor/src/input/key_pipeline.cpp", "compositor/src/input/keyboard_layout.cpp"]
+entry = ["compositor/src/input/keyboard.cpp", "compositor/src/input/keyboards.cpp", "compositor/src/input/key_dispatch.cpp", "compositor/src/input/key_pipeline.cpp", "compositor/src/input/keyboard_layout.cpp"]
 test = "compositor/tests/harness"
 build = "compositor"
 
@@ -34,7 +34,7 @@ build = "compositor"
 name = "accessibility: screen magnifier (zoom)"
 keywords = ["zoom", "magnifier", "magnify", "lens", "low vision"]
 module = "compositor"
-entry = ["compositor/src/output/magnifier.cpp", "compositor/src/output/zoom_view.cpp", "compositor/src/output/zoom.cpp", "shell/src/system/accessibility_follow.cpp"]
+entry = ["compositor/src/input/magnifier.cpp", "compositor/src/output/zoom_view.cpp", "compositor/src/output/zoom.cpp", "shell/src/system/accessibility_follow.cpp"]
 test = "compositor/tests/unit/zoom_view.cpp"
 build = "compositor"
 
@@ -205,7 +205,7 @@ build = "compositor"
 name = "snap and snap assist"
 keywords = ["snap", "snap assist", "snap flyout", "tile snap", "half"]
 module = "compositor"
-entry = ["compositor/src/view/snap.cpp", "compositor/src/view/snap_assist.cpp", "compositor/src/view/snap_flyout.cpp"]
+entry = ["compositor/src/view/snap.cpp", "compositor/src/overview/snap_assist.cpp", "compositor/src/overview/snap_flyout.cpp"]
 test = "tests/e2e/snap_title_shots.sh"
 build = "compositor"
 
@@ -213,7 +213,7 @@ build = "compositor"
 name = "drag and drop: window drop targets"
 keywords = ["drop target", "drag", "drop", "dnd"]
 module = "compositor"
-entry = ["compositor/src/layout/drop_target.cpp", "compositor/src/input/cursor_data_drag.cpp"]
+entry = ["compositor/src/workspace/drop_target.cpp", "compositor/src/input/cursor_data_drag.cpp"]
 test = "tests/e2e/desktop_dnd.sh"
 build = "compositor"
 
@@ -286,7 +286,7 @@ build = "compositor"
 name = "config: parser, schema and fields"
 keywords = ["config", "configuration", "settings", "schema", "toml", "fields"]
 module = "compositor"
-entry = ["compositor/src/config/config.cpp", "compositor/src/config/schema.cpp", "compositor/src/config/fields.h"]
+entry = ["compositor/src/config/parse.cpp", "compositor/src/config/loader.cpp", "compositor/src/config/schema.cpp", "compositor/src/config/fields.h"]
 test = "compositor/tests/unit/config_schema.cpp"
 build = "compositor"
 
@@ -294,7 +294,7 @@ build = "compositor"
 name = "action trail"
 keywords = ["action trail", "what the user did", "shortcut in the log", "command in the log", "press in the log"]
 module = "compositor"
-entry = ["protocol/action_trail.h", "compositor/src/server/server_keybinds.cpp", "shell/src/ipc/ipc_service.cpp", "andromeda-ui/src/render/scene/input_dispatcher.cpp"]
+entry = ["protocol/action_trail.h", "compositor/src/input/keybinds.cpp", "shell/src/ipc/ipc_service.cpp", "andromeda-ui/src/render/scene/input_dispatcher.cpp"]
 test = "tests/e2e/action_trail.sh"
 build = "compositor"
 notes = "The compositor and the shell log one shortcut with the same id. A line names the action, never what it was given."
@@ -344,7 +344,7 @@ build = "shell"
 name = "keybinds (compositor)"
 keywords = ["keybind", "keybinding", "shortcut", "hotkey", "binds"]
 module = "compositor"
-entry = ["compositor/src/config/keybind_parse.cpp", "compositor/src/server/server_keybinds.cpp", "compositor/src/config/action_groups.cpp"]
+entry = ["compositor/src/config/keybind_parse.cpp", "compositor/src/input/keybinds.cpp", "compositor/src/config/action_groups.cpp"]
 test = "tests/e2e/global_shortcuts.sh"
 build = "compositor"
 

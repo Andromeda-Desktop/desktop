@@ -226,8 +226,7 @@ public:
   virtual void endLayer() = 0;
   // Frees the layer's memory; the next beginLayer() makes it again.
   virtual void releaseLayer() = 0;
-  // Until something draws elsewhere, the driver keeps the buffers of the last target; a second call 2 s later also
-  // empties its cache of them.
+  // Until something draws elsewhere, the driver keeps the buffers of the last target.
   virtual void forgetLastTarget() = 0;
   virtual void setViewport(std::uint32_t width, std::uint32_t height) = 0;
   virtual void clear(Color color) = 0;

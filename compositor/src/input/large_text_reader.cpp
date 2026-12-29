@@ -1,16 +1,28 @@
 #include "input/large_text_reader.h"
 
-#include "input/cursor.h"
-#include "input/cursor_internal.h"
+#include "core/render_device.h"
+#include "core/session_state.h"
 #include "input/event_time.h"
 #include "input/hover_clicker.h"
 #include "input/input_capture.h"
+#include "input/keybinds.h"
 #include "input/keyboard.h"
+#include "input/magnifier.h"
 #include "input/text_input.h"
-#include "output/magnifier.h"
+#include "layer/layer_surface.h"
+#include "output/output.h"
+#include "output/screens.h"
 #include "overview/overview.h"
+#include "policy/cursor_part.h"
+#include "policy/policy_context.h"
+#include "policy/server_requests.h"
+#include "scene/scene_layers.h"
+#include "scene/surface_position.h"
+#include "server/client_protocols.h"
+#include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
-#include "server/server.h"
+#include "server/focus.h"
+#include "util/surface_client.h"
 #include "view/view.h"
 #include "wlr.h"
 #include "xwayland/xwayland.h"
@@ -42,7 +54,7 @@ namespace andromeda {
     }
   } // namespace
 
-  LargeTextReader::LargeTextReader(Server& server) : m_server(server) { pointerMoved(); }
+  LargeTextReader::LargeTextReader(const PolicyContext& context) : m_context(context) { pointerMoved(); }
 
   LargeTextReader::~LargeTextReader() {
     if (m_timer != nullptr) {
@@ -54,7 +66,7 @@ namespace andromeda {
     const bool pressed = event.state == WL_KEYBOARD_KEY_STATE_PRESSED;
     // The Super that was held for the text must not open anything as it comes up.
     if (!pressed && m_text.holding()) {
-      m_server.cancelModifierTap();
+      m_context.keybinds.cancelModifierTap();
     }
     run(m_text.key(
         reinterpret_cast<uintptr_t>(&source), event.keycode, keyClass(*source.wlr(), event.keycode), pressed,
@@ -69,7 +81,7 @@ namespace andromeda {
   void LargeTextReader::otherInput() { run(m_text.otherInput()); }
 
   void LargeTextReader::pointerMoved() {
-    const wlr_cursor* cursor = m_server.cursor()->wlr();
+    const wlr_cursor* cursor = m_context.above.cursor->wlr();
     m_text.moved(
         static_cast<int>(std::floor(cursor->x)), static_cast<int>(std::floor(cursor->y)), monotonicNowMsec()
     );
@@ -100,31 +112,34 @@ namespace andromeda {
   }
 
   LargeTextReader::Look LargeTextReader::look() const {
-    const InputCapture* capture = m_server.inputCapture();
-    if (m_server.sessionLocked() || m_server.lockPending() || (capture != nullptr && capture->active())) {
+    const InputCapture* capture = m_context.parts.inputCapture.get();
+    if (m_context.model.session.locked()
+        || m_context.requests.lockPending()
+        || (capture != nullptr && capture->active())) {
       return {};
     }
     // With a password field focused only the shell, which knows the role under the pointer, may show anything.
-    const bool secret = m_server.inputMethodRelay()->focusedFieldSecret();
-    const wlr_cursor* cursor = m_server.cursor()->wlr();
-    const Output* output = m_server.outputAt(cursor->x, cursor->y);
+    const bool secret = m_context.parts.inputMethodRelay->focusedFieldSecret();
+    const wlr_cursor* cursor = m_context.above.cursor->wlr();
+    const Output* output = m_context.model.screens.at(cursor->x, cursor->y);
     if (output == nullptr) {
       return {};
     }
     const Look picture{.place = secret ? LargeText::Place::Blocked : LargeText::Place::Picture, .spot = {}};
     // The overview shows copies of windows: there is no client to ask about them.
-    if (const Overview* overview = m_server.overview(); overview != nullptr && overview->active()) {
+    if (const Overview* overview = m_context.parts.overview.get(); overview != nullptr && overview->active()) {
       return picture;
     }
     wlr_surface* surface = nullptr;
     LayerSurface* layer = nullptr;
     double sx = 0;
     double sy = 0;
-    const View* view = m_server.viewAt(cursor->x, cursor->y, &surface, &sx, &sy, &layer);
+    const View* view = m_context.focus.viewAt(cursor->x, cursor->y, &surface, &sx, &sy, &layer);
     if (surface == nullptr) {
       return picture;
     }
-    if (const DskSurfaceManager* dsk = m_server.dskSurfaces(); dsk != nullptr && dsk->secureTree(surface)) {
+    if (const DskSurfaceManager* dsk = m_context.model.protocols.dskSurfaces.get();
+        dsk != nullptr && dsk->secureTree(surface)) {
       return {};
     }
 
@@ -132,12 +147,12 @@ namespace andromeda {
     DesktopShell::LargeTextSpot& spot = found.spot;
     if (view != nullptr) {
       wlr_surface* root = view->rootSurface();
-      const auto at = cursor_detail::surfaceLayoutPosition(m_server.scene(), root);
+      const auto at = surfaceLayoutPosition(m_context.model.layers.scene(), root);
       if (!at) {
         return picture;
       }
       // An X11 window drawn at native resolution counts in more units than the layout.
-      const Xwayland* xwayland = m_server.xwayland();
+      const Xwayland* xwayland = m_context.parts.xwayland.get();
       const double scale = xwayland != nullptr ? xwayland->surfaceScale(root) : 1.0;
       const wlr_box geometry = view->geometryBox();
       spot.pid = static_cast<uint32_t>(std::max<pid_t>(view->pid(), 0));
@@ -156,7 +171,7 @@ namespace andromeda {
       return picture;
     }
     wlr_box box{};
-    wlr_output_layout_get_box(m_server.outputLayout(), output->wlr(), &box);
+    wlr_output_layout_get_box(m_context.model.screens.layout(), output->wlr(), &box);
     spot.output = output->wlr()->name;
     spot.outputX = static_cast<int>(std::floor(cursor->x)) - box.x;
     spot.outputY = static_cast<int>(std::floor(cursor->y)) - box.y;
@@ -164,7 +179,7 @@ namespace andromeda {
   }
 
   void LargeTextReader::run(const LargeText::Change& change, const DesktopShell::LargeTextSpot& spot) {
-    if (DesktopShell* shell = m_server.desktopShell(); shell != nullptr) {
+    if (DesktopShell* shell = m_context.parts.desktopShell.get(); shell != nullptr) {
       if (change.end) {
         shell->sendLargeTextEnd();
       }
@@ -172,8 +187,8 @@ namespace andromeda {
         shell->sendLargeText(change.ask, spot);
       }
     }
-    m_server.magnifier().setLargeText(m_text.magnified());
-    if (HoverClicker* hover = m_server.hoverClicker(); hover != nullptr) {
+    m_context.parts.magnifier->setLargeText(m_text.magnified());
+    if (HoverClicker* hover = m_context.parts.hoverClicker.get(); hover != nullptr) {
       hover->hold(HoverHold::LargeText, m_text.holding());
     }
     schedule();
@@ -193,7 +208,7 @@ namespace andromeda {
       return;
     }
     if (m_timer == nullptr) {
-      m_timer = wl_event_loop_add_timer(wl_display_get_event_loop(m_server.display()), onTimer, this);
+      m_timer = wl_event_loop_add_timer(wl_display_get_event_loop(m_context.model.device.display()), onTimer, this);
       if (m_timer == nullptr) {
         return;
       }

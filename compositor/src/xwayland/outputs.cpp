@@ -28,34 +28,6 @@ namespace andromeda {
     }
   } // namespace
 
-  int XwaylandRegion::toX(int layoutX) const { return x.x + scaled(layoutX - layout.x, scale); }
-
-  int XwaylandRegion::toY(int layoutY) const { return x.y + scaled(layoutY - layout.y, scale); }
-
-  int XwaylandRegion::toLayoutX(int xX) const { return layout.x + scaled(xX - x.x, 1.0 / scale); }
-
-  int XwaylandRegion::toLayoutY(int xY) const { return layout.y + scaled(xY - x.y, 1.0 / scale); }
-
-  int XwaylandRegion::toXWidth(int width) const { return width == layout.width ? x.width : scaled(width, scale); }
-
-  int XwaylandRegion::toXHeight(int height) const { return height == layout.height ? x.height : scaled(height, scale); }
-
-  int XwaylandRegion::toLayoutWidth(int width) const {
-    return width == x.width ? layout.width : scaled(width, 1.0 / scale);
-  }
-
-  int XwaylandRegion::toLayoutHeight(int height) const {
-    return height == x.height ? layout.height : scaled(height, 1.0 / scale);
-  }
-
-  XwaylandRegion XwaylandRegion::atLayoutSize() const {
-    return {.layout = layout, .x = {.x = x.x, .y = x.y, .width = layout.width, .height = layout.height}};
-  }
-
-  bool XwaylandRegion::operator==(const XwaylandRegion& other) const {
-    return wlr_box_equal(&layout, &other.layout) && wlr_box_equal(&x, &other.x) && scale == other.scale;
-  }
-
   XwaylandOutputs::XwaylandOutputs(wl_display* display, wlr_output_layout* layout, bool nativeResolution)
       : m_layout(layout), m_nativeResolution(nativeResolution) {
     m_global = wl_global_create(display, &zxdg_output_manager_v1_interface, kVersion, this, bind);
