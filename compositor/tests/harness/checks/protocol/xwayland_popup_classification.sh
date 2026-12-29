@@ -110,9 +110,13 @@ expect_managed() {
   return 1
 }
 
+# expect_state LABEL PATTERN...: the X11 state matches; PATTERN may be a command that prints it anew for every try.
 expect_state() {
-  local label=$1 pattern=$2 token
+  local label=$1 pattern token
+  shift
   for _ in $(seq 100); do
+    pattern=$1
+    (($# == 1)) || pattern=$("$@")
     sequence=$((sequence + 1))
     token="${label}_$sequence"
     send "state $token"
@@ -151,14 +155,16 @@ expect_native_active() {
   return 1
 }
 
-expect_managed_state() {
-  local label=$1 fullscreen=${2:-false} type=${3:-normal} x y width height
+# The window's box follows the client's commit, so it is read anew for every try.
+managed_pattern() {
+  local fullscreen=$1 type=$2 x y width height
   read -r x y width height < <(views | jq -r '.[0] | "\(.x) \(.y) \(.w) \(.h)"')
   if [[ $fullscreen == true ]]; then
     x=0 y=0 width=1280 height=720
   fi
-  expect_state "$label" "map=2 override=false type=$type x=$x y=$y w=$width h=$height input=true active=true listed=true stacked=true max_horz=true max_vert=true fullscreen=$fullscreen"
+  echo "map=2 override=false type=$type x=$x y=$y w=$width h=$height input=true active=true listed=true stacked=true max_horz=true max_vert=true fullscreen=$fullscreen"
 }
+expect_managed_state() { expect_state "$1" managed_pattern "${2:-false}" "${3:-normal}"; }
 
 expect_popup_state() {
   local label=$1 override=$2 type=${3:-popup} x=${4:-200} y=${5:-150} width=${6:-300} height=${7:-160}
@@ -167,17 +173,23 @@ expect_popup_state() {
   expect_state "$label" "map=2 override=$override type=$type x=$x y=$y w=$width h=$height input=true active=$active listed=true stacked=$stacked max_horz=false max_vert=false fullscreen=false"
 }
 
+# X11 has a window's new size before Xwayland commits the picture in it, so both pixel checks try anew.
 expect_output_pixel() {
   local label=$1 x=$2 y=$3 expected=$4 image="$ANDROMEDA_RUNTIME_DIR/popup-$1.png" pixel
-  "$ANDROMEDA" settle > /dev/null
-  grim -o HEADLESS-1 "$image"
-  pixel=$("$ANDROMEDA_PIXEL_PROBE" "$image" pixel "$x" "$y")
-  [[ $pixel == "$expected" ]] || { echo "$label: pixel at $x,$y was $pixel, expected $expected"; return 1; }
+  for _ in $(seq 100); do
+    "$ANDROMEDA" settle > /dev/null
+    grim -o HEADLESS-1 "$image"
+    pixel=$("$ANDROMEDA_PIXEL_PROBE" "$image" pixel "$x" "$y")
+    [[ $pixel != "$expected" ]] || return 0
+    sleep 0.025
+  done
+  echo "$label: pixel at $x,$y was $pixel, expected $expected"
+  return 1
 }
 
-expect_pixels() {
-  local label=$1 x=${2:-200} y=${3:-150} width=${4:-300} height=${5:-160}
-  local image="$ANDROMEDA_RUNTIME_DIR/popup-$label.png" pixel
+pixels_match() {
+  local label=$1 x=$2 y=$3 width=$4 height=$5
+  local image="$ANDROMEDA_RUNTIME_DIR/popup-$1.png" pixel
   "$ANDROMEDA" settle > /dev/null
   grim -o HEADLESS-1 "$image"
   pixel=$("$ANDROMEDA_PIXEL_PROBE" "$image" pixel "$((x + width / 2))" "$((y + height / 2))")
@@ -187,6 +199,15 @@ expect_pixels() {
     pixel=$("$ANDROMEDA_PIXEL_PROBE" "$image" pixel "$px" "$py")
     [[ $pixel == '0 255 0' ]] || { echo "$label: outside pixel at $px,$py was $pixel"; return 1; }
   done
+}
+expect_pixels() {
+  local mismatch
+  for _ in $(seq 100); do
+    mismatch=$(pixels_match "$1" "${2:-200}" "${3:-150}" "${4:-300}" "${5:-160}") && return 0
+    sleep 0.025
+  done
+  echo "$mismatch"
+  return 1
 }
 
 type_key() {
