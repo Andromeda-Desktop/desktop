@@ -40,9 +40,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run release-arch.yml -R "$GITHUB_REPOSITORY" --ref main -f tag="$TAG"
 
+  # Builds with other people's code (crates, grammars), so it gets neither the release key nor a token that can write;
+  # `index` signs what it made.
   packages:
     if: github.event_name != 'push' || inputs.pipeline
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     container: ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel
     steps:
       - name: Tools
@@ -50,6 +54,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
           ref: ${{ inputs.ref || env.TAG }}
       # makepkg's ccache option compiles through ccache; LTO objects cache too, only the final link reruns.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -104,11 +109,9 @@ jobs:
           elif ! tools/symbols-check.py "core/$symbols" pkg; then
             echo "::warning title=Wrong symbols::$symbols is not from the packages of $TAG: a crash report from it names no line."
           fi
-      - name: Repository
+      - name: Core
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_GPG_KEY: ${{ secrets.RELEASE_GPG_KEY }}
-          PIPELINE: ${{ inputs.pipeline }}
           PREBUILT: ${{ inputs.prebuilt }}
         run: |
           # The symbols tar rides in the core artifact to the tag's release; the repository takes only *.pkg.tar.zst.
@@ -122,8 +125,6 @@ jobs:
           gh release download -R Andromeda-Desktop/link -p 'andromeda-link-[0-9]*-x86_64.pkg.tar.zst' \
             -p 'andromeda-link-window-[0-9]*-x86_64.pkg.tar.zst' -D core \
             || echo "::warning::no Link release: this release ships without Link"
-          # In release.yml its gate merges the core with the apps of the same run; alone, the core misses their packages.
-          [[ $PIPELINE == true ]] || tools/repo-publish.sh arch repo core
           # upload-artifact rejects ':' in a path: the epoch in the file name becomes '.', as release assets name it.
           for package in core/*:*.pkg.tar.zst; do name=$(basename "$package"); mv "$package" "core/${name//:/.}"; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -131,8 +132,27 @@ jobs:
           name: core
           path: core/
 
-  publish:
+  # In release.yml its gate merges the core with the apps of the same run; alone, the core misses their packages.
+  index:
     needs: [packages]
+    if: ${{ !inputs.pipeline }}
+    runs-on: ubuntu-latest
+    container: ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel
+    steps:
+      - run: pacman -Syu --noconfirm --needed git github-cli python zstd
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || env.TAG }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: core, path: core }
+      - name: Repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_GPG_KEY: ${{ secrets.RELEASE_GPG_KEY }}
+        run: tools/repo-publish.sh arch repo core
+
+  publish:
+    needs: [packages, index]
     if: ${{ !inputs.pipeline }}
     runs-on: ubuntu-latest
     steps:
