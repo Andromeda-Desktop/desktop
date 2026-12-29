@@ -14,15 +14,13 @@ gcc -c -o "$RUNTIME/dsk-proto.o" "$BUILD/desktop-unstable-v1-client-protocol.c"
 g++ -std=c++23 -I"$SRC/src" -I"$ROOT/andromeda-ui/src" -I"$BUILD" -o "$RUNTIME/settings-set" \
   "$(dirname "$0")/settings_set.cpp" "$SRC/src/compositors/settings_control.cpp" "$RUNTIME/dsk-proto.o" -lwayland-client
 
-before=""
-[[ -f $RUNTIME/settings.toml ]] && before=$(cat "$RUNTIME/settings.toml")
+! grep -qs repeat_rate "$RUNTIME/settings.toml" || { echo "FAIL: settings.toml has a repeat rate before the set" >&2; exit 1; }
 
 run "$RUNTIME/settings-set" input.keyboard.repeat_rate 45 | tee "$OUT/settings-set.txt"
 grep -q "^PASS" "$OUT/settings-set.txt" && ! grep -q "^FAIL" "$OUT/settings-set.txt" || { echo "settings-set reported a failure" >&2; exit 1; }
 
-after=$(cat "$RUNTIME/settings.toml")
-[[ "$before" != "$after" ]] || { echo "FAIL: settings.toml did not change" >&2; exit 1; }
-grep -q 'repeat_rate = 45' "$RUNTIME/settings.toml" || { echo "FAIL: settings.toml missing repeat_rate = 45" >&2; exit 1; }
+# The compositor applies a set at once and writes settings.toml in the background.
+poll_for 5 grep -q 'repeat_rate = 45' "$RUNTIME/settings.toml" || { echo "FAIL: settings.toml missing repeat_rate = 45" >&2; exit 1; }
 cp "$RUNTIME/settings.toml" "$OUT/settings.toml"
 
 with_noctalia '

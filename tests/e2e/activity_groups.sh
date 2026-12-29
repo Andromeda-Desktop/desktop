@@ -9,6 +9,7 @@ set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/activity-groups}
 source "$(dirname "$0")/lib.sh"
 REAL_RUNTIME=/run/user/$(id -u)
+require_user_manager "$REAL_RUNTIME"
 SCOPE="app-act\\x2dtest-$$.scope"
 BG="act-test-bg-$$.service"
 cleanup_units() {

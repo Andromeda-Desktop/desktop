@@ -12,6 +12,8 @@ export ANDROMEDA_PREVIEW_HELPER=${ANDROMEDA_PREVIEW_HELPER:-$ROOT/apps/files/bui
 # tesseract's threads wait for each other in busy loops: on a loaded machine with four CPUs a screenshot took it over
 # 100 seconds, and half a second with one thread.
 export OMP_THREAD_LIMIT=1
+# A runner without a language reads text as ASCII, and wtype refuses to type anything else.
+[[ $(locale charmap 2> /dev/null) == UTF-8 ]] || export LC_ALL=C.UTF-8
 RUNTIME=$(mktemp -d /tmp/dsk.XXXX)
 source "$ROOT/tests/headless.sh"
 trap rm_runtime EXIT
@@ -52,6 +54,9 @@ boot_headless() {
   wait_compositor $! "$RUNTIME/andromeda-wayland-0.sock" 5 ||
     { echo "andromeda did not start" >&2; tail -n 20 "$OUT/andromeda.log" >&2; exit 1; }
 }
+
+# measured_at_scale_1: the shell's interface size a test's click positions were measured at, not the default one.
+measured_at_scale_1() { printf '\n[accessibility]\nui_scale = 1.0\n' >> "$RUNTIME/home/.config/andromeda/shell/config.toml"; }
 
 # rm_runtime: deletes $RUNTIME in a cleanup trap. Helpers the private bus started (thumbnailers, previews) can
 # outlive the kill by a moment and write into it, so a failed delete tries again for up to 2 s.
@@ -139,7 +144,28 @@ start_andromeda_system() {
 }
 export -f start_andromeda_system
 
+# start_a11y_bus: assistive technology is on, so press works. Call it in $BEFORE_NOCTALIA. The private bus has no
+# service files, and at-spi-bus-launcher needs systemd socket activation: this starts an accessibility bus (it activates
+# at-spi2-registryd) and a stand-in org.a11y.Bus.
+export A11Y_DIR=$ROOT/tests/e2e
+start_a11y_bus() {
+  dbus-daemon --config-file=/usr/share/defaults/at-spi2/accessibility.conf --nofork --print-address=3 \
+    3> "$RUNTIME/a11y-address" > "$OUT/at-spi.log" 2>&1 &
+  poll_for 5 test -s "$RUNTIME/a11y-address" || true
+  python3 -I "$A11Y_DIR/a11y_bus_mock.py" "$(head -n1 "$RUNTIME/a11y-address")" >> "$OUT/at-spi.log" 2>&1 &
+  poll_for 5 gdbus call --session -d org.a11y.Bus -o /org/a11y/bus -m org.a11y.Bus.GetAddress > /dev/null 2>&1 || true
+}
+# press NAME: does what the control called NAME does, wherever the layout has it. Waits up to 10 s for it to show.
+press() { python3 -I "$A11Y_DIR/a11y_press.py" "$1" "$OUT/tree.txt" || exit 1; settle_shell; }
+export -f start_a11y_bus press
+
 source "$ROOT/tests/e2e/wait.sh"
+
+require_user_manager() {
+  env -u DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR="$1" systemctl --user show-environment > /dev/null 2>&1 && return 0
+  echo "SKIP: no systemd user manager answers in $1 (real transient cgroups required)"
+  exit 77
+}
 
 # install_wallpaper_app: the shell opens Wallpaper, a process of its own, through its desktop entry; this one starts
 # this tree's build. Call after boot_headless and before the shell starts.

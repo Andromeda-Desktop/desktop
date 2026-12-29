@@ -9,6 +9,7 @@ source tests/e2e/lib.sh
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 TARGET=$ROOT/tests/e2e/dnd_app.py
 boot_headless 1
+measured_at_scale_1
 H=$RUNTIME/home
 STATE=$H/.local/state/andromeda/shell/shelf.json
 BACKDROP=$H/backdrop.png
@@ -162,7 +163,7 @@ with_noctalia '
   stable_grim "$OUT/03-collapsed.png"
   actual_layer > "$OUT/03-collapsed-layer.json"
   if [[ $SHELF_TEST_REQUIRE_MORPH == 1 ]]; then verify_morph collapse "$expanded_card"; fi
-  [[ "$(jq -c .held "$STATE")" == "$(jq -cn --arg p "file://$H/held.txt" --argjson t "$(jq .held[0][1] "$STATE")" "[[\$p,\$t]]")" ]]
+  [[ "$(jq -c "[.held[][0]]" "$STATE")" == "[\"file://$H/held.txt\"]" ]]
   track dismiss ptr tap 1
   wait_for "second Escape did not dismiss Shelf" closed
   wait_for "dismiss did not restore foreground GTK focus" foreground

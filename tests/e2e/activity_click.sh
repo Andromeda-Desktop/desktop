@@ -12,7 +12,9 @@ read -r wx wy wh < <("$ANDROMEDA" windows --json | jq -r '.[] | select(.app_id =
 pos=$(target "$1" "${2:-0}")
 [[ -n $pos ]] || { echo "FAIL: no button \"$1\" in the Activity window" >&2; exit 1; }
 read -r bx by <<< "$pos"
-if (( by > wh - 24 )); then
+# The inspector keeps a row of buttons over its lower end: what lies there is not free to click.
+free=$((wh * 3 / 4))
+if (( by > free )); then
   "$POINTER" 1280 720 move $((wx + bx)) $((wy + wh / 2)) axis vertical $((by - wh / 2)) axis-stop vertical > /dev/null
   # At its end the column stretches and springs back: the button's place counts once two reads 100 ms apart agree.
   button_at_rest() {
@@ -20,7 +22,7 @@ if (( by > wh - 24 )); then
     first=$(target "$1" "$2")
     sleep 0.1
     pos=$(target "$1" "$2")
-    [[ $pos == "$first" ]] && read -r bx by <<< "$pos" && (( by <= wh - 24 ))
+    [[ $pos == "$first" ]] && read -r bx by <<< "$pos" && (( by <= free ))
   }
   poll_for 3 button_at_rest "$1" "${2:-0}" || true
 fi

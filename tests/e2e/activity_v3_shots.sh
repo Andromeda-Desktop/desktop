@@ -8,6 +8,7 @@ set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/activity-v3}
 source "$(dirname "$0")/lib.sh"
 REAL_RUNTIME=/run/user/$(id -u)
+require_user_manager "$REAL_RUNTIME"
 SCOPES=("app-foot-$$-1.scope" "app-foot-$$-2.scope")
 trap 'for s in "${SCOPES[@]}"; do XDG_RUNTIME_DIR=$REAL_RUNTIME systemctl --user stop "$s" > /dev/null 2>&1 || true; done; kill $(jobs -p) 2>/dev/null || true; wait 2>/dev/null; rm_runtime' EXIT
 boot_headless 1
