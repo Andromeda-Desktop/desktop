@@ -47,10 +47,12 @@ case ${1:-} in
     [[ -x $ROOT/compositor/build-debug/andromeda ]] || { echo "ci.sh: no compositor/build-debug; unpack the build first" >&2; exit 1; }
     # A debug build reads its translations from the source path it was built in.
     source_root=$(< "$ROOT/compositor/build-debug/source-root")
-    # CHECKS_CPUS holds the container to a runner's cores on a larger machine.
-    docker run --rm --security-opt seccomp=unconfined --device /dev/udmabuf --shm-size=1g --cpus "${CHECKS_CPUS:-$(nproc)}" \
+    # CHECKS_CPUS holds the container to a runner's cores on a larger machine. Each compositor also draws on the processor,
+    # so only half as many checks as cores run at once.
+    cpus=${CHECKS_CPUS:-$(nproc)}
+    docker run --rm --security-opt seccomp=unconfined --device /dev/udmabuf --shm-size=1g --cpus "$cpus" \
       -v "$ROOT:$source_root" -v "$logs:/logs" -v "$packages:/packages:ro" -w "$source_root/compositor" \
-      -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 -e CHECK_JOBS -e SHARD="$shard" -e NAMES="${NAMES:-}" -e USER_ID="$(id -u)" -e UDMABUF_GROUP="$(stat -c %g /dev/udmabuf)" \
+      -e CI=1 -e WLR_RENDERER_FORCE_SOFTWARE=1 -e CHECK_JOBS="${CHECK_JOBS:-$(((cpus + 1) / 2))}" -e SHARD="$shard" -e NAMES="${NAMES:-}" -e USER_ID="$(id -u)" -e UDMABUF_GROUP="$(stat -c %g /dev/udmabuf)" \
       "$IMAGE" bash -c '
         set -euo pipefail
         cp /packages/sync/* /var/lib/pacman/sync/
@@ -60,11 +62,15 @@ case ${1:-} in
         getent group "$UDMABUF_GROUP" > /dev/null || groupadd -g "$UDMABUF_GROUP" udmabuf
         usermod -aG "$UDMABUF_GROUP" "$(id -nu "$USER_ID")"
         chown "$USER_ID" /logs
+        # The part of the run in which some process waited for a processor.
+        waited() { awk "/^some/ { sub(/.*total=/, \"\"); print }" /proc/pressure/cpu 2> /dev/null || echo 0; }
+        waited_before=$(waited) started=${EPOCHREALTIME/./}
         status=0
         # NAMES splits into name fragments.
         export CHECK_DURATIONS_FILE=/logs/durations
         su "$(id -nu "$USER_ID")" -c "bash tests/harness/check.sh ./build-debug/andromeda --shard \"\$SHARD\" \$NAMES" 2>&1 |
           tee /logs/checks.log || status=$?
+        echo "processes waited for a processor in $((($(waited) - waited_before) * 100 / (${EPOCHREALTIME/./} - started))) % of the run" | tee -a /logs/checks.log
         # What failed checks left behind: compositor and client logs.
         find /tmp -maxdepth 1 -name "umv.*" -type d -print0 | tar -C / --null -T - --ignore-failed-read -czf /logs/failed-checks.tar.gz 2> /dev/null || true
         chown -R "$USER_ID" /logs

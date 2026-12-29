@@ -1,5 +1,6 @@
 #include "shell/profile/avatar_path.h"
 
+#include "auth/sign_in_settings.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "protocols/async_file_writer.h"
@@ -104,8 +105,8 @@ namespace {
 namespace shell {
 
   std::string resolvedAvatarPath(const AccountsService* accounts, const Config& config) {
-    if (!config.shell.avatarPath.empty()) {
-      return config.shell.avatarPath;
+    if (const std::string& chosen = signInSettings(config).avatarPath; !chosen.empty()) {
+      return chosen;
     }
     if (accounts != nullptr) {
       const std::string& iconFile = accounts->iconFile();

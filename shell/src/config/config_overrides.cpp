@@ -2,6 +2,7 @@
 #include "config/atomic_file.h"
 #include "config/config_merge.h"
 #include "config/config_service.h"
+#include "config/look_settings.h"
 #include "config/config_validate.h"
 #include "config/feature_settings.h"
 #include "config/safe_layer.h"
@@ -234,7 +235,6 @@ namespace {
 
 ConfigChangeSet computeConfigChangeSet(const Config& prev, const Config& next) {
   return ConfigChangeSet{
-      .shell = !(prev.shell == next.shell),
       .features =
           andromeda::config::FeatureChanges(prev.features, next.features, prev.shell.features, next.shell.features),
   };
@@ -927,9 +927,20 @@ bool ConfigService::mutateOverrides(
 
   // An override that now matches the merged config carries no information; drop it so the file only
   // holds real deviations.
+  std::optional<Config> parsedNext;
   for (const auto& [path, value] : overrides) {
-    if (!overridePresenceIsSemantic(path) && !overridePathEffectiveInTable(path, next)) {
+    if (overridePresenceIsSemantic(path)) {
+      continue;
+    }
+    if (!parsedNext.has_value()) {
+      parsedNext = configForOverrides(next);
+      if (!parsedNext.has_value()) {
+        break; // no override can be compared, so each stays
+      }
+    }
+    if (!overridePathEffectiveInTable(path, next, &*parsedNext)) {
       erasePath(next, path);
+      parsedNext.reset();
     }
   }
 
@@ -1608,7 +1619,7 @@ void ConfigService::seedScalesFromCompositor(
   seed(m_scaleKeysSet.uiScale, "appearance.ui_scale", andromeda::config::schema::kUiScaleRange,
        m_config.features.get<AccessibilityConfig>().uiScale, {"accessibility", "ui_scale"});
   seed(m_scaleKeysSet.cornerScale, "appearance.corner_scale", andromeda::config::schema::kCornerRadiusScaleRange,
-       m_config.shell.cornerRadiusScale, {"shell", "corner_radius_scale"});
+       lookSettings(m_config).cornerRadiusScale, {"shell", "corner_radius_scale"});
   if (!seeds.empty() && setOverrides(seeds)) {
     kLog.info("config: took {} scale value(s) from the compositor settings into the shell config", seeds.size());
   }

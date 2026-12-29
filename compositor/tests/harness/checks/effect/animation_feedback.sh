@@ -2,6 +2,7 @@
 # Previous-result feedback must carry each rendered result into the next frame,
 # begin from the current target, and remain isolated between simultaneous targets.
 set -euo pipefail
+source "$ANDROMEDA_HARNESS_LIB"
 
 readonly SHADER="${ANDROMEDA_CONFIG%/*}/feedback.glsl"
 readonly PASSTHROUGH="${ANDROMEDA_CONFIG%/*}/feedback-passthrough.glsl"
@@ -136,7 +137,7 @@ if ! (( initial_red > 70 && initial_red < 100 && initial_green > 100 && initial_
 fi
 
 small_id=$(jq -r .id <<< "$small")
-"$ANDROMEDA" msg "window-close:$small_id" > /dev/null
+close_window "$small_id"
 "$ANDROMEDA" clock-advance 150
 grim "$IMAGE"
 read -r closing_red closing_green closing_blue <<< "$(sample "$small" 0.25 0.55)"

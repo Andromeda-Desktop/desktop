@@ -11,6 +11,11 @@
 #include "config/config_service.h"
 #include "config/schema/config_schema.h"
 #include "config/schema/engine.h"
+#include "clipboard/clipboard_settings.h"
+#include "config/locale_settings.h"
+#include "config/look_settings.h"
+#include "config/shadow_settings.h"
+#include "system/screen_time_settings.h"
 #include "config/theme_settings_schema.h"
 #include "core/deferred_call.h"
 #include "core/input/cursor_shape.h"
@@ -52,7 +57,7 @@
 #include "session/session_settings.h"
 #include "shell/desktop_layout/desktop_layout.h"
 #include "shell/greeter/greeter_sync_settings.h"
-#include "shell/lockscreen/lock_screen.h"
+#include "lockscreen/lock_wallpaper.h"
 #include "shell/lockscreen/lock_thumbnail.h"
 #include "shell/hot_corners/hot_corners_settings_schema.h"
 #include "shell/osd/osd_settings_schema.h"
@@ -1248,7 +1253,7 @@ void SettingsWindow::addDockContent(
 }
 
 bool SettingsWindow::lockVideoBroken(const std::string& file) {
-  if (LockScreen::liveWallpaperType(file) != "video") {
+  if (lock_wallpaper::liveType(file) != "video") {
     return false;
   }
   if (file != m_lockVideoFile) {
@@ -1286,7 +1291,7 @@ void SettingsWindow::addLockContent(const std::function<settings::SettingsConten
       .lock = lockscreenSettings(m_config->config()),
       .parts = openParts(),
       .animations = &m_animations,
-      .h24 = formatIs24Hour(m_config->config().shell.timeFormat),
+      .h24 = formatIs24Hour(localeSettings(m_config->config()).timeFormat),
       .videoBroken = lockVideoBroken(lockscreenSettings(m_config->config()).wallpaper),
   };
   for (const auto* row : ctx.rows) {
@@ -1991,7 +1996,8 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(float scale) {
     const float beside = (narrow ? 252.0F : 460.0F) + wider;
     const float width = std::min(settings::metrics::kSearchFieldWidth, windowWidth - beside);
     row->setMiddle(row->addChild(ui::row(
-        {.width = std::max(width, 160.0F) * scale}, buildSearchField(scale, settings::metrics::kSearchFieldHeight)
+        {.width = std::max(width, Tokens::componentSettingsSearchMin) * scale},
+        buildSearchField(scale, settings::metrics::kSearchFieldHeight)
     )));
     row->addChild(ui::spacer());
   }
@@ -2008,7 +2014,7 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(float scale) {
               if (value)
                 i18n::Service::instance().setLanguage("en");
               else if (m_config != nullptr)
-                i18n::Service::instance().setLanguage(m_config->config().shell.lang);
+                i18n::Service::instance().setLanguage(localeSettings(m_config->config()).lang);
               requestSceneRebuild();
             },
         })
@@ -2098,7 +2104,7 @@ void SettingsWindow::onGlassChanged() {
   if (!isOpen() || m_config == nullptr) {
     return;
   }
-  const bool glassWindow = m_config->config().shell.settingsWindowTranslucent && !Style::reduceTransparency();
+  const bool glassWindow = lookSettings(m_config->config()).settingsWindowTranslucent && !Style::reduceTransparency();
   if (glassWindow != m_glassWindow || m_panelBackground == nullptr) {
     // Glass on or off changes the card fills: rebuild.
     requestSceneRebuild();
@@ -2417,7 +2423,7 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
             },
         .captionAlways = true,
         .searchText = "clipboard history encryption keyring secret service retry migration unlock",
-        .visibleWhen = [](const Config& config) { return config.shell.clipboardEnabled; },
+        .visibleWhen = [](const Config& config) { return clipboardSettings(config).enabled; },
     };
     m_settingsRegistry.insert(it, std::move(retry));
   }
@@ -2588,7 +2594,7 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
                 .glyph = "refresh",
             },
         .searchText = "screen time reset usage history clear tracking",
-        .visibleWhen = [](const Config& c) { return c.shell.screenTimeEnabled; },
+        .visibleWhen = [](const Config& c) { return screenTimeEnabled(c); },
     };
     m_settingsRegistry.insert(it, std::move(btn));
   }
@@ -2915,12 +2921,17 @@ void SettingsWindow::buildScene(std::uint32_t width, std::uint32_t height) {
   m_sceneRoot->setAnimationManager(&m_animations);
   if (m_surface != nullptr && m_renderContext != nullptr && m_wayland != nullptr) {
     m_selectPopup = std::make_unique<SelectDropdownPopup>(*m_wayland, *m_renderContext);
-    m_selectPopup->setShadowConfig(cfg.shell.shadow);
+    m_selectPopup->setShadowConfig(shadowSettings(cfg));
+    m_selectPopup->setOnClosed([this] {
+      if (std::exchange(m_rebuildHeld, false)) {
+        scheduleDeferredRebuild();
+      }
+    });
     m_selectPopup->setParent(m_surface.get(), m_wayland->outputId(m_output));
     m_sceneRoot->setPopupContext(m_selectPopup.get());
   }
 
-  m_glassWindow = cfg.shell.settingsWindowTranslucent && !Style::reduceTransparency();
+  m_glassWindow = lookSettings(cfg).settingsWindowTranslucent && !Style::reduceTransparency();
   settings::g_glassWindow = m_glassWindow;
   settings::g_pageBox = pageInBox();
 

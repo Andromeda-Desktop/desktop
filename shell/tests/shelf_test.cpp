@@ -8,7 +8,7 @@
 #include "shelf/listing.h"
 #include "shell/osd/toast_overlay.h"
 #include "shell/shelf/shelf.h"
-#include "shell/shelf/shelf_store.h"
+#include "shelf/shelf_store.h"
 #include "tests/async_file_wait.h"
 #include "tests/test_check.h"
 #include "tests/test_deferred.h"

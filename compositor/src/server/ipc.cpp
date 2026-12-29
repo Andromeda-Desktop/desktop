@@ -19,6 +19,7 @@
 #include <bit>
 #include <cerrno>
 #include <charconv>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <format>
@@ -479,6 +480,9 @@ namespace andromeda {
     if (wait == FrameWait::Configured || wait == FrameWait::Job) {
       return;
     }
+    connection.waitStartedNs = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()
+    );
     for (const auto& output : m_server->outputs()) {
       if (output->wlr()->enabled) {
         connection.waitOutputs.emplace_back(output->wlr()->name);
@@ -517,9 +521,12 @@ namespace andromeda {
       if (connection->frameWait != FrameWait::Drawn && connection->frameWait != FrameWait::Settled) {
         continue;
       }
+      // A frame the render thread already held when the wait began shows the state before it.
+      const bool drewSince = output.lastFrameNs() > connection->waitStartedNs;
       // Outputs destroyed during the wait never draw again.
-      std::erase_if(connection->waitOutputs, [this, &output](const std::string& name) {
-        return name == output.wlr()->name || std::ranges::none_of(m_server->outputs(), [&name](const auto& candidate) {
+      std::erase_if(connection->waitOutputs, [this, &output, drewSince](const std::string& name) {
+        return (drewSince && name == output.wlr()->name)
+            || std::ranges::none_of(m_server->outputs(), [&name](const auto& candidate) {
                  return candidate->wlr()->enabled && name == candidate->wlr()->name;
                });
       });

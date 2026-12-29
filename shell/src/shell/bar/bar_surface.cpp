@@ -4,6 +4,7 @@
 #include "shell/bar/bar_internal.h"
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
+#include "config/shadow_settings.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "core/process/process.h"
@@ -329,7 +330,7 @@ namespace bar_detail {
 
 
   [[nodiscard]] BarSurfaceSpec
-  computeBarSurfaceSpec(const BarConfig& barConfig, const ShellConfig::ShadowConfig& shadowConfig) {
+  computeBarSurfaceSpec(const BarConfig& barConfig, const ShadowStyle&shadowConfig) {
     const bool vertical = (barConfig.position == "left" || barConfig.position == "right");
     const bool isBottom = barConfig.position == "bottom";
     const bool isRight = barConfig.position == "right";
@@ -400,7 +401,7 @@ namespace bar_detail {
   }
 
   BarSurfaceSpec barSurfaceSpecOn(const BarConfig& barConfig, const Config& config, const WaylandOutput& output) {
-    BarSurfaceSpec spec = computeBarSurfaceSpec(barConfig, config.shell.shadow);
+    BarSurfaceSpec spec = computeBarSurfaceSpec(barConfig, shadowSettings(config));
     if (!shell::chromeReservesEdge(barConfig.hide)) {
       // At zone 0 the compositor would put it past the dock, which leaves the bar's own place free.
       spec.exclusiveZone = kBarPlacedFromScreenEdge;
@@ -414,7 +415,7 @@ namespace bar_detail {
   }
 
   [[nodiscard]] float barInnerSurfaceExtension(
-      const BarConfig& cfg, const ShellConfig::ShadowConfig& shadow, float surfaceWidth, float surfaceHeight
+      const BarConfig& cfg, const ShadowStyle&shadow, float surfaceWidth, float surfaceHeight
   ) {
     const auto base = computeBarSurfaceSpec(cfg, shadow);
     const bool isVertical = (cfg.position == "left" || cfg.position == "right");
@@ -425,7 +426,7 @@ namespace bar_detail {
 
 
   BarVisualGeometry computeBarVisualGeometry(
-      const BarConfig& cfg, const ShellConfig::ShadowConfig& shadow, float surfaceWidth, float surfaceHeight,
+      const BarConfig& cfg, const ShadowStyle&shadow, float surfaceWidth, float surfaceHeight,
       float innerSurfaceExtension
   ) {
     const auto barThickness = static_cast<float>(cfg.thickness);
@@ -522,7 +523,7 @@ namespace {
 namespace bar_detail {
 
   void applyBarShadowStyle(
-      BarInstance& instance, const ShellConfig::ShadowConfig& shadowConfig, float surfaceWidth, float surfaceHeight
+      BarInstance& instance, const ShadowStyle&shadowConfig, float surfaceWidth, float surfaceHeight
   ) {
     if (instance.shadow == nullptr) {
       return;
@@ -1313,7 +1314,7 @@ void Bar::buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t h
   const auto h = static_cast<float>(height);
   const float padding = barMainPadding(instance.barConfig);
   const auto widgetSpacing = static_cast<float>(instance.barConfig.widgetSpacing);
-  const auto& shadowConfig = m_config->config().shell.shadow;
+  const auto& shadowConfig = shadowSettings(m_config->config());
   const auto shadowOffset = shadowDirectionOffset(shadowConfig.direction);
   const float shadowSize = ui::surface_shadow::enabled(instance.barConfig.shadow, shadowConfig)
       ? static_cast<float>(ui::surface_shadow::blurRadius())
@@ -1588,7 +1589,7 @@ void Bar::updateWidgets(BarInstance& instance) {
   const auto h = static_cast<float>(instance.surface->height());
   const float padding = barMainPadding(instance.barConfig);
   const bool isVertical = (instance.barConfig.position == "left" || instance.barConfig.position == "right");
-  const auto& shadowConfig = m_config->config().shell.shadow;
+  const auto& shadowConfig = shadowSettings(m_config->config());
   const float innerSurfaceExtension = barInnerSurfaceExtension(instance.barConfig, shadowConfig, w, h);
   const auto barVisual = computeBarVisualGeometry(instance.barConfig, shadowConfig, w, h, innerSurfaceExtension);
   const float barAreaW = barVisual.width;
@@ -1635,7 +1636,7 @@ void Bar::prepareFrame(BarInstance& instance, bool needsUpdate, bool needsLayout
   const auto h = static_cast<float>(instance.surface->height());
   const float padding = barMainPadding(instance.barConfig);
   const bool isVertical = (instance.barConfig.position == "left" || instance.barConfig.position == "right");
-  const auto& shadowConfig = m_config->config().shell.shadow;
+  const auto& shadowConfig = shadowSettings(m_config->config());
   const float innerSurfaceExtension = barInnerSurfaceExtension(instance.barConfig, shadowConfig, w, h);
   const auto barVisual = computeBarVisualGeometry(instance.barConfig, shadowConfig, w, h, innerSurfaceExtension);
   const float barAreaW = barVisual.width;

@@ -54,6 +54,8 @@ struct LayerSurfaceConfig {
   bool prewarmBlur = false;
   // Role glass it opens with, told to the compositor before the surface draws.
   std::optional<OpeningGlass> opening{};
+  // See Surface::setOwner.
+  std::source_location owner = std::source_location::current();
 };
 
 class LayerSurface : public WaylandSurface {

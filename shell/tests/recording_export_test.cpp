@@ -1,6 +1,6 @@
 // Saves parts of a video as video and GIF with the real pipeline, and compares the pictures with the video itself.
 // Every case runs in a process of its own, all at once. Without a software encoder and decoder or ffmpeg it is skipped.
-#include "capture/gstreamer_api.h"
+#include "system/gstreamer_api.h"
 #include "capture/recording_export.h"
 #include "capture/recording_strip.h"
 

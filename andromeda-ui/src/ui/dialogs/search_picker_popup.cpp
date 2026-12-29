@@ -1,6 +1,7 @@
 #include "ui/dialogs/search_picker_popup.h"
 
 #include "core/deferred_call.h"
+#include "i18n/i18n.h"
 #include "render/render_context.h"
 #include "render/scene/node.h"
 #include "ui/builders.h"
@@ -130,6 +131,7 @@ void SearchPickerPopup::populateContent(Node* contentParent, std::uint32_t /*wid
     header->addChild(
         ui::button({
             .glyph = "close",
+            .name = i18n::tr("common.actions.close"),
             .glyphSize = Style::fontSizeBody * m_scale,
             .variant = ButtonVariant::Default,
             .minWidth = Style::controlHeight * m_scale,

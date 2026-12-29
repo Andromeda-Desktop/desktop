@@ -1,6 +1,6 @@
 #include "capture/recording_pipeline.h"
 
-#include "capture/gstreamer_api.h"
+#include "system/gstreamer_api.h"
 #include "capture/recording_elements.h"
 #include "capture/recording_parts.h"
 #include "capture/recording_timeline.h"

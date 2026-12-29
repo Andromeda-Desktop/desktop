@@ -248,10 +248,11 @@ void ClockView::layout(Renderer& renderer, const ClockState& state, const ClockP
         if (m_morphAnim != 0) {
           m_animations->cancel(m_morphAnim);
         }
+        const bool fades = MotionService::instance().reduced();
         m_morphAnim = m_animations->animateSpring(
-            0.0F, 1.0F, Style::spring(Tokens::springMorph),
-            [this, label](float t) {
-              label->setScale(1.0F, 0.25F + 0.75F * t);
+            0.0F, 1.0F, Style::spring(fades ? Tokens::springFade : Tokens::springMorph),
+            [this, label, fades](float t) {
+              label->setScale(1.0F, fades ? 1.0F : 0.25F + 0.75F * t);
               label->setOpacity(m_glassDrawn ? 0.0F : std::min(t, 1.0F));
             },
             [this, label] {

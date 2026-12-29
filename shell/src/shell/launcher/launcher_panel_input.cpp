@@ -1,5 +1,6 @@
 #include "shell/launcher/launcher_panel.h"
 
+#include "config/shadow_settings.h"
 #include "net/uri.h"
 #include "shell/launcher/launcher_adapters.h"
 #include "shell/launcher/launcher_panel_detail.h"
@@ -90,7 +91,7 @@ bool LauncherPanel::openMenu(
   constexpr float kMenuWidth = 240.0F;
   const float minMenuWidth = kMenuWidth * scale;
   if (m_config != nullptr) {
-    m_actionsMenu->setShadowConfig(m_config->config().shell.shadow);
+    m_actionsMenu->setShadowConfig(shadowSettings(m_config->config()));
   }
   PanelManager::instance().beginAttachedPopup(parentCtx->surface);
   PanelManager::instance().setActivePopup(m_actionsMenu.get());

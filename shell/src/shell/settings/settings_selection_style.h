@@ -1,5 +1,6 @@
 #pragma once
 
+#include "shell/group_card.h"
 #include "ui/controls/button.h"
 #include "ui/palette.h"
 
@@ -25,29 +26,29 @@ namespace settings {
     inline constexpr const float& kSidebarPadding = Tokens::spaceP16;
     inline constexpr const float& kSidebarGroupGap = Tokens::spaceP8;
     inline constexpr float kSidebarBreak = 912.0F;
-    inline constexpr float kSidebarSearchHeight = 40.0F;
-    inline constexpr float kSidebarProfileHeight = 56.0F;
+    inline constexpr const float& kSidebarSearchHeight = Tokens::sizeControlL;
+    inline constexpr const float& kSidebarProfileHeight = Tokens::sizeRowTwo;
     inline constexpr const float& kSidebarProfileGapAbove = Tokens::spaceP8;
-    inline constexpr float kSidebarProfileGapBelow = 6.0F;
+    inline constexpr const float& kSidebarProfileGapBelow = Tokens::componentSettingsSidebarProfileGap;
     inline constexpr float kSidebarAvatar = 44.0F;
-    inline constexpr float kSidebarRowHeight = 34.0F;
-    inline constexpr float kSidebarRowPaddingH = 14.0F;
-    inline constexpr float kSidebarRowGap = 14.0F;
-    inline constexpr float kSidebarRowRadius = 10.0F;
-    inline constexpr float kSidebarProfilePaddingH = 10.0F;
+    inline constexpr const float& kSidebarRowHeight = Tokens::componentSettingsSidebarRow;
+    inline constexpr const float& kSidebarRowPaddingH = Tokens::componentSettingsSidebarRowPadding;
+    inline constexpr const float& kSidebarRowGap = Tokens::componentSettingsSidebarRowGap;
+    inline constexpr const float& kSidebarRowRadius = Tokens::componentSettingsSidebarRowRadius;
+    inline constexpr const float& kSidebarProfilePaddingH = Tokens::componentSettingsSidebarProfilePadding;
     // A group of rows on a page, and the sidebar's user.
-    inline constexpr float kGroupRadius = 14.0F;
+    inline constexpr const float& kGroupRadius = Tokens::componentSettingsGroupRadius;
     inline constexpr const float& kGroupPaddingH = Tokens::spaceP16;
-    inline constexpr float kGroupRowHeight = 52.0F;
-    inline constexpr float kGroupNameGap = 6.0F;
+    inline constexpr const float& kGroupRowHeight = Tokens::componentSettingsGroupRow;
+    inline constexpr const float& kGroupNameGap = Tokens::componentSettingsGroupNameGap;
     inline constexpr const float& kPageGroupGap = Tokens::spaceP24;
     inline constexpr float kSidebarRuleWidth = 0.5F;
     // The battery card: the level large, a tile for each power mode and the figures under the meter.
-    inline constexpr float kBatteryLevelSize = 48.0F;
-    inline constexpr float kModeTileWidth = 96.0F;
-    inline constexpr float kModeTileHeight = 56.0F;
-    inline constexpr float kModeRingWidth = 2.0F;
-    inline constexpr float kFigureRuleHeight = 40.0F;
+    inline constexpr const float& kBatteryLevelSize = Tokens::componentSettingsFigure;
+    inline constexpr const float& kModeTileWidth = Tokens::componentSettingsTileWidth;
+    inline constexpr const float& kModeTileHeight = Tokens::sizeRowTwo;
+    inline constexpr const float& kModeRingWidth = Tokens::componentSettingsModeRing;
+    inline constexpr const float& kFigureRuleHeight = Tokens::componentSettingsFigureRule;
     // Narrower than this the modes stand under the level and the figures wrap.
     inline constexpr float kBatteryNarrow = 640.0F;
     // What stands over and under the list of names.
@@ -71,9 +72,9 @@ namespace settings {
     inline constexpr float kEmptyStateMinHeight = 160.0F;
     inline constexpr const float& kTitleBarHeight = Tokens::sizeRowTwo;
     inline constexpr const float& kPagePadding = Tokens::componentPagePadding;
-    inline constexpr float kCardBorderWidth = 0.5F;
+    using group_card::kRowSeparatorThickness;
+    inline constexpr float kCardBorderWidth = group_card::kBorderWidth;
     inline constexpr float kCardFillOpacity = 0.4F;
-    inline constexpr float kRowSeparatorThickness = 1.0F;
     // A page is one column that follows the window up to kContentMaxWidth, so a row's control stays near its label.
     inline constexpr float kContentMaxWidth = 840.0F;
     // The list of pages, between the window's margins.
@@ -105,29 +106,9 @@ namespace settings {
     inline constexpr float kPickerRadius = 12.0F;
   } // namespace metrics
 
-  // The one place that decides how a selected item looks in Settings: the open bar row and
-  // a search-result highlight. Switching the selection language is a change to this function only.
-  struct SelectionStyle {
-    ColorSpec navFill;
-    ColorSpec rowFill;
-    ColorSpec rowLabel;
-    ColorSpec tileFill;
-    ColorSpec tileGlyph;
-    ColorSpec childFill;
-    ColorSpec highlightFill;
-  };
-
-  [[nodiscard]] inline SelectionStyle selectionStyle() {
-    return SelectionStyle{
-        .navFill = colorSpecFromRole(ColorRole::Fill3),
-        .rowFill = colorSpecFromRole(ColorRole::Accent, isResolvedLightTheme() ? 0.32F : 0.24F),
-        .rowLabel = colorSpecFromRole(ColorRole::Label1),
-        .tileFill = clearColorSpec(),
-        .tileGlyph = colorSpecFromRole(ColorRole::Label1),
-        .childFill = colorSpecFromRole(ColorRole::Fill3),
-        .highlightFill = colorSpecFromRole(ColorRole::Accent, 0.14F),
-    };
-  }
+  using group_card::selectedRowPalette;
+  using group_card::SelectionStyle;
+  using group_card::selectionStyle;
 
   // Colours of the unselected frame parts.
   struct FrameColors {
@@ -155,32 +136,15 @@ namespace settings {
           .avatarInitial = colorSpecFromRole(ColorRole::OnAccent),
       };
     }
-    if (g_glassWindow) {
-      return FrameColors{
-          .tileFill = clearColorSpec(),
-          .tileGlyph = colorSpecFromRole(ColorRole::Label2),
-          // A light lift, not a second veil: the window tint already sets the glass density.
-          .cardFill = colorSpecFromRole(ColorRole::Fill2),
-          .cardBorder = colorSpecFromRole(ColorRole::LensEdge),
-          .avatarFill = colorSpecFromRole(ColorRole::Accent),
-          .avatarInitial = colorSpecFromRole(ColorRole::OnAccent),
-      };
-    }
+    const group_card::Look card = group_card::windowLook(g_glassWindow);
     return FrameColors{
         .tileFill = clearColorSpec(),
         .tileGlyph = colorSpecFromRole(ColorRole::Label2),
-        // The resolved scheme's card (white in light): grouped cards read white on the window plane.
-        .cardFill = fixedColorSpec(colorForRole(ColorRole::Card, isResolvedLightTheme() ? PaletteTone::Light : PaletteTone::Dark)),
-        .cardBorder = colorSpecFromRole(ColorRole::Stroke),
+        .cardFill = card.fill,
+        .cardBorder = card.border,
         .avatarFill = colorSpecFromRole(ColorRole::Accent),
         .avatarInitial = colorSpecFromRole(ColorRole::OnAccent),
     };
-  }
-
-  // A button palette that keeps the selected look in every pointer state.
-  [[nodiscard]] inline Button::ButtonPalette selectedRowPalette(const ColorSpec& fill, const ColorSpec& label) {
-    const Button::ButtonStateColors state{.bg = fill, .border = clearColorSpec(), .label = label};
-    return Button::ButtonPalette{.normal = state, .hover = state, .pressed = state, .disabled = state};
   }
 
   // A row that is clear until the keyboard stands on it: then it wears the sidebar's selection.

@@ -1,6 +1,7 @@
 #include "calendar/calendar_reminder_monitor.h"
 
 #include "config/config_service.h"
+#include "config/locale_settings.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "i18n/i18n.h"
@@ -206,7 +207,7 @@ void CalendarReminderMonitor::fireReminder(
 ) {
   const CalendarEvent& event = *due.event;
   const std::string timeText = formatLocalUnixTime(
-      std::chrono::system_clock::to_time_t(event.start), m_configService.config().shell.timeFormat
+      std::chrono::system_clock::to_time_t(event.start), localeSettings(m_configService.config()).timeFormat
   );
 
   // A meeting link (resolveEventLink restricts it to http and https) opens from the tap.

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/config_types.h"
+#include "config/widget_setting_value.h"
 #include "shell/lockscreen/lock_editor_gallery.h"
 #include "shell/lockscreen/lock_free_layout.h"
 

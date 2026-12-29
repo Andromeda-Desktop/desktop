@@ -9,13 +9,12 @@
 #include <vector>
 
 class Glyph;
-class Image;
 class Label;
 class Node;
 class RectNode;
 class Renderer;
 
-// Draws the on-screen keyboard (rulebook 9.18): its case, the light under the keys, and each key with its legend.
+// Draws the on-screen keyboard (rulebook 9.18): its case, and each key with its legend.
 class OskView {
 public:
   struct Mode {
@@ -44,27 +43,23 @@ public:
 
 private:
   struct Cap {
-    RectNode* halo = nullptr;
     RectNode* face = nullptr;
     Glyph* glyph = nullptr;
     Label* main = nullptr;
     Label* second = nullptr;
   };
-  struct Ink;
+  struct Paint;
 
   void settle();
-  void drawCase(Renderer& renderer, const OskModel& model, const Mode& mode);
-  void drawKey(Renderer& renderer, const OskModel& model, std::size_t index, const Mode& mode, const Ink& ink);
-  void drawRing(Renderer& renderer, const OskModel& model, const Mode& mode, const Ink& ink);
-  void drawLight(Renderer& renderer, float w, float h, float radius, float opacity);
+  void drawCase(const OskModel& model, const Mode& mode, const Paint& paint);
+  void drawKey(Renderer& renderer, const OskModel& model, std::size_t index, const Mode& mode, const Paint& paint);
+  void drawRing(Renderer& renderer, const OskModel& model, const Mode& mode, const Paint& paint);
 
   AnimationManager* m_animations = nullptr;
   AnimationManager::Id m_openAnim = 0;
   Node* m_root = nullptr;
   RectNode* m_shadow = nullptr;
   RectNode* m_case = nullptr;
-  Image* m_light = nullptr;
-  Node* m_haloLayer = nullptr;
   Node* m_faceLayer = nullptr;
   Node* m_legendLayer = nullptr;
   std::vector<Cap> m_caps;

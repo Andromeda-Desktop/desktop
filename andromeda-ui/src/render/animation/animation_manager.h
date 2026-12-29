@@ -40,7 +40,8 @@ public:
       float from, float to, float durationMs, Easing easing, std::function<void(float)> setter,
       std::function<void()> onComplete = {}, const void* owner = nullptr
   );
-  // Spring motion: the spring sets the timing. Global motion speed scales it; reduced motion jumps to `to`.
+  // Spring motion: the spring sets the timing. Global motion speed scales it. With motion off it jumps to `to`; with
+  // reduced motion it jumps when `unit` moves something (Px, Scale, Threshold::px) and runs when it only fades.
   Id animateSpring(
       float from, float to, const desk::motion::SpringConfig& spring, std::function<void(float)> setter,
       std::function<void()> onComplete = {}, const void* owner = nullptr, float velocity = 0.0F,
@@ -63,7 +64,8 @@ public:
   // Retarget, never restart: when `id` is a running spring, it moves to `to` and takes the new `setter`, `onComplete`,
   // `spring`, `unit` and gate base. It keeps its velocity unless `velocity` is non-zero. The replaced `onComplete`
   // is dropped and never called, so one `onComplete` must do the same job for every direction. Otherwise a new
-  // spring starts at `from`. Returns the id (0 when motion is off and no completion is pending).
+  // spring starts at `from`. Returns the id (0 when it jumped and no completion is pending). `spatial` marks a
+  // Unit::Progress that moves something; the other units say it themselves.
   Id drive(
       Id id, float from, float to, const desk::motion::SpringConfig& spring, std::function<void(float)> setter,
       std::function<void()> onComplete = {}, const void* owner = nullptr, float velocity = 0.0F,
@@ -95,6 +97,7 @@ public:
   bool retarget(Id id, float to, const desk::motion::SpringConfig& spring);
   void cancel(Id id);
   void cancelAll();
+  // Ends what the motion settings no longer allow: every spring with motion off, those that move with reduced motion.
   void reduceMotion();
   // Cancels any animations tagged with the given owner. Called from Node's destructor so that
   // animations holding a raw pointer to a scene node can never outlive their target.

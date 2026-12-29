@@ -115,10 +115,10 @@ private:
   };
   std::optional<Colors> m_colors;
   float m_trackRadius = 0.0F;
-  float m_trackHeight = Style::sliderTrackHeight;
-  float m_thumbSizePx = Style::sliderThumbSize;
+  float m_trackHeight = Style::scaledDefault(Style::sliderTrackHeight);
+  float m_thumbSizePx = Style::scaledDefault(Style::sliderThumbSize);
   float m_thumbPressScale = 1.0F;
-  float m_controlHeightPx = Style::controlHeight;
+  float m_controlHeightPx = Style::scaledDefault(Style::controlHeight);
   float m_grabOffset = 0.0F; // pointer minus knob centre, while the knob is held
   FocusRing m_focusRing;
 };

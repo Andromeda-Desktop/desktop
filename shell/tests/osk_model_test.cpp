@@ -23,7 +23,7 @@ namespace {
     int hides = 0;
     Clock::time_point now{};
 
-    explicit Rig(OskPlace place = OskPlace::Lock, OskDesign design = OskDesign::Deck, OskLook look = OskLook::Backlit) {
+    explicit Rig(OskPlace place = OskPlace::Lock, OskDesign design = OskDesign::Deck, OskLook look = OskLook::Soft) {
       keymap.load({}, {"np"});
       model.keymapChanged();
       model.setBoard(design, look, place);
@@ -293,7 +293,7 @@ namespace {
     pending([](OskModel& model) { model.setPrivate(true); });
     pending([](OskModel& model) { model.keymapChanged(); });
     pending([](OskModel& model) { model.setField(OskPage::Number); });
-    pending([](OskModel& model) { model.setBoard(OskDesign::Pocket, OskLook::Clear, OskPlace::App); });
+    pending([](OskModel& model) { model.setBoard(OskDesign::Pocket, OskLook::Dots, OskPlace::App); });
     // A ring already open is dropped with it.
     Rig rig(OskPlace::App);
     rig.down(rig.find(KEY_E, OskAction::None, 0));
@@ -329,7 +329,7 @@ namespace {
     TEST_CHECK(held(rig, KEY_U).find(U'ü') == std::u32string::npos);
     TEST_CHECK(held(rig, KEY_O).find(U'ö') == std::u32string::npos);
     // Pocket's letters have no key for them.
-    rig.model.setBoard(OskDesign::Pocket, OskLook::Backlit, OskPlace::App);
+    rig.model.setBoard(OskDesign::Pocket, OskLook::Soft, OskPlace::App);
     TEST_CHECK(held(rig, KEY_U).starts_with(U"ü"));
 
     // The interface language leads too.
@@ -347,6 +347,84 @@ namespace {
     TEST_CHECK(edge.model.ring()->picked == -1);
     edge.model.release(1);
     TEST_CHECK(edge.typed() == U"e" && edge.texts.empty());
+  }
+
+  // Fn: the function keys and the ones that have no place of their own.
+  void checkFunction() {
+    for (const OskLook look : {OskLook::Soft, OskLook::Dots}) {
+      Rig rig(OskPlace::App, OskDesign::Deck, look);
+      const std::vector<OskKey> before = rig.model.board().keys;
+      rig.tap(OskAction::Function);
+      // Every key keeps its place.
+      TEST_CHECK(rig.model.board().keys.size() == before.size());
+      for (std::size_t i = 0; i < before.size(); ++i) {
+        const OskKey& after = rig.model.board().keys[i];
+        TEST_CHECK(after.x == before[i].x && after.y == before[i].y && after.w == before[i].w);
+        TEST_CHECK(after.action == before[i].action);
+      }
+      rig.tap(KEY_F5);
+      TEST_CHECK(rig.events.size() == 2 && rig.events[0].code == KEY_F5 && rig.events[0].modifiers == 0);
+      TEST_CHECK(rig.events[1].code == KEY_F5 && !rig.events[1].pressed);
+      // For one key; two quick taps keep it.
+      TEST_CHECK(rig.find(KEY_F5, OskAction::None, 0) == nullptr && rig.find(KEY_5, OskAction::None, 0) != nullptr);
+      rig.tap(OskAction::Function);
+      rig.tap(OskAction::Function);
+      for (const std::uint32_t code :
+           {KEY_F1, KEY_F10, KEY_F11, KEY_F12, KEY_GRAVE, KEY_DELETE, KEY_HOME, KEY_END, KEY_UP, KEY_DOWN}) {
+        rig.events.clear();
+        rig.tap(code);
+        TEST_CHECK(rig.events.size() == 2 && rig.events[0].code == code);
+      }
+      rig.tap(OskAction::Function);
+      TEST_CHECK(rig.find(KEY_ESC, OskAction::None, 0) != nullptr);
+      // With another latch: Alt F4, and the tilde.
+      rig.tap(OskAction::Alt);
+      rig.tap(OskAction::Function);
+      rig.events.clear();
+      rig.tap(KEY_F4);
+      TEST_CHECK(rig.events[0].code == KEY_F4 && rig.events[0].modifiers == KeyMod::Alt);
+      rig.tap(OskAction::Shift);
+      rig.tap(OskAction::Function);
+      rig.events.clear();
+      rig.tap(KEY_GRAVE);
+      TEST_CHECK(rig.typed() == U"~");
+      // Held under one finger it covers every key until it lifts.
+      rig.down(rig.find(0, OskAction::Function, 0), 1);
+      for (const std::uint32_t code : {KEY_F1, KEY_F2}) {
+        rig.down(rig.find(code, OskAction::None, 0), 2);
+        rig.model.release(2);
+      }
+      rig.model.release(1);
+      TEST_CHECK(rig.find(KEY_F1, OskAction::None, 0) == nullptr);
+      // A pad has no Fn, and hiding clears it.
+      rig.tap(OskAction::Function);
+      rig.model.setField(OskPage::Number);
+      rig.tap(OskAction::Symbols);
+      TEST_CHECK(rig.find(KEY_1, OskAction::None, 0) != nullptr);
+      rig.tap(OskAction::Function);
+      rig.model.reset();
+      TEST_CHECK(rig.find(KEY_1, OskAction::None, 0) != nullptr);
+    }
+    // While a password is typed Home, End and Del are there too, and the digits stay.
+    for (const OskLook look : {OskLook::Soft, OskLook::Dots}) {
+      Rig lock(OskPlace::Lock, OskDesign::Deck, look);
+      TEST_CHECK(lock.find(KEY_GRAVE, OskAction::None, 0) != nullptr);
+      lock.tap(OskAction::Function);
+      for (const std::uint32_t code : {KEY_HOME, KEY_END, KEY_DELETE, KEY_1, KEY_GRAVE}) {
+        TEST_CHECK(lock.find(code, OskAction::None, 0) != nullptr);
+      }
+    }
+    // Pocket has the keys around the letters on its symbols page.
+    Rig pocket(OskPlace::App, OskDesign::Pocket);
+    pocket.tap(OskAction::Symbols);
+    for (const std::uint32_t code : {KEY_ESC, KEY_TAB, KEY_LEFT, KEY_UP, KEY_DOWN, KEY_RIGHT}) {
+      TEST_CHECK(pocket.find(code, OskAction::None, 0) != nullptr);
+    }
+    pocket.tap(OskAction::Ctrl);
+    pocket.tap(OskAction::Symbols);
+    pocket.events.clear();
+    pocket.tap(KEY_C);
+    TEST_CHECK(pocket.events[0].code == KEY_C && pocket.events[0].modifiers == KeyMod::Ctrl);
   }
 
   // The pads of number, phone and PIN fields.
@@ -391,18 +469,17 @@ namespace {
     rig.model.setField(OskPage::Pin);
     TEST_CHECK(rig.model.board().keys.size() == 14);
     TEST_CHECK(rig.find(0, OskAction::None, U'-') == nullptr && rig.find(0, OskAction::None, U',') == nullptr);
-    // The row's other keys share the space.
-    TEST_CHECK(rig.find(0, OskAction::None, U'4')->w > rig.find(0, OskAction::None, U'1')->w);
+    // The digits keep their columns, and Enter fills its row.
+    TEST_CHECK(rig.find(0, OskAction::None, U'4')->x == rig.find(0, OskAction::None, U'1')->x);
+    TEST_CHECK(rig.find(0, OskAction::None, U'0')->x == rig.find(0, OskAction::None, U'8')->x);
 
-    // Pocket Backlit has its x in the head: the hide key's place types.
+    // Pocket has its x beside the handle: the hide key's place types.
     Rig pocket(OskPlace::App, OskDesign::Pocket);
     pocket.model.setField(OskPage::Phone);
     TEST_CHECK(pocket.find(0, OskAction::None, U'*') != nullptr);
     pocket.model.setField(OskPage::Number);
     TEST_CHECK(pocket.find(KEY_TAB, OskAction::None, 0) != nullptr && pocket.find(0, OskAction::None, U'*') == nullptr);
-    Rig clear(OskPlace::App, OskDesign::Pocket, OskLook::Clear);
-    clear.model.setField(OskPage::Phone);
-    TEST_CHECK(clear.find(0, OskAction::Hide, 0) != nullptr && clear.find(0, OskAction::None, U'*') == nullptr);
+    TEST_CHECK(pocket.find(0, OskAction::Hide, 0) != nullptr);
 
     // A digit is the layout's own key where that has it unshifted, else the English one.
     for (const auto& [layout, own] : {std::pair{"de", true}, std::pair{"fr", false}, std::pair{"np", false}}) {
@@ -442,25 +519,30 @@ int main() {
   {
     // Every page has the same height in its design and never more than the letters' width.
     for (const OskDesign design : {OskDesign::Deck, OskDesign::Pocket}) {
-      for (const OskLook look : {OskLook::Backlit, OskLook::Clear}) {
+      for (const OskLook look : {OskLook::Soft, OskLook::Dots}) {
         const OskBoard letters = oskBoard({.design = design, .look = look});
         for (const OskPage page : {OskPage::Number, OskPage::Phone, OskPage::Pin}) {
           const OskBoard pad = oskBoard({.design = design, .look = look, .page = page});
-          TEST_CHECK(pad.h == letters.h && pad.room == letters.w && pad.w < letters.w);
+          TEST_CHECK(pad.h == letters.h && pad.w < letters.w);
+          TEST_CHECK(pad.roomW == letters.w && pad.roomH == letters.roomH);
         }
+        // Pocket's symbols are the one page that is taller, and its surface has the room for it.
+        const OskBoard symbols = oskBoard({.design = design, .look = look, .page = OskPage::Symbols});
+        TEST_CHECK(symbols.w == letters.w && symbols.h == letters.roomH);
+        TEST_CHECK((symbols.h > letters.h) == (design == OskDesign::Pocket));
       }
     }
-    TEST_CHECK(oskBoard({.page = OskPage::Number}).w == 516.0F);
-    TEST_CHECK(oskBoard({.design = OskDesign::Pocket, .page = OskPage::Number}).w == 356.0F);
-    TEST_CHECK(oskBoard({.design = OskDesign::Pocket, .look = OskLook::Clear, .page = OskPage::Pin}).w == 364.0F);
+    TEST_CHECK(oskBoard({.page = OskPage::Number}).w == 522.0F);
+    TEST_CHECK(oskBoard({.design = OskDesign::Pocket, .page = OskPage::Number}).w == 358.0F);
   }
   for (const OskDesign design : {OskDesign::Deck, OskDesign::Pocket}) {
-    for (const OskLook look : {OskLook::Backlit, OskLook::Clear}) {
+    for (const OskLook look : {OskLook::Soft, OskLook::Dots}) {
       for (const OskPlace place : {OskPlace::App, OskPlace::Lock, OskPlace::Login}) {
         for (const bool languages : {false, true}) {
           for (const OskPage page :
                {OskPage::Letters, OskPage::Symbols, OskPage::Number, OskPage::Phone, OskPage::Pin}) {
             checkBoard({design, look, place, page, languages, languages});
+            checkBoard({design, look, place, page, languages, languages, true});
           }
         }
       }
@@ -469,9 +551,18 @@ int main() {
   {
     // Deck fits a 1280 wide screen.
     const OskBoard lock = oskBoard({.place = OskPlace::Lock});
-    TEST_CHECK(std::abs(lock.w - 980.0F) <= 4.0F && std::abs(lock.h - 280.0F) <= 0.01F);
-    TEST_CHECK(std::abs(oskBoard({.place = OskPlace::App}).h - 320.0F) <= 0.01F);
+    TEST_CHECK(lock.w == 1016.0F && lock.h == 296.0F);
+    TEST_CHECK(oskBoard({.place = OskPlace::App}).h == lock.h);
+    // Dots: the letters and digits are circles, in straight columns.
+    Rig dots(OskPlace::App, OskDesign::Deck, OskLook::Dots);
+    TEST_CHECK(dots.model.board().w == 872.0F && dots.model.board().h == 332.0F);
+    for (const OskKey& key : dots.model.board().keys) {
+      TEST_CHECK(key.kind != OskKeyKind::Letter || (key.w == key.h && key.radius == key.h * 0.5F));
+    }
+    const auto x = [&dots](std::uint32_t code) { return dots.find(code, OskAction::None, 0)->x; };
+    TEST_CHECK(x(KEY_1) == x(KEY_Q) && x(KEY_Q) == x(KEY_A) && x(KEY_W) == x(KEY_Z) && x(KEY_UP) == x(KEY_DOWN));
   }
+  checkFunction();
   {
     // Plain letters, one capital, digits and what Shift makes of them.
     Rig rig;

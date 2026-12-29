@@ -1,6 +1,7 @@
 #include "shell/desktop/glass_clock_widget.h"
 
 #include "config/config_service.h"
+#include "config/locale_settings.h"
 #include "core/blocking_pool.h"
 #include "core/input/keybind_matcher.h"
 #include "core/ui_phase.h"
@@ -263,7 +264,7 @@ void DesktopGlassClock::create() {
 }
 
 bool DesktopGlassClock::hour24() const {
-  return m_config == nullptr || formatIs24Hour(m_config->config().shell.timeFormat);
+  return m_config == nullptr || formatIs24Hour(localeSettings(m_config->config()).timeFormat);
 }
 
 ClockState DesktopGlassClock::stateNow() const {

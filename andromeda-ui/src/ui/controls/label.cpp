@@ -51,7 +51,7 @@ Label::Label() {
   setAccessible({.role = AccessibleRole::Label});
   auto textNode = std::make_unique<TextNode>();
   m_textNode = static_cast<TextNode*>(addChild(std::move(textNode)));
-  m_textNode->setFontSize(Style::fontSizeBody);
+  m_textNode->setFontSize(Style::scaledDefault(Style::fontSizeBody));
   applyPalette();
   m_paletteConn = paletteChanged().connect([this] { applyPalette(); });
   // Label is an InputArea; pointer hits on glyphs would otherwise stop here and

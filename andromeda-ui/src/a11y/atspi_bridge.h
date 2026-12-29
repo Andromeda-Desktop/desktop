@@ -127,9 +127,7 @@ private:
   std::uint32_t m_activeWindow = 0;
   std::string m_desktopBus;
   std::string m_desktopPath = "/org/a11y/atspi/null";
-  bool m_strict = false;
   // Actions and focus requests run after dispatch(): they can destroy the object whose handler queued them.
   std::vector<std::function<void()>> m_deferred;
-  std::unordered_map<std::uint32_t, bool> m_reportedUnnamed;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
 };

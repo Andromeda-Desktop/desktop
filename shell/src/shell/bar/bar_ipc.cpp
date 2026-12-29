@@ -3,6 +3,9 @@
 #include "shell/bar/bar_internal.h"
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
+#include "config/chrome_hiding_option.h"
+#include "config/output_selector.h"
+#include "config/shadow_settings.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "core/process/process.h"
@@ -21,7 +24,7 @@
 #include "shell/bar/widgets/plugin_widget.h"
 #include "shell/bar/widgets/dock_trash_widget.h"
 #include "shell/bar/widgets/taskbar_widget.h"
-#include "shell/dock/dock_trash.h"
+#include "dock/dock_trash.h"
 #include "shell/bar/widgets/window_menu_widget.h"
 #include "shell/bar/widgets/spacer_widget.h"
 #include "shell/bar/widgets/tray_widget.h"
@@ -300,7 +303,7 @@ std::string Bar::setBarHideIpc(std::string_view args) {
     const WaylandOutput* output = m_platform->findOutputByWl(instance->output);
     const auto spec = output != nullptr
         ? barSurfaceSpecOn(instance->barConfig, m_config->config(), *output)
-        : computeBarSurfaceSpec(instance->barConfig, m_config->config().shell.shadow);
+        : computeBarSurfaceSpec(instance->barConfig, shadowSettings(m_config->config()));
     instance->surface->setMargins(spec.marginTop, spec.marginRight, spec.marginBottom, spec.marginLeft);
     instance->surface->requestSize(spec.surfaceWidth, spec.surfaceHeight);
     instance->surface->requestLayout();
@@ -408,10 +411,14 @@ void Bar::registerIpc(IpcService& ipc) {
       if (!instance || (output && instance->output != output) || !instance->surface || instance->ipcLayoutReleased) {
         continue;
       }
-      for (const auto& widget : instance->startWidgets) {
-        if (auto* menu = dynamic_cast<WindowMenuWidget*>(widget.get()); menu && menu->toggleAttached(true)) {
-          return "ok\n";
+      for (const auto* lane : {&instance->startWidgets, &instance->centerWidgets, &instance->endWidgets}) {
+        for (const auto& widget : *lane) {
+          if (auto* menu = dynamic_cast<WindowMenuWidget*>(widget.get()); menu && menu->toggleAppMenu(true)) {
+            return "ok\n";
+          }
         }
+      }
+      for (const auto& widget : instance->startWidgets) {
         if (auto* dock = dynamic_cast<TaskbarWidget*>(widget.get()); dock && dock->isDock() && dock->toggleAppMenu()) {
           return "ok\n";
         }

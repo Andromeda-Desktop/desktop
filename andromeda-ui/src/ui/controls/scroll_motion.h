@@ -1,6 +1,7 @@
 #pragma once
 
 #include "motion/desk_motion.h"
+#include "render/animation/animation.h"
 #include "ui/controls/wheel_gain.h"
 
 #include <cstddef>
@@ -66,7 +67,7 @@ private:
   void rest();
   void show(float position);
   void glide(float velocity);
-  void settle(float target, float velocity);
+  void settle(float target, float velocity, Threshold unit = Threshold::release());
   void settlePage(float velocity);
   [[nodiscard]] float clamp(float offset) const noexcept;
   [[nodiscard]] float bandDimension() const noexcept;

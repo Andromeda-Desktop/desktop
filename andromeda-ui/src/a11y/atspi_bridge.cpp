@@ -235,8 +235,6 @@ AtspiBridge::AtspiBridge() = default;
 AtspiBridge::~AtspiBridge() { stop(); }
 
 void AtspiBridge::start(sdbus::IConnection& sessionBus, std::string appName) {
-  const char* strict = std::getenv("DESK_A11Y_STRICT");
-  m_strict = strict != nullptr && std::string_view(strict) == "1";
   m_appName = std::move(appName);
   m_busProxy = sdbus::createProxy(sessionBus, sdbus::ServiceName{"org.a11y.Bus"}, sdbus::ObjectPath{"/org/a11y/bus"});
   m_busProxy->uponSignal("PropertiesChanged")
@@ -407,7 +405,6 @@ void AtspiBridge::connect(const std::string& address) {
 void AtspiBridge::disconnect() {
   m_items.clear();
   m_ids.clear();
-  m_reportedUnnamed.clear();
   m_activeWindow = 0;
   // The desktop belongs to the registry on this connection; a new one reports its own once Embed answers.
   m_desktopBus.clear();
@@ -940,7 +937,7 @@ void AtspiBridge::updateTree() {
       next.node = entry.node;
       next.root = root.node;
       next.role = accessible->role;
-      next.name = accessibleName(*accessible);
+      next.name = accessibleName(*entry.node);
       if (i == 0 && next.name.empty()) {
         next.name = title;
       }
@@ -958,10 +955,6 @@ void AtspiBridge::updateTree() {
       next.width = px(entry.width);
       next.height = px(entry.height);
       seen.insert(next.id);
-      if (m_strict && (next.states & bit(kShowing)) != 0 && next.name.empty() && accessibleRoleNeedsName(next.role) && !m_reportedUnnamed[next.id]) {
-        m_reportedUnnamed[next.id] = true;
-        kLog.warn("a11y strict: unnamed {} in window \"{}\"", roleName(next.role), Private{title});
-      }
 
       auto it = m_items.find(next.id);
       const bool created = it == m_items.end() || it->second.role != next.role

@@ -2,8 +2,9 @@
 #include "shell/activity/activity_window.h"
 
 #include "dbus/upower/upower_service.h"
+#include "i18n/i18n.h"
 #include "render/scene/accessible.h"
-#include "shell/settings/settings_selection_style.h"
+#include "shell/group_card.h"
 #include "core/deferred_call.h"
 #include "system/activity_monitor.h"
 #include "system/battery_impact.h"
@@ -290,7 +291,6 @@ std::unique_ptr<Flex> ActivityWindow::buildToolbar(float scale) {
   bar->addChild(ui::segmented({
       .options = std::move(panes),
       .selectedIndex = static_cast<std::size_t>(m_pane),
-      .fontSize = Style::fontSizeBody * scale,
       .scale = scale,
       .onChange = [this](std::size_t index) { setPane(static_cast<Pane>(index)); },
   }));
@@ -658,7 +658,7 @@ void ActivityWindow::bindTableSlot(Renderer& renderer, TableSlot& slot, const Ta
   }
   const float scale = uiScale();
   const bool selected = row->key == m_selectedKey;
-  const auto& selection = settings::selectionStyle();
+  const auto& selection = group_card::selectionStyle();
   slot.root->setFill(
       selected ? selection.rowFill : hovered ? colorSpecFromRole(ColorRole::Fill3) : clearColorSpec()
   );
@@ -678,6 +678,8 @@ void ActivityWindow::bindTableSlot(Renderer& renderer, TableSlot& slot, const Ta
   const bool open = m_details != nullptr && m_details->expanded(row->key);
   if (slot.disclosure != nullptr) {
     slot.disclosure->setGlyph(open ? "chevron-down" : "chevron-right");
+    slot.disclosure->parent()->accessibleState().name =
+        i18n::tr(open ? "common.actions.hide-details" : "common.actions.show-details");
   }
   int processes = 0;
   if (const auto* groups = open ? m_details->groups(row->key) : nullptr; groups != nullptr) {

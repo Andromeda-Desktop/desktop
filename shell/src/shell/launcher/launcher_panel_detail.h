@@ -284,7 +284,7 @@ namespace launcher_detail {
     if (config != nullptr) {
       const auto& launcher = launcherSettings(config->config());
       style.showIcons = launcher.showIcons;
-      style.appIconColorizeTint = effectiveShellAppIconColorizationTint(config->config().shell);
+      style.appIconColorizeTint = effectiveAppIconTint(config->config());
     }
     return style;
   }

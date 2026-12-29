@@ -4,6 +4,7 @@
 #include "i18n/i18n.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/render_styles.h"
+#include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "render/scene/rect_node.h"
@@ -31,6 +32,7 @@ namespace {
 } // namespace
 
 Select::Select() {
+  setAccessible({.role = AccessibleRole::Button, .actionName = "press"});
   setMinWidth(80.0F);
   m_placeholder = i18n::tr("ui.controls.select.placeholder");
 

@@ -7,12 +7,7 @@
 #include "core/log.h"
 #include "ipc/ipc_service.h"
 #include "lockscreen/lockscreen_settings.h"
-#include "shell/bar/bar.h"
 #include "widgets/desktop_widget_layout.h"
-#include "shell/desktop/desktop_widgets_controller.h"
-#include "shell/desktop/editor/desktop_widgets_editor.h"
-#include "shell/desktop/editor/desktop_widgets_editor_types.h"
-#include "shell/dock/dock.h"
 #include "shell/lockscreen/lock_editor.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/lockscreen/lock_surface.h"
@@ -107,18 +102,11 @@ void LockscreenWidgetsController::initialize(const LockscreenWidgetsControllerSe
   m_wayland = &services.widgets.wayland;
   m_config = services.widgets.config;
   m_lockScreen = &services.lockScreen;
-  m_bar = &services.bar;
-  m_dock = &services.dock;
-  m_desktopWidgets = services.desktopWidgets;
-  m_renderContext = services.widgets.renderContext;
   m_host = std::make_unique<LockscreenWidgetsHost>();
   m_host->initialize(services.widgets);
-  m_editor = std::make_unique<DesktopWidgetsEditor>(DesktopWidgetsEditorProfile::lockscreen());
-  m_editor->initialize(services.widgets);
-  m_editor->setExitRequestedCallback([this] { exitEdit(); });
   m_lockEditor = std::make_unique<LockEditor>();
   m_lockEditor->initialize(
-      services.widgets.wayland, m_config, m_renderContext, services.widgets.textureCache, m_lockScreen,
+      services.widgets.wayland, m_config, services.widgets.renderContext, services.widgets.textureCache, m_lockScreen,
       services.widgets.runtime
   );
   loadSnapshotFromConfig();
@@ -167,7 +155,7 @@ void LockscreenWidgetsController::registerIpc(IpcService& ipc) {
 }
 
 void LockscreenWidgetsController::onLockStateChanged() {
-  // The editors run only while unlocked: a lock closes them (the old editor keeps its edits, LockEditor drops its draft).
+  // The editor runs only while unlocked: a lock closes it and drops its draft.
   if (isEditing() && m_lockScreen != nullptr && m_lockScreen->isActive()) {
     exitEdit();
   }
@@ -181,9 +169,7 @@ void LockscreenWidgetsController::onOutputChange() {
   if (placeSnapshot(m_snapshot, *m_wayland)) {
     saveSnapshotToConfig();
   }
-  if (isEditing()) {
-    m_editor->onOutputChange();
-  } else if (m_host != nullptr) {
+  if (m_host != nullptr) {
     m_host->onOutputChange(*m_lockScreen);
   }
 }
@@ -198,121 +184,41 @@ void LockscreenWidgetsController::onSecondTick() {
   if (!m_initialized) {
     return;
   }
-  if (isEditing()) {
-    m_editor->onSecondTick();
-  } else if (m_host != nullptr) {
+  if (m_host != nullptr) {
     m_host->onSecondTick();
   }
 }
 
 bool LockscreenWidgetsController::wantsSecondTicks() const {
-  if (!m_initialized) {
-    return false;
-  }
-  if (isEditing()) {
-    return true;
-  }
-  return m_host != nullptr && m_host->wantsSecondTicks();
+  return m_initialized && m_host != nullptr && m_host->wantsSecondTicks();
 }
 
 void LockscreenWidgetsController::requestLayout() {
-  if (!m_initialized) {
-    return;
-  }
-  if (isEditing()) {
-    m_editor->requestLayout();
-  } else if (m_lockScreen != nullptr) {
+  if (m_initialized && m_lockScreen != nullptr) {
     m_lockScreen->requestLayout();
   }
 }
 
 void LockscreenWidgetsController::requestRedraw() {
-  if (!m_initialized) {
-    return;
-  }
-  if (isEditing()) {
-    m_editor->requestRedraw();
-  } else if (m_lockScreen != nullptr) {
+  if (m_initialized && m_lockScreen != nullptr) {
     m_lockScreen->forEachSurface([](LockSurface& surface) { surface.requestRedraw(); });
   }
 }
 
 void LockscreenWidgetsController::enterEdit() {
-  if (!m_initialized || m_editor == nullptr || m_host == nullptr || isEditing() || m_lockScreen == nullptr) {
+  if (!m_initialized || isEditing() || m_lockScreen == nullptr || m_lockScreen->isActive()) {
     return;
   }
   if (m_config != nullptr && !isLockScreenEnabled(m_config->config())) {
     return;
   }
-  if (m_lockScreen->isActive()) {
-    return;
-  }
-  if (m_lockEditor != nullptr) {
-    m_lockEditor->open();
-    return;
-  }
-  if (m_config != nullptr && !m_config->config().features.get<LockscreenWidgetsConfig>().enabled) {
-    LockscreenWidgetsConfig enabled = m_config->config().features.get<LockscreenWidgetsConfig>();
-    enabled.enabled = true;
-    if (widgets::setLockscreenWidgetsState(*m_config, enabled)) {
-      m_snapshot = enabled;
-    }
-  }
-  if (m_desktopWidgets != nullptr) {
-    if (m_desktopWidgets->isEditing()) {
-      m_desktopWidgets->exitEdit();
-    } else {
-      m_desktopWidgets->suppressDisplay();
-    }
-  }
-  if (m_bar != nullptr) {
-    m_bar->suppressDisplay();
-  }
-  if (m_dock != nullptr) {
-    m_dock->suppressDisplay();
-  }
-  if (m_onEnterEdit) {
-    m_onEnterEdit();
-  }
-  m_editor->open(toDesktopWidgetsEditorSnapshot(m_snapshot));
-  m_host->hide();
+  m_lockEditor->open();
 }
 
 void LockscreenWidgetsController::exitEdit() {
-  if (m_lockEditor != nullptr && m_lockEditor->isOpen()) {
+  if (isEditing()) {
     m_lockEditor->close();
-    return;
   }
-  if (!isEditing() || m_editor == nullptr || m_lockScreen == nullptr) {
-    return;
-  }
-
-  m_snapshot = fromDesktopWidgetsEditorSnapshot(m_editor->snapshot());
-  normalizeSnapshot(m_snapshot, *m_wayland);
-  m_placementMapper.rebaseForCurrentOutputs(m_wayland->outputs(), m_snapshot.widgets);
-  applyVisibility();
-  (void)m_editor->close();
-  saveSnapshotToConfig();
-  if (m_desktopWidgets != nullptr) {
-    m_desktopWidgets->unsuppressDisplay();
-  }
-  if (m_bar != nullptr) {
-    m_bar->unsuppressDisplay();
-  }
-  if (m_dock != nullptr) {
-    m_dock->unsuppressDisplay();
-  }
-  if (m_onExitEdit) {
-    m_onExitEdit();
-  }
-}
-
-void LockscreenWidgetsController::setOnEnterEditCallback(std::function<void()> callback) {
-  m_onEnterEdit = std::move(callback);
-}
-
-void LockscreenWidgetsController::setOnExitEditCallback(std::function<void()> callback) {
-  m_onExitEdit = std::move(callback);
 }
 
 void LockscreenWidgetsController::toggleEdit() {
@@ -324,43 +230,17 @@ void LockscreenWidgetsController::toggleEdit() {
 }
 
 bool LockscreenWidgetsController::isEditing() const noexcept {
-  return (m_lockEditor != nullptr && m_lockEditor->isOpen()) || (m_editor != nullptr && m_editor->isOpen());
-}
-
-std::optional<LayerPopupParentContext>
-LockscreenWidgetsController::popupParentContextForSurface(Surface* surface) const {
-  if (!isEditing() || m_editor == nullptr) {
-    return std::nullopt;
-  }
-  return m_editor->popupParentContextForSurface(surface);
-}
-
-std::optional<LayerPopupParentContext> LockscreenWidgetsController::fallbackPopupParentContext() const {
-  if (!isEditing() || m_editor == nullptr) {
-    return std::nullopt;
-  }
-  return m_editor->fallbackPopupParentContext();
+  return m_lockEditor != nullptr && m_lockEditor->isOpen();
 }
 
 bool LockscreenWidgetsController::onPointerEvent(const PointerEvent& event) {
-  if (m_lockEditor != nullptr && m_lockEditor->isOpen()) {
-    return m_lockEditor->onPointerEvent(event);
-  }
-  if (isEditing() && m_editor != nullptr) {
-    return m_editor->onPointerEvent(event);
-  }
-  return false;
+  return isEditing() && m_lockEditor->onPointerEvent(event);
 }
 
 void LockscreenWidgetsController::onKeyboardEvent(const KeyboardEvent& event) {
-  if (m_lockEditor != nullptr && m_lockEditor->isOpen()) {
+  if (isEditing()) {
     m_lockEditor->onKeyboardEvent(event);
-    return;
   }
-  if (!isEditing() || m_editor == nullptr) {
-    return;
-  }
-  m_editor->onKeyboardEvent(event);
 }
 
 void LockscreenWidgetsController::loadSnapshotFromConfig() {
@@ -390,25 +270,6 @@ void LockscreenWidgetsController::applyVisibility() {
     return;
   }
 
-  if (!isLockScreenEnabled(m_config->config()) && !m_lockScreen->isActive()) {
-    if (isEditing() && m_editor != nullptr) {
-      m_snapshot = fromDesktopWidgetsEditorSnapshot(m_editor->close());
-      saveSnapshotToConfig();
-    }
-    m_host->hide();
-    return;
-  }
-
-  const bool enabled = m_config->config().features.get<LockscreenWidgetsConfig>().enabled;
-  if (!enabled && isEditing() && m_editor != nullptr) {
-    m_snapshot = fromDesktopWidgetsEditorSnapshot(m_editor->close());
-    saveSnapshotToConfig();
-  }
-
-  if (isEditing()) {
-    return;
-  }
-
   // The lock process draws its own lock; the shell's helper would only cost a process.
   if (!m_lockScreen->isActive() || m_lockScreen->remote()) {
     m_host->hide();
@@ -416,6 +277,7 @@ void LockscreenWidgetsController::applyVisibility() {
   }
 
   // With widgets off the host still plays a video or shader wallpaper.
+  const bool enabled = m_config->config().features.get<LockscreenWidgetsConfig>().enabled;
   m_host->show(enabled ? m_snapshot : LockscreenWidgetsSnapshot{}, *m_lockScreen);
 }
 
@@ -424,22 +286,18 @@ void LockscreenWidgetsController::handleConfigReload() {
     return;
   }
 
-  if (!isEditing()) {
-    loadSnapshotFromConfig();
-    if (m_host != nullptr && m_lockScreen != nullptr) {
-      const bool enabled = m_config == nullptr || m_config->config().features.get<LockscreenWidgetsConfig>().enabled;
-      m_host->rebuild(enabled ? m_snapshot : LockscreenWidgetsSnapshot{}, *m_lockScreen);
-      // Plugin-level settings live in [plugin_settings], outside the widget snapshot, so
-      // the host's instance diff cannot see them change.
-      if (m_config != nullptr
-          && (m_config->lastChange().features.changed<PluginsConfig>()
-              || m_config->lastChange().features.changed<settings::PluginSettings>())) {
-        m_host->reloadPluginWidgets(*m_lockScreen);
-      }
-      m_lockScreen->requestLayout();
+  loadSnapshotFromConfig();
+  if (m_host != nullptr && m_lockScreen != nullptr) {
+    const bool enabled = m_config == nullptr || m_config->config().features.get<LockscreenWidgetsConfig>().enabled;
+    m_host->rebuild(enabled ? m_snapshot : LockscreenWidgetsSnapshot{}, *m_lockScreen);
+    // Plugin-level settings live in [plugin_settings], outside the widget snapshot, so
+    // the host's instance diff cannot see them change.
+    if (m_config != nullptr
+        && (m_config->lastChange().features.changed<PluginsConfig>()
+            || m_config->lastChange().features.changed<settings::PluginSettings>())) {
+      m_host->reloadPluginWidgets(*m_lockScreen);
     }
-  } else if (m_editor != nullptr) {
-    m_editor->requestLayout();
+    m_lockScreen->requestLayout();
   }
   applyVisibility();
 }

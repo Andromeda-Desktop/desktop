@@ -2,6 +2,7 @@
 # A shader seed must expose four stable channels and refresh when the same view
 # begins another transition.
 set -euo pipefail
+source "$ANDROMEDA_HARNESS_LIB"
 
 readonly SHADER="${ANDROMEDA_CONFIG%/*}/seed.glsl"
 readonly PASSTHROUGH="${ANDROMEDA_CONFIG%/*}/seed-passthrough.glsl"
@@ -102,7 +103,7 @@ if [[ $first != "$first_later" ]]; then
 fi
 
 window_id=$(jq -r .id <<< "$window")
-"$ANDROMEDA" msg "window-close:$window_id" > /dev/null
+close_window "$window_id"
 "$ANDROMEDA" clock-advance 150
 closing=$(sample_seed)
 if [[ $closing != "$first" ]]; then

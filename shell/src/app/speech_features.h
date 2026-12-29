@@ -1,9 +1,10 @@
 #pragma once
 
+#include "config/override_value.h"
 #include "core/timer_manager.h"
 #include "dbus/speech/dbus_speech_client.h"
 #include "shell/captions/captions_panel.h"
-#include "shell/live_activity/live_activity_island.h"
+#include "shell/island/live_activity_island.h"
 #include "speech/live_captions.h"
 #include "speech/read_aloud.h"
 #include "speech/speech_models.h"

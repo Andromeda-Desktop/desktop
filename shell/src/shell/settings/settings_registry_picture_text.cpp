@@ -58,7 +58,7 @@ namespace settings::registry_detail {
 
     if (openPage) {
       ctx.entries.push_back(makeEntry(
-          Screenshot, "~text-in-pictures", tr("settings.pages.text-in-pictures"), {}, {},
+          Screenshot, "~text-in-pictures", tr("settings.screenshot-page.text"), {}, {},
           PageLinkSetting{
               .id = "screenshot.text_in_pictures_page",
               .value = {},

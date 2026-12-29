@@ -669,7 +669,7 @@ namespace {
     row->setAlign(FlexAlign::Center);
     row->setJustify(FlexJustify::SpaceBetween);
     row->setGap(Style::spaceXs * scale);
-    row->setPadding(2.0F * scale, 0.0F);
+    row->setPadding(Tokens::spaceP2 * scale, 0.0F);
     row->setMinHeight((hasSubtitle ? metrics::kRowHeightTwoLine : metrics::kRowHeight) * scale);
     row->addChild(std::move(copy));
     row->addChild(std::move(actions));
@@ -1362,6 +1362,8 @@ namespace {
     auto input = makeText(setting.value, setting.placeholder, path, setting.width > 0.0F ? setting.width : 280.0F);
     Input* inputPtr = input.get();
     const bool selectFolder = setting.browseMode == TextSettingBrowseMode::SelectFolder;
+    const std::string title = selectFolder ? i18n::tr("settings.controls.path-browse.folder-title")
+                                           : i18n::tr("settings.controls.path-browse.file-title");
     const float scale = m_scale;
     auto& ctx = m_ctx;
 
@@ -1371,19 +1373,19 @@ namespace {
             .glyph = selectFolder ? "folder" : "file-text",
             .glyphSize = Style::fontSizeBody * scale,
             .variant = ButtonVariant::Default,
+            .tooltip = title,
             .minWidth = Style::controlHeight * scale,
             .minHeight = Style::controlHeight * scale,
             .paddingV = Style::spaceXs * scale,
             .paddingH = Style::spaceSm * scale,
             .radius = Style::scaledRadiusMd(scale),
             .onClick = [setOverride = ctx.setOverride, requestRebuild = ctx.requestRebuild, path = std::move(path),
-                        inputPtr, selectFolder, extensions = setting.browseFileExtensions,
+                        inputPtr, selectFolder, title, extensions = setting.browseFileExtensions,
                         fallbackDirectory = setting.browseFallbackDirectory] {
               FileDialogOptions options;
               options.mode = selectFolder ? FileDialogMode::SelectFolder : FileDialogMode::Open;
               options.defaultViewMode = FileDialogViewMode::List;
-              options.title = selectFolder ? i18n::tr("settings.controls.path-browse.folder-title")
-                                           : i18n::tr("settings.controls.path-browse.file-title");
+              options.title = title;
               if (!selectFolder) {
                 options.extensions = extensions;
               }
@@ -1486,6 +1488,7 @@ namespace {
 
     auto pickerButton = ui::button({
         .glyph = "apps",
+        .name = i18n::tr("ui.dialogs.glyph-picker.title"),
         .glyphSize = Style::fontSizeBody * m_scale,
         .variant = ButtonVariant::Default,
         .minWidth = Style::controlHeight * m_scale,
@@ -1818,6 +1821,7 @@ namespace {
           ui::button({
               // nullopt, not "": an empty glyph name resolves to the missing-glyph skull.
               .glyph = value.empty() ? std::nullopt : std::optional<std::string>{"close"},
+              .name = i18n::tr("settings.app-picker.remove"),
               .fontSize = Style::fontSizeCaption * scale,
               .glyphSize = Style::fontSizeCaption * scale,
               .variant = ButtonVariant::Ghost,
@@ -1879,6 +1883,7 @@ namespace {
       row->addChild(
           ui::button({
               .glyph = "close",
+              .name = i18n::tr("settings.app-picker.remove"),
               .fontSize = Style::fontSizeCaption * scale,
               .glyphSize = Style::fontSizeCaption * scale,
               .variant = ButtonVariant::Ghost,
@@ -1932,6 +1937,7 @@ namespace {
     addRow->addChild(
         ui::button({
             .glyph = "add",
+            .name = i18n::tr("common.actions.add"),
             .fontSize = Style::fontSizeCaption * scale,
             .glyphSize = Style::fontSizeCaption * scale,
             .variant = ButtonVariant::Ghost,

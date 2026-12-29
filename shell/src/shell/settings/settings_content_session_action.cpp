@@ -126,7 +126,8 @@ namespace settings {
                     commit();
                   },
               .configure =
-                  [index](Toggle& toggle) {
+                  [index, &name](Toggle& toggle) {
+                    toggle.accessibleState().name = name;
                     toggle.setTabFocusKey("settings.session-actions." + std::to_string(index) + ".enabled");
                   },
           })
@@ -407,6 +408,7 @@ namespace settings {
       auto clearBtn = ui::button({
           .out = &clearBtnPtr,
           .glyph = "close",
+          .name = i18n::tr("settings.app-picker.remove"),
           .glyphSize = Style::fontSizeCaption * scale,
           .variant = ButtonVariant::Ghost,
           .minWidth = controlHeight,

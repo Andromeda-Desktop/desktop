@@ -6,6 +6,7 @@
 # bordered window and follows focus. Runs with in_capture = true so grim observes the same composition as the
 # display.
 set -euo pipefail
+source "$ANDROMEDA_HARNESS_LIB"
 readonly IMAGE="$ANDROMEDA_RUNTIME_DIR/effect-window.png"
 readonly BASE="$ANDROMEDA_RUNTIME_DIR/effect-window-base.toml"
 cp "$ANDROMEDA_CONFIG" "$BASE"
@@ -109,7 +110,7 @@ rest_x=$x rest_y=$y rest_w=$w rest_h=$h rest_id=$id
 
 # Close: a fading snapshot is itself a running animation, so the effect keeps shading window content alone (the
 # same contract as the opening capture) rather than the backdrop-inclusive at-rest blend.
-"$ANDROMEDA" msg "window-close:$rest_id" > /dev/null
+close_window "$rest_id"
 "$ANDROMEDA" clock-advance 200
 x=$rest_x y=$rest_y w=$rest_w h=$rest_h
 read -r r g b < <(centre)

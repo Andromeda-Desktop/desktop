@@ -130,6 +130,7 @@ namespace popup_return {
     self.opacity = motion.opacity;
 
     self.surface = display.createPopup();
+    self.surface->setOwner();
     self.surface->setRenderContext(&context);
     self.surface->setAnimationManager(&self.animations);
     self.surface->setSceneRoot(&self.root);

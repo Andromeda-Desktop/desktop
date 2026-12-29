@@ -33,14 +33,14 @@ docs = { meta = true }
 [shell]
 services = [
   "alarm", "alerts", "app_catalog", "auth", "bar", "calculator", "calendar", "cli", "clipboard", "compositors", "config", "core",
-  "control_center", "countdown", "dbus", "desktop_icons", "dock", "hooks", "idle", "ipc", "lock_notice", "lockscreen",
-  "models", "net", "notes", "notification", "picture_text","pipewire", "scripting", "security", "session", "shelf",
+  "control_center", "countdown", "dbus", "desktop_icons", "dock", "hooks", "idle", "ipc", "launcher", "lock_notice", "lockscreen",
+  "models", "net", "notes", "notification", "phone", "picture_text", "pipewire", "scripting", "security", "session", "shelf",
   "speech", "system", "theme", "theme_files", "time", "util", "wallpaper", "widgets",
 ]
 # UI and small models that several features share.
 chrome = [
-  "shell", "shell/auth", "shell/focus", "shell/network", "shell/osk", "shell/panel", "shell/profile", "shell/shortcuts",
-  "shell/surface", "shell/tooltip",
+  "shell", "shell/auth", "shell/calendar", "shell/desktop", "shell/focus", "shell/live_activity", "shell/network", "shell/notifications", "shell/osd", "shell/osk",
+  "shell/panel", "shell/profile", "shell/shortcuts", "shell/surface", "shell/tooltip",
 ]
 # What joins the features: Settings configures all of them.
 app = ["app", "askpass", "debug", "greeter", "shell/settings", "shell/setup", "shell/setup_wizard", "shell/test"]

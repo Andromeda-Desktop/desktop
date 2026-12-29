@@ -102,11 +102,17 @@ void DirectoryWatcher::follow(WatchId id, bool announce) {
   for (;;) {
     std::error_code ec;
     std::filesystem::path dir = target;
-    while (!std::filesystem::is_directory(dir, ec) && dir.has_relative_path()) {
-      dir = dir.parent_path();
-    }
-    int wd = inotify_add_watch(m_fd, dir.c_str(), dir == target ? kMask : kAncestorMask);
+    int wd = inotify_add_watch(m_fd, dir.c_str(), kMask);
     int error = wd < 0 ? errno : 0;
+    if (wd < 0) {
+      while (!std::filesystem::is_directory(dir, ec) && dir.has_relative_path()) {
+        dir = dir.parent_path();
+      }
+      if (dir != target) {
+        wd = inotify_add_watch(m_fd, dir.c_str(), kAncestorMask);
+        error = wd < 0 ? errno : 0;
+      }
+    }
     // A directory that exists but cannot be watched (permission, watch limit): wait on its parent, whose events
     // (a chmod, a recreate) try it again.
     bool blocked = false;

@@ -28,7 +28,7 @@ class LiveActivities;
 class ClipboardService;
 class EasyEffectsService;
 class RenderContext;
-class ScreenshotService;
+class ScreenshotSwitch;
 class INetworkService;
 class PipeWireService;
 class PipeWireSpectrum;
@@ -93,7 +93,7 @@ private:
   LockKeysService* m_lockKeys;
   ClipboardService* m_clipboard;
   FileWatcher* m_fileWatcher;
-  ScreenshotService* m_screenshots;
+  ScreenshotSwitch* m_screenshots;
   RenderContext* m_renderContext = nullptr;
   scripting::ScriptApiContext* m_scriptApi = nullptr;
   SessionBus* m_bus = nullptr;

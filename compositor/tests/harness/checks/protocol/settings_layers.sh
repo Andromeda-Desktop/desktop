@@ -3,6 +3,7 @@
 # disconnect restores the user's value and notifies subscribers; a volatile key is applied but never persisted; a
 # version 1 client keeps working.
 set -euo pipefail
+source "$ANDROMEDA_HARNESS_LIB"
 readonly D=${ANDROMEDA_DESKTOP_CLIENT:-./build-debug/tests/desktop-client}
 readonly SAVED=$(dirname "$ANDROMEDA_CONFIG")/settings.toml
 readonly LOG=$(mktemp -d)
@@ -58,7 +59,8 @@ done
 expect_setting "appearance.border_width=7 customized"
 expect_notified "appearance.border_width=7 customized"
 never_saved '= 7'
-grep -q '^border_width = 3' "$SAVED"
+# A setting applies before it is on disk.
+await_log_count "$SAVED" '^border_width = 3'
 
 kill "$HOLDER"
 wait "$HOLDER" 2> /dev/null || true

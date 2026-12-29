@@ -14,6 +14,8 @@ trap 'kill $(jobs -p) 2>/dev/null || true; wait 2>/dev/null; rm -rf "$RUNTIME" "
 mkdir -p "$DISK/home"
 ln -s "$DISK/home" "$RUNTIME/home"
 boot_headless 1
+# Without a graphics card the processor draws, and the load below takes the processor: slow drawing is no stall.
+! grep -qE 'GL renderer: (llvmpipe|softpipe)' "$OUT/andromeda.log" || { echo "SKIP: no graphics card draws here"; exit 77; }
 
 # Pressure: LOAD_WRITERS parallel dd writers (fdatasync each pass) plus one busy loop per CPU, as during a build.
 end=$((SECONDS + DURATION))

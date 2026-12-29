@@ -1,6 +1,7 @@
 #include "shell/settings/settings_content_datetime.h"
 
 #include "calendar/calendar_settings.h"
+#include "config/locale_settings.h"
 #include "control_center/control_center_settings.h"
 #include "core/timer_manager.h"
 #include "i18n/i18n.h"
@@ -152,7 +153,7 @@ namespace settings {
             ui::label({
                 .out = &m_time,
                 .text = {},
-                .fontSize = 48.0F * scale,
+                .fontSize = Tokens::componentSettingsFigure * scale,
                 .fontWeight = FontWeight::SemiBold,
                 .color = colorSpecFromRole(ColorRole::Label1),
                 .maxLines = 1,
@@ -223,7 +224,7 @@ namespace settings {
     // The clock as it will show with its two ways to write it, then the zone.
     void addTime(Flex& content, const SettingsDateTimeContext& ctx, const RowPieces& rows) {
       const float scale = ctx.scale;
-      const bool long24 = ctx.config == nullptr || formatIs24Hour(ctx.config->shell.timeFormat);
+      const bool long24 = ctx.config == nullptr || formatIs24Hour(localeSettings(*ctx.config).timeFormat);
       auto now = group::card(scale);
       auto face = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP16 * scale, .fillWidth = true});
       face->setPadding(Tokens::spaceP16 * scale, 0.0F);
@@ -240,7 +241,7 @@ namespace settings {
                 .selectedIndex = long24 ? std::size_t{1} : std::size_t{0},
                 .scale = scale,
                 .equalSegmentWidths = true,
-                .onChange = [set = ctx.setOverride, format = ctx.config->shell.timeFormat](
+                .onChange = [set = ctx.setOverride, format = localeSettings(*ctx.config).timeFormat](
                                 std::size_t index
                             ) { set({"shell", "time_format"}, formatWithHourCycle(format, index == 1)); },
             })
@@ -308,10 +309,10 @@ namespace settings {
       for (const auto& format : formats) {
         labels.push_back(formatLocal(format.c_str(), now));
       }
-      auto current = std::ranges::find(formats, cfg.shell.dateFormat);
+      auto current = std::ranges::find(formats, localeSettings(cfg).dateFormat);
       if (current == formats.end()) {
-        formats.push_back(cfg.shell.dateFormat);
-        labels.push_back(formatLocal(cfg.shell.dateFormat.c_str(), now));
+        formats.push_back(localeSettings(cfg).dateFormat);
+        labels.push_back(formatLocal(localeSettings(cfg).dateFormat.c_str(), now));
         current = formats.end() - 1;
       }
       const auto selected = static_cast<std::size_t>(current - formats.begin());

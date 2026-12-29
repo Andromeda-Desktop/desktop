@@ -2,6 +2,7 @@
 #include "compositors/settings_control.h"
 #include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
+#include "config/locale_settings.h"
 #include "core/deferred_call.h"
 #include "dbus/andromeda/software_update_service.h"
 #include "dbus/bluetooth/bluetooth_service.h"
@@ -197,7 +198,7 @@ std::string SettingsWindow::homeValue(std::string_view page) const {
     return sessionDisplayName();
   }
   if (page == "date-language") {
-    return joined(settings::zoneCity(),homeText(formatIs24Hour(cfg.shell.timeFormat) ? "24-hour" : "12-hour"));
+    return joined(settings::zoneCity(),homeText(formatIs24Hour(localeSettings(cfg).timeFormat) ? "24-hour" : "12-hour"));
   }
   if (page == "updates-about") {
     const SoftwareUpdateService* updates = m_softwareUpdateProvider ? m_softwareUpdateProvider() : nullptr;

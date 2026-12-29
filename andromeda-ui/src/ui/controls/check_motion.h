@@ -36,13 +36,14 @@ public:
       apply();
       return;
     }
+    const Unit unit = MotionService::instance().reduced() ? Unit::Opacity : Unit::Scale;
     m_id = owner.animationManager()->drive(
         m_id, m_shown, target, Style::spring(Tokens::springSnap),
         [this, apply = std::move(apply)](float shown) {
           m_shown = shown;
           apply();
         },
-        [this] { m_id = 0; }, &owner, velocity, Unit::Scale
+        [this] { m_id = 0; }, &owner, velocity, unit
     );
     owner.markPaintDirty();
   }

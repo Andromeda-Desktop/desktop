@@ -38,6 +38,11 @@ namespace {
     }
     return "custom";
   }
+
+  bool jumps(bool moves) {
+    const auto& motion = MotionService::instance();
+    return !motion.enabled() || (moves && motion.reduced());
+  }
 } // namespace
 
 template <typename Pred> void AnimationManager::drop(Pred pred) {
@@ -137,7 +142,7 @@ AnimationManager::Id AnimationManager::animateSpring(
     float from, float to, const desk::motion::SpringConfig& spring, std::function<void(float)> setter,
     std::function<void()> onComplete, const void* owner, float velocity, Threshold unit
 ) {
-  if (!MotionService::instance().enabled()) {
+  if (jumps(unit.moves)) {
     return jump(to, unit, std::move(setter), std::move(onComplete), owner);
   }
   desk::motion::Spring motion(from, to, spring, velocity);
@@ -157,6 +162,7 @@ AnimationManager::Id AnimationManager::animateSpring(
               .lastStep = m_lastTick,
               .threshold = unit.value,
               .clamp01 = unit.clamp01,
+              .moves = unit.moves,
           },
       }
   );
@@ -198,9 +204,7 @@ AnimationManager::Id AnimationManager::animateSpatial(
     float from, float to, const desk::motion::SpringConfig& spring, std::function<void(float)> setter,
     std::function<void()> onComplete, const void* owner, float velocity, Threshold unit
 ) {
-  if (MotionService::instance().reduced()) {
-    return jump(to, unit, std::move(setter), std::move(onComplete), owner);
-  }
+  unit.moves = true;
   return animateSpring(from, to, spring, std::move(setter), std::move(onComplete), owner, velocity, unit);
 }
 
@@ -238,9 +242,8 @@ AnimationManager::Id AnimationManager::drive(
     Id id, float from, float to, const desk::motion::SpringConfig& spring, std::function<void(float)> setter,
     std::function<void()> onComplete, const void* owner, float velocity, Threshold unit, bool spatial
 ) {
-  const auto& motion = MotionService::instance();
-  const bool instant = !motion.enabled() || (spatial && motion.reduced());
-  if (!instant && id != 0) {
+  unit.moves = unit.moves || spatial;
+  if (!jumps(unit.moves) && id != 0) {
     for (auto& entry : m_animations) {
       if (entry.id == id && entry.animation.spring && !entry.animation.finished) {
         auto& anim = entry.animation;
@@ -252,6 +255,7 @@ AnimationManager::Id AnimationManager::drive(
         anim.endValue = to;
         anim.threshold = unit.value;
         anim.clamp01 = unit.clamp01;
+        anim.moves = unit.moves;
         anim.gateFraction = -1.0F;
         anim.onGate = nullptr;
         anim.restSpeed = 0.0F;
@@ -264,9 +268,6 @@ AnimationManager::Id AnimationManager::drive(
   }
   if (id != 0) {
     cancelRunning(id);
-  }
-  if (instant) {
-    return jump(to, unit, std::move(setter), std::move(onComplete), owner);
   }
   return animateSpring(from, to, spring, std::move(setter), std::move(onComplete), owner, velocity, unit);
 }
@@ -287,7 +288,8 @@ AnimationManager::Id AnimationManager::animateGated(
     std::function<void()> onPass, std::function<void()> onComplete, const void* owner, float velocity, Threshold unit,
     bool spatial
 ) {
-  if (const MotionService& motion = MotionService::instance(); !motion.enabled() || (spatial && motion.reduced())) {
+  unit.moves = unit.moves || spatial;
+  if (jumps(unit.moves)) {
     return jump(to, unit, std::move(setter), std::move(onComplete), owner, std::move(onPass));
   }
   const Id id = animateSpring(from, to, spring, std::move(setter), std::move(onComplete), owner, velocity, unit);
@@ -326,7 +328,7 @@ bool AnimationManager::retarget(Id id, float to) {
   for (auto& entry : m_animations) {
     if (entry.id == id && entry.animation.spring && !entry.animation.finished) {
       entry.animation.endValue = to;
-      if (MotionService::instance().enabled()) {
+      if (!jumps(entry.animation.moves)) {
         if (g_trace) {
           kTraceLog.info("motion {} retarget {:.2f} {:.2f}", entry.traceLabel, entry.animation.spring->value(), to);
         }
@@ -344,7 +346,7 @@ bool AnimationManager::retarget(Id id, float to, const desk::motion::SpringConfi
   for (auto& entry : m_animations) {
     if (entry.id == id && entry.animation.spring && !entry.animation.finished) {
       entry.animation.endValue = to;
-      if (MotionService::instance().enabled()) {
+      if (!jumps(entry.animation.moves)) {
         entry.animation.spring = desk::motion::Spring(
             entry.animation.spring->value(), to, spring, entry.animation.spring->velocity()
         );
@@ -382,7 +384,8 @@ void AnimationManager::reduceMotion() {
   ++m_walking;
   const std::size_t count = m_animations.size();
   for (std::size_t i = 0; i < count; ++i) {
-    if (!m_animations[i].respectMotionEnabled || m_animations[i].animation.finished) {
+    if (!m_animations[i].respectMotionEnabled || m_animations[i].animation.finished
+        || !jumps(m_animations[i].animation.moves)) {
       continue;
     }
     runSetter(i, m_animations[i].animation.endValue);

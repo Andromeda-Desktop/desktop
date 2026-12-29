@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/config_types.h"
+#include "config/widget_setting_value.h"
 #include "core/process/process.h"
 #include "scripting/plugin_layer_config.h"
 #include "scripting/script_arg.h"

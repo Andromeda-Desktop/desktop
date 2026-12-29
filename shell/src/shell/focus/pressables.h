@@ -1,5 +1,6 @@
 #pragma once
 
+#include <string>
 #include <vector>
 
 class InputArea;
@@ -11,8 +12,8 @@ namespace shell_focus {
   // that show.
   void appendPressables(Node& node, std::vector<InputArea*>& out);
 
-  // Publishes each of them to assistive technology as a button named by its visible text and its tooltip, unless a
-  // control already stands for it.
-  void markPressables(Node& node);
+  // Publishes each of them to assistive technology as a button named by its visible text and its tooltip, or by
+  // `fallback` without either, unless a control already stands for it.
+  void markPressables(Node& node, const std::string& fallback);
 
 } // namespace shell_focus

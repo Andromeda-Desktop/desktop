@@ -1694,7 +1694,7 @@ void WorkspacesWidget::syncActiveWindowIcon(Renderer& renderer, Item& item) {
   }
 
   item.showIcon = true;
-  item.icon->setAppIconColorization(effectiveShellAppIconColorizationTint(m_configService.config().shell));
+  item.icon->setAppIconColorization(effectiveAppIconTint(m_configService.config()));
 
   const std::string appId = activeWindowAppId();
   const std::string iconPath = appId.empty() ? std::string{} : resolveIconPath(appId);

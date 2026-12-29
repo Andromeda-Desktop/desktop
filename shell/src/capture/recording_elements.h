@@ -1,6 +1,6 @@
 #pragma once
 
-#include "capture/gstreamer_api.h"
+#include "system/gstreamer_api.h"
 
 #include <initializer_list>
 #include <string>

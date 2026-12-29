@@ -718,9 +718,9 @@ bool WaylandConnection::setupDisplay(wl_display* display, std::string& error) {
   return true;
 }
 
-bool WaylandConnection::connect(std::optional<std::chrono::steady_clock::time_point> deadline) {
+void WaylandConnection::openDisplay() {
   if (m_display != nullptr) {
-    return true;
+    return;
   }
   if (m_purpose != Purpose::Shell) {
     throw std::runtime_error("screencopy Wayland connections require a bounded primary connection");
@@ -733,6 +733,15 @@ bool WaylandConnection::connect(std::optional<std::chrono::steady_clock::time_po
   if (m_displayHooks.opened) {
     m_displayHooks.opened(m_display);
   }
+  m_openOnly = true;
+}
+
+bool WaylandConnection::connect(std::optional<std::chrono::steady_clock::time_point> deadline) {
+  if (m_display != nullptr && !m_openOnly) {
+    return true;
+  }
+  openDisplay();
+  m_openOnly = false;
 
   if (deadline) {
     std::string error;

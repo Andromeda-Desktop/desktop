@@ -19,7 +19,7 @@ namespace shell::panel_surface {
   inline constexpr std::int32_t kShadowSafetyPadding = 2;
 
   [[nodiscard]] inline ui::surface_shadow::Bleed
-  bleed(bool hasDecoration, const ShellConfig::ShadowConfig& shadow) noexcept {
+  bleed(bool hasDecoration, const ShadowStyle&shadow) noexcept {
     auto out = ui::surface_shadow::bleed(hasDecoration, shadow);
     if (ui::surface_shadow::enabled(hasDecoration, shadow)) {
       out.left += kShadowSafetyPadding;

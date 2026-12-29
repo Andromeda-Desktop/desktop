@@ -96,7 +96,13 @@ struct Accessible {
   std::uint64_t serial = 0;
 };
 
-[[nodiscard]] std::string accessibleName(const Accessible& accessible);
+// The visible labels inside `node`, each once: "Wi-Fi, Home".
+[[nodiscard]] std::string accessibleContent(const Node& node);
+
+// What assistive technology calls `node`: its nameSource, its name, or, for a control whose content is its name (a
+// button, a row, a tab), that content; a switch, slider or field without any takes the text before it in its row. Empty
+// without a role.
+[[nodiscard]] std::string accessibleName(const Node& node);
 
 // One accessible object of a surface, in tree order. Nodes without a role are left out; their accessible
 // descendants join the nearest accessible ancestor.
@@ -122,3 +128,19 @@ struct AccessibleEntry {
 
 // Entries with a role in accessibleRoleNeedsName() and an empty name.
 [[nodiscard]] std::vector<const Node*> unnamedAccessibles(const std::vector<AccessibleEntry>& tree);
+
+// A showing control that assistive technology cannot tell: without a name, or, with role None, an area that takes
+// the keyboard and belongs to no accessible node.
+struct AccessibleGap {
+  const Node* node = nullptr;
+  AccessibleRole role = AccessibleRole::None;
+  // The nearest named node above it and the text inside it, to find it in the code.
+  std::string inside;
+  std::string text;
+  // Surface-local logical coordinates.
+  float x = 0.0F;
+  float y = 0.0F;
+};
+
+// `root` itself is left out: its surface gives it a title.
+[[nodiscard]] std::vector<AccessibleGap> accessibleGaps(const Node& root);

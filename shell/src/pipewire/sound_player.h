@@ -89,6 +89,8 @@ private:
   void playOnceLoaded(const std::string& name);
   void playBuffer(const std::string& name, const std::shared_ptr<const SoundBuffer>& buffer, float gain);
   [[nodiscard]] float uiGain() const;
+  // With the first sound: at the shell's start this opens libraries, which waits for the graphics driver to load.
+  [[nodiscard]] bool startLoop();
 
   void processStream(ActiveStream& streamState);
   void markFinished(ActiveStream& streamState);

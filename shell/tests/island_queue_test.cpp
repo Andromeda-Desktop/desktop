@@ -1,4 +1,4 @@
-#include "shell/live_activity/island_queue.h"
+#include "shell/island/island_queue.h"
 #include "tests/test_check.h"
 
 #include <algorithm>

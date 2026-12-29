@@ -3,6 +3,7 @@
 # settings.toml and make a dwell in the corner run the action; clearing the keys back to config.toml turns the
 # corner off again.
 set -euo pipefail
+source "$ANDROMEDA_HARNESS_LIB"
 readonly OUTPUT_W=1280
 readonly OUTPUT_H=720
 readonly POINTER="${ANDROMEDA_POINTER_CLIENT:-./build-debug/tests/pointer-client}"
@@ -36,7 +37,8 @@ CONF
 "$DESKTOP" settings-set hot_corners.top_left.delay_ms 100
 "$DESKTOP" settings-set hot_corners.top_left.enabled true
 setting_is hot_corners.top_left.enabled true
-grep -q "top_left" "$SAVED" || { echo "settings.toml lacks the corner:"; sed 's/^/  | /' "$SAVED"; exit 1; }
+# A setting applies before it is on disk.
+await_log_count "$SAVED" "top_left"
 
 pointer move 0 0 pause 300
 [[ $(active_workspace) == 2 ]] || { echo "the managed hot corner did not fire (workspace $(active_workspace))"; exit 1; }

@@ -1,6 +1,8 @@
 #include "ui/controls/window_buttons.h"
 
 #include "design_tokens.h"
+#include "i18n/i18n.h"
+#include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
@@ -104,6 +106,12 @@ WindowButtons::WindowButtons(Spec spec) : m_scale(spec.scale), m_active(spec.act
       break;
     }
     }
+    children().back()->accessibleState().name = i18n::tr(
+        kind == Kind::Close          ? "window-menu.close"
+            : kind == Kind::Minimize ? "window-menu.minimize"
+            : spec.maximized         ? "window-menu.restore"
+                                     : "window-menu.maximize"
+    );
   }
 
   if (mac) {

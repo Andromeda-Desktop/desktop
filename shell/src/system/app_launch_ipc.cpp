@@ -4,6 +4,7 @@
 #include "compositors/compositor_platform.h"
 #include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
+#include "system/app_launch_settings.h"
 #include "config/config_types.h"
 #include "core/log.h"
 #include "ipc/ipc_service.h"
@@ -34,7 +35,7 @@ namespace {
       const auto& context = m_ipc.invocationContext();
       const std::uint32_t grant = context.has_value() ? context->actionGrant : 0;
       desktop_entry_launch::LaunchOptions options{
-          .runAsSystemdService = m_config.config().shell.launchAppsAsSystemdServices,
+          .runAsSystemdService = launchAppsAsSystemdServices(m_config.config()),
           .dbusActivatable = entry.dbusActivatable,
           .dbusAppId = entry.id,
       };

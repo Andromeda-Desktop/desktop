@@ -18,7 +18,7 @@ OskDesign oskDesignFromName(std::string_view name) noexcept {
   return name == "pocket" ? OskDesign::Pocket : OskDesign::Deck;
 }
 
-OskLook oskLookFromName(std::string_view name) noexcept { return name == "clear" ? OskLook::Clear : OskLook::Backlit; }
+OskLook oskLookFromName(std::string_view name) noexcept { return name == "dots" ? OskLook::Dots : OskLook::Soft; }
 
 std::vector<std::string> oskLayoutsFor(std::string_view language) {
   if (language == "ne" || language.starts_with("ne-") || language.starts_with("ne_")) {

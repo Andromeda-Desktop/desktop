@@ -1,5 +1,6 @@
 #include "ui/controls/list_editor.h"
 
+#include "i18n/i18n.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"
@@ -136,6 +137,7 @@ void ListEditor::rebuildRows() {
 
         auto addBtn = ui::button({
             .glyph = "add",
+            .name = i18n::tr("common.actions.add"),
             .glyphSize = Style::fontSizeCaption * m_scale,
             .enabled = !atCapacity,
             .variant = ButtonVariant::Ghost,
@@ -175,6 +177,7 @@ void ListEditor::rebuildRows() {
 
       auto addBtn = ui::button({
           .glyph = "add",
+          .name = i18n::tr("common.actions.add"),
           .glyphSize = Style::fontSizeBody * m_scale,
           .variant = ButtonVariant::Ghost,
           .minWidth = Style::controlHeight * m_scale,
@@ -229,7 +232,7 @@ void ListEditor::rebuildRows() {
     label->setFlexGrow(1.0F);
     itemRow->addChild(std::move(label));
 
-    addGhostIconButton(*itemRow, "close", Tokens::sizeSymbolInline * m_scale, [this, i] {
+    addRemoveButton(*itemRow, Tokens::sizeSymbolInline * m_scale, [this, i] {
       if (m_onRemoveRequested) {
         m_onRemoveRequested(i);
       }
@@ -249,10 +252,11 @@ void ListEditor::rebuildRows() {
   markLayoutDirty();
 }
 
-void ListEditor::addGhostIconButton(Flex& row, std::string_view glyph, float size, std::function<void()> callback) {
+void ListEditor::addRemoveButton(Flex& row, float size, std::function<void()> callback) {
   row.addChild(
       ui::button({
-          .glyph = std::string(glyph),
+          .glyph = "close",
+          .name = i18n::tr("common.actions.remove"),
           .glyphSize = size,
           .variant = ButtonVariant::Ghost,
           .minWidth = Tokens::sizeControlS * m_scale,

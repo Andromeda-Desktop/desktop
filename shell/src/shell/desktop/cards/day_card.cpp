@@ -2,6 +2,7 @@
 
 #include "calendar/calendar_settings.h"
 #include "config/config_service.h"
+#include "config/locale_settings.h"
 #include "i18n/i18n.h"
 #include "shell/desktop/cards/card_color.h"
 #include "shell/desktop/cards/card_samples.h"
@@ -138,7 +139,7 @@ namespace desktop_cards {
     if (m_calendar == nullptr || m_config == nullptr) {
       return input;
     }
-    const std::string& format = m_config->config().shell.timeFormat;
+    const std::string& format = localeSettings(m_config->config()).timeFormat;
     input.hour24 = format.empty() || formatIs24Hour(format);
     input.enabled = m_calendar->enabled();
     for (const CalendarConfig::Account& account : calendarSettings(m_config->config()).accounts) {

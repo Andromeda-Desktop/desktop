@@ -3,12 +3,13 @@
 #include "calendar/calendar_service.h"
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
+#include "config/locale_settings.h"
 #include "config/config_types.h"
 #include "config/theme_settings.h"
 #include "core/log.h"
 #include "idle/plugin_idle_watches.h"
 #include "scripting/script_api_context.h"
-#include "shell/desktop/desktop_widgets_controller.h"
+#include "shell/desktop_layer/desktop_widgets_controller.h"
 #include "shell/desktop/wallpaper_mask.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/plugin_layer/plugin_layer_host.h"
@@ -114,7 +115,7 @@ void PluginApi::followTheme() {
   m_services.config.addReloadCallback(
       [](const ConfigChangeSet& change) {
         return change.changed([](const Config& config) {
-          return std::tie(config.shell.timeFormat, config.shell.dateFormat);
+          return std::tie(localeSettings(config).timeFormat, localeSettings(config).dateFormat);
         });
       },
       [this] { syncTimeFormats(); }, "shell-time-formats"
@@ -194,6 +195,6 @@ void PluginApi::syncWallpaperDirectory() {
 }
 
 void PluginApi::syncTimeFormats() {
-  m_services.scripts.setTimeFormat(m_services.config.config().shell.timeFormat);
-  m_services.scripts.setDateFormat(m_services.config.config().shell.dateFormat);
+  m_services.scripts.setTimeFormat(localeSettings(m_services.config.config()).timeFormat);
+  m_services.scripts.setDateFormat(localeSettings(m_services.config.config()).dateFormat);
 }

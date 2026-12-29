@@ -370,6 +370,7 @@ if build_tests
     'in-place',
     'damage-expansion',
     'capture-exclusion',
+    'damage-behind-built-frame',
     'capture-policy',
     'capture-policy-encoding',
     'capture-feedback',

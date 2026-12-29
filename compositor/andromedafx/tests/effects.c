@@ -1893,6 +1893,49 @@ static bool test_capture_policy(struct fixture* fixture) {
   return ok;
 }
 
+// A change that comes while the render thread holds a frame is missing from it: the frame's commit leaves it pending.
+static bool test_damage_behind_built_frame(struct fixture* fixture) {
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* scene_output = wlr_scene_output_create(scene, fixture->output);
+  const float red[4] = {1, 0, 0, 1}, green[4] = {0, 1, 0, 1}, blue[4] = {0, 0, 1, 1};
+  struct wlr_scene_rect* rect = wlr_scene_rect_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT, red);
+  struct wlr_scene_blur* blur = wlr_scene_blur_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT);
+  wlr_scene_set_blur_data(scene, 1, 1, 0, 1, 1, 1);
+  struct wlr_swapchain* swapchain = create_swapchain(fixture);
+  bool ok = check(blur != NULL && swapchain != NULL, "live blur and swapchain") && warm_up(scene_output, swapchain);
+  struct wlr_scene_output_state_options options = {.swapchain = swapchain};
+  for (int frame = 0; ok && frame < 2; frame++) {
+    const bool changed = frame == 0;
+    if (changed) {
+      wlr_scene_rect_set_color(rect, green);
+    }
+    struct wlr_output_state state;
+    wlr_output_state_init(&state);
+    ok = check(wlr_scene_output_build_state(scene_output, &state, &options) && state.buffer != NULL, "renders");
+    if (changed) {
+      wlr_scene_rect_set_color(rect, blue);
+    }
+    uint8_t shown[4] = {0};
+    ok = ok && fixture_read_display_pixel(fixture, state.buffer, 5, 5, shown);
+    // B G R A byte order.
+    ok = ok && check(shown[changed ? 1 : 0] > 250, changed ? "the first frame is green" : "the next frame is blue");
+    wlr_scene_output_acknowledge_damage_for_test(scene_output, &state);
+    wlr_output_state_finish(&state);
+    ok = ok
+        && check(
+            pixman_region32_not_empty(&scene_output->pending_commit_damage) == changed,
+            changed ? "a change behind a built frame stays pending" : "a shown change is no longer pending"
+        )
+        && check(
+            pixman_region32_not_empty(&scene_output->pending_backdrop_damage) == changed,
+            changed ? "a change under a blur behind a built frame stays pending" : "a shown blur is no longer pending"
+        );
+  }
+  wlr_swapchain_destroy(swapchain);
+  wlr_scene_node_destroy(&scene->tree.node);
+  return ok;
+}
+
 // Builds a frame over the scene of test_capture_exclusion: the display must show the red panel, and an import of the
 // buffer what lies under it when `left_out`.
 static bool exclusion_frame(
@@ -6813,6 +6856,8 @@ int main(int argc, char* argv[]) {
     ok = test_in_place(&fixture);
   } else if (strcmp(argv[1], "damage-expansion") == 0) {
     ok = test_damage_expansion(&fixture);
+  } else if (strcmp(argv[1], "damage-behind-built-frame") == 0) {
+    ok = test_damage_behind_built_frame(&fixture);
   } else if (strcmp(argv[1], "capture-exclusion") == 0) {
     ok = test_capture_exclusion(&fixture);
   } else if (strcmp(argv[1], "capture-policy") == 0) {

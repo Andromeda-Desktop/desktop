@@ -37,7 +37,7 @@ namespace shelf {
                 [this] { changed(); }),
         m_edge(m_store, connection, config, context, m_dock.visibleOn) {}
 
-  Shelf::~Shelf() {
+  void Shelf::stop() {
     m_alive.reset();
     m_wayland.setShelfDragCallback({});
     m_dock.setShelf(nullptr, {});

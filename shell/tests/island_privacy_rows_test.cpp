@@ -1,4 +1,4 @@
-#include "shell/live_activity/island_privacy_rows.h"
+#include "shell/island/island_privacy_rows.h"
 #include "tests/test_check.h"
 
 #include <string>

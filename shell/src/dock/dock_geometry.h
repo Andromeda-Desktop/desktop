@@ -1,7 +1,7 @@
 #pragma once
 
-#include "config/config_types.h"
 #include "dock/dock_settings.h"
+#include "ui/shadow_style.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -74,7 +74,7 @@ namespace shell::dock {
   // screen edge by a logical pixel there, because the compositor can otherwise round the edge a
   // device pixel short and leave a gap.
   [[nodiscard]] DockSurfaceGeometry computeSurfaceGeometry(
-      const DockSettings& cfg, const ShellConfig::ShadowConfig& shadow, std::size_t itemCount, bool fractionalScale,
+      const DockSettings& cfg, const ShadowStyle&shadow, std::size_t itemCount, bool fractionalScale,
       std::int32_t outputLogicalWidth, std::int32_t outputLogicalHeight, std::size_t separators = 0,
       std::size_t glyphCells = 0
   );
@@ -97,16 +97,16 @@ namespace shell::dock {
   }
 
   [[nodiscard]] LayerSurfaceConfig makeLayerSurfaceConfig(
-      const DockSettings& cfg, const ShellConfig::ShadowConfig& shadow, std::size_t itemCount, bool fractionalScale,
+      const DockSettings& cfg, const ShadowStyle&shadow, std::size_t itemCount, bool fractionalScale,
       std::int32_t outputLogicalWidth, std::int32_t outputLogicalHeight,
       std::size_t separators = 0, std::size_t glyphCells = 0
   );
   [[nodiscard]] DockPanelGeometry
   computePanelGeometry(
-      const DockSettings& cfg, const ShellConfig::ShadowConfig& shadow, float surfaceW, float surfaceH
+      const DockSettings& cfg, const ShadowStyle&shadow, float surfaceW, float surfaceH
   );
   [[nodiscard]] std::pair<float, float> computeHiddenSlideDelta(
-      const DockSettings& cfg, const ShellConfig::ShadowConfig& shadow, float surfaceW, float surfaceH,
+      const DockSettings& cfg, const ShadowStyle&shadow, float surfaceW, float surfaceH,
       const DockPanelGeometry& panel
   );
   [[nodiscard]] std::vector<InputRect> computeInputRegion(

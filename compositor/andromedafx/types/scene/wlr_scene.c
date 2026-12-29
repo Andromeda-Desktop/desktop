@@ -1480,9 +1480,15 @@ static void scene_output_damage_from(
     }
     if (backdrop) {
       pixman_region32_union(&scene_output->pending_backdrop_damage, &scene_output->pending_backdrop_damage, &clipped);
+      if (scene_output->frame_uncommitted) {
+        pixman_region32_union(&scene_output->late_backdrop_damage, &scene_output->late_backdrop_damage, &clipped);
+      }
     }
 
     pixman_region32_union(&scene_output->pending_commit_damage, &scene_output->pending_commit_damage, &clipped);
+    if (scene_output->frame_uncommitted) {
+      pixman_region32_union(&scene_output->late_commit_damage, &scene_output->late_commit_damage, &clipped);
+    }
   }
 
   pixman_region32_fini(&clipped);
@@ -6880,7 +6886,16 @@ static void scene_output_update_geometry(struct wlr_scene_output* scene_output, 
   );
 }
 
-// A committed buffer acknowledges its damage, or all pending damage when it carries none.
+// Gives the frame being built all pending damage: only what comes after it is late.
+static void scene_output_take_damage(struct wlr_scene_output* scene_output, struct wlr_output_state* state) {
+  wlr_output_state_set_damage(state, &scene_output->pending_commit_damage);
+  scene_output->frame_uncommitted = true;
+  pixman_region32_clear(&scene_output->late_commit_damage);
+  pixman_region32_clear(&scene_output->late_backdrop_damage);
+}
+
+// A committed buffer acknowledges its damage, or all pending damage when it carries none. Damage that came while the
+// render thread held the frame is not in its picture, so it stays pending for the next one.
 static void
 scene_output_acknowledge_damage(struct wlr_scene_output* scene_output, const struct wlr_output_state* state) {
   if (state->committed & WLR_OUTPUT_STATE_DAMAGE) {
@@ -6892,6 +6907,15 @@ scene_output_acknowledge_damage(struct wlr_scene_output* scene_output, const str
     pixman_region32_clear(&scene_output->pending_commit_damage);
     pixman_region32_clear(&scene_output->pending_backdrop_damage);
   }
+  pixman_region32_union(
+      &scene_output->pending_commit_damage, &scene_output->pending_commit_damage, &scene_output->late_commit_damage
+  );
+  pixman_region32_union(
+      &scene_output->pending_backdrop_damage, &scene_output->pending_backdrop_damage, &scene_output->late_backdrop_damage
+  );
+  scene_output->frame_uncommitted = false;
+  pixman_region32_clear(&scene_output->late_commit_damage);
+  pixman_region32_clear(&scene_output->late_backdrop_damage);
 }
 
 static bool overlay_entry_covers_output(const struct render_list_entry*, const struct render_data*, bool*);
@@ -7717,6 +7741,8 @@ struct wlr_scene_output* wlr_scene_output_create(struct wlr_scene* scene, struct
   pixman_region32_init(&scene_output->pending_commit_damage);
   pixman_region32_init(&scene_output->scanout_damage);
   pixman_region32_init(&scene_output->pending_backdrop_damage);
+  pixman_region32_init(&scene_output->late_commit_damage);
+  pixman_region32_init(&scene_output->late_backdrop_damage);
   wl_list_init(&scene_output->damage_highlight_regions);
 
   int prev_output_index = -1;
@@ -7811,6 +7837,8 @@ void wlr_scene_output_destroy(struct wlr_scene_output* scene_output) {
   pixman_region32_fini(&scene_output->pending_commit_damage);
   pixman_region32_fini(&scene_output->scanout_damage);
   pixman_region32_fini(&scene_output->pending_backdrop_damage);
+  pixman_region32_fini(&scene_output->late_commit_damage);
+  pixman_region32_fini(&scene_output->late_backdrop_damage);
   wl_list_remove(&scene_output->link);
   wl_list_remove(&scene_output->output_commit.link);
   wl_list_remove(&scene_output->output_damage.link);
@@ -7933,6 +7961,11 @@ void wlr_scene_output_settle_planes(struct wlr_scene_output* scene_output) {
       &scene_output->pending_commit_damage, &scene_output->pending_commit_damage, box->x, box->y, box->width,
       box->height
   );
+  if (scene_output->frame_uncommitted) {
+    pixman_region32_union_rect(
+        &scene_output->late_commit_damage, &scene_output->late_commit_damage, box->x, box->y, box->width, box->height
+    );
+  }
   wlr_output_schedule_frame(scene_output->output);
 }
 
@@ -10189,7 +10222,7 @@ static bool scene_output_build_state(
   }
 
   if (scene_output_picture_stays(scene_output, state, options, effects)) {
-    wlr_output_state_set_damage(state, &scene_output->pending_commit_damage);
+    scene_output_take_damage(scene_output, state);
     wlr_output_state_set_buffer(state, scene_output->shown_picture);
     if (scene_output->in_timeline != NULL) {
       wlr_output_state_set_wait_timeline(state, scene_output->in_timeline, scene_output->shown_picture_point);
@@ -10404,7 +10437,7 @@ static bool scene_output_build_state(
   expand_damage_to_effects(
       scene_output, effects, output_effects, &render_data, &scene_output->pending_commit_damage, true
   );
-  wlr_output_state_set_damage(state, &scene_output->pending_commit_damage);
+  scene_output_take_damage(scene_output, state);
   scene_output->scanout_damage_buffer = NULL;
 
   // We only want to try direct scanout if:

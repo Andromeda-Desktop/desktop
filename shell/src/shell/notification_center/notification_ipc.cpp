@@ -5,7 +5,7 @@
 #include "ipc/ipc_service.h"
 #include "notification/notification.h"
 #include "notification/notification_manager.h"
-#include "shell/notification_center/notification_icon.h"
+#include "shell/notifications/notification_icon.h"
 #include "system/app_open.h"
 #include "util/string_utils.h"
 

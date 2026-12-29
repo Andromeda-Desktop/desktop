@@ -157,8 +157,10 @@ public:
 
   // With a deadline, a compositor that accepts but never answers makes it throw at the deadline.
   bool connect(std::optional<std::chrono::steady_clock::time_point> deadline = std::nullopt) override;
-  // connect() calls opened before its first round trip, so other threads can use the display while the compositor
-  // answers; cleanup() calls closing before it frees the display.
+  // The first half of connect(), without a round trip; throws when there is no compositor. connect() does the rest.
+  void openDisplay();
+  // openDisplay() calls opened, so other threads can use the display before the compositor answers; cleanup() calls closing
+  // before it frees the display.
   struct DisplayHooks {
     std::function<void(wl_display*)> opened;
     std::function<void()> closing;
@@ -399,6 +401,7 @@ private:
   Purpose m_purpose = Purpose::Shell;
   wl_display* m_display = nullptr;
   DisplayHooks m_displayHooks;
+  bool m_openOnly = false; // openDisplay() ran, connect() did not yet
   wl_registry* m_registry = nullptr;
   wl_compositor* m_compositor = nullptr;
   wl_seat* m_seat = nullptr;

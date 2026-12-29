@@ -7,6 +7,8 @@
 
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
+#include "config/locale_settings.h"
+#include "config/look_settings.h"
 #include "config/config_types.h"
 #include "config/theme_settings.h"
 #include "shell/greeter/greeter_sync_settings.h"
@@ -17,6 +19,7 @@
 #include "design_tokens.h"
 #include "i18n/i18n_service.h"
 #include "ipc/ipc_service.h"
+#include "lockscreen/lock_wallpaper.h"
 #include "lockscreen/lockscreen_settings.h"
 #include "render/core/color.h"
 #include "render/core/image_encoder.h"
@@ -24,7 +27,6 @@
 #include "render/core/image_file_loader.h"
 #include "render/core/shared_texture_cache.h"
 #include "session/session_settings.h"
-#include "shell/lockscreen/lock_screen.h"
 #include "session/session_action_meta.h"
 #include "shell/auth/auth_layout.h"
 #include "shell/auth/clock_style.h"
@@ -380,7 +382,7 @@ namespace {
     localtime_r(&now, &local);
     const auto lines = clockLines(
         clockStyleById(lock.clockStyle), local,
-        {.h24 = formatIs24Hour(snapshot.shell.timeFormat), .seconds = lock.clockSeconds}
+        {.h24 = formatIs24Hour(snapshot.shell.features.get<LocaleSettings>().timeFormat), .seconds = lock.clockSeconds}
     );
     const bool greeting = lock.greeting && !greetingTextClean(lock.greetingText).empty();
     return {
@@ -566,12 +568,12 @@ namespace {
     }
     for (auto& [connector, path] : outputs) {
       const auto it = lock.wallpaperOutputs.find(connector);
-      const bool desktop = it != lock.wallpaperOutputs.end() && it->second == LockScreen::kDesktopWallpaper;
+      const bool desktop = it != lock.wallpaperOutputs.end() && it->second == lock_wallpaper::kDesktop;
       std::string own = it != lock.wallpaperOutputs.end() && !desktop ? it->second : std::string{};
       if (own.empty() && !desktop) {
         own = lock.wallpaper;
       }
-      if (!own.empty() && LockScreen::liveWallpaperType(own).empty()) {
+      if (!own.empty() && lock_wallpaper::liveType(own).empty()) {
         path = FileUtils::expandUserPath(own).string();
       }
     }
@@ -757,7 +759,9 @@ namespace {
     toml::table appearance;
     appearance.insert_or_assign("scheme", "Synced");
     appearance.insert_or_assign("theme_mode", config.themeMode);
-    appearance.insert_or_assign("corner_radius_scale", static_cast<double>(config.shell.cornerRadiusScale));
+    appearance.insert_or_assign(
+        "corner_radius_scale", static_cast<double>(config.shell.features.get<LookSettings>().cornerRadiusScale)
+    );
     appearance.insert_or_assign("pure_black", config.pureBlack);
     if (const std::string_view family = system_font::themeFamily(); !family.empty()) {
       appearance.insert_or_assign("font_family", std::string(family));
@@ -831,7 +835,9 @@ namespace {
     lockscreen.insert_or_assign("layout", ls.layout);
     lockscreen.insert_or_assign("clock_style", ls.clockStyle);
     lockscreen.insert_or_assign("clock_size", ls.clockSize);
-    lockscreen.insert_or_assign("clock_format_24h", formatIs24Hour(config.shell.timeFormat));
+    lockscreen.insert_or_assign(
+        "clock_format_24h", formatIs24Hour(config.shell.features.get<LocaleSettings>().timeFormat)
+    );
     lockscreen.insert_or_assign("clock_seconds", ls.clockSeconds);
     // The greeter validator accepts only these forms; out-of-range values go as the style default.
     lockscreen.insert_or_assign("clock_weight", ls.clockWeight >= 100 && ls.clockWeight <= 1000 ? ls.clockWeight : 0);
@@ -874,7 +880,7 @@ namespace {
     lockscreen.insert_or_assign("greeting_on_startup", ls.greetingOnStartup);
     lockscreen.insert_or_assign("keyboard", config.onScreenKeyboard.enabled);
     lockscreen.insert_or_assign("keyboard_design", oneOf(config.onScreenKeyboard.design, {"deck", "pocket"}, "deck"));
-    lockscreen.insert_or_assign("keyboard_look", oneOf(config.onScreenKeyboard.look, {"backlit", "clear"}, "backlit"));
+    lockscreen.insert_or_assign("keyboard_look", oneOf(config.onScreenKeyboard.look, {"soft", "dots"}, "soft"));
     lockscreen.insert_or_assign(
         "keyboard_open", std::string(enumToKey(kOnScreenKeyboardOpens, config.onScreenKeyboard.open))
     );
@@ -1287,7 +1293,7 @@ namespace {
       s.outputScales = buildGreeterOutputScales(*platform);
     }
     if (const std::string& lock = lockscreenSettings(c).wallpaper;
-        !lock.empty() && LockScreen::liveWallpaperType(lock).empty()) {
+        !lock.empty() && lock_wallpaper::liveType(lock).empty()) {
       s.lockWallpaper = FileUtils::expandUserPath(lock).string();
     }
     for (const auto& [connector, path] : wallpaperChoices(configService).monitorWallpaperPaths()) {

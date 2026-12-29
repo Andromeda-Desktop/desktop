@@ -1,5 +1,6 @@
 #include "core/sys/sys.h"
 #include "application.h"
+#include "lockscreen/lock_wallpaper.h"
 #include "lockscreen/lockscreen_settings.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/heap.h"
@@ -29,6 +30,7 @@
 #include "compositors/andromeda/andromeda_audio_provider.h"
 #include "compositors/compositor_detect.h"
 #include "config/config_types.h"
+#include "net/offline_settings.h"
 #include "config/theme_settings.h"
 #include "core/build_info.h"
 #include "core/deferred_call.h"
@@ -104,20 +106,11 @@
 #include "shell/clipboard/clipboard_paste.h"
 #include "shell/control_center/control_center_panel.h"
 #include "shell/greeter/greeter_appearance_sync.h"
-#include "app/picture_text_features.h"
-#include "app/speech_features.h"
 #include "shell/hover_click/hover_click_panel.h"
 #include "shell/large_text/large_text.h"
-#include "shell/launcher/launcher.h"
 #include "shell/panel/plugin_panel.h"
-#include "shell/polkit/polkit_panel.h"
 #include "shell/safe_mode/safe_mode_panel.h"
-#include "shell/setup/setup_folder.h"
-#include "shell/setup/setup_keep_prompt.h"
-#include "shell/setup/setup_steps.h"
 #include "shell/session/session_ipc.h"
-#include "shell/setup_wizard/setup_wizard_panel.h"
-#include "shell/shelf/shelf.h"
 #include "shell/test/test_panel.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "shell/bar/widgets/tray_drawer_panel.h"
@@ -141,6 +134,7 @@
 
 #include <ctime>
 #include <algorithm>
+#include <ranges>
 #include <cerrno>
 #include <chrono>
 #include <cmath>
@@ -231,8 +225,7 @@ void Application::restoreShellHandoff() {
   if (std::filesystem::exists(runtimePath("andromeda/locked"), ec)) {
     return;
   }
-  // An unfinished first start opens on its own; another panel would take its place.
-  if (SetupWizardPanel::isFirstRun(m_configService)) {
+  if (std::ranges::any_of(m_features, [](const auto& feature) { return feature->opensAtStart(); })) {
     return;
   }
   const std::string panel = handoff.value("panel", "");
@@ -249,7 +242,7 @@ void trimAllocator() {
 }
 
 Application::Application()
-    : m_calculator(&m_httpClient, &m_dirWatcher, [this] { return m_configService.config().shell.offlineMode; }),
+    : m_calculator(&m_httpClient, &m_dirWatcher, [this] { return offlineMode(m_configService.config()); }),
       m_lockKeysService(m_wayland),
       m_clipboardModule(m_services.addWaiting<ClipboardModule>(
           m_storageKeyProvider, m_wayland,
@@ -374,11 +367,16 @@ Application::Application()
           PolkitModule::Hooks{
               .clearInput =
                   [this] {
-                    if (m_polkitPanel != nullptr) {
-                      m_polkitPanel->clearInput();
+                    for (const auto& feature : m_features) {
+                      feature->clearPromptInput();
                     }
                   },
-              .syncPanel = [this] { syncAuthPanel(); },
+              .syncPanel =
+                  [this] {
+                    for (const auto& feature : m_features) {
+                      feature->syncAuthPrompt();
+                    }
+                  },
               .noSession =
                   [] {
                     notify::error(
@@ -477,7 +475,7 @@ Application::Application()
               .lockPicture =
                   [this](const std::string& connector) {
                     std::string path = m_lockScreen.wallpaperPathForOutput(connector);
-                    return LockScreen::liveWallpaperType(path).empty() ? path : std::string();
+                    return lock_wallpaper::liveType(path).empty() ? path : std::string();
                   },
               .desktopPictures = [this] { return m_desktopWidgetsController.depthWallpapers(); },
               .masksChanged =
@@ -487,12 +485,8 @@ Application::Application()
                     m_desktopWidgetsController.onDepthMasksChanged();
                   },
           }
-      )),
-      m_hotCorners({
-          .runCommand = [this](const std::string& command) { (void)runShellCommand(command); },
-          .triggerAction = [this](const std::string& action, wl_output* output) { triggerShellAction(action, output); },
-          .layerForOutput = [this](wl_output* output) { return hotCornerLayerForOutput(output); },
-      }) {
+      )) {
+  addLiveSources();
   m_notificationManager.loadPersistedHistory();
   notify::setInstance(&m_notificationManager);
 
@@ -591,11 +585,11 @@ Application::~Application() {
   m_panelManager.stopBuildingPanels();
   ipc_events::setSink(nullptr);
   AtspiBridge::instance().stop();
-  // A held screen's pictures are textures, and its text is read through m_pictureText.
+  // A held screen's pictures are textures, and its text is read through the picture text feature.
   m_screenshotService.shutdown();
-  m_pictureText.reset();
-  // Gives lowered volumes back and drops the captions while PipeWire and the renderer live.
-  m_speech.reset();
+  for (const auto& feature : std::views::reverse(m_features)) {
+    feature->stop();
+  }
   m_bar.setCenterIslandSpaceCallback({});
   m_liveActivity.setTransitionPredicate({});
   m_notificationManager.removeUnreadCountCallback(m_islandUnreadToken);
@@ -666,7 +660,7 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
         },
         [this] {
           m_pluginServiceHost.refresh(m_configService.config().features.get<settings::PluginSettings>().byPlugin);
-          reloadPluginLauncherProviders();
+          tellPluginsChanged();
           reloadPluginPanels();
           reloadPluginLayers();
           m_settingsWindow.onPluginsChanged();
@@ -680,7 +674,7 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
     m_pluginManager.setOnChanged([this] {
       m_pluginServiceHost.refresh(m_configService.config().features.get<settings::PluginSettings>().byPlugin);
       m_bar.reload();
-      reloadPluginLauncherProviders();
+      tellPluginsChanged();
       reloadPluginPanels();
       reloadPluginLayers();
       m_settingsWindow.onPluginsChanged();
@@ -704,8 +698,6 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
   runStartupPhase("allocator_trim", [] { trimAllocator(); });
 
   m_polkitInitTimer.start(std::chrono::milliseconds(1000), [this] { startWaiting(*m_polkitModule); });
-  // After login settles: the notification island has no surface during startup and drops banners.
-  m_speakerOfferTimer.start(std::chrono::seconds(10), [this] { offerWindowsSpeakerTuning(); });
   // After the first frame and the bar settle, before the launcher's icon prefetch at 3 s.
   m_panelPrewarmTimer.start(std::chrono::seconds(2), [this] {
     m_panelManager.prewarmPanels({"launcher", "control-center"});

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# harness: alone
 # A GPU submit stuck for 6 s (another process holding the kernel buffer locks) stops only the render thread: the
 # main loop answers IPC within 250 ms throughout (the stall-report threshold; most of it is the IPC client's spawn),
 # a window opened meanwhile maps, a screen capture taken meanwhile ends without blocking the loop (its format query

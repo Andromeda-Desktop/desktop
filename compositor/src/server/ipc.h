@@ -97,10 +97,11 @@ namespace andromeda {
       bool responding = false;
       bool screenCastActive = false;
       uint16_t subscribedEvents = 0;
-      // A frame wait holds its reply until these outputs have each drawn a frame, and for settle until the server is
-      // settled as well.
+      // A frame wait holds its reply until these outputs have each drawn a frame that began after the wait, and for
+      // settle until the server is settled as well.
       FrameWait frameWait = FrameWait::None;
       std::vector<std::string> waitOutputs;
+      uint64_t waitStartedNs = 0;
       std::string waitReply;
       // Identifies the Job wait a deferred reply belongs to; a reply for an older one is dropped.
       uint64_t jobSeq = 0;

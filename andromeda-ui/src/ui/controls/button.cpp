@@ -139,9 +139,9 @@ Button::ButtonPalette Button::defaultPalette(ButtonVariant variant) { return pal
 Button::Button() {
   setAccessible({.role = AccessibleRole::Button, .actionName = "press"});
   setAlign(FlexAlign::Center);
-  setMinHeight(Style::controlHeight);
-  setPadding(Style::spaceSm);
-  setRadius(Style::scaledRadiusMd());
+  setMinHeight(Style::scaledDefault(Style::controlHeight));
+  setPadding(Style::scaledDefault(Style::spaceSm));
+  setRadius(Style::scaledRadiusMd(Style::interfaceScale()));
 
   auto area = std::make_unique<InputArea>();
   area->setOnEnter([this](const InputArea::PointerData& /*data*/) {
@@ -481,13 +481,13 @@ void Button::ensureBadge() {
   badge->setDirection(FlexDirection::Horizontal);
   badge->setAlign(FlexAlign::Center);
   badge->setJustify(FlexJustify::Center);
-  badge->setPadding(2.0F, Style::spaceXs);
-  badge->setRadius(Style::scaledRadiusSm());
+  badge->setPadding(Style::scaledDefault(2.0F), Style::scaledDefault(Style::spaceXs));
+  badge->setRadius(Style::scaledRadiusSm(Style::interfaceScale()));
   badge->setParticipatesInLayout(false);
   badge->setVisible(false);
 
   auto label = std::make_unique<Label>();
-  label->setFontSize(Style::fontSizeCaption);
+  label->setFontSize(Style::scaledDefault(Style::fontSizeCaption));
   m_badgeLabel = static_cast<Label*>(badge->addChild(std::move(label)));
 
   m_badge = static_cast<Flex*>(addChild(std::move(badge)));
@@ -591,11 +591,11 @@ void Button::ensureLabel() {
   }
   auto label = std::make_unique<Label>();
   m_label = static_cast<Label*>(addChild(std::move(label)));
-  setMinHeight(Style::controlHeight);
-  setPadding(Style::spaceSm, Style::spaceMd);
+  setMinHeight(Style::scaledDefault(Style::controlHeight));
+  setPadding(Style::scaledDefault(Style::spaceSm), Style::scaledDefault(Style::spaceMd));
   if (m_glyph != nullptr) {
     setDirection(FlexDirection::Horizontal);
-    setGap(Style::spaceXs);
+    setGap(Style::scaledDefault(Style::spaceXs));
     placeGlyph();
   }
   applyColors(m_targetBg, m_targetBorder, m_targetLabel);
@@ -645,7 +645,7 @@ void Button::ensureGlyph() {
   }
   if (m_label != nullptr) {
     setDirection(FlexDirection::Horizontal);
-    setGap(Style::spaceXs);
+    setGap(Style::scaledDefault(Style::spaceXs));
   }
   applyColors(m_targetBg, m_targetBorder, m_targetLabel);
 }
@@ -676,7 +676,7 @@ void Button::applyColors(const Color& bg, const Color& border, const Color& labe
   if (m_badge != nullptr) {
     m_badge->setFill(Color{label.r, label.g, label.b, label.a * 0.85F});
     if (m_badgeLabel != nullptr) {
-      m_badgeLabel->setColor(bg);
+      m_badgeLabel->setColor(readableTextColorForBackground(label));
     }
   }
 }

@@ -10,6 +10,7 @@
 #include "platform/input_events.h"
 #include "render/animation/motion_service.h"
 #include "render/render_context.h"
+#include "render/scene/accessible.h"
 #include "shell/captions/captions_places.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
@@ -321,6 +322,7 @@ void CaptionsPanel::build() {
   m_smaller->setText("A−");
   m_larger->setText("A+");
   m_close->setGlyph("close");
+  m_close->accessibleState().name = i18n::tr("common.actions.close");
   for (Row& row : m_rows) {
     for (const auto& [out, role] : {std::pair{&row.final, ColorRole::Label2}, std::pair{&row.running, ColorRole::Label1}}) {
       m_root->addChild(ui::label({

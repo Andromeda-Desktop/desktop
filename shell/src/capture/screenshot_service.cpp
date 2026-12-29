@@ -1,6 +1,8 @@
 #include "capture/screenshot_service.h"
 
 #include "capture/picture_text_settings.h"
+#include "config/keybind_defaults.h"
+#include "config/output_selector.h"
 #include "cli/help.h"
 #include "cli/parse.h"
 #include "cli/schema.h"
@@ -501,6 +503,18 @@ std::optional<LogicalRect> ScreenshotService::loadRememberedRegion() const {
 }
 
 bool ScreenshotService::available() const noexcept { return m_wayland.hasScreencopy() && m_wayland.shm() != nullptr; }
+
+void ScreenshotService::takeFullscreen() {
+  if (auto* renderContext = m_renderContextSource(); renderContext != nullptr) {
+    captureFullscreenInteractive(*renderContext, outputOptionsFromConfig(m_configService.config()));
+  }
+}
+
+void ScreenshotService::takeRegion() {
+  if (auto* renderContext = m_renderContextSource(); renderContext != nullptr) {
+    beginRegionCapture(*renderContext, outputOptionsFromConfig(m_configService.config()));
+  }
+}
 
 std::optional<capture_session::SessionId> ScreenshotService::unpickedSession() const noexcept {
   const auto& phase = m_capture.state().phase;

@@ -195,6 +195,8 @@ namespace ui {
     Button** out = nullptr;
     std::optional<std::string> text = std::nullopt;
     std::optional<std::string> glyph = std::nullopt;
+    // For assistive technology, on a button that shows only its symbol and has no tooltip.
+    std::optional<std::string> name = std::nullopt;
     std::optional<float> fontSize = std::nullopt;
     std::optional<float> glyphSize = std::nullopt;
     std::optional<float> controlHeight = std::nullopt;
@@ -410,7 +412,7 @@ namespace ui {
     Segmented** out = nullptr;
     std::optional<std::vector<SegmentedOption>> options = std::nullopt;
     std::optional<std::size_t> selectedIndex = std::nullopt;
-    std::optional<float> fontSize = std::nullopt;
+    std::optional<Segmented::Text> text = std::nullopt;
     std::optional<float> scale = std::nullopt;
     std::optional<bool> compact = std::nullopt;
     std::optional<bool> enabled = std::nullopt;

@@ -61,7 +61,7 @@ namespace greeter::config {
         && isSafeLockscreenId(lockscreen.greetingAnimation)
         && (lockscreen.greetingAfter == "stay" || lockscreen.greetingAfter == "fade")
         && (lockscreen.keyboardDesign == "deck" || lockscreen.keyboardDesign == "pocket")
-        && (lockscreen.keyboardLook == "backlit" || lockscreen.keyboardLook == "clear")
+        && (lockscreen.keyboardLook == "soft" || lockscreen.keyboardLook == "dots")
         && (lockscreen.keyboardOpen == "never"
             || lockscreen.keyboardOpen == "touch"
             || lockscreen.keyboardOpen == "click")
@@ -131,6 +131,10 @@ namespace greeter::config {
     readBool("keyboard", lockscreen.keyboard);
     readString("keyboard_design", lockscreen.keyboardDesign);
     readString("keyboard_look", lockscreen.keyboardLook);
+    // A file from before the looks changed keeps the rest of its table.
+    if (lockscreen.keyboardLook == "backlit" || lockscreen.keyboardLook == "clear") {
+      lockscreen.keyboardLook = GreeterLockscreen{}.keyboardLook;
+    }
     readString("keyboard_open", lockscreen.keyboardOpen);
     readString("language", lockscreen.language);
     if (const toml::node* node = table->get("ui_scale")) {
