@@ -513,6 +513,16 @@ refresh_rate = "DP-1:120; HDMI-A-1:60"
           false, {}, passed
       );
       expect(
+          "a keyboard look that is gone becomes the default and keeps the table",
+          [&] {
+            const auto path = fixture.runtimeDirectory / "keyboard-sync.toml";
+            std::ofstream(path) << "[lockscreen]\ntheme = \"ryoku\"\nkeyboard_look = \"backlit\"\n";
+            const auto table = greeter::config::loadSync(path).lockscreen;
+            return table.has_value() && table->theme == "ryoku" && table->keyboardLook == "soft";
+          }(),
+          true, {}, passed
+      );
+      expect(
           "out-of-range lock screen table is dropped", greeter::config::loadSync(invalid).lockscreen.has_value(), false,
           {}, passed
       );

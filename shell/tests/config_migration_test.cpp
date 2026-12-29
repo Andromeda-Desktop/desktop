@@ -688,6 +688,25 @@ namespace {
     expect(hasIssuePath(issues, "on_screen_keyboard.open_on_touch"), "config.toml open_on_touch gave no reminder");
   }
 
+  void checkKeyboardLookMigration() {
+    const auto look = [](std::string_view value) {
+      toml::table root = toml::parse(std::format("config_version = 40\n[on_screen_keyboard]\nlook = \"{}\"\n", value));
+      andromeda::config::schema::Diagnostics diag;
+      (void)andromeda::config::applyPendingConfigMigrations(root, kNoBase, 40, diag);
+      expect(!diag.hasErrors(), "the keyboard look migration produced an error");
+      return root["on_screen_keyboard"]["look"].value<std::string>();
+    };
+    expect(!look("backlit").has_value() && !look("clear").has_value(), "a look that is gone survived the migration");
+    expect(look("dots") == "dots", "a look the user picked changed");
+
+    toml::table handWritten = toml::parse("[on_screen_keyboard]\nlook = \"clear\"\ndesign = \"pocket\"\n");
+    andromeda::config::LegacyConfigIssues issues;
+    andromeda::config::normalizeLegacyConfig(handWritten, issues);
+    expect(!handWritten["on_screen_keyboard"]["look"], "config.toml was not migrated");
+    expect(handWritten["on_screen_keyboard"]["design"].value<std::string>() == "pocket", "config.toml lost another key");
+    expect(issues.empty(), "a look that is gone gave a reminder");
+  }
+
   void checkPluginSourcesMigration() {
     const auto migrate = [](std::string_view text, const toml::table& base) {
       toml::table root = toml::parse(text);
@@ -1012,6 +1031,7 @@ int main() {
   checkPlainMenuBarMigration();
   checkLockedScreenOffMigration();
   checkKeyboardOpenMigration();
+  checkKeyboardLookMigration();
   checkHiddenCenterWidgetsMigration();
   checkRetiredLookKeysMigration();
   checkDefaultIslandEndLane();
