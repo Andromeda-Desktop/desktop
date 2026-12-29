@@ -4,6 +4,7 @@
 #include "unsaved.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -19,6 +20,20 @@
 #include <vector>
 
 namespace fs = std::filesystem;
+
+namespace {
+  // Takes the place of fsync(2) in this process: a test sees each path synced, and can refuse it.
+  std::function<int(const fs::path&)> onSync;
+} // namespace
+
+extern "C" int fsync(int fd) {
+  if (!onSync) {
+    return 0;
+  }
+  std::error_code error;
+  errno = onSync(fs::read_symlink("/proc/self/fd/" + std::to_string(fd), error));
+  return errno == 0 ? 0 : -1;
+}
 
 namespace {
 
@@ -204,6 +219,49 @@ namespace {
           "a copy at the top of the notes lost the picture");
   }
 
+  // Kept texts and copies are the only ones left of their note: on the disk before anything reports them written.
+  void onDisk(const fs::path& base) {
+    const fs::path kept = base / "synced" / "unsaved";
+    const fs::path outside = base / "synced" / "out";
+    const fs::path copy = outside / "plan.md";
+    fs::create_directories(outside);
+    using Steps = std::vector<std::string>;
+    Steps steps;
+    const auto record = [&](const fs::path& folder) {
+      return [&steps, folder](const fs::path& path) {
+        const bool named = std::ranges::any_of(fs::directory_iterator(folder), [](const fs::directory_entry& entry) {
+          return entry.path().extension() != ".tmp";
+        });
+        steps.push_back(path == folder ? (named ? "name" : "no name") : named ? "late bytes" : "bytes");
+        return 0;
+      };
+    };
+    const auto writeCopy = [&](const std::string& text) {
+      notes::Library library(base / "synced" / "notes", base / "synced.index", {},
+                             {.catalogue = [](const auto&) {},
+                              .fileChanged = [](const fs::path&) {},
+                              .fileRenamed = [](const fs::path&, const fs::path&) {}});
+      bool written = false;
+      library.writeCopy(copy, "", text, [&](auto result) { written = result.has_value(); });
+      library.finish();
+      return written;
+    };
+    const Steps whole{"bytes", "name"};
+
+    onSync = record(kept);
+    check(notes::keepUnsaved(kept, "plan.md", "typed") && steps == whole, "a kept text is not on the disk");
+    onSync = [](const fs::path&) { return EIO; };
+    check(!notes::keepUnsaved(kept, "plan.md", "later") && listed(kept).size() == 1,
+          "a text the disk did not take counts as kept");
+
+    steps.clear();
+    onSync = record(outside);
+    check(writeCopy("typed") && steps == whole, "a copy is not on the disk");
+    onSync = [](const fs::path&) { return EIO; };
+    check(!writeCopy("later") && slurp(copy) == "typed", "a copy the disk did not take replaced the file");
+    onSync = nullptr;
+  }
+
   void renames(const fs::path& base) {
     const fs::path folder = base / "renames";
     fs::create_directories(folder);
@@ -375,6 +433,7 @@ int main() {
   restored(made);
   unsaved(made);
   copies(made);
+  onDisk(made);
   fs::remove_all(made);
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failures\n", g_failures);
