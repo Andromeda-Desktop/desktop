@@ -33,21 +33,19 @@ with_noctalia '
     > "$RUNTIME/send.jsonl" 2>> "$OUT/send.log" &
   SENDER=$!
   wait_for "no connection reached the daemon" grep -q "quick share: connection" "$OUT/linkd.log"
-  sleep 1 # real time: the toast maps and paints
-  grim "$OUT/offer.png"
-  OFFER_TEXT=$(ocr "$OUT/offer.png")
-  echo "$OFFER_TEXT" | grep -q "Test Phone wants to share" || fail "no offer notification: $OFFER_TEXT"
+  # shown NAME TEXT: takes $OUT/NAME.png and reads TEXT in it. The text of a toast fades in after its card.
+  shown() { grim "$OUT/$1.png" && ocr "$OUT/$1.png" > "$OUT/$1.txt" && grep -q "$2" "$OUT/$1.txt"; }
+  wait_for "no offer notification" shown offer "Test Phone wants to share"
   PIN=$(sed -n "s/.*\"pin\":\"\([0-9]*\)\".*/\1/p" "$RUNTIME/send.jsonl")
-  echo "$OFFER_TEXT" | grep -q "PIN $PIN" || fail "the notification does not show the sender PIN $PIN"
+  [[ -n $PIN ]] || fail "the sender names no PIN"
+  wait_for "the notification does not show the sender PIN $PIN" shown offer "PIN $PIN"
   [[ -z $(ls -A "$RUNTIME/home/Incoming") ]] || fail "bytes saved before Accept"
   step "offer shown with PIN $PIN"
 
   [[ $(msg notification-invoke-latest accept) == ok ]] || fail "could not press Accept"
   wait "$SENDER" || fail "the sender failed after Accept"
   cmp -s "$RUNTIME/photo.jpg" "$RUNTIME/home/Incoming/photo.jpg" || fail "saved file differs"
-  sleep 1 # real time: the result toast maps and paints
-  grim "$OUT/received.png"
-  ocr "$OUT/received.png" | grep -q "Files from Test Phone" || fail "no received notification"
+  wait_for "no received notification" shown received "Files from Test Phone"
   step "accepted and saved; result notification shown"
   # The island shows one toast at a time, and the result toast with actions stays until it is cleared.
   msg notification-clear-active > /dev/null
@@ -61,8 +59,7 @@ with_noctalia '
   [[ $(msg quickshare-send "$PEER" "$RUNTIME/photo.jpg") == ok ]] || fail "quickshare-send refused"
   wait_for "the nearby phone did not get the file" test -f "$RUNTIME/nearby-in/photo.jpg"
   cmp -s "$RUNTIME/photo.jpg" "$RUNTIME/nearby-in/photo.jpg" || fail "the sent file differs"
-  sent_shown() { grim "$OUT/sent.png" && ocr "$OUT/sent.png" | grep -q "Sent to Nearby Phone"; }
-  wait_for "no sent notification" sent_shown
+  wait_for "no sent notification" shown sent "Sent to Nearby Phone"
   msg quickshare-nearby off > /dev/null
   step "sent to a nearby receiver found by discovery; sent notification shown"
 '
