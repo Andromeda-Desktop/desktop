@@ -83,6 +83,8 @@ int main() {
 
   // A failure marker for this mtime stops a retry; after an edit it does not.
   writeThumb(cache / "fail" / "some-thumbnailer" / (md5(uri) + ".png"), uri, 1700000100);
+  expect(!knownFailure(file), "another program's failure is not ours");
+  writeThumb(cache / "fail" / "andromeda-thumbnailer-1" / (md5(uri) + ".png"), uri, 1700000100);
   expect(knownFailure(file), "a fail marker for this mtime is a known failure");
   utime(file.c_str(), &times);
   expect(!knownFailure(file), "a fail marker of another mtime is not");

@@ -113,6 +113,8 @@ public:
   void syncMenuBar();
   // Grows each time a window of this process gains focus; 0 for a window never focused.
   [[nodiscard]] std::uint64_t focusOrder() const noexcept { return m_focusOrder; }
+  // When the window last gained focus; the epoch before that.
+  [[nodiscard]] std::chrono::steady_clock::time_point focusedAt() const noexcept { return m_focusedAt; }
   ~AppWindow();
 
   AppWindow(const AppWindow&) = delete;
@@ -668,4 +670,5 @@ private:
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true); // deferred lambdas skip a destroyed window
   std::vector<MenuBarItem> m_menuBar; // as last sent
   std::uint64_t m_focusOrder = 0;
+  std::chrono::steady_clock::time_point m_focusedAt;
 };

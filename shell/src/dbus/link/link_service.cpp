@@ -12,6 +12,8 @@
 #include "pipewire/sound_player.h"
 #include "core/shared_worker.h"
 #include "render/core/image_decoder.h"
+#include "util/direction_marks.h"
+#include "util/event_link.h"
 #include "util/string_utils.h"
 #include "clipboard/clipboard_service.h"
 
@@ -515,11 +517,11 @@ void LinkService::onHotspotRequested(const std::string& deviceId, const std::str
 }
 
 void LinkService::onReceived(const std::string& deviceId, const std::string& kind, const std::string& text) {
-  const bool link = kind == "link";
-  if (!link && kind != "text") {
+  if (kind != "link" && kind != "text") {
     kLog.warn("Received with unknown kind {}", kind);
     return;
   }
+  const bool link = kind == "link" && event_link::isWebLink(text);
   const auto device = std::ranges::find(m_devices, deviceId, &LinkDevice::id);
   const std::string name = device != m_devices.end() ? device->name : deviceId;
   ShellNotice notice{
@@ -609,7 +611,8 @@ std::string LinkService::deviceName(const std::string& deviceId) const {
     const auto slash = rest.find('/');
     if (slash != std::string_view::npos) {
       return i18n::tr(
-          "notifications.internal.link-unverified", "alias", std::string(rest.substr(slash + 1)), "address",
+          "notifications.internal.link-unverified", "alias",
+          StringUtils::truncateUtf8CodePoints(withoutDirectionMarks(rest.substr(slash + 1)), 40), "address",
           std::string(rest.substr(0, slash))
       );
     }

@@ -25,4 +25,25 @@ namespace StringUtils {
     return out;
   }
 
+  std::optional<std::string> quoteForTyping(std::string_view text) {
+    if (!g_utf8_validate(text.data(), static_cast<gssize>(text.size()), nullptr)) {
+      return std::nullopt;
+    }
+    std::string out = "'";
+    for (std::size_t i = 0; i < text.size(); ++i) {
+      const auto byte = static_cast<unsigned char>(text[i]);
+      // C0 and DEL, and C1 as UTF-8 has them (U+0080 to U+009F).
+      if (byte < 0x20U || byte == 0x7FU
+          || (byte == 0xC2U && i + 1 < text.size() && static_cast<unsigned char>(text[i + 1]) < 0xA0U)) {
+        return std::nullopt;
+      }
+      if (text[i] == '\\' || text[i] == '\'') {
+        out += {'\'', '\\', text[i], '\''};
+      } else {
+        out += text[i];
+      }
+    }
+    return out + '\'';
+  }
+
 } // namespace StringUtils

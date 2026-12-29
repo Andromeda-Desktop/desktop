@@ -283,7 +283,9 @@ printf '{"selections":[{"kind":"window","identifier":"%s"}]}\n' "${WINDOW_IDS[0]
 share other org.andromeda.OtherTest 2 3
 # Within two seconds of its own share the first app continues it, and does not get the other app's window.
 share follow-up org.andromeda.TransformTest 1 3
-sleep 2.2 # real time: the grant of a share lasts two seconds
+sleep 0.4 # real time: still within two seconds of the choice
+share follow-again org.andromeda.TransformTest 1 3
+sleep 1.6 # real time: past two seconds since the choice, not since the follow-up: a follow-up renews nothing
 share unrelated org.andromeda.TransformTest 2 4
 
 printf 'quit\n' >&"$CLIENT_FD"

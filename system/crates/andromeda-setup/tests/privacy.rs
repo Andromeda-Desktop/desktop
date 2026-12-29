@@ -206,6 +206,8 @@ fn a_message_to_our_own_shell_is_not_a_command() {
         "spawn:noctalia msg volume-up",
         "spawn:andromeda-shell msg panel-toggle launcher",
         "spawn noctalia msg  brightness-up 5% a.b:c+d_e",
+        "shell:panel-toggle launcher",
+        "submap:resize",
     ];
     let commands = [
         "spawn:noctalia msg volume-up; rm x",
@@ -225,6 +227,11 @@ fn a_message_to_our_own_shell_is_not_a_command() {
         "spawn:kitty msg volume-up",
         "spawn:sh -c noctalia",
         "exec:noctalia msg volume-up",
+        "shell:config-set hooks.started x",
+        "shell:plugins enable x",
+        "shell:volume-up; x",
+        "shell:",
+        "focus-or-spawn:org.example.App x",
     ];
     let dir = tempfile::tempdir().unwrap();
     for (actions, kept) in [(own.as_slice(), true), (commands.as_slice(), false)] {
@@ -238,6 +245,29 @@ fn a_message_to_our_own_shell_is_not_a_command() {
                 assert!(setup.trees.is_empty(), "{action:?} was carried");
                 assert_eq!(left.iter().map(|item| item.reason).collect::<Vec<_>>(), [Reason::Command], "{action:?}");
             }
+        }
+    }
+}
+
+#[test]
+fn a_bar_gesture_with_an_unlisted_message_is_a_command() {
+    let dir = tempfile::tempdir().unwrap();
+    for (action, kept) in [
+        ("none", true),
+        ("panel-toggle control-center detail-wifi", true),
+        ("volume-up", true),
+        ("exec x", false),
+        ("config-set hooks.started x", false),
+        ("plugins enable x", false),
+        ("volume-up\nplugins enable x", false),
+    ] {
+        for owner in ["bar", "widget"] {
+            let gestures = one("actions", Value::Table(one("left_click", text(action))));
+            let shell = one(owner, Value::Table(one("main", Value::Table(gestures))));
+            let (setup, left) = built(dir.path(), &chosen(&[("shell", shell.clone())]), default_parts());
+            assert_eq!(setup.trees.get("shell"), kept.then_some(&shell), "{owner} {action:?}");
+            let reasons: Vec<_> = left.iter().map(|item| item.reason).collect();
+            assert_eq!(reasons, if kept { vec![] } else { vec![Reason::Command] }, "{owner} {action:?}");
         }
     }
 }

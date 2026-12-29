@@ -20,6 +20,7 @@ struct BusCaller {
   Kind kind = Kind::Host;
   std::string appId; // Sandboxed only: [Application] name from the app's /.flatpak-info.
   std::string instanceId; // Sandboxed only: [Instance] instance-id, one per running sandbox; empty when absent.
+  bool network = true; // false only for a Flatpak app that has no network access
   std::uint32_t pid = 0; // a Flatpak app's bus pid is its bus proxy's; join on instanceId instead
 
   bool operator==(const BusCaller&) const = default;

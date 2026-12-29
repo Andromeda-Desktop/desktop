@@ -38,8 +38,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run release.yml -R "$GITHUB_REPOSITORY" --ref main -f publish=true
 
+  # `branches: [main]` above compares only a branch name, and a fork has a main too: a check counts only when a push to
+  # this repository started it.
   plan:
-    if: github.event_name != 'push'
+    if: >-
+      github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     permissions:
       contents: read

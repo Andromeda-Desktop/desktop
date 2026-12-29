@@ -176,6 +176,24 @@ serve("org.freedesktop.login1", "/org/freedesktop/login1",
       <arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/>
       <arg type="h" direction="out"/></method></interface></node>""", login)
 
+UPDATE = NAME, "/org/andromeda/UpdateHelper1", NAME
+previews = []
+
+
+def previews_all_day():
+    """Another person at the screen, who asks for a preview again as soon as one is there or refused."""
+    their = Gio.DBusConnection.new_for_address_sync(
+        os.environ["DBUS_SESSION_BUS_ADDRESS"],
+        Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION, None, None)
+    while True:
+        try:
+            their.call_sync(*UPDATE, "Upgrade", GLib.Variant("(b)", (True,)), None, 0, 5000, None)
+            previews.append("")
+        except GLib.Error as e:
+            previews.append(e.message)
+        time.sleep(0.002)
+
+
 log = tmp / "helper.log"
 state = tmp / "state"
 state.mkdir()
@@ -186,6 +204,10 @@ ctx = GLib.MainContext.default()
 sizes = []
 bus.signal_subscribe(NAME, IFACE, "Progress", PATH, None, Gio.DBusSignalFlags.NONE,
                      lambda *a: sizes.append(a[5].unpack()))
+
+
+heard = []
+bus.signal_subscribe(NAME, NAME, "Finished", UPDATE[1], None, Gio.DBusSignalFlags.NONE, lambda *a: heard.append(a[5].unpack()))
 
 
 def start(method, name):
@@ -271,6 +293,16 @@ try:
     answer = call("Install", "fx-lost")
     check("a file that cannot be fetched", ": network: " in answer and not here("fx-lost"), answer)
     check("a failed install is not tried again later", not (state / "interrupted").exists())
+
+    threading.Thread(target=previews_all_day, daemon=True).start()
+    until = time.monotonic() + 60
+    while previews.count("") < 5 and time.monotonic() < until:
+        ctx.iteration(False)
+        time.sleep(0.005)
+    check("previews run", previews.count("") >= 5, previews[-3:])
+    answers = [call(method, "fx-app") for method in ("Install", "Remove") * 3]
+    check("previews keep no change out", answers == [""] * 6 and not here("fx-app"), answers)
+    check("and nobody else hears of them", not heard, heard)
     print("PASS")
 finally:
     helper.terminate()

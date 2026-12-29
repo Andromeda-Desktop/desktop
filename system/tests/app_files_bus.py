@@ -417,6 +417,7 @@ def test_debs():
     install(file, how="cancelled")
     refuse.clear()
     as_before("a closed password question changes nothing", clean)
+    check("the question names the package", prompts[-1][1] == "Authentication is required to install fl-notes 1.0 from a file", prompts)
     refuse.add("wait")
     number = call("InstallFile", "(ssas)", str(file), look["stamp"], [])
     until("the password question", lambda: unanswered)
