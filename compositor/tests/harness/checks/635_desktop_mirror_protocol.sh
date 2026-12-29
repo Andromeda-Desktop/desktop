@@ -3,6 +3,7 @@
 # dsk_output_manager_v1 starts and stops mirrors, broadcasts the state, saves it to displays.toml, rejects invalid
 # requests, and an output-management disable of a mirror ends it.
 set -euo pipefail
+source "$ANDROMEDA_HARNESS_LIB"
 
 readonly DESKTOP=${ANDROMEDA_DESKTOP_CLIENT:-./build-debug/tests/desktop-client}
 readonly OUTPUT_MANAGEMENT=${ANDROMEDA_OUTPUT_MANAGEMENT_CLIENT:-./build-debug/tests/output-management-client}
@@ -34,7 +35,10 @@ fi
 
 "$DESKTOP" mirror HEADLESS-2 HEADLESS-1
 expect_state "HEADLESS-2 HEADLESS-1"
-if ! grep -A20 '^\[output.HEADLESS-2\]' "$SAVED" | grep -qE "^mirror = ['\"]HEADLESS-1['\"]"; then
+# A mirror starts and ends before it is on disk.
+saved_mirror() { grep -A20 '^\[output.HEADLESS-2\]' "$SAVED" 2> /dev/null | grep -qE "^mirror = ${1:-}"; }
+no_saved_mirror() { ! saved_mirror; }
+if ! await_until 100 0.05 saved_mirror "['\"]HEADLESS-1['\"]"; then
   echo "displays.toml does not record the mirror:"
   sed 's/^/  | /' "$SAVED"
   exit 1
@@ -46,7 +50,7 @@ fi
 
 "$DESKTOP" clear HEADLESS-2
 expect_state "HEADLESS-2 -"
-if grep -A20 '^\[output.HEADLESS-2\]' "$SAVED" | grep -q '^mirror ='; then
+if ! await_until 100 0.05 no_saved_mirror; then
   echo "displays.toml still records a mirror after clear"
   exit 1
 fi

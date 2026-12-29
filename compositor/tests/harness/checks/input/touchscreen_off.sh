@@ -3,6 +3,7 @@
 # no mouse or touchpad connected touch comes back by itself, so nobody is locked out; a new mouse turns it off again. A
 # touchpad that is switched off counts as none, and a folded 2-in-1 keeps touch whatever is connected.
 set -euo pipefail
+source "$ANDROMEDA_HARNESS_LIB"
 
 readonly DESKTOP=${ANDROMEDA_DESKTOP_CLIENT:-./build-debug/tests/desktop-client}
 readonly SAVED=$(dirname "$ANDROMEDA_CONFIG")/settings.toml
@@ -50,7 +51,9 @@ await_setting() {
 }
 "$DESKTOP" settings-set input.touch.enabled false
 await_setting input.touch.enabled "false customized"
-grep -A1 '^\[input.touch\]' "$SAVED" | grep -q '^enabled = false' || { cat "$SAVED"; exit 1; }
+# A setting applies before it is on disk.
+saved_off() { grep -A1 '^\[input.touch\]' "$SAVED" 2> /dev/null | grep -q '^enabled = false'; }
+await_until 100 0.05 saved_off || { cat "$SAVED"; exit 1; }
 tap touch-right
 expect_focus touch-left "touch is off"
 at=$(window touch-right | jq -r '"\(.x + .w / 2 | floor) \(.y + .h / 2 | floor)"')
