@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# harness: alone
 # A config reload that adds an effect shader while a GPU submit is stuck for 3 s compiles once the render thread
 # returns the GL context: the main loop never waits for it, so IPC answers within 250 ms, and the program is ready
 # after the stall.

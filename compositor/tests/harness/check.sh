@@ -874,6 +874,17 @@ report_one() {
   rm -f "$prefix.status" "$prefix.out" "$prefix.time" "$prefix.dir"
 }
 
+# `# harness: alone` runs a check after all others and by itself, for one that holds real time to an upper limit: beside
+# other checks it would measure how busy the machine is.
+declare -A ALONE=()
+while read -r name; do
+  ALONE[$name]=1
+done < <(
+  for name in "${SELECTED[@]}"; do
+    printf '%s\n' "$CHECKS_DIR/$name.sh"
+  done | xargs awk 'FNR <= 12 && $0 == "# harness: alone" { print FILENAME }' | sed "s|^$CHECKS_DIR/||; s|\.sh$||"
+)
+
 # Dispatched but without a verdict yet. This is what the pool bounds, and it
 # counts finished-not-yet-reported workers as free: reporting is ordered by
 # declaration so the output is stable, while execution is not.
@@ -937,8 +948,8 @@ fi
 # A check with no recorded duration may be slow, so it starts with the slowest.
 mapfile -t DISPATCH_ORDER < <(
   for name in "${SELECTED[@]}"; do
-    printf '%s %s\n' "${DURATION[$name]:-999999}" "$name"
-  done | sort -s -k1,1gr | cut -d' ' -f2
+    printf '%s %s %s\n' "${ALONE[$name]:-0}" "${DURATION[$name]:-999999}" "$name"
+  done | sort -s -k1,1n -k2,2gr | cut -d' ' -f3
 )
 
 save_durations() {
@@ -981,8 +992,9 @@ passed=0
 FAILED_NAMES=()
 
 while ((REPORTED < ${#SELECTED[@]})); do
-  while ((DISPATCHED < ${#SELECTED[@]} && $(running_count) < JOBS)); do
+  while ((DISPATCHED < ${#SELECTED[@]})); do
     name=${DISPATCH_ORDER[DISPATCHED]}
+    (($(running_count) < (${ALONE[$name]:-0} ? 1 : JOBS))) || break
     # With one worker the live row is the progress indicator. With more it would
     # be a lie, because several checks are in flight at once.
     ((JOBS == 1)) && start_row "$name"

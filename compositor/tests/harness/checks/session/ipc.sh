@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# harness: alone
 # The IPC surface answers and returns well-formed JSON of the documented shape.
 set -euo pipefail
 
