@@ -195,6 +195,11 @@ float RecordingTrim::bottomTaken(wl_output* output) const noexcept {
   return static_cast<float>(m_surface->height() + m_surface->marginBottom());
 }
 
+float RecordingTrim::rightTaken(wl_output* output) const noexcept {
+  return m_surface == nullptr || m_output != output ? 0.0F
+                                                    : static_cast<float>(m_surface->width() + m_surface->marginRight());
+}
+
 void RecordingTrim::doAddPollFds(std::vector<pollfd>& fds) {
   if (m_reader != nullptr) {
     fds.push_back({.fd = m_reader->pollFd(), .events = POLLIN, .revents = 0});

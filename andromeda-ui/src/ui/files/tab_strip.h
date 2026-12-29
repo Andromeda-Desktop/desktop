@@ -14,6 +14,9 @@
 // each tab by an id, so the tabs go on from where they stand (P13): a new one grows from no width, a closed one gives its
 // width to the others, and the lens travels to the current one (P1).
 //
+// A tab is as wide as its content, up to its own maximum. Without room for all of them the widest give way first, until
+// all are as wide.
+//
 // Order of one rebuild: begin() empties the strip, addTab() and addChild() fill it, built() ends it.
 class TabStrip final : public Flex {
 public:
@@ -46,6 +49,7 @@ private:
     bool placed = false;
   };
 
+  void fit(Renderer& renderer, float stripWidth);
   void place(Renderer& renderer);
   void showPlaces(Renderer& renderer);
   void travel(std::uint64_t id, Place& place);
@@ -63,6 +67,7 @@ private:
   float m_scale = 1.0F;
   float m_top = 0.0F;
   float m_tabHeight = 0.0F;
+  float m_placedWidth = 0.0F; // of the strip, at the last layout
   bool m_changed = false; // the row changed since the last layout
   bool m_step = false;    // a motion moved an edge since the last layout
 };

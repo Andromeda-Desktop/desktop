@@ -3,6 +3,7 @@
 // {"selections":[...], "show_pointer":bool, "share_sound":bool, "remember":bool}; no selections = cancel.
 #include "app/app_loop.h"
 #include "app/app_window.h"
+#include "app/consent_pause.h"
 #include "app/desk_app.h"
 #include "core/deferred_call.h"
 #include "core/input/key_modifiers.h"
@@ -176,7 +177,7 @@ namespace {
       const bool plain = (event.modifiers & (KeyMod::Ctrl | KeyMod::Alt | KeyMod::Super)) == 0;
       if ((event.sym == XKB_KEY_Return || event.sym == XKB_KEY_KP_Enter) && plain && canShare()
           && m_window->input().focusedArea() == nullptr) {
-        finish(true);
+        share();
         return true;
       }
       return false;
@@ -212,6 +213,13 @@ namespace {
     }
 
     // Window close and Escape cancel; Share prints the selection. Only the first answer counts.
+    // The asking app picks when the picker opens: a key or click meant for what was there before shares nothing.
+    void share() {
+      if (m_pause.takesYes(m_window->focusedAt())) {
+        finish(true);
+      }
+    }
+
     void finish(bool share) {
       if (m_answer == Answer::Answered) {
         return;
@@ -338,7 +346,7 @@ namespace {
       m_lastClick = now;
       if (twice) {
         m_selected.insert(key);
-        finish(true);
+        share();
         return;
       }
       toggle(source);
@@ -570,7 +578,7 @@ namespace {
                                 .paddingH = Tokens::spaceP16 * scale,
                                 .radius = height / 2.0F,
                                 .height = height,
-                                .onClick = [this] { finish(true); }}));
+                                .onClick = [this] { share(); }}));
       return row;
     }
 
@@ -589,6 +597,7 @@ namespace {
     std::chrono::steady_clock::time_point m_lastClick;
     Answer m_answer = Answer::Pending;
     AppWindow* m_window = nullptr;
+    ConsentPause m_pause;
     ScrollView* m_scroll = nullptr;
     ScrollViewState m_scrollState;
     std::vector<Image*> m_images;            // per source; rebuilt with the tree

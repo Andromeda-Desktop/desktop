@@ -54,6 +54,7 @@ namespace notes {
     void fileRenamed(const std::filesystem::path& from, const std::filesystem::path& to);
     // Logical px of the row each column leads with.
     [[nodiscard]] static float captionHeight();
+    static constexpr float kNarrow = 800.0F; // rulebook §9.17 (narrow), logical px of the window
 
     void newNote();
     void focusSearch();
@@ -68,16 +69,14 @@ namespace notes {
 
   private:
     // As tall as the window gives it: a docked sidebar is resized, not rebuilt.
-    [[nodiscard]] std::unique_ptr<Node> buildSidebar();
+    [[nodiscard]] std::unique_ptr<Node> buildSidebar(float width);
     [[nodiscard]] std::unique_ptr<Node> buildContent(float width, float height);
     [[nodiscard]] std::unique_ptr<Node> buildList();
     [[nodiscard]] std::unique_ptr<Node> buildPageColumn();
     // Decides from the window's width what shows beside each other.
     void contentSized();
     void arrange();
-    // False when no floating sidebar was open.
-    bool closeFloatingSidebar();
-    // The one search field: over the list while the sidebar floats, else in the sidebar.
+    // The one search field: over the list in a narrow window, else in the sidebar.
     [[nodiscard]] Input* searchInput() const;
 
     void choose(const Selection& selection);
@@ -180,7 +179,7 @@ namespace notes {
     // Layout.
     float m_contentWidth = 0.0F;
     float m_contentHeight = 0.0F;
-    bool m_floating = false; // the sidebar lies over the content
+    bool m_narrow = false; // the sidebar is a strip, and the list has the search field
     bool m_oneColumn = false;
     bool m_pageInFront = false;
     std::vector<std::string> m_sidebarNotebooks;

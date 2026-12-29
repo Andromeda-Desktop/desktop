@@ -40,7 +40,8 @@ struct CenterIslandSpace {
   // rest: the island follows a side island's length only while that length limits it.
   float width = 0.0F;
   bool bottom = false;
-  bool end = false; // a full-width bar: banners sit at the trailing screen edge, as on macOS and Windows
+  bool end = false; // at the trailing screen edge: a full-width bar's cards, and the notifications of every bar
+  std::int32_t endMargin = 0; // with `end`: what a bar takes at the trailing screen edge
   // No island bar, or center-lane widgets in its place: no rest pill, the island shows only for a banner or live
   // activity.
   bool restless = false;

@@ -298,6 +298,15 @@ impl Update {
         tokio::join!(
             async {
                 let answer = bounded("system", async { packages::check(&db).await.map(Some) }).await;
+                // One apt source of many failed, perhaps: what the others have is still worth a row.
+                if cfg!(feature = "apt")
+                    && answer.is_err()
+                    && let Ok(list) = bounded("system", packages::relist(&db)).await
+                {
+                    let mut state = self.lock();
+                    state.updates.retain(|row| !PACKAGES.contains(&row.0.as_str()));
+                    state.updates.extend(package_rows(list));
+                }
                 self.source_done(&conn, "system", &PACKAGES, answer, package_rows).await;
             },
             async {

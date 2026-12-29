@@ -145,6 +145,16 @@ namespace xdpu {
         return std::nullopt;
       }
       (void)::chmod(dir->c_str(), 0700);
+      // An app reads its file at once. One that stayed would show the whole screen until the logout.
+      constexpr auto kKept = std::chrono::minutes(10);
+      for (const auto& old : std::filesystem::directory_iterator(*dir, error)) {
+        std::error_code gone;
+        const auto written = old.last_write_time(gone);
+        if (!gone && old.path().filename().native().starts_with("screenshot-")
+            && std::filesystem::file_time_type::clock::now() - written > kKept) {
+          std::filesystem::remove(old.path(), gone);
+        }
+      }
 
       const auto now = std::chrono::system_clock::now().time_since_epoch();
       const auto nsec = std::chrono::duration_cast<std::chrono::nanoseconds>(now).count();

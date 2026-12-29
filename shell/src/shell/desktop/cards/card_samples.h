@@ -4,6 +4,7 @@
 #include "dbus/mpris/mpris_service.h"
 #include "shell/desktop/cards/battery_card_model.h"
 #include "shell/desktop/cards/notes_card_model.h"
+#include "shell/desktop/cards/system_card_model.h"
 #include "system/weather_service.h"
 
 #include <chrono>
@@ -18,5 +19,6 @@ namespace desktop_cards::sample {
   [[nodiscard]] const MprisPlayerInfo& player();
   [[nodiscard]] BatteryInput battery();
   [[nodiscard]] NotesFacts note();
+  [[nodiscard]] SystemInput system();
 
 } // namespace desktop_cards::sample

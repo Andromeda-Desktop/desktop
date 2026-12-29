@@ -54,6 +54,7 @@ public:
   bool onPointerEvent(const PointerEvent& event);
   [[nodiscard]] bool visible() const noexcept { return m_surface != nullptr; }
   [[nodiscard]] float bottomTaken(wl_output* output) const noexcept;
+  [[nodiscard]] float rightTaken(wl_output* output) const noexcept;
 
 protected:
   void doAddPollFds(std::vector<pollfd>& fds) override;

@@ -132,7 +132,7 @@ void GameView::hide() {
   m_surface->setPrepareFrameCallback(nullptr);
   m_surface.reset();
   m_root.reset();
-  m_title = m_leave = m_left = m_sound = m_limit = m_tools = nullptr;
+  m_title = m_leave = m_left = m_sound = m_own = m_limit = m_tools = nullptr;
   m_readings = {};
   m_gameId.clear();
 }
@@ -288,6 +288,7 @@ void GameView::build(float width, float height) {
   left->addChild(std::move(readings));
   m_left = static_cast<Flex*>(m_root->addChild(std::move(left)));
   m_sound = static_cast<Flex*>(m_root->addChild(std::move(parts.sound)));
+  m_own = static_cast<Flex*>(m_root->addChild(std::move(parts.own)));
   m_limit = static_cast<Flex*>(m_root->addChild(std::move(parts.limit)));
   m_tools = static_cast<Flex*>(m_root->addChild(std::move(parts.tools)));
 
@@ -344,6 +345,9 @@ void GameView::place() {
   m_left->setPosition(m_margin, m_game.y);
   lay(m_sound, m_side);
   m_sound->setPosition(right + m_margin, m_game.y);
+  lay(m_own, m_side);
+  const float underSound = m_sound->visible() && m_sound->height() > 0.0F ? m_sound->height() + m_margin : 0.0F;
+  m_own->setPosition(right + m_margin, std::round(m_game.y + underSound));
   lay(m_tools, 0.0F);
   lay(m_limit, std::round(m_game.width * 0.44F));
   m_limit->setPosition(m_game.x, under);

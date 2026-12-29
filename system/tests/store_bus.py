@@ -237,7 +237,9 @@ def main():
     tmp = Path(tempfile.mkdtemp(prefix="andromeda-store-"))
     home = tmp / "home"
     home.mkdir()
-    env = dict(os.environ, HOME=str(home), XDG_DATA_HOME=str(home / ".local/share"), XDG_CACHE_HOME=str(home / ".cache"),
+    # A runtime folder of its own, where the test says which apps run.
+    (tmp / "run").mkdir(mode=0o700)
+    env = dict(os.environ, XDG_RUNTIME_DIR=str(tmp / "run"), HOME=str(home), XDG_DATA_HOME=str(home / ".local/share"), XDG_CACHE_HOME=str(home / ".cache"),
                FLATPAK_USER_DIR=str(home / "flatpak"), FLATPAK_SYSTEM_DIR=str(tmp / "system"), XDG_STATE_HOME=str(tmp / "state"), LC_ALL="C.UTF-8",
                FLATPAK_CONFIG_DIR=str(tmp / "etc"), DBUS_SYSTEM_BUS_ADDRESS=os.environ["DBUS_SESSION_BUS_ADDRESS"],
                no_proxy="127.0.0.1", NO_PROXY="127.0.0.1")
@@ -461,6 +463,19 @@ def main():
               == ("org.test.Paint", "1.2"))
         call("Update", "(sas)", "org.test.Huge", [], error="NotInstalled")
 
+        check("an app that wants nothing", call("Offer", "(s)", "org.test.Huge")[3] == [])
+        time.sleep(1)
+        publish("org.test.Huge", "1.3", "filesystems=home;\n")
+        finish()
+        daemon.terminate()
+        daemon.wait(10)
+        daemon = subprocess.Popen([BIN], env=env, stderr=log.open("a"))
+        until("the name", owned)
+        refused = ended(call("Install", "(s)", "org.test.Huge"), "failed")
+        check("a version that came since and wants more than was shown is not installed",
+              refused[6] == "permissions" and refused[4] == 0 and "org.test.Huge" not in installed())
+        check("the next look shows it", call("Offer", "(s)", "org.test.Huge")[3] == ["files:home"])
+
         server.slow = True
         huge = call("Install", "(s)", "org.test.Huge")
         behind = call("Install", "(s)", "org.test.Broken")
@@ -522,6 +537,7 @@ def main():
             f"--tree=ref={ref}", "--add-metadata-string=xa.metadata=" + (tmp / "build/org.test.Photos/metadata").read_text(),
             env=env)
         run("flatpak", "build-update-repo", *sign, repo, env=env)
+        call("Offer", "(s)", "org.test.Photos")  # it wants more than when it was last shown
         bad = ended(call("Install", "(s)", "org.test.Photos"), "failed")
         check("an app without Flathub's signature is refused", bad[6] == "signature" and not installed())
         for signed in (repo / "summary.sig", *repo.glob("summary.idx*")):
@@ -550,9 +566,7 @@ def main():
         helper = subprocess.Popen([sys.executable, str(ROOT / "tests/mock_notices.py"), str(calls), str(press)],
                                   stdout=subprocess.PIPE, text=True)
         helper.stdout.readline()
-        # A runtime folder of its own, where the test says which apps run.
-        (tmp / "run").mkdir(mode=0o700)
-        daemon = subprocess.Popen([BIN], env=env | {"ANDROMEDA_STORE_TRIAL": "4,2", "XDG_RUNTIME_DIR": str(tmp / "run")},
+        daemon = subprocess.Popen([BIN], env=env | {"ANDROMEDA_STORE_TRIAL": "4,2"},
                                   stderr=log.open("a"))
         until("the name", owned)
         paint, photos = (home / f".var/app/org.test.{app}/config/kept" for app in ("Paint", "Photos"))

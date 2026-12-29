@@ -2,6 +2,7 @@
 
 #include "core/ui_phase.h"
 #include "pipewire/pipewire_spectrum.h"
+#include "shell/desktop/widgets/sample_spectrum.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/node.h"
 #include "ui/builders.h"
@@ -173,7 +174,9 @@ void DesktopAudioVisualizerWidget::layoutContentSize(Renderer& renderer) {
     height = kDefaultVisualizerHeight * m_contentScale;
   }
   if (m_visualizer != nullptr) {
-    if (m_visible) {
+    if (m_sample) {
+      pullSpectrumValues();
+    } else if (m_visible) {
       syncSpectrum(&renderer);
     }
     m_visualizer->setPosition(0.0F, 0.0F);
@@ -202,7 +205,7 @@ void DesktopAudioVisualizerWidget::doUpdate(Renderer& renderer) {
 }
 
 void DesktopAudioVisualizerWidget::subscribeSpectrum() {
-  if (m_spectrum == nullptr) {
+  if (m_spectrum == nullptr || m_sample) {
     return;
   }
   if (m_listenerId != 0) {
@@ -216,6 +219,12 @@ void DesktopAudioVisualizerWidget::subscribeSpectrum() {
 }
 
 void DesktopAudioVisualizerWidget::pullSpectrumValues() {
+  if (m_visualizer != nullptr && m_sample) {
+    m_visualizer->setValues(sampleSpectrum(m_wave ? kAudioSpectrumWaveBands : m_bands));
+    // Where the bars end up.
+    m_visualizer->tick(10'000.0F);
+    return;
+  }
   if (m_visualizer == nullptr || m_spectrum == nullptr || m_listenerId == 0) {
     return;
   }
@@ -241,6 +250,9 @@ void DesktopAudioVisualizerWidget::syncSpectrum(Renderer* /*renderer*/) {
 }
 
 bool DesktopAudioVisualizerWidget::shouldBeVisible() const {
+  if (m_sample) {
+    return true;
+  }
   if (m_spectrum == nullptr) {
     return false;
   }

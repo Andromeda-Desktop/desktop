@@ -3,6 +3,8 @@
 #include "dbus/network/network_manager_security.h"
 #include "security/secure_buffer.h"
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -70,6 +72,7 @@ namespace network_enterprise {
     MissingClientCert,
     ClientCertNotAbsolute,
     KeyNotAbsolute,
+    MissingServerName, // a password for any server that a public authority vouches for
   };
 
   struct CertificatePaths {
@@ -123,6 +126,41 @@ namespace network_enterprise {
     return true;
   }
 
+  // What the sign-in server's name ends with, taken from a user name such as `ana@student.example.ac.uk`: the
+  // organization's own domain, `example.ac.uk`. Empty when the user name has none.
+  [[nodiscard]] inline std::string serverDomainOf(std::string_view identity) {
+    const std::size_t at = identity.rfind('@');
+    std::string domain(at == std::string_view::npos ? std::string_view{} : identity.substr(at + 1));
+    std::vector<std::size_t> starts{0};
+    for (std::size_t i = 0; i < domain.size(); ++i) {
+      const char ch = domain[i];
+      if (ch == '.') {
+        if (i == starts.back()) {
+          return {};
+        }
+        starts.push_back(i + 1);
+      } else if (ch >= 'A' && ch <= 'Z') {
+        domain[i] = static_cast<char>(ch - 'A' + 'a');
+      } else if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-')) {
+        return {};
+      }
+    }
+    // Under a country, a second part like that of `ac.uk`, `edu.np` or `com.au` is everybody's, not the organization's.
+    static constexpr std::array<std::string_view, 24> kShared{"ac",  "ad",   "co",  "com", "ed",  "edu", "go",  "gob",
+                                                              "gouv", "gov",  "gr",  "ltd", "mil", "ne",  "net", "nhs",
+                                                              "nom",  "or",   "org", "plc", "res", "sch", "school", "univ"};
+    const std::size_t parts = starts.size();
+    if (parts < 2 || starts.back() == domain.size()) {
+      return {};
+    }
+    const bool country = domain.size() - starts.back() == 2;
+    const std::string_view second =
+        std::string_view(domain).substr(starts[parts - 2], starts[parts - 1] - 1 - starts[parts - 2]);
+    const bool shared = country && std::ranges::contains(kShared, second);
+    const std::size_t own = shared ? 3 : 2;
+    return parts < own ? std::string{} : domain.substr(starts[parts - own]);
+  }
+
   [[nodiscard]] inline Validation validate(const EnterpriseCredentials& credentials) {
     if (credentials.identity.empty()) {
       return Validation::MissingIdentity;
@@ -143,6 +181,9 @@ namespace network_enterprise {
       }
       if (!phase2Supported(credentials.eap, credentials.phase2)) {
         return Validation::UnsupportedPhase2;
+      }
+      if (credentials.caCertPath.empty() && credentials.trustedServerCert.empty() && credentials.domainSuffixMatch.empty()) {
+        return Validation::MissingServerName;
       }
     }
     if (!credentials.caCertPath.empty() && !credentials.caCertPath.starts_with('/')) {

@@ -54,8 +54,8 @@
   value changes. It reads the frame rate once a second, and only while it is open.
 - **Around the game:** Super+G over a fullscreen game makes its picture 65.5% of the display in both directions, 13.2% from
   the top, and puts the same tools around it: its name, Back to Game and Close Game above, what it does and the
-  computer's readings on the left, the volumes on the right, the frame limit, the screenshot, the recording and the
-  microphone below. Everywhere else the desktop is blurred under `card` at 60%. The game keeps its size, is told nothing
+  computer's readings on the left, the volumes on the right with this game's own picture (Usual, Smooth, Fast) and Show
+  FPS under them, the frame limit, the screenshot, the recording and the microphone below. Everywhere else the desktop is blurred under `card` at 60%. The game keeps its size, is told nothing
   and draws on; Escape, Super+G or a press on it goes back, and a crashed shell gives it the display back too. With a
   game in a window, or none, Super+G opens the stats card (user, 2026-12-25).
 - **Beside the clock (islands bar):** the stats before it, a live pill as wide as its words (up to 160) after it, 8 from it. The clock
@@ -82,7 +82,7 @@
   and it stays 4 s before the next to end takes over, so a second press goes on with the same one. Ended, it says "Done" beside a bell on an
   accent round, and its button (a check) stops it. In Andromeda it keeps the pill after the clock until the last timer is
   stopped, before an event and before other running things, which wait as "+1" (user, 2026-12-23). It never shows in the
-  clock's island while it counts; when it ends, its notice opens there. A press opens the timer card at it (§9.2).
+  clock's island while it counts; when it ends, its notice opens in the corner (§9.11). A press opens the timer card at it (§9.2).
 - **Live capsules (macOS layout):** what runs, in capsules of 160 x 24 before the tray, 8 apart: two from 1600 up,
   one from 1280, by the bar's width alone. One line, ends 12, everything round 20 with an inset of 2. The first thing that
   runs takes the capsule beside the tray, and one that ends takes its capsule with it: with nothing running the bar has
@@ -119,11 +119,22 @@
     and five figures, then the level over time, then the apps that used it.
 - **App windows** follow §9.17: flush columns for places, items and page.
 - **Document apps** (Viewer, Terminal, Files), until their redesign to §9.17, share one chrome: glass window, sidebar (w 240) on the glass, content
-  in a card r 16 inset 8 under one 40 caption. The chrome above the content is one band; no title bar repeats the
+  in a card r 16 inset 8 under one 44 caption. The chrome above the content is one band; no title bar repeats the
   document name (user, 2026-11-16). Files keeps a second fixed band below it: the tab strip,
-  which shows with one tab too, so opening a second never moves the files.
+  which shows with one tab too, so opening a second never moves the files. A tab is as wide as its
+  name, at most 240, with the room of its close button kept while it is alone; with too little room the widest give
+  way first (user, 2026-12-28).
 - **Sidebars never collapse for good:** each has a toggle in the caption (F9) and a key that reopens it into its main
   task (Ctrl+F opens the Viewer sidebar with focus in search).
+- **Narrow windows keep a strip of the sidebar** (user, 2026-11-08 and 2026-12-28), in every app, from the shared window:
+  under 760 the sidebar is a strip 56 wide with its symbols, and the content keeps the rest. When the pointer rests on
+  the strip for 200 ms, the whole sidebar opens from it over the content, which does not move, on spring.open; 250 ms
+  after the pointer leaves, it folds back on spring.close. A sidebar of places (Files, Terminal, App Store, Time, Player,
+  Notes) unfolds in place: every symbol stands where it stood, so a click aimed at it still lands. One of sections (Text
+  Editor, Viewer) opens beside the strip at the section whose symbol the pointer is on. A click on a symbol acts at once.
+  F9, the caption's button and the search key open it to stay until something in it is chosen, Escape, or a press beside
+  it; a menu, a drag, a name being changed and typing in its search hold it open. Its card is solid_regular, r 16, with
+  the stroke hairline and the E3 shadow. With reduced motion it fades.
 - **Content that appears on input** (search results, filters) takes an existing slot and never pushes siblings: in a
   sidebar it becomes one more choice of the list switch; everything above the switch keeps its position.
 - **Pane commands:** a command surface that acts on one pane (Terminal palette, Ctrl+Shift+P) docks to the bottom of

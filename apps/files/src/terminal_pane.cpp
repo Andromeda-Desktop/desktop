@@ -11,11 +11,11 @@
 #include "shell_integration.h"
 #include "ui/builders.h"
 #include "ui/style.h"
+#include "util/string_utils.h"
 
 #include <algorithm>
 #include <linux/input-event-codes.h>
 #include <cstdlib>
-#include <glib.h>
 #include <pwd.h>
 #include <unistd.h>
 
@@ -34,14 +34,6 @@ namespace {
       return pw->pw_shell;
     }
     return "/bin/sh";
-  }
-
-  std::string quoted(const std::string& path) {
-    std::string out = "'";
-    for (const char c : path) {
-      out += c == '\'' ? std::string("'\\''") : std::string(1, c);
-    }
-    return out + "'";
   }
 
 } // namespace
@@ -382,17 +374,14 @@ void TerminalPane::followFolder(const fs::path& dir) {
   // The path is typed into the shell: a control byte in a folder name (Ctrl+U, Return) would edit the line and run
   // what follows it, and invalid UTF-8 can carry C1 controls. Such a folder is not followed.
   const std::string text = dir.string();
-  const bool control = std::ranges::any_of(text, [](char c) {
-    const auto b = static_cast<unsigned char>(c);
-    return b < 0x20 || b == 0x7f;
-  });
-  if (control || !g_utf8_validate(text.data(), static_cast<gssize>(text.size()), nullptr)) {
+  const auto quoted = StringUtils::quoteForTyping(text);
+  if (!quoted) {
     kLog.warn("terminal does not follow a folder whose name has control characters");
     return;
   }
   active().cwd = dir;
   // Ctrl+E Ctrl+U clears a half-typed line; the leading space keeps the cd out of the history (ignorespace).
-  sendText("\x05\x15 cd -- " + quoted(text) + "\r");
+  sendText("\x05\x15 cd -- " + *quoted + "\r");
   kLog.info("terminal follows {}", Private{text});
 }
 

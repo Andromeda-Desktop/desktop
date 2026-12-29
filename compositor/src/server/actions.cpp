@@ -169,6 +169,9 @@ namespace andromeda {
       if (!id.empty()) {
         return viewByForeignIdentifier(server, id).transform(root);
       }
+      if (server.policy().model.layers.desktopAlone()) {
+        return nullptr;
+      }
       switch (source) {
       case FocusSource::Seat:
         return root(focusedWindow(server.policy()));

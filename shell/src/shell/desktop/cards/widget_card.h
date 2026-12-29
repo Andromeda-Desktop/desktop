@@ -60,8 +60,8 @@ namespace desktop_cards {
     );
 
     [[nodiscard]] desktop_widgets::WidgetSize size() const noexcept { return m_size; }
-    // A gallery preview: the card shows card_samples, not what its services know. Before create().
-    void showSample() noexcept { m_sample = true; }
+    // From card_samples.
+    void showSample() noexcept final { m_sample = true; }
 
   protected:
     explicit WidgetCard(desktop_widgets::WidgetSize size);
@@ -115,11 +115,10 @@ namespace desktop_cards {
     class Button;
     [[nodiscard]] std::unique_ptr<Button> makeButton(Node& parent, std::function<void()> onClick);
 
-    // The whole card as a button; other buttons lie over it. `onSecondary` takes a right click and `onScroll` the
-    // wheel, in detents, down positive.
+    // The whole card as a button; other buttons lie over it. `onScroll` takes the wheel, in detents, down positive. A
+    // right click opens the widget's menu (menuAction adds to it).
     void setCardAction(
-        std::string name, std::function<void()> onClick, std::function<void()> onSecondary = {},
-        std::function<void(float)> onScroll = {}
+        std::string name, std::function<void()> onClick, std::function<void(float)> onScroll = {}
     );
 
     // A symbol as an outline (the cards' mockup), where our own drawing of the name is solid.
@@ -212,7 +211,7 @@ namespace desktop_cards {
     friend class WidgetCard;
     void applyFill();
     void syncRing();
-    void setOnClick(std::function<void()> onClick, std::function<void()> onSecondary = {});
+    void setOnClick(std::function<void()> onClick);
 
     Node* m_node = nullptr;
     Box* m_fill = nullptr;

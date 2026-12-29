@@ -17,10 +17,10 @@ CapabilityBoundingSet=CAP_SYS_RESOURCE CAP_NET_ADMIN CAP_SYS_ADMIN CAP_SYS_PTRAC
 AmbientCapabilities=
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=-/run/faillock
 StateDirectory=andromeda-system
-# The sleep hook (andromeda-sleep-stats) writes sleep-phases here; the daemon removes it.
-RuntimeDirectory=andromeda-system
+# The sleep hook (andromeda-sleep-stats) writes sleep-phases to the first; the daemon removes it. pam_faillock's tally
+# files are in the second, which only Arch makes at boot (Login.CreateFaillockTally).
+RuntimeDirectory=andromeda-system faillock
 RuntimeDirectoryPreserve=yes
 ProtectHome=yes
 PrivateTmp=yes

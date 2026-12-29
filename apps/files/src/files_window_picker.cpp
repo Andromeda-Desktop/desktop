@@ -202,6 +202,7 @@ void FilesWindow::setPickerName(std::string name) {
     m_picker->nameFocused = false;
     m_picker->saveError.clear();
     m_picker->confirmReplace.reset();
+    m_picker->confirmHidden.reset();
     m_picker->printConflict = false;
     m_picker->proposedCopy.reset();
     rebuild();
@@ -227,6 +228,10 @@ void FilesWindow::pickerAccept(bool confirmCopy) {
   const auto id = pickerId();
   if (!id || m_app.pickerQuitting() || m_window.closeRequested() || !m_window.isOpen() ||
       m_picker->batchPlanning || m_window.hasSheet() || inTrash()) {
+    return;
+  }
+  // The asking app picks when the dialog opens: a key or click meant for what was there before answers nothing.
+  if (!m_pickerPause.takesYes(m_window.focusedAt())) {
     return;
   }
   const auto& request = m_picker->request;
@@ -255,6 +260,10 @@ void FilesWindow::pickerAccept(bool confirmCopy) {
       answer.uris.resize(1);
     }
   } else if (request.kind == Kind::Open) {
+    if (const auto hidden = std::ranges::find_if(selected, pickerTargets::hiddenPlace);
+        hidden != selected.end() && asksForHidden(*hidden)) {
+      return;
+    }
     for (const fs::path& path : selected) {
       if (!path.is_absolute() || !isDir(path)) {
         return;
@@ -263,6 +272,9 @@ void FilesWindow::pickerAccept(bool confirmCopy) {
     }
     if (answer.uris.empty()) {
       if (!inFolder() || !location().is_absolute() || !isDir(location())) {
+        return;
+      }
+      if (asksForHidden(location())) {
         return;
       }
       answer.uris.push_back(uriFor(location()));
@@ -288,6 +300,9 @@ void FilesWindow::pickerAccept(bool confirmCopy) {
       }
       if (::access(folder.c_str(), W_OK | X_OK) != 0) {
         reject(std::error_code(errno, std::generic_category()).message());
+        return;
+      }
+      if (asksForHidden(folder)) {
         return;
       }
       m_picker->batchPlanning = true;
@@ -331,6 +346,9 @@ void FilesWindow::pickerAccept(bool confirmCopy) {
         } else {
           go(target);
         }
+        return;
+      }
+      if (asksForHidden(target)) {
         return;
       }
       auto snapshot = pdfSave::inspectTarget(target);
@@ -399,6 +417,18 @@ void FilesWindow::pickerAccept(bool confirmCopy) {
   pickerAnswer(std::move(answer));
 }
 
+bool FilesWindow::asksForHidden(const fs::path& path) {
+  if (m_picker->confirmHidden == path || !pickerTargets::hiddenPlace(path)) {
+    return false;
+  }
+  m_picker->confirmHidden = path;
+  m_picker->saveError.clear();
+  m_pickerPause.restart();
+  m_app.loop().wayland().stopKeyRepeat();
+  updatePickerFooter();
+  return true;
+}
+
 void FilesWindow::pickerAnswer(PickerPortal::Answer answer) {
   const auto id = pickerId();
   if (!id)
@@ -432,6 +462,7 @@ void FilesWindow::updatePickerFooter() {
   if (const auto destination = pickerDestination(); m_picker->destination != destination) {
     m_picker->destination = destination;
     m_picker->confirmReplace.reset();
+    m_picker->confirmHidden.reset();
     m_picker->saveError.clear();
     if (m_picker->proposedCopy && m_picker->proposedCopy->target.parent_path() != destination) {
       m_picker->proposedCopy.reset();
@@ -443,6 +474,7 @@ void FilesWindow::updatePickerFooter() {
   }
   const auto& folder = m_picker->destination;
   const bool replacing = m_picker->confirmReplace.has_value();
+  const bool hidden = !replacing && m_picker->confirmHidden.has_value();
   const bool save = request.kind == Kind::Save;
   const auto error = save ? nameError(m_picker->name) : std::string{};
   if (m_pickerDestination) {
@@ -450,7 +482,8 @@ void FilesWindow::updatePickerFooter() {
         i18n::tr("files.picker.folders", "count", m_browser->selectionCount()) :
         folder.empty() ? i18n::tr("files.picker.choose-folder") :
         request.directory ? folder.string() :
-        i18n::tr("files.picker.save-to", "folder", folder.filename().empty() ? folder.string() : folder.filename().string());
+        i18n::tr("files.picker.save-to", "folder",
+                 folder.filename().empty() || pickerTargets::hiddenPlace(folder) ? folder.string() : folder.filename().string());
     m_pickerDestination->setText(text);
   }
   if (m_pickerNote) {
@@ -458,6 +491,9 @@ void FilesWindow::updatePickerFooter() {
     bool informational = false;
     if (replacing) {
       note = i18n::tr("files.picker.replace-confirm", "name", m_picker->name);
+      informational = true;
+    } else if (note.empty() && hidden) {
+      note = i18n::tr("files.picker.hidden-confirm", "path", m_picker->confirmHidden->string());
       informational = true;
     } else if (note.empty() && m_picker->printConflict) {
       note = i18n::tr("files.picker.print-retry");
@@ -475,7 +511,9 @@ void FilesWindow::updatePickerFooter() {
       m_pickerName->setInvalid(!informational && !note.empty());
     }
   }
-  const auto text = replacing ? i18n::tr("files.picker.replace") : pickerPrimaryLabel();
+  const auto text = replacing ? i18n::tr("files.picker.replace")
+      : hidden               ? i18n::tr("files.picker.hidden-use")
+                             : pickerPrimaryLabel();
   if (m_pickerPrimary->label() == nullptr || m_pickerPrimary->label()->text() != text) {
     kLog.debug("picker primary [{}]", Private{text});
     m_pickerPrimary->setText(text);
@@ -578,6 +616,7 @@ std::unique_ptr<Node> FilesWindow::buildPickerFooter(Renderer& renderer, float s
               if (m_picker.has_value()) {
                 m_picker->name = text;
                 m_picker->confirmReplace.reset();
+                m_picker->confirmHidden.reset();
                 m_picker->saveError.clear();
                 m_picker->printConflict = false;
                 m_picker->proposedCopy.reset();
@@ -614,7 +653,7 @@ std::unique_ptr<Node> FilesWindow::buildPickerFooter(Renderer& renderer, float s
     }
     column->addChild(std::move(row));
   }
-  if (request.kind != Kind::Open) {
+  if (request.kind != Kind::Open || request.directory) {
     column->addChild(ui::label({.out = &m_pickerNote, .fontSize = Style::fontSizeCaption * s,
                                 .maxLines = 2, .ellipsize = TextEllipsize::Middle}));
   }

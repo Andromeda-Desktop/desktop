@@ -28,6 +28,7 @@ use crate::app_files::{Files, Seen};
 use crate::catalogue::{self, App, Catalogue, valid_id};
 use crate::data;
 use crate::flatpak::{self, Installed};
+use crate::offers::Offers;
 use crate::packages::{self, Distribution, Shelf};
 use crate::queue::{Cancel, Job, Kind, Queue, Row, Source, State};
 use crate::snap::{self, Snap};
@@ -85,6 +86,8 @@ struct Shared {
     told: Mutex<HashMap<String, Told>>,
     /// A trial began or ended.
     trials_moved: Notify,
+    /// The permissions that `Offer` last told of an app: an install brings no version that wants more.
+    offered: Mutex<Offers>,
     /// Held while an app's override file is changed.
     overrides: Mutex<()>,
     /// Held while the file of the trials changes, and while a trial's removal looks and removes. Taken before `queue`.
@@ -198,6 +201,7 @@ impl Store {
             trying: Mutex::default(),
             told: Mutex::default(),
             trials_moved: Notify::new(),
+            offered: Mutex::new(Offers::of_login()),
             overrides: Mutex::default(),
             trials: Mutex::default(),
             files: Mutex::default(),
@@ -687,7 +691,10 @@ impl Store {
                     return snap::change(&snap, job.kind == Kind::Install, &cancel, progress).map(|()| true);
                 }
                 let done = match job.kind {
-                    Kind::Install => flatpak::install(&job.reference, &cancel, progress),
+                    Kind::Install => {
+                        let shown = lock(&this.0.offered).shown(&job.app);
+                        flatpak::install(&job.reference, shown, &cancel, progress)
+                    }
                     Kind::Update => {
                         let notes = updates::Notes::file()?;
                         updates::update(&job.app, &notes, &job.accepted, &cancel, Box::new(progress))
@@ -966,6 +973,7 @@ impl Store {
     async fn offer(&self, id: &str) -> Result<(u64, u64, u64, Vec<String>), Error> {
         let app = self.app(id)?;
         let offer = blocking(move || flatpak::offer(&app.reference)).await.map_err(|e| failed(&e))?;
+        lock(&self.0.offered).show(app.id, offer.permissions.clone());
         Ok((offer.download, offer.installed, offer.shared, offer.permissions))
     }
 

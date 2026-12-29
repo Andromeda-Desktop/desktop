@@ -6,6 +6,7 @@ source "$ANDROMEDA_HARNESS_LIB"
 cat >> "$ANDROMEDA_CONFIG" <<'EOF'
 
 [overview]
+style = "spaces"
 scroll_factor_horizontal = 0.5
 scroll_factor_vertical = 2.0
 
@@ -114,6 +115,7 @@ gap = 0
 [layout.scrolling]
 center_focused = "on_overflow"
 [overview]
+style = "spaces"
 scroll_factor_horizontal = 1.0
 scroll_factor_vertical = 1.0
 [output."HEADLESS-1"]

@@ -1214,6 +1214,18 @@ ANDROMEDA_TEST(overviewBackgroundBlurLoads) {
   CHECK(!store.config().overview.backgroundBlur);
 }
 
+ANDROMEDA_TEST(overviewStyleIsTheDeckUntilOneIsSaved) {
+  const TempConfig file;
+  ConfigStore& store = andromeda::configStore();
+  andromeda::configLoader().setRootPath(file.path(), true);
+  file.write("[overview]\ntitles = \"hover\"\n");
+  CHECK(andromeda::configLoader().reload().success);
+  CHECK(store.config().overview.style == andromeda::OverviewStyle::Deck);
+  file.write("[overview]\nstyle = \"spaces\"\n");
+  CHECK(andromeda::configLoader().reload().success);
+  CHECK(store.config().overview.style == andromeda::OverviewStyle::Spaces);
+}
+
 ANDROMEDA_TEST(overviewScrollFactorLoadsIndependently) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();

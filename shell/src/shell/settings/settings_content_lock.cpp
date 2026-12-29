@@ -209,10 +209,12 @@ namespace settings {
       const auto* dim = page.row("idle.behavior.dim");
       const auto* quiet = page.row("lockscreen.dnd");
       const auto* clock = page.row("lockscreen.clock_style");
+      const auto* eye = page.row("lockscreen.eye");
       const auto* logo = page.row("lockscreen.logo");
+      const auto* loginLogo = page.row("lockscreen.logo_on_login");
       const auto* widgets = page.row("lockscreen_widgets.enabled");
       const auto* theme = page.row("lockscreen.theme");
-      const bool more = page.opened(parts, "when-more", {off, dim, quiet, theme, clock, logo, widgets});
+      const bool more = page.opened(parts, "when-more", {off, dim, quiet, theme, clock, eye, logo, loginLogo, widgets});
       Flex& card = group::add(content, text("when"), scale, page.more(parts, "when-more", text("when-more")));
       addTimers(card, page);
       page.control(card, page.row("lockscreen.lock_before_suspend"), text("before-sleep"));
@@ -223,7 +225,9 @@ namespace settings {
         page.control(card, quiet, text("quiet"));
         page.words(card, theme, text("look"), {"andromeda", "ryoku"});
         page.control(card, clock, text("clock"));
+        page.control(card, eye, text("eye"));
         page.control(card, logo, text("logo"));
+        page.control(card, loginLogo, text("logo-login"));
         page.control(card, widgets, text("widgets"));
       }
       group::rule(card, scale);

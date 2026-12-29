@@ -1,3 +1,4 @@
+#include "chrome/fps_overlay.h"
 #include "chrome/ssd_frame.h"
 #include "config/config.h"
 #include "config/resolve.h"
@@ -190,10 +191,12 @@ namespace andromeda {
   // Every surface that draws is paced on its own: a game under Wine draws in a subsurface of its window.
   void View::paceFrame(ViewSurfaceWatch& watch) {
     const double limit = frameLimit();
-    const bool timed = limit > 0.0 || game();
+    const bool counted = resolvedRules().showFps.value_or(false);
+    const bool timed = limit > 0.0 || counted || game();
     if (!timed) {
       watch.times.reset();
       watch.limit.reset();
+      m_fpsBadge.reset();
       return;
     }
     const uint64_t now = monotonicNs();
@@ -201,6 +204,9 @@ namespace andromeda {
       watch.times = std::make_unique<FrameTimes>();
     }
     watch.times->add(now);
+    if (counted || m_fpsBadge != nullptr) {
+      syncFpsBadge();
+    }
     if (limit <= 0.0) {
       watch.limit.reset();
       return;
@@ -216,7 +222,29 @@ namespace andromeda {
     watch.limit->frame(now, output != nullptr ? output->paceDisplay() : FramePace::Display{});
   }
 
+  void View::syncFpsBadge() {
+    if (!resolvedRules().showFps.value_or(false)) {
+      m_fpsBadge.reset();
+      return;
+    }
+    const uint64_t now = monotonicNs();
+    // Every surface's rate is worked out to find the game's, so only when the number is due.
+    if (m_fpsBadge != nullptr && !m_fpsBadge->due(now)) {
+      return;
+    }
+    const FrameTimes* times = frameTimes();
+    if (times == nullptr || m_sceneTree == nullptr) {
+      return;
+    }
+    if (m_fpsBadge == nullptr) {
+      m_fpsBadge = std::make_unique<FpsBadge>(wl_display_get_event_loop(m_model.device.display()), m_sceneTree);
+    }
+    const Output* output = currentOutput();
+    m_fpsBadge->show(now, *times, output != nullptr ? output->wlr() : nullptr);
+  }
+
   void View::clearViewSurfaceWatches() {
+    m_fpsBadge.reset();
     for (const auto& watch : m_viewSurfaceWatches) {
       wl_list_remove(&watch->commit.link);
       wl_list_remove(&watch->newSubsurface.link);

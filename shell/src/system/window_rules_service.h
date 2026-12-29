@@ -3,6 +3,7 @@
 #include "system/window_rule_settings.h"
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -26,7 +27,7 @@ public:
   [[nodiscard]] const std::vector<WindowRuleInfo>& rules() const noexcept { return m_rules; }
   // False until the compositor has answered once.
   [[nodiscard]] bool ready() const noexcept { return m_ready; }
-  // What Settings and the window menu set for `appId`.
+  // What Settings and the window menu set for `appId`, with a change still on its way to the compositor.
   [[nodiscard]] WindowRuleSettings own(const std::string& appId) const;
   // Replaces it; empty settings remove the app's rule. `failed` gets the reason when the compositor refuses.
   void set(const std::string& appId, const WindowRuleSettings& settings, std::function<void(std::string)> failed = {});
@@ -37,9 +38,19 @@ public:
   void removeListener(int token);
 
 private:
-  void refresh();
+  void refresh(std::function<void()> first = {}); // `first` runs before the listeners hear of the answer
+  void notify();
+  void settle(const std::string& appId, int asked);
+
+  struct Pending {
+    WindowRuleSettings settings;
+    int asked = 0;
+  };
 
   std::unique_ptr<sdbus::IProxy> m_apps;
+  // SetWindowRule replaces the whole rule, so a second change builds on the first one before the list shows it.
+  std::map<std::string, Pending> m_pending;
+  int m_asked = 0;
   std::vector<WindowRuleInfo> m_rules;
   bool m_ready = false;
   std::vector<std::pair<int, Listener>> m_listeners;

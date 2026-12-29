@@ -101,7 +101,9 @@
 #include "util/main_loop_worker.h"
 #include "util/private_state_file.h"
 #include "util/surface_client.h"
+#include "view/game_identity.h"
 #include "view/close_snapshots.h"
+#include "view/popup.h"
 #include "view/view.h"
 #include "wlr.h"
 #include "workspace/scratchpad.h"
@@ -278,6 +280,19 @@ namespace andromeda {
     }
     bool peerAlive(const ipc::Peer& peer) { return processRunning(peer.pidfd); }
 
+    // A container or sandbox chooses what lies at a path inside it. A process with mounts of its own counts as `exe`
+    // only when that is the very file this process sees there.
+    bool sameBinary(pid_t pid, std::string_view exe) {
+      struct stat theirs{};
+      struct stat ours{};
+      const auto same = [&] { return theirs.st_dev == ours.st_dev && theirs.st_ino == ours.st_ino; };
+      if (stat(std::format("/proc/{}/ns/mnt", pid).c_str(), &theirs) == 0 && stat("/proc/self/ns/mnt", &ours) == 0 && same()) {
+        return true;
+      }
+      return stat(std::format("/proc/{}/exe", pid).c_str(), &theirs) == 0 && stat(std::string(exe).c_str(), &ours) == 0
+          && same();
+    }
+
     // The client's binary: SO_PEERPIDFD on its socket, /proc/<pid>/exe, then the pidfd must still name a live
     // process. No pidfd, no identity.
     std::string clientBinary(const wl_client* client) {
@@ -287,10 +302,11 @@ namespace andromeda {
       }
       std::error_code ec;
       const std::string exe = std::filesystem::read_symlink(std::format("/proc/{}/exe", peer->pid), ec).native();
-      if (ec || !peerAlive(*peer)) {
+      const std::string path(stripDeleted(exe));
+      if (ec || !sameBinary(peer->pid, path) || !peerAlive(*peer)) {
         return {};
       }
-      return std::string(stripDeleted(exe));
+      return path;
     }
 
     std::string readProcFile(pid_t pid, std::string_view name) {
@@ -1022,8 +1038,8 @@ namespace andromeda {
           wlr_scene_node_set_capture_excluded(&tree->node, on);
         }
       };
-      if (const wlr_xdg_popup* popup = wlr_xdg_popup_try_from_wlr_surface(root)) {
-        set(static_cast<wlr_scene_tree*>(popup->base->data));
+      if (wlr_xdg_popup_try_from_wlr_surface(root) != nullptr) {
+        set(Popup::treeOf(root));
         if (View* view = View::fromSurface(root)) {
           view->refreshCaptureHidden();
         }
@@ -1302,6 +1318,9 @@ namespace andromeda {
       if (View* view = View::fromSurface(wlr_surface_get_root_surface(surface))) {
         view->refreshCaptureHidden();
       }
+      if (m_overview != nullptr) {
+        m_overview->guardDeckPictures();
+      }
       // The screen stays as it is, but what a capture may show of it changed.
       for (const auto& output : outputs()) {
         if (outputCaptureListening(output->wlr())) {
@@ -1315,6 +1334,9 @@ namespace andromeda {
     });
     m_protocols.dskSurfaces->setCaptureExclusionHandler([this](wlr_surface* surface) {
       syncCaptureExclusion(surface);
+      if (m_overview != nullptr) {
+        m_overview->guardDeckPictures();
+      }
     });
     m_protocols.dskSurfaces->setLaunchFromHandler(
         [this](wl_client* /*client*/, wlr_surface* surface, const wlr_box& box) { setLaunchFrom(surface, box); }
@@ -1689,6 +1711,23 @@ namespace andromeda {
     }
   }
 
+  void Server::findGameEntry(const std::string& appId) {
+    if (m_sessionState.stopping()) {
+      return;
+    }
+    if (m_gameEntries == nullptr) {
+      m_gameEntries = std::make_unique<MainLoopWorker>(wl_display_get_event_loop(m_device.display()), "andro-games");
+    }
+    m_gameEntries->post<bool>([appId] { return desktopEntryIsGame(appId); }, [this, appId](bool found) {
+      if (!found) {
+        return;
+      }
+      for (const auto& view : views()) {
+        view->gameEntryFound(appId);
+      }
+    });
+  }
+
   View* Server::fullscreenGame() const {
     if (sessionLocked()) {
       return nullptr;
@@ -1720,6 +1759,7 @@ namespace andromeda {
     m_keyboards->stopSystemKeymap();
     setFileWriteDonePoster({});
     m_fileWriteDone.reset();
+    m_gameEntries.reset();
     m_layerShellPermissions.reset();
     scanout_keeper::finishRelease();
     if (m_cursor != nullptr) {

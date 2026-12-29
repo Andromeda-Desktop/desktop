@@ -18,6 +18,7 @@ namespace andromeda {
       void onWorkspaceArranged(Workspace* /*workspace*/) override {}
       void onWorkspaceInventoryChanged(WorkspaceGroup* /*group*/) override {}
       void onDesktopLayerChanged(Output* /*output*/) override {}
+      void onDesktopAlone() override {}
       void drawDeckFrame(const Output* /*output*/) override {}
     };
   } // namespace

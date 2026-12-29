@@ -108,8 +108,13 @@ pub fn upgrade(
     }
     if !dry_run {
         let out = apt_get().args(["-qq", "update"]).output().context("apt-get update")?;
+        let said = String::from_utf8_lossy(&out.stderr);
         if !out.status.success() {
-            bail!("apt-get update: {}", String::from_utf8_lossy(&out.stderr).trim());
+            bail!("apt-get update: {}", said.trim());
+        }
+        // The other sources' updates go on; Software Update's own check names the source that failed.
+        if !said.trim().is_empty() {
+            log::warn!("apt-get update: {}", said.trim());
         }
     }
     let sim = apt_get().args(["-s", "dist-upgrade"]).output().context("apt-get -s dist-upgrade")?;
@@ -156,7 +161,9 @@ fn upgrade_andromeda(
     if !dry_run {
         let source = format!("Dir::Etc::sourcelist={}", andromeda_update::repo::APT_SOURCE);
         let out = apt_get()
-            .args(["-qq", "-o", &source, "-o", "Dir::Etc::sourceparts=-", "-o", "APT::Get::List-Cleanup=0", "update"])
+            .args(["-qq", "-o", &source, "-o", "Dir::Etc::sourceparts=-", "-o", "APT::Get::List-Cleanup=0"])
+            // Else a list that is unsigned or did not come counts as "nothing new".
+            .args(["-o", "APT::Update::Error-Mode=any", "update"])
             .output()
             .context("apt-get update")?;
         if !out.status.success() {

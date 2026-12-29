@@ -11,6 +11,9 @@ on:
       - ".github/workflows/check-link.yml"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: check-link-${{ github.ref }}
   cancel-in-progress: true

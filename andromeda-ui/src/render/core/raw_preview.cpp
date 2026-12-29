@@ -199,7 +199,7 @@ namespace {
   void olympus(const Tiff& tiff, const Tiff::Tag& notes, Best& best) {
     const Bytes own = part(tiff.file, notes.at, notes.count);
     const std::uint64_t block = begins(own, std::string_view("OLYMPUS\0", 8)) ? 12 : begins(own, std::string_view("OM SYSTEM\0", 10)) ? 16 : 0;
-    if (block == 0) {
+    if (block == 0 || own.size() < block) {
       return;
     }
     // Its offsets count from the notes, and may lead past them.

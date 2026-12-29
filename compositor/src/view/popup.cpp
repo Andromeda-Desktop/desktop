@@ -90,7 +90,7 @@ namespace andromeda {
     if (read.goesOnOver) {
       m_inks.choose(*read.goesOnOver);
     }
-    if (m_inks.choosing()) {
+    if (m_inks.choosing() && m_tree != nullptr) {
       const auto parent = std::ranges::find_if(livePopups(), [this](const Popup* other) {
         return other->m_popup->base->surface == m_popup->parent;
       });
@@ -98,7 +98,7 @@ namespace andromeda {
       const RoleInks* from = parent != livePopups().end() ? &(*parent)->m_inks : layer != nullptr ? &layer->inks() : nullptr;
       if (from == nullptr || !m_inks.adopt(*from)) {
         // The scene node takes the place the popup is configured with only once the client acks it.
-        wlr_scene_tree* tree = static_cast<wlr_scene_tree*>(m_popup->base->data)->node.parent;
+        wlr_scene_tree* tree = m_tree->node.parent;
         const wlr_box& at = m_popup->scheduled.geometry;
         wlr_box behind = read.opening;
         int x = 0;
@@ -132,7 +132,7 @@ namespace andromeda {
     }
     const DskSurfaceManager::ShapeMotion& shape = *state->shapes.front();
     const wlr_box& geometry = m_popup->base->geometry;
-    auto* tree = static_cast<wlr_scene_tree*>(m_popup->base->data);
+    wlr_scene_tree* tree = m_tree;
     m_glass = drawDskShape(
         m_blur, *state, shape, tree, m_popup->base->surface, wlr_box{0, 0, geometry.width, geometry.height}, geometry,
         options, 1.0F, &m_inks, ShapeMeasures::Density
@@ -209,19 +209,31 @@ namespace andromeda {
     });
   }
 
+  wlr_scene_tree* Popup::treeOf(const wlr_surface* surface) {
+    const auto popup = std::ranges::find_if(livePopups(), [surface](const Popup* other) {
+      return other->m_popup->base->surface == surface;
+    });
+    return popup != livePopups().end() ? (*popup)->m_tree.get() : nullptr;
+  }
+
+  wlr_scene_tree* Popup::parentTree(const wlr_xdg_popup* popup) {
+    // A client may keep the xdg_surface of a popup that is gone, or that was never placed, and name it as a parent.
+    const wlr_xdg_toplevel* toplevel = wlr_xdg_toplevel_try_from_wlr_surface(popup->parent);
+    return toplevel != nullptr ? static_cast<wlr_scene_tree*>(toplevel->base->data) : treeOf(popup->parent);
+  }
+
   Popup::Popup(const ModelContext& model, wlr_xdg_popup* popup, wlr_scene_tree* parentTree, wlr_scene_tree* captureTree)
       : m_model(model), m_popup(popup) {
     if (parentTree == nullptr) {
-      wlr_xdg_surface* parent = wlr_xdg_surface_try_from_wlr_surface(m_popup->parent);
-      assert(parent != nullptr);
-      parentTree = static_cast<wlr_scene_tree*>(parent->data);
+      parentTree = Popup::parentTree(m_popup);
+      assert(parentTree != nullptr);
     }
     const auto parent = std::ranges::find_if(livePopups(), [this](const Popup* other) {
       return other->m_popup->base->surface == m_popup->parent;
     });
     m_host = parent != livePopups().end() ? (*parent)->m_host.get() : parentTree;
     wlr_scene_tree* tree = wlr_scene_xdg_surface_create(parentTree, m_popup->base);
-    m_popup->base->data = tree;
+    m_tree = tree;
     if (tree != nullptr) {
       // wlr_scene_xdg_surface_create makes the surface tree the first child.
       m_surfaces = wlr_scene_tree_from_node(wl_container_of(tree->children.next, &m_surfaces->node, link));
@@ -404,6 +416,9 @@ namespace andromeda {
   }
 
   void Popup::updateGlass() {
+    if (m_tree == nullptr) {
+      return;
+    }
     // The first commit has no place yet: handleCommit reads its glass once it is unconstrained.
     if (!m_popup->base->initial_commit) {
       syncInks();
@@ -411,8 +426,7 @@ namespace andromeda {
     const PopupGlass glass = popupGlass();
     if (!updateShapeGlass(glass.options)) {
       drawPopupGlass(
-          m_blur, glass, m_motion.motion(), static_cast<wlr_scene_tree*>(m_popup->base->data), m_popup->base->surface,
-          m_popup->base->geometry
+          m_blur, glass, m_motion.motion(), m_tree, m_popup->base->surface, m_popup->base->geometry
       );
     }
   }

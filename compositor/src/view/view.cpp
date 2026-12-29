@@ -1,5 +1,6 @@
 #include "view/view.h"
 
+#include "chrome/fps_overlay.h"
 #include "chrome/ssd_frame.h"
 #include "config/config.h"
 #include "config/resolve.h"

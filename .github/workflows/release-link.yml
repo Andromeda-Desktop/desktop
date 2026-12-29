@@ -56,6 +56,7 @@ jobs:
         run: |
           gh release download "$TAG" -R Andromeda-Desktop/link -p 'andromeda-link-[0-9]*-x86_64.pkg.tar.zst' \
             -p 'andromeda-link-window-[0-9]*-x86_64.pkg.tar.zst' -D pkg
+          tools/link-packages-check.sh pkg
           tools/repo-publish.sh arch repo pkg
 
   # The self-update manifest of Andromeda Link.app; it names the zip in Link's own release. It runs every hour, not
@@ -114,4 +115,5 @@ jobs:
           # The window deb is built per base: Ubuntu 26.04 for repo, Debian testing for debian.
           gh release download "$TAG" -R Andromeda-Desktop/link -p 'andromeda-link_*_amd64.deb' \
             -p "andromeda-link-window-${{ matrix.target == 'repo' && 'ubuntu' || 'debian' }}_*_amd64.deb" -D debs
+          tools/link-packages-check.sh debs
           tools/repo-publish.sh apt ${{ matrix.target }} debs

@@ -1,16 +1,44 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <unordered_map>
 
+struct wl_event_loop;
 struct wl_event_source;
 struct wlr_output;
 struct wlr_output_event_present;
+struct wlr_scene_buffer;
 struct wlr_scene_tree;
 
 namespace andromeda {
+  class FrameTimes;
   class RenderDevice;
   class Screens;
+
+  // A window's frame rate in its corner, redrawn by its frames at most once a second; 0 after two seconds without one.
+  class FpsBadge {
+  public:
+    FpsBadge(wl_event_loop* loop, wlr_scene_tree* window);
+    ~FpsBadge();
+
+    FpsBadge(const FpsBadge&) = delete;
+    FpsBadge& operator=(const FpsBadge&) = delete;
+
+    [[nodiscard]] bool due(std::uint64_t nowNs) const;
+    void show(std::uint64_t nowNs, const FrameTimes& times, const wlr_output* output);
+
+  private:
+    static int onStale(void* data);
+    void draw(long rate, double scale);
+
+    wlr_scene_tree* m_window;
+    wl_event_source* m_stale;
+    wlr_scene_buffer* m_node = nullptr;
+    std::uint64_t m_drawnNs = 0;
+    std::string m_markup; // what the node shows, at m_scale
+    double m_scale = 0.0;
+  };
 
   // Per-output readout in the top-right corner of the usable area (below a bar): the mode's refresh rate, frames actually presented in the last
   // second, the shortest and longest flip interval, and adaptive-sync state. Counts present events, so with VRR on

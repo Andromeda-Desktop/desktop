@@ -317,9 +317,7 @@ namespace viewer {
 
   AppWindow& ViewerApp::createWindow() {
     AppWindow& window = addWindow({.appId = info().id, .title = info().name, .width = 1100, .height = 760,
-                                       // The caption's page field, zoom and tools fit beside a shown sidebar from this
-                                       // width, and the sidebar stays a full list (no icon rail).
-                                       .minWidth = 760,
+                                       .minWidth = 480,
                                        .sidebarWidth = Tokens::componentSidebarWidth,
                                        .material = AppWindow::Material::Glass,
                                        .contentCard = true,

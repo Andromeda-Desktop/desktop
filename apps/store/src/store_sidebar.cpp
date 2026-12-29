@@ -44,11 +44,10 @@ StoreSidebar::StoreSidebar(
       auto title = ui::column({.align = FlexAlign::Stretch});
       title->setPadding(Tokens::componentSidebarGroupTop * scale, 0.0F, Tokens::componentSidebarGroupBottom * scale,
                         Tokens::componentSidebarRowInset * scale);
-      if (!rail) {
-        title->addChild(ui::label({.text = entry.group, .fontSize = Tokens::typeFootnote.size * scale,
-                                   .fontWeight = FontWeight::SemiBold, .color = colorSpecFromRole(ColorRole::Label2),
-                                   .maxLines = 1}));
-      }
+      title->addChild(ui::label({.text = entry.group, .fontSize = Tokens::typeFootnote.size * scale,
+                                 .fontWeight = FontWeight::SemiBold, .color = colorSpecFromRole(ColorRole::Label2),
+                                 .maxLines = 1}));
+      title->setOpacity(rail ? 0.0F : 1.0F); // its room stays: an icon has the same height in the strip and the sidebar
       list->addChild(std::move(title));
     }
     auto row = std::make_unique<StatusRow>(scale);

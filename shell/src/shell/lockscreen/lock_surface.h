@@ -86,6 +86,10 @@ void setLockClockPowerSaver(bool powerSaver);
 [[nodiscard]] AuthClockOptions lockClockOptions(const LockscreenConfig& lock, bool h24);
 // The Andromeda logo from the config; `play` and `waiting` as in lockGreetingOptions.
 [[nodiscard]] AuthLogoOptions lockLogoOptions(const LockscreenConfig& lock, std::uint32_t play, bool waiting = false);
+// The logo's eye on its own (lockscreen.eye): not beside the whole logo, which has it on the A.
+[[nodiscard]] bool lockEyeShown(const LockscreenConfig& lock) noexcept;
+// The eye fields of the auth column; `arrivals` counts the times the lock screen came up or the computer woke on it.
+void fillLockEye(AuthColumn::State& state, const LockscreenConfig& lock, std::uint32_t arrivals);
 // The lock screen greeting from the config; `play` is the surface's play count (LockSurface::playIntro).
 // `waiting`: a play is on its way, so the greeting stays hidden until it starts.
 [[nodiscard]] AuthGreetingOptions
@@ -424,6 +428,7 @@ private:
   // Times the greeting and the logo were asked to play; the auth column plays on each new value.
   std::uint32_t m_greetingPlay = 0;
   std::uint32_t m_logoPlay = 0;
+  std::uint32_t m_eyeArrivals = 0;
   void startIntro(LockIntro intro);
   // A play asked for while the enter transition still covers the column waits for it to end.
   LockIntro m_introAfterEnter;

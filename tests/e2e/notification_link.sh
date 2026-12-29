@@ -18,12 +18,12 @@ printf '[Default Applications]\nx-scheme-handler/https=test-browser.desktop\n' >
 
 with_noctalia '
   fail() { echo "FAIL: $*" >&2; ls "$OUT" >&2; exit 1; }
-  # Where the banner under the island says $1, on the 1280 px output; nothing when it does not.
+  # Where the banner in the upper right corner of the 1280 px output says $1; nothing when it does not.
   find_word() {
-    grim -g "440,0 400x170" "$OUT/now.png" &&
+    grim -g "860,46 420x170" "$OUT/now.png" &&
       magick "$OUT/now.png" -colorspace Gray -resize 300% -negate -threshold 45% "$OUT/ocr.png" &&
       tesseract "$OUT/ocr.png" - --psm 6 tsv 2> /dev/null |
-        awk -F "\t" -v word="$1" "tolower(\$12) ~ word { print 440 + int((\$7 + \$9 / 2) / 3), int((\$8 + \$10 / 2) / 3); exit }"
+        awk -F "\t" -v word="$1" "tolower(\$12) ~ word { print 860 + int((\$7 + \$9 / 2) / 3), 46 + int((\$8 + \$10 / 2) / 3); exit }"
   }
   shown() { at=$(find_word "example\\\\.com$"); [[ -n $at ]]; }
   # A pointer that stays: the shell binds one after it appears, so a click from a client of its own can come first and be lost.

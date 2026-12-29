@@ -13,6 +13,7 @@
 #include "shell/lockscreen/lock_intro.h"
 #include "shell/lockscreen/lock_lifecycle.h"
 #include "shell/lockscreen/lockscreen_transition.h"
+#include "shell/lockscreen/password_pause.h"
 #include "shell/lockscreen/password_requirement.h"
 
 #include <chrono>
@@ -388,6 +389,7 @@ private:
   // fingerprint too.
   static constexpr int kMaxRejectedPasswords = 3;
   int m_rejectedPasswords = 0;
+  PasswordPause m_passwordPause;
   AuthColumn::Status m_statusIsland;
   std::uint32_t m_clockGradientFrom = 0;
   std::uint32_t m_clockGradientTo = 0;

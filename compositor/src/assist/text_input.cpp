@@ -13,6 +13,7 @@
 #include "policy/seat_part.h"
 #include "scene/scene_layers.h"
 #include "seat/keyboards.h"
+#include "view/popup.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -672,6 +673,14 @@ namespace andromeda {
     wlr_input_method_v2_send_done(m_inputMethod);
   }
 
+  namespace {
+    // A popup keeps its own tree: its surface can outlive it.
+    wlr_scene_tree* sceneTreeOf(const wlr_xdg_surface& xdg) {
+      return xdg.role == WLR_XDG_SURFACE_ROLE_POPUP ? andromeda::Popup::treeOf(xdg.surface)
+                                                    : static_cast<wlr_scene_tree*>(xdg.data);
+    }
+  } // namespace
+
   std::optional<wlr_box> InputMethodRelay::cursorRectInLayout() const {
     if (m_activeTextInput == nullptr || m_focusedSurface == nullptr) {
       return std::nullopt;
@@ -684,8 +693,8 @@ namespace andromeda {
 
     wlr_surface* root = wlr_surface_get_root_surface(m_focusedSurface);
     if (wlr_xdg_surface* xdg = root != nullptr ? wlr_xdg_surface_try_from_wlr_surface(root) : nullptr;
-        xdg != nullptr && xdg->data != nullptr) {
-      auto* tree = static_cast<wlr_scene_tree*>(xdg->data);
+        xdg != nullptr && sceneTreeOf(*xdg) != nullptr) {
+      wlr_scene_tree* tree = sceneTreeOf(*xdg);
       int lx = 0;
       int ly = 0;
       wlr_scene_node_coords(&tree->node, &lx, &ly);

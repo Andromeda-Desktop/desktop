@@ -32,14 +32,14 @@ k = (2 pi / d)^2, damping ratio z = 1 - b, mass 1. Settle = time until the error
 | open | 0.30 | 0.10 | 439 | 0.90 | 340 ms | 0.2 % | a surface grows from its source (user, 2026-11-07: 0.42 / 0.22 felt slow and late) |
 | zoom | 0.34 | 0.20 | 342 | 0.80 | 390 ms | 1.5 % | the overview opens: the desktop zooms into its frame, overshoots, relaxes (user, 2026-11-20: open's 0.2 % felt stiff) |
 | close | 0.24 | 0 | 685 | 1.00 | 280 ms | 0 | a surface returns to its source, dismissals |
-| morph | 0.46 | 0.18 | 187 | 0.82 | 470 ms | 1.0 % | center island expands (media, banner, OSD, live activity) |
+| morph | 0.46 | 0.18 | 187 | 0.82 | 470 ms | 1.0 % | center island expands (media, OSD, live activity) |
 | collapse | 0.42 | 0.20 | 224 | 0.80 | 470 ms | 1.5 % | center island returns to rest |
 | page | 0.32 | 0.05 | 386 | 0.95 | 330 ms | 0 + velocity | pages, workspaces, gesture release (carries finger velocity) |
 | press | 0.12 | 0 | 2742 | 1.00 | 140 ms | 0 | press down |
 | release | 0.32 | 0.25 | 386 | 0.75 | 370 ms | 2.8 % | release after a press |
 | fade | 0.16 | 0 | 1542 | 1.00 | 190 ms | 0 | opacity, colour, blur in |
 | fade_out | 0.10 | 0 | 3948 | 1.00 | 120 ms | 0 | opacity, colour, blur out |
-| follow | 0.12 | 0 | 2742 | 1.00 | 140 ms | 0 | motion a window open or close causes: left island width and title |
+| follow | 0.12 | 0 | 2742 | 1.00 | 140 ms | 0 | motion a window open or close causes: the app's name and window title where the bar is one strip |
 
 Overshoot is a fraction of the travel: a 360 px sheet that opens with 1.9 % passes its rest size by 7 px, enough to
 feel alive, small enough not to read as a wobble.
@@ -98,10 +98,11 @@ focused control as the source; global shortcuts use the island that owns the sur
 | P4 | Toggle | click / Space | knob travels on snap; while pressed the knob widens by 6 px toward the travel side; track colour on fade |
 | P5 | Sheet from island | click island, drag, shortcut | Grow: clip x, y, w, h, radius (16 -> 28), elevation (E2 -> E3) on open; tint regular -> thick on fade; the island-facing edge stays fixed; tiles stagger in |
 | P6 | Sheet follows the finger | drag down from the island | clip tracks the pointer 1:1 with 8 px slop; release projects the end point and settles on page with the finger's velocity (§7.7) |
-| P7 | Center island morph | media, banner, OSD, call | Morph on morph; back to rest on collapse; elevation E2 -> E3 -> E2 on the same spring; faces cross (§7.4) |
+| P7 | Center island morph | media, OSD, call | Morph on morph; back to rest on collapse; elevation E2 -> E3 -> E2 on the same spring; faces cross (§7.4) |
 | P7a | Center island rest change | music starts or stops, a call or recording, a privacy dot | the width on morph when it grows, collapse when it shrinks; an element in both states (the time) moves on that spring from its old place to its new one; an element that leaves fades out in the first quarter of the travel and shrinks to 0.92 in place; one that arrives fades in from 50 % of the travel, from 0.92 (§7.4 Cross the faces), and moves with its nearest neighbour in both states (the next element, else the previous one), so the gaps are final throughout |
-| P8 | Banner stack | second banner arrives | the old banner moves down 8 and scales to 0.96 on move; the new one Morphs out of the island; three visible, older ones stack behind |
-| P9 | Banner dismiss | swipe up / right, timeout | swipe: follows the finger, release on page with velocity, then fade_out; timeout: Return into the island on close |
+| P7b | App island change | another app comes to the front, the last one closes | the width on morph when it grows, collapse when it shrinks; the app's icon and name are one face, and the two faces overlap so the island is never empty: the last one fades out over the first half of the travel, the next one in from 15 % of it, both to and from 0.92 in place; a name the island has no room for yet ends softly before the arrow, which keeps its distance to the island's end. Without an app the island closes on close and is out of sight halfway: no empty circle is left to blink. It opens on open. A panel, the launcher or a menu that takes the keyboard is no change: the island and the dock in the panel (§9.4) keep the app the user was in (user, 2026-12-28: "its appearing and closing expand contract all feels cheap") |
+| P8 | Banner stack | a banner arrives | the first Grows at its corner (the screen's end, the bar's side): scale 0.92 -> 1 on open, opacity along it; a second one: the old banner moves 8 away from the bar and scales to 0.96, the new one takes its card; three visible, older ones stack behind |
+| P9 | Banner dismiss | swipe up / right, timeout | swipe: follows the finger, release on page with velocity, then fade_out; timeout: Return to its corner on close, scale 1 -> 0.92 with the opacity (§7.5: it has no source on the screen); after a swipe the next one Grows as the first did |
 | P10 | Menu / popover | click a button, right-click | Grow from the anchor corner (button edge or pointer point): scale 0.92 -> 1 on open with opacity on fade; Return: opacity on fade_out with scale 1 -> 0.96 toward the anchor on close |
 | P11 | Dialog | an app or the shell asks | from the triggering control if known, else the parent window centre: scale 0.96 -> 1 on open, opacity fade, scrim fade; Return on close |
 | P12 | Page / workspace | swipe, keys, click | Slide: incoming and outgoing move together 1:1 with a 32 px gap (for workspaces the room the bar and the dock keep counts toward it, a fullscreen window needs all 32); deeper level: outgoing moves 30 % and dims 10 % (parallax); back reverses |

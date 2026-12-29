@@ -8,11 +8,13 @@
 #include <array>
 #include <cmath>
 #include <ranges>
+#include <utility>
 
 namespace desktop_edit {
   namespace {
 
     using desktop_widgets::WidgetBox;
+    using desktop_widgets::WidgetSize;
 
     constexpr std::array kFilters = {
         GalleryFilter::ForYou, GalleryFilter::Time,    GalleryFilter::Weather, GalleryFilter::Music,
@@ -52,6 +54,45 @@ namespace desktop_edit {
         return Category::Notes;
       }
       return std::nullopt;
+    }
+
+    std::string_view sizeNameKey(WidgetSize size) {
+      switch (size) {
+      case WidgetSize::Mini:
+        return "desktop-widgets.edit.size-mini";
+      case WidgetSize::Small:
+        break;
+      case WidgetSize::Medium:
+        return "desktop-widgets.edit.size-medium";
+      case WidgetSize::Large:
+        return "desktop-widgets.edit.size-large";
+      }
+      return "desktop-widgets.edit.size-small";
+    }
+
+    void addOffers(std::vector<Offer>& offers, const CatalogueEntry& entry, bool all) {
+      const std::string name = i18n::tr(entry.nameKey);
+      const auto offer = [&](std::string shown, WidgetSize size, const CatalogueVariant* variant) {
+        offers.push_back(
+            {.type = std::string(entry.type), .name = std::move(shown), .entry = &entry, .size = size,
+             .variant = variant}
+        );
+      };
+      // A clock is as large as its digits, and a symbol shows no size: theirs are no choice here.
+      if (!all || entry.ownFootprint || !entry.symbol.empty() || entry.sizes.size() == 1) {
+        offer(name, entry.defaultSize, nullptr);
+      } else {
+        for (const WidgetSize size : entry.sizes) {
+          offer(
+              i18n::tr("desktop-widgets.edit.sized", "name", name, "size", i18n::tr(sizeNameKey(size))), size, nullptr
+          );
+        }
+      }
+      if (all) {
+        for (const CatalogueVariant& variant : entry.variants) {
+          offer(i18n::tr(variant.nameKey), entry.defaultSize, &variant);
+        }
+      }
     }
 
     // Beside the widget, on the side it reads towards where there is room, between the bar and the gallery.
@@ -375,15 +416,45 @@ namespace desktop_edit {
     return filter == GalleryFilter::Plugins ? "desktop-widgets.edit.plugins" : "desktop-widgets.edit.for-you";
   }
 
+  std::string Offer::key() const {
+    const auto at = variant != nullptr ? variant - entry->variants.data() + 1 : 0;
+    return type + "#" + std::to_string(static_cast<int>(size)) + "#" + std::to_string(at);
+  }
+
+  std::unordered_map<std::string, WidgetSettingValue> Offer::previewSettings() const {
+    if (entry == nullptr) {
+      return {};
+    }
+    // An older widget has no sample look of its own: it shows as it would start.
+    auto settings = entry->still ? entry->newSettings : entry->previewSettings;
+    if (variant != nullptr) {
+      for (const auto& [setting, value] : variant->settings) {
+        settings.insert_or_assign(setting, value);
+      }
+    }
+    return settings;
+  }
+
+  std::unordered_map<std::string, WidgetSettingValue> Offer::newSettings() const {
+    auto settings = entry != nullptr ? entry->newSettings : std::unordered_map<std::string, WidgetSettingValue>{};
+    if (variant != nullptr) {
+      for (const auto& [setting, value] : variant->settings) {
+        settings.insert_or_assign(setting, value);
+      }
+    }
+    return settings;
+  }
+
   std::vector<Offer> galleryOffers(
       GalleryFilter filter, std::string_view query, const Availability& available, std::span<const PluginKind> plugins
   ) {
     std::vector<Offer> offers;
     const std::optional<Category> category = categoryOf(filter);
     if (filter != GalleryFilter::Plugins) {
+      const bool all = category.has_value() || !foldQuery(query).empty();
       for (const CatalogueEntry* entry : search(query, available)) {
         if (!category || entry->category == *category) {
-          offers.push_back({std::string(entry->type), i18n::tr(entry->nameKey), entry});
+          addOffers(offers, *entry, all);
         }
       }
     }
@@ -393,7 +464,7 @@ namespace desktop_edit {
     const std::string folded = foldQuery(query);
     for (const PluginKind& plugin : plugins) {
       if (foldQuery(plugin.name).contains(folded)) {
-        offers.push_back({plugin.type, plugin.name, nullptr});
+        offers.push_back({.type = plugin.type, .name = plugin.name});
       }
     }
     return offers;

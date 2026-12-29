@@ -63,7 +63,11 @@ AppMenuRegistrar::AppMenuRegistrar(SessionBus& bus) : m_bus(bus) {
               }),
           sdbus::registerMethod("GetMenus").withOutputParamNames("menus").implementedAs([this] {
             std::vector<sdbus::Struct<std::uint32_t, sdbus::BusName, sdbus::ObjectPath>> menus;
+            const auto caller = busCaller(m_bus.connection(), m_object->getCurrentlyProcessedMessage().getSender());
             for (const auto& [key, menu] : m_menus) {
+              if (!caller.has_value() || menu.instanceId != caller->instanceId && !caller->instanceId.empty()) {
+                continue; // a sandboxed app sees its own windows only
+              }
               menus.emplace_back(key.first, sdbus::BusName{key.second}, sdbus::ObjectPath{menu.path});
             }
             return menus;
@@ -121,16 +125,28 @@ void AppMenuRegistrar::requestName() {
   }
 }
 
-std::optional<std::pair<std::string, std::string>> AppMenuRegistrar::menuForWindow(std::uint32_t windowId) const {
+std::optional<std::pair<std::string, std::string>> 
+AppMenuRegistrar::menuForWindow(std::uint32_t windowId, std::int32_t windowPid) const {
   if (windowId == 0) {
     return std::nullopt;
   }
   // An id another client still holds after its window closed may be reused: the newest registration wins.
   const Menu* newest = nullptr;
   const std::string* sender = nullptr;
+  std::optional<std::string> windowInstance; // asked only for a sandboxed app's menu
+  const auto fits = [&](const Menu& menu) {
+    if (menu.instanceId.empty()) {
+      return true;
+    }
+    if (!windowInstance.has_value()) {
+      const auto owner = windowPid > 0 ? processCaller(static_cast<std::uint32_t>(windowPid)) : std::nullopt;
+      windowInstance = owner.has_value() ? owner->instanceId : std::string{};
+    }
+    return menu.instanceId == *windowInstance;
+  };
   for (auto it = m_menus.lower_bound({windowId, std::string{}}); it != m_menus.end() && it->first.first == windowId;
        ++it) {
-    if (newest == nullptr || it->second.order > newest->order) {
+    if ((newest == nullptr || it->second.order > newest->order) && fits(it->second)) {
       newest = &it->second;
       sender = &it->first.second;
     }

@@ -29,9 +29,9 @@ namespace notes {
     return row;
   }
 
-  Sidebar::Sidebar(float scale, const std::vector<std::string>& notebooks, const Counts& counts,
+  Sidebar::Sidebar(float scale, bool strip, const std::vector<std::string>& notebooks, const Counts& counts,
                    const Selection& selection, const std::string& query, Actions actions)
-      : m_scale(scale), m_actions(std::move(actions)), m_selection(selection) {
+      : m_scale(scale), m_strip(strip), m_actions(std::move(actions)), m_selection(selection) {
     const float s = scale;
     setDirection(FlexDirection::Vertical);
     setAlign(FlexAlign::Stretch);
@@ -70,6 +70,10 @@ namespace notes {
                                  .height = Tokens::sizeControlS * s,
                                  .onClick = [this] { m_actions.newNotebook(); }}));
     addChild(ui::box({.height = Tokens::componentSidebarGroupTop * s}));
+    if (strip) { // its room stays
+      header->setOpacity(0.0F);
+      header->setHitTestVisible(false);
+    }
     addChild(std::move(header));
     addChild(ui::box({.height = Tokens::componentSidebarGroupBottom * s}));
 
@@ -112,6 +116,9 @@ namespace notes {
                         .minHeight = Tokens::componentSidebarRow * s,
                         .onClick = [this, selection] { m_actions.select(selection); }});
     row->setAccessible({.role = AccessibleRole::Button, .name = name});
+    if (m_strip) {
+      row->setJustify(FlexJustify::Center);
+    }
     if (symbol != nullptr) {
       row->addChild(ui::glyph({.out = &entry.symbol,
                                .glyph = std::string(symbol),
@@ -138,6 +145,12 @@ namespace notes {
                              .fontFeatures = std::string("tnum"),
                              .color = colorSpecFromRole(ColorRole::Label2),
                              .maxLines = 1}));
+    if (m_strip) {
+      for (Label* label : {entry.name, entry.count}) {
+        label->setVisible(false);
+        label->setParticipatesInLayout(false);
+      }
+    }
     entry.row = static_cast<Flex*>(list.addChild(std::move(row)));
     m_entries.push_back(entry);
   }

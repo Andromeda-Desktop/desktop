@@ -113,7 +113,10 @@ status() {
 }
 wait_confirmation() {
   for _ in $(seq 100); do
-    status | grep -q 'confirmation=1' && return 0
+    if status | grep -q 'confirmation=1'; then
+      sleep 1.1 # the panel takes a yes only after a quiet second
+      return 0
+    fi
   done
   echo "the consent panel did not show"
   return 1
