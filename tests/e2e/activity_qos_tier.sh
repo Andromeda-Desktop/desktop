@@ -12,6 +12,7 @@ set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/activity-qos-tier}
 source "$(dirname "$0")/lib.sh"
 REAL_RUNTIME=/run/user/$(id -u)
+require_user_manager "$REAL_RUNTIME"
 SCOPE="app-tier\\x2dtest-$$.scope"
 MOCK="$(cd "$(dirname "$0")" && pwd)/mock_systemd1.py"
 fail() { echo "FAIL: $*"; exit 1; }

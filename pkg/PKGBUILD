@@ -75,6 +75,20 @@ prepare() {
   cargo fetch --locked --manifest-path greetd/Cargo.toml
 }
 
+# _build_dir SOURCE LINK: a project's build dir lies inside its source dir, where every project names the toolkit's
+# files alike (../subprojects/andromeda-ui): ccache compiles them once for all of them. LINK is where the rest finds it.
+_build_dir() {
+  [[ -L $2 ]] || rm -rf "$2"
+  mkdir -p "$1/build-pkg"
+  ln -sfn "$1/build-pkg" "$2"
+}
+
+# _compile BUILD_DIR [TARGET]: one cargo target dir, so the preview's Rust programs, which three projects hold, compile
+# once. The job count is that of the tools/build.sh slot a local build runs in, ninja's own elsewhere.
+_compile() {
+  CARGO_TARGET_DIR=$srcdir/build-cargo meson compile ${DESKTOP_BUILD_JOBS:+-j "$DESKTOP_BUILD_JOBS"} -C "$@"
+}
+
 # The licence texts of the Rust crates that a unit links, written after its cargo build: _crates UNIT Cargo.toml...
 _crates() { python3 desktop/tools/rust-notices.py "crates-$1.txt" "${@:2}"; }
 _app_crates() { [[ $1 != terminal ]] || _crates terminal desktop/apps/terminal/Cargo.toml desktop/apps/terminal/agentd/Cargo.toml; }
@@ -112,12 +126,13 @@ build() {
     ':(glob)**/*.wrap' ':(glob)**/packagefiles/**' | sha256sum)
   # Meson applies a wrap's diff_files only on download: drop the patched checkouts too, so new patches apply.
   [[ ! -f meson.stamp || $(<meson.stamp) == "$stamp" ]] ||
-    rm -rf build-* desktop/compositor/subprojects/{wlroots,libliftoff} desktop/apps/editor/subprojects/tree-sitter-*/
-  arch-meson() { if [[ -f $2/build.ninja ]]; then command arch-meson "$@" --reconfigure; else command arch-meson "$@"; fi; }
+    rm -rf build-* desktop/{,apps/}*/build-pkg desktop/compositor/subprojects/{wlroots,libliftoff} desktop/apps/editor/subprojects/tree-sitter-*/
+  arch-meson() {
+    _build_dir "$1" "$2"
+    if [[ -f $2/build.ninja ]]; then command arch-meson "$@" --reconfigure; else command arch-meson "$@"; fi
+  }
   # The editor's tree-sitter grammars are wraps (apps/editor/subprojects); --wrap-mode overrides arch-meson's nodownload.
   _app_wrap() { [[ $1 != editor ]] || echo --wrap-mode=default; }
-  # The job count of the tools/build.sh slot a local build runs in; ninja's own elsewhere.
-  _compile() { meson compile ${DESKTOP_BUILD_JOBS:+-j "$DESKTOP_BUILD_JOBS"} -C "$@"; }
   if [[ -n ${ANDROMEDA_APP:-} ]]; then
     local app
     for app in "${_app_units[@]}"; do

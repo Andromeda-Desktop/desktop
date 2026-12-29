@@ -61,7 +61,7 @@ run() {
   local name=$1
   shift
   if docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT/src:/src" -w /src \
-    -v "$CACHE/ccache:/ccache" -e CCACHE_DIR=/ccache -e CCACHE_BASEDIR=/src -e CCACHE_NOHASHDIR=1 -v "$CACHE/cargo:/tmp/.cargo" -v "$CACHE/target:/target" -e CARGO_TARGET_DIR=/target -e CARGO_INCREMENTAL=0 "${ld_env[@]}" "$IMAGE" bash -c "$*" 2>&1 | tee "$OUT/$name.log"; then
+    -v "$CACHE/ccache:/ccache" -e CCACHE_DIR=/ccache -e CCACHE_BASEDIR=/src -e CCACHE_NOHASHDIR=1 -e CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime -v "$CACHE/cargo:/tmp/.cargo" -v "$CACHE/target:/target" -e CARGO_TARGET_DIR=/target -e CARGO_INCREMENTAL=0 "${ld_env[@]}" "$IMAGE" bash -c "$*" 2>&1 | tee "$OUT/$name.log"; then
     echo "PASS $name"
   else
     failed=1
@@ -75,12 +75,10 @@ run compositor "meson setup --prefix=/usr -Dtests=disabled --force-fallback-for=
 run shell "meson setup --prefix=/usr shell/build shell && ninja -C shell/build"
 run portal "meson setup --prefix=/usr portal/build portal && ninja -C portal/build"
 # Files and Terminal link andromeda-term's libghostty-vt prefix; Ubuntu has no zig 0.17, the script fetches the pinned one.
-# The zig build takes minutes: a prefix kept from the last build is reused while its stamp (version, features,
-# patches) matches, and the script rebuilds it when not. It is kept beside the cargo output, which CI caches.
-[ ! -f "$CACHE/target/libghostty-vt/.version" ] || cp -a "$CACHE/target/libghostty-vt" "$OUT/src/andromeda-term/"
+# Its build is kept beside the cargo output, which CI caches.
+take_libghostty "$OUT/src" "$CACHE/target"
 run libghostty tools/build-libghostty.sh
-[ ! -f "$OUT/src/andromeda-term/libghostty-vt/.version" ] ||
-  { rm -rf "$CACHE/target/libghostty-vt" && cp -a "$OUT/src/andromeda-term/libghostty-vt" "$CACHE/target/"; }
+keep_libghostty "$OUT/src" "$CACHE/target"
 for app in files viewer player calculator editor time store notes markup wallpaper terminal; do
   run "app-$app" "meson setup --prefix=/usr apps/$app/build apps/$app && ninja -C apps/$app/build"
 done

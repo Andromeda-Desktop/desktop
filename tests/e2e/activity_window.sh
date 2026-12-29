@@ -15,6 +15,7 @@ export DESK_LAYOUT_STRICT=1
 OUT=${OUT:-$(pwd)/artifacts/activity-window-$UI_SCALE}
 source "$(dirname "$0")/lib.sh"
 REAL_RUNTIME=/run/user/$(id -u)
+require_user_manager "$REAL_RUNTIME"
 SCOPE="app-act\\x2dtest-$$.scope"
 trap 'XDG_RUNTIME_DIR=$REAL_RUNTIME systemctl --user stop "$SCOPE" > /dev/null 2>&1 || true; kill $(jobs -p) 2>/dev/null || true; wait 2>/dev/null; rm_runtime' EXIT
 boot_headless 1
