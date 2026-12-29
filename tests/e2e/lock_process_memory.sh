@@ -8,13 +8,15 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/lock-process-memory}
 BUDGET_KB=${BUDGET_KB:-34816}
+# Mesa's software driver holds about 49 MB of the helper's memory itself, so a helper that draws with it has its own limit.
+SOFTWARE_BUDGET_KB=${SOFTWARE_BUDGET_KB:-71680}
 source "$(dirname "$0")/lib.sh"
 rm -rf "$OUT"
 boot_headless 1
 printf '\n[lockscreen]\nface = true\nface_on_request = false\n' >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
 
 MOCK="$(cd "$(dirname "$0")" && pwd)/mock_gaze.py"
-BUDGET_KB=$BUDGET_KB with_noctalia '
+BUDGET_KB=$BUDGET_KB SOFTWARE_BUDGET_KB=$SOFTWARE_BUDGET_KB with_noctalia '
   fail() { echo "FAIL: $*" >&2; exit 1; }
   WAIT_S=5
   count() { grep -c "$1" "$OUT/andromeda.log" || true; }
@@ -66,6 +68,10 @@ BUDGET_KB=$BUDGET_KB with_noctalia '
     locked=$(stamp "$OUT/andromeda.log" "session is locked" $cycle)
     echo "cycle $cycle: lock request -> locked $(( locked - requested )) ms"
   done
+  renderer=$(grep -aoE "renderer=\"[^\"]*" "$OUT/lock.log" | head -1 | cut -d\" -f2)
+  [[ -n $renderer ]] || fail "the helper did not log its renderer"
+  [[ $renderer != llvmpipe* ]] || BUDGET_KB=$SOFTWARE_BUDGET_KB
+  echo "renderer $renderer, limit $BUDGET_KB kB"
   (( last_dirty <= BUDGET_KB )) || fail "unlocked Private_Dirty ${last_dirty} kB > ${BUDGET_KB} kB"
   echo PASS
 '
