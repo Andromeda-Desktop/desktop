@@ -263,7 +263,7 @@ int main() {
   const std::string dir =
       (std::filesystem::temp_directory_path() / std::format("andromeda-app-island-motion-{}", ::getpid())).string();
   std::filesystem::create_directories(dir);
-  for (const char* var : {"HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR"}) {
+  for (const char* var : {"HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_DATA_DIRS", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR"}) {
     ::setenv(var, dir.c_str(), 1);
   }
   ::unsetenv("ANDROMEDA_SOCKET");

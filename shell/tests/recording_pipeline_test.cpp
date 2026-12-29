@@ -1036,7 +1036,7 @@ int main() {
     }
   }
   // The test's own picture source and encoder, in place of the recorder's.
-  for (const char* factory : {"x264enc", "videotestsrc"}) {
+  for (const char* factory : {"x264enc", "videoconvertscale", "videotestsrc"}) {
     if (GstElement* element = gstreamer().gst_element_factory_make(factory, nullptr); element != nullptr) {
       gstreamer().gst_object_unref(element);
     }
