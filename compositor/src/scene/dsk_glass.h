@@ -62,6 +62,9 @@ namespace andromeda {
   // Sets the client's material on `blur`, drawn as `look` when there is one.
   void applyDskGlass(SurfaceBlur& blur, const DskGlass& glass, const std::optional<GlassLook>& look);
 
+  // What drawDskShape samples the backdrop for. A sampling that goes off drops the sample in flight.
+  enum class ShapeMeasures { Nothing, Density, DensityAndInk };
+
   // Draws one dsk_shape_v1 of `state` with `blur` as a child of `parent`, whose coordinates are the shape's clip
   // coordinates; nodeBox bounds it and surfaceBox is the surface's own box (SurfaceBlur::update). `alpha` scales the
   // shape's own opacity (the fade of the window it belongs to). `inks`: of the popup or the window's
@@ -69,7 +72,7 @@ namespace andromeda {
   DskGlass drawDskShape(
       SurfaceBlur& blur, const DskSurfaceManager::State& state, const DskSurfaceManager::ShapeMotion& shape,
       wlr_scene_tree* parent, wlr_surface* surface, const wlr_box& nodeBox, const wlr_box& surfaceBox,
-      SurfaceBlurOptions options, float alpha, const RoleInks* inks = nullptr
+      SurfaceBlurOptions options, float alpha, const RoleInks* inks, ShapeMeasures measures
   );
 
   // The backdrop brightness a shadow assumes until something measures it.
