@@ -1,7 +1,7 @@
 #pragma once
 
 #include "core/animation.h"
-#include "output/zoom_view.h"
+#include "core/zoom_view.h"
 #include "wlr.h"
 
 #include <array>

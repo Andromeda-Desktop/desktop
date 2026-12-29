@@ -5,7 +5,7 @@
 #include "output/screens.h"
 #include "policy/policy_context.h"
 #include "scene/surface_position.h"
-#include "server/focus.h"
+#include "seat/focus.h"
 #include "workspace/workspace.h"
 
 // clang-format off

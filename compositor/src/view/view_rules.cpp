@@ -1,5 +1,4 @@
 #include "config/config.h"
-#include "config/frame_limits.h"
 #include "config/resolve.h"
 #include "config/store.h"
 #include "core/animation_loop.h"
@@ -16,6 +15,7 @@
 #include "scene/effect_registry.h"
 #include "scene/effect_slots.h"
 #include "scene/surface_blur.h"
+#include "settings/frame_limits.h"
 #include "view/game_identity.h"
 #include "view/size_hints.h"
 #include "view/view.h"

@@ -293,16 +293,17 @@ namespace {
 
 namespace bar_detail {
 
-  void applyBareInk(BarInstance& instance) {
+  void applyBackdropInk(BarInstance& instance) {
     if (instance.scrim == nullptr || instance.sceneRoot == nullptr) {
       return;
     }
-    const bool bare = barInkFollowsBackdrop(barIsBare(instance.barConfig), Style::reduceTransparency());
-    if (bare) {
-      applyBackdropTone(*instance.sceneRoot, barInkTone(instance.ink));
+    const bool follows = barInkFollowsBackdrop(instance.barConfig);
+    const bool bare = barIsBare(instance.barConfig);
+    if (follows) {
+      applyBackdropTone(*instance.sceneRoot, barInkTone(instance.ink, bare));
     }
     // Dark ink stands on the bare wallpaper; a wash behind it would show as a pale band.
-    const bool shaded = bare && instance.ink == BarInk::Light;
+    const bool shaded = follows && bare && instance.ink != BarInk::Dark;
     instance.scrim->setVisible(shaded);
     if (!shaded) {
       return;
@@ -1497,7 +1498,7 @@ void Bar::buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t h
     );
   }
   if (instance.scrim != nullptr) {
-    applyBareInk(instance);
+    applyBackdropInk(instance);
   }
   if (instance.edgeLine != nullptr) {
     const std::string& position = instance.barConfig.position;

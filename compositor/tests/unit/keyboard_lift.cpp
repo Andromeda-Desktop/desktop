@@ -1,4 +1,4 @@
-#include "input/keyboard_lift_rule.h"
+#include "assist/keyboard_lift_rule.h"
 
 #include "check.h"
 

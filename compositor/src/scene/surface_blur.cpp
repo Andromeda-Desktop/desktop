@@ -1,6 +1,6 @@
 #include "scene/surface_blur.h"
 
-#include "scene/appearance_settings.h"
+#include "settings/appearance_settings.h"
 // clang-format off
 #include <cmath> // IWYU pragma: keep
 #include "wlr.h"

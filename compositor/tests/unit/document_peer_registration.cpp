@@ -1,5 +1,5 @@
 #include "check.h"
-#include "server/document_peer_registration.h"
+#include "surface/document_peer_registration.h"
 
 #include <string>
 #include <unordered_set>

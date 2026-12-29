@@ -1,12 +1,12 @@
 // A real Server with backend-boundary keyboard and pointer devices. Commands
 // exercise physical event handling without changing the user's input devices.
 #include "app/front_door.h"
+#include "chrome/quit_confirm.h"
 #include "config/config.h"
 #include "input/cursor.h"
 #include "input/input_capture.h"
-#include "scene/quit_confirm.h"
-#include "server/client_trust.h"
 #include "server/server.h"
+#include "shell_link/client_trust.h"
 #include "wlr.h"
 
 extern "C" {

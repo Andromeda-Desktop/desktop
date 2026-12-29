@@ -24,6 +24,7 @@
 #include <climits>
 #include <cmath>
 #include <concepts>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -49,6 +50,7 @@
 #include <string_view>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 
 namespace {
 
@@ -810,9 +812,41 @@ namespace {
       kLog.warn("cannot save the profiles of the closed sound cards");
     }
   }
+
+  // Where libpipewire looks for the server. Empty when the remote is configured as anything but one name or path.
+  std::vector<std::filesystem::path> serverSockets(pw_context* context) {
+    const char* remote = std::getenv("PIPEWIRE_REMOTE");
+    if (remote == nullptr || *remote == '\0') {
+      if (pw_properties_get(pw_context_get_properties(context), PW_KEY_REMOTE_NAME) != nullptr) {
+        return {};
+      }
+      remote = PW_DEFAULT_REMOTE;
+    }
+    const std::filesystem::path name(remote);
+    if (name.is_absolute()) {
+      return {name};
+    }
+    if (std::string_view(remote).find_first_of("[]{},\" ") != std::string_view::npos) {
+      return {};
+    }
+    std::vector<std::filesystem::path> sockets;
+    for (const char* variable : {"PIPEWIRE_RUNTIME_DIR", "XDG_RUNTIME_DIR", "USERPROFILE"}) {
+      if (const char* dir = std::getenv(variable); dir != nullptr) {
+        sockets.push_back(std::filesystem::path(dir) / name);
+        break;
+      }
+    }
+    sockets.push_back(std::filesystem::path("/run/pipewire") / name);
+    return sockets;
+  }
+
+  bool socketExists(const std::filesystem::path& path) {
+    std::error_code ec;
+    return std::filesystem::exists(path, ec);
+  }
 } // namespace
 
-PipeWireService::PipeWireService() {
+PipeWireService::PipeWireService(FileWatcher* files) : m_files(files) {
   pw_init(nullptr, nullptr);
 
   if (std::ifstream file(awayProfilesPath()); file) {
@@ -837,9 +871,10 @@ PipeWireService::PipeWireService() {
     throw std::runtime_error("pipewire: failed to create context");
   }
 
+  m_serverSockets = serverSockets(m_context);
   pw_loop_enter(m_loop);
   if (!connectRemote()) {
-    kLog.warn("PipeWire daemon unavailable at startup; retrying in the background");
+    kLog.warn("PipeWire daemon unavailable at startup");
     scheduleReconnect();
   }
 }
@@ -848,6 +883,7 @@ PipeWireService::~PipeWireService() {
   m_changeCallback = {};
   m_volumePreviewCallback = {};
   m_headphonesUnplugged = {};
+  stopSocketWait();
   setProgramDuck(false);
   awaitServer(kClosingWait);
   m_defaultRequestOwner.reset();
@@ -1185,9 +1221,13 @@ void PipeWireService::dispatch() {
     const auto* disconnected = std::get_if<Disconnected>(&m_connection);
     if (disconnected != nullptr
         && disconnected->retryAt.has_value()
-        && std::chrono::steady_clock::now() >= *disconnected->retryAt
-        && !connectRemote()) {
-      scheduleReconnect();
+        && std::chrono::steady_clock::now() >= *disconnected->retryAt) {
+      stopSocketWait();
+      if (!connectRemote()) {
+        scheduleReconnect();
+      } else if (m_wpMixer != nullptr) {
+        m_wpMixer->connectNow();
+      }
     }
 
     return;
@@ -1222,7 +1262,45 @@ void PipeWireService::dispatch() {
   }
 }
 
+bool PipeWireService::waitForServerSocket() {
+  if (m_files == nullptr || m_serverSockets.empty()) {
+    return false;
+  }
+  for (const std::filesystem::path& socket : m_serverSockets) {
+    const auto id = m_files->watch(socket, [this] { onServerSocket(); });
+    if (id < 0) {
+      stopSocketWait();
+      return false;
+    }
+    m_socketWatches.push_back(id);
+  }
+  // Looked at only now, so a socket made before the watch stood is not missed.
+  if (std::ranges::any_of(m_serverSockets, socketExists)) {
+    stopSocketWait();
+    return false;
+  }
+  return true;
+}
+
+void PipeWireService::stopSocketWait() {
+  for (const auto id : std::exchange(m_socketWatches, {})) {
+    m_files->unwatch(id);
+  }
+}
+
+void PipeWireService::onServerSocket() {
+  if (m_core == nullptr && std::ranges::any_of(m_serverSockets, socketExists)) {
+    m_reconnectDelay = kReconnectInitialDelay;
+    setConnection(Disconnected{.retryAt = std::chrono::steady_clock::now()});
+  }
+}
+
 void PipeWireService::scheduleReconnect() {
+  if (waitForServerSocket()) {
+    setConnection(Disconnected{});
+    kLog.info("no PipeWire socket; waiting for one");
+    return;
+  }
   setConnection(Disconnected{.retryAt = std::chrono::steady_clock::now() + m_reconnectDelay});
   kLog.info("retrying PipeWire connection in {}ms", m_reconnectDelay.count());
   m_reconnectDelay =

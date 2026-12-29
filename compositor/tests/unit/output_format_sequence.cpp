@@ -1,6 +1,6 @@
 #include "check.h"
-#include "config/value_parse.h"
 #include "output/format_sequence.h"
+#include "settings/value_parse.h"
 
 #include <algorithm>
 #include <drm_fourcc.h>

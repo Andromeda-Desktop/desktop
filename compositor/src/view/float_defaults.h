@@ -1,10 +1,13 @@
 #pragma once
 
-#include "config/window_position.h"
+#include "settings/window_position.h"
 
 #include <array>
 #include <optional>
+
+extern "C" {
 #include <wlr/util/box.h>
+}
 
 namespace andromeda {
 

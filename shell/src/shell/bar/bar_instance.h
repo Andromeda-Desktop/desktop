@@ -102,8 +102,10 @@ struct BarInstance {
   // dsk v32: the islands are glass of the bar role, all in the one ink the compositor picks.
   bool roleGlass = false;
   GlassInk glassInk;
-  // Bare bar (dsk v21 backdrop probe): ink from the luminance under the bar; the scrim follows it.
-  BarInk ink = BarInk::Light;
+  // Full-width bar (dsk v21 backdrop probe): ink from the luminance under the bar, unset until measured. The body's tone
+  // and a bare bar's scrim follow it.
+  std::optional<BarInk> ink;
+  bool inkBound = false; // the surface's luminance callback is set
   Box* scrim = nullptr;
   // dsk v10: one glass shape per island; the compositor draws its blur, rim and tint, so no blur region is sent.
   std::vector<std::unique_ptr<DskShapeClient>> islandShapes;
