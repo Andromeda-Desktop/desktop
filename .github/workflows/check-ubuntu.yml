@@ -86,7 +86,9 @@ jobs:
           path: |
             ~/.cache/andromeda-ubuntu/*/*.log
 
+  # On main check-packages.yml builds the debs, with the flags and the version they ship with.
   debs-ubuntu:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 200
     env:

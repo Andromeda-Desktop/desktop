@@ -33,9 +33,9 @@ jobs:
   player:
     runs-on: macos-26
     timeout-minutes: 60
-    # As check-macos: a newer push to a branch cancels the job before it; a release's call is never cancelled.
+    # As check-macos: a newer push to a branch cancels the job before it; a call for a release has a group of its own.
     concurrency:
-      group: check-macos-player-${{ github.event_name }}-${{ github.ref }}-${{ inputs.tag }}
+      group: check-macos-player-${{ github.event_name }}-${{ github.ref }}-${{ inputs.version }}
       cancel-in-progress: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') }}
     env:
       CI: "1"
