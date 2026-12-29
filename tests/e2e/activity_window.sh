@@ -74,6 +74,7 @@ with_noctalia '
 
   # Shift turns Quit… into Force Quit… while held (one client: a closed virtual keyboard releases its keys).
   label_shown() { "$NOCTALIA" msg activity-dump | jq -e --arg t "$1" '"'"'any(.buttons[]?; .text == $t)'"'"' > /dev/null; }
+  "$ANDROMEDA" settle > /dev/null
   "$POINTER" 1280 720 key-press 42 pause 2000 key-release 42 > /dev/null &
   WAIT_S=2 wait_for "Shift did not show Force Quit…" label_shown "Force Quit…"
   ! label_shown "Quit…" || { echo "FAIL: Quit… still shown while Shift is held"; exit 1; }
