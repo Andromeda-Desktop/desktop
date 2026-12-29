@@ -1035,11 +1035,9 @@ int main() {
       return kSkipped;
     }
   }
-  // The test's own picture source and encoder, in place of the recorder's.
-  for (const char* factory : {"x264enc", "videotestsrc"}) {
-    if (GstElement* element = gstreamer().gst_element_factory_make(factory, nullptr); element != nullptr) {
-      gstreamer().gst_object_unref(element);
-    }
+  // The picture source is the test's own. prepare() has to load everything else.
+  if (GstElement* element = gstreamer().gst_element_factory_make("videotestsrc", nullptr); element != nullptr) {
+    gstreamer().gst_object_unref(element);
   }
   if (std::system("ffprobe -version > /dev/null 2>&1 && ffmpeg -version > /dev/null 2>&1") != 0) {
     std::println("skipped: no ffprobe");
