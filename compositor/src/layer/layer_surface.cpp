@@ -780,7 +780,9 @@ namespace andromeda {
   }
 
   bool LayerSurface::exclusiveKeyboard() const {
+    // "Allow screen overlay?" is about what an app shows: it gets the keyboard when it is clicked, never by itself.
     return acceptsKeyboard()
+        && m_sandboxApp.empty()
         && m_layerSurface->current.keyboard_interactive == ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE;
   }
 
@@ -1767,7 +1769,8 @@ namespace andromeda {
     // A click or a focus action moves focus off them again, unlike an exclusive layer.
     // Over a fullscreen window an on-demand layer waits for a click, so a game overlay never takes the game's keys.
     const Output* out = output();
-    if (exclusiveKeyboard() || (acceptsKeyboard() && (out == nullptr || out->fullscreenViewShowing() == nullptr))) {
+    // Nor does a sandboxed app's overlay take the user's.
+    if (exclusiveKeyboard() || (acceptsKeyboard() && m_sandboxApp.empty() && (out == nullptr || out->fullscreenViewShowing() == nullptr))) {
       focus();
     }
     updateBlur();

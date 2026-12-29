@@ -102,6 +102,7 @@
 #include "util/private_state_file.h"
 #include "util/surface_client.h"
 #include "view/close_snapshots.h"
+#include "view/popup.h"
 #include "view/view.h"
 #include "wlr.h"
 #include "workspace/scratchpad.h"
@@ -278,6 +279,19 @@ namespace andromeda {
     }
     bool peerAlive(const ipc::Peer& peer) { return processRunning(peer.pidfd); }
 
+    // A container or sandbox chooses what lies at a path inside it. A process with mounts of its own counts as `exe`
+    // only when that is the very file this process sees there.
+    bool sameBinary(pid_t pid, std::string_view exe) {
+      struct stat theirs{};
+      struct stat ours{};
+      const auto same = [&] { return theirs.st_dev == ours.st_dev && theirs.st_ino == ours.st_ino; };
+      if (stat(std::format("/proc/{}/ns/mnt", pid).c_str(), &theirs) == 0 && stat("/proc/self/ns/mnt", &ours) == 0 && same()) {
+        return true;
+      }
+      return stat(std::format("/proc/{}/exe", pid).c_str(), &theirs) == 0 && stat(std::string(exe).c_str(), &ours) == 0
+          && same();
+    }
+
     // The client's binary: SO_PEERPIDFD on its socket, /proc/<pid>/exe, then the pidfd must still name a live
     // process. No pidfd, no identity.
     std::string clientBinary(const wl_client* client) {
@@ -287,10 +301,11 @@ namespace andromeda {
       }
       std::error_code ec;
       const std::string exe = std::filesystem::read_symlink(std::format("/proc/{}/exe", peer->pid), ec).native();
-      if (ec || !peerAlive(*peer)) {
+      const std::string path(stripDeleted(exe));
+      if (ec || !sameBinary(peer->pid, path) || !peerAlive(*peer)) {
         return {};
       }
-      return std::string(stripDeleted(exe));
+      return path;
     }
 
     std::string readProcFile(pid_t pid, std::string_view name) {
@@ -1022,8 +1037,8 @@ namespace andromeda {
           wlr_scene_node_set_capture_excluded(&tree->node, on);
         }
       };
-      if (const wlr_xdg_popup* popup = wlr_xdg_popup_try_from_wlr_surface(root)) {
-        set(static_cast<wlr_scene_tree*>(popup->base->data));
+      if (wlr_xdg_popup_try_from_wlr_surface(root) != nullptr) {
+        set(Popup::treeOf(root));
         if (View* view = View::fromSurface(root)) {
           view->refreshCaptureHidden();
         }

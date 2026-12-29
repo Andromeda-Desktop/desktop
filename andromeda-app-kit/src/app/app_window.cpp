@@ -1055,6 +1055,7 @@ bool AppWindow::open() {
       if (m_activated) {
         static std::uint64_t focusCount = 0;
         m_focusOrder = ++focusCount;
+        m_focusedAt = std::chrono::steady_clock::now();
         noteSceneActivity();
         syncMenuBar();
       } else if (m_sidebarFloating) {

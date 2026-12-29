@@ -10,8 +10,8 @@ namespace freedesktop_thumbnails {
 
   bool knownFailure(const std::filesystem::path& /*path*/) { return false; }
 
-  bool generate(const std::filesystem::path& /*path*/, int /*targetPx*/, std::chrono::milliseconds /*timeout*/) {
-    return false;
+  Answer generate(const std::filesystem::path& /*path*/, int /*targetPx*/, std::chrono::milliseconds /*timeout*/) {
+    return Answer::None;
   }
 
 } // namespace freedesktop_thumbnails

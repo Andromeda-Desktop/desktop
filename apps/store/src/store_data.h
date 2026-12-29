@@ -240,4 +240,6 @@ private:
   // Jobs that ended before the last look at the updates: the list tells more about them.
   std::set<std::uint32_t> m_settled;
   std::uint32_t m_updatesLook = 0;
+  // Failed installs whose offer was dropped for a new one.
+  std::set<std::uint32_t> m_askedAgain;
 };

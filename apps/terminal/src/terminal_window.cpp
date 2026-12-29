@@ -2774,13 +2774,17 @@ fi)", {path, prompt})});
     if (const auto* cd = std::get_if<browse::effect::Cd>(&effect)) {
       if (shell != nullptr) {
         // Ctrl+E Ctrl+U clears a half-typed line; the leading space keeps the cd out of the history (ignorespace).
-        shell->sendText("\x05\x15 cd -- " + StringUtils::shellQuote(cd->dir.string()) + "\r", false);
+        if (const auto dir = StringUtils::quoteForTyping(cd->dir.string())) {
+          shell->sendText("\x05\x15 cd -- " + *dir + "\r", false);
+        } else {
+          kLog.warn("no cd to a folder whose name has control characters");
+        }
       }
     } else if (const auto* insert = std::get_if<browse::effect::Insert>(&effect)) {
       if (shell != nullptr) {
         std::string text;
         for (const auto& path : insert->paths) {
-          text += StringUtils::shellQuote(path.string()) + " ";
+          text += StringUtils::quoteForTyping(path.string()).value_or(StringUtils::shellQuote(path.string())) + " ";
         }
         shell->sendText(text, true);
       }

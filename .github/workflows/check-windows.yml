@@ -12,6 +12,9 @@ on:
       - tools/win/**
       - .github/workflows/check-windows.yml
 
+permissions:
+  contents: read
+
 jobs:
   libdesk-loop:
     runs-on: windows-latest

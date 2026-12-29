@@ -28,7 +28,7 @@ namespace {
   // into the non-premultiplied RGBA buffer the rest of the pipeline expects.
   void argb32ToRgba(const unsigned char* src, int srcStride, std::uint8_t* dst, int width, int height) {
     for (int y = 0; y < height; ++y) {
-      const auto* row = reinterpret_cast<const std::uint32_t*>(src + (y * srcStride));
+      const auto* row = reinterpret_cast<const std::uint32_t*>(src + (static_cast<std::size_t>(y) * static_cast<std::size_t>(srcStride)));
       std::uint8_t* outRow = dst + (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) * 4U);
       for (int x = 0; x < width; ++x) {
         const std::uint32_t pixel = row[x];
@@ -409,7 +409,8 @@ namespace {
       width = std::max(1, static_cast<int>(std::round(intrinsicW * scale)));
       height = std::max(1, static_cast<int>(std::round(intrinsicH * scale)));
     }
-    if (width <= 0 || height <= 0) {
+    if (width <= 0 || height <= 0
+        || static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height) > kMaxDecodePixels) {
       g_object_unref(handle);
       return std::unexpected("invalid SVG dimensions");
     }

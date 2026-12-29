@@ -54,6 +54,18 @@ int main() {
   expect(decodeTrashPath("f.txt", "/mnt/usb/.Trash/1000") == "/mnt/usb/f.txt",
          "a relative Path= is relative to the volume top (.Trash/uid)");
 
+  std::ofstream(trash / "info" / "...trashinfo") << "[Trash Info]\nPath=/home/u/x\n";
+  expect(std::ranges::none_of(listTrash(trash), [](const TrashItem& item) { return item.name == ".."; }),
+         "an info file cannot name the trash folder itself");
+
+  const fs::path drive = root / "drive" / (".Trash-" + std::to_string(::getuid()));
+  put(drive, "Documents", "[Trash Info]\nPath=Documents\n");
+  expect(listTrash(drive).size() == 1, "a drive's own trash is listed");
+  fs::create_directories(root / "home" / "Documents");
+  fs::remove_all(drive / "files");
+  fs::create_directory_symlink(root / "home", drive / "files");
+  expect(listTrash(drive).empty(), "a drive's trash whose files lead elsewhere is not listed");
+
   fs::remove_all(root);
   return g_failures == 0 ? 0 : 1;
 }

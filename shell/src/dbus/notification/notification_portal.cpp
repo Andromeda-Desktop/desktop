@@ -97,7 +97,8 @@ namespace {
       const std::string& kind = icon.get<0>();
       if (kind == "themed") {
         const auto names = icon.get<1>().get<std::vector<std::string>>();
-        return names.empty() ? std::string() : names.front();
+        // A name of the icon theme: a path or an address in its place would be read or fetched.
+        return names.empty() || names.front().find_first_of("/:") != std::string::npos ? std::string() : names.front();
       }
       std::optional<std::vector<char>> bytes;
       if (kind == "bytes") {

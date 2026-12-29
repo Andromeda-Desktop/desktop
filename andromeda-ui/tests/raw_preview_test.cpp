@@ -118,6 +118,12 @@ int main() {
       (void)raw_preview::exif(bytes(wrong));
     }
   }
+  // Notes that end with the camera's name.
+  for (const std::string& name : {std::string("OLYMPUS\0", 8), std::string("OM SYSTEM\0", 10)}) {
+    const std::string file = head() + block({{0x927C, 7, 0, name}}, 8, 0);
+    (void)raw_preview::find(bytes(file));
+    (void)raw_preview::exif(bytes(file));
+  }
   {
     // Read from the disk in pieces, the same picture.
     std::string name = (std::filesystem::temp_directory_path() / "raw-preview-XXXXXX").string();

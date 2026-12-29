@@ -110,11 +110,13 @@ pub fn history() -> std::io::Result<Vec<andromeda_update::history::Entry>> {
     Ok(andromeda_update::history::apt(&andromeda_update::history::tail(Path::new("/var/log/apt/history.log"))?))
 }
 
-/// Lists upgrades after a refresh of the private lists in `db`, and the held-back packages (size 0).
+/// Lists upgrades after a refresh of the private lists in `db`, and the held-back packages (size 0). A source that did
+/// not answer, or whose lists are not signed as they should be, is a failure: apt keeps that source's old lists and by
+/// itself only warns, so its updates would stay away unseen. `relist` tells what the others have.
 pub async fn check(db: &Path) -> Result<(Vec<Update>, Vec<Update>)> {
     tokio::fs::create_dir_all(db.join("lists/partial")).await?;
     tokio::fs::create_dir_all(db.join("cache/archives/partial")).await?;
-    let update = apt_get(db, &["-qq", "update"]).await?;
+    let update = apt_get(db, &["-qq", "-o", "APT::Update::Error-Mode=any", "update"]).await?;
     if !update.status.success() {
         bail!("apt-get update: {}", String::from_utf8_lossy(&update.stderr).trim());
     }
