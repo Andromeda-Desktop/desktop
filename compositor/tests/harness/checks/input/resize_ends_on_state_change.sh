@@ -12,6 +12,7 @@ printf '[layout]\nmode = "scrolling"\n[layout.scrolling]\ndefault_extent_fractio
 box() { "$ANDROMEDA" windows --json | jq -r '.[0] | "\(.x) \(.y) \(.w) \(.h)"'; }
 await_box() { await_until 100 0.05 box_is "$1"; }
 box_is() { [[ $(box) == "$1" ]]; }
+box_left() { ! box_is "$1"; }
 
 FOLLOW_CONFIGURES=1 "$ANDROMEDA_UNMAP_CLIENT" resized 400 300 > "$ANDROMEDA_RUNTIME_DIR/resized.log" 2>&1 &
 await_window resized
@@ -31,7 +32,8 @@ for action in window-toggle-floating window-toggle-maximize window-toggle-maximi
   pointer_hold 1280 720 move "$px" "$py" mod logo press "$BTN_RIGHT" move $((px - 20)) $((py - 20)) \
     move $((px - 60)) $((py - 40)) -- move $((px - 90)) $((py - 60)) move $((px - 120)) $((py - 80)) \
     release "$BTN_RIGHT" mod none
-  [[ $(box) != "$x $y $w $h" ]] || { echo "$action: the resize never began"; exit 1; }
+  # The box follows once the client drew the new size.
+  await_until 100 0.05 box_left "$x $y $w $h" || { echo "$action: the resize never began"; exit 1; }
   "$ANDROMEDA" msg "$action" > /dev/null
   pointer_release
   "$ANDROMEDA" settle
