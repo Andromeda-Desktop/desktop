@@ -235,6 +235,12 @@ namespace {
 
   int runShell() {
     if (compositors::detect() != compositors::CompositorKind::Andromeda) {
+      // The session's end takes its variables away: a start after it finds no display at all.
+      if (const char* display = std::getenv("WAYLAND_DISPLAY"); display == nullptr || display[0] == '\0') {
+        logWarn("no compositor answers: the session has no Wayland display");
+        completeDaemonStartup(Application::kDisplayLostExitCode);
+        return Application::kDisplayLostExitCode;
+      }
       logError(
           "andromeda-shell runs only on the Andromeda compositor (ANDROMEDA_SOCKET is unset, desktop \"{}\")",
           compositors::envHint()

@@ -49,6 +49,7 @@ def protocol_error(client):
 
 
 CASES = {
+    "ended session": ("ended", GONE),
     "no socket": (None, GONE),
     "refused": ("refuse", GONE),
     "closed at once": (lambda client: None, GONE),
@@ -92,7 +93,11 @@ def start(program, arguments, behave):
             if name in os.environ:
                 environment[name] = os.environ[name]
         listener = None
-        if behave is not None:
+        if behave == "ended":
+            # start-andromeda takes these out of the user manager when the session ends.
+            for name in ("WAYLAND_DISPLAY", "ANDROMEDA_SOCKET", "XDG_CURRENT_DESKTOP"):
+                del environment[name]
+        elif behave is not None:
             listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             listener.bind(str(runtime / "wayland-test"))
             if behave == "refuse":
@@ -123,7 +128,7 @@ def main():
                 faults.append(f"exit codes {codes}, expected {expected}")
             if expected == GONE and reports:
                 faults.append(f"crash reports {reports}")
-            wanted = "no compositor answers" if behave in (None, "refuse") else "the compositor closed the display"
+            wanted = "the compositor closed the display" if callable(behave) else "no compositor answers"
             if expected == GONE and wanted not in output:
                 faults.append(f"no line in the log with: {wanted}")
             if faults:
