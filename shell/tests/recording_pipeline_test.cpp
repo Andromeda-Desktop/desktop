@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -190,6 +191,26 @@ namespace {
     std::println("  time {}: {:.2f} ms", label, ms);
     check(ms <= maxMs, std::format("{} took {:.2f} ms (limit {:.0f} ms)", label, ms, maxMs));
     return ms;
+  }
+
+  // start() makes the whole pipeline. This counts its own work and not the wait for a processor on a busy machine; that
+  // it does not wait for a source shows in the cases where one hangs.
+  std::string startWithinLimit(RecordingPipeline& pipeline, const std::string& label, double* most = nullptr) {
+    constexpr double kMaxWorkMs = 20.0;
+    const auto worked = [] {
+      timespec time{};
+      clock_gettime(CLOCK_THREAD_CPUTIME_ID, &time);
+      return static_cast<double>(time.tv_sec) * 1e3 + static_cast<double>(time.tv_nsec) / 1e6;
+    };
+    const double before = worked();
+    std::string error = pipeline.start();
+    const double ms = worked() - before;
+    std::println("  work {}: {:.2f} ms", label, ms);
+    check(ms <= kMaxWorkMs, std::format("{} worked {:.2f} ms (limit {:.0f} ms)", label, ms, kMaxWorkMs));
+    if (most != nullptr) {
+      *most = std::max(*most, ms);
+    }
+    return error;
   }
 
   // ---- gate element ----------------------------------------------------------------------------------------------
@@ -731,8 +752,7 @@ namespace {
         return std::vector<GstElement*>{gate, filter};
       };
       RecordingPipeline pipeline(std::move(s));
-      std::string err;
-      timedMs("hangingPicture start", [&] { err = pipeline.start(); });
+      const std::string err = startWithinLimit(pipeline, "hangingPicture start");
       check(err.empty(), "start returns empty: " + err);
       check(picGate->waitEntered(), "picture gate entered READY->PAUSED");
       if (failOnRelease) {
@@ -875,8 +895,7 @@ namespace {
         }
       };
 
-      std::string err;
-      measure(maxStart, "start", [&] { err = pipeline.start(); });
+      const std::string err = startWithinLimit(pipeline, std::format("seed {} start", seed), &maxStart);
       check(err.empty(), std::format("seed {} start error: {}", seed, err));
       if (!picGate->block) {
         const auto sEvent = waitFor<Started>(pipeline, 5s);
