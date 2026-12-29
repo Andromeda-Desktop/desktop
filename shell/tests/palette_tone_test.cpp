@@ -91,6 +91,8 @@ int main() {
   expect(ink1->style().fill.a == 1.0F, "label_1 on glass is opaque");
   expect(ink1->style().fill.r == light.label1.r, "label_1 on glass keeps its colour");
   expect(ink2->style().fill.a > tokenInk2.a, "label_2 on glass is denser than its token");
+  Box* late = static_cast<Box*>(glassRoot.addChild(labelBox(ColorRole::Label2)));
+  expect(late->style().fill == ink2->style().fill, "a label that joins glass later is as dense as one that was there");
   glassRoot.setInkLift(std::nullopt);
   expect(ink1->style().fill == light.label1, "a root that leaves glass returns label_1 to its token");
 

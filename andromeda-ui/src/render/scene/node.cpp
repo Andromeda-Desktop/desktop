@@ -538,10 +538,12 @@ void Node::attachChild(Node* child) {
   if (m_popupContext != nullptr && child->m_popupContext == nullptr) {
     child->setPopupContext(m_popupContext);
   }
-  // Controls resolve colours before they are attached; a subtree that lands under another tone resolves again.
+  // Controls resolve colours before they are attached; a subtree that lands under another tone or on glass resolves again.
   const PaletteTone tone = child->paletteTone();
   if (child->m_detachedTone != tone) {
     child->notifyPaletteTone();
+  } else if (!child->m_inkLift.has_value() && inkLift().has_value()) {
+    child->notifyInkLift();
   }
   // A child that joins a subtree taken out of its tree has not seen that subtree's tone.
   Node* top = child;
