@@ -497,8 +497,14 @@ fn everyday(name: &str, own: &str) -> bool {
 /// Bytes done and bytes in all.
 pub type Progress = dyn Fn(u64, u64);
 
-/// Installs `reference` from Flathub for this user, with the runtime it needs unless the system already has it.
-pub fn install(reference: &str, cancel: &Cancellable, progress: impl Fn(u64, u64) + 'static) -> Result<()> {
+/// Installs `reference` from Flathub for this user, with the runtime it needs unless the system already has it. `shown`:
+/// the permission words that the person saw; a version that wants more, published since, fails as "permissions".
+pub fn install(
+    reference: &str,
+    shown: Vec<String>,
+    cancel: &Cancellable,
+    progress: impl Fn(u64, u64) + 'static,
+) -> Result<()> {
     let installation = user()?;
     user_flathub(&installation)?;
     let transaction = Transaction::for_installation(&installation, Some(cancel))?;
@@ -507,7 +513,8 @@ pub fn install(reference: &str, cancel: &Cancellable, progress: impl Fn(u64, u64
         Err(e) if e.matches(libflatpak::Error::AlreadyInstalled) => return Ok(()),
         other => other?,
     }
-    run(&transaction, cancel, None, Box::new(progress)).map_err(|e| named(&installation, e, cancel))
+    let beyond: Box<Beyond> = Box::new(move |_: &[String], new: &[String]| crate::updates::wanted(&shown, new, &[]));
+    run(&transaction, cancel, Some(beyond), Box::new(progress)).map_err(|e| named(&installation, e, cancel))
 }
 
 /// From the permission words of an app here and of the version that comes: those nobody said yes to.
@@ -534,16 +541,18 @@ pub fn update(
     run(&transaction, cancel, beyond, progress).map_err(|e| named(installation, e, cancel))
 }
 
-/// Why the operation must not run, from the app's metadata it replaces and the one it brings.
+/// Why the operation must not run, from the app's metadata it replaces, if one is here, and the one it brings.
 fn refusal(operation: &TransactionOperation, beyond: &Beyond) -> Option<Failure> {
     let name = String::from(operation.get_ref().unwrap_or_default());
     if !name.starts_with("app/") || operation.operation_type() == TransactionOperationType::Uninstall {
         return None;
     }
-    let (Some(old), Some(new)) = (operation.old_metadata(), operation.metadata()) else {
+    let old = operation.old_metadata().map(|old| permissions(&old));
+    let first = operation.operation_type() == TransactionOperationType::Install;
+    let (Some(old), Some(new)) = (old.or_else(|| first.then(Vec::new)), operation.metadata()) else {
         return Some(Failure { reason: "other", message: format!("{name} has no metadata") });
     };
-    let wants = beyond(&permissions(&old), &permissions(&new));
+    let wants = beyond(&old, &permissions(&new));
     (!wants.is_empty()).then(|| Failure { reason: "permissions", message: format!("{name} wants {wants:?} too") })
 }
 
