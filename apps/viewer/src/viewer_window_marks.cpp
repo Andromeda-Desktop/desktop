@@ -476,6 +476,7 @@ namespace viewer {
                 }
                 reveal(remark.page, fromFile(remark.page, remark.area));
                 openRemark(remark.page, remark.id, false);
+                m_window.sidebarChosen();
               }
             },
         .told =

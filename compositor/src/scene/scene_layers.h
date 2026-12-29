@@ -34,6 +34,8 @@ namespace andromeda {
     // Bottom-layer surfaces that cover the desktop (widget editing): over the blur cache, so their glass samples it and
     // their own frames leave it as it is, and under the windows like the rest of their layer.
     [[nodiscard]] wlr_scene_tree* desktopCover() const { return m_desktopCover; }
+    // Popups of what lies on the background and bottom layers: above bars and docks, which would cover their rows.
+    [[nodiscard]] wlr_scene_tree* desktopPopups() const { return m_desktopPopups; }
     // Blurs that sample the cache sit above it: the cache redraws at its own place in the frame.
     [[nodiscard]] wlr_scene_tree* overviewBlur() const { return m_overviewBlur; }
     [[nodiscard]] wlr_scene_tree* windows() const { return m_windows; }
@@ -64,6 +66,11 @@ namespace andromeda {
     // Above everything: the held pictures of a capture still and its overlay (output/screen_freeze.h).
     [[nodiscard]] wlr_scene_tree* still() const { return m_still; }
 
+    // While the desktop is arranged, only it shows: every tree between it and the overlay layer (windows, bars, docks)
+    // draws nothing and takes no input. They keep their places, and what they reserve stays reserved.
+    void setDesktopAlone(bool alone);
+    [[nodiscard]] bool desktopAlone() const { return m_desktopAlone; }
+
     // Puts the screen corners back above a tree that was just raised to the top, and the capture still above them.
     void raiseScreenCorners() const;
     // Creates the border light layer once the scene exists, or destroys it and unregisters it from the scene.
@@ -91,6 +98,7 @@ namespace andromeda {
     std::array<wlr_scene_tree*, kShellLayers> m_shellLayers{};
     wlr_scene_tree* m_blurCache = nullptr;
     wlr_scene_tree* m_desktopCover = nullptr;
+    wlr_scene_tree* m_desktopPopups = nullptr;
     wlr_scene_tree* m_overviewBlur = nullptr;
     wlr_scene_tree* m_windows = nullptr;
     wlr_scene_tree* m_scratchpads = nullptr;
@@ -112,6 +120,7 @@ namespace andromeda {
     wlr_scene_tree* m_heldFrame = nullptr;
     wlr_scene_tree* m_screenCorners = nullptr;
     wlr_scene_tree* m_still = nullptr;
+    bool m_desktopAlone = false;
   };
 
 } // namespace andromeda

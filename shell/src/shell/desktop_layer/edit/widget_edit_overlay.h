@@ -43,11 +43,16 @@ public:
     float width = 0.0F;
     float height = 0.0F;
     desktop_widgets::WidgetBox usable;
+    // Where the bar, the gallery and the panels may lie: the whole output where the compositor shows only the desktop
+    // while it is arranged, else the usable part.
+    desktop_widgets::WidgetBox controls;
 
     bool operator==(const Screen& other) const {
       return key == other.key && originX == other.originX && originY == other.originY && width == other.width
           && height == other.height && usable.x == other.usable.x && usable.y == other.usable.y
-          && usable.width == other.usable.width && usable.height == other.usable.height;
+          && usable.width == other.usable.width && usable.height == other.usable.height && controls.x == other.controls.x
+          && controls.y == other.controls.y && controls.width == other.controls.width
+          && controls.height == other.controls.height;
     }
   };
 
@@ -74,6 +79,8 @@ public:
   WidgetEditOverlay& operator=(const WidgetEditOverlay&) = delete;
 
   void enter(std::vector<Screen> screens);
+  // In edit mode: the settings of one widget, with the gallery folded.
+  void showSettings(const std::string& id);
   void done();
   void locked();
   // The layout could not be written, also when that shows only after the save returned.
@@ -157,7 +164,6 @@ private:
   [[nodiscard]] const std::vector<settings::WidgetSettingSpec>& styleSpecsOf(const std::string& id) const;
   // The surface whose style panel is open.
   [[nodiscard]] OverlaySurface* styleSurface() const;
-  [[nodiscard]] std::string widgetName(const std::string& type) const;
   [[nodiscard]] std::string placeText(const std::string& id) const;
 
   void press(OverlaySurface& surface, const PointerEvent& event);
@@ -202,7 +208,7 @@ private:
   bool m_dragPending = false;
   // The widget being dragged out of the gallery, under the pointer.
   std::optional<Pointer> m_ghost;
-  std::string m_ghostType;
+  std::string m_ghostKey;
   // The screen of the last press or key action: the one the keyboard walks.
   std::string m_activeScreen;
   // The surface whose frame is being prepared: it draws right after and asks for no other one.
@@ -228,6 +234,7 @@ private:
   struct StyleSpecs {
     std::string id;
     std::unordered_map<std::string, WidgetSettingValue> settings;
+    DesktopSpot spot;
     std::vector<settings::WidgetSettingSpec> specs;
   };
   mutable std::optional<StyleSpecs> m_styleSpecs;

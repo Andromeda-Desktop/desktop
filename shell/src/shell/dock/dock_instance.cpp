@@ -273,7 +273,7 @@ namespace shell::dock {
     const auto h = static_cast<float>(instance.surface->height());
 
     const auto& shadowConfig = shadowSettings(deps.config.config());
-    const auto panelGeometry = shell::dock::computePanelGeometry(cfg, shadowConfig, w, h);
+    const auto panelGeometry = shell::dock::computePanelGeometry(cfg, shadowConfig, w, h, instance.barDepth);
     const float cornerRadius = shell::dock::dockCornerRadius(cfg);
     const Radii radii{cornerRadius, cornerRadius, cornerRadius, cornerRadius};
     if (instance.shape != nullptr) {
@@ -518,11 +518,12 @@ namespace shell::dock {
       return;
     }
 
-    const auto surfaceGeometry = shell::dock::computeSurfaceGeometry(
+    auto surfaceGeometry = shell::dock::computeSurfaceGeometry(
         cfg, shadowConfig, instance.items.size() + shell::dock::dockLauncherButtonCount(cfg) + instance.trashCells(),
         instance.fractionalScale, instance.outputLogicalWidth, instance.outputLogicalHeight,
         instance.separatorCount(), shell::dock::dockGlyphCells(cfg, instance.trashCells())
     );
+    standPastBars(surfaceGeometry, cfg, instance.barDepth);
 
     if (instance.surface->width() != surfaceGeometry.surfaceW
         || instance.surface->height() != surfaceGeometry.surfaceH) {
@@ -627,7 +628,7 @@ namespace shell::dock {
         instance.fractionalScale, instance.outputLogicalWidth, instance.outputLogicalHeight,
         instance.separatorCount(), shell::dock::dockGlyphCells(cfg, instance.trashCells())
     );
-    raiseFromEdge(geometry, cfg.position, instance.barDepth);
+    standPastBars(geometry, cfg, instance.barDepth);
     const auto outW = static_cast<float>(instance.outputLogicalWidth);
     const auto outH = static_cast<float>(instance.outputLogicalHeight);
     const auto surfW = static_cast<float>(
@@ -649,7 +650,7 @@ namespace shell::dock {
     }
     const DockPanelGeometry panel = instance.restPanel.panelW > 0.0F && instance.restPanel.panelH > 0.0F
         ? instance.restPanel
-        : shell::dock::computePanelGeometry(cfg, shadowConfig, surfW, surfH);
+        : shell::dock::computePanelGeometry(cfg, shadowConfig, surfW, surfH, instance.barDepth);
     return {
         .x = originX + panel.panelX,
         .y = originY + panel.panelY,
@@ -670,7 +671,7 @@ namespace shell::dock {
         instance.config.hide,
         ChromeHidingFacts{
             .covered = covered,
-            .pointerInside = instance.pointerInside,
+            .pointerInside = instance.pointerInside || instance.heldFromBar,
             .held = held || instance.keyboardHeld,
             .overview = overview,
         }

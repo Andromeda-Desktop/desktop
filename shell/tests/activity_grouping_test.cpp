@@ -124,6 +124,17 @@ int main() {
   TEST_CHECK(std::abs(opencode->cpuPercent - 5.0) < 1e-6);
   TEST_CHECK(std::abs(opencode->ioReadBytesPerSec - 200'000.0) < 1e-6);
 
+  // After a pause the old rate is of another time: none until two fresh samples.
+  service.forgetRates();
+  TEST_CHECK(row(service, "opencode.service")->cpuPercent == 0.0);
+  TEST_CHECK(row(service, "opencode.service")->memoryBytes == 480 * mb);
+  writeCgroup(root, units[2].controlGroup, 9'000'000, 480 * mb, 4.0);
+  service.sample(t0 + std::chrono::seconds(60));
+  TEST_CHECK(row(service, "opencode.service")->cpuPercent == 0.0);
+  writeCgroup(root, units[2].controlGroup, 10'000'000, 480 * mb, 4.0);
+  service.sample(t0 + std::chrono::seconds(65));
+  TEST_CHECK(std::abs(row(service, "opencode.service")->cpuPercent - 5.0) < 1e-6);
+
   // A stopped unit leaves its row.
   units.erase(units.begin() + 2);
   service.setUnits(units);

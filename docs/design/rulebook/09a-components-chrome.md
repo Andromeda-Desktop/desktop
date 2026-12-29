@@ -21,7 +21,7 @@ Notation: h height, r radius, p padding (vertical / horizontal), g gap. "R5" etc
 |---|---|
 | OSD | w 240 or more (hugs content), h 40 (`osd_height`), capsule; symbol 16 inset 12, g 12; level h 4 capsule, level in full ink on the bar's track; the level moves on snap and retargets with no jump when the value changes fast; value caption ("60%") with tabular digits, width reserved for "100%"; the OSD takes the island over a live activity for its 1.5 s and the activity face returns; the separate OSD card shows only on an output without a center island, with the same capsule, level and value |
 | live activity | w 240 to 360 (content), h 56 or more on the 4 grid, capsule at 56 (r 28), p 8; lead round icon 40 accent (R5: (56 - 40) / 2 = 8); a call has the caller's first letter on fill_2 there, since a phone in a coloured circle reads as Answer, and says "Answer on <phone>" while it rings; when the phone lets this desktop answer, it says "Incoming call" and its buttons are Silence, Decline (danger) and Answer (success), Answer at the trailing end, g 12, title headline + status footnote (ellipsis at 360); optional progress h 4 capsule (accent on fill_2) under the status, text column width; buttons 40 round, g 8 at the trailing end (decline and end call danger). A call timer uses tabular digits, so the width does not jitter |
-| banner | w 240 to 360 (content), h = 12 + text block + 12 rounded up to the 4 grid, min 56 (1-line body 72, 2-line body 88), r 24, p 12, notice glass (§5.2), E3; app icon 32, g 12; line 1 caption app name label_2 + time right; title headline; body footnote label_2, two lines at most; actions h 32 r 8 (primary capsule), g 8, 12 above; reply (the notification takes an inline reply): Reply turns the action row in place into a text field (§9.4, flex, placeholder "Reply") and a send button (primary circle 32, arrow up, off while blank), height unchanged; then a check (accent) and "Sent" (footnote label_2) in the row for `component.notification.sent_ms`, or an alert and "Couldn't send" that returns to the field |
+| banner | in the corner (§9.11); w 240 to 360 (content), h = 12 + text block + 12 rounded up to the 4 grid, min 56 (1-line body 72, 2-line body 88), r 24, p 12, notice glass (§5.2), E3; app icon 32, g 12; line 1 caption app name label_2 + time right; title headline; body footnote label_2, two lines at most; actions h 32 r 8 (primary capsule), g 8, 12 above; reply (the notification takes an inline reply): Reply turns the action row in place into a text field (§9.4, flex, placeholder "Reply") and a send button (primary circle 32, arrow up, off while blank), height unchanged; then a check (accent) and "Sent" (footnote label_2) in the row for `component.notification.sent_ms`, or an alert and "Couldn't send" that returns to the field |
 | safe mode | the mark stays while it lasts: shield-check + "Safe mode" semibold, an island of its own before the last ones; in a full-width bar a cell on `fill_2` before the symbols (menu bar h 24, taskbar h 32 r 12); below 1400 wide the symbol alone. Its card, w 336: why, "Save a report" and "Try normal again", then "What is off" opens the plugins with a switch each. It opens by itself once after the start, with no button focused |
 | live card | everything live in one card, in every layout: what runs first, one row each with all its buttons, then what was left and what is ahead. w 336, r of a panel, p 8; rows 48 on `fill_1` r 12, g 4, 12 before the second group; at most 8 rows. It opens at its source (the clock between the pills, or the places) from a press on a pill or place that says "+1", or from Super+B; Up and Down move between rows, Tab reaches the buttons, Enter opens the row, Escape closes |
 | timer card | under the timers' pill, place or capsule (over it on a bottom bar), w 336, p 16, g 12: the next to end with a ring 48, its time (title_1) and when it ends, and Pause, +1 min and Stop; a row with a small ring for each further timer; "Next:" with today's next event, since the timer stands where the event would; then the keys. Space pauses, + gives a minute, Del stops, Esc closes. It closes with the last timer. The calendar has the same card without the last two rows |
@@ -33,8 +33,8 @@ its 160 and its place, and every expanded state is a card of its own, 8 under it
 336 wide at most. Nothing beside the clock is covered or moves. At rest the pill says, with 8 between the parts: a call
 "phone 04:12 | 14:20", a recording "dot 04:12 | 14:20", a shared screen "Sharing | 14:20"; what does not fit leaves, never
 the other way round. A level replaces the clock inside the pill for its 1.5 s. By itself the card opens only for a ringing
-call, a notice, or a state the user must act on; else on a press, or on pointing for 150 ms, and it closes 300 ms after the
-pointer leaves. While the screen is shared the card names no caller. Without glass shapes from the compositor the pill
+call or a state the user must act on; else on a press, or on pointing for 150 ms, and it closes 300 ms after the
+pointer leaves. Notifications do not open here but in the corner (§9.11). While the screen is shared the card names no caller. Without glass shapes from the compositor the pill
 itself grows, as elsewhere, and the live pills step back.
 
 ### 9.3 Control center sheet
@@ -74,11 +74,14 @@ bottom bar before this keeps its place.
 | Part | Spec |
 |---|---|
 | pill | h 32; icon 22 in a place of 32, no gap, 5 more at both ends: 10 before the first icon, between two and after the last |
-| app in use | lens 30 x 28 r 12 behind the icon |
+| app in use | lens 30 x 28 r 12 behind the icon; it travels to the next app (P1) |
 | open here | bar 8 x 2 label_1, 2 from the pill's edge, under the app in use too |
 | open on another workspace | dot 3 label_2 on the same line |
 | app progress | bar 22 x 2 on that line, in place of the mark |
 | badge | h 13, danger, 700 8, inside the place's top right corner |
+| pointer | the dock's own motion, from the same code: the icon under it grows (the dock's magnification, at most to 32) and its neighbours less, and they move apart so the gaps stay even. The lens keeps round its icon as that grows and moves. The pill's ends go out with the icons, by up to half of the gap to the next pill (4): nothing beside the pill moves, the clock neither, and the icon under the pointer stays under it. An icon grows up from its lower edge and stands up to 5 out of the pill, as out of the dock, so its mark stays free. On open, and back on close; from there to the screen's edge the pointer is still on the pill. Off where the dock's magnification is off, and with reduced motion: then the fill (user, 2026-12-28) |
+| press | the place to 0.96 (P2) |
+| what changes | an app that opens grows into its place while the others and the pill make room on move; one that goes fades where it stood; a mark changes its shape and size on snap (user, 2026-12-28) |
 | order | an app keeps its place while it is there, whatever opens, closes or changes workspace; a new one comes last |
 | workspaces before it | the track is 56 long, the room of four dots, however many there are, so a workspace that comes or goes moves no icon: the current capsule fills what the others leave (56, 44, 32, 20 with one to four); past four, four show, whole dots, the current one second while more follow on both sides |
 | right click | the app's own menus first (File, Edit and the rest, each a submenu), a separator, then the icon's rows: for every open app, of its window in front, else of the one the user had last. A pick there brings that window to the front first. An app that answers later than 300 ms gets its menus in the next opening: no row moves under the pointer |
@@ -86,5 +89,5 @@ bottom bar before this keeps its place.
 | no more room | the pill ends 8 before the pills beside the clock, whose room is kept also while they say nothing. The rest wait behind "+N" (600 12), in the last place. It takes the lens while the app in use is behind it and a red dot 6 when one of them has something unread; no icon trades places |
 | "+N" card | role menu, 8 from the bar, over a bottom bar and under a top one; places of 72 x 80, at most 5 in a row: icon 40, name 12 under it, the same marks and badges. A press on the app opens it, the right button opens its menu |
 | Trash | a 16 symbol before the Shelf; accent while a file is held over it |
-| left out | size, magnification, hiding, launcher and stacks: the panel has its own |
+| left out | size, hiding, launcher and stacks: the panel has its own |
 

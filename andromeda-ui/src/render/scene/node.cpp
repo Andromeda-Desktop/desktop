@@ -354,6 +354,23 @@ void Node::setTransformOrigin(float x, float y) {
   markPaintDirty();
 }
 
+void Node::setSliding(bool sliding) {
+  if (m_sliding == sliding) {
+    return;
+  }
+  m_sliding = sliding;
+  markPaintDirty();
+}
+
+bool Node::sliding() const noexcept {
+  for (const Node* node = this; node != nullptr; node = node->m_parent) {
+    if (node->m_sliding) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void Node::setOpacity(float opacity) {
   if (m_opacity == opacity) {
     return;
@@ -441,7 +458,8 @@ void Node::setClipOutset(float left, float right, float bottom, float top) {
 
 DamageRect Node::clipBounds(const Mat3& world) const {
   DamageRect box;
-  if (m_clipOutLeft == 0.0F && m_clipOutRight == 0.0F && m_clipOutBottom == 0.0F && m_clipOutTop == 0.0F) {
+  const bool rounded = m_clip && (m_clip->tl > 0.0F || m_clip->tr > 0.0F || m_clip->br > 0.0F || m_clip->bl > 0.0F);
+  if (rounded || (m_clipOutLeft == 0.0F && m_clipOutRight == 0.0F && m_clipOutBottom == 0.0F && m_clipOutTop == 0.0F)) {
     transformedBounds(this, world, box.x0, box.y0, box.x1, box.y1);
     return box;
   }

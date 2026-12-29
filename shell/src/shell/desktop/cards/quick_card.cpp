@@ -60,7 +60,10 @@ namespace desktop_cards {
     const bool turnedOff = m_config != nullptr && !ShortcutRegistry::isAvailable(m_action, m_config->config());
     QuickFace face = m_shortcut != nullptr && !turnedOff ? quickFace(*m_shortcut) : missingFace(m_action);
     if (sampled()) {
-      face = QuickFace{.toggle = true, .on = true, .available = true, .glyph = "wifi", .label = face.label};
+      const bool known = m_shortcut != nullptr && !face.glyph.empty();
+      face = QuickFace{
+          .toggle = true, .on = true, .available = true, .glyph = known ? face.glyph : "wifi", .label = face.label
+      };
     }
     const bool changed = !m_synced || face != m_face;
     m_face = std::move(face);
@@ -91,6 +94,19 @@ namespace desktop_cards {
     }
   }
 
+  std::optional<DesktopWidget::MenuAction> QuickCard::menuAction() {
+    if (m_shortcut == nullptr || !m_face.available) {
+      return std::nullopt;
+    }
+    return MenuAction{
+        .label = i18n::tr("desktop-widgets.menu.more", "label", m_face.label),
+        .run = [this] {
+          m_shortcut->onRightClick();
+          requestUpdate();
+        }
+    };
+  }
+
   void QuickCard::present(Renderer& renderer) {
     m_fill->setVisible(m_face.on);
     m_fill->setSize(px(kSide), px(kSide));
@@ -111,12 +127,6 @@ namespace desktop_cards {
 
     setCardAction(
         name(), [this] { press(); },
-        [this] {
-          if (m_shortcut != nullptr) {
-            m_shortcut->onRightClick();
-            requestUpdate();
-          }
-        },
         [this](float steps) {
           const int direction = quickScrollDirection(steps);
           if (m_face.available && direction != 0) {

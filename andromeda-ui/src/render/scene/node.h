@@ -174,6 +174,11 @@ public:
   void setScale(float scaleX, float scaleY);
   void setTransformOrigin(float x, float y);
   void setOpacity(float opacity);
+  // A motion carries or grows it with all that is in it: drawn where it is, to a part of a pixel, so it glides and does
+  // not step.
+  void setSliding(bool sliding);
+  // It or something it is in.
+  [[nodiscard]] bool sliding() const noexcept;
   void setFlexGrow(float grow);
   void setFlexShrink(float shrink);
   void setVisible(bool visible);
@@ -182,6 +187,7 @@ public:
   // Clips children to this node's box with rounded corners (turns clipping on).
   void setClipRadii(const Radii& radii);
   // Moves the sides of the clip out (negative: in) by this many local px while the box is not the size on screen.
+  // Rounded corners stay on the box, and so does their clip.
   void setClipOutset(float left, float right, float bottom, float top = 0.0F);
   // Where a clipping node clips its children, for this world transform of the node.
   [[nodiscard]] DamageRect clipBounds(const Mat3& world) const;
@@ -336,6 +342,7 @@ private:
   float m_flexGrow = 0.0F;
   float m_flexShrink = 0.0F;
   bool m_visible = true;
+  bool m_sliding = false;
   bool m_participatesInLayout = true;
   bool m_paintDelegated = false;
   bool m_paintDirty = true;

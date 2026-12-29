@@ -2,10 +2,6 @@
 
 namespace floating_sidebar {
 
-[[nodiscard]] constexpr float reservedWidth(bool floating, float width, float shown) {
-  return floating ? 0.0F : width * shown;
-}
-
 // At zero progress the card ends exactly at the stationary viewport's left edge.
 [[nodiscard]] constexpr float slideOffset(float width, float progress) { return -width * (1.0F - progress); }
 

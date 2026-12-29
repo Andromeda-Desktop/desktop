@@ -1,8 +1,9 @@
 #include "chrome/app_icons.h"
 
-#include "util/main_loop_worker.h"
+#include "core/desktop_entry.h"
 #include "protocols/xdg_dirs.h"
 #include "scene/text_buffer.h"
+#include "util/main_loop_worker.h"
 
 #include <array>
 #include <cstdint>
@@ -44,55 +45,14 @@ namespace andromeda::ov {
       return dirs;
     }
 
-    // The value of `key` in the file's first group, or empty.
-    std::string keyValue(const fs::path& file, std::string_view key) {
-      std::ifstream in(file);
-      std::string line;
-      bool first = true;
-      while (std::getline(in, line)) {
-        if (!line.empty() && line.front() == '[') {
-          if (!first) {
-            break;
-          }
-          first = false;
-          continue;
-        }
-        if (line.size() > key.size() && line.compare(0, key.size(), key) == 0 && line[key.size()] == '=') {
-          return line.substr(key.size() + 1);
-        }
-      }
-      return {};
-    }
-
-    // The Icon= of the app's .desktop file: by file name, then by StartupWMClass; else the app id itself. An app picks
-    // its own id: one that is a path would have this process read a file of the app's choice.
-    std::string iconName(const std::string& appId, const std::vector<fs::path>& dirs) {
+    // The Icon= of the app's desktop entry; else the app id itself. An app picks its own id: one that is a path would
+    // have this process read a file of the app's choice.
+    std::string iconName(const std::string& appId) {
       if (appId.contains('/') || appId.starts_with('.')) {
         return {};
       }
-      for (const std::string& name : {appId, lower(appId)}) {
-        for (const fs::path& dir : dirs) {
-          const fs::path file = dir / "applications" / (name + ".desktop");
-          std::error_code ec;
-          if (fs::is_regular_file(file, ec)) {
-            if (std::string icon = keyValue(file, "Icon"); !icon.empty()) {
-              return icon;
-            }
-          }
-        }
-      }
-      const std::string wanted = lower(appId);
-      for (const fs::path& dir : dirs) {
-        std::error_code ec;
-        for (const auto& entry : fs::directory_iterator(dir / "applications", ec)) {
-          if (entry.path().extension() == ".desktop" && lower(keyValue(entry.path(), "StartupWMClass")) == wanted) {
-            if (std::string icon = keyValue(entry.path(), "Icon"); !icon.empty()) {
-              return icon;
-            }
-          }
-        }
-      }
-      return lower(appId);
+      std::string icon = desktopEntryValue(appId, "Icon");
+      return icon.empty() ? lower(appId) : icon;
     }
 
     std::string gtkIconTheme() {
@@ -285,7 +245,7 @@ namespace andromeda::ov {
         [id = std::string(appId), px]() -> Loaded {
           const std::vector<fs::path> dirs = dataDirs();
           std::string theme = gtkIconTheme();
-          const std::optional<fs::path> file = findIcon(iconName(id, dirs), dirs, theme);
+          const std::optional<fs::path> file = findIcon(iconName(id), dirs, theme);
           return {.surface = file.has_value() ? render(*file, px) : nullptr, .theme = std::move(theme)};
         },
         [this, key](Loaded loaded) {

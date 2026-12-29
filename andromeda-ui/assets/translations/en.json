@@ -1585,6 +1585,27 @@
         "on": "{label}, on",
         "unavailable": "{label}, not available: {reason}"
       },
+      "system": {
+        "cores": "{count} core",
+        "cores-plural": "{count} cores",
+        "cpu": "Processor",
+        "disk": "Disk",
+        "down": "Down {rate}",
+        "free": "{size} free",
+        "memory": "Memory",
+        "open": "Open System",
+        "up": "Up {rate}",
+        "used": "{used} of {total} GB"
+      },
+      "volume": {
+        "louder": "Louder",
+        "mute": "Mute",
+        "no-input": "No microphone",
+        "no-output": "No sound output",
+        "none-line": "It shows here once one is connected",
+        "quieter": "Quieter",
+        "unmute": "Unmute"
+      },
       "weather": {
         "choose-place": "Choose Place",
         "dry-all-week": "Dry all week",
@@ -1611,6 +1632,10 @@
         "snow-until": "Snow until {time}",
         "tomorrow": "tomorrow",
         "unavailable-title": "Weather unavailable"
+      },
+      "world": {
+        "here": "Where I am",
+        "line": "{day}, {offset}"
       }
     },
     "edit": {
@@ -1641,6 +1666,8 @@
         "note-tickets": "Book the train",
         "phone": "Phone",
         "review": "Design review",
+        "text": "Water the plants, then call Asha about Saturday.",
+        "text-title": "Good morning",
         "track": "First Bloom"
       },
       "save-failed-body": "The widgets on screen may differ after the next restart.",
@@ -1649,7 +1676,9 @@
       "show-widgets": "Show Widgets",
       "size-large": "Large",
       "size-medium": "Medium",
+      "size-mini": "Mini",
       "size-small": "Small",
+      "sized": "{name}, {size}",
       "tidied": "Widgets tidied",
       "tidy-up": "Tidy Up",
       "undo": "Undo",
@@ -1808,7 +1837,10 @@
         "visualization-mode-wave": "Wave",
         "visualization-mode-wave-rings": "Wave + Rings",
         "wave-thickness": "Wave Thickness",
-        "widget-section": "Widget"
+        "widget-section": "Widget",
+        "zone": "Place",
+        "zone-2": "Second place",
+        "zone-3": "Third place"
       },
       "state": {
         "grid": "Grid"
@@ -1850,7 +1882,9 @@
         "calendar": "Your day",
         "clock": "Clock",
         "focus": "Focus",
+        "graph": "Graph",
         "label": "Label",
+        "month": "Month",
         "music": "Music",
         "notes": "Notes",
         "photo": "Photo",
@@ -1860,7 +1894,18 @@
         "system": "System",
         "visualizer": "Visualizer",
         "volume": "Volume",
-        "weather": "Weather"
+        "weather": "Weather",
+        "world-clock": "World clock"
+      },
+      "variants": {
+        "clock-bold": "Bold clock",
+        "clock-devanagari": "Devanagari clock",
+        "clock-serif": "Serif clock",
+        "clock-stacked": "Stacked clock",
+        "microphone": "Microphone",
+        "photo-arch": "Photo in an arch",
+        "photo-circle": "Round photo",
+        "wave": "Wave"
       },
       "words": {
         "battery": "power charge level laptop phone",
@@ -1868,21 +1913,29 @@
         "calendar": "calendar events schedule agenda next",
         "clock": "time date digital glass",
         "focus": "timer countdown work break pomodoro",
+        "graph": "cpu memory temperature gpu network line gauge",
         "label": "text title heading caption words",
+        "month": "calendar date day today week",
         "music": "media player song album audio track",
         "notes": "note todo tasks key points reminders",
         "photo": "picture image album crop frame",
         "quick-buttons": "wifi bluetooth toggles shortcuts controls",
         "round-visualizer": "sound audio spectrum rings bars wave bloom",
         "sticker": "picture image gif drawing decoration",
-        "system": "cpu memory ram gpu network monitor",
+        "system": "cpu processor memory ram disk network monitor",
         "visualizer": "sound audio spectrum bars wave",
         "volume": "sound speaker microphone mute loud audio",
-        "weather": "forecast temperature rain sun snow sky"
+        "weather": "forecast temperature rain sun snow sky",
+        "world-clock": "time zone analog hands city travel"
       }
     },
     "media": {
       "nothing-playing": "Nothing Playing"
+    },
+    "menu": {
+      "more": "{label} Options",
+      "remove": "Remove Widget",
+      "settings": "Widget Settings"
     },
     "style": {
       "background-color": "Background color",
@@ -2025,6 +2078,7 @@
         "network": "No connection to Flathub",
         "old": "Needs a newer Flatpak",
         "other": "Couldn’t install",
+        "permissions": "Now wants more access than shown",
         "signature": "Stopped: not signed by Flathub",
         "space": "Not enough space",
         "timeout": "Flathub did not answer"
@@ -3172,9 +3226,18 @@
     "open-in-files": "Open in Files",
     "open-link-failed": "Couldn't open the link",
     "paste-hint": "or Ctrl V",
+    "place": "Drop or Ctrl\u00a0V",
     "paste-nothing": "Nothing to paste",
     "quick-look-unavailable": "Quick Look unavailable",
     "show-in-files": "Show in Files",
+    "board": {
+      "downloads-empty": "New downloads stand here",
+      "held": "On the Shelf",
+      "held-count": "On the Shelf · {count}",
+      "held-empty": "Drop files, links or text here, or press Ctrl V",
+      "recent-empty": "Files you open or save stand here",
+      "screenshots-empty": "Your screenshots lean here"
+    },
     "browser": {
       "back": "Back (Alt+Left)",
       "indexed-only": "Indexed locations only",
@@ -3198,6 +3261,7 @@
       "copy": "Copy",
       "copy-tooltip": "Click to copy",
       "folder": "Folder",
+      "keep": "Keep on the Shelf",
       "open": "Open",
       "open-link": "Open link",
       "remove": "Remove from Shelf",
@@ -4017,6 +4081,7 @@
       "text": "Text in pictures"
     },
     "games-page": {
+      "add": "Add a game",
       "at-most": "At most {rate} frames a second",
       "cool": "Cool",
       "cool-why": "Games draw at most 60 frames a second, for less heat and noise.",
@@ -4031,8 +4096,12 @@
       "on-limit": "{game} at most {limit} frames a second",
       "fast-refused": "Fast is not possible on this screen: {reason}",
       "like-all": "Like all games",
+      "feel-like-all": "Picture like all games",
+      "feel-smooth": "Smooth picture",
+      "feel-fast": "Fast picture",
+      "show-rate": "Show frame rate",
       "no-limit": "No limit",
-      "none-yet": "Games show here once you have played them.",
+      "none-yet": "Games show here once you have played them. Add any app that is missing.",
       "smooth": "Smooth",
       "smooth-why": "Only whole pictures, and always the newest one.",
       "tools": "Open the game tools while you play",
@@ -4727,8 +4796,13 @@
         "fills": "fills the space",
         "floats": "floats",
         "full-screen": "full screen",
+        "game": "counts as a game",
         "high": "{height} high",
         "more": "and more",
+        "not-game": "does not count as a game",
+        "tears": "shows each frame at once",
+        "whole": "shows whole pictures only",
+        "fps": "shows its frame rate",
         "on-top": "stays on top",
         "only-more": "has rules of its own",
         "opens-on": "opens on {place}",
@@ -4842,7 +4916,9 @@
       "greeting-startup": "At startup",
       "greeting-text": "Words",
       "greeting-wake": "After sleep",
-      "logo": "Andromeda logo",
+      "eye": "Eye that peeks over the edges",
+      "logo": "Andromeda logo above the clock",
+      "logo-login": "Andromeda logo on the login screen",
       "look": "Look",
       "look-centered": "Centered",
       "look-custom": "Your own",
@@ -4930,7 +5006,10 @@
       "place": "Where",
       "same": "The same dock",
       "shelf": "Folders as stacks",
+      "shelf-look": "Look",
+      "shelf-look-note": "Glass shelf shows every place at once. Classic is one list with tabs.",
       "size": "Size",
+      "the-shelf": "Shelf",
       "this-screen": "Only apps on this screen",
       "trash": "Trash",
       "add": "Add",
@@ -4974,6 +5053,7 @@
     },
     "navigation": {
       "groups": {
+        "shelf": "Shelf",
         "accessibility": "Accessibility",
         "audio": "Audio",
         "authentication": "Authentication",
@@ -5328,6 +5408,10 @@
         "password-style": {
           "filled-circles": "Circles",
           "random-icons": "Random icons"
+        },
+        "shelf-design": {
+          "classic": "Classic",
+          "glass": "Glass shelf"
         },
         "window-switcher-style": {
           "carousel": "Carousel",
@@ -6180,7 +6264,15 @@
         },
         "logo": {
           "label": "Andromeda Logo",
-          "description": "Above the clock; it comes to life at startup and after sleep"
+          "description": "Above the clock; it comes to life after sleep"
+        },
+        "logo-on-login": {
+          "label": "Andromeda Logo at Login",
+          "description": "Above the clock on the login screen; it comes to life at startup"
+        },
+        "eye": {
+          "label": "Peeking Eye",
+          "description": "The eye of the logo looks over the edges and shuts its eyes while you type your password"
         },
         "greeting": {
           "label": "Greeting",
@@ -6989,6 +7081,10 @@
         "window-switcher-show-all-outputs": {
           "description": "Off: only windows on the display where the switcher shows",
           "label": "Windows From All Displays"
+        },
+        "shelf-design": {
+          "description": "Files on glass boards, or in one list with tabs",
+          "label": "Shelf Look"
         },
         "window-switcher-style": {
           "description": "Choose the freestanding depth carousel or the boxed compact strip",
@@ -9808,6 +9904,14 @@
       "back": "Back to Game",
       "close": "Close Game",
       "close-sure": "Press Again",
+      "feel": "Picture",
+      "feel-fast": "Fast",
+      "feel-smooth": "Smooth",
+      "feel-usual": "Usual",
+      "show-rate": "Show FPS",
+      "holds-busy": "{app} is loading the processor",
+      "holds-heat": "Too hot: the processor slowed down",
+      "holds-heat-busy": "Too hot, with {app} loading it",
       "holds-display": "As fast as the display",
       "holds-graphics": "The graphics card is the limit",
       "holds-limit": "Held by the frame limit",

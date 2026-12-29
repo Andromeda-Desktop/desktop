@@ -71,6 +71,8 @@ namespace andromeda {
     // surfaces: it takes the whole screen.
     enum class Stacking : std::uint8_t { Normal, Status, Cover };
     [[nodiscard]] Stacking stacking() const;
+    // A mapped cover on the bottom layer: the widget editor. While one is there the desktop shows alone.
+    [[nodiscard]] bool arrangesDesktop() const;
     // The tree of `out` this surface is drawn in on `layer`.
     [[nodiscard]] wlr_scene_tree* homeTree(const Output& out, uint32_t layer) const;
     [[nodiscard]] bool statusSurface() const { return stacking() == Stacking::Status; }
@@ -145,7 +147,7 @@ namespace andromeda {
     // Reads the role glass `state` (may be null) declares into m_inks and m_role.
     void syncInks(DskSurfaceManager::State* state);
     // Looks at what the output shows behind the surface-local `box`, where glass opens.
-    void lookBehind(wlr_box box);
+    void lookBehind(OpeningLook& look, wlr_box box);
     // Decides the inks from the last backdrop samples. Returns the ms until a held flip needs another look, or 0.
     int measureInks(bool sampled);
     // Draws the inks as they stand, sends the client what changed, and asks for a frame while one still turns.
@@ -197,6 +199,7 @@ namespace andromeda {
     std::optional<DskSurfaceManager::AnnouncedGlass> m_announced;
     wlr_box m_opening{}; // RolePieces::opening of the last sync
     OpeningLook m_look;
+    OpeningLook m_arrival; // behind the place where hidden glass comes back to
     std::string m_inksRecalled; // the workspace whose inks the running slide already took
     std::string m_inksSampledOn; // the workspace active at the last sample, cleared at a slide's first frame
     // Per m_shapeBlurs entry: its shape's opacity, multiplied into the fade alpha.

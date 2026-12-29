@@ -247,12 +247,14 @@ namespace andromeda {
   wlr_seat* FocusManager::seat() const { return m_context.above.seat->wlr(); }
 
   LayerSurface* FocusManager::exclusiveKeyboardLayer() const {
+    LayerSurface* highest = nullptr;
     for (const auto& entry : m_context.model.layerSurfaces.all()) {
-      if (entry->exclusiveKeyboard()) {
-        return entry.get();
+      if (entry->exclusiveKeyboard()
+          && (highest == nullptr || entry->layerSurface()->current.layer > highest->layerSurface()->current.layer)) {
+        highest = entry.get();
       }
     }
-    return nullptr;
+    return highest;
   }
 
   void FocusManager::focusExclusiveLayer() {
@@ -723,6 +725,10 @@ namespace andromeda {
   }
 
   View* focusedWindow(const PolicyContext& context) {
+    // Windows that do not show take no action, also one that kept the keyboard under the widget editor.
+    if (context.model.layers.desktopAlone()) {
+      return nullptr;
+    }
     if (View* view = seatFocusedWindow(context)) {
       return view;
     }

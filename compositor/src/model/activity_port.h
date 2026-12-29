@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
 
 struct wlr_idle_inhibitor_v1;
 struct wlr_output;
@@ -29,6 +30,9 @@ namespace andromeda {
     void updateIdleInhibit() { updateIdleInhibit(nullptr); }
     // Sends AppsBus `Game` and has the QoS tiers follow when the game that fills a screen changes.
     virtual void updateGame() = 0;
+    // Looks off the main thread for a game's desktop entry that names `appId` as its window class, and tells every
+    // window of that app id with View::gameEntryFound.
+    virtual void findGameEntry(const std::string& appId) = 0;
     // Sends AppsBus `Presenting` when it changes: a non-shell capture session or a mirrored output exists.
     virtual void updatePresenting() = 0;
     // An input of the app QoS tiers changed (docs/qos.md §2).

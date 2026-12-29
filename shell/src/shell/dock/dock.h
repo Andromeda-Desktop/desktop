@@ -5,6 +5,7 @@
 #include "dock/dock_settings.h"
 #include "core/signal.h"
 #include "core/timer_manager.h"
+#include "shell/chrome_edges.h"
 #include "shell/chrome_leaving.h"
 #include "shell/dock/dock_launch.h"
 #include "shell/drag_hold.h"
@@ -69,6 +70,7 @@ public:
   void unsuppressDisplay();
   void onWorkspaceChanged();
   void scheduleSmartAutoHideReevaluation();
+  void onBarPointer(const shell::PointerOnBar& pointer);
   void closeAllInstances();
   void onOutputChange();
   void refresh();
@@ -93,6 +95,13 @@ public:
   // How far up from the output's lower or right end a shown dock reaches, without what other surfaces reserve there.
   [[nodiscard]] float bottomReach(wl_output* output) const;
   [[nodiscard]] float rightReach(wl_output* output) const;
+  // The resting place of the dock on this output and its edge, whether it shows or hides just now, without what other
+  // surfaces reserve there.
+  struct RestPlace {
+    shell::ChromeRect rect;
+    DockEdge edge = DockEdge::Bottom;
+  };
+  [[nodiscard]] std::optional<RestPlace> restPlace(wl_output* output) const;
   void setFileOps(DesktopFileOps* ops, DirectoryWatcher* watcher);
   void setLiveActivities(const LiveActivities* activities) { m_activities = activities; }
   // The Trash for the bar's symbol, which stands in for the dock's cell while the dock lives in the panel.
