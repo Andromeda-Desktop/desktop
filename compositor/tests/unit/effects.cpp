@@ -1,4 +1,4 @@
-#include "config/effects.h"
+#include "settings/effects.h"
 
 #include "check.h"
 #include "config/config.h"

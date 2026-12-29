@@ -1,9 +1,9 @@
 // [[scratchpad]], [[window_rule]], [[layer_rule]], and [[security_context_rule]].
 
 #include "config/fields.h"
-#include "config/frame_limits.h"
-#include "config/keybind_parse.h"
 #include "config/store.h"
+#include "settings/frame_limits.h"
+#include "settings/keybind_parse.h"
 
 #include <algorithm>
 #include <format>

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "view/window_rule.h"
+#include "settings/window_rule.h"
 
 #include <cstdint>
 #include <optional>

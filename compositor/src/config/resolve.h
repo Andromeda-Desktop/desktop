@@ -1,12 +1,12 @@
 #pragma once
 
-#include "layer/layer_rule.h"
 #include "layout/layout_settings.h"
-#include "output/identity.h"
 #include "qos/policy.h"
-#include "view/window_rule.h"
-#include "workspace/workspace_axis.h"
-#include "workspace/workspace_settings.h"
+#include "settings/identity.h"
+#include "settings/layer_rule.h"
+#include "settings/window_rule.h"
+#include "settings/workspace_axis.h"
+#include "settings/workspace_settings.h"
 
 #include <algorithm>
 #include <cstddef>

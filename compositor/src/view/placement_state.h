@@ -1,6 +1,6 @@
 #pragma once
 
-#include "view/snap.h"
+#include "settings/snap.h"
 
 #include <cstdint>
 #include <optional>

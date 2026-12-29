@@ -6,8 +6,8 @@
 #include "core/log.h"
 #include "model/model_context.h"
 #include "model/window_effects_port.h"
-#include "output/identity.h"
 #include "scene/effect_screens.h"
+#include "settings/identity.h"
 #include "wlr.h"
 
 #include <algorithm>

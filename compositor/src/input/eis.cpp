@@ -1,14 +1,11 @@
 #include "input/eis.h"
 
+#include "chrome/quit_confirm.h"
+#include "core/event_time.h"
 #include "core/log.h"
 #include "core/render_device.h"
 #include "core/session_state.h"
 #include "input/eis_socket.h"
-#include "input/event_time.h"
-#include "input/input_settings.h"
-#include "input/keyboard.h"
-#include "input/keyboard_layout.h"
-#include "input/keyboards.h"
 #include "output/output.h"
 #include "output/screens.h"
 #include "policy/cursor_part.h"
@@ -16,7 +13,10 @@
 #include "policy/seat_part.h"
 #include "policy/server_requests.h"
 #include "policy/xwayland_part.h"
-#include "scene/quit_confirm.h"
+#include "seat/keyboard.h"
+#include "seat/keyboard_layout.h"
+#include "seat/keyboards.h"
+#include "settings/input_settings.h"
 #include "wlr.h"
 
 #include <algorithm>

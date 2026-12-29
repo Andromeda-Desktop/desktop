@@ -2,8 +2,8 @@
 
 #include "model/model_ports.h"
 #include "model/pointer_port.h"
-#include "output/identity.h"
 #include "output/output.h"
+#include "settings/identity.h"
 #include "wlr.h"
 
 #include <algorithm>

@@ -3,14 +3,14 @@
 #include "andromeda_data_dir.h"
 #include "config/config_registry.h"
 #include "config/generated_file.h"
-#include "config/keybind_parse.h"
 #include "config/resolve.h"
 #include "config/store.h"
-#include "config/value_parse.h"
 #include "config/window_rule_settings.h"
 #include "protocols/glass_material.h"
 #include "protocols/setup_layer.h"
 #include "protocols/xdg_dirs.h"
+#include "settings/keybind_parse.h"
+#include "settings/value_parse.h"
 
 #include <algorithm>
 #include <array>

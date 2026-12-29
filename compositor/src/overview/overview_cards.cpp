@@ -2,10 +2,10 @@
 #include "output/screens.h"
 #include "overview/overview_internal.h"
 #include "policy/cursor_part.h"
-#include "scene/appearance_settings.h"
 #include "scene/scene_layers.h"
-#include "server/client_protocols.h"
-#include "server/dsk_surface.h"
+#include "settings/appearance_settings.h"
+#include "surface/client_protocols.h"
+#include "surface/dsk_surface.h"
 #include "view/close_snapshots.h"
 #include "view/windows.h"
 

@@ -2,12 +2,12 @@
 
 #include <optional>
 
-#include "layer/role_inks.h"
-#include "scene/appearance_settings.h"
 #include "scene/border_rect.h"
 #include "scene/dsk_glass.h"
+#include "scene/role_inks.h"
 #include "scene/surface_blur.h"
 #include "scene/surface_shadow.h"
+#include "settings/appearance_settings.h"
 
 #include <array>
 #include <utility>

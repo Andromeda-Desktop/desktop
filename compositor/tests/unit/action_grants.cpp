@@ -1,4 +1,4 @@
-#include "server/action_grants.h"
+#include "shell_link/action_grants.h"
 
 #include "check.h"
 

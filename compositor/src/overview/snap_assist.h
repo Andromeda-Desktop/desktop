@@ -3,9 +3,9 @@
 #include "core/animation.h"
 #include "overview/snap_assist_mode.h"
 #include "scene/selection_lens.h"
+#include "settings/snap.h"
 #include "util/listener.h"
 #include "util/tracked.h"
-#include "view/snap.h"
 
 #include <array>
 #include <memory>

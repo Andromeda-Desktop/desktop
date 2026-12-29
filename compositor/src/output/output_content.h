@@ -1,6 +1,6 @@
 #pragma once
 
-#include "output/output_settings.h"
+#include "settings/output_settings.h"
 
 #include <cstdint>
 #include <ctime>

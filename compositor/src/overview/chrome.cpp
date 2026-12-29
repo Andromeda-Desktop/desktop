@@ -5,11 +5,11 @@
 #include "design_tokens.h"
 #include "i18n/strings.h"
 #include "output/output.h"
-#include "scene/animation_settings.h"
-#include "scene/appearance_settings.h"
 #include "scene/border_rect.h"
 #include "scene/surface_blur.h"
 #include "scene/text_buffer.h"
+#include "settings/animation_settings.h"
+#include "settings/appearance_settings.h"
 #include "wlr.h"
 
 #include <algorithm>

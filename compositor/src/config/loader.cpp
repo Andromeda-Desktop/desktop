@@ -3,7 +3,6 @@
 #include "andromeda_data_dir.h"
 #include "config/config.h"
 #include "config/fields.h"
-#include "config/keybind_parse.h"
 #include "config/parse.h"
 #include "config/settings_file.h"
 #include "config/store.h"
@@ -11,6 +10,7 @@
 #include "protocols/async_file_writer.h"
 #include "protocols/setup_layer.h"
 #include "protocols/xdg_dirs.h"
+#include "settings/keybind_parse.h"
 
 #include <algorithm>
 #include <cstdlib>

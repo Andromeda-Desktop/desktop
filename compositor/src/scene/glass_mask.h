@@ -2,7 +2,7 @@
 
 #include "core/animation.h"
 #include "scene/surface_blur.h"
-#include "server/dsk_surface.h"
+#include "surface/dsk_surface.h"
 
 #include <cstdint>
 

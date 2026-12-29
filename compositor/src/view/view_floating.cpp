@@ -5,9 +5,9 @@
 #include "model/xwayland_port.h"
 #include "output/output.h"
 #include "output/screens.h"
-#include "scene/appearance_settings.h"
 #include "scene/effect_registry.h"
 #include "scene/surface_blur.h"
+#include "settings/appearance_settings.h"
 #include "view/view.h"
 extern "C" {
 #include <andromedafx/render/effect.h>

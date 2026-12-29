@@ -3,7 +3,7 @@
 #include "policy/policy_context.h"
 #include "policy/server_requests.h"
 #include "provider/provider.h"
-#include "server/focus.h"
+#include "seat/focus.h"
 #include "view/view.h"
 #include "view/windows.h"
 #include "wlr.h"

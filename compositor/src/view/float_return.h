@@ -3,7 +3,10 @@
 #include <optional>
 #include <utility>
 #include <variant>
+
+extern "C" {
 #include <wlr/util/box.h>
+}
 
 namespace andromeda {
 

@@ -3,7 +3,10 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+
+extern "C" {
 #include <wlr/util/box.h>
+}
 
 namespace andromeda {
 
