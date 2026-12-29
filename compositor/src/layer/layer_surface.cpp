@@ -821,6 +821,7 @@ namespace andromeda {
   bool LayerSurface::arrangesDesktop() const {
     return m_mapped
         && m_layerSurface != nullptr
+        && m_sandboxApp.empty()
         && m_layerSurface->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM
         && stacking() == Stacking::Cover;
   }
@@ -1847,12 +1848,15 @@ namespace andromeda {
 
   void LayerSurface::notifyDesktopStack() {
     const uint32_t layer = m_layerSurface->current.layer;
-    if (layer != ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND && layer != ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM) {
-      return;
+    if (layer == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND || layer == ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM) {
+      m_model.ports.overview->onDesktopLayerChanged(output());
     }
-    m_model.ports.overview->onDesktopLayerChanged(output());
+    // Also for a surface that left the bottom layer.
     if (const bool alone = m_model.layerSurfaces.arrangesDesktop(); alone != m_model.layers.desktopAlone()) {
       m_model.layers.setDesktopAlone(alone);
+      if (alone) {
+        m_model.ports.overview->onDesktopAlone();
+      }
       m_model.ports.outputPolicy->refreshOutputPolicies();
     }
   }

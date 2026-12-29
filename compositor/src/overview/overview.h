@@ -124,6 +124,7 @@ namespace andromeda {
     void onWorkspaceArranged(Workspace* workspace) override;
     void onWorkspaceInventoryChanged(WorkspaceGroup* group) override;
     void onDesktopLayerChanged(Output* output) override;
+    void onDesktopAlone() override { forceClose(); }
     void drawDeckFrame(const Output* output) override;
     void onFocusChanged() override;
     // Rebind cached selections after renderer replacement without advancing policy.

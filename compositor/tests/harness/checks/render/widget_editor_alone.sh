@@ -70,8 +70,15 @@ shows "in the editor" black black blue
 [[ $(usable) == "$area" ]] || { echo "the usable area changed under the editor: $area, then $(usable)"; exit 1; }
 "$ANDROMEDA" msg overview-open > /dev/null || true
 shows "after an ask for the overview" black black blue
+"$ANDROMEDA" msg window-close > /dev/null || true
 close_editor TERM
-shows "after the editor" green red red
+shows "after the editor, with the window that a close did not reach" green red red
+
+"$ANDROMEDA" msg overview-open > /dev/null
+open_editor
+shows "in an editor opened over the overview" black black blue
+close_editor TERM
+shows "after that editor" green red red
 
 "$ANDROMEDA" msg window-toggle-fullscreen > /dev/null
 shows "fullscreen" black red red
