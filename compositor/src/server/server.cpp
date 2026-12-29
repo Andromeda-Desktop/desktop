@@ -3405,7 +3405,7 @@ namespace andromeda {
   }
 
   bool Server::settled() const {
-    if (configuredWorkPending()) {
+    if (configuredWorkPending() || m_effects.preparing()) {
       return false;
     }
     if (m_animationLoop->active()) {
@@ -3421,7 +3421,7 @@ namespace andromeda {
       if (!output->wlr()->enabled) {
         continue;
       }
-      if (fx_renderer_redraw_pending(m_device.renderer(), output->wlr())) {
+      if (fx_renderer_redraw_pending(m_device.renderer(), output->wlr()) || output->effectFrameLeft()) {
         return false;
       }
       const WorkspaceGroup* group = output->workspaceGroup();

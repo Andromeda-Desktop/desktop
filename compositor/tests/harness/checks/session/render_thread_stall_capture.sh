@@ -5,6 +5,10 @@
 # the capture copy.
 set -euo pipefail
 source "$ANDROMEDA_HARNESS_LIB"
+if [[ ${WLR_RENDERER_FORCE_SOFTWARE:-} == 1 ]]; then
+  echo "SKIP: needs a GPU device for the capture client's buffers"
+  exit 0
+fi
 readonly CLIENT="${ANDROMEDA_UNMAP_CLIENT:-./build-debug/tests/unmap-client}"
 readonly TITLE=render-thread-stall-capture
 

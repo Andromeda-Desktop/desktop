@@ -78,18 +78,32 @@ await() {
 }
 readonly MIB=$((1024 * 1024))
 
-# The window process writes 200 MiB of clean page cache in its own scope before it maps.
+# The window process writes 200 MiB of clean page cache in its own scope before it maps. A reader beside it takes the
+# file in again on request: under host memory pressure the kernel drops that cache before a pass can.
+readonly REFILL=$RUNTIME_DIR/refill
+mkfifo "$REFILL"
+exec {refill_fd}<> "$REFILL"
 userd systemd-run --user --scope --quiet --unit="$UNIT" \
   env WAYLAND_DISPLAY=wayland-0 XDG_RUNTIME_DIR="$RUNTIME_DIR" \
-  sh -c 'dd if=/dev/zero of="$1" bs=1M count=200 conv=fsync status=none && exec "$2" qos-reclaim' sh "$BLOB" "$CLIENT" \
+  sh -c 'dd if=/dev/zero of="$1" bs=1M count=200 conv=fsync status=none &&
+    { while read -r _; do cat "$1" > /dev/null; echo refilled; done < "$3" & } && exec "$2" qos-reclaim' \
+  sh "$BLOB" "$CLIENT" "$REFILL" \
   > "$RUNTIME_DIR/client.log" 2>&1 &
 mapped() { grep -q '^mapped$' "$RUNTIME_DIR/client.log" 2> /dev/null; }
 await "the client never mapped" mapped
 CGROUP=/sys/fs/cgroup$(userd systemctl --user show -P ControlGroup "$UNIT")
 current() { cat "$CGROUP/memory.current"; }
 frozen() { [[ $(awk '$1 == "frozen" {print $2}' "$CGROUP/cgroup.events") == "$1" ]]; }
-start=$(current)
-((start >= 150 * MIB)) || fail "the client scope holds only $((start / MIB)) MiB, want its 200 MiB of page cache"
+refills=0
+refilled() { (($(grep -c '^refilled$' "$RUNTIME_DIR/client.log") == refills)); }
+# refill: the scope holds its page cache again; HELD is what it holds then.
+refill() {
+  refills=$((refills + 1))
+  echo >&"$refill_fd"
+  await "the client scope never read its file again" refilled
+  HELD=$(current)
+  ((HELD >= 150 * MIB)) || fail "the client scope holds only $((HELD / MIB)) MiB, want its 200 MiB of page cache"
+}
 private "$ANDROMEDA" settle > /dev/null
 # Passes are counted from the compositor's log: under host memory pressure the kernel also reclaims the client's page
 # cache, so a fall of memory.current alone does not prove a pass.
@@ -101,6 +115,8 @@ sleep 0.7 # real time: a reclaim of the visible window would come within three 0
 (($(passes) == 0)) || fail "the visible window got $(passes) reclaim passes"
 
 # Hidden for good: frozen at T3, then reclaimed once.
+refill
+start=$HELD
 private "$ANDROMEDA" msg workspace-switch:2 > /dev/null
 frozen_now() { frozen 1; }
 await "the hidden client scope never froze" frozen_now
@@ -114,9 +130,10 @@ sleep 0.7 # real time: three pass intervals in which a second pass would show
 private "$ANDROMEDA" msg workspace-switch:1 > /dev/null
 thawed() { frozen 0; }
 await "the client scope did not thaw" thawed
+refill
 private "$ANDROMEDA" msg workspace-switch:2 > /dev/null
 await "the hidden client scope never froze again" frozen_now
-second_pass() { (($(passes) == 2 && $(current) <= after_first - 10 * MIB)); }
+second_pass() { (($(passes) == 2 && $(current) <= HELD - 10 * MIB)); }
 await "no reclaim pass followed the second freeze" second_pass
 
 # Focused again: the scope thaws and no further pass runs.

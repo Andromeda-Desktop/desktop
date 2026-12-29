@@ -6,6 +6,7 @@
 #include "core/log.h"
 #include "core/render_device.h"
 #include "model/model_context.h"
+#include "model/model_events.h"
 #include "scene/effect_screens.h"
 #include "scene/effect_slots.h"
 #include "scene/scene_layers.h"
@@ -245,6 +246,10 @@ vec4 animation(vec2 uv) {
     auto* self = static_cast<EffectRegistry*>(data);
     self->m_prepareWaiting = nullptr;
     self->prepare(self->m_model.device.renderer());
+    if (self->preparing()) {
+      return;
+    }
+    self->m_model.ports.events->effectProgramsReady();
   }
 
   void EffectRegistry::prepare(wlr_renderer* renderer) {

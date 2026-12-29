@@ -1,0 +1,91 @@
+--- a/test/test_alloc.c
++++ b/test/test_alloc.c
+@@ -803,7 +803,7 @@
+ 	}
+ 
+ 	req = drmModeAtomicAlloc();
+-	ret = liftoff_output_apply(output, req, 0, NULL);
++	ret = liftoff_output_apply(output, req, 0, &(struct liftoff_output_apply_options){ .timeout_ns = INT64_MAX });
+ 	assert(ret == 0);
+ 	ret = drmModeAtomicCommit(drm_fd, req, 0, NULL);
+ 	assert(ret == 0);
+@@ -875,7 +875,7 @@
+ 	liftoff_mock_plane_add_compatible_layer(mock_plane, layer);
+ 
+ 	req = drmModeAtomicAlloc();
+-	ret = liftoff_output_apply(output, req, 0, NULL);
++	ret = liftoff_output_apply(output, req, 0, &(struct liftoff_output_apply_options){ .timeout_ns = INT64_MAX });
+ 	assert(ret == 0);
+ 	ret = drmModeAtomicCommit(drm_fd, req, 0, NULL);
+ 	assert(ret == 0);
+@@ -913,7 +913,7 @@
+ 	liftoff_mock_plane_add_compatible_layer(mock_plane, layer);
+ 
+ 	req = drmModeAtomicAlloc();
+-	ret = liftoff_output_apply(output, req, 0, NULL);
++	ret = liftoff_output_apply(output, req, 0, &(struct liftoff_output_apply_options){ .timeout_ns = INT64_MAX });
+ 	assert(ret == 0);
+ 	ret = drmModeAtomicCommit(drm_fd, req, 0, NULL);
+ 	assert(ret == 0);
+@@ -959,7 +959,7 @@
+ 	liftoff_mock_plane_add_compatible_layer(mock_plane, layer_with_fb);
+ 
+ 	req = drmModeAtomicAlloc();
+-	ret = liftoff_output_apply(output, req, 0, NULL);
++	ret = liftoff_output_apply(output, req, 0, &(struct liftoff_output_apply_options){ .timeout_ns = INT64_MAX });
+ 	assert(ret == 0);
+ 	ret = drmModeAtomicCommit(drm_fd, req, 0, NULL);
+ 	assert(ret == 0);
+--- a/test/test_candidate.c
++++ b/test/test_candidate.c
+@@ -60,7 +60,7 @@
+ 	liftoff_layer_set_property(layer, "COLOR_RANGE", 0);
+ 
+ 	req = drmModeAtomicAlloc();
+-	ret = liftoff_output_apply(output, req, 0, NULL);
++	ret = liftoff_output_apply(output, req, 0, &(struct liftoff_output_apply_options){ .timeout_ns = INT64_MAX });
+ 	assert(ret == 0);
+ 	ret = drmModeAtomicCommit(drm_fd, req, 0, NULL);
+ 	assert(ret == 0);
+--- a/test/test_dynamic.c
++++ b/test/test_dynamic.c
+@@ -50,7 +50,7 @@
+ 	assert(ctx->commit_count == 0);
+ 
+ 	req = drmModeAtomicAlloc();
+-	ret = liftoff_output_apply(ctx->output, req, 0, NULL);
++	ret = liftoff_output_apply(ctx->output, req, 0, &(struct liftoff_output_apply_options){ .timeout_ns = INT64_MAX });
+ 	assert(ret == 0);
+ 	ret = drmModeAtomicCommit(ctx->drm_fd, req, 0, NULL);
+ 	assert(ret == 0);
+@@ -72,7 +72,7 @@
+ 	int ret;
+ 
+ 	req = drmModeAtomicAlloc();
+-	ret = liftoff_output_apply(ctx->output, req, 0, NULL);
++	ret = liftoff_output_apply(ctx->output, req, 0, &(struct liftoff_output_apply_options){ .timeout_ns = INT64_MAX });
+ 	assert(ret == 0);
+ 	if (want_reuse_prev_alloc) {
+ 		/* The library should perform only one TEST_ONLY commit with the
+--- a/test/test_priority.c
++++ b/test/test_priority.c
+@@ -76,7 +76,7 @@
+ 
+ 			liftoff_layer_set_property(layer, "FB_ID", fbs[j % 2]);
+ 
+-			ret = liftoff_output_apply(output, req, 0, NULL);
++			ret = liftoff_output_apply(output, req, 0, &(struct liftoff_output_apply_options){ .timeout_ns = INT64_MAX });
+ 			assert(ret == 0);
+ 			ret = drmModeAtomicCommit(drm_fd, req, 0, NULL);
+ 			assert(ret == 0);
+--- a/test/test_prop.c
++++ b/test/test_prop.c
+@@ -34,7 +34,7 @@
+ 	int ret;
+ 
+ 	req = drmModeAtomicAlloc();
+-	ret = liftoff_output_apply(output, req, 0, NULL);
++	ret = liftoff_output_apply(output, req, 0, &(struct liftoff_output_apply_options){ .timeout_ns = INT64_MAX });
+ 	assert(ret == 0);
+ 	ret = drmModeAtomicCommit(drm_fd, req, 0, NULL);
+ 	assert(ret == 0);

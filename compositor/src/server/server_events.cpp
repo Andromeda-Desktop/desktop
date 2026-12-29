@@ -1192,4 +1192,16 @@ namespace andromeda {
 
   void Server::settleInputCleared() { m_frontDoor->notify(FrontDoor::Notice::SettleInputCleared); }
 
+  void Server::effectProgramsReady() {
+    for (const auto& view : views()) {
+      if (view->mapped()) {
+        view->refreshEffectSelection();
+      }
+    }
+    if (m_overview != nullptr) {
+      m_overview->refreshEffectBindings();
+    }
+    settleInputCleared();
+  }
+
 } // namespace andromeda

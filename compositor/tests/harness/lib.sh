@@ -63,12 +63,14 @@ await_events() {
   return 1
 }
 
-# Waits for at least $3 lines matching $2 in $1, then returns. Poll step is $4 (default 0.1s), matching
-# await_events; a check whose waits are tight under parallel stress passes a shorter step.
+# Waits up to 6 s, as await_events does, for at least $3 lines matching $2 in $1. $4 (default 0.1 s) is only how often it
+# looks: a check that must act soon after the line passes a shorter step.
 await_lines() {
   local file=$1 pattern=$2 expected=$3 step=${4:-0.1}
-  for _ in $(seq 60); do
+  local end=$((${EPOCHREALTIME//[.,]/} + 6000000))
+  while true; do
     (($(events "$file" "$pattern") >= expected)) && return 0
+    ((${EPOCHREALTIME//[.,]/} < end)) || break
     sleep "$step"
   done
   echo "timed out waiting for $expected '$pattern' in $file: $(tr '\n' '|' < "$file")"
@@ -193,12 +195,15 @@ mirror_open() {
   printf '\n[output.%s]\nmirror = "%s"\n' "$1" "$2" >> "$ANDROMEDA_CONFIG"
   "$ANDROMEDA" msg config-reload > /dev/null
 }
-# mirror_shot FILE: saves what the screen shows now.
+# mirror_shot FILE: saves what the screen shows now. The client asks for its next frame only once it has the last one, so
+# the first sync gets that request to the compositor, the second settle draws for it and the second sync takes it in.
 mirror_shot() {
-  "$ANDROMEDA" settle > /dev/null
-  MIRROR_SYNCS=$((MIRROR_SYNCS + 1))
-  echo "sync $MIRROR_SYNCS" >&"$MIRROR_CONTROL"
-  await_lines "$MIRROR_LOG" "synced $MIRROR_SYNCS " 1
+  for _ in 1 2; do
+    "$ANDROMEDA" settle > /dev/null
+    MIRROR_SYNCS=$((MIRROR_SYNCS + 1))
+    echo "sync $MIRROR_SYNCS" >&"$MIRROR_CONTROL"
+    await_lines "$MIRROR_LOG" "synced $MIRROR_SYNCS " 1
+  done
   cp "$MIRROR_FRAME" "$1"
 }
 

@@ -8,7 +8,8 @@
 # `dbus-update-activation-environment --systemd` would repoint the *caller's* session-wide WAYLAND_DISPLAY and
 # ANDROMEDA_SOCKET at this throwaway instance. Unsetting DBUS_SESSION_BUS_ADDRESS makes both autostarts fail harmlessly.
 # DBUS_SYSTEM_BUS_ADDRESS points at no bus, so the host's systemd-localed keymap never reaches an instance.
-# Usage: check.sh <path-to-andromeda-binary> [name-fragment ...] [-j N|--jobs N] [-v|--verbose] [-l|--list]
+# Usage: check.sh <path-to-andromeda-binary> [name-fragment ...] [-j N|--jobs N] [--shard K/N] [-v|--verbose] [-l|--list]
+# --shard K/N takes every Nth of the selected checks, from the Kth on, so N machines run each check once.
 # A check's name is its path under checks/ without `.sh`, such as `overview/wheel`. Each name fragment selects every
 # check whose name contains it, so `overview/` selects a topic and several fragments run several checks. Without a
 # fragment the whole suite runs. A failing check keeps its runtime directory (compositor and client logs) and prints it.
@@ -26,11 +27,18 @@ FILTERS=()
 VERBOSE=${CHECK_VERBOSE:-0}
 LIST_ONLY=0
 JOBS=${CHECK_JOBS:-0}
+SHARD=1/1
 expect_jobs=0
+expect_shard=0
 for arg in "$@"; do
   if ((expect_jobs)); then
     JOBS=$arg
     expect_jobs=0
+    continue
+  fi
+  if ((expect_shard)); then
+    SHARD=$arg
+    expect_shard=0
     continue
   fi
   case $arg in
@@ -39,6 +47,8 @@ for arg in "$@"; do
     -j | --jobs) expect_jobs=1 ;;
     -j*) JOBS=${arg#-j} ;;
     --jobs=*) JOBS=${arg#--jobs=} ;;
+    --shard) expect_shard=1 ;;
+    --shard=*) SHARD=${arg#--shard=} ;;
     # An empty argument is no fragment at all, not a fragment that matches everything.
     '') ;;
     -*)
@@ -56,6 +66,11 @@ if [[ ! $JOBS =~ ^[0-9]+$ ]]; then
   echo "check: worker count must be a non-negative integer, got '$JOBS'" >&2
   exit 2
 fi
+if ((expect_shard)) || [[ ! $SHARD =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] || ((BASH_REMATCH[1] > BASH_REMATCH[2])); then
+  echo "check: --shard needs K/N with 1 <= K <= N, got '$SHARD'" >&2
+  exit 2
+fi
+readonly SHARD_INDEX=$((BASH_REMATCH[1] - 1)) SHARD_COUNT=${BASH_REMATCH[2]}
 if ((JOBS == 0)); then
   JOBS=$(nproc 2>/dev/null || echo 1)
 fi
@@ -105,21 +120,32 @@ selects() {
   return 1
 }
 
-if ((LIST_ONLY)); then
+# The checks this run takes: every selected one, or this shard's share of them.
+selected_checks() {
+  local name position=0
   while read -r name; do
-    selects "$name" && echo "$name"
+    selects "$name" || continue
+    ((position % SHARD_COUNT == SHARD_INDEX)) && echo "$name"
+    position=$((position + 1))
   done <<< "$(all_checks)"
+  return 0
+}
+
+if ((LIST_ONLY)); then
+  selected_checks
   exit 0
 fi
 
 # Select before booting anything: an unmatched fragment is a typo, and reporting
 # it costs nothing when no compositor is running yet.
-SELECTED=()
-while read -r name; do
-  selects "$name" && SELECTED+=("$name")
-done <<< "$(all_checks)"
+mapfile -t SELECTED < <(selected_checks)
 TOTAL=$(all_checks | wc -l)
 if ((${#SELECTED[@]} == 0)); then
+  # A selection smaller than the number of shards leaves some without a check.
+  if ((SHARD_INDEX > 0)); then
+    echo "check: nothing to run in shard $SHARD"
+    exit 0
+  fi
   echo "check: no checks matched ${FILTERS[*]}" >&2
   echo "check: available checks:" >&2
   all_checks | sed 's/^/  /' >&2
@@ -650,6 +676,12 @@ start_instance() {
     done
   fi
   export ANDROMEDA_HARNESS_DISPLAY
+  # The socket is up before the outputs have their mode: the overview, say, has no output to open on until then.
+  local settle_error
+  settle_error=$("$BINARY" settle 2>&1) || {
+    BOOT_ERROR="the instance did not settle during boot: $settle_error"$'\n'"$(< "$log")"
+    return 1
+  }
   return 0
 }
 

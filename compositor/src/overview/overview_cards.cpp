@@ -134,7 +134,7 @@ namespace andromeda {
     entry->sx = sx + walk->dx;
     entry->sy = sy + walk->dy;
     entry->isRoot = surface == card->view->rootSurface();
-    entry->sendFrame = card->refreshPhase != 0;
+    entry->turns.on = card->refreshPhase != 0;
     wlr_scene_buffer_set_filter_mode(buffer, WLR_SCALE_FILTER_BILINEAR);
     buffer->point_accepts_input = rejectInput;
     entry->commit.connect(&surface->events.commit, entry.get(), onCardSurfaceCommit);
@@ -237,15 +237,14 @@ namespace andromeda {
     if (event->output->output != output) {
       return;
     }
-    // The output sends frame done twice per frame (before the render and after the commit), with the same time.
-    if (event->when.tv_sec != entry->frameTime.tv_sec || event->when.tv_nsec != entry->frameTime.tv_nsec) {
-      entry->frameTime = event->when;
-      entry->sendFrame = !entry->sendFrame;
-    }
-    if (!entry->sendFrame) {
-      // The next frame sends it; a client that waits for one must not stall on an output with nothing else to draw.
+    const uint64_t whenNs =
+        static_cast<uint64_t>(event->when.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(event->when.tv_nsec);
+    const int refreshMhz = entry->card->owner->output->wlr()->refresh;
+    const uint64_t refreshNs = 1'000'000'000'000 / static_cast<uint64_t>(refreshMhz > 0 ? refreshMhz : 60'000);
+    if (!entry->turns.take(entry->card->owner->output->refreshStartNs(whenNs), refreshNs)) {
+      // The next refresh sends it; a client that waits for one must not stall on an output with nothing else to draw.
       if (!wl_list_empty(&entry->surface->current.frame_callback_list)) {
-        Output::requestFrameOn(output);
+        Output::requestTickOn(output);
       }
       return;
     }

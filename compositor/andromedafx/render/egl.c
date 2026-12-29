@@ -297,6 +297,7 @@ static bool egl_init_display(struct wlr_egl* egl, EGLDisplay display, bool allow
   egl->exts.EXT_create_context_robustness = check_egl_ext(display_exts_str, "EGL_EXT_create_context_robustness");
 
   const char *device_exts_str = NULL, *driver_name = NULL;
+  bool software = false;
   if (egl->exts.EXT_device_query) {
     EGLAttrib device_attrib;
     if (!egl->procs.eglQueryDisplayAttribEXT(egl->display, EGL_DEVICE_EXT, &device_attrib)) {
@@ -325,6 +326,7 @@ static bool egl_init_display(struct wlr_egl* egl, EGLDisplay display, bool allow
     if (check_egl_ext(device_exts_str, "EGL_MESA_device_software")) {
       if (allow_software || env_parse_bool("WLR_RENDERER_ALLOW_SOFTWARE")) {
         wlr_log(WLR_INFO, "Using software rendering");
+        software = true;
       } else {
         wlr_log(
             WLR_ERROR,
@@ -357,7 +359,9 @@ static bool egl_init_display(struct wlr_egl* egl, EGLDisplay display, bool allow
     load_egl_proc(&egl->procs.eglCreateSyncKHR, "eglCreateSyncKHR");
     load_egl_proc(&egl->procs.eglDestroySyncKHR, "eglDestroySyncKHR");
     load_egl_proc(&egl->eglClientWaitSyncKHR, "eglClientWaitSyncKHR");
-    if (check_egl_ext(display_exts_str, "EGL_ANDROID_native_fence_sync")) {
+    // llvmpipe exports a native fence by flushing every context of the process, also one another thread is making,
+    // which crashes. Its fences are signalled on export anyway.
+    if (!software && check_egl_ext(display_exts_str, "EGL_ANDROID_native_fence_sync")) {
       load_egl_proc(&egl->procs.eglDupNativeFenceFDANDROID, "eglDupNativeFenceFDANDROID");
     }
   }

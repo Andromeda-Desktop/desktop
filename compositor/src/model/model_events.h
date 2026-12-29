@@ -46,6 +46,8 @@ namespace andromeda {
     virtual void viewCommitted() = 0;
     // A settle input cleared without a commit or a frame.
     virtual void settleInputCleared() = 0;
+    // The programs a busy GL context held back are compiled: windows take them and the padding their rings need.
+    virtual void effectProgramsReady() = 0;
 
     // A layer surface mapped: the shell drew its first frame, so libinput may start.
     virtual void layerSurfaceMapped() = 0;

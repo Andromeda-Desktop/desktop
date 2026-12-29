@@ -102,6 +102,26 @@ namespace andromeda {
     }
   };
 
+  // Every other refresh of an output, for a client that redraws at half its rate. Two with opposite `on` never share a
+  // refresh. An output under variable refresh can draw twice in a moment, and its frame reports itself twice with one
+  // time: neither ends a turn.
+  struct HalfRateTurns {
+    bool on = false;
+    uint64_t lastFrameNs = 0;
+
+    [[nodiscard]] bool take(uint64_t frameNs, uint64_t refreshNs) {
+      if (frameNs == lastFrameNs) {
+        return on;
+      }
+      if (!frameDoneRoundDue(frameNs, lastFrameNs, refreshNs)) {
+        return false;
+      }
+      lastFrameNs = frameNs;
+      on = !on;
+      return on;
+    }
+  };
+
   // How far a motion that starts from rest moves in the first frame drawn, ms: one refresh of `refreshNs`, or of the
   // mode's `refreshMhz` while the output's own cadence is unknown, as under variable refresh. 0 when neither is known.
   [[nodiscard]] inline double firstFrameStepMs(uint64_t refreshNs, int refreshMhz) {

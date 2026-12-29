@@ -869,6 +869,7 @@ namespace andromeda {
     void configuredWorkEnded() override;
     void viewCommitted() override;
     void settleInputCleared() override;
+    void effectProgramsReady() override;
     void showScreenCorners(const wlr_output* output, bool shown) override;
     [[nodiscard]] std::string_view tearingBlocker() const override;
     void outputPresented(wlr_output* output, const wlr_output_event_present& event) override;

@@ -23,6 +23,7 @@ await_lines "$LOG" ready 1
 
 printf 'popup menu 100\n' >&"$control_fd"
 await_lines "$LOG" popup-mapped 1
+await_lines "$LOG" "done menu" 1 # the client takes one command at a time
 
 printf 'popup-fade fade 7 %d\n' "$SPRING_STANDARD" >&"$control_fd"
 await_lines "$LOG" "popup-shape-started 7" 1

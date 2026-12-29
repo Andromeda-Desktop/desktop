@@ -6,7 +6,8 @@ depth = 1
 # unused plane that is already off (else xe answers EBUSY right after the page-flip event).
 # Allocates planes again when a visible layer has no plane and nothing composites it (black after a screen-off wake or at login).
 # Skips the per-frame test commit of a reused allocation when only buffers changed since a successful real commit.
-diff_files = libliftoff-skip-unchanged-planes.patch, libliftoff-realloc-without-plane.patch, libliftoff-reuse-without-test.patch
+# The tests search without the 1 ms wall-clock limit, which a paused process exceeds.
+diff_files = libliftoff-skip-unchanged-planes.patch, libliftoff-realloc-without-plane.patch, libliftoff-reuse-without-test.patch, libliftoff-tests-without-deadline.patch
 
 [provide]
 dependency_names = libliftoff

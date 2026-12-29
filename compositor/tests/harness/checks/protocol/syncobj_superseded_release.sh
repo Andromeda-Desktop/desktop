@@ -6,6 +6,10 @@
 # point on the same timeline, the final cached buffer, and a buffer whose replacement waits for its acquire fence are
 # never released early, and a buffer reattached unmodified has each replaced commit released.
 set -euo pipefail
+if [[ ${WLR_RENDERER_FORCE_SOFTWARE:-} == 1 ]]; then
+  echo "SKIP: needs explicit sync, which only a GPU device offers"
+  exit 0
+fi
 
 readonly CLIENT="${ANDROMEDA_SYNCOBJ_CLIENT:-./build-debug/tests/syncobj-client}"
 
