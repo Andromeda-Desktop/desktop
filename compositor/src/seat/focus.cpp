@@ -725,11 +725,14 @@ namespace andromeda {
   }
 
   View* focusedWindow(const PolicyContext& context) {
+    // Windows that do not show take no action, also one that kept the keyboard under the widget editor.
+    if (context.model.layers.desktopAlone()) {
+      return nullptr;
+    }
     if (View* view = seatFocusedWindow(context)) {
       return view;
     }
-    // Windows that do not show take no action: the widget editor has the keyboard then.
-    if (context.model.layers.desktopAlone() || scratchpadHoldsFocus(context)) {
+    if (scratchpadHoldsFocus(context)) {
       return nullptr;
     }
     Workspace* workspace = activeWorkspace(context);
