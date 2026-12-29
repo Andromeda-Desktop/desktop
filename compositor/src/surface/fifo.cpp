@@ -1,4 +1,4 @@
-#include "server/fifo.h"
+#include "surface/fifo.h"
 
 #include "fifo-v1-protocol.h"
 #include "wlr.h"

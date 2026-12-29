@@ -66,7 +66,7 @@ build = "shell"
 name = "input: gestures"
 keywords = ["gesture", "swipe", "pinch", "touchpad", "gestures"]
 module = "compositor"
-entry = ["compositor/src/input/gestures.cpp", "compositor/src/input/gesture_choice.h", "compositor/src/input/gesture_physics.h"]
+entry = ["compositor/src/input/gestures.cpp", "compositor/src/input/gesture_choice.h", "compositor/src/surface/gesture_physics.h"]
 test = "compositor/tests/harness/checks/input/gesture_choice.sh"
 build = "compositor"
 
@@ -148,7 +148,7 @@ notes = "Every glass surface reads one API: protocol/glass_material.h."
 name = "blur (surface and background)"
 keywords = ["blur", "background blur", "surface blur", "backdrop", "background effect"]
 module = "compositor"
-entry = ["compositor/src/scene/surface_blur.cpp", "compositor/src/server/background_effect.cpp", "compositor/src/view/effects.cpp"]
+entry = ["compositor/src/scene/surface_blur.cpp", "compositor/src/surface/background_effect.cpp", "compositor/src/view/effects.cpp"]
 test = "tests/e2e/glass_matrix.sh"
 build = "compositor"
 

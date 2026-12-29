@@ -1,5 +1,5 @@
 // dsk_tracker_v1: compositor-owned gestures of DskSurfaceManager (protocol/dsk-surface-v1.xml).
-#include "server/dsk_surface.h"
+#include "surface/dsk_surface.h"
 
 #include "design_tokens.h"
 #include "dsk-surface-v1-protocol.h"

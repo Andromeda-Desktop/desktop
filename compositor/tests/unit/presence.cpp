@@ -1,5 +1,5 @@
 #include "check.h"
-#include "view/presence.h"
+#include "surface/presence.h"
 
 using namespace andromeda;
 

@@ -19,11 +19,11 @@
 #include "scene/scene_layers.h"
 #include "scene/ssd_frame.h"
 #include "scene/surface_blur.h"
-#include "server/client_protocols.h"
-#include "server/dsk_surface.h"
 #include "settings/animation_settings.h"
 #include "settings/appearance_settings.h"
 #include "settings/effects.h"
+#include "surface/client_protocols.h"
+#include "surface/dsk_surface.h"
 #include "view/close_snapshots.h"
 #include "view/view.h"
 extern "C" {

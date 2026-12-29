@@ -4,7 +4,6 @@
 #include "core/greeter_mode.h"
 #include "core/log.h"
 #include "core/session_state.h"
-#include "input/gesture_physics.h"
 #include "input/keybinds.h"
 #include "layout/scrolling.h"
 #include "model/focus_port.h"
@@ -16,12 +15,13 @@
 #include "policy/policy_context.h"
 #include "policy/seat_part.h"
 #include "policy/server_requests.h"
-#include "server/client_protocols.h"
 #include "server/desktop_shell.h"
-#include "server/dsk_surface.h"
 #include "server/focus.h"
 #include "settings/gesture_settings.h"
 #include "settings/input_settings.h"
+#include "surface/client_protocols.h"
+#include "surface/dsk_surface.h"
+#include "surface/gesture_physics.h"
 #include "view/view.h"
 // clang-format off
 #include <algorithm>

@@ -1,8 +1,8 @@
 #pragma once
 
 #include "design_tokens.h"
-#include "input/swipe_tracker.h"
 #include "motion/desk_motion.h"
+#include "surface/swipe_tracker.h"
 
 #include <algorithm>
 #include <cmath>

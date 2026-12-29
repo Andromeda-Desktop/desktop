@@ -1,9 +1,9 @@
-#include "server/tracker_motion.h"
+#include "surface/tracker_motion.h"
 
 #include "core/animation.h"
 #include "design_tokens.h"
-#include "input/gesture_physics.h"
 #include "settings/animation_settings.h"
+#include "surface/gesture_physics.h"
 
 #include <algorithm>
 #include <cmath>

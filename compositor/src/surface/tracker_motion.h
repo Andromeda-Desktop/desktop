@@ -1,7 +1,7 @@
 #pragma once
 
-#include "input/swipe_tracker.h"
 #include "motion/desk_motion.h"
+#include "surface/swipe_tracker.h"
 
 #include <cstdint>
 #include <optional>

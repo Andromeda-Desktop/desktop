@@ -1,5 +1,5 @@
-#include "server/dsk_surface.h"
-#include "server/document_peer_registration.h"
+#include "surface/dsk_surface.h"
+#include "surface/document_peer_registration.h"
 
 #include "dsk-surface-v1-protocol.h"
 #include "settings/appearance_settings.h"

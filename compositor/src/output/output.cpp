@@ -43,10 +43,10 @@
 #include "scene/effect_slots.h"
 #include "scene/node.h"
 #include "scene/scene_layers.h"
-#include "server/client_protocols.h"
-#include "server/dsk_surface.h"
-#include "server/fifo.h"
 #include "settings/identity.h"
+#include "surface/client_protocols.h"
+#include "surface/dsk_surface.h"
+#include "surface/fifo.h"
 #include "view/frame_limit.h"
 #include "wlr.h"
 

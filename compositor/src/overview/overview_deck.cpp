@@ -3,9 +3,9 @@
 #include "overview/overview_internal.h"
 #include "scene/scene_layers.h"
 #include "scene/surface_shadow.h"
-#include "server/dsk_surface.h"
 #include "settings/animation_settings.h"
 #include "settings/appearance_settings.h"
+#include "surface/dsk_surface.h"
 #include "view/close_snapshots.h"
 #include "view/windows.h"
 

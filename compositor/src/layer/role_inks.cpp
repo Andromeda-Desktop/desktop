@@ -1,6 +1,6 @@
 #include "layer/role_inks.h"
 
-#include "server/surface_motion.h"
+#include "surface/surface_motion.h"
 
 #include <algorithm>
 #include <cmath>

@@ -4,7 +4,7 @@
 #include "scene/rounded_glass_coverage.h"
 
 #include "view/view.h"
-#include "server/background_effect.h"
+#include "surface/background_effect.h"
 
 #include "scene/effect_draw.h"
 #include "scene/effect_registry.h"
@@ -31,8 +31,8 @@ extern "C" {
 #include "output/screens.h"
 #include "scene/border_rect.h"
 #include "scene/buffer_copy.h"
-#include "server/client_protocols.h"
-#include "server/dsk_surface.h"
+#include "surface/client_protocols.h"
+#include "surface/dsk_surface.h"
 #include "view/close_snapshots.h"
 #include "view/popup.h"
 #include "view/windows.h"

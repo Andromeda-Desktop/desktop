@@ -9,12 +9,12 @@
 #include "output/output.h"
 #include "scene/effect_registry.h"
 #include "scene/surface_blur.h"
-#include "server/background_effect.h"
-#include "server/client_protocols.h"
-#include "server/dsk_surface.h"
 #include "settings/animation_settings.h"
 #include "settings/appearance_settings.h"
 #include "settings/ssd_frame_geometry.h"
+#include "surface/background_effect.h"
+#include "surface/client_protocols.h"
+#include "surface/dsk_surface.h"
 #include "view/view.h"
 extern "C" {
 #include <andromedafx/render/effect.h>

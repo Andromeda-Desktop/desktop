@@ -1,4 +1,4 @@
-#include "server/background_effect.h"
+#include "surface/background_effect.h"
 
 #include "ext-background-effect-v1-protocol.h"
 #include "wlr.h"

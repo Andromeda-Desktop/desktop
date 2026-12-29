@@ -9,7 +9,7 @@
 #include "output/output.h"
 #include "scene/glass_panel.h"
 #include "scene/node.h"
-#include "server/client_protocols.h"
+#include "surface/client_protocols.h"
 #include "view/popup.h"
 #include "view/view.h"
 #include "view/windows.h"

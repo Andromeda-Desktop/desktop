@@ -27,8 +27,8 @@ SKIP = re.compile(r"(^|/)(tests?|subprojects|build[^/]*)/|_test\.|^shell/src/gre
 RULES = {
     "model-server": ("windows, screens, workspaces, layer surfaces and the scene stand on model/model_context.h and its "
                      "ports",
-                     ("compositor/src/layer/", "compositor/src/output/", "compositor/src/scene/", "compositor/src/view/",
-                      "compositor/src/workspace/"), CPP,
+                     ("compositor/src/layer/", "compositor/src/output/", "compositor/src/scene/",
+                      "compositor/src/surface/", "compositor/src/view/", "compositor/src/workspace/"), CPP,
                      r"#\s*include \"server/(?:server|toplevel_thumbnail)\.h\"|(?<!friend )\bclass Server;|\bServer\s*[&*]|\bm_server\b",
                      ()),
     "policy-server": ("input, overview, lock, Xwayland and the managers stand on policy/policy_context.h and ask Server "

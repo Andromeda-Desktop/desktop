@@ -7,7 +7,7 @@
 #include "output/screens.h"
 #include "policy/policy_context.h"
 #include "scene/scene_layers.h"
-#include "server/color_description.h"
+#include "surface/color_description.h"
 #include "view/view.h"
 #include "wlr.h"
 

@@ -11,7 +11,6 @@ extern "C" {
 #include "core/event_time.h"
 #include "core/log.h"
 #include "core/tracy.h"
-#include "input/gesture_physics.h"
 #include "layer/layer_surface.h"
 #include "layout/layout.h"
 #include "layout/master.h"
@@ -30,6 +29,7 @@ extern "C" {
 #include "scene/text_buffer.h"
 #include "server/color_manager.h"
 #include "settings/overview_settings.h"
+#include "surface/gesture_physics.h"
 #include "view/view.h"
 // clang-format off
 #include <algorithm>

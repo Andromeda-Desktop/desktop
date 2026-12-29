@@ -1,4 +1,4 @@
-#include "server/document_peer_registration.h"
+#include "surface/document_peer_registration.h"
 
 #include <algorithm>
 #include <array>

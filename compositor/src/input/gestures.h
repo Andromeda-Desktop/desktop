@@ -1,10 +1,10 @@
 #pragma once
 
 #include "input/gesture_choice.h"
-#include "input/gesture_physics.h"
-#include "input/swipe_tracker.h"
 #include "policy/gestures_part.h"
 #include "settings/gesture_settings.h"
+#include "surface/gesture_physics.h"
+#include "surface/swipe_tracker.h"
 #include "util/tracked.h"
 
 #include <algorithm>

@@ -1,10 +1,10 @@
 #pragma once
 
 #include "protocols/glass_role.h"
-#include "server/surface_motion.h"
-#include "server/tracker_motion.h"
-#include "view/presence.h"
-#include "view/first_map_launch_receipt.h"
+#include "surface/surface_motion.h"
+#include "surface/tracker_motion.h"
+#include "surface/presence.h"
+#include "surface/first_map_launch_receipt.h"
 
 #include <string>
 #include <string_view>

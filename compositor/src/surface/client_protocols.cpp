@@ -1,8 +1,8 @@
-#include "server/client_protocols.h"
+#include "surface/client_protocols.h"
 
-#include "server/background_effect.h"
-#include "server/dsk_surface.h"
-#include "server/fifo.h"
+#include "surface/background_effect.h"
+#include "surface/dsk_surface.h"
+#include "surface/fifo.h"
 
 namespace andromeda {
 
