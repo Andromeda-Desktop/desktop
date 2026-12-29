@@ -47,6 +47,22 @@ namespace andromeda::test {
     }
   }
 
+  // A call, so that a temporary the expressions read from, as in f()->member, lives through the comparison.
+  template <typename Actual, typename Expected>
+  void checkEqual(
+      const char* file, int line, const char* actualText, const char* expectedText, const Actual& actual,
+      const Expected& expected
+  ) {
+    if (!(actual == expected)) {
+      reportFailure(
+          file, line,
+          std::format(
+              "CHECK_EQ({}, {}) failed: got {}, want {}", actualText, expectedText, describe(actual), describe(expected)
+          )
+      );
+    }
+  }
+
   inline int runAll() {
     size_t failedCases = 0;
     for (const auto& testCase : cases()) {
@@ -80,18 +96,6 @@ namespace andromeda::test {
   } while (false)
 
 #define CHECK_EQ(actualExpr, expectedExpr)                                                                             \
-  do {                                                                                                                 \
-    const auto& andromedaCheckActual = (actualExpr);                                                                     \
-    const auto& andromedaCheckExpected = (expectedExpr);                                                                 \
-    if (!(andromedaCheckActual == andromedaCheckExpected)) {                                                               \
-      ::andromeda::test::reportFailure(                                                                                  \
-          __FILE__, __LINE__,                                                                                          \
-          std::format(                                                                                                 \
-              "CHECK_EQ({}, {}) failed: got {}, want {}", #actualExpr, #expectedExpr,                                  \
-              ::andromeda::test::describe(andromedaCheckActual), ::andromeda::test::describe(andromedaCheckExpected)           \
-          )                                                                                                            \
-      );                                                                                                               \
-    }                                                                                                                  \
-  } while (false)
+  ::andromeda::test::checkEqual(__FILE__, __LINE__, #actualExpr, #expectedExpr, (actualExpr), (expectedExpr))
 
 #define RUN_TESTS() ::andromeda::test::runAll()
