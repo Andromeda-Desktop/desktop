@@ -16,7 +16,6 @@ if [[ ${SHELF_TEST_NARROW:-0} == 1 ]]; then
   run "$ANDROMEDA" msg config-reload > /dev/null
 fi
 H=$RUNTIME/home
-printf '\n[accessibility]\nui_scale = 1.0\n' >> "$H/.config/andromeda/shell/config.toml"
 STATE=$H/.local/state/andromeda/shell/shelf.json
 # The classic look; shelf_boards.sh covers the glass boards. The sizes below are those of scale 1.
 printf '\n[accessibility]\nui_scale = 1.0\n\n[shell.shelf]\ndesign = "classic"\n' >> "$H/.config/andromeda/shell/config.toml"
