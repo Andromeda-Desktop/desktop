@@ -3987,6 +3987,9 @@ namespace andromeda {
     m_present.disconnect();
     m_committed.disconnect();
     m_destroy.disconnect();
+    if (FifoManager* fifo = m_model.protocols.fifo.get()) {
+      fifo->outputGone();
+    }
     if (m_optimizedBlur != nullptr && m_model.layers.scene() != nullptr) {
       wlr_scene_node_destroy(&m_optimizedBlur->node);
     }
@@ -4068,6 +4071,9 @@ namespace andromeda {
     const wlr_output_state& state = *static_cast<wlr_output_event_commit*>(data)->state;
     if ((state.committed & WLR_OUTPUT_STATE_ENABLED) != 0 && !state.enabled) {
       self->forgetFrame();
+      if (FifoManager* fifo = self->m_model.protocols.fifo.get()) {
+        fifo->outputGone();
+      }
     }
     self->m_lastCommit = std::chrono::steady_clock::now();
     constexpr uint32_t kGeometry = WLR_OUTPUT_STATE_ENABLED | WLR_OUTPUT_STATE_MODE | WLR_OUTPUT_STATE_SCALE
