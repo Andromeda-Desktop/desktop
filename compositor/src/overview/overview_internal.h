@@ -27,8 +27,8 @@ extern "C" {
 #include "scene/effect_registry.h"
 #include "scene/surface_shape.h"
 #include "scene/text_buffer.h"
-#include "server/color_manager.h"
 #include "settings/overview_settings.h"
+#include "shell_link/color_manager.h"
 #include "surface/gesture_physics.h"
 #include "view/view.h"
 // clang-format off

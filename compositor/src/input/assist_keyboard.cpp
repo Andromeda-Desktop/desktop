@@ -12,7 +12,7 @@
 #include "seat/keybinds.h"
 #include "seat/keyboard.h"
 #include "seat/keyboards.h"
-#include "server/desktop_shell.h"
+#include "shell_link/desktop_shell.h"
 #include "view/view.h"
 #include "wlr.h"
 

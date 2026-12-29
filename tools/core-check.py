@@ -52,7 +52,7 @@ RULES = {
                     "magnifier through their ports in model/",
                     ("compositor/src/layer/", "compositor/src/output/", "compositor/src/view/",
                      "compositor/src/workspace/"), CPP,
-                    r"#\s*include \"(?:xwayland/|lock/|server/still_capture\.h|server/color_manager\.h|"
+                    r"#\s*include \"(?:xwayland/|lock/|shell_link/still_capture\.h|shell_link/color_manager\.h|"
                     r"assist/magnifier\.h)|(?:->|\.)(?:sessionLock|stillCapture|colorManager|magnifier)\(\)|"
                     r"\b(?:m_server|server|server\(\))(?:->|\.)xwayland\(\)", ()),
     "model-focus": ("windows, workspaces and layer surfaces move keyboard focus through model/focus_port.h",

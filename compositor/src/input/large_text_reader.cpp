@@ -19,7 +19,7 @@
 #include "seat/focus.h"
 #include "seat/keybinds.h"
 #include "seat/keyboard.h"
-#include "server/desktop_shell.h"
+#include "shell_link/desktop_shell.h"
 #include "surface/client_protocols.h"
 #include "surface/dsk_surface.h"
 #include "util/surface_client.h"

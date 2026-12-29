@@ -1,4 +1,4 @@
-#include "server/still_capture.h"
+#include "shell_link/still_capture.h"
 
 #include "core/log.h"
 #include "core/render_device.h"

@@ -25,7 +25,7 @@
 #include "config/store.h"
 #include "protocols/toml.h"
 #include "server/agent_session.h"
-#include "server/client_trust.h"
+#include "shell_link/client_trust.h"
 #include "core/greeter_mode.h"
 #include "server/server.h"
 #include "wlr.h"

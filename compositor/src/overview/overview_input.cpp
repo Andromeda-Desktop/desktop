@@ -4,7 +4,7 @@
 #include "policy/cursor_part.h"
 #include "seat/focus.h"
 #include "seat/keybinds.h"
-#include "server/desktop_shell.h"
+#include "shell_link/desktop_shell.h"
 
 namespace andromeda {
 

@@ -13,8 +13,8 @@
 #include "seat/focus.h"
 #include "seat/keyboard_layout.h"
 #include "seat/keyboards.h"
-#include "server/desktop_shell.h"
 #include "settings/input_settings.h"
+#include "shell_link/desktop_shell.h"
 #include "wlr.h"
 
 namespace {

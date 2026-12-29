@@ -5,8 +5,8 @@
 #include "config/config.h"
 #include "input/cursor.h"
 #include "input/input_capture.h"
-#include "server/client_trust.h"
 #include "server/server.h"
+#include "shell_link/client_trust.h"
 #include "wlr.h"
 
 extern "C" {

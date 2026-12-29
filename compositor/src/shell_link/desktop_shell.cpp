@@ -1,4 +1,4 @@
-#include "server/desktop_shell.h"
+#include "shell_link/desktop_shell.h"
 
 #include "assist/hover_clicker.h"
 #include "assist/keyboard_lift.h"
@@ -24,8 +24,8 @@
 #include "seat/keybinds.h"
 #include "seat/keyboard.h"
 #include "seat/keyboards.h"
-#include "server/area_scroller.h"
-#include "server/still_capture.h"
+#include "shell_link/area_scroller.h"
+#include "shell_link/still_capture.h"
 #include "view/view.h"
 #include "view/windows.h"
 #include "wlr.h"

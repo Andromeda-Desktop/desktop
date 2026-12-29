@@ -1,6 +1,6 @@
 #include "input/chromium_scroll.h"
 
-#include "server/client_trust.h"
+#include "shell_link/client_trust.h"
 
 #include <algorithm>
 #include <array>

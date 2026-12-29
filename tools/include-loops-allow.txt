@@ -1,8 +1,4 @@
 # include-loops allowlist: each loop is '<module> <count>' followed by its members. Loops only shrink; tools/include-loops.py --update.
-compositor 3
-  input
-  overview
-  server
 compositor 2
   view
   workspace

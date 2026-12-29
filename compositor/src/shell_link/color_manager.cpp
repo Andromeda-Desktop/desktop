@@ -1,4 +1,4 @@
-#include "server/color_manager.h"
+#include "shell_link/color_manager.h"
 
 #include "color-management-v1-server-protocol.h"
 #include "core/render_device.h"

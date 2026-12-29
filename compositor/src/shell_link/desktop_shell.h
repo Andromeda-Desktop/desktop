@@ -4,9 +4,9 @@
 #include "chrome/hover_click.h"
 #include "policy/desktop_shell_part.h"
 #include "protocols/action_trail.h"
-#include "server/action_grants.h"
-#include "server/utility_shortcut.h"
 #include "settings/key_assist.h"
+#include "shell_link/action_grants.h"
+#include "shell_link/utility_shortcut.h"
 #include "util/tracked.h"
 
 #include <cstdint>

@@ -114,7 +114,7 @@ build = "compositor"
 name = "output: color management (ICC, LCMS)"
 keywords = ["color", "icc", "lcms", "color manager", "color management", "gamma"]
 module = "compositor"
-entry = ["compositor/src/server/color_manager.cpp", "compositor/src/output/color_profile.cpp", "compositor/andromedafx/render/color_lcms2.c", "compositor/src/output/gamma_transition.cpp"]
+entry = ["compositor/src/shell_link/color_manager.cpp", "compositor/src/output/color_profile.cpp", "compositor/andromedafx/render/color_lcms2.c", "compositor/src/output/gamma_transition.cpp"]
 test = "compositor/tests/unit/color_profile.cpp"
 build = "compositor"
 
@@ -360,7 +360,7 @@ build = "compositor"
 name = "window menu (title bar right-click)"
 keywords = ["window menu", "title bar menu", "keep on top", "always for"]
 module = "shell"
-entry = ["shell/src/shell/window_menu/window_menu.cpp", "compositor/src/server/desktop_shell.cpp"]
+entry = ["shell/src/shell/window_menu/window_menu.cpp", "compositor/src/shell_link/desktop_shell.cpp"]
 test = "tests/e2e/window_menu.sh"
 build = "shell"
 
