@@ -1,14 +1,14 @@
 #include "view/close_snapshots.h"
 
-#include "config/effects.h"
 #include "core/animation.h"
 #include "core/animation_loop.h"
 #include "core/color.h"
 #include "design_tokens.h"
 #include "output/output.h"
-#include "scene/animation_settings.h"
 #include "scene/effect_draw.h"
 #include "scene/effect_registry.h"
+#include "settings/animation_settings.h"
+#include "settings/effects.h"
 #include "view/border_ring.h"
 #include "wlr.h"
 

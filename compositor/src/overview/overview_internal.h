@@ -19,7 +19,6 @@ extern "C" {
 #include "model/focus_port.h"
 #include "output/output.h"
 #include "overview/interact.h"
-#include "overview/overview_settings.h"
 #include "policy/cursor_part.h"
 #include "policy/gestures_part.h"
 #include "policy/policy_context.h"
@@ -30,6 +29,7 @@ extern "C" {
 #include "scene/surface_shape.h"
 #include "scene/text_buffer.h"
 #include "server/color_manager.h"
+#include "settings/overview_settings.h"
 #include "view/view.h"
 // clang-format off
 #include <algorithm>

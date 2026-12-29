@@ -3,7 +3,7 @@
 
 #include "design_tokens.h"
 #include "dsk-surface-v1-protocol.h"
-#include "scene/appearance_settings.h"
+#include "settings/appearance_settings.h"
 #include "wlr.h"
 
 #include <algorithm>

@@ -6,9 +6,9 @@
 #include "policy/input_capture_part.h"
 #include "policy/policy_context.h"
 #include "policy/server_requests.h"
-#include "scene/appearance_settings.h"
 #include "scene/border_rect.h"
 #include "scene/text_buffer.h"
+#include "settings/appearance_settings.h"
 #include "wlr.h"
 
 #include <algorithm>

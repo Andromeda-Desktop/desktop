@@ -1,7 +1,6 @@
 #include "input/magnifier.h"
 
 #include "core/session_state.h"
-#include "input/input_settings.h"
 #include "output/output.h"
 #include "output/screens.h"
 #include "output/zoom.h"
@@ -14,6 +13,7 @@
 #include "scene/scene_layers.h"
 #include "scene/surface_position.h"
 #include "server/desktop_settings_manager.h"
+#include "settings/input_settings.h"
 
 #include <algorithm>
 #include <format>

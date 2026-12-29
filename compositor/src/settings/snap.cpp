@@ -1,4 +1,4 @@
-#include "view/snap.h"
+#include "settings/snap.h"
 
 #include <algorithm>
 #include <array>

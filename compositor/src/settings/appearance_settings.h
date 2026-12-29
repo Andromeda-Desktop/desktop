@@ -2,7 +2,7 @@
 
 #include "design_tokens.h"
 #include "layout/tab_state.h"
-#include "scene/ssd_frame_geometry.h"
+#include "settings/ssd_frame_geometry.h"
 
 #include <algorithm>
 #include <array>

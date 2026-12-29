@@ -2,13 +2,13 @@
 #include "core/render_device.h"
 #include "core/session_state.h"
 #include "input/cursor.h"
-#include "input/input_settings.h"
 #include "layout/scrolling.h"
 #include "output/output.h"
 #include "output/screens.h"
 #include "overview/overview.h"
 #include "policy/policy_context.h"
 #include "policy/seat_part.h"
+#include "settings/input_settings.h"
 // clang-format off
 // clang-format on
 #include "workspace/workspace.h"

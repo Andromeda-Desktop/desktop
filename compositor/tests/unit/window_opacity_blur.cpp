@@ -1,6 +1,6 @@
 #include "check.h"
+#include "settings/window_rule.h"
 #include "view/decoration.h"
-#include "view/window_rule.h"
 
 // clang-format off
 #include "wlr.h"

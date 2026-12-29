@@ -2,7 +2,6 @@
 
 #include "config/change.h"
 #include "config/config.h"
-#include "config/config_diag.h"
 #include "config/config_watcher.h"
 #include "config/resolve.h"
 #include "config/store.h"
@@ -98,6 +97,7 @@
 #include "server/syncobj_unmap_release.h"
 #include "server/toplevel_thumbnail.h"
 #include "server/xdg_session.h"
+#include "settings/config_diag.h"
 #include "util/main_loop_worker.h"
 #include "util/private_state_file.h"
 #include "util/surface_client.h"

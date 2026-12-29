@@ -4,7 +4,6 @@
 #include "core/session_state.h"
 #include "input/cursor.h"
 #include "input/input_capture.h"
-#include "input/input_settings.h"
 #include "input/keyboard_layout.h"
 #include "input/keyboards.h"
 #include "input/toplevel_drag.h"
@@ -15,6 +14,7 @@
 #include "scene/scene_layers.h"
 #include "server/desktop_shell.h"
 #include "server/focus.h"
+#include "settings/input_settings.h"
 #include "wlr.h"
 
 namespace {

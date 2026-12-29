@@ -1,6 +1,6 @@
 // The view around a fullscreen game: its picture shrinks to a box and the shell draws the game's tools around it. The
 // window keeps its size, its state and its place in the layout, so the game notices nothing and draws on.
-#include "scene/animation_settings.h"
+#include "settings/animation_settings.h"
 #include "view/view.h"
 
 #include <cmath>

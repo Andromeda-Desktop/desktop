@@ -1,6 +1,5 @@
 #include "core/log.h"
 #include "core/session_state.h"
-#include "input/input_settings.h"
 #include "layer/layer_host.h"
 #include "layout/scrolling.h"
 #include "model/focus_port.h"
@@ -14,7 +13,8 @@
 #include "scene/effect_registry.h"
 #include "scene/scene_layers.h"
 #include "scene/surface_blur.h"
-#include "server/session_settings.h"
+#include "settings/input_settings.h"
+#include "settings/session_settings.h"
 #include "view/view.h"
 extern "C" {
 #include <andromedafx/render/effect.h>

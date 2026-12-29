@@ -3,7 +3,7 @@
 #include "core/animation.h"
 #include "core/log.h"
 #include "design_tokens.h"
-#include "scene/animation_settings.h"
+#include "settings/animation_settings.h"
 #include "wlr.h"
 
 #include <algorithm>

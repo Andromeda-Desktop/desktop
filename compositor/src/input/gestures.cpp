@@ -5,8 +5,6 @@
 #include "core/log.h"
 #include "core/session_state.h"
 #include "input/gesture_physics.h"
-#include "input/gesture_settings.h"
-#include "input/input_settings.h"
 #include "input/keybinds.h"
 #include "layout/scrolling.h"
 #include "model/focus_port.h"
@@ -22,6 +20,8 @@
 #include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
 #include "server/focus.h"
+#include "settings/gesture_settings.h"
+#include "settings/input_settings.h"
 #include "view/view.h"
 // clang-format off
 #include <algorithm>

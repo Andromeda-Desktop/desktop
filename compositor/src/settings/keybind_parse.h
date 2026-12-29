@@ -3,10 +3,10 @@
 // Keybind vocabulary and the pure text-to-struct parsers over it. Split out of
 // config.h so the parsing can be exercised without loading a config file.
 
-#include "config/effects.h"
-#include "config/window_position.h"
 #include "layout/layout.h"
-#include "view/snap.h"
+#include "settings/effects.h"
+#include "settings/snap.h"
+#include "settings/window_position.h"
 
 #include <cstddef>
 #include <cstdint>

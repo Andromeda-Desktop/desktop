@@ -4,8 +4,8 @@
 #include "core/render_device.h"
 #include "output/output.h"
 #include "output/screens.h"
-#include "scene/appearance_settings.h"
 #include "scene/text_buffer.h"
+#include "settings/appearance_settings.h"
 #include "wlr.h"
 
 #include <algorithm>

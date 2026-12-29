@@ -1,4 +1,4 @@
-#include "output/identity.h"
+#include "settings/identity.h"
 
 #include <algorithm>
 

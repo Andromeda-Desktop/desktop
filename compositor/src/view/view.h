@@ -1,14 +1,16 @@
 #pragma once
-#include "config/window_position.h"
 #include "core/animation.h"
 #include "layout/layout.h"
 #include "layout/layout_motion.h"
 #include "layout/layout_settings.h"
 #include "layout/tab_state.h"
 #include "qos/policy.h"
-#include "scene/appearance_settings.h"
 #include "scene/node.h"
-#include "scene/ssd_frame_geometry.h"
+#include "settings/appearance_settings.h"
+#include "settings/snap.h"
+#include "settings/ssd_frame_geometry.h"
+#include "settings/window_position.h"
+#include "settings/window_rule.h"
 #include "util/tracked.h"
 #include "view/alone_effect.h"
 #include "view/chrome_attachment.h"
@@ -31,9 +33,7 @@
 #include "view/placement_state.h"
 #include "view/presence.h"
 #include "view/presentation.h"
-#include "view/snap.h"
 #include "view/view_visibility.h"
-#include "view/window_rule.h"
 
 #include <algorithm>
 #include <array>

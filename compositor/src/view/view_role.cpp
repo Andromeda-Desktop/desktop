@@ -12,7 +12,7 @@
 #include "scene/surface_shape.h"
 #include "server/client_protocols.h"
 #include "server/dsk_surface.h"
-#include "server/session_settings.h"
+#include "settings/session_settings.h"
 #include "view/floating.h"
 #include "view/size_hints.h"
 #include "view/view.h"

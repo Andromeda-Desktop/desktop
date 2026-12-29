@@ -1,9 +1,9 @@
 #pragma once
 
-#include "config/value_parse.h"
 #include "core/auto_rotate.h"
 #include "layout/layout_mode.h"
-#include "workspace/workspace_axis.h"
+#include "settings/value_parse.h"
+#include "settings/workspace_axis.h"
 
 #include <array>
 #include <cstddef>

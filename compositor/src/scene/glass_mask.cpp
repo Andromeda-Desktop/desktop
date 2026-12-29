@@ -1,8 +1,8 @@
 #include "scene/glass_mask.h"
 
-#include "scene/animation_settings.h"
-#include "scene/appearance_settings.h"
 #include "server/surface_motion.h"
+#include "settings/animation_settings.h"
+#include "settings/appearance_settings.h"
 #include "wlr.h"
 
 #include <algorithm>

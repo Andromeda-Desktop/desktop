@@ -7,11 +7,11 @@
 #include "output/output.h"
 #include "output/screens.h"
 #include "policy/policy_context.h"
-#include "scene/animation_settings.h"
-#include "scene/appearance_settings.h"
 #include "scene/scene_layers.h"
 #include "scene/text_buffer.h"
 #include "scene/update_batch.h"
+#include "settings/animation_settings.h"
+#include "settings/appearance_settings.h"
 #include "util/main_loop_worker.h"
 #include "wlr.h"
 

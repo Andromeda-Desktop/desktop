@@ -1,4 +1,3 @@
-#include "config/effects.h"
 #include "core/animation.h"
 #include "core/animation_loop.h"
 #include "core/log.h"
@@ -14,8 +13,6 @@
 #include "model/xwayland_port.h"
 #include "output/output.h"
 #include "output/screens.h"
-#include "scene/animation_settings.h"
-#include "scene/appearance_settings.h"
 #include "scene/buffer_copy.h"
 #include "scene/effect_draw.h"
 #include "scene/effect_registry.h"
@@ -24,6 +21,9 @@
 #include "scene/surface_blur.h"
 #include "server/client_protocols.h"
 #include "server/dsk_surface.h"
+#include "settings/animation_settings.h"
+#include "settings/appearance_settings.h"
+#include "settings/effects.h"
 #include "view/close_snapshots.h"
 #include "view/view.h"
 extern "C" {

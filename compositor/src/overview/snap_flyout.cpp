@@ -7,9 +7,9 @@
 #include "output/output.h"
 #include "output/screens.h"
 #include "policy/policy_context.h"
-#include "scene/animation_settings.h"
-#include "scene/appearance_settings.h"
 #include "scene/glass_panel.h"
+#include "settings/animation_settings.h"
+#include "settings/appearance_settings.h"
 #include "view/view.h"
 #include "wlr.h"
 

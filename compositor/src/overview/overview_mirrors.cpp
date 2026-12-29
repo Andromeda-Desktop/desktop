@@ -1,9 +1,9 @@
 #include "overview/overview_internal.h"
 
 #include "layer/layer_surfaces.h"
-#include "scene/appearance_settings.h"
 #include "server/client_protocols.h"
 #include "server/dsk_surface.h"
+#include "settings/appearance_settings.h"
 #include "view/windows.h"
 
 namespace andromeda {

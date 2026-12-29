@@ -1,6 +1,6 @@
 #pragma once
 
-#include "input/input_settings.h"
+#include "settings/input_settings.h"
 
 #include <optional>
 #include <string>

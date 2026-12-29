@@ -4,8 +4,8 @@
 #include "design_tokens.h"
 #include "output/output.h"
 #include "overview/app_icons.h"
-#include "scene/animation_settings.h"
 #include "scene/text_buffer.h"
+#include "settings/animation_settings.h"
 #include "wlr.h"
 
 #include <algorithm>

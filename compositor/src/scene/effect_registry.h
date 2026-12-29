@@ -1,9 +1,9 @@
 #pragma once
 
-#include "config/effects.h"
 #include "core/animation.h"
 #include "scene/effect_audio.h"
 #include "scene/effect_ledger.h"
+#include "settings/effects.h"
 
 #include <array>
 #include <cstdint>

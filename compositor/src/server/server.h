@@ -1,5 +1,4 @@
 #pragma once
-#include "config/value_parse.h"
 #include "core/activation_context.h"
 #include "core/application_scope.h"
 #include "core/auto_rotate.h"
@@ -30,6 +29,7 @@
 #include "server/front_door.h"
 #include "server/hang_watch.h"
 #include "server/xdg_session_state.h"
+#include "settings/value_parse.h"
 #include "util/tracked.h"
 #include "view/first_map_launch_receipt.h"
 #include "view/presence.h"

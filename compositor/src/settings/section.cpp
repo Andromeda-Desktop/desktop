@@ -1,6 +1,6 @@
-#include "config/section.h"
+#include "settings/section.h"
 
-#include "config/value_parse.h"
+#include "settings/value_parse.h"
 
 #include <algorithm>
 #include <cmath>

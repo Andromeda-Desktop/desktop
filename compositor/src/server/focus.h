@@ -1,7 +1,7 @@
 #pragma once
 
 #include "model/focus_port.h"
-#include "scene/ssd_frame_geometry.h"
+#include "settings/ssd_frame_geometry.h"
 #include "util/tracked.h"
 
 #include <cstdint>

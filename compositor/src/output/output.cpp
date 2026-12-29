@@ -30,7 +30,6 @@
 #include "output/gamma_transition.h"
 #include "output/hdr_format.h"
 #include "output/hdr_metadata.h"
-#include "output/identity.h"
 #include "output/mirror.h"
 #include "output/mode_selection.h"
 #include "output/output_content.h"
@@ -47,6 +46,7 @@
 #include "server/client_protocols.h"
 #include "server/dsk_surface.h"
 #include "server/fifo.h"
+#include "settings/identity.h"
 #include "view/frame_limit.h"
 #include "wlr.h"
 

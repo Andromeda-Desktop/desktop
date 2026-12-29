@@ -1,9 +1,9 @@
 #include "scene/screen_corners.h"
 
 #include "output/output.h"
-#include "output/output_settings.h"
 #include "output/screens.h"
 #include "scene/text_buffer.h"
+#include "settings/output_settings.h"
 #include "wlr.h"
 
 #include <algorithm>

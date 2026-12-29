@@ -2,7 +2,6 @@
 
 #include "config/config.h"
 #include "config/generated_file.h"
-#include "config/keybind_parse.h"
 #include "config/managed_settings.h"
 #include "config/plain_start.h"
 #include "config/store.h"
@@ -14,6 +13,7 @@
 #include "output/screens.h"
 #include "policy/policy_context.h"
 #include "policy/server_requests.h"
+#include "settings/keybind_parse.h"
 #include "wlr.h"
 #include "workspace/workspace.h"
 

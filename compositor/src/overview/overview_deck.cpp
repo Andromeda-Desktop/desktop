@@ -1,11 +1,11 @@
 #include "core/render_device.h"
 #include "model/activity_port.h"
 #include "overview/overview_internal.h"
-#include "scene/animation_settings.h"
-#include "scene/appearance_settings.h"
 #include "scene/scene_layers.h"
 #include "scene/surface_shadow.h"
 #include "server/dsk_surface.h"
+#include "settings/animation_settings.h"
+#include "settings/appearance_settings.h"
 #include "view/close_snapshots.h"
 #include "view/windows.h"
 

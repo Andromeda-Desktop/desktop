@@ -2,7 +2,6 @@
 
 #include "config/change.h"
 #include "config/config.h"
-#include "config/keybind_parse.h"
 #include "config/managed_settings.h"
 #include "core/event_time.h"
 #include "core/log.h"
@@ -14,6 +13,7 @@
 #include "policy/policy_context.h"
 #include "policy/server_requests.h"
 #include "scene/quit_confirm.h"
+#include "settings/keybind_parse.h"
 #include "wlr.h"
 
 #include <algorithm>

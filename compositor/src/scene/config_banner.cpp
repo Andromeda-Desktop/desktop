@@ -1,12 +1,12 @@
 #include "scene/config_banner.h"
 
 #include "config/config.h"
-#include "config/config_diag.h"
 #include "core/color.h"
 #include "core/render_device.h"
 #include "output/screens.h"
 #include "scene/border_rect.h"
 #include "scene/text_buffer.h"
+#include "settings/config_diag.h"
 #include "wlr.h"
 
 #include <algorithm>

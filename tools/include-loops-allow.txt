@@ -1,6 +1,5 @@
 # include-loops allowlist: each loop is '<module> <count>' followed by its members. Loops only shrink; tools/include-loops.py --update.
-compositor 12
-  config
+compositor 11
   input
   layer
   lock

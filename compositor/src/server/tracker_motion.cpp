@@ -3,7 +3,7 @@
 #include "core/animation.h"
 #include "design_tokens.h"
 #include "input/gesture_physics.h"
-#include "scene/animation_settings.h"
+#include "settings/animation_settings.h"
 
 #include <algorithm>
 #include <cmath>

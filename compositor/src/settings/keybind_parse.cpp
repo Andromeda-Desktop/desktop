@@ -1,7 +1,7 @@
-#include "config/keybind_parse.h"
+#include "settings/keybind_parse.h"
 
-#include "config/frame_limits.h"
 #include "protocols/key_names.h"
+#include "settings/frame_limits.h"
 
 // <cmath> must precede the Wayland headers to avoid a libstdc++ 16 include-order failure.
 // clang-format off

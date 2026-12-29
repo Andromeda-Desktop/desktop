@@ -1,7 +1,7 @@
 #pragma once
 
-#include "config/config_diag.h"
 #include "protocols/toml.h"
+#include "settings/config_diag.h"
 
 #include <cstdint>
 #include <filesystem>

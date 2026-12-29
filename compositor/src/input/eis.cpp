@@ -5,7 +5,6 @@
 #include "core/render_device.h"
 #include "core/session_state.h"
 #include "input/eis_socket.h"
-#include "input/input_settings.h"
 #include "input/keyboard.h"
 #include "input/keyboard_layout.h"
 #include "input/keyboards.h"
@@ -17,6 +16,7 @@
 #include "policy/server_requests.h"
 #include "policy/xwayland_part.h"
 #include "scene/quit_confirm.h"
+#include "settings/input_settings.h"
 #include "wlr.h"
 
 #include <algorithm>

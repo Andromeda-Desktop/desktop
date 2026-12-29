@@ -5,10 +5,10 @@
 #include "core/color.h"
 #include "design_tokens.h"
 #include "output/output.h"
-#include "scene/animation_settings.h"
-#include "scene/appearance_settings.h"
 #include "scene/border_rect.h"
 #include "scene/glass_panel.h"
+#include "settings/animation_settings.h"
+#include "settings/appearance_settings.h"
 
 // clang-format off
 #include <algorithm>

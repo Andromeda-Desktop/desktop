@@ -13,10 +13,10 @@
 #include "policy/large_text_part.h"
 #include "policy/policy_context.h"
 #include "policy/server_requests.h"
-#include "scene/appearance_settings.h"
 #include "scene/hover_ring.h"
 #include "scene/scene_layers.h"
 #include "server/focus.h"
+#include "settings/appearance_settings.h"
 #include "wlr.h"
 
 #include <algorithm>

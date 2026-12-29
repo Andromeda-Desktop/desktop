@@ -2,7 +2,6 @@
 
 #include "core/log.h"
 #include "core/session_state.h"
-#include "input/input_settings.h"
 #include "input/keyboards.h"
 #include "layer/layer_surface.h"
 #include "layer/layer_surfaces.h"
@@ -19,6 +18,7 @@
 #include "scene/scene_layers.h"
 #include "scene/ssd_frame.h"
 #include "server/focus_grab.h"
+#include "settings/input_settings.h"
 #include "view/view.h"
 #include "view/windows.h"
 #include "wlr.h"

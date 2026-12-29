@@ -2,11 +2,11 @@
 
 #include "input/dictation.h"
 #include "input/hover_click.h"
-#include "input/key_assist.h"
 #include "policy/desktop_shell_part.h"
 #include "protocols/action_trail.h"
 #include "server/action_grants.h"
 #include "server/utility_shortcut.h"
+#include "settings/key_assist.h"
 #include "util/tracked.h"
 
 #include <cstdint>

@@ -1,7 +1,6 @@
 #include "server/actions.h"
 
 #include "input/cursor.h"
-#include "input/input_settings.h"
 #include "input/keybinds.h"
 #include "input/keyboards.h"
 #include "input/magnifier.h"
@@ -10,7 +9,6 @@
 #include "layout/layout_settings.h"
 #include "layout/scrolling.h"
 #include "output/direction.h"
-#include "output/identity.h"
 #include "output/output.h"
 #include "overview/overview.h"
 #include "scene/fps_overlay.h"
@@ -20,11 +18,13 @@
 #include "server/desktop_shell.h"
 #include "server/focus.h"
 #include "server/server.h"
+#include "settings/identity.h"
+#include "settings/input_settings.h"
+#include "settings/workspace_settings.h"
 #include "view/view.h"
 #include "wlr.h"
 #include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
-#include "workspace/workspace_settings.h"
 
 #include <algorithm>
 #include <array>

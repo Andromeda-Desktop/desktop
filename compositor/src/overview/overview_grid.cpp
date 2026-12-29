@@ -1,6 +1,6 @@
 #include "core/render_device.h"
 #include "overview/overview_internal.h"
-#include "scene/appearance_settings.h"
+#include "settings/appearance_settings.h"
 
 namespace andromeda {
 

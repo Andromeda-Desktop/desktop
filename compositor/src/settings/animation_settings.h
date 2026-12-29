@@ -1,9 +1,9 @@
 #pragma once
 
-#include "config/effects.h"
 #include "core/animation.h"
 #include "design_tokens.h"
-#include "scene/appearance_settings.h"
+#include "settings/appearance_settings.h"
+#include "settings/effects.h"
 
 #include <cmath>
 #include <map>

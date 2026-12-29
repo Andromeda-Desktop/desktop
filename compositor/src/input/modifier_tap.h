@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/keybind_parse.h"
+#include "settings/keybind_parse.h"
 
 #include <cstdint>
 #include <optional>

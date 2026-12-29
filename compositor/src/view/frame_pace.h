@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/frame_limits.h"
+#include "settings/frame_limits.h"
 
 #include <algorithm>
 #include <array>

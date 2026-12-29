@@ -3,13 +3,13 @@
 #include "core/log.h"
 #include "core/render_device.h"
 #include "core/session_state.h"
-#include "input/input_settings.h"
 #include "input/keybinds.h"
 #include "input/keyboard_layout.h"
 #include "input/keyboard_state.h"
 #include "policy/key_entry.h"
 #include "policy/policy_context.h"
 #include "policy/server_requests.h"
+#include "settings/input_settings.h"
 #include "wlr.h"
 
 #include <algorithm>

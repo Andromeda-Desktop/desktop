@@ -7,14 +7,14 @@
 #include "model/overview_port.h"
 #include "model/pointer_port.h"
 #include "output/output.h"
-#include "scene/animation_settings.h"
-#include "scene/appearance_settings.h"
 #include "scene/effect_registry.h"
-#include "scene/ssd_frame_geometry.h"
 #include "scene/surface_blur.h"
 #include "server/background_effect.h"
 #include "server/client_protocols.h"
 #include "server/dsk_surface.h"
+#include "settings/animation_settings.h"
+#include "settings/appearance_settings.h"
+#include "settings/ssd_frame_geometry.h"
 #include "view/view.h"
 extern "C" {
 #include <andromedafx/render/effect.h>

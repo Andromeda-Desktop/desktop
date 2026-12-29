@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/config_diag.h"
+#include "settings/config_diag.h"
 
 #include <array>
 #include <optional>

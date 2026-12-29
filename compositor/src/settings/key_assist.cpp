@@ -1,4 +1,4 @@
-#include "input/key_assist.h"
+#include "settings/key_assist.h"
 
 #include <algorithm>
 #include <linux/input-event-codes.h>

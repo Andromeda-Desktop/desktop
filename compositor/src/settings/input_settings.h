@@ -1,7 +1,7 @@
 #pragma once
 
-#include "input/key_assist.h"
 #include "layout/layout_mode.h"
+#include "settings/key_assist.h"
 
 #include <array>
 #include <cstdint>

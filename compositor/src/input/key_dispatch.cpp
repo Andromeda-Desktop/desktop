@@ -6,7 +6,6 @@
 #include "input/cursor.h"
 #include "input/eis.h"
 #include "input/input_capture.h"
-#include "input/input_settings.h"
 #include "input/keybinds.h"
 #include "input/keyboard.h"
 #include "input/keyboard_layout.h"
@@ -28,6 +27,7 @@
 #include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
 #include "server/global_shortcut_service.h"
+#include "settings/input_settings.h"
 #include "view/view.h"
 #include "wlr.h"
 

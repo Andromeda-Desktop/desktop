@@ -205,7 +205,7 @@ build = "compositor"
 name = "snap and snap assist"
 keywords = ["snap", "snap assist", "snap flyout", "tile snap", "half"]
 module = "compositor"
-entry = ["compositor/src/view/snap.cpp", "compositor/src/overview/snap_assist.cpp", "compositor/src/overview/snap_flyout.cpp"]
+entry = ["compositor/src/settings/snap.cpp", "compositor/src/overview/snap_assist.cpp", "compositor/src/overview/snap_flyout.cpp"]
 test = "tests/e2e/snap_title_shots.sh"
 build = "compositor"
 
@@ -344,7 +344,7 @@ build = "shell"
 name = "keybinds (compositor)"
 keywords = ["keybind", "keybinding", "shortcut", "hotkey", "binds"]
 module = "compositor"
-entry = ["compositor/src/config/keybind_parse.cpp", "compositor/src/input/keybinds.cpp", "compositor/src/config/action_groups.cpp"]
+entry = ["compositor/src/settings/keybind_parse.cpp", "compositor/src/input/keybinds.cpp", "compositor/src/config/action_groups.cpp"]
 test = "tests/e2e/global_shortcuts.sh"
 build = "compositor"
 

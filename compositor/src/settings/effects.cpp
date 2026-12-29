@@ -1,6 +1,6 @@
-#include "config/effects.h"
+#include "settings/effects.h"
 
-#include "config/section.h"
+#include "settings/section.h"
 
 #include <algorithm>
 #include <array>

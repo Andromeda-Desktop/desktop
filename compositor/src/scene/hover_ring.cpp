@@ -7,9 +7,9 @@
 #include "input/hover_click.h"
 #include "output/output.h"
 #include "output/screens.h"
-#include "scene/appearance_settings.h"
 #include "scene/scene_layers.h"
 #include "scene/text_buffer.h"
+#include "settings/appearance_settings.h"
 #include "wlr.h"
 
 #include <algorithm>

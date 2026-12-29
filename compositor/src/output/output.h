@@ -1,6 +1,5 @@
 #pragma once
 
-#include "config/value_parse.h"
 #include "core/dirty.h"
 #include "core/precise_timer.h"
 #include "layer/role_inks.h"
@@ -21,6 +20,7 @@
 #include "scene/effect_audio.h"
 #include "scene/effect_screens.h"
 #include "scene/effect_selection.h"
+#include "settings/value_parse.h"
 #include "util/listener.h"
 #include "util/tracked.h"
 #include "view/frame_pace.h"

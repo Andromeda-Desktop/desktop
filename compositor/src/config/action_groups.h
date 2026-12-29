@@ -2,7 +2,7 @@
 
 // The one action taxonomy: `andromeda msg --help` and docs/actions.md group actions by it.
 
-#include "config/keybind_parse.h"
+#include "settings/keybind_parse.h"
 
 #include <span>
 
