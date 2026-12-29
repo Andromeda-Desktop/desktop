@@ -288,9 +288,10 @@ namespace andromeda {
 
     for (uint32_t layer = 0; layer < kLayerCount; ++layer) {
       m_layerTrees[layer] = wlr_scene_tree_create(m_model.layers.shellLayer(layer));
-      // A desktop or wallpaper menu must draw above windows: popups of the lower layers stack in the top layer.
-      m_layerPopupTrees[layer] =
-          wlr_scene_tree_create(m_model.layers.shellLayer(std::max<uint32_t>(layer, ZWLR_LAYER_SHELL_V1_LAYER_TOP)));
+      // A desktop or wallpaper menu must draw above windows and the dock.
+      m_layerPopupTrees[layer] = wlr_scene_tree_create(
+          layer < ZWLR_LAYER_SHELL_V1_LAYER_TOP ? m_model.layers.desktopPopups() : m_model.layers.shellLayer(layer)
+      );
     }
     m_desktopCoverTree = wlr_scene_tree_create(m_model.layers.desktopCover());
     m_viewRoot = wlr_scene_tree_create(m_model.layers.windows());
