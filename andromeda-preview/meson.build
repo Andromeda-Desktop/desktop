@@ -192,6 +192,6 @@ if not get_option('tests').disabled()
   if private_bus.found()
     preview_bus = executable('preview_bus_test', 'tests/preview_bus_test.cpp', 'src/preview_service.cpp',
       dependencies: [desk_app_dep])
-    test('preview_bus', private_bus, args: ['--', preview_bus.full_path()])
+    test('preview_bus', private_bus, args: ['--', preview_bus])
   endif
 endif
