@@ -34,6 +34,8 @@ ip link set p0 netns "$PHONE_NS"
 ip addr add 10.79.0.1/24 dev d0
 ip link set d0 up
 in_phone() { nsenter -t "$PHONE_NS" -n -- "$@"; }
+# Only with "&": the program takes the place of the job's shell, so a kill of the job reaches it.
+phone_job() { exec nsenter -t "$PHONE_NS" -n -- "$@"; }
 in_phone ip link set lo up
 in_phone ip addr add 10.79.0.2/24 dev p0
 in_phone ip link set p0 up
@@ -62,7 +64,7 @@ start_linkd() {
   WAIT_S=5 wait_for "andromeda-linkd did not come up" linkd_up
 }
 discover() { in_phone "$BIN/andromeda-quickshare" --name Phone discover --seconds 2; }
-send() { in_phone "$BIN/andromeda-quickshare" --name "Test Phone" send "$@" 2>> "$OUT/send.log"; }
+send() { phone_job "$BIN/andromeda-quickshare" --name "Test Phone" send "$@" 2>> "$OUT/send.log"; }
 wait_signal() { poll_for 10 grep -q "$1" "$OUT/signals.txt" && return; fail "no $1 signal"; }
 
 gdbus monitor --session -d org.andromeda.Link1 -o /org/andromeda/Link1 > "$OUT/signals.txt" 2>&1 &
@@ -104,9 +106,9 @@ grep -q '"rejected":2' "$RUNTIME/send2.jsonl" || fail "decline not reported to t
 wait_signal "Finished (uint64 $ID, 'declined'"
 record "{\"step\":\"decline\",\"id\":$ID}"
 
-in_phone "$BIN/andromeda-quickshare" --name "Phone Receiver" receive --dir "$RUNTIME/phone-in" --port 47300 --consent accept \
+phone_job "$BIN/andromeda-quickshare" --name "Phone Receiver" receive --dir "$RUNTIME/phone-in" --port 47300 --consent accept \
   > "$RUNTIME/phone-recv.jsonl" 2>> "$OUT/phone-recv.log" &
-in_phone "$BIN/andromeda-quickshare" --name "Picky Phone" receive --dir "$RUNTIME/phone-in" --port 47301 --consent decline \
+phone_job "$BIN/andromeda-quickshare" --name "Picky Phone" receive --dir "$RUNTIME/phone-in" --port 47301 --consent decline \
   > "$RUNTIME/phone-decline.jsonl" 2>> "$OUT/phone-recv.log" &
 # linkd ends discovery when its caller leaves the bus, so one connection that stays calls Start and Stop.
 mkfifo "$RUNTIME/discovery.in"
