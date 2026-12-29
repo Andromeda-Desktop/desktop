@@ -10,6 +10,7 @@
 #include "config/store.h"
 #include "desktop-unstable-v1-protocol.h"
 #include "output/output.h"
+#include "server/dsk_surface.h"
 #include "server/server.h"
 #include "wlr.h"
 #include "workspace/workspace.h"
@@ -271,6 +272,11 @@ namespace andromeda {
     std::vector<std::pair<std::string, ManagedSettingValue>> flat = m_commits.overlay();
     if (flat != m_appliedOverlay) {
       setManagedRuntimeOverlay(flat);
+      for (const auto& [key, value] : flat) {
+        if (const auto* scale = std::get_if<double>(&value); scale != nullptr && key == "appearance.ui_scale") {
+          m_server.dskSurfaces()->setInterfaceScale(*scale);
+        }
+      }
       m_appliedOverlay = std::move(flat);
       reload = true;
     }

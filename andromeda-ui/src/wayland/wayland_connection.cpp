@@ -127,6 +127,13 @@ namespace {
       .capabilities = &backgroundEffectCapabilities,
   };
 
+  const dsk_surface_manager_v1_listener kDskSurfaceManagerListener = {
+      .interface_scale =
+          [](void* data, dsk_surface_manager_v1* /*manager*/, std::uint32_t scale) {
+            static_cast<WaylandConnection*>(data)->onInterfaceScale(scale / 10000.0);
+          },
+  };
+
   void outputGeometry(
       void* data, wl_output* wlOut, int32_t /*x*/, int32_t /*y*/, int32_t /*physW*/, int32_t /*physH*/,
       int32_t /*subpixel*/, const char* /*make*/, const char* /*model*/, int32_t transform
@@ -1351,6 +1358,12 @@ void WaylandConnection::onBackgroundEffectCapabilities(std::uint32_t capabilitie
   m_backgroundEffectBlurSupported = (capabilities & kExtBackgroundEffectBlurCapabilityMask) != 0U;
 }
 
+void WaylandConnection::onInterfaceScale(double scale) {
+  if (std::exchange(m_interfaceScale, scale) != scale && m_interfaceScaleChanged) {
+    m_interfaceScaleChanged(scale);
+  }
+}
+
 void WaylandConnection::onOutputManagerHead(zwlr_output_head_v1* head) { m_outputHeads.try_emplace(head); }
 
 void WaylandConnection::onOutputHeadName(zwlr_output_head_v1* head, const char* name) {
@@ -1825,8 +1838,9 @@ void WaylandConnection::bindGlobal(
   }
   if (interfaceName == dsk_surface_manager_v1_interface.name) {
     m_dskSurfaceManager = static_cast<dsk_surface_manager_v1*>(
-        wl_registry_bind(registry, name, &dsk_surface_manager_v1_interface, std::min(version, 38U))
+        wl_registry_bind(registry, name, &dsk_surface_manager_v1_interface, std::min(version, 39U))
     );
+    dsk_surface_manager_v1_add_listener(m_dskSurfaceManager, &kDskSurfaceManagerListener, this);
     return;
   }
 

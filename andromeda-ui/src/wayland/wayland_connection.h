@@ -191,6 +191,11 @@ public:
   /// Fired when both `ext_idle_notifier_v1` and `wl_seat` are bound (including late registry globals).
   void setIdleCapabilitiesReadyCallback(ChangeCallback callback);
   void setTextInputService(TextInputService* textInputService) override;
+  [[nodiscard]] std::optional<double> interfaceScale() const noexcept override { return m_interfaceScale; }
+  void setInterfaceScaleCallback(std::function<void(double scale)> changed) override {
+    m_interfaceScaleChanged = std::move(changed);
+  }
+  void onInterfaceScale(double scale);
   void setCursorShape(std::uint32_t serial, std::uint32_t shape) override;
 
   [[nodiscard]] int repeatPollTimeoutMs() const override;
@@ -422,6 +427,8 @@ private:
   zwp_keyboard_shortcuts_inhibit_manager_v1* m_shortcutsInhibitManager = nullptr;
   ext_background_effect_manager_v1* m_backgroundEffectManager = nullptr;
   dsk_surface_manager_v1* m_dskSurfaceManager = nullptr;
+  std::optional<double> m_interfaceScale; // outlives the connection
+  std::function<void(double scale)> m_interfaceScaleChanged;
   dsk_app_menu_manager_v1* m_dskAppMenuManager = nullptr;
   zxdg_exporter_v2* m_foreignExporter = nullptr;
   zxdg_importer_v2* m_foreignImporter = nullptr;

@@ -98,6 +98,9 @@ namespace andromeda {
     DskSurfaceManager(const DskSurfaceManager&) = delete;
     DskSurfaceManager& operator=(const DskSurfaceManager&) = delete;
 
+    // dsk_surface_manager_v1.interface_scale (v39): the shell's ui_scale, which stays when the shell goes away.
+    void setInterfaceScale(double scale);
+
     // Layout position of a layer surface (mapped or about to map), nullopt otherwise; set_clip_from does nothing until the server sets it.
     void setOriginLookup(std::function<std::optional<std::pair<int, int>>(wlr_surface*)> lookup) {
       m_originLookup = std::move(lookup);
@@ -430,7 +433,11 @@ namespace andromeda {
     Tracker* m_swipe = nullptr; // the tracker that owns the running swipe, drag or pinch
     double m_pinchScale = 1.0;
 
+    void sendInterfaceScale(wl_resource* manager) const;
+
     wl_global* m_global = nullptr;
+    wl_list m_managers{};                     // every bound dsk_surface_manager_v1, by its resource link
+    std::optional<uint32_t> m_interfaceScale; // as sent; empty until the shell names one
     uint64_t m_nextShapeIdentity = 1;
     std::function<std::optional<std::pair<int, int>>(wlr_surface*)> m_originLookup;
     std::function<std::optional<Presence>(wlr_surface*)> m_presenceLookup;

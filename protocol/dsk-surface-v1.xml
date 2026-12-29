@@ -17,7 +17,7 @@
     Only unsandboxed clients see this global.
   </description>
 
-  <interface name="dsk_surface_manager_v1" version="38">
+  <interface name="dsk_surface_manager_v1" version="39">
     <request name="destroy" type="destructor"/>
 
     <request name="get_surface">
@@ -42,9 +42,18 @@
     <enum name="error">
       <entry name="already_extended" value="0"/>
     </enum>
+
+    <event name="interface_scale" since="39">
+      <description summary="the size the user picked for the interface">
+        Multiplies every logical length and font size a client draws. Sent on bind, so a client knows it before its first
+        window, and after each change. Not sent until the desktop shell has named a value; the last one stays in force
+        while the shell is away.
+      </description>
+      <arg name="scale" type="uint" summary="the scale times 10000"/>
+    </event>
   </interface>
 
-  <interface name="dsk_surface_v1" version="38">
+  <interface name="dsk_surface_v1" version="39">
     <description summary="shape, elevation and animations of one surface">
       Except for watch_frame and request_attention, requests are double-buffered and apply on the next wl_surface.commit,
       so new pixels and the motion that shows them start in the same frame.
