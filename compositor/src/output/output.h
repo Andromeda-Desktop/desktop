@@ -171,6 +171,8 @@ namespace andromeda {
     void scheduleEffectCaptureRelease();
     // Drawn frames that advanced persistent effects' time.
     [[nodiscard]] uint64_t effectFrames() const { return m_effectFrames; }
+    // When the newest frame began, on CLOCK_MONOTONIC. The render thread may still hold it.
+    [[nodiscard]] uint64_t lastFrameNs() const { return m_lastFrameNs; }
     // Seconds persistent effects on this output draw at. Advances on effect frames, follows the clock while nothing
     // here needs them, and holds the frozen instant while the clock is frozen.
     [[nodiscard]] float effectSeconds() const { return m_effectSeconds; }
