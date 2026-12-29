@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/effects.h"
+#include "settings/effects.h"
 
 #include <map>
 #include <random>

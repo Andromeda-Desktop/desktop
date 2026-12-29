@@ -7,13 +7,13 @@
 #include "config/config_registry.h"
 #include "config/fields.h"
 #include "config/generated_file.h"
-#include "config/keybind_parse.h"
 #include "config/managed_settings.h"
 #include "config/overrides.h"
-#include "config/section.h"
 #include "config/settings_file.h"
 #include "config/store.h"
 #include "protocols/setup_layer.h"
+#include "settings/keybind_parse.h"
+#include "settings/section.h"
 
 #include <algorithm>
 #include <exception>

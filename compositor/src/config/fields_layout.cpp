@@ -1,10 +1,10 @@
 // [layout], and [[workspace]] rules with their per-workspace layout overrides.
 
 #include "config/fields.h"
-#include "config/keybind_parse.h"
 #include "config/resolve.h"
 #include "config/store.h"
-#include "output/identity.h"
+#include "settings/identity.h"
+#include "settings/keybind_parse.h"
 
 #include <algorithm>
 #include <cmath>

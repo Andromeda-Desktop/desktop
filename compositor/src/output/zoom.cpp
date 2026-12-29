@@ -9,9 +9,9 @@
 #include "model/magnifier_port.h"
 #include "model/model_context.h"
 #include "output/output_frame.h"
-#include "scene/animation_settings.h"
-#include "scene/appearance_settings.h"
 #include "scene/surface_shadow.h"
+#include "settings/animation_settings.h"
+#include "settings/appearance_settings.h"
 
 extern "C" {
 #include <wlr/util/transform.h>

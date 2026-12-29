@@ -1,15 +1,15 @@
 #pragma once
 
-#include "config/keybind_parse.h"
-#include "config/window_position.h"
-#include "layer/layer_rule.h"
 #include "layout/layout_mode.h"
 #include "layout/tab_state.h"
-#include "output/output_settings.h"
 #include "qos/policy.h"
-#include "scene/appearance_settings.h"
-#include "scene/ssd_frame_geometry.h"
-#include "view/window_rule.h"
+#include "settings/appearance_settings.h"
+#include "settings/keybind_parse.h"
+#include "settings/layer_rule.h"
+#include "settings/output_settings.h"
+#include "settings/ssd_frame_geometry.h"
+#include "settings/window_position.h"
+#include "settings/window_rule.h"
 
 #include <algorithm>
 #include <array>

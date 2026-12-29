@@ -7,11 +7,11 @@
 #include "model/still_port.h"
 #include "output/held_frame.h"
 #include "output/output_frame.h"
-#include "scene/appearance_settings.h"
 #include "scene/scene_layers.h"
-#include "server/client_protocols.h"
-#include "server/color_description.h"
-#include "server/dsk_surface.h"
+#include "settings/appearance_settings.h"
+#include "surface/client_protocols.h"
+#include "surface/color_description.h"
+#include "surface/dsk_surface.h"
 #include "wlr.h"
 
 #include <cmath>

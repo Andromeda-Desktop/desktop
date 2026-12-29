@@ -2,13 +2,13 @@
 
 #include "core/animation_loop.h"
 #include "dsk-surface-v1-protocol.h"
-#include "layer/layer_host.h"
 #include "model/activity_port.h"
+#include "model/layer_host.h"
 #include "model/model_context.h"
 #include "output/output.h"
 #include "scene/node.h"
-#include "server/client_protocols.h"
-#include "server/dsk_surface.h"
+#include "surface/client_protocols.h"
+#include "surface/dsk_surface.h"
 #include "view/view.h"
 #include "wlr.h"
 

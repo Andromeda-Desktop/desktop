@@ -1,14 +1,14 @@
 #pragma once
-#include "config/keybind_parse.h"
 #include "core/animation.h"
 #include "input/finger_scroll.h"
 #include "input/large_pointer.h"
 #include "input/pointer_shake.h"
 #include "policy/cursor_part.h"
-#include "scene/ssd_frame_geometry.h"
+#include "settings/keybind_parse.h"
+#include "settings/snap.h"
+#include "settings/ssd_frame_geometry.h"
 #include "util/listener.h"
 #include "util/tracked.h"
-#include "view/snap.h"
 #include "workspace/drop_target.h"
 
 #include <array>

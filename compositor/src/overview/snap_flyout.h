@@ -2,8 +2,8 @@
 
 #include "core/animation.h"
 #include "scene/grow_motion.h"
+#include "settings/snap.h"
 #include "util/tracked.h"
-#include "view/snap.h"
 
 #include <array>
 #include <cstdint>

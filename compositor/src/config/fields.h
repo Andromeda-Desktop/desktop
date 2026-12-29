@@ -4,11 +4,11 @@
 // Nothing outside src/config includes it.
 
 #include "config/config.h"
-#include "config/config_diag.h"
 #include "config/config_merge.h"
 #include "config/config_registry.h"
-#include "config/effects.h"
-#include "config/section.h"
+#include "settings/config_diag.h"
+#include "settings/effects.h"
+#include "settings/section.h"
 
 #include <filesystem>
 #include <format>

@@ -1,9 +1,9 @@
 // [keybinds], and the warning for binds the mouse scroll button takes over.
 
 #include "config/fields.h"
-#include "config/keybind_parse.h"
 #include "config/store.h"
 #include "core/log.h"
+#include "settings/keybind_parse.h"
 
 // clang-format off
 #include <xkbcommon/xkbcommon.h>

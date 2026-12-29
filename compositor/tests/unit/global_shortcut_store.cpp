@@ -1,4 +1,4 @@
-#include "input/global_shortcut_store.h"
+#include "seat/global_shortcut_store.h"
 
 #include "check.h"
 #include "loop_pump.h"

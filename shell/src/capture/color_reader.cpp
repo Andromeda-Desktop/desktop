@@ -8,7 +8,7 @@
 namespace capture {
   namespace {
 
-    // wp_color_manager_v1. The compositor names no other pair (compositor/src/server/still_capture.cpp).
+    // wp_color_manager_v1. The compositor names no other pair (compositor/src/shell_link/still_capture.cpp).
     constexpr std::uint32_t kPrimariesSrgb = 1;
     constexpr std::uint32_t kPrimariesBt2020 = 6;
     constexpr std::uint32_t kTransferSrgb = 9;
