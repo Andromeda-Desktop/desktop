@@ -650,6 +650,12 @@ start_instance() {
     done
   fi
   export ANDROMEDA_HARNESS_DISPLAY
+  # The socket is up before the outputs have their mode: the overview, say, has no output to open on until then.
+  local settle_error
+  settle_error=$("$BINARY" settle 2>&1) || {
+    BOOT_ERROR="the instance did not settle during boot: $settle_error"$'\n'"$(< "$log")"
+    return 1
+  }
   return 0
 }
 
