@@ -10,13 +10,23 @@ KEY=97DD7B3B28BE58AC8787E32D11437B48C42663B5
 # shellcheck source=/dev/null
 . /etc/os-release
 
+# Downloads the release key into a file of its own, which must hold that key and no other, and prints the file's name.
+fetch_key() {
+  local file
+  file=$(mktemp)
+  curl -fsSL "$REPO/andromeda-release.asc" -o "$file"
+  [[ $(gpg --show-keys --with-colons "$file" | awk -F: '/^pub/ { key = 1 } /^fpr/ && key { print $10; key = 0 }') == "$KEY" ]] \
+    || { echo "The downloaded key is not the Andromeda release key." >&2; exit 1; }
+  echo "$file"
+}
+
 # Adds the signed apt repository at $1 and installs Andromeda from it.
 apt_install() {
   command -v gpg > /dev/null || { sudo apt-get update && sudo apt-get install -y gnupg; }
   sudo install -d -m 755 /etc/apt/keyrings
-  curl -fsSL "$REPO/andromeda-release.asc" | sudo tee /etc/apt/keyrings/andromeda.asc > /dev/null
-  gpg --show-keys --with-colons /etc/apt/keyrings/andromeda.asc | grep -q "^fpr:*$KEY:" \
-    || { echo "The downloaded key is not the Andromeda release key." >&2; exit 1; }
+  key_file=$(fetch_key)
+  sudo install -m 644 "$key_file" /etc/apt/keyrings/andromeda.asc
+  rm -f "$key_file"
   echo "deb [signed-by=/etc/apt/keyrings/andromeda.asc] $1 ./" | sudo tee /etc/apt/sources.list.d/andromeda.list > /dev/null
   sudo apt-get update
   # Link needs scrcpy's server binary, which scrcpy's package downloads only when this question is answered yes.
@@ -27,8 +37,7 @@ apt_install() {
 
 case $ID in
   arch | cachyos | endeavouros | manjaro)
-    key_file=$(mktemp)
-    curl -fsSL "$REPO/andromeda-release.asc" -o "$key_file"
+    key_file=$(fetch_key)
     sudo pacman-key --add "$key_file"
     rm -f "$key_file"
     sudo pacman-key --lsign-key "$KEY"
