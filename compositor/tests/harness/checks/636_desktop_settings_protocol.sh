@@ -3,6 +3,7 @@
 # config.toml, applies live, wins over a key config.toml sets, covers non-input settings, and clearing a key falls back
 # to config.toml or the built-in default.
 set -euo pipefail
+source "$ANDROMEDA_HARNESS_LIB"
 
 readonly DESKTOP=${ANDROMEDA_DESKTOP_CLIENT:-./build-debug/tests/desktop-client}
 readonly SAVED=$(dirname "$ANDROMEDA_CONFIG")/settings.toml
@@ -25,7 +26,8 @@ expect_setting() {
 
 "$DESKTOP" settings-set input.touchpad.tap false
 expect_setting "input.touchpad.tap=false customized"
-grep -q '^tap = false' "$SAVED" || { echo "settings.toml does not hold tap = false:"; sed 's/^/  | /' "$SAVED"; exit 1; }
+# A setting applies before it is on disk.
+await_log_count "$SAVED" '^tap = false'
 
 if "$DESKTOP" settings-set input.touchpad.sensitivity 3 > /dev/null 2>&1; then
   echo "an out-of-range sensitivity was accepted"
@@ -55,9 +57,7 @@ expect_setting "input.keyboard.repeat_rate=30 customized"
 expect_setting "input.keyboard.repeat_rate=40"
 "$DESKTOP" settings-set input.touchpad.tap ""
 expect_setting "input.touchpad.tap=true"
-if grep -q '^tap' "$SAVED"; then
-  echo "clearing tap left it in settings.toml"
-  exit 1
-fi
+tap_cleared() { ! grep -q '^tap' "$SAVED"; }
+await_until 100 0.05 tap_cleared || { echo "clearing tap left it in settings.toml"; exit 1; }
 
 echo "settings protocol validates, persists without an include, wins over config.toml, and clears to what it overrode"
