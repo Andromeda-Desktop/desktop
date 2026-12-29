@@ -66,6 +66,7 @@ namespace andromeda::config {
     constexpr int kStatsMigrationVersion = 38;
     // Step 29 again: files written on `next` have a higher number and never ran it.
     constexpr int kKeyboardOpenAgainMigrationVersion = 39;
+    constexpr int kPlainMenuBarMigrationVersion = 40;
 
     // Files written on `next` before these steps moved carry the old numbers: every step up to that one has run.
     constexpr std::array<std::pair<int, int>, 3> kNextNumbers{{
@@ -418,6 +419,55 @@ namespace andromeda::config {
           widgets->insert(widgets->begin(), "stats");
         }
       }
+    }
+
+    // The macOS layout's bar has no pills by default any more (user, 2026-12-28): a saved one keeps its lanes, with the
+    // stats turned off and the live capsules only for what runs. The two settings hold for every bar, so a setup with a
+    // second bar stays as it is, like a lane or a setting the user changed.
+    void migratePlainMenuBar(toml::table& root, const toml::table& base, schema::Diagnostics&) {
+      const toml::table* bar = nullptr;
+      std::string_view barName;
+      for (const toml::table* layer : {static_cast<const toml::table*>(&root), &base}) {
+        const auto* bars = (*layer)["bar"].as_table();
+        if (bars == nullptr) {
+          continue;
+        }
+        for (const auto& [name, node] : *bars) {
+          const auto* table = node.as_table(); // beside the bars stands their `order`
+          if (table == nullptr || (bar != nullptr && name.str() == barName)) {
+            continue;
+          }
+          if (bar != nullptr) {
+            return;
+          }
+          bar = table;
+          barName = name.str();
+        }
+      }
+      if (bar == nullptr) {
+        return;
+      }
+      Lane end = savedLane(*bar, "end");
+      std::erase(end, "typing_language"); // newer than the stats: a saved bar can lack it
+      static const Lane kSaved{
+          "stats", "live_capsules", "tray", "group:tools", "group:status", "launcher_button", "control_center_button",
+          "macos_clock", "notifications",
+      };
+      if (savedLane(*bar, "start") != kMacosStart || !savedLane(*bar, "center").empty() || end != kSaved) {
+        return;
+      }
+      const auto turnOff = [&root, &base](std::string_view widget, std::string_view key) {
+        if (base["widget"][widget][key]) {
+          return;
+        }
+        auto* widgets = root.insert("widget", toml::table{}).first->second.as_table();
+        auto* table = widgets != nullptr ? widgets->insert(widget, toml::table{}).first->second.as_table() : nullptr;
+        if (table != nullptr) {
+          table->insert(key, false); // a value of the user's own stays
+        }
+      };
+      turnOff("stats", "enabled");
+      turnOff("live_capsules", "show_at_rest");
     }
 
     // A dock takes the panel's place at the bottom only in a setup made since: one that stands beside such a panel now was
@@ -1088,6 +1138,11 @@ namespace andromeda::config {
             .toVersion = kKeyboardOpenAgainMigrationVersion,
             .summary = "on_screen_keyboard: open_on_touch is now open, for files that skipped step 29",
             .apply = migrateKeyboardOpenSidecar,
+        },
+        {
+            .toVersion = kPlainMenuBarMigrationVersion,
+            .summary = "bar: the macOS layout shows no numbers, and live capsules only while something runs",
+            .apply = migratePlainMenuBar,
         },
     };
     return migrations;

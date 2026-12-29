@@ -577,8 +577,7 @@ bool Bar::syncIslandLiquid(BarInstance& instance) {
       if (!barInkFollowsBackdrop(barIsBare(inst->barConfig), Style::reduceTransparency())) {
         return;
       }
-      const BarInk ink =
-          nextBarInk(inst->ink, luminance, Tokens::componentBarScrimInkFlip, glass::kAdaptDeadband);
+      const BarInk ink = barInkOver(luminance, Tokens::componentBarScrimInkFlip);
       if (ink != inst->ink) {
         inst->ink = ink;
         applyBareInk(*inst);

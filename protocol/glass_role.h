@@ -95,6 +95,13 @@ namespace glass {
   // `bright` is the brightness that four fifths of the surface's backdrop exceed.
   [[nodiscard]] Ink nextInk(Ink current, float bright) noexcept;
 
+  // Text with no glass under it (a bare bar): its ink over a backdrop of mean brightness `backdrop`, black past `flip`
+  // (tokens bar_scrim.ink_flip). It takes no account of the ink before, so one wallpaper always gets one ink; a change
+  // waits in the compositor instead, which reports a brightness on the other side of `flip` only once it lasts.
+  [[nodiscard]] constexpr Ink bareInk(float backdrop, float flip) noexcept {
+    return backdrop > flip ? Ink::Black : Ink::White;
+  }
+
   // Clock only: the glass that stands out from a backdrop of mean brightness `backdrop`; light glass is Ink::Black.
   [[nodiscard]] Ink nextClockGlass(Ink current, float backdrop, const Recipe& recipe) noexcept;
 

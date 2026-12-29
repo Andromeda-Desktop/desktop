@@ -333,6 +333,9 @@ namespace andromeda {
       float opacity = 1.0F; // a reflow crossfade's factor
       ov::Rect placed;      // the settled card, local
       ov::Rect rect;        // the card as drawn this frame, local
+      // Grid: a desktop other than the one the screen shows appears in its slot instead of growing from the screen.
+      bool appears = false;
+      double radius = Tokens::radiusR20; // a Frame's corner once the overview is open
     };
 
     // Deck: one workspace's card, drawn once into an offscreen buffer and shown by a perspective node that only moves.
@@ -447,6 +450,18 @@ namespace andromeda {
       // A reduced-motion row move snapped rowScroll: the next layout crossfades what it moved.
       bool rowJumped = false;
       size_t activeWorkspaceIndex = 0;
+      // Grid: the enlarged desktop and how far each one is enlarged (0 its slot, 1 the large rect); one shrinks while the
+      // next grows. Keys and pointers to workspaces are compared, never dereferenced; pruneGrid drops a removed one.
+      const Workspace* gridTarget = nullptr;
+      std::unordered_map<const Workspace*, AnimatedValue> gridLifts;
+      AnimatedValue gridDimLevel{0.0}; // the dim over the other desktops, steady while the enlarged one changes
+      // Above every other card: the dim, then the desktops that are enlarged or grow from the screen (`gridNodes`,
+      // bottom to top). Their nodes go back to `tree` when they rest in their slots.
+      wlr_scene_tree* gridTree = nullptr;
+      wlr_scene_rect* gridDim = nullptr;
+      std::vector<wlr_scene_node*> gridNodes;
+      // Grid: the desktop the screen shows at the open, or returns to at the close (classifyEntrance).
+      const Workspace* entrance = nullptr;
     };
 
     static void onCardSurfaceCommit(CardSurface* entry, void* data);
@@ -589,7 +604,8 @@ namespace andromeda {
     // Lays out one mirrored background: its fill, then its desktop mirrors scaled by `z` into `full`.
     void layoutMirrored(
         const OutputState& state, const WorkspaceBackground& background, const wlr_box& full, double z,
-        int backgroundRadius, const std::array<float, 4>& fill, float mirrorAlpha, bool fillOver
+        int backgroundRadius, const std::array<float, 4>& fill, float mirrorAlpha, bool fillOver,
+        const std::optional<ov::Point>& workArea = std::nullopt
     );
     // Fades the card toward the level its search match asks for.
     void driveCardFilter(Card& card);
@@ -610,6 +626,34 @@ namespace andromeda {
     static void onDeckFrameDue(DeckSlot* slot, void* data);
     // Whether `output` is a deck bake's offscreen output rather than a real one.
     [[nodiscard]] static bool isDeckOutput(const OutputState& state, const wlr_output* output);
+    // Grid style (overview_grid.cpp): how far `workspace` is enlarged, and the opacity its labels keep beside another
+    // enlarged one.
+    [[nodiscard]] static double gridLift(const OutputState& state, const Workspace* workspace);
+    [[nodiscard]] static float gridRecede(const OutputState& state, const Workspace* workspace);
+    // What `tile` keeps to show of itself under the enlarged desktops other than `owner` that come to lie over it.
+    [[nodiscard]] static float gridUncovered(const OutputState& state, const ov::Rect& tile, const Workspace* owner);
+    // The desktop a point acts on: the one whose slot holds it, else the enlarged one while the point is on it.
+    enum class GridHit : uint8_t { Press, Hover };
+    [[nodiscard]] static std::optional<size_t>
+    gridDesktopAt(const OutputState& state, double lx, double ly, GridHit hit = GridHit::Press);
+    [[nodiscard]] static std::optional<size_t> gridIndexOf(const OutputState& state, const Workspace* workspace);
+    // Enlarges `target` on this output and shrinks the others; null shrinks all.
+    void setGridTarget(OutputState& state, const Workspace* target, const Tokens::Spring& spring = Tokens::springMove);
+    void endGridLift(const Tokens::Spring& spring = Tokens::springMove);
+    // The pointer moved: enlarges the desktop under it after a short dwell.
+    void hoverGrid(double lx, double ly);
+    void cancelGridDwell();
+    static int onGridTimer(void* data);
+    void pruneGrid(OutputState& state);
+    bool tickGrid(OutputState& state, double nowMsec);
+    [[nodiscard]] static bool gridAnimating(const OutputState& state);
+    // Moves the enlarged desktops' nodes into `gridTree`, in order, and lays out the dim.
+    void layoutGridOrder(OutputState& state);
+    // Gives every node of `gridTree` that is not in `keep` back to the output tree.
+    static void returnGridNodes(OutputState& state, std::span<wlr_scene_node* const> keep);
+    void releaseGrid(OutputState& state);
+    [[nodiscard]] OutputState* gridKeyState();
+    bool stepGrid(OutputState& state, int dx, int dy);
     void layoutChrome(OutputState& state, const View* liveTarget);
     // The zoom, the rows or a card moves, which every output shows.
     [[nodiscard]] bool contentAnimating() const;
@@ -737,6 +781,10 @@ namespace andromeda {
     std::unique_ptr<HintRect> m_dropHint;
     std::unique_ptr<HintRect> m_edgeHint;
     wl_event_source* m_edgeTimer = nullptr;
+    // Grid: the output and desktop (null: none) the dwell timer waits for. The desktop is compared, never dereferenced.
+    wl_event_source* m_gridTimer = nullptr;
+    Ref<Output> m_gridOutput;
+    const Workspace* m_gridPending = nullptr;
     // The edge a drag is held at: the output it is on, and +-1 along (step rows) or across (pan) the workspace axis.
     Ref<Output> m_edgeOutput; // the output an armed edge timer acts on; cleared when the output goes
     int m_edgeStep = 0;

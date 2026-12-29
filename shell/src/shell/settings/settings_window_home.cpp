@@ -172,6 +172,11 @@ std::string SettingsWindow::homeValue(std::string_view page) const {
     return state.connected && state.ssid.empty() ? homeText("cable")
                                                  : homeText(state.vpn == VpnState::Off ? "vpn-off" : "vpn-on");
   }
+  if (page == "windows") {
+    // How windows stand, in words; nothing where the running desktop doesn't tell.
+    const std::string mode = m_compositorSettings != nullptr ? m_compositorSettings->value("layout.mode") : std::string{};
+    return mode.empty() ? std::string{} : homeText("windows-" + mode);
+  }
   if (page == "launcher") {
     const auto layout = launcherSettings(cfg).layout;
     return homeText(

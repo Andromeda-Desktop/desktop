@@ -1248,6 +1248,7 @@ core_sources = files(
   'src/overview/app_icons.cpp',
   'src/overview/overview_mirrors.cpp',
   'src/overview/overview_deck.cpp',
+  'src/overview/overview_grid.cpp',
   'src/workspace/workspace.cpp',
   'src/workspace/strip_scroll.cpp',
   'src/workspace/tab_presenter.cpp',

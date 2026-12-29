@@ -42,19 +42,6 @@ namespace glass {
   const float kPointerLightReach = 128.0F;
   const float kAdaptDeadband = 0.04F;
 
-  Tone compactTone(Tone current, float luminance) noexcept {
-    if (current == Tone::Scheme && luminance >= 0.0F && luminance <= 1.0F) {
-      return luminance < 0.45F ? Tone::Dark : Tone::Light;
-    }
-    if (luminance >= 0.0F && luminance <= 0.42F) {
-      return Tone::Dark;
-    }
-    if (luminance >= 0.48F && luminance <= 1.0F) {
-      return Tone::Light;
-    }
-    return current;
-  }
-
   std::optional<OldStyle> oldStyle(std::string_view name) noexcept {
     if (name == "frosted") {
       return OldStyle::Frosted;

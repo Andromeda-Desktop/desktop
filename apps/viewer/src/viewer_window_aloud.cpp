@@ -81,9 +81,10 @@ namespace viewer {
     }
     if (m_selection && !m_selection->text.empty()) {
       const Selection& s = *m_selection;
-      const RectF first = s.rects.empty() ? RectF{s.x0, s.y0, s.x0, s.y0} : s.rects.front();
+      const auto [page, rects] = s.first();
+      const RectF first = rects->empty() ? RectF{s.x0, s.y0, s.x0, s.y0} : rects->front();
       if (!s.words) {
-        readAloudFrom(s.page, {first.x0 + 1.0F, (first.y0 + first.y1) / 2.0F});
+        readAloudFrom(page, {first.x0 + 1.0F, (first.y0 + first.y1) / 2.0F});
         return;
       }
     }

@@ -6,7 +6,6 @@
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/label.h"
-#include "ui/controls/scroll_view.h"
 #include "ui/style.h"
 
 #include <linux/input-event-codes.h>
@@ -115,10 +114,11 @@ namespace viewer {
     canvas->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}));
     canvas->setOnPress([this](const InputArea::PointerData& d) {
       if (d.button == BTN_LEFT) {
-        onPress(d.localX, d.localY, d.pressed, d.time);
+        onPress(d);
       }
     });
-    canvas->setOnMotion([this](const InputArea::PointerData& d) { onMotion(d.localX, d.localY); });
+    canvas->setOnMotion([this](const InputArea::PointerData& d) { onMotion(d); });
+    canvas->setOnCancel([this] { m_edge.reset(); });
     canvas->setOnClick([this](const InputArea::PointerData& d) {
       if (d.button != BTN_RIGHT) {
         return;
@@ -153,6 +153,7 @@ namespace viewer {
       if (offset < m_laid.first || offset + m_viewHeight > m_laid.second) {
         dirty();
       }
+      followPointer();
       m_host.scrolled();
     });
     pane->addChild(std::move(scroll));
@@ -576,6 +577,9 @@ namespace viewer {
     askNear();
     DeferredCall::callLaterIfAlive(m_alive, [this] {
       if (m_pane != nullptr) {
+        if (m_moved) {
+          followPointer(); // rows came into view
+        }
         m_host.scrolled();
       }
     });
@@ -981,7 +985,16 @@ namespace viewer {
     return nullptr;
   }
 
-  void FlowView::onPress(float x, float y, bool pressed, std::uint32_t time) {
+  void FlowView::onPress(const InputArea::PointerData& data) {
+    const float x = data.localX;
+    const float y = data.localY;
+    const bool pressed = data.pressed;
+    const std::uint32_t time = data.time;
+    m_edge.reset();
+    m_pointer = {data.sceneX, data.sceneY};
+    if (pressed) {
+      m_pressSceneY = data.sceneY;
+    }
     const auto caret = caretAt(x, y);
     if (pressed) {
       m_host.window->input().setFocus(nullptr); // the keys are for the text
@@ -1028,24 +1041,42 @@ namespace viewer {
     }
   }
 
-  void FlowView::onMotion(float x, float y) {
-    const auto caret = caretAt(x, y);
-    if (!caret) {
+  void FlowView::selectTo(float x, float y) {
+    if (std::abs(x - m_pressed.first) + std::abs(y - m_pressed.second) > 4.0F) {
+      m_moved = true;
+    }
+    if (const auto caret = m_moved ? caretAt(x, y) : std::nullopt; caret && m_to != caret) {
+      m_to = caret;
+      repaint();
+    }
+  }
+
+  void FlowView::followPointer() {
+    if (!m_selecting || !m_from || m_canvas == nullptr) {
       return;
     }
+    float x = 0.0F;
+    float y = 0.0F;
+    (void)Node::mapFromScene(m_canvas, m_pointer.first, m_pointer.second, x, y);
+    selectTo(x, y);
+  }
+
+  void FlowView::onMotion(const InputArea::PointerData& data) {
+    const float x = data.localX;
+    const float y = data.localY;
     if (m_selecting) {
-      if (std::abs(x - m_pressed.first) + std::abs(y - m_pressed.second) > 4.0F) {
-        m_moved = true;
-      }
-      if (m_moved && m_to != caret) {
-        m_to = caret;
-        repaint();
-      }
+      m_pointer = {data.sceneX, data.sceneY};
+      selectTo(x, y);
       // Beyond the edge the text comes along.
-      const float at = y - m_scroll->scrollOffset();
-      if (const float past = at < 0.0F ? at : std::max(0.0F, at - m_viewHeight + m_below); past != 0.0F) {
-        m_scroll->setScrollOffset(std::clamp(m_scroll->scrollOffset() + 0.3F * past, 0.0F, m_scroll->maxScrollOffset()));
+      if (m_host.window->input().pointerCaptured()) {
+        m_scroll->dragSelect(m_edge, data.sceneX, data.sceneY, m_pressSceneY, m_below);
+      } else {
+        m_edge.reset();
       }
+      return;
+    }
+    const auto caret = caretAt(x, y);
+    if (!caret) {
       return;
     }
     const Row& row = m_pages[caret->page].rows[caret->row];

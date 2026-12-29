@@ -676,9 +676,10 @@ namespace {
     float center = extent(instance.centerWidgets, nullptr);
     if (const Node* clock = clockRoomOf(instance); clock != nullptr && sideTurnedOff(instance, clock) == 0) {
       const auto at = std::ranges::find(instance.centerWidgets, clock, [](const auto& widget) -> const Node* { return widget->root(); });
-      const float before = extent(std::span(instance.centerWidgets.begin(), std::next(at)), nullptr);
-      const float after = extent(std::span(at, instance.centerWidgets.end()), nullptr);
-      center = 2.0F * std::max(before, after) - clock->width();
+      const BarLaneOverhang past = barLaneOverhang(instance, 1);
+      const float before = past.start + extent(std::span(instance.centerWidgets.begin(), at), nullptr) + instance.clockMiddle;
+      const float after = extent(std::span(at, instance.centerWidgets.end()), nullptr) - instance.clockMiddle + past.end;
+      center = 2.0F * std::max(before, after);
     }
     const float middle = std::max(Tokens::componentIslandCenterRestWidth * scale, center);
     const float room = (barAreaW - middle) * 0.5F - Tokens::componentIslandGap * scale - padding
@@ -1056,25 +1057,30 @@ namespace {
     // them turned off, the clock and the other one stand there as a pair.
     float clockShift = 0.0F;
     instance.clockOffset = 0;
+    const BarLaneOverhang past = barLaneOverhang(instance, 1);
     if (const Node* room = isVertical ? nullptr : clockRoomOf(instance); room != nullptr) {
       float sectionX = 0.0F;
       float roomX = 0.0F;
       float y = 0.0F;
       Node::absolutePosition(instance.centerSection, sectionX, y);
       Node::absolutePosition(room, roomX, y);
-      const float before = roomX - sectionX + room->width() * 0.5F;
+      const float before = roomX - sectionX + instance.clockMiddle;
       const float after = centerNaturalMain - before;
       if (const int off = sideTurnedOff(instance, room); off != 0) {
         // The room ends in a gap on the empty side, which is no part of the pair.
         const float gap = Tokens::componentIslandGap * instance.barConfig.scale;
         const float fromMiddle = (before - after) * 0.5F;
-        const float offset = std::round(fromMiddle + static_cast<float>(off) * gap * 0.5F);
+        const float offset = std::round(fromMiddle + (off > 0 ? gap + past.start : -gap - past.end) * 0.5F);
         instance.clockOffset = static_cast<std::int32_t>(offset);
         clockShift = offset - fromMiddle;
       } else {
         clockShift = std::round((after - before) * 0.5F);
         centerNaturalMain = 2.0F * std::max(before, after);
       }
+    } else if (past.start != past.end) {
+      // The island is in the middle, not its widgets.
+      clockShift = std::round((past.start - past.end) * 0.5F);
+      centerNaturalMain += 2.0F * std::abs(clockShift);
     }
     // Start's fixed place, moved only by a start section too wide for the room before it.
     const std::optional<float> pinned = !isVertical && startIsFixed(instance)

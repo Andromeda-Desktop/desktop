@@ -2261,6 +2261,7 @@
       "meta-text": "Text, {count} character",
       "meta-text-plural": "Text, {count} characters",
       "open": "Open",
+      "play": "Play",
       "pin": "Pin",
       "pinned": "Pinned",
       "size": "Size",
@@ -7289,7 +7290,8 @@
             "spaces": "Spaces",
             "taskview": "Task view",
             "strip": "Strip",
-            "deck": "Deck"
+            "deck": "Deck",
+            "grid": "Grid"
           }
         },
         "overview-titles": {
@@ -8461,6 +8463,10 @@
         "show-all-workspaces": {
           "label": "Workspaces From All Displays"
         },
+        "show-at-rest": {
+          "description": "The file you used last, the music and your next event",
+          "label": "When Nothing Runs"
+        },
         "show-caps-lock": {
           "label": "Show Caps Lock"
         },
@@ -9194,8 +9200,6 @@
       "packages-plural": "{count} packages"
     },
     "windows-page": {
-      "arrangement": "Arrange",
-      "overview": "Look",
       "stand": "How windows stand",
       "gaps": "Room between windows",
       "not-ready": "Window settings are not ready. The desktop has not answered yet.",
@@ -9216,7 +9220,6 @@
       "snap-layouts": "Layouts on the maximize button",
       "snap-groups": "Snapped windows stay together",
       "title-bars": "Title bars",
-      "buttons-look": "Buttons",
       "buttons-side": "Side",
       "title-bars-show": "Show them",
       "title-bars-note": "For windows that draw none. “When an app needs them” shows them on Free desktops.",

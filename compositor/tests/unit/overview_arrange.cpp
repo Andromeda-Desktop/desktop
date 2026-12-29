@@ -550,3 +550,80 @@ ANDROMEDA_TEST(deckCardsOutsideTheBandAreNotInIt) {
 }
 
 int main() { return RUN_TESTS(); }
+
+ANDROMEDA_TEST(gridShowsEveryDesktopWithoutOverlap) {
+  CHECK(styleNamed("grid") == Style::Grid);
+  for (const auto& [w, h] : {std::pair{1920.0, 1080.0}, {1920.0, 1200.0}, {1080.0, 1920.0}}) {
+    for (const size_t count : {1, 2, 8, 10, 12, 20}) {
+      // A bar on top and a dock at the left and the bottom.
+      Input in{w, h, {90, 40, w - 90, h - 40 - 80}, {}, 0, std::nullopt, 0.5, false};
+      in.workspaces.resize(count);
+      const Placement p = place(Style::Grid, in);
+      CHECK_EQ(p.cards.size(), count);
+      CHECK(p.plus.has_value() && p.filter.has_value());
+      std::vector<Rect> tiles;
+      for (const Card& card : p.cards) {
+        tiles.push_back(card.rect);
+      }
+      tiles.push_back(*p.plus);
+      for (size_t a = 0; a < tiles.size(); ++a) {
+        CHECK(tiles[a].w > 1 && std::abs(tiles[a].w / tiles[a].h - in.usable.w / in.usable.h) < 1e-6);
+        CHECK(inside(tiles[a], in.usable));
+        for (size_t b = a + 1; b < tiles.size(); ++b) {
+          CHECK(!overlap(tiles[a], tiles[b]));
+        }
+        const Rect big = gridEnlarged(in, tiles[a]);
+        CHECK(big.w > tiles[a].w && inside(big, in.usable));
+        CHECK(std::abs(big.w / big.h - in.usable.w / in.usable.h) < 1e-6);
+      }
+    }
+  }
+}
+
+ANDROMEDA_TEST(gridPutsOneDesktopBesideThePlus) {
+  Input in{2560, 1440, {0, 40, 2560, 1400}, {}, 0, std::nullopt, 0.5, false};
+  in.workspaces.resize(1);
+  const Placement p = place(Style::Grid, in);
+  CHECK(p.plus->y == p.cards[0].rect.y && p.plus->x > p.cards[0].rect.x);
+}
+
+// A window as large as the work area covers its whole tile: no wallpaper shows where the bar is.
+ANDROMEDA_TEST(gridTileIsFilledByAWorkAreaWindow) {
+  Input in = sample(Arrangement::Tiled, 2);
+  in.workspaces[0].members.resize(1);
+  in.workspaces[0].members[0].desk = in.usable;
+  const Placement p = place(Style::Grid, in);
+  const WindowPlace* w = findWindow(p, in.workspaces[0].members[0].id);
+  CHECK(w != nullptr && !w->clip.has_value());
+  const Rect& tile = p.cards[0].rect;
+  CHECK(std::abs(w->rect.x - tile.x) < 1e-6 && std::abs(w->rect.y - tile.y) < 1e-6);
+  CHECK(std::abs(w->rect.w - tile.w) < 1e-6 && std::abs(w->rect.h - tile.h) < 1e-6);
+}
+
+// The chosen desktop moves only its ring: no tile and no window follows the row.
+ANDROMEDA_TEST(gridStaysPutWhileTheRowMoves) {
+  const Input in = sample(Arrangement::Scrolling, 5);
+  const Placement at0 = placeAt(Style::Grid, in, 0.0);
+  const Placement mid = placeAt(Style::Grid, in, 2.5);
+  for (size_t i = 0; i < at0.cards.size(); ++i) {
+    CHECK(at0.cards[i].rect == mid.cards[i].rect);
+  }
+  CHECK_EQ(at0.windows.size(), mid.windows.size());
+  for (const WindowPlace& w : at0.windows) {
+    CHECK(findWindow(mid, w.id) != nullptr && findWindow(mid, w.id)->rect == w.rect);
+    CHECK(w.opacity == 0.0 || overlap(w.rect, at0.cards[w.workspace].rect));
+  }
+}
+
+ANDROMEDA_TEST(gridArrowsWalkTheRowsAndStopAtTheEnds) {
+  // Five desktops and the + make two rows of three.
+  const Placement p = place(Style::Grid, sample(Arrangement::Scrolling, 5));
+  CHECK(p.cards[0].rect.y == p.cards[2].rect.y && p.cards[3].rect.y > p.cards[2].rect.y);
+  CHECK(gridStep(p, 2, 1, 0) == size_t{3});
+  CHECK(gridStep(p, 3, -1, 0) == size_t{2});
+  CHECK(gridStep(p, 1, 0, 1) == size_t{4});
+  CHECK(gridStep(p, 4, 0, -1) == size_t{1});
+  // Under the third desktop sits the +, so Down goes to the nearest desktop of that row.
+  CHECK(gridStep(p, 2, 0, 1) == size_t{4});
+  CHECK(!gridStep(p, 0, -1, 0) && !gridStep(p, 4, 1, 0) && !gridStep(p, 0, 0, -1) && !gridStep(p, 4, 0, 1));
+}

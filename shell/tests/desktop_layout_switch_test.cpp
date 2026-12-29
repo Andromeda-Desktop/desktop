@@ -85,7 +85,8 @@ namespace {
     return std::format(
         "islands={} position={} dock={} thickness={} margin_ends={} margin_edge={} padding={} padding_end={} "
         "spacing={} start=[{}] center=[{}] end=[{}] blur={} shadow={} border={} solid={} groups={} "
-        "capsule_thickness={} capsule_radius={} battery_label={} launcher_glyph={} tray_slots={} launcher_layout={} launcher_position={} panel_gap={}",
+        "capsule_thickness={} capsule_radius={} battery_label={} launcher_glyph={} tray_slots={} launcher_layout={} launcher_position={} panel_gap={} "
+        "stats={} at_rest={}",
         bar.islands, bar.position, dockSettings(cfg).enabled, bar.thickness, bar.marginEnds, bar.marginEdge,
         bar.padding, bar.paddingEnd, bar.widgetSpacing, join(bar.startWidgets), join(bar.centerWidgets),
         join(bar.endWidgets), bar.compositorBlur, bar.shadow, bar.borderWidth,
@@ -93,7 +94,8 @@ namespace {
         bar.capsuleThickness, bar.widgetCapsuleRadius ? std::format("{}", *bar.widgetCapsuleRadius) : std::string("-"),
         widgetSetting(cfg, "status_battery", "show_label"), widgetSetting(cfg, "launcher_button", "glyph"),
         widgetSetting(cfg, "tray", "bar_slots"), static_cast<int>(launcherSettings(cfg).layout),
-        panelSettings(cfg).launcherPosition, panelSettings(cfg).floatingOffset
+        panelSettings(cfg).launcherPosition, panelSettings(cfg).floatingOffset,
+        widgetSetting(cfg, "stats", "enabled"), widgetSetting(cfg, "live_capsules", "show_at_rest")
     );
   }
 
@@ -182,6 +184,12 @@ int main() {
       pick(config, preset, compositor);
       expected[std::string(preset)] = barState(config.config());
     }
+  }
+
+  // Only the menu bar goes without pills: no numbers, and a capsule only while something runs (user, 2026-12-28).
+  for (const std::string_view preset : desktop_layout::kPresets) {
+    const bool plain = expected[std::string(preset)].ends_with(" stats=false at_rest=false");
+    expect(plain == (preset == "macos"), std::format("pills of {}: {}", preset, expected[std::string(preset)]));
   }
 
   const auto& presets = desktop_layout::kPresets;
