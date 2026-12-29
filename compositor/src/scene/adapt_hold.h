@@ -116,7 +116,12 @@ namespace adapt {
     // Returns true when the ink changed or was decided for the first time. `dueMs` gets the ms until a held flip needs
     // another look.
     [[nodiscard]] bool measure(float bright, bool moving, Clock::time_point now, int& dueMs) {
-      const glass::Ink to = glass::nextInk(m_ink, bright);
+      return ask(glass::nextInk(m_ink, bright), moving, now, dueMs);
+    }
+
+    // The same for a backdrop that asks for `to`, which takes it once it asked for `holdMs`.
+    [[nodiscard]] bool
+    ask(glass::Ink to, bool moving, Clock::time_point now, int& dueMs, int holdMs = glass::kAdaptFlipHoldMs) {
       if (!m_decided) {
         take(to);
         return true;
@@ -137,7 +142,7 @@ namespace adapt {
       const auto ms = [now](Clock::time_point from) {
         return static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(now - from).count());
       };
-      int left = glass::kAdaptFlipHoldMs - ms(*m_since);
+      int left = holdMs - ms(*m_since);
       if (m_flipped) {
         left = std::max(left, kInkRestMs - ms(*m_flipped));
       }
