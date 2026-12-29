@@ -18,6 +18,7 @@ FIELD = r"\.(?:radius|gap|padding|fontSize|width|height|thickness)\s*="
 CONST = r"\bconstexpr\s+float\s+k\w*(?:Size|Radius|Gap|Padding|Width|Height|Inset|Spacing|Thickness|Font)\w*\s*="
 CTX = re.compile(f"{CALL}|{FIELD}|{CONST}")
 LIT = re.compile(r"(?<![\w.])(\d+\.\d*|\d+\.?\d*F|\.\d+F?)(?=[^\w.]|$)")
+BOTH_SIDES = re.compile(r"\s*\*\s*(?:(?:\w+::)*k[A-Z]\w*|Tokens::\w+)")
 EASING = re.compile(r"\bEasing::(?!Linear\b)\w+")
 STR = re.compile(r'"(?:\\.|[^"\\])*"')
 
@@ -34,6 +35,8 @@ def literals(code):
             continue
         if re.search(r"[*/]\s*$", code[: m.start()]):
             continue  # scale math
+        if v == 2.0 and BOTH_SIDES.match(code, m.end()):
+            continue  # both sides of a named size
         if re.search(r"\b(?:opacity|alpha)\s*[=(]\s*$", code[: m.start()], re.I):
             continue  # an opacity on a size line is not a size
         if re.search(r"\b(?:withAlpha|rgba|colorSpecFromRole)\([^()]*$", code[: m.start()]):
