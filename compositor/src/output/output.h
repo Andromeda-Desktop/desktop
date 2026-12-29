@@ -155,6 +155,10 @@ namespace andromeda {
     // requestFrame for the Output behind a wlr_output; a wlr_output no Output owns (a card bake's) is scheduled
     // directly.
     static void requestFrameOn(wlr_output* output);
+    // requestTick, likewise.
+    static void requestTickOn(wlr_output* output);
+    // Start of the refresh that `nowNs` lies in; `nowNs` itself without a fixed refresh rate.
+    [[nodiscard]] uint64_t refreshStartNs(uint64_t nowNs) const;
     // Asks for a frame on behalf of persistent effects.
     void scheduleEffectFrame();
     void scheduleAudioFrame();

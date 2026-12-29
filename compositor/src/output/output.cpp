@@ -2419,6 +2419,11 @@ namespace andromeda {
     return m_frameDoneRounds.send(latestVblankNs(nowNs, m_lastPresentNs, m_refreshNs), m_refreshNs, tearing);
   }
 
+  uint64_t Output::refreshStartNs(uint64_t nowNs) const {
+    const uint64_t vblankNs = latestVblankNs(nowNs, m_lastPresentNs, m_refreshNs);
+    return vblankNs != 0 ? vblankNs : nowNs;
+  }
+
   void Output::runFrame() {
     m_stallProbe.frameStart();
     handleFrame();
@@ -3218,6 +3223,14 @@ namespace andromeda {
   void Output::requestFrameOn(wlr_output* output) {
     if (auto* owner = static_cast<Output*>(output->data)) {
       owner->requestFrame();
+    } else {
+      wlr_output_schedule_frame(output);
+    }
+  }
+
+  void Output::requestTickOn(wlr_output* output) {
+    if (auto* owner = static_cast<Output*>(output->data)) {
+      owner->requestTick();
     } else {
       wlr_output_schedule_frame(output);
     }

@@ -3,6 +3,7 @@
 #include "core/animation.h"
 #include "design_tokens.h"
 #include "layout/drop_target.h"
+#include "output/frame_schedule.h"
 #include "overview/app_icons.h"
 #include "overview/card_pointer.h"
 #include "overview/chrome.h"
@@ -222,9 +223,7 @@ namespace andromeda {
       // Whether the latest walk of the card's surfaces reached `surface`. A surface that left the tree keeps its entry
       // until destroyed, and `sourceBuffer` may already be freed with its subsurface role.
       bool inTree = true;
-      // Flips on each frame of the card's output; the client gets its frame callback on frames where it is true.
-      bool sendFrame = false;
-      timespec frameTime{}; // the frame `sendFrame` was last flipped for
+      HalfRateTurns turns; // the refreshes of the card's output that send the client its frame callback
       Listener commit;
       Listener destroy;
       Listener outputSample;
@@ -235,7 +234,7 @@ namespace andromeda {
       Overview* overview = nullptr;
       OutputState* owner = nullptr;
       View* view = nullptr;
-      // Start value of the card's CardSurface::sendFrame; consecutive cards alternate, so their clients redraw on
+      // Start value of the turns of the card's surfaces; consecutive cards alternate, so their clients redraw on
       // different frames.
       std::uint8_t refreshPhase = 0;
       size_t workspaceIndex = 0; // workspace index inside the output's group

@@ -165,4 +165,34 @@ ANDROMEDA_TEST(aTearingFrameSendsItsRoundAndCountsForItsRefresh) {
   CHECK(rounds.send(kVblank + 10'000'000 + kRefresh, kRefresh, true));
 }
 
+ANDROMEDA_TEST(twoClientsAtHalfRateNeverShareARefresh) {
+  constexpr uint64_t kRefresh = 16'666'667;
+  constexpr uint64_t kStart = 1'000'000'000;
+  andromeda::HalfRateTurns first;
+  andromeda::HalfRateTurns second{.on = true};
+  for (uint64_t refresh = 0; refresh < 6; ++refresh) {
+    int firstTurns = 0;
+    int secondTurns = 0;
+    // A frame reports itself twice, and a second frame follows it 70 us later.
+    const uint64_t start = kStart + refresh * kRefresh;
+    for (const uint64_t frame : {start, start, start + 70'000, start + 70'000}) {
+      firstTurns += first.take(frame, kRefresh) ? 1 : 0;
+      secondTurns += second.take(frame, kRefresh) ? 1 : 0;
+    }
+    CHECK((firstTurns > 0) != (secondTurns > 0));
+    CHECK((firstTurns > 0) == (refresh % 2 == 0));
+  }
+}
+
+ANDROMEDA_TEST(aFrameThatStartsLateCostsTheNextTurnNothing) {
+  constexpr uint64_t kRefresh = 16'666'667;
+  constexpr uint64_t kPresent = 1'000'000'000;
+  andromeda::HalfRateTurns turns;
+  // One refresh's frame starts 12 ms in, the next one's 1 ms in: 5.7 ms apart, and still two refreshes.
+  for (uint64_t refresh = 0; refresh < 6; ++refresh) {
+    const uint64_t frame = kPresent + refresh * kRefresh + (refresh % 2 == 0 ? 12'000'000 : 1'000'000);
+    CHECK(turns.take(andromeda::latestVblankNs(frame, kPresent, kRefresh), kRefresh) == (refresh % 2 == 0));
+  }
+}
+
 int main() { return RUN_TESTS(); }
