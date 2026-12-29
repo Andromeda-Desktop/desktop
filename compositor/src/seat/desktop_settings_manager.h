@@ -1,7 +1,7 @@
 #pragma once
 
 #include "config/managed_settings.h"
-#include "server/settings_commits.h"
+#include "seat/settings_commits.h"
 
 #include <cstdint>
 #include <list>

@@ -2,7 +2,6 @@
 
 #include "core/render_device.h"
 #include "input/keyboard_lift.h"
-#include "input/keyboards.h"
 #include "input/magnifier.h"
 #include "model/layer_host.h"
 #include "output/output.h"
@@ -13,6 +12,7 @@
 #include "policy/policy_context.h"
 #include "policy/seat_part.h"
 #include "scene/scene_layers.h"
+#include "seat/keyboards.h"
 #include "wlr.h"
 
 #include <algorithm>

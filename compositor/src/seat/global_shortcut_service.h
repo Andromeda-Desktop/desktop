@@ -1,8 +1,8 @@
 #pragma once
 
-#include "input/global_shortcut_store.h"
-#include "input/global_shortcuts.h"
 #include "policy/global_shortcuts_part.h"
+#include "seat/global_shortcut_store.h"
+#include "seat/global_shortcuts.h"
 
 #include <cstdint>
 #include <functional>

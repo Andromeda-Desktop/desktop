@@ -1,4 +1,4 @@
-#include "input/shortcuts_inhibit.h"
+#include "seat/shortcuts_inhibit.h"
 
 #include "check.h"
 #include "wlr.h"

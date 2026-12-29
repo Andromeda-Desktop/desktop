@@ -1,7 +1,7 @@
 #pragma once
 
-#include "input/keyboard_layout.h"
-#include "input/surface_layouts.h"
+#include "seat/keyboard_layout.h"
+#include "seat/surface_layouts.h"
 
 #include <cstdint>
 #include <memory>

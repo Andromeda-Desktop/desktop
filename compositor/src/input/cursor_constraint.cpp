@@ -7,7 +7,7 @@
 #include "overview/overview.h"
 #include "policy/policy_context.h"
 #include "policy/seat_part.h"
-#include "server/focus.h"
+#include "seat/focus.h"
 #include "view/view.h"
 #include "wlr.h"
 #include "xwayland/xwayland.h"

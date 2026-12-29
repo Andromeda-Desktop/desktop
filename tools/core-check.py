@@ -58,7 +58,7 @@ RULES = {
     "model-focus": ("windows, workspaces and layer surfaces move keyboard focus through model/focus_port.h",
                     ("compositor/src/layer/", "compositor/src/output/", "compositor/src/view/",
                      "compositor/src/workspace/"), CPP,
-                    r"#\s*include \"server/focus\.h\"|\b(?:m_server|server|server\(\))(?:->|\.)(?:focusView|refocus\w*|"
+                    r"#\s*include \"seat/focus\.h\"|\b(?:m_server|server|server\(\))(?:->|\.)(?:focusView|refocus\w*|"
                     r"deactivateViews|clear(?:Keyboard|Normal)Focus|notifyKeyboard(?:Enter|ClearFocus)|"
                     r"exclusiveKeyboardLayer|viewAt)\(", ()),
     "model-events": ("windows, screens, workspaces and layer surfaces report through model/model_events.h",

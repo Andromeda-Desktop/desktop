@@ -1,4 +1,4 @@
-#include "input/surface_layouts.h"
+#include "seat/surface_layouts.h"
 
 #include "wlr.h"
 

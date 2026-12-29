@@ -1,4 +1,4 @@
-#include "input/modifier_tap.h"
+#include "seat/modifier_tap.h"
 
 extern "C" {
 #include <wlr/types/wlr_keyboard.h>

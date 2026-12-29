@@ -1,6 +1,6 @@
-#include "input/keyboard_leds.h"
+#include "seat/keyboard_leds.h"
 
-#include "input/keyboard_state.h"
+#include "seat/keyboard_state.h"
 
 #include <algorithm>
 #include <cstdint>

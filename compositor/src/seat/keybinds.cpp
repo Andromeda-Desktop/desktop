@@ -1,4 +1,4 @@
-#include "input/keybinds.h"
+#include "seat/keybinds.h"
 
 #include "chrome/quit_confirm.h"
 #include "core/greeter_mode.h"

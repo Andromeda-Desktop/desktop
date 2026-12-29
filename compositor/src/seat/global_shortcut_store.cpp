@@ -1,4 +1,4 @@
-#include "input/global_shortcut_store.h"
+#include "seat/global_shortcut_store.h"
 
 #include "protocols/xdg_dirs.h"
 #include "util/private_state_file.h"

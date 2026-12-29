@@ -1,4 +1,4 @@
-#include "input/system_keymap.h"
+#include "seat/system_keymap.h"
 
 #include "core/log.h"
 

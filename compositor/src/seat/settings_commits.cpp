@@ -1,4 +1,4 @@
-#include "server/settings_commits.h"
+#include "seat/settings_commits.h"
 
 #include <algorithm>
 

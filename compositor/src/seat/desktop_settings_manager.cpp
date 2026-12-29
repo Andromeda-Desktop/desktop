@@ -1,4 +1,4 @@
-#include "server/desktop_settings_manager.h"
+#include "seat/desktop_settings_manager.h"
 
 #include "config/config.h"
 #include "config/generated_file.h"
@@ -8,11 +8,11 @@
 #include "core/greeter_mode.h"
 #include "core/render_device.h"
 #include "desktop-unstable-v1-protocol.h"
-#include "input/keybinds.h"
 #include "output/output.h"
 #include "output/screens.h"
 #include "policy/policy_context.h"
 #include "policy/server_requests.h"
+#include "seat/keybinds.h"
 #include "settings/keybind_parse.h"
 #include "wlr.h"
 #include "workspace/workspace.h"

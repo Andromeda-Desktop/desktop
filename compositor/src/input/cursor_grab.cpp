@@ -10,7 +10,7 @@
 #include "policy/policy_context.h"
 #include "policy/seat_part.h"
 #include "policy/server_requests.h"
-#include "server/focus.h"
+#include "seat/focus.h"
 #include "settings/appearance_settings.h"
 #include "settings/input_settings.h"
 #include "view/size_hints.h"

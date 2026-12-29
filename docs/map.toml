@@ -10,7 +10,7 @@
 name = "input: keyboard"
 keywords = ["keyboard", "key", "keymap", "xkb", "keys"]
 module = "compositor"
-entry = ["compositor/src/input/keyboard.cpp", "compositor/src/input/keyboards.cpp", "compositor/src/input/key_dispatch.cpp", "compositor/src/input/key_pipeline.cpp", "compositor/src/input/keyboard_layout.cpp"]
+entry = ["compositor/src/seat/keyboard.cpp", "compositor/src/seat/keyboards.cpp", "compositor/src/input/key_dispatch.cpp", "compositor/src/input/key_pipeline.cpp", "compositor/src/seat/keyboard_layout.cpp"]
 test = "compositor/tests/harness"
 build = "compositor"
 
@@ -294,7 +294,7 @@ build = "compositor"
 name = "action trail"
 keywords = ["action trail", "what the user did", "shortcut in the log", "command in the log", "press in the log"]
 module = "compositor"
-entry = ["protocol/action_trail.h", "compositor/src/input/keybinds.cpp", "shell/src/ipc/ipc_service.cpp", "andromeda-ui/src/render/scene/input_dispatcher.cpp"]
+entry = ["protocol/action_trail.h", "compositor/src/seat/keybinds.cpp", "shell/src/ipc/ipc_service.cpp", "andromeda-ui/src/render/scene/input_dispatcher.cpp"]
 test = "tests/e2e/action_trail.sh"
 build = "compositor"
 notes = "The compositor and the shell log one shortcut with the same id. A line names the action, never what it was given."
@@ -344,7 +344,7 @@ build = "shell"
 name = "keybinds (compositor)"
 keywords = ["keybind", "keybinding", "shortcut", "hotkey", "binds"]
 module = "compositor"
-entry = ["compositor/src/settings/keybind_parse.cpp", "compositor/src/input/keybinds.cpp", "compositor/src/config/action_groups.cpp"]
+entry = ["compositor/src/settings/keybind_parse.cpp", "compositor/src/seat/keybinds.cpp", "compositor/src/config/action_groups.cpp"]
 test = "tests/e2e/global_shortcuts.sh"
 build = "compositor"
 
@@ -507,7 +507,7 @@ build = "shell"
 name = "typing language: switching"
 keywords = ["typing language", "language switcher", "input source", "keyboard layout", "super+space", "win+space"]
 module = "shell"
-entry = ["shell/src/shell/bar/widgets/keyboard_layout_widget.cpp", "shell/src/shell/keyboard_layout_label.cpp", "shell/src/shell/osd/keyboard_layout_osd.cpp", "compositor/src/input/keyboard_layout.cpp"]
+entry = ["shell/src/shell/bar/widgets/keyboard_layout_widget.cpp", "shell/src/shell/keyboard_layout_label.cpp", "shell/src/shell/osd/keyboard_layout_osd.cpp", "compositor/src/seat/keyboard_layout.cpp"]
 test = "compositor/tests/harness/checks/input/typing_language.sh"
 build = "shell"
 

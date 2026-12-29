@@ -1,4 +1,4 @@
-#include "server/global_shortcut_service.h"
+#include "seat/global_shortcut_service.h"
 
 #include "chrome/quit_confirm.h"
 #include "config/change.h"
@@ -9,10 +9,10 @@
 #include "core/render_device.h"
 #include "core/session_state.h"
 #include "desktop-unstable-v1-protocol.h"
-#include "input/keybinds.h"
 #include "policy/input_capture_part.h"
 #include "policy/policy_context.h"
 #include "policy/server_requests.h"
+#include "seat/keybinds.h"
 #include "settings/keybind_parse.h"
 #include "wlr.h"
 

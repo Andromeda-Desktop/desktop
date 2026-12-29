@@ -10,7 +10,7 @@
 #include "policy/xwayland_part.h"
 #include "scene/scene_layers.h"
 #include "scene/surface_shape.h"
-#include "server/focus.h"
+#include "seat/focus.h"
 #include "surface/client_protocols.h"
 #include "surface/dsk_surface.h"
 #include "view/view.h"

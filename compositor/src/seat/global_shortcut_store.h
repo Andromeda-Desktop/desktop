@@ -1,6 +1,6 @@
 #pragma once
 
-#include "input/global_shortcuts.h"
+#include "seat/global_shortcuts.h"
 #include "util/private_state_file.h"
 
 #include <filesystem>

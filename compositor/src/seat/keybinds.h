@@ -1,8 +1,8 @@
 #pragma once
 
-#include "input/modifier_tap.h"
-#include "input/shortcuts_inhibit.h"
 #include "protocols/action_trail.h"
+#include "seat/modifier_tap.h"
+#include "seat/shortcuts_inhibit.h"
 
 #include <chrono>
 #include <cstdint>

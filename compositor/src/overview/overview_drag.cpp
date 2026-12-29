@@ -5,7 +5,7 @@
 #include "layout/layout_mode.h"
 #include "overview/overview_internal.h"
 #include "policy/cursor_part.h"
-#include "server/focus.h"
+#include "seat/focus.h"
 #include "settings/animation_settings.h"
 #include "settings/appearance_settings.h"
 

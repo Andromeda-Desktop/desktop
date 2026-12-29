@@ -1,4 +1,4 @@
-#include "server/focus_grab.h"
+#include "seat/focus_grab.h"
 
 #include "hyprland-focus-grab-v1-protocol.h"
 

@@ -6,12 +6,12 @@
 #include "input/eis.h"
 #include "input/hover_clicker.h"
 #include "input/input_capture_geometry.h"
-#include "input/keyboards.h"
 #include "input/magnifier.h"
 #include "output/output.h"
 #include "output/screens.h"
 #include "policy/cursor_part.h"
 #include "policy/policy_context.h"
+#include "seat/keyboards.h"
 #include "wlr.h"
 
 #include <algorithm>

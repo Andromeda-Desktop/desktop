@@ -1,7 +1,7 @@
 #pragma once
 
 #include "core/loop_bus.h"
-#include "input/keyboard_layout.h"
+#include "seat/keyboard_layout.h"
 
 #include <functional>
 

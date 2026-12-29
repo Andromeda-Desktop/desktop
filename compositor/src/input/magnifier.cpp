@@ -12,7 +12,7 @@
 #include "policy/xwayland_part.h"
 #include "scene/scene_layers.h"
 #include "scene/surface_position.h"
-#include "server/desktop_settings_manager.h"
+#include "seat/desktop_settings_manager.h"
 #include "settings/input_settings.h"
 
 #include <algorithm>
