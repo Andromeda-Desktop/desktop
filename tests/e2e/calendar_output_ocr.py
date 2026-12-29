@@ -41,8 +41,8 @@ def crop_text(ink, role):
     h = ink.height - TIMER_CARD
     box = {
         "month": (17, 15, 169, 41),
-        "day": (10, 334, 172, 358),
-        "first": (26, 368, 140, 392),
+        "day": (10, 368, 190, 392),
+        "first": (26, 402, 140, 426),
         "last": (26, h - 57, 132, h - 39),
     }[role]
     if box[0] < 0 or box[1] < 0 or box[2] > ink.width or box[3] > h:
