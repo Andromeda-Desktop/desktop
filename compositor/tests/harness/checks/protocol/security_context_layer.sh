@@ -36,7 +36,7 @@ stop_app() {
 }
 
 sandboxed_layer() {
-  SECURITY_CONTEXT_APP_ID=$1 exec "$ANDROMEDA_SECURITY_CONTEXT_CLIENT" "$ANDROMEDA_LAYER_CLIENT" HEADLESS-1 0 overlay-layer
+  SECURITY_CONTEXT_APP_ID=$1 exec "$ANDROMEDA_SECURITY_CONTEXT_CLIENT" "$ANDROMEDA_LAYER_CLIENT" HEADLESS-1 0 overlay-layer keyboard=exclusive
 }
 
 # Deny: the surface never maps, the client gets closed and exits, and the app is not asked again this session.
@@ -78,6 +78,10 @@ expect_mapped 0 "an Enter right after the question"
 sleep 1.1 # real time: the quiet second itself.
 "$ANDROMEDA" seat-key-test tap 28 > /dev/null
 expect_mapped 1 "an allowed surface"
+if [[ $("$ANDROMEDA" layers --json | jq '[.[] | select(.focused)] | length') != 0 ]]; then
+  echo "an allowed overlay took the keyboard, which the question does not say"
+  exit 1
+fi
 stop_app "$pid"
 sandboxed_layer org.andromeda.Allowed > "$APP_LOG" 2>&1 &
 pid=$!

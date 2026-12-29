@@ -279,6 +279,19 @@ namespace andromeda {
     }
     bool peerAlive(const ipc::Peer& peer) { return processRunning(peer.pidfd); }
 
+    // A container or sandbox chooses what lies at a path inside it. A process with mounts of its own counts as `exe`
+    // only when that is the very file this process sees there.
+    bool sameBinary(pid_t pid, std::string_view exe) {
+      struct stat theirs{};
+      struct stat ours{};
+      const auto same = [&] { return theirs.st_dev == ours.st_dev && theirs.st_ino == ours.st_ino; };
+      if (stat(std::format("/proc/{}/ns/mnt", pid).c_str(), &theirs) == 0 && stat("/proc/self/ns/mnt", &ours) == 0 && same()) {
+        return true;
+      }
+      return stat(std::format("/proc/{}/exe", pid).c_str(), &theirs) == 0 && stat(std::string(exe).c_str(), &ours) == 0
+          && same();
+    }
+
     // The client's binary: SO_PEERPIDFD on its socket, /proc/<pid>/exe, then the pidfd must still name a live
     // process. No pidfd, no identity.
     std::string clientBinary(const wl_client* client) {
@@ -288,10 +301,11 @@ namespace andromeda {
       }
       std::error_code ec;
       const std::string exe = std::filesystem::read_symlink(std::format("/proc/{}/exe", peer->pid), ec).native();
-      if (ec || !peerAlive(*peer)) {
+      const std::string path(stripDeleted(exe));
+      if (ec || !sameBinary(peer->pid, path) || !peerAlive(*peer)) {
         return {};
       }
-      return std::string(stripDeleted(exe));
+      return path;
     }
 
     std::string readProcFile(pid_t pid, std::string_view name) {

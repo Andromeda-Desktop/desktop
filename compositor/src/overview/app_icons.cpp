@@ -5,6 +5,7 @@
 #include "scene/text_buffer.h"
 
 #include <array>
+#include <cstdint>
 #include <cairo.h>
 #include <cctype>
 #include <cstdlib>
@@ -63,8 +64,12 @@ namespace andromeda::ov {
       return {};
     }
 
-    // The Icon= of the app's .desktop file: by file name, then by StartupWMClass; else the app id itself.
+    // The Icon= of the app's .desktop file: by file name, then by StartupWMClass; else the app id itself. An app picks
+    // its own id: one that is a path would have this process read a file of the app's choice.
     std::string iconName(const std::string& appId, const std::vector<fs::path>& dirs) {
+      if (appId.contains('/') || appId.starts_with('.')) {
+        return {};
+      }
       for (const std::string& name : {appId, lower(appId)}) {
         for (const fs::path& dir : dirs) {
           const fs::path file = dir / "applications" / (name + ".desktop");
@@ -109,7 +114,10 @@ namespace andromeda::ov {
 
     std::optional<fs::path> findIcon(const std::string& name, const std::vector<fs::path>& dirs, const std::string& theme) {
       std::error_code ec;
-      if (name.starts_with('/')) {
+      if (name.empty()) {
+        return std::nullopt;
+      }
+      if (name.starts_with('/')) { // from the Icon= of an installed app's file
         return fs::is_regular_file(name, ec) ? std::optional<fs::path>(name) : std::nullopt;
       }
       std::vector<std::string> themes;
@@ -151,6 +159,20 @@ namespace andromeda::ov {
       return std::nullopt;
     }
 
+    // Of an icon's size by its header: a few kilobytes of PNG can hold gigabytes of pixels.
+    bool smallPng(const fs::path& file) {
+      constexpr std::uint32_t kLargest = 2048;
+      std::ifstream in(file, std::ios::binary);
+      std::array<unsigned char, 24> head{};
+      if (!in.read(reinterpret_cast<char*>(head.data()), head.size())) {
+        return false;
+      }
+      const auto at = [&](std::size_t i) {
+        return std::uint32_t{head[i]} << 24 | std::uint32_t{head[i + 1]} << 16 | std::uint32_t{head[i + 2]} << 8 | head[i + 3];
+      };
+      return at(16) <= kLargest && at(20) <= kLargest;
+    }
+
     Surface render(const fs::path& file, int px) {
       Surface out(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, px, px), cairo_surface_destroy);
       cairo_t* cr = cairo_create(out.get());
@@ -162,7 +184,8 @@ namespace andromeda::ov {
           g_object_unref(handle);
         }
       } else {
-        cairo_surface_t* png = cairo_image_surface_create_from_png(file.c_str());
+        cairo_surface_t* png = smallPng(file) ? cairo_image_surface_create_from_png(file.c_str())
+                                              : cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 0, 0);
         const int w = cairo_image_surface_get_width(png);
         const int h = cairo_image_surface_get_height(png);
         if (cairo_surface_status(png) == CAIRO_STATUS_SUCCESS && w > 0 && h > 0) {
