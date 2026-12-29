@@ -12,6 +12,8 @@ pub enum Class {
     Part(Part),
     /// The part, or command when the value starts a program.
     Action(Part),
+    /// The part, or command when the value holds more than listed messages to our own shell.
+    Message(Part),
     Never,
     /// Its owner writes it after another setting: it is no choice of the user.
     Derived,
@@ -77,7 +79,7 @@ impl<'a> Nodes<'a> {
 fn reaches(node: &Node, parts: &BTreeSet<Part>) -> bool {
     let own = match node.class {
         Some(Class::Part(part)) => parts.contains(&part),
-        Some(Class::Action(part)) => parts.contains(&part) || parts.contains(&Part::Command),
+        Some(Class::Action(part) | Class::Message(part)) => parts.contains(&part) || parts.contains(&Part::Command),
         Some(Class::Never | Class::Derived) | None => false,
     };
     own || node.keys.values().chain(node.any.as_deref()).chain(node.items.as_deref()).any(|n| reaches(n, parts))
@@ -140,12 +142,12 @@ fn class(name: &str) -> Result<Class> {
     if name == "derived" {
         return Ok(Class::Derived);
     }
-    let (part, action) = match name.strip_suffix("/action") {
-        Some(part) => (part, true),
-        None => (name, false),
+    let (part, class): (&str, fn(Part) -> Class) = match name.split_once('/') {
+        Some((part, "action")) => (part, Class::Action),
+        Some((part, "message")) => (part, Class::Message),
+        _ => (name, Class::Part),
     };
-    let part = Part::from_name(part).with_context(|| format!("settings-scopes: {name} is not a part"))?;
-    Ok(if action { Class::Action(part) } else { Class::Part(part) })
+    Part::from_name(part).map(class).with_context(|| format!("settings-scopes: {name} is not a part"))
 }
 
 /// The node of a listed path, made when it is not there yet.
@@ -297,17 +299,34 @@ impl Scopes {
         entry.starts_with(own::PREFIX) || self.file_rule(entry).is_some_and(|rule| rule.folder)
     }
 
-    /// `spawn` of one listed message to our own shell with plain words: it starts no other program.
-    fn tells_own_shell(&self, text: &str) -> bool {
-        let Some(rest) = text.strip_prefix("spawn").and_then(|rest| rest.strip_prefix([':', ' '])) else {
-            return false;
-        };
+    /// One listed message to our own shell with plain words after it: it starts no other program and changes no setting.
+    fn listed_message(&self, text: &str) -> bool {
         let plain = |word: &str| word.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.:+%-".contains(&b));
-        let mut words = rest.split(' ').filter(|word| !word.is_empty());
-        let (Some(shell), Some("msg"), Some(message)) = (words.next(), words.next(), words.next()) else {
+        let mut words = text.split(' ').filter(|word| !word.is_empty());
+        words.next().is_some_and(|message| self.messages.contains(message)) && words.all(plain)
+    }
+
+    /// The `shell` action, or `spawn` of our own shell, with a listed message.
+    fn tells_own_shell(&self, text: &str) -> bool {
+        let argument = |action: &str| text.strip_prefix(action).and_then(|rest| rest.strip_prefix([':', ' ']));
+        if let Some(message) = argument("shell") {
+            return self.listed_message(message);
+        }
+        let Some((shell, rest)) = argument("spawn").and_then(|rest| rest.trim_start_matches(' ').split_once(' ')) else {
             return false;
         };
-        self.shells.contains(shell) && self.messages.contains(message) && words.all(plain)
+        let message = rest.trim_start_matches(' ').strip_prefix("msg ");
+        self.shells.contains(shell) && message.is_some_and(|message| self.listed_message(message))
+    }
+
+    /// Whether a value for our own shell holds more than listed messages; `none` clears a gesture.
+    fn unlisted_message(&self, value: &Value) -> bool {
+        match value {
+            Value::String(text) => text.trim() != "none" && !self.listed_message(text),
+            Value::Array(array) => array.iter().any(|v| self.unlisted_message(v)),
+            Value::Table(table) => table.values().any(|v| self.unlisted_message(v)),
+            _ => false,
+        }
     }
 
     pub fn starts_program(&self, value: &Value) -> bool {
@@ -328,6 +347,7 @@ impl Scopes {
         match class {
             Class::Part(part) => Some(part),
             Class::Action(part) => Some(if self.starts_program(value) { Part::Command } else { part }),
+            Class::Message(part) => Some(if self.unlisted_message(value) { Part::Command } else { part }),
             Class::Never | Class::Derived => None,
         }
     }

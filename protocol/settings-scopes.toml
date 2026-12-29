@@ -4,7 +4,9 @@
 #   command   runs a program: shown in full, off by default
 #   never     private or a permission: not exported
 #   derived   its owner writes it after another setting, which is carried: not exported, and never a choice of the user
-#   <part>/action   belongs to <part>, or to command when its value starts a program
+#   <part>/action   an action of the compositor: belongs to <part>, or to command when its value starts a program
+#   <part>/message   a message to our own shell, as a bar gesture has it: belongs to <part>, or to command when the
+#             message is not one of the listed ones
 # Every setting is listed by its exact path, with no wildcard, so a new one fails the schema test until it has a part.
 # Read by the compositor's config-schema test, the shell's settings_scopes test, each app's settings test
 # (settings_scopes_check.h) and andromeda-setup.
@@ -13,11 +15,12 @@
 [version]
 compositor = 1
 
-# An <part>/action value starts a program when one of these is among its words.
-# A spawn action that only sends one of these messages to our own shell, with plain words after it, starts no other
-# program and belongs to <part>. Not here: messages that send data out, start a chosen program, or change settings.
+# An <part>/action value starts a program when one of the `program` actions is among its words. Every compositor action
+# that takes a command is here, which its config-schema test checks.
+# A shell or spawn action that only sends one of these messages to our own shell, with plain words after it, starts no
+# other program and belongs to <part>. Not here: messages that send data out, start a chosen program, or change settings.
 [action]
-program = ["exec", "spawn"]
+program = ["exec", "focus-or-spawn", "shell", "spawn"]
 shell = ["andromeda-shell", "noctalia"]
 message = [
   "activity-open",
@@ -54,7 +57,9 @@ message = [
   "dpms-on",
   "effects-profile-set",
   "focus-end",
+  "focus-shell",
   "focus-start",
+  "game-tools",
   "keyboard-backlight-down",
   "keyboard-backlight-set",
   "keyboard-backlight-toggle",
@@ -77,14 +82,17 @@ message = [
   "notification-dismiss-latest",
   "notification-dnd-set",
   "notification-dnd-toggle",
+  "on-screen-keyboard-toggle",
   "osd-disable",
   "osd-enable",
   "osd-toggle",
+  "osd-undo",
   "overview-toggle",
   "panel-close",
   "panel-open",
   "panel-toggle",
   "power-cycle",
+  "power-overlay",
   "power-set",
   "read-aloud",
   "screen-record-region",
@@ -96,6 +104,7 @@ message = [
   "session",
   "settings-close",
   "settings-open",
+  "settings-open-widget",
   "settings-toggle",
   "show-desktop",
   "taskbar-cycle",
@@ -1253,7 +1262,7 @@ message = [
   "widget.<name>.workspace_group_inactive_border_color",
   "widget.<name>.workspace_label_placement",
 ]
-"desktop/action" = [
+"desktop/message" = [
   "bar.<name>.actions",
   "widget.<name>.actions",
 ]

@@ -4,6 +4,7 @@
 #include "check.h"
 #include "config/config.h"
 #include "config/config_registry.h"
+#include "config/keybind_parse.h"
 #include "config/schema.h"
 #include "core/log.h"
 
@@ -286,6 +287,21 @@ ANDROMEDA_TEST(everySettingHasAnExportPart) {
   const std::set<std::string> parts{"look",   "desktop", "desktop/action", "input", "input/action",
                                     "system", "machine", "command",        "never",  "derived"};
   const toml::table file = toml::parse_file(ANDROMEDA_SETTINGS_SCOPES);
+  std::set<std::string> programs;
+  for (const toml::node& action : *file["action"]["program"].as_array()) {
+    programs.insert(action.value<std::string>().value());
+  }
+  for (const andromeda::ActionSpec& action : andromeda::actionSpecs()) {
+    // A submap's argument is its name.
+    if (action.argKind == andromeda::ActionArgKind::Command
+        && action.action != andromeda::KeybindAction::Submap
+        && !programs.contains(std::string(action.name))) {
+      andromeda::test::reportFailure(
+          __FILE__, __LINE__,
+          std::format("{} takes a command: add it to [action] program in protocol/settings-scopes.toml", action.name)
+      );
+    }
+  }
   const toml::table* scopes = file["compositor"].as_table();
   CHECK(scopes != nullptr);
   std::map<std::string, std::string> partOf;
