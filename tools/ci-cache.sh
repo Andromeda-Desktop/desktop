@@ -17,7 +17,9 @@ case $1 in
   push)
     # Cargo unpacks its sources again. Crates of old lock files pile up in target: past 4 GB it starts anew.
     skip=(--exclude=./cargo/registry/src)
-    [[ ! -d $3/target || $(du -sm "$3/target" | cut -f 1) -lt 4000 ]] || skip+=(--exclude=./target)
+    for target in target link-target; do
+      [[ ! -d $3/$target || $(du -sm "$3/$target" | cut -f 1) -lt 4000 ]] || skip+=("--exclude=./$target")
+    done
     tar -C "$3" "${skip[@]}" --transform 's|^\.|cache|S' -c . | docker import - "$ref" > /dev/null
     docker push -q "$ref"
     prune_registry "build-cache-$2" 4

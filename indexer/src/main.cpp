@@ -129,6 +129,7 @@ namespace {
     // from the first loop pass (a cold start sweep of 30k folders took 1.2 s).
     auto sweepStart = Clock::now();
     live.beginSweep(true);
+    bool startSwept = false; // the sweep at start always logs its line: it says that the index is ready
     auto sliceAt = Clock::now();   // when the sweep that runs goes on
     auto batteryAt = Clock::now(); // when a sweep of files asks for the battery again
     std::future<bool> battery;     // asked on a thread: the firmware of a laptop takes up to 40 ms
@@ -219,7 +220,8 @@ namespace {
           sliceAt = now + kBatteryAnswer;
         } else if (live.sweepSlice(std::chrono::milliseconds(kSliceMs))) {
           if (const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - sweepStart).count();
-              ms >= 100) {
+              !startSwept || ms >= 100) {
+            startSwept = true;
             std::fprintf(stderr, "sweep %lld ms, watching %zu folders\n", static_cast<long long>(ms), live.watchCount());
           }
           if (content) {

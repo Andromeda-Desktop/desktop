@@ -17,14 +17,16 @@ BEFORE_NOCTALIA='
   python3 '"$MOCK"' "$OUT/calls.txt" > "$OUT/mock.log" 2>&1 &
   WAIT_S=5 wait_for "mock update did not start" grep -q ready "$OUT/mock.log"
   start_andromeda_system
+  start_a11y_bus
 ' with_noctalia '
   "$NOCTALIA" msg settings-open software-update > /dev/null
   wait_calls GetAll 1
   "$NOCTALIA" msg theme-mode-set dark > /dev/null
   sleep 0.5
   grim "$OUT/andromeda-available-dark.png"
-  # Position on the 1280x720 headless output (the screenshot shows it).
-  "$POINTER" 1280 720 move 534 411 click 272 > /dev/null   # Update Andromeda
+  press "Update options"
+  grim "$OUT/andromeda-options-dark.png"
+  press "Update" # on the row of Andromeda
   wait_calls "^UpgradeAndromeda" 1
   sleep 1
   grim "$OUT/andromeda-needs-system-dark.png"

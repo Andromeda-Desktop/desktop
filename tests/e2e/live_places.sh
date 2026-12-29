@@ -35,6 +35,8 @@ hover_as_one = false
 enabled = false
 [weather]
 enabled = false
+[accessibility]
+ui_scale = 1.0
 CONFIG
 
 with_noctalia '
@@ -74,7 +76,8 @@ with_noctalia '
   banners_gone() { stable_grim -g "$above" "$OUT/above.png"; cmp -s "$OUT/above-idle.png" "$OUT/above.png"; }
   poll_for 25 banners_gone || fail "the banners stayed"
   settle_shell
-  stable_grim -g "$row" "$OUT/three.png"
+  # Not stable_grim: a screenshot is a capture too, and the places name nothing right after one.
+  settle_shell; grim -g "$row" "$OUT/three.png"
   stable_grim -g "$start_cell" "$OUT/start-busy.png"
   cmp -s "$OUT/start-idle.png" "$OUT/start-busy.png" || fail "Start moved when the places filled"
 
@@ -85,7 +88,7 @@ with_noctalia '
   "'"$POINTER"'" 1280 720 move 900 200 > /dev/null
   expect "Music|12 left|player-play,Videos|3 left|player-play" "after the first job ended"
   settle_shell
-  stable_grim -g "$row" "$OUT/two.png"
+  settle_shell; grim -g "$row" "$OUT/two.png"
 
   # Someone else sees the screen (this client holds a capture session, as a screen share does): no job is named.
   "$ROOT/compositor/build-debug/tests/capture-client" > "$OUT/capture.log" 2>&1 &
@@ -97,7 +100,7 @@ with_noctalia '
   # Light mode, for the picture.
   "$NOCTALIA" msg theme-mode-set light > /dev/null
   settle_shell
-  stable_grim -g "$row" "$OUT/two-light.png"
+  settle_shell; grim -g "$row" "$OUT/two-light.png"
 '
 # The same things in the one capsule a menu bar of this width has.
 sed -i 's/^position = .*/position = "top"/; s/^start = .*/start = ["brand", "macos_app"]/; s/^center = .*/center = []/; s/^end = .*/end = ["live_capsules", "macos_clock", "notifications"]/' \

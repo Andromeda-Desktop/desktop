@@ -95,11 +95,12 @@ grep -Eq '^Sentence [0-9]' "$OUT/voice.log" && fail "the number of a page was re
 run wtype -s 200 -k Home
 sleep 1
 run grim "$OUT/2-over.png"
-python3 - "$OUT/0-before.png" "$OUT/2-over.png" <<'PY' || fail "something of it stayed in the window"
+edge=$(run "$ANDROMEDA" windows --json | jq -r '.[] | select(.app_id == "dev.andromeda.Viewer") | .x + .w - 30')
+python3 - "$OUT/0-before.png" "$OUT/2-over.png" "$edge" <<'PY' || fail "something of it stayed in the window"
 import sys
 from PIL import Image, ImageChops
 # Without the scrollbar at the edge, which may still show.
-a, b = (Image.open(p).convert("RGB").crop((0, 0, 1250, 720)) for p in sys.argv[1:])
+a, b = (Image.open(p).convert("RGB").crop((0, 0, int(sys.argv[3]), 720)) for p in sys.argv[1:3])
 box = ImageChops.difference(a, b).point(lambda v: 255 if v > 24 else 0).getbbox()
 sys.exit(box is not None)
 PY

@@ -30,6 +30,7 @@ if [[ ${1:-} != inner ]]; then
     mutter) need=(gnome-shell /usr/lib/xdg-desktop-portal-gnome) ;;
     *) echo "COMPOSITOR is sway, kwin, x11, or mutter, not $COMPOSITOR" >&2; exit 2 ;;
   esac
+  [[ $COMPOSITOR == x11 || -x $LINK_APP ]] || { echo "SKIP: no libdesk-built Link window at $LINK_APP"; exit 77; }
   for tool in "${need[@]}"; do
     command -v "$tool" > /dev/null || { echo "COMPOSITOR=$COMPOSITOR needs $tool"; exit 77; }
   done

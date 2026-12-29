@@ -61,7 +61,7 @@ run() {
   local name=$1
   shift
   if docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT/src:/src" -w /src \
-    -v "$CACHE/ccache:/ccache" -e CCACHE_DIR=/ccache -e CCACHE_BASEDIR=/src -e CCACHE_NOHASHDIR=1 -v "$CACHE/cargo:/tmp/.cargo" -v "$CACHE/target:/target" -e CARGO_TARGET_DIR=/target -e CARGO_INCREMENTAL=0 "${ld_env[@]}" "$IMAGE" bash -c "$*" 2>&1 | tee "$OUT/$name.log"; then
+    -v "$CACHE/ccache:/ccache" -e CCACHE_DIR=/ccache -e CCACHE_BASEDIR=/src -e CCACHE_NOHASHDIR=1 -e CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime -v "$CACHE/cargo:/tmp/.cargo" -v "$CACHE/target:/target" -e CARGO_TARGET_DIR=/target -e CARGO_INCREMENTAL=0 "${ld_env[@]}" "$IMAGE" bash -c "$*" 2>&1 | tee "$OUT/$name.log"; then
     echo "PASS $name"
   else
     failed=1

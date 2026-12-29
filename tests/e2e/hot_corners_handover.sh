@@ -23,6 +23,7 @@ action = "overview"
 TOML
 
 with_noctalia '
+  shell=$!
   fail() { echo "FAIL: $*" >&2; exit 1; }
   step() { printf "%s\n" "$*" >> "$OUT/steps.txt"; }
   setting() { run_client settings-state | grep "^$1=" | cut -d= -f2- | sed "s/ customized$//"; }
@@ -42,7 +43,7 @@ with_noctalia '
 
   run_client settings-set hot_corners.top_left.action "spawn:foot"
   expect hot_corners.top_left.action spawn:foot
-  kill "$(pgrep -f "^$NOCTALIA\$" | head -1)"
+  kill "$shell"
   sleep 1
   "$NOCTALIA" >> "$OUT/noctalia.log" 2>&1 &
   poll_for 10 "$NOCTALIA" msg settings-close > /dev/null 2>&1 || true
