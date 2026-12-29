@@ -83,6 +83,12 @@ _build_dir() {
   ln -sfn "$1/build-pkg" "$2"
 }
 
+# _compile BUILD_DIR [TARGET]: one cargo target dir, so the preview's Rust programs, which three projects hold, compile
+# once. The job count is that of the tools/build.sh slot a local build runs in, ninja's own elsewhere.
+_compile() {
+  CARGO_TARGET_DIR=$srcdir/build-cargo meson compile ${DESKTOP_BUILD_JOBS:+-j "$DESKTOP_BUILD_JOBS"} -C "$@"
+}
+
 # The licence texts of the Rust crates that a unit links, written after its cargo build: _crates UNIT Cargo.toml...
 _crates() { python3 desktop/tools/rust-notices.py "crates-$1.txt" "${@:2}"; }
 _app_crates() { [[ $1 != terminal ]] || _crates terminal desktop/apps/terminal/Cargo.toml desktop/apps/terminal/agentd/Cargo.toml; }
@@ -127,8 +133,6 @@ build() {
   }
   # The editor's tree-sitter grammars are wraps (apps/editor/subprojects); --wrap-mode overrides arch-meson's nodownload.
   _app_wrap() { [[ $1 != editor ]] || echo --wrap-mode=default; }
-  # The job count of the tools/build.sh slot a local build runs in; ninja's own elsewhere.
-  _compile() { meson compile ${DESKTOP_BUILD_JOBS:+-j "$DESKTOP_BUILD_JOBS"} -C "$@"; }
   if [[ -n ${ANDROMEDA_APP:-} ]]; then
     local app
     for app in "${_app_units[@]}"; do

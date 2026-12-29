@@ -13,6 +13,16 @@ mkdir -p "$OUT"
 docker run --rm -v "$OUT:/o" "$BASE" sh -c 'rm -rf /o/*'
 status=0
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# UBUNTU_DEB_CHECK=1 (check-ubuntu): the deb of this script and this week is kept in the compiler cache that the check
+# saves. A release builds its own.
+KEPT=
+[[ -z ${UBUNTU_DEB_CHECK:-} ]] ||
+  KEPT=$(dirname "$OUT")/ccache-deb-$VERSION/xwayland-satellite/$(date -u +%G.%V)-$(cat "$0" "$ROOT/tools/rust-notices.py" | sha256sum | cut -c 1-16)
+if [[ -n $KEPT && -d $KEPT ]]; then
+  cp "$KEPT"/*.deb "$OUT/"
+  echo "PASS (kept): $(ls "$OUT"/*.deb)"
+  exit 0
+fi
 docker run --rm --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT:/o" -v "$ROOT:/desktop:ro" "$BASE" bash -c '
   set -e
   export DEBIAN_FRONTEND=noninteractive
@@ -42,6 +52,11 @@ CONTROL
 docker run --rm -v "$OUT:/o" "$BASE" chown -R "$(id -u):$(id -g)" /o
 if [[ $status -eq 0 ]]; then
   echo "PASS: $(ls "$OUT"/*.deb)"
+  if [[ -n $KEPT ]]; then
+    rm -rf "${KEPT%/*}"
+    mkdir -p "$KEPT"
+    cp "$OUT"/*.deb "$KEPT/"
+  fi
 else
   echo "FAIL: $(tail -n 3 "$OUT/build.log")"
 fi
