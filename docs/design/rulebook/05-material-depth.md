@@ -58,11 +58,14 @@ bar 3.6:1, module 3.2:1, dock 2.9:1 (dots and badges only).
 Settings: Tint moves every range toward a frosted end, so it never makes text harder to read; Blur, Lens and Edge light follow
 their sliders; Edge light rests at half of its brightest. Reduce transparency makes every role one flat tone.
 
-Bare text: a bar with no surface (macOS preset) puts its ink on the wallpaper. White ink has a scrim, 56 px from the
-screen edge: black 32 % -> 12 % at half -> 0; label_1 ink, on a bright wallpaper, has none. The compositor samples the
-backdrop under the bar, and its brightness alone picks the ink: dark past `bar_scrim.ink_flip`, white below, on every
-workspace alike (user, 2026-12-28). A change waits until it lasts 0.15 s, within 0.04 of the flip 1 s, and never comes in a
-workspace slide. No per-item shadow.
+Full-width bar: its ink follows the wallpaper behind it, white over dark and dark over bright, in both schemes (user,
+2026-12-29). The compositor samples the backdrop under the bar, and its brightness alone picks the ink: dark past
+`bar_scrim.ink_flip`, white below, on every workspace alike (user, 2026-12-28). A change waits until it lasts 0.15 s, within
+0.04 of the flip 1 s, and never comes in a workspace slide. The body takes the tone of the ink: dark glass under white ink,
+light glass under dark ink. An opaque body, that of Reduce transparency too, hides the wallpaper and follows the scheme.
+
+Bare text: a bar with no surface (macOS preset) puts that ink on the wallpaper itself. White ink has a scrim, 56 px from the
+screen edge: black 32 % -> 12 % at half -> 0; label_1 ink, on a bright wallpaper, has none. No per-item shadow.
 Ink meets 4.5:1 over an even backdrop.
 
 ### 5.4 Elevation

@@ -25,20 +25,26 @@ int main() {
       return 1;
     }
   }
-  if (barInkTone(BarInk::Light) == barInkTone(BarInk::Dark)) {
-    std::println(stderr, "bar_ink_test: the two inks must map to different palettes");
+  for (const bool bare : {true, false}) {
+    if (barInkTone(BarInk::Light, bare) != PaletteTone::Dark || barInkTone(BarInk::Dark, bare) != PaletteTone::Light) {
+      std::println(stderr, "bar_ink_test: white ink needs the dark palette and dark ink the light one");
+      return 1;
+    }
+  }
+  if (barInkTone(std::nullopt, false) != PaletteTone::Scheme) {
+    std::println(stderr, "bar_ink_test: a bar with a body starts in the scheme's tone");
     return 1;
   }
-  if (!barInkFollowsBackdrop(true, false)) {
-    std::println(stderr, "bar_ink_test: a bare bar's ink must follow the backdrop");
+  if (!barInkFollowsBackdrop(false, 0.0F, false) || !barInkFollowsBackdrop(false, 0.6F, false)) {
+    std::println(stderr, "bar_ink_test: a full-width bar's ink must follow the backdrop it shows");
     return 1;
   }
-  if (barInkFollowsBackdrop(true, true)) {
-    std::println(stderr, "bar_ink_test: with Reduce Transparency the ink must follow the solid body, not the backdrop");
+  if (barInkFollowsBackdrop(false, 0.0F, true) || barInkFollowsBackdrop(false, 1.0F, false)) {
+    std::println(stderr, "bar_ink_test: on an opaque body the ink must follow the body, not the backdrop");
     return 1;
   }
-  if (barInkFollowsBackdrop(false, false)) {
-    std::println(stderr, "bar_ink_test: a bar with a body keeps its glass tone");
+  if (barInkFollowsBackdrop(true, 0.6F, false)) {
+    std::println(stderr, "bar_ink_test: islands take the ink of their glass");
     return 1;
   }
   return 0;
