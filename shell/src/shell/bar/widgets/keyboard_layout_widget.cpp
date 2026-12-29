@@ -11,6 +11,7 @@
 #include "shell/keyboard_layout_label.h"
 #include "shell/panel/panel_manager.h"
 #include "tokens/bar.h"
+#include "tokens/menu.h"
 #include "ui/builders.h"
 #include "ui/controls/context_menu.h"
 #include "ui/controls/context_menu_popup.h"
@@ -414,7 +415,7 @@ void KeyboardLayoutWidget::openLayoutMenu(bool fromKeyboard) {
 
   ContextMenuPopupRequest request{
       .entries = std::move(entries),
-      .maxMenuWidth = Style::menuAutoMaxWidth * m_contentScale,
+      .maxMenuWidth = Tokens::componentMenuMaxWidth * m_contentScale,
       .initialHighlight = current,
       .parent = PopupParent{.surface = surface, .output = m_platform.wayland().outputId(m_output)},
   };

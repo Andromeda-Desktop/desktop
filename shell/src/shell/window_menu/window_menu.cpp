@@ -291,7 +291,7 @@ void WindowMenu::openPopup() {
   m_menu->open({
       .entries = std::move(rows),
       .minMenuWidth = Tokens::componentMenuFixedWidth * scale,
-      .maxMenuWidth = Style::menuAutoMaxWidth * scale,
+      .maxMenuWidth = Tokens::componentMenuMaxWidth * scale,
       .contentScale = scale,
       .maxVisible = 32,
       .anchor = {.x = 0, .y = 0, .width = 1, .height = 1},

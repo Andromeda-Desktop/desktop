@@ -34,6 +34,8 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "util/number_text.h"
+#include "tokens/island.h"
+#include "ui/controls/slider.h"
 
 #include <algorithm>
 #include <cctype>
@@ -518,7 +520,7 @@ namespace settings {
       group.border = std::nullopt;
       group.foreground = std::nullopt;
       group.borderWidth = Style::borderWidth;
-      group.padding = Style::barCapsuleInsetSymbol;
+      group.padding = Tokens::componentIslandInsetSymbol;
       if (bar->widgetCapsuleRadius.has_value()) {
         group.radius = static_cast<float>(*bar->widgetCapsuleRadius);
       }

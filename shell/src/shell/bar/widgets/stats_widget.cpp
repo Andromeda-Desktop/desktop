@@ -493,7 +493,7 @@ void StatsWidget::openMenu() {
   ContextMenuPopupRequest request{
       .entries = std::move(entries),
       .minMenuWidth = Tokens::componentMenuMinWidth * m_contentScale,
-      .maxMenuWidth = Style::menuAutoMaxWidth * m_contentScale,
+      .maxMenuWidth = Tokens::componentMenuMaxWidth * m_contentScale,
       .parent = PopupParent{.surface = surface, .output = m_services.platform.wayland().outputId(m_output)},
   };
   placeMenu(request, *m_area, m_barPosition);

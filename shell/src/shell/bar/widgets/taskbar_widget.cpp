@@ -41,6 +41,7 @@
 #include "compositors/wayland_toplevels.h"
 #include "xdg-shell-client-protocol.h"
 #include "tokens/taskbar.h"
+#include "tokens/menu.h"
 
 #include <algorithm>
 #include <cassert>
@@ -4344,7 +4345,7 @@ void TaskbarWidget::openMenuBelowTile(InputArea& area, std::vector<ContextMenuCo
   ContextMenuPopupRequest request{
       .entries = std::move(entries),
       .minMenuWidth = kTaskMenuWidth * m_contentScale,
-      .maxMenuWidth = Style::menuAutoMaxWidth * m_contentScale,
+      .maxMenuWidth = Tokens::componentMenuMaxWidth * m_contentScale,
       .maxVisible = isDock() ? kDockMenuRows : 12,
       .parent = PopupParent{
           .surface = m_menuParent != nullptr ? m_menuParent : m_platform.wayland().pointerSurface(),

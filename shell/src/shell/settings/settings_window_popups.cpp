@@ -50,6 +50,7 @@
 #include "util/string_utils.h"
 #include "wayland/toplevel_surface.h"
 #include "wayland/wayland_seat.h"
+#include "tokens/menu.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -319,7 +320,7 @@ void SettingsWindow::openActionsMenu() {
       ContextMenuPopupRequest{
           .entries = std::move(entries),
           .minMenuWidth = 220.0F * scale,
-          .maxMenuWidth = Style::menuAutoMaxWidth * scale,
+          .maxMenuWidth = Tokens::componentMenuMaxWidth * scale,
           .contentScale = scale,
           .maxVisible = 8,
           .anchor =

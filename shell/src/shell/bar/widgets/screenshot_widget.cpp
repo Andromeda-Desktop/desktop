@@ -7,6 +7,7 @@
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "tokens/bar.h"
+#include "tokens/menu.h"
 #include "ui/builders.h"
 #include "ui/controls/context_menu.h"
 #include "ui/controls/context_menu_popup.h"
@@ -140,7 +141,7 @@ void ScreenshotWidget::openCaptureMenu() {
   ContextMenuPopupRequest request{
       .entries = std::move(entries),
       .minMenuWidth = kMenuWidth * m_contentScale,
-      .maxMenuWidth = Style::menuAutoMaxWidth * m_contentScale,
+      .maxMenuWidth = Tokens::componentMenuMaxWidth * m_contentScale,
       .parent = PopupParent{.surface = pointerSurface, .output = m_platform.wayland().outputId(m_output)},
   };
   placeMenu(request, *m_hitArea, m_barPosition);
