@@ -2,6 +2,7 @@
 
 #include "core/animation.h"
 #include "lock/presentation_deadline.h"
+#include "model/lock_port.h"
 #include "scene/node.h"
 #include "scene/glass_mask.h"
 #include "scene/surface_blur.h"
@@ -22,11 +23,11 @@ struct wlr_surface;
 namespace andromeda {
 
   class Output;
-  class Server;
+  struct PolicyContext;
 
   class LockSurface : public SceneNode, public Animatable {
   public:
-    LockSurface(Server& server, wlr_session_lock_surface_v1* lockSurface, wlr_scene_tree* parent);
+    LockSurface(const PolicyContext& context, wlr_session_lock_surface_v1* lockSurface, wlr_scene_tree* parent);
     ~LockSurface();
 
     LockSurface(const LockSurface&) = delete;
@@ -63,7 +64,7 @@ namespace andromeda {
     // Blurs the cached wallpaper behind the client's ext-background-effect-v1 region; no window content shows.
     void updateBlur();
 
-    Server* m_server = nullptr;
+    const PolicyContext& m_context;
     wlr_session_lock_surface_v1* m_lockSurface = nullptr;
     wlr_scene_tree* m_sceneTree = nullptr;
     bool m_mapped = false;
@@ -83,9 +84,9 @@ namespace andromeda {
     GlassMask m_glassMask;
   };
 
-  class SessionLock {
+  class SessionLock final : public LockPort {
   public:
-    SessionLock(Server& server, wlr_session_lock_v1* lock);
+    SessionLock(const PolicyContext& context, wlr_session_lock_v1* lock);
     ~SessionLock();
 
     SessionLock(const SessionLock&) = delete;
@@ -99,9 +100,10 @@ namespace andromeda {
 
     void start();
     void removeSurface(LockSurface* surface);
-    void handleOutputCommit(Output& output, uint32_t commitSeq);
-    void handleOutputPresent(Output& output, uint32_t commitSeq, bool presented);
-    void handleOutputStateChanged(Output& output);
+    void handleOutputCommit(Output& output, uint32_t commitSeq) override;
+    void handleOutputPresent(Output& output, uint32_t commitSeq, bool presented) override;
+    void handleOutputStateChanged(Output& output) override;
+    [[nodiscard]] int pollBackdrops(const Output& output) override;
     void outputsChanged();
     void forgetOutput(wlr_output* output);
 
@@ -142,7 +144,7 @@ namespace andromeda {
     [[nodiscard]] bool surfacesReady() const;
     [[nodiscard]] OutputPresentation* presentationFor(wlr_output* output);
 
-    Server* m_server = nullptr;
+    const PolicyContext& m_context;
     wlr_session_lock_v1* m_lock = nullptr;
     wlr_scene_tree* m_sceneTree = nullptr;
     wl_event_source* m_deadline = nullptr; // the surface deadline, then the present deadline

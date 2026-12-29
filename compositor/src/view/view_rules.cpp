@@ -1,57 +1,35 @@
 #include "config/config.h"
-#include "config/frame_limits.h"
 #include "config/resolve.h"
 #include "config/store.h"
+#include "core/animation_loop.h"
 #include "core/log.h"
-#include "input/cursor.h"
-#include "input/seat.h"
-#include "layer/layer_surface.h"
+#include "core/render_device.h"
 #include "layout/scrolling.h"
+#include "model/activity_port.h"
+#include "model/focus_port.h"
+#include "model/model_context.h"
+#include "model/model_events.h"
+#include "model/output_policy_port.h"
+#include "model/overview_port.h"
 #include "output/output.h"
-#include "overview/overview.h"
 #include "scene/effect_registry.h"
+#include "scene/effect_slots.h"
 #include "scene/surface_blur.h"
-#include "server/ipc.h"
-#include "server/server.h"
+#include "settings/frame_limits.h"
 #include "view/game_identity.h"
 #include "view/size_hints.h"
 #include "view/view.h"
 #include "view/view_internal.h"
+#include "view/windows.h"
 // clang-format off
 #include "wlr.h"
 // clang-format on
 #include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
-#include "xwayland/xwayland.h"
 
 namespace andromeda {
   namespace {
     constexpr Logger kLog("view");
-
-    template <typename T>
-    bool unseenInitialRuleValue(
-        const std::optional<T>& current, const std::vector<ResolvedWindowRule>& history,
-        const std::optional<T> ResolvedWindowRule::* member
-    ) {
-      return current.has_value() && std::ranges::none_of(history, [&](const ResolvedWindowRule& previous) {
-               return previous.*member == current;
-             });
-    }
-
-    bool unseenInitialExtentValue(
-        const std::optional<int>& currentPixels, const std::optional<double>& currentFraction,
-        const std::vector<ResolvedWindowRule>& history, const std::optional<int> ResolvedWindowRule::* pixelsMember,
-        const std::optional<double> ResolvedWindowRule::* fractionMember
-    ) {
-      if (currentPixels) {
-        return std::ranges::none_of(history, [&](const ResolvedWindowRule& previous) {
-          return previous.*pixelsMember == currentPixels;
-        });
-      }
-      return currentFraction.has_value() && std::ranges::none_of(history, [&](const ResolvedWindowRule& previous) {
-               return !(previous.*pixelsMember).has_value() && previous.*fractionMember == currentFraction;
-             });
-    }
   } // namespace
 
   using view_detail::windowRuleWorkspace;
@@ -69,7 +47,7 @@ namespace andromeda {
     WindowRuleState state = ruleState();
     state.alone = alone;
     return resolveWindowRules(
-        config(), ruleText(appId()), ruleText(title()), m_xdgTag, m_contentType, state, m_server->uptimeMs()
+        config(), ruleText(appId()), ruleText(title()), m_xdgTag, m_contentType, state, m_model.animation.uptimeMs()
     );
   }
 
@@ -100,27 +78,27 @@ namespace andromeda {
   // The exception is a state the opening configure seeded from these same rules, which this pass takes over.
   bool View::applyAloneRuleEffects(const ResolvedWindowRule& delta) {
     if (delta.defaultFullscreen && *delta.defaultFullscreen) {
-      if (scheduledFullscreen() && m_aloneOpeningSeed != AloneSeed::Fullscreen) {
+      if (scheduledFullscreen() && m_alone.seed() != AloneEffect::Action::Fullscreen) {
         return false;
       }
       setFullscreen(true);
-      m_aloneAction = AloneAction::Fullscreen;
+      m_alone.applied(AloneEffect::Action::Fullscreen);
       return true;
     }
     if (delta.defaultMaximizeToEdges && *delta.defaultMaximizeToEdges) {
-      if ((maximizedToEdges() && m_aloneOpeningSeed != AloneSeed::MaximizeToEdges) || scheduledFullscreen()) {
+      if ((maximizedToEdges() && m_alone.seed() != AloneEffect::Action::MaximizeToEdges) || scheduledFullscreen()) {
         return false;
       }
       setMaximizedToEdges(true);
-      m_aloneAction = AloneAction::MaximizeToEdges;
+      m_alone.applied(AloneEffect::Action::MaximizeToEdges);
       return true;
     }
     if (!openingParented() && delta.defaultMaximize && *delta.defaultMaximize) {
-      if (scheduledMaximized() && m_aloneOpeningSeed != AloneSeed::Maximize) {
+      if (scheduledMaximized() && m_alone.seed() != AloneEffect::Action::Maximize) {
         return false;
       }
       setMaximized(true);
-      m_aloneAction = AloneAction::Maximize;
+      m_alone.applied(AloneEffect::Action::Maximize);
       return true;
     }
     if ((delta.defaultScrollingExtentPx || delta.defaultScrollingExtent)
@@ -137,25 +115,22 @@ namespace andromeda {
             const int target = *delta.defaultScrollingExtentPx;
             const double current = scrolling->widthFraction(column);
             if (target != current) {
-              m_aloneSavedWidthFrac = current;
               scrolling->setWidthFromPixels(column, m_workspace->scrollViewportExtent(), target);
               m_workspace->markArrange();
-              m_aloneAction = AloneAction::Width;
+              m_alone.appliedWidth(current);
               return true;
             }
           } else if (delta.defaultScrollingExtent) {
             const double target = *delta.defaultScrollingExtent;
             const double current = scrolling->widthFraction(column);
             if (target != current) {
-              m_aloneSavedWidthFrac = current;
               scrolling->setWidthFraction(column, target);
               m_workspace->markArrange();
-              m_aloneAction = AloneAction::Width;
+              m_alone.appliedWidth(current);
               return true;
             }
           }
-          m_aloneSavedWidthFrac = scrolling->widthFraction(-1);
-          m_aloneAction = AloneAction::Width;
+          m_alone.appliedWidth(scrolling->widthFraction(-1));
           return true;
         }
       }
@@ -166,48 +141,47 @@ namespace andromeda {
   // Undoes the effect that was applied. For the width, the value saved before is restored, it is cleared even when
   // the window no longer has a column (the layout changed).
   void View::revertAloneRuleEffects() {
-    switch (m_aloneAction) {
-    case AloneAction::Fullscreen:
+    switch (m_alone.action()) {
+    case AloneEffect::Action::Fullscreen:
       if (scheduledFullscreen()) {
         setFullscreen(false);
       }
       break;
-    case AloneAction::MaximizeToEdges:
+    case AloneEffect::Action::MaximizeToEdges:
       if (maximizedToEdges()) {
         setMaximizedToEdges(false);
       }
       break;
-    case AloneAction::Maximize:
+    case AloneEffect::Action::Maximize:
       if (scheduledMaximized() && !maximizedToEdges()) {
         setMaximized(false);
       }
       break;
-    case AloneAction::Width:
+    case AloneEffect::Action::Width:
       if (m_workspace != nullptr) {
         ScrollingLayout* scrolling = m_workspace->scrollingLayout();
         if (scrolling != nullptr) {
           const int column = scrolling->columnOf(this);
           if (column >= 0) {
             const std::optional<double> notAloneWidth = resolveRulesWithAlone(false).defaultScrollingExtent;
-            const double restore = notAloneWidth.value_or(m_aloneSavedWidthFrac.value_or(scrolling->widthFraction(-1)));
+            const double restore = notAloneWidth.value_or(m_alone.widthBefore().value_or(scrolling->widthFraction(-1)));
             scrolling->setWidthFraction(column, restore);
             m_workspace->markArrange();
           }
         }
-        m_aloneSavedWidthFrac.reset();
       }
       break;
-    case AloneAction::None:
+    case AloneEffect::Action::None:
       break;
     }
-    m_aloneAction = AloneAction::None;
+    m_alone.undone();
   }
 
   void View::releaseColumnWideAloneEffect() {
-    if (!m_aloneEffectsActive || m_workspace == nullptr) {
+    if (!m_alone.active() || m_workspace == nullptr) {
       return;
     }
-    if (m_aloneAction != AloneAction::Maximize && m_aloneAction != AloneAction::Width) {
+    if (m_alone.action() != AloneEffect::Action::Maximize && m_alone.action() != AloneEffect::Action::Width) {
       return;
     }
     const int column = m_workspace->layout().columnOf(this);
@@ -220,16 +194,15 @@ namespace andromeda {
     }
     // toggleFloating unmaximizes, then re-maximizes the float; keep it owned for the alone pass.
     const bool maximizeAlreadyUndone =
-        m_aloneAction == AloneAction::Maximize && (!scheduledMaximized() || maximizedToEdges());
+        m_alone.action() == AloneEffect::Action::Maximize && (!scheduledMaximized() || maximizedToEdges());
     if (!maximizeAlreadyUndone) {
       revertAloneRuleEffects();
-      m_aloneEffectsActive = false;
-      m_lastAloneDelta = {};
+      m_alone.forgetTried();
     }
     // The column survives, so its peers can reapply their own effects.
     for (View* other : views) {
       if (other != this) {
-        other->m_lastAloneDelta = {};
+        other->m_alone.forgetTried();
       }
     }
   }
@@ -246,14 +219,13 @@ namespace andromeda {
     const bool alone = isAloneInLayout();
     const bool soleTiled = m_workspace->isOnlyTiledView(this);
     if (!alone) {
-      if (!m_aloneEffectsActive) {
+      if (!m_alone.active()) {
         // The window may become alone again with the same rules, so the old answer must not suppress that pass.
-        m_lastAloneDelta = ResolvedWindowRule{};
+        m_alone.forgetTried();
         return false;
       }
       revertAloneRuleEffects();
-      m_lastAloneDelta = ResolvedWindowRule{};
-      m_aloneEffectsActive = false;
+      m_alone.forgetTried();
       m_workspace->ensureFocusedVisible();
       return true;
     }
@@ -264,17 +236,16 @@ namespace andromeda {
       delta.defaultFullscreen.reset();
       delta.defaultMaximizeToEdges.reset();
     }
-    if (delta == m_lastAloneDelta) {
+    if (m_alone.triedLast(delta)) {
       return false;
     }
     bool changed = false;
-    if (m_aloneEffectsActive) {
+    if (m_alone.active()) {
       revertAloneRuleEffects();
       changed = true;
     }
     const bool applied = applyAloneRuleEffects(delta);
-    m_lastAloneDelta = std::move(delta);
-    m_aloneEffectsActive = applied;
+    m_alone.setTried(std::move(delta));
     return changed || applied;
   }
 
@@ -288,8 +259,8 @@ namespace andromeda {
     if (m_workspace->wouldBeAloneInLayout(
             this, alone.defaultScrollingColumn.value_or(""), alone.defaultScrollingColumnOrder
         )) {
-      m_namedScrollingColumnName = alone.defaultScrollingColumn;
-      m_namedScrollingColumnOrder = alone.defaultScrollingColumnOrder;
+      m_columnClaim.name = alone.defaultScrollingColumn;
+      m_columnClaim.order = alone.defaultScrollingColumnOrder;
     }
   }
 
@@ -300,35 +271,35 @@ namespace andromeda {
     // Restored maximize only steals alone ownership when the compositor honors it. Otherwise the alone rule owns the
     // state like any other window, and the client's session flag is ignored.
     const bool maximizedSeed =
-        m_aloneOpeningSeed == AloneSeed::MaximizeToEdges || m_aloneOpeningSeed == AloneSeed::Maximize;
-    const bool clientRequested = m_aloneOpeningSeed == AloneSeed::Fullscreen
+        m_alone.seed() == AloneEffect::Action::MaximizeToEdges || m_alone.seed() == AloneEffect::Action::Maximize;
+    const bool clientRequested = m_alone.seed() == AloneEffect::Action::Fullscreen
         ? requestedFullscreen()
         : maximizedSeed && requestedMaximized() && honorsRestoredMaximize();
     const bool soleTiled = m_workspace != nullptr && m_workspace->isOnlyTiledView(this);
     if (clientRequested) {
       // The client has asked for the state itself since the opening configure, so it owns it.
-      m_aloneOpeningSeed = AloneSeed::None;
+      m_alone.setSeed(AloneEffect::Action::None);
     } else if (!isAloneInLayout()) {
       // Another column reached the workspace first, so nothing owns the seeded state: neither the client nor the
       // window's not-alone rules. The arrange the attach marked carries the tiled size.
-      if (m_aloneOpeningSeed == AloneSeed::Fullscreen) {
+      if (m_alone.seed() == AloneEffect::Action::Fullscreen) {
         setFullscreen(false, FullscreenExitLayout::DeferToCaller);
-      } else if (m_aloneOpeningSeed == AloneSeed::MaximizeToEdges) {
+      } else if (m_alone.seed() == AloneEffect::Action::MaximizeToEdges) {
         setMaximizedToEdges(false);
-      } else if (m_aloneOpeningSeed == AloneSeed::Maximize) {
+      } else if (m_alone.seed() == AloneEffect::Action::Maximize) {
         setMaximized(false);
       }
     } else if (!soleTiled) {
       // Another window joined the column. The output-covering states no longer apply, while a maximized column and
       // its extent do.
-      if (m_aloneOpeningSeed == AloneSeed::Fullscreen) {
+      if (m_alone.seed() == AloneEffect::Action::Fullscreen) {
         setFullscreen(false, FullscreenExitLayout::DeferToCaller);
-      } else if (m_aloneOpeningSeed == AloneSeed::MaximizeToEdges) {
+      } else if (m_alone.seed() == AloneEffect::Action::MaximizeToEdges) {
         setMaximizedToEdges(false);
       }
     }
     notifyAloneStateChanged();
-    m_aloneOpeningSeed = AloneSeed::None;
+    m_alone.setSeed(AloneEffect::Action::None);
   }
 
   double View::frameLimit() {
@@ -369,51 +340,37 @@ namespace andromeda {
     // Late app ID or title settlement may select opening rules, but identity hints changed after map must not select
     // new one-shot behavior. is_alone never selects opening settings: alone effects are applied and undone on every
     // change to the workspace's tiled set.
+    const RuleIdentity& identity = m_opening.identity();
     const ResolvedWindowRule rule = resolveWindowRules(
-        config(), m_initialRulesAppId, m_initialRulesTitle, m_initialRulesXdgTag, m_initialRulesContentType,
-        m_initialRuleState, m_server->uptimeMs()
+        config(), identity.appId, identity.title, identity.xdgTag, identity.contentType, m_opening.state(),
+        m_model.animation.uptimeMs()
     );
     // An attached dialog's placement is its parent's, so the placement rules have nothing to act on.
     if (attached()) {
-      m_initialRules = rule;
-      m_initialRuleHistory.push_back(rule);
+      m_opening.choose(rule);
       applyDynamicRules();
       return;
     }
-    ScratchpadManager* scratchpadManager = m_server->scratchpadManager();
+    ScratchpadManager* scratchpadManager = m_model.windows.scratchpads();
     const bool wasInScratchpad = scratchpadManager != nullptr && scratchpadManager->contains(this);
-    const bool scratchpadChanged =
-        unseenInitialRuleValue(rule.defaultScratchpad, m_initialRuleHistory, &ResolvedWindowRule::defaultScratchpad);
-    const bool defaultFloatingChanged =
-        unseenInitialRuleValue(rule.defaultFloating, m_initialRuleHistory, &ResolvedWindowRule::defaultFloating);
-    const bool floatingWidthChanged = unseenInitialExtentValue(
-        rule.defaultFloatingWidthPx, rule.defaultFloatingWidth, m_initialRuleHistory,
-        &ResolvedWindowRule::defaultFloatingWidthPx, &ResolvedWindowRule::defaultFloatingWidth
+    const bool scratchpadChanged = m_opening.unseen(rule, &ResolvedWindowRule::defaultScratchpad);
+    const bool defaultFloatingChanged = m_opening.unseen(rule, &ResolvedWindowRule::defaultFloating);
+    const bool floatingWidthChanged = m_opening.unseenExtent(
+        rule, &ResolvedWindowRule::defaultFloatingWidthPx, &ResolvedWindowRule::defaultFloatingWidth
     );
-    const bool floatingHeightChanged = unseenInitialExtentValue(
-        rule.defaultFloatingHeightPx, rule.defaultFloatingHeight, m_initialRuleHistory,
-        &ResolvedWindowRule::defaultFloatingHeightPx, &ResolvedWindowRule::defaultFloatingHeight
+    const bool floatingHeightChanged = m_opening.unseenExtent(
+        rule, &ResolvedWindowRule::defaultFloatingHeightPx, &ResolvedWindowRule::defaultFloatingHeight
     );
-    const bool floatingPositionChanged =
-        unseenInitialRuleValue(rule.defaultPosition, m_initialRuleHistory, &ResolvedWindowRule::defaultPosition);
+    const bool floatingPositionChanged = m_opening.unseen(rule, &ResolvedWindowRule::defaultPosition);
     bool floatingGeometryAppliedOnTransition = false;
     const bool enteringFloatingByRule = !wasInScratchpad && defaultFloatingChanged && *rule.defaultFloating && tiled();
-    const bool placementChanged =
-        (rule.defaultOutput.has_value() || rule.defaultWorkspace.has_value())
-        && std::ranges::none_of(m_initialRuleHistory, [&](const ResolvedWindowRule& previous) {
-             return previous.defaultOutput == rule.defaultOutput && previous.defaultWorkspace == rule.defaultWorkspace;
-           });
+    const bool placementChanged = m_opening.unseenPlace(rule);
 
-    const bool namedScrollingColumnTupleUnseen =
-        rule.defaultScrollingColumn.has_value()
-        && std::ranges::none_of(m_initialRuleHistory, [&](const ResolvedWindowRule& previous) {
-             return previous.defaultScrollingColumn == rule.defaultScrollingColumn
-                 && previous.defaultScrollingColumnOrder == rule.defaultScrollingColumnOrder;
-           });
+    const bool namedScrollingColumnTupleUnseen = m_opening.unseenColumn(rule);
     const bool namedScrollingColumnNameChanged =
-        namedScrollingColumnTupleUnseen && rule.defaultScrollingColumn != m_namedScrollingColumnName;
+        namedScrollingColumnTupleUnseen && rule.defaultScrollingColumn != m_columnClaim.name;
     const bool namedScrollingColumnOrderChanged =
-        namedScrollingColumnTupleUnseen && rule.defaultScrollingColumn == m_namedScrollingColumnName;
+        namedScrollingColumnTupleUnseen && rule.defaultScrollingColumn == m_columnClaim.name;
     std::optional<Workspace::NamedScrollingColumnChange> namedScrollingColumnChange;
     if (namedScrollingColumnNameChanged) {
       namedScrollingColumnChange = Workspace::NamedScrollingColumnChange::Name;
@@ -421,13 +378,13 @@ namespace andromeda {
       namedScrollingColumnChange = Workspace::NamedScrollingColumnChange::Order;
     }
     if (namedScrollingColumnChange) {
-      m_namedScrollingColumnName = rule.defaultScrollingColumn;
-      m_namedScrollingColumnOrder = rule.defaultScrollingColumnOrder;
+      m_columnClaim.name = rule.defaultScrollingColumn;
+      m_columnClaim.order = rule.defaultScrollingColumnOrder;
     }
 
     if (!wasInScratchpad && placementChanged && m_workspace != nullptr) {
       const bool wasActivated = m_activated;
-      WorkspaceGroup* targetGroup = windowRuleWorkspaceGroup(*m_server, rule, m_workspace->group());
+      WorkspaceGroup* targetGroup = windowRuleWorkspaceGroup(m_model.screens, rule, m_workspace->group());
       Workspace* target = windowRuleWorkspace(targetGroup, rule);
       if (target != nullptr && target != m_workspace) {
         setWorkspace(target, false);
@@ -441,7 +398,7 @@ namespace andromeda {
             }
           }
           if (wasActivated) {
-            m_server->focusView(this, FocusReason::Startup);
+            m_model.ports.focus->focusView(this, FocusReason::Startup);
           }
         }
       }
@@ -458,15 +415,13 @@ namespace andromeda {
       if (wantFloat != !tiled()) {
         if (wantFloat) {
           if (floatingWidthChanged) {
-            m_pendingFloatingWidthPx = rule.defaultFloatingWidthPx;
-            m_pendingFloatingWidth = rule.defaultFloatingWidth;
+            m_floatDefaults.setWidth(rule);
           }
           if (floatingHeightChanged) {
-            m_pendingFloatingHeightPx = rule.defaultFloatingHeightPx;
-            m_pendingFloatingHeight = rule.defaultFloatingHeight;
+            m_floatDefaults.setHeight(rule);
           }
           if (floatingPositionChanged) {
-            m_pendingFloatingPosition = rule.defaultPosition;
+            m_floatDefaults.setPosition(rule);
           }
         }
         setFloating(wantFloat);
@@ -501,7 +456,7 @@ namespace andromeda {
           : savedOutput;
       if (placementChanged) {
         WorkspaceGroup* fallbackGroup = targetOutput != nullptr ? targetOutput->workspaceGroup() : nullptr;
-        WorkspaceGroup* targetGroup = windowRuleWorkspaceGroup(*m_server, rule, fallbackGroup);
+        WorkspaceGroup* targetGroup = windowRuleWorkspaceGroup(m_model.screens, rule, fallbackGroup);
         targetWorkspace = windowRuleWorkspace(targetGroup, rule);
         targetOutput = targetGroup != nullptr ? targetGroup->output() : targetOutput;
       }
@@ -532,37 +487,31 @@ namespace andromeda {
             && rule.defaultFocused.value_or(false)
             && scratchpadManager->summon(*scratchpadTarget, targetOutput, this)
             && wasActivated) {
-          m_server->focusView(this, FocusReason::Startup);
+          m_model.ports.focus->focusView(this, FocusReason::Startup);
         }
       }
     }
     const bool inScratchpad = wasInScratchpad || assignedScratchpad;
-    if (!inScratchpad
-        && unseenInitialRuleValue(rule.defaultPinned, m_initialRuleHistory, &ResolvedWindowRule::defaultPinned)) {
+    if (!inScratchpad && m_opening.unseen(rule, &ResolvedWindowRule::defaultPinned)) {
       setPinned(*rule.defaultPinned, false);
     }
 
     ScrollingLayout* scrolling = m_workspace != nullptr ? m_workspace->scrollingLayout() : nullptr;
-    const bool defaultExtentChanged = unseenInitialExtentValue(
-        rule.defaultScrollingExtentPx, rule.defaultScrollingExtent, m_initialRuleHistory,
-        &ResolvedWindowRule::defaultScrollingExtentPx, &ResolvedWindowRule::defaultScrollingExtent
+    const bool defaultExtentChanged = m_opening.unseenExtent(
+        rule, &ResolvedWindowRule::defaultScrollingExtentPx, &ResolvedWindowRule::defaultScrollingExtent
     );
     const bool ownsNamedScrollingColumnExtent =
-        m_displacedHome ? m_displacedHome->ownsNamedScrollingColumnExtent : m_ownsNamedScrollingColumnExtent;
-    if (defaultExtentChanged
-        && tiled()
-        && m_namedScrollingColumnName
-        && m_displacedHome
-        && ownsNamedScrollingColumnExtent) {
+        m_displacedHome ? m_displacedHome->ownsNamedScrollingColumnExtent : m_columnClaim.ownsExtent;
+    if (defaultExtentChanged && tiled() && m_columnClaim.name && m_displacedHome && ownsNamedScrollingColumnExtent) {
       m_displacedHome->pendingNamedScrollingColumnExtentPx = rule.defaultScrollingExtentPx;
       m_displacedHome->pendingNamedScrollingColumnExtent = rule.defaultScrollingExtent;
     }
     const bool canResizeCurrentNamedScrollingColumn =
-        ownsNamedScrollingColumnExtent && (!m_displacedHome || m_ownsNamedScrollingColumnExtent);
+        ownsNamedScrollingColumnExtent && (!m_displacedHome || m_columnClaim.ownsExtent);
     if (defaultExtentChanged
         && tiled()
         && scrolling != nullptr
-        && (!m_namedScrollingColumnName || canResizeCurrentNamedScrollingColumn)) {
+        && (!m_columnClaim.name || canResizeCurrentNamedScrollingColumn)) {
       const int column = scrolling->columnOf(this);
       if (column >= 0) {
         if (rule.defaultScrollingExtentPx) {
@@ -574,8 +523,7 @@ namespace andromeda {
       }
     }
     if (defaultExtentChanged && !tiled()) {
-      m_savedScrollingExtentPx = rule.defaultScrollingExtentPx;
-      m_savedScrollingExtent = rule.defaultScrollingExtent;
+      m_savedExtent.setFromRule(rule);
     }
 
     if (!inScratchpad && !floatingGeometryAppliedOnTransition && (floatingWidthChanged || floatingHeightChanged)) {
@@ -603,12 +551,10 @@ namespace andromeda {
         }
       } else {
         if (floatingWidthChanged) {
-          m_pendingFloatingWidthPx = rule.defaultFloatingWidthPx;
-          m_pendingFloatingWidth = rule.defaultFloatingWidth;
+          m_floatDefaults.setWidth(rule);
         }
         if (floatingHeightChanged) {
-          m_pendingFloatingHeightPx = rule.defaultFloatingHeightPx;
-          m_pendingFloatingHeight = rule.defaultFloatingHeight;
+          m_floatDefaults.setHeight(rule);
         }
       }
     }
@@ -617,21 +563,19 @@ namespace andromeda {
       if (!tiled()) {
         placeInUsableArea(rule.defaultPosition);
       } else {
-        m_pendingFloatingPosition = rule.defaultPosition;
+        m_floatDefaults.setPosition(rule);
       }
     }
 
     if (!inScratchpad
-        && unseenInitialRuleValue(rule.defaultFullscreen, m_initialRuleHistory, &ResolvedWindowRule::defaultFullscreen)
+        && m_opening.unseen(rule, &ResolvedWindowRule::defaultFullscreen)
         && *rule.defaultFullscreen
         && !scheduledFullscreen()) {
       setFullscreen(true);
     }
 
     if (!inScratchpad
-        && unseenInitialRuleValue(
-            rule.defaultMaximizeToEdges, m_initialRuleHistory, &ResolvedWindowRule::defaultMaximizeToEdges
-        )
+        && m_opening.unseen(rule, &ResolvedWindowRule::defaultMaximizeToEdges)
         && *rule.defaultMaximizeToEdges
         && !maximizedToEdges()) {
       setMaximizedToEdges(true);
@@ -639,7 +583,7 @@ namespace andromeda {
 
     if (!inScratchpad
         && !openingParented()
-        && unseenInitialRuleValue(rule.defaultMaximize, m_initialRuleHistory, &ResolvedWindowRule::defaultMaximize)
+        && m_opening.unseen(rule, &ResolvedWindowRule::defaultMaximize)
         && *rule.defaultMaximize
         && !scheduledMaximized()) {
       setMaximized(true);
@@ -647,15 +591,14 @@ namespace andromeda {
 
     // A later initial identity signal compares against every resolution already considered, so it cannot replay an
     // earlier one-shot value over intervening user state. Keep the latest resolution for later parent changes.
-    m_initialRules = rule;
-    m_initialRuleHistory.push_back(rule);
+    m_opening.choose(rule);
 
     // Dynamic effects use the current identity hints, including ones changed after map.
     applyDynamicRules();
   }
 
   void View::refreshStartupRuleEffects() {
-    m_rulesGeneration = 0;
+    m_currentRules.invalidate();
     if (mapped()) {
       applyDynamicRules();
     }
@@ -678,42 +621,35 @@ namespace andromeda {
         .alone = isAloneInLayout(),
         .onlyWindow = isOnlyWindowOnWorkspace(),
         .dialog = shellParent() != nullptr,
-        .castTarget = m_server->viewCaptured(*this),
+        .castTarget = m_model.ports.activity->viewCaptured(*this),
         .layout = m_workspace != nullptr ? std::optional{m_workspace->layoutMode()} : std::nullopt,
     };
   }
 
+  RuleIdentityRef View::ruleIdentity() const {
+    return {.appId = ruleText(appId()), .title = ruleText(title()), .xdgTag = m_xdgTag, .contentType = m_contentType};
+  }
+
   const ResolvedWindowRule& View::resolvedRules() {
-    const std::optional<std::string_view> ruleAppId = ruleText(appId());
-    const std::optional<std::string_view> ruleTitle = ruleText(title());
+    const RuleIdentityRef identity = ruleIdentity();
     const uint64_t generation = configStore().generation();
     const WindowRuleState state = ruleState();
-
-    // An unset identity string is a distinct key from an empty one: only the latter matches a pattern accepting the
-    // empty string, so a client that replaces a missing title with an empty one must re-resolve.
-    if (m_rulesGeneration == generation
-        && m_rulesState == state
-        && m_rulesAppId == ruleAppId
-        && m_rulesTitle == ruleTitle
-        && m_rulesXdgTag == m_xdgTag
-        && m_rulesContentType == m_contentType) {
-      return m_rules;
+    if (const ResolvedWindowRule* rule = m_currentRules.find(generation, state, identity)) {
+      return *rule;
     }
-
-    m_rules = resolveWindowRules(config(), ruleAppId, ruleTitle, m_xdgTag, m_contentType, state, m_server->uptimeMs());
-    m_rulesGeneration = generation;
-    m_rulesState = state;
-    m_rulesAppId = ruleAppId;
-    m_rulesTitle = ruleTitle;
-    m_rulesXdgTag = m_xdgTag;
-    m_rulesContentType = m_contentType;
-    return m_rules;
+    return m_currentRules.store(
+        resolveWindowRules(
+            config(), identity.appId, identity.title, m_xdgTag, identity.contentType, state,
+            m_model.animation.uptimeMs()
+        ),
+        generation, state, identity
+    );
   }
 
   void View::refreshEffectSelection() {
     applyDynamicRules();
     scheduleFrame();
-    m_server->scheduleIpcWindowsEvent();
+    m_model.ports.events->windowsChanged();
   }
 
   void View::onEffectSelectionIdle(void* data) {
@@ -722,25 +658,21 @@ namespace andromeda {
     if (view->mapped()) {
       view->refreshEffectSelection();
     }
-    if (Ipc* ipc = view->m_server->ipc()) {
-      ipc->notifySettleInputCleared();
-    }
+    view->m_model.ports.events->settleInputCleared();
   }
 
   void View::applyDynamicRules(const ResolvedWindowRule* resolved) {
-    const bool frame = m_server->handlingOutputFrame();
+    const bool frame = m_model.animation.handlingOutputFrame();
     if (!frame && m_effectSelectionIdle != nullptr) {
       wl_event_source_remove(m_effectSelectionIdle);
       m_effectSelectionIdle = nullptr;
-      if (Ipc* ipc = m_server->ipc()) {
-        ipc->notifySettleInputCleared();
-      }
+      m_model.ports.events->settleInputCleared();
     }
     const ResolvedWindowRule& rule = resolved != nullptr ? *resolved : resolvedRules();
     m_appliedRuleState = ruleState();
     if (const bool allowed = rule.allowShortcutsInhibit.value_or(true); allowed != m_allowShortcutsInhibit) {
       m_allowShortcutsInhibit = allowed;
-      m_server->refreshKeyboardShortcutsInhibitors();
+      m_model.ports.events->refreshKeyboardShortcutsInhibitors();
     }
     const std::optional<TitleBarMode> titleBarMode = rule.titleBar;
     if (m_titleBarMode != titleBarMode) {
@@ -766,7 +698,7 @@ namespace andromeda {
         if ((!selector.empty() && selector != kEffectOff) || !slot.name.empty() || !slot.pool.empty()) {
           if (m_effectSelectionIdle == nullptr) {
             m_effectSelectionIdle =
-                wl_event_loop_add_idle(wl_display_get_event_loop(m_server->display()), onEffectSelectionIdle, this);
+                wl_event_loop_add_idle(wl_display_get_event_loop(m_model.device.display()), onEffectSelectionIdle, this);
             if (m_effectSelectionIdle == nullptr) {
               kLog.error("failed to defer effect selection after a frame-time rule change");
             }
@@ -779,11 +711,11 @@ namespace andromeda {
       slot.configuredSelector = selector;
       slot.configuredSource = source;
       if (!frame) {
-        m_server->resolveEffectSlot(slot, kind, mapped());
+        m_model.effectSlots.resolve(slot, kind, mapped());
       }
       if (mapped() && before != std::tuple(slot.name, slot.pool, slot.source(), slot.suppressed)) {
         scheduleFrame();
-        m_server->scheduleIpcWindowsEvent();
+        m_model.ports.events->windowsChanged();
       }
     };
     resolve(EffectKind::Border, config().effects.border, rule.borderEffect);
@@ -797,8 +729,8 @@ namespace andromeda {
     }
     if (paddingChanged || oldRadius != m_decoration.cornerRadius()) {
       // Overview cards lay their rings out from the padding and radius too.
-      if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-        overview->onViewPresentationChanged(this);
+      if (OverviewPort& overview = *m_model.ports.overview; overview.active()) {
+        overview.onViewPresentationChanged(this);
         scheduleFrame();
       }
     }
@@ -825,11 +757,11 @@ namespace andromeda {
     }
     if (const bool backgroundRender = rule.backgroundRender.value_or(false); backgroundRender != m_backgroundRender) {
       m_backgroundRender = backgroundRender;
-      m_server->scheduleSuspensionSync();
+      m_model.ports.activity->scheduleSuspensionSync();
     }
     if (const qos::Rule qosRule = rule.qos.value_or(qos::Rule::Normal); qosRule != m_qosRule) {
       m_qosRule = qosRule;
-      m_server->scheduleQos();
+      m_model.ports.activity->scheduleQos();
     }
     m_presentation.setFullscreenOpaque(fullscreenOpaque());
     syncOverBlack();
@@ -842,7 +774,7 @@ namespace andromeda {
     if (mapped()) {
       // Static effects and frozen clocks may never trigger another animation tick.
       syncAnimationEffects();
-      m_server->refreshOutputPolicies();
+      m_model.ports.outputPolicy->refreshOutputPolicies();
     }
   }
 } // namespace andromeda

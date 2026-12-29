@@ -9,6 +9,7 @@
 #include "output/output.h"
 #include "overview/overview.h"
 #include "protocols/xdg_dirs.h"
+#include "seat/keyboards.h"
 #include "server/ipc_commands.h"
 #include "server/server.h"
 #include "server/socket_recovery.h"
@@ -17,10 +18,10 @@
 #include <algorithm>
 #include <bit>
 #include <cerrno>
-#include <cstring>
 #include <charconv>
 #include <chrono>
 #include <cstdlib>
+#include <cstring>
 #include <format>
 #include <fstream>
 #include <nlohmann/json.hpp>
@@ -90,7 +91,7 @@ namespace andromeda {
 
     // Include absence so subscribers can discard their last layout on keyboard removal.
     nlohmann::json keyboardLayoutEvent(Server& server) {
-      const auto state = server.keyboardLayoutState();
+      const auto state = server.keyboards().layoutState();
       if (!state.has_value()) {
         return nlohmann::json{
             {"event", "keyboard_layout"},

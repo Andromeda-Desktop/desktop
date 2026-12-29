@@ -1,9 +1,10 @@
+#include "app/front_door.h"
 #include "cli/debug.h"
 #include "cli/ipc_client.h"
 #include "cli/update.h"
 #include "config/config.h"
-#include "config/config_diag.h"
-#include "config/keybind_parse.h"
+#include "settings/config_diag.h"
+#include "settings/keybind_parse.h"
 #include "config/overrides.h"
 #include "config/plain_start.h"
 #include "config/schema.h"
@@ -20,11 +21,12 @@
 #include "server/ipc.h"
 #include "server/ipc_commands.h"
 #include "config/change.h"
+#include "config/loader.h"
 #include "config/store.h"
 #include "protocols/toml.h"
 #include "server/agent_session.h"
-#include "server/client_trust.h"
-#include "server/greeter_mode.h"
+#include "shell_link/client_trust.h"
+#include "core/greeter_mode.h"
 #include "server/server.h"
 #include "wlr.h"
 #include "protocols/crash_capture.h"
@@ -659,7 +661,7 @@ int main(int argc, char** argv) {
     if (andromeda::agentSession()) {
       // Every reload keeps these: the agent's screen draws no glass or motion and starts no autostart apps.
       std::string errors;
-      if (!andromeda::configStore()
+      if (!andromeda::configLoader()
                .applyOverrides(
                    toml::parse("[appearance]\nreduce_transparency = true\nreduce_motion = true\n[general]\nautostart = []\n"),
                    false, errors
@@ -670,7 +672,7 @@ int main(int argc, char** argv) {
       }
     }
     raiseMainThreadPriority();
-    andromeda::Server server;
+    andromeda::Server server{andromeda::makeFrontDoor};
 
     // SIGINT and SIGTERM are handled on the event loop by the server itself.
     // Exited children are reaped by a SIGCHLD handler. Every fork in Server

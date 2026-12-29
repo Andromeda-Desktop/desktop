@@ -11,9 +11,10 @@
 #include <vector>
 
 #include "core/animation.h"
-#include "layer/adapt_hold.h"
-#include "layer/layer_rule.h"
-#include "layer/opening_look.h"
+#include "scene/adapt_hold.h"
+#include "model/layer_host.h"
+#include "settings/layer_rule.h"
+#include "chrome/opening_look.h"
 #include "scene/node.h"
 #include "scene/dsk_glass.h"
 #include "scene/glass_mask.h"
@@ -38,21 +39,21 @@ namespace andromeda {
   inline constexpr std::string_view kWindowSwitcherNamespace = "andromeda-window-switcher";
 
   class Output;
-  class Server;
+  struct ModelContext;
 
-  class LayerSurface : public SceneNode, public Animatable {
+  class LayerSurface final : public SceneNode, public Animatable, public LayerHost {
   public:
     // Resolve a layer owner through subsurfaces and nested XDG popups.
     [[nodiscard]] static LayerSurface* fromSurface(wlr_surface* surface);
 
-    LayerSurface(Server& server, wlr_layer_surface_v1* layerSurface);
+    LayerSurface(const ModelContext& model, wlr_layer_surface_v1* layerSurface);
     ~LayerSurface();
 
     LayerSurface(const LayerSurface&) = delete;
     LayerSurface& operator=(const LayerSurface&) = delete;
 
     [[nodiscard]] wlr_layer_surface_v1* layerSurface() const { return m_layerSurface; }
-    [[nodiscard]] wlr_scene_layer_surface_v1* scene() const { return m_scene; }
+    [[nodiscard]] wlr_scene_layer_surface_v1* scene() const override { return m_scene; }
     [[nodiscard]] wlr_scene_tree* popupTree() const { return m_popupTree; }
     [[nodiscard]] bool mapped() const { return m_mapped; }
     // "sandbox_engine/app_id" of a sandboxed client that needs the user's answer, else empty.
@@ -63,7 +64,7 @@ namespace andromeda {
     void awaitAccess() { m_access = Access::Awaiting; }
     void grantAccess();
     [[nodiscard]] bool exclusiveKeyboard() const;
-    [[nodiscard]] bool acceptsKeyboard() const;
+    [[nodiscard]] bool acceptsKeyboard() const override;
     [[nodiscard]] bool hasKeyboardFocus() const;
     // Status surfaces (bars, island, OSD, notification toasts) stay above the other surfaces of their layer, so a panel
     // that opens later never covers a banner. A cover (the screenshot freeze, the alert flash) stays above status
@@ -95,23 +96,23 @@ namespace andromeda {
     int sendLuminance();
     // Sends the density to the blur nodes as a backdrop pre-mix toward the tint.
     void applyDensity();
-    [[nodiscard]] SurfaceBlurOptions popupBlurOptions() const;
+    [[nodiscard]] SurfaceBlurOptions popupBlurOptions() const override;
     // The ext-background-effect blur region a client set on `surface` (one of its popups), or null.
-    [[nodiscard]] const pixman_region32_t* clientBlurRegion(wlr_surface* surface) const;
+    [[nodiscard]] const pixman_region32_t* clientBlurRegion(wlr_surface* surface) const override;
 
     void focus();
     // A grabbing xdg_popup of this layer mapped. wlroots routes the grab's keys to the seat's focused surface and
     // never moves focus itself, so an on-demand layer that does not hold the keyboard yet takes it here.
-    void focusForPopupGrab();
-    void unconstrainPopup(wlr_xdg_popup* popup);
+    void focusForPopupGrab() override;
+    void unconstrainPopup(wlr_xdg_popup* popup) override;
     // Push the owning output's scale to every surface of this layer surface
     // (fractional-scale + preferred buffer scale, popups included).
     void notifyOutputScale();
-    [[nodiscard]] Output* output() const;
+    [[nodiscard]] Output* output() const override;
     // Opaque windows cover all of a background or bottom surface. A surface above the windows never counts as covered,
     // nor does one that shows nothing by itself (an empty visible region, a fade): it needs its frames to come back.
     [[nodiscard]] bool coveredByWindows() const;
-    [[nodiscard]] const RoleInks& inks() const { return m_inks; }
+    [[nodiscard]] const RoleInks& inks() const override { return m_inks; }
 
     [[nodiscard]] AnimationPhase animationPhase() const override { return AnimationPhase::Overlays; }
     bool tickAnimations(double nowMsec) override;
@@ -159,7 +160,7 @@ namespace andromeda {
     [[nodiscard]] wlr_scene_tree* surfaceTree() const;
     void beginCloseAnimation(wlr_scene_tree* tree);
 
-    Server* m_server = nullptr;
+    const ModelContext& m_model;
     wlr_layer_surface_v1* m_layerSurface = nullptr;
     wlr_scene_layer_surface_v1* m_scene = nullptr;
     wlr_scene_tree* m_popupTree = nullptr;

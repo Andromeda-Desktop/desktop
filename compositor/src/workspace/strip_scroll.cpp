@@ -1,11 +1,12 @@
 #include "core/animation.h"
 #include "design_tokens.h"
 #include "layout/scrolling.h"
+#include "model/model_context.h"
 #include "output/output.h"
-#include "scene/animation_settings.h"
-#include "scene/appearance_settings.h"
+#include "scene/scene_layers.h"
 #include "scene/update_batch.h"
-#include "server/server.h"
+#include "settings/animation_settings.h"
+#include "settings/appearance_settings.h"
 #include "view/view.h"
 #include "workspace/workspace.h"
 
@@ -135,7 +136,7 @@ namespace andromeda {
       }
     }
 
-    const SceneUpdateBatch batch(m_group->server()->scene());
+    const SceneUpdateBatch batch(m_group->model().layers.scene());
     const bool vertical = scrollingVertical();
     const double scroll = scrolling->scroll();
     const auto [position, size] = layoutMotionProgress();

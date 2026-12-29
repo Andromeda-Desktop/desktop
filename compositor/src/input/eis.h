@@ -1,5 +1,7 @@
 #pragma once
 
+#include "policy/eis_part.h"
+
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -12,21 +14,21 @@ struct wlr_keyboard_modifiers;
 
 namespace andromeda {
 
-  class Server;
+  struct PolicyContext;
 
-  class EisInput {
+  class EisInput final : public EisPart {
   public:
     using PeerAuthentication = std::function<bool(pid_t)>;
     using AuthorizationRequest = std::function<void(uint64_t, std::string_view)>;
     using AuthorizationCancelled = std::function<void(uint64_t)>;
 
-    explicit EisInput(Server& server);
+    explicit EisInput(const PolicyContext& context);
     ~EisInput();
     EisInput(const EisInput&) = delete;
     EisInput& operator=(const EisInput&) = delete;
 
     [[nodiscard]] int socketFd() const;
-    [[nodiscard]] bool ownsDevice(const wlr_input_device* device) const;
+    [[nodiscard]] bool ownsDevice(const wlr_input_device* device) const override;
     void setAuthenticate(PeerAuthentication authenticate);
     void setAuthorize(AuthorizationRequest authorize);
     void setAuthorizationCancelled(AuthorizationCancelled cancelled);
@@ -36,7 +38,7 @@ namespace andromeda {
     [[nodiscard]] int openGrantedClient(uint64_t grant, uint32_t capabilities);
     // Disconnects every client opened for `grant`.
     void closeGrantedClients(uint64_t grant);
-    void applyConfig();
+    void applyConfig() override;
     void updateOutputs();
     void updateModifiers(const wlr_keyboard_modifiers& modifiers);
     void setSessionLocked(bool locked);

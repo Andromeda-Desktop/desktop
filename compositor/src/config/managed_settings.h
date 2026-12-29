@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config/config.h"
+#include "config/settings_file.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/toml.h"
 
@@ -30,9 +31,6 @@ namespace andromeda {
   // Effective value of `key` in `config` as protocol text; empty when unset or when `key` is not a managed setting.
   [[nodiscard]] std::string managedSettingValue(const Config& config, std::string_view key);
 
-  // A validated value ready to store, or std::monostate to remove the key.
-  using ManagedSettingValue = std::variant<std::monostate, bool, int64_t, double, std::string>;
-
   struct ManagedSettingParse {
     std::optional<ManagedSettingValue> value;
     std::string error; // set when value is empty
@@ -40,13 +38,6 @@ namespace andromeda {
 
   // Validates `text` against `key`'s type and range.
   [[nodiscard]] ManagedSettingParse parseManagedSetting(std::string_view key, std::string_view text);
-
-  // The file Andromeda writes these settings to: next to `configRoot`, or in the user's config dir when `configRoot`
-  // is a system default. It is loaded after config.toml and its includes.
-  [[nodiscard]] std::filesystem::path managedSettingsFile(const std::filesystem::path& configRoot);
-
-  // True for a file in a config dir Andromeda or the system ships, which holds no choice of the user's.
-  [[nodiscard]] bool shippedConfigFile(const std::filesystem::path& file);
 
   // Sets or removes `key` in the generated settings `file`. `running` is the config in effect: a write of a glass slider
   // saves what it shows for the sliders that replace the file's old glass keys.

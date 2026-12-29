@@ -272,6 +272,7 @@ std::unique_ptr<Flex> CalendarPage::create() {
           .height = kEventsHeight * scale,
       })
   );
+  m_eventsHeight = kEventsHeight * scale;
   if (pieces) {
     eventsCard->setPadding(Tokens::spaceP8 * scale, Tokens::spaceP12 * scale, Tokens::spaceP12 * scale, Tokens::spaceP12 * scale);
     eventsCard->setGap(Tokens::spaceP4 * scale);
@@ -437,6 +438,7 @@ void CalendarPage::doLayout(Renderer& renderer, float contentWidth, float bodyHe
   }
 
   updateWeather();
+  fitEvents(renderer, contentWidth, bodyHeight);
   m_rootLayout->setSize(contentWidth, bodyHeight);
   m_rootLayout->layout(renderer);
   m_calendarArea->setPosition(0.0F, 0.0F);
@@ -501,10 +503,14 @@ void CalendarPage::doLayout(Renderer& renderer, float contentWidth, float bodyHe
     // Plus the inset under the last row, so a trailing button never touches the card edge.
     const float rows = m_eventsScroll->content()->measure(renderer, constraints).height + Tokens::spaceP4 * contentScale();
     const float height = std::clamp(rows, Tokens::sizeRowCompact * contentScale(), kEventsHeight * contentScale());
-    if (std::abs(height - m_eventsScroll->height()) >= kCalendarLayoutEpsilon) {
+    if (std::abs(height - m_eventsHeight) >= kCalendarLayoutEpsilon) {
+      m_eventsHeight = height;
       m_eventsScroll->setSize(m_eventsScroll->width(), height);
       PanelManager::instance().refresh();
     }
+    // The new page can be taller, and a restored scroll offset needs the height the list ends up with.
+    fitEvents(renderer, contentWidth, bodyHeight);
+    m_rootLayout->setSize(contentWidth, bodyHeight);
   }
   if (m_grid != nullptr) {
     if (!m_monthStrip.running()) {
@@ -554,7 +560,21 @@ float CalendarPage::measureHeight(Renderer& renderer, float width) {
   m_rootLayout->setSize(width, 0.0F);
   LayoutConstraints constraints;
   constraints.setExactWidth(width);
-  return m_rootLayout->measure(renderer, constraints).height;
+  const float height = m_rootLayout->measure(renderer, constraints).height;
+  // A list that gave way still asks for its full height, so it grows back where there is room.
+  const bool listed = m_eventsScroll != nullptr && m_eventsCard != nullptr && m_eventsCard->visible();
+  return listed ? height + m_eventsHeight - m_eventsScroll->height() : height;
+}
+
+void CalendarPage::fitEvents(Renderer& renderer, float contentWidth, float bodyHeight) {
+  if (m_layout != Layout::Pieces || m_eventsScroll == nullptr) {
+    return;
+  }
+  const float missing = std::max(0.0F, measureHeight(renderer, contentWidth) - bodyHeight);
+  const float height = std::max(std::min(m_eventsHeight, Tokens::sizeRowCompact * contentScale()), m_eventsHeight - missing);
+  if (std::abs(height - m_eventsScroll->height()) >= kCalendarLayoutEpsilon) {
+    m_eventsScroll->setSize(m_eventsScroll->width(), height);
+  }
 }
 
 void CalendarPage::setActive(bool active) {

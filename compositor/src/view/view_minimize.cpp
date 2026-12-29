@@ -1,9 +1,9 @@
-#include "config/effects.h"
 #include "core/animation.h"
 #include "design_tokens.h"
-#include "scene/animation_settings.h"
 #include "scene/effect_draw.h"
 #include "scene/effect_registry.h"
+#include "settings/animation_settings.h"
+#include "settings/effects.h"
 #include "view/close_snapshots.h"
 #include "view/view.h"
 #include "view/window_motion.h"
@@ -26,14 +26,7 @@ namespace andromeda {
   std::array<double, 4> View::shownSpeed() const {
     if (openingInsetActive()) {
       const wlr_box rest = openingRestBox();
-      wlr_box from = m_openingFrom.value_or(wlr_box{});
-      if (!m_openingFrom) {
-        from.width = static_cast<int>(std::lround(rest.width * m_openingScale));
-        from.height = static_cast<int>(std::lround(rest.height * m_openingScale));
-        from.x = rest.x + (rest.width - from.width) / 2;
-        from.y = rest.y + (rest.height - from.height) / 2 + m_openingSlide;
-      }
-      return boxSpeed(from, rest, m_fade.velocity());
+      return boxSpeed(m_openingInset.startFor(rest), rest, m_fade.velocity());
     }
     const std::array<double, 2> size = m_presentation.speed();
     return {
@@ -84,9 +77,7 @@ namespace andromeda {
     }
     const bool floats = !tiled() && !layoutFullscreen();
     m_customFade = false;
-    m_openingScale = 1.0;
-    m_openingSlide = 0;
-    m_openingFrom.reset();
+    m_openingInset.clear();
     m_fade.snap(0.0);
     m_fade.settleSpring(1.0, spring, floats ? 0.0 : progressSpeed(from->box, rest, from->speed));
     m_restoreAlpha.snap(from->alpha);
@@ -106,7 +97,7 @@ namespace andromeda {
       m_presentation.settleTo(rest.width, rest.height, spring, {from->speed[2], from->speed[3]});
       applyPresentedSize();
     } else {
-      m_openingFrom = from->box;
+      m_openingInset.setFrom(from->box);
       if (tiled()) {
         presentTiledBox(rest);
       } else {

@@ -104,7 +104,7 @@ private:
   std::optional<glass::Ink> m_ink;
 };
 
-// Sets the tone of a surface root drawn with no glass body (a bare bar): its ink follows the backdrop under it.
+// Sets the tone of a surface root whose ink follows the backdrop under it (a full-width bar).
 template <typename N> void applyBackdropTone(N& node, PaletteTone tone) { node.setPaletteTone(tone); }
 
 // Sets the island tone on the node in `root` now and after each glass change, then runs `then` after each change. A

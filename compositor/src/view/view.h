@@ -1,38 +1,45 @@
 #pragma once
-#include "config/window_position.h"
 #include "core/animation.h"
 #include "layout/layout.h"
 #include "layout/layout_motion.h"
 #include "layout/layout_settings.h"
 #include "layout/tab_state.h"
+#include "output/frame_limit.h"
 #include "qos/policy.h"
-#include "scene/appearance_settings.h"
+#include "scene/chrome_attachment.h"
 #include "scene/node.h"
-#include "scene/ssd_frame_geometry.h"
+#include "settings/appearance_settings.h"
+#include "settings/snap.h"
+#include "settings/ssd_frame_geometry.h"
+#include "settings/window_position.h"
+#include "settings/window_rule.h"
+#include "surface/first_map_launch_receipt.h"
+#include "surface/presence.h"
 #include "util/tracked.h"
-#include "view/chrome_attachment.h"
+#include "view/alone_effect.h"
+#include "view/client_maximize_gate.h"
 #include "view/commit_look.h"
 #include "view/configure_state.h"
-#include "view/first_map_launch_receipt.h"
-#include "view/placement_state.h"
 #include "view/decoration.h"
 #include "view/deferred_activation.h"
 #include "view/deferred_unfullscreen.h"
 #include "view/drag_physics.h"
 #include "view/effects.h"
+#include "view/float_defaults.h"
+#include "view/float_return.h"
 #include "view/floating.h"
-#include "view/frame_limit.h"
-#include "view/presence.h"
+#include "view/launch_origin.h"
+#include "view/opening_inset.h"
+#include "view/opening_rules.h"
+#include "view/placement_state.h"
 #include "view/presentation.h"
-#include "view/snap.h"
 #include "view/view_visibility.h"
-#include "view/window_rule.h"
 
 #include <algorithm>
 #include <array>
 #include <climits>
-#include <cstdint>
 #include <cmath>
+#include <cstdint>
 #include <expected>
 #include <memory>
 #include <optional>
@@ -65,7 +72,6 @@ struct wlr_xwayland_surface_configure_event;
 namespace andromeda {
 
   class CloseSnapshots;
-  class Server;
   struct FadeFacts;
   class SsdFrame;
   class ScratchpadManager;
@@ -74,20 +80,15 @@ namespace andromeda {
   enum class LayoutAttachOrigin;
   struct WorkspaceLaunchAnchor;
   struct DisplacedWorkspace;
+  struct ModelContext;
   struct SizeHints;
   struct ToplevelThumbnailSource;
   struct XwaylandRegion;
 
-  // A float that opened maximized has no box from before: it returns to the size its client picks, placed as a new
-  // float.
-  struct ClientSizedRestore {};
-  // What a float returns to when it leaves maximize or a snap.
-  using FloatRestore = std::variant<wlr_box, ClientSizedRestore>;
-
   class View : public SceneNode, public Animatable, public Trackable {
   public:
-    View(Server& server, wlr_xdg_toplevel* toplevel);
-    View(Server& server, wlr_xwayland_surface* xsurface);
+    View(const ModelContext& model, wlr_xdg_toplevel* toplevel);
+    View(const ModelContext& model, wlr_xwayland_surface* xsurface);
     ~View();
 
     View(const View&) = delete;
@@ -248,10 +249,8 @@ namespace andromeda {
     }
     [[nodiscard]] bool isAloneInLayout() const;
     [[nodiscard]] bool isOnlyWindowOnWorkspace() const;
-    [[nodiscard]] const std::optional<std::string>& namedScrollingColumnName() const {
-      return m_namedScrollingColumnName;
-    }
-    [[nodiscard]] std::optional<int> namedScrollingColumnOrder() const { return m_namedScrollingColumnOrder; }
+    [[nodiscard]] const std::optional<std::string>& namedScrollingColumnName() const { return m_columnClaim.name; }
+    [[nodiscard]] std::optional<int> namedScrollingColumnOrder() const { return m_columnClaim.order; }
     [[nodiscard]] bool pinned() const {
       return m_attachedTo != nullptr ? m_attachedTo->pinned() : m_placement.arrangement == Arrangement::Pinned;
     }
@@ -669,9 +668,11 @@ namespace andromeda {
   private:
     [[nodiscard]] CloseSnapshotId captureSnapshot(bool held);
     friend class Cursor;
+    friend class DisplacedWindows;
+    friend class Windows;
     friend class ScratchpadManager;
     friend class ColorManager;
-    friend class Output;
+    friend class ScreenContent;
     friend class Server;
     friend class Popup;
     // Ends a move or resize by the pointer of this window where it is: one that fills the screen or takes a slot in the
@@ -957,9 +958,7 @@ namespace andromeda {
     [[nodiscard]] bool scaleOnlyOpening() const;
     // A built-in popin, zoom, or slide open offsets the presented box inside the box the layout assigned it, until
     // the fade that drives it reaches rest.
-    [[nodiscard]] bool openingInsetPending() const {
-      return m_openingScale < 1.0 || m_openingSlide != 0 || m_openingFrom.has_value();
-    }
+    [[nodiscard]] bool openingInsetPending() const { return m_openingInset.active(); }
     [[nodiscard]] bool openingInsetActive() const {
       return openingInsetPending() && (tiledOpeningActive() || fullscreenOpeningActive());
     }
@@ -1145,6 +1144,7 @@ namespace andromeda {
     // terminal that retitles per command would otherwise pay the whole rule set on each one. Window state is part of
     // the key because `match.is_focused` and its siblings make it a matching criterion, not just a consumer of the
     // result.
+    [[nodiscard]] RuleIdentityRef ruleIdentity() const;
     [[nodiscard]] const ResolvedWindowRule& resolvedRules();
 
     // What game() read for this app id.
@@ -1160,56 +1160,15 @@ namespace andromeda {
     std::optional<std::string> m_gameAppId;
     bool m_launchedAsGame = false;
     bool m_desktopEntryGame = false;
-    // Cache for resolvedRules(); m_rulesGeneration 0 means never resolved.
-    ResolvedWindowRule m_rules;
-    uint64_t m_rulesGeneration = 0;
-    std::optional<std::string> m_rulesAppId;
-    std::optional<std::string> m_rulesTitle;
-    std::optional<std::string> m_rulesXdgTag;
-    ContentType m_rulesContentType = ContentType::None;
-    WindowRuleState m_rulesState;
+    CurrentRules m_currentRules;
     // The state applyDynamicRules last applied effects for. Any resolvedRules() caller refreshes the cache above, so
     // only this tells a transition whether the effects on screen still match the window's state.
     WindowRuleState m_appliedRuleState;
-    // Alone effects: one of the four size effects applies while the window is alone, and the window remembers which
-    // one to undo once it is not alone anymore.
-    bool m_aloneEffectsActive = false;
-    enum class AloneAction {
-      None,
-      Fullscreen,
-      MaximizeToEdges,
-      Maximize,
-      Width,
-    };
-    AloneAction m_aloneAction = AloneAction::None;
-    ResolvedWindowRule m_lastAloneDelta;
-    std::optional<double> m_aloneSavedWidthFrac;
-    // What the opening configure seeded from an alone-only rule, so map can hand that state to the alone effect.
-    enum class AloneSeed : uint8_t {
-      None,
-      Fullscreen,
-      MaximizeToEdges,
-      Maximize,
-    };
-    AloneSeed m_aloneOpeningSeed = AloneSeed::None;
-    // Latest settled opening rules, plus every earlier resolution considered. The history keeps an earlier one-shot
-    // value from replaying when independent identity signals temporarily remove and then restore it.
-    ResolvedWindowRule m_initialRules;
-    std::vector<ResolvedWindowRule> m_initialRuleHistory;
-    WindowRuleState m_initialRuleState;
-    std::optional<std::string> m_initialRulesAppId;
-    std::optional<std::string> m_initialRulesTitle;
-    std::optional<std::string> m_initialRulesXdgTag;
-    ContentType m_initialRulesContentType = ContentType::None;
-    std::optional<std::string> m_namedScrollingColumnName;
-    std::optional<int> m_namedScrollingColumnOrder;
-    // True for the member that created its current named scrolling column.
-    // Its own late width rule still applies after peers have joined.
-    bool m_ownsNamedScrollingColumnExtent = false;
-    // The display the column this window opens in takes, from its opening rules.
-    std::optional<ColumnDisplay> m_ruleColumnDisplay;
+    AloneEffect m_alone;
+    OpeningRules m_opening;
+    ColumnClaim m_columnClaim;
 
-    Server* m_server = nullptr;
+    const ModelContext& m_model;
     CloseSnapshots& m_closeSnapshots;
     wlr_xdg_toplevel* m_toplevel = nullptr;
     wlr_xwayland_surface* m_xsurface = nullptr;
@@ -1322,36 +1281,23 @@ namespace andromeda {
     ConfigureState m_configureState = ConfigureState::Unmapped;
     bool m_placeShows = false;
     bool m_hasEverMapped = false;
-    bool m_launchPlacementPending = false;
-    std::shared_ptr<WorkspaceLaunchAnchor> m_launchWorkspace;
-    std::string m_launchScratchpad;
-    std::optional<std::string> m_launchToken;
-    // The launch this view ends on its first map; activation and token destroy clear m_launchToken before map.
-    std::optional<std::string> m_launchBusyToken;
-    std::string m_launchWorkspaceId;
-    wl_event_source* m_launchPlacementTimer = nullptr;
+    LaunchOrigin m_launch;
     struct LaunchReceiptWatch {
       FirstMapReceipt receipt;
       std::weak_ptr<FirstMapPlacementReply> reply;
     };
     std::optional<LaunchReceiptWatch> m_launchReceipt;
+    // The launch this view ends on its first map; activation and token destroy drop its token before map.
+    std::optional<std::string> m_launchBusyToken;
     // Sticky for the exact fresh document root: it is not a crash/session recovery on later remaps either.
     bool m_guardedOpening = false;
     // The raw pre-map set_parent request. wlroots discards an unmapped target,
     // but its presence still determines the window's opening layout policy.
     bool m_openingParentRequested = false;
-    // Saved client state commonly requests maximization while the surface is
-    // opening. Layout policy owns that transition; later requests are valid.
-    bool m_acceptClientMaximizeRequests = false;
-    // With honor_restored_maximize off, suppress a restored maximize re-assert
-    // only through the first root commit after the opening gate.
-    bool m_consumeRestoredMaximizeRequest = false;
+    ClientMaximizeGate m_clientMaximize;
     bool m_openingTile = false;
     bool m_openingSplitTile = false;
-    wl_event_source* m_acceptClientMaximizeIdle = nullptr;
     wl_event_source* m_effectSelectionIdle = nullptr;
-    // Configure serial whose acknowledgement opens the gate when one was outstanding after the map dispatch.
-    std::optional<uint32_t> m_acceptClientMaximizeSerial;
     // False until the first setPosition/animateTo places the node; the initial
     // placement snaps (avoids animating from the default (0,0) world origin).
     bool m_positioned = false;
@@ -1415,14 +1361,11 @@ namespace andromeda {
     MotionAnchor m_layoutMotionAnchor{};
     // Inset a built-in windows_in style starts an opener at, interpolated to rest by the fade: a popin or zoom scale
     // (1.0 = none) and a slide offset in logical pixels (0 = none).
-    double m_openingScale = 1.0;
+    OpeningInset m_openingInset;
     // A float's presented size while windows_in runs; the client's first commits do not resize the opening frame.
     std::optional<std::array<int, 2>> m_openingFloatingSize;
     // The size the client last drew as a plain float; unset once the compositor asks for another size.
     std::optional<ClientSize> m_ownFloatSize;
-    int m_openingSlide = 0;
-    // Rulebook P15: the launch icon's layout box a popin or zoom open grows from instead of its own centre.
-    std::optional<wlr_box> m_openingFrom;
     // The launch icon's box from the first map, until the opening takes it.
     std::optional<wlr_box> m_launchIconBox;
     // The dock icon a taskbar set for this window (foreign-toplevel set_rectangle), in layout coordinates: minimize
@@ -1433,9 +1376,6 @@ namespace andromeda {
     uint64_t m_restoreTransition = 0;
     // Changed only through transitionPlacement.
     Placement m_placement;
-    std::optional<FloatRestore> m_snapRestore;
-    wlr_box m_snappedBox{};
-    std::optional<wlr_box> m_fullscreenRestoreBox;
     // The toplevel's fullscreen state as of its last commit, so the commit that leaves fullscreen can be detected.
     bool m_committedFullscreen = false;
     CommitLook m_commitLook;
@@ -1471,8 +1411,6 @@ namespace andromeda {
     bool m_focusDimInitialized = false;
     // Opening identity can settle independently. The first title and first
     // non-none content type each get one chance to add one-shot rule effects.
-    bool m_initialTitleRulesSettled = false;
-    bool m_initialContentTypeRulesSettled = false;
     float m_ruleOpacity = 1.0F;
     bool m_backgroundRender = false;
     PresenceFacts m_presence;
@@ -1482,21 +1420,12 @@ namespace andromeda {
     float m_overviewOpacity = 1.0F;
     AnimatedValue m_peekFade{1.0};
     std::vector<std::unique_ptr<ViewSurfaceWatch>> m_viewSurfaceWatches;
-    std::optional<FloatRestore> m_maximizeRestore;
+    FloatReturn m_floatReturn;
     // Set by a ClientSizedRestore and cleared by the next size request: the client's answer places the float.
     bool m_placeWhenClientSized = false;
-    // The box a maximized float was last placed in, so a refit acts only when its settings moved it.
-    wlr_box m_floatingMaximizedBox{};
     FloatingGeometry m_floating;
-    // Unapplied floating defaults stay in their configured units until the first float transition.
-    std::optional<int> m_pendingFloatingWidthPx;
-    std::optional<int> m_pendingFloatingHeightPx;
-    std::optional<double> m_pendingFloatingWidth;
-    std::optional<double> m_pendingFloatingHeight;
-    std::optional<WindowPosition> m_pendingFloatingPosition;
-    // The scrolling extent to restore when returned to tiled. A pixel rule stays pixel-based until first use.
-    std::optional<int> m_savedScrollingExtentPx;
-    std::optional<double> m_savedScrollingExtent;
+    FloatDefaults m_floatDefaults;
+    SavedExtent m_savedExtent;
 
     wl_listener m_map{};
     wl_listener m_unmap{};

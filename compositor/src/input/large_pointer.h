@@ -16,7 +16,7 @@ struct wlr_xcursor_image;
 namespace andromeda {
 
   class MainLoopWorker;
-  class Server;
+  struct PolicyContext;
 
   // The arrow drawn large at the pointer, so a shaken pointer is found at a glance. It stands in for the cursor image:
   // it grows out of the arrow at its own size and returns into it, its tip on the pointer throughout. A hardware cursor
@@ -24,7 +24,7 @@ namespace andromeda {
   class LargePointer final : public Animatable {
   public:
     // `gone` runs when the picture has returned to its own size and left; the cursor image shows again from there.
-    LargePointer(Server& server, std::function<void()> gone);
+    LargePointer(const PolicyContext& context, std::function<void()> gone);
     ~LargePointer() override;
     LargePointer(const LargePointer&) = delete;
     LargePointer& operator=(const LargePointer&) = delete;
@@ -61,7 +61,7 @@ namespace andromeda {
     void leave();
     static int onHoldTimer(void* data);
 
-    Server& m_server;
+    const PolicyContext& m_context;
     std::function<void()> m_gone;
     wlr_scene_buffer* m_node = nullptr;
     Listener m_nodeDestroy;

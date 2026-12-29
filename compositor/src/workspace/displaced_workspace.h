@@ -1,7 +1,7 @@
 #pragma once
 
 #include "layout/layout.h"
-#include "output/identity.h"
+#include "settings/identity.h"
 
 #include <cstddef>
 #include <cstdint>

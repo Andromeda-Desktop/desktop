@@ -2,8 +2,8 @@
 
 #include "design_tokens.h"
 #include "protocols/glass_material.h"
-#include "scene/animation_settings.h"
-#include "scene/appearance_settings.h"
+#include "settings/animation_settings.h"
+#include "settings/appearance_settings.h"
 #include "wlr.h"
 
 #include <algorithm>

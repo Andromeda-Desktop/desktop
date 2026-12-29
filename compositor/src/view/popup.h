@@ -1,8 +1,8 @@
 #pragma once
+#include "chrome/opening_look.h"
+#include "chrome/popup_motion.h"
 #include "core/animation.h"
-#include "layer/opening_look.h"
 #include "scene/dsk_glass.h"
-#include "scene/popup_motion.h"
 #include "scene/surface_blur.h"
 #include "util/scene_node_ref.h"
 
@@ -17,17 +17,15 @@ struct wlr_scene_tree;
 namespace andromeda {
 
   class Output;
-  class Server;
+  struct ModelContext;
 
   // A popup of this desktop's own clients draws the glass shape it declares over dsk_surface_v1, like a layer surface:
   // true rounded corners, its tint raised by the backdrop density. Other popups draw their client blur region, and the
   // compositor opens and closes them (PopupMotion).
   class Popup : public Animatable {
   public:
-    explicit Popup(
-        wlr_xdg_popup* popup, wlr_scene_tree* parentTree = nullptr, wlr_scene_tree* captureTree = nullptr,
-        Server* server = nullptr
-    );
+    // `parentTree` null: the parent's own scene tree. `captureTree` null: no window capture shows this popup.
+    Popup(const ModelContext& model, wlr_xdg_popup* popup, wlr_scene_tree* parentTree, wlr_scene_tree* captureTree);
     ~Popup() override;
 
     Popup(const Popup&) = delete;
@@ -77,8 +75,8 @@ namespace andromeda {
     void handleDestroy();
     void refreshWindowCapture() const;
 
+    const ModelContext& m_model;
     wlr_xdg_popup* m_popup = nullptr;
-    Server* m_server = nullptr;
     SurfaceBlur m_blur;
     SurfaceShadow m_shadow;
     DskGlass m_glass;

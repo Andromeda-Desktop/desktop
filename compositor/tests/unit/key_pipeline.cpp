@@ -14,7 +14,14 @@ namespace {
 
   constexpr KeyStage kAll[] = {
       KeyStage::AccessibilityFilter,
-      KeyStage::KeyboardMonitor,
+      KeyStage::LargeText,
+      KeyStage::HeldShortcut,
+      KeyStage::CapturedVirtual,
+      KeyStage::Activity,
+      KeyStage::Confirmation,
+      KeyStage::InputCapture,
+      KeyStage::LockPending,
+      KeyStage::ScreenReader,
       KeyStage::EditShortcuts,
       KeyStage::Bindings,
       KeyStage::SnippetMatcher,
@@ -39,7 +46,7 @@ ANDROMEDA_TEST(everyStageSeesTheEventInDocumentedOrder) {
   }
   KeyEvent event;
   CHECK(pipeline.run(event) == KeyResult::Pass);
-  CHECK_EQ(seen, (std::vector<int>{0, 1, 2, 3, 4, 5, 6}));
+  CHECK_EQ(seen, (std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}));
 }
 
 ANDROMEDA_TEST(consumeStopsLaterStages) {
@@ -50,13 +57,13 @@ ANDROMEDA_TEST(consumeStopsLaterStages) {
   }
   KeyEvent event;
   CHECK(pipeline.run(event) == KeyResult::Consume);
-  CHECK_EQ(seen, (std::vector<int>{0, 1, 2, 3}));
+  CHECK_EQ(seen, (std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}));
 }
 
 ANDROMEDA_TEST(replaceHandsTheRewrittenEventToTheNextStage) {
   KeyPipeline pipeline;
   uint32_t seenByClient = 0;
-  pipeline.set(KeyStage::KeyboardMonitor, [](KeyEvent& event) {
+  pipeline.set(KeyStage::LargeText, [](KeyEvent& event) {
     event.keycode = 42;
     return KeyResult::Replace;
   });
@@ -83,7 +90,7 @@ ANDROMEDA_TEST(syntheticEntryStartsAtInputMethodGrab) {
   }
   KeyEvent event;
   pipeline.runAfterBindings(event);
-  CHECK_EQ(seen, (std::vector<int>{5, 6}));
+  CHECK_EQ(seen, (std::vector<int>{12, 13}));
 }
 
 int main() { return RUN_TESTS(); }

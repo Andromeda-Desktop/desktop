@@ -1,6 +1,6 @@
 #pragma once
 
-#include "input/key_assist.h"
+#include "settings/key_assist.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -16,12 +16,12 @@ struct wlr_keyboard_key_event;
 namespace andromeda {
 
   class Keyboard;
-  class Server;
+  struct PolicyContext;
 
   // Joins KeyAssist to the compositor, which treats its keyboard as hardware; mouse keys use the AssistPointer.
   class AssistKeyboard {
   public:
-    explicit AssistKeyboard(Server& server);
+    explicit AssistKeyboard(const PolicyContext& context);
     ~AssistKeyboard();
 
     AssistKeyboard(const AssistKeyboard&) = delete;
@@ -65,7 +65,7 @@ namespace andromeda {
     void arm();
     void retire();
 
-    Server& m_server;
+    const PolicyContext& m_context;
     KeyAssist m_assist;
     std::unique_ptr<wlr_keyboard, KeyboardDeleter> m_keyboard;
     wl_event_source* m_timer = nullptr; // made when a time is first waited for

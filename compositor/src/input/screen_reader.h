@@ -17,22 +17,21 @@ struct wlr_keyboard_key_event;
 namespace andromeda {
 
   class Keyboard;
-  class Server;
+  struct PolicyContext;
 
   // input.accessibility.screen_reader: runs Orca and offers it the keyboard as org.freedesktop.a11y.KeyboardMonitor
   // (docs/accessibility.md §1). The bus name, the process and the timers exist only while the reader is on, and only
   // the process started here may call.
   class ScreenReader {
   public:
-    explicit ScreenReader(Server& server);
+    explicit ScreenReader(const PolicyContext& context);
     ~ScreenReader();
     ScreenReader(const ScreenReader&) = delete;
     ScreenReader& operator=(const ScreenReader&) = delete;
 
     void setEnabled(bool enabled);
     // True: the reader took the key. `modifiers` are those in effect before it; `reserved` keys are never taken.
-    [[nodiscard]] bool
-    key(Keyboard& keyboard, wlr_keyboard_key_event& event, uint32_t modifiers, bool reserved);
+    [[nodiscard]] bool key(Keyboard& keyboard, wlr_keyboard_key_event& event, uint32_t modifiers, bool reserved);
     void forget(const Keyboard& keyboard);
     // Why the reader turned itself off; empty otherwise.
     [[nodiscard]] const std::string& notice() const { return m_notice; }
@@ -59,7 +58,7 @@ namespace andromeda {
     void emit(Keyboard& keyboard, uint32_t code, uint32_t modifiers, bool released);
     void stopRepeat();
 
-    Server& m_server;
+    const PolicyContext& m_context;
     ReaderLife m_life;
     ReaderGrabs m_grabs;
     std::unique_ptr<bus::Client> m_bus;

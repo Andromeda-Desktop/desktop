@@ -1,5 +1,5 @@
 #include "check.h"
-#include "view/frame_pace.h"
+#include "output/frame_pace.h"
 
 #include <algorithm>
 #include <cmath>

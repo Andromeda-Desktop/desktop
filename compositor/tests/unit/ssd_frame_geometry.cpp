@@ -1,4 +1,4 @@
-#include "scene/ssd_frame_geometry.h"
+#include "settings/ssd_frame_geometry.h"
 
 #include "check.h"
 

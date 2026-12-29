@@ -3,10 +3,10 @@
 #include "core/log.h"
 #include "core/process.h"
 #include "core/scanout_keeper.h"
-#include "output/output_settings.h"
 #include "protocols/async_file_writer.h"
 #include "server/dmabuf_modifiers.h"
 #include "server/drm_policy.h"
+#include "settings/output_settings.h"
 #include "util/driver_threads.h"
 #include "wlr.h"
 

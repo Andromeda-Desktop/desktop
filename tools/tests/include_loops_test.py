@@ -22,10 +22,10 @@ def write(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def run(root: Path, allow: Path, trees, flags: list[str]) -> tuple[int, str]:
+def run(root: Path, allow: Path, trees, flags: list[str], part_trees=()) -> tuple[int, str]:
     buf = io.StringIO()
     with redirect_stdout(buf):
-        rc = mod.main(flags, root=root, allow=allow, trees=trees)
+        rc = mod.main(flags, root=root, allow=allow, trees=trees, part_trees=part_trees)
     return rc, buf.getvalue()
 
 
@@ -97,6 +97,33 @@ def main() -> int:
         assert rc == 0 and "1 loops (mod 2)" in out, (rc, out)
         rc, out = run(root, allow, trees, [])
         assert rc == 0 and "ok" in out, (rc, out)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        allow = root / "allow.txt"
+        parts = (("files", "mod/src"),)
+        src = root / "mod/src"
+
+        # One folder, no folder loop: the extra source file of `cursor` closes a loop between classes.
+        write(src / "a/cursor.h", "")
+        write(src / "a/cursor_touch.cpp", '#include "a/seat.h"\n')
+        write(src / "a/seat.h", "")
+        rc, out = run(root, allow, (), ["--update"], parts)
+        assert rc == 0 and "0 loops" in out, (rc, out)
+        write(src / "a/seat.cpp", '#include "a/cursor.h"\n')
+        rc, out = run(root, allow, (), [], parts)
+        assert rc == 1 and "new loop (2): cursor, seat" in out, (rc, out)
+
+        # A move to another folder changes no loop.
+        allow.unlink()
+        rc, out = run(root, allow, (), ["--update"], parts)
+        assert rc == 0 and "files 2" in out, (rc, out)
+        for name in ("seat.h", "seat.cpp"):
+            (src / "b").mkdir(exist_ok=True)
+            (src / "a" / name).rename(src / "b" / name)
+        write(src / "a/cursor_touch.cpp", '#include "b/seat.h"\n')
+        rc, out = run(root, allow, (), [], parts)
+        assert rc == 0 and "files 2" in out, (rc, out)
 
     print("include_loops_test: ok")
     return 0

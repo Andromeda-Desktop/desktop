@@ -2974,6 +2974,16 @@ if build_tests
       depends: pipewire_duck_exe,
       timeout: 90,
     )
+    pipewire_wait_exe = executable('pipewire_wait_test',
+      sources: files('tests/pipewire_wait_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('pipewire_wait', find_program('sh'),
+      args: [files('tests/private_pipewire.sh'), pipewire_wait_exe.full_path()],
+      depends: pipewire_wait_exe,
+      timeout: 90,
+    )
   endif
 
   if dbus_run_session.found()

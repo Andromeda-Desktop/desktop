@@ -1,6 +1,6 @@
 #include "check.h"
-#include "config/effects.h"
-#include "config/section.h"
+#include "settings/effects.h"
+#include "settings/section.h"
 
 #include <algorithm>
 #include <cstdlib>

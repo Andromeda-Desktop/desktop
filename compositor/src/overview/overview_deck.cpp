@@ -1,9 +1,13 @@
+#include "core/render_device.h"
+#include "model/activity_port.h"
 #include "overview/overview_internal.h"
-#include "scene/animation_settings.h"
-#include "scene/appearance_settings.h"
+#include "scene/scene_layers.h"
 #include "scene/surface_shadow.h"
-#include "server/dsk_surface.h"
+#include "settings/animation_settings.h"
+#include "settings/appearance_settings.h"
+#include "surface/dsk_surface.h"
 #include "view/close_snapshots.h"
+#include "view/windows.h"
 
 #include <cairo.h>
 #include <wayland-server-core.h>
@@ -177,7 +181,8 @@ namespace andromeda {
     slot->index = index;
     slot->tree = wlr_scene_tree_create(state.deckTree);
     slot->bake = andromedafx_card_bake_create(
-        m_server->scene(), wl_display_get_event_loop(m_server->display()), m_server->allocator(), m_server->renderer()
+        m_context.model.layers.scene(), wl_display_get_event_loop(m_context.model.device.display()),
+        m_context.model.device.allocator(), m_context.model.device.renderer()
     );
     slot->face = wlr_scene_buffer_create(state.tree, nullptr);
     if (slot->tree == nullptr || slot->bake == nullptr || slot->face == nullptr) {
@@ -228,7 +233,7 @@ namespace andromeda {
       }
     }
     for (const CloseSnapshotId id : slot.closing) {
-      m_server->closeSnapshots().drop(id);
+      m_context.model.windows.closeSnapshots().drop(id);
     }
     slot.closing.clear();
   }
@@ -284,7 +289,7 @@ namespace andromeda {
       card->deckDrawn = false;
     }
     if (left) {
-      m_server->scheduleSuspensionSync();
+      m_context.model.ports.activity->scheduleSuspensionSync();
     }
     state.deckPicks.clear();
     if (state.deckSelection != nullptr) {
@@ -692,7 +697,7 @@ namespace andromeda {
       card->deckDrawn = !card->deckGated;
     }
     if (drawnChanged) {
-      m_server->scheduleSuspensionSync();
+      m_context.model.ports.activity->scheduleSuspensionSync();
     }
 
     // The shadow of the elevation token E3 under every card, one key and one contact.

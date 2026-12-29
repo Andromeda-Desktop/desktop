@@ -2,31 +2,36 @@
 
 #include "config/change.h"
 #include "config/config.h"
+#include "config/loader.h"
 #include "config/overrides.h"
 #include "config/store.h"
+#include "core/auto_rotate.h"
 #include "core/log.h"
 #include "input/cursor.h"
 #include "input/input_capture.h"
-#include "overview/overview.h"
 #include "layer/layer_shell_permissions.h"
 #include "layer/layer_surface.h"
 #include "lock/session_lock.h"
-#include "output/auto_rotate.h"
-#include "output/identity.h"
 #include "output/mode_selection.h"
 #include "output/output.h"
 #include "output/output_configurator.h"
+#include "overview/overview.h"
+#include "overview/snap_assist.h"
 #include "qos/holds.h"
 #include "scene/effect_registry.h"
 #include "scene/effect_selection.h"
-#include "server/desktop_shell.h"
-#include "server/focus.h"
-#include "server/global_shortcut_service.h"
-#include "server/server.h"
-#include "view/view.h"
-#include "view/snap.h"
+#include "seat/focus.h"
+#include "seat/global_shortcut_service.h"
+#include "seat/keybinds.h"
+#include "seat/keyboards.h"
 #include "server/app_menu.h"
-#include "view/snap_assist.h"
+#include "server/server.h"
+#include "settings/identity.h"
+#include "settings/snap.h"
+#include "shell_link/color_manager.h"
+#include "shell_link/desktop_shell.h"
+#include "util/surface_client.h"
+#include "view/view.h"
 #include "wlr.h"
 #include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
@@ -1085,7 +1090,7 @@ namespace andromeda {
   }
 
   nlohmann::json IpcCommands::focusedWindow(Server& server, std::string_view /*arg*/) {
-    View* view = andromeda::focusedWindow(server);
+    View* view = andromeda::focusedWindow(server.policy());
     if (view == nullptr) {
       return nlohmann::json{{"err", "no focused window"}};
     }
@@ -1152,7 +1157,7 @@ namespace andromeda {
     }
     nlohmann::json pools = nlohmann::json::array();
     for (const auto& pool : config().effects.pools) {
-      const auto counts = server.effectHoldCounts(pool);
+      const auto counts = server.effectSlots().holdCounts(pool);
       nlohmann::json members = nlohmann::json::array();
       for (size_t index = 0; index < pool.members.size(); ++index) {
         members.push_back({{"name", pool.members[index]}, {"held", counts[index]}});
@@ -1165,7 +1170,7 @@ namespace andromeda {
       );
     }
     nlohmann::json owners = nlohmann::json::array();
-    for (const View* view : server.sortedEffectViews()) {
+    for (const View* view : server.model().windows.sorted()) {
       const char* id = view->extForeignIdentifier();
       owners.push_back({
           {"type", "window"},
@@ -1192,7 +1197,7 @@ namespace andromeda {
         {"ok",
          {{"presets", std::move(presets)},
           {"pools", std::move(pools)},
-          {"cursor", effectSlotJson(server.cursorEffectSlot())},
+          {"cursor", effectSlotJson(server.effectSlots().cursorSlot())},
           {"owners", std::move(owners)}}}
     };
   }
@@ -1238,8 +1243,8 @@ namespace andromeda {
 
   nlohmann::json IpcCommands::submap(Server& server, std::string_view /*arg*/) {
     nlohmann::json active = nullptr;
-    if (server.inSubmap()) {
-      active = server.activeSubmap();
+    if (server.keybinds().inSubmap()) {
+      active = server.keybinds().activeSubmap();
     }
     return nlohmann::json{{"ok", std::move(active)}};
   }
@@ -1374,6 +1379,7 @@ namespace andromeda {
              {{"active", output->lateLatch().engaged()},
               {"margin_us", output->lateLatch().margin() / 1000},
               {"frames", output->lateLatchFrames()},
+              {"early", output->earlyFrames()},
               {"missed", output->lateLatch().missed()}}},
         };
       }
@@ -1476,9 +1482,9 @@ namespace andromeda {
         continue;
       }
       wlr_surface* surface = view->rootSurface();
-      const wlr_image_description_v1_data* description = server.surfaceTreeHdrDescription(surface);
-      if (description == nullptr) {
-        description = server.surfaceImageDescription(surface);
+      const wlr_image_description_v1_data* description = server.colorPort().surfaceTreeHdrDescription(surface);
+      if (const ColorManager* colorManager = server.colorManager(); description == nullptr && colorManager != nullptr) {
+        description = colorManager->surfaceDescription(surface);
       }
       nlohmann::json entry = {
           {"id", view->extForeignIdentifier() != nullptr ? view->extForeignIdentifier() : ""},
@@ -1560,11 +1566,10 @@ namespace andromeda {
         continue;
       }
       Output* output = view->currentOutput();
-      const bool asyncHint = output != nullptr
-          ? output->clientTearingHintAsync(view.get())
-          : wlr_tearing_control_manager_v1_surface_hint_from_surface(
-                server.tearingControlManager(), view->rootSurface()
-            ) == WP_TEARING_CONTROL_V1_PRESENTATION_HINT_ASYNC;
+      const bool asyncHint = server.tearingControlManager() != nullptr
+          && wlr_tearing_control_manager_v1_surface_hint_from_surface(
+                 server.tearingControlManager(), view->rootSurface()
+             ) == WP_TEARING_CONTROL_V1_PRESENTATION_HINT_ASYNC;
       nlohmann::json entry = {
           {"id", view->extForeignIdentifier() != nullptr ? view->extForeignIdentifier() : ""},
           {"app_id", view->appId() != nullptr ? view->appId() : ""},
@@ -1592,7 +1597,7 @@ namespace andromeda {
   }
 
   nlohmann::json IpcCommands::keyboardLayouts(Server& server, std::string_view /*arg*/) {
-    const auto state = server.keyboardLayoutState();
+    const auto state = server.keyboards().layoutState();
     if (!state.has_value()) {
       return nlohmann::json{{"err", "no keyboard"}};
     }
@@ -1605,7 +1610,7 @@ namespace andromeda {
       return nlohmann::json{{"err", "unknown action: " + std::string(arg)}};
     }
     std::string error;
-    server.executeKeybindAction(bind, KeybindSource::Program, &error);
+    server.keybinds().executeKeybindAction(bind, KeybindSource::Program, &error);
     if (!error.empty()) {
       return nlohmann::json{{"err", error}};
     }
@@ -1654,7 +1659,7 @@ namespace andromeda {
     }
     toml::table overrides = configStore().overrides();
     configoverrides::overlay(overrides, *delta);
-    const ConfigReloadResult result = configStore().applyOverrides(std::move(overrides), true, error);
+    const ConfigReloadResult result = configLoader().applyOverrides(std::move(overrides), true, error);
     if (!result.success) {
       return nlohmann::json{{"err", error}};
     }
@@ -1703,7 +1708,7 @@ namespace andromeda {
       }
     }
     // Dropping an override can uncover a file value whose warning it hid; that is no reason to keep the override.
-    const ConfigReloadResult result = configStore().applyOverrides(std::move(overrides), false, error);
+    const ConfigReloadResult result = configLoader().applyOverrides(std::move(overrides), false, error);
     if (!result.success) {
       return nlohmann::json{{"err", error}};
     }

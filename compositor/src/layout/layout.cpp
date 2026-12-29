@@ -1,10 +1,6 @@
 #include "layout/layout.h"
 
 #include "layout/layout_settings.h"
-#include "layout/dwindle.h"
-#include "layout/floating.h"
-#include "layout/master.h"
-#include "layout/scrolling.h"
 
 #include <algorithm>
 #include <cmath>
@@ -208,20 +204,6 @@ namespace andromeda {
       }
     }
     return best;
-  }
-
-  std::unique_ptr<Layout> createLayout(LayoutMode mode) {
-    switch (mode) {
-    case LayoutMode::Dwindle:
-      return std::make_unique<DwindleLayout>();
-    case LayoutMode::Master:
-      return std::make_unique<MasterStackLayout>();
-    case LayoutMode::Scrolling:
-      return std::make_unique<ScrollingLayout>();
-    case LayoutMode::Floating:
-      return std::make_unique<FloatingLayout>();
-    }
-    std::unreachable();
   }
 
   uint32_t resizeEdgesForPoint(const wlr_box& box, double cx, double cy) {

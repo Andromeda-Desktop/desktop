@@ -1,15 +1,18 @@
 #include "input/large_pointer.h"
 
 #include "core/animation_loop.h"
+#include "core/event_time.h"
+#include "core/render_device.h"
 #include "design_tokens.h"
-#include "util/main_loop_worker.h"
-#include "input/event_time.h"
 #include "output/output.h"
-#include "scene/animation_settings.h"
-#include "scene/appearance_settings.h"
+#include "output/screens.h"
+#include "policy/policy_context.h"
+#include "scene/scene_layers.h"
 #include "scene/text_buffer.h"
 #include "scene/update_batch.h"
-#include "server/server.h"
+#include "settings/animation_settings.h"
+#include "settings/appearance_settings.h"
+#include "util/main_loop_worker.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -107,8 +110,9 @@ namespace andromeda {
     double tipY;
   };
 
-  LargePointer::LargePointer(Server& server, std::function<void()> gone) : m_server(server), m_gone(std::move(gone)) {
-    m_server.animationLoop().add(*this);
+  LargePointer::LargePointer(const PolicyContext& context, std::function<void()> gone)
+      : m_context(context), m_gone(std::move(gone)) {
+    m_context.model.animation.add(*this);
   }
 
   LargePointer::~LargePointer() {
@@ -116,13 +120,13 @@ namespace andromeda {
     if (m_holdTimer != nullptr) {
       wl_event_source_remove(m_holdTimer);
     }
-    m_server.animationLoop().remove(*this);
+    m_context.model.animation.remove(*this);
   }
 
   void LargePointer::prepare(const std::string& theme, int size) {
     // One image serves every output: the sharpest one needs the most pixels, and the others draw it smaller.
     double scale = 1.0;
-    for (const auto& output : m_server.outputs()) {
+    for (const auto& output : m_context.model.screens.all()) {
       scale = std::max(scale, static_cast<double>(output->wlr()->scale));
     }
     const Source source{.theme = theme, .size = size, .scale = scale};
@@ -130,7 +134,9 @@ namespace andromeda {
       return;
     }
     if (m_worker == nullptr) {
-      m_worker = std::make_unique<MainLoopWorker>(wl_display_get_event_loop(m_server.display()), "andro-pointer");
+      m_worker = std::make_unique<MainLoopWorker>(
+          wl_display_get_event_loop(m_context.model.device.display()), "andro-pointer"
+      );
     }
     m_reading = source;
     m_worker->post<Pixels>(
@@ -173,7 +179,7 @@ namespace andromeda {
       return;
     }
     // The root's newest child is drawn last, over the lock screen too.
-    m_node = wlr_scene_buffer_create(&m_server.scene()->tree, nullptr);
+    m_node = wlr_scene_buffer_create(&m_context.model.layers.scene()->tree, nullptr);
     if (m_node == nullptr) {
       return;
     }
@@ -196,7 +202,8 @@ namespace andromeda {
     m_shakenMsec = monotonicMsec();
     if (!m_holdArmed) {
       if (m_holdTimer == nullptr) {
-        m_holdTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_server.display()), onHoldTimer, this);
+        m_holdTimer =
+            wl_event_loop_add_timer(wl_display_get_event_loop(m_context.model.device.display()), onHoldTimer, this);
       }
       wl_event_source_timer_update(m_holdTimer, kHoldMsec);
       m_holdArmed = true;
@@ -231,7 +238,7 @@ namespace andromeda {
       return;
     }
     m_growth.steerSpring(target, motionSpring(target > 0.0 ? Tokens::springOpen : Tokens::springClose));
-    for (const auto& output : m_server.outputs()) {
+    for (const auto& output : m_context.model.screens.all()) {
       output->requestFrame();
     }
   }
@@ -283,7 +290,7 @@ namespace andromeda {
 
   void LargePointer::place() {
     const Picture& picture = m_large != nullptr ? *m_large : *m_arrow;
-    const Output* output = m_server.outputAt(m_x, m_y);
+    const Output* output = m_context.model.screens.at(m_x, m_y);
     const double pixels = output != nullptr ? output->wlr()->scale : 1.0;
     const wlr_box screen = output != nullptr ? output->layoutBox() : wlr_box{};
 
@@ -298,7 +305,7 @@ namespace andromeda {
 
     const int left = static_cast<int>(std::floor(x));
     const int top = static_cast<int>(std::floor(y));
-    const SceneUpdateBatch batch(m_server.scene());
+    const SceneUpdateBatch batch(m_context.model.layers.scene());
     if (m_drawn != &picture) {
       wlr_scene_buffer_set_buffer(m_node, picture.buffer);
       m_drawn = &picture;

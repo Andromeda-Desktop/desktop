@@ -1,7 +1,7 @@
 #pragma once
 
-#include "config/effects.h"
 #include "scene/effect_selection.h"
+#include "settings/effects.h"
 
 #include <string>
 #include <vector>

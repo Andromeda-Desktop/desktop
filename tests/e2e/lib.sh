@@ -224,6 +224,8 @@ with_noctalia() {
       # The bar reserves its edge when it maps and moves windows aside: a window position read before then is stale.
       bar_mapped() { "$ANDROMEDA" layers --json 2> /dev/null | jq -e "[.. | objects | select((.namespace? // \"\") | startswith(\"andromeda-bar\")) | select(.mapped == true)] | length > 0" > /dev/null; }
       poll_for 5 bar_mapped || true
+      # Without a GPU the first frames compile their shaders for seconds, and no other request is answered meanwhile.
+      "$ANDROMEDA" settle > /dev/null 2>&1 || true
       eval "$1"
     ' _ "$1"
   # DESK_LAYOUT_STRICT=1, set by the script: the shell looks for these.

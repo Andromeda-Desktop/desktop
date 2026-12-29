@@ -1,7 +1,7 @@
 #pragma once
 
+#include "chrome/popup_motion.h"
 #include "core/animation.h"
-#include "scene/popup_motion.h"
 #include "util/scene_node_ref.h"
 
 #include <wayland-server-core.h>
@@ -12,7 +12,7 @@ struct wlr_xwayland_surface_configure_event;
 
 namespace andromeda {
 
-  class Server;
+  struct PolicyContext;
 
   // An X11 context menu, tooltip, combo dropdown, or drag icon, override-redirect or typed as one. The X client
   // positions it in layout coordinates and the compositor only shows it there, above every window. Its scene node
@@ -20,7 +20,7 @@ namespace andromeda {
   class XwaylandUnmanaged : public Animatable {
   public:
     // `xsurface` must be associated with a wl_surface.
-    XwaylandUnmanaged(Server& server, wlr_xwayland_surface* xsurface);
+    XwaylandUnmanaged(const PolicyContext& context, wlr_xwayland_surface* xsurface);
     ~XwaylandUnmanaged() override;
 
     XwaylandUnmanaged(const XwaylandUnmanaged&) = delete;
@@ -54,7 +54,7 @@ namespace andromeda {
     // Hand the keyboard back to the activated view when this window holds it.
     void releaseKeyboard();
 
-    Server& m_server;
+    const PolicyContext& m_context;
     wlr_xwayland_surface* m_xsurface = nullptr;
     wlr_scene_tree* m_tree = nullptr;
     SceneNodeRef<wlr_scene_tree> m_surfaces;

@@ -1,4 +1,5 @@
 #include "check.h"
+#include "layout/create_layout.h"
 #include "layout/floating.h"
 #include "layout/scrolling.h"
 
