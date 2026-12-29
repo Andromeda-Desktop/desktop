@@ -30,8 +30,7 @@ git -C "$ROOT" ls-files -co --exclude-standard -z -- . ':(exclude)link' |
 
 # Kept between runs: compiled objects, Rust crates and libghostty (tools/ci-cache.sh keeps them for CI).
 CACHE=$OUT/cache
-mkdir -p "$CACHE"/{ccache,cargo,target,libghostty-vt} "$OUT/src/system/target"
-[[ -f $OUT/src/andromeda-term/libghostty-vt/.version ]] || cp -a "$CACHE/libghostty-vt" "$OUT/src/andromeda-term/"
+mkdir -p "$CACHE"/{ccache,cargo,target,helpers} "$OUT/src/system/target"
 link_bins=()
 for t in "${scripts[@]}"; do
   case ${t##*/} in
@@ -66,10 +65,11 @@ docker image inspect "andromeda-build:ubuntu-$VERSION" > /dev/null 2>&1 || {
   exit 2
 }
 source "$ROOT/tools/ubuntu-image.sh"
+take_libghostty "$OUT/src" "$CACHE"
 make_image andromeda-e2e "$VERSION" "andromeda-build:ubuntu-$VERSION" << EOF
 FROM andromeda-build:ubuntu-$VERSION
 RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends \
-  libei-dev libxcb-xtest0-dev dbus dbus-bin libglib2.0-bin grim wtype jq wl-clipboard foot imagemagick ffmpeg pipewire pipewire-bin wireplumber \
+  libei-dev libxcb-xtest0-dev dbus dbus-bin libglib2.0-bin grim wtype jq wl-clipboard foot imagemagick ffmpeg ffmpegthumbnailer pipewire pipewire-bin wireplumber \
   pulseaudio-utils gstreamer1.0-tools xdotool mpv flatpak libgl1-mesa-dri mesa-vulkan-drivers fonts-inter fonts-noto-core \
   fonts-noto-color-emoji python3-gi python3-dbus python3-pil gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
   gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-pipewire qt6-base-dev qt6-wayland protobuf-compiler libprotobuf-dev libclang-dev xxd sound-theme-freedesktop playerctl zenity qt6-xdgdesktopportal-platformtheme \
@@ -93,11 +93,12 @@ for card in /dev/dri/card*; do
   gpu+=(--device "$card" -e "VKMS_CARD=$card" --group-add "$(stat -c %g "$card")")
 done
 # quickshare and link_mirror unshare a user and net namespace, which the default seccomp profile refuses; the picture
-# loaders' sandbox (bwrap) also mounts, which Docker's AppArmor profile refuses.
-docker run --rm --security-opt seccomp=unconfined --security-opt apparmor=unconfined --user "$(id -u):$(id -g)" "${gpu[@]}" -e HOME=/tmp --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT/src:/src" -w /src \
-  -v "$CACHE/ccache:/ccache" -e CCACHE_DIR=/ccache -e CCACHE_BASEDIR=/src -e CCACHE_NOHASHDIR=1 -e CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime -e CCACHE_MAXSIZE=3G -v "$CACHE/cargo:/tmp/.cargo" -v "$CACHE/target:/src/system/target" "${build_env[@]}" \
+# loaders' sandbox (bwrap) also mounts, which Docker's AppArmor profile refuses, and needs a /proc without masked paths.
+# Root with CAP_SYS_ADMIN only until tools/ubuntu-e2e-session.sh has set up the user's cgroup and becomes that user.
+docker run --rm --cgroupns=private --cap-add SYS_ADMIN --security-opt seccomp=unconfined --security-opt apparmor=unconfined --security-opt systempaths=unconfined "${gpu[@]}" -e HOME=/tmp --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT/src:/src" -w /src \
+  -v "$CACHE/ccache:/ccache" -e CCACHE_DIR=/ccache -e CCACHE_BASEDIR=/src -e CCACHE_NOHASHDIR=1 -e CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime -e CCACHE_MAXSIZE=3G -v "$CACHE/cargo:/tmp/.cargo" -v "$CACHE/target:/src/system/target" -v "$CACHE/helpers:/helpers" "${build_env[@]}" \
   "${link_mount[@]}" -e USER="$(id -un)" -e E2E_PASSWORD=andromeda-e2e -e "NOCTALIA=${NOCTALIA:-/src/shell/build-debug/andromeda-shell}" \
-  -e SCRIPTS="${scripts[*]}" -e UBUNTU_E2E_SHARD -e PORTAL=/usr/libexec/xdg-desktop-portal "$IMAGE" bash -c '
+  -e SCRIPTS="${scripts[*]}" -e UBUNTU_E2E_SHARD -e PORTAL=/usr/libexec/xdg-desktop-portal "$IMAGE" tools/ubuntu-e2e-session.sh "$(id -u)" "$(id -g)" '
   set -o pipefail
   step() { echo "time: $((SECONDS / 60))m$((SECONDS % 60))s $1"; }
   # A setup that failed halfway leaves a dir without build.ninja; remove it and set up again. Setups mostly wait on one
@@ -133,6 +134,8 @@ docker run --rm --security-opt seccomp=unconfined --security-opt apparmor=unconf
     setup andromeda-app-kit build --buildtype=debug & setups+=($!)
     for pid in "${setups[@]}"; do wait "$pid" || exit 10; done
     step "set up" >&3
+    # The Rust programs that meson builds compile in one kept dir: three projects hold those of the preview.
+    export CARGO_TARGET_DIR=/helpers
     # -k0: one run shows every compile error, not only the first.
     meson compile -C compositor/build-debug --ninja-args=-k0 &&
       ninja -C compositor/build-debug meson-test-prereq && step compositor >&3 &&
@@ -206,7 +209,9 @@ docker run --rm --security-opt seccomp=unconfined --security-opt apparmor=unconf
     case $rc in
       0) echo "pass $n" ;;
       77) echo "skip $n"; grep -m 1 "^SKIP:" "$d/$n.log" || true ;;
-      *) echo "FAIL $n"; why "$n"; echo "$n" >> /src/e2e-failed.txt ;;
+      *) echo "FAIL $n"; why "$n"; echo "$n" >> /src/e2e-failed.txt
+        mkdir -p "/src/e2e-logs/$n"
+        find artifacts -name "*.png" -newer "$d/started" -exec cp {} "/src/e2e-logs/$n/" \; ;;
     esac
   done
   step scripts
@@ -215,7 +220,7 @@ docker run --rm --security-opt seccomp=unconfined --security-opt apparmor=unconf
   [ ! -s /src/e2e-failed.txt ] || exit 12
 ' || status=$?
 ccache_misses "$IMAGE" "$CACHE/ccache" > "$OUT/ccache-misses"
-[[ ! -f $OUT/src/andromeda-term/libghostty-vt/.version ]] || rsync -a --delete "$OUT/src/andromeda-term/libghostty-vt/" "$CACHE/libghostty-vt/"
+keep_libghostty "$OUT/src" "$CACHE"
 # What failed and its last words, so the job log on GitHub answers without the artifact.
 if [[ $status == 1[12] ]]; then
   grep -E "^ *[0-9]+/[0-9]+ .*(FAIL|TIMEOUT|ERROR)|check failed|_test: FAIL" "$OUT/src/unit.log" | head -n 40 || true
