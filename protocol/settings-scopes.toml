@@ -436,6 +436,7 @@ message = [
   "window_rule[].outer_border_width",
   "window_rule[].qos",
   "window_rule[].shadow",
+  "window_rule[].show_fps",
   "window_rule[].tearing",
   "window_rule[].title_bar",
   "window_rule[].title_bar_buttons",

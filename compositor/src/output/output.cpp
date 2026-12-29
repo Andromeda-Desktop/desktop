@@ -3287,13 +3287,7 @@ namespace andromeda {
     const bool tearingPolicyRequested = tearingAllowed(tearing);
 
     bool tearingFrameEligible = tearingPolicyRequested;
-    if (!configuredTearingAllowed()) {
-      m_tearingFallbackReason.clear();
-    } else if (tearing.view == nullptr) {
-      m_tearingFallbackReason.clear();
-    } else if (tearing.rule && !*tearing.rule) {
-      m_tearingFallbackReason.clear();
-    } else if (!tearing.rule && !tearing.asyncHint) {
+    if (!tearingPolicyRequested) {
       m_tearingFallbackReason.clear();
     } else if (m_model.session.locked()) {
       tearingFrameEligible = false;

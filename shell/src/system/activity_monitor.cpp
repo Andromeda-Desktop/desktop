@@ -93,6 +93,7 @@ void ActivityMonitor::updateSampling() {
     m_sampleTimer.stop();
     return;
   }
+  m_activity.forgetRates();
   m_userUnits.refresh();
   sampleNow();
   m_sampleTimer.startRepeating(std::chrono::duration_cast<std::chrono::milliseconds>(kSampleInterval), [this]() { sampleNow(); });

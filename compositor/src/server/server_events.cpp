@@ -387,6 +387,14 @@ namespace andromeda {
       if (result.change.windowRules && m_appsBus != nullptr) {
         m_appsBus->windowRulesChanged();
       }
+      // A rule can turn an open window into a game, and clients of the window list hear it from this event.
+      if (result.change.windowRules) {
+        scheduleIpcWindowsEvent(false);
+        // A game that draws nothing meanwhile still loses its counter at once.
+        for (const auto& view : views()) {
+          view->syncFpsBadge();
+        }
+      }
       if (result.change.colors || result.change.appearance) {
         m_frontDoor->notify(FrontDoor::Notice::Theme);
       }
