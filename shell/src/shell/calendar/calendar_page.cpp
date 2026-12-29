@@ -506,10 +506,11 @@ void CalendarPage::doLayout(Renderer& renderer, float contentWidth, float bodyHe
     if (std::abs(height - m_eventsHeight) >= kCalendarLayoutEpsilon) {
       m_eventsHeight = height;
       m_eventsScroll->setSize(m_eventsScroll->width(), height);
-      fitEvents(renderer, contentWidth, bodyHeight);
-      m_rootLayout->setSize(contentWidth, bodyHeight);
       PanelManager::instance().refresh();
     }
+    // The new page can be taller, and a restored scroll offset needs the height the list ends up with.
+    fitEvents(renderer, contentWidth, bodyHeight);
+    m_rootLayout->setSize(contentWidth, bodyHeight);
   }
   if (m_grid != nullptr) {
     if (!m_monthStrip.running()) {
