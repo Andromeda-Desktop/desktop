@@ -2078,6 +2078,7 @@
         "network": "No connection to Flathub",
         "old": "Needs a newer Flatpak",
         "other": "Couldn’t install",
+        "permissions": "Now wants more access than shown",
         "signature": "Stopped: not signed by Flathub",
         "space": "Not enough space",
         "timeout": "Flathub did not answer"
