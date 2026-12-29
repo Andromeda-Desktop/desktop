@@ -1,4 +1,4 @@
-#include "view/frame_limit.h"
+#include "output/frame_limit.h"
 
 #include <algorithm>
 #include <ctime>

@@ -7,6 +7,7 @@
 #include "output/configured_commit.h"
 #include "output/cursor_plane_pace.h"
 #include "output/direct_scanout.h"
+#include "output/frame_pace.h"
 #include "output/frame_schedule.h"
 #include "output/hdr_metadata.h"
 #include "output/hdr_transition.h"
@@ -23,7 +24,6 @@
 #include "settings/value_parse.h"
 #include "util/listener.h"
 #include "util/tracked.h"
-#include "view/frame_pace.h"
 
 #include <array>
 #include <chrono>

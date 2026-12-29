@@ -26,6 +26,7 @@
 #include "output/connector_hdr_state.h"
 #include "output/cursor_plane_pace.h"
 #include "output/format_sequence.h"
+#include "output/frame_limit.h"
 #include "output/frame_schedule.h"
 #include "output/gamma_transition.h"
 #include "output/hdr_format.h"
@@ -47,7 +48,6 @@
 #include "surface/client_protocols.h"
 #include "surface/dsk_surface.h"
 #include "surface/fifo.h"
-#include "view/frame_limit.h"
 #include "wlr.h"
 
 extern "C" {

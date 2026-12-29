@@ -1,7 +1,7 @@
 #pragma once
 
 #include "core/precise_timer.h"
-#include "view/frame_pace.h"
+#include "output/frame_pace.h"
 
 #include <cstdint>
 #include <deque>
