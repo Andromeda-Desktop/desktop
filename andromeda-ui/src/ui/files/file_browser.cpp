@@ -40,6 +40,11 @@
 #include "ui/files/tab_strip.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/files.h"
+#include "tokens/grid.h"
+#include "tokens/list.h"
+#include "tokens/sidebar.h"
+#include "tokens/window.h"
 
 #include <algorithm>
 #include <cctype>

@@ -15,6 +15,8 @@
 #include "render/scene/input_area.h"
 #include "shell/panel/panel_manager.h"
 #include "time/time_format.h"
+#include "tokens/note.h"
+#include "tokens/quick_capture.h"
 #include "ui/builders.h"
 #include "ui/controls/input.h"
 #include "ui/palette.h"

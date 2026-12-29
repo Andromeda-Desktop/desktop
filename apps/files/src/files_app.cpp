@@ -22,6 +22,8 @@
 #include "view_store.h"
 #include "smart_folder_sheet.h"
 #include "smart_folders.h"
+#include "tokens/dialog.h"
+#include "tokens/files.h"
 
 #include <algorithm>
 #include <array>

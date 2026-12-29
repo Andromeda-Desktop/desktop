@@ -2,7 +2,7 @@
 
 #include "core/files/file_watcher.h"
 #include "core/log.h"
-#include "design_tokens.h"
+#include "design_token_slots.h"
 #include "theme/builtin_palettes.h"
 #include "theme_files/theme_store.h"
 

@@ -10,6 +10,7 @@
 #include "render/scene/input_area.h"
 #include "shell/keyboard_layout_label.h"
 #include "shell/panel/panel_manager.h"
+#include "tokens/bar.h"
 #include "ui/builders.h"
 #include "ui/controls/context_menu.h"
 #include "ui/controls/context_menu_popup.h"

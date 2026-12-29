@@ -18,6 +18,8 @@
 #include "ui/controls/selection_list.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/sidebar.h"
+#include "tokens/split.h"
 
 #include <algorithm>
 #include <cmath>

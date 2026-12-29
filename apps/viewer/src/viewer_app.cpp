@@ -18,6 +18,7 @@
 #include "dbus/speech/dbus_speech_client.h"
 #include "share/link_share.h"
 #include "wayland/wayland_connection.h"
+#include "tokens/sidebar.h"
 
 #include <gio/gio.h>
 #include <tuple>

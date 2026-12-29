@@ -42,6 +42,7 @@
 #include "ui/style.h"
 #include "util/string_utils.h"
 #include "wayland/wayland_connection.h"
+#include "tokens/bar_scrim.h"
 
 #include <algorithm>
 #include <cerrno>

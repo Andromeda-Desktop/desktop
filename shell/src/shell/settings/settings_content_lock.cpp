@@ -18,6 +18,7 @@
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/settings.h"
 
 #include <algorithm>
 #include <array>

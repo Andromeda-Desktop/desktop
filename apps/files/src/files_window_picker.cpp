@@ -24,6 +24,7 @@
 #include "design_tokens.h"
 #include "protocols/uri.h"
 #include "wayland/wayland_connection.h"
+#include "tokens/files.h"
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include <algorithm>

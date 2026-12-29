@@ -12,6 +12,7 @@
 #include "render/render_context.h"
 #include "render/scene/accessible.h"
 #include "shell/captions/captions_places.h"
+#include "tokens/captions.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"

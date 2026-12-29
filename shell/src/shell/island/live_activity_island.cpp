@@ -60,6 +60,13 @@
 #include "wayland/surface.h"
 #include "wayland/wayland_connection.h"
 #include "wayland/wayland_seat.h"
+#include "tokens/bar.h"
+#include "tokens/button.h"
+#include "tokens/island.h"
+#include "tokens/island_center.h"
+#include "tokens/menu.h"
+#include "tokens/notification.h"
+#include "tokens/toast.h"
 
 #include <algorithm>
 #include <array>

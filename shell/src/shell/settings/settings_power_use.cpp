@@ -16,6 +16,7 @@
 #include "system/screen_on_time.h"
 #include "system/screen_time_service.h"
 #include "time/time_format.h"
+#include "tokens/settings.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"

@@ -29,6 +29,8 @@
 #include "ui/controls/segmented.h"
 #include "ui/style.h"
 #include "wayland/drag_icon_surface.h"
+#include "tokens/button.h"
+#include "tokens/shelf.h"
 
 #include <algorithm>
 #include <cstdio>

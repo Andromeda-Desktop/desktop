@@ -13,6 +13,7 @@
 #include "shell/desktop_layer/edit/widget_style.h"
 #include "shell/desktop_layer/edit/widget_style_panel.h"
 #include "tests/test_check.h"
+#include "tokens/desktop_edit.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 

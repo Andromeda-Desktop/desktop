@@ -2,6 +2,7 @@
 
 #include "i18n/i18n.h"
 #include "render/scene/accessible.h"
+#include "tokens/sidebar.h"
 #include "ui/builders.h"
 #include "ui/controls/selection_list.h"
 #include "ui/style.h"

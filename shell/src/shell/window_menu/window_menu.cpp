@@ -16,6 +16,7 @@
 #include "render/scene/node.h"
 #include "shell/panel/panel_manager.h"
 #include "system/window_rules_service.h"
+#include "tokens/menu.h"
 #include "ui/controls/context_menu.h"
 #include "ui/style.h"
 #include "wayland/layer_surface.h"

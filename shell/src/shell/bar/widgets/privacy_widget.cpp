@@ -5,6 +5,7 @@
 #include "pipewire/pipewire_service.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
+#include "tokens/bar.h"
 #include "ui/builders.h"
 #include "ui/controls/glyph.h"
 #include "ui/style.h"

@@ -1,5 +1,8 @@
 #include "dock/dock_geometry.h"
 
+#include "design_token_slots.h"
+#include "tokens/badge.h"
+#include "tokens/dock.h"
 #include "ui/style.h"
 #include "ui/surface_shadow.h"
 #include "wayland/layer_surface.h"

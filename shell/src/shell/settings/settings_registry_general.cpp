@@ -39,6 +39,7 @@
 #include "util/file_utils.h"
 #include "util/string_utils.h"
 #include "compositors/settings_control.h"
+#include "tokens/dock.h"
 
 #include <algorithm>
 #include <array>

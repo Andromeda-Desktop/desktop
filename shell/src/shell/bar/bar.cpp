@@ -43,6 +43,7 @@
 #include "ui/style.h"
 #include "util/string_utils.h"
 #include "wayland/wayland_connection.h"
+#include "tokens/island_center.h"
 
 #include <algorithm>
 #include <cerrno>

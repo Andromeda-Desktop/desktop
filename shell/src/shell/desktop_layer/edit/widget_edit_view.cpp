@@ -2,6 +2,7 @@
 
 #include "design_tokens.h"
 #include "i18n/i18n.h"
+#include "tokens/desktop_edit.h"
 
 #include <algorithm>
 #include <array>

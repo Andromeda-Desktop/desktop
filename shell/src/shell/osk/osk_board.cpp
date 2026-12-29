@@ -1,6 +1,7 @@
 #include "shell/osk/osk_board.h"
 
 #include "design_tokens.h"
+#include "tokens/osk.h"
 
 #include <algorithm>
 #include <array>

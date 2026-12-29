@@ -25,6 +25,7 @@
 #include "util/string_utils.h"
 #include "compositors/settings_control.h"
 #include "compositors/settings_writes.h"
+#include "tokens/window.h"
 
 #include <algorithm>
 #include <array>

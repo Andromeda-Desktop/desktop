@@ -4,6 +4,8 @@
 #include "app/pane_slide.h"
 #include "core/deferred_call.h"
 #include "render/animation/animation_manager.h"
+#include "tokens/split.h"
+#include "tokens/window.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/flex.h"

@@ -14,6 +14,8 @@
 #include "render/scene/node.h"
 #include "shell/bar/bar_fixed_start.h"
 #include "system/system_monitor_service.h"
+#include "tokens/bar.h"
+#include "tokens/menu.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/context_menu.h"

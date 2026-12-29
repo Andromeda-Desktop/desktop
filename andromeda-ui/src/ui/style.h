@@ -3,6 +3,12 @@
 #include "core/signal.h"
 #include "design_tokens.h"
 #include "render/animation/token_spring.h"
+#include "tokens/island.h"
+#include "tokens/menu.h"
+#include "tokens/range.h"
+#include "tokens/scrollbar.h"
+#include "tokens/switcher.h"
+#include "tokens/toggle.h"
 
 #include <cstdint>
 #include <optional>

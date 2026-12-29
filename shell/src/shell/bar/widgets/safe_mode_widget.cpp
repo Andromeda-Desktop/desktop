@@ -4,6 +4,7 @@
 #include "render/animation/animation_manager.h"
 #include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
+#include "tokens/bar.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/glyph.h"

@@ -46,6 +46,9 @@
 #include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
 #include "core/input/cursor_shape.h"
+#include "tokens/dialog.h"
+#include "tokens/terminal.h"
+#include "tokens/window.h"
 
 #include <algorithm>
 #include <chrono>

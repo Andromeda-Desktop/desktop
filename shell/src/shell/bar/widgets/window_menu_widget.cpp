@@ -27,6 +27,9 @@
 #include "util/string_utils.h"
 #include "wayland/surface.h"
 #include "xdg-shell-client-protocol.h"
+#include "tokens/bar.h"
+#include "tokens/button.h"
+#include "tokens/menu.h"
 
 #include <algorithm>
 #include <cmath>

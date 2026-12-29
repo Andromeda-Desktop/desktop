@@ -45,6 +45,9 @@
 #include "ui/controls/progress_bar.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/empty.h"
+#include "tokens/player.h"
+#include "tokens/sidebar.h"
 #if defined(__APPLE__)
 #include "media_session_macos.h"
 #include "video_surface_macos.h"

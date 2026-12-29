@@ -23,6 +23,7 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "util/safe_regex.h"
+#include "tokens/sidebar.h"
 
 #include <algorithm>
 #include <cassert>
