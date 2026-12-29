@@ -2801,7 +2801,7 @@
       "link-hotspot-allow": "Use hotspot",
       "link-hotspot-always": "Always",
       "link-hotspot-ask": "Use {device}'s hotspot?",
-      "link-hotspot-ask-body": "This is too slow over Bluetooth. Your laptop leaves its Wi-Fi and has no internet until it's done, then joins your Wi-Fi again.",
+      "link-hotspot-ask-body": "This is too slow over Bluetooth. Your laptop may leave its Wi-Fi and have no internet until it's done, then it joins your Wi-Fi again.",
       "link-hotspot-decline": "Not now",
       "link-hotspot-joined": "Joining {device}'s hotspot",
       "link-hotspot-joined-body": "Bluetooth is too slow for this, so your laptop leaves its Wi-Fi for the phone's. Your Wi-Fi comes back when it's done.",
