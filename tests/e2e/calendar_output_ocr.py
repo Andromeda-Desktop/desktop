@@ -20,9 +20,10 @@ def extract_agenda(source, prefix):
         "agenda": (10, max(0, height - 137), width - 37, height - 7),
         "agenda-tight": (10, max(0, height - 95), min(210, width - 10), height - 7),
     }
+    # The cards are module glass: white ink in both schemes.
     for label, region in crops.items():
         crop = gray.crop(region)
-        residual = ImageChops.subtract(crop.filter(ImageFilter.GaussianBlur(6)), crop)
+        residual = ImageChops.subtract(crop, crop.filter(ImageFilter.GaussianBlur(6)))
         ink = residual.point(lambda pixel: 0 if pixel >= 7 else 255)
         ink.resize((crop.width * 4, crop.height * 4), Image.Resampling.NEAREST).save(f"{prefix}-{label}.png")
 
@@ -30,7 +31,7 @@ def load_ink(path):
     with Image.open(path) as image:
         gray = image.convert("L")
     # Remove the slowly changing backdrop, preserving the text stroke shapes.
-    return ImageChops.subtract(gray.filter(ImageFilter.GaussianBlur(3)), gray)
+    return ImageChops.subtract(gray, gray.filter(ImageFilter.GaussianBlur(3)))
 
 
 def crop_text(ink, role):
@@ -40,8 +41,8 @@ def crop_text(ink, role):
     h = ink.height - TIMER_CARD
     box = {
         "month": (17, 15, 169, 41),
-        "day": (10, 334, 172, 358),
-        "first": (26, 368, 140, 392),
+        "day": (10, 368, 190, 392),
+        "first": (26, 402, 140, 426),
         "last": (26, h - 57, 132, h - 39),
     }[role]
     if box[0] < 0 or box[1] < 0 or box[2] > ink.width or box[3] > h:
