@@ -44,6 +44,7 @@ namespace andromeda {
     wlr_scene_node_set_enabled(&m_overviewCards->node, false);
     m_drag = tree();
     m_shellLayers[ZWLR_LAYER_SHELL_V1_LAYER_TOP] = tree();
+    m_desktopPopups = tree();
     m_fullscreen = tree();
     m_raisedScratchpads = tree();
     m_pinned = tree();
@@ -85,11 +86,26 @@ namespace andromeda {
       // Ring illumination stays below panels and pinned content, above dragged windows.
       m_effectLight = wlr_scene_tree_create(&m_scene->tree);
       wlr_scene_node_place_below(&m_effectLight->node, &panels->node);
+      wlr_scene_node_set_enabled(&m_effectLight->node, !m_desktopAlone);
       wlr_scene_set_effect_light_layer(m_scene, m_effectLight);
     } else if (!present && m_effectLight != nullptr) {
       wlr_scene_set_effect_light_layer(m_scene, nullptr);
       wlr_scene_node_destroy(&m_effectLight->node);
       m_effectLight = nullptr;
+    }
+  }
+
+  void SceneLayers::setDesktopAlone(bool alone) {
+    if (m_desktopAlone == alone) {
+      return;
+    }
+    m_desktopAlone = alone;
+    for (wlr_scene_tree* tree :
+         {m_windows, m_scratchpads, m_drag, m_effectLight, m_shellLayers[ZWLR_LAYER_SHELL_V1_LAYER_TOP], m_fullscreen,
+          m_raisedScratchpads, m_pinned, m_xwaylandUnmanaged, m_snapAssist, m_snapFlyout}) {
+      if (tree != nullptr) {
+        wlr_scene_node_set_enabled(&tree->node, !alone);
+      }
     }
   }
 

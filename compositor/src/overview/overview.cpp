@@ -1385,7 +1385,9 @@ namespace andromeda {
     // Pinned windows get no card: the real ones fade over the filmstrip instead of blinking at either end.
     const float chrome = desktopChromeAlpha();
     applyPinnedOpacity(chrome);
-    wlr_scene_node_set_enabled(&m_context.model.layers.pinned()->node, chrome > 0.0F);
+    wlr_scene_node_set_enabled(
+        &m_context.model.layers.pinned()->node, chrome > 0.0F && !m_context.model.layers.desktopAlone()
+    );
     scheduleFrames();
   }
 
@@ -1403,6 +1405,10 @@ namespace andromeda {
       return true;
     }
     if (m_context.model.session.locked()) {
+      return false;
+    }
+    if (m_context.model.layers.desktopAlone()) {
+      kLog.debug("overview open ignored while the desktop is arranged");
       return false;
     }
     // A data-device drag owns wlroots' pointer and keyboard grabs until the initiating button is released. Taking
@@ -2095,9 +2101,11 @@ namespace andromeda {
     if (m_tree != nullptr) {
       wlr_scene_node_set_enabled(&m_tree->node, false);
     }
-    wlr_scene_node_set_enabled(&m_context.model.layers.windows()->node, true);
-    wlr_scene_node_set_enabled(&m_context.model.layers.fullscreen()->node, true);
-    wlr_scene_node_set_enabled(&m_context.model.layers.pinned()->node, true);
+    // The widget editor may have opened meanwhile: the windows stay away for it.
+    const bool windowsShown = !m_context.model.layers.desktopAlone();
+    wlr_scene_node_set_enabled(&m_context.model.layers.windows()->node, windowsShown);
+    wlr_scene_node_set_enabled(&m_context.model.layers.fullscreen()->node, windowsShown);
+    wlr_scene_node_set_enabled(&m_context.model.layers.pinned()->node, windowsShown);
     if (m_active) {
       applyPinnedOpacity(1.0F);
     }

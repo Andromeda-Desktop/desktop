@@ -1584,6 +1584,27 @@
         "on": "{label}, on",
         "unavailable": "{label}, not available: {reason}"
       },
+      "system": {
+        "cores": "{count} core",
+        "cores-plural": "{count} cores",
+        "cpu": "Processor",
+        "disk": "Disk",
+        "down": "Down {rate}",
+        "free": "{size} free",
+        "memory": "Memory",
+        "open": "Open System",
+        "up": "Up {rate}",
+        "used": "{used} of {total} GB"
+      },
+      "volume": {
+        "louder": "Louder",
+        "mute": "Mute",
+        "no-input": "No microphone",
+        "no-output": "No sound output",
+        "none-line": "It shows here once one is connected",
+        "quieter": "Quieter",
+        "unmute": "Unmute"
+      },
       "weather": {
         "choose-place": "Choose Place",
         "dry-all-week": "Dry all week",
@@ -1610,6 +1631,10 @@
         "snow-until": "Snow until {time}",
         "tomorrow": "tomorrow",
         "unavailable-title": "Weather unavailable"
+      },
+      "world": {
+        "here": "Where I am",
+        "line": "{day}, {offset}"
       }
     },
     "edit": {
@@ -1640,6 +1665,8 @@
         "note-tickets": "Book the train",
         "phone": "Phone",
         "review": "Design review",
+        "text": "Water the plants, then call Asha about Saturday.",
+        "text-title": "Good morning",
         "track": "First Bloom"
       },
       "save-failed-body": "The widgets on screen may differ after the next restart.",
@@ -1648,7 +1675,9 @@
       "show-widgets": "Show Widgets",
       "size-large": "Large",
       "size-medium": "Medium",
+      "size-mini": "Mini",
       "size-small": "Small",
+      "sized": "{name}, {size}",
       "tidied": "Widgets tidied",
       "tidy-up": "Tidy Up",
       "undo": "Undo",
@@ -1807,7 +1836,10 @@
         "visualization-mode-wave": "Wave",
         "visualization-mode-wave-rings": "Wave + Rings",
         "wave-thickness": "Wave Thickness",
-        "widget-section": "Widget"
+        "widget-section": "Widget",
+        "zone": "Place",
+        "zone-2": "Second place",
+        "zone-3": "Third place"
       },
       "state": {
         "grid": "Grid"
@@ -1849,7 +1881,9 @@
         "calendar": "Your day",
         "clock": "Clock",
         "focus": "Focus",
+        "graph": "Graph",
         "label": "Label",
+        "month": "Month",
         "music": "Music",
         "notes": "Notes",
         "photo": "Photo",
@@ -1859,7 +1893,18 @@
         "system": "System",
         "visualizer": "Visualizer",
         "volume": "Volume",
-        "weather": "Weather"
+        "weather": "Weather",
+        "world-clock": "World clock"
+      },
+      "variants": {
+        "clock-bold": "Bold clock",
+        "clock-devanagari": "Devanagari clock",
+        "clock-serif": "Serif clock",
+        "clock-stacked": "Stacked clock",
+        "microphone": "Microphone",
+        "photo-arch": "Photo in an arch",
+        "photo-circle": "Round photo",
+        "wave": "Wave"
       },
       "words": {
         "battery": "power charge level laptop phone",
@@ -1867,21 +1912,29 @@
         "calendar": "calendar events schedule agenda next",
         "clock": "time date digital glass",
         "focus": "timer countdown work break pomodoro",
+        "graph": "cpu memory temperature gpu network line gauge",
         "label": "text title heading caption words",
+        "month": "calendar date day today week",
         "music": "media player song album audio track",
         "notes": "note todo tasks key points reminders",
         "photo": "picture image album crop frame",
         "quick-buttons": "wifi bluetooth toggles shortcuts controls",
         "round-visualizer": "sound audio spectrum rings bars wave bloom",
         "sticker": "picture image gif drawing decoration",
-        "system": "cpu memory ram gpu network monitor",
+        "system": "cpu processor memory ram disk network monitor",
         "visualizer": "sound audio spectrum bars wave",
         "volume": "sound speaker microphone mute loud audio",
-        "weather": "forecast temperature rain sun snow sky"
+        "weather": "forecast temperature rain sun snow sky",
+        "world-clock": "time zone analog hands city travel"
       }
     },
     "media": {
       "nothing-playing": "Nothing Playing"
+    },
+    "menu": {
+      "more": "{label} Options",
+      "remove": "Remove Widget",
+      "settings": "Widget Settings"
     },
     "style": {
       "background-color": "Background color",

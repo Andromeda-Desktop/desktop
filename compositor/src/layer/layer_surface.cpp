@@ -31,6 +31,7 @@ extern "C" {
 #include "output/screens.h"
 #include "scene/border_rect.h"
 #include "scene/buffer_copy.h"
+#include "scene/scene_layers.h"
 #include "surface/client_protocols.h"
 #include "surface/dsk_surface.h"
 #include "view/close_snapshots.h"
@@ -813,6 +814,13 @@ namespace andromeda {
     }
     return name.starts_with("andromeda-bar-") || std::ranges::find(kStatus, name) != kStatus.end() ? Stacking::Status
                                                                                                     : Stacking::Normal;
+  }
+
+  bool LayerSurface::arrangesDesktop() const {
+    return m_mapped
+        && m_layerSurface != nullptr
+        && m_layerSurface->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM
+        && stacking() == Stacking::Cover;
   }
 
   wlr_scene_tree* LayerSurface::homeTree(const Output& out, uint32_t layer) const {
@@ -1826,6 +1834,10 @@ namespace andromeda {
       return;
     }
     m_model.ports.overview->onDesktopLayerChanged(output());
+    if (const bool alone = m_model.layerSurfaces.arrangesDesktop(); alone != m_model.layers.desktopAlone()) {
+      m_model.layers.setDesktopAlone(alone);
+      m_model.ports.outputPolicy->refreshOutputPolicies();
+    }
   }
 
   void LayerSurface::handleCommit() {
@@ -1996,6 +2008,10 @@ namespace andromeda {
         }
       }
     }
+  }
+
+  bool LayerSurfaces::arrangesDesktop() const {
+    return std::ranges::any_of(m_surfaces, [](const auto& layer) { return layer->arrangesDesktop(); });
   }
 
   void LayerSurfaces::refreshScales() {
