@@ -37,6 +37,7 @@
 #include "util/string_utils.h"
 
 #include <algorithm>
+#include <array>
 #include <initializer_list>
 #include <atomic>
 #include <cctype>
@@ -50,6 +51,7 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <linux/magic.h>
 #include <memory>
 #include <optional>
@@ -511,9 +513,18 @@ namespace {
     }
   }
 
+  // The login screen takes only these two; every other format goes to it as a baked JPEG.
+  [[nodiscard]] bool isPngOrJpeg(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    std::array<char, 8> head{};
+    in.read(head.data(), head.size());
+    const std::string_view start(head.data(), static_cast<std::size_t>(in.gcount()));
+    return start == "\x89PNG\r\n\x1A\n" || start.starts_with("\xFF\xD8\xFF");
+  }
+
   // Worker thread. Stages `source` as `<stem>.<ext>`. The greeter only shows the image, so the Andromeda lock look is
   // baked into it (no blur work at boot). Until the bake is cached, the raw image is staged and the bake is queued in
-  // `bakes`. Ryoku paints an opaque scene, so its image is copied.
+  // `bakes`. Ryoku paints an opaque scene, so its image is copied, or only made a JPEG.
   // Empty name = not staged; nullopt = the staging dir is not safe.
   [[nodiscard]] std::optional<std::string> stageLockWallpaper(
       const std::filesystem::path& staging, const std::filesystem::path& source, const std::string& stem,
@@ -521,8 +532,10 @@ namespace {
   ) {
     std::filesystem::path from = source;
     std::string installedName = stem + source.extension().string();
-    if (lock.theme != "ryoku") {
-      const std::string key = bakeKey(source, bakes.look);
+    const bool plain = isPngOrJpeg(source);
+    if (lock.theme != "ryoku" || !plain) {
+      const BakeLook look = lock.theme != "ryoku" ? bakes.look : BakeLook{};
+      const std::string key = bakeKey(source, look);
       bakes.keys.insert(key);
       const std::filesystem::path baked = bakeCacheDir() / (key + ".jpg");
       std::error_code ec;
@@ -530,7 +543,10 @@ namespace {
         from = baked;
         installedName = stem + ".jpg";
       } else {
-        bakes.pending.push_back(PendingBake{key, source, baked, bakes.look});
+        bakes.pending.push_back(PendingBake{key, source, baked, look});
+        if (!plain) {
+          return std::string{};
+        }
       }
     }
     std::error_code ec;
