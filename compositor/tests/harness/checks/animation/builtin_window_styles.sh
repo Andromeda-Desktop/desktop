@@ -85,19 +85,6 @@ window_id() {
   "$ANDROMEDA" windows --json | jq -r --arg title "$1" '.[] | select(.title == $title) | .id'
 }
 
-wait_unmapped() {
-  local title=$1
-  for _ in $(seq 100); do
-    if grep -q '^unmapped$' "$ANDROMEDA_RUNTIME_DIR/$title.log" \
-        && ! "$ANDROMEDA" windows --json | jq -e --arg title "$title" 'any(.[]; .title == $title)' > /dev/null; then
-      return 0
-    fi
-    sleep 0.025
-  done
-  echo "timed out waiting for $title to unmap"
-  return 1
-}
-
 sample_rgb() {
   local x=$1 y=$2
   grim "$IMAGE"
@@ -156,14 +143,14 @@ slide_open=$(sample_blue 940 310)
 assert_slide_brighter opening "$fade_open" "$slide_open"
 "$ANDROMEDA" clock-advance 5000
 
-"$ANDROMEDA" msg "window-close:$(window_id style-fade)" > /dev/null
+close_window "$(window_id style-fade)"
 "$ANDROMEDA" clock-advance 2350
 fade_close=$(sample_blue 280 280)
 "$ANDROMEDA" clock-advance 5000
 
 sed -i 's/^style = "fade" # CLOSE_STYLE$/style = "slide" # CLOSE_STYLE/' "$ANDROMEDA_CONFIG"
 "$ANDROMEDA" msg config-reload > /dev/null
-"$ANDROMEDA" msg "window-close:$(window_id style-slide)" > /dev/null
+close_window "$(window_id style-slide)"
 "$ANDROMEDA" clock-advance 2350
 slide_close=$(sample_blue 940 310)
 assert_slide_brighter closing "$fade_close" "$slide_close"
@@ -179,7 +166,7 @@ if ((popin_x < 98 || popin_x > 102 || popin_y < 438 || popin_y > 442 \
   echo "popin window did not settle at its configured box: $popin_x $popin_y $popin_w $popin_h"
   exit 1
 fi
-"$ANDROMEDA" msg "window-close:$(window_id style-popin)" > /dev/null
+close_window "$(window_id style-popin)"
 "$ANDROMEDA" clock-advance 2350
 read -r mid_x mid_y mid_w mid_h <<< "$(blue_bounds)"
 # Linear 5000 ms close sampled near 0.47: scale is about 0.981 (P16 ends at 0.96) of the captured 400x240 box, centred on 300, 560.
@@ -207,6 +194,7 @@ read -r group_open_red group_open_blue <<< "$(sample_rgb 940 540)"
 assert_group_fade opening "$group_open_red" "$group_open_blue"
 "$ANDROMEDA" clock-advance 5000
 kill "$group_pid"
+await_window_closed style-group
 "$ANDROMEDA" clock-advance 2350
 read -r group_close_red group_close_blue <<< "$(sample_rgb 940 540)"
 assert_group_fade closing "$group_close_red" "$group_close_blue"
@@ -233,8 +221,7 @@ if ((red > 15 || green > 15 || blue < 240)); then
   echo "shown blue tab did not draw before closing: $red $green $blue"
   exit 1
 fi
-"$ANDROMEDA" msg "window-close:$(window_id style-tab-blue)" > /dev/null
-wait_unmapped style-tab-blue
+close_window "$(window_id style-tab-blue)"
 "$ANDROMEDA" clock-advance "$((DURATION_MS / 2))"
 grim "$IMAGE"
 read -r red green blue < <("$ANDROMEDA_PIXEL_PROBE" "$IMAGE" pixel "$tab_x" "$tab_y")
@@ -261,8 +248,7 @@ if ! "$ANDROMEDA" windows --json | jq -e '
   echo "expected the blue closer to be hidden before its close begins"
   exit 1
 fi
-"$ANDROMEDA" msg "window-close:$(window_id style-tab-hidden)" > /dev/null
-wait_unmapped style-tab-hidden
+close_window "$(window_id style-tab-hidden)"
 for advance in 1 "$((DURATION_MS / 2))"; do
   "$ANDROMEDA" clock-advance "$advance"
   grim "$IMAGE"

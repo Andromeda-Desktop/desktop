@@ -2,6 +2,7 @@
 # Observe shader-specific intermediate colors, source sampling, completion,
 # closing snapshots, and automatic reload of an imported GLSL file.
 set -euo pipefail
+source "$ANDROMEDA_HARNESS_LIB"
 cat > "$ANDROMEDA_RUNTIME_DIR/fixture-1.glsl" <<'GLSL'
 vec4 animation(vec2 uv) { return vec4(0.0, 1.0, 0.0, 1.0); }
 GLSL
@@ -79,7 +80,7 @@ if ! (( blue > 80 && red < 200 )); then
   exit 1
 fi
 
-"$ANDROMEDA" msg "window-close:$window_id" > /dev/null
+close_window "$window_id"
 "$ANDROMEDA" clock-advance 150
 sample
 if ! (( green > 220 && red < 30 && blue < 30 )); then

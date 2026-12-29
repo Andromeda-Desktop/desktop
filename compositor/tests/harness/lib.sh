@@ -180,6 +180,15 @@ await_window_closed() {
   done
   echo "window still open: $1"; return 1
 }
+_aw_window_gone() { ! _aw_has id "$1"; }
+# close_window ID: closes it and returns once its client took it down. The closing animation starts then, so a frozen
+# clock that advances earlier moves nothing of it.
+close_window() {
+  "$ANDROMEDA" msg "window-close:$1" > /dev/null
+  await_until "$AWAIT_TRIES" "$AWAIT_STEP" _aw_window_gone "$1" && return 0
+  echo "window still open: $1: $(_aw_windows)"
+  return 1
+}
 
 # A screenshot never shows the magnifier, so a second output mirrors what the screen shows.
 # mirror_open MIRROR SOURCE: needs `# harness: outputs=2`.
