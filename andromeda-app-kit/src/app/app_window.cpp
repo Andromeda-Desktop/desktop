@@ -3466,6 +3466,7 @@ void AppWindow::setSidebarVisible(bool visible) {
       [this] {
         m_sidebarAnim = 0;
         m_input.syncPointerHover(); // the pane moved under a still pointer
+        kLog.debug("sidebar rests"); // tests/e2e/files_photo_edit.sh
       },
       nullptr, 0.0F, Threshold::px(sidebarFullWidth()), true);
   m_surface->requestLayout();
