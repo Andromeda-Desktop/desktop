@@ -7,6 +7,7 @@
 #include <emmintrin.h>
 #include <fcntl.h>
 #include <sqlite3.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -326,6 +327,10 @@ namespace andromeda::index {
         && sqlite3_busy_timeout(m_db, 5000) == SQLITE_OK
         && sqlite3_create_function(m_db, "extractable", 2, SQLITE_UTF8 | SQLITE_DETERMINISTIC | SQLITE_INNOCUOUS, nullptr,
                                    extractableFunction, nullptr, nullptr) == SQLITE_OK;
+    // An index from before the umask in main.cpp is closed to others too; a new log takes the mode of its database.
+    for (const char* suffix : {"", "-wal", "-shm"}) {
+      ::chmod((file.string() + suffix).c_str(), S_IRUSR | S_IWUSR);
+    }
     const int version = opened ? schemaVersion(m_db) : 0;
     // A version that must be built again keeps its number, so indexIsCurrent() still sees it.
     const bool stamped = version == 0 || version == kUpgradedVersion;

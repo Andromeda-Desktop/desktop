@@ -265,8 +265,13 @@ int main() {
   touch(root / "Sdk/ic_media_route_disabled_mtrl_alpha.png");
 
   {
+    // As an earlier version left it.
+    fs::create_directories(root / "state");
+    std::ofstream(root / "state/index.db").flush();
+    fs::permissions(root / "state/index.db", fs::perms(0644));
     IndexDb db(root / "state/index.db", true);
     check(db.ok(), "database opens");
+    check(fs::status(root / "state/index.db").permissions() == fs::perms(0600), "nobody else reads the index");
     const auto folder = (root / "Documents").string();
     fs::last_write_time(folder + "/Quarterly Report.pdf", fs::file_time_type::clock::now() + std::chrono::hours(24));
     crawl(db, {root});
