@@ -593,6 +593,8 @@ void Bar::syncBackdropProbe(BarInstance& instance) {
         instance.barConfig, shadowSettings(m_config->config()), static_cast<int>(instance.surface->width()),
         static_cast<int>(instance.surface->height())
     ));
+  } else {
+    instance.ink.reset();
   }
   dsk->setBackdropProbe(probe);
 }

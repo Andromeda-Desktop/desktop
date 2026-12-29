@@ -15,10 +15,14 @@ enum class BarInk : std::uint8_t { Light, Dark };
   return glass::bareInk(luminance, flip) == glass::Ink::Black ? BarInk::Dark : BarInk::Light;
 }
 
-// Whether a bar's ink follows the backdrop under it. The ink of islands is their glass's. An opaque body, Reduce
-// Transparency's among them, hides the backdrop, so the ink must read on that body (the root's glass tone) instead.
+// The body tint from which label_1 keeps 4.5:1 over a black and a white backdrop, in both schemes: light glass needs
+// 0.52, dark glass 0.615.
+inline constexpr float kBarBodyCarriesInk = 0.62F;
+
+// Whether a bar's ink follows the backdrop under it. The ink of islands is their glass's; a body that carries its ink
+// (Reduce Transparency's among them) keeps the scheme.
 [[nodiscard]] constexpr bool barInkFollowsBackdrop(bool islands, float bodyTint, bool reduceTransparency) noexcept {
-  return !islands && bodyTint < 1.0F && !reduceTransparency;
+  return !islands && bodyTint < kBarBodyCarriesInk && !reduceTransparency;
 }
 
 // The tone of a bar whose ink follows the backdrop, its body's too: the dark palette carries white ink. Before the first

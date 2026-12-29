@@ -1,5 +1,7 @@
 #include "shell/bar/bar_ink.h"
 
+#include "ui/contrast.h"
+#include "ui/palette.h"
 #include "ui/style.h"
 
 #include <cstdio>
@@ -35,13 +37,31 @@ int main() {
     std::println(stderr, "bar_ink_test: a bar with a body starts in the scheme's tone");
     return 1;
   }
-  if (!barInkFollowsBackdrop(false, 0.0F, false) || !barInkFollowsBackdrop(false, 0.6F, false)) {
+  if (!barInkFollowsBackdrop(false, 0.0F, false) || !barInkFollowsBackdrop(false, kBarBodyCarriesInk - 0.01F, false)) {
     std::println(stderr, "bar_ink_test: a full-width bar's ink must follow the backdrop it shows");
     return 1;
   }
-  if (barInkFollowsBackdrop(false, 0.0F, true) || barInkFollowsBackdrop(false, 1.0F, false)) {
-    std::println(stderr, "bar_ink_test: on an opaque body the ink must follow the body, not the backdrop");
+  if (barInkFollowsBackdrop(false, 0.0F, true) || barInkFollowsBackdrop(false, kBarBodyCarriesInk, false)) {
+    std::println(stderr, "bar_ink_test: on a body that carries its ink the bar must keep the scheme");
     return 1;
+  }
+  // The text of a bar that keeps the scheme reads over any wallpaper.
+  for (const PaletteTone tone : {PaletteTone::Light, PaletteTone::Dark}) {
+    const Color body = colorForRole(ColorRole::TintRegular, tone);
+    const Color text = colorForRole(ColorRole::Label1, tone);
+    for (const float wallpaper : {0.0F, 1.0F}) {
+      const Color behind = lerpColor(
+          Color{wallpaper, wallpaper, wallpaper, 1.0F}, Color{body.r, body.g, body.b, 1.0F}, kBarBodyCarriesInk
+      );
+      const double contrast = contrastRatio(lerpColor(behind, Color{text.r, text.g, text.b, 1.0F}, text.a), behind);
+      if (contrast < 4.5) {
+        std::println(
+            stderr, "bar_ink_test: the {} body gives its text {:.2f}:1 over a {} wallpaper",
+            tone == PaletteTone::Light ? "light" : "dark", contrast, wallpaper > 0.0F ? "white" : "black"
+        );
+        return 1;
+      }
+    }
   }
   if (barInkFollowsBackdrop(true, 0.6F, false)) {
     std::println(stderr, "bar_ink_test: islands take the ink of their glass");
