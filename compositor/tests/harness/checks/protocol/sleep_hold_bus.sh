@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# harness: alone
 # harness: outputs=1
 # The compositor holds each sleep through System1 (a mock on a private system bus) until the session may sleep.
 # Unlocked, the shell's sleep_ready ends the hold at once. A lock client that locks during the sleep ends it once its

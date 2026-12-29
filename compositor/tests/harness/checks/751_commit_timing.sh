@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# harness: alone
 # wp_commit_timing_manager_v1 is offered, and an update stamped 400 ms ahead is drawn neither before its time nor long
 # after it.
 set -euo pipefail
