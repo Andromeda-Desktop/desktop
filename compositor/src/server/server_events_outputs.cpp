@@ -22,6 +22,7 @@
 #include "input/system_keymap.h"
 #include "input/text_input.h"
 #include "layer/layer_surface.h"
+#include "layer/screen_content.h"
 #include "lock/session_lock.h"
 #include "model/color_port.h"
 #include "output/display_layouts.h"
@@ -48,7 +49,6 @@
 #include "view/view.h"
 #include "wlr.h"
 #include "workspace/scratchpad.h"
-#include "workspace/screen_content.h"
 #include "workspace/workspace.h"
 #include "xwayland/xwayland.h"
 

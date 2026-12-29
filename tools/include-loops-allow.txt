@@ -6,8 +6,7 @@ compositor 6
   provider
   server
   xwayland
-compositor 3
-  layer
+compositor 2
   view
   workspace
 compositor-files 7

@@ -1,4 +1,4 @@
-#include "workspace/screen_content.h"
+#include "layer/screen_content.h"
 
 #include "chrome/glass_panel.h"
 #include "layer/layer_surface.h"
