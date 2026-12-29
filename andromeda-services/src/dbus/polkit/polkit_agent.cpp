@@ -451,6 +451,7 @@ struct PolkitAgent::Impl {
   std::unique_ptr<PendingAuth> pending;
   // Requests that came while another one is shown, oldest first. Each gets its own helper when its turn comes.
   std::deque<std::unique_ptr<PendingAuth>> waiting;
+  bool held = false;
   std::unique_ptr<HelperConversation> conversation;
   // Bumped per conversation, so a line handler can tell that the one it reads from has ended.
   std::uint64_t conversationSerial = 0;
@@ -683,7 +684,24 @@ struct PolkitAgent::Impl {
     startNext();
   }
 
+  void setHeld(bool hold) {
+    if (std::exchange(held, hold) == hold) {
+      return;
+    }
+    if (hold && pending != nullptr) {
+      stopConversation();
+      waiting.push_front(std::move(pending));
+      pending.reset();
+      clearConversationState();
+      emitStateChanged();
+    }
+    startNext();
+  }
+
   void startNext() {
+    if (held) {
+      return;
+    }
     while (pending == nullptr && !waiting.empty()) {
       pending = std::move(waiting.front());
       waiting.pop_front();
@@ -1075,6 +1093,8 @@ void PolkitAgent::selectIdentity(std::uint32_t uid) { m_impl->selectIdentity(uid
 void PolkitAgent::confirmFace() { m_impl->confirmFace(); }
 
 void PolkitAgent::cancelRequest() { m_impl->cancelRequest(); }
+
+void PolkitAgent::setHeld(bool held) { m_impl->setHeld(held); }
 
 void PolkitAgent::addPollFds(std::vector<pollfd>& fds) const { m_impl->addPollFds(fds); }
 

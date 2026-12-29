@@ -3,6 +3,7 @@
 #include "scripting/plugins_config.h"
 #include "protocols/toml.h"
 #include "scripting/plugin_catalog.h"
+#include "scripting/plugin_manifest.h"
 
 #include <chrono>
 #include <cstdint>
@@ -94,6 +95,12 @@ namespace scripting {
 
     // Called after a disabled plugin has been enabled successfully.
     void setOnEnabled(std::function<void(std::string_view pluginId)> cb) { m_onEnabled = std::move(cb); }
+
+    // Called instead of starting a plugin that asks for more than the user allowed it: ask, then allow() or nothing.
+    void setOnPermissionsWanted(std::function<void(const PluginManifest&)> cb) { m_onPermissionsWanted = std::move(cb); }
+
+    // The user allowed these permissions: keeps them and starts the plugin (again) with them.
+    void allow(const std::string& pluginId, const PluginPermissions& permissions);
 
     // Resolve source roots + enabled filter from config and (re)scan the registry.
     // Reconcile local manifest edits even when config is unchanged. Unchanged
@@ -200,6 +207,10 @@ namespace scripting {
     std::function<void()> m_onEnablingChanged;
     std::function<void(const std::string& sourceName)> m_onSourceUpdated;
     std::function<void(std::string_view pluginId)> m_onEnabled;
+    std::function<void(const PluginManifest&)> m_onPermissionsWanted;
+    // Main thread, after a scan: says once per plugin that it runs without something it asks for.
+    void tellMissingPermissions();
+    std::unordered_set<std::string> m_toldPermissions;
     // Git-source plugins whose runtime export is running on a worker thread, with the enable() call each belongs to.
     // Touched only on the main thread: enable() inserts, the DeferredCall completion and cancelEnable() erase.
     std::unordered_map<std::string, std::uint64_t> m_enabling;

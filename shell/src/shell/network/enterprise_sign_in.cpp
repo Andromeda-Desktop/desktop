@@ -227,6 +227,7 @@ namespace network_sign_in {
     m_phase2 = Phase2Auth::MsChapV2;
     m_identityFromCertificate = false;
     m_optionsOpen = false;
+    m_asksServerName = false;
     m_inspection = Inspection::None;
     m_summary.reset();
     m_joining = false;
@@ -288,7 +289,7 @@ namespace network_sign_in {
   std::string EnterpriseSignIn::structureKey() const {
     const auto reported = failure();
     return std::format(
-        "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}", static_cast<int>(m_mode), static_cast<int>(m_eap),
+        "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}", m_asksServerName, static_cast<int>(m_mode), static_cast<int>(m_eap),
         static_cast<int>(m_phase2), m_optionsOpen, m_joining, m_caPath, m_clientPath,
         reported.has_value() ? std::format("{}.{}", reported->method.has_value() ? static_cast<int>(*reported->method) : -1,
                                            static_cast<int>(reported->kind))
@@ -304,7 +305,10 @@ namespace network_sign_in {
     network_enterprise::EnterpriseCredentials result;
     result.eap = method();
     result.identity = m_identity;
-    result.domainSuffixMatch = m_domain;
+    // The system store vouches for every server with a public certificate, so the server's name has to fit as well.
+    result.domainSuffixMatch = m_domain.empty() && m_caPath.empty() && m_trustedServer.empty() && m_mode == Mode::Password
+        ? network_enterprise::serverDomainOf(m_identity)
+        : m_domain;
     result.caCertPath = m_caPath;
     result.trustedServerCert = m_trustedServer;
     if (m_mode == Mode::Certificate) {
@@ -343,7 +347,9 @@ namespace network_sign_in {
         && (keyPasswordWrong() || (m_summary.has_value() && m_summary->needsPassword && m_keyPassword.empty()))) {
       return false;
     }
-    return network_enterprise::validate(credentials()) == network_enterprise::Validation::Ok;
+    const auto valid = network_enterprise::validate(credentials());
+    // Pressed without a server name, Join asks for it.
+    return valid == network_enterprise::Validation::Ok || valid == network_enterprise::Validation::MissingServerName;
   }
 
   void EnterpriseSignIn::notifyChanged() {
@@ -360,6 +366,12 @@ namespace network_sign_in {
 
   void EnterpriseSignIn::join() {
     if (!canJoin()) {
+      return;
+    }
+    m_asksServerName = network_enterprise::validate(credentials()) == network_enterprise::Validation::MissingServerName;
+    if (m_asksServerName) {
+      m_optionsOpen = true;
+      notifyChanged();
       return;
     }
     m_localFailure.reset();
@@ -452,7 +464,7 @@ namespace network_sign_in {
       m_trustedServer = m_server->chain.anchorDer;
       const std::string name = serverName();
       m_caPath.clear();
-      if (m_domain.empty()) {
+      if (!name.empty()) { // over a guess too: this is the server they just looked at
         m_domain = name.starts_with("*.") ? name.substr(2) : name;
       }
       m_trustedName = name.empty() ? m_domain : name;
@@ -956,12 +968,22 @@ namespace network_sign_in {
           s
       ));
       options->addChild(hairline());
+      // What Join uses while the field is empty.
+      const std::string fromName = network_enterprise::serverDomainOf(m_identity);
       options->addChild(optionRow(
           i18n::tr("control-center.sign-in.server-name"),
-          optionInput(m_domain, i18n::tr("control-center.sign-in.server-name-placeholder"), look,
+          optionInput(m_domain, fromName.empty() ? i18n::tr("control-center.sign-in.server-name-placeholder") : fromName, look,
                       [this](const std::string& value) { m_domain = value; }),
           s
       ));
+      if (m_asksServerName) {
+        options->addChild(ui::label({
+            .text = i18n::tr("control-center.sign-in.server-name-needed"),
+            .fontSize = Tokens::typeCaption.size * s,
+            .color = colorSpecFromRole(ColorRole::DangerText),
+            .maxLines = 3,
+        }));
+      }
       if (m_mode == Mode::Password) {
         options->addChild(hairline());
         options->addChild(optionRow(

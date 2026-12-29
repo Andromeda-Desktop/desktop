@@ -262,6 +262,7 @@ void Application::initUi() {
   initAudioCallbacks();
   initHotCornersAndKeyboard();
   initLiveAppearance();
+  m_polkitModule->setLocked(m_lockScreen.isActive());
   for (const auto& feature : m_features) {
     feature->start();
     if (m_lockScreen.isActive()) {
@@ -377,6 +378,7 @@ void Application::initLockScreenAndSession() {
           feature->setLocked(true);
         }
         m_idleModule->presenceLocked(true);
+        m_polkitModule->setLocked(true);
         m_screenTimeModule->service().setPaused(ScreenTimeService::Locked, true);
         m_hooksModule->service().fire(HookKind::SessionLocked);
         m_focusModule->syncLockScreenDoNotDisturb();
@@ -398,6 +400,7 @@ void Application::initLockScreenAndSession() {
           feature->setLocked(false);
         }
         m_idleModule->presenceLocked(false);
+        m_polkitModule->setLocked(false);
         m_idleModule->sessionUnlocked();
         m_screenTimeModule->service().setPaused(ScreenTimeService::Locked, false);
         m_hooksModule->service().fire(HookKind::SessionUnlocked);

@@ -106,7 +106,7 @@ async fn run_job(
             break;
         }
         let Some(r) = runner.map(Arc::clone) else {
-            Service::error(emitter, job.handle, vec![uri], ERROR_FAILED, "sandbox unavailable".into()).await.logged("emit Error");
+            Service::error(emitter, job.handle, vec![uri], ERROR_UNSUPPORTED, "sandbox unavailable".into()).await.logged("emit Error");
             continue;
         };
         let (uri_c, flavor) = (uri.clone(), job.flavor);

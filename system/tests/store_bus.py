@@ -461,6 +461,15 @@ def main():
               == ("org.test.Paint", "1.2"))
         call("Update", "(sas)", "org.test.Huge", [], error="NotInstalled")
 
+        check("an app that wants nothing", call("Offer", "(s)", "org.test.Huge")[3] == [])
+        time.sleep(1)
+        publish("org.test.Huge", "1.3", "filesystems=home;\n")
+        finish()
+        refused = ended(call("Install", "(s)", "org.test.Huge"), "failed")
+        check("a version that came since and wants more than was shown is not installed",
+              refused[6] == "permissions" and refused[4] == 0 and "org.test.Huge" not in installed())
+        check("the next look shows it", call("Offer", "(s)", "org.test.Huge")[3] == ["files:home"])
+
         server.slow = True
         huge = call("Install", "(s)", "org.test.Huge")
         behind = call("Install", "(s)", "org.test.Broken")

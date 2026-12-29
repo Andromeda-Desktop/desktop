@@ -27,6 +27,7 @@
 #include "shell/panel/panel_manager.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "system/default_apps.h"
+#include "system/desktop_file_consent.h"
 #include "app_catalog/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
 #include "system/launch_context.h"
@@ -103,6 +104,7 @@ namespace {
     EditWidgets,
     OpenFastGraphics,
     AlwaysFastGraphics,
+    StartProgram,
     OpenWithFirst = 100, // + index into the app list of the menu
     AlwaysFirst = 200,   // + the same index, in the "Always Open With" submenu
   };
@@ -497,7 +499,7 @@ void DesktopIcons::startSystemDrag() {
   const Cell& pressed = m_cells[*m_pressIndex];
   const int iconSize = m_icon;
   const std::string& type = pressed.info->contentType;
-  const bool shortcut = !pressed.info->isDir && pressed.info->name.ends_with(".desktop");
+  const bool shortcut = startsApp(*pressed.info);
   // A picture drags as itself; an app shortcut as its app icon; anything else as its Files icon, as on the desktop.
   const std::string iconFile = !pressed.info->isDir && type.starts_with("image/") ? pathOf(*pressed.info).string()
                                : shortcut                                         ? iconPathFor(*pressed.info)
@@ -810,6 +812,10 @@ void DesktopIcons::createNew(bool folder, std::optional<std::pair<float, float>>
 
 void DesktopIcons::addShortcut(const std::filesystem::path& desktopEntry) {
   kLog.debug("desktop shortcut for {}", Private{desktopEntry.filename().string()});
+  // The copy keeps starting without a question after an update changes the installed entry.
+  if (const auto key = desktop_file_consent::contentKey(desktopEntry)) {
+    desktop_file_consent::allow(*key);
+  }
   transferIn({desktopEntry}, m_dir, false);
 }
 
@@ -1328,7 +1334,7 @@ std::filesystem::path DesktopIcons::pathOf(const FileInfo& info) const { return 
 
 std::string DesktopIcons::iconPathFor(const FileInfo& info) {
   const int size = std::max(64, m_icon);
-  if (!info.isDir && info.name.ends_with(".desktop")) {
+  if (startsApp(info)) {
     if (const auto entry = loadDesktopFile(pathOf(info)); entry.has_value() && !entry->icon.empty()) {
       if (const std::string& path = m_iconResolver.resolve(entry->icon, size); !path.empty()) {
         return path;
@@ -1343,20 +1349,28 @@ std::string DesktopIcons::iconPathFor(const FileInfo& info) {
   return {};
 }
 
-std::string DesktopIcons::labelFor(const FileInfo& info) const {
-  // An app shortcut shows the app's name, as on Windows and GNOME.
-  if (!info.isDir && info.name.ends_with(".desktop")) {
-    // Each build asks for every label: parse a shortcut again only after it changed.
-    auto& cached = m_labels[info.name];
-    if (cached.first != info.mtimeNs || info.mtimeNs == 0) {
-      const auto entry = loadDesktopFile(pathOf(info));
-      cached = {info.mtimeNs, entry.has_value() ? entry->name : std::string{}};
-    }
-    if (!cached.second.empty()) {
-      return cached.second;
-    }
+const DesktopIcons::Shortcut& DesktopIcons::shortcutOf(const FileInfo& info) const {
+  // Each build asks for every label: read a shortcut again only after it changed.
+  Shortcut& cached = m_shortcuts[info.name];
+  if (cached.mtimeNs != info.mtimeNs || info.mtimeNs == 0) {
+    const std::filesystem::path file = pathOf(info);
+    const auto entry = loadDesktopFile(file);
+    cached = {
+        .mtimeNs = info.mtimeNs,
+        .name = entry.has_value() ? entry->name : std::string{},
+        .allowed = entry.has_value() && desktop_file_consent::allowed(file),
+    };
   }
-  return info.displayName();
+  return cached;
+}
+
+bool DesktopIcons::startsApp(const FileInfo& info) const {
+  return !info.isDir && info.name.ends_with(".desktop") && shortcutOf(info).allowed;
+}
+
+std::string DesktopIcons::labelFor(const FileInfo& info) const {
+  // An app shortcut shows the app's name, as on Windows and GNOME; one that would ask first shows what it is.
+  return startsApp(info) ? shortcutOf(info).name : info.displayName();
 }
 
 std::vector<std::size_t> DesktopIcons::selection() const {
@@ -1518,7 +1532,7 @@ void DesktopIcons::build() {
       }
     }
     // App shortcuts show the app's icon; every other item the Files v2 icon (folder contents, previews, page badges).
-    if (!cell.info->isDir && cell.info->name.ends_with(".desktop")) {
+    if (startsApp(*cell.info)) {
       if (const std::string path = iconPathFor(*cell.info); !path.empty()) {
         auto icon = ui::image({
             .fit = ImageFit::Contain,
@@ -1837,12 +1851,18 @@ void DesktopIcons::onCellPress(std::size_t index, bool rightButton) {
 
 void DesktopIcons::activate(const std::vector<std::filesystem::path>& paths) {
   for (const auto& path : paths) {
-    withActivationToken([path](const std::string& token) {
-      if (path.extension() == ".desktop" && !std::filesystem::is_directory(path)) {
+    const bool shortcut =
+        path.extension() == ".desktop" && !std::filesystem::is_directory(path) && loadDesktopFile(path).has_value();
+    if (shortcut && !desktop_file_consent::allowed(path)) {
+      confirmStart(path);
+      continue;
+    }
+    withActivationToken([path, shortcut](const std::string& token) {
+      if (shortcut) {
         if (const auto entry = loadDesktopFile(path); entry.has_value()) {
           (void)desktop_entry_launch::launchEntry(*entry, {.activationToken = token});
-          return;
         }
+        return;
       }
       if (!net::openInBrowser(uri::fileUri(path.native()), token)) {
         kLog.warn("opening {} failed", path.string());
@@ -2008,6 +2028,42 @@ void DesktopIcons::confirmDelete() {
   });
 }
 
+void DesktopIcons::confirmStart(const std::filesystem::path& file) {
+  const std::string name = file.filename().string();
+  const auto cell = std::ranges::find_if(m_cells, [&](const Cell& other) { return other.info->name == name; });
+  const auto key = desktop_file_consent::contentKey(file);
+  if (cell == m_cells.end() || !key.has_value() || m_surface == nullptr || m_renderContext == nullptr) {
+    kLog.warn("a desktop file was not started: it is not one of an installed app");
+    return;
+  }
+  if (m_menu == nullptr) {
+    m_menu = std::make_unique<ContextMenuPopup>(*m_wayland, *m_renderContext);
+  }
+  m_menu->setShadowConfig(shadowSettings(m_config->config()));
+  m_menu->setOnActivate([this, file, name, key = *key](const ContextMenuControlEntry& entry) {
+    if (entry.id != StartProgram) {
+      return;
+    }
+    // Allows the content the question was about: a file changed since then asks again.
+    desktop_file_consent::allow(key);
+    m_shortcuts.erase(name);
+    requestBuild();
+    activate({file});
+  });
+  m_menu->open(ContextMenuPopupRequest{
+      .entries = {{.label = i18n::tr("desktop-icons.start-confirm", "name", cell->info->displayName()), .header = true},
+                  {.label = i18n::tr("desktop-icons.start-confirm-detail"), .header = true},
+                  {.id = StartProgram, .label = i18n::tr("desktop-icons.start-program")},
+                  {.label = i18n::tr("desktop-icons.cancel")}},
+      .minMenuWidth = Tokens::componentMenuFixedWidth * m_scale,
+      .contentScale = m_scale,
+      .maxVisible = 5,
+      .anchor = PopupAnchorRect{.x = static_cast<std::int32_t>(cell->x), .y = static_cast<std::int32_t>(cell->y + m_plate)},
+      .parent = PopupParent{.surface = m_surface.get(), .output = m_wayland->outputId(m_output)},
+      .pointerParentSurface = m_surface.get(),
+  });
+}
+
 void DesktopIcons::openItemMenu(std::size_t index, float x, float y) {
   const bool single = selection().size() == 1 && !m_cells[selection().front()].stack;
   std::vector<ContextMenuControlEntry> entries{{.id = Open, .label = i18n::tr("desktop-icons.open")}};
@@ -2018,7 +2074,7 @@ void DesktopIcons::openItemMenu(std::size_t index, float x, float y) {
   const std::string contentType = info.contentType;
   // An app's shortcut on a computer with two graphics cards.
   std::optional<DesktopEntry> shortcut;
-  if (single && !info.isDir && info.name.ends_with(".desktop")) {
+  if (single && startsApp(info)) {
     shortcut = loadDesktopFile(pathOf(info));
     const auto alwaysFast =
         shortcut.has_value() ? desktop_entry_launch::startsOnFastGraphics(*shortcut) : std::optional<bool>();

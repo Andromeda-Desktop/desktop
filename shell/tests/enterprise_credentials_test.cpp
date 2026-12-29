@@ -86,12 +86,12 @@ int main() {
     TEST_CHECK(network_enterprise::validate(credentials) == Validation::CaCertNotAbsolute);
   }
 
-  // Both server-trust anchors are optional, and either one alone is accepted.
+  // Either server-trust anchor alone is accepted; a password with none goes nowhere (below).
   {
     auto credentials = validCredentials();
     credentials.domainSuffixMatch.clear();
     credentials.caCertPath.clear();
-    TEST_CHECK(network_enterprise::validate(credentials) == Validation::Ok);
+    TEST_CHECK(network_enterprise::validate(credentials) == Validation::MissingServerName);
 
     credentials.caCertPath = "/etc/ssl/certs/ca-certificates.crt";
     TEST_CHECK(network_enterprise::validate(credentials) == Validation::Ok);
@@ -331,6 +331,25 @@ int main() {
     TEST_CHECK(advice(method, JoinFailureKind::NotFound) == Action::None);
     TEST_CHECK(advice(method, JoinFailureKind::NoAddress) == Action::None);
     TEST_CHECK(advice(method, JoinFailureKind::Other) == Action::None);
+  }
+
+  // A password goes to no server that only a public authority vouches for: the server has to have the right name too.
+  {
+    auto credentials = validCredentials();
+    credentials.domainSuffixMatch.clear();
+    TEST_CHECK(network_enterprise::validate(credentials) == Validation::MissingServerName);
+    credentials.caCertPath = "/etc/ssl/ours.pem";
+    TEST_CHECK(network_enterprise::validate(credentials) == Validation::Ok);
+    TEST_CHECK(network_enterprise::validate(validTlsCredentials()) == Validation::Ok);
+  }
+  TEST_CHECK(network_enterprise::serverDomainOf("user@example.edu") == "example.edu");
+  TEST_CHECK(network_enterprise::serverDomainOf("user@Student.Example.EDU") == "example.edu");
+  TEST_CHECK(network_enterprise::serverDomainOf("user@pcampus.edu.np") == "pcampus.edu.np");
+  TEST_CHECK(network_enterprise::serverDomainOf("user@cs.example.ac.uk") == "example.ac.uk");
+  TEST_CHECK(network_enterprise::serverDomainOf("user@uni-example.de") == "uni-example.de");
+  TEST_CHECK(network_enterprise::serverDomainOf("user@student.tum.de") == "tum.de");
+  for (const std::string_view none : {"user", "user@", "user@example", "user@edu.np", "user@.edu", "user@example.edu.", "a@b c.d"}) {
+    TEST_CHECK(network_enterprise::serverDomainOf(none).empty());
   }
 
   return 0;

@@ -91,6 +91,9 @@ namespace {
   constexpr std::size_t kDownloadPauseBytes = 4 * 1024 * 1024;
   constexpr std::size_t kDownloadResumeBytes = 1024 * 1024;
 
+  // An answer that is kept in memory: calendars and web interfaces, never a file.
+  constexpr std::size_t kMaxResponseBytes = 64 * 1024 * 1024;
+
   std::size_t captureResponse(char* ptr, std::size_t size, std::size_t nmemb, void* userdata) {
     const std::size_t bytes = size * nmemb;
     if (userdata == nullptr || ptr == nullptr || bytes == 0) {
@@ -98,6 +101,9 @@ namespace {
     }
 
     auto* response = static_cast<std::string*>(userdata);
+    if (response->size() + bytes > kMaxResponseBytes) {
+      return 0; // ends the transfer
+    }
     response->append(ptr, bytes);
     return bytes;
   }
@@ -142,6 +148,9 @@ namespace {
 void HttpClient::applyCommonOptions(CURL* easy) const {
   libcurl().curl_easy_setopt(easy, CURLOPT_NOSIGNAL, 1L);
   libcurl().curl_easy_setopt(easy, CURLOPT_USERAGENT, kUserAgent);
+  // The addresses come from plugins, calendars and players: a file:// or another scheme of curl's reaches nothing.
+  libcurl().curl_easy_setopt(easy, CURLOPT_PROTOCOLS_STR, "http,https");
+  libcurl().curl_easy_setopt(easy, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
   if (!m_caBundlePath.empty()) {
     libcurl().curl_easy_setopt(easy, CURLOPT_CAINFO, m_caBundlePath.c_str());
   }

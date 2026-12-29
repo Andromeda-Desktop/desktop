@@ -1,5 +1,7 @@
 #include "picker_targets.h"
 
+#include "protocols/xdg_dirs.h"
+
 #include <algorithm>
 #include <array>
 #include <cerrno>
@@ -125,5 +127,26 @@ namespace pickerTargets {
   forCopy(const std::filesystem::path& folder, const std::filesystem::path& originalName) {
     auto options = plan(folder, std::array{originalName}, true);
     return options ? std::optional{std::move(options->front())} : std::nullopt;
+  }
+
+  bool hiddenPlace(const std::filesystem::path& path) {
+    std::error_code ec;
+    const auto real = [&ec](const std::filesystem::path& p) { return std::filesystem::weakly_canonical(p, ec); };
+    const auto below = [](const std::filesystem::path& p, const std::filesystem::path& dir) {
+      return !dir.empty() && std::ranges::mismatch(dir, p).in1 == dir.end();
+    };
+    const auto hidden = [&](const std::filesystem::path& target, const std::filesystem::path& home,
+                            const std::filesystem::path& config, const std::filesystem::path& data) {
+      return below(target, config) || below(target, data)
+          || (below(target, home) && std::ranges::any_of(target.lexically_relative(home), [](const auto& part) {
+                return part.native().size() > 1 && part.native().starts_with('.');
+              }));
+    };
+    // As it is written and as it is reached: ~/.bashrc may be a link to a folder in plain sight, and the other way round.
+    const std::filesystem::path home = xdg::home();
+    const std::filesystem::path config = xdg::configHome();
+    const std::filesystem::path data = xdg::dataHome();
+    return hidden(path.lexically_normal(), home, config, data)
+        || hidden(real(path), real(home), real(config), real(data));
   }
 } // namespace pickerTargets

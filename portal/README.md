@@ -113,7 +113,7 @@ applications keep the original share without opening another chooser. Window and
 on that stream. Applications can restore the selected source without reopening the chooser, and a restored
 single-source stream remains changeable. Immediate follow-up sessions from the same application reuse the mode and
 target from the completed request,
-including when that short-lived request closes during handoff. The grant expires after two seconds and is invalidated
+including when that short-lived request closes during handoff. The grant expires two seconds after the user chose, however many follow-ups there are, and is invalidated
 when the target changes or clears. Another application, an unrelated later share, or a follow-up whose source has
 closed still requires a fresh picker choice, also while an earlier share of the same application runs.
 
