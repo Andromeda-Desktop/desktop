@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# harness: alone
 # harness: outputs=2
 # An output-management commit that fails rolls the outputs back on the render thread: while the rollback's GPU submit
 # is stuck for 3 s, other IPC answers within 250 ms, the action replies after the rollback, and HEADLESS-2 stays on.

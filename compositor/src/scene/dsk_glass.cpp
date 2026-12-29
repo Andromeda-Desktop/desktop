@@ -182,7 +182,7 @@ namespace andromeda {
   DskGlass drawDskShape(
       SurfaceBlur& blur, const DskSurfaceManager::State& state, const DskSurfaceManager::ShapeMotion& shape,
       wlr_scene_tree* parent, wlr_surface* surface, const wlr_box& nodeBox, const wlr_box& surfaceBox,
-      SurfaceBlurOptions options, float alpha, const RoleInks* inks
+      SurfaceBlurOptions options, float alpha, const RoleInks* inks, ShapeMeasures measures
   ) {
     const auto role = inks != nullptr ? readRoleGlass(shape) : std::nullopt;
     const DskGlass glass = role ? DskGlass{} : readDskGlass(state, shape);
@@ -221,7 +221,9 @@ namespace andromeda {
     alpha *= static_cast<float>(opacity);
     blur.setAlpha(alpha);
     applyDskGlass(blur, glass, look);
-    blur.setBackdropSampling(glass.seeThrough() || (glass.tint[3] > 0.0F && glass.tint[3] < 1.0F));
+    const bool density = glass.seeThrough() || (glass.tint[3] > 0.0F && glass.tint[3] < 1.0F);
+    const bool ink = role && measures == ShapeMeasures::DensityAndInk && inks->followsBackdrop();
+    blur.setBackdropSampling(measures != ShapeMeasures::Nothing && (density || ink));
     options.enabled = alpha > 0.0F;
     options.ignoreAlpha = 0.0F;
     blur.update(parent, surface, nodeBox, surfaceBox, corner_radii_all(radius), &box, options);

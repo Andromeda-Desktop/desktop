@@ -2,6 +2,7 @@
 # Check shadow coordinates and retained source alpha across reload and an
 # interrupted opening on a rotated, fractional-scale output.
 set -euo pipefail
+source "$ANDROMEDA_HARNESS_LIB"
 readonly IMAGE="$ANDROMEDA_RUNTIME_DIR/shadows.png"
 cat > "$ANDROMEDA_RUNTIME_DIR/half.glsl" <<'GLSL'
 vec4 animation(vec2 uv) { return uv.x < 0.5 ? andromeda_sample(uv) : vec4(0.0); }
@@ -88,7 +89,7 @@ vec4 animation(vec2 uv) { return uv.x >= 0.5 ? andromeda_sample(uv) : vec4(0.0);
 GLSL
 "$ANDROMEDA" msg config-reload > /dev/null
 assert_half_shadow reloaded
-"$ANDROMEDA" msg "window-close:$id" > /dev/null
+close_window "$id"
 "$ANDROMEDA" clock-advance 500
 assert_half_shadow closing
 "$ANDROMEDA" clock-advance 2000

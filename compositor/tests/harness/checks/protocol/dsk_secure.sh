@@ -118,11 +118,14 @@ fi
 # reads what the magnified screen shows.
 "$ANDROMEDA_POINTER_CLIENT" 1 1 move 0 0 > /dev/null
 for _ in 1 2 3; do "$ANDROMEDA" msg zoom-in > /dev/null; done
-"$ANDROMEDA" settle > /dev/null
-echo "sync magnified" >&"$capture_fd"
-await_lines "$CAPTURE_LOG" 'synced magnified ' 1
-cp "$SHOT.mirror" "$SHOT"
-read -r zoomed_blue zoomed_black < <("$ANDROMEDA_PIXEL_PROBE" "$SHOT" count "$BLUE" "$BLACK" "400x20+100+50")
+# The mirror's capture follows the zoomed screen a frame or two later. Any blue on the way ends the wait.
+zoomed_blue=0 zoomed_black=0
+mirror_magnified() {
+  cp "$SHOT.mirror" "$SHOT"
+  read -r zoomed_blue zoomed_black < <("$ANDROMEDA_PIXEL_PROBE" "$SHOT" count "$BLUE" "$BLACK" "400x20+100+50")
+  ((zoomed_blue != 0 || zoomed_black >= 7000))
+}
+await_until 100 0.05 mirror_magnified || true
 "$ANDROMEDA" msg zoom-reset > /dev/null
 "$ANDROMEDA" settle > /dev/null
 if ((zoomed_blue != 0 || zoomed_black < 7000)); then

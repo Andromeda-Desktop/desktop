@@ -590,6 +590,10 @@ struct wlr_scene_output {
     // offsets.
     // The part of pending_commit_damage that changes what a live blur shows, with what the blurs below spread; see backdrop_damage_ring.
     pixman_region32_t pending_backdrop_damage;
+    // A frame was built and is not committed yet. The late damage came after it was built: its commit leaves that pending.
+    bool frame_uncommitted;
+    pixman_region32_t late_commit_damage;
+    pixman_region32_t late_backdrop_damage;
     // The damage, in output pixels, of the built frame that shows this client buffer: the frame's own damage is in the
     // buffer's pixels. NULL when both are the same.
     pixman_region32_t scanout_damage;

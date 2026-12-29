@@ -228,9 +228,13 @@ for mode in managed unmanaged; do
   capture_width=800
   capture_height=500
   if [[ $mode == managed ]]; then
-    window=$("$ANDROMEDA" windows --json | jq -c --arg id "$window_id" '.[] | select(.id == $id)')
-    read -r x y width height < <(jq -r '"\(.x) \(.y) \(.w) \(.h)"' <<< "$window")
-    if ((width * SCALE != capture_width || height * SCALE != capture_height)); then
+    # The client has its new size before Xwayland commits the picture in it.
+    resized() {
+      window=$("$ANDROMEDA" windows --json | jq -c --arg id "$window_id" '.[] | select(.id == $id)')
+      read -r x y width height < <(jq -r '"\(.x) \(.y) \(.w) \(.h)"' <<< "$window")
+      ((width * SCALE == capture_width && height * SCALE == capture_height))
+    }
+    if ! await_until 100 0.05 resized; then
       echo "clearing the shape then resizing did not update native geometry: $window"
       exit 1
     fi

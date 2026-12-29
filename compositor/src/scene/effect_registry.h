@@ -37,6 +37,8 @@ namespace andromeda {
     EffectRegistry& operator=(const EffectRegistry&) = delete;
 
     void prepare(wlr_renderer* renderer);
+    // A prepare() still waits for the GL context.
+    [[nodiscard]] bool preparing() const { return m_prepareWaiting != nullptr; }
     void clear();
     [[nodiscard]] wlr_renderer* renderer() const { return m_renderer; }
 

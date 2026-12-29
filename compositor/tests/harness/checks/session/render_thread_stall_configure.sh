@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# harness: alone
 # A reload that changes an output's scale while a GPU submit is stuck for 3 s builds the configured frame once the
 # render thread returns the GL context: other IPC answers within 250 ms meanwhile, and the reload replies only after
 # the scale is applied.

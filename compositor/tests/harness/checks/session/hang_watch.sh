@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# harness: alone
 # harness: watchdog
 # A restart closes every window. A main loop that the kernel holds for 8 s (a machine out of memory) keeps the session; one
 # that hangs by itself for 8 s asks systemd for a restart after 5 to 7 s.

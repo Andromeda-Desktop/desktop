@@ -8,7 +8,8 @@
 # `dbus-update-activation-environment --systemd` would repoint the *caller's* session-wide WAYLAND_DISPLAY and
 # ANDROMEDA_SOCKET at this throwaway instance. Unsetting DBUS_SESSION_BUS_ADDRESS makes both autostarts fail harmlessly.
 # DBUS_SYSTEM_BUS_ADDRESS points at no bus, so the host's systemd-localed keymap never reaches an instance.
-# Usage: check.sh <path-to-andromeda-binary> [name-fragment ...] [-j N|--jobs N] [-v|--verbose] [-l|--list]
+# Usage: check.sh <path-to-andromeda-binary> [name-fragment ...] [-j N|--jobs N] [--shard K/N] [-v|--verbose] [-l|--list]
+# --shard K/N takes every Nth of the selected checks, from the Kth on, so N machines run each check once.
 # A check's name is its path under checks/ without `.sh`, such as `overview/wheel`. Each name fragment selects every
 # check whose name contains it, so `overview/` selects a topic and several fragments run several checks. Without a
 # fragment the whole suite runs. A failing check keeps its runtime directory (compositor and client logs) and prints it.
@@ -26,11 +27,18 @@ FILTERS=()
 VERBOSE=${CHECK_VERBOSE:-0}
 LIST_ONLY=0
 JOBS=${CHECK_JOBS:-0}
+SHARD=1/1
 expect_jobs=0
+expect_shard=0
 for arg in "$@"; do
   if ((expect_jobs)); then
     JOBS=$arg
     expect_jobs=0
+    continue
+  fi
+  if ((expect_shard)); then
+    SHARD=$arg
+    expect_shard=0
     continue
   fi
   case $arg in
@@ -39,6 +47,8 @@ for arg in "$@"; do
     -j | --jobs) expect_jobs=1 ;;
     -j*) JOBS=${arg#-j} ;;
     --jobs=*) JOBS=${arg#--jobs=} ;;
+    --shard) expect_shard=1 ;;
+    --shard=*) SHARD=${arg#--shard=} ;;
     # An empty argument is no fragment at all, not a fragment that matches everything.
     '') ;;
     -*)
@@ -56,6 +66,11 @@ if [[ ! $JOBS =~ ^[0-9]+$ ]]; then
   echo "check: worker count must be a non-negative integer, got '$JOBS'" >&2
   exit 2
 fi
+if ((expect_shard)) || [[ ! $SHARD =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] || ((BASH_REMATCH[1] > BASH_REMATCH[2])); then
+  echo "check: --shard needs K/N with 1 <= K <= N, got '$SHARD'" >&2
+  exit 2
+fi
+readonly SHARD_INDEX=$((BASH_REMATCH[1] - 1)) SHARD_COUNT=${BASH_REMATCH[2]}
 if ((JOBS == 0)); then
   JOBS=$(nproc 2>/dev/null || echo 1)
 fi
@@ -105,21 +120,32 @@ selects() {
   return 1
 }
 
-if ((LIST_ONLY)); then
+# The checks this run takes: every selected one, or this shard's share of them.
+selected_checks() {
+  local name position=0
   while read -r name; do
-    selects "$name" && echo "$name"
+    selects "$name" || continue
+    ((position % SHARD_COUNT == SHARD_INDEX)) && echo "$name"
+    position=$((position + 1))
   done <<< "$(all_checks)"
+  return 0
+}
+
+if ((LIST_ONLY)); then
+  selected_checks
   exit 0
 fi
 
 # Select before booting anything: an unmatched fragment is a typo, and reporting
 # it costs nothing when no compositor is running yet.
-SELECTED=()
-while read -r name; do
-  selects "$name" && SELECTED+=("$name")
-done <<< "$(all_checks)"
+mapfile -t SELECTED < <(selected_checks)
 TOTAL=$(all_checks | wc -l)
 if ((${#SELECTED[@]} == 0)); then
+  # A selection smaller than the number of shards leaves some without a check.
+  if ((SHARD_INDEX > 0)); then
+    echo "check: nothing to run in shard $SHARD"
+    exit 0
+  fi
   echo "check: no checks matched ${FILTERS[*]}" >&2
   echo "check: available checks:" >&2
   all_checks | sed 's/^/  /' >&2
@@ -650,6 +676,12 @@ start_instance() {
     done
   fi
   export ANDROMEDA_HARNESS_DISPLAY
+  # The socket is up before the outputs have their mode: the overview, say, has no output to open on until then.
+  local settle_error
+  settle_error=$("$BINARY" settle 2>&1) || {
+    BOOT_ERROR="the instance did not settle during boot: $settle_error"$'\n'"$(< "$log")"
+    return 1
+  }
   return 0
 }
 
@@ -842,6 +874,17 @@ report_one() {
   rm -f "$prefix.status" "$prefix.out" "$prefix.time" "$prefix.dir"
 }
 
+# `# harness: alone` runs a check after all others and by itself, for one that holds real time to an upper limit: beside
+# other checks it would measure how busy the machine is.
+declare -A ALONE=()
+while read -r name; do
+  ALONE[$name]=1
+done < <(
+  for name in "${SELECTED[@]}"; do
+    printf '%s\n' "$CHECKS_DIR/$name.sh"
+  done | xargs awk 'FNR <= 12 && $0 == "# harness: alone" { print FILENAME }' | sed "s|^$CHECKS_DIR/||; s|\.sh$||"
+)
+
 # Dispatched but without a verdict yet. This is what the pool bounds, and it
 # counts finished-not-yet-reported workers as free: reporting is ordered by
 # declaration so the output is stable, while execution is not.
@@ -905,8 +948,8 @@ fi
 # A check with no recorded duration may be slow, so it starts with the slowest.
 mapfile -t DISPATCH_ORDER < <(
   for name in "${SELECTED[@]}"; do
-    printf '%s %s\n' "${DURATION[$name]:-999999}" "$name"
-  done | sort -s -k1,1gr | cut -d' ' -f2
+    printf '%s %s %s\n' "${ALONE[$name]:-0}" "${DURATION[$name]:-999999}" "$name"
+  done | sort -s -k1,1n -k2,2gr | cut -d' ' -f3
 )
 
 save_durations() {
@@ -949,8 +992,9 @@ passed=0
 FAILED_NAMES=()
 
 while ((REPORTED < ${#SELECTED[@]})); do
-  while ((DISPATCHED < ${#SELECTED[@]} && $(running_count) < JOBS)); do
+  while ((DISPATCHED < ${#SELECTED[@]})); do
     name=${DISPATCH_ORDER[DISPATCHED]}
+    (($(running_count) < (${ALONE[$name]:-0} ? 1 : JOBS))) || break
     # With one worker the live row is the progress indicator. With more it would
     # be a lie, because several checks are in flight at once.
     ((JOBS == 1)) && start_row "$name"
