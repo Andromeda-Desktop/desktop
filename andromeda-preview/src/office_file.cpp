@@ -295,6 +295,11 @@ End Sub
                                   fs::path(g_get_user_config_dir()) / "fontconfig"}) {
       add({"--ro-bind-try", fonts.string(), fonts.string()});
     }
+    if (!real.starts_with("/usr/") && !real.starts_with("/opt/")) { // one the user unpacked somewhere: <folder>/program/soffice
+      const fs::path folder = fs::path(real).parent_path();
+      const std::string whole = (folder.filename() == "program" && folder.parent_path() != g_get_home_dir() ? folder.parent_path() : folder).string();
+      add({"--ro-bind-try", whole, whole});
+    }
     if (!source.empty()) {
       add({"--ro-bind", source.string(), source.string()});
     }

@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <initializer_list>
 #include <string>
 
@@ -31,6 +34,19 @@ int main() {
       || std::ranges::contains(args, "/") || std::ranges::contains(args, "/home/a")) {
     std::fprintf(stderr, "FAIL: LibreOffice is not in its sandbox\n");
     ++failures;
+  }
+  // One the user unpacked is seen from inside, by its own folder alone.
+  char here[] = "/tmp/office-file-test-XXXXXX";
+  if (::mkdtemp(here) != nullptr) {
+    const std::filesystem::path office = std::filesystem::path(here) / "libreoffice";
+    std::filesystem::create_directories(office / "program");
+    std::ofstream(office / "program" / "soffice") << "x";
+    const auto own = preview::officeSandbox((office / "program" / "soffice").string(), {}, "/c/profile", "/c/work");
+    if (!std::ranges::contains(own, office.string()) || std::ranges::contains(own, std::string(here))) {
+      std::fprintf(stderr, "FAIL: a LibreOffice of the user's own is not in its sandbox\n");
+      ++failures;
+    }
+    std::filesystem::remove_all(here);
   }
   return failures;
 }

@@ -42,7 +42,7 @@ if "--terminate_after_init" in sys.argv:
     sys.exit()
 call = unquote(next(a for a in sys.argv if a.startswith("macro:")))
 source, target = (unquote(a.removeprefix("file://")) for a in re.fullmatch(r'macro:///Standard\.Module1\.Make\("([^"]*)","([^"]*)"\)', call).groups())
-print(source, file=open(os.environ["OFFICE_LOG"], "a"))
+print(source, file=open(folder + "/office.log", "a")) # its sandbox shows it no other folder it may write to
 if "Sub Make(" not in open(basic + "/Module1.xba").read() or not os.path.exists(source):
     sys.exit(1)
 if "Locked" in source and os.environ.get("ANDROMEDA_OFFICE_PASSWORD") != "right":
@@ -77,22 +77,22 @@ action() {
     -m org.freedesktop.Application.ActivateAction "$1" "[]" '{}' > /dev/null
 }
 viewer() {
-  run env PATH="$RUNTIME/bin:$PATH" OFFICE_LOG="$OUT/office.log" XDG_CACHE_HOME="$RUNTIME/cache" DBUS_SESSION_BUS_ADDRESS="$BUS" \
+  run env PATH="$RUNTIME/bin:$PATH" XDG_CACHE_HOME="$RUNTIME/cache" DBUS_SESSION_BUS_ADDRESS="$BUS" \
     ANDROMEDA_PREVIEW_HELPER="$PREVIEW_HELPER" ANDROMEDA_LOG_LEVEL=debug "$VIEWER" "$1"
 }
-rm -f "$OUT/office.log"
+OFFICE_LOG=$RUNTIME/cache/andromeda/preview-office/profile/office.log
 viewer "$SHEET" > "$OUT/viewer.log" 2>&1 &
 wait_for "no Viewer window" mapped
 wait_for "the PDF of the sheet does not show" logged "shown pdf page 1"
 sleep 0.7
 run grim "$OUT/1-office.png"
-[[ $(cat "$OUT/office.log") == "$SHEET" ]] || fail "LibreOffice was given $(cat "$OUT/office.log")"
+[[ $(cat "$OFFICE_LOG") == "$SHEET" ]] || fail "LibreOffice was given $(cat "$OFFICE_LOG")"
 [[ -s ${SHEET%.xlsx}.pdf && $(cat "$SHEET") == sheet ]] || fail "beside the sheet are: $(ls "$DOCS")"
 
 # Its PDF is newer than it: that opens, and none is made.
 viewer "$SHEET" > /dev/null 2>&1
 wait_for "the PDF that was there did not open" logged "was there"
-[[ $(wc -l < "$OUT/office.log") == 1 && $(ls "$DOCS"/*.pdf | wc -l) == 1 ]] || fail "a second PDF was made"
+[[ $(wc -l < "$OFFICE_LOG") == 1 && $(ls "$DOCS"/*.pdf | wc -l) == 1 ]] || fail "a second PDF was made"
 sleep 0.5
 times "opened pdf" 1 || fail "the PDF is open twice"
 
@@ -107,7 +107,7 @@ viewer "$LOCKED" > /dev/null 2>&1
 sleep 1
 run grim "$OUT/2-locked.png"
 run wtype -s 300 wrong -k Return
-wait_for "the wrong password was not tried" eval '[[ $(grep -c Locked "$OUT/office.log") == 1 ]]'
+wait_for "the wrong password was not tried" eval '[[ $(grep -c Locked "$OFFICE_LOG") == 1 ]]'
 sleep 0.7
 [[ ! -e $DOCS/Locked.pdf ]] || fail "the file opened with a wrong password"
 run wtype -s 300 right -k Return
