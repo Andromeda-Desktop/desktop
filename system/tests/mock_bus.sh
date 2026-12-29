@@ -68,8 +68,8 @@ SENSORS=/org/andromeda/System1/Sensors
 until_has 10 'b true' get "$SENSORS" Sensors HasOrientation
 until_has 10 'u 0' get "$SENSORS" Sensors Orientation
 python3 -c 'import sys, time, dbus
-dbus.bus.BusConnection(sys.argv[1]).get_object("org.andromeda.System1", sys.argv[2]).ClaimOrientation(
-    dbus_interface="org.andromeda.System1.Sensors")
+bus = dbus.bus.BusConnection(sys.argv[1])  # Without a reference it closes, and the claim ends with it.
+bus.get_object("org.andromeda.System1", sys.argv[2]).ClaimOrientation(dbus_interface="org.andromeda.System1.Sensors")
 time.sleep(60)' "$DBUS_SYSTEM_BUS_ADDRESS" "$SENSORS" >"$OUT/orientation.out" 2>&1 & CLAIMER=$!
 PIDS+=("$CLAIMER")
 until_has 30 'u 1' get "$SENSORS" Sensors Orientation
