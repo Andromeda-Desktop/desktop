@@ -1605,6 +1605,7 @@ message = [
   "state/input-capture-permissions.json",
   "state/layer-shell-permissions.json",
   "state/shell/desktop-widgets-v2.toml",
+  "state/shell/plugin-permissions.toml",
 ]
 "state" = [
   "config/app-graphics.conf",

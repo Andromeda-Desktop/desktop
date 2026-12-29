@@ -3045,6 +3045,11 @@
       "body-incompatible": "{plugin} targets plugin API {version}; this Andromeda supports API {oldest}–{current}.",
       "body-timeout": "{plugin} took too long to install.",
       "title": "Plugin not enabled"
+    },
+    "wants-permissions": {
+      "body-new": "It has not started. Switch it on in Settings to see what it asks for and allow it.",
+      "body": "It runs without them until you allow them. Open its page in Settings to see what it asks for.",
+      "title": "“{plugin}” asks for more permissions"
     }
   },
   "power": {
@@ -5501,8 +5506,8 @@
       "installed": "Installed",
       "loading": "Loading plugins…",
       "get": "Get plugins…",
-      "footnote": "Plugins run in a helper process and ask before they use the network or files.",
-      "footnote-precedence": "When two sources have the same plugin, the lower source wins. Plugins run in a helper process.",
+      "footnote": "Plugins are programs by other people. You see what each one asks for before it first starts.",
+      "footnote-precedence": "When two sources have the same plugin, the lower source wins.",
       "page-about": "About",
       "page-version": "Version",
       "page-source": "Source",
@@ -5516,7 +5521,12 @@
       "perm-environment": "Environment Variables",
       "perm-files-read": "Read Files",
       "perm-files-write": "Write Files",
-      "page-permissions-footnote": "The plugin asks for these when you switch it on; it runs only after you allow all of them."
+      "page-permissions-footnote": "The plugin starts only after you allow these. If an update asks for more, it runs without that until you allow it.",
+      "allow-title": "Allow “{name}”?",
+      "allow-title-update": "“{name}” asks for more",
+      "allow-body": "This plugin asks for: {permissions}. Allow it only if you trust who made it.",
+      "allow-body-process": "Run Commands lets it do anything you can do.",
+      "allow": "Allow"
     },
     "schema": {
       "accessibility": {
