@@ -1658,6 +1658,7 @@ message = [
   "50_mesa.json",
   "50-andromeda.json",
   "30-andromeda-old-nepali.conf",
+  "andromeda-store-offers.json",
   "60-andromeda.conf",
   "Andromeda-Player-macos-arm64.json",
   "Andromeda-Terminal-macos-arm64.json",
