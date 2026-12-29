@@ -74,6 +74,8 @@ BEFORE_NOCTALIA='
   wait_for "the spread kept its action" saved "workspace-toggle-show-desktop"
   stable_grim "$OUT/gestures-chosen.png"
   press "4 fingers pinch, spread"
+  "$NOCTALIA" msg theme-mode-set light > /dev/null # a change from outside rebuilds the page; the open menu stays
+  stable_grim "$OUT/menu-kept.png"
   press "One thing for both ways"
   wait_for "the actions of the ways stayed" gone "workspace-toggle-show-desktop"
 

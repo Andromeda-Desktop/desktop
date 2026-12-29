@@ -1082,9 +1082,7 @@ _noctalia_source_paths = [
 _noctalia_cold_args = get_option('optimization') in ['0', 'g'] ? [] : ['-Os']
 # The quick build (just quick <feature>) compiles without optimization and reads the standard headers once.
 _quick_build = get_option('optimization') == '0'
-_std_pch = _quick_build ? ['pch/std.h'] : []
 _quick_args = _quick_build ? ['--param=ggc-min-expand=1000', '--param=ggc-min-heapsize=1048576'] : []
-_feature_pch = _quick_build ? ['pch/feature.h'] : []
 _noctalia_cold_dirs = ['src/shell/settings/', 'src/calendar/', 'src/compositors/', 'src/dbus/']
 # The shell's features, each one file in src/app/features (src/app/shell_feature.h). A pointer event goes to the first
 # that takes it.
@@ -1309,6 +1307,25 @@ _noctalia_cpp_args = [
   '-Werror=return-type',
 ] + _noctalia_compile_definitions
 
+# Meson precompiles a header once per target (120 to 300 MB each), so in the quick build one library does it for all
+# targets with the same flags. GCC reads <header>.gch from that library's directory but does not name it as a dependency,
+# so every file also includes a stamp that changes with it.
+_feature_pch_dep = declare_dependency()
+if _quick_build
+  _feature_pch_lib = static_library('pch-feature',
+    sources: files('pch/empty.cpp') + _protocol_headers,
+    dependencies: _noctalia_dependencies,
+    include_directories: _noctalia_inc,
+    cpp_args: [_noctalia_cpp_args, _quick_args],
+    cpp_pch: 'pch/feature.h',
+  )
+  _feature_pch_dep = declare_dependency(
+    sources: custom_target('pch-feature-stamp', input: _feature_pch_lib, output: 'pch-feature-stamp.h', command: ['touch', '@OUTPUT@']),
+    include_directories: _feature_pch_lib.private_dir_include(),
+    compile_args: ['-fpch-preprocess', '-Winvalid-pch', '-include', 'feature.h', '-include', 'pch-feature-stamp.h'],
+  )
+endif
+
 # Production sources and generated protocols compile once, for the shell and for the tests.
 # Lock, greeter and polkit auth UI, with the people it offers to switch to; the greeter-mode launcher links it too.
 noctalia_auth_ui_lib = static_library('noctalia_auth_ui',
@@ -1361,7 +1378,7 @@ launcher_model_lib = static_library('launcher_model',
   link_with: atomic_file_lib,
   include_directories: _noctalia_inc,
   cpp_args: [_noctalia_cpp_args, _quick_args],
-  cpp_pch: _std_pch,
+  cpp_pch: _quick_build ? ['pch/std.h'] : [],
 )
 
 launcher_model_dep = declare_dependency(
@@ -1614,10 +1631,9 @@ launcher_lib = static_library('launcher',
     'src/shell/launcher/launcher_panel_start.cpp',
     'src/shell/launcher/launcher_panel_suggestions.cpp',
   ) + _protocol_headers,
-  dependencies: _noctalia_dependencies,
+  dependencies: [_noctalia_dependencies, _feature_pch_dep],
   include_directories: _noctalia_inc,
   cpp_args: [_noctalia_cpp_args, _quick_args],
-  cpp_pch: _feature_pch,
 )
 
 # The rest of the services and the UI that several features share.
@@ -1638,10 +1654,9 @@ _feature_libs = {'launcher': launcher_lib}
 foreach name, sources : _feature_sources
   _feature_libs += {name: static_library('feature-' + name,
     sources: sources + _protocol_headers,
-    dependencies: _noctalia_dependencies,
+    dependencies: [_noctalia_dependencies, _feature_pch_dep],
     include_directories: _noctalia_inc,
     cpp_args: [_noctalia_cpp_args, _quick_args],
-    cpp_pch: _feature_pch,
   )}
 endforeach
 
@@ -2371,9 +2386,29 @@ if build_tests
     )}
   endforeach
 
+  # As _feature_pch_dep, with the flags of a test program.
+  _test_pch_dep = declare_dependency()
+  if _quick_build
+    _test_pch_lib = static_library('pch-test',
+      sources: files('pch/empty.cpp') + _protocol_headers,
+      dependencies: noctalia_core_dep.partial_dependency(compile_args: true, includes: true, sources: true),
+      override_options: ['b_ndebug=false'],
+      pic: false,
+      cpp_args: _quick_args,
+      cpp_pch: 'pch/std.h',
+      build_by_default: false,
+    )
+    _test_pch_dep = declare_dependency(
+      sources: custom_target('pch-test-stamp', input: _test_pch_lib, output: 'pch-test-stamp.h', command: ['touch', '@OUTPUT@']),
+      include_directories: _test_pch_lib.private_dir_include(),
+      compile_args: ['-fpch-preprocess', '-Winvalid-pch', '-include', 'std.h', '-include', 'pch-test-stamp.h'],
+    )
+  endif
+
   _test_groups = [
-    [noctalia_core_dep, _cpp_test_names, '', []],
-    [launcher_model_dep, _launcher_model_test_names, 'launcher', _std_pch],
+    [noctalia_core_dep, _cpp_test_names, '', declare_dependency()],
+    # Fewer definitions than the other tests: GCC refuses their precompiled header.
+    [launcher_model_dep, _launcher_model_test_names, 'launcher', declare_dependency()],
   ]
   _feature_tests = {}
   foreach _feature, _lib : _feature_libs
@@ -2387,7 +2422,7 @@ if build_tests
     )]}
     _test_groups += [[
       declare_dependency(link_with: [_lib, _list], dependencies: shell_base_test_dep),
-      _feature_test_names.get(_feature, []), _feature, _std_pch,
+      _feature_test_names.get(_feature, []), _feature, _test_pch_dep,
     ]]
   endforeach
   foreach _test_group : _test_groups
@@ -2398,9 +2433,8 @@ if build_tests
       endif
       test_exe = executable(test_name + '_test',
         sources: files('tests' / (test_name + '_test.cpp')),
-        dependencies: test_name == 'color_profile' ? [_test_dep, dependency('zlib')] : [_test_dep],
+        dependencies: test_name == 'color_profile' ? [_test_dep, dependency('zlib')] : [_test_dep, _test_group[3]],
         override_options: ['b_ndebug=false'],
-        cpp_pch: _test_group[3],
         cpp_args: _quick_args,
       )
       if _test_group[2] != ''

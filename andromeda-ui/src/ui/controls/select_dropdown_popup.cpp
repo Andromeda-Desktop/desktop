@@ -27,6 +27,8 @@ void SelectDropdownPopup::setParent(Surface* parent, OutputId output) {
 
 void SelectDropdownPopup::setShadowConfig(const ShadowStyle& shadow) { m_popup.setShadowConfig(shadow); }
 
+void SelectDropdownPopup::setOnClosed(std::function<void()> callback) { m_onClosed = std::move(callback); }
+
 void SelectDropdownPopup::openSelectDropdown(const DropdownRequest& request, DropdownCallbacks callbacks) {
   // Close first so a previously open dropdown delivers its dismiss to its own owner before the
   // callbacks are rebound to the new one.
@@ -78,9 +80,12 @@ void SelectDropdownPopup::openSelectDropdown(const DropdownRequest& request, Dro
       onSelect(static_cast<std::size_t>(std::max<std::int32_t>(0, entry.id)));
     }
   });
-  m_popup.setOnDismissed([onDismiss = std::move(callbacks.onDismiss)] {
+  m_popup.setOnDismissed([this, onDismiss = std::move(callbacks.onDismiss)] {
     if (onDismiss) {
       onDismiss();
+    }
+    if (m_onClosed) {
+      m_onClosed();
     }
   });
 

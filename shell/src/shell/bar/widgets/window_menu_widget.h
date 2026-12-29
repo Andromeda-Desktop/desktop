@@ -41,9 +41,13 @@ public:
   // True when it changed: lay the widget out.
   [[nodiscard]] bool setMenuSpace(float width) { return std::exchange(m_menuSpace, width) != width; }
 
+  // The bar's own surface: a menu opened from the keyboard has no pointer to say where it belongs.
+  void setBarSurface(Surface& surface) { m_barSurface = &surface; }
+  // An arrow of its own beside a task or a title.
   void attachToBar(Surface& surface, bool task);
-  [[nodiscard]] bool attached() const { return m_barSurface != nullptr; }
-  [[nodiscard]] bool toggleAttached(bool keyboard);
+  [[nodiscard]] bool attached() const { return m_attached; }
+  // Opens the menus the focused window exports, or closes them. False when it has none here.
+  [[nodiscard]] bool toggleAppMenu(bool keyboard);
   [[nodiscard]] bool holdsAnchor() const;
   // Reads the menus of any window into `rows`; `key` names the ones it holds. True once they are there. Not `waiting`
   // (the pointer only came near): asks just the apps that take a moment to answer.
@@ -69,6 +73,7 @@ private:
   };
   [[nodiscard]] const DbusMenuNode* appMenuRoot() const;
   [[nodiscard]] bool bindingIsCurrent(bool allowGrab) const;
+  [[nodiscard]] Surface* menuParent() const;
   void rebuildItems();
   void openAppMenu(std::size_t item);
   void showAppMenu(std::size_t item, std::vector<ContextMenuControlEntry> entries, std::optional<std::int32_t> topId);
@@ -88,6 +93,7 @@ private:
   const AppMenuRegistrar* m_registrar = nullptr;
   bool m_island = false;
   Surface* m_barSurface = nullptr;
+  bool m_attached = false;
   Glyph* m_arrow = nullptr;
   Box* m_divider = nullptr;
   bool m_task = false;

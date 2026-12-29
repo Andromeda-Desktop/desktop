@@ -290,7 +290,6 @@ std::unique_ptr<Flex> ActivityWindow::buildToolbar(float scale) {
   bar->addChild(ui::segmented({
       .options = std::move(panes),
       .selectedIndex = static_cast<std::size_t>(m_pane),
-      .fontSize = Style::fontSizeBody * scale,
       .scale = scale,
       .onChange = [this](std::size_t index) { setPane(static_cast<Pane>(index)); },
   }));
