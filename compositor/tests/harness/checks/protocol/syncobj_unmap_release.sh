@@ -3,6 +3,10 @@
 # signalled, whether it keeps the xdg role or destroys it first the way Chromium hides a window for a tab drag.
 # Chromium waits for that release before it draws again, so a pending point leaves its re-shown window unmapped.
 set -euo pipefail
+if [[ ${WLR_RENDERER_FORCE_SOFTWARE:-} == 1 ]]; then
+  echo "SKIP: needs explicit sync, which only a GPU device offers"
+  exit 0
+fi
 
 readonly CLIENT="${ANDROMEDA_SYNCOBJ_CLIENT:-./build-debug/tests/syncobj-client}"
 
