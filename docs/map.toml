@@ -713,7 +713,7 @@ build = "shell"
 name = "notifications: the banner and its corner"
 keywords = ["banner", "notification place", "notification corner", "arriving notification"]
 module = "shell"
-entry = ["shell/src/shell/live_activity/live_activity_island.cpp", "shell/src/shell/live_activity/banner_corner.h", "shell/src/shell/live_activity/island_queue.h"]
+entry = ["shell/src/shell/island/live_activity_island.cpp", "shell/src/shell/island/banner_corner.h", "shell/src/shell/island/island_queue.h"]
 test = "tests/e2e/notification_corner.sh"
 build = "shell"
 

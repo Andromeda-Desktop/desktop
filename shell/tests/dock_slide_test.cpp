@@ -140,7 +140,7 @@ namespace {
     constexpr float kLength = 1920.0F;
     DockSettings cfg;
     cfg.position = edge;
-    const ShellConfig::ShadowConfig shadow;
+    const ShadowStyle shadow;
     const bool vertical = shell::dock::isVerticalEdge(edge);
     const auto gapOnScreen = [&](std::int32_t depth) {
       DockSurfaceGeometry surface = shell::dock::computeSurfaceGeometry(cfg, shadow, 5, false, 1920, 1080);

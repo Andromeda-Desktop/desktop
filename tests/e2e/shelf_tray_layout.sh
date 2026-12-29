@@ -8,6 +8,8 @@ TARGET=$ROOT/tests/e2e/dnd_app.py
 boot_headless 1
 H=$RUNTIME/home
 STATE=$H/.local/state/andromeda/shell/shelf.json
+# The classic look; shelf_boards.sh covers the glass boards.
+printf '\n[shell.shelf]\ndesign = "classic"\n' >> "$H/.config/andromeda/shell/config.toml"
 SHELF_TEST_SCALE=${SHELF_TEST_SCALE:-1.0}
 case "$SHELF_TEST_SCALE" in 1.0|1.25) ;; *) echo "unsupported SHELF_TEST_SCALE" >&2; exit 2;; esac
 mkdir -p "$H/Downloads"

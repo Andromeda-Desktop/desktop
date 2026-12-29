@@ -1129,6 +1129,7 @@ message = [
   "shell.session.actions[].lockscreen_shortcut",
   "shell.session.actions[].shortcut",
   "shell.session.actions[].variant",
+  "shell.shelf.design",
   "shell.window_switcher.current_workspace_only",
   "shell.window_switcher.mru",
   "shell.window_switcher.show_all_outputs",
