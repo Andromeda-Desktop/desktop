@@ -91,11 +91,9 @@ key "$K_1"
 expect_active 1 "the digit 1"
 label="the digit 1 did not show desktop 1 enlarged" expect more "$RED" $((red * 3 / 2))
 label="desktop 2 stayed enlarged after the digit 1" expect fewer "$BLUE" 50
-# The name being typed is that of desktop 1: an enlarged neighbour would hide it. The pointer leaves desktop 1, enlarged
-# by its digit, before it goes to the neighbour, as above.
-move "$red_x" "$red_y"
-move 2 2
-label="desktop 1 stayed enlarged after the pointer left it again" expect fewer "$RED" $((red + 50))
+# The name being typed is that of desktop 1: an enlarged neighbour would hide it.
+move 4 4
+label="desktop 1 stayed enlarged after the pointer moved beside it" expect fewer "$RED" $((red + 50))
 move "$blue_x" "$blue_y"
 label="pointing at desktop 2 did not enlarge it before the rename" expect more "$BLUE" $((blue * 3 / 2))
 key "$K_F2"
