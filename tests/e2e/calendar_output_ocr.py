@@ -24,8 +24,9 @@ def extract_agenda(source, prefix):
     for label, region in crops.items():
         crop = gray.crop(region)
         residual = ImageChops.subtract(crop, crop.filter(ImageFilter.GaussianBlur(6)))
-        ink = residual.point(lambda pixel: 0 if pixel >= 7 else 255)
-        ink.resize((crop.width * 4, crop.height * 4), Image.Resampling.NEAREST).save(f"{prefix}-{label}.png")
+        # Smooth and grey: in hard blocks the reader takes a thin "o" for a "c".
+        ink = residual.resize((crop.width * 4, crop.height * 4), Image.Resampling.LANCZOS)
+        ink.point(lambda pixel: 255 - min(255, pixel * 4)).save(f"{prefix}-{label}.png")
 
 def load_ink(path):
     with Image.open(path) as image:
