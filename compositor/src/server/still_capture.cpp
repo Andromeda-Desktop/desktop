@@ -146,16 +146,17 @@ namespace andromeda {
 
     // The planes of an exportable or shared `buffer`; returns its DRM format.
     uint32_t sendPlanes(wl_resource* resource, wlr_buffer* buffer) {
-      wlr_shm_attributes shm{};
-      if (wlr_buffer_get_shm(buffer, &shm)) {
+      wlr_dmabuf_attributes attributes{};
+      // First: a software renderer's buffer is both, and a client imports the dmabuf. A shared one has no dmabuf.
+      if (!wlr_buffer_get_dmabuf(buffer, &attributes)) {
+        wlr_shm_attributes shm{};
+        wlr_buffer_get_shm(buffer, &shm);
         // One linear plane: modifier 0.
         dsk_still_v1_send_plane(
             resource, shm.fd, 0, static_cast<uint32_t>(shm.offset), static_cast<uint32_t>(shm.stride), 0, 0
         );
         return shm.format;
       }
-      wlr_dmabuf_attributes attributes{};
-      wlr_buffer_get_dmabuf(buffer, &attributes);
       for (int plane = 0; plane < attributes.n_planes; ++plane) {
         dsk_still_v1_send_plane(
             resource, attributes.fd[plane], static_cast<uint32_t>(plane), attributes.offset[plane],

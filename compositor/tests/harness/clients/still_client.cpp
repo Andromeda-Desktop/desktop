@@ -25,11 +25,13 @@
 #include <drm_fourcc.h>
 #include <fcntl.h>
 #include <gbm.h>
+#include <linux/dma-buf.h>
 #include <memory>
 #include <poll.h>
 #include <print>
 #include <sstream>
 #include <string>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -174,10 +176,39 @@ namespace {
     return written;
   }
 
+  // A linear dmabuf of the software renderer: memory any process can map.
+  bool saveMapped(const Picture& picture, const std::string& path) {
+    if (picture.planes.size() != 1 || picture.planes.front().modifier != DRM_FORMAT_MOD_LINEAR) {
+      return false;
+    }
+    const Plane& plane = picture.planes.front();
+    const std::size_t size = plane.offset + (static_cast<std::size_t>(plane.stride) * picture.height);
+    void* mapping = mmap(nullptr, size, PROT_READ, MAP_SHARED, plane.fd, 0);
+    if (mapping == MAP_FAILED) {
+      std::println("error mapping {}: {}", picture.name, std::strerror(errno));
+      return false;
+    }
+    // Refused by anything but a dmabuf.
+    dma_buf_sync sync{.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ};
+    if (ioctl(plane.fd, DMA_BUF_IOCTL_SYNC, &sync) != 0) {
+      std::println("error reading {}: {}", picture.name, std::strerror(errno));
+      munmap(mapping, size);
+      return false;
+    }
+    const bool written = writePng(picture, static_cast<const char*>(mapping) + plane.offset, plane.stride, path);
+    sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ;
+    ioctl(plane.fd, DMA_BUF_IOCTL_SYNC, &sync);
+    munmap(mapping, size);
+    return written;
+  }
+
   // Imports the buffer as a client of the compositor would, and writes what it holds.
   bool savePng(const Picture& picture, const std::string& path) {
     gbm_device* gbm = openGbm();
-    if (gbm == nullptr || picture.planes.empty() || picture.planes.size() > 4) {
+    if (gbm == nullptr) {
+      return saveMapped(picture, path);
+    }
+    if (picture.planes.empty() || picture.planes.size() > 4) {
       return false;
     }
     gbm_import_fd_modifier_data data{};
