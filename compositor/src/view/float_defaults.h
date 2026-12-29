@@ -4,7 +4,10 @@
 
 #include <array>
 #include <optional>
+
+extern "C" {
 #include <wlr/util/box.h>
+}
 
 namespace andromeda {
 

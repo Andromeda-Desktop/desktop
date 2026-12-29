@@ -6,7 +6,10 @@
 #include "util/tracked.h"
 
 #include <optional>
+
+extern "C" {
 #include <wlr/util/box.h>
+}
 
 struct wl_event_source;
 struct wlr_surface;

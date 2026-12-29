@@ -9,7 +9,10 @@
 #include <string_view>
 #include <vector>
 #include <wayland-server-core.h>
+
+extern "C" {
 #include <wlr/util/box.h>
+}
 
 struct wlr_input_method_keyboard_grab_v2;
 struct wlr_input_method_manager_v2;
