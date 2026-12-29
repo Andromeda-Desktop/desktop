@@ -192,8 +192,9 @@ Add `default_column_display = "tabbed"` to keep such a column as [tabs](layout.m
 | `background_render`       | Keep this window drawing while hidden (default `false`). See [Background rendering](#background-rendering).                                                                                                                                                            |
 | `focus_on_activate`       | Override activation focus for this window.                                                                                                                                                                                                                             |
 | `vrr`                     | Override the focused output's VRR policy.                                                                                                                                                                                                                              |
-| `tearing`                 | Request or veto asynchronous presentation.                                                                                                                                                                                                                             |
+| `tearing`                 | `true` tears on any output, `false` never tears. Left out, the output and the client decide.                                                                                                                                                                           |
 | `game`                    | Say whether this window is a game. Left out, Andromeda decides. See [Games](#games).                                                                                                                                                                                   |
+| `show_fps`                | Draw the window's own frame rate in its corner.                                                                                                                                                                                                                        |
 | `frame_limit`             | Frames a second this window may draw at most, from 10 to 1000. 0: no limit. See [Frame limit](#frame-limit).                                                                                                                                                           |
 | `hdr`                     | Override the focused output's HDR policy.                                                                                                                                                                                                                              |
 | `border_color_focused`    | Override `colors.border.focused`.                                                                                                                                                                                                                                      |
@@ -219,7 +220,7 @@ app out, give it a rule with `qos = "never_throttle"`.
 
 A window counts as a game when it says so itself (the `game` content type), when Steam, Lutris, Heroic or umu started
 it, when its window class is `steam_app_…` or `gamescope`, or when its app is in the Game category. Stores and
-launchers do not count. A rule has the last word:
+launchers do not count. A rule has the last word, and **Add a game** in Settings → Games writes one for you:
 
 ```toml
 [[window_rule]]

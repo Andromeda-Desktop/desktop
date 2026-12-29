@@ -498,10 +498,11 @@ fn everyday(name: &str, own: &str) -> bool {
 pub type Progress = dyn Fn(u64, u64);
 
 /// Installs `reference` from Flathub for this user, with the runtime it needs unless the system already has it. `shown`:
-/// the permission words that the person saw; a version that wants more, published since, fails as "permissions".
+/// the permission words that the person saw, if any; a version that wants more, published since, fails as
+/// "permissions".
 pub fn install(
     reference: &str,
-    shown: Vec<String>,
+    shown: Option<Vec<String>>,
     cancel: &Cancellable,
     progress: impl Fn(u64, u64) + 'static,
 ) -> Result<()> {
@@ -513,8 +514,10 @@ pub fn install(
         Err(e) if e.matches(libflatpak::Error::AlreadyInstalled) => return Ok(()),
         other => other?,
     }
-    let beyond: Box<Beyond> = Box::new(move |_: &[String], new: &[String]| crate::updates::wanted(&shown, new, &[]));
-    run(&transaction, cancel, Some(beyond), Box::new(progress)).map_err(|e| named(&installation, e, cancel))
+    let beyond = shown.map(|shown| -> Box<Beyond> {
+        Box::new(move |_: &[String], new: &[String]| crate::updates::wanted(&shown, new, &[]))
+    });
+    run(&transaction, cancel, beyond, Box::new(progress)).map_err(|e| named(&installation, e, cancel))
 }
 
 /// From the permission words of an app here and of the version that comes: those nobody said yes to.

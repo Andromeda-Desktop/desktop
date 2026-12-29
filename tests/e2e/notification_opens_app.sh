@@ -27,8 +27,8 @@ with_noctalia '
   bannered() { grim "$OUT/now.png"; ! cmp -s "$OUT/0-before.png" "$OUT/now.png"; }
   poll_for 5 bannered || fail "the banner did not show"
   stable_grim "$OUT/1-banner.png"
-  "$POINTER" 1280 720 move 640 50 > /dev/null
-  "$POINTER" 1280 720 move 640 50 click 272 > /dev/null
+  "$POINTER" 1280 720 move 1060 90 > /dev/null
+  "$POINTER" 1280 720 move 1060 90 click 272 > /dev/null
   poll_for 5 focused mailer || fail "a click on the banner did not bring its app forward"
 
   # Its card.

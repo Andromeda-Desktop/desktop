@@ -74,6 +74,7 @@ namespace andromeda {
   class CloseSnapshots;
   struct FadeFacts;
   class SsdFrame;
+  class FpsBadge;
   class ScratchpadManager;
   class ColorManager;
   class Workspace;
@@ -216,8 +217,10 @@ namespace andromeda {
     // Commits that laid the frame around the content out again.
     [[nodiscard]] uint64_t commitPresentations() const { return m_commitPresentations; }
 #endif
-    // The last frames of a game, of its surface that draws the most. None for other windows.
+    // The busiest surface's last frames, for a game or a window with a frame limit or show_fps; else none.
     [[nodiscard]] const FrameTimes* frameTimes() const;
+    // Draws, updates or removes the frame rate in the window's corner, as its rules say.
+    void syncFpsBadge();
     // Frames a second this window may draw at most; 0: no limit. One set for this window goes before the rule's.
     [[nodiscard]] double frameLimit();
     // A window rule sets one, whichever goes first.
@@ -231,6 +234,8 @@ namespace andromeda {
     [[nodiscard]] std::optional<bool> tearingRuleOverride();
     // Whether the window is a game (view/game_identity.h). The process and the desktop entry are read once per app id.
     [[nodiscard]] bool game();
+    // ActivityPort::findGameEntry found the entry of a game for `id`; does nothing when the window has another app id.
+    void gameEntryFound(std::string_view id);
     [[nodiscard]] bool confinePointer();
     // What a window rule multiplies a touchpad's scrolling by; without one the app's own scale applies (FingerScroll).
     [[nodiscard]] std::optional<double> touchpadScrollFactor();
@@ -1421,6 +1426,7 @@ namespace andromeda {
     AnimatedValue m_peekFade{1.0};
     std::vector<std::unique_ptr<ViewSurfaceWatch>> m_viewSurfaceWatches;
     FloatReturn m_floatReturn;
+    std::unique_ptr<FpsBadge> m_fpsBadge; // goes with the watches, before the window's scene tree
     // Set by a ClientSizedRestore and cleared by the next size request: the client's answer places the float.
     bool m_placeWhenClientSized = false;
     FloatingGeometry m_floating;

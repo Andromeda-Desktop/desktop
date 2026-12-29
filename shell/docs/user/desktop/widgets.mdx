@@ -31,7 +31,17 @@ flip_y   = false
 format = "{:%H:%M}"
 ```
 
-When enabled, Andromeda renders each desktop widget as its own tightly-sized layer-shell surface on the `Bottom` layer. The widget types are `audio_visualizer`, `battery`, `button`, `calendar`, `clock`, `fancy_audio_visualizer`, `focus`, `label`, `media_player`, `notes`, `photo`, `quick`, `sticker`, `sysmon`, `volume` and `weather`, plus an interactive edit mode.
+When enabled, Andromeda renders each desktop widget as its own tightly-sized layer-shell surface on the `Bottom` layer. The widget types are `audio_visualizer`, `battery`, `button`, `calendar`, `clock`, `fancy_audio_visualizer`, `focus`, `label`, `media_player`, `month`, `notes`, `photo`, `quick`, `sticker`, `sysmon`, `system`, `volume`, `weather` and `world_clock`, plus an interactive edit mode.
+
+---
+
+## On the desktop
+
+A widget can be changed where it stands, without the editor:
+
+- **Drag** it to another place, also on another screen. A dashed frame shows where it settles. A press on a button or a slider inside a widget works that control; a drag that starts there moves the widget.
+- **Right-click** it for its sizes, its settings, **Edit Widgets** and **Remove Widget**.
+- **Right-click** an empty part of the desktop, beside the dock or the bar too, for the desktop menu with **Edit Widgets**.
 
 ---
 
@@ -45,18 +55,18 @@ andromeda-shell msg desktop-widgets-exit
 andromeda-shell msg desktop-widgets-toggle-edit
 ```
 
-You can also turn edit mode on from **Settings → Desktop → Toggle Editor**. Andromeda shows a short internal notification and you should switch to an **empty workspace** (no windows covering the desktop) so the editor overlay is visible.
+You can also turn edit mode on from **Settings → Desktop → Toggle Editor**. The editor covers the whole screen: windows, the bar and the dock step aside until you leave it. Under another compositor, switch to an **empty workspace** first.
 
 Widget previews are non-interactive in edit mode. Clicking anywhere within a widget selects or moves it instead of activating its buttons or other controls; normal widget interaction resumes after you exit the editor.
 
 ### Controls
 
-The gallery along the bottom holds every widget. Drag one onto the desktop, or click it to put it in the first free place. Widgets stand on a grid and never overlap.
+The gallery along the bottom holds every widget. **For you** shows each once; a category or a search shows its sizes and looks too. Drag one onto the desktop, or click it to put it in the first free place. Widgets stand on a grid and never overlap.
 
 | Action                                | Effect                                                                  |
 | ------------------------------------- | ----------------------------------------------------------------------- |
 | Drag a widget                         | Move it; it settles in the nearest free place                           |
-| Click a widget                        | Show its sizes and its **Settings** button                              |
+| Click or right-click a widget         | Show its sizes and its **Settings** button                              |
 | `S` / `M` / `L`                       | Give the selected widget that size, where it has it                     |
 | Arrow keys                            | Move the selected widget by one place                                   |
 | `Tab` / `Shift`+`Tab`                 | Go through the widgets, their buttons and the gallery                   |
@@ -78,7 +88,7 @@ The **Settings** button opens a panel beside the widget, and each change shows o
 - **Stacked**: the hours over the minutes.
 - **Date**: the day with the time.
 
-A label, button, sticker, visualizer, volume or system widget has the settings listed under its type below. A new label, button or sticker opens its settings by itself. A weather, day or battery widget has none.
+A label, button, sticker, visualizer, volume or system widget has the settings listed under its type below. A new label, button or sticker opens its settings by itself. A weather, day, month, battery or system widget has none.
 
 ---
 
@@ -400,6 +410,8 @@ path = "Work/Launch.md"
 
 ### button
 
+A button, a label and a volume widget are drawn as cards like the others. One saved with a look of its own (a colour, a font, an opacity, a variant or a background) keeps that look and the settings for it below.
+
 Clickable button with an optional glyph and label. Runs a shell command on left click. Size auto-fits the content when `box_width` and `box_height` are `0.0`; when a box is set, the button stretches to fill it and scales its text and glyph to match.
 
 ```toml
@@ -430,6 +442,42 @@ background       = true
 | `variant`          | string | `"default"`         | Button style: `default`, `primary`, `secondary`, `outline`, `ghost`, `destructive`      |
 | `color`            | string | *(variant default)* | Label and glyph color role or fixed hex; omit to use the variant's default foreground   |
 | `hover_background` | string | `"hover"`           | Background color role on hover; fixed hex colors are also supported                     |
+
+---
+
+### system
+
+Rings for the processor, memory and the disk of the home folder. The medium size adds what is used of how much, the large one a minute of history and the network. A value of 90 % or more takes the warning colour. It has no settings.
+
+```toml
+[desktop_widgets.widget.system_main]
+type = "system"
+```
+
+---
+
+### month
+
+The days of this month with today marked, from the first day of the week your settings give. The medium size puts today beside it. A click opens the calendar. It has no settings.
+
+---
+
+### world_clock
+
+The time in one city as a dial, in three beside each other in the medium size. A dial turns dark while it is night there, and the line under it says how many hours away it is.
+
+```toml
+[desktop_widgets.widget.world_main.settings]
+zone   = "Europe/London"
+zone_2 = "America/New_York"
+zone_3 = "Asia/Tokyo"
+```
+
+| Setting  | Type   | Default              | Description                                                                |
+| -------- | ------ | -------------------- | -------------------------------------------------------------------------- |
+| `zone`   | string | `""`                 | Time zone name of the dial, such as `Asia/Tokyo`; empty shows the time here |
+| `zone_2` | string | `"Europe/London"`    | The second dial of the medium size                                          |
+| `zone_3` | string | `"America/New_York"` | The third dial of the medium size                                           |
 
 ---
 

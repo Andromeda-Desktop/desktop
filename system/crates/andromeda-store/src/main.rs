@@ -11,6 +11,7 @@ mod catalogue;
 mod data;
 mod debs;
 mod flatpak;
+mod offers;
 mod opinions;
 mod packages;
 mod pictures;

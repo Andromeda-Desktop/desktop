@@ -34,22 +34,23 @@ namespace {
     return static_cast<TextureShaderNode*>(parent.addChild(std::move(node)));
   }
 
-  void setEye(TextureShaderNode& node, const LogoFrame& f) {
-    node.setUniform("u_eye_x", f.eyeX);
-    node.setUniform("u_eye_y", f.eyeY);
-    node.setUniform("u_eye_w", f.eyeW);
-    node.setUniform("u_eye_h", f.eyeH);
-    node.setUniform("u_eye_turn", f.eyeTurn * std::numbers::pi_v<float> / 180.0F);
-    node.setUniform("u_eye_alpha", f.eyeAlpha);
-    node.setUniform("u_shadow", f.shadow);
-    node.setUniform("u_open", f.open);
-    node.setUniform("u_lid", f.lid);
-    node.setUniform("u_look_x", f.lookX);
-    node.setUniform("u_look_y", f.lookY);
-    node.setUniform("u_sheen", f.sheen);
-  }
-
 } // namespace
+
+void setLogoEye(TextureShaderNode& node, const LogoFrame& f) {
+  node.setUniform("u_eye_x", f.eyeX);
+  node.setUniform("u_eye_y", f.eyeY);
+  node.setUniform("u_eye_w", f.eyeW);
+  node.setUniform("u_eye_h", f.eyeH);
+  node.setUniform("u_eye_turn", f.eyeTurn * std::numbers::pi_v<float> / 180.0F);
+  node.setUniform("u_eye_alpha", f.eyeAlpha);
+  node.setUniform("u_shadow", f.shadow);
+  node.setUniform("u_open", f.open);
+  node.setUniform("u_flat", f.flat);
+  node.setUniform("u_lid", f.lid);
+  node.setUniform("u_look_x", f.lookX);
+  node.setUniform("u_look_y", f.lookY);
+  node.setUniform("u_sheen", f.sheen);
+}
 
 void LogoMark::build(Node& parent, AnimationManager& animations) {
   m_animations = &animations;
@@ -243,7 +244,7 @@ void LogoMark::drawFrame(const LogoFrame& frame) {
   if (frame.shadow <= 0.0F) {
     eye.eyeY += frame.baseY * 0.4F; // once it sits on the A it moves with it
   }
-  setEye(n, eye);
+  setLogoEye(n, eye);
   n.setUniform("u_base", frame.base);
   n.setUniform("u_base_scale", frame.baseScale);
   n.setUniform("u_base_y", frame.baseY);
@@ -318,5 +319,5 @@ void LogoMark::drawPeek(const std::optional<LogoPeek>& peek) {
   eye.lid = peek->lid;
   eye.lookX = peek->lookX;
   eye.lookY = peek->lookY;
-  setEye(n, eye);
+  setLogoEye(n, eye);
 }

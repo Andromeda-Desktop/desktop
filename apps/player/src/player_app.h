@@ -231,6 +231,7 @@ private:
   void updateSidebar();
   void showView(LibraryView view);
   [[nodiscard]] std::unique_ptr<Node> buildSearch(float scale);
+  std::unique_ptr<Node> buildSearchIcon(float scale);
   void focusSearch();
   // Shows what `text` finds, as one page of the history that follows the typing; a blank text leaves it.
   void searchLibrary(const std::string& text);

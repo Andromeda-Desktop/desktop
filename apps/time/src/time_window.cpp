@@ -231,6 +231,9 @@ void TimeWindow::startup() {
          newEvent({.from = from, .to = from + kHour}, false);
        }}
   );
+  commands().add({.id = "view.toggle-sidebar", .label = i18n::tr("desk.window.sidebar"), .group = "View",
+                  .shortcut = KeyChord{.sym = XKB_KEY_F9, .modifiers = 0},
+                  .enabled = [this] { return m_window != nullptr; }, .run = [this] { m_window->toggleSidebar(); }});
   commands().add({.id = "file.new-alarm", .label = tr("command.new-alarm"), .group = "File", .run = [this] {
                     go(Page::Alarms);
                     showAlarm(alarm_form::draftOf(nullptr));
@@ -625,12 +628,16 @@ std::unique_ptr<Node> TimeWindow::buildSidebar(float width, float height) {
                      : id == "timers" ? Page::Timers
                                       : Page::World);
             }
+            m_window->sidebarChosen();
           },
       .onCalendar = [this](const std::string& name) { m_data->setHidden(name, !m_data->hidden(name)); },
       .onCalendarMenu = [this](const std::string& name, float x, float y) { openCalendarMenu(name, x, y); },
       .onDay = [this](
                    local_days day
-               ) { showDay(day, m_page == Page::World || m_page == Page::Alarms || m_page == Page::Timers ? Page::Today : m_page); },
+               ) {
+        showDay(day, m_page == Page::World || m_page == Page::Alarms || m_page == Page::Timers ? Page::Today : m_page);
+        m_window->sidebarChosen();
+      },
       .onMonth =
           [this](std::chrono::year_month month) {
             m_month = month;

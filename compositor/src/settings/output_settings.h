@@ -65,9 +65,10 @@ namespace andromeda {
   ) {
     return windowMode ? vrrEnabled(*windowMode, windowFullscreen) : vrrEnabled(outputMode, outputFullscreen);
   }
+  // A window's rule has the last word; without one the display allows it and the client asks.
   [[nodiscard]] constexpr bool
   tearingEnabled(bool outputAllowed, std::optional<bool> windowOverride, bool clientHintAsync) {
-    return outputAllowed && windowOverride.value_or(clientHintAsync);
+    return windowOverride.value_or(outputAllowed && clientHintAsync);
   }
   struct OutputRule {
     std::string name;
