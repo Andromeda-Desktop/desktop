@@ -75,6 +75,7 @@ run "$ANDROMEDA" settle > /dev/null
 keys tap 102                                  # Home
 m=$(mark); keys mod control tap 5 mod none    # Ctrl+4
 wait_log "$m" "view gallery" || fail "Ctrl+4 did not open the Gallery"
+wait_log "$m" "sidebar rests" 20 || fail "the sidebar did not finish sliding away" # everything beside it moves with it
 run "$ANDROMEDA" settle > /dev/null
 w=$(run "$ANDROMEDA" windows --json | jq -c '[.. | objects | select(.app_id? == "dev.andromeda.Files")][0]')
 
