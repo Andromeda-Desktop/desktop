@@ -1072,7 +1072,7 @@ namespace andromeda {
 
   Server::Server(FrontDoorFactory frontDoor)
       : m_frontDoor(frontDoor(*this)), m_nested(nestedSession()), m_focus(std::make_unique<FocusManager>(m_policy)),
-        m_keybinds(std::make_unique<Keybinds>(m_policy, m_nested)),
+        m_keybinds(std::make_unique<Keybinds>(m_policy)),
         m_keyDispatch(std::make_unique<KeyDispatch>(m_policy)), m_keyboards(std::make_unique<Keyboards>(m_policy)),
         m_animationLoop(std::make_unique<AnimationLoop>()),
         m_model{
@@ -2730,7 +2730,7 @@ namespace andromeda {
       watchFiles();
     });
     m_configBanner = std::make_unique<ConfigBanner>(m_device, m_screens, m_layers.banner());
-    m_shellNotice = std::make_unique<ShellNotice>(m_policy, m_layers.banner());
+    m_shellNotice = std::make_unique<ShellNotice>(m_policy, m_layers.banner(), m_nested);
     if (m_lockFileManaged && !greeterMode()) {
       m_shellNotice->shellMissing();
     }

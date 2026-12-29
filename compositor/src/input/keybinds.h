@@ -33,8 +33,7 @@ namespace andromeda {
   // Finds and runs the configured bind of a key, wheel turn, button or lone modifier.
   class Keybinds {
   public:
-    // `nested`: another compositor runs around this one and keeps Super, so Alt is the default mod key.
-    Keybinds(const PolicyContext& context, bool nested);
+    explicit Keybinds(const PolicyContext& context);
     ~Keybinds();
     Keybinds(const Keybinds&) = delete;
     Keybinds& operator=(const Keybinds&) = delete;
@@ -73,7 +72,6 @@ namespace andromeda {
     [[nodiscard]] bool confirmsVisibleDialog(KeybindAction action) const;
 
     [[nodiscard]] uint32_t modKey() const;
-    [[nodiscard]] std::string_view modKeyName() const;
 
     [[nodiscard]] const std::string& activeSubmap() const;
     // Distinct from activeSubmap(): the stack can hold an entry whose name is
@@ -122,7 +120,6 @@ namespace andromeda {
     [[nodiscard]] bool clientShortcutsInhibitAllowed(wlr_surface* surface) const;
 
     const PolicyContext& m_context;
-    bool m_nested = false;
     std::vector<BindCooldown> m_bindCooldowns;
     trail::Repeats m_actionRepeats;
     std::vector<std::string> m_activeSubmaps;

@@ -94,7 +94,7 @@ namespace andromeda {
     }
   } // namespace
 
-  Keybinds::Keybinds(const PolicyContext& context, bool nested) : m_context(context), m_nested(nested) {}
+  Keybinds::Keybinds(const PolicyContext& context) : m_context(context) {}
 
   Keybinds::~Keybinds() = default;
 
@@ -549,23 +549,6 @@ namespace andromeda {
   }
 
   uint32_t Keybinds::modKey() const { return modMask(generalSettings().modKey); }
-
-  std::string_view Keybinds::modKeyName() const {
-    if (!generalSettings().modKey) {
-      return m_nested ? "Alt" : "Super";
-    }
-    switch (*generalSettings().modKey) {
-    case ModifierKey::Super:
-      return "Super";
-    case ModifierKey::Alt:
-      return "Alt";
-    case ModifierKey::Control:
-      return "Ctrl";
-    case ModifierKey::Shift:
-      return "Shift";
-    }
-    return "Super";
-  }
 
   const std::string& Keybinds::activeSubmap() const {
     static const std::string empty;

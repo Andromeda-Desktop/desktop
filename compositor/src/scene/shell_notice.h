@@ -14,7 +14,8 @@ namespace andromeda {
   // notification that could. Shown once the session's shell has been missing for a while, taken down when one stays.
   class ShellNotice {
   public:
-    ShellNotice(const PolicyContext& context, wlr_scene_tree* parent);
+    // `nested`: another compositor runs around this one and keeps Super, so Alt is the default mod key.
+    ShellNotice(const PolicyContext& context, wlr_scene_tree* parent, bool nested);
     ~ShellNotice();
 
     ShellNotice(const ShellNotice&) = delete;
@@ -38,6 +39,7 @@ namespace andromeda {
 
     const PolicyContext& m_context;
     wlr_scene_tree* m_parent;
+    const bool m_nested;
     wlr_scene_tree* m_tree = nullptr;
     SurfaceShadow m_shadow;
     wl_event_source* m_missingTimer = nullptr;

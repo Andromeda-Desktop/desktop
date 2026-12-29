@@ -5,7 +5,6 @@
 #include "core/log.h"
 #include "core/render_device.h"
 #include "core/session_state.h"
-#include "input/keybinds.h"
 #include "model/model_events.h"
 #include "output/screens.h"
 #include "policy/policy_context.h"
@@ -14,6 +13,7 @@
 #include "scene/border_rect.h"
 #include "scene/quit_confirm.h"
 #include "scene/text_buffer.h"
+#include "server/session_settings.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -65,6 +65,23 @@ namespace andromeda {
       return bind.action == KeybindAction::Shell && arg != nullptr ? shellCommandRole(arg->command) : Role::None;
     }
 
+    std::string_view modKeyName(bool nested) {
+      if (!generalSettings().modKey) {
+        return nested ? "Alt" : "Super";
+      }
+      switch (*generalSettings().modKey) {
+      case ModifierKey::Super:
+        return "Super";
+      case ModifierKey::Alt:
+        return "Alt";
+      case ModifierKey::Control:
+        return "Ctrl";
+      case ModifierKey::Shift:
+        return "Shift";
+      }
+      return "Super";
+    }
+
     // The first keyboard shortcut for `role` as a person reads it; empty when the user removed them all.
     std::string shortcutFor(Role role, std::string_view modName) {
       for (const Keybind& bind : keybindSettings()) {
@@ -82,8 +99,8 @@ namespace andromeda {
 
   } // namespace
 
-  ShellNotice::ShellNotice(const PolicyContext& context, wlr_scene_tree* parent)
-      : m_context(context), m_parent(parent) {
+  ShellNotice::ShellNotice(const PolicyContext& context, wlr_scene_tree* parent, bool nested)
+      : m_context(context), m_parent(parent), m_nested(nested) {
     wl_event_loop* loop = wl_display_get_event_loop(context.model.device.display());
     m_missingTimer = wl_event_loop_add_timer(loop, onMissing, this);
     m_settledTimer = wl_event_loop_add_timer(loop, onSettled, this);
@@ -191,7 +208,7 @@ namespace andromeda {
         rgbaHex(colors.textPrimary)
     );
     std::string keys;
-    const std::string_view modName = m_context.keybinds.modKeyName();
+    const std::string_view modName = modKeyName(m_nested);
     if (const std::string terminal = shortcutFor(Role::Terminal, modName); !terminal.empty()) {
       keys = std::format("{} opens a terminal", terminal);
     }
