@@ -4,7 +4,7 @@
 #include "input/keyboard_lift.h"
 #include "input/keyboards.h"
 #include "input/magnifier.h"
-#include "layer/layer_host.h"
+#include "model/layer_host.h"
 #include "output/output.h"
 #include "output/screens.h"
 #include "policy/desktop_shell_part.h"

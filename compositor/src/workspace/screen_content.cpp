@@ -2,9 +2,9 @@
 
 #include "chrome/glass_panel.h"
 #include "layer/layer_surface.h"
-#include "layer/layer_surfaces.h"
 #include "model/color_port.h"
 #include "model/focus_port.h"
+#include "model/layer_surfaces.h"
 #include "model/model_context.h"
 #include "model/overlay_port.h"
 #include "output/output.h"

@@ -1,6 +1,6 @@
 #include "overview/overview_internal.h"
 
-#include "layer/layer_surfaces.h"
+#include "model/layer_surfaces.h"
 #include "settings/appearance_settings.h"
 #include "surface/client_protocols.h"
 #include "surface/dsk_surface.h"

@@ -12,7 +12,7 @@
 
 #include "core/animation.h"
 #include "scene/adapt_hold.h"
-#include "layer/layer_host.h"
+#include "model/layer_host.h"
 #include "settings/layer_rule.h"
 #include "chrome/opening_look.h"
 #include "scene/node.h"

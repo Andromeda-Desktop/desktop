@@ -1229,7 +1229,7 @@ core_sources = files(
   'src/view/view_rules.cpp',
   'src/view/view_state.cpp',
   'src/view/popup.cpp',
-  'src/layer/layer_host.cpp',
+  'src/model/layer_host.cpp',
   'src/layer/layer_surface.cpp',
   'src/chrome/opening_look.cpp',
   'src/scene/role_inks.cpp',
