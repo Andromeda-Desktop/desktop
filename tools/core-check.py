@@ -25,6 +25,46 @@ SKIP = re.compile(r"(^|/)(tests?|subprojects|build[^/]*)/|_test\.|^shell/src/gre
 
 # id: (why and owner, path prefixes, suffixes, pattern, owner paths exempt from the rule)
 RULES = {
+    "model-server": ("windows, screens, workspaces, layer surfaces and the scene stand on model/model_context.h and its "
+                     "ports",
+                     ("compositor/src/layer/", "compositor/src/output/", "compositor/src/scene/", "compositor/src/view/",
+                      "compositor/src/workspace/"), CPP,
+                     r"#\s*include \"server/(?:server|toplevel_thumbnail)\.h\"|(?<!friend )\bclass Server;|\bServer\s*[&*]|\bm_server\b",
+                     ()),
+    "policy-server": ("input, overview, lock, Xwayland and the managers stand on policy/policy_context.h and ask Server "
+                      "through policy/server_requests.h; only Server's own files, the actions and the IPC know it",
+                      ("compositor/src/",), CPP,
+                      r"#\s*include \"server/server\.h\"|(?<!friend )\bclass Server;|\bServer\s*[&*]|\bm_server\b",
+                      ("compositor/src/app/front_door.", "compositor/src/app/main.cpp", "compositor/src/server/actions.",
+                       "compositor/src/server/ipc.",
+                       "compositor/src/server/ipc_commands.", "compositor/src/server/server.",
+                       "compositor/src/server/server_events", "compositor/src/server/server_keybinds.",
+                       "compositor/src/server/server_outputs.")),
+    "model-overview": ("windows, screens, workspaces and layer surfaces reach the overview through model/overview_port.h",
+                       ("compositor/src/layer/", "compositor/src/output/", "compositor/src/view/",
+                        "compositor/src/workspace/"), CPP,
+                       r"#\s*include \"overview/|\boverview\(\)", ()),
+    "model-pointer": ("windows, screens, workspaces and layer surfaces reach the pointer through model/pointer_port.h",
+                      ("compositor/src/layer/", "compositor/src/output/", "compositor/src/view/",
+                       "compositor/src/workspace/"), CPP,
+                      r"#\s*include \"input/cursor(?:_internal)?\.h\"|\bcursor\(\)", ()),
+    "model-small": ("windows and screens reach Xwayland, the session lock, still capture, colour management and the "
+                    "magnifier through their ports in model/",
+                    ("compositor/src/layer/", "compositor/src/output/", "compositor/src/view/",
+                     "compositor/src/workspace/"), CPP,
+                    r"#\s*include \"(?:xwayland/|lock/|server/still_capture\.h|server/color_manager\.h|"
+                    r"input/magnifier\.h)|(?:->|\.)(?:sessionLock|stillCapture|colorManager|magnifier)\(\)|"
+                    r"\b(?:m_server|server|server\(\))(?:->|\.)xwayland\(\)", ()),
+    "model-focus": ("windows, workspaces and layer surfaces move keyboard focus through model/focus_port.h",
+                    ("compositor/src/layer/", "compositor/src/output/", "compositor/src/view/",
+                     "compositor/src/workspace/"), CPP,
+                    r"#\s*include \"server/focus\.h\"|\b(?:m_server|server|server\(\))(?:->|\.)(?:focusView|refocus\w*|"
+                    r"deactivateViews|clear(?:Keyboard|Normal)Focus|notifyKeyboard(?:Enter|ClearFocus)|"
+                    r"exclusiveKeyboardLayer|viewAt)\(", ()),
+    "model-events": ("windows, screens, workspaces and layer surfaces report through model/model_events.h",
+                     ("compositor/src/layer/", "compositor/src/output/", "compositor/src/view/",
+                      "compositor/src/workspace/"), CPP,
+                     r"#\s*include \"server/ipc\.h\"|\bscheduleIpc\w+\(|(?:->|\.)ipc\(\)", ()),
     "blur-mark": ("the scene keys its blur cache; no hand marks (C1)", ("compositor/src/",), CPP,
                   r"markBlurBackgroundDirty|wlr_scene_optimized_blur_mark_dirty", ()),
     "blur-create": ("blur nodes come from SurfaceBlur (C1b)", ("compositor/src/",), CPP,
@@ -56,8 +96,8 @@ RULES = {
                        ("shell/src/clipboard/",), CPP, r"\.wait(_for|_until)?\(", ()),
     "schedule-frame": ("redraws go through the Output frame owner (C8)", ("compositor/src/",), CPP,
                        r"\bwlr_output_schedule_frame\(", ("compositor/src/output/",)),
-    "output-at": ("output under a point via Server::outputAt (C11)", ("compositor/src/",), CPP,
-                  r"\bwlr_output_layout_output_at\(", ("compositor/src/server/server_outputs.cpp",)),
+    "output-at": ("output under a point via Screens::at (C11)", ("compositor/src/",), CPP,
+                  r"\bwlr_output_layout_output_at\(", ("compositor/src/output/screens.cpp",)),
     "glass-raw": ("shell glass goes through glass_surface.h and WaylandSurface::setGlassCards "
                   "(C6)", ("shell/src/",), CPP,
                   r"\bsetGlassMaterial\(|\bsetPaletteTone\(|\bglassMaterial\(", ()),

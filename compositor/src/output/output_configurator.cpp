@@ -2,7 +2,7 @@
 
 #include "core/log.h"
 #include "output/output.h"
-#include "workspace/workspace.h"
+#include "output/output_content.h"
 
 #include <cstdlib>
 #include <optional>
@@ -648,9 +648,7 @@ namespace andromeda {
         masks.emplace_back(mask);
       }
       // This frame is built without the reveal pair, so resume native slide first.
-      if (WorkspaceGroup* group = output->workspaceGroup()) {
-        group->abandonReveal();
-      }
+      output->content().abandonReveal();
       wlr_scene_output_state_options options{};
       options.swapchain = wlr_output_swapchain_manager_get_swapchain(&manager, pending[i].output);
       const bool hdr = (pending[i].base.committed & WLR_OUTPUT_STATE_IMAGE_DESCRIPTION) != 0

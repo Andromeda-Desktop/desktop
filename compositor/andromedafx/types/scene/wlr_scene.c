@@ -765,6 +765,10 @@ static void scene_tree_init(struct wlr_scene_tree* tree, struct wlr_scene_tree* 
 
 uint64_t wlr_scene_hit_serial(const struct wlr_scene* scene) { return scene->hit_serial; }
 
+uint64_t wlr_scene_output_layout_serial(const struct wlr_scene_output* scene_output) {
+  return scene_output->layout_serial;
+}
+
 struct wlr_scene* wlr_scene_create(void) {
   struct wlr_scene* scene = calloc(1, sizeof(*scene));
   if (scene == NULL) {
@@ -1511,10 +1515,23 @@ static void scene_output_program_damage(
   scene_output_damage_from(scene_output, damage, false, false);
 }
 
+static void scene_note_layout_change(struct wlr_scene* scene, const pixman_region32_t* region) {
+  struct wlr_scene_output* scene_output;
+  wl_list_for_each(scene_output, &scene->outputs, link) {
+    int width, height;
+    wlr_output_effective_resolution(scene_output->output, &width, &height);
+    struct pixman_box32 box = {scene_output->x, scene_output->y, scene_output->x + width, scene_output->y + height};
+    if (pixman_region32_contains_rectangle(region, &box) != PIXMAN_REGION_OUT) {
+      scene_output->layout_serial++;
+    }
+  }
+}
+
 static void scene_damage_outputs_from(struct wlr_scene* scene, const pixman_region32_t* damage, bool backdrop) {
   if (pixman_region32_empty(damage)) {
     return;
   }
+  scene_note_layout_change(scene, damage);
 
   struct wlr_scene_output* scene_output;
   wl_list_for_each(scene_output, &scene->outputs, link) {
@@ -4235,7 +4252,9 @@ void wlr_scene_buffer_set_over_black(struct wlr_scene_buffer* scene_buffer, bool
   pixman_region32_t update_region;
   pixman_region32_init(&update_region);
   scene_node_bounds(&scene_buffer->node, x, y, &update_region);
-  scene_update_region(scene_node_get_root(&scene_buffer->node), &update_region);
+  struct wlr_scene* scene = scene_node_get_root(&scene_buffer->node);
+  scene_update_region(scene, &update_region);
+  scene_note_layout_change(scene, &update_region);
   pixman_region32_fini(&update_region);
 }
 
@@ -4295,7 +4314,9 @@ void wlr_scene_buffer_set_opaque_region(struct wlr_scene_buffer* scene_buffer, c
   pixman_region32_t update_region;
   pixman_region32_init(&update_region);
   scene_node_bounds(&scene_buffer->node, x, y, &update_region);
-  scene_update_region(scene_node_get_root(&scene_buffer->node), &update_region);
+  struct wlr_scene* scene = scene_node_get_root(&scene_buffer->node);
+  scene_update_region(scene, &update_region);
+  scene_note_layout_change(scene, &update_region);
   pixman_region32_fini(&update_region);
 }
 

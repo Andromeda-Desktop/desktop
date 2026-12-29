@@ -9,7 +9,7 @@
 #include "scene/text_buffer.h"
 #include "scene/tab_label_cache.h"
 #include "output/output.h"
-#include "server/server.h"
+#include "output/screens.h"
 #include "view/border_ring.h"
 #include "wlr.h"
 
@@ -33,13 +33,13 @@ namespace andromeda {
     }
   } // namespace
 
-  TitleBarMotion::TitleBarMotion(Server& server) : m_server(server) {
+  TitleBarMotion::TitleBarMotion(AnimationLoop& loop, const Screens& screens) : m_loop(loop), m_screens(screens) {
     g_titleBarMotion = this;
-    m_server.animationLoop().add(*this);
+    m_loop.add(*this);
   }
 
   TitleBarMotion::~TitleBarMotion() {
-    m_server.animationLoop().remove(*this);
+    m_loop.remove(*this);
     g_titleBarMotion = nullptr;
   }
 
@@ -58,11 +58,11 @@ namespace andromeda {
     const wlr_box bar = frame.barBox();
     // A bar that has left every screen still has to end its fade, so any output may tick it.
     return output.overlaps(bar)
-        || std::ranges::none_of(m_server.outputs(), [&bar](const auto& other) { return other->overlaps(bar); });
+        || std::ranges::none_of(m_screens.all(), [&bar](const auto& other) { return other->overlaps(bar); });
   }
 
   void TitleBarMotion::scheduleFrames(const SsdFrame& frame) {
-    for (const auto& output : m_server.outputs()) {
+    for (const auto& output : m_screens.all()) {
       if (shows(*output, frame)) {
         output->requestFrame();
       }

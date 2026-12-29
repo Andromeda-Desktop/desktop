@@ -1,5 +1,5 @@
 // The minute without input that makes the user idle is counted on a clock that setting the time does not move.
-#include "core/screen_activity_recorder.h"
+#include "qos/screen_activity_recorder.h"
 
 #include "check.h"
 

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Fail when a component include loop in shell, compositor or andromeda-ui forms, grows or merges.
 
+The compositor counts its classes too: folders without a loop can still hold classes that include each other.
+
 Today's loops and their members are in tools/include-loops-allow.txt; loops may only shrink.
 --update rewrites the list after a loop shrank; it refuses when any loop grew or formed.
 --print shows each loop's members and the cheapest edges to cut to split it.
@@ -10,7 +12,7 @@ import collections
 import sys
 from pathlib import Path
 
-from include_scan import Edges, scan
+from include_scan import Edges, scan, scan_parts
 
 ROOT = Path(__file__).resolve().parent.parent
 ALLOW = ROOT / "tools/include-loops-allow.txt"
@@ -19,6 +21,7 @@ TREES = (
     ("compositor", "compositor/src", "(root)", ()),
     ("andromeda-ui", "andromeda-ui/src", "(root)", ()),
 )
+PART_TREES = (("compositor-files", "compositor/src"),)
 
 Loops = dict[str, list[frozenset[str]]]
 
@@ -218,17 +221,19 @@ def main(
     root: Path = ROOT,
     allow: Path = ALLOW,
     trees: tuple[tuple[str, str, str, tuple[str, ...]], ...] = TREES,
+    part_trees: tuple[tuple[str, str], ...] = PART_TREES,
 ) -> int:
     args = sys.argv[1:] if flags is None else flags
     found: Loops = {}
     graphs: dict[str, tuple[Edges, set[str]]] = {}
     for module, rel, root_component, nested in trees:
-        edges, components = scan(root / rel, root_component=root_component, nested=nested)
-        graphs[module] = (edges, components)
+        graphs[module] = scan(root / rel, root_component=root_component, nested=nested)
+    for module, rel in part_trees:
+        graphs[module] = scan_parts(root / rel)
+    for module, (edges, components) in graphs.items():
         found[module] = find_loops(edges, components)
     if "--print" in args:
-        for module, _, _, _ in trees:
-            edges, components = graphs[module]
+        for module, (edges, components) in graphs.items():
             groups = found[module]
             print(f"{module} ({len(components)} components, {len(groups)} loop{'s' if len(groups) != 1 else ''}):")
             for group in groups:

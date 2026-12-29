@@ -9,14 +9,15 @@ struct wlr_output_event_present;
 struct wlr_scene_tree;
 
 namespace andromeda {
-  class Server;
+  class RenderDevice;
+  class Screens;
 
   // Per-output readout in the top-right corner of the usable area (below a bar): the mode's refresh rate, frames actually presented in the last
   // second, the shortest and longest flip interval, and adaptive-sync state. Counts present events, so with VRR on
   // the flip rate is the panel's refresh rate down to its minimum. Redrawing once a second adds one frame per second.
   class FpsOverlay {
   public:
-    FpsOverlay(Server& server, wlr_scene_tree* parent);
+    FpsOverlay(const RenderDevice& device, const Screens& screens, wlr_scene_tree* parent);
     ~FpsOverlay();
 
     FpsOverlay(const FpsOverlay&) = delete;
@@ -37,7 +38,8 @@ namespace andromeda {
     static int onTick(void* data);
     void render();
 
-    Server& m_server;
+    const RenderDevice& m_device;
+    const Screens& m_screens;
     wlr_scene_tree* m_parent;
     wlr_scene_tree* m_tree = nullptr;
     wl_event_source* m_timer = nullptr;

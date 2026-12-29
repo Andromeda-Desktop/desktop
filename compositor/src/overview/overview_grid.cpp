@@ -1,3 +1,4 @@
+#include "core/render_device.h"
 #include "overview/overview_internal.h"
 #include "scene/appearance_settings.h"
 
@@ -143,7 +144,8 @@ namespace andromeda {
     m_gridOutput = under->output;
     m_gridPending = want;
     if (m_gridTimer == nullptr) {
-      m_gridTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onGridTimer, this);
+      m_gridTimer =
+          wl_event_loop_add_timer(wl_display_get_event_loop(m_context.model.device.display()), onGridTimer, this);
     }
     wl_event_source_timer_update(
         m_gridTimer,

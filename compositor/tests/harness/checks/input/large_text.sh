@@ -56,7 +56,7 @@ readonly LENS='.factor == 2.5 and .lens != null' PLAIN='.factor == 1'
 setting() {
   "$DESKTOP" settings-set "input.accessibility.$1" "$2"
   for _ in $(seq 60); do
-    "$DESKTOP" settings-state | grep -q "^input\.accessibility\.$1=$2" && return 0
+    "$DESKTOP" settings-state | grep "^input\.accessibility\.$1=$2" > /dev/null && return 0
     sleep 0.05
   done
   echo "input.accessibility.$1 never became $2"

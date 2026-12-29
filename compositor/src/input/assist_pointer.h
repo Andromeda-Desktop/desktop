@@ -7,12 +7,12 @@ struct wlr_pointer;
 
 namespace andromeda {
 
-  class Server;
+  struct PolicyContext;
 
   // The compositor's own pointer, which mouse keys and hover to click both use; the cursor treats it as hardware.
   class AssistPointer {
   public:
-    explicit AssistPointer(Server& server);
+    explicit AssistPointer(const PolicyContext& context);
     ~AssistPointer();
 
     AssistPointer(const AssistPointer&) = delete;
@@ -31,7 +31,7 @@ namespace andromeda {
 
     wlr_pointer& device();
 
-    Server& m_server;
+    const PolicyContext& m_context;
     std::unique_ptr<wlr_pointer, Deleter> m_pointer;
   };
 

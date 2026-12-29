@@ -1,11 +1,13 @@
 #include "config/store.h"
+#include "core/session_state.h"
 #include "input/cursor.h"
 #include "input/hover_clicker.h"
-#include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "output/output.h"
 #include "overview/overview.h"
-#include "server/server.h"
+#include "policy/policy_context.h"
+#include "policy/seat_part.h"
+#include "server/focus.h"
 #include "view/view.h"
 #include "wlr.h"
 #include "xwayland/xwayland.h"
@@ -13,7 +15,7 @@
 namespace andromeda {
 
   void Cursor::handleNewConstraint(wlr_pointer_constraint_v1* constraint) {
-    wlr_surface* focused = m_server->seat()->wlr()->pointer_state.focused_surface;
+    wlr_surface* focused = m_context.above.seat->wlr()->pointer_state.focused_surface;
     if (focused != nullptr && focused == constraint->surface) {
       updateConstraintForSurface(focused);
       return;
@@ -25,14 +27,14 @@ namespace andromeda {
   }
 
   void Cursor::bringPointerToGame(View& view) {
-    wlr_seat* seat = m_server->seat()->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     if (!view.mapped()
         || !view.layoutFullscreen()
         || !view.scheduledActivated()
         || !view.onActiveWorkspace()
-        || m_server->sessionLocked()
+        || m_context.model.session.locked()
         || !isPassthrough()
-        || m_server->overview()->active()
+        || m_context.parts.overview->active()
         || seat->drag != nullptr
         || seat->pointer_state.button_count != 0) {
       return;
@@ -46,7 +48,7 @@ namespace andromeda {
       return;
     }
     wlr_pointer_constraint_v1* constraint = nullptr;
-    wl_list_for_each(constraint, &m_server->pointerConstraints()->constraints, link) {
+    wl_list_for_each(constraint, &m_protocols.constraints->constraints, link) {
       if (constraint->seat == seat && View::fromSurface(wlr_surface_get_root_surface(constraint->surface)) == &view) {
         (void)warpToView(view);
         return;
@@ -99,7 +101,7 @@ namespace andromeda {
   }
 
   void Cursor::hoverPointerLock() {
-    if (HoverClicker* hover = m_server->hoverClicker(); hover != nullptr) {
+    if (HoverClicker* hover = m_context.parts.hoverClicker.get(); hover != nullptr) {
       hover->hold(HoverHold::PointerLock, pointerLocked());
     }
   }
@@ -120,7 +122,7 @@ namespace andromeda {
   }
 
   void Cursor::updateConstraintForSurface(wlr_surface* surface) {
-    if (m_server->sessionLocked() || !isPassthrough()) {
+    if (m_context.model.session.locked() || !isPassthrough()) {
       setActiveConstraint(nullptr);
       return;
     }
@@ -128,7 +130,7 @@ namespace andromeda {
     wlr_pointer_constraint_v1* constraint = nullptr;
     if (surface != nullptr) {
       constraint = wlr_pointer_constraints_v1_constraint_for_surface(
-          m_server->pointerConstraints(), surface, m_server->seat()->wlr()
+          m_protocols.constraints, surface, m_context.above.seat->wlr()
       );
       if (View* view = View::fromSurface(wlr_surface_get_root_surface(surface));
           view != nullptr && ruleConstraintApplies(*view) && !ruleConstraintEligible(*view)) {
@@ -158,15 +160,15 @@ namespace andromeda {
   bool Cursor::ruleConstraintEligible(View& view) const {
     return view.mapped()
         && view.onActiveWorkspace()
-        && !m_server->sessionLocked()
+        && !m_context.model.session.locked()
         && isPassthrough()
-        && !m_server->overview()->active()
-        && m_server->seat()->wlr()->drag == nullptr
-        && View::fromSurface(m_server->seat()->wlr()->keyboard_state.focused_surface) == &view;
+        && !m_context.parts.overview->active()
+        && m_context.above.seat->wlr()->drag == nullptr
+        && View::fromSurface(m_context.above.seat->wlr()->keyboard_state.focused_surface) == &view;
   }
 
   void Cursor::confineRuleDelta(double* dx, double* dy) {
-    View* view = View::fromSurface(m_server->seat()->wlr()->keyboard_state.focused_surface);
+    View* view = View::fromSurface(m_context.above.seat->wlr()->keyboard_state.focused_surface);
     if (view == nullptr || !view->confinePointer() || !ruleConstraintEligible(*view)) {
       return;
     }
@@ -189,7 +191,7 @@ namespace andromeda {
     wlr_surface* surface = nullptr;
     double sx = 0;
     double sy = 0;
-    if (m_server->viewAt(m_cursor->x, m_cursor->y, &surface, &sx, &sy) != view) {
+    if (m_context.focus.viewAt(m_cursor->x, m_cursor->y, &surface, &sx, &sy, nullptr) != view) {
       return;
     }
     pixman_region32_t region{};
@@ -211,7 +213,7 @@ namespace andromeda {
       return;
     }
 
-    wlr_seat* seat = m_server->seat()->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     if (seat->pointer_state.focused_surface != constraint->surface) {
       return;
     }
@@ -235,7 +237,7 @@ namespace andromeda {
       return true;
     }
 
-    wlr_seat* seat = m_server->seat()->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     if (seat->pointer_state.focused_surface != m_activeConstraint->surface) {
       return true;
     }
@@ -271,7 +273,7 @@ namespace andromeda {
   }
 
   double Cursor::surfaceScale(wlr_surface* surface) const {
-    const Xwayland* xwayland = m_server->xwayland();
+    const Xwayland* xwayland = m_context.parts.xwayland.get();
     return xwayland != nullptr ? xwayland->surfaceScale(surface) : 1.0;
   }
 

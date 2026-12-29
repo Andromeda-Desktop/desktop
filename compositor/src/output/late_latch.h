@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <utility>
 
 namespace andromeda {
@@ -9,11 +10,10 @@ namespace andromeda {
   // When to take a scanned-out fullscreen client's newest frame on a fixed refresh rate.
   //
   // Committing at the start of a refresh shows the frame that was newest then, a whole refresh before it is visible. A
-  // game without a frame limit draws newer ones meanwhile that are never seen in time. A client that follows frame
-  // callbacks gets its callback at that commit, so its next frame waits almost two refreshes. This holds the commit
-  // until just before the next vblank: the uncapped game shows its newest frame, and the callback comes later while the
-  // frame it starts still shows at the same vblank. A client slower than the display never gets a hold: the commit that
-  // shows its frame already follows it at once.
+  // game without a frame limit draws newer ones meanwhile that are never seen in time: its commit waits until just
+  // before the next vblank. A client that follows frame callbacks has one frame a refresh, so its commit goes out at
+  // once and only the callbacks wait until then: sent with the commit, they would start a frame that waits almost two
+  // refreshes. A client slower than the display never waits: the commit that shows its frame already follows it at once.
   //
   // Pure: times are CLOCK_MONOTONIC in nanoseconds and the caller owns the timer.
   class LateLatch {
@@ -22,6 +22,19 @@ namespace andromeda {
     static constexpr uint64_t kWindow = 32;
     static constexpr double kEngageRate = 0.9;
     static constexpr double kReleaseRate = 0.8;
+    // From this many frames a refresh the client overtakes the display, and its newest frame is worth waiting for.
+    static constexpr double kOvertakeRate = 1.1;
+    static constexpr double kFollowRate = 1.05;
+
+    enum class Take {
+      Now,   // the frame and its callbacks
+      Early, // the frame; its callbacks at `atNs`
+      Hold,  // nothing before `atNs`
+    };
+    struct Plan {
+      Take take = Take::Now;
+      uint64_t atNs = 0;
+    };
     // How long before the vblank the commit goes out. It has to reach the hardware before the vblank starts: an HD 520
     // needs 3.5 ms, and a late frame is seen where 2 ms more of delay is not. A short refresh gets a quarter of itself.
     // Each missed vblank widens it.
@@ -46,17 +59,36 @@ namespace andromeda {
         m_source = source;
         m_refreshNs = refreshNs;
         m_engaged = false;
+        m_overtakes = false;
+        m_frames = frames;
+        m_takenFrames.reset();
         m_pausedUntil = 0;
         startWindow(frames, nowNs);
         return;
       }
+      m_frames = frames;
       if (refreshNs == 0 || nowNs < m_windowStart + kWindow * refreshNs) {
         return;
       }
       const double rate = static_cast<double>(frames - m_windowFrames) * static_cast<double>(refreshNs)
           / static_cast<double>(nowNs - m_windowStart);
       m_engaged = rate > (m_engaged ? kReleaseRate : kEngageRate);
+      m_overtakes = rate > (m_overtakes ? kFollowRate : kOvertakeRate);
       startWindow(frames, nowNs);
+    }
+
+    // What to do with a frame event. `clientWaits`: the client draws its next frame only after we answer this one, so
+    // none is worth waiting for; without that, a frame taken now would leave every later one a refresh behind.
+    [[nodiscard]] Plan plan(uint64_t nowNs, uint64_t lastPresentNs, bool clientWaits) {
+      const uint64_t at = holdUntil(nowNs, lastPresentNs);
+      if (at == 0) {
+        return {};
+      }
+      if (!clientWaits || m_overtakes || m_takenFrames == m_frames) {
+        return {.take = Take::Hold, .atNs = at};
+      }
+      m_aim = 0;
+      return {.take = Take::Early, .atNs = at};
     }
 
     // The instant to wait for before taking a frame, or 0 to take it now.
@@ -75,8 +107,14 @@ namespace andromeda {
       return vblank - m_margin;
     }
 
-    // A frame that was held went to the display.
-    void committed() { m_expected = std::exchange(m_aim, 0); }
+    // The frame that is newest now is about to be built.
+    void taking() { m_taking = m_frames; }
+
+    // The frame taken last went to the display.
+    void committed() {
+      m_expected = std::exchange(m_aim, 0);
+      m_takenFrames = m_taking;
+    }
 
     // The display showed a frame at `whenNs`.
     void presented(uint64_t whenNs) {
@@ -89,6 +127,9 @@ namespace andromeda {
         return;
       }
       ++m_missed;
+      if (whenNs > std::exchange(m_lateAt, whenNs) + kWindow * m_refreshNs) {
+        m_lateRun = 0;
+      }
       // One late frame can be the client's, a buffer it was still drawing: only two in a row are the display's.
       if (++m_lateRun < 2) {
         return;
@@ -114,6 +155,7 @@ namespace andromeda {
     }
 
     [[nodiscard]] bool engaged() const { return m_engaged; }
+    [[nodiscard]] bool overtakes() const { return m_overtakes; }
     [[nodiscard]] uint64_t margin() const { return m_margin; }
     // Vblanks a held frame did not make.
     [[nodiscard]] uint64_t missed() const { return m_missed; }
@@ -134,7 +176,12 @@ namespace andromeda {
     uint64_t m_pausedUntil = 0;
     uint64_t m_missed = 0;
     unsigned m_lateRun = 0; // held frames in a row that showed late
+    uint64_t m_lateAt = 0;  // when the last of them showed
     bool m_engaged = false;
+    bool m_overtakes = false;
+    uint64_t m_frames = 0; // the client's frames at the last event
+    uint64_t m_taking = 0; // the same when the last build began
+    std::optional<uint64_t> m_takenFrames; // the same at the last commit
   };
 
 } // namespace andromeda

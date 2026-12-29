@@ -1,12 +1,14 @@
-#include "input/cursor.h"
-
 #include "core/animation_loop.h"
+#include "core/render_device.h"
+#include "core/session_state.h"
+#include "input/cursor.h"
 #include "input/input_settings.h"
-#include "input/seat.h"
 #include "layout/scrolling.h"
 #include "output/output.h"
+#include "output/screens.h"
 #include "overview/overview.h"
-#include "server/server.h"
+#include "policy/policy_context.h"
+#include "policy/seat_part.h"
 // clang-format off
 // clang-format on
 #include "workspace/workspace.h"
@@ -18,13 +20,13 @@ namespace andromeda {
     *speed = 0;
     const InputSettings::DragEdgeScroll& edge = inputSettings().dragEdgeScroll;
     if (!edge.enabled
-        || m_server->sessionLocked()
-        || (m_server->seat()->wlr()->drag == nullptr && !tiledMoveDragActive())
-        || (m_server->overview() != nullptr && m_server->overview()->active())) {
+        || m_context.model.session.locked()
+        || (m_context.above.seat->wlr()->drag == nullptr && !tiledMoveDragActive())
+        || (m_context.parts.overview != nullptr && m_context.parts.overview->active())) {
       return nullptr;
     }
 
-    Output* output = m_server->outputAt(m_cursor->x, m_cursor->y);
+    Output* output = m_context.model.screens.at(m_cursor->x, m_cursor->y);
     WorkspaceGroup* group = output != nullptr ? output->workspaceGroup() : nullptr;
     Workspace* workspace = group != nullptr ? group->active() : nullptr;
     ScrollingLayout* scrolling = workspace != nullptr ? workspace->scrollingLayout() : nullptr;
@@ -62,7 +64,7 @@ namespace andromeda {
   }
 
   void Cursor::updateDataDragEdgeScroll() {
-    m_server->seat()->updateShelfDrag();
+    m_context.above.seat->updateShelfDrag();
     const InputSettings::DragEdgeScroll& edge = inputSettings().dragEdgeScroll;
     double speed = 0;
     Workspace* workspace = dataDragEdgeScrollTarget(&speed);
@@ -77,8 +79,9 @@ namespace andromeda {
       return;
     }
     if (m_dataDragEdgeScrollTimer == nullptr && edge.delayMs > 0) {
-      m_dataDragEdgeScrollTimer =
-          wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onDataDragEdgeScrollTimer, this);
+      m_dataDragEdgeScrollTimer = wl_event_loop_add_timer(
+          wl_display_get_event_loop(m_context.model.device.display()), onDataDragEdgeScrollTimer, this
+      );
       if (m_dataDragEdgeScrollTimer == nullptr) {
         return;
       }
@@ -118,9 +121,9 @@ namespace andromeda {
     return 0;
   }
 
-  Cursor::EdgeScroll::EdgeScroll(Cursor& cursor) : m_cursor(cursor) { m_cursor.m_server->animationLoop().add(*this); }
+  Cursor::EdgeScroll::EdgeScroll(Cursor& cursor) : m_cursor(cursor) { m_cursor.m_context.model.animation.add(*this); }
 
-  Cursor::EdgeScroll::~EdgeScroll() { m_cursor.m_server->animationLoop().remove(*this); }
+  Cursor::EdgeScroll::~EdgeScroll() { m_cursor.m_context.model.animation.remove(*this); }
 
   bool Cursor::EdgeScroll::hasActiveAnimations() const {
     return m_cursor.m_dataDragEdgeScrollWorkspace != nullptr && !m_cursor.m_dataDragEdgeScrollPending;

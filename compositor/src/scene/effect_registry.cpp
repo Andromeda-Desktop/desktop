@@ -4,8 +4,12 @@
 #include "config/config.h"
 #include "core/animation_loop.h"
 #include "core/log.h"
-#include "output/output.h"
-#include "server/server.h"
+#include "core/render_device.h"
+#include "model/model_context.h"
+#include "model/model_events.h"
+#include "scene/effect_screens.h"
+#include "scene/effect_slots.h"
+#include "scene/scene_layers.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -113,7 +117,7 @@ vec4 animation(vec2 uv) {
 
   EffectRegistry& effectRegistry() { return *s_registry; }
 
-  EffectRegistry::EffectRegistry(Server& server) : m_server(&server) { s_registry = this; }
+  EffectRegistry::EffectRegistry(const ModelContext& model) : m_model(model) { s_registry = this; }
 
   EffectRegistry::~EffectRegistry() {
     clear();
@@ -134,8 +138,8 @@ vec4 animation(vec2 uv) {
   }
 
   void EffectRegistry::updateCursorActive() {
-    m_cursorActive =
-        preset(m_server->cursorEffectSlot().effectiveName(), EffectKind::Cursor) != nullptr && !m_ledger.suspended();
+    m_cursorActive = preset(m_model.effectSlots.cursorSlot().effectiveName(), EffectKind::Cursor) != nullptr
+        && !m_ledger.suspended();
   }
 
   void EffectRegistry::setAudio(const EffectAudio& audio) {
@@ -143,8 +147,9 @@ vec4 animation(vec2 uv) {
       return;
     }
     m_audio = audio;
-    for (const auto& output : m_server->outputs()) {
-      output->scheduleAudioFrame();
+    const EffectScreens& screens = *m_model.ports.effectScreens;
+    for (size_t index = 0; index < screens.effectScreenCount(); ++index) {
+      screens.effectScreen(index).scheduleAudioFrame();
     }
   }
 
@@ -153,9 +158,9 @@ vec4 animation(vec2 uv) {
     updateCursorActive();
   }
 
-  void EffectRegistry::removeOutput(const Output* output) {
+  void EffectRegistry::removeOutput(const Output* output, const wlr_output* wlrOutput) {
     m_ledger.removeOutput(output);
-    if (m_pointerWlrOutput == output->wlr()) {
+    if (m_pointerWlrOutput == wlrOutput) {
       m_pointerWlrOutput = nullptr;
     }
   }
@@ -187,7 +192,7 @@ vec4 animation(vec2 uv) {
     for (const std::string& name : configuredEffectActionRoots(settings)) {
       add(name);
     }
-    for (const std::string& name : m_server->runtimeEffectSelectors()) {
+    for (const std::string& name : m_model.effectSlots.runtimeSelectors()) {
       add(name);
     }
     for (const EffectPool& pool : settings.effects.pools) {
@@ -240,11 +245,11 @@ vec4 animation(vec2 uv) {
   void EffectRegistry::onRendererHome(void* data, bool /*ok*/) {
     auto* self = static_cast<EffectRegistry*>(data);
     self->m_prepareWaiting = nullptr;
-    self->prepare(self->m_server->renderer());
+    self->prepare(self->m_model.device.renderer());
     if (self->preparing()) {
       return;
     }
-    self->m_server->effectProgramsReady();
+    self->m_model.ports.events->effectProgramsReady();
   }
 
   void EffectRegistry::prepare(wlr_renderer* renderer) {
@@ -310,14 +315,16 @@ vec4 animation(vec2 uv) {
     }
     syncLightLayer();
     applyOutputEffects();
-    for (const auto& output : m_server->outputs()) {
-      output->requestFrame();
+    const EffectScreens& screens = *m_model.ports.effectScreens;
+    for (size_t index = 0; index < screens.effectScreenCount(); ++index) {
+      screens.effectScreen(index).requestFrame();
     }
   }
 
   void EffectRegistry::applyOutputEffects() {
-    for (const auto& output : m_server->outputs()) {
-      output->applyOutputEffects();
+    const EffectScreens& screens = *m_model.ports.effectScreens;
+    for (size_t index = 0; index < screens.effectScreenCount(); ++index) {
+      screens.effectScreen(index).applyOutputEffects();
     }
   }
 
@@ -325,16 +332,16 @@ vec4 animation(vec2 uv) {
     // History that starts here needs its instance re-bound so it asks for fade frames; while it lasts, those frames
     // re-bind it and drop the request once it expires.
     bool motionStarted = false;
-    for (const auto& output : m_server->outputs()) {
-      wlr_scene_output* sceneOutput = output->sceneOutput();
+    const EffectScreens& screens = *m_model.ports.effectScreens;
+    for (size_t index = 0; index < screens.effectScreenCount(); ++index) {
+      wlr_scene_output* sceneOutput = screens.effectScreen(index).sceneOutput();
       const bool motionBefore = wlr_scene_output_cursor_motion_active(sceneOutput);
-      wlr_scene_output_set_effect_time(sceneOutput, m_server->animationLoop().clockMsec());
+      wlr_scene_output_set_effect_time(sceneOutput, m_model.animation.clockMsec());
       wlr_scene_output_set_effect_pointer(sceneOutput, lx, ly, visible);
       motionStarted = motionStarted || (!motionBefore && wlr_scene_output_cursor_motion_active(sceneOutput));
     }
     // The cursor instance's visibility follows the output under the pointer.
-    const Output* pointerOutput = m_server->outputAt(lx, ly);
-    const wlr_output* under = pointerOutput != nullptr ? pointerOutput->wlr() : nullptr;
+    const wlr_output* under = screens.outputUnder(lx, ly);
     if (under != m_pointerWlrOutput || visible != m_pointerVisible || motionStarted) {
       m_pointerWlrOutput = under;
       m_pointerVisible = visible;
@@ -346,11 +353,7 @@ vec4 animation(vec2 uv) {
     const unsigned before = m_ledger.eligible(state.output);
     m_ledger.update(owner, state);
     if (before == 0 && m_ledger.eligible(state.output) > 0) {
-      for (const auto& output : m_server->outputs()) {
-        if (output.get() == state.output) {
-          output->scheduleEffectFrame();
-        }
-      }
+      m_model.ports.effectScreens->scheduleEffectFrame(state.output);
     }
   }
 
@@ -378,7 +381,7 @@ vec4 animation(vec2 uv) {
     const bool lit = std::ranges::any_of(config().effects.presets, [this](const EffectPreset& entry) {
       return entry.light && preset(entry.name, EffectKind::Border) != nullptr;
     });
-    m_server->setEffectLightLayer(lit || m_retainedLight > 0);
+    m_model.layers.setEffectLight(lit || m_retainedLight > 0);
   }
 
   fx_effect_shader* EffectRegistry::preset(std::string_view name, EffectKind kind) const {
@@ -437,7 +440,7 @@ vec4 animation(vec2 uv) {
   }
 
   float EffectRegistry::clockSeconds() const {
-    const uint64_t now = m_server->animationLoop().clockMsec();
+    const uint64_t now = m_model.animation.clockMsec();
     if (!m_clockEpochSet) {
       m_clockEpochMsec = now;
       m_clockEpochSet = true;

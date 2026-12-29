@@ -5,6 +5,7 @@
 #include "layout/layout_motion.h"
 #include "protocols/latest_request.h"
 #include "util/tracked.h"
+#include "view/launch_origin.h"
 #include "workspace/displaced_workspace.h"
 #include "workspace/slide_mode.h"
 #include "workspace/tab_presenter.h"
@@ -15,6 +16,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <memory>
 #include <optional>
 #include <span>
@@ -32,21 +34,16 @@ struct fx_effect_shader;
 
 namespace andromeda {
 
+  class ActivityPort;
   class DwindleLayout;
   class MasterStackLayout;
   class Output;
   class ScrollingLayout;
-  class Server;
   class View;
   class Workspace;
+  class Screens;
   class WorkspaceGroup;
-
-  // Launch tokens keep this indirection alive while a window is pending. The
-  // workspace clears the pointer before destruction, so token expiry and
-  // output removal never leave a dangling placement target.
-  struct WorkspaceLaunchAnchor {
-    Workspace* workspace = nullptr;
-  };
+  struct ModelContext;
 
   enum class LayoutAttachOrigin {
     ExistingView,
@@ -460,14 +457,14 @@ namespace andromeda {
 
   class WorkspaceGroup : public Animatable {
   public:
-    WorkspaceGroup(Server& server, Output& output);
+    WorkspaceGroup(const ModelContext& model, Output& output);
     ~WorkspaceGroup();
 
     WorkspaceGroup(const WorkspaceGroup&) = delete;
     WorkspaceGroup& operator=(const WorkspaceGroup&) = delete;
 
     [[nodiscard]] Output* output() const { return m_output; }
-    [[nodiscard]] Server* server() const { return m_server; }
+    [[nodiscard]] const ModelContext& model() const { return m_model; }
     [[nodiscard]] wlr_ext_workspace_group_handle_v1* handle() const { return m_handle; }
     [[nodiscard]] Workspace* active() const { return m_active; }
     [[nodiscard]] Workspace* previous() const { return m_previous; }
@@ -597,15 +594,15 @@ namespace andromeda {
     // A workspace slide shows the neighbours' windows: frozen apps thaw while one runs.
     class ThawHold {
     public:
-      explicit ThawHold(Server* server);
-      ThawHold(ThawHold&& other) noexcept : m_server(std::exchange(other.m_server, nullptr)) {}
+      explicit ThawHold(ActivityPort* activity);
+      ThawHold(ThawHold&& other) noexcept : m_activity(std::exchange(other.m_activity, nullptr)) {}
       ThawHold& operator=(ThawHold&&) = delete;
       ThawHold(const ThawHold&) = delete;
       ThawHold& operator=(const ThawHold&) = delete;
       ~ThawHold();
 
     private:
-      Server* m_server = nullptr;
+      ActivityPort* m_activity = nullptr;
     };
     void beginReveal(Slide& slide);
     static void unbindReveal(Slide& slide, Workspace* workspace);
@@ -625,7 +622,7 @@ namespace andromeda {
     // Sends the running slide to `workspace` from the position and speed on screen; false when it cannot show it.
     bool slideRetarget(Workspace* workspace);
 
-    Server* m_server = nullptr;
+    const ModelContext& m_model;
     Output* m_output = nullptr;
     wlr_ext_workspace_group_handle_v1* m_handle = nullptr;
     Workspace* m_active = nullptr;
@@ -640,5 +637,11 @@ namespace andromeda {
     // Touchpads report faster than the display: the workspace_slide IPC event goes out once per animation tick.
     bool m_slideEventPending = false;
   };
+
+  // Named workspaces on enabled outputs, with native local names taking precedence over displaced ones. A qualifier
+  // for an unavailable output identifies a displaced workspace's original output; positions remain output-local.
+  [[nodiscard]] std::expected<Workspace*, std::string> workspaceNamed(
+      const Screens& screens, std::string_view name, WorkspaceGroup* preferred = nullptr, std::string_view output = {}
+  );
 
 } // namespace andromeda

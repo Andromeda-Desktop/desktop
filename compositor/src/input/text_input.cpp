@@ -1,14 +1,18 @@
 #include "input/text_input.h"
 
-#include "input/input_capture.h"
+#include "core/render_device.h"
 #include "input/keyboard_lift.h"
-#include "input/large_text_reader.h"
-#include "input/seat.h"
-#include "layer/layer_surface.h"
-#include "output/magnifier.h"
+#include "input/keyboards.h"
+#include "input/magnifier.h"
+#include "layer/layer_host.h"
 #include "output/output.h"
-#include "server/desktop_shell.h"
-#include "server/server.h"
+#include "output/screens.h"
+#include "policy/desktop_shell_part.h"
+#include "policy/input_capture_part.h"
+#include "policy/large_text_part.h"
+#include "policy/policy_context.h"
+#include "policy/seat_part.h"
+#include "scene/scene_layers.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -54,16 +58,16 @@ namespace andromeda {
     }
   }
 
-  InputMethodRelay::InputMethodRelay(Server& server) : m_server(&server) {
-    m_textInputManager = wlr_text_input_manager_v3_create(server.display());
-    m_inputMethodManager = wlr_input_method_manager_v2_create(server.display());
+  InputMethodRelay::InputMethodRelay(const PolicyContext& context) : m_context(context) {
+    m_textInputManager = wlr_text_input_manager_v3_create(context.model.device.display());
+    m_inputMethodManager = wlr_input_method_manager_v2_create(context.model.device.display());
 
     m_newTextInput.notify = onNewTextInput;
     wl_signal_add(&m_textInputManager->events.new_text_input, &m_newTextInput);
     m_newInputMethod.notify = onNewInputMethod;
     wl_signal_add(&m_inputMethodManager->events.new_input_method, &m_newInputMethod);
     m_keyboardFocusChange.notify = onKeyboardFocusChange;
-    wl_signal_add(&server.seat()->wlr()->keyboard_state.events.focus_change, &m_keyboardFocusChange);
+    wl_signal_add(&context.above.seat->wlr()->keyboard_state.events.focus_change, &m_keyboardFocusChange);
   }
 
   InputMethodRelay::~InputMethodRelay() {
@@ -211,7 +215,7 @@ namespace andromeda {
   }
 
   void InputMethodRelay::handleNewTextInput(wlr_text_input_v3* input) {
-    if (input->seat != m_server->seat()->wlr()) {
+    if (input->seat != m_context.above.seat->wlr()) {
       return;
     }
 
@@ -233,7 +237,7 @@ namespace andromeda {
 
   void InputMethodRelay::handleTextInputDestroy(TextInput* input) {
     if (input->input->focused_surface != nullptr) {
-      m_server->magnifier().textCaret(input->input->focused_surface, nullptr);
+      m_context.parts.magnifier->textCaret(input->input->focused_surface, nullptr);
     }
     // The object goes, and its preedit with it.
     static_cast<void>(m_dictation.leave(fieldId(input->input)));
@@ -243,7 +247,7 @@ namespace andromeda {
   }
 
   void InputMethodRelay::handleNewInputMethod(wlr_input_method_v2* inputMethod) {
-    if (inputMethod->seat != m_server->seat()->wlr()) {
+    if (inputMethod->seat != m_context.above.seat->wlr()) {
       return;
     }
     if (m_inputMethod != nullptr) {
@@ -252,7 +256,7 @@ namespace andromeda {
     }
 
     m_inputMethod = inputMethod;
-    m_server->refreshKeyboardLeds();
+    m_context.keyboards.refreshLeds();
     m_inputMethodCommit.notify = onInputMethodCommit;
     wl_signal_add(&inputMethod->events.commit, &m_inputMethodCommit);
     m_inputMethodGrabKeyboard.notify = onInputMethodGrabKeyboard;
@@ -294,8 +298,9 @@ namespace andromeda {
   }
 
   void InputMethodRelay::handleInputMethodGrabKeyboard(wlr_input_method_keyboard_grab_v2* grab) {
-    wlr_keyboard* keyboard = m_server->seat()->keyboard();
-    const bool capturing = m_server->inputCapture() != nullptr && (m_server->inputCapture()->capabilities() & 1U) != 0;
+    wlr_keyboard* keyboard = m_context.above.seat->keyboard();
+    const bool capturing =
+        m_context.above.inputCapture != nullptr && (m_context.above.inputCapture->capabilities() & 1U) != 0;
     if (!capturing && keyboard != nullptr && grabForKeyboard(keyboard) == grab) {
       wlr_input_method_keyboard_grab_v2_set_keyboard(grab, keyboard);
     }
@@ -309,12 +314,12 @@ namespace andromeda {
     removeListener(m_grabDestroy);
     if (grab != nullptr
         && grab->keyboard != nullptr
-        && (m_server->inputCapture() == nullptr || (m_server->inputCapture()->capabilities() & 1U) == 0)) {
-      wlr_seat* seat = m_server->seat()->wlr();
+        && (m_context.above.inputCapture == nullptr || (m_context.above.inputCapture->capabilities() & 1U) == 0)) {
+      wlr_seat* seat = m_context.above.seat->wlr();
       wlr_seat_set_keyboard(seat, grab->keyboard);
       wlr_seat_keyboard_notify_modifiers(seat, &grab->keyboard->modifiers);
     }
-    m_server->refreshKeyboardLeds();
+    m_context.keyboards.refreshLeds();
   }
 
   void InputMethodRelay::handleInputMethodDestroy() {
@@ -325,14 +330,14 @@ namespace andromeda {
     removeListener(m_grabDestroy);
     m_inputMethod = nullptr;
     m_composing = false;
-    m_server->refreshKeyboardLeds();
+    m_context.keyboards.refreshLeds();
     refreshTextInputFocus();
   }
   void InputMethodRelay::handleInputMethodNewPopup(wlr_input_popup_surface_v2* popup) {
     auto entry = std::make_unique<Popup>();
     entry->relay = this;
     entry->popup = popup;
-    entry->tree = wlr_scene_tree_create(m_server->imPopupTree());
+    entry->tree = wlr_scene_tree_create(m_context.model.layers.imPopup());
     wlr_scene_subsurface_tree_create(entry->tree, popup->surface);
     entry->destroy.notify = onPopupDestroy;
     wl_signal_add(&popup->events.destroy, &entry->destroy);
@@ -349,11 +354,11 @@ namespace andromeda {
   void InputMethodRelay::handleKeyboardFocusChange(void* data) {
     auto* event = static_cast<wlr_seat_keyboard_focus_change_event*>(data);
     m_focusedSurface = event->new_surface;
-    m_server->magnifier().textFocusChanged();
+    m_context.parts.magnifier->textFocusChanged();
     m_tap.focusMoved();
     refreshTextInputFocus();
     // Also between two windows without a text input, which changes no field.
-    if (KeyboardLift* lift = m_server->keyboardLift()) {
+    if (KeyboardLift* lift = m_context.parts.keyboardLift.get()) {
       lift->update();
     }
   }
@@ -370,16 +375,16 @@ namespace andromeda {
     }
     const bool has =
         input.current_enabled && (input.current.features & WLR_TEXT_INPUT_V3_FEATURE_CURSOR_RECTANGLE) != 0;
-    m_server->magnifier().textCaret(input.focused_surface, has ? &input.current.cursor_rectangle : nullptr);
+    m_context.parts.magnifier->textCaret(input.focused_surface, has ? &input.current.cursor_rectangle : nullptr);
   }
 
   void InputMethodRelay::updateTextInputFocus() {
     // Without an input method a text input still tells the magnifier where its caret is, takes dictated words, and tells
     // the large text never to magnify while a password field is focused.
     const bool wanted = followsTextInputs()
-        || m_server->magnifier().followsCaret()
+        || m_context.parts.magnifier->followsCaret()
         || m_dictation.running()
-        || m_server->largeText() != nullptr;
+        || m_context.above.largeText != nullptr;
     for (const std::unique_ptr<TextInput>& textInput : m_textInputs) {
       wlr_surface* target = nullptr;
       if (wanted
@@ -391,7 +396,7 @@ namespace andromeda {
         continue;
       }
       if (textInput->input->focused_surface != nullptr) {
-        m_server->magnifier().textCaret(textInput->input->focused_surface, nullptr);
+        m_context.parts.magnifier->textCaret(textInput->input->focused_surface, nullptr);
         send(m_dictation.leave(fieldId(textInput->input)));
         wlr_text_input_v3_send_leave(textInput->input);
       }
@@ -473,7 +478,7 @@ namespace andromeda {
   void InputMethodRelay::send(const Dictation::Edits& edits) {
     for (const DictationEdit& edit : edits) {
       if (edit.kind == DictationEdit::Kind::Type) {
-        if (DesktopShell* shell = m_server->desktopShell()) {
+        if (DesktopShellPart* shell = m_context.above.desktopShell.get()) {
           shell->insertText(edit.text);
         }
         continue;
@@ -497,7 +502,7 @@ namespace andromeda {
   }
 
   void InputMethodRelay::publishDictation() {
-    if (DesktopShell* shell = m_server->desktopShell(); shell != nullptr && m_dictation.announce()) {
+    if (DesktopShellPart* shell = m_context.above.desktopShell.get(); shell != nullptr && m_dictation.announce()) {
       shell->setDictationState(m_dictation.state());
     }
   }
@@ -529,7 +534,7 @@ namespace andromeda {
   bool InputMethodRelay::followsTextInputs() const {
     return m_inputMethod != nullptr
         || m_shellFollows
-        || m_tap.follows((m_server->seat()->wlr()->capabilities & WL_SEAT_CAPABILITY_TOUCH) != 0);
+        || m_tap.follows((m_context.above.seat->wlr()->capabilities & WL_SEAT_CAPABILITY_TOUCH) != 0);
   }
 
   void InputMethodRelay::touchScreensChanged() {
@@ -559,8 +564,8 @@ namespace andromeda {
   }
 
   void InputMethodRelay::tapUp(int32_t id) {
-    if (m_tap.up(id, nowMs(), activeField()) && m_server->desktopShell() != nullptr) {
-      m_server->desktopShell()->sendTextInputTapped();
+    if (m_tap.up(id, nowMs(), activeField()) && m_context.above.desktopShell != nullptr) {
+      m_context.above.desktopShell->sendTextInputTapped();
     }
   }
 
@@ -582,10 +587,10 @@ namespace andromeda {
 
   void InputMethodRelay::textInputChanged() {
     const std::optional<TextFieldTap::Field> field = activeField();
-    if (field.has_value() && m_tap.changed(nowMs(), *field) && m_server->desktopShell() != nullptr) {
-      m_server->desktopShell()->sendTextInputTapped();
+    if (field.has_value() && m_tap.changed(nowMs(), *field) && m_context.above.desktopShell != nullptr) {
+      m_context.above.desktopShell->sendTextInputTapped();
     }
-    if (KeyboardLift* lift = m_server->keyboardLift()) {
+    if (KeyboardLift* lift = m_context.parts.keyboardLift.get()) {
       lift->update();
     }
   }
@@ -625,10 +630,10 @@ namespace andromeda {
       }
       if (const std::optional<wlr_box> rect = cursorRectInLayout()) {
         state.rect = *rect;
-        const Output* output = m_server->outputAt(rect->x, rect->y);
+        const Output* output = m_context.model.screens.at(rect->x, rect->y);
         wlr_box outputBox{};
         if (output != nullptr) {
-          wlr_output_layout_get_box(m_server->outputLayout(), output->wlr(), &outputBox);
+          wlr_output_layout_get_box(m_context.model.screens.layout(), output->wlr(), &outputBox);
         }
         state.rect.x -= outputBox.x;
         state.rect.y -= outputBox.y;
@@ -638,7 +643,7 @@ namespace andromeda {
       return;
     }
     m_reported = state;
-    if (DesktopShell* shell = m_server->desktopShell()) {
+    if (DesktopShellPart* shell = m_context.above.desktopShell.get()) {
       shell->setTextInputState(
           state.enabled, state.purpose, state.hint, state.rect.x, state.rect.y, state.rect.width, state.rect.height
       );
@@ -691,7 +696,7 @@ namespace andromeda {
             root != nullptr ? wlr_layer_surface_v1_try_from_wlr_surface(root) : nullptr;
         layerSurface != nullptr && layerSurface->data != nullptr
     ) {
-      auto* layer = static_cast<LayerSurface*>(layerSurface->data);
+      auto* layer = static_cast<LayerHost*>(layerSurface->data);
       int lx = 0;
       int ly = 0;
       wlr_scene_node_coords(&layer->scene()->tree->node, &lx, &ly);
@@ -714,13 +719,13 @@ namespace andromeda {
     }
     wlr_box cursorRect = *layoutRect;
 
-    const Output* under = m_server->outputAt(cursorRect.x, cursorRect.y);
-    wlr_output* output = under != nullptr ? under->wlr() : m_server->preferredOutput();
+    const Output* under = m_context.model.screens.at(cursorRect.x, cursorRect.y);
+    wlr_output* output = under != nullptr ? under->wlr() : m_context.model.screens.preferred();
     if (output == nullptr) {
       return;
     }
     wlr_box outputBox{};
-    wlr_output_layout_get_box(m_server->outputLayout(), output, &outputBox);
+    wlr_output_layout_get_box(m_context.model.screens.layout(), output, &outputBox);
 
     wlr_xdg_positioner_rules rules{};
     rules.anchor_rect = cursorRect;

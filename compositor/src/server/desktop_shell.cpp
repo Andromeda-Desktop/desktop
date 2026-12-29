@@ -2,22 +2,32 @@
 
 #include "config/store.h"
 #include "core/log.h"
+#include "core/render_device.h"
+#include "core/session_state.h"
 #include "desktop-unstable-v1-protocol.h"
 #include "input/hover_clicker.h"
+#include "input/keybinds.h"
 #include "input/keyboard.h"
 #include "input/keyboard_lift.h"
-#include "input/large_text_reader.h"
+#include "input/keyboards.h"
+#include "input/magnifier.h"
 #include "input/text_input.h"
-#include "output/magnifier.h"
+#include "model/activity_port.h"
 #include "output/output.h"
-#include "overview/overview.h"
+#include "output/screens.h"
+#include "policy/key_entry.h"
+#include "policy/large_text_part.h"
+#include "policy/overview_part.h"
+#include "policy/policy_context.h"
+#include "policy/seat_part.h"
+#include "policy/server_requests.h"
 #include "protocols/action_trail.h"
-#include "server/area_scroller.h"
 #include "scene/shell_notice.h"
+#include "server/area_scroller.h"
 #include "server/global_shortcut_service.h"
-#include "server/server.h"
 #include "server/still_capture.h"
 #include "view/view.h"
+#include "view/windows.h"
 #include "wlr.h"
 #include "workspace/workspace.h"
 
@@ -100,9 +110,9 @@ namespace andromeda {
 
   } // namespace
 
-  DesktopShell::DesktopShell(Server& server)
-      : m_server(server), m_areaScroller(std::make_unique<AreaScroller>(server)) {
-    m_global = wl_global_create(server.display(), &dsk_shell_v1_interface, kVersion, this, bind);
+  DesktopShell::DesktopShell(const PolicyContext& context)
+      : m_context(context), m_areaScroller(std::make_unique<AreaScroller>(context)) {
+    m_global = wl_global_create(context.model.device.display(), &dsk_shell_v1_interface, kVersion, this, bind);
   }
 
   DesktopShell::~DesktopShell() {
@@ -123,9 +133,9 @@ namespace andromeda {
     }
     wl_resource_set_implementation(resource, &kImplementation, self, handleResourceDestroyed);
     self->m_resources.push_back(resource);
-    if (self->m_server.isSessionShell(client) && !isLockProcess(client)) {
+    if (self->m_context.requests.isSessionShell(client) && !isLockProcess(client)) {
       self->m_sessionShells.push_back(resource);
-      if (ShellNotice* notice = self->m_server.shellNotice(); notice != nullptr) {
+      if (ShellNotice* notice = self->m_context.parts.shellNotice.get(); notice != nullptr) {
         notice->shellBound();
       }
     }
@@ -142,7 +152,7 @@ namespace andromeda {
       self->m_restartPending = false;
       dsk_shell_v1_send_restarted(resource);
     }
-    self->m_server.showConfigDiagnostics();
+    self->m_context.requests.showConfigDiagnostics();
     if (configStore().plain()) {
       (void)self->sendAction("plain-start on", KeybindSource::Program);
     }
@@ -155,8 +165,8 @@ namespace andromeda {
       std::erase(self->m_resources, resource);
       if (std::erase(self->m_sessionShells, resource) > 0
           && self->m_sessionShells.empty()
-          && !self->m_server.stopping()) {
-        if (ShellNotice* notice = self->m_server.shellNotice(); notice != nullptr) {
+          && !self->m_context.model.session.stopping()) {
+        if (ShellNotice* notice = self->m_context.parts.shellNotice.get(); notice != nullptr) {
           notice->shellMissing();
         }
       }
@@ -175,13 +185,13 @@ namespace andromeda {
       }
       if (self->m_dictationOwner == resource) {
         self->m_dictationOwner = nullptr;
-        if (InputMethodRelay* relay = self->m_server.inputMethodRelay(); relay != nullptr) {
+        if (InputMethodRelay* relay = self->m_context.parts.inputMethodRelay.get(); relay != nullptr) {
           relay->endDictation();
         }
       }
       if (self->m_hoverPanelOwner == resource) {
         self->m_hoverPanelOwner = nullptr;
-        if (HoverClicker* hover = self->m_server.hoverClicker(); hover != nullptr) {
+        if (HoverClicker* hover = self->m_context.parts.hoverClicker.get(); hover != nullptr) {
           hover->shellGone();
         }
       }
@@ -190,7 +200,7 @@ namespace andromeda {
       }
       if (self->m_tapOwner == resource) {
         self->m_tapOwner = nullptr;
-        if (InputMethodRelay* relay = self->m_server.inputMethodRelay(); relay != nullptr) {
+        if (InputMethodRelay* relay = self->m_context.parts.inputMethodRelay.get(); relay != nullptr) {
           relay->setTapContacts(DSK_SHELL_V1_TEXT_INPUT_TAP_TOUCH);
         }
       }
@@ -199,7 +209,7 @@ namespace andromeda {
       }
       if (std::erase_if(self->m_appActivity, [resource](const auto& entry) { return entry.second.owner == resource; })
           != 0) {
-        self->m_server.scheduleQos();
+        self->m_context.model.ports.activity->scheduleQos();
       }
       self->releaseKeys();
     }
@@ -209,7 +219,8 @@ namespace andromeda {
     bool sent = false;
     for (wl_resource* resource : m_resources) {
       auto* client = wl_resource_get_client(resource);
-      if (wl_resource_get_version(resource) >= DSK_SHELL_V1_DRAG_LOCATION_SINCE_VERSION && m_server.isSessionShell(client)) {
+      if (wl_resource_get_version(resource) >= DSK_SHELL_V1_DRAG_LOCATION_SINCE_VERSION
+          && m_context.requests.isSessionShell(client)) {
         dsk_shell_v1_send_drag_location(resource, id, output, right, kinds, source == client);
         sent = true;
       }
@@ -220,7 +231,8 @@ namespace andromeda {
   void DesktopShell::sendDragEnded(uint32_t id, bool dropped, bool alt, wl_client* source) {
     for (wl_resource* resource : m_resources) {
       auto* client = wl_resource_get_client(resource);
-      if (wl_resource_get_version(resource) >= DSK_SHELL_V1_DRAG_ENDED_SINCE_VERSION && m_server.isSessionShell(client)) {
+      if (wl_resource_get_version(resource) >= DSK_SHELL_V1_DRAG_ENDED_SINCE_VERSION
+          && m_context.requests.isSessionShell(client)) {
         dsk_shell_v1_send_drag_ended(resource, id, dropped, alt && source == client);
       }
     }
@@ -262,7 +274,7 @@ namespace andromeda {
 
   bool DesktopShell::showWindowMenu(const View& view, double lx, double ly) {
     const char* id = view.extForeignIdentifier();
-    const Output* output = m_server.outputAt(lx, ly);
+    const Output* output = m_context.model.screens.at(lx, ly);
     if (id == nullptr || output == nullptr || view.attached()) {
       return false;
     }
@@ -383,7 +395,7 @@ namespace andromeda {
       return;
     }
     DesktopShell* self = shellFrom(resource);
-    HoverClicker* hover = self != nullptr ? self->m_server.hoverClicker() : nullptr;
+    HoverClicker* hover = self != nullptr ? self->m_context.parts.hoverClicker.get() : nullptr;
     if (hover == nullptr) {
       return;
     }
@@ -412,7 +424,7 @@ namespace andromeda {
       return;
     }
     self->m_hoverPanelOwner = resource;
-    if (HoverClicker* hover = self->m_server.hoverClicker(); hover != nullptr) {
+    if (HoverClicker* hover = self->m_context.parts.hoverClicker.get(); hover != nullptr) {
       hover->setPanel(surface != nullptr ? wlr_surface_from_resource(surface) : nullptr);
     }
   }
@@ -444,11 +456,11 @@ namespace andromeda {
       wl_client* client, wl_resource* resource, uint32_t source, int32_t x, int32_t y, int32_t width, int32_t height
   ) {
     DesktopShell* self = shellFrom(resource);
-    if (self == nullptr || !self->m_server.isSessionShell(client) || (self->m_zoomFollow & source) == 0) {
+    if (self == nullptr || !self->m_context.requests.isSessionShell(client) || (self->m_zoomFollow & source) == 0) {
       return;
     }
     const ZoomTarget target = source == DSK_SHELL_V1_ZOOM_SOURCE_CARET ? ZoomTarget::Caret : ZoomTarget::Focus;
-    self->m_server.magnifier().reported(target, {.x = x, .y = y, .width = width, .height = height});
+    self->m_context.parts.magnifier->reported(target, {.x = x, .y = y, .width = width, .height = height});
   }
 
   void DesktopShell::setTextInputState(
@@ -537,7 +549,7 @@ namespace andromeda {
     if (flags == 0) {
       if (self->m_appActivity.erase(pid) != 0) {
         kLog.debug("app activity pid={} cleared", pid);
-        self->m_server.scheduleQos();
+        self->m_context.model.ports.activity->scheduleQos();
       }
       return;
     }
@@ -556,7 +568,7 @@ namespace andromeda {
     }
     self->m_appActivity[pid] = {flags, resource};
     kLog.debug("app activity pid={} flags={}", pid, flags);
-    self->m_server.scheduleQos();
+    self->m_context.model.ports.activity->scheduleQos();
   }
 
   void DesktopShell::handleKey(wl_client*, wl_resource* resource, uint32_t keysym, uint32_t state) {
@@ -568,14 +580,14 @@ namespace andromeda {
     if (self == nullptr) {
       return;
     }
-    if (self->m_server.sessionLocked()) {
+    if (self->m_context.model.session.locked()) {
       static bool logged = false;
       if (!std::exchange(logged, true)) {
         kLog.warn("key dropped: the session is locked");
       }
       return;
     }
-    Keyboard* keyboard = self->m_server.syntheticKeyboard();
+    Keyboard* keyboard = self->m_context.keyboards.synthetic();
     if (keyboard == nullptr) {
       kLog.debug("key dropped: no keyboard");
       return;
@@ -583,7 +595,7 @@ namespace andromeda {
     if (state == WL_KEYBOARD_KEY_STATE_RELEASED) {
       const auto pressed = self->m_pressedKeys.find(keysym);
       if (pressed != self->m_pressedKeys.end()) {
-        keyboard->injectKeycode(pressed->second, state);
+        self->m_context.keys.injectKeycode(*keyboard, pressed->second, state);
         self->m_pressedKeys.erase(pressed);
       }
       return;
@@ -591,7 +603,7 @@ namespace andromeda {
     if (self->m_pressedKeys.contains(keysym)) {
       return;
     }
-    if (const std::optional<uint32_t> keycode = keyboard->injectKeysym(keysym, state)) {
+    if (const std::optional<uint32_t> keycode = self->m_context.keys.injectKeysym(*keyboard, keysym, state)) {
       self->m_pressedKeys[keysym] = *keycode;
     } else {
       kLog.debug("key dropped: no key for it or the keyboard is captured");
@@ -599,10 +611,10 @@ namespace andromeda {
   }
 
   void DesktopShell::releaseKeys() {
-    Keyboard* keyboard = m_server.syntheticKeyboard();
+    Keyboard* keyboard = m_context.keyboards.synthetic();
     for (const auto& [keysym, keycode] : m_pressedKeys) {
       if (keyboard != nullptr) {
-        keyboard->injectKeycode(keycode, WL_KEYBOARD_KEY_STATE_RELEASED);
+        m_context.keys.injectKeycode(*keyboard, keycode, WL_KEYBOARD_KEY_STATE_RELEASED);
       }
     }
     m_pressedKeys.clear();
@@ -613,7 +625,7 @@ namespace andromeda {
     if (self == nullptr) {
       return;
     }
-    if (self->m_server.sessionLocked()) {
+    if (self->m_context.model.session.locked()) {
       static bool logged = false;
       if (!std::exchange(logged, true)) {
         kLog.warn("insert_text dropped: the session is locked");
@@ -624,16 +636,16 @@ namespace andromeda {
   }
 
   void DesktopShell::insertText(std::string_view text) {
-    if (m_server.inputMethodRelay()->commitText(text)) {
+    if (m_context.parts.inputMethodRelay->commitText(text)) {
       return;
     }
-    Keyboard* keyboard = m_server.syntheticKeyboard();
+    Keyboard* keyboard = m_context.keyboards.synthetic();
     if (keyboard == nullptr) {
       kLog.debug("insert_text dropped: no text input and no keyboard");
       return;
     }
     // No text input is enabled, so type the text as key presses.
-    keyboard->typeText(text);
+    m_context.keys.typeText(*keyboard, text);
   }
 
   void DesktopShell::handleDictateStart(wl_client* /*client*/, wl_resource* resource) {
@@ -641,7 +653,7 @@ namespace andromeda {
     if (self == nullptr) {
       return;
     }
-    if (self->m_server.sessionLocked() || !self->m_server.sessionActive()) {
+    if (self->m_context.model.session.locked() || !self->m_context.requests.sessionActive()) {
       dsk_shell_v1_send_dictation_state(resource, DSK_SHELL_V1_DICTATION_OFF);
       return;
     }
@@ -649,20 +661,20 @@ namespace andromeda {
       dsk_shell_v1_send_dictation_state(self->m_dictationOwner, DSK_SHELL_V1_DICTATION_OFF);
     }
     self->m_dictationOwner = resource;
-    self->m_server.inputMethodRelay()->startDictation();
+    self->m_context.parts.inputMethodRelay->startDictation();
   }
 
   void DesktopShell::handleDictatePreedit(wl_client* /*client*/, wl_resource* resource, const char* text) {
     DesktopShell* self = shellFrom(resource);
     if (self != nullptr && self->m_dictationOwner == resource && dictationTextFits(text)) {
-      self->m_server.inputMethodRelay()->dictatePreedit(text);
+      self->m_context.parts.inputMethodRelay->dictatePreedit(text);
     }
   }
 
   void DesktopShell::handleDictateCommit(wl_client* /*client*/, wl_resource* resource, const char* text) {
     DesktopShell* self = shellFrom(resource);
     if (self != nullptr && self->m_dictationOwner == resource && dictationTextFits(text)) {
-      self->m_server.inputMethodRelay()->dictateCommit(text);
+      self->m_context.parts.inputMethodRelay->dictateCommit(text);
     }
   }
 
@@ -672,7 +684,7 @@ namespace andromeda {
       return;
     }
     if (self->m_dictationOwner == resource) {
-      self->m_server.inputMethodRelay()->endDictation();
+      self->m_context.parts.inputMethodRelay->endDictation();
     } else {
       dsk_shell_v1_send_dictation_state(resource, DSK_SHELL_V1_DICTATION_OFF);
     }
@@ -714,7 +726,7 @@ namespace andromeda {
     if (self == nullptr) {
       return;
     }
-    if (LargeTextReader* reader = self->m_server.largeText(); reader != nullptr) {
+    if (LargeTextPart* reader = self->m_context.above.largeText.get(); reader != nullptr) {
       reader->answer(serial, shown != 0);
     }
   }
@@ -761,14 +773,14 @@ namespace andromeda {
   ) {
     DesktopShell* self = shellFrom(resource);
     if (self != nullptr) {
-      self->m_areaScroller->create(client, id, output, x, y, self->m_server.isSessionShell(client));
+      self->m_areaScroller->create(client, id, output, x, y, self->m_context.requests.isSessionShell(client));
     }
   }
 
   void DesktopShell::handleCaptureStill(wl_client* client, wl_resource* resource, uint32_t id, uint32_t options) {
     DesktopShell* self = shellFrom(resource);
-    if (self != nullptr && self->m_server.stillCapture() != nullptr) {
-      self->m_server.stillCapture()->create(
+    if (self != nullptr && self->m_context.parts.stillCapture != nullptr) {
+      self->m_context.parts.stillCapture->create(
           client, id, (options & DSK_SHELL_V1_STILL_OPTION_POINTER) != 0,
           (options & DSK_SHELL_V1_STILL_OPTION_SHARED_MEMORY) != 0
       );
@@ -777,16 +789,17 @@ namespace andromeda {
 
   void DesktopShell::handlePeek(wl_client* /*client*/, wl_resource* resource, const char* identifier) {
     DesktopShell* self = shellFrom(resource);
-    if (self == nullptr || identifier == nullptr || self->m_server.sessionLocked()) {
+    if (self == nullptr || identifier == nullptr || self->m_context.model.session.locked()) {
       return;
     }
     // The overview owns window opacity while it is open.
-    if (const Overview* overview = self->m_server.overview(); overview != nullptr && overview->active()) {
+    if (const OverviewPart* overview = self->m_context.above.overview.get();
+        overview != nullptr && overview->active()) {
       return;
     }
     const std::string_view id(identifier);
     View* target = nullptr;
-    for (const auto& view : self->m_server.views()) {
+    for (const auto& view : self->m_context.model.windows.all()) {
       const char* viewId = view->extForeignIdentifier();
       if (view->mapped() && viewId != nullptr && id == viewId) {
         target = view.get();
@@ -828,7 +841,7 @@ namespace andromeda {
       return;
     }
     self->m_tapOwner = resource;
-    if (InputMethodRelay* relay = self->m_server.inputMethodRelay()) {
+    if (InputMethodRelay* relay = self->m_context.parts.inputMethodRelay.get()) {
       relay->setTapContacts(kinds);
     }
   }
@@ -842,7 +855,7 @@ namespace andromeda {
       return;
     }
     self->m_keyboardOwner = surface != nullptr ? resource : nullptr;
-    if (KeyboardLift* lift = self->m_server.keyboardLift()) {
+    if (KeyboardLift* lift = self->m_context.parts.keyboardLift.get()) {
       lift->set(
           surface != nullptr ? wlr_surface_from_resource(surface) : nullptr,
           wlr_box{.x = x, .y = y, .width = width, .height = height}
@@ -856,7 +869,7 @@ namespace andromeda {
       return;
     }
     self->m_textInputFollower = follow != 0 ? resource : nullptr;
-    if (InputMethodRelay* relay = self->m_server.inputMethodRelay()) {
+    if (InputMethodRelay* relay = self->m_context.parts.inputMethodRelay.get()) {
       relay->followTextInputs(self->m_textInputFollower != nullptr);
     }
   }
@@ -893,7 +906,7 @@ namespace andromeda {
       }
       return false;
     };
-    for (const auto& view : m_server.views()) {
+    for (const auto& view : m_context.model.windows.all()) {
       view->setPeekHidden(peeking && !peeked(view.get()));
     }
   }
@@ -905,7 +918,7 @@ namespace andromeda {
     }
     self->m_freezeOwner = resource;
     self->m_freezeSerial = serial;
-    for (const auto& output : self->m_server.outputs()) {
+    for (const auto& output : self->m_context.model.screens.all()) {
       output->onThemeFreeze(serial);
     }
     self->outputFrozen();
@@ -913,7 +926,7 @@ namespace andromeda {
 
   void DesktopShell::handleThawFrame(wl_client* /*client*/, wl_resource* resource, uint32_t serial) {
     if (DesktopShell* self = shellFrom(resource); self != nullptr) {
-      for (const auto& output : self->m_server.outputs()) {
+      for (const auto& output : self->m_context.model.screens.all()) {
         output->onThemeThaw(serial);
       }
     }
@@ -928,7 +941,7 @@ namespace andromeda {
       kLog.debug("name_token grant={} token='{}' ignored: no open grant", grant, token);
       return;
     }
-    self->m_server.trustActivationToken(token);
+    self->m_context.requests.trustActivationToken(token);
   }
 
   DesktopShell::UtilityRegistration& DesktopShell::registration(UtilityShortcutRole role) {
@@ -959,7 +972,10 @@ namespace andromeda {
       UtilityShortcutRole role, wl_client* client, wl_resource* resource, wl_resource* surface
   ) {
     DesktopShell* self = shellFrom(resource);
-    if (!self || !self->m_server.isSessionShell(client) || !surface || wl_resource_get_client(surface) != client) {
+    if (!self
+        || !self->m_context.requests.isSessionShell(client)
+        || !surface
+        || wl_resource_get_client(surface) != client) {
       return;
     }
     UtilityRegistration& slot = self->registration(role);
@@ -986,15 +1002,15 @@ namespace andromeda {
   bool DesktopShell::offerUtilityShortcut(UtilityShortcutRole role) {
     cancelUtilityShortcut();
     const UtilityRegistration& slot = registration(role);
-    if (!slot.view || !slot.owner || !m_server.isSessionShell(wl_resource_get_client(slot.owner))) {
+    if (!slot.view || !slot.owner || !m_context.requests.isSessionShell(wl_resource_get_client(slot.owner))) {
       return role == UtilityShortcutRole::Wallpaper && presentWallpaperApp();
     }
-    Workspace* target = m_server.utilityShortcutTarget(*slot.view);
+    Workspace* target = m_context.requests.utilityShortcutTarget(*slot.view);
     if (!target) {
       return false;
     }
     m_presentation = {
-        .seat = m_server.seat(),
+        .seat = m_context.above.seat.get(),
         .source = slot.view->workspace(),
         .target = target,
         .output = target->group()->output(),
@@ -1018,19 +1034,19 @@ namespace andromeda {
   // The Wallpaper app is not the shell's client, so no surface is registered and there is no one to ask.
   bool DesktopShell::presentWallpaperApp() {
     View* view = nullptr;
-    for (const auto& candidate : m_server.views()) {
+    for (const auto& candidate : m_context.model.windows.all()) {
       if (candidate->mapped() && candidate->toplevel() && candidate->placementRoot() == candidate.get()
           && matchesUtilityRole(*candidate, UtilityShortcutRole::Wallpaper)
           && (view == nullptr || candidate->focusSerial() > view->focusSerial())) {
         view = candidate.get();
       }
     }
-    Workspace* target = view != nullptr ? m_server.utilityShortcutTarget(*view) : nullptr;
+    Workspace* target = view != nullptr ? m_context.requests.utilityShortcutTarget(*view) : nullptr;
     if (target == nullptr) {
       return false;
     }
     if (!hasGrabbingPopup(*view)) {
-      m_server.presentUtility(*view, *target);
+      m_context.requests.presentUtility(*view, *target);
     }
     return true;
   }
@@ -1061,24 +1077,34 @@ namespace andromeda {
       return;
     }
     const Presentation offer = std::exchange(self->m_presentation, Presentation{});
-    Server& server = self->m_server;
+    const PolicyContext& context = self->m_context;
     const UtilityRegistration& slot = self->registration(role);
     View* view = slot.view.get();
-    if (!surface || !view || !matchesUtilityRole(*view, role) || slot.owner != resource || !server.isSessionShell(client)
-        || wl_resource_get_client(surface) != client || view->rootSurface() != wlr_surface_from_resource(surface)
-        || !offer.source || !offer.target || !offer.output || offer.seat != server.seat()
-        || offer.config != configStore().generation() || offer.source.get() != view->workspace()
-        || server.utilityShortcutTarget(*view) != offer.target.get()
+    if (!surface
+        || !view
+        || !matchesUtilityRole(*view, role)
+        || slot.owner != resource
+        || !context.requests.isSessionShell(client)
+        || wl_resource_get_client(surface) != client
+        || view->rootSurface() != wlr_surface_from_resource(surface)
+        || !offer.source
+        || !offer.target
+        || !offer.output
+        || offer.seat != context.above.seat.get()
+        || offer.config != configStore().generation()
+        || offer.source.get() != view->workspace()
+        || context.requests.utilityShortcutTarget(*view) != offer.target.get()
         || offer.target->group()->output() != offer.output.get()) {
       return;
     }
-    server.presentUtility(*view, *offer.target);
+    context.requests.presentUtility(*view, *offer.target);
   }
 
 
   void DesktopShell::outputFrozen() {
-    if (m_freezeOwner == nullptr
-        || std::ranges::any_of(m_server.outputs(), [](const auto& output) { return output->themeCapturing(); })) {
+    if (m_freezeOwner == nullptr || std::ranges::any_of(m_context.model.screens.all(), [](const auto& output) {
+          return output->themeCapturing();
+        })) {
       return;
     }
     dsk_shell_v1_send_frame_frozen(std::exchange(m_freezeOwner, nullptr), m_freezeSerial);
@@ -1086,16 +1112,16 @@ namespace andromeda {
 
   void DesktopShell::handleSleepReady(wl_client* /*client*/, wl_resource* resource) {
     if (DesktopShell* self = shellFrom(resource); self != nullptr) {
-      self->m_server.sleepReady();
+      self->m_context.requests.sleepReady();
     }
   }
 
   void DesktopShell::handleGetGlobalShortcutsSession(wl_client* client, wl_resource* resource, uint32_t id, const char* appId) {
     DesktopShell* self = shellFrom(resource);
-    if (self == nullptr || self->m_server.globalShortcuts() == nullptr) {
+    if (self == nullptr || self->m_context.parts.globalShortcuts == nullptr) {
       return;
     }
-    self->m_server.globalShortcuts()->createSession(client, id, appId);
+    self->m_context.parts.globalShortcuts->createSession(client, id, appId);
   }
 
   std::vector<pid_t> DesktopShell::clientPids() const {

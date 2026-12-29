@@ -1,8 +1,23 @@
 #include "core/animation_loop.h"
+#include "core/session_state.h"
+#include "model/activity_port.h"
+#include "model/overlay_port.h"
+#include "model/overview_port.h"
+#include "output/screens.h"
 #include "overview/overview_internal.h"
+#include "policy/cursor_part.h"
+#include "policy/seat_part.h"
+#include "policy/server_requests.h"
 #include "scene/animation_settings.h"
 #include "scene/appearance_settings.h"
+#include "scene/scene_layers.h"
+#include "server/client_protocols.h"
+#include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
+#include "server/focus.h"
+#include "view/windows.h"
+#include "xwayland/xwayland.h"
+
 #include <cstdlib>
 
 namespace andromeda {
@@ -22,11 +37,10 @@ namespace andromeda {
 
   using namespace ovimpl;
 
-
-  Overview::Overview(Server& server) : m_server(&server) {
-    m_server->animationLoop().add(*this);
+  Overview::Overview(const PolicyContext& context) : m_context(context) {
+    m_context.model.animation.add(*this);
     // An icon that finished loading joins the capsules on the next chrome layout.
-    m_iconListener = server.appIcons().subscribe([this] {
+    m_iconListener = context.requests.appIcons().subscribe([this] {
       if (!m_active) {
         return;
       }
@@ -36,16 +50,18 @@ namespace andromeda {
         state->output->requestFrame();
       }
     });
+    m_context.ports.overview = this;
   }
 
   Overview::~Overview() {
-    m_server->appIcons().unsubscribe(m_iconListener);
-    m_server->animationLoop().remove(*this);
+    m_context.requests.appIcons().unsubscribe(m_iconListener);
+    m_context.model.animation.remove(*this);
     m_zoomAnim.snap(0.0);
     teardown();
     if (m_edgeTimer != nullptr) {
       wl_event_source_remove(m_edgeTimer);
     }
+    m_context.ports.overview = &noOverview();
     if (m_gridTimer != nullptr) {
       wl_event_source_remove(m_gridTimer);
     }
@@ -72,7 +88,7 @@ namespace andromeda {
 
   bool Overview::refreshOutputBoxes(OutputState& state) const {
     wlr_box outputBox{};
-    wlr_output_layout_get_box(m_server->outputLayout(), state.output->wlr(), &outputBox);
+    wlr_output_layout_get_box(m_context.model.screens.layout(), state.output->wlr(), &outputBox);
     if (outputBox.width <= 0 || outputBox.height <= 0) {
       return false;
     }
@@ -354,7 +370,8 @@ namespace andromeda {
       const float surfaceOpacity =
           entry->sourceBuffer != nullptr ? entry->sourceBuffer->opacity * cardOpacity : cardOpacity;
       wlr_scene_buffer_set_opacity(entry->buffer, surfaceOpacity);
-      const pixman_region32_t* shape = entry->view->xwayland() ? m_server->xwayland()->surfaceShape(surface) : nullptr;
+      const pixman_region32_t* shape =
+          entry->view->xwayland() ? m_context.parts.xwayland->surfaceShape(surface) : nullptr;
       if (!entry->isRoot) {
         // Card-local, edges snapped like the card's own, so a subsurface moves and scales with the card's edges.
         const ov::PixelBox sub = ov::snapEdges({
@@ -545,7 +562,7 @@ namespace andromeda {
       // output live on every frame of the open. The open fades the blur in by alpha.
       state.backgroundBlur->setAlpha(static_cast<float>(std::clamp(m_progress, 0.0, 1.0)));
       state.backgroundBlur->update(
-          m_server->overviewBlurTree(), nullptr, outputBox, outputBox, corner_radii_none(), nullptr,
+          m_context.model.layers.overviewBlur(), nullptr, outputBox, outputBox, corner_radii_none(), nullptr,
           {.enabled = true, .optimized = appearanceSettings().blur.optimized, .always = true}
       );
     } else if (state.backgroundBlur.has_value()) {
@@ -560,7 +577,7 @@ namespace andromeda {
     const bool tintable = state.backgroundBlur.has_value() && state.backgroundBlur->active() && backgroundTint[3] > 0.001F;
     const bool fadeTint = tintable
         && appearanceSettings().blur.optimized
-        && (!m_server->shellLayerTree(ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM)->node.enabled
+        && (!m_context.model.layers.shellLayer(ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM)->node.enabled
             || (countBuffers(state.output->layerTree(ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM)) == 0
                 && countBuffers(state.output->desktopCoverTree()) == 0));
     const bool blurTint = tintable && (m_progress >= 1.0 || fadeTint);
@@ -950,7 +967,7 @@ namespace andromeda {
       setScaledOpaqueRegion(
           mirror->buffer, mirror->source->surface->opaque_region, box.width, box.height, destWidth, destHeight
       );
-      if (const DskSurfaceManager* dsk = m_server->dskSurfaces()) {
+      if (const DskSurfaceManager* dsk = m_context.model.protocols.dskSurfaces.get()) {
         if (const DskSurfaceManager::State* dskState = dsk->state(mirror->source->surface)) {
           setScaledContentRegion(mirror->buffer, dskState->contentRegion, box.width, box.height, destWidth, destHeight);
         }
@@ -1036,7 +1053,7 @@ namespace andromeda {
       m_chromeWindows.push_back({
           .key = card.view,
           .title = title != nullptr ? std::string_view(title) : std::string_view(),
-          .icon = appId != nullptr ? m_server->appIcons().get(appId, iconPx) : nullptr,
+          .icon = appId != nullptr ? m_context.requests.appIcons().get(appId, iconPx) : nullptr,
           .box = visible,
           .within = within,
           .opacity = card.opacity,
@@ -1154,7 +1171,7 @@ namespace andromeda {
   }
 
   bool Overview::tickedRecently() const {
-    return m_lastTickMsec > 0.0 && static_cast<double>(m_server->animationLoop().clockMsec()) - m_lastTickMsec < 34.0;
+    return m_lastTickMsec > 0.0 && static_cast<double>(m_context.model.animation.clockMsec()) - m_lastTickMsec < 34.0;
   }
 
   void Overview::drive(AnimatedValue& value, double to, const Tokens::Spring& spring) {
@@ -1290,7 +1307,7 @@ namespace andromeda {
 
   void Overview::applyPinnedOpacity(float alpha) const {
     // A window unpinned while the overview is up becomes a card, so it returns to full opacity underneath.
-    for (const auto& view : m_server->registry().all()) {
+    for (const auto& view : m_context.model.windows.registry().all()) {
       view->setOverviewOpacity(view->pinned() ? alpha : 1.0F);
     }
   }
@@ -1299,7 +1316,7 @@ namespace andromeda {
     if (View* target = liveTargetView()) {
       target->placementRoot()->inputDelegate()->applySeatFocus(false, false);
     } else {
-      m_server->deactivateViews();
+      m_context.focus.deactivateViews(nullptr);
     }
   }
 
@@ -1368,7 +1385,7 @@ namespace andromeda {
     // Pinned windows get no card: the real ones fade over the filmstrip instead of blinking at either end.
     const float chrome = desktopChromeAlpha();
     applyPinnedOpacity(chrome);
-    wlr_scene_node_set_enabled(&m_server->pinnedTree()->node, chrome > 0.0F);
+    wlr_scene_node_set_enabled(&m_context.model.layers.pinned()->node, chrome > 0.0F);
     scheduleFrames();
   }
 
@@ -1385,12 +1402,12 @@ namespace andromeda {
     if (m_active) {
       return true;
     }
-    if (m_server->sessionLocked()) {
+    if (m_context.model.session.locked()) {
       return false;
     }
     // A data-device drag owns wlroots' pointer and keyboard grabs until the initiating button is released. Taking
     // overview input ownership now would hide that release from the drag and leave both grabs active.
-    if (m_server->seat()->wlr()->drag != nullptr) {
+    if (m_context.above.seat->wlr()->drag != nullptr) {
       kLog.debug("overview open ignored during active client drag");
       return false;
     }
@@ -1403,12 +1420,12 @@ namespace andromeda {
       phases += std::format(" {} {:.1f}", name, std::chrono::duration<double, std::milli>(now - phaseMark).count());
       phaseMark = now;
     };
-    m_server->cursor()->resetMode();
+    m_context.above.cursor->resetMode();
     // An in-flight three-finger switch settles on the filmstrip instead of the hidden desktop slide.
-    const Gestures::SwitchPick switchPick = m_server->gestures()->pickSwitchForOverview();
+    const GesturesPart::SwitchPick switchPick = m_context.above.gestures->pickSwitchForOverview();
     // So does a slide that is still settling.
     std::vector<std::pair<WorkspaceGroup*, WorkspaceGroup::SlidePick>> slidePicks;
-    for (const auto& output : m_server->outputs()) {
+    for (const auto& output : m_context.model.screens.all()) {
       WorkspaceGroup* group = output->workspaceGroup();
       if (group == nullptr) {
         continue;
@@ -1433,13 +1450,13 @@ namespace andromeda {
     if (m_outputs.empty()) {
       return false;
     }
-    m_server->cursor()->resetWheelAccumulation();
+    m_context.above.cursor->resetWheelAccumulation();
 
-    if (ScratchpadManager* scratchpad = m_server->scratchpadManager()) {
+    if (ScratchpadManager* scratchpad = m_context.model.windows.scratchpads()) {
       scratchpad->hideAll();
     }
     // A peek left showing would keep windows faded behind the overview's cards.
-    if (DesktopShell* shell = m_server->desktopShell()) {
+    if (DesktopShell* shell = m_context.parts.desktopShell.get()) {
       shell->endPeek();
     }
 
@@ -1453,13 +1470,13 @@ namespace andromeda {
     m_filterOpacity.snap(0.0);
     m_appearScale.snap(appearanceSettings().reduceMotion ? 1.0 : kAppearScaleIn);
     m_pendingFocus = nullptr;
-    m_pointerOutput = m_server->outputFromWlr(m_server->preferredOutput());
-    m_server->notifyOverviewChanged();
+    m_pointerOutput = m_context.model.screens.fromWlr(m_context.model.screens.preferred());
+    m_context.requests.notifyOverviewChanged();
 
     // Initialize every View's canonical presentation box before cards consume it. Hidden workspaces normally skip
     // scene presentation entirely, but while overview is active their hidden nodes carry the same position and size
     // state that would be shown if the workspace were active.
-    for (const auto& output : m_server->outputs()) {
+    for (const auto& output : m_context.model.screens.all()) {
       if (WorkspaceGroup* group = output->workspaceGroup()) {
         for (size_t index = 0; index < group->workspaceCount(); ++index) {
           if (Workspace* workspace = group->workspaceAt(index)) {
@@ -1496,20 +1513,20 @@ namespace andromeda {
     applyProgress();
     phase("layout");
 
-    wlr_scene_node_set_enabled(&m_server->xdgTree()->node, false);
-    wlr_scene_node_set_enabled(&m_server->fullscreenTree()->node, false);
+    wlr_scene_node_set_enabled(&m_context.model.layers.windows()->node, false);
+    wlr_scene_node_set_enabled(&m_context.model.layers.fullscreen()->node, false);
     wlr_scene_node_set_enabled(&m_tree->node, true);
     // Bottom-layer surfaces are mirrored into every row, so the real ones step aside the way windows do. The
     // background layer stays: it is the blur source and what shows around the filmstrip.
     if (overviewSettings().workspaceWallpaper) {
-      wlr_scene_node_set_enabled(&m_server->shellLayerTree(ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM)->node, false);
-      wlr_scene_node_set_enabled(&m_server->desktopCoverTree()->node, false);
+      wlr_scene_node_set_enabled(&m_context.model.layers.shellLayer(ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM)->node, false);
+      wlr_scene_node_set_enabled(&m_context.model.layers.desktopCover()->node, false);
     }
 
-    m_server->clearKeyboardFocus();
+    m_context.focus.clearKeyboardFocus();
     activateLiveTarget();
-    m_server->cursor()->clearPointerFocus();
-    m_server->cursor()->clearConstraint();
+    m_context.above.cursor->clearPointerFocus();
+    m_context.above.cursor->clearConstraint();
 
     phase("hide");
     applyProgress();
@@ -1519,7 +1536,7 @@ namespace andromeda {
     }
     // The wallpaper blur cache holds only the background layer, which the overview leaves as it is: open and close
     // reuse it instead of re-blurring the whole output.
-    wlr_scene_node_set_enabled(&m_server->overviewBlurTree()->node, true);
+    wlr_scene_node_set_enabled(&m_context.model.layers.overviewBlur()->node, true);
     kLog.debug("overview opened on {} output(s)", m_outputs.size());
     for (const auto& state : m_outputs) {
       if (state->backgroundBlur.has_value()) {
@@ -1531,14 +1548,14 @@ namespace andromeda {
 
   void Overview::open() {
     ANDROMEDA_ZONE("Overview::open");
-    m_server->dismissSnapChrome();
-    m_server->appIcons().refreshTheme();
+    m_context.model.ports.overlay->dismissSnapChrome();
+    m_context.requests.appIcons().refreshTheme();
     if (m_active) {
-      if (ScratchpadManager* scratchpad = m_server->scratchpadManager()) {
+      if (ScratchpadManager* scratchpad = m_context.model.windows.scratchpads()) {
         scratchpad->hideAll();
       }
       m_closing = false;
-      m_server->notifyOverviewChanged();
+      m_context.requests.notifyOverviewChanged();
       m_pendingFocus = nullptr;
       if (m_progress < 1.0 || m_targetProgress < 1.0) {
         startAnimation(1.0, false);
@@ -1573,7 +1590,7 @@ namespace andromeda {
       // Overview focus keeps keyboard input withheld, but it updates the workspace and starts any scrolling-column
       // reveal. Begin it before the closing zoom so both animations receive their first tick together. finishAnimation
       // repeats the focus after teardown to deliver keyboard focus once the real trees own input again.
-      m_server->focusView(focus, FocusReason::PointerPress);
+      m_context.focus.focusView(focus, FocusReason::PointerPress);
       if (focus->workspace() != nullptr && focus->workspace()->layoutConfig().scrolling.centerOnOverviewSelect) {
         focus->workspace()->centerFocusedColumn();
       }
@@ -1586,8 +1603,8 @@ namespace andromeda {
       return;
     }
     m_fingerProgress.reset();
-    m_server->cursor()->resetWheelAccumulation();
-    m_server->cursor()->dropCloseHeldInput();
+    m_context.above.cursor->resetWheelAccumulation();
+    m_context.above.cursor->dropCloseHeldInput();
     // A close releases any navigation mid-gesture. Input events carry monotonic milliseconds, so the release sample
     // shares their clock and bleeds the speed of fingers that came to rest before the close.
     endNavigation(false, monotonicMsec(), m_navigationSource);
@@ -1639,12 +1656,12 @@ namespace andromeda {
     m_pendingFocus = nullptr;
     teardown();
     restoreFocus(nullptr);
-    m_server->cursor()->dropCloseHeldInput();
+    m_context.above.cursor->dropCloseHeldInput();
   }
 
   void Overview::startAnimation(double target, bool closing, std::optional<double> release) {
     m_closing = closing;
-    m_server->notifyOverviewChanged();
+    m_context.requests.notifyOverviewChanged();
     m_targetProgress = target;
     const auto& animation = animationSettings();
     const auto& overview = animation.overview;
@@ -1917,7 +1934,7 @@ namespace andromeda {
     m_cardPresentationDirty = false;
     if (m_overviewEventPending) {
       m_overviewEventPending = false;
-      m_server->notifyOverviewChanged();
+      m_context.requests.notifyOverviewChanged();
     }
     // Cards mirror their views' animation slots, whose timelines keep running after card layout settles.
     if (m_active) {
@@ -2004,7 +2021,7 @@ namespace andromeda {
     teardown();
     // Real trees are visible again: settle each active workspace so window
     // positions match where the cards landed.
-    for (const auto& output : m_server->outputs()) {
+    for (const auto& output : m_context.model.screens.all()) {
       if (WorkspaceGroup* group = output->workspaceGroup()) {
         if (Workspace* workspace = group->active()) {
           workspace->markArrange(false);
@@ -2018,18 +2035,18 @@ namespace andromeda {
       }
     }
     restoreFocus(focus);
-    m_server->cursor()->deliverCloseHeldInput();
+    m_context.above.cursor->deliverCloseHeldInput();
   }
 
   void Overview::restoreFocus(View* focus) {
     if (focus != nullptr && focus->mapped()) {
-      m_server->focusView(focus, FocusReason::PointerPress);
+      m_context.focus.focusView(focus, FocusReason::PointerPress);
     } else {
-      m_server->refocus();
+      m_context.focus.refocus();
     }
     // Focus chrome changed while the windows were hidden (the open cleared it, focus returned during the close or
     // just now), so they reappear with the settled result.
-    for (const auto& view : m_server->registry().all()) {
+    for (const auto& view : m_context.model.windows.registry().all()) {
       view->settleFocusChrome();
     }
   }
@@ -2037,7 +2054,7 @@ namespace andromeda {
   void Overview::teardown() {
     // Before the closed event: a stale gesture_progress would leave shell chrome following no fingers.
     m_fingerProgress.reset();
-    m_server->cursor()->resetWheelAccumulation();
+    m_context.above.cursor->resetWheelAccumulation();
     cancelGridDwell();
     m_return.reset();
     m_shownRects.clear();
@@ -2073,26 +2090,26 @@ namespace andromeda {
       wlr_buffer_drop(m_clearPixel);
       m_clearPixel = nullptr;
     }
-    wlr_scene_node_set_enabled(&m_server->overviewBlurTree()->node, false);
+    wlr_scene_node_set_enabled(&m_context.model.layers.overviewBlur()->node, false);
 
     if (m_tree != nullptr) {
       wlr_scene_node_set_enabled(&m_tree->node, false);
     }
-    wlr_scene_node_set_enabled(&m_server->xdgTree()->node, true);
-    wlr_scene_node_set_enabled(&m_server->fullscreenTree()->node, true);
-    wlr_scene_node_set_enabled(&m_server->pinnedTree()->node, true);
+    wlr_scene_node_set_enabled(&m_context.model.layers.windows()->node, true);
+    wlr_scene_node_set_enabled(&m_context.model.layers.fullscreen()->node, true);
+    wlr_scene_node_set_enabled(&m_context.model.layers.pinned()->node, true);
     if (m_active) {
       applyPinnedOpacity(1.0F);
     }
-    wlr_scene_node_set_enabled(&m_server->shellLayerTree(ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM)->node, true);
-    wlr_scene_node_set_enabled(&m_server->desktopCoverTree()->node, true);
+    wlr_scene_node_set_enabled(&m_context.model.layers.shellLayer(ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM)->node, true);
+    wlr_scene_node_set_enabled(&m_context.model.layers.desktopCover()->node, true);
 
     m_active = false;
     m_closing = false;
     m_progress = 0.0;
     m_targetProgress = 0.0;
     m_pointerOutput = nullptr;
-    m_server->notifyOverviewChanged();
+    m_context.requests.notifyOverviewChanged();
     endThumbDrag(false, 0, 0);
     m_pointer.release();
     m_pressWorkspace = nullptr;
@@ -2113,8 +2130,8 @@ namespace andromeda {
     m_cardPresentationDirty = false;
     m_gestureOpenedHere = false;
     m_filter.clear();
-    m_server->reconcileDynamicWorkspaces();
-    m_server->scheduleSuspensionSync();
+    m_context.requests.reconcileDynamicWorkspaces();
+    m_context.model.ports.activity->scheduleSuspensionSync();
   }
 
   // -: gesture
@@ -2140,7 +2157,7 @@ namespace andromeda {
     m_targetProgress = m_progress;
     if (m_closing) {
       m_closing = false;
-      m_server->notifyOverviewChanged();
+      m_context.requests.notifyOverviewChanged();
     }
     return std::clamp(m_progress, 0.0, 1.0);
   }
@@ -2186,7 +2203,7 @@ namespace andromeda {
     if (stop > 0) {
       m_pendingFocus = nullptr;
       startAnimation(1.0, false, releaseVelocity);
-      m_server->notifyOverviewChanged();
+      m_context.requests.notifyOverviewChanged();
       return;
     }
     // A close the fingers caught keeps the window it was closing to.
@@ -2313,7 +2330,7 @@ namespace andromeda {
         // The layout judges the pair once this column is gone, so the reveal this unblocks may only fit the survivor.
         workspace->noteRemovalOfFocusedColumn(workspace->layout().columnOf(view));
         if (workspace->active()) {
-          m_server->focusView(replacement, FocusReason::Startup);
+          m_context.focus.focusView(replacement, FocusReason::Startup);
         } else {
           workspace->setFocusedView(replacement);
         }

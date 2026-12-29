@@ -6,6 +6,7 @@
 #include "scene/surface_blur.h"
 #include "util/scene_node_ref.h"
 
+#include <memory>
 #include <optional>
 #include <pixman.h>
 #include <vector>
@@ -16,8 +17,10 @@ struct wlr_surface;
 
 namespace andromeda {
 
+  class AnimationLoop;
+  class DskSurfaceManager;
   class Output;
-  class Server;
+  class PopupReturns;
 
   // The blur a client asks for under its popup.
   struct PopupGlass {
@@ -57,12 +60,15 @@ namespace andromeda {
   public:
     PopupMotion() { m_grow.open(false); }
     // The popup maps. One that takes the place of a sibling still on its way out goes on from there.
-    void open(Server& server, const PopupPlace& place, bool fadeOnly);
+    void open(PopupReturns& returns, const PopupPlace& place, bool fadeOnly);
     // Puts the surfaces where the motion has them; also after each commit while animating().
     void apply(const PopupPlace& place);
     // The popup is gone: a picture of it goes on from where it is. Call while its buffers are still there. `glass` is
     // null when none shows.
-    void close(Server& server, Output* output, const PopupPlace& place, const PopupGlass* glass);
+    void close(
+        PopupReturns& returns, AnimationLoop& loop, DskSurfaceManager* dsk, Output* output, const PopupPlace& place,
+        const PopupGlass* glass
+    );
     bool tick(double nowMsec) { return m_grow.tick(nowMsec); }
     [[nodiscard]] bool animating() const { return m_grow.animating(); }
     [[nodiscard]] const GrowMotion& motion() const { return m_grow; }
@@ -71,10 +77,13 @@ namespace andromeda {
     GrowMotion m_grow;
   };
 
-  // The picture of a closed popup, kept by the server until it ended or its host went.
+  // The picture of a closed popup, kept by PopupReturns until it ended or its host went.
   class PopupReturn : public Animatable {
   public:
-    PopupReturn(Server& server, Output* output, const PopupPlace& place, const GrowMotion& motion, const PopupGlass* glass);
+    PopupReturn(
+        AnimationLoop& loop, DskSurfaceManager* dsk, Output* output, const PopupPlace& place, const GrowMotion& motion,
+        const PopupGlass* glass
+    );
     ~PopupReturn() override;
     PopupReturn(const PopupReturn&) = delete;
     PopupReturn& operator=(const PopupReturn&) = delete;
@@ -100,7 +109,7 @@ namespace andromeda {
       std::vector<pixman_box32_t> clip;
     };
 
-    Server* m_server;
+    AnimationLoop& m_loop;
     Output* m_output;
     wlr_scene_tree* m_host;
     SceneNodeRef<wlr_scene_tree> m_tree;
@@ -112,6 +121,28 @@ namespace andromeda {
     std::optional<PopupGlass> m_glass;
     // The popup's own surface, whose alpha can shape the glass.
     wlr_scene_buffer* m_mask = nullptr;
+  };
+
+  // The pictures of closed popups that have not faded yet.
+  class PopupReturns {
+  public:
+    PopupReturns() = default;
+    PopupReturns(const PopupReturns&) = delete;
+    PopupReturns& operator=(const PopupReturns&) = delete;
+
+    // Keeps the picture of a closed popup until it has faded.
+    void show(std::unique_ptr<PopupReturn> picture);
+    // Ends the pictures a new popup in `host` at `box` covers; the motion of the last one, for the popup to go on with.
+    [[nodiscard]] std::optional<GrowMotion> take(const wlr_scene_tree* host, const wlr_box& box);
+    // Frees the finished ones.
+    void reap();
+    void removeOutput(const Output* output);
+    void clear() { m_pictures.clear(); }
+
+  private:
+    // unique_ptr because the animation loop holds raw pointers to these: a vector of
+    // values would move them out from under it on reallocation.
+    std::vector<std::unique_ptr<PopupReturn>> m_pictures;
   };
 
 } // namespace andromeda

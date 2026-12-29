@@ -866,11 +866,8 @@ void GlesRenderBackend::endLayer() {
 }
 
 void GlesRenderBackend::forgetLastTarget() {
-  // Mesa keeps freed buffers for reuse and lets go of those older than a second when the next one is freed; buffers of
-  // up to 1 MiB share others and never count.
-  GlesFramebuffer block;
   GlesFramebuffer pixel;
-  if (!makeCurrentNoSurface() || !block.create(m_textureManager, 1024, 512) || !pixel.create(m_textureManager, 1, 1)) {
+  if (!makeCurrentNoSurface() || !pixel.create(m_textureManager, 1, 1)) {
     return;
   }
   pixel.bind();

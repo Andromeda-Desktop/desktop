@@ -3,6 +3,7 @@
 #include "config/managed_settings.h"
 
 #include "check.h"
+#include "config/loader.h"
 #include "config/store.h"
 
 #include <chrono>
@@ -160,7 +161,7 @@ ANDROMEDA_TEST(everyKeyRoundTripsThroughTheConfigReader) {
     CHECK(!sample.empty());
     std::ofstream(path) << editManagedSetting("", key, value, kRunning);
     andromeda::ConfigStore& store = andromeda::configStore();
-    store.load(path.c_str());
+    andromeda::configLoader().load(path.c_str());
     if (!store.diagnostics().empty()) {
       std::println(stderr, "{}: {}", key, store.diagnostics().front().message);
     }
@@ -177,7 +178,7 @@ ANDROMEDA_TEST(oldGlassKeysLoadAsSlidersAndANewKeyWins) {
                          "window_glass_blur = 0.2\n"
                          "[appearance.blur]\nradius = 9\nnoise = 0.02\nbrightness = 0.9\ncontrast = 0.9\n";
   andromeda::ConfigStore& store = andromeda::configStore();
-  store.load(path.c_str());
+  andromeda::configLoader().load(path.c_str());
   CHECK(store.diagnostics().empty());
   CHECK_EQ(managedSettingValue(store.config(), "appearance.glass_tint"), std::string("0.9"));
   CHECK_EQ(managedSettingValue(store.config(), "appearance.glass_blur"), std::string("0.3"));
@@ -195,7 +196,7 @@ ANDROMEDA_TEST(writingASliderKeepsWhatTheOldGlassKeysSaid) {
       std::filesystem::temp_directory_path() / ("andromeda-old-glass-write-" + std::to_string(getpid()) + ".toml");
   std::ofstream(path) << old;
   andromeda::ConfigStore& store = andromeda::configStore();
-  store.load(path.c_str());
+  andromeda::configLoader().load(path.c_str());
   const andromeda::Config running = store.resolved();
   std::filesystem::remove(path);
   const std::string written = editManagedSetting(old, "appearance.glass_tint", ManagedSettingValue{0.25}, running);
@@ -205,7 +206,7 @@ ANDROMEDA_TEST(writingASliderKeepsWhatTheOldGlassKeysSaid) {
   CHECK(written.contains("glass_tint = 0.25"));
   // Read back, not compared as text: toml++ built without the short float format writes 0.59999999999999998 (Ubuntu's).
   std::ofstream(path) << written;
-  store.load(path.c_str());
+  andromeda::configLoader().load(path.c_str());
   std::filesystem::remove(path);
   CHECK_EQ(managedSettingValue(store.config(), "appearance.window_glass_blur"), std::string("0.6"));
   // A reset gives the default, not the old value.
@@ -224,7 +225,7 @@ ANDROMEDA_TEST(writingASliderKeepsGlassWhoseOldKeysAreSplitOverTwoFiles) {
   std::ofstream(root) << "[appearance]\nglass_style = \"clear\"\n";
   std::ofstream(settings) << saved;
   andromeda::ConfigStore& store = andromeda::configStore();
-  store.load(root.c_str());
+  andromeda::configLoader().load(root.c_str());
   constexpr std::array<std::string_view, 4> kOthers{
       "appearance.glass_blur", "appearance.glass_lens", "appearance.window_glass_tint", "appearance.window_glass_blur"
   };
@@ -235,7 +236,7 @@ ANDROMEDA_TEST(writingASliderKeepsGlassWhoseOldKeysAreSplitOverTwoFiles) {
   const std::string written =
       editManagedSetting(saved, "appearance.glass_tint", ManagedSettingValue{0.25}, store.resolved());
   std::ofstream(settings) << written;
-  store.load(root.c_str());
+  andromeda::configLoader().load(root.c_str());
   CHECK(!documentSetsKey(written, "appearance.frost"));
   CHECK_EQ(managedSettingValue(store.resolved(), "appearance.glass_tint"), std::string("0.25"));
   for (std::size_t i = 0; i < kOthers.size(); ++i) {

@@ -8,13 +8,13 @@ struct wl_event_source;
 struct wlr_scene_tree;
 
 namespace andromeda {
-  class Server;
+  struct PolicyContext;
 
   // Says that the desktop shell is away and which keys still work: without a shell there is no bar, launcher or
   // notification that could. Shown once the session's shell has been missing for a while, taken down when one stays.
   class ShellNotice {
   public:
-    ShellNotice(Server& server, wlr_scene_tree* parent);
+    ShellNotice(const PolicyContext& context, wlr_scene_tree* parent);
     ~ShellNotice();
 
     ShellNotice(const ShellNotice&) = delete;
@@ -36,7 +36,7 @@ namespace andromeda {
     void render();
     void destroyTree();
 
-    Server& m_server;
+    const PolicyContext& m_context;
     wlr_scene_tree* m_parent;
     wlr_scene_tree* m_tree = nullptr;
     SurfaceShadow m_shadow;
