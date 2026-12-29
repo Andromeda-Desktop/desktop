@@ -1217,12 +1217,12 @@ ANDROMEDA_TEST(overviewBackgroundBlurLoads) {
 ANDROMEDA_TEST(overviewStyleIsTheDeckUntilOneIsSaved) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
-  store.setRootPath(file.path(), true);
+  andromeda::configLoader().setRootPath(file.path(), true);
   file.write("[overview]\ntitles = \"hover\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().overview.style == andromeda::OverviewStyle::Deck);
   file.write("[overview]\nstyle = \"spaces\"\n");
-  CHECK(store.reload().success);
+  CHECK(andromeda::configLoader().reload().success);
   CHECK(store.config().overview.style == andromeda::OverviewStyle::Spaces);
 }
 
