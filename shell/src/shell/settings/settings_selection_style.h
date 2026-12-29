@@ -26,29 +26,29 @@ namespace settings {
     inline constexpr const float& kSidebarPadding = Tokens::spaceP16;
     inline constexpr const float& kSidebarGroupGap = Tokens::spaceP8;
     inline constexpr float kSidebarBreak = 912.0F;
-    inline constexpr float kSidebarSearchHeight = 40.0F;
-    inline constexpr float kSidebarProfileHeight = 56.0F;
+    inline constexpr const float& kSidebarSearchHeight = Tokens::sizeControlL;
+    inline constexpr const float& kSidebarProfileHeight = Tokens::sizeRowTwo;
     inline constexpr const float& kSidebarProfileGapAbove = Tokens::spaceP8;
-    inline constexpr float kSidebarProfileGapBelow = 6.0F;
+    inline constexpr const float& kSidebarProfileGapBelow = Tokens::componentSettingsSidebarProfileGap;
     inline constexpr float kSidebarAvatar = 44.0F;
-    inline constexpr float kSidebarRowHeight = 34.0F;
-    inline constexpr float kSidebarRowPaddingH = 14.0F;
-    inline constexpr float kSidebarRowGap = 14.0F;
-    inline constexpr float kSidebarRowRadius = 10.0F;
-    inline constexpr float kSidebarProfilePaddingH = 10.0F;
+    inline constexpr const float& kSidebarRowHeight = Tokens::componentSettingsSidebarRow;
+    inline constexpr const float& kSidebarRowPaddingH = Tokens::componentSettingsSidebarRowPadding;
+    inline constexpr const float& kSidebarRowGap = Tokens::componentSettingsSidebarRowGap;
+    inline constexpr const float& kSidebarRowRadius = Tokens::componentSettingsSidebarRowRadius;
+    inline constexpr const float& kSidebarProfilePaddingH = Tokens::componentSettingsSidebarProfilePadding;
     // A group of rows on a page, and the sidebar's user.
-    inline constexpr float kGroupRadius = 14.0F;
+    inline constexpr const float& kGroupRadius = Tokens::componentSettingsGroupRadius;
     inline constexpr const float& kGroupPaddingH = Tokens::spaceP16;
-    inline constexpr float kGroupRowHeight = 52.0F;
-    inline constexpr float kGroupNameGap = 6.0F;
+    inline constexpr const float& kGroupRowHeight = Tokens::componentSettingsGroupRow;
+    inline constexpr const float& kGroupNameGap = Tokens::componentSettingsGroupNameGap;
     inline constexpr const float& kPageGroupGap = Tokens::spaceP24;
     inline constexpr float kSidebarRuleWidth = 0.5F;
     // The battery card: the level large, a tile for each power mode and the figures under the meter.
-    inline constexpr float kBatteryLevelSize = 48.0F;
-    inline constexpr float kModeTileWidth = 96.0F;
-    inline constexpr float kModeTileHeight = 56.0F;
-    inline constexpr float kModeRingWidth = 2.0F;
-    inline constexpr float kFigureRuleHeight = 40.0F;
+    inline constexpr const float& kBatteryLevelSize = Tokens::componentSettingsFigure;
+    inline constexpr const float& kModeTileWidth = Tokens::componentSettingsTileWidth;
+    inline constexpr const float& kModeTileHeight = Tokens::sizeRowTwo;
+    inline constexpr const float& kModeRingWidth = Tokens::componentSettingsModeRing;
+    inline constexpr const float& kFigureRuleHeight = Tokens::componentSettingsFigureRule;
     // Narrower than this the modes stand under the level and the figures wrap.
     inline constexpr float kBatteryNarrow = 640.0F;
     // What stands over and under the list of names.

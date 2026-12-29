@@ -1996,7 +1996,8 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(float scale) {
     const float beside = (narrow ? 252.0F : 460.0F) + wider;
     const float width = std::min(settings::metrics::kSearchFieldWidth, windowWidth - beside);
     row->setMiddle(row->addChild(ui::row(
-        {.width = std::max(width, 160.0F) * scale}, buildSearchField(scale, settings::metrics::kSearchFieldHeight)
+        {.width = std::max(width, Tokens::componentSettingsSearchMin) * scale},
+        buildSearchField(scale, settings::metrics::kSearchFieldHeight)
     )));
     row->addChild(ui::spacer());
   }

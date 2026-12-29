@@ -85,11 +85,11 @@ namespace settings {
     constexpr float kLockedOpacity = 0.55F;
     constexpr float kRefreshWidth = metrics::kSelectWidth * 0.6F;
     constexpr float kBesideWidth = metrics::kSelectWidth * 0.85F;
-    constexpr float kSliderWidth = 320.0F;
+    constexpr const float& kSliderWidth = Tokens::componentSettingsSlider;
     constexpr float kRingInset = Style::focusRingWidth + Style::focusRingGap;
 
-    constexpr float kSizeTileWidth = 96.0F;
-    constexpr float kSizeTileHeight = 64.0F;
+    constexpr const float& kSizeTileWidth = Tokens::componentSettingsTileWidth;
+    constexpr const float& kSizeTileHeight = Tokens::componentSettingsSizeTileHeight;
     constexpr float kDragStartPx = 4.0F;
     constexpr float kCanvasSnapScreenPx = 14.0F;
 

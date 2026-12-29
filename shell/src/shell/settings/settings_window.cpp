@@ -77,8 +77,8 @@ namespace {
   // The least size the window insists on is at most this much of the room.
   constexpr float kWindowOutputFraction = 0.66F;
   // The sidebar shows every name at this size.
-  constexpr float kWindowWidth = 1160.0F;
-  constexpr float kWindowHeight = 888.0F;
+  constexpr const float& kWindowWidth = Tokens::componentSettingsWindowWidth;
+  constexpr const float& kWindowHeight = Tokens::componentSettingsWindowHeight;
   constexpr float kWindowRoom = 0.92F; // of the output
   constexpr float kWindowMinWidth = 360.0F;
   constexpr float kWindowMinHeight = 500.0F;

@@ -82,7 +82,7 @@ namespace settings {
       LockPreview(const SettingsLockContext& ctx, float width) : m_scale(width / kScreenWidth) {
         const LockscreenConfig& lock = ctx.lock;
         setFill(colorSpecFromRole(ColorRole::Fill2));
-        setRadius(14.0F * ctx.factory->context().scale);
+        setRadius(metrics::kGroupRadius * ctx.factory->context().scale);
         setClipChildren(true);
         setSize(width, kScreenHeight * m_scale);
         setMinWidth(width);
@@ -181,7 +181,7 @@ namespace settings {
     }
 
     std::unique_ptr<Flex> preview(const SettingsLockContext& ctx, float scale) {
-      constexpr float kMostWidth = 560.0F;
+      constexpr const float& kMostWidth = Tokens::componentSettingsLockPreview;
       const float width = std::min(metrics::liveContentWidth(), kMostWidth) * scale;
       auto row = ui::row({.justify = FlexJustify::Center, .fillWidth = true});
       if (ctx.lock.theme == "ryoku" || ctx.animations == nullptr) {

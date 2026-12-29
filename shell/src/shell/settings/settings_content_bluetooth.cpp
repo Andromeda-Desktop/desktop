@@ -86,7 +86,7 @@ namespace settings {
         const auto arc = [&](float progress, ColorRole role) {
           auto node = std::make_unique<CountdownRing>();
           node->setRingSize(size);
-          node->setThickness(4.0F * scale);
+          node->setThickness(Tokens::componentSettingsChargeRing * scale);
           node->setColor(colorSpecFromRole(role));
           node->setProgress(progress);
           node->setParticipatesInLayout(false);
@@ -139,7 +139,7 @@ namespace settings {
         body->addChild(ui::input({
             .value = page->code,
             .placeholder = i18n::tr("control-center.detail.bluetooth.code"),
-            .width = 200.0F * scale,
+            .width = Tokens::componentSettingsControlNarrow * scale,
             .onChange =
                 [page, id = request.id](const std::string& value) {
                   page->code = value;

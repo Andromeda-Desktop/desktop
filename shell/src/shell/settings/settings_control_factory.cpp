@@ -669,7 +669,7 @@ namespace {
     row->setAlign(FlexAlign::Center);
     row->setJustify(FlexJustify::SpaceBetween);
     row->setGap(Style::spaceXs * scale);
-    row->setPadding(2.0F * scale, 0.0F);
+    row->setPadding(Tokens::spaceP2 * scale, 0.0F);
     row->setMinHeight((hasSubtitle ? metrics::kRowHeightTwoLine : metrics::kRowHeight) * scale);
     row->addChild(std::move(copy));
     row->addChild(std::move(actions));

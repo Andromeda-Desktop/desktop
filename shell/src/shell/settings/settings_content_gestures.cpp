@@ -29,7 +29,7 @@ namespace settings {
     using gestures::Use;
 
     constexpr std::string_view kNaturalSwipe = "input.touchpad.natural_swipe";
-    constexpr float kMenuWidth = 240.0F;
+    constexpr const float& kMenuWidth = Tokens::componentSettingsControl;
 
     std::string text(std::string_view key) { return i18n::tr("settings.gestures." + std::string(key)); }
 

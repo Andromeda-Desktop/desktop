@@ -356,10 +356,10 @@ namespace settings {
         Flex& content, const SettingsContentContext& ctx, const WallpaperPickerContext& picker, const RowPieces& page,
         const std::string& current, bool byTheDay
     ) {
-      constexpr float kHeight = 224.0F;
-      constexpr float kRadius = 14.0F;
+      constexpr const float& kHeight = Tokens::componentSettingsWallpaperPreview;
+      constexpr const float& kRadius = metrics::kGroupRadius;
       constexpr float kBar = 48.0F;
-      constexpr float kInset = 12.0F;
+      constexpr const float& kInset = Tokens::spaceP12;
       const float scale = page.scale();
       const float width = metrics::liveContentWidth();
       ConfigService* config = ctx.configService;

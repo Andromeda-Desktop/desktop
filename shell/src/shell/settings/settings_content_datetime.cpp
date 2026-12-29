@@ -153,7 +153,7 @@ namespace settings {
             ui::label({
                 .out = &m_time,
                 .text = {},
-                .fontSize = 48.0F * scale,
+                .fontSize = Tokens::componentSettingsFigure * scale,
                 .fontWeight = FontWeight::SemiBold,
                 .color = colorSpecFromRole(ColorRole::Label1),
                 .maxLines = 1,

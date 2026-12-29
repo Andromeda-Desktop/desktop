@@ -55,12 +55,12 @@ namespace settings {
 
   namespace {
 
-    constexpr float kTileHeight = 96.0F;
-    constexpr float kPercentWidth = 48.0F;
+    constexpr const float& kTileHeight = Tokens::componentSettingsOutputTileHeight;
+    constexpr const float& kPercentWidth = Tokens::componentSettingsPercentWidth;
     constexpr int kMeterBars = 24;
-    constexpr float kMeterBarWidth = 6.0F;
-    constexpr float kMeterBarGap = 3.0F;
-    constexpr float kMeterBarHeight = 12.0F;
+    constexpr const float& kMeterBarWidth = Tokens::componentSettingsMeterBarWidth;
+    constexpr const float& kMeterBarGap = Tokens::componentSettingsMeterBarGap;
+    constexpr const float& kMeterBarHeight = Tokens::spaceP12;
     constexpr float kMeterFloorDb = -50.0F;
     constexpr std::chrono::milliseconds kMeterInterval{60};
     // A forgotten check ends by itself.
@@ -305,7 +305,7 @@ namespace settings {
         for (Box*& bar : m_bars) {
           addChild(ui::box({
               .out = &bar,
-              .radius = 2.0F * scale,
+              .radius = Tokens::spaceP2 * scale,
               .width = kMeterBarWidth * scale,
               .height = kMeterBarHeight * scale,
           }));
@@ -453,7 +453,7 @@ namespace settings {
           .out = &select,
           .options = std::move(names),
           .selectedIndex = current,
-          .width = 280.0F * scale,
+          .width = Tokens::componentSettingsControlWide * scale,
           .onSelectionChanged =
               [audio, picks](std::size_t index, std::string_view) {
                 if (index >= picks.size()) {
@@ -513,7 +513,7 @@ namespace settings {
                              .minHeight = metrics::kGroupRowHeight * scale,
                              .fillWidth = true});
         line->addChild(std::move(icon));
-        auto about = ui::column({.align = FlexAlign::Start, .width = 200.0F * scale});
+        auto about = ui::column({.align = FlexAlign::Start, .width = Tokens::componentSettingsAppNameWidth * scale});
         about->addChild(ui::button({
             .text = name,
             .glyph = "chevron-down",
@@ -676,7 +676,7 @@ namespace settings {
             scale
         );
         slider->setFillWidth(false);
-        slider->setMinWidth(240.0F * scale);
+        slider->setMinWidth(Tokens::componentSettingsControl * scale);
         card.addChild(group::row(text(label), std::move(slider), scale));
       };
       add("bass", 10.0, 1.0, &SpeakerStatus::bass);
@@ -777,7 +777,7 @@ namespace settings {
           if (const auto* loud = page.row("audio.sound_volume"); loud != nullptr) {
             auto slider = pieces::amount(page.slider(*loud, text("effects-volume")), scale);
             slider->setFillWidth(false);
-            slider->setMinWidth(240.0F * scale);
+            slider->setMinWidth(Tokens::componentSettingsControl * scale);
             page.add(card, group::row(text("effects-volume"), std::move(slider), scale), {loud});
           }
           addSwitch(card, page, "audio.enable_notification_sounds", text("effects-alerts"), scale);

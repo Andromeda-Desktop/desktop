@@ -203,7 +203,7 @@ namespace settings {
         auto name = ui::input({
             .out = &input,
             .value = self.name,
-            .width = 240.0F * scale,
+            .width = Tokens::componentSettingsControl * scale,
             .onSubmit = [rename = ctx.rename](const std::string& text) { rename(text); },
         });
         field->addChild(std::move(name));

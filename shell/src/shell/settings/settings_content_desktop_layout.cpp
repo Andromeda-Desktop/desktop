@@ -22,7 +22,7 @@
 namespace settings {
   namespace {
 
-    constexpr float kIconSizeSliderWidth = 240.0F;
+    constexpr const float& kIconSizeSliderWidth = Tokens::componentSettingsControl;
 
     std::string label(std::string_view key) { return i18n::tr(std::string(key)); }
 
