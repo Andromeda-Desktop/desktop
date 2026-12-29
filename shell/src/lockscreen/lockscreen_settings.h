@@ -1,7 +1,7 @@
 #pragma once
 
 #include "config/enum_option.h"
-#include "ui/style.h"
+#include "design_tokens.h"
 
 #include <cstdint>
 #include <string>

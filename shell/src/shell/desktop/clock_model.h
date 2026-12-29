@@ -2,8 +2,8 @@
 
 #include "config/schema/widget_schema.h"
 #include "config/widget_setting_value.h"
+#include "design_tokens.h"
 #include "shell/auth/clock_view.h"
-#include "ui/style.h"
 
 #include <chrono>
 #include <cstdint>
