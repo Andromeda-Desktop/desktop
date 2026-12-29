@@ -70,6 +70,24 @@ ANDROMEDA_TEST(theDesktopEntryNamesAGame) {
   CHECK(!desktopEntryIsGame("editor"));
   CHECK(!desktopEntryIsGame("missing"));
   CHECK(!desktopEntryIsGame("../applications/kart"));
+  // A Flatpak files its entry under a long name, and its window goes by the class the entry names.
+  entry("net.example.Racer.desktop", "[Desktop Entry]\nCategories=Game;\nStartupWMClass=ExampleRacer\n");
+  CHECK(desktopEntryIsGame("exampleracer"));
+  // Nix keeps every time fixed: a new profile is another directory behind the same path.
+  const auto profile = [&](const char* name, const char* wmClass) {
+    const fs::path dir = root / name / "applications";
+    fs::create_directories(dir);
+    std::ofstream(dir / "net.example.Game.desktop")
+        << "[Desktop Entry]\nCategories=Game;\nStartupWMClass=" << wmClass << "\n";
+    fs::last_write_time(dir, fs::file_time_type{});
+    return root / name;
+  };
+  fs::create_directory_symlink(profile("first", "FirstGame"), root / "current");
+  ::setenv("XDG_DATA_HOME", (root / "current").c_str(), 1);
+  CHECK(desktopEntryIsGame("firstgame"));
+  fs::remove(root / "current");
+  fs::create_directory_symlink(profile("second", "SecondGame"), root / "current");
+  CHECK(desktopEntryIsGame("secondgame"));
   fs::remove_all(root);
 }
 

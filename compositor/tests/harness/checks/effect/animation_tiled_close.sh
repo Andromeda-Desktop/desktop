@@ -159,7 +159,7 @@ verify_close() {
     return 1
   fi
 
-  grim "$before"
+  grim -l 0 "$before"
   local before_box
   before_box=$(red_bounds "$before")
 
@@ -171,7 +171,7 @@ verify_close() {
   local -a probes=()
   for i in $(seq 0 29); do
     ((i > 0)) && "$ANDROMEDA" clock-advance 100
-    grim "$SHOTS/$phase-$i.png"
+    grim -l 0 "$SHOTS/$phase-$i.png"
     measure_frame "$SHOTS/$phase-$i" &
     probes+=($!)
   done

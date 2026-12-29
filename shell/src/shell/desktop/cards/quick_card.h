@@ -18,6 +18,8 @@ namespace desktop_cards {
     QuickCard(std::string action, std::unique_ptr<Shortcut> shortcut, const ConfigService* config);
     ~QuickCard() override;
 
+    [[nodiscard]] std::optional<MenuAction> menuAction() override;
+
   protected:
     void build(Node& content) override;
     bool sync() override;

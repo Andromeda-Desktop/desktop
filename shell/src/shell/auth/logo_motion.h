@@ -48,6 +48,8 @@ struct LogoFrame {
   float shadow = 0.0F;
   // 1 = open pupils (`lid` of their height, looking towards lookX / lookY), 0 = the logo's closed smile.
   float open = 0.0F;
+  // 1 = the closed eyes are straight lines, shut tight, and not the smile (lock_eye.h).
+  float flat = 0.0F;
   float lid = 0.0F;
   float lookX = 0.0F;
   float lookY = 0.0F;

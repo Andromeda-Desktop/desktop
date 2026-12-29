@@ -66,6 +66,9 @@ open_overview() {
   "$ANDROMEDA" settle
 }
 
+printf '\n[overview]\nstyle = "spaces"\n' >> "$ANDROMEDA_CONFIG"
+"$ANDROMEDA" msg config-reload > /dev/null
+
 # One window, so the group holds workspace 1 (occupied) and a dynamic 2.
 "$ANDROMEDA_UNMAP_CLIENT" overview-wheel 1200 700 > /dev/null 2>&1 &
 for _ in $(seq 60); do
@@ -114,6 +117,9 @@ autostart = []
 [output."HEADLESS-1"]
 workspaces = 3
 workspace_axis = "horizontal"
+
+[overview]
+style = "spaces"
 EOF
 "$ANDROMEDA" msg config-reload > /dev/null
 for _ in $(seq 40); do

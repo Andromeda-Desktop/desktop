@@ -179,6 +179,17 @@ DesktopWidget::BackgroundRect DesktopWidget::backgroundRect() const noexcept {
   return {m_bgBox->x(), m_bgBox->y(), m_bgBox->width(), m_bgBox->height()};
 }
 
+DesktopWidget::BackgroundRect DesktopWidget::drawnRect() const noexcept {
+  if (hasVisibleBackground()) {
+    return backgroundRect();
+  }
+  const auto shows = [](const Node* node) { return node != nullptr && node->visible() && node->opacity() > 0.001F; };
+  if (!shows(presentationRoot()) || !shows(m_contentRoot)) {
+    return {};
+  }
+  return {0.0F, 0.0F, intrinsicWidth(), intrinsicHeight()};
+}
+
 std::optional<Color> DesktopWidget::paintedBackground() const noexcept {
   if (m_glassDrawn) {
     return std::nullopt;

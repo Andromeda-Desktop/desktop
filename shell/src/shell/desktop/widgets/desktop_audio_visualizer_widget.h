@@ -31,6 +31,7 @@ public:
       const std::string& key, const WidgetSettingValue& value,
       const std::unordered_map<std::string, WidgetSettingValue>& allSettings, Renderer& renderer
   ) override;
+  void showSample() noexcept override { m_sample = true; }
   void setEditorPreview(bool enabled) noexcept override;
   void setGridBox(float width, float height) override { setBox(width, height); }
   [[nodiscard]] bool needsFrameTick() const override;
@@ -57,6 +58,7 @@ private:
   bool m_wave = false;
   bool m_showWhenIdle = false;
   bool m_editorPreview = false;
+  bool m_sample = false;
   ColorSpec m_color1 = colorSpecFromRole(ColorRole::Accent);
   ColorSpec m_color2 = colorSpecFromRole(ColorRole::Accent);
   std::uint64_t m_listenerId = 0;

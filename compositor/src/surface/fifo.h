@@ -37,6 +37,8 @@ namespace andromeda {
 
   private:
     struct Update {
+      // The surface's number for the commit: one commit event can apply several of them, or one from before this state.
+      uint32_t seq = 0;
       bool setsBarrier = false;
       std::optional<uint32_t> lock;
     };
@@ -76,6 +78,8 @@ namespace andromeda {
     static Surface* surfaceFrom(wl_resource* resource);
     static bool onEnabledOutput(const wlr_surface* surface);
     static bool onOutput(const wlr_surface* surface, const wlr_output* output);
+    static bool queued(const wlr_surface* surface, uint32_t seq);
+    static void foldMerged(Surface& state);
     static void drain(Surface& state);
     static bool idle(const Surface& state);
     void destroy(Surface* state);

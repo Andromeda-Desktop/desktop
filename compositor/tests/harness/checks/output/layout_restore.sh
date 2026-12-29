@@ -120,36 +120,12 @@ assert_evacuated_workspaces() {
   fi
 }
 
-wait_for_stable_geometry() {
-  local previous= current= stable=0
-  for _ in $(seq 80); do
-    current=$(geometry_snapshot)
-    if [[ -n $current && $current == "$previous" ]]; then
-      stable=$((stable + 1))
-      if ((stable >= 3)); then
-        printf '%s' "$current"
-        return 0
-      fi
-    else
-      stable=0
-    fi
-    previous=$current
-    sleep 0.1
-  done
-  echo "window geometry did not settle: $current" >&2
-  return 1
-}
-
 wait_for_geometry_snapshot() {
-  local expected=$1 prefix=${2:-} current= stable=0
+  local expected=$1 prefix=${2:-} current=
   for _ in $(seq 80); do
+    "$ANDROMEDA" settle > /dev/null
     current=$(geometry_snapshot "$prefix")
-    if [[ $current == "$expected" ]]; then
-      stable=$((stable + 1))
-      ((stable >= 3)) && return 0
-    else
-      stable=0
-    fi
+    [[ $current == "$expected" ]] && return 0
     sleep 0.1
   done
   echo "layout geometry did not return to its stable snapshot"
@@ -255,7 +231,7 @@ wait_for_windows_query '
   $c.x < $a.x and $a.x == $b.x and $b.y < $a.y
 ' "scrolling move-up did not build c,[b,a]"
 focus_window scroll-c
-wait_for_stable_geometry > /dev/null
+"$ANDROMEDA" settle > /dev/null
 scroll_default_width=$(field_of scroll-c w)
 "$ANDROMEDA" msg window-set-primary-extent:0.67 > /dev/null
 wait_for_width_change scroll-c "$scroll_default_width"
@@ -265,7 +241,7 @@ wait_for_windows_query '
   first(.[] | select(.title == "scroll-c")) as $c |
   $c.x < $a.x and $a.x == $b.x and $b.y < $a.y and $c.w > $a.w
 ' "scrolling width or topology did not reach the requested state"
-wait_for_stable_geometry > /dev/null
+"$ANDROMEDA" settle > /dev/null
 scroll_unmax_width=$(field_of scroll-c w)
 "$ANDROMEDA" msg window-toggle-maximize > /dev/null
 wait_for_width_change scroll-c "$scroll_unmax_width"
@@ -287,7 +263,7 @@ wait_for_windows_query '
   first(.[] | select(.title == "dwindle-c")) as $c |
   $c.x < $a.x and $a.x == $b.x and $b.y < $a.y
 ' "dwindle swap did not put c in the left leaf"
-wait_for_stable_geometry > /dev/null
+"$ANDROMEDA" settle > /dev/null
 dwindle_default_width=$(field_of dwindle-c w)
 "$ANDROMEDA" msg window-set-primary-extent:0.67 > /dev/null
 wait_for_width_change dwindle-c "$dwindle_default_width"
@@ -323,7 +299,7 @@ wait_for_windows_query '
   first(.[] | select(.title == "master-c")) as $c |
   $a.x == $c.x and $c.y < $a.y and $c.x < $b.x
 ' "master move-up did not arrange [c,a]"
-wait_for_stable_geometry > /dev/null
+"$ANDROMEDA" settle > /dev/null
 master_default_width=$(field_of master-c w)
 "$ANDROMEDA" msg window-set-primary-extent:0.70 > /dev/null
 wait_for_width_change master-c "$master_default_width"
@@ -333,7 +309,7 @@ wait_for_windows_query '
   first(.[] | select(.title == "master-c")) as $c |
   $a.x == $c.x and $c.y < $a.y and $c.x < $b.x and $c.w > $b.w
 ' "master width or topology did not reach the requested state"
-wait_for_stable_geometry > /dev/null
+"$ANDROMEDA" settle > /dev/null
 master_unmax_width=$(field_of master-c w)
 
 # HEADLESS-2 is a populated dynamic refuge, not an empty fixed workspace. Its
@@ -372,7 +348,7 @@ wait_for_windows_query '
   $c.x < $a.x and $a.x == $b.x and $b.y < $a.y
 ' "refuge scrolling move-up did not build c,[b,a]"
 focus_window refuge-scroll-c
-wait_for_stable_geometry > /dev/null
+"$ANDROMEDA" settle > /dev/null
 refuge_default_width=$(field_of refuge-scroll-c w)
 "$ANDROMEDA" msg window-set-primary-extent:0.63 > /dev/null
 wait_for_width_change refuge-scroll-c "$refuge_default_width"
@@ -401,7 +377,8 @@ done
 for title in "${titles[@]}"; do
   wait_for_home "$title" "${expected_home[$title]}"
 done
-before=$(wait_for_stable_geometry)
+"$ANDROMEDA" settle > /dev/null
+before=$(geometry_snapshot)
 refuge_before=$(geometry_snapshot refuge-)
 remap_id=$(field_of scroll-a id)
 

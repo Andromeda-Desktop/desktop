@@ -15,7 +15,6 @@
 
 class AppLoop;
 class AppWindow;
-class Button;
 class Checkbox;
 class Flex;
 class Label;
@@ -91,7 +90,6 @@ namespace viewer {
                                                  std::function<void(bool)> tick = {}, std::function<void()> press = {}, bool current = false) const;
     [[nodiscard]] std::string title(const HideRow& row) const;
     [[nodiscard]] std::string places(const HideRow& row) const;
-    void openList();
     void askDetails();
     void write(const std::filesystem::path& target);
     void ended(const std::filesystem::path& target, const preview::HelperMsg& told);
@@ -119,7 +117,6 @@ namespace viewer {
     Node* m_side = nullptr;
     ScrollView* m_scroll = nullptr;
     float m_scrolled = 0.0F;
-    Button* m_listButton = nullptr; // in place of the list, in a narrow window
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
   };
 

@@ -60,7 +60,8 @@ public:
   // `blur` > 0 draws the glyph's coverage blurred by that radius (logical px), as a soft shadow.
   void drawGlyph(
       float contentScale, float surfaceWidth, float surfaceHeight, float x, float baselineY, char32_t codepoint,
-      float fontSize, const Color& color, const Mat3& transform, float blur = 0.0F
+      float fontSize, const Color& color, const Mat3& transform, float blur = 0.0F,
+      bool sliding = false
   );
 
 private:

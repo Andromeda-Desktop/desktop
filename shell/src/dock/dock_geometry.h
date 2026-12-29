@@ -62,10 +62,19 @@ namespace shell::dock {
   // border and the pinned apps apply to a live dock, so a change in only those is not a surface change.
   // current.iconSize is the configured size, not the fitted one.
   [[nodiscard]] bool dockSurfaceFieldsEqual(const DockSettings& current, const DockSettings& next);
+  // How large an icon is drawn while the pointer is at `pointerMain`: `peak` right under it, falling to 1 over one and a
+  // half pitches. The dock and its pill in the bar share it.
+  [[nodiscard]] float hoverZoomScale(float pointerMain, float itemCenterMain, float itemPitch, float peak);
   // Main-axis offsets of icons drawn at `scales` (1 = rest) so no two grown icons overlap: each moves by the growth of
   // the icons before it plus half its own; the largest stays put and the rest spread out on both sides. sizes[i] is
   // icon i's rest main-axis size.
   [[nodiscard]] std::vector<float> hoverSpreadOffsets(const std::vector<float>& scales, const std::vector<float>& sizes);
+  struct MainSpan {
+    float start = 0.0F;
+    float end = 0.0F;
+  };
+  // The lens behind an icon drawn at `icon`: it keeps round it, its inset growing with it.
+  [[nodiscard]] MainSpan lensAround(MainSpan icon, float restSize, float restInset);
   [[nodiscard]] std::size_t dockLauncherButtonCount(DockLauncherPosition position);
   [[nodiscard]] std::size_t dockLauncherButtonCount(const DockSettings& cfg);
   // Cells drawn as a glyph (launcher without a custom image, trash), which use dockGlyphCellSize.
@@ -78,32 +87,21 @@ namespace shell::dock {
       std::int32_t outputLogicalWidth, std::int32_t outputLogicalHeight, std::size_t separators = 0,
       std::size_t glyphCells = 0
   );
-  // Moves the dock's surface in from its edge; `Margins` is a DockSurfaceGeometry or a LayerSurfaceConfig.
-  template <typename Margins> void raiseFromEdge(Margins& margins, DockEdge edge, std::int32_t depth) {
-    switch (edge) {
-    case DockEdge::Top:
-      margins.marginTop += depth;
-      break;
-    case DockEdge::Bottom:
-      margins.marginBottom += depth;
-      break;
-    case DockEdge::Left:
-      margins.marginLeft += depth;
-      break;
-    case DockEdge::Right:
-      margins.marginRight += depth;
-      break;
-    }
-  }
+  // Stands the dock `barDepth` in from its edge, past the bars there that reserve nothing. A dock that stays moves its
+  // surface in. One that hides keeps its surface on the screen's edge and grows it: a pointer pushed against the edge
+  // brings the dock, and keeps it on the way from there to its pill.
+  void standPastBars(DockSurfaceGeometry& geometry, const DockSettings& cfg, std::int32_t barDepth);
 
+  // `barDepth` as for standPastBars.
   [[nodiscard]] LayerSurfaceConfig makeLayerSurfaceConfig(
       const DockSettings& cfg, const ShadowStyle&shadow, std::size_t itemCount, bool fractionalScale,
       std::int32_t outputLogicalWidth, std::int32_t outputLogicalHeight,
-      std::size_t separators = 0, std::size_t glyphCells = 0
+      std::size_t separators = 0, std::size_t glyphCells = 0, std::int32_t barDepth = 0
   );
   [[nodiscard]] DockPanelGeometry
   computePanelGeometry(
-      const DockSettings& cfg, const ShadowStyle&shadow, float surfaceW, float surfaceH
+      const DockSettings& cfg, const ShadowStyle& shadow, float surfaceW, float surfaceH,
+      std::int32_t barDepth = 0
   );
   [[nodiscard]] std::pair<float, float> computeHiddenSlideDelta(
       const DockSettings& cfg, const ShadowStyle&shadow, float surfaceW, float surfaceH,

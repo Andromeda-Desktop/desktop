@@ -1,6 +1,6 @@
 #include "view/game_identity.h"
 
-#include "protocols/xdg_dirs.h"
+#include "core/desktop_entry.h"
 
 #include <algorithm>
 #include <array>
@@ -9,7 +9,6 @@
 #include <functional>
 #include <fstream>
 #include <string>
-#include <vector>
 
 namespace andromeda {
 
@@ -34,23 +33,6 @@ namespace andromeda {
         text.remove_prefix(end + 1);
       }
       return false;
-    }
-
-    // The value of `key` in the entry's first group, or empty.
-    std::string entryValue(const std::string& path, std::string_view key) {
-      std::ifstream in(path);
-      bool inGroup = false;
-      for (std::string line; std::getline(in, line);) {
-        if (line.starts_with('[')) {
-          if (inGroup) {
-            break;
-          }
-          inGroup = true;
-        } else if (inGroup && line.size() > key.size() && line.starts_with(key) && line[key.size()] == '=') {
-          return line.substr(key.size() + 1);
-        }
-      }
-      return {};
     }
 
   } // namespace
@@ -125,23 +107,7 @@ namespace andromeda {
   }
 
   bool desktopEntryIsGame(std::string_view appId) {
-    // The id comes from the client: only a plain file name may reach the path.
-    if (appId.empty() || appId.contains('/') || appId.starts_with('.')) {
-      return false;
-    }
-    std::vector<std::string> dirs = {xdg::dataHome()};
-    for (const std::string& dir : xdg::dataDirs()) {
-      dirs.push_back(dir);
-    }
-    for (const std::string& name : {std::string(appId), lower(appId)}) {
-      for (const std::string& dir : dirs) {
-        if (const std::string categories = entryValue(std::format("{}/applications/{}.desktop", dir, name), "Categories");
-            !categories.empty()) {
-          return categoriesAreGame(categories);
-        }
-      }
-    }
-    return false;
+    return categoriesAreGame(desktopEntryValue(appId, "Categories"));
   }
 
 } // namespace andromeda
