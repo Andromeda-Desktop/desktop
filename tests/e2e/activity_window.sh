@@ -40,6 +40,9 @@ with_noctalia '
   # The shell binds a new virtual keyboard after it appears and drops its first keys: hold one bound keyboard first.
   "$POINTER" 1280 720 keyboard-only mod none pause 300000 > /dev/null 2>&1 &
   WAIT_S=5 wait_for "the shell did not bind the held keyboard" grep -q "keyboard: bound" "$OUT/noctalia.log"
+  # The window that maps last has the keyboard, and it must be Activity.
+  focused_is() { "$ANDROMEDA" windows --json | jq -e --arg a "$1" '"'"'any(.[]; .focused and .app_id == $a)'"'"' > /dev/null; }
+  WAIT_S=10 wait_for "foot did not get the keyboard" focused_is act-test
   "$NOCTALIA" msg activity-open act-test > /dev/null
   row_has_memory() {
     "$NOCTALIA" msg activity-dump > "$OUT/dump.json"
@@ -55,6 +58,7 @@ with_noctalia '
   poll_for 5 activity_window_up || true
   jq -e '"'"'any(.. | objects; .app_id? == "dev.andromeda.Activity")'"'"' "$OUT/windows.json" > /dev/null \
     || { echo "FAIL: no Activity window mapped"; exit 1; }
+  WAIT_S=5 wait_for "Activity did not get the keyboard" focused_is dev.andromeda.Activity
   row_has_net() {
     "$NOCTALIA" msg activity-dump > "$OUT/dump.json"
     jq -e '"'"'any(.rows[]; .app_id == "act-test" and (.net_bps // 0) > 100000)'"'"' "$OUT/dump.json" > /dev/null
@@ -76,6 +80,7 @@ with_noctalia '
 
   # Shift turns Quit… into Force Quit… while held (one client: a closed virtual keyboard releases its keys).
   label_shown() { "$NOCTALIA" msg activity-dump | jq -e --arg t "$1" '"'"'any(.buttons[]?; .text == $t)'"'"' > /dev/null; }
+  "$ANDROMEDA" settle > /dev/null
   "$POINTER" 1280 720 key-press 42 pause 2000 key-release 42 > /dev/null &
   WAIT_S=2 wait_for "Shift did not show Force Quit…" label_shown "Force Quit…"
   ! label_shown "Quit…" || { echo "FAIL: Quit… still shown while Shift is held"; exit 1; }
