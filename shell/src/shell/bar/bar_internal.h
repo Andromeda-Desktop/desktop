@@ -25,8 +25,12 @@
 
 namespace bar_detail {
 
-  // A bare bar's root tone and scrim from its ink; other bars hide the scrim and keep their glass tone.
-  void applyBareInk(BarInstance& instance);
+  [[nodiscard]] inline bool barInkFollowsBackdrop(const BarConfig& bar) {
+    return ::barInkFollowsBackdrop(bar.islands, barBodyTint(bar), Style::reduceTransparency());
+  }
+
+  // The root tone of a bar whose ink follows the backdrop, and the scrim of a bare one; other bars keep their glass tone.
+  void applyBackdropInk(BarInstance& instance);
 
   // Hover highlight: peak fill alpha of the widget-foreground tint, and the cross-axis inset
   // (logical px, content-scaled) of per-member pills inside capsule groups.
