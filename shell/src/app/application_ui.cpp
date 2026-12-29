@@ -1477,6 +1477,10 @@ void Application::initDockAndWidgetControllers() {
   desktopRuntime.shortcuts = m_shellServices.find<ShortcutServices>();
   desktopRuntime.dirWatcher = &m_dirWatcher;
   desktopRuntime.notes = &m_notesModule->service();
+  desktopRuntime.phone = m_linkService.get();
+  desktopRuntime.notifications = &m_notificationManager;
+  desktopRuntime.thumbnails = &m_thumbnailService;
+  desktopRuntime.screenshotFolder = [this] { return screenshotSettings(m_configService.config()).directory; };
   const DesktopWidgetServices desktopWidgetServices{
       .wayland = m_wayland,
       .config = &m_configService,

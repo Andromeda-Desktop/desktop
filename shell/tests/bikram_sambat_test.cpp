@@ -71,5 +71,7 @@ int main() {
   TEST_CHECK(bikram_sambat::monthName(8) == "Poush");
   TEST_CHECK(bikram_sambat::monthName(11) == "Chaitra");
   TEST_CHECK(bikram_sambat::monthName(12).empty());
+  TEST_CHECK(bikram_sambat::nepaliMonthName(8) == "पुस" && bikram_sambat::nepaliMonthName(-1).empty());
+  TEST_CHECK(bikram_sambat::nepaliNumber(2083) == "२०८३" && bikram_sambat::nepaliNumber(-5) == "-५");
   return 0;
 }

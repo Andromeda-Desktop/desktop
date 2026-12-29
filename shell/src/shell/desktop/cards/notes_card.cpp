@@ -4,6 +4,8 @@
 #include "config/locale_settings.h"
 #include "i18n/i18n.h"
 #include "notes/notes_service.h"
+#include "notes/phrase.h"
+#include "notes/phrase_words.h"
 #include "shell/desktop/cards/card_color.h"
 #include "shell/desktop/cards/card_samples.h"
 #include "system/app_open.h"
@@ -11,11 +13,13 @@
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/glyph.h"
+#include "ui/controls/input.h"
 #include "ui/controls/label.h"
 #include "ui/style.h"
 
 #include <algorithm>
 #include <cmath>
+#include <ctime>
 #include <string>
 
 namespace desktop_cards {
@@ -32,6 +36,9 @@ namespace desktop_cards {
     constexpr float kLine = 20.0F;
     // How far down the card its lines may reach, from its lower edge.
     constexpr float kFoot = 14.0F;
+    // The field of a list, at the foot of its card.
+    constexpr float kField = 28.0F;
+    constexpr float kFieldFill = 0.14F;
     // A paragraph leaves room for what follows it.
     constexpr int kWrap = 3;
 
@@ -44,12 +51,15 @@ namespace desktop_cards {
       float pitch = 0.0F;
     };
 
-    Place placeOf(WidgetSize size) {
+    Place placeOf(WidgetSize size, bool tasks) {
       switch (size) {
       case WidgetSize::Large:
         return {.left = 20.0F, .titleY = 16.0F, .title = CardText::TrackLarge, .top = 52.0F, .pitch = 26.0F};
       case WidgetSize::Medium:
-        return {.left = 20.0F, .titleY = 16.0F, .title = CardText::TrackMedium, .top = 46.0F, .pitch = 25.0F};
+        return {
+            .left = 20.0F, .titleY = 16.0F, .title = CardText::TrackMedium, .top = tasks ? 43.0F : 46.0F,
+            .pitch = tasks ? 24.0F : 25.0F
+        };
       case WidgetSize::Small:
       case WidgetSize::Mini:
         break;
@@ -70,8 +80,9 @@ namespace desktop_cards {
   }
 
   void NotesCard::build(Node& content) {
+    const bool tasks = m_settings.show == NotesShow::Tasks;
     if (sampled()) {
-      m_facts = sample::note();
+      m_facts = tasks ? sample::tasks() : sample::note();
     } else {
       m_callback = m_notes.addChangeCallback([this](const std::vector<desk::notes::TimedLine>&) { read(); });
       m_notes.start();
@@ -82,10 +93,11 @@ namespace desktop_cards {
     m_note = content.addChild(ui::node({}));
     m_title = addText(*m_note);
     m_more = addText(*m_note);
-    m_rows.resize(notesRows(size()));
+    m_empty = addText(*m_note);
+    m_rows.resize(notesRows(size(), m_settings.show));
     for (std::size_t i = 0; i < m_rows.size(); ++i) {
       RowNodes& row = m_rows[i];
-      if (size() == WidgetSize::Medium || size() == WidgetSize::Large) {
+      if (tasks || size() == WidgetSize::Medium || size() == WidgetSize::Large) {
         row.button = makeButton(*m_note, [this, i] { toggle(i); });
       }
       row.ring = static_cast<Box*>(m_note->addChild(ui::box({})));
@@ -94,11 +106,23 @@ namespace desktop_cards {
       row.words = addText(*m_note);
       row.when = addText(*m_note);
     }
+    if (tasks) {
+      m_fieldBack = static_cast<Box*>(m_note->addChild(ui::box({})));
+      m_fieldBack->setHitTestVisible(false);
+      m_note->addChild(ui::input({
+          .out = &m_field,
+          .placeholder = i18n::tr("desktop-widgets.cards.todo.add"),
+          .frameVisible = false,
+          .participatesInLayout = false,
+          .onSubmit = [this](const std::string& typed) { add(typed); },
+      }));
+      m_field->setTextColorOverride(white(kInk), white(kInkDimmed));
+    }
   }
 
   void NotesCard::read() {
     m_notes.ask<NotesFacts>(
-        [settings = m_settings, rows = notesRows(size())](desk::notes::Index& index, desk::notes::Store& store) {
+        [settings = m_settings, rows = notesRows(size(), m_settings.show)](desk::notes::Index& index, desk::notes::Store& store) {
           return readNotes(index, store, settings, rows);
         },
         [this, alive = std::weak_ptr<int>(m_alive)](NotesFacts facts) {
@@ -127,6 +151,59 @@ namespace desktop_cards {
           }
         }
     );
+  }
+
+  void NotesCard::add(const std::string& typed) {
+    if (sampled()) {
+      return;
+    }
+    const desk::notes::Clock clock = desk::notes::clockOf(input().hour24);
+    auto tasks = desk::notes::captureLines(
+        typed, desk::notes::lastPhrase(typed, phraseWords(), clock, std::time(nullptr))
+    );
+    if (tasks.empty()) {
+      return;
+    }
+    m_notes.ask<bool>(
+        [list = m_settings.list, tasks = std::move(tasks)](desk::notes::Index& index, desk::notes::Store& store) {
+          return addTasks(index, store, list, tasks);
+        },
+        // What was typed stays in the field when it could not be written.
+        [this, typed, alive = std::weak_ptr<int>(m_alive)](bool added) {
+          if (alive.expired()) {
+            return;
+          }
+          if (added && m_field != nullptr && m_field->value() == typed) {
+            m_field->setValue({});
+          }
+          if (m_field != nullptr) {
+            m_field->setInvalid(!added);
+          }
+          read();
+          requestUpdate();
+        }
+    );
+  }
+
+  std::optional<DesktopWidget::MenuAction> NotesCard::menuAction() {
+    if (m_settings.show != NotesShow::Tasks || m_facts.ticked == 0) {
+      return std::nullopt;
+    }
+    return MenuAction{
+        .label = i18n::tr("desktop-widgets.cards.todo.clear"),
+        .run = [this] {
+          m_notes.run(
+              [list = m_settings.list](desk::notes::Index& index, desk::notes::Store& store) {
+                (void)clearTicked(index, store, list);
+              },
+              [this, alive = std::weak_ptr<int>(m_alive)] {
+                if (!alive.expired()) {
+                  read();
+                }
+              }
+          );
+        },
+    };
   }
 
   void NotesCard::open() const {
@@ -164,9 +241,32 @@ namespace desktop_cards {
     return sampled() ? std::nullopt : notesNextChange(input());
   }
 
+  void NotesCard::presentField(Renderer& renderer) {
+    const CardUnits card = cardUnits(size());
+    const float inset = size() == WidgetSize::Small ? 10.0F : 14.0F;
+    const float x = std::round(px(inset));
+    const float y = std::round(px(card.height - inset - kField));
+    const float width = std::round(px(card.width - 2.0F * inset));
+    const float height = std::round(px(kField));
+    m_fieldBack->setPosition(x, y);
+    m_fieldBack->setSize(width, height);
+    m_fieldBack->setRadius(height * 0.5F);
+    m_fieldBack->setFill(white(kFieldFill));
+    m_field->setFontSize(px(Tokens::typeBody.size));
+    m_field->setControlHeight(height);
+    m_field->setHorizontalPadding(px(12.0F));
+    m_field->setFrameRadius(height * 0.5F);
+    m_field->setPosition(x, y);
+    m_field->setSize(width, height);
+    m_field->layout(renderer);
+  }
+
   void NotesCard::present(Renderer& renderer) {
     showNotice(renderer, m_card.notice, [this] { open(); });
     m_note->setVisible(m_card.ready);
+    if (m_field != nullptr) {
+      presentField(renderer);
+    }
     for (RowNodes& row : m_rows) {
       row.ring->setVisible(false);
       row.words->setVisible(false);
@@ -178,10 +278,10 @@ namespace desktop_cards {
     if (!m_card.ready) {
       return;
     }
-    const Place place = placeOf(size());
+    const Place place = placeOf(size(), m_field != nullptr);
     const CardUnits card = cardUnits(size());
     const float right = card.width - place.left;
-    const float bottom = card.height - kFoot;
+    const float bottom = card.height - kFoot - (m_field != nullptr ? kField + 4.0F : 0.0F);
     const bool small = place.title == CardText::Track;
     // The small card has no room beside its title.
     textRight(
@@ -191,12 +291,18 @@ namespace desktop_cards {
     const float more = m_more->visible() ? std::ceil(m_more->width() / px(1.0F)) + 8.0F : 0.0F;
     text(*m_title, renderer, place.title, m_card.title, place.left, place.titleY, right - place.left - more);
 
+    text(
+        *m_empty, renderer, CardText::Body, m_card.empty, place.left, place.top, right - place.left, kInkSecondary
+    );
+
     float y = place.top;
     for (std::size_t i = 0; i < m_card.lines.size() && i < m_rows.size() && y + kLine <= bottom; ++i) {
       const NotesLine& line = m_card.lines[i];
       RowNodes& row = m_rows[i];
       const float left = place.left + (line.check ? kCheck + 8.0F : 0.0F);
-      textRight(*row.when, renderer, CardText::Footnote, line.when, right, y + 2.0F, 72.0F, kInkDimmed);
+      // Beside a task of the small card there is room for its day only once that has come.
+      const std::string_view day = small && m_field != nullptr && !line.due ? std::string_view{} : line.when;
+      textRight(*row.when, renderer, CardText::Footnote, day, right, y + 2.0F, 72.0F, kInkDimmed);
       if (line.due) {
         row.when->setColor(kAmber);
       }
@@ -207,7 +313,7 @@ namespace desktop_cards {
       );
       const float one = row.words->height();
       const int room = static_cast<int>((bottom - y) / kLine);
-      row.words->setMaxLines(std::clamp(room, 1, kWrap));
+      row.words->setMaxLines(std::clamp(room, 1, m_field == nullptr ? kWrap : (size() == WidgetSize::Large ? 2 : 1)));
       row.words->measure(renderer);
       if (line.check) {
         const float ringY = y + (kLine - kCheck) * 0.5F;

@@ -893,6 +893,9 @@ void DesktopWidgetsHost::buildScene(DesktopWidgetInstance& instance) {
 
     instance.inputDispatcher.setSceneRoot(instance.sceneRoot.get());
     if (m_wayland != nullptr) {
+      if (instance.card) {
+        instance.inputDispatcher.setTextInputContext(instance.surface.get(), m_wayland->textInputService());
+      }
       instance.inputDispatcher.setCursorShapeCallback([this](std::uint32_t serial, CursorShape shape) {
         m_wayland->setCursorShape(serial, std::to_underlying(shape));
       });
@@ -1205,6 +1208,9 @@ bool DesktopWidgetsHost::dragEvent(DesktopWidgetInstance& instance, const Pointe
       if (std::hypot(x - m_press->x, y - m_press->y) <= kDragSlop * instance.widget->contentScale()) {
         return false;
       }
+      if (dragFile(instance)) {
+        return true;
+      }
       const auto& box = instance.placed.box;
       if (!m_handling.preview
           || !m_handling.preview(
@@ -1265,9 +1271,48 @@ bool DesktopWidgetsHost::dragEvent(DesktopWidgetInstance& instance, const Pointe
         .y = originY + sy,
         .grabX = originX + sx - (box.x + box.width * 0.5F),
         .grabY = originY + sy - (box.y + box.height * 0.5F),
+        .localX = sx,
+        .localY = sy,
+        .serial = event.serial,
     };
   }
   return false;
+}
+
+bool DesktopWidgetsHost::dragFile(DesktopWidgetInstance& instance) {
+  const auto file = instance.widget->fileAt(m_press->localX, m_press->localY);
+  DragAndDrop* dnd = m_wayland != nullptr ? m_wayland->dragAndDrop() : nullptr;
+  if (!file || dnd == nullptr) {
+    return false;
+  }
+  const auto side = static_cast<std::uint32_t>(std::ceil(Tokens::spaceP64 * instance.widget->contentScale()));
+  const int scale = std::max(1, static_cast<int>(std::ceil(instance.surface->effectiveBufferScale())));
+  m_dragIcon = DragIconSurface::fan(*m_wayland, *m_renderContext, side, scale, {file->string()});
+  const std::string uris = uri::fileUri(file->native()) + "\r\n";
+  const std::uint32_t serial = m_press->serial;
+  m_press.reset();
+  // What was pressed on the widget is let go without a click.
+  instance.inputDispatcher.pointerLeave();
+  redrawAfterInput(instance);
+  const bool started = dnd->startDrag(
+      instance.surface->wlSurface(), serial,
+      {.mimeTypes = {uri::kUriListMime, "text/plain;charset=utf-8", "text/plain"},
+       .data = [uris, text = file->string()](const std::string& mime
+               ) { return mime == uri::kUriListMime ? uris : text; },
+       // The file stays where it is: no program may take it away.
+       .actions = DragAndDrop::Copy,
+       .icon = m_dragIcon != nullptr ? m_dragIcon->wlSurface() : nullptr,
+       .finished =
+           [this, alive = std::weak_ptr<int>(m_alive)](std::uint32_t, bool) {
+             if (!alive.expired()) {
+               m_dragIcon.reset();
+             }
+           }}
+  );
+  if (!started) {
+    m_dragIcon.reset();
+  }
+  return true;
 }
 
 void DesktopWidgetsHost::runMenuAction(const std::string& id) {

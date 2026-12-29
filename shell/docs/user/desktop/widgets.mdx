@@ -31,7 +31,7 @@ flip_y   = false
 format = "{:%H:%M}"
 ```
 
-When enabled, Andromeda renders each desktop widget as its own tightly-sized layer-shell surface on the `Bottom` layer. The widget types are `audio_visualizer`, `battery`, `button`, `calendar`, `clock`, `fancy_audio_visualizer`, `focus`, `label`, `media_player`, `month`, `notes`, `photo`, `quick`, `sticker`, `sysmon`, `system`, `volume`, `weather` and `world_clock`, plus an interactive edit mode.
+When enabled, Andromeda renders each desktop widget as its own tightly-sized layer-shell surface on the `Bottom` layer. The widget types are `audio_visualizer`, `battery`, `button`, `calendar`, `clock`, `countdown`, `fancy_audio_visualizer`, `focus`, `label`, `media_player`, `month`, `nepali_calendar`, `notes`, `phone`, `photo`, `quick`, `recent_files`, `sticker`, `sysmon`, `system`, `todo`, `volume`, `weather` and `world_clock`, plus an interactive edit mode.
 
 ---
 
@@ -39,7 +39,7 @@ When enabled, Andromeda renders each desktop widget as its own tightly-sized lay
 
 A widget can be changed where it stands, without the editor:
 
-- **Drag** it to another place, also on another screen. A dashed frame shows where it settles. A press on a button or a slider inside a widget works that control; a drag that starts there moves the widget.
+- **Drag** it to another place, also on another screen. A frame shows where it settles. A press on a button or a slider inside a widget works that control; a drag that starts there moves the widget.
 - **Right-click** it for its sizes, its settings, **Edit Widgets** and **Remove Widget**.
 - **Right-click** an empty part of the desktop, beside the dock or the bar too, for the desktop menu with **Edit Widgets**.
 
@@ -89,7 +89,7 @@ The **Settings** button opens a panel beside the widget, and each change shows o
 - **Stacked**: the hours over the minutes.
 - **Date**: the day above the time.
 
-A label, button, sticker, visualizer, volume or system widget has the settings listed under its type below. A new label, button or sticker opens its settings by itself. A weather, day, month, battery or system widget has none.
+A label, button, sticker, visualizer, volume or system widget has the settings listed under its type below. A new label, button, sticker or countdown opens its settings by itself. A weather, day, month, battery, system, phone or recent files widget has none.
 
 ---
 
@@ -409,6 +409,30 @@ path = "Work/Launch.md"
 
 ---
 
+### todo
+
+A list of tasks. Type one into the field and press `Enter` to add it, and tick it off with its check. A day or time in the words goes with the task: "Call Asha tomorrow 5 pm" shows as due tomorrow and reminds you then. Open tasks come first, the newest on top. A right click has **Clear Ticked Tasks**.
+
+The tasks are the check lines of one note in the Notes folder, which the first task makes, so the list is in the Notes app too. The lock screen never shows it.
+
+| Setting | Type   | Default   | Description                                                                 |
+| ------- | ------ | --------- | --------------------------------------------------------------------------- |
+| `list`  | string | `"To-do"` | The title of the note. Two widgets with different names are different lists |
+
+---
+
+### recent_files
+
+The files you used last: what your apps opened, new downloads and new screenshots. A click opens one, and a drag takes a copy of it to another window. The lock screen never shows it. It has no settings.
+
+---
+
+### phone
+
+The battery of the phone paired with Link and how it is connected, and in the medium size its latest notifications. A click opens the phone panel, and one on a notification opens that. While your screen is shared it shows how many notifications there are, not what they say. The lock screen never shows it. It has no settings.
+
+---
+
 ### button
 
 A button, a label and a volume widget are drawn as cards like the others. One saved with a look of its own (a colour, a font, an opacity, a variant or a background) keeps that look and the settings for it below.
@@ -460,6 +484,34 @@ type = "system"
 ### month
 
 The days of this month with today marked, from the first day of the week your settings give. The medium size puts today beside it. A click opens the calendar. It has no settings.
+
+---
+
+### nepali_calendar
+
+The month of the Bikram Sambat calendar with today marked, from Sunday, with Saturdays in red. The Gregorian day stands beside the month, and the medium size puts today beside it. A click opens the calendar. It knows the months up to 2090 B.S.
+
+| Setting  | Type   | Default    | Description                                                                       |
+| -------- | ------ | ---------- | --------------------------------------------------------------------------------- |
+| `script` | string | `"nepali"` | `"nepali"` writes it in Devanagari, `"latin"` in Latin letters and digits (Poush) |
+
+---
+
+### countdown
+
+The days left to an exam, a trip or a birthday; the days since once it is past.
+
+```toml
+[desktop_widgets.widget.exam.settings]
+name = "Final exam"
+date = "2027-01-20"
+```
+
+| Setting  | Type   | Default | Description                                                    |
+| -------- | ------ | ------- | -------------------------------------------------------------- |
+| `name`   | string | `""`    | What it counts to                                              |
+| `date`   | string | `""`    | The day, as year-month-day                                     |
+| `yearly` | bool   | `false` | Count to the next one each year, as for a birthday             |
 
 ---
 

@@ -14,6 +14,7 @@
 #include "shell/desktop_layer/edit/drop_frame.h"
 #include "shell/desktop/wallpaper_mask.h"
 #include "wallpaper/wallpaper_depth.h"
+#include "wayland/drag_icon_surface.h"
 #include "wayland/layer_surface.h"
 #include "widgets/placed_widgets.h"
 
@@ -174,6 +175,10 @@ private:
     // From the box centre to the pointer.
     float grabX = 0.0F;
     float grabY = 0.0F;
+    // On the surface itself.
+    float localX = 0.0F;
+    float localY = 0.0F;
+    std::uint32_t serial = 0;
     bool dragging = false;
     std::optional<desktop_widgets::DropTarget> drop;
   };
@@ -203,6 +208,8 @@ private:
   [[nodiscard]] DesktopWidgetInstance* findInstance(const std::string& id);
   // True when the event moves a widget and does not go to it.
   bool dragEvent(DesktopWidgetInstance& instance, const PointerEvent& event);
+  // Takes the pressed file, if a file was pressed, along to another window.
+  bool dragFile(DesktopWidgetInstance& instance);
   void moveDrag(DesktopWidgetInstance& instance, float x, float y);
   void endDrag(bool drop);
   // Only what a widget draws takes the pointer; the rest of its box belongs to the desktop under it.
@@ -240,6 +247,8 @@ private:
   std::optional<Press> m_press;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
   std::unique_ptr<desktop_edit::DropFrameSurface> m_dropFrame;
+  // Of a file on its way out.
+  std::unique_ptr<DragIconSurface> m_dragIcon;
   std::vector<std::unique_ptr<DesktopWidgetInstance>> m_instances;
   std::unordered_map<std::string, LoadedWallpaperMask> m_wallpaperMasks;
 };

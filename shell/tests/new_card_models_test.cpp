@@ -1,9 +1,12 @@
 #include "i18n/i18n.h"
 #include "shell/desktop/cards/card_paint.h"
+#include "shell/desktop/cards/countdown_card.h"
 #include "shell/desktop/cards/month_card.h"
+#include "shell/desktop/cards/phone_card.h"
 #include "shell/desktop/cards/system_card_model.h"
 #include "shell/desktop/cards/world_clock_model.h"
 #include "tests/test_check.h"
+#include "widgets/setting_date.h"
 
 #include <algorithm>
 #include <chrono>
@@ -82,6 +85,68 @@ namespace {
     TEST_CHECK(desktop_cards::monthCard(at(2026, 8, 10, 0, 0), 0).weeks == 6);
   }
 
+  void testNepaliMonth() {
+    // 15 Poush 2083, a Wednesday; the month began on one too.
+    const auto card = desktop_cards::nepaliMonthCard(at(2026, 12, 30, 4, 24), false);
+    TEST_CHECK(card.month == "पुस" && card.year == "२०८३" && card.today == 15 && card.days == 30);
+    TEST_CHECK(card.offset == 3 && card.weeks == 5 && card.restColumn == 6 && card.weekday == "बुधबार");
+    TEST_CHECK(card.numbers.size() == 30 && card.numbers.back() == "३०" && card.other == "30 Dec");
+    const auto latin = desktop_cards::nepaliMonthCard(at(2026, 12, 30, 4, 24), true);
+    TEST_CHECK(latin.month == "Poush" && latin.year == "2083" && latin.numbers.empty() && latin.weekdays[6] == "S");
+    // Past the end of the table it is a Gregorian month.
+    TEST_CHECK(desktop_cards::nepaliMonthCard(at(2035, 1, 1, 4, 0), false).month == "January");
+  }
+
+  void testCountdown() {
+    using namespace std::chrono;
+    using desktop_cards::countdownCard;
+    const sys_days today{2026y / December / 30};
+    const auto settings = desktop_cards::countdownSettingsFrom(
+        {{"name", std::string("Exam")}, {"date", std::string("2027-01-20")}}
+    );
+    const auto exam = countdownCard(settings, today);
+    TEST_CHECK(exam.name == "Exam" && exam.count == "21" && exam.unit == "days left" && exam.weeks == "3 weeks");
+    TEST_CHECK(exam.date == "Wed, 20 Jan 2027" && !exam.today && exam.notice.title.empty());
+    TEST_CHECK(countdownCard(settings, sys_days{2027y / January / 19}).unit == "day left");
+    const auto there = countdownCard(settings, sys_days{2027y / January / 20});
+    TEST_CHECK(there.today && there.count == "Today" && there.unit.empty());
+    TEST_CHECK(countdownCard(settings, sys_days{2027y / January / 25}).unit == "days ago");
+
+    // A birthday comes round, and one of the 29th of February on the 28th.
+    desktop_cards::CountdownSettings birthday{.name = {}, .date = 1999y / March / 14, .yearly = true};
+    TEST_CHECK(desktop_cards::countdownDay(birthday, today) == sys_days{2027y / March / 14});
+    TEST_CHECK(desktop_cards::countdownDay(birthday, sys_days{2027y / March / 14}) == sys_days{2027y / March / 14});
+    birthday.date = 2000y / February / 29;
+    TEST_CHECK(desktop_cards::countdownDay(birthday, today) == sys_days{2027y / February / 28});
+    TEST_CHECK(desktop_cards::countdownDay(birthday, sys_days{2028y / January / 1}) == sys_days{2028y / February / 29});
+
+    for (const char* bad : {"", "tomorrow", "2027-02-30", "2027-1-020", "2027-01-20x"}) {
+      const auto none = desktop_cards::countdownSettingsFrom({{"date", std::string(bad)}});
+      TEST_CHECK(!none.date.has_value() && !countdownCard(none, today).notice.title.empty());
+    }
+    TEST_CHECK(settings::settingDateText(2027y / January / 5) == "2027-01-05");
+  }
+
+  void testPhone() {
+    desktop_cards::PhoneInput input{.name = "Pixel", .symbol = "device-mobile", .connection = "Wi-Fi", .connected = true};
+    TEST_CHECK(!desktop_cards::phoneCard({}, WidgetSize::Small).notice.button.empty());
+    TEST_CHECK(desktop_cards::phoneCard(input, WidgetSize::Small).state == "–");
+    input.battery = 12;
+    input.notifications = 2;
+    const auto small = desktop_cards::phoneCard(input, WidgetSize::Small);
+    TEST_CHECK(small.state == "12%" && small.low && small.line == "2 notifications");
+    input.charging = true;
+    TEST_CHECK(!desktop_cards::phoneCard(input, WidgetSize::Small).low);
+    // While the screen is shared the card says how many, not what.
+    input.shared = true;
+    const auto shared = desktop_cards::phoneCard(input, WidgetSize::Medium);
+    TEST_CHECK(shared.alerts.empty() && shared.quiet == "2 notifications" && shared.line == "Wi-Fi");
+    input.alerts = {{.id = 7, .app = "Mail", .title = "Hello"}};
+    TEST_CHECK(desktop_cards::phoneCard(input, WidgetSize::Medium).quiet.empty());
+    input.connected = false;
+    TEST_CHECK(desktop_cards::phoneCard(input, WidgetSize::Small).away);
+  }
+
 } // namespace
 
 int main() {
@@ -91,6 +156,9 @@ int main() {
   testSystemCard();
   testWorldClock();
   testMonth();
+  testNepaliMonth();
+  testCountdown();
+  testPhone();
   std::println("new_card_models_test: ok");
   return 0;
 }

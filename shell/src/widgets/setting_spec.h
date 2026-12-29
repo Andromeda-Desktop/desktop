@@ -28,6 +28,8 @@ namespace settings {
     String,
     File,
     Folder,
+    // A day, as setting_date.h writes it.
+    Date,
     Glyph,
     StringList,
     StringMap,
