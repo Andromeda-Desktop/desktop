@@ -33,7 +33,8 @@ case $ID in
     rm -f "$key_file"
     sudo pacman-key --lsign-key "$KEY"
     if ! grep -q '^\[andromeda\]' /etc/pacman.conf; then
-      printf '\n[andromeda]\nServer = %s\n' "$REPO" | sudo tee -a /etc/pacman.conf > /dev/null
+      # Arch's default takes a package list without a signature.
+      printf '\n[andromeda]\nSigLevel = Required\nServer = %s\n' "$REPO" | sudo tee -a /etc/pacman.conf > /dev/null
     fi
     # Under curl | bash, stdin is the script: pacman must read its questions (replace a conflicting package) from the terminal.
     sudo pacman -Syu andromeda < /dev/tty
