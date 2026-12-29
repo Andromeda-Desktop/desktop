@@ -39,6 +39,9 @@
 #include <vector>
 
 class IpcService;
+namespace andromeda::config {
+  struct MergeResult;
+}
 namespace noctalia::theme {
   struct ThemeIssue;
 }
@@ -52,6 +55,7 @@ inline constexpr auto kEverySetting = [](const ConfigChangeSet&) noexcept { retu
 struct OverrideDiagnostics {
   const andromeda::config::schema::Diagnostics* baseline = nullptr;  // for the persisted overrides
   const andromeda::config::schema::Diagnostics* candidate = nullptr; // for the candidate table
+  const andromeda::config::MergeResult* files = nullptr;             // the config files both are made from
 };
 
 // Settings overrides file in stateDir. Renames a legacy overrides.toml there to it once.
@@ -298,13 +302,19 @@ private:
   [[nodiscard]] static Config makeDefaultConfig();
   static void
   parseConfigTable(const toml::table& tbl, Config& config, bool logSummary, bool logSchemaDiagnostics = true);
+  // The user's and the system's files without the overrides; one save reads them once for all its checks.
+  [[nodiscard]] andromeda::config::MergeResult readConfigFiles() const;
   [[nodiscard]] std::optional<Config> configForOverrides(const toml::table& overrides) const;
-  [[nodiscard]] andromeda::config::schema::Diagnostics diagnosticsForOverrides(const toml::table& overrides) const;
+  [[nodiscard]] std::optional<Config>
+  configForOverrides(const toml::table& overrides, const andromeda::config::MergeResult& files) const;
+  [[nodiscard]] andromeda::config::schema::Diagnostics
+  diagnosticsForOverrides(const toml::table& overrides, const andromeda::config::MergeResult& files) const;
   // Rejects a candidate that adds errors compared to the persisted overrides.
   [[nodiscard]] bool
   validateOverrideMutation(const toml::table& candidateOverrides, const OverrideDiagnostics& known = {});
   [[nodiscard]] bool overridePathEffectiveInTable(
-      const std::vector<std::string>& path, const toml::table& overrides, const Config* parsedWith = nullptr
+      const std::vector<std::string>& path, const toml::table& overrides, const andromeda::config::MergeResult& files,
+      const Config& parsedWith
   ) const;
   [[nodiscard]] std::size_t overridePreserveDepthForPath(const std::vector<std::string>& path) const;
   struct ThemeOverridesEdit {
