@@ -71,6 +71,12 @@ win() { run "$ANDROMEDA" windows --json | jq -c "[.. | objects | select(.app_id?
 mapped() { local w; w=$(win); [[ -n $w && $(jq .w <<< "$w") -gt 0 ]]; }
 unmapped() { [[ -z $(win) ]]; }
 action() { # name [gvariant parameter list]
+  # A yes counts only once the window has had the focus for a moment (app/consent_pause.h). The pointer waits beside the
+  # window: over a row it would bring a tooltip, whose slow frames without a GPU pull the next double click apart.
+  if [[ $1 == picker.accept ]]; then
+    run "$POINTER" 1280 720 move 1220 700 > /dev/null
+    sleep 0.8
+  fi
   DBUS_SESSION_BUS_ADDRESS=$BUS gdbus call --session -d "$PICKER" -o /dev/andromeda/Files/Picker \
     -m org.freedesktop.Application.ActivateAction "$1" "@av ${2:-[]}" '@a{sv} {}' > /dev/null
 }
@@ -90,7 +96,6 @@ client() { # name, mode, args...
   run "${env_all[@]}" GDK_DEBUG=portals GTK_A11Y=none python3 "$CLIENT" "$@" > "$OUT/client-$name.log" 2>&1 &
   wait_for "the picker window did not map ($name)" mapped
   run "$ANDROMEDA" settle > /dev/null
-  sleep 0.8 # a yes counts only once the window has had the focus for a moment (app/consent_pause.h)
 }
 result() { # name
   wait_for "the client got no answer ($1)" grep -qE "^(RESULT|CANCELLED)" "$OUT/client-$1.log"
@@ -278,7 +283,6 @@ impl() { # name, method, app id, [folder]
   run "${env_all[@]}" python3 "$ROOT/tests/e2e/filechooser_impl_call.py" "$@" > "$OUT/client-$name.log" 2>&1 &
   wait_for "the picker window did not map ($name)" mapped
   run "$ANDROMEDA" settle > /dev/null
-  sleep 0.8
 }
 impl choices1 SaveFile org.test.Editor "$DOCS"
 action picker.name "[<'one.txt'>]"
