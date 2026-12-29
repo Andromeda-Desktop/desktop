@@ -29,12 +29,13 @@ on:
       - .github/actions/macos-tools/**
       - .github/workflows/check-macos.yml
 
+permissions:
+  contents: read
+
 jobs:
   terminal:
     runs-on: macos-26
     timeout-minutes: 60
-    permissions:
-      contents: read
     # macOS arm64 runners are scarce: a burst of merges queued one job per push, and jobs that waited 15 minutes without
     # a runner failed. A newer push to a branch now cancels the job before it, as the other checks do. A release's call
     # (a tag push or release.yml) gets a group of its own and is never cancelled.
@@ -83,6 +84,8 @@ jobs:
     needs: [terminal]
     if: inputs.tag != ''
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

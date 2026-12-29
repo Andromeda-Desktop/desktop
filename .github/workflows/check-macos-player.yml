@@ -29,12 +29,13 @@ on:
       - .github/actions/macos-tools/**
       - .github/workflows/check-macos-player.yml
 
+permissions:
+  contents: read
+
 jobs:
   player:
     runs-on: macos-26
     timeout-minutes: 60
-    permissions:
-      contents: read
     # As check-macos: a newer push to a branch cancels the job before it; a release's call is never cancelled.
     concurrency:
       group: check-macos-player-${{ github.event_name }}-${{ github.ref }}-${{ inputs.tag }}
@@ -95,6 +96,8 @@ jobs:
     needs: [player]
     if: inputs.tag != ''
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

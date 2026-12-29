@@ -11,6 +11,9 @@ on:
       - ".github/workflows/check-tla.yml"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: check-tla-${{ github.ref }}
   cancel-in-progress: true
