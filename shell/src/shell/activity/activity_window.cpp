@@ -772,8 +772,8 @@ std::string ActivityWindow::structureKey() const {
   key += m_order.empty() ? "|empty" : "|rows";
   if (const ActivityRow* row = selectedRow(); row != nullptr) {
     const auto* history = m_details != nullptr ? m_details->history(row->key) : nullptr;
-    key += history != nullptr && history->cpuPercent.size() > 1 ? "|graph" : "|nograph";
     key += history != nullptr && !history->longMemoryMb.empty() ? "|long" : "";
+    key += row->hasWindow ? "|window" : "";
     key += isFrozen(*row) ? "|frozen" : "";
     key += row->swapBytes > 0 ? "|swap" : "";
     const Limits limits = shownLimits(*row);
