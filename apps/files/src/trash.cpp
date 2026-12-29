@@ -36,6 +36,15 @@ namespace {
     return ::lstat(dir.c_str(), &st) == 0 && S_ISDIR(st.st_mode) && (st.st_mode & S_ISVTX) != 0;
   }
 
+  // A volume trash that someone else could have made: it, files and info must be real folders of this user, or deleting
+  // and restoring its items would reach outside the volume. No mode check: FAT, exFAT and NTFS show 0777.
+  bool ownVolumeTrash(const fs::path& dir) {
+    return std::ranges::all_of(std::array{dir, dir / "files", dir / "info"}, [](const fs::path& folder) {
+      struct stat st{};
+      return ::lstat(folder.c_str(), &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == ::getuid();
+    });
+  }
+
   // Mount types that never hold a volume trash (GIO's system-internal types, which g_file_trash skips). A stat on
   // a FUSE frontend is a round trip to its daemon.
   bool canHoldTrash(std::string_view type) {
@@ -142,6 +151,9 @@ fs::path decodeTrashPath(const std::string& value, const fs::path& trashDir) {
 
 std::vector<TrashItem> listTrash(const fs::path& trashDir) {
   std::vector<TrashItem> items;
+  if (trashDir != homeTrashDir() && !ownVolumeTrash(trashDir)) {
+    return items;
+  }
   std::error_code ec;
   for (const auto& entry : fs::directory_iterator(trashDir / "info", ec)) {
     const fs::path info = entry.path();
@@ -166,6 +178,9 @@ std::vector<TrashItem> listTrash(const fs::path& trashDir) {
       }
     }
     const fs::path file = trashDir / "files" / item.name;
+    if (item.name == "." || item.name == "..") {
+      continue;
+    }
     if (item.originalPath.empty() || !fs::exists(fs::symlink_status(file, ec))) {
       continue;
     }

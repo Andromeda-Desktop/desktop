@@ -44,6 +44,21 @@ int main() {
   expect(pickerTargets::forCopy(dir, "report.txt") == dir / "report (4).txt" &&
              !fs::exists(dir / "report.txt") && fs::is_symlink(dir / "report (3).txt"),
          "never re-offer the first basename and preserve occupied directory entries");
+
+  ::setenv("HOME", (dir / "home").c_str(), 1);
+  ::unsetenv("XDG_DATA_HOME");
+  ::setenv("XDG_CONFIG_HOME", (dir / "home/settings").c_str(), 1);
+  fs::create_directories(dir / "home/.config/autostart");
+  fs::create_directories(dir / "home/Documents");
+  fs::create_directory_symlink(dir / "home/.config", dir / "home/Documents/link");
+  expect(!pickerTargets::hiddenPlace(dir / "home/Documents/x.desktop"), "an ordinary folder asks nothing");
+  expect(!pickerTargets::hiddenPlace(dir / "home"), "the home folder asks nothing");
+  expect(!pickerTargets::hiddenPlace(dir / "report.txt"), "a place outside the home folder asks nothing");
+  expect(pickerTargets::hiddenPlace(dir / "home/.config/autostart/x.desktop"), "a hidden folder asks");
+  expect(pickerTargets::hiddenPlace(dir / "home/.profile"), "a hidden file asks");
+  expect(pickerTargets::hiddenPlace(dir / "home/Documents/link/autostart/x.desktop"), "a link to a hidden folder asks");
+  expect(pickerTargets::hiddenPlace(dir / "home/settings/x"), "the configuration folder asks under any name");
+
   fs::remove_all(dir);
   std::cout << "picker_targets_test: ok\n";
 }

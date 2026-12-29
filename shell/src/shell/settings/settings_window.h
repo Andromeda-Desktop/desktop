@@ -201,6 +201,8 @@ public:
   // The notification service changed: an open Notifications page follows a Focus changed elsewhere.
   void onNotificationStateChanged();
   void onPluginsChanged();
+  // Shows what the plugin asks for, with Allow; false when the window is closed.
+  bool askPluginPermissions(const scripting::PluginManifest& manifest);
   // Drop cached plugin-store files for a source that just advanced its git revision.
   void invalidatePluginSourceCache(const std::string& sourceName);
   void setOpenDesktopWidgetEditor(std::function<void()> callback) { m_openDesktopWidgetEditor = std::move(callback); }

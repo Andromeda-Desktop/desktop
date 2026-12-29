@@ -3,6 +3,7 @@
 #include "platform/drop_target.h"
 
 #include "app/app_window.h"
+#include "app/consent_pause.h"
 #include "core/latest_request.h"
 #include "vault_sheet.h"
 
@@ -679,6 +680,7 @@ private:
     std::string name;
     std::optional<std::size_t> filter;
     std::optional<pdfSave::Target> confirmReplace; // the target the Replace question was asked about
+    std::optional<std::filesystem::path> confirmHidden; // the place in a hidden folder that was asked about
     std::filesystem::path destination;
     std::size_t anchor = 0, caret = 0;
     std::string saveError;
@@ -694,6 +696,9 @@ private:
     bool nameFocused = false; // the stem is selected and focused once, on the first build
     std::vector<std::string> tags; // Save: tags to set on the file once the app has written it
   };
+  // True when `path` is in a hidden folder and the user has not said yes to it yet: the footer asks.
+  [[nodiscard]] bool asksForHidden(const std::filesystem::path& path);
+  ConsentPause m_pickerPause;
   void openPickerOptions(const Node* anchor, bool tags);
   class Button* m_pickerPrimary = nullptr; // relabelled in place as the selection changes ("Open 2 Items")
   class Label* m_pickerNote = nullptr;

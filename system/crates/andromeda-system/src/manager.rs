@@ -11,6 +11,12 @@ use zbus::{Connection, interface};
 pub const PATH: &str = "/org/andromeda/System1";
 pub const VERSION: u32 = 1;
 
+/// The areas with an expensive sample; a watch keeps no other name.
+const SAMPLED: [&str; 3] = [crate::memory::AREA, crate::power::AREA, crate::thermal::AREA];
+/// Every local account may watch, and all of it stays in this process's memory.
+const MAX_WATCHES_OF_CALLER: usize = 16;
+const MAX_CALLERS_OF_USER: usize = 64;
+
 /// Areas some client watches; expensive fields (RAPL energy, 1 s samples) run only while their area is in it.
 static WATCHED: LazyLock<watch::Sender<BTreeSet<String>>> = LazyLock::new(|| watch::Sender::new(BTreeSet::new()));
 
@@ -79,8 +85,9 @@ async fn sampling_follows_its_own_subscribers_and_pressure() {
 pub struct Manager {
     areas: BTreeMap<String, (bool, String)>,
     /// watch id -> (caller's unique name, areas)
-    watches: HashMap<u32, (String, Vec<String>)>,
-    owners: HashMap<String, OwnerWatch>,
+    watches: HashMap<u32, (String, BTreeSet<String>)>,
+    /// caller's unique name -> its user
+    owners: HashMap<String, (u32, OwnerWatch)>,
     next_watch: u32,
 }
 
@@ -88,6 +95,38 @@ impl Manager {
     fn publish_watched(&self) {
         let areas: BTreeSet<String> = self.watches.values().flat_map(|(_, areas)| areas.iter().cloned()).collect();
         WATCHED.send_if_modified(|current| std::mem::replace(current, areas.clone()) != areas);
+    }
+
+    /// A watch of `owner`, a caller of user `uid`.
+    fn add(&mut self, owner: String, uid: u32, areas: &[String], conn: &Connection) -> zbus::fdo::Result<u32> {
+        let full = if self.owners.contains_key(&owner) {
+            self.watches.values().filter(|(o, _)| *o == owner).count() >= MAX_WATCHES_OF_CALLER
+        } else {
+            self.owners.values().filter(|(user, _)| *user == uid).count() >= MAX_CALLERS_OF_USER
+        };
+        if full {
+            return Err(zbus::fdo::Error::LimitsExceeded("too many watches".into()));
+        }
+        let areas = SAMPLED.iter().filter(|s| areas.iter().any(|a| a == *s)).map(|s| (*s).to_owned()).collect();
+        self.next_watch = self.next_watch.wrapping_add(1);
+        let id = self.next_watch;
+        self.watches.insert(id, (owner.clone(), areas));
+        self.publish_watched();
+        self.owners.entry(owner.clone()).or_insert_with(|| {
+            let conn = conn.clone();
+            let gone = OwnerWatch::spawn(async move {
+                if crate::bus::vanished(&conn, &owner).await.is_ok()
+                    && let Ok(iface) = conn.object_server().interface::<_, Manager>(PATH).await
+                {
+                    let mut manager = iface.get_mut().await;
+                    manager.watches.retain(|_, (o, _)| *o != owner);
+                    manager.owners.remove(&owner);
+                    manager.publish_watched();
+                }
+            });
+            (uid, gone)
+        });
+        Ok(id)
     }
 }
 
@@ -106,32 +145,20 @@ impl Manager {
     }
 
     /// Starts the expensive sampling of these areas (1 s) until `Unwatch` or until the caller leaves the bus.
+    /// A caller has at most 16 watches, and a user at most 64 callers, so no account takes another one's.
     #[allow(clippy::needless_pass_by_value)] // zbus hands the header by value
-    fn watch(
+    async fn watch(
         &mut self,
         areas: Vec<String>,
         #[zbus(header)] header: Header<'_>,
         #[zbus(connection)] conn: &Connection,
     ) -> zbus::fdo::Result<u32> {
         let owner = header.sender().ok_or_else(|| zbus::fdo::Error::Failed("no sender".into()))?.to_string();
-        self.next_watch = self.next_watch.wrapping_add(1);
-        let id = self.next_watch;
-        self.watches.insert(id, (owner.clone(), areas));
-        self.publish_watched();
-        self.owners.entry(owner.clone()).or_insert_with(|| {
-            let conn = conn.clone();
-            OwnerWatch::spawn(async move {
-                if crate::bus::vanished(&conn, &owner).await.is_ok()
-                    && let Ok(iface) = conn.object_server().interface::<_, Manager>(PATH).await
-                {
-                    let mut manager = iface.get_mut().await;
-                    manager.watches.retain(|_, (o, _)| *o != owner);
-                    manager.owners.remove(&owner);
-                    manager.publish_watched();
-                }
-            })
-        });
-        Ok(id)
+        let uid = match self.owners.get(&owner) {
+            Some((uid, _)) => *uid,
+            None => crate::login::caller(conn, &header).await?.uid,
+        };
+        self.add(owner, uid, &areas, conn)
     }
 
     /// Ends one of the caller's watches; another caller's id is ignored.
@@ -198,8 +225,8 @@ mod tests {
         let baseline = metrics.num_alive_tasks();
         for _ in 0..128 {
             let mut obj = iface.get_mut().await;
-            let power = obj.watch(vec!["power".into()], owner.header(), &conn).unwrap();
-            let memory = obj.watch(vec!["memory".into()], owner.header(), &conn).unwrap();
+            let power = obj.add(":1.24".into(), 1000, &["power".into()], &conn).unwrap();
+            let memory = obj.add(":1.24".into(), 1000, &["memory".into()], &conn).unwrap();
             obj.unwatch(power, other.header());
             assert_eq!(obj.watches.len(), 2);
             obj.unwatch(power, owner.header());
@@ -209,7 +236,7 @@ mod tests {
             iface.get_mut().await.unwatch(memory, owner.header());
         }
         // A caller gone before the owner check must still lose all of its watches.
-        iface.get_mut().await.watch(vec!["memory".into()], other.header(), &conn).unwrap();
+        iface.get_mut().await.add(":1.25".into(), 1000, &["memory".into()], &conn).unwrap();
         tokio::time::timeout(Duration::from_secs(2), async {
             while !iface.get().await.watches.is_empty() || metrics.num_alive_tasks() > baseline {
                 tokio::task::yield_now().await;
@@ -217,5 +244,21 @@ mod tests {
         })
         .await
         .unwrap();
+        // One caller, and all callers of one user, can keep only so much here.
+        let mut obj = iface.get_mut().await;
+        for _ in 0..MAX_WATCHES_OF_CALLER {
+            obj.add(":1.24".into(), 1000, &["power".into(), "x".repeat(1000), "power".into()], &conn).unwrap();
+        }
+        assert!(obj.watches.values().all(|(_, areas)| *areas == BTreeSet::from(["power".to_owned()])));
+        obj.add(":1.24".into(), 1000, &["power".into()], &conn).unwrap_err();
+        for n in 1..MAX_CALLERS_OF_USER {
+            obj.add(format!(":2.{n}"), 1000, &[], &conn).unwrap();
+        }
+        obj.add(":1.25".into(), 1000, &[], &conn).unwrap_err();
+        assert_eq!(
+            (obj.owners.len(), obj.watches.len()),
+            (MAX_CALLERS_OF_USER, MAX_WATCHES_OF_CALLER + MAX_CALLERS_OF_USER - 1)
+        );
+        obj.add(":3.1".into(), 1001, &["power".into()], &conn).unwrap(); // another user has a share of their own
     }
 }

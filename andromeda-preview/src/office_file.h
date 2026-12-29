@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace preview {
 
@@ -23,6 +24,11 @@ namespace preview {
 
   // How LibreOffice is started: from the distribution, or from Flathub. Empty: it is not here.
   [[nodiscard]] std::string officeProgram();
+
+  // How to run `program` on a file someone sent: no network, the file and the system read-only, nothing else of the
+  // user's but their fonts, and `profile` and `work` to write in. Every document passes through a very large parser.
+  [[nodiscard]] std::vector<std::string> officeSandbox(const std::string& program, const std::filesystem::path& source,
+                                                       const std::filesystem::path& profile, const std::filesystem::path& work);
 
   // The address that runs the module's Make() on a file. Its name may hold anything, and must stay a name.
   [[nodiscard]] std::string officeMacroUrl(const std::filesystem::path& source, const std::filesystem::path& target);

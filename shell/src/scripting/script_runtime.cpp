@@ -227,7 +227,7 @@ namespace scripting {
       // Read here, on the main thread that owns the registry; an id without a loaded manifest gets none.
       const std::string_view id = std::string_view(runtimeName).substr(0, runtimeName.find(':'));
       if (const PluginManifest* manifest = PluginRegistry::instance().findManifest(id); manifest != nullptr) {
-        permissions = manifest->permissions;
+        permissions = PluginGrants::instance().effective(id, manifest->permissions);
       }
     }
 

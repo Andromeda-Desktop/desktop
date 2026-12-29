@@ -1262,6 +1262,7 @@
       "server-certificate": "Server certificate",
       "server-file-title": "Choose the server certificate",
       "server-name": "Server name ends with",
+      "server-name-needed": "Your user name doesn't say whose network this is. Enter the end of its server's name, such as example.edu. Your network's IT knows it.",
       "server-name-placeholder": "radius.example.edu",
       "server-view-name": "Server",
       "server-view-signed-by": "Signed by",
@@ -2681,6 +2682,10 @@
       "type": "Type your key"
     },
     "unlocked": "Unlocked",
+    "try-again-minutes": "Too many wrong passwords. Try again in {count} minute.",
+    "try-again-minutes-plural": "Too many wrong passwords. Try again in {count} minutes.",
+    "try-again-seconds": "Too many wrong passwords. Try again in {count} second.",
+    "try-again-seconds-plural": "Too many wrong passwords. Try again in {count} seconds.",
     "window-title": "Lock screen",
     "wrong-password": "Wrong password",
     "wrong-password-forgotten": "Wrong password. Forgot it? Another administrator of this computer can set a new one.",
@@ -2783,6 +2788,8 @@
       "action-no-service": "The service for this is not running. Try again.",
       "action-retry": "The request failed. Try again.",
       "link": "Andromeda Link",
+      "link-bluetooth-paired": "Paired with {device} over Bluetooth",
+      "link-bluetooth-paired-body": "Your phone showed the same code. If this wasn't you, remove it in Bluetooth settings.",
       "link-copy": "Copy",
       "link-open": "Open",
       "link-received-link": "Link from {device}",
@@ -2794,7 +2801,7 @@
       "link-hotspot-allow": "Use hotspot",
       "link-hotspot-always": "Always",
       "link-hotspot-ask": "Use {device}'s hotspot?",
-      "link-hotspot-ask-body": "This is too slow over Bluetooth. Your laptop leaves its Wi-Fi and has no internet until it's done, then joins your Wi-Fi again.",
+      "link-hotspot-ask-body": "This is too slow over Bluetooth. Your laptop may leave its Wi-Fi and have no internet until it's done, then it joins your Wi-Fi again.",
       "link-hotspot-decline": "Not now",
       "link-hotspot-joined": "Joining {device}'s hotspot",
       "link-hotspot-joined-body": "Bluetooth is too slow for this, so your laptop leaves its Wi-Fi for the phone's. Your Wi-Fi comes back when it's done.",
@@ -3040,6 +3047,11 @@
       "body-incompatible": "{plugin} targets plugin API {version}; this Andromeda supports API {oldest}–{current}.",
       "body-timeout": "{plugin} took too long to install.",
       "title": "Plugin not enabled"
+    },
+    "wants-permissions": {
+      "body-new": "It has not started. Switch it on in Settings to see what it asks for and allow it.",
+      "body": "It runs without them until you allow them. Open its page in Settings to see what it asks for.",
+      "title": "“{plugin}” asks for more permissions"
     }
   },
   "power": {
@@ -5496,8 +5508,8 @@
       "installed": "Installed",
       "loading": "Loading plugins…",
       "get": "Get plugins…",
-      "footnote": "Plugins run in a helper process and ask before they use the network or files.",
-      "footnote-precedence": "When two sources have the same plugin, the lower source wins. Plugins run in a helper process.",
+      "footnote": "Plugins are programs by other people. You see what each one asks for before it first starts.",
+      "footnote-precedence": "When two sources have the same plugin, the lower source wins.",
       "page-about": "About",
       "page-version": "Version",
       "page-source": "Source",
@@ -5509,9 +5521,15 @@
       "perm-process": "Run Commands",
       "perm-clipboard": "Read the Clipboard",
       "perm-environment": "Environment Variables",
+      "perm-calendar": "Read Your Calendar",
       "perm-files-read": "Read Files",
       "perm-files-write": "Write Files",
-      "page-permissions-footnote": "The plugin asks for these when you switch it on; it runs only after you allow all of them."
+      "page-permissions-footnote": "The plugin starts only after you allow these. If an update asks for more, it runs without that until you allow it.",
+      "allow-title": "Allow “{name}”?",
+      "allow-title-update": "“{name}” asks for more",
+      "allow-body": "This plugin asks for: {permissions}. Allow it only if you trust who made it.",
+      "allow-body-process": "Run Commands lets it do anything you can do.",
+      "allow": "Allow"
     },
     "schema": {
       "accessibility": {
@@ -10052,6 +10070,7 @@
   "quick-share": {
     "app": "Quick Share",
     "offer": "{device} wants to share",
+    "offer-files": "{device} wants to share {count} files ({size})",
     "accept": "Accept",
     "decline": "Decline",
     "pin": "PIN {pin}",
@@ -10093,6 +10112,9 @@
     "delete-confirm": "Delete {count} item permanently?",
     "delete-confirm-plural": "Delete {count} items permanently?",
     "delete-permanently": "Delete Permanently",
+    "start-confirm": "“{name}” starts a program",
+    "start-confirm-detail": "Start it only if you trust where it came from.",
+    "start-program": "Start Program",
     "cancel": "Cancel",
     "untitled-folder": "untitled folder",
     "clean-up": "Clean Up",

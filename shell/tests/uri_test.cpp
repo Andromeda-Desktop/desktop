@@ -135,6 +135,25 @@ int main() {
   // History must keep the captured pixels even after the original images vanish.
   std::filesystem::remove(literal);
   std::filesystem::remove(space);
+  {
+    // A sandboxed app shows under its own name and has nothing fetched for it; other programs give both themselves.
+    NotificationManager apps;
+    const auto notify = [&](NotificationOwner owner) {
+      const std::map<std::string, sdbus::Variant> hints{
+          {"desktop-entry", sdbus::Variant(std::string("org.example.Bank"))},
+          {"x-andromeda-settings-page", sdbus::Variant(std::string("network"))}};
+      (void)notification_dbus::ingestNotify(
+          apps, [](std::string_view) { return true; }, "Bank", 0, "https://example.com/?data", "", "", {}, hints, 0,
+          std::move(owner)
+      );
+      return apps.all().back();
+    };
+    const auto app = notify({.kind = NotificationOwner::Kind::App, .id = "org.example.Game"});
+    ok = check(app.desktopEntry == "org.example.Game" && !app.icon && app.target.nothing(), "a sandboxed app speaks for another") && ok;
+    const auto host = notify({.kind = NotificationOwner::Kind::Host});
+    ok = check(host.desktopEntry == "org.example.Bank" && host.icon && !host.target.nothing(), "a host program lost its hints") && ok;
+  }
+
   const auto historyFile = temp.path / "history.enc";
   const auto key = notificationHistoryTestKey();
   TEST_CHECK(saveNotificationHistoryToFile(historyFile, manager.history(), 100, manager.changeSerial(), key));
