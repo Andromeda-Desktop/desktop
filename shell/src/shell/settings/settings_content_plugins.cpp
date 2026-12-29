@@ -271,6 +271,7 @@ namespace settings {
             std::move(textNode),
             ui::button({
                 .glyph = "apps",
+                .name = i18n::tr("ui.dialogs.glyph-picker.title"),
                 .glyphSize = Style::fontSizeBody * factory.scale(),
                 .variant = ButtonVariant::Default,
                 .minWidth = Style::controlHeight * factory.scale(),

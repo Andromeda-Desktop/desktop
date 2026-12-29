@@ -193,21 +193,20 @@ void ActivityWindow::addOverview(Flex& details, const ActivityRow& row, float sc
         text(cpuNow(), Style::fontSizeCaption * scale, ColorRole::Label1, FontWeight::SemiBold, &value)
     ));
     m_liveText.push_back({value, std::move(cpuNow)});
-    if (history != nullptr && history->cpuPercent.size() > 1) {
-      const auto minute = [this, key = row.key] {
-        const auto* found = m_details != nullptr ? m_details->history(key) : nullptr;
-        if (found == nullptr) {
-          return std::vector<float>{};
-        }
-        const auto& all = found->cpuPercent;
-        const auto from = all.size() > 60 ? all.end() - 60 : all.begin();
-        return normalized(std::vector<float>(from, all.end()), 10.0F);
-      };
-      auto* graph = static_cast<Graph*>(
-          cpuCard->addChild(makeGraph(minute(), innerWidth, kMiniGraphHeight * scale, ColorRole::Accent))
-      );
-      m_liveGraphs.push_back({graph, minute});
-    }
+    const auto minute = [this, key = row.key] {
+      const auto* found = m_details != nullptr ? m_details->history(key) : nullptr;
+      if (found == nullptr || found->cpuPercent.size() < 2) {
+        return std::vector<float>{};
+      }
+      const auto& all = found->cpuPercent;
+      const auto from = all.size() > 60 ? all.end() - 60 : all.begin();
+      return normalized(std::vector<float>(from, all.end()), 10.0F);
+    };
+    // The graph has its room before its first values: what lies below must not move under the pointer.
+    auto* graph = static_cast<Graph*>(
+        cpuCard->addChild(makeGraph(minute(), innerWidth, kMiniGraphHeight * scale, ColorRole::Accent))
+    );
+    m_liveGraphs.push_back({graph, minute});
     details.addChild(std::move(cpuCard));
   }
 

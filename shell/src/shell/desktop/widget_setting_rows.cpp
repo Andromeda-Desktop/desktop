@@ -333,6 +333,7 @@ namespace desktop_settings {
       });
       auto picker = ui::button({
           .glyph = "apps",
+          .name = i18n::tr("ui.dialogs.glyph-picker.title"),
           .glyphSize = Style::fontSizeBody * ctx.scale,
           .variant = ButtonVariant::Default,
           .minWidth = Style::controlHeight * ctx.scale,
@@ -528,6 +529,7 @@ namespace desktop_settings {
       }));
       addRow->addChild(ui::button({
           .glyph = "add",
+          .name = i18n::tr("common.actions.add"),
           .glyphSize = Style::fontSizeCaption * ctx.scale,
           .variant = ButtonVariant::Ghost,
           .minWidth = Style::controlHeight * ctx.scale,
