@@ -1,7 +1,7 @@
-#include "input/keyboard_leds.h"
+#include "seat/keyboard_leds.h"
 
 #include "check.h"
-#include "input/keyboard_state.h"
+#include "seat/keyboard_state.h"
 
 #include <cstdint>
 #include <cstdlib>

@@ -1,7 +1,7 @@
 #include "server/backend_manager.h"
 
 #include "check.h"
-#include "output/output_settings.h"
+#include "settings/output_settings.h"
 #include "wlr.h"
 
 #include <algorithm>

@@ -1,6 +1,6 @@
 #include "check.h"
 #include "server/xdg_session_state.h"
-#include "view/window_rule.h"
+#include "settings/window_rule.h"
 
 #include <array>
 #include <nlohmann/json.hpp>

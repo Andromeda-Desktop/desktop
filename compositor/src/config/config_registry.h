@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/section.h"
+#include "settings/section.h"
 
 #include <algorithm>
 #include <array>

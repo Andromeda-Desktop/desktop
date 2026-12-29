@@ -1,10 +1,10 @@
 #include "i18n/strings.h"
-#include "input/keybinds.h"
 #include "output/screens.h"
 #include "overview/overview_internal.h"
 #include "policy/cursor_part.h"
-#include "server/desktop_shell.h"
-#include "server/focus.h"
+#include "seat/focus.h"
+#include "seat/keybinds.h"
+#include "shell_link/desktop_shell.h"
 
 namespace andromeda {
 

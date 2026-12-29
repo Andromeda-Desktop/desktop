@@ -1,7 +1,7 @@
-#include "input/gesture_physics.h"
+#include "surface/gesture_physics.h"
 
 #include "check.h"
-#include "input/swipe_tracker.h"
+#include "surface/swipe_tracker.h"
 
 using andromeda::GesturePhysics;
 using andromeda::SwipeTracker;

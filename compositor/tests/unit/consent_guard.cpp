@@ -1,4 +1,4 @@
-#include "scene/consent_guard.h"
+#include "chrome/consent_guard.h"
 
 #include "check.h"
 

@@ -1,10 +1,10 @@
 #include "view/decoration.h"
 
 #include "core/color.h"
-#include "scene/appearance_settings.h"
 #include "scene/border_rect.h"
-#include "view/border_ring.h"
-#include "view/window_rule.h"
+#include "scene/border_ring.h"
+#include "settings/appearance_settings.h"
+#include "settings/window_rule.h"
 
 #include <algorithm>
 #include <chrono>

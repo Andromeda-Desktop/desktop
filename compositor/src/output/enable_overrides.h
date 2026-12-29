@@ -1,6 +1,6 @@
 #pragma once
 
-#include "output/identity.h"
+#include "settings/identity.h"
 
 #include <optional>
 #include <string>

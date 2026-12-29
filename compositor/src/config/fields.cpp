@@ -1,8 +1,8 @@
 #include "config/fields.h"
 
-#include "config/keybind_parse.h"
 #include "config/store.h"
 #include "core/log.h"
+#include "settings/keybind_parse.h"
 
 #include <algorithm>
 #include <cctype>

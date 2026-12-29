@@ -1,7 +1,7 @@
 #include "scene/surface_shadow.h"
 
 #include "design_tokens.h"
-#include "scene/appearance_settings.h"
+#include "settings/appearance_settings.h"
 
 #include <algorithm>
 #include <cmath>

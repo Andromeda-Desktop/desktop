@@ -1,4 +1,4 @@
-#include "server/surface_motion.h"
+#include "surface/surface_motion.h"
 
 #include "check.h"
 

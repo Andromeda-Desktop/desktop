@@ -1,8 +1,8 @@
 #include "output/format_sequence.h"
 
-#include "config/value_parse.h"
 #include "output/hdr_format.h"
 #include "output/sdr_format.h"
+#include "settings/value_parse.h"
 
 #include <drm_fourcc.h>
 #include <format>

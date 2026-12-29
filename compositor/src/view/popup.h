@@ -1,8 +1,8 @@
 #pragma once
+#include "chrome/opening_look.h"
+#include "chrome/popup_motion.h"
 #include "core/animation.h"
-#include "layer/opening_look.h"
 #include "scene/dsk_glass.h"
-#include "scene/popup_motion.h"
 #include "scene/surface_blur.h"
 #include "util/scene_node_ref.h"
 

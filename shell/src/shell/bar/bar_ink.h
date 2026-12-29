@@ -10,7 +10,7 @@
 enum class BarInk : std::uint8_t { Light, Dark };
 
 // The ink of the backdrop alone, whatever the bar had before: one wallpaper, one ink. The compositor holds a change back
-// until it lasts (compositor/src/layer/adapt_hold.h), so a backdrop near `flip` does not flicker.
+// until it lasts (compositor/src/scene/adapt_hold.h), so a backdrop near `flip` does not flicker.
 [[nodiscard]] constexpr BarInk barInkOver(float luminance, float flip) noexcept {
   return glass::bareInk(luminance, flip) == glass::Ink::Black ? BarInk::Dark : BarInk::Light;
 }

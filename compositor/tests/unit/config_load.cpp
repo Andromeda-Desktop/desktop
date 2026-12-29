@@ -1,6 +1,6 @@
 #include "check.h"
 #include "config/fields.h"
-#include "config/keybind_parse.h"
+#include "settings/keybind_parse.h"
 #include "config/managed_settings.h"
 #include "config/overrides.h"
 #include "config/resolve.h"

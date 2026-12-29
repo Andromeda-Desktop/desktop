@@ -1,14 +1,13 @@
 #pragma once
 
-#include "config/value_parse.h"
 #include "core/dirty.h"
 #include "core/precise_timer.h"
-#include "layer/role_inks.h"
 #include "model/still_port.h"
 #include "output/color_profile.h"
 #include "output/configured_commit.h"
 #include "output/cursor_plane_pace.h"
 #include "output/direct_scanout.h"
+#include "output/frame_pace.h"
 #include "output/frame_schedule.h"
 #include "output/hdr_metadata.h"
 #include "output/hdr_transition.h"
@@ -21,9 +20,10 @@
 #include "scene/effect_audio.h"
 #include "scene/effect_screens.h"
 #include "scene/effect_selection.h"
+#include "scene/role_inks.h"
+#include "settings/value_parse.h"
 #include "util/listener.h"
 #include "util/tracked.h"
-#include "view/frame_pace.h"
 
 #include <array>
 #include <chrono>

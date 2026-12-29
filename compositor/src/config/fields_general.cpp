@@ -2,7 +2,7 @@
 // and [screencast].
 
 #include "config/fields.h"
-#include "config/keybind_parse.h"
+#include "settings/keybind_parse.h"
 
 #include <algorithm>
 #include <array>

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "input/gesture_settings.h"
+#include "settings/gesture_settings.h"
 
 #include <cmath>
 #include <cstdint>

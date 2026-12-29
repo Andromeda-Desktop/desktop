@@ -1,4 +1,4 @@
-#include "input/dictation.h"
+#include "assist/dictation.h"
 
 #include "check.h"
 

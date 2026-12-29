@@ -1,7 +1,7 @@
 // Model test of SettingsCommits: random interleavings of version 2 requests, version 3 requests and commits, client
 // drops and event-loop turns. Every request carries a unique value id, so each visible value names its request.
 #include "check.h"
-#include "server/settings_commits.h"
+#include "seat/settings_commits.h"
 
 #include <algorithm>
 #include <array>

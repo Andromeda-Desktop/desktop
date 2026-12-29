@@ -1,10 +1,10 @@
 #pragma once
 
 #include "core/animation.h"
-#include "layer/role_inks.h"
+#include "scene/role_inks.h"
 #include "scene/surface_blur.h"
 #include "scene/surface_shadow.h"
-#include "server/dsk_surface.h"
+#include "surface/dsk_surface.h"
 
 #include <array>
 #include <optional>

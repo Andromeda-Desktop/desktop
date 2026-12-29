@@ -1,9 +1,9 @@
 #include "view/float_defaults.h"
 
 #include "layout/scrolling.h"
+#include "settings/window_rule.h"
 #include "view/floating.h"
 #include "view/size_hints.h"
-#include "view/window_rule.h"
 
 namespace andromeda {
 

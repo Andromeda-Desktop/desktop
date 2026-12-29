@@ -1,4 +1,4 @@
-#include "overview/app_icons.h"
+#include "chrome/app_icons.h"
 
 #include "check.h"
 #include "loop_pump.h"

@@ -1,5 +1,5 @@
 #include "check.h"
-#include "output/identity.h"
+#include "settings/identity.h"
 
 #include <string>
 

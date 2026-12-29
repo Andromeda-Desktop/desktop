@@ -1,6 +1,6 @@
 #include "scene/buffer_copy.h"
 
-#include "server/dsk_surface.h"
+#include "surface/dsk_surface.h"
 #include "wlr.h"
 
 namespace andromeda {

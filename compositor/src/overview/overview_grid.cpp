@@ -1,6 +1,6 @@
 #include "core/render_device.h"
 #include "overview/overview_internal.h"
-#include "scene/appearance_settings.h"
+#include "settings/appearance_settings.h"
 
 namespace andromeda {
 
@@ -52,25 +52,29 @@ namespace andromeda {
     const double x = lx - state.outputBox.x;
     const double y = ly - state.outputBox.y;
     const auto holds = [x, y](const ov::Rect& r) { return x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h; };
-    // The slot decides, not the enlarged desktop over it: a neighbour stays in reach while it is covered.
-    for (const ov::Card& card : state.placement.cards) {
-      if (holds(card.rect)) {
-        return card.workspace;
+    // The enlarged desktop owns everything it is drawn over: its windows lie over its neighbours' slots, and a press or
+    // a hover there is meant for them, not for the desktop hidden underneath. It owns the rect it has grown to so far,
+    // so a desktop that only starts to grow still leaves its neighbours in reach. The pointer leaving it is what hands
+    // the grid back to the slots.
+    if (state.gridTarget != nullptr) {
+      // The pointer over a covered + shrinks what covers it; until the + shows, a press belongs to the desktop drawn
+      // there.
+      if (state.placement.plus.has_value() && holds(*state.placement.plus)
+          && (hit == GridHit::Hover || gridUncovered(state, *state.placement.plus, nullptr) > ov::kPlusHitAlpha)) {
+        return std::nullopt;
+      }
+      const WorkspaceGroup* group = state.output->workspaceGroup();
+      const double lift = std::clamp(gridLift(state, state.gridTarget), 0.0, 1.0);
+      for (const ov::Card& card : state.placement.cards) {
+        if (group != nullptr
+            && group->workspaceAt(card.workspace) == state.gridTarget
+            && holds(ov::lerpRect(card.rect, ov::gridEnlarged(state.placedInput, card.rect), lift))) {
+          return card.workspace;
+        }
       }
     }
-    if (state.gridTarget == nullptr) {
-      return std::nullopt;
-    }
-    // The pointer over a covered + shrinks what covers it; until the + shows, a press belongs to the desktop drawn there.
-    if (state.placement.plus.has_value() && holds(*state.placement.plus)
-        && (hit == GridHit::Hover || gridUncovered(state, *state.placement.plus, nullptr) > ov::kPlusHitAlpha)) {
-      return std::nullopt;
-    }
-    const WorkspaceGroup* group = state.output->workspaceGroup();
     for (const ov::Card& card : state.placement.cards) {
-      if (group != nullptr
-          && group->workspaceAt(card.workspace) == state.gridTarget
-          && holds(ov::gridEnlarged(state.placedInput, card.rect))) {
+      if (holds(card.rect)) {
         return card.workspace;
       }
     }
