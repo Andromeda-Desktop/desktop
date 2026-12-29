@@ -9,6 +9,7 @@
 #include <optional>
 #include <pipewire/keys.h>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 #include <wp/wp.h>
 
@@ -65,7 +66,9 @@ struct WirePlumberMixer::Impl {
   mutable gint glibMaxPriority = G_PRIORITY_DEFAULT;
   mutable int glibPollTimeoutMs = -1;
 
-  Impl() {
+  std::function<bool()> serverUp;
+
+  explicit Impl(std::function<bool()> up) : serverUp(std::move(up)) {
     static gboolean s_wpInit = [] {
       wp_init(static_cast<WpInitFlags>(WP_INIT_PIPEWIRE | WP_INIT_SPA_TYPES));
       return TRUE;
@@ -80,7 +83,7 @@ struct WirePlumberMixer::Impl {
     // pumps, so their completion callbacks never fire and the mixer silently never activates.
     g_main_context_push_thread_default(context);
     if (!startSession()) {
-      kLog.warn("could not connect to PipeWire; retrying device volume control in the background");
+      kLog.warn("could not connect to PipeWire; no device volume control until it is there");
       resetSession(false);
       scheduleReconnect();
     }
@@ -211,15 +214,27 @@ struct WirePlumberMixer::Impl {
   }
 
   void scheduleReconnect() {
-    if (reconnectSource != nullptr) {
+    if (reconnectSource != nullptr || (serverUp && !serverUp())) {
       return;
     }
     kLog.info("retrying WirePlumber mixer connection in {}ms", reconnectDelayMs);
-    reconnectSource = g_timeout_source_new(reconnectDelayMs);
+    armReconnect(reconnectDelayMs);
+    reconnectDelayMs = std::min(reconnectDelayMs * 2, kReconnectMaxDelayMs);
+  }
+
+  // Every loop turn asks the context for its timeout again, so a new source needs no wake-up.
+  void armReconnect(guint delayMs) {
+    clearSource(reconnectSource);
+    reconnectSource = g_timeout_source_new(delayMs);
     g_source_set_callback(reconnectSource, &Impl::onReconnectTimer, this, nullptr);
     g_source_attach(reconnectSource, context);
-    reconnectDelayMs = std::min(reconnectDelayMs * 2, kReconnectMaxDelayMs);
-    g_main_context_wakeup(context);
+  }
+
+  void connectNow() {
+    if (core == nullptr) {
+      reconnectDelayMs = kReconnectInitialDelayMs;
+      armReconnect(0);
+    }
   }
 
   static gboolean onReconnectTimer(gpointer data) noexcept {
@@ -688,10 +703,13 @@ struct WirePlumberMixer::Impl {
   }
 };
 
-WirePlumberMixer::WirePlumberMixer() : m_impl(std::make_unique<Impl>()) {}
+WirePlumberMixer::WirePlumberMixer(std::function<bool()> serverUp)
+    : m_impl(std::make_unique<Impl>(std::move(serverUp))) {}
 WirePlumberMixer::~WirePlumberMixer() = default;
 
 bool WirePlumberMixer::ready() const noexcept { return m_impl->ready; }
+
+void WirePlumberMixer::connectNow() { m_impl->connectNow(); }
 
 void WirePlumberMixer::setVolume(std::uint32_t id, float volume) { m_impl->requestVolume(id, volume); }
 

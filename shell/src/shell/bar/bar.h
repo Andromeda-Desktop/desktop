@@ -241,6 +241,8 @@ private:
   [[nodiscard]] std::vector<InputRect> hidingInputRegion(const BarInstance& instance, int surfW, int surfH) const;
   void startHideFadeOut(BarInstance& instance);
   void applyBackgroundPalette(BarInstance& instance);
+  // Has the compositor measure the backdrop under a bar whose ink follows it.
+  void syncBackdropProbe(BarInstance& instance);
   // Turns liquid glass on for an islands bar; true when the compositor runs it.
   bool syncIslandLiquid(BarInstance& instance);
   // Islands as dsk shapes (v10): clip and radius from the island boxes, material from the glass slider. False when
