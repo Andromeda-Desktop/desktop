@@ -47,6 +47,8 @@ namespace andromeda {
     }
     m_kind = kind;
     m_guard.asked(ConsentGuard::Clock::now());
+    // Above the still of a screenshot, which would hide the question and leave its keys. A lock raises its own tree again.
+    wlr_scene_node_raise_to_top(&m_parent->node);
     render();
   }
 
