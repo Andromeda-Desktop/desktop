@@ -2356,8 +2356,15 @@ namespace andromeda {
     } else {
       requestTick();
     }
+    releaseLatched();
+  }
+
+  void Output::releaseLatched() {
     if (FifoManager* fifo = m_model.protocols.fifo.get()) {
       fifo->latched(m_output);
+    }
+    if (CommitTimingManager* commitTiming = m_model.protocols.commitTiming.get()) {
+      commitTiming->releaseReady();
     }
   }
 
@@ -3142,7 +3149,9 @@ namespace andromeda {
     if (owner == nullptr) {
       return targetNs;
     }
-    return frameForTargetNs(targetNs, monotonicNsec(), owner->m_lastPresentNs, owner->m_refreshNs, LateLatch::kStale);
+    return frameForTargetNs(
+        targetNs, monotonicNsec(), owner->m_lastPresentNs, owner->m_refreshNs, LateLatch::kStale, owner->m_flipNs
+    );
   }
 
   void Output::scheduleFullFrame() {
@@ -3696,6 +3705,12 @@ namespace andromeda {
           SceneCommit observation(*this, state, false, zoom);
           errno = 0;
           commitOk = wlr_output_commit_state(m_output, &state);
+          if (commitOk) {
+            // A modeset moves the vblanks, and a tearing flip waits for none.
+            const uint64_t vblankNs = latestVblankNs(monotonicNsec(), m_lastPresentNs, m_refreshNs);
+            const bool paced = m_output->frame_pending && !state.allow_reconfiguration && !state.tearing_page_flip;
+            m_flipNs = paced && vblankNs != 0 ? vblankNs + m_refreshNs : 0;
+          }
           // A held frame that had to be drawn after all says nothing about the margin.
           if (commitOk && observation.plainScanout()) {
             m_lateLatch.committed();
@@ -3826,8 +3841,8 @@ namespace andromeda {
     m_model.ports.events->outputFrameEnded(*this);
 
     // After the commit, so an update a barrier held is latched no earlier than the next frame.
-    if (FifoManager* fifo = m_model.protocols.fifo.get(); fifo != nullptr && !frame.callbacksHeld) {
-      fifo->latched(m_output);
+    if (!frame.callbacksHeld) {
+      releaseLatched();
     }
 
     pollBackdrops();
@@ -3916,12 +3931,17 @@ namespace andromeda {
     }
 #endif
     if (event->presented) {
-      const bool fixedRefresh =
-          event->refresh > 0 && m_output->adaptive_sync_status != WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
+      int refresh = event->refresh;
+#ifdef ANDROMEDA_TEST_IPC
+      if (s_headlessRefreshNs != 0 && wlr_output_is_headless(m_output)) {
+        refresh = s_headlessRefreshNs;
+      }
+#endif
+      const bool fixedRefresh = refresh > 0 && m_output->adaptive_sync_status != WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
       m_lastPresentNs = fixedRefresh
           ? static_cast<uint64_t>(event->when.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(event->when.tv_nsec)
           : 0;
-      m_refreshNs = fixedRefresh ? static_cast<uint64_t>(event->refresh) : 0;
+      m_refreshNs = fixedRefresh ? static_cast<uint64_t>(refresh) : 0;
       m_lastPresentSeq = event->seq;
       m_lateLatch.presented(m_lastPresentNs);
       timespec handled{};
