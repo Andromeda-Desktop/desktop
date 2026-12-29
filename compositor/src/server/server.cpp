@@ -102,6 +102,7 @@
 #include "util/private_state_file.h"
 #include "util/surface_client.h"
 #include "view/close_snapshots.h"
+#include "view/popup.h"
 #include "view/view.h"
 #include "wlr.h"
 #include "workspace/scratchpad.h"
@@ -1022,8 +1023,8 @@ namespace andromeda {
           wlr_scene_node_set_capture_excluded(&tree->node, on);
         }
       };
-      if (const wlr_xdg_popup* popup = wlr_xdg_popup_try_from_wlr_surface(root)) {
-        set(static_cast<wlr_scene_tree*>(popup->base->data));
+      if (wlr_xdg_popup_try_from_wlr_surface(root) != nullptr) {
+        set(Popup::treeOf(root));
         if (View* view = View::fromSurface(root)) {
           view->refreshCaptureHidden();
         }

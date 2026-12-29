@@ -522,6 +522,13 @@ popup_client = executable(
   dependencies: [wayland_client_dep],
 )
 
+# Harness helper that names an unplaced or gone popup as the parent of another.
+popup_parent_client = executable(
+  'popup-parent-client',
+  ['harness/clients/popup_parent_client.cpp', xdg_shell_client_h, xdg_shell_client_c],
+  dependencies: [wayland_client_dep],
+)
+
 # Harness helper whose whole content is drawn by a full-window desynchronized
 # wl_subsurface, the way Firefox presents its chrome and web content.
 subsurface_client = executable(
@@ -929,6 +936,7 @@ harness_client_targets = [
   activation_token_client,
   unmap_client,
   popup_client,
+  popup_parent_client,
   subsurface_client,
   sync_subsurface_client,
   fractional_client,
