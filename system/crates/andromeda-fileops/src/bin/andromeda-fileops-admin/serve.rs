@@ -180,8 +180,9 @@ fn copy_at(
             copied.map_err(|e| undo(to, to_name, shown, e))
         }
         FileType::RegularFile => {
-            let src =
-                openat(from, name, OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::empty()).map_err(&err)?;
+            // Never waits: a pipe put in the file's place since the look has no writer, and is refused below.
+            let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+            let src = openat(from, name, flags, Mode::empty()).map_err(&err)?;
             let now = fstat(&src).map_err(&err)?;
             if now.st_ino != st.st_ino || now.st_dev != st.st_dev {
                 return Err(format!("{}: changed while it was being copied", shown.display()));
