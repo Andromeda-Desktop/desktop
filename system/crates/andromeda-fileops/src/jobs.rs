@@ -824,7 +824,7 @@ impl Manager {
                 if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\0']) {
                     return Err(zbus::fdo::Error::InvalidArgs(format!("bad trash name '{name}'")));
                 }
-                trash::read_info(&dir, &name)
+                trash::restorable(&dir, &name)
                     .map(UndoStep::Trashed)
                     .map_err(|e| zbus::fdo::Error::Failed(format!("{}: {e}", dir.display())))
             })

@@ -7,6 +7,7 @@ mod databases;
 mod guard;
 mod helper;
 mod migrations;
+mod named;
 mod snapshot;
 #[cfg(feature = "apt")]
 #[path = "transaction_apt.rs"]

@@ -12,6 +12,7 @@
 #include "scripting/plugin_catalog.h"
 #include "scripting/plugin_git.h"
 #include "scripting/plugin_manifest.h"
+#include "scripting/plugin_permissions.h"
 #include "scripting/plugin_registry.h"
 #include "scripting/plugin_source_locks.h"
 #include "scripting/plugin_source_paths.h"
@@ -512,14 +513,56 @@ namespace scripting {
 
     applyPluginSourcesToRegistry(PluginRegistry::instance(), pc);
 
+    if (!m_applied && PluginGrants::instance().firstStart()) {
+      for (const auto& id : pc.enabled) {
+        if (const auto* manifest = PluginRegistry::instance().findManifest(id); manifest != nullptr) {
+          PluginGrants::instance().allow(id, manifest->permissions);
+        }
+      }
+      PluginGrants::instance().save();
+    }
+
     m_lastApplied = pc;
     m_lastManifests = std::move(manifests);
     m_applied = true;
+    tellMissingPermissions();
     // Config changes already drive Application's normal reload callbacks.
     // Manifest-only edits need the same reconciliation as a source update.
     if (configUnchanged && m_onChanged) {
       m_onChanged();
     }
+  }
+
+  void PluginManager::tellMissingPermissions() {
+    for (const auto& id : m_config.config().features.get<PluginsConfig>().enabled) {
+      const auto* manifest = PluginRegistry::instance().findManifest(id);
+      if (manifest == nullptr || PluginGrants::instance().allows(id, manifest->permissions)
+          || !m_toldPermissions.insert(id).second) {
+        continue;
+      }
+      kLog.info("plugin '{}' asks for more than it was allowed: it runs without that", id);
+      notify::info(
+          kShellNotificationAppName, i18n::tr("plugins.wants-permissions.title", "plugin", manifest->name),
+          i18n::tr("plugins.wants-permissions.body"), NoticeTarget::SettingsPage{"plugins"}
+      );
+    }
+  }
+
+  void PluginManager::allow(const std::string& pluginId, const PluginPermissions& permissions) {
+    PluginGrants::instance().allow(pluginId, permissions);
+    PluginGrants::instance().save();
+    m_toldPermissions.erase(pluginId);
+    if (!std::ranges::contains(m_config.config().features.get<PluginsConfig>().enabled, pluginId)) {
+      (void)enable(pluginId);
+      return;
+    }
+    // On already, with its files in place: only off and on, since its scripts read what they may do when they start.
+    disable(pluginId);
+    setPluginEnabled(m_config, pluginId, true);
+    if (m_onEnabled) {
+      m_onEnabled(pluginId);
+    }
+    refresh();
   }
 
   EnableResult PluginManager::enable(std::string_view pluginId) {
@@ -572,6 +615,7 @@ namespace scripting {
       bool timedOut = false;
       std::uint32_t pluginApiVersion = 0;
       std::string error;
+      PluginManifest found;
 
       if (offering.has_value() && offering->source.kind == PluginSourceKind::Git) {
         if (offering->entry.resolvedRevision.empty()) {
@@ -590,6 +634,7 @@ namespace scripting {
             timedOut = materialized.timedOut;
             pluginApiVersion = materialized.pluginApiVersion;
             error = std::move(materialized.error);
+            found = std::move(materialized.manifest);
           }
         }
       } else if (offering.has_value()) {
@@ -601,9 +646,21 @@ namespace scripting {
           pluginApiVersion = manifest->pluginApiVersion;
         } else {
           ok = manifest.has_value();
+          if (ok) {
+            found = *manifest;
+          }
         }
-      } else if (localPluginIds().contains(id)) {
-        ok = true; // implicit local dev plugin, already on disk
+      } else if (localPluginIds().contains(id)) { // implicit local dev plugin, already on disk
+        std::error_code ec;
+        for (const auto& dir : std::filesystem::directory_iterator(std::filesystem::path(FileUtils::dataDir()) / "plugins", ec)) {
+          if (auto manifest = parsePluginManifest(dir.path() / "plugin.toml", nullptr); manifest.has_value() && manifest->id == id) {
+            found = std::move(*manifest);
+            ok = true;
+          }
+        }
+        if (!ok) {
+          error = "its plugin.toml cannot be read";
+        }
       } else {
         error = "no plugin '" + id + "' found in any source";
       }
@@ -616,7 +673,7 @@ namespace scripting {
         source = std::move(offering->source);
       }
       DeferredCall::callLater([alive, this, id, request, source = std::move(source), ok, incompatible, timedOut,
-                               elapsedMs, pluginApiVersion, error = std::move(error)] mutable {
+                               elapsedMs, pluginApiVersion, error = std::move(error), found = std::move(found)] mutable {
         if (alive.expired()) {
           return;
         }
@@ -628,6 +685,11 @@ namespace scripting {
         if (source.has_value()
             && !std::ranges::contains(m_config.config().features.get<PluginsConfig>().sources, *source)) {
           kLog.info("not enabling '{}': its source '{}' was removed or changed meanwhile", id, source->name);
+        } else if (ok && !PluginGrants::instance().allows(id, found.permissions)) {
+          kLog.info("plugin '{}' waits for the user to allow what it asks for", id);
+          if (m_onPermissionsWanted) {
+            m_onPermissionsWanted(found);
+          }
         } else if (ok) {
           kLog.info("enabling plugin '{}' (resolved + exported in {:.0F}ms)", id, elapsedMs);
           const bool wasEnabled = std::ranges::contains(m_config.config().features.get<PluginsConfig>().enabled, id);
@@ -721,6 +783,7 @@ namespace scripting {
       return;
     }
     kLog.info("removing plugin '{}'", pluginId);
+    PluginGrants::instance().forget(pluginId);
     cancelEnable(pluginId);
     const bool wasEnabled = std::ranges::contains(m_config.config().features.get<PluginsConfig>().enabled, pluginId);
     const auto* manifest = wasEnabled ? PluginRegistry::instance().findManifest(pluginId) : nullptr;
@@ -1028,6 +1091,7 @@ namespace scripting {
         if (sourceRevisionChanged || materialized) {
           m_lastManifests = manifestSnapshot(m_config.config().features.get<PluginsConfig>());
           PluginRegistry::instance().scan(); // re-parse manifests; live .luau changes hot-reload via file watch
+          tellMissingPermissions();
           if (m_onChanged) {
             m_onChanged(); // rebuild bar + reconcile services for the new revision
           }

@@ -534,6 +534,7 @@ namespace xdpu {
       bool done = false;
       std::optional<Session::DynamicMode> waitingMode;
       std::optional<Session::DynamicMode> requestedDynamicMode;
+      std::optional<std::chrono::steady_clock::time_point> grantedAt; // of the choice this share follows, if any
       uint64_t screenCastSerial = 0;
       CaptureCursorMode captureCursorMode = CaptureCursorMode::Hidden;
       std::string parentWindow;
@@ -605,6 +606,7 @@ namespace xdpu {
         Session::DynamicMode mode = Session::DynamicMode::Manual;
         std::optional<Session::Selection> target;
         bool shareSound = false;
+        std::optional<std::chrono::steady_clock::time_point> givenAt; // when the user chose it; none: they are choosing
       };
 
       // The share this app was given just now, or is starting now. A share that merely still runs is no consent for
@@ -614,7 +616,9 @@ namespace xdpu {
           return std::nullopt;
         }
         if (const DynamicGrant* grant = portal.recentGrant(session->appId())) {
-          return JoinedShare{.mode = grant->mode, .target = grant->target, .shareSound = grant->shareSound};
+          return JoinedShare{
+              .mode = grant->mode, .target = grant->target, .shareSound = grant->shareSound, .givenAt = grant->createdAt
+          };
         }
         const auto operation = std::ranges::find_if(portal.inflight, [this](const auto& candidate) {
           return candidate.get() != this
@@ -628,7 +632,8 @@ namespace xdpu {
         return JoinedShare{
             .mode = *(*operation)->requestedDynamicMode,
             .target = other.selections().empty() ? std::nullopt : std::optional(other.selections().front()),
-            .shareSound = other.shareSound()
+            .shareSound = other.shareSound(),
+            .givenAt = (*operation)->grantedAt
         };
       }
 
@@ -650,6 +655,7 @@ namespace xdpu {
           target = portal.followTarget(joined->mode);
         }
         session->setShareSound(joined->shareSound);
+        grantedAt = joined->givenAt; // a follow-up does not start the two seconds again
         if (target) {
           startDynamic(std::move(*target), joined->mode);
         } else {
@@ -1018,7 +1024,7 @@ namespace xdpu {
             const auto& chosen = session->selections();
             portal.rememberDynamicGrant(
                 session->appId(), *mode, chosen.empty() ? std::nullopt : std::optional(chosen.front()),
-                session->shareSound()
+                session->shareSound(), grantedAt
             );
           }
         }
@@ -1030,13 +1036,14 @@ namespace xdpu {
     std::set<std::shared_ptr<StartOperation>> inflight;
 
     void rememberDynamicGrant(
-        const std::string& appId, Session::DynamicMode mode, std::optional<Session::Selection> target, bool sound
+        const std::string& appId, Session::DynamicMode mode, std::optional<Session::Selection> target, bool sound,
+        std::optional<std::chrono::steady_clock::time_point> givenAt
     ) {
       if (appId.empty() || mode == Session::DynamicMode::Static) {
         return;
       }
       dynamicGrants[appId] = DynamicGrant{
-          screenCastCommand.serial, mode, std::move(target), std::chrono::steady_clock::now(), sound
+          screenCastCommand.serial, mode, std::move(target), givenAt.value_or(std::chrono::steady_clock::now()), sound
       };
     }
 
@@ -1104,7 +1111,8 @@ namespace xdpu {
           if (followed && *followed != Session::DynamicMode::Manual) {
             session->setDynamicMode(Session::DynamicMode::Manual);
             rememberDynamicGrant(
-                session->appId(), Session::DynamicMode::Manual, followTarget(*followed), session->shareSound()
+                session->appId(), Session::DynamicMode::Manual, followTarget(*followed), session->shareSound(),
+                std::nullopt
             );
           }
           continue;
@@ -1112,7 +1120,7 @@ namespace xdpu {
         session->setDynamicMode(mode);
         session->setDynamicTarget(selection);
         if (selection && session->hasDynamicStreams()) {
-          rememberDynamicGrant(session->appId(), mode, selection, session->shareSound());
+          rememberDynamicGrant(session->appId(), mode, selection, session->shareSound(), std::nullopt);
         }
       }
       const auto operations = inflight;

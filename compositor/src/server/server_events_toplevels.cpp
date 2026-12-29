@@ -327,6 +327,12 @@ namespace andromeda {
     if (popup->parent == nullptr || wlr_xdg_surface_try_from_wlr_surface(popup->parent) == nullptr) {
       return;
     }
+    // A popup whose parent has no tree, or no longer, has no place: it is dismissed.
+    if (Popup::parentTree(popup) == nullptr) {
+      kLog.debug("popup without a placed parent dismissed");
+      wlr_xdg_popup_destroy(popup);
+      return;
+    }
     View* owner = View::fromSurface(popup->parent);
     new Popup(self->m_model, popup, nullptr, owner != nullptr ? owner->captureTree() : nullptr);
   }

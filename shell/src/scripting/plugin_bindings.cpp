@@ -7,6 +7,7 @@
 #include "ui/ui_tree.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 #include <optional>
@@ -834,11 +835,17 @@ namespace {
       {nullptr, nullptr},
   };
 
+  // The commands of idle steps, session actions and tools. Anything a plugin may know of a setting else is fine.
+  bool isCommandKey(std::string_view key) { return key == "command" || key.ends_with("_command"); }
+
   void pushTomlNode(lua_State* L, const toml::node& node) {
     luaL_checkstack(L, 4, "andromeda.getSetting");
     if (const auto* table = node.as_table()) {
       lua_createtable(L, 0, static_cast<int>(table->size()));
       for (const auto& [key, value] : *table) {
+        if (isCommandKey(key.str())) {
+          continue;
+        }
         lua_pushlstring(L, key.str().data(), key.str().size());
         pushTomlNode(L, value);
         lua_settable(L, -3);
@@ -915,7 +922,19 @@ namespace scripting {
   }
 
   int pushConfigSetting(lua_State* L, const toml::table& config, std::string_view path) {
-    const auto view = config.at_path(path);
+    // Not for plugins: accounts and private calendar addresses, where the user lives, servers, and the commands that run
+    // on events. Nor the whole table, which holds them.
+    constexpr std::array<std::string_view, 5> kPrivate{"calendar", "hooks", "location", "plugins", "storage"};
+    const toml::path parsed(path);
+    if (parsed.empty() || parsed[0].type() != toml::path_component_type::key
+        || std::ranges::contains(kPrivate, parsed[0].key())
+        || std::ranges::any_of(parsed, [](const toml::path_component& part) {
+             return part.type() == toml::path_component_type::key && isCommandKey(part.key());
+           })) {
+      lua_pushnil(L);
+      return 1;
+    }
+    const auto view = config.at_path(parsed);
     if (!view.node()) {
       lua_pushnil(L);
       return 1;

@@ -13,6 +13,7 @@
 struct wlr_xdg_popup;
 struct wlr_xdg_popup_configure;
 struct wlr_scene_tree;
+struct wlr_surface;
 
 namespace andromeda {
 
@@ -27,6 +28,11 @@ namespace andromeda {
     // `parentTree` null: the parent's own scene tree. `captureTree` null: no window capture shows this popup.
     Popup(const ModelContext& model, wlr_xdg_popup* popup, wlr_scene_tree* parentTree, wlr_scene_tree* captureTree);
     ~Popup() override;
+
+    // The scene tree of the window or popup that `popup` names as its parent; null when that one has none, or no longer.
+    static wlr_scene_tree* parentTree(const wlr_xdg_popup* popup);
+    // The scene tree of the live popup on `surface`, else null.
+    static wlr_scene_tree* treeOf(const wlr_surface* surface);
 
     Popup(const Popup&) = delete;
     Popup& operator=(const Popup&) = delete;
@@ -84,8 +90,10 @@ namespace andromeda {
     RoleInks m_inks;
     std::optional<DskSurfaceManager::AnnouncedGlass> m_announced;
     OpeningLook m_look;
-    // The tree of the toplevel or layer surface at the root of this popup's chain, and this popup's surfaces.
+    // The tree of the toplevel or layer surface at the root of this popup's chain, this popup's own tree, which goes with
+    // its parent's, and this popup's surfaces.
     SceneNodeRef<wlr_scene_tree> m_host;
+    SceneNodeRef<wlr_scene_tree> m_tree;
     SceneNodeRef<wlr_scene_tree> m_surfaces;
     PopupMotion m_motion;
     // Its client animates its popups itself.

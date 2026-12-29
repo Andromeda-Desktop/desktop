@@ -98,6 +98,7 @@ pick() { # command, name, picture
   action "$1"
   wait_log "$m" "location $SRC\$" || fail "$1 opened no dialog at the file's folder"
   settle; shot "$3"
+  sleep 0.8 # the dialog takes a yes only after a moment with the focus (app/consent_pause.h)
 }
 pick file.copy-to a.txt 3-copy-to
 m=$(mark); action go "[<'$DST'>]"

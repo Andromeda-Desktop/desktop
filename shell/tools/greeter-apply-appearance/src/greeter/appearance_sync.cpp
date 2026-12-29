@@ -123,6 +123,17 @@ namespace greeter::appearance {
         return false;
       }
 
+      // Any account at the screen chooses this picture, and the login screen decodes it: only the two formats whose
+      // decoder is memory-safe (Wuffs). The shell makes a JPEG of every other one.
+      std::array<unsigned char, 8> magic{};
+      constexpr std::array<unsigned char, 8> kPng{0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
+      if (::pread(sourceFd, magic.data(), magic.size(), 0) != static_cast<ssize_t>(magic.size())
+          || (magic != kPng && !(magic[0] == 0xFF && magic[1] == 0xD8 && magic[2] == 0xFF))) {
+        ::close(sourceFd);
+        errorOut = "staged wallpaper is neither a PNG nor a JPEG: '" + source.string() + "'";
+        return false;
+      }
+
       std::string temporary = (destination.parent_path() / ".wallpaper.tmp.XXXXXX").string();
       const int destinationFd = ::mkstemp(temporary.data());
       if (destinationFd < 0) {

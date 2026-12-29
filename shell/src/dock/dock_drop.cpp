@@ -3,7 +3,12 @@
 #include "net/uri.h"
 #include "app_catalog/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
+#include "util/string_utils.h"
 
+#include <algorithm>
+#include <cctype>
+#include <optional>
+#include <string_view>
 #include <vector>
 
 
@@ -46,6 +51,72 @@ namespace shell::dock {
       }
       return out;
     }
+
+    enum class Quote { None, Double, Single };
+
+    // Past the backslashes at `at`, and past the quote behind them when they make it a part of the argument: each pair is
+    // one after the desktop-string decode, and one of those escapes the quote.
+    std::size_t pastEscapes(const std::string& exec, std::size_t at) {
+      const std::size_t end = std::min(exec.find_first_not_of('\\', at), exec.size());
+      return end < exec.size() && exec[end] == '"' && (end - at) / 2 % 2 == 1 ? end + 1 : end;
+    }
+
+    // The end of the argument whose quote opened at `open`.
+    std::size_t closingQuote(const std::string& exec, std::size_t open) {
+      std::size_t at = open + 1;
+      while (at < exec.size() && exec[at] != exec[open]) {
+        at = exec[at] == '\\' && exec[open] == '"' ? pastEscapes(exec, at) : at + 1;
+      }
+      return at;
+    }
+
+    // The quote that a shell is in at the end of `text`, the script of an Exec=sh -c "…" up to the file. Nothing: it is
+    // in a command substitution, or behind more escapes than are read here.
+    std::optional<Quote> shellQuoteAfter(std::string_view text) {
+      Quote quote = Quote::None;
+      for (std::size_t i = 0; i < text.size(); ++i) {
+        std::size_t escapes = 0;
+        while (i < text.size() && text[i] == '\\') {
+          ++escapes;
+          ++i;
+        }
+        const char c = i < text.size() ? text[i] : '\0';
+        if (escapes > 2 || c == '`' || (c == '$' && text.substr(i).starts_with("$("))) {
+          return std::nullopt;
+        }
+        if (c == '"' && quote != Quote::Single) {
+          quote = quote == Quote::None ? Quote::Double : Quote::None;
+        } else if (c == '\'' && quote != Quote::Double) {
+          quote = quote == Quote::None ? Quote::Single : Quote::None;
+        }
+      }
+      return quote;
+    }
+
+    bool plainName(const std::string& value) {
+      return std::ranges::all_of(value, [](const char c) {
+        return static_cast<unsigned char>(c) >= 0x80 || std::isalnum(static_cast<unsigned char>(c)) != 0
+            || std::string_view("/._-:%+,=@").contains(c);
+      });
+    }
+
+    // `value` as the script of a shell takes it where the entry has the file, so that it stays the name of a file; none
+    // where it cannot.
+    std::optional<std::string> inScript(const std::string& value, std::optional<Quote> quote) {
+      if (plainName(value)) {
+        return value;
+      }
+      if (!quote.has_value()) {
+        return std::nullopt;
+      }
+      switch (*quote) {
+        case Quote::None: return StringUtils::shellQuote(value);
+        case Quote::Double:
+          return value.find_first_of("$`\"\\\n") == std::string::npos ? std::optional(value) : std::nullopt;
+        case Quote::Single: return value.contains('\'') ? std::nullopt : std::optional(value);
+      }
+      return std::nullopt;
+    }
   } // namespace
 
   bool takesFiles(const DesktopEntry& entry) {
@@ -81,40 +152,61 @@ namespace shell::dock {
       return {};
     }
     // Codes are replaced where they stand, also inside a word (Exec=app --open=%f); "%%" stays for the later pass.
+    // Empty: an entry whose shell would read the name of a file as a command.
     const auto expand = [&](const std::vector<std::string>& batch) {
-      const auto joined = [&](bool inDouble) {
+      bool refused = false;
+      Quote quote = Quote::None;
+      std::size_t open = 0;    // where `quote` opened
+      bool spaced = false;     // the argument so far has a space in it, so it may be a shell's script
+      const auto joined = [&](std::size_t at) {
+        const std::string_view line = exec;
+        const bool script = quote == Quote::None
+            ? spaced
+            : line.substr(open, closingQuote(exec, open) - open).find_first_of(" \t;&|") != std::string_view::npos;
+        const auto inner = quote == Quote::None ? std::nullopt : shellQuoteAfter(line.substr(open + 1, at - open - 1));
         std::string text;
         for (const std::string& item : batch) {
-          text += (text.empty() ? "" : " ") + (inDouble ? doubleQuoted(item) : quoted(item));
+          const auto value = script ? inScript(item, inner) : std::optional(item);
+          refused = refused || !value.has_value();
+          const std::string shown = value.value_or(std::string{});
+          const std::string word = quoted(shown);
+          text += (text.empty() ? "" : " ")
+              + (quote == Quote::None         ? word
+                     : quote == Quote::Double ? doubleQuoted(shown)
+                                              : word.substr(1, word.size() - 2));
         }
         return text;
       };
       std::string out;
-      bool inDouble = false;
       for (std::size_t i = 0; i < exec.size(); ++i) {
-        if (exec[i] == '\\' && i + 1 < exec.size()) {
-          out += exec[i];
-          out += exec[++i];
+        const char c = exec[i];
+        if (c == '\\' && quote == Quote::Double) {
+          const std::size_t past = pastEscapes(exec, i);
+          out.append(exec, i, past - i);
+          i = past - 1;
           continue;
         }
-        if (exec[i] == '"') {
-          inDouble = !inDouble;
+        if (quote == Quote::None && (c == '"' || c == '\'')) {
+          quote = c == '"' ? Quote::Double : Quote::Single;
+          open = i;
+        } else if (quote != Quote::None && c == exec[open]) {
+          quote = Quote::None;
+        } else if (c == ' ' || c == '\t') {
+          spaced = quote != Quote::None;
         }
-        if (exec[i] == '%' && i + 1 < exec.size()) {
-          const char code = exec[i + 1];
+        if (c == '%' && i + 1 < exec.size()) {
+          const char code = exec[++i];
           if (code == 'f' || code == 'F' || code == 'u' || code == 'U') {
-            out += joined(inDouble);
-            ++i;
-            continue;
+            out += joined(i - 1);
+          } else {
+            out += c;
+            out += code;
           }
-          out += exec[i];
-          out += code;
-          ++i;
           continue;
         }
-        out += exec[i];
+        out += c;
       }
-      return out;
+      return refused ? std::string{} : out;
     };
     std::vector<std::string> out;
     if (single) {
@@ -124,6 +216,7 @@ namespace shell::dock {
     } else {
       out.push_back(expand(items));
     }
+    std::erase(out, std::string{});
     return out;
   }
 

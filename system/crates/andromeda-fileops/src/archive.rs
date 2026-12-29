@@ -19,6 +19,10 @@ pub const MAX_ENTRIES: u64 = 1_000_000;
 const FREE_SPACE_RESERVE: u64 = 256 << 20;
 const CHUNK: usize = 1 << 20;
 const MAX_LINK_TARGET: u64 = 4096;
+/// Bytes of paths that a list, or an extract's waiting links, keep in memory: long names pack to almost nothing.
+const MAX_NAMES: usize = 64 << 20;
+/// Bytes of a tar before an entry that say more about it (long names, pax records); the tar crate keeps them whole.
+const MAX_TAR_HEAD: u64 = 1 << 20;
 /// `ListArchive` reads a tar to its end: past this many decoded bytes or this time it gives up (`TooLarge`).
 const LIST_MAX_BYTES: u64 = 16 << 30;
 const LIST_MAX_TIME: Duration = Duration::from_secs(30);
@@ -59,11 +63,15 @@ struct Guard<'a, R> {
     inner: R,
     limits: &'a Limits<'a>,
     read: u64,
+    /// Where a tar's next entry has to have begun.
+    until: &'a Cell<u64>,
 }
 
 impl<R: Read> Read for Guard<'_, R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        match self.limits.check(self.read) {
+        let checked =
+            if self.read > self.until.get() { Err(ArchiveError::TooLarge) } else { self.limits.check(self.read) };
+        match checked {
             Ok(()) => {}
             Err(ArchiveError::TooLarge) => return Err(io::Error::other(Stopped(true))),
             Err(_) => return Err(io::Error::other(Stopped(false))),
@@ -530,7 +538,7 @@ fn walk_7z(
         // limits, and a stopped walk does not drain at all.
         let result = result.and_then(|go_on| {
             if go_on {
-                let mut guard = Guard { inner: data, limits, read: 0 };
+                let mut guard = Guard { inner: data, limits, read: 0, until: &Cell::new(u64::MAX) };
                 io::copy(&mut guard, &mut io::sink()).map_err(|e| unguard(e.into()))?;
             }
             Ok(go_on)
@@ -566,9 +574,14 @@ fn walk_tar(
     limits: &Limits<'_>,
     each: &mut dyn FnMut(Item<'_>) -> Result<bool, ArchiveError>,
 ) -> Result<(), ArchiveError> {
-    let mut tar = tar::Archive::new(Guard { inner: tar_stream(path, codec)?, limits, read: 0 });
+    let until = Cell::new(MAX_TAR_HEAD);
+    let mut tar = tar::Archive::new(Guard { inner: tar_stream(path, codec)?, limits, read: 0, until: &until });
     for entry in tar.entries()? {
         let mut entry = entry?;
+        // Of a sparse file `size` counts the holes, which the archive does not hold.
+        let sparse = entry.header().entry_type() == tar::EntryType::GNUSparse;
+        let held = if sparse { entry.header().entry_size()? } else { entry.size() };
+        until.set(entry.raw_file_position().saturating_add(held).saturating_add(MAX_TAR_HEAD));
         let Some(inner) = checked_path(&entry.path_bytes())? else { continue };
         let header = entry.header();
         let (kind, hard_link) = match header.entry_type() {
@@ -592,11 +605,12 @@ fn walk_tar(
 
 /// Every entry, in archive order. An encrypted 7z header without the password is `PasswordNeeded`.
 pub fn list(path: &Path) -> Result<Vec<Entry>, ArchiveError> {
-    let mut out = Vec::new();
+    let (mut out, mut names) = (Vec::new(), 0);
     let limits = Limits { stop: &|| false, max_bytes: LIST_MAX_BYTES, deadline: Some(Instant::now() + LIST_MAX_TIME) };
     walk(path, "", false, &limits, &mut |item| {
+        names += item.entry.path.as_os_str().len();
         out.push(item.entry);
-        if out.len() as u64 > MAX_ENTRIES {
+        if out.len() as u64 > MAX_ENTRIES || names > MAX_NAMES {
             return Err(ArchiveError::TooLarge);
         }
         Ok(true)
@@ -655,6 +669,8 @@ struct Writer<'a> {
     budget: u64,
     /// Links wait until every file and folder is written; then each is checked against the final tree.
     links: Vec<(PathBuf, Vec<u8>)>,
+    /// Bytes in `links`.
+    link_names: usize,
 }
 
 fn io_err(e: ArchiveError) -> io::Error {
@@ -707,7 +723,12 @@ impl Writer<'_> {
                 self.folders(rel)?;
             }
             Kind::Link => {
-                self.links.push((rel.to_path_buf(), item.link.unwrap_or_default()));
+                let target = item.link.unwrap_or_default();
+                self.link_names += rel.as_os_str().len() + target.len();
+                if self.link_names > MAX_NAMES {
+                    return Err(ArchiveError::TooLarge);
+                }
+                self.links.push((rel.to_path_buf(), target));
                 return Ok(());
             }
             Kind::File if item.hard_link => {
@@ -866,6 +887,7 @@ pub fn extract(
         entries: 0,
         budget: free_space(dest).saturating_sub(FREE_SPACE_RESERVE),
         links: Vec::new(),
+        link_names: 0,
     };
     // Each pick lands under its own name; two picks with one name get a "(copy)" name.
     let mut picks: Vec<(&Path, PathBuf)> = Vec::new();
@@ -1510,6 +1532,42 @@ mod tests {
                 (PathBuf::from("docs/sub/b.txt"), Kind::File, 4),
             ]
         );
+    }
+
+    /// A tar.gz of entries with names of `long` bytes, each with a pax record before it if there is one.
+    fn long_names(path: &Path, count: usize, long: usize, records: &[u8]) {
+        let packed = flate2::write::GzEncoder::new(File::create(path).expect("tar"), flate2::Compression::fast());
+        let mut tar = tar::Builder::new(packed);
+        for n in 0..count {
+            if !records.is_empty() {
+                let mut header = tar::Header::new_ustar();
+                header.set_entry_type(tar::EntryType::XHeader);
+                header.set_size(records.len() as u64);
+                header.set_cksum();
+                tar.append(&header, records).expect("pax");
+            }
+            let mut header = tar::Header::new_gnu();
+            header.set_size(3);
+            header.set_mode(0o644);
+            let name = format!("{}/{n}", "d".repeat(long));
+            tar.append_data(&mut header, name, &b"abc"[..]).expect("entry");
+        }
+        tar.into_inner().expect("tar").finish().expect("gz");
+    }
+
+    #[test]
+    fn names_that_fill_the_memory_are_not_kept() {
+        let root = tempfile::tempdir().expect("tmp");
+        let path = root.path().join("names.tar.gz");
+        long_names(&path, 50, 3000, &[]);
+        assert_eq!(list(&path).expect("long names are fine").len(), 50);
+        long_names(&path, 90, 900_000, &[]);
+        assert!(matches!(list(&path), Err(ArchiveError::TooLarge)));
+        long_names(&path, 1, 8 << 20, &[]);
+        assert!(matches!(list(&path), Err(ArchiveError::TooLarge)), "one name");
+        let comment = format!("{} comment={}\n", 4_000_020, "x".repeat(4_000_003));
+        long_names(&path, 1, 10, comment.as_bytes());
+        assert!(matches!(list(&path), Err(ArchiveError::TooLarge)), "one pax record");
     }
 
     #[test]

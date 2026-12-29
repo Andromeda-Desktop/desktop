@@ -543,6 +543,10 @@ namespace StringUtils {
     return text.empty() || std::ranges::all_of(text, [](unsigned char ch) { return std::isspace(ch) != 0; });
   }
 
+  // One word to type into the user's shell: POSIX shells and fish read it alike (fish escapes inside single quotes too).
+  // nullopt for a text that a line editor would not take as it is: control characters or bad UTF-8.
+  [[nodiscard]] std::optional<std::string> quoteForTyping(std::string_view text);
+
   [[nodiscard]] inline std::string shellQuote(std::string_view text) {
     std::string result = "'";
     for (char ch : text) {

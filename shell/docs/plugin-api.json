@@ -141,7 +141,7 @@
     "level": 26,
     "noctaliaVersion": "v5.0.0-beta.9",
     "feature": "get-setting",
-    "introduced": "`andromeda.getSetting(path)` for reading any effective shell config value by TOML dotted path."
+    "introduced": "`andromeda.getSetting(path)` for reading an effective shell config value by TOML dotted path; `calendar`, `hooks`, `location`, `plugins`, `storage` and every command give nil."
   },
   {
     "level": 27,
@@ -207,7 +207,7 @@
     "level": 37,
     "noctaliaVersion": null,
     "feature": "calendar-events",
-    "introduced": "`andromeda.calendarEvents()` for reading the shell's synced calendar events."
+    "introduced": "`andromeda.calendarEvents()` for reading the shell's synced calendar events; without `calendar = true` in `[permissions]` it gives nil."
   },
   {
     "level": 38,

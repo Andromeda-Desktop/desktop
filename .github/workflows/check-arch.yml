@@ -14,6 +14,9 @@ on:
       - ".github/workflows/check-arch.yml"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: check-arch-${{ github.ref }}
   cancel-in-progress: true
