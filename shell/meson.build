@@ -944,6 +944,7 @@ _noctalia_source_paths = [
   'src/shell/bar/widgets/shelf_widget_definition.cpp',
   'src/shell/bar/widgets/spacer_widget.cpp',
   'src/shell/bar/widgets/spacer_widget_definition.cpp',
+  'src/shell/bar/widgets/dock_pill_motion.cpp',
   'src/shell/bar/widgets/taskbar_widget.cpp',
   'src/shell/bar/widgets/taskbar_widget_definition.cpp',
   'src/shell/bar/widgets/tray_widget.cpp',
@@ -1364,6 +1365,8 @@ noctalia_auth_ui_lib = static_library('noctalia_auth_ui',
     'src/shell/auth/flip_clock.cpp',
     'src/shell/auth/greeting_line.cpp',
     'src/shell/auth/greeting_style.cpp',
+    'src/shell/auth/lock_eye.cpp',
+    'src/shell/auth/lock_eye_mind.cpp',
     'src/shell/auth/logo_mark.cpp',
     'src/shell/auth/logo_motion.cpp',
     'src/shell/auth/ryoku_auth_scene.cpp',
@@ -2110,6 +2113,8 @@ if build_tests
     'clock_style',
     'greeting_line',
     'greeting_style',
+    'lock_eye',
+    'lock_eye_mind',
     'logo_mark',
     'logo_motion',
     'lock_hint_render',
@@ -2176,6 +2181,7 @@ if build_tests
     'plugin_process',
     'plugin_source_locks',
     'plugin_source_paths',
+    'pixel_snap',
     'pixel_stream_client',
     'process',
     'qr_scan',
@@ -2272,7 +2278,9 @@ if build_tests
       'bar_symbol_margin',
       'bar_width_motion',
       'island_dot_window',
+      'app_island_motion',
       'app_menu_rows',
+      'dock_pill_motion',
       'taskbar_widget',
       'widget_definition',
       'widget_settings_schema',
@@ -2311,6 +2319,7 @@ if build_tests
       'greeter_appearance_sync',
     ],
     'island': [
+      'banner_corner',
       'island_queue',
       'island_morph',
       'island_lane_layout',
@@ -2479,8 +2488,9 @@ if build_tests
         ]
       endif
       # render_occlusion: 12800 GPU renders with readback; ~40 s on a debug build, more on llvmpipe.
+      # desktop_layout_switch: every run of three layout picks, twice; 23 s on a debug build with nothing else running.
       test(test_name, test_exe, args: test_args, depends: test_name == 'math_provider' ? [noctalia_calc_module] : [],
-        timeout: test_name == 'render_occlusion' ? 240 : 30, suite: _test_group[2])
+        timeout: {'render_occlusion': 240, 'desktop_layout_switch': 90}.get(test_name, 30), suite: _test_group[2])
     endforeach
   endforeach
   foreach _feature, _exes : _feature_tests

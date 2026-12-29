@@ -777,6 +777,43 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
   };
 }
 
+std::optional<CenterIslandSpace> Bar::bannerSpace(wl_output* output) const {
+  const std::optional<CenterIslandSpace> island = centerIslandSpace(output);
+  if (!island.has_value() || island->end) {
+    return std::nullopt;
+  }
+  // A bar that hides counts too: the place is the same whether it is there or not, and a bar that comes back covers
+  // nothing.
+  float edge = 0.0F;
+  float end = 0.0F;
+  for (const auto& instance : m_instances) {
+    const BarConfig& cfg = instance->barConfig;
+    if (instance->output != output) {
+      continue;
+    }
+    const bool row = cfg.position == "top" || cfg.position == "bottom";
+    const float islands = instance->bg == nullptr ? 0.0F : row ? instance->bg->height() : instance->bg->width();
+    const float depth = static_cast<float>(cfg.marginEdge) + (cfg.islands ? islands : static_cast<float>(cfg.thickness));
+    if (cfg.position == (island->bottom ? "bottom" : "top")) {
+      edge = std::max(edge, depth);
+    } else if (cfg.position == "right") {
+      end = std::max(end, depth);
+    }
+  }
+  return CenterIslandSpace{
+      .edgeMargin = static_cast<std::int32_t>(std::ceil(edge) + Tokens::spaceChromeGap),
+      .height = island->height > 0.0F ? Tokens::spaceP32 : 0.0F, // 0: the bar is not laid out yet
+      .width = Tokens::componentIslandCenterExpandedWidth * island->scale,
+      .bottom = island->bottom,
+      .end = true,
+      .endMargin = static_cast<std::int32_t>(std::ceil(end)),
+      .restless = true,
+      .scale = island->scale,
+      .border = island->border,
+      .borderWidth = island->borderWidth,
+  };
+}
+
 void Bar::notifyCenterIslandSpace(BarInstance& instance) {
   const auto space = centerIslandSpace(instance.output);
   std::array<float, 9> key{-1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
@@ -854,21 +891,10 @@ bool Bar::instanceEffectivelyVisible(const BarInstance& instance) const noexcept
   return instance.slideRoot == nullptr || instance.hideOpacity > 0.5F;
 }
 
-float Bar::bottomReserved(wl_output* output) const {
+float Bar::reservedAt(wl_output* output, std::string_view position) const {
   std::int32_t reserved = 0;
   for (const auto& instance : m_instances) {
-    if (instance->output == output && instance->barConfig.position == "bottom" && shouldReserveExclusiveZone(*instance)
-        && instanceEffectivelyVisible(*instance)) {
-      reserved += reservedBarEdgeDistance(instance->barConfig, shadowSettings(m_config->config()));
-    }
-  }
-  return static_cast<float>(reserved);
-}
-
-float Bar::rightReserved(wl_output* output) const {
-  std::int32_t reserved = 0;
-  for (const auto& instance : m_instances) {
-    if (instance->output == output && instance->barConfig.position == "right" && shouldReserveExclusiveZone(*instance)
+    if (instance->output == output && instance->barConfig.position == position && shouldReserveExclusiveZone(*instance)
         && instanceEffectivelyVisible(*instance)) {
       reserved += reservedBarEdgeDistance(instance->barConfig, shadowSettings(m_config->config()));
     }

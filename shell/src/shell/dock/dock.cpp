@@ -773,6 +773,17 @@ float Dock::rightReach(wl_output* output) const {
   return reach;
 }
 
+std::optional<Dock::RestPlace> Dock::restPlace(wl_output* output) const {
+  for (const auto& inst : m_instances) {
+    if (inst->output == output && inst->surface) {
+      return RestPlace{
+          .rect = shell::dock::dockRestPanelRect(*inst, shadowSettings(m_config->config())), .edge = inst->config.position
+      };
+    }
+  }
+  return std::nullopt;
+}
+
 void Dock::shelfChanged() {
   for (auto& inst : m_instances) {
     if (!inst->config.showStacks) continue;

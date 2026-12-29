@@ -1327,7 +1327,7 @@ white 18 %. Inside the lens, text goes to label_1 and weight 600; the symbol tak
 <td>0.82</td>
 <td>470 ms</td>
 <td>1.0 %</td>
-<td>center island expands (media, banner, OSD, live activity)</td>
+<td>center island expands (media, OSD, live activity)</td>
 </tr>
 <tr>
 <td>collapse</td>
@@ -1397,7 +1397,7 @@ white 18 %. Inside the lens, text goes to label_1 and weight 600; the symbol tak
 <td>1.00</td>
 <td>140 ms</td>
 <td>0</td>
-<td>motion a window open or close causes: left island width and title</td>
+<td>motion a window open or close causes: the app's name and window title where the bar is one strip</td>
 </tr>
 </tbody>
 </table>
@@ -1524,7 +1524,7 @@ focused control as the source; global shortcuts use the island that owns the sur
 <tr>
 <td>P7</td>
 <td>Center island morph</td>
-<td>media, banner, OSD, call</td>
+<td>media, OSD, call</td>
 <td>Morph on morph; back to rest on collapse; elevation E2 -&gt; E3 -&gt; E2 on the same spring; faces cross (§7.4)</td>
 </tr>
 <tr>
@@ -1534,16 +1534,22 @@ focused control as the source; global shortcuts use the island that owns the sur
 <td>the width on morph when it grows, collapse when it shrinks; an element in both states (the time) moves on that spring from its old place to its new one; an element that leaves fades out in the first quarter of the travel and shrinks to 0.92 in place; one that arrives fades in from 50 % of the travel, from 0.92 (§7.4 Cross the faces), and moves with its nearest neighbour in both states (the next element, else the previous one), so the gaps are final throughout</td>
 </tr>
 <tr>
+<td>P7b</td>
+<td>App island change</td>
+<td>another app comes to the front, the last one closes</td>
+<td>the width on morph when it grows, collapse when it shrinks; the app's icon and name are one face, and the two faces overlap so the island is never empty: the last one fades out over the first half of the travel, the next one in from 15 % of it, both to and from 0.92 in place; a name the island has no room for yet ends softly before the arrow, which keeps its distance to the island's end. Without an app the island closes on close and is out of sight halfway: no empty circle is left to blink. It opens on open. A panel, the launcher or a menu that takes the keyboard is no change: the island and the dock in the panel (§9.4) keep the app the user was in (user, 2026-12-28: "its appearing and closing expand contract all feels cheap")</td>
+</tr>
+<tr>
 <td>P8</td>
 <td>Banner stack</td>
-<td>second banner arrives</td>
-<td>the old banner moves down 8 and scales to 0.96 on move; the new one Morphs out of the island; three visible, older ones stack behind</td>
+<td>a banner arrives</td>
+<td>the first Grows at its corner (the screen's end, the bar's side): scale 0.92 -&gt; 1 on open, opacity along it; a second one: the old banner moves 8 away from the bar and scales to 0.96, the new one takes its card; three visible, older ones stack behind</td>
 </tr>
 <tr>
 <td>P9</td>
 <td>Banner dismiss</td>
 <td>swipe up / right, timeout</td>
-<td>swipe: follows the finger, release on page with velocity, then fade_out; timeout: Return into the island on close</td>
+<td>swipe: follows the finger, release on page with velocity, then fade_out; timeout: Return to its corner on close, scale 1 -&gt; 0.92 with the opacity (§7.5: it has no source on the screen); after a swipe the next one Grows as the first did</td>
 </tr>
 <tr>
 <td>P10</td>
@@ -1931,7 +1937,7 @@ row says so.</p>
   and it stays 4 s before the next to end takes over, so a second press goes on with the same one. Ended, it says "Done" beside a bell on an
   accent round, and its button (a check) stops it. In Andromeda it keeps the pill after the clock until the last timer is
   stopped, before an event and before other running things, which wait as "+1" (user, 2026-12-23). It never shows in the
-  clock's island while it counts; when it ends, its notice opens there. A press opens the timer card at it (§9.2).</li>
+  clock's island while it counts; when it ends, its notice opens in the corner (§9.11). A press opens the timer card at it (§9.2).</li>
 <li><strong>Live capsules (macOS layout):</strong> what runs, in capsules of 160 x 24 before the tray, 8 apart: two from 1600 up,
   one from 1280, by the bar's width alone. One line, ends 12, everything round 20 with an inset of 2. The first thing that
   runs takes the capsule beside the tray, and one that ends takes its capsule with it: with nothing running the bar has
@@ -1968,11 +1974,22 @@ row says so.</p>
     and five figures, then the level over time, then the apps that used it.</li>
 <li><strong>App windows</strong> follow §9.17: flush columns for places, items and page.</li>
 <li><strong>Document apps</strong> (Viewer, Terminal, Files), until their redesign to §9.17, share one chrome: glass window, sidebar (w 240) on the glass, content
-  in a card r 16 inset 8 under one 40 caption. The chrome above the content is one band; no title bar repeats the
+  in a card r 16 inset 8 under one 44 caption. The chrome above the content is one band; no title bar repeats the
   document name (user, 2026-11-16). Files keeps a second fixed band below it: the tab strip,
-  which shows with one tab too, so opening a second never moves the files.</li>
+  which shows with one tab too, so opening a second never moves the files. A tab is as wide as its
+  name, at most 240, with the room of its close button kept while it is alone; with too little room the widest give
+  way first (user, 2026-12-28).</li>
 <li><strong>Sidebars never collapse for good:</strong> each has a toggle in the caption (F9) and a key that reopens it into its main
   task (Ctrl+F opens the Viewer sidebar with focus in search).</li>
+<li><strong>Narrow windows keep a strip of the sidebar</strong> (user, 2026-11-08 and 2026-12-28), in every app, from the shared window:
+  under 760 the sidebar is a strip 56 wide with its symbols, and the content keeps the rest. When the pointer rests on
+  the strip for 200 ms, the whole sidebar opens from it over the content, which does not move, on spring.open; 250 ms
+  after the pointer leaves, it folds back on spring.close. A sidebar of places (Files, Terminal, App Store, Time, Player,
+  Notes) unfolds in place: every symbol stands where it stood, so a click aimed at it still lands. One of sections (Text
+  Editor, Viewer) opens beside the strip at the section whose symbol the pointer is on. A click on a symbol acts at once.
+  F9, the caption's button and the search key open it to stay until something in it is chosen, Escape, or a press beside
+  it; a menu, a drag, a name being changed and typing in its search hold it open. Its card is solid_regular, r 16, with
+  the stroke hairline and the E3 shadow. With reduced motion it fades.</li>
 <li><strong>Content that appears on input</strong> (search results, filters) takes an existing slot and never pushes siblings: in a
   sidebar it becomes one more choice of the list switch; everything above the switch keeps its position.</li>
 <li><strong>Pane commands:</strong> a command surface that acts on one pane (Terminal palette, Ctrl+Shift+P) docks to the bottom of
@@ -2054,7 +2071,7 @@ row says so.</p>
 </tr>
 <tr>
 <td>banner</td>
-<td>w 240 to 360 (content), h = 12 + text block + 12 rounded up to the 4 grid, min 56 (1-line body 72, 2-line body 88), r 24, p 12, notice glass (§5.2), E3; app icon 32, g 12; line 1 caption app name label_2 + time right; title headline; body footnote label_2, two lines at most; actions h 32 r 8 (primary capsule), g 8, 12 above; reply (the notification takes an inline reply): Reply turns the action row in place into a text field (§9.4, flex, placeholder "Reply") and a send button (primary circle 32, arrow up, off while blank), height unchanged; then a check (accent) and "Sent" (footnote label_2) in the row for <code>component.notification.sent_ms</code>, or an alert and "Couldn't send" that returns to the field</td>
+<td>in the corner (§9.11); w 240 to 360 (content), h = 12 + text block + 12 rounded up to the 4 grid, min 56 (1-line body 72, 2-line body 88), r 24, p 12, notice glass (§5.2), E3; app icon 32, g 12; line 1 caption app name label_2 + time right; title headline; body footnote label_2, two lines at most; actions h 32 r 8 (primary capsule), g 8, 12 above; reply (the notification takes an inline reply): Reply turns the action row in place into a text field (§9.4, flex, placeholder "Reply") and a send button (primary circle 32, arrow up, off while blank), height unchanged; then a check (accent) and "Sent" (footnote label_2) in the row for <code>component.notification.sent_ms</code>, or an alert and "Couldn't send" that returns to the field</td>
 </tr>
 <tr>
 <td>safe mode</td>
@@ -2083,8 +2100,8 @@ its 160 and its place, and every expanded state is a card of its own, 8 under it
 336 wide at most. Nothing beside the clock is covered or moves. At rest the pill says, with 8 between the parts: a call
 "phone 04:12 | 14:20", a recording "dot 04:12 | 14:20", a shared screen "Sharing | 14:20"; what does not fit leaves, never
 the other way round. A level replaces the clock inside the pill for its 1.5 s. By itself the card opens only for a ringing
-call, a notice, or a state the user must act on; else on a press, or on pointing for 150 ms, and it closes 300 ms after the
-pointer leaves. While the screen is shared the card names no caller. Without glass shapes from the compositor the pill
+call or a state the user must act on; else on a press, or on pointing for 150 ms, and it closes 300 ms after the
+pointer leaves. Notifications do not open here but in the corner (§9.11). While the screen is shared the card names no caller. Without glass shapes from the compositor the pill
 itself grows, as elsewhere, and the live pills step back.</p>
 <h3 id="ch-9-9-3-control-center-sheet">9.3 Control center sheet</h3>
 <table>
@@ -2202,7 +2219,7 @@ bottom bar before this keeps its place.</p>
 </tr>
 <tr>
 <td>app in use</td>
-<td>lens 30 x 28 r 12 behind the icon</td>
+<td>lens 30 x 28 r 12 behind the icon; it travels to the next app (P1)</td>
 </tr>
 <tr>
 <td>open here</td>
@@ -2219,6 +2236,18 @@ bottom bar before this keeps its place.</p>
 <tr>
 <td>badge</td>
 <td>h 13, danger, 700 8, inside the place's top right corner</td>
+</tr>
+<tr>
+<td>pointer</td>
+<td>the dock's own motion, from the same code: the icon under it grows (the dock's magnification, at most to 32) and its neighbours less, and they move apart so the gaps stay even. The lens keeps round its icon as that grows and moves. The pill's ends go out with the icons, by up to half of the gap to the next pill (4): nothing beside the pill moves, the clock neither, and the icon under the pointer stays under it. An icon grows up from its lower edge and stands up to 5 out of the pill, as out of the dock, so its mark stays free. On open, and back on close; from there to the screen's edge the pointer is still on the pill. Off where the dock's magnification is off, and with reduced motion: then the fill (user, 2026-12-28)</td>
+</tr>
+<tr>
+<td>press</td>
+<td>the place to 0.96 (P2)</td>
+</tr>
+<tr>
+<td>what changes</td>
+<td>an app that opens grows into its place while the others and the pill make room on move; one that goes fades where it stood; a mark changes its shape and size on snap (user, 2026-12-28)</td>
 </tr>
 <tr>
 <td>order</td>
@@ -2250,7 +2279,7 @@ bottom bar before this keeps its place.</p>
 </tr>
 <tr>
 <td>left out</td>
-<td>size, magnification, hiding, launcher and stacks: the panel has its own</td>
+<td>size, hiding, launcher and stacks: the panel has its own</td>
 </tr>
 </tbody>
 </table>
@@ -2585,8 +2614,12 @@ matches the primary action. Values (fields, pop-ups) are rounded rectangles r 8.
 </thead>
 <tbody>
 <tr>
+<td>banner: place</td>
+<td>the trailing corner on the bar's side, in every layout (user, 2026-12-28): the upper one, or the lower one over a bottom bar; beside a side bar the upper one. 8 from the bar and from the screen's end, measured from the bar at rest, so a bar that hides changes nothing. It opens past what reaches into the corner (8 from it): a dock, one that hides included, the screenshot preview, a recording's trim card; the preview opens past a banner that was there first. What is on the screen never moves aside. The clock and what opens under it stay where they are, and a level shows beside a banner; with a full-width bar all of them share the corner, and a level or a call covers the banner for as long as it shows</td>
+</tr>
+<tr>
 <td>banner</td>
-<td>§9.2; timeout 5 s, hover pauses, calls stay until answered; a newer banner covers the shown one, which comes back with its own 5 s after it; up to 2 wait, their edges 8 lower each as the back cards of a stack (0.96 per step), and a further one leaves the oldest to the notification center; a reply draft with text holds the banner (no timeout, newer banners wait behind it); Enter sends, Esc returns to the actions; after "Sent" the banner Returns into the island and the notification closes</td>
+<td>§9.2; timeout 5 s, hover pauses, calls stay until answered; a newer banner covers the shown one, which comes back with its own 5 s after it; up to 2 wait, their edges 8 lower each as the back cards of a stack (0.96 per step), and a further one leaves the oldest to the notification center; a reply draft with text holds the banner (no timeout, newer banners wait behind it); Enter sends, Esc returns to the actions; after "Sent" the banner closes and the notification with it</td>
 </tr>
 <tr>
 <td>notification center</td>
@@ -2633,7 +2666,7 @@ matches the primary action. Values (fields, pop-ups) are rounded rectangles r 8.
 <tbody>
 <tr>
 <td>frame</td>
-<td>r 12 (radius set B, user 2026-11-08) with the 40 title bar and the 36 app header; E4 active, E3 inactive; 0.5 px stroke</td>
+<td>r 12 (radius set B, user 2026-11-08) with the 40 title bar and the 44 app header; E4 active, E3 inactive; 0.5 px stroke</td>
 </tr>
 <tr>
 <td>title bar (server-side)</td>
@@ -2649,7 +2682,7 @@ matches the primary action. Values (fields, pop-ups) are rounded rectangles r 8.
 </tr>
 <tr>
 <td>app header (our apps)</td>
-<td>h 36, including card captions: back / forward icon buttons 32 at inset 8, title-3 g 12 (headline in a card), ellipsized at the end; Files shows the folder path in the title's place: r 8 fill_1 field h 32, each folder a button with a chevron menu of its subfolders after it, the leading folders folded behind … when narrow; a click on its end (empty, or the current folder) or Ctrl+L turns it into a text field in place. A sidebar toggle (F9) comes before back / forward; window buttons as above at inset 12 or native controls in the same row; plain window radius 12. With an inset content card, the default client-decorated frame follows R7: radius 16 + gap 8 = 24 before borders. The card follows the actual inside edge, including border and rule overrides.</td>
+<td>h 44, including card captions; a control 32 has 8 over it, as beside it, and 4 under it, so nothing touches the top edge (user, 2026-12-28); back / forward icon buttons 32 at inset 8, title-3 g 12 (headline in a card), ellipsized at the end; Files shows the folder path in the title's place: r 8 fill_1 field h 32, each folder a button with a chevron menu of its subfolders after it, the leading folders folded behind … when narrow; a click on its end (empty, or the current folder) or Ctrl+L turns it into a text field in place. A sidebar toggle (F9) comes before back / forward; window buttons as above at inset 12 or native controls in the same row; plain window radius 12. With an inset content card, the default client-decorated frame follows R7: radius 16 + gap 8 = 24 before borders. The card follows the actual inside edge, including border and rule overrides.</td>
 </tr>
 <tr>
 <td>resize</td>
@@ -2835,7 +2868,11 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 </tr>
 <tr>
 <td>logo</td>
-<td>the Andromeda logo without its tile (<code>lockscreen.logo</code>, on by default), the A 13.4 % of the output height (64 to 160), 24 above the date (Minimal: above the clock); it takes only free room and hides under 64. Glance and Split move the clock block down for it</td>
+<td>the Andromeda logo without its tile (<code>lockscreen.logo</code>, off by default; on the login screen <code>lockscreen.logo_on_login</code>, on by default), the A 13.4 % of the output height (64 to 160), 24 above the date (Minimal: above the clock); it takes only free room and hides under 64. Glance and Split move the clock block down for it</td>
+</tr>
+<tr>
+<td>eye</td>
+<td>where the logo is off, its eye alone (<code>lockscreen.eye</code>, on by default), as large as on the logo; it stands over the top or bottom edge of the screen, away from the clock, the chrome and the field's texts, and takes no press. The login screen has none of its own</td>
 </tr>
 </tbody>
 </table>
@@ -3129,9 +3166,52 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 </tr>
 </tbody>
 </table>
-<p>Logo motion (<code>shell/auth/logo_motion.h</code>): after sleep the eye hops in from the left and lands on the A, the ring spins once and settles (4.7 s); the login
+<p>Logo motion (<code>shell/auth/logo_motion.h</code>), where the logo is on: after sleep the eye hops in from the left and lands on the A, the ring spins once and settles (4.7 s); the login
 screen plays two peeks over the bottom and top left edges first (9.4 s); every other lock shows it still. The greeting
 is written as the A draws itself. A typed key, click, touch or unlock ends it (200 ms). Reduce motion: a 300 ms fade.</p>
+<p>Eye motion (<code>shell/auth/lock_eye.h</code>, <code>lock_eye_mind.h</code>), where the logo is off:</p>
+<table>
+<thead>
+<tr>
+<th>When</th>
+<th>The eye</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>waiting</td>
+<td>peeks 1.2 s after the lock screen comes up or the computer wakes, then 18 s and 45 s later, each time at another edge: up on <code>morph</code>, a look each way, a blink, down on <code>close</code> (2.6 s). Then it stays away until the user does something, so a lock screen left alone draws nothing</td>
+</tr>
+<tr>
+<td>the pointer moves</td>
+<td>comes up at an edge the pointer is not at and looks at it; goes 2.5 s after the pointer rests, and not back within 4 s</td>
+</tr>
+<tr>
+<td>typing, checking</td>
+<td>comes up under the password field and shuts its eyes tight (two flat lines) after 240 ms. It knows only that something is typed: no key and no length changes it</td>
+</tr>
+<tr>
+<td>wrong password</td>
+<td>opens its eyes and shakes its head with the field, on the same <code>snap</code></td>
+</tr>
+<tr>
+<td>unlock</td>
+<td>the logo's closed smile while it slips away; the unlock never waits for it</td>
+</tr>
+<tr>
+<td>on-screen keyboard open</td>
+<td>the top edge only</td>
+</tr>
+<tr>
+<td>power saver</td>
+<td>nothing on its own and nothing for the pointer; the rest stays</td>
+</tr>
+<tr>
+<td>reduced motion</td>
+<td>only while a password is typed: it fades in with its eyes shut, and out; no peeks, no shake</td>
+</tr>
+</tbody>
+</table>
 <p>Motion: lock and unlock P20; the auth sheet Grows on P5 springs; wrong password shake on snap; fail-delay
 countdown ticks without motion. Reduce motion: the sheet and the shake become fades.</p>
 <h3 id="ch-9-9-16-control-center">9.16 Control center</h3>
@@ -3690,7 +3770,7 @@ top start, close at the end, title-1, then reading text.</p>
 <tbody>
 <tr>
 <td>narrow</td>
-<td>below 960 the inspector goes, below 800 the sidebar floats (F9 or the sidebar button that then leads the list's header; no icon rail) and search moves over the list, below 560 list and page become one column with Back</td>
+<td>below 960 the inspector goes, below 800 the sidebar is a strip of icons that opens over the content (§8, narrow windows; F9 or the sidebar button that then leads the list's header) and search moves over the list, below 616 list and page become one column with Back</td>
 </tr>
 <tr>
 <td>rest</td>
@@ -4197,7 +4277,7 @@ that asks for more input ("Rename..."). Numbers as digits; percent without a spa
 <li>Desktop Focus card (2026-12-25, approved widgets mockup): the time is 32/36 light with -1 px tracking, and 24/28 as "1:05:00" from an hour on; neither is in the type tokens. A circle of 80 radius that follows the corner setting as a pill does. The amber glow is the mockup's, not a token, and the black layer counts it, so a running card is darker over a bright picture than an idle one. A paused card is not in the mockup: ticks and glow stay, the symbol is play and "Reset" stands where "Focus" stood.</li>
 <li>Desktop quick button (2026-12-25, approved widgets mockup): it draws on and off only. A button that cannot act now (no adapter, airplane mode) keeps the off glass with its symbol at the disabled ink.</li>
 <li>Desktop Photo card (2026-12-25, approved widgets mockup): empty state centres the dashed frame contents on M and L; missing/unreadable/huge files and empty folders use the standard notice card on Module glass ("This photo is gone" / "No photos here" with "Choose Another"). Shapes draw their picture, mask and <code>kind:'art'</code> bevel/rim in the worker with no compositor GlassCard behind a picture; Pill uses the mockup shape picker's 5:8 aspect on square cards and full width on M, Circle centres inside M, Arch fits M height, and there is no tall 1x2 size.</li>
-<li>2026-12-09 floating app sidebar (Terminal opt-in, PR #19): the rulebook has no floating sidebar. It overlays the content as an opaque solid_regular card (component.window.card_radius, stroke hairline) below the caption, shows after the pointer rests floating_sidebar_show_ms inside the left floating_sidebar_edge, hides floating_sidebar_hide_ms after it leaves, and fades in with a floating_sidebar_slide slide (tokens in component.window). The sidebar toggle flips what is shown; showing by toggle pins it, and the pin is saved (user 2026-12-09).</li>
+<li>2026-12-09 floating app sidebar (Terminal opt-in, PR #19): the rulebook has no recipe for a sidebar that floats in a wide window. It overlays the content as an opaque solid_regular card (component.window.card_radius, stroke hairline, E3 shadow) below the caption, shows after the pointer rests floating_sidebar_show_ms inside the left floating_sidebar_edge, hides floating_sidebar_hide_ms after it leaves, and fades in with a floating_sidebar_slide slide (tokens in component.window). The sidebar toggle flips what is shown; showing by toggle pins it, and the pin is saved (user 2026-12-09).</li>
 <li>Notes time panel (2026-12-24): the quick-day segments keep 4, not 12 (§9.6 text inset), beside their names. The approved mockup is 248 wide, where "Tomorrow" has about 5 at each side; the panel grows only when a name would have less than 4.</li>
 <li>2026-12-25 read aloud island card (accessibility-2.html screen 6, 400 wide): the card keeps the island's one activity width (360), so it does not change width against every other activity.</li>
 <li>2026-12-25 live captions source (screen 9): the header button switches between Computer and Microphone instead of opening a menu. A menu grabs the keyboard, which the panel never does.</li>

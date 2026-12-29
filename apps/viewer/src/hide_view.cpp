@@ -29,9 +29,6 @@ namespace viewer {
 
   namespace {
     constexpr Logger kLog("viewer");
-    constexpr float kRail = 120.0F; // the sidebar of a narrow window has less
-    constexpr float kListWide = 280.0F;
-    constexpr float kListHigh = 420.0F;
     constexpr std::chrono::seconds kPatience{120}; // a long document is read three times
     constexpr float kFound = 0.16F; // how strong the places show that stay
 
@@ -317,7 +314,7 @@ namespace viewer {
   void HideView::refresh(bool rows) {
     m_host.marks();
     m_host.bars();
-    if (rows && (m_side != nullptr || m_listButton != nullptr)) {
+    if (rows && m_side != nullptr) {
       m_host.sidebar();
     }
   }
@@ -478,40 +475,15 @@ namespace viewer {
 
   std::unique_ptr<Node> HideView::buildSidebar(float width) {
     forgetSidebar();
-    const float s = m_host.window->uiScale();
-    if (width < kRail * s) { // the window is narrow: the list opens over it
-      auto side = ui::column({.align = FlexAlign::Stretch, .width = width, .flexGrow = 1.0F});
-      side->addChild(ui::button({.out = &m_listButton, .glyph = std::string("list-check"), .glyphSize = Tokens::sizeSymbol * s, .variant = ButtonVariant::Tonal,
-                                 .tooltip = i18n::tr("viewer.hide.list"), .radius = Style::scaledRadius(Tokens::componentSidebarRowRadius, s), .width = width,
-                                 .height = Tokens::sizeControlL * s, .onClick = [this] { openList(); }}));
-      return side;
-    }
     auto list = buildList(width);
     list->setFlexGrow(1.0F);
     m_side = list.get();
     return list;
   }
 
-  void HideView::openList() {
-    const float pad = Tokens::spaceP8;
-    m_host.window->openPopover(m_listButton, kListWide + 2.0F * pad, kListHigh, [this, pad](float s) {
-      auto panel = ui::column({.align = FlexAlign::Stretch});
-      panel->setPadding(pad * s);
-      auto list = buildList(kListWide * s);
-      list->setFlexGrow(1.0F);
-      panel->addChild(std::move(list));
-      return panel;
-    }, AppPopover::Side::Below, [this, alive = std::weak_ptr<bool>(m_alive)](bool open) {
-      if (!alive.expired() && !open) {
-        m_scroll = nullptr;
-      }
-    });
-  }
-
   void HideView::forgetSidebar() {
     m_side = nullptr;
     m_scroll = nullptr;
-    m_listButton = nullptr;
   }
 
   void HideView::addTools(Flex& bar, bool wide) {

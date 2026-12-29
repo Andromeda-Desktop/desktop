@@ -4895,7 +4895,9 @@
       "greeting-startup": "At startup",
       "greeting-text": "Words",
       "greeting-wake": "After sleep",
-      "logo": "Andromeda logo",
+      "eye": "Eye that peeks over the edges",
+      "logo": "Andromeda logo above the clock",
+      "logo-login": "Andromeda logo on the login screen",
       "look": "Look",
       "look-centered": "Centered",
       "look-custom": "Your own",
@@ -6233,7 +6235,15 @@
         },
         "logo": {
           "label": "Andromeda Logo",
-          "description": "Above the clock; it comes to life at startup and after sleep"
+          "description": "Above the clock; it comes to life after sleep"
+        },
+        "logo-on-login": {
+          "label": "Andromeda Logo at Login",
+          "description": "Above the clock on the login screen; it comes to life at startup"
+        },
+        "eye": {
+          "label": "Peeking Eye",
+          "description": "The eye of the logo looks over the edges and shuts its eyes while you type your password"
         },
         "greeting": {
           "label": "Greeting",

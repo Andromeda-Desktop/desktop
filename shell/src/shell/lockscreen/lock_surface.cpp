@@ -631,6 +631,7 @@ LockSurface::LockSurface(WaylandConnection& connection, ConfigService* config) :
       applyBackdrop();
       m_clockGlass.fade(*this, std::get<AndromedaScene>(m_scene).column);
     });
+    column.eye().setOnMove([this] { requestRedraw(); });
     m_cards.build(column.glanceLayer());
     m_callCard.build(m_root);
     m_timerCard.build(m_root);
@@ -980,6 +981,10 @@ void LockSurface::startEnterTransition() {
 void LockSurface::startExitTransition() {
   invalidateSleepFrame();
   m_enterTransitionRequested = false;
+  // It smiles behind whatever takes the lock screen away; how long that takes does not depend on it.
+  if (auto* andromeda = std::get_if<AndromedaScene>(&m_scene)) {
+    andromeda->column.eye().playAccepted();
+  }
   if (m_transitionPhase == TransitionPhase::ExitComplete
       || m_transitionPhase == TransitionPhase::Exiting) {
     return;
@@ -1177,6 +1182,9 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
     if (!m_pointerMoved) {
       m_pointerMoved = true;
       requestLayout();
+    }
+    if (auto* andromeda = std::get_if<AndromedaScene>(&m_scene); andromeda != nullptr && m_locked) {
+      andromeda->column.eye().lookAt(static_cast<float>(event.sx), static_cast<float>(event.sy));
     }
     if (const auto* menu = std::get_if<PowerMenu>(&m_power)) {
       const AuthChrome::Hit hit = m_chrome.hitTest(static_cast<float>(event.sx), static_cast<float>(event.sy));
@@ -2041,6 +2049,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
         state, lockGreetingOptions(lock, m_greetingPlay, m_introHeld.greeting || m_introAfterEnter.greeting)
     );
     fillAuthLogo(state, lockLogoOptions(lock, m_logoPlay, m_introHeld.logo || m_introAfterEnter.logo));
+    fillLockEye(state, lock, m_eyeArrivals);
     // Typing (on any display) ends a playing greeting and logo at once.
     if (typing) {
       andromeda.column.finishIntro();
@@ -2585,6 +2594,15 @@ AuthLogoOptions lockLogoOptions(const LockscreenConfig& lock, std::uint32_t play
   };
 }
 
+bool lockEyeShown(const LockscreenConfig& lock) noexcept { return lock.eye && !lock.logo; }
+
+void fillLockEye(AuthColumn::State& state, const LockscreenConfig& lock, std::uint32_t arrivals) {
+  state.eye = lockEyeShown(lock);
+  // Power saver, which stills the clock's endless motion, leaves only its answers to what the user does.
+  state.eyeIdle = !g_clockPowerSaver;
+  state.eyeArrivals = arrivals;
+}
+
 void LockSurface::playIntro(LockIntro intro) {
   m_introHeld = {};
   // Under the enter transition it would play behind the cover; it starts once the lock screen shows, and stays hidden
@@ -2601,6 +2619,7 @@ void LockSurface::playIntro(LockIntro intro) {
 void LockSurface::startIntro(LockIntro intro) {
   m_greetingPlay += intro.greeting ? 1U : 0U;
   m_logoPlay += intro.logo ? 1U : 0U;
+  m_eyeArrivals += intro.eye ? 1U : 0U;
   requestLayout();
 }
 

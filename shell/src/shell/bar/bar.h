@@ -107,9 +107,13 @@ public:
   void setCenterIslandHidden(wl_output* output, bool hidden);
   // Nullopt unless this output has a top or bottom islands bar that has been laid out.
   [[nodiscard]] std::optional<CenterIslandSpace> centerIslandSpace(wl_output* output) const;
-  // What shown bars reserve at the lower and right ends of this output.
-  [[nodiscard]] float bottomReserved(wl_output* output) const;
-  [[nodiscard]] float rightReserved(wl_output* output) const;
+  // Where this output's notifications show: the trailing corner on the bar's side, past every bar there. Nullopt where the
+  // center island itself is in that corner (a full-width bar).
+  [[nodiscard]] std::optional<CenterIslandSpace> bannerSpace(wl_output* output) const;
+  // What shown bars reserve at the upper, lower and right ends of this output.
+  [[nodiscard]] float topReserved(wl_output* output) const { return reservedAt(output, "top"); }
+  [[nodiscard]] float bottomReserved(wl_output* output) const { return reservedAt(output, "bottom"); }
+  [[nodiscard]] float rightReserved(wl_output* output) const { return reservedAt(output, "right"); }
   // IPC: the live places of the first bar that has any, one per line, or "none".
   [[nodiscard]] std::string describeLivePlaces() const;
   // True while bars on this output arrive or leave after a look change.
@@ -166,6 +170,7 @@ public:
   void registerIpc(IpcService& ipc);
 
 private:
+  [[nodiscard]] float reservedAt(wl_output* output, std::string_view position) const;
   void applyIpcVisibility(bool visible);
   void syncIdleInhibitorAnchors();
   void setInstanceIpcVisible(BarInstance& instance, bool visible);
