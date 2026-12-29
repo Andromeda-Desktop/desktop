@@ -1,5 +1,6 @@
 #include "server/global_shortcut_service.h"
 
+#include "chrome/quit_confirm.h"
 #include "config/change.h"
 #include "config/config.h"
 #include "config/managed_settings.h"
@@ -12,7 +13,6 @@
 #include "policy/input_capture_part.h"
 #include "policy/policy_context.h"
 #include "policy/server_requests.h"
-#include "scene/quit_confirm.h"
 #include "settings/keybind_parse.h"
 #include "wlr.h"
 

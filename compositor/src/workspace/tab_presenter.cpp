@@ -1,7 +1,7 @@
 #include "workspace/tab_presenter.h"
 
+#include "chrome/tab_bar.h"
 #include "layout/layout.h"
-#include "scene/tab_bar.h"
 #include "scene/tab_bar_geometry.h"
 #include "scene/tab_label_cache.h"
 #include "settings/appearance_settings.h"

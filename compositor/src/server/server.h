@@ -1,4 +1,5 @@
 #pragma once
+#include "chrome/popup_motion.h"
 #include "core/activation_context.h"
 #include "core/application_scope.h"
 #include "core/auto_rotate.h"
@@ -23,7 +24,6 @@
 #include "protocols/latest_request.h"
 #include "scene/effect_registry.h"
 #include "scene/effect_slots.h"
-#include "scene/popup_motion.h"
 #include "scene/scene_layers.h"
 #include "server/front_door.h"
 #include "server/hang_watch.h"

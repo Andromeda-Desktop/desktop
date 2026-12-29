@@ -14,7 +14,7 @@
 #include "scene/adapt_hold.h"
 #include "layer/layer_host.h"
 #include "settings/layer_rule.h"
-#include "layer/opening_look.h"
+#include "chrome/opening_look.h"
 #include "scene/node.h"
 #include "scene/dsk_glass.h"
 #include "scene/glass_mask.h"

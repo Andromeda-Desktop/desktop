@@ -1,5 +1,6 @@
 #include "input/eis.h"
 
+#include "chrome/quit_confirm.h"
 #include "core/event_time.h"
 #include "core/log.h"
 #include "core/render_device.h"
@@ -15,7 +16,6 @@
 #include "policy/seat_part.h"
 #include "policy/server_requests.h"
 #include "policy/xwayland_part.h"
-#include "scene/quit_confirm.h"
 #include "settings/input_settings.h"
 #include "wlr.h"
 

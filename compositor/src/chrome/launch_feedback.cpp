@@ -1,9 +1,9 @@
-#include "scene/launch_feedback.h"
+#include "chrome/launch_feedback.h"
 
+#include "chrome/app_icons.h"
 #include "core/animation_loop.h"
 #include "design_tokens.h"
 #include "output/output.h"
-#include "overview/app_icons.h"
 #include "scene/text_buffer.h"
 #include "settings/animation_settings.h"
 #include "wlr.h"

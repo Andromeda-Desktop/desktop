@@ -1,5 +1,6 @@
 #include "server/desktop_shell.h"
 
+#include "chrome/shell_notice.h"
 #include "config/store.h"
 #include "core/log.h"
 #include "core/render_device.h"
@@ -22,7 +23,6 @@
 #include "policy/seat_part.h"
 #include "policy/server_requests.h"
 #include "protocols/action_trail.h"
-#include "scene/shell_notice.h"
 #include "server/area_scroller.h"
 #include "server/global_shortcut_service.h"
 #include "server/still_capture.h"

@@ -1,3 +1,4 @@
+#include "chrome/quit_confirm.h"
 #include "core/greeter_mode.h"
 #include "core/log.h"
 #include "input/cursor.h"
@@ -13,7 +14,6 @@
 #include "overview/snap_assist.h"
 #include "overview/snap_flyout.h"
 #include "protocols/action_trail.h"
-#include "scene/quit_confirm.h"
 #include "server/focus_grab.h"
 #include "server/global_shortcut_service.h"
 #include "server/server.h"

@@ -1,5 +1,6 @@
 #include "server/focus.h"
 
+#include "chrome/ssd_frame.h"
 #include "core/log.h"
 #include "core/session_state.h"
 #include "input/keyboards.h"
@@ -16,7 +17,6 @@
 #include "policy/server_requests.h"
 #include "scene/node.h"
 #include "scene/scene_layers.h"
-#include "scene/ssd_frame.h"
 #include "server/focus_grab.h"
 #include "settings/input_settings.h"
 #include "view/view.h"

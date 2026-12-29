@@ -19,7 +19,7 @@
 extern "C" {
 #include <andromedafx/render/effect.h>
 }
-#include "scene/ssd_frame.h"
+#include "chrome/ssd_frame.h"
 #include "scene/tab_label_cache.h"
 #include "view/size_hints.h"
 #include "view/view_internal.h"

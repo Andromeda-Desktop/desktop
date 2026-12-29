@@ -1,4 +1,4 @@
-#include "scene/quit_confirm.h"
+#include "chrome/quit_confirm.h"
 
 #include "core/color.h"
 #include "output/screens.h"

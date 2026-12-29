@@ -27,8 +27,8 @@ SKIP = re.compile(r"(^|/)(tests?|subprojects|build[^/]*)/|_test\.|^shell/src/gre
 RULES = {
     "model-server": ("windows, screens, workspaces, layer surfaces and the scene stand on model/model_context.h and its "
                      "ports",
-                     ("compositor/src/layer/", "compositor/src/output/", "compositor/src/scene/",
-                      "compositor/src/surface/", "compositor/src/view/", "compositor/src/workspace/"), CPP,
+                     ("compositor/src/chrome/", "compositor/src/layer/", "compositor/src/output/",
+                      "compositor/src/scene/", "compositor/src/surface/", "compositor/src/view/", "compositor/src/workspace/"), CPP,
                      r"#\s*include \"server/(?:server|toplevel_thumbnail)\.h\"|(?<!friend )\bclass Server;|\bServer\s*[&*]|\bm_server\b",
                      ()),
     "policy-server": ("input, overview, lock, Xwayland and the managers stand on policy/policy_context.h and ask Server "
@@ -74,7 +74,7 @@ RULES = {
                   ("compositor/src/scene/effect_draw.h",)),
     "shadow-create": ("shadow nodes come from SurfaceShadow and mirrorShadow; HintRect owns the accent glow (C3)",
                       ("compositor/src/",), CPP, r"\bwlr_scene_shadow_create\(",
-                      ("compositor/src/scene/surface_shadow.cpp", "compositor/src/scene/hint_rect.cpp")),
+                      ("compositor/src/scene/surface_shadow.cpp", "compositor/src/chrome/hint_rect.cpp")),
     "comp-bus": ("the compositor talks D-Bus through bus::Client, one async connection per bus on the loop (AR3); "
                  "scanout_keeper is the capped sync hand-off, cli/ runs in its own process", ("compositor/src/",), CPP,
                  r"\bsd_bus_(open\w*|new|default\w*)\s*\(",

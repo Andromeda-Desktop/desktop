@@ -1,10 +1,10 @@
-#include "scene/hover_ring.h"
+#include "chrome/hover_ring.h"
 
+#include "chrome/hover_click.h"
 #include "core/animation_loop.h"
 #include "core/color.h"
 #include "core/event_time.h"
 #include "design_tokens.h"
-#include "input/hover_click.h"
 #include "output/output.h"
 #include "output/screens.h"
 #include "scene/scene_layers.h"

@@ -1,5 +1,8 @@
 #include "server/actions.h"
 
+#include "chrome/fps_overlay.h"
+#include "chrome/quit_confirm.h"
+#include "chrome/shell_notice.h"
 #include "input/cursor.h"
 #include "input/keybinds.h"
 #include "input/keyboards.h"
@@ -11,9 +14,6 @@
 #include "output/direction.h"
 #include "output/output.h"
 #include "overview/overview.h"
-#include "scene/fps_overlay.h"
-#include "scene/quit_confirm.h"
-#include "scene/shell_notice.h"
 #include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
 #include "server/focus.h"

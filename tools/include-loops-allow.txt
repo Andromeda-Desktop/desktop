@@ -1,16 +1,15 @@
 # include-loops allowlist: each loop is '<module> <count>' followed by its members. Loops only shrink; tools/include-loops.py --update.
-compositor 11
+compositor 6
   input
-  layer
   lock
-  output
   overview
   provider
-  scene
   server
+  xwayland
+compositor 3
+  layer
   view
   workspace
-  xwayland
 compositor-files 7
   displaced_windows
   registry

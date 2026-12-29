@@ -1,3 +1,4 @@
+#include "chrome/ssd_frame.h"
 #include "core/animation.h"
 #include "core/animation_loop.h"
 #include "core/log.h"
@@ -17,7 +18,6 @@
 #include "scene/effect_draw.h"
 #include "scene/effect_registry.h"
 #include "scene/scene_layers.h"
-#include "scene/ssd_frame.h"
 #include "scene/surface_blur.h"
 #include "settings/animation_settings.h"
 #include "settings/appearance_settings.h"

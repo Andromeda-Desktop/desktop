@@ -1,16 +1,16 @@
 #pragma once
 
+#include "chrome/app_icons.h"
+#include "chrome/hint_rect.h"
 #include "core/animation.h"
 #include "design_tokens.h"
 #include "output/frame_schedule.h"
-#include "overview/app_icons.h"
 #include "overview/card_pointer.h"
 #include "overview/chrome.h"
 #include "overview/navigation.h"
 #include "overview/style.h"
 #include "policy/overview_part.h"
 #include "scene/chrome_attachment.h"
-#include "scene/hint_rect.h"
 #include "scene/surface_blur.h"
 #include "scene/surface_shadow.h"
 #include "util/listener.h"

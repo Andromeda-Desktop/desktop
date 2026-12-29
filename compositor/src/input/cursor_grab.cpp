@@ -1,3 +1,4 @@
+#include "chrome/hint_rect.h"
 #include "core/render_device.h"
 #include "input/cursor.h"
 #include "input/cursor_internal.h"
@@ -9,7 +10,6 @@
 #include "policy/policy_context.h"
 #include "policy/seat_part.h"
 #include "policy/server_requests.h"
-#include "scene/hint_rect.h"
 #include "server/focus.h"
 #include "settings/appearance_settings.h"
 #include "settings/input_settings.h"

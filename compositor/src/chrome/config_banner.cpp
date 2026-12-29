@@ -1,4 +1,4 @@
-#include "scene/config_banner.h"
+#include "chrome/config_banner.h"
 
 #include "config/config.h"
 #include "core/color.h"

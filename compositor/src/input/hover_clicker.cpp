@@ -1,5 +1,6 @@
 #include "input/hover_clicker.h"
 
+#include "chrome/hover_ring.h"
 #include "core/animation_loop.h"
 #include "core/event_time.h"
 #include "core/render_device.h"
@@ -13,7 +14,6 @@
 #include "policy/large_text_part.h"
 #include "policy/policy_context.h"
 #include "policy/server_requests.h"
-#include "scene/hover_ring.h"
 #include "scene/scene_layers.h"
 #include "server/focus.h"
 #include "settings/appearance_settings.h"

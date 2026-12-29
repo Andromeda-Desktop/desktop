@@ -1,6 +1,6 @@
 #pragma once
 
-#include "layer/opening_look.h"
+#include "chrome/opening_look.h"
 #include "protocols/glass_role.h"
 #include "scene/surface_blur.h"
 #include "scene/surface_shadow.h"

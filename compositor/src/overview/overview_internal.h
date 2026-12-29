@@ -7,6 +7,8 @@ extern "C" {
 #include <andromedafx/render/effect.h>
 }
 
+#include "chrome/hint_rect.h"
+#include "chrome/ssd_frame.h"
 #include "core/color.h"
 #include "core/event_time.h"
 #include "core/log.h"
@@ -23,8 +25,6 @@ extern "C" {
 #include "policy/policy_context.h"
 #include "scene/border_rect.h"
 #include "scene/effect_registry.h"
-#include "scene/hint_rect.h"
-#include "scene/ssd_frame.h"
 #include "scene/surface_shape.h"
 #include "scene/text_buffer.h"
 #include "server/color_manager.h"

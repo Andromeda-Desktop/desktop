@@ -1,5 +1,6 @@
 #include "workspace/screen_content.h"
 
+#include "chrome/glass_panel.h"
 #include "layer/layer_surface.h"
 #include "layer/layer_surfaces.h"
 #include "model/color_port.h"
@@ -7,7 +8,6 @@
 #include "model/model_context.h"
 #include "model/overlay_port.h"
 #include "output/output.h"
-#include "scene/glass_panel.h"
 #include "scene/node.h"
 #include "surface/client_protocols.h"
 #include "view/popup.h"

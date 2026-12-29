@@ -1,7 +1,7 @@
 #pragma once
 
+#include "chrome/hover_click.h"
 #include "input/dictation.h"
-#include "input/hover_click.h"
 #include "policy/desktop_shell_part.h"
 #include "protocols/action_trail.h"
 #include "server/action_grants.h"

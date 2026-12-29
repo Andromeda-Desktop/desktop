@@ -1,6 +1,6 @@
 #pragma once
 
-#include "input/hover_click.h"
+#include "chrome/hover_click.h"
 #include "util/listener.h"
 
 #include <cstdint>

@@ -1,5 +1,6 @@
 #include "input/keybinds.h"
 
+#include "chrome/quit_confirm.h"
 #include "core/greeter_mode.h"
 #include "core/log.h"
 #include "core/render_device.h"
@@ -14,7 +15,6 @@
 #include "policy/seat_part.h"
 #include "policy/server_requests.h"
 #include "protocols/action_trail.h"
-#include "scene/quit_confirm.h"
 #include "settings/keybind_parse.h"
 #include "settings/session_settings.h"
 #include "view/view.h"

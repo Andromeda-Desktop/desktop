@@ -1,4 +1,4 @@
-#include "scene/fps_overlay.h"
+#include "chrome/fps_overlay.h"
 
 #include "core/color.h"
 #include "core/render_device.h"

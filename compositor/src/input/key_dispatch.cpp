@@ -1,5 +1,6 @@
 #include "input/key_dispatch.h"
 
+#include "chrome/quit_confirm.h"
 #include "core/log.h"
 #include "core/session_state.h"
 #include "input/assist_keyboard.h"
@@ -23,7 +24,6 @@
 #include "overview/snap_flyout.h"
 #include "policy/policy_context.h"
 #include "policy/server_requests.h"
-#include "scene/quit_confirm.h"
 #include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
 #include "server/global_shortcut_service.h"

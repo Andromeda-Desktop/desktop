@@ -1,12 +1,12 @@
-#include "scene/hint_rect.h"
+#include "chrome/hint_rect.h"
 
+#include "chrome/glass_panel.h"
 #include "core/animation.h"
 #include "core/animation_loop.h"
 #include "core/color.h"
 #include "design_tokens.h"
 #include "output/output.h"
 #include "scene/border_rect.h"
-#include "scene/glass_panel.h"
 #include "settings/animation_settings.h"
 #include "settings/appearance_settings.h"
 

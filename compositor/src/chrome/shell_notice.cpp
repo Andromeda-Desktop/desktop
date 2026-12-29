@@ -1,5 +1,6 @@
-#include "scene/shell_notice.h"
+#include "chrome/shell_notice.h"
 
+#include "chrome/quit_confirm.h"
 #include "core/color.h"
 #include "core/log.h"
 #include "core/render_device.h"
@@ -9,7 +10,6 @@
 #include "policy/policy_context.h"
 #include "policy/server_requests.h"
 #include "scene/border_rect.h"
-#include "scene/quit_confirm.h"
 #include "scene/text_buffer.h"
 #include "settings/appearance_settings.h"
 #include "settings/keybind_parse.h"

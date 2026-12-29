@@ -1,4 +1,4 @@
-#include "scene/tab_bar.h"
+#include "chrome/tab_bar.h"
 
 #include "config/config.h"
 #include "core/color.h"

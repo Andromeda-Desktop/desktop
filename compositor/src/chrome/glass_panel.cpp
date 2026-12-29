@@ -1,4 +1,4 @@
-#include "scene/glass_panel.h"
+#include "chrome/glass_panel.h"
 
 #include "design_tokens.h"
 #include "output/output.h"

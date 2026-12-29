@@ -1,4 +1,4 @@
-#include "scene/ssd_frame.h"
+#include "chrome/ssd_frame.h"
 
 #include "core/animation_loop.h"
 #include "core/color.h"
