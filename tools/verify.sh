@@ -60,6 +60,7 @@ suite_tests() {
   python3 -I - "$root" "$build" "$1" "$("$quiet" dir "$build")" <<'PY'
 import json
 import os
+import subprocess
 import sys
 
 root, build, test, where = sys.argv[1:5]
@@ -99,6 +100,11 @@ try:
 except OSError:
     print(f"none {place} has no record of its tests")
     sys.exit()
+if place == "build":
+    suites = set(subprocess.check_output(
+        ["python3", os.path.join(root, "tools/build-targets.py"), "suites", build], text=True
+    ).split())
+    tests = [t for t in tests if any(s.partition(":")[0] in suites for s in t.get("suite", []))]
 if folder:
     def below(p):
         p = os.path.realpath(p)
@@ -130,8 +136,8 @@ out=$("$quiet" build "$build" | grep -v ': still running (' | sed 's/^cached: //
 done_parts=("build $build")
 outcome=PASS
 
-# Shell E2E scripts default to shell/build-debug; verify built shell/build-f7, so point them at that binary.
-[ "$build" = shell ] && export NOCTALIA=$root/shell/build-f7/andromeda-shell
+# Shell E2E scripts default to shell/build-debug; verify built build/, so point them at that binary.
+[ "$build" = shell ] && export NOCTALIA=$root/build/subprojects/shell/andromeda-shell
 
 case $test in
   '') [ -n "$scenario" ] || outcome="NO TEST" ;;
