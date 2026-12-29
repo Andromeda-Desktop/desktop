@@ -34,6 +34,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <drm_fourcc.h>
@@ -45,6 +46,7 @@
 #include <span>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <utility>
 
 extern "C" {
@@ -1775,6 +1777,18 @@ namespace andromeda {
     return nlohmann::json{{"ok", nullptr}};
   }
 
+  nlohmann::json IpcCommands::stallLoop(Server& /*server*/, [[maybe_unused]] std::string_view arg) {
+#ifdef ANDROMEDA_TEST_IPC
+    int ms = 0;
+    std::from_chars(arg.data(), arg.data() + arg.size(), ms);
+    if (ms <= 0) {
+      return nlohmann::json{{"error", "stall-loop needs a duration in ms"}};
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+#endif
+    return nlohmann::json{{"ok", nullptr}};
+  }
+
   nlohmann::json
   IpcCommands::outputFailNextCommit([[maybe_unused]] Server& server, [[maybe_unused]] std::string_view arg) {
 #ifdef ANDROMEDA_TEST_IPC
@@ -2298,6 +2312,8 @@ namespace andromeda {
        IpcCommandGroup::Harness, true, &IpcCommands::outputFailNextCommit, nullptr},
       {"stall-submit", "<ms>", "make the next render-thread GPU submit sleep <ms> (render thread check)",
        IpcCommandGroup::Harness, true, &IpcCommands::stallSubmit, nullptr},
+      {"stall-loop", "<ms>", "block the main thread for <ms> between two frames (late change check)",
+       IpcCommandGroup::Harness, true, &IpcCommands::stallLoop, nullptr},
       {"sleep-signal", "<sleep|resume>", "act as if logind sent PrepareForSleep (resume check)",
        IpcCommandGroup::Harness, true, &IpcCommands::sleepSignal, nullptr},
       {"clock-freeze", "", "stop animation time", IpcCommandGroup::Harness, false, &IpcCommands::clockFreeze, nullptr},
