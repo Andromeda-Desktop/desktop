@@ -1255,6 +1255,19 @@ void DesktopWidgetsHost::moveDrag(DesktopWidgetInstance& instance, float x, floa
   }
 }
 
+void DesktopWidgetsHost::forgetDrag(const wl_surface* surface) {
+  if (!m_press || m_press->surface != surface) {
+    return;
+  }
+  if (m_press->dragging) {
+    m_lift.reset();
+    if (m_dropFrame != nullptr) {
+      m_dropFrame->hide();
+    }
+  }
+  m_press.reset();
+}
+
 void DesktopWidgetsHost::endDrag(bool drop) {
   const std::optional<Press> press = std::exchange(m_press, std::nullopt);
   if (!press || !press->dragging) {

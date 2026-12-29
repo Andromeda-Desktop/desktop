@@ -117,6 +117,9 @@ private:
       if (host != nullptr && host->m_handling.surfaceGone && surface != nullptr) {
         host->m_handling.surfaceGone(*surface);
       }
+      if (host != nullptr && surface != nullptr) {
+        host->forgetDrag(surface->wlSurface());
+      }
     }
 
     DesktopWidgetsHost* host = nullptr;
@@ -196,6 +199,8 @@ private:
   bool dragEvent(DesktopWidgetInstance& instance, const PointerEvent& event);
   void moveDrag(DesktopWidgetInstance& instance, float x, float y);
   void endDrag(bool drop);
+  // The dragged surface goes without a release.
+  void forgetDrag(const wl_surface* surface);
   // Only what a widget draws takes the pointer; the rest of its box belongs to the desktop under it.
   static void syncInput(DesktopWidgetInstance& instance, const InputRect& content);
   // Coverage of the wallpaper as drawn on the output with this key; empty (full resolution) if the output is unknown.
