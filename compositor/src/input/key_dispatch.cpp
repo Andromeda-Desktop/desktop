@@ -643,7 +643,9 @@ namespace andromeda {
                   || matched->action == KeybindAction::ScreenCastFollowOutput;
             }
           }
-          if (confirmed) {
+          if (confirmed && !confirm->takesYes()) {
+            // A key meant for the window under the panel: no answer, and the window does not get it.
+          } else if (confirmed) {
             if (confirm->kind() == QuitConfirm::Kind::SessionQuit) {
               m_context.requests.requestSessionExit();
             } else if (confirm->kind() == QuitConfirm::Kind::InputEmulation) {

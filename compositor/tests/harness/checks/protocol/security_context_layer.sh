@@ -72,6 +72,10 @@ stop_app "$pid"
 sandboxed_layer org.andromeda.Allowed > "$APP_LOG" 2>&1 &
 pid=$!
 await_log "layer-shell access requested app='org.andromeda.harness/org.andromeda.Allowed'" 1
+# Enter pressed for the window under the panel is no answer: a yes counts only after a quiet second.
+"$ANDROMEDA" seat-key-test tap 28 > /dev/null
+expect_mapped 0 "an Enter right after the question"
+sleep 1.1 # real time: the quiet second itself.
 "$ANDROMEDA" seat-key-test tap 28 > /dev/null
 expect_mapped 1 "an allowed surface"
 stop_app "$pid"

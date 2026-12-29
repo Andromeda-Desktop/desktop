@@ -1,5 +1,6 @@
 #pragma once
 
+#include "scene/consent_guard.h"
 #include "scene/surface_shadow.h"
 
 #include <cstdint>
@@ -45,6 +46,8 @@ namespace andromeda {
     // Every other kind asks the user's consent for a client, which a virtual keyboard can send itself; only the
     // session quit is the user's own action, and on-screen keyboards are virtual.
     [[nodiscard]] bool acceptsVirtualKeyboard() const { return m_kind == Kind::SessionQuit; }
+    // Whether a yes counts now. The session quit is the user's own question; every other one is asked by a client.
+    [[nodiscard]] bool takesYes();
     [[nodiscard]] bool canRemember() const {
       return m_kind == Kind::LayerShell
           || ((m_kind == Kind::InputCapture || m_kind == Kind::RemoteInput)
@@ -67,6 +70,7 @@ namespace andromeda {
     size_t m_page = 0;
     size_t m_pages = 1;
     SurfaceShadow m_shadow;
+    ConsentGuard m_guard;
   };
 
 } // namespace andromeda

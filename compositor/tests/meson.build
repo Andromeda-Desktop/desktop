@@ -3,6 +3,7 @@
 unit_tests = [
   ['qos-policy', ['unit/qos_policy.cpp'], []],
   ['action-grants', ['unit/action_grants.cpp'], []],
+  ['consent-guard', ['unit/consent_guard.cpp'], []],
   ['action-trail', ['unit/action_trail.cpp'], []],
   ['text-field-tap', ['unit/text_field_tap.cpp'], []],
   ['keyboard-lift', ['unit/keyboard_lift.cpp'], []],

@@ -46,7 +46,16 @@ namespace andromeda {
       shortcuts->suspend();
     }
     m_kind = kind;
+    m_guard.asked(ConsentGuard::Clock::now());
     render();
+  }
+
+  bool QuitConfirm::takesYes() {
+    if (m_kind == Kind::SessionQuit) {
+      return true;
+    }
+    const wlr_output* output = m_context.model.screens.preferred();
+    return m_guard.takesYes(ConsentGuard::Clock::now(), output != nullptr && output->enabled);
   }
 
   void QuitConfirm::showInputEmulation(std::string_view application) {
