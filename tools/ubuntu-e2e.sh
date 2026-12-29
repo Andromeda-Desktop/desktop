@@ -209,7 +209,9 @@ docker run --rm --cgroupns=private --cap-add SYS_ADMIN --security-opt seccomp=un
     case $rc in
       0) echo "pass $n" ;;
       77) echo "skip $n"; grep -m 1 "^SKIP:" "$d/$n.log" || true ;;
-      *) echo "FAIL $n"; why "$n"; echo "$n" >> /src/e2e-failed.txt ;;
+      *) echo "FAIL $n"; why "$n"; echo "$n" >> /src/e2e-failed.txt
+        mkdir -p "/src/e2e-logs/$n"
+        find artifacts -name "*.png" -newer "$d/started" -exec cp {} "/src/e2e-logs/$n/" \; ;;
     esac
   done
   step scripts
