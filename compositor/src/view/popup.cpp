@@ -132,7 +132,7 @@ namespace andromeda {
     auto* tree = static_cast<wlr_scene_tree*>(m_popup->base->data);
     m_glass = drawDskShape(
         m_blur, *state, shape, tree, m_popup->base->surface, wlr_box{0, 0, geometry.width, geometry.height}, geometry,
-        options, 1.0F, &m_inks
+        options, 1.0F, &m_inks, ShapeMeasures::Density
     );
     if (castsShadow(shape)) {
       const auto opacity = std::clamp(shape.value(SurfaceMotion::Property::Opacity)[0], 0.0, 1.0);
