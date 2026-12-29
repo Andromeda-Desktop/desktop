@@ -15,7 +15,6 @@ ALL_UNIT_MODULES=(
   shell
   portal
   andromeda-ui
-  andromeda-services
   andromeda-app-kit
   andromeda-preview
   libdesk-markup
@@ -42,7 +41,7 @@ unit_suite_spec() {
     shell) echo "$m|shell|meson|shell|build-debug|0|--buildtype=debug -Dtests=enabled" ;;
     portal) echo "$m|portal|meson|portal|build-debug|0|--buildtype=debug -Dtests=enabled" ;;
     andromeda-ui) echo "$m|andromeda-ui|meson|andromeda-ui|build-debug|0|--buildtype=debug" ;;
-    andromeda-services) echo "$m|andromeda-services|meson|andromeda-services|build-debug|0|--buildtype=debug -Dtests=enabled" ;;
+    # It runs the tests of andromeda-services too, which has no build of its own.
     andromeda-app-kit) echo "$m|andromeda-app-kit|meson|andromeda-app-kit|build|0|--buildtype=debug" ;;
     andromeda-preview) echo "$m|andromeda-preview|meson|andromeda-preview|build-debug|0|--buildtype=debug -Dtests=enabled" ;;
     libdesk-markup) echo "$m|libdesk-markup|meson|libdesk-markup|build-debug|0|--buildtype=debug -Dtests=enabled" ;;
