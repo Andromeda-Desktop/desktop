@@ -3704,7 +3704,15 @@ namespace andromeda {
           ANDROMEDA_ZONE("Output::commitState");
           SceneCommit observation(*this, state, false, zoom);
           errno = 0;
+#ifdef ANDROMEDA_TEST_IPC
+          if (std::exchange(s_failNextFrameCommit, false)) {
+            kLog.info("output '{}': a frame commit fails as the harness asked", m_output->name);
+          } else {
+            commitOk = wlr_output_commit_state(m_output, &state);
+          }
+#else
           commitOk = wlr_output_commit_state(m_output, &state);
+#endif
           if (commitOk) {
             // A modeset moves the vblanks, and a tearing flip waits for none.
             const uint64_t vblankNs = latestVblankNs(monotonicNsec(), m_lastPresentNs, m_refreshNs);

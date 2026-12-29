@@ -1811,10 +1811,14 @@ namespace andromeda {
       server.failNextConfiguredCommit();
       return nlohmann::json{{"ok", nullptr}};
     }
+    if (arg == "frame") {
+      Output::failNextFrameCommitForTest();
+      return nlohmann::json{{"ok", nullptr}};
+    }
     int ms = 0;
     std::from_chars(arg.data(), arg.data() + arg.size(), ms);
     if (ms <= 0) {
-      return nlohmann::json{{"error", "output-fail-next-commit needs a stall in ms, or configured"}};
+      return nlohmann::json{{"error", "output-fail-next-commit needs a stall in ms, configured or frame"}};
     }
     server.outputConfigurator().failNextCommit(ms);
 #endif
@@ -2324,9 +2328,9 @@ namespace andromeda {
       {"headless-refresh", "<on|off>",
        "report a fixed refresh from headless outputs, which have none, as a display does (frame timing checks)",
        IpcCommandGroup::Harness, true, &IpcCommands::headlessRefresh, nullptr},
-      {"output-fail-next-commit", "<ms|configured>",
+      {"output-fail-next-commit", "<ms|configured|frame>",
        "fail the next output-management commit and stall the GPU submit after it <ms>, or fail an output's next "
-       "configured state, as a power-on (rollback check)",
+       "configured state, as a power-on, or its next frame (rollback check)",
        IpcCommandGroup::Harness, true, &IpcCommands::outputFailNextCommit, nullptr},
       {"stall-submit", "<ms>", "make the next render-thread GPU submit sleep <ms> (render thread check)",
        IpcCommandGroup::Harness, true, &IpcCommands::stallSubmit, nullptr},

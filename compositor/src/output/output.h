@@ -364,6 +364,8 @@ namespace andromeda {
     );
     // Harness-only: headless outputs report the refresh their frame timer runs at.
     static void setHeadlessRefreshForTest(bool on) { s_headlessRefreshNs = on ? 16'000'000 : 0; }
+    // Harness-only: the next frame of an output fails at its commit.
+    static void failNextFrameCommitForTest() { s_failNextFrameCommit = true; }
 #endif
     // True only for sessions needing separate cursor metadata
     [[nodiscard]] bool needsCursorCapturePacing() const;
@@ -635,6 +637,7 @@ namespace andromeda {
 #ifdef ANDROMEDA_TEST_IPC
     std::optional<CursorPlaneState> m_syntheticPlaneCursor;
     inline static int s_headlessRefreshNs = 0;
+    inline static bool s_failNextFrameCommit = false;
 #endif
     bool m_desktopEnabled = true;
     bool m_dpmsOff = false;
