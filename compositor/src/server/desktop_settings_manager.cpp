@@ -1,16 +1,19 @@
 #include "server/desktop_settings_manager.h"
 
-#include "server/greeter_mode.h"
-
 #include "config/config.h"
-#include "config/keybind_parse.h"
 #include "config/generated_file.h"
+#include "config/keybind_parse.h"
 #include "config/managed_settings.h"
 #include "config/plain_start.h"
 #include "config/store.h"
+#include "core/render_device.h"
 #include "desktop-unstable-v1-protocol.h"
+#include "input/keybinds.h"
 #include "output/output.h"
-#include "server/server.h"
+#include "output/screens.h"
+#include "policy/policy_context.h"
+#include "policy/server_requests.h"
+#include "server/greeter_mode.h"
 #include "wlr.h"
 #include "workspace/workspace.h"
 
@@ -19,7 +22,6 @@
 #include <fstream>
 #include <iterator>
 #include <utility>
-
 #include <xkbcommon/xkbcommon.h>
 
 namespace andromeda {
@@ -35,9 +37,10 @@ namespace andromeda {
 
   } // namespace
 
-  DesktopSettingsManager::DesktopSettingsManager(Server& server) : m_server(server) {
-    m_global = wl_global_create(server.display(), &dsk_settings_manager_v1_interface, kVersion, this, bind);
-    m_devices = server.inputDevices();
+  DesktopSettingsManager::DesktopSettingsManager(const PolicyContext& context) : m_context(context) {
+    m_global =
+        wl_global_create(context.model.device.display(), &dsk_settings_manager_v1_interface, kVersion, this, bind);
+    m_devices = context.requests.inputDevices();
   }
 
   DesktopSettingsManager::~DesktopSettingsManager() {
@@ -231,7 +234,7 @@ namespace andromeda {
       return;
     }
     m_applyIdle = wl_event_loop_add_idle(
-        wl_display_get_event_loop(m_server.display()),
+        wl_display_get_event_loop(m_context.model.device.display()),
         [](void* data) { static_cast<DesktopSettingsManager*>(data)->applyCommitted(); }, this
     );
   }
@@ -251,7 +254,7 @@ namespace andromeda {
       }
       if (const std::optional<int64_t> index = workspaceLayoutIndex(set.key)) {
         // A session override from the overview chip or workspace-set-layout would mask the saved choice.
-        for (const auto& output : m_server.outputs()) {
+        for (const auto& output : m_context.model.screens.all()) {
           WorkspaceGroup* group = output->workspaceGroup();
           if (Workspace* workspace = group != nullptr ? group->workspaceAt(static_cast<size_t>(*index - 1)) : nullptr) {
             workspace->clearLayoutModeOverride();
@@ -278,7 +281,7 @@ namespace andromeda {
     bool inEffect = true;
     if (reload) {
       const ConfigReloadResult result = reloadConfig();
-      m_server.handleConfigReload(result);
+      m_context.requests.handleConfigReload(result);
       inEffect = result.success;
     }
     if (volatileChanged && m_broadcasts == broadcasts) {
@@ -312,12 +315,14 @@ namespace andromeda {
     const std::filesystem::path file = managedSettingsFile(configRootPath());
     for (const auto& [savedChord, savedAction] : documentKeybinds(readGeneratedFile(file))) {
       Keybind saved;
-      if (savedChord != chord && parseChord(savedChord, saved) && sameChord(saved, parsed, m_server.modKey())) {
+      if (savedChord != chord
+          && parseChord(savedChord, saved)
+          && sameChord(saved, parsed, m_context.keybinds.modKey())) {
         saveManagedKeybind(file, savedChord, {});
       }
     }
     saveManagedKeybind(file, chord, action, saveDone({{resource, chordText}}, file));
-    m_server.handleConfigReload(reloadConfig());
+    m_context.requests.handleConfigReload(reloadConfig());
   }
 
   WriteDone DesktopSettingsManager::saveDone(std::vector<SaveWaiter> waiters, std::filesystem::path file) {
@@ -328,7 +333,7 @@ namespace andromeda {
       if (ok) {
         return;
       }
-      m_server.handleConfigReload(reloadConfig());
+      m_context.requests.handleConfigReload(reloadConfig());
       const std::string reason = std::format("cannot write {}", file.string());
       for (const SaveWaiter& waiter : done) {
         if (waiter.owner != nullptr) {
@@ -347,7 +352,7 @@ namespace andromeda {
         (action == kUnboundAction ? unbound : saved).push_back(std::move(bind));
       }
     }
-    const auto in = [mod = m_server.modKey()](const std::vector<Keybind>& binds, const Keybind& bind) {
+    const auto in = [mod = m_context.keybinds.modKey()](const std::vector<Keybind>& binds, const Keybind& bind) {
       return std::ranges::any_of(binds, [&](const Keybind& other) { return sameChord(other, bind, mod); });
     };
     for (const Keybind& bind : config().keybinds) {
@@ -374,7 +379,7 @@ namespace andromeda {
     Keybind bind;
     bind.keysym = xkb_keysym_to_lower(keysym);
     bind.modifiers = held;
-    const uint32_t mod = m_server.modKey();
+    const uint32_t mod = m_context.keybinds.modKey();
     if (mod != 0 && (held & mod) == mod) {
       bind.useMod = true;
       bind.modifiers &= ~mod;
@@ -412,7 +417,7 @@ namespace andromeda {
     for (const auto& [index, mode] : rules) {
       slots = std::max(slots, index);
     }
-    for (const auto& output : m_server.outputs()) {
+    for (const auto& output : m_context.model.screens.all()) {
       if (const WorkspaceGroup* group = output->workspaceGroup()) {
         slots = std::max(slots, static_cast<int64_t>(group->workspaceCount()));
       }
@@ -449,7 +454,7 @@ namespace andromeda {
   }
 
   void DesktopSettingsManager::devicesChanged() {
-    std::vector<InputDeviceInfo> devices = m_server.inputDevices();
+    std::vector<InputDeviceInfo> devices = m_context.requests.inputDevices();
     if (devices == m_devices) {
       return;
     }

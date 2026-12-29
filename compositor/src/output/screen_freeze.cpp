@@ -1,14 +1,17 @@
 #include "output/screen_freeze.h"
 
 #include "core/log.h"
+#include "core/render_device.h"
+#include "model/model_context.h"
+#include "model/overlay_port.h"
+#include "model/still_port.h"
 #include "output/held_frame.h"
-#include "output/output.h"
+#include "output/output_frame.h"
 #include "scene/appearance_settings.h"
+#include "scene/scene_layers.h"
+#include "server/client_protocols.h"
 #include "server/color_description.h"
-#include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
-#include "server/server.h"
-#include "server/still_capture.h"
 #include "wlr.h"
 
 #include <cmath>
@@ -56,7 +59,8 @@ namespace andromeda {
     }
   } // namespace
 
-  ScreenFreeze::ScreenFreeze(Server& server, Output& output) : m_server(server), m_output(output) {}
+  ScreenFreeze::ScreenFreeze(const ModelContext& model, Output& output, OutputFrame& frame)
+      : m_model(model), m_output(output), m_frame(frame) {}
 
   ScreenFreeze::~ScreenFreeze() {
     if (m_timer != nullptr) {
@@ -67,8 +71,8 @@ namespace andromeda {
 
   void ScreenFreeze::abandon() {
     const bool unanswered = themeFreezeUnanswered(std::exchange(m_phase, FreezePhase::Idle));
-    if (unanswered && m_server.desktopShell() != nullptr) {
-      m_server.desktopShell()->outputFrozen();
+    if (unanswered) {
+      m_model.ports.overlay->outputFrozen();
     }
   }
 
@@ -79,12 +83,12 @@ namespace andromeda {
       return false;
     }
     const FreezePhase from = std::exchange(m_phase, *next);
-    m_output.applyDirectScanoutConfig();
+    m_frame.applyDirectScanoutConfig();
     if (*next == Idle) {
       m_themeFrame.reset();
     }
     if (m_timer == nullptr) {
-      m_timer = wl_event_loop_add_timer(wl_display_get_event_loop(m_server.display()), onTimer, this);
+      m_timer = wl_event_loop_add_timer(wl_display_get_event_loop(m_model.device.display()), onTimer, this);
     }
     wl_event_source_timer_update(m_timer, freezeTimerMs(*next));
     if (*next == ThemeFading) {
@@ -92,13 +96,13 @@ namespace andromeda {
       m_themeStepMs.reset();
     }
     if (*next != Idle) {
-      wlr_output_schedule_frame(m_output.wlr());
+      wlr_output_schedule_frame(m_frame.wlr());
     }
-    if (themeFreezeUnanswered(from) && !themeFreezeUnanswered(*next) && m_server.desktopShell() != nullptr) {
-      m_server.desktopShell()->outputFrozen();
+    if (themeFreezeUnanswered(from) && !themeFreezeUnanswered(*next)) {
+      m_model.ports.overlay->outputFrozen();
     }
-    if (*next == Idle && m_server.stillCapture() != nullptr) {
-      m_server.stillCapture()->screenIdle();
+    if (*next == Idle) {
+      m_model.ports.still->screenIdle();
     }
     return true;
   }
@@ -121,19 +125,19 @@ namespace andromeda {
       return;
     }
     std::unique_ptr<HeldFrame> copy =
-        HeldFrame::copy(m_output.wlr(), m_server.renderer(), frame, m_server.heldFrameTree());
+        HeldFrame::copy(m_frame.wlr(), m_model.device.renderer(), frame, m_model.layers.heldFrame());
     if (copy == nullptr) {
-      kLog.warn("output '{}': theme frame copy failed; switching without a new fade", m_output.wlr()->name);
+      kLog.warn("output '{}': theme frame copy failed; switching without a new fade", m_frame.wlr()->name);
       (void)advance(FreezeEvent::TimedOut);
       return;
     }
     m_themeFrame = std::move(copy);
     int width = 0;
     int height = 0;
-    wlr_output_effective_resolution(m_output.wlr(), &width, &height);
-    m_themeFrame->setBox(m_output.sceneOutput()->x, m_output.sceneOutput()->y, width, height);
-    wlr_scene_node_raise_to_top(&m_server.heldFrameTree()->node);
-    m_server.raiseScreenCorners();
+    wlr_output_effective_resolution(m_frame.wlr(), &width, &height);
+    m_themeFrame->setBox(m_frame.sceneOutput()->x, m_frame.sceneOutput()->y, width, height);
+    wlr_scene_node_raise_to_top(&m_model.layers.heldFrame()->node);
+    m_model.layers.raiseScreenCorners();
     (void)advance(FreezeEvent::FrameTaken);
   }
 
@@ -142,7 +146,7 @@ namespace andromeda {
       return;
     }
     if (m_themeFrame->step(crossStep(m_themeStepMs, nowMsec))) {
-      wlr_output_schedule_frame(m_output.wlr());
+      wlr_output_schedule_frame(m_frame.wlr());
     } else {
       (void)advance(FreezeEvent::FadeSettled);
     }
@@ -152,8 +156,8 @@ namespace andromeda {
     if (!advance(FreezeEvent::StillAsked)) {
       return false;
     }
-    m_stillTree = wlr_scene_tree_create(m_server.stillTree());
-    const wlr_box box = m_output.layoutBox();
+    m_stillTree = wlr_scene_tree_create(m_model.layers.still());
+    const wlr_box box = m_frame.layoutBox();
     wlr_scene_tree_set_clip(m_stillTree, &box);
     m_pictureTree = wlr_scene_tree_create(m_stillTree);
     m_overlayTree = wlr_scene_tree_create(m_stillTree);
@@ -168,9 +172,9 @@ namespace andromeda {
     if (!stillCapturingPhase(m_phase)) {
       return false;
     }
-    wlr_output* output = m_output.wlr();
-    const int originX = m_output.sceneOutput()->x;
-    const int originY = m_output.sceneOutput()->y;
+    wlr_output* output = m_frame.wlr();
+    const int originX = m_frame.sceneOutput()->x;
+    const int originY = m_frame.sceneOutput()->y;
     wlr_box whole{};
     wlr_output_transformed_resolution(output, &whole.width, &whole.height);
     wlr_scene_buffer* base = placePicture(m_pictureTree, picture.shown, output, originX, originY, whole);
@@ -180,7 +184,7 @@ namespace andromeda {
     if (picture.hdr) {
       describeHdr(base);
     }
-    DskSurfaceManager* dsk = m_server.dskSurfaces();
+    DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
     const wlr_box bounds{.x = 0, .y = 0, .width = picture.live->width, .height = picture.live->height};
     for (const wlr_box& secure : picture.secure) {
       wlr_box pixels{};
@@ -231,13 +235,13 @@ namespace andromeda {
   int ScreenFreeze::onTimer(void* data) {
     auto* self = static_cast<ScreenFreeze*>(data);
     if (stillCapturingPhase(self->m_phase)) {
-      self->m_server.stillCapture()->captureFailed(self->m_output);
+      self->m_model.ports.still->captureFailed(self->m_output);
       return 0;
     }
     if (themeCapturingPhase(self->m_phase)) {
       kLog.warn(
           "output '{}': no frame within 200 ms of a theme freeze; switching without a new fade",
-          self->m_output.wlr()->name
+          self->m_frame.wlr()->name
       );
     }
     (void)self->advance(FreezeEvent::TimedOut);

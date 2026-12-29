@@ -5,21 +5,30 @@
 #include "config/store.h"
 #include "core/animation_loop.h"
 #include "core/log.h"
-#include "input/cursor.h"
-#include "input/seat.h"
+#include "core/session_state.h"
+#include "layout/create_layout.h"
 #include "layout/dwindle.h"
 #include "layout/master.h"
 #include "layout/scrolling.h"
+#include "model/activity_port.h"
+#include "model/focus_port.h"
+#include "model/model_context.h"
+#include "model/model_events.h"
+#include "model/overlay_port.h"
+#include "model/overview_port.h"
+#include "model/pointer_port.h"
+#include "output/identity.h"
 #include "output/output.h"
-#include "overview/overview.h"
+#include "output/screens.h"
 #include "scene/effect_registry.h"
-#include "server/ipc.h"
-#include "server/server.h"
+#include "scene/scene_layers.h"
+#include "server/client_protocols.h"
 #include "view/close_snapshots.h"
 #include "view/floating.h"
 #include "view/registry.h"
 #include "view/size_hints.h"
 #include "view/view.h"
+#include "view/windows.h"
 #include "workspace/scratchpad.h"
 // clang-format off
 #include <algorithm>
@@ -42,6 +51,9 @@ namespace andromeda {
 
   namespace {
     constexpr Logger kLog("workspace");
+
+    // Longest windows_resize.wait_for_redraw holds a reflow for its clients before it switches without them.
+    constexpr double kRedrawWaitMs = 150.0;
 
     constexpr uint32_t kWorkspaceCaps = EXT_WORKSPACE_HANDLE_V1_WORKSPACE_CAPABILITIES_ACTIVATE
         | EXT_WORKSPACE_HANDLE_V1_WORKSPACE_CAPABILITIES_DEACTIVATE;
@@ -207,7 +219,7 @@ namespace andromeda {
     for (View* view : m_views) {
       view->cancelPositionAnimation();
       const bool fs = view->currentFullscreen() || view->scheduledFullscreen();
-      view->setSceneParent(fs ? m_group->server()->fullscreenTree() : m_group->server()->xdgTree());
+      view->setSceneParent(fs ? m_group->model().layers.fullscreen() : m_group->model().layers.windows());
       view->detachWorkspace();
     }
     m_views.clear();
@@ -264,7 +276,7 @@ namespace andromeda {
     m_active = active;
     m_activationEpoch.advance();
     if (!active) {
-      m_group->server()->dismissSnapChrome();
+      m_group->model().ports.overlay->dismissSnapChrome();
     }
     wlr_ext_workspace_handle_v1_set_active(m_handle, active);
     applyVisibility();
@@ -273,17 +285,17 @@ namespace andromeda {
       markArrange(false);
       m_group->output()->updateVrr();
       m_group->output()->updateHdr();
-      if (ScratchpadManager* scratchpad = m_group->server()->scratchpadManager()) {
+      if (ScratchpadManager* scratchpad = m_group->model().windows.scratchpads()) {
         scratchpad->syncStacking(m_group->output());
       }
     }
-    m_group->server()->scheduleIpcWorkspacesEvent();
+    m_group->model().ports.events->workspacesChanged();
   }
 
   void Workspace::updateUrgent() {
     const bool urgent = std::ranges::any_of(m_views, [](const View* view) { return view->wantsAttention(); });
     wlr_ext_workspace_handle_v1_set_urgent(m_handle, urgent);
-    m_group->server()->scheduleIpcWorkspacesEvent();
+    m_group->model().ports.events->workspacesChanged();
   }
 
   void Workspace::setFocusedView(View* view, bool raise, bool settleLayers) {
@@ -291,7 +303,7 @@ namespace andromeda {
       if (m_focusedView != view) {
         View* previous = m_focusedView;
         m_focusedView = view;
-        m_group->server()->scheduleIpcWorkspacesEvent();
+        m_group->model().ports.events->workspacesChanged();
         if (previous != nullptr && previous->workspace() == this) {
           previous->syncTransientSceneParent();
         }
@@ -406,7 +418,7 @@ namespace andromeda {
     m_views.push_back(view);
     // Occupancy and the window count are part of the IPC workspace listing, so every membership change pushes an event,
     // even on a static output, where reconciliation never adds or removes a workspace.
-    m_group->server()->scheduleIpcWorkspacesEvent();
+    m_group->model().ports.events->workspacesChanged();
     updateUrgent();
     const bool fs = view->currentFullscreen() || view->scheduledFullscreen();
     if (view->pinned()) {
@@ -439,7 +451,7 @@ namespace andromeda {
     }
     if (!view->pinned()) {
       const bool fs = view->currentFullscreen() || view->scheduledFullscreen();
-      view->setSceneParent(fs ? m_group->server()->fullscreenTree() : m_group->server()->xdgTree());
+      view->setSceneParent(fs ? m_group->model().layers.fullscreen() : m_group->model().layers.windows());
     }
     const bool focusedHere = m_focusedView == view;
     View* replacement = focusedHere ? focusReplacementForRemoval(view) : nullptr;
@@ -447,11 +459,11 @@ namespace andromeda {
       // detachFromLayout() judges the survivor once the column is gone, so the note and the new focus land first.
       noteRemovalOfFocusedColumn(m_layout->columnOf(view));
       m_focusedView = replacement;
-      m_group->server()->scheduleIpcWorkspacesEvent();
+      m_group->model().ports.events->workspacesChanged();
     }
     detachFromLayout(view);
     if (std::erase(m_views, view) > 0) {
-      m_group->server()->scheduleIpcWorkspacesEvent();
+      m_group->model().ports.events->workspacesChanged();
     }
     // Drop the cached holders, so a replacement window is still noticed as new.
     std::erase(m_lastAloneViews, view);
@@ -484,7 +496,7 @@ namespace andromeda {
   int Workspace::layoutAttachIndex(const View* view) const {
     int focusedColumn = m_layout->columnOf(m_focusedView);
     if (focusedColumn < 0 && m_group != nullptr) {
-      for (const auto& entry : m_group->server()->registry().placementRoots()) {
+      for (const auto& entry : m_group->model().windows.registry().placementRoots()) {
         View* candidate = entry.get();
         if (candidate != view && candidate->mapped() && candidate->tiled() && candidate->workspace() == this) {
           focusedColumn = m_layout->columnOf(candidate);
@@ -603,21 +615,18 @@ namespace andromeda {
     const std::optional<NamedScrollingColumnPlacement> placement = scrolling != nullptr && name
         ? namedScrollingColumnPlacement(*scrolling, view, *name, view->namedScrollingColumnOrder())
         : std::nullopt;
-    view->m_ownsNamedScrollingColumnExtent = scrolling != nullptr && name.has_value() && !placement;
+    view->m_columnClaim.ownsExtent = scrolling != nullptr && name.has_value() && !placement;
     if (placement) {
       joinNamedScrollingColumn(*scrolling, view, *placement);
     } else if (DwindleLayout* dwindle = dwindleLayout(); dwindle != nullptr && m_layoutConfig.dwindle.newTowardCursor) {
       // The pointer only means something here while it is over this workspace as shown on its output.
-      Server* server = m_group != nullptr ? m_group->server() : nullptr;
       Output* output = m_group != nullptr ? m_group->output() : nullptr;
-      const Overview* overview = server != nullptr ? server->overview() : nullptr;
-      const Cursor* cursor = server != nullptr ? server->cursor() : nullptr;
-      const wlr_cursor* pointer = cursor != nullptr ? cursor->wlr() : nullptr;
+      const auto pointer = m_group != nullptr ? m_group->model().ports.pointer->position() : std::nullopt;
       if (m_active
           && output != nullptr
-          && pointer != nullptr
-          && (overview == nullptr || !overview->active())
-          && server->outputAt(pointer->x, pointer->y) == output) {
+          && pointer
+          && !m_group->model().ports.overview->active()
+          && m_group->model().screens.at(pointer->x, pointer->y) == output) {
         dwindle->insertViewToward(view, layoutAttachIndex(view), pointer->x, pointer->y);
       } else {
         dwindle->insertView(view, layoutAttachIndex(view));
@@ -627,8 +636,8 @@ namespace andromeda {
     }
     // An opening window's rules can set how the column it opens in shows its windows.
     if (TabbedContainers* containers = m_layout->tabbedContainers();
-        containers != nullptr && origin == LayoutAttachOrigin::OpeningView && view->m_ruleColumnDisplay) {
-      containers->setTabbed(view, *view->m_ruleColumnDisplay == ColumnDisplay::Tabbed);
+        containers != nullptr && origin == LayoutAttachOrigin::OpeningView && view->m_columnClaim.display) {
+      containers->setTabbed(view, *view->m_columnClaim.display == ColumnDisplay::Tabbed);
     }
 
     if (scrolling != nullptr && !placement) {
@@ -733,7 +742,7 @@ namespace andromeda {
         namedScrollingColumnPlacement(*scrolling, view, name, view->namedScrollingColumnOrder());
     switch (change) {
     case NamedScrollingColumnChange::Name:
-      view->m_ownsNamedScrollingColumnExtent = !placement;
+      view->m_columnClaim.ownsExtent = !placement;
       break;
     case NamedScrollingColumnChange::Order:
       if (placement && static_cast<int>(placement->column) != scrolling->columnOf(view)) {
@@ -866,7 +875,7 @@ namespace andromeda {
       m_heldCloseSnapshots.push_back(snapshot);
     } else if (animation.enabled && animation.windowsMove.enabled) {
       // It fades as its neighbours slide into its space, which may wait for them to redraw.
-      m_group->server()->closeSnapshots().hold(snapshot);
+      m_group->model().windows.closeSnapshots().hold(snapshot);
       m_heldCloseSnapshots.push_back(snapshot);
     }
   }
@@ -876,7 +885,7 @@ namespace andromeda {
       return;
     }
     for (const CloseSnapshotId id : std::exchange(m_heldCloseSnapshots, {})) {
-      m_group->server()->closeSnapshots().release(id);
+      m_group->model().windows.closeSnapshots().release(id);
     }
   }
 
@@ -1021,7 +1030,7 @@ namespace andromeda {
     Output* output = m_group->output();
     wlr_box usable = output->usableArea();
     if (usable.width <= 0 || usable.height <= 0) {
-      wlr_output_layout_get_box(m_group->server()->outputLayout(), output->wlr(), &usable);
+      wlr_output_layout_get_box(m_group->model().screens.layout(), output->wlr(), &usable);
     }
     if (usable.width <= 0 || usable.height <= 0) {
       return;
@@ -1044,7 +1053,7 @@ namespace andromeda {
     // The map-time IPC event can fire before this arrange runs, leaving the previous window positions in the listing.
     // Re-emit now that the layout boxes are settled; the event pacer merges it with the other changes of this interval.
     arrangePhase("tabs+refit");
-    m_group->server()->scheduleIpcWindowsEvent();
+    m_group->model().ports.events->windowsChanged();
     struct ResizeRequest {
       View* view;
       int width;
@@ -1063,7 +1072,7 @@ namespace andromeda {
       }
       if (view->scheduledFullscreen()) {
         wlr_box fullArea{};
-        wlr_output_layout_get_box(m_group->server()->outputLayout(), output->wlr(), &fullArea);
+        wlr_output_layout_get_box(m_group->model().screens.layout(), output->wlr(), &fullArea);
         if (fullArea.width > 0
             && fullArea.height > 0
             && (view->scheduledSize().width != fullArea.width || view->scheduledSize().height != fullArea.height)) {
@@ -1081,8 +1090,8 @@ namespace andromeda {
       }
     }
     // Visual state below (scroll, positions) only applies while visible.
-    Overview* overview = m_group->server()->overview();
-    const bool overviewActive = overview != nullptr && overview->active();
+    OverviewPort& overview = *m_group->model().ports.overview;
+    const bool overviewActive = overview.active();
     arrangePhase("plan");
     if (!m_active && !m_inSwitchTransition && !overviewActive) {
       for (const ResizeRequest& request : resizeRequests) {
@@ -1099,8 +1108,7 @@ namespace andromeda {
     arrangePhase("positions");
     // Clients get their final size as the motion starts, so they lay out once and early. Under the pointer a client is
     // sent one size at a time: its next commit asks for the box of that moment (requestSlotSize).
-    const Cursor* cursor = m_group->server()->cursor();
-    const bool pointerResize = cursor != nullptr && cursor->isResizingWorkspace(this);
+    const bool pointerResize = m_group->model().ports.pointer->isResizingWorkspace(this);
     for (const ResizeRequest& request : resizeRequests) {
       if (!pointerResize || !request.view->tiledSizeRequestInFlight()) {
         request.view->requestTiledSize(request.width, request.height);
@@ -1109,7 +1117,7 @@ namespace andromeda {
     }
     arrangePhase("requests");
     if (overviewActive) {
-      overview->onWorkspaceArranged(this);
+      overview.onWorkspaceArranged(this);
     }
     arrangePhase("overview");
     arrangeReport();
@@ -1121,12 +1129,12 @@ namespace andromeda {
     }
     // A window under an interactive move spans outputs unclipped; leave it as presentGrabbedViewSpanning set it
     // (re-deriving presentation mid-drag flickers A<->B).
-    if (Cursor* cursor = m_group->server()->cursor(); cursor != nullptr && cursor->isDraggingView(view)) {
+    if (m_group->model().ports.pointer->isDraggingView(view)) {
       return;
     }
     Output* output = m_group->output();
     wlr_box outputBox{};
-    wlr_output_layout_get_box(m_group->server()->outputLayout(), output->wlr(), &outputBox);
+    wlr_output_layout_get_box(m_group->model().screens.layout(), output->wlr(), &outputBox);
     wlr_box usable = output->usableArea();
     if (usable.width <= 0 || usable.height <= 0) {
       usable = outputBox;
@@ -1141,8 +1149,7 @@ namespace andromeda {
     // Each case only decides the region the view occupies; everything after is common. Keeping that region off the
     // neighbouring output is the job of the output's clipped scene roots, not of this function.
     wlr_box target{};
-    const Overview* overview = m_group->server()->overview();
-    const bool overviewActive = overview != nullptr && overview->active();
+    const bool overviewActive = m_group->model().ports.overview->active();
     const bool normallyVisible = view->pinned() || m_active || m_inSwitchTransition;
 
     if (view->pinned()) {
@@ -1184,14 +1191,13 @@ namespace andromeda {
   }
 
   void Workspace::applyPositions(bool animate) {
-    const Overview* overview = m_group != nullptr ? m_group->server()->overview() : nullptr;
-    const bool overviewActive = overview != nullptr && overview->active();
+    const bool overviewActive = m_group != nullptr && m_group->model().ports.overview->active();
     if ((!m_active && !m_inSwitchTransition && !overviewActive) || m_group == nullptr || m_group->output() == nullptr) {
       return;
     }
     Output* output = m_group->output();
     wlr_box outputBox{};
-    wlr_output_layout_get_box(m_group->server()->outputLayout(), output->wlr(), &outputBox);
+    wlr_output_layout_get_box(m_group->model().screens.layout(), output->wlr(), &outputBox);
     wlr_box usable = output->usableArea();
     if (usable.width <= 0 || usable.height <= 0) {
       usable = outputBox;
@@ -1342,9 +1348,8 @@ namespace andromeda {
   } // namespace
 
   void Workspace::applyTiledMotion(const wlr_box& usable, bool animate) {
-    const SceneUpdateBatch batch(m_group->server()->scene());
-    const Overview* overview = m_group->server()->overview();
-    const bool overviewActive = overview != nullptr && overview->active();
+    const SceneUpdateBatch batch(m_group->model().layers.scene());
+    const bool overviewActive = m_group->model().ports.overview->active();
 
     struct Member {
       View* view;
@@ -1392,8 +1397,7 @@ namespace andromeda {
     const auto& animation = config().animation;
     const auto& move = animation.windowsMove;
     // An interactive resize steps with the pointer: it may hold a step for its clients, but never slides into one.
-    const Cursor* cursor = m_group->server()->cursor();
-    const bool pointerResize = cursor != nullptr && cursor->isResizingWorkspace(this);
+    const bool pointerResize = m_group->model().ports.pointer->isResizingWorkspace(this);
     const bool animateMove = animate && !pointerResize && animation.enabled && move.enabled && move.durationMs > 0;
     std::vector<LayoutMotion::ViewEntry> views;
     std::vector<Member> stableViews;
@@ -1656,8 +1660,8 @@ namespace andromeda {
     resumeHeldOpeners();
     m_motion.progress.snap(1.0);
     m_motion.size.snap(1.0);
-    if (Cursor* cursor = m_group != nullptr ? m_group->server()->cursor() : nullptr; cursor != nullptr) {
-      cursor->resumeTiledResize(this);
+    if (m_group != nullptr) {
+      m_group->model().ports.pointer->resumeTiledResize(this);
     }
     return false;
   }
@@ -1757,7 +1761,7 @@ namespace andromeda {
     if (m_group == nullptr) {
       return;
     }
-    CloseSnapshots& snapshots = m_group->server()->closeSnapshots();
+    CloseSnapshots& snapshots = m_group->model().windows.closeSnapshots();
     std::erase_if(m_trackedCloseSnapshots, [&snapshots](const TrackedCloseSnapshot& snapshot) {
       return !snapshots.alive(snapshot.id);
     });
@@ -1772,7 +1776,7 @@ namespace andromeda {
 
   void Workspace::discardCloseSnapshots() {
     if (m_group != nullptr) {
-      CloseSnapshots& snapshots = m_group->server()->closeSnapshots();
+      CloseSnapshots& snapshots = m_group->model().windows.closeSnapshots();
       for (const TrackedCloseSnapshot& snapshot : m_trackedCloseSnapshots) {
         // Keep the snapshot alive until the normal post-tick reap. Destroying it while a WorkspaceGroup animation tick
         // runs would leave the pass a freed owner.
@@ -1824,7 +1828,7 @@ namespace andromeda {
     if (m_group == nullptr || m_group->output() == nullptr) {
       return outputBox;
     }
-    wlr_output_layout_get_box(m_group->server()->outputLayout(), m_group->output()->wlr(), &outputBox);
+    wlr_output_layout_get_box(m_group->model().screens.layout(), m_group->output()->wlr(), &outputBox);
     const Layout& source = layout != nullptr ? *layout : *m_layout;
     const auto* scrolling =
         source.mode() == LayoutMode::Scrolling ? static_cast<const ScrollingLayout*>(&source) : nullptr;
@@ -1891,7 +1895,7 @@ namespace andromeda {
     if (peers.empty()) {
       return target;
     }
-    for (const auto& entry : m_group->server()->registry().placementRoots()) {
+    for (const auto& entry : m_group->model().windows.registry().placementRoots()) {
       View* candidate = entry.get();
       if (candidate->mapped() && candidate->workspace() == this && std::ranges::find(peers, candidate) != peers.end()) {
         return candidate;
@@ -2001,7 +2005,7 @@ namespace andromeda {
     // Floating views have no layout successor: hand focus back to the most recently focused mapped view on this
     // workspace, since nothing else refocuses until a destroy-time fallback that unmap-only clients never reach.
     if (columnIndex < 0 || columnIndex >= static_cast<int>(columns.size())) {
-      for (const auto& entry : m_group->server()->registry().placementRoots()) {
+      for (const auto& entry : m_group->model().windows.registry().placementRoots()) {
         if (View* candidate = shownTab(entry.get()); mappedCandidate(candidate) && candidate->workspace() == this) {
           return candidate;
         }
@@ -2031,7 +2035,7 @@ namespace andromeda {
     }
     const auto recentInColumn = [&](int targetColumn) -> View* {
       const auto& members = columns[static_cast<size_t>(targetColumn)].views;
-      for (const auto& entry : m_group->server()->registry().placementRoots()) {
+      for (const auto& entry : m_group->model().windows.registry().placementRoots()) {
         View* candidate = shownTab(entry.get());
         if (mappedCandidate(candidate) && std::ranges::find(members, candidate) != members.end()) {
           return candidate;
@@ -2132,7 +2136,7 @@ namespace andromeda {
       focus = m_focusedView != nullptr ? nullptr : latest;
     }
     if (focus != nullptr) {
-      m_group->server()->focusView(focus, FocusReason::Directional);
+      m_group->model().ports.focus->focusView(focus, FocusReason::Directional);
     }
   }
 
@@ -2758,7 +2762,7 @@ namespace andromeda {
     m_inSwitchTransition = true;
     wlr_box clip{};
     if (m_group != nullptr && m_group->output() != nullptr) {
-      wlr_output_layout_get_box(m_group->server()->outputLayout(), m_group->output()->wlr(), &clip);
+      wlr_output_layout_get_box(m_group->model().screens.layout(), m_group->output()->wlr(), &clip);
     }
     const wlr_box* usedClip = clip.width > 0 && clip.height > 0 ? &clip : nullptr;
     if (m_tree != nullptr) {
@@ -2832,7 +2836,7 @@ namespace andromeda {
     m_switchViews.clear();
     applyVisibility();
     if (m_group != nullptr) {
-      m_group->server()->scheduleSuspensionSync();
+      m_group->model().ports.activity->scheduleSuspensionSync();
     }
     syncCloseSnapshots();
     // setSlideOffset() refreshes visibility and clips, but it does not move tiled scene nodes to their
@@ -2868,7 +2872,7 @@ namespace andromeda {
       changed = true;
     }
     if (changed) {
-      m_group->server()->scheduleIpcWorkspacesEvent();
+      m_group->model().ports.events->workspacesChanged();
     }
   }
 
@@ -2885,7 +2889,7 @@ namespace andromeda {
     m_layoutConfig = std::move(layoutConfig);
     // The event payload is built when the idle runs, so scheduling here reports the mode this call installs, whether
     // it reconfigures the existing layout or replaces it below.
-    m_group->server()->scheduleIpcWorkspacesEvent();
+    m_group->model().ports.events->workspacesChanged();
     if (m_layout != nullptr && m_layout->mode() == m_layoutConfig.mode) {
       m_layout->setConfig(&m_layoutConfig);
       m_layout->setConstraints(&viewLayoutConstraints);
@@ -2907,12 +2911,12 @@ namespace andromeda {
     if (isMovingFromScroll) {
       for (const Column& column : scrollingLayout()->columns()) {
         for (View* view : column.views) {
-          view->m_savedScrollingExtentPx.reset();
-          view->m_savedScrollingExtent.reset();
+          view->m_savedExtent.clear();
         }
         if (!column.views.empty()) {
-          column.views.front()->m_savedScrollingExtent =
-              column.savedWidthFrac > 0 ? column.savedWidthFrac : column.widthFrac;
+          column.views.front()->m_savedExtent.setFraction(
+              column.savedWidthFrac > 0 ? column.savedWidthFrac : column.widthFrac
+          );
         }
       }
     }
@@ -2956,13 +2960,8 @@ namespace andromeda {
       ScrollingLayout* scrolling = scrollingLayout();
       for (int i = 0; i < static_cast<int>(scrolling->columns().size()); ++i) {
         View* view = scrolling->columns()[static_cast<size_t>(i)].views.front();
-        if (view->m_savedScrollingExtentPx) {
-          scrolling->setWidthFromPixels(i, scrollViewportExtent(), *view->m_savedScrollingExtentPx);
-        } else if (view->m_savedScrollingExtent) {
-          scrolling->setWidthFraction(i, *view->m_savedScrollingExtent);
-        }
-        view->m_savedScrollingExtentPx.reset();
-        view->m_savedScrollingExtent.reset();
+        view->m_savedExtent.applyTo(*scrolling, i, scrollViewportExtent());
+        view->m_savedExtent.clear();
       }
       if (m_focusedView != nullptr) {
         scrolling->ensureVisible(scrolling->columnOf(m_focusedView), scrollViewportExtent());
@@ -2974,9 +2973,9 @@ namespace andromeda {
     markArrange();
   }
 
-  WorkspaceGroup::WorkspaceGroup(Server& server, Output& output) : m_server(&server), m_output(&output) {
-    m_server->animationLoop().add(*this);
-    wlr_ext_workspace_manager_v1* manager = m_server->workspaceManager();
+  WorkspaceGroup::WorkspaceGroup(const ModelContext& model, Output& output) : m_model(model), m_output(&output) {
+    m_model.animation.add(*this);
+    wlr_ext_workspace_manager_v1* manager = m_model.protocols.workspaces;
     m_handle = wlr_ext_workspace_group_handle_v1_create(manager, kGroupCaps);
     m_handle->data = this;
     wlr_ext_workspace_group_handle_v1_output_enter(m_handle, m_output->wlr());
@@ -3005,12 +3004,11 @@ namespace andromeda {
   }
 
   WorkspaceGroup::~WorkspaceGroup() {
-    m_server->animationLoop().remove(*this);
+    m_model.animation.remove(*this);
     slideFinish();
     // No tick follows the unregister: a slide that ends here sends its idle line now.
-    if (Ipc* ipc = m_server->ipc();
-        ipc != nullptr && m_output->wlr() != nullptr && std::exchange(m_slideEventPending, false)) {
-      ipc->notifyWorkspaceSlide(*this, static_cast<double>(m_server->animationLoop().clockMsec()));
+    if (m_output->wlr() != nullptr && std::exchange(m_slideEventPending, false)) {
+      m_model.ports.events->workspaceSlid(*this, static_cast<double>(m_model.animation.clockMsec()));
     }
     m_active = nullptr;
     m_previous = nullptr;
@@ -3025,7 +3023,7 @@ namespace andromeda {
       wlr_ext_workspace_group_handle_v1_destroy(m_handle);
       m_handle = nullptr;
     }
-    m_server->scheduleIpcWorkspacesEvent();
+    m_model.ports.events->workspacesChanged();
   }
   std::string WorkspaceGroup::nextWorkspaceId() {
     const std::string_view connector = m_output->identity().connector;
@@ -3033,12 +3031,12 @@ namespace andromeda {
   }
 
   std::unique_ptr<Workspace> WorkspaceGroup::createConfiguredWorkspace(ResolvedWorkspace workspace, size_t index) {
-    wlr_ext_workspace_manager_v1* manager = m_server->workspaceManager();
+    wlr_ext_workspace_manager_v1* manager = m_model.protocols.workspaces;
     std::string id = nextWorkspaceId();
     wlr_ext_workspace_handle_v1* handle = wlr_ext_workspace_handle_v1_create(manager, id.c_str(), kWorkspaceCaps);
     // Group construction and the dynamic append/prepend/insert paths all funnel through here, and the payload is read
     // at idle time, after the caller has pushed the workspace into the list.
-    m_server->scheduleIpcWorkspacesEvent();
+    m_model.ports.events->workspacesChanged();
     return std::make_unique<Workspace>(
         *this, handle, std::move(id), std::move(workspace.name), index, workspace.named, std::move(workspace.layout)
     );
@@ -3100,9 +3098,7 @@ namespace andromeda {
     Workspace* result = workspace.get();
     m_workspaces.insert(m_workspaces.begin() + static_cast<std::ptrdiff_t>(index), std::move(workspace));
     refreshWorkspaceMetadata();
-    if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-      overview->onWorkspaceInventoryChanged(this);
-    }
+    m_model.ports.overview->onWorkspaceInventoryChanged(this);
     return result;
   }
 
@@ -3163,9 +3159,7 @@ namespace andromeda {
       }
       moved->rename(name, slot, named);
     }
-    if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-      overview->onWorkspaceInventoryChanged(this);
-    }
+    m_model.ports.overview->onWorkspaceInventoryChanged(this);
     return true;
   }
 
@@ -3357,13 +3351,11 @@ namespace andromeda {
     }
     old.clear();
     refreshWorkspaceMetadata();
-    if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-      overview->onWorkspaceInventoryChanged(this);
-    }
+    m_model.ports.overview->onWorkspaceInventoryChanged(this);
 
     if (relocatedViews > 0 || !activeSurvives) {
-      m_server->cursor()->clearConstraint();
-      m_server->refocus();
+      m_model.ports.pointer->clearConstraint();
+      m_model.ports.focus->refocus();
     }
     kLog.info(
         "reconciled {} to {} workspaces ({} windows relocated)",
@@ -3431,7 +3423,7 @@ namespace andromeda {
       }
       m_workspaces.erase(m_workspaces.begin() + static_cast<std::ptrdiff_t>(index));
       removed = true;
-      m_server->scheduleIpcWorkspacesEvent();
+      m_model.ports.events->workspacesChanged();
     }
     return removed;
   }
@@ -3444,9 +3436,7 @@ namespace andromeda {
     const bool removedTemporary = pruneDisplacedWorkspaces();
     const auto finishInventoryChange = [this] {
       refreshWorkspaceMetadata();
-      if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-        overview->onWorkspaceInventoryChanged(this);
-      }
+      m_model.ports.overview->onWorkspaceInventoryChanged(this);
     };
     if (!m_dynamic) {
       if (removedTemporary) {
@@ -3532,7 +3522,7 @@ namespace andromeda {
           m_previous = nullptr;
         }
         m_workspaces.erase(m_workspaces.begin() + static_cast<std::ptrdiff_t>(index));
-        m_server->scheduleIpcWorkspacesEvent();
+        m_model.ports.events->workspacesChanged();
       }
     }
     // Filling the floor appends empty workspaces, so the last of them is the trailing empty this group needs.
@@ -3598,11 +3588,13 @@ namespace andromeda {
     return nullptr;
   }
 
-  WorkspaceGroup::ThawHold::ThawHold(Server* server) : m_server(server) { m_server->holdQosThawIntent(true); }
+  WorkspaceGroup::ThawHold::ThawHold(ActivityPort* activity) : m_activity(activity) {
+    m_activity->holdQosThawIntent(true);
+  }
 
   WorkspaceGroup::ThawHold::~ThawHold() {
-    if (m_server != nullptr) {
-      m_server->holdQosThawIntent(false);
+    if (m_activity != nullptr) {
+      m_activity->holdQosThawIntent(false);
     }
   }
 
@@ -3757,7 +3749,7 @@ namespace andromeda {
 
   double WorkspaceGroup::slideExtent() const {
     wlr_box box{};
-    wlr_output_layout_get_box(m_server->outputLayout(), m_output->wlr(), &box);
+    wlr_output_layout_get_box(m_model.screens.layout(), m_output->wlr(), &box);
     return m_workspaceAxis == WorkspaceAxis::Horizontal ? box.width : box.height;
   }
 
@@ -3889,7 +3881,7 @@ namespace andromeda {
         slide.next = start > 0 ? beside : includeNext ? workspaceAt(idx + 1) : nullptr;
       }
       slide.progress = start;
-      m_slide.track(std::move(slide), ThawHold(m_server));
+      m_slide.track(std::move(slide), ThawHold(m_model.ports.activity));
     }
     Slide& slide = *m_slide.data();
     slideEnter(slide, slide.base);
@@ -4015,9 +4007,7 @@ namespace andromeda {
       active = workspace->tickLayoutMotion(nowMsec) || active;
     }
     if (std::exchange(m_slideEventPending, false)) {
-      if (Ipc* ipc = m_server->ipc()) {
-        ipc->notifyWorkspaceSlide(*this, nowMsec);
-      }
+      m_model.ports.events->workspaceSlid(*this, nowMsec);
     }
     return active;
   }
@@ -4050,15 +4040,15 @@ namespace andromeda {
     if (m_active == workspace) {
       return;
     }
-    Overview* overview = m_server->overview();
-    const bool overviewActive = overview != nullptr && overview->active();
+    OverviewPort& overview = *m_model.ports.overview;
+    const bool overviewActive = overview.active();
     // The real trees are hidden while overview runs: the filmstrip scroll is
     // the transition, so never start a slide underneath it.
     const bool doAnimate = animate
         && config().animation.enabled
         && config().animation.workspaces.enabled
         && m_active != nullptr
-        && !m_server->sessionLocked()
+        && !m_model.session.locked()
         && !overviewActive;
     // A slide still on screen turns to the new workspace with its position and speed (rulebook 7.1 r5).
     if (doAnimate && slideRetarget(workspace)) {
@@ -4092,7 +4082,7 @@ namespace andromeda {
       m_active->setActive(true);
       kLog.debug("activate workspace {} on {}", Private{m_active->name()}, m_output->wlr()->name);
       if (overviewActive) {
-        overview->onWorkspaceActivated(this);
+        overview.onWorkspaceActivated(this);
       }
       reconcileDynamic();
       return;
@@ -4120,7 +4110,7 @@ namespace andromeda {
     }
     const double velocity = started.row ? 0.0 : -lane * blendVelocity;
     const double progress = started.progress;
-    m_slide.track(std::move(started), ThawHold(m_server));
+    m_slide.track(std::move(started), ThawHold(m_model.ports.activity));
     Slide& slide = *m_slide.data();
     slideEnter(slide, from);
     if (!slide.row) {
@@ -4139,9 +4129,9 @@ namespace andromeda {
       selected = m_previous;
     }
     activate(selected);
-    m_server->cursor()->clearConstraint();
-    m_server->refocus(m_output);
-    m_server->cursor()->refocusAfterWorkspaceSwitch();
+    m_model.ports.pointer->clearConstraint();
+    m_model.ports.focus->refocus(m_output);
+    m_model.ports.pointer->refocusAfterWorkspaceSwitch();
   }
 
   void WorkspaceGroup::deactivate(Workspace* workspace) {
@@ -4154,14 +4144,14 @@ namespace andromeda {
     }
     if (fallback != nullptr) {
       activate(fallback, false);
-      m_server->cursor()->clearConstraint();
-      m_server->refocus(m_output);
+      m_model.ports.pointer->clearConstraint();
+      m_model.ports.focus->refocus(m_output);
       return;
     }
     m_active->setActive(false);
     m_active = nullptr;
-    m_server->cursor()->clearConstraint();
-    m_server->refocus(m_output);
+    m_model.ports.pointer->clearConstraint();
+    m_model.ports.focus->refocus(m_output);
   }
 
   Workspace* WorkspaceGroup::createWorkspace(const char* /*name*/) {
@@ -4218,10 +4208,105 @@ namespace andromeda {
     }
     Workspace* result = workspace.get();
     m_workspaces.push_back(std::move(workspace));
-    if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-      overview->onWorkspaceInventoryChanged(this);
-    }
+    m_model.ports.overview->onWorkspaceInventoryChanged(this);
     return result;
   }
 
+  std::expected<Workspace*, std::string> workspaceNamed(
+      const Screens& screens, std::string_view name, WorkspaceGroup* preferred, std::string_view outputName
+  ) {
+    const auto hasName = [name](const Workspace* workspace) { return workspace->named() && workspace->name() == name; };
+    const auto groupHasName = [&hasName](const WorkspaceGroup* group) {
+      for (size_t index = 0; index < group->workspaceCount(); ++index) {
+        if (hasName(group->workspaceAt(index))) {
+          return true;
+        }
+      }
+      return false;
+    };
+    const auto ambiguous = [name, outputName]() -> std::expected<Workspace*, std::string> {
+      const bool numeric =
+          !name.empty() && std::ranges::all_of(name, [](char value) { return value >= '0' && value <= '9'; });
+      const std::string token = numeric ? "\"" + std::string(name) + "\"" : std::string(name);
+      return std::unexpected(
+          "ambiguous workspace: "
+          + std::string(name)
+          + (outputName.empty() ? "" : " on output " + std::string(outputName))
+          + " (qualify it as "
+          + token
+          + "/<output>; displaced names accept their original output)"
+      );
+    };
+    if (!outputName.empty()) {
+      if (Output* output = screens.fromName(std::string(outputName))) {
+        WorkspaceGroup* group = output->workspaceGroup();
+        if (group == nullptr) {
+          return std::unexpected("output has no workspace group: " + std::string(outputName));
+        }
+        if (Workspace* workspace = group->workspaceNamed(name)) {
+          return workspace;
+        }
+        if (groupHasName(group)) {
+          return ambiguous();
+        }
+        return std::unexpected("unknown workspace on output " + std::string(outputName) + ": " + std::string(name));
+      }
+
+      Workspace* target = nullptr;
+      for (const auto& output : screens.all()) {
+        if (!output->wlr()->enabled || output->workspaceGroup() == nullptr) {
+          continue;
+        }
+        WorkspaceGroup* group = output->workspaceGroup();
+        for (size_t index = 0; index < group->workspaceCount(); ++index) {
+          Workspace* workspace = group->workspaceAt(index);
+          const auto& origin = workspace->displacedWorkspace();
+          if (!hasName(workspace)
+              || !origin
+              || outputNameMatch(origin->identity(), outputName) == OutputNameMatch::None) {
+            continue;
+          }
+          if (target != nullptr) {
+            return ambiguous();
+          }
+          target = workspace;
+        }
+      }
+      if (target != nullptr) {
+        return target;
+      }
+      return std::unexpected("unknown output: " + std::string(outputName));
+    }
+
+    Workspace* target = nullptr;
+    Workspace* preferredMatch = nullptr;
+    bool multiple = false;
+    for (const auto& output : screens.all()) {
+      if (!output->wlr()->enabled || output->workspaceGroup() == nullptr) {
+        continue;
+      }
+      WorkspaceGroup* group = output->workspaceGroup();
+      Workspace* match = group->workspaceNamed(name);
+      if (group == preferred) {
+        preferredMatch = match;
+      }
+      if (match == nullptr) {
+        // A group with several same-named refugees still participates in global ambiguity.
+        multiple |= groupHasName(group);
+        continue;
+      }
+      if (target != nullptr) {
+        multiple = true;
+      } else {
+        target = match;
+      }
+    }
+    if (multiple) {
+      return preferredMatch != nullptr ? std::expected<Workspace*, std::string>(preferredMatch) : ambiguous();
+    }
+    if (target != nullptr) {
+      return target;
+    }
+    return std::unexpected("unknown workspace: " + std::string(name));
+  }
 } // namespace andromeda

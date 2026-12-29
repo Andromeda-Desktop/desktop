@@ -18,13 +18,14 @@ struct wlr_scene_rect;
 struct wlr_scene_buffer;
 
 namespace andromeda {
-  class Server;
+  class AnimationLoop;
+  class Screens;
   class SsdFrame;
 
   // Ticks the title-bar hover fades (rulebook P3) of every frame that has one running; one per server.
   class TitleBarMotion final : public Animatable {
   public:
-    explicit TitleBarMotion(Server& server);
+    TitleBarMotion(AnimationLoop& loop, const Screens& screens);
     ~TitleBarMotion() override;
     TitleBarMotion(const TitleBarMotion&) = delete;
     TitleBarMotion& operator=(const TitleBarMotion&) = delete;
@@ -37,7 +38,8 @@ namespace andromeda {
 
   private:
     [[nodiscard]] bool shows(const Output& output, const SsdFrame& frame) const;
-    Server& m_server;
+    AnimationLoop& m_loop;
+    const Screens& m_screens;
   };
 
 

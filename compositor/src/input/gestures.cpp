@@ -1,19 +1,27 @@
 #include "input/gestures.h"
 
-#include "input/gesture_settings.h"
-#include "input/input_settings.h"
 #include "core/log.h"
-#include "input/cursor.h"
+#include "core/session_state.h"
 #include "input/event_time.h"
 #include "input/gesture_physics.h"
-#include "input/seat.h"
+#include "input/gesture_settings.h"
+#include "input/input_settings.h"
+#include "input/keybinds.h"
 #include "layout/scrolling.h"
+#include "model/focus_port.h"
 #include "output/output.h"
+#include "output/screens.h"
+#include "overview/navigation.h"
 #include "overview/overview.h"
+#include "policy/cursor_part.h"
+#include "policy/policy_context.h"
+#include "policy/seat_part.h"
+#include "policy/server_requests.h"
+#include "server/client_protocols.h"
 #include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
+#include "server/focus.h"
 #include "server/greeter_mode.h"
-#include "server/server.h"
 #include "view/view.h"
 // clang-format off
 #include <algorithm>
@@ -101,8 +109,9 @@ namespace andromeda {
     self->handleHoldEnd(data);
   }
 
-  Gestures::Gestures(Server& server) : m_server(&server) {
-    wlr_cursor* cursor = m_server->cursor()->wlr();
+  Gestures::Gestures(const PolicyContext& context, wlr_pointer_gestures_v1* pointerGestures)
+      : m_context(context), m_pointerGestures(pointerGestures) {
+    wlr_cursor* cursor = m_context.above.cursor->wlr();
 
     m_swipeBegin.notify = onSwipeBegin;
     wl_signal_add(&cursor->events.swipe_begin, &m_swipeBegin);
@@ -163,16 +172,16 @@ namespace andromeda {
   }
 
   void Gestures::endClientGestures() {
-    wlr_seat* seat = m_server->seat()->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     if (m_state == State::Forward) {
-      wlr_pointer_gestures_v1_send_swipe_end(m_server->pointerGestures(), seat, 0, true);
+      wlr_pointer_gestures_v1_send_swipe_end(m_pointerGestures, seat, 0, true);
       m_state = State::Idle;
     }
     if (std::exchange(m_clientPinch, false)) {
-      wlr_pointer_gestures_v1_send_pinch_end(m_server->pointerGestures(), seat, 0, true);
+      wlr_pointer_gestures_v1_send_pinch_end(m_pointerGestures, seat, 0, true);
     }
     if (std::exchange(m_clientHold, false)) {
-      wlr_pointer_gestures_v1_send_hold_end(m_server->pointerGestures(), seat, 0, true);
+      wlr_pointer_gestures_v1_send_hold_end(m_pointerGestures, seat, 0, true);
     }
   }
 
@@ -208,7 +217,7 @@ namespace andromeda {
 
   void Gestures::scheduleTrackerFrames() const {
     // Bound surfaces may sit on any output; the frame loop then runs while the tracker is driven.
-    for (const auto& output : m_server->outputs()) {
+    for (const auto& output : m_context.model.screens.all()) {
       output->requestFrame();
     }
   }
@@ -226,17 +235,17 @@ namespace andromeda {
       break;
     case State::Forward:
       // Forward a cancel end so clients see the end.
-      wlr_pointer_gestures_v1_send_swipe_end(m_server->pointerGestures(), m_server->seat()->wlr(), 0, true);
+      wlr_pointer_gestures_v1_send_swipe_end(m_pointerGestures, m_context.above.seat->wlr(), 0, true);
       m_state = State::Idle;
       break;
     case State::OverviewSelect:
-      if (Overview* overview = m_server->overview()) {
+      if (Overview* overview = m_context.parts.overview.get()) {
         overview->endNavigation(true, 0, NavigationSource::Swipe);
       }
       m_state = State::Idle;
       break;
     case State::Tracker:
-      m_server->dskSurfaces()->cancelSwipe();
+      m_context.model.protocols.dskSurfaces->cancelSwipe();
       m_state = State::Idle;
       break;
     case State::AppSwitch:
@@ -325,13 +334,13 @@ namespace andromeda {
   }
 
   bool Gestures::beginPointerScroll(double lx, double ly) {
-    if (m_server->sessionLocked()) {
+    if (m_context.model.session.locked()) {
       return false;
     }
     if (m_state != State::Idle) {
       cancelActive();
     }
-    if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
+    if (Overview* overview = m_context.parts.overview.get(); overview != nullptr && overview->active()) {
       // The row under the pointer, not the active one: the overview pans whichever row the drag started over, and the
       // strip it scrolls always runs across the workspace axis.
       Workspace* workspace = overview->pointerScrollWorkspace(lx, ly);
@@ -345,7 +354,7 @@ namespace andromeda {
       }
       return true;
     }
-    Output* output = m_server->outputFromWlr(m_server->preferredOutput());
+    Output* output = m_context.model.screens.fromWlr(m_context.model.screens.preferred());
     Workspace* workspace =
         output != nullptr && output->workspaceGroup() != nullptr ? output->workspaceGroup()->active() : nullptr;
     m_output = output;
@@ -382,13 +391,13 @@ namespace andromeda {
       finishOverview(true, 0);
       break;
     case State::OverviewSelect:
-      if (Overview* overview = m_server->overview()) {
+      if (Overview* overview = m_context.parts.overview.get()) {
         overview->endNavigation(true, 0, NavigationSource::Swipe);
       }
       m_state = State::Idle;
       break;
     case State::Tracker:
-      m_server->dskSurfaces()->cancelSwipe();
+      m_context.model.protocols.dskSurfaces->cancelSwipe();
       m_state = State::Idle;
       break;
     case State::AppSwitch:
@@ -409,17 +418,17 @@ namespace andromeda {
   // ===== Which use a gesture has =====
 
   GestureUse Gestures::useOf(bool horizontal) const {
-    const Output* output = m_server->outputFromWlr(m_server->preferredOutput());
+    const Output* output = m_context.model.screens.fromWlr(m_context.model.screens.preferred());
     const WorkspaceGroup* group = output != nullptr ? output->workspaceGroup() : nullptr;
     const GestureUse use = swipeUse(
         gesturesSettings(), m_fingers, horizontal,
         group != nullptr && group->workspaceAxis() == WorkspaceAxis::Horizontal
     );
-    return use == GestureUse::Overview && m_server->overview() == nullptr ? GestureUse::None : use;
+    return use == GestureUse::Overview && m_context.parts.overview == nullptr ? GestureUse::None : use;
   }
 
   bool Gestures::beginSwipe(const wlr_pointer_swipe_begin_event& event) {
-    Overview* overview = m_server->overview();
+    Overview* overview = m_context.parts.overview.get();
     m_fingers = event.fingers;
     m_overviewLanded = false;
     m_overviewWasOpen = overview != nullptr && overview->active();
@@ -450,7 +459,7 @@ namespace andromeda {
   }
 
   void Gestures::catchOverview(uint32_t timeMsec) {
-    m_overviewBase = m_server->overview()->gestureGrab(&m_overviewHeading, &m_overviewCaught);
+    m_overviewBase = m_context.parts.overview->gestureGrab(&m_overviewHeading, &m_overviewCaught);
     m_overviewTracker.reset();
     m_overviewArmed = false;
     m_deadAlong = 0.0;
@@ -459,8 +468,8 @@ namespace andromeda {
   }
 
   void Gestures::beginOverviewSelect(wlr_pointer* pointer) {
-    const wlr_cursor* cursor = m_server->cursor()->wlr();
-    m_server->overview()->beginNavigation(pointer, NavigationSource::Swipe, cursor->x, cursor->y);
+    const wlr_cursor* cursor = m_context.above.cursor->wlr();
+    m_context.parts.overview->beginNavigation(pointer, NavigationSource::Swipe, cursor->x, cursor->y);
     m_state = State::OverviewSelect;
     m_output = nullptr;
   }
@@ -488,19 +497,19 @@ namespace andromeda {
     }
     const Keybind bind = *action;
     for (int run = 0; run < std::abs(runs); ++run) {
-      (void)m_server->executeKeybindAction(bind, KeybindSource::Input);
+      (void)m_context.keybinds.executeKeybindAction(bind, KeybindSource::Input);
     }
   }
 
   // ===== Swipe handlers =====
 
   void Gestures::handleSwipeBegin(void* data) {
-    m_server->cursor()->flushMotion();
+    m_context.above.cursor->flushMotion();
     auto* event = static_cast<wlr_pointer_swipe_begin_event*>(data);
     kLog.debug("swipe begin {} fingers, state {}", event->fingers, static_cast<int>(m_state));
-    m_server->notifyInputActivity();
-    m_server->otherInputUsed();
-    if (m_server->sessionLocked()) {
+    m_context.requests.notifyInputActivity();
+    m_context.requests.otherInputUsed();
+    if (m_context.model.session.locked()) {
       silentCancel();
       return;
     }
@@ -514,15 +523,15 @@ namespace andromeda {
     if (greeterMode()) {
       m_state = State::Forward;
       wlr_pointer_gestures_v1_send_swipe_begin(
-          m_server->pointerGestures(), m_server->seat()->wlr(), event->time_msec, event->fingers
+          m_pointerGestures, m_context.above.seat->wlr(), event->time_msec, event->fingers
       );
       return;
     }
     // Our clients' compositor-owned gestures win over compositor gestures inside their source region.
-    if (const wlr_seat_pointer_state& pointer = m_server->seat()->wlr()->pointer_state;
+    if (const wlr_seat_pointer_state& pointer = m_context.above.seat->wlr()->pointer_state;
         pointer.focused_surface != nullptr
-        && m_server->dskSurfaces() != nullptr
-        && m_server->dskSurfaces()->beginSwipe(
+        && m_context.model.protocols.dskSurfaces != nullptr
+        && m_context.model.protocols.dskSurfaces->beginSwipe(
             pointer.focused_surface, pointer.sx, pointer.sy, event->fingers, event->time_msec
         )) {
       m_state = State::Tracker;
@@ -534,14 +543,14 @@ namespace andromeda {
     }
     m_state = State::Forward;
     wlr_pointer_gestures_v1_send_swipe_begin(
-        m_server->pointerGestures(), m_server->seat()->wlr(), event->time_msec, event->fingers
+        m_pointerGestures, m_context.above.seat->wlr(), event->time_msec, event->fingers
     );
   }
 
   void Gestures::handleSwipeUpdate(void* data) {
     auto* event = static_cast<wlr_pointer_swipe_update_event*>(data);
-    m_server->notifyMotionActivity();
-    if (m_server->sessionLocked()) {
+    m_context.requests.notifyMotionActivity();
+    if (m_context.model.session.locked()) {
       silentCancel();
       return;
     }
@@ -550,13 +559,13 @@ namespace andromeda {
     }
 
     if (m_state == State::Tracker) {
-      m_server->dskSurfaces()->updateSwipe(event->dx, event->dy, event->time_msec);
+      m_context.model.protocols.dskSurfaces->updateSwipe(event->dx, event->dy, event->time_msec);
       scheduleTrackerFrames();
       return;
     }
     if (m_state == State::Forward) {
       wlr_pointer_gestures_v1_send_swipe_update(
-          m_server->pointerGestures(), m_server->seat()->wlr(), event->time_msec, event->dx, event->dy
+          m_pointerGestures, m_context.above.seat->wlr(), event->time_msec, event->dx, event->dy
       );
       return;
     }
@@ -573,8 +582,8 @@ namespace andromeda {
         return; // Not enough travel to decide axis.
       }
       // Resolve output.
-      wlr_output* wlrOut = m_server->preferredOutput();
-      Output* out = m_server->outputFromWlr(wlrOut);
+      wlr_output* wlrOut = m_context.model.screens.preferred();
+      Output* out = m_context.model.screens.fromWlr(wlrOut);
       if (out == nullptr || out->workspaceGroup() == nullptr) {
         dropPending();
         return;
@@ -605,7 +614,7 @@ namespace andromeda {
         updateActions(horizontalTravel ? m_accumX : m_accumY);
         return;
       }
-      if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
+      if (Overview* overview = m_context.parts.overview.get(); overview != nullptr && overview->active()) {
         // No desktop slide behind the overview: the swipe moves its selection. One that opened under the fingers
         // leaves that to the next swipe.
         if (use != GestureUse::None && m_overviewWasOpen && overview->interactive()) {
@@ -670,7 +679,7 @@ namespace andromeda {
 
     case State::Switch: {
       // Another workspace change (a switch, a reorder) can take the slide from the fingers; a switch settles it itself.
-      Output* out = m_server->outputFromWlr(m_server->preferredOutput());
+      Output* out = m_context.model.screens.fromWlr(m_context.model.screens.preferred());
       const bool taken = m_switchGroup->slideSettling();
       if (out == nullptr || out->workspaceGroup() != m_switchGroup || taken || !m_switchGroup->slideActive()) {
         if (!taken) {
@@ -686,7 +695,7 @@ namespace andromeda {
     }
 
     case State::OverviewSelect: {
-      Overview* overview = m_server->overview();
+      Overview* overview = m_context.parts.overview.get();
       if (overview == nullptr || !overview->interactive()) {
         // The overview started closing under the fingers; the rest of this swipe belongs to nothing.
         if (overview != nullptr) {
@@ -700,7 +709,7 @@ namespace andromeda {
     }
 
     case State::Overview: {
-      Overview* overview = m_server->overview();
+      Overview* overview = m_context.parts.overview.get();
       if (overview == nullptr) {
         m_state = State::Idle;
         return;
@@ -711,7 +720,7 @@ namespace andromeda {
     }
 
     case State::AppSwitch:
-      if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
+      if (Overview* overview = m_context.parts.overview.get(); overview != nullptr && overview->active()) {
         finishAppSwitch(true);
         return;
       }
@@ -731,7 +740,7 @@ namespace andromeda {
   }
 
   bool Gestures::beginAppSwitch(bool vertical, double travel) {
-    if (m_server->desktopShell() == nullptr) {
+    if (m_context.parts.desktopShell == nullptr) {
       return false;
     }
     m_appSwitchVertical = vertical;
@@ -744,7 +753,7 @@ namespace andromeda {
 
   // With natural swipe, right or down steps to the next app and left or up to the previous one.
   void Gestures::updateAppSwitch(double travel) {
-    DesktopShell* shell = m_server->desktopShell();
+    DesktopShell* shell = m_context.parts.desktopShell.get();
     if (shell == nullptr) {
       m_state = State::Idle;
       return;
@@ -769,7 +778,7 @@ namespace andromeda {
   }
 
   void Gestures::finishAppSwitch(bool cancelled) {
-    DesktopShell* shell = m_server->desktopShell();
+    DesktopShell* shell = m_context.parts.desktopShell.get();
     if (shell != nullptr && m_appSwitchOpen) {
       (void)shell->sendAction(cancelled ? "window-switcher close" : "window-switcher commit", KeybindSource::Program);
     }
@@ -780,9 +789,9 @@ namespace andromeda {
   void Gestures::handleSwipeEnd(void* data) {
     auto* event = static_cast<wlr_pointer_swipe_end_event*>(data);
     kLog.debug("swipe end cancelled {}, state {}", event->cancelled, static_cast<int>(m_state));
-    m_server->notifyIdleActivity();
+    m_context.requests.notifyIdleActivity();
 
-    if (m_server->sessionLocked()) {
+    if (m_context.model.session.locked()) {
       silentCancel();
       return;
     }
@@ -791,14 +800,14 @@ namespace andromeda {
     }
 
     if (m_state == State::Tracker) {
-      m_server->dskSurfaces()->endSwipe(event->time_msec);
+      m_context.model.protocols.dskSurfaces->endSwipe(event->time_msec);
       m_state = State::Idle;
       scheduleTrackerFrames();
       return;
     }
     if (m_state == State::Forward) {
       wlr_pointer_gestures_v1_send_swipe_end(
-          m_server->pointerGestures(), m_server->seat()->wlr(), event->time_msec, event->cancelled
+          m_pointerGestures, m_context.above.seat->wlr(), event->time_msec, event->cancelled
       );
       m_state = State::Idle;
       return;
@@ -816,7 +825,7 @@ namespace andromeda {
       m_state = State::Idle;
       return;
     case State::OverviewSelect:
-      if (Overview* overview = m_server->overview()) {
+      if (Overview* overview = m_context.parts.overview.get()) {
         overview->endNavigation(cancelled, timeMsec, NavigationSource::Swipe);
       }
       m_state = State::Idle;
@@ -880,7 +889,7 @@ namespace andromeda {
       along = m_deadAlong - std::copysign(kOverviewDeadZonePx, m_deadAlong);
     }
     m_overviewTracker.push(along, timeMsec);
-    if (Overview* overview = m_server->overview()) {
+    if (Overview* overview = m_context.parts.overview.get()) {
       overview->gestureUpdate(overviewGestureProgress());
     }
   }
@@ -889,7 +898,7 @@ namespace andromeda {
     if (!std::exchange(caught, false)) {
       return;
     }
-    Overview* overview = m_server->overview();
+    Overview* overview = m_context.parts.overview.get();
     // A close or open started while the fingers rested (Esc, a card click) owns the motion now.
     if (overview != nullptr && overview->active() && !overview->zoomAnimating()) {
       overview->gestureEnd(heading, 0.0);
@@ -902,7 +911,7 @@ namespace andromeda {
     const bool armed = std::exchange(m_overviewArmed, false);
     const double deadAlong = std::exchange(m_deadAlong, 0.0);
     const double deadAcross = std::exchange(m_deadAcross, 0.0);
-    Overview* overview = m_server->overview();
+    Overview* overview = m_context.parts.overview.get();
     if (overview == nullptr || !armed) {
       kLog.debug("overview gesture ended before it armed: {:.0f} px along, {:.0f} px across", deadAlong, deadAcross);
       resumeCaughtOverview(m_overviewCaught, m_overviewHeading);
@@ -1030,7 +1039,7 @@ namespace andromeda {
     } else if (!scrolling->columns()[static_cast<size_t>(best)].views.empty()) {
       // A tab group is entered on the tab it shows, as a directional focus move enters it.
       View* target = columnEntry(scrolling->columns()[static_cast<size_t>(best)]);
-      m_server->focusView(target, FocusReason::Gesture);
+      m_context.focus.focusView(target, FocusReason::Gesture);
       workspace->markArrange(true);
     } else {
       workspace->ensureFocusedVisible();
@@ -1056,9 +1065,9 @@ namespace andromeda {
     }
     m_switchGroup->slideSettle(delta, velocity);
     if (delta != 0) {
-      m_server->cursor()->clearConstraint();
-      m_server->refocus(m_output);
-      m_server->cursor()->refocusAfterSceneChange();
+      m_context.above.cursor->clearConstraint();
+      m_context.focus.refocus(m_output);
+      m_context.above.cursor->refocusAfterSceneChange();
     }
     m_switchGroup = nullptr;
     m_output = nullptr;
@@ -1068,18 +1077,18 @@ namespace andromeda {
   // ===== Pinch handlers =====
 
   void Gestures::handlePinchBegin(void* data) {
-    m_server->cursor()->flushMotion();
+    m_context.above.cursor->flushMotion();
     auto* event = static_cast<wlr_pointer_pinch_begin_event*>(data);
     kLog.debug("pinch begin {} fingers, state {}", event->fingers, static_cast<int>(m_state));
-    m_server->notifyInputActivity();
-    m_server->otherInputUsed();
-    if (m_server->sessionLocked()) {
+    m_context.requests.notifyInputActivity();
+    m_context.requests.otherInputUsed();
+    if (m_context.model.session.locked()) {
       return;
     }
-    if (const wlr_seat_pointer_state& pointer = m_server->seat()->wlr()->pointer_state;
+    if (const wlr_seat_pointer_state& pointer = m_context.above.seat->wlr()->pointer_state;
         pointer.focused_surface != nullptr
-        && m_server->dskSurfaces() != nullptr
-        && m_server->dskSurfaces()->beginPinch(
+        && m_context.model.protocols.dskSurfaces != nullptr
+        && m_context.model.protocols.dskSurfaces->beginPinch(
             pointer.focused_surface, pointer.sx, pointer.sy, event->fingers, event->time_msec
         )) {
       m_trackerPinch = true;
@@ -1091,14 +1100,14 @@ namespace andromeda {
     }
     m_clientPinch = true;
     wlr_pointer_gestures_v1_send_pinch_begin(
-        m_server->pointerGestures(), m_server->seat()->wlr(), event->time_msec, event->fingers
+        m_pointerGestures, m_context.above.seat->wlr(), event->time_msec, event->fingers
     );
   }
 
   // Four fingers closing or opening; two- and three-finger pinches stay with apps. False when no four-finger gesture
   // has a use.
   bool Gestures::beginPinch(const wlr_pointer_pinch_begin_event& event) {
-    Overview* overview = m_server->overview();
+    Overview* overview = m_context.parts.overview.get();
     m_fingers = event.fingers;
     m_pinchSwipe = false;
     m_actionPinch = false;
@@ -1132,7 +1141,7 @@ namespace andromeda {
 
   GestureUse Gestures::pinchOf() const {
     const GestureUse use = pinchUse(gesturesSettings());
-    return use == GestureUse::Overview && m_server->overview() == nullptr ? GestureUse::None : use;
+    return use == GestureUse::Overview && m_context.parts.overview == nullptr ? GestureUse::None : use;
   }
 
   // libinput reports a 4-finger swipe as a pinch when the fingers spread a little, so the larger of the two travels
@@ -1170,12 +1179,12 @@ namespace andromeda {
 
   void Gestures::handlePinchUpdate(void* data) {
     auto* event = static_cast<wlr_pointer_pinch_update_event*>(data);
-    m_server->notifyMotionActivity();
-    if (m_server->sessionLocked()) {
+    m_context.requests.notifyMotionActivity();
+    if (m_context.model.session.locked()) {
       return;
     }
     if (m_trackerPinch) {
-      m_server->dskSurfaces()->updatePinch(event->scale, event->time_msec);
+      m_context.model.protocols.dskSurfaces->updatePinch(event->scale, event->time_msec);
       scheduleTrackerFrames();
       return;
     }
@@ -1195,7 +1204,7 @@ namespace andromeda {
       return;
     }
     if (m_overviewPinch) {
-      Overview* overview = m_server->overview();
+      Overview* overview = m_context.parts.overview.get();
       if (overview == nullptr || m_state != State::Overview) {
         m_overviewPinch = false;
         m_state = State::Idle;
@@ -1214,7 +1223,7 @@ namespace andromeda {
       return;
     }
     wlr_pointer_gestures_v1_send_pinch_update(
-        m_server->pointerGestures(), m_server->seat()->wlr(), event->time_msec, event->dx, event->dy, event->scale,
+        m_pointerGestures, m_context.above.seat->wlr(), event->time_msec, event->dx, event->dy, event->scale,
         event->rotation
     );
   }
@@ -1222,10 +1231,10 @@ namespace andromeda {
   void Gestures::handlePinchEnd(void* data) {
     auto* event = static_cast<wlr_pointer_pinch_end_event*>(data);
     kLog.debug("pinch end cancelled {}, state {}", event->cancelled, static_cast<int>(m_state));
-    m_server->notifyIdleActivity();
+    m_context.requests.notifyIdleActivity();
     if (m_trackerPinch) {
       m_trackerPinch = false;
-      m_server->dskSurfaces()->endSwipe(event->time_msec);
+      m_context.model.protocols.dskSurfaces->endSwipe(event->time_msec);
       scheduleTrackerFrames();
       return;
     }
@@ -1241,45 +1250,45 @@ namespace andromeda {
       }
       return;
     }
-    if (!std::exchange(m_clientPinch, false) || m_server->sessionLocked()) {
+    if (!std::exchange(m_clientPinch, false) || m_context.model.session.locked()) {
       return;
     }
     wlr_pointer_gestures_v1_send_pinch_end(
-        m_server->pointerGestures(), m_server->seat()->wlr(), event->time_msec, event->cancelled
+        m_pointerGestures, m_context.above.seat->wlr(), event->time_msec, event->cancelled
     );
   }
 
   // ===== Hold handlers (forward unconditionally) =====
 
   void Gestures::handleHoldBegin(void* data) {
-    m_server->cursor()->flushMotion();
+    m_context.above.cursor->flushMotion();
     auto* event = static_cast<wlr_pointer_hold_begin_event*>(data);
-    m_server->notifyInputActivity();
-    m_server->otherInputUsed();
-    if (m_server->sessionLocked()) {
+    m_context.requests.notifyInputActivity();
+    m_context.requests.otherInputUsed();
+    if (m_context.model.session.locked()) {
       return;
     }
     // Resting fingers catch a running overview open or close, as on GNOME; a swipe that follows takes it from there.
-    if (Overview* overview = m_server->overview();
+    if (Overview* overview = m_context.parts.overview.get();
         overview != nullptr && event->fingers >= 3 && m_state == State::Idle && overview->zoomAnimating()) {
       static_cast<void>(overview->gestureGrab(&m_holdOverviewHeading, &m_holdCaughtOverview));
     }
     m_clientHold = true;
     wlr_pointer_gestures_v1_send_hold_begin(
-        m_server->pointerGestures(), m_server->seat()->wlr(), event->time_msec, event->fingers
+        m_pointerGestures, m_context.above.seat->wlr(), event->time_msec, event->fingers
     );
   }
 
   void Gestures::handleHoldEnd(void* data) {
     auto* event = static_cast<wlr_pointer_hold_end_event*>(data);
-    m_server->notifyIdleActivity();
+    m_context.requests.notifyIdleActivity();
     // A swipe that starts now catches the motion again where it is.
     resumeCaughtOverview(m_holdCaughtOverview, m_holdOverviewHeading);
-    if (!std::exchange(m_clientHold, false) || m_server->sessionLocked()) {
+    if (!std::exchange(m_clientHold, false) || m_context.model.session.locked()) {
       return;
     }
     wlr_pointer_gestures_v1_send_hold_end(
-        m_server->pointerGestures(), m_server->seat()->wlr(), event->time_msec, event->cancelled
+        m_pointerGestures, m_context.above.seat->wlr(), event->time_msec, event->cancelled
     );
   }
 

@@ -11,7 +11,8 @@
 namespace andromeda {
 
   class Output;
-  class Server;
+  class OutputFrame;
+  struct ModelContext;
 
   struct BufferUnlock {
     void operator()(wlr_buffer* buffer) const { wlr_buffer_unlock(buffer); }
@@ -30,7 +31,7 @@ namespace andromeda {
   // factor and speed on screen.
   class OutputZoom final : public Animatable {
   public:
-    OutputZoom(Server& server, Output& output);
+    OutputZoom(const ModelContext& model, Output& output, OutputFrame& frame);
     ~OutputZoom() override;
     OutputZoom(const OutputZoom&) = delete;
     OutputZoom& operator=(const OutputZoom&) = delete;
@@ -68,8 +69,9 @@ namespace andromeda {
     void redraw();
     [[nodiscard]] bool render(wlr_buffer* target, wlr_buffer* plain, const ZoomPlacement& shown) const;
 
-    Server& m_server;
+    const ModelContext& m_model;
     Output& m_output;
+    OutputFrame& m_frame;
     ZoomView m_view;
     ZoomStyle m_style = ZoomStyle::Full;
     double m_target = 1.0;

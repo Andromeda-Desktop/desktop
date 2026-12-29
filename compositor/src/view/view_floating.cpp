@@ -1,20 +1,20 @@
-#include "input/cursor.h"
-#include "input/seat.h"
-#include "layer/layer_surface.h"
 #include "layout/layout_settings.h"
 #include "layout/scrolling.h"
+#include "model/model_context.h"
+#include "model/pointer_port.h"
+#include "model/xwayland_port.h"
 #include "output/output.h"
-#include "overview/overview.h"
+#include "output/screens.h"
 #include "scene/appearance_settings.h"
 #include "scene/effect_registry.h"
 #include "scene/surface_blur.h"
-#include "server/server.h"
 #include "view/view.h"
 extern "C" {
 #include <andromedafx/render/effect.h>
 }
 #include "view/size_hints.h"
 #include "view/view_internal.h"
+#include "view/windows.h"
 // clang-format off
 #include <algorithm>
 #include <ranges>
@@ -23,7 +23,6 @@ extern "C" {
 // clang-format on
 #include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
-#include "xwayland/xwayland.h"
 
 namespace andromeda {
   wlr_box View::floatingUsableArea() const { return homeArea(true); }
@@ -35,11 +34,11 @@ namespace andromeda {
     if (m_workspace != nullptr && m_workspace->group() != nullptr) {
       home = m_workspace->group()->output();
     }
-    if (home == nullptr && m_server != nullptr && m_server->scratchpadManager() != nullptr) {
-      home = m_server->scratchpadManager()->outputFor(this);
+    if (home == nullptr && m_model.windows.scratchpads() != nullptr) {
+      home = m_model.windows.scratchpads()->outputFor(this);
     }
     if (home == nullptr) {
-      return m_server->usableAreaAt(layoutX(), layoutY(), floats);
+      return m_model.screens.usableAreaAt(layoutX(), layoutY(), floats);
     }
     return floats ? home->floatingArea() : home->usableArea();
   }
@@ -83,16 +82,16 @@ namespace andromeda {
   }
 
   wlr_box View::openingUsableArea(Output* targetOutput, bool floats) const {
-    const wlr_cursor* cursor = m_server->cursor()->wlr();
+    const PointerPosition pointer = m_model.ports.pointer->position().value_or(PointerPosition{});
     if (targetOutput == nullptr) {
-      return m_server->usableAreaAt(cursor->x, cursor->y, floats);
+      return m_model.screens.usableAreaAt(pointer.x, pointer.y, floats);
     }
     wlr_box usable = floats ? targetOutput->floatingArea() : targetOutput->usableArea();
     if (usable.width <= 0 || usable.height <= 0) {
-      wlr_output_layout_get_box(m_server->outputLayout(), targetOutput->wlr(), &usable);
+      wlr_output_layout_get_box(m_model.screens.layout(), targetOutput->wlr(), &usable);
     }
     if (usable.width <= 0 || usable.height <= 0) {
-      usable = m_server->usableAreaAt(cursor->x, cursor->y, floats);
+      usable = m_model.screens.usableAreaAt(pointer.x, pointer.y, floats);
     }
     return usable;
   }
@@ -118,7 +117,7 @@ namespace andromeda {
     if (tiled() || !mapped() || attached() || scheduledFullscreen() || scheduledMaximized() || sizeGrabActive()) {
       return std::nullopt;
     }
-    if (Cursor* cursor = m_server->cursor(); cursor != nullptr && cursor->isDraggingView(this)) {
+    if (m_model.ports.pointer->isDraggingView(this)) {
       return std::nullopt;
     }
     const wlr_box usable = floatingUsableArea();
@@ -163,12 +162,11 @@ namespace andromeda {
   }
 
   void View::keepGrownFloatInside(const ClientSize& before, const ClientSize& after, bool animate) {
-    const Cursor* cursor = m_server->cursor();
     const wlr_box usable = floatingUsableArea();
     if (attached()
         || snapSpot()
         || sizeGrabActive()
-        || (cursor != nullptr && cursor->isDraggingView(this))
+        || m_model.ports.pointer->isDraggingView(this)
         || before.width <= 0
         || before.height <= 0
         || usable.width <= 0
@@ -308,14 +306,14 @@ namespace andromeda {
   std::optional<wlr_box> View::defaultFloatingBox() {
     const wlr_box usable = floatingUsableArea();
     const SizeHints hints = sizeHints();
-    auto [width, height] = ruleFloatingSize(m_initialRules, usable);
+    auto [width, height] = ruleFloatingSize(m_opening.rule(), usable);
     if (width <= 0) {
       width = clampWidth(usable.width * 2 / 3, hints);
     }
     if (height <= 0) {
       height = clampHeight(usable.height * 2 / 3, hints);
     }
-    const auto origin = getFloatingPosition(usable, m_initialRules.defaultPosition, std::array{width, height});
+    const auto origin = getFloatingPosition(usable, m_opening.rule().defaultPosition, std::array{width, height});
     if (!origin) {
       return std::nullopt;
     }
@@ -395,10 +393,10 @@ namespace andromeda {
         && transientParent() == nullptr
         && m_workspace != nullptr
         && m_workspace->layoutMode() == LayoutMode::Floating
-        && !m_initialRules.defaultFloatingWidth
-        && !m_initialRules.defaultFloatingWidthPx
-        && !m_initialRules.defaultFloatingHeight
-        && !m_initialRules.defaultFloatingHeightPx
+        && !m_opening.rule().defaultFloatingWidth
+        && !m_opening.rule().defaultFloatingWidthPx
+        && !m_opening.rule().defaultFloatingHeight
+        && !m_opening.rule().defaultFloatingHeightPx
         && !scheduledFullscreen()
         && !scheduledMaximized();
     wlr_box frameArea = usable;
@@ -431,7 +429,7 @@ namespace andromeda {
     if (position) {
       m_floating.rememberPositionFraction(*origin, usable);
     } else if (passiveXwaylandUtility()) {
-      const XwaylandRegion region = m_server->xwayland()->ordinaryRegionAtX(m_xsurface->x, m_xsurface->y);
+      const XwaylandRegion region = m_model.ports.xwayland->ordinaryRegionAtX(m_xsurface->x, m_xsurface->y);
       setPosition(region.toLayoutX(m_xsurface->x), region.toLayoutY(m_xsurface->y));
       return;
     } else if (const View* parent = transientParent()) {
@@ -503,8 +501,7 @@ namespace andromeda {
   void View::sendFloatingSize(int width, int height) {
     const wlr_box content = committedContentBox();
     const wlr_surface* surface = rootSurface();
-    const Cursor* cursor = m_server->cursor();
-    const bool pointerResize = !tiled() && cursor != nullptr && cursor->isResizingView(this);
+    const bool pointerResize = !tiled() && m_model.ports.pointer->isResizingView(this);
     m_xwaylandResizeConfigurePending = pointerResize && m_xsurface != nullptr;
     const uint32_t serial = configureSize(width, height);
     m_floating.recordSizeRequest(width, height, serial);
@@ -814,9 +811,7 @@ namespace andromeda {
     const auto own = std::exchange(m_ownFloatSize, ClientSize{.width = geo.width, .height = geo.height});
     const auto openingSize = m_openingFloatingSize;
     m_openingFloatingSize.reset();
-    const Cursor* cursor = m_server->cursor();
-    const bool placeNew = std::exchange(m_placeWhenClientSized, false)
-        && (cursor == nullptr || !cursor->isDraggingView(this));
+    const bool placeNew = std::exchange(m_placeWhenClientSized, false) && !m_model.ports.pointer->isDraggingView(this);
     if ((requested && (geo.width != (*requested)[0] || geo.height != (*requested)[1]))
         || (openingSize && (geo.width != (*openingSize)[0] || geo.height != (*openingSize)[1]))) {
       beginResizeAnimation(geo.width, geo.height);
@@ -837,7 +832,7 @@ namespace andromeda {
         setPosition(origin.x, origin.y);
         rememberFloatingPosition();
       } else if (placeNew) {
-        placeInUsableArea(m_initialRules.defaultPosition);
+        placeInUsableArea(m_opening.rule().defaultPosition);
       } else if (!requested
           && !openingSize
           && m_workspace != nullptr
@@ -857,7 +852,7 @@ namespace andromeda {
         }
       }
     } else if (placeNew) {
-      placeInUsableArea(m_initialRules.defaultPosition);
+      placeInUsableArea(m_opening.rule().defaultPosition);
     }
   }
 

@@ -2,6 +2,7 @@
 
 #include "input/dictation.h"
 #include "input/text_field_tap.h"
+#include "policy/text_input_part.h"
 
 #include <memory>
 #include <optional>
@@ -22,13 +23,13 @@ struct wlr_text_input_v3;
 
 namespace andromeda {
 
-  class Server;
+  struct PolicyContext;
 
   // Bridges text input clients and the single input method client on the seat.
   // It forwards focus, state, and edits, and owns candidate popup scene nodes.
-  class InputMethodRelay {
+  class InputMethodRelay final : public TextInputPart {
   public:
-    explicit InputMethodRelay(Server& server);
+    explicit InputMethodRelay(const PolicyContext& context);
     ~InputMethodRelay();
 
     InputMethodRelay(const InputMethodRelay&) = delete;
@@ -37,8 +38,8 @@ namespace andromeda {
     // Returns the grab that should receive this keyboard, or null when there is
     // no grab or this is the input method's own virtual keyboard.
     [[nodiscard]] wlr_input_method_keyboard_grab_v2* grabForKeyboard(wlr_keyboard* keyboard) const;
-    [[nodiscard]] bool ownsKeyboard(wlr_keyboard* keyboard) const;
-    void canonicalizeOwnedKeyboardKeymap(wlr_keyboard* keyboard) const;
+    [[nodiscard]] bool ownsKeyboard(wlr_keyboard* keyboard) const override;
+    void canonicalizeOwnedKeyboardKeymap(wlr_keyboard* keyboard) const override;
     // Sends text to the active text input as a commit_string. False when no text input is active.
     bool commitText(std::string_view text);
     // Without an input method, text inputs are followed only while the shell asks for it, or for the taps it asked for.
@@ -54,13 +55,9 @@ namespace andromeda {
     void tapUp(int32_t id);
     void tapDrop(int32_t id) { m_tap.drop(id); }
     void tapCancel() { m_tap.cancel(); }
-    // The focused field's cursor rectangle in layout coordinates, as shown; empty when it reports none.
-    [[nodiscard]] std::optional<wlr_box> caretInLayout() const;
-    // The focused window went to another place without a commit of its client.
-    void caretMoved();
-    // Enters or leaves the focused client's text inputs as the input method, the magnifier, a dictation and the large
-    // text need them.
-    void refreshTextInputFocus();
+    [[nodiscard]] std::optional<wlr_box> caretInLayout() const override;
+    void caretMoved() override;
+    void refreshTextInputFocus() override;
 
     // Voice typing, beside the input method. Each state change reaches the shell.
     void startDictation();
@@ -139,7 +136,7 @@ namespace andromeda {
     [[nodiscard]] bool followsTextInputs() const;
     [[nodiscard]] std::optional<TextFieldTap::Field> activeField() const;
 
-    Server* m_server = nullptr;
+    const PolicyContext& m_context;
     wlr_text_input_manager_v3* m_textInputManager = nullptr;
     wlr_input_method_manager_v2* m_inputMethodManager = nullptr;
     wlr_input_method_v2* m_inputMethod = nullptr;

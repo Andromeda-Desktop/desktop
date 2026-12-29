@@ -3,7 +3,6 @@
 #include "core/animation_loop.h"
 #include "output/output.h"
 #include "scene/buffer_copy.h"
-#include "server/server.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -83,12 +82,12 @@ namespace andromeda {
     pixman_region32_fini(&region);
   }
 
-  void PopupMotion::open(Server& server, const PopupPlace& place, bool fadeOnly) {
+  void PopupMotion::open(PopupReturns& returns, const PopupPlace& place, bool fadeOnly) {
     if (place.surfaces == nullptr) {
       return;
     }
     if (const std::optional<wlr_box> box = boxInHost(place)) {
-      m_grow = server.takePopupReturn(place.host, *box).value_or(GrowMotion{});
+      m_grow = returns.take(place.host, *box).value_or(GrowMotion{});
     } else {
       m_grow = GrowMotion{};
     }
@@ -116,24 +115,28 @@ namespace andromeda {
     wlr_scene_node_set_surface_opacity(&place.surfaces->node, m_grow.opacity());
   }
 
-  void PopupMotion::close(Server& server, Output* output, const PopupPlace& place, const PopupGlass* glass) {
+  void PopupMotion::close(
+      PopupReturns& returns, AnimationLoop& loop, DskSurfaceManager* dsk, Output* output, const PopupPlace& place,
+      const PopupGlass* glass
+  ) {
     if (place.surfaces == nullptr) {
       return;
     }
     m_grow.close();
     if (m_grow.animating() && output != nullptr) {
-      server.showPopupReturn(std::make_unique<PopupReturn>(server, output, place, anchored(m_grow, place), glass));
+      returns.show(std::make_unique<PopupReturn>(loop, dsk, output, place, anchored(m_grow, place), glass));
     }
     m_grow.open(false);
     putAtRest(place);
   }
 
   PopupReturn::PopupReturn(
-      Server& server, Output* output, const PopupPlace& place, const GrowMotion& motion, const PopupGlass* glass
+      AnimationLoop& loop, DskSurfaceManager* dsk, Output* output, const PopupPlace& place, const GrowMotion& motion,
+      const PopupGlass* glass
   )
-      : m_server(&server), m_output(output), m_host(place.host), m_motion(motion), m_width(place.width),
+      : m_loop(loop), m_output(output), m_host(place.host), m_motion(motion), m_width(place.width),
         m_height(place.height) {
-    m_server->animationLoop().add(*this);
+    m_loop.add(*this);
     const std::optional<wlr_box> box = boxInHost(place);
     if (!box) {
       return;
@@ -146,7 +149,7 @@ namespace andromeda {
     const bool enabled = place.surfaces->node.enabled;
     putAtRest(place);
     wlr_scene_node_set_enabled(&place.surfaces->node, true);
-    for (wlr_scene_buffer* buffer : copyShownBuffers(place.surfaces, m_tree, m_server->dskSurfaces())) {
+    for (wlr_scene_buffer* buffer : copyShownBuffers(place.surfaces, m_tree, dsk)) {
       m_pictures.push_back({
           .node = SceneNodeRef<wlr_scene_buffer>(buffer),
           .box = {buffer->node.x + place.surfaceX, buffer->node.y + place.surfaceY, buffer->dst_width, buffer->dst_height},
@@ -174,7 +177,7 @@ namespace andromeda {
   }
 
   PopupReturn::~PopupReturn() {
-    m_server->animationLoop().remove(*this);
+    m_loop.remove(*this);
     if (m_tree != nullptr) {
       wlr_scene_node_destroy(&m_tree->node);
     }
@@ -226,6 +229,30 @@ namespace andromeda {
     if (m_glass) {
       drawPopupGlass(m_blur, *m_glass, m_motion, m_tree, nullptr, {0, 0, m_width, m_height}, m_mask);
     }
+  }
+
+  void PopupReturns::show(std::unique_ptr<PopupReturn> picture) {
+    if (picture->hasActiveAnimations()) {
+      m_pictures.push_back(std::move(picture));
+    }
+  }
+
+  std::optional<GrowMotion> PopupReturns::take(const wlr_scene_tree* host, const wlr_box& box) {
+    std::optional<GrowMotion> motion;
+    for (const auto& picture : m_pictures) {
+      if (picture->coveredBy(host, box)) {
+        motion = picture->take();
+      }
+    }
+    return motion;
+  }
+
+  void PopupReturns::reap() {
+    std::erase_if(m_pictures, [](const auto& picture) { return !picture->hasActiveAnimations(); });
+  }
+
+  void PopupReturns::removeOutput(const Output* output) {
+    std::erase_if(m_pictures, [output](const auto& picture) { return picture->animatesOn(output); });
   }
 
 } // namespace andromeda

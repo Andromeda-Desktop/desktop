@@ -1,8 +1,9 @@
 #include "provider/provider.h"
 
 #include "core/log.h"
+#include "core/render_device.h"
+#include "policy/policy_context.h"
 #include "protocols/xdg_dirs.h"
-#include "server/server.h"
 
 #include <array>
 #include <cerrno>
@@ -29,7 +30,8 @@ namespace andromeda {
     size_t familyIndex(Provider::Family family) { return static_cast<size_t>(family); }
   } // namespace
 
-  Provider::Provider(Server& server, const std::string& waylandSocketName) : m_server(&server), m_context(server) {
+  Provider::Provider(const PolicyContext& context, const std::string& waylandSocketName)
+      : m_policy(context), m_context(context) {
     const std::string runtimeDir = xdg::runtimeDir();
     if (runtimeDir.empty()) {
       kLog.error("XDG_RUNTIME_DIR not set, provider socket disabled");
@@ -44,7 +46,7 @@ namespace andromeda {
       return;
     }
     m_listenSource = wl_event_loop_add_fd(
-        wl_display_get_event_loop(server.display()), m_listenFd, WL_EVENT_READABLE, onListenReadable, this
+        wl_display_get_event_loop(context.model.device.display()), m_listenFd, WL_EVENT_READABLE, onListenReadable, this
     );
     if (m_listenSource == nullptr) {
       kLog.error("failed to register provider socket");
@@ -110,7 +112,8 @@ namespace andromeda {
       connection->fd = fd;
       connection->slot = std::move(*slot);
       connection->source = wl_event_loop_add_fd(
-          wl_display_get_event_loop(m_server->display()), fd, WL_EVENT_READABLE, onConnectionEvent, connection.get()
+          wl_display_get_event_loop(m_policy.model.device.display()), fd, WL_EVENT_READABLE, onConnectionEvent,
+          connection.get()
       );
       if (connection->source == nullptr) {
         kLog.warn("failed to register a provider connection");

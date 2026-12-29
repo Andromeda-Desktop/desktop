@@ -1,17 +1,21 @@
+#include "core/render_device.h"
 #include "input/cursor.h"
-
 #include "input/cursor_internal.h"
 #include "input/gestures.h"
 #include "input/input_settings.h"
-#include "input/seat.h"
 #include "output/output.h"
+#include "output/screens.h"
+#include "overview/snap_assist.h"
+#include "overview/snap_flyout.h"
+#include "policy/policy_context.h"
+#include "policy/seat_part.h"
+#include "policy/server_requests.h"
 #include "scene/appearance_settings.h"
 #include "scene/hint_rect.h"
-#include "server/server.h"
-#include "view/snap_assist.h"
-#include "view/snap_flyout.h"
+#include "server/focus.h"
 #include "view/size_hints.h"
 #include "view/view.h"
+#include "view/windows.h"
 // clang-format off
 // clang-format on
 #include "workspace/scratchpad.h"
@@ -30,7 +34,7 @@ namespace andromeda {
       resetMode();
     }
     bool tiled = view->tiled();
-    if (ScratchpadManager* scratchpad = m_server->scratchpadManager();
+    if (ScratchpadManager* scratchpad = m_context.model.windows.scratchpads();
         scratchpad != nullptr && scratchpad->contains(view)) {
       // A free one keeps its maximized box until the drag passes the threshold.
       if (tiled || view->pinned()) {
@@ -102,7 +106,7 @@ namespace andromeda {
       resetMode();
     }
     bool tiled = view->tiled();
-    if (ScratchpadManager* scratchpad = m_server->scratchpadManager();
+    if (ScratchpadManager* scratchpad = m_context.model.windows.scratchpads();
         scratchpad != nullptr && !view->attached() && scratchpad->contains(view)) {
       view->setFloating(true);
       tiled = false;
@@ -188,11 +192,11 @@ namespace andromeda {
   void Cursor::resetMode() {
     m_grabMotionPending = false;
     clearSnapPreview();
-    m_server->hideInsertHint();
+    m_context.requests.hideInsertHint();
     cancelDataDragEdgeScroll();
     View* view = grabbedView();
     if (std::holds_alternative<ScrollDragGrab>(m_grab)) {
-      m_server->gestures()->endPointerScroll(true, 0);
+      m_context.parts.gestures->endPointerScroll(true, 0);
     }
     const bool restoreDragPresentation = isDraggingView(view);
     std::array<int, 2> drop{};
@@ -259,13 +263,12 @@ namespace andromeda {
         || grab->target != DragTarget::Floating
         || m_toplevelDrag
         || !inputSettings().windowSnapping
-        || m_server->seat()->wlr()->drag != nullptr
+        || m_context.above.seat->wlr()->drag != nullptr
         || !grab->view->canSnap()) {
       clearSnapPreview();
       return;
     }
-    Output* output =
-        m_server->outputAt(m_cursor->x, m_cursor->y);
+    Output* output = m_context.model.screens.at(m_cursor->x, m_cursor->y);
     if (output == nullptr || output->workspaceGroup() == nullptr) {
       clearSnapPreview();
       return;
@@ -273,7 +276,7 @@ namespace andromeda {
     const wlr_box area = output->layoutBox();
     uint32_t shared = 0;
     const auto adjacent = [&](double x, double y) {
-      const Output* other = m_server->outputAt(x, y);
+      const Output* other = m_context.model.screens.at(x, y);
       return other != nullptr && other != output;
     };
     if (m_cursor->x - area.x < kSnapEdge && adjacent(area.x - 1, m_cursor->y))
@@ -294,8 +297,9 @@ namespace andromeda {
       grab->dwellReady = false;
       if (shared != 0) {
         if (m_snapDwellTimer == nullptr) {
-          m_snapDwellTimer =
-              wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onSnapDwellTimer, this);
+          m_snapDwellTimer = wl_event_loop_add_timer(
+              wl_display_get_event_loop(m_context.model.device.display()), onSnapDwellTimer, this
+          );
         }
         if (m_snapDwellTimer != nullptr) {
           wl_event_source_timer_update(m_snapDwellTimer, kSnapDwellMs);
@@ -307,7 +311,7 @@ namespace andromeda {
     std::optional<SnapSpot> hit = edge ? std::optional<SnapSpot>(*edge) : std::nullopt;
     // Free mode: the top edge shows the Snap Layouts flyout; a zone under the pointer takes the drop. It stays on the way
     // down to it, under a bar, and closes below it or at another edge.
-    if (SnapFlyout* flyout = m_server->snapFlyout(); flyout != nullptr && grab->floatingLayout) {
+    if (SnapFlyout* flyout = m_context.parts.snapFlyout.get(); flyout != nullptr && grab->floatingLayout) {
       const wlr_box usable = output->usableArea();
       if (edge == SnapRegion::Top && !flyout->active()) {
         flyout->open(
@@ -327,7 +331,7 @@ namespace andromeda {
     if (!hit) {
       grab->snap.reset();
       grab->snapOutput = nullptr;
-      m_server->hideInsertHint();
+      m_context.requests.hideInsertHint();
       return;
     }
     const Workspace* workspace = output->workspaceGroup()->active();
@@ -336,7 +340,7 @@ namespace andromeda {
     if (!content || content->width <= 0 || content->height <= 0) {
       grab->snap.reset();
       grab->snapOutput = nullptr;
-      m_server->hideInsertHint();
+      m_context.requests.hideInsertHint();
       return;
     }
     const int bar = grab->view->titleBarHeight();
@@ -345,9 +349,9 @@ namespace andromeda {
     grab->snap = hit;
     grab->snapOutput = output;
     // The scheme's own pane unless the config picks a colour for drop targets.
-    m_server->insertHint().show(
-        output, *content, windowCornerRadius(), colorSettings().insertHint ? HintLook::Fill : HintLook::Pane, WLR_EDGE_NONE,
-        HintRect::Point{m_cursor->x, m_cursor->y}
+    m_context.requests.insertHint().show(
+        output, *content, windowCornerRadius(), colorSettings().insertHint ? HintLook::Fill : HintLook::Pane,
+        WLR_EDGE_NONE, HintRect::Point{m_cursor->x, m_cursor->y}
     );
   }
 
@@ -365,8 +369,8 @@ namespace andromeda {
       return;
     }
 
-    Output* output = m_server->outputAt(m_cursor->x, m_cursor->y);
-    if (ScratchpadManager* scratchpad = m_server->scratchpadManager();
+    Output* output = m_context.model.screens.at(m_cursor->x, m_cursor->y);
+    if (ScratchpadManager* scratchpad = m_context.model.windows.scratchpads();
         scratchpad != nullptr && scratchpad->contains(view)) {
       scratchpad->finishMove(view, output);
     } else if (output != nullptr && output->workspaceGroup() != nullptr) {
@@ -378,7 +382,7 @@ namespace andromeda {
     if (view->scheduledFullscreen()) {
       resetMode();
       view->applyFullscreenLayout(true);
-      m_server->focusView(view, FocusReason::DragDrop);
+      m_context.focus.focusView(view, FocusReason::DragDrop);
       return;
     }
     // Commit the final position after any workspace transfer, including drags whose target was deferred until
@@ -407,11 +411,11 @@ namespace andromeda {
         view->setPosition(settled.x, settled.y);
       }
     }
-    m_server->focusView(view, FocusReason::DragDrop);
+    m_context.focus.focusView(view, FocusReason::DragDrop);
     // A drop on a Snap Layouts zone offers the layout's other zones, as a pick from the flyout does.
     if (const auto* zone = snap ? std::get_if<SnapZone>(&*snap) : nullptr;
-        zone != nullptr && view->snapSpot() == snap && m_server->snapAssist() != nullptr) {
-      m_server->snapAssist()->start(*view, *zone);
+        zone != nullptr && view->snapSpot() == snap && m_context.parts.snapAssist != nullptr) {
+      m_context.parts.snapAssist->start(*view, *zone);
     }
   }
 

@@ -13,14 +13,14 @@ struct wlr_surface;
 
 namespace andromeda {
 
-  class Server;
+  struct PolicyContext;
   class View;
 
   // The on-screen keyboard the shell named. While it is mapped, the focused floating or fullscreen window is shown
   // higher by what its text cursor needs to stay above the keyboard's case. Unnamed, it does and costs nothing.
   class KeyboardLift final : public Animatable {
   public:
-    explicit KeyboardLift(Server& server);
+    explicit KeyboardLift(const PolicyContext& context);
     ~KeyboardLift() override;
 
     // `surface` null ends it; `area` is the case in surface coordinates.
@@ -50,7 +50,7 @@ namespace andromeda {
     // Frames are followed only while a keyboard is named or a window is still on its way down.
     void watch();
 
-    Server& m_server;
+    const PolicyContext& m_context;
     wlr_surface* m_surface = nullptr;
     wlr_box m_case{};
     Listener m_unmap;

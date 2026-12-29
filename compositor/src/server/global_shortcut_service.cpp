@@ -5,11 +5,15 @@
 #include "config/keybind_parse.h"
 #include "config/managed_settings.h"
 #include "core/log.h"
+#include "core/render_device.h"
+#include "core/session_state.h"
 #include "desktop-unstable-v1-protocol.h"
 #include "input/event_time.h"
-#include "input/input_capture.h"
+#include "input/keybinds.h"
+#include "policy/input_capture_part.h"
+#include "policy/policy_context.h"
+#include "policy/server_requests.h"
 #include "scene/quit_confirm.h"
-#include "server/server.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -50,9 +54,11 @@ namespace andromeda {
     }
   } // namespace
 
-  GlobalShortcutService::GlobalShortcutService(Server& server)
-      : m_server(server), m_registry([this](const ShortcutChord& chord) { return reserved(chord); }),
-        m_grants(m_registry, wl_display_get_event_loop(server.display()), GlobalShortcutStore::defaultPath()) {
+  GlobalShortcutService::GlobalShortcutService(const PolicyContext& context)
+      : m_context(context), m_registry([this](const ShortcutChord& chord) { return reserved(chord); }),
+        m_grants(
+            m_registry, wl_display_get_event_loop(context.model.device.display()), GlobalShortcutStore::defaultPath()
+        ) {
     if (!m_grants.load()) {
       kLog.warn(
           "{} is unsafe or malformed; approvals this session are not saved and the file is left as is",
@@ -156,14 +162,14 @@ namespace andromeda {
     self.sync(monotonicMsec());
     if (shown) {
       self.m_showing.reset();
-      if (QuitConfirm* confirm = self.m_server.quitConfirm(); confirm != nullptr) {
+      if (QuitConfirm* confirm = self.m_context.parts.quitConfirm.get(); confirm != nullptr) {
         confirm->hide();
       }
     }
   }
 
   bool GlobalShortcutService::reserved(const ShortcutChord& chord) const {
-    const uint32_t mod = m_server.modKey();
+    const uint32_t mod = m_context.keybinds.modKey();
     return std::ranges::any_of(config().keybinds, [&](const Keybind& bind) {
       return !bind.modifierOnly && bind.wheel == WheelDirection::None && bind.mouseButton == 0
              && bind.keysym == chord.keysym && (bind.modifiers | (bind.useMod ? mod : 0U)) == chord.modifiers;
@@ -171,10 +177,13 @@ namespace andromeda {
   }
 
   bool GlobalShortcutService::allowed() const {
-    const QuitConfirm* confirm = m_server.quitConfirm();
-    const InputCapture* capture = m_server.inputCapture();
-    return !m_server.sessionLocked() && m_server.sessionActive() && !m_server.keyboardShortcutsInhibited()
-           && (confirm == nullptr || !confirm->visible()) && (capture == nullptr || !capture->active());
+    const QuitConfirm* confirm = m_context.parts.quitConfirm.get();
+    const InputCapturePart* capture = m_context.above.inputCapture.get();
+    return !m_context.model.session.locked()
+        && m_context.requests.sessionActive()
+        && !m_context.keybinds.keyboardShortcutsInhibited()
+        && (confirm == nullptr || !confirm->visible())
+        && (capture == nullptr || !capture->active());
   }
 
   bool GlobalShortcutService::press(
@@ -217,7 +226,7 @@ namespace andromeda {
   }
 
   void GlobalShortcutService::applyConfig() {
-    const uint32_t mod = m_server.modKey();
+    const uint32_t mod = m_context.keybinds.modKey();
     ShortcutOverrides overrides;
     for (const auto& [app, shortcuts] : config().globalShortcuts) {
       auto& target = overrides[app];
@@ -258,7 +267,7 @@ namespace andromeda {
         return;
       }
       const ShortcutChord chord{
-          .modifiers = bind.modifiers | (bind.useMod ? m_server.modKey() : 0U), .keysym = bind.keysym
+          .modifiers = bind.modifiers | (bind.useMod ? m_context.keybinds.modKey() : 0U), .keysym = bind.keysym
       };
       if (chordTypesText(chord)) {
         done({.result = BadChord, .holder = {}});
@@ -279,12 +288,12 @@ namespace andromeda {
         managedSettingsFile(configRootPath()), app, id, text,
         [this, done = std::move(done)](bool ok) {
           if (!ok) {
-            m_server.handleConfigReload(reloadConfig());
+            m_context.requests.handleConfigReload(reloadConfig());
           }
           done({.result = ok ? Ok : WriteFailed, .holder = {}});
         }
     );
-    m_server.handleConfigReload(reloadConfig());
+    m_context.requests.handleConfigReload(reloadConfig());
   }
 
   void GlobalShortcutService::persist(const std::string& app) {
@@ -358,10 +367,14 @@ namespace andromeda {
   }
 
   void GlobalShortcutService::refreshApproval() {
-    QuitConfirm* confirm = m_server.quitConfirm();
+    QuitConfirm* confirm = m_context.parts.quitConfirm.get();
     const auto head = m_registry.pendingApproval();
-    if (confirm == nullptr || !head || m_showing || confirm->visible() || m_server.sessionLocked()
-        || !m_server.sessionActive()) {
+    if (confirm == nullptr
+        || !head
+        || m_showing
+        || confirm->visible()
+        || m_context.model.session.locked()
+        || !m_context.requests.sessionActive()) {
       return;
     }
     m_showing = Showing{.session = *head, .page = 0};
@@ -373,7 +386,7 @@ namespace andromeda {
       return;
     }
     m_refreshIdle = wl_event_loop_add_idle(
-        wl_display_get_event_loop(m_server.display()),
+        wl_display_get_event_loop(m_context.model.device.display()),
         [](void* data) {
           auto* self = static_cast<GlobalShortcutService*>(data);
           self->m_refreshIdle = nullptr;
@@ -393,7 +406,7 @@ namespace andromeda {
     );
     const std::string* app = m_registry.app(m_showing->session);
     suspend();
-    QuitConfirm* confirm = m_server.quitConfirm();
+    QuitConfirm* confirm = m_context.parts.quitConfirm.get();
     confirm->showGlobalShortcuts(
         label(app != nullptr && !app->empty() ? *app : "Unknown application"), page, m_showing->page, pages
     );
@@ -419,7 +432,7 @@ namespace andromeda {
       persist(appId);
     }
     sync(monotonicMsec());
-    m_server.quitConfirm()->hide();
+    m_context.parts.quitConfirm->hide();
   }
 
   void GlobalShortcutService::denyApproval() {

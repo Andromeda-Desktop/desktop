@@ -2,8 +2,8 @@
 
 #include "output/output.h"
 #include "output/output_settings.h"
+#include "output/screens.h"
 #include "scene/text_buffer.h"
-#include "server/server.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -61,8 +61,8 @@ namespace {
 
 namespace andromeda {
 
-  ScreenCorners::ScreenCorners(Server& server, wlr_scene_tree* parent) : m_server(server), m_parent(parent) {
-    m_layoutChange.connect(&m_server.outputLayout()->events.change, [this](void*) { sync(); });
+  ScreenCorners::ScreenCorners(const Screens& screens, wlr_scene_tree* parent) : m_screens(screens), m_parent(parent) {
+    m_layoutChange.connect(&m_screens.layout()->events.change, [this](void*) { sync(); });
     sync();
   }
 
@@ -84,13 +84,13 @@ namespace andromeda {
     const ScreenCornersSettings& setting = screenCornersSettings();
     std::vector<Placement> wanted;
     if (setting.enabled) {
-      for (const auto& output : m_server.outputs()) {
+      for (const auto& output : m_screens.all()) {
         wlr_output* wlr = output->wlr();
-        if (wlr == nullptr || wlr_output_layout_get(m_server.outputLayout(), wlr) == nullptr) {
+        if (wlr == nullptr || wlr_output_layout_get(m_screens.layout(), wlr) == nullptr) {
           continue;
         }
         wlr_box box{};
-        wlr_output_layout_get_box(m_server.outputLayout(), wlr, &box);
+        wlr_output_layout_get_box(m_screens.layout(), wlr, &box);
         // A corner never reaches past the middle of its output.
         const int logical = std::min({setting.size, box.width / 2, box.height / 2});
         if (logical < 1) {

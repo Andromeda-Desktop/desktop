@@ -2,7 +2,10 @@
 
 #include "layer/layer_surface.h"
 #include "output/output.h"
-#include "server/server.h"
+#include "output/screens.h"
+#include "policy/policy_context.h"
+#include "scene/surface_position.h"
+#include "server/focus.h"
 #include "workspace/workspace.h"
 
 // clang-format off
@@ -10,7 +13,6 @@
 // clang-format on
 
 #include <optional>
-#include <utility>
 #include <vector>
 
 namespace andromeda::cursor_detail {
@@ -42,7 +44,7 @@ namespace andromeda::cursor_detail {
   // hit test never reports it: what the hit test did find wins when it sits above the bar. Windows, their popups, X11
   // menus, and top or overlay panels do; background and bottom layer surfaces, a wallpaper, lie below it.
   inline std::optional<TabHit> tabBarHitAt(
-      Server& server, double lx, double ly, const wlr_surface* hitSurface, const View* hitView,
+      const PolicyContext& context, double lx, double ly, const wlr_surface* hitSurface, const View* hitView,
       const LayerSurface* hitLayer
   ) {
     const bool covered =
@@ -50,48 +52,10 @@ namespace andromeda::cursor_detail {
     if (covered) {
       return std::nullopt;
     }
-    Output* output = server.outputAt(lx, ly);
+    Output* output = context.model.screens.at(lx, ly);
     WorkspaceGroup* group = output != nullptr ? output->workspaceGroup() : nullptr;
     Workspace* workspace = group != nullptr ? group->active() : nullptr;
     return workspace != nullptr ? workspace->tabs().tabAt(lx, ly) : std::nullopt;
-  }
-
-  // Where `target`'s top left corner shows in the layout; nothing while the scene does not show it.
-  inline std::optional<std::pair<int, int>> surfaceLayoutPosition(wlr_scene* scene, wlr_surface* target) {
-    struct SurfacePosition {
-      wlr_surface* target;
-      std::optional<std::pair<int, int>> at;
-    } position{target, std::nullopt};
-
-    wlr_scene_node_for_each_buffer(
-        &scene->tree.node,
-        [](wlr_scene_buffer* buffer, int x, int y, void* data) {
-          auto* position = static_cast<SurfacePosition*>(data);
-          if (position->at) {
-            return;
-          }
-          wlr_scene_surface* sceneSurface = wlr_scene_surface_try_from_buffer(buffer);
-          if (sceneSurface != nullptr && sceneSurface->surface == position->target) {
-            position->at = {x, y};
-          }
-        },
-        &position
-    );
-    return position.at;
-  }
-
-  // `scale` is the surface-local units per layout unit in `target`.
-  inline bool surfaceLocalCoordinates(
-      wlr_scene* scene, wlr_surface* target, double scale, double lx, double ly, double* sx, double* sy
-  ) {
-    const std::optional<std::pair<int, int>> at =
-        target != nullptr ? surfaceLayoutPosition(scene, target) : std::nullopt;
-    if (!at) {
-      return false;
-    }
-    *sx = (lx - at->first) * scale;
-    *sy = (ly - at->second) * scale;
-    return true;
   }
 
 } // namespace andromeda::cursor_detail

@@ -1,9 +1,8 @@
 # include-loops allowlist: each loop is '<module> <count>' followed by its members. Loops only shrink; tools/include-loops.py --update.
-compositor 13
+compositor 12
   config
   input
   layer
-  layout
   lock
   output
   overview
@@ -13,6 +12,11 @@ compositor 13
   view
   workspace
   xwayland
-compositor 2
-  core
-  qos
+compositor-files 7
+  displaced_windows
+  registry
+  scratchpad
+  tab_presenter
+  view
+  windows
+  workspace

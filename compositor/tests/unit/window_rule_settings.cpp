@@ -2,6 +2,8 @@
 
 #include "check.h"
 #include "config/generated_file.h"
+#include "config/loader.h"
+#include "config/managed_settings.h"
 #include "config/store.h"
 #include "protocols/async_file_writer.h"
 
@@ -40,7 +42,7 @@ namespace {
 
     [[nodiscard]] std::vector<WindowRuleEntry> entries() const {
       andromeda::ConfigStore& store = andromeda::configStore();
-      store.load(root().c_str());
+      andromeda::configLoader().load(root().c_str());
       CHECK(store.diagnostics().empty());
       return windowRuleEntries(store.config(), root());
     }

@@ -1,5 +1,6 @@
 // A real Server with backend-boundary keyboard and pointer devices. Commands
 // exercise physical event handling without changing the user's input devices.
+#include "app/front_door.h"
 #include "config/config.h"
 #include "input/cursor.h"
 #include "input/input_capture.h"
@@ -205,7 +206,7 @@ int main(int argc, char** argv) {
   setvbuf(stdout, nullptr, _IOLBF, 0);
   try {
     andromeda::loadConfig(argv[1]);
-    andromeda::Server server;
+    andromeda::Server server{andromeda::makeFrontDoor};
     if (!server.start())
       return 1;
     PhysicalInput input(server);

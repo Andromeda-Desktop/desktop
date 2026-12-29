@@ -2,27 +2,27 @@
 
 // Shared by the overview translation units (controller, cards, mirrors, input, drag); not part of the API.
 #include "overview/overview.h"
-
+#include "policy/seat_part.h"
 extern "C" {
 #include <andromedafx/render/effect.h>
 }
 
-#include "overview/overview_settings.h"
 #include "core/color.h"
 #include "core/log.h"
 #include "core/tracy.h"
-#include "input/cursor.h"
 #include "input/event_time.h"
 #include "input/gesture_physics.h"
-#include "input/gestures.h"
-#include "input/seat.h"
 #include "layer/layer_surface.h"
-#include "layout/drop_target.h"
 #include "layout/layout.h"
 #include "layout/master.h"
 #include "layout/scrolling.h"
+#include "model/focus_port.h"
 #include "output/output.h"
 #include "overview/interact.h"
+#include "overview/overview_settings.h"
+#include "policy/cursor_part.h"
+#include "policy/gestures_part.h"
+#include "policy/policy_context.h"
 #include "scene/border_rect.h"
 #include "scene/effect_registry.h"
 #include "scene/hint_rect.h"
@@ -30,8 +30,6 @@ extern "C" {
 #include "scene/surface_shape.h"
 #include "scene/text_buffer.h"
 #include "server/color_manager.h"
-#include "server/desktop_shell.h"
-#include "server/server.h"
 #include "view/view.h"
 // clang-format off
 #include <algorithm>
@@ -46,9 +44,9 @@ extern "C" {
 #include <xkbcommon/xkbcommon.h>
 #include "wlr.h"
 // clang-format on
+#include "workspace/drop_target.h"
 #include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
-#include "xwayland/xwayland.h"
 
 namespace andromeda::ovimpl {
   inline constexpr Logger kLog("overview");

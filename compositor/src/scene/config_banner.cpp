@@ -3,9 +3,10 @@
 #include "config/config.h"
 #include "config/config_diag.h"
 #include "core/color.h"
+#include "core/render_device.h"
+#include "output/screens.h"
 #include "scene/border_rect.h"
 #include "scene/text_buffer.h"
-#include "server/server.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -80,7 +81,8 @@ namespace andromeda {
     return action;
   }
 
-  ConfigBanner::ConfigBanner(Server& server, wlr_scene_tree* parent) : m_server(server), m_parent(parent) {}
+  ConfigBanner::ConfigBanner(const RenderDevice& device, const Screens& screens, wlr_scene_tree* parent)
+      : m_device(device), m_screens(screens), m_parent(parent) {}
 
   ConfigBanner::~ConfigBanner() {
     hide();
@@ -109,7 +111,7 @@ namespace andromeda {
     render(diagnostics);
 
     if (!m_persistent) {
-      wl_event_loop* loop = wl_display_get_event_loop(m_server.display());
+      wl_event_loop* loop = wl_display_get_event_loop(m_device.display());
       m_hideTimer = wl_event_loop_add_timer(loop, onHideTimer, this);
       wl_event_source_timer_update(m_hideTimer, kAutoHideMs);
     }
@@ -145,14 +147,14 @@ namespace andromeda {
     }
 
     // Determine output scale and dimensions.
-    wlr_output* output = m_server.preferredOutput();
+    wlr_output* output = m_screens.preferred();
     double scale = 1.0;
     int outputLogicalWidth = 0;
     wlr_box outputBox{};
     bool haveOutput = false;
     if (output != nullptr) {
       scale = rasterScale(output);
-      wlr_output_layout_get_box(m_server.outputLayout(), output, &outputBox);
+      wlr_output_layout_get_box(m_screens.layout(), output, &outputBox);
       outputLogicalWidth = outputBox.width;
       haveOutput = true;
     }

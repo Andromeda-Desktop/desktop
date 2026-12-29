@@ -1,10 +1,11 @@
 #include "scene/fps_overlay.h"
 
 #include "core/color.h"
+#include "core/render_device.h"
 #include "output/output.h"
+#include "output/screens.h"
 #include "scene/appearance_settings.h"
 #include "scene/text_buffer.h"
-#include "server/server.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -30,7 +31,8 @@ namespace {
 
 namespace andromeda {
 
-  FpsOverlay::FpsOverlay(Server& server, wlr_scene_tree* parent) : m_server(server), m_parent(parent) {}
+  FpsOverlay::FpsOverlay(const RenderDevice& device, const Screens& screens, wlr_scene_tree* parent)
+      : m_device(device), m_screens(screens), m_parent(parent) {}
 
   FpsOverlay::~FpsOverlay() {
     if (m_timer != nullptr) {
@@ -52,7 +54,7 @@ namespace andromeda {
       m_stats.clear();
       return;
     }
-    m_timer = wl_event_loop_add_timer(wl_display_get_event_loop(m_server.display()), onTick, this);
+    m_timer = wl_event_loop_add_timer(wl_display_get_event_loop(m_device.display()), onTick, this);
     wl_event_source_timer_update(m_timer, kTickMs);
     render();
   }
@@ -86,7 +88,7 @@ namespace andromeda {
     m_tree = wlr_scene_tree_create(m_parent);
     const auto& colors = colorSettings();
 
-    for (const auto& output : m_server.outputs()) {
+    for (const auto& output : m_screens.all()) {
       wlr_output* wlr = output->wlr();
       if (!wlr->enabled) {
         continue;

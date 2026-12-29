@@ -2,6 +2,7 @@
 
 #include "input/global_shortcut_store.h"
 #include "input/global_shortcuts.h"
+#include "policy/global_shortcuts_part.h"
 
 #include <cstdint>
 #include <functional>
@@ -16,12 +17,12 @@ struct wl_resource;
 
 namespace andromeda {
 
-  class Server;
+  struct PolicyContext;
 
   // Serves dsk_global_shortcuts_session_v1: owns the registry, the key tracker, the grant store and the approval page.
-  class GlobalShortcutService {
+  class GlobalShortcutService final : public GlobalShortcutsPart {
   public:
-    explicit GlobalShortcutService(Server& server);
+    explicit GlobalShortcutService(const PolicyContext& context);
     ~GlobalShortcutService();
 
     GlobalShortcutService(const GlobalShortcutService&) = delete;
@@ -31,12 +32,11 @@ namespace andromeda {
 
     // A press no compositor keybind took. True when it belongs to a live shortcut and must not reach clients.
     bool press(
-        ShortcutKeyTracker::Keyboard keyboard, uint32_t keycode, uint32_t keysym, uint32_t rawKeysym, uint32_t modifiers,
-        uint32_t timeMsec
+        ShortcutKeyTracker::Keyboard keyboard, uint32_t keycode, uint32_t keysym, uint32_t rawKeysym,
+        uint32_t modifiers, uint32_t timeMsec
     );
     bool release(ShortcutKeyTracker::Keyboard keyboard, uint32_t keycode, uint32_t timeMsec);
-    // Ends every held shortcut: lock, inhibitor, input capture, a confirmation page, session inactive.
-    void suspend();
+    void suspend() override;
     void removeKeyboard(ShortcutKeyTracker::Keyboard keyboard);
     // [global_shortcuts], keybinds or the Mod key changed.
     void applyConfig();
@@ -57,7 +57,7 @@ namespace andromeda {
 
     // The approval page: Enter on the last page approves, Enter on another page turns it, anything else denies.
     void approvalEnter();
-    void denyApproval();
+    void denyApproval() override;
     // Shows the head of the approval queue when the confirmation panel is free and the session allows it.
     void refreshApproval();
     // refreshApproval on the next idle, once the change that freed the panel has settled.
@@ -93,7 +93,7 @@ namespace andromeda {
     void sync(uint32_t timeMsec);
     void send(const std::vector<ShortcutEvent>& events);
 
-    Server& m_server;
+    const PolicyContext& m_context;
     ShortcutRegistry m_registry;
     ShortcutKeyTracker m_keys;
     ShortcutGrantSync m_grants;
