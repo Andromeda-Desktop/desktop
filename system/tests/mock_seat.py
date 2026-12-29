@@ -3,7 +3,8 @@
 # the socket. The state file holds one JSON object that the test rewrites, read at each call:
 #   {"front": "c1", "sessions": {"c1": {"uid": 1000, "user": "asha", "type": "wayland", "locked": false, "locks": true}}}
 # The caller (this uid) owns the session named by "mine". A session with "locks" sets its LockedHint 0.2 s (or
-# "lock_ms") after LockSession; without, never. test.Seat.Front(s) brings a session to the front, as Ctrl+Alt+F-key does.
+# "lock_ms") after LockSession; without, never. test.Seat.Front(s) brings a session to the front, as Ctrl+Alt+F-key does;
+# SetType(ss) is what logind says when a compositor takes a session over.
 # greetd's `person <uid>` and `greeter` do the same, except while the state has "greetd": "<error>".
 import json
 import os
@@ -78,6 +79,13 @@ class Seat(dbus.service.FallbackObject):
         store(state)
         self.PropertiesChanged("org.freedesktop.login1.Seat", {"ActiveSession": dbus.Struct((sid, path_of(sid)))}, [],
                                path="/seat/seat0")
+
+    @dbus.service.method("test.Seat", in_signature="ss")
+    def SetType(self, sid, kind):
+        state = load()
+        state["sessions"][str(sid)]["type"] = str(kind)
+        store(state)
+        self.PropertiesChanged("org.freedesktop.login1.Session", {"Type": kind}, [], path=f"/session/{sid}")
 
     @dbus.service.signal(PROPS, signature="sa{sv}as", rel_path_keyword="path")
     def PropertiesChanged(self, interface, changed, invalidated, path=None):
