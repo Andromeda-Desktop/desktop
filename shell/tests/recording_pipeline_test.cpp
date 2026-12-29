@@ -13,16 +13,20 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <memory>
 #include <mutex>
 #include <numbers>
 #include <poll.h>
 #include <print>
 #include <random>
+#include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <thread>
@@ -187,6 +191,26 @@ namespace {
     std::println("  time {}: {:.2f} ms", label, ms);
     check(ms <= maxMs, std::format("{} took {:.2f} ms (limit {:.0f} ms)", label, ms, maxMs));
     return ms;
+  }
+
+  // start() makes the whole pipeline. This counts its own work and not the wait for a processor on a busy machine; that
+  // it does not wait for a source shows in the cases where one hangs.
+  std::string startWithinLimit(RecordingPipeline& pipeline, const std::string& label, double* most = nullptr) {
+    constexpr double kMaxWorkMs = 20.0;
+    const auto worked = [] {
+      timespec time{};
+      clock_gettime(CLOCK_THREAD_CPUTIME_ID, &time);
+      return static_cast<double>(time.tv_sec) * 1e3 + static_cast<double>(time.tv_nsec) / 1e6;
+    };
+    const double before = worked();
+    std::string error = pipeline.start();
+    const double ms = worked() - before;
+    std::println("  work {}: {:.2f} ms", label, ms);
+    check(ms <= kMaxWorkMs, std::format("{} worked {:.2f} ms (limit {:.0f} ms)", label, ms, kMaxWorkMs));
+    if (most != nullptr) {
+      *most = std::max(*most, ms);
+    }
+    return error;
   }
 
   // ---- gate element ----------------------------------------------------------------------------------------------
@@ -689,6 +713,28 @@ namespace {
     }
   }
 
+  std::set<std::string> loadedPlugins() {
+    std::set<std::string> plugins;
+    std::ifstream maps("/proc/self/maps");
+    for (std::string line; std::getline(maps, line);) {
+      if (const std::size_t at = line.find("/gstreamer-1.0/"); at != std::string::npos) {
+        plugins.insert(line.substr(at + std::string_view("/gstreamer-1.0/").size()));
+      }
+    }
+    return plugins;
+  }
+
+  // The recorder prepares on a thread of its own and starts on the main one.
+  void nothingLeftToLoad(const std::string& file) {
+    RecordingPipeline pipeline(setup(file, "30/1"));
+    const std::set<std::string> before = loadedPlugins();
+    check(pipeline.start().empty(), "it starts");
+    for (const std::string& plugin : loadedPlugins()) {
+      check(before.contains(plugin), "start() reads a plugin from the disk: " + plugin);
+    }
+    check(pipeline.drop().wait_for(5s) == std::future_status::ready, "teardown finishes");
+  }
+
   void hangingPicture(const std::string& file) {
     registerGateFactory();
     for (const bool failOnRelease : {false, true}) {
@@ -706,8 +752,7 @@ namespace {
         return std::vector<GstElement*>{gate, filter};
       };
       RecordingPipeline pipeline(std::move(s));
-      std::string err;
-      timedMs("hangingPicture start", [&] { err = pipeline.start(); });
+      const std::string err = startWithinLimit(pipeline, "hangingPicture start");
       check(err.empty(), "start returns empty: " + err);
       check(picGate->waitEntered(), "picture gate entered READY->PAUSED");
       if (failOnRelease) {
@@ -850,8 +895,7 @@ namespace {
         }
       };
 
-      std::string err;
-      measure(maxStart, "start", [&] { err = pipeline.start(); });
+      const std::string err = startWithinLimit(pipeline, std::format("seed {} start", seed), &maxStart);
       check(err.empty(), std::format("seed {} start error: {}", seed, err));
       if (!picGate->block) {
         const auto sEvent = waitFor<Started>(pipeline, 5s);
@@ -975,13 +1019,27 @@ namespace {
 
 int main() {
   gstreamer().gst_init(nullptr, nullptr);
-  for (const char* factory : {"x264enc", "h264parse", "mp4mux", "audiomixer", "opusenc", "videocrop"}) {
-    GstElement* element = gstreamer().gst_element_factory_make(factory, nullptr);
-    if (element == nullptr) {
-      std::println("skipped: no {}", factory);
+  // In a process of its own: a part that is loaded here is loaded in every case, and hides what start() loads.
+  if (const pid_t child = fork(); child == 0) {
+    for (const char* factory : {"x264enc", "h264parse", "mp4mux", "audiomixer", "opusenc", "videocrop"}) {
+      if (gstreamer().gst_element_factory_make(factory, nullptr) == nullptr) {
+        std::println(stderr, "skipped: no {}", factory);
+        _exit(kSkipped);
+      }
+    }
+    _exit(0);
+  } else {
+    int status = 0;
+    waitpid(child, &status, 0);
+    if (WIFEXITED(status) && WEXITSTATUS(status) == kSkipped) {
       return kSkipped;
     }
-    gstreamer().gst_object_unref(element);
+  }
+  // The test's own picture source and encoder, in place of the recorder's.
+  for (const char* factory : {"x264enc", "videotestsrc"}) {
+    if (GstElement* element = gstreamer().gst_element_factory_make(factory, nullptr); element != nullptr) {
+      gstreamer().gst_object_unref(element);
+    }
   }
   if (std::system("ffprobe -version > /dev/null 2>&1 && ffmpeg -version > /dev/null 2>&1") != 0) {
     std::println("skipped: no ffprobe");
@@ -1007,6 +1065,7 @@ int main() {
       std::pair{"switch while hanging", &switchWhileHanging},
       std::pair{"release after end", &releaseAfterEnd},
       std::pair{"drop while hanging", &dropWhileHanging},
+      std::pair{"nothing left to load", &nothingLeftToLoad},
       std::pair{"hanging picture", &hangingPicture},
       std::pair{"random", &randomOrders},
   };

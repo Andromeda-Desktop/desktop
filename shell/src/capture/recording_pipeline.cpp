@@ -202,18 +202,25 @@ struct RecordingPipeline::Impl : std::enable_shared_from_this<Impl> {
     return {};
   }
 
+  struct SoundEncoder {
+    GstElement* element = nullptr;
+    bool opus = false;
+  };
+  static SoundEncoder addSoundEncoder(recording::ElementMaker& make) {
+    // AAC plays everywhere but its encoder is in gst-plugins-bad; Opus is in gst-plugins-base.
+    if (GstElement* aac = make.first({"fdkaacenc"}); aac != nullptr) {
+      return {.element = aac};
+    }
+    GstElement* element = make.first({"opusenc"});
+    return {.element = element, .opus = element != nullptr};
+  }
+
   // One sound track for the whole video: silence that never ends, with the microphone and the computer's sound mixed
   // in while they are on. Without an encoder for it the video has no sound.
   bool buildSound(GstElement* mux) {
-    // AAC plays everywhere but its encoder is in gst-plugins-bad; Opus is in gst-plugins-base.
-    GstElement* encoder = nullptr;
-    for (const char* factory : {"fdkaacenc", "opusenc"}) {
-      encoder = make->first({factory});
-      if (encoder != nullptr) {
-        opus = std::string_view(factory) == "opusenc";
-        break;
-      }
-    }
+    const SoundEncoder sound = addSoundEncoder(*make);
+    GstElement* encoder = sound.element;
+    opus = sound.opus;
     if (encoder == nullptr) {
       kLog.warn("no encoder for sound: the video is silent");
       return true;
@@ -984,12 +991,17 @@ void RecordingPipeline::prepare() {
   if (!gstreamer().gst_is_initialized()) {
     gstreamer().gst_init(nullptr, nullptr);
   }
-  // A plugin's library is read when its first element is made.
-  for (const char* name : {"pipewiresrc", "videoconvertscale", "videocrop", "vah264enc", "h264parse", "mp4mux"}) {
-    if (GstElement* element = gstreamer().gst_element_factory_make(name, nullptr); element != nullptr) {
-      gstreamer().gst_object_unref(element);
-    }
+  // A plugin's library is read when its first element is made, so this makes one of each that start() makes.
+  GstElement* unused = gstreamer().gst_pipeline_new(nullptr);
+  recording::ElementMaker make(unused);
+  (void)addVideoEncoder(make, false);
+  (void)Impl::addSoundEncoder(make);
+  for (const char* name :
+       {"pipewiresrc", "queue", "videocrop", "mp4mux", "filesink", "audiotestsrc", "audiomixer", "audioconvert",
+        "audioresample"}) {
+    make.add(name);
   }
+  gstreamer().gst_object_unref(unused);
   gPrepared = true;
 }
 
