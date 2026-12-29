@@ -6166,7 +6166,7 @@ void FilesWindow::openViewOptions(const Node* anchor) {
       current = kKeys[i].second == v.sort.key ? i : current;
     }
     auto sortRow = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
-    sortRow->addChild(ui::segmented({.options = std::move(sorts), .selectedIndex = current, .fontSize = Style::fontSizeCaption * s,
+    sortRow->addChild(ui::segmented({.options = std::move(sorts), .selectedIndex = current, .fontSize = Style::fontSizeCaption,
                                      .scale = s, .compact = true, .height = Tokens::sizeControlM * s, .flexGrow = 1.0F,
                                      .onChange = [this](std::size_t i) {
                                        FileSort sort = m_browser->sortOrder();
@@ -6200,7 +6200,7 @@ void FilesWindow::openViewOptions(const Node* anchor) {
       groupNow = kGroups[i].second == v.group ? i : groupNow;
     }
     group(i18n::tr("files.viewopts.group-by"), ui::segmented({.options = std::move(groups), .selectedIndex = groupNow,
-                                     .fontSize = Style::fontSizeCaption * s, .scale = s, .compact = true,
+                                     .fontSize = Style::fontSizeCaption, .scale = s, .compact = true,
                                      .equalSegmentWidths = true, .height = Tokens::sizeControlM * s,
                                      .onChange = [this](std::size_t i) { groupBy(kGroups[i].second); }}));
     const auto toggleRow = [&](const std::string& text, bool on, std::function<void(bool)> change) {

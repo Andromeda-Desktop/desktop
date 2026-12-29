@@ -301,7 +301,6 @@ void RecordingTrim::build() {
                       {.label = i18n::tr("recording.trim.video")}, {.label = i18n::tr("recording.trim.gif")}
                   },
               .selectedIndex = 0,
-              .fontSize = Tokens::typeBody.size * s,
               .scale = s,
               .equalSegmentWidths = true,
               .height = control,
