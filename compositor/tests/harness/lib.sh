@@ -63,12 +63,14 @@ await_events() {
   return 1
 }
 
-# Waits for at least $3 lines matching $2 in $1, then returns. Poll step is $4 (default 0.1s), matching
-# await_events; a check whose waits are tight under parallel stress passes a shorter step.
+# Waits up to 6 s, as await_events does, for at least $3 lines matching $2 in $1. $4 (default 0.1 s) is only how often it
+# looks: a check that must act soon after the line passes a shorter step.
 await_lines() {
   local file=$1 pattern=$2 expected=$3 step=${4:-0.1}
-  for _ in $(seq 60); do
+  local end=$((${EPOCHREALTIME//[.,]/} + 6000000))
+  while true; do
     (($(events "$file" "$pattern") >= expected)) && return 0
+    ((${EPOCHREALTIME//[.,]/} < end)) || break
     sleep "$step"
   done
   echo "timed out waiting for $expected '$pattern' in $file: $(tr '\n' '|' < "$file")"
