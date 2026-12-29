@@ -31,7 +31,7 @@ if get_option('buildtype') != 'release'
     add_project_arguments('-D_GLIBCXX_ASSERTIONS', language: 'cpp')
   endif
 endif
-if get_option('buildtype') == 'release'
+if get_option('buildtype') in ['release', 'plain']
   add_project_arguments('-ffunction-sections', '-fdata-sections', language: ['c', 'cpp'])
 endif
 

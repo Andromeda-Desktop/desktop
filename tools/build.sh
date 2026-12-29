@@ -25,6 +25,8 @@ if [ "${1:-}" = ninja ] && [[ " $* " != *" -j"* ]]; then add_jobs=1; fi
 [ -d /usr/lib/ccache/bin ] && export PATH=/usr/lib/ccache/bin:$PATH
 # Every worktree shares one cache: paths under the tree root hash as relative, the cwd does not. Debug info keeps the path of the tree that compiled first.
 export CCACHE_BASEDIR=${CCACHE_BASEDIR:-$(cd "$(dirname "$0")/.." && pwd)} CCACHE_NOHASHDIR=1
+# Without it ccache compiles every file that uses a precompiled header (quick shell builds) again.
+export CCACHE_SLOPPINESS=${CCACHE_SLOPPINESS:-pch_defines,time_macros,include_file_mtime,include_file_ctime}
 state=/tmp/desktop-build-state
 mkdir -p "$state"
 asked=$(date +%s%N)
@@ -37,6 +39,11 @@ done
 # meson setup and configure take the build dir as their first argument, not -C.
 if [ "${1:-}" = meson ] && [[ "${2:-}" =~ ^(setup|configure)$ ]] && [[ -n "${3:-}" && "$3" != -* ]]; then
   dir=$(realpath -m "$3")
+fi
+# A new build dir with debug info gets the light kind: files, functions and lines for traces, no variables. An object
+# then takes a fifth of the space in ccache and its compiler a quarter less memory. CFLAGS=-g CXXFLAGS=-g gives all of it.
+if [ "${1:-} ${2:-}" = "meson setup" ] && [[ " $* " != *" --buildtype=plain "* && " $* " != *" --buildtype=release "* && " $* " != *" -Ddebug=false "* ]]; then
+  export CFLAGS=${CFLAGS:--g1} CXXFLAGS=${CXXFLAGS:--g1}
 fi
 key=$(printf '%s\0' "$PWD" "$@" | md5sum | cut -c1-16)
 

@@ -144,6 +144,7 @@ namespace capture {
     void buildCardScene(float width, float height);
     void updateCardContent(float width, float height);
     void beginCardClose();
+    void endCardClose();
     void startCardDrag(capture_preview::CardId id);
     [[nodiscard]] PictureSource cardSource(capture_preview::CardId id);
     void copyCard(capture_preview::CardId id);

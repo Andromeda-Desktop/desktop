@@ -54,7 +54,7 @@ configure_file(
 )
 install_data('data/icons/dev.andromeda.AppStore.svg', install_dir: get_option('datadir') / 'icons/hicolor/scalable/apps')
 
-if get_option('buildtype') != 'release'
+if not get_option('tests').disabled() and get_option('buildtype') != 'release'
   test('store_words', executable('store_words_test',
     sources: files('tests/store_words_test.cpp', 'src/store_words.cpp'),
     dependencies: _desk_app_sp.get_variable('desk_app_shared_dep'),

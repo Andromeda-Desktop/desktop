@@ -489,6 +489,8 @@ namespace capture {
             m_deadlineTimer.stop();
           } else if constexpr (std::is_same_v<E, capture_preview::BeginClose>) {
             beginCardClose();
+          } else if constexpr (std::is_same_v<E, capture_preview::EndClose>) {
+            endCardClose();
           } else if constexpr (std::is_same_v<E, capture_preview::ReleaseCard>) {
             m_cardData.erase(e.id);
             if (m_fullPicture && m_fullPicture->first == e.id) {
@@ -683,9 +685,7 @@ namespace capture {
       m_focusedSurface = nullptr;
     }
     if (m_cardSurface != nullptr && surface == m_cardSurface->wlSurface()) {
-      if (entered) {
-        feed(capture_preview::FocusIn{});
-      } else {
+      if (!entered) {
         feed(capture_preview::FocusOut{.now = nowMs()});
       }
       return;
@@ -1264,6 +1264,15 @@ namespace capture {
     if (!animated) {
       feed(capture_preview::CloseFinished{.id = id, .now = nowMs()});
     }
+  }
+
+  void CapturePreviewUi::endCardClose() {
+    // Hidden for a still, it stays so: showAfterStill() raises it.
+    if (m_cardSurface == nullptr || m_hiddenForStill) {
+      return;
+    }
+    // From where the fade is, and at once: the next frame may wait for a new size. That frame takes input again.
+    m_cardFaded = !m_cardGlass.animate(Property::Opacity, DskSurfaceClient::Curve::SpringEffects, scalar(1.0));
   }
 
   void CapturePreviewUi::startCardDrag(capture_preview::CardId id) {
@@ -2158,10 +2167,12 @@ namespace capture {
         return true;
       }
       if (KeybindMatcher::matches(KeybindAction::TabNext, event.sym, event.modifiers)) {
+        feed(capture_preview::FocusIn{});
         (void)m_cardInput.cycleTabFocus(false);
         return true;
       }
       if (KeybindMatcher::matches(KeybindAction::TabPrevious, event.sym, event.modifiers)) {
+        feed(capture_preview::FocusIn{});
         (void)m_cardInput.cycleTabFocus(true);
         return true;
       }

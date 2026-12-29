@@ -37,6 +37,12 @@ namespace viewer {
     constexpr float kSelectedOverFoundOpacity = 1.0F - (1.0F - kSelectedOpacity) / (1.0F - kFoundOpacity);
     constexpr float kDragSlop = 2.0F; // points of a page, logical px on a photo: a press that stays is no drag
 
+    RectF boxAround(const picture_text::Quad& quad) {
+      const auto [left, right] = std::minmax({quad[0].x, quad[1].x, quad[2].x, quad[3].x});
+      const auto [top, bottom] = std::minmax({quad[0].y, quad[1].y, quad[2].y, quad[3].y});
+      return {.x0 = left, .y0 = top, .x1 = right, .y1 = bottom};
+    }
+
     bool hasText(const PageResult* result) {
       return result != nullptr
           && std::ranges::any_of(result->lines, [](const picture_text::Line& line) { return !line.text.empty(); });
@@ -157,6 +163,14 @@ namespace viewer {
         clearSelection();
       }
       fillMarks(key.page);
+      // Read only now: a drag went over it before.
+      if (Selection::Part* part = m_selection && !flows() ? m_selection->partOn(key.page) : nullptr;
+          part != nullptr && pageText(key.page) != nullptr) {
+        part->known = false;
+        if (!m_selectPending) {
+          selectNext();
+        }
+      }
       if (m_scanSpoken.done && key.page == m_scanSpoken.page) {
         DeferredCall::callLaterIfAlive(m_alive, [this] { scanRead(false); });
       }
@@ -189,17 +203,40 @@ namespace viewer {
   void ViewerWindow::showReadSelection(const PageResult& result, const picture_text::Range& range) {
     Selection& s = *m_selection;
     s.words = range;
-    s.text = picture_text::textOf(result.lines, range, m_text.settings.keepLineBreaks);
+    s.own = picture_text::textOf(result.lines, range, m_text.settings.keepLineBreaks);
+    s.join();
     const float scale = 1.0F / textScaleOf(s.page, result);
     for (picture_text::Quad quad : picture_text::outlines(result.lines, range)) {
       for (picture_text::Point& p : quad) {
         p = {p.x * scale, p.y * scale};
       }
-      const auto [left, right] = std::minmax({quad[0].x, quad[1].x, quad[2].x, quad[3].x});
-      const auto [top, bottom] = std::minmax({quad[0].y, quad[1].y, quad[2].y, quad[3].y});
-      s.rects.push_back({.x0 = left, .y0 = top, .x1 = right, .y1 = bottom});
+      s.rects.push_back(boxAround(quad));
       s.quads.push_back(quad);
     }
+  }
+
+  void ViewerWindow::selectReadPart(std::size_t page, Selection::Part& part) {
+    part.rects.clear();
+    part.text.clear();
+    const PageResult* result = pageText(page);
+    if (const auto all = result != nullptr ? picture_text::everything(result->lines) : std::nullopt) {
+      const float scale = textScaleOf(page, *result);
+      const auto word = [&](const std::optional<annot::Point>& at, const picture_text::Position& end) {
+        return at ? picture_text::wordNear(result->lines, {at->x * scale, at->y * scale}).value_or(end) : end;
+      };
+      const auto range = picture_text::between(result->lines, word(part.from, all->first), word(part.to, all->last),
+                                               m_selection->unit == preview::kSelectLine ? picture_text::Unit::Line : picture_text::Unit::Word);
+      part.text = picture_text::textOf(result->lines, range, m_text.settings.keepLineBreaks);
+      for (picture_text::Quad quad : picture_text::outlines(result->lines, range)) {
+        for (picture_text::Point& p : quad) {
+          p = {p.x / scale, p.y / scale};
+        }
+        part.rects.push_back(boxAround(quad));
+      }
+    }
+    m_selection->join();
+    fillMarks(page);
+    m_window.invalidate();
   }
 
   void ViewerWindow::selectRead() {
@@ -207,7 +244,8 @@ namespace viewer {
     s.words.reset();
     s.quads.clear();
     s.rects.clear();
-    s.text.clear();
+    s.own.clear();
+    s.join();
     const std::size_t page = s.page;
     if (const PageResult* result = pageText(page)) {
       const float scale = textScaleOf(page, *result);
@@ -216,12 +254,15 @@ namespace viewer {
           : kDragSlop;
       const bool glyphs = s.unit == preview::kSelectGlyph;
       // Read text is selected by words: a drag takes the nearest ones, a click alone nothing.
-      if (!glyphs || std::hypot(s.x1 - s.x0, s.y1 - s.y0) > slop) {
+      if (!glyphs || s.over != 0 || std::hypot(s.x1 - s.x0, s.y1 - s.y0) > slop) {
         const picture_text::Point from{s.x0 * scale, s.y0 * scale};
         const picture_text::Point to{s.x1 * scale, s.y1 * scale};
         const auto anchor = glyphs ? picture_text::wordNear(result->lines, from)
                                    : picture_text::wordAt(result->lines, from);
-        const auto focus = picture_text::wordNear(result->lines, to);
+        auto focus = picture_text::wordNear(result->lines, to);
+        if (const auto all = s.over != 0 ? picture_text::everything(result->lines) : std::nullopt) {
+          focus = s.over > 0 ? all->last : all->first;
+        }
         if (anchor && focus) {
           const auto unit = s.unit == preview::kSelectLine ? picture_text::Unit::Line : picture_text::Unit::Word;
           showReadSelection(*result, picture_text::between(result->lines, *anchor, *focus, unit));
@@ -229,9 +270,8 @@ namespace viewer {
       }
     }
     refreshSelection(page);
-    if (m_markOnSelect && !m_selecting) {
-      m_markOnSelect = false;
-      markSelection(markKind(m_tool));
+    if (!m_hideDrag && !m_selectPending) {
+      selectNext();
     }
   }
 
@@ -248,10 +288,12 @@ namespace viewer {
     if (!m_selection) {
       return;
     }
-    const std::size_t page = m_selection->page;
-    m_selection.reset();
+    const Selection was = *std::exchange(m_selection, std::nullopt);
     m_selecting = false;
-    refreshSelection(page);
+    for (const auto& [page, part] : was.more) {
+      refreshSelection(page);
+    }
+    refreshSelection(was.page);
   }
 
   bool ViewerWindow::selectionMenu(std::size_t page, float x, float y) {

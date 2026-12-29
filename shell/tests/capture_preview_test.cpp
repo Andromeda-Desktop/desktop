@@ -8,6 +8,7 @@
 // - SetTimer/CancelTimer always match transitions of the active Resting deadline.
 // - If mode is Dragging(id), id is in cards; if mode is Closing(id), id is cards.front().id.
 // - Held always has at least one hold cause (pointer, focus, or menu).
+// - A card that failed never ends by itself: only a close, a lock or a sixth card takes it away.
 // - Every added card ends (ReleaseCard) at most once, and every card ends once CloseAll/Locked drains the stack.
 // - Every pin fits inside its screen, has at least min(kPinMinVisible, side) px visible on screen, keeps its aspect
 //   ratio, and a locked pin never moves, resizes, or takes pointer input on its picture.
@@ -128,6 +129,9 @@ namespace {
                     !after.cards.empty() && after.cards.front().id == close.id,
                     "BeginClose for card that is not front"
                 );
+              },
+              [&](const EndClose&) {
+                check(std::holds_alternative<Closing>(before.mode) && !after.cards.empty(), "EndClose with nothing to show");
               },
               [&](const ReleaseCard& release) {
                 check(liveCards.erase(release.id) == 1, std::format("ReleaseCard for non-live card {}", release.id));
@@ -257,7 +261,7 @@ namespace {
     };
     const std::array rows{
         Row{"added", Added{.id = 3, .size = {100, 100}, .copyWanted = true, .fileWanted = true, .screen = "DP-1", .now = 1000},
-            {"resting", "resting", "held", "dragging", "resting"}, {1, 1, 1, 1, 0}},
+            {"resting", "resting", "held", "dragging", "resting"}, {1, 1, 1, 1, -1}},
         Row{"copied", Copied{.id = 2}, {"resting", "resting-open", "held", "dragging", "closing"}, {0, 0, 0, 0, 0}},
         Row{"copied-stale", Copied{.id = 99}, {"resting", "resting-open", "held", "dragging", "closing"}, {0, 0, 0, 0, 0}},
         Row{"saved", Saved{.id = 2, .path = "/b.png"},
@@ -280,10 +284,10 @@ namespace {
             {"resting", "resting-open", "held", "resting", "closing"}, {0, 0, 0, 0, 0}},
         Row{"drag-drop", DragEnded{.id = 2, .dropped = true, .now = 3000},
             {"resting", "resting-open", "held", "resting", "closing"}, {0, 0, 0, -1, 0}},
-        Row{"close-front", Close{.id = 2}, {"closing", "closing", "closing", "closing", "closing"}, {0, 0, 0, 0, 0}},
+        Row{"close-front", Close{.id = 2}, {"resting", "resting", "held", "resting", "closing"}, {-1, -1, -1, -1, 0}},
         Row{"close-back", Close{.id = 1}, {"resting", "resting-open", "held", "dragging", "closing"}, {-1, -1, -1, -1, -1}},
         Row{"close-finished", CloseFinished{.id = 2, .now = 4000},
-            {"resting", "resting-open", "held", "dragging", "resting"}, {0, 0, 0, 0, -1}},
+            {"resting", "resting-open", "held", "dragging", "resting-open"}, {0, 0, 0, 0, -2}},
         Row{"close-all", CloseAll{}, {"resting-open", "resting-open", "resting-open", "resting-open", "resting-open"},
             {-2, -2, -2, -2, -2}},
         Row{"deadline-early", Deadline{.now = 5999},
@@ -472,14 +476,114 @@ namespace {
     const auto afterDone = transition(afterClose.state, CloseFinished{.id = 1, .now = 1000000});
     check(afterDone.state.cards.empty(), "failed save card closes when dismissed");
 
-    g_where = "edge/closing-front-shows-next-new-deadline";
-    State two;
-    two = transition(std::move(two), Added{.id = 1, .size = {200, 200}, .copyWanted = true, .fileWanted = false, .screen = "DP-1", .now = 100}).state;
-    two = transition(std::move(two), Added{.id = 2, .size = {200, 200}, .copyWanted = true, .fileWanted = false, .screen = "DP-1", .now = 500}).state;
-    two = transition(std::move(two), Close{.id = 2}).state;
-    two = transition(std::move(two), CloseFinished{.id = 2, .now = 2000}).state;
-    check(two.cards.size() == 1 && two.cards.front().id == 1, "next card shown");
-    check(deadlineOf(two.mode) == std::optional<TimeMs>(2000 + kRestMs), "new deadline set for next card");
+    const auto shot = [](CardId id, TimeMs now) {
+      return Added{.id = id, .size = {200, 200}, .copyWanted = true, .fileWanted = true, .screen = "DP-1", .now = now};
+    };
+    const auto fades = [](const Transition& step) {
+      return std::ranges::any_of(step.effects, [](const Effect& e) { return std::holds_alternative<BeginClose>(e); });
+    };
+    const auto released = [](const Transition& step) {
+      return std::ranges::count_if(step.effects, [](const Effect& e) { return std::holds_alternative<ReleaseCard>(e); });
+    };
+
+    g_where = "edge/closing-front-shows-next-at-once";
+    State two = transition(transition({}, shot(1, 100)).state, shot(2, 500)).state;
+    {
+      const auto closedFront = transition(two, Close{.id = 2, .now = 2000});
+      check(!fades(closedFront), "closing one card fades the stack out");
+      check(closedFront.state.cards.size() == 1 && closedFront.state.cards.front().id == 1, "next card not shown at once");
+      check(deadlineOf(closedFront.state.mode) == std::optional<TimeMs>(2000 + kRestMs), "no new deadline for the next card");
+      const auto last = transition(closedFront.state, Close{.id = 1, .now = 3000});
+      check(fades(last) && last.state.cards.size() == 1, "the last card does not fade");
+      check(transition(last.state, CloseFinished{.id = 1, .now = 3200}).state.cards.empty(), "the last card stayed");
+    }
+
+    g_where = "edge/closing-front-under-the-pointer";
+    {
+      const auto next = transition(transition(two, PointerIn{}).state, Close{.id = 2, .now = 2000});
+      const auto* held = std::get_if<Held>(&next.state.mode);
+      check(held != nullptr && held->pointer && !fades(next), "the pointer does not hold the next card");
+      const auto left = transition(next.state, PointerOut{.now = 9000});
+      check(deadlineOf(left.state.mode) == std::optional<TimeMs>(9000 + kRestMs), "the next card stays without the pointer");
+    }
+
+    g_where = "edge/stack-leaves-together";
+    {
+      State many;
+      for (CardId id = 1; id <= kMaxCards; ++id) {
+        many = transition(std::move(many), shot(id, id * 100)).state;
+      }
+      const TimeMs due = kMaxCards * 100 + kRestMs;
+      check(deadlineOf(many.mode) == std::optional<TimeMs>(due), "the last shot does not set the deadline");
+      const auto leaving = transition(many, Deadline{.now = due});
+      check(fades(leaving), "the stack does not fade");
+      const auto gone = transition(leaving.state, CloseFinished{.id = kMaxCards, .now = due + 120});
+      check(gone.state.cards.empty() && released(gone) == kMaxCards, "cards stayed after the stack's time");
+
+      const auto fresh = transition(leaving.state, shot(9, due + 50));
+      check(fresh.state.cards.size() == 1 && fresh.state.cards.front().id == 9, "a new shot kept cards that were leaving");
+      check(deadlineOf(fresh.state.mode) == std::optional<TimeMs>(due + 50 + kRestMs), "a new shot has no time of its own");
+    }
+
+    g_where = "edge/failure-behind-comes-forward";
+    {
+      State mixed = transition(two, Failed{.id = 1, .leg = FailLeg::File, .reason = "No space"}).state;
+      const auto due = transition(mixed, Deadline{.now = 500 + kRestMs});
+      check(!fades(due) && released(due) == 1, "a failure behind the front card left with the stack");
+      check(due.state.cards.size() == 1 && due.state.cards.front().id == 1, "the failed card is not in front");
+      check(!deadlineOf(due.state.mode), "the failed card has a deadline");
+    }
+
+    // The stack's time runs out, its fade begins, and only then does a save fail.
+    const auto lateFailure = [&](CardId failed) {
+      const TimeMs due = 500 + kRestMs;
+      const auto leaving = transition(two, Deadline{.now = due});
+      check(fades(leaving) && leaving.state.cards.size() == 2, "the stack does not begin to fade");
+      return transition(leaving.state, Failed{.id = failed, .leg = FailLeg::File, .reason = "No space"}).state;
+    };
+    const auto stays = [](const State& state, CardId id) {
+      return !state.cards.empty() && state.cards.front().id == id && staysUntilClosed(state.cards.front())
+          && std::holds_alternative<Resting>(state.mode) && !deadlineOf(state.mode);
+    };
+    for (const CardId failed : {CardId{1}, CardId{2}}) {
+      g_where = std::format("edge/failure-during-the-fade card {}", failed);
+      State late = lateFailure(failed);
+      late = transition(std::move(late), CloseFinished{.id = 2, .now = 700 + kRestMs}).state;
+      check(late.cards.size() == 1 && stays(late, failed), "the failed card left with the stack");
+      late = transition(std::move(late), Deadline{.now = 999999}).state;
+      check(late.cards.size() == 1 && stays(late, failed), "the failed card left later by itself");
+      late = transition(std::move(late), Close{.id = failed, .now = 1000000}).state;
+      late = transition(std::move(late), CloseFinished{.id = failed, .now = 1000200}).state;
+      check(late.cards.empty(), "the user cannot close the failed card");
+    }
+
+    g_where = "edge/failure-during-the-fade new-shot";
+    {
+      State late = transition(lateFailure(1), shot(3, 600 + kRestMs)).state;
+      late = transition(std::move(late), CloseFinished{.id = 2, .now = 700 + kRestMs}).state;
+      check(late.cards.size() == 2 && late.cards.front().id == 3 && late.cards.back().id == 1, "a new shot took the failed card's place");
+      const TimeMs due = 600 + 2 * kRestMs;
+      check(deadlineOf(late.mode) == std::optional<TimeMs>(due), "the new shot has no time of its own");
+      late = transition(std::move(late), Deadline{.now = due}).state;
+      check(late.cards.size() == 1 && stays(late, 1), "the failed card left with the new shot");
+    }
+
+    g_where = "edge/failure-during-the-fade one-card";
+    {
+      State one = transition(transition({}, shot(1, 0)).state, Deadline{.now = kRestMs}).state;
+      one = transition(std::move(one), Failed{.id = 1, .leg = FailLeg::File, .reason = "No space"}).state;
+      one = transition(std::move(one), CloseFinished{.id = 1, .now = 200 + kRestMs}).state;
+      check(stays(one, 1), "the only card left although its save failed");
+    }
+
+    g_where = "edge/failure-during-the-users-close";
+    {
+      State one = transition(transition({}, shot(1, 0)).state, Close{.id = 1, .now = 100}).state;
+      one = transition(std::move(one), Failed{.id = 1, .leg = FailLeg::File, .reason = "No space"}).state;
+      check(std::holds_alternative<Closing>(one.mode), "a failure stops the user's close");
+      one = transition(std::move(one), CloseFinished{.id = 1, .now = 300}).state;
+      check(one.cards.empty(), "a card that the user closed came back");
+    }
 
     g_where = "edge/held-pointer-focus-menu";
     State h;
@@ -544,6 +648,8 @@ namespace {
       CardId nextCard = 1;
       PinId nextPin = 1;
       TimeMs now = 100;
+      // The user closes the card that fades; else the stack's time is up.
+      bool usersClose = false;
 
       const auto pickCardId = [&]() -> CardId {
         if (!state.cards.empty() && pickInt(0, 3) != 0) {
@@ -563,6 +669,18 @@ namespace {
         const State before = state;
         const Transition result = transition(state, event);
         checkInvariants(before, event, result, screens, liveCards, endedCards, livePins, endedPins, armedTimer);
+        const bool closing = std::holds_alternative<Closing>(before.mode);
+        if (std::holds_alternative<Deadline>(event) || (closing && !usersClose
+            && (std::holds_alternative<CloseFinished>(event) || std::holds_alternative<Added>(event)))) {
+          for (const Card& card : before.cards) {
+            const bool evicted = std::holds_alternative<Added>(event) && before.cards.size() == kMaxCards
+                && card.id == before.cards.back().id;
+            check(!staysUntilClosed(card) || evicted || hasCard(result.state, card.id), "a failed card left by itself");
+          }
+        }
+        if (!closing) {
+          usersClose = std::holds_alternative<Close>(event);
+        }
         state = result.state;
       };
 

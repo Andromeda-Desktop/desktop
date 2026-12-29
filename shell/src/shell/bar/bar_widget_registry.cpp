@@ -20,6 +20,7 @@
 #include "shell/bar/widgets/launcher_widget_definition.h"
 #include "shell/bar/widgets/stats_widget_definition.h"
 #include "shell/bar/widgets/live_pill_widget_definition.h"
+#include "shell/bar/widgets/live_places_widget_definition.h"
 #include "shell/bar/widgets/lock_keys_widget_definition.h"
 #include "shell/bar/widgets/media_widget_definition.h"
 #include "shell/bar/widgets/network_widget_definition.h"
@@ -116,6 +117,7 @@ namespace settings {
         projectWidgetDefinition<keyboardLayoutWidgetDefinition>(),
         projectWidgetDefinition<launcherWidgetDefinition>(),
         projectWidgetDefinition<liveAheadWidgetDefinition>(),
+        projectWidgetDefinition<liveCapsulesWidgetDefinition>(),
         projectWidgetDefinition<liveLeftWidgetDefinition>(),
         projectWidgetDefinition<lockKeysWidgetDefinition>(),
         projectWidgetDefinition<mediaWidgetDefinition>(),
@@ -204,6 +206,7 @@ namespace settings {
         {"live_ahead", "show_song"},
         {"live_ahead", "show_files"},
         {"live_ahead", "show_weather"},
+        {"live_capsules", "show_at_rest"},
         {"live_left", "show_files"},
         {"live_left", "show_downloads"},
         {"live_left", "show_song"},

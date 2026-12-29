@@ -75,6 +75,20 @@ prepare() {
   cargo fetch --locked --manifest-path greetd/Cargo.toml
 }
 
+# _build_dir SOURCE LINK: a project's build dir lies inside its source dir, where every project names the toolkit's
+# files alike (../subprojects/andromeda-ui): ccache compiles them once for all of them. LINK is where the rest finds it.
+_build_dir() {
+  [[ -L $2 ]] || rm -rf "$2"
+  mkdir -p "$1/build-pkg"
+  ln -sfn "$1/build-pkg" "$2"
+}
+
+# _compile BUILD_DIR [TARGET]: one cargo target dir, so the preview's Rust programs, which three projects hold, compile
+# once. The job count is that of the tools/build.sh slot a local build runs in, ninja's own elsewhere.
+_compile() {
+  CARGO_TARGET_DIR=$srcdir/build-cargo meson compile ${DESKTOP_BUILD_JOBS:+-j "$DESKTOP_BUILD_JOBS"} -C "$@"
+}
+
 # The licence texts of the Rust crates that a unit links, written after its cargo build: _crates UNIT Cargo.toml...
 _crates() { python3 desktop/tools/rust-notices.py "crates-$1.txt" "${@:2}"; }
 _app_crates() { [[ $1 != terminal ]] || _crates terminal desktop/apps/terminal/Cargo.toml desktop/apps/terminal/agentd/Cargo.toml; }
@@ -112,16 +126,17 @@ build() {
     ':(glob)**/*.wrap' ':(glob)**/packagefiles/**' | sha256sum)
   # Meson applies a wrap's diff_files only on download: drop the patched checkouts too, so new patches apply.
   [[ ! -f meson.stamp || $(<meson.stamp) == "$stamp" ]] ||
-    rm -rf build-* desktop/compositor/subprojects/{wlroots,libliftoff} desktop/apps/editor/subprojects/tree-sitter-*/
-  arch-meson() { if [[ -f $2/build.ninja ]]; then command arch-meson "$@" --reconfigure; else command arch-meson "$@"; fi; }
+    rm -rf build-* desktop/{,apps/}*/build-pkg desktop/compositor/subprojects/{wlroots,libliftoff} desktop/apps/editor/subprojects/tree-sitter-*/
+  arch-meson() {
+    _build_dir "$1" "$2"
+    if [[ -f $2/build.ninja ]]; then command arch-meson "$@" --reconfigure; else command arch-meson "$@"; fi
+  }
   # The editor's tree-sitter grammars are wraps (apps/editor/subprojects); --wrap-mode overrides arch-meson's nodownload.
   _app_wrap() { [[ $1 != editor ]] || echo --wrap-mode=default; }
-  # The job count of the tools/build.sh slot a local build runs in; ninja's own elsewhere.
-  _compile() { meson compile ${DESKTOP_BUILD_JOBS:+-j "$DESKTOP_BUILD_JOBS"} -C "$@"; }
   if [[ -n ${ANDROMEDA_APP:-} ]]; then
     local app
     for app in "${_app_units[@]}"; do
-      arch-meson "desktop/apps/$app" "build-$app" -Dcpp_std=c++23 -Db_lto=true -Dandromeda-ui:dev_tokens=false $(_app_wrap "$app")
+      arch-meson "desktop/apps/$app" "build-$app" -Dcpp_std=c++23 -Dtests=disabled -Db_lto=true -Dandromeda-ui:dev_tokens=false $(_app_wrap "$app")
       _compile "build-$app"
       _app_crates "$app"
     done
@@ -136,12 +151,12 @@ build() {
     -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=shared -Dlibliftoff:werror=false -Dwlroots:renderers=gles2
   # A greeter-only release builds only the greeter's apply helper from the shell tree.
   { _want shell || _want greeter; } && arch-meson desktop/shell build-shell -Dcpp_std=c++23 -Dtests=disabled -Db_lto=true -Dandromeda-ui:dev_tokens=false
-  _want portal && arch-meson desktop/portal build-portal -Dcpp_std=c++23
-  _want preview && arch-meson desktop/andromeda-preview build-preview -Dcpp_std=c++23 -Db_lto=true -Dandromeda-ui:dev_tokens=false
+  _want portal && arch-meson desktop/portal build-portal -Dcpp_std=c++23 -Dtests=disabled
+  _want preview && arch-meson desktop/andromeda-preview build-preview -Dcpp_std=c++23 -Dtests=disabled -Db_lto=true -Dandromeda-ui:dev_tokens=false
   # The indexer ships in the meta package, which only a full release builds.
-  [[ -n ${ANDROMEDA_ONLY:-} ]] || arch-meson desktop/indexer build-indexer -Db_lto=true
+  [[ -n ${ANDROMEDA_ONLY:-} ]] || arch-meson desktop/indexer build-indexer -Dtests=disabled -Db_lto=true
   for app in "${_apps[@]}"; do
-    arch-meson desktop/apps/$app build-$app -Dcpp_std=c++23 -Db_lto=true -Dandromeda-ui:dev_tokens=false $(_app_wrap "$app")
+    arch-meson desktop/apps/$app build-$app -Dcpp_std=c++23 -Dtests=disabled -Db_lto=true -Dandromeda-ui:dev_tokens=false $(_app_wrap "$app")
   done
   for part in compositor shell portal preview; do _want $part && _compile build-$part; done
   _want shell || ! _want greeter || _compile build-shell tools/greeter-apply-appearance/andromeda-greeter-apply-appearance

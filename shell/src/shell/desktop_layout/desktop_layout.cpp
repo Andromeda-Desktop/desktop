@@ -102,7 +102,8 @@ namespace desktop_layout {
     // Windows: Start and the window buttons centred; tray, one hover cell for Wi-Fi + volume + battery, the two-line
     // clock, the notifications bell, Show Desktop, the eye of the logo. macOS: brand menu and the bold app name
     // leading, the same status cell and the clock trailing. Insets and gaps: Windows lanes 4 apart with Show Desktop at
-    // the right end; macOS 12 from the leading edge, 16 from the trailing edge and between items.
+    // the right end; macOS 12 from the leading edge, 16 from the trailing edge and between items. A menu bar has no
+    // pills by default (user, 2026-12-28): widgetSettings turns the stats off and leaves the live capsules to what runs.
     const BarRow* rowFor(std::string_view preset) {
       static const BarRow windows{
           {"stats", "live_places"}, {"start", "search_pill", "task_view", "windows_taskbar"},
@@ -146,12 +147,14 @@ namespace desktop_layout {
           {"notifications", "show_count", true},
           {"notifications", "cell_size", std::int64_t{40}},
       }};
-      static const std::array<WidgetSetting, 5> kMacos{{
+      static const std::array<WidgetSetting, 7> kMacos{{
           {"status_battery", "show_label", true},
           {"launcher_button", "glyph", std::string_view("search")},
           {"launcher_button", "cell_size", std::int64_t{16}},
           {"control_center_button", "cell_size", std::int64_t{16}},
           {"tray", "bar_slots", std::int64_t{5}},
+          {"stats", "enabled", false},
+          {"live_capsules", "show_at_rest", false},
       }};
       return preset == "windows" ? std::span<const WidgetSetting>(kWindows)
           : preset == "macos"    ? std::span<const WidgetSetting>(kMacos)

@@ -1,0 +1,1 @@
+option('tests', type: 'feature', value: 'auto', yield: true, description: 'Build unit tests (auto and enabled both build them)')

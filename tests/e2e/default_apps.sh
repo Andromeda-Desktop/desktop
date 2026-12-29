@@ -9,8 +9,7 @@ OUT=${OUT:-$(pwd)/artifacts/default-apps}
 source "$(dirname "$0")/lib.sh"
 boot_headless 1
 
-BUILD=$ROOT/shell/build-f7
-[[ -f $BUILD/subprojects/andromeda-services/libdesk_system.a ]] || BUILD=$ROOT/shell/build-debug
+BUILD=$(dirname "$(realpath "$NOCTALIA")")
 # shellcheck disable=SC2046 # pkg-config prints separate flags
 g++ -std=c++23 -I"$ROOT/andromeda-services/src" -I"$ROOT/andromeda-services" -I"$ROOT/andromeda-ui" -o "$RUNTIME/default-apps-set" \
   "$(dirname "$0")/default_apps_set.cpp" "$BUILD/subprojects/andromeda-services/libdesk_system.a" \

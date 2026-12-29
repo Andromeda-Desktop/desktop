@@ -57,7 +57,7 @@ configure_file(
 )
 install_data('data/icons/dev.andromeda.Wallpaper.svg', install_dir: get_option('datadir') / 'icons/hicolor/scalable/apps')
 
-if get_option('buildtype') != 'release'
+if not get_option('tests').disabled() and get_option('buildtype') != 'release'
   test('wallpaper_model', executable('wallpaper_model_test',
     sources: files('tests/wallpaper_model_test.cpp', 'src/wallpaper_model.cpp'),
     dependencies: _desk_app_sp.get_variable('desk_app_shared_dep'),

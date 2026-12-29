@@ -51,7 +51,7 @@ configure_file(
 )
 install_data('data/icons/dev.andromeda.Calculator.svg', install_dir: get_option('datadir') / 'icons/hicolor/scalable/apps')
 
-if get_option('buildtype') != 'release'
+if not get_option('tests').disabled() and get_option('buildtype') != 'release'
   _history_test = executable('calculator_history_test',
     sources: files('tests/history_test.cpp', 'src/calculator_history.cpp'),
     dependencies: _desk_app_sp.get_variable('desk_app_shared_dep'),

@@ -20,8 +20,22 @@ fi
 # A tiled configure dictates the window size; test the size the preview itself requests.
 printf '\n[[window_rule]]\nmatch.app_id = "^andromeda-preview$"\ndefault_floating = true\n' >> "$RUNTIME/andromeda.toml"
 run "$ANDROMEDA" msg config-reload > /dev/null
-# The previewer plays sound on the host PipeWire.
-ln -s "$XDG_RUNTIME_DIR/pipewire-0" "$RUNTIME/pipewire-0"
+host_pipewire=${PIPEWIRE_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/run/user/$UID}}/pipewire-0
+export PIPEWIRE_RUNTIME_DIR=$RUNTIME
+if [[ -S $host_pipewire ]]; then
+  ln -s "$host_pipewire" "$RUNTIME/pipewire-0"
+else
+  mkdir -p "$RUNTIME/home/.config/pipewire/pipewire.conf.d"
+  cat > "$RUNTIME/home/.config/pipewire/pipewire.conf.d/90-e2e.conf" <<'CONF'
+context.objects = [ { factory = adapter args = { factory.name = support.null-audio-sink node.name = e2e-sink
+  media.class = Audio/Sink audio.position = [ FL FR ] } } ]
+CONF
+  spawn env DBUS_SESSION_BUS_ADDRESS="$BUS_ADDRESS" DBUS_SYSTEM_BUS_ADDRESS="$BUS_ADDRESS" pipewire > "$OUT/pipewire.log" 2>&1
+  wait_for "PipeWire did not start" test -S "$RUNTIME/pipewire-0"
+  spawn env DBUS_SESSION_BUS_ADDRESS="$BUS_ADDRESS" DBUS_SYSTEM_BUS_ADDRESS="$BUS_ADDRESS" wireplumber --profile=policy \
+    > "$OUT/wireplumber.log" 2>&1
+  poll_for 10 run wpctl inspect @DEFAULT_AUDIO_SINK@ > /dev/null 2>&1 || { echo "FAIL: no default PipeWire sink"; exit 1; }
+fi
 mkdir -p "$RUNTIME/files"
 magick -size 800x500 gradient:'#5147e5'-'#f5f5f7' "$RUNTIME/files/sample.png"
 magick -size 595x842 -pointsize 48 xc:white -annotate +72+144 'Page 1' xc:white -annotate +72+144 'Page 2' \
@@ -29,7 +43,6 @@ magick -size 595x842 -pointsize 48 xc:white -annotate +72+144 'Page 1' xc:white 
 # With a quiet AAC track: pause and resume run against the audio clock.
 ffmpeg -loglevel error -f lavfi -i testsrc2=size=640x360:rate=30 -f lavfi -i 'sine=frequency=330,volume=0.05' -t 10 \
   -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest "$RUNTIME/files/sample.mp4"
-# Quiet: the tone plays on the host's real output.
 ffmpeg -loglevel error -f lavfi -i 'sine=frequency=440:duration=5,volume=0.05' -metadata title=Tone \
   -metadata artist=Tester -c:a flac "$RUNTIME/files/sample.flac"
 printf '// Quick Look\nfn main() {\n    let n = 42; /* answer */\n    println!("hello from quick look");\n}\n' \

@@ -32,6 +32,7 @@ Exec=sh -c 'for f; do echo "\$f"; done >> $OUT/caught.txt' sh %F
 Icon=text-x-generic
 MimeType=text/plain;
 DESKTOP
+printf '\n[accessibility]\nui_scale = 1.0\n' >> "$CONFIG"
 cp "$CONFIG" "$RUNTIME/base.toml"
 export ROOT POINTER UNMAP FILEOPS H
 

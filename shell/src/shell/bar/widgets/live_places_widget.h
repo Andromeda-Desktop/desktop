@@ -23,7 +23,11 @@ class LivePlacesWidget : public Widget {
 public:
   enum class Look : std::uint8_t { Places, Capsules };
 
-  LivePlacesWidget(Look look, LiveFaces::Services services, ConfigService& config, wl_output* output);
+  struct Options {
+    bool atRest = true; // say something while nothing runs; without it the capsules come and go with what runs
+  };
+
+  LivePlacesWidget(Look look, LiveFaces::Services services, ConfigService& config, wl_output* output, Options options);
   ~LivePlacesWidget() override;
 
   void create() override;
@@ -47,6 +51,9 @@ private:
   void sync();
   void count();
   void layoutViews(Renderer& renderer);
+  void showRow();
+  // The first place that is drawn: the ones before the running things, when the widget says nothing at rest.
+  [[nodiscard]] std::size_t firstPlace() const;
   [[nodiscard]] float placeWidth() const noexcept;
   [[nodiscard]] float gap() const noexcept;
   [[nodiscard]] std::vector<LiveFaces::Shown> restFaces();
@@ -59,6 +66,7 @@ private:
   [[nodiscard]] std::function<void()> restAction(std::size_t place, std::function<void()> LiveFaces::Shown::* action) const;
 
   Look m_look;
+  Options m_options;
   const LiveActivities* m_activities = nullptr;
   WeatherService* m_weather = nullptr;
   CalendarService* m_calendar = nullptr;

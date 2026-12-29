@@ -14,6 +14,7 @@ export POINTER FILEOPS
 export H=$RUNTIME/home
 
 boot_headless 1
+measured_at_scale_1
 export ROOT
 mkdir -p "$H/from" "$H/to"
 echo new > "$H/from/plan.txt"
@@ -68,7 +69,8 @@ with_noctalia '
   poll_for 5 state_is "$job" conflict || fail "the copy did not ask about plan.txt"
   asks="Asks you|plan.txt|close"
   expect "$asks" "a copy with a question"
-  stable_grim -g "0,$area 1280x$((720 - area))" "$OUT/asks.png"
+  # Not stable_grim: a screenshot is a capture too, and the places name nothing right after one.
+  settle_shell; grim -g "0,$area 1280x$((720 - area))" "$OUT/asks.png"
   state_is "$job" conflict || fail "the shell answered the question of another app"
   # Someone else sees the screen (this client holds a capture session, as a screen share does): the file is not named.
   "$ROOT/compositor/build-debug/tests/capture-client" > "$OUT/capture.log" 2>&1 &

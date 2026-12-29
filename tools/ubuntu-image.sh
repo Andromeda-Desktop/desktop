@@ -34,6 +34,17 @@ prune_registry() {
   done || true
 }
 
+# The zig build of libghostty-vt takes minutes. take_libghostty <source tree> <dir> puts the build kept in <dir> into the
+# tree; tools/build-libghostty.sh reuses it while its stamp (version, features, patches) matches. keep_libghostty, with the
+# same arguments, keeps the tree's build there. Test builds only: a release builds its own.
+take_libghostty() {
+  [[ ! -f $2/libghostty-vt/.version ]] || cp -a "$2/libghostty-vt" "$1/andromeda-term/"
+}
+keep_libghostty() {
+  [[ -f $1/andromeda-term/libghostty-vt/.version ]] || return 0
+  rm -rf "$2/libghostty-vt" && cp -a "$1/andromeda-term/libghostty-vt" "$2/"
+}
+
 # ccache_misses <image> <ccache dir>: the files that the last build compiled itself; the hits go to the log.
 ccache_misses() {
   docker run --rm --user "$(id -u):$(id -g)" -v "$2:/ccache" -e CCACHE_DIR=/ccache "$1" ccache --print-stats |

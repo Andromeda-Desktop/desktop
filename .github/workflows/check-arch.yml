@@ -36,8 +36,12 @@ jobs:
           # builds libopus with cmake.
           pacman -S --noconfirm --needed "${makedepends[@]}" python-gobject python-dbus clang cmake
           echo "CCACHE_DIR=$PWD/.ccache" >> "$GITHUB_ENV"
-          # No limit while building: a trim mid-build would drop entries this build has not reached yet.
-          mkdir -p .ccache && echo 'max_size = 0' > .ccache/ccache.conf
+          echo "CCACHE_BASEDIR=$PWD" >> "$GITHUB_ENV"
+          echo "CCACHE_NOHASHDIR=1" >> "$GITHUB_ENV"
+          # No debug info, as in the Ubuntu checks: same code and checks, and the cache below holds every object.
+          printf '%s\n' CFLAGS=-g0 CXXFLAGS=-g0 CARGO_PROFILE_DEV_DEBUG=0 >> "$GITHUB_ENV"
+          # Without it ccache compiles every file that uses a precompiled header (the shell's debug build) again.
+          echo "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime" >> "$GITHUB_ENV"
           # The container runs as root on a checkout the runner user owns; git refuses it without this.
           git config --global --add safe.directory "$PWD"
       # Meson uses ccache when it is on PATH; each run saves a new key and restores the newest.
@@ -65,8 +69,9 @@ jobs:
       - name: Build
         id: build
         run: |
-          # The stats after the build count this build only.
-          ccache --zero-stats > /dev/null
+          # The stats after the build count this build only. No limit while building (the restored cache brings its own):
+          # a trim mid-build would drop entries this build has not reached yet.
+          ccache --zero-stats --max-size=0 > /dev/null
           just build
       # The repo's caches share 10 GiB: trim to 1.2G (least recently used first) so the release caches survive.
       # Trim and save only when Build ran: a run cancelled or stopped before it holds an empty .ccache, and saving that

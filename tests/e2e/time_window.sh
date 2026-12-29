@@ -23,6 +23,7 @@ name = "Tokyo"
 zone = "Asia/Tokyo"
 TOML
 boot_headless 1
+measured_at_scale_1
 printf '\n[output.HEADLESS-1]\nmode = "2880x1800@60"\nscale = 2\n' >> "$RUNTIME/andromeda.toml"
 
 export POINTER=${POINTER:-$ROOT/compositor/build-debug/tests/pointer-client}

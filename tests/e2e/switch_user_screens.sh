@@ -9,6 +9,7 @@ OUT=${OUT:-$(pwd)/artifacts/switch-user-screens}
 source "$(dirname "$0")/lib.sh"
 rm -rf "$OUT"
 boot_headless 1
+measured_at_scale_1
 fail() { echo "FAIL: $*" >&2; run grim "$OUT/fail.png" 2> /dev/null || true; exit 1; }
 export DBUS_SYSTEM_BUS_ADDRESS=$BUS_ADDRESS
 POINTER=${POINTER:-$ROOT/compositor/build-debug/tests/pointer-client}

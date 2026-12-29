@@ -47,7 +47,7 @@ tests_opt = get_option('tests')
 build_tests = tests_opt.enabled() or (tests_opt.auto() and get_option('buildtype') == 'debug' and not sanitize)
 
 # ── Release-only optimizations ────────────────────────────────────────────────
-if get_option('buildtype') == 'release'
+if get_option('buildtype') in ['release', 'plain']
   add_project_arguments(
     '-ffunction-sections', '-fdata-sections',
     language: ['c', 'cpp'],
@@ -895,6 +895,7 @@ _noctalia_source_paths = [
   'src/shell/live_activity/stats_symbol.cpp',
   'src/shell/bar/widgets/stats_widget_definition.cpp',
   'src/shell/bar/widgets/live_places_widget.cpp',
+  'src/shell/bar/widgets/live_places_widget_definition.cpp',
   'src/shell/bar/widgets/lock_keys_widget.cpp',
   'src/shell/bar/widgets/lock_keys_widget_definition.cpp',
   'src/shell/bar/widgets/nightlight_widget.cpp',
@@ -2049,6 +2050,7 @@ if build_tests
     'session_end_phase',
     'settings_color_profiles',
     'settings_day_pictures',
+    'settings_windows_page',
     'settings_display_models',
     'settings_displays',
     'settings_games',
