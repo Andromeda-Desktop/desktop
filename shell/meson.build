@@ -1293,7 +1293,18 @@ _noctalia_system_dependencies = [
   qrencode_dep.partial_dependency(compile_args: true, includes: true),
 ] + (dl_dep.found() ? [dl_dep] : [])
 
-_noctalia_dependencies = [_lazy_dep, desk_ui_dep, desk_system_dep] + _noctalia_system_dependencies + [mcu_dep, luau_dep]
+# Headers and flags only. A static library with the code itself hands a linker such as mold a second copy of Luau next to
+# the one in the test library, and Luau's flag list, built before main, then has no end.
+_noctalia_dependencies = [
+  _lazy_dep,
+  desk_ui_dep.partial_dependency(compile_args: true, includes: true, sources: true),
+  desk_system_dep.partial_dependency(compile_args: true, includes: true, sources: true),
+] + _noctalia_system_dependencies + [
+  mcu_dep.partial_dependency(includes: true),
+  luau_dep.partial_dependency(includes: true),
+]
+# With the code: only for what is linked in the end.
+_noctalia_link_dependencies = [_lazy_dep, desk_ui_dep, desk_system_dep] + _noctalia_system_dependencies + [mcu_dep, luau_dep]
 
 _noctalia_compile_definitions = [
   '-DNOCTALIA_INSTALL_PREFIX="' + get_option('prefix') + '"',
@@ -1702,19 +1713,12 @@ andromeda_test_shell_lib = shared_library('andromeda-test-shell',
   sources: _protocol_headers,
   objects: _shell_module_objects,
   link_whole: [_desk_ui_sp.get_variable('desk_ui_lib'), _desk_system.get_variable('desk_system_lib')],
-  dependencies: _noctalia_dependencies,
+  dependencies: _noctalia_link_dependencies,
   build_by_default: false,
 )
 noctalia_core_dep = declare_dependency(
   link_with: andromeda_test_shell_lib,
-  dependencies: [
-    _lazy_dep,
-    desk_ui_dep.partial_dependency(compile_args: true, includes: true, sources: true),
-    desk_system_dep.partial_dependency(compile_args: true, includes: true, sources: true),
-  ] + _noctalia_system_dependencies + [
-    mcu_dep.partial_dependency(includes: true),
-    luau_dep.partial_dependency(includes: true),
-  ],
+  dependencies: _noctalia_dependencies,
   include_directories: _noctalia_inc,
   compile_args: _noctalia_compile_definitions,
   sources: _protocol_headers,
@@ -1729,7 +1733,7 @@ andromeda_test_base_lib = shared_library('andromeda-test-base',
   sources: _protocol_headers,
   objects: _shell_base_objects,
   link_whole: [_desk_ui_sp.get_variable('desk_ui_lib'), _desk_system.get_variable('desk_system_lib')],
-  dependencies: _noctalia_dependencies,
+  dependencies: _noctalia_link_dependencies,
   # The program that links it defines config::featureSettings().
   override_options: ['b_lundef=false'],
   build_by_default: false,
@@ -1750,7 +1754,7 @@ shell_base_test_dep = declare_dependency(
 # for the executable, instead of a dlopen failure at start. The version script exports only the entry point.
 noctalia_shell_module = shared_module('andromeda-shell',
   sources: files('src/app/shell_main.cpp') + _protocol_headers,
-  dependencies: _noctalia_dependencies,
+  dependencies: _noctalia_link_dependencies,
   include_directories: _noctalia_inc,
   cpp_args: _noctalia_cpp_args,
   objects: _shell_module_objects,
