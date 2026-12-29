@@ -141,22 +141,14 @@ namespace freedesktop_thumbnails {
 
   bool knownFailure(const std::filesystem::path& path) {
     const auto id = identify(path);
-    std::error_code ec;
-    if (!id) {
-      return false;
-    }
-    for (const auto& app : std::filesystem::directory_iterator(cacheRoot() / "fail", ec)) {
-      if (matches(app.path() / (id->md5 + ".png"), *id)) {
-        return true;
-      }
-    }
-    return false;
+    // Not another program's marker: it may only have missed a codec. andromeda-thumbnailer's folder (cache.rs).
+    return id && matches(cacheRoot() / "fail" / "andromeda-thumbnailer-1" / (id->md5 + ".png"), *id);
   }
 
-  bool generate(const std::filesystem::path& path, int targetPx, std::chrono::milliseconds timeout) {
+  Answer generate(const std::filesystem::path& path, int targetPx, std::chrono::milliseconds timeout) {
     const auto id = identify(path);
     if (!id) {
-      return false;
+      return Answer::Failed;
     }
     gboolean uncertain = FALSE;
     char* type = g_content_type_guess(path.c_str(), nullptr, 0, &uncertain);
@@ -171,11 +163,18 @@ namespace freedesktop_thumbnails {
       const sdbus::InterfaceName iface{kService};
       std::uint32_t handle = 0;
       bool finished = false;
-      bool ready = false;
+      Answer answer = Answer::Failed;
       // Signals queue on the connection until processPendingEvent(), so the handle is known by then.
       proxy->uponSignal(sdbus::SignalName{"Ready"})
           .onInterface(iface)
-          .call([&](std::uint32_t h, const std::vector<std::string>&) { ready = ready || h == handle; });
+          .call([&](std::uint32_t h, const std::vector<std::string>&) {
+            answer = h == handle ? Answer::Ready : answer;
+          });
+      proxy->uponSignal(sdbus::SignalName{"Error"})
+          .onInterface(iface)
+          .call([&](std::uint32_t h, const std::vector<std::string>&, std::int32_t code, const std::string&) {
+            answer = h == handle && code == G_IO_ERROR_NOT_SUPPORTED ? Answer::None : answer;
+          });
       proxy->uponSignal(sdbus::SignalName{"Finished"})
           .onInterface(iface)
           .call([&](std::uint32_t h) { finished = finished || h == handle; });
@@ -204,11 +203,11 @@ namespace freedesktop_thumbnails {
         const int wait = static_cast<int>(left.count());
         (void)poll(fds, 2, busTimeout < 0 ? wait : std::min(wait, busTimeout));
       }
-      return ready;
+      return answer;
     } catch (const sdbus::Error& e) {
       // No session bus or no thumbnailer: the caller falls back to its own decoder.
       kLog.debug("thumbnailer unavailable: {}", e.getMessage());
-      return false;
+      return Answer::None;
     }
   }
 
