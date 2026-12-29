@@ -35,8 +35,9 @@ permissions:
 
 # tools/repo-publish.sh locks each shared index, so runs of different apps build and publish side by side; one group
 # per tag only stops a second run of the same tag. (A shared group keeps one pending run and cancels the rest.)
+# A caller that only wants the packages waits for nobody: two commits can plan the same version, and one of them ships.
 concurrency:
-  group: release-apps-${{ inputs.tag || github.ref_name }}
+  group: release-apps-${{ inputs.pipeline && github.run_id || inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 env:
