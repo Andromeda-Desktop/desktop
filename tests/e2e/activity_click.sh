@@ -9,8 +9,8 @@ target() {
     <<< "$("$NOCTALIA" msg activity-dump)"
 }
 read -r wx wy wh < <("$ANDROMEDA" windows --json | jq -r '.[] | select(.app_id == "dev.andromeda.Activity") | "\(.x) \(.y) \(.h)"')
-pos=$(target "$1" "${2:-0}")
-[[ -n $pos ]] || { echo "FAIL: no button \"$1\" in the Activity window" >&2; exit 1; }
+shown() { pos=$(target "$1" "$2"); [[ -n $pos ]]; }
+poll_for 5 shown "$1" "${2:-0}" || { echo "FAIL: no button \"$1\" in the Activity window" >&2; exit 1; }
 read -r bx by <<< "$pos"
 # The inspector keeps a row of buttons over its lower end: what lies there is not free to click.
 free=$((wh * 3 / 4))
