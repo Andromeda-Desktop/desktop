@@ -6,10 +6,12 @@
 #   - the selected act-test row does not reach the dump,
 #   - Delete while typing in the search field (Ctrl+F) quits the selected app,
 #   - Delete (Quit… on the selected row) stops the scope before Enter confirms it,
+#   - the window or its inspector cuts off a text, a symbol or a control,
 #   - Delete then Enter does not stop the scope and close the foot window.
-# Writes window.png (for the mockup crop at UI_SCALE, default 1) to $OUT (default ./artifacts/activity-window[-<scale>]).
+# Writes window.png (for the mockup crop: UI_SCALE=1; default 1.1, the size people get) to $OUT (default ./artifacts/activity-window[-<scale>]).
 set -euo pipefail
-UI_SCALE=${UI_SCALE:-1}
+UI_SCALE=${UI_SCALE:-1.1}
+export DESK_LAYOUT_STRICT=1
 OUT=${OUT:-$(pwd)/artifacts/activity-window-$UI_SCALE}
 source "$(dirname "$0")/lib.sh"
 REAL_RUNTIME=/run/user/$(id -u)

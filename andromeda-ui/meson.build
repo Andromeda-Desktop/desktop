@@ -337,6 +337,7 @@ _desk_ui_sources = _loop_sources + files(
   'src/render/scene/input_dispatcher.cpp',
   'src/render/scene/node.cpp',
   'src/render/scene/accessible.cpp',
+  'src/render/scene/cut_content.cpp',
   'src/render/text/cairo_glyph_renderer.cpp',
   'src/render/text/text_glyph_atlas.cpp',
   'src/render/text/cairo_text_renderer.cpp',
