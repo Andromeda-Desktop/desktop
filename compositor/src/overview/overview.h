@@ -126,6 +126,8 @@ namespace andromeda {
     void onDesktopLayerChanged(Output* output) override;
     void onDesktopAlone() override { forceClose(); }
     void drawDeckFrame(const Output* output) override;
+    // A surface became secure or left out of captures: the deck pictures that hold it turn black in captures too.
+    void guardDeckPictures();
     void onFocusChanged() override;
     // Rebind cached selections after renderer replacement without advancing policy.
     void refreshEffectBindings();
@@ -613,6 +615,9 @@ namespace andromeda {
     void destroyDeckSlot(OutputState& state, DeckSlot& slot);
     // Gives every card and background back to the output tree and frees every slot.
     void releaseDeck(OutputState& state);
+    // Whether the slot's desktop draws a surface that captures may not show.
+    [[nodiscard]] bool holdsSecure(const DeckSlot& slot) const;
+    void setPictureSecure(const DeckSlot& slot, bool secure) const;
     static void onDeckBaked(DeckSlot* slot, void* data);
     static void onDeckFrameDue(DeckSlot* slot, void* data);
     // Whether `output` is a deck bake's offscreen output rather than a real one.

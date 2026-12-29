@@ -161,14 +161,22 @@ if ((window_blue != 0 || window_black < 10000)); then
   exit 1
 fi
 
-# Overview: the cards copy the window's buffers, and an output capture must paint them black too.
-"$ANDROMEDA" msg overview-open > /dev/null
-read -r overview_blue overview_black < <(probe "$OUTPUT_REGION")
-"$ANDROMEDA" msg overview-close > /dev/null
-if ((overview_blue != 0)); then
-  echo "an overview card shows a secure subsurface in a screenshot: $overview_blue blue pixels"
-  exit 1
-fi
+# Overview: the cards copy the window's buffers, the Deck draws them into a picture of the desktop first, and an output
+# capture must paint both black.
+for style in strip deck; do
+  printf '%s\n\n[overview]\nstyle = "%s"\n' "$CONFIG" "$style" > "$ANDROMEDA_CONFIG"
+  "$ANDROMEDA" msg config-reload > /dev/null
+  "$ANDROMEDA" msg overview-open > /dev/null
+  read -r overview_blue overview_black < <(probe "$OUTPUT_REGION")
+  "$ANDROMEDA" msg overview-close > /dev/null
+  "$ANDROMEDA" settle > /dev/null
+  if ((overview_blue != 0 || overview_black < 5000)); then
+    echo "a $style overview card shows a secure subsurface in a screenshot: $overview_blue blue, $overview_black black"
+    exit 1
+  fi
+done
+printf '%s\n' "$CONFIG" > "$ANDROMEDA_CONFIG"
+"$ANDROMEDA" msg config-reload > /dev/null
 
 # A window capture that runs while a secure subsurface maps: the child hides, the capture starts, the child shows.
 LATE_LOG="$ANDROMEDA_RUNTIME_DIR/dsk-secure-late.log"

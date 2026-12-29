@@ -1318,6 +1318,9 @@ namespace andromeda {
       if (View* view = View::fromSurface(wlr_surface_get_root_surface(surface))) {
         view->refreshCaptureHidden();
       }
+      if (m_overview != nullptr) {
+        m_overview->guardDeckPictures();
+      }
       // The screen stays as it is, but what a capture may show of it changed.
       for (const auto& output : outputs()) {
         if (outputCaptureListening(output->wlr())) {
@@ -1331,6 +1334,9 @@ namespace andromeda {
     });
     m_protocols.dskSurfaces->setCaptureExclusionHandler([this](wlr_surface* surface) {
       syncCaptureExclusion(surface);
+      if (m_overview != nullptr) {
+        m_overview->guardDeckPictures();
+      }
     });
     m_protocols.dskSurfaces->setLaunchFromHandler(
         [this](wl_client* /*client*/, wlr_surface* surface, const wlr_box& box) { setLaunchFrom(surface, box); }

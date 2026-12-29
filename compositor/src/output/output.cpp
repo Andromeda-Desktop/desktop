@@ -64,6 +64,7 @@ extern "C" {
 #include <cstdio>
 #include <cassert>
 #include <cmath>
+#include <limits>
 #include <cstdlib>
 #include <ctime>
 #include <drm_fourcc.h>
@@ -2695,6 +2696,31 @@ namespace andromeda {
     self->m_commit.disconnect();
   }
 
+  namespace {
+
+    // The box around a perspective card, from its node's corner: the scene stores the homography that way.
+    wlr_box cardBox(const wlr_scene_buffer_perspective& card) {
+      const float* h = card.homography;
+      double x0 = std::numeric_limits<double>::max();
+      double y0 = x0;
+      double x1 = std::numeric_limits<double>::lowest();
+      double y1 = x1;
+      for (const auto& [u, v] : {std::pair{0, 0}, std::pair{1, 0}, std::pair{1, 1}, std::pair{0, 1}}) {
+        const double w = (h[6] * u) + (h[7] * v) + h[8];
+        const double x = ((h[0] * u) + (h[1] * v) + h[2]) / w;
+        const double y = ((h[3] * u) + (h[4] * v) + h[5]) / w;
+        x0 = std::min(x0, x);
+        y0 = std::min(y0, y);
+        x1 = std::max(x1, x);
+        y1 = std::max(y1, y);
+      }
+      const int left = static_cast<int>(std::floor(x0));
+      const int top = static_cast<int>(std::floor(y0));
+      return {left, top, static_cast<int>(std::ceil(x1)) - left, static_cast<int>(std::ceil(y1)) - top};
+    }
+
+  } // namespace
+
   std::vector<wlr_box> Output::secureFrameBoxes(const DskSurfaceManager& dsk, const ZoomFrame* zoom) const {
     struct Collect {
       const DskSurfaceManager* dsk;
@@ -2711,6 +2737,11 @@ namespace andromeda {
           const bool secure = sceneSurface != nullptr ? collect->dsk->secureTree(sceneSurface->surface)
                                                       : collect->dsk->secureCopy(buffer);
           if (!secure) {
+            return;
+          }
+          if (buffer->has_perspective) {
+            const wlr_box card = cardBox(buffer->perspective);
+            collect->boxes.push_back({lx + card.x - collect->x, ly + card.y - collect->y, card.width, card.height});
             return;
           }
           int width = buffer->dst_width;
