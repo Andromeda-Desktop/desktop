@@ -31,8 +31,7 @@ git -C "$ROOT" ls-files -co --exclude-standard -z | grep -zv '^link/' |
 
 # Kept between runs: compiled objects, Rust crates and libghostty (tools/ci-cache.sh keeps them for CI).
 CACHE=$OUT/cache
-mkdir -p "$CACHE"/{ccache,cargo,target,libghostty-vt} "$OUT/src/system/target"
-[[ -f $OUT/src/andromeda-term/libghostty-vt/.version ]] || cp -a "$CACHE/libghostty-vt" "$OUT/src/andromeda-term/"
+mkdir -p "$CACHE"/{ccache,cargo,target} "$OUT/src/system/target"
 # The same switches as in tools/ubuntu-build.sh: mold, and no debug info (same code and checks). Without debug info an
 # object does not name its build directory, so ccache serves the andromeda-ui of one app to every other.
 build_env=()
@@ -45,6 +44,7 @@ docker image inspect "andromeda-build:ubuntu-$VERSION" > /dev/null 2>&1 || {
   exit 2
 }
 source "$ROOT/tools/ubuntu-image.sh"
+take_libghostty "$OUT/src" "$CACHE"
 make_image andromeda-e2e "$VERSION" "andromeda-build:ubuntu-$VERSION" << EOF
 FROM andromeda-build:ubuntu-$VERSION
 RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends \
@@ -173,7 +173,7 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
   [ ! -s /src/e2e-failed.txt ] || exit 12
 ' || status=$?
 ccache_misses "$IMAGE" "$CACHE/ccache" > "$OUT/ccache-misses"
-[[ ! -f $OUT/src/andromeda-term/libghostty-vt/.version ]] || rsync -a --delete "$OUT/src/andromeda-term/libghostty-vt/" "$CACHE/libghostty-vt/"
+keep_libghostty "$OUT/src" "$CACHE"
 # What failed and its last words, so the job log on GitHub answers without the artifact.
 if [[ $status == 1[12] ]]; then
   grep -E "^ *[0-9]+/[0-9]+ .*(FAIL|TIMEOUT|ERROR)|check failed|_test: FAIL" "$OUT/src/unit.log" | head -n 40 || true

@@ -75,12 +75,10 @@ run compositor "meson setup --prefix=/usr -Dtests=disabled --force-fallback-for=
 run shell "meson setup --prefix=/usr shell/build shell && ninja -C shell/build"
 run portal "meson setup --prefix=/usr portal/build portal && ninja -C portal/build"
 # Files and Terminal link andromeda-term's libghostty-vt prefix; Ubuntu has no zig 0.17, the script fetches the pinned one.
-# The zig build takes minutes: a prefix kept from the last build is reused while its stamp (version, features,
-# patches) matches, and the script rebuilds it when not. It is kept beside the cargo output, which CI caches.
-[ ! -f "$CACHE/target/libghostty-vt/.version" ] || cp -a "$CACHE/target/libghostty-vt" "$OUT/src/andromeda-term/"
+# Its build is kept beside the cargo output, which CI caches.
+take_libghostty "$OUT/src" "$CACHE/target"
 run libghostty tools/build-libghostty.sh
-[ ! -f "$OUT/src/andromeda-term/libghostty-vt/.version" ] ||
-  { rm -rf "$CACHE/target/libghostty-vt" && cp -a "$OUT/src/andromeda-term/libghostty-vt" "$CACHE/target/"; }
+keep_libghostty "$OUT/src" "$CACHE/target"
 for app in files viewer player calculator editor time store notes markup wallpaper terminal; do
   run "app-$app" "meson setup --prefix=/usr apps/$app/build apps/$app && ninja -C apps/$app/build"
 done

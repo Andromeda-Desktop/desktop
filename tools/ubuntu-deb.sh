@@ -58,6 +58,8 @@ git -C "$ROOT" ls-files -co --exclude-standard -z | grep -zv -e '^link/' -e '^pk
 [[ ! -f $OUT/files ]] || comm -z -23 "$OUT/files" "$OUT/files.new" | (cd "$OUT/src" && xargs -0r rm -f --)
 rsync -a --from0 --files-from="$OUT/files.new" "$ROOT/" "$OUT/src/"
 mv "$OUT/files.new" "$OUT/files"
+source "$ROOT/tools/ubuntu-image.sh"
+[[ -z ${UBUNTU_DEB_CHECK:-} ]] || take_libghostty "$OUT/src" "$CCACHE"
 rsync -a "$ROOT/pkg/PKGBUILD" "$ROOT/pkg/deb-build.sh" "$OUT/src/pkg/"
 # A release sets DEB_VERSION from its tag, so apt upgrades between releases. Any other build stands for the next core
 # release: it sorts below that release and above what debian/control excludes with (<< that release~).
@@ -135,6 +137,7 @@ docker run --rm --network host --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT:/o" -v 
   apt-get install -y -qq $debs 2>&1 | tee /o/install.log || exit 12
 ' || status=$?
 trim_cache
+[[ -z ${UBUNTU_DEB_CHECK:-} ]] || keep_libghostty "$OUT/src" "$CCACHE"
 case $status in
   0) echo "PASS: $(ls "$OUT"/*.deb | wc -l) debs built and installed" ;;
   11) echo "FAIL build: $(tail -n 3 "$OUT/build.log")" ;;
