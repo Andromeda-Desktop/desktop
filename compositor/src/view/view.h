@@ -234,6 +234,8 @@ namespace andromeda {
     [[nodiscard]] std::optional<bool> tearingRuleOverride();
     // Whether the window is a game (view/game_identity.h). The process and the desktop entry are read once per app id.
     [[nodiscard]] bool game();
+    // ActivityPort::findGameEntry found the entry of a game for `id`; does nothing when the window has another app id.
+    void gameEntryFound(std::string_view id);
     [[nodiscard]] bool confinePointer();
     // What a window rule multiplies a touchpad's scrolling by; without one the app's own scale applies (FingerScroll).
     [[nodiscard]] std::optional<double> touchpadScrollFactor();

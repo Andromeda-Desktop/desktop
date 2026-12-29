@@ -39,7 +39,7 @@ namespace andromeda {
       return {};
     }
 
-    // Cached until a directory changes: the compositor's own thread asks for each new window.
+    // Cached until a directory changes.
     std::vector<fs::path> entriesOfClass(const std::vector<fs::path>& dirs, const std::string& wmClass) {
       static std::mutex mutex;
       static std::vector<std::pair<fs::path, fs::file_time_type>> indexed;
@@ -70,26 +70,44 @@ namespace andromeda {
       const auto found = classes.find(wmClass);
       return found != classes.end() ? found->second : std::vector<fs::path>{};
     }
+
+    std::vector<fs::path> applicationDirs() {
+      std::vector<fs::path> dirs = {fs::path(xdg::dataHome()) / "applications"};
+      for (const std::string& dir : xdg::dataDirs()) {
+        dirs.push_back(fs::path(dir) / "applications");
+      }
+      return dirs;
+    }
+
+    // The id comes from the client: only a plain file name may reach the path.
+    bool plainFileName(std::string_view appId) {
+      return !appId.empty() && !appId.contains('/') && !appId.starts_with('.');
+    }
   } // namespace
 
-  std::string desktopEntryValue(std::string_view appId, std::string_view key) {
-    // The id comes from the client: only a plain file name may reach the path.
-    if (appId.empty() || appId.contains('/') || appId.starts_with('.')) {
+  std::string namedDesktopEntryValue(std::string_view appId, std::string_view key) {
+    if (!plainFileName(appId)) {
       return {};
     }
-    std::vector<fs::path> dirs = {fs::path(xdg::dataHome()) / "applications"};
-    for (const std::string& dir : xdg::dataDirs()) {
-      dirs.push_back(fs::path(dir) / "applications");
-    }
-    const std::string wanted = lower(appId);
-    for (const std::string& name : {std::string(appId), wanted}) {
+    const std::vector<fs::path> dirs = applicationDirs();
+    for (const std::string& name : {std::string(appId), lower(appId)}) {
       for (const fs::path& dir : dirs) {
         if (std::string value = groupValue(dir / (name + ".desktop"), key); !value.empty()) {
           return value;
         }
       }
     }
-    for (const fs::path& file : entriesOfClass(dirs, wanted)) {
+    return {};
+  }
+
+  std::string desktopEntryValue(std::string_view appId, std::string_view key) {
+    if (!plainFileName(appId)) {
+      return {};
+    }
+    if (std::string value = namedDesktopEntryValue(appId, key); !value.empty()) {
+      return value;
+    }
+    for (const fs::path& file : entriesOfClass(applicationDirs(), lower(appId))) {
       if (std::string value = groupValue(file, key); !value.empty()) {
         return value;
       }

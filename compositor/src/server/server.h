@@ -323,6 +323,7 @@ namespace andromeda {
     [[nodiscard]] View* fullscreenGame() const;
     // Sends AppsBus `Game` and has the QoS tiers follow when fullscreenGame() changes.
     void updateGame() override;
+    void findGameEntry(const std::string& appId) override;
     [[nodiscard]] wlr_tearing_control_manager_v1* tearingControlManager() const { return m_protocols.tearingControl; }
     [[nodiscard]] ColorManager* colorManager() const { return m_colorManager.get(); }
     [[nodiscard]] ColorPort& colorPort() const { return *m_ports.color; }
@@ -1280,6 +1281,7 @@ namespace andromeda {
 
     // Delivers async file write results (protocol/async_file_writer) to the loop.
     std::unique_ptr<MainLoopWorker> m_fileWriteDone;
+    std::unique_ptr<MainLoopWorker> m_gameEntries; // findGameEntry's, created on first use
     LidStateCoordinator m_lidState;
     std::vector<std::unique_ptr<VirtualPointerDevice>> m_virtualPointers;
     // Output-management choices are session state. Preserve them across

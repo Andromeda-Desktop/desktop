@@ -53,8 +53,9 @@ namespace andromeda {
         return;
       }
       rate = 1;
+    } else {
+      m_drawnNs = nowNs; // the first real number after a pause does not wait
     }
-    m_drawnNs = nowNs;
     draw(rate, rasterScale(output));
     wl_event_source_timer_update(m_stale, kStaleMs);
   }
