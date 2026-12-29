@@ -262,7 +262,7 @@ std::unique_ptr<Flex> GamePart::ownRows() {
               {.label = i18n::tr("stats.game.feel-fast")},
           },
       .selectedIndex = 0U,
-      .fontSize = Style::fontSizeCaption,
+      .text = Segmented::Text::Caption,
       .scale = m_scale,
       .equalSegmentWidths = true,
       .onChange =

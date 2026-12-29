@@ -3,6 +3,7 @@
 #include "core/blocking_pool.h"
 #include "core/files/file_info.h"
 #include "core/files/media_info.h"
+#include "time/time_format.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
