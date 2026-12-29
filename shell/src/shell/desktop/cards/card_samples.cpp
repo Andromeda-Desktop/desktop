@@ -3,6 +3,7 @@
 #include "i18n/i18n.h"
 
 #include <array>
+#include <cmath>
 #include <ctime>
 #include <format>
 
@@ -149,6 +150,28 @@ namespace desktop_cards::sample {
     line("desktop-widgets.edit.sample.note-tent", false);
     line("desktop-widgets.edit.sample.note-asha", false);
     return facts;
+  }
+
+  SystemInput system() {
+    SystemInput input{
+        .cpuPercent = 24.0,
+        .cores = 8,
+        .memoryPercent = 48.0,
+        .memoryUsedMb = 7864,
+        .memoryTotalMb = 16384,
+        .diskPercent = 63.0,
+        .diskFreeBytes = 189'000'000'000,
+        .downBytesPerSec = 2'400'000.0,
+        .upBytesPerSec = 180'000.0,
+    };
+    for (int i = 0; i < 60; ++i) {
+      const auto at = static_cast<float>(i);
+      input.history.push_back({
+          .cpu = 0.26F + 0.12F * std::sin(at * 0.31F) + 0.08F * std::sin(at * 0.83F),
+          .memory = 0.46F + 0.02F * std::sin(at * 0.12F),
+      });
+    }
+    return input;
   }
 
 } // namespace desktop_cards::sample

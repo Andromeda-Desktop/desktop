@@ -1497,6 +1497,9 @@ void Application::initDockAndWidgetControllers() {
           m_lockscreenWidgetsController.exitEdit();
         }
       },
+      .notice = [this](std::string text, std::function<void()> undo) {
+        m_toastOverlay.show(std::move(text), std::move(undo));
+      },
   });
   m_desktopIcons.initialize(m_wayland, m_configService, m_renderContext, m_thumbnailService, m_bus.get());
   m_desktopIcons.setFileDropHandler(
@@ -1544,13 +1547,20 @@ void Application::initDockAndWidgetControllers() {
       },
       [this] { m_desktopWidgetsController.requestUpdate(); }, "desktop-quick-buttons"
   );
-  m_desktopWidgetsController.setOnEnterEditCallback([this] { m_settingsWindow.closeForWidgetEditor(); });
-  // The editor is a full-screen preview on the overlay layer: the island must not draw over its top bar.
+  // Both editors fill the screen: the island must not draw over their top bar.
+  const auto islandUnderEditor = [this] {
+    m_liveActivity.setUnderEditor(m_desktopWidgetsController.isEditing() || m_lockscreenWidgetsController.isEditing());
+  };
+  m_desktopWidgetsController.setOnEnterEditCallback([this, islandUnderEditor] {
+    islandUnderEditor();
+    m_settingsWindow.closeForWidgetEditor();
+  });
   m_lockscreenWidgetsController.setLockEditorOpenChangedCallback([this](bool open) {
-    m_liveActivity.setUnderEditor(open);
+    m_liveActivity.setUnderEditor(open || m_desktopWidgetsController.isEditing());
   });
   startWaiting(*m_wallpaperDepthModule);
-  m_desktopWidgetsController.setOnExitEditCallback([this] {
+  m_desktopWidgetsController.setOnExitEditCallback([this, islandUnderEditor] {
+    islandUnderEditor();
     DeferredCall::callLaterIfAlive(m_alive, [this] {
       if (!m_desktopWidgetsController.isEditing() && !m_lockscreenWidgetsController.isEditing()) {
         m_settingsWindow.reopenAfterWidgetEditor();

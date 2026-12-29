@@ -4,7 +4,9 @@
 #include "design_tokens.h"
 #include "i18n/i18n.h"
 #include "notes/store.h"
+#include "shell/desktop/cards/world_clock_model.h"
 #include "shell/desktop/clock_model.h"
+#include "shell/desktop/desktop_widget_looks.h"
 #include "shell/desktop/desktop_widget_settings_registry.h"
 #include "shell/shortcuts/shortcut_registry.h"
 #include "util/string_utils.h"
@@ -121,6 +123,19 @@ namespace desktop_edit {
       return {std::move(action)};
     }
 
+    // Read from the time zone database, so only as the panel opens.
+    std::vector<WidgetSettingSpec> zoneSpecs(std::vector<WidgetSettingSpec> specs) {
+      for (WidgetSettingSpec& spec : specs) {
+        spec.control = WidgetControlKind::Select;
+        spec.literalLabels = true;
+        spec.options.push_back({"", i18n::tr("desktop-widgets.cards.world.here")});
+        for (const desktop_cards::ZoneChoice& choice : desktop_cards::zoneChoices()) {
+          spec.options.push_back({choice.zone, choice.label});
+        }
+      }
+      return specs;
+    }
+
     std::vector<WidgetSettingSpec> only(std::vector<WidgetSettingSpec> specs, std::string_view key) {
       std::erase_if(specs, [key](const WidgetSettingSpec& spec) { return spec.schema.key != key; });
       return specs;
@@ -133,7 +148,7 @@ namespace desktop_edit {
     if (type == "clock" && desktop_clock::drawsClock(settings)) {
       return clockSpecs(settings);
     }
-    if (type == "weather" || type == "calendar" || type == "battery") {
+    if (type == "weather" || type == "calendar" || type == "battery" || type == "system" || type == "month") {
       return {};
     }
     if (type == "quick") {
@@ -158,8 +173,21 @@ namespace desktop_edit {
     if (type == "focus") {
       return specs;
     }
+    if (type == "world_clock") {
+      return zoneSpecs(std::move(specs));
+    }
     if (type == "media_player") {
       return only(std::move(specs), "hide_when_no_media");
+    }
+    if (desktop_widgets::drawsCard(type, settings)
+        && std::ranges::any_of(specs, [type](const WidgetSettingSpec& spec) {
+             return desktop_widgets::isOlderLook(type, spec.schema.key);
+           })) {
+      // The card has the look of the others: only what it shows and does is left to set.
+      std::erase_if(specs, [type](const WidgetSettingSpec& spec) {
+        return desktop_widgets::isOlderLook(type, spec.schema.key);
+      });
+      return specs;
     }
     std::vector<WidgetSettingSpec> background = desktop_settings::commonDesktopWidgetSettingSpecs(type);
     for (WidgetSettingSpec& spec : background) {

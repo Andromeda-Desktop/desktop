@@ -141,15 +141,11 @@ namespace desktop_cards {
     );
   }
 
-  void WidgetCard::Button::setOnClick(std::function<void()> onClick, std::function<void()> onSecondary) {
-    m_area->setAcceptedButtons(
-        onSecondary ? InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}) : InputArea::buttonMask(BTN_LEFT)
-    );
-    m_area->setOnClick([onClick, onSecondary = std::move(onSecondary)](const InputArea::PointerData& data) {
+  void WidgetCard::Button::setOnClick(std::function<void()> onClick) {
+    m_area->setAcceptedButtons(InputArea::buttonMask(BTN_LEFT));
+    m_area->setOnClick([onClick](const InputArea::PointerData& data) {
       if (data.button == BTN_LEFT && onClick) {
         onClick();
-      } else if (data.button == BTN_RIGHT && onSecondary) {
-        onSecondary();
       }
     });
     m_area->setOnKeyDown([onClick = std::move(onClick)](const InputArea::KeyData& key) {
@@ -201,6 +197,8 @@ namespace desktop_cards {
     m_cardButton = makeButton(*m_body, {});
     // The card itself shows no hover, and its ring stays inside the surface.
     m_cardButton->m_hoverShown = false;
+    // Until setCardAction() a card is no control.
+    m_cardButton->setVisible(false);
     build(*m_body);
   }
 
@@ -293,10 +291,10 @@ namespace desktop_cards {
   }
 
   void WidgetCard::setCardAction(
-      std::string name, std::function<void()> onClick, std::function<void()> onSecondary,
-      std::function<void(float)> onScroll
+      std::string name, std::function<void()> onClick, std::function<void(float)> onScroll
   ) {
-    m_cardButton->setOnClick(std::move(onClick), std::move(onSecondary));
+    m_cardButton->setVisible(onClick != nullptr || onScroll != nullptr);
+    m_cardButton->setOnClick(std::move(onClick));
     m_cardButton->setName(std::move(name));
     if (!onScroll) {
       m_cardButton->m_area->setOnAxisHandler({});

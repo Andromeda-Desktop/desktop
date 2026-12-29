@@ -49,8 +49,8 @@ namespace sdbus {
 // wallpaper of the first output, on a bottom-layer surface over the usable area. Icons sit on a grid 16 from the edge,
 // cells 96 wide and high enough for two lines of name, in columns from the layout's corner, folders first. Click
 // selects (Ctrl toggles, Shift extends), a drag on empty space selects by rubber band, double-click or Enter opens,
-// Delete moves to Trash, right-click opens the desktop or item menu. The other outputs have an empty surface for the
-// desktop menu.
+// Delete moves to Trash, right-click opens the desktop or item menu. Under the icons and the widgets every output has
+// an empty surface over all of it for the desktop menu: beside the bar and the dock too, and with the icons off.
 class DesktopIcons {
 public:
   DesktopIcons();
@@ -107,16 +107,17 @@ private:
     InputArea* area = nullptr;
     Box* plate = nullptr;
   };
-  // An output without icons: a clear surface that opens the desktop menu.
+  // A clear surface over the whole of an output that opens the desktop menu.
   struct MenuSurface {
     wl_output* output = nullptr;
     std::unique_ptr<LayerSurface> surface;
   };
   void open();
   void close();
-  // True when it made one.
-  bool syncMenuSurfaces(bool want);
-  [[nodiscard]] std::unique_ptr<LayerSurface> makeSurface(const WaylandOutput& output);
+  // The outputs it made one for.
+  std::vector<wl_output*> syncMenuSurfaces();
+  // The icons' surface, on the usable area, or a menu surface on `whole` the output.
+  [[nodiscard]] std::unique_ptr<LayerSurface> makeSurface(const WaylandOutput& output, bool whole);
   [[nodiscard]] MenuSurface* menuSurfaceFor(wl_surface* surface);
   void rebuildCells();
   void requestBuild();

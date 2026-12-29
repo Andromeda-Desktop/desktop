@@ -2,7 +2,9 @@
 
 #include "render/core/color.h"
 #include "shell/desktop/cards/battery_card_model.h"
+#include "shell/desktop/cards/system_card_model.h"
 #include "shell/desktop/cards/weather_card_model.h"
+#include "shell/desktop/cards/world_clock_model.h"
 #include "widgets/widget_grid.h"
 
 #include <cstdint>
@@ -103,6 +105,23 @@ namespace desktop_cards {
 
   // The ground of a large battery card: the level over the past, where it leads, and now.
   [[nodiscard]] Raster paintBatteryCurve(const BatteryCurve& curve, float height, float pixelsPerUnit);
+
+  // The height of the System card's dials, and the middle of dial `index` of `count`.
+  inline constexpr float kSystemDialY = 56.0F;
+  [[nodiscard]] float systemDialX(std::size_t index, std::size_t count);
+  // The ground of a medium or large System card: a dial per meter and, on the large one, the last readings.
+  [[nodiscard]] Raster paintSystem(const SystemCardData& card, desktop_widgets::WidgetSize size, float pixelsPerUnit);
+
+  // The middle and the radius of clock `index` of `count` on a world clock card.
+  struct DialPlace {
+    float x = 0.0F;
+    float y = 0.0F;
+    float radius = 0.0F;
+  };
+  [[nodiscard]] DialPlace dialPlace(std::size_t index, std::size_t count);
+  // The ground of a world clock card: one clock small, more of them side by side on the medium card.
+  [[nodiscard]] Raster
+  paintDials(const std::vector<WorldClockFace>& faces, desktop_widgets::WidgetSize size, float pixelsPerUnit);
 
   // The Focus card's amber glow around its tick `tick` of 60, the whole card square at half a pixel per unit.
   [[nodiscard]] Raster paintFocusGlow(int tick);
