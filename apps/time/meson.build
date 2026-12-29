@@ -56,7 +56,7 @@ configure_file(
 )
 install_data('data/icons/dev.andromeda.Time.svg', install_dir: get_option('datadir') / 'icons/hicolor/scalable/apps')
 
-if get_option('buildtype') != 'release'
+if not get_option('tests').disabled() and get_option('buildtype') != 'release'
   foreach name, sources : {
     'time_rules': ['src/time_rules.cpp'],
     'quick_event': ['src/quick_event.cpp'],

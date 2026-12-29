@@ -1,1 +1,1 @@
-option('tests', type: 'boolean', value: true, description: 'Build regression tests')
+option('tests', type: 'feature', value: 'auto', description: 'Build regression tests (auto and enabled both build them)')

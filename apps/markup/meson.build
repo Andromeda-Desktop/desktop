@@ -61,7 +61,7 @@ configure_file(
 )
 install_data('data/icons/dev.andromeda.Markup.svg', install_dir: get_option('datadir') / 'icons/hicolor/scalable/apps')
 
-if get_option('buildtype') != 'release'
+if not get_option('tests').disabled() and get_option('buildtype') != 'release'
   test('markup_view', executable('markup_view_test',
     sources: files('tests/view_test.cpp', 'src/canvas_view.cpp', 'src/earlier.cpp', 'src/look.cpp'),
     include_directories: include_directories('src'),

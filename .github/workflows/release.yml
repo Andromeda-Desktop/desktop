@@ -48,6 +48,10 @@ jobs:
       sha: ${{ steps.plan.outputs.sha }}
       libdesk: ${{ steps.plan.outputs.libdesk }}
       core: ${{ steps.plan.outputs.core }}
+      app: ${{ steps.version.outputs.app }}
+      version: ${{ steps.version.outputs.version }}
+      units: ${{ steps.version.outputs.units }}
+      linux: ${{ steps.version.outputs.linux }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -73,13 +77,29 @@ jobs:
           echo "go=true" >> "$GITHUB_OUTPUT"
           echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
           echo "release $(git rev-parse --short HEAD): libdesk-v$libdesk, v$core" >> "$GITHUB_STEP_SUMMARY"
+      - id: version
+        if: steps.plan.outputs.go == 'true'
+        env:
+          TAG: libdesk-v${{ steps.plan.outputs.libdesk }}
+          PUBLISH: "false"
+        shell: bash
+        run: |
+          git show "$GITHUB_WORKFLOW_SHA:tools/app-release-version.sh" > "$RUNNER_TEMP/version.sh"
+          bash "$RUNNER_TEMP/version.sh"
 
   apps:
     needs: plan
     if: needs.plan.outputs.go == 'true'
     uses: ./.github/workflows/release-apps.yml
     secrets: inherit
-    with: { tag: "libdesk-v${{ needs.plan.outputs.libdesk }}", ref: "${{ needs.plan.outputs.sha }}", publish: false }
+    with:
+      tag: libdesk-v${{ needs.plan.outputs.libdesk }}
+      ref: ${{ needs.plan.outputs.sha }}
+      publish: false
+      app: ${{ needs.plan.outputs.app }}
+      version: ${{ needs.plan.outputs.version }}
+      units: ${{ needs.plan.outputs.units }}
+      linux: ${{ needs.plan.outputs.linux }}
 
   core-arch:
     needs: plan

@@ -73,7 +73,7 @@ for card in /dev/dri/card*; do
 done
 # quickshare and link_mirror unshare a user and net namespace; the default seccomp profile refuses it.
 docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${gpu[@]}" -e HOME=/tmp --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT/src:/src" -w /src \
-  -v "$CACHE/ccache:/ccache" -e CCACHE_DIR=/ccache -e CCACHE_MAXSIZE=3G -v "$CACHE/cargo:/tmp/.cargo" -v "$CACHE/target:/src/system/target" "${build_env[@]}" \
+  -v "$CACHE/ccache:/ccache" -e CCACHE_DIR=/ccache -e CCACHE_BASEDIR=/src -e CCACHE_NOHASHDIR=1 -e CCACHE_MAXSIZE=3G -v "$CACHE/cargo:/tmp/.cargo" -v "$CACHE/target:/src/system/target" "${build_env[@]}" \
   -e USER="$(id -un)" -e E2E_PASSWORD=andromeda-e2e -e NOCTALIA -e SCRIPTS="${scripts[*]}" -e UBUNTU_E2E_SHARD -e PORTAL=/usr/libexec/xdg-desktop-portal "$IMAGE" bash -c '
   set -o pipefail
   step() { echo "time: $((SECONDS / 60))m$((SECONDS % 60))s $1"; }
@@ -85,19 +85,29 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
     [ -f "$build/build.ninja" ] || { rm -rf "$build" && meson setup "$@" "$build" "$dir"; }
   }
   ccache --zero-stats > /dev/null || true
+  # Only the first shard runs the unit suites: they do not depend on the scripts.
+  case ${UBUNTU_E2E_SHARD:-1/1} in 1/*) units=1 shell_tests=enabled ;; *) units= shell_tests=disabled ;; esac
+  # An app builds its tests only for a script that starts one of them.
+  tests_for() { case " $SCRIPTS " in *"/$1.sh "*) echo auto ;; *) echo disabled ;; esac; }
   { # The apps, daemons and helpers the scripts start, at the paths they look for. Files and Terminal link libghostty-vt.
     tools/build-libghostty.sh || exit 10
     (cd system && PATH=/usr/lib/rust-1.97/bin:$PATH cargo build) & cargo=$!
     setups=()
     setup compositor build-debug --buildtype=debug -Dtests=enabled --force-fallback-for=wlroots-0.20,libliftoff \
       -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false & setups+=($!)
-    setup shell build-debug --buildtype=debug & setups+=($!)
-    setup indexer build & setups+=($!)
-    setup andromeda-preview build-debug --buildtype=debug & setups+=($!)
+    setup shell build-debug --buildtype=debug -Dtests=$shell_tests & setups+=($!)
+    setup indexer build -Dtests=disabled & setups+=($!)
+    setup andromeda-preview build-debug --buildtype=debug -Dtests=disabled & setups+=($!)
     # files_layout and files_actions time frames, so Files is optimized, as in a release.
-    for dir in apps/files:debugoptimized apps/terminal:debug apps/viewer:debug apps/markup:debug apps/player:debug apps/editor:debug apps/time:debug apps/store:debug apps/wallpaper:debug andromeda-app-kit:debug; do
-      setup "${dir%:*}" build --buildtype="${dir#*:}" & setups+=($!)
+    for dir in apps/files:debugoptimized apps/terminal:debug apps/viewer:debug apps/markup:debug apps/player:debug apps/editor:debug apps/time:debug apps/store:debug apps/wallpaper:debug; do
+      case ${dir%:*} in
+        apps/viewer) tests=$(tests_for viewer_save_changed) ;;
+        apps/player) tests=$(tests_for player_windows) ;;
+        *) tests=disabled ;;
+      esac
+      setup "${dir%:*}" build --buildtype="${dir#*:}" -Dtests=$tests & setups+=($!)
     done
+    setup andromeda-app-kit build --buildtype=debug & setups+=($!)
     for pid in "${setups[@]}"; do wait "$pid" || exit 10; done
     step "set up" >&3
     # -k0: one run shows every compile error, not only the first.
@@ -109,12 +119,11 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
       for dir in apps/files apps/terminal apps/viewer apps/markup apps/player apps/editor apps/time apps/store apps/wallpaper andromeda-app-kit; do meson compile -C $dir/build --ninja-args=-k0 || exit 10; done &&
       meson compile -C andromeda-preview/build-debug && step apps >&3 && wait "$cargo" && step system >&3
   } 3>&1 > /src/build.log 2>&1 || exit 10
-  # Only the first shard: the suites do not depend on the scripts.
-  case ${UBUNTU_E2E_SHARD:-1/1} in 1/*)
+  if [ -n "$units" ]; then
     meson test -C compositor/build-debug --no-rebuild --print-errorlogs > /src/unit.log 2>&1 || unit=1
     meson test -C shell/build-debug --no-rebuild --print-errorlogs >> /src/unit.log 2>&1 || unit=1
-    step "unit suites" ;;
-  esac
+    step "unit suites"
+  fi
   # The job log says what failed and why; the whole logs are in the artifact.
   [ -z "${unit:-}" ] || grep -aE "^ *[0-9]+/[0-9]+ .* (FAIL|TIMEOUT|ERROR) " /src/unit.log | sort -u
   [ -z "${unit:-}" ] || grep -aE "check failed|CHECK.*failed|FAIL: |Assertion|terminate called|what\(\)|AddressSanitizer|runtime error" /src/unit.log | sort -u | head -n 20 | cut -c 1-400

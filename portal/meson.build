@@ -116,7 +116,7 @@ portal_daemon = executable(
 
 # --- tests -------------------------------------------------------------------
 
-if get_option('tests')
+if not get_option('tests').disabled()
   capture_transform_test = executable(
     'capture-transform-test',
     'tests/capture_transform.cpp',

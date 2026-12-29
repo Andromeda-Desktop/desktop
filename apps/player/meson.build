@@ -44,51 +44,55 @@ else
 endif
 _app_args = _warnings + ['-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"']
 
-test('video_frame_schedule', executable('video_frame_schedule_test', 'tests/video_frame_schedule_test.cpp',
-  dependencies: _desk_app_sp.get_variable('desk_app_dep').partial_dependency(includes: true), cpp_args: _warnings))
+if not get_option('tests').disabled()
+  test('video_frame_schedule', executable('video_frame_schedule_test', 'tests/video_frame_schedule_test.cpp',
+    dependencies: _desk_app_sp.get_variable('desk_app_dep').partial_dependency(includes: true), cpp_args: _warnings))
 
-test('track_names', executable('track_names_test', 'tests/track_names_test.cpp', 'src/track_names.cpp',
-  include_directories: include_directories('src'), cpp_args: _warnings,
-  dependencies: [_desk_app_sp.get_variable('desk_app_dep').partial_dependency(includes: true), _language_names]))
+  test('track_names', executable('track_names_test', 'tests/track_names_test.cpp', 'src/track_names.cpp',
+    include_directories: include_directories('src'), cpp_args: _warnings,
+    dependencies: [_desk_app_sp.get_variable('desk_app_dep').partial_dependency(includes: true), _language_names]))
 
-test('by_ear', executable('by_ear_test', 'tests/by_ear_test.cpp', include_directories: include_directories('src'), cpp_args: _warnings))
+  test('by_ear', executable('by_ear_test', 'tests/by_ear_test.cpp', include_directories: include_directories('src'), cpp_args: _warnings))
 
-test('library_search', executable('library_search_test', 'tests/library_search_test.cpp', 'src/library_search.cpp',
-  include_directories: include_directories('src'), dependencies: dependency('glib-2.0'), cpp_args: _warnings))
+  test('library_search', executable('library_search_test', 'tests/library_search_test.cpp', 'src/library_search.cpp',
+    include_directories: include_directories('src'), dependencies: dependency('glib-2.0'), cpp_args: _warnings))
 
-test('playlist_file', executable('playlist_file_test', 'tests/playlist_file_test.cpp', 'src/playlist_file.cpp',
-  include_directories: include_directories('src'), dependencies: dependency('glib-2.0'), cpp_args: _warnings))
+  test('playlist_file', executable('playlist_file_test', 'tests/playlist_file_test.cpp', 'src/playlist_file.cpp',
+    include_directories: include_directories('src'), dependencies: dependency('glib-2.0'), cpp_args: _warnings))
 
-test('play_queue', executable('play_queue_test', 'tests/play_queue_test.cpp', 'src/play_queue.cpp',
-  include_directories: include_directories('src'), cpp_args: _warnings, dependencies: dependency('nlohmann_json')))
+  test('play_queue', executable('play_queue_test', 'tests/play_queue_test.cpp', 'src/play_queue.cpp',
+    include_directories: include_directories('src'), cpp_args: _warnings, dependencies: dependency('nlohmann_json')))
 
-test('lyrics', executable('lyrics_test', 'tests/lyrics_test.cpp', 'src/lyrics.cpp',
-  include_directories: include_directories('src'), cpp_args: _warnings))
+  test('lyrics', executable('lyrics_test', 'tests/lyrics_test.cpp', 'src/lyrics.cpp',
+    include_directories: include_directories('src'), cpp_args: _warnings))
 
-test('cut_list', executable('cut_list_test', 'tests/cut_list_test.cpp', 'src/cut_list.cpp',
-  include_directories: include_directories('src'), cpp_args: _warnings))
+  test('cut_list', executable('cut_list_test', 'tests/cut_list_test.cpp', 'src/cut_list.cpp',
+    include_directories: include_directories('src'), cpp_args: _warnings))
 
-test('folder_queue', executable('folder_queue_test', 'tests/folder_queue_test.cpp', 'src/folder_queue.cpp',
-  include_directories: include_directories('src'), cpp_args: _warnings, dependencies: dependency('glib-2.0')))
+  test('folder_queue', executable('folder_queue_test', 'tests/folder_queue_test.cpp', 'src/folder_queue.cpp',
+    include_directories: include_directories('src'), cpp_args: _warnings, dependencies: dependency('glib-2.0')))
 
-test('watch_history', executable('watch_history_test', 'tests/watch_history_test.cpp', 'src/watch_history.cpp', 'src/folder_queue.cpp',
-  include_directories: include_directories('src'), cpp_args: _warnings, dependencies: [dependency('glib-2.0'), dependency('nlohmann_json')]))
+  test('watch_history', executable('watch_history_test', 'tests/watch_history_test.cpp', 'src/watch_history.cpp', 'src/folder_queue.cpp',
+    include_directories: include_directories('src'), cpp_args: _warnings, dependencies: [dependency('glib-2.0'), dependency('nlohmann_json')]))
 
-test('player_settings', executable('player_settings_test', 'tests/player_settings_test.cpp', 'src/player_settings.cpp',
-  include_directories: include_directories('src'), cpp_args: _warnings,
-  dependencies: _desk_app_sp.get_variable('desk_app_dep')),
-  args: files('../../protocol/settings-scopes.toml', 'data/settings-defaults.toml'))
+  test('player_settings', executable('player_settings_test', 'tests/player_settings_test.cpp', 'src/player_settings.cpp',
+    include_directories: include_directories('src'), cpp_args: _warnings,
+    dependencies: _desk_app_sp.get_variable('desk_app_dep')),
+    args: files('../../protocol/settings-scopes.toml', 'data/settings-defaults.toml'))
+endif
 install_data('data/settings-defaults.toml', rename: 'player.toml',
   install_dir: get_option('datadir') / 'andromeda' / 'settings-defaults')
 
-test('guarded_map_order', executable('guarded_map_order_test', 'tests/guarded_map_order_test.cpp',
-  include_directories: include_directories('src')))
+if not get_option('tests').disabled()
+  test('guarded_map_order', executable('guarded_map_order_test', 'tests/guarded_map_order_test.cpp',
+    include_directories: include_directories('src')))
 
-test('transport_progress', executable('transport_progress_test', 'tests/transport_progress_test.cpp',
-  include_directories: include_directories('src'), cpp_args: _warnings))
+  test('transport_progress', executable('transport_progress_test', 'tests/transport_progress_test.cpp',
+    include_directories: include_directories('src'), cpp_args: _warnings))
 
-test('video_scaling', executable('video_scaling_test', 'tests/video_scaling_test.cpp',
-  include_directories: include_directories('src'), cpp_args: _warnings))
+  test('video_scaling', executable('video_scaling_test', 'tests/video_scaling_test.cpp',
+    include_directories: include_directories('src'), cpp_args: _warnings))
+endif
 
 if is_macos
   add_languages('objcpp', native: false)
@@ -140,42 +144,44 @@ else
   )
   install_data('data/icons/dev.andromeda.Player.svg', install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps')
 
-  test('music_library', executable('music_library_test', 'tests/music_library_test.cpp',
-    include_directories: include_directories('src'), link_with: _player_app,
-    dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings))
-  test('found_media', executable('found_media_test', 'tests/found_media_test.cpp',
-    include_directories: include_directories('src'), link_with: _player_app,
-    dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings))
-  test('video_library', executable('video_library_test', 'tests/video_library_test.cpp',
-    include_directories: include_directories('src'), link_with: _player_app,
-    dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings))
-  if find_program('ffmpeg', required: false).found()
-    _track_test = executable('track_selection_test', 'tests/track_selection_test.cpp',
+  if not get_option('tests').disabled()
+    test('music_library', executable('music_library_test', 'tests/music_library_test.cpp',
       include_directories: include_directories('src'), link_with: _player_app,
-      dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings)
-    _lyrics_test = executable('lyrics_source_test', 'tests/lyrics_source_test.cpp',
+      dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings))
+    test('found_media', executable('found_media_test', 'tests/found_media_test.cpp',
       include_directories: include_directories('src'), link_with: _player_app,
-      dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings)
-    _cut_test = executable('video_cut_test', 'tests/video_cut_test.cpp',
+      dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings))
+    test('video_library', executable('video_library_test', 'tests/video_library_test.cpp',
       include_directories: include_directories('src'), link_with: _player_app,
-      dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings)
-    test('video_cut', find_program('tests/video_cut.sh'), args: [_cut_test], timeout: 120)
-    test('lyrics_source', find_program('tests/lyrics_source.sh'), args: [_lyrics_test])
-    test('track_selection', find_program('tests/track_selection.sh'), args: [_track_test])
-    executable('player_window_fixture', 'tests/player_window_fixture.cpp',
-      include_directories: include_directories('src'), link_with: _player_app, build_by_default: false,
-      dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _mpv_headers], cpp_args: _warnings)
-    _session_test = executable('player_session_test', 'tests/player_session_test.cpp',
-      include_directories: include_directories('src'), link_with: _player_app,
-      dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings)
-    test('player_session', find_program('tests/track_selection.sh'), args: [_session_test])
-    _queue_test = executable('queue_test', 'tests/queue_test.cpp',
-      include_directories: include_directories('src'), link_with: _player_app,
-      dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings)
-    test('queue', find_program('tests/track_selection.sh'), args: [_queue_test], timeout: 60)
-    _seekable_test = executable('seekable_test', 'tests/seekable_test.cpp',
-      include_directories: include_directories('src'), link_with: _player_app,
-      dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings)
-    test('seekable', find_program('tests/seekable.sh'), args: [_seekable_test])
+      dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings))
+    if find_program('ffmpeg', required: false).found()
+      _track_test = executable('track_selection_test', 'tests/track_selection_test.cpp',
+        include_directories: include_directories('src'), link_with: _player_app,
+        dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings)
+      _lyrics_test = executable('lyrics_source_test', 'tests/lyrics_source_test.cpp',
+        include_directories: include_directories('src'), link_with: _player_app,
+        dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings)
+      _cut_test = executable('video_cut_test', 'tests/video_cut_test.cpp',
+        include_directories: include_directories('src'), link_with: _player_app,
+        dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings)
+      test('video_cut', find_program('tests/video_cut.sh'), args: [_cut_test], timeout: 120)
+      test('lyrics_source', find_program('tests/lyrics_source.sh'), args: [_lyrics_test])
+      test('track_selection', find_program('tests/track_selection.sh'), args: [_track_test])
+      executable('player_window_fixture', 'tests/player_window_fixture.cpp',
+        include_directories: include_directories('src'), link_with: _player_app, build_by_default: false,
+        dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _mpv_headers], cpp_args: _warnings)
+      _session_test = executable('player_session_test', 'tests/player_session_test.cpp',
+        include_directories: include_directories('src'), link_with: _player_app,
+        dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings)
+      test('player_session', find_program('tests/track_selection.sh'), args: [_session_test])
+      _queue_test = executable('queue_test', 'tests/queue_test.cpp',
+        include_directories: include_directories('src'), link_with: _player_app,
+        dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings)
+      test('queue', find_program('tests/track_selection.sh'), args: [_queue_test], timeout: 60)
+      _seekable_test = executable('seekable_test', 'tests/seekable_test.cpp',
+        include_directories: include_directories('src'), link_with: _player_app,
+        dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep')], cpp_args: _warnings)
+      test('seekable', find_program('tests/seekable.sh'), args: [_seekable_test])
+    endif
   endif
 endif

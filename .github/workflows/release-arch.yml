@@ -74,6 +74,7 @@ jobs:
         run: >
           sudo -u builder env HOME=/home/builder CARGO_HOME=/home/builder/.cargo ANDROMEDA_SOURCE="file://$GITHUB_WORKSPACE"
           ANDROMEDA_CORE=1 ANDROMEDA_SYMBOLS=1 ANDROMEDA_ONLY="$ONLY" CCACHE_DIR="$GITHUB_WORKSPACE/.ccache" ANDROMEDA_VERSION="${TAG#v}"
+          CCACHE_BASEDIR="$GITHUB_WORKSPACE/pkg/src/desktop" CCACHE_NOHASHDIR=1
           makepkg --syncdeps --noconfirm --force
       - name: Model packages
         if: ${{ !inputs.prebuilt }}
