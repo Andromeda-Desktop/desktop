@@ -2870,7 +2870,8 @@ std::unique_ptr<Node> PlayerWindow::buildSearchIcon(float scale) {
   row->setRadius(Style::scaledRadius(Tokens::componentSidebarRowRadius, scale));
   row->setRail(true);
   row->setData({.symbol = "search", .name = i18n::tr("player.search.placeholder")});
-  row->setOnClick([this] { focusSearch(); });
+  // Not in the click itself: the sidebar takes the place of the strip, and this row goes with that.
+  row->setOnClick([this] { DeferredCall::callLaterIfAlive(m_alive, [this] { focusSearch(); }); });
   place->addChild(std::move(row));
   return place;
 }
