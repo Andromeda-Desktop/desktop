@@ -270,6 +270,7 @@ namespace {
       Application app;
       app.run([] { completeDaemonStartup(0); });
       if (Application::s_displayLost) {
+        completeDaemonStartup(Application::kDisplayLostExitCode);
         return Application::kDisplayLostExitCode;
       }
     } catch (const std::exception& e) {
