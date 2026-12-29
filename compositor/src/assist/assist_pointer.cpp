@@ -1,4 +1,4 @@
-#include "input/assist_pointer.h"
+#include "assist/assist_pointer.h"
 
 #include "core/event_time.h"
 #include "policy/policy_context.h"

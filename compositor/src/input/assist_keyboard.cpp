@@ -1,9 +1,9 @@
 #include "input/assist_keyboard.h"
 
+#include "assist/assist_pointer.h"
+#include "assist/hover_clicker.h"
 #include "core/event_time.h"
 #include "core/render_device.h"
-#include "input/assist_pointer.h"
-#include "input/hover_clicker.h"
 #include "input/input_capture.h"
 #include "policy/policy_context.h"
 #include "policy/seat_part.h"

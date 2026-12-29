@@ -1,7 +1,7 @@
+#include "assist/hover_clicker.h"
 #include "config/store.h"
 #include "core/session_state.h"
 #include "input/cursor.h"
-#include "input/hover_clicker.h"
 #include "layer/layer_surface.h"
 #include "output/output.h"
 #include "overview/overview.h"

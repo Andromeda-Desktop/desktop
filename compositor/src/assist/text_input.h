@@ -1,7 +1,7 @@
 #pragma once
 
-#include "input/dictation.h"
-#include "input/text_field_tap.h"
+#include "assist/dictation.h"
+#include "assist/text_field_tap.h"
 #include "policy/text_input_part.h"
 
 #include <memory>

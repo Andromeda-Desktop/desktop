@@ -1,5 +1,6 @@
 #include "input/key_dispatch.h"
 
+#include "assist/text_input.h"
 #include "chrome/quit_confirm.h"
 #include "core/log.h"
 #include "core/session_state.h"
@@ -12,7 +13,6 @@
 #include "input/screen_reader.h"
 #include "input/seat.h"
 #include "input/shortcut_keysym.h"
-#include "input/text_input.h"
 #include "input/text_typing.h"
 #include "model/overlay_port.h"
 #include "overview/overview.h"

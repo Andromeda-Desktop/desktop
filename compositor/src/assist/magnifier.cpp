@@ -1,4 +1,4 @@
-#include "input/magnifier.h"
+#include "assist/magnifier.h"
 
 #include "core/session_state.h"
 #include "output/output.h"

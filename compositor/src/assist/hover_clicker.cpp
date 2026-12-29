@@ -1,11 +1,11 @@
-#include "input/hover_clicker.h"
+#include "assist/hover_clicker.h"
 
+#include "assist/assist_pointer.h"
 #include "chrome/hover_ring.h"
 #include "core/animation_loop.h"
 #include "core/event_time.h"
 #include "core/render_device.h"
 #include "core/session_state.h"
-#include "input/assist_pointer.h"
 #include "model/model_context.h"
 #include "output/screens.h"
 #include "policy/cursor_part.h"

@@ -34,7 +34,7 @@ build = "compositor"
 name = "accessibility: screen magnifier (zoom)"
 keywords = ["zoom", "magnifier", "magnify", "lens", "low vision"]
 module = "compositor"
-entry = ["compositor/src/input/magnifier.cpp", "compositor/src/core/zoom_view.cpp", "compositor/src/output/zoom.cpp", "shell/src/system/accessibility_follow.cpp"]
+entry = ["compositor/src/assist/magnifier.cpp", "compositor/src/core/zoom_view.cpp", "compositor/src/output/zoom.cpp", "shell/src/system/accessibility_follow.cpp"]
 test = "compositor/tests/unit/zoom_view.cpp"
 build = "compositor"
 
@@ -515,7 +515,7 @@ build = "shell"
 name = "on-screen keyboard"
 keywords = ["osk", "on-screen keyboard", "touch keyboard", "virtual keyboard", "deck", "pocket"]
 module = "shell"
-entry = ["shell/src/shell/osk/osk_model.cpp", "shell/src/shell/osk/osk_view.cpp", "shell/src/shell/osk/osk_panel.cpp", "shell/src/shell/osk/osk_overlay.cpp", "compositor/src/input/text_field_tap.h"]
+entry = ["shell/src/shell/osk/osk_model.cpp", "shell/src/shell/osk/osk_view.cpp", "shell/src/shell/osk/osk_panel.cpp", "shell/src/shell/osk/osk_overlay.cpp", "compositor/src/assist/text_field_tap.h"]
 test = "shell/tests/osk_model_test.cpp"
 build = "shell"
 

@@ -1,3 +1,4 @@
+#include "assist/text_input.h"
 #include "chrome/app_icons.h"
 #include "chrome/hint_rect.h"
 #include "chrome/launch_feedback.h"
@@ -11,7 +12,6 @@
 #include "input/gestures.h"
 #include "input/input_capture.h"
 #include "input/seat.h"
-#include "input/text_input.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
 #include "lock/session_lock.h"

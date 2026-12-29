@@ -1,7 +1,7 @@
 #pragma once
 
+#include "assist/keyboard_lift_rule.h"
 #include "core/animation.h"
-#include "input/keyboard_lift_rule.h"
 #include "util/listener.h"
 #include "util/tracked.h"
 

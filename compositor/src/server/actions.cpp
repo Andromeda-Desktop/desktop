@@ -1,10 +1,10 @@
 #include "server/actions.h"
 
+#include "assist/magnifier.h"
 #include "chrome/fps_overlay.h"
 #include "chrome/quit_confirm.h"
 #include "chrome/shell_notice.h"
 #include "input/cursor.h"
-#include "input/magnifier.h"
 #include "input/seat.h"
 #include "layout/layout.h"
 #include "layout/layout_settings.h"

@@ -1,8 +1,8 @@
-#include "input/text_input.h"
+#include "assist/text_input.h"
 
+#include "assist/keyboard_lift.h"
+#include "assist/magnifier.h"
 #include "core/render_device.h"
-#include "input/keyboard_lift.h"
-#include "input/magnifier.h"
 #include "model/layer_host.h"
 #include "output/output.h"
 #include "output/screens.h"
