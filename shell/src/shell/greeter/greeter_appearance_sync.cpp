@@ -880,7 +880,7 @@ namespace {
     lockscreen.insert_or_assign("greeting_on_startup", ls.greetingOnStartup);
     lockscreen.insert_or_assign("keyboard", config.onScreenKeyboard.enabled);
     lockscreen.insert_or_assign("keyboard_design", oneOf(config.onScreenKeyboard.design, {"deck", "pocket"}, "deck"));
-    lockscreen.insert_or_assign("keyboard_look", oneOf(config.onScreenKeyboard.look, {"backlit", "clear"}, "backlit"));
+    lockscreen.insert_or_assign("keyboard_look", oneOf(config.onScreenKeyboard.look, {"soft", "dots"}, "soft"));
     lockscreen.insert_or_assign(
         "keyboard_open", std::string(enumToKey(kOnScreenKeyboardOpens, config.onScreenKeyboard.open))
     );

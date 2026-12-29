@@ -75,7 +75,7 @@ private:
   std::string m_seatKeymap;
   std::vector<std::string> m_layouts;
   OskDesign m_design = OskDesign::Deck;
-  OskLook m_look = OskLook::Backlit;
+  OskLook m_look = OskLook::Soft;
   OskPlace m_place = OskPlace::Lock;
   bool m_open = false;
   // Pocket: how far the user dragged it from its resting place.

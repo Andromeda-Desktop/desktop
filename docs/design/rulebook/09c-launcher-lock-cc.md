@@ -203,27 +203,33 @@ with the island's top, clamped to the output; same content.
 
 ### 9.18 On-screen keyboard
 
-Two designs, picked in Settings; each in two looks. A new user starts on Deck in Backlit.
+Two designs, picked in Settings; each in two looks. A new user starts on Deck in Soft.
 
-- **Deck**: a full keyboard along the bottom, 984 x 320 over apps (with the function row) and 984 x 280 on the lock and
-  login screens. Over apps it is 8 from the bottom edge, keeps its place free of windows and hides the dock.
-- **Pocket**: small and floating, 556 x 260 in Backlit and 548 x 242 in Clear. It covers what is under it and is dragged
-  by its handle.
-- **Backlit**: dark keys on a case with light under it, which shows through the gaps between the keys. **Clear**: clear
-  keys on glass, no light.
+- **Deck**: a full keyboard along the bottom, 1016 x 296 in Soft and 872 x 332 in Dots. Over apps it is 8 from the
+  bottom edge, keeps its place free of windows and hides the dock.
+- **Pocket**: small and floating, 572 x 252 in Soft and 579 x 259 in Dots. It covers what is under it, is dragged by its
+  handle and hidden by the x beside it. Its symbols page is a row taller, and grows upward.
+- **Soft**: keys of radius 12 with 6 between them, one letter key 60 x 48 on Deck and 49 x 48 on Pocket. **Dots**: round
+  letter keys, 52 across on Deck and 48 on Pocket, and pills for the wide ones; on Deck they stand in straight columns.
 
-Keys: radius 8 on the small rows and 12 on the letters, fully round in Clear Pocket; gap 4; the main legend centred, the
-shifted one above it or in the corner. Legends come from the user's own keyboard layout, never from a table of our own.
-A key that is on (Shift, Caps Lock, Ctrl, the symbols page) fills with the accent. While Ctrl is on, the letters show
-what they do (Copy, Paste). A held Nepali letter opens a ring of its vowel signs, radius 108. The case scales with
-`ui_scale`, to the output's width less 8 on each side and to half its height at most.
+Keys: flat, on one sheet of glass, with no line, light or shadow of their own. Letters and digits have one fill, the
+other keys a quieter one, and only Enter and a key that is on (Shift, Caps Lock, Ctrl, Fn) take the accent. One legend a
+key, centred: what the key types now. Only a key with two letters of a script without capitals (Nepali) has the second
+one small in its corner. Legends come from the user's own keyboard layout, never from a table of our own. While Ctrl is
+on, the letters show what they do (Copy, Paste). A held Nepali letter opens a ring of its vowel signs, radius 108. The
+case scales with `ui_scale`, to the output's width less 8 on each side and to half its height at most.
+
+Deck has no row of function keys: Fn, for one key or locked by two taps, turns 1 to = into F1 to F12, Esc into the key
+left of 1, Backspace into Del, and the left and right arrows into Home and End. No key moves when it is tapped. Pocket
+has Esc, Tab, Ctrl, Alt and the arrows on its symbols page.
 
 In apps a held Latin letter opens the same ring with its accents, at most eight, each alone in the ring; the letter is
 typed when the finger lifts, and in the hub or off every accent it stays plain.
 
-A number, phone or PIN field gets a pad of four by four in place of the letters, its digits 26: Deck's case is 516 x 320
-and takes the place of Deck, Pocket's is 356 x 260 in Backlit and 364 x 242 in Clear and keeps its centre. A window that
-floats or fills the screen moves up while the case would cover the line being typed in, and back when the keyboard goes.
+A number, phone or PIN field gets a pad of four by four in place of the letters, its digits 26: it is as high as the
+letters it takes the place of, 522 wide in Soft and 332 in Dots on Deck, 358 and 249 on Pocket, where it keeps the
+bottom edge. A window that floats or fills the screen moves up while the case would cover the line being typed in, and
+back when the keyboard goes.
 
 Motion: the case opens on `open` and closes on `close`, both from the bottom edge. A key answers a finger in the same
 frame and does not animate: typing is faster than any spring.
@@ -232,8 +238,7 @@ frame and does not animate: typing is faster than any spring.
 the lock and login screens and in apps alike: somebody beside the user would read the password from the keys. Shift and
 the other keys that type nothing still show their state.
 
-Exceptions to other chapters: the Backlit light uses its own colours (`component.osk.glow_*`), because it is the look
-the user picked and not a state (4.1); the login column moves up to stay above the keyboard (9.15 keeps it in place).
+Exception to another chapter: the login column moves up to stay above the keyboard (9.15 keeps it in place).
 ### 9.19 Photo edits
 
 E or the pencil in Photos (the Files Gallery). The photo is what matters: it keeps the place it has, and the controls

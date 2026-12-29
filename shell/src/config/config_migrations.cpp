@@ -58,6 +58,18 @@ namespace andromeda::config {
       });
     }
 
+    // The looks Backlit and Clear are gone: a file that names one follows the default, Soft. The user has nothing to
+    // do, so config.toml gives no reminder.
+    void eraseOldKeyboardLook(toml::table& root) {
+      auto* keyboard = root["on_screen_keyboard"].as_table();
+      const auto look = keyboard != nullptr ? (*keyboard)["look"].value<std::string>() : std::nullopt;
+      if (look == "backlit" || look == "clear") {
+        keyboard->erase("look");
+      }
+    }
+
+    void migrateKeyboardLook(toml::table& root, const toml::table&, schema::Diagnostics&) { eraseOldKeyboardLook(root); }
+
     // 30 to 33 stay unused: `next` had these steps there (kNextNumbers).
     constexpr int kLivePlacesMigrationVersion = 34;
     constexpr int kToolsGroupMigrationVersion = 35;
@@ -67,6 +79,7 @@ namespace andromeda::config {
     // Step 29 again: files written on `next` have a higher number and never ran it.
     constexpr int kKeyboardOpenAgainMigrationVersion = 39;
     constexpr int kPlainMenuBarMigrationVersion = 40;
+    constexpr int kKeyboardLookMigrationVersion = 41;
 
     // Files written on `next` before these steps moved carry the old numbers: every step up to that one has run.
     constexpr std::array<std::pair<int, int>, 3> kNextNumbers{{
@@ -1144,6 +1157,11 @@ namespace andromeda::config {
             .summary = "bar: the macOS layout shows no numbers, and live capsules only while something runs",
             .apply = migratePlainMenuBar,
         },
+        {
+            .toVersion = kKeyboardLookMigrationVersion,
+            .summary = "on_screen_keyboard: the looks backlit and clear became soft, the default",
+            .apply = migrateKeyboardLook,
+        },
     };
     return migrations;
   }
@@ -1252,6 +1270,7 @@ namespace andromeda::config {
           .message = std::string(kKeyboardOpenMessage),
       });
     });
+    eraseOldKeyboardLook(root);
     if (eraseLegacyShellAnimation(root)) {
       issues.push_back({
           .migrationVersion = kShellAnimationIssueVersion,

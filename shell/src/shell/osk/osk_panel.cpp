@@ -52,7 +52,7 @@ namespace {
 } // namespace
 
 InputRect OskPanel::Geometry::box() const {
-  return {.x = surfaceW / 2 - caseW / 2, .y = kBleed, .width = caseW, .height = caseH};
+  return {.x = surfaceW / 2 - caseW / 2, .y = kBleed + roomH - caseH, .width = caseW, .height = caseH};
 }
 
 OskPanel::~OskPanel() {
@@ -92,7 +92,7 @@ void OskPanel::initialize(
             if (m_window == nullptr) {
               return;
             }
-            // Another page may be another width: all of the case stays on the screen.
+            // Another page may be another size: all of the case stays on the screen.
             if (floating()) {
               place(*m_window);
             }
@@ -215,12 +215,13 @@ OskPanel::Geometry OskPanel::geometry(wl_output* output) const {
   const float h = info != nullptr && info->logicalHeight > 0 ? static_cast<float>(info->logicalHeight) : 800.0F;
   const OskBoard& board = m_model.board();
   const float ui = accessibilitySettings(m_config->config()).uiScale;
-  const float scale = std::max(0.1F, std::min({ui, (w - 2.0F * kEdge) / board.room, h * kMaxShare / board.h}));
+  const float scale = std::max(0.1F, std::min({ui, (w - 2.0F * kEdge) / board.roomW, h * kMaxShare / board.roomH}));
   return {
       .scale = scale,
       .caseW = static_cast<std::int32_t>(std::ceil(board.w * scale)),
       .caseH = static_cast<std::int32_t>(std::ceil(board.h * scale)),
-      .surfaceW = static_cast<std::int32_t>(std::ceil(board.room * scale)) + 2 * kBleed,
+      .surfaceW = static_cast<std::int32_t>(std::ceil(board.roomW * scale)) + 2 * kBleed,
+      .roomH = static_cast<std::int32_t>(std::ceil(board.roomH * scale)),
   };
 }
 
@@ -233,46 +234,45 @@ void OskPanel::place(Window& window) {
     const std::int32_t w = info != nullptr ? info->logicalWidth : 1280;
     const std::int32_t h = info != nullptr ? info->logicalHeight : 800;
     const std::int32_t room = m_host.dockRoom ? m_host.dockRoom(window.output) : 0;
-    const Position rest{w / 2, h - edge - room - at.caseH + at.caseH / 2};
-    const auto [x, y] = within(window, m_centre.value_or(rest));
+    const Position rest{w / 2, h - edge - room};
+    const auto [x, y] = within(window, m_foot.value_or(rest));
     const InputRect box = at.box();
-    surface.setMargins(y - at.caseH / 2 - box.y, 0, 0, x - at.caseW / 2 - box.x);
+    surface.setMargins(y - at.caseH - box.y, 0, 0, x - at.caseW / 2 - box.x);
   } else {
     surface.setExclusiveZone(m_open ? at.caseH + 2 * edge : -1);
   }
 }
 
-OskPanel::Position OskPanel::within(const Window& window, Position centre) const {
+OskPanel::Position OskPanel::within(const Window& window, Position foot) const {
   const Geometry at = geometry(window.output);
   const WaylandOutput* info = m_wayland->findOutputByWl(window.output);
   const std::int32_t w = info != nullptr ? info->logicalWidth : 1280;
   const std::int32_t h = info != nullptr ? info->logicalHeight : 800;
   const std::int32_t left = at.caseW / 2;
-  const std::int32_t top = at.caseH / 2;
   return {
-      std::clamp(centre.first, left, left + std::max(0, w - at.caseW)),
-      std::clamp(centre.second, top, top + std::max(0, h - at.caseH))
+      std::clamp(foot.first, left, left + std::max(0, w - at.caseW)),
+      std::clamp(foot.second, at.caseH, std::max(at.caseH, h))
   };
 }
 
-OskPanel::Position OskPanel::centreOf(const Window& window) const {
+OskPanel::Position OskPanel::footOf(const Window& window) const {
   const Geometry at = geometry(window.output);
   const InputRect box = at.box();
   const LayerSurface& surface = *window.surface;
-  return {surface.marginLeft() + box.x + at.caseW / 2, surface.marginTop() + box.y + at.caseH / 2};
+  return {surface.marginLeft() + box.x + at.caseW / 2, surface.marginTop() + box.y + at.caseH};
 }
 
-void OskPanel::moveTo(Position centre) {
-  m_drag->wanted = within(*m_window, centre);
-  if (m_moveSync != nullptr || m_drag->wanted == m_centre) {
+void OskPanel::moveTo(Position foot) {
+  m_drag->wanted = within(*m_window, foot);
+  if (m_moveSync != nullptr || m_drag->wanted == m_foot) {
     return;
   }
-  m_centre = m_drag->wanted;
+  m_foot = m_drag->wanted;
   place(*m_window);
   static constexpr wl_callback_listener kListener{.done = &OskPanel::moveSynced};
   m_moveSync = wl_display_sync(m_wayland->display());
   if (m_moveSync == nullptr) {
-    m_drag->settle(*m_centre);
+    m_drag->settle(*m_foot);
     return;
   }
   wl_callback_add_listener(m_moveSync, &kListener, this);
@@ -296,7 +296,7 @@ void OskPanel::moveSynced(void* data, wl_callback* callback, std::uint32_t /*ser
   wl_callback_destroy(callback);
   self->m_moveSync = nullptr;
   if (self->m_drag.has_value() && self->m_window != nullptr) {
-    self->m_drag->settle(*self->m_centre);
+    self->m_drag->settle(*self->m_foot);
     self->moveTo(self->m_drag->wanted);
   }
 }
@@ -314,7 +314,7 @@ void OskPanel::show() {
     const Geometry at = geometry(output);
     const auto edge = static_cast<std::int32_t>(kEdge);
     const auto width = static_cast<std::uint32_t>(at.surfaceW);
-    const auto height = static_cast<std::uint32_t>(at.caseH + kBleed + (floating() ? kBleed : edge));
+    const auto height = static_cast<std::uint32_t>(at.roomH + kBleed + (floating() ? kBleed : edge));
     window.surface = std::make_unique<LayerSurface>(
         *m_wayland,
         LayerSurfaceConfig{
@@ -485,12 +485,16 @@ void OskPanel::onConfigReload() {
     return;
   }
   const OskDesign before = m_model.design();
+  const OskLook look = m_model.look();
   applyConfig();
   if (!onScreenKeyboardSettings(m_config->config()).enabled) {
     (void)setOpen(false);
   } else if (m_open && before != m_model.design()) {
     // Another design is another kind of surface.
-    m_centre.reset();
+    m_foot.reset();
+    rebuild();
+  } else if (m_open && look != m_model.look()) {
+    // Another look is another size.
     rebuild();
   } else if (m_window != nullptr) {
     m_window->surface->requestLayout();
@@ -565,8 +569,8 @@ bool OskPanel::press(OskModel::Contact contact, double x, double y) {
   (void)m_model.press(contact, bx, by, OskModel::Clock::now());
   scheduleTick();
   if (m_window != nullptr && m_model.moves(contact)) {
-    m_centre = centreOf(*m_window);
-    m_drag = Drag{.contact = contact, .x = x, .y = y, .seen = *m_centre, .wanted = *m_centre};
+    m_foot = footOf(*m_window);
+    m_drag = Drag{.contact = contact, .x = x, .y = y, .seen = *m_foot, .wanted = *m_foot};
   }
   return true;
 }

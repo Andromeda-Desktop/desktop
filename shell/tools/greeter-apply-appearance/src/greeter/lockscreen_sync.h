@@ -42,9 +42,9 @@ namespace greeter::config {
     bool greetingOnStartup = true;
     // The on-screen keyboard: its button shows, its design, its look and what opens it by itself.
     bool keyboard = true;
-    std::string keyboardDesign = "deck";  // deck | pocket
-    std::string keyboardLook = "backlit"; // backlit | clear
-    std::string keyboardOpen = "touch";   // never | touch | click
+    std::string keyboardDesign = "deck"; // deck | pocket
+    std::string keyboardLook = "soft";   // soft | dots
+    std::string keyboardOpen = "touch";  // never | touch | click
     // The shell's language as a catalog tag ("ne", "zh-Hans"); empty = the system language.
     std::string language;
     // The shell's accessibility.ui_scale, 0.75..1.5; empty in a file synced before it was sent.

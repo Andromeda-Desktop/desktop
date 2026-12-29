@@ -80,13 +80,14 @@ private:
     Node root;
     OskView view;
   };
-  // Where the case sits in its surface, and how large it draws. The surface has the room of the letters page on every
-  // page; a narrower one sits in its middle.
+  // Where the case sits in its surface, and how large it draws. The surface has room for every page of the design; a
+  // smaller one sits at its bottom, in the middle, so the keys below stay where they are.
   struct Geometry {
     float scale = 1.0F;
     std::int32_t caseW = 0;
     std::int32_t caseH = 0;
     std::int32_t surfaceW = 0;
+    std::int32_t roomH = 0;
     [[nodiscard]] InputRect box() const;
   };
 
@@ -104,11 +105,11 @@ private:
   void prepareFrame(Window& window);
   void place(Window& window);
   using Position = std::pair<std::int32_t, std::int32_t>;
-  // The case's centre nearest to `centre` with all of it on the output of `window`.
-  [[nodiscard]] Position within(const Window& window, Position centre) const;
-  // Where Pocket's case is now.
-  [[nodiscard]] Position centreOf(const Window& window) const;
-  void moveTo(Position centre);
+  // The middle of the case's bottom edge nearest to `foot` with all of the case on the output of `window`.
+  [[nodiscard]] Position within(const Window& window, Position foot) const;
+  // Where Pocket's case stands now.
+  [[nodiscard]] Position footOf(const Window& window) const;
+  void moveTo(Position foot);
   // Names the case to the compositor where it changed; nullopt: there is no keyboard.
   void announce(const std::optional<InputRect>& box);
   void sendAnnounced();
@@ -143,8 +144,8 @@ private:
   bool m_openedByTap = false;
   Timer m_closeTimer;
   Timer m_tickTimer;
-  // The centre of Pocket's case on the output, once the user dragged it: every page keeps it.
-  std::optional<Position> m_centre;
+  // The middle of the bottom edge of Pocket's case on the output, once the user dragged it: every page keeps it.
+  std::optional<Position> m_foot;
   // The case the compositor was told of, in surface coordinates.
   std::optional<InputRect> m_announced;
   struct Drag {
