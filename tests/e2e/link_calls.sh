@@ -61,9 +61,10 @@ with_noctalia '
   sleep 1
   grim "$OUT/call-active.png"
   # The phone page of Control Center has the call too, and its Hang up reaches the phone.
+  # Green alone: in gray, tesseract does not see the white words on the red button.
   hang_up_at() {
     grim "$OUT/call-page.png" &&
-      magick "$OUT/call-page.png" -colorspace Gray -resize 300% "$OUT/ocr.png" &&
+      magick "$OUT/call-page.png" -channel G -separate -resize 300% "$OUT/ocr.png" &&
       HANG=$(tesseract "$OUT/ocr.png" - --psm 11 tsv 2> /dev/null | awk "tolower(\$12) == \"hang\" {print int((\$7 + \$9 / 2) / 3), int((\$8 + \$10 / 2) / 3); exit}") &&
       [[ -n $HANG ]]
   }

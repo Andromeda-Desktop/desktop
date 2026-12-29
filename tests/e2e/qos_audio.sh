@@ -6,6 +6,7 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/qos-audio}
 source "$(dirname "$0")/lib.sh"
+require_efficiency_cores
 CLIENT=${CLIENT:-$ROOT/compositor/build-debug/tests/background-client}
 REAL=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 [[ -S $REAL/bus && -S $REAL/pipewire-0 ]] || { echo "SKIP: needs the systemd user bus and PipeWire in $REAL"; exit 77; }

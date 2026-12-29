@@ -7,6 +7,7 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/qos-tiers}
 source "$(dirname "$0")/lib.sh"
+require_efficiency_cores
 CLIENT=${CLIENT:-$ROOT/compositor/build-debug/tests/background-client}
 LAYER=${LAYER:-$ROOT/compositor/build-debug/tests/layer-client}
 USER_BUS=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus

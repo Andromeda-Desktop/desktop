@@ -161,6 +161,14 @@ export -f start_a11y_bus press
 
 source "$ROOT/tests/e2e/wait.sh"
 
+# Skips where every CPU has the same top speed. It reads the hardware, not the compositor's answer, so that a broken
+# detection still fails.
+require_efficiency_cores() {
+  local speeds
+  speeds=$(cat /sys/devices/system/cpu/cpu[0-9]*/cpufreq/cpuinfo_max_freq 2> /dev/null | sort -u | wc -l) || true
+  ((speeds > 1)) || { echo "SKIP: this processor has no efficiency cores"; exit 77; }
+}
+
 require_user_manager() {
   env -u DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR="$1" systemctl --user show-environment > /dev/null 2>&1 && return 0
   echo "SKIP: no systemd user manager answers in $1 (real transient cgroups required)"
