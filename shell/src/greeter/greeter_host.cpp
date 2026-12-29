@@ -131,7 +131,7 @@ namespace {
     bool greetingOnStartup = true;
     bool keyboard = true;
     OskDesign keyboardDesign = OskDesign::Deck;
-    OskLook keyboardLook = OskLook::Backlit;
+    OskLook keyboardLook = OskLook::Soft;
     OnScreenKeyboardOpen keyboardOpen = OnScreenKeyboardOpen::Touch;
     std::string language; // empty = the system language
     float uiScale = Tokens::interfaceDefaultScale;

@@ -33,8 +33,8 @@ constexpr EnumOption<OnScreenKeyboardOpen> kOnScreenKeyboardOpens[] = {
 // The on-screen keyboard (shell/osk): on the lock and login screens and over apps.
 struct OnScreenKeyboardConfig {
   bool enabled = true;
-  std::string design = "deck";  // deck | pocket
-  std::string look = "backlit"; // backlit | clear
+  std::string design = "deck"; // deck | pocket
+  std::string look = "soft";   // soft | dots
   OnScreenKeyboardOpen open = OnScreenKeyboardOpen::Touch;
 
   bool operator==(const OnScreenKeyboardConfig&) const = default;

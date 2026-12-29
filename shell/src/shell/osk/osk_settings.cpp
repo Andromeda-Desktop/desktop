@@ -40,9 +40,9 @@ const Schema<OnScreenKeyboardConfig>& onScreenKeyboardSettingsSchema() {
       field(
           &OnScreenKeyboardConfig::look, "look",
           select(
-              "on-screen-keyboard.look", "on-screen keyboard look backlit clear glass light",
-              {{"backlit", "settings.schema.on-screen-keyboard.look.backlit"},
-               {"clear", "settings.schema.on-screen-keyboard.look.clear"}}
+              "on-screen-keyboard.look", "on-screen keyboard look soft dots round keys",
+              {{"soft", "settings.schema.on-screen-keyboard.look.soft"},
+               {"dots", "settings.schema.on-screen-keyboard.look.dots"}}
           )
       ),
       enumField(

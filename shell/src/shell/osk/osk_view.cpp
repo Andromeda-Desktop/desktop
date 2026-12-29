@@ -5,16 +5,13 @@
 #include "render/core/color.h"
 #include "render/core/render_styles.h"
 #include "render/core/renderer.h"
-#include "render/core/texture_manager.h"
 #include "render/scene/node.h"
 #include "render/scene/rect_node.h"
 #include "ui/controls/glyph.h"
-#include "ui/controls/image.h"
 #include "ui/controls/label.h"
 #include "ui/style.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -25,15 +22,14 @@
 namespace {
 
   constexpr const float& kLetterSize = Tokens::componentOskLetter;
-  constexpr const float& kStackedSize = Tokens::componentOskLetterStacked;
   constexpr const float& kPadSize = Tokens::componentOskPadDigit;
-  constexpr float kLegendPad = 14.0F;
+  constexpr const float& kLabelSize = Tokens::componentOskLabel;
   constexpr const float& kGlyphSize = Tokens::componentOskSymbol;
+  constexpr const float& kMarkSize = Tokens::componentOskMark;
   constexpr const float& kRingHubRadius = Tokens::componentOskRingHub;
   constexpr const float& kLegendGap = Tokens::spaceP8;
-  // The light is a soft gradient: a small picture stretched over the case looks the same as a sharp one.
-  constexpr int kLightW = 246;
-  constexpr int kLightH = 80;
+  // Where nothing blurs the wallpaper behind it, the case covers nearly all of it.
+  constexpr float kSharpCase = 0.94F;
 
   template <typename T> T* add(Node& parent) { return static_cast<T*>(parent.addChild(std::make_unique<T>())); }
 
@@ -43,22 +39,6 @@ namespace {
     return rect;
   }
 
-  // Top to bottom, with a lit line along the top edge: `edge`'s alpha says how far the line goes to its colour.
-  RoundedRectStyle keyStyle(Color top, Color bottom, Color edge, float radius, float h, float s) {
-    Color line = lerpColor(top, rgba(edge.r, edge.g, edge.b, 1.0F), edge.a);
-    line.a = std::max(top.a, edge.a);
-    const float lineEnd = std::min(0.5F, 1.5F * s / std::max(1.0F, h));
-    return RoundedRectStyle{
-        .fill = top,
-        .fillMode = FillMode::LinearGradient,
-        .gradientDirection = GradientDirection::Vertical,
-        .gradientStops =
-            {GradientStop{0.0F, line}, GradientStop{lineEnd, top}, GradientStop{1.0F, bottom},
-             GradientStop{1.0F, bottom}},
-        .radius = radius,
-    };
-  }
-
   void
   drawShadow(RectNode& node, float x, float y, float w, float h, float radius, Color color, float blur, float offsetY) {
     node.setPosition(x, y + offsetY);
@@ -66,39 +46,6 @@ namespace {
     RoundedRectStyle style{.fill = color, .radius = radius};
     setDropShadow(style, blur, offsetY);
     node.setStyle(style);
-  }
-
-  struct Light {
-    float cx, cy, rx, ry, reach;
-    std::uint32_t color;
-  };
-
-  // The light under the keys: five soft spots over a base, the first ones on top.
-  std::vector<std::uint8_t> lightPixels() {
-    const std::array<Light, 5> spots{{
-        {0.08F, 1.0F, 0.58F, 1.25F, 0.64F, Tokens::componentOskGlow1},
-        {0.46F, 0.0F, 0.55F, 1.2F, 0.66F, Tokens::componentOskGlow3},
-        {0.97F, 0.92F, 0.56F, 1.3F, 0.62F, Tokens::componentOskGlow5},
-        {0.7F, 0.45F, 0.45F, 0.95F, 0.7F, Tokens::componentOskGlow4},
-        {0.3F, 0.6F, 0.3F, 0.8F, 0.72F, Tokens::componentOskGlow2},
-    }};
-    std::vector<std::uint8_t> out(std::size_t{4} * kLightW * kLightH);
-    std::size_t at = 0;
-    for (int y = 0; y < kLightH; ++y) {
-      for (int x = 0; x < kLightW; ++x) {
-        const float u = (static_cast<float>(x) + 0.5F) / static_cast<float>(kLightW);
-        const float v = (static_cast<float>(y) + 0.5F) / static_cast<float>(kLightH);
-        Color color = rgbaHex(Tokens::componentOskGlowBase);
-        for (auto spot = spots.rbegin(); spot != spots.rend(); ++spot) {
-          const float distance = std::hypot((u - spot->cx) / spot->rx, (v - spot->cy) / spot->ry);
-          color = lerpColor(color, rgbaHex(spot->color), std::clamp(1.0F - distance / spot->reach, 0.0F, 1.0F));
-        }
-        for (const float channel : {color.r, color.g, color.b, 1.0F}) {
-          out[at++] = static_cast<std::uint8_t>(std::lround(channel * 255.0F));
-        }
-      }
-    }
-    return out;
   }
 
   // The usual shortcuts by name, while Ctrl is on.
@@ -141,19 +88,65 @@ namespace {
     }
   }
 
+  // The zero-width joiner and non-joiner of Indic scripts.
+  bool isJoiner(std::uint32_t utf32) { return utf32 == 0x200C || utf32 == 0x200D; }
+
   bool isLatinLetter(std::uint32_t utf32) { return utf32 >= 'a' && utf32 <= 'z'; }
 
   bool typesText(const OskKey& key) {
     return key.action == OskAction::None && (key.kind == OskKeyKind::Letter || key.kind == OskKeyKind::Space);
   }
 
+  // A key shows one legend. Only a script without capitals, like Nepali, has two letters on a key: the second one is
+  // small in the corner. What Shift types on the other keys shows while Shift is on.
+  bool showsBoth(OskKeymap::Symbol plain, OskKeymap::Symbol other) {
+    constexpr std::uint32_t kLatinEnd = 0x250;
+    return plain.utf32 >= kLatinEnd
+        && other.utf32 >= kLatinEnd
+        && OskKeymap::upper(plain).sym != OskKeymap::upper(other).sym;
+  }
+
 } // namespace
 
-struct OskView::Ink {
-  Color main;
-  Color second;
+// The colours of a look, on a light or dark desktop.
+struct OskView::Paint {
+  Color caseFill;
+  Color key;
   Color modifier;
-  Color quiet;
+  Color pressed;
+  Color on;
+  Color onInk;
+  Color ink;
+  Color inkSecond;
+  Color inkModifier;
+  Color inkQuiet;
+
+  static Paint of(OskLook look, bool light) {
+    const auto& scheme = light ? Tokens::schemeLight : Tokens::schemeDark;
+    Paint out{
+        .on = rgbaHex(scheme.accent),
+        .onInk = rgbaHex(scheme.onAccent),
+        .ink = rgbaHex(light ? Tokens::componentOskLightInk : Tokens::componentOskInk),
+        .inkSecond = rgbaHex(light ? Tokens::componentOskLightInkSecond : Tokens::componentOskInkSecond),
+        .inkModifier = rgbaHex(light ? Tokens::componentOskLightInkModifier : Tokens::componentOskInkModifier),
+        .inkQuiet = rgbaHex(light ? Tokens::componentOskLightInkQuiet : Tokens::componentOskInkQuiet),
+    };
+    switch (look) {
+    case OskLook::Soft:
+      out.caseFill = rgbaHex(light ? Tokens::componentOskSoftLightCase : Tokens::componentOskSoftCase);
+      out.key = rgbaHex(light ? Tokens::componentOskSoftLightKeyFill : Tokens::componentOskSoftKeyFill);
+      out.modifier = rgbaHex(light ? Tokens::componentOskSoftLightModifier : Tokens::componentOskSoftModifier);
+      out.pressed = rgbaHex(light ? Tokens::componentOskSoftLightPressed : Tokens::componentOskSoftPressed);
+      break;
+    case OskLook::Dots:
+      out.caseFill = rgbaHex(light ? Tokens::componentOskDotsLightCase : Tokens::componentOskDotsCase);
+      out.key = rgbaHex(light ? Tokens::componentOskDotsLightKeyFill : Tokens::componentOskDotsKeyFill);
+      out.modifier = rgbaHex(light ? Tokens::componentOskDotsLightModifier : Tokens::componentOskDotsModifier);
+      out.pressed = rgbaHex(light ? Tokens::componentOskDotsLightPressed : Tokens::componentOskDotsPressed);
+      break;
+    }
+    return out;
+  }
 };
 
 void OskView::build(Node& parent, AnimationManager& animations) {
@@ -163,9 +156,6 @@ void OskView::build(Node& parent, AnimationManager& animations) {
   m_root->setVisible(false);
   m_shadow = addRect(*m_root);
   m_case = addRect(*m_root);
-  m_light = add<Image>(*m_root);
-  m_light->setFit(ImageFit::Stretch);
-  m_haloLayer = add<Node>(*m_root);
   m_faceLayer = add<Node>(*m_root);
   m_legendLayer = add<Node>(*m_root);
   m_ringLayer = add<Node>(*m_root);
@@ -222,36 +212,14 @@ void OskView::settle() {
   }
 }
 
-void OskView::drawLight(Renderer& renderer, float w, float h, float radius, float opacity) {
-  m_light->setVisible(opacity > 0.0F);
-  if (opacity <= 0.0F) {
-    return;
-  }
-  if (!m_light->hasImage()) {
-    const auto pixels = lightPixels();
-    (void)m_light->setSourceRaw(
-        renderer, pixels.data(), pixels.size(), kLightW, kLightH, kLightW * 4, PixmapFormat::RGBA
-    );
-  }
-  m_light->setPosition(0.0F, 0.0F);
-  m_light->setSize(w, h);
-  m_light->setRadius(radius);
-  m_light->setOpacity(opacity);
-}
-
-void OskView::drawCase(Renderer& renderer, const OskModel& model, const Mode& mode) {
+void OskView::drawCase(const OskModel& model, const Mode& mode, const Paint& paint) {
   const float s = m_scale;
   const float w = std::round(model.board().w * s);
   const float h = std::round(model.board().h * s);
   const float radius = model.board().radius * s;
-  const bool backlit = model.look() == OskLook::Backlit;
-  Color fill = rgbaHex(
-      mode.light    ? Tokens::componentOskLightCase
-          : backlit ? Tokens::componentOskBacklitCase
-                    : Tokens::componentOskClearCase
-  );
+  Color fill = paint.caseFill;
   if (!mode.blurred) {
-    fill.a = std::max(fill.a, 0.6F);
+    fill.a = std::max(fill.a, kSharpCase);
   }
   drawShadow(
       *m_shadow, 0.0F, 0.0F, w, h, radius, rgbaHex(Tokens::componentLockTextShadow), Tokens::spaceP32 * s,
@@ -267,11 +235,11 @@ void OskView::drawCase(Renderer& renderer, const OskModel& model, const Mode& mo
           .borderWidth = 0.5F * s,
       }
   );
-  const float glow = mode.light ? Tokens::componentOskLightGlowStrength : Tokens::componentOskGlowStrength;
-  drawLight(renderer, w, h, radius, backlit ? glow : 0.0F);
 }
 
-void OskView::drawKey(Renderer& renderer, const OskModel& model, std::size_t index, const Mode& mode, const Ink& ink) {
+void OskView::drawKey(
+    Renderer& renderer, const OskModel& model, std::size_t index, const Mode& mode, const Paint& paint
+) {
   const OskKey& key = model.board().keys[index];
   const Cap& cap = m_caps[index];
   const float s = m_scale;
@@ -279,105 +247,73 @@ void OskView::drawKey(Renderer& renderer, const OskModel& model, std::size_t ind
   const float y = std::round(key.y * s);
   const float w = std::round((key.x + key.w) * s) - x;
   const float h = std::round((key.y + key.h) * s) - y;
-  const float radius = key.radius * s;
-  const bool backlit = model.look() == OskLook::Backlit;
 
   if (key.action == OskAction::Move) {
     // The handle: a short line to drag the keyboard by.
-    cap.halo->setVisible(false);
     cap.glyph->setVisible(false);
     cap.main->setVisible(false);
     cap.second->setVisible(false);
-    const float lineW = 36.0F * s;
+    const float lineW = 40.0F * s;
     const float lineH = 4.0F * s;
     cap.face->setPosition(std::round(x + (w - lineW) * 0.5F), std::round(y + (h - lineH) * 0.5F));
     cap.face->setSize(lineW, lineH);
-    cap.face->setStyle(RoundedRectStyle{.fill = ink.second, .radius = lineH * 0.5F});
+    cap.face->setStyle(RoundedRectStyle{.fill = paint.inkQuiet, .radius = lineH * 0.5F});
     return;
   }
 
   const bool on = key.kind == OskKeyKind::Go || model.lit(key);
-  const bool pressed = model.held(index) && !on && !(mode.quiet && typesText(key));
-  const bool modifier = key.kind == OskKeyKind::Modifier || key.kind == OskKeyKind::Function;
-  Color top;
-  Color bottom;
-  Color edge = rgbaHex(
-      mode.light    ? Tokens::componentOskLightKeyEdge
-          : backlit ? Tokens::componentOskBacklitKeyEdge
-                    : Tokens::componentOskClearKeyEdge
-  );
+  const bool pressed = model.held(index) && !(mode.quiet && typesText(key));
+  Color fill = key.kind == OskKeyKind::Modifier ? paint.modifier : paint.key;
   if (on) {
-    top = rgbaHex(Tokens::componentOskOnTop);
-    bottom = rgbaHex(Tokens::componentOskOnBottom);
-    edge = rgbaHex(Tokens::componentOskClearKeyEdge);
-  } else if (pressed && backlit) {
-    top = rgbaHex(Tokens::componentOskBacklitPressedTop);
-    bottom = rgbaHex(Tokens::componentOskBacklitPressedBottom);
+    fill = pressed ? lerpColor(paint.on, paint.onInk, 0.2F) : paint.on;
   } else if (pressed) {
-    top = bottom = rgbaHex(mode.light ? Tokens::componentOskOnBottom : Tokens::componentOskClearPressed);
-  } else if (mode.light) {
-    top = rgbaHex(modifier ? Tokens::componentOskLightModifierTop : Tokens::componentOskLightKeyTop);
-    bottom = rgbaHex(modifier ? Tokens::componentOskLightModifierBottom : Tokens::componentOskLightKeyBottom);
-  } else if (backlit) {
-    top = rgbaHex(modifier ? Tokens::componentOskBacklitModifierTop : Tokens::componentOskBacklitKeyTop);
-    bottom = rgbaHex(modifier ? Tokens::componentOskBacklitModifierBottom : Tokens::componentOskBacklitKeyBottom);
-  } else {
-    top = rgbaHex(modifier ? Tokens::componentOskClearModifierTop : Tokens::componentOskClearKeyTop);
-    bottom = rgbaHex(modifier ? Tokens::componentOskClearModifierBottom : Tokens::componentOskClearKeyBottom);
-    if (modifier) {
-      edge.a *= 0.5F;
-    }
+    fill = paint.pressed;
   }
+  cap.face->setVisible(key.kind != OskKeyKind::Mark);
   cap.face->setPosition(x, y);
   cap.face->setSize(w, h);
-  cap.face->setStyle(keyStyle(top, bottom, edge, radius, h, s));
-
-  cap.halo->setVisible(true);
-  if (pressed && backlit) {
-    drawShadow(
-        *cap.halo, x, y, w, h, radius, rgbaHex(Tokens::componentOskBacklitPressedHalo), Tokens::spaceP24 * s, 0.0F
-    );
-  } else if (backlit && !mode.light) {
-    drawShadow(*cap.halo, x, y, w, h, radius, rgbaHex(Tokens::componentOskBacklitHalo), 7.0F * s, 0.0F);
-  } else {
-    drawShadow(
-        *cap.halo, x, y, w, h, radius,
-        rgbaHex(mode.light ? Tokens::componentOskLightShadow : Tokens::componentOskClearShadow), 6.0F * s, 2.0F * s
-    );
-  }
+  cap.face->setStyle(RoundedRectStyle{.fill = fill, .radius = std::min(key.radius * s, h * 0.5F)});
 
   // The legend.
-  Color main = key.kind == OskKeyKind::Function || key.kind == OskKeyKind::Space ? ink.quiet
-      : key.kind == OskKeyKind::Modifier                                         ? ink.modifier
-                                                                                 : ink.main;
-  Color second = ink.second;
-  if (on || (pressed && (backlit || mode.light))) {
-    main = second = rgbaHex(Tokens::schemeDark.onAccent);
-  } else if (pressed) {
-    main = second = rgbaHex(Tokens::componentOskClearPressedInk);
+  Color main = paint.ink;
+  switch (key.kind) {
+  case OskKeyKind::Letter:
+    break;
+  case OskKeyKind::Space:
+    main = paint.inkQuiet;
+    break;
+  case OskKeyKind::Modifier:
+  case OskKeyKind::Go:
+    main = paint.inkModifier;
+    break;
+  case OskKeyKind::Mark:
+    main = pressed ? paint.ink : paint.inkSecond;
+    break;
+  }
+  Color second = paint.inkSecond;
+  if (on) {
+    main = second = paint.onInk;
   }
 
   std::string text(key.text);
   std::string above;
-  // A shortcut's name, with its letter in the corner.
+  // Words in place of a letter, on two lines: a shortcut's name under its letter, or a joiner that shows as nothing.
   bool named = false;
-  float size = Tokens::typeBody.size;
-  FontWeight weight = FontWeight::SemiBold;
-  if (!key.label.empty()) {
-    text = i18n::tr(key.label);
-    size = 14.0F;
-  } else if (key.kind == OskKeyKind::Letter) {
+  float size = kLabelSize;
+  FontWeight weight = FontWeight::Medium;
+  if (key.kind == OskKeyKind::Letter) {
     text = key.text.empty() ? OskKeymap::legend(model.symbol(key)) : std::string(key.text);
-    weight = FontWeight::Medium;
     size = oskPad(model.page()) ? kPadSize : kLetterSize;
     if (key.character == 0) {
-      const OskKeymap::Symbol other = model.other(key);
-      // A letter needs no capital above it; a key with two different characters shows both.
-      if (OskKeymap::upper(model.symbol(key)).sym != OskKeymap::upper(other).sym) {
+      if (const OskKeymap::Symbol other = model.other(key); showsBoth(model.symbol(key), other)) {
         above = OskKeymap::legend(other);
       }
     }
     const std::uint32_t letter = model.symbol(key).utf32;
+    if (isJoiner(letter)) {
+      named = true;
+      size = Tokens::typeFootnote.size;
+    }
     if (model.names() && isLatinLetter(letter)) {
       const std::string_view name = shortcutName(letter);
       if (name.empty()) {
@@ -391,13 +327,11 @@ void OskView::drawKey(Renderer& renderer, const OskModel& model, std::size_t ind
       }
     }
   } else if (key.kind == OskKeyKind::Space) {
-    text = model.keymap().count() > 0 ? model.keymap().name(model.layout()) : std::string();
-    weight = FontWeight::Medium;
-    size = Tokens::typeFootnote.size;
-  } else if (key.kind == OskKeyKind::Function) {
-    size = Tokens::typeFootnote.size;
-  }
-  if (key.action == OskAction::Language && key.align == OskAlign::Left) {
+    // Where the globe says the layout's name, the space bar does not say it again.
+    const bool said = std::ranges::any_of(model.board().keys, &OskKey::named);
+    text = said || model.keymap().count() == 0 ? std::string() : model.keymap().name(model.layout());
+    size = Tokens::typeBody.size;
+  } else if (key.named) {
     text = model.keymap().name(model.layout());
   }
   std::string_view glyph = key.glyph;
@@ -405,12 +339,11 @@ void OskView::drawKey(Renderer& renderer, const OskModel& model, std::size_t ind
     glyph = model.caps() && model.design() == OskDesign::Pocket ? "andromeda-key-caps"
         : model.shift() != OskModel::Latch::Off                 ? "andromeda-key-shift-on"
                                                                 : "andromeda-key-shift";
+  } else if (key.action == OskAction::Caps && on) {
+    glyph = "andromeda-key-caps";
   }
 
-  const bool stacked = key.stacked && !above.empty();
-  if (stacked) {
-    size = kStackedSize;
-  }
+  const bool round = model.look() == OskLook::Dots;
   cap.main->setVisible(!text.empty());
   cap.second->setVisible(!above.empty());
   cap.glyph->setVisible(!glyph.empty());
@@ -422,7 +355,8 @@ void OskView::drawKey(Renderer& renderer, const OskModel& model, std::size_t ind
     cap.main->setFontSize(size * s);
     cap.main->setColor(main);
     cap.main->measure(renderer);
-    if (const float room = w - 4.0F * s; named && cap.main->width() > room) {
+    // A round key is narrower where the name stands.
+    if (const float room = w - (round ? 10.0F : 6.0F) * s; named && cap.main->width() > room) {
       cap.main->setFontSize(size * s * room / cap.main->width());
       cap.main->measure(renderer);
     }
@@ -432,52 +366,42 @@ void OskView::drawKey(Renderer& renderer, const OskModel& model, std::size_t ind
   if (!above.empty()) {
     cap.second->setText(above);
     cap.second->setFontWeight(FontWeight::Medium);
-    cap.second->setFontSize((stacked ? Tokens::typeBody.size : Tokens::typeFootnote.size) * s);
+    cap.second->setFontSize((named ? Tokens::typeCaption.size : Tokens::typeFootnote.size) * s);
     cap.second->setColor(second);
     cap.second->measure(renderer);
   }
-  if (stacked) {
-    // Two lines, centred as one block.
-    cap.second->setPosition(
-        std::round(x + (w - cap.second->width()) * 0.5F), std::round(y + h * 0.3F - cap.second->height() * 0.5F)
-    );
-    cap.main->setPosition(std::round(x + (w - textW) * 0.5F), std::round(y + h * 0.67F - textH * 0.5F));
-    return;
-  }
   if (named) {
-    cap.second->setPosition(std::round(x + 8.0F * s), std::round(y + 4.0F * s));
-    cap.main->setPosition(std::round(x + (w - textW) * 0.5F), std::round(y + h * 0.6F - textH * 0.5F));
+    cap.second->setPosition(
+        std::round(x + (w - cap.second->width()) * 0.5F), std::round(y + h * 0.27F - cap.second->height() * 0.5F)
+    );
+    cap.main->setPosition(std::round(x + (w - textW) * 0.5F), std::round(y + h * 0.58F - textH * 0.5F));
     return;
   }
   if (!above.empty()) {
-    cap.second->setPosition(std::round(x + w - 8.0F * s - cap.second->width()), std::round(y + 4.0F * s));
+    // In the corner; a round key has it on its rim, up and to the right.
+    const float inset = (round ? 0.2F * key.h : 7.0F) * s;
+    const float top = (round ? 0.1F * key.h : 4.0F) * s;
+    cap.second->setPosition(std::round(x + w - inset - cap.second->width()), std::round(y + top));
   }
-  const float glyphSize = (key.kind == OskKeyKind::Modifier && text.empty() ? 18.0F : kGlyphSize) * s;
   float glyphW = 0.0F;
   if (!glyph.empty()) {
     cap.glyph->setGlyph(glyph);
-    cap.glyph->setGlyphSize(std::round(glyphSize));
+    cap.glyph->setGlyphSize(std::round((key.kind == OskKeyKind::Mark ? kMarkSize : kGlyphSize) * s));
     cap.glyph->setColor(main);
     cap.glyph->measure(renderer);
     glyphW = cap.glyph->width();
   }
   const float gap = textW > 0.0F && glyphW > 0.0F ? kLegendGap * s : 0.0F;
-  const float whole = textW + gap + glyphW;
-  const float pad = kLegendPad * s;
-  // A symbol in the corner pushes the letter down and to the other side.
-  const float shift = above.empty() ? 0.0F : 6.0F * s;
-  const float left = key.align == OskAlign::Left ? x + pad
-      : key.align == OskAlign::Right             ? x + w - pad - whole
-                                                 : x + (w - whole) * 0.5F - shift;
-  // On the right side the picture comes last, at the keyboard's edge.
-  const bool glyphFirst = key.align != OskAlign::Right;
-  const float glyphX = glyphFirst ? left : left + textW + gap;
-  const float textX = glyphFirst ? left + glyphW + gap : left;
+  // A letter in the corner pushes the other down and away from it.
+  const float shift = above.empty() ? 0.0F : 5.0F * s;
+  const float left = x + (w - (glyphW + gap + textW)) * 0.5F - shift;
   if (glyphW > 0.0F) {
-    cap.glyph->setPosition(std::round(glyphX), std::round(y + (h - cap.glyph->height()) * 0.5F));
+    cap.glyph->setPosition(std::round(left), std::round(y + (h - cap.glyph->height()) * 0.5F));
   }
   if (textW > 0.0F) {
-    cap.main->setPosition(std::round(textX), std::round(y + (h - textH) * 0.5F + shift * 0.5F));
+    cap.main->setPosition(
+        std::round(left + glyphW + gap), std::round(y + (h - textH) * 0.5F + shift * 0.6F)
+    );
   }
 }
 
@@ -491,12 +415,12 @@ void OskView::layout(Renderer& renderer, const OskModel& model, float x, float y
   m_travel = Tokens::spaceP32 * scale;
   m_root->setPosition(m_x, m_y);
   m_root->setSize(std::round(model.board().w * scale), std::round(model.board().h * scale));
-  drawCase(renderer, model, mode);
+  const Paint paint = Paint::of(model.look(), mode.light);
+  drawCase(model, mode, paint);
 
   const std::size_t count = model.board().keys.size();
   while (m_caps.size() < count) {
     m_caps.push_back({
-        .halo = addRect(*m_haloLayer),
         .face = addRect(*m_faceLayer),
         .glyph = add<Glyph>(*m_legendLayer),
         .main = add<Label>(*m_legendLayer),
@@ -508,24 +432,19 @@ void OskView::layout(Renderer& renderer, const OskModel& model, float x, float y
     m_caps[i].face->setVisible(used);
     if (!used) {
       for (Node* node :
-           {static_cast<Node*>(m_caps[i].halo), static_cast<Node*>(m_caps[i].glyph), static_cast<Node*>(m_caps[i].main),
+           {static_cast<Node*>(m_caps[i].glyph), static_cast<Node*>(m_caps[i].main),
             static_cast<Node*>(m_caps[i].second)}) {
         node->setVisible(false);
       }
     }
   }
-  const Ink ink = mode.light
-      ? Ink{rgbaHex(Tokens::componentOskLightInk), rgbaHex(Tokens::componentOskLightInkSecond),
-            rgbaHex(Tokens::componentOskLightInkModifier), rgbaHex(Tokens::componentOskLightInkQuiet)}
-      : Ink{rgbaHex(Tokens::componentOskInk), rgbaHex(Tokens::componentOskInkSecond),
-            rgbaHex(Tokens::componentOskInkModifier), rgbaHex(Tokens::componentOskInkQuiet)};
   for (std::size_t i = 0; i < count; ++i) {
-    drawKey(renderer, model, i, mode, ink);
+    drawKey(renderer, model, i, mode, paint);
   }
-  drawRing(renderer, model, mode, ink);
+  drawRing(renderer, model, mode, paint);
 }
 
-void OskView::drawRing(Renderer& renderer, const OskModel& model, const Mode& mode, const Ink& ink) {
+void OskView::drawRing(Renderer& renderer, const OskModel& model, const Mode& mode, const Paint& paint) {
   const auto& ring = model.ring();
   m_ringLayer->setVisible(ring.has_value());
   if (!ring.has_value()) {
@@ -556,7 +475,7 @@ void OskView::drawRing(Renderer& renderer, const OskModel& model, const Mode& mo
   circle(
       *m_ringFace, cx, cy, radius, rgbaHex(mode.light ? Tokens::componentOskLightRing : Tokens::componentOskRing), true
   );
-  Color hub = ink.main;
+  Color hub = paint.ink;
   hub.a = 0.08F;
   circle(*m_ringHub, cx, cy, kRingHubRadius * s, hub, false);
 
@@ -569,7 +488,7 @@ void OskView::drawRing(Renderer& renderer, const OskModel& model, const Mode& mo
     label.measure(renderer);
     label.setPosition(std::round(x - label.width() * 0.5F), std::round(y - label.height() * 0.5F));
   };
-  write(*m_ringLetter, letter, 28.0F, ink.main, cx, cy);
+  write(*m_ringLetter, letter, 28.0F, paint.ink, cx, cy);
 
   while (m_ringSigns.size() < ring->signs.size()) {
     m_ringSigns.push_back(add<Label>(*m_ringLayer));
@@ -586,7 +505,7 @@ void OskView::drawRing(Renderer& renderer, const OskModel& model, const Mode& mo
     const float y = cy + std::sin(angle) * Ring::kSignRadius * s;
     const bool picked = ring->picked == static_cast<int>(i);
     if (picked) {
-      circle(*m_ringPick, x, y, Tokens::spaceP20 * s, rgbaHex(Tokens::componentOskOnBottom), false);
+      circle(*m_ringPick, x, y, Tokens::spaceP20 * s, paint.on, false);
     }
     // A vowel sign stands on its letter; an accent is a letter of its own.
     std::string sign = OskKeymap::legend(ring->signs[i].symbol);
@@ -597,6 +516,6 @@ void OskView::drawRing(Renderer& renderer, const OskModel& model, const Mode& mo
     case Ring::Kind::Accents:
       break;
     }
-    write(*m_ringSigns[i], sign, kLetterSize, picked ? rgbaHex(Tokens::schemeDark.onAccent) : ink.main, x, y);
+    write(*m_ringSigns[i], sign, kLetterSize, picked ? paint.onInk : paint.ink, x, y);
   }
 }

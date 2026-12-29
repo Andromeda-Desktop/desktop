@@ -2989,9 +2989,7 @@
       "select-all": "Select All",
       "underline": "Underline",
       "undo": "Undo"
-    },
-    "sign-in": "Sign In",
-    "unlock": "Unlock"
+    }
   },
   "photo-grid": {
     "count": "{count} selected",
@@ -6325,10 +6323,10 @@
           "label": "On-Screen Keyboard"
         },
         "look": {
-          "backlit": "Backlit",
-          "clear": "Clear",
-          "description": "Backlit has light shining through the gaps; Clear has see-through keys",
-          "label": "Look"
+          "description": "Soft has rounded keys; Dots has round ones",
+          "dots": "Dots",
+          "label": "Look",
+          "soft": "Soft"
         },
         "open": {
           "click": "Touch and Click",

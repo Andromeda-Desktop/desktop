@@ -88,9 +88,9 @@ int main() {
   OskKeymap keymap;
   keymap.load({}, {"np"});
   for (const OskDesign design : {OskDesign::Deck, OskDesign::Pocket}) {
-    for (const OskLook look : {OskLook::Backlit, OskLook::Clear}) {
+    for (const OskLook look : {OskLook::Soft, OskLook::Dots}) {
       const std::string base = std::string(design == OskDesign::Deck ? "deck" : "pocket")
-          + (look == OskLook::Backlit ? "-backlit" : "-clear");
+          + (look == OskLook::Soft ? "-soft" : "-dots");
       OskModel model(keymap);
       model.setBoard(design, look, OskPlace::Lock);
       const Pixels rest = draw(context, model, {.quiet = true}, base + "-lock");
@@ -155,6 +155,11 @@ int main() {
         press(model, 0, OskAction::Ctrl);
         model.release(1);
         (void)draw(context, model, {}, base + "-app-ctrl");
+        press(model, 0, OskAction::Ctrl);
+        model.release(1);
+        press(model, 0, OskAction::Function);
+        model.release(1);
+        TEST_CHECK(draw(context, model, {}, base + "-app-function") != letters);
       }
       if (design == OskDesign::Pocket) {
         press(model, 0, OskAction::Symbols);
