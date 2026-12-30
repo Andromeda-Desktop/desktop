@@ -186,45 +186,13 @@ prune() {
     done
 }
 
-# One run at a time per index: an atomic ref create is the lock; a lock older than 30 min is a dead run's and is taken.
-lock=locks/repo-$kind-$release
-lock_sha=
-unlock() {
-  [[ -n $lock_sha && $(gh api "repos/$repo/git/ref/$lock" -q .object.sha 2> /dev/null) == "$lock_sha" ]] \
-    && gh api -X DELETE "repos/$repo/git/refs/$lock" > /dev/null || true
-}
-acquire() {
-  local tree held born
-  # A one-file tree: a copy of the run's tree carries workflow files, and once main's differ the workflow token may
-  # not create a ref to it (HTTP 403).
-  tree=$(gh api "repos/$repo/git/trees" -f 'tree[][path]=lock' -f 'tree[][mode]=100644' -f 'tree[][type]=blob' \
-    -f "tree[][content]=run ${GITHUB_RUN_ID:-local}" -q .sha)
-  lock_sha=$(gh api "repos/$repo/git/commits" -f message="repo-publish lock, run ${GITHUB_RUN_ID:-local}" -f tree="$tree" -q .sha)
-  # 45 min of waits: longer than the 30 min after which a lock is stale (a cancelled run never unlocks), so a waiter
-  # takes a dead lock instead of giving up just before it may.
-  for _ in $(seq 180); do
-    if err=$(gh api "repos/$repo/git/refs" -f ref="refs/$lock" -f sha="$lock_sha" 2>&1 > /dev/null); then
-      trap unlock EXIT
-      return 0
-    fi
-    if ! held=$(gh api "repos/$repo/git/ref/$lock" -q .object.sha 2> /dev/null); then
-      echo "repo-publish: cannot take or read $lock: $err" >&2
-      sleep 15
-      continue
-    fi
-    born=$(gh api "repos/$repo/git/commits/$held" -q .committer.date)
-    if (($(date +%s) - $(date -d "$born" +%s) > 1800)); then
-      echo "repo-publish: taking the stale lock $lock from $born" >&2
-      gh api -X DELETE "repos/$repo/git/refs/$lock" > /dev/null || true
-      continue
-    fi
-    echo "repo-publish: $lock is held, waiting" >&2
-    sleep 15
-  done
-  echo "::error::repo-publish: $lock still held after 45 min" >&2
-  exit 1
-}
-[[ ${PUBLISH:-true} != true ]] || acquire
+# One run at a time per index.
+if [[ ${PUBLISH:-true} == true ]]; then
+  # shellcheck source=tools/publish-lock.sh
+  source "$here/publish-lock.sh"
+  trap publish_unlock EXIT
+  publish_lock "repo-$kind-$release"
+fi
 
 # Unmet dependencies of an index, one per line; none for a missing index.
 unmet() { [[ ! -f $1 ]] || "$(dirname "$0")/repo-check.py" "$kind" "$1" 2> /dev/null || true; }

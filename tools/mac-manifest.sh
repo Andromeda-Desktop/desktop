@@ -13,7 +13,11 @@ repo=${GITHUB_REPOSITORY:?}
 [[ $url == https://* ]] || { echo "mac-manifest: url is not https: $url" >&2; exit 1; }
 [[ $version =~ ^[0-9]+(\.[0-9]+)*$ ]] || { echo "mac-manifest: version is not dotted numbers: $version" >&2; exit 1; }
 out=$(mktemp -d)
-trap 'rm -rf "$out"' EXIT
+# shellcheck source=tools/publish-lock.sh
+source "$(dirname "$0")/publish-lock.sh"
+trap 'publish_unlock; rm -rf "$out"' EXIT
+# From reading the served version to the last upload one run at a time per app: two releases may publish together.
+publish_lock "mac-$name"
 
 # A manifest that exists but does not download stops the script: it may name a newer version.
 assets=$(gh release view "$release" -R "$repo" --json assets -q '.assets[].name')
