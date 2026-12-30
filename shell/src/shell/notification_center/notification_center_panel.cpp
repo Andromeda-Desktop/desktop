@@ -255,7 +255,7 @@ std::string NotificationCenterPanel::contentKey() const {
   std::string key;
   for (const NotificationHistoryEntry& entry : m_notifications->history()) {
     key += std::format(
-        "{}:{}:{}:{}:{:x};", entry.notification.id, nc::ageText(entry.notification), entry.notification.imageData.has_value(),
+        "{}:{}:{}:{}:{:x};", entry.notification.id, nc::ageText(entry.notification), entry.notification.imageData.hash(),
         entry.notification.progress.has_value(), std::hash<std::string>{}(entry.notification.summary + "\n" + entry.notification.body)
     );
   }

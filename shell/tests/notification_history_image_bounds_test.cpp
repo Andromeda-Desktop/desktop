@@ -2,6 +2,7 @@
 #include "notification/notification_manager.h"
 #include "notification_history_test_utils.h"
 #include "test_check.h"
+#include "test_deferred.h"
 #include "util/base64.h"
 
 #include <cstdint>
@@ -70,6 +71,8 @@ int main() {
       const auto id = manager.addOrReplace(NotificationRequest{.appName = "Chat", .summary = "Asha", .body = std::to_string(++messages),
           .imageData = NotificationImageData{.width = w, .height = h, .rowStride = w * channels, .channels = channels,
                                              .data = std::vector<std::uint8_t>(bytes, value)}});
+      // A large one is shrunk on the worker.
+      TEST_CHECK(runDeferredUntil([&] { return manager.findHistoryEntry(id)->notification.imageData.has_value(); }));
       return manager.findHistoryEntry(id)->notification.imageData;
     };
     const auto avatar = keep(512, 512, 200);
@@ -79,8 +82,20 @@ int main() {
     TEST_CHECK(keep(96, 96, 200)->width == 96);
     const auto shot = keep(2628, 1642, 255, 3);
     TEST_CHECK(shot->width == 1314 && shot->height == 821 && shot->rowStride == 1314 * 3 && shot->channels == 3);
+    // A replaced large picture stays until the new one is ready.
+    const auto large = [&](std::uint32_t replaces, std::uint8_t value) {
+      return manager.addOrReplace(NotificationRequest{.replacesId = replaces, .appName = "Camera", .summary = "Photo", .body = "New",
+          .imageData = NotificationImageData{.width = 1920, .height = 1080, .rowStride = 1920 * 4,
+                                             .data = std::vector<std::uint8_t>(1920UL * 1080UL * 4UL, value)}});
+    };
+    const auto photo = large(0, 10);
+    const auto shown = [&] { return manager.findHistoryEntry(photo)->notification.imageData; };
+    TEST_CHECK(!shown().has_value() && runDeferredUntil([&] { return shown().has_value(); }));
+    TEST_CHECK(shown()->width == 1314 && shown()->data.front() == 10);
+    TEST_CHECK(large(photo, 20) == photo && shown().has_value() && shown()->data.front() == 10);
+    TEST_CHECK(runDeferredUntil([&] { return shown()->data.front() == 20; }));
     // A size its buffer does not hold stays as it came: nothing reads past the end.
-    const auto id = manager.addOrReplace(NotificationRequest{.appName = "Chat", .summary = "Asha", .body = "Hi",
+    const auto id =manager.addOrReplace(NotificationRequest{.appName = "Chat", .summary = "Asha", .body = "Hi",
         .imageData = NotificationImageData{.width = 4096, .height = 4096, .rowStride = 4096 * 4,
                                            .data = std::vector<std::uint8_t>(16)}});
     TEST_CHECK(manager.findHistoryEntry(id)->notification.imageData->data.size() == 16);

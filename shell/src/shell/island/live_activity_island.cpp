@@ -3346,7 +3346,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   }
   if (fillBanner) {
     const BannerItem& b = *m_banner;
-    const std::string key = std::to_string(b.id) + "|" + b.icon + "|" + b.desktopEntry + (b.imageData.has_value() ? "|img" : "") +
+    const std::string key = std::to_string(b.id) + "|" + b.icon + "|" + b.desktopEntry + "|" + std::to_string(b.imageData.hash()) +
         (b.danger ? "|critical" : "");
     if (inst.bannerIconKey != key) {
       inst.bannerCircle->setFill(colorSpecFromRole(b.danger ? ColorRole::Danger : ColorRole::Accent));
