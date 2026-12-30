@@ -5,6 +5,7 @@
 #include "i18n/i18n.h"
 #include "notification/notification_filter.h"
 #include "notification/notification_history_store.h"
+#include "notification/notification_image.h"
 #include "pipewire/sound_player.h"
 #include "render/core/image_decoder.h"
 #include "util/file_utils.h"
@@ -260,7 +261,7 @@ void NotificationManager::attachImageLater(uint32_t id, std::vector<std::uint8_t
         out.height = decoded->height;
         out.rowStride = decoded->width * 4;
         out.data = std::move(decoded->pixels);
-        return out;
+        return fittedNotificationImage(std::move(out));
       },
       [this, id, ticket](std::optional<NotificationImageData> image) {
         const auto it = m_imageDecodeIds.find(id);
@@ -269,13 +270,25 @@ void NotificationManager::attachImageLater(uint32_t id, std::vector<std::uint8_t
         }
         m_imageDecodeIds.erase(it);
         if (image.has_value()) {
-          attachImage(id, std::move(*image));
+          attachImage(id, sharedImage(std::move(image)));
         }
       }
   );
 }
 
-void NotificationManager::attachImage(uint32_t id, NotificationImageData image) {
+NotificationImage NotificationManager::sharedImage(NotificationImage image) const {
+  if (!image.has_value()) {
+    return image;
+  }
+  for (const NotificationHistoryEntry& entry : m_history | std::views::reverse) {
+    if (entry.notification.imageData == image) {
+      return entry.notification.imageData;
+    }
+  }
+  return image;
+}
+
+void NotificationManager::attachImage(uint32_t id, const NotificationImage& image) {
   const auto live = m_idToIndex.find(id);
   const auto entry = m_historyIndex.find(id);
   if (live == m_idToIndex.end() && entry == m_historyIndex.end()) {
@@ -290,7 +303,7 @@ void NotificationManager::attachImage(uint32_t id, NotificationImageData image) 
   }
   if (live != m_idToIndex.end()) {
     Notification& n = m_notifications[live->second];
-    n.imageData = std::move(image);
+    n.imageData = image;
     for (auto& [token, cb] : m_eventCallbacks) {
       cb(n, NotificationEvent::Updated);
     }
@@ -430,7 +443,10 @@ uint32_t NotificationManager::store(NotificationRequest request, Source source) 
   const bool persistInHistory = source.persistInHistory;
   auto& actions = request.actions;
   auto& icon = request.icon;
-  auto& imageData = request.imageData;
+  NotificationImage imageData;
+  if (request.imageData.has_value()) {
+    imageData = sharedImage(fittedNotificationImage(std::move(*request.imageData)));
+  }
   auto& category = request.category;
   auto& desktopEntry = request.desktopEntry;
   auto& group = request.group;

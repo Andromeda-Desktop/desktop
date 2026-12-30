@@ -8,6 +8,7 @@
 #include "core/input/cursor_shape.h"
 #include "i18n/i18n.h"
 #include "notification/notification_display_name.h"
+#include "notification/notification_image.h"
 #include "notification/notification_manager.h"
 #include "notification/notification_settings.h"
 #include "net/url_open.h"
@@ -482,7 +483,7 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
   frame->addChild(ui::glyph({.out = &slot.fallback, .glyph = "bell", .glyphSize = Tokens::sizeSymbol * scale, .color = colorSpecFromRole(ColorRole::Label1)}));
   frame->addChild(std::move(image));
   const bool picture = n.imageData.has_value() && isNotificationPicture(*n.imageData);
-  std::shared_ptr<const NotificationImageData> raw = n.imageData.has_value() ? std::make_shared<const NotificationImageData>(*n.imageData) : nullptr;
+  std::shared_ptr<const NotificationImageData> raw = n.imageData.shared();
   slot.icon = n.icon.value_or("");
   if (!picture) {
     slot.raw = raw;

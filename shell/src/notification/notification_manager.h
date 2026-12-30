@@ -374,7 +374,9 @@ private:
   // The newest pending attachImageLater per notification id.
   std::unordered_map<uint32_t, std::uint64_t> m_imageDecodeIds;
   std::uint64_t m_nextImageDecodeId = 0;
-  void attachImage(uint32_t id, NotificationImageData image);
+  void attachImage(uint32_t id, const NotificationImage& image);
+  // The image, with the pixels of an equal one in the history if there is one (a chat's avatar).
+  [[nodiscard]] NotificationImage sharedImage(NotificationImage image) const;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
   Timer m_historyRetentionTimer;
 

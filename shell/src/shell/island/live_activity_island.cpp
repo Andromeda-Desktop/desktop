@@ -527,7 +527,7 @@ bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent eve
         .time = i18n::tr("control-center.detail.notifications.now"),
         .icon = n.icon.value_or(std::string{}),
         .desktopEntry = n.desktopEntry.value_or(std::string{}),
-        .imageData = n.hideContent ? std::nullopt : n.imageData,
+        .imageData = n.hideContent ? NotificationImage{} : n.imageData,
         .actions = std::move(actions),
         // A resident notice lives on as an island activity, so its banner leaves like a normal one.
         .timeoutMs = n.resident ? kDefaultNotificationTimeout : n.timeout,
