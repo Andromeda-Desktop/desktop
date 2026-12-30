@@ -54,31 +54,47 @@ namespace settings {
       }
     };
 
-    // The narrowest a lane stands: room for a long name, and a place to drop into when it holds nothing.
-    constexpr float kLaneMin = 176.0F;
+    // The narrowest a lane stands: room for a long name. Without room for three of those, one that holds nothing keeps
+    // its name and a place to drop into. Both grow with the text.
+    constexpr float kLaneMin = 168.0F;
+    constexpr float kEmptyLaneMin = 84.0F;
 
-    // The panel's width shared by what the lanes hold, none under the narrowest.
-    std::array<float, 3> laneWidths(const std::array<std::size_t, 3>& held, float room) {
+    // The room shared by what the lanes hold, none under its narrowest; nothing when they do not fit beside each other.
+    std::optional<std::array<float, 3>>
+    laneWidths(const std::array<std::size_t, 3>& held, float room, float textScale) {
+      std::array<float, 3> least{};
+      least.fill(kLaneMin * textScale);
+      const auto fit = [&] { return least[0] + least[1] + least[2] <= room; };
+      if (!fit()) {
+        for (std::size_t i = 0; i < held.size(); ++i) {
+          if (held[i] == 0) {
+            least[i] = kEmptyLaneMin * textScale;
+          }
+        }
+      }
+      if (!fit()) {
+        return std::nullopt;
+      }
+      // "+" takes a place too.
+      const auto weight = [&](std::size_t i) { return static_cast<float>(held[i] + 1); };
       std::array<float, 3> widths{};
       float left = room;
-      float weights = 0.0F;
-      for (const std::size_t count : held) {
-        weights += static_cast<float>(count + 1); // "+" takes a place too
-      }
-      std::array<bool, 3> narrow{};
-      float shared = weights;
-      for (std::size_t i = 0; i < held.size(); ++i) {
-        const auto weight = static_cast<float>(held[i] + 1);
-        if (room * weight / weights < kLaneMin) {
-          narrow[i] = true;
-          widths[i] = kLaneMin;
-          left -= kLaneMin;
-          shared -= weight;
+      float shared = weight(0) + weight(1) + weight(2);
+      // What a lane at its narrowest takes over its share, the others give, which can bring one of them there too.
+      for (bool again = true; again;) {
+        again = false;
+        for (std::size_t i = 0; i < held.size(); ++i) {
+          if (widths[i] == 0.0F && left * weight(i) / shared < least[i]) {
+            widths[i] = least[i];
+            left -= least[i];
+            shared -= weight(i);
+            again = shared > 0.0F;
+          }
         }
       }
       for (std::size_t i = 0; i < held.size(); ++i) {
-        if (!narrow[i]) {
-          widths[i] = std::max(kLaneMin, left * static_cast<float>(held[i] + 1) / shared);
+        if (widths[i] == 0.0F) {
+          widths[i] = left * weight(i) / shared;
         }
       }
       return widths;
@@ -88,6 +104,7 @@ namespace settings {
       Flex* column = nullptr;
       Flex* chips = nullptr; // wraps the chips and "+"
       Flex* mark = nullptr;  // where a dragged chip would land
+      Node* add = nullptr;   // "+"
       std::vector<Node*> nodes;
     };
 
@@ -142,7 +159,8 @@ namespace settings {
         }
         const float wide = lane.mark->width();
         if (lane.nodes.empty()) {
-          lane.mark->setPosition(0.0F, 0.0F);
+          const float beside = lane.add != nullptr ? lane.add->x() - wide * 1.5F : 0.0F;
+          lane.mark->setPosition(std::max(0.0F, beside), 0.0F);
         } else if (drop->at < lane.nodes.size()) {
           const Node* chip = lane.nodes[drop->at];
           lane.mark->setPosition(chip->x() - wide * 1.5F, chip->y());
@@ -204,25 +222,30 @@ namespace settings {
       }
     }
 
-    auto panel = ui::row({
-        .align = FlexAlign::Stretch,
-        .gap = Tokens::spaceP12 * scale,
-        .padding = Tokens::spaceP12 * scale,
-        // See-through over the wallpaper, as the bar's own glass is.
-        .fill = colorSpecFromRole(materialRole(), Style::reduceTransparency() ? 1.0F : kPanelTint),
-        .radius = Style::scaledRadius(Tokens::radiusR12, scale),
-        .fillWidth = true,
-    });
-
     std::array<std::size_t, 3> holds{};
     for (std::size_t i = 0; i < kLanes.size(); ++i) {
       std::vector<std::string> path = first;
       path.back() = std::string(kLanes[i]);
       holds[i] = shownLane(cfg, path).size();
     }
-    // Inside the drawing's padding, the panel's and the two gaps between lanes.
-    const auto widths =
-        laneWidths(holds, metrics::liveContentWidth() - 2.0F * Tokens::spaceP16 - 4.0F * Tokens::spaceP12);
+    // Inside the drawing's padding and the panel's, which also stands between the lanes.
+    const float room = std::max(0.0F, metrics::liveContentWidth() - 2.0F * (Tokens::spaceP16 + Tokens::spaceP12));
+    const float textScale = ctx.renderer != nullptr ? ctx.renderer->textScale() : 1.0F;
+    // A window too narrow for the lanes beside each other has them one under the other, each over the whole width.
+    const auto beside = laneWidths(holds, room - 2.0F * Tokens::spaceP12, textScale);
+
+    auto panel = ui::flex(
+        beside.has_value() ? FlexDirection::Horizontal : FlexDirection::Vertical,
+        {
+            .align = FlexAlign::Stretch,
+            .gap = Tokens::spaceP12 * scale,
+            .padding = Tokens::spaceP12 * scale,
+            // See-through over the wallpaper, as the bar's own glass is.
+            .fill = colorSpecFromRole(materialRole(), Style::reduceTransparency() ? 1.0F : kPanelTint),
+            .radius = Style::scaledRadius(Tokens::radiusR12, scale),
+            .fillWidth = true,
+        }
+    );
 
     const auto lanes = std::make_shared<Lanes>();
     for (std::size_t laneIndex = 0; laneIndex < kLanes.size(); ++laneIndex) {
@@ -235,9 +258,8 @@ namespace settings {
           : laneIndex == 1                    ? FlexJustify::Center
                                               : FlexJustify::End;
 
-      auto column = ui::column(
-          {.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * scale, .width = widths[laneIndex] * scale}
-      );
+      const float laneWidth = (beside.has_value() ? (*beside)[laneIndex] : room) * scale;
+      auto column = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * scale, .width = laneWidth});
       auto caption = ui::row({.justify = side, .fillWidth = true});
       caption->addChild(
           ui::label({
@@ -284,6 +306,9 @@ namespace settings {
           }
         };
         const auto drag = std::make_shared<Drag>();
+        // A group is taken apart in its own settings, never with one press here.
+        const bool removable = !fixed && !group;
+        const float crossWidth = removable ? Tokens::sizeControlS * scale : 0.0F;
         Button* handle = nullptr;
         auto press = ui::button({
             .out = &handle,
@@ -339,12 +364,13 @@ namespace settings {
             showMark(*lanes, drag->drop);
           });
         }
+        // A name longer than its lane ends in "…", so its "×" stays in the lane.
+        handle->setMaxWidth(std::max(Tokens::sizeControlS * scale, laneWidth - crossWidth));
         if (!enabled) {
           press->setOpacity(0.5F);
         }
         chip->addChild(std::move(press));
-        // A group is taken apart in its own settings, never with one press here.
-        if (!fixed && !group) {
+        if (removable) {
           chip->addChild(
               page_rows::iconButton(
                   "close", i18n::tr("settings.bar-page.take-off", "item", name), scale,
@@ -363,7 +389,7 @@ namespace settings {
       }
 
       if (!fixed) {
-        chips->addChild(
+        lane.add = chips->addChild(
             page_rows::iconButton(
                 "add", i18n::tr("settings.entities.widget.add"), scale,
                 [open = editor.openWidgetAddPopup, path] {

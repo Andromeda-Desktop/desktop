@@ -2057,13 +2057,9 @@ if build_tests
       'clipboard_persistence_model',
       'clipboard_storage_permissions',
       'note_reminders',
-      'notes_capture',
       'notes_card',
       'notes_card_model',
-      'notes_model',
-      'notes_phrase',
       'notes_service',
-      'notes_store',
       'secret_service_state',
       'secret_store',
       'security_primitives',
@@ -2477,9 +2473,8 @@ if build_tests
     )}
   endforeach
 
-  # Native objects and source locations let the symbol check see definitions before linking.
-  _group_test_options = ['b_ndebug=false', 'b_lto=false']
-  _group_test_args = _quick_args + ['-Werror=return-type'] + (get_option('debug') ? [] : ['-g1'])
+  _group_test_options = _desk_ui_sp.get_variable('desk_group_test_options')
+  _group_test_args = _quick_args + _desk_ui_sp.get_variable('desk_group_test_args')
 
   # As _feature_pch_dep, with the flags of a test program.
   _test_pch_dep = declare_dependency()
@@ -2546,7 +2541,7 @@ if build_tests
 
     if _program != ''
       _dispatcher = configure_file(
-        input: 'tests/test_main.cpp.in',
+        input: _desk_ui_sp.get_variable('desk_test_main'),
         output: _program + '.cpp',
         configuration: {'TEST_NAMES': '"' + '", "'.join(_names) + '"'},
       )
@@ -2601,8 +2596,7 @@ if build_tests
     alias_target(_feature + '-tests', _exes, noctalia_calc_module)
   endforeach
   test('test_symbol_clashes', find_program('python3'),
-    args: [meson.project_source_root() / '..' / 'tools' / 'test-symbol-clashes.py',
-           find_program('nm').full_path()] + _group_test_exes,
+    args: [_desk_ui_sp.get_variable('desk_test_symbol_clashes'), find_program('nm').full_path()] + _group_test_exes,
     timeout: 120,
   )
 
@@ -2777,6 +2771,7 @@ if build_tests
 
   speaker_auto_mute_exe = executable('speaker_auto_mute_test',
     sources: files('tests/speaker_auto_mute_test.cpp', 'src/pipewire/speaker_auto_mute.cpp'),
+    dependencies: desk_ui_dep.partial_dependency(includes: true),
     include_directories: include_directories('.', 'src'),
     link_args: ['-Wl,--wrap=open,--wrap=open64,--wrap=ioctl,--wrap=close'],
     override_options: ['b_ndebug=false'],

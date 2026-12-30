@@ -1,4 +1,5 @@
 #include "archive_listing.h"
+#include "tests/test_main.h"
 
 #include <print>
 #include <string>
@@ -23,7 +24,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(archive_listing) {
   // Most zips have no record for a folder that only holds files: "docs" and "docs/sub" exist only as path parts.
   const std::vector<FileOpsClient::ArchiveEntry> entries{
       {.path = "docs/a.txt", .kind = "file", .size = 5, .mtime = 1, .isDir = false},

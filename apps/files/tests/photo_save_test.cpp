@@ -2,6 +2,7 @@
 // replace a file, and every save can be taken back.
 #include "photo_save.h"
 
+#include "tests/test_main.h"
 #include "ui/files/photo_parts.h"
 
 #include <cstdio>
@@ -111,7 +112,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(photo_save) {
   std::string base = fs::temp_directory_path() / "photo-save-XXXXXX";
   if (::mkdtemp(base.data()) == nullptr) {
     return 1;

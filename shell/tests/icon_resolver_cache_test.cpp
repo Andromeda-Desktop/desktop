@@ -1,5 +1,5 @@
 #include "system/icon_resolver.h"
-#include "test_check.h"
+#include "tests/test_check.h"
 #include "tests/test_main.h"
 
 #include <chrono>

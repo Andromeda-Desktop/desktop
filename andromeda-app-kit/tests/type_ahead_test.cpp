@@ -1,3 +1,4 @@
+#include "tests/test_main.h"
 #include "ui/files/type_ahead.h"
 
 #include <print>
@@ -15,7 +16,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(type_ahead) {
   const std::vector<std::string> names{"Andromeda", "budget.ods", "Résumé.pdf", "report.pdf", "roadmap.md", "zeta"};
   const auto name = [&](std::size_t i) -> std::string_view { return names[i]; };
   const auto t0 = TypeAhead::Clock::now();

@@ -1,6 +1,7 @@
 #include "app/state_store.h"
 
 #include "core/timer_manager.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -26,7 +27,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(state_store) {
   char tmpl[] = "/tmp/desk-app-state-XXXXXX";
   const std::filesystem::path dir = ::mkdtemp(tmpl);
   ::setenv("XDG_STATE_HOME", dir.c_str(), 1);

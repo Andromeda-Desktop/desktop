@@ -1,4 +1,5 @@
 #include "picker_targets.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -18,7 +19,7 @@ namespace {
   }
 }
 
-int main() {
+TEST_MAIN(picker_targets) {
   char path[] = "/tmp/andromeda-picker-batch-XXXXXX";
   expect(::mkdtemp(path) != nullptr, "create scratch directory");
   const fs::path dir = path;
@@ -61,4 +62,5 @@ int main() {
 
   fs::remove_all(dir);
   std::cout << "picker_targets_test: ok\n";
+  return 0;
 }

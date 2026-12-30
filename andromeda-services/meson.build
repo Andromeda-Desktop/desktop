@@ -29,7 +29,8 @@ if get_option('buildtype') in ['release', 'plain']
 endif
 
 # core/log, core/poll_source and util/* live in andromeda-ui for now.
-_desk_ui_dep = subproject('andromeda-ui').get_variable('desk_ui_dep')
+_desk_ui_sp = subproject('andromeda-ui')
+_desk_ui_dep = _desk_ui_sp.get_variable('desk_ui_dep')
 
 _deps = [
   _desk_ui_dep,
@@ -184,6 +185,22 @@ if not get_option('tests').disabled()
     dependencies: _deps, include_directories: _inc))
   test('requested', executable('requested_test', 'tests/requested_test.cpp', link_with: desk_system_lib,
     dependencies: _deps, include_directories: _inc))
+  _notes_tests = ['notes_capture', 'notes_model', 'notes_phrase', 'notes_store']
+  _notes_test_sources = []
+  foreach _name : _notes_tests
+    _notes_test_sources += files('tests' / (_name + '_test.cpp'))
+  endforeach
+  _notes_test_exe = executable('test-notes', _notes_test_sources,
+    configure_file(input: _desk_ui_sp.get_variable('desk_test_main'), output: 'test-notes.cpp',
+      configuration: {'TEST_NAMES': '"' + '", "'.join(_notes_tests) + '"'}),
+    link_with: desk_system_lib, dependencies: _deps, include_directories: _inc,
+    override_options: _desk_ui_sp.get_variable('desk_group_test_options'),
+    cpp_args: _desk_ui_sp.get_variable('desk_group_test_args'))
+  foreach _name : _notes_tests
+    test(_name, _notes_test_exe, args: [_name], timeout: 300)
+  endforeach
+  test('test_symbol_clashes', find_program('python3'),
+    args: [_desk_ui_sp.get_variable('desk_test_symbol_clashes'), find_program('nm').full_path(), _notes_test_exe], timeout: 120)
   _dbus_run_session = find_program('dbus-run-session', required: false)
   if _dbus_run_session.found()
     test('picture_text_client', _dbus_run_session, args: ['--',

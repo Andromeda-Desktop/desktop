@@ -1,5 +1,6 @@
 #include "osc1337.h"
 #include "osc_frame.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <random>
@@ -44,7 +45,7 @@ std::string file(const std::string& args) { return "\x1b]1337;File=" + args + ":
 
 } // namespace
 
-int main() {
+TEST_MAIN(osc1337) {
   std::random_device rd;
   seed = rd();
   std::mt19937 rng(seed);
