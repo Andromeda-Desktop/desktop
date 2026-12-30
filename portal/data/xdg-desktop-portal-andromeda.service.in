@@ -11,5 +11,8 @@ BusName=org.freedesktop.impl.portal.desktop.andromeda
 ExecStart=@libexecdir@/xdg-desktop-portal-andromeda
 Restart=on-failure
 RestartSec=5s
+# 75: no compositor, or it closed the display. No restart: the next request over D-Bus starts the portal again.
+# Not SuccessExitStatus=: after a clean end without the bus name, who asked for it waits instead of getting an error.
+RestartPreventExitStatus=75
 # The LP-E cores' slice, with the desktop's other background daemons (docs/power.md, program step 7).
 Slice=background.slice

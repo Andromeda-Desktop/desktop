@@ -2546,7 +2546,7 @@ if build_tests
     timeout: 60,
   )
   test('display_gone_at_start', find_program('python3'),
-    args: [files('tests/display_gone_at_start_test.py'), noctalia_exe],
+    args: [meson.project_source_root() / '..' / 'tests' / 'display_gone_at_start_test.py', noctalia_exe, 'lock'],
     depends: [noctalia_exe, noctalia_shell_module],
     timeout: 60,
   )
