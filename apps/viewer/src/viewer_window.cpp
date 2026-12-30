@@ -4578,8 +4578,8 @@ namespace viewer {
                 }
                 m_saving = false;
                 m_losses.saves = 0;
-                checkFile(); // what others wrote during the save was left alone until now
                 if (!ok) {
+                  checkFile(); // what others wrote during the save was left alone until now
                   if (placed->other) {
                     askChanged(*placed->other, then);
                     return;
@@ -4602,6 +4602,7 @@ namespace viewer {
                   rebuild(kAllParts); // the sidebar names the file too
                 }
                 m_identity = placed->file;
+                checkFile();
                 if (!m_lost || m_savedDepth) { // else changes wait for the next helper
                   m_savedDepth = depth;
                 }
