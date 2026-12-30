@@ -2545,6 +2545,11 @@ if build_tests
     depends: [noctalia_exe, noctalia_shell_module],
     timeout: 60,
   )
+  test('display_gone_at_start', find_program('python3'),
+    args: [files('tests/display_gone_at_start_test.py'), noctalia_exe],
+    depends: [noctalia_exe, noctalia_shell_module],
+    timeout: 60,
+  )
 
   screencopy_connection_isolation_exe = executable('screencopy_connection_isolation_test',
     sources: files('tests/screencopy_connection_isolation_test.cpp') + [_wlr_screencopy_test_server_h, _wlr_screencopy_code],
