@@ -268,6 +268,7 @@ namespace andromeda {
     if (watch->subsurface != nullptr) {
       watch->view->refreshSubsurfaceCrop();
     }
+    watch->view->noteChanges(watch->surface);
   }
 
   void View::onViewSurfaceMap(wl_listener* listener, void* /*data*/) {
@@ -283,6 +284,7 @@ namespace andromeda {
     watch = wl_container_of(listener, watch, unmap);
     watch->view->m_commitLook.forget();
     watch->view->refreshCaptureHidden();
+    watch->view->noteChanges(nullptr);
   }
 
   void View::onViewSurfaceNewSubsurface(wl_listener* listener, void* data) {

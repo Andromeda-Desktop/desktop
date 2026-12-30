@@ -1,4 +1,5 @@
 #pragma once
+#include "agent/change_map.h"
 #include "config/window_position.h"
 #include "core/animation.h"
 #include "layout/layout.h"
@@ -193,6 +194,15 @@ namespace andromeda {
     // Hides the capture tree behind a black rectangle of the window's size, so a window capture shows no content,
     // while any mapped surface of the window (its subsurfaces and popups included) is secure (dsk_surface_v1.set_secure).
     void refreshCaptureHidden();
+    struct ChangeReport {
+      agent::Changes changes;
+      int width = 0;
+      int height = 0;
+      uint32_t quietMs = 0;
+    };
+    // What changed in the content box since the `rev` of an earlier report; 0 for the first look. The window's popups
+    // are not part of it.
+    [[nodiscard]] ChangeReport observeChanges(uint64_t since);
     // dsk_surface_v1.set_capture_excluded: output captures leave the window and its shadow out.
     void setCaptureExcluded(bool excluded);
     // The last refreshCaptureHidden result; IPC windows report it as capture_blocked (the share picker's lock tile).
@@ -743,12 +753,20 @@ namespace andromeda {
       DeferToCaller,
     };
 
+    struct ObservedChanges {
+      agent::ChangeMap map;
+      uint64_t askedNs = 0;
+      uint64_t changedNs = 0;
+    };
+
     struct ViewSurfaceWatch {
       View* view = nullptr;
       wlr_surface* surface = nullptr;
       wlr_subsurface* subsurface = nullptr;
       ContentType contentType = ContentType::None;
       uint64_t frames = 0;
+      // Where the change map last saw it, in the content box; empty while it is not mapped.
+      wlr_box noted{};
       std::unique_ptr<FrameTimes> times;  // of a game
       std::unique_ptr<FrameLimit> limit; // while the window has one
       wl_listener commit{};
@@ -760,6 +778,9 @@ namespace andromeda {
     };
 
     void paceFrame(ViewSurfaceWatch& watch);
+    // Writes what `committed` drew (null: only what moved, showed or hid) to the change map, if someone observes.
+    void noteChanges(wlr_surface* committed);
+    void noteSurfaceBoxes();
 
     static void onMap(wl_listener* listener, void* data);
     static void onUnmap(wl_listener* listener, void* data);
@@ -1482,6 +1503,9 @@ namespace andromeda {
     float m_overviewOpacity = 1.0F;
     AnimatedValue m_peekFade{1.0};
     std::vector<std::unique_ptr<ViewSurfaceWatch>> m_viewSurfaceWatches;
+    // Exists while an agent observes the window.
+    std::unique_ptr<ObservedChanges> m_observed;
+    uint64_t m_observedRev = 0;
     std::optional<FloatRestore> m_maximizeRestore;
     // Set by a ClientSizedRestore and cleared by the next size request: the client's answer places the float.
     bool m_placeWhenClientSized = false;

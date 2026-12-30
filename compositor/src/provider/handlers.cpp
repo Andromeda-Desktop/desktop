@@ -217,6 +217,43 @@ namespace andromeda {
       return context.windows();
     }
 
+    std::expected<window_changes::Result, Error> handle(Context& context, const window_changes::Args& args) {
+      const auto view = context.resolveWindow(args.id, window_changes::kExample);
+      if (!view) {
+        return std::unexpected(view.error());
+      }
+      if (args.since.value_or(0) < 0) {
+        return std::unexpected(Error{
+            ErrorCode::InvalidArgument, "since is negative", "pass the rev of an earlier call, or leave it out",
+            std::string(window_changes::kExample)
+        });
+      }
+      if (context.server().sessionLocked() || (*view)->captureBlocked()) {
+        return std::unexpected(Error{
+            ErrorCode::PermissionDenied, "this window cannot be observed now",
+            "the screen is locked, or the window is kept out of captures", std::string(window_changes::kExample)
+        });
+      }
+      const View::ChangeReport report = (*view)->observeChanges(static_cast<uint64_t>(args.since.value_or(0)));
+      WindowChanges out{
+          .rev = static_cast<int64_t>(report.changes.rev),
+          .width = static_cast<uint32_t>(report.width),
+          .height = static_cast<uint32_t>(report.height),
+          .whole = report.changes.whole,
+          .areas = {},
+          .quiet_ms = report.quietMs,
+      };
+      for (const agent::Rect& area : report.changes.rects) {
+        out.areas.push_back({
+            .x = static_cast<uint32_t>(area.x),
+            .y = static_cast<uint32_t>(area.y),
+            .width = static_cast<uint32_t>(area.width),
+            .height = static_cast<uint32_t>(area.height),
+        });
+      }
+      return out;
+    }
+
     std::expected<window_focus::Result, Error> handle(Context& context, const window_focus::Args& args) {
       const auto view = context.resolveWindow(args.id, window_focus::kExample);
       if (!view) {

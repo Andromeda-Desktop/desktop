@@ -29,6 +29,10 @@ namespace andromeda::agent {
     static constexpr int kTile = 32;
     static constexpr std::size_t kMaxRects = 8;
 
+    ChangeMap() = default;
+    // Counts on from `rev`, so a reader of an earlier map of this window is told to look at the whole of it.
+    explicit ChangeMap(std::uint64_t rev) : m_rev(rev) {}
+
     // Does nothing when the size is the same.
     void resize(int width, int height);
     void mark(const Rect& area);

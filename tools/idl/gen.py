@@ -12,7 +12,7 @@ IDL format (one file per domain; the files of one module merge into one manifest
     permission = "windows"             # read | windows | input | settings | files | apps | system
     reversible = true
     sensitive = false
-    binds = "workspace-switch"         # the existing handler (IPC command or msg action) the provider calls
+    binds = "workspace-switch"         # the existing IPC command or msg action the provider calls; absent for none
 
     [[type]]
     name = "Workspace"                 # CamelCase
@@ -54,7 +54,7 @@ ACTION_NAME = re.compile(r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")
 FIELD_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 TYPE_NAME = re.compile(r"^[A-Z][A-Za-z0-9]*$")
 ACTION_KEYS = {"name", "description", "args", "result", "events", "permission", "reversible", "sensitive", "binds"}
-ACTION_REQUIRED = ACTION_KEYS - {"args", "events"}
+ACTION_REQUIRED = ACTION_KEYS - {"binds", "args", "events"}
 ARG_KEYS = {"name", "type", "required", "description", "example"}
 FIELD_KEYS = {"name", "type", "description"}
 EXAMPLE_VALUES = {"bool": "true", "i64": "0", "u32": "1", "f64": "1.0", "string": "text", "id": "w1"}
@@ -152,7 +152,7 @@ def load(paths: list[Path], module: str) -> dict:
                 raise IdlError(f"{where}: permission '{permission}' is not one of {', '.join(PERMISSIONS)}")
             if not expect(raw, "description", str, where).strip():
                 raise IdlError(f"{where}: empty description")
-            if not expect(raw, "binds", str, where).strip():
+            if "binds" in raw and not expect(raw, "binds", str, where).strip():
                 raise IdlError(f"{where}: empty binds")
             args = []
             for arg in raw.get("args", []):
@@ -191,7 +191,7 @@ def load(paths: list[Path], module: str) -> dict:
                 "permission": permission,
                 "reversible": expect(raw, "reversible", bool, where),
                 "sensitive": expect(raw, "sensitive", bool, where),
-                "binds": raw["binds"],
+                "binds": raw.get("binds"),
             }
     for type_ in types.values():
         for field in type_["fields"]:
@@ -469,7 +469,7 @@ def gen_cpp(manifest: dict, namespace: str, context: str, digest: str) -> str:
         out += [
             f"namespace {ns} {{",
             f"  inline constexpr std::string_view kName = {cpp_string(action['name'])};",
-            f"  inline constexpr std::string_view kBinds = {cpp_string(action['binds'])};",
+            *([f"  inline constexpr std::string_view kBinds = {cpp_string(action['binds'])};"] if action["binds"] else []),
             f"  inline constexpr std::string_view kExample = {cpp_string(action['example'])};",
             f"  inline constexpr std::array<std::string_view, {len(action['args'])}> kArgNames = {{{names}}};",
             "  struct Args {",

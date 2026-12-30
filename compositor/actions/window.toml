@@ -12,6 +12,38 @@ fields = [
   { name = "minimized", type = "bool" },
 ]
 
+[[type]]
+name = "Area"
+fields = [
+  { name = "x", type = "u32" },
+  { name = "y", type = "u32" },
+  { name = "width", type = "u32" },
+  { name = "height", type = "u32" },
+]
+
+[[type]]
+name = "WindowChanges"
+fields = [
+  { name = "rev", type = "i64", description = "pass it as since in the next call" },
+  { name = "width", type = "u32", description = "of the window's content, in logical pixels, as the areas are" },
+  { name = "height", type = "u32" },
+  { name = "whole", type = "bool", description = "first look or a new size: look at the whole window" },
+  { name = "areas", type = "list<Area>", description = "at most 8, covering every change; empty when nothing changed" },
+  { name = "quiet_ms", type = "u32", description = "time since the last change" },
+]
+
+[[action]]
+name = "window.changes"
+description = "Say where a window changed since an earlier call, without a picture. Its menus and popups are not included."
+args = [
+  { name = "id", type = "id", description = "window id", example = "w1" },
+  { name = "since", type = "optional<i64>", description = "rev of the earlier call; absent for the first look", example = "12" },
+]
+result = "WindowChanges"
+permission = "read"
+reversible = true
+sensitive = false
+
 [[action]]
 name = "window.list"
 description = "List the mapped windows."
