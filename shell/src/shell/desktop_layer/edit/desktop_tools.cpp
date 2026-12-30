@@ -32,15 +32,15 @@ namespace {
   // The value of the tile that takes the lock screen's picture.
   constexpr std::string_view kLockPicture = "lock-screen";
 
-  struct Toggle {
+  struct ClockSwitch {
     const char* key;
     const char* name;
     bool desktop_clock::Settings::* value;
   };
   constexpr std::array kToggles{
-      Toggle{"behind", "editor.clock.depth", &desktop_clock::Settings::behind},
-      Toggle{"date", "editor.clock.date", &desktop_clock::Settings::date},
-      Toggle{"stacked", "editor.clock.stacked", &desktop_clock::Settings::stacked},
+      ClockSwitch{"behind", "editor.clock.depth", &desktop_clock::Settings::behind},
+      ClockSwitch{"date", "editor.clock.date", &desktop_clock::Settings::date},
+      ClockSwitch{"stacked", "editor.clock.stacked", &desktop_clock::Settings::stacked},
   };
 
   Color accentInk() { return rgbaHex(Tokens::schemeDark.accentText); }
@@ -205,7 +205,7 @@ editor::ClockTools DesktopTools::clockTools(const std::string& screen) const {
         static_cast<float>(clock.width > 0 ? clock.width : face.width));
   }
   set(editor::ClockSlider::Size, Tokens::componentDesktopClockSizeMin, Tokens::componentDesktopClockSizeMax, clock.size);
-  for (const Toggle& toggle : kToggles) {
+  for (const ClockSwitch& toggle : kToggles) {
     tools.toggles.push_back({.name = i18n::tr(toggle.name), .on = clock.*toggle.value});
   }
   fillInk(tools, widget, clock);
