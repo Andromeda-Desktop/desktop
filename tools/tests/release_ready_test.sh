@@ -32,6 +32,11 @@ for name in check-packages check-arch check-ubuntu check-tla; do
 done
 git init -q -b main .
 commit() { echo "$1" > "$2"; git add -A; git commit -qm "$1"; git rev-parse HEAD; }
+# More commits than fit in one argument of a program.
+for ((i = 1; i <= 3000; i++)); do
+  printf 'commit refs/heads/main\ncommitter t <t@example.invalid> %d +0000\ndata 0\n\n' "$i"
+done | git fast-import --quiet
+git reset -q
 released=$(commit released code)
 one=$(commit one code) two=$(commit two code) three=$(commit three code)
 reset_indexes() {
