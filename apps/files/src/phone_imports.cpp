@@ -12,20 +12,30 @@ namespace phone_imports {
   namespace {
     fs::path stateFile() { return fs::path(g_get_user_state_dir()) / "andromeda" / "files" / "phone-imports.json"; }
 
+    // A phone's id names its list of photos, "dest:<id>" its folder; another "<name>:<id>" is a newer version's.
+    bool understood(const std::string& key, const nlohmann::json& value) {
+      if (key.starts_with("dest:")) {
+        return value.is_string();
+      }
+      return key.contains(':') || value.is_array();
+    }
+
     nlohmann::json read() {
       const auto text = readStateFile(stateFile());
       auto doc = text ? nlohmann::json::parse(*text, nullptr, false) : nlohmann::json();
-      return doc.is_object() ? std::move(doc) : nlohmann::json::object();
+      if (!doc.is_object()) {
+        return nlohmann::json::object();
+      }
+      // A bad entry is in the copy that the first save keeps, and in no later file.
+      for (auto it = doc.begin(); it != doc.end();) {
+        it = understood(it.key(), it.value()) ? std::next(it) : doc.erase(it);
+      }
+      return doc;
     }
 
-    // A phone's id names its list of photos, "dest:<id>" its folder.
     bool whole(const nlohmann::json& doc) {
-      if (!doc.is_object()) {
-        return false;
-      }
-      return std::ranges::all_of(doc.items(), [](const auto& entry) {
-        std::vector<std::string> photos;
-        return entry.key().starts_with("dest:") ? entry.value().is_string() : takeStrings(entry.value(), photos);
+      return doc.is_object() && std::ranges::all_of(doc.items(), [](const auto& entry) {
+        return understood(entry.key(), entry.value());
       });
     }
 
@@ -56,6 +66,9 @@ namespace phone_imports {
     }
     if (std::ranges::find(photos, nlohmann::json(photo)) == photos.end()) {
       photos.push_back(photo);
+      if (photos.size() > kMostImported) {
+        photos.erase(photos.begin(), photos.end() - static_cast<std::ptrdiff_t>(kMostImported));
+      }
       save(doc);
     }
   }

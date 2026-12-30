@@ -372,9 +372,36 @@ namespace {
   }
 }
 
+namespace {
+  // What a newer version wrote in the manifest stays through a read, a change and a save.
+  void newerKeyTests() {
+    using namespace shelf;
+    namespace fs = std::filesystem;
+    char home[] = "/tmp/shelf-newer-XXXXXX";
+    TEST_CHECK(::mkdtemp(home));
+    const fs::path base = home;
+    const auto state = base / "shelf.json";
+    std::ofstream(state) << R"({"version":1,"output":"","right":true,"position":0.5,"sort":"name",)"
+                            R"("held":[["file:///a",1,"",{"note":"one"}],["file:///b",1,"file:///mnt","blue"]],)"
+                            R"("owned":[["Shelf-1.txt",2,3,0,"sha"]]})";
+    auto files = HeldFiles::read(andromeda::StateFile(state), base);
+    TEST_CHECK(files.entries().size() == 2 && files.captures().size() == 1);
+    TEST_CHECK(files.park({"/c", "/a"}, 5).empty());
+    const auto undo = files.remove({files.entries()[2].id}, 6);
+    TEST_CHECK(files.restore(undo) == 1);
+    const std::string saved = files.encode();
+    TEST_CHECK(saved.contains(R"("sort":"name")") && saved.contains(R"(["file:///c",5])"));
+    TEST_CHECK(saved.contains(R"(["file:///a",5,"",{"note":"one"}])"));
+    TEST_CHECK(saved.contains(R"(["file:///b",1,"file:///mnt","blue"])"));
+    TEST_CHECK(saved.contains(R"(["Shelf-1.txt",2,3,0,"sha"])"));
+    fs::remove_all(base);
+  }
+} // namespace
+
 TEST_MAIN(shelf) {
   using namespace shelf;
   namespace fs = std::filesystem;
+  newerKeyTests();
   recentTests();
   HeldFiles files;
   TEST_CHECK(files.park({"/a", "/b", "/c"}, 1).empty());

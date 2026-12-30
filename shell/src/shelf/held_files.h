@@ -27,6 +27,7 @@ namespace shelf {
     Time parked;
     Id id;
     std::filesystem::path drive = {}; // the mount point that held it when last seen; empty on the root file system
+    std::string more = {};            // a newer version's elements of the entry, as a JSON list
   };
   struct Capture {
     std::filesystem::path path;
@@ -37,6 +38,7 @@ namespace shelf {
     std::shared_ptr<std::atomic<Id>> lease = std::make_shared<std::atomic<Id>>(0);
     Id generation = 0;
     std::shared_ptr<void> pending; // live import lock; not part of the manifest
+    std::string more = {};         // as Held::more
     [[nodiscard]] bool deleting() const { return (lease->load() & 1U) != 0; }
     bool operator==(const Capture&) const = default;
   };
@@ -74,6 +76,7 @@ namespace shelf {
     std::vector<Held> m_items;
     std::vector<Capture> m_captures;
     Id m_next = 1;
+    std::string m_more; // a newer version's keys of the manifest, as a JSON object
   };
 
   // Which held files are there, looked up on a worker thread.

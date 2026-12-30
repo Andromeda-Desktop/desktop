@@ -1,10 +1,10 @@
 #pragma once
 
 #include "protocols/async_file_writer.h"
+#include "protocols/json_unknown_keys.h"
 
 #include <filesystem>
 #include <functional>
-#include <initializer_list>
 #include <nlohmann/json_fwd.hpp>
 #include <optional>
 #include <string>
@@ -36,6 +36,5 @@ bool writeStateFile(const std::filesystem::path& path, std::string_view content)
 // Adds the strings of a JSON list to `out`; false when it is not a list or holds something else.
 bool takeStrings(const nlohmann::json& list, std::vector<std::string>& out);
 
-// An entry may hold keys of a newer version: unknownKeys() keeps them, as JSON, and withKeys() puts them back.
-[[nodiscard]] std::string unknownKeys(const nlohmann::json& entry, std::initializer_list<const char*> known);
-[[nodiscard]] nlohmann::json withKeys(const std::string& unknown, nlohmann::json entry);
+using andromeda::unknownKeys;
+using andromeda::withKeys;

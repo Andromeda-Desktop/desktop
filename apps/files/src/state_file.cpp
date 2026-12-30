@@ -75,20 +75,3 @@ bool takeStrings(const nlohmann::json& list, std::vector<std::string>& out) {
   }
   return whole;
 }
-
-std::string unknownKeys(const nlohmann::json& entry, std::initializer_list<const char*> known) {
-  nlohmann::json rest = entry;
-  for (const char* key : known) {
-    rest.erase(key);
-  }
-  return rest.empty() ? std::string() : rest.dump();
-}
-
-nlohmann::json withKeys(const std::string& unknown, nlohmann::json entry) {
-  if (unknown.empty()) {
-    return entry;
-  }
-  auto all = nlohmann::json::parse(unknown);
-  all.update(entry);
-  return all;
-}

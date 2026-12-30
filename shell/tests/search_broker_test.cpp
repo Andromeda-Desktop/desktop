@@ -14,6 +14,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
 #include <unistd.h>
@@ -244,6 +245,22 @@ TEST_MAIN(search_broker) {
       TEST_CHECK(!text.contains("earlier") && !text.contains("later") && !text.contains("good"));
     }
   }
+
+  // A provider's history over the limit keeps the results used last.
+  auto numbers = nlohmann::json::object();
+  auto times = nlohmann::json::object();
+  for (std::size_t i = 0; i <= UsageTracker::kMaxUsedPerProvider; ++i) {
+    numbers["Apps"]["r" + std::to_string(i)] = 1;
+    times["Apps"]["r" + std::to_string(i)] = 100 + i;
+  }
+  std::ofstream(counts, std::ios::trunc) << numbers.dump();
+  std::ofstream(std::filesystem::path(FileUtils::stateDir()) / "usage_times.json", std::ios::trunc) << times.dump();
+  UsageTracker().record("Apps", "new");
+  TEST_CHECK(waitWritesLanded());
+  UsageTracker trimmed;
+  TEST_CHECK(trimmed.getCount("Apps", "new") == 1 && trimmed.getCount("Apps", "r2") == 1);
+  TEST_CHECK(trimmed.getCount("Apps", "r0") == 0 && trimmed.getCount("Apps", "r1") == 0);
+  TEST_CHECK(trimmed.recent().size() == UsageTracker::kMaxUsedPerProvider);
 
   removeTree(state);
   return 0;

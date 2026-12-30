@@ -96,6 +96,21 @@ int main() {
     many.note({.path = "/v" + std::to_string(i), .position = 20, .length = 100, .at = i});
   }
   expect(many.entries().size() == WatchHistory::kMost && many.entries().front().path == "/v399", "the oldest entries go");
+  WatchHistory newer = WatchHistory::parse(nlohmann::json::parse(
+      R"([{"path":"/a","pos":3,"at":2,"chapter":"two"},{"url":"https://example.org/v","at":1}])"));
+  newer.note({.path = "/a", .position = 9, .length = 100, .at = 5});
+  const nlohmann::json written = newer.json();
+  expect(written.size() == 2 && written[0].value("chapter", "") == "two" && written[0].value("pos", 0.0) == 9.0
+             && written[1].value("url", "") == "https://example.org/v",
+         "what a newer version wrote about videos stays through a save");
+
+  nlohmann::json over = nlohmann::json::array();
+  for (std::size_t i = 0; i <= WatchHistory::kMost; ++i) {
+    over.push_back({{"path", "/o" + std::to_string(i)}, {"at", i}});
+  }
+  expect(WatchHistory::parse(over).find("/o0") == nullptr && WatchHistory::parse(over).entries().size() == WatchHistory::kMost,
+         "of a longer list the one watched longest ago goes, wherever it stands");
+
   expect(WatchHistory::tail(60) == 15.0 && WatchHistory::tail(7200) == 180.0 && std::abs(WatchHistory::tail(2700) - 81.0) < 0.01,
          "credits of a long film count as its end");
 

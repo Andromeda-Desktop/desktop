@@ -3,11 +3,14 @@
 #include "util/file_utils.h"
 #include "util/json_text.h"
 
+#include <algorithm>
 #include <chrono>
 #include <limits>
 #include <nlohmann/json.hpp>
 #include <ranges>
 #include <tuple>
+#include <utility>
+#include <vector>
 
 namespace {
   constexpr std::size_t kMaxRecentlyUsedCount = 20;
@@ -67,6 +70,7 @@ void UsageTracker::record(std::string_view providerId, std::string_view resultId
   ensureLoaded();
   ++m_counts[std::string(providerId)][std::string(resultId)];
   m_lastUsed[std::string(providerId)][std::string(resultId)] = nowSeconds();
+  trim(std::string(providerId), resultId);
 
   auto& recentlyUsedList = m_recentlyUsed[std::string(providerId)];
   const auto id = std::string(resultId);
@@ -305,8 +309,30 @@ void UsageTracker::ensureLoaded() {
       migrated |= times.try_emplace(id, now).second;
     }
   }
+  for (const auto& [provider, ids] : m_lastUsed) {
+    trim(provider, {});
+  }
   if (migrated) {
     save();
+  }
+}
+
+void UsageTracker::trim(const std::string& provider, std::string_view justUsed) {
+  auto& times = m_lastUsed[provider];
+  if (times.size() <= kMaxUsedPerProvider) {
+    return;
+  }
+  std::vector<std::pair<std::int64_t, std::string>> oldest;
+  for (const auto& [id, seconds] : times) {
+    if (id != justUsed) {
+      oldest.emplace_back(seconds, id);
+    }
+  }
+  std::ranges::sort(oldest);
+  oldest.resize(times.size() - kMaxUsedPerProvider);
+  for (const auto& [seconds, id] : oldest) {
+    times.erase(id);
+    m_counts[provider].erase(id);
   }
 }
 

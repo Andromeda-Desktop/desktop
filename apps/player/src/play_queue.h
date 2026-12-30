@@ -46,6 +46,8 @@ public:
   // For the next start. `current` out of range is cut; anything else gives an empty queue.
   [[nodiscard]] nlohmann::json save(std::size_t current) const;
   [[nodiscard]] static PlayQueue load(const nlohmann::json& in, std::size_t& current);
+  // One of a newer version loads as none, so its file is kept before another queue takes its place.
+  [[nodiscard]] static bool isNewer(const nlohmann::json& in);
 
 private:
   std::size_t insert(const std::vector<std::string>& paths, std::size_t at);
@@ -54,4 +56,5 @@ private:
   std::vector<Item> m_items;
   std::string m_source;
   bool m_shuffled = false;
+  std::string m_more; // a newer version's keys of the queue that was loaded, as a JSON object
 };

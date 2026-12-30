@@ -53,6 +53,8 @@ namespace scripting {
     void load();
 
     andromeda::StateFile m_file;
+    // The file as read: a save lays the grants over it, so a newer version's keys stay.
+    toml::table m_stored;
     std::map<std::string, PluginPermissions, std::less<>> m_grants;
     bool m_firstStart = false;
   };

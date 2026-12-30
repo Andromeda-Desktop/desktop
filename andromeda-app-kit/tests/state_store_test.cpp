@@ -123,6 +123,18 @@ TEST_MAIN(state_store) {
     expect(again.get<int>("/sample/clicks", 0) == 4, "the new state loads back");
   }
   {
+    // One the app loads and does not understand, such as of a newer version.
+    const std::filesystem::path newer = dir / "newer" / "state.json";
+    std::filesystem::create_directories(newer.parent_path());
+    std::ofstream(newer) << R"({"queue":{"version":2}})";
+    StateStore store(newer);
+    store.load();
+    store.damaged("of a newer version");
+    store.set("/queue", {{"version", 1}});
+    expect(store.flush(), "a change after it is written");
+    expect(textOf(newer.string() + ".broken") == R"({"queue":{"version":2}})", "the newer file is kept");
+  }
+  {
     // Clearing leaves no copy of an older file, and a damaged one is replaced, not kept.
     const std::filesystem::path cleared = dir / "cleared" / "state.json";
     std::filesystem::create_directories(cleared.parent_path());

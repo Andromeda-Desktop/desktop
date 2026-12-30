@@ -105,6 +105,36 @@ files_read = ["~/Pictures"]
     TEST_CHECK(textOf(file.string() + ".broken-2") == mixed);
   }
   {
+    // What a newer version wrote beside the grants stays through a save.
+    const auto file = dir / "newer" / "plugin-permissions.toml";
+    std::filesystem::create_directories(file.parent_path());
+    std::ofstream(file) << "policy = \"ask\"\n[\"old/plugin\".permissions]\nprocess = true\nmicrophone = true\n"
+                           "[\"old/plugin\".history]\nasked = 3\n[\"later/plugin\"]\ndenied = true\n";
+    {
+      scripting::PluginGrants grants(file);
+      grants.allow("old/plugin", requested);
+      grants.save();
+      TEST_CHECK(waitWritesLanded());
+    }
+    const auto kept = toml::parse(textOf(file));
+    TEST_CHECK(kept["policy"].value_or(std::string()) == "ask");
+    TEST_CHECK(kept["old/plugin"]["permissions"]["microphone"].value_or(false));
+    TEST_CHECK(kept["old/plugin"]["history"]["asked"].value_or(0) == 3);
+    TEST_CHECK(kept["later/plugin"]["denied"].value_or(false));
+    TEST_CHECK(!std::filesystem::exists(file.string() + ".broken"));
+
+    const std::string later = "version = 2\n[\"old/plugin\".permissions]\nprocess = true\n";
+    std::ofstream(file, std::ios::trunc) << later;
+    {
+      scripting::PluginGrants grants(file);
+      grants.allow("other/plugin", requested);
+      grants.save();
+      TEST_CHECK(waitWritesLanded());
+    }
+    TEST_CHECK(textOf(file.string() + ".broken") == later);
+    TEST_CHECK(!toml::parse(textOf(file)).contains("version"));
+  }
+  {
     // A file that cannot be read is no first start either, and nothing replaces it.
     const auto file = dir / "unreadable" / "plugin-permissions.toml";
     std::filesystem::create_directories(file);

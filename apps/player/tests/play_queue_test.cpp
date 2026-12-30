@@ -103,6 +103,13 @@ int main() {
     expect("a name that is not UTF-8 is left out", text(again) == "acd" && current == 1);
     expect("damaged", PlayQueue::load({{"version", 1}, {"items", {1}}}, current).empty() && PlayQueue::load("x", current).empty());
     expect("nothing", PlayQueue::load(nlohmann::json::parse(R"({"version":1,"items":[],"added":[],"current":4})"), current).empty() && current == 0);
+    again = PlayQueue::load(nlohmann::json::parse(R"({"version":1,"items":["a","b"],"added":[],"rate":2})"), current);
+    again.playNext({"c"}, 0);
+    expect("a newer version's key stays", again.save(0).value("rate", 0) == 2);
+    again.start({"d"}, "");
+    expect("another queue does not take it", !again.save(0).contains("rate"));
+    expect("a newer queue is told apart", PlayQueue::isNewer({{"version", 2}}) && !PlayQueue::isNewer({{"version", 1}})
+               && !PlayQueue::isNewer("x"));
   }
   if (failures == 0) {
     std::println("PASS play queue");

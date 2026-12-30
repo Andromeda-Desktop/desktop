@@ -1,9 +1,11 @@
 #pragma once
 
+#include "protocols/async_file_writer.h"
 #include "settings/keybind_parse.h"
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <map>
 #include <nlohmann/json_fwd.hpp>
 #include <optional>
@@ -65,6 +67,12 @@ namespace andromeda {
         && (to == SessionEntryState::Configured || to == SessionEntryState::Tracking);
   }
 
+  // The format of the window list crash restore reads (session.json).
+  inline constexpr int kWindowListVersion = 1;
+
+  // The window list to write; one that is there and is of another version is kept as .broken before the first write.
+  [[nodiscard]] StateFile openWindowList(std::filesystem::path path);
+
   // Session id -> toplevel name -> placement. Holds at most kMaxSessions sessions; the least recently used goes first.
   class SessionStore {
   public:
@@ -88,16 +96,22 @@ namespace andromeda {
     [[nodiscard]] nlohmann::json toJson() const;
     // Reads a state file; `skipped` counts the sessions and toplevels it ignores as malformed. Never throws on content.
     static SessionStore fromJson(const nlohmann::json& file, size_t& skipped);
+    // fromJson of what `file` holds; a file of which something is ignored is a damaged one.
+    static SessionStore load(const StateFile& file);
 
   private:
+    // The `more` members hold a newer version's keys, as JSON.
     struct Record {
       uint64_t used = 0;
       std::map<std::string, SessionPlacement> toplevels;
+      std::map<std::string, std::string> moreOf; // by toplevel name
+      std::string more;
     };
     void prune();
 
     std::map<std::string, Record> m_sessions;
     uint64_t m_clock = 0;
+    std::string m_more;
   };
 
 } // namespace andromeda

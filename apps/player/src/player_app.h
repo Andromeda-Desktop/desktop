@@ -143,6 +143,9 @@ private:
   Signal<const PlayerSettings&>::ScopedConnection m_settingsEdited;
   std::unique_ptr<MusicLibrary> m_library;
   std::unique_ptr<StateStore> m_queueStore; // the music queue, too long to be written with each change of the state
+  bool m_queueRead = false;
+  // m_queueStore, read before its first use.
+  StateStore& queueStore();
   void scanLibrary();
   std::optional<FolderWatch> m_musicWatch;
   // Films and clips (player_home.cpp).

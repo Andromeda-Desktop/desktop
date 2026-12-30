@@ -505,7 +505,20 @@ void Drives::format(const std::string& device, const Identity& wanted, const std
 
 PhotoImport::PhotoImport(std::string file) : m_file(std::move(file)) {
   if (const auto text = readStateFile(fs::path(g_get_user_data_dir()) / "andromeda" / "files" / m_file)) {
-    takeStrings(nlohmann::json::parse(*text, nullptr, false), m_done);
+    const auto doc = nlohmann::json::parse(*text, nullptr, false);
+    if (doc.is_array()) {
+      auto newer = nlohmann::json::array();
+      for (const auto& item : doc) {
+        if (item.is_string()) {
+          m_done.push_back(item.get<std::string>());
+        } else {
+          newer.push_back(item);
+        }
+      }
+      if (!newer.empty()) {
+        m_newer = newer.dump();
+      }
+    }
   }
 }
 
@@ -563,14 +576,24 @@ void PhotoImport::remember(const std::vector<fs::path>& files) {
       m_done.push_back(std::move(k));
     }
   }
+  if (m_done.size() > kMostImported) {
+    m_done.erase(m_done.begin(), m_done.end() - static_cast<std::ptrdiff_t>(kMostImported));
+  }
   save();
 }
 
 void PhotoImport::save() const {
   const fs::path file = fs::path(g_get_user_data_dir()) / "andromeda" / "files" / m_file;
-  saveStateJson(file, nlohmann::json(m_done), -1, [](const nlohmann::json& old) {
-    std::vector<std::string> taken;
-    return takeStrings(old, taken);
+  nlohmann::json list(m_done);
+  if (!m_newer.empty()) {
+    for (auto& item : nlohmann::json::parse(m_newer)) {
+      list.push_back(std::move(item));
+    }
+  }
+  saveStateJson(file, list, -1, [list](const nlohmann::json& old) {
+    return old.is_array() && std::ranges::all_of(old, [&list](const nlohmann::json& item) {
+      return item.is_string() || std::ranges::find(list, item) != list.end();
+    });
   });
 }
 

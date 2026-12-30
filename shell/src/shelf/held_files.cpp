@@ -4,6 +4,7 @@
 #include "core/files/file_info.h"
 #include "net/uri.h"
 #include "platform/drop_target.h"
+#include "protocols/json_unknown_keys.h"
 #include "protocols/posix_publish_sync.h"
 
 #include <algorithm>
@@ -37,6 +38,20 @@ namespace shelf {
     }
     bool sameFile(const struct stat& a, const struct stat& b) {
       return a.st_dev == b.st_dev && a.st_ino == b.st_ino && S_ISREG(a.st_mode) && S_ISREG(b.st_mode);
+    }
+
+    // The elements of a manifest entry past the `known` ones, and the entry with them put back.
+    std::string beyond(const nlohmann::json& entry, std::size_t known) {
+      if (entry.size() <= known) return {};
+      auto rest = nlohmann::json::array();
+      for (std::size_t i = known; i < entry.size(); ++i) rest.push_back(entry[i]);
+      return rest.dump();
+    }
+    nlohmann::json withElements(const std::string& rest, nlohmann::json entry) {
+      if (!rest.empty()) {
+        for (auto& value : nlohmann::json::parse(rest)) entry.push_back(std::move(value));
+      }
+      return entry;
     }
 
     std::string suffix(std::string_view mime) {
@@ -115,7 +130,8 @@ namespace shelf {
       if (next.size() == kLimit) break;
       if (!validPath(path) || seen.contains(path) || !setExpiry(path, 0)) continue;
       seen.insert(path);
-      next.push_back({.path = path, .parked = now, .id = m_next++});
+      const auto was = std::ranges::find(m_items, path, &Held::path);
+      next.push_back({.path = path, .parked = now, .id = m_next++, .more = was == m_items.end() ? std::string() : was->more});
     }
     for (auto& item : m_items) {
       if (seen.contains(item.path)) continue;
@@ -178,7 +194,7 @@ namespace shelf {
       if (has(entry.path) || m_items.size() == kLimit || (capture && capture->deleting())
           || !setExpiry(entry.path, 0)) continue;
       m_items.insert(m_items.begin() + std::min(m_items.size(), index),
-                     {entry.path, entry.parked, m_next++, entry.drive});
+                     {entry.path, entry.parked, m_next++, entry.drive, entry.more});
       ++restored;
     }
     return restored;
@@ -212,15 +228,19 @@ namespace shelf {
   }
 
   std::string HeldFiles::encode() const {
-    nlohmann::json doc{{"version", 1}, {"output", output}, {"right", right}, {"position", position},
-                       {"held", nlohmann::json::array()}, {"owned", nlohmann::json::array()}};
+    nlohmann::json doc = andromeda::withKeys(m_more, {{"version", 1}, {"output", output}, {"right", right},
+        {"position", position}, {"held", nlohmann::json::array()}, {"owned", nlohmann::json::array()}});
     for (const auto& item : m_items) {
       auto held = nlohmann::json::array({uri::fileUri(item.path.native()), item.parked});
-      if (!item.drive.empty()) held.push_back(uri::fileUri(item.drive.native()));
-      doc["held"].push_back(std::move(held));
+      // The drive's place is taken before a newer version's elements, also when there is none.
+      if (!item.drive.empty() || !item.more.empty()) {
+        held.push_back(item.drive.empty() ? std::string() : uri::fileUri(item.drive.native()));
+      }
+      doc["held"].push_back(withElements(item.more, std::move(held)));
     }
     for (const auto& file : m_captures) {
-      doc["owned"].push_back({file.path.filename().native(), file.device, file.inode, file.expires});
+      doc["owned"].push_back(
+          withElements(file.more, {file.path.filename().native(), file.device, file.inode, file.expires}));
     }
     return doc.dump();
   }
@@ -248,6 +268,7 @@ namespace shelf {
         whole = false;
       }
     };
+    m_more = andromeda::unknownKeys(doc, {"version", "output", "right", "position", "held", "owned"});
     part([&] { right = doc.at("right").get<bool>(); });
     part([&] { output = doc.at("output").get<std::string>(); });
     part([&] { position = std::clamp(doc.at("position").get<double>(), 0.0, 1.0); });
@@ -262,7 +283,7 @@ namespace shelf {
         fs::path drive;
         if (entry.size() > 2) drive = uri::pathFromFileUri(entry.at(2).get<std::string>()).value_or("");
         const Time parked = entry.at(1).get<Time>();
-        m_items.push_back({*path, parked, m_next++, std::move(drive)});
+        m_items.push_back({*path, parked, m_next++, std::move(drive), beyond(entry, 3)});
       });
     }
     for (const auto& item : doc.value("owned", nlohmann::json::array())) {
@@ -274,6 +295,7 @@ namespace shelf {
           return;
         }
         Capture capture{root / name, item.at(1).get<Id>(), item.at(2).get<Id>(), item.at(3).get<Time>()};
+        capture.more = beyond(item, 4);
         if (has(capture.path)) capture.expires = 0;
         m_captures.push_back(capture);
       });

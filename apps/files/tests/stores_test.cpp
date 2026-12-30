@@ -14,6 +14,7 @@
 #include <fstream>
 #include <future>
 #include <glib.h>
+#include <nlohmann/json.hpp>
 #include <optional>
 #include <print>
 #include <sstream>
@@ -123,6 +124,38 @@ int main() {
     written();
     expect(kept(file, old), "a damaged list of imported photos is lost");
     expect(PhotoImport().pending(root / "card/DCIM").empty(), "an imported photo is offered again");
+
+    // A newer version's entries of both logs, and a list at its limit.
+    fs::remove(file.string() + ".broken");
+    auto many = nlohmann::json::array({{{"album", "newer"}}});
+    for (std::size_t i = 0; i < PhotoImport::kMostImported; ++i) {
+      many.push_back("old" + std::to_string(i));
+    }
+    put(file, many.dump());
+    put(root / "card/DCIM/3.jpg", "photo");
+    PhotoImport full;
+    full.remember({root / "card/DCIM/3.jpg"});
+    written();
+    const auto after = nlohmann::json::parse(textOf(file));
+    expect(after.size() == PhotoImport::kMostImported + 1 && after.front() == "old1" && after.back() == many.front(),
+           "the imported photos keep no newer entry, or not the newest");
+    expect(!fs::exists(file.string() + ".broken"), "a log of a newer version is taken for damaged");
+  }
+  {
+    const fs::path file = root / "state/andromeda/files/phone-imports.json";
+    fs::remove(file.string() + ".broken");
+    nlohmann::json log{{"album:a", "newer"}, {"a", nlohmann::json::array({{{"tag", 1}}})}};
+    for (std::size_t i = 1; i < phone_imports::kMostImported; ++i) {
+      log["a"].push_back("old" + std::to_string(i));
+    }
+    put(file, log.dump());
+    phone_imports::remember("a", "new");
+    written();
+    const auto after = nlohmann::json::parse(textOf(file));
+    expect(after.value("album:a", "") == "newer" && after.at("a").size() == phone_imports::kMostImported
+               && after.at("a").front() == "old1" && after.at("a").back() == "new",
+           "the phone log loses a newer key, or not its oldest photo");
+    expect(!fs::exists(file.string() + ".broken"), "a phone log of a newer version is taken for damaged");
   }
   {
     const fs::path file = root / "state/andromeda/files/cloud.json";

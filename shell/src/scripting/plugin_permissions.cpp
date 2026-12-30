@@ -53,18 +53,30 @@ namespace scripting {
       };
     }
 
-    // True when a rewrite of the entry loses nothing it says: each key comes back with its value.
+    // True when a rewrite of the entry loses nothing it says: each permission known here comes back with its value.
     bool rewriteKeeps(const toml::table& entry) {
+      if (!entry.contains("permissions")) {
+        return true;
+      }
       const auto* said = entry["permissions"].as_table();
-      if (said == nullptr || entry.size() != 1) {
+      if (said == nullptr) {
         return false;
       }
       const toml::table written = grantTable(parsePluginPermissions(entry));
       toml::table both = written;
       for (const auto& [key, value] : *said) {
-        both.insert_or_assign(key.str(), value);
+        if (written.contains(key.str())) {
+          both.insert_or_assign(key.str(), value);
+        }
       }
       return both == written;
+    }
+
+    toml::table& tableAt(toml::table& parent, std::string_view key) {
+      if (auto* table = parent[key].as_table()) {
+        return *table;
+      }
+      return *parent.insert_or_assign(key, toml::table{}).first->second.as_table();
     }
 
   } // namespace
@@ -108,15 +120,20 @@ namespace scripting {
     }
     try {
       bool whole = true;
-      for (const auto& [id, node] : toml::parse(*text, m_file.path().string())) {
+      m_stored = toml::parse(*text, m_file.path().string());
+      for (const auto& [id, node] : m_stored) {
         const auto* tbl = node.as_table();
-        if (tbl != nullptr) {
+        if (tbl != nullptr && tbl->contains("permissions")) {
           m_grants.insert_or_assign(std::string(id.str()), parsePluginPermissions(*tbl));
         }
-        whole = whole && tbl != nullptr && rewriteKeeps(*tbl);
+        // Beside the grants only a plugin's id and "version", which names a form not written here, say something known.
+        whole = whole && (tbl != nullptr ? rewriteKeeps(*tbl) : id.str() != "version" && !id.str().contains('/'));
       }
       if (!whole) {
         m_file.damaged("some grants cannot be read");
+        if (const auto* version = m_stored.get("version"); version != nullptr && !version->is_table()) {
+          m_stored.erase("version");
+        }
       }
     } catch (const toml::parse_error& e) {
       m_file.damaged(e.what());
@@ -139,19 +156,26 @@ namespace scripting {
   }
 
   void PluginGrants::forget(std::string_view pluginId) {
-    if (const auto it = m_grants.find(pluginId); it != m_grants.end()) {
+    const bool stored = m_stored.erase(pluginId) > 0;
+    const auto it = m_grants.find(pluginId);
+    const bool granted = it != m_grants.end();
+    if (granted) {
       m_grants.erase(it);
+    }
+    if (stored || granted) {
       save();
     }
   }
 
   void PluginGrants::save() {
-    toml::table root;
     for (const auto& [id, granted] : m_grants) {
-      root.insert(id, toml::table{{"permissions", grantTable(granted)}});
+      toml::table& permissions = tableAt(tableAt(m_stored, id), "permissions");
+      for (const auto& [key, value] : grantTable(granted)) {
+        permissions.insert_or_assign(key.str(), value);
+      }
     }
     std::ostringstream text;
-    text << root << "\n";
+    text << m_stored << "\n";
     m_firstStart = false;
     m_file.writeAsync(text.str(), {.fileMode = 0600, .dirMode = 0700, .synced = true});
   }

@@ -17,6 +17,8 @@ class UsageTracker {
 public:
   UsageTracker();
 
+  // Counts and use times are kept for the results of a provider that were used last.
+  static constexpr std::size_t kMaxUsedPerProvider = 1000;
   void record(std::string_view providerId, std::string_view resultId);
   // The result opened for this typed text (folded, trimmed). Kept for the kMaxPickTexts texts used last.
   void recordPick(std::string_view text, std::string_view providerId, std::string_view resultId);
@@ -51,6 +53,8 @@ public:
 private:
   void ensureLoaded();
   void save() const;
+  // `justUsed` stays, whatever the clock says.
+  void trim(const std::string& provider, std::string_view justUsed);
 
   andromeda::StateFile m_countsFile;
   andromeda::StateFile m_recentFile;

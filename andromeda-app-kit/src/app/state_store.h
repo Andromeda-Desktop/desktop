@@ -27,6 +27,8 @@ public:
   // write, and after a read error nothing is written.
   void load();
   [[nodiscard]] const nlohmann::json& data() const noexcept { return m_data; }
+  // What was loaded is not all understood: the file is kept as .broken before the next write in its place.
+  void damaged(std::string_view why) const { m_stateFile.damaged(why); }
   // Value under a JSON pointer ("/window/width"), or fallback when absent or of another type.
   template <typename T> [[nodiscard]] T get(std::string_view pointer, T fallback) const {
     const nlohmann::json::json_pointer ptr{std::string(pointer)};
