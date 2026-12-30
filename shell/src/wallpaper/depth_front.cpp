@@ -36,6 +36,16 @@ namespace {
   constexpr std::uint8_t kInk = 128;
   // A scrap of a part that stays in view but is smaller than this share of it is not read as a piece.
   constexpr std::size_t kPiecePercent = 5;
+  // How much of one digit and of the whole time may be hidden, in percent, in how many pieces a digit may be seen, and
+  // how many digits may be in more than one.
+  constexpr std::uint64_t kDigitHidden = 65;
+  constexpr std::uint64_t kTimeHidden = 45;
+  constexpr int kDigitPieces = 3;
+  // Something thin across a digit, a mast or a wire, hides no more than this of it: it reads whole however it is cut.
+  constexpr std::uint64_t kThinHidden = 20;
+  constexpr int kSplitDigits = 2;
+  // A part lower than this share of the tallest is a mark, such as the dots between the hours and the minutes.
+  constexpr int kMarkPercent = 40;
   // A radius of this many pixels or more per step finds the fit on a coarser grid.
   constexpr int kRadiusPerStep = 7;
   constexpr std::uint32_t kWeightOne = 2048;
@@ -502,10 +512,10 @@ bool depthFrontReadable(std::span<const GlassCoverage> every, std::span<const st
   // What one face shows at a place.
   struct Shown {
     bool any = false;
-    int split = 0;           // its parts left in two pieces
-    std::int64_t excess = 0; // ink hidden past 35 % of its ink, in hundredths
+    int split = 0;           // its digits left in more than one piece
+    std::int64_t excess = 0; // ink hidden past kTimeHidden of its ink, in hundredths
   };
-  // A digit's or a mark's place in the time, with the worst any face shows there: a time takes one digit per place.
+  // A digit's place in the time, with the worst any face shows there: a time takes one digit per place.
   struct Place {
     Extent extent;
     int split = 0;
@@ -514,10 +524,20 @@ bool depthFrontReadable(std::span<const GlassCoverage> every, std::span<const st
   std::vector<Place> places;
   for (const GlassCoverage& face : every) {
     bool readable = true;
+    int tallest = 0;
+    connectedGroups(
+        face.pixelWidth, face.pixelHeight, true, [&](std::size_t at) { return face.alpha[at] >= kInk; },
+        [&](const std::vector<std::size_t>&, const Extent& extent) {
+          tallest = std::max(tallest, extent.bottom - extent.top);
+        }
+    );
     std::vector<Shown> shown(places.size());
     connectedGroups(
         face.pixelWidth, face.pixelHeight, true, [&](std::size_t at) { return face.alpha[at] >= kInk; },
         [&](const std::vector<std::size_t>& part, const Extent& extent) {
+          if ((extent.bottom - extent.top) * 100 < tallest * kMarkPercent) {
+            return;
+          }
           std::uint64_t all = 0;
           std::uint64_t behind = 0;
           for (const std::size_t at : part) {
@@ -525,7 +545,8 @@ bool depthFrontReadable(std::span<const GlassCoverage> every, std::span<const st
             behind += std::uint64_t{face.alpha[at]} * front[at];
           }
           const int pieces = visiblePieces(part, extent, face.pixelWidth, front);
-          readable = readable && behind * 2U <= all && pieces <= 2;
+          const bool cut = behind * 100U > all * kThinHidden && pieces > 1;
+          readable = readable && behind * 100U <= all * kDigitHidden && (!cut || pieces <= kDigitPieces);
           auto place = std::ranges::find_if(places, [&](const Place& known) {
             return overlap(known.extent, extent) * 2 >= std::min(known.extent.area(), extent.area());
           });
@@ -535,8 +556,8 @@ bool depthFrontReadable(std::span<const GlassCoverage> every, std::span<const st
           }
           Shown& here = shown[static_cast<std::size_t>(place - places.begin())];
           here.any = true;
-          here.split += pieces == 2 ? 1 : 0;
-          here.excess += static_cast<std::int64_t>(behind * 100U) - static_cast<std::int64_t>(all * 35U);
+          here.split += cut ? 1 : 0;
+          here.excess += static_cast<std::int64_t>(behind * 100U) - static_cast<std::int64_t>(all * kTimeHidden);
         }
     );
     if (!readable) {
@@ -549,12 +570,12 @@ bool depthFrontReadable(std::span<const GlassCoverage> every, std::span<const st
       }
     }
   }
-  // Over the whole time at most 35 % is hidden, and one part cut in two is depth; more read as damage.
+  // A digit or two cut by the scene is depth; more read as damage.
   int split = 0;
   std::int64_t excess = 0;
   for (const Place& place : places) {
     split += place.split;
     excess += place.excess;
   }
-  return split <= 1 && excess <= 0;
+  return split <= kSplitDigits && excess <= 0;
 }

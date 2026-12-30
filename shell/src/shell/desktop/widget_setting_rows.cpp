@@ -14,9 +14,13 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "util/number_text.h"
+#include "widgets/setting_date.h"
 
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <cmath>
+#include <ctime>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -685,6 +689,103 @@ namespace desktop_settings {
       );
     }
 
+    // Day, month and year under the label. A day without a value shows today and is set by the first choice.
+    std::unique_ptr<Flex> makeDateRow(
+        std::string_view labelText, const std::string& key, const std::string& value, const SettingRowContext& ctx
+    ) {
+      using namespace std::chrono;
+      const std::time_t raw = system_clock::to_time_t(system_clock::now());
+      std::tm now{};
+      localtime_r(&raw, &now);
+      const int thisYear = now.tm_year + 1900;
+      const year_month_day today{
+          year{thisYear}, month{static_cast<unsigned>(now.tm_mon + 1)}, day{static_cast<unsigned>(now.tm_mday)}
+      };
+
+      struct State {
+        year_month_day date;
+        Select* day = nullptr;
+      };
+      auto state = std::make_shared<State>(settings::parseSettingDate(value).value_or(today));
+      const auto pick = [&ctx, &key, state](std::function<year_month_day(year_month_day, unsigned)> change) {
+        return [state, change = std::move(change), set = ctx.change, settle = settleOf(ctx, key),
+                key](std::size_t index, std::string_view) {
+          year_month_day date = change(state->date, static_cast<unsigned>(index));
+          if (!date.ok()) {
+            date = date.year() / date.month() / last;
+          }
+          state->date = date;
+          state->day->setSelectedIndex(static_cast<unsigned>(date.day()) - 1);
+          set(key, settings::settingDateText(date));
+          settle();
+        };
+      };
+      const auto choice = [&ctx, &labelText](
+                              std::vector<std::string> options, std::size_t selected, const char* part, float grow,
+                              std::function<void(std::size_t, std::string_view)> onPick
+                          ) {
+        auto select = ui::select({
+            .options = std::move(options),
+            .selectedIndex = selected,
+            .fontSize = Style::fontSizeBody * ctx.scale,
+            .controlHeight = Style::controlHeight * ctx.scale,
+            .flexGrow = grow,
+            .onSelectionChanged = std::move(onPick),
+        });
+        nameControls(*select, std::string(labelText) + ", " + i18n::tr(part));
+        return select;
+      };
+
+      std::vector<std::string> days;
+      for (int i = 1; i <= 31; ++i) {
+        days.push_back(std::to_string(i));
+      }
+      std::vector<std::string> months;
+      for (int i = 0; i < 12; ++i) {
+        std::tm tm{};
+        tm.tm_mon = i;
+        tm.tm_mday = 1;
+        std::array<char, 64> buffer{};
+        const std::size_t length = std::strftime(buffer.data(), buffer.size(), "%b", &tm);
+        months.emplace_back(buffer.data(), length);
+      }
+      // Far enough back for a birthday, and on for whatever is planned.
+      const int firstYear = std::min(thisYear - 100, static_cast<int>(state->date.year()));
+      const int lastYear = std::max(thisYear + 30, static_cast<int>(state->date.year()));
+      std::vector<std::string> years;
+      for (int i = firstYear; i <= lastYear; ++i) {
+        years.push_back(std::to_string(i));
+      }
+
+      auto dayChoice = choice(
+          std::move(days), static_cast<unsigned>(state->date.day()) - 1, "desktop-widgets.style.date-day", 1.0F,
+          pick([](year_month_day date, unsigned index) { return date.year() / date.month() / day{index + 1}; })
+      );
+      state->day = dayChoice.get();
+      return ui::column(
+          {.align = FlexAlign::Stretch, .gap = Style::spaceXs * ctx.scale, .fillWidth = true},
+          ui::label({
+              .text = std::string(labelText),
+              .fontSize = Style::fontSizeCaption * ctx.scale,
+              .color = colorSpecFromRole(ColorRole::Label2),
+          }),
+          ui::row(
+              {.align = FlexAlign::Center, .gap = Style::spaceSm * ctx.scale, .fillWidth = true}, std::move(dayChoice),
+              choice(
+                  std::move(months), static_cast<unsigned>(state->date.month()) - 1, "desktop-widgets.style.date-month",
+                  1.0F,
+                  pick([](year_month_day date, unsigned index) { return date.year() / month{index + 1} / date.day(); })
+              ),
+              choice(
+                  std::move(years), static_cast<std::size_t>(static_cast<int>(state->date.year()) - firstYear),
+                  "desktop-widgets.style.date-year", 1.0F, pick([firstYear](year_month_day date, unsigned index) {
+                    return year{firstYear + static_cast<int>(index)} / date.month() / date.day();
+                  })
+              )
+          )
+      );
+    }
+
     std::unique_ptr<Flex> makeSegmentedRow(
         std::string_view labelText, const std::string& key,
         const std::vector<settings::WidgetSettingSelectOption>& options, const std::string& currentValue,
@@ -854,6 +955,10 @@ namespace desktop_settings {
         break;
       }
 
+      case settings::WidgetControlKind::Date:
+        content.addChild(makeDateRow(label, spec.schema.key, getStr(s, spec.schema.key), ctx));
+        break;
+
       case settings::WidgetControlKind::Glyph: {
         const auto* defVal = std::get_if<std::string>(&spec.schema.defaultValue);
         const std::string fallback = defVal != nullptr ? *defVal : std::string{};
@@ -881,6 +986,14 @@ namespace desktop_settings {
 
       default:
         break;
+      }
+      if (!spec.note.empty()) {
+        content.addChild(ui::label({
+            .text = spec.note,
+            .fontSize = Tokens::typeFootnote.size * ctx.scale,
+            .color = colorSpecFromRole(ColorRole::Label2),
+            .maxLines = 3,
+        }));
       }
     }
   }

@@ -12,6 +12,7 @@
 #include "util/string_utils.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <iterator>
@@ -148,7 +149,9 @@ namespace desktop_edit {
     if (type == "clock" && desktop_clock::drawsClock(settings)) {
       return clockSpecs(settings);
     }
-    if (type == "weather" || type == "calendar" || type == "battery" || type == "system" || type == "month") {
+    constexpr std::array<std::string_view, 7> kNothingToSet{"weather", "calendar", "battery", "system",
+                                                            "month",   "phone",    "recent_files"};
+    if (std::ranges::contains(kNothingToSet, type)) {
       return {};
     }
     if (type == "quick") {
@@ -170,7 +173,12 @@ namespace desktop_edit {
       }
       return specs;
     }
-    if (type == "focus") {
+    if (type == "todo") {
+      // The name it has while none is set.
+      specs.front().schema.defaultValue = i18n::tr("desktop-widgets.gallery.names.todo");
+      return specs;
+    }
+    if (type == "focus" || type == "countdown" || type == "nepali_calendar") {
       return specs;
     }
     if (type == "world_clock") {

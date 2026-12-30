@@ -1356,7 +1356,6 @@ void Application::addPowerModules() {
                   onPowerProfileChangedForEvents(state, origin);
                 }
                 syncLockStreamPause();
-                m_wallpaperDepthModule->allowedChanged();
               },
       }
   );

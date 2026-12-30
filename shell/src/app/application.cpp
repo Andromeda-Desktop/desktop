@@ -464,7 +464,6 @@ Application::Application()
       m_wallpaperDepthModule(m_services.addWaiting<WallpaperDepthModule>(
           m_configService, m_wayland,
           WallpaperDepthModule::Hooks{
-              .powerProfiles = [this] { return powerProfiles(); },
               .listen =
                   [this](
                       std::function<void()> desktopChanged, std::function<void(const std::string&)> editorShows

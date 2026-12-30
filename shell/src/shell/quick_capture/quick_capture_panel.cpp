@@ -9,6 +9,7 @@
 #include "i18n/i18n.h"
 #include "notes/notes_service.h"
 #include "notes/notes_settings.h"
+#include "notes/phrase_words.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/color.h"
 #include "render/core/renderer.h"
@@ -29,39 +30,6 @@ namespace {
 
   constexpr std::string_view kStateOwner = "quick_capture";
   constexpr std::string_view kKeyPointKey = "key_point";
-
-  std::vector<std::string> alternatives(std::string_view key) {
-    const std::string all = i18n::tr(key);
-    std::vector<std::string> out;
-    for (std::size_t at = 0; at < all.size();) {
-      const std::size_t end = std::min(all.find('|', at), all.size());
-      if (end > at) {
-        out.push_back(all.substr(at, end - at));
-      }
-      at = end + 1;
-    }
-    return out;
-  }
-
-  desk::notes::PhraseWords phraseWords() {
-    desk::notes::PhraseWords words{
-        .today = alternatives("quick-capture.words.today"),
-        .tomorrow = alternatives("quick-capture.words.tomorrow"),
-        .at = alternatives("quick-capture.words.at"),
-        .on = alternatives("quick-capture.words.on"),
-        .in = alternatives("quick-capture.words.in"),
-        .minutes = alternatives("quick-capture.words.minutes"),
-        .hours = alternatives("quick-capture.words.hours"),
-        .days = alternatives("quick-capture.words.days"),
-        .weeks = alternatives("quick-capture.words.weeks"),
-        .weekdays = {},
-        .shortWeekdays = {},
-        .months = {},
-        .shortMonths = {},
-    };
-    desk::notes::localeNames(words);
-    return words;
-  }
 
   std::string dayLabel(const std::chrono::year_month_day& date, std::time_t now) {
     const std::chrono::year_month_day today = desk::notes::dateAt(now);

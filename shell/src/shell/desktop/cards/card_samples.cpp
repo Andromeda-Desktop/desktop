@@ -152,6 +152,19 @@ namespace desktop_cards::sample {
     return facts;
   }
 
+  NotesFacts tasks() {
+    NotesFacts facts = note();
+    facts.title = i18n::tr("desktop-widgets.gallery.names.todo");
+    // As a list shows them: the ticked ones last.
+    std::ranges::stable_partition(facts.lines, [](const NotesFactLine& line) { return !line.done; });
+    return facts;
+  }
+
+  CountdownSettings countdown() {
+    const auto day = std::chrono::floor<std::chrono::days>(now()) + std::chrono::days{24};
+    return {.name = i18n::tr("desktop-widgets.edit.sample.note"), .date = std::chrono::year_month_day{day}};
+  }
+
   SystemInput system() {
     SystemInput input{
         .cpuPercent = 24.0,
@@ -172,6 +185,44 @@ namespace desktop_cards::sample {
       });
     }
     return input;
+  }
+
+  PhoneInput phone() {
+    return {
+        .name = i18n::tr("desktop-widgets.edit.sample.phone"),
+        .symbol = "device-mobile",
+        .connection = i18n::tr("bar.widgets.phone.transport-wifi"),
+        .connected = true,
+        .battery = 64,
+        .notifications = 2,
+        .alerts = {
+            {.id = 1,
+             .app = i18n::tr("desktop-widgets.edit.sample.alert-app"),
+             .title = i18n::tr("desktop-widgets.edit.sample.alert-one")},
+            {.id = 2,
+             .app = i18n::tr("desktop-widgets.edit.sample.alert-app-two"),
+             .title = i18n::tr("desktop-widgets.edit.sample.alert-two")},
+        },
+    };
+  }
+
+  std::vector<RecentFile> files() {
+    std::vector<RecentFile> out;
+    // No such files: each shows the art of its type.
+    for (const auto& [name, type] : std::to_array<std::pair<const char*, const char*>>({
+             {"Tickets.pdf", "application/pdf"},
+             {"Budget.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"},
+             {"Trail.jpg", "image/jpeg"},
+             {"Packing.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"},
+             {"First Bloom.mp3", "audio/mpeg"},
+             {"Slides.pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"},
+         })) {
+      FileInfo info;
+      info.name = name;
+      info.contentType = type;
+      out.push_back({.path = name, .info = std::move(info)});
+    }
+    return out;
   }
 
 } // namespace desktop_cards::sample

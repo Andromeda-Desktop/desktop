@@ -27,6 +27,15 @@ public:
     }
   }
 
+  // The clock is not seen and keeps no glass buffers: the next sync() sends them again, and the ink stays, since the
+  // compositor tells it only when it changes.
+  void drop(WaylandConnection& connection, WaylandSurface& surface) {
+    if (DskSurfaceClient* dsk = surface.dsk(); dsk != nullptr) {
+      dsk->setGlassMask(connection.shm(), {});
+    }
+    forget();
+  }
+
   // The clock's glass fades with its glance layer: call when that changes; applies with the surface's next commit.
   void fade(WaylandSurface& surface, const GlassClock& clock) {
     if (&surface != m_surface) {
@@ -46,12 +55,7 @@ public:
   ) {
     if (&surface != m_surface) {
       m_surface = &surface;
-      m_sent = {};
-      m_front.clear();
-      m_onGlass.clear();
-      m_frontBackdrop = {};
-      m_backdrop = {};
-      m_drawn = false;
+      forget();
       m_opacity = 1.0F;
       clock.setClockGlassInk(glass::Ink::White, false);
     }
@@ -102,6 +106,15 @@ public:
   }
 
 private:
+  void forget() {
+    m_sent = {};
+    m_front.clear();
+    m_onGlass.clear();
+    m_frontBackdrop = {};
+    m_backdrop = {};
+    m_drawn = false;
+  }
+
   // Sends what the glass should have in front now; `moved`: the mask's rectangle changed, so send it again.
   void sendFront(WaylandConnection& connection, DskSurfaceClient* dsk, bool moved) {
     static const std::vector<std::uint8_t> kNone;
