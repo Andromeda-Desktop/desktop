@@ -118,6 +118,12 @@ fn boot_ms() -> i64 {
     now.tv_sec * 1000 + now.tv_nsec / 1_000_000
 }
 
+/// The refusal of an input whose first `done` steps were sent.
+fn after(done: usize, mut reply: Value) -> Value {
+    reply["error"]["done"] = done.into();
+    reply
+}
+
 fn stale() -> Value {
     err(
         Code::Conflict,
@@ -153,10 +159,10 @@ pub async fn run(dir: &Path, args: &Map<String, Value>, agent: &str, grant: &Gra
     let mut open = true;
     for (action, mut args) in steps {
         if grant.changes.has_changed().unwrap_or(true) {
-            return Err(err(Code::Cancelled, "desktop access changed", "", ""));
+            return Err(after(done, err(Code::Cancelled, "desktop access changed", "", "")));
         }
         if !shared.looked_since_pause(&request.id, request.rev) {
-            return Err(stale());
+            return Err(after(done, stale()));
         }
         // Many slow steps outlast the time after which an agent counts as quiet.
         shared.agents.acted(agent, grant, &request.id);

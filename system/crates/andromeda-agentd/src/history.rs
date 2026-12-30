@@ -18,7 +18,8 @@ use tokio::sync::oneshot;
 use crate::input;
 use crate::look;
 
-const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+/// How often what is too old goes.
+const SWEEP: Duration = Duration::from_secs(60 * 60);
 const KEPT: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const MAX_STEPS: usize = 500;
 const MAX_PICTURES: usize = 200;
@@ -122,7 +123,14 @@ impl Step<'_> {
             }
             "done"
         } else {
-            self.line["error"] = reply["error"]["message"].clone();
+            let error = &reply["error"];
+            // A refusal of the arguments can repeat them, and they can be typed text.
+            if error["code"] != "invalid_argument" {
+                self.line["error"] = error["message"].clone();
+            }
+            if let Some(done) = error["done"].as_u64().filter(|done| *done > 0) {
+                self.line["done"] = done.into();
+            }
             "failed"
         };
         self.ended = true;
@@ -143,6 +151,66 @@ impl Drop for Step<'_> {
     }
 }
 
+fn is_modifier(name: &str) -> bool {
+    const NAMES: [&str; 11] =
+        ["shift", "ctrl", "control", "ctl", "alt", "option", "super", "logo", "win", "meta", "mod4"];
+    NAMES.iter().any(|modifier| name.eq_ignore_ascii_case(modifier))
+}
+
+/// Keys that write no letter: a shortcut, or a key such as Return.
+fn is_shortcut(keys: &str) -> bool {
+    const NAMES: [&str; 28] = [
+        "return",
+        "enter",
+        "tab",
+        "iso_left_tab",
+        "shift_tab",
+        "escape",
+        "esc",
+        "backspace",
+        "delete",
+        "del",
+        "insert",
+        "ins",
+        "home",
+        "end",
+        "prior",
+        "next",
+        "page_up",
+        "page_down",
+        "pageup",
+        "pagedown",
+        "pgup",
+        "pgdn",
+        "up",
+        "down",
+        "left",
+        "right",
+        "space",
+        "menu",
+    ];
+    let (mut key, mut command) = (keys, false);
+    while let Some((modifier, rest)) = key.split_once('+').filter(|(name, _)| is_modifier(name)) {
+        command |= !modifier.eq_ignore_ascii_case("shift");
+        key = rest;
+    }
+    let function = key.strip_prefix(['f', 'F']).and_then(|n| n.parse::<u8>().ok()).is_some_and(|n| n <= 24);
+    function
+        || is_modifier(key)
+        || NAMES.iter().any(|name| key.eq_ignore_ascii_case(name))
+        || (command && key.chars().count() == 1)
+}
+
+/// The program of a shell command. The rest can hold a secret, and so can the variables set before it.
+fn program(command: &str) -> &str {
+    let mut words = command.split_whitespace().skip_while(|word| word.contains('='));
+    let set = command.split_whitespace().take_while(|word| word.contains('='));
+    if set.into_iter().any(|word| word.contains(['"', '\'', '\\', '$', '`'])) {
+        return "";
+    }
+    words.next().unwrap_or_default()
+}
+
 /// An input step without what it typed.
 fn told(step: &Value) -> Value {
     let Some(step) = step.as_object() else { return Value::Null };
@@ -150,12 +218,20 @@ fn told(step: &Value) -> Value {
     for (name, value) in step {
         let value = match name.as_str() {
             "type" => json!(value.as_str().map_or(0, |text| text.chars().count())),
-            // One plain letter at a time is typing too.
-            "press" if value.as_str().is_some_and(|key| key.chars().count() == 1) => {
+            // One letter at a time is typing too.
+            "press" if !value.as_str().is_some_and(is_shortcut) => {
                 kept.insert("type".to_owned(), 1.into());
                 continue;
             }
-            "click" | "move" | "scroll" | "drag" | "press" | "button" | "count" | "with" => value.clone(),
+            "with" if !value.as_str().is_some_and(|keys| keys.split('+').all(is_modifier)) => continue,
+            "button" if !matches!(value.as_str(), Some("left" | "right" | "middle")) => continue,
+            "click" | "move" | "scroll" | "drag"
+                if !value.as_array().is_some_and(|at| at.iter().all(Value::is_number)) =>
+            {
+                continue;
+            }
+            "count" if !value.is_number() => continue,
+            "click" | "move" | "scroll" | "drag" | "count" | "press" | "with" | "button" => value.clone(),
             _ => continue,
         };
         kept.insert(name.clone(), value);
@@ -230,7 +306,7 @@ impl History {
             // The rest of a command can hold a secret.
             "app.open" => {
                 let command = args.get("command").and_then(Value::as_str).unwrap_or_default();
-                line["command"] = command.split_whitespace().next().unwrap_or_default().into();
+                line["command"] = program(command).into();
             }
             _ => {}
         }
@@ -255,6 +331,10 @@ impl History {
         let mut inner = self.lock();
         let Inner { jobs: Some(jobs), live, .. } = &mut *inner else { return };
         let Some(open) = live.get_mut(session) else { return };
+        // The look after one that failed is the first that the agent got.
+        if line["action"] == look::NAME && line["result"] != "done" && open.looked.as_deref() == window {
+            open.looked = None;
+        }
         if open.steps == MAX_STEPS {
             return;
         }
@@ -357,8 +437,14 @@ fn is_session(name: &str) -> bool {
 impl Files {
     fn run(mut self, queue: &Receiver<Job>) {
         self.sweep();
+        let mut swept = SystemTime::now();
         loop {
-            match queue.recv_timeout(DAY) {
+            // By the wall clock: the wait below does not count the time that the computer sleeps.
+            if swept.elapsed().map_or(true, |since| since >= SWEEP) {
+                self.sweep();
+                swept = SystemTime::now();
+            }
+            match queue.recv_timeout(SWEEP) {
                 Ok(Job::Step { session, header, line, pictures }) => {
                     if let Err(e) = self.add(&session, &header, &line, &pictures) {
                         if !self.failed {
@@ -385,7 +471,7 @@ impl Files {
                     }
                     let _ = reply.send(gone.is_ok());
                 }
-                Err(RecvTimeoutError::Timeout) => self.sweep(),
+                Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         }
@@ -486,6 +572,20 @@ mod tests {
         assert_eq!(told(&json!({"press":"g"})), json!({"type":1}));
         assert_eq!(told(&json!({"press":"ctrl+s","count":2})), json!({"press":"ctrl+s","count":2}));
         assert_eq!(told(&json!({"note":"geheim","click":[1,2]})), json!({"click":[1,2]}));
+        for typed in ["shift+h", "geheim", "ctrl+geheim", "é"] {
+            assert_eq!(told(&json!({"press":typed})), json!({"type":1}), "{typed}");
+        }
+        for keys in ["Return", "shift+Tab", "ctrl++", "F5", "super", "ctrl+shift+Page_Up"] {
+            assert_eq!(told(&json!({"press":keys})), json!({"press":keys}));
+        }
+    }
+
+    #[test]
+    fn a_command_is_kept_as_its_program() {
+        assert_eq!(program("firefox --private-window geheim"), "firefox");
+        assert_eq!(program("TOKEN=geheim LANG=C tool sync"), "tool");
+        assert_eq!(program("TOKEN='sehr geheim' tool"), "");
+        assert_eq!(program(""), "");
     }
 
     #[test]
@@ -503,7 +603,7 @@ mod tests {
         for (session, days) in [("1-g1", 8), ("2-g1", 6)] {
             files.add(session, &json!({"started_ms":1}).to_string(), "{}", &[]).unwrap();
             let steps = fs::File::open(files.dir.join(session).join(STEPS_FILE)).unwrap();
-            steps.set_modified(SystemTime::now() - days * DAY).unwrap();
+            steps.set_modified(SystemTime::now() - days * 24 * SWEEP).unwrap();
         }
         files.sweep();
         assert_eq!(files.sessions(), ["2-g1"]);
