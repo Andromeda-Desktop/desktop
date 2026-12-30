@@ -2284,7 +2284,8 @@ namespace andromeda {
     if (m_lateLatchWait == LateLatchWait::Callbacks && nowNs >= m_lateLatchTimer.at()) {
       sendHeldCallbacks();
     }
-    m_lateLatch.observe(surface, window->frames, nowNs, m_refreshNs);
+    m_lateLatch.observe(surface, window->frames, nowNs, m_refreshNs,
+                        m_plainScanout ? m_plainScanout->format : DRM_FORMAT_INVALID);
     const bool busy = m_frameState != FrameState::Idle || m_model.session.locked() || m_vrrPending || m_gammaDirty
         || m_mirrorSource != nullptr || m_hdrTransition.pending(m_output->enabled, hdrRequested())
         || m_model.animation.activeFor(this) || externalRenderLocks() > 0 || tearingRequested()
@@ -2339,7 +2340,8 @@ namespace andromeda {
     ++self->m_lateLatchFrames;
     wlr_surface* surface = self->scannedOutSurface();
     if (const auto window = surface != nullptr ? self->m_content->latchWindow(surface) : std::nullopt) {
-      self->m_lateLatch.observe(surface, window->frames, monotonicNsec(), self->m_refreshNs);
+      self->m_lateLatch.observe(surface, window->frames, monotonicNsec(), self->m_refreshNs,
+                                self->m_plainScanout ? self->m_plainScanout->format : DRM_FORMAT_INVALID);
     }
     self->runFrame();
   }

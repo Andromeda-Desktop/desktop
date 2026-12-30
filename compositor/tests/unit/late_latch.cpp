@@ -37,7 +37,7 @@ namespace {
     uint64_t lastShown = 0;
     while (vblank < end) {
       const uint64_t now = vblank + 100'000; // the event reaches the compositor a little after the vblank
-      late.observe(&source, newest(now), now, refreshNs);
+      late.observe(&source, newest(now), now, refreshNs, DRM_FORMAT_XRGB8888);
       const uint64_t until = latch ? late.plan(now, vblank, false).atNs : 0;
       const uint64_t commit = until != 0 ? until : now;
       const uint64_t frame = newest(commit);
@@ -206,7 +206,7 @@ namespace {
         now += 1'000; // the loop moves on
         continue;
       }
-      late.observe(&source, frames, now, p.refreshNs);
+      late.observe(&source, frames, now, p.refreshNs, DRM_FORMAT_XRGB8888);
       const LateLatch::Plan plan = p.latch ? late.plan(now, vblank, unanswered) : LateLatch::Plan{};
       event = false;
       switch (plan.take) {
@@ -262,6 +262,39 @@ ANDROMEDA_TEST(anUncappedGameIsShownFresher) {
     const double heldMs = static_cast<double>(refresh - LateLatch::startMargin(refresh)) / 1e6;
     CHECK(off.meanAgeMs - on.meanAgeMs > heldMs - 1000.0 / static_cast<double>(c.fps));
   }
+}
+
+ANDROMEDA_TEST(displayPacedYuyvDoesNotInheritAHoldFromAGame) {
+  const uint64_t refresh = kSecond / 60;
+  const int source = 0;
+  LateLatch late;
+  uint64_t vblank = kSecond;
+  uint64_t frames = 0;
+  auto observe = [&](uint32_t format, uint64_t framesPerRefresh, unsigned count) {
+    for (unsigned i = 0; i < count; ++i) {
+      vblank += refresh;
+      frames += framesPerRefresh;
+      late.observe(&source, frames, vblank, refresh, format);
+    }
+  };
+
+  observe(DRM_FORMAT_XRGB8888, 1, 64);
+  CHECK(late.engaged());
+  // Same wl_surface, new buffer format: do not leak an old hold, even for the first window.
+  observe(DRM_FORMAT_YUYV, 1, 1);
+  CHECK(!late.engaged());
+  observe(DRM_FORMAT_YUYV, 1, 64);
+  CHECK(!late.engaged());
+  for (const bool waits : {false, true}) {
+    CHECK(late.plan(vblank + kMs, vblank, waits).take == LateLatch::Take::Now);
+  }
+  // Neither the source nor the format is blacklisted: a truly faster client may still overtake the output.
+  observe(DRM_FORMAT_YUYV, 3, 64);
+  CHECK(late.engaged());
+  observe(DRM_FORMAT_YUYV, 1, 64);
+  CHECK(!late.engaged());
+  observe(DRM_FORMAT_XRGB8888, 1, 64);
+  CHECK(late.engaged());
 }
 
 ANDROMEDA_TEST(aClientThatFollowsTheDisplayIsShownSooner) {
@@ -377,7 +410,7 @@ ANDROMEDA_TEST(aNewClientKeepsTheMarginTheDisplayNeeded) {
     for (int i = 0; i < 300; ++i) {
       const uint64_t now = vblank + 100'000;
       frames += 5;
-      late.observe(source, frames, now, refresh);
+      late.observe(source, frames, now, refresh, DRM_FORMAT_XRGB8888);
       const uint64_t until = late.plan(now, vblank, false).atNs;
       late.taking();
       late.committed();
@@ -398,7 +431,7 @@ ANDROMEDA_TEST(aNewClientKeepsTheMarginTheDisplayNeeded) {
   play(&second);
   CHECK_EQ(late.missed(), uint64_t{4});
   // Another refresh rate starts from its own default again.
-  late.observe(&second, 0, vblank, refresh / 2);
+  late.observe(&second, 0, vblank, refresh / 2, DRM_FORMAT_XRGB8888);
   CHECK_EQ(late.margin(), LateLatch::startMargin(refresh / 2));
 }
 
@@ -406,8 +439,8 @@ ANDROMEDA_TEST(oneLateFrameLeavesTheMargin) {
   const uint64_t refresh = kSecond / 60;
   LateLatch late;
   const int source = 0;
-  late.observe(&source, 0, kSecond, refresh);
-  late.observe(&source, 200, 2 * kSecond, refresh);
+  late.observe(&source, 0, kSecond, refresh, DRM_FORMAT_XRGB8888);
+  late.observe(&source, 200, 2 * kSecond, refresh, DRM_FORMAT_XRGB8888);
   uint64_t vblank = 2 * kSecond;
   // A held frame that shows `refreshes` after the vblank it was held from.
   const auto frame = [&](uint64_t refreshes) {
@@ -436,10 +469,10 @@ ANDROMEDA_TEST(lateFramesFarApartLeaveTheMargin) {
   const int source = 0;
   uint64_t vblank = 2 * kSecond;
   uint64_t frames = 200;
-  late.observe(&source, 0, kSecond, refresh);
-  late.observe(&source, frames, vblank, refresh);
+  late.observe(&source, 0, kSecond, refresh, DRM_FORMAT_XRGB8888);
+  late.observe(&source, frames, vblank, refresh, DRM_FORMAT_XRGB8888);
   const auto frame = [&](uint64_t refreshes, bool clientWaits) {
-    late.observe(&source, ++frames, vblank + 100'000, refresh);
+    late.observe(&source, ++frames, vblank + 100'000, refresh, DRM_FORMAT_XRGB8888);
     CHECK(late.plan(vblank + 100'000, vblank, clientWaits).take != LateLatch::Take::Now);
     late.taking();
     late.committed();
@@ -469,8 +502,8 @@ ANDROMEDA_TEST(noHoldWithoutAKnownVblank) {
   const uint64_t refresh = kSecond / 60;
   LateLatch late;
   const int source = 0;
-  late.observe(&source, 0, kSecond, refresh);
-  late.observe(&source, 200, 2 * kSecond, refresh);
+  late.observe(&source, 0, kSecond, refresh, DRM_FORMAT_XRGB8888);
+  late.observe(&source, 200, 2 * kSecond, refresh, DRM_FORMAT_XRGB8888);
   CHECK(late.engaged());
   CHECK(late.plan(2 * kSecond, 2 * kSecond, false).atNs != 0);
   CHECK_EQ(late.plan(2 * kSecond, 0, false).atNs, uint64_t{0});
@@ -480,7 +513,7 @@ ANDROMEDA_TEST(noHoldWithoutAKnownVblank) {
   CHECK_EQ(late.plan(2 * kSecond + refresh - kMs, 2 * kSecond, false).atNs, uint64_t{0});
   // Another game, a mode change or variable refresh starts over.
   const int other = 0;
-  late.observe(&other, 500, 2 * kSecond, refresh);
+  late.observe(&other, 500, 2 * kSecond, refresh, DRM_FORMAT_XRGB8888);
   CHECK(!late.engaged());
 }
 

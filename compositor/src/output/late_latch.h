@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <drm_fourcc.h>
 #include <optional>
 #include <utility>
 
@@ -50,8 +51,13 @@ namespace andromeda {
     static constexpr uint64_t kStale = 100'000'000;
 
     // Counts the client's frames: `frames` is a running total for `source`. A new source starts over.
-    void observe(const void* source, uint64_t frames, uint64_t nowNs, uint64_t refreshNs) {
-      if (source != m_source || refreshNs != m_refreshNs || frames < m_windowFrames) {
+    void observe(const void* source, uint64_t frames, uint64_t nowNs, uint64_t refreshNs, uint32_t scanoutFormat) {
+      // The HD 520 fullscreen loop-seam regression was measured on a YUYV plane at one frame per refresh.
+      // Keep that format on the overtaking-only path. A game in an RGB buffer still gets its paced callbacks.
+      const bool overtakingOnly = scanoutFormat == DRM_FORMAT_YUYV || scanoutFormat == DRM_FORMAT_INVALID;
+      if (source != m_source || refreshNs != m_refreshNs || frames < m_windowFrames
+          || overtakingOnly != m_overtakingOnly) {
+        m_overtakingOnly = overtakingOnly;
         // The margin is what the display needs, whoever draws: only another refresh rate starts it over.
         if (refreshNs != m_refreshNs) {
           m_margin = startMargin(refreshNs);
@@ -72,8 +78,8 @@ namespace andromeda {
       }
       const double rate = static_cast<double>(frames - m_windowFrames) * static_cast<double>(refreshNs)
           / static_cast<double>(nowNs - m_windowStart);
-      m_engaged = rate > (m_engaged ? kReleaseRate : kEngageRate);
       m_overtakes = rate > (m_overtakes ? kFollowRate : kOvertakeRate);
+      m_engaged = m_overtakes || (!overtakingOnly && rate > (m_engaged ? kReleaseRate : kEngageRate));
       startWindow(frames, nowNs);
     }
 
@@ -179,6 +185,7 @@ namespace andromeda {
     uint64_t m_lateAt = 0;  // when the last of them showed
     bool m_engaged = false;
     bool m_overtakes = false;
+    bool m_overtakingOnly = false;
     uint64_t m_frames = 0; // the client's frames at the last event
     uint64_t m_taking = 0; // the same when the last build began
     std::optional<uint64_t> m_takenFrames; // the same at the last commit
