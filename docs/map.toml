@@ -856,6 +856,14 @@ test = "tests/e2e/settings_gestures_rules.sh"
 build = "shell"
 
 [[feature]]
+name = "settings page: system bar"
+keywords = ["system bar page", "bar page", "bar settings", "what it shows", "bar items", "drag bar items"]
+module = "shell"
+entry = ["shell/src/shell/settings/settings_content_bar.cpp", "shell/src/shell/settings/settings_bar_picture.cpp", "shell/src/shell/settings/bar_widget_editor.cpp"]
+test = "tests/e2e/bar_settings_width.sh"
+build = "shell"
+
+[[feature]]
 name = "settings page: language"
 keywords = ["language", "locale", "settings language", "region", "translation"]
 module = "shell"
