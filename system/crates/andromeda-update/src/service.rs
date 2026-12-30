@@ -388,7 +388,13 @@ impl Update {
         };
         // One apt source of many failed, perhaps: what the others have is still worth a row.
         let relisted = if cfg!(feature = "apt") && answer.is_err() {
-            bounded("system", packages::relist(db)).await.ok()
+            match bounded("system", packages::relist(db)).await {
+                Ok(list) => Some(list),
+                Err(e) => {
+                    log::warn!("the packages other sources offer: {e:#}");
+                    None
+                }
+            }
         } else {
             None
         };
