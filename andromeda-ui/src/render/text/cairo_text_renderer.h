@@ -403,10 +403,11 @@ private:
   float m_textScale = 1.0F;
   bool m_caching = true;
   std::list<CacheEntry> m_transient;
-  // Glyph pages are kept while hidden and locked: entries hold quads into them.
-  TextGlyphAtlas m_atlas{"glyphs.text", TextureDataFormat::Alpha, 1024, 2048};
-  // Colour-only text (emoji): its glyphs outlive the 15 s idle expiry of cache entries, so a reopen only places quads.
-  TextGlyphAtlas m_colorAtlas{"glyphs.emoji", TextureDataFormat::Rgba, 1024, 1024};
+  // Glyph pages grow on demand and are released on idle expiry.
+  TextGlyphAtlas m_atlas{"glyphs.text", TextureDataFormat::Alpha, 512, 2048};
+  TextGlyphAtlas m_colorAtlas{"glyphs.emoji", TextureDataFormat::Rgba, 256, 1024};
+  std::chrono::steady_clock::time_point m_atlasLastUsed{};
+  std::chrono::steady_clock::time_point m_colorAtlasLastUsed{};
   std::vector<float> m_runPositions; // draw() scratch: atlas quads in surface pixels
   // Layouts measure() shaped, so a draw miss of the same key takes one instead of shaping again. releaseTransient()
   // (frame start) drops those of the frame before the last: a layout lives about one frame.

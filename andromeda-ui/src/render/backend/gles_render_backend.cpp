@@ -917,6 +917,7 @@ void GlesRenderBackend::releaseLayer() {
   if (!m_layerReturn) {
     m_layer.reset();
   }
+  m_batches.releaseMemory();
 }
 
 void GlesRenderBackend::setViewport(std::uint32_t width, std::uint32_t height) {
