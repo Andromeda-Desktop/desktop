@@ -539,6 +539,14 @@ std::vector<std::uint8_t> cropDepthFront(const DepthMask& mask, const DepthView&
   if (box.width <= 0 || box.pixelWidth <= 0) {
     return {};
   }
+  if (mask.exact) {
+    DepthSample sample = sampleDepth(mask, view, box, 0);
+    for (std::size_t at = 0; at < sample.mask.size(); ++at) {
+      sample.mask[at] = sample.inside[at] != 0 ? sample.mask[at] : std::uint8_t{0};
+    }
+    const bool any = std::ranges::any_of(sample.mask, [](std::uint8_t value) { return value > kAbsent; });
+    return any ? std::move(sample.mask) : std::vector<std::uint8_t>{};
+  }
   const float boxScale = static_cast<float>(box.pixelWidth) / static_cast<float>(box.width);
   const int radius = std::clamp(
       static_cast<int>(std::lround(
@@ -659,4 +667,28 @@ bool depthFrontReadable(std::span<const GlassCoverage> every, std::span<const st
     excess += place.excess;
   }
   return split <= kSplitDigits && excess <= 0;
+}
+
+bool depthReadable(
+    const DepthMask& mask, const DepthView& view, const DepthBox& box, std::span<const GlassCoverage> every,
+    std::span<const std::uint8_t> front
+) {
+  if (!depthFrontReadable(every, front)) {
+    return false;
+  }
+  const int way = static_cast<int>(std::lround(mask.sway * view.screenWidth));
+  if (way <= 0) {
+    return true;
+  }
+  // The picture moves by it one way as the clock moves the other. A bough goes farther aside than up or down.
+  return std::ranges::all_of(
+      std::array<std::array<int, 2>, 4>{{{way, 0}, {-way, 0}, {0, way / 2}, {0, -way / 2}}},
+      [&](const std::array<int, 2>& by) {
+        DepthBox there = box;
+        there.x += by[0];
+        there.y += by[1];
+        const std::vector<std::uint8_t> cut = cropDepthFront(mask, view, there);
+        return cut.empty() || depthFrontReadable(every, cut);
+      }
+  );
 }

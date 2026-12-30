@@ -16,6 +16,10 @@ struct DepthMask {
   // The wallpaper's own size.
   int sourceWidth = 0;
   int sourceHeight = 0;
+  // The mask is the picture's own and its edges are right as they are, not found in the picture.
+  bool exact = false;
+  // What stands in front sways: by this share of the picture's width at most.
+  float sway = 0.0F;
 };
 
 // How the wallpaper lies on the screen, as its WallpaperNode draws it. Lengths are surface px.
@@ -77,3 +81,9 @@ cropDepthFront(const DepthMask& mask, const DepthView& view, const DepthBox& box
 // at most 65 % of any one; of the digits it hides more than 20 % of, it leaves none in four visible pieces and over the
 // whole time at most two in more than one; and at most 14 % of what stands in front is see-through away from the rim of an edge.
 [[nodiscard]] bool depthFrontReadable(std::span<const GlassCoverage> every, std::span<const std::uint8_t> front);
+
+// The same for the clock in `box` over `mask`, wherever what stands in front sways to. `front`: its cut at rest.
+[[nodiscard]] bool depthReadable(
+    const DepthMask& mask, const DepthView& view, const DepthBox& box, std::span<const GlassCoverage> every,
+    std::span<const std::uint8_t> front
+);

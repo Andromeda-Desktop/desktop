@@ -21,6 +21,8 @@ namespace live {
     constexpr double kMargin = 0.965; // the part of the layers shown, so that what sways never shows their edge
     constexpr double kGiveMost = 1.6; // what a full channel of wind-*.png stands for
     constexpr std::size_t kLooseMost = 14;
+    constexpr double kFrontDrift = 1.6; // how much more than the picture the front drifts
+    constexpr int kCoverMost = 1600;    // px: a clock is not cut finer
 
     // The blossoms petals come loose from, from the bottom left of the drawing.
     constexpr auto kBlossoms = std::to_array<std::array<float, 2>>(
@@ -133,7 +135,138 @@ namespace live {
     if (!readGive(folder / "wind-front.png", art->m_give[0]) || !readGive(folder / "wind-middle.png", art->m_give[1])) {
       return nullptr;
     }
+    art->keepCover(art->m_layers[Front]);
     return art;
+  }
+
+  std::shared_ptr<Sakura> Sakura::readFront(const std::filesystem::path& still, int width) {
+    const std::string name = still.stem().string();
+    if ((name != "day" && name != "night") || width <= 0) {
+      return nullptr;
+    }
+    std::shared_ptr<Sakura> art(new Sakura(name == "night"));
+    Pixels front;
+    if (!readPixels(still.parent_path() / name / "front.webp", static_cast<int>(std::ceil(width / kMargin)), front)
+        || !readGive(still.parent_path() / "wind-front.png", art->m_give[0])) {
+      return nullptr;
+    }
+    art->keepCover(front);
+    return art;
+  }
+
+  void Sakura::keepCover(const Pixels& front) {
+    const int step = front.width > kCoverMost ? 2 : 1;
+    m_cover = {.width = front.width / step, .height = front.height / step};
+    m_cover.alpha.resize(static_cast<std::size_t>(m_cover.width) * static_cast<std::size_t>(m_cover.height));
+    std::size_t at = 0;
+    for (int y = 0; y < m_cover.height; ++y) {
+      for (int x = 0; x < m_cover.width; ++x, ++at) {
+        unsigned sum = 0;
+        for (int j = 0; j < step; ++j) {
+          for (int i = 0; i < step; ++i) {
+            sum += front.rgba
+                       [(static_cast<std::size_t>(y * step + j) * static_cast<std::size_t>(front.width)
+                         + static_cast<std::size_t>(x * step + i))
+                            * 4
+                        + 3];
+          }
+        }
+        m_cover.alpha[at] = static_cast<std::uint8_t>(sum / static_cast<unsigned>(step * step));
+      }
+    }
+  }
+
+  std::array<float, 4> Sakura::cropFor(float shape) noexcept {
+    const float across = std::min(shape / kDrawing, 1.0F);
+    const float down = std::min(kDrawing / shape, 1.0F);
+    return {(1.0F - across) / 2.0F, (1.0F - down) / 2.0F, across, down};
+  }
+
+  std::array<float, 2> Sakura::drift() const {
+    const double t = kStart + m_seconds;
+    return {
+        static_cast<float>((std::sin(t * 0.093) + 0.5 * std::sin(t * 0.151 + 1.0)) * 0.0045),
+        static_cast<float>(0.6 * std::sin(t * 0.117 + 2.0) * 0.0045)
+    };
+  }
+
+  bool Sakura::front(float shape, const Box& box, std::vector<std::uint8_t>& out) const {
+    out.assign(static_cast<std::size_t>(std::max(box.across, 0)) * static_cast<std::size_t>(std::max(box.down, 0)), 0);
+    if (out.empty() || m_cover.width < 2 || m_cover.height < 2 || !(shape > 0.0F)) {
+      return true;
+    }
+    const std::array<float, 4> crop = cropFor(shape);
+    const std::array<float, 2> drifts = drift();
+    // The corners of the drawn net around the box, and where each has the front read: between them it is even, as
+    // there.
+    const auto cellOf = [](float at, int cells) {
+      return std::clamp(static_cast<int>(std::floor(at * static_cast<float>(cells))), 0, cells - 1);
+    };
+    const int left = cellOf(box.x, kAcross);
+    const int right = cellOf(box.x + box.width, kAcross) + 1;
+    const int low = cellOf(1.0F - box.y - box.height, kDown);
+    const int high = cellOf(1.0F - box.y, kDown) + 1;
+    const int wide = right - left + 1;
+    const std::vector<std::array<float, 4>>& gives = netGives(crop);
+    std::vector<std::array<float, 2>> read;
+    read.reserve(static_cast<std::size_t>(wide) * static_cast<std::size_t>(high - low + 1));
+    for (int row = low; row <= high; ++row) {
+      for (int column = left; column <= right; ++column) {
+        const double u = inLayers(static_cast<double>(column) / kAcross, crop[0], crop[2]);
+        const double v = inLayers(static_cast<double>(row) / kDown, crop[1], crop[3]);
+        const std::array<float, 4>& give = gives[static_cast<std::size_t>(row * (kAcross + 1) + column)];
+        // In pixels of the cover, whose first row is its top.
+        read.push_back(
+            {static_cast<float>((u + drifts[0] * kFrontDrift + give[0]) * m_cover.width - 0.5),
+             static_cast<float>((1.0 - v - drifts[1] * kFrontDrift - give[1]) * m_cover.height - 0.5)}
+        );
+      }
+    }
+    const auto lastX = static_cast<float>(m_cover.width) - 1.001F;
+    const auto lastY = static_cast<float>(m_cover.height) - 1.001F;
+    const auto row = static_cast<std::size_t>(m_cover.width);
+    const float step = box.width / static_cast<float>(box.across) * kAcross;
+    const float first =
+        (box.x + 0.5F * box.width / static_cast<float>(box.across)) * kAcross - static_cast<float>(left);
+    std::uint8_t* to = out.data();
+    for (int j = 0; j < box.down; ++j) {
+      const float y = 1.0F - box.y - (static_cast<float>(j) + 0.5F) / static_cast<float>(box.down) * box.height;
+      const float netY = std::clamp(y * kDown - static_cast<float>(low), 0.0F, static_cast<float>(high - low));
+      const int cell = std::min(static_cast<int>(netY), high - low - 1);
+      const float g = netY - static_cast<float>(cell);
+      const auto* below = &read[static_cast<std::size_t>(cell) * static_cast<std::size_t>(wide)];
+      const auto* above = below + wide;
+      const auto corner = [&](int column, std::size_t axis) {
+        return below[column][axis] + (above[column][axis] - below[column][axis]) * g;
+      };
+      // Along one cell of the net the place read moves evenly.
+      for (int i = 0; i < box.across;) {
+        const float netX = first + static_cast<float>(i) * step;
+        const int column = std::clamp(static_cast<int>(netX), 0, wide - 2);
+        const int until = column == wide - 2
+            ? box.across
+            : std::clamp(
+                  static_cast<int>(std::ceil((static_cast<float>(column + 1) - first) / step)), i + 1, box.across
+              );
+        const float dx = corner(column + 1, 0) - corner(column, 0);
+        const float dy = corner(column + 1, 1) - corner(column, 1);
+        float px = corner(column, 0) + dx * (netX - static_cast<float>(column));
+        float py = corner(column, 1) + dy * (netX - static_cast<float>(column));
+        for (; i < until; ++i, px += dx * step, py += dy * step) {
+          const float u = std::clamp(px, 0.0F, lastX);
+          const float v = std::clamp(py, 0.0F, lastY);
+          const auto x0 = static_cast<int>(u);
+          const auto y0 = static_cast<int>(v);
+          const auto a = static_cast<int>((u - static_cast<float>(x0)) * 256.0F);
+          const auto b = static_cast<int>((v - static_cast<float>(y0)) * 256.0F);
+          const std::uint8_t* texel = m_cover.alpha.data() + static_cast<std::size_t>(y0) * row + x0;
+          const int top = texel[0] * (256 - a) + texel[1] * a;
+          const int bottom = texel[row] * (256 - a) + texel[row + 1] * a;
+          *to++ = static_cast<std::uint8_t>((top * (256 - b) + bottom * b + 32768) >> 16);
+        }
+      }
+    }
+    return true;
   }
 
   void Sakura::to(double seconds) {
@@ -180,7 +313,10 @@ namespace live {
     // The picture ends at its edge: what is near it gives less.
     const double edge = std::clamp((std::min({x, 1.0 - x, y, 1.0 - y}) + 0.017) * 0.8, 0.0, 1.0);
     std::array<float, 4> out{};
-    for (std::size_t k = 0; k < 2; ++k) {
+    for (std::size_t k = 0; k < m_give.size(); ++k) {
+      if (m_give[k].cells.empty()) {
+        continue; // read for front() alone
+      }
       const auto layer = static_cast<double>(k);
       const std::array<double, 4> wood = look(m_give[k], x, y);
       if (std::ranges::all_of(wood, [](double way) { return std::abs(way) < 1e-3; })) {
@@ -210,6 +346,22 @@ namespace live {
       out[k * 2 + 1] = static_cast<float>(-dy * held);
     }
     return out;
+  }
+
+  const std::vector<std::array<float, 4>>& Sakura::netGives(const std::array<float, 4>& crop) const {
+    if (m_net.gives.empty() || m_net.seconds != m_seconds || m_net.crop != crop) {
+      m_net = {.seconds = m_seconds, .crop = crop, .gives = std::move(m_net.gives)};
+      m_net.gives.clear();
+      for (int row = 0; row <= kDown; ++row) {
+        for (int column = 0; column <= kAcross; ++column) {
+          m_net.gives.push_back(giveAt(
+              inLayers(static_cast<double>(column) / kAcross, crop[0], crop[2]),
+              inLayers(static_cast<double>(row) / kDown, crop[1], crop[3])
+          ));
+        }
+      }
+    }
+    return m_net.gives;
   }
 
   void
@@ -276,14 +428,8 @@ namespace live {
     const double t = kStart + m_seconds;
     const double ago = m_wind.seconds() - t;
     // The middle of the drawing, as the still under it is cropped.
-    const float shape = static_cast<float>(width) / static_cast<float>(std::max(height, 1));
-    const float across = std::min(shape / kDrawing, 1.0F);
-    const float down = std::min(kDrawing / shape, 1.0F);
-    out.crop = {(1.0F - across) / 2.0F, (1.0F - down) / 2.0F, across, down};
-    out.drift = {
-        static_cast<float>((std::sin(t * 0.093) + 0.5 * std::sin(t * 0.151 + 1.0)) * 0.0045),
-        static_cast<float>(0.6 * std::sin(t * 0.117 + 2.0) * 0.0045)
-    };
+    out.crop = cropFor(static_cast<float>(width) / static_cast<float>(std::max(height, 1)));
+    out.drift = drift();
     out.flicker = m_night ? static_cast<float>(1.0 + 0.05 * std::sin(t * 1.7) * std::sin(t * 0.63 + 2.0)) : 1.0F;
 
     // Where each corner lies from the sun: at which angle, and how much of the light comes that far.
@@ -298,6 +444,7 @@ namespace live {
       }
       return rays;
     }();
+    const std::vector<std::array<float, 4>>& gives = netGives(out.crop);
     out.net.clear();
     const double carried = m_wind.ride(ago).carried;
     for (int row = 0; row <= kDown; ++row) {
@@ -305,7 +452,7 @@ namespace live {
         const double x = static_cast<double>(column) / kAcross;
         const double y = static_cast<double>(row) / kDown;
         Corner corner{.x = static_cast<float>(x), .y = static_cast<float>(y)};
-        corner.give = giveAt(inLayers(x, out.crop[0], out.crop[2]), inLayers(y, out.crop[1], out.crop[3]));
+        corner.give = gives[out.net.size()];
         // The sun comes through leaves that move above.
         const double u = out.crop[0] + x * out.crop[2];
         const double v = out.crop[1] + y * out.crop[3];

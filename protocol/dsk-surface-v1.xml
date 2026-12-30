@@ -17,7 +17,7 @@
     Only unsandboxed clients see this global.
   </description>
 
-  <interface name="dsk_surface_manager_v1" version="40">
+  <interface name="dsk_surface_manager_v1" version="41">
     <request name="destroy" type="destructor"/>
 
     <request name="get_surface">
@@ -53,7 +53,7 @@
     </event>
   </interface>
 
-  <interface name="dsk_surface_v1" version="40">
+  <interface name="dsk_surface_v1" version="41">
     <description summary="shape, elevation and animations of one surface">
       Except for watch_frame and request_attention, requests are double-buffered and apply on the next wl_surface.commit,
       so new pixels and the motion that shows them start in the same frame.
@@ -654,6 +654,16 @@
         until replaced.
       </description>
       <arg name="frost" type="fixed"/>
+    </request>
+
+    <request name="fade_out_on_unlock" since="41">
+      <description summary="the lock surface fades over the desktop">
+        For a surface of ext_session_lock_v1: when its session unlocks, its
+        last frame fades over the desktop, which is shown and takes the input
+        at once. Without it the desktop replaces the lock surface in one
+        frame. Applies immediately and until the surface goes. The compositor
+        may leave the fade out, as when its animations are off.
+      </description>
     </request>
   </interface>
 

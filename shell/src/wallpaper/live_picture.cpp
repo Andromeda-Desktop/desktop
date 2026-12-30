@@ -202,9 +202,16 @@ void LivePicture::drop() {
   }
 }
 
-void LivePicture::tick() {
+bool LivePicture::front(const live::Box& box, std::vector<std::uint8_t>& out) const {
+  const std::shared_ptr<const live::Art> art = m_art != nullptr ? m_art->art() : nullptr;
+  return art != nullptr
+      && m_surface.height() > 0
+      && art->front(static_cast<float>(m_surface.width()) / static_cast<float>(m_surface.height()), box, out);
+}
+
+bool LivePicture::tick() {
   if (!shown() || !m_pace.plays || m_covered) {
-    return;
+    return false;
   }
   const auto now = std::chrono::steady_clock::now();
   double passed = m_lastTick.has_value() ? std::chrono::duration<double>(now - *m_lastTick).count() : 0.0;
@@ -215,7 +222,7 @@ void LivePicture::tick() {
   if (early > 2.0 * kEarly) {
     // The surface ticks for another reason too, or the screen is faster than the pace.
     after(early);
-    return;
+    return false;
   }
   // Counted from when this frame was due, not from when it came: a frame drawn early makes no faster pace.
   m_due = (m_lastTick.has_value() && early > -0.5 * m_pace.shortest ? m_due : now) + shortest;
@@ -233,6 +240,7 @@ void LivePicture::tick() {
   }
   m_surface.requestRedraw();
   next();
+  return true;
 }
 
 void LivePicture::next() {

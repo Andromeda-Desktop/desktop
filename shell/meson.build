@@ -2457,6 +2457,7 @@ if build_tests
       'password_pause',
       'password_requirement',
       'lock_client_state',
+      'unlock_fade',
       'lock_recovery',
       'lock_prompt_hint',
       'lock_free_layout',
