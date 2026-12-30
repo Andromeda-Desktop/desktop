@@ -1,7 +1,7 @@
 // The wallpapers every picker shares: Andromeda's own, the added copies and the folder, each listed once.
 #include "core/files/wallpaper_library.h"
 #include "shell/lockscreen/lock_editor_wallpaper.h"
-#include "test_check.h"
+#include "tests/test_check.h"
 #include "tests/test_deferred.h"
 #include "tests/test_main.h"
 

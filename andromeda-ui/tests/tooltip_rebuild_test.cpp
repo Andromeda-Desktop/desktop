@@ -8,6 +8,7 @@
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
+#include "tests/test_main.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/controls/virtual_list_view.h"
 #include "ui/tooltip/tooltip_manager.h"
@@ -270,7 +271,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(tooltip_rebuild) {
   auto& mgr = TooltipManager::instance();
   InputDispatcher input;
   WaylandConnection connection;

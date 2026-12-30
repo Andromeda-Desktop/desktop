@@ -6,7 +6,7 @@
 #include "net/http_client.h"
 #include "security/secret_store.h"
 #include "security/storage_key_provider.h"
-#include "test_check.h"
+#include "tests/test_check.h"
 #include "tests/test_main.h"
 
 #include <chrono>

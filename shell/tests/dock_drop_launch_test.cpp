@@ -1,7 +1,7 @@
 #include "dock/dock_drop.h"
 #include "app_catalog/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
-#include "test_check.h"
+#include "tests/test_check.h"
 #include "tests/test_main.h"
 
 #include <algorithm>

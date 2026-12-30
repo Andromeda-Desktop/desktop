@@ -1000,7 +1000,7 @@ name = "notes: quick capture"
 keywords = ["quick capture", "capture panel", "jot", "note", "super+j", "time phrase", "day note"]
 module = "shell"
 entry = ["shell/src/shell/quick_capture/quick_capture_panel.cpp", "andromeda-services/src/notes/capture.cpp", "andromeda-services/src/notes/phrase.cpp"]
-test = "shell/tests/notes_capture_test.cpp"
+test = "andromeda-services/tests/notes_capture_test.cpp"
 build = "shell"
 
 [[feature]]
@@ -1250,7 +1250,7 @@ name = "notes: files, merge, index and search"
 keywords = ["notes", "note", "markdown note", "key points", "note store"]
 module = "shell"
 entry = ["andromeda-services/src/notes/store.h", "andromeda-services/src/notes/note.h", "andromeda-services/src/notes/merge.h", "andromeda-services/src/notes/index.h"]
-test = "shell/tests/notes_model_test.cpp"
+test = "andromeda-services/tests/notes_model_test.cpp"
 build = "shell"
 notes = "Store is the only writer of the Notes folder; call it on a worker thread."
 

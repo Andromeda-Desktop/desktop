@@ -1,6 +1,6 @@
 #include "speech/caption_text.h"
 
-#include "test_check.h"
+#include "tests/test_check.h"
 #include "tests/test_main.h"
 
 #include <string>

@@ -1,4 +1,5 @@
 #include "core/files/media_info.h"
+#include "tests/test_main.h"
 
 #include <array>
 #include <cstdint>
@@ -108,7 +109,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(media_info) {
   const auto dir = std::filesystem::temp_directory_path() / ("media_info_test_" + std::to_string(::getpid()));
   std::filesystem::create_directories(dir);
 
