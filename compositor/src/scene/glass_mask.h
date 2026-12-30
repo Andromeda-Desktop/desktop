@@ -25,6 +25,8 @@ namespace andromeda {
     // removed from it fades out: animating() then.
     void update(wlr_scene_tree* tree, wlr_surface* surface, const DskSurfaceManager::State* state);
     void hide();
+    // A frozen copy of the shown glass on top of `tree`, owned by it (a snapshot).
+    void copyInto(wlr_scene_tree* tree) const;
     // The fade of the surface (SurfaceBlur::setAlpha).
     void setAlpha(float alpha) {
       m_surfaceAlpha = alpha;

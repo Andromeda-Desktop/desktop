@@ -326,7 +326,7 @@ Configure under **`[lockscreen]`** in TOML, or use **Settings → System → Sec
 
 The power buttons on the lock screen come from the session actions; to trigger one from the keyboard (for example suspend on Escape), set its `lockscreen_shortcut` as described in [Lock screen shortcuts](#lock-screen-shortcuts).
 
-Lock screen transitions have their own effect pool. They do not read or modify the settings under **`[wallpaper]`**. Set `transition = []` to disable lock and unlock animations.
+Lock screen transitions have their own effect pool. They do not read or modify the settings under **`[wallpaper]`**. Set `transition = []` to disable lock and unlock animations. As long as you choose no effects of your own, or only `fade`, the unlock fades into the desktop as it is at that moment: a wallpaper that both share stays in place and the windows come in over it. An effect you choose plays in reverse on unlock, as it does on other compositors. `[animation] enabled = false` of the compositor turns the fade off.
 
 Normal manual and idle locks retain the configured transitions. If Andromeda has requested screen-off, or compositor feedback reports an output powered off, that lock skips desktop-based entry and exit animations. Its first frame contains the complete configured lock screen, so waking an output cannot replay a desktop transition. This decision remains in effect until unlock, including config reloads and newly connected outputs. The explicit **Desktop capture** background setting still applies.
 

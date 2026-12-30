@@ -751,6 +751,14 @@ test = "tests/e2e/lock_editor.sh"
 build = "shell"
 
 [[feature]]
+name = "unlock fade"
+keywords = ["unlock animation", "unlock transition", "lock screen fades", "lock to desktop"]
+module = "compositor"
+entry = ["compositor/src/lock/session_lock.cpp", "compositor/src/view/close_snapshots.cpp", "shell/src/shell/lockscreen/lock_surface.cpp"]
+test = "compositor/tests/harness/checks/protocol/session_lock_handoff.sh"
+build = "compositor"
+
+[[feature]]
 name = "lock screen helper process"
 keywords = ["lock helper", "lock process", "lock crash", "helper"]
 module = "shell"

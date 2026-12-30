@@ -133,4 +133,7 @@ constexpr EnumOption<LockscreenTransition> kLockscreenTransitions[] = {
 
 [[nodiscard]] bool isLockScreenEnabled(const Config& config);
 [[nodiscard]] bool shouldLockBeforeSuspend(const Config& config);
+// The unlock fades into the desktop unless someone chose effects of their own: those play backwards on unlock. None
+// chosen: no animation at all.
+[[nodiscard]] bool unlockFades(const LockscreenConfig& config);
 [[nodiscard]] bool shouldLockAfterScreenOff(const Config& config);

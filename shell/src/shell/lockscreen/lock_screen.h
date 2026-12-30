@@ -205,6 +205,7 @@ private:
   [[nodiscard]] bool captureDesktopSnapshots(std::chrono::milliseconds timeout);
   void invalidateDesktopCaptures();
   [[nodiscard]] bool shouldCaptureDesktop() const;
+  [[nodiscard]] bool unlockFades() const;
   [[nodiscard]] bool allSurfacesReady() const;
   bool tryFlushPendingAfterLocked();
   void dispatchPendingAfterLocked(bool timedOut = false);

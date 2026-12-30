@@ -163,7 +163,8 @@ public:
   void configureTransition(std::optional<LockscreenTransitionKind> transition, const LockscreenTransitionParams& params);
   void startEnterTransition();
   void suppressEntryTransition();
-  void startExitTransition();
+  // `fades`: fade into the desktop where the compositor can, in place of the transition played backwards.
+  void startExitTransition(bool fades);
   [[nodiscard]] bool transitionInputReady() const noexcept;
   [[nodiscard]] bool exitTransitionComplete() const noexcept;
   void setTransitionCallback(std::function<void()> callback) { m_transitionCallback = std::move(callback); }

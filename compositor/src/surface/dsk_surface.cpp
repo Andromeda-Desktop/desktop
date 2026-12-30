@@ -13,7 +13,7 @@
 namespace andromeda {
 
   namespace {
-    constexpr int kVersion = 40;
+    constexpr int kVersion = 41;
     constexpr uint32_t kPropertyCount = SurfaceMotion::kPropertyCount;
     constexpr uint32_t kCurveCount = SurfaceMotion::kCurveCount;
     static_assert(static_cast<uint32_t>(SurfaceMotion::Curve::SpringAdapt) == DSK_SURFACE_V1_CURVE_SPRING_ADAPT);
@@ -91,6 +91,7 @@ namespace andromeda {
       .set_glass_mask_opacity = handleSetGlassMaskOpacity,
       .set_content_cover = handleSetContentCover,
       .set_glass_mask_frost = handleSetGlassMaskFrost,
+      .fade_out_on_unlock = handleFadeOutOnUnlock,
   };
 
   const struct dsk_shape_v1_interface DskSurfaceManager::kShapeImplementation = {
@@ -861,6 +862,12 @@ namespace andromeda {
   void DskSurfaceManager::handleSetGlassMaskFrost(wl_client* /*client*/, wl_resource* resource, wl_fixed_t frost) {
     if (Surface* state = fromResource(resource)) {
       state->pendingGlassMaskFrost = std::clamp(static_cast<float>(wl_fixed_to_double(frost)), 0.0F, 1.0F);
+    }
+  }
+
+  void DskSurfaceManager::handleFadeOutOnUnlock(wl_client* /*client*/, wl_resource* resource) {
+    if (Surface* state = fromResource(resource)) {
+      state->current.fadesOnUnlock = true;
     }
   }
 

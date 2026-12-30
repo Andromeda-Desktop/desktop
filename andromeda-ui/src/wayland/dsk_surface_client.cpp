@@ -324,6 +324,14 @@ bool DskSurfaceClient::setGlassMaskFrost(float frost) {
   return true;
 }
 
+bool DskSurfaceClient::fadeOutOnUnlock() {
+  if (dsk_surface_v1_get_version(m_surface) < DSK_SURFACE_V1_FADE_OUT_ON_UNLOCK_SINCE_VERSION) {
+    return false;
+  }
+  dsk_surface_v1_fade_out_on_unlock(m_surface);
+  return true;
+}
+
 bool DskSurfaceClient::shapesGlass() const noexcept {
   return dsk_surface_v1_get_version(m_surface) >= DSK_SURFACE_V1_SET_GLASS_MASK_SHAPE_SINCE_VERSION;
 }
