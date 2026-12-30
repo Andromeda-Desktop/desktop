@@ -7,7 +7,7 @@ of quiet. First buffer = first wl_surface.attach (WAYLAND_DEBUG), so both apps u
 import argparse, json, os, re, signal, statistics, subprocess, sys, threading, time
 
 APPS = {
-    "files": lambda root, d: [f"{root}/apps/files/build/andromeda-files", d],
+    "files": lambda root, d: [f"{root}/build/subprojects/files/andromeda-files", d],
     "flea": lambda root, d: [os.environ.get("FLEA_BIN", "/data/bench-ext/flea/target/release/flea"), "--gui", d],
 }
 TICK = os.sysconf("SC_CLK_TCK")

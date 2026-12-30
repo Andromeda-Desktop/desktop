@@ -9,6 +9,7 @@ default:
 configure m=mode install_prefix=prefix:
     #!/usr/bin/env bash
     set -euo pipefail
+    [[ "{{m}}" != "debug" ]] || exec ../tools/quiet.sh configure portal
     args=(-Dcpp_std={{cpp-std}} --prefix "{{install_prefix}}")
     case "{{m}}" in
       release)
@@ -24,7 +25,10 @@ configure m=mode install_prefix=prefix:
     just _meson-setup "{{m}}" plain "${args[@]}"
 
 build m=mode: (_ensure-configured m)
-    ../tools/build.sh meson compile -C build-{{m}}
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [[ "{{m}}" != "debug" ]] || exec ../tools/quiet.sh build portal
+    exec ../tools/build.sh meson compile -C "build-{{m}}"
 
 debug: (build "debug")
 
@@ -46,6 +50,10 @@ _clang_tidy m=mode *args:
     #!/usr/bin/env bash
     set -euo pipefail
     src_root="$(realpath src)"
+    if [[ "{{m}}" == "debug" ]]; then
+        run-clang-tidy -quiet -use-color -p ../build -j "$(nproc)" -header-filter='\.\./subprojects/portal/src/.*' {{args}} "^${src_root}/.*"
+        exit 0
+    fi
     run-clang-tidy -quiet -use-color -p "build-{{m}}" -j "$(nproc)" -header-filter='\.\./src/.*' {{args}} "^${src_root}/.*"
 
 lint m=mode: (_ensure-configured m)

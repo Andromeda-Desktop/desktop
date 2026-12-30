@@ -12,8 +12,8 @@ source "$ROOTDIR/tests/e2e/lib.sh"
 mkdir -p "$OUT/res"
 OURS="$OUT/andromeda-terminal"
 # Other sessions relink the shared build: copy under tools/build.sh's dir lock, or a copy taken mid-link is empty.
-BUILD_LOCK=/tmp/desktop-build-dir.$(printf '%s' "$ROOTDIR/apps/terminal/build" | md5sum | cut -c1-16).lock
-flock -w 600 "$BUILD_LOCK" install -m 755 "${BIN:-$ROOTDIR/apps/terminal/build/andromeda-terminal}" "$OURS"
+BUILD_LOCK=/tmp/desktop-build-dir.$(printf '%s' "$(realpath -m "$ROOTDIR/build")" | md5sum | cut -c1-16).lock
+flock -w 600 "$BUILD_LOCK" install -m 755 "${BIN:-$TERMINAL_APP}" "$OURS"
 [[ $(head -c 4 "$OURS") == $'\x7fELF' ]] || { echo "$OURS is not an ELF binary (BIN copied mid-link?)" >&2; exit 1; }
 TCK=$(getconf CLK_TCK)
 CRASH='AddressSanitizer|LeakSanitizer|runtime error:|Segmentation fault|Aborted|terminate called|panicked|assertion .* failed|SIGSEGV|SIGABRT'
@@ -31,7 +31,7 @@ load_boot() {
   mkdir -p "$CFG"
   if [[ ${HOLDER:-0} == 1 ]]; then
     mkdir -p "$RUNTIME/andromeda"
-    run "${PTYD:-$ROOTDIR/apps/terminal/ptyd/target/release/andromeda-ptyd}" --socket "$RUNTIME/andromeda/ptyd-1.sock" > "$OUT/ptyd.log" 2>&1 &
+    run "$PTYD" --socket "$RUNTIME/andromeda/ptyd-1.sock" > "$OUT/ptyd.log" 2>&1 &
     "$ROOTDIR/tools/wait.sh" --file "$RUNTIME/andromeda/ptyd-1.sock" --timeout 10 > /dev/null || [[ -S $RUNTIME/andromeda/ptyd-1.sock ]]
     # $! is the subshell that runs the `run` function; the holder is its only child.
     HOLDER_PID=$(pgrep -P $!)

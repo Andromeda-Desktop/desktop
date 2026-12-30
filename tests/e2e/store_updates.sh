@@ -7,7 +7,6 @@ set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/store-updates}
 E2E_DIR=$(cd "$(dirname "$0")" && pwd)
 source "$E2E_DIR/lib.sh"
-STORE=${STORE:-$ROOT/apps/store/build/andromeda-app-store}
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 [[ -x $STORE ]] || { echo "skip: no $STORE"; exit 77; }
 STUB=$RUNTIME/store

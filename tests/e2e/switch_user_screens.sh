@@ -10,6 +10,8 @@ source "$(dirname "$0")/lib.sh"
 rm -rf "$OUT"
 boot_headless 1
 measured_at_scale_1
+# The corner is always there in the Centered layout; in Picture it comes with the password field.
+printf '\n[lockscreen]\nlayout = "centered"\n' >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
 fail() { echo "FAIL: $*" >&2; run grim "$OUT/fail.png" 2> /dev/null || true; exit 1; }
 export DBUS_SYSTEM_BUS_ADDRESS=$BUS_ADDRESS
 POINTER=${POINTER:-$ROOT/compositor/build-debug/tests/pointer-client}

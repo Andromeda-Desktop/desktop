@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Private Andromeda session: simulated seat keyboard, genuine session shell, and a fake service to select.
-# Configure compositor bindir to shell/build-debug and enable test IPC, as for settings_shortcut.sh.
+# Configure compositor bindir to build/subprojects/shell and enable test IPC, as for settings_shortcut.sh.
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/activity-shortcut}
 source "$(dirname "$0")/lib.sh"
