@@ -5,6 +5,7 @@
 #include "notification_history_test_utils.h"
 #include "tests/test_deferred.h"
 #include "util/file_utils.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -354,7 +355,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(notification_history_encryption) {
   const TestDirectory root;
   const auto previousUmask = umask(0022);
   testEncryption(root.path / "encryption");

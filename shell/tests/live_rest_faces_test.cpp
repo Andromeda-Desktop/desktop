@@ -3,6 +3,7 @@
 #include "shell/live_activity/live_rest_faces.h"
 
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <string>
 #include <vector>
@@ -36,7 +37,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(live_rest_faces) {
   using live_rest::nextChange;
   TEST_CHECK(nextChange(0, forecast({0, 1, 61, 0})) == 2U);
   TEST_CHECK(nextChange(61, forecast({61, 80, 95, 3})) == 3U);

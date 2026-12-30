@@ -18,7 +18,9 @@
 #include "shell/launcher/launcher_panel.h"
 #include "shell/panel/panel_manager.h"
 #include "tests/clipboard_fake_compositor.h"
+#include "tests/launcher_panel_test_access.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/controls/input.h"
 #include "ui/palette.h"
 
@@ -31,7 +33,7 @@
 #include <unistd.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
-class LauncherPanelTestAccess {
+class LauncherPanelTestAccess::Snippet {
 public:
   static void type(LauncherPanel& panel, const std::string& text) {
     panel.m_ui.input->setValue(text);
@@ -49,9 +51,9 @@ public:
     panel.filterActions(text);
   }
 };
-using Access = LauncherPanelTestAccess;
+using Access = LauncherPanelTestAccess::Snippet;
 
-int main() {
+TEST_MAIN(snippet_panel) {
   i18n::Service::instance().init("en");
   const auto dir = std::filesystem::temp_directory_path() / std::format("snippet-panel-{}", getpid());
   std::filesystem::create_directories(dir / "config");

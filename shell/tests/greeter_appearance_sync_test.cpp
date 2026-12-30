@@ -1,6 +1,7 @@
 #include "core/process/process.h"
 #include "shell/greeter/greeter_appearance_sync.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <print>
@@ -9,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-int main(const int argc, char* argv[]) {
+TEST_MAIN(greeter_appearance_sync) {
   using greeter::detail::ApplyHelperProtocol;
   using greeter::detail::classifyApplyHelperProtocol;
 

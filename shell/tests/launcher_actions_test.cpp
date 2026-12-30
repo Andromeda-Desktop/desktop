@@ -1,6 +1,7 @@
 #include "core/input/key_modifiers.h"
 #include "launcher/launcher_actions.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <xkbcommon/xkbcommon-keysyms.h>
@@ -107,7 +108,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(launcher_actions) {
   checkKeys();
   checkFind();
   checkFilter();

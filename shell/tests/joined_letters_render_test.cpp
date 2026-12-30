@@ -7,6 +7,7 @@
 #include "render/render_target.h"
 #include "render/scene/node.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/controls/box.h"
 #include "ui/controls/label.h"
 
@@ -79,7 +80,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(joined_letters_render) {
   GlSharedContext shared;
   shared.initializeSurfaceless();
   RenderContext context;
@@ -113,4 +114,5 @@ int main() {
   context.cleanup();
   shared.cleanup();
   TEST_CHECK(ok);
+  return 0;
 }

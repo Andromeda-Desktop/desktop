@@ -1790,6 +1790,11 @@ void Wallpaper::settleTransition(WallpaperInstance& instance) {
   instance.transitionTime = 0.0F;
   instance.transitioning = false;
   instance.transitionDirection = WallpaperTransitionDirection::Forward;
+  instance.activeTransition = WallpaperTransition::Fade;
+  if (std::ranges::none_of(m_instances, [](const auto& other) { return other->transitioning; })
+      && m_renderContext->backend().makeCurrentNoSurface()) {
+    m_renderContext->backend().releaseWallpaperEffects();
+  }
 }
 
 void Wallpaper::promotePendingWallpaper(WallpaperInstance& instance) {

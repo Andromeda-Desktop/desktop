@@ -5,7 +5,8 @@
 #include "core/deferred_call.h"
 #include "dbus/andromeda/wallpaper_bus_service.h"
 #include "dbus/session_bus.h"
-#include "test_check.h"
+#include "lockscreen/lockscreen_settings.h"
+#include "tests/test_check.h"
 #include "wallpaper/wallpaper_choices.h"
 #include "wallpaper/wallpaper_settings.h"
 #include "wayland/wayland_connection.h"
@@ -147,6 +148,32 @@ int main() {
   TEST_CHECK(ask(wire::kSetFillMode, std::string("fit")).empty());
   TEST_CHECK(wallpaperSettings(config.config()).fillMode == WallpaperFillMode::Fit);
   TEST_CHECK(ask(wire::kSetFillMode, std::string("tile")) == wire::kBadValue);
+
+  // The lock screen has a picture and a folder of its own; the empty value is the desktop's again.
+  const auto lock = [&config]() -> const LockscreenConfig& { return lockscreenSettings(config.config()); };
+  TEST_CHECK(config.setOverride({"lockscreen", "wallpaper_outputs", "DP-1"}, second));
+  signalled.clear();
+  TEST_CHECK(ask(wire::kApply, std::string(wire::kLockScreen), second, true).empty());
+  TEST_CHECK(lock().wallpaper == second);
+  TEST_CHECK(lock().wallpaperOutputs.at("DP-1").empty());
+  TEST_CHECK(choices.getDefaultWallpaperPath() == "color:#102030");
+  pump(shell, *client, [&told] { return told(wire::kLock); });
+  TEST_CHECK(ask(wire::kApply, std::string(wire::kLockScreen), (root / "gone.png").string(), false) == wire::kBadPath);
+  TEST_CHECK(ask(wire::kApply, std::string(wire::kLockScreen), std::string(), false).empty());
+  TEST_CHECK(lock().wallpaper.empty());
+
+  const std::string pictures = (root / "pictures").string();
+  const std::string night = (root / "night").string();
+  std::filesystem::create_directories(night);
+  TEST_CHECK(ask(wire::kSetFolder, std::string(), pictures).empty());
+  TEST_CHECK(wallpaperSettings(config.config()).directory == pictures);
+  TEST_CHECK(ask(wire::kSetFolder, std::string(wire::kLockScreen), night).empty());
+  TEST_CHECK(lock().wallpaperDirectory == night);
+  // The desktop's own folder is not written down, so the lock screen follows it when it changes.
+  TEST_CHECK(ask(wire::kSetFolder, std::string(wire::kLockScreen), pictures).empty());
+  TEST_CHECK(lock().wallpaperDirectory.empty());
+  TEST_CHECK(ask(wire::kSetFolder, std::string(), second) == wire::kBadPath);
+  TEST_CHECK(ask(wire::kSetFolder, std::string("DP-9"), pictures) == wire::kUnknownOutput);
 
   removeTree(root);
   return 0;

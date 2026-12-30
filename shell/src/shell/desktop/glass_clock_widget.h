@@ -45,6 +45,7 @@ public:
   void setSettings(desktop_clock::Settings settings);
 
   [[nodiscard]] float clockGlassOpacity() const noexcept override { return 1.0F; }
+  [[nodiscard]] float clockGlassFrost() const noexcept override { return static_cast<float>(m_settings.frost) / 100.0F; }
   [[nodiscard]] GlassCoverage clockGlassMask(Renderer& renderer) const override;
   [[nodiscard]] GlassShape clockGlassShape(const GlassCoverage& mask) const override;
   [[nodiscard]] std::string clockPlace() const override;

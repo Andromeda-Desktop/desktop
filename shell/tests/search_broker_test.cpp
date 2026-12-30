@@ -4,6 +4,7 @@
 #include "launcher/usage_tracker.h"
 #include "async_file_wait.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -65,7 +66,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(search_broker) {
   // Keep the usage files out of the real state directory.
   const auto state = std::filesystem::temp_directory_path() / ("andromeda-search-broker-" + std::to_string(getpid()));
   setenv("ANDROMEDA_STATE_HOME", state.c_str(), 1);

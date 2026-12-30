@@ -576,7 +576,7 @@ module = "shell"
 entry = ["shell/src/launcher/launcher_actions.h", "shell/src/launcher/launcher_provider.h", "shell/src/shell/launcher/launcher_panel_actions.cpp"]
 test = "tests/e2e/launcher_actions.sh"
 build = "shell"
-notes = "Each provider lists and runs its results' actions; an app's come from its desktop entry. launcher_sheet_test draws the real sheet offscreen."
+notes = "Each provider lists and runs its results' actions; an app's come from its desktop entry. The launcher_sheet test draws the real sheet offscreen."
 
 [[feature]]
 name = "launcher: settings in the row"
@@ -585,7 +585,7 @@ module = "shell"
 entry = ["shell/src/shell/settings/settings_provider.cpp", "shell/src/shell/settings/quick_setting.h", "shell/src/shell/launcher/launcher_panel_control.cpp"]
 test = "tests/e2e/launcher_settings.sh"
 build = "shell"
-notes = "quick_setting decides which rows change outside the window and what they write; Privacy and Security and Lock Screen never do. launcher_setting_rows_test drives the real sheet and config offscreen."
+notes = "quick_setting decides which rows change outside the window and what they write; Privacy and Security and Lock Screen never do. The launcher_setting_rows test drives the real sheet and config offscreen."
 
 [[feature]]
 name = "timers"
@@ -594,7 +594,7 @@ module = "shell"
 entry = ["shell/src/countdown/countdown.h", "shell/src/countdown/countdown_service.cpp", "shell/src/launcher/timer_provider.cpp", "shell/src/shell/timer_card.cpp", "shell/src/shell/calendar_panel/timer_panel.cpp", "shell/src/shell/live_activity/live_running_face.h"]
 test = "tests/e2e/timer.sh"
 build = "shell"
-notes = "countdown.h has the rules without drawing or sound (countdown_test); the service saves, rings and notifies. core/timer_manager.h is the shell's own Timer, not this. In the bar all timers are one LiveActivity (Application::syncLiveActivity); tests/e2e/timer_pill.sh."
+notes = "countdown.h has the rules without drawing or sound (unit test: countdown); the service saves, rings and notifies. core/timer_manager.h is the shell's own Timer, not this. In the bar all timers are one LiveActivity (Application::syncLiveActivity); tests/e2e/timer_pill.sh."
 
 [[feature]]
 name = "alarms"
@@ -603,7 +603,7 @@ module = "shell"
 entry = ["shell/src/alarm/alarm.h", "shell/src/alarm/alarm_service.cpp", "shell/src/alarm/alarm_wake.cpp", "shell/src/dbus/andromeda/alarm_bus_service.cpp", "shell/src/shell/lockscreen/lock_timer_card.cpp"]
 test = "tests/e2e/alarm.sh"
 build = "shell"
-notes = "alarm.h has the rules without drawing, sound or clocks (alarm_test); the service saves, rings, notifies and says why one was missed. alarm_wake.h wakes a computer that sleeps, through System1's Login.WakeAt (system/crates/andromeda-system/src/wake.rs; test: tests/e2e/alarm_wake.sh)."
+notes = "alarm.h has the rules without drawing, sound or clocks (unit test: alarm); the service saves, rings, notifies and says why one was missed. alarm_wake.h wakes a computer that sleeps, through System1's Login.WakeAt (system/crates/andromeda-system/src/wake.rs; test: tests/e2e/alarm_wake.sh)."
 
 [[feature]]
 name = "launcher: commands"
@@ -638,7 +638,7 @@ module = "shell"
 entry = ["shell/src/launcher/quicklink_provider.cpp", "shell/src/launcher/web_links.cpp", "shell/src/launcher/web_search_provider.cpp"]
 test = "tests/e2e/launcher_quicklinks.sh"
 build = "shell"
-notes = "web_links decides what is an address and reads the default browser's search engine (Chromium Preferences, Firefox search.json.mozlz4). quicklink_provider_test and web_links_test."
+notes = "web_links decides what is an address and reads the default browser's search engine (Chromium Preferences, Firefox search.json.mozlz4). The quicklink_provider and web_links tests cover it."
 
 [[feature]]
 name = "launcher: install from the app store"
@@ -647,7 +647,7 @@ module = "shell"
 entry = ["shell/src/launcher/store_provider.cpp", "andromeda-services/src/dbus/andromeda/store_service.cpp", "system/crates/andromeda-store/src/stand_ins.rs"]
 test = "tests/e2e/launcher_store.sh"
 build = "shell"
-notes = "Until the user answers the question row (shell.launcher.providers.store.global is unset) or after a no, nothing here starts the store, which fetches Flathub's list. store_provider_test covers the rows and an install's states. tests/e2e/store_stub.py stands in for org.andromeda.Store1."
+notes = "Until the user answers the question row (shell.launcher.providers.store.global is unset) or after a no, nothing here starts the store, which fetches Flathub's list. The store_provider test covers the rows and an install's states. tests/e2e/store_stub.py stands in for org.andromeda.Store1."
 
 [[feature]]
 name = "launcher: your own scripts, plugin actions"
@@ -656,7 +656,7 @@ module = "shell"
 entry = ["shell/src/launcher/script_provider.cpp", "shell/src/launcher/plugin_launcher_provider.cpp", "shell/src/scripting/plugin_bindings.cpp"]
 test = "tests/e2e/launcher_scripts.sh"
 build = "shell"
-notes = "script_provider_test runs real scripts, plugin_launcher_provider_test a real plugin script."
+notes = "The script_provider test runs real scripts. The plugin_launcher_provider test runs a real plugin script."
 
 [[feature]]
 name = "launcher: text snippets"
@@ -665,7 +665,7 @@ module = "shell"
 entry = ["shell/src/launcher/snippet_provider.cpp", "shell/src/shell/launcher/launcher_panel_habits.cpp"]
 test = "shell/tests/snippet_provider_test.cpp"
 build = "shell"
-notes = "snippet_panel_test saves and pastes one in the real search sheet."
+notes = "The snippet_panel test saves and pastes one in the real search sheet."
 
 [[feature]]
 name = "launcher: files"
@@ -756,7 +756,7 @@ module = "shell"
 entry = ["shell/src/shell/auth/lock_eye_mind.cpp", "shell/src/shell/auth/lock_eye.cpp", "shell/src/shell/auth/logo_mark.cpp"]
 test = "shell/tests/lock_eye_test.cpp"
 build = "shell"
-notes = "lock_eye_mind.h decides what the eye does without drawing or a clock (lock_eye_mind_test); LockEye moves it. LOCK_EYE_FILM=<dir> build/lock_eye_test writes the frames of each state. The login screen has the whole logo (lockscreen.logo_on_login) and no eye of its own."
+notes = "lock_eye_mind.h decides what the eye does without drawing or a clock (lock_eye_mind); LockEye moves it. From the shell folder, LOCK_EYE_FILM=<dir> build-debug/test-core-auth-and-session lock_eye writes the frames of each state. The login screen has the whole logo (lockscreen.logo_on_login) and no eye of its own."
 
 [[feature]]
 name = "lock screen after crashes"
@@ -1000,7 +1000,7 @@ name = "notes: quick capture"
 keywords = ["quick capture", "capture panel", "jot", "note", "super+j", "time phrase", "day note"]
 module = "shell"
 entry = ["shell/src/shell/quick_capture/quick_capture_panel.cpp", "andromeda-services/src/notes/capture.cpp", "andromeda-services/src/notes/phrase.cpp"]
-test = "shell/tests/notes_capture_test.cpp"
+test = "andromeda-services/tests/notes_capture_test.cpp"
 build = "shell"
 
 [[feature]]
@@ -1250,7 +1250,7 @@ name = "notes: files, merge, index and search"
 keywords = ["notes", "note", "markdown note", "key points", "note store"]
 module = "shell"
 entry = ["andromeda-services/src/notes/store.h", "andromeda-services/src/notes/note.h", "andromeda-services/src/notes/merge.h", "andromeda-services/src/notes/index.h"]
-test = "shell/tests/notes_model_test.cpp"
+test = "andromeda-services/tests/notes_model_test.cpp"
 build = "shell"
 notes = "Store is the only writer of the Notes folder; call it on a worker thread."
 
@@ -1406,7 +1406,7 @@ module = "shell"
 entry = ["shell/src/system/crash_report.cpp", "shell/src/shell/settings/settings_content_problems.cpp", "compositor/src/cli/debug.cpp"]
 test = "tests/e2e/report_save.sh"
 build = "shell"
-notes = "Super+Alt+B, Settings > Problems and andromeda debug report write the same file. Unit tests: crash_records_test, cli-debug."
+notes = "Super+Alt+B, Settings > Problems and andromeda debug report write the same file. Unit tests: crash_records, cli-debug."
 
 [[feature]]
 name = "safe mode (the desktop after repeated crashes)"
@@ -1415,7 +1415,7 @@ module = "shell"
 entry = ["shell/src/app/safe_mode.cpp", "shell/src/app/features/safe_mode.cpp", "shell/src/shell/safe_mode/safe_mode_panel.cpp", "shell/src/shell/bar/widgets/safe_mode_widget.cpp", "session/andromeda-shell.service", "compositor/src/chrome/shell_notice.cpp"]
 test = "tests/e2e/safe_mode.sh"
 build = "shell"
-notes = "The unit counts the crashes; config/safe_layer.h is what ConfigService asks. Unit test: safe_mode_test."
+notes = "The unit counts the crashes; config/safe_layer.h is what ConfigService asks. Unit test: safe_mode."
 
 [[feature]]
 name = "crash watcher"
@@ -1441,7 +1441,7 @@ module = "shell"
 entry = ["shell/src/app/frozen_end.cpp", "protocol/loop_state.h", "protocol/stall_watch.h", "shell/src/app/main_loop.cpp"]
 test = "tests/e2e/frozen_restart.sh"
 build = "shell"
-notes = "loop_state.h tells a hang from a wait for the kernel, memory or a debugger, for the compositor's hang_watch.cpp too. Unit tests: frozen_end_test, stall-watch, hang-watch."
+notes = "loop_state.h tells a hang from a wait for the kernel, memory or a debugger, for the compositor's hang_watch.cpp too. Unit tests: frozen_end, stall-watch, hang-watch."
 
 [[feature]]
 name = "sleep and wake"
@@ -1930,9 +1930,9 @@ notes = "Entry is a directory. Own meson tree (apps/calculator/meson.build). The
 
 [[feature]]
 name = "apps: Wallpaper"
-keywords = ["wallpaper picker", "wallpaper app", "choose wallpaper", "favourite wallpapers", "wallpaper colour"]
+keywords = ["wallpaper picker", "wallpaper app", "choose wallpaper", "favourite wallpapers", "wallpaper colour", "add pictures", "wallpaper folder", "lock screen wallpaper"]
 module = "shell"
-entry = ["apps/wallpaper/src", "apps/wallpaper/meson.build", "shell/src/dbus/andromeda/wallpaper_bus_service.cpp"]
+entry = ["apps/wallpaper/src", "apps/wallpaper/meson.build", "andromeda-ui/src/core/files/wallpaper_library.cpp", "shell/src/dbus/andromeda/wallpaper_bus_service.cpp"]
 test = "apps/wallpaper/tests"
 build = "wallpaper"
 notes = "Entry is a directory. Own meson tree (apps/wallpaper/meson.build). The shell owns the settings and serves org.andromeda.Wallpaper1 (andromeda-services/src/dbus/shell1/wallpaper_wire.h)."

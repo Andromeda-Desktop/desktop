@@ -2,6 +2,7 @@
 
 #include "system/battery_history.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cmath>
 #include <vector>
@@ -12,7 +13,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(battery_history) {
   constexpr std::uint32_t now = 10000;
   constexpr std::uint32_t span = 1000;
   // Newest first, as UPower sends it; the first sample sits halfway through the range.

@@ -2,6 +2,7 @@
 #include "starred.h"
 #include "state_file.h"
 #include "tags.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -37,7 +38,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(state_file) {
   char tmpl[] = "/tmp/files-state-XXXXXX";
   const fs::path root = ::mkdtemp(tmpl);
   ::setenv("XDG_DATA_HOME", (root / "data").c_str(), 1);

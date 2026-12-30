@@ -2,10 +2,11 @@
 // without any.
 #include "system/display_manager.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 
-int main() {
+TEST_MAIN(display_manager) {
   using display_manager::nameOf;
   using display_manager::wouldStart;
 

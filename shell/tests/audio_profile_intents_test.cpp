@@ -1,6 +1,7 @@
 #include "pipewire/audio_default_requests.h"
 #include "pipewire/audio_profile_intents.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <string_view>
@@ -122,8 +123,9 @@ static void deferredAutomaticVersusManualProfile() {
   TEST_CHECK(writes == 2);
 }
 
-int main() {
+TEST_MAIN(audio_profile_intents) {
   manualOwnership();
   completionAndRemoval();
   deferredAutomaticVersusManualProfile();
+  return 0;
 }

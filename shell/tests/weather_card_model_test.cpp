@@ -3,6 +3,7 @@
 #include "shell/desktop/cards/card_paint.h"
 #include "shell/desktop/cards/weather_card_model.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/contrast.h"
 
 #include <chrono>
@@ -336,7 +337,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(weather_card_model) {
   i18n::Service::instance().init("en");
   clearSkyStaysBlue();
   greyDaysStayCool();

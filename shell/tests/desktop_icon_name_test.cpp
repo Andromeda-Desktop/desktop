@@ -4,6 +4,7 @@
 #include "render/render_target.h"
 #include "shell/desktop_layer/desktop_icon_name.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/builders.h"
 
 #include <array>
@@ -11,7 +12,7 @@
 #include <print>
 #include <string>
 
-int main() {
+TEST_MAIN(desktop_icon_name) {
   RenderContext context;
   context.initializeText();
   context.setTextFontFamily("Inter");

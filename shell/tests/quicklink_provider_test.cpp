@@ -6,6 +6,7 @@
 #include "launcher/quicklink_provider.h"
 #include "tests/async_file_wait.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -13,7 +14,7 @@
 #include <format>
 #include <unistd.h>
 
-int main() {
+TEST_MAIN(quicklink_provider) {
   i18n::Service::instance().init("en");
   const auto dir = std::filesystem::temp_directory_path() / std::format("quicklinks-{}", getpid());
   std::filesystem::create_directories(dir / "config");

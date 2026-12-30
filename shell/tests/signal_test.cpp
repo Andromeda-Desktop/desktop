@@ -1,6 +1,7 @@
 // Signal::emit with subscribers that disconnect each other, or destroy the signal, while it runs.
 
 #include "core/signal.h"
+#include "tests/test_main.h"
 
 #include <memory>
 #include <print>
@@ -16,7 +17,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(signal) {
   {
     Signal<> signal;
     int second = 0;

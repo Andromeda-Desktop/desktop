@@ -1,5 +1,6 @@
 #include "shell/island/banner_corner.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <vector>
 
@@ -84,7 +85,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(banner_corner) {
   testAnEmptyCornerIsTheCorner();
   testAShortDockLeavesTheCornerFree();
   testAWideDockIsPassed();

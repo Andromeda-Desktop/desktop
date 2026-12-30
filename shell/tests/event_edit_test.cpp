@@ -1,6 +1,7 @@
 #include "calendar/event_edit.h"
 #include "calendar/ical_parser.h"
-#include "test_check.h"
+#include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -473,7 +474,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(event_edit) {
   testNewEvent();
   testAllDay();
   testEverySeries();

@@ -4,7 +4,8 @@
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_registry.h"
 #include "speech/speech_models.h"
-#include "test_check.h"
+#include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <string>
@@ -120,9 +121,10 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(speech_settings) {
   theRowsFollowTheSpeechFeatures();
   aLanguageRowDownloadsOrRemoves();
   voiceTypingOffersEveryLanguageOfTheReadyModelsOnce();
   aMissingServiceCanBeAskedAgain();
+  return 0;
 }

@@ -3,6 +3,7 @@
 
 #include "core/signal.h"
 #include "render/core/async_texture_cache.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <poll.h>
@@ -34,7 +35,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(gpu_cache_release) {
   constexpr const char* kUnused = "/nonexistent/gpu-cache-release/unused.png";
   constexpr const char* kInUse = "/nonexistent/gpu-cache-release/in-use.png";
   Signal<> release;

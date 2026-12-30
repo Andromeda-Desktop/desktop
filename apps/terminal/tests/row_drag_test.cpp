@@ -1,6 +1,7 @@
 // A session row's drag ends once: with the release, or when the pointer is taken away while the button is down.
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
+#include "tests/test_main.h"
 #include "ui/controls/status_row.h"
 
 #include <cstdio>
@@ -83,7 +84,7 @@ void takenPressStartsNoDrag() {
 
 } // namespace
 
-int main() {
+TEST_MAIN(row_drag) {
   releaseDrops();
   takenPointerCancels();
   takenPressStartsNoDrag();

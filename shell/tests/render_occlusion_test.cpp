@@ -9,6 +9,7 @@
 #include "render/scene/node.h"
 #include "render/scene/rect_node.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <array>
@@ -441,20 +442,20 @@ namespace {
     }
   }
 
+  // The same seed and edit count always give the same scene.
+  std::unique_ptr<Scene> makeScene(int seed, int edits) {
+    std::mt19937 rng(static_cast<std::uint32_t>(seed));
+    auto scene = std::make_unique<Scene>();
+    build(rng, *scene);
+    for (int i = 0; i < edits; ++i) {
+      edit(rng, *scene);
+    }
+    return scene;
+  }
+
 } // namespace
 
-// The same seed and edit count always give the same scene.
-std::unique_ptr<Scene> makeScene(int seed, int edits) {
-  std::mt19937 rng(static_cast<std::uint32_t>(seed));
-  auto scene = std::make_unique<Scene>();
-  build(rng, *scene);
-  for (int i = 0; i < edits; ++i) {
-    edit(rng, *scene);
-  }
-  return scene;
-}
-
-int main() {
+TEST_MAIN(render_occlusion) {
   GlSharedContext shared;
   shared.initializeSurfaceless();
   RenderContext context;
@@ -506,4 +507,5 @@ int main() {
   full.destroy();
   context.cleanup();
   shared.cleanup();
+  return 0;
 }

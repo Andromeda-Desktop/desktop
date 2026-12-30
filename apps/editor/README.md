@@ -17,7 +17,7 @@ tools/build.sh meson setup apps/editor/build apps/editor --buildtype=debug -Ddeb
 tools/build.sh ninja -C apps/editor/build -j2 andromeda-editor storage_test recovery_client
 tools/build.sh meson test -C apps/editor/build --no-rebuild --print-errorlogs editor_storage editor_recovery
 tools/build.sh meson setup andromeda-ui/build andromeda-ui --buildtype=debug -Ddebug=false
-tools/build.sh ninja -C andromeda-ui/build -j2 text_document_test
+tools/build.sh ninja -C andromeda-ui/build -j2 test-ui
 tools/build.sh meson test -C andromeda-ui/build --no-rebuild --print-errorlogs text_document
 ```
 

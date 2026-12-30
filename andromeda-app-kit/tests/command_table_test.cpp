@@ -1,5 +1,6 @@
 #include "app/command_table.h"
 #include "core/input/key_modifiers.h"
+#include "tests/test_main.h"
 
 #include <print>
 #include <xkbcommon/xkbcommon-keysyms.h>
@@ -15,7 +16,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(command_table) {
   CommandTable table;
   int undo = 0;
   int redo = 0;

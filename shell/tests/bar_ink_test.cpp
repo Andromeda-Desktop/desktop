@@ -4,6 +4,7 @@
 #include "ui/contrast.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <print>
@@ -11,7 +12,7 @@
 
 // One brightness gives one ink, whatever the bar had before: after any walk of random backdrops a wallpaper has the ink
 // it has on a new bar.
-int main() {
+TEST_MAIN(bar_ink) {
   const float kFlip = Tokens::componentBarScrimInkFlip;
   std::mt19937 rng(7);
   std::uniform_real_distribution<float> unit(0.0F, 1.0F);

@@ -1,6 +1,7 @@
 // The resting places of a full-width bar: a fixed order, the least useful thing left out first.
 
 #include "shell/live_activity/live_rest_plan.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <print>
@@ -18,7 +19,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(live_rest_plan) {
   using live_rest::plan;
   using Out = std::vector<Rest>;
   const live_rest::Have all{.left = true, .weather = true, .event = true};

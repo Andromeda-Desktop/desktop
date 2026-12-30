@@ -12,7 +12,7 @@
 namespace andromeda {
 
   namespace {
-    constexpr int kVersion = 38;
+    constexpr int kVersion = 39;
     constexpr uint32_t kPropertyCount = SurfaceMotion::kPropertyCount;
     constexpr uint32_t kCurveCount = SurfaceMotion::kCurveCount;
     static_assert(static_cast<uint32_t>(SurfaceMotion::Curve::SpringAdapt) == DSK_SURFACE_V1_CURVE_SPRING_ADAPT);
@@ -89,6 +89,7 @@ namespace andromeda {
       .set_capture_excluded = handleSetCaptureExcluded,
       .set_glass_mask_opacity = handleSetGlassMaskOpacity,
       .set_content_cover = handleSetContentCover,
+      .set_glass_mask_frost = handleSetGlassMaskFrost,
   };
 
   const struct dsk_shape_v1_interface DskSurfaceManager::kShapeImplementation = {
@@ -828,6 +829,12 @@ namespace andromeda {
     }
   }
 
+  void DskSurfaceManager::handleSetGlassMaskFrost(wl_client* /*client*/, wl_resource* resource, wl_fixed_t frost) {
+    if (Surface* state = fromResource(resource)) {
+      state->pendingGlassMaskFrost = std::clamp(static_cast<float>(wl_fixed_to_double(frost)), 0.0F, 1.0F);
+    }
+  }
+
   void DskSurfaceManager::handleSetContentCover(
       wl_client* /*client*/, wl_resource* resource, uint32_t edge, wl_fixed_t x, wl_fixed_t y, wl_fixed_t width,
       wl_fixed_t height
@@ -1113,6 +1120,7 @@ namespace andromeda {
          .glassMaskFrontSet = std::exchange(state->pendingGlassMaskFrontSet, false),
          .glassMaskFront = std::exchange(state->pendingGlassMaskFront, nullptr),
          .glassMaskOpacity = std::exchange(state->pendingGlassMaskOpacity, std::nullopt),
+         .glassMaskFrost = std::exchange(state->pendingGlassMaskFrost, std::nullopt),
          .contentCover = std::exchange(state->pendingContentCover, std::nullopt)}
     );
     for (Shape* shape : state->shapes) {
@@ -1182,6 +1190,9 @@ namespace andromeda {
       state->current.glassMaskBox = batch.glassMaskBox;
       state->current.glassMaskShape = batch.glassMaskShape;
       ++state->current.glassMaskSerial;
+    }
+    if (batch.glassMaskFrost) {
+      state->current.glassMaskFrost = *batch.glassMaskFrost;
     }
     if (batch.glassMaskOpacity) {
       state->current.glassMaskOpacity = *batch.glassMaskOpacity;

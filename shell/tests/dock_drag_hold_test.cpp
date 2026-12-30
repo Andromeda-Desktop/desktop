@@ -1,5 +1,6 @@
 #include "shell/drag_hold.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <string>
 #include <thread>
@@ -13,7 +14,7 @@ namespace {
   }
 }
 
-int main() {
+TEST_MAIN(dock_drag_hold) {
   shell::DragHold hold;
   std::string opened;
   const auto over = [&](const char* place) { hold.over(place, 40ms, [&opened, place] { opened += place; }); };
@@ -46,4 +47,5 @@ int main() {
   hold.end();
   pass(60ms);
   TEST_CHECK(opened == "aa");
+  return 0;
 }

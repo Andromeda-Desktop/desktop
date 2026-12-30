@@ -1,5 +1,6 @@
 #include "core/files/wallpaper_scanner.h"
 #include "tests/test_deferred.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -44,7 +45,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(wallpaper_scan_symlink) {
   const fs::path tempDir = fs::temp_directory_path()
       / ("noctalia-wallpaper-scan-symlink-"
          + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));

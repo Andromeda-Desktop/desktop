@@ -1,6 +1,7 @@
 #include "notification/notification_manager.h"
 #include "dock/dock_model.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdint>
 #include <optional>
@@ -31,7 +32,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(notification_history_dismiss) {
   NotificationManager manager;
   std::vector<std::pair<uint32_t, CloseReason>> closes;
   manager.setCloseCallback([&closes](uint32_t id, CloseReason reason, const std::string&) {

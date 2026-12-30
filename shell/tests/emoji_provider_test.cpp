@@ -1,6 +1,7 @@
 #include "launcher/emoji_provider.h"
 
-#include "test_check.h"
+#include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "test_deferred.h"
 
 #include <cstdlib>
@@ -22,7 +23,7 @@ namespace {
 
 } // namespace
 
-int main(int argc, char** argv) {
+TEST_MAIN(emoji_provider) {
   if (argc < 2) {
     return 2;
   }

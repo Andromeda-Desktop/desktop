@@ -1,6 +1,7 @@
 #include "core/deferred_call.h"
 #include "core/files/directory_watcher.h"
 #include "core/files/file_model.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -48,7 +49,7 @@ namespace {
   double ms(Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); }
 } // namespace
 
-int main() {
+TEST_MAIN(file_model_bench) {
   constexpr int kFiles = 100'000;
   char tmpl[] = "/tmp/desk-file-bench-XXXXXX";
   const fs::path dir = ::mkdtemp(tmpl);

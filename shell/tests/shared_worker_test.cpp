@@ -3,6 +3,7 @@
 #include "core/deferred_call.h"
 #include "core/shared_worker.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <memory>
@@ -28,7 +29,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(shared_worker) {
   SharedWorker worker(std::chrono::milliseconds(50));
 
   auto alive = std::make_shared<int>(0);

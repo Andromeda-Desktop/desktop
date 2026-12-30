@@ -2,6 +2,7 @@
 // and are missed, and how a typed one reads.
 #include "alarm/alarm.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cmath>
@@ -238,7 +239,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(alarm) {
   testOccurrence();
   testRing();
   testUnanswered();

@@ -1,5 +1,6 @@
 #include "shell/setup/setup_folder_model.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <random>
@@ -360,11 +361,12 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(setup_folder_model) {
   offLeavesNothingBehind();
   aRunWaitsOutTheChangesDuringIt();
   aChangeFromOutsideIsAnnouncedOnce();
   aFailedQuestionIsAskedAgain();
   eachProblemIsToldOnce();
   randomOrdersLoseNothing();
+  return 0;
 }

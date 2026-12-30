@@ -2,6 +2,7 @@
 #include "dbus/network/enterprise_retry_advice.h"
 #include "dbus/network/network_types.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <optional>
 #include <string>
@@ -40,7 +41,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(enterprise_credentials) {
   TEST_CHECK(network_enterprise::eapName(EapMethod::Peap) == "peap");
   TEST_CHECK(network_enterprise::eapName(EapMethod::Ttls) == "ttls");
   TEST_CHECK(network_enterprise::phase2Name(Phase2Auth::MsChapV2) == "mschapv2");

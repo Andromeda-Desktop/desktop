@@ -7,6 +7,7 @@
 #include "shell/chrome_transition.h"
 #include "dock/dock_geometry.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -344,7 +345,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(chrome_transition) {
   endsOnEveryReason();
   secondApplyMidTransitionRetiresArrivingSet();
   retiringSetsKeepGoingWhenAnotherIsRetired();

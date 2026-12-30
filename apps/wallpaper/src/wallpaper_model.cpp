@@ -38,7 +38,7 @@ namespace wallpaper_model {
 
     [[nodiscard]] bool favoriteVisible(std::string_view favoritePath, const Browse& browse, bool flatten) {
       // The Favourites list shows the display's favourites whatever folder is open.
-      const std::filesystem::path& active = browse.favoritesOnly ? browse.root : browse.folder;
+      const std::filesystem::path& active = browse.source == Source::Favorites ? browse.root : browse.folder;
       if (favoritePath.starts_with(wallpaper_wire::kColorPrefix)) {
         return sameDirectory(active, browse.root);
       }
@@ -130,6 +130,9 @@ namespace wallpaper_model {
   }
 
   const Selection& Choices::selection(std::string_view connector) const {
+    if (connector == wallpaper_wire::kLockScreen && lock.has_value()) {
+      return *lock;
+    }
     const auto it = std::ranges::find(outputs, connector, &Selection::connector);
     return connector.empty() || it == outputs.end() ? all : *it;
   }
@@ -137,6 +140,11 @@ namespace wallpaper_model {
   std::filesystem::path Choices::folder(std::string_view connector) const {
     const Selection& chosen = selection(connector);
     return lightMode ? chosen.folderLight : chosen.folderDark;
+  }
+
+  const std::string& Choices::shown(std::string_view connector) const {
+    const std::string& own = selection(connector).wallpaper;
+    return own.empty() && connector == wallpaper_wire::kLockScreen ? all.wallpaper : own;
   }
 
   const Favorite* Choices::favorite(std::string_view path) const {
@@ -155,7 +163,7 @@ namespace wallpaper_model {
     }
     const std::filesystem::path filePath(path);
     if (!filePath.filename().empty()) {
-      return filePath.filename().string();
+      return wallpaper_library::displayName(filePath);
     }
     return std::string(path);
   }
@@ -172,52 +180,53 @@ namespace wallpaper_model {
   }
 
   std::vector<WallpaperEntry>
-  visibleEntries(const Choices& choices, const Browse& browse, const WallpaperScanResult* scan) {
+  visibleEntries(const Choices& choices, const Browse& browse, const wallpaper_library::Shelf& shelf) {
     const std::string needle = StringUtils::toLower(browse.filter);
-    std::vector<WallpaperEntry> entries;
-    std::unordered_set<std::string> pinned;
-    for (const Favorite& favorite : choices.favorites) {
-      if (!favoriteVisible(favorite.path, browse, choices.flatten)) {
-        continue;
-      }
-      const std::string name = displayName(favorite.path);
-      if (!needle.empty() && !StringUtils::toLower(name).contains(needle)) {
-        continue;
-      }
-      if (!pinned.insert(FileUtils::normalizeWallpaperPath(favorite.path)).second) {
-        continue;
-      }
-      WallpaperEntry entry;
-      entry.absPath = std::filesystem::path(favorite.path);
-      entry.name = name;
-      entries.push_back(std::move(entry));
-    }
-    const auto pinnedCount = static_cast<std::ptrdiff_t>(entries.size());
-
-    if (scan != nullptr && !browse.favoritesOnly) {
-      entries.reserve(entries.size() + scan->entries.size());
-      for (const WallpaperEntry& entry : scan->entries) {
-        if (!entry.isDir && pinned.contains(FileUtils::normalizeWallpaperPath(entry.absPath.string()))) {
-          continue;
-        }
-        if (!needle.empty() && !StringUtils::toLower(entry.name).contains(needle)) {
-          continue;
-        }
-        entries.push_back(entry);
-      }
-    }
-
-    const auto order = [&](const WallpaperEntry& a, const WallpaperEntry& b) {
-      return before(a, b, choices.sort, browse.randomSeed);
+    const auto matches = [&needle](const std::string& name) {
+      return needle.empty() || StringUtils::toLower(name).contains(needle);
     };
-    const auto rest = entries.begin() + pinnedCount;
-    std::sort(entries.begin(), rest, order);
-    if (choices.flatten) {
-      std::sort(rest, entries.end(), order);
-    } else {
-      const auto files = std::partition(rest, entries.end(), [](const WallpaperEntry& entry) { return entry.isDir; });
-      std::sort(rest, files, order);
-      std::sort(files, entries.end(), order);
+    const bool atRoot = sameDirectory(browse.folder, browse.root);
+    std::vector<WallpaperEntry> entries;
+    const auto sortFrom = [&](std::ptrdiff_t start) {
+      std::sort(entries.begin() + start, entries.end(), [&](const WallpaperEntry& a, const WallpaperEntry& b) {
+        return before(a, b, choices.sort, browse.randomSeed);
+      });
+    };
+
+    std::unordered_set<std::string> pinned;
+    if (browse.source == Source::All || browse.source == Source::Favorites) {
+      for (const Favorite& favorite : choices.favorites) {
+        const std::string name = displayName(favorite.path);
+        if (!favoriteVisible(favorite.path, browse, choices.flatten) || !matches(name)
+            || !pinned.insert(FileUtils::normalizeWallpaperPath(favorite.path)).second) {
+          continue;
+        }
+        WallpaperEntry entry;
+        entry.absPath = std::filesystem::path(favorite.path);
+        entry.name = name;
+        entries.push_back(std::move(entry));
+      }
+      sortFrom(0);
+    }
+    const auto append = [&](const std::vector<WallpaperEntry>& part, bool folders) {
+      const auto start = std::ssize(entries);
+      for (const WallpaperEntry& entry : part) {
+        if (entry.isDir == folders && matches(entry.name)
+            && (entry.isDir || !pinned.contains(FileUtils::normalizeWallpaperPath(entry.absPath.string())))) {
+          entries.push_back(entry);
+        }
+      }
+      sortFrom(start);
+    };
+    if (browse.source == Source::Added || (browse.source == Source::All && atRoot)) {
+      append(shelf.added, false);
+    }
+    if (browse.source == Source::Andromeda || (browse.source == Source::All && atRoot)) {
+      append(shelf.shipped, false);
+    }
+    if (browse.source == Source::All) {
+      append(shelf.folder, true);
+      append(shelf.folder, false);
     }
     return entries;
   }

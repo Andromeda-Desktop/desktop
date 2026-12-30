@@ -4,6 +4,7 @@
 #include "i18n/i18n.h"
 #include "i18n/i18n_service.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <string>
@@ -18,7 +19,7 @@ namespace {
   using Ids = std::vector<std::string>;
 } // namespace
 
-int main() {
+TEST_MAIN(window_provider) {
   i18n::Service::instance().init("en");
   const std::vector<launcher::WindowRow> rows{
       {.id = "release", .title = "Release notes", .app = "Editor", .appId = "dev.andromeda.Editor", .workspace = "Workspace 2"},
@@ -63,4 +64,5 @@ int main() {
   WindowProvider provider(nullptr);
   TEST_CHECK(provider.includeInGlobalSearch() && provider.query("notes").empty());
   TEST_CHECK(provider.runAction({.id = "release"}, "workspace:1/DP-1") == LauncherActionOutcome::Ignored);
+  return 0;
 }

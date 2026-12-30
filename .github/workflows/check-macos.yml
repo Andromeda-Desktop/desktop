@@ -40,8 +40,8 @@ jobs:
     # a runner failed. A newer push to a branch now cancels the job before it, as the other checks do. A call for a
     # release (a tag push or check-packages.yml) has a version, so a group of its own beside the check of the same push.
     concurrency:
-      group: check-macos-${{ github.event_name }}-${{ github.ref }}-${{ inputs.version }}
-      cancel-in-progress: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') }}
+      group: check-macos-${{ github.event_name }}-${{ github.ref }}-${{ inputs.version }}-${{ github.ref == 'refs/heads/main' && github.run_attempt > 1 && github.run_id || '' }}
+      cancel-in-progress: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' }}
     env:
       CI: "1"
     steps:
