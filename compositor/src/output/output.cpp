@@ -1756,12 +1756,11 @@ namespace andromeda {
 
   void Output::restoreCursorPlane() {
     // A recorder locks and unlocks around every frame it copies; the wait keeps the cursor from flipping between them.
-    constexpr int kUnlockedFrames = 30;
     const bool plane = m_output->hardware_cursor != nullptr;
     if (plane) {
       m_cursorPlaneFrames.reset();
     } else if (m_hadCursorPlane || m_output->software_cursor_locks > 0) {
-      m_cursorPlaneFrames = kUnlockedFrames;
+      m_cursorPlaneFrames = kCursorPlaneRetryFrames;
     } else if (m_cursorPlaneFrames && --*m_cursorPlaneFrames == 0) {
       m_cursorPlaneFrames.reset();
       m_model.ports.pointer->restorePlane();

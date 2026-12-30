@@ -613,7 +613,10 @@ namespace andromeda {
     bool m_colorProfileWaits = false; // HDR was on at the last commit
     bool m_softwareCursorLocked = false;
     bool m_hadCursorPlane = false;
-    std::optional<int> m_cursorPlaneFrames;
+    // Frames until the cursor tries for a plane again. A new output starts with one try due: until its first modeset it
+    // has no CRTC, and the backend refuses the cursor a plane.
+    static constexpr int kCursorPlaneRetryFrames = 30;
+    std::optional<int> m_cursorPlaneFrames = kCursorPlaneRetryFrames;
     bool m_animationRenderLocked = false;
     // EBUSY page flips per one-second log window.
     struct {
