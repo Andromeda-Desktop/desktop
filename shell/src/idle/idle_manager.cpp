@@ -174,6 +174,15 @@ void IdleManager::setSessionLocked(bool locked) {
   }
 }
 
+void IdleManager::setLockedScreenTime(double seconds) {
+  if (std::exchange(m_lockedScreenTime, seconds) == seconds || !m_sessionLocked) {
+    return;
+  }
+  for (auto& behavior : m_behaviors) {
+    syncBehaviorNotification(*behavior);
+  }
+}
+
 void IdleManager::setAway(bool away) {
   if (m_away == away) {
     return;
@@ -208,7 +217,8 @@ void IdleManager::setOnBattery(bool onBattery) {
 
 double IdleManager::effectiveTimeoutSeconds(const IdleBehavior& config) const {
   if (m_sessionLocked && std::isfinite(config.lockedTimeoutSeconds) && config.lockedTimeoutSeconds > 0.0) {
-    return config.lockedTimeoutSeconds;
+    return config.action == "screen_off" ? std::max(config.lockedTimeoutSeconds, m_lockedScreenTime)
+                                         : config.lockedTimeoutSeconds;
   }
   return config.timeoutSeconds;
 }

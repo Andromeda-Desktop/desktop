@@ -141,6 +141,8 @@ public:
   // True on Down: the on-screen keyboard keeps this finger.
   bool onTouchEvent(const TouchEvent& event);
   void onKeyboardEvent(const KeyboardEvent& event);
+  // The screensaver is over the lock screen.
+  [[nodiscard]] bool saverShown() const noexcept;
   [[nodiscard]] bool isActive() const noexcept;
   // The session is locked or a lock is on its way (also a relock queued behind an unlock). When false, lock()
   // starts a lock or queues one behind the running teardown.
@@ -258,6 +260,13 @@ private:
   void handleBiometricStatus(const std::string& message, bool isError);
   void handleBiometricActivity(bool face, BiometricActivity activity);
   bool startLock(LockLifecycle::Relock reason, bool relock = false);
+  // Someone is there: the saver goes, and its wait starts over. True when it was shown.
+  bool wakeSaver(bool instant = false);
+  void waitForSaver();
+  void showSaver();
+  [[nodiscard]] bool saverAllowed() const;
+  // Something waits for the user that the saver must not hide.
+  [[nodiscard]] bool wantsAttention() const;
   // What plays after waking from sleep, and on every other lock (Andromeda theme).
   [[nodiscard]] LockIntro wakeIntro() const;
   [[nodiscard]] LockIntro lockIntro() const;
@@ -379,6 +388,10 @@ private:
   double m_pointerEnterX = 0.0;
   double m_pointerEnterY = 0.0;
   Timer m_unlockTransitionTimer;
+  // The screensaver comes when nobody used the lock screen for a while.
+  Timer m_saverTimer;
+  std::chrono::steady_clock::time_point m_lastInput;
+  bool m_wakePress = false; // a press that only ended the saver: its release does nothing either
   std::vector<std::int64_t> m_rejectedAt;
   bool m_lastRejected = false;
   // The fingerprint listened when the last password was sent; PAM's notice on its refusal.
