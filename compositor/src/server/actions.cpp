@@ -2318,7 +2318,9 @@ namespace andromeda {
 
     bool actionAgentStop(Server& server, const Keybind& /*bind*/, std::string* error) {
       agent::Sessions* sessions = server.agentSessions();
-      return (sessions != nullptr && sessions->stopKey()) || reject(error, "no agent session is open");
+      const bool stopped = sessions != nullptr && sessions->stopKey();
+      const bool told = server.stopAgentGrants();
+      return stopped || told || reject(error, "no agent is about");
     }
 
     bool actionFpsOverlayToggle(Server& server, const Keybind& /*bind*/, std::string* /*error*/) {

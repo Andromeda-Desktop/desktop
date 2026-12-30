@@ -28,6 +28,7 @@ namespace andromeda {
     static nlohmann::json agentSessions(Server& server, std::string_view arg);
     static void agentSessionStart(Server& server, std::string_view arg, IpcReply reply);
     static nlohmann::json agentSessionEnd(Server& server, std::string_view arg);
+    static nlohmann::json agentSessionResume(Server& server, std::string_view arg);
     static nlohmann::json layerShellPermissions(Server& server, std::string_view arg);
     static void layerShellRevoke(Server& server, std::string_view arg, IpcReply reply);
     static nlohmann::json globalShortcuts(Server& server, std::string_view arg);
@@ -66,7 +67,6 @@ namespace andromeda {
     static nlohmann::json clockResume(Server& server, std::string_view arg);
     static nlohmann::json logLevel(Server& server, std::string_view arg);
 #ifdef ANDROMEDA_TEST_IPC
-    static nlohmann::json agentResumeForTest(Server& server, std::string_view arg);
     static nlohmann::json rendererRecover(Server& server, std::string_view arg);
     static nlohmann::json outputCommits(Server& server, std::string_view arg);
     static nlohmann::json windowCommits(Server& server, std::string_view arg);

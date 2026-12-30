@@ -77,6 +77,9 @@ namespace andromeda {
     void notifyChanged(Family family);
     // A window that a client observes changed.
     void windowChanged(const View& view) { m_context.waits().windowChanged(view); }
+    // The user pressed the stop key: the agent service pauses the agents in the user's windows too. False without a
+    // client.
+    bool stopAgents();
 
   private:
     static constexpr size_t kMaxLineSize = 65536;

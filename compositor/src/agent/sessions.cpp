@@ -329,7 +329,10 @@ namespace andromeda::agent {
     return it != m_sessions.end() && apply(**it, SessionEvent::End);
   }
 
-  void Sessions::resumeAll() { applyAll(SessionEvent::Resume); }
+  bool Sessions::resume(std::uint32_t id) {
+    const auto it = std::ranges::find_if(m_sessions, [id](const auto& session) { return session->id == id; });
+    return it != m_sessions.end() && apply(**it, SessionEvent::Resume);
+  }
 
   bool Sessions::stopKey() {
     if (m_sessions.empty()) {

@@ -36,6 +36,26 @@ fail() {
   exit 1
 }
 
+# Without a session the key still reaches the agent service, which holds the agents in the user's own windows.
+python3 - "$ANDROMEDA_RUNTIME_DIR/andromeda-provider-wayland-0.sock" > "$PRIVATE/provider" << 'PY' &
+import json, socket, sys
+client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+client.settimeout(20)
+client.connect(sys.argv[1])
+for line in client.makefile("r", encoding="utf-8"):
+    op = json.loads(line)["op"]
+    print(op, flush=True)
+    if op == "stop_agents":
+        break
+PY
+provider=$!
+STARTED+=("$provider")
+await_until 100 0.05 grep -q snapshot "$PRIVATE/provider" || fail "the provider sent no snapshot"
+stop_key
+release_mods
+await_until 100 0.05 grep -q stop_agents "$PRIVATE/provider" || fail "the stop key did not reach the agent service"
+wait "$provider"
+
 first=$("$ANDROMEDA" agent-session-start 1600x900 --json)
 pid=$(jq -r .pid <<< "$first")
 display=$(jq -r .display <<< "$first")
@@ -63,7 +83,7 @@ if "$ANDROMEDA" agent-session-start 1920x1080 > /dev/null 2>&1; then
   fail "a session started while the user has the agents stopped"
 fi
 
-"$ANDROMEDA" agent-resume-test > /dev/null
+"$ANDROMEDA" agent-session-resume "$(sessions | jq -r ".[0].id")" > /dev/null
 own outputs --json > /dev/null || fail "the resumed session does not answer"
 [[ $(sessions | jq -r '.[0].state') == running ]] || fail "the session did not go on"
 

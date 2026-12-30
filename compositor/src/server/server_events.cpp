@@ -1264,6 +1264,8 @@ namespace andromeda {
     }
   }
 
+  bool Server::stopAgentGrants() { return m_provider != nullptr && m_provider->stopAgents(); }
+
   void Server::emitIpcWindowsEvent() {
     m_ipc->notifyWindowsChanged();
     m_provider->notifyChanged(Provider::Family::Windows);

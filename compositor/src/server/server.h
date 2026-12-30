@@ -286,6 +286,8 @@ namespace andromeda {
     [[nodiscard]] agent::Sessions* agentSessions() const { return m_agentSessions.get(); }
     // A window whose changes an agent reads changed.
     void observedWindowChanged(const View& view);
+    // True when the agent service was told that no agent may go on.
+    bool stopAgentGrants();
     // Null once the event loop's owners are gone.
     [[nodiscard]] SystemdUnits* systemdUnits() const { return m_systemdUnits.get(); }
     [[nodiscard]] Magnifier& magnifier() const { return *m_magnifier; }

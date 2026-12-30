@@ -39,8 +39,8 @@ namespace andromeda::agent {
     void start(int width, int height, Started started);
     // False when there is no such session, or it is ending already.
     bool end(std::uint32_t id);
-    // The user lets the frozen sessions go on.
-    void resumeAll();
+    // The user lets a frozen session go on. False when there is no such session, or it is not frozen.
+    bool resume(std::uint32_t id);
     // The stop key. False when there is nothing to stop.
     bool stopKey();
     [[nodiscard]] std::vector<SessionInfo> list() const;

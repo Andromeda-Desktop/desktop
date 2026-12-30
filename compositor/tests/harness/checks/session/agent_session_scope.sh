@@ -104,7 +104,7 @@ wait_compositor "$SERVER_PID" "$SOCKET" || fail "the private compositor never st
 start_session
 stop_key
 await "the stop key did not freeze the scope" frozen 1
-own agent-resume-test > /dev/null
+own agent-session-resume "$(sessions | jq -r ".[0].id")" > /dev/null
 await "resuming did not thaw the scope" frozen 0
 [[ $(sessions | jq -r '.[0].state') == running ]] || fail "the session did not go on: $(sessions)"
 stop_key

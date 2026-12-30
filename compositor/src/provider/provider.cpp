@@ -265,6 +265,15 @@ namespace andromeda {
     reap();
   }
 
+  bool Provider::stopAgents() {
+    const bool told = !m_connections.empty();
+    for (const std::shared_ptr<Connection>& connection : m_connections) {
+      send(*connection, {{"op", "stop_agents"}});
+    }
+    reap();
+    return told;
+  }
+
   nlohmann::json Provider::collect(Family family) {
     switch (family) {
     case Family::Windows:

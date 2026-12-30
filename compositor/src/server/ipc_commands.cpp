@@ -145,27 +145,37 @@ namespace andromeda {
     );
   }
 
+  namespace {
+    std::optional<std::uint32_t> agentSessionId(std::string_view arg) {
+      std::uint32_t id = 0;
+      const auto [end, error] = std::from_chars(arg.data(), arg.data() + arg.size(), id);
+      return error == std::errc{} && end == arg.data() + arg.size() ? std::optional(id) : std::nullopt;
+    }
+  } // namespace
+
   nlohmann::json IpcCommands::agentSessionEnd(Server& server, std::string_view arg) {
-    std::uint32_t id = 0;
-    const auto [end, error] = std::from_chars(arg.data(), arg.data() + arg.size(), id);
-    if (error != std::errc{} || end != arg.data() + arg.size()) {
+    const std::optional<std::uint32_t> id = agentSessionId(arg);
+    if (!id.has_value()) {
       return nlohmann::json{{"err", "usage: agent-session-end <id>"}};
     }
     agent::Sessions* sessions = server.agentSessions();
-    if (sessions == nullptr || !sessions->end(id)) {
+    if (sessions == nullptr || !sessions->end(*id)) {
       return nlohmann::json{{"err", "no such agent session, or it is ending"}};
     }
     return nlohmann::json{{"ok", nullptr}};
   }
 
-#ifdef ANDROMEDA_TEST_IPC
-  nlohmann::json IpcCommands::agentResumeForTest(Server& server, std::string_view) {
-    if (agent::Sessions* sessions = server.agentSessions()) {
-      sessions->resumeAll();
+  nlohmann::json IpcCommands::agentSessionResume(Server& server, std::string_view arg) {
+    const std::optional<std::uint32_t> id = agentSessionId(arg);
+    if (!id.has_value()) {
+      return nlohmann::json{{"err", "usage: agent-session-resume <id>"}};
+    }
+    agent::Sessions* sessions = server.agentSessions();
+    if (sessions == nullptr || !sessions->resume(*id)) {
+      return nlohmann::json{{"err", "no such stopped agent session"}};
     }
     return nlohmann::json{{"ok", nullptr}};
   }
-#endif
 
   nlohmann::json IpcCommands::trustedBinaries(Server& server, std::string_view) {
     auto* capture = server.inputCapture();
@@ -2293,6 +2303,8 @@ namespace andromeda {
        IpcCommandGroup::Control, true, IpcDeferredHandler{&IpcCommands::agentSessionStart}, nullptr, 15},
       {"agent-session-end", "<id>", "end an AI agent session and its apps", IpcCommandGroup::Control, true,
        &IpcCommands::agentSessionEnd, nullptr},
+      {"agent-session-resume", "<id>", "let an AI agent session that the stop key stopped go on",
+       IpcCommandGroup::Control, true, &IpcCommands::agentSessionResume, nullptr},
       {"trusted-binaries", "", "list apps the user gave screen and input access", IpcCommandGroup::Inspect, false,
        &IpcCommands::trustedBinaries, nullptr},
       {"trusted-binary-add", "<path>", "give an app screen and input access from its next start",
@@ -2367,8 +2379,6 @@ namespace andromeda {
        IpcCommandGroup::Harness, true, &IpcCommands::outputFailNextCommit, nullptr},
       {"stall-submit", "<ms>", "make the next render-thread GPU submit sleep <ms> (render thread check)",
        IpcCommandGroup::Harness, true, &IpcCommands::stallSubmit, nullptr},
-      {"agent-resume-test", "", "let the stopped agent sessions go on, as their user would (harness only)",
-       IpcCommandGroup::Harness, false, &IpcCommands::agentResumeForTest, nullptr},
       {"sleep-signal", "<sleep|resume>", "act as if logind sent PrepareForSleep (resume check)",
        IpcCommandGroup::Harness, true, &IpcCommands::sleepSignal, nullptr},
       {"clock-freeze", "", "stop animation time", IpcCommandGroup::Harness, false, &IpcCommands::clockFreeze, nullptr},
