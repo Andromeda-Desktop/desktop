@@ -61,8 +61,8 @@ expect_image_pixel() {
 
 expect_pixels() {
   local red=$1 green=$2 blue=$3 description=$4
-  grim -o HEADLESS-1 "$OUTPUT_IMAGE"
-  grim -T "$window_id" "$WINDOW_IMAGE"
+  grim -l 0 -o HEADLESS-1 "$OUTPUT_IMAGE"
+  grim -l 0 -T "$window_id" "$WINDOW_IMAGE"
   expect_image_pixel "$OUTPUT_IMAGE" "$((x + width / 2))" "$((y + height / 2))" \
     "$red" "$green" "$blue" "$description on the output"
   expect_image_pixel "$WINDOW_IMAGE" "$((width / 2))" "$((height / 2))" \
@@ -208,8 +208,8 @@ opacity_window() {
 expect_opacity_pixels() {
   local expected=$1 description=$2
   "$ANDROMEDA" settle > /dev/null
-  grim -o HEADLESS-1 "$OUTPUT_IMAGE"
-  grim -T "$window_id" "$WINDOW_IMAGE"
+  grim -l 0 -o HEADLESS-1 "$OUTPUT_IMAGE"
+  grim -l 0 -T "$window_id" "$WINDOW_IMAGE"
   expect_image_pixel "$OUTPUT_IMAGE" "$((x + width / 2))" "$((y + height / 2))" \
     "$expected" 255 "$expected" "$description on the output"
   expect_image_pixel "$WINDOW_IMAGE" "$((width / 2))" "$((height / 2))" \

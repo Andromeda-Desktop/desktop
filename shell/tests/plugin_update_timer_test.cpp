@@ -5,6 +5,7 @@
 // deferred, and every such due runs exactly one.
 
 #include "scripting/plugin_update_timer.h"
+#include "tests/test_main.h"
 
 #include <array>
 #include <print>
@@ -35,7 +36,7 @@ namespace {
   enum class Input : std::uint8_t { Start, Stop, Show, Hide, Fire };
 } // namespace
 
-int main() {
+TEST_MAIN(plugin_update_timer) {
   constexpr std::array kInputs{Input::Start, Input::Stop, Input::Show, Input::Hide, Input::Fire, Input::Fire};
   for (unsigned seed = 1; seed <= 64; ++seed) {
     std::mt19937 rng(seed);

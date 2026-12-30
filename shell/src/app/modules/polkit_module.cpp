@@ -60,6 +60,13 @@ void PolkitModule::dropAgent() {
   handle(AuthDialogEvent::PolkitAgentRemoved);
 }
 
+void PolkitModule::setLocked(bool locked) {
+  m_locked = locked;
+  if (m_agent != nullptr) {
+    m_agent->setHeld(locked);
+  }
+}
+
 void PolkitModule::syncAgent() {
   if (m_systemBus == nullptr) {
     dropAgent();
@@ -79,6 +86,7 @@ void PolkitModule::syncAgent() {
   }
 
   m_agent = std::make_unique<PolkitAgent>(*m_systemBus);
+  m_agent->setHeld(m_locked);
   m_agent->setReadyCallback([this](bool ok, const std::string& error) {
     if (!ok) {
       kLog.warn("polkit agent disabled: {}", error);

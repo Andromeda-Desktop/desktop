@@ -4,7 +4,7 @@
 #include "surface_client.h"
 
 #include "ext-background-effect-v1-client-protocol.h"
-#include "server/background_effect.h"
+#include "surface/background_effect.h"
 
 #include <array>
 

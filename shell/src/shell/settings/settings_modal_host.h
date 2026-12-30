@@ -2,6 +2,7 @@
 
 #include "render/scene/node.h"
 #include "design_tokens.h"
+#include "tokens/dialog.h"
 
 #include <cstddef>
 #include <cstdint>

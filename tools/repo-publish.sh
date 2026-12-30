@@ -3,6 +3,9 @@
 # one base. The index keeps every other unit's entries: pacman the highest version of each package, apt the newest
 # $apt_versions. Package files no index lists any more leave the release. After the upload it reads the index back;
 # when another run replaced it in the meantime (its packages are missing), it merges again.
+# The published index is merged only under the release key's signature: signing it again would vouch for whatever anyone
+# with write access to the release put there. An upload that was cut off leaves an index and a signature that do not fit;
+# index-arch.gpg or index-apt.gpg, uploaded alone after the rest, holds the index and its signature in one asset for that.
 #   tools/repo-publish.sh arch RELEASE DIR      DIR holds *.pkg.tar.zst
 #   tools/repo-publish.sh apt RELEASE DIR       DIR holds *.deb
 # Env: GH_TOKEN, GITHUB_REPOSITORY, RELEASE_GPG_KEY; PUBLISH=false builds the merged index in ./repo-out only.
@@ -16,9 +19,64 @@ apt_versions=3
 echo "$RELEASE_GPG_KEY" | gpg --batch --import 2> /dev/null
 key=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/{print $10; exit}')
 
+index_file() { if [[ $kind == arch ]]; then echo andromeda.db.tar.gz; else echo Packages; fi; }
+index_files() { if [[ $kind == arch ]]; then echo andromeda.db.tar.gz andromeda.files.tar.gz; else echo Packages; fi; }
+
+# gpg --verify or --decrypt ("$@") finds one good signature, and it is the release key's.
+signed() {
+  local status good
+  status=$(gpg --batch --status-fd 3 "$@" 3>&1 > /dev/null 2>&1) || return 1
+  good=$(awk '$2 == "VALIDSIG" { print $NF }' <<< "$status")
+  [[ $good == "$key" ]]
+}
+
+# The published index files in $1 are the ones the release key signed. An index without a package needs no signature:
+# that is how a new repository starts.
+published() {
+  local dir=$1 file sum
+  if [[ $kind == arch ]]; then
+    for file in $(index_files); do signed --verify "$dir/$file.sig" "$dir/$file" || return 1; done
+  else
+    [[ -f $dir/Packages ]] || return 1
+    ! grep -q '[^[:space:]]' "$dir/Packages" || {
+      signed --output "$dir/Release.signed" --decrypt "$dir/InRelease" || return 1
+      sum=$(sha256sum < "$dir/Packages") sum=${sum%% *}
+      awk -v sum="$sum" '/^[^ ]/ { sha = $1 == "SHA256:" } sha && $1 == sum && $3 == "Packages" { found = 1 } END { exit !found }' \
+        "$dir/Release.signed"
+    }
+  fi
+}
+
+# Puts the published index files into $1, or ends the run. The dry runs hold no lock, so they can meet an upload.
+fetch_index() {
+  local dir=$1 try file patterns=()
+  for file in $(index_files); do patterns+=(-p "$file" -p "$file.sig"); done
+  for try in 1 2 3 4; do
+    rm -rf "$dir" && mkdir -p "$dir"
+    gh release download "$release" -R "$repo" -D "$dir" "${patterns[@]}" -p InRelease 2> /dev/null || true
+    if published "$dir"; then return 0; fi
+    ((try == 4)) || sleep 20
+  done
+  rm -rf "$dir" && mkdir -p "$dir"
+  if gh release download "$release" -R "$repo" -D "$dir" -p "index-$kind.gpg" 2> /dev/null \
+    && signed --output "$dir/index.tar" --decrypt "$dir/index-$kind.gpg" \
+    && read -ra patterns < <(index_files) && tar -xf "$dir/index.tar" -C "$dir" --no-same-owner "${patterns[@]}"; then
+    echo "::warning::repo-publish: the published $kind index of $release does not fit its signature; merging into the last whole one" >&2
+    return 0
+  fi
+  echo "::error::repo-publish: the published $kind index of $release is not signed by the release key; nothing is merged" >&2
+  exit 1
+}
+
+# The new index files under one signature, in one asset.
+pack_index() {
+  local files
+  read -ra files < <(index_files)
+  tar -cf - -C "$out" "${files[@]}" | gpg --batch --yes --sign -u "$key" -o "$out.whole/index-$kind.gpg"
+}
+
 merge_arch() {
-  gh release download "$release" -R "$repo" -D "$out" --clobber \
-    -p andromeda.db.tar.gz -p andromeda.db.tar.gz.sig -p andromeda.files.tar.gz -p andromeda.files.tar.gz.sig
+  for file in $(index_files); do cp "$out.base/$file" "$out/"; done
   # GitHub rewrites ':' in asset names (the epoch); pacman reads the version from inside the package.
   for package in "$src"/*.pkg.tar.zst; do
     name=$(basename "$package")
@@ -45,7 +103,7 @@ merge_apt() {
   done
   (
     cd "$out"
-    gh release download "$release" -R "$repo" -p Packages -O Packages.old --clobber
+    cp "$out.base/Packages" Packages.old
     # Old entries stay only when they still describe their file: apt reads the first entry of a version and rejects
     # a file of another size. This run's files and a republished file (another size) lose their old entry.
     id=$(gh api "repos/$repo/releases/tags/$release" -q .id)
@@ -128,54 +186,21 @@ prune() {
     done
 }
 
-# One run at a time per index: an atomic ref create is the lock; a lock older than 30 min is a dead run's and is taken.
-lock=locks/repo-$kind-$release
-lock_sha=
-unlock() {
-  [[ -n $lock_sha && $(gh api "repos/$repo/git/ref/$lock" -q .object.sha 2> /dev/null) == "$lock_sha" ]] \
-    && gh api -X DELETE "repos/$repo/git/refs/$lock" > /dev/null || true
-}
-acquire() {
-  local tree held born
-  # A one-file tree: a copy of the run's tree carries workflow files, and once main's differ the workflow token may
-  # not create a ref to it (HTTP 403).
-  tree=$(gh api "repos/$repo/git/trees" -f 'tree[][path]=lock' -f 'tree[][mode]=100644' -f 'tree[][type]=blob' \
-    -f "tree[][content]=run ${GITHUB_RUN_ID:-local}" -q .sha)
-  lock_sha=$(gh api "repos/$repo/git/commits" -f message="repo-publish lock, run ${GITHUB_RUN_ID:-local}" -f tree="$tree" -q .sha)
-  # 45 min of waits: longer than the 30 min after which a lock is stale (a cancelled run never unlocks), so a waiter
-  # takes a dead lock instead of giving up just before it may.
-  for _ in $(seq 180); do
-    if err=$(gh api "repos/$repo/git/refs" -f ref="refs/$lock" -f sha="$lock_sha" 2>&1 > /dev/null); then
-      trap unlock EXIT
-      return 0
-    fi
-    if ! held=$(gh api "repos/$repo/git/ref/$lock" -q .object.sha 2> /dev/null); then
-      echo "repo-publish: cannot take or read $lock: $err" >&2
-      sleep 15
-      continue
-    fi
-    born=$(gh api "repos/$repo/git/commits/$held" -q .committer.date)
-    if (($(date +%s) - $(date -d "$born" +%s) > 1800)); then
-      echo "repo-publish: taking the stale lock $lock from $born" >&2
-      gh api -X DELETE "repos/$repo/git/refs/$lock" > /dev/null || true
-      continue
-    fi
-    echo "repo-publish: $lock is held, waiting" >&2
-    sleep 15
-  done
-  echo "::error::repo-publish: $lock still held after 45 min" >&2
-  exit 1
-}
-[[ ${PUBLISH:-true} != true ]] || acquire
+# One run at a time per index.
+if [[ ${PUBLISH:-true} == true ]]; then
+  # shellcheck source=tools/publish-lock.sh
+  source "$here/publish-lock.sh"
+  trap publish_unlock EXIT
+  publish_lock "repo-$kind-$release"
+fi
 
-index_file() { if [[ $kind == arch ]]; then echo andromeda.db.tar.gz; else echo Packages; fi; }
 # Unmet dependencies of an index, one per line; none for a missing index.
 unmet() { [[ ! -f $1 ]] || "$(dirname "$0")/repo-check.py" "$kind" "$1" 2> /dev/null || true; }
 
 for attempt in 1 2 3; do
-  rm -rf "$out" "$out.base" "$out.dropped"
-  mkdir -p "$out" "$out.base"
-  gh release download "$release" -R "$repo" -D "$out.base" -p "$(index_file)" 2> /dev/null || true
+  rm -rf "$out" "$out.whole" "$out.dropped"
+  mkdir -p "$out" "$out.whole"
+  fetch_index "$out.base"
   "merge_$kind"
   # The upload must not leave an app without its libdesk: it fails on an unmet dependency the index did not have.
   # One it had already (an older release's drift) does not block a release that leaves it as it was or fixes it.
@@ -192,7 +217,9 @@ for attempt in 1 2 3; do
     exit 0
   fi
   prune
+  pack_index
   gh release upload "$release" -R "$repo" --clobber "$out"/*
+  gh release upload "$release" -R "$repo" --clobber "$out.whole/index-$kind.gpg"
   missing=$(comm -23 <(names | sort) <(listed | sort))
   if [[ -z $missing ]]; then
     echo "repo-publish: $kind index of $release lists this run's packages"

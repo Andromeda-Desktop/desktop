@@ -6,7 +6,8 @@
 #include "shell/auth/clock_depth.h"
 #include "wallpaper/depth_front.h"
 #include "wallpaper/wallpaper_depth.h"
-#include "test_check.h"
+#include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <array>
@@ -243,7 +244,7 @@ namespace {
   };
   constexpr int kFaceW = 40;
   constexpr int kFaceH = 20;
-  // Two digits of 200 pixels each, and a mark of 4 between them.
+  // Two digits of 200 pixels each, and a dot of 4 between them.
   constexpr Area kFirst{2, 0, 12, 20};
   constexpr Area kSecond{22, 0, 32, 20};
   constexpr Area kDot{16, 4, 18, 6};
@@ -275,44 +276,41 @@ namespace {
   void theTimeStaysReadable() {
     const std::array time{face({kFirst, kSecond, kDot})};
     const auto readable = [&time](const std::vector<std::uint8_t>& front) { return depthFrontReadable(time, front); };
-    // Half of a digit may be hidden, and 35 % of the whole time (141 of 404 pixels).
-    TEST_CHECK(readable(over({{0, 10, 14, 20}})));
-    TEST_CHECK(!readable(over({{0, 9, 14, 20}})));
-    TEST_CHECK(readable(over({{0, 12, 14, 20}, {20, 14, 34, 20}})));
-    TEST_CHECK(!readable(over({{0, 12, 14, 20}, {20, 13, 34, 20}})));
+    // 65 % of a digit may be hidden, and 45 % of both (180 of 400 pixels).
+    TEST_CHECK(readable(over({{0, 7, 14, 20}})));
+    TEST_CHECK(!readable(over({{0, 6, 14, 20}})));
+    TEST_CHECK(readable(over({{0, 9, 14, 20}, {20, 13, 34, 20}})));
+    TEST_CHECK(!readable(over({{0, 9, 14, 20}, {20, 12, 34, 20}})));
     // A soft rim counts by its strength.
     for (const auto& [strength, stays] : {std::pair{127, true}, std::pair{128, false}}) {
-      auto front = over({{0, 11, 14, 20}});
-      paint(front, {{0, 9, 14, 11}}, static_cast<std::uint8_t>(strength));
+      auto front = over({{0, 8, 14, 20}});
+      paint(front, {{0, 6, 14, 8}}, static_cast<std::uint8_t>(strength));
       TEST_CHECK(readable(front) == stays);
     }
     // Only what the time covers counts.
     TEST_CHECK(readable(over({{33, 0, 40, 20}, {12, 0, 16, 20}})));
-    // A mark is a part of its own.
-    TEST_CHECK(!readable(over({kDot})));
+    // The dots between the hours and the minutes may go behind something whole.
+    TEST_CHECK(readable(over({kDot})));
 
-    // One part cut in two is depth; two parts, or three pieces, read as damage.
-    TEST_CHECK(readable(over({{0, 8, 14, 12}})));
-    TEST_CHECK(!readable(over({{0, 8, 34, 12}})));
-    TEST_CHECK(!readable(over({{0, 5, 14, 7}, {0, 12, 14, 14}})));
-    // A scrap of 4 pixels in 200 is not a piece.
-    TEST_CHECK(readable(over({{0, 1, 14, 3}, {6, 0, 14, 1}, {20, 8, 34, 10}})));
+    // A digit or two cut in pieces is depth; three digits, or four pieces, read as damage.
+    TEST_CHECK(readable(over({{0, 8, 34, 13}})));
+    TEST_CHECK(readable(over({{0, 5, 14, 7}, {0, 12, 14, 15}})));
+    TEST_CHECK(!readable(over({{0, 4, 14, 6}, {0, 9, 14, 11}, {0, 14, 14, 16}})));
+    // Thin things may cross them all, here with 15 % of each.
+    TEST_CHECK(readable(over({{0, 4, 34, 5}, {0, 9, 34, 10}, {0, 14, 34, 15}})));
+    const std::array three{face({{0, 0, 10, 20}, {14, 0, 24, 20}, {28, 0, 38, 20}})};
+    TEST_CHECK(depthFrontReadable(three, over({{0, 8, 26, 13}})));
+    TEST_CHECK(!depthFrontReadable(three, over({{0, 8, 40, 13}})));
 
-    // The answer is for every time: each of these two cuts one digit, together two places.
-    const GlassCoverage one = face({kFirst, {22, 12, 32, 20}});
-    const GlassCoverage other = face({{2, 12, 12, 20}, kSecond});
-    const auto bar = over({{0, 8, 34, 10}});
-    TEST_CHECK(depthFrontReadable(std::array{one}, bar));
-    TEST_CHECK(depthFrontReadable(std::array{other}, bar));
-    TEST_CHECK(!depthFrontReadable(std::array{one, other}, bar));
-    TEST_CHECK(!depthFrontReadable({}, bar));
-    // Each face hides 30 %, but the time of one's first digit and the other's second hides 45 %.
+    // The answer is for every time: each of these hides 40 %, but the time of one's first digit and the other's second
+    // hides 55 %.
     const GlassCoverage tallFirst = face({kFirst, {22, 0, 32, 10}});
     const GlassCoverage tallSecond = face({{2, 0, 12, 10}, kSecond});
-    const auto low = over({{0, 11, 34, 20}});
+    const auto low = over({{0, 9, 34, 20}});
     TEST_CHECK(depthFrontReadable(std::array{tallFirst}, low));
     TEST_CHECK(depthFrontReadable(std::array{tallSecond}, low));
     TEST_CHECK(!depthFrontReadable(std::array{tallFirst, tallSecond}, low));
+    TEST_CHECK(!depthFrontReadable({}, low));
   }
 
   // A row of 100 fully covered pixels.
@@ -434,6 +432,39 @@ namespace {
     return depth.front(backdrop, coverage, {.place = place, .draw = draw});
   }
 
+  // A hair off the subject's edge stands in front, the picture between two hairs does not.
+  void strandsStandInFront() {
+    constexpr int kStep = 32;
+    constexpr int kHair = kDown / 2;
+    const auto front = refined(
+        [](int x, int y) { return x < kStep || (y == kHair && x < kStep + 4) ? 40 : 200; },
+        [](int x, int) { return x < kStep ? 255 : 0; }
+    );
+    TEST_CHECK(pixelOf(front, kStep + 2, kHair) >= 200);
+    TEST_CHECK(pixelOf(front, kStep + 2, kHair - 2) <= 25);
+    TEST_CHECK(pixelOf(front, kStep + 2, kHair + 2) <= 25);
+    TEST_CHECK(pixelOf(front, kStep - 6, kHair) >= 230);
+  }
+
+  void aFrontShadesTheGlass() {
+    constexpr int kSide = 60;
+    std::vector<std::uint8_t> alpha(static_cast<std::size_t>(kSide * kSide), 0);
+    for (int y = 20; y < 30; ++y) {
+      for (int x = 0; x < kSide; ++x) {
+        alpha[static_cast<std::size_t>(y * kSide + x)] = 255;
+      }
+    }
+    const auto pixels = glassFront(alpha, kSide, kSide, 1.0F);
+    TEST_CHECK(pixels.size() == alpha.size());
+    const auto alphaAt = [&](int y) { return pixels[static_cast<std::size_t>(y * kSide + 30)] >> 24U; };
+    const auto shadeAt = [&](int y) { return pixels[static_cast<std::size_t>(y * kSide + 30)] >> 16U & 0xFFU; };
+    TEST_CHECK(alphaAt(25) == 255 && alphaAt(35) == 0);
+    // It falls below what casts it, further than above, and not everywhere.
+    TEST_CHECK(shadeAt(34) > shadeAt(15) && shadeAt(34) > 40);
+    TEST_CHECK(shadeAt(0) == 0 && shadeAt(kSide - 1) == 0);
+    TEST_CHECK(glassFront({}, kSide, kSide, 1.0F).empty());
+  }
+
   void aLateResultIsDropped() {
     std::string pattern = (fs::temp_directory_path() / "depth-front-test-XXXXXX").string();
     TEST_CHECK(::mkdtemp(pattern.data()) != nullptr);
@@ -536,13 +567,15 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(depth_front) {
   mappingMatchesTheShader();
   cropFollowsTheFillMode();
   theTimeStaysReadable();
   aWashIsNoFront();
   specksAreFilled();
   theEdgeFollowsThePicture();
+  strandsStandInFront();
+  aFrontShadesTheGlass();
   aLateResultIsDropped();
   return 0;
 }

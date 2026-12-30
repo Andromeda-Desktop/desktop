@@ -56,7 +56,7 @@ image=$ANDROMEDA_RUNTIME_DIR/button-hover.png
 cursor_at() {
   local x=$1 y=$2 size=$3 label=$4 state
   "$ANDROMEDA_POINTER_CLIENT" "$output_w" "$output_h" move "$x" "$y"
-  grim -c "$image"
+  grim -l 0 -c "$image"
   state=$("$ANDROMEDA" cursor-state --json)
   jq -e --argjson size "$((size * scale))" '.image.texture_width == $size and .image.texture_height == $size' \
     <<<"$state" >/dev/null || {
@@ -66,8 +66,9 @@ cursor_at() {
 }
 # Red at the close button's centre (where the hover glyph draws) or `$1` pixels above it (dot only, no glyph).
 button_red() {
-  grim "$image"
-  "$ANDROMEDA_PIXEL_PROBE" "$image" pixel "$((close_x * scale))" "$(((button_y - ${1:-0}) * scale))" | awk '{print $1}'
+  # One logical pixel; its top left image pixel is the one at the point, at any scale.
+  grim -l 0 -g "$close_x,$((button_y - ${1:-0})) 1x1" "$image"
+  "$ANDROMEDA_PIXEL_PROBE" "$image" pixel 0 0 | awk '{print $1}'
 }
 
 for scale in 1 2; do

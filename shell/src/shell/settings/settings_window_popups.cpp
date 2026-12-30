@@ -50,6 +50,7 @@
 #include "util/string_utils.h"
 #include "wayland/toplevel_surface.h"
 #include "wayland/wayland_seat.h"
+#include "tokens/menu.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -319,7 +320,7 @@ void SettingsWindow::openActionsMenu() {
       ContextMenuPopupRequest{
           .entries = std::move(entries),
           .minMenuWidth = 220.0F * scale,
-          .maxMenuWidth = Style::menuAutoMaxWidth * scale,
+          .maxMenuWidth = Tokens::componentMenuMaxWidth * scale,
           .contentScale = scale,
           .maxVisible = 8,
           .anchor =
@@ -2004,6 +2005,58 @@ void SettingsWindow::openPluginSourceCreateEditor(std::optional<PluginSourceConf
   });
 }
 
+bool SettingsWindow::askPluginPermissions(const scripting::PluginManifest& manifest) {
+  if (!isOpen() || m_pluginManager == nullptr) {
+    return false;
+  }
+  const auto& p = manifest.permissions;
+  std::vector<std::string> wants;
+  const auto add = [&wants](bool on, const char* key) {
+    if (on) {
+      wants.push_back(i18n::tr(key));
+    }
+  };
+  add(p.network, "settings.plugins.perm-network");
+  add(p.process, "settings.plugins.perm-process");
+  add(p.clipboardRead, "settings.plugins.perm-clipboard");
+  add(p.environment, "settings.plugins.perm-environment");
+  add(p.calendar, "settings.plugins.perm-calendar");
+  if (!p.filesRead.empty()) {
+    wants.push_back(i18n::tr("settings.plugins.perm-files-read") + " (" + StringUtils::join(p.filesRead, ", ") + ")");
+  }
+  if (!p.filesWrite.empty()) {
+    wants.push_back(i18n::tr("settings.plugins.perm-files-write") + " (" + StringUtils::join(p.filesWrite, ", ") + ")");
+  }
+  const bool runs = scripting::PluginRegistry::instance().findManifest(manifest.id) != nullptr;
+  std::string body = i18n::tr("settings.plugins.allow-body", "permissions", StringUtils::join(wants, ", "));
+  if (p.process) {
+    body += " " + i18n::tr("settings.plugins.allow-body-process");
+  }
+  settings::showSettingsAlert(
+      m_modalHost,
+      settings::SettingsAlertRequest{
+          .title = i18n::tr(
+              runs ? "settings.plugins.allow-title-update" : "settings.plugins.allow-title", "name", manifest.name
+          ),
+          .body = std::move(body),
+          .buttons = {
+              {.text = i18n::tr("common.actions.cancel")},
+              {.text = i18n::tr("settings.plugins.allow"),
+               .onClick =
+                   [this, id = manifest.id, permissions = manifest.permissions] {
+                     if (m_pluginManager != nullptr) {
+                       m_pluginManager->allow(id, permissions);
+                       markPluginListDirty();
+                       requestSceneRebuild();
+                     }
+                   }},
+          },
+          .scale = uiScale(),
+      }
+  );
+  return true;
+}
+
 void SettingsWindow::openPluginSettingsEditor(std::string pluginId) {
   DeferredCall::callLaterIfAlive(m_aliveGuard, [this, pluginId = std::move(pluginId)] mutable {
     if (m_config == nullptr) {
@@ -2098,6 +2151,7 @@ void SettingsWindow::openPluginSettingsEditor(std::string pluginId) {
                 {p.process, {"terminal-2", "settings.plugins.perm-process"}},
                 {p.clipboardRead, {"clipboard", "settings.plugins.perm-clipboard"}},
                 {p.environment, {"variable", "settings.plugins.perm-environment"}},
+                {p.calendar, {"calendar", "settings.plugins.perm-calendar"}},
             };
             for (const auto& [on, meta] : flags) {
               if (on) {
@@ -2124,6 +2178,9 @@ void SettingsWindow::openPluginSettingsEditor(std::string pluginId) {
         },
         std::move(removeAction)
     );
+    if (manifest != nullptr && !scripting::PluginGrants::instance().allows(pluginId, manifest->permissions)) {
+      (void)askPluginPermissions(*manifest); // an update or an imported setup asks for more than was allowed
+    }
   });
 }
 

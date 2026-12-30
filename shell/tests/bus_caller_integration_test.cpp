@@ -40,6 +40,7 @@ int main() {
   const auto app = busCaller(*bus, owner);
   TEST_CHECK(app.has_value() && app->kind == BusCaller::Kind::Sandboxed && app->appId == "org.test.Sandboxed");
   TEST_CHECK(app.has_value() && app->instanceId == SandboxedPeer::instanceId());
+  TEST_CHECK(app.has_value() && app->network); // its /.flatpak-info says shared=network
 
   // A process of that sandbox (a Wayland client the compositor names by pid) has the same instance.
   const auto process = processCaller(app.has_value() ? app->pid : 0);

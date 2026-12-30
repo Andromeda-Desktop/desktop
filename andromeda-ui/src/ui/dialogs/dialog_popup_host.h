@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/signal.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_dispatcher.h"
 #include "ui/dialogs/layer_popup_host.h"
@@ -209,6 +210,7 @@ protected:
   InputDispatcher m_inputDispatcher;
   bool m_attachedToHost = false;
   Surface* m_parentSurface = nullptr;
+  Signal<>::ScopedConnection m_parentEnding;
   OutputId m_parentOutput = OutputId::None;
   bool m_pointerInside = false;
   // Opening: inside the surface initialize roundtrip, where a close is only noted (OpeningClosed) and runs after it.
@@ -226,6 +228,8 @@ private:
   // registry because the child may be an app-owned singleton this popup has no
   // direct handle to.
   void closeChildPopups();
+  // The parent surface can go while the dialog is open (its window closes): the dialog is cancelled first.
+  void followParent();
 
   void prepareFrame(bool needsUpdate, bool needsLayout);
   void buildScene(std::uint32_t width, std::uint32_t height);

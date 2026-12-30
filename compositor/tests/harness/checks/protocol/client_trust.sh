@@ -17,6 +17,14 @@ for global in dsk_shell_v1 zwlr_screencopy_manager_v1 zwp_virtual_keyboard_manag
   "$GLOBAL_CLIENT" "$global" present
   "$GLOBAL_CLIENT" "$global" present
 done
+# In mounts of its own a program chooses what lies at a trusted path: another file there is not the trusted binary, and
+# the binary itself still is.
+for own in "unshare -Urm" "unshare -m"; do
+  $own true 2> /dev/null || continue
+  $own sh -c 'mount --bind "$1" "$2" && exec "$2" dsk_shell_v1 absent' _ "$UNTRUSTED" "$(realpath "$GLOBAL_CLIENT")"
+  $own "$GLOBAL_CLIENT" dsk_shell_v1 present
+  break
+done
 # The clipboard managers are shown to every client; protocol/data_control_gate decides each request by focus.
 for global in ext_data_control_manager_v1 zwlr_data_control_manager_v1; do
   "$UNTRUSTED" "$global" present

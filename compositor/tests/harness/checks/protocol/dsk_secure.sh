@@ -118,11 +118,14 @@ fi
 # reads what the magnified screen shows.
 "$ANDROMEDA_POINTER_CLIENT" 1 1 move 0 0 > /dev/null
 for _ in 1 2 3; do "$ANDROMEDA" msg zoom-in > /dev/null; done
-"$ANDROMEDA" settle > /dev/null
-echo "sync magnified" >&"$capture_fd"
-await_lines "$CAPTURE_LOG" 'synced magnified ' 1
-cp "$SHOT.mirror" "$SHOT"
-read -r zoomed_blue zoomed_black < <("$ANDROMEDA_PIXEL_PROBE" "$SHOT" count "$BLUE" "$BLACK" "400x20+100+50")
+# The mirror's capture follows the zoomed screen a frame or two later. Any blue on the way ends the wait.
+zoomed_blue=0 zoomed_black=0
+mirror_magnified() {
+  cp "$SHOT.mirror" "$SHOT"
+  read -r zoomed_blue zoomed_black < <("$ANDROMEDA_PIXEL_PROBE" "$SHOT" count "$BLUE" "$BLACK" "400x20+100+50")
+  ((zoomed_blue != 0 || zoomed_black >= 7000))
+}
+await_until 100 0.05 mirror_magnified || true
 "$ANDROMEDA" msg zoom-reset > /dev/null
 "$ANDROMEDA" settle > /dev/null
 if ((zoomed_blue != 0 || zoomed_black < 7000)); then
@@ -158,14 +161,22 @@ if ((window_blue != 0 || window_black < 10000)); then
   exit 1
 fi
 
-# Overview: the cards copy the window's buffers, and an output capture must paint them black too.
-"$ANDROMEDA" msg overview-open > /dev/null
-read -r overview_blue overview_black < <(probe "$OUTPUT_REGION")
-"$ANDROMEDA" msg overview-close > /dev/null
-if ((overview_blue != 0)); then
-  echo "an overview card shows a secure subsurface in a screenshot: $overview_blue blue pixels"
-  exit 1
-fi
+# Overview: the cards copy the window's buffers, the Deck draws them into a picture of the desktop first, and an output
+# capture must paint both black.
+for style in strip deck; do
+  printf '%s\n\n[overview]\nstyle = "%s"\n' "$CONFIG" "$style" > "$ANDROMEDA_CONFIG"
+  "$ANDROMEDA" msg config-reload > /dev/null
+  "$ANDROMEDA" msg overview-open > /dev/null
+  read -r overview_blue overview_black < <(probe "$OUTPUT_REGION")
+  "$ANDROMEDA" msg overview-close > /dev/null
+  "$ANDROMEDA" settle > /dev/null
+  if ((overview_blue != 0 || overview_black < 5000)); then
+    echo "a $style overview card shows a secure subsurface in a screenshot: $overview_blue blue, $overview_black black"
+    exit 1
+  fi
+done
+printf '%s\n' "$CONFIG" > "$ANDROMEDA_CONFIG"
+"$ANDROMEDA" msg config-reload > /dev/null
 
 # A window capture that runs while a secure subsurface maps: the child hides, the capture starts, the child shows.
 LATE_LOG="$ANDROMEDA_RUNTIME_DIR/dsk-secure-late.log"

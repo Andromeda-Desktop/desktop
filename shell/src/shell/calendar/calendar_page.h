@@ -74,6 +74,8 @@ private:
   void toggleCalendarSystem();
   void updateWeather();
   void updateDateHeader();
+  // Pieces: takes what the pieces are too tall for `bodyHeight` from the events list, which scrolls.
+  void fitEvents(Renderer& renderer, float contentWidth, float bodyHeight);
   [[nodiscard]] float gridHeight(float scale) const;
   [[nodiscard]] float gridGap() const;
   [[nodiscard]] float dayButtonSize() const;
@@ -115,6 +117,7 @@ private:
   Flex* m_eventsCard = nullptr;
   Label* m_eventsTitle = nullptr;
   ScrollView* m_eventsScroll = nullptr;
+  float m_eventsHeight = 0.0F; // what the events list takes where there is room
   calendar_view::EventListState m_eventListState;
   int m_selectedYear = std::numeric_limits<int>::min();
   int m_selectedMonth = -1;

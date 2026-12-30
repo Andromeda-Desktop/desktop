@@ -1,5 +1,6 @@
 #include "system/activity_service.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cmath>
@@ -52,7 +53,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(activity_grouping) {
   TEST_CHECK(unitFromProcCgroup("0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-foot@x.service/sub\n") == "app-foot@x.service");
   TEST_CHECK(unitFromProcCgroup("0::/user.slice/user-1000.slice/session-2.scope\n") == "session-2.scope");
   TEST_CHECK(unitFromProcCgroup("0::/\n").empty());
@@ -123,6 +124,17 @@ int main() {
   opencode = row(service, "opencode.service");
   TEST_CHECK(std::abs(opencode->cpuPercent - 5.0) < 1e-6);
   TEST_CHECK(std::abs(opencode->ioReadBytesPerSec - 200'000.0) < 1e-6);
+
+  // After a pause the old rate is of another time: none until two fresh samples.
+  service.forgetRates();
+  TEST_CHECK(row(service, "opencode.service")->cpuPercent == 0.0);
+  TEST_CHECK(row(service, "opencode.service")->memoryBytes == 480 * mb);
+  writeCgroup(root, units[2].controlGroup, 9'000'000, 480 * mb, 4.0);
+  service.sample(t0 + std::chrono::seconds(60));
+  TEST_CHECK(row(service, "opencode.service")->cpuPercent == 0.0);
+  writeCgroup(root, units[2].controlGroup, 10'000'000, 480 * mb, 4.0);
+  service.sample(t0 + std::chrono::seconds(65));
+  TEST_CHECK(std::abs(row(service, "opencode.service")->cpuPercent - 5.0) < 1e-6);
 
   // A stopped unit leaves its row.
   units.erase(units.begin() + 2);

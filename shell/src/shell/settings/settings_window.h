@@ -201,6 +201,8 @@ public:
   // The notification service changed: an open Notifications page follows a Focus changed elsewhere.
   void onNotificationStateChanged();
   void onPluginsChanged();
+  // Shows what the plugin asks for, with Allow; false when the window is closed.
+  bool askPluginPermissions(const scripting::PluginManifest& manifest);
   // Drop cached plugin-store files for a source that just advanced its git revision.
   void invalidatePluginSourceCache(const std::string& sourceName);
   void setOpenDesktopWidgetEditor(std::function<void()> callback) { m_openDesktopWidgetEditor = std::move(callback); }
@@ -208,6 +210,7 @@ public:
     m_openLockscreenWidgetEditor = std::move(callback);
   }
   void setOpenWallpaperPanel(std::function<void()> callback) { m_openWallpaperPanel = std::move(callback); }
+  void setOpenLockWallpaper(std::function<void()> callback) { m_openLockWallpaper = std::move(callback); }
   // The window is gone for good; a hand-off to the widget editor does not count.
   void setOnClosed(std::function<void()> callback) { m_onClosed = std::move(callback); }
   // For the picture picker on the Wallpaper page.
@@ -542,6 +545,7 @@ private:
   void addWindowRulesContent(float scale);
   // How the windows of the app with this id open.
   void openWindowRuleSheet(std::string appId);
+  [[nodiscard]] std::string windowAppId(const DesktopEntry& entry) const;
   void addSoundContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void addUsersContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void addPrivacyContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
@@ -1003,6 +1007,7 @@ private:
   std::function<void()> m_openDesktopWidgetEditor;
   std::function<void()> m_openLockscreenWidgetEditor;
   std::function<void()> m_openWallpaperPanel;
+  std::function<void()> m_openLockWallpaper;
   std::function<void()> m_onClosed;
   std::function<void()> m_syncGreeterAppearance;
   std::function<bool()> m_greeterSyncAvailable;
@@ -1011,6 +1016,8 @@ private:
   std::function<void()> m_gameLimitsChanged;
   std::function<std::optional<std::pair<std::string, double>>()> m_gameLimitHeld;
   bool m_gameFastAsked = false; // whether a refusal from the displays answers the last press on Games
+  std::string m_gameRuleFailed; // why the compositor turned down the last added or removed game
+  bool m_ruleSheetOpen = false; // the editor sheet shows a window rule
   std::function<void()> m_resetLauncherUsage;
   std::function<void()> m_resetScreenTime;
   std::function<void()> m_openScreenTime;

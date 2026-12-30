@@ -1,10 +1,11 @@
 #include "shell/session/session_end_blockers.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <string>
 #include <vector>
 
-int main() {
+TEST_MAIN(session_end_blockers) {
   using session_end::blockingApps;
   using session_end::LogoutHold;
   using session_end::OpenWindow;

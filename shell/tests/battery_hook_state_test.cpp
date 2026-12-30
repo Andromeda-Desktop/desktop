@@ -1,5 +1,6 @@
 #include "hooks/battery_hook_state.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <string_view>
 #include <vector>
@@ -30,7 +31,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(battery_hook_state) {
   BatteryHookState hooks;
   hooks.reset(batteryState(BatteryState::Charging, 50.0));
 

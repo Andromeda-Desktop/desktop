@@ -1,4 +1,4 @@
-#include "overview/app_icons.h"
+#include "chrome/app_icons.h"
 
 #include "check.h"
 #include "loop_pump.h"
@@ -61,6 +61,31 @@ ANDROMEDA_TEST(anIconAskedForAgainWhileItLoadsIsLoadedOnce) {
   // Loads finish in the order asked for.
   test::pumpUntil([&] { return icons.get("last", 16) != nullptr; });
   CHECK_EQ(drawn, 2);
+}
+
+// An app picks its own app id: one that is a path must not have this process open a file of the app's choice.
+ANDROMEDA_TEST(anAppIdIsNeverAPath) {
+  const auto pictures = g_dataHome.parent_path() / "app";
+  std::filesystem::create_directories(pictures);
+  std::filesystem::create_directories(g_dataHome / "applications");
+  writeIcon("picked");
+  std::filesystem::copy_file(g_dataHome / "pixmaps/picked.png", pictures / "own.png",
+                             std::filesystem::copy_options::overwrite_existing);
+  std::ofstream(pictures / "entry.desktop") << "[Desktop Entry]\nIcon=" << (pictures / "own.png").string() << "\n";
+  std::ofstream(g_dataHome / "applications/installed.desktop")
+      << "[Desktop Entry]\nIcon=" << (pictures / "own.png").string() << "\n";
+  AppIcons icons(test::eventLoop());
+  const std::string entry = (pictures / "entry").string();
+  const std::string climbing = "../../app/entry";
+  const std::string picture = (pictures / "own.png").string();
+  for (const std::string& id : {entry, climbing, picture}) {
+    static_cast<void>(icons.get(id, 16));
+  }
+  static_cast<void>(icons.get("installed", 16)); // an installed app's file may name a picture by its path
+  test::pumpUntil([&] { return icons.get("installed", 16) != nullptr; });
+  for (const std::string& id : {entry, climbing, picture}) {
+    CHECK(icons.get(id, 16) == nullptr);
+  }
 }
 
 ANDROMEDA_TEST(theOldestMissIsForgottenPastTheCountLimit) {

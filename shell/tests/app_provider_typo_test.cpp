@@ -1,6 +1,7 @@
 #include "app_catalog/desktop_entry.h"
 #include "launcher/app_provider.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -34,7 +35,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(app_provider_typo) {
   const fs::path root = fs::temp_directory_path() / ("andromeda-app-typo-" + std::to_string(getpid()));
   const fs::path applications = root / "data/applications";
   fs::create_directories(applications);

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "layout/layout.h"
 #include "layout/layout_mode.h"
+#include "layout/layout_types.h"
 #include "layout/tab_state.h"
 
 #include <cstdint>

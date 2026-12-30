@@ -1,6 +1,7 @@
 #include "session_layout.h"
 #include "session_list.h"
 #include "sidebar_filter.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -106,7 +107,7 @@ SessionListEvent randomEvent(std::mt19937& rng, SessionClock::time_point now) {
 
 } // namespace
 
-int main() {
+TEST_MAIN(session_list) {
   {
     SidebarFilter filter;
     filter.set("src");

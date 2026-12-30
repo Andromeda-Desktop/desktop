@@ -676,6 +676,8 @@
     "options": "Options",
     "replace": "Replace",
     "replace-confirm": "“{name}” already exists. Replace it?",
+    "hidden-confirm": "“{path}” is in a hidden folder, where files can start programs. Use it anyway?",
+    "hidden-use": "Use Anyway",
     "save": "Save",
     "save-as": "Save As",
     "save-file": "Save File",

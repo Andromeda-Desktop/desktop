@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# harness: alone
 # harness: outputs=2
 # The magnifier pass and a mirror output's frame queue their submits behind the scene's, like every frame: while a
 # submit is stuck for 3 s (another process holding the kernel buffer locks), a zoomed source output that gets new

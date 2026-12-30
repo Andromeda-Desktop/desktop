@@ -1,9 +1,13 @@
 #include "core/animation.h"
+#include "core/animation_loop.h"
+#include "core/render_device.h"
 #include "design_tokens.h"
 #include "layout/layout_mode.h"
 #include "overview/overview_internal.h"
-#include "scene/animation_settings.h"
-#include "scene/appearance_settings.h"
+#include "policy/cursor_part.h"
+#include "seat/focus.h"
+#include "settings/animation_settings.h"
+#include "settings/appearance_settings.h"
 
 namespace andromeda {
 
@@ -78,7 +82,7 @@ namespace andromeda {
     if (card->owner != nullptr) {
       layoutCard(*card, liveTargetView());
     }
-    m_server->cursor()->overrideCursor("grabbing");
+    m_context.above.cursor->overrideCursor("grabbing");
   }
 
   void Overview::updateDrag(double lx, double ly, uint32_t timeMsec) {
@@ -236,7 +240,7 @@ namespace andromeda {
       m_dropWorkspaceGroup = group;
       m_dropWorkspaceIndex = group->workspaceCount();
       if (m_dropHint == nullptr) {
-        m_dropHint = std::make_unique<HintRect>(m_server->animationLoop(), m_tree);
+        m_dropHint = std::make_unique<HintRect>(m_context.model.animation, m_tree);
       }
       m_dropHint->show(
           state->output, workspaceHint, ov::plusRadius(appearanceSettings().uiScale), HintLook::Ring
@@ -264,7 +268,7 @@ namespace andromeda {
       } else {
         m_dropThumb = thumb;
         if (m_dropHint == nullptr) {
-          m_dropHint = std::make_unique<HintRect>(m_server->animationLoop(), m_tree);
+          m_dropHint = std::make_unique<HintRect>(m_context.model.animation, m_tree);
         }
         m_dropHint->show(thumb->group()->output(), workspaceHint, thumbRadius, HintLook::Ring);
         wlr_scene_node_raise_to_top(&card->tree->node);
@@ -277,7 +281,7 @@ namespace andromeda {
       m_drop = {.workspace = other->workspace()};
       const Card* target = cardAt(lx, ly, card);
       if (m_dropHint == nullptr) {
-        m_dropHint = std::make_unique<HintRect>(m_server->animationLoop(), m_tree);
+        m_dropHint = std::make_unique<HintRect>(m_context.model.animation, m_tree);
       }
       m_dropHint->show(
           target->owner->output, target->box,
@@ -357,7 +361,7 @@ namespace andromeda {
     m_dropThumb = nullptr;
     hideDropHint();
     stopEdgeScroll();
-    m_server->cursor()->overrideCursor(nullptr);
+    m_context.above.cursor->overrideCursor(nullptr);
 
     if (view == nullptr || !view->mapped()) {
       return;
@@ -419,7 +423,7 @@ namespace andromeda {
         swapDragged(*view, *swapWith);
       } else if (target != nullptr && view->tiled()) {
         applyDrop(
-            *m_server, *view, *target, targetDrop, m_dragSourceWidth.has_value() ? &*m_dragSourceWidth : nullptr,
+            m_context.model, *view, *target, targetDrop, m_dragSourceWidth.has_value() ? &*m_dragSourceWidth : nullptr,
             /*animate=*/false
         );
       } else if (target != nullptr && dropState != nullptr) {
@@ -542,7 +546,7 @@ namespace andromeda {
     } else {
       beside.column = target.layout().columnOf(&other) + 1;
     }
-    applyDrop(*m_server, view, target, beside, nullptr, /*animate=*/false);
+    applyDrop(m_context.model, view, target, beside, nullptr, /*animate=*/false);
     target.layout().swapViews(&view, &other);
     target.layoutDetach(&other, false);
     if (&target != m_dragSourceWorkspace.get()) {
@@ -561,7 +565,7 @@ namespace andromeda {
     other.setMaximizedState(fullWidth(*m_dragSourceWorkspace, other));
     target.arrange(false);
     m_dragSourceWorkspace->arrange(false);
-    m_server->focusView(&view, FocusReason::DragDrop);
+    m_context.focus.focusView(&view, FocusReason::DragDrop);
   }
 
   bool Overview::cardInThumb(const Card& card) const {
@@ -617,7 +621,7 @@ namespace andromeda {
       return;
     }
     if (m_dropHint == nullptr) {
-      m_dropHint = std::make_unique<HintRect>(m_server->animationLoop(), m_tree);
+      m_dropHint = std::make_unique<HintRect>(m_context.model.animation, m_tree);
     }
     m_dropHint->show(target->group()->output(), box, radius, HintLook::Ring);
     scheduleFrames();
@@ -636,7 +640,7 @@ namespace andromeda {
     m_pointer.release();
     hideDropHint();
     stopEdgeScroll();
-    m_server->cursor()->overrideCursor(nullptr);
+    m_context.above.cursor->overrideCursor(nullptr);
     if (target != nullptr && source != nullptr) {
       source->group()->moveWorkspace(source, target->index());
     }
@@ -688,7 +692,7 @@ namespace andromeda {
       return;
     }
     if (m_dropHint == nullptr) {
-      m_dropHint = std::make_unique<HintRect>(m_server->animationLoop(), m_tree);
+      m_dropHint = std::make_unique<HintRect>(m_context.model.animation, m_tree);
     }
     m_dropHint->show(
         output, visibleBox, static_cast<int>(std::lround(radius * z)), HintLook::Ring
@@ -704,7 +708,7 @@ namespace andromeda {
       return;
     }
     if (m_dropHint == nullptr) {
-      m_dropHint = std::make_unique<HintRect>(m_server->animationLoop(), m_tree);
+      m_dropHint = std::make_unique<HintRect>(m_context.model.animation, m_tree);
     }
     m_dropHint->show(output, box, std::min(box.width, box.height) / 2, HintLook::Glow);
     if (dragCard() != nullptr && dragCard()->tree != nullptr) {
@@ -760,14 +764,15 @@ namespace andromeda {
     Workspace* panned = nullptr;
     const ov::Style style = configuredStyle();
     WorkspaceGroup* group = state != nullptr ? state->output->workspaceGroup() : nullptr;
-    if (group != nullptr && (style == ov::Style::Strip || style == ov::Style::Spaces)) {
+    if (group != nullptr
+        && (style == ov::Style::Strip || style == ov::Style::Deck || style == ov::Style::Spaces)) {
       const wlr_box& box = state->outputBox;
       const bool horizontal = state->cardsHorizontal;
       const int bar = static_cast<int>(kEdgeZone);
       const double x = lx - box.x;
       const double y = ly - box.y;
-      // Strip rows step along the workspace axis; the prototype has no row steps in the other styles.
-      if (style == ov::Style::Strip) {
+      // Strip rows step along the workspace axis and the Deck's cards sideways; Spaces shows every thumb at once.
+      if (style != ov::Style::Spaces) {
         const double along = horizontal ? x : y;
         const double alongExtent = horizontal ? box.width : box.height;
         if (along < kEdgeZone) {
@@ -781,9 +786,16 @@ namespace andromeda {
           strong = horizontal ? WLR_EDGE_RIGHT : WLR_EDGE_BOTTOM;
         }
       }
+      // The Deck's row stops at its first and last card: an edge with no desktop behind it stays dark.
+      if (style == ov::Style::Deck && step != 0 && group->active() != nullptr) {
+        const int next = static_cast<int>(group->active()->index()) + step;
+        if (next < 0 || next >= static_cast<int>(group->workspaceCount())) {
+          step = 0;
+        }
+      }
       // The left and right edges pan a horizontal scrolling workspace: the Strip row under the pointer, or the
       // Spaces main area.
-      const bool panAxisFree = style == ov::Style::Spaces || !horizontal;
+      const bool panAxisFree = style == ov::Style::Spaces || (style == ov::Style::Strip && !horizontal);
       if (step == 0 && panAxisFree && (x < kEdgeZone || x > box.width - kEdgeZone)) {
         Workspace* workspace = nullptr;
         if (style == ov::Style::Spaces) {
@@ -821,7 +833,8 @@ namespace andromeda {
       }
     } else {
       if (m_edgeTimer == nullptr) {
-        m_edgeTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onEdgeTimer, this);
+        m_edgeTimer =
+            wl_event_loop_add_timer(wl_display_get_event_loop(m_context.model.device.display()), onEdgeTimer, this);
       }
       wl_event_source_timer_update(m_edgeTimer, step != 0 ? kEdgeDelayMs : 0);
       m_edgePanLastMsec = -1.0;
@@ -829,7 +842,7 @@ namespace andromeda {
         scheduleFrames();
       }
       if (m_edgeHint == nullptr) {
-        m_edgeHint = std::make_unique<HintRect>(m_server->animationLoop(), m_tree);
+        m_edgeHint = std::make_unique<HintRect>(m_context.model.animation, m_tree);
       }
       m_edgeHint->show(output, edge, 0, HintLook::Edge, strong);
       if (dragCard() != nullptr) {
@@ -869,6 +882,8 @@ namespace andromeda {
     if (self->m_edgeStep != 0) {
       self->selectRelativeWorkspace(self->m_edgeStep, state->output);
       wl_event_source_timer_update(self->m_edgeTimer, kEdgeRepeatMs);
+      // The step can bring the Deck's last card, where the edge lets go of a pointer that rests on it.
+      self->updateEdgeScroll(self->m_dragX, self->m_dragY);
       return 0;
     }
     self->stopEdgeScroll();

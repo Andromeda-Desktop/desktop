@@ -6,6 +6,8 @@
 #include "i18n/i18n.h"
 #include "ipc/ipc_service.h"
 #include "notification/notification_manager.h"
+#include "util/direction_marks.h"
+#include "util/event_link.h"
 #include "util/string_utils.h"
 #include "clipboard/clipboard_service.h"
 
@@ -40,6 +42,20 @@ namespace {
       ++unit;
     }
     return unit == 0 ? std::format("{} B", bytes) : std::format("{:.1f} {}", value, kUnits[unit]);
+  }
+
+  // The start and the end of a long name, so its ending always shows.
+  std::string shownName(const std::string& name) {
+    constexpr std::size_t kLongest = 60;
+    const std::string clean = withoutDirectionMarks(name);
+    if (StringUtils::truncateUtf8CodePoints(clean, kLongest) == clean) {
+      return clean;
+    }
+    std::size_t tail = clean.size() - std::min<std::size_t>(clean.size(), 20);
+    while (tail < clean.size() && (static_cast<unsigned char>(clean[tail]) & 0xC0) == 0x80) {
+      ++tail;
+    }
+    return StringUtils::truncateUtf8CodePoints(clean, kLongest - 20) + "…" + clean.substr(tail);
   }
 
 } // namespace
@@ -226,9 +242,14 @@ void QuickShareService::onOffer(
     std::uint64_t id, const std::string& sender, const std::string& pin,
     const std::vector<std::pair<std::string, std::int64_t>>& files, const std::vector<std::string>& texts
 ) {
+  // The banner shows the title and the last lines: the count and the whole size go in the title, and no name is so long
+  // that it hides the rest.
+  const std::string from = StringUtils::truncateUtf8CodePoints(withoutDirectionMarks(sender), 40);
   std::string body;
+  std::int64_t total = 0;
   for (const auto& [name, size] : files) {
-    body += std::format("{} ({})\n", name, humanSize(size));
+    body += std::format("{} ({})\n", shownName(name), humanSize(size));
+    total += size;
   }
   for (const auto& kind : texts) {
     body += i18n::tr(kind == "url" ? "quick-share.a-link" : "quick-share.some-text") + "\n";
@@ -243,7 +264,9 @@ void QuickShareService::onOffer(
   };
   const std::uint32_t notification = m_notifications.addInternal(
       {.appName = i18n::tr("quick-share.app"),
-       .summary = i18n::tr("quick-share.offer", "device", sender),
+       .summary = files.size() > 1
+           ? i18n::tr("quick-share.offer-files", "device", from, "count", files.size(), "size", humanSize(total))
+           : i18n::tr("quick-share.offer", "device", from),
        .body = std::move(body),
        .target = NoticeTarget::Nothing{},
        .buttons = {
@@ -283,7 +306,8 @@ void QuickShareService::onFinished(
     return;
   }
   for (const auto& [kind, text] : texts) {
-    if (kind == "url") {
+    // The sender says what it is: only a web address opens, anything else is text to copy.
+    if (kind == "url" && event_link::isWebLink(text)) {
       (void)m_notifications.addInternal(
           {.appName = i18n::tr("quick-share.app"),
            .summary = i18n::tr("quick-share.received-link", "device", sender),

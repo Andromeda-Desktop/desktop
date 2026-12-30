@@ -1,6 +1,7 @@
 #include "motion/desk_motion.h"
 #include "shell/island/island_banner_swipe.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cmath>
 #include <cstdint>
@@ -60,7 +61,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(island_banner_swipe) {
   testCaughtCardStaysUnderTheHand();
   testReleaseSpeedIsTheTrendOfTheLast100Ms();
   testSlopThenAxisStays();

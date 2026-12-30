@@ -105,6 +105,7 @@ public:
   [[nodiscard]] static std::string failureText(std::string_view reason);
 
 private:
+  void askOffer(const std::string& id) const;
   [[nodiscard]] bool allowed() const;
   // Starts the store, when that is allowed.
   void begin() const;

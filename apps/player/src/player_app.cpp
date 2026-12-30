@@ -42,9 +42,13 @@
 #include "ui/controls/input.h"
 #include "ui/controls/label.h"
 #include "ui/controls/slider.h"
+#include "ui/controls/status_row.h"
 #include "ui/controls/progress_bar.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/empty.h"
+#include "tokens/player.h"
+#include "tokens/sidebar.h"
 #if defined(__APPLE__)
 #include "media_session_macos.h"
 #include "video_surface_macos.h"
@@ -368,7 +372,11 @@ void PlayerApp::startup() {
                   .run = [this] { focused().chooseFiles(); }});
   commands().add({.id = "edit.find", .label = i18n::tr("player.commands.edit-find"), .group = "Edit",
                   .shortcut = KeyChord{.sym = XKB_KEY_f, .modifiers = KeyMod::Ctrl},
-                  .enabled = [this] { return focused().ready() && focused().m_searchInput != nullptr; }, .run = [this] { focused().focusSearch(); }});
+                  .enabled = [this] { return focused().ready() && focused().m_sidebar != nullptr; }, .run = [this] { focused().focusSearch(); }});
+  commands().add({.id = "view.toggle-sidebar", .label = i18n::tr("desk.window.sidebar"), .group = "View",
+                  .shortcut = KeyChord{.sym = XKB_KEY_F9, .modifiers = 0},
+                  .enabled = [this] { return focused().m_window != nullptr && focused().m_sidebar != nullptr; },
+                  .run = [this] { focused().m_window->toggleSidebar(); }});
   commands().add({.id = "player.next", .label = i18n::tr("player.commands.player-next"), .group = "Playback",
                   .shortcut = KeyChord{.sym = XKB_KEY_n, .modifiers = 0}, .enabled = ready,
                   .run = [this] { focused().mpv().next(); }});
@@ -1431,7 +1439,7 @@ void PlayerWindow::saveResume() {
   }
   savePlaceInSong();
   // From the last loaded state: after Stop or an error end mpv is idle and has dropped the path.
-  const Resume& r = m_resume;
+  const ResumePlace& r = m_resume;
   if (r.path.empty() || r.duration <= 0.0) {
     return;
   }
@@ -1466,10 +1474,8 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
     cutBesidePlayer();
   }
   syncVideoWindow();
-  if (!s.idle && !s.path.empty() && s.duration > 0.0) {
-    // A file that Stop is taking away reads 0: its place is where it was just before.
-    const double position = s.positionKnown || s.path != m_resume.path ? s.position : m_resume.position;
-    m_resume = {.path = s.path, .position = position, .duration = s.duration, .eof = s.eof, .video = s.hasVideo};
+  if (!s.idle) {
+    m_resume.follow({.path = s.path, .position = s.position, .duration = s.duration, .eof = s.eof, .video = s.hasVideo}, s.positionKnown);
   }
   if (m_app.m_selected == this && m_volumeRestored && std::abs(m_app.state().get<double>("/player/volume", 100.0) - s.volume) > 0.5) {
     m_app.state().set("/player/volume", s.volume);
@@ -2589,17 +2595,16 @@ void PlayerWindow::updateSidebar() {
         rememberSection(view);
         showView(view);
       }
+      m_window->sidebarChosen();
     });
     m_sidebar = sidebar.get();
     sidebar->setMinWidth(width); // its rows reach across the pane
     auto side = ui::column({.align = FlexAlign::Stretch, .width = width, .height = height});
     m_searchInput = nullptr;
-    if (!m_rail) {
-      side->addChild(buildSearch(s));
-      // The first row is 8 under the search field, not a sidebar's padding under it.
-      const float pad = Tokens::componentSidebarPadding * s;
-      m_sidebar->setPadding(Tokens::spaceP8 * s, pad, pad, pad);
-    }
+    side->addChild(m_rail ? buildSearchIcon(s) : buildSearch(s));
+    // The first row is 8 under the search field, not a sidebar's padding under it.
+    const float pad = Tokens::componentSidebarPadding * s;
+    m_sidebar->setPadding(Tokens::spaceP8 * s, pad, pad, pad);
     auto scroll = ui::scrollView({.contentScale = s, .viewportPaddingH = 0.0F, .viewportPaddingV = 0.0F,
                                   .radius = 0.0F, .flexGrow = 1.0F});
     scroll->clearFill();
@@ -2855,6 +2860,23 @@ void PlayerWindow::moveInPlaylist(std::size_t from, std::size_t to) {
   }
 }
 
+// Where the strip of a narrow window has the search field's place.
+std::unique_ptr<Node> PlayerWindow::buildSearchIcon(float scale) {
+  const float pad = Tokens::componentSidebarPadding * scale;
+  auto place = ui::column({.align = FlexAlign::Stretch});
+  place->setPadding(pad, pad, 0.0F, pad);
+  auto row = std::make_unique<StatusRow>(scale);
+  row->setMinHeight(Tokens::sizeControlL * scale);
+  row->setPadding(0.0F, Tokens::componentSidebarRowInset * scale);
+  row->setRadius(Style::scaledRadius(Tokens::componentSidebarRowRadius, scale));
+  row->setRail(true);
+  row->setData({.symbol = "search", .name = i18n::tr("player.search.placeholder")});
+  // Not in the click itself: the sidebar takes the place of the strip, and this row goes with that.
+  row->setOnClick([this] { DeferredCall::callLaterIfAlive(m_alive, [this] { focusSearch(); }); });
+  place->addChild(std::move(row));
+  return place;
+}
+
 std::unique_ptr<Node> PlayerWindow::buildSearch(float scale) {
   const float pad = Tokens::componentSidebarPadding * scale;
   auto row = ui::column({.align = FlexAlign::Stretch});
@@ -2874,6 +2896,9 @@ std::unique_ptr<Node> PlayerWindow::buildSearch(float scale) {
           searchLibrary("");
           return true;
         }
+        if (KeySymbol::isEscape(sym)) {
+          return m_window->closeSidebarOverlay();
+        }
         if (KeySymbol::isDown(sym) && m_libraryPage != nullptr) {
           m_window->input().setKeyboardFocus(m_libraryPage->focusArea());
           m_libraryPage->syncFocus();
@@ -2888,7 +2913,7 @@ std::unique_ptr<Node> PlayerWindow::buildSearch(float scale) {
 }
 
 void PlayerWindow::focusSearch() {
-  m_window->setSidebarVisible(true);
+  m_window->revealSidebar();
   if (m_searchInput != nullptr) {
     m_window->input().setFocus(m_searchInput->inputArea());
   }

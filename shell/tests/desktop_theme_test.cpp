@@ -9,6 +9,7 @@
 #include "core/deferred_call.h"
 #include "core/files/directory_watcher.h"
 #include "core/files/file_watcher.h"
+#include "design_token_slots.h"
 #include "design_tokens.h"
 #include "dock/dock_settings.h"
 #include "render/core/color.h"
@@ -16,10 +17,13 @@
 #include "protocols/async_file_writer.h"
 #include "tests/async_file_wait.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "theme/desktop_theme.h"
 #include "theme/theme_service.h"
 #include "theme_files/theme_store.h"
 #include "ui/palette.h"
+#include "tokens/dock.h"
+#include "tokens/window.h"
 
 #include <algorithm>
 #include <chrono>
@@ -65,7 +69,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(desktop_theme) {
   const std::filesystem::path root =
       std::filesystem::temp_directory_path() / ("noctalia-desktop-theme-" + std::to_string(::getpid()));
   removeTree(root);

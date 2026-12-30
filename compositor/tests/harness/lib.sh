@@ -63,12 +63,14 @@ await_events() {
   return 1
 }
 
-# Waits for at least $3 lines matching $2 in $1, then returns. Poll step is $4 (default 0.1s), matching
-# await_events; a check whose waits are tight under parallel stress passes a shorter step.
+# Waits up to 6 s, as await_events does, for at least $3 lines matching $2 in $1. $4 (default 0.1 s) is only how often it
+# looks: a check that must act soon after the line passes a shorter step.
 await_lines() {
   local file=$1 pattern=$2 expected=$3 step=${4:-0.1}
-  for _ in $(seq 60); do
+  local end=$((${EPOCHREALTIME//[.,]/} + 6000000))
+  while true; do
     (($(events "$file" "$pattern") >= expected)) && return 0
+    ((${EPOCHREALTIME//[.,]/} < end)) || break
     sleep "$step"
   done
   echo "timed out waiting for $expected '$pattern' in $file: $(tr '\n' '|' < "$file")"
@@ -178,6 +180,15 @@ await_window_closed() {
   done
   echo "window still open: $1"; return 1
 }
+_aw_window_gone() { ! _aw_has id "$1"; }
+# close_window ID: closes it and returns once its client took it down. The closing animation starts then, so a frozen
+# clock that advances earlier moves nothing of it.
+close_window() {
+  "$ANDROMEDA" msg "window-close:$1" > /dev/null
+  await_until "$AWAIT_TRIES" "$AWAIT_STEP" _aw_window_gone "$1" && return 0
+  echo "window still open: $1: $(_aw_windows)"
+  return 1
+}
 
 # A screenshot never shows the magnifier, so a second output mirrors what the screen shows.
 # mirror_open MIRROR SOURCE: needs `# harness: outputs=2`.
@@ -193,12 +204,15 @@ mirror_open() {
   printf '\n[output.%s]\nmirror = "%s"\n' "$1" "$2" >> "$ANDROMEDA_CONFIG"
   "$ANDROMEDA" msg config-reload > /dev/null
 }
-# mirror_shot FILE: saves what the screen shows now.
+# mirror_shot FILE: saves what the screen shows now. The client asks for its next frame only once it has the last one, so
+# the first sync gets that request to the compositor, the second settle draws for it and the second sync takes it in.
 mirror_shot() {
-  "$ANDROMEDA" settle > /dev/null
-  MIRROR_SYNCS=$((MIRROR_SYNCS + 1))
-  echo "sync $MIRROR_SYNCS" >&"$MIRROR_CONTROL"
-  await_lines "$MIRROR_LOG" "synced $MIRROR_SYNCS " 1
+  for _ in 1 2; do
+    "$ANDROMEDA" settle > /dev/null
+    MIRROR_SYNCS=$((MIRROR_SYNCS + 1))
+    echo "sync $MIRROR_SYNCS" >&"$MIRROR_CONTROL"
+    await_lines "$MIRROR_LOG" "synced $MIRROR_SYNCS " 1
+  done
   cp "$MIRROR_FRAME" "$1"
 }
 

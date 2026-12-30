@@ -44,6 +44,9 @@
 #include "ui/style.h"
 #include "wayland/wayland_seat.h"
 #include "wayland/wayland_connection.h"
+#include "tokens/empty.h"
+#include "tokens/page.h"
+#include "tokens/sidebar.h"
 
 #include <algorithm>
 #include <cctype>
@@ -73,7 +76,6 @@ namespace viewer {
     constexpr std::size_t kMaxResultRows = 200;
     constexpr float kThumbWidth = 104.0F;
     constexpr float kAllWords = 640.0F;  // logical px: narrower, the title has no room beside the five words
-    constexpr float kFieldLeast = 120.0F; // logical px: a narrower search field shows only its symbol
     constexpr std::uint32_t kMaxRenderWidth = 8192;
     // Device px: a whole page renders at most this wide; past it, kTile x kTile tiles show the part in view.
     constexpr std::uint32_t kBaseWidth = 2048;
@@ -2608,7 +2610,7 @@ namespace viewer {
   }
 
   void ViewerWindow::focusSearch() {
-    m_window.setSidebarVisible(true);
+    m_window.revealSidebar();
     if (m_searchInput != nullptr) {
       m_window.input().setFocus(m_searchInput->inputArea());
     }
@@ -3476,7 +3478,7 @@ namespace viewer {
 
   void ViewerWindow::syncFindButton() {
     if (m_findButton != nullptr) {
-      m_findButton->setVisible(!m_window.sidebarVisible());
+      m_findButton->setVisible(m_window.sidebarOverlays() || !m_window.sidebarVisible());
     }
   }
 
@@ -3729,7 +3731,7 @@ namespace viewer {
     return scroll;
   }
 
-  std::unique_ptr<Node> ViewerWindow::buildSearch(float width) {
+  std::unique_ptr<Node> ViewerWindow::buildSearch() {
     forgetSidebar();
     if (m_mode != Mode::Pdf) {
       return nullptr;
@@ -3747,7 +3749,7 @@ namespace viewer {
     }
     auto capsule = ui::searchCapsule({
         .out = &m_searchInput,
-        .placeholder = width < kFieldLeast * s ? std::string{} : i18n::tr(hiding() ? "viewer.hide.type" : "viewer.search.placeholder"),
+        .placeholder = i18n::tr(hiding() ? "viewer.hide.type" : "viewer.search.placeholder"),
         .height = Tokens::sizeControlL,
         .scale = m_window.uiScale(),
         .value = hiding() ? std::string{} : m_searchText,
@@ -3761,8 +3763,11 @@ namespace viewer {
           moveHit((m_loop.wayland().keyboardModifiers() & KeyMod::Shift) == 0);
         },
         .onKeyEvent = [this](std::uint32_t sym, std::uint32_t) {
-          if (sym != XKB_KEY_Escape || (hiding() ? m_searchInput->value().empty() : m_searchText.empty())) {
+          if (sym != XKB_KEY_Escape) {
             return false;
+          }
+          if (hiding() ? m_searchInput->value().empty() : m_searchText.empty()) {
+            return m_window.closeSidebarOverlay();
           }
           m_searchInput->setValue("");
           search("");
@@ -3808,10 +3813,7 @@ namespace viewer {
     return column;
   }
 
-  void ViewerWindow::fillSidebarList(Renderer& renderer) {
-    if ((m_sidebarView == SidebarView::Outline && !hasChapters()) || (m_sidebarView == SidebarView::Notes && !m_notes)) {
-      m_sidebarView = SidebarView::Pages;
-    }
+  std::vector<ViewerWindow::SidebarView> ViewerWindow::sidebarViews() const {
     std::vector<SidebarView> views{SidebarView::Pages};
     if (hasChapters()) {
       views.push_back(SidebarView::Outline);
@@ -3820,6 +3822,46 @@ namespace viewer {
     if (!m_searchText.empty()) {
       views.push_back(SidebarView::Results);
     }
+    return views;
+  }
+
+  SidebarSections::Section ViewerWindow::sectionOf(SidebarView view) {
+    switch (view) {
+    case SidebarView::Outline: return {.symbol = "list", .name = i18n::tr("viewer.sidebar.outline")};
+    case SidebarView::Notes: return {.symbol = "message", .name = i18n::tr("viewer.sidebar.notes")};
+    case SidebarView::Results: return {.symbol = "search", .name = i18n::tr("viewer.sidebar.results")};
+    case SidebarView::Pages: break;
+    }
+    return {.symbol = "files", .name = i18n::tr("viewer.sidebar.pages")};
+  }
+
+  SidebarSections ViewerWindow::sidebarSections() const {
+    if (m_mode != Mode::Pdf) {
+      return {.sections = {{.symbol = "files", .name = i18n::tr("viewer.tabs.documents")}}};
+    }
+    if (arranging() || hiding()) { // the sidebar is that task's own
+      return {.sections = {sectionOf(SidebarView::Pages)}};
+    }
+    SidebarSections out;
+    const std::vector<SidebarView> views = sidebarViews();
+    for (const SidebarView view : views) {
+      out.sections.push_back(sectionOf(view));
+    }
+    out.selected = static_cast<std::size_t>(std::ranges::find(views, m_sidebarView) - views.begin());
+    return out;
+  }
+
+  void ViewerWindow::chooseSection(std::size_t section) {
+    if (const std::vector<SidebarView> views = sidebarViews(); section < views.size()) {
+      setSidebarView(views[section]);
+    }
+  }
+
+  void ViewerWindow::fillSidebarList(Renderer& renderer) {
+    if ((m_sidebarView == SidebarView::Outline && !hasChapters()) || (m_sidebarView == SidebarView::Notes && !m_notes)) {
+      m_sidebarView = SidebarView::Pages;
+    }
+    std::vector<SidebarView> views = sidebarViews();
     std::vector<std::unique_ptr<Node>> removed;
     const auto selected = static_cast<std::size_t>(std::ranges::find(views, m_sidebarView) - views.begin());
     if (m_viewSwitch != nullptr && views == m_views) {
@@ -3833,16 +3875,9 @@ namespace viewer {
         // Four words do not fit beside each other, and in a narrow window neither do two.
         const bool symbols = views.size() > 3 || m_sidebarWidth < std::max(160.0F, 58.0F * static_cast<float>(views.size())) * m_window.uiScale();
         for (const SidebarView v : views) {
-          struct Face {
-            const char* name;
-            const char* glyph;
-          };
-          const Face face = v == SidebarView::Pages     ? Face{"viewer.sidebar.pages", "files"}
-                            : v == SidebarView::Outline ? Face{"viewer.sidebar.outline", "list"}
-                            : v == SidebarView::Notes   ? Face{"viewer.sidebar.notes", "message"}
-                                                        : Face{"viewer.sidebar.results", "search"};
-          options.push_back(symbols ? ui::SegmentedOption{.glyph = face.glyph, .tooltip = i18n::tr(face.name)}
-                                    : ui::SegmentedOption{.label = i18n::tr(face.name)});
+          SidebarSections::Section face = sectionOf(v);
+          options.push_back(symbols ? ui::SegmentedOption{.glyph = std::move(face.symbol), .tooltip = std::move(face.name)}
+                                    : ui::SegmentedOption{.label = std::move(face.name)});
         }
         m_sidebarColumn->insertChildAt(0, ui::segmented({.out = &m_viewSwitch,
                                                          .options = std::move(options),
@@ -3871,6 +3906,7 @@ namespace viewer {
     if (!removed.empty()) {
       m_window.input().forgetDetached(); // while the removed areas still live
     }
+    m_window.refreshSidebarStrip();
   }
 
   std::unique_ptr<Node> ViewerWindow::buildResults(float width) {
@@ -3928,6 +3964,7 @@ namespace viewer {
                                    m_model.setCurrentHit({.page = page, .index = index});
                                    showCurrentHit();
                                    refreshMarks();
+                                   m_window.sidebarChosen();
                                  }
                                }});
         row->setPadding(Tokens::spaceP8 * s, Tokens::spaceP8 * s);
@@ -4039,6 +4076,7 @@ namespace viewer {
           m_scroll->glideTo(m_model.pageBox(i).y0);
           onScroll();
         }
+        m_window.sidebarChosen();
       }});
       auto paper = ui::box({.fill = colorSpecFromRole(ColorRole::Fill1), .width = w, .height = h});
       paper->setParticipatesInLayout(false);

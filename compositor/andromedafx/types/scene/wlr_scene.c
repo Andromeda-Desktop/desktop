@@ -765,6 +765,10 @@ static void scene_tree_init(struct wlr_scene_tree* tree, struct wlr_scene_tree* 
 
 uint64_t wlr_scene_hit_serial(const struct wlr_scene* scene) { return scene->hit_serial; }
 
+uint64_t wlr_scene_output_layout_serial(const struct wlr_scene_output* scene_output) {
+  return scene_output->layout_serial;
+}
+
 struct wlr_scene* wlr_scene_create(void) {
   struct wlr_scene* scene = calloc(1, sizeof(*scene));
   if (scene == NULL) {
@@ -1476,9 +1480,15 @@ static void scene_output_damage_from(
     }
     if (backdrop) {
       pixman_region32_union(&scene_output->pending_backdrop_damage, &scene_output->pending_backdrop_damage, &clipped);
+      if (scene_output->frame_uncommitted) {
+        pixman_region32_union(&scene_output->late_backdrop_damage, &scene_output->late_backdrop_damage, &clipped);
+      }
     }
 
     pixman_region32_union(&scene_output->pending_commit_damage, &scene_output->pending_commit_damage, &clipped);
+    if (scene_output->frame_uncommitted) {
+      pixman_region32_union(&scene_output->late_commit_damage, &scene_output->late_commit_damage, &clipped);
+    }
   }
 
   pixman_region32_fini(&clipped);
@@ -1505,10 +1515,23 @@ static void scene_output_program_damage(
   scene_output_damage_from(scene_output, damage, false, false);
 }
 
+static void scene_note_layout_change(struct wlr_scene* scene, const pixman_region32_t* region) {
+  struct wlr_scene_output* scene_output;
+  wl_list_for_each(scene_output, &scene->outputs, link) {
+    int width, height;
+    wlr_output_effective_resolution(scene_output->output, &width, &height);
+    struct pixman_box32 box = {scene_output->x, scene_output->y, scene_output->x + width, scene_output->y + height};
+    if (pixman_region32_contains_rectangle(region, &box) != PIXMAN_REGION_OUT) {
+      scene_output->layout_serial++;
+    }
+  }
+}
+
 static void scene_damage_outputs_from(struct wlr_scene* scene, const pixman_region32_t* damage, bool backdrop) {
   if (pixman_region32_empty(damage)) {
     return;
   }
+  scene_note_layout_change(scene, damage);
 
   struct wlr_scene_output* scene_output;
   wl_list_for_each(scene_output, &scene->outputs, link) {
@@ -4229,7 +4252,9 @@ void wlr_scene_buffer_set_over_black(struct wlr_scene_buffer* scene_buffer, bool
   pixman_region32_t update_region;
   pixman_region32_init(&update_region);
   scene_node_bounds(&scene_buffer->node, x, y, &update_region);
-  scene_update_region(scene_node_get_root(&scene_buffer->node), &update_region);
+  struct wlr_scene* scene = scene_node_get_root(&scene_buffer->node);
+  scene_update_region(scene, &update_region);
+  scene_note_layout_change(scene, &update_region);
   pixman_region32_fini(&update_region);
 }
 
@@ -4289,7 +4314,9 @@ void wlr_scene_buffer_set_opaque_region(struct wlr_scene_buffer* scene_buffer, c
   pixman_region32_t update_region;
   pixman_region32_init(&update_region);
   scene_node_bounds(&scene_buffer->node, x, y, &update_region);
-  scene_update_region(scene_node_get_root(&scene_buffer->node), &update_region);
+  struct wlr_scene* scene = scene_node_get_root(&scene_buffer->node);
+  scene_update_region(scene, &update_region);
+  scene_note_layout_change(scene, &update_region);
   pixman_region32_fini(&update_region);
 }
 
@@ -6859,7 +6886,16 @@ static void scene_output_update_geometry(struct wlr_scene_output* scene_output, 
   );
 }
 
-// A committed buffer acknowledges its damage, or all pending damage when it carries none.
+// Gives the frame being built all pending damage: only what comes after it is late.
+static void scene_output_take_damage(struct wlr_scene_output* scene_output, struct wlr_output_state* state) {
+  wlr_output_state_set_damage(state, &scene_output->pending_commit_damage);
+  scene_output->frame_uncommitted = true;
+  pixman_region32_clear(&scene_output->late_commit_damage);
+  pixman_region32_clear(&scene_output->late_backdrop_damage);
+}
+
+// A committed buffer acknowledges its damage, or all pending damage when it carries none. Damage that came while the
+// render thread held the frame is not in its picture, so it stays pending for the next one.
 static void
 scene_output_acknowledge_damage(struct wlr_scene_output* scene_output, const struct wlr_output_state* state) {
   if (state->committed & WLR_OUTPUT_STATE_DAMAGE) {
@@ -6871,6 +6907,15 @@ scene_output_acknowledge_damage(struct wlr_scene_output* scene_output, const str
     pixman_region32_clear(&scene_output->pending_commit_damage);
     pixman_region32_clear(&scene_output->pending_backdrop_damage);
   }
+  pixman_region32_union(
+      &scene_output->pending_commit_damage, &scene_output->pending_commit_damage, &scene_output->late_commit_damage
+  );
+  pixman_region32_union(
+      &scene_output->pending_backdrop_damage, &scene_output->pending_backdrop_damage, &scene_output->late_backdrop_damage
+  );
+  scene_output->frame_uncommitted = false;
+  pixman_region32_clear(&scene_output->late_commit_damage);
+  pixman_region32_clear(&scene_output->late_backdrop_damage);
 }
 
 static bool overlay_entry_covers_output(const struct render_list_entry*, const struct render_data*, bool*);
@@ -7696,6 +7741,8 @@ struct wlr_scene_output* wlr_scene_output_create(struct wlr_scene* scene, struct
   pixman_region32_init(&scene_output->pending_commit_damage);
   pixman_region32_init(&scene_output->scanout_damage);
   pixman_region32_init(&scene_output->pending_backdrop_damage);
+  pixman_region32_init(&scene_output->late_commit_damage);
+  pixman_region32_init(&scene_output->late_backdrop_damage);
   wl_list_init(&scene_output->damage_highlight_regions);
 
   int prev_output_index = -1;
@@ -7790,6 +7837,8 @@ void wlr_scene_output_destroy(struct wlr_scene_output* scene_output) {
   pixman_region32_fini(&scene_output->pending_commit_damage);
   pixman_region32_fini(&scene_output->scanout_damage);
   pixman_region32_fini(&scene_output->pending_backdrop_damage);
+  pixman_region32_fini(&scene_output->late_commit_damage);
+  pixman_region32_fini(&scene_output->late_backdrop_damage);
   wl_list_remove(&scene_output->link);
   wl_list_remove(&scene_output->output_commit.link);
   wl_list_remove(&scene_output->output_damage.link);
@@ -7912,6 +7961,11 @@ void wlr_scene_output_settle_planes(struct wlr_scene_output* scene_output) {
       &scene_output->pending_commit_damage, &scene_output->pending_commit_damage, box->x, box->y, box->width,
       box->height
   );
+  if (scene_output->frame_uncommitted) {
+    pixman_region32_union_rect(
+        &scene_output->late_commit_damage, &scene_output->late_commit_damage, box->x, box->y, box->width, box->height
+    );
+  }
   wlr_output_schedule_frame(scene_output->output);
 }
 
@@ -8256,14 +8310,23 @@ enum scene_direct_scanout_result {
   SCANOUT_SUCCESS,
 };
 
-// Black rects at the bottom of the list (the fullscreen backdrop behind a buffer with alpha) change no pixel on a
-// plane: KMS blends the primary plane over a black CRTC background, as the composite blends over a black clear.
+// Whether an entry at the bottom of the list changes no pixel on a plane. A black rect (the fullscreen backdrop behind a
+// buffer with alpha): KMS blends the primary plane over a black CRTC background, as the composite blends over a black
+// clear. A blur cache, and a covered node, which is listed only as the source of one: that cache can wait for a frame
+// that draws, and a frame on planes would leave it due for good.
+static bool scanout_ignores(const struct wlr_scene_node* node) {
+  if (node->type == WLR_SCENE_NODE_OPTIMIZED_BLUR || pixman_region32_empty(&node->visible)) {
+    return true;
+  }
+  if (node->type != WLR_SCENE_NODE_RECT) {
+    return false;
+  }
+  const struct wlr_scene_rect* rect = wl_container_of(node, rect, node);
+  return rect->color[0] == 0.0f && rect->color[1] == 0.0f && rect->color[2] == 0.0f;
+}
+
 static int scanout_list_len(const struct render_list_entry* list, int len) {
-  while (len > 1 && list[len - 1].node->type == WLR_SCENE_NODE_RECT) {
-    const struct wlr_scene_rect* rect = wlr_scene_rect_from_node(list[len - 1].node);
-    if (rect->color[0] != 0.0f || rect->color[1] != 0.0f || rect->color[2] != 0.0f) {
-      break;
-    }
+  while (len > 1 && scanout_ignores(list[len - 1].node)) {
     len--;
   }
   return len;
@@ -10168,7 +10231,7 @@ static bool scene_output_build_state(
   }
 
   if (scene_output_picture_stays(scene_output, state, options, effects)) {
-    wlr_output_state_set_damage(state, &scene_output->pending_commit_damage);
+    scene_output_take_damage(scene_output, state);
     wlr_output_state_set_buffer(state, scene_output->shown_picture);
     if (scene_output->in_timeline != NULL) {
       wlr_output_state_set_wait_timeline(state, scene_output->in_timeline, scene_output->shown_picture_point);
@@ -10383,7 +10446,7 @@ static bool scene_output_build_state(
   expand_damage_to_effects(
       scene_output, effects, output_effects, &render_data, &scene_output->pending_commit_damage, true
   );
-  wlr_output_state_set_damage(state, &scene_output->pending_commit_damage);
+  scene_output_take_damage(scene_output, state);
   scene_output->scanout_damage_buffer = NULL;
 
   // We only want to try direct scanout if:

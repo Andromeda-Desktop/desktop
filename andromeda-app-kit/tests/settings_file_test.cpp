@@ -3,6 +3,7 @@
 #include "core/deferred_call.h"
 #include "core/files/directory_watcher.h"
 #include "protocols/async_file_writer.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -69,7 +70,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(settings_file) {
   char tmpl[] = "/tmp/desk-app-settings-XXXXXX";
   const fs::path root = ::mkdtemp(tmpl);
   ::setenv("XDG_CONFIG_HOME", root.c_str(), 1);

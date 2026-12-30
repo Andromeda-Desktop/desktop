@@ -21,6 +21,9 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "system/default_apps.h"
+#include "tokens/dialog.h"
+#include "tokens/field.h"
+#include "tokens/list.h"
 
 #include <algorithm>
 #include <array>

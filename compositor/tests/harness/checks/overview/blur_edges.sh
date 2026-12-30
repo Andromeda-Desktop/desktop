@@ -21,6 +21,7 @@ radius = 12
 saturation = 1.0
 
 [overview]
+style = "spaces"
 background_blur = true
 # The centre sample is the blur reference, so the workspace preview must not mirror the wallpaper over it.
 workspace_wallpaper = false

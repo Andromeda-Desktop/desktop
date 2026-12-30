@@ -68,7 +68,9 @@ public:
   [[nodiscard]] std::optional<RenderLayer> beginLayer(std::uint32_t width, std::uint32_t height) override;
   void endLayer() override;
   void releaseLayer() override;
+  void releaseWallpaperEffects() override { m_wallpaperProgram.releaseEffects(); }
   void forgetLastTarget() override;
+  void renewContext(GlSharedContext& shared) override;
   void setViewport(std::uint32_t width, std::uint32_t height) override;
   void clear(Color color) override;
   void erase(float surfaceWidth, float surfaceHeight) override;
@@ -164,6 +166,8 @@ private:
   [[nodiscard]] bool isPlainCopy(const RenderImageDraw& draw, const DamageRect& area) const;
   [[nodiscard]] BatchStats takeBatchStats() override { return std::exchange(m_batchStats, {}); }
   void drawFullscreenQuad(const ShaderProgram& program);
+  // The state kept here is not the one of a new context.
+  void forgetContextState();
   void ensureFullscreenTextureProgram();
   void ensureFullscreenTintProgram();
   void destroyGpuObjects();

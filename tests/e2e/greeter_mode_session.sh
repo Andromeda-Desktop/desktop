@@ -21,7 +21,7 @@ wait_for "the mock did not start" grep -q ready "$OUT/mock.log"
 mkdir -p "$RUNTIME/share/wayland-sessions" "$RUNTIME/state"
 cp "$ROOT/compositor/data/andromeda.desktop" "$RUNTIME/share/wayland-sessions/"
 
-# The script owns XDG_RUNTIME_DIR (/tmp/andromeda-greeter-runtime-UID); the greeter finds the mock through GREETD_SOCK.
+# The script owns XDG_RUNTIME_DIR (for another user than the greeter a new one in /tmp); the greeter finds the mock through GREETD_SOCK.
 env -u WAYLAND_DISPLAY -u DISPLAY WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_HEADLESS_OUTPUTS=1 \
   ANDROMEDA_SHELL_BIN="$NOCTALIA" ANDROMEDA_GREETER_COMPOSITOR_BIN="$ANDROMEDA" ANDROMEDA_GREETER_LOG=stderr \
   GREETD_SOCK="$sock" XDG_DATA_DIRS="$RUNTIME/share" ANDROMEDA_GREETER_STATE_DIR="$RUNTIME/state" \
@@ -29,7 +29,7 @@ env -u WAYLAND_DISPLAY -u DISPLAY WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=
 session=$!
 wait_for "no create_session from the greeter" grep -q '"type": "create_session"' "$OUT/requests.jsonl"
 wait_for "the greeter drew no frame" grep -q 'first frame at' "$OUT/session.log"
-grep -q 'greeter: started pid=' "$OUT/session.log" || fail "andromeda did not run the greeter as its child"
+grep -q 'greeter: started command=' "$OUT/session.log" || fail "andromeda did not run the greeter as its child"
 
 wait_for "no start_session" grep -q '"type": "start_session"' "$OUT/requests.jsonl"
 wait_for "the greeter session did not end after the session start" bash -c "! kill -0 $session 2> /dev/null"

@@ -5,6 +5,7 @@
 #include "shell/auth/auth_layout.h"
 #include "shell/auth/clock_view.h"
 #include "shell/auth/greeting_line.h"
+#include "shell/auth/lock_eye.h"
 #include "shell/auth/logo_mark.h"
 
 #include <array>
@@ -101,6 +102,11 @@ public:
     bool logoPeeks = false;
     bool logoMotion = true;
     bool logoWaiting = false;
+    // The logo's eye without the logo (lock_eye.h): the lock screen's. A new eyeArrivals: the lock screen came up, or
+    // the computer woke on it. eyeIdle: it may peek on its own.
+    bool eye = false;
+    bool eyeIdle = true;
+    std::uint32_t eyeArrivals = 0;
     // Glance layout: the line 72 above the bottom while the auth sheet is closed.
     std::string glanceHint;
     Status status;
@@ -124,7 +130,9 @@ public:
   void setClockGlassInk(glass::Ink ink, bool animate) override;
   // A key press or touch: a playing greeting jumps to its end, and a playing logo eases into the finished one.
   void finishIntro();
-  // Wrong password: the capsule shakes 3 x 8 px on the snap spring.
+  // The lock screen's eye (State::eye): the host tells it of the pointer and the unlock.
+  [[nodiscard]] LockEye& eye() noexcept { return m_eye; }
+  // Wrong password: the capsule shakes 3 x 8 px on the snap spring, and the eye its head.
   void playRejected();
   // Login accepted: the column (and `alongside`, the chrome) Return on the close spring (scale 0.92, fade); reduced
   // motion fades only. `done` runs once it settled.
@@ -139,6 +147,10 @@ public:
   void setOnUnlockShown(std::function<void()> callback) { m_onUnlockShown = std::move(callback); }
   // The opacity of the clock's glass: it recedes with the glance layer.
   [[nodiscard]] float clockGlassOpacity() const noexcept override;
+  [[nodiscard]] float clockGlassFrost() const noexcept override { return m_state.clockFrost; }
+  // The clock and date are hidden until they can show as they stay, then fade in: the picture's part in front of them
+  // is still being cut.
+  void setClockWaiting(bool waiting);
   // What the state shows, for the wallpaper's dim (authBackdropDim); ask after the clock glass is synced.
   [[nodiscard]] AuthDimSlots dimSlots(float scale) const;
 
@@ -147,22 +159,28 @@ public:
   [[nodiscard]] bool capsuleHit(float sceneX, float sceneY) const;
   // The face glyph at the capsule's end is a button: a tap starts face unlock (it never starts on its own).
   [[nodiscard]] bool faceHit(float sceneX, float sceneY) const;
-  // The layer that recedes to 40 % while the Glance sheet is open; host cards attach here.
+  // The layer that recedes to 40 % while the Glance sheet is open.
   [[nodiscard]] Node& glanceLayer() noexcept { return *m_glanceGroup; }
+  // In it, what makes room for the column where that rests (AuthPlacement::columnRests); host cards attach here.
+  [[nodiscard]] Node& restLayer() noexcept { return *m_restGroup; }
+  // A card over the clock's place, as a ringing call: the digits under it are no glass, which would be drawn over it.
+  void setCardOver(const AuthRect& card) noexcept { m_cardOver = card; }
   // Avatar, name and capsule (the lock screen editor dims it).
   [[nodiscard]] Node& columnLayer() noexcept { return *m_columnGroup; }
 
 private:
-  // The open sheet, which the clock's glass must not cover; null = nothing does.
-  [[nodiscard]] const AuthRect* coveringSheet() const noexcept;
+  // The open sheet or a card, which the clock's glass must not cover; null = nothing does.
+  [[nodiscard]] const AuthRect* covering() const noexcept;
   [[nodiscard]] bool clockShows() const;
   void applySheet();
+  void applyRest();
   void notifyUnlockShown() const;
 
   std::function<void()> m_onUnlockShown;
   AnimationManager* m_animations = nullptr;
   State m_state;
   AuthPlacement m_place;
+  float m_scale = 1.0F;
   bool m_unlocking = false;
   bool m_accepted = false;
   // 0 = sheet closed, 1 = open.
@@ -171,6 +189,13 @@ private:
   Node* m_group = nullptr;
   // Clock, date and glance hint: recede to 40 % while the Glance sheet is open.
   Node* m_glanceGroup = nullptr;
+  Node* m_restGroup = nullptr;
+  Node* m_clockGroup = nullptr;
+  bool m_clockWaiting = false;
+  AnimationManager::Id m_clockAnim = 0;
+  AuthRect m_cardOver;
+  // The shade behind a column that rests.
+  RectNode* m_foot = nullptr;
   Label* m_glanceHint = nullptr;
   // Sheet, reason card and account column: fade in with the sheet in Glance.
   Node* m_columnGroup = nullptr;
@@ -236,6 +261,7 @@ private:
   std::uint32_t m_greetingPlayed = 0;
   LogoMark m_logo;
   std::uint32_t m_logoPlayed = 0;
+  LockEye m_eye;
   // The greeting's play waits for its turn in the logo's.
   bool m_greetingAfterLogo = false;
   Rect m_capsuleRect;

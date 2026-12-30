@@ -24,6 +24,9 @@
 #include "viewer_window.h"
 #include "wayland/drag_and_drop.h"
 #include "wayland/wayland_connection.h"
+#include "tokens/sidebar.h"
+#include "tokens/split.h"
+#include "tokens/viewer.h"
 
 #include <algorithm>
 #include <array>
@@ -105,7 +108,15 @@ namespace viewer {
     m_window.setSidebarBuilder([this](Renderer& renderer, float width, float /*height*/) {
       return buildSidebar(renderer, width);
     });
-    m_window.setSidebarVisible(false);
+    m_window.setSidebarSections(
+        [this] { return active() != nullptr ? active()->sidebarSections() : SidebarSections{}; },
+        [this](std::size_t section) {
+          if (ViewerWindow* tab = active()) {
+            tab->chooseSection(section);
+          }
+        }
+    );
+    m_window.setSidebarDocked(false);
     m_window.setKeyHandler([this](const KeyboardEvent& event) {
       ViewerWindow* tab = active();
       return tab != nullptr && tab->onKey(event);
@@ -271,7 +282,7 @@ namespace viewer {
       old->detach();
     }
     if (m_set.tabs().empty() && !m_immersive) {
-      m_window.setSidebarVisible(true);
+      m_window.setSidebarDocked(true);
     }
     m_docs.emplace(id, std::move(tab));
     m_set.apply(tab_event::Open{id});
@@ -882,10 +893,11 @@ namespace viewer {
         return;
       }
       if (immersive) {
-        m_sidebarBeforeImmersive = m_window.sidebarVisible();
-        m_window.setSidebarVisible(false);
+        m_window.closeSidebarOverlay();
+        m_sidebarBeforeImmersive = m_window.sidebarDocked();
+        m_window.setSidebarDocked(false);
       } else {
-        m_window.setSidebarVisible(m_sidebarBeforeImmersive);
+        m_window.setSidebarDocked(m_sidebarBeforeImmersive);
       }
     });
   }
@@ -962,10 +974,11 @@ namespace viewer {
     auto side = ui::column({.align = FlexAlign::Stretch, .gap = pad, .padding = pad, .width = width});
     ViewerWindow* tab = active();
     m_manyRow = nullptr;
+    m_window.refreshSidebarStrip(); // another document has other sections
     if (tab == nullptr) {
       return side;
     }
-    if (auto search = tab->buildSearch(width)) {
+    if (auto search = tab->buildSearch()) {
       side->addChild(std::move(search));
     }
     if (m_set.tabs().size() >= 2 || !tab->isPdf()) {
@@ -987,13 +1000,8 @@ namespace viewer {
     auto head = ui::row({.align = FlexAlign::Center});
     head->setPadding(0.0F, Tokens::spaceP8 * s);
     const ColorSpec footnote = colorSpecFromRole(ColorRole::Label2);
-    // Among glyphs alone there is no room for a name.
-    const bool named = width >= 100.0F * s;
-    head->setJustify(FlexJustify::Center);
-    if (named) {
-      head->addChild(ui::label({.text = i18n::tr("viewer.tabs.documents"), .fontSize = Tokens::typeFootnote.size * s,
-                                .fontWeight = FontWeight::SemiBold, .color = footnote, .maxLines = 1, .flexGrow = 1.0F}));
-    }
+    head->addChild(ui::label({.text = i18n::tr("viewer.tabs.documents"), .fontSize = Tokens::typeFootnote.size * s,
+                              .fontWeight = FontWeight::SemiBold, .color = footnote, .maxLines = 1, .flexGrow = 1.0F}));
     head->addChild(ui::label({.text = std::to_string(tabs.size()), .fontSize = Tokens::typeFootnote.size * s,
                               .fontWeight = FontWeight::Medium, .color = footnote}));
     group->addChild(std::move(head));
@@ -1091,7 +1099,10 @@ namespace viewer {
     };
     for (const std::uint64_t id : rows) {
       const std::string title = m_docs.at(id)->title();
-      row("file", title, id == m_set.focused(), ColorRole::Label1, [id](ViewerTabs& t) { t.clickRow(id); }, title, id);
+      row("file", title, id == m_set.focused(), ColorRole::Label1, [id](ViewerTabs& t) {
+        t.clickRow(id);
+        t.m_window.sidebarChosen();
+      }, title, id);
     }
     if (tabs.size() > kShown + 1) {
       const std::string text = cut ? i18n::tr("viewer.tabs.more", "count", tabs.size() - rows.size()) : i18n::tr("viewer.tabs.show-fewer");

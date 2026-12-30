@@ -488,6 +488,14 @@ void WallpaperProgram::ensureInitialized(WallpaperTransition transition) {
   }
 }
 
+void WallpaperProgram::releaseEffects() {
+  for (std::size_t i = 0; i < kTransitionCount; ++i) {
+    if (i != static_cast<std::size_t>(WallpaperTransition::Fade)) {
+      m_programs[i].program.destroy();
+    }
+  }
+}
+
 void WallpaperProgram::destroy() {
   for (auto& pd : m_programs) {
     pd.program.destroy();

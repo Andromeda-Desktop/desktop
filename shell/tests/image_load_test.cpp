@@ -7,6 +7,7 @@
 #include "render/core/renderer.h"
 #include "render/core/texture_manager.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/controls/image.h"
 
 #include <array>
@@ -148,7 +149,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(image_load) {
   const auto dir = std::filesystem::temp_directory_path() / ("image_load_test." + std::to_string(::getpid()));
   std::filesystem::create_directories(dir);
   for (std::uint32_t seed = 1; seed <= 40; ++seed) {

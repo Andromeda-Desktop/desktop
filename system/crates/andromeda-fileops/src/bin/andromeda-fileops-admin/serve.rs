@@ -145,6 +145,12 @@ impl Stamp {
     }
 }
 
+/// The mode of a copy: it belongs to root whoever owned the source, so no set-uid or set-gid bit comes along.
+fn copy_mode(st: &Stat) -> Mode {
+    let kept = if kind_of(st) == FileType::Directory { 0o1777 } else { 0o777 };
+    Mode::from_raw_mode(st.st_mode & kept)
+}
+
 /// Copies `name` in `from` to `to_name` in `to`: folders (recursively), regular files and links; it never replaces.
 /// `copied_items` gets the files and links.
 fn copy_at(
@@ -157,7 +163,7 @@ fn copy_at(
 ) -> Result<u64, String> {
     let err = err_at(shown);
     let st = statat(from, name, AtFlags::SYMLINK_NOFOLLOW).map_err(&err)?;
-    let mode = Mode::from_raw_mode(st.st_mode & 0o7777);
+    let mode = copy_mode(&st);
     match kind_of(&st) {
         FileType::Directory => {
             let src = enter(from, name, &st, shown)?;
@@ -174,8 +180,9 @@ fn copy_at(
             copied.map_err(|e| undo(to, to_name, shown, e))
         }
         FileType::RegularFile => {
-            let src =
-                openat(from, name, OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::empty()).map_err(&err)?;
+            // Never waits: a pipe put in the file's place since the look has no writer, and is refused below.
+            let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+            let src = openat(from, name, flags, Mode::empty()).map_err(&err)?;
             let now = fstat(&src).map_err(&err)?;
             if now.st_ino != st.st_ino || now.st_dev != st.st_dev {
                 return Err(format!("{}: changed while it was being copied", shown.display()));
@@ -428,6 +435,27 @@ mod tests {
         assert_eq!(out["count"], 4, "{out}");
         assert!(!root.path().join("dst").exists());
         assert!(Path::new("/etc/hostname").exists(), "a link target is never deleted");
+    }
+
+    #[test]
+    fn a_copy_carries_no_set_id_bit() {
+        let root = tempfile::tempdir().expect("tmp");
+        let r = root.path().display().to_string();
+        fs::create_dir(root.path().join("src")).expect("mkdir");
+        fs::create_dir(root.path().join("dst")).expect("mkdir");
+        fs::write(root.path().join("src/tool"), "x").expect("write");
+        fs::create_dir(root.path().join("src/shared")).expect("mkdir");
+        let set = |name: &str, mode: u32| {
+            fs::set_permissions(root.path().join(name), fs::Permissions::from_mode(mode)).expect("chmod");
+        };
+        set("src/tool", 0o6755);
+        set("src/shared", 0o1777);
+        set("src", 0o2775);
+        let out = ask(&format!(r#"{{"id":1,"op":"copy","sources":["{r}/src"],"dest":"{r}/dst"}}"#));
+        assert_eq!(out["count"], 3, "{out}");
+        let mode = |name: &str| fs::metadata(root.path().join(name)).expect("meta").mode() & 0o7777;
+        assert_eq!((mode("src/tool"), mode("dst/src/tool")), (0o6755, 0o755));
+        assert_eq!((mode("dst/src"), mode("dst/src/shared")), (0o775, 0o1777));
     }
 
     #[test]

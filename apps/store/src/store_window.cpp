@@ -14,6 +14,7 @@
 #include "store_sidebar.h"
 #include "store_words.h"
 #include "system/launch_context.h"
+#include "tokens/sidebar.h"
 #include "ui/builders.h"
 #include "ui/controls/alert.h"
 #include "util/string_utils.h"
@@ -82,6 +83,8 @@ void StoreWindow::startup() {
                   .enabled = open, .run = [this] { go({}); }});
   commands().add({.id = "edit.find", .label = tr("command.find"), .group = "Edit",
                   .shortcut = KeyChord{.sym = XKB_KEY_f, .modifiers = KeyMod::Ctrl}, .enabled = open, .run = [this] { focusSearch(); }});
+  commands().add({.id = "view.toggle-sidebar", .label = i18n::tr("desk.window.sidebar"), .group = "View",
+                  .shortcut = KeyChord{.sym = XKB_KEY_F9, .modifiers = 0}, .enabled = open, .run = [this] { m_window->toggleSidebar(); }});
 }
 
 void StoreWindow::prepare() {
@@ -460,6 +463,7 @@ std::unique_ptr<Node> StoreWindow::buildSidebar(float width) {
            : id == "updates" ? StoreRoute{.page = Page::Updates}
            : id == "sets"    ? StoreRoute{.page = Page::Sets}
                              : StoreRoute{.page = Page::Place, .about = id.substr(6)});
+        m_window->sidebarChosen();
       }
   );
   m_sidebar = sidebar.get();

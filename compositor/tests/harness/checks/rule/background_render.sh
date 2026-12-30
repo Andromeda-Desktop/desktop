@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# harness: alone
 # A background_render rule keeps a hidden window unsuspended and paces its frame callbacks at the output refresh rate,
 # while a window it does not match is suspended without callbacks. Reloading the rule away suspends the window too.
 set -euo pipefail

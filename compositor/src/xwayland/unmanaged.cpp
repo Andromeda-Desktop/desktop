@@ -1,14 +1,21 @@
 #include "xwayland/unmanaged.h"
 
 #include "core/animation_loop.h"
-#include "input/cursor.h"
-#include "input/seat.h"
+#include "core/session_state.h"
 #include "output/output.h"
+#include "output/screens.h"
+#include "policy/cursor_part.h"
+#include "policy/policy_context.h"
+#include "policy/seat_part.h"
+#include "policy/xwayland_part.h"
+#include "scene/scene_layers.h"
 #include "scene/surface_shape.h"
-#include "server/server.h"
+#include "seat/focus.h"
+#include "surface/client_protocols.h"
+#include "surface/dsk_surface.h"
 #include "view/view.h"
+#include "view/windows.h"
 #include "wlr.h"
-#include "xwayland/xwayland.h"
 
 #include <algorithm>
 #include <array>
@@ -48,7 +55,7 @@ namespace andromeda {
     }
 
     // The window a popup belongs to: the one it names, else the focused or newest window of its process.
-    const View* ownerOf(Server& server, const wlr_xwayland_surface* xsurface) {
+    const View* ownerOf(const PolicyContext& context, const wlr_xwayland_surface* xsurface) {
       for (const wlr_xwayland_surface* parent = xsurface->parent; parent != nullptr; parent = parent->parent) {
         if (parent->surface != nullptr) {
           if (const View* view = View::fromSurface(parent->surface); view != nullptr) {
@@ -57,7 +64,7 @@ namespace andromeda {
         }
       }
       const View* found = nullptr;
-      for (const auto& view : server.registry().all()) {
+      for (const auto& view : context.model.windows.registry().all()) {
         if (xsurface->pid > 0
             && view->mapped()
             && view->xwayland()
@@ -71,9 +78,9 @@ namespace andromeda {
 
   } // namespace
 
-  XwaylandUnmanaged::XwaylandUnmanaged(Server& server, wlr_xwayland_surface* xsurface)
-      : m_server(server), m_xsurface(xsurface) {
-    m_tree = wlr_scene_tree_create(server.xwaylandUnmanagedTree());
+  XwaylandUnmanaged::XwaylandUnmanaged(const PolicyContext& context, wlr_xwayland_surface* xsurface)
+      : m_context(context), m_xsurface(xsurface) {
+    m_tree = wlr_scene_tree_create(context.model.layers.xwaylandUnmanaged());
     m_surfaces = wlr_scene_subsurface_tree_create(m_tree, xsurface->surface);
     syncPosition();
     wlr_scene_node_set_enabled(&m_tree->node, xsurface->surface->mapped);
@@ -89,15 +96,15 @@ namespace andromeda {
     m_commit.notify = onCommit;
     wl_signal_add(&xsurface->surface->events.commit, &m_commit);
     m_shapeChanged.notify = onShapeChanged;
-    wl_signal_add(server.xwayland()->shapeChanged(), &m_shapeChanged);
-    m_server.animationLoop().add(*this);
+    wl_signal_add(context.above.xwayland->shapeChanged(), &m_shapeChanged);
+    m_context.model.animation.add(*this);
     if (xsurface->surface->mapped) {
       handleMap();
     }
   }
 
   XwaylandUnmanaged::~XwaylandUnmanaged() {
-    m_server.animationLoop().remove(*this);
+    m_context.model.animation.remove(*this);
     wl_list_remove(&m_map.link);
     wl_list_remove(&m_unmap.link);
     wl_list_remove(&m_setGeometry.link);
@@ -142,7 +149,7 @@ namespace andromeda {
 
   void XwaylandUnmanaged::updateShape() {
     wlr_surface* surface = m_xsurface->surface;
-    applySurfaceTreeShape(&m_tree->node, surface, m_server.xwayland()->surfaceShape(surface));
+    applySurfaceTreeShape(&m_tree->node, surface, m_context.above.xwayland->surfaceShape(surface));
   }
 
   void XwaylandUnmanaged::handleMap() {
@@ -150,34 +157,36 @@ namespace andromeda {
     wlr_scene_node_set_enabled(&m_tree->node, true);
     wlr_scene_node_raise_to_top(&m_tree->node);
     if (!isDragIcon(m_xsurface)) {
-      const wlr_cursor* pointer = m_server.cursor()->wlr();
+      const wlr_cursor* pointer = m_context.above.cursor->wlr();
       m_anchorX = pointer->x;
       m_anchorY = pointer->y;
-      m_motion.open(m_server, place(), !isMenu(m_xsurface));
+      m_motion.open(m_context.model.popupReturns, place(), !isMenu(m_xsurface));
       updateShape();
       if (Output* shown = output()) {
         shown->requestFrame();
       }
     }
-    if (!takesKeyboard(m_xsurface) || m_server.sessionLocked() || m_server.exclusiveKeyboardLayer() != nullptr) {
+    if (!takesKeyboard(m_xsurface)
+        || m_context.model.session.locked()
+        || m_context.focus.exclusiveKeyboardLayer() != nullptr) {
       return;
     }
     // A menu that takes the keyboard: the window it belongs to keeps its activated chrome, as with an xdg popup.
-    wlr_seat* seat = m_server.seat()->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     if (seat->drag == nullptr && wlr_seat_keyboard_has_grab(seat)) {
       wlr_seat_keyboard_end_grab(seat);
     }
-    m_server.notifyKeyboardEnter(m_xsurface->surface);
+    m_context.focus.enterKeyboard(m_xsurface->surface, KeyboardGrab::Respect);
     // An override-redirect window sets X input focus itself; a managed one waits for the window manager. The
     // activated window reclaims it when it takes the seat back.
     if (!m_xsurface->override_redirect) {
-      m_server.xwayland()->activateSurface(m_xsurface, true);
+      m_context.above.xwayland->activateSurface(m_xsurface, true);
     }
   }
 
   PopupPlace XwaylandUnmanaged::place() const {
     return {
-        .host = m_server.xwaylandUnmanagedTree(),
+        .host = m_context.model.layers.xwaylandUnmanaged(),
         .surfaces = m_surfaces,
         .width = static_cast<int>(std::lround(m_xsurface->width / m_scale)),
         .height = static_cast<int>(std::lround(m_xsurface->height / m_scale)),
@@ -189,7 +198,7 @@ namespace andromeda {
 
   Output* XwaylandUnmanaged::output() const {
     const PopupPlace at = place();
-    return m_server.outputAt(m_tree->node.x + at.width / 2.0, m_tree->node.y + at.height / 2.0);
+    return m_context.model.screens.at(m_tree->node.x + at.width / 2.0, m_tree->node.y + at.height / 2.0);
   }
 
   bool XwaylandUnmanaged::tickAnimations(double nowMsec) {
@@ -210,31 +219,34 @@ namespace andromeda {
 
   void XwaylandUnmanaged::handleUnmap() {
     if (!isDragIcon(m_xsurface)) {
-      m_motion.close(m_server, output(), place(), nullptr);
+      m_motion.close(
+          m_context.model.popupReturns, m_context.model.animation, m_context.model.protocols.dskSurfaces.get(),
+          output(), place(), nullptr
+      );
     }
     wlr_scene_node_set_enabled(&m_tree->node, false);
     releaseKeyboard();
   }
 
   void XwaylandUnmanaged::releaseKeyboard() {
-    wlr_seat* seat = m_server.seat()->wlr();
+    wlr_seat* seat = m_context.above.seat->wlr();
     if (m_xsurface->surface == nullptr || seat->keyboard_state.focused_surface != m_xsurface->surface) {
       return;
     }
-    m_server.restoreActivatedViewKeyboardFocus();
+    m_context.focus.restoreActivatedViewKeyboardFocus();
     if (seat->keyboard_state.focused_surface == m_xsurface->surface) {
-      m_server.clearKeyboardFocus();
+      m_context.focus.clearKeyboardFocus();
     }
   }
 
   void XwaylandUnmanaged::handleSetGeometry() { syncPosition(); }
 
   void XwaylandUnmanaged::syncPosition() {
-    XwaylandRegion region = m_server.xwayland()->outputs().regionAtX(m_xsurface->x, m_xsurface->y);
+    XwaylandRegion region = m_context.above.xwayland->regionAtX(m_xsurface->x, m_xsurface->y);
     int x = region.toLayoutX(m_xsurface->x);
     int y = region.toLayoutY(m_xsurface->y);
-    if (m_server.xwayland()->gamesOnly()) {
-      const View* owner = ownerOf(m_server, m_xsurface);
+    if (m_context.above.xwayland->gamesOnly()) {
+      const View* owner = ownerOf(m_context, m_xsurface);
       if (owner == nullptr) {
         // A splash screen centred on the X screen, which is larger than the layout: its middle keeps its place.
         x = region.toLayoutX(m_xsurface->x + (m_xsurface->width / 2)) - (m_xsurface->width / 2);
@@ -258,7 +270,7 @@ namespace andromeda {
   }
 
   void XwaylandUnmanaged::handleRequestConfigure(const wlr_xwayland_surface_configure_event* event) {
-    grantConfigureRequest(m_xsurface, event);
+    m_context.above.xwayland->grantConfigureRequest(m_xsurface, event);
     // The configure setter already updates X geometry, so ConfigureNotify may report no further change.
     syncPosition();
   }

@@ -605,10 +605,12 @@ namespace {
         dsk_surface_v1_add_listener(state.dskSurface, &kDskSurfaceListener, nullptr);
       }
       dsk_surface_v1_set_capture_excluded(state.dskSurface, excluded);
-    } else if (action == "dsk-glass-mask" || action == "dsk-glass-front" || action == "dsk-glass-opacity") {
+    } else if (action == "dsk-glass-mask" || action == "dsk-glass-front" || action == "dsk-glass-opacity"
+               || action == "dsk-glass-frost") {
       // dsk-glass-mask <label> <x> <y> <w> <h>: glass in the shape of that box inset by 4 px; a zero size removes it.
       // dsk-glass-front <label> <alpha>: a front over the left half of the mask's box; -1 removes it.
-      // dsk-glass-opacity <label> <percent>: needs LAYER_DSK_VERSION=37, the others 35.
+      // dsk-glass-opacity <label> <percent>: needs LAYER_DSK_VERSION=37.
+      // dsk-glass-frost <label> <percent>: needs LAYER_DSK_VERSION=39, the others 35.
       if (state.dskManager == nullptr) {
         state.failed = state.closed = true;
         return;
@@ -617,8 +619,9 @@ namespace {
         state.dskSurface = dsk_surface_manager_v1_get_surface(state.dskManager, state.surface);
         dsk_surface_v1_add_listener(state.dskSurface, &kDskSurfaceListener, nullptr);
       }
-      const uint32_t neededVersion = action == "dsk-glass-opacity" ? DSK_SURFACE_V1_SET_GLASS_MASK_OPACITY_SINCE_VERSION
-                                                                   : DSK_SURFACE_V1_SET_GLASS_MASK_FRONT_SINCE_VERSION;
+      const uint32_t neededVersion = action == "dsk-glass-frost" ? DSK_SURFACE_V1_SET_GLASS_MASK_FROST_SINCE_VERSION
+          : action == "dsk-glass-opacity"                        ? DSK_SURFACE_V1_SET_GLASS_MASK_OPACITY_SINCE_VERSION
+                                                                 : DSK_SURFACE_V1_SET_GLASS_MASK_FRONT_SINCE_VERSION;
       if (dsk_surface_v1_get_version(state.dskSurface) < neededVersion) {
         state.failed = state.closed = true;
         return;
@@ -627,6 +630,10 @@ namespace {
         int percent = 100;
         command >> percent;
         dsk_surface_v1_set_glass_mask_opacity(state.dskSurface, wl_fixed_from_double(percent / 100.0));
+      } else if (action == "dsk-glass-frost") {
+        int percent = 0;
+        command >> percent;
+        dsk_surface_v1_set_glass_mask_frost(state.dskSurface, wl_fixed_from_double(percent / 100.0));
       } else if (action == "dsk-glass-front") {
         int alpha = 0;
         command >> alpha;

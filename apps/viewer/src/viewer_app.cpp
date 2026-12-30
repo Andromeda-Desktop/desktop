@@ -18,6 +18,7 @@
 #include "dbus/speech/dbus_speech_client.h"
 #include "share/link_share.h"
 #include "wayland/wayland_connection.h"
+#include "tokens/sidebar.h"
 
 #include <gio/gio.h>
 #include <tuple>
@@ -316,9 +317,7 @@ namespace viewer {
 
   AppWindow& ViewerApp::createWindow() {
     AppWindow& window = addWindow({.appId = info().id, .title = info().name, .width = 1100, .height = 760,
-                                       // The caption's page field, zoom and tools fit beside a shown sidebar from this
-                                       // width, and the sidebar stays a full list (no icon rail).
-                                       .minWidth = 760,
+                                       .minWidth = 480,
                                        .sidebarWidth = Tokens::componentSidebarWidth,
                                        .material = AppWindow::Material::Glass,
                                        .contentCard = true,

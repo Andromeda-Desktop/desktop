@@ -10,7 +10,7 @@
 name = "input: keyboard"
 keywords = ["keyboard", "key", "keymap", "xkb", "keys"]
 module = "compositor"
-entry = ["compositor/src/input/keyboard.cpp", "compositor/src/input/key_pipeline.cpp", "compositor/src/input/keyboard_layout.cpp"]
+entry = ["compositor/src/seat/keyboard.cpp", "compositor/src/seat/keyboards.cpp", "compositor/src/input/key_dispatch.cpp", "compositor/src/input/key_pipeline.cpp", "compositor/src/seat/keyboard_layout.cpp"]
 test = "compositor/tests/harness"
 build = "compositor"
 
@@ -34,7 +34,7 @@ build = "compositor"
 name = "accessibility: screen magnifier (zoom)"
 keywords = ["zoom", "magnifier", "magnify", "lens", "low vision"]
 module = "compositor"
-entry = ["compositor/src/output/magnifier.cpp", "compositor/src/output/zoom_view.cpp", "compositor/src/output/zoom.cpp", "shell/src/system/accessibility_follow.cpp"]
+entry = ["compositor/src/assist/magnifier.cpp", "compositor/src/core/zoom_view.cpp", "compositor/src/output/zoom.cpp", "shell/src/system/accessibility_follow.cpp"]
 test = "compositor/tests/unit/zoom_view.cpp"
 build = "compositor"
 
@@ -66,7 +66,7 @@ build = "shell"
 name = "input: gestures"
 keywords = ["gesture", "swipe", "pinch", "touchpad", "gestures"]
 module = "compositor"
-entry = ["compositor/src/input/gestures.cpp", "compositor/src/input/gesture_choice.h", "compositor/src/input/gesture_physics.h"]
+entry = ["compositor/src/input/gestures.cpp", "compositor/src/input/gesture_choice.h", "compositor/src/surface/gesture_physics.h"]
 test = "compositor/tests/harness/checks/input/gesture_choice.sh"
 build = "compositor"
 
@@ -90,7 +90,7 @@ build = "compositor"
 name = "output: turn the screen with the computer"
 keywords = ["rotate", "rotation", "auto rotate", "rotation lock", "orientation", "accelerometer", "tablet mode", "2-in-1", "convertible"]
 module = "compositor"
-entry = ["compositor/src/output/auto_rotate.cpp", "compositor/src/input/orientation_watch.cpp", "compositor/src/server/server_events_outputs.cpp", "system/crates/andromeda-system/src/orientation.rs", "shell/src/compositors/rotation_lock.cpp"]
+entry = ["compositor/src/core/auto_rotate.cpp", "compositor/src/input/orientation_watch.cpp", "compositor/src/server/server_events_outputs.cpp", "system/crates/andromeda-system/src/orientation.rs", "shell/src/compositors/rotation_lock.cpp"]
 test = "compositor/tests/harness/checks/output/auto_rotate.sh"
 build = "compositor"
 
@@ -114,7 +114,7 @@ build = "compositor"
 name = "output: color management (ICC, LCMS)"
 keywords = ["color", "icc", "lcms", "color manager", "color management", "gamma"]
 module = "compositor"
-entry = ["compositor/src/server/color_manager.cpp", "compositor/src/output/color_profile.cpp", "compositor/andromedafx/render/color_lcms2.c", "compositor/src/output/gamma_transition.cpp"]
+entry = ["compositor/src/shell_link/color_manager.cpp", "compositor/src/output/color_profile.cpp", "compositor/andromedafx/render/color_lcms2.c", "compositor/src/output/gamma_transition.cpp"]
 test = "compositor/tests/unit/color_profile.cpp"
 build = "compositor"
 
@@ -139,7 +139,7 @@ notes = "andromedafx is the effect renderer; fx_renderer is a directory."
 name = "rendering: glass material"
 keywords = ["glass", "glass material", "frosted", "translucent", "glass panel"]
 module = "compositor"
-entry = ["compositor/src/scene/glass_panel.cpp", "compositor/src/scene/glass_mask.cpp", "compositor/src/scene/effect_registry.cpp"]
+entry = ["compositor/src/chrome/glass_panel.cpp", "compositor/src/scene/glass_mask.cpp", "compositor/src/scene/effect_registry.cpp"]
 test = "compositor/tests/harness/checks/render/glass_tone_all_shapes.sh"
 build = "compositor"
 notes = "Every glass surface reads one API: protocol/glass_material.h."
@@ -148,7 +148,7 @@ notes = "Every glass surface reads one API: protocol/glass_material.h."
 name = "blur (surface and background)"
 keywords = ["blur", "background blur", "surface blur", "backdrop", "background effect"]
 module = "compositor"
-entry = ["compositor/src/scene/surface_blur.cpp", "compositor/src/server/background_effect.cpp", "compositor/src/view/effects.cpp"]
+entry = ["compositor/src/scene/surface_blur.cpp", "compositor/src/surface/background_effect.cpp", "compositor/src/view/effects.cpp"]
 test = "tests/e2e/glass_matrix.sh"
 build = "compositor"
 
@@ -156,7 +156,7 @@ build = "compositor"
 name = "shadows and borders"
 keywords = ["shadow", "border", "border ring", "outline", "surface shadow"]
 module = "compositor"
-entry = ["compositor/src/scene/surface_shadow.cpp", "compositor/src/view/border_ring.cpp"]
+entry = ["compositor/src/scene/surface_shadow.cpp", "compositor/src/scene/border_ring.cpp"]
 test = "compositor/tests/unit/border_ring.cpp"
 build = "compositor"
 
@@ -164,7 +164,7 @@ build = "compositor"
 name = "server-side decorations (SSD)"
 keywords = ["decoration", "ssd", "titlebar", "title bar", "window frame"]
 module = "compositor"
-entry = ["compositor/src/scene/ssd_frame.cpp", "compositor/src/view/decoration.cpp"]
+entry = ["compositor/src/chrome/ssd_frame.cpp", "compositor/src/view/decoration.cpp"]
 test = "tests/e2e/snap_title_shots.sh"
 build = "compositor"
 
@@ -172,7 +172,7 @@ build = "compositor"
 name = "tab bar (window tabs)"
 keywords = ["tab", "tabs", "tab bar", "tabbed"]
 module = "compositor"
-entry = ["compositor/src/scene/tab_bar.cpp", "compositor/src/workspace/tab_presenter.cpp"]
+entry = ["compositor/src/chrome/tab_bar.cpp", "compositor/src/workspace/tab_presenter.cpp"]
 test = "compositor/tests/harness/title_bar.sh"
 build = "compositor"
 
@@ -180,7 +180,7 @@ build = "compositor"
 name = "FPS overlay"
 keywords = ["fps", "fps overlay", "frame rate", "frames"]
 module = "compositor"
-entry = ["compositor/src/scene/fps_overlay.cpp"]
+entry = ["compositor/src/chrome/fps_overlay.cpp"]
 test = "tests/e2e/fps_overlay.sh"
 build = "compositor"
 
@@ -205,7 +205,7 @@ build = "compositor"
 name = "snap and snap assist"
 keywords = ["snap", "snap assist", "snap flyout", "tile snap", "half"]
 module = "compositor"
-entry = ["compositor/src/view/snap.cpp", "compositor/src/view/snap_assist.cpp", "compositor/src/view/snap_flyout.cpp"]
+entry = ["compositor/src/settings/snap.cpp", "compositor/src/overview/snap_assist.cpp", "compositor/src/overview/snap_flyout.cpp"]
 test = "tests/e2e/snap_title_shots.sh"
 build = "compositor"
 
@@ -213,7 +213,7 @@ build = "compositor"
 name = "drag and drop: window drop targets"
 keywords = ["drop target", "drag", "drop", "dnd"]
 module = "compositor"
-entry = ["compositor/src/layout/drop_target.cpp", "compositor/src/input/cursor_data_drag.cpp"]
+entry = ["compositor/src/workspace/drop_target.cpp", "compositor/src/input/cursor_data_drag.cpp"]
 test = "tests/e2e/desktop_dnd.sh"
 build = "compositor"
 
@@ -286,7 +286,7 @@ build = "compositor"
 name = "config: parser, schema and fields"
 keywords = ["config", "configuration", "settings", "schema", "toml", "fields"]
 module = "compositor"
-entry = ["compositor/src/config/config.cpp", "compositor/src/config/schema.cpp", "compositor/src/config/fields.h"]
+entry = ["compositor/src/config/parse.cpp", "compositor/src/config/loader.cpp", "compositor/src/config/schema.cpp", "compositor/src/config/fields.h"]
 test = "compositor/tests/unit/config_schema.cpp"
 build = "compositor"
 
@@ -294,7 +294,7 @@ build = "compositor"
 name = "action trail"
 keywords = ["action trail", "what the user did", "shortcut in the log", "command in the log", "press in the log"]
 module = "compositor"
-entry = ["protocol/action_trail.h", "compositor/src/server/server_keybinds.cpp", "shell/src/ipc/ipc_service.cpp", "andromeda-ui/src/render/scene/input_dispatcher.cpp"]
+entry = ["protocol/action_trail.h", "compositor/src/seat/keybinds.cpp", "shell/src/ipc/ipc_service.cpp", "andromeda-ui/src/render/scene/input_dispatcher.cpp"]
 test = "tests/e2e/action_trail.sh"
 build = "compositor"
 notes = "The compositor and the shell log one shortcut with the same id. A line names the action, never what it was given."
@@ -344,7 +344,7 @@ build = "shell"
 name = "keybinds (compositor)"
 keywords = ["keybind", "keybinding", "shortcut", "hotkey", "binds"]
 module = "compositor"
-entry = ["compositor/src/config/keybind_parse.cpp", "compositor/src/server/server_keybinds.cpp", "compositor/src/config/action_groups.cpp"]
+entry = ["compositor/src/settings/keybind_parse.cpp", "compositor/src/seat/keybinds.cpp", "compositor/src/config/action_groups.cpp"]
 test = "tests/e2e/global_shortcuts.sh"
 build = "compositor"
 
@@ -360,7 +360,7 @@ build = "compositor"
 name = "window menu (title bar right-click)"
 keywords = ["window menu", "title bar menu", "keep on top", "always for"]
 module = "shell"
-entry = ["shell/src/shell/window_menu/window_menu.cpp", "compositor/src/server/desktop_shell.cpp"]
+entry = ["shell/src/shell/window_menu/window_menu.cpp", "compositor/src/shell_link/desktop_shell.cpp"]
 test = "tests/e2e/window_menu.sh"
 build = "shell"
 
@@ -376,7 +376,7 @@ build = "compositor"
 name = "greeter mode (compositor side)"
 keywords = ["greeter mode", "greeter", "login screen", "greetd", "greeting"]
 module = "compositor"
-entry = ["compositor/src/server/greeter_mode.h", "compositor/src/app/main.cpp"]
+entry = ["compositor/src/core/greeter_mode.h", "compositor/src/app/main.cpp"]
 test = "tests/e2e/greeter_mode_session.sh"
 build = "compositor"
 
@@ -441,9 +441,9 @@ build = "shell"
 
 [[feature]]
 name = "dock in the panel"
-keywords = ["dock pill", "dock in the panel", "apps in the bar", "+N", "trash in the bar"]
+keywords = ["dock pill", "dock in the panel", "apps in the bar", "hover in the dock pill", "+N", "trash in the bar"]
 module = "shell"
-entry = ["shell/src/dock/dock_panel.h", "shell/src/shell/bar/widgets/taskbar_widget.cpp", "shell/src/shell/bar/widgets/dock_more_popup.cpp", "shell/src/shell/bar/widgets/dock_trash_widget.cpp", "shell/src/shell/bar/widgets/app_menu_rows.h"]
+entry = ["shell/src/dock/dock_panel.h", "shell/src/shell/bar/widgets/taskbar_widget.cpp", "shell/src/shell/bar/widgets/dock_pill_motion.h", "shell/src/shell/bar/widgets/dock_more_popup.cpp", "shell/src/shell/bar/widgets/dock_trash_widget.cpp", "shell/src/shell/bar/widgets/app_menu_rows.h"]
 test = "tests/e2e/dock_in_panel.sh"
 build = "shell"
 
@@ -483,7 +483,7 @@ build = "shell"
 name = "macOS layout bar (plain menu bar, its text color)"
 keywords = ["macos layout", "mac bar", "menu bar", "bare bar", "ink", "text color", "wallpaper", "live capsules", "stats"]
 module = "shell"
-entry = ["shell/src/shell/desktop_layout/desktop_layout.cpp", "shell/src/shell/bar/bar_ink.h", "compositor/src/layer/adapt_hold.h"]
+entry = ["shell/src/shell/desktop_layout/desktop_layout.cpp", "shell/src/shell/bar/bar_ink.h", "compositor/src/scene/adapt_hold.h"]
 test = "tests/e2e/macos_bar.sh"
 build = "shell"
 
@@ -507,7 +507,7 @@ build = "shell"
 name = "typing language: switching"
 keywords = ["typing language", "language switcher", "input source", "keyboard layout", "super+space", "win+space"]
 module = "shell"
-entry = ["shell/src/shell/bar/widgets/keyboard_layout_widget.cpp", "shell/src/shell/keyboard_layout_label.cpp", "shell/src/shell/osd/keyboard_layout_osd.cpp", "compositor/src/input/keyboard_layout.cpp"]
+entry = ["shell/src/shell/bar/widgets/keyboard_layout_widget.cpp", "shell/src/shell/keyboard_layout_label.cpp", "shell/src/shell/osd/keyboard_layout_osd.cpp", "compositor/src/seat/keyboard_layout.cpp"]
 test = "compositor/tests/harness/checks/input/typing_language.sh"
 build = "shell"
 
@@ -515,7 +515,7 @@ build = "shell"
 name = "on-screen keyboard"
 keywords = ["osk", "on-screen keyboard", "touch keyboard", "virtual keyboard", "deck", "pocket"]
 module = "shell"
-entry = ["shell/src/shell/osk/osk_model.cpp", "shell/src/shell/osk/osk_view.cpp", "shell/src/shell/osk/osk_panel.cpp", "shell/src/shell/osk/osk_overlay.cpp", "compositor/src/input/text_field_tap.h"]
+entry = ["shell/src/shell/osk/osk_model.cpp", "shell/src/shell/osk/osk_view.cpp", "shell/src/shell/osk/osk_panel.cpp", "shell/src/shell/osk/osk_overlay.cpp", "compositor/src/assist/text_field_tap.h"]
 test = "shell/tests/osk_model_test.cpp"
 build = "shell"
 
@@ -576,7 +576,7 @@ module = "shell"
 entry = ["shell/src/launcher/launcher_actions.h", "shell/src/launcher/launcher_provider.h", "shell/src/shell/launcher/launcher_panel_actions.cpp"]
 test = "tests/e2e/launcher_actions.sh"
 build = "shell"
-notes = "Each provider lists and runs its results' actions; an app's come from its desktop entry. launcher_sheet_test draws the real sheet offscreen."
+notes = "Each provider lists and runs its results' actions; an app's come from its desktop entry. The launcher_sheet test draws the real sheet offscreen."
 
 [[feature]]
 name = "launcher: settings in the row"
@@ -585,7 +585,7 @@ module = "shell"
 entry = ["shell/src/shell/settings/settings_provider.cpp", "shell/src/shell/settings/quick_setting.h", "shell/src/shell/launcher/launcher_panel_control.cpp"]
 test = "tests/e2e/launcher_settings.sh"
 build = "shell"
-notes = "quick_setting decides which rows change outside the window and what they write; Privacy and Security and Lock Screen never do. launcher_setting_rows_test drives the real sheet and config offscreen."
+notes = "quick_setting decides which rows change outside the window and what they write; Privacy and Security and Lock Screen never do. The launcher_setting_rows test drives the real sheet and config offscreen."
 
 [[feature]]
 name = "timers"
@@ -594,7 +594,7 @@ module = "shell"
 entry = ["shell/src/countdown/countdown.h", "shell/src/countdown/countdown_service.cpp", "shell/src/launcher/timer_provider.cpp", "shell/src/shell/timer_card.cpp", "shell/src/shell/calendar_panel/timer_panel.cpp", "shell/src/shell/live_activity/live_running_face.h"]
 test = "tests/e2e/timer.sh"
 build = "shell"
-notes = "countdown.h has the rules without drawing or sound (countdown_test); the service saves, rings and notifies. core/timer_manager.h is the shell's own Timer, not this. In the bar all timers are one LiveActivity (Application::syncLiveActivity); tests/e2e/timer_pill.sh."
+notes = "countdown.h has the rules without drawing or sound (unit test: countdown); the service saves, rings and notifies. core/timer_manager.h is the shell's own Timer, not this. In the bar all timers are one LiveActivity (Application::syncLiveActivity); tests/e2e/timer_pill.sh."
 
 [[feature]]
 name = "alarms"
@@ -603,7 +603,7 @@ module = "shell"
 entry = ["shell/src/alarm/alarm.h", "shell/src/alarm/alarm_service.cpp", "shell/src/alarm/alarm_wake.cpp", "shell/src/dbus/andromeda/alarm_bus_service.cpp", "shell/src/shell/lockscreen/lock_timer_card.cpp"]
 test = "tests/e2e/alarm.sh"
 build = "shell"
-notes = "alarm.h has the rules without drawing, sound or clocks (alarm_test); the service saves, rings, notifies and says why one was missed. alarm_wake.h wakes a computer that sleeps, through System1's Login.WakeAt (system/crates/andromeda-system/src/wake.rs; test: tests/e2e/alarm_wake.sh)."
+notes = "alarm.h has the rules without drawing, sound or clocks (unit test: alarm); the service saves, rings, notifies and says why one was missed. alarm_wake.h wakes a computer that sleeps, through System1's Login.WakeAt (system/crates/andromeda-system/src/wake.rs; test: tests/e2e/alarm_wake.sh)."
 
 [[feature]]
 name = "launcher: commands"
@@ -638,7 +638,7 @@ module = "shell"
 entry = ["shell/src/launcher/quicklink_provider.cpp", "shell/src/launcher/web_links.cpp", "shell/src/launcher/web_search_provider.cpp"]
 test = "tests/e2e/launcher_quicklinks.sh"
 build = "shell"
-notes = "web_links decides what is an address and reads the default browser's search engine (Chromium Preferences, Firefox search.json.mozlz4). quicklink_provider_test and web_links_test."
+notes = "web_links decides what is an address and reads the default browser's search engine (Chromium Preferences, Firefox search.json.mozlz4). The quicklink_provider and web_links tests cover it."
 
 [[feature]]
 name = "launcher: install from the app store"
@@ -647,7 +647,7 @@ module = "shell"
 entry = ["shell/src/launcher/store_provider.cpp", "andromeda-services/src/dbus/andromeda/store_service.cpp", "system/crates/andromeda-store/src/stand_ins.rs"]
 test = "tests/e2e/launcher_store.sh"
 build = "shell"
-notes = "Until the user answers the question row (shell.launcher.providers.store.global is unset) or after a no, nothing here starts the store, which fetches Flathub's list. store_provider_test covers the rows and an install's states. tests/e2e/store_stub.py stands in for org.andromeda.Store1."
+notes = "Until the user answers the question row (shell.launcher.providers.store.global is unset) or after a no, nothing here starts the store, which fetches Flathub's list. The store_provider test covers the rows and an install's states. tests/e2e/store_stub.py stands in for org.andromeda.Store1."
 
 [[feature]]
 name = "launcher: your own scripts, plugin actions"
@@ -656,7 +656,7 @@ module = "shell"
 entry = ["shell/src/launcher/script_provider.cpp", "shell/src/launcher/plugin_launcher_provider.cpp", "shell/src/scripting/plugin_bindings.cpp"]
 test = "tests/e2e/launcher_scripts.sh"
 build = "shell"
-notes = "script_provider_test runs real scripts, plugin_launcher_provider_test a real plugin script."
+notes = "The script_provider test runs real scripts. The plugin_launcher_provider test runs a real plugin script."
 
 [[feature]]
 name = "launcher: text snippets"
@@ -665,7 +665,7 @@ module = "shell"
 entry = ["shell/src/launcher/snippet_provider.cpp", "shell/src/shell/launcher/launcher_panel_habits.cpp"]
 test = "shell/tests/snippet_provider_test.cpp"
 build = "shell"
-notes = "snippet_panel_test saves and pastes one in the real search sheet."
+notes = "The snippet_panel test saves and pastes one in the real search sheet."
 
 [[feature]]
 name = "launcher: files"
@@ -710,6 +710,14 @@ test = "tests/e2e/notifications_tab_actions.sh"
 build = "shell"
 
 [[feature]]
+name = "notifications: the banner and its corner"
+keywords = ["banner", "notification place", "notification corner", "arriving notification"]
+module = "shell"
+entry = ["shell/src/shell/island/live_activity_island.cpp", "shell/src/shell/island/banner_corner.h", "shell/src/shell/island/island_queue.h"]
+test = "tests/e2e/notification_corner.sh"
+build = "shell"
+
+[[feature]]
 name = "notification focus and do not disturb"
 keywords = ["focus", "do not disturb", "dnd", "focus mode", "quiet"]
 module = "shell"
@@ -740,6 +748,15 @@ module = "shell"
 entry = ["shell/src/shell/lockscreen/lock_helper_process.cpp", "shell/src/shell/lockscreen/lock_helper.cpp"]
 test = "tests/e2e/lock_helper_crash.sh"
 build = "shell"
+
+[[feature]]
+name = "lock screen eye and logo"
+keywords = ["lock eye", "peeking eye", "lock logo", "eye", "logo motion", "mascot"]
+module = "shell"
+entry = ["shell/src/shell/auth/lock_eye_mind.cpp", "shell/src/shell/auth/lock_eye.cpp", "shell/src/shell/auth/logo_mark.cpp"]
+test = "shell/tests/lock_eye_test.cpp"
+build = "shell"
+notes = "lock_eye_mind.h decides what the eye does without drawing or a clock (lock_eye_mind); LockEye moves it. From the shell folder, LOCK_EYE_FILM=<dir> build-debug/test-core-auth-and-session lock_eye writes the frames of each state. The login screen has the whole logo (lockscreen.logo_on_login) and no eye of its own."
 
 [[feature]]
 name = "lock screen after crashes"
@@ -836,6 +853,14 @@ keywords = ["gesture settings", "gestures section", "app rules", "window rule sh
 module = "shell"
 entry = ["shell/src/shell/settings/settings_content_gestures.cpp", "shell/src/shell/settings/settings_content_window_rules.cpp", "shell/src/shell/settings/settings_window_window_rules.cpp"]
 test = "tests/e2e/settings_gestures_rules.sh"
+build = "shell"
+
+[[feature]]
+name = "settings page: system bar"
+keywords = ["system bar page", "bar page", "bar settings", "what it shows", "bar items", "drag bar items"]
+module = "shell"
+entry = ["shell/src/shell/settings/settings_content_bar.cpp", "shell/src/shell/settings/settings_bar_picture.cpp", "shell/src/shell/settings/bar_widget_editor.cpp"]
+test = "tests/e2e/bar_settings_width.sh"
 build = "shell"
 
 [[feature]]
@@ -983,7 +1008,7 @@ name = "notes: quick capture"
 keywords = ["quick capture", "capture panel", "jot", "note", "super+j", "time phrase", "day note"]
 module = "shell"
 entry = ["shell/src/shell/quick_capture/quick_capture_panel.cpp", "andromeda-services/src/notes/capture.cpp", "andromeda-services/src/notes/phrase.cpp"]
-test = "shell/tests/notes_capture_test.cpp"
+test = "andromeda-services/tests/notes_capture_test.cpp"
 build = "shell"
 
 [[feature]]
@@ -1078,7 +1103,7 @@ build = "shell"
 name = "screen corners (rounded display corners)"
 keywords = ["screen corner", "screen_corners", "rounded corners", "display corners"]
 module = "compositor"
-entry = ["compositor/src/scene/screen_corners.cpp"]
+entry = ["compositor/src/chrome/screen_corners.cpp"]
 test = "compositor/tests/harness/checks/render/screen_corners.sh"
 build = "compositor"
 
@@ -1233,7 +1258,7 @@ name = "notes: files, merge, index and search"
 keywords = ["notes", "note", "markdown note", "key points", "note store"]
 module = "shell"
 entry = ["andromeda-services/src/notes/store.h", "andromeda-services/src/notes/note.h", "andromeda-services/src/notes/merge.h", "andromeda-services/src/notes/index.h"]
-test = "shell/tests/notes_model_test.cpp"
+test = "andromeda-services/tests/notes_model_test.cpp"
 build = "shell"
 notes = "Store is the only writer of the Notes folder; call it on a worker thread."
 
@@ -1389,16 +1414,16 @@ module = "shell"
 entry = ["shell/src/system/crash_report.cpp", "shell/src/shell/settings/settings_content_problems.cpp", "compositor/src/cli/debug.cpp"]
 test = "tests/e2e/report_save.sh"
 build = "shell"
-notes = "Super+Alt+B, Settings > Problems and andromeda debug report write the same file. Unit tests: crash_records_test, cli-debug."
+notes = "Super+Alt+B, Settings > Problems and andromeda debug report write the same file. Unit tests: crash_records, cli-debug."
 
 [[feature]]
 name = "safe mode (the desktop after repeated crashes)"
 keywords = ["safe mode", "keeps crashing", "crash loop", "plain desktop", "without plugins", "try normal again", "desktop isn't running"]
 module = "shell"
-entry = ["shell/src/app/safe_mode.cpp", "shell/src/app/features/safe_mode.cpp", "shell/src/shell/safe_mode/safe_mode_panel.cpp", "shell/src/shell/bar/widgets/safe_mode_widget.cpp", "session/andromeda-shell.service", "compositor/src/scene/shell_notice.cpp"]
+entry = ["shell/src/app/safe_mode.cpp", "shell/src/app/features/safe_mode.cpp", "shell/src/shell/safe_mode/safe_mode_panel.cpp", "shell/src/shell/bar/widgets/safe_mode_widget.cpp", "session/andromeda-shell.service", "compositor/src/chrome/shell_notice.cpp"]
 test = "tests/e2e/safe_mode.sh"
 build = "shell"
-notes = "The unit counts the crashes; config/safe_layer.h is what ConfigService asks. Unit test: safe_mode_test."
+notes = "The unit counts the crashes; config/safe_layer.h is what ConfigService asks. Unit test: safe_mode."
 
 [[feature]]
 name = "crash watcher"
@@ -1424,7 +1449,7 @@ module = "shell"
 entry = ["shell/src/app/frozen_end.cpp", "protocol/loop_state.h", "protocol/stall_watch.h", "shell/src/app/main_loop.cpp"]
 test = "tests/e2e/frozen_restart.sh"
 build = "shell"
-notes = "loop_state.h tells a hang from a wait for the kernel, memory or a debugger, for the compositor's hang_watch.cpp too. Unit tests: frozen_end_test, stall-watch, hang-watch."
+notes = "loop_state.h tells a hang from a wait for the kernel, memory or a debugger, for the compositor's hang_watch.cpp too. Unit tests: frozen_end, stall-watch, hang-watch."
 
 [[feature]]
 name = "sleep and wake"
@@ -1787,6 +1812,14 @@ test = "tests/e2e/files_sidebar.sh"
 build = "shell"
 
 [[feature]]
+name = "apps: sidebar in a narrow window (icon strip, hover preview)"
+keywords = ["narrow window", "icon strip", "icon rail", "hover preview", "floating sidebar", "tiled window", "sidebar cut off"]
+module = "shell"
+entry = ["andromeda-app-kit/src/app/app_window.cpp", "andromeda-app-kit/src/app/sidebar_strip.cpp", "andromeda-app-kit/src/app/floating_sidebar.h", "apps/editor/src/editor.cpp", "apps/viewer/src/viewer_app.cpp"]
+test = "tests/e2e/narrow_sidebar.sh"
+build = "shell"
+
+[[feature]]
 name = "apps: Files list columns and folder sizes"
 keywords = ["list columns", "column width", "column order", "folder size", "list header"]
 module = "shell"
@@ -1905,9 +1938,9 @@ notes = "Entry is a directory. Own meson tree (apps/calculator/meson.build). The
 
 [[feature]]
 name = "apps: Wallpaper"
-keywords = ["wallpaper picker", "wallpaper app", "choose wallpaper", "favourite wallpapers", "wallpaper colour"]
+keywords = ["wallpaper picker", "wallpaper app", "choose wallpaper", "favourite wallpapers", "wallpaper colour", "add pictures", "wallpaper folder", "lock screen wallpaper"]
 module = "shell"
-entry = ["apps/wallpaper/src", "apps/wallpaper/meson.build", "shell/src/dbus/andromeda/wallpaper_bus_service.cpp"]
+entry = ["apps/wallpaper/src", "apps/wallpaper/meson.build", "andromeda-ui/src/core/files/wallpaper_library.cpp", "shell/src/dbus/andromeda/wallpaper_bus_service.cpp"]
 test = "apps/wallpaper/tests"
 build = "wallpaper"
 notes = "Entry is a directory. Own meson tree (apps/wallpaper/meson.build). The shell owns the settings and serves org.andromeda.Wallpaper1 (andromeda-services/src/dbus/shell1/wallpaper_wire.h)."

@@ -17,7 +17,7 @@
     Only unsandboxed clients see this global.
   </description>
 
-  <interface name="dsk_surface_manager_v1" version="39">
+  <interface name="dsk_surface_manager_v1" version="40">
     <request name="destroy" type="destructor"/>
 
     <request name="get_surface">
@@ -43,7 +43,7 @@
       <entry name="already_extended" value="0"/>
     </enum>
 
-    <event name="interface_scale" since="39">
+    <event name="interface_scale" since="40">
       <description summary="the size the user picked for the interface">
         Multiplies every logical length and font size a client draws. Sent on bind, so a client knows it before its first
         window, and after each change. Not sent until the desktop shell has named a value; the last one stays in force
@@ -53,7 +53,7 @@
     </event>
   </interface>
 
-  <interface name="dsk_surface_v1" version="39">
+  <interface name="dsk_surface_v1" version="40">
     <description summary="shape, elevation and animations of one surface">
       Except for watch_frame and request_attention, requests are double-buffered and apply on the next wl_surface.commit,
       so new pixels and the motion that shows them start in the same frame.
@@ -568,7 +568,8 @@
         Something of the picture behind the surface that stands in front of the
         glass, as a wl_shm ARGB8888 buffer of any size stretched over the
         rectangle of set_glass_mask: the glass of a distance-map mask covers
-        (1 - alpha) of what it otherwise would. A plain coverage mask ignores
+        (1 - alpha) of what it otherwise would, and is darker by the buffer's
+        red, the shadow that falls on it. A plain coverage mask ignores
         it. A null buffer: nothing is in front. Double-buffered like the mask,
         and kept until replaced or until the mask is removed, so it is sent
         again only when it or the rectangle changes. A front added to a mask
@@ -642,6 +643,17 @@
       <arg name="y" type="fixed"/>
       <arg name="width" type="fixed"/>
       <arg name="height" type="fixed"/>
+    </request>
+
+    <request name="set_glass_mask_frost" since="39">
+      <description summary="how frosted the glass of the mask is">
+        0 (the default): clear glass, the picture behind shows through it.
+        1: frosted glass, which keeps only the picture's colours. Values
+        outside are clamped. The user's own settings for all glass, contrast
+        and transparency still apply. Double-buffered like the mask and kept
+        until replaced.
+      </description>
+      <arg name="frost" type="fixed"/>
     </request>
   </interface>
 

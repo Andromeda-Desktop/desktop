@@ -1,10 +1,13 @@
 #pragma once
 
 #include "core/animation.h"
+#include "scene/adapt_hold.h"
 #include "scene/surface_blur.h"
-#include "server/dsk_surface.h"
+#include "surface/dsk_surface.h"
 
 #include <cstdint>
+#include <optional>
+#include <utility>
 
 struct wlr_scene_buffer;
 struct wlr_scene_tree;
@@ -55,8 +58,11 @@ namespace andromeda {
     float m_opacity = 1.0F; // dsk_surface_v1.set_glass_mask_opacity
     SurfaceBlur m_blur;
     GlassLook m_look;
-    glass::Ink m_glass = glass::Ink::Black;
-    bool m_measured = false;
+    // The glass, and the backdrop it was last asked for: it changes only over one that stays.
+    adapt::InkHold m_glass;
+    std::optional<float> m_backdrop;
+    // Where the mask lay at the last look.
+    std::pair<int, int> m_place;
     // 1 light glass to 0 dark (GlassLook::ink).
     AnimatedValue m_tone{1.0};
   };

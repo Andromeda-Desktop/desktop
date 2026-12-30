@@ -1,25 +1,25 @@
 #include "core/tracy.h"
 #include "design_tokens.h"
-#include "input/cursor.h"
-#include "input/seat.h"
-#include "layer/layer_surface.h"
 #include "layout/layout_mode.h"
 #include "layout/scrolling.h"
+#include "model/model_context.h"
+#include "model/model_events.h"
+#include "model/overview_port.h"
+#include "model/pointer_port.h"
 #include "output/output.h"
-#include "overview/overview.h"
-#include "scene/animation_settings.h"
-#include "scene/appearance_settings.h"
 #include "scene/effect_registry.h"
-#include "scene/ssd_frame_geometry.h"
 #include "scene/surface_blur.h"
-#include "server/background_effect.h"
-#include "server/dsk_surface.h"
-#include "server/server.h"
+#include "settings/animation_settings.h"
+#include "settings/appearance_settings.h"
+#include "settings/ssd_frame_geometry.h"
+#include "surface/background_effect.h"
+#include "surface/client_protocols.h"
+#include "surface/dsk_surface.h"
 #include "view/view.h"
 extern "C" {
 #include <andromedafx/render/effect.h>
 }
-#include "scene/ssd_frame.h"
+#include "chrome/ssd_frame.h"
 #include "scene/tab_label_cache.h"
 #include "view/size_hints.h"
 #include "view/view_internal.h"
@@ -30,7 +30,6 @@ extern "C" {
 // clang-format on
 #include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
-#include "xwayland/xwayland.h"
 
 namespace andromeda {
   int View::titleBarHeight() const {
@@ -147,7 +146,7 @@ namespace andromeda {
     if (previousHeight != titleBarHeight()) {
       if (m_workspace != nullptr)
         m_workspace->markArrange();
-      m_server->scheduleIpcWindowsEvent();
+      m_model.ports.events->windowsChanged();
     }
     if ((titleBarHeight() > 0 || !tiled()) && m_ssdFrame == nullptr) {
       m_ssdFrame = std::make_unique<SsdFrame>(chromeParent(), TabLabelCache::shared(), m_sceneTree);
@@ -167,7 +166,7 @@ namespace andromeda {
     m_ssdFrame->setFocusLevel(static_cast<float>(m_focusLevel.current()));
     m_ssdFrame->setAlphas(chromeAlpha(), m_fadeAlpha * overlayOpacity());
     m_ssdFrame->setBlurOptions(blurOptions());
-    m_ssdFrame->setBlurLive(m_server->cursor() != nullptr && m_server->cursor()->isDraggingView(this));
+    m_ssdFrame->setBlurLive(m_model.ports.pointer->isDraggingView(this));
     const wlr_box content =
         m_presentedBox.width > 0 && m_presentedBox.height > 0 ? m_presentedBox : committedContentBox();
     layoutChromeAttachment(content.width, content.height);
@@ -206,12 +205,12 @@ namespace andromeda {
 
     const auto& animation = animationSettings();
     const double focusLevel = focused ? 1.0 : 0.0;
-    const Overview* overview = m_server->overview();
-    const bool visible = shown() || (overview != nullptr && overview->active() && m_workspace != nullptr);
+    const OverviewPort& overview = *m_model.ports.overview;
+    const bool visible = shown() || (overview.active() && m_workspace != nullptr);
     // A window with no title bar, tab bar or dimming shadow looks the same at every level: its frames would be wasted.
     const bool levelShows = titleBarHeight() > 0 || m_chromeAttachment != nullptr || m_decoration.focusLevelShows();
     // A fade would draw a gliding Deck card's whole picture again on every frame.
-    const bool stored = overview != nullptr && overview->inDeckCard(this);
+    const bool stored = overview.inDeckCard(this);
     if (!mapped() || !animation.enabled || opening || !visible || !levelShows || stored) {
       m_focusLevel.snap(focusLevel);
     } else if (m_focusLevel.target() != focusLevel) {
@@ -288,7 +287,7 @@ namespace andromeda {
     }
     m_urgent = urgent;
     announceUrgency();
-    m_server->scheduleIpcWindowsEvent();
+    m_model.ports.events->windowsChanged();
   }
 
   bool View::wantsAttention() const {
@@ -318,9 +317,11 @@ namespace andromeda {
     // surface is its own root.
     const int radius = surfaceRadius();
     // Mapping briefly has no ring; that is not a transition to a square frame.
-    if (m_cardFrame.has_value() && mapped() && (decorated() || scheduledFullscreen() || maximizedToEdges())
-        && m_server->dskSurfaces() != nullptr) {
-      m_server->dskSurfaces()->sendFrameRadius(rootSurface(), radius);
+    if (m_cardFrame.has_value()
+        && mapped()
+        && (decorated() || scheduledFullscreen() || maximizedToEdges())
+        && m_model.protocols.dskSurfaces != nullptr) {
+      m_model.protocols.dskSurfaces->sendFrameRadius(rootSurface(), radius);
     }
     // Layout targets, resize animations, and pending floating restores can lead committed geometry. Round the
     // presented frame while the client redraws.
@@ -385,7 +386,7 @@ namespace andromeda {
     // Content and its backdrop share a square seam below the title bar.
     const fx_corner_radii corners =
         titleBarHeight() > 0 ? corner_radii_new(0, 0, radius, radius) : corner_radii_all(radius);
-    const BackgroundEffectManager* effects = m_server->backgroundEffects();
+    const BackgroundEffectManager* effects = m_model.protocols.backgroundEffects.get();
     const pixman_region32_t* surfaceRegion =
         effects != nullptr && rootSurface() != nullptr ? effects->blurRegion(rootSurface()) : nullptr;
     // The region is surface-local; the xdg scene helper puts the surface at (-geometry.x, -geometry.y) in the tree.
@@ -404,12 +405,12 @@ namespace andromeda {
     );
     pixman_region32_fini(&region);
     // Only a client with a dsk surface draws its tint from the density; other windows keep theirs.
-    const DskSurfaceManager* dsk = m_server->dskSurfaces();
+    const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
     m_decoration.setDensityProbe(dsk != nullptr && rootSurface() != nullptr && dsk->state(rootSurface()) != nullptr);
   }
 
   int View::pollBackdrop() {
-    const DskSurfaceManager* dsk = m_server->dskSurfaces();
+    const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
     if (dsk == nullptr || rootSurface() == nullptr) {
       return 0;
     }
@@ -525,7 +526,7 @@ namespace andromeda {
     syncModalShade();
   }
   const pixman_region32_t* View::clientBlurRegion(wlr_surface* surface) const {
-    const BackgroundEffectManager* effects = m_server->backgroundEffects();
+    const BackgroundEffectManager* effects = m_model.protocols.backgroundEffects.get();
     return effects != nullptr ? effects->blurRegion(surface) : nullptr;
   }
 

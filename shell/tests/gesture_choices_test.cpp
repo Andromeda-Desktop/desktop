@@ -2,6 +2,7 @@
 
 #include "shell/settings/gesture_choices.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 
@@ -25,7 +26,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(gesture_choices) {
   const auto& [threeSide, threeUp, fourSide, fourUp, pinch] = kSlots;
   const State untouched{.use = "auto", .actions = {}};
 

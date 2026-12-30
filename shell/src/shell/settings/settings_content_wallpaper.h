@@ -30,6 +30,8 @@ namespace settings {
     bool lightMode = false;
     std::function<void()> requestFrame;
     std::function<void()> openPanel;
+    // The Wallpaper app with the lock screen to pick for.
+    std::function<void()> openLockPicker;
     // The page's rows, those that show now, and what draws them.
     std::vector<const SettingEntry*> rows;
     // The button that opens the widgets' editor; null without one.
@@ -40,8 +42,11 @@ namespace settings {
     OpenPart parts;
   };
 
-  // The Wallpaper page: the picture in use with what is done to it, the pictures to choose from, then the row that opens
-  // the desktop's icons and widgets.
+  // The lock screen's wallpaper in a few words: the desktop's, or its own name.
+  [[nodiscard]] std::string lockWallpaperName(const std::string& own);
+
+  // The Wallpaper page: the picture in use with what is done to it, the pictures to choose from, then the rows that open
+  // the lock screen's picture and the desktop's icons and widgets.
   void addSettingsWallpaper(Flex& content, const SettingsContentContext& ctx, WallpaperPickerContext picker);
 
 } // namespace settings

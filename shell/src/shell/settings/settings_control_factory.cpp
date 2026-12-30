@@ -37,6 +37,7 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "util/string_utils.h"
+#include "tokens/range.h"
 
 #include <algorithm>
 #include <chrono>

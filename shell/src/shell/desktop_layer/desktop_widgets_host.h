@@ -9,8 +9,12 @@
 #include "shell/auth/clock_depth.h"
 #include "shell/auth/clock_glass_sync.h"
 #include "shell/desktop/desktop_widget_factory.h"
+#include "shell/desktop/widget_layout.h"
 #include "shell/desktop_layer/desktop_widgets_controller.h"
+#include "shell/desktop_layer/edit/drop_frame.h"
 #include "shell/desktop/wallpaper_mask.h"
+#include "wallpaper/wallpaper_depth.h"
+#include "wayland/drag_icon_surface.h"
 #include "wayland/layer_surface.h"
 #include "widgets/placed_widgets.h"
 
@@ -32,6 +36,19 @@ struct PointerEvent;
 struct WaylandOutput;
 struct wl_output;
 struct wl_surface;
+
+// A right click on a widget.
+struct DesktopWidgetMenuRequest {
+  std::string id;
+  LayerSurface& surface;
+  wl_output* output = nullptr;
+  // On the surface.
+  float x = 0.0F;
+  float y = 0.0F;
+  std::uint32_t serial = 0;
+  // The name of what the widget itself adds to its menu.
+  std::optional<std::string> own;
+};
 
 class DesktopWidgetsHost {
 public:
@@ -63,9 +80,30 @@ public:
   void setDepthWallpapersChanged(std::function<void()> callback) { m_onDepthWallpapers = std::move(callback); }
   // A wallpaper's mask may have been made.
   void onDepthMasksChanged();
+  // What the maker of the masks says of a wallpaper; nullopt when masks cannot be made here.
+  using DepthStatus = std::function<std::optional<WallpaperDepth::Status>(const std::string& picture)>;
+  void setDepthStatus(DepthStatus status) { m_depthStatus = std::move(status); }
+  // Why nothing stands in front of a clock that asks for it, as an i18n key; empty when something does, or it does not
+  // ask.
+  [[nodiscard]] std::string_view depthNote(std::string_view id) const;
+  // Runs when a depthNote() may have changed.
+  void setDepthNoteChanged(std::function<void()> callback) { m_onDepthNote = std::move(callback); }
   using SettingWriter = std::function<void(const std::string& id, const std::string& key, WidgetSettingValue value)>;
   void setWidgetSettingWriter(SettingWriter writer) { m_writeSetting = std::move(writer); }
   bool dropFilesAt(wl_output* output, float x, float y, const std::vector<std::filesystem::path>& paths);
+  // What a hand on a widget does outside edit mode. Places are box centres in a screen's logical px.
+  struct Handling {
+    // Where a widget dropped there would lie; nullopt when nothing can move it there.
+    std::function<std::optional<desktop_widgets::DropTarget>(const std::string& id, const std::string& screen, float x, float y)>
+        preview;
+    std::function<void(const std::string& id, const std::string& screen, float x, float y)> drop;
+    std::function<void(const DesktopWidgetMenuRequest& request)> menu;
+    // The surface of a widget goes away, and a menu on it must.
+    std::function<void(const LayerSurface& surface)> surfaceGone;
+  };
+  void setHandling(Handling handling) { m_handling = std::move(handling); }
+  // Runs what the widget itself added to its menu.
+  void runMenuAction(const std::string& id);
   // While on, widgets take no keyboard and a widget that changes place glides there.
   void setEditing(bool editing);
   // Holds a widget centred at (x, y) on a screen, wherever the layout puts it, until endLift().
@@ -82,6 +120,19 @@ private:
   };
 
   struct DesktopWidgetInstance {
+    DesktopWidgetInstance() = default;
+    DesktopWidgetInstance(const DesktopWidgetInstance&) = delete;
+    DesktopWidgetInstance& operator=(const DesktopWidgetInstance&) = delete;
+    ~DesktopWidgetInstance() {
+      if (host != nullptr && host->m_handling.surfaceGone && surface != nullptr) {
+        host->m_handling.surfaceGone(*surface);
+      }
+      if (host != nullptr && surface != nullptr) {
+        host->forgetDrag(surface->wlSurface());
+      }
+    }
+
+    DesktopWidgetsHost* host = nullptr;
     desktop_widgets::PlacedWidget placed;
     wl_output* output = nullptr;
     std::unique_ptr<LayerSurface> surface;
@@ -104,6 +155,8 @@ private:
     // Where it still shows from, relative to its new place; the next frame starts it moving.
     std::optional<std::pair<float, float>> glideFrom;
     DskSurfaceClient::Curve glideCurve = DskSurfaceClient::Curve::SpringStandard;
+    // The input region last set.
+    std::optional<std::vector<InputRect>> input;
   };
 
   struct Lift {
@@ -111,6 +164,26 @@ private:
     std::string screen;
     float x = 0.0F;
     float y = 0.0F;
+  };
+
+  // A left button held on a widget; past the slop it is a drag.
+  struct Press {
+    std::string id;
+    wl_surface* surface = nullptr;
+    // Where the surface lay on its output as it was pressed: the pointer's positions count from there until the release.
+    float originX = 0.0F;
+    float originY = 0.0F;
+    float x = 0.0F;
+    float y = 0.0F;
+    // From the box centre to the pointer.
+    float grabX = 0.0F;
+    float grabY = 0.0F;
+    // On the surface itself.
+    float localX = 0.0F;
+    float localY = 0.0F;
+    std::uint32_t serial = 0;
+    bool dragging = false;
+    std::optional<desktop_widgets::DropTarget> drop;
   };
 
   // The widget as it shows now: at its place, or where it is held.
@@ -136,6 +209,16 @@ private:
   bool onKeyboardEvent(wl_surface* surface, const KeyboardEvent& event);
   static void redrawAfterInput(DesktopWidgetInstance& instance);
   [[nodiscard]] DesktopWidgetInstance* findInstance(const std::string& id);
+  // True when the event moves a widget and does not go to it.
+  bool dragEvent(DesktopWidgetInstance& instance, const PointerEvent& event);
+  // Takes the pressed file, if a file was pressed, along to another window.
+  bool dragFile(DesktopWidgetInstance& instance);
+  void moveDrag(DesktopWidgetInstance& instance, float x, float y);
+  void endDrag(bool drop);
+  // The dragged surface goes without a release.
+  void forgetDrag(const wl_surface* surface);
+  // Only what a widget draws takes the pointer; the rest of its box belongs to the desktop under it.
+  static void syncInput(DesktopWidgetInstance& instance, const InputRect& content);
   // Coverage of the wallpaper as drawn on the output with this key; empty (full resolution) if the output is unknown.
   [[nodiscard]] TextureCoverage wallpaperMaskCoverage(const std::string& outputName) const;
   // Re-targets every mask after output geometry or the wallpaper fill mode may have changed.
@@ -152,6 +235,8 @@ private:
   ShownWallpapers* m_wallpaper = nullptr;
   Signal<>::ScopedConnection m_wallpaperConn;
   std::function<void()> m_onDepthWallpapers;
+  DepthStatus m_depthStatus;
+  std::function<void()> m_onDepthNote;
   SettingWriter m_writeSetting;
   std::vector<std::string> m_depthWallpapers;
   ConfigService* m_config = nullptr;
@@ -163,6 +248,12 @@ private:
   bool m_visible = false;
   bool m_editing = false;
   std::optional<Lift> m_lift;
+  Handling m_handling;
+  std::optional<Press> m_press;
+  std::shared_ptr<int> m_alive = std::make_shared<int>(0);
+  std::unique_ptr<desktop_edit::DropFrameSurface> m_dropFrame;
+  // Of a file on its way out.
+  std::unique_ptr<DragIconSurface> m_dragIcon;
   std::vector<std::unique_ptr<DesktopWidgetInstance>> m_instances;
   std::unordered_map<std::string, LoadedWallpaperMask> m_wallpaperMasks;
 };

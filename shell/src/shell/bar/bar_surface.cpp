@@ -42,6 +42,8 @@
 #include "ui/style.h"
 #include "util/string_utils.h"
 #include "wayland/wayland_connection.h"
+#include "tokens/island.h"
+#include "tokens/island_center.h"
 
 #include <algorithm>
 #include <array>
@@ -58,6 +60,11 @@
 using namespace bar_detail;
 
 namespace {
+
+  // An icon of the dock's pill stands out of its island while the pointer is on it: what clips the widgets leaves it room.
+  float dockIconRoom(const BarConfig& config, bool isVertical) {
+    return config.islands && !isVertical ? TaskbarWidget::dockIconOverhang() : 0.0F;
+  }
 
   constexpr float kAutoHideSlideExtraPx = 4.0F;
 
@@ -293,16 +300,17 @@ namespace {
 
 namespace bar_detail {
 
-  void applyBareInk(BarInstance& instance) {
+  void applyBackdropInk(BarInstance& instance) {
     if (instance.scrim == nullptr || instance.sceneRoot == nullptr) {
       return;
     }
-    const bool bare = barInkFollowsBackdrop(barIsBare(instance.barConfig), Style::reduceTransparency());
-    if (bare) {
-      applyBackdropTone(*instance.sceneRoot, barInkTone(instance.ink));
+    const bool follows = barInkFollowsBackdrop(instance.barConfig);
+    const bool bare = barIsBare(instance.barConfig);
+    if (follows) {
+      applyBackdropTone(*instance.sceneRoot, barInkTone(instance.ink, bare));
     }
     // Dark ink stands on the bare wallpaper; a wash behind it would show as a pale band.
-    const bool shaded = bare && instance.ink == BarInk::Light;
+    const bool shaded = follows && bare && instance.ink != BarInk::Dark;
     instance.scrim->setVisible(shaded);
     if (!shaded) {
       return;
@@ -847,7 +855,7 @@ namespace {
       fitDockPill(instance, barAreaW, padding, layoutForRoom);
     }
 
-    auto finalizeCapsules = [isVertical, capsuleCross, widgetHoverPadding = Style::barCapsuleInsetSymbol,
+    auto finalizeCapsules = [isVertical, capsuleCross, widgetHoverPadding = Tokens::componentIslandInsetSymbol,
                              &renderer](std::vector<BarCapsuleRun>& runs) {
       for (auto& run : runs) {
         Node* shell = run.shell;
@@ -1021,6 +1029,8 @@ namespace {
 
     auto configureSlot = [&](Node* slot, float mainOffset, float mainSize) {
       slot->setClipChildren(true);
+      const float room = dockIconRoom(instance.barConfig, isVertical);
+      slot->setClipOutset(room, 0.0F, 0.0F, room);
       if (isVertical) {
         slot->setPosition(0.0F, mainOffset);
         slot->setSize(slotCross, mainSize);
@@ -1146,9 +1156,9 @@ namespace {
     applyHitTargets(instance.startSection, instance.startSlot, instance.startWidgets);
     applyHitTargets(instance.centerSection, instance.centerSlot, instance.centerWidgets);
     applyHitTargets(instance.endSection, instance.endSlot, instance.endWidgets);
-    extendCapsuleHitTargets(instance.startCapsuleRuns, isVertical, Style::barCapsuleInsetSymbol);
-    extendCapsuleHitTargets(instance.centerCapsuleRuns, isVertical, Style::barCapsuleInsetSymbol);
-    extendCapsuleHitTargets(instance.endCapsuleRuns, isVertical, Style::barCapsuleInsetSymbol);
+    extendCapsuleHitTargets(instance.startCapsuleRuns, isVertical, Tokens::componentIslandInsetSymbol);
+    extendCapsuleHitTargets(instance.centerCapsuleRuns, isVertical, Tokens::componentIslandInsetSymbol);
+    extendCapsuleHitTargets(instance.endCapsuleRuns, isVertical, Tokens::componentIslandInsetSymbol);
 
     // Ghost pills for capsule-less widgets: positioned on the bar-level underlay with the
     // metrics an enabled capsule would have (capsuleCross across the bar, capsule padding
@@ -1227,7 +1237,7 @@ namespace {
             }
           }
 
-          const auto laidOut = capsuleMemberSlices(run, isVertical, Style::barCapsuleInsetSymbol);
+          const auto laidOut = capsuleMemberSlices(run, isVertical, Tokens::componentIslandInsetSymbol);
           for (const auto& member : laidOut) {
             Widget* widget = run.widgets[member.widgetIndex];
             Box* box = widget->barHoverBox();
@@ -1497,7 +1507,7 @@ void Bar::buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t h
     );
   }
   if (instance.scrim != nullptr) {
-    applyBareInk(instance);
+    applyBackdropInk(instance);
   }
   if (instance.edgeLine != nullptr) {
     const std::string& position = instance.barConfig.position;
@@ -1534,6 +1544,8 @@ void Bar::buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t h
   if (instance.contentClip != nullptr) {
     instance.contentClip->setPosition(barAreaX, barAreaY);
     instance.contentClip->setSize(barAreaW, barAreaH);
+    const float room = dockIconRoom(instance.barConfig, isVertical);
+    instance.contentClip->setClipOutset(room, 0.0F, 0.0F, room);
   }
 
   applyBarShadowStyle(instance, shadowConfig, w, h);

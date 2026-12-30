@@ -84,4 +84,19 @@ if ((visible != 0)); then
   echo "the destroyed parent's popup remained visible: $visible yellow pixels"
   exit 1
 fi
+# A menu of the desktop lies above a bar or dock that stands over it.
+readonly DESKTOP_LOG="$ANDROMEDA_RUNTIME_DIR/desktop.log" DOCK_LOG="$ANDROMEDA_RUNTIME_DIR/dock.log"
+"$LAYER" HEADLESS-1 0 bottom-layer popup-on-release > "$DESKTOP_LOG" 2>&1 &
+await_events "$DESKTOP_LOG" ready 1 "the desktop surface"
+"$POINTER" 1280 720 move 100 100 click 272 > /dev/null
+await_events "$DESKTOP_LOG" popup-mapped 1 "the desktop's popup"
+env LAYER_EXCLUSIVE=-1 "$LAYER" HEADLESS-1 400 > "$DOCK_LOG" 2>&1 &
+await_events "$DOCK_LOG" ready 1 "the dock"
+"$ANDROMEDA" settle
+grim "$IMAGE"
+visible=$("$ANDROMEDA_PIXEL_PROBE" "$IMAGE" count "$YELLOW")
+if ((visible != 6400)); then
+  echo "the dock covered the desktop's popup: expected 6400 yellow pixels, got $visible"
+  exit 1
+fi
 echo "layer popups cover sibling bars, follow their parent, respect higher layers, and close with their parent"

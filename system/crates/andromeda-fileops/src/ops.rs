@@ -1017,6 +1017,7 @@ pub fn delete(paths: &[PathBuf], ctl: &dyn Control) -> OpResult<()> {
     let mut run = Run::new(ctl);
     paths.iter().try_for_each(|path| {
         run.check()?;
+        trash::check_delete(path).map_err(io_at(path))?;
         let (files, bytes) = measure(std::slice::from_ref(path));
         remove_all(path).map_err(io_at(path))?;
         run.tick(files, bytes, path);

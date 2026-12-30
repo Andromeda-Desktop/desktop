@@ -1,8 +1,8 @@
 #pragma once
-#include "config/effects.h"
 #include "core/animation.h"
 #include "scene/border_rect.h"
 #include "scene/surface_shadow.h"
+#include "settings/effects.h"
 #include "view/window_motion.h"
 
 #include <array>

@@ -2,6 +2,10 @@
 # A buffer whose GPU write never finishes (a hung video decode) stays off screen until its fence signals. Shown early,
 # the render waits on the fence, and the screen and cursor freeze until the GPU resets.
 set -euo pipefail
+if [[ ${WLR_RENDERER_FORCE_SOFTWARE:-} == 1 ]]; then
+  echo "SKIP: needs explicit sync, which only a GPU device offers"
+  exit 0
+fi
 
 readonly CLIENT="${ANDROMEDA_SYNCOBJ_CLIENT:-./build-debug/tests/syncobj-client}"
 

@@ -1,0 +1,122 @@
+# The compositor's harness checks (compositor/tests/harness): one build in the Arch container, then the checks split over
+# runners that render in software. Of the pushes that come while a run is going, the newest runs next.
+name: check-compositor
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "compositor/**"
+      - "protocol/**"
+      - "examples/effects/**"
+      - "tests/headless.sh"
+      - "tools/build.sh"
+      - "tools/scope.sh"
+      - ".github/workflows/check-compositor.yml"
+      - "!**.md"
+  workflow_dispatch:
+    inputs:
+      names:
+        description: "Name fragments of the checks to run (empty: all)"
+        type: string
+        default: ""
+
+concurrency:
+  # A run started by hand never cancels the push run that tools/release-ready.sh waits for.
+  group: check-compositor-${{ github.event_name }}-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.run_attempt > 1 && github.run_id || '' }}
+  # On main a run that started ends: a release waits for it (tools/release-ready.sh).
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel
+    timeout-minutes: 40
+    steps:
+      - name: Dependencies
+        run: pacman -Syu --noconfirm --needed git just ccache zstd cpio
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build dependencies
+        run: |
+          source pkg/PKGBUILD
+          pacman -S --noconfirm --needed "${makedepends[@]}"
+          echo "CCACHE_DIR=$PWD/.ccache" >> "$GITHUB_ENV"
+          mkdir -p .ccache
+          git config --global --add safe.directory "$PWD"
+      # check-arch compiles the same files with the same options and saves this cache; this workflow only reads it.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-arch-${{ github.run_id }}
+          restore-keys: ccache-arch-
+      - name: Build
+        working-directory: compositor
+        run: |
+          just configure debug
+          meson configure build-debug -Dtests=enabled
+          ../tools/build.sh ninja -C build-debug andromeda harness-clients
+          ccache --show-stats
+      - name: Pack
+        run: compositor/tests/harness/ci.sh pack build.tar.zst
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compositor-build
+          path: build.tar.zst
+          compression-level: 0
+          retention-days: 3
+
+  packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download the packages of the checks
+        run: |
+          compositor/tests/harness/ci.sh packages packages
+          tar -cf packages.tar packages
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check-packages
+          path: packages.tar
+          compression-level: 0
+          retention-days: 3
+
+  checks:
+    needs: [build, packages]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compositor-build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: check-packages
+      - name: Unpack
+        run: |
+          tar -C compositor --zstd -xf build.tar.zst
+          tar -xf packages.tar
+      # No render node here: the software renderer draws into buffers from /dev/udmabuf, which the runner's kernel ships
+      # only in its extra modules.
+      - name: udmabuf
+        run: |
+          sudo modprobe udmabuf 2> /dev/null || { sudo apt-get -o Acquire::Retries=5 update -qq && sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" > /dev/null && sudo modprobe udmabuf; }
+          sudo chmod 666 /dev/udmabuf
+      - name: Checks
+        env:
+          NAMES: ${{ inputs.names }}
+          SHARD: ${{ matrix.shard }}
+        run: compositor/tests/harness/ci.sh run "$SHARD" checks-logs packages
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: checks-logs-${{ strategy.job-index }}
+          path: checks-logs

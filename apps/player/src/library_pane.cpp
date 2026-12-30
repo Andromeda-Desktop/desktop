@@ -24,6 +24,9 @@
 #include "ui/files/file_cells.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/button.h"
+#include "tokens/files.h"
+#include "tokens/list.h"
 
 #include <algorithm>
 #include <array>

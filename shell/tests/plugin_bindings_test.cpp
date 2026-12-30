@@ -5,6 +5,7 @@
 #include "scripting/plugin_bindings.h"
 #include "scripting/ui_handler_table.h"
 #include "scripting/ui_prelude.h"
+#include "tests/test_main.h"
 
 #include <cstddef>
 #include <cstdio>
@@ -48,7 +49,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(plugin_bindings) {
   lua_State* state = luaL_newstate();
   if (!expect(state != nullptr, "failed to create Luau state")) {
     return 1;

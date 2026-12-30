@@ -40,8 +40,8 @@ public:
   };
 
   // Loads GStreamer and what a recording always needs of it. Safe on any thread, one at a time. The first recording
-  // after an update looks through every plugin, so this does not belong on the main thread.
-  static void prepare();
+  // after an update looks through every plugin, so this does not belong on the main thread. `testParts` as in Setup.
+  static void prepare(bool testParts = false);
   [[nodiscard]] static bool prepared();
 
   explicit RecordingPipeline(Setup setup);

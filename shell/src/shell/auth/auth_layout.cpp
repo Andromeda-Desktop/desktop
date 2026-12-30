@@ -323,6 +323,72 @@ namespace {
     return p;
   }
 
+  // Picture: the time stands where the picture has room for it (clockSpot); the field comes over the picture's foot, in
+  // the same glass, with the avatar in it.
+  constexpr float kFieldW = 312.0F;
+  constexpr float kFieldH = 48.0F;
+  constexpr float kFieldCentre = 0.815F;
+  constexpr float kFieldHead = 12.0F + kNameLine;
+  constexpr float kOwnerRoom = 56.0F;
+  // White text over a brighter part of the picture than this would need it darkened; dark text reads as it is.
+  constexpr float kDarkDateFrom = 0.7F;
+
+  AuthPlacement placePicture(const AuthPlacementInput& in, float s) {
+    AuthPlacement p;
+    p.layout = AuthLayout::Picture;
+    p.columnRests = true;
+    const float cx = in.sw * 0.5F;
+    p.columnCx = cx;
+    const float capsuleY = in.keyboardTop > 0.0F
+        ? in.sh - (kMinGap + kFieldH + 12.0F + kFootLine) * s
+        : in.sh * kFieldCentre - (kFieldH * 0.5F + (in.ownerMessage ? kOwnerRoom : 0.0F)) * s;
+    p.capsule = rect(cx - kFieldW * 0.5F * s, capsuleY, kFieldW * s, kFieldH * s);
+    p.cardBottom = p.capsule.y - (kFieldHead + 16.0F) * s;
+
+    p.clockLines = std::max(1, in.clockLines);
+    p.clock = in.spot && in.spot->kind != ClockSpot::Kind::None;
+    if (p.clock) {
+      const ClockSpot& spot = *in.spot;
+      p.clockX = spot.x;
+      p.clockY = spot.y;
+      p.clockSize = spot.size;
+      const float dateW = std::min(in.sw, 400.0F * s);
+      p.date = rect(spot.dateX - dateW * 0.5F, spot.dateY, dateW, Tokens::typeTitle2.line * s);
+      p.dateDark = spot.dateGrey > kDarkDateFrom;
+      p.dateHalo = p.dateDark ? 0.0F : std::clamp((spot.dateDetail - 0.04F) * 5.0F, 0.0F, 0.5F);
+      // The keyboard moves the field up; a clock that it would run into makes room.
+      p.clock = in.keyboardTop <= 0.0F || p.clockY + p.clockHeight() + kMinGap * s <= p.capsule.y - kFieldHead * s;
+      if (spot.kind != ClockSpot::Kind::Behind && spot.dateY < spot.y) {
+        placeLogo(p, in, p.date.y, s);
+      }
+    }
+    if (in.keyboardTop <= 0.0F) {
+      // At rest, where the field comes.
+      float bottom = p.capsule.y + (kFieldH * 0.5F + kCardH * 0.5F) * s;
+      if (in.media) {
+        p.media = rect(cx - 180.0F * s, bottom - kCardH * s, 360.0F * s, kCardH * s);
+        bottom = p.media.y - Tokens::spaceP16 * s;
+      }
+      if (in.chips) {
+        p.chips = rect(cx - 180.0F * s, bottom - kChipH * s, 360.0F * s, kChipH * s);
+        bottom = p.chips.y - Tokens::spaceP16 * s;
+      }
+      if (in.greeting) {
+        const float w = std::min(kGreetingW * s, in.sw - 2.0F * kEdge * s);
+        const float h = std::min(kGreetingH * s, bottom - pictureClockBand(in.sh, s, false).bottom);
+        if (h >= 40.0F * s) {
+          p.greeting = rect(cx - w * 0.5F, bottom - h, w, h);
+        }
+      }
+    }
+    const float footTop = p.capsule.y - (kFieldHead + 120.0F) * s;
+    p.foot = {0.0F, snap(footTop), in.sw, in.sh - snap(footTop)};
+    p.footShade = 0.45F;
+    p.chrome = in.pointerMoved;
+    placeChrome(p, in, s);
+    return p;
+  }
+
   constexpr float kTextContrast = 4.5F;
   constexpr float kMaxDim = 0.85F;
 
@@ -411,8 +477,9 @@ float authBackdropDim(
   };
   const auto lineX = [&](float width) { return place.clockCentred ? place.clockX - width * 0.5F : place.clockX; };
   const bool sheet = !place.sheet.empty();
-  const bool column = !sheet || slots.unlocked;
+  const bool column = (!sheet && !place.columnRests) || slots.unlocked;
   const bool glance = !sheet || !slots.unlocked;
+  const bool rest = glance && (!place.columnRests || !slots.unlocked);
 
   const float clockW = kClockWidthPerSize * place.clockSize;
   const AuthRect clock{lineX(clockW), place.clockY, clockW, place.clockHeight()};
@@ -420,6 +487,8 @@ float authBackdropDim(
     if (place.clock && !slots.glassClock) {
       add(clock, lock_ink::ink1());
     }
+  }
+  if (rest) {
     if (slots.greeting) {
       add(place.greeting, lock_ink::ink1());
     }
@@ -432,7 +501,8 @@ float authBackdropDim(
           lock_ink::ink2());
     }
   }
-  if (column) {
+  // The Picture layout's column has its own shade (pictureFootShade).
+  if (column && !place.columnRests) {
     const Color under = sheet ? lock_ink::glassThick() : Color{.a = 0.0F};
     const float cx = place.columnCx;
     const float top = place.capsule.y;
@@ -464,7 +534,7 @@ float authBackdropDim(
     add({0.0F, 0.0F, sw, sh}, lock_ink::ink1());
   }
   float result = authBackdropDim(dim, texts);
-  if (!glance || !place.clock) {
+  if (!glance || !place.clock || place.dateDark) {
     return result;
   }
   // The glass is picked from the picture as dimmed for the rest. Dark glass puts dark ink on the date, which no black
@@ -476,8 +546,9 @@ float authBackdropDim(
     return result;
   }
   const float dateW = 240.0F * s;
+  const float dateX = place.clockCentred ? place.date.x + (place.date.w - dateW) * 0.5F : place.date.x;
   texts.clear();
-  add({lineX(dateW), place.date.y, dateW, place.date.h}, place.dateSecondary ? lock_ink::ink2() : lock_ink::ink1());
+  add({dateX, place.date.y, dateW, place.date.h}, place.dateSecondary ? lock_ink::ink2() : lock_ink::ink1());
   return authBackdropDim(result, texts);
 }
 
@@ -490,6 +561,9 @@ AuthLayout authLayoutFromName(std::string_view name) noexcept {
   }
   if (name == "minimal") {
     return AuthLayout::Minimal;
+  }
+  if (name == "picture") {
+    return AuthLayout::Picture;
   }
   return AuthLayout::Centered;
 }
@@ -505,10 +579,42 @@ AuthPlacement placeAuth(const AuthPlacementInput& full) noexcept {
   AuthPlacement p = in.layout == AuthLayout::Glance ? placeGlance(in, s)
       : in.layout == AuthLayout::Split              ? placeSplit(in, s)
       : in.layout == AuthLayout::Minimal            ? placeMinimal(in, s)
+      : in.layout == AuthLayout::Picture            ? placePicture(in, s)
                                                     : placeCentered(in, s);
   p.outputH = full.sh;
+  p.keyboardTop = full.keyboardTop;
   if (keyboard) {
     placeChrome(p, full, s);
   }
   return p;
+}
+
+float pictureFootShade(
+    const AuthPlacement& place, const LumaGrid& screen, float sw, float sh, float scale
+) noexcept {
+  constexpr float kLeast = 0.45F;
+  if (screen.empty() || sw <= 0.0F || sh <= 0.0F) {
+    return kLeast;
+  }
+  const float s = std::max(0.1F, scale);
+  const float cx = place.columnCx;
+  const float textW = 2.0F * kColumnTextHalf * s;
+  std::vector<AuthBackdropText> texts;
+  const auto add = [&](const AuthRect& area, const Color& ink, const Color& fill = Color{.a = 0.0F}) {
+    texts.push_back({.grey = authBackdropGrey(screen, area, sw, sh), .ink = ink, .fill = fill});
+  };
+  add({cx - 100.0F * s, place.capsule.y - kFieldHead * s, 200.0F * s, kNameLine * s}, lock_ink::ink1());
+  add(place.capsule, lock_ink::ink1(), lock_ink::fill3());
+  // The hint's two lines and the owner's message.
+  const float foot = place.capsule.bottom() + 12.0F * s;
+  add({cx - textW * 0.5F, foot, textW, (4.0F * kFootLine + 8.0F) * s}, lock_ink::ink2());
+  return authBackdropDim(kLeast, texts);
+}
+
+AuthClockBand pictureClockBand(float sh, float scale, bool reasonCard) noexcept {
+  const float s = std::max(0.1F, scale);
+  const float fieldTop = sh * kFieldCentre - (kFieldH * 0.5F + kFieldHead) * s;
+  const float bottom = reasonCard ? fieldTop - (16.0F + kReasonCard - 32.0F + kMinGap) * s : fieldTop - kMinGap * s;
+  const float top = std::max(sh * 0.1F, (kMinTop + kDateGap + Tokens::typeTitle2.line) * s);
+  return {.top = top, .bottom = std::max(top, std::min(sh * 0.7F, bottom))};
 }

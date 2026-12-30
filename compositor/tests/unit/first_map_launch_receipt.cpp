@@ -1,5 +1,5 @@
 #include "check.h"
-#include "view/first_map_launch_receipt.h"
+#include "surface/first_map_launch_receipt.h"
 
 #include <chrono>
 

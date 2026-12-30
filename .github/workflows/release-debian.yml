@@ -35,7 +35,11 @@ jobs:
           ref: ${{ inputs.ref || env.TAG }}
       - name: xwayland-satellite
         run: tools/deb-xwayland-satellite.sh testing
-      # No ccache: the repo's 10 GiB of caches go to the Arch and Ubuntu releases.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/andromeda-ubuntu/ccache-deb-testing
+          key: ccache-deb-testing-${{ github.run_id }}
+          restore-keys: ccache-deb-testing-
       - name: Packages
         run: ANDROMEDA_CORE=1 DEB_VERSION=${TAG#v} tools/ubuntu-deb.sh --clean testing
       - name: Symbols
@@ -44,13 +48,29 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: tools/model-packages.sh apt "$HOME/.cache/andromeda-ubuntu/deb-testing" debian
+      # Only main saves, as in release-ubuntu.
+      - name: Trim ccache
+        if: always() && github.ref == 'refs/heads/main'
+        run: tools/ubuntu-deb.sh --trim-cache testing
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always() && github.ref == 'refs/heads/main'
+        with:
+          path: ~/.cache/andromeda-ubuntu/ccache-deb-testing
+          key: ccache-deb-testing-${{ github.run_id }}
       - name: Link
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Link releases on its own tags; the repository carries its latest release.
-          gh release download -R Andromeda-Desktop/link -p '*_amd64.deb' -D "$RUNNER_TEMP/link" && exit 0
-          echo "::warning::no Link release: this release ships without Link's debs"
+          # Link releases on its own tags; the repository carries its latest release. The window deb is built per system,
+          # under one name and version: the other system's would make this one uninstallable.
+          if gh release download -R Andromeda-Desktop/link -p 'andromeda-link_*_amd64.deb' \
+            -p 'andromeda-link-window-debian_*_amd64.deb' -D "$RUNNER_TEMP/link"; then
+            # The ref that is built may predate the script.
+            git show "$GITHUB_WORKFLOW_SHA:tools/link-packages-check.sh" > "$RUNNER_TEMP/link-packages-check.sh"
+            bash "$RUNNER_TEMP/link-packages-check.sh" "$RUNNER_TEMP/link"
+          else
+            echo "::warning::no Link release: this release ships without Link's debs"
+          fi
       - name: Debs
         run: |
           out=$HOME/.cache/andromeda-ubuntu

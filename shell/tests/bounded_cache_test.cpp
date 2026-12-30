@@ -1,4 +1,5 @@
 #include "util/bounded_cache.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -228,7 +229,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(bounded_cache) {
   for (std::uint32_t seed = 1; seed <= 500; ++seed) {
     if (runSequence(seed) != 0) {
       return 1;

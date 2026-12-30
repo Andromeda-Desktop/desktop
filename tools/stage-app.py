@@ -88,6 +88,7 @@ def main():
     parser.add_argument("stage", type=Path)
     parser.add_argument("abi")
     parser.add_argument("package")
+    parser.add_argument("skip", help="the build's subprojects that the package leaves out, comma-separated")
     args = parser.parse_args()
     plan = resolve(args.unit, args.abi, args.package, args.build)
     require(args.stage.is_absolute() and not args.stage.is_symlink() and not any(args.stage.iterdir()), "expected empty package root")
@@ -96,7 +97,8 @@ def main():
     for filename in ("needed.json", "lazy-sonames.txt"):
         (record / filename).unlink(missing_ok=True)
     (record / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
-    subprocess.run(["meson", "install", "--no-rebuild", "-C", args.build, "--destdir", args.stage, "--skip-subprojects"], check=True)
+    subprocess.run(["meson", "install", "--no-rebuild", "-C", args.build, "--destdir", args.stage, "--skip-subprojects", args.skip],
+                   check=True)
     libraries = verify(plan, args.stage)
     (record / "needed.json").write_text(json.dumps(libraries, indent=2) + "\n")
     (record / "lazy-sonames.txt").write_text("".join(name + "\n" for name in plan["lazy"]))

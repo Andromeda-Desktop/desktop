@@ -27,6 +27,8 @@
 #include "util/string_utils.h"
 #include "render/scene/text_input_service.h"
 #include "render/scene/accessible.h"
+#include "tokens/field.h"
+#include "tokens/terminal.h"
 
 #include "core/input/input_codes.h"
 #include <algorithm>

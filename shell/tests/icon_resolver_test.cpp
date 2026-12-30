@@ -1,5 +1,6 @@
 #include "core/log.h"
 #include "system/icon_resolver.h"
+#include "tests/test_main.h"
 
 #include <array>
 #include <cstdio>
@@ -23,7 +24,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(icon_resolver) {
   // The log checks below look for folders of this test, which a log line hides.
   setenv("ANDROMEDA_LOG_PRIVATE", "1", 1);
   char tempDir[] = "/tmp/noctalia-icon-resolver-test-XXXXXX";

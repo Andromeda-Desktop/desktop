@@ -9,7 +9,7 @@
 #include "config/schema/ranges.h"
 #include "config/theme_settings.h"
 #include "core/log.h"
-#include "design_tokens.h"
+#include "design_token_slots.h"
 #include "i18n/i18n.h"
 #include "render/core/color.h"
 #include "theme_files/theme_store.h"
@@ -352,7 +352,7 @@ bool ConfigService::hasEffectiveOverride(const std::vector<std::string>& path) c
   }
 
   return cachedOverrideAnswer(overrideCacheKey(path), [this, &path] {
-    return overridePathEffectiveInTable(path, m_overridesTable, &m_config);
+    return overridePathEffectiveInTable(path, m_overridesTable, readConfigFiles(), m_config);
   });
 }
 
@@ -541,16 +541,22 @@ std::size_t ConfigService::overridePreserveDepthForPath(const std::vector<std::s
   return 0;
 }
 
+andromeda::config::MergeResult ConfigService::readConfigFiles() const {
+  return andromeda::config::mergeConfigWithIncludes(m_configDir, andromeda::config::systemConfigDirs(m_configDir));
+}
+
 std::optional<Config> ConfigService::configForOverrides(const toml::table& overrides) const {
+  return configForOverrides(overrides, readConfigFiles());
+}
+
+std::optional<Config>
+ConfigService::configForOverrides(const toml::table& overrides, const andromeda::config::MergeResult& files) const {
   Config parsed;
 
-  auto mergeResult =
-      andromeda::config::mergeConfigWithIncludes(m_configDir, andromeda::config::systemConfigDirs(m_configDir));
-  toml::table merged = std::move(mergeResult.merged);
-  if (!mergeResult.firstError.empty()) {
+  toml::table merged = files.merged;
+  if (!files.firstError.empty()) {
     kLog.warn(
-        "skipping config error in effective override comparison: {}",
-        mergeResult.firstErrorOrigin.prefixed(mergeResult.firstError)
+        "skipping config error in effective override comparison: {}", files.firstErrorOrigin.prefixed(files.firstError)
     );
   }
 
@@ -570,7 +576,7 @@ std::optional<Config> ConfigService::configForOverrides(const toml::table& overr
   merged.erase(andromeda::config::kConfigVersionKey);
   andromeda::config::LegacyConfigIssues issues;
   andromeda::config::normalizeLegacyConfig(merged, issues);
-  if (mergeResult.loadedFiles.empty() && overrides.empty()) {
+  if (files.loadedFiles.empty() && overrides.empty()) {
     andromeda::config::schema::Diagnostics diag;
     andromeda::config::resolveFeatures(parsed, toml::table{}, diag);
     return parsed;
@@ -585,14 +591,14 @@ std::optional<Config> ConfigService::configForOverrides(const toml::table& overr
   return parsed;
 }
 
-andromeda::config::schema::Diagnostics ConfigService::diagnosticsForOverrides(const toml::table& overrides) const {
-  auto mergeResult =
-      andromeda::config::mergeConfigWithIncludes(m_configDir, andromeda::config::systemConfigDirs(m_configDir));
-  toml::table merged = std::move(mergeResult.merged);
-  andromeda::config::ConfigOriginIndex origins = std::move(mergeResult.origins);
+andromeda::config::schema::Diagnostics ConfigService::diagnosticsForOverrides(
+    const toml::table& overrides, const andromeda::config::MergeResult& files
+) const {
+  toml::table merged = files.merged;
+  andromeda::config::ConfigOriginIndex origins = files.origins;
   andromeda::config::schema::Diagnostics diagnostics;
-  if (!mergeResult.firstError.empty()) {
-    diagnostics.fatalAt(std::move(mergeResult.firstErrorOrigin), "syntax", mergeResult.firstError, "config.syntax");
+  if (!files.firstError.empty()) {
+    diagnostics.fatalAt(files.firstErrorOrigin, "syntax", files.firstError, "config.syntax");
   }
 
   toml::table effectiveOverrides = overrides;
@@ -650,9 +656,14 @@ bool ConfigService::validateOverrideMutation(const toml::table& candidateOverrid
   }
 
   try {
+    std::optional<andromeda::config::MergeResult> ownFiles;
+    if (known.files == nullptr && (known.candidate == nullptr || known.baseline == nullptr)) {
+      ownFiles = readConfigFiles();
+    }
+    const andromeda::config::MergeResult* files = known.files != nullptr ? known.files : ownFiles ? &*ownFiles : nullptr;
     std::optional<Diagnostics> computedCandidate;
     if (known.candidate == nullptr) {
-      computedCandidate = diagnosticsForOverrides(candidateOverrides);
+      computedCandidate = diagnosticsForOverrides(candidateOverrides, *files);
     }
     const Diagnostics& candidate = known.candidate != nullptr ? *known.candidate : *computedCandidate;
     const auto fatal = std::ranges::find_if(candidate.entries, [](const auto& entry) {
@@ -665,7 +676,7 @@ bool ConfigService::validateOverrideMutation(const toml::table& candidateOverrid
     }
     std::optional<Diagnostics> computedBaseline;
     if (known.baseline == nullptr) {
-      computedBaseline = diagnosticsForOverrides(m_persistedOverridesTable);
+      computedBaseline = diagnosticsForOverrides(m_persistedOverridesTable, *files);
     }
     const Diagnostics& baseline = known.baseline != nullptr ? *known.baseline : *computedBaseline;
     const auto introduced = candidate.introducedErrorsComparedTo(baseline);
@@ -682,19 +693,11 @@ bool ConfigService::validateOverrideMutation(const toml::table& candidateOverrid
 }
 
 bool ConfigService::overridePathEffectiveInTable(
-    const std::vector<std::string>& path, const toml::table& overrides, const Config* parsedWith
+    const std::vector<std::string>& path, const toml::table& overrides, const andromeda::config::MergeResult& files,
+    const Config& parsedWith
 ) const {
   if (path.empty() || findOverrideNode(overrides, path) == nullptr) {
     return false;
-  }
-
-  std::optional<Config> ownedWithOverride;
-  if (parsedWith == nullptr) {
-    ownedWithOverride = configForOverrides(overrides);
-    if (!ownedWithOverride.has_value()) {
-      return true;
-    }
-    parsedWith = &*ownedWithOverride;
   }
 
   toml::table withoutTable = overrides;
@@ -702,19 +705,19 @@ bool ConfigService::overridePathEffectiveInTable(
   if (const auto order = rowOrderPath(path)) {
     eraseOverridePath(withoutTable, *order, overridePreserveDepthForPath(path));
   }
-  auto withoutOverride = configForOverrides(withoutTable);
+  auto withoutOverride = configForOverrides(withoutTable, files);
   if (!withoutOverride.has_value()) {
     return true;
   }
 
   for (const andromeda::config::FeatureSettings* feature : andromeda::config::featureSettings()) {
     if (feature->overrides.overrideInEffect != nullptr) {
-      if (const auto answer = feature->overrides.overrideInEffect(path, *parsedWith, *withoutOverride)) {
+      if (const auto answer = feature->overrides.overrideInEffect(path, parsedWith, *withoutOverride)) {
         return *answer;
       }
     }
   }
-  return !configEqual(*parsedWith, *withoutOverride);
+  return !configEqual(parsedWith, *withoutOverride);
 }
 
 bool ConfigService::isOverrideOnlyCalendarAccount(std::string_view id) const {
@@ -790,7 +793,8 @@ bool ConfigService::validateOverride(
     }
   }
   insertOverrideValue(*table, path.back(), value);
-  const auto candidateDiagnostics = diagnosticsForOverrides(candidate);
+  const auto files = readConfigFiles();
+  const auto candidateDiagnostics = diagnosticsForOverrides(candidate, files);
   const std::string settingPath = overrideCacheKey(path);
   const auto fieldError = std::ranges::find_if(candidateDiagnostics.entries, [&](const auto& entry) {
     return entry.severity == andromeda::config::schema::Diagnostics::Severity::Error && entry.path == settingPath;
@@ -803,7 +807,7 @@ bool ConfigService::validateOverride(
     return false;
   }
 
-  const bool valid = validateOverrideMutation(candidate, {.candidate = &candidateDiagnostics});
+  const bool valid = validateOverrideMutation(candidate, {.candidate = &candidateDiagnostics, .files = &files});
   if (!valid && error != nullptr) {
     *error = m_lastMutationError;
   }
@@ -928,17 +932,21 @@ bool ConfigService::mutateOverrides(
   // An override that now matches the merged config carries no information; drop it so the file only
   // holds real deviations.
   std::optional<Config> parsedNext;
+  std::optional<andromeda::config::MergeResult> files;
   for (const auto& [path, value] : overrides) {
     if (overridePresenceIsSemantic(path)) {
       continue;
     }
+    if (!files.has_value()) {
+      files = readConfigFiles();
+    }
     if (!parsedNext.has_value()) {
-      parsedNext = configForOverrides(next);
+      parsedNext = configForOverrides(next, *files);
       if (!parsedNext.has_value()) {
         break; // no override can be compared, so each stays
       }
     }
-    if (!overridePathEffectiveInTable(path, next, &*parsedNext)) {
+    if (!overridePathEffectiveInTable(path, next, *files, *parsedNext)) {
       erasePath(next, path);
       parsedNext.reset();
     }
@@ -1019,7 +1027,7 @@ bool ConfigService::mutateOverrides(
     next = std::move(tidied.m_table);
   }
 
-  if (!commitOverrideTable(std::move(next), changed)) {
+  if (!commitOverrideTable(std::move(next), changed, {.files = files.has_value() ? &*files : nullptr})) {
     return false;
   }
   applyStateStashes();

@@ -45,3 +45,41 @@ def scan(
             if callee != owner:
                 edges[owner, callee] += 1
     return edges, components
+
+
+def class_part(path: Path, src: Path, headers: set[str]) -> str:
+    """The class a file belongs to: `cursor_touch.cpp` and `cursor_internal.h` are part of `cursor.h`."""
+    unit = path.relative_to(src).with_suffix("").as_posix()
+    folder, slash, name = unit.rpartition("/")
+    name = name.removesuffix("_internal")
+    whole = name
+    while folder + slash + name not in headers:
+        name, cut, _ = name.rpartition("_")
+        if not cut:
+            return folder + slash + whole
+    return folder + slash + name
+
+
+def scan_parts(src: Path) -> tuple[Edges, set[str]]:
+    """Includes between classes, each named by its file alone, so a move to another folder is no change."""
+    src = src.resolve()
+    files = [
+        path
+        for path in src.rglob("*")
+        if path.suffix in (".cpp", ".h") and path.resolve().is_relative_to(src)
+    ]
+    headers = {path.relative_to(src).with_suffix("").as_posix() for path in files if path.suffix == ".h"}
+    parts = {path: class_part(path, src, headers) for path in files}
+    named = collections.Counter(part.rpartition("/")[2] for part in set(parts.values()))
+
+    def label(part: str) -> str:
+        short = part.rpartition("/")[2]
+        return short if named[short] == 1 else part
+
+    edges: Edges = collections.Counter()
+    for path in files:
+        for name in INCLUDE.findall(path.read_text(encoding="utf-8")):
+            target = src / name
+            if target in parts and parts[target] != parts[path]:
+                edges[label(parts[path]), label(parts[target])] += 1
+    return edges, {label(part) for part in parts.values()}

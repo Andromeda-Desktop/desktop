@@ -10,6 +10,7 @@
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_selection_style.h"
 #include "shell/setup/setup_steps.h"
+#include "tokens/dialog.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/flex.h"

@@ -701,7 +701,7 @@ namespace {
     return 0;
   }
 
-  // Any effective shell config value by dotted path. Array indices in the path are zero-based.
+  // Any effective shell config value by dotted path, but for the private ones. Array indices in the path are zero-based.
   int luau_getSetting(lua_State* L) {
     size_t len = 0;
     const char* path = luaL_checklstring(L, 1, &len);
@@ -854,6 +854,12 @@ namespace {
   // observe the shell's calendar, they do not mutate it.
   int luau_calendarEvents(lua_State* L) {
     auto* host = hostForState(L);
+    if (host != nullptr && !host->permissions().calendar) {
+      // As with no calendar: plugins from before this permission go on without the events.
+      kLog.warn("plugin {}: calendarEvents() needs calendar = true in [permissions]", host->runtimeName());
+      lua_pushnil(L);
+      return 1;
+    }
     const auto events = host == nullptr ? nullptr : host->api().calendarEvents();
     if (events == nullptr) {
       lua_pushnil(L);

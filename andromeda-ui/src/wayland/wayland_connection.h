@@ -155,10 +155,17 @@ public:
 
   using ChangeCallback = std::function<void()>;
 
-  // With a deadline, a compositor that accepts but never answers makes it throw at the deadline.
+  // Whether an operation failed because the compositor closed the display: it ended, crashed or restarts. A protocol
+  // error is not one.
+  [[nodiscard]] static bool displayClosed(int operationErrno) noexcept;
+
+  // False: no compositor is there, or it closed the display. Any other failure throws. With a deadline, every failure
+  // after the socket opened throws, also a compositor that accepts but never answers.
   bool connect(std::optional<std::chrono::steady_clock::time_point> deadline = std::nullopt) override;
-  // The first half of connect(), without a round trip; throws when there is no compositor. connect() does the rest.
-  void openDisplay();
+  // The first half of connect(), without a round trip, with the same answers. connect() does the rest.
+  bool openDisplay();
+  // Whether the last connection never came up or was closed by the compositor. What fails then fails for that reason.
+  [[nodiscard]] bool displayGone() const noexcept;
   // openDisplay() calls opened, so other threads can use the display before the compositor answers; cleanup() calls closing
   // before it frees the display.
   struct DisplayHooks {
@@ -407,6 +414,7 @@ private:
   wl_display* m_display = nullptr;
   DisplayHooks m_displayHooks;
   bool m_openOnly = false; // openDisplay() ran, connect() did not yet
+  bool m_gone = false;     // openDisplay() or connect() answered false
   wl_registry* m_registry = nullptr;
   wl_compositor* m_compositor = nullptr;
   wl_seat* m_seat = nullptr;

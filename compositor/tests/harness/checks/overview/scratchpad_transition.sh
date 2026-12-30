@@ -77,6 +77,7 @@ corner_radius = 0
 enabled = false
 
 [overview]
+style = "spaces"
 background_blur = false
 
 [[window_rule]]

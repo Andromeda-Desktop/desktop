@@ -3,6 +3,7 @@
 # workspace.<N>.layout.mode (empty = the global arrangement); setting one switches only that workspace and saves a
 # [[workspace]] rule; an empty value removes it; it also drops a session override from workspace-set-layout (ST2).
 set -euo pipefail
+source "$ANDROMEDA_HARNESS_LIB"
 readonly D=${ANDROMEDA_DESKTOP_CLIENT:-./build-debug/tests/desktop-client}
 readonly SAVED=$(dirname "$ANDROMEDA_CONFIG")/settings.toml
 trap 'rm -f "$SAVED"' EXIT
@@ -47,7 +48,8 @@ expect_setting "workspace.2.layout.mode="
 expect_setting "workspace.2.layout.mode=master customized"
 expect_layout 2 master
 expect_layout 1 scrolling
-grep -q "mode = 'master'" "$SAVED" || { echo "the arrangement was not saved: $(cat "$SAVED")"; exit 1; }
+# A setting applies before it is on disk.
+await_log_count "$SAVED" "mode = 'master'"
 
 # A saved choice replaces a session override on that workspace.
 "$ANDROMEDA" msg workspace-set-layout:floating > /dev/null

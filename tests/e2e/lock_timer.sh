@@ -3,13 +3,15 @@
 # it while the session stays locked, with no password. The same with the lock delegated to `andromeda-shell lock`, which
 # reads the timers and answers them over org.andromeda.Shell1. One that ends with the screen off turns it on.
 # steps.txt goes to $OUT (default ./artifacts/lock-timer).
-# No shots: a capture is black while the session is locked. lock_timer_card_test and lock_reason_hint_test check the look.
+# No shots: a capture is black while the session is locked. The lock_timer_card and lock_reason_hint tests check the look.
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/lock-timer}
 source "$(dirname "$0")/lib.sh"
 KEYS=${KEYS:-$ROOT/compositor/build-debug/tests/pointer-client}
 rm -rf "$OUT"
 boot_headless 1
+# The card's buttons are pressed where the Centered layout has them.
+printf '\n[lockscreen]\nlayout = "centered"\n' >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
 
 export ANDROMEDA_LOG_LEVEL=debug
 with_noctalia '

@@ -3,6 +3,7 @@
 unit_tests = [
   ['qos-policy', ['unit/qos_policy.cpp'], []],
   ['action-grants', ['unit/action_grants.cpp'], []],
+  ['consent-guard', ['unit/consent_guard.cpp'], []],
   ['action-trail', ['unit/action_trail.cpp'], []],
   ['text-field-tap', ['unit/text_field_tap.cpp'], []],
   ['keyboard-lift', ['unit/keyboard_lift.cpp'], []],
@@ -150,6 +151,7 @@ unit_tests = [
   ['output-direction', ['unit/output_direction.cpp'], []],
   ['output-identity', ['unit/output_identity.cpp'], []],
   ['mirror-placement', ['unit/mirror_placement.cpp'], [andromeda_core_dep]],
+  ['login-pointer', ['unit/login_pointer.cpp'], [andromeda_core_dep]],
   ['output-mode-selection', ['unit/output_mode_selection.cpp'], []],
   ['cursor-plane-pace', ['unit/cursor_plane_pace.cpp'], []],
   ['late-latch', ['unit/late_latch.cpp'], []],
@@ -184,6 +186,10 @@ unit_tests = [
   ['effect-draw', ['unit/effect_draw.cpp'], []],
   ['ssd-frame-geometry', ['unit/ssd_frame_geometry.cpp'], []],
   ['floating', ['unit/floating.cpp'], []],
+  ['launch-origin', ['unit/launch_origin.cpp'], []],
+  ['client-maximize-gate', ['unit/client_maximize_gate.cpp'], []],
+  ['float-return', ['unit/float_return.cpp'], []],
+  ['opening-rules', ['unit/opening_rules.cpp'], []],
   ['snap', ['unit/snap.cpp'], []],
   ['drag-physics', ['unit/drag_physics.cpp'], []],
   ['preset-cycle', ['unit/preset_cycle.cpp'], []],
@@ -391,6 +397,25 @@ foreach name : [
   )
 endforeach
 
+# Speaks the protocol to the manager, so it comes after the client sources.
+fifo_test = executable(
+  'fifo-test',
+  ['unit/fifo.cpp', staging_client_sources],
+  include_directories: include_directories('unit'),
+  dependencies: [andromeda_pure_dep, andromeda_core_dep, wayland_client_dep],
+)
+unit_test_targets += fifo_test
+test('fifo', fifo_test, workdir: meson.project_source_root())
+
+commit_timing_test = executable(
+  'commit-timing-test',
+  ['unit/commit_timing.cpp', staging_client_sources],
+  include_directories: include_directories('unit'),
+  dependencies: [andromeda_pure_dep, andromeda_core_dep, wayland_client_dep],
+)
+unit_test_targets += commit_timing_test
+test('commit-timing', commit_timing_test, workdir: meson.project_source_root())
+
 # Harness helper that reserves an exclusive zone on a named output. Output
 # restoration checks use it to reproduce a panel returning after windows do.
 layer_client = executable(
@@ -515,6 +540,13 @@ unmap_client = executable(
 popup_client = executable(
   'popup-client',
   ['harness/clients/popup_client.cpp', xdg_shell_client_h, xdg_shell_client_c],
+  dependencies: [wayland_client_dep],
+)
+
+# Harness helper that names an unplaced or gone popup as the parent of another.
+popup_parent_client = executable(
+  'popup-parent-client',
+  ['harness/clients/popup_parent_client.cpp', xdg_shell_client_h, xdg_shell_client_c],
   dependencies: [wayland_client_dep],
 )
 
@@ -925,6 +957,7 @@ harness_client_targets = [
   activation_token_client,
   unmap_client,
   popup_client,
+  popup_parent_client,
   subsurface_client,
   sync_subsurface_client,
   fractional_client,

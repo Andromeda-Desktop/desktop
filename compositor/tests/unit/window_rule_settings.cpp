@@ -2,6 +2,8 @@
 
 #include "check.h"
 #include "config/generated_file.h"
+#include "config/loader.h"
+#include "config/managed_settings.h"
 #include "config/store.h"
 #include "protocols/async_file_writer.h"
 
@@ -40,7 +42,7 @@ namespace {
 
     [[nodiscard]] std::vector<WindowRuleEntry> entries() const {
       andromeda::ConfigStore& store = andromeda::configStore();
-      store.load(root().c_str());
+      andromeda::configLoader().load(root().c_str());
       CHECK(store.diagnostics().empty());
       return windowRuleEntries(store.config(), root());
     }
@@ -96,7 +98,10 @@ ANDROMEDA_TEST(anAppsRuleComesBackAsItWasSet) {
                                 {"width", int64_t{380}},   {"height", int64_t{560}},
                                 {"x", int64_t{20}},        {"y", int64_t{-4}},
                                 {"opacity", 0.9},          {"anchor", std::string("top_right")}};
-  const WindowRuleSettings notes{{"workspace", std::string("Notes")}, {"maximize", true}, {"fullscreen", false}};
+  const WindowRuleSettings notes{
+      {"workspace", std::string("Notes")}, {"maximize", true}, {"fullscreen", false}, {"game", true},
+      {"tearing", false},                  {"show_fps", true}
+  };
   files.save("org.example.Chat", chat);
   files.save("Notes (beta)", notes);
   std::vector<WindowRuleEntry> entries = files.entries();

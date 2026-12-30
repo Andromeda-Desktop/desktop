@@ -762,7 +762,10 @@ void Application::openDisplay() {
             }
           },
   });
-  m_wayland.openDisplay();
+  if (!m_wayland.openDisplay()) {
+    m_wayland.setDisplayHooks({});
+    throw std::runtime_error("no Wayland display");
+  }
 }
 
 void Application::connectWayland() {
@@ -1353,7 +1356,6 @@ void Application::addPowerModules() {
                   onPowerProfileChangedForEvents(state, origin);
                 }
                 syncLockStreamPause();
-                m_wallpaperDepthModule->allowedChanged();
               },
       }
   );
@@ -1520,20 +1522,29 @@ void Application::addBluetoothModule() {
                     "bluetooth pairing request: kind {} for {}", static_cast<int>(request.kind), request.devicePath
                 );
                 // A phone that reported this code over its Link session is confirmed without asking.
-                if (request.kind == BluetoothPairingKind::Confirm && m_linkService != nullptr) {
+                // Only a phone: the report names no device, and a keyboard must not come in with it.
+                const auto asking = std::ranges::find(bluetooth()->devices(), request.devicePath, &BluetoothDeviceInfo::path);
+                const bool phone = asking != bluetooth()->devices().end() && asking->kind == BluetoothDeviceKind::Phone;
+                if (request.kind == BluetoothPairingKind::Confirm && phone && m_linkService != nullptr) {
                   const std::uint64_t id = request.id;
                   // A change of holder reports the question again: the phone is asked once.
                   if (std::exchange(m_phoneAskedPairing, id) == id) {
                     show();
                     return;
                   }
-                  m_linkService->confirmBluetoothPairing(request.passkey, [this, show, id](bool confirmed) {
+                  m_linkService->confirmBluetoothPairing(request.passkey, [this, show, id, name = asking->alias](bool confirmed) {
                     // The question may have ended, and another one come, while the phone was asked.
                     if (bluetoothAgent() == nullptr || bluetoothAgent()->pendingRequest().id != id) {
                       return;
                     }
                     if (confirmed) {
                       bluetoothAgent()->acceptConfirm(id);
+                      notify::info(
+                          i18n::tr("notifications.internal.link"),
+                          i18n::tr("notifications.internal.link-bluetooth-paired", "device", name),
+                          i18n::tr("notifications.internal.link-bluetooth-paired-body"),
+                          NoticeTarget::SettingsPage{"bluetooth"}, "andromeda-glyph:bluetooth"
+                      );
                     } else {
                       show();
                     }
@@ -1577,7 +1588,7 @@ void Application::startModem() {
 // PipeWire and WirePlumber need no compositor: they connect before the first Wayland round trip, which waits until the
 // compositor's event loop runs.
 void Application::startAudioServices() {
-  m_pipewireModule = m_services.add<PipeWireModule>();
+  m_pipewireModule = m_services.add<PipeWireModule>(m_fileWatcher);
   if (!m_services.start(m_configService.config())) {
     kLog.error("service modules: {}", m_services.error());
   }
@@ -1586,7 +1597,7 @@ void Application::startAudioServices() {
     return;
   }
   try {
-    m_wirePlumberMixer = std::make_unique<WirePlumberMixer>();
+    m_wirePlumberMixer = std::make_unique<WirePlumberMixer>([svc = pipewire()] { return svc->serverConnected(); });
     pipewire()->setWirePlumberMixer(m_wirePlumberMixer.get());
     m_wirePlumberMixer->setChangeCallback([svc = pipewire()](std::uint32_t id, float volume, bool muted) {
       svc->onMixerVolumeChanged(id, volume, muted);

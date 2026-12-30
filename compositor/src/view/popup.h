@@ -1,8 +1,8 @@
 #pragma once
+#include "chrome/opening_look.h"
+#include "chrome/popup_motion.h"
 #include "core/animation.h"
-#include "layer/opening_look.h"
 #include "scene/dsk_glass.h"
-#include "scene/popup_motion.h"
 #include "scene/surface_blur.h"
 #include "util/scene_node_ref.h"
 
@@ -13,22 +13,26 @@
 struct wlr_xdg_popup;
 struct wlr_xdg_popup_configure;
 struct wlr_scene_tree;
+struct wlr_surface;
 
 namespace andromeda {
 
   class Output;
-  class Server;
+  struct ModelContext;
 
   // A popup of this desktop's own clients draws the glass shape it declares over dsk_surface_v1, like a layer surface:
   // true rounded corners, its tint raised by the backdrop density. Other popups draw their client blur region, and the
   // compositor opens and closes them (PopupMotion).
   class Popup : public Animatable {
   public:
-    explicit Popup(
-        wlr_xdg_popup* popup, wlr_scene_tree* parentTree = nullptr, wlr_scene_tree* captureTree = nullptr,
-        Server* server = nullptr
-    );
+    // `parentTree` null: the parent's own scene tree. `captureTree` null: no window capture shows this popup.
+    Popup(const ModelContext& model, wlr_xdg_popup* popup, wlr_scene_tree* parentTree, wlr_scene_tree* captureTree);
     ~Popup() override;
+
+    // The scene tree of the window or popup that `popup` names as its parent; null when that one has none, or no longer.
+    static wlr_scene_tree* parentTree(const wlr_xdg_popup* popup);
+    // The scene tree of the live popup on `surface`, else null.
+    static wlr_scene_tree* treeOf(const wlr_surface* surface);
 
     Popup(const Popup&) = delete;
     Popup& operator=(const Popup&) = delete;
@@ -77,8 +81,8 @@ namespace andromeda {
     void handleDestroy();
     void refreshWindowCapture() const;
 
+    const ModelContext& m_model;
     wlr_xdg_popup* m_popup = nullptr;
-    Server* m_server = nullptr;
     SurfaceBlur m_blur;
     SurfaceShadow m_shadow;
     DskGlass m_glass;
@@ -86,8 +90,10 @@ namespace andromeda {
     RoleInks m_inks;
     std::optional<DskSurfaceManager::AnnouncedGlass> m_announced;
     OpeningLook m_look;
-    // The tree of the toplevel or layer surface at the root of this popup's chain, and this popup's surfaces.
+    // The tree of the toplevel or layer surface at the root of this popup's chain, this popup's own tree, which goes with
+    // its parent's, and this popup's surfaces.
     SceneNodeRef<wlr_scene_tree> m_host;
+    SceneNodeRef<wlr_scene_tree> m_tree;
     SceneNodeRef<wlr_scene_tree> m_surfaces;
     PopupMotion m_motion;
     // Its client animates its popups itself.

@@ -4,6 +4,7 @@
 #include "config/config_service.h"
 #include "protocols/toml.h"
 #include "wayland/wayland_connection.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -707,6 +708,45 @@ namespace {
     expect(issues.empty(), "a look that is gone gave a reminder");
   }
 
+  void checkLockEyeMigration() {
+    const auto migrated = [](std::string_view text, const toml::table& base = kNoBase) {
+      toml::table root = toml::parse(text);
+      andromeda::config::schema::Diagnostics diag;
+      (void)andromeda::config::applyPendingConfigMigrations(root, base, 39, diag);
+      expect(!diag.hasErrors(), "the lock eye migration produced an error");
+      return root;
+    };
+    expect(!migrated("[dock]\nradius = 8\n")["lockscreen"], "an untouched logo wrote a setting");
+    const toml::table on = migrated("[lockscreen]\nlogo = true\n");
+    expect(on["lockscreen"]["logo"].value<bool>() == true && on["lockscreen"].as_table()->size() == 1,
+           "a logo that was switched on changed");
+    const toml::table off = migrated("[lockscreen]\nlogo = false\n");
+    expect(off["lockscreen"]["logo"].value<bool>() == false, "a logo that was switched off came on");
+    expect(off["lockscreen"]["logo_on_login"].value<bool>() == false, "the login screen's logo came back on");
+    expect(off["lockscreen"]["eye"].value<bool>() == false, "a logo that was switched off brought the eye");
+    const toml::table base = toml::parse("[lockscreen]\nlogo = false\n");
+    expect(migrated("[dock]\nradius = 8\n", base)["lockscreen"]["logo_on_login"].value<bool>() == false,
+           "a logo off in config.toml came back on the login screen");
+    expect(!migrated("[lockscreen]\nlogo = true\n", base)["lockscreen"]["eye"], "a saved logo lost to config.toml's");
+
+    // A file from before the menu bar's step runs both; one that already ran it still gets this one.
+    const std::string both = "[lockscreen]\nlogo = false\n[bar.default]\nstart = [\"brand\", \"macos_app\"]\n"
+                             "center = []\nend = [\"stats\", \"live_capsules\", \"tray\", \"group:tools\", "
+                             "\"group:status\", \"launcher_button\", \"control_center_button\", \"macos_clock\", "
+                             "\"notifications\"]\n";
+    for (const int version : {39, 40}) {
+      toml::table root = toml::parse(both);
+      andromeda::config::schema::Diagnostics diag;
+      const int reached = andromeda::config::applyPendingConfigMigrations(root, kNoBase, version, diag);
+      expect(reached == 42 && !diag.hasErrors(), "a file did not reach version 42");
+      expect(root["lockscreen"]["eye"].value<bool>() == false, "the lock eye's step was skipped");
+      expect(
+          root["widget"]["stats"]["enabled"].value<bool>().has_value() == (version == 39),
+          "the menu bar's step ran on the wrong version"
+      );
+    }
+  }
+
   void checkPluginSourcesMigration() {
     const auto migrate = [](std::string_view text, const toml::table& base) {
       toml::table root = toml::parse(text);
@@ -922,6 +962,7 @@ namespace {
 
     expect(andromeda::config::isRetiredConfigPath("shell.show_close_buttons"), "isRetiredConfigPath missed shell key");
     expect(andromeda::config::isRetiredConfigPath("shell.shadow.direction"), "isRetiredConfigPath missed shell.shadow.direction");
+    expect(andromeda::config::isRetiredConfigPath("shell.shelf"), "isRetiredConfigPath missed the Shelf's look");
     expect(andromeda::config::isRetiredConfigPath("dock.monitor.DP-1.active_scale"), "isRetiredConfigPath missed dock monitor key");
     expect(andromeda::config::isRetiredConfigPath("bar.main.monitor.DP-1.dead_zone.actions.left"), "isRetiredConfigPath missed bar dead_zone action");
     expect(andromeda::config::isRetiredConfigPath("bar.main.monitor.DP-1.layer"), "isRetiredConfigPath missed bar monitor layer");
@@ -1023,12 +1064,13 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(config_migration) {
   checkChromeHideMigration();
   checkPluginSourcesMigration();
   checkDockPlaceMigration();
   checkStatsMigration();
   checkPlainMenuBarMigration();
+  checkLockEyeMigration();
   checkLockedScreenOffMigration();
   checkKeyboardOpenMigration();
   checkKeyboardLookMigration();

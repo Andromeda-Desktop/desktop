@@ -1,14 +1,20 @@
 #include "input/seat.h"
 
-#include "input/input_settings.h"
+#include "core/render_device.h"
+#include "core/session_state.h"
 #include "input/cursor.h"
 #include "input/input_capture.h"
-#include "input/keyboard_layout.h"
 #include "input/toplevel_drag.h"
 #include "output/output.h"
+#include "output/screens.h"
+#include "policy/policy_context.h"
 #include "protocols/uri.h"
-#include "server/desktop_shell.h"
-#include "server/server.h"
+#include "scene/scene_layers.h"
+#include "seat/focus.h"
+#include "seat/keyboard_layout.h"
+#include "seat/keyboards.h"
+#include "settings/input_settings.h"
+#include "shell_link/desktop_shell.h"
 #include "wlr.h"
 
 namespace {
@@ -28,11 +34,11 @@ namespace {
 
 namespace andromeda {
 
-  Seat::Seat(Server& server) : m_server(&server) {
-    m_seat = wlr_seat_create(m_server->display(), "seat0");
+  Seat::Seat(const PolicyContext& context) : m_context(context) {
+    m_seat = wlr_seat_create(m_context.model.device.display(), "seat0");
     m_primarySelectionEnabled = inputSettings().middleClickPaste;
 
-    m_cursorShapeManager = wlr_cursor_shape_manager_v1_create(m_server->display(), 2);
+    m_cursorShapeManager = wlr_cursor_shape_manager_v1_create(m_context.model.device.display(), 2);
     m_requestSetShape.notify = onRequestSetShape;
     wl_signal_add(&m_cursorShapeManager->events.request_set_shape, &m_requestSetShape);
 
@@ -53,7 +59,7 @@ namespace andromeda {
 
     m_startDrag.notify = onStartDrag;
     wl_signal_add(&m_seat->events.start_drag, &m_startDrag);
-    m_toplevelDrags = std::make_unique<ToplevelDragManager>(server);
+    m_toplevelDrags = std::make_unique<ToplevelDragManager>(context);
 
     m_standIn.reset(new wlr_keyboard{});
     wlr_keyboard_init(m_standIn.get(), &kStandInKeyboardImpl, "Andromeda without a keyboard");
@@ -119,21 +125,23 @@ namespace andromeda {
     auto* drag = m_seat->drag;
     auto* keyboard = wlr_seat_get_keyboard(m_seat);
     const bool alt = keyboard && (wlr_keyboard_get_modifiers(keyboard) & WLR_MODIFIER_ALT) != 0;
-    if (auto* shell = m_server->desktopShell()) {
-      shell->sendDragEnded(m_shelfId, dropped && !m_server->sessionLocked(), alt,
-                           drag && drag->seat_client ? drag->seat_client->client : nullptr);
+    if (auto* shell = m_context.parts.desktopShell.get()) {
+      shell->sendDragEnded(
+          m_shelfId, dropped && !m_context.model.session.locked(), alt,
+          drag && drag->seat_client ? drag->seat_client->client : nullptr
+      );
     }
   }
 
   void Seat::updateShelfDrag() {
     if (!m_shelfKinds) return;
     auto* drag = pointerDrag(m_seat);
-    if (drag == nullptr || m_server->sessionLocked() || !m_server->desktopShell()) {
+    if (drag == nullptr || m_context.model.session.locked() || !m_context.parts.desktopShell.get()) {
       finishShelfDrag(false);
       return;
     }
-    const auto* cursor = m_server->cursor()->wlr();
-    const auto* out = m_server->outputAt(cursor->x, cursor->y);
+    const auto* cursor = m_context.parts.cursor->wlr();
+    const auto* out = m_context.model.screens.at(cursor->x, cursor->y);
     const char* name = out ? out->wlr()->name : "";
     const bool same = m_shelfAnnounced && m_shelfOutput == name;
     bool right = false;
@@ -145,8 +153,9 @@ namespace andromeda {
     if (same && right == m_shelfRight) return;
     m_shelfOutput = name;
     m_shelfRight = right;
-    m_shelfAnnounced = m_server->desktopShell()->sendDragLocation(
-        m_shelfId, name, right, m_shelfKinds, drag->seat_client ? drag->seat_client->client : nullptr);
+    m_shelfAnnounced = m_context.parts.desktopShell->sendDragLocation(
+        m_shelfId, name, right, m_shelfKinds, drag->seat_client ? drag->seat_client->client : nullptr
+    );
     if (!m_shelfAnnounced) m_shelfKinds = 0;
   }
 
@@ -180,7 +189,7 @@ namespace andromeda {
 
     m_primarySelectionEnabled = enabled;
     if (!enabled && m_seat->primary_selection_source != nullptr) {
-      wlr_seat_set_primary_selection(m_seat, nullptr, wl_display_next_serial(m_server->display()));
+      wlr_seat_set_primary_selection(m_seat, nullptr, wl_display_next_serial(m_context.model.device.display()));
     }
   }
 
@@ -198,9 +207,10 @@ namespace andromeda {
 
   void Seat::applyKeymap() {
     const InputSettings::Keyboard& settings = inputSettings().keyboard;
-    xkb_keymap* keymap = m_server->compileKeymap(resolveXkbNames(settings, nullptr, m_server->systemKeymap()));
+    xkb_keymap* keymap =
+        m_context.keyboards.compileKeymap(resolveXkbNames(settings, nullptr, m_context.keyboards.systemKeymap()));
     if (keymap == nullptr) {
-      keymap = m_server->compileKeymap({}); // a layout that does not exist: any keymap keeps the apps running
+      keymap = m_context.keyboards.compileKeymap({}); // a layout that does not exist: any keymap keeps the apps running
     }
     if (keymap != nullptr && !wlr_keyboard_keymaps_match(m_standIn->keymap, keymap)) {
       wlr_keyboard_set_keymap(m_standIn.get(), keymap);
@@ -277,7 +287,7 @@ namespace andromeda {
     // Recorded even while the compositor owns the cursor, so ending that
     // override replays the client's cursor instead of making it resend one.
     if (ownsPointerCursor(event->seat_client)) {
-      m_server->cursor()->setCursorSurface(
+      m_context.parts.cursor->setCursorSurface(
           event->surface, event->hotspot_x, event->hotspot_y, event->seat_client->client
       );
     }
@@ -308,9 +318,9 @@ namespace andromeda {
       return;
     }
     if (pointer) {
-      m_server->cursor()->setCursorShape(name, event->seat_client->client);
-    } else if (!m_server->cursor()->compositorOwnsCursor()) {
-      m_server->cursor()->setXcursor(name);
+      m_context.parts.cursor->setCursorShape(name, event->seat_client->client);
+    } else if (!m_context.parts.cursor->compositorOwnsCursor()) {
+      m_context.parts.cursor->setXcursor(name);
     }
   }
 
@@ -324,7 +334,7 @@ namespace andromeda {
       }
     }
     notifyPointerModifiers();
-    m_server->cursor()->notePointerFocusChange(event->new_surface);
+    m_context.parts.cursor->notePointerFocusChange(event->new_surface);
   }
 
   void Seat::notifyPointerModifiers(bool clear) {
@@ -332,7 +342,7 @@ namespace andromeda {
     // needs modifiers, without receiving keyboard focus or key events.
     const auto* drag = pointerDrag(m_seat);
     wlr_seat_client* client = drag != nullptr ? drag->focus_client : m_seat->pointer_state.focused_client;
-    if (!clear && m_server->sessionLocked()) {
+    if (!clear && m_context.model.session.locked()) {
       wlr_surface* surface = drag != nullptr ? drag->focus : m_seat->pointer_state.focused_surface;
       if (surface == nullptr || wlr_session_lock_surface_v1_try_from_wlr_surface(surface) == nullptr) {
         return;
@@ -343,7 +353,7 @@ namespace andromeda {
 
   bool Seat::cancelPointerDrag() {
     wlr_drag* drag = pointerDrag(m_seat);
-    if (drag == nullptr || m_server->sessionLocked()) {
+    if (drag == nullptr || m_context.model.session.locked()) {
       return false;
     }
     // Either way wlroots frees the drag and gives the pointer and the keyboard back.
@@ -356,7 +366,8 @@ namespace andromeda {
   }
 
   void Seat::sendPointerModifiers(wlr_seat_client* client, bool clear) {
-    const bool capturing = m_server->inputCapture() != nullptr && (m_server->inputCapture()->capabilities() & 1U) != 0;
+    const bool capturing =
+        m_context.parts.inputCapture != nullptr && (m_context.parts.inputCapture->capabilities() & 1U) != 0;
     if (capturing && !clear) {
       return;
     }
@@ -375,7 +386,10 @@ namespace andromeda {
     // A reset must work after keyboard removal, and a lock-time leave must
     // not expose lock/layout state to the old normal client.
     wlr_keyboard_modifiers modifiers{};
-    if (keyboard != nullptr && keyboard->keymap != nullptr && !capturing && !(clear && m_server->sessionLocked())) {
+    if (keyboard != nullptr
+        && keyboard->keymap != nullptr
+        && !capturing
+        && !(clear && m_context.model.session.locked())) {
       modifiers = keyboard->modifiers;
     }
     const uint32_t serial = wlr_seat_client_next_serial(client);
@@ -435,7 +449,10 @@ namespace andromeda {
     wl_signal_add(&drag->events.drop, &m_dragDrop);
     updateDragModifierClient(pointerDrag(m_seat) != nullptr ? drag->focus_client : nullptr);
     notifyPointerModifiers();
-    if (pointerDrag(m_seat) && drag->source && !m_server->sessionLocked() && m_server->desktopShell()) {
+    if (pointerDrag(m_seat)
+        && drag->source
+        && !m_context.model.session.locked()
+        && m_context.parts.desktopShell.get()) {
       const auto& types = drag->source->mime_types;
       auto** names = static_cast<char**>(types.data);
       for (size_t i = 0; i < types.size / sizeof(char*); ++i) {
@@ -446,16 +463,16 @@ namespace andromeda {
       }
       if (++m_shelfId == 0) ++m_shelfId;
     }
-    m_server->cursor()->handleDataDragStarted();
+    m_context.parts.cursor->handleDataDragStarted();
     m_toplevelDrags->start(drag);
     if (drag->icon == nullptr) {
       return;
     }
     // Scene node is destroyed with the icon; no extra listener needed.
-    wlr_scene_drag_icon_create(m_server->dragIconTree(), drag->icon);
+    wlr_scene_drag_icon_create(m_context.model.layers.dragIcon(), drag->icon);
     wlr_scene_node_set_position(
-        &m_server->dragIconTree()->node, static_cast<int>(m_server->cursor()->wlr()->x),
-        static_cast<int>(m_server->cursor()->wlr()->y)
+        &m_context.model.layers.dragIcon()->node, static_cast<int>(m_context.parts.cursor->wlr()->x),
+        static_cast<int>(m_context.parts.cursor->wlr()->y)
     );
   }
 
@@ -470,8 +487,8 @@ namespace andromeda {
     m_dragDestroy.link.next = nullptr;
     m_dragDestroy.link.prev = nullptr;
     m_toplevelDrags->finish();
-    m_server->cursor()->handleDataDragEnded();
-    m_server->restoreActivatedViewKeyboardFocus();
+    m_context.parts.cursor->handleDataDragEnded();
+    m_context.focus.restoreActivatedViewKeyboardFocus();
   }
 
 } // namespace andromeda

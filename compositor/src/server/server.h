@@ -1,29 +1,40 @@
 #pragma once
-#include "config/value_parse.h"
+#include "chrome/popup_motion.h"
 #include "core/activation_context.h"
-#include "protocols/action_trail.h"
-#include "protocols/latest_request.h"
 #include "core/application_scope.h"
+#include "core/auto_rotate.h"
 #include "core/dirty.h"
+#include "core/render_device.h"
 #include "core/screencast_consent.h"
-#include "core/session_activity.h"
-#include "input/keyboard_layout.h"
+#include "core/session_state.h"
 #include "input/lid_state.h"
-#include "input/modifier_tap.h"
-#include "input/shortcuts_inhibit.h"
-#include "input/surface_layouts.h"
-#include "output/auto_rotate.h"
+#include "model/activity_port.h"
+#include "model/layer_surfaces.h"
+#include "model/model_context.h"
+#include "model/model_events.h"
+#include "model/model_ports.h"
+#include "model/output_policy_port.h"
+#include "model/overlay_port.h"
 #include "output/connector_hdr_state.h"
 #include "output/enable_overrides.h"
+#include "output/screens.h"
+#include "policy/policy_context.h"
+#include "policy/server_requests.h"
+#include "protocols/latest_request.h"
 #include "scene/effect_registry.h"
-#include "scene/effect_selection.h"
-#include "server/focus.h"
+#include "scene/effect_slots.h"
+#include "scene/scene_layers.h"
+#include "seat/keyboard_layout.h"
+#include "server/front_door.h"
 #include "server/hang_watch.h"
 #include "server/xdg_session_state.h"
+#include "settings/value_parse.h"
+#include "surface/client_protocols.h"
+#include "surface/first_map_launch_receipt.h"
+#include "surface/presence.h"
 #include "util/tracked.h"
-#include "view/first_map_launch_receipt.h"
-#include "view/presence.h"
-#include "view/registry.h"
+#include "view/windows.h"
+#include "workspace/displaced_windows.h"
 
 extern "C" {
 #include <wlr/util/box.h>
@@ -53,7 +64,6 @@ struct wlr_compositor;
 struct wlr_content_type_manager_v1;
 struct wlr_data_control_manager_v1;
 struct wlr_ext_data_control_manager_v1;
-struct wlr_image_description_v1_data;
 struct wlr_ext_foreign_toplevel_handle_v1;
 struct wlr_ext_foreign_toplevel_list_v1;
 struct wlr_ext_foreign_toplevel_image_capture_source_manager_v1;
@@ -164,19 +174,13 @@ namespace andromeda {
   // occlusion only from a long callback gap, and a slow tick reads as a slow display that drops video frames. The tick
   // runs only while such a view has a callback pending; its next commit with a callback arms it again.
   inline constexpr int kBackgroundFrameIntervalMs = 100;
-  // Longest windows_resize.wait_for_redraw holds a reflow for its clients before it switches without them.
-  inline constexpr double kRedrawWaitMs = 150.0;
   inline constexpr std::string_view kLaunchTokenEnvironment = "ANDROMEDA_LAUNCH_TOKEN";
-
-  // The pid of the process owning a surface's Wayland connection, or -1 when the surface has no client or the kernel
-  // cannot represent that pid in the compositor's pid namespace.
-  [[nodiscard]] pid_t surfaceClientPid(const wlr_surface* surface);
 
   enum class WheelDirection;
   struct Keybind;
-  // Input: the user's own key, wheel, tap or hot corner ran the action. Program: IPC or the compositor itself.
-  // SeatPress is the initial key press on a hardware keyboard, not repeats, gestures or virtual devices.
-  enum class KeybindSource : uint8_t { Input, Program, SeatPress };
+  class Keybinds;
+  class KeyDispatch;
+  class Keyboards;
 
   class AssistKeyboard;
   class AssistPointer;
@@ -193,14 +197,12 @@ namespace andromeda {
   class ConfigWatcher;
   class DesktopSettingsManager;
   class DesktopOutputManager;
-  class CommitTimingManager;
   class DesktopShell;
   class GlobalShortcutService;
   class BackgroundEffectManager;
   class DskSurfaceManager;
   class XdgSessionManager;
   class GreeterChild;
-  class FifoManager;
   class AppMenuRegistry;
   class FocusGrabManager;
   class ToplevelThumbnailManager;
@@ -212,23 +214,26 @@ namespace andromeda {
   class ShmResidencyBarrier;
   class SyncobjSupersededRelease;
   class SyncobjUnmapRelease;
-  class GrowMotion;
   class HintRect;
-  class PopupReturn;
   class Keyboard;
-  class KeyboardLeds;
   class KeyboardLift;
   class LayerSurface;
   class Output;
   class OutputConfigurator;
   class Overview;
+  class OverviewPort;
+  class PointerPort;
+  class XwaylandPort;
+  class LockPort;
+  class StillPort;
+  class ColorPort;
+  class MagnifierPort;
   class Seat;
   class SessionLock;
   class StillCapture;
   class View;
   class Workspace;
   class WorkspaceGroup;
-  struct DisplacedWorkspace;
   struct WorkspaceLaunchAnchor;
   class ScratchpadManager;
   class ConfigBanner;
@@ -239,15 +244,23 @@ namespace andromeda {
   class SnapFlyout;
   class TitleBarMotion;
   class SnapAssist;
-  class Ipc;
   class Provider;
   class SocketRecovery;
+  class FocusPort;
+  struct SsdFrameHit;
+  enum class FocusReason : uint8_t;
+  enum class KeyboardGrab : uint8_t;
 
-  class Server {
+  class Server;
+  using FrontDoorFactory = std::unique_ptr<FrontDoor> (*)(Server& server);
+
+  class Server final : private ModelEvents,
+                       private ActivityPort,
+                       private OutputPolicyPort,
+                       private OverlayPort,
+                       private ServerRequests {
   public:
-    static constexpr uint32_t kLayerCount = 4;
-
-    Server();
+    explicit Server(FrontDoorFactory frontDoor);
     ~Server();
 
     Server(const Server&) = delete;
@@ -257,19 +270,32 @@ namespace andromeda {
     // False when the session failed to start after start() returned (the environment import failed).
     [[nodiscard]] bool run();
     void stop();
-    void requestSessionExit();
-    [[nodiscard]] bool exitingSession() const { return m_sessionExit != SessionExit::Idle; }
-    [[nodiscard]] bool stopping() const { return m_stopping; }
+    void requestSessionExit() override;
+    [[nodiscard]] bool exitingSession() const override { return m_sessionExit != SessionExit::Idle; }
 
-    [[nodiscard]] wl_display* display() const { return m_display; }
+    // What windows, screens, workspaces and layer surfaces stand on.
+    [[nodiscard]] const ModelContext& model() const { return m_model; }
+    [[nodiscard]] const PolicyContext& policy() const { return m_policy; }
+    [[nodiscard]] SceneLayers& layers() { return m_layers; }
+
+    // These forward for callers above the model that hold a Server anyway.
+    [[nodiscard]] bool stopping() const { return m_sessionState.stopping(); }
+    [[nodiscard]] bool sessionLocked() const { return m_sessionState.locked(); }
+    [[nodiscard]] SessionActivity activity() const { return m_sessionState.activity(); }
+    [[nodiscard]] LatestRequest::Ticket sessionActivityTicket() const { return m_sessionState.activityTicket(); }
+    [[nodiscard]] wl_display* display() const { return m_device.display(); }
+    [[nodiscard]] wlr_session* session() const { return m_device.session(); }
+    [[nodiscard]] wlr_renderer* renderer() const { return m_device.renderer(); }
+    [[nodiscard]] wlr_allocator* allocator() const { return m_device.allocator(); }
+    [[nodiscard]] wlr_scene* scene() const { return m_layers.scene(); }
+
     // The one app icon cache.
-    ov::AppIcons& appIcons();
+    ov::AppIcons& appIcons() override;
     [[nodiscard]] wlr_compositor* compositor() const { return m_compositor; }
     // Null when general.xwayland is off or the Xwayland server could not be created.
     [[nodiscard]] Xwayland* xwayland() const { return m_xwayland.get(); }
-    // The keymap compiled from `names`, shared by every keyboard that resolves to the same names: each keyboard device
-    // otherwise compiles and keeps its own copy. Returns a new reference the caller unrefs, or null on failure.
-    xkb_keymap* compileKeymap(const XkbNames& names);
+    [[nodiscard]] XwaylandPort& xwaylandPort() const { return *m_ports.xwayland; }
+    void setXwaylandPort(XwaylandPort& port) { m_ports.xwayland = &port; }
     [[nodiscard]] EisInput* eisInput() const { return m_eisInput.get(); }
     [[nodiscard]] InputCapture* inputCapture() const { return m_inputCapture.get(); }
     // Null while no accessibility setting needs to see keys.
@@ -279,120 +305,79 @@ namespace andromeda {
     [[nodiscard]] LargeTextReader* largeText() const { return m_largeText.get(); }
     [[nodiscard]] ScreenReader* screenReader() const { return m_screenReader.get(); }
     [[nodiscard]] Magnifier& magnifier() const { return *m_magnifier; }
-    [[nodiscard]] AssistPointer& assistPointer();
-    [[nodiscard]] bool physicalInputDevice(const wlr_input_device* device) const;
-    [[nodiscard]] bool keyboardKeyConsumed(wlr_keyboard* keyboard, uint32_t keycode) const;
+    [[nodiscard]] MagnifierPort& magnifierPort() const { return *m_ports.magnifier; }
+    void setMagnifierPort(MagnifierPort& port) { m_ports.magnifier = &port; }
+    [[nodiscard]] AssistPointer& assistPointer() override;
+    [[nodiscard]] bool physicalInputDevice(const wlr_input_device* device) const override;
     [[nodiscard]] wlr_backend* backend() const { return m_backend; }
-    [[nodiscard]] wlr_session* session() const { return m_session; }
-    [[nodiscard]] wlr_renderer* renderer() const { return m_renderer; }
-    [[nodiscard]] wlr_allocator* allocator() const { return m_allocator; }
-    [[nodiscard]] wlr_scene* scene() const { return m_scene; }
-    [[nodiscard]] ContentType surfaceContentType(wlr_surface* surface) const;
+    [[nodiscard]] ContentType surfaceContentType(wlr_surface* surface) const override;
     // The security-context metadata for a restricted client, or null for a
     // client on the ordinary socket.
     [[nodiscard]] const wlr_security_context_v1_state* clientSecurityContext(const wl_client* client) const;
-    [[nodiscard]] wlr_export_dmabuf_manager_v1* exportDmabufManager() const { return m_exportDmabufManager; }
     // True while a live cursor session is attached to a capture source of this output.
-    [[nodiscard]] bool hasCopyCaptureFor(const wlr_output* output) const;
+    [[nodiscard]] bool hasCopyCaptureFor(const wlr_output* output) const override;
     // Sends AppsBus `Presenting` when it changes: a non-shell capture session or a mirrored output exists.
-    void updatePresenting();
+    void updatePresenting() override;
     // The game that fills a screen, or null; null while the session is locked.
     [[nodiscard]] View* fullscreenGame() const;
     // Sends AppsBus `Game` and has the QoS tiers follow when fullscreenGame() changes.
-    void updateGame();
-    [[nodiscard]] wlr_tearing_control_manager_v1* tearingControlManager() const { return m_tearingControlManager; }
+    void updateGame() override;
+    void findGameEntry(const std::string& appId) override;
+    [[nodiscard]] wlr_tearing_control_manager_v1* tearingControlManager() const { return m_protocols.tearingControl; }
     [[nodiscard]] ColorManager* colorManager() const { return m_colorManager.get(); }
-    [[nodiscard]] const wlr_image_description_v1_data* surfaceImageDescription(wlr_surface* surface) const;
-    [[nodiscard]] const wlr_image_description_v1_data* surfaceTreeHdrDescription(wlr_surface* surface) const;
-    void updateColorPreferences();
+    [[nodiscard]] ColorPort& colorPort() const { return *m_ports.color; }
+    void setColorPort(ColorPort& port) { m_ports.color = &port; }
     // The blur recipe of appearance.blur; Liquid glass drops the frost's dimming and grain.
     void applyBlurData();
-    [[nodiscard]] wlr_scene_tree* xdgTree() const { return m_xdgTree; }
-    [[nodiscard]] ScratchpadManager* scratchpadManager() const { return m_scratchpadManager.get(); }
-    // Between layer-shell background and bottom: overview wallpaper blur renders
-    // before bottom-layer surfaces so they remain sharp.
-    [[nodiscard]] wlr_scene_tree* overviewBlurTree() const { return m_overviewBlurTree; }
-    // Holds each output's wallpaper blur cache, above the background and bottom layers it caches.
-    [[nodiscard]] wlr_scene_tree* blurCacheTree() const { return m_blurCacheTree; }
-    [[nodiscard]] wlr_scene_tree* desktopCoverTree() const { return m_desktopCoverTree; }
-    [[nodiscard]] wlr_scene_rect* backdrop() const { return m_backdrop; }
-    // Between windows and the drag/insert-hint tree: overview cards render here
-    // while the real window trees are disabled.
-    [[nodiscard]] wlr_scene_tree* overviewTree() const { return m_overviewTree; }
+    [[nodiscard]] ScratchpadManager* scratchpadManager() const { return m_windows.scratchpads(); }
     [[nodiscard]] Overview* overview() const { return m_overview.get(); }
-    [[nodiscard]] ConfigBanner* configBanner() const { return m_configBanner.get(); }
+    // The overview as windows, screens and workspaces reach it: noOverview() while none exists.
+    [[nodiscard]] OverviewPort& overviewPort() const { return *m_ports.overview; }
+    void setOverviewPort(OverviewPort& port) { m_ports.overview = &port; }
     [[nodiscard]] ShellNotice* shellNotice() const { return m_shellNotice.get(); }
     [[nodiscard]] FpsOverlay* fpsOverlay() const { return m_fpsOverlay.get(); }
     [[nodiscard]] QuitConfirm* quitConfirm() const { return m_quitConfirm.get(); }
     [[nodiscard]] SnapFlyout* snapFlyout() const { return m_snapFlyout.get(); }
     [[nodiscard]] SnapAssist* snapAssist() const { return m_snapAssist.get(); }
     // Closes the Snap Layouts flyout and ends snap assist: on lock, workspace switch, overview open, output removal.
-    void dismissSnapChrome();
+    void dismissSnapChrome() override;
     // Shows the Snap Layouts flyout for `view`: at the window's top centre, or at (x, y) when given (layout coordinates).
-    void openSnapLayouts(View& view, bool keyboard, std::optional<std::pair<int, int>> at = std::nullopt);
-    // Above xdg windows, below layer-shell top/overlay (drag/drop insert hint).
-    [[nodiscard]] wlr_scene_tree* dragTree() const { return m_dragTree; }
-    // Parent for wl_data_device drag icons; moved to the cursor while a drag is active.
-    [[nodiscard]] wlr_scene_tree* dragIconTree() const { return m_dragIconTree; }
-    // Creates the border light layer once the scene exists, or destroys it and unregisters it from the scene.
-    void setEffectLightLayer(bool present);
-    // Above top panels, below overlay/lock (fullscreen xdg views).
-    [[nodiscard]] wlr_scene_tree* fullscreenTree() const { return m_fullscreenTree; }
-    [[nodiscard]] wlr_scene_tree* pinnedTree() const { return m_pinnedTree; }
-    // Override-redirect X11 windows (menus, tooltips, drag icons), above every window.
-    [[nodiscard]] wlr_scene_tree* xwaylandUnmanagedTree() const { return m_xwaylandUnmanagedTree; }
-    [[nodiscard]] wlr_scene_tree* imPopupTree() const { return m_imPopupTree; }
-    [[nodiscard]] wlr_scene_tree* lockTree() const { return m_lockTree; }
-    [[nodiscard]] wlr_scene_tree* heldFrameTree() const { return m_heldFrameTree; }
-    // Above the held frame and the lock: the black screen corners (scene/screen_corners.h).
-    [[nodiscard]] wlr_scene_tree* screenCornersTree() const { return m_screenCornersTree; }
-    // Above everything: the held pictures of a capture still and its overlay (output/screen_freeze.h).
-    [[nodiscard]] wlr_scene_tree* stillTree() const { return m_stillTree; }
+    void openSnapLayouts(View& view, bool keyboard, std::optional<std::pair<int, int>> at = std::nullopt) override;
     [[nodiscard]] StillCapture* stillCapture() const { return m_stillCapture.get(); }
-    // Puts the screen corners back above a tree that was just raised to the top.
-    void raiseScreenCorners();
+    [[nodiscard]] StillPort& stillPort() const { return *m_ports.still; }
+    void setStillPort(StillPort& port) { m_ports.still = &port; }
     // Brings the screen corners in line with [screen_corners] and the output layout.
-    void syncScreenCorners();
-    [[nodiscard]] ScreenCorners* screenCorners() const { return m_screenCorners.get(); }
-    [[nodiscard]] wlr_scene_tree* shellLayerTree(uint32_t layer) const;
-    [[nodiscard]] wlr_output_layout* outputLayout() const { return m_outputLayout; }
-    [[nodiscard]] wlr_scene_output_layout* sceneLayout() const { return m_sceneLayout; }
+    void syncScreenCorners() override;
+    [[nodiscard]] wlr_output_layout* outputLayout() const { return m_screens.layout(); }
     [[nodiscard]] InputMethodRelay* inputMethodRelay() const { return m_inputMethodRelay.get(); }
     [[nodiscard]] KeyboardLift* keyboardLift() const { return m_keyboardLift.get(); }
     [[nodiscard]] Seat* seat() const { return m_seat.get(); }
     [[nodiscard]] Cursor* cursor() const { return m_cursor.get(); }
+    // The pointer as windows, screens and workspaces reach it: noPointer() while none exists.
+    [[nodiscard]] PointerPort& pointerPort() const { return *m_ports.pointer; }
+    void setPointerPort(PointerPort& port) { m_ports.pointer = &port; }
     [[nodiscard]] EffectRegistry& effects() { return m_effects; }
     [[nodiscard]] const EffectRegistry& effects() const { return m_effects; }
-    [[nodiscard]] EffectSlot& cursorEffectSlot() { return m_cursorEffectSlot; }
-    [[nodiscard]] const EffectSlot& cursorEffectSlot() const { return m_cursorEffectSlot; }
-    [[nodiscard]] EffectHoldCounts effectHoldCounts(const EffectPool& pool, const EffectSlot* excluded = nullptr) const;
-    [[nodiscard]] std::vector<std::string> runtimeEffectSelectors() const;
-    [[nodiscard]] std::vector<View*> sortedEffectViews() const;
-    void resolveEffectSlot(EffectSlot& slot, EffectKind kind, bool active = true);
-    void resolveOutputEffect(Output& output);
-    void reconcileEffectSelections();
-    [[nodiscard]] EffectSlotActionResult
-    applyEffectAction(EffectSlot& slot, EffectKind kind, EffectSlotAction action, std::string_view argument);
-    // Nested callbacks can change focus/rules while rendering. Such changes
-    // defer effect selection to the owning view's idle callback.
-    [[nodiscard]] bool handlingOutputFrame() const { return m_outputFrameDepth != 0; }
-    void beginOutputFrame() { ++m_outputFrameDepth; }
-    void endOutputFrame() { --m_outputFrameDepth; }
+    [[nodiscard]] EffectSlots& effectSlots() { return m_effectSlots; }
+    [[nodiscard]] const EffectSlots& effectSlots() const { return m_effectSlots; }
 
     [[nodiscard]] AnimationLoop& animationLoop() const { return *m_animationLoop; }
-    [[nodiscard]] CloseSnapshots& closeSnapshots() const { return *m_closeSnapshots; }
+    [[nodiscard]] CloseSnapshots& closeSnapshots() const { return m_windows.closeSnapshots(); }
     [[nodiscard]] OutputConfigurator& outputConfigurator() const { return *m_outputConfigurator; }
     // The frame's animation work: one pass of the loop in one scene update, then the finished pictures go. Reports
     // whether anything is still animating.
-    bool tickAnimations(double nowMsec);
+    bool tickAnimations(double nowMsec) override;
     // No animation is running, no workspace has an arrange waiting for the next frame, no output waits for a program
     // to draw a part again, and every mapped window has committed its latest configure.
     [[nodiscard]] bool settled() const;
     // Counts configured-state requests: an IPC reply waits for the configured work its request started.
-    void noteConfiguredRequest() { ++m_configuredCount; }
+    void noteConfiguredRequest() override { ++m_configuredCount; }
     [[nodiscard]] uint64_t configuredRequests() const { return m_configuredCount; }
     [[nodiscard]] bool configuredWorkPending() const;
-    [[nodiscard]] const std::optional<OutputMode>& pendingOutputMode() const { return m_pendingOutputMode; }
+    [[nodiscard]] const std::optional<OutputMode>& pendingOutputMode() const override { return m_pendingOutputMode; }
+    // After a resume, a VT switch back or a screen that powers on: draws every shown output, and 5 s later names each one
+    // that presented nothing and gets it going again.
+    void checkFirstFrames();
 #ifdef ANDROMEDA_TEST_IPC
     // Freeze, move and resume the animation clock, and schedule a frame on every output. Moving is false when the
     // clock is not frozen.
@@ -424,7 +409,6 @@ namespace andromeda {
     // A tap at a point of the pretend touchscreen, 0 to 1 on both axes; false without one.
     bool tapForTest(double x, double y);
 #endif
-    [[nodiscard]] Ipc* ipc() const { return m_ipc.get(); }
     [[nodiscard]] const ScreenCastCommand& screenCastCommand() const { return m_screenCastCommand; }
     void setScreenCastActive(bool active);
     void clearScreenCastTarget();
@@ -433,159 +417,102 @@ namespace andromeda {
     bool followScreenCastWindow(std::string* error = nullptr);
     bool followScreenCastOutput(std::string* error = nullptr);
     void stopFollowingScreenCast();
-    void confirmScreenCastDynamic();
-    void confirmInputEmulation();
-    void confirmInputCapture(bool remember = false);
-    void confirmLayerShellAccess(bool remember = false);
+    void confirmScreenCastDynamic() override;
+    void confirmInputEmulation() override;
+    void confirmInputCapture(bool remember = false) override;
+    void confirmLayerShellAccess(bool remember = false) override;
     // Forgets a remembered or session answer (`all` for every app) and closes the app's layer surfaces.
     // `done` runs on the event loop once the store answered: false when the app was neither remembered nor allowed
     // this session, or the state write failed.
     void revokeLayerShellAccess(std::string_view app, std::function<void(bool revoked)> done);
     [[nodiscard]] const LayerShellPermissions& layerShellPermissions() const { return *m_layerShellPermissions; }
     // A sandboxed app's last surface awaiting layer-shell access is gone.
-    void layerShellRequestGone(const std::string& app);
-    void dismissConfirmation();
-    [[nodiscard]] HintRect& insertHint();
-    void hideInsertHint();
-    [[nodiscard]] uint64_t uptimeMs() const;
+    void layerShellRequestGone(const std::string& app) override;
+    void dismissConfirmation() override;
+    [[nodiscard]] HintRect& insertHint() override;
+    void hideInsertHint() override;
     [[nodiscard]] SessionLock* sessionLock() const { return m_sessionLock.get(); }
-    ConnectorHdrState& connectorHdrState() { return m_connectorHdrState; }
-    [[nodiscard]] bool sessionLocked() const { return locked(m_activity); }
-    [[nodiscard]] ActivationContext activationContext() const { return {m_activationLockEpoch.ticket().id, !sessionLocked()}; }
+    [[nodiscard]] LockPort& lockPort() const { return *m_ports.lock; }
+    void setLockPort(LockPort& port) { m_ports.lock = &port; }
+    ConnectorHdrState& connectorHdrState() override { return m_connectorHdrState; }
     // A lock client was granted the lock and the desktop still shows: key presses belong to nobody.
-    [[nodiscard]] bool lockPending() const;
-    [[nodiscard]] SessionActivity activity() const { return m_activity; }
-    // Proof from a prior lock/sleep/session transition cannot be revived by returning to Active.
-    [[nodiscard]] LatestRequest::Ticket sessionActivityTicket() const { return m_sessionActivityEpoch.ticket(); }
-    [[nodiscard]] const std::string& activeSubmap() const {
-      static const std::string empty;
-      return m_activeSubmaps.empty() ? empty : m_activeSubmaps.back();
-    }
-    // Distinct from activeSubmap(): the stack can hold an entry whose name is
-    // empty, and the submap-reset action keys off depth, not the name.
-    [[nodiscard]] bool inSubmap() const { return !m_activeSubmaps.empty(); }
-    void pushSubmap(const std::string& name);
-    void popSubmap();
-    [[nodiscard]] wlr_foreign_toplevel_manager_v1* foreignToplevelManager() const { return m_foreignToplevelManager; }
-    [[nodiscard]] wlr_ext_foreign_toplevel_list_v1* extForeignToplevelList() const { return m_extForeignToplevelList; }
-    [[nodiscard]] wlr_ext_workspace_manager_v1* workspaceManager() const { return m_workspaceManager; }
-    [[nodiscard]] wlr_gamma_control_manager_v1* gammaManager() const { return m_gammaManager; }
-    [[nodiscard]] wlr_pointer_constraints_v1* pointerConstraints() const { return m_pointerConstraints; }
-    [[nodiscard]] wlr_relative_pointer_manager_v1* relativePointerManager() const { return m_relativePointerManager; }
-    [[nodiscard]] wlr_pointer_gestures_v1* pointerGestures() const { return m_pointerGestures; }
+    [[nodiscard]] bool lockPending() const override;
+    [[nodiscard]] bool desktopCovered() const override;
     [[nodiscard]] wlr_virtual_pointer_manager_v1* virtualPointerManager() const { return m_virtualPointerManager; }
-    [[nodiscard]] wlr_tablet_manager_v2* tabletManager() const { return m_tabletManager; }
     [[nodiscard]] Gestures* gestures() const { return m_gestures.get(); }
     [[nodiscard]] bool nested() const { return m_nested; }
-    [[nodiscard]] uint32_t modKey() const;
+    [[nodiscard]] Keybinds& keybinds() const { return *m_keybinds; }
+    [[nodiscard]] Keyboards& keyboards() const { return *m_keyboards; }
     [[nodiscard]] GlobalShortcutService* globalShortcuts() const { return m_globalShortcutService.get(); }
     // False while another session owns the seat (VT switch).
-    [[nodiscard]] bool sessionActive() const;
+    [[nodiscard]] bool sessionActive() const override;
     // The confirmation panel closed; `globalShortcuts` when it showed a global shortcuts approval.
-    void confirmationHidden(bool globalShortcuts);
-    [[nodiscard]] std::string_view modKeyName() const;
+    void confirmationHidden(bool globalShortcuts) override;
+    nlohmann::json runAction(std::string_view action) override;
+    [[nodiscard]] bool hasActionHandler(KeybindAction action) const override;
+    bool runActionHandler(const Keybind& bind, std::string* error) override;
+    void submapChanged() override;
 
     // Read-only iteration over the registries. These replace the friend list: callers can walk the registry without
     // reaching into Server's internals or being able to add to and remove from it.
-    [[nodiscard]] std::span<const std::unique_ptr<Output>> outputs() const { return m_outputs; }
-    [[nodiscard]] std::span<const std::unique_ptr<View>> views() const { return m_registry.all(); }
-    [[nodiscard]] ViewRegistry& registry() { return m_registry; }
-    [[nodiscard]] std::span<const std::unique_ptr<LayerSurface>> layerSurfaces() const { return m_layerSurfaces; }
-    // Puts every status surface back on top of its layer, and every cover above them (LayerSurface::Stacking).
-    void raiseStatusSurfaces();
+    [[nodiscard]] std::span<const std::unique_ptr<Output>> outputs() const { return m_screens.all(); }
+    [[nodiscard]] std::span<const std::unique_ptr<View>> views() const { return m_windows.all(); }
+    [[nodiscard]] ViewRegistry& registry() { return m_windows.registry(); }
+    [[nodiscard]] std::span<const std::unique_ptr<LayerSurface>> layerSurfaces() const { return m_layerSurfaces.all(); }
     // Registers a view created for a new toplevel of either shell role.
-    View& adoptView(std::unique_ptr<View> view);
+    View& adoptView(std::unique_ptr<View> view) override;
 
-    // Runs a parsed action. Shared by the keybind path and the IPC `msg` command.
-    bool executeKeybindAction(
-        const Keybind& bind, KeybindSource source, std::string* error = nullptr, bool* cooldownBlocked = nullptr
-    );
-    // The source of the action running now; Program outside executeKeybindAction.
-    [[nodiscard]] KeybindSource keybindSource() const { return m_keybindSource; }
-    bool cooldownAllows(const Keybind& bind);
-    // Re-evaluates alone rules on every workspace whose arrange is still pending.
-    void refreshPendingAloneRules();
     // Record that something server-wide became stale. The work happens once, in a fixed order, at the top of the next
     // frame (see Output::flushDirty). Schedules a frame on every output, so recording is always enough.
     void markDirty(Dirty what);
     // Hand the pending set to the flush and clear it.
-    [[nodiscard]] Dirty takeDirty() {
+    [[nodiscard]] Dirty takeDirty() override {
       const Dirty pending = m_dirty;
       m_dirty = Dirty::None;
       return pending;
     }
-    void relayoutBanner();
+    void relayoutBanner() override;
     // The shell shows the diagnostics when one is bound; the compositor banner only when none is.
-    void showConfigDiagnostics();
+    void showConfigDiagnostics() override;
     // The config-reload action: reads the settings again, and ends a plain start (config/plain_start.h).
     void reloadUserConfig();
-    void relayoutQuitConfirm();
-    void spawn(const char* command, const char* description = nullptr, bool withActivationToken = false);
+    void relayoutQuitConfirm() override;
+    void spawn(const char* command, const char* description = nullptr, bool withActivationToken = false) override;
     void completeIpcLaunch(std::string_view tokenName, pid_t pid);
     // The shell named this live token for a user action (dsk_shell_v1 name_token): QoS keeps the app it names thawed,
     // as for an input-backed token.
-    void trustActivationToken(std::string_view tokenName);
-    void handleConfigReload(const ConfigReloadResult& result);
+    void trustActivationToken(std::string_view tokenName) override;
+    void handleConfigReload(const ConfigReloadResult& result) override;
     // Re-evaluate application idle inhibitors after a surface's presentation
     // visibility changes.
     // `dying` is an inhibitor inside its destroy signal: wlroots unlinks it only after the signal.
-    void updateIdleInhibit(const wlr_idle_inhibitor_v1* dying = nullptr);
-    // A layer surface mapped: the shell drew its first frame, so libinput may start.
-    void layerSurfaceMapped();
+    void updateIdleInhibit(const wlr_idle_inhibitor_v1* dying = nullptr) override;
+    // A layer surface mapped: the shell drew its first frame, so every input device may start.
+    void layerSurfaceMapped() override;
+    // An output shows this session's first picture, so the pointers may start.
+    void firstPictureShown() override;
+    void loginPictureLeft() override;
     // Re-derive every toplevel's suspended state once the current dispatch settles, so a transition that hides and
     // shows a window within one dispatch never reaches the client.
-    void scheduleSuspensionSync();
+    void scheduleSuspensionSync() override;
     // An input of the app QoS tiers changed (docs/qos.md §2).
-    void scheduleQos();
+    void scheduleQos() override;
     // The user starts to reach hidden apps: frozen apps thaw until every hold ends (docs/qos.md §3).
-    void holdQosThawIntent(bool held);
+    void holdQosThawIntent(bool held) override;
     // True while an overview card or a toplevel capture draws `view`'s content off the shared scene.
-    [[nodiscard]] bool viewDrawnOffscreen(const View& view) const;
+    [[nodiscard]] bool viewDrawnOffscreen(const View& view) const override;
     // True while a live image-copy session reads `view`'s toplevel capture source.
-    [[nodiscard]] bool viewCaptured(const View& view) const;
+    [[nodiscard]] bool viewCaptured(const View& view) const override;
     // True while a live image-copy session reads `source`.
-    [[nodiscard]] bool sourceCaptured(const wlr_ext_image_capture_source_v1* source) const;
+    [[nodiscard]] bool sourceCaptured(const wlr_ext_image_capture_source_v1* source) const override;
     // True while a client waits to read `output`'s next committed buffer: an image-copy session on the output, or a
     // pending screencopy or export-dmabuf frame.
-    [[nodiscard]] bool outputCaptureListening(const wlr_output* output) const;
+    [[nodiscard]] bool outputCaptureListening(const wlr_output* output) const override;
     // A capture waits to take the output's next buffer itself, past the renderer that would read its capture copy.
-    [[nodiscard]] bool outputExportPending(const wlr_output* output) const;
-    // Lock the next group on one physical keyboard, then synchronize matching
-    // named layouts across the remaining keyboards.
-    bool cycleKeyboardLayout();
-    // Switch to a named layout through a compatible physical keyboard; false when none has it.
-    bool setKeyboardLayout(std::string_view layout);
-    // Leaves a layout that types no Latin letters, such as Nepali, for one that does while the session is locked: a
-    // password typed in the wrong script fails with no hint why. The layout can still be changed on the lock screen.
-    void usePasswordLayout();
-    // A physical keyboard changed groups through real input. It becomes the
-    // canonical source for IPC state and compatible keyboard synchronization.
-    void keyboardLayoutChanged(Keyboard* origin);
+    [[nodiscard]] bool outputExportPending(const wlr_output* output) const override;
 
-    // The one way keyboard focus reaches a surface. Toplevels, layer-shell
-    // surfaces and the lock screen all route through here so that
-    // input.keyboard.track_layout sees every focus change. Bypass delivers the
-    // enter through an active keyboard grab instead of letting the grab swallow it.
-    enum class KeyboardGrab : uint8_t { Respect, Bypass };
-    void notifyKeyboardEnter(wlr_surface* surface, KeyboardGrab grab = KeyboardGrab::Respect);
-    void notifyKeyboardClearFocus();
-    // Drop every keyboard's consumed-press bookkeeping, for transitions that
-    // eat the matching releases.
-    void forgetConsumedKeycodes();
-
-    struct KeyboardLayoutState {
-      std::vector<std::string> names;
-      uint32_t currentIndex = 0;
-      xkb_keymap* keymap = nullptr; // the keyboard's own; not referenced
-    };
-    // The canonical physical keyboard's layout vocabulary and effective group.
-    // Nullopt when no configured physical keyboard exists.
-    [[nodiscard]] std::optional<KeyboardLayoutState> keyboardLayoutState() const;
-    // systemd-localed's keymap, for keyboards whose config sets no XKB names. Empty when unused or unavailable.
-    [[nodiscard]] const XkbNames& systemKeymap() const { return m_systemKeymap; }
-    void notifyKeyboardLayoutIpc();
-    void notifyOverviewChanged();
-    void notifySubmapChanged();
+    void keyboardLayoutChanged() override;
+    void notifyOverviewChanged() override;
     // Coalesced windows-event notification: at most one idle callback per frame
     // regardless of how many window-list-relevant changes happened. A change that crash restore ignores (a title) passes
     // false, so it does not rewrite session.json.
@@ -598,116 +525,76 @@ namespace andromeda {
     // Same coalescing for the output list.
     void scheduleIpcOutputsEvent();
 
+    // What windows, screens, workspaces and layer surfaces report.
+    [[nodiscard]] ModelEvents& modelEvents() { return *this; }
+    // Keyboard focus as windows, workspaces and layer surfaces reach it.
+    [[nodiscard]] FocusPort& focusPort() const;
+
     // Focus lives in FocusManager; these forward so call sites that already
     // hold a Server do not need a second reference.
     void focusView(View* view, FocusReason reason);
-    void xwaylandHintsChanged(View* view) { m_focus.xwaylandHintsChanged(view); }
-    void restoreActivatedViewKeyboardFocus() { m_focus.restoreActivatedViewKeyboardFocus(); }
-    View* viewAt(double lx, double ly, wlr_surface** surface, double* sx, double* sy, LayerSurface** layer = nullptr) {
-      return m_focus.viewAt(lx, ly, surface, sx, sy, layer);
-    }
-    [[nodiscard]] std::optional<SsdFrameHit> ssdFrameAt(double lx, double ly) const {
-      return m_focus.ssdFrameAt(lx, ly);
-    }
-    std::optional<Keybind> handleKeybind(
-        uint32_t keysym, uint32_t rawKeysym, uint32_t modifiers, const Keyboard& keyboard
-    );
-    // The bind this press would fire, without running it. Null when nothing
-    // matches (locked sessions match nothing, matching handleKeybind).
-    [[nodiscard]] const Keybind* matchKeybind(uint32_t keysym, uint32_t rawKeysym, uint32_t modifiers) const;
+    void restoreActivatedViewKeyboardFocus();
+    View* viewAt(double lx, double ly, wlr_surface** surface, double* sx, double* sy, LayerSurface** layer = nullptr);
+    [[nodiscard]] std::optional<SsdFrameHit> ssdFrameAt(double lx, double ly) const;
     // Combined state across independent keyboard devices. Media and brightness
     // keys commonly come from a device separate from held modifiers. An input
     // method's mirrored keyboard is not independent and is excluded.
-    [[nodiscard]] uint32_t keyboardModifiers(bool includeCaptured = false) const;
-    [[nodiscard]] bool keyboardShortcutsInhibited() const;
-    bool toggleKeyboardShortcutsInhibit();
     // Reconcile existing client inhibitors after a window's rule or the user's override changes.
-    void refreshKeyboardShortcutsInhibitors();
-    bool handleWheelBind(WheelDirection direction, uint32_t modifiers);
-    // Null when no bind matched or its action declined. A throttled bind still
-    // returns its chord so the caller can consume the press.
-    std::optional<Keybind> handleMouseBind(uint32_t button, uint32_t modifiers, bool* actionExecuted = nullptr);
+    void refreshKeyboardShortcutsInhibitors() override;
     // Forks a program the session runs for itself into its own scope under app.slice, where app launches get theirs;
     // it runs without one when the scope cannot be made. As forkChild: the pid, or -1 and errno.
     [[nodiscard]] pid_t
-    forkInOwnScope(std::string_view name, const char* description, const std::function<void()>& child);
-    // The virtual terminal this key asks for; 0 for any other key.
-    [[nodiscard]] static unsigned vtSwitchTarget(uint32_t keysym, uint32_t modifiers);
-    bool handleVtSwitch(uint32_t keysym, uint32_t modifiers);
-    // The modifier-only bind that a lone tap of this key would run now.
-    [[nodiscard]] const Keybind* modifierTapBind(std::span<const uint32_t> keysyms, uint32_t modifiers) const;
-    void armModifierTap(const void* source, uint32_t keycode, std::span<const uint32_t> keysyms, uint32_t modifiers);
-    [[nodiscard]] std::optional<Keybind> releaseModifierTap(const void* source, uint32_t keycode);
-    // The release action of a press bind, ready to run when its key or button comes up.
-    [[nodiscard]] std::optional<Keybind> releasePhase(const Keybind& press) const;
-    void runReleasePhase(const Keybind& release);
-    // Whether `action` confirms the visible confirmation dialog.
-    [[nodiscard]] bool confirmsVisibleDialog(KeybindAction action) const;
-    void cancelModifierTap() { m_modifierTap.cancel(); }
+    forkInOwnScope(std::string_view name, const char* description, const std::function<void()>& child) override;
     // A scroll, touch, pen tip or touchpad gesture: a held modifier key was used, not tapped.
-    void otherInputUsed();
+    void otherInputUsed() override;
     void arrangeLayers(wlr_output* output);
-    // Re-send every surface's output scale (views, layer surfaces, popups). Run after anything that changes an output's
-    // scale or moves surfaces between outputs outside setWorkspace; the notifies dedup, so extra calls are cheap.
-    void refreshSurfaceScales();
     // Re-evaluate each output's policy after keyboard focus or a dynamic window rule changes.
-    void refreshOutputPolicies();
+    void refreshOutputPolicies() override;
     // Syncs every view and layer presence from the settled scene; only the idle that scheduleSuspensionSync adds calls it.
     void syncSuspendedViews();
     [[nodiscard]] Presence layerPresence(const LayerSurface& layer) const;
     // Presence of the mapped view or layer surface that owns surface (root, subsurface or popup); nullopt for none or
     // while a presence sync is pending.
-    [[nodiscard]] std::optional<Presence> surfacePresence(wlr_surface* surface) const;
+    [[nodiscard]] std::optional<Presence> surfacePresence(wlr_surface* surface) const override;
     // Arms the 10 Hz frame-callback tick while a hidden view needs callbacks (see kBackgroundFrameIntervalMs).
-    void armBackgroundFrameTimer();
+    void armBackgroundFrameTimer() override;
     // Match every output's configured `mirror` to a connected source, starting or stopping mirrors as needed.
     void applyConfiguredMirrors();
     // Start or, with a null source, stop a mirror at runtime; windows on the target move to the source, and the change
     // is saved to displays.toml.
-    void setOutputMirror(Output& target, Output* source);
-    [[nodiscard]] DesktopOutputManager* desktopOutputManager() const { return m_desktopOutputManager.get(); }
-    [[nodiscard]] bool isSessionShell(const wl_client* client);
+    void setOutputMirror(Output& target, Output* source) override;
+    [[nodiscard]] bool isSessionShell(const wl_client* client) override;
     // Marks the scene trees of the surfaces dsk_surface_v1 leaves out of captures; `changed` may have lost its mark.
-    void syncCaptureExclusion(wlr_surface* changed = nullptr);
+    void syncCaptureExclusion(wlr_surface* changed = nullptr) override;
     [[nodiscard]] DesktopShell* desktopShell() const { return m_desktopShell.get(); }
-    [[nodiscard]] const BackgroundEffectManager* backgroundEffects() const { return m_backgroundEffects.get(); }
-    [[nodiscard]] DskSurfaceManager* dskSurfaces() const { return m_dskSurfaces.get(); }
-    [[nodiscard]] FifoManager* fifoManager() const { return m_fifoManager.get(); }
+    [[nodiscard]] const BackgroundEffectManager* backgroundEffects() const {
+      return m_protocols.backgroundEffects.get();
+    }
+    [[nodiscard]] DskSurfaceManager* dskSurfaces() const { return m_protocols.dskSurfaces.get(); }
     [[nodiscard]] AppMenuRegistry* appMenus() const { return m_appMenus.get(); }
     [[nodiscard]] FocusGrabManager* focusGrabs() const { return m_focusGrabs.get(); }
     [[nodiscard]] DesktopSettingsManager* desktopSettingsManager() const { return m_desktopSettingsManager.get(); }
     // Physical keyboards, mice, touchpads, touchscreens, and tablets; virtual devices are left out.
-    [[nodiscard]] std::vector<InputDeviceInfo> inputDevices() const;
+    [[nodiscard]] std::vector<InputDeviceInfo> inputDevices() const override;
     void inputDevicesChanged();
     // input.touch.enabled, and also while a 2-in-1 is folded or no mouse or touchpad is switched on: touch may be the
     // only way to turn it on again.
-    [[nodiscard]] bool touchOn() const;
-    [[nodiscard]] wlr_output* preferredOutput() const;
-    [[nodiscard]] Output* outputFromWlr(wlr_output* output) const;
-    // The output whose layout box holds the layout point, or nullptr in a gap between outputs.
-    [[nodiscard]] Output* outputAt(double lx, double ly) const;
-    [[nodiscard]] Output* outputFromName(const std::string& name) const;
-    // Named workspaces on enabled outputs, with native local names taking precedence over displaced ones. A qualifier
-    // for an unavailable output identifies a displaced workspace's original output; positions remain output-local.
-    [[nodiscard]] std::expected<Workspace*, std::string> resolveNamedWorkspace(
-        std::string_view name, WorkspaceGroup* preferred = nullptr, std::string_view output = {}
-    ) const;
-    // Acquire a temporary destination for an absent workspace, including when a scratchpad return outlives its refuge.
-    Workspace* displacedWorkspaceDestination(
-        const std::shared_ptr<const DisplacedWorkspace>& home, Output* preferred, Output* excluded = nullptr
-    );
-    [[nodiscard]] wlr_box usableAreaAt(double lx, double ly, bool floats) const;
-    void updateOutputManagerConfig();
+    [[nodiscard]] bool touchOn() const override;
+    [[nodiscard]] wlr_output* preferredOutput() const { return m_screens.preferred(); }
+    [[nodiscard]] Output* outputFromWlr(wlr_output* output) const { return m_screens.fromWlr(output); }
+    [[nodiscard]] Output* outputAt(double lx, double ly) const { return m_screens.at(lx, ly); }
+    [[nodiscard]] Output* outputFromName(const std::string& name) const { return m_screens.fromName(name); }
+    void updateOutputManagerConfig() override;
     // Change logical desktop membership through the same atomic transaction as
     // wlr-output-management. Unlike DPMS, this displaces and restores views.
     bool setOutputEnabled(Output& output, bool enabled);
     // True while a closed lid holds this built-in panel off the desktop.
-    [[nodiscard]] bool lidHoldsOff(const Output& output);
+    [[nodiscard]] bool lidHoldsOff(const Output& output) override;
     // The panel is off only because of the hold, so opening the lid brings it back: what Settings shows as lid_hold.
-    [[nodiscard]] bool lidHoldShown(const Output& output);
+    [[nodiscard]] bool lidHoldShown(const Output& output) override;
     // What Settings shows as rotation: "" for a display that cannot turn by itself, "ready" for one that would, "on"
     // while it turns with the computer or is locked against it.
-    [[nodiscard]] std::string_view rotationStatus(const Output& output) const;
+    [[nodiscard]] std::string_view rotationStatus(const Output& output) const override;
     // Holds the built-in panel at what it shows now, or lets it turn again. False with `error` set when no display
     // turns by itself or the setting cannot be saved.
     bool toggleRotationLock(std::string* error);
@@ -715,13 +602,13 @@ namespace andromeda {
     [[nodiscard]] bool lidClosedForHold() const;
     // Recompute the mapping for every tablet: focused window, focused output, named output, or full layout. Called at
     // the start of every tablet event so dynamic targets reflect current focus without signal hooks.
-    void remapTablets();
+    void remapTablets() override;
     // Maps each touchscreen to its output (input.touch.map_to_output, else its panel), or while that output mirrors
     // another, to the source image it shows. Also called on every touch down, so a reconfigured target applies to the
     // next touch sequence.
-    void remapTouches();
+    void remapTouches() override;
     // The tablet-v2 handle for a wlroots tablet, or nullptr when unknown.
-    [[nodiscard]] wlr_tablet_v2_tablet* tabletV2FromWlr(const wlr_tablet* tablet) const;
+    [[nodiscard]] wlr_tablet_v2_tablet* tabletV2FromWlr(const wlr_tablet* tablet) const override;
 
     // Create and destroy headless outputs at runtime, which is how a test drives a monitor being unplugged and coming
     // back. `mode` sizes the new output and paces its frames; without one it starts at 1280x720. Returns the new
@@ -729,81 +616,55 @@ namespace andromeda {
     std::string createHeadlessOutput(const std::string& name, std::optional<OutputMode> mode, std::string* error);
     bool destroyOutput(const std::string& name, std::string* error);
 
-    void removeOutput(Output* output);
+    void removeOutput(Output* output) override;
+    [[nodiscard]] std::unique_ptr<OutputContent> createOutputContent(Output& output) override;
     // Sends closed to every layer surface on `output`, for an output leaving the desktop for good or to mirror.
-    void closeLayerSurfaces(wlr_output* output);
-    // With `joinActive`, views join destination's active workspace instead of separate refuge workspaces, so a
-    // mirror shows them.
-    void reassignOutputViews(Output* source, Output* destination, bool joinActive = false);
-    void scheduleDisplacedViewRestore();
-    void rememberKeyboardInputSource(Keyboard& keyboard);
-    // The keyboard synthetic keys run through; null when the seat has none.
-    [[nodiscard]] Keyboard* syntheticKeyboard() const;
-    void refreshKeyboardLeds();
-    [[nodiscard]] bool syncingKeyboardLocks() const;
-    void removeKeyboard(Keyboard* keyboard);
-    void removeView(View* view);
-    void removeLayerSurface(LayerSurface* layerSurface, wlr_output* output);
-    void removeSessionLock(SessionLock* lock);
-    void activateSessionLock(SessionLock* lock);
+    void closeLayerSurfaces(wlr_output* output) override;
+    void removeView(View* view) override;
+    void removeLayerSurface(LayerSurface* layerSurface, wlr_output* output) override;
+    void removeSessionLock(SessionLock* lock) override;
+    void activateSessionLock(SessionLock* lock) override;
     // Lock file, Locked state and the secure blank over every output.
     void lockBehindBlank();
     // The shell lets a waiting sleep go ahead unlocked (dsk_shell_v1.sleep_ready).
-    void sleepReady();
+    void sleepReady() override;
     // A waiting sleep goes ahead once the session is locked and the lock is on screen.
-    void readyForSleepIfLocked();
+    void readyForSleepIfLocked() override;
     void darkenForSleep(bool dark);
     void reopenSecondaryCards();
     // An output's configured-state run finished: a sleep may wait for its power-off.
-    void noteOutputSettled();
-    void unlockSession();
-    // Whether the session's phase takes a lock client's unlock: a restart lock or a suspend refuses it.
-    [[nodiscard]] bool sessionUnlockAllowed() const {
-      return nextActivity(m_activity, SessionEvent::Unlock).has_value();
-    }
-    void raiseLockTree();
-    void updateLockBlank();
-    void updateBackdrop();
+    void noteOutputSettled() override;
+    void unlockSession() override;
+    [[nodiscard]] bool sessionUnlockAllowed() const { return m_sessionState.unlockAllowed(); }
     // Continuations such as releases and repeats still reset the idle timer, but only a new press or motion may wake
     // outputs that were powered off through a DPMS action.
-    void notifyIdleActivity();
+    void notifyIdleActivity() override;
     // A deliberate press, touch or scroll also withdraws a pending utility shortcut offer.
-    void notifyInputActivity();
+    void notifyInputActivity() override;
     // Pointer, touch and tablet movement wakes outputs but keeps an offer: its reply re-validates the placement.
-    void notifyMotionActivity();
+    void notifyMotionActivity() override;
     // Input wake applies only when every configured output is powered off. A named DPMS action therefore remains in
     // effect while another configured output is still awake.
     void wakeDpmsOutputs();
-    void refocus() { m_focus.refocus(); }
-    void refocus(Output* preferred) { m_focus.refocus(preferred); }
-    void refocusExplicit(Output* preferred) { m_focus.refocusExplicit(preferred); }
-    void reconcileDynamicWorkspaces();
-    void clearKeyboardFocus() { m_focus.clearKeyboardFocus(); }
-    void layerTakesSeat() { m_focus.layerTakesSeat(); }
-    void deactivateViews(View* except = nullptr) { m_focus.deactivateViews(except); }
-    [[nodiscard]] LayerSurface* exclusiveKeyboardLayer() const { return m_focus.exclusiveKeyboardLayer(); }
-    // Keeps the picture of a closed popup until it has faded.
-    void showPopupReturn(std::unique_ptr<PopupReturn> picture);
-    // Ends the pictures a new popup in `host` at `box` covers; the motion of the last one, for the popup to go on with.
-    [[nodiscard]] std::optional<GrowMotion> takePopupReturn(const wlr_scene_tree* host, const wlr_box& box);
-    // A box local to a layer surface in layout coordinates; nullopt for an empty box or a surface that is no layer.
-    [[nodiscard]] std::optional<wlr_box> layerBoxToLayout(wlr_surface* surface, const wlr_box& box) const;
-
+    void refocus();
+    void refocus(Output* preferred);
+    void refocusExplicit(Output* preferred);
+    void reconcileDynamicWorkspaces() override;
+    void clearKeyboardFocus();
+    void deactivateViews(View* except = nullptr);
+    [[nodiscard]] LayerSurface* exclusiveKeyboardLayer() const;
     // Busy cursor of a pending launch (rulebook §10): ends when the window maps, or after 5 s.
     // Returns the launch icon's box when the launch had icon feedback (rulebook P15: the window grows from it).
     // windowAppId names the window in the launch-time log when the launch had no app id hint.
-    std::optional<wlr_box> endLaunchBusy(const std::optional<std::string>& token, std::string_view windowAppId = {});
+    std::optional<wlr_box>
+    endLaunchBusy(const std::optional<std::string>& token, std::string_view windowAppId = {}) override;
 
   private:
-    friend class DesktopShell;
     void invalidateUtilityShortcut();
-    [[nodiscard]] Workspace* utilityShortcutTarget(View& view) const;
-    void presentUtility(View& view, Workspace& target);
+    [[nodiscard]] Workspace* utilityShortcutTarget(View& view) const override;
+    void presentUtility(View& view, Workspace& target) override;
     // Takes the assist pointer off the seat once neither mouse keys nor hover to click is on.
     void retireAssistPointer();
-    friend class AssistKeyboard;
-    friend class AssistPointer;
-    friend class EisInput;
     void requestInputEmulation(uint64_t id, std::string_view name);
     void cancelInputEmulation(uint64_t id);
     void requestInputCapture(
@@ -855,9 +716,6 @@ namespace andromeda {
     static void onVirtualPointerDestroy(wl_listener* listener, void* data);
     static void onNewIdleInhibitor(wl_listener* listener, void* data);
     static void onIdleInhibitorDestroy(wl_listener* listener, void* data);
-    static void onNewShortcutsInhibitor(wl_listener* listener, void* data);
-    [[nodiscard]] bool clientShortcutsInhibitAllowed(wlr_surface* surface) const;
-    static void onShortcutsInhibitorDestroy(wl_listener* listener, void* data);
     static void onNewImageCopySession(wl_listener* listener, void* data);
     static void onImageCopySessionDestroy(wl_listener* listener, void* data);
     void refreshCaptureRuleEffects(const wlr_ext_image_capture_source_v1* source);
@@ -896,8 +754,10 @@ namespace andromeda {
     void emitIpcOutputsEvent();
     static void onLayerKeyboardFocusChange(wl_listener* listener, void* data);
     static void onDataControlFocusChange(wl_listener* listener, void* data);
-    static void onDisplacedRestoreIdle(void* data);
     static void onSuspensionSyncIdle(void* data);
+    static void onLoginFocusIdle(void* data);
+    // The keyboard goes to what asked for it under the login picture.
+    void giveLoginFocus();
 
     void trackActivationToken(wlr_xdg_activation_token_v1* token, bool compositorIssued);
     void assignLaunchOriginFromEnvironment(View& view);
@@ -929,8 +789,7 @@ namespace andromeda {
       wl_listener destroy{};
     };
     static void destroyPendingVirtualKeyboard(PendingVirtualKeyboard* pending);
-    void syncKeyboardLayout(Keyboard* source);
-    void addPointer(wlr_input_device* device);
+    void addPointer(wlr_input_device* device) override;
     void addTouch(wlr_input_device* device);
     struct TabletDevice {
       Server* server = nullptr;
@@ -987,7 +846,7 @@ namespace andromeda {
     // releases it.
     void lidSessionResumed();
     static int onLidResumeTimer(void* data);
-    // Every output as the lid hold sees it, in m_outputs order.
+    // Every output as the lid hold sees it, in the order of outputs().
     [[nodiscard]] std::vector<LidHoldOutput> lidHoldOutputs();
     void applyTabletConfig(TabletDevice& tablet);
     void applyTabletPadConfig(TabletPadDevice& pad);
@@ -995,26 +854,43 @@ namespace andromeda {
     // The output holding keyboard focus, or nullptr when focus is not on any
     // output (no surface, or an unmapped workspace).
     [[nodiscard]] Output* focusedOutput() const;
-    void updateSeatCapabilities();
+    void updateSeatCapabilities() override;
     void beginSessionLock(wlr_session_lock_v1* lock);
     void recreateRenderer();
+    // Before a modeset after a sleep: with a lost GPU context it would fail, and the screen would stay dark.
+    void replaceLostRenderer();
     // GPU submits run off the main thread; ANDROMEDA_RENDER_THREAD=0 keeps them on it.
     void startRenderThread();
     void applyConfig(const ConfigEffects& effects);
     void applyOutputConfig();
     void endLayoutInteractions();
     // Recompile every keyboard's keymap from the current config and system keymap.
-    void applyKeyboardConfig();
     void applyAssistConfig();
     void startGatedScope(
         const std::string& unit, pid_t pid, int gateWrite, const char* description,
         std::optional<std::uint64_t> cpuWeight, std::chrono::steady_clock::time_point requested
     );
-    // Re-read the system keymap on a worker when the config uses it; applies the keyboard config when it changed.
-    void refreshSystemKeymapAsync();
-    bool adoptSystemKeymap(XkbNames names);
-    void clearNormalFocus() { m_focus.clearNormalFocus(); }
-    void setLockBlankEnabled(bool enabled);
+    void clearNormalFocus();
+
+    void windowsChanged(bool sessionChanged) override { scheduleIpcWindowsEvent(sessionChanged); }
+    void workspacesChanged() override { scheduleIpcWorkspacesEvent(); }
+    void layersChanged() override { scheduleIpcLayersEvent(); }
+    void outputsChanged() override { scheduleIpcOutputsEvent(); }
+    void workspaceSlid(const WorkspaceGroup& group, double nowMsec) override;
+    void outputFrameEnded(const Output& output) override;
+    void configuredWorkEnded() override;
+    void viewCommitted() override;
+    void settleInputCleared() override;
+    void effectProgramsReady() override;
+    void showScreenCorners(const wlr_output* output, bool shown) override;
+    [[nodiscard]] std::string_view tearingBlocker() const override;
+    void outputPresented(wlr_output* output, const wlr_output_event_present& event) override;
+    [[nodiscard]] const wlr_surface* keyboardSurface() const override;
+    [[nodiscard]] std::vector<View*> snapGroupMates(const View* view) override;
+    void viewUnmapped(const View* view) override;
+    void viewHidden(const View* view) override;
+    void showWindowMenu(const View& view, double lx, double ly) override;
+    void outputFrozen() override;
     void handleWorkspaceCommit(void* data);
     [[nodiscard]] Workspace* workspaceFromHandle(wlr_ext_workspace_handle_v1* handle) const;
     // The live state of every output, for the layout of the connected set; nullopt when two share a saved name.
@@ -1025,24 +901,18 @@ namespace andromeda {
     void scheduleDisplayLayoutRestore();
     static void onDisplayLayoutRestoreIdle(void* data);
     void restoreDisplayLayout();
-    [[nodiscard]] bool initialOutputEnabled(const Output& output);
+    [[nodiscard]] bool initialOutputEnabled(const Output& output) override;
+    [[nodiscard]] bool awaitingFirstPicture() const override { return !m_firstPictureShown; }
+    void outputPropertiesChanged(Output& output) override;
+    void broadcastOutput(Output& output) override;
     // On the desktop by config and session choices, ignoring the lid.
     [[nodiscard]] bool policyOutputEnabled(const Output& output);
     void rememberOutputEnableOverride(const Output& output, bool enabled);
-    void restoreDisplacedViews();
-    void refreshDisplacedWorkspace(Workspace& workspace);
     [[nodiscard]] WorkspaceGroup* workspaceGroupFromHandle(wlr_ext_workspace_group_handle_v1* handle) const;
 
     struct IdleInhibitorWatch {
       Server* server = nullptr;
       wlr_idle_inhibitor_v1* inhibitor = nullptr;
-      wl_listener destroy{};
-    };
-    struct ShortcutsInhibitorWatch {
-      Server* server = nullptr;
-      wlr_keyboard_shortcuts_inhibitor_v1* inhibitor = nullptr;
-      // Preserve the user's manual deactivation while a rule temporarily prevents client inhibition.
-      bool requestedActive = true;
       wl_listener destroy{};
     };
     struct ImageCopySessionWatch {
@@ -1106,40 +976,44 @@ namespace andromeda {
       wl_listener destroy{};
     };
 
-    wl_display* m_display = nullptr;
+    // What the model asks comes first, so every output and window can still ask while it dies.
+    SessionState m_sessionState;
+    RenderDevice m_device;
+    SceneLayers m_layers;
+    ModelPorts m_ports;
+    // Emptied at its teardown slot below; its storage lives on, as later steps (client destruction, wl_display_destroy)
+    // still read it.
+    Screens m_screens{m_ports};
+    // Outlives every other part: they send notices while they are torn down.
+    std::unique_ptr<FrontDoor> m_frontDoor;
+    const bool m_nested;
+    std::unique_ptr<FocusManager> m_focus;
+    std::unique_ptr<Keybinds> m_keybinds;
+    std::unique_ptr<KeyDispatch> m_keyDispatch;
+    std::unique_ptr<Keyboards> m_keyboards;
     wl_protocol_logger* m_protocolLogger = nullptr;
     wlr_backend* m_backend = nullptr;
-    wlr_session* m_session = nullptr;
     wl_listener m_sessionActive{};
     wl_listener m_sceneBufferVisibility{};
     wl_listener m_sceneInputRegion{};
-    wlr_renderer* m_renderer = nullptr;
-    wlr_allocator* m_allocator = nullptr;
     wlr_compositor* m_compositor = nullptr;
-    wlr_output_layout* m_outputLayout = nullptr;
-    wlr_scene* m_scene = nullptr;
     wlr_content_type_manager_v1* m_contentTypeManager = nullptr;
     wlr_ext_data_control_manager_v1* m_extDataControlManager = nullptr;
     wlr_data_control_manager_v1* m_dataControlManager = nullptr;
     wlr_security_context_manager_v1* m_securityContextManager = nullptr;
     std::unique_ptr<AnimationLoop> m_animationLoop; // above m_effects, which reads its clock, and every owner it ticks
-    EffectRegistry m_effects;
-    EffectSelection m_effectSelection;
-    EffectSlot m_cursorEffectSlot;
-    unsigned m_outputFrameDepth = 0;
-    wlr_scene_output_layout* m_sceneLayout = nullptr;
+    ModelContext m_model;
+    PolicyContext m_policy;
+    DisplacedWindows m_displaced{m_model};
+    EffectRegistry m_effects{m_model};
+    EffectSlots m_effectSlots{m_model};
     wlr_xdg_shell* m_xdgShell = nullptr;
     wlr_xdg_toplevel_tag_manager_v1* m_xdgToplevelTagManager = nullptr;
     wlr_xdg_decoration_manager_v1* m_xdgDecorationManager = nullptr;
     wlr_server_decoration_manager* m_serverDecorationManager = nullptr;
     wlr_layer_shell_v1* m_layerShell = nullptr;
-    wlr_foreign_toplevel_manager_v1* m_foreignToplevelManager = nullptr;
-    wlr_ext_foreign_toplevel_list_v1* m_extForeignToplevelList = nullptr;
     wlr_ext_foreign_toplevel_image_capture_source_manager_v1* m_toplevelCaptureSourceManager = nullptr;
-    wlr_export_dmabuf_manager_v1* m_exportDmabufManager = nullptr;
     wlr_screencopy_manager_v1* m_screencopyManager = nullptr;
-    wlr_tearing_control_manager_v1* m_tearingControlManager = nullptr;
-    wlr_ext_workspace_manager_v1* m_workspaceManager = nullptr;
     wlr_session_lock_manager_v1* m_sessionLockManager = nullptr;
     wlr_pointer_constraints_v1* m_pointerConstraints = nullptr;
     wlr_relative_pointer_manager_v1* m_relativePointerManager = nullptr;
@@ -1153,7 +1027,6 @@ namespace andromeda {
     std::unique_ptr<ScreenActivityRecorder> m_screenActivity;
     bool m_idleInhibited = false;
     wlr_xdg_activation_v1* m_xdgActivation = nullptr;
-    wlr_gamma_control_manager_v1* m_gammaManager = nullptr;
     wlr_output_manager_v1* m_outputManager = nullptr;
     uint64_t m_configuredCount = 0;
     std::unique_ptr<OutputConfigurator> m_outputConfigurator;
@@ -1164,41 +1037,11 @@ namespace andromeda {
 
   public:
     void failNextConfiguredCommit() { m_failNextConfiguredCommit = true; }
-    [[nodiscard]] bool takeConfiguredCommitFailure() { return std::exchange(m_failNextConfiguredCommit, false); }
+    [[nodiscard]] bool takeConfiguredCommitFailure() override {
+      return std::exchange(m_failNextConfiguredCommit, false);
+    }
 
   private:
-    wlr_scene_tree* m_shellLayerTrees[kLayerCount]{};
-    wlr_scene_tree* m_xdgTree = nullptr;
-    wlr_scene_tree* m_overviewBlurTree = nullptr;
-    wlr_scene_tree* m_blurCacheTree = nullptr;
-    // Bottom-layer surfaces that cover the desktop (widget editing): over the blur cache, so their glass samples it and
-    // their own frames leave it as it is, and under the windows like the rest of their layer.
-    wlr_scene_tree* m_desktopCoverTree = nullptr;
-    wlr_scene_tree* m_overviewTree = nullptr;
-    wlr_scene_tree* m_dragTree = nullptr;
-    wlr_scene_tree* m_dragIconTree = nullptr;
-    wlr_scene_tree* m_effectLightTree = nullptr;
-    wlr_scene_tree* m_fullscreenTree = nullptr;
-    wlr_scene_tree* m_pinnedTree = nullptr;
-    wlr_scene_tree* m_xwaylandUnmanagedTree = nullptr;
-    wlr_scene_tree* m_imPopupTree = nullptr;
-    wlr_scene_tree* m_lockTree = nullptr;
-    // The greeter's last frame during the login cross (output/held_frame.h), above everything.
-    wlr_scene_tree* m_heldFrameTree = nullptr;
-    wlr_scene_tree* m_screenCornersTree = nullptr;
-    wlr_scene_tree* m_stillTree = nullptr;
-    wlr_scene_rect* m_lockBlank = nullptr;
-    wlr_scene_rect* m_backdrop = nullptr;
-    // The backdrop the blur caches last saw: an appearance reload that keeps it (a glass change) keeps the caches.
-    struct AppliedBackdrop {
-      std::array<float, 4> color;
-      int x, y, width, height;
-      bool operator==(const AppliedBackdrop&) const = default;
-    };
-    std::optional<AppliedBackdrop> m_appliedBackdrop;
-    SessionActivity m_activity = SessionActivity::Active;
-    RequestEpoch m_activationLockEpoch;
-    RequestEpoch m_sessionActivityEpoch;
     // The one place the session activity changes; returns false for a transition nextActivity rejects.
     bool applyActivity(SessionEvent event);
     void leaveLock();
@@ -1206,23 +1049,7 @@ namespace andromeda {
     // unlocking restores focus there instead of wherever the cursor rests.
     // Empty when no window was focused or that output is gone.
     std::string m_lockFocusOutput;
-    // The layout the lock left for one that types Latin letters; unlocking goes back to it. Empty when it stayed.
-    std::string m_layoutBeforeLock;
-    struct BindCooldown {
-      std::string submap;
-      uint32_t modifiers = 0;
-      bool useMod = false;
-      bool modifierOnly = false;
-      uint32_t keysym = 0;
-      WheelDirection wheel{};
-      uint32_t mouseButton = 0;
-      std::chrono::steady_clock::time_point lastTriggered;
-    };
-    std::vector<BindCooldown> m_bindCooldowns;
-    trail::Repeats m_actionRepeats;
     std::unique_ptr<GlobalShortcutService> m_globalShortcutService;
-    std::vector<std::string> m_activeSubmaps;
-    std::chrono::steady_clock::time_point m_startTime;
 
     std::unique_ptr<GreeterChild> m_greeterChild; // greeter mode only
     ScreenCastCommand m_screenCastCommand;
@@ -1243,17 +1070,8 @@ namespace andromeda {
     std::unique_ptr<wlr_pointer, MouseForTestDeleter> m_mouseForTest;
     std::unique_ptr<wlr_pointer, MouseForTestDeleter> m_touchpadForTest;
 #endif
-    wlr_scene_tree* m_bannerTree = nullptr;
     std::unique_ptr<FpsOverlay> m_fpsOverlay;
-    wlr_scene_tree* m_quitConfirmTree = nullptr;
-    wlr_scene_tree* m_snapFlyoutTree = nullptr;
-    wlr_scene_tree* m_snapAssistTree = nullptr;
 
-    bool m_nested = false;
-    // Last keymap compileKeymap built and the names it came from.
-    XkbNames m_compiledKeymapNames;
-    xkb_keymap* m_compiledKeymap = nullptr;
-    bool m_stopping = false;
     bool m_applicationScopesRequired = false;
     bool m_sessionShutdownAvailable = false;
     SessionExit m_sessionExit = SessionExit::Idle;
@@ -1332,11 +1150,11 @@ namespace andromeda {
     std::optional<std::chrono::steady_clock::time_point> m_backgroundRenderBase;
     // One-shot refresh when dynamic startup rules expire.
     wl_event_source* m_startupRulesTimer = nullptr;
-    // libinput opens and sets up each input device on the main thread, one device per loop turn (~430 ms in total
-    // at login on the HD 520 laptop, ~200 ms for the slowest device). It starts after the shell's first frame, or
-    // after a fallback delay, so the shell's first round trips never wait for a device.
-    enum class InputStart { Deferred, Scheduled, Started };
+    // Opening a device blocks the main thread the starting shell needs: all but pointers wait for its first frame.
+    enum class InputStart { Deferred, PointersOnly, Started };
     InputStart m_inputStart = InputStart::Started;
+    bool m_shellFrameSeen = false; // the timer runs for the shell's frame, not as the fallback
+    bool m_firstPictureShown = false;
     wlr_backend* m_libinputBackend = nullptr;
     wl_event_source* m_inputStartTimer = nullptr;
     // Fires when the devices present at start are added and their initial switch events delivered.
@@ -1344,7 +1162,7 @@ namespace andromeda {
     static int onInputStartTimer(void* data);
     static void onInputSettled(wl_listener* listener, void* data);
     void scheduleInputStart(int delayMs);
-    bool startInput();
+    void startInput(bool pointersOnly);
     void inputSettled();
     void startWatchdog(const std::string& notifySocket);
     // The session environment import runs while start() continues; readiness and autostart wait for it. Under
@@ -1369,13 +1187,13 @@ namespace andromeda {
 
   public:
     // Applies a pending pre-crash placement for `appId`; `consume` drops it once the view maps (docs/resilience.md §5).
-    void applyRestorePlacement(std::string_view appId, ResolvedWindowRule& rule, bool consume);
+    void applyRestorePlacement(std::string_view appId, ResolvedWindowRule& rule, bool consume) override;
     // Applies the placement xdg_session_v1.restore_toplevel asked for `toplevel`; `consume` drops it once it maps.
-    void applyXdgSessionPlacement(wlr_xdg_toplevel* toplevel, ResolvedWindowRule& rule, bool consume);
+    void applyXdgSessionPlacement(wlr_xdg_toplevel* toplevel, ResolvedWindowRule& rule, bool consume) override;
     // Records where the session window of `toplevel` is before it unmaps.
-    void xdgSessionWindowUnmapping(wlr_xdg_toplevel* toplevel);
+    void xdgSessionWindowUnmapping(wlr_xdg_toplevel* toplevel) override;
     // Writes session.json and the xdg session store at most once a second (docs/resilience.md §5).
-    void scheduleSessionSave();
+    void scheduleSessionSave() override;
 
   private:
     void saveSession();
@@ -1390,8 +1208,9 @@ namespace andromeda {
     std::unique_ptr<HangWatch> m_hangWatch;
     bool m_stuckSubmitReported = false;
     SubmitWatch m_submitWatch;
-    // One-shot after resume: logs each output that should show something and presented nothing.
+    // One-shot, from checkFirstFrames().
     wl_event_source* m_resumeCheckTimer = nullptr;
+    bool m_resumeRestarted = false; // this check restarted an output's flips once
     // The session compositor's logind PrepareForSleep feed: Sleep and Resume for applyActivity, and the watchdog pause.
     std::unique_ptr<SleepWatch> m_sleepWatch;
     void onPrepareForSleep(bool sleeping);
@@ -1425,20 +1244,11 @@ namespace andromeda {
     std::optional<PanelEdgeUp> m_testPanelEdge;
     std::optional<LidStateCoordinator::SourceId> m_testLidSource;
 #endif
-    wl_event_source* m_displacedRestoreIdle = nullptr;
     wl_event_source* m_suspensionSyncIdle = nullptr;
+    wl_event_source* m_loginFocusIdle = nullptr;
     // Coalesces renderer-loss notifications until their signal dispatch and
     // active render calls have unwound.
     wl_event_source* m_rendererRecoveryIdle = nullptr;
-    struct DisplacedWorkspaceSelection {
-      std::string outputName;
-      std::string workspaceName;
-      size_t workspaceIndex = 0;
-      bool workspaceNamed = false;
-    };
-    // Output objects do not survive physical hotplug, so selected workspaces
-    // wait here until the output with the same stable name returns.
-    std::vector<DisplacedWorkspaceSelection> m_displacedWorkspaceSelections;
     // Name to give the next output the backend hands over, set while createHeadlessOutput is adding one.
     std::string m_pendingOutputName;
     // The mode output-create asked for: the new output's first configured state stages it.
@@ -1464,7 +1274,6 @@ namespace andromeda {
     wl_listener m_newVirtualKeyboard{};
     wl_listener m_newVirtualPointer{};
     wl_listener m_newIdleInhibitor{};
-    wl_listener m_newShortcutsInhibitor{};
     wl_listener m_newImageCopySession{};
     // Live ext-image-copy-capture sessions, the cursor-metadata pacing gate reads them per output, then
     // per client, to find the cursor session attached to that output's source.
@@ -1484,18 +1293,9 @@ namespace andromeda {
     wl_listener m_layerKeyboardFocusChange{};
     wl_listener m_dataControlFocusChange{};
 
-    std::unique_ptr<KeyboardLeds> m_keyboardLeds;
-    std::vector<std::unique_ptr<ShortcutsInhibitorWatch>> m_shortcutsInhibitors;
-    SurfaceLayoutMemory m_surfaceLayouts;
-    XkbNames m_systemKeymap;
-    // localed D-Bus reads; created at the first input config reload.
-    std::unique_ptr<MainLoopWorker> m_keymapWorker;
     // Delivers async file write results (protocol/async_file_writer) to the loop.
     std::unique_ptr<MainLoopWorker> m_fileWriteDone;
-    std::unique_ptr<SystemKeymapQuery> m_keymapQuery;
-    Keyboard* m_keyboardLayoutSource = nullptr;
-    Keyboard* m_keyboardInputSource = nullptr;
-    ModifierTapState m_modifierTap;
+    std::unique_ptr<MainLoopWorker> m_gameEntries; // findGameEntry's, created on first use
     LidStateCoordinator m_lidState;
     std::vector<std::unique_ptr<VirtualPointerDevice>> m_virtualPointers;
     // Output-management choices are session state. Preserve them across
@@ -1505,29 +1305,22 @@ namespace andromeda {
     OutputEnableOverrides m_outputEnableOverrides;
     ConnectorHdrState m_connectorHdrState;
     Dirty m_dirty = Dirty::None;
-    FocusManager m_focus{*this};
 
     // These containers are emptied at their teardown slot below but their storage lives to the end, as later steps
     // (client destruction, wl_display_destroy) still read them.
-    std::vector<std::unique_ptr<Output>> m_outputs;
     std::vector<std::unique_ptr<SwitchDevice>> m_switchDevices;
     std::vector<std::unique_ptr<TabletDevice>> m_tabletDevices;
     std::vector<std::unique_ptr<TabletPadDevice>> m_tabletPads;
     std::vector<std::unique_ptr<TouchDevice>> m_touchDevices;
     std::vector<std::unique_ptr<PointerDevice>> m_pointers;
-    std::vector<std::unique_ptr<Keyboard>> m_keyboards;
     std::unique_ptr<AssistKeyboard> m_assistKeyboard; // destroyed by clearKeyboards()
     std::unique_ptr<AssistPointer> m_assistPointer;   // destroyed by clearKeyboards()
     std::unique_ptr<HoverClicker> m_hoverClicker;     // destroyed by clearKeyboards()
     std::unique_ptr<LargeTextReader> m_largeText;     // destroyed by clearKeyboards()
     std::unique_ptr<ScreenReader> m_screenReader;     // destroyed by clearKeyboards()
-    ManualShortcutsInhibit m_manualShortcutsInhibit;
-    ViewRegistry m_registry;
-    std::vector<std::unique_ptr<LayerSurface>> m_layerSurfaces;
-    std::unique_ptr<CloseSnapshots> m_closeSnapshots;
-    // unique_ptr because the animation loop holds raw pointers to these: a vector of
-    // values would move them out from under it on reallocation.
-    std::vector<std::unique_ptr<PopupReturn>> m_popupReturns;
+    Windows m_windows;
+    LayerSurfaces m_layerSurfaces;
+    PopupReturns m_popupReturns;
 
     // Above the teardown block: destroyDisplay releases them before wl_display_destroy, so they must outlive its step.
     // Recreates the Wayland and IPC socket files when something deletes them (socket_recovery.h).
@@ -1560,6 +1353,8 @@ namespace andromeda {
     void clearRegistry();
     void clearLayerSurfaces();
     void clearCloseSnapshots();
+    void closeControlSocket();
+    void dropScratchpads();
     void destroyDisplay();
     void destroyWlrCore();
     void destroyClients();
@@ -1575,7 +1370,7 @@ namespace andromeda {
     TeardownStep m_stepDisplay{this, &Server::destroyDisplay};
     std::unique_ptr<BackendManager> m_backendManager;
     TeardownStep m_stepWlrCore{this, &Server::destroyWlrCore};
-    std::unique_ptr<ScratchpadManager> m_scratchpadManager;
+    TeardownStep m_stepScratchpads{this, &Server::dropScratchpads};
     std::unique_ptr<QuitConfirm> m_quitConfirm;
     std::unique_ptr<SnapFlyout> m_snapFlyout;
     std::unique_ptr<TitleBarMotion> m_titleBarMotion;
@@ -1585,17 +1380,13 @@ namespace andromeda {
     std::unique_ptr<SyncobjAcquireBarrier> m_syncobjAcquireBarrier;
     std::unique_ptr<ShmResidencyBarrier> m_shmResidencyBarrier;
     std::unique_ptr<ColorManager> m_colorManager;
-    std::unique_ptr<CommitTimingManager> m_commitTimingManager;
-    std::unique_ptr<DskSurfaceManager> m_dskSurfaces;
+    ClientProtocols m_protocols;
     std::unique_ptr<XdgSessionManager> m_xdgSessions;
-    std::unique_ptr<BackgroundEffectManager> m_backgroundEffects;
-    std::unique_ptr<FifoManager> m_fifoManager;
     std::unique_ptr<AppMenuRegistry> m_appMenus;
     std::unique_ptr<FocusGrabManager> m_focusGrabs;
     std::unique_ptr<ToplevelThumbnailManager> m_toplevelThumbnails;
     TeardownStep m_stepClients{this, &Server::destroyClients};
     std::unique_ptr<DesktopShell> m_desktopShell;
-    KeybindSource m_keybindSource = KeybindSource::Program;
     std::unique_ptr<DesktopOutputManager> m_desktopOutputManager;
     std::unique_ptr<DesktopSettingsManager> m_desktopSettingsManager;
     TeardownStep m_stepEventSources{this, &Server::removeEventSources};
@@ -1627,14 +1418,14 @@ namespace andromeda {
     std::unique_ptr<ScreenCorners> m_screenCorners;
     TeardownStep m_stepCloseSnapshots{this, &Server::clearCloseSnapshots};
     std::unique_ptr<HintRect> m_insertHint;
-    std::unique_ptr<Ipc> m_ipc;
+    TeardownStep m_stepControlSocket{this, &Server::closeControlSocket};
     std::unique_ptr<Provider> m_provider;
     std::unique_ptr<ConfigWatcher> m_configWatcher;
     // The config files, and the color profiles they name.
     void watchFiles();
     // Reads a color profile again when another file took its name.
     void refreshColorProfiles();
-    // Destroyed first: ~Overview runs teardown(), which notifies m_ipc.
+    // Destroyed first: ~Overview runs teardown(), which sends notices to the control socket.
     std::unique_ptr<Overview> m_overview;
   };
 

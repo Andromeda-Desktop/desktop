@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# harness: alone
 # harness: outputs=1
 # A lock client that never draws leaves the desktop visible only for the short default wait: the session is locked
 # behind the compositor's blank within a second.

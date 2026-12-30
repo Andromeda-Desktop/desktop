@@ -1,5 +1,6 @@
 #include "notification/notification_manager.h"
 #include "notification/notifications.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -36,7 +37,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(notification_internal_history) {
   bool ok = true;
   NotificationManager manager;
 

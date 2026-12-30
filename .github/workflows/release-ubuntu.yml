@@ -82,9 +82,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Link releases on its own tags; the repository carries its latest release.
-          gh release download -R Andromeda-Desktop/link -p '*_amd64.deb' -D "$RUNNER_TEMP/link" && exit 0
-          echo "::warning::no Link release: this release ships without Link's debs"
+          # Link releases on its own tags; the repository carries its latest release. The window deb is built per system,
+          # under one name and version: the other system's would make this one uninstallable.
+          if gh release download -R Andromeda-Desktop/link -p 'andromeda-link_*_amd64.deb' \
+            -p 'andromeda-link-window-ubuntu_*_amd64.deb' -D "$RUNNER_TEMP/link"; then
+            # The ref that is built may predate the script.
+            git show "$GITHUB_WORKFLOW_SHA:tools/link-packages-check.sh" > "$RUNNER_TEMP/link-packages-check.sh"
+            bash "$RUNNER_TEMP/link-packages-check.sh" "$RUNNER_TEMP/link"
+          else
+            echo "::warning::no Link release: this release ships without Link's debs"
+          fi
       - name: Repository
         env:
           RELEASE_GPG_KEY: ${{ secrets.RELEASE_GPG_KEY }}

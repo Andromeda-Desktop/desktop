@@ -1,9 +1,9 @@
 #include "config/config_merge.h"
 
-#include "config/config_diag.h"
-#include "config/keybind_parse.h"
 #include "core/log.h"
 #include "protocols/path_expand.h"
+#include "settings/config_diag.h"
+#include "settings/keybind_parse.h"
 
 #include <algorithm>
 #include <cctype>

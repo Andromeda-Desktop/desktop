@@ -1,13 +1,16 @@
 #include "protocols/toml.h"
 #include "scripting/plugin_permissions.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <thread>
 
 using scripting::PluginPermissions;
 
-int main() {
+TEST_MAIN(plugin_permissions) {
   const auto dir = std::filesystem::temp_directory_path() / "plugin_permissions_test";
   std::filesystem::remove_all(dir);
   std::filesystem::create_directories(dir / "allowed" / "sub");
@@ -38,6 +41,30 @@ files_read = ["~/Pictures"]
   TEST_CHECK(granted.covers(requested));
   granted.filesRead = {"~/Documents"};
   TEST_CHECK(!granted.covers(requested));
+
+  {
+    // A plugin gets only what was allowed, whoever switched it on, and an update that asks for more gets no more.
+    const auto file = dir / "state" / "plugin-permissions.toml";
+    scripting::PluginGrants grants(file);
+    TEST_CHECK(grants.firstStart());
+    TEST_CHECK(!grants.allows("someone/plugin", requested));
+    TEST_CHECK(grants.effective("someone/plugin", requested).empty());
+    TEST_CHECK(grants.allows("someone/plugin", {})); // asks for nothing: nothing to allow
+    grants.allow("someone/plugin", requested);
+    grants.save();
+    TEST_CHECK(grants.effective("someone/plugin", requested) == requested);
+    PluginPermissions more = requested;
+    more.network = true;
+    TEST_CHECK(!grants.allows("someone/plugin", more));
+    TEST_CHECK(grants.effective("someone/plugin", more) == requested);
+
+    for (int i = 0; i < 200 && !std::filesystem::exists(file); ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(20)); // written on another thread
+    }
+    scripting::PluginGrants later(file);
+    TEST_CHECK(!later.firstStart());
+    TEST_CHECK(later.allows("someone/plugin", requested) && !later.allows("other/plugin", requested));
+  }
 
   std::filesystem::remove_all(dir);
   return EXIT_SUCCESS;

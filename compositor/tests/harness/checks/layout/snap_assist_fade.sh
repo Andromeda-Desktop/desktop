@@ -47,7 +47,7 @@ title_bar_wait_field fade-a snap 1.1
 
 pointer tap "$K_ESC"
 "$ANDROMEDA" clock-advance 16
-"$ANDROMEDA" msg "window-close:$(title_bar_window fade-c | jq -r .id)" > /dev/null
+close_window "$(title_bar_window fade-c | jq -r .id)"
 "$ANDROMEDA" clock-advance 16
 alive "closing a card's window during the fade"
 

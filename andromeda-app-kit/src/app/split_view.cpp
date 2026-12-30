@@ -4,6 +4,8 @@
 #include "app/pane_slide.h"
 #include "core/deferred_call.h"
 #include "render/animation/animation_manager.h"
+#include "tokens/split.h"
+#include "tokens/window.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/flex.h"
@@ -194,10 +196,11 @@ void SplitView::buildCards(Renderer& renderer, const std::vector<std::uint64_t>&
     // The caption's ink follows the card's plane, not the desktop scheme (as the window header does).
     box->setPaletteTone(toneOn(resolveColorSpec(card.fill)));
 
-    // Caption (split mockup .cap): h 40, p 0 8 0 16; lead, name, state, accessory, trail, window buttons top right.
+    // Caption (split mockup .cap): p 4 8 0 16; lead, name, state, accessory, trail, window buttons top right.
     auto cap = ui::row({.out = &card.caption, .align = FlexAlign::Center, .gap = Tokens::spaceP8 * s, .minWidth = r.width,
                         .minHeight = caption, .maxWidth = r.width, .maxHeight = caption, .width = r.width, .height = caption});
-    cap->setPadding(0.0F, Tokens::spaceP8 * s, 0.0F, Tokens::spaceP16 * s);
+    const float top = Tokens::componentWindowHeaderTop * s;
+    cap->setPadding(top, Tokens::spaceP8 * s, 0.0F, Tokens::spaceP16 * s);
     // A drag moves the window, as the header does. The area holds the caption row: a hit on
     // its labels finds the area among their parents.
     auto area = ui::inputArea({.width = r.width, .height = caption});
@@ -253,7 +256,7 @@ void SplitView::buildCards(Renderer& renderer, const std::vector<std::uint64_t>&
     // the desktop puts them on the left.
     const bool buttonsLeft = Style::windowButtonsLeft();
     if (buttonsLeft && r.x == 0.0F && r.y == 0.0F) {
-      cap->setPadding(0.0F, Tokens::spaceP8 * s, 0.0F, Tokens::spaceP8 * s);
+      cap->setPadding(top, Tokens::spaceP8 * s, 0.0F, Tokens::spaceP8 * s);
       auto buttons = m_window.buildWindowButtons();
       card.buttons = buttons.get();
       cap->addChild(std::move(buttons));

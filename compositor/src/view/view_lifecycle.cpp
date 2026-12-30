@@ -1,49 +1,58 @@
+#include "chrome/fps_overlay.h"
+#include "chrome/ssd_frame.h"
 #include "config/config.h"
 #include "config/resolve.h"
+#include "core/animation_loop.h"
+#include "core/greeter_mode.h"
 #include "core/log.h"
+#include "core/render_device.h"
+#include "core/session_state.h"
 #include "core/tracy.h"
-#include "input/cursor.h"
-#include "input/seat.h"
-#include "input/toplevel_drag.h"
-#include "layer/layer_surface.h"
+#include "layout/create_layout.h"
 #include "layout/scrolling.h"
+#include "model/activity_port.h"
+#include "model/focus_port.h"
+#include "model/model_context.h"
+#include "model/model_events.h"
+#include "model/overlay_port.h"
+#include "model/overview_port.h"
+#include "model/pointer_port.h"
+#include "model/xwayland_port.h"
 #include "output/output.h"
-#include "overview/overview.h"
+#include "output/screens.h"
+#include "scene/border_ring.h"
 #include "scene/effect_registry.h"
-#include "scene/ssd_frame.h"
+#include "scene/scene_layers.h"
 #include "scene/surface_blur.h"
 #include "scene/update_batch.h"
-#include "server/background_effect.h"
-#include "server/dsk_surface.h"
-#include "server/greeter_mode.h"
-#include "server/ipc.h"
-#include "server/server.h"
-#include "view/border_ring.h"
+#include "surface/background_effect.h"
+#include "surface/client_protocols.h"
+#include "surface/dsk_surface.h"
 #include "view/game_identity.h"
 #include "view/view.h"
 extern "C" {
 #include <andromedafx/render/effect.h>
 }
 #include "view/size_hints.h"
-#include "view/snap_flyout.h"
 #include "view/view_internal.h"
+#include "view/windows.h"
 // clang-format off
 #include <algorithm>
 #include <cmath>
 #include <utility>
 #include "wlr.h"
 // clang-format on
+#include "workspace/displaced_windows.h"
 #include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
-#include "xwayland/xwayland.h"
 
 namespace andromeda {
   namespace {
 
     // Greeter mode: one greeter window per output, so a new window takes the first output that shows none.
-    Output* greeterOutputFor(Server& server, const View* opening) {
-      for (const auto& output : server.outputs()) {
-        const bool taken = std::ranges::any_of(server.views(), [&](const std::unique_ptr<View>& view) {
+    Output* greeterOutputFor(const ModelContext& model, const View* opening) {
+      for (const auto& output : model.screens.all()) {
+        const bool taken = std::ranges::any_of(model.windows.all(), [&](const std::unique_ptr<View>& view) {
           return view.get() != opening
               && view->mapped()
               && view->workspace() != nullptr
@@ -54,7 +63,7 @@ namespace andromeda {
           return output.get();
         }
       }
-      return server.outputFromWlr(server.preferredOutput());
+      return model.screens.fromWlr(model.screens.preferred());
     }
     constexpr Logger kLog("view");
 
@@ -138,7 +147,7 @@ namespace andromeda {
     watch->view = this;
     watch->surface = surface;
     watch->subsurface = attachment;
-    watch->contentType = m_server->surfaceContentType(surface);
+    watch->contentType = m_model.ports.activity->surfaceContentType(surface);
     watch->commit.notify = onViewSurfaceCommit;
     wl_signal_add(&surface->events.commit, &watch->commit);
     watch->newSubsurface.notify = onViewSurfaceNewSubsurface;
@@ -182,10 +191,12 @@ namespace andromeda {
   // Every surface that draws is paced on its own: a game under Wine draws in a subsurface of its window.
   void View::paceFrame(ViewSurfaceWatch& watch) {
     const double limit = frameLimit();
-    const bool timed = limit > 0.0 || game();
+    const bool counted = resolvedRules().showFps.value_or(false);
+    const bool timed = limit > 0.0 || counted || game();
     if (!timed) {
       watch.times.reset();
       watch.limit.reset();
+      m_fpsBadge.reset();
       return;
     }
     const uint64_t now = monotonicNs();
@@ -193,6 +204,9 @@ namespace andromeda {
       watch.times = std::make_unique<FrameTimes>();
     }
     watch.times->add(now);
+    if (counted || m_fpsBadge != nullptr) {
+      syncFpsBadge();
+    }
     if (limit <= 0.0) {
       watch.limit.reset();
       return;
@@ -200,7 +214,7 @@ namespace andromeda {
     if (watch.limit == nullptr || watch.limit->framesPerSecond() != limit) {
       watch.limit.reset();
       watch.limit = std::make_unique<FrameLimit>(
-          wl_display_get_event_loop(m_server->display()), watch.surface, limit,
+          wl_display_get_event_loop(m_model.device.display()), watch.surface, limit,
           [this] { return m_presence.presence == Presence::Shown; }
       );
     }
@@ -208,7 +222,29 @@ namespace andromeda {
     watch.limit->frame(now, output != nullptr ? output->paceDisplay() : FramePace::Display{});
   }
 
+  void View::syncFpsBadge() {
+    if (!resolvedRules().showFps.value_or(false)) {
+      m_fpsBadge.reset();
+      return;
+    }
+    const uint64_t now = monotonicNs();
+    // Every surface's rate is worked out to find the game's, so only when the number is due.
+    if (m_fpsBadge != nullptr && !m_fpsBadge->due(now)) {
+      return;
+    }
+    const FrameTimes* times = frameTimes();
+    if (times == nullptr || m_sceneTree == nullptr) {
+      return;
+    }
+    if (m_fpsBadge == nullptr) {
+      m_fpsBadge = std::make_unique<FpsBadge>(wl_display_get_event_loop(m_model.device.display()), m_sceneTree);
+    }
+    const Output* output = currentOutput();
+    m_fpsBadge->show(now, *times, output != nullptr ? output->wlr() : nullptr);
+  }
+
   void View::clearViewSurfaceWatches() {
+    m_fpsBadge.reset();
     for (const auto& watch : m_viewSurfaceWatches) {
       wl_list_remove(&watch->commit.link);
       wl_list_remove(&watch->newSubsurface.link);
@@ -249,11 +285,9 @@ namespace andromeda {
     }
         self->transitionConfigure(ConfigureEvent::Commit);
     if (self->m_presence.presence != Presence::Shown) {
-      self->m_server->armBackgroundFrameTimer();
+      self->m_model.ports.activity->armBackgroundFrameTimer();
     }
-    if (Ipc* ipc = self->m_server->ipc()) {
-      ipc->notifyViewCommitted();
-    }
+    self->m_model.ports.events->viewCommitted();
   }
 
   void View::onViewSurfaceCommit(wl_listener* listener, void* /*data*/) {
@@ -328,8 +362,8 @@ namespace andromeda {
   void View::applyOpeningRestore(ResolvedWindowRule& rule, OpeningRestorePhase phase) {
     const auto consume = openingRestoreConsumption(m_guardedOpening, phase);
     if (consume.has_value()) {
-      m_server->applyRestorePlacement(appId() != nullptr ? appId() : "", rule, *consume);
-      m_server->applyXdgSessionPlacement(m_toplevel, rule, *consume);
+      m_model.ports.events->applyRestorePlacement(appId() != nullptr ? appId() : "", rule, *consume);
+      m_model.ports.events->applyXdgSessionPlacement(m_toplevel, rule, *consume);
     }
   }
 
@@ -338,7 +372,7 @@ namespace andromeda {
     const bool guardedOpening = firstMap && m_guardedOpening;
     auto receipt = std::exchange(m_launchReceipt, std::nullopt);
     if (firstMap) {
-      m_launchIconBox = m_server->endLaunchBusy(m_launchBusyToken, appId() != nullptr ? appId() : "?");
+      m_launchIconBox = m_model.ports.events->endLaunchBusy(m_launchBusyToken, appId() != nullptr ? appId() : "?");
       m_launchBusyToken.reset();
     }
     m_hasEverMapped = true;
@@ -348,10 +382,10 @@ namespace andromeda {
     syncContentType(rootSurface());
     if (m_xsurface != nullptr) {
       if ((appId() != nullptr && isGameLauncher(appId())) || game()) {
-        m_server->xwayland()->noteGameWindow();
+        m_model.ports.xwayland->noteGameWindow();
       }
-      if (m_server->xwayland()->gamesOnly()) {
-        const wlr_box screen = m_server->xwayland()->outputs().regionAtX(m_xsurface->x, m_xsurface->y).x;
+      if (m_model.ports.xwayland->gamesOnly()) {
+        const wlr_box screen = m_model.ports.xwayland->regionAtX(m_xsurface->x, m_xsurface->y).x;
         m_xCoversOutput = m_xsurface->width == screen.width && m_xsurface->height == screen.height;
       }
       // X11 has no initial-commit handshake: send the opening configure now. The first buffer is presented through
@@ -362,24 +396,18 @@ namespace andromeda {
     m_effects.resetSlots();
     m_openingFloatingSize.reset();
     m_presentedTiledBox = {};
-    m_acceptClientMaximizeRequests = honorsRestoredMaximize();
     // Firefox often re-assert session maximize after map. With honor off, consume that one request so
     // it cannot override alone/default opening policy; later maximize requests stay valid.
-    if (honorsRestoredMaximize()) {
-      m_consumeRestoredMaximizeRequest = false;
-    } else if (requestedMaximized()) {
-      m_consumeRestoredMaximizeRequest = true;
-    }
-    m_acceptClientMaximizeIdle =
-        wl_event_loop_add_idle(wl_display_get_event_loop(m_server->display()), onAcceptClientMaximizeRequests, this);
-    if (m_acceptClientMaximizeIdle == nullptr) {
+    if (!m_clientMaximize.begin(
+            honorsRestoredMaximize(), requestedMaximized(), wl_display_get_event_loop(m_model.device.display()),
+            onAcceptClientMaximizeRequests, this
+        )) {
       kLog.error("failed to register opening maximize idle source");
-      m_acceptClientMaximizeRequests = true;
     }
-    m_server->cursor()->windowOpened(*this);
-    m_server->scheduleIpcWindowsEvent();
+    m_model.ports.pointer->windowOpened(*this);
+    m_model.ports.events->windowsChanged();
     // The workspace listing counts mapped windows.
-    m_server->scheduleIpcWorkspacesEvent();
+    m_model.ports.events->workspacesChanged();
     transitionPlacement({.event = PlacementEvent::Map, .flag = looksTiled()});
     const wlr_box& mapGeo = geometryBox();
     m_presentation.setSize(mapGeo.width, mapGeo.height);
@@ -387,38 +415,39 @@ namespace andromeda {
 
     // Resolve opening rules before startup focus and placement can change
     // state-based matches. Dynamic rules use the live state later.
-    m_initialRuleState = ruleState();
-    m_initialRuleState.focused = false;
-    m_initialRuleState.alone = false;
+    WindowRuleState openingState = ruleState();
+    openingState.focused = false;
+    openingState.alone = false;
     ResolvedWindowRule rule = resolveWindowRules(
-        config(), ruleText(appId()), ruleText(title()), m_xdgTag, m_contentType, m_initialRuleState,
-        m_server->uptimeMs()
+        config(), ruleText(appId()), ruleText(title()), m_xdgTag, m_contentType, openingState,
+        m_model.animation.uptimeMs()
     );
     applyOpeningRestore(rule, OpeningRestorePhase::Map);
-    m_initialRules = rule;
-    m_initialRuleHistory.clear();
-    m_initialRuleHistory.push_back(rule);
-    m_initialRulesAppId = ruleText(appId());
-    m_initialRulesTitle = ruleText(title());
-    m_initialRulesXdgTag = m_xdgTag;
-    m_initialRulesContentType = m_contentType;
-    m_namedScrollingColumnName = rule.defaultScrollingColumn;
-    m_namedScrollingColumnOrder = rule.defaultScrollingColumnOrder;
-    m_ruleColumnDisplay = rule.defaultColumnDisplay;
-    const bool launchRuleOverride = m_launchPlacementPending
+    m_opening.open(rule, ruleIdentity(), openingState);
+    m_columnClaim.name = rule.defaultScrollingColumn;
+    m_columnClaim.order = rule.defaultScrollingColumnOrder;
+    m_columnClaim.display = rule.defaultColumnDisplay;
+    const bool launchRuleOverride = m_launch.pending()
         && (rule.defaultOutput.has_value() || rule.defaultWorkspace.has_value() || rule.defaultScratchpad.has_value());
     if (guardedOpening) {
-      const auto sessionTicket = m_server->sessionActivityTicket();
-      const auto* destination = m_launchWorkspace != nullptr ? m_launchWorkspace->workspace : nullptr;
+      const auto sessionTicket = m_model.session.activityTicket();
+      const auto* destination = m_launch.workspace();
       const bool hasFullscreen = destination != nullptr
           && std::ranges::any_of(destination->allViews(), [this](const View* other) {
                return other != this && other->layoutFullscreen();
              });
-      if (!receipt || !receipt->receipt.validOrigin(FirstMapReceipt::Clock::now(), sessionTicket)
-          || !m_launchPlacementPending || destination == nullptr || launchRuleOverride
-          || openingParented() || requestedFullscreen() || scheduledFullscreen()
-          || rule.defaultPinned.value_or(false) || rule.defaultFullscreen.value_or(false)
-          || destination->floatingLayerRaised() || hasFullscreen) {
+      if (!receipt
+          || !receipt->receipt.validOrigin(FirstMapReceipt::Clock::now(), sessionTicket)
+          || !m_launch.pending()
+          || destination == nullptr
+          || launchRuleOverride
+          || openingParented()
+          || requestedFullscreen()
+          || scheduledFullscreen()
+          || rule.defaultPinned.value_or(false)
+          || rule.defaultFullscreen.value_or(false)
+          || destination->floatingLayerRaised()
+          || hasFullscreen) {
         // A rejected holding root must not run opening-rule side effects
         // (scratchpad summon, fullscreen changes or normal startup focus).
         // The client closes this suppressed root after the terminal refusal.
@@ -434,17 +463,20 @@ namespace andromeda {
       transitionPlacement({.event = PlacementEvent::Map, .flag = !*rule.defaultFloating});
     }
     const bool restoreTiled = tiled();
-    const bool draggedToplevel = m_server->seat()->toplevelDrags().attached(m_toplevel);
+    const bool draggedToplevel = m_model.ports.pointer->dataDragCarries(m_toplevel);
     // A passive utility belongs at its client's position over its parent, whatever app-wide rule tiles the client.
     if (draggedToplevel || passiveXwaylandUtility()) {
       transitionPlacement({.event = PlacementEvent::Map});
     }
     // Unsettled when any rule uses a title pattern: the first handleSetTitle after map re-applies disruptive effects
     // with the real title, even if the client mapped with a placeholder.
-    m_initialTitleRulesSettled = !anyWindowRuleHasTitlePattern(config());
-    m_initialContentTypeRulesSettled = m_contentType != ContentType::None
-        || std::ranges::none_of(config().windowRules,
-                                [](const WindowRule& candidate) { return candidate.matchContentType.has_value(); });
+    m_opening.awaitLate(
+        anyWindowRuleHasTitlePattern(config()),
+        m_contentType == ContentType::None
+            && std::ranges::any_of(config().windowRules, [](const WindowRule& candidate) {
+                 return candidate.matchContentType.has_value();
+               })
+    );
 
     showDecorations(!scheduledFullscreen());
 
@@ -453,7 +485,7 @@ namespace andromeda {
     reconcileAttachment();
     const bool placed = !attached();
     if (placed) {
-      Workspace* launchWorkspace = m_launchWorkspace != nullptr ? m_launchWorkspace->workspace : nullptr;
+      Workspace* launchWorkspace = m_launch.workspace();
       if (!launchRuleOverride
           && m_workspace == nullptr
           && launchWorkspace != nullptr
@@ -475,7 +507,7 @@ namespace andromeda {
     }
     bool assignedScratchpad = false;
     if (placed && rule.defaultScratchpad) {
-      if (ScratchpadManager* scratchpad = m_server->scratchpadManager();
+      if (ScratchpadManager* scratchpad = m_model.windows.scratchpads();
           scratchpad != nullptr && scratchpad->hasScratchpad(*rule.defaultScratchpad)) {
         Workspace* restoreWorkspace = m_workspace;
         Output* restoreOutput = restoreWorkspace != nullptr && restoreWorkspace->group() != nullptr
@@ -502,17 +534,17 @@ namespace andromeda {
     bool assignedLaunchScratchpad = false;
     if (placed
         && !assignedScratchpad
-        && m_launchPlacementPending
+        && m_launch.pending()
         && !launchRuleOverride
-        && !m_launchScratchpad.empty()
+        && !m_launch.scratchpad().empty()
         && !rule.defaultPinned.value_or(false)) {
-      if (ScratchpadManager* scratchpad = m_server->scratchpadManager()) {
+      if (ScratchpadManager* scratchpad = m_model.windows.scratchpads()) {
         Workspace* restoreWorkspace = m_workspace;
         Output* restoreOutput = restoreWorkspace != nullptr && restoreWorkspace->group() != nullptr
             ? restoreWorkspace->group()->output()
             : currentOutput();
         assignedLaunchScratchpad = scratchpad->assignAutomatic(
-            this, m_launchScratchpad, restoreOutput,
+            this, m_launch.scratchpad(), restoreOutput,
             ScratchpadManager::AutomaticAdmission{
                 .restoreOutput = restoreOutput,
                 .restoreWorkspace = restoreWorkspace,
@@ -531,7 +563,7 @@ namespace andromeda {
       // Scratchpad admission has detached the view from its workspace, so its
       // assigned scratchpad output now supplies the correct usable area.
       placeInUsableArea(rule.defaultPosition);
-      if (ScratchpadManager* scratchpad = m_server->scratchpadManager()) {
+      if (ScratchpadManager* scratchpad = m_model.windows.scratchpads()) {
         scratchpad->syncViewPresentation(this);
       }
     } else if (!assignedScratchpad && !tiled()) {
@@ -554,35 +586,34 @@ namespace andromeda {
       setFadeAlpha(m_fadeAlpha);
     }
 
-    const bool launchPlacementUsed = m_launchPlacementPending
+    const bool launchPlacementUsed = m_launch.pending()
         && !launchRuleOverride
         && (assignedLaunchScratchpad
-            || (!assignedScratchpad && m_workspace != nullptr && m_workspace->id() == m_launchWorkspaceId));
-    Output* preferredOutput = m_server->outputFromWlr(m_server->preferredOutput());
+            || (!assignedScratchpad && m_workspace != nullptr && m_workspace->id() == m_launch.workspaceId()));
+    Output* preferredOutput = m_model.screens.fromWlr(m_model.screens.preferred());
     Workspace* preferredWorkspace = preferredOutput != nullptr && preferredOutput->workspaceGroup() != nullptr
         ? preferredOutput->workspaceGroup()->active()
         : nullptr;
     // Removing an output invalidates its pending launch reservations. A late
     // root still gets ordinary fallback placement, but it must not displace
     // a visible window that already holds the seat on the surviving desktop.
-    const bool launchOriginLost = firstMap && m_launchPlacementPending && m_launchWorkspace != nullptr
-        && m_launchWorkspace->workspace == nullptr;
+    const bool launchOriginLost = firstMap && m_launch.workspaceLost();
     const View* incumbent = launchOriginLost && !assignedScratchpad && !openingParented()
-        ? View::fromSurface(m_server->seat()->wlr()->keyboard_state.focused_surface)
+        ? View::fromSurface(m_model.ports.focus->focusedSurface())
         : nullptr;
     const bool keepIncumbentFocus = incumbent != nullptr && incumbent != this && incumbent->shown();
     const bool launchPlacementSilent = keepIncumbentFocus
         || (launchPlacementUsed
-            && (assignedLaunchScratchpad ? m_server->scratchpadManager()->activeOn(preferredOutput)
-                            != m_server->scratchpadManager()->nameFor(this)
+            && (assignedLaunchScratchpad ? m_model.windows.scratchpads()->activeOn(preferredOutput)
+                        != m_model.windows.scratchpads()->nameFor(this)
                                          : m_workspace != preferredWorkspace));
-    if (m_launchPlacementPending) {
+    if (m_launch.pending()) {
       clearLaunchPlacement(!launchPlacementUsed, !launchPlacementUsed);
     }
 
     updateForeignIdentity();
     updateForeignState();
-    const auto deferredActivation = m_deferredActivation.take(m_server->activationContext());
+    const auto deferredActivation = m_deferredActivation.take(m_model.session.activationContext());
     // An independent float must not cover fullscreen merely by opening. Explicit focus rules and activation can
     // reveal it, while dialogs retain their normal parent-aware opening behavior.
     const View* previousFocus = m_workspace != nullptr ? m_workspace->focusedView() : nullptr;
@@ -612,11 +643,17 @@ namespace andromeda {
         && openedOn->group() != nullptr
         && openedOn->group()->active() != openedOn;
     const bool guardedOriginCurrent = !guardedOpening
-        || (receipt && launchPlacementUsed && placed && !assignedScratchpad && !pinned()
-        && receipt->receipt.validOrigin(FirstMapReceipt::Clock::now(), m_server->sessionActivityTicket()));
-    if (guardedOriginCurrent && !m_server->sessionLocked() && focusOnMap != MapFocus::Background && !hiddenScratchpad
+        || (receipt
+            && launchPlacementUsed
+            && placed
+            && !assignedScratchpad
+            && !pinned()
+            && receipt->receipt.validOrigin(FirstMapReceipt::Clock::now(), m_model.session.activityTicket()));
+    if (guardedOriginCurrent && !m_model.session.locked() && focusOnMap != MapFocus::Background && !hiddenScratchpad
         && !launchPlacementSilent && !dialogElsewhere) {
-      m_server->focusView(this, focusOnMap == MapFocus::Activation ? FocusReason::XdgActivation : FocusReason::Startup);
+      m_model.ports.focus->focusView(
+          this, focusOnMap == MapFocus::Activation ? FocusReason::XdgActivation : FocusReason::Startup
+      );
     } else if (dialogElsewhere || trusted || deferredActivation == DeferredActivationKind::Untrusted) {
       if (dialogElsewhere && focusOnMap != MapFocus::Background && acceptsKeyboardFocus()) {
         openedOn->setFocusedView(placementRoot());
@@ -694,8 +731,8 @@ namespace andromeda {
           if (layoutFullscreen()) {
             // The output box this window rests in is assigned by the arrange that follows this map, so the inset is
             // applied against that box on every fade tick instead of tweening a node it has not been placed in yet.
-            m_openingScale = scale;
-            m_openingFrom = icon;
+            m_openingInset.setScale(scale);
+            m_openingInset.setFrom(icon);
             const wlr_box area = fullscreenLayoutBox();
             setLayoutTarget(area.x, area.y);
             presentBox(area);
@@ -704,7 +741,7 @@ namespace andromeda {
           }
         } else if (!m_customFade && open.style == "slide") {
           if (layoutFullscreen()) {
-            m_openingSlide = kOpenSlidePx;
+            m_openingInset.setSlide(kOpenSlidePx);
             const wlr_box area = fullscreenLayoutBox();
             setLayoutTarget(area.x, area.y);
             presentBox(area);
@@ -721,39 +758,37 @@ namespace andromeda {
       }
     }
 
-    if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-      overview->onViewMapped(this);
-    }
-    m_server->updateIdleInhibit();
+    m_model.ports.overview->onViewMapped(this);
+    m_model.ports.activity->updateIdleInhibit();
     if (Output* output = currentOutput()) {
       output->updateHdr();
     }
     if (m_displacedHome) {
       // Snapshot peers retain their member ids while this view is unmapped.
       // Replay their shared structure now that this member is visible again.
-      m_server->scheduleDisplacedViewRestore();
+      m_model.displaced.scheduleRestore();
     }
     // Opening rules resolve before default_floating and default_pinned move the window, so the state selectors may
     // pick a different set of dynamic effects than the ones applied above.
     applyDynamicRules();
     syncMinimizeEligibility();
     if (draggedToplevel) {
-      m_server->seat()->toplevelDrags().mapped(this, restoreTiled && !assignedScratchpad);
+      m_model.ports.pointer->viewMapped(this, restoreTiled && !assignedScratchpad);
     }
     if (receipt) {
       if (const auto reply = receipt->reply.lock()) {
         // Report the actual final role and destination, not the configure
         // or activation request. A lock or rule override is not an ACK.
-        const auto* focused = m_server->seat()->wlr()->keyboard_state.focused_surface;
+        const auto* focused = m_model.ports.focus->focusedSurface();
         const auto* output = currentOutput();
-        const auto sessionTicket = m_server->sessionActivityTicket();
+        const auto sessionTicket = m_model.session.activityTicket();
         const bool accepted = receipt->receipt.consume(
             {
                 .firstMap = firstMap,
                 .usedOrdinaryLaunchOrigin = launchPlacementUsed && placed && !assignedScratchpad && !pinned(),
-                .visibleAndFocused = onActiveWorkspace() && focused == rootSurface()
-                    && output != nullptr && output->wlr()->enabled,
-                .sessionUnlocked = !m_server->sessionLocked(),
+                .visibleAndFocused =
+                    onActiveWorkspace() && focused == rootSurface() && output != nullptr && output->wlr()->enabled,
+                .sessionUnlocked = !m_model.session.locked(),
                 .sessionTicket = sessionTicket,
                 .workspace = workspace(),
                 .output = output,
@@ -778,9 +813,9 @@ namespace andromeda {
 
   void View::handleUnmap(bool animateClose) {
     // Closing a window makes a dozen scene changes; each would walk every other window.
-    const SceneUpdateBatch batch(m_server->scene());
-    m_server->xdgSessionWindowUnmapping(m_toplevel);
-    m_server->seat()->toplevelDrags().unmapped(this);
+    const SceneUpdateBatch batch(m_model.layers.scene());
+    m_model.ports.events->xdgSessionWindowUnmapping(m_toplevel);
+    m_model.ports.pointer->viewUnmapped(this);
     if (m_effectSelectionIdle != nullptr) {
       wl_event_source_remove(m_effectSelectionIdle);
       m_effectSelectionIdle = nullptr;
@@ -788,25 +823,26 @@ namespace andromeda {
     // Attachments leave before anything below hides or tears down this window's frame, which holds them.
     releaseAttachments();
     if (attached()) {
-      const bool heldInput = View::fromSurface(m_server->seat()->wlr()->keyboard_state.focused_surface) == this;
+      const bool heldInput = View::fromSurface(m_model.ports.focus->focusedSurface()) == this;
       View* root = placementRoot();
       unlinkAttachment();
       if (heldInput) {
-        m_server->focusView(root, FocusReason::Directional);
+        m_model.ports.focus->focusView(root, FocusReason::Directional);
       }
     }
     Workspace* closingWorkspace = m_workspace;
-    Cursor* cursor = m_server->cursor();
-    wlr_seat* seat = m_server->seat()->wlr();
-    const Overview* overview = m_server->overview();
+    PointerPort& pointer = *m_model.ports.pointer;
+    const std::optional<PointerPosition> pointerPosition = pointer.position();
+    wlr_seat* seat = m_model.ports.focus->seat();
     View* pointerView = nullptr;
-    if (cursor != nullptr) {
+    if (pointerPosition) {
       wlr_surface* pointerSurface = nullptr;
       double pointerSx = 0.0;
       double pointerSy = 0.0;
       LayerSurface* pointerLayer = nullptr;
-      pointerView =
-          m_server->viewAt(cursor->wlr()->x, cursor->wlr()->y, &pointerSurface, &pointerSx, &pointerSy, &pointerLayer);
+      pointerView = m_model.ports.focus->viewAt(
+          pointerPosition->x, pointerPosition->y, &pointerSurface, &pointerSx, &pointerSy, &pointerLayer
+      );
       if (pointerLayer != nullptr) {
         pointerView = nullptr;
       }
@@ -817,21 +853,19 @@ namespace andromeda {
         && tiled()
         && !shellParentRequested()
         && config().input.focus.followsMouseEnabled()
-        && !m_server->sessionLocked()
-        && m_server->exclusiveKeyboardLayer() == nullptr
-        && (overview == nullptr || !overview->active())
-        && cursor != nullptr
-        && cursor->isPassthrough()
+        && !m_model.session.locked()
+        && m_model.ports.focus->exclusiveKeyboardLayer() == nullptr
+        && !m_model.ports.overview->active()
+        && pointerPosition
+        && pointer.isPassthrough()
         && seat->drag == nullptr
         && seat->pointer_state.button_count == 0
         && View::fromSurface(seat->keyboard_state.focused_surface) == this
         && pointerView == this
-        && wlr_box_contains_point(&m_presentedBox, cursor->wlr()->x, cursor->wlr()->y);
-    const double closePointerX = cursor != nullptr ? cursor->wlr()->x : 0.0;
-    const double closePointerY = cursor != nullptr ? cursor->wlr()->y : 0.0;
+        && wlr_box_contains_point(&m_presentedBox, pointerPosition->x, pointerPosition->y);
 
     setUrgent(false);
-    m_fullscreenRestoreBox.reset();
+    m_floatReturn.setFullscreen(std::nullopt);
     clearSnapState();
     m_xCompositorFullscreen = false;
     const bool wasPinned = placedPinned();
@@ -842,16 +876,11 @@ namespace andromeda {
         setOnActiveWorkspace(m_workspace->active());
       }
     }
-    if (m_server->scratchpadManager() != nullptr) {
-      m_server->scratchpadManager()->remove(this);
+    if (m_model.windows.scratchpads() != nullptr) {
+      m_model.windows.scratchpads()->remove(this);
     }
-    if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-      overview->onViewUnmapped(this, animateClose);
-    }
-    // The flyout's view reference clears below; left open it would keep the sheet and its keys with no window.
-    if (SnapFlyout* flyout = m_server->snapFlyout(); flyout != nullptr && flyout->active() && flyout->view() == this) {
-      flyout->close(false);
-    }
+    m_model.ports.overview->onViewUnmapped(this, animateClose);
+    m_model.ports.overlay->viewUnmapped(this);
     // Replacement focus can hide the closing tab. Capture while its current visibility still decides eligibility.
     const CloseSnapshotId snapshot = animateClose ? beginCloseAnimation() : kInvalidCloseSnapshot;
     // After the close capture, so a minimized window closes unseen. The live node is not re-enabled: a remap shows the
@@ -871,8 +900,8 @@ namespace andromeda {
       if (replacement != nullptr) {
         // The layout judges the pair once this column is gone, so the reveal this unblocks may only fit the survivor.
         m_workspace->noteRemovalOfFocusedColumn(m_workspace->layout().columnOf(this));
-        if (m_workspace->active() && !m_server->sessionLocked()) {
-          m_server->focusView(replacement, FocusReason::Directional);
+        if (m_workspace->active() && !m_model.session.locked()) {
+          m_model.ports.focus->focusView(replacement, FocusReason::Directional);
         } else {
           m_workspace->setFocusedView(replacement);
         }
@@ -909,7 +938,7 @@ namespace andromeda {
     m_presentation.setBackdropEnabled(false);
     if (currentFullscreen() || scheduledFullscreen()) {
       // Move out of the fullscreen layer back to the normal workspace/xdg tree.
-      setSceneParent(m_workspace ? m_workspace->viewLayer(tiled()) : m_server->xdgTree());
+      setSceneParent(m_workspace ? m_workspace->viewLayer(tiled()) : m_model.layers.windows());
     }
     const bool hadRuntimeEffects = m_effects.slot(EffectKind::Border).runtimeSelector.has_value()
         || m_effects.slot(EffectKind::Window).runtimeSelector.has_value();
@@ -920,29 +949,23 @@ namespace andromeda {
     m_effects.detach();
     m_effects.resetSlots();
     if (hadRuntimeEffects) {
-      m_server->effects().prepare(m_server->renderer());
+      m_model.effects.prepare(m_model.device.renderer());
     }
     m_openingParentRequested = false;
-    m_launchToken.reset();
-    m_acceptClientMaximizeRequests = false;
-    m_consumeRestoredMaximizeRequest = false;
-    m_acceptClientMaximizeSerial.reset();
-    if (m_acceptClientMaximizeIdle != nullptr) {
-      wl_event_source_remove(m_acceptClientMaximizeIdle);
-      m_acceptClientMaximizeIdle = nullptr;
-    }
+    m_launch.dropToken();
+    m_clientMaximize.reset();
     m_presence = {};
-    m_server->updateIdleInhibit();
+    m_model.ports.activity->updateIdleInhibit();
     if (m_workspace != nullptr && m_workspace->group() != nullptr) {
       Output* output = m_workspace->group()->output();
       output->updateVrr();
       output->updateHdr();
-      if (ScratchpadManager* scratchpad = m_server->scratchpadManager()) {
+      if (ScratchpadManager* scratchpad = m_model.windows.scratchpads()) {
         scratchpad->syncStacking(output);
       }
     }
-    m_server->scheduleIpcWindowsEvent();
-    m_server->scheduleIpcWorkspacesEvent();
+    m_model.ports.events->windowsChanged();
+    m_model.ports.events->workspacesChanged();
     m_positioned = false;
     m_presentedTiledBox = {};
     if (m_workspace != nullptr) {
@@ -954,9 +977,9 @@ namespace andromeda {
         // The scene may still be animating from its old geometry. Arrange now, then read the authoritative layout
         // targets once so compositor motion cannot produce a chain of hover focus changes.
         m_workspace->flushArrange();
-        View* replacement = tiledViewAtLayoutPoint(*m_workspace, closePointerX, closePointerY);
+        View* replacement = tiledViewAtLayoutPoint(*m_workspace, pointerPosition->x, pointerPosition->y);
         if (replacement != nullptr && m_workspace->focusedView() != replacement) {
-          m_server->focusView(replacement, FocusReason::PointerHover);
+          m_model.ports.focus->focusView(replacement, FocusReason::PointerHover);
         }
       }
     }
@@ -964,47 +987,27 @@ namespace andromeda {
     setForeignActivated(false);
     invalidateRefs();
     if (m_onActiveWorkspace) {
-      m_server->cursor()->refocusAfterSceneChange();
+      pointer.refocusAfterSceneChange();
     }
     // Detaching a browser's last tab can unmap the origin while a different
     // toplevel is being carried by that same data drag. Any other grab ends
     // only when it holds this window or its workspace's layout.
-    const View* carried = m_server->cursor()->toplevelDragView();
-    if (!m_server->cursor()->isPassthrough()
-        && (carried == this || (carried == nullptr && m_server->cursor()->grabDependsOn(this)))) {
-      m_server->cursor()->resetMode();
+    const View* carried = pointer.toplevelDragView();
+    if (!pointer.isPassthrough() && (carried == this || (carried == nullptr && pointer.grabDependsOn(this)))) {
+      pointer.resetMode();
     }
-    m_initialTitleRulesSettled = false;
-    m_initialContentTypeRulesSettled = false;
-    m_initialRules = {};
-    m_initialRuleHistory.clear();
-    m_initialRuleState = {};
-    m_initialRulesAppId.reset();
-    m_initialRulesTitle.reset();
-    m_initialRulesXdgTag.reset();
-    m_initialRulesContentType = ContentType::None;
-    m_namedScrollingColumnName.reset();
-    m_namedScrollingColumnOrder.reset();
-    m_ownsNamedScrollingColumnExtent = false;
+    m_opening.clear();
+    m_columnClaim.release();
     m_ruleOpacity = 1.0F;
     m_appliedRuleState = {};
     // An unmapped window keeps no layout state. The detach released its alone effect when the column survives it.
-    m_aloneEffectsActive = false;
-    m_aloneAction = AloneAction::None;
-    m_lastAloneDelta = {};
-    m_aloneSavedWidthFrac.reset();
-    m_aloneOpeningSeed = AloneSeed::None;
-    m_maximizeRestore.reset();
+    m_alone.clear();
+    m_floatReturn.setMaximize(std::nullopt);
     clearFloatingSizeRequest();
-    m_pendingFloatingWidthPx.reset();
-    m_pendingFloatingHeightPx.reset();
-    m_pendingFloatingWidth.reset();
-    m_pendingFloatingHeight.reset();
-    m_pendingFloatingPosition.reset();
-    m_savedScrollingExtentPx.reset();
-    m_savedScrollingExtent.reset();
+    m_floatDefaults.clear();
+    m_savedExtent.clear();
     if (m_displacedHome) {
-      m_server->scheduleDisplacedViewRestore();
+      m_model.displaced.scheduleRestore();
     }
   }
 
@@ -1014,7 +1017,7 @@ namespace andromeda {
         return watch->surface == committedSurface;
       });
       if (committed != m_viewSurfaceWatches.end()) {
-        (*committed)->contentType = m_server->surfaceContentType(committedSurface);
+        (*committed)->contentType = m_model.ports.activity->surfaceContentType(committedSurface);
       }
     }
 
@@ -1044,22 +1047,20 @@ namespace andromeda {
       return;
     }
     m_contentType = next;
-    m_server->scheduleIpcWindowsEvent();
+    m_model.ports.events->windowsChanged();
     if (mapped()) {
-      if (!m_initialContentTypeRulesSettled && next != ContentType::None) {
-        m_initialContentTypeRulesSettled = true;
-        m_initialRulesContentType = next;
+      if (!m_opening.contentTypeSettled() && next != ContentType::None) {
+        m_opening.settleContentType(next);
         applyWindowRules();
-        m_server->updateGame();
+        m_model.ports.activity->updateGame();
         return;
       }
       applyDynamicRules();
-      m_server->updateGame();
+      m_model.ports.activity->updateGame();
     }
   }
 
   bool View::presentationOwed() const {
-    const Cursor* cursor = m_server->cursor();
     return m_tiledSizeRequest
         || m_floatingSizeConfigure
         || m_heldFrame
@@ -1072,14 +1073,14 @@ namespace andromeda {
         // The scene's own commit handler put a centred fullscreen surface back at the corner.
         || m_presentation.offsetX() != 0
         || m_presentation.offsetY() != 0
-        || (cursor != nullptr && cursor->isResizingWorkspace(m_workspace));
+        || m_model.ports.pointer->isResizingWorkspace(m_workspace);
   }
 
   CommitLook::Role View::committedRole() const {
     wlr_surface* surface = rootSurface();
     const wlr_alpha_modifier_surface_v1_state* alpha = wlr_alpha_modifier_v1_get_surface_state(surface);
-    const BackgroundEffectManager* effects = m_server->backgroundEffects();
-    const DskSurfaceManager* dsk = m_server->dskSurfaces();
+    const BackgroundEffectManager* effects = m_model.protocols.backgroundEffects.get();
+    const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
     return {
         .geometry = geometryBox(),
         .hints = sizeHints(),
@@ -1091,7 +1092,7 @@ namespace andromeda {
         .shapeGlass = shapeGlassState() != nullptr,
         .alpha = alpha != nullptr ? alpha->multiplier : 1.0,
         .blur = effects != nullptr ? effects->blurRegion(surface) : nullptr,
-        .shape = m_xsurface != nullptr ? m_server->xwayland()->surfaceShape(surface) : nullptr,
+        .shape = m_xsurface != nullptr ? m_model.ports.xwayland->surfaceShape(surface) : nullptr,
     };
   }
 
@@ -1119,47 +1120,50 @@ namespace andromeda {
       openingState.floating = !looksTiled();
       openingState.alone = false;
       ResolvedWindowRule rule = resolveWindowRules(
-          config(), ruleText(appId()), ruleText(title()), m_xdgTag, m_contentType, openingState, m_server->uptimeMs()
+          config(), ruleText(appId()), ruleText(title()), m_xdgTag, m_contentType, openingState,
+          m_model.animation.uptimeMs()
       );
       applyOpeningRestore(rule, OpeningRestorePhase::Configure);
-      ScratchpadManager* scratchpadManager = m_server->scratchpadManager();
-      const bool launchRuleOverride = m_launchPlacementPending
+      ScratchpadManager* scratchpadManager = m_model.windows.scratchpads();
+      const bool launchRuleOverride = m_launch.pending()
           && (rule.defaultOutput.has_value()
               || rule.defaultWorkspace.has_value()
               || rule.defaultScratchpad.has_value());
       const std::string_view openingScratchpad = rule.defaultScratchpad
           ? std::string_view(*rule.defaultScratchpad)
-          : (m_launchPlacementPending && !launchRuleOverride && !rule.defaultPinned.value_or(false)
-                 ? std::string_view(m_launchScratchpad)
+          : (m_launch.pending() && !launchRuleOverride && !rule.defaultPinned.value_or(false)
+                 ? std::string_view(m_launch.scratchpad())
                  : std::string_view{});
       const bool openingInScratchpad = !openingScratchpad.empty()
           && scratchpadManager != nullptr
           && scratchpadManager->hasScratchpad(openingScratchpad);
       const bool passiveUtility = passiveXwaylandUtility();
-      bool wantTiled = !m_server->seat()->toplevelDrags().attached(m_toplevel)
+      bool wantTiled = !m_model.ports.pointer->dataDragCarries(m_toplevel)
           && !passiveUtility
           && !openingInScratchpad
           && !rule.defaultPinned.value_or(false)
           && (rule.defaultFloating ? !*rule.defaultFloating : looksTiled());
       if (passiveUtility) {
         // The opening configure carries the frame's position, so start it where the client put the window.
-        const XwaylandRegion region = m_server->xwayland()->ordinaryRegionAtX(m_xsurface->x, m_xsurface->y);
+        const XwaylandRegion region = m_model.ports.xwayland->ordinaryRegionAtX(m_xsurface->x, m_xsurface->y);
         setPosition(region.toLayoutX(m_xsurface->x), region.toLayoutY(m_xsurface->y));
       }
 
       // Resolve the workspace this view will attach to, so the output and layout that will actually arrange it are the
       // ones that size the first configure.
-      Workspace* launchWorkspace = m_launchWorkspace != nullptr ? m_launchWorkspace->workspace : nullptr;
+      Workspace* launchWorkspace = m_launch.workspace();
       Output* fullscreenOutput = requestedFullscreenOutput();
       Workspace* target = launchRuleOverride
           ? nullptr
           : (m_workspace != nullptr ? m_workspace : (fullscreenOutput != nullptr ? nullptr : launchWorkspace));
-      Output* preferred = greeterMode() ? greeterOutputFor(*m_server, this)
+      Output* preferred = greeterMode() ? greeterOutputFor(m_model, this)
           : fullscreenOutput != nullptr ? fullscreenOutput
-                                        : m_server->outputFromWlr(m_server->preferredOutput());
+                                        : m_model.screens.fromWlr(m_model.screens.preferred());
       WorkspaceGroup* targetGroup = target != nullptr && !greeterMode()
           ? target->group()
-          : windowRuleWorkspaceGroup(*m_server, rule, preferred != nullptr ? preferred->workspaceGroup() : nullptr);
+          : windowRuleWorkspaceGroup(
+                m_model.screens, rule, preferred != nullptr ? preferred->workspaceGroup() : nullptr
+            );
       if (target == nullptr || greeterMode()) {
         target = windowRuleWorkspace(targetGroup, rule);
       }
@@ -1196,9 +1200,9 @@ namespace andromeda {
         // usual and the restore is ignored (and consumed after map if the client re-asserts it).
         const bool clientOwnsRestoredMaximize = honorsRestoredMaximize() && requestedMaximized();
         if (seedFullscreen && !requestedFullscreen()) {
-          m_aloneOpeningSeed = AloneSeed::Fullscreen;
+          m_alone.setSeed(AloneEffect::Action::Fullscreen);
         } else if (seedMaximized && !requestedFullscreen() && !clientOwnsRestoredMaximize) {
-          m_aloneOpeningSeed = seedMaximizeToEdges ? AloneSeed::MaximizeToEdges : AloneSeed::Maximize;
+          m_alone.setSeed(seedMaximizeToEdges ? AloneEffect::Action::MaximizeToEdges : AloneEffect::Action::Maximize);
         }
         if (openingSoleTiled) {
           rule.defaultFullscreen = alone.defaultFullscreen;
@@ -1226,7 +1230,7 @@ namespace andromeda {
               || wantMaximizeToEdges
               || (honorsRestoredMaximize() && requestedMaximized());
 
-      if (auto* dsk = m_server->dskSurfaces(); dsk != nullptr && m_toplevel != nullptr) {
+      if (auto* dsk = m_model.protocols.dskSurfaces.get(); dsk != nullptr && m_toplevel != nullptr) {
         const auto* state = dsk->state(rootSurface());
         m_cardFrame = state != nullptr ? state->cardFrame : std::nullopt;
         if (m_cardFrame.has_value()) {
@@ -1257,9 +1261,9 @@ namespace andromeda {
         // but the role preserves it in requested state for us to honor now.
         setFullscreenState(true);
         wlr_box fullArea{};
-        wlr_output* initialOutput = targetOutput != nullptr ? targetOutput->wlr() : m_server->preferredOutput();
+        wlr_output* initialOutput = targetOutput != nullptr ? targetOutput->wlr() : m_model.screens.preferred();
         if (initialOutput != nullptr) {
-          wlr_output_layout_get_box(m_server->outputLayout(), initialOutput, &fullArea);
+          wlr_output_layout_get_box(m_model.screens.layout(), initialOutput, &fullArea);
         }
         if (fullArea.width > 0 && fullArea.height > 0) {
           configureSize(fullArea.width, fullArea.height);
@@ -1320,11 +1324,9 @@ namespace andromeda {
         }
 
         // Keep floating defaults symbolic until the first float transition, when the target usable area is known.
-        m_pendingFloatingWidthPx = rule.defaultFloatingWidthPx;
-        m_pendingFloatingHeightPx = rule.defaultFloatingHeightPx;
-        m_pendingFloatingWidth = rule.defaultFloatingWidth;
-        m_pendingFloatingHeight = rule.defaultFloatingHeight;
-        m_pendingFloatingPosition = rule.defaultPosition;
+        m_floatDefaults.setWidth(rule);
+        m_floatDefaults.setHeight(rule);
+        m_floatDefaults.setPosition(rule);
       } else {
         if (wantMaximized) {
           // The maximized box, as placeFloatingMaximized sizes it after map: not a floating size the client may adopt.
@@ -1334,15 +1336,14 @@ namespace andromeda {
               : floatingMaximizedBox(usable, target != nullptr ? &target->layoutConfig() : nullptr, titleBar);
           configureSize(box.width, box.height);
           setMaximizedState(true);
-          m_maximizeRestore = ClientSizedRestore{};
+          m_floatReturn.setMaximize(ClientSizedRestore{});
         } else {
           const auto [width, height] = ruleFloatingSize(rule, usable);
           requestFloatingSize(width, height);
         }
 
         // Keep the configured unit until the window first enters the scrolling layout.
-        m_savedScrollingExtentPx = rule.defaultScrollingExtentPx;
-        m_savedScrollingExtent = rule.defaultScrollingExtent;
+        m_savedExtent.setFromRule(rule);
       }
     }
     // Asked before the requests below settle: the commit that answers one has a frame to update.
@@ -1351,9 +1352,8 @@ namespace andromeda {
     trackDeclaredGeometry();
     commitFloatingSize();
     (void)settleTiledSizeRequest();
-    if (const Cursor* cursor = m_server->cursor(); cursor != nullptr
-        && m_workspace != nullptr
-        && cursor->isResizingWorkspace(m_workspace)
+    if (m_workspace != nullptr
+        && m_model.ports.pointer->isResizingWorkspace(m_workspace)
         && !tiledSizeRequestInFlight()) {
       m_workspace->requestSlotSize(this);
     }
@@ -1388,9 +1388,7 @@ namespace andromeda {
     }
     // The commit that leaves fullscreen uncovers top-layer surfaces, so an exclusive one takes the seat back.
     if (m_committedFullscreen && !currentFullscreen() && mapped()) {
-      if (LayerSurface* layer = m_server->exclusiveKeyboardLayer()) {
-        layer->focus();
-      }
+      m_model.ports.focus->focusExclusiveLayer();
     }
     // Until this commit the window still filled the display, and with it the variable refresh stayed on.
     if (m_committedFullscreen != currentFullscreen()) {
@@ -1399,14 +1397,8 @@ namespace andromeda {
       }
     }
     m_committedFullscreen = currentFullscreen();
-    if (mapped() && m_acceptClientMaximizeSerial && configureSettled(*m_acceptClientMaximizeSerial)) {
-      m_acceptClientMaximizeSerial.reset();
-      m_acceptClientMaximizeRequests = true;
-    }
-    // The first root commit after the opening gate settles the restore sequence.
-    // A later maximize request is client intent and must not be consumed.
-    if (mapped() && m_acceptClientMaximizeRequests) {
-      m_consumeRestoredMaximizeRequest = false;
+    if (mapped()) {
+      m_clientMaximize.committed([this](uint32_t serial) { return configureSettled(serial); });
     }
     // Parent trees can move the window without a setScenePosition; keep the X server's idea of it current.
     if (mapped() && m_xsurface != nullptr) {
@@ -1416,13 +1408,13 @@ namespace andromeda {
     if (content.width != m_ipcContentSize.width || content.height != m_ipcContentSize.height) {
       m_ipcContentSize = {.width = content.width, .height = content.height};
       if (mapped()) {
-        m_server->scheduleIpcWindowsEvent();
+        m_model.ports.events->windowsChanged();
       }
     }
   }
 
   void View::roleDestroyed() {
-    const SceneUpdateBatch batch(m_server->scene());
+    const SceneUpdateBatch batch(m_model.layers.scene());
     transitionConfigure(ConfigureEvent::Destroy);
     cancelFadeAnimation();
     cancelPositionAnimation();
@@ -1463,6 +1455,6 @@ namespace andromeda {
     } else {
       m_xsurface->data = nullptr;
     }
-    m_server->removeView(this);
+    m_model.ports.events->removeView(this);
   }
 } // namespace andromeda

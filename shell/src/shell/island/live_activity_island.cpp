@@ -15,6 +15,7 @@
 #include "config/shadow_settings.h"
 #include "control_center/control_center_settings.h"
 #include "core/deferred_call.h"
+#include "dock/dock_settings.h"
 #include "core/log.h"
 #include "core/ui_phase.h"
 #include "shell/island/island_date.h"
@@ -60,6 +61,13 @@
 #include "wayland/surface.h"
 #include "wayland/wayland_connection.h"
 #include "wayland/wayland_seat.h"
+#include "tokens/bar.h"
+#include "tokens/button.h"
+#include "tokens/island.h"
+#include "tokens/island_center.h"
+#include "tokens/menu.h"
+#include "tokens/notification.h"
+#include "tokens/toast.h"
 
 #include <algorithm>
 #include <array>
@@ -138,16 +146,24 @@ namespace {
   // Width left for text: 440 - 2 x 8 padding - 40 icon - 150 bar - 40 button - 3 x 12 gaps.
   constexpr float kTitleMaxWidth = 158.0F;
   // The compositor clip uses the same preset (syncDsk), so the fill and the clip stay together.
-  desk::motion::SpringConfig revealSpring(bool grow) {
-    const Tokens::Spring& token = grow ? Tokens::springMorph : Tokens::springCollapse;
-    return Style::spring(token);
+  // `alone`: a card that opens from nothing or closes to nothing, not out of the island or back into it.
+  desk::motion::SpringConfig revealSpring(bool grow, bool alone = false) {
+    return Style::spring(
+        alone ? (grow ? Tokens::springOpen : Tokens::springClose) : (grow ? Tokens::springMorph : Tokens::springCollapse)
+    );
+  }
+  DskSurfaceClient::Curve clipCurve(bool grow, bool alone) {
+    return alone ? (grow ? DskSurfaceClient::Curve::SpringOpen : DskSurfaceClient::Curve::SpringClose)
+                 : (grow ? DskSurfaceClient::Curve::SpringIslandExpand : DskSurfaceClient::Curve::SpringIslandCollapse);
   }
   // The spring the compositor really runs for the clip: protocol version < 3 maps the island curves to older ones.
-  desk::motion::SpringConfig clipSpring(const DskSurfaceClient& dsk, bool grow) {
+  desk::motion::SpringConfig clipSpring(const DskSurfaceClient& dsk, bool grow, bool alone) {
     const Tokens::Spring* token = &Tokens::springMove;
-    switch (dsk.effectiveCurve(grow ? DskSurfaceClient::Curve::SpringIslandExpand : DskSurfaceClient::Curve::SpringIslandCollapse)) {
+    switch (dsk.effectiveCurve(clipCurve(grow, alone))) {
     case DskSurfaceClient::Curve::SpringSnappy: token = &Tokens::springSnap; break;
-    case DskSurfaceClient::Curve::SpringBouncy: token = &Tokens::springOpen; break;
+    case DskSurfaceClient::Curve::SpringBouncy:
+    case DskSurfaceClient::Curve::SpringOpen: token = &Tokens::springOpen; break;
+    case DskSurfaceClient::Curve::SpringClose: token = &Tokens::springClose; break;
     case DskSurfaceClient::Curve::SpringIslandExpand: token = &Tokens::springMorph; break;
     case DskSurfaceClient::Curve::SpringIslandCollapse: token = &Tokens::springCollapse; break;
     default: break;
@@ -176,6 +192,10 @@ namespace {
   float ceil4(float v) { return std::ceil(v / 4.0F) * 4.0F; }
   // The island lays out in tokens px; the surface, clip, blur and input regions are that times the bar's content scale.
   float islandScale(const CenterIslandSpace& space) { return centerIslandScale(space.scale); }
+  // A card at the trailing edge has nothing beside it to clear, and room for its shadow at both sides.
+  float cardWidth(const CenterIslandSpace& space, std::int32_t outputWidth) {
+    return space.end || outputWidth >= kWideOutput ? kWidth : kCompactWidth;
+  }
   TOKENS_LIVE(kLiveRadius, Tokens::radiusR28);
   TOKENS_LIVE(kDot, Tokens::componentIslandPrivacyDot);
   TOKENS_LIVE(kRestWidth, Tokens::componentIslandCenterRestWidth);
@@ -183,6 +203,10 @@ namespace {
   constexpr float kArtRadius = kArt * 0.5F;
   TOKENS_LIVE(kRestPadding, Tokens::componentIslandEndInset);
   const std::int32_t kShadowPad = ui::surface_shadow::blurRadius() + 2;
+  // Layout px between the surface's edge at the bar and the island, for the shadow bleed.
+  float edgePad(const CenterIslandSpace& space, std::int32_t lift, float scale) {
+    return static_cast<float>(std::min(space.edgeMargin + lift, kShadowPad)) / scale;
+  }
   TOKENS_LIVE(kBannerHeight, Tokens::componentIslandCenterBannerHeight);
   TOKENS_LIVE(kBannerRadius, Tokens::componentIslandCenterBannerRadius);
   TOKENS_LIVE(kBannerPad, Tokens::componentIslandCenterBannerPadding);
@@ -329,6 +353,11 @@ void LiveActivityIsland::setVisibilityCallback(VisibilityCallback callback) {
 }
 
 void LiveActivityIsland::setSpaceProvider(SpaceProvider provider) { m_spaceProvider = std::move(provider); }
+
+void LiveActivityIsland::setBannerCorner(SpaceProvider space, TakenProvider taken) {
+  m_bannerSpace = std::move(space);
+  m_cornerTaken = std::move(taken);
+}
 
 void LiveActivityIsland::setRestSources(
     std::function<PipeWireService*()> pipewire, std::function<MprisService*()> mpris, NotificationManager* notifications,
@@ -505,7 +534,7 @@ bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent eve
         .time = i18n::tr("control-center.detail.notifications.now"),
         .icon = n.icon.value_or(std::string{}),
         .desktopEntry = n.desktopEntry.value_or(std::string{}),
-        .imageData = n.hideContent ? std::nullopt : n.imageData,
+        .imageData = n.hideContent ? NotificationImage{} : n.imageData,
         .actions = std::move(actions),
         // A resident notice lives on as an island activity, so its banner leaves like a normal one.
         .timeoutMs = n.resident ? kDefaultNotificationTimeout : n.timeout,
@@ -600,7 +629,7 @@ void LiveActivityIsland::apply(Queue::Step step) {
       syncBannerClose(*inst);
       inst->surface->requestLayout();
     }
-    if (m_queue.mode() == Queue::Mode::Banner && m_banner.has_value()) {
+    if (m_queue.bannerShows()) {
       Announcer::instance().banner(m_banner->id, m_banner->title, m_banner->body, m_banner->critical);
     }
     rowsChanged();
@@ -684,6 +713,9 @@ void LiveActivityIsland::refreshNow() {
     // With no island at all the banners stay in the notification history.
     apply(m_queue.dropIf([](const BannerItem&) { return true; }));
   }
+  apply(m_queue.setApart(!m_instances.empty() && std::ranges::none_of(m_instances, [](const auto& inst) {
+    return !inst->corner && showsBanners(*inst);
+  })));
   apply(m_queue.setActivity(bannerCovered()));
   updateAllFaces();
   syncBars();
@@ -720,7 +752,7 @@ void LiveActivityIsland::ensureSurfaces() {
     return;
   }
   const auto dropInstance = [this](const auto& inst) {
-    const auto space = m_spaceProvider(inst->output);
+    const auto space = spaceOf(inst->output, inst->corner);
     const bool outputGone = std::ranges::none_of(m_wayland->outputs(), [&inst](const auto& output) {
       return output.output == inst->output;
     });
@@ -733,7 +765,7 @@ void LiveActivityIsland::ensureSurfaces() {
     }
     // The live card width depends on the logical output width, which a scale change moves across kWideOutput.
     const auto output = std::ranges::find_if(m_wayland->outputs(), [&inst](const auto& o) { return o.output == inst->output; });
-    const float width = output->logicalWidth >= kWideOutput ? kWidth : kCompactWidth;
+    const float width = cardWidth(*space, output->logicalWidth);
     const bool moved = space->clockOffset != inst->space.clockOffset
         || (space->clockOffset != 0 && static_cast<float>(output->logicalWidth) != inst->outputWidth);
     inst->outputWidth = static_cast<float>(output->logicalWidth);
@@ -747,10 +779,10 @@ void LiveActivityIsland::ensureSurfaces() {
       );
       inst->dskTarget.reset();
     }
-    if (space->edgeMargin != inst->space.edgeMargin) {
+    if (space->edgeMargin != inst->space.edgeMargin || space->endMargin != inst->space.endMargin) {
       const auto m = surfaceMargins(*inst, *space);
       inst->surface->setMargins(m[0], m[1], m[2], m[3]);
-      inst->pad = static_cast<float>(std::min(space->edgeMargin, kShadowPad)) / inst->scale;
+      inst->pad = edgePad(*space, inst->cornerLift, inst->scale);
       if (inLane(*inst)) {
         inst->surface->setAnchorAndSize(
             islandAnchor(*space), static_cast<std::uint32_t>(std::ceil(surfaceWidth(*inst) * inst->scale)),
@@ -798,35 +830,41 @@ void LiveActivityIsland::ensureSurfaces() {
     retireInstance(std::move(inst), animate);
   }
 
-  for (const auto& output : m_wayland->outputs()) {
+  // The island first, then the surface of the banners.
+  const auto& outputs = m_wayland->outputs();
+  for (const auto& [output, corner] : std::views::cartesian_product(outputs, std::array{false, true})) {
     if (!output.done || output.output == nullptr || !output.hasUsableGeometry()) {
       continue;
     }
-    if (std::ranges::any_of(m_instances, [&output](const auto& inst) { return inst->output == output.output; })) {
+    if (std::ranges::any_of(m_instances, [&, corner](const auto& inst) {
+          return inst->output == output.output && inst->corner == corner;
+        })) {
       continue;
     }
-    const auto space = m_spaceProvider(output.output);
+    const auto space = spaceOf(output.output, corner);
     if (!space.has_value() || space->height <= 0.0F) {
       continue;
     }
 
     auto inst = std::make_unique<Instance>();
     inst->output = output.output;
+    inst->corner = inst->cornerRest = corner;
+    inst->bannersApart = !corner && spaceOf(output.output, true).has_value();
     inst->outputName = output.name;
     inst->space = *space;
     inst->outputWidth = static_cast<float>(output.logicalWidth);
     inst->scale = islandScale(*space);
     inst->cornerScale = Style::cornerRadiusScale();
-    inst->width = output.logicalWidth >= kWideOutput ? kWidth : kCompactWidth;
+    inst->width = cardWidth(*space, output.logicalWidth);
     kLog.info("center island surface width {} (logical output width {})", inst->width, output.logicalWidth);
-    inst->pad = static_cast<float>(std::min(space->edgeMargin, kShadowPad)) / inst->scale;
+    inst->pad = edgePad(*space, 0, inst->scale);
     const auto surfaceW = static_cast<std::uint32_t>(std::ceil(surfaceWidth(*inst) * inst->scale));
     const auto surfaceH = static_cast<std::uint32_t>(std::ceil(surfaceHeight(*inst) * inst->scale));
     const auto margins = surfaceMargins(*inst, *space);
     inst->surface = std::make_unique<LayerSurface>(
         *m_wayland,
         LayerSurfaceConfig{
-            .nameSpace = "andromeda-live-activity",
+            .nameSpace = corner ? "andromeda-notification" : "andromeda-live-activity",
             .layer = LayerShellLayer::Overlay,
             .anchor = islandAnchor(*space),
             .width = surfaceW,
@@ -928,8 +966,18 @@ void LiveActivityIsland::ensureSurfaces() {
     beginArrival(*m_instances.back());
     updateFace(*m_instances.back());
   }
+  for (auto& inst : m_instances) {
+    inst->bannersApart = !inst->corner && std::ranges::any_of(m_instances, [&inst](const auto& other) {
+      return other->corner && other->output == inst->output;
+    });
+  }
   syncElapsedTimer();
   syncVisibility();
+}
+
+std::optional<CenterIslandSpace> LiveActivityIsland::spaceOf(wl_output* output, bool corner) const {
+  const SpaceProvider& provider = corner ? m_bannerSpace : m_spaceProvider;
+  return provider ? provider(output) : std::nullopt;
 }
 
 void LiveActivityIsland::destroySurfaces() {
@@ -1091,25 +1139,28 @@ bool LiveActivityIsland::restHidden(const Instance& inst) {
 }
 
 // The layer margin leaves room for the shadow bleed inside the surface, so the island keeps its screen position.
-std::int32_t LiveActivityIsland::surfaceMargin(const CenterIslandSpace& space) {
-  return space.edgeMargin - std::min(space.edgeMargin, kShadowPad);
+std::int32_t LiveActivityIsland::surfaceMargin(const Instance& inst, const CenterIslandSpace& space) {
+  const std::int32_t edge = space.edgeMargin + inst.cornerLift;
+  return edge - std::min(edge, kShadowPad);
 }
 
 namespace {
-  // Banner gap to the trailing screen edge on a full-width bar.
-  std::int32_t endGap() { return static_cast<std::int32_t>(Tokens::spaceChromeGap); }
+  // From a card in the corner to the trailing screen edge, or to what stands there.
+  std::int32_t endGap(const CenterIslandSpace& space, std::int32_t shift) {
+    return static_cast<std::int32_t>(Tokens::spaceChromeGap) + space.endMargin + shift;
+  }
 } // namespace
 
 std::array<std::int32_t, 4> LiveActivityIsland::surfaceMargins(const Instance& inst, const CenterIslandSpace& space) {
   switch (space.lane) {
-  case IslandLane::Left: return {0, 0, 0, surfaceMargin(space)};
-  case IslandLane::Right: return {0, surfaceMargin(space), 0, 0};
+  case IslandLane::Left: return {0, 0, 0, surfaceMargin(inst, space)};
+  case IslandLane::Right: return {0, surfaceMargin(inst, space), 0, 0};
   case IslandLane::Row: break;
   }
   const float left = space.clockOffset == 0
       ? 0.0F
       : std::floor((inst.outputWidth - std::ceil(surfaceWidth(inst) * inst.scale)) * 0.5F) + static_cast<float>(space.clockOffset);
-  return {space.bottom ? 0 : surfaceMargin(space), space.end ? endMargin() : 0, space.bottom ? surfaceMargin(space) : 0,
+  return {space.bottom ? 0 : surfaceMargin(inst, space), space.end ? endMargin(inst, space) : 0, space.bottom ? surfaceMargin(inst, space) : 0,
           static_cast<std::int32_t>(left)};
 }
 
@@ -1123,10 +1174,76 @@ std::uint32_t LiveActivityIsland::islandAnchor(const CenterIslandSpace& space) {
   return space.end ? edge | LayerShellAnchor::Right : space.clockOffset != 0 ? edge | LayerShellAnchor::Left : edge;
 }
 
-std::int32_t LiveActivityIsland::endMargin() { return endGap() - std::min(endGap(), kShadowPad); }
+std::int32_t LiveActivityIsland::endMargin(const Instance& inst, const CenterIslandSpace& space) {
+  const std::int32_t gap = endGap(space, inst.cornerShift);
+  return gap - std::min(gap, kShadowPad);
+}
 
 float LiveActivityIsland::endPad(const Instance& inst) {
-  return static_cast<float>(std::min(endGap(), kShadowPad)) / inst.scale;
+  return static_cast<float>(std::min(endGap(inst.space, inst.cornerShift), kShadowPad)) / inst.scale;
+}
+
+float LiveActivityIsland::cornerCardHeight(const Instance& inst) {
+  return (maxCardHeight() + Tokens::componentNotificationStackOffset * static_cast<float>(inst.bannerPeeks.size())) * inst.scale;
+}
+
+bool LiveActivityIsland::atRest(const Instance& inst) {
+  return inst.morph.shown() == Face::Rest && inst.morph.settled() && !inst.dragSpring;
+}
+
+void LiveActivityIsland::placeInCorner(Instance& inst) {
+  if (!inst.space.end || !atRest(inst) || !m_cornerTaken || m_wayland == nullptr) {
+    return;
+  }
+  const auto output = std::ranges::find_if(m_wayland->outputs(), [&inst](const auto& o) { return o.output == inst.output; });
+  if (output == m_wayland->outputs().end()) {
+    return;
+  }
+  const banner_corner::Place at{
+      .edge = static_cast<float>(inst.space.edgeMargin),
+      .end = static_cast<float>(endGap(inst.space, 0)),
+      .bottom = inst.space.bottom,
+  };
+  std::vector<banner_corner::Taken> taken = m_cornerTaken(inst.output);
+  const auto clearOf = [&](const std::vector<banner_corner::Taken>& these) {
+    return banner_corner::clearOf(
+        at, {.w = kExpandedWidth * inst.scale, .h = cornerCardHeight(inst)},
+        {.w = static_cast<float>(output->logicalWidth), .h = static_cast<float>(output->logicalHeight)},
+        Tokens::spaceChromeGap, these
+    );
+  };
+  const banner_corner::Place clear = clearOf(taken);
+  std::erase_if(taken, [](const banner_corner::Taken& t) { return t.passing; });
+  inst.cornerSecond = clear != clearOf(taken);
+  const auto lift = static_cast<std::int32_t>(std::ceil(clear.edge - at.edge));
+  const auto shift = static_cast<std::int32_t>(std::ceil(clear.end - at.end));
+  if (lift == inst.cornerLift && shift == inst.cornerShift) {
+    return;
+  }
+  inst.cornerLift = lift;
+  inst.cornerShift = shift;
+  inst.pad = edgePad(inst.space, lift, inst.scale);
+  const auto m = surfaceMargins(inst, inst.space);
+  inst.surface->setMargins(m[0], m[1], m[2], m[3]);
+  snapToRest(inst);
+}
+
+void LiveActivityIsland::snapToRest(Instance& inst) {
+  inst.animations.cancel(inst.morph.apply(Morph::Snap{Face::Rest}).cancel);
+  inst.reveal = 1.0F;
+  inst.from = inst.to = inst.cur = faceRect(inst, Face::Rest);
+  inst.dskTarget.reset();
+  syncDsk(inst, false, false);
+  applyReveal(inst, 1.0F);
+}
+
+float LiveActivityIsland::cornerReach(const wl_output* output) const {
+  for (const auto& inst : m_instances) {
+    if (inst->output == output && inst->space.end && inst->space.bottom && !atRest(*inst) && !inst->cornerSecond) {
+      return static_cast<float>(inst->space.edgeMargin + inst->cornerLift) + cornerCardHeight(*inst);
+    }
+  }
+  return 0.0F;
 }
 
 LiveActivityIsland::Rect LiveActivityIsland::cardRect(const Instance& inst, Face face) const {
@@ -1146,6 +1263,13 @@ LiveActivityIsland::Rect LiveActivityIsland::faceRect(const Instance& inst, Face
   float radius = Style::scaledRadius(kLiveRadius);
   switch (face) {
   case Face::Rest:
+    if (inst.cornerRest) {
+      // Its corner at the bar and the screen's end stays where it is.
+      const Rect card = faceRect(inst, Face::Banner);
+      const Rect rest{.w = card.w * kFaceScale, .h = card.h * kFaceScale};
+      return {.x = card.x + card.w - rest.w, .y = inst.space.bottom ? card.y + card.h - rest.h : card.y,
+              .w = rest.w, .h = rest.h, .radius = card.radius * kFaceScale};
+    }
     if (inLane(inst)) {
       w = lanePillWidth(inst.space, inst.scale);
       h = std::max(w, inst.restLength);
@@ -1250,6 +1374,10 @@ void LiveActivityIsland::applyLayer(Instance& inst) {
 }
 
 LiveActivityIsland::Face LiveActivityIsland::desiredFace(const Instance& inst) const {
+  if (inst.corner) {
+    const bool shows = m_banner.has_value() && (fullscreenOn(inst) ? m_banner->critical : !underOpenCard(inst));
+    return shows ? Face::Banner : Face::Rest;
+  }
   if (fullscreenOn(inst)) {
     // A key gesture changes how every key works, so it is told over fullscreen too.
     if (m_osd.has_value() && m_osd->kind == OsdKind::Accessibility) {
@@ -1258,7 +1386,7 @@ LiveActivityIsland::Face LiveActivityIsland::desiredFace(const Instance& inst) c
     if (m_activity.has_value() && m_activity->overFullscreen) {
       return Face::Live;
     }
-    return m_banner.has_value() && m_banner->critical ? Face::Banner : Face::Rest;
+    return m_banner.has_value() && m_banner->critical && showsBanners(inst) ? Face::Banner : Face::Rest;
   }
   if (m_osd.has_value()) {
     return Face::Osd;
@@ -1266,7 +1394,7 @@ LiveActivityIsland::Face LiveActivityIsland::desiredFace(const Instance& inst) c
   if (hidesBanner(inst)) {
     return Face::Live;
   }
-  if (m_banner.has_value() && !underOpenCard(inst)) {
+  if (m_banner.has_value() && showsBanners(inst) && !underOpenCard(inst)) {
     return Face::Banner;
   }
   if (inst.privacyOpen) {
@@ -1287,14 +1415,15 @@ bool LiveActivityIsland::hidesBanner(const Instance& inst) const {
 
 bool LiveActivityIsland::showsActivity(const Instance& inst) const {
   // Beside its live pills the clock keeps what has a running time (a call, a recording) and what is a card by itself.
-  return m_activity.has_value()
+  return m_activity.has_value() && !inst.corner
       && (!inst.space.livePlaces || m_activity->overFullscreen || m_activity->card
           || (!inst.space.restless && m_activity->since.has_value()));
 }
 
 bool LiveActivityIsland::bannerCovered() const {
-  return !m_instances.empty()
-      && std::ranges::all_of(m_instances, [this](const auto& inst) { return hidesBanner(*inst) || underOpenCard(*inst); });
+  return !m_instances.empty() && std::ranges::all_of(m_instances, [this](const auto& inst) {
+    return !showsBanners(*inst) || hidesBanner(*inst) || underOpenCard(*inst);
+  });
 }
 
 bool LiveActivityIsland::underOpenCard(const Instance& inst) const {
@@ -1349,6 +1478,9 @@ void LiveActivityIsland::updateFace(Instance& inst) {
     inst.hoverMedia = false;
     inst.hovered = inst.hovered && !restingStatus(inst);
   }
+  if (m_banner.has_value() || m_osd.has_value() || m_activity.has_value()) {
+    placeInCorner(inst); // first: whether an open card lies on the banner depends on where it goes
+  }
   const Face face = desiredFace(inst);
   if (face != Face::Rest && !m_underEditor) {
     inst.surface->setLayer(LayerShellLayer::Overlay);
@@ -1356,7 +1488,7 @@ void LiveActivityIsland::updateFace(Instance& inst) {
   if (face == inst.morph.shown()) {
     return;
   }
-  if (m_cover) {
+  if (m_cover && !inst.corner) {
     m_cover(inst.output, face != Face::Rest && !dropsDown(inst));
   }
   // An interrupted morph keeps its speed: project the old px/s onto the new span.
@@ -1385,7 +1517,7 @@ void LiveActivityIsland::hoverEnter(Instance& inst) {
   inst.collapse.stop();
   // A lane without glass shapes clips the pill away under its card: the pointer would leave at once and the hover
   // would open and close in a loop. That pill opens its sheet on click instead.
-  if (inst.hovered || (inLane(inst) && !laneGlass(inst)) || (m_hoverGate && !m_hoverGate())) {
+  if (inst.corner || inst.hovered || (inLane(inst) && !laneGlass(inst)) || (m_hoverGate && !m_hoverGate())) {
     return;
   }
   if (dropsDown(inst)) {
@@ -1579,10 +1711,10 @@ bool LiveActivityIsland::syncDsk(Instance& inst, bool animate, bool continueMirr
       inst.dsk->set(DskSurfaceClient::Property::Tint, islandTint(inst, face));
     }
   } else {
-    const auto curve = grow ? DskSurfaceClient::Curve::SpringIslandExpand : DskSurfaceClient::Curve::SpringIslandCollapse;
+    const auto curve = clipCurve(grow, alone(inst));
     startMirror(inst, r, grow, continueMirror);
     MorphHost host{*this, inst};
-    const std::uint32_t generation = inst.morph.retarget(host, clipSpring(*inst.dsk, grow));
+    const std::uint32_t generation = inst.morph.retarget(host, clipSpring(*inst.dsk, grow, alone(inst)));
     inst.dsk->animate(DskSurfaceClient::Property::Clip, curve, clip, {}, mirrorStart(inst, generation, continueMirror));
     inst.dsk->animate(DskSurfaceClient::Property::Radius, curve, radius);
     if (inst.dsk->hasTintProperty()) {
@@ -1680,31 +1812,34 @@ void LiveActivityIsland::syncElapsedTimer() {
   }
 }
 
-std::optional<LiveActivityIsland::SheetSource> LiveActivityIsland::sheetSource(const Instance& inst, Face face) const {
-  if (inst.surface == nullptr) {
-    return std::nullopt;
-  }
+std::optional<std::pair<float, float>> LiveActivityIsland::surfaceOrigin(const Instance& inst) const {
   const auto& outputs = m_wayland->outputs();
   const auto output = std::ranges::find_if(outputs, [&inst](const auto& o) { return o.output == inst.output; });
-  if (output == outputs.end()) {
+  if (inst.surface == nullptr || output == outputs.end()) {
     return std::nullopt;
   }
-  const Rect p = faceRect(inst, face);
-  const float k = inst.scale;
   const auto w = static_cast<float>(inst.surface->width());
   const auto h = static_cast<float>(inst.surface->height());
   const auto outW = static_cast<float>(output->effectiveLogicalWidth());
   const auto outH = static_cast<float>(output->effectiveLogicalHeight());
-  const auto margin = static_cast<float>(surfaceMargin(inst.space));
+  const auto margin = static_cast<float>(surfaceMargin(inst, inst.space));
   // islandAnchor: the compositor centres a lane surface on the output's height and a Top or Bottom row on its width.
-  float x0 = std::floor((outW - w) * 0.5F) + static_cast<float>(inst.space.clockOffset);
-  float y0 = inst.space.bottom ? outH - margin - h : margin;
   if (inLane(inst)) {
-    x0 = inst.space.lane == IslandLane::Right ? outW - margin - w : margin;
-    y0 = std::floor((outH - h) * 0.5F);
-  } else if (inst.space.end) {
-    x0 = outW - static_cast<float>(endMargin()) - w;
+    return std::pair(inst.space.lane == IslandLane::Right ? outW - margin - w : margin, std::floor((outH - h) * 0.5F));
   }
+  const float x = inst.space.end ? outW - static_cast<float>(endMargin(inst, inst.space)) - w
+                                 : std::floor((outW - w) * 0.5F) + static_cast<float>(inst.space.clockOffset);
+  return std::pair(x, inst.space.bottom ? outH - margin - h : margin);
+}
+
+std::optional<LiveActivityIsland::SheetSource> LiveActivityIsland::sheetSource(const Instance& inst, Face face) const {
+  const auto origin = surfaceOrigin(inst);
+  if (!origin.has_value()) {
+    return std::nullopt;
+  }
+  const auto [x0, y0] = *origin;
+  const Rect p = faceRect(inst, face);
+  const float k = inst.scale;
   const std::array<float, 4> rect{p.x * k, p.y * k, p.w * k, p.h * k};
   return SheetSource{
       .surface = inst.surface->wlSurface(),
@@ -1713,6 +1848,26 @@ std::optional<LiveActivityIsland::SheetSource> LiveActivityIsland::sheetSource(c
       .anchorY = y0 + rect[1] + rect[3] * 0.5F,
       .outputRect = {x0 + rect[0], y0 + rect[1], rect[2], rect[3]},
   };
+}
+
+void LiveActivityIsland::tellPointer(const Instance& inst, shell::BarPointer event, float x, float y) const {
+  const auto origin = surfaceOrigin(inst);
+  if (!m_pointer || !origin.has_value() || inst.space.restless || inst.space.end) {
+    return;
+  }
+  const bool lane = inLane(inst);
+  if (event != shell::BarPointer::Leave && inst.morph.shown() != Face::Rest) {
+    event = shell::BarPointer::Press;
+  }
+  m_pointer({
+      .event = event,
+      .surface = inst.surface->wlSurface(),
+      .output = inst.output,
+      .edge = lane ? (inst.space.lane == IslandLane::Right ? DockEdge::Right : DockEdge::Left)
+          : inst.space.bottom ? DockEdge::Bottom
+                              : DockEdge::Top,
+      .along = lane ? origin->second + y : origin->first + x,
+  });
 }
 
 void LiveActivityIsland::syncLanePill(Instance& inst, bool shown) const {
@@ -1772,10 +1927,10 @@ void LiveActivityIsland::syncLaneCard(Instance& inst, Face face, bool jump, bool
     }
     inst.cardOpen = true;
   }
-  const auto curve = grow ? DskSurfaceClient::Curve::SpringIslandExpand : DskSurfaceClient::Curve::SpringIslandCollapse;
+  const auto curve = clipCurve(grow, alone(inst));
   startMirror(inst, r, grow, continueMirror);
   MorphHost host{*this, inst};
-  const std::uint32_t generation = inst.morph.retarget(host, clipSpring(*inst.dsk, grow));
+  const std::uint32_t generation = inst.morph.retarget(host, clipSpring(*inst.dsk, grow, alone(inst)));
   if (!inst.cardOpen) {
     // Only the content moves: no compositor animation to wait for.
     inst.morph.started(host, generation, monotonicMs(), continueMirror);
@@ -1838,10 +1993,10 @@ void LiveActivityIsland::syncRowCard(Instance& inst, Face face, bool jump, bool 
     }
     inst.cardOpen = true;
   }
-  const auto curve = grow ? DskSurfaceClient::Curve::SpringIslandExpand : DskSurfaceClient::Curve::SpringIslandCollapse;
+  const auto curve = clipCurve(grow, alone(inst));
   startMirror(inst, r, grow, continueMirror);
   MorphHost host{*this, inst};
-  const std::uint32_t generation = inst.morph.retarget(host, clipSpring(*inst.dsk, grow));
+  const std::uint32_t generation = inst.morph.retarget(host, clipSpring(*inst.dsk, grow, alone(inst)));
   auto* instPtr = &inst;
   card.animate(
       DskSurfaceClient::Property::Clip, curve, clip,
@@ -1871,6 +2026,10 @@ LiveActivityIsland::mirrorStart(Instance& inst, std::uint32_t generation, bool c
   };
 }
 
+bool LiveActivityIsland::alone(const Instance& inst) {
+  return inst.cornerRest && (inst.morph.shown() == Face::Rest || inst.morph.from() == Face::Rest);
+}
+
 bool LiveActivityIsland::mirrored(const Instance& inst) { return inst.dsk != nullptr && MotionService::instance().enabled(); }
 
 // Same springs as the compositor's clip and radius (SurfaceMotion::animate): a running one keeps its velocity.
@@ -1878,7 +2037,7 @@ void LiveActivityIsland::startMirror(Instance& inst, const Rect& target, bool gr
   MorphHost host{*this, inst};
   inst.morph.startShape(
       host, {inst.cur.x, inst.cur.y, inst.cur.w, inst.cur.h, inst.cur.radius},
-      {target.x, target.y, target.w, target.h, target.radius}, clipSpring(*inst.dsk, grow), continueFrom
+      {target.x, target.y, target.w, target.h, target.radius}, clipSpring(*inst.dsk, grow, alone(inst)), continueFrom
   );
 }
 
@@ -2829,7 +2988,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   const auto player = mpris != nullptr ? mpris->activePlayer() : std::nullopt;
   // Beside live pills the song has its own, and the clock stays the clock.
   const bool playing =
-      player.has_value() && player->playbackStatus == PlaybackStatus::Playing && !inst.space.livePlaces;
+      player.has_value() && player->playbackStatus == PlaybackStatus::Playing && !inst.space.livePlaces && !inst.corner;
   m_date = clockText();
   const bool compactCall = compactActivity(inst);
   const bool lane = inLane(inst);
@@ -2943,7 +3102,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     const float minWidth = media ? 0.0F : static_cast<float>(kRestWidth);
     // Even, so the clock stands on whole pixels in the middle.
     inst.restWidth = std::min(restCap, 2.0F * std::ceil(std::max(minWidth, restNode->width() + pads) * 0.5F));
-    if (m_clockWidth) {
+    if (m_clockWidth && !inst.corner) {
       m_clockWidth(inst.output, inst.restWidth * inst.scale);
     }
   }
@@ -3194,7 +3353,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   }
   if (fillBanner) {
     const BannerItem& b = *m_banner;
-    const std::string key = std::to_string(b.id) + "|" + b.icon + "|" + b.desktopEntry + (b.imageData.has_value() ? "|img" : "") +
+    const std::string key = std::to_string(b.id) + "|" + b.icon + "|" + b.desktopEntry + "|" + std::to_string(b.imageData.hash()) +
         (b.danger ? "|critical" : "");
     if (inst.bannerIconKey != key) {
       inst.bannerCircle->setFill(colorSpecFromRole(b.danger ? ColorRole::Danger : ColorRole::Accent));
@@ -3226,7 +3385,8 @@ void LiveActivityIsland::applyContent(Instance& inst) {
       }
     }
   }
-  if (fillBanner || !m_banner.has_value()) {
+  // A banner that closes in the corner keeps its size until it is gone.
+  if (fillBanner || (!m_banner.has_value() && !inst.cornerRest)) {
     const float fixed = 2.0F * kBannerPad + kBannerGlyph + kHoverGap;
     if (m_banner.has_value() && inst.bannerBody->visible()) {
       // Pango caps maxLines per '\n' paragraph: keep the newest lines (chat bodies append) that fit two lines.
@@ -3286,7 +3446,13 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   if (inst.reveal >= 1.0F) {
     inst.from = inst.to;
   }
-  syncDsk(inst, true, !inst.morph.settled());
+  // The text just gave a new banner its size: it opens from 0.92 of that, not of the last one's.
+  const bool opens = std::exchange(inst.cornerStart, false) && inst.reveal == 0.0F && !inst.morph.settled();
+  if (opens) {
+    inst.from = inst.cur = faceRect(inst, Face::Rest);
+    inst.cardOpen = false;
+  }
+  syncDsk(inst, true, !inst.morph.settled() && !opens);
   rowsChanged();
 }
 
@@ -3668,6 +3834,14 @@ void LiveActivityIsland::animateReveal(Instance& inst, Face face, float velocity
   // The outgoing card is the last laid-out target: the model may already have dropped its content (m_osd).
   const Rect fromRect = inst.to;
   inst.leftRect[static_cast<std::size_t>(inst.morph.shown())] = fromRect;
+  if (inst.space.end) {
+    // With a full-width bar the other cards open here too, and keep the island's own morph.
+    inst.cornerRest = face == Face::Rest ? inst.morph.shown() == Face::Banner
+        : inst.morph.shown() == Face::Rest ? face == Face::Banner
+                                           : inst.cornerRest;
+    inst.cornerStart = inst.cornerRest && face == Face::Banner && atRest(inst);
+  }
+  const bool fromNothing = inst.cornerRest && (face == Face::Rest || inst.morph.shown() == Face::Rest);
   inst.presence.begin();
   inst.restMixFrom = inst.restMix;
   inst.from = inst.cur;
@@ -3677,7 +3851,7 @@ void LiveActivityIsland::animateReveal(Instance& inst, Face face, float velocity
   if (mirrored(inst)) {
     // One clock: shape, shadow and fade all start at the compositor's `started` frame (syncDsk).
     MorphHost host{*this, inst};
-    const auto begun = inst.morph.begin(host, face, fromRect, revealSpring(grow));
+    const auto begun = inst.morph.begin(host, face, fromRect, revealSpring(grow, fromNothing));
     inst.to = faceRect(inst, face);
     if (!syncDsk(inst, true, begun.wasMoving)) {
       startMirror(inst, inst.to, grow, begun.wasMoving);
@@ -3698,7 +3872,7 @@ void LiveActivityIsland::animateReveal(Instance& inst, Face face, float velocity
   const auto setter = [this, instPtr](float value) { applyReveal(*instPtr, value); };
   auto id = std::make_shared<AnimationManager::Id>(0);
   const auto done = [this, instPtr, id] { driverDone(*instPtr, *id); };
-  *id = inst.animations.animateSpring(0.0F, 1.0F, revealSpring(grow), setter, done, &inst, velocity);
+  *id = inst.animations.animateSpring(0.0F, 1.0F, revealSpring(grow, fromNothing), setter, done, &inst, velocity);
   inst.animations.cancel(inst.morph.apply(Morph::Begin{face, fromRect, *id}).cancel);
   inst.to = faceRect(inst, face);
   inst.surface->requestRedraw();
@@ -4240,7 +4414,7 @@ void LiveActivityIsland::syncActivityHold() {
     return;
   }
   m_activity->held(std::ranges::any_of(m_instances, [](const auto& i) {
-    return i->pointerOver || i->shellKeyboard != LayerShellKeyboard::None;
+    return !i->corner && (i->pointerOver || i->shellKeyboard != LayerShellKeyboard::None);
   }));
 }
 
@@ -4404,7 +4578,7 @@ bool LiveActivityIsland::ownsKeyboardSurface(wl_surface* surface) const {
 
 void LiveActivityIsland::onKeyboardEvent(const KeyboardEvent& event) {
   // While an OSD or an activity covers the banner, or Couldn't send shows, keys go nowhere: no unseen text or send.
-  const bool shown = m_queue.mode() == Queue::Mode::Banner && m_banner.has_value() && m_banner->id == m_reply.id;
+  const bool shown = m_queue.bannerShows() && m_banner->id == m_reply.id;
   if (m_reply.phase != ReplyPhase::Typing || m_reply.inst == nullptr || !shown) {
     return;
   }
@@ -4561,6 +4735,14 @@ void LiveActivityIsland::finishBannerDrag(Instance& inst, bool dismiss) {
   if (dismiss && m_banner.has_value() && m_banner->id == inst.dragBannerId) {
     // Off the output nothing has to fade: a banner that comes next must not bring the swiped one's text back.
     inst.bannerSwap.forget();
+    if (inst.space.end) {
+      // The next one opens in the corner as every banner does.
+      inst.cornerRest = true;
+      snapToRest(inst);
+      applyBannerOffset(inst, 0.0F);
+      endBanner();
+      return;
+    }
     endBanner();
     // The card is off the output: settle the new face at once, then bring the surface back.
     MorphHost host{*this, *instPtr};
@@ -4842,22 +5024,28 @@ bool LiveActivityIsland::onPointerEvent(const PointerEvent& event) {
     case PointerEvent::Type::Enter:
       if (ours) {
         inst->pointerInside = true;
+        tellPointer(*inst, shell::BarPointer::Enter, x, y);
         inst->inputDispatcher.pointerEnter(x, y, event.serial);
       }
       break;
     case PointerEvent::Type::Leave:
       if (ours) {
         inst->pointerInside = false;
+        tellPointer(*inst, shell::BarPointer::Leave, x, y);
         inst->inputDispatcher.pointerLeave();
       }
       break;
     case PointerEvent::Type::Motion:
       if (inst->pointerInside) {
+        tellPointer(*inst, shell::BarPointer::Move, x, y);
         inst->inputDispatcher.pointerMotion(x, y, 0);
       }
       break;
     case PointerEvent::Type::Button:
       if (inst->pointerInside) {
+        if (event.pressed) {
+          tellPointer(*inst, shell::BarPointer::Press, x, y);
+        }
         inst->inputDispatcher.pointerMotion(x, y, event.serial);
         inst->inputDispatcher.pointerButton(x, y, event.button, event.pressed, event.serial, event.time, event.touch);
         consumed = true;

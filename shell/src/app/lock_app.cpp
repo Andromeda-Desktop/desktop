@@ -34,6 +34,7 @@
 #include "config/legacy_home_move.h"
 #include "config/theme_settings.h"
 #include "core/deferred_call.h"
+#include "core/graphics_recovery.h"
 #include "core/input/keybind_matcher.h"
 #include "core/log.h"
 #include "core/timer_manager.h"
@@ -106,6 +107,8 @@ namespace {
     // The bridge holds a proxy on the session bus and reads the lock surfaces.
     ~LockApp() { AtspiBridge::instance().stop(); }
 
+    [[nodiscard]] bool displayGone() const noexcept { return m_wayland.displayGone(); }
+
     int run() {
       std::signal(SIGTERM, onSignal);
       std::signal(SIGINT, onSignal);
@@ -163,6 +166,9 @@ namespace {
       // EGL and Mesa load on the first GL use (a lock or a desktop capture), not at login.
       m_renderContext.attachGlLater([this, sharedGl] {
         m_glShared.initialize(reinterpret_cast<EGLNativeDisplayType>(m_wayland.display()), sharedGl);
+        m_glShared.setGraphicsResetCallback([this](RenderGraphicsResetStatus /*status*/) {
+          m_graphicsRecovery.onReset();
+        });
         m_renderContext.attachGl(m_glShared);
       });
       m_renderContext.setTextFontFamily(
@@ -477,6 +483,35 @@ namespace {
       m_lock.onSessionSleep(true);
     }
 
+    // As the shell's own: a reset, or a sleep that cleared the video memory, ends the whole share group.
+    void recoverGraphicsAfterReset() {
+      try {
+        m_lock.prepareForGraphicsReset();
+        m_textures.abandonGpuResources();
+        m_renderContext.prepareForGraphicsReset();
+        m_glShared.recreateRootContext();
+        m_renderContext.restoreAfterGraphicsReset(m_glShared);
+        m_textures.reloadResidentTextures();
+        m_renderContext.finishGraphicsResetRecovery();
+        m_lock.onGpuResourcesInvalidated();
+        m_graphicsRecovery.succeeded();
+        kLog.info("graphics context recovery completed");
+      } catch (const std::exception& e) {
+        const auto delay = m_graphicsRecovery.failed();
+        if (!delay) {
+          // The compositor keeps the session locked and starts a new lock process.
+          kLog.error("graphics context recovery failed; the lock process starts again: {}", e.what());
+          m_failed = true;
+          Application::s_shutdownRequested = true;
+          return;
+        }
+        kLog.warn(
+            "graphics context recovery failed (attempt {}); retrying in {}ms: {}", m_graphicsRecovery.failedAttempts(),
+            delay->count(), e.what()
+        );
+      }
+    }
+
     // The session hooks run before LockScreen destroys its surfaces, so the release waits for the next loop turn.
     void releaseWhenIdle() {
       DeferredCall::callLaterIfAlive(m_alive, [this] {
@@ -484,6 +519,7 @@ namespace {
           return;
         }
         m_renderContext.releaseUnusedCaches();
+        m_renderContext.renewContext();
         trimAllocator();
       });
     }
@@ -667,6 +703,7 @@ namespace {
     GlSharedContext m_glShared;
     SharedTextureCache m_textures;
     RenderContext m_renderContext;
+    GraphicsRecovery m_graphicsRecovery{[this] { recoverGraphicsAfterReset(); }};
     // Polls the lock helper's frame sockets; its clients live in the lock surfaces, so it outlives m_lock.
     PixelStreamService m_pixelStreams;
 
@@ -741,7 +778,16 @@ int runLockMode(int /*argc*/, char* /*argv*/[]) {
     int code = 1;
     {
       LockApp app(look);
-      code = app.run();
+      try {
+        code = app.run();
+      } catch (const std::exception& e) {
+        if (!app.displayGone()) {
+          throw;
+        }
+        // The compositor ended or restarts: no crash of the lock screen.
+        kLog.warn("the display went away while the lock process started: {}", e.what());
+        code = Application::kDisplayLostExitCode;
+      }
     }
     if (code == 0 || code == Application::kDisplayLostExitCode) {
       runRecord.endedCleanly();

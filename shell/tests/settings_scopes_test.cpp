@@ -7,6 +7,7 @@
 #include "shell/desktop/desktop_widget_settings_registry.h"
 #include "widgets/lockscreen_login_box.h"
 #include "shell/bar/bar_widget_registry.h"
+#include "tests/test_main.h"
 
 #include <map>
 #include <print>
@@ -24,7 +25,7 @@ namespace {
   }
 
   std::map<std::string, std::string> listedParts(const toml::table& file) {
-    const std::set<std::string_view> parts{"look",   "desktop", "desktop/action", "input", "input/action",
+    const std::set<std::string_view> parts{"look",   "desktop", "desktop/message", "input",
                                            "system", "machine", "command",        "never",  "derived"};
     std::map<std::string, std::string> partOf;
     const toml::table* shell = file["shell"].as_table();
@@ -84,7 +85,7 @@ namespace {
 
 } // namespace
 
-int main(int argc, char** argv) {
+TEST_MAIN(settings_scopes) {
   if (argc != 2) {
     std::println(stderr, "usage: settings_scopes_test <settings-scopes.toml>");
     return 2;

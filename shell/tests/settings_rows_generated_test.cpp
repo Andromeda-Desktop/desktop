@@ -10,6 +10,7 @@
 #include "dock/dock_settings.h"
 #include "shell/settings/settings_registry.h"
 #include "wallpaper/wallpaper_settings.h"
+#include "tests/test_main.h"
 
 #include <fontconfig/fontconfig.h>
 #include <nlohmann/json.hpp>
@@ -207,7 +208,7 @@ namespace {
 
 } // namespace
 
-int main(int argc, char** argv) {
+TEST_MAIN(settings_rows_generated) {
   // Some placeholders and browse folders derive from the home and XDG directories.
   ::setenv("HOME", "/nonexistent-home", 1);
   ::setenv("XDG_CONFIG_HOME", "/nonexistent-home/.config", 1);

@@ -94,6 +94,9 @@ namespace {
     std::string uriList;
     bool ready = false;
     bool detachedMapped = false;
+    // No longer mapped: a configure still on its way belongs to the state that ended, and an ack of it is an error.
+    bool sourceWithdrawn = false;
+    bool detachedWithdrawn = false;
     bool dragStarted = false;
     bool dragFinished = false;
     bool waitForPointerRefresh = false;
@@ -439,6 +442,9 @@ namespace {
 
   void xdgSurfaceConfigure(void* data, xdg_surface* xdgSurface, uint32_t serial) {
     auto& state = *static_cast<State*>(data);
+    if (xdgSurface == state.detachedXdgSurface ? state.detachedWithdrawn : state.sourceWithdrawn) {
+      return;
+    }
     xdg_surface_ack_configure(xdgSurface, serial);
     if (xdgSurface == state.detachedXdgSurface) {
       wl_surface_attach(state.detachedSurface, state.detachedBuffer.resource, 0, 0);
@@ -692,11 +698,14 @@ int main(int argc, char* argv[]) {
     case 'o':
       wl_surface_attach(state.surface, nullptr, 0, 0);
       wl_surface_commit(state.surface);
+      state.sourceWithdrawn = true;
       break;
     case 'u':
       wl_surface_attach(state.detachedSurface, nullptr, 0, 0);
       wl_surface_commit(state.detachedSurface);
+      state.detachedWithdrawn = true;
       wl_display_roundtrip(state.display);
+      state.detachedWithdrawn = false;
       state.detachedMapped = false;
       break;
     case 'r':
@@ -731,6 +740,7 @@ int main(int argc, char* argv[]) {
     case 't':
       xdg_toplevel_destroy(state.detachedToplevel);
       state.detachedToplevel = nullptr;
+      state.detachedWithdrawn = true;
       break;
     case 'q':
       state.complete = true;

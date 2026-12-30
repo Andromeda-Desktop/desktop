@@ -71,6 +71,7 @@ default_extent_fraction = 0.5
 follows_focus = true
 
 [overview]
+style = "spaces"
 
 [keybinds]
 "Ctrl+H" = "window-focus-left"

@@ -6,14 +6,13 @@
     "favorited": "Favourited",
     "favorites": "Favourites",
     "none": "No wallpaper",
-    "open-settings": "Wallpaper Settings…",
     "state": {
       "empty-folder": {
         "body": "Add pictures to {folder}, or choose another folder.",
         "title": "No Wallpapers"
       },
       "missing-folder": {
-        "body": "{folder} does not exist. Choose a folder in Wallpaper Settings.",
+        "body": "{folder} does not exist. Choose another folder.",
         "title": "Folder Not Found"
       },
       "no-favorites": {
@@ -26,6 +25,10 @@
       },
       "no-shell": {
         "title": "Wallpapers cannot be changed while the desktop shell is not running."
+      },
+      "none-added": {
+        "title": "No Added Wallpapers",
+        "body": "Add pictures here, or drop them on this window. They stay when the original moves."
       }
     },
     "subfolders": "Include Subfolders",
@@ -46,6 +49,24 @@
     "sort-name-desc": "Sort by name (Z-A)",
     "sort-random": "Sort by random (shuffle)",
     "title": "Wallpaper",
-    "unfavorite-current": "Remove current wallpaper from favorites"
+    "unfavorite-current": "Remove current wallpaper from favorites",
+    "add-pictures": "Add Pictures…",
+    "add-pictures-title": "Add Wallpapers",
+    "added": "Added",
+    "andromeda": "Andromeda",
+    "choose-folder": "Choose Folder…",
+    "choose-folder-title": "Choose a Wallpaper Folder",
+    "comes-with": "Comes with Andromeda",
+    "desktop": "Desktop",
+    "folder-gone": "{folder} is not there",
+    "lock-screen": "Lock Screen",
+    "pictures-type": "Pictures",
+    "remove-added": "Remove from added wallpapers",
+    "same-as-desktop": "Same as Desktop",
+    "not-added": {
+      "title": "Not Every Picture Was Added",
+      "body": "“{name}” is not a picture that can be a wallpaper, or it cannot be read.",
+      "ok": "OK"
+    }
   }
 }

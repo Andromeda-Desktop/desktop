@@ -8,7 +8,8 @@
 #include "net/http_client.h"
 #include "security/secret_store.h"
 #include "security/storage_key_provider.h"
-#include "test_check.h"
+#include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -100,7 +101,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(calendar_local_edit) {
   const auto root = std::filesystem::temp_directory_path() / ("calendar-local-edit-" + std::to_string(::getpid()));
   std::filesystem::remove_all(root);
   std::filesystem::create_directories(root / "config" / "andromeda" / "shell");

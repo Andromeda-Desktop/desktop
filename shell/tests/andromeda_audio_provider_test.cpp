@@ -1,6 +1,7 @@
 #include "compositors/andromeda/andromeda_audio_provider.h"
 #include "compositors/andromeda/andromeda_runtime.h"
-#include "test_check.h"
+#include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cmath>
@@ -119,7 +120,7 @@ namespace {
   }
 } // namespace
 
-int main(int argc, char** argv) {
+TEST_MAIN(andromeda_audio_provider) {
   // Paired compositor integration: deterministic source, then healthy silence.
   if (argc == 2 && std::string_view(argv[1]) == "--feed") {
     AndromedaAudioProvider::Bands bands{};
@@ -213,4 +214,5 @@ int main(int argc, char** argv) {
   checkBands(runtimeServer.packet(runtimeProvider), 0);
   runtimeProvider.setEnabled(false);
   TEST_CHECK(runtimeServer.clientClosed());
+  return 0;
 }

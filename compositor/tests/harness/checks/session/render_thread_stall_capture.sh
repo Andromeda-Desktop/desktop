@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
+# harness: alone
 # A screen capture whose own GPU copy is stuck (another process holding the kernel buffer locks) never blocks the
 # main loop: IPC answers within 250 ms throughout, and the capture still ends with the screen's pixels.
 # The first stall holds the frame the capture waits for; the second hits the job that frame's commit starts, which is
 # the capture copy.
 set -euo pipefail
 source "$ANDROMEDA_HARNESS_LIB"
+if [[ ${WLR_RENDERER_FORCE_SOFTWARE:-} == 1 ]]; then
+  echo "SKIP: needs a GPU device for the capture client's buffers"
+  exit 0
+fi
 readonly CLIENT="${ANDROMEDA_UNMAP_CLIENT:-./build-debug/tests/unmap-client}"
 readonly TITLE=render-thread-stall-capture
 

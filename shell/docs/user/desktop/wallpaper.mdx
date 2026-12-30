@@ -71,6 +71,12 @@ An empty global `wallpaper.directory` resolves to the standard XDG Pictures dire
 
 The wallpaper picker panel lists images from the resolved browse folder as a grid of thumbnails and highlights the wallpaper currently applied to the selected monitor. In the **ALL** monitor view, the highlight follows the default wallpaper path. Theme-aware directories (`directory_light` / `directory_dark`) are used when the shell is in Light or Dark mode; **Auto** mode falls back to `directory`. Missing per-mode paths fall back to `directory`.
 
+Besides that folder, every picker (the Wallpaper app, Settings, the launcher and the lock screen editor) lists Andromeda's own wallpapers and the pictures you added:
+
+- **Add Pictures…**, or dropping files on the Wallpaper app, keeps a copy in `~/.local/share/backgrounds` (`$XDG_DATA_HOME/backgrounds`) and sets it, so the original can go. The trash button removes a copy that no display and no lock screen uses.
+- **Choose Folder…** changes the folder that is listed.
+- **Lock Screen** at the top of the Wallpaper app picks the lock screen's picture and folder. Until one is picked, the lock screen follows the desktop; **Same as Desktop** goes back to that.
+
 When `per_monitor_directories` is **true**, each connected monitor can define its own `directory` / `directory_light` / `directory_dark` under `[wallpaper.monitor.<name>]`. The picker and automatic rotation resolve the folder per-monitor, so selecting a monitor in the panel toolbar switches to that monitor's override (falling back to the global folder if unset). When **false**, all monitors share the global directories regardless of which monitor is selected in the panel.
 
 Selecting a monitor in the panel toolbar switches to that monitor's resolved directory (falling back to the global browse folder). Clicking a tile writes the path to `overrides.toml` and applies it immediately. Picking a wallpaper while **ALL** is selected applies it to every connected monitor. Picking a solid color stores it as a wallpaper source path such as `color:#FF00FF`, so it uses the same transition shader pipeline as image wallpapers.

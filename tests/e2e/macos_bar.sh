@@ -47,7 +47,9 @@ with_noctalia '
   # What runs is never out of sight.
   msg timer-start 10 Tea > /dev/null
   poll_for 10 live_says "^Tea\|" || fail "a running timer is not in the bar"
-  picture timer
+  # The ring moves all the time, so two pictures of it need never be the same.
+  settle_shell
+  grim -g "0,0 1920x60" "$OUT/timer.png"
   msg timer-stop "$(msg timer-status | jq -r ".[0].id")" > /dev/null
   poll_for 10 live_empty || fail "the capsule stayed after its timer"
 

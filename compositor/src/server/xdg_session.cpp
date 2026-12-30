@@ -1,13 +1,15 @@
 #include "server/xdg_session.h"
 
-#include "protocols/async_file_writer.h"
 #include "core/json_text.h"
 #include "core/log.h"
+#include "core/session_state.h"
 #include "output/output.h"
-#include "server/server.h"
+#include "policy/policy_context.h"
+#include "policy/server_requests.h"
+#include "protocols/async_file_writer.h"
 #include "view/view.h"
-#include "workspace/workspace.h"
 #include "wlr.h"
+#include "workspace/workspace.h"
 #include "xdg-session-management-v1-protocol.h"
 
 #include <algorithm>
@@ -72,8 +74,10 @@ namespace andromeda {
     wl_listener toplevelDestroy{};
   };
 
-  XdgSessionManager::XdgSessionManager(Server& server, wl_display* display, std::filesystem::path stateFile)
-      : m_server(server), m_stateFile(std::move(stateFile)) {
+  XdgSessionManager::XdgSessionManager(
+      const PolicyContext& context, wl_display* display, std::filesystem::path stateFile
+  )
+      : m_context(context), m_stateFile(std::move(stateFile)) {
     load();
     m_global = wl_global_create(display, &xdg_session_manager_v1_interface, kVersion, this, bind);
     if (m_global == nullptr) {
@@ -202,7 +206,7 @@ namespace andromeda {
     }
     XdgSessionManager* self = session->manager;
     // destroy keeps the state; take the latest placements first, unless the server is tearing down.
-    if (!self->m_server.stopping()) {
+    if (!self->m_context.model.session.stopping()) {
       bool changed = false;
       for (const auto& entry : session->toplevels) {
         changed = self->record(*session, *entry) || changed;
@@ -299,7 +303,7 @@ namespace andromeda {
     wl_resource_set_user_data(entryResource, entry.get());
     session->toplevels.push_back(std::move(entry));
     // add_toplevel may name a window that is already mapped.
-    self->m_server.scheduleSessionSave();
+    self->m_context.requests.scheduleSessionSave();
   }
 
   void XdgSessionManager::handleRemoveToplevel(wl_client*, wl_resource* resource, const char* name) {
@@ -362,7 +366,7 @@ namespace andromeda {
 
   void XdgSessionManager::storeChanged() {
     m_unsaved = true;
-    m_server.scheduleSessionSave();
+    m_context.requests.scheduleSessionSave();
   }
 
   bool XdgSessionManager::wantsFlush() const {
@@ -385,7 +389,7 @@ namespace andromeda {
   }
 
   void XdgSessionManager::windowUnmapping(wlr_xdg_toplevel* toplevel) {
-    if (m_server.stopping()) {
+    if (m_context.model.session.stopping()) {
       return;
     }
     for (const Session* session : m_sessions) {

@@ -1,4 +1,5 @@
 #include "shell/live_activity/center_pick.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <string>
@@ -38,7 +39,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(center_pick) {
   const Clock::time_point now{std::chrono::sys_days{std::chrono::year{2026} / 12 / 23} + 14h};
   const Clock::time_point dayEnd = now + 10h;
 

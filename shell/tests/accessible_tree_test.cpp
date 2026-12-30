@@ -2,12 +2,13 @@
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <memory>
 
 // The bridge walks this tree: unexposed containers vanish, their exposed children join the nearest exposed
 // ancestor, focus comes from the input area under an exposed node, hidden branches are not showing.
-int main() {
+TEST_MAIN(accessible_tree) {
   Node root;
   root.setAccessible({.role = AccessibleRole::Window, .name = "Launcher"});
 

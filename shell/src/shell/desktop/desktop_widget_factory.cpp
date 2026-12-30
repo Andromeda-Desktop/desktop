@@ -6,14 +6,24 @@
 #include "scripting/plugin_registry.h"
 #include "scripting/plugin_runtime_context.h"
 #include "shell/desktop/cards/battery_card.h"
+#include "shell/desktop/cards/button_card.h"
+#include "shell/desktop/cards/countdown_card.h"
 #include "shell/desktop/cards/day_card.h"
 #include "shell/desktop/cards/focus_card.h"
+#include "shell/desktop/cards/month_card.h"
 #include "shell/desktop/cards/music_card.h"
 #include "shell/desktop/cards/notes_card.h"
+#include "shell/desktop/cards/phone_card.h"
 #include "shell/desktop/cards/photo_card.h"
 #include "shell/desktop/cards/photo_card_model.h"
 #include "shell/desktop/cards/quick_card.h"
+#include "shell/desktop/cards/recent_card.h"
+#include "shell/desktop/cards/system_card.h"
+#include "shell/desktop/cards/text_card.h"
+#include "shell/desktop/cards/volume_card.h"
 #include "shell/desktop/cards/weather_card.h"
+#include "shell/desktop/cards/world_clock_card.h"
+#include "shell/desktop/desktop_widget_looks.h"
 #include "shell/desktop/glass_clock_widget.h"
 #include "shell/desktop/widgets/desktop_audio_visualizer_widget.h"
 #include "shell/desktop/widgets/desktop_button_widget.h"
@@ -34,7 +44,9 @@
 #include "ui/controls/button.h"
 
 #include <algorithm>
+#include <array>
 #include <optional>
+#include <utility>
 
 namespace {
 
@@ -200,7 +212,9 @@ DesktopWidgetFactory::DesktopWidgetFactory(DesktopWidgetRuntimeServices services
       m_pipewireSpectrum(services.pipewireSpectrum), m_weather(services.weather), m_location(services.location),
       m_mpris(services.mpris), m_httpClient(services.httpClient), m_sysmon(services.sysmon), m_upower(services.upower),
       m_link(services.link), m_focusTimer(services.focusTimer), m_shortcuts(services.shortcuts),
-      m_dirWatcher(services.dirWatcher), m_notes(services.notes), m_scriptDeps(services.scriptDeps) {}
+      m_dirWatcher(services.dirWatcher), m_notes(services.notes), m_phone(services.phone),
+      m_notifications(services.notifications), m_thumbnails(services.thumbnails),
+      m_screenshotFolder(std::move(services.screenshotFolder)), m_scriptDeps(services.scriptDeps) {}
 
 std::unique_ptr<DesktopWidget> DesktopWidgetFactory::createCard(
     const std::string& type, const std::unordered_map<std::string, WidgetSettingValue>& settings, float contentScale,
@@ -248,6 +262,66 @@ std::unique_ptr<DesktopWidget> DesktopWidgetFactory::createCard(
     );
   } else if (type == "photo") {
     widget = std::make_unique<desktop_cards::PhotoCard>(drawn, desktop_cards::photoSettingsFrom(settings), m_dirWatcher);
+  } else if (type == "system" && m_sysmon != nullptr) {
+    widget = std::make_unique<desktop_cards::SystemCard>(drawn, *m_sysmon);
+  } else if (type == "month") {
+    widget = std::make_unique<desktop_cards::MonthCard>(drawn);
+  } else if (type == "nepali_calendar") {
+    widget = std::make_unique<desktop_cards::MonthCard>(
+        drawn, getStringSetting(settings, "script") == "latin" ? desktop_cards::MonthCalendar::NepaliLatin
+                                                               : desktop_cards::MonthCalendar::Nepali
+    );
+  } else if (type == "countdown") {
+    widget = std::make_unique<desktop_cards::CountdownCard>(drawn, desktop_cards::countdownSettingsFrom(settings));
+  } else if (type == "todo" && m_notes != nullptr) {
+    widget = std::make_unique<desktop_cards::NotesCard>(
+        drawn, *m_notes, desktop_cards::taskSettingsFrom(settings), m_scriptDeps.configService
+    );
+  } else if (type == "phone" && m_phone != nullptr && m_notifications != nullptr) {
+    widget = std::make_unique<desktop_cards::PhoneCard>(drawn, *m_phone, *m_notifications);
+  } else if (type == "recent_files" && m_thumbnails != nullptr) {
+    widget = std::make_unique<desktop_cards::RecentCard>(
+        drawn,
+        desktop_cards::RecentCard::Services{
+            .thumbnails = *m_thumbnails, .dirs = m_dirWatcher, .screenshotFolder = m_screenshotFolder
+        }
+    );
+  } else if (type == "world_clock") {
+    widget = std::make_unique<desktop_cards::WorldClockCard>(
+        drawn,
+        std::array{
+            getStringSetting(settings, "zone"), getStringSetting(settings, "zone_2", "Europe/London"),
+            getStringSetting(settings, "zone_3", "America/New_York")
+        },
+        m_scriptDeps.configService
+    );
+  } else if (!desktop_widgets::drawsCard(type, settings)) {
+    return nullptr;
+  } else if (type == "volume" && m_pipewire != nullptr) {
+    widget = std::make_unique<desktop_cards::VolumeCard>(
+        drawn, *m_pipewire, m_scriptDeps.configService,
+        desktop_cards::VolumeCard::Options{
+            .input = getStringSetting(settings, "device", "output") == "input",
+            .showDevice = getBoolSetting(settings, "show_device", true),
+            .step = std::clamp(static_cast<float>(getIntSetting(settings, "scroll_step", 5)) / 100.0F, 0.01F, 0.25F),
+        }
+    );
+  } else if (type == "button") {
+    widget = std::make_unique<desktop_cards::ButtonCard>(
+        named,
+        desktop_cards::ButtonCardOptions{
+            .glyph = getStringSetting(settings, "glyph"),
+            .label = getStringSetting(settings, "label"),
+            .command = getStringSetting(settings, "command"),
+        }
+    );
+  } else if (type == "label") {
+    widget = std::make_unique<desktop_cards::TextCard>(
+        drawn,
+        desktop_cards::TextCardOptions{
+            .title = getStringSetting(settings, "title"), .text = getStringSetting(settings, "description")
+        }
+    );
   }
   if (widget != nullptr) {
     widget->setContentScale(contentScale);

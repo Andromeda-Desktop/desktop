@@ -4,6 +4,8 @@
 #include "core/input/keybind_matcher.h"
 #include "i18n/i18n.h"
 #include "platform/input_events.h"
+#include "tokens/menu.h"
+#include "tokens/segmented.h"
 #include "ui/builders.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/style.h"

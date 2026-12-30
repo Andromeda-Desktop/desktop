@@ -6,6 +6,7 @@
 #include "shell/desktop_layer/edit/widget_edit_overlay.h"
 #include "shell/desktop/wallpaper_mask.h"
 #include "shell/desktop/widget_layout.h"
+#include "wallpaper/wallpaper_depth.h"
 #include "widgets/placed_widgets.h"
 
 #include <cstdint>
@@ -17,12 +18,15 @@
 #include <vector>
 
 class CompositorPlatform;
+class ContextMenuPopup;
 class DesktopWidgetsHost;
 class IpcService;
+class LayerSurface;
 class RenderContext;
 class WaylandConnection;
 struct KeyboardEvent;
 struct PointerEvent;
+struct DesktopWidgetMenuRequest;
 struct WaylandOutput;
 struct wl_output;
 
@@ -30,6 +34,8 @@ struct DesktopWidgetsControllerServices {
   DesktopWidgetServices widgets;
   // Ends the lock screen's layout editor if it is open: one editor at a time.
   std::function<void()> closeLockEditor;
+  // A short notice with an Undo.
+  std::function<void(std::string text, std::function<void()> undo)> notice;
 };
 
 class DesktopWidgetsController {
@@ -58,6 +64,7 @@ public:
   [[nodiscard]] std::vector<std::string> depthWallpapers() const;
   void setDepthWallpapersChanged(std::function<void()> callback);
   void onDepthMasksChanged();
+  void setDepthStatus(std::function<std::optional<WallpaperDepth::Status>(const std::string& picture)> status);
 
   void enterEdit();
   void exitEdit();
@@ -102,6 +109,13 @@ private:
   [[nodiscard]] std::optional<desktop_widgets::WidgetBox> workAreaOf(const WaylandOutput& output) const;
   [[nodiscard]] std::vector<WidgetEditOverlay::Screen> editScreens() const;
   void writeWidgetSetting(const std::string& id, const std::string& key, WidgetSettingValue value);
+  // A widget on the desktop, outside edit mode.
+  void moveWidget(const std::string& id, const std::string& screen, float x, float y);
+  void resizeWidget(const std::string& id, desktop_widgets::WidgetSize size);
+  void removeWidget(const std::string& id);
+  // Writes the layout after such a change and shows it.
+  void layoutEdited();
+  void openWidgetMenu(const DesktopWidgetMenuRequest& request);
   void applyVisibility();
   void handleConfigReload();
   void syncWallpaperMasks();
@@ -154,7 +168,12 @@ private:
   bool m_lastEnabled = false;
   std::function<void()> m_onEnterEdit;
   std::function<void()> m_onExitEdit;
+  std::function<void(std::string, std::function<void()>)> m_notice;
   std::unique_ptr<DesktopWidgetsHost> m_host;
   // Edit mode's surfaces; it uses the layout and the host above, and goes first.
   std::unique_ptr<WidgetEditOverlay> m_overlay;
+  // On a widget's surface, so it goes before them.
+  std::unique_ptr<ContextMenuPopup> m_menu;
+  // The surface the menu is on.
+  const LayerSurface* m_menuSurface = nullptr;
 };

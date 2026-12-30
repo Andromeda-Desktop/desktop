@@ -1,9 +1,14 @@
+#include "core/render_device.h"
+#include "model/activity_port.h"
 #include "overview/overview_internal.h"
-#include "scene/animation_settings.h"
-#include "scene/appearance_settings.h"
+#include "scene/scene_layers.h"
 #include "scene/surface_shadow.h"
-#include "server/dsk_surface.h"
+#include "settings/animation_settings.h"
+#include "settings/appearance_settings.h"
+#include "surface/client_protocols.h"
+#include "surface/dsk_surface.h"
 #include "view/close_snapshots.h"
+#include "view/windows.h"
 
 #include <cairo.h>
 #include <wayland-server-core.h>
@@ -118,6 +123,48 @@ namespace andromeda {
     return m_clearPixel;
   }
 
+  bool Overview::holdsSecure(const DeckSlot& slot) const {
+    const DskSurfaceManager* dsk = m_context.model.protocols.dskSurfaces.get();
+    if (dsk == nullptr || slot.tree == nullptr) {
+      return false;
+    }
+    const auto holds = [dsk](const auto& self, wlr_scene_node* node) -> bool {
+      if (!node->enabled) {
+        return false;
+      }
+      if (node->type == WLR_SCENE_NODE_BUFFER) {
+        return dsk->secureCopy(wlr_scene_buffer_from_node(node)) || wlr_scene_node_capture_excluded(node);
+      }
+      if (node->type == WLR_SCENE_NODE_TREE) {
+        wlr_scene_node* child = nullptr;
+        wl_list_for_each(child, &wlr_scene_tree_from_node(node)->children, link) {
+          if (self(self, child)) {
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+    return holds(holds, &slot.tree->node);
+  }
+
+  void Overview::setPictureSecure(const DeckSlot& slot, bool secure) const {
+    if (DskSurfaceManager* dsk = m_context.model.protocols.dskSurfaces.get(); dsk != nullptr && slot.face != nullptr) {
+      dsk->setSecureCopy(slot.face, secure);
+    }
+  }
+
+  void Overview::guardDeckPictures() {
+    for (const auto& state : m_outputs) {
+      for (const auto& slot : state->deck) {
+        // Only the next bake clears the mark: until then the picture shows what it was drawn from.
+        if (!slot->live && slot->ready && holdsSecure(*slot)) {
+          setPictureSecure(*slot, true);
+        }
+      }
+    }
+  }
+
   void Overview::onDeckBaked(DeckSlot* slot, void* data) {
     const auto* event = static_cast<const andromedafx_card_bake_event*>(data);
     if (slot->face == nullptr || event->buffer == nullptr || slot->live) {
@@ -132,6 +179,7 @@ namespace andromeda {
     };
     wlr_scene_buffer_set_source_box(slot->face, &source);
     slot->ready = true;
+    slot->overview->setPictureSecure(*slot, slot->overview->holdsSecure(*slot));
   }
 
   void Overview::onDeckFrameDue(DeckSlot* slot, void* /*data*/) { slot->owner->output->requestFrame(); }
@@ -177,7 +225,8 @@ namespace andromeda {
     slot->index = index;
     slot->tree = wlr_scene_tree_create(state.deckTree);
     slot->bake = andromedafx_card_bake_create(
-        m_server->scene(), wl_display_get_event_loop(m_server->display()), m_server->allocator(), m_server->renderer()
+        m_context.model.layers.scene(), wl_display_get_event_loop(m_context.model.device.display()),
+        m_context.model.device.allocator(), m_context.model.device.renderer()
     );
     slot->face = wlr_scene_buffer_create(state.tree, nullptr);
     if (slot->tree == nullptr || slot->bake == nullptr || slot->face == nullptr) {
@@ -228,7 +277,7 @@ namespace andromeda {
       }
     }
     for (const CloseSnapshotId id : slot.closing) {
-      m_server->closeSnapshots().drop(id);
+      m_context.model.windows.closeSnapshots().drop(id);
     }
     slot.closing.clear();
   }
@@ -243,6 +292,7 @@ namespace andromeda {
     wlr_scene_node_set_enabled(&slot.face->node, false);
     // The spare keeps its bake's buffers; the face must not hold one of them. It renders nothing until it is used.
     wlr_scene_buffer_set_buffer(slot.face, nullptr);
+    setPictureSecure(slot, false);
     andromedafx_card_bake_set_frozen(slot.bake, true);
   }
 
@@ -284,7 +334,7 @@ namespace andromeda {
       card->deckDrawn = false;
     }
     if (left) {
-      m_server->scheduleSuspensionSync();
+      m_context.model.ports.activity->scheduleSuspensionSync();
     }
     state.deckPicks.clear();
     if (state.deckSelection != nullptr) {
@@ -692,7 +742,7 @@ namespace andromeda {
       card->deckDrawn = !card->deckGated;
     }
     if (drawnChanged) {
-      m_server->scheduleSuspensionSync();
+      m_context.model.ports.activity->scheduleSuspensionSync();
     }
 
     // The shadow of the elevation token E3 under every card, one key and one contact.
@@ -920,6 +970,7 @@ namespace andromeda {
           slot->ready = false;
           andromedafx_card_bake_set_frozen(slot->bake, true);
           wlr_scene_buffer_set_buffer(slot->face, clear);
+          setPictureSecure(*slot, false);
           wlr_scene_buffer_set_source_box(slot->face, nullptr);
         }
       } else {

@@ -3,8 +3,9 @@
 
 #include "system/window_rule_choices.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
-int main() {
+TEST_MAIN(window_rule_choices) {
   using shell::window_menu::Always;
   using shell::window_menu::chosen;
   using shell::window_menu::toggled;

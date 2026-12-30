@@ -40,14 +40,15 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 
 | Part | Spec |
 |---|---|
-| backdrop | at rest the lock wallpaper is sharp, in every layout; while the user unlocks it is blurred (same recipe; Blur 0-100, 0 = stays sharp). Glance: the blur fades with the auth column. Layouts that always show the column: it fades in with the first character typed or a click on the field, and out when the field is empty and 10 s passed without input, or on Escape. Reduced motion: at once. Always dimmed (Dim 0-60 %, default 20 % black) |
+| backdrop | Picture: the wallpaper stays sharp, also while the user unlocks; at rest it has half the Dim, and more only where a text needs it; while the field shows, a shade of black 45 %, more where its texts need it for 4.5:1, comes up behind it at the foot of the screen, and the rest of the picture stays as it is. The other layouts: at rest the lock wallpaper is sharp; while the user unlocks it is blurred (same recipe; Blur 0-100, 0 = stays sharp). Glance: the blur fades with the auth column. Layouts that always show the column: it fades in with the first character typed or a click on the field, and out when the field is empty and 10 s passed without input, or on Escape. Reduced motion: at once. Always dimmed (Dim 0-60 %, default 20 % black) |
 | legibility clamp | sample the backdrop under the clock, date and name; raise the dim until white text is 4.5:1, whatever the user's Blur, Dim or colour choice |
 | text | the lock screen is always the dark scheme (also in light mode): white with a 0 / 1 / 2 black 30 % shadow (the shell's label shadow has no blur yet: 0 / 1 / 0); label_1 / label_2 / label_3 = white 96 / 70 / 46 % |
 | fonts | the one exception to §3: the clock uses its clock style's font; "Text font" (bundled OFL, Inter default) sets the date, name, cards and widgets at the §3 sizes, weights <= 600; the password field always stays Inter |
-| clock | hero role, tabular figures; sizes S 64 / M 80 (default) / L 96 / XL 120, line height = size; clock styles are presets of font, weight, layout and effect and may use any weight of their font |
-| date | title-3 (15 / 20, 600), 8 above the clock (Minimal: 8 below, label_2) |
+| clock | Picture: glass in the Flex style, as large as the picture allows (see Picture). The other layouts: hero role, tabular figures; sizes S 64 / M 80 (default) / L 96 / XL 120, line height = size; clock styles are presets of font, weight, layout and effect and may use any weight of their font |
+| date | title-3 (15 / 20, 600), 8 above the clock (Minimal: 8 below, label_2). Picture: title-2, 12 from the digits, where along them the picture is calm and nothing stands in front; dark ink over a bright part (grey above 0.7), a soft dark halo of up to 50 % over a busy one |
 | materials | dark glass in both modes: regular = rgb 28 28 32 at 40 %, thick = rgb 32 32 36 at 56 %, 0.5 px white 14 % stroke. Cards, widgets, island, session button = regular; password capsule, auth sheet, call card, reason card, menus, editor chrome = thick. The values are the `[component.lock]` tokens; the lock screen, its editor and the greeter read them through `shell/auth/lock_ink.h` |
-| logo | the Andromeda logo without its tile (`lockscreen.logo`, on by default), the A 13.4 % of the output height (64 to 160), 24 above the date (Minimal: above the clock); it takes only free room and hides under 64. Glance and Split move the clock block down for it |
+| logo | the Andromeda logo without its tile (`lockscreen.logo`, off by default; on the login screen `lockscreen.logo_on_login`, on by default), the A 13.4 % of the output height (64 to 160), 24 above the date (Minimal: above the clock); it takes only free room and hides under 64. Glance and Split move the clock block down for it |
+| eye | where the logo is off, its eye alone (`lockscreen.eye`, on by default), as large as on the logo; it stands over the top or bottom edge of the screen, away from the clock, the chrome and the field's texts, and takes no press. The login screen has none of its own |
 
 **Auth area** (one component; every layout places it, no layout covers it)
 
@@ -60,7 +61,7 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 | hint | footnote (12 / 16) label_2, one line, ellipsis; error hints danger_text |
 | owner message | footnote label_2, two lines max, max width 320 |
 | reason card | lock from phone: thick glass, w 360, r 24, p 16; symbol 24, g 12, title-3 "Locked from <device>" + footnote label_2 "<time> · Face unlock off until you type your password"; 32 above the account column |
-| after crashes | the second crash within 10 minutes opens the plain lock screen until an unlock and "Use mine again": Centered, the compositor's blur of the desktop behind it (`#1e1e22` without one), the clock, the password and the session button; it loads no pictures, widgets, cards, face or finger; the reason card with a lock symbol, "Simple lock screen" and "Yours kept closing. Same password." |
+| after crashes | the second crash within 10 minutes opens the plain lock screen until an unlock and "Use mine again": Centered with the Classic clock, the compositor's blur of the desktop behind it (`#1e1e22` without one), the clock, the password and the session button; it loads no pictures, widgets, cards, face or finger; the reason card with a lock symbol, "Simple lock screen" and "Yours kept closing. Same password." |
 
 **Auth states** (the capsule and hint change; the column never moves)
 
@@ -90,10 +91,23 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 
 | Layout | Spec |
 |---|---|
-| Centered (default) | clock top at 1/4, date 8 above it, centred; media card w 360 20 below the clock; chips row 8 below the card; auth column centred with the capsule centre at 3/4; status island and session button |
+| Picture (default) | at rest only the picture, the time and the date (with a song, a notification or a greeting: its card where the field comes). The time stands behind what is in front in the picture, see "The time in the picture". Any key, click, touch or pointer move brings the field, and the key counts: capsule w 312, h 48, centred, its middle at 0.815 of the height, fill_3 with a 1 px edge of `zone_edge`, avatar 32 and go button 32 in it, 8 from its ends; the name 12 above, the hint 12 below, the owner message under that (the field moves up 56 for it). It grows from 80 % on the open spring while the card fades out, and goes after 10 s idle with an empty field or on Escape. A refused password, a stopped reader or a reason card keeps it on the screen. Island and session button hide until the pointer moves |
+| Centered | clock top at 1/4, date 8 above it, centred; media card w 360 20 below the clock; chips row 8 below the card; auth column centred with the capsule centre at 3/4; status island and session button |
 | Glance | glance layer: clock block at left 96, top 120; card column left 96, top 252, w 400, g 8; footnote label_2 "Press any key or look at the camera to unlock" centred, 72 from the bottom. A key press, click or pointer move Grows the auth sheet (P5 shape, from the centre): thick glass, w 360, r 28, p 32 / 24 / 24, g 12, E3, centred; the capsule inside uses fill_1 instead of glass; the glance layer recedes to 40 %. The first key press goes into the field. Face works on the glance layer |
 | Split | clock block (size L) left 96, vertically centred; widget row 24 below the clock; auth column right edge 160 from the output edge, vertically centred |
 | Minimal | clock (size L) centred, top at 2/5; date below it; capsule only (no avatar, no name), centred, 96 from the bottom; island and session button hide until the pointer moves |
+
+**The time in the picture** (`shell/auth/clock_spot.h`; worked out once for a picture, a screen and a clock look, off the UI thread, and the same at every minute)
+
+| Part | Spec |
+|---|---|
+| sizes | digits 42, 37, 32, 27, 22 or 18 % of the short side high (two rows 1.4 times that), at most 86 % of the width; Flex comes in three widths, from narrow and tall to wide and low, unless the user set its axes; a size the user picked is kept |
+| band | from 10 % of the height to 24 above the name, at most 70 %; higher with a reason card |
+| behind | the picture may cover 4.5 to 24 % of the digits, at most 42 % of any digit that can stand in a place, 25 % of the colon, and cut two digits at most; best is 15 %. Every time of the day counts, not the one shown. A level edge that the picture does not show, like the line where a table or water comes in front, counts against a place: a digit that ends there looks cut off. The best places are drawn with the picture's real front, and one where a digit falls apart or the front is a haze gives way to the next |
+| open | nothing stands in front of the digits |
+| over | something stands everywhere: small, over the calmest part, whole |
+| choice | large before small, calm before busy, near the middle, a third down; behind before open where both suit |
+| wait | the clock shows once its place and what is in front of it are known, and fades in |
 
 **Chrome**
 
@@ -130,9 +144,22 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 | gallery | thick glass, r 28, p 16, w 720 (wallpaper 880), bottom 24, centred; title-3 header, g 12; items fill_1 r 16 (72 high, 5 columns, g 8); current fill_2 + 1.5 px accent_text inset |
 | keyboard | Tab selects, arrows move 4 px (Shift 32), Ctrl+arrows resize, Delete removes, Enter or Done saves, Escape discards |
 
-Logo motion (`shell/auth/logo_motion.h`): after sleep the eye hops in from the left and lands on the A, the ring spins once and settles (4.7 s); the login
+Logo motion (`shell/auth/logo_motion.h`), where the logo is on: after sleep the eye hops in from the left and lands on the A, the ring spins once and settles (4.7 s); the login
 screen plays two peeks over the bottom and top left edges first (9.4 s); every other lock shows it still. The greeting
 is written as the A draws itself. A typed key, click, touch or unlock ends it (200 ms). Reduce motion: a 300 ms fade.
+
+Eye motion (`shell/auth/lock_eye.h`, `lock_eye_mind.h`), where the logo is off:
+
+| When | The eye |
+|---|---|
+| waiting | peeks 1.2 s after the lock screen comes up or the computer wakes, then 18 s and 45 s later, each time at another edge: up on `morph`, a look each way, a blink, down on `close` (2.6 s). Then it stays away until the user does something, so a lock screen left alone draws nothing |
+| the pointer moves | comes up at an edge the pointer is not at and looks at it; goes 2.5 s after the pointer rests, and not back within 4 s |
+| typing, checking | comes up under the password field and shuts its eyes tight (two flat lines) after 240 ms. It knows only that something is typed: no key and no length changes it |
+| wrong password | opens its eyes and shakes its head with the field, on the same `snap` |
+| unlock | the logo's closed smile while it slips away; the unlock never waits for it |
+| on-screen keyboard open | the top edge only |
+| power saver | nothing on its own and nothing for the pointer; the rest stays |
+| reduced motion | only while a password is typed: it fades in with its eyes shut, and out; no peeks, no shake |
 
 Motion: lock and unlock P20; the auth sheet Grows on P5 springs; wrong password shake on snap; fail-delay
 countdown ticks without motion. Reduce motion: the sheet and the shake become fades.

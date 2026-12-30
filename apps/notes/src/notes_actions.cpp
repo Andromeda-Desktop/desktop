@@ -7,6 +7,7 @@
 #include "i18n/i18n.h"
 #include "share/link_share.h"
 #include "share/share_menu.h"
+#include "tokens/dialog.h"
 #include "ui/builders.h"
 #include "ui/controls/alert.h"
 #include "ui/style.h"

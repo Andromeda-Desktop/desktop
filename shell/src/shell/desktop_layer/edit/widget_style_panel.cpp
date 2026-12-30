@@ -7,6 +7,7 @@
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
 #include "shell/desktop/widget_setting_rows.h"
+#include "tokens/desktop_edit.h"
 #include "ui/builders.h"
 #include "ui/controls/label.h"
 #include "ui/palette.h"
@@ -25,8 +26,8 @@ namespace {
     for (const settings::WidgetSettingSpec& spec : specs) {
       if (desktop_settings::settingRowShows(spec, settings, specs)) {
         rows.push_back(std::format(
-            "{} {} {} {}", spec.schema.key, std::to_underlying(spec.control), spec.schema.minValue.value_or(0.0),
-            spec.schema.maxValue.value_or(0.0)
+            "{} {} {} {} {}", spec.schema.key, std::to_underlying(spec.control), spec.schema.minValue.value_or(0.0),
+            spec.schema.maxValue.value_or(0.0), spec.note
         ));
       }
     }

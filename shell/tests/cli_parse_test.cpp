@@ -1,5 +1,6 @@
 #include "cli/parse.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <array>
 #include <cstdlib>
@@ -153,7 +154,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(cli_parse) {
   static_assert(noctalia::cli::validateCommand(kCommand));
   checkFlags();
   checkLastFlagWins();

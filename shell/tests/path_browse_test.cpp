@@ -1,5 +1,6 @@
 #include "shell/path_browse.h"
 #include "ui/dialogs/file_dialog.h"
+#include "tests/test_main.h"
 
 #include <filesystem>
 #include <fstream>
@@ -20,7 +21,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(path_browse) {
   const auto root = std::filesystem::temp_directory_path() / ("noctalia-path-browse-" + std::to_string(::getpid()));
   const auto directory = root / "notes";
   const auto file = directory / "config.toml";

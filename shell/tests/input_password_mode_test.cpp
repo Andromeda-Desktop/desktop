@@ -2,6 +2,7 @@
 #include "core/text_clipboard.h"
 #include "render/scene/input_area.h"
 #include "ui/controls/input.h"
+#include "tests/test_main.h"
 
 #include <linux/input-event-codes.h>
 #include <optional>
@@ -62,7 +63,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(input_password_mode) {
   bool ok = true;
 
   // Ctrl+Backspace: delete previous word (whole field in password mode).

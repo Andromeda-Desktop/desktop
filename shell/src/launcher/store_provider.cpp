@@ -338,16 +338,18 @@ void StoreProvider::selected(const LauncherResult& result) const {
   if (result.providerId != kId || find(result.id) == nullptr || m_offers.contains(result.id) || m_hooks.installed(result.id)) {
     return;
   }
-  m_offerDelay.start(kOfferDelay, [this, id = result.id] {
-    m_offers.emplace(id, std::nullopt);
-    m_store->offer(id, [this, id](std::optional<StoreOffer> offer) {
-      const auto it = m_offers.find(id);
-      if (it == m_offers.end() || !offer.has_value()) {
-        return;
-      }
-      it->second = std::move(offer);
-      changed();
-    });
+  m_offerDelay.start(kOfferDelay, [this, id = result.id] { askOffer(id); });
+}
+
+void StoreProvider::askOffer(const std::string& id) const {
+  m_offers.insert_or_assign(id, std::nullopt);
+  m_store->offer(id, [this, id](std::optional<StoreOffer> offer) {
+    const auto it = m_offers.find(id);
+    if (it == m_offers.end() || !offer.has_value()) {
+      return;
+    }
+    it->second = std::move(offer);
+    changed();
   });
 }
 
@@ -535,6 +537,9 @@ void StoreProvider::ended(const std::string& id, const std::string& reason) {
     if (m_open) {
       if (reason != "done") {
         m_failed.insert_or_assign(id, reason);
+        if (reason == "permissions") {
+          askOffer(id); // the row shows what it wants now, before a second try
+        }
       }
     } else if (m_hooks.ended) {
       m_hooks.ended(app, reason == "done" ? std::string() : reason);
@@ -560,6 +565,7 @@ void StoreProvider::waitForMenu() {
 }
 
 std::string StoreProvider::failureText(std::string_view reason) {
-  static constexpr std::array<std::string_view, 7> kKnown{"network", "timeout", "space", "signature", "denied", "gone", "old"};
+  static constexpr std::array<std::string_view, 8> kKnown{"network", "timeout", "space", "signature",
+                                                         "denied",  "gone",    "old",   "permissions"};
   return i18n::tr("launcher.store.failed." + std::string(std::ranges::contains(kKnown, reason) ? reason : "other"));
 }

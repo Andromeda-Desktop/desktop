@@ -32,7 +32,12 @@ namespace settings {
 
     // Throws what makes a load leave the widget out.
     void checkLoadedWidget(const std::string& name, const WidgetConfig& widget) {
-      checkColorSettings(widgetSettingSchema(widget.type), widget.settings, "widget." + name + ".");
+      const std::string prefix = "widget." + name + ".";
+      if (const auto* fields = typedWidgetSettingSchema(widget.type)) {
+        checkColorSettings(*fields, widget.settings, prefix);
+      } else {
+        checkColorSettings(widgetSettingSchema(widget.type), widget.settings, prefix);
+      }
       if (widget.hasSetting("scale")) {
         (void)resolveWidgetContentScale(1.0F, &widget, "widget." + name + ".scale");
       }

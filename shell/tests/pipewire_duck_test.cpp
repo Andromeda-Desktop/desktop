@@ -60,7 +60,14 @@ namespace {
 
   // The first value of a volume array of a node's Props, as pw-dump prints it.
   std::optional<float> gain(std::uint32_t id, std::string_view key) {
-    const std::string dump = output("pw-dump " + std::to_string(id));
+    // pw-dump also prints the object whose serial is this number.
+    std::string dump = output("pw-dump " + std::to_string(id));
+    constexpr std::string_view kObject = "\n  {\n    \"id\": ";
+    const std::size_t start = dump.find(std::string(kObject) + std::to_string(id) + ",");
+    if (start == std::string::npos) {
+      return std::nullopt;
+    }
+    dump = dump.substr(start, dump.find(kObject, start + 1) - start);
     const std::size_t at = dump.find("\"" + std::string(key) + "\": [");
     if (at == std::string::npos) {
       return std::nullopt;

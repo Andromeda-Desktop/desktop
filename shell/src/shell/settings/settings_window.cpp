@@ -57,6 +57,7 @@
 #include "util/string_utils.h"
 #include "wayland/drag_and_drop.h"
 #include "wayland/toplevel_surface.h"
+#include "tokens/settings.h"
 
 #include <algorithm>
 #include <cmath>
@@ -812,6 +813,7 @@ void SettingsWindow::destroyWindow() {
   m_barMore = false;
   m_barRemoval.reset();
   m_openPart.clear();
+  m_gameRuleFailed.clear();
   releaseHostedContent(false);
   if (SpeechModels* models = m_speechModels ? m_speechModels() : nullptr) {
     models->setWatched(false);
@@ -1255,6 +1257,7 @@ void SettingsWindow::clearTransientSettingsState() {
   m_pendingOpenWidgetInspectorName.clear();
   m_pendingOpenPluginSettingsId.clear();
   m_pendingOpenWindowRule.clear();
+  m_gameRuleFailed.clear();
   m_editingWidgetName.clear();
   m_editingCapsuleGroupId.clear();
   m_renamingWidgetName.clear();

@@ -1262,6 +1262,7 @@
       "server-certificate": "Server certificate",
       "server-file-title": "Choose the server certificate",
       "server-name": "Server name ends with",
+      "server-name-needed": "Your user name doesn't say whose network this is. Enter the end of its server's name, such as example.edu. Your network's IT knows it.",
       "server-name-placeholder": "radius.example.edu",
       "server-view-name": "Server",
       "server-view-signed-by": "Signed by",
@@ -1504,6 +1505,18 @@
         "to-full": "{time} until full",
         "until-about": "Until about {time}"
       },
+      "countdown": {
+        "ago": "day ago",
+        "ago-plural": "days ago",
+        "days": "{count} day",
+        "days-plural": "{count} days",
+        "left": "day left",
+        "left-plural": "days left",
+        "none-line": "Choose it in this widget's settings",
+        "none-title": "Pick a day",
+        "weeks": "{count} week",
+        "weeks-plural": "{count} weeks"
+      },
       "day": {
         "add-account": "Add Account",
         "all-day": "All day",
@@ -1570,6 +1583,16 @@
         "tick": "Tick {line}",
         "untick": "Untick {line}"
       },
+      "phone": {
+        "away": "Not connected",
+        "away-line": "Its notifications show here once it is back",
+        "none-line": "Pair one with Link",
+        "none-title": "No phone yet",
+        "notifications": "{count} notification",
+        "notifications-plural": "{count} notifications",
+        "pair": "Open Link",
+        "quiet": "No new notifications"
+      },
       "photo": {
         "choose-another": "Choose Another",
         "choose-line": "or drop one here",
@@ -1583,6 +1606,37 @@
         "off": "{label}, off",
         "on": "{label}, on",
         "unavailable": "{label}, not available: {reason}"
+      },
+      "recent": {
+        "none-line": "What you open or download shows here",
+        "none-title": "No recent files",
+        "open": "Open {name}"
+      },
+      "system": {
+        "cores": "{count} core",
+        "cores-plural": "{count} cores",
+        "cpu": "Processor",
+        "disk": "Disk",
+        "down": "Down {rate}",
+        "free": "{size} free",
+        "memory": "Memory",
+        "open": "Open System",
+        "up": "Up {rate}",
+        "used": "{used} of {total} GB"
+      },
+      "todo": {
+        "add": "Add a task",
+        "clear": "Clear Ticked Tasks",
+        "empty": "Nothing to do"
+      },
+      "volume": {
+        "louder": "Louder",
+        "mute": "Mute",
+        "no-input": "No microphone",
+        "no-output": "No sound output",
+        "none-line": "It shows here once one is connected",
+        "quieter": "Quieter",
+        "unmute": "Unmute"
       },
       "weather": {
         "choose-place": "Choose Place",
@@ -1610,6 +1664,10 @@
         "snow-until": "Snow until {time}",
         "tomorrow": "tomorrow",
         "unavailable-title": "Weather unavailable"
+      },
+      "world": {
+        "here": "Where I am",
+        "line": "{day}, {offset}"
       }
     },
     "edit": {
@@ -1629,6 +1687,10 @@
       "remove": "Remove {name}",
       "removed": "{name} removed",
       "sample": {
+        "alert-app": "Messages",
+        "alert-app-two": "Mail",
+        "alert-one": "Asha: On my way",
+        "alert-two": "Your parcel arrives today",
         "artist": "Nova Drift",
         "buds": "Buds",
         "call": "Team call",
@@ -1640,6 +1702,8 @@
         "note-tickets": "Book the train",
         "phone": "Phone",
         "review": "Design review",
+        "text": "Water the plants, then call Asha about Saturday.",
+        "text-title": "Good morning",
         "track": "First Bloom"
       },
       "save-failed-body": "The widgets on screen may differ after the next restart.",
@@ -1648,7 +1712,9 @@
       "show-widgets": "Show Widgets",
       "size-large": "Large",
       "size-medium": "Medium",
+      "size-mini": "Mini",
       "size-small": "Small",
+      "sized": "{name}, {size}",
       "tidied": "Widgets tidied",
       "tidy-up": "Tidy Up",
       "undo": "Undo",
@@ -1699,6 +1765,9 @@
         "color-2": "Color 2",
         "color2": "Color 2",
         "command": "Command",
+        "countdown-date": "Day",
+        "countdown-name": "Name",
+        "countdown-yearly": "Every year",
         "custom-color": "Custom",
         "description": "Description",
         "device": "Device",
@@ -1728,6 +1797,9 @@
         "layout": "Layout",
         "minutes": "Minutes",
         "mirrored": "Mirrored",
+        "nepali-script": "Written in",
+        "nepali-script-latin": "English",
+        "nepali-script-nepali": "नेपाली",
         "network-speed-compact": "Compact Network Speed",
         "network-speed-decimal-places": "Network Speed Decimal Places",
         "network-speed-unit": "Network Speed Unit",
@@ -1790,6 +1862,7 @@
         "stat-swap-pct": "Swap %",
         "stat2": "Stat 2",
         "title": "Title",
+        "todo-list": "List name",
         "track-color": "Track Color",
         "variant": "Style",
         "variant-default": "Default",
@@ -1807,7 +1880,10 @@
         "visualization-mode-wave": "Wave",
         "visualization-mode-wave-rings": "Wave + Rings",
         "wave-thickness": "Wave Thickness",
-        "widget-section": "Widget"
+        "widget-section": "Widget",
+        "zone": "Place",
+        "zone-2": "Second place",
+        "zone-3": "Third place"
       },
       "state": {
         "grid": "Grid"
@@ -1848,40 +1924,71 @@
         "button": "Button",
         "calendar": "Your day",
         "clock": "Clock",
+        "countdown": "Countdown",
         "focus": "Focus",
+        "graph": "Graph",
         "label": "Label",
+        "month": "Month",
         "music": "Music",
+        "nepali-calendar": "Nepali calendar",
         "notes": "Notes",
+        "phone": "Phone",
         "photo": "Photo",
         "quick-buttons": "Quick buttons",
+        "recent-files": "Recent files",
         "round-visualizer": "Round visualizer",
         "sticker": "Sticker",
         "system": "System",
+        "todo": "To-do",
         "visualizer": "Visualizer",
         "volume": "Volume",
-        "weather": "Weather"
+        "weather": "Weather",
+        "world-clock": "World clock"
+      },
+      "variants": {
+        "clock-bold": "Bold clock",
+        "clock-devanagari": "Devanagari clock",
+        "clock-serif": "Serif clock",
+        "clock-stacked": "Stacked clock",
+        "microphone": "Microphone",
+        "photo-arch": "Photo in an arch",
+        "photo-circle": "Round photo",
+        "wave": "Wave"
       },
       "words": {
         "battery": "power charge level laptop phone",
         "button": "command run launch action script open",
         "calendar": "calendar events schedule agenda next",
         "clock": "time date digital glass",
+        "countdown": "days until exam trip birthday event date left",
         "focus": "timer countdown work break pomodoro",
+        "graph": "cpu memory temperature gpu network line gauge",
         "label": "text title heading caption words",
+        "month": "calendar date day today week",
         "music": "media player song album audio track",
+        "nepali-calendar": "bikram sambat bs patro month date miti",
         "notes": "note todo tasks key points reminders",
+        "phone": "link mobile battery notifications android",
         "photo": "picture image album crop frame",
         "quick-buttons": "wifi bluetooth toggles shortcuts controls",
+        "recent-files": "documents downloads screenshots last opened drag",
         "round-visualizer": "sound audio spectrum rings bars wave bloom",
         "sticker": "picture image gif drawing decoration",
-        "system": "cpu memory ram gpu network monitor",
+        "system": "cpu processor memory ram disk network monitor",
+        "todo": "task list checklist tick reminder errands",
         "visualizer": "sound audio spectrum bars wave",
         "volume": "sound speaker microphone mute loud audio",
-        "weather": "forecast temperature rain sun snow sky"
+        "weather": "forecast temperature rain sun snow sky",
+        "world-clock": "time zone analog hands city travel"
       }
     },
     "media": {
       "nothing-playing": "Nothing Playing"
+    },
+    "menu": {
+      "more": "{label} Options",
+      "remove": "Remove Widget",
+      "settings": "Widget Settings"
     },
     "style": {
       "background-color": "Background color",
@@ -1889,7 +1996,22 @@
       "background-padding": "Padding",
       "background-radius": "Corner radius",
       "date": "Date",
+      "date-day": "Day",
+      "date-month": "Month",
+      "date-year": "Year",
       "depth": "Depth effect",
+      "depth-notes": {
+        "beside": "Drag the clock over something in front.",
+        "flat": "Nothing in this wallpaper stands out in front.",
+        "glass": "Only glass digits stand behind things.",
+        "hides": "Too much of the time would be hidden here. Move the clock a little.",
+        "making": "Finding what stands in front…",
+        "memory": "Waits for free memory.",
+        "missing": "The depth model is not installed.",
+        "still": "Works with a still picture as the wallpaper.",
+        "transparency": "Off while transparency is reduced.",
+        "unreadable": "This wallpaper cannot be read."
+      },
       "face": "Font",
       "faces": {
         "bold": "Bold",
@@ -1900,6 +2022,7 @@
         "slim": "Slim",
         "soft": "Soft"
       },
+      "frost": "Frost",
       "material": "Digits",
       "materials": {
         "glass": "Glass",
@@ -2024,6 +2147,7 @@
         "network": "No connection to Flathub",
         "old": "Needs a newer Flatpak",
         "other": "Couldn’t install",
+        "permissions": "Now wants more access than shown",
         "signature": "Stopped: not signed by Flathub",
         "space": "Not enough space",
         "timeout": "Flathub did not answer"
@@ -2537,6 +2661,12 @@
       "hour24": "24-hour",
       "seconds": "Seconds",
       "wallpaper-photos": "Photos",
+      "wallpaper-add": "Add Picture…",
+      "wallpaper-add-live": "Add Video or Shader…",
+      "wallpaper-add-title": "Add a Picture",
+      "wallpaper-add-live-title": "Add a Video or Shader",
+      "wallpaper-folder": "Choose Folder…",
+      "wallpaper-folder-title": "Choose a Folder for the Lock Screen",
       "wallpaper-live": "Live",
       "wallpaper-shader": "Shader",
       "wallpaper-colours": "Colours",
@@ -2553,7 +2683,8 @@
         "centered": "Centered",
         "glance": "Glance",
         "split": "Split",
-        "minimal": "Minimal"
+        "minimal": "Minimal",
+        "picture": "In the picture"
       },
       "themes": {
         "andromeda": "Andromeda",
@@ -2589,6 +2720,7 @@
       "axis-width": "Width",
       "axis-round": "Round",
       "axis-slant": "Slant",
+      "axis-frost": "Frost",
       "colour": "Colour",
       "size-fill": "Fill",
       "material": "Material",
@@ -2681,6 +2813,10 @@
       "type": "Type your key"
     },
     "unlocked": "Unlocked",
+    "try-again-minutes": "Too many wrong passwords. Try again in {count} minute.",
+    "try-again-minutes-plural": "Too many wrong passwords. Try again in {count} minutes.",
+    "try-again-seconds": "Too many wrong passwords. Try again in {count} second.",
+    "try-again-seconds-plural": "Too many wrong passwords. Try again in {count} seconds.",
     "window-title": "Lock screen",
     "wrong-password": "Wrong password",
     "wrong-password-forgotten": "Wrong password. Forgot it? Another administrator of this computer can set a new one.",
@@ -2783,6 +2919,8 @@
       "action-no-service": "The service for this is not running. Try again.",
       "action-retry": "The request failed. Try again.",
       "link": "Andromeda Link",
+      "link-bluetooth-paired": "Paired with {device} over Bluetooth",
+      "link-bluetooth-paired-body": "Your phone showed the same code. If this wasn't you, remove it in Bluetooth settings.",
       "link-copy": "Copy",
       "link-open": "Open",
       "link-received-link": "Link from {device}",
@@ -2794,7 +2932,7 @@
       "link-hotspot-allow": "Use hotspot",
       "link-hotspot-always": "Always",
       "link-hotspot-ask": "Use {device}'s hotspot?",
-      "link-hotspot-ask-body": "This is too slow over Bluetooth. Your laptop leaves its Wi-Fi and has no internet until it's done, then joins your Wi-Fi again.",
+      "link-hotspot-ask-body": "This is too slow over Bluetooth. Your laptop may leave its Wi-Fi and have no internet until it's done, then it joins your Wi-Fi again.",
       "link-hotspot-decline": "Not now",
       "link-hotspot-joined": "Joining {device}'s hotspot",
       "link-hotspot-joined-body": "Bluetooth is too slow for this, so your laptop leaves its Wi-Fi for the phone's. Your Wi-Fi comes back when it's done.",
@@ -3040,6 +3178,11 @@
       "body-incompatible": "{plugin} targets plugin API {version}; this Andromeda supports API {oldest}–{current}.",
       "body-timeout": "{plugin} took too long to install.",
       "title": "Plugin not enabled"
+    },
+    "wants-permissions": {
+      "body-new": "It has not started. Switch it on in Settings to see what it asks for and allow it.",
+      "body": "It runs without them until you allow them. Open its page in Settings to see what it asks for.",
+      "title": "“{plugin}” asks for more permissions"
     }
   },
   "power": {
@@ -4005,6 +4148,7 @@
       "text": "Text in pictures"
     },
     "games-page": {
+      "add": "Add a game",
       "at-most": "At most {rate} frames a second",
       "cool": "Cool",
       "cool-why": "Games draw at most 60 frames a second, for less heat and noise.",
@@ -4019,8 +4163,12 @@
       "on-limit": "{game} at most {limit} frames a second",
       "fast-refused": "Fast is not possible on this screen: {reason}",
       "like-all": "Like all games",
+      "feel-like-all": "Picture like all games",
+      "feel-smooth": "Smooth picture",
+      "feel-fast": "Fast picture",
+      "show-rate": "Show frame rate",
       "no-limit": "No limit",
-      "none-yet": "Games show here once you have played them.",
+      "none-yet": "Games show here once you have played them. Add any app that is missing.",
       "smooth": "Smooth",
       "smooth-why": "Only whole pictures, and always the newest one.",
       "tools": "Open the game tools while you play",
@@ -4715,8 +4863,13 @@
         "fills": "fills the space",
         "floats": "floats",
         "full-screen": "full screen",
+        "game": "counts as a game",
         "high": "{height} high",
         "more": "and more",
+        "not-game": "does not count as a game",
+        "tears": "shows each frame at once",
+        "whole": "shows whole pictures only",
+        "fps": "shows its frame rate",
         "on-top": "stays on top",
         "only-more": "has rules of its own",
         "opens-on": "opens on {place}",
@@ -4749,6 +4902,9 @@
       "workspace-any": "Where I am"
     },
     "wallpaper-page": {
+      "add": "Add Picture…",
+      "add-title": "Add a Picture",
+      "lock-screen": "Lock screen",
       "around": "Color around the picture",
       "around-on": "Color around the picture on {screen}",
       "change": "Change by itself",
@@ -4810,6 +4966,8 @@
       "which": "Which system bar"
     },
     "lock-page": {
+      "wallpaper": "Wallpaper",
+      "picture-folder": "Folder with its pictures",
       "before-sleep": "Before the computer sleeps",
       "blur": "Blur",
       "blur-high": "Soft",
@@ -4830,9 +4988,12 @@
       "greeting-startup": "At startup",
       "greeting-text": "Words",
       "greeting-wake": "After sleep",
-      "logo": "Andromeda logo",
+      "eye": "Eye that peeks over the edges",
+      "logo": "Andromeda logo above the clock",
+      "logo-login": "Andromeda logo on the login screen",
       "look": "Look",
       "look-centered": "Centered",
+      "look-picture": "In the picture",
       "look-custom": "Your own",
       "look-glance": "Glance",
       "look-minimal": "Minimal",
@@ -5496,8 +5657,8 @@
       "installed": "Installed",
       "loading": "Loading plugins…",
       "get": "Get plugins…",
-      "footnote": "Plugins run in a helper process and ask before they use the network or files.",
-      "footnote-precedence": "When two sources have the same plugin, the lower source wins. Plugins run in a helper process.",
+      "footnote": "Plugins are programs by other people. You see what each one asks for before it first starts.",
+      "footnote-precedence": "When two sources have the same plugin, the lower source wins.",
       "page-about": "About",
       "page-version": "Version",
       "page-source": "Source",
@@ -5509,9 +5670,15 @@
       "perm-process": "Run Commands",
       "perm-clipboard": "Read the Clipboard",
       "perm-environment": "Environment Variables",
+      "perm-calendar": "Read Your Calendar",
       "perm-files-read": "Read Files",
       "perm-files-write": "Write Files",
-      "page-permissions-footnote": "The plugin asks for these when you switch it on; it runs only after you allow all of them."
+      "page-permissions-footnote": "The plugin starts only after you allow these. If an update asks for more, it runs without that until you allow it.",
+      "allow-title": "Allow “{name}”?",
+      "allow-title-update": "“{name}” asks for more",
+      "allow-body": "This plugin asks for: {permissions}. Allow it only if you trust who made it.",
+      "allow-body-process": "Run Commands lets it do anything you can do.",
+      "allow": "Allow"
     },
     "schema": {
       "accessibility": {
@@ -6081,6 +6248,7 @@
           "label": "Clock Style",
           "description": "Font and look of the lock screen clock",
           "classic": "Classic",
+          "flex": "Flex",
           "bold": "Bold",
           "editorial": "Editorial",
           "italic": "Italic",
@@ -6133,6 +6301,7 @@
         "layout": {
           "label": "Layout",
           "description": "Where the clock and the password field sit",
+          "picture": "In the picture",
           "centered": "Centered",
           "glance": "Glance",
           "split": "Split",
@@ -6162,7 +6331,15 @@
         },
         "logo": {
           "label": "Andromeda Logo",
-          "description": "Above the clock; it comes to life at startup and after sleep"
+          "description": "Above the clock; it comes to life after sleep"
+        },
+        "logo-on-login": {
+          "label": "Andromeda Logo at Login",
+          "description": "Above the clock on the login screen; it comes to life at startup"
+        },
+        "eye": {
+          "label": "Peeking Eye",
+          "description": "The eye of the logo looks over the edges and shuts its eyes while you type your password"
         },
         "greeting": {
           "label": "Greeting",
@@ -6223,6 +6400,11 @@
         "transitions": {
           "description": "Effects available when locking and unlocking (one is picked at random)",
           "label": "Transition Effects"
+        },
+        "wallpaper-folder": {
+          "description": "The folder the pickers list for the lock screen; leave empty to use the desktop's",
+          "label": "Wallpaper folder",
+          "placeholder": "The desktop's folder"
         },
         "wallpaper": {
           "description": "Custom image for the lock screen background; leave empty to use the desktop wallpaper",
@@ -9790,6 +9972,14 @@
       "back": "Back to Game",
       "close": "Close Game",
       "close-sure": "Press Again",
+      "feel": "Picture",
+      "feel-fast": "Fast",
+      "feel-smooth": "Smooth",
+      "feel-usual": "Usual",
+      "show-rate": "Show FPS",
+      "holds-busy": "{app} is loading the processor",
+      "holds-heat": "Too hot: the processor slowed down",
+      "holds-heat-busy": "Too hot, with {app} loading it",
       "holds-display": "As fast as the display",
       "holds-graphics": "The graphics card is the limit",
       "holds-limit": "Held by the frame limit",
@@ -10052,6 +10242,7 @@
   "quick-share": {
     "app": "Quick Share",
     "offer": "{device} wants to share",
+    "offer-files": "{device} wants to share {count} files ({size})",
     "accept": "Accept",
     "decline": "Decline",
     "pin": "PIN {pin}",
@@ -10093,6 +10284,9 @@
     "delete-confirm": "Delete {count} item permanently?",
     "delete-confirm-plural": "Delete {count} items permanently?",
     "delete-permanently": "Delete Permanently",
+    "start-confirm": "“{name}” starts a program",
+    "start-confirm-detail": "Start it only if you trust where it came from.",
+    "start-program": "Start Program",
     "cancel": "Cancel",
     "untitled-folder": "untitled folder",
     "clean-up": "Clean Up",

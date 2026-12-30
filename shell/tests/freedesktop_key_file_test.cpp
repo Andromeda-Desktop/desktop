@@ -1,4 +1,5 @@
 #include "core/freedesktop_key_file.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <filesystem>
@@ -32,7 +33,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(freedesktop_key_file) {
   const auto dir = uniqueTestDir();
   std::filesystem::create_directories(dir);
   const auto path = dir / "index.theme";

@@ -10,6 +10,7 @@
 #include "notification/notification_manager.h"
 #include "tests/async_file_wait.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -59,7 +60,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(countdown_service) {
   const auto root = std::filesystem::temp_directory_path() / ("andromeda-countdown-test-" + std::to_string(::getpid()));
   std::filesystem::remove_all(root);
   std::filesystem::create_directories(root / "state");
@@ -193,4 +194,5 @@ int main() {
   }
 
   removeTree(root);
+  return 0;
 }

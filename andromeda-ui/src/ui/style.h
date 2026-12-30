@@ -2,9 +2,6 @@
 
 #include "core/signal.h"
 #include "design_tokens.h"
-#include "motion/desk_motion.h"
-#include "protocols/glass_material.h"
-#include "protocols/glass_role.h"
 #include "render/animation/token_spring.h"
 
 #include <cstdint>
@@ -14,9 +11,15 @@
 enum class PaletteTone : std::uint8_t;
 struct ColorSpec;
 
-namespace Style {
+namespace glass {
+  enum class Kind : std::uint8_t;
+  enum class Ink : std::uint8_t;
+  struct Material;
+  struct Settings;
+  struct RoleSettings;
+} // namespace glass
 
-  TOKENS_LIVE(barThicknessDefault, Tokens::componentIslandHeight);
+namespace Style {
 
   inline constexpr float borderWidth = 1.0F;
   inline constexpr float emphasizedBorderWidth = 3.0F;
@@ -41,9 +44,6 @@ namespace Style {
   inline constexpr const float& cardPadding = Tokens::spaceP12;
   inline constexpr const float& panelPadding = Tokens::spaceP12;
 
-  // Default inner inset for bar widget capsules (logical px, before bar content scale): R5, symbol end and text end.
-  inline constexpr const float& barCapsuleInsetSymbol = Tokens::componentIslandInsetSymbol;
-  inline constexpr const float& barCapsuleInsetText = Tokens::componentIslandInsetText;
   inline constexpr float baseGlyphSize = 16.0F;
 
   inline constexpr const float& fontSizeMini = Tokens::typeCaption.size;
@@ -66,54 +66,6 @@ namespace Style {
   inline constexpr float scrollWheelStep = 56.0F;
   // Pointer distance in logical px before an armed drag becomes active.
   inline constexpr const float& dragStartThreshold = Tokens::motionSlop;
-
-  // Base scrollbar thickness at rest, and while the pointer is over it. The bar overlays the
-  // content as it expands, so hovering never reflows the scroll view.
-  inline constexpr const float& scrollbarWidth = Tokens::componentScrollbarWidth;
-  inline constexpr const float& scrollbarHoverWidth = Tokens::componentScrollbarHoverWidth;
-  inline constexpr const float& scrollbarGap = Tokens::componentScrollbarInset;
-  // Shortest the thumb gets on a long document; it must stay a usable drag target.
-  inline constexpr const float& scrollbarMinThumbHeight = Tokens::componentScrollbarMinLength;
-  // Pointer margin on the content side of the bar, so a thin bar stays an easy grab target.
-  inline constexpr const float& scrollbarHitSlop = Tokens::motionSlop;
-
-  // Growth cap (logical px, before content scale) for menus/dropdowns that size to their content.
-  inline constexpr const float& menuAutoMaxWidth = Tokens::componentMenuMaxWidth;
-
-  // Window switcher carousel geometry and depth treatment.
-  inline constexpr const float& windowSwitcherDimOpacity = Tokens::componentSwitcherDimOpacity;
-  inline constexpr const float& windowSwitcherSelectedCardWidth = Tokens::componentSwitcherCardSelected;
-  inline constexpr const float& windowSwitcherNearCardWidth = Tokens::componentSwitcherCardNear;
-  inline constexpr const float& windowSwitcherFarCardWidth = Tokens::componentSwitcherCardFar;
-  inline constexpr const float& windowSwitcherCompactCardWidth = Tokens::componentSwitcherCardCompact;
-  inline constexpr const float& windowSwitcherPreviewAspect = Tokens::componentSwitcherPreviewAspect;
-  TOKENS_LIVE(windowSwitcherCardOverlap, controlHeightLg + spaceLg);
-  inline constexpr const float& windowSwitcherNarrowLayoutThreshold = Tokens::componentSwitcherNarrowThreshold;
-  inline constexpr const float& windowSwitcherPreviewIconScale = Tokens::componentSwitcherPreviewIconScale;
-  inline constexpr const float& windowSwitcherFallbackIconScale = Tokens::componentSwitcherFallbackIconScale;
-  TOKENS_LIVE(windowSwitcherCaptionHeight, controlHeightLg);
-  TOKENS_LIVE(windowSwitcherCaptionLineGap, -spaceXs);
-  inline constexpr const float& windowSwitcherIncomingCardScale = Tokens::componentSwitcherIncomingScale;
-  inline constexpr const float& windowSwitcherIncomingCardSlide = Tokens::componentSwitcherIncomingSlide;
-  inline constexpr const float& windowSwitcherOutgoingCardSlide = Tokens::componentSwitcherOutgoingSlide;
-  inline constexpr const float& windowSwitcherRevealScale = Tokens::componentSwitcherRevealScale;
-
-  // One toggle size for every preset. Track height = thumb + 2 * inset; track width = thumb + 2 * inset + travel.
-  inline constexpr const float& toggleThumbSizeSm = Tokens::componentToggleKnob;
-  inline constexpr const float& toggleInsetSm = Tokens::componentToggleInset;
-  TOKENS_LIVE(toggleTravelSm, Tokens::componentToggleWidth - Tokens::componentToggleKnob - 2.0F * Tokens::componentToggleInset);
-  inline constexpr const float& toggleThumbSizeMd = Tokens::componentToggleKnob;
-  inline constexpr const float& toggleInsetMd = Tokens::componentToggleInset;
-  TOKENS_LIVE(toggleTravelMd, toggleTravelSm);
-  inline constexpr const float& toggleThumbSizeLg = Tokens::componentToggleKnob;
-  inline constexpr const float& toggleInsetLg = Tokens::componentToggleInset;
-  TOKENS_LIVE(toggleTravelLg, toggleTravelSm);
-
-  // Slider geometry.
-  inline constexpr float sliderDefaultWidth = 180.0F;
-  inline constexpr const float& sliderTrackHeight = Tokens::componentRangeTrack;
-  inline constexpr const float& sliderThumbSize = Tokens::componentRangeKnob;
-  inline constexpr float sliderHorizontalPadding = 2.0F;
 
   [[nodiscard]] float cornerRadiusScale() noexcept;
   void setCornerRadiusScale(float scale) noexcept;

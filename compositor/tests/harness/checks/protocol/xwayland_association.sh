@@ -5,6 +5,10 @@
 # Require the association itself to map it, without a later client repaint.
 set -euo pipefail
 source "$ANDROMEDA_HARNESS_LIB"
+if [[ ${WLR_RENDERER_FORCE_SOFTWARE:-} == 1 ]]; then
+  echo "SKIP: needs Xwayland to draw with a GPU: the log names only the import of a GPU buffer"
+  exit 0
+fi
 
 readonly CLIENT="$ANDROMEDA_XWAYLAND_ASSOCIATION_CLIENT"
 readonly PROXY_LOG="$ANDROMEDA_XWAYLAND_ASSOCIATION_LOG"

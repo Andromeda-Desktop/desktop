@@ -13,6 +13,8 @@
 #include "shell/desktop_layer/edit/widget_style.h"
 #include "shell/desktop_layer/edit/widget_style_panel.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
+#include "tokens/desktop_edit.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 
@@ -222,7 +224,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(widget_style_panel) {
   i18n::Service::instance().init("en");
   MotionService::instance().setEnabled(false);
   GlSharedContext shared;

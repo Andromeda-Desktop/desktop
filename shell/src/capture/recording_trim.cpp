@@ -15,6 +15,7 @@
 #include "render/render_context.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
+#include "tokens/recording.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/flex.h"
@@ -192,6 +193,11 @@ float RecordingTrim::bottomTaken(wl_output* output) const noexcept {
     return 0.0F;
   }
   return static_cast<float>(m_surface->height() + m_surface->marginBottom());
+}
+
+float RecordingTrim::rightTaken(wl_output* output) const noexcept {
+  return m_surface == nullptr || m_output != output ? 0.0F
+                                                    : static_cast<float>(m_surface->width() + m_surface->marginRight());
 }
 
 void RecordingTrim::doAddPollFds(std::vector<pollfd>& fds) {

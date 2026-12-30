@@ -47,6 +47,7 @@ eis_approve() {
   local id=$1 name=$2 count=${3:-1}
   eis_send "$id" 'tap 30'
   eis_permission requested "$name" "$count"
+  sleep 1.1 # real time: the panel takes a yes only after a quiet second.
   "$ANDROMEDA" seat-key-test tap 28 > /dev/null
   eis_permission granted "$name" "$count"
 }

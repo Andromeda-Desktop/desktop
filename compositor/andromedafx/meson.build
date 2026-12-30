@@ -232,18 +232,19 @@ if build_tests
   test('hdr-sdr-capture', andromedafx_hdr_capture_test, suite: 'andromedafx')
 
   # What this renderer composites onto a PQ output, turned back into sRGB by the composer the shell uses.
-  andromedafx_sdr_pq_picture_test = executable(
-    'andromedafx-sdr-pq-picture-test',
-    'tests/sdr_pq_picture.c',
-    'tests/picture_compose_shim.cpp',
-    files('../../andromeda-ui/src/render/core/picture_compose.cpp'),
+  andromedafx_sdr_pq_frames = executable(
+    'andromedafx-sdr-pq-frames',
+    'tests/sdr_pq_frames.c',
     c_args: andromedafx_c_args,
     dependencies: andromedafx_deps,
-    include_directories: [andromedafx_inc, andromedafx_internal_inc, include_directories('../../andromeda-ui/src')],
+    include_directories: [andromedafx_inc, andromedafx_internal_inc],
     link_with: andromedafx_lib,
     build_by_default: false,
   )
-  test('sdr-pq-picture', andromedafx_sdr_pq_picture_test, suite: 'andromedafx')
+  test('sdr-pq-picture', find_program('bash'),
+    args: [meson.project_source_root() / '..' / 'tests' / 'sdr-pq-picture.sh', andromedafx_sdr_pq_frames],
+    suite: 'andromedafx',
+  )
 
   andromedafx_color_test = executable(
     'andromedafx-color-test',
@@ -370,6 +371,7 @@ if build_tests
     'in-place',
     'damage-expansion',
     'capture-exclusion',
+    'damage-behind-built-frame',
     'capture-policy',
     'capture-policy-encoding',
     'capture-feedback',

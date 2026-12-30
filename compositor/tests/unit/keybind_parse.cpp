@@ -1,4 +1,4 @@
-#include "config/keybind_parse.h"
+#include "settings/keybind_parse.h"
 
 #include "check.h"
 #include "protocols/key_names.h"

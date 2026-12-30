@@ -91,7 +91,7 @@ namespace scripting {
         if (!res.ok) {
           return "error: " + res.error + "\n";
         }
-        return plugins.isEnabling(parts[1]) ? "ok (exporting in background)\n" : "ok\n";
+        return plugins.isEnabling(parts[1]) ? "ok (exporting in background; a plugin that asks for permissions waits for your answer in Settings)\n" : "ok\n";
       }
       if (cmd == "disable") {
         if (parts.size() != 2) {

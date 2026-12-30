@@ -3,6 +3,7 @@
 #include "check.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <vector>
 
@@ -17,7 +18,7 @@ namespace {
   // Light clock glass carries no text, the digits are the glass: black ink has no floor there.
   constexpr float kFloor[kRoleCount][3] = {{3.9F, 3.4F, 3.9F}, {2.8F, 2.7F, 2.8F}, {3.2F, 3.4F, 3.2F},
                                            {3.9F, 4.5F, 6.4F}, {4.0F, 4.9F, 6.6F}, {5.2F, 6.4F, 7.2F},
-                                           {12.0F, 14.0F, 12.0F}, {8.0F, 0.0F, 8.0F}};
+                                           {12.0F, 14.0F, 12.0F}, {4.2F, 0.0F, 4.2F}};
 
   std::vector<RoleSettings> everySetting() {
     std::vector<RoleSettings> all;
@@ -139,7 +140,8 @@ ANDROMEDA_TEST(inkHoldsInsideTheBandAndMidTonesKeepWhite) {
 }
 
 // The clock's glass is read against its backdrop, not through an ink on it: it takes the glass that stands out more,
-// light glass (Ink::Black) or dark, and keeps the one it has 0.03 either side of where both stand out equally.
+// light glass (Ink::Black) or dark, and keeps the one it has 0.045 either side of where both stand out equally. Its rim
+// and the dark line round it carry the rest: together every edge stands out 3 to 1 (glass_clock_edge.sh).
 ANDROMEDA_TEST(clockGlassStandsOutFromAnyBackdrop) {
   const Recipe clock = recipe(Role::Clock, {});
   const auto light = [](float v) { return v <= 0.04045F ? v / 12.92F : std::pow((v + 0.055F) / 1.055F, 2.4F); };
@@ -156,16 +158,26 @@ ANDROMEDA_TEST(clockGlassStandsOutFromAnyBackdrop) {
     const float backdrop = static_cast<float>(i) / 1000.0F;
     for (const Ink before : kInks) {
       const Ink glass = nextClockGlass(before, backdrop, clock);
-      CHECK(contrast(glass, backdrop) >= 3.0F);
-      if (backdrop < equal - 0.032F) {
+      CHECK(contrast(glass, backdrop) >= 2.15F);
+      if (backdrop < equal - 0.047F) {
         CHECK(glass == Ink::Black);
-      } else if (backdrop > equal + 0.032F) {
+      } else if (backdrop > equal + 0.047F) {
         CHECK(glass == Ink::White);
-      } else if (std::abs(backdrop - equal) < 0.028F) {
+      } else if (std::abs(backdrop - equal) < 0.043F) {
         CHECK(glass == before);
       }
     }
   }
+}
+
+// Clear, not milky: over a dark picture light glass stays dark enough to see through, and it keeps the picture's colour.
+ANDROMEDA_TEST(clockGlassIsClear) {
+  const Recipe clock = recipe(Role::Clock, {});
+  CHECK(tone(clock.black, Ink::Black, 0.1F) < 0.45F);
+  CHECK(tone(clock.white, Ink::White, 0.9F) > 0.42F);
+  const std::array<float, 3> sky = face(clock.black, Ink::Black, {0.0F, 0.35F, 0.6F});
+  CHECK(sky[2] - sky[0] > 0.6F);
+  CHECK(tone(recipe(Role::Clock, {.increaseContrast = true}).black, Ink::Black, 0.0F) > 0.5F);
 }
 
 ANDROMEDA_TEST(clockKeepsItsWholeRimAtTheDefaultEdgeLight) {

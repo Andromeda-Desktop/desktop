@@ -1,4 +1,5 @@
 #include "util/string_utils.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <print>
@@ -48,7 +49,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(string_utils) {
   bool ok = true;
   ok = expectCompare(
            StringUtils::naturalCaseInsensitiveCompare("image(2)", "image(10)"), -1, "natural: image(2) < image(10)"
@@ -138,6 +139,23 @@ int main() {
            StringUtils::shellQuote("it's a \"t\""), {"it's a \"t\""}, "round-trips shellQuote with embedded quotes"
        )
       && ok;
+
+  // fish reads \' inside single quotes as a quote: a backslash and a quote stand outside of them.
+  if (StringUtils::quoteForTyping("x\\'; y #") != R"('x'\\''\''; y #')") {
+    std::println(stderr, "string_utils_test: quoteForTyping gave {}", *StringUtils::quoteForTyping("x\\'; y #"));
+    ok = false;
+  }
+  ok = expectWords(*StringUtils::quoteForTyping("x\\'; y #"), {"x\\'; y #"}, "round-trips quoteForTyping") && ok;
+  for (const std::string_view text : {"a\x15 b", "a\r", "a\x7f", "a\xC2\x95", "a\xFF"}) {
+    if (StringUtils::quoteForTyping(text).has_value()) {
+      std::println(stderr, "string_utils_test: a name with control characters was quoted for typing");
+      ok = false;
+    }
+  }
+  if (!StringUtils::quoteForTyping("\xE0\xA4\x95 \xC2\xA0")) {
+    std::println(stderr, "string_utils_test: a plain name was refused");
+    ok = false;
+  }
 
   return ok ? 0 : 1;
 }

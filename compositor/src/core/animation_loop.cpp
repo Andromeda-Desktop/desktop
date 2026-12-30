@@ -25,6 +25,11 @@ namespace andromeda {
 
   void AnimationLoop::remove(Animatable& owner) { std::erase(m_owners, &owner); }
 
+  uint64_t AnimationLoop::uptimeMs() const {
+    const auto diff = std::chrono::steady_clock::now() - m_started;
+    return std::chrono::duration_cast<std::chrono::milliseconds>(diff).count();
+  }
+
   bool AnimationLoop::begin(double nowMsec) {
     if (nowMsec <= m_lastTickMsec) {
       return false;

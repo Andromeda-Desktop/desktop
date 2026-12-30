@@ -2,6 +2,7 @@
 // leaves a running scan and a join alone.
 #include "dbus/network/wifi_search.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <optional>
@@ -51,7 +52,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(wifi_search) {
   FakeService network;
   WifiSearch search;
   search.start(&network);

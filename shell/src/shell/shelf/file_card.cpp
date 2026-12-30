@@ -3,6 +3,8 @@
 #include "core/files/file_info.h"
 #include "i18n/i18n.h"
 #include "render/core/renderer.h"
+#include "tokens/button.h"
+#include "tokens/shelf.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/glyph.h"

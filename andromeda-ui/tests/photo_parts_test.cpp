@@ -1,4 +1,5 @@
 // The parts of a photo with a light of their own: their masks, the photo's edges, and the finished pixels.
+#include "tests/test_main.h"
 #include "ui/files/photo_marks.h"
 #include "ui/files/photo_parts.h"
 
@@ -241,7 +242,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(photo_parts) {
   edgesAreThePhotos();
   partsTurnWithThePhoto();
   previewIsTheFile();

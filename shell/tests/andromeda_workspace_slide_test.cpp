@@ -2,7 +2,8 @@
 #include "compositors/andromeda/andromeda_output_backend.h"
 #include "compositors/andromeda/andromeda_runtime.h"
 #include "compositors/andromeda/andromeda_workspace_backend.h"
-#include "test_check.h"
+#include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -206,7 +207,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(andromeda_workspace_slide) {
   Server server;
   AndromedaRuntime runtime;
   AndromedaWorkspaceBackend backend(runtime);

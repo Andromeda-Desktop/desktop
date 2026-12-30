@@ -29,7 +29,7 @@ namespace andromeda {
   // Reads /proc/<pid>/environ and answers launchEnvironmentIsGame; false for a process that is gone or not ours.
   [[nodiscard]] bool processLaunchedAsGame(int pid);
 
-  // Reads the desktop entry named after the app id and answers categoriesAreGame; false without one.
+  // The Categories of the desktop entry for the app id (core/desktop_entry.h desktopEntryValue) name a game. Slow.
   [[nodiscard]] bool desktopEntryIsGame(std::string_view appId);
 
 } // namespace andromeda

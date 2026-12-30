@@ -1,6 +1,7 @@
 #include "app_catalog/desktop_entry.h"
 #include "core/files/directory_watcher.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "tests/test_deferred.h"
 
 #include <cstdlib>
@@ -64,7 +65,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(desktop_entry_symlink) {
   const fs::path root = fs::temp_directory_path() / ("noctalia-desktop-entry-symlink-" + std::to_string(getpid()));
   const fs::path applications = root / "data/applications";
   const fs::path elsewhere = root / "elsewhere";

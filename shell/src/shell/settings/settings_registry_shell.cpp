@@ -88,7 +88,12 @@ namespace settings {
       for (const auto* key : {"clock_style", "notification_content", "owner_message"}) {
         lockRow(key, andromedaOn);
       }
+      lockRow("eye", [](const Config& c) {
+        const LockscreenConfig& lock = lockscreenSettings(c);
+        return lock.enabled && lock.theme == "andromeda" && !lock.logo;
+      });
       lockRow("logo", andromedaOn);
+      lockRow("logo_on_login", andromedaOn);
       lockRow("greeting", andromedaOn);
       const SettingVisibility greetingOn = [](const Config& c) {
         const LockscreenConfig& lock = lockscreenSettings(c);
@@ -142,6 +147,18 @@ namespace settings {
       );
       e.visibleWhen = lockscreenWallpaperOn;
       entries.push_back(std::move(e));
+      auto folder = makeEntry(
+          SettingsSection::Security, "lock-screen", tr("settings.schema.lockscreen.wallpaper-folder.label"),
+          tr("settings.schema.lockscreen.wallpaper-folder.description"), {"lockscreen", "wallpaper_directory"},
+          TextSetting{
+              .value = lockscreen.wallpaperDirectory,
+              .placeholder = tr("settings.schema.lockscreen.wallpaper-folder.placeholder"),
+              .browseMode = TextSettingBrowseMode::SelectFolder,
+          },
+          "lock screen background folder pictures directory"
+      );
+      folder.visibleWhen = lockscreenWallpaperOn;
+      entries.push_back(std::move(folder));
     }
     lockRow("blur_intensity", lockscreenOn);
     lockRow("tint_intensity", lockscreenOn);

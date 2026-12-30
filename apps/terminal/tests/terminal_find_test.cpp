@@ -1,4 +1,5 @@
 #include "terminal_find.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -310,7 +311,7 @@ void slicedSearchSurvivesTrimmedHistory() {
 
 } // namespace
 
-int main() {
+TEST_MAIN(terminal_find) {
   slicedSearchPreservesItsBudgetAndQueuesNewContent();
   slicedSearchSurvivesTrimmedHistory();
   for (seed = 1; seed <= 40; ++seed) {

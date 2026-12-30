@@ -1,5 +1,14 @@
 default: check
 
+[doc('Report disk usage, newest use and limits for build artifacts, ccache and agent work.')]
+storage-report:
+    @python3 tools/artifact-gc.py report
+
+[doc('Preview artifact removal. Pass --apply to remove the listed artifacts.')]
+[positional-arguments]
+gc *args:
+    @python3 tools/artifact-gc.py gc "$@"
+
 [doc('Quiet build of one module (compositor shell portal files player viewer editor calculator time store notes markup wallpaper system link): one ok line, or the first 3 errors as file:line. Log in /tmp/andromeda-build. Reuses the last result when nothing changed; --force reruns. No module: every module, full output.')]
 build module="" force="":
     #!/usr/bin/env bash
@@ -64,6 +73,17 @@ quick feature:
     [ -f build-quick/build.ninja ] || ../tools/build.sh meson setup build-quick --buildtype=plain -Doptimization=0 -Ddebug=false -Dtests=enabled
     ../tools/build.sh ninja -C build-quick {{quote(feature + "-tests")}}
     ../tools/build.sh meson test -C build-quick --no-rebuild --suite {{quote(feature)}}
+
+# Why the next build of a module compiles what it compiles, the largest cause first, without building.
+build-why module *targets:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    read -r kind dir <<< "$(tools/quiet.sh dir {{quote(module)}})"
+    case ${kind:-} in
+      meson) exec tools/build-why.py "$dir" {{targets}} ;;
+      cargo) echo "cargo names its reasons itself: tools/build.sh cargo build -v (lines that start with Dirty)" ;;
+      *) echo "no module {{module}}; there are: $(tools/quiet.sh modules)" >&2; exit 2 ;;
+    esac
 
 # Wait for a log line, pid, file or bus name in one blocking call (tools/wait.sh --help); never sleep or poll.
 [positional-arguments]
@@ -159,7 +179,7 @@ modules:
 shell-layers *flags:
     @tools/shell-layers.py {{flags}}
 
-# Include loops: fails when a loop in shell, compositor or andromeda-ui grows or forms; --update tightens tools/include-loops-allow.txt; --print shows cheapest cuts.
+# Include loops: fails when a loop in shell, compositor (folders and classes) or andromeda-ui grows or forms; --update tightens tools/include-loops-allow.txt; --print shows cheapest cuts.
 include-loops *flags:
     @tools/include-loops.py {{flags}}
 

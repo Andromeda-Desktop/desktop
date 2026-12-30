@@ -3,6 +3,7 @@
 # settings.toml and applies, a second spelling of the same chord replaces the first instead of adding a duplicate,
 # "none" unbinds a built-in chord, a malformed chord or action is refused, and an empty action restores the built-in.
 set -euo pipefail
+source "$ANDROMEDA_HARNESS_LIB"
 
 readonly DESKTOP=${ANDROMEDA_DESKTOP_CLIENT:-./build-debug/tests/desktop-client}
 readonly SAVED=$(dirname "$ANDROMEDA_CONFIG")/settings.toml
@@ -28,10 +29,13 @@ expect_bind() {
 
 "$DESKTOP" keybind-set "Mod+Shift+y" "spawn:foot"
 expect_bind "Mod+Shift+y" "Mod+Shift+y=spawn:foot customized"
-grep -Eq "[\"']Mod\+Shift\+y[\"'] = [\"']spawn:foot[\"']" "$SAVED" || { echo "settings.toml lacks the bind:"; sed 's/^/  | /' "$SAVED"; exit 1; }
+# A bind applies before it is on disk.
+saved() { await_until 100 0.05 grep -Eqi "[\"']mod\+shift\+y[\"'] = [\"']$1[\"']" "$SAVED" 2> /dev/null; }
+saved spawn:foot || { echo "settings.toml lacks the bind:"; sed 's/^/  | /' "$SAVED"; exit 1; }
 
 "$DESKTOP" keybind-set "mod+shift+Y" "window-close"
 expect_bind "Mod+Shift+y" "Mod+Shift+y=window-close customized"
+saved window-close || { echo "settings.toml lacks the second bind:"; sed 's/^/  | /' "$SAVED"; exit 1; }
 [[ $(grep -ci 'mod+shift+y' "$SAVED") == 1 ]] || { echo "two spellings of one chord saved"; exit 1; }
 
 "$DESKTOP" keybind-set "Mod+q" "none"
