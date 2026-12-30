@@ -146,7 +146,7 @@ void LockEditor::open() {
   m_clock.size = indexOf(LockEditorGallery::kSizeNames, lock.clockSize);
   m_clock.hour24 = formatIs24Hour(localeSettings(m_config->config()).timeFormat);
   m_clock.seconds = lock.clockSeconds;
-  m_clock.axes = {lock.clockWeight, lock.clockWidth, lock.clockRound, lock.clockSlant};
+  m_clock.axes = {lock.clockWeight, lock.clockWidth, lock.clockRound, lock.clockSlant, lock.clockFrost};
   m_clock.color = std::max(0, indexOf(LockEditorGallery::kColorNames, lock.clockColor));
   m_clock.material = indexOf(LockEditorGallery::kMaterialNames, lock.clockMaterial);
   m_clock.motion = lock.clockMotion;
@@ -569,6 +569,7 @@ LockscreenConfig LockEditor::previewConfig() const {
   lock.clockWidth = m_clock.axes[1];
   lock.clockRound = m_clock.axes[2];
   lock.clockSlant = m_clock.axes[3];
+  lock.clockFrost = m_clock.axes[LockEditorGallery::kFrost];
   lock.clockColor = LockEditorGallery::kColorNames[static_cast<std::size_t>(m_clock.color)];
   lock.clockMaterial = LockEditorGallery::kMaterialNames[static_cast<std::size_t>(m_clock.material)];
   lock.clockMotion = m_clock.motion;
@@ -1108,8 +1109,8 @@ void LockEditor::activateGallery(LockEditorGallery::Hit hit, float x, int step) 
   }
   case Target::Style:
     if (m_clock.style != hit.index) {
-      // Axes belong to a font: a new style starts from its own values.
-      m_clock.axes = {0, 0, -1, 0};
+      // Axes belong to a font: a new style starts from its own values. Frost belongs to the glass.
+      m_clock.axes = {0, 0, -1, 0, m_clock.axes[LockEditorGallery::kFrost]};
     }
     m_clock.style = hit.index;
     startClock();
@@ -1268,6 +1269,7 @@ void LockEditor::save() {
   change("clock_slant", static_cast<std::int64_t>(preview.clockSlant), static_cast<std::int64_t>(lock.clockSlant));
   change("clock_color", preview.clockColor, lock.clockColor);
   change("clock_material", preview.clockMaterial, lock.clockMaterial);
+  change("clock_frost", static_cast<std::int64_t>(preview.clockFrost), static_cast<std::int64_t>(lock.clockFrost));
   change("clock_motion", preview.clockMotion, lock.clockMotion);
   if (m_widgetsEdited) {
     change("widgets", m_widgets, lock.widgets);
