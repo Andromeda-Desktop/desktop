@@ -118,6 +118,7 @@ unit_tests = [
   ['text-typing', ['unit/text_typing.cpp'], []],
   ['screen-reader-rules', ['unit/screen_reader_rules.cpp'], []],
   ['agent-session-state', ['unit/agent_session_state.cpp'], []],
+  ['agent-change-map', ['unit/agent_change_map.cpp'], []],
   ['zoom-view', ['unit/zoom_view.cpp'], []],
   ['key-pipeline', ['unit/key_pipeline.cpp'], []],
   ['keyboard-layout', ['unit/keyboard_layout.cpp'], []],

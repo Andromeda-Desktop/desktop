@@ -976,6 +976,7 @@ pure_sources = files(
   'src/input/text_typing.cpp',
   'src/input/screen_reader_rules.cpp',
   'src/agent/session_state.cpp',
+  'src/agent/change_map.cpp',
   'src/input/screen_reader.cpp',
   'src/input/swipe_tracker.cpp',
   'src/input/key_pipeline.cpp',
