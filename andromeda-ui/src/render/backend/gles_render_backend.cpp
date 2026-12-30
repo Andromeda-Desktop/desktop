@@ -384,12 +384,7 @@ void GlesRenderBackend::initialize(GlSharedContext& shared) {
   }
 
   verifyRequiredGlCapabilities();
-
-  m_viewportValid = false;
-  m_blendMode.reset();
-  m_scissor.reset();
-  glDisable(GL_SCISSOR_TEST);
-  m_glScissor.reset();
+  forgetContextState();
 }
 
 bool GlesRenderBackend::makeCurrentNoSurface() {
@@ -875,6 +870,44 @@ void GlesRenderBackend::forgetLastTarget() {
   glClear(GL_COLOR_BUFFER_BIT);
   glFlush();
   GlesFramebuffer::bindDefault();
+}
+
+void GlesRenderBackend::renewContext(GlSharedContext& shared) {
+  if (!shared.hasSharedContext() || m_layerReturn || !makeCurrentNoSurface()
+      || !std::string_view(safeCString(reinterpret_cast<const char*>(glGetString(GL_RENDERER))))
+              .starts_with("llvmpipe")) {
+    return;
+  }
+  // What belongs to this context alone goes with it.
+  m_layer.reset();
+  m_galaxyProgram.destroy();
+  if (m_gpuTimer) {
+    m_gpuTimer->destroy();
+    m_gpuTimer.reset();
+  }
+  if (GlesFramebuffer::count() > 0) {
+    return;
+  }
+
+  const EGLContext renewed = shared.createContext(m_context, "render");
+  if (renewed == EGL_NO_CONTEXT || eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, renewed) != EGL_TRUE) {
+    kLog.warn("the render context stays: no new one ({})", eglErrorDetail(eglGetError()));
+    if (renewed != EGL_NO_CONTEXT) {
+      eglDestroyContext(m_display, renewed);
+    }
+    return;
+  }
+  eglDestroyContext(m_display, std::exchange(m_context, renewed));
+  shared.renewRootContext(m_context);
+  forgetContextState();
+}
+
+void GlesRenderBackend::forgetContextState() {
+  m_viewportValid = false;
+  m_blendMode.reset();
+  m_scissor.reset();
+  glDisable(GL_SCISSOR_TEST);
+  m_glScissor.reset();
 }
 
 void GlesRenderBackend::releaseLayer() {

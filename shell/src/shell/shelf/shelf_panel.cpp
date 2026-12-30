@@ -15,9 +15,7 @@
 #include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
 #include "shell/panel/panel_manager.h"
-#include "shell/shelf/cover.h"
 #include "shell/shelf/file_card.h"
-#include "shell/shelf/ledge.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"
@@ -47,18 +45,11 @@
 namespace shelf {
   namespace fs = std::filesystem;
   namespace {
-    constexpr auto kMaxPreviews = 24U; // four boards of up to six covers
+    constexpr auto kMaxPreviews = 16U;
     constexpr int kPixels = 128;
     constexpr Time kJustNowSeconds = 120;
     // Longer than the 200 ms the file index waits after a change, so its answer has the new file.
     constexpr auto kFolderSettle = std::chrono::milliseconds(400);
-    constexpr std::size_t kFullRow = 4; // held covers that show at once
-    // The board keeps a file's name while the pointer crosses the gap to the next one.
-    constexpr auto kNameLinger = std::chrono::milliseconds(150);
-    constexpr std::array kTabs{Tab::Recent, Tab::Downloads, Tab::Screenshots};
-    constexpr std::array kBoardNames{"shelf.places.recent", "shelf.places.downloads", "shelf.places.screenshots"};
-    constexpr std::array kBoardEmpty{"shelf.board.recent-empty", "shelf.board.downloads-empty", "shelf.board.screenshots-empty"};
-    constexpr std::size_t at(Tab tab) { return static_cast<std::size_t>(tab); }
     constexpr std::string_view kExpandedContext = "browse";
     constexpr std::string_view kCompactContext = "compact";
     constexpr auto kPlaceNames =
@@ -154,34 +145,25 @@ namespace shelf {
     }
   }
 
-  namespace {
-    // What a held thing is called, and one fact about it.
-    std::pair<std::string, std::string> caption(const Detail& detail, const fs::path& path) {
-      if (detail.kind == Kind::Link) {
-        const auto host = hostOf(detail.url);
-        return {detail.title.empty() ? host : detail.title, host};
-      }
-      if (detail.kind == Kind::Text) {
-        return {i18n::tr("shelf.card.text"), i18n::trp("shelf.card.characters", static_cast<long>(detail.characters))};
-      }
-      return {displayPath(path.filename()), detail.directory ? i18n::tr("shelf.card.folder") : sizeText(detail.bytes)};
-    }
-    const char* heldAction(Kind kind) {
-      return kind == Kind::Link ? "shelf.card.open-link" : kind == Kind::Text ? "shelf.card.copy" : "shelf.card.open";
-    }
-  }
-
-  // What the grids of files share: the listing, presses and section headers. Each draws its own tiles.
+  // What both grids of files share: the listing, presses and section headers. Each draws its own tiles.
   class ShelfPanel::Files : public VirtualGridAdapter {
   public:
     explicit Files(ShelfPanel& panel) : owner(panel) {}
-    virtual const Listing& listing() const { return owner.m_listing; }
-    const Paths& paths() const { return listing().paths; }
+    const Paths& paths() const { return owner.m_listing.paths; }
     std::size_t itemCount() const override { return paths().size(); }
-    // The preview's long edge that `tile` asks for. The covers on the glass boards take theirs in syncImages.
-    virtual int previewPixels(const Node&) const { return 0; }
+    // The preview's long edge that `tile` asks for.
+    virtual int previewPixels(const Node& tile) const = 0;
     // `preview` is invalid while the file has none.
-    virtual void showPreview(Renderer&, Node&, std::size_t, TextureHandle) {}
+    virtual void showPreview(Renderer& renderer, Node& tile, std::size_t i, TextureHandle preview) = 0;
+    // Scroll and hover rebind pooled tiles outside the panel's layout pass.
+    void requestPreviews() {
+      if (owner.m_open && !std::exchange(owner.m_queued, true)) {
+        DeferredCall::callLaterIfAlive(owner.m_alive, [this] {
+          owner.m_queued = false;
+          if (owner.m_open) PanelManager::instance().requestUpdateOnly();
+        });
+      }
+    }
     // Rulebook 9.7 section header: footnote 600 label_2, 8 above its tiles; the 8 over it keeps the ring of the
     // previous section's selected tile clear of it.
     std::unique_ptr<Node> createSectionHeader() override {
@@ -212,7 +194,7 @@ namespace shelf {
     }
     void onActivate(std::size_t i) override {
       if (i >= paths().size()) return;
-      if (listing().isDirectory(i)) owner.goBrowse(paths()[i]);
+      if (owner.m_listing.isDirectory(i)) owner.goBrowse(paths()[i]);
       else owner.open(paths()[i]);
     }
   protected:
@@ -293,7 +275,7 @@ namespace shelf {
       cell.where->setPosition(textX, h - Tokens::spaceP20 * s);
       tile.setAccessible({.role = AccessibleRole::ListItem, .name = showLocation ? name + ", " + displayPath(path.parent_path(), false) : name,
                           .actionName = i18n::tr("shelf.card.open")});
-      owner.requestPreviews();
+      requestPreviews();
     }
     std::string itemTooltip(std::size_t i) const override {
       return i < paths().size() ? displayPath(paths()[i], false) : std::string{};
@@ -334,7 +316,7 @@ namespace shelf {
                                  : (lead ? FileCard::Look::Lead : FileCard::Look::Card);
       tile.setAccessible({.role = AccessibleRole::ListItem, .name = file.name, .actionName = i18n::tr("shelf.card.open")});
       static_cast<FileCard&>(tile).bind(look, std::move(file), selected && owner.m_keyRing, hover);
-      owner.requestPreviews();
+      requestPreviews();
     }
     void bindSectionHeader(Node& node, std::size_t i, float width, float height) override {
       Files::bindSectionHeader(node, i, width, height);
@@ -368,156 +350,6 @@ namespace shelf {
     }
   private:
     bool folder = false;
-  };
-
-  // The round buttons on the covers of a board: which one the pointer is on, and a press of one.
-  class Acts {
-  public:
-    using Act = Cover::Act;
-    bool over(const Node* tile, float x, float y) const {
-      const auto* cover = static_cast<const Cover*>(tile);
-      m_over = cover != nullptr ? cover->actAt(x, y) : std::nullopt;
-      return m_over.has_value();
-    }
-    void show(Node& tile, bool hovered) const { static_cast<Cover&>(tile).setActHover(hovered ? m_over : std::nullopt); }
-    [[nodiscard]] std::string tooltip() const {
-      if (!m_over) return {};
-      return i18n::tr(*m_over == Act::Keep ? "shelf.card.keep" : *m_over == Act::Reveal ? "shelf.show-in-files" : "shelf.card.remove");
-    }
-    // The act a press starts on; a release anywhere on the same cover does it.
-    void press() { m_pressed = m_over; }
-    [[nodiscard]] std::optional<Act> pressed() const { return m_pressed; }
-    std::optional<Act> release() { return std::exchange(m_pressed, std::nullopt); }
-  private:
-    mutable std::optional<Act> m_over;
-    std::optional<Act> m_pressed;
-  };
-
-  // The files of one place on their board of the compact Shelf.
-  class ShelfPanel::Covers final : public Files {
-  public:
-    Covers(ShelfPanel& panel, Tab place) : Files(panel), tab(place) {}
-    const Listing& listing() const override { return board().listing; }
-    std::unique_ptr<Node> createTile() override { return std::make_unique<Cover>(owner.contentScale()); }
-    void bindTile(Node& tile, std::size_t i, bool selected, bool hover) override {
-      const auto& path = paths()[i];
-      Cover::Item item{.look = tab == Tab::Screenshots ? Cover::Look::Picture : Cover::Look::Book, .kind = Kind::File,
-                       .name = listing().name(i), .text = {}, .path = path,
-                       .info = i < listing().infos.size() ? listing().infos[i] : nullptr, .acts = {Cover::Act::Reveal}};
-      if (!owner.m_store.files().has(path)) item.acts.push_back(Cover::Act::Keep);
-      tile.setAccessible({.role = AccessibleRole::ListItem, .name = item.name, .actionName = i18n::tr("shelf.card.open")});
-      static_cast<Cover&>(tile).bind(std::move(item), selected && owner.m_keyRing, hover && !owner.m_store.draggingOut());
-      owner.pointAt({static_cast<int>(tab), i}, hover);
-      owner.requestPreviews();
-    }
-    bool overlayHitTest(std::size_t i, float x, float y, float, float) const override {
-      return acts.over(board().grid->nodeForIndex(i), x, y);
-    }
-    void applyOverlayHover(Node& tile, bool hovered) override { acts.show(tile, hovered); }
-    std::string overlayTooltip(std::size_t) const override { return acts.tooltip(); }
-    bool onPointerPress(std::size_t i, float x, float y, float w, float h) override {
-      (void)overlayHitTest(i, x, y, w, h);
-      acts.press();
-      if (acts.pressed()) owner.m_press.reset();
-      owner.m_tab = tab;
-      return Files::onPointerPress(i, x, y, w, h);
-    }
-    void onPointerCancel() override {
-      Files::onPointerCancel();
-      (void)acts.release();
-    }
-    PointerReleaseResult onPointerRelease(std::optional<std::size_t> i) override {
-      const auto act = acts.release();
-      const auto path = pressed;
-      const auto result = Files::onPointerRelease(i);
-      if (!act || !result.activateIndex) return act ? PointerReleaseResult{} : result;
-      DeferredCall::callLaterIfAlive(owner.m_alive, [this, path, act] {
-        if (*act == Cover::Act::Reveal) owner.showInFiles(path);
-        else owner.m_store.paste(uri::kUriListMime, uri::fileUri(path.string()) + "\r\n");
-      });
-      return {};
-    }
-  private:
-    Board& board() const { return owner.m_boards[at(tab)]; }
-    Tab tab;
-    Acts acts;
-  };
-
-  // The held things on their board of the compact Shelf, and the free place after them.
-  class ShelfPanel::Kept final : public VirtualGridAdapter {
-  public:
-    explicit Kept(ShelfPanel& panel) : owner(panel) {}
-    std::size_t itemCount() const override {
-      return owner.m_held.empty() ? 0 : owner.m_held.size() + (owner.m_dropArmed ? 0 : 1);
-    }
-    std::unique_ptr<Node> createTile() override { return std::make_unique<Cover>(owner.contentScale()); }
-    void bindTile(Node& tile, std::size_t i, bool selected, bool hover) override {
-      auto& cover = static_cast<Cover&>(tile);
-      if (i >= owner.m_held.size()) {
-        cover.setTranslation(0.0F, 0.0F);
-        cover.bind({.look = Cover::Look::Place, .kind = Kind::File, .name = {}, .text = {}, .path = {}, .info = nullptr, .acts = {}}, false, hover);
-        tile.setAccessible({.role = AccessibleRole::Button, .name = i18n::tr("shelf.place"), .actionName = i18n::tr("shelf.place")});
-        return;
-      }
-      const auto& path = owner.m_held[i];
-      const auto& detail = owner.m_store.detail(path);
-      const auto [name, fact] = caption(detail, path);
-      if (cover.path() != path) owner.travel(cover, path, -owner.scaled(ring()));
-      cover.bind({.look = Cover::Look::Book, .kind = detail.kind, .name = name,
-                  .text = detail.kind == Kind::Link ? fact : detail.text, .path = path, .info = detail.info,
-                  .acts = {Cover::Act::Remove}},
-                 selected && owner.m_keyRing, hover && !owner.m_store.draggingOut());
-      tile.setAccessible({.role = AccessibleRole::ListItem, .name = name + ", " + fact, .actionName = i18n::tr(heldAction(detail.kind))});
-      owner.pointAt({kHeldBoard, i}, hover);
-      owner.requestPreviews();
-    }
-    bool overlayHitTest(std::size_t i, float x, float y, float, float) const override {
-      return acts.over(i < owner.m_held.size() ? owner.m_tray->nodeForIndex(i) : nullptr, x, y);
-    }
-    void applyOverlayHover(Node& tile, bool hovered) override { acts.show(tile, hovered); }
-    std::string overlayTooltip(std::size_t) const override { return acts.tooltip(); }
-    std::string itemTooltip(std::size_t i) const override {
-      if (i >= owner.m_held.size()) return {};
-      const auto& detail = owner.m_store.detail(owner.m_held[i]);
-      if (detail.kind == Kind::Link) return detail.url;
-      return detail.kind == Kind::Text ? i18n::tr("shelf.card.copy-tooltip") : std::string{};
-    }
-    bool onPointerPress(std::size_t i, float x, float y, float w, float h) override {
-      (void)overlayHitTest(i, x, y, w, h);
-      acts.press();
-      if (acts.pressed()) owner.m_press.reset();
-      place = i >= owner.m_held.size();
-      if (place) return true;
-      parked = owner.m_ids[i];
-      owner.showKeyRing(false);
-      owner.choose(true, i, false);
-      return true;
-    }
-    void onPointerCancel() override {
-      (void)acts.release();
-      parked = 0;
-      place = false;
-    }
-    PointerReleaseResult onPointerRelease(std::optional<std::size_t> i) override {
-      const auto act = acts.release();
-      const auto id = std::exchange(parked, 0);
-      const bool onPlace = std::exchange(place, false);
-      if (!i || owner.m_store.draggingOut()) return {};
-      if (onPlace) return *i >= owner.m_held.size() ? PointerReleaseResult{.activateIndex = i} : PointerReleaseResult{};
-      if (*i >= owner.m_ids.size() || owner.m_ids[*i] != id) return {};
-      if (!act) return {.activateIndex = i};
-      DeferredCall::callLaterIfAlive(owner.m_alive, [this, id] { owner.m_store.remove({id}); });
-      return {};
-    }
-    void onActivate(std::size_t i) override {
-      if (i >= owner.m_held.size()) owner.pasteClipboard();
-      else owner.activateHeld(i);
-    }
-  private:
-    ShelfPanel& owner;
-    Acts acts;
-    Id parked = 0;
-    bool place = false;
   };
 
   class ShelfPanel::Held final : public VirtualGridAdapter {
@@ -588,7 +420,18 @@ namespace shelf {
         card.binding = path;
         card.photo->setVisible(false);
         card.art->setVisible(false);
-        owner.travel(card, path, owner.scaled(Tokens::spaceP24));
+        auto* motion = card.animationManager();
+        if (motion) motion->cancelForOwner(&card);
+        card.setTranslation(0.0F, 0.0F);
+        if (motion && owner.m_reflow) {
+          const auto previous = owner.m_previous.find(path);
+          const bool inserting = previous == owner.m_previous.end();
+          const float dx = inserting ? 0.0F : previous->second.first - card.x();
+          const float dy = inserting ? Tokens::spaceP24 * s : previous->second.second - card.y();
+          card.setTranslation(dx, dy);
+          motion->animateSpatial(1.0F, 0.0F, Style::spring(Tokens::springMove),
+              [node = &card, dx, dy](float t) { node->setTranslation(dx * t, dy * t); }, {}, &card);
+        }
       }
       const float art = Tokens::componentShelfGlyphFilled * s;
       card.art->setPosition((w - art) * 0.5F, inset + (wellH - art) * 0.5F);
@@ -617,7 +460,11 @@ namespace shelf {
       }
       card.chipText->setText(chip);
       card.chip->setVisible(!chip.empty() && card.photo->visible());
-      const auto [name, sub] = caption(detail, path);
+      const auto name = link ? (detail.title.empty() ? host : detail.title)
+                      : text ? i18n::tr("shelf.card.text") : path.filename().string();
+      const auto sub = link ? host
+                     : text ? i18n::trp("shelf.card.characters", static_cast<long>(detail.characters))
+                     : detail.directory ? i18n::tr("shelf.card.folder") : sizeText(detail.bytes);
       const float textX = inset;
       const float textW = std::max(1.0F, w - 2.0F * inset);
       card.name->setText(name);
@@ -631,8 +478,13 @@ namespace shelf {
       card.remove->setPosition(w - side + Tokens::spaceP4 * s, -Tokens::spaceP4 * s);
       card.remove->setVisible(hover && !owner.m_store.draggingOut());
       tile.setAccessible({.role = AccessibleRole::ListItem, .name = name + ", " + sub,
-                          .actionName = i18n::tr(heldAction(detail.kind))});
-      owner.requestPreviews();
+                          .actionName = i18n::tr(link ? "shelf.card.open-link" : text ? "shelf.card.copy" : "shelf.card.open")});
+      if (owner.m_open && !std::exchange(owner.m_queued, true)) {
+        DeferredCall::callLaterIfAlive(owner.m_alive, [this] {
+          owner.m_queued = false;
+          if (owner.m_open) PanelManager::instance().requestUpdateOnly();
+        });
+      }
     }
     bool overlayHitTest(std::size_t, float x, float y, float w, float) const override {
       const float side = owner.scaled(Tokens::sizeSymbolL);
@@ -677,14 +529,12 @@ namespace shelf {
   };
 
   ShelfPanel::ShelfPanel(Shelf& shelf, ShellWaylandConnection& connection, ThumbnailService& thumbnails,
-                         SessionBus* bus, DirectoryWatcher& dirs, std::function<std::string()> screenshotFolder,
-                         std::function<bool()> glass)
+                         SessionBus* bus, DirectoryWatcher& dirs, std::function<std::string()> screenshotFolder)
       : m_shelf(shelf), m_store(shelf.store()), m_wayland(connection), m_thumbnails(thumbnails),
-        m_screenshotFolder(std::move(screenshotFolder)), m_glassSet(std::move(glass)), m_manager(bus),
+        m_screenshotFolder(std::move(screenshotFolder)), m_manager(bus),
         m_preview(bus ? std::make_unique<QuickLookClient>(*bus) : nullptr), m_dirs(dirs),
-        m_parked(std::make_unique<Held>(*this)), m_kept(std::make_unique<Kept>(*this)), m_browse(std::make_unique<Browse>(*this)),
-        m_cards(std::make_unique<Cards>(*this)), m_pages([this] { requestPreviews(); }) {
-    for (const auto tab : kTabs) m_boards[at(tab)].files = std::make_unique<Covers>(*this, tab);
+        m_parked(std::make_unique<Held>(*this)), m_browse(std::make_unique<Browse>(*this)),
+        m_cards(std::make_unique<Cards>(*this)) {
     m_shelf.setListener({.changed = [this] { changed(); }, .locked = [this] { forget(); }});
   }
 
@@ -700,8 +550,6 @@ namespace shelf {
     m_browseResume.reset();
     m_transition.reset();
     m_last = {};
-    m_pages.clear();
-    for (auto& board : m_boards) board.listing = {};
     m_browseLocations = {};
     m_compactView.reset();
     if (m_open) PanelManager::instance().closePanelById("shelf");
@@ -712,10 +560,6 @@ namespace shelf {
       syncHeld(true);
       PanelManager::instance().requestLayout();
     }
-  }
-
-  bool ShelfPanel::glassDesign() const noexcept {
-    return m_glassSet();
   }
 
   float ShelfPanel::preferredWidth() const {
@@ -749,15 +593,13 @@ namespace shelf {
 
   void ShelfPanel::create() {
     m_expanded = pendingOpenContext() == kExpandedContext;
-    m_glass = !m_expanded && glassDesign();
     m_browseRail = false;
     m_recentScopeLabel.reset();
     m_browseWidth = 0.0F;
     m_searchHeaderModeWidth = 0.0F;
     const float s = contentScale();
-    // The glass boards run from edge to edge, and their header insets itself.
     auto body = ui::column({.out = &m_layout, .align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s,
-                            .padding = m_glass ? 0.0F : Tokens::spaceP12 * s, .fillWidth = true, .fillHeight = true});
+                            .padding = Tokens::spaceP12 * s, .fillWidth = true, .fillHeight = true});
     const auto onSearchChange = [this](const std::string& query) {
       m_query = query;
       invalidateSearch();
@@ -798,10 +640,6 @@ namespace shelf {
     m_heldRow = nullptr;
     m_dropSlot = nullptr;
     m_dropButton = nullptr;
-    m_dropText = nullptr;
-    m_rest = nullptr;
-    m_heldLedge = nullptr;
-    m_grid = nullptr;
     m_tabsRow = nullptr;
     m_searchButton = nullptr;
     m_onShelfButton = nullptr;
@@ -809,19 +647,12 @@ namespace shelf {
     m_dropArmed = false;
     m_listFrom.reset();
     m_listMotion = 0;
-    m_shift = 0;
     m_recede = 0;
     // The selection ring and remove badge sit outside a cell; keep them inside the clip at every edge.
     const float ring = (2.0F + Tokens::spaceP2) * s;
     if (!m_expanded) {
       auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s, .fillWidth = true,
-                          .configure = [this, s, ring](Flex& header) {
-                            header.setPadding(0.0F, ring, 0.0F, Tokens::spaceP8 * s);
-                            if (!m_glass) return;
-                            header.setPadding(0.0F, Tokens::spaceP16 * s, 0.0F, Tokens::spaceP20 * s);
-                            header.setMinHeight(Tokens::componentShelfHeaderHeight * s);
-                            header.setMaxHeight(Tokens::componentShelfHeaderHeight * s);
-                          }});
+                          .configure = [s, ring](Flex& header) { header.setPadding(0.0F, ring, 0.0F, Tokens::spaceP8 * s); }});
       row->addChild(ui::label({.out = &m_title, .text = i18n::tr("shelf.title"), .fontSize = Tokens::typeTitle2.size * s,
                                .fontWeight = static_cast<FontWeight>(Tokens::typeTitle2.weight),
                                .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1}));
@@ -839,11 +670,6 @@ namespace shelf {
       row->addChild(roundButton(&m_searchButton, "search", "shelf.search.open", [this] { setSearchOpen(!m_searchOpen); }));
       row->addChild(roundButton(&m_expand, "arrows-maximize", "shelf.browse", [this] { setExpanded(true); }));
       body->addChild(std::move(row));
-    }
-    if (m_glass) {
-      createBoards(*body);
-      setRoot(std::move(body));
-      return;
     }
     auto grid = [&](bool held) {
       return ui::virtualGridView({
@@ -1001,51 +827,6 @@ namespace shelf {
     setRoot(std::move(body));
   }
 
-  void ShelfPanel::createBoards(Flex& body) {
-    const float s = contentScale();
-    m_named = {};
-    const auto row = [s](VirtualGridView** out, float width, VirtualGridAdapter* files) {
-      auto view = ui::virtualGridView({.out = out, .contentScale = s, .minCellWidth = width * s, .squareCells = false,
-                                       .columnGap = Tokens::spaceP8 * s, .overscanRows = 0, .strip = true, .adapter = files});
-      view->focusArea()->setFocusable(true);
-      view->scrollView().setViewportPaddingH(Tokens::spaceP16 * s);
-      view->scrollView().setViewportPaddingV(ring() * s);
-      view->scrollView().setScrollbarVisible(false);
-      view->setParticipatesInLayout(false);
-      return view;
-    };
-    // Things stand on the surface of their board, so each board draws first.
-    auto held = std::make_unique<Ledge>(s, i18n::tr("shelf.board.held"), std::function<void()>{});
-    held->setParticipatesInLayout(false);
-    m_heldLedge = held.get();
-    body.addChild(std::move(held));
-    auto slot = ui::row({.out = &m_dropSlot, .align = FlexAlign::Center, .justify = FlexJustify::Center, .gap = Tokens::spaceP8 * s,
-                         .radius = Style::scaledRadius(Tokens::radiusR8, s), .visible = false, .participatesInLayout = false,
-                         .onClick = [this] { pasteClipboard(); }});
-    slot->addChild(ui::glyph({.glyph = "inbox", .glyphSize = Tokens::sizeSymbol * s,
-                              .color = colorSpecFromRole(ColorRole::Label1)}));
-    slot->addChild(ui::label({.out = &m_dropText, .fontSize = Tokens::typeFootnote.size * s,
-                              .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1}));
-    body.addChild(std::move(slot));
-    body.addChild(row(&m_tray, Tokens::componentShelfCoverWidth, m_kept.get()));
-
-    auto rest = std::make_unique<Node>();
-    rest->setParticipatesInLayout(false);
-    m_rest = rest.get();
-    for (const auto tab : kTabs) {
-      auto& board = m_boards[at(tab)];
-      board.loaded = false;
-      auto ledge = std::make_unique<Ledge>(s, i18n::tr(kBoardNames[at(tab)]), [this, tab] { openPlace(tab); });
-      board.ledge = ledge.get();
-      rest->addChild(std::move(ledge));
-      rest->addChild(ui::label({.out = &board.empty, .fontSize = Tokens::typeFootnote.size * s,
-                                .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1, .visible = false}));
-      rest->addChild(row(&board.grid, tab == Tab::Screenshots ? Tokens::componentShelfFrameWidth : Tokens::componentShelfCoverWidth,
-                         board.files.get()));
-    }
-    body.addChild(std::move(rest));
-  }
-
   void ShelfPanel::onOpen(std::string_view context) {
     if (!m_store.enabled()) {
       DeferredCall::callLaterIfAlive(m_alive, [] { PanelManager::instance().closePanelById("shelf"); });
@@ -1076,25 +857,17 @@ namespace shelf {
       auto previous = std::move(*m_compactView);
       m_compactView.reset();
       m_tab = previous.tab;
+      m_tabs->setSelectedIndex(static_cast<std::size_t>(m_tab));
       m_query = std::move(previous.query);
       m_input->setValue(m_query);
       setSearchOpen(!m_query.empty());
-      if (m_glass) {
-        for (const auto tab : kTabs) {
-          displayBoard(tab, std::move(previous.listings[at(tab)]), false);
-          m_boards[at(tab)].grid->scrollView().setScrollOffset(previous.offsets[at(tab)]);
-        }
-      } else {
-        m_tabs->setSelectedIndex(at(m_tab));
-        display(std::move(previous.listings[at(m_tab)]));
-        m_grid->scrollView().setScrollOffset(previous.offsets[at(m_tab)]);
-      }
+      display(std::move(previous.listing));
       choose(previous.inTray && !m_ids.empty(), previous.index, false);
+      m_grid->scrollView().setScrollOffset(previous.offset);
       syncBrowseChrome();
       requestList();
     } else {
       syncBrowseChrome();
-      if (m_glass && context == "downloads") m_inTray = false;
       select(context == "downloads" ? Tab::Downloads : Tab::Recent);
     }
     watchFolders();
@@ -1106,7 +879,7 @@ namespace shelf {
       dnd->setTarget(m_target, {
           .motion = [this](float x, float y) {
             if (m_tray->visible() && m_tray->containsScene(x, y)) m_tray->scrollView().dragHover(m_hover, x, y);
-            else if (m_grid != nullptr && m_grid->visible() && m_grid->containsScene(x, y)) m_grid->scrollView().dragHover(m_hover, x, y);
+            else if (m_grid->visible() && m_grid->containsScene(x, y)) m_grid->scrollView().dragHover(m_hover, x, y);
             else m_hover.reset();
             const bool receive = m_store.canReceive();
             if (receive != m_dropArmed) armDrop(receive);
@@ -1145,8 +918,6 @@ namespace shelf {
     if (auto* dnd = m_wayland.dragAndDrop(); dnd && m_target) dnd->clearTarget(m_target);
     m_target = nullptr;
     m_press.reset();
-    m_leave.stop();
-    m_named = {};
     releaseImages();
   }
 
@@ -1158,7 +929,7 @@ namespace shelf {
 
   InputArea* ShelfPanel::initialFocusArea() const {
     if (!m_open) return nullptr;
-    return m_inTray ? m_tray->focusArea() : grid().focusArea();
+    return m_inTray ? m_tray->focusArea() : m_grid->focusArea();
   }
 
   void ShelfPanel::syncHeld(bool animate) {
@@ -1187,48 +958,13 @@ namespace shelf {
       m_tray->setVisible(m_onShelf);
       if (m_onShelf) syncResultsHeading();
     } else {
-      m_count->setText(any && !m_glass ? itemsText(m_ids.size()) : std::string{});
+      m_count->setText(any ? itemsText(m_ids.size()) : std::string{});
       m_bundle->setVisible(any && !m_searchOpen);
       m_clear->setVisible(any && !m_searchOpen);
-      if (!m_glass) syncHeldRow();
-    }
-    if (m_glass) {
-      m_heldLedge->setTitle(m_ids.size() > kFullRow ? i18n::tr("shelf.board.held-count", "count", m_ids.size())
-                                                    : i18n::tr("shelf.board.held"));
-      // A cover that joined the held ones no longer offers to keep its file.
-      for (auto& board : m_boards) board.grid->notifyDataChanged();
-      syncDropSlot();
+      syncHeldRow();
     }
     m_tray->notifyDataChanged();
     choose(m_inTray && any, m_selectedIndex, focusTray && !any);
-    if (m_glass) leaveEmptyBoard();
-  }
-
-  void ShelfPanel::travel(Node& tile, const fs::path& path, float enter) {
-    auto* motion = tile.animationManager();
-    if (motion) motion->cancelForOwner(&tile);
-    tile.setTranslation(0.0F, 0.0F);
-    if (!motion || !m_reflow) return;
-    const auto previous = m_previous.find(path);
-    const bool inserting = previous == m_previous.end();
-    const float dx = inserting ? 0.0F : previous->second.first - tile.x();
-    const float dy = inserting ? enter : previous->second.second - tile.y();
-    tile.setTranslation(dx, dy);
-    motion->animateSpatial(1.0F, 0.0F, Style::spring(Tokens::springMove),
-                           [node = &tile, dx, dy](float t) { node->setTranslation(dx * t, dy * t); }, {}, &tile);
-  }
-
-  void ShelfPanel::syncDropSlot() {
-    const bool any = !m_ids.empty();
-    m_dropSlot->setVisible(!any || m_dropArmed);
-    m_dropText->setVisible(!any);
-    m_dropText->setText(i18n::tr(m_dropArmed ? "shelf.drop-release" : "shelf.board.held-empty"));
-    m_dropSlot->setFill(m_dropArmed ? colorSpecFromRole(ColorRole::Accent, 0.25F) : colorSpecFromRole(ColorRole::Fill1));
-    m_dropSlot->setBorder(colorSpecFromRole(m_dropArmed ? ColorRole::Accent : ColorRole::Label3), m_dropArmed ? scaled(2.0F) : 1.0F);
-    const float dash = m_dropArmed ? 0.0F : scaled(Tokens::spaceP4);
-    m_dropSlot->setBorderDash(dash, dash);
-    m_heldLedge->setEnd(any && !m_dropArmed ? i18n::tr("shelf.drag-all") : std::string{});
-    m_tray->setVisible(any);
   }
 
   void ShelfPanel::syncHeldRow() {
@@ -1246,10 +982,8 @@ namespace shelf {
   }
 
   void ShelfPanel::armDrop(bool armed) {
-    if (m_dropArmed == armed) return;
     m_dropArmed = armed;
     if (m_onShelfButton != nullptr) m_onShelfButton->setSelected(armed || m_onShelf);
-    if (m_glass && m_rest != nullptr) armBoards(armed);
     if (!m_expanded && m_heldRow != nullptr) {
       syncHeldRow();
       m_dropButton->setVisible(!armed);
@@ -1274,74 +1008,6 @@ namespace shelf {
     if (m_open) PanelManager::instance().requestLayout();
   }
 
-  void ShelfPanel::armBoards(bool armed) {
-    syncDropSlot();
-    m_tray->notifyDataChanged();
-    if (armed) m_tray->scrollView().setScrollOffset(0.0F);
-    auto* motion = m_open ? m_layout->animationManager() : nullptr;
-    const auto recede = [this](float opacity) { m_rest->setOpacity(opacity); };
-    // The held covers step aside, so the new one has its place at the front, where it will stand.
-    const auto shift = [this](float x) { m_tray->setTranslation(x, 0.0F); };
-    const float dim = armed ? Tokens::componentShelfReceding : 1.0F;
-    const float aside = armed ? scaled(Tokens::componentShelfCoverWidth + Tokens::spaceP8) * (Style::rtl() ? -1.0F : 1.0F) : 0.0F;
-    if (motion != nullptr) {
-      m_recede = motion->drive(m_recede, m_rest->opacity(), dim, Style::spring(armed ? Tokens::springFadeOut : Tokens::springFade),
-                               recede, [this, recede, dim] { m_recede = 0; recede(dim); }, m_layout);
-      m_shift = motion->drive(m_shift, m_tray->translationX(), aside, Style::spring(Tokens::springMove), shift,
-                              [this, shift, aside] { m_shift = 0; shift(aside); }, m_layout, 0.0F, Unit::Px, true);
-      motion->cancelForOwner(m_dropSlot);
-      m_dropSlot->setOpacity(1.0F);
-      if (armed && !m_ids.empty()) {
-        motion->animateSpring(0.0F, 1.0F, Style::spring(Tokens::springFade),
-                              [slot = m_dropSlot](float shown) { slot->setOpacity(shown); }, {}, m_dropSlot);
-      }
-    } else {
-      recede(dim);
-      shift(aside);
-    }
-  }
-
-  void ShelfPanel::requestPreviews() {
-    if (!m_open || std::exchange(m_queued, true)) return;
-    DeferredCall::callLaterIfAlive(m_alive, [this] {
-      m_queued = false;
-      if (m_open) PanelManager::instance().requestUpdateOnly();
-    });
-  }
-
-  void ShelfPanel::pointAt(Named item, bool over) {
-    if (over) {
-      m_leave.stop();
-      m_named = item;
-    } else if (m_named == item && !m_leave.active()) {
-      m_leave.start(kNameLinger, [this] {
-        m_named = {};
-        requestPreviews();
-      });
-    }
-  }
-
-  void ShelfPanel::nameOnBoards() {
-    // The pointer comes first; without it a board names what the arrow keys are on.
-    const Named keys = m_keyRing ? Named{m_inTray ? kHeldBoard : static_cast<int>(m_tab), m_selectedIndex} : Named{};
-    const Named named = m_named.board ? m_named : keys;
-    const auto say = [&](int index, Ledge& ledge, std::size_t count, const auto& describe) {
-      std::pair<std::string, std::string> shown;
-      if (named.board == index && named.index < count && !m_dropArmed) shown = describe(named.index);
-      static const bool trace = std::getenv("DESK_SHELF_GEOMETRY") != nullptr;
-      if (trace && shown.first != ledge.said()) std::fprintf(stderr, "shelf named %d %s\n", index, shown.first.c_str());
-      ledge.say(std::move(shown.first), std::move(shown.second));
-    };
-    say(kHeldBoard, *m_heldLedge, m_held.size(), [this](std::size_t i) { return caption(m_store.detail(m_held[i]), m_held[i]); });
-    for (const auto tab : kTabs) {
-      const auto& board = m_boards[at(tab)];
-      say(static_cast<int>(tab), *board.ledge, board.listing.paths.size(), [&](std::size_t i) {
-        const auto info = i < board.listing.infos.size() ? board.listing.infos[i] : nullptr;
-        return std::pair{board.listing.name(i), info ? formatFileSize(info->size) : std::string{}};
-      });
-    }
-  }
-
   void ShelfPanel::setSearchOpen(bool open) {
     if (m_expanded || m_searchOpen == open) return;
     m_searchOpen = open;
@@ -1360,8 +1026,7 @@ namespace shelf {
       if (!m_query.empty()) {
         m_query.clear();
         m_input->setValue("");
-        if (m_glass) for (const auto tab : kTabs) displayBoard(tab, m_last[at(tab)], false);
-        else display(m_last[static_cast<std::size_t>(m_tab)]);
+        display(m_last[static_cast<std::size_t>(m_tab)]);
         requestList();
       }
       choose(!m_ids.empty() && m_inTray, m_selectedIndex, false);
@@ -1415,7 +1080,7 @@ namespace shelf {
 
   void ShelfPanel::copySelection() {
     auto* dnd = m_wayland.dragAndDrop();
-    const auto& paths = m_inTray ? m_held : listing().paths;
+    const auto& paths = m_inTray ? m_held : m_listing.paths;
     if (!dnd || m_selectedIndex >= paths.size()) return;
     const auto kind = m_inTray ? m_store.detail(paths[m_selectedIndex]).kind : Kind::File;
     auto payload = m_inTray ? m_store.payload({m_ids[m_selectedIndex]}) : filePayload(paths[m_selectedIndex]);
@@ -1445,7 +1110,7 @@ namespace shelf {
 
   void ShelfPanel::select(Tab tab) {
     m_tab = tab;
-    if (!m_glass) m_tabs->setSelectedIndex(static_cast<std::size_t>(tab));
+    m_tabs->setSelectedIndex(static_cast<std::size_t>(tab));
     m_query.clear();
     m_input->setValue("");
     m_search.stop();
@@ -1453,12 +1118,6 @@ namespace shelf {
     if (m_expanded) {
       goBrowse(m_browseLocations[static_cast<std::size_t>(tab)].value_or(
           folder(tab, m_screenshotFolder())), false);
-      return;
-    }
-    if (m_glass) {
-      for (const auto place : kTabs) displayBoard(place, m_last[at(place)], false);
-      choose(m_inTray, 0, false);
-      requestList();
       return;
     }
     display(m_last[static_cast<std::size_t>(tab)]);
@@ -1476,23 +1135,6 @@ namespace shelf {
       m_browseView->setFilter(m_query);
       return;
     }
-    if (m_glass) {
-      const auto request = ++m_sequence;
-      for (const auto tab : kTabs) {
-        BlockingPool::instance().run<Listing>(
-            m_alive, [tab, screenshots = m_screenshotFolder(), query = m_query] {
-              return list(tab, screenshots, query);
-            }, [this, request, tab](Listing result) {
-              if (!m_open || request != m_sequence) return;
-              if (m_query.empty()) m_last[at(tab)] = result;
-              m_boards[at(tab)].loaded = true;
-              displayBoard(tab, std::move(result), m_query.empty());
-              leaveEmptyBoard();
-              PanelManager::instance().requestLayout();
-            });
-      }
-      return;
-    }
     BlockingPool::instance().run<Listing>(
         m_alive, [tab = m_tab, screenshots = m_screenshotFolder(), query = m_query, expanded = m_expanded] {
           return list(tab, screenshots, query, expanded);
@@ -1502,45 +1144,6 @@ namespace shelf {
           display(std::move(result), m_query.empty());
           PanelManager::instance().requestLayout();
         });
-  }
-
-  void ShelfPanel::displayBoard(Tab tab, Listing result, bool refresh) {
-    auto& board = m_boards[at(tab)];
-    std::optional<std::size_t> selected;
-    const bool current = !m_inTray && m_tab == tab;
-    if (refresh && current && m_selectedIndex < board.listing.paths.size()) {
-      const auto item = std::ranges::find(result.paths, board.listing.paths[m_selectedIndex]);
-      if (item != result.paths.end()) selected = static_cast<std::size_t>(item - result.paths.begin());
-    }
-    board.listing = std::move(result);
-    const bool empty = board.listing.paths.empty();
-    board.empty->setVisible(empty && board.loaded);
-    board.empty->setText(i18n::tr(m_query.empty() ? kBoardEmpty[at(tab)] : "shelf.status.no-matches"));
-    board.grid->setVisible(!empty);
-    board.grid->notifyDataChanged();
-    if (!selected && !refresh) board.grid->scrollView().setScrollOffset(0.0F);
-    if (current) choose(false, selected.value_or(0), false);
-  }
-
-  void ShelfPanel::leaveEmptyBoard() {
-    if (m_inTray || !m_boards[at(m_tab)].loaded || !listing().paths.empty()) return;
-    const auto next = std::ranges::find_if(kTabs, [this](Tab tab) { return !m_boards[at(tab)].listing.paths.empty(); });
-    if (next == kTabs.end()) return;
-    const bool focused = onGrid(PanelManager::instance().inputDispatcher().focusedArea());
-    m_tab = *next;
-    choose(false, 0, focused);
-  }
-
-  bool ShelfPanel::onGrid(const InputArea* area) const {
-    if (area == nullptr) return false;
-    if (area == m_tray->focusArea()) return true;
-    if (!m_glass) return area == m_grid->focusArea();
-    return std::ranges::any_of(m_boards, [&](const auto& board) { return board.grid->focusArea() == area; });
-  }
-
-  void ShelfPanel::openPlace(Tab tab) {
-    m_tab = tab;
-    setExpanded(true);
   }
 
   void ShelfPanel::watchFolders() {
@@ -1602,21 +1205,16 @@ namespace shelf {
   }
 
   void ShelfPanel::choose(bool tray, std::size_t index, bool focus) {
-    const auto count = tray ? m_held.size() : listing().paths.size();
+    const auto count = tray ? m_held.size() : m_listing.paths.size();
     m_inTray = tray;
     m_selectedIndex = count ? std::min(index, count - 1) : 0;
     m_tray->setSelectedIndex(tray && count ? std::optional(m_selectedIndex) : std::nullopt, focus);
-    const auto selected = !tray && count ? std::optional(m_selectedIndex) : std::nullopt;
-    if (!m_glass) m_grid->setSelectedIndex(selected, focus);
-    else for (const auto tab : kTabs) m_boards[at(tab)].grid->setSelectedIndex(tab == m_tab ? selected : std::nullopt, focus);
+    m_grid->setSelectedIndex(!tray && count ? std::optional(m_selectedIndex) : std::nullopt, focus);
     if (focus) PanelManager::instance().focusArea(initialFocusArea());
   }
 
   void ShelfPanel::showKeyRing(bool show) {
-    if (std::exchange(m_keyRing, show) == show || m_expanded) return;
-    if (!m_glass) return m_grid->notifyDataChanged();
-    m_tray->notifyDataChanged();
-    for (auto& board : m_boards) board.grid->notifyDataChanged();
+    if (std::exchange(m_keyRing, show) != show && !m_expanded) m_grid->notifyDataChanged();
   }
 
   void ShelfPanel::releaseImages() {
@@ -1638,31 +1236,7 @@ namespace shelf {
       }
       return m_thumbnails.peek(path, pixels);
     };
-    // The covers in view of one board: a first page read here, or a thumbnail.
-    const auto dress = [&](VirtualGridView& view) {
-      if (!view.visible()) return;
-      const float offset = view.scrollView().scrollOffset();
-      for (const auto i : view.indicesInRect(offset, 0.0F, offset + view.width(), view.height())) {
-        auto* cover = static_cast<Cover*>(view.nodeForIndex(i));
-        if (cover == nullptr) continue;
-        const int pixels = cover->previewPixels();
-        const bool reads = pixels > 0 && hasFirstPage(*cover->info());
-        const auto path = cover->path().string();
-        const auto handle = pixels > 0 && !reads ? claim(path, pixels) : TextureHandle{};
-        cover->showPreview(renderer, handle, pixels > 0 && !reads && m_thumbnails.pending(path, pixels),
-                           reads ? m_pages.get(cover->path(), *cover->info()) : nullptr);
-        if (cover->layoutDirty()) cover->layout(renderer);
-      }
-    };
-    if (m_glass) {
-      dress(*m_tray);
-      for (auto& board : m_boards) dress(*board.grid);
-      nameOnBoards();
-      for (auto* ledge : {m_heldLedge, m_boards[0].ledge, m_boards[1].ledge, m_boards[2].ledge}) {
-        if (ledge->layoutDirty()) ledge->layout(renderer);
-      }
-    }
-    if (!m_glass && m_tray->visible()) {
+    if (m_tray->visible()) {
       for (std::size_t i = 0; i < m_held.size(); ++i) {
         auto* card = static_cast<Card*>(m_tray->nodeForIndex(i));
         if (!card) continue;
@@ -1691,7 +1265,7 @@ namespace shelf {
         }
       }
     }
-    if (!m_glass) {
+    {
       auto* view = m_grid;
       const auto& paths = m_listing.paths;
       const float offset = view->scrollView().scrollOffset();
@@ -1740,9 +1314,7 @@ namespace shelf {
     }
     if (m_listMotion != 0 && !m_listFrom) m_listFrom = m_tabsRow->y() + m_tabsRow->translationY();
     m_layout->layout(renderer);
-    if (m_glass) {
-      layoutBoards(renderer, width, height);
-    } else if (!m_expanded) {
+    if (!m_expanded) {
       m_dropButton->measure(renderer, {});
       m_dropButton->layout(renderer);
       m_dropButton->setPosition(std::round((width - m_dropButton->width()) * 0.5F),
@@ -1821,12 +1393,6 @@ namespace shelf {
       if (m_status->visible()) std::fprintf(stderr, "shelf status %s\n", m_status->text().c_str());
     } else {
       control("search-open", m_searchButton);
-    }
-    if (m_glass) {
-      traceBoards(static_cast<float>(rect->x) - left, static_cast<float>(rect->y) - top);
-      return;
-    }
-    if (!m_expanded) {
       control("drop", m_dropButton);
       constexpr std::array names{"recent", "downloads", "screenshots"};
       for (std::size_t i = 0; i < names.size(); ++i) control(names[i], m_tabs->segment(i), m_tabsRow->translationY());
@@ -1853,83 +1419,6 @@ namespace shelf {
       if (m_expanded && m_searchIndexed) {
         const auto uri = uri::fileUri(m_listing.paths[i].string());
         std::fprintf(stderr, "shelf indexed %s %zu %d %d\n", uri.c_str(), i, rect->x + int(x - left), rect->y + int(y - top));
-      }
-    }
-  }
-
-  void ShelfPanel::layoutBoards(Renderer& renderer, float width, float height) {
-    // On a short panel the boards move together, and the covers give up some of their page.
-    const float ledge = scaled(Tokens::componentShelfLedgeTop + Tokens::componentShelfLedgeFront);
-    const float last = height - scaled(Tokens::componentShelfBoardFoot) - ledge;
-    const float feet = scaled(Tokens::componentShelfLedgeTop * 0.5F);
-    const float fullPitch = scaled(Tokens::componentShelfBoardPitch), fullCover = scaled(Tokens::componentShelfCoverHeight);
-    // The held covers stand clear of the header. A cover loses what the pitch loses, so the held board counts as one more.
-    const float first = scaled(Tokens::componentShelfHeaderHeight + Tokens::componentShelfCoverLift + ring()) - feet;
-    const float pitch = std::min(fullPitch, (last - first - fullCover + fullPitch) / static_cast<float>(kTabs.size() + 1));
-    const float coverH = std::max(1.0F, fullCover - (fullPitch - pitch));
-    const float cellH = coverH + scaled(Tokens::componentShelfCoverLift);
-    const float gridH = cellH + 2.0F * scaled(ring());
-    const auto place = [&](float top, Ledge& board, VirtualGridView& view) {
-      board.setPosition(0.0F, top);
-      board.setSize(width, ledge);
-      board.layout(renderer);
-      view.setCellHeight(cellH);
-      view.setPosition(0.0F, top + feet + scaled(ring()) - gridH);
-      view.setSize(width, gridH);
-      view.layout(renderer);
-    };
-    const float heldTop = last - pitch * static_cast<float>(kTabs.size());
-    place(heldTop, *m_heldLedge, *m_tray);
-    const bool gap = !m_ids.empty();
-    const float inset = scaled(Tokens::spaceP16);
-    const float slotW = gap ? scaled(Tokens::componentShelfCoverWidth) : width - 2.0F * inset;
-    const float slotH = gap ? coverH : coverH - scaled(Tokens::spaceP16);
-    m_dropSlot->setPosition(Style::rtl() ? width - inset - slotW : inset, heldTop + feet - slotH);
-    m_dropSlot->setSize(slotW, slotH);
-    m_dropSlot->layout(renderer);
-    m_rest->setSize(width, height);
-    for (const auto tab : kTabs) {
-      const float top = last - pitch * static_cast<float>(kTabs.size() - 1 - at(tab));
-      auto& board = m_boards[at(tab)];
-      place(top, *board.ledge, *board.grid);
-      board.empty->measure(renderer);
-      board.empty->setPosition((width - board.empty->width()) * 0.5F, top - board.empty->height() - scaled(Tokens::spaceP12));
-    }
-    m_layout->setClipChildren(true);
-    m_layout->setClipRadii(Radii(Style::scaledRadius(Tokens::componentSheetRadius, contentScale())));
-  }
-
-  // For the tests, as doLayout: where the boards and their files are, moved by the panel's place on the output.
-  void ShelfPanel::traceBoards(float dx, float dy) {
-    float x = 0, y = 0;
-    constexpr std::array names{"recent", "downloads", "screenshots"};
-    const auto control = [&](const char* name, const Node* node) {
-      Node::absolutePosition(node, x, y);
-      std::fprintf(stderr, "shelf control %s %d %d\n", name, int(x + dx + node->width() / 2), int(y + dy + node->height() / 2));
-    };
-    if (m_dropSlot->visible()) control("drop", m_dropSlot);
-    else if (const auto* place = m_tray->nodeForIndex(m_held.size())) control("drop", place);
-    for (const auto tab : kTabs) {
-      const auto& [files, found, loaded, view, ledge, empty] = m_boards[at(tab)];
-      control(names[at(tab)], ledge->button());
-      Node::absolutePosition(view, x, y);
-      std::fprintf(stderr, "shelf board %s %zu %.1f %.1f\n", names[at(tab)], found.paths.size(), y, view->height());
-    }
-    // The held board's covers, its front edge and the board under it.
-    float trayTop = 0, boardTop = 0, listTop = 0;
-    Node::absolutePosition(m_tray, x, trayTop);
-    Node::absolutePosition(m_heldLedge, x, boardTop);
-    Node::absolutePosition(m_boards[at(m_tab)].grid, x, listTop);
-    std::fprintf(stderr, "shelf tray-layout %zu %d %.1f %.1f %.1f %.1f %.2f\n", m_ids.size(), m_tray->visible(),
-                 m_tray->height(), trayTop, boardTop, listTop, contentScale());
-    for (const auto tab : kTabs) {
-      const auto& board = m_boards[at(tab)];
-      std::fprintf(stderr, "shelf results compact %zu %d %d\n", board.listing.paths.size(), int(m_layout->height()), int(m_layout->height()));
-      if (!board.grid->visible()) continue;
-      const float offset = board.grid->scrollView().scrollOffset();
-      for (const auto i : board.grid->indicesInRect(offset, 0, offset + board.grid->width(), board.grid->height())) {
-        if (i >= board.listing.paths.size() || !board.grid->absoluteAnchorForIndex(i, x, y)) continue;
-        std::fprintf(stderr, "shelf result %s %d %d\n", board.listing.name(i).c_str(), int(x + dx), int(y + dy));
       }
     }
   }
@@ -1964,12 +1453,9 @@ namespace shelf {
     m_parked->onPointerCancel();
     m_browse->onPointerCancel();
     m_cards->onPointerCancel();
-    m_kept->onPointerCancel();
-    for (auto& board : m_boards) board.files->onPointerCancel();
   }
 
   void ShelfPanel::syncBrowseChrome() {
-    if (m_glass) return;
     m_tabs->setVisible(!m_expanded);
     m_pathRow->setVisible(m_expanded);
     m_scopeRow->setVisible(m_expanded);
@@ -2116,12 +1602,7 @@ namespace shelf {
       if (expanded) {
         m_browseBounds = bounds;
         m_compactAnchor = anchor;
-        m_compactView = CompactView{.tab = m_tab, .query = m_query, .listings = {}, .inTray = m_inTray, .index = m_selectedIndex, .offsets = {}};
-        for (const auto tab : kTabs) {
-          if (!m_glass && tab != m_tab) continue;
-          m_compactView->listings[at(tab)] = m_glass ? m_boards[at(tab)].listing : m_listing;
-          m_compactView->offsets[at(tab)] = (m_glass ? *m_boards[at(tab)].grid : *m_grid).scrollView().scrollOffset();
-        }
+        m_compactView = CompactView{m_tab, m_query, m_listing, m_inTray, m_selectedIndex, m_grid->scrollView().scrollOffset()};
         m_transition = m_browseResume && m_browseResume->compactTab == m_tab && m_browseResume->compactQuery == m_query
                          ? m_browseResume->browse : Transition{m_tab, m_query};
       } else {
@@ -2353,9 +1834,7 @@ namespace shelf {
     if (focused == m_input->inputArea()) {
       if (!KeySymbol::isDown(key)) return false;
       showKeyRing(true);
-      if (m_glass) m_tab = Tab::Recent;
       choose(false, 0, true);
-      if (m_glass) leaveEmptyBoard();
       return true;
     }
     if (mods == KeyMod::Ctrl && key == XKB_KEY_z) return m_shelf.undo();
@@ -2363,11 +1842,10 @@ namespace shelf {
       pasteClipboard();
       return true;
     }
-    if (focused && !onGrid(focused)) return false;
-    if (m_glass) followFocus(focused);
-    const auto& paths = m_inTray ? m_held : listing().paths;
+    if (focused && focused != m_tray->focusArea() && focused != m_grid->focusArea()) return false;
+    const auto& paths = m_inTray ? m_held : m_listing.paths;
     if (m_selectedIndex >= paths.size()) return false;
-    const bool directory = !m_inTray && listing().isDirectory(m_selectedIndex);
+    const bool directory = !m_inTray && m_listing.isDirectory(m_selectedIndex);
     if (mods == KeyMod::Ctrl && key == XKB_KEY_c && !directory) {
       copySelection();
       return true;
@@ -2389,10 +1867,6 @@ namespace shelf {
     else if (KeySymbol::isRight(key)) choose(m_inTray, m_selectedIndex + 1, true);
     else if (KeySymbol::isUp(key) || KeySymbol::isDown(key)) {
       const bool down = KeySymbol::isDown(key);
-      if (m_glass) {
-        changeBoard(down);
-        return true;
-      }
       auto* grid = m_inTray ? m_tray : m_grid;
       // Compact: the held row sits above the results. Browse shows one of them at a time.
       if (auto next = grid->indexInNextRow(m_selectedIndex, down ? 1 : -1)) choose(m_inTray, *next, true);
@@ -2400,38 +1874,6 @@ namespace shelf {
       else if (!m_expanded && m_inTray && down && !m_listing.paths.empty()) choose(false, 0, true);
     } else return false;
     return true;
-  }
-
-  // The Tab key moves the focus alone; the arrow keys go on from the board it is on.
-  void ShelfPanel::followFocus(const InputArea* focused) {
-    if (focused == nullptr || focused == initialFocusArea()) return;
-    if (focused == m_tray->focusArea()) return choose(true, 0, false);
-    for (const auto tab : kTabs) {
-      if (focused != m_boards[at(tab)].grid->focusArea()) continue;
-      m_tab = tab;
-      choose(false, 0, false);
-    }
-  }
-
-  // Up and down go to the board next to this one that holds anything, to the thing nearest across.
-  void ShelfPanel::changeBoard(bool down) {
-    const int step = down ? 1 : -1;
-    for (int next = (m_inTray ? kHeldBoard : static_cast<int>(m_tab)) + step; next >= kHeldBoard && next < static_cast<int>(kTabs.size());
-         next += step) {
-      const bool tray = next == kHeldBoard;
-      auto& from = m_inTray ? *m_tray : grid();
-      auto& to = tray ? *m_tray : *m_boards[static_cast<std::size_t>(next)].grid;
-      const auto count = tray ? m_held.size() : m_boards[static_cast<std::size_t>(next)].listing.paths.size();
-      if (count == 0) continue;
-      float x = 0, first = 0, second = 0, y = 0;
-      std::size_t index = 0;
-      if (count > 1 && from.absoluteAnchorForIndex(m_selectedIndex, x, y) && to.absoluteAnchorForIndex(0, first, y) &&
-          to.absoluteAnchorForIndex(1, second, y) && second != first) {
-        index = static_cast<std::size_t>(std::clamp(std::lround((x - first) / (second - first)), 0L, static_cast<long>(count) - 1));
-      }
-      if (!tray) m_tab = kTabs[static_cast<std::size_t>(next)];
-      return choose(tray, index, true);
-    }
   }
 
   bool ShelfPanel::interceptPointerEvent(const PointerEvent& event, float, float) {
@@ -2448,18 +1890,10 @@ namespace shelf {
         m_dragIds = m_ids;
       } else if (auto i = m_tray->indexAtScene(sx, sy); m_tray->visible() && i && *i < m_ids.size()) {
         m_dragIds = {m_ids[*i]};
-      } else if (m_glass && m_heldLedge->end()->visible() && Node::mapFromScene(m_heldLedge->end(), sx, sy, x, y) &&
-                 x >= 0 && x < m_heldLedge->end()->width() && y >= 0 && y < m_heldLedge->end()->height()) {
-        m_dragIds = m_ids;
-      } else {
-        const auto take = [&](const Listing& files, const VirtualGridView& view) {
-          const auto row = view.visible() ? view.indexAtScene(sx, sy) : std::nullopt;
-          if (row && *row < files.paths.size() && !files.isDirectory(*row)) m_dragPayload = filePayload(files.paths[*row]);
-        };
-        if (!m_glass) take(m_listing, *m_grid);
-        else for (const auto& board : m_boards) take(board.listing, *board.grid);
-        if (m_dragPayload.mimes.empty()) return false;
-      }
+      } else if (auto row = m_grid->indexAtScene(sx, sy); m_grid->visible() && row && *row < m_listing.paths.size() &&
+                 !m_listing.isDirectory(*row)) {
+        m_dragPayload = filePayload(m_listing.paths[*row]);
+      } else return false;
       if (!m_dragIds.empty()) m_dragPayload = m_store.payload(m_dragIds);
       if (!m_dragPayload.mimes.empty()) m_press = event;
     } else if (event.type == PointerEvent::Type::Motion && m_press &&

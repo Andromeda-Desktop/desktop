@@ -131,4 +131,15 @@ state c1 c1
 "${B[@]}" call org.freedesktop.login1 /org/freedesktop/login1 test.Seat Front s t3
 sleep 1
 [[ ! -s $OUT/seat.log ]] || fail "a text console locked the desktop: $(cat "$OUT/seat.log")"
+# A desktop started from a text console is in front before it is graphical.
+state g1 g1 "$GREETER" 's["sessions"]["c1"]["type"] = "tty"' 's["sessions"]["c2"]["locked"] = False'
+"${B[@]}" call org.freedesktop.login1 /org/freedesktop/login1 test.Seat Front s g1
+until_ok at_screen 0
+state c1 c1 's["sessions"]["c1"]["type"] = "tty"' 's["sessions"]["c2"]["locked"] = False'
+"${B[@]}" call org.freedesktop.login1 /org/freedesktop/login1 test.Seat Front s c1
+sleep 1
+at_screen 0 || fail "a text console counts as somebody at the screen"
+"${B[@]}" call org.freedesktop.login1 /org/freedesktop/login1 test.Seat SetType ss c1 wayland
+until_ok at_screen "$ME"
+until_ok said "locked c2"
 echo "people_bus: ok"

@@ -1,6 +1,8 @@
 [Unit]
 Description=Andromeda lock screen
 PartOf=andromeda-session.target
+# Stopping the compositor by hand stops the lock too; a compositor crash does not (its RestartMode=direct).
+PartOf=andromeda.service
 After=andromeda.socket
 # A crash loop must keep restarting: a locked session shows only the secure blank until a lock process runs.
 StartLimitIntervalSec=0

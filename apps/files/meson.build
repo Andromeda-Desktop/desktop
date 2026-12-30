@@ -112,7 +112,7 @@ _files_app = shared_library('andromeda-files',
   install_dir: _app_dir,
   install_rpath: _app_dir,
 )
-executable('andromeda-files', 'src/main.cpp',
+files_exe = executable('andromeda-files', 'src/main.cpp',
   link_with: _files_app,
   dependencies: _desk_app_sp.get_variable('desk_app_shared_dep').partial_dependency(includes: true),
   install: true,
@@ -122,7 +122,7 @@ executable('andromeda-files', 'src/main.cpp',
 if not get_option('tests').disabled()
   test('files_settings', executable('files_settings_test', 'tests/files_settings_test.cpp', link_with: _files_lib,
     dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings),
-    args: files('../../protocol/settings-scopes.toml', 'data/settings-defaults.toml'))
+    args: [meson.current_source_dir() / '../../protocol/settings-scopes.toml', files('data/settings-defaults.toml')[0]])
   test('permission_access', executable('permission_access_test', 'tests/permission_access_test.cpp',
     link_with: _files_lib, dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
   test('permission_change_feedback', executable('permission_change_feedback_test', 'tests/permission_change_feedback_test.cpp',

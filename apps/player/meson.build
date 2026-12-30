@@ -78,7 +78,7 @@ if not get_option('tests').disabled()
   test('player_settings', executable('player_settings_test', 'tests/player_settings_test.cpp', 'src/player_settings.cpp',
     include_directories: include_directories('src'), cpp_args: _warnings,
     dependencies: _desk_app_sp.get_variable('desk_app_dep')),
-    args: files('../../protocol/settings-scopes.toml', 'data/settings-defaults.toml'))
+    args: [meson.current_source_dir() / '../../protocol/settings-scopes.toml', files('data/settings-defaults.toml')[0]])
 endif
 install_data('data/settings-defaults.toml', rename: 'player.toml',
   install_dir: get_option('datadir') / 'andromeda' / 'settings-defaults')

@@ -1,3 +1,3 @@
 option('platform', type: 'combo', choices: ['wayland', 'macos'], value: 'wayland',
   description: 'Window system backend, passed to andromeda-ui and andromeda-app-kit')
-option('tests', type: 'feature', value: 'auto', description: 'Build unit tests (auto and enabled both build them)')
+option('tests', type: 'feature', value: 'auto', yield: true, description: 'Build unit tests (auto and enabled both build them)')

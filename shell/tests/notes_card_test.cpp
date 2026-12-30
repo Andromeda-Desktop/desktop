@@ -11,6 +11,7 @@
 #include "render/scene/node.h"
 #include "shell/desktop/cards/notes_card.h"
 #include "tests/test_check.h"
+#include "ui/controls/input.h"
 #include "ui/controls/label.h"
 
 #include <algorithm>
@@ -28,6 +29,7 @@
 #include <string_view>
 #include <unistd.h>
 #include <vector>
+#include <xkbcommon/xkbcommon-keysyms.h>
 
 // The Notes card over a real folder: it shows the file, follows it, and its check ticks the line in it.
 // NOTES_CARD_SHOTS=<dir> also writes each card, <name>-400x400.rgba.
@@ -82,11 +84,13 @@ namespace {
     [[nodiscard]] bool says(std::string_view text) const { return std::ranges::contains(texts(), text); }
 
     // Until it says so; five seconds without anything new is a failure.
-    void until(std::string_view text) const {
-      while (!says(text)) {
+    void until(std::string_view text) const { wait(text, true); }
+    void untilGone(std::string_view text) const { wait(text, false); }
+    void wait(std::string_view text, bool there) const {
+      while (says(text) != there) {
         pollfd fd{.fd = DeferredCall::wakeFd(), .events = POLLIN, .revents = 0};
         if (::poll(&fd, 1, 5000) <= 0) {
-          std::println(stderr, "the card never said \"{}\"", text);
+          std::println(stderr, "the card still {} \"{}\"", there ? "does not say" : "says", text);
           std::exit(EXIT_FAILURE);
         }
         DeferredCall::drainWakeFd();
@@ -114,6 +118,26 @@ namespace {
       }
       std::println(stderr, "no button \"{}\"", name);
       std::exit(EXIT_FAILURE);
+    }
+
+    [[nodiscard]] Input& field() const {
+      Input* found = nullptr;
+      const auto look = [&found](const auto& self, Node& node) -> void {
+        if (auto* input = dynamic_cast<Input*>(&node); input != nullptr) {
+          found = input;
+        }
+        for (const auto& child : node.children()) {
+          self(self, *child);
+        }
+      };
+      look(look, *m_card->root());
+      TEST_CHECK(found != nullptr);
+      return *found;
+    }
+    void clearTicked() {
+      const auto action = m_card->menuAction();
+      TEST_CHECK(action.has_value());
+      action->run();
     }
 
     // Every text and check stands on the card.
@@ -253,6 +277,50 @@ int main() {
     small.until("This note is gone");
     small.shot("gone");
     TEST_CHECK(notes.running());
+
+    // A list of tasks: the first one makes its note, and a typed time goes with its task.
+    const auto typeIn = [](Shown& list, std::string_view typed) {
+      list.field().setValue(typed);
+      list.field().inputArea()->dispatchKey(XKB_KEY_Return, '\r', 0, true);
+    };
+    Shown list(context, notes, WidgetSize::Medium, {.show = NotesShow::Tasks, .list = "To-do"});
+    list.until("Nothing to do");
+    list.staysOnTheCard();
+    typeIn(list, "Buy rice");
+    list.until("Buy rice");
+    typeIn(list, "Call Asha tomorrow 5 pm");
+    list.until("Call Asha");
+    list.until("Tomorrow");
+    TEST_CHECK(list.field().value().empty());
+    typeIn(list, "   ");
+    const std::string made = read(root / "To-do.md");
+    TEST_CHECK(made.contains("# To-do\n- [ ] Buy rice\n- [ ] Call Asha @") && made.contains(" 17:00\n"));
+    list.staysOnTheCard();
+    list.shot("todo");
+    list.press("Tick Buy rice");
+    while (!read(root / "To-do.md").contains("- [x] Buy rice")) {
+      ::usleep(10000);
+    }
+    typeIn(list, "Third");
+    typeIn(list, "Fourth");
+    list.until("Fourth");
+    // Three fit, open ones first: the ticked one gives way.
+    list.untilGone("Buy rice");
+    list.clearTicked();
+    while (read(root / "To-do.md").contains("Buy rice")) {
+      ::usleep(10000);
+    }
+    TEST_CHECK(read(root / "To-do.md").contains("- [ ] Third\n- [ ] Fourth\n"));
+    // Enter pressed twice adds one task; the next one goes after it.
+    typeIn(list, "Fifth");
+    typeIn(list, "Fifth");
+    typeIn(list, "Sixth");
+    // The field shows the words before the note has them.
+    while (!read(root / "To-do.md").contains("Sixth")) {
+      ::usleep(10000);
+    }
+    TEST_CHECK(read(root / "To-do.md").contains("- [ ] Fourth\n- [ ] Fifth\n- [ ] Sixth\n"));
+    list.staysOnTheCard();
   }
   // The last card gone, nothing watches the folder.
   TEST_CHECK(!notes.running());

@@ -103,6 +103,12 @@ namespace {
     TEST_CHECK(find(styleSpecs("photo", {}, kConfig), "crop") == nullptr);
 
     // A note is chosen only where one note shows.
+    TEST_CHECK(styleSpecs("phone", {}, kConfig).empty() && styleSpecs("recent_files", {}, kConfig).empty());
+    TEST_CHECK(find(styleSpecs("countdown", {}, kConfig), "date")->control == WidgetControlKind::Date);
+    TEST_CHECK(styleSpecs("nepali_calendar", {}, kConfig).size() == 1);
+    // The field shows the name the list has.
+    const auto todo = styleSpecs("todo", {}, kConfig);
+    TEST_CHECK(todo.size() == 1 && std::get<std::string>(todo.front().schema.defaultValue) == "To-do");
     const auto notes = styleSpecs("notes", {}, kConfig);
     TEST_CHECK(find(notes, "show")->options.size() == 3);
     TEST_CHECK(find(notes, "path")->control == WidgetControlKind::File && find(notes, "path")->visibleWhen.has_value());
