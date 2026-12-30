@@ -658,8 +658,9 @@ void PlayerApp::resolved(Resolution result, const std::vector<std::string>& uris
   m_request->confirm = std::move(result.confirm);
   m_request->observeMap = std::move(result.observeMap);
   auto paths = decodeDocuments(uris);
+  const std::vector<std::filesystem::path> asked(paths.begin(), paths.end());
   BlockingPool::instance().run<bool>(
-      m_request,
+      asked, m_request,
       [paths] {
         return !paths.empty() && std::ranges::all_of(paths, [](const std::filesystem::path& path) {
           std::error_code ec;
@@ -1379,7 +1380,7 @@ void PlayerWindow::findFolder(const std::string& path) {
     return;
   }
   BlockingPool::instance().run<FolderQueue>(
-      m_alive, [path] { return FolderQueue::around(path); },
+      path, m_alive, [path] { return FolderQueue::around(path); },
       [this, path, ticket = m_folderRequest.begin()](FolderQueue folder) {
         if (m_folderRequest.current(ticket)) {
           m_folderOf = path;
@@ -1960,7 +1961,7 @@ void PlayerWindow::loadClips() {
   }
   m_clipBusy = true;
   BlockingPool::instance().run<UpNextPanel::Clip>(
-      m_alive,
+      path, m_alive,
       [path] {
         using Clip = UpNextPanel::Clip;
         Clip clip{.seconds = readMediaInfo(path).seconds.value_or(0.0)};
@@ -3342,7 +3343,7 @@ void PlayerWindow::readLoose(const std::string& path) {
   m_loosePath = path;
   m_loose = {};
   BlockingPool::instance().run<Loose>(
-      m_alive,
+      path, m_alive,
       [path, cache = std::filesystem::path(g_get_user_cache_dir()) / "andromeda/player/art"] {
         Loose found;
         if (MusicLibrary::readTags(path, found.track)) {
@@ -3532,7 +3533,7 @@ void PlayerWindow::requestThumbnail() {
   const int width = static_cast<int>(std::round(Tokens::componentPlayerPreviewWidth));
   const int height = static_cast<int>(std::round(Tokens::componentPlayerPreviewHeight));
   BlockingPool::instance().run<std::vector<std::uint8_t>>(
-      m_alive,
+      st.path, m_alive,
       [path = st.path, second = m_previewSecond, width, height] { return MpvPlayer::preview(path, second, width, height); },
       [this, ticket, width, height](std::vector<std::uint8_t> pixels) {
         m_previewBusy = false;

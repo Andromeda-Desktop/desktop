@@ -145,8 +145,12 @@ void PlayerApp::refreshWatching() {
   const VideoLibrary::Places places = m_videos->places();
   std::vector<std::filesystem::path> plain = places.named;
   plain.insert(plain.end(), {places.root, places.home});
+  std::vector<std::filesystem::path> looked = plain;
+  for (const WatchHistory::Entry& entry : m_watched.entries()) {
+    looked.emplace_back(entry.path);
+  }
   BlockingPool::instance().run<std::vector<WatchCard>>(
-      m_openLifetime,
+      looked, m_openLifetime,
       [entries = m_watched.entries(), plain = std::move(plain)] { return watchCards(entries, plain, VideoLibrary::readLength); },
       [this](std::vector<WatchCard> cards) {
         m_watchingBusy = false;
@@ -263,7 +267,7 @@ void PlayerWindow::picturesChanged() {
 void PlayerWindow::watch(const std::filesystem::path& video) {
   // The disk is asked on a worker: a drive that is gone can hold up the answer.
   BlockingPool::instance().run<bool>(
-      m_alive,
+      video, m_alive,
       [video] {
         std::error_code ec;
         return std::filesystem::is_regular_file(video, ec);

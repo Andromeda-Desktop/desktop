@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <chrono>
 #include <unistd.h>
+#include <utility>
 
 namespace {
 
@@ -60,7 +61,11 @@ void SessionGuard::watch(bool on) {
 void SessionGuard::syncTimer() {
   const bool needed = m_watchers > 0 || !m_queued.empty();
   if (needed && !m_poll.active()) {
-    m_poll.startRepeating(std::chrono::seconds(2), [this] { refresh(); });
+    m_poll.startRepeating(std::chrono::seconds(2), [this] {
+      if (m_awaited == 0) {
+        refresh();
+      }
+    });
   } else if (!needed) {
     m_poll.stop();
   }
@@ -70,10 +75,19 @@ void SessionGuard::refresh() {
   if (m_logind == nullptr) {
     return;
   }
+  if (m_awaited > 0) {
+    m_again = true;
+    return;
+  }
+  m_awaited = 2;
   std::weak_ptr<int> alive = m_alive;
   m_logind->callMethodAsync("ListInhibitors").onInterface(kLogin).uponReplyInvoke(
       [this, alive](std::optional<sdbus::Error> e, const std::vector<Inhibitor>& list) {
-        if (alive.expired() || e.has_value()) {
+        if (alive.expired()) {
+          return;
+        }
+        if (e.has_value()) {
+          answered();
           return;
         }
         std::vector<Blocker> blockers;
@@ -91,14 +105,20 @@ void SessionGuard::refresh() {
           m_blockers = std::move(blockers);
           notify();
         }
-        if (!m_queued.empty() && m_blockers.empty()) {
+        // A read sent before the latest request does not decide for it.
+        if (!m_again && !m_queued.empty() && m_blockers.empty()) {
           runQueued();
         }
+        answered();
       }
   );
   m_logind->callMethodAsync("ListSessions").onInterface(kLogin).uponReplyInvoke(
       [this, alive](std::optional<sdbus::Error> e, const std::vector<Session>& list) {
-        if (alive.expired() || e.has_value()) {
+        if (alive.expired()) {
+          return;
+        }
+        if (e.has_value()) {
+          answered();
           return;
         }
         std::vector<std::string> users;
@@ -113,8 +133,15 @@ void SessionGuard::refresh() {
           m_otherUsers = std::move(users);
           notify();
         }
+        answered();
       }
   );
+}
+
+void SessionGuard::answered() {
+  if (--m_awaited == 0 && std::exchange(m_again, false) && (m_watchers > 0 || !m_queued.empty())) {
+    refresh();
+  }
 }
 
 void SessionGuard::queue(const std::string& action) {

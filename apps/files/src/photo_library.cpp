@@ -348,7 +348,9 @@ namespace photo_library {
   }
 
   void load(Sources sources, std::weak_ptr<bool> alive, Done done) {
-    BlockingPool::instance().run([sources = std::move(sources), alive = std::move(alive), done = std::move(done)] {
+    const fs::path folder = sources.folder;
+    BlockingPool::instance().run(folder, [sources = std::move(sources), alive = std::move(alive),
+                                          done = std::move(done)] {
       const fs::path cache = fs::path(xdg::cacheHome()) / "andromeda" / "photos" /
                              std::format("library-{:016x}.tsv", static_cast<std::uint64_t>(std::hash<std::string>{}(sources.folder.string())));
       const Done answer = [&](Answer now) {

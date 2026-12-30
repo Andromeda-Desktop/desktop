@@ -7,6 +7,9 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <iterator>
+#include <optional>
+#include <ranges>
 #include <thread>
 #include <utility>
 
@@ -56,21 +59,61 @@ void IndexSearch::cancelSearch() {
     typed.debounce.stop();
     typed.newest = ++m_searches;
   }
+  armDeadline();
 }
 
-void IndexSearch::resetAfterSearchTimeout() {
-  cancelSearch();
+void IndexSearch::armDeadline() {
+  std::optional<std::chrono::steady_clock::time_point> next;
+  const auto consider = [this, &next](const Asked& asked) {
+    if (!superseded(asked) && (!next || asked.due < *next)) {
+      next = asked.due;
+    }
+  };
+  std::ranges::for_each(m_statting | std::views::values, consider);
+  std::ranges::for_each(m_asked, consider);
+  if (!next) {
+    m_deadline.stop();
+    return;
+  }
+  const auto left = std::max(*next - std::chrono::steady_clock::now(), std::chrono::steady_clock::duration::zero());
+  m_deadline.start(std::chrono::ceil<std::chrono::milliseconds>(left), [this] { expire(); });
+}
+
+void IndexSearch::expire() {
+  std::vector<Asked> open;
+  for (auto& [answer, asked] : m_statting) {
+    open.push_back(std::move(asked));
+  }
+  std::ranges::move(m_asked, std::back_inserter(open));
+  kLog.warn("andromeda-index did not answer in {} s", kAnswerDeadline.count());
   disconnect();
   m_statting.clear();
   m_statted.clear();
   m_delivered = m_answers;
+  m_deadline.stop();
+  const std::weak_ptr<bool> alive = m_alive;
+  for (const Asked& asked : open) {
+    if (alive.expired()) {
+      return;
+    }
+    if (!superseded(asked)) {
+      asked.done(asked.text, Status::Unavailable, {});
+    }
+  }
 }
 
 void IndexSearch::send(const std::string& text, std::string_view kind, DetailedAnswer done, std::uint64_t search,
                        const std::string& folder, const void* owner) {
   if (!folder.empty() && !IndexClient::validFolder(folder)) {
+    armDeadline();
     done(text, Status::Unindexed, {});
     return;
+  }
+  const auto now = std::chrono::steady_clock::now();
+  // Searches nobody waits for any more run no timer: a daemon silent on them is left here.
+  if (!m_asked.empty() && m_asked.front().due <= now
+      && std::ranges::all_of(m_asked, [this](const Asked& asked) { return superseded(asked); })) {
+    disconnect();
   }
   if (!m_client.query(kLimit, text, kind, folder)) {
     kLog.debug("andromeda-index not reachable");
@@ -80,7 +123,10 @@ void IndexSearch::send(const std::string& text, std::string_view kind, DetailedA
     done(text, Status::Unavailable, {});
     return;
   }
-  m_asked.push_back({.text = text, .done = std::move(done), .search = search, .owner = owner});
+  m_asked.push_back(
+      {.text = text, .done = std::move(done), .search = search, .owner = owner, .due = now + kAnswerDeadline}
+  );
+  armDeadline();
 }
 
 void IndexSearch::doAddPollFds(std::vector<pollfd>& fds) {
@@ -130,7 +176,12 @@ void IndexSearch::answered(Asked asked, std::vector<Hit> hits, Status status) {
     deliver(answer, {});
     return;
   }
-  BlockingPool::instance().run([this, alive = std::weak_ptr<bool>(m_alive), answer, hits = std::move(hits)] {
+  std::vector<std::filesystem::path> paths;
+  paths.reserve(hits.size());
+  for (const Hit& hit : hits) {
+    paths.emplace_back(hit.path);
+  }
+  BlockingPool::instance().run(paths, [this, alive = std::weak_ptr<bool>(m_alive), answer, hits = std::move(hits)] {
     Rows rows;
     for (const auto& [path, text] : hits) {
       if (auto info = statFile(std::filesystem::path(path))) {
@@ -155,6 +206,7 @@ void IndexSearch::deliver(std::uint64_t answer, Rows rows) {
     m_statted.erase(it);
     auto node = m_statting.extract(m_delivered);
     ++m_delivered;
+    armDeadline();
     if (!superseded(node.mapped())) {
       node.mapped().done(node.mapped().text, node.mapped().status, std::move(ready));
     }

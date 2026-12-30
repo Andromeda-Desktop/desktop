@@ -146,7 +146,7 @@ bool WallpaperScanner::requestScan(const std::filesystem::path& dir, bool flatte
   }
 
   BlockingPool::instance().run<WallpaperScanResult>(
-      m_alive,
+      std::filesystem::path(key.dir), m_alive,
       [dir = key.dir, flatten, mtime] {
         WallpaperScanResult result = scanDirectory(dir, flatten, mtime);
         kLog.debug("scanned {} ({}): {} entries", result.dir, result.flatten ? "flat" : "shallow", result.entries.size());

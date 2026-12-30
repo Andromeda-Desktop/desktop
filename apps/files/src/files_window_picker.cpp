@@ -308,7 +308,7 @@ void FilesWindow::pickerAccept(bool confirmCopy) {
       updatePickerFooter();
       using Plan = std::optional<std::vector<fs::path>>;
       BlockingPool::instance().run<Plan>(
-          m_alive, [folder, names = request.files] { return pickerTargets::forBatch(folder, names); },
+          folder, m_alive, [folder, names = request.files] { return pickerTargets::forBatch(folder, names); },
           [this, id = *id, folder, reject](Plan plan) {
             if (pickerId() != id || m_app.pickerQuitting() || m_window.closeRequested() || !m_window.isOpen())
               return;
@@ -364,7 +364,8 @@ void FilesWindow::pickerAccept(bool confirmCopy) {
           m_picker->printConflict = false;
           updatePickerFooter();
           BlockingPool::instance().run<std::optional<fs::path>>(
-              m_alive, [target, originalName] { return pickerTargets::forCopy(target.parent_path(), originalName); },
+              target, m_alive,
+              [target, originalName] { return pickerTargets::forCopy(target.parent_path(), originalName); },
               [this, id = *id, folder, target, originalName, reject](std::optional<fs::path> plan) {
                 if (pickerId() != id || m_app.pickerQuitting() || m_window.closeRequested() || !m_window.isOpen())
                   return;

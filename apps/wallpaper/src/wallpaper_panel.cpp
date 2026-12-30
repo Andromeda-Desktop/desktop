@@ -1473,8 +1473,10 @@ void WallpaperPanel::addPictures(std::vector<std::filesystem::path> files) {
   if (files.empty() || m_client == nullptr) {
     return;
   }
+  std::vector<std::filesystem::path> touched = files;
+  touched.push_back(rootDirectoryForSelection());
   BlockingPool::instance().run<wallpaper_library::Added>(
-      m_alive, [files = std::move(files), folder = rootDirectoryForSelection()] {
+      touched, m_alive, [files = std::move(files), folder = rootDirectoryForSelection()] {
         return wallpaper_library::add(files, folder);
       },
       [this](const wallpaper_library::Added& added) { picturesAdded(added); }

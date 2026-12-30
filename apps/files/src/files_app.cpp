@@ -165,8 +165,9 @@ void FilesApp::showFromFileManager(FileManager1::Show show, const std::vector<st
       }
     };
     if (std::ranges::any_of(paths, needsResolution)) {
+      const std::vector<fs::path> asked = paths;
       BlockingPool::instance().run<std::vector<RevealGroup>>(
-          m_alive, [paths = std::move(paths)]() mutable { return groupReveals(std::move(paths)); },
+          asked, m_alive, [paths = std::move(paths)]() mutable { return groupReveals(std::move(paths)); },
           [reveal, hold = std::make_shared<Lease>(lease())](const std::vector<RevealGroup>& groups) { reveal(groups); });
     } else {
       reveal(groupReveals(std::move(paths)));
@@ -870,8 +871,10 @@ void FilesApp::windowClosed(AppWindow& window) {
 void FilesApp::rememberImport(std::vector<fs::path> files, fs::path dest) {
   // A conflict the user skipped copied nothing: only a photo that is now in the destination counts as imported (same
   // name and size), so a skipped one is offered again next time.
-  BlockingPool::instance().run([this, files = std::move(files), dest = std::move(dest),
-                                alive = std::weak_ptr<bool>(m_alive)] {
+  std::vector<fs::path> paths = files;
+  paths.push_back(dest);
+  BlockingPool::instance().run(paths, [this, files = std::move(files), dest = std::move(dest),
+                                       alive = std::weak_ptr<bool>(m_alive)] {
     std::vector<fs::path> done;
     for (const fs::path& f : files) {
       std::error_code a;

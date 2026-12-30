@@ -1934,13 +1934,13 @@ void FilesWindow::makePane(std::size_t index) {
     }
   };
   host.galleryMotionVideo = [](const fs::path& photo, std::function<void(fs::path)> done) {
-    BlockingPool::instance().run([photo, done = std::move(done)]() mutable {
+    BlockingPool::instance().run(photo, [photo, done = std::move(done)]() mutable {
       fs::path video = cutMotionVideo(photo);
       DeferredCall::callLater([done = std::move(done), video = std::move(video)]() mutable { done(std::move(video)); });
     });
   };
   host.galleryInfo = [this](const fs::path& path, int mapW, int mapH, std::function<void(FileGallery::PhotoInfo)> done) {
-    BlockingPool::instance().run([path, mapW, mapH, scale = m_window.uiScale(), tags = m_app.tags().tagsOf(path),
+    BlockingPool::instance().run(path, [path, mapW, mapH, scale = m_window.uiScale(), tags = m_app.tags().tagsOf(path),
                  done = std::move(done)]() mutable {
       auto info = readPhotoInfo(path, mapW, mapH, scale, tags);
       DeferredCall::callLater([done = std::move(done), info = std::move(info)]() mutable { done(std::move(info)); });
@@ -2340,7 +2340,8 @@ void FilesWindow::loadTrash(std::function<void()> then) {
     m_trashThen.push_back(std::move(then));
   }
   const LatestRequest::Ticket trashTicket = m_trashRequest.begin();
-  BlockingPool::instance().run([this, dirs = trashDirs(), trashTicket, alive = std::weak_ptr<bool>(m_alive)] {
+  const std::vector<fs::path> dirs = trashDirs();
+  BlockingPool::instance().run(dirs, [this, dirs, trashTicket, alive = std::weak_ptr<bool>(m_alive)] {
     std::vector<TrashItem> items;
     std::vector<std::shared_ptr<const FileInfo>> rows;
     for (const fs::path& dir : dirs) {
@@ -3713,8 +3714,10 @@ void FilesWindow::refreshCompare() {
   }
   m_comparedDirs = {m_panes[0]->location(), m_panes[1]->location()};
   // Nested folders are walked to the bottom: on a worker, the marks land when it is done.
-  BlockingPool::instance().run([left = m_comparedDirs.first, right = m_comparedDirs.second, hidden = m_browser->showHidden(),
-               run = m_compareRun, alive = std::weak_ptr<bool>(m_alive), this, marksOf] {
+  const std::array<fs::path, 2> compared{m_comparedDirs.first, m_comparedDirs.second};
+  BlockingPool::instance().run(compared, [left = m_comparedDirs.first, right = m_comparedDirs.second,
+                                          hidden = m_browser->showHidden(), run = m_compareRun,
+                                          alive = std::weak_ptr<bool>(m_alive), this, marksOf] {
     auto r = folder_compare::compare(left, right, hidden);
     DeferredCall::callLater([this, alive, run, marksOf, r = std::move(r)]() mutable {
       if (alive.expired() || run != m_compareRun || m_panes[1] == nullptr) {
@@ -4709,7 +4712,7 @@ void FilesWindow::importPhotos() {
     return;
   }
   // A card of thousands of photos takes a while to walk, and a slow card longer: the scan runs on a worker.
-  BlockingPool::instance().run([this, dcim, imports = m_app.imports(), alive = std::weak_ptr<bool>(m_alive)] {
+  BlockingPool::instance().run(dcim, [this, dcim, imports = m_app.imports(), alive = std::weak_ptr<bool>(m_alive)] {
     std::vector<fs::path> files = imports.pending(dcim);
     DeferredCall::callLater([this, dcim, files = std::move(files), alive]() mutable {
       if (!alive.expired()) {
@@ -5141,7 +5144,7 @@ std::vector<std::string> FilesWindow::pathMatches() {
   // One listing per folder typed: a folder on a hung mount blocks only its own worker, never the next folder.
   if (dir != m_pathListDir && dir != m_pathListAsked) {
     m_pathListAsked = dir;
-    BlockingPool::instance().run([this, dir, alive = std::weak_ptr<bool>(m_alive)] {
+    BlockingPool::instance().run(dir, [this, dir, alive = std::weak_ptr<bool>(m_alive)] {
       std::vector<std::string> names;
       std::error_code ec;
       std::size_t read = 0;

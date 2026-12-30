@@ -201,7 +201,7 @@ namespace vpn_read {
   void fromFile(const std::filesystem::path& path, Done done) {
     static const auto kAlways = std::make_shared<int>(0);
     BlockingPool::instance().run<std::optional<std::string>>(
-        kAlways, [path] { return readSmallFile(path); },
+        path, kAlways, [path] { return readSmallFile(path); },
         [path, done = std::move(done)](std::optional<std::string> text) {
           if (!text.has_value()) {
             done(std::unexpected(Problem{.kind = Problem::Kind::Unreadable}));

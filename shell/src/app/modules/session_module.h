@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/service_host.h"
+#include "dbus/name_owner_watch.h"
 #include "session/session_guard.h"
 
 #include <cstdint>
@@ -64,6 +65,7 @@ private:
   IpcService& m_ipc;
   Hooks m_hooks;
   std::unique_ptr<sdbus::IProxy> m_system1Login;
+  NameOwnerWatch m_system1Watch;
   std::unique_ptr<AwayWatch> m_awayWatch;
   std::unique_ptr<AwayCameras> m_awayCameras;
   std::unique_ptr<PeopleService> m_people;

@@ -471,7 +471,7 @@ namespace editor {
     project=std::make_shared<Project>();
     project->root=root;
     const std::weak_ptr<Project> token=project;
-    BlockingPool::instance().run<Project>(token,[root=std::move(root),token] {
+    BlockingPool::instance().run<Project>(project->root,token,[root=std::move(root),token] {
       Project found{.root=root};
       if (!projectFiles(found,token)) found.root.clear();
       found.pending=false;
@@ -838,7 +838,9 @@ namespace editor {
       if (tab->readOnly) { ++work->skipped; continue; }
       open.push_back({tab,tab->path,tab->buffer->text(),{},true});
     }
-    BlockingPool::instance().run<bool>(token,[work,token,dir,candidates,paths=std::move(paths),open=std::move(open)]() mutable {
+    std::vector<Path> searched=paths;
+    if (folder) searched.insert(searched.begin(),dir);
+    BlockingPool::instance().run<bool>(searched,token,[work,token,dir,candidates,paths=std::move(paths),open=std::move(open)]() mutable {
       // Bound preview memory even for a single huge log or a folder of generated files.
       constexpr std::size_t maxHits=10000;
       std::size_t budget=kEditableBytes;

@@ -105,7 +105,6 @@ namespace shelf {
     FileManager1 m_manager;
     std::unique_ptr<QuickLookClient> m_preview;
     Timer m_search;
-    Timer m_indexDeadline;
     IndexSearch m_index;
     Tab m_tab = Tab::Recent;
     bool m_open = false, m_inTray = false, m_queued = false, m_expanded = false;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/color_scheme.h"
+#include "dbus/name_owner_watch.h"
 #include "protocols/glass_material.h"
 #include "ui/style.h"
 
@@ -46,6 +47,9 @@ public:
   Appearance& operator=(const Appearance&) = delete;
 
 private:
+  // Everything that was read, again: an owner that restarted tells only later changes.
+  void refresh();
+  void readPowerSaver();
   void read(bool backend);
   void readKeys(bool backend);
   // A key outside the theme table (button-layout, clock-format): read and followed on its own.
@@ -73,6 +77,8 @@ private:
   std::unique_ptr<sdbus::IProxy> m_portal;
   std::unique_ptr<sdbus::IProxy> m_backend;
   std::unique_ptr<sdbus::IProxy> m_power;
+  NameOwnerWatch m_portalOwner;
+  NameOwnerWatch m_backendOwner;
   bool m_light = false; // the desktop color-scheme
   ColorScheme m_scheme = ColorScheme::System;
   bool m_hasAccent = false;

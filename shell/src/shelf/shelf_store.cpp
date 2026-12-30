@@ -138,8 +138,10 @@ namespace shelf {
       m_validateAgain = true;
       return;
     }
+    std::vector<fs::path> held;
+    for (const auto& item : m_files.entries()) held.push_back(item.path);
     BlockingPool::instance().run<Presence>(
-      m_alive, [snapshot = m_files.entries()] { return look(snapshot); },
+      held, m_alive, [snapshot = m_files.entries()] { return look(snapshot); },
       [this](auto found) {
         m_validating = false;
         // Files whose drive came back: their facts are read again and their folders watched again.
@@ -280,8 +282,9 @@ namespace shelf {
     };
     if (mime == uri::kUriListMime) {
       const auto list = std::make_shared<std::string>(bytes);
+      const auto dropped = uri::localPaths(bytes, true);
       BlockingPool::instance().run<bool>(
-        m_alive, [result, data = std::move(bytes), captures = m_files.captures()]() mutable {
+        dropped, m_alive, [result, data = std::move(bytes), captures = m_files.captures()]() mutable {
           auto paths = uri::localPaths(data, true);
           if (paths.empty()) {
             const auto urls = uri::parseUriList(data);
@@ -337,9 +340,13 @@ namespace shelf {
   void Store::describeHeld() {
     auto todo = describable(m_files, m_details, m_describing);
     if (todo.empty()) return;
-    for (const auto& [path, capture] : todo) m_describing.insert(path);
+    std::vector<fs::path> described;
+    for (const auto& [path, capture] : todo) {
+      m_describing.insert(path);
+      described.push_back(path);
+    }
     BlockingPool::instance().run<Details>(
-        m_alive, [todo = std::move(todo)] { return describeAll(todo); }, [this](Details found) {
+        described, m_alive, [todo = std::move(todo)] { return describeAll(todo); }, [this](Details found) {
           bool added = false;
           for (auto& [path, facts] : found) {
             m_describing.erase(path);
@@ -425,7 +432,9 @@ namespace shelf {
     ++m_fanRevision;
     m_fan.assign(visible.size(), {});
     if (visible.empty()) return;
-    BlockingPool::instance().run<std::vector<std::string>>(m_alive, [visible = std::move(visible)] {
+    std::vector<fs::path> shown;
+    for (const auto& item : visible) shown.push_back(item.path);
+    BlockingPool::instance().run<std::vector<std::string>>(shown, m_alive, [visible = std::move(visible)] {
       std::vector<std::string> previews;
       for (const auto& item : visible) previews.push_back(freedesktop_thumbnails::lookup(item.path, 96).value_or("").string());
       return previews;
