@@ -199,6 +199,8 @@ namespace andromeda {
     }
     if (m_ssdFrame != nullptr)
       m_ssdFrame->setAlphas(chromeAlpha(), m_fadeAlpha * overlayOpacity());
+    if (m_agentMark != nullptr)
+      m_agentMark->setAlpha(chromeAlpha());
   }
 
   void View::setOverviewOpacity(float opacity) {

@@ -16,7 +16,9 @@ An agent cannot see into a window, click or type until you answer. The first tim
 | ---------------- | ---------------------------------------------------------- |
 | Its own desktop  | A hidden desktop with its own windows. It never sees yours |
 | Windows you pick | Only the windows you choose                                |
-| All windows      | Every window that is not marked private                    |
+| All windows      | Every window, except private ones and password managers    |
+
+A password manager, such as KeePassXC or Bitwarden, is never offered and never shown, whatever you choose. A password page in a browser is part of that browser's window, so do not share the browser while one is open.
 
 **Remember** keeps its own desktop as the answer for the program that runs the agent. Your own windows are asked for each time the agent starts.
 
@@ -55,6 +57,7 @@ The agent gets six tools:
 
 In your windows the agent works beside you:
 
+- Each window it may use has a thin edge in your accent colour. The edge is strong where the agent works, and its own pointer shows there with its name. Screenshots, recordings and the agent's own pictures leave both out.
 - You keep the focus, the pointer and the clipboard. The agent has its own clipboard, so it can neither read nor replace yours.
 - You come first. When you go to an app, the agent leaves it at once, and it cannot type in an app that you are in. All X11 apps count as one app here.
 - While your pointer rests over a window, the agent can click in it but not drag.

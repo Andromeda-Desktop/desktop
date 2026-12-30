@@ -268,6 +268,9 @@ namespace andromeda {
       return;
     }
     refresh(family, nullptr);
+    if (family == Family::Windows) {
+      m_context.marks().sync();
+    }
     reap();
   }
 
@@ -377,6 +380,7 @@ namespace andromeda {
     });
     if (lostService) {
       m_context.input().stop();
+      m_context.marks().clear();
     }
   }
 

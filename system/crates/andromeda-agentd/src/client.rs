@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
@@ -19,6 +18,7 @@ use crate::pictures::Pictures;
 use andromeda_rt::ipc::{Line, accept_peer, read_line};
 
 use crate::proto::{Code, MAX_LINE, err, error_object, failed, ok};
+use crate::reach::Reach;
 use crate::registry::{Call, Route, Shared};
 
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(10);
@@ -162,33 +162,33 @@ async fn handle(shared: &Arc<Shared>, pid: i32, id: Option<&str>, op: &str, requ
         Err(reply) => return reply,
     };
     let registry = grant.as_ref().map_or(shared, |g| &g.registry);
-    let windows = grant.as_ref().and_then(|g| g.windows.as_ref());
+    let reach = grant.as_ref().map(|g| &g.reach);
     let display = grant.as_ref().and_then(|g| g.display.as_deref());
     let reply = match op {
         "act" => {
             let action = request["action"].as_str().unwrap_or_default();
             let target = request["args"]["id"].as_str();
-            if let Some(ids) = windows
+            if matches!(reach, Some(Reach::Picked(_)))
                 && action != "window.list"
+                && (!action.starts_with("window.") || target.is_none())
             {
-                if !action.starts_with("window.") || target.is_none() {
-                    return err(Code::PermissionDenied, "only selected windows are available", "", "");
-                }
-                if let Some(window) = target
-                    && !ids.contains(window)
-                {
-                    return missing_window(window);
-                }
+                return err(Code::PermissionDenied, "only selected windows are available", "", "");
+            }
+            if let (Some(reach), Some(window)) = (reach, target)
+                && action.starts_with("window.")
+                && !registry.reachable(reach, window)
+            {
+                return missing_window(window);
             }
             let reply = act(shared, request, dir, id, grant.as_ref()).await;
-            match windows {
-                Some(ids) => filter_reply(reply, ids, action, target),
-                None => reply,
+            match reach {
+                Some(reach @ (Reach::Picked(_) | Reach::All)) => filter_reply(reply, reach, action, target),
+                Some(Reach::Own) | None => reply,
             }
         }
         "state" => match request.get("path") {
-            None | Some(Value::Null) => registry.state("", windows),
-            Some(Value::String(path)) => registry.state(path, windows),
+            None | Some(Value::Null) => registry.state("", reach),
+            Some(Value::String(path)) => registry.state(path, reach),
             Some(_) => invalid("path must be a string"),
         },
         "help" => {
@@ -219,8 +219,12 @@ fn missing_window(id: &str) -> Value {
     err(Code::NotFound, &format!("no window {id}"), "", "")
 }
 
-fn filter_reply(mut reply: Value, ids: &BTreeSet<String>, action: &str, target: Option<&str>) -> Value {
+fn filter_reply(mut reply: Value, reach: &Reach, action: &str, target: Option<&str>) -> Value {
     if reply["ok"] != true {
+        // Hints name windows by id alone, which tells an agent with all windows nothing.
+        if matches!(reach, Reach::All) {
+            return reply;
+        }
         if reply["error"]["code"] == "not_found"
             && let Some(id) = target
         {
@@ -232,7 +236,7 @@ fn filter_reply(mut reply: Value, ids: &BTreeSet<String>, action: &str, target: 
     }
     let filter = |windows: &mut Value| {
         if let Some(list) = windows.as_array_mut() {
-            list.retain(|w| w["id"].as_str().is_some_and(|id| ids.contains(id)));
+            list.retain(|w| reach.sees(w));
         } else {
             *windows = json!([]);
         }
@@ -241,7 +245,9 @@ fn filter_reply(mut reply: Value, ids: &BTreeSet<String>, action: &str, target: 
         filter(&mut reply["value"]);
     }
     let mut windows = reply["changed"].get_mut("windows").map(Value::take).unwrap_or_default();
-    reply["changed"] = json!({});
+    if matches!(reach, Reach::Picked(_)) || !reply["changed"].is_object() {
+        reply["changed"] = json!({});
+    }
     if windows.is_array() {
         filter(&mut windows);
         reply["changed"]["windows"] = windows;

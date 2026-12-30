@@ -1,5 +1,6 @@
 """An agent in the windows a user shares, and that user: for the agent_live_* checks."""
 
+import base64
 import json
 import os
 import re
@@ -297,6 +298,60 @@ def user_comes_first(form, screen):
     check(held["isError"] and "paused" in words(held), held)
 
 
+def accent(picture):
+    """How many pixels of a picture have the accent of the agent_mark check, magenta, or a tint of it."""
+    raw = subprocess.run(["magick", picture, "-depth", "8", "rgb:-"], capture_output=True, check=True, timeout=20).stdout
+    return sum(min(red, blue) > green + 40 for red, green, blue in zip(raw[::3], raw[1::3], raw[2::3]))
+
+
+def marked(form):
+    """The user sees which window is shared and where the agent works; nothing that takes pictures does."""
+    output = json.loads(compositor("outputs", "--json"))[0]["name"]
+    box = next(w for w in windows() if w["title"] == form.title)
+
+    def on_screen(x, y):
+        """`strong`, `thin` or `none`: how much of the accent the display shows at a place."""
+        compositor("settle")
+        shown = json.loads(compositor("display-pixel", f"{output} {x} {y}", "--json"))
+        red, green, blue = shown.get("ok", shown)["rgb"]
+        return "strong" if green < 30 and min(red, blue) > 225 else "thin" if min(red, blue) > green + 40 else "none"
+
+    def edge():
+        return on_screen(box["x"] - 1, box["y"] + box["h"] // 2)
+
+    def in_screenshot():
+        shot = f"{runtime}/mark-shot.png"
+        subprocess.run(["grim", shot], env=env, check=True, timeout=20)
+        return accent(shot)
+
+    until(lambda: edge() == "thin", lambda: f"the edge of the shared window is {edge()}")
+    check(in_screenshot() == 0, "a screenshot shows the edge")
+
+    x, y = form.at["button"]
+    form.does({"click": [x, y]})
+    until(lambda: edge() == "strong", lambda: f"the edge is {edge()} while the agent works")
+    pointer_at = (box["x"] + x + 3, box["y"] + y + 4)
+    check(on_screen(*pointer_at) == "strong", f"no pointer at {pointer_at}")
+    check(in_screenshot() == 0, "a screenshot shows the agent's pointer")
+    seen = form.agent.tool("look", id=form.id, picture="always")
+    pictures = [c for c in seen["content"] if c["type"] == "image"]
+    check(pictures, "the look has no picture")
+    for number, picture in enumerate(pictures):
+        path = f"{runtime}/mark-look-{number}"
+        with open(path, "wb") as file:
+            file.write(base64.b64decode(picture["data"]))
+        check(accent(path) == 0, "the agent sees its own mark")
+
+    x, y = form.at["menu"]
+    form.enter({"click": [x, y]})
+    # In the name's label, where the menu opens.
+    label_at = (box["x"] + x + 18, box["y"] + y + 30)
+    until(lambda: on_screen(*label_at) == "strong", lambda: f"the open menu covers the agent's name at {label_at}")
+
+    shell.send(op="answer", agent=me, event="pause")
+    until(lambda: edge() == "none", "the mark stays while the agent is paused")
+
+
 try:
     start(broker)
     until(lambda: os.path.exists(f"{runtime}/andromeda-agentd.sock"), "the broker never listened")
@@ -324,6 +379,8 @@ try:
     form = Form(agent, "form", log, mine)
     if scenario == "user":
         user_comes_first(form, screen)
+    elif scenario == "mark":
+        marked(form)
     else:
         works(form)
         user_types("done")

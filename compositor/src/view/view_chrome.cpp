@@ -501,6 +501,22 @@ namespace andromeda {
     geometry.suppressed = geometry.suppressed || maximizedToEdges();
     if (m_chromeAttachment != nullptr)
       m_chromeAttachment->layout(geometry);
+    if (m_agentMark != nullptr)
+      m_agentMark->layout(geometry, geometry.suppressed);
+  }
+
+  void View::setAgentMark(const std::optional<AgentMark::Look>& look) {
+    if (!look || m_contentTree == nullptr || !mapped()) {
+      m_agentMark.reset();
+      return;
+    }
+    if (m_agentMark == nullptr) {
+      m_agentMark = std::make_unique<AgentMark>(m_contentTree);
+      m_agentMark->setAlpha(chromeAlpha());
+      const ClientSize size = chromeContentSize();
+      layoutChromeAttachment(size.width, size.height);
+    }
+    m_agentMark->setLook(*look);
   }
 
   void View::refreshConfigChrome() {
@@ -509,6 +525,9 @@ namespace andromeda {
       m_ssdFrame->reloadConfig();
     if (m_chromeAttachment != nullptr) {
       m_chromeAttachment->reloadConfig();
+    }
+    if (m_agentMark != nullptr) {
+      m_agentMark->reload();
     }
     m_focusDimInitialized = false;
     // Temporary unfocus would consume pool selections during an unrelated reload.

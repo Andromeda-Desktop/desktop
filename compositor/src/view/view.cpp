@@ -371,6 +371,7 @@ namespace andromeda {
       // The attachment's nodes hang under the frame: release them first so their owner never destroys a freed node.
       m_chromeAttachment.reset();
       m_ssdFrame.reset();
+      m_agentMark.reset();
       m_decoration.poolShadow(m_sceneTree, nullptr, 0, 0, false);
       wlr_scene_node_destroy(&m_sceneTree->node);
       m_sceneTree = nullptr;

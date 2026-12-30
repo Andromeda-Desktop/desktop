@@ -1001,6 +1001,10 @@ namespace andromeda {
     }
   }
 
+  bool Server::capturesLeaveOut() const {
+    return wlr_scene_has_capture_excluded() || (m_dskSurfaces != nullptr && !m_dskSurfaces->captureExcluded().empty());
+  }
+
   void Server::syncCaptureExclusion(wlr_surface* changed) {
     if (m_dskSurfaces == nullptr) {
       return;
@@ -1225,6 +1229,8 @@ namespace andromeda {
     m_dskSurfaces->setSecureHandler([this](wlr_surface* surface, bool /*secure*/) {
       if (View* view = View::fromSurface(wlr_surface_get_root_surface(surface))) {
         view->refreshCaptureHidden();
+        // An agent may not use it now, or may again.
+        scheduleIpcWindowsEvent();
       }
       // The screen stays as it is, but what a capture may show of it changed.
       for (const auto& output : m_outputs) {

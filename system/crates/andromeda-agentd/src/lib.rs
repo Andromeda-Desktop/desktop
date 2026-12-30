@@ -8,9 +8,11 @@ pub mod front;
 pub mod idl;
 mod input;
 mod look;
+mod marks;
 mod pictures;
 mod proto;
 mod provider;
+mod reach;
 mod registry;
 
 use std::io;
@@ -51,6 +53,7 @@ impl Broker {
         self.shared.agents.load();
         let result = tokio::select! {
             () = agents::wake_shell(&self.shared) => Ok(()),
+            () = marks::run(&self.shared) => Ok(()),
             result = client::serve(Arc::clone(&self.shared), listener, runtime_dir.clone().into()) => result,
             result = provider::watch(Arc::clone(&self.shared), runtime_dir) => result,
             () = shutdown => Ok(()),

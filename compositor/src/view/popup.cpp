@@ -223,6 +223,9 @@ namespace andromeda {
       // wlr_scene_xdg_surface_create makes the surface tree the first child.
       m_surfaces = wlr_scene_tree_from_node(wl_container_of(tree->children.next, &m_surfaces->node, link));
     }
+    if (const View* view = View::fromSurface(m_popup->base->surface); view != nullptr && view->agentMark() != nullptr) {
+      view->agentMark()->raisePointer();
+    }
     m_ownClient = bindsDskSurfaces(wl_resource_get_client(m_popup->resource));
     if (captureTree != nullptr) {
       wlr_scene_xdg_surface_create(captureTree, m_popup->base);

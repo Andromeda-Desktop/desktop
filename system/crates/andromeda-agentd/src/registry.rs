@@ -9,6 +9,7 @@ use crate::agents::Agents;
 use crate::idl::ActionEntry;
 use crate::look::{self, History};
 use crate::proto::{Code, closest, err, failed, ok};
+use crate::reach::{Reach, keeps_passwords};
 use crate::{client, input};
 
 /// Registry, router table and state cache of all providers.
@@ -71,7 +72,7 @@ enum Cache {
 }
 
 /// One provider connection; a newer hello from the same provider makes it stale.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct LinkId {
     pub provider: String,
     id: u64,
@@ -160,18 +161,32 @@ impl Shared {
     }
 
     pub fn picker(&self) -> Value {
-        self.lock().providers.values().flat_map(Provider::windows).filter_map(|w| {
+        self.lock().providers.values().flat_map(Provider::windows).filter(|w| !keeps_passwords(w)).filter_map(|w| {
             let id = w["id"].as_str()?;
             Some(json!({"id":id,"app_id":w["app_id"].as_str().unwrap_or_default(),"title":w["title"].as_str().unwrap_or_default()}))
         }).collect()
     }
 
-    pub fn picture_window(&self, last: Option<&str>, ids: Option<&BTreeSet<String>>) -> Option<String> {
+    /// The open windows that `reach` covers.
+    pub fn windows_in(&self, reach: &Reach) -> Vec<String> {
+        let inner = self.lock();
+        let windows = inner.providers.values().flat_map(Provider::windows).filter(|w| reach.sees(w));
+        windows.filter_map(|w| w["id"].as_str().map(str::to_owned)).collect()
+    }
+
+    /// Whether `reach` covers `id`; a window nobody knows is left to the router to miss.
+    pub fn reachable(&self, reach: &Reach, id: &str) -> bool {
+        let inner = self.lock();
+        let window = inner.providers.values().flat_map(Provider::windows).find(|w| w["id"] == id);
+        window.map_or(!matches!(reach, Reach::Picked(_)), |w| reach.sees(w))
+    }
+
+    pub fn picture_window(&self, last: Option<&str>, reach: &Reach) -> Option<String> {
         let inner = self.lock();
         let mut focused = None;
         for w in inner.providers.values().flat_map(Provider::windows) {
             let Some(id) = w["id"].as_str() else { continue };
-            if ids.is_some_and(|ids| !ids.contains(id)) {
+            if !reach.sees(w) {
                 continue;
             }
             if Some(id) == last {
@@ -326,17 +341,18 @@ impl Shared {
         Ok(Call { id, link: link.clone(), reply })
     }
 
+    /// The connected provider that has `action`.
+    pub fn offering(&self, action: &str) -> Option<LinkId> {
+        self.lock().providers.iter().find_map(|(name, p)| {
+            let Link::Online(online) = &p.link else { return None };
+            let offers = p.actions.iter().any(|a| a.name == action);
+            offers.then(|| LinkId { provider: name.clone(), id: online.id })
+        })
+    }
+
     /// The agent's input leaves the user's windows.
     pub async fn release(&self, agent: &str) {
-        let link = {
-            let inner = self.lock();
-            inner.providers.iter().find_map(|(name, p)| {
-                let Link::Online(online) = &p.link else { return None };
-                let offers = p.actions.iter().any(|a| a.name == input::RELEASE);
-                offers.then(|| LinkId { provider: name.clone(), id: online.id })
-            })
-        };
-        let Some(link) = link else { return };
+        let Some(link) = self.offering(input::RELEASE) else { return };
         let args = Map::from_iter([("agent".to_owned(), Value::from(agent))]);
         if let Ok(call) = self.call(&link, input::RELEASE, &args) {
             let reply = client::invoke(self, input::RELEASE, call).await;
@@ -408,19 +424,23 @@ impl Shared {
     }
 
     /// Answers from the cache only. Path segments name object keys, or entity ids inside a list.
-    pub fn state(&self, path: &str, ids: Option<&BTreeSet<String>>) -> Value {
+    pub fn state(&self, path: &str, reach: Option<&Reach>) -> Value {
         let inner = self.lock();
-        if let Some(ids) = ids {
-            let windows: Vec<_> = inner
-                .providers
-                .values()
-                .flat_map(Provider::windows)
-                .filter(|w| w["id"].as_str().is_some_and(|id| ids.contains(id)))
-                .collect();
-            return select_state(path, &[&Map::from_iter([("windows".into(), json!(windows))])], &[]);
+        let mut covered = Map::new();
+        if let Some(reach @ (Reach::Picked(_) | Reach::All)) = reach {
+            let windows: Vec<_> =
+                inner.providers.values().flat_map(Provider::windows).filter(|w| reach.sees(w)).collect();
+            covered.insert("windows".into(), json!(windows));
+            if matches!(reach, Reach::Picked(_)) {
+                return select_state(path, &[&covered], &[]);
+            }
         }
         let mut synced = Vec::new();
         let mut unsynced = Vec::new();
+        // The first map that has a key answers for it.
+        if !covered.is_empty() {
+            synced.push(&covered);
+        }
         for (name, provider) in &inner.providers {
             match &provider.link {
                 Link::Online(Online { cache: Cache::Synced { state, .. }, .. }) => synced.push(state),

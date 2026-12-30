@@ -686,6 +686,8 @@ namespace andromeda {
     [[nodiscard]] bool isSessionShell(const wl_client* client);
     // Marks the scene trees of the surfaces dsk_surface_v1 leaves out of captures; `changed` may have lost its mark.
     void syncCaptureExclusion(wlr_surface* changed = nullptr);
+    // Whether anything stays out of captures: a surface that asked, or a mark of the compositor's own.
+    [[nodiscard]] bool capturesLeaveOut() const;
     [[nodiscard]] DesktopShell* desktopShell() const { return m_desktopShell.get(); }
     [[nodiscard]] const BackgroundEffectManager* backgroundEffects() const { return m_backgroundEffects.get(); }
     [[nodiscard]] DskSurfaceManager* dskSurfaces() const { return m_dskSurfaces.get(); }

@@ -158,6 +158,8 @@ pub async fn run(dir: &Path, args: &Map<String, Value>, agent: &str, grant: &Gra
         if !shared.looked_since_pause(&request.id, request.rev) {
             return Err(stale());
         }
+        // Many slow steps outlast the time after which an agent counts as quiet.
+        shared.agents.acted(agent, grant, &request.id);
         args.insert("id".into(), request.id.as_str().into());
         // The first look's rev for all steps: a menu or dialog that one step opens stops the next.
         args.insert("rev".into(), request.rev.into());
@@ -173,8 +175,7 @@ pub async fn run(dir: &Path, args: &Map<String, Value>, agent: &str, grant: &Gra
         };
         done += 1;
         for window in result["opened"].as_array_mut().map(std::mem::take).unwrap_or_default() {
-            let of = [&window["id"], &window["parent"]];
-            if grant.windows.as_ref().is_none_or(|ids| of.iter().any(|w| w.as_str().is_some_and(|w| ids.contains(w)))) {
+            if grant.reach.sees(&window) {
                 opened.push(window);
             } else {
                 outside = true;

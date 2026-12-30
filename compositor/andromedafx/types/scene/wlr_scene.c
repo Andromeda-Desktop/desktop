@@ -1066,6 +1066,8 @@ static struct wlr_addon* capture_excluded_mark(struct wlr_scene_node* node) {
   return wlr_addon_find(&node->addons, &capture_excluded_impl, &capture_excluded_impl);
 }
 
+bool wlr_scene_has_capture_excluded(void) { return capture_excluded_count > 0; }
+
 bool wlr_scene_node_capture_excluded(struct wlr_scene_node* node) {
   if (capture_excluded_count == 0) {
     return false;

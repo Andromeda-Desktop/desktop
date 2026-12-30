@@ -913,6 +913,7 @@ namespace andromeda {
     cancelPositionAnimation();
     dropLift();
     m_ssdFrame.reset();
+    m_agentMark.reset();
     m_decoration.setBordersEnabled(false);
     m_decoration.hideEffects();
     m_presentation.setBackdropEnabled(false);

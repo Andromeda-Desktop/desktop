@@ -412,6 +412,9 @@ namespace andromeda {
         reply(refuse(idl::ErrorCode::Conflict, std::string(pointed.error()), "use the keyboard", example));
         return;
       }
+      if (AgentMark* mark = admitted->view->agentMark()) {
+        mark->pointAt(own->agent(), lx, ly);
+      }
     } else if (shown) {
       moveTo(lx, ly);
     }
@@ -582,7 +585,13 @@ namespace andromeda {
           endDrag(false);
           return;
         }
-        own->pointBy((drag.toX - drag.fromX) / kDragMoves, (drag.toY - drag.fromY) / kDragMoves);
+        const double dx = (drag.toX - drag.fromX) / kDragMoves;
+        const double dy = (drag.toY - drag.fromY) / kDragMoves;
+        own->pointBy(dx, dy);
+        const auto view = m_context.resolveWindow({drag.wait.window}, idl::window_point::kExample);
+        if (view && (*view)->agentMark() != nullptr) {
+          (*view)->agentMark()->pointBy(dx, dy);
+        }
       } else {
         const double part = static_cast<double>(drag.tick) / kDragMoves;
         moveTo(drag.fromX + (drag.toX - drag.fromX) * part, drag.fromY + (drag.toY - drag.fromY) * part);

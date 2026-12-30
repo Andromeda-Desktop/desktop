@@ -11,18 +11,19 @@
 #include "scene/node.h"
 #include "scene/ssd_frame_geometry.h"
 #include "util/tracked.h"
+#include "view/agent_mark.h"
 #include "view/chrome_attachment.h"
 #include "view/commit_look.h"
 #include "view/configure_state.h"
-#include "view/first_map_launch_receipt.h"
-#include "view/placement_state.h"
 #include "view/decoration.h"
 #include "view/deferred_activation.h"
 #include "view/deferred_unfullscreen.h"
 #include "view/drag_physics.h"
 #include "view/effects.h"
+#include "view/first_map_launch_receipt.h"
 #include "view/floating.h"
 #include "view/frame_limit.h"
+#include "view/placement_state.h"
 #include "view/presence.h"
 #include "view/presentation.h"
 #include "view/snap.h"
@@ -32,8 +33,8 @@
 #include <algorithm>
 #include <array>
 #include <climits>
-#include <cstdint>
 #include <cmath>
+#include <cstdint>
 #include <expected>
 #include <memory>
 #include <optional>
@@ -260,6 +261,9 @@ namespace andromeda {
       return m_backgroundRender || m_agentWorks || m_contentType == ContentType::Game;
     }
     void setAgentWorks(bool works);
+    // The mark of a window shared with an agent; none takes it away.
+    void setAgentMark(const std::optional<AgentMark::Look>& look);
+    [[nodiscard]] AgentMark* agentMark() const { return m_agentMark.get(); }
     [[nodiscard]] bool onActiveWorkspace() const {
       return m_attachedTo != nullptr ? m_attachedTo->onActiveWorkspace() : m_onActiveWorkspace;
     }
@@ -1313,6 +1317,7 @@ namespace andromeda {
     std::optional<bool> m_cardFrame;
     std::unique_ptr<ViewChromeAttachment> m_chromeAttachment;
     std::unique_ptr<SsdFrame> m_ssdFrame;
+    std::unique_ptr<AgentMark> m_agentMark;
     std::optional<bool> m_xdgDecorationPreference;
     std::optional<bool> m_legacyDecorationPreference;
     std::optional<TitleBarMode> m_titleBarMode;

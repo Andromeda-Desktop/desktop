@@ -2971,9 +2971,9 @@ namespace andromeda {
   }
 
   bool Output::captureExclusionWanted() const {
-    const DskSurfaceManager* dsk = m_server->dskSurfaces();
-    // A locked session's captures are black anyway.
-    if (dsk == nullptr || dsk->captureExcluded().empty() || m_server->sessionLocked()) {
+    // Apps ask for it, and the compositor's own marks need it. A surface may have asked before it got its scene tree. A
+    // locked session's captures are black anyway.
+    if (!m_server->capturesLeaveOut() || m_server->sessionLocked()) {
       return false;
     }
     return stillCapturingPhase(m_freeze->phase()) || m_server->outputCaptureListening(m_output)
@@ -3608,8 +3608,7 @@ namespace andromeda {
         if (frame.still != nullptr) {
           sceneOptions.still = frame.still->frame.get();
           sceneOptions.still_written = &frame.still->written;
-          if (const DskSurfaceManager* dsk = m_server->dskSurfaces();
-              !sceneOptions.hide_capture_excluded && dsk != nullptr && !dsk->captureExcluded().empty()) {
+          if (!sceneOptions.hide_capture_excluded && m_server->capturesLeaveOut()) {
             m_server->syncCaptureExclusion();
             sceneOptions.hide_capture_excluded = true;
           }

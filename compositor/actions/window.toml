@@ -172,6 +172,27 @@ reversible = false
 sensitive = false
 internal = true
 
+[[type]]
+name = "AgentWindows"
+fields = [
+  { name = "agent", type = "string", description = "as for window.point" },
+  { name = "name", type = "string", description = "shown beside the agent's pointer" },
+  { name = "windows", type = "list<id>", description = "the windows it may use" },
+  { name = "at", type = "optional<id>", description = "the window it works in now" },
+]
+
+[[action]]
+name = "window.marks"
+description = "Mark the windows that agents may use, for the user to see. The whole list each time; captures leave the marks out."
+args = [
+  { name = "agents", type = "list<AgentWindows>", description = "the agents at work in the user's windows", example = "[]" },
+]
+result = "list<id>"
+permission = "windows"
+reversible = true
+sensitive = false
+internal = true
+
 [[action]]
 name = "window.list"
 description = "List the mapped windows."

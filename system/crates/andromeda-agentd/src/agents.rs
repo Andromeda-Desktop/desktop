@@ -13,12 +13,18 @@ use tokio::sync::{oneshot, watch};
 use crate::access::{Access, Event, Scope};
 use crate::desktop::{self, Desktop};
 use crate::proto::{Code, err, ok};
+use crate::reach::Reach;
 use crate::registry::Shared;
+
+/// How long after a look or an input an agent counts as at work in that window.
+const WORKS_FOR: Duration = Duration::from_secs(10);
 
 #[derive(Default)]
 pub struct Agents {
     inner: Mutex<Inner>,
     changes: watch::Sender<()>,
+    /// Apart from `changes`, whose receivers are the shells that watch.
+    marks: watch::Sender<()>,
     sessions: watch::Sender<()>,
     watching: watch::Sender<bool>,
     /// Programs that may answer for the user besides the installed shell: test builds.
@@ -42,6 +48,7 @@ struct Agent {
     since: Option<Instant>,
     app: Option<String>,
     last: Option<String>,
+    acted: Option<Instant>,
     waiting: Option<oneshot::Sender<Value>>,
     desktop: Option<Desktop>,
     changes: watch::Sender<()>,
@@ -200,6 +207,7 @@ impl Agent {
                 self.desktop = None;
                 self.app = None;
                 self.last = None;
+                self.acted = None;
                 self.reason.clear();
             }
             Access::Running(_) => {
@@ -239,7 +247,7 @@ pub struct Registration<'a> {
 impl Drop for Registration<'_> {
     fn drop(&mut self) {
         self.agents.lock().agents.remove(&self.id);
-        self.agents.changes.send_replace(());
+        self.agents.notify();
         if self.agents.changes.receiver_count() == 0 {
             self.agents.watching.send_replace(false);
         }
@@ -318,7 +326,7 @@ impl Drop for Question<'_> {
 
 pub struct Grant {
     pub registry: Arc<Shared>,
-    pub windows: Option<BTreeSet<String>>,
+    pub reach: Reach,
     pub display: Option<String>,
     pub changes: watch::Receiver<()>,
 }
@@ -367,6 +375,7 @@ impl Agents {
                 since: None,
                 app: None,
                 last: None,
+                acted: None,
                 waiting: None,
                 desktop: None,
                 changes: watch::Sender::new(()),
@@ -432,7 +441,7 @@ impl Agents {
     }
 
     pub fn view_target(shared: &Arc<Shared>, id: &str) -> Option<(Arc<Shared>, Option<String>)> {
-        let (registry, last, ids) = {
+        let (registry, last, reach) = {
             let inner = shared.agents.lock();
             let agent = inner.agents.get(id)?;
             let scope = match &agent.access {
@@ -443,40 +452,72 @@ impl Agents {
                 Scope::Separate => Arc::clone(&agent.desktop.as_ref()?.registry),
                 Scope::Windows(_) | Scope::All => Arc::clone(shared),
             };
-            let ids = if let Scope::Windows(ids) = scope { Some(ids.clone()) } else { None };
-            (registry, agent.last.clone(), ids)
+            (registry, agent.last.clone(), Reach::of(scope))
         };
-        let target = registry.picture_window(last.as_deref(), ids.as_ref());
+        let target = registry.picture_window(last.as_deref(), &reach);
         Some((registry, target))
     }
 
     pub fn grant(shared: &Arc<Shared>, pid: i32, id: &str) -> Result<Grant, Value> {
         let inner = shared.agents.lock();
         let agent = inner.agents.get(id).filter(|a| a.pid == pid).ok_or_else(denied)?;
-        let mut grant =
-            Grant { registry: Arc::clone(shared), windows: None, display: None, changes: agent.changes.subscribe() };
-        match agent.scope()? {
-            Scope::Windows(ids) => grant.windows = Some(ids.clone()),
-            Scope::All => {}
+        let scope = agent.scope()?;
+        let (registry, display) = match scope {
+            Scope::Windows(_) | Scope::All => (Arc::clone(shared), None),
             Scope::Separate => {
                 let desktop = agent.desktop.as_ref().ok_or_else(cancelled)?;
-                grant.registry = Arc::clone(&desktop.registry);
-                grant.display = Some(desktop.display.clone());
+                (Arc::clone(&desktop.registry), Some(desktop.display.clone()))
             }
-        }
-        Ok(grant)
+        };
+        Ok(Grant { registry, reach: Reach::of(scope), display, changes: agent.changes.subscribe() })
     }
 
     pub fn acted(&self, id: &str, grant: &Grant, window: &str) {
         let app = grant.registry.app(window);
         if let Some(agent) = self.lock().agents.get_mut(id)
             && !grant.changes.has_changed().unwrap_or(true)
-            && (agent.last.as_deref() != Some(window) || agent.app != app)
         {
-            agent.last = Some(window.to_owned());
-            agent.app = app;
-            self.changes.send_replace(());
+            agent.acted = Some(Instant::now());
+            if agent.last.as_deref() != Some(window) || agent.app != app {
+                agent.last = Some(window.to_owned());
+                agent.app = app;
+                self.changes.send_replace(());
+            }
+            self.marks.send_replace(());
         }
+    }
+
+    /// Changes whenever `marks` may.
+    pub fn shared_windows(&self) -> watch::Receiver<()> {
+        self.marks.subscribe()
+    }
+
+    /// The agents at work in the user's windows, as `window.marks` takes them, and when the first of them counts as
+    /// quiet.
+    pub fn marks(&self, shared: &Shared) -> (Value, Option<Instant>) {
+        let now = Instant::now();
+        let mut quiet: Option<Instant> = None;
+        let mut agents = Vec::new();
+        {
+            let inner = self.lock();
+            for (id, agent) in &inner.agents {
+                let Access::Running(scope @ (Scope::Windows(_) | Scope::All)) = &agent.access else { continue };
+                let until = agent.acted.map(|t| t + WORKS_FOR).filter(|t| *t > now);
+                quiet = quiet.into_iter().chain(until).min();
+                agents.push((id.clone(), agent.name.clone(), Reach::of(scope), until.and(agent.last.clone())));
+            }
+        }
+        let agents = agents
+            .into_iter()
+            .map(|(id, name, reach, at)| json!({"agent":id,"name":name,"windows":shared.windows_in(&reach),"at":at}))
+            .collect();
+        (agents, quiet)
+    }
+
+    /// An agent came, went, or got another access.
+    fn notify(&self) {
+        self.changes.send_replace(());
+        self.marks.send_replace(());
     }
 
     pub fn answer(shared: &Arc<Shared>, request: &Value) -> Value {
@@ -530,7 +571,7 @@ impl Agents {
         } else if forget {
             dirty = remembered.remove(&agent.program);
         }
-        agents.changes.send_replace(());
+        agents.notify();
         if dirty && let Err(e) = save(remembered) {
             if !forget {
                 remembered.remove(&agent.program);
@@ -582,7 +623,7 @@ impl Agents {
             changed |= agent.transition(event.clone());
         }
         if changed {
-            self.changes.send_replace(());
+            self.notify();
         }
     }
 

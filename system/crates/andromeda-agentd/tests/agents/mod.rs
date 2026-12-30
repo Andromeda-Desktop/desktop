@@ -1,3 +1,4 @@
+mod marks;
 mod shell;
 use std::os::fd::OwnedFd;
 use std::path::PathBuf;

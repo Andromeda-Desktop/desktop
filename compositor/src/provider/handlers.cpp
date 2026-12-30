@@ -289,6 +289,10 @@ namespace andromeda {
       return context.windows();
     }
 
+    std::expected<window_marks::Result, Error> handle(Context& context, const window_marks::Args& args) {
+      return context.marks().set(args.agents);
+    }
+
     std::expected<window_focus::Result, Error> handle(Context& context, const window_focus::Args& args) {
       const auto view = context.resolveWindow(args.id, window_focus::kExample);
       if (!view) {

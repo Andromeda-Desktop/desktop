@@ -1190,6 +1190,7 @@ core_sources = files(
   'src/view/view.cpp',
   'src/view/close_snapshots.cpp',
   'src/view/commit_look.cpp',
+  'src/view/agent_mark.cpp',
   'src/view/decoration.cpp',
   'src/view/effects.cpp',
   'src/view/presentation.cpp',
@@ -1273,6 +1274,7 @@ core_sources = files(
   'src/provider/handlers.cpp',
   'src/provider/late_replies.cpp',
   'src/provider/agent_input.cpp',
+  'src/provider/agent_marks.cpp',
 )
 
 andromeda_core_deps = [

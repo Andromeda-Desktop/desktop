@@ -1,15 +1,16 @@
 #pragma once
 
 #include "compositor_actions.h"
-#include "provider/late_replies.h"
 #include "protocols/ipc_channel.h"
 #include "provider/agent_input.h"
+#include "provider/agent_marks.h"
+#include "provider/late_replies.h"
 
 #include <cstdint>
 #include <expected>
-#include <optional>
 #include <memory>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -31,10 +32,12 @@ namespace andromeda {
 
   class ProviderContext {
   public:
-    explicit ProviderContext(Server& server) : m_server(&server), m_waits(server), m_pictures(server), m_input(*this) {}
+    explicit ProviderContext(Server& server)
+        : m_server(&server), m_waits(server), m_pictures(server), m_input(*this), m_marks(*this) {}
 
     [[nodiscard]] Server& server() const { return *m_server; }
     [[nodiscard]] AgentInput& input() { return m_input; }
+    [[nodiscard]] AgentMarks& marks() { return m_marks; }
     [[nodiscard]] ChangeWaits& waits() { return m_waits; }
     [[nodiscard]] WindowPictures& pictures() { return m_pictures; }
 
@@ -62,6 +65,7 @@ namespace andromeda {
     ChangeWaits m_waits;
     WindowPictures m_pictures;
     AgentInput m_input;
+    AgentMarks m_marks;
   };
 
   // The provider socket ($XDG_RUNTIME_DIR/andromeda-provider-<display>.sock): JSON lines, see tools/idl/gen.py and
