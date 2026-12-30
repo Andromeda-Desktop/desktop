@@ -2195,6 +2195,9 @@ namespace andromeda {
       m_sleepWatch->ready();
     }
     if (!sleeping) {
+      if (m_device.session() == nullptr || m_device.session()->active) {
+        replaceLostRenderer();
+      }
       darkenForSleep(false);
       for (const auto& output : outputs()) {
         output->noteResume();
@@ -2211,6 +2214,7 @@ namespace andromeda {
                 return 0;
               }
               bool stalled = false;
+              bool restarted = false;
               for (const auto& output : server->outputs()) {
                 if (const std::optional<std::string> stall = output->resumeStall()) {
                   stalled = true;
@@ -2218,6 +2222,10 @@ namespace andromeda {
                       "output '{}': no frame presented {} ms after resume ({}, render_busy={})",
                       output->wlr()->name, kResumeCheckMs, *stall, fx_renderer_busy_since_ns(server->m_device.renderer()) != 0
                   );
+                  if (!server->m_resumeRestarted && output->restartFlips()) {
+                    kLog.warn("output '{}': its page flip was lost; switched it off and on", output->wlr()->name);
+                    restarted = true;
+                  }
                 }
               }
               // A lock client that waits on an unanswered frame callback never draws again: a frozen lock screen.
@@ -2240,11 +2248,20 @@ namespace andromeda {
                 kLog.info("resume check: every shown output presented a frame");
               }
               requestLogSync();
+              if (restarted) {
+                server->m_resumeRestarted = true;
+                wl_event_source_timer_update(server->m_resumeCheckTimer, kResumeCheckMs);
+              } else if (stalled && greeterMode()) {
+                // Nobody is logged in here, so a new greeter loses nothing: greetd starts one when this one ends.
+                kLog.error("the login screen is stuck after the sleep; ending it for a new one");
+                wl_display_terminate(server->m_device.display());
+              }
               return 0;
             },
             this
         );
       }
+      m_resumeRestarted = false;
       wl_event_source_timer_update(m_resumeCheckTimer, kResumeCheckMs);
     }
     if (m_notifySocket.empty()) {
@@ -2858,15 +2875,19 @@ namespace andromeda {
       // Under greetd's hand-off the greeter stays up after its client finishes, until greetd ends the greeter session
       // once the user session drew its first frame: exiting earlier leaves no DRM master, and the kernel puts its
       // console back on screen. The session process is our parent, so its exit ends us.
+      // A greeter that failed started no session, so greetd ends nobody: staying would leave its last frame on screen
+      // with no pointer and no way to log in. Ending here makes greetd start a new greeter.
       const bool handoff = std::getenv("GREETD_HANDOFF") != nullptr;
       if (handoff) {
         prctl(PR_SET_PDEATHSIG, SIGTERM);
       }
-      m_greeterChild = std::make_unique<GreeterChild>(wl_display_get_event_loop(m_device.display()), startupCmd, [this, handoff] {
-        if (!handoff) {
-          wl_display_terminate(m_device.display());
-        }
-      });
+      m_greeterChild = std::make_unique<GreeterChild>(
+          wl_display_get_event_loop(m_device.display()), startupCmd, [this, handoff](bool endedWell) {
+            if (!handoff || !endedWell) {
+              wl_display_terminate(m_device.display());
+            }
+          }
+      );
       return m_greeterChild->running();
     }
     if (startupCmd != nullptr) {

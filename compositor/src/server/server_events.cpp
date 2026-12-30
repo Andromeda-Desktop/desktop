@@ -688,6 +688,18 @@ namespace andromeda {
     }
   }
 
+  void Server::replaceLostRenderer() {
+    if (m_sessionState.stopping()) {
+      return;
+    }
+    if (m_rendererRecoveryIdle != nullptr) {
+      wl_event_source_remove(std::exchange(m_rendererRecoveryIdle, nullptr));
+    } else if (!fx_renderer_context_lost(m_device.renderer())) {
+      return;
+    }
+    recreateRenderer();
+  }
+
   void Server::startRenderThread() {
     fx_renderer_set_event_loop(m_device.renderer(), wl_display_get_event_loop(m_device.display()));
     const char* env = std::getenv("ANDROMEDA_RENDER_THREAD");
@@ -784,6 +796,13 @@ namespace andromeda {
 
     wlr_allocator_destroy(oldAllocator);
     wlr_renderer_destroy(oldRenderer);
+    // The old renderer took the pointer's picture with it, and wlroots sets none until the next change of shape.
+    if (m_cursor != nullptr) {
+      m_cursor->restorePlane();
+    }
+    for (const auto& output : outputs()) {
+      output->relightAfterReset();
+    }
 
     kLog.info("renderer recreated");
   }

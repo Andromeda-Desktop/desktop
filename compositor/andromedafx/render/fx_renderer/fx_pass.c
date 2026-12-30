@@ -6549,6 +6549,10 @@ void fx_renderer_whole_corner_textures_for_test(struct wlr_renderer* renderer, b
   fx_get_renderer(renderer)->whole_corner_textures_for_test = whole;
 }
 
+#ifndef GL_PURGED_CONTEXT_RESET_NV
+#define GL_PURGED_CONTEXT_RESET_NV 0x92BB
+#endif
+
 static const char* reset_status_str(GLenum status) {
   switch (status) {
   case GL_GUILTY_CONTEXT_RESET_KHR:
@@ -6557,9 +6561,34 @@ static const char* reset_status_str(GLenum status) {
     return "innocent";
   case GL_UNKNOWN_CONTEXT_RESET_KHR:
     return "unknown";
+  case GL_PURGED_CONTEXT_RESET_NV:
+    return "video memory purged";
   default:
     return "<invalid>";
   }
+}
+
+// With the renderer's context current. NVIDIA reports a purge once.
+static bool context_lost(struct fx_renderer* renderer) {
+  const GLenum status = renderer->procs.glGetGraphicsResetStatusKHR();
+  if (status == GL_NO_ERROR) {
+    return false;
+  }
+  wlr_log(WLR_ERROR, "GPU reset (%s)", reset_status_str(status));
+  return true;
+}
+
+bool fx_renderer_context_lost(struct wlr_renderer* wlr_renderer) {
+  struct fx_renderer* renderer = fx_get_renderer(wlr_renderer);
+  struct wlr_egl_context previous;
+  if (renderer->procs.glGetGraphicsResetStatusKHR == NULL
+      || !fx_renderer_context_home(wlr_renderer)
+      || !wlr_egl_make_current(renderer->egl, &previous)) {
+    return false;
+  }
+  const bool lost = context_lost(renderer);
+  wlr_egl_restore_context(&previous);
+  return lost;
 }
 
 struct fx_gles_render_pass* fx_begin_buffer_pass(
@@ -6578,9 +6607,7 @@ struct fx_gles_render_pass* fx_begin_buffer_pass(
   buffer->output_generation = 0;
 
   if (renderer->procs.glGetGraphicsResetStatusKHR) {
-    GLenum status = renderer->procs.glGetGraphicsResetStatusKHR();
-    if (status != GL_NO_ERROR) {
-      wlr_log(WLR_ERROR, "GPU reset (%s)", reset_status_str(status));
+    if (context_lost(renderer)) {
       wl_signal_emit_mutable(&renderer->wlr_renderer.events.lost, NULL);
       return NULL;
     }

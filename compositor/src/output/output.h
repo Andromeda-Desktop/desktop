@@ -200,6 +200,9 @@ namespace andromeda {
     // DPMS power is independent of logical enablement. A powered-off output
     // stays in the logical layout with its workspace and windows intact.
     [[nodiscard]] bool setPowered(bool powered);
+    // With a new renderer: the modeset again that failed because the GPU context was lost. After a sleep that is what
+    // lights the screen, and nothing else would try it.
+    void relightAfterReset();
     // A closed lid powers a built-in panel off on top of the DPMS request; opening it restores that request.
     [[nodiscard]] bool setLidDark(bool dark);
     // Going to sleep powers every output off before user processes are frozen; resume restores the other requests.
@@ -377,6 +380,9 @@ namespace andromeda {
     // Resume redraws every shown output once; resumeStall then names the frame state of one that presented nothing.
     void noteResume();
     [[nodiscard]] std::optional<std::string> resumeStall() const;
+    // Ends the wait for a page flip whose event a sleep lost: every later frame waits behind it, so the screen stays
+    // on its last picture. False when the output waits for no flip.
+    bool restartFlips();
     // Commit this custom mode and arrange around it. `refreshMHz` paces frames; 0 keeps the backend's default.
     void applyMode(int width, int height, int refreshMHz = 0);
     void handleExternalConfigChange();
@@ -630,6 +636,7 @@ namespace andromeda {
 #endif
     bool m_desktopEnabled = true;
     bool m_dpmsOff = false;
+    bool m_unlit = false; // off because its modeset failed, not because something asked for it
     bool m_lidDark = false;
     bool m_sleepDark = false;
     bool m_modeFallbackWarned = false;
@@ -706,6 +713,7 @@ namespace andromeda {
     std::vector<ForeignPlane> m_foreignPlanes; // until the first present
     bool m_awaitingFirstFrame = false;
     wl_event_source* m_heldFrameTimer = nullptr;
+    int m_heldFrameLooks = 0; // looks past kHeldFrameMs that found the desktop empty
     std::unique_ptr<ScreenFreeze> m_freeze;
     HeldFramePhase m_heldFramePhase = HeldFramePhase::Gone;
     // The frame clock at the login cross's last step, ms; empty before its first.

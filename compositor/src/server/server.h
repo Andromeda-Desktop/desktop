@@ -848,6 +848,8 @@ namespace andromeda {
     void updateSeatCapabilities() override;
     void beginSessionLock(wlr_session_lock_v1* lock);
     void recreateRenderer();
+    // Before a modeset after a sleep: with a lost GPU context it would fail, and the screen would stay dark.
+    void replaceLostRenderer();
     // GPU submits run off the main thread; ANDROMEDA_RENDER_THREAD=0 keeps them on it.
     void startRenderThread();
     void applyConfig(const ConfigEffects& effects);
@@ -1198,6 +1200,7 @@ namespace andromeda {
     SubmitWatch m_submitWatch;
     // One-shot after resume: logs each output that should show something and presented nothing.
     wl_event_source* m_resumeCheckTimer = nullptr;
+    bool m_resumeRestarted = false; // the check since this resume restarted an output's flips once
     // The session compositor's logind PrepareForSleep feed: Sleep and Resume for applyActivity, and the watchdog pause.
     std::unique_ptr<SleepWatch> m_sleepWatch;
     void onPrepareForSleep(bool sleeping);

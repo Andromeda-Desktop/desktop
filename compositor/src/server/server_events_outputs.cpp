@@ -206,6 +206,8 @@ namespace andromeda {
       // Before the Output exists: adding it to the layout advertises the name to clients, and it cannot change after.
       wlr_output_set_name(output, m_pendingOutputName.c_str());
     }
+    // After a sleep with a VT switch every screen is a new one, and its first modeset needs a renderer that works.
+    replaceLostRenderer();
     m_screens.add(std::make_unique<Output>(m_model, output));
     applyConfiguredMirrors();
     m_displaced.scheduleRestore();
