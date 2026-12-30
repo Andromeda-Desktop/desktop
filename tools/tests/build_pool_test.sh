@@ -58,6 +58,11 @@ sized() { # <cores> <total MB> <jobs>
   ((got == $3)) || { echo "FAIL: $1 cores and $2 MB run $got jobs at once, not $3"; return 1; }
 }
 
+env_sized() { # <MB of the largest file> <sized arg...>
+  export DESKTOP_BUILD_FILE_MB=$1
+  sized "${@:2}"
+}
+
 slice() { # <MB the builds use>
   echo "anon $(($1 * 1048576))" > stat.new
   mv stat.new memory.stat
@@ -94,8 +99,10 @@ part() { # <name> <function> [arg...]
 }
 part shared shared
 part killed killed
-part small sized 4 8000 3
-part little_memory sized 16 8000 6
+part small sized 4 8000 2
+part middle sized 16 16000 6
+part little_memory sized 16 8000 2
+part little_memory_clang env_sized 1000 16 8000 4
 part least sized 2 2000 1
 part short_memory short machine 3 8 32000 1000
 part near_the_limit short slice 1 15500

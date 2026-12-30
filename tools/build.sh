@@ -14,13 +14,21 @@
 set -uo pipefail
 meminfo=${DESKTOP_BUILD_MEMINFO:-/proc/meminfo}
 mem_mb() { awk -v name="$1:" '$1 == name { print int($2 / 1024) }' "$meminfo"; }
-# The largest files of the shell take 0.8 to 0.95 GB to compile.
-job_mb=1000
+# The largest files take 2 GB to compile with GCC and 1 GB with clang, the others less than job_mb. A build can start with
+# the largest, and what runs together must fit below the limit: past it none of them gets on, so none ends and gives its
+# memory back.
+file_mb=${DESKTOP_BUILD_FILE_MB:-2000}
+job_mb=900
 total_mb=$(mem_mb MemTotal)
 cgroup=${DESKTOP_BUILD_CGROUP:-/sys/fs/cgroup$(sed -n 's|^0::\(.*/desktop-build\.slice\)/.*|\1|p' /proc/self/cgroup)}
 cores=${DESKTOP_BUILD_CORES:-$(nproc)}
 cores=$((cores - cores / 4))
-jobs=$((total_mb * 3 / 4 / job_mb))
+high_mb=$((total_mb / 2))
+if ((high_mb < 2 * file_mb)); then
+  jobs=$((high_mb / file_mb))
+else
+  jobs=$((2 + (high_mb - 2 * file_mb) / job_mb))
+fi
 ((jobs <= cores)) || jobs=$cores
 ((jobs >= 1)) || jobs=1
 # room_mb: the memory left for more jobs. The machine keeps an eighth of its own, and the builds one job's worth below
@@ -136,14 +144,18 @@ if [ -n "${DESKTOP_BUILD_DIR_HELD:-}" ]; then
       exit 0
     fi
   fi
-  systemctl --user set-property --runtime desktop-build.slice MemoryHigh=$((total_mb / 2))M MemoryMax=$((total_mb * 5 / 8))M MemorySwapMax=$((total_mb / 8))M 2> /dev/null || true
+  systemctl --user set-property --runtime desktop-build.slice MemoryHigh=${high_mb}M MemoryMax=$((total_mb * 5 / 8))M MemorySwapMax=$((total_mb / 8))M 2> /dev/null || true
   last=$SECONDS
+  if [ -n "$dir" ] && grep -qs 'clang++' "$dir/build.ninja"; then file_mb=1000; fi
+  # Too few jobs to share: builds take turns.
+  slots=(0 1)
+  ((jobs >= 6)) || slots=(0)
   while :; do
-    for s in 0 1; do
+    for s in "${slots[@]}"; do
       started=$(date +%s%N)
       flock -n -E 75 --close "/tmp/desktop-build.$s.lock" \
         systemd-run --user --scope --quiet --collect --expand-environment=no --slice=desktop-build.slice --unit="desktop-build-$s-$$-$started" --description="build: ${*:1:3}" \
-        --setenv=DESKTOP_BUILD_LOCKED=1 --setenv=DESKTOP_SCOPED=1 --setenv=DESKTOP_BUILD_POOL=/tmp/desktop-build.pool \
+        --setenv=DESKTOP_BUILD_LOCKED=1 --setenv=DESKTOP_SCOPED=1 --setenv=DESKTOP_BUILD_POOL=/tmp/desktop-build.pool --setenv=DESKTOP_BUILD_FILE_MB="$file_mb" \
         taskset -c "0-$((cores - 1))" "$0" "$@"
       rc=$?
       if [ "$rc" -ne 75 ]; then
