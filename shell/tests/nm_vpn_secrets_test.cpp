@@ -3,6 +3,7 @@
 #include "dbus/network/openvpn_import.h"
 #include "dbus/network/vpn_notes.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -126,7 +127,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(nm_vpn_secrets) {
   testHints();
   testDataWithoutHints();
   testWireguard();

@@ -6,6 +6,7 @@
 #include "render/scene/input_dispatcher.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/controls/virtual_list_view.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -237,7 +238,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(virtual_list_view) {
   aHeaderScrollsWithTheItems();
   theFocusedItemStaysAndTabGoesOn();
   scrollingMeasuresNothing();

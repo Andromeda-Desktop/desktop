@@ -3,11 +3,12 @@
 
 #include "system/screen_on_time.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cmath>
 #include <vector>
 
-int main() {
+TEST_MAIN(screen_on_time) {
   using State = ScreenActivityLog::State;
   // Newest first, as UPower sends it: charged to full, unplugged at 1000, an hour screen-on, then two hours off.
   std::vector<UPowerHistoryPoint> points = {

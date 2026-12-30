@@ -1,6 +1,7 @@
 #include "security/encrypted_file_store.h"
 #include "security/secure_key.h"
 #include "util/file_utils.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <array>
@@ -331,7 +332,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(security_primitives) {
   if (!expect(security::initializeSecurityPrimitives(), "libsodium initialization failed")) {
     return 1;
   }

@@ -2,6 +2,7 @@
 #include "async_file_wait.h"
 #include "config/state_store.h"
 #include "test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <filesystem>
@@ -328,7 +329,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(state_store) {
   stringArraysRoundTripAndRejectInvalidState();
   damagedFileIsKeptBesideTheNewOne();
   damagedFileBehindALinkIsKept();

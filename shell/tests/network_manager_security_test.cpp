@@ -1,6 +1,7 @@
 #include "dbus/network/network_manager_security.h"
 #include "dbus/network/network_types.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 namespace {
 
@@ -18,7 +19,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(network_manager_security) {
   TEST_CHECK(!network_manager_security::supportsSae(0U));
   TEST_CHECK(!network_manager_security::supportsSae(0x00000100U));
   TEST_CHECK(network_manager_security::supportsSae(0x00000400U));

@@ -3,6 +3,7 @@
 #include "shell/live_activity/live_places.h"
 
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <optional>
 #include <string>
@@ -22,7 +23,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(live_places) {
   const std::vector<bool> rests{true, true, false}; // weather, next event, nothing
 
   {

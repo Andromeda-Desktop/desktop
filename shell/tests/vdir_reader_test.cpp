@@ -1,4 +1,5 @@
 #include "calendar/vdir_reader.h"
+#include "tests/test_main.h"
 
 #include <atomic>
 #include <chrono>
@@ -243,7 +244,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(vdir_reader) {
   bool ok = true;
   ok &= testNestedDiscovery();
   ok &= testDirectCollectionDiscovery();

@@ -2,6 +2,7 @@
 #include "shell/settings/duration_choices.h"
 #include "shell/settings/notification_apps.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <array>
 #include <cctype>
@@ -81,7 +82,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(settings_duration_choices) {
   testStoredValueIsKept();
   testUnits();
   testRuleNames();

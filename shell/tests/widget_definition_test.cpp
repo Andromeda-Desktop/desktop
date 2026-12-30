@@ -32,6 +32,7 @@
 #include "shell/bar/bar_widget_registry.h"
 #include "shell/desktop/desktop_widget_settings_registry.h"
 #include "system/format_units.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -107,7 +108,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(widget_definition) {
   const BatteryConfig batteryConfig;
 
   checkDefinition("active_window", activeWindowWidgetDefinition);

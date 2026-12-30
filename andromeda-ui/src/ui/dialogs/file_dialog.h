@@ -57,6 +57,8 @@ public:
   [[nodiscard]] static std::function<void()> settle(std::optional<std::filesystem::path> result);
   static void cancelIfPending();
   static void setLastBrowsedDirectory(std::filesystem::path directory) noexcept;
+  // For a dialog that picks pictures: the last browsed folder, before the first one Pictures instead of home.
+  [[nodiscard]] static std::filesystem::path pictureStartDirectory();
 
   [[nodiscard]] static const FileDialogOptions& currentOptions();
 };

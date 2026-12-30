@@ -2,10 +2,12 @@
 
 #include "config/config_types.h"
 #include "shell/desktop/desktop_widget_services.h"
+#include "ui/dialogs/layer_popup_host.h"
 #include "widgets/placed_widgets.h"
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 
@@ -60,6 +62,8 @@ public:
   void setLockEditorDepthCallback(std::function<void(const std::string&)> callback);
   void onDepthMasksChanged();
 
+  // The lock screen editor as the parent of a dialog.
+  [[nodiscard]] std::optional<LayerPopupParentContext> popupParentContextForSurface(Surface* surface) const;
   [[nodiscard]] bool isEditing() const noexcept;
   bool onPointerEvent(const PointerEvent& event);
   void onKeyboardEvent(const KeyboardEvent& event);

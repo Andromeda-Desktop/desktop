@@ -9,6 +9,7 @@
 #include "shell/shortcuts/shortcut_registry.h"
 #include "shell/shortcuts/shortcut_services.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -117,7 +118,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(control_center_tiles) {
   checkQuickFooter();
   checkStoredTiles();
   checkTileGrid();

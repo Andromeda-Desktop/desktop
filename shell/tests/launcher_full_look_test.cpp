@@ -5,14 +5,16 @@
 #include "launcher/launcher_settings.h"
 #include "shell/launcher/launcher_panel.h"
 #include "shell/panel/panel_manager.h"
+#include "tests/launcher_panel_test_access.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <filesystem>
 #include <string>
 #include <unistd.h>
 
-class LauncherPanelTestAccess {
+class LauncherPanelTestAccess::FullLook {
 public:
   static void open(LauncherPanel& panel, bool apps) {
     panel.m_browserMode = true;
@@ -49,9 +51,9 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(launcher_full_look) {
   using View = LauncherDefaultView;
-  using Access = LauncherPanelTestAccess;
+  using Access = LauncherPanelTestAccess::FullLook;
   const auto home = std::filesystem::temp_directory_path() / ("launcher-full-look-" + std::to_string(::getpid()));
   std::filesystem::create_directories(home);
   for (const char* name : {"ANDROMEDA_CONFIG_HOME", "ANDROMEDA_STATE_HOME", "HOME"}) {

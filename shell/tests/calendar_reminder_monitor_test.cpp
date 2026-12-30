@@ -10,6 +10,7 @@
 #include "i18n/i18n_service.h"
 #include "notification/notification_manager.h"
 #include "tests/async_file_wait.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -63,7 +64,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(calendar_reminder_monitor) {
   const auto root =
       std::filesystem::temp_directory_path() / ("noctalia-reminder-monitor-test-" + std::to_string(::getpid()));
   const auto configHome = root / "config";

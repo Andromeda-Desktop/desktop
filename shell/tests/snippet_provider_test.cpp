@@ -4,6 +4,7 @@
 #include "launcher/snippet_provider.h"
 #include "protocols/async_file_writer.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -16,7 +17,7 @@
 
 namespace fs = std::filesystem;
 
-int main() {
+TEST_MAIN(snippet_provider) {
   i18n::Service::instance().init("en");
 
   // The placeholders, once each and only these.

@@ -1,5 +1,6 @@
 #include "shell/session/session_end_phase.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdint>
 #include <random>
@@ -20,7 +21,7 @@ namespace {
 // Random overlay and runner event sequences against a model: the portal shows QueryEnd while a query is open,
 // Ending while the latest run has not failed, and Running only with neither; a failure of any other run changes
 // nothing.
-int main() {
+TEST_MAIN(session_end_phase) {
   using session_end::PortalState;
   const std::string actions[] = {"logout", "reboot", "shutdown"};
   for (std::uint32_t seed = 1; seed <= 200; ++seed) {

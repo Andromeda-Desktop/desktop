@@ -1,4 +1,5 @@
 #include "notification/notification_filter.h"
+#include "tests/test_main.h"
 
 #include <iostream>
 #include <string>
@@ -14,7 +15,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(notification_filter) {
   bool ok = true;
 
   const std::vector<std::string> blacklist = normalizeNotificationBlacklist({" Discord ", "discord", ""});

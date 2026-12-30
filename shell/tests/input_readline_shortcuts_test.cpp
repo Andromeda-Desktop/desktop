@@ -1,6 +1,7 @@
 #include "core/input/key_modifiers.h"
 #include "render/scene/input_area.h"
 #include "ui/controls/input.h"
+#include "tests/test_main.h"
 
 #include <print>
 #include <string>
@@ -36,7 +37,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(input_readline_shortcuts) {
   bool ok = true;
 
   // Ctrl+A: move the caret to the start of the field.

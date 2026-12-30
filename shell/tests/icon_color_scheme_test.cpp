@@ -1,5 +1,6 @@
 #include "render/core/icon_color_scheme.h"
 #include "render/core/image_file_loader.h"
+#include "tests/test_main.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -38,7 +39,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(icon_color_scheme) {
   const fs::path root = fs::temp_directory_path() / ("icon_color_scheme_test_" + std::to_string(::getpid()));
   const fs::path themed = root / "theme" / "apps";
   const fs::path other = root / "other";

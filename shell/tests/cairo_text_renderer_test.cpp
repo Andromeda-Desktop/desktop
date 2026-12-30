@@ -1,5 +1,6 @@
 #include "render/text/cairo_text_renderer.h"
 #include "render/text/pango_caret.h"
+#include "tests/test_main.h"
 
 #include <pango/pangocairo.h>
 
@@ -500,7 +501,7 @@ namespace {
   }
 }  // namespace
 
-int main() {
+TEST_MAIN(cairo_text_renderer) {
   CairoTextRenderer renderer;
   renderer.initialize(nullptr, nullptr);
 

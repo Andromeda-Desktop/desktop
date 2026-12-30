@@ -7,6 +7,7 @@
 #include "platform/surface.h"
 #include "render/animation/animation_manager.h"
 #include "render/backend/native_egl_window.h"
+#include "tests/test_main.h"
 
 #include <array>
 #include <cstdint>
@@ -78,7 +79,7 @@ namespace {
   enum class Input : std::uint8_t { Present, Frame, TickRequest, Drain };
 } // namespace
 
-int main() {
+TEST_MAIN(surface_presence) {
   constexpr std::array kPresences{
       SurfacePresence::Shown, SurfacePresence::Occluded, SurfacePresence::Hidden, SurfacePresence::Off
   };

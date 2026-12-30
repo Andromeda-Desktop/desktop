@@ -10,6 +10,8 @@
 
 #include <glib.h>
 
+#include <utility>
+
 namespace {
   constexpr Logger kLog("wallpaper");
   constexpr auto kSettingsAppId = "dev.andromeda.Settings";
@@ -23,6 +25,7 @@ WallpaperApp::~WallpaperApp() { destroyWindows(); }
 
 void WallpaperApp::startup() {
   loop().addSource(&m_thumbnails);
+  m_chooser = std::make_unique<desk::FileChooser>(bus());
   if (SessionBus* session = bus()) {
     m_client = std::make_unique<WallpaperClient>(*session, [this] {
       if (m_panel != nullptr) {
@@ -46,8 +49,9 @@ AppWindow& WallpaperApp::createWindow() {
       .header = false,
   });
   m_panel = std::make_unique<WallpaperPanel>(
-      window, loop(), m_thumbnails, m_scanner, m_client.get(), [this] { openSettings(); }
+      window, loop(), m_thumbnails, m_scanner, m_client.get(), *m_chooser, [this] { openSettings(); }
   );
+  m_panel->showLockScreen(std::exchange(m_openAtLockScreen, false));
   window.setContentBuilder([this](Renderer& renderer, float width, float height) {
     return m_panel->build(renderer, width, height);
   });
@@ -59,7 +63,7 @@ void WallpaperApp::windowClosed(AppWindow& /*window*/) { m_panel.reset(); }
 
 void WallpaperApp::windowSurfaceLost(AppWindow& /*window*/) {
   if (m_panel != nullptr) {
-    m_panel->dropNodes();
+    m_panel->surfaceLost();
   }
 }
 
@@ -68,6 +72,14 @@ void WallpaperApp::gpuLost() { m_thumbnails.abandonGpuResources(); }
 void WallpaperApp::action(
     const std::string& name, const std::vector<std::string>& parameter, const std::string& activationToken
 ) {
+  if (name == wallpaper_wire::kLockScreenAction) {
+    if (m_panel != nullptr) {
+      m_panel->showLockScreen(true);
+    }
+    m_openAtLockScreen = m_panel == nullptr;
+    activate(activationToken);
+    return;
+  }
   if (name != "toggle") {
     DeskApp::action(name, parameter, activationToken);
     return;

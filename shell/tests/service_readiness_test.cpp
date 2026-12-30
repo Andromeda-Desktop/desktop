@@ -1,4 +1,5 @@
 #include "core/sys/sys.h"
+#include "tests/test_main.h"
 
 #include <array>
 #include <cassert>
@@ -47,7 +48,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(service_readiness) {
   assert(sys::notifyServiceReady() == Ready::NotPending);
   assert(sys::notifyServiceStable() == Ready::NotPending);
   char tmp[] = "/tmp/andromeda-ready.XXXXXX";
@@ -61,4 +62,5 @@ int main() {
   sys::takeServiceNotifySocket();
   assert(sys::notifyServiceReady() == Ready::Failed && errno == EINVAL);
   assert(sys::notifyServiceReady() == Ready::Failed && errno == EINVAL);
+  return 0;
 }

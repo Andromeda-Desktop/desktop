@@ -1,10 +1,11 @@
 #include "pipewire/privacy_capture_classification.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 using noctalia::pipewire::isPrivacyAudioCaptureConsumer;
 using noctalia::pipewire::PrivacyAudioConsumerProperties;
 
-int main() {
+TEST_MAIN(privacy_capture_classification) {
   TEST_CHECK(isPrivacyAudioCaptureConsumer({.mediaClass = "Stream/Input/Audio"}));
 
   TEST_CHECK(!isPrivacyAudioCaptureConsumer({

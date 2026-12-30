@@ -7,6 +7,7 @@
 #include "shell/desktop/desktop_widget_settings_registry.h"
 #include "widgets/lockscreen_login_box.h"
 #include "shell/bar/bar_widget_registry.h"
+#include "tests/test_main.h"
 
 #include <map>
 #include <print>
@@ -84,7 +85,7 @@ namespace {
 
 } // namespace
 
-int main(int argc, char** argv) {
+TEST_MAIN(settings_scopes) {
   if (argc != 2) {
     std::println(stderr, "usage: settings_scopes_test <settings-scopes.toml>");
     return 2;

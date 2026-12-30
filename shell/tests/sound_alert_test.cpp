@@ -1,6 +1,7 @@
 // An alert (a timer that ended) finds its sound with the shell's sounds turned off; nothing plays here, there is no server.
 #include "pipewire/sound_player.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdint>
 #include <cstdlib>
@@ -38,7 +39,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(sound_alert) {
   const auto root = std::filesystem::temp_directory_path() / std::format("andromeda-sound-alert-{}", ::getpid());
   const auto theme = root / "sounds" / "freedesktop";
   std::filesystem::create_directories(theme / "stereo");
@@ -59,4 +60,5 @@ int main() {
   }
   pw_deinit();
   std::filesystem::remove_all(root);
+  return 0;
 }
