@@ -57,6 +57,22 @@ if ((${#link_bins[@]})); then
   git -C "$ROOT/link" ls-files -co --exclude-standard -z |
     rsync -a --from0 --files-from=- "$ROOT/link/" "$OUT/src/link/"
   link_mount=(-v "$CACHE/link-target:/src/link/target" -e "LINK_BINS=${link_bins[*]}" -e "LINK_WINDOW=$link_window")
+  if [[ -n $link_window ]]; then
+    # Release Link is an external, statically linked application: use the desktop SDK named by
+    # this Link checkout, not the desktop under test. The compositor/shell still come from ROOT.
+    sdk_pin=$(cat "$ROOT/link/dist/window/libdesk-commit")
+    [[ $sdk_pin =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid Link window SDK commit' >&2; exit 2; }
+    sdk_src=$(mktemp -d "$OUT/link-window-sdk.XXXXXXXX")
+    trap 'rm -rf -- "$sdk_src"' EXIT
+    if ! git -C "$ROOT" cat-file -e "$sdk_pin^{commit}" 2>/dev/null; then
+      # Shallow CI checkouts normally lack the historical SDK. Fetch only this object history;
+      # leave HEAD, branches, tags, FETCH_HEAD and the working tree alone.
+      git -C "$ROOT" fetch --no-tags --no-write-fetch-head --depth=1 origin "$sdk_pin"
+    fi
+    [[ $(git -C "$ROOT" rev-parse "$sdk_pin^{commit}") == "$sdk_pin" ]]
+    git -C "$ROOT" archive "$sdk_pin" | tar -x -C "$sdk_src"
+    link_mount+=(-v "$sdk_src:/link-window-sdk:ro")
+  fi
 fi
 # The same switches as in tools/ubuntu-build.sh: mold, and no debug info (same code and checks). Without debug info an
 # object does not name its build directory, so ccache serves the andromeda-ui of one app to every other.
@@ -118,6 +134,15 @@ docker run --rm --cgroupns=private --cap-add SYS_ADMIN --security-opt seccomp=un
   case ${UBUNTU_E2E_SHARD:-1/1} in 1/*) units=1 shell_tests=enabled ;; *) units= shell_tests=disabled ;; esac
   # An app builds its tests only for a script that starts one of them.
   tests_for() { case " $SCRIPTS " in *"/$1.sh "*) echo auto ;; *) echo disabled ;; esac; }
+  # Compile the same Link client the release workflow ships before the expensive desktop build.
+  # The official builder runs its own window tests and stages the executable beside the assets.
+  if [ -n "${LINK_WINDOW:-}" ]; then
+    export LINK_APP=/tmp/link-e2e-root/usr/lib/andromeda-link/andromeda-link-app
+    PATH=/usr/lib/rust-1.97/bin:$PATH CARGO_TARGET_DIR=/src/link/target \
+      link/dist/window/build.sh /link-window-sdk /tmp/link-e2e-root > /src/build.log 2>&1 || exit 10
+    test -x "$LINK_APP" || { echo "Missing staged Link window: $LINK_APP" >> /src/build.log; exit 10; }
+    step "pinned Link window"
+  fi
   { # The apps, daemons and helpers the scripts start, at the paths they look for. Files and Terminal link libghostty-vt.
     tools/build-libghostty.sh || exit 10
     (cd system && PATH=/usr/lib/rust-1.97/bin:$PATH cargo build) & cargo=$!
@@ -136,12 +161,6 @@ docker run --rm --cgroupns=private --cap-add SYS_ADMIN --security-opt seccomp=un
       esac
       setup "${dir%:*}" build --buildtype="${dir#*:}" -Dtests=$tests & setups+=($!)
     done
-    # The two tests of the Link GUI need the static SDK, not just the desktop shared library.
-    # Use a distinct build dir so switching shards cannot reuse a build configured without devel.
-    if [ -n "${LINK_WINDOW:-}" ]; then
-      setup andromeda-app-kit build-link-sdk --buildtype=release -Ddevel=true -Dandromeda-ui:dev_tokens=false \
-        --prefix=/tmp/link-e2e-sdk --libdir=lib & setups+=($!)
-    fi
     setup andromeda-app-kit build --buildtype=debug & setups+=($!)
     for pid in "${setups[@]}"; do wait "$pid" || exit 10; done
     step "set up" >&3
@@ -169,22 +188,6 @@ docker run --rm --cgroupns=private --cap-add SYS_ADMIN --security-opt seccomp=un
     done
     (cd link && PATH=/usr/lib/rust-1.97/bin:$PATH cargo build --locked --target-dir /src/link/target "${link_args[@]}") \
       >> /src/build.log 2>&1 || exit 10
-    if [ -n "${LINK_WINDOW:-}" ]; then
-      # Build the window from the very same Link checkout as the daemon. Install it to keep its assets beside it.
-      export LINK_APP=/tmp/link-e2e-root/usr/lib/andromeda-link/andromeda-link-app
-      (
-        set -e
-        export PATH=/usr/lib/rust-1.97/bin:$PATH CARGO_TARGET_DIR=/src/link/target
-        export PKG_CONFIG_PATH=/tmp/link-e2e-sdk/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}
-        meson compile -C andromeda-app-kit/build-link-sdk
-        meson install -C andromeda-app-kit/build-link-sdk --no-rebuild --tags devel
-        setup link/window build-e2e --buildtype=release --prefix=/usr --libdir=lib || exit 1
-        meson compile -C link/window/build-e2e andromeda-link-app
-        DESTDIR=/tmp/link-e2e-root meson install -C link/window/build-e2e --no-rebuild
-        test -x "$LINK_APP"
-      ) >> /src/build.log 2>&1
-      [ $? -eq 0 ] || exit 10
-    fi
     step Link
   fi
   if [ -n "$units" ]; then
