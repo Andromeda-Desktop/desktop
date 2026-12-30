@@ -4,6 +4,7 @@
 #include "shell/panel/panel.h"
 #include "shell/polkit/auth_dialog_state.h"
 #include "system/icon_resolver.h"
+#include "tokens/dialog.h"
 
 #include <cstdint>
 #include <functional>

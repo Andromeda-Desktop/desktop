@@ -159,6 +159,9 @@ namespace andromeda {
     static void requestFrameOn(wlr_output* output);
     // requestTick, likewise.
     static void requestTickOn(wlr_output* output);
+    // From when a frame built for the surface shows no earlier than `targetNs`. On several outputs the one that paces it
+    // decides.
+    [[nodiscard]] static uint64_t frameForTargetOf(const wlr_surface* surface, uint64_t targetNs, uint64_t nowNs);
     // Start of the refresh that `nowNs` lies in; `nowNs` itself without a fixed refresh rate.
     [[nodiscard]] uint64_t refreshStartNs(uint64_t nowNs) const;
     // Asks for a frame on behalf of persistent effects.
@@ -359,6 +362,10 @@ namespace andromeda {
     void setSyntheticPlaneCursorForTest(
         double x, double y, bool visible, std::uintptr_t image, int width, int height, int hotspotX, int hotspotY
     );
+    // Harness-only: headless outputs report the refresh their frame timer runs at.
+    static void setHeadlessRefreshForTest(bool on) { s_headlessRefreshNs = on ? 16'000'000 : 0; }
+    // Harness-only: the next frame of an output fails at its commit.
+    static void failNextFrameCommitForTest() { s_failNextFrameCommit = true; }
 #endif
     // True only for sessions needing separate cursor metadata
     [[nodiscard]] bool needsCursorCapturePacing() const;
@@ -401,6 +408,8 @@ namespace andromeda {
     bool holdForLateLatch();
     // The callbacks and the barriers that a frame taken early left for later.
     void sendHeldCallbacks();
+    // The committed frame has its content: updates that waited for that apply, and show in the next one.
+    void releaseLatched();
     // Whether a round of frame callbacks may go out now: one per refresh, so a client that draws a frame per callback
     // draws one per refresh, and one for each frame that asks to tear. Counts the round as sent. Always true without a
     // fixed refresh rate.
@@ -613,7 +622,10 @@ namespace andromeda {
     bool m_colorProfileWaits = false; // HDR was on at the last commit
     bool m_softwareCursorLocked = false;
     bool m_hadCursorPlane = false;
-    std::optional<int> m_cursorPlaneFrames;
+    // Frames until the cursor tries for a plane again. A new output starts with one try due: until its first modeset it
+    // has no CRTC, and the backend refuses the cursor a plane.
+    static constexpr int kCursorPlaneRetryFrames = 30;
+    std::optional<int> m_cursorPlaneFrames = kCursorPlaneRetryFrames;
     bool m_animationRenderLocked = false;
     // EBUSY page flips per one-second log window.
     struct {
@@ -627,6 +639,8 @@ namespace andromeda {
     CursorPlaneState m_lastCursorPlane{};
 #ifdef ANDROMEDA_TEST_IPC
     std::optional<CursorPlaneState> m_syntheticPlaneCursor;
+    inline static int s_headlessRefreshNs = 0;
+    inline static bool s_failNextFrameCommit = false;
 #endif
     bool m_desktopEnabled = true;
     bool m_dpmsOff = false;
@@ -650,6 +664,7 @@ namespace andromeda {
     // unknown, including under adaptive sync, whose refresh varies.
     uint64_t m_lastPresentNs = 0;
     uint64_t m_refreshNs = 0;
+    uint64_t m_flipNs = 0; // the vblank the last committed frame takes; 0 while unknown
     FrameDoneRounds m_frameDoneRounds;
     uint64_t m_lastPresentSeq = 0;
     uint64_t m_lastPresentHandledNs = 0;

@@ -11,6 +11,7 @@
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_row_pieces.h"
 #include "shell/settings/settings_selection_style.h"
+#include "tokens/settings.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"

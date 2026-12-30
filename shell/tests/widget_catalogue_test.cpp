@@ -19,13 +19,13 @@ namespace {
 
   void testEveryKindHasMetadataAndFactoryType() {
     const auto& entries = desktop_edit::catalogue();
-    TEST_CHECK(entries.size() == 19);
+    TEST_CHECK(entries.size() == 24);
 
     const std::set<std::string_view> expectedKinds{
         "clock",  "weather", "media_player", "calendar", "battery",          "focus",
         "photo",  "quick",   "notes",        "sysmon",   "audio_visualizer", "fancy_audio_visualizer",
         "button", "label",   "sticker",      "volume",   "month",            "world_clock",
-        "system",
+        "system", "todo",    "nepali_calendar", "countdown", "phone",          "recent_files",
     };
     // Every kind that the desktop can draw is in the gallery.
     const auto& factorySpecs = desktop_settings::desktopWidgetTypeSpecs();
@@ -91,7 +91,7 @@ namespace {
 
     // Category match.
     const auto devices = desktop_edit::search("devices");
-    TEST_CHECK(devices.size() == 6);
+    TEST_CHECK(devices.size() == 7);
 
     // No match.
     TEST_CHECK(desktop_edit::search("zzzznotawidget").empty());
@@ -102,14 +102,14 @@ namespace {
       return entry.type != "weather" && entry.type != "photo";
     };
     const auto all = desktop_edit::search("", withoutWeatherOrPhoto);
-    TEST_CHECK(all.size() == 17);
+    TEST_CHECK(all.size() == 22);
     TEST_CHECK(desktop_edit::search("weather", withoutWeatherOrPhoto).empty());
     // The sticker is found by its category.
     const auto photos = desktop_edit::search("photo", withoutWeatherOrPhoto);
     TEST_CHECK(photos.size() == 1 && photos[0]->type == "sticker");
 
     const auto timeEntries = desktop_edit::filterByCategory(desktop_edit::Category::Time);
-    TEST_CHECK(timeEntries.size() == 5);
+    TEST_CHECK(timeEntries.size() == 7);
     for (const auto* entry : timeEntries) {
       TEST_CHECK(entry->category == desktop_edit::Category::Time);
     }

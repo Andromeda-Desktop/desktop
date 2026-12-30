@@ -32,6 +32,7 @@
 #include "shell/osk/osk_overlay.h"
 #include "wallpaper/wallpaper_depth.h"
 #include "wayland/surface.h"
+#include "tokens/lock.h"
 
 #include <array>
 #include <cstdint>

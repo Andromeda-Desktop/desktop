@@ -13,6 +13,7 @@
 #include "shell/clock_icon.h"
 #include "shell/drag_hold.h"
 #include "system/icon_resolver.h"
+#include "tokens/bar.h"
 #include "ui/controls/context_menu.h"
 #include "ui/palette.h"
 #include "ui/popup_parent.h"

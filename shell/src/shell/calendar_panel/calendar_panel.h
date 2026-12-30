@@ -2,6 +2,7 @@
 
 #include "shell/calendar/calendar_page.h"
 #include "shell/panel/panel.h"
+#include "tokens/calendar.h"
 
 #include <optional>
 

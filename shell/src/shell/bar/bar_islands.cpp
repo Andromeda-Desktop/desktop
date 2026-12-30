@@ -32,6 +32,9 @@
 #include "util/string_utils.h"
 #include "wayland/dsk_surface_client.h"
 #include "wayland/wayland_connection.h"
+#include "tokens/island.h"
+#include "tokens/island_center.h"
+#include "tokens/sheet.h"
 
 #include <algorithm>
 #include <cerrno>

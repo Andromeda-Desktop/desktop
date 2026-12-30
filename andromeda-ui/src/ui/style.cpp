@@ -4,6 +4,7 @@
 #include "protocols/glass_material.h"
 #include "protocols/glass_role.h"
 #include "render/scene/node.h"
+#include "tokens/menu.h"
 #include "ui/palette.h"
 
 #include <algorithm>

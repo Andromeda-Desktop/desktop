@@ -46,6 +46,16 @@
 #include "ui/controls/spinner.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/button.h"
+#include "tokens/edit.h"
+#include "tokens/media.h"
+#include "tokens/menu.h"
+#include "tokens/mixer.h"
+#include "tokens/now.h"
+#include "tokens/page_dots.h"
+#include "tokens/round_icon.h"
+#include "tokens/sheet.h"
+#include "tokens/tile.h"
 
 #include <linux/input-event-codes.h>
 #include <xkbcommon/xkbcommon-keysyms.h>

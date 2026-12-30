@@ -1,5 +1,6 @@
 #include "shell/bar/bar_ink.h"
 
+#include "tokens/bar_scrim.h"
 #include "ui/contrast.h"
 #include "ui/palette.h"
 #include "ui/style.h"

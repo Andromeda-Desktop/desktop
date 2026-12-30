@@ -7,6 +7,7 @@
 #include "render/scene/input_area.h"
 #include "time_parts.h"
 #include "time_words.h"
+#include "tokens/sidebar.h"
 #include "ui/builders.h"
 #include "ui/controls/selection_list.h"
 #include "ui/controls/status_row.h"

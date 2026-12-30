@@ -264,14 +264,20 @@ namespace desktop_edit {
       }
       GridPlace candidate = spot->place;
       bool found = false;
+      int steps = placed->size.fine && event.far ? desktop_widgets::kFinePerCell : 1;
       while (true) {
         candidate = stepPlace(candidate, placed->size, event.direction);
         if (!desktop_widgets::fits(screen->grid, {}, GridItem{it->id, it->size, candidate})) {
           break;
         }
-        it->place = candidate;
-        if (desktop_widgets::fits(screen->grid, items, *it)) {
+        GridItem moved = *it;
+        moved.place = candidate;
+        --steps;
+        if (desktop_widgets::fits(screen->grid, items, moved)) {
+          it->place = candidate;
           found = true;
+        }
+        if (found && steps <= 0) {
           break;
         }
       }

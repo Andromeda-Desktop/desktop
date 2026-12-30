@@ -126,6 +126,8 @@ namespace xdpu {
 
     wl_display* display() const;
     bool connected() const;
+    // No compositor answered, or it closed the display: it ended, crashed or restarts. A protocol error is not one.
+    bool displayGone() const;
     const std::vector<OutputInfo>& outputs() const;
     const std::vector<ToplevelInfo>& toplevels() const;
     // Compositor-reported focused output, marked `"focused": true` in the chooser request.

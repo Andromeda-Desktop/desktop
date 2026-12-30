@@ -4,6 +4,7 @@
 
 #include "render/core/render_styles.h"
 #include "render/scene/rect_node.h"
+#include "tokens/dialog.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 

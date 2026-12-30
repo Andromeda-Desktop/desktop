@@ -18,6 +18,8 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "core/sys/secure_wipe.h"
+#include "tokens/settings.h"
+#include "tokens/share_qr.h"
 
 #include <algorithm>
 #include <map>

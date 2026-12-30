@@ -44,6 +44,9 @@
 #include "ui/style.h"
 #include "wayland/wayland_seat.h"
 #include "wayland/wayland_connection.h"
+#include "tokens/empty.h"
+#include "tokens/page.h"
+#include "tokens/sidebar.h"
 
 #include <algorithm>
 #include <cctype>

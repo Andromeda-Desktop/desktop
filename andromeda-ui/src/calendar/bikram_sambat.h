@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <optional>
+#include <string>
 #include <string_view>
 
 // Bikram Sambat (B.S.), the official calendar of Nepal. Its month lengths follow the sidereal solar year and are set
@@ -32,5 +33,9 @@ namespace bikram_sambat {
 
   // Latin transliteration, as printed on Nepali calendars in English: Baisakh, Jestha, ... Chaitra.
   [[nodiscard]] std::string_view monthName(int month) noexcept;
+  // As written in Nepali: वैशाख, जेठ, ... चैत.
+  [[nodiscard]] std::string_view nepaliMonthName(int month) noexcept;
+  // The number in Devanagari digits.
+  [[nodiscard]] std::string nepaliNumber(int value);
 
 } // namespace bikram_sambat

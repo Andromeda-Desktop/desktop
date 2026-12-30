@@ -18,6 +18,13 @@
 #include <sys/signalfd.h>
 #include <unistd.h>
 
+namespace {
+
+  // xdg-desktop-portal-andromeda.service does not start the portal again on this one: the next request over D-Bus does.
+  constexpr int kDisplayGoneExitCode = 75;
+
+} // namespace
+
 int main(int argc, char** argv) {
   andromeda::crash::install("xdg-desktop-portal-andromeda", ANDROMEDA_RELEASE);
   try {
@@ -44,7 +51,7 @@ int main(int argc, char** argv) {
 
     xdpu::WaylandContext wayland(loop);
     if (!wayland.connected()) {
-      return 1;
+      return wayland.displayGone() ? kDisplayGoneExitCode : 1;
     }
     xdpu::PipeWireContext pipewire(loop);
     xdpu::DbusPortal portal(loop, config, wayland, pipewire);
@@ -88,7 +95,10 @@ int main(int argc, char** argv) {
 
     loop.run();
     close(sigFd);
-    return wayland.connected() ? 0 : 1;
+    if (wayland.connected()) {
+      return 0;
+    }
+    return wayland.displayGone() ? kDisplayGoneExitCode : 1;
   } catch (const std::exception& error) {
     std::fprintf(stderr, "main: fatal error: %s\n", error.what());
     return 1;

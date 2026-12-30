@@ -1,4 +1,8 @@
+#include "design_token_slots.h"
 #include "design_tokens.h"
+#include "tokens/launcher.h"
+#include "tokens/sheet.h"
+#include "tokens/tile.h"
 #include "ui/token_slots.h"
 #include "tests/test_main.h"
 
@@ -53,7 +57,7 @@ namespace {
            "a short colour is refused");
     // Release builds have no themable int slot; dev builds have many.
     const auto& slots = Tokens::slots();
-    if (const auto* integer = std::ranges::find(slots, 'i', &Tokens::Slot::kind); integer != slots.end()) {
+    if (const auto integer =std::ranges::find(slots, 'i', &Tokens::Slot::kind); integer != slots.end()) {
       const std::string path(integer->path);
       for (const double bad : {2.5, 1e12}) {
         const auto refused = applySlotValues({{"component.sheet.radius", 30.0}, {path, bad}});

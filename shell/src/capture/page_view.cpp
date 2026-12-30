@@ -12,6 +12,7 @@
 #include "render/scene/accessible.h"
 #include "render/scene/node.h"
 #include "render/scene/rect_node.h"
+#include "tokens/capture.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"

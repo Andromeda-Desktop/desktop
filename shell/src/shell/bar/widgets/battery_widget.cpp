@@ -7,6 +7,8 @@
 #include "render/scene/input_area.h"
 #include "shell/battery_duration.h"
 #include "time/time_format.h"
+#include "tokens/bar.h"
+#include "tokens/island.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"

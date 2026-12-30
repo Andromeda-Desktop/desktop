@@ -16,6 +16,7 @@
 #include "render/render_context.h"
 #include "render/scene/accessible.h"
 #include "render/scene/node.h"
+#include "tokens/recording.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"

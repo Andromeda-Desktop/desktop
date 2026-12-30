@@ -24,6 +24,7 @@
 #include "shell/desktop_layer/edit/widget_style.h"
 #include "shell/desktop/glass_clock_widget.h"
 #include "time/time_format.h"
+#include "tokens/menu.h"
 #include "ui/controls/context_menu_popup.h"
 #include "wallpaper/wallpaper_choices.h"
 #include "wallpaper/wallpaper_settings.h"
@@ -666,6 +667,14 @@ std::vector<std::string> DesktopWidgetsController::depthWallpapers() const {
 void DesktopWidgetsController::setDepthWallpapersChanged(std::function<void()> callback) {
   if (m_host != nullptr) {
     m_host->setDepthWallpapersChanged(std::move(callback));
+  }
+}
+
+void DesktopWidgetsController::setDepthStatus(
+    std::function<std::optional<WallpaperDepth::Status>(const std::string& picture)> status
+) {
+  if (m_host != nullptr) {
+    m_host->setDepthStatus(std::move(status));
   }
 }
 

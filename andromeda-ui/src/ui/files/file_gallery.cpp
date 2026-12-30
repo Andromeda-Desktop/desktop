@@ -9,6 +9,7 @@
 #include "render/core/texture_manager.h"
 #include "render/core/thumbnail_service.h"
 #include "render/scene/input_area.h"
+#include "tokens/popover.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/flex.h"

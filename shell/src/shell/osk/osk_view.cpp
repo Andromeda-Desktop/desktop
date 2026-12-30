@@ -8,6 +8,8 @@
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
 #include "render/scene/rect_node.h"
+#include "tokens/lock.h"
+#include "tokens/osk.h"
 #include "ui/controls/glyph.h"
 #include "ui/controls/label.h"
 #include "ui/style.h"

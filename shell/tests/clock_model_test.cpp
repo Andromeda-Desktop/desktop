@@ -1,6 +1,7 @@
 #include "shell/desktop/clock_model.h"
 #include "tests/test_check.h"
 #include "tests/test_main.h"
+#include "tokens/desktop_clock.h"
 
 #include <chrono>
 #include <cmath>

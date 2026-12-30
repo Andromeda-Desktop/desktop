@@ -5,6 +5,7 @@
 #include "design_tokens.h"
 #include "render/render_context.h"
 #include "render/scene/node.h"
+#include "tokens/screen_flash.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/palette.h"

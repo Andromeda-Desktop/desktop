@@ -17,6 +17,8 @@
 #include "ui/token_slots.h"
 #include "wallpaper/wallpaper_settings.h"
 #include "tests/test_main.h"
+#include "tokens/dock.h"
+#include "tokens/window.h"
 
 #include <algorithm>
 #include <array>

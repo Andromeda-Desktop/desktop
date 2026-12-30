@@ -31,7 +31,10 @@ namespace andromeda {
     FifoManager& operator=(const FifoManager&) = delete;
 
     // After `output` committed a frame: clears the barrier of every surface on it and applies the updates it held.
-    void latched(wlr_output* output);
+    void latched(const wlr_output* output);
+    // An output went off or away: from the event loop, applies the updates of the surfaces that no enabled output shows
+    // now, because no frame may come that would.
+    void outputGone();
     // Whether the surface's shown update set a barrier that still stands: its next one waits for a latch.
     [[nodiscard]] bool barred(const wlr_surface* surface) const;
 
@@ -84,7 +87,9 @@ namespace andromeda {
     static bool idle(const Surface& state);
     void destroy(Surface* state);
 
+    wl_display* m_display = nullptr;
     RequestFrame m_requestFrame;
+    wl_event_source* m_outputGone = nullptr;
     wl_global* m_global = nullptr;
     std::vector<std::unique_ptr<Surface>> m_surfaces;
   };

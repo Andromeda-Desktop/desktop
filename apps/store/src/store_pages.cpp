@@ -4,6 +4,8 @@
 #include "i18n/i18n.h"
 #include "store_list.h"
 #include "store_words.h"
+#include "tokens/page.h"
+#include "tokens/page_dots.h"
 #include "ui/builders.h"
 #include "ui/files/file_format.h"
 #include "ui/style.h"

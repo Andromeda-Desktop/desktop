@@ -6,6 +6,7 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "render/scene/accessible.h"
+#include "tokens/check.h"
 
 #include <algorithm>
 #include <memory>

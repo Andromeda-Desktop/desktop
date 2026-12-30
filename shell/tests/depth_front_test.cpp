@@ -244,7 +244,7 @@ namespace {
   };
   constexpr int kFaceW = 40;
   constexpr int kFaceH = 20;
-  // Two digits of 200 pixels each, and a mark of 4 between them.
+  // Two digits of 200 pixels each, and a dot of 4 between them.
   constexpr Area kFirst{2, 0, 12, 20};
   constexpr Area kSecond{22, 0, 32, 20};
   constexpr Area kDot{16, 4, 18, 6};
@@ -276,44 +276,41 @@ namespace {
   void theTimeStaysReadable() {
     const std::array time{face({kFirst, kSecond, kDot})};
     const auto readable = [&time](const std::vector<std::uint8_t>& front) { return depthFrontReadable(time, front); };
-    // Half of a digit may be hidden, and 35 % of the whole time (141 of 404 pixels).
-    TEST_CHECK(readable(over({{0, 10, 14, 20}})));
-    TEST_CHECK(!readable(over({{0, 9, 14, 20}})));
-    TEST_CHECK(readable(over({{0, 12, 14, 20}, {20, 14, 34, 20}})));
-    TEST_CHECK(!readable(over({{0, 12, 14, 20}, {20, 13, 34, 20}})));
+    // 65 % of a digit may be hidden, and 45 % of both (180 of 400 pixels).
+    TEST_CHECK(readable(over({{0, 7, 14, 20}})));
+    TEST_CHECK(!readable(over({{0, 6, 14, 20}})));
+    TEST_CHECK(readable(over({{0, 9, 14, 20}, {20, 13, 34, 20}})));
+    TEST_CHECK(!readable(over({{0, 9, 14, 20}, {20, 12, 34, 20}})));
     // A soft rim counts by its strength.
     for (const auto& [strength, stays] : {std::pair{127, true}, std::pair{128, false}}) {
-      auto front = over({{0, 11, 14, 20}});
-      paint(front, {{0, 9, 14, 11}}, static_cast<std::uint8_t>(strength));
+      auto front = over({{0, 8, 14, 20}});
+      paint(front, {{0, 6, 14, 8}}, static_cast<std::uint8_t>(strength));
       TEST_CHECK(readable(front) == stays);
     }
     // Only what the time covers counts.
     TEST_CHECK(readable(over({{33, 0, 40, 20}, {12, 0, 16, 20}})));
-    // A mark is a part of its own.
-    TEST_CHECK(!readable(over({kDot})));
+    // The dots between the hours and the minutes may go behind something whole.
+    TEST_CHECK(readable(over({kDot})));
 
-    // One part cut in two is depth; two parts, or three pieces, read as damage.
-    TEST_CHECK(readable(over({{0, 8, 14, 12}})));
-    TEST_CHECK(!readable(over({{0, 8, 34, 12}})));
-    TEST_CHECK(!readable(over({{0, 5, 14, 7}, {0, 12, 14, 14}})));
-    // A scrap of 4 pixels in 200 is not a piece.
-    TEST_CHECK(readable(over({{0, 1, 14, 3}, {6, 0, 14, 1}, {20, 8, 34, 10}})));
+    // A digit or two cut in pieces is depth; three digits, or four pieces, read as damage.
+    TEST_CHECK(readable(over({{0, 8, 34, 13}})));
+    TEST_CHECK(readable(over({{0, 5, 14, 7}, {0, 12, 14, 15}})));
+    TEST_CHECK(!readable(over({{0, 4, 14, 6}, {0, 9, 14, 11}, {0, 14, 14, 16}})));
+    // Thin things may cross them all, here with 15 % of each.
+    TEST_CHECK(readable(over({{0, 4, 34, 5}, {0, 9, 34, 10}, {0, 14, 34, 15}})));
+    const std::array three{face({{0, 0, 10, 20}, {14, 0, 24, 20}, {28, 0, 38, 20}})};
+    TEST_CHECK(depthFrontReadable(three, over({{0, 8, 26, 13}})));
+    TEST_CHECK(!depthFrontReadable(three, over({{0, 8, 40, 13}})));
 
-    // The answer is for every time: each of these two cuts one digit, together two places.
-    const GlassCoverage one = face({kFirst, {22, 12, 32, 20}});
-    const GlassCoverage other = face({{2, 12, 12, 20}, kSecond});
-    const auto bar = over({{0, 8, 34, 10}});
-    TEST_CHECK(depthFrontReadable(std::array{one}, bar));
-    TEST_CHECK(depthFrontReadable(std::array{other}, bar));
-    TEST_CHECK(!depthFrontReadable(std::array{one, other}, bar));
-    TEST_CHECK(!depthFrontReadable({}, bar));
-    // Each face hides 30 %, but the time of one's first digit and the other's second hides 45 %.
+    // The answer is for every time: each of these hides 40 %, but the time of one's first digit and the other's second
+    // hides 55 %.
     const GlassCoverage tallFirst = face({kFirst, {22, 0, 32, 10}});
     const GlassCoverage tallSecond = face({{2, 0, 12, 10}, kSecond});
-    const auto low = over({{0, 11, 34, 20}});
+    const auto low = over({{0, 9, 34, 20}});
     TEST_CHECK(depthFrontReadable(std::array{tallFirst}, low));
     TEST_CHECK(depthFrontReadable(std::array{tallSecond}, low));
     TEST_CHECK(!depthFrontReadable(std::array{tallFirst, tallSecond}, low));
+    TEST_CHECK(!depthFrontReadable({}, low));
   }
 
   // A row of 100 fully covered pixels.

@@ -52,7 +52,6 @@
 #include "shell/hot_corners/hot_corners_settings.h"
 #include "shell/osd/osd_settings.h"
 #include "shell/osk/osk_settings.h"
-#include "shelf/shelf_settings.h"
 #include "shell/switcher/window_switcher_settings.h"
 #include "util/plugin_id.h"
 #include "capture/picture_text_settings.h"
@@ -509,7 +508,6 @@ not_a_setting = true
     auto& windowSwitcher = c.shell.features.get<WindowSwitcherSettings>();
     windowSwitcher.style = WindowSwitcherStyle::Compact;
     windowSwitcher.mru = true;
-    c.shell.features.get<ShelfSettings>().design = ShelfDesign::Classic;
     c.shell.features.get<MprisConfig>().blacklist = {"firefox"};
     auto& screenshot = c.shell.features.get<ScreenshotSettings>();
     screenshot.directory = "/shots";

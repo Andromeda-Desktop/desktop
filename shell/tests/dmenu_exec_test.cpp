@@ -10,9 +10,9 @@
 #include <string>
 
 TEST_MAIN(dmenu_exec) {
-  const std::filesystem::path dir = std::filesystem::temp_directory_path() / "dmenu_exec_test";
-  std::filesystem::remove_all(dir);
-  std::filesystem::create_directories(dir);
+  std::string made = (std::filesystem::temp_directory_path() / "dmenu_exec_test-XXXXXX").string();
+  TEST_CHECK(::mkdtemp(made.data()) != nullptr);
+  const std::filesystem::path dir = made;
   const std::string pwned = (dir / "pwned").string();
   const std::string out = (dir / "out").string();
 

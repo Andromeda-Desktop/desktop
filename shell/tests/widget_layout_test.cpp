@@ -64,7 +64,7 @@ namespace {
   }
 
   GridWidgetState gridWidget(
-      const std::string& id, const std::string& output, WidgetSize size, GridPlace place,
+      const std::string& id, const std::string& output, GridSpan size, GridPlace place,
       std::optional<GridPlace> home = std::nullopt
   ) {
     GridWidgetState widget;
@@ -126,9 +126,12 @@ namespace {
       const auto& grid = screen->grid;
       const float left = screen->usableX + grid.originX;
       const float top = screen->usableY + grid.originY;
-      SEED_CHECK(box.x >= left && box.y >= top);
-      SEED_CHECK(box.x + box.width <= left + static_cast<float>(grid.columns * 176 - 16) * grid.scale + 0.01F);
-      SEED_CHECK(box.y + box.height <= top + static_cast<float>(grid.rows * 176 - 16) * grid.scale + 0.01F);
+      // A clock may stand in the margin round the cells.
+      if (!shown[i].size.fine) {
+        SEED_CHECK(box.x >= left && box.y >= top);
+        SEED_CHECK(box.x + box.width <= left + static_cast<float>(grid.columns * 176 - 16) * grid.scale + 0.01F);
+        SEED_CHECK(box.y + box.height <= top + static_cast<float>(grid.rows * 176 - 16) * grid.scale + 0.01F);
+      }
       SEED_CHECK(box.x >= 0.0F && box.y >= 0.0F);
       SEED_CHECK(box.x + box.width <= screen->width && box.y + box.height <= screen->height);
       for (std::size_t j = i + 1; j < shown.size(); ++j) {
@@ -168,6 +171,9 @@ namespace {
     const auto it = widget.settings.find("text");
     const std::size_t hash =
         it == widget.settings.end() ? 0 : std::hash<std::string>{}(std::get<std::string>(it->second));
+    if (hash / 18 % 2 == 0) {
+      return GridSpan::freely(100.0F + static_cast<float>(hash % 900), 80.0F + static_cast<float>(hash / 6 % 400));
+    }
     return GridSpan{1 + static_cast<int>(hash % 6), 1 + static_cast<int>(hash / 6 % 3)};
   }
 
@@ -583,6 +589,33 @@ namespace {
     TEST_CHECK((spotOf(layout, "clock").size == GridSpan{small.grid.columns, 2}));
     layout.setScreens({screen});
     TEST_CHECK((spotOf(layout, "clock").size == GridSpan{5, 2}));
+  }
+
+  // A clock saved in whole cells takes a free footprint, stays where it was, and survives the file.
+  void checkFreeClock() {
+    const LayoutScreen screen = makeScreen("DP-1", 1920.0F, 1080.0F);
+    GridWidgetState clock = gridWidget("clock", "DP-1", GridSpan{4, 2}, {0, 1, 0});
+    clock.type = "clock";
+    GridSpan own = GridSpan::freely(500.0F, 260.0F);
+    WidgetLayout layout;
+    layout.setFootprint([&own](GridWidgetState& widget, const LayoutScreen&, const desktop_widgets::WidgetBox&) {
+      return widget.type == "clock" ? std::optional(own) : std::nullopt;
+    });
+    layout.load({clock}, kVersion);
+    layout.setScreens({screen});
+    TEST_CHECK(spotOf(layout, "clock").size == own);
+    TEST_CHECK((spotOf(layout, "clock").place == GridPlace{0, 22, 0}));
+    TEST_CHECK(layout.move("clock", "DP-1", 701.0F, 333.0F));
+    const desktop_widgets::WidgetBox box = layout.shown().front().box;
+    TEST_CHECK(std::abs(box.x + box.width / 2.0F - 701.0F) <= 4.0F && std::abs(box.y + box.height / 2.0F - 333.0F) <= 4.0F);
+    WidgetLayout restarted;
+    restarted.load(throughDisk(layout.widgets()), kVersion);
+    restarted.setScreens({screen});
+    TEST_CHECK(restarted.widgets() == layout.widgets());
+    // No longer a clock: it lies in the cells again, near where it was.
+    TEST_CHECK(layout.update("clock", "weather", true, {}));
+    TEST_CHECK(desktop_widgets::namedSize(spotOf(layout, "clock").size).has_value());
+    TEST_CHECK(layout.shown().size() == 1);
   }
 
   void checkConversion() {
@@ -1078,6 +1111,7 @@ TEST_MAIN(widget_layout) {
   checkTwoScreensOneName();
   checkFullGridRefusesAdd();
   checkFootprints();
+  checkFreeClock();
   for (unsigned seed = 1; seed <= 1500; ++seed) {
     Model(seed).run();
   }

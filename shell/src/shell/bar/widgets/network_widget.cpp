@@ -7,6 +7,7 @@
 #include "render/scene/node.h"
 #include "system/format_units.h"
 #include "system/system_monitor_service.h"
+#include "tokens/bar.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"

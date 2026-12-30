@@ -1,6 +1,8 @@
 #include "shell/bar/bar_scrim.h"
 #include "tests/test_main.h"
 
+#include "tokens/bar_scrim.h"
+
 #include <cmath>
 #include <cstdlib>
 

@@ -9,6 +9,7 @@
 #include "core/deferred_call.h"
 #include "core/files/directory_watcher.h"
 #include "core/files/file_watcher.h"
+#include "design_token_slots.h"
 #include "design_tokens.h"
 #include "dock/dock_settings.h"
 #include "render/core/color.h"
@@ -21,6 +22,8 @@
 #include "theme/theme_service.h"
 #include "theme_files/theme_store.h"
 #include "ui/palette.h"
+#include "tokens/dock.h"
+#include "tokens/window.h"
 
 #include <algorithm>
 #include <chrono>

@@ -59,6 +59,7 @@ namespace andromeda {
     static nlohmann::json sleepSignal(Server& server, std::string_view arg);
     static nlohmann::json outputFailNextCommit(Server& server, std::string_view arg);
     static nlohmann::json stallFrame(Server& server, std::string_view arg);
+    static nlohmann::json headlessRefresh(Server& server, std::string_view arg);
     // The reply to clock-advance. The IPC server advances the clock and holds the reply until every output has drawn.
     static nlohmann::json clockAdvance(Server& server, std::string_view arg);
     static nlohmann::json clockResume(Server& server, std::string_view arg);
