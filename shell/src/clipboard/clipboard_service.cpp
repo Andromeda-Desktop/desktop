@@ -67,6 +67,9 @@ namespace {
   constexpr std::size_t kPreviewBytes = 200;
   constexpr std::string_view kManifestPurpose = "clipboard-manifest-v1";
   constexpr std::string_view kPayloadPurpose = "clipboard-payload-v1";
+  // Past either, the next change writes the whole index again and starts an empty journal.
+  constexpr std::uint32_t kMaxJournalRecords = 500;
+  constexpr std::uint64_t kMaxJournalBytes = 1024U * 1024U;
   constexpr std::array kTextMimeTypes = {
       std::string_view{"text/plain;charset=utf-8"},
       std::string_view{"text/plain"},
@@ -499,12 +502,57 @@ namespace {
 
 } // namespace
 
+struct ClipboardService::EntryParser {
+  std::size_t totalBytes = 0;
+  std::unordered_set<std::string> ids;
+  std::map<std::vector<std::string>, std::shared_ptr<const std::vector<std::string>>> typeLists;
+
+  // nullopt for an entry that is not valid or repeats an id; throws on a field of the wrong kind.
+  std::optional<ClipboardEntry> parse(const nlohmann::json& item, bool legacy) {
+    if (!item.is_object()) {
+      return std::nullopt;
+    }
+
+    ClipboardEntry entry;
+    entry.storageId = item.at("id").get<std::string>();
+    const auto types = typeLists.try_emplace(item.at("mime_types").get<std::vector<std::string>>()).first;
+    if (types->second == nullptr) {
+      types->second = std::make_shared<const std::vector<std::string>>(types->first);
+    }
+    entry.mimeTypes = types->second;
+    entry.dataMimeType = item.at("data_mime_type").get<std::string>();
+    entry.textPreview = item.value("text_preview", "");
+    entry.byteSize = item.at("byte_size").get<std::size_t>();
+    entry.pinned = item.value("pinned", false);
+    entry.contentHash = item.value("hash", std::uint64_t{0});
+    entry.payloadLoaded = false;
+    // A legacy entry's payload is plaintext: migration still has to write the encrypted file.
+    entry.payloadOnDisk = !legacy;
+
+    const std::chrono::milliseconds sinceEpoch(item.value("captured_at_ms", std::int64_t{0}));
+    entry.capturedAt = std::chrono::system_clock::time_point(sinceEpoch);
+
+    if (!isValidStorageId(entry.storageId)
+        || !ids.insert(entry.storageId).second
+        || entry.dataMimeType.empty()
+        || entry.byteSize == 0
+        || entry.byteSize > maxEntryBytesFor(entry.dataMimeType)
+        || totalBytes > std::numeric_limits<std::size_t>::max() - entry.byteSize) {
+      return std::nullopt;
+    }
+    totalBytes += entry.byteSize;
+    return entry;
+  }
+};
+
 ClipboardService::ClipboardService(security::StorageKeyProvider& storageKeyProvider)
     : m_maxHistoryBytes(kDefaultMaxHistoryBytes), m_storageKeyProvider(storageKeyProvider) {}
 
 void ClipboardService::setMaxHistoryBytesForTesting(std::size_t maxBytes) {
   m_maxHistoryBytes = maxBytes;
-  trimHistoryToBudget();
+  if (!trimHistoryToBudget().empty()) {
+    (void)persistHistory();
+  }
 }
 
 void ClipboardService::setHistoryRetentionEnabled(bool enabled) {
@@ -512,6 +560,7 @@ void ClipboardService::setHistoryRetentionEnabled(bool enabled) {
     return;
   }
   m_historyRetention = enabled;
+  m_journal.reset();
 
   if (enabled) {
     if (m_dataKey != nullptr) {
@@ -555,12 +604,18 @@ void ClipboardService::setMaxHistoryEntries(std::size_t maxEntries) {
   if (!m_historyRetention) {
     return;
   }
-  trimHistoryToBudget();
+  if (!trimHistoryToBudget().empty()) {
+    (void)persistHistory();
+  }
   ++m_changeVersion;
   notifyChanged();
 }
 
 ClipboardService::~ClipboardService() {
+  // A shell from before the journal reads the index alone.
+  if (m_journal && m_journal->records > 0) {
+    (void)persistHistory();
+  }
   drainPendingWrites();
   cleanup();
 }
@@ -745,6 +800,9 @@ bool ClipboardService::removeEncryptedStorage() {
 
   std::error_code ec;
   fs::remove(manifestPath(), ec);
+  if (!ec) {
+    fs::remove(journalPath(), ec);
+  }
   if (ec) {
     kLog.warn("failed to remove encrypted clipboard manifest during recovery");
     return false;
@@ -782,6 +840,7 @@ void ClipboardService::activatePersistenceKey(security::SecureKey key) {
 }
 
 void ClipboardService::openPersistence() {
+  m_journal.reset();
   setPersistenceState(ClipboardPersistenceState::Opening, m_persistenceMigrationPending);
   const std::uint64_t generation = writeGeneration();
   const LatestRequest::Ticket open = m_openRequest.begin();
@@ -814,15 +873,22 @@ void ClipboardService::applyOpen(OpenResult result) {
     }
     return;
   }
+  bool trimmed = false;
   if (!result.entries.empty()) {
     mergePersistedHistory(std::move(result.entries));
-    trimHistoryToBudget();
+    trimmed = !trimHistoryToBudget().empty();
     ++m_changeVersion;
     notifyChanged();
   }
   // Captures and a clear made while Opening are not on disk yet.
   if (sessionEntries || cleared) {
     (void)persistHistory();
+  } else if (result.journal && !trimmed) {
+    m_journal = Journal{
+        .at = std::make_shared<clipboard_journal::Position>(*result.journal),
+        .records = result.journal->records,
+        .bytes = result.journal->bytes,
+    };
   }
 }
 
@@ -863,10 +929,31 @@ ClipboardService::OpenResult ClipboardService::readStorage(const security::Secur
                                                                            : ClipboardPersistenceState::RecoveryRequired;
       return result;
     }
-    if (!parseManifest(read.plaintext, false, result.entries)) {
+    EntryParser parser;
+    std::string journalId;
+    if (!parseManifest(read.plaintext, false, parser, result.entries, journalId)) {
       kLog.warn("decrypted clipboard manifest is invalid");
       result.state = ClipboardPersistenceState::RecoveryRequired;
       return result;
+    }
+    // An index from before the journal names none.
+    auto journal = clipboard_journal::read(journalPath(), key, journalId);
+    if (!journal) {
+      kLog.warn("failed to read the clipboard journal");
+      result.state = ClipboardPersistenceState::BackendError;
+      return result;
+    }
+    if (journal->foreign) {
+      fs::remove(journalPath(), ec);
+    }
+    std::size_t applied = 0;
+    for (const auto& record : journal->records) {
+      applied += applyChange(record, parser, result.entries) ? 1U : 0U;
+    }
+    if (!journal->next || applied != journal->records.size()) {
+      kLog.warn("the clipboard journal is damaged: {} changes read", applied);
+    } else if (!journalId.empty()) {
+      result.journal = std::move(journal->next);
     }
     result.source = OpenResult::Source::Encrypted;
     if (!removeLegacyStorage()) {
@@ -1285,12 +1372,37 @@ bool ClipboardService::copyEntry(const ClipboardEntry& entry) {
   return copyData(mimeTypesForPayload(entry.dataMimeType), entry.data.shared());
 }
 
-std::size_t ClipboardService::pinnedCount() const noexcept {
+std::size_t ClipboardService::pinnedCount(const std::deque<ClipboardEntry>& entries) noexcept {
   std::size_t count = 0;
-  while (count < m_history.size() && m_history[count].pinned) {
+  while (count < entries.size() && entries[count].pinned) {
     ++count;
   }
   return count;
+}
+
+void ClipboardService::insertNewest(std::deque<ClipboardEntry>& entries, ClipboardEntry entry) {
+  entries.insert(entries.begin() + static_cast<std::ptrdiff_t>(pinnedCount(entries)), std::move(entry));
+}
+
+void ClipboardService::makeNewest(
+    std::deque<ClipboardEntry>& entries, std::size_t index, std::chrono::system_clock::time_point capturedAt
+) {
+  ClipboardEntry entry = std::move(entries[index]);
+  entries.erase(entries.begin() + static_cast<std::ptrdiff_t>(index));
+  entry.capturedAt = capturedAt;
+  insertNewest(entries, std::move(entry));
+}
+
+void ClipboardService::changePin(std::deque<ClipboardEntry>& entries, std::size_t index, bool pinned) {
+  ClipboardEntry entry = std::move(entries[index]);
+  entries.erase(entries.begin() + static_cast<std::ptrdiff_t>(index));
+  entry.pinned = pinned;
+  if (pinned) {
+    // Most-recently-pinned first: new pins go to the very front.
+    entries.push_front(std::move(entry));
+  } else {
+    insertNewest(entries, std::move(entry));
+  }
 }
 
 bool ClipboardService::promoteEntry(std::size_t index) {
@@ -1305,18 +1417,16 @@ bool ClipboardService::promoteEntry(std::size_t index) {
 
   // Unpinned entries move to the top of the unpinned region (just below the
   // contiguous pinned block at the front).
-  const std::size_t target = pinnedCount();
+  const std::size_t target = pinnedCount(m_history);
   if (index == target) {
     return true;
   }
 
-  ClipboardEntry entry = std::move(m_history[index]);
-  m_history.erase(m_history.begin() + static_cast<std::ptrdiff_t>(index));
-  entry.capturedAt = std::chrono::system_clock::now();
+  makeNewest(m_history, index, std::chrono::system_clock::now());
+  ClipboardEntry& entry = m_history[target];
   entry.timestamp = std::chrono::steady_clock::now();
-  m_history.insert(m_history.begin() + static_cast<std::ptrdiff_t>(target), std::move(entry));
   ++m_changeVersion;
-  persistHistory();
+  (void)persistChange(MadeNewest{.id = entry.storageId, .capturedAtMs = capturedAtMs(entry)});
   notifyChanged();
   return true;
 }
@@ -1329,22 +1439,10 @@ bool ClipboardService::setEntryPinned(std::size_t index, bool pinned) {
     return true;
   }
 
-  ClipboardEntry entry = std::move(m_history[index]);
-  m_history.erase(m_history.begin() + static_cast<std::ptrdiff_t>(index));
-  entry.pinned = pinned;
-
-  if (pinned) {
-    // Most-recently-pinned first: new pins go to the very front.
-    m_history.push_front(std::move(entry));
-  } else {
-    // Unpinned entries return to the top of the unpinned region, just below
-    // the remaining pinned block.
-    const std::size_t target = pinnedCount();
-    m_history.insert(m_history.begin() + static_cast<std::ptrdiff_t>(target), std::move(entry));
-  }
-
+  PinChanged change{.id = m_history[index].storageId, .pinned = pinned};
+  changePin(m_history, index, pinned);
   ++m_changeVersion;
-  persistHistory();
+  (void)persistChange(std::move(change));
   notifyChanged();
   return true;
 }
@@ -1367,7 +1465,7 @@ bool ClipboardService::removeHistoryEntry(std::size_t index) {
 }
 
 void ClipboardService::clearUnpinnedHistory() {
-  const std::size_t firstUnpinned = pinnedCount();
+  const std::size_t firstUnpinned = pinnedCount(m_history);
   if (firstUnpinned >= m_history.size()) {
     clearSavedHistory(SavedClear::Unpinned);
     return;
@@ -1986,7 +2084,7 @@ void ClipboardService::addToHistory(ClipboardEntry entry) {
 
   // Pinned entries form a contiguous block at the front; new captures join the
   // top of the unpinned region just below it.
-  const std::size_t insertAt = pinnedCount();
+  const std::size_t insertAt = pinnedCount(m_history);
 
   // Dedup against the most recent capture (the first unpinned entry) and
   // against every pinned entry. The latter matters because copying/actioning a
@@ -2018,18 +2116,21 @@ void ClipboardService::addToHistory(ClipboardEntry entry) {
     return;
   }
 
-  m_history.insert(m_history.begin() + static_cast<std::ptrdiff_t>(insertAt), std::move(entry));
+  const std::string storageId = entry.storageId;
+  insertNewest(m_history, std::move(entry));
   m_historyBytes += entryBytes;
-  trimHistoryToBudget();
+  auto dropped = trimHistoryToBudget();
 
   ++m_changeVersion;
   // Trimming can take the entry that was just inserted straight back out, when
   // that entry alone does not fit the budget, so the slot cannot be indexed
   // unconditionally afterwards.
-  const bool entryKept = insertAt < m_history.size();
-  const bool persisted = persistHistory();
+  const bool entryKept = insertAt < m_history.size() && m_history[insertAt].storageId == storageId;
+  const bool persisted = entryKept
+      ? persistChange(Added{.row = savedRow(m_history[insertAt]), .dropped = std::move(dropped)}, &m_history[insertAt])
+      : persistHistory();
   if (persisted && entryKept) {
-    m_evictAfterWrite.insert(m_history[insertAt].storageId);
+    m_evictAfterWrite.insert(storageId);
   }
   const std::string latestMime =
       !entryKept || m_history[insertAt].mimeTypes->empty() ? "" : m_history[insertAt].mimeTypes->front();
@@ -2057,7 +2158,9 @@ bool ClipboardService::readLegacyHistory(std::deque<ClipboardEntry>& entries) {
     return false;
   }
 
-  if (!parseManifest(contents, true, entries)) {
+  EntryParser parser;
+  std::string journalId;
+  if (!parseManifest(contents, true, parser, entries, journalId)) {
     kLog.warn("legacy clipboard manifest is invalid");
     return false;
   }
@@ -2116,54 +2219,91 @@ void ClipboardService::removeLegacyAfterWrite() {
 }
 
 bool ClipboardService::parseManifest(
-    std::span<const std::uint8_t> contents, bool legacy, std::deque<ClipboardEntry>& entries
+    std::span<const std::uint8_t> contents, bool legacy, EntryParser& parser, std::deque<ClipboardEntry>& entries,
+    std::string& journalId
 ) {
   try {
     const nlohmann::json json = nlohmann::json::parse(contents.begin(), contents.end());
     if (!json.is_object() || !json.contains("entries") || !json.at("entries").is_array()) {
       return false;
     }
-
-    std::size_t totalBytes = 0;
-    std::unordered_set<std::string> ids;
-    std::map<std::vector<std::string>, std::shared_ptr<const std::vector<std::string>>> typeLists;
     for (const auto& item : json.at("entries")) {
-      if (!item.is_object()) {
+      auto entry = parser.parse(item, legacy);
+      if (!entry) {
         return false;
       }
-
-      ClipboardEntry entry;
-      entry.storageId = item.at("id").get<std::string>();
-      const auto types = typeLists.try_emplace(item.at("mime_types").get<std::vector<std::string>>()).first;
-      if (types->second == nullptr) {
-        types->second = std::make_shared<const std::vector<std::string>>(types->first);
-      }
-      entry.mimeTypes = types->second;
-      entry.dataMimeType = item.at("data_mime_type").get<std::string>();
-      entry.textPreview = item.value("text_preview", "");
-      entry.byteSize = item.at("byte_size").get<std::size_t>();
-      entry.pinned = item.value("pinned", false);
-      entry.contentHash = item.value("hash", std::uint64_t{0});
-      entry.payloadLoaded = false;
-      // A legacy entry's payload is plaintext: migration still has to write the encrypted file.
-      entry.payloadOnDisk = !legacy;
-
-      const auto capturedAtMs = item.value("captured_at_ms", std::int64_t{0});
-      entry.capturedAt = std::chrono::system_clock::time_point(std::chrono::milliseconds(capturedAtMs));
-
-      if (!isValidStorageId(entry.storageId)
-          || !ids.insert(entry.storageId).second
-          || entry.dataMimeType.empty()
-          || entry.byteSize == 0
-          || entry.byteSize > maxEntryBytesFor(entry.dataMimeType)
-          || totalBytes > std::numeric_limits<std::size_t>::max() - entry.byteSize) {
-        return false;
-      }
-      totalBytes += entry.byteSize;
-      entries.push_back(std::move(entry));
+      entries.push_back(std::move(*entry));
     }
+    journalId = json.value("journal", "");
 
     std::ranges::stable_partition(entries, [](const ClipboardEntry& entry) { return entry.pinned; });
+    return true;
+  } catch (const std::exception&) {
+    return false;
+  }
+}
+
+nlohmann::json ClipboardService::rowJson(const SavedRow& row) {
+  return {
+      {"id", row.id},
+      {"mime_types", *row.mimeTypes},
+      {"data_mime_type", row.dataMimeType},
+      {"text_preview", row.textPreview},
+      {"byte_size", row.byteSize},
+      {"captured_at_ms", row.capturedAtMs},
+      {"pinned", row.pinned},
+      {"hash", row.hash},
+  };
+}
+
+nlohmann::json ClipboardService::changeJson(const HistoryChange& change) {
+  struct {
+    nlohmann::json operator()(const Added& added) const {
+      return {{"add", rowJson(added.row)}, {"drop", added.dropped}};
+    }
+    nlohmann::json operator()(const MadeNewest& newest) const {
+      return {{"newest", newest.id}, {"captured_at_ms", newest.capturedAtMs}};
+    }
+    nlohmann::json operator()(const PinChanged& pin) const { return {{"pin", pin.id}, {"pinned", pin.pinned}}; }
+  } const toJson;
+  return std::visit(toJson, change);
+}
+
+bool ClipboardService::applyChange(
+    std::span<const std::uint8_t> record, EntryParser& parser, std::deque<ClipboardEntry>& entries
+) {
+  try {
+    const nlohmann::json json = nlohmann::json::parse(record.begin(), record.end());
+    const auto find = [&entries](const std::string& id) { return std::ranges::find(entries, id, &ClipboardEntry::storageId); };
+    const auto indexOf = [&entries](auto it) { return static_cast<std::size_t>(it - entries.begin()); };
+    if (json.contains("add")) {
+      auto entry = parser.parse(json.at("add"), false);
+      if (!entry || entry->pinned) {
+        return false;
+      }
+      insertNewest(entries, std::move(*entry));
+      for (const auto& id : json.at("drop").get<std::vector<std::string>>()) {
+        if (const auto it = find(id); it != entries.end()) {
+          entries.erase(it);
+        }
+      }
+      return true;
+    }
+    if (json.contains("newest")) {
+      const std::chrono::milliseconds capturedAt(json.at("captured_at_ms").get<std::int64_t>());
+      const auto it = find(json.at("newest").get<std::string>());
+      if (it == entries.end() || it->pinned) {
+        return false;
+      }
+      makeNewest(entries, indexOf(it), std::chrono::system_clock::time_point(capturedAt));
+      return true;
+    }
+    const bool pinned = json.at("pinned").get<bool>();
+    const auto it = find(json.at("pin").get<std::string>());
+    if (it == entries.end() || it->pinned == pinned) {
+      return false;
+    }
+    changePin(entries, indexOf(it), pinned);
     return true;
   } catch (const std::exception&) {
     return false;
@@ -2183,7 +2323,7 @@ void ClipboardService::mergePersistedHistory(std::deque<ClipboardEntry> entries)
     }
     m_historyBytes += entry.byteSize;
     if (entry.pinned) {
-      m_history.insert(m_history.begin() + static_cast<std::ptrdiff_t>(pinnedCount()), std::move(entry));
+      m_history.insert(m_history.begin() + static_cast<std::ptrdiff_t>(pinnedCount(m_history)), std::move(entry));
     } else {
       m_history.push_back(std::move(entry));
     }
@@ -2243,8 +2383,12 @@ std::uint64_t ClipboardService::writeGeneration() const {
   return m_pendingWrites->generation;
 }
 
+bool ClipboardService::canPersist() const {
+  return m_historyRetention && m_dataKey != nullptr && m_persistenceState != ClipboardPersistenceState::Opening;
+}
+
 bool ClipboardService::persistHistory() {
-  if (!m_historyRetention || m_dataKey == nullptr || m_persistenceState == ClipboardPersistenceState::Opening) {
+  if (!canPersist()) {
     return false;
   }
   // The write replaces everything that is saved, so a clear has nothing left to take.
@@ -2252,78 +2396,141 @@ bool ClipboardService::persistHistory() {
   return persistEntries(m_history);
 }
 
+std::int64_t ClipboardService::capturedAtMs(const ClipboardEntry& entry) {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(entry.capturedAt.time_since_epoch()).count();
+}
+
+ClipboardService::SavedRow ClipboardService::savedRow(const ClipboardEntry& entry) {
+  return {
+      .id = entry.storageId,
+      .mimeTypes = entry.mimeTypes,
+      .dataMimeType = entry.dataMimeType,
+      .textPreview = entry.textPreview,
+      .byteSize = entry.byteSize,
+      .capturedAtMs = capturedAtMs(entry),
+      .pinned = entry.pinned,
+      .hash = entry.contentHash,
+  };
+}
+
+void ClipboardService::takePayload(ClipboardEntry& entry, std::vector<PayloadWrite>& payloads) {
+  // A payload never changes after capture: write it once.
+  if (!entry.payloadLoaded || entry.data.empty() || entry.payloadOnDisk) {
+    return;
+  }
+  payloads.push_back({.storageId = entry.storageId, .path = payloadPathForId(entry.storageId), .data = entry.data});
+  entry.payloadOnDisk = true;
+  m_queuedPayloads.insert(entry.storageId);
+}
+
 bool ClipboardService::persistEntries(std::deque<ClipboardEntry>& entries) {
   namespace fs = std::filesystem;
 
-  struct PayloadWrite {
-    std::string storageId;
-    std::string path;
-    ClipboardBytes data;
-  };
-  struct ManifestRow {
-    std::string id;
-    std::shared_ptr<const std::vector<std::string>> mimeTypes;
-    std::string dataMimeType;
-    std::string textPreview;
-    std::size_t byteSize;
-    std::int64_t capturedAtMs;
-    bool pinned;
-    std::uint64_t hash;
-  };
-  std::vector<PayloadWrite> payloads;
   std::unordered_set<std::string> activeStorageIds;
   // Plain rows on the main thread; JSON building and dumping run on the worker (tens of ms at 10000 entries).
-  std::vector<ManifestRow> manifestRows;
-  try {
-    manifestRows.reserve(entries.size());
-    activeStorageIds.reserve(entries.size());
-    for (auto& entry : entries) {
-      if (entry.storageId.empty()) {
-        entry.storageId = generateStorageId();
-      }
-      if (!isValidStorageId(entry.storageId)) {
-        throw std::runtime_error("invalid clipboard storage id");
-      }
-      activeStorageIds.insert(entry.storageId);
-      // A payload never changes after capture: write it once.
-      if (entry.payloadLoaded && !entry.data.empty() && !entry.payloadOnDisk) {
-        payloads.push_back(
-            {.storageId = entry.storageId, .path = payloadPathForId(entry.storageId), .data = entry.data}
-        );
-      }
-
-      const auto capturedAtMs =
-          std::chrono::duration_cast<std::chrono::milliseconds>(entry.capturedAt.time_since_epoch()).count();
-      manifestRows.push_back({
-          .id = entry.storageId,
-          .mimeTypes = entry.mimeTypes,
-          .dataMimeType = entry.dataMimeType,
-          .textPreview = entry.textPreview,
-          .byteSize = entry.byteSize,
-          .capturedAtMs = capturedAtMs,
-          .pinned = entry.pinned,
-          .hash = entry.contentHash,
-      });
+  std::vector<SavedRow> rows;
+  rows.reserve(entries.size());
+  activeStorageIds.reserve(entries.size());
+  for (auto& entry : entries) {
+    if (entry.storageId.empty()) {
+      entry.storageId = generateStorageId();
     }
-  } catch (const std::exception& e) {
-    kLog.warn("failed to persist clipboard history: {}", e.what());
+    if (!isValidStorageId(entry.storageId)) {
+      kLog.warn("failed to persist clipboard history: invalid clipboard storage id");
+      return false;
+    }
+    activeStorageIds.insert(entry.storageId);
+    rows.push_back(savedRow(entry));
+  }
+  std::vector<PayloadWrite> payloads;
+  for (auto& entry : entries) {
+    takePayload(entry, payloads);
+  }
+
+  m_journal = Journal{
+      .at = std::make_shared<clipboard_journal::Position>(clipboard_journal::Position{.id = clipboard_journal::newId()})
+  };
+  queueWrite(
+      std::move(payloads), m_journal->at,
+      [key = m_dataKey, rows = std::move(rows), activeStorageIds = std::move(activeStorageIds), at = m_journal->at,
+       manifest = fs::path(manifestPath()), journal = fs::path(journalPath())] {
+        nlohmann::json manifestEntries = nlohmann::json::array();
+        for (const SavedRow& row : rows) {
+          manifestEntries.push_back(rowJson(row));
+        }
+        const std::string content = jsonText(nlohmann::json{{"entries", manifestEntries}, {"journal", at->id}}, 2);
+        // The journal holds changes that the old index lacks: the new index is safe on disk before it goes.
+        std::error_code ec;
+        const auto durability = fs::exists(journal, ec) ? AtomicWrite::Durable : AtomicWrite::Fast;
+        if (!security::writeEncryptedFile(
+                manifest, std::span(reinterpret_cast<const std::uint8_t*>(content.data()), content.size()), *key,
+                security::EncryptionContext{.purpose = std::string(kManifestPurpose), .objectId = "index"}, durability
+            )) {
+          throw std::runtime_error("failed to write clipboard manifest");
+        }
+        fs::remove(journal, ec);
+        if (ec) {
+          throw std::runtime_error("failed to remove the old clipboard journal");
+        }
+        if (!removeUnlistedPayloads(activeStorageIds)) {
+          throw std::runtime_error("failed to remove unlisted clipboard payloads");
+        }
+      }
+  );
+  return true;
+}
+
+bool ClipboardService::persistChange(HistoryChange change, ClipboardEntry* added) {
+  if (!canPersist()) {
     return false;
   }
-  for (auto& entry : entries) {
-    if (std::ranges::any_of(payloads, [&entry](const PayloadWrite& p) { return p.storageId == entry.storageId; })) {
-      entry.payloadOnDisk = true;
-      m_queuedPayloads.insert(entry.storageId);
-    }
+  if (!m_journal || m_journal->records >= kMaxJournalRecords || m_journal->bytes >= kMaxJournalBytes) {
+    return persistHistory();
   }
 
-  // Runs on SharedWorker: touches only its own copies.
+  std::vector<PayloadWrite> payloads;
+  if (added != nullptr) {
+    takePayload(*added, payloads);
+  }
+  std::vector<std::string> droppedPaths;
+  if (const auto* add = std::get_if<Added>(&change)) {
+    for (const auto& id : add->dropped) {
+      droppedPaths.push_back(payloadPathForId(id));
+    }
+  }
+  ++m_journal->records;
+  queueWrite(
+      std::move(payloads), m_journal->at,
+      [key = m_dataKey, change = std::move(change), droppedPaths = std::move(droppedPaths), at = m_journal->at,
+       journal = std::filesystem::path(journalPath())] {
+        const std::string content = jsonText(changeJson(change));
+        if (!clipboard_journal::append(
+                journal, *key, *at, std::span(reinterpret_cast<const std::uint8_t*>(content.data()), content.size())
+            )) {
+          throw std::runtime_error("failed to append to the clipboard journal");
+        }
+        for (const auto& path : droppedPaths) {
+          std::error_code ec;
+          std::filesystem::remove(path, ec); // one that stays goes at the next open, as unlisted
+        }
+      }
+  );
+  return true;
+}
+
+void ClipboardService::queueWrite(
+    std::vector<PayloadWrite> payloads, std::shared_ptr<const clipboard_journal::Position> journal,
+    std::function<void()> save
+) {
+  // Runs on SharedWorker: touches only its own copies, and the journal's position, which only these jobs use.
   const auto pending = m_pendingWrites;
   const std::uint64_t generation = writeGeneration();
-  auto write = [pending, generation, key = m_dataKey, payloads = std::move(payloads), activeStorageIds = std::move(activeStorageIds),
-                manifestRows = std::move(manifestRows), stateDir = stateDirectory(),
-                entriesDir = fs::path(entriesDirectory()), manifest = fs::path(manifestPath())]() -> PersistResult {
+  auto write = [pending, generation, key = m_dataKey, payloads = std::move(payloads), journal = std::move(journal),
+                save = std::move(save), stateDir = stateDirectory(),
+                entriesDir = std::filesystem::path(entriesDirectory())]() -> PersistResult {
     PersistResult result;
     result.generation = generation;
+    result.journal = journal;
     for (const auto& payload : payloads) {
       result.payloadIds.push_back(payload.storageId);
     }
@@ -2336,20 +2543,6 @@ bool ClipboardService::persistEntries(std::deque<ClipboardEntry>& entries) {
       if (skip()) {
         throw std::runtime_error("cancelled, or an earlier clipboard write failed");
       }
-      nlohmann::json manifestEntries = nlohmann::json::array();
-      for (const ManifestRow& row : manifestRows) {
-        manifestEntries.push_back({
-            {"id", row.id},
-            {"mime_types", *row.mimeTypes},
-            {"data_mime_type", row.dataMimeType},
-            {"text_preview", row.textPreview},
-            {"byte_size", row.byteSize},
-            {"captured_at_ms", row.capturedAtMs},
-            {"pinned", row.pinned},
-            {"hash", row.hash},
-        });
-      }
-      const std::string manifestContent = jsonText(nlohmann::json{{"entries", manifestEntries}}, 2);
       ensurePrivateDirectory(stateDir);
       ensurePrivateDirectory(entriesDir);
       for (const auto& payload : payloads) {
@@ -2364,20 +2557,11 @@ bool ClipboardService::persistEntries(std::deque<ClipboardEntry>& entries) {
         }
         result.payloadBytes += payload.data.size();
       }
-      const auto manifestBytes =
-          std::span(reinterpret_cast<const std::uint8_t*>(manifestContent.data()), manifestContent.size());
       if (skip()) {
         throw std::runtime_error("cancelled");
       }
-      if (!security::writeEncryptedFile(
-              manifest, manifestBytes, *key,
-              security::EncryptionContext{.purpose = std::string(kManifestPurpose), .objectId = "index"}
-          )) {
-        throw std::runtime_error("failed to write clipboard manifest");
-      }
-      if (!removeUnlistedPayloads(activeStorageIds)) {
-        throw std::runtime_error("failed to remove unlisted clipboard payloads");
-      }
+      save();
+      result.journalBytes = journal->bytes;
       result.ok = true;
     } catch (const std::exception& e) {
       result.error = e.what();
@@ -2393,7 +2577,6 @@ bool ClipboardService::persistEntries(std::deque<ClipboardEntry>& entries) {
 
   ++m_outstandingCompletions;
   postStorageJob<PersistResult>(std::move(write), [this](PersistResult result) { finishPersist(result); });
-  return true;
 }
 
 void ClipboardService::finishPersist(const PersistResult& result) {
@@ -2417,6 +2600,7 @@ void ClipboardService::finishPersist(const PersistResult& result) {
   }
   if (!result.ok) {
     kLog.warn("failed to persist clipboard history: {}", result.error);
+    m_journal.reset(); // the disk lacks a change: the next write is the whole index
     for (auto& entry : m_history) {
       if (inJob(entry.storageId)) {
         entry.payloadOnDisk = false;
@@ -2428,6 +2612,9 @@ void ClipboardService::finishPersist(const PersistResult& result) {
       m_pendingWrites->failed = false;
     }
     return;
+  }
+  if (m_journal && m_journal->at == result.journal) {
+    m_journal->bytes = result.journalBytes;
   }
   m_storageKeyProvider.noteEncryptedDataExists();
   for (auto& entry : m_history) {
@@ -2447,6 +2634,7 @@ void ClipboardService::cancelPendingWrites() {
     ++m_pendingWrites->generation;
     m_pendingWrites->failed = false;
   }
+  m_journal.reset();
   for (auto& entry : m_history) {
     if (m_queuedPayloads.contains(entry.storageId)) {
       entry.payloadOnDisk = false;
@@ -2465,7 +2653,8 @@ void ClipboardService::drainPendingWrites() {
   }
 }
 
-void ClipboardService::trimHistoryToBudget() {
+std::vector<std::string> ClipboardService::trimHistoryToBudget() {
+  std::vector<std::string> dropped;
   // Pinned entries are exempt from the budget and do not count toward it.
   // Only the unpinned tail is trimmed; since the pinned block is contiguous at
   // the front, the back is always unpinned while any unpinned entry remains.
@@ -2478,8 +2667,9 @@ void ClipboardService::trimHistoryToBudget() {
     }
   }
 
-  const auto eraseAt = [this, &unpinnedCount, &unpinnedBytes](std::size_t index) {
+  const auto eraseAt = [this, &unpinnedCount, &unpinnedBytes, &dropped](std::size_t index) {
     const std::size_t removedBytes = m_history[index].byteSize;
+    dropped.push_back(m_history[index].storageId);
     unpinnedBytes -= removedBytes;
     --unpinnedCount;
     m_historyBytes = m_historyBytes >= removedBytes ? m_historyBytes - removedBytes : 0;
@@ -2516,6 +2706,7 @@ void ClipboardService::trimHistoryToBudget() {
 
     break;
   }
+  return dropped;
 }
 
 bool ClipboardService::loadLegacyEntryPayload(ClipboardEntry& entry) {
@@ -2566,6 +2757,8 @@ std::string ClipboardService::stateDirectory() {
 }
 
 std::string ClipboardService::manifestPath() { return stateDirectory() + "/index.enc"; }
+
+std::string ClipboardService::journalPath() { return stateDirectory() + "/index.log"; }
 
 std::string ClipboardService::legacyManifestPath() { return stateDirectory() + "/index.json"; }
 

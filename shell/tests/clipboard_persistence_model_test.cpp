@@ -1,7 +1,7 @@
 // Model test for clipboard persistence: random captures, pins, removals, clears, retention toggles, key re-syncs and
 // recovery resets, with storage jobs delivered at random points. After the jobs settle, memory and disk agree: the
-// manifest decrypts and lists the history in order, every payload file is listed and decrypts to its entry. A clear
-// reaches the entries that were saved before the store opened.
+// next session reads the same history, every payload file is listed and decrypts to its entry. A clear reaches the
+// entries that were saved before the store opened. The journal of changes survives a crash, damage and a full disk.
 
 #include "security/encrypted_file_store.h"
 #include "security/storage_key_provider.h"
@@ -10,6 +10,8 @@
 #include "tests/clipboard_fake_compositor.h"
 #include "tests/test_deferred.h"
 
+#include <algorithm>
+#include <csignal>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -20,6 +22,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <sys/resource.h>
 #include <vector>
 
 namespace {
@@ -50,44 +53,85 @@ namespace {
     }
   }
 
+  struct SavedEntry {
+    std::string id;
+    std::string text;
+    std::int64_t capturedAtMs = 0;
+    bool pinned = false;
+    bool operator==(const SavedEntry&) const = default;
+  };
+
+  std::vector<SavedEntry> entriesOf(const ClipboardService& clipboard) {
+    std::vector<SavedEntry> entries;
+    for (const auto& entry : clipboard.history()) {
+      entries.push_back({
+          .id = entry.storageId,
+          // As JSON holds it: a byte that is not UTF-8 is replaced.
+          .text = nlohmann::json(entry.textPreview).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace),
+          .capturedAtMs =
+              std::chrono::duration_cast<std::chrono::milliseconds>(entry.capturedAt.time_since_epoch()).count(),
+          .pinned = entry.pinned,
+      });
+    }
+    return entries;
+  }
+
+  std::vector<std::string> textsOf(const std::vector<SavedEntry>& entries) {
+    std::vector<std::string> texts;
+    for (const auto& entry : entries) {
+      texts.push_back(nlohmann::json::parse(entry.text).get<std::string>());
+    }
+    return texts;
+  }
+
+  bool settle(const ClipboardService& clipboard) {
+    return runDeferredUntil([&clipboard] { return !clipboard.persistenceBusy(); });
+  }
+
+  fs::path storeOf(const fs::path& stateHome) { return stateHome / "andromeda/shell/clipboard"; }
+
+  // Runs `body` with a service that has opened the store in `stateHome`.
+  template <typename Body> void withStore(const fs::path& stateHome, const fs::path& keyFile, unsigned seed, Body body) {
+    ::setenv("ANDROMEDA_STATE_HOME", stateHome.c_str(), 1);
+    security::SecretStore store{std::make_unique<UnavailableSecretBackend>()};
+    security::StorageKeyProvider keys{store};
+    ClipboardService clipboard{keys};
+    keys.setChangeCallback([&clipboard] { clipboard.syncPersistence(); });
+    (void)clipboard.bind(&gManager, &fakeOps(), gSeat);
+    keys.configure(StorageKeySource::File, keyFile.string(), false);
+    expect(settle(clipboard) && clipboard.persistenceState() == ClipboardPersistenceState::Ready,
+           "the store did not open", seed);
+    body(clipboard, keys);
+  }
+
+  // What the next session would show if this one ended now without a clean exit: read from a copy of the store.
+  std::vector<SavedEntry> savedEntries(const fs::path& stateHome, const fs::path& keyFile, unsigned seed) {
+    const std::string current = std::getenv("ANDROMEDA_STATE_HOME");
+    const fs::path copy = stateHome.string() + "-next";
+    fs::remove_all(copy);
+    fs::create_directories(copy);
+    if (fs::exists(stateHome)) {
+      fs::copy(stateHome, copy, fs::copy_options::recursive);
+    }
+    std::vector<SavedEntry> entries;
+    withStore(copy, keyFile, seed, [&entries](ClipboardService& clipboard, auto&) { entries = entriesOf(clipboard); });
+    ::setenv("ANDROMEDA_STATE_HOME", current.c_str(), 1);
+    fs::remove_all(copy);
+    return entries;
+  }
+
   void checkInvariants(ClipboardService& clipboard, security::StorageKeyProvider& keys, const fs::path& stateHome,
-                       unsigned seed) {
+                       const fs::path& keyFile, unsigned seed) {
     if (!expect(runDeferredUntil([&clipboard] { return !clipboard.persistenceBusy(); }), "jobs did not settle", seed)
         || !expect(clipboard.persistenceState() == ClipboardPersistenceState::Ready, "state is not Ready", seed)) {
       return;
     }
-    const fs::path dir = stateHome / "andromeda/shell/clipboard";
+    const fs::path dir = storeOf(stateHome);
     const auto key = keys.deriveKey(security::StorageKeyPurpose::ClipboardHistory);
     if (!expect(key.has_value(), "no key", seed)) {
       return;
     }
-    const auto manifest = security::readEncryptedFile(
-        dir / "index.enc", *key, security::EncryptionContext{.purpose = "clipboard-manifest-v1", .objectId = "index"},
-        64U * 1024U * 1024U
-    );
-    std::vector<std::string> manifestIds;
-    std::vector<bool> manifestPins;
-    if (manifest.status == security::EncryptedReadStatus::NotFound) {
-      // Nothing persisted yet: the history may only hold nothing.
-      expect(clipboard.history().empty(), "history without a manifest", seed);
-    } else {
-      if (!expect(manifest.succeeded(), "manifest does not decrypt", seed)) {
-        return;
-      }
-      const auto json = nlohmann::json::parse(manifest.plaintext.begin(), manifest.plaintext.end());
-      for (const auto& item : json.at("entries")) {
-        manifestIds.push_back(item.at("id").get<std::string>());
-        manifestPins.push_back(item.value("pinned", false));
-      }
-    }
-    std::vector<std::string> historyIds;
-    std::vector<bool> historyPins;
-    for (const auto& entry : clipboard.history()) {
-      historyIds.push_back(entry.storageId);
-      historyPins.push_back(entry.pinned);
-    }
-    expect(manifestIds == historyIds, "manifest ids differ from history", seed);
-    expect(manifestPins == historyPins, "manifest pins differ from history", seed);
+    expect(savedEntries(stateHome, keyFile, seed) == entriesOf(clipboard), "the saved history differs from memory", seed);
 
     std::set<std::string> files;
     std::error_code ec;
@@ -96,7 +140,10 @@ namespace {
         files.insert(file.path().stem().string());
       }
     }
-    const std::set<std::string> listed(manifestIds.begin(), manifestIds.end());
+    std::set<std::string> listed;
+    for (const auto& entry : clipboard.history()) {
+      listed.insert(entry.storageId);
+    }
     std::string diff;
     for (const auto& id : files) {
       diff += listed.contains(id) ? "" : " extra:" + id;
@@ -104,7 +151,7 @@ namespace {
     for (const auto& id : listed) {
       diff += files.contains(id) ? "" : " missing:" + id;
     }
-    expect(diff.empty(), "payload files differ from manifest:" + diff, seed);
+    expect(diff.empty(), "payload files differ from the history:" + diff, seed);
     for (const auto& entry : clipboard.history()) {
       const auto payload = security::readEncryptedFile(
           dir / "entries" / (entry.storageId + ".enc"), *key,
@@ -134,13 +181,16 @@ namespace {
     keys.setChangeCallback([&clipboard] { clipboard.syncPersistence(); });
     (void)clipboard.bind(&gManager, &fakeOps(), gSeat);
     keys.configure(StorageKeySource::File, keyFile.string(), false);
+    if (seed % 2 == 0) {
+      clipboard.setMaxHistoryBytesForTesting(60); // room for about five copies, so most push an old one out
+    }
     bool retention = true;
     // A recovery drops the key at once and clears the history when its delete lands.
     bool recovering = false;
 
     for (int op = 0; op < kOps; ++op) {
       const std::size_t size = clipboard.history().size();
-      switch (rng() % 15) {
+      switch (rng() % 16) {
       case 0:
       case 1:
       case 2:
@@ -212,16 +262,21 @@ namespace {
           });
         }
         break;
+      case 13:
+        if (size > 0) {
+          (void)clipboard.promoteEntry(rng() % size);
+        }
+        break;
       default:
         runSomeDeferred(rng);
         break;
       }
       if (retention && rng() % 16 == 0) {
-        checkInvariants(clipboard, keys, stateHome, seed);
+        checkInvariants(clipboard, keys, stateHome, keyFile, seed);
       }
     }
     clipboard.setHistoryRetentionEnabled(true);
-    checkInvariants(clipboard, keys, stateHome, seed);
+    checkInvariants(clipboard, keys, stateHome, keyFile, seed);
     gFake = nullptr;
   }
 
@@ -241,7 +296,7 @@ namespace {
     int op = 0;
     for (const std::string text : {"caf\xE9 noir", "tea"}) {
       simulateCopy(clipboard, &offers[op++], "text/plain", {text.begin(), text.end()});
-      checkInvariants(clipboard, keys, stateHome, 0);
+      checkInvariants(clipboard, keys, stateHome, keyFile, 0);
     }
     expect(clipboard.history().size() == 2, "a copy is missing", 0);
     gFake = nullptr;
@@ -271,15 +326,12 @@ namespace {
             (void)clipboard.bind(&gManager, &fakeOps(), gSeat);
             const auto open = [&keys, &keyFile] { keys.configure(StorageKeySource::File, keyFile.string(), false); };
             body(clipboard, open);
-            checkInvariants(clipboard, keys, stateHome, run);
+            checkInvariants(clipboard, keys, stateHome, keyFile, run);
             std::vector<std::string> texts;
             for (const auto& entry : clipboard.history()) {
               texts.push_back(entry.textPreview);
             }
             return texts;
-          };
-          const auto settle = [](const ClipboardService& clipboard) {
-            (void)runDeferredUntil([&clipboard] { return !clipboard.persistenceBusy(); });
           };
 
           const auto saved = session([&](ClipboardService& clipboard, const auto& open) {
@@ -333,6 +385,213 @@ namespace {
     gFake = nullptr;
   }
 
+  using Texts = std::vector<std::string>;
+
+  std::string contentOf(const fs::path& path) {
+    std::ifstream file(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+  }
+
+  void replaceContent(const fs::path& path, std::string_view content) {
+    std::ofstream(path, std::ios::binary | std::ios::trunc) << content;
+  }
+
+  void copyText(ClipboardService& clipboard, std::string_view text) {
+    static int offers[2048] = {};
+    static std::size_t next = 0;
+    simulateCopy(clipboard, &offers[next++ % std::size(offers)], "text/plain;charset=utf-8", {text.begin(), text.end()});
+    expect(settle(clipboard), "a copy did not settle", 0);
+  }
+
+  // A copy, a second copy of an old text and a pin add to the journal and leave the index alone. A store that was
+  // left without a clean exit continues its journal; a clean exit folds it into the index.
+  void runJournalContinues(const fs::path& root, const fs::path& keyFile) {
+    const fs::path stateHome = root / "journal";
+    const fs::path index = storeOf(stateHome) / "index.enc";
+    const fs::path journal = storeOf(stateHome) / "index.log";
+    const fs::path crashed = root / "journal-crashed";
+    std::string firstIndex;
+    withStore(stateHome, keyFile, 0, [&](ClipboardService& clipboard, auto&) {
+      copyText(clipboard, "one");
+      firstIndex = contentOf(index);
+      copyText(clipboard, "two");
+      copyText(clipboard, "three");
+      (void)clipboard.promoteEntry(2);
+      (void)clipboard.setEntryPinned(1, true);
+      expect(settle(clipboard), "the changes did not settle", 0);
+      expect(textsOf(entriesOf(clipboard)) == Texts{"three", "one", "two"}, "the order is wrong", 0);
+      expect(contentOf(index) == firstIndex, "a change wrote the index again", 0);
+      expect(savedEntries(stateHome, keyFile, 0) == entriesOf(clipboard), "the journal lacks a change", 0);
+      fs::copy(stateHome, crashed, fs::copy_options::recursive);
+    });
+    expect(!fs::exists(journal), "a clean exit left a journal", 0);
+    expect(textsOf(savedEntries(stateHome, keyFile, 0)) == Texts{"three", "one", "two"}, "a clean exit lost a change", 0);
+
+    withStore(crashed, keyFile, 0, [&](ClipboardService& clipboard, auto&) {
+      copyText(clipboard, "four");
+      expect(contentOf(storeOf(crashed) / "index.enc") == firstIndex, "a reopened store wrote its index again", 0);
+      expect(textsOf(savedEntries(crashed, keyFile, 0)) == Texts{"three", "four", "one", "two"},
+             "a reopened store lost a change", 0);
+    });
+  }
+
+  // A journal cut anywhere in its last record holds all or none of that change; a damaged record loses only its own.
+  // The next copy saves everything again.
+  void runJournalDamaged(const fs::path& root, const fs::path& keyFile) {
+    const fs::path stateHome = root / "damaged";
+    const fs::path journal = storeOf(stateHome) / "index.log";
+    const fs::path tried = root / "damaged-tried";
+    std::vector<std::string> logs;
+    withStore(stateHome, keyFile, 0, [&](ClipboardService& clipboard, auto&) {
+      copyText(clipboard, "one");
+      for (const std::string_view text : {"two", "three", "four"}) {
+        copyText(clipboard, text);
+        logs.push_back(contentOf(journal));
+      }
+      fs::copy(stateHome, tried, fs::copy_options::recursive);
+    });
+    if (!expect(logs[0].size() < logs[1].size() && logs[1].size() < logs[2].size(), "the journal did not grow", 0)) {
+      return;
+    }
+    const fs::path triedJournal = storeOf(tried) / "index.log";
+    for (std::size_t size = logs[1].size(); size <= logs[2].size(); ++size) {
+      replaceContent(triedJournal, std::string_view(logs[2]).substr(0, size));
+      const Texts want = size == logs[2].size() ? Texts{"four", "three", "two", "one"} : Texts{"three", "two", "one"};
+      expect(textsOf(savedEntries(tried, keyFile, 0)) == want, "wrong history for a cut of " + std::to_string(size), 0);
+    }
+    for (std::size_t size = 0; size < 48; ++size) {
+      replaceContent(triedJournal, std::string_view(logs[2]).substr(0, size));
+      expect(textsOf(savedEntries(tried, keyFile, 0)) == Texts{"one"}, "a cut header lost the index", 0);
+    }
+    std::string flipped = logs[2];
+    flipped[logs[1].size() - 1] = static_cast<char>(flipped[logs[1].size() - 1] ^ 1);
+    replaceContent(triedJournal, flipped);
+    withStore(tried, keyFile, 0, [&](ClipboardService& clipboard, auto&) {
+      expect(textsOf(entriesOf(clipboard)) == Texts{"four", "two", "one"}, "a damaged record took others with it", 0);
+      copyText(clipboard, "five");
+      expect(!fs::exists(triedJournal), "a damaged journal stayed in use", 0);
+      expect(savedEntries(tried, keyFile, 0) == entriesOf(clipboard), "the copy after the damage was not saved", 0);
+    });
+  }
+
+  // What the user deletes leaves the disk at once, and a journal that belongs to an older index brings nothing back.
+  void runJournalForgets(const fs::path& root, const fs::path& keyFile) {
+    const fs::path stateHome = root / "forgets";
+    const fs::path journal = storeOf(stateHome) / "index.log";
+    withStore(stateHome, keyFile, 0, [&](ClipboardService& clipboard, auto&) {
+      for (const bool all : {false, true}) {
+        copyText(clipboard, "keep");
+        copyText(clipboard, "secret");
+        const std::string old = contentOf(journal);
+        expect(!old.empty(), "no journal to leave behind", 0);
+        if (all) {
+          clipboard.clearHistory();
+        } else {
+          (void)clipboard.removeHistoryEntry(0);
+        }
+        expect(settle(clipboard), "the removal did not settle", 0);
+        expect(!fs::exists(journal), "a removed entry is still in the journal", 0);
+        // A crash between the new index and the removal of the old journal.
+        replaceContent(journal, old);
+        expect(savedEntries(stateHome, keyFile, 0) == entriesOf(clipboard), "an old journal brought an entry back", 0);
+        copyText(clipboard, "after");
+        expect(savedEntries(stateHome, keyFile, 0) == entriesOf(clipboard), "a copy after an old journal is lost", 0);
+      }
+    });
+  }
+
+  // The index of an older shell names no journal: it opens as it is, whatever journal lies next to it.
+  void runIndexWithoutJournal(const fs::path& root, const fs::path& keyFile) {
+    const fs::path stateHome = root / "older";
+    const fs::path index = storeOf(stateHome) / "index.enc";
+    const fs::path journal = storeOf(stateHome) / "index.log";
+    const security::EncryptionContext context{.purpose = "clipboard-manifest-v1", .objectId = "index"};
+    std::string stray;
+    withStore(stateHome, keyFile, 0, [&](ClipboardService& clipboard, auto&) {
+      copyText(clipboard, "one");
+      copyText(clipboard, "two");
+      stray = contentOf(journal);
+    });
+    withStore(stateHome, keyFile, 0, [&](ClipboardService&, security::StorageKeyProvider& keys) {
+      const auto key = keys.deriveKey(security::StorageKeyPurpose::ClipboardHistory);
+      const auto read = security::readEncryptedFile(index, *key, context, 1U << 20U);
+      auto json = nlohmann::json::parse(read.plaintext.begin(), read.plaintext.end());
+      json.erase("journal");
+      const std::string content = json.dump(2);
+      expect(security::writeEncryptedFile(
+                 index, std::span(reinterpret_cast<const std::uint8_t*>(content.data()), content.size()), *key, context
+             ),
+             "the older index was not written", 0);
+    });
+    replaceContent(journal, stray);
+    withStore(stateHome, keyFile, 0, [&](ClipboardService& clipboard, auto&) {
+      expect(textsOf(entriesOf(clipboard)) == Texts{"two", "one"}, "an older index did not open", 0);
+      expect(!fs::exists(journal), "a stray journal stayed", 0);
+      copyText(clipboard, "three");
+      expect(savedEntries(stateHome, keyFile, 0) == entriesOf(clipboard), "a copy into an older store is lost", 0);
+    });
+  }
+
+  // A disk that fills up in the middle of a record keeps what was saved, and the next copy saves both.
+  void runJournalDiskFull(const fs::path& root, const fs::path& keyFile) {
+    const fs::path stateHome = root / "full";
+    const fs::path journal = storeOf(stateHome) / "index.log";
+    withStore(stateHome, keyFile, 0, [&](ClipboardService& clipboard, auto&) {
+      for (const std::string_view text : {"one", "two", "three"}) {
+        copyText(clipboard, text);
+      }
+      const auto before = entriesOf(clipboard);
+      const std::string log = contentOf(journal);
+      rlimit whole{};
+      (void)::getrlimit(RLIMIT_FSIZE, &whole);
+      const rlimit full{.rlim_cur = log.size() + 10, .rlim_max = whole.rlim_max};
+      const auto previous = std::signal(SIGXFSZ, SIG_IGN);
+      (void)::setrlimit(RLIMIT_FSIZE, &full);
+      copyText(clipboard, "four");
+      (void)::setrlimit(RLIMIT_FSIZE, &whole);
+      (void)std::signal(SIGXFSZ, previous);
+      expect(contentOf(journal) == log, "a failed write left part of a record", 0);
+      expect(savedEntries(stateHome, keyFile, 0) == before, "a full disk damaged the saved history", 0);
+      copyText(clipboard, "five");
+      expect(clipboard.history().size() == 5 && savedEntries(stateHome, keyFile, 0) == entriesOf(clipboard),
+             "the copies after a full disk were not saved", 0);
+    });
+  }
+
+  // The journal does not grow without end.
+  void runJournalFolds(const fs::path& root, const fs::path& keyFile) {
+    const fs::path stateHome = root / "folds";
+    const fs::path journal = storeOf(stateHome) / "index.log";
+    withStore(stateHome, keyFile, 0, [&](ClipboardService& clipboard, auto&) {
+      std::size_t largest = 0;
+      std::size_t folds = 0;
+      std::size_t last = 0;
+      for (int i = 0; i < 1100; ++i) {
+        copyText(clipboard, "copy " + std::to_string(i));
+        std::error_code ec;
+        const std::size_t size = fs::exists(journal) ? fs::file_size(journal, ec) : 0;
+        folds += size < last ? 1U : 0U;
+        largest = std::max(largest, size);
+        last = size;
+      }
+      expect(folds == 2, "the journal was folded " + std::to_string(folds) + " times in 1100 copies", 0);
+      expect(largest < 1024U * 1024U, "the journal grew to " + std::to_string(largest), 0);
+      expect(savedEntries(stateHome, keyFile, 0) == entriesOf(clipboard), "a fold lost a change", 0);
+    });
+  }
+
+  void runJournal(const fs::path& root, const fs::path& keyFile) {
+    FakeCompositor fake;
+    gFake = &fake;
+    runJournalContinues(root, keyFile);
+    runJournalDamaged(root, keyFile);
+    runJournalForgets(root, keyFile);
+    runIndexWithoutJournal(root, keyFile);
+    runJournalDiskFull(root, keyFile);
+    runJournalFolds(root, keyFile);
+    gFake = nullptr;
+  }
+
 } // namespace
 
 int main() {
@@ -351,6 +610,7 @@ int main() {
   }
   runNotUtf8(root, keyFile);
   runClearBeforeOpen(root, keyFile);
+  runJournal(root, keyFile);
   ::unsetenv("ANDROMEDA_STATE_HOME");
   fs::remove_all(root);
   return gFailures == 0 ? 0 : 1;
