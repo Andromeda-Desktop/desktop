@@ -163,8 +163,9 @@ namespace andromeda {
     void hide();
     // Frees the node before its tree goes; update() makes a new one.
     void destroy();
-    // A frozen copy of the shown blur in `parent`, owned by that tree (a snapshot).
-    void copyInto(wlr_scene_tree* parent) const;
+    // A frozen copy of the shown blur at the bottom of `parent`, owned by that tree (a snapshot); null without one. It
+    // has no mask source.
+    wlr_scene_blur* copyInto(wlr_scene_tree* parent) const;
     // True while the blur node is shown.
     [[nodiscard]] bool active() const;
 

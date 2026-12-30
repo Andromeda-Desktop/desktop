@@ -50,7 +50,7 @@ first_log="$ANDROMEDA_RUNTIME_DIR/lock-ready.log"
 first_fifo="$ANDROMEDA_RUNTIME_DIR/lock-ready-control"
 mkfifo "$first_fifo"
 exec {first_fd}<> "$first_fifo"
-"$LOCK_CLIENT" --defer-commit <&"$first_fd" > "$first_log" 2>&1 &
+LOCK_FADES=1 "$LOCK_CLIENT" --defer-commit <&"$first_fd" > "$first_log" 2>&1 &
 first_pid=$!
 wait_for_line "$first_log" configured
 if grep -q '^locked$' "$first_log"; then
@@ -79,7 +79,29 @@ fi
 echo unlock >&"$first_fd"
 wait_for_line "$first_log" unlocked
 wait "$first_pid"
+# The last lock frames fade over the desktop; a capture sees the desktop alone from the first frame.
+for output in HEADLESS-1 HEADLESS-2; do
+  image="$ANDROMEDA_RUNTIME_DIR/unlocked-$output.png"
+  grim -o "$output" "$image"
+  assert_pixel "$image" 85 119 170 "a capture after the unlock did not see the desktop on $output"
+  grep -q "lock screen fades on $output" "$ANDROMEDA_LOG" || { echo "no fade on $output"; exit 1; }
+done
 exec {first_fd}>&-
+
+# A lock screen that does not ask for the fade goes in one frame.
+fades=$(grep -c "lock screen fades on" "$ANDROMEDA_LOG")
+plain_log="$ANDROMEDA_RUNTIME_DIR/lock-plain.log"
+plain_fifo="$ANDROMEDA_RUNTIME_DIR/lock-plain-control"
+mkfifo "$plain_fifo"
+exec {plain_fd}<> "$plain_fifo"
+"$LOCK_CLIENT" <&"$plain_fd" > "$plain_log" 2>&1 &
+plain_pid=$!
+wait_for_line "$plain_log" locked
+echo unlock >&"$plain_fd"
+wait_for_line "$plain_log" unlocked
+wait "$plain_pid"
+exec {plain_fd}>&-
+[[ $(grep -c "lock screen fades on" "$ANDROMEDA_LOG") == "$fades" ]] || { echo "an unasked lock screen faded"; exit 1; }
 
 timeout_log="$ANDROMEDA_RUNTIME_DIR/lock-timeout.log"
 timeout_fifo="$ANDROMEDA_RUNTIME_DIR/lock-timeout-control"

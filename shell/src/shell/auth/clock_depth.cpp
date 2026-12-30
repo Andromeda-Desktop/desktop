@@ -1,8 +1,10 @@
 #include "shell/auth/clock_depth.h"
 
 #include "core/blocking_pool.h"
+#include "core/files/wallpaper_library.h"
 #include "core/log.h"
 #include "render/core/image_file_loader.h"
+#include "render/live/live_art.h"
 #include "wallpaper/wallpaper_depth.h"
 
 #include <array>
@@ -61,6 +63,22 @@ std::optional<DepthMask> readDepthMask(const std::filesystem::path& file) {
       .height = picture->height,
       .sourceWidth = source->first,
       .sourceHeight = source->second,
+  };
+}
+
+std::optional<DepthMask> liveDepthMask(const std::string& wallpaper, int width) {
+  auto depth = live::readDepth(wallpaper, width);
+  if (!depth) {
+    return std::nullopt;
+  }
+  return DepthMask{
+      .pixels = std::move(depth->picture.rgba),
+      .width = depth->picture.width,
+      .height = depth->picture.height,
+      .sourceWidth = depth->stillWidth,
+      .sourceHeight = depth->stillHeight,
+      .exact = true,
+      .sway = depth->sway,
   };
 }
 
@@ -164,21 +182,23 @@ void ClockDepth::load(const ClockFaces& faces) {
       m_alive,
       [dir = m_cacheDir, key = *m_key, judge, words = faces.words, every = judge ? faces.draw() : ClockFacesJob{}] {
         Loaded loaded;
-        const auto file = WallpaperDepth::maskFileFor(dir, key.backdrop.wallpaper);
-        if (!file) {
-          return loaded;
+        std::optional<DepthMask> mask;
+        if (wallpaper_library::isArt(key.backdrop.wallpaper)) {
+          mask = liveDepthMask(key.backdrop.wallpaper, 1600);
+        } else if (const auto file = WallpaperDepth::maskFileFor(dir, key.backdrop.wallpaper)) {
+          loaded.maskFile = *file;
+          std::error_code ec;
+          loaded.there = std::filesystem::is_regular_file(*file, ec);
+          mask = readDepthMask(*file);
         }
-        loaded.maskFile = *file;
-        std::error_code ec;
-        loaded.there = std::filesystem::is_regular_file(*file, ec);
         // The picture is read for this cut alone and dropped with it.
-        if (const auto mask = readDepthMask(*file)) {
+        if (mask) {
           loaded.found = true;
           loaded.flat = nothingInFront(*mask);
           loaded.cut = cropDepthFront(*mask, key.backdrop.view, key.box);
           if (judge && !loaded.cut.empty()) {
             const std::vector<GlassCoverage> shown = every();
-            loaded.readable = words || depthFrontReadable(shown, loaded.cut);
+            loaded.readable = words || depthReadable(*mask, key.backdrop.view, key.box, shown, loaded.cut);
             loaded.crowded = words && !shown.empty() && hiddenShare(shown.front(), loaded.cut) > kCrowded;
           }
         }

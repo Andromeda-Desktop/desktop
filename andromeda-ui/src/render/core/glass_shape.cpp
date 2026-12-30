@@ -17,6 +17,7 @@ namespace {
   constexpr float kShadowRight = 2.0F;
   constexpr float kShadowDown = 4.0F;
   constexpr float kShadow = 0.80F;
+  constexpr unsigned kShareBits = 22; // exact, in 32 bits, for a window of up to a hundred pixels
   constexpr std::int32_t kNone = -1;
   constexpr std::uint8_t kInside = 128;
   constexpr std::uint32_t kFarOutside = 0x00008080U;
@@ -199,27 +200,54 @@ std::vector<std::uint32_t> glassFront(std::span<const std::uint8_t> alpha, int w
   const int dx = static_cast<int>(std::lround(kShadowRight * scale));
   const int dy = static_cast<int>(std::lround(kShadowDown * scale));
   std::vector<std::uint8_t> shade(alpha.begin(), alpha.end());
-  std::vector<std::uint8_t> turned(shade.size());
-  // Blurs the rows of `from` into the columns of `to`; past an end the last pixel goes on.
-  const auto blurInto = [radius](const std::vector<std::uint8_t>& from, std::vector<std::uint8_t>& to, int w, int h) {
-    const int window = 2 * radius + 1;
-    for (int y = 0; y < h; ++y) {
-      const std::uint8_t* row = from.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(w);
-      const auto at = [&](int x) { return int{row[std::clamp(x, 0, w - 1)]}; };
-      int sum = 0;
+  std::vector<std::uint8_t> blurred(shade.size());
+  const int window = 2 * radius + 1;
+  // Divides by the window, exactly for all that the bytes in it add up to; past an end the last pixel goes on.
+  const std::uint32_t share = (1U << kShareBits) / static_cast<std::uint32_t>(window) + 1;
+  const auto mean = [share, half = static_cast<std::uint32_t>(window / 2)](std::uint32_t sum) {
+    return static_cast<std::uint8_t>((sum + half) * share >> kShareBits);
+  };
+  const auto rows = [&](const std::vector<std::uint8_t>& from, std::vector<std::uint8_t>& to) {
+    for (std::size_t y = 0; y < down; ++y) {
+      const std::uint8_t* row = from.data() + y * across;
+      std::uint8_t* out = to.data() + y * across;
+      const auto at = [&](int x) { return std::uint32_t{row[std::clamp(x, 0, width - 1)]}; };
+      std::uint32_t sum = 0;
       for (int x = -radius; x <= radius; ++x) {
         sum += at(x);
       }
-      for (int x = 0; x < w; ++x) {
-        to[static_cast<std::size_t>(x) * static_cast<std::size_t>(h) + static_cast<std::size_t>(y)] =
-            static_cast<std::uint8_t>((sum + window / 2) / window);
-        sum += at(x + radius + 1) - at(x - radius);
+      for (int x = 0; x < width; ++x) {
+        out[x] = mean(sum);
+        sum += at(x + radius + 1);
+        sum -= at(x - radius);
+      }
+    }
+  };
+  std::vector<std::uint32_t> sums(across);
+  const auto columns = [&](const std::vector<std::uint8_t>& from, std::vector<std::uint8_t>& to) {
+    const auto row = [&](int y) {
+      return from.data() + static_cast<std::size_t>(std::clamp(y, 0, height - 1)) * across;
+    };
+    std::ranges::fill(sums, 0U);
+    for (int y = -radius; y <= radius; ++y) {
+      for (std::size_t x = 0; x < across; ++x) {
+        sums[x] += row(y)[x];
+      }
+    }
+    for (int y = 0; y < height; ++y) {
+      std::uint8_t* out = to.data() + static_cast<std::size_t>(y) * across;
+      const std::uint8_t* enters = row(y + radius + 1);
+      const std::uint8_t* leaves = row(y - radius);
+      for (std::size_t x = 0; x < across; ++x) {
+        out[x] = mean(sums[x]);
+        sums[x] += enters[x];
+        sums[x] -= leaves[x];
       }
     }
   };
   for (int pass = 0; pass < 2; ++pass) {
-    blurInto(shade, turned, width, height);
-    blurInto(turned, shade, height, width);
+    rows(shade, blurred);
+    columns(blurred, shade);
   }
   std::vector<std::uint32_t> pixels(alpha.size());
   std::size_t at = 0;
@@ -227,7 +255,7 @@ std::vector<std::uint32_t> glassFront(std::span<const std::uint8_t> alpha, int w
     const std::size_t from = static_cast<std::size_t>(std::clamp(y - dy, 0, height - 1)) * across;
     for (int x = 0; x < width; ++x, ++at) {
       const float dark = kShadow * static_cast<float>(shade[from + static_cast<std::size_t>(std::clamp(x - dx, 0, width - 1))]);
-      pixels[at] = std::uint32_t{alpha[at]} << 24U | static_cast<std::uint32_t>(std::lround(dark)) << 16U;
+      pixels[at] = std::uint32_t{alpha[at]} << 24U | static_cast<std::uint32_t>(dark + 0.5F) << 16U;
     }
   }
   return pixels;

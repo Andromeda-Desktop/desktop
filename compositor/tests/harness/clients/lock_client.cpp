@@ -5,8 +5,10 @@
 // explicit "commit" and "unlock" commands. "finished" means the compositor
 // refused or dropped the lock. "frame" requests a frame callback on every lock
 // surface and prints "frame-done" as each is answered.
+// LOCK_FADES asks for the lock surfaces to fade over the desktop when the session unlocks (dsk_surface_v1).
 // LOG_LOCK_INPUT also logs keyboard input and pointer buttons received by the real lock surfaces.
 
+#include "dsk-surface-v1-client-protocol.h"
 #include "ext-session-lock-v1-client-protocol.h"
 
 #include <algorithm>
@@ -44,6 +46,7 @@ namespace {
     wl_keyboard* keyboard = nullptr;
     wl_pointer* pointer = nullptr;
     ext_session_lock_manager_v1* manager = nullptr;
+    dsk_surface_manager_v1* dsk = nullptr;
     ext_session_lock_v1* lock = nullptr;
     std::vector<LockOutput> outputs;
     bool deferCommit = false;
@@ -190,6 +193,11 @@ namespace {
     } else if (std::strcmp(interface, ext_session_lock_manager_v1_interface.name) == 0) {
       state.manager = static_cast<ext_session_lock_manager_v1*>(
           wl_registry_bind(registry, name, &ext_session_lock_manager_v1_interface, 1)
+      );
+    } else if (std::strcmp(interface, dsk_surface_manager_v1_interface.name) == 0
+               && std::getenv("LOCK_FADES") != nullptr) {
+      state.dsk = static_cast<dsk_surface_manager_v1*>(
+          wl_registry_bind(registry, name, &dsk_surface_manager_v1_interface, std::min(version, 41U))
       );
     } else if (std::strcmp(interface, wl_output_interface.name) == 0) {
       LockOutput entry;
@@ -343,6 +351,11 @@ int main(int argc, char** argv) {
     return EXIT_FAILURE;
   }
 
+  if (state.dsk != nullptr) {
+    for (const LockOutput& output : state.outputs) {
+      dsk_surface_v1_fade_out_on_unlock(dsk_surface_manager_v1_get_surface(state.dsk, output.surface));
+    }
+  }
   ext_session_lock_v1_unlock_and_destroy(state.lock);
   wl_display_roundtrip(state.display);
   std::println("unlocked");

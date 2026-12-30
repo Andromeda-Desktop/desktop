@@ -6441,7 +6441,7 @@
           "label": "Background Dimming"
         },
         "transitions": {
-          "description": "Effects available when locking and unlocking (one is picked at random)",
+          "description": "Effects available when locking and unlocking (one is picked at random). With all of them on, the unlock fades into the desktop.",
           "label": "Transition Effects"
         },
         "wallpaper-folder": {

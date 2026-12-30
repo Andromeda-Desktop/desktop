@@ -42,6 +42,9 @@ namespace andromeda {
     void setHiddenForTest(bool hidden);
     void focus();
     void configure();
+    // The session is unlocked: the last frame of a surface that asked for it (dsk_surface_v1.fade_out_on_unlock) fades
+    // over the desktop, which is there already and takes the input.
+    void fadeOut() const;
 
     // The clock's glass follows what lies behind it (GlassMask).
     int pollBackdrop();

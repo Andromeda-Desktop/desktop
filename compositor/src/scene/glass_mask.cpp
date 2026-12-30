@@ -146,6 +146,32 @@ namespace andromeda {
     m_blur.hide();
   }
 
+  void GlassMask::copyInto(wlr_scene_tree* tree) const {
+    if (m_mask == nullptr || m_mask->buffer == nullptr || !m_blur.active()) {
+      return;
+    }
+    wlr_scene_buffer* mask = wlr_scene_buffer_create(tree, m_mask->buffer);
+    if (mask == nullptr) {
+      return;
+    }
+    wlr_scene_node_set_enabled(&mask->node, false);
+    if (m_mask->dst_width > 0 && m_mask->dst_height > 0) {
+      wlr_scene_buffer_set_dest_size(mask, m_mask->dst_width, m_mask->dst_height);
+    }
+    wlr_scene_node_set_position(&mask->node, m_mask->node.x, m_mask->node.y);
+    if (wlr_scene_blur* glass = m_blur.copyInto(tree); glass != nullptr) {
+      const auto* shown = wlr_scene_blur_from_node(m_blur.sceneNode());
+      wlr_scene_blur_set_transparency_mask_source(glass, mask);
+      wlr_scene_blur_set_shape(glass, shown->shape_spread, shown->shape_thickness);
+      wlr_scene_node_raise_to_top(&glass->node);
+      // What stands in front of the clock stays in front of the copy.
+      if (wlr_scene_buffer* front = m_front != nullptr ? wlr_scene_buffer_create(tree, m_front->buffer) : nullptr) {
+        wlr_scene_node_set_enabled(&front->node, false);
+        wlr_scene_blur_set_front(glass, front, shown->front_strength);
+      }
+    }
+  }
+
   void GlassMask::update(wlr_scene_tree* tree, wlr_surface* surface, const DskSurfaceManager::State* state) {
     if (tree == nullptr || state == nullptr || state->glassMask == nullptr || wlr_box_empty(&state->glassMaskBox)) {
       hide();
