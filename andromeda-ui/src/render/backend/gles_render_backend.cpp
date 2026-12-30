@@ -240,6 +240,7 @@ void main() {
         }
         eglDestroySurface(m_display, m_surface);
         m_surface = EGL_NO_SURFACE;
+        m_swapIntervalSet = false;
         // Mesa's context frees a destroyed surface's buffers only when it is made current again.
         if (const EGLContext context = eglGetCurrentContext(); context != EGL_NO_CONTEXT) {
           const EGLSurface draw = eglGetCurrentSurface(EGL_DRAW);
@@ -255,6 +256,8 @@ void main() {
 
     [[nodiscard]] bool isReady() const noexcept override { return m_surface != EGL_NO_SURFACE; }
     [[nodiscard]] EGLSurface eglSurface() const noexcept { return m_surface; }
+    [[nodiscard]] bool swapIntervalSet() const noexcept { return m_swapIntervalSet; }
+    void markSwapIntervalSet() noexcept { m_swapIntervalSet = true; }
 
   private:
     EGLDisplay m_display = EGL_NO_DISPLAY;
@@ -262,6 +265,7 @@ void main() {
     std::unique_ptr<NativeEglWindow> m_window;
     EGLSurface m_surface = EGL_NO_SURFACE;
     bool m_createFailureLogged = false;
+    bool m_swapIntervalSet = false;
   };
 
   // Owns an FBO that stands in for the window buffer; created in the first frame, when the context is current.
@@ -442,10 +446,13 @@ bool GlesRenderBackend::makeCurrent(RenderTarget& target) {
   // Non-blocking swap: pacing is driven by wl_surface.frame callbacks, not by
   // eglSwapBuffers. Default interval=1 can block indefinitely when the
   // compositor holds our buffer.
-  const auto intervalStart = std::chrono::steady_clock::now();
-  eglSwapInterval(m_display, 0);
-  ms = elapsedSince(intervalStart);
-  logSlowRenderOperation(ms, "eglSwapInterval(0) took {:.1F}ms", ms);
+  if (!surface.swapIntervalSet()) {
+    const auto intervalStart = std::chrono::steady_clock::now();
+    eglSwapInterval(m_display, 0);
+    surface.markSwapIntervalSet();
+    ms = elapsedSince(intervalStart);
+    logSlowRenderOperation(ms, "eglSwapInterval(0) took {:.1F}ms", ms);
+  }
   return true;
 }
 
