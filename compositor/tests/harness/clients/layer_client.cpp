@@ -108,6 +108,12 @@ namespace {
       .moving = [](void*, dsk_surface_v1*, uint32_t) {},
       .glass_mask_ink = [](void*, dsk_surface_v1*, uint32_t, uint32_t) {},
   };
+  const dsk_surface_manager_v1_listener kDskManagerListener = {
+      .interface_scale = [](void* /*data*/, dsk_surface_manager_v1* /*manager*/, uint32_t scale) {
+        std::println("dsk-interface-scale {}", scale);
+        std::fflush(stdout);
+      },
+  };
   const dsk_tracker_v1_listener kDskTrackerListener = {
       .interacting = [](void* /*data*/, dsk_tracker_v1* /*tracker*/, uint32_t /*time*/) {
         std::println("trk-interacting");
@@ -1126,6 +1132,7 @@ namespace {
       state.dskManager = static_cast<dsk_surface_manager_v1*>(
           wl_registry_bind(registry, name, &dsk_surface_manager_v1_interface, bound)
       );
+      dsk_surface_manager_v1_add_listener(state.dskManager, &kDskManagerListener, nullptr);
     } else if (std::strcmp(interface, wp_commit_timing_manager_v1_interface.name) == 0) {
       state.timingManager = static_cast<wp_commit_timing_manager_v1*>(
           wl_registry_bind(registry, name, &wp_commit_timing_manager_v1_interface, 1)

@@ -415,6 +415,7 @@ void RenderContext::expireIdleCaches() {
   }
   m_textRenderer.evictUnusedBefore(now - kGpuCacheIdleExpiry);
   m_glyphRenderer.evictUnusedBefore(now - kGpuCacheIdleExpiry);
+  m_idleCacheExpiry.emit(now - kGpuCacheIdleExpiry);
   if (m_lastLayerUse < now - kGpuCacheIdleExpiry) {
     m_backend->releaseLayer();
   }
