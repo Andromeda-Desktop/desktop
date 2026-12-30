@@ -1027,7 +1027,7 @@ void LockSurface::startEnterTransition() {
   }
 }
 
-void LockSurface::startExitTransition() {
+void LockSurface::startExitTransition(bool fades) {
   m_peek.end();
   invalidateSleepFrame();
   m_enterTransitionRequested = false;
@@ -1047,6 +1047,15 @@ void LockSurface::startExitTransition() {
       notifyTransitionStateChanged();
     });
     requestRedraw();
+    return;
+  }
+
+  // The compositor fades the last frame over the desktop as it is now. A transition of this surface can only end on the
+  // picture taken when the session locked.
+  if (fades && !m_blackout && dsk() != nullptr && dsk()->fadeOutOnUnlock()) {
+    cancelTransitionAnimation();
+    m_transitionPhase = TransitionPhase::ExitComplete;
+    notifyTransitionStateChanged();
     return;
   }
 

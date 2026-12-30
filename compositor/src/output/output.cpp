@@ -2946,7 +2946,11 @@ namespace andromeda {
   bool Output::captureExclusionWanted() const {
     const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
     // A locked session's captures are black anyway.
-    if (dsk == nullptr || dsk->captureExcluded().empty() || m_model.session.locked()) {
+    if (dsk == nullptr || m_model.session.locked()) {
+      return false;
+    }
+    // A client's surface, or a node of our own: the lock screen's last frame as it fades.
+    if (dsk->captureExcluded().empty() && !wlr_scene_any_capture_excluded()) {
       return false;
     }
     return stillCapturingPhase(m_freeze->phase())
@@ -3607,7 +3611,8 @@ namespace andromeda {
           sceneOptions.still = frame.still->frame.get();
           sceneOptions.still_written = &frame.still->written;
           if (const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
-              !sceneOptions.hide_capture_excluded && dsk != nullptr && !dsk->captureExcluded().empty()) {
+              !sceneOptions.hide_capture_excluded && dsk != nullptr
+              && (!dsk->captureExcluded().empty() || wlr_scene_any_capture_excluded())) {
             m_model.ports.activity->syncCaptureExclusion();
             sceneOptions.hide_capture_excluded = true;
           }

@@ -724,6 +724,10 @@ void wlr_scene_node_set_capture_excluded(struct wlr_scene_node* node, bool exclu
  */
 bool wlr_scene_node_capture_excluded(struct wlr_scene_node* node);
 /**
+ * Whether any node, of any scene, is left out of captures.
+ */
+bool wlr_scene_any_capture_excluded(void);
+/**
  * Set the position of the node relative to its parent.
  */
 void wlr_scene_node_set_position(struct wlr_scene_node* node, int x, int y);

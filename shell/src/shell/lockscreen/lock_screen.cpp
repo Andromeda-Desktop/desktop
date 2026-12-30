@@ -458,7 +458,7 @@ void LockScreen::unlock() {
   (void)m_lifecycle.on(LockLifecycle::Event::Unlock);
   for (auto& instance : m_instances) {
     if (instance.surface != nullptr) {
-      instance.surface->startExitTransition();
+      instance.surface->startExitTransition(unlockFades());
     }
   }
   tryFinishAnimatedUnlock();
@@ -590,7 +590,7 @@ void LockScreen::onOutputChange() {
   if (unlocking()) {
     for (auto& instance : m_instances) {
       if (instance.surface != nullptr && !instance.surface->exitTransitionComplete()) {
-        instance.surface->startExitTransition();
+        instance.surface->startExitTransition(unlockFades());
       }
     }
     tryFinishAnimatedUnlock();
@@ -1759,6 +1759,10 @@ void LockScreen::checkSurfaces() {
     return;
   }
   armSurfaceCheck();
+}
+
+bool LockScreen::unlockFades() const {
+  return m_configService != nullptr && ::unlockFades(lockscreenSettings(m_configService->config()));
 }
 
 bool LockScreen::shouldCaptureDesktop() const {

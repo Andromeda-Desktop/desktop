@@ -4,6 +4,7 @@
 #include "config/schema/ranges.h"
 #include "lockscreen/lockscreen_settings_schema.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -19,6 +20,14 @@ bool isLockScreenEnabled(const Config& config) { return lockscreenSettings(confi
 bool shouldLockBeforeSuspend(const Config& config) {
   const LockscreenConfig& lockscreen = lockscreenSettings(config);
   return lockscreen.enabled && lockscreen.lockBeforeSuspend;
+}
+
+bool unlockFades(const LockscreenConfig& config) {
+  const std::vector<LockscreenTransition>& chosen = config.transitions;
+  const auto has = [&](LockscreenTransition effect) { return std::ranges::contains(chosen, effect); };
+  return !chosen.empty()
+      && (std::ranges::all_of(chosen, [](LockscreenTransition effect) { return effect == LockscreenTransition::Fade; })
+          || std::ranges::all_of(LockscreenConfig{}.transitions, has));
 }
 
 bool shouldLockAfterScreenOff(const Config& config) {

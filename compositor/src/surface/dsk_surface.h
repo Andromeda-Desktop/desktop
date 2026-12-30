@@ -92,6 +92,7 @@ namespace andromeda {
       ContentCover contentCover{}; // dsk_surface_v1.set_content_cover (v38)
       bool secure = false; // dsk_surface_v1.set_secure (v14)
       bool captureExcluded = false; // dsk_surface_v1.set_capture_excluded (v36)
+      bool fadesOnUnlock = false; // dsk_surface_v1.fade_out_on_unlock (v41)
     };
 
     explicit DskSurfaceManager(wl_display* display);
@@ -357,6 +358,7 @@ namespace andromeda {
     static void handleSetGlassMaskFront(wl_client* client, wl_resource* resource, wl_resource* buffer);
     static void handleSetGlassMaskOpacity(wl_client* client, wl_resource* resource, wl_fixed_t opacity);
     static void handleSetGlassMaskFrost(wl_client* client, wl_resource* resource, wl_fixed_t frost);
+    static void handleFadeOutOnUnlock(wl_client* client, wl_resource* resource);
     static void handleSetContentCover(
         wl_client* client, wl_resource* resource, uint32_t edge, wl_fixed_t x, wl_fixed_t y, wl_fixed_t width,
         wl_fixed_t height
