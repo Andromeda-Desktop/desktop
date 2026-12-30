@@ -3132,7 +3132,7 @@ namespace andromeda {
     }
   }
 
-  uint64_t Output::frameForTargetOf(const wlr_surface* surface, uint64_t targetNs) {
+  uint64_t Output::frameForTargetOf(const wlr_surface* surface, uint64_t targetNs, uint64_t nowNs) {
     const Output* owner = nullptr;
     int outputs = 0;
     const wlr_surface_output* entry;
@@ -3150,7 +3150,7 @@ namespace andromeda {
       return targetNs;
     }
     return frameForTargetNs(
-        targetNs, monotonicNsec(), owner->m_lastPresentNs, owner->m_refreshNs, LateLatch::kStale, owner->m_flipNs
+        targetNs, nowNs, owner->m_lastPresentNs, owner->m_refreshNs, LateLatch::kStale, owner->m_flipNs
     );
   }
 

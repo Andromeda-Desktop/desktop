@@ -26,9 +26,14 @@ namespace {
   constexpr uint64_t kNever = std::numeric_limits<uint64_t>::max() / 2;
   constexpr uint64_t kSecond = 1'000'000'000;
 
+  // The output answers with the time it was asked at, as it does once the frame before this one is on its way.
+  constexpr uint64_t kWhenAsked = 0;
+
   uint64_t g_readyAtNs = kNever;
 
-  uint64_t readyAt(const wlr_surface* /*surface*/, uint64_t /*targetNs*/) { return g_readyAtNs; }
+  uint64_t readyAt(const wlr_surface* /*surface*/, uint64_t /*targetNs*/, uint64_t nowNs) {
+    return g_readyAtNs == kWhenAsked ? nowNs : g_readyAtNs;
+  }
 
   uint64_t nowNs() {
     timespec now{};
@@ -39,7 +44,8 @@ namespace {
   struct Session : ClientSession {
     std::unique_ptr<andromeda::CommitTimingManager> timing =
         std::make_unique<andromeda::CommitTimingManager>(server, readyAt);
-    wp_commit_timing_manager_v1* clientTiming = bind<wp_commit_timing_manager_v1>(wp_commit_timing_manager_v1_interface);
+    wp_commit_timing_manager_v1* clientTiming =
+        bind<wp_commit_timing_manager_v1>(wp_commit_timing_manager_v1_interface);
   };
 
   void commitFor(wp_commit_timer_v1* timer, wl_surface* surface, uint64_t targetNs) {
@@ -80,6 +86,23 @@ ANDROMEDA_TEST(theFrameThatCanShowATimedUpdateAppliesIt) {
   CHECK_EQ(session.commits, 1);
 
   // One whose frame is already the next applies at once.
+  commitFor(timer, surface, nowNs() + 3600 * kSecond);
+  session.exchange();
+  CHECK_EQ(session.commits, 2);
+}
+
+ANDROMEDA_TEST(anUpdateReadyAtTheMomentItsOutputIsAskedAppliesThen) {
+  Session session;
+  wl_surface* surface = wl_compositor_create_surface(session.clientCompositor);
+  wp_commit_timer_v1* timer = wp_commit_timing_manager_v1_get_timer(session.clientTiming, surface);
+  g_readyAtNs = kNever;
+  commitFor(timer, surface, nowNs() + 3600 * kSecond);
+  session.exchange();
+  CHECK_EQ(session.commits, 0);
+
+  g_readyAtNs = kWhenAsked;
+  session.timing->releaseReady();
+  CHECK_EQ(session.commits, 1);
   commitFor(timer, surface, nowNs() + 3600 * kSecond);
   session.exchange();
   CHECK_EQ(session.commits, 2);

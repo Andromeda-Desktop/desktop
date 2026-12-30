@@ -24,7 +24,8 @@ namespace andromeda {
   class CommitTimingManager {
   public:
     // From when a frame with the surface shows no earlier than `targetNs`, on CLOCK_MONOTONIC, the presentation clock.
-    using ReadyAt = uint64_t (*)(const wlr_surface*, uint64_t targetNs);
+    // The answer for an update that is ready is `nowNs` or earlier, so the caller compares it with the same reading.
+    using ReadyAt = uint64_t (*)(const wlr_surface*, uint64_t targetNs, uint64_t nowNs);
     CommitTimingManager(wl_display* display, ReadyAt readyAt);
     ~CommitTimingManager();
 
@@ -70,7 +71,8 @@ namespace andromeda {
     static void handleSurfaceDestroyed(wlr_addon* addon);
 
     static Surface* surfaceFrom(wl_resource* resource);
-    static std::chrono::nanoseconds readyAt(const Surface& state, const timespec& target);
+    static std::chrono::nanoseconds
+    readyAt(const Surface& state, const timespec& target, std::chrono::nanoseconds current);
     static void release(Surface& state);
     static void arm(Surface& state, std::chrono::nanoseconds current);
     void destroy(Surface* state);
