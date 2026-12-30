@@ -1258,6 +1258,12 @@ namespace andromeda {
     writeFileAsync(dir / "session.json", jsonText({{"version", 1}, {"windows", windows}}));
   }
 
+  void Server::observedWindowChanged(const View& view) {
+    if (m_provider != nullptr) {
+      m_provider->windowChanged(view);
+    }
+  }
+
   void Server::emitIpcWindowsEvent() {
     m_ipc->notifyWindowsChanged();
     m_provider->notifyChanged(Provider::Family::Windows);

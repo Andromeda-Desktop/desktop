@@ -277,6 +277,7 @@ namespace andromeda {
     // The corner walk skips hidden surfaces, so the next commit of the window rounds this one.
     watch->view->m_commitLook.forget();
     watch->view->refreshCaptureHidden();
+    watch->view->noteChanges(nullptr);
   }
 
   void View::onViewSurfaceUnmap(wl_listener* listener, void* /*data*/) {

@@ -1132,6 +1132,7 @@ core_sources = files(
   'src/server/focus_grab.cpp',
   'src/server/toplevel_thumbnail.cpp',
   'src/server/still_capture.cpp',
+  'src/server/shared_buffer.cpp',
   'src/server/fifo.cpp',
   'src/server/xdg_session.cpp',
   'src/server/commit_timing.cpp',
@@ -1266,6 +1267,7 @@ core_sources = files(
   'src/server/ipc_commands.cpp',
   'src/provider/provider.cpp',
   'src/provider/handlers.cpp',
+  'src/provider/late_replies.cpp',
 )
 
 andromeda_core_deps = [

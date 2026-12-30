@@ -45,6 +45,8 @@ namespace andromeda {
       return value;
     }
 
+    constexpr uint32_t kMaxWaitMs = 8000;
+
     idl::Id outputId(const Output& output) { return {std::string("out:") + output.wlr()->name}; }
 
   } // namespace
@@ -217,41 +219,54 @@ namespace andromeda {
       return context.windows();
     }
 
-    std::expected<window_changes::Result, Error> handle(Context& context, const window_changes::Args& args) {
-      const auto view = context.resolveWindow(args.id, window_changes::kExample);
-      if (!view) {
-        return std::unexpected(view.error());
+    namespace {
+      // The window and `since` of a call that observes; nullptr after it answered the error.
+      View* observed(
+          Context& context, const Id& id, const std::optional<int64_t>& since, std::string_view example, const Reply& reply
+      ) {
+        const auto view = context.resolveWindow(id, example);
+        if (!view) {
+          reply(std::unexpected(view.error()));
+          return nullptr;
+        }
+        if (since.value_or(0) < 0) {
+          reply(std::unexpected(Error{
+              ErrorCode::InvalidArgument, "since is negative", "pass the rev of an earlier call, or leave it out",
+              std::string(example)
+          }));
+          return nullptr;
+        }
+        return *view;
       }
-      if (args.since.value_or(0) < 0) {
-        return std::unexpected(Error{
-            ErrorCode::InvalidArgument, "since is negative", "pass the rev of an earlier call, or leave it out",
-            std::string(window_changes::kExample)
-        });
+    } // namespace
+
+    void handle(Context& context, const window_changes::Args& args, Reply reply) {
+      constexpr std::string_view example = window_changes::kExample;
+      View* view = observed(context, args.id, args.since, example, reply);
+      if (view == nullptr) {
+        return;
       }
-      if (context.server().sessionLocked() || (*view)->captureBlocked()) {
-        return std::unexpected(Error{
-            ErrorCode::PermissionDenied, "this window cannot be observed now",
-            "the screen is locked, or the window is kept out of captures", std::string(window_changes::kExample)
-        });
+      const uint32_t waitMs = args.wait_ms.value_or(0);
+      if (waitMs > kMaxWaitMs) {
+        reply(std::unexpected(Error{
+            ErrorCode::InvalidArgument, "wait_ms is over " + std::to_string(kMaxWaitMs), "wait again after the answer",
+            std::string(example)
+        }));
+        return;
       }
-      const View::ChangeReport report = (*view)->observeChanges(static_cast<uint64_t>(args.since.value_or(0)));
-      WindowChanges out{
-          .rev = static_cast<int64_t>(report.changes.rev),
-          .width = static_cast<uint32_t>(report.width),
-          .height = static_cast<uint32_t>(report.height),
-          .whole = report.changes.whole,
-          .areas = {},
-          .quiet_ms = report.quietMs,
-      };
-      for (const agent::Rect& area : report.changes.rects) {
-        out.areas.push_back({
-            .x = static_cast<uint32_t>(area.x),
-            .y = static_cast<uint32_t>(area.y),
-            .width = static_cast<uint32_t>(area.width),
-            .height = static_cast<uint32_t>(area.height),
-        });
+      const auto since = static_cast<uint64_t>(args.since.value_or(0));
+      auto changes = observeWindow(context.server(), *view, since, example);
+      if (changes && waitMs > 0) {
+        context.waits().add(*view, since, waitMs, std::move(reply));
+        return;
       }
-      return out;
+      reply(changes ? Outcome(write(*changes)) : Outcome(std::unexpected(std::move(changes.error()))));
+    }
+
+    void handle(Context& context, const window_capture::Args& args, Reply reply) {
+      if (View* view = observed(context, args.id, args.since, window_capture::kExample, reply)) {
+        context.pictures().take(*view, static_cast<uint64_t>(args.since.value_or(0)), std::move(reply));
+      }
     }
 
     std::expected<window_focus::Result, Error> handle(Context& context, const window_focus::Args& args) {

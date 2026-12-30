@@ -13,6 +13,8 @@ IDL format (one file per domain; the files of one module merge into one manifest
     reversible = true
     sensitive = false
     binds = "workspace-switch"         # the existing IPC command or msg action the provider calls; absent for none
+    late = true                        # optional: the handler takes a Reply and answers later
+    internal = true                    # optional: for the broker itself, never offered to its clients
 
     [[type]]
     name = "Workspace"                 # CamelCase
@@ -53,8 +55,9 @@ PERMISSIONS = ("read", "windows", "input", "settings", "files", "apps", "system"
 ACTION_NAME = re.compile(r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")
 FIELD_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 TYPE_NAME = re.compile(r"^[A-Z][A-Za-z0-9]*$")
-ACTION_KEYS = {"name", "description", "args", "result", "events", "permission", "reversible", "sensitive", "binds"}
-ACTION_REQUIRED = ACTION_KEYS - {"binds", "args", "events"}
+ACTION_KEYS = {"name", "description", "args", "result", "events", "permission", "reversible", "sensitive", "binds",
+               "late", "internal"}
+ACTION_REQUIRED = ACTION_KEYS - {"binds", "args", "events", "late", "internal"}
 ARG_KEYS = {"name", "type", "required", "description", "example"}
 FIELD_KEYS = {"name", "type", "description"}
 EXAMPLE_VALUES = {"bool": "true", "i64": "0", "u32": "1", "f64": "1.0", "string": "text", "id": "w1"}
@@ -193,6 +196,9 @@ def load(paths: list[Path], module: str) -> dict:
                 "sensitive": expect(raw, "sensitive", bool, where),
                 "binds": raw.get("binds"),
             }
+            for flag in ("late", "internal"):
+                if flag in raw and expect(raw, flag, bool, where):
+                    actions[name][flag] = True
     for type_ in types.values():
         for field in type_["fields"]:
             check_named(field["type"], types, f"type '{type_['name']}': field '{field['name']}'")
@@ -418,6 +424,7 @@ def gen_cpp(manifest: dict, namespace: str, context: str, digest: str) -> str:
         "#include <array>",
         "#include <cstdint>",
         "#include <expected>",
+        "#include <functional>",
         "#include <nlohmann/json.hpp>",
         "#include <optional>",
         "#include <string>",
@@ -438,6 +445,8 @@ def gen_cpp(manifest: dict, namespace: str, context: str, digest: str) -> str:
         f"inline constexpr std::string_view kHelpActions = R\"idl({help_actions(manifest)})idl\";",
         f"using Context = {context};",
         "using Outcome = std::expected<nlohmann::json, Error>;",
+        "// Called once, now or later.",
+        "using Reply = std::function<void(Outcome)>;",
         "",
     ]
     for type_ in ordered_types(types):
@@ -505,11 +514,16 @@ def gen_cpp(manifest: dict, namespace: str, context: str, digest: str) -> str:
     out.append("// The provider defines one handler per action.")
     for action in manifest["actions"]:
         ns = action_ns(action["name"])
-        out.append(f"std::expected<{ns}::Result, Error> handle(Context& context, const {ns}::Args& args);")
+        if action.get("late"):
+            out.append(f"void handle(Context& context, const {ns}::Args& args, Reply reply);")
+        else:
+            out.append(f"std::expected<{ns}::Result, Error> handle(Context& context, const {ns}::Args& args);")
     out.append("")
     out.append("struct ActionEntry {")
     out.append("  std::string_view name;")
     out.append("  Outcome (*invoke)(Context& context, const nlohmann::json& args);")
+    out.append("  // Set instead of `invoke` for an action whose result comes later.")
+    out.append("  void (*invokeLate)(Context& context, const nlohmann::json& args, Reply reply);")
     out.append("};")
     out.append("")
     out.append("template <auto Parse> Outcome invoke(Context& context, const nlohmann::json& args) {")
@@ -520,10 +534,19 @@ def gen_cpp(manifest: dict, namespace: str, context: str, digest: str) -> str:
     out.append("  return write(*result);")
     out.append("}")
     out.append("")
+    out.append("template <auto Parse> void invokeLate(Context& context, const nlohmann::json& args, Reply reply) {")
+    out.append("  auto parsed = Parse(args);")
+    out.append("  if (!parsed) return reply(std::unexpected(std::move(parsed.error())));")
+    out.append("  handle(context, *parsed, std::move(reply));")
+    out.append("}")
+    out.append("")
     out.append(f"inline constexpr std::array<ActionEntry, {len(manifest['actions'])}> kActions = {{{{")
     for action in manifest["actions"]:
         ns = action_ns(action["name"])
-        out.append(f"    {{{ns}::kName, &invoke<&{ns}::parse>}},")
+        if action.get("late"):
+            out.append(f"    {{{ns}::kName, nullptr, &invokeLate<&{ns}::parse>}},")
+        else:
+            out.append(f"    {{{ns}::kName, &invoke<&{ns}::parse>, nullptr}},")
     out.append("}};")
     out.append("")
     out.append(f"}} // namespace {namespace}")

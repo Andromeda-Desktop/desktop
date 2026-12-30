@@ -8,6 +8,7 @@
 #include "output/screen_freeze.h"
 #include "server/dsk_surface.h"
 #include "server/server.h"
+#include "server/shared_buffer.h"
 #include "util/listener.h"
 #include "view/view.h"
 #include "wlr.h"
@@ -61,87 +62,14 @@ namespace andromeda {
       return exportable(locked.get()) ? std::move(locked) : nullptr;
     }
 
-    // A memfd picture, written once and then sealed.
-    struct SharedBuffer {
-      wlr_buffer base{};
-      int fd = -1;
-      // Mapped until sealed.
-      void* pixels = nullptr;
-      std::size_t size = 0;
-      uint32_t format = 0;
-    };
-
-    void sharedBufferDestroy(wlr_buffer* buffer) {
-      SharedBuffer* self = wl_container_of(buffer, self, base);
-      wlr_buffer_finish(buffer);
-      if (self->pixels != nullptr) {
-        munmap(self->pixels, self->size);
-      }
-      close(self->fd);
-      delete self;
-    }
-
-    bool sharedBufferGetShm(wlr_buffer* buffer, wlr_shm_attributes* attributes) {
-      SharedBuffer* self = wl_container_of(buffer, self, base);
-      *attributes = {
-          .fd = self->fd,
-          .format = self->format,
-          .width = buffer->width,
-          .height = buffer->height,
-          .stride = buffer->width * 4,
-          .offset = 0,
-      };
-      return true;
-    }
-
-    bool
-    sharedBufferBeginAccess(wlr_buffer* buffer, uint32_t /*flags*/, void** data, uint32_t* format, size_t* stride) {
-      SharedBuffer* self = wl_container_of(buffer, self, base);
-      *data = self->pixels;
-      *format = self->format;
-      *stride = static_cast<size_t>(buffer->width) * 4;
-      return self->pixels != nullptr;
-    }
-
-    void sharedBufferEndAccess(wlr_buffer* /*buffer*/) {}
-
-    const wlr_buffer_impl kSharedBufferImpl = {
-        .destroy = sharedBufferDestroy,
-        .get_dmabuf = nullptr,
-        .get_shm = sharedBufferGetShm,
-        .begin_data_ptr_access = sharedBufferBeginAccess,
-        .end_data_ptr_access = sharedBufferEndAccess,
-    };
-
-    // A locked buffer of a 32-bit `format`; null on failure.
-    LockedBuffer allocateShared(int width, int height, uint32_t format) {
-      const std::size_t size = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4;
+    // A picture in a memfd, written once and then sealed.
+    LockedBuffer allocateStill(int width, int height, uint32_t format) {
       const int fd = memfd_create("andromeda-still", MFD_CLOEXEC | MFD_ALLOW_SEALING);
-      if (fd < 0 || ftruncate(fd, static_cast<off_t>(size)) != 0) {
-        kLog.error("memfd of {} bytes for a still failed", size);
-        if (fd >= 0) {
-          close(fd);
-        }
-        return nullptr;
+      LockedBuffer buffer = allocateShared(fd, width, height, format);
+      if (buffer == nullptr) {
+        kLog.error("no shared memory for a still of {}x{}", width, height);
       }
-      void* pixels = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-      if (pixels == MAP_FAILED) {
-        kLog.error("mapping {} bytes for a still failed", size);
-        close(fd);
-        return nullptr;
-      }
-      auto* shared = new SharedBuffer{.base = {}, .fd = fd, .pixels = pixels, .size = size, .format = format};
-      wlr_buffer_init(&shared->base, &kSharedBufferImpl, width, height);
-      LockedBuffer locked(wlr_buffer_lock(&shared->base));
-      wlr_buffer_drop(&shared->base);
-      return locked;
-    }
-
-    bool seal(wlr_buffer* buffer) {
-      SharedBuffer* self = wl_container_of(buffer, self, base);
-      // A write seal is refused while a writable mapping exists.
-      munmap(std::exchange(self->pixels, nullptr), self->size);
-      return fcntl(self->fd, F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE | F_SEAL_SEAL) == 0;
+      return buffer;
     }
 
     // The planes of an exportable or shared `buffer`; returns its DRM format.
@@ -166,8 +94,6 @@ namespace andromeda {
       return attributes.format;
     }
   } // namespace
-
-  void WlrBufferUnlock::operator()(wlr_buffer* buffer) const { wlr_buffer_unlock(buffer); }
 
   // One buffer of a still on its way into shared memory.
   struct StillCapture::ShmCopy {
@@ -529,7 +455,7 @@ namespace andromeda {
         }
       }
       if (copy->source != nullptr) {
-        copy->destination = allocateShared(copy->source->width, copy->source->height, picture.format);
+        copy->destination = allocateStill(copy->source->width, copy->source->height, picture.format);
       }
       if (copy->destination == nullptr) {
         fail(DSK_STILL_V1_FAILURE_CAPTURE);
@@ -555,7 +481,7 @@ namespace andromeda {
     ShmCopy& copy = *static_cast<ShmCopy*>(data);
     StillCapture& self = *copy.owner;
     Still& still = *self.m_still;
-    if (ok && seal(copy.destination.get())) {
+    if (ok && sealShared(copy.destination.get())) {
       *copy.slot = std::move(copy.destination);
     } else {
       still.readFailed = true;

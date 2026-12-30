@@ -284,6 +284,8 @@ namespace andromeda {
     [[nodiscard]] ScreenReader* screenReader() const { return m_screenReader.get(); }
     // Null on the login screen and in an agent session.
     [[nodiscard]] agent::Sessions* agentSessions() const { return m_agentSessions.get(); }
+    // A window whose changes an agent reads changed.
+    void observedWindowChanged(const View& view);
     // Null once the event loop's owners are gone.
     [[nodiscard]] SystemdUnits* systemdUnits() const { return m_systemdUnits.get(); }
     [[nodiscard]] Magnifier& magnifier() const { return *m_magnifier; }

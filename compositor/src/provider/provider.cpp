@@ -105,7 +105,7 @@ namespace andromeda {
       for (const Family family : kFamilies) {
         refresh(family, nullptr);
       }
-      auto connection = std::make_unique<Connection>();
+      auto connection = std::make_shared<Connection>();
       connection->owner = this;
       connection->fd = fd;
       connection->slot = std::move(*slot);
@@ -216,7 +216,20 @@ namespace andromeda {
     for (const Family family : kFamilies) {
       refresh(family, nullptr);
     }
-    const idl::Outcome outcome = entry->invoke(m_context, args == request.end() || args->is_null() ? noArgs : *args);
+    const nlohmann::json& given = args == request.end() || args->is_null() ? noArgs : *args;
+    if (entry->invokeLate == nullptr) {
+      answer(connection, id, entry->invoke(m_context, given));
+      return;
+    }
+    const auto held = std::ranges::find(m_connections, &connection, &std::shared_ptr<Connection>::get);
+    entry->invokeLate(m_context, given, [this, id, target = std::weak_ptr(*held)](idl::Outcome outcome) {
+      if (const auto alive = target.lock()) {
+        answer(*alive, id, std::move(outcome));
+      }
+    });
+  }
+
+  void Provider::answer(Connection& connection, const nlohmann::json& id, idl::Outcome outcome) {
     nlohmann::json changed = nlohmann::json::object();
     for (const Family family : kFamilies) {
       if (refresh(family, id)) {
@@ -238,7 +251,7 @@ namespace andromeda {
         {"op", "result"},
         {"id", id},
         {"ok", true},
-        {"value", *outcome},
+        {"value", std::move(*outcome)},
         {"changed", std::move(changed)},
         {"schema_version", idl::kSchemaVersion},
     });
@@ -333,7 +346,7 @@ namespace andromeda {
   }
 
   void Provider::reap() {
-    std::erase_if(m_connections, [](const std::unique_ptr<Connection>& connection) {
+    std::erase_if(m_connections, [](const std::shared_ptr<Connection>& connection) {
       if (!connection->dead) {
         return false;
       }

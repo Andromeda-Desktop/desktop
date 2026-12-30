@@ -1,6 +1,7 @@
 #pragma once
 
 #include "compositor_actions.h"
+#include "provider/late_replies.h"
 #include "protocols/ipc_channel.h"
 
 #include <cstdint>
@@ -29,9 +30,11 @@ namespace andromeda {
 
   class ProviderContext {
   public:
-    explicit ProviderContext(Server& server) : m_server(&server) {}
+    explicit ProviderContext(Server& server) : m_server(&server), m_waits(server), m_pictures(server) {}
 
     [[nodiscard]] Server& server() const { return *m_server; }
+    [[nodiscard]] ChangeWaits& waits() { return m_waits; }
+    [[nodiscard]] WindowPictures& pictures() { return m_pictures; }
 
     std::vector<idl::Window> windows();
     std::vector<idl::Workspace> workspaces();
@@ -54,6 +57,8 @@ namespace andromeda {
     std::unordered_map<std::string, uint32_t> m_workspaceIds;
     uint32_t m_nextWindowId = 1;
     uint32_t m_nextWorkspaceId = 1;
+    ChangeWaits m_waits;
+    WindowPictures m_pictures;
   };
 
   // The provider socket ($XDG_RUNTIME_DIR/andromeda-provider-<display>.sock): JSON lines, see tools/idl/gen.py and
@@ -70,6 +75,8 @@ namespace andromeda {
 
     // Called from the server's coalesced IPC idle sources. Costs nothing while no client is connected.
     void notifyChanged(Family family);
+    // A window that a client observes changed.
+    void windowChanged(const View& view) { m_context.waits().windowChanged(view); }
 
   private:
     static constexpr size_t kMaxLineSize = 65536;
@@ -92,6 +99,7 @@ namespace andromeda {
     void acceptConnections();
     void readLines(Connection& connection);
     void handleLine(Connection& connection, std::string_view line);
+    void answer(Connection& connection, const nlohmann::json& id, idl::Outcome outcome);
     void send(Connection& connection, const nlohmann::json& message);
     void flush(Connection& connection);
     void reap();
@@ -106,7 +114,8 @@ namespace andromeda {
     int m_listenFd = -1;
     wl_event_source* m_listenSource = nullptr;
     ipc::ClientSlots m_slots{16};
-    std::vector<std::unique_ptr<Connection>> m_connections;
+    // A late reply holds a weak reference.
+    std::vector<std::shared_ptr<Connection>> m_connections;
     // Snapshot state: {"windows": [...], "workspaces": [...], "outputs": [...]} as last sent.
     nlohmann::json m_state = nlohmann::json::object();
   };

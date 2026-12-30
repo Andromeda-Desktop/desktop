@@ -37,6 +37,9 @@ namespace andromeda::agent {
     void resize(int width, int height);
     void mark(const Rect& area);
 
+    // A new revision for a change outside the tiles.
+    std::uint64_t touch() { return ++m_rev; }
+
     [[nodiscard]] std::uint64_t rev() const { return m_rev; }
     [[nodiscard]] Changes since(std::uint64_t rev) const;
 

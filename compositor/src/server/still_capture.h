@@ -1,5 +1,7 @@
 #pragma once
 
+#include "server/shared_buffer.h"
+
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -19,11 +21,6 @@ namespace andromeda {
 
   class Output;
   class Server;
-
-  struct WlrBufferUnlock {
-    void operator()(wlr_buffer* buffer) const;
-  };
-  using LockedBuffer = std::unique_ptr<wlr_buffer, WlrBufferUnlock>;
 
   struct StillWindow {
     std::string identifier;

@@ -22,6 +22,16 @@ fields = [
 ]
 
 [[type]]
+name = "PopupChange"
+fields = [
+  { name = "x", type = "i64", description = "a popup can reach outside its window" },
+  { name = "y", type = "i64" },
+  { name = "width", type = "u32" },
+  { name = "height", type = "u32" },
+  { name = "changed", type = "bool" },
+]
+
+[[type]]
 name = "WindowChanges"
 fields = [
   { name = "rev", type = "i64", description = "pass it as since in the next call" },
@@ -29,20 +39,52 @@ fields = [
   { name = "height", type = "u32" },
   { name = "whole", type = "bool", description = "first look or a new size: look at the whole window" },
   { name = "areas", type = "list<Area>", description = "at most 8, covering every change; empty when nothing changed" },
+  { name = "popups", type = "list<PopupChange>", description = "every open menu and popup, the topmost last" },
   { name = "quiet_ms", type = "u32", description = "time since the last change" },
+]
+
+[[type]]
+name = "WindowPicture"
+fields = [
+  { name = "changes", type = "WindowChanges", description = "belongs to exactly these pixels" },
+  { name = "path", type = "string", description = "raw ARGB8888, premultiplied; the reader removes it" },
+  { name = "width", type = "u32", description = "of the picture, in its pixels" },
+  { name = "height", type = "u32" },
+  { name = "stride", type = "u32" },
+  { name = "scale", type = "f64", description = "picture pixels per logical pixel" },
+  { name = "x", type = "i64", description = "the picture's corner in the window's content, in logical pixels" },
+  { name = "y", type = "i64" },
+  { name = "pid", type = "u32", description = "0 when unknown" },
+  { name = "title", type = "string" },
 ]
 
 [[action]]
 name = "window.changes"
-description = "Say where a window changed since an earlier call, without a picture. Its menus and popups are not included."
+description = "Say where a window changed since an earlier call, without a picture."
 args = [
   { name = "id", type = "id", description = "window id", example = "w1" },
   { name = "since", type = "optional<i64>", description = "rev of the earlier call; absent for the first look", example = "12" },
+  { name = "wait_ms", type = "optional<u32>", description = "answer once it changed and went quiet, at most this long, up to 8000", example = "5000" },
 ]
 result = "WindowChanges"
 permission = "read"
 reversible = true
 sensitive = false
+late = true
+
+[[action]]
+name = "window.capture"
+description = "Draw a window with its popups into a file, with what changed in it."
+args = [
+  { name = "id", type = "id", description = "window id", example = "w1" },
+  { name = "since", type = "optional<i64>", description = "as for window.changes", example = "12" },
+]
+result = "WindowPicture"
+permission = "read"
+reversible = true
+sensitive = false
+late = true
+internal = true
 
 [[action]]
 name = "window.list"

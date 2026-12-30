@@ -1,9 +1,12 @@
 #include "input/event_time.h"
+#include "server/server.h"
 #include "view/view.h"
 #include "wlr.h"
 
 #include <algorithm>
 #include <limits>
+#include <utility>
+#include <vector>
 
 namespace andromeda {
 
@@ -37,14 +40,20 @@ namespace andromeda {
     const uint64_t now = monotonicNsec();
     if (m_observed == nullptr) {
       m_observed = std::make_unique<ObservedChanges>(
-          ObservedChanges{.map = agent::ChangeMap(m_observedRev), .askedNs = now, .changedNs = now}
+          ObservedChanges{.map = agent::ChangeMap(m_observedRev), .popups = {}, .askedNs = now, .changedNs = now}
       );
     }
     m_observed->askedNs = now;
     noteChanges(nullptr);
     const wlr_box content = committedContentBox();
+    std::vector<ChangeReport::Popup> popups;
+    popups.reserve(m_observed->popups.size());
+    for (const ObservedPopup& popup : m_observed->popups) {
+      popups.push_back({.box = popup.box, .changed = popup.rev > since || since > m_observed->map.rev()});
+    }
     return {
         .changes = m_observed->map.since(since),
+        .popups = std::move(popups),
         .width = std::max(content.width, 0),
         .height = std::max(content.height, 0),
         .quietMs = static_cast<uint32_t>(
@@ -66,6 +75,57 @@ namespace andromeda {
     }
   }
 
+  void View::notePopups(const wlr_surface* drawn) {
+    struct Found {
+      const wlr_surface* surface;
+      wlr_box box;
+    };
+    std::vector<Found> found;
+    const auto collect = [&found](auto& self, wlr_xdg_surface* parent, double x, double y) -> void {
+      wlr_xdg_popup* popup = nullptr;
+      wl_list_for_each(popup, &parent->popups, link) {
+        if (!popup->base->surface->mapped) {
+          continue;
+        }
+        double dx = 0.0;
+        double dy = 0.0;
+        wlr_xdg_popup_get_position(popup, &dx, &dy);
+        const wlr_box& geometry = popup->base->geometry;
+        found.push_back({
+            .surface = popup->base->surface,
+            .box = {
+                .x = static_cast<int>(x + dx) + geometry.x,
+                .y = static_cast<int>(y + dy) + geometry.y,
+                .width = geometry.width,
+                .height = geometry.height,
+            },
+        });
+        self(self, popup->base, x + dx, y + dy);
+      }
+    };
+    if (m_toplevel != nullptr) {
+      const wlr_box content = committedContentBox();
+      collect(collect, m_toplevel->base, -content.x, -content.y);
+    }
+
+    std::vector<ObservedPopup>& known = m_observed->popups;
+    if (std::erase_if(known, [&found](const ObservedPopup& popup) {
+          return !std::ranges::contains(found, popup.surface, &Found::surface);
+        }) > 0) {
+      m_observed->map.touch();
+    }
+    for (const Found& popup : found) {
+      auto entry = std::ranges::find(known, popup.surface, &ObservedPopup::surface);
+      if (entry == known.end()) {
+        entry = known.insert(known.end(), {.surface = popup.surface});
+      }
+      if (entry->rev == 0 || popup.surface == drawn || !wlr_box_equal(&entry->box, &popup.box)) {
+        entry->box = popup.box;
+        entry->rev = m_observed->map.touch();
+      }
+    }
+  }
+
   void View::noteChanges(wlr_surface* committed) {
     if (m_observed == nullptr) {
       return;
@@ -79,6 +139,8 @@ namespace andromeda {
     const uint64_t before = m_observed->map.rev();
     if (rootSurface() != nullptr) {
       noteSurfaceBoxes();
+      const bool drew = committed != nullptr && committed->mapped && pixman_region32_not_empty(&committed->buffer_damage);
+      notePopups(drew ? wlr_surface_get_root_surface(committed) : nullptr);
     }
     if (committed != nullptr && committed->mapped) {
       const wlr_box at = contentBoxOf(committed, rootSurface(), committedContentBox());
@@ -102,6 +164,7 @@ namespace andromeda {
     }
     if (m_observed->map.rev() != before) {
       m_observed->changedNs = now;
+      m_server->observedWindowChanged(*this);
     }
   }
 
