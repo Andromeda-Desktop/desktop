@@ -9,6 +9,7 @@ TARGET=$ROOT/tests/e2e/dnd_app.py
 INDEX=${INDEX:-$ROOT/indexer/build/andromeda-index}
 INDEX_TIMEOUT_FIXTURE=$ROOT/tests/e2e/shelf_index_timeout.py
 boot_headless 1
+measured_at_scale_1
 SCREEN_W=1280 SCREEN_H=720
 if [[ ${SHELF_TEST_NARROW:-0} == 1 ]]; then
   SCREEN_W=350 SCREEN_H=650
@@ -17,8 +18,6 @@ if [[ ${SHELF_TEST_NARROW:-0} == 1 ]]; then
 fi
 H=$RUNTIME/home
 STATE=$H/.local/state/andromeda/shell/shelf.json
-# The classic look; shelf_boards.sh covers the glass boards. The sizes below are those of scale 1.
-printf '\n[accessibility]\nui_scale = 1.0\n\n[shell.shelf]\ndesign = "classic"\n' >> "$H/.config/andromeda/shell/config.toml"
 mkdir -p "$H/Downloads/00-nested" "$H/Documents" "$(dirname "$STATE")"
 printf 'XDG_DOWNLOAD_DIR="$HOME/Downloads"\n' > "$H/.config/user-dirs.dirs"
 for n in $(seq -w 1 105); do

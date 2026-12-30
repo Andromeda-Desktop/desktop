@@ -961,6 +961,7 @@ namespace {
 
     expect(andromeda::config::isRetiredConfigPath("shell.show_close_buttons"), "isRetiredConfigPath missed shell key");
     expect(andromeda::config::isRetiredConfigPath("shell.shadow.direction"), "isRetiredConfigPath missed shell.shadow.direction");
+    expect(andromeda::config::isRetiredConfigPath("shell.shelf"), "isRetiredConfigPath missed the Shelf's look");
     expect(andromeda::config::isRetiredConfigPath("dock.monitor.DP-1.active_scale"), "isRetiredConfigPath missed dock monitor key");
     expect(andromeda::config::isRetiredConfigPath("bar.main.monitor.DP-1.dead_zone.actions.left"), "isRetiredConfigPath missed bar dead_zone action");
     expect(andromeda::config::isRetiredConfigPath("bar.main.monitor.DP-1.layer"), "isRetiredConfigPath missed bar monitor layer");

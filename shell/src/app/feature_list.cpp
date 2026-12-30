@@ -42,7 +42,6 @@
 #include "notification/notification_settings_schema.h"
 #include "scripting/plugins_config.h"
 #include "session/session_settings_schema.h"
-#include "shelf/shelf_settings_schema.h"
 #include "shell/bar/bar_widget_feature.h"
 #include "shell/desktop/desktop_widget_features.h"
 #include "shell/hot_corners/hot_corners_settings_schema.h"
@@ -79,7 +78,6 @@ namespace andromeda::config {
         &panelFeatureSettings(),
         &launcherFeatureSettings(),
         &windowSwitcherFeatureSettings(),
-        &shelfFeatureSettings(),
         &mprisFeatureSettings(),
         &screenshotFeatureSettings(),
         &pictureTextFeatureSettings(),
