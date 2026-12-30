@@ -9,6 +9,7 @@
 #   tools/repo-publish.sh arch RELEASE DIR      DIR holds *.pkg.tar.zst
 #   tools/repo-publish.sh apt RELEASE DIR       DIR holds *.deb
 #   tools/repo-publish.sh arch|apt RELEASE --status    reads the latest coordinated release with the public key
+#   tools/repo-publish.sh arch|apt RELEASE --record    signs that this Early repository served the tested set
 # Env: GH_TOKEN, GITHUB_REPOSITORY, RELEASE_GPG_KEY; PUBLISH=false builds the merged index in ./repo-out only.
 set -euo pipefail
 kind=$1 release=$2
@@ -17,12 +18,17 @@ out=$PWD/repo-out
 here=$(dirname "$(realpath "$0")")
 apt_versions=3
 status=false
-if [[ $3 == --status ]]; then
-  status=true
+mode=$3
+if [[ $mode == --status || $mode == --promote || $mode == --rollback ]]; then
   gpg --batch --import "$here/../andromeda-release.asc" >&2
   key=$(gpg --show-keys --with-colons "$here/../andromeda-release.asc" | awk -F: '/^fpr/ && !found++ {print $10}')
+  if [[ $mode == --status ]]; then
+    status=true
+  elif [[ ${PUBLISH:-true} == true ]]; then
+    gpg --batch --import <<< "$RELEASE_GPG_KEY" >&2
+  fi
 else
-  src=$(realpath "$3")
+  [[ $mode == --record ]] || src=$(realpath "$3")
   gpg --batch --import <<< "$RELEASE_GPG_KEY" 2> /dev/null
   key=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/ && !found++ {print $10}')
 fi
@@ -34,7 +40,7 @@ client_files() {
   if [[ $kind == arch ]]; then
     echo andromeda.db{,.sig,.tar.gz,.tar.gz.sig} andromeda.files{,.sig,.tar.gz,.tar.gz.sig}
   else
-    echo Packages Packages.gz InRelease Release Release.gpg
+    echo Packages Packages.gz Release Release.gpg InRelease
   fi
 }
 
@@ -74,6 +80,14 @@ clients_match() {
     # A clear signature leaves out the last line break.
     [[ $(< "$dir/Release") == "$(< "$dir/Release.signed")" ]] && signed --verify "$dir/Release.gpg" "$dir/Release" || return 1
   fi
+}
+
+whole_index_matches() {
+  local dir=$1 file
+  [[ -s $dir/index.tar ]] || return 1
+  for file in $(index_files); do
+    tar -xOf "$dir/index.tar" "$file" | cmp -s "$dir/$file" - || return 1
+  done
 }
 
 # Puts the published index files into $1, or ends the run. The dry runs hold no lock, so they can meet an upload.
@@ -119,12 +133,29 @@ fetch_index() {
   exit 1
 }
 
+# Standard input under the release key's signature, as one file.
+sign() { gpg --batch --yes --sign -u "$key" -o "$1"; }
+
 # The new index files under one signature, in one asset.
 pack_index() {
-  local dir=$1 files
-  read -ra files < <(index_files)
+  local dir=$1 dest=${2:-$out.whole/index-$kind.gpg} files
+  read -ra files <<< "${3:-$(index_files)}"
   [[ ! -s $dir/coordinated-release ]] || files+=(coordinated-release)
-  tar -cf - -C "$dir" "${files[@]}" | gpg --batch --yes --sign -u "$key" -o "$out.whole/index-$kind.gpg"
+  tar -cf - -C "$dir" "${files[@]}" | sign "$dest"
+}
+
+published_fact() {
+  if [[ -s $1/coordinated-release ]]; then head -n1 "$1/coordinated-release"; fi
+}
+
+record_coordinated() {
+  local dir=$1 fact=$2
+  printf '%s\n' "$fact" > "$dir/coordinated-release"
+  if [[ -n ${RELEASE_FILES:-} ]]; then
+    jq -cn --arg repository "$kind/$release" --arg run "$RELEASE_RUN" --arg install "$RELEASE_INSTALL" \
+      --slurpfile files "$RELEASE_FILES" \
+      '{repository: $repository, run: $run, install: $install, packages: $files[0]}' >> "$dir/coordinated-release"
+  fi
 }
 
 last_release() {
@@ -165,8 +196,10 @@ last_release() {
 }
 
 merge_arch() {
-  local file package name patterns=()
-  for file in $(index_files); do cp "$out.base/$file" "$out/"; done
+  local file package name dropped patterns=()
+  if [[ ${exact:-false} == false ]]; then
+    for file in $(index_files); do cp "$out.base/$file" "$out/"; done
+  fi
   # GitHub rewrites ':' in asset names (the epoch); pacman reads the version from inside the package.
   if [[ -n $coordinated ]]; then
     for package in "$src"/*.pkg.tar.zst; do
@@ -187,11 +220,13 @@ merge_arch() {
     fi
   done
   repo-add --sign --key "$key" "$out/andromeda.db.tar.gz" "$out"/*.pkg.tar.zst
+  dropped=$(replaced "$out/andromeda.db.tar.gz")
   while read -r name file; do
+    [[ -n $name ]] || continue
     repo-remove --sign --key "$key" "$out/andromeda.db.tar.gz" "$name"
     rm -f "$out/$file" "$out/$file.sig"
     echo "$file" >> "$out.dropped"
-  done < <(replaced "$out/andromeda.db.tar.gz")
+  done <<< "$dropped"
   rm -f "$out"/*.old "$out"/*.old.sig
   # Release assets cannot be symlinks.
   for link in andromeda.db andromeda.db.sig andromeda.files andromeda.files.sig; do
@@ -200,6 +235,7 @@ merge_arch() {
 }
 
 merge_apt() {
+  local deb name id
   for deb in "$src"/*.deb; do
     name=$(basename "$deb")
     cp "$deb" "$out/${name//:/.}"
@@ -219,8 +255,8 @@ merge_apt() {
       { file = ""; bytes = ""
         for (i = 1; i <= NF; i++) { if ($i ~ /^Filename: /) file = substr($i, 11); if ($i ~ /^Size: /) bytes = substr($i, 7) }
         if (file in size && size[file] == bytes && !(file in seen)) { seen[file]; print } }' ours Packages.old > Packages.kept
-    # --multiversion keeps the older entries; apt installs the highest version.
-    { cat Packages.kept; echo; dpkg-scanpackages --multiversion . /dev/null; } | cat -s > Packages
+    dpkg-scanpackages --multiversion . /dev/null > Packages.new
+    "$here/repo-check.py" apt Packages.new --merge-builds Packages.kept > Packages
     { replaced Packages; "$here/repo-check.py" apt Packages --older "$apt_versions"; } | sort -u > gone
     awk -v RS= -v ORS='\n\n' -v files="$(awk '{ print $2 }' gone)" \
       'BEGIN { split(files, n, "\n"); for (i in n) gone[n[i]] }
@@ -229,7 +265,7 @@ merge_apt() {
       Packages > Packages.left
     mv Packages.left Packages
     awk '{ print $2 }' gone | tee -a "$out.dropped" | xargs -r rm -f
-    rm Packages.old Packages.kept ours gone
+    rm Packages.old Packages.new Packages.kept ours gone
     gzip -kf9 Packages
     apt-ftparchive release . > Release
     gpg --batch --yes --clearsign -u "$key" -o InRelease Release
@@ -292,12 +328,22 @@ prune() {
     done
 }
 
+if [[ $mode == --promote || $mode == --rollback || $mode == --record ]]; then
+  # shellcheck source=tools/repo-stable.sh
+  source "$here/repo-stable.sh"
+  if [[ $mode == --record ]]; then stable_publish_record; else stable_change "$4"; fi
+  exit
+fi
+
 # The planner reads the same verified index and recovery record as the publisher.
 if [[ $status == true ]]; then
+  # shellcheck source=tools/repo-stable.sh
+  source "$here/repo-stable.sh"
   fetch_index "$out.base"
   last=$(last_release "$out.base")
   printf '%s\n' "$last"
-  if [[ $recovered == true || ( -n $last && $last != "$(cat "$out.base/coordinated-release" 2> /dev/null || true)" ) ]]; then
+  if [[ $recovered == true ]] || { [[ -n $last ]] &&
+    { [[ $last != "$(published_fact "$out.base")" ]] || ! whole_index_matches "$out.base" || stable_unrecorded "$out.base"; }; }; then
     echo recover
   fi
   exit 0
@@ -323,8 +369,21 @@ for attempt in 1 2 3; do
     read -r published_commit _ _ <<< "$last"
     git cat-file -e "$published_commit^{commit}" 2> /dev/null || git fetch origin "$published_commit"
     if [[ $published_commit == "$coordinated" && $recovered == false ]]; then
-      if [[ ${PUBLISH:-true} == true && $last != "$(cat "$out.base/coordinated-release" 2> /dev/null || true)" ]]; then
-        printf '%s\n' "$last" > "$out.base/coordinated-release"
+      fact=$(published_fact "$out.base")
+      repair=false record=false
+      if [[ $last != "$fact" ]]; then record=true; fi
+      if [[ -n ${RELEASE_FILES:-} ]]; then
+        "$here/repo-check.py" "$kind" "$out.base/$(index_file)" --contains-assets "$RELEASE_FILES"
+        if [[ $record == true || -z $(sed -n '2p' "$out.base/coordinated-release") ]]; then
+          record=true
+        else
+          cmp -s <(jq -c . "$RELEASE_FILES") <(sed -n '2p' "$out.base/coordinated-release" | jq -c '.packages') ||
+            { echo "::error::repo-publish: tested files differ from the published coordinated record" >&2; exit 1; }
+        fi
+      fi
+      if [[ $record == true ]] || ! whole_index_matches "$out.base"; then repair=true; fi
+      if [[ ${PUBLISH:-true} == true && $repair == true ]]; then
+        if [[ $record == true ]]; then record_coordinated "$out.base" "$last"; fi
         pack_index "$out.base"
         gh release upload "$release" -R "$repo" --clobber "$out.whole/index-$kind.gpg"
       fi
@@ -343,6 +402,9 @@ for attempt in 1 2 3; do
   "merge_$kind"
   if [[ -n $coordinated ]]; then
     "$here/repo-check.py" "$kind" "$out/$(index_file)" --no-downgrade "$out.base/$(index_file)"
+    if [[ -n ${RELEASE_FILES:-} ]]; then
+      "$here/repo-check.py" "$kind" "$out/$(index_file)" --contains-assets "$RELEASE_FILES"
+    fi
     versions=$("$here/repo-check.py" "$kind" "$out/$(index_file)" --release-versions | sort -k2rV)
     [[ $(awk '$1 == "andromeda" && !seen++ {print $2}' <<< "$versions") == "$RELEASE_CORE" &&
        $(awk '$1 == "andromeda-libdesk" && !seen++ {print $2}' <<< "$versions") == "$RELEASE_LIBDESK" ]] ||
@@ -392,9 +454,13 @@ for attempt in 1 2 3; do
     missing=$(comm -23 <(names | sort) <(listed | sort))
   fi
   if [[ $verified == true && -z $missing ]]; then
-    [[ -z $coordinated ]] || last="$coordinated $RELEASE_CORE $RELEASE_LIBDESK"
-    printf '%s\n' "$last" > "$out/coordinated-release"
-    [[ -n $last ]] || rm "$out/coordinated-release"
+    if [[ -n $coordinated ]]; then
+      record_coordinated "$out" "$coordinated $RELEASE_CORE $RELEASE_LIBDESK"
+    elif [[ -s $out.base/coordinated-release ]]; then
+      cp "$out.base/coordinated-release" "$out/coordinated-release"
+    elif [[ -n $last ]]; then
+      record_coordinated "$out" "$last"
+    fi
     pack_index "$out"
     gh release upload "$release" -R "$repo" --clobber "$out.whole/index-$kind.gpg"
     echo "repo-publish: $kind index of $release lists this run's packages"

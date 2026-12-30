@@ -148,6 +148,12 @@ e2e-ci *names:
 release publish="true":
     gh workflow run release.yml --ref main -f publish={{publish}}
 
+promote-stable commit publish="true":
+    gh workflow run promote-stable.yml --ref main -f commit={{quote(commit)}} -f publish={{quote(publish)}}
+
+rollback-stable system commit publish="true":
+    gh workflow run promote-stable.yml --ref main -f operation=rollback -f system={{quote(system)}} -f commit={{quote(commit)}} -f publish={{quote(publish)}}
+
 # Unit suites and headless E2E in an Ubuntu container, on the working tree: `just e2e-ubuntu` or `just e2e-ubuntu 26.04 dock_basic`.
 e2e-ubuntu version="26.04" *names:
     tools/ubuntu-e2e.sh {{version}} {{names}}

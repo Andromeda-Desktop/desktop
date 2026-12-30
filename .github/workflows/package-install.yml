@@ -33,9 +33,10 @@ jobs:
           PACKAGES_CHECK_LOG_DIR: package-check-logs
         run: |
           case $BASE in
-            arch) tools/collect-artifacts.sh new artifacts/*/*.pkg.tar.zst ;;
-            *) tools/collect-artifacts.sh new artifacts/*/*.deb ;;
+            arch) kind=arch; tools/collect-artifacts.sh new artifacts/*/*.pkg.tar.zst ;;
+            *) kind=apt; tools/collect-artifacts.sh new artifacts/*/*.deb ;;
           esac
+          tools/repo-check.py "$kind" new --local-assets > tested-files.json
           tools/packages-check.sh "$BASE" new
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
@@ -50,12 +51,14 @@ jobs:
           APP_SYMBOLS: ${{ inputs.app-symbols }}
           CORE_SYMBOLS: ${{ inputs.core-symbols }}
         run: |
-          jq -n --arg plan "$PLAN" --arg apps "$APPS" --arg core "$CORE" --arg app_symbols "$APP_SYMBOLS" --arg core_symbols "$CORE_SYMBOLS" \
-            '{plan: $plan, apps: $apps, core: $core, app_symbols: $app_symbols, core_symbols: $core_symbols}' > tested.json
+          jq -n --arg plan "$PLAN" --arg apps "$APPS" --arg core "$CORE" --arg app_symbols "$APP_SYMBOLS" \
+            --arg core_symbols "$CORE_SYMBOLS" --slurpfile packages tested-files.json \
+            '{plan: $plan, apps: $apps, core: $core, app_symbols: $app_symbols, core_symbols: $core_symbols, packages: $packages[0]}' > tested.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tested-${{ job.check_run_id }}
           path: tested.json
+          if-no-files-found: error
 
   wake:
     needs: install

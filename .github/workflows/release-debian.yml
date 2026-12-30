@@ -112,6 +112,7 @@ jobs:
         with:
           ref: ${{ inputs.ref || env.TAG }}
           sparse-checkout: |
+            tools/publish-lock.sh
             tools/repo-publish.sh
             tools/repo-check.py
             tools/release-publish.sh

@@ -136,3 +136,9 @@ cp "$work/jobs-9" "$work/jobs-10"
 PUBLISH=true expect "a check that a newer push took out of the queue runs again for each system's newest tested packages" '
   all(.[]; .run == "1" and (.waiting | contains("check-tla (requeued)"))) and all(.[:2][]; .failed == "")'
 [[ $(sort "$work/reruns") == $'10 --superseded\n9 --superseded' ]] || { echo "FAIL re-runs asked: $(cat "$work/reruns")"; exit 1; }
+
+tooling=$(commit tooling tools/repo-stable.sh)
+if tools/release-ready.sh --changed "$three" "$tooling"; then exit 1; fi
+product=$(commit product code)
+tools/release-ready.sh --changed "$three" "$product"
+echo 'pass release tooling alone does not plan package builds'

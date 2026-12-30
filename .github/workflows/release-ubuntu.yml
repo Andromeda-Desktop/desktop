@@ -148,6 +148,7 @@ jobs:
           sparse-checkout: |
             install.sh
             andromeda-release.asc
+            tools/publish-lock.sh
             tools/repo-publish.sh
             tools/repo-check.py
             tools/release-publish.sh
