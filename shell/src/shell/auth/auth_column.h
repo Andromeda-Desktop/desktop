@@ -148,6 +148,10 @@ public:
   // The opacity of the clock's glass: it recedes with the glance layer.
   [[nodiscard]] float clockGlassOpacity() const noexcept override;
   [[nodiscard]] float clockGlassFrost() const noexcept override { return m_state.clockFrost; }
+  // How much of the clock's glass something in front hides, 0 to 1.
+  void setClockGlassCovered(float covered) noexcept { m_glassCovered = covered; }
+  // Where layout() put the clock.
+  [[nodiscard]] const ClockPlacement& clockPlacement() const noexcept { return m_clockPlace; }
   // What the state shows, for the wallpaper's dim (authBackdropDim); ask after the clock glass is synced.
   [[nodiscard]] AuthDimSlots dimSlots(float scale) const;
 
@@ -240,6 +244,8 @@ private:
   Glyph* m_networkGlyph = nullptr;
   Label* m_layoutText = nullptr;
   ClockView m_clock;
+  ClockPlacement m_clockPlace;
+  float m_glassCovered = 0.0F;
   GreetingLine m_greeting;
   // The greetingPlay last started.
   std::uint32_t m_greetingPlayed = 0;

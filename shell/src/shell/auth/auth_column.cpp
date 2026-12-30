@@ -423,20 +423,20 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
   }
 
   // The date line stands 8 above the clock, or 8 below it (Minimal).
-  m_clock.layout(
-      renderer, m_state,
-      {.shown = place.clock,
-       .align = place.clockCentred ? ClockAlign::Centre : ClockAlign::Start,
-       .x = place.clockX,
-       .y = place.clockY,
-       .size = place.clockSize,
-       .lines = place.clockLines,
-       .scale = s,
-       .dateY = place.date.y,
-       .dateLine = Tokens::typeTitle3.line * s,
-       .dateSize = Tokens::typeTitle3.size * s,
-       .dateSecondary = place.dateSecondary}
-  );
+  m_clockPlace = {
+      .shown = place.clock,
+      .align = place.clockCentred ? ClockAlign::Centre : ClockAlign::Start,
+      .x = place.clockX,
+      .y = place.clockY,
+      .size = place.clockSize,
+      .lines = place.clockLines,
+      .scale = s,
+      .dateY = place.date.y,
+      .dateLine = Tokens::typeTitle3.line * s,
+      .dateSize = Tokens::typeTitle3.size * s,
+      .dateSecondary = place.dateSecondary,
+  };
+  m_clock.layout(renderer, m_state, m_clockPlace);
   // The logo and the greeting: when both play, the greeting's turn comes as the A draws itself.
   const bool playLogo =
       std::exchange(m_logoPlayed, m_state.logoPlay) != m_state.logoPlay && m_state.logo && !place.logo.empty();
@@ -506,7 +506,7 @@ float AuthColumn::unlockShown() const noexcept {
   return m_accepted ? shown * m_columnGroup->opacity() : shown;
 }
 
-float AuthColumn::clockGlassOpacity() const noexcept { return m_glanceGroup->opacity(); }
+float AuthColumn::clockGlassOpacity() const noexcept { return m_glanceGroup->opacity() * (1.0F - m_glassCovered); }
 
 AuthDimSlots AuthColumn::dimSlots(float scale) const {
   const Status& st = m_state.status;

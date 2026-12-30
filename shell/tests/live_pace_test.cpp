@@ -1,4 +1,5 @@
-// When a live wallpaper plays and how often it may draw.
+// When a live wallpaper plays and how often it may draw, and when the screensaver comes.
+#include "lockscreen/lockscreen_settings.h"
 #include "tests/test_check.h"
 #include "tests/test_main.h"
 #include "wallpaper/live_pace.h"
@@ -31,5 +32,12 @@ TEST_MAIN(live_pace) {
   TEST_CHECK(livePace(live, {}).shortest < low);
   // On battery it draws no more often than at Low.
   TEST_CHECK(livePace(live, {.onBattery = true}).shortest == low);
+
+  LockSaverConfig saver;
+  TEST_CHECK(lockSaverPlays(saver, false, false) && !lockSaverPlays(saver, true, false));
+  saver.play = LockSaverConfig::Play::Always;
+  TEST_CHECK(lockSaverPlays(saver, true, false) && !lockSaverPlays(saver, true, true));
+  saver.play = LockSaverConfig::Play::Never;
+  TEST_CHECK(!lockSaverPlays(saver, false, false));
   return 0;
 }

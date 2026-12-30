@@ -77,6 +77,7 @@ power	idle.behavior.screen_off.battery	one part of the idle rule list
 power	idle.behavior.sleep.ac	one part of the idle rule list
 power	idle.behavior.sleep.battery	one part of the idle rule list
 power	shell.session.actions	session action list control
+security	lockscreen.screensaver.picture	picture browsed as a file; empty follows the lock screen's
 security	lockscreen.transition	transition picker control
 security	lockscreen.wallpaper	image browse with a fallback folder from the wallpaper config
 security	lockscreen.wallpaper_directory	folder browse; empty follows the desktop's folder
