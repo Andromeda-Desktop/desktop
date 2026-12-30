@@ -7,6 +7,7 @@
 #include "core/log.h"
 #include "i18n/i18n.h"
 #include "new_file.h"
+#include "tokens/sidebar.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"

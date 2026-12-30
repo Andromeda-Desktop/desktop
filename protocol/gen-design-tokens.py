@@ -6,9 +6,12 @@ radius tokens for compositor shaders, *-gtk3-light.css / *-gtk3-dark.css / *-gtk
 colors for one scheme (the shell's runtime file imports one and overrides the accent), *-qt-light.conf /
 *-qt-dark.conf qtct palettes (.colors also accepted), */fcitx5-light/theme.conf and */fcitx5-dark/theme.conf fcitx5 classic-ui themes (with
 panel.svg and highlight.svg beside them), *-kde-light.colors / *-kde-dark.colors KDE color schemes, .kt
-object Tok for the Link Android app (package from the path after kotlin/)."""
+object Tok for the Link Android app (package from the path after kotlin/).
+With --split before the OUTs: design_tokens.h without the components, tokens/<component>.h for each [component.*]
+table, and design_token_slots.h and .cpp with the table of the writable tokens."""
 import copy
 import math
+import os
 import re
 import sys
 import tomllib
@@ -431,7 +434,6 @@ def emit_kde(tokens, out_path, scheme):
 
 
 def emit_fcitx5(tokens, out_path, scheme):
-    import os
     t = tokens["scheme"][scheme]
     menu = tokens["component"]["menu"]
     pad = tokens["space"]["p8"]
@@ -480,6 +482,9 @@ def main(src, *out_paths):
     raw = copy.deepcopy(tokens)
     themable, exprs = themable_paths(raw, vocabulary)
     resolve(tokens)
+    if out_paths and out_paths[0] == "--split":
+        emit_split(tokens, out_paths[1:], themable, exprs)
+        return
     for path in out_paths:
         if m := re.search(r"-kde-(light|dark)\.colors$|Andromeda(Light|Dark)\.colors$", path):
             emit_kde(tokens, path, (m.group(1) or m.group(2)).lower())
@@ -499,19 +504,27 @@ def main(src, *out_paths):
             emit_header(tokens, path, themable, exprs)
 
 
-def emit_header(tokens, out_path, themable, exprs):
-    out = ["// Generated from protocol/design-tokens.toml by protocol/gen-design-tokens.py. Do not edit.", "#pragma once",
-           "", "#include <array>", "#include <cstdint>", "#include <string_view>", "#include <utility>", "",
-           "// TOKENS_RUNTIME (dev): every value is writable (live reload). Otherwise only themable values are writable",
-           "// (the theme vocabulary and the tokens derived from it) and the rest is constexpr. slots() lists the writable ones.",
-           "#ifdef TOKENS_RUNTIME", "#define TOKENS_CONST", "#else", "#define TOKENS_CONST constexpr", "#endif", "",
-           "// A float derived from tokens that re-reads them on every use, so it follows a theme switch.",
-           "namespace Tokens { template <class F> struct Live { F fn; operator float() const { return fn(); } }; }",
-           "#define TOKENS_LIVE(name, expr) const auto name = ::Tokens::Live{[] { return static_cast<float>(expr); }}",
-           "",
-           "namespace Tokens {", ""]
-    slots, refresh = [], []
-    emit(tokens, (), out, slots, refresh, themable)
+GENERATED = "// Generated from protocol/design-tokens.toml by protocol/gen-design-tokens.py. Do not edit."
+PROLOGUE = [GENERATED, "#pragma once",
+            "", "#include <array>", "#include <cstdint>", "#include <string_view>", "#include <utility>", "",
+            "// TOKENS_RUNTIME (dev): every value is writable (live reload). Otherwise only themable values are writable",
+            "// (the theme vocabulary and the tokens derived from it) and the rest is constexpr. slots() lists the writable ones.",
+            "#ifdef TOKENS_RUNTIME", "#define TOKENS_CONST", "#else", "#define TOKENS_CONST constexpr", "#endif", "",
+            "// A float derived from tokens that re-reads them on every use, so it follows a theme switch.",
+            "namespace Tokens { template <class F> struct Live { F fn; operator float() const { return fn(); } }; }",
+            "#define TOKENS_LIVE(name, expr) const auto name = ::Tokens::Live{[] { return static_cast<float>(expr); }}",
+            "",
+            "namespace Tokens {", ""]
+SLOT_STRUCT = ["  struct Slot {", "    std::string_view path;",
+               "    char kind;  // b bool, i int, f float, c packed color, s string_view", "    void* ptr;",
+               "    double number;  // built-in value of a b, i, f or c slot", "    std::string_view text;  // built-in value of an s slot",
+               "    std::string_view expr;  // derived themable slot: \"+a.b -4.0\" over earlier slots and numbers; else empty",
+               "  };",
+               "  // Themable slots first, each derived one after the slots its expression reads."]
+
+
+def slot_rows(slots, refresh, themable, exprs, tokens):
+    """The rows of the slot table and the lines that refresh the entry arrays, both with the dev-only ones guarded."""
     ordered, done = [], set()
     pending = [s for s in slots if s[0] in themable]
     while pending:
@@ -523,24 +536,66 @@ def emit_header(tokens, out_path, themable, exprs):
         pending = [s for s in pending if s[0] not in done]
     row = lambda p, k, ptr, v: (f'      Slot{{"{p}", \'{k}\', {ptr}, {default_number(v)}, {default_text(v)}, '
                                 f'"{slot_expr(p, exprs, themable, tokens) if p in themable else ""}"}},')
-    # Without a vocabulary nothing is themable and the table exists only in dev builds.
-    gate = [] if ordered else ["#ifdef TOKENS_RUNTIME"]
-    out += ["", *gate, "  struct Slot {", "    std::string_view path;",
-            "    char kind;  // b bool, i int, f float, c packed color, s string_view", "    void* ptr;",
-            "    double number;  // built-in value of a b, i, f or c slot", "    std::string_view text;  // built-in value of an s slot",
-            "    std::string_view expr;  // derived themable slot: \"+a.b -4.0\" over earlier slots and numbers; else empty",
-            "  };",
-            "  // Themable slots first, each derived one after the slots its expression reads.",
-            "  inline const auto& slots() {",
-            "    static const auto table = std::to_array<Slot>({"]
-    out += [row(*s) for s in ordered]
-    out += ["#ifdef TOKENS_RUNTIME"] + [row(*s) for s in slots if s[0] not in themable] + ["#endif"]
-    out += ["    });", "    return table;", "  }", "  inline void refreshEntries() {"]
-    out += [line for writable, line in refresh if writable]
-    out += ["#ifdef TOKENS_RUNTIME"] + [line for writable, line in refresh if not writable] + ["#endif"]
-    out += ["  }", *(["#endif"] if gate else []), "", "} // namespace Tokens", ""]
+    table = [row(*s) for s in ordered]
+    table += ["#ifdef TOKENS_RUNTIME"] + [row(*s) for s in slots if s[0] not in themable] + ["#endif"]
+    lines = [line for writable, line in refresh if writable]
+    lines += ["#ifdef TOKENS_RUNTIME"] + [line for writable, line in refresh if not writable] + ["#endif"]
+    return bool(ordered), table, lines
+
+
+def write_lines(out_path, out):
+    """Leaves an equal file alone: ninja then compiles nothing that reads it."""
+    text = "\n".join(out)
+    if os.path.exists(out_path):
+        with open(out_path) as f:
+            if f.read() == text:
+                return
     with open(out_path, "w") as f:
-        f.write("\n".join(out))
+        f.write(text)
+
+
+def emit_header(tokens, out_path, themable, exprs):
+    out = list(PROLOGUE)
+    slots, refresh = [], []
+    emit(tokens, (), out, slots, refresh, themable)
+    has_themable, table, lines = slot_rows(slots, refresh, themable, exprs, tokens)
+    # Without a vocabulary nothing is themable and the table exists only in dev builds.
+    gate = [] if has_themable else ["#ifdef TOKENS_RUNTIME"]
+    out += ["", *gate, *SLOT_STRUCT, "  inline const auto& slots() {", "    static const auto table = std::to_array<Slot>({"]
+    out += table + ["    });", "    return table;", "  }", "  inline void refreshEntries() {"] + lines
+    out += ["  }", *(["#endif"] if gate else []), "", "} // namespace Tokens", ""]
+    write_lines(out_path, out)
+
+
+def emit_split(tokens, out_paths, themable, exprs):
+    """A change of one component's tokens compiles only the files that use that component."""
+    components = tokens["component"]
+    given = [m.group(1) for p in out_paths if (m := re.search(r"(?:^|/)tokens/([a-z0-9_]+)\.h$", p))]
+    if given and sorted(given) != sorted(components):
+        odd = ", ".join(sorted(set(given) ^ set(components)))
+        sys.exit(f"andromeda-ui/tokens/meson.build lists one header per [component.*] table; differs in: {odd}")
+    for path in out_paths:
+        out, slots, refresh = [], [], []
+        if m := re.search(r"(?:^|/)tokens/([a-z0-9_]+)\.h$", path):
+            out = [GENERATED, "#pragma once", "", '#include "design_tokens.h"', "", "namespace Tokens {", ""]
+            emit({m.group(1): components[m.group(1)]}, ("component",), out, slots, refresh, themable)
+        elif path.endswith("design_tokens.h"):
+            out = list(PROLOGUE)
+            emit({k: v for k, v in tokens.items() if k != "component"}, (), out, slots, refresh, themable)
+        elif path.endswith("design_token_slots.h"):
+            out = [GENERATED, "#pragma once", "", "#include <span>", "#include <string_view>", "", "namespace Tokens {", "",
+                   *SLOT_STRUCT, "  [[nodiscard]] std::span<const Slot> slots();", "  void refreshEntries();"]
+        elif path.endswith("design_token_slots.cpp"):
+            emit(tokens, (), [], slots, refresh, themable)
+            _, table, lines = slot_rows(slots, refresh, themable, exprs, tokens)
+            out = [GENERATED, '#include "design_token_slots.h"', "", '#include "design_tokens.h"',
+                   *(f'#include "tokens/{name}.h"' for name in sorted(components)), "", "#include <array>", "",
+                   "namespace Tokens {", "", "  std::span<const Slot> slots() {",
+                   "    static const auto table = std::to_array<Slot>({", *table, "    });", "    return table;", "  }", "",
+                   "  void refreshEntries() {", *lines, "  }"]
+        else:
+            sys.exit(f"--split: no such output {path}")
+        write_lines(path, out + ["", "} // namespace Tokens", ""])
 
 
 if __name__ == "__main__":

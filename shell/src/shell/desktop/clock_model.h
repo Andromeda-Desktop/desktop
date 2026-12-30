@@ -4,6 +4,7 @@
 #include "config/widget_setting_value.h"
 #include "design_tokens.h"
 #include "shell/auth/clock_view.h"
+#include "tokens/desktop_clock.h"
 
 #include <chrono>
 #include <cstdint>

@@ -159,6 +159,9 @@ namespace andromeda {
     static void requestFrameOn(wlr_output* output);
     // requestTick, likewise.
     static void requestTickOn(wlr_output* output);
+    // From when a frame built for the surface shows no earlier than `targetNs`. On several outputs the one that paces it
+    // decides.
+    [[nodiscard]] static uint64_t frameForTargetOf(const wlr_surface* surface, uint64_t targetNs, uint64_t nowNs);
     // Start of the refresh that `nowNs` lies in; `nowNs` itself without a fixed refresh rate.
     [[nodiscard]] uint64_t refreshStartNs(uint64_t nowNs) const;
     // Asks for a frame on behalf of persistent effects.
@@ -224,6 +227,15 @@ namespace andromeda {
     [[nodiscard]] bool desktopEnabled() const { return m_desktopEnabled; }
     // A configured-state run is queued or waits for its render-thread submit.
     [[nodiscard]] bool configuredWorkPending() const;
+    // The login screen's last picture covers this output: its cross into the desktop has not begun.
+    [[nodiscard]] bool holdsLoginPicture() const { return heldFrameTimerArmed(m_heldFramePhase); }
+    // The pointer the login screen left here, with the scale and transform this output has or is about to have.
+    struct HandedPointer {
+      LoginPointer pointer;
+      double scale = 1.0;
+      wl_output_transform transform = WL_OUTPUT_TRANSFORM_NORMAL;
+    };
+    [[nodiscard]] std::optional<HandedPointer> loginPointer() const;
     // Part of the desktop and powered: a target for windows, focus, and rules.
     [[nodiscard]] bool onDesktop() const;
     // Theme switch (dsk_shell_v1 freeze_frame / thaw_frame): what the output does with the snapshot for `serial`.
@@ -355,10 +367,17 @@ namespace andromeda {
     // frame: some frames after the last lock ends, the cursor goes back to its plane.
     void restoreCursorPlane();
 #ifdef ANDROMEDA_TEST_IPC
+    // Harness-only: a headless output has no picture of a login screen to hold. False when it could not make one.
+    bool holdLoginPictureForTest(std::optional<LoginPointer> pointer);
+    void releaseLoginPictureForTest() { advanceHeldFrame(HeldFrameEvent::TimerFired); }
     // Harness-only: synthesize the plane sample a headless backend cannot produce.
     void setSyntheticPlaneCursorForTest(
         double x, double y, bool visible, std::uintptr_t image, int width, int height, int hotspotX, int hotspotY
     );
+    // Harness-only: headless outputs report the refresh their frame timer runs at.
+    static void setHeadlessRefreshForTest(bool on) { s_headlessRefreshNs = on ? 16'000'000 : 0; }
+    // Harness-only: the next frame of an output fails at its commit.
+    static void failNextFrameCommitForTest() { s_failNextFrameCommit = true; }
 #endif
     // True only for sessions needing separate cursor metadata
     [[nodiscard]] bool needsCursorCapturePacing() const;
@@ -401,6 +420,8 @@ namespace andromeda {
     bool holdForLateLatch();
     // The callbacks and the barriers that a frame taken early left for later.
     void sendHeldCallbacks();
+    // The committed frame has its content: updates that waited for that apply, and show in the next one.
+    void releaseLatched();
     // Whether a round of frame callbacks may go out now: one per refresh, so a client that draws a frame per callback
     // draws one per refresh, and one for each frame that asks to tear. Counts the round as sent. Always true without a
     // fixed refresh rate.
@@ -613,7 +634,10 @@ namespace andromeda {
     bool m_colorProfileWaits = false; // HDR was on at the last commit
     bool m_softwareCursorLocked = false;
     bool m_hadCursorPlane = false;
-    std::optional<int> m_cursorPlaneFrames;
+    // Frames until the cursor tries for a plane again. A new output starts with one try due: until its first modeset it
+    // has no CRTC, and the backend refuses the cursor a plane.
+    static constexpr int kCursorPlaneRetryFrames = 30;
+    std::optional<int> m_cursorPlaneFrames = kCursorPlaneRetryFrames;
     bool m_animationRenderLocked = false;
     // EBUSY page flips per one-second log window.
     struct {
@@ -627,6 +651,8 @@ namespace andromeda {
     CursorPlaneState m_lastCursorPlane{};
 #ifdef ANDROMEDA_TEST_IPC
     std::optional<CursorPlaneState> m_syntheticPlaneCursor;
+    inline static int s_headlessRefreshNs = 0;
+    inline static bool s_failNextFrameCommit = false;
 #endif
     bool m_desktopEnabled = true;
     bool m_dpmsOff = false;
@@ -650,6 +676,7 @@ namespace andromeda {
     // unknown, including under adaptive sync, whose refresh varies.
     uint64_t m_lastPresentNs = 0;
     uint64_t m_refreshNs = 0;
+    uint64_t m_flipNs = 0; // the vblank the last committed frame takes; 0 while unknown
     FrameDoneRounds m_frameDoneRounds;
     uint64_t m_lastPresentSeq = 0;
     uint64_t m_lastPresentHandledNs = 0;
@@ -703,6 +730,7 @@ namespace andromeda {
     // Login cross (output/held_frame.h): the greeter's frame until the shell's wallpaper commits (+300 ms for the bar)
     // or 3 s pass.
     std::unique_ptr<HeldFrame> m_heldFrame;
+    std::optional<LoginPointer> m_loginPointer;
     std::vector<ForeignPlane> m_foreignPlanes; // until the first present
     bool m_awaitingFirstFrame = false;
     wl_event_source* m_heldFrameTimer = nullptr;
@@ -715,6 +743,7 @@ namespace andromeda {
     void dropHeldFrame() { advanceHeldFrame(HeldFrameEvent::Dropped); }
     // The CRTC frame is in panel pixels: it maps 1:1 only onto an unrotated output of the same mode.
     [[nodiscard]] bool heldFrameFits(const wlr_output_state* staged) const;
+    [[nodiscard]] double stagedScale(const wlr_output_state* staged) const;
     void placeHeldFrame(const wlr_output_state* staged);
     void stepHeldFrame(double nowMsec);
     static int onHeldFrameTimer(void* data);

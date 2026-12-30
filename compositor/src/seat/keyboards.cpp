@@ -409,6 +409,12 @@ namespace andromeda {
     if (above.inputCapture != nullptr && (above.inputCapture->capabilities() & 1U) != 0) {
       return;
     }
+    // An enter tells the held modifiers, and with them which letters of a password are capitals.
+    if (m_context.requests.desktopCovered()) {
+      setWaiting(surface, grab);
+      return;
+    }
+    dropWaiting();
     wlr_seat* seat = above.seat->wlr();
     wlr_surface* previous = seat->keyboard_state.focused_surface;
     const bool leavesXwayland = above.xwayland != nullptr
@@ -502,7 +508,34 @@ namespace andromeda {
     }
   }
 
+  void Keyboards::setWaiting(wlr_surface* surface, KeyboardGrab grab) {
+    dropWaiting();
+    if (surface == nullptr) {
+      return;
+    }
+    m_waiting.surface = surface;
+    m_waiting.grab = grab;
+    m_waiting.unmap.connect(&surface->events.unmap, [this](void*) { dropWaiting(); });
+    m_waiting.destroy.connect(&surface->events.destroy, [this](void*) { dropWaiting(); });
+  }
+
+  void Keyboards::dropWaiting() {
+    m_waiting.surface = nullptr;
+    m_waiting.unmap.disconnect();
+    m_waiting.destroy.disconnect();
+  }
+
+  bool Keyboards::enterWaiting() {
+    wlr_surface* surface = m_waiting.surface;
+    if (surface == nullptr || !surface->mapped) {
+      return false;
+    }
+    enter(surface, m_waiting.grab);
+    return true;
+  }
+
   void Keyboards::clearFocus() {
+    dropWaiting();
     wlr_seat* seat = m_context.above.seat->wlr();
     // Remember what the outgoing surface was using, but leave the active layout
     // alone because no incoming surface has a layout to restore.

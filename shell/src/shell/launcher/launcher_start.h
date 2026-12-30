@@ -1,6 +1,7 @@
 #pragma once
 
 #include "shell/launcher/launcher_panel_detail.h"
+#include "tokens/launcher_start.h"
 
 #include <array>
 #include <functional>

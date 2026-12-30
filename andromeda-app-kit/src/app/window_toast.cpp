@@ -2,6 +2,7 @@
 
 #include "render/animation/animation_manager.h"
 #include "render/scene/node.h"
+#include "tokens/toast.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"

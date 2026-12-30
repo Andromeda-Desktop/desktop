@@ -4,6 +4,7 @@
 #include "i18n/i18n.h"
 #include "render/core/renderer.h"
 #include "render/core/texture_manager.h"
+#include "shell/switcher/window_switcher_style.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/palette.h"

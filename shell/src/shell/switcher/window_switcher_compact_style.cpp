@@ -1,5 +1,6 @@
 #include "shell/switcher/window_switcher_compact_style.h"
 
+#include "shell/switcher/window_switcher_style.h"
 #include "ui/style.h"
 
 #include <algorithm>

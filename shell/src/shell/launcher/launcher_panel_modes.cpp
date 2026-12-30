@@ -2,6 +2,7 @@
 
 #include "shell/launcher/launcher_adapters.h"
 #include "shell/launcher/launcher_panel_detail.h"
+#include "tokens/launcher.h"
 
 #include <gio/gio.h>
 

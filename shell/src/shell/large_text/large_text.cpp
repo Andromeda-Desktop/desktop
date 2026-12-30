@@ -9,6 +9,8 @@
 #include "render/render_context.h"
 #include "render/scene/node.h"
 #include "shell/large_text/large_text_place.h"
+#include "tokens/large_text.h"
+#include "tokens/popover.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/label.h"

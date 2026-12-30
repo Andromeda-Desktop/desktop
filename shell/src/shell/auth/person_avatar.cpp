@@ -7,6 +7,7 @@
 #include "render/scene/rect_node.h"
 #include "shell/auth/auth_column.h"
 #include "shell/auth/lock_ink.h"
+#include "tokens/person.h"
 #include "ui/controls/image.h"
 #include "ui/controls/label.h"
 

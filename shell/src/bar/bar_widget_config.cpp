@@ -2,6 +2,7 @@
 
 #include "config/widget_config.h"
 #include "core/files/resource_paths.h"
+#include "tokens/island.h"
 #include "ui/style.h"
 #include "util/string_utils.h"
 

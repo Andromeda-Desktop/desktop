@@ -57,6 +57,7 @@
 #include "util/string_utils.h"
 #include "wayland/drag_and_drop.h"
 #include "wayland/toplevel_surface.h"
+#include "tokens/settings.h"
 
 #include <algorithm>
 #include <cmath>

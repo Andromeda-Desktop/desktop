@@ -5,6 +5,7 @@
 
 #include "core/deferred_call.h"
 #include "core/log.h"
+#include "tokens/dialog.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"

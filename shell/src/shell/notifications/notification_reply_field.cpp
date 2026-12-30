@@ -2,6 +2,7 @@
 
 #include "i18n/i18n.h"
 #include "render/animation/animation_manager.h"
+#include "tokens/field.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"

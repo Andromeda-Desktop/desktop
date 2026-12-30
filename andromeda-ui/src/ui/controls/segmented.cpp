@@ -14,6 +14,7 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "render/scene/accessible.h"
+#include "tokens/segmented.h"
 
 #include <algorithm>
 #include <cmath>
