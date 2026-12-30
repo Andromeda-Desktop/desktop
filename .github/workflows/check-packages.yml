@@ -1,6 +1,6 @@
 # The packages of the next release, built once and beside the other checks: libdesk with its apps and the core, for Arch,
 # Ubuntu and Debian, with the version they will carry. release.yml publishes each system's tested files.
-#   plan -> build (apps, core) -> install (clean installs and upgrades on Arch, Ubuntu and Debian)
+#   plan -> build (apps, core) -> install (clean installs and upgrades on Arch, Ubuntu, Mint, Pop!_OS and Debian)
 # The builds upload nothing outside this run and push no tag.
 name: check-packages
 
@@ -160,6 +160,23 @@ jobs:
     permissions: { contents: read, packages: read, actions: write }
     with:
       base: "26.04"
+      plan: ${{ needs.plan.outputs.artifact }}
+      apps: deb-26.04-${{ needs.apps-ubuntu.outputs.attempt }}
+      core: apt-26.04-${{ needs.core-ubuntu.outputs.attempt }}
+      app-symbols: symbols-apps-26.04-${{ needs.apps-ubuntu.outputs.attempt }}
+      core-symbols: symbols-core-26.04-${{ needs.core-ubuntu.outputs.attempt }}
+
+  # Both take the Ubuntu packages. release-ready.sh does not ask for these jobs: a fault in their own repositories
+  # holds no Ubuntu release back.
+  install-ubuntu-based:
+    needs: [plan, apps-ubuntu, core-ubuntu]
+    strategy:
+      fail-fast: false
+      matrix: { base: [mint, pop] }
+    uses: ./.github/workflows/package-install.yml
+    permissions: { contents: read, packages: read, actions: write }
+    with:
+      base: ${{ matrix.base }}
       plan: ${{ needs.plan.outputs.artifact }}
       apps: deb-26.04-${{ needs.apps-ubuntu.outputs.attempt }}
       core: apt-26.04-${{ needs.core-ubuntu.outputs.attempt }}

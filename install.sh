@@ -49,8 +49,10 @@ configure_repository() {
       printf '\n[andromeda]\nSigLevel = Required\nServer = %s\n' "$REPO" | as_root tee -a /etc/pacman.conf > /dev/null
     fi
     ;;
-  ubuntu)
-    [[ $VERSION_ID == 26.04 ]] || { echo "Andromeda needs Ubuntu 26.04 (this is $VERSION_ID)." >&2; exit 1; }
+  ubuntu | linuxmint | pop)
+    # Mint and Pop!_OS name the Ubuntu they are built on, and take its packages.
+    [[ ${UBUNTU_CODENAME:-} == resolute ]] \
+      || { echo "Andromeda needs Ubuntu 26.04, or a Linux Mint or Pop!_OS built on it (this is ${PRETTY_NAME:-$ID $VERSION_ID})." >&2; exit 1; }
     apt_repository "$REPO"
     ;;
   debian | kali)
@@ -68,7 +70,7 @@ configure_repository() {
     apt_repository https://github.com/Andromeda-Desktop/desktop/releases/download/debian
     ;;
   *)
-    echo "Andromeda supports Arch Linux, Ubuntu 26.04, Debian testing/sid and Kali (this is ${PRETTY_NAME:-$ID})." >&2
+    echo "Andromeda supports Arch Linux, Ubuntu 26.04, Linux Mint 27, Pop!_OS 26.04, Debian testing/sid and Kali (this is ${PRETTY_NAME:-$ID})." >&2
     exit 1
     ;;
   esac

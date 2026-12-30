@@ -59,7 +59,7 @@ by Adam Evans ([CC BY 2.0](https://creativecommons.org/licenses/by/2.0/), rebuil
 
 ## Install
 
-Andromeda runs on Arch Linux, Ubuntu 26.04, Debian testing/sid and Kali (x86_64). Debian 13 (trixie) is not supported,
+Andromeda runs on Arch Linux, Ubuntu 26.04, Linux Mint 27, Pop!_OS 26.04, Debian testing/sid and Kali (x86_64). Debian 13 (trixie) is not supported,
 because it lacks libglycin-2.
 
 This command detects your system, adds the signed Andromeda repository and installs the desktop:
