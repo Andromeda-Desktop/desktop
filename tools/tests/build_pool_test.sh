@@ -58,12 +58,19 @@ sized() { # <cores> <total MB> <jobs>
   ((got == $3)) || { echo "FAIL: $1 cores and $2 MB run $got jobs at once, not $3"; return 1; }
 }
 
-short_memory() {
+slice() { # <MB the builds use>
+  echo "anon $(($1 * 1048576))" > stat.new
+  mv stat.new memory.stat
+}
+short() { # <function that takes the room away> <number of its arguments> <arg...>
   machine 8 32000 20000
+  export DESKTOP_BUILD_CGROUP=$PWD
+  echo $((16000 * 1048576)) > memory.high
+  slice 2000
   project e 260
   run e & running=$!
   sleep 0.5
-  machine 8 32000 1000
+  "$1" "${@:3:$2}"
   held 5
   sleep 0.5
   from=$(wc -l < log)
@@ -71,6 +78,7 @@ short_memory() {
   got=$(tail -n "+$((from + 1))" log | grep -c '^1$')
   ((got >= 1 && got <= 6)) || { echo "FAIL: with short memory $got jobs started in 1.5 s, not the 5 of one at a time"; return 1; }
   machine 8 32000 20000
+  slice 2000
   held 0
   sleep 0.5
   got=$(awk '{ n += $1 } END { print n }' log)
@@ -89,7 +97,8 @@ part killed killed
 part small sized 4 8000 3
 part little_memory sized 16 8000 6
 part least sized 2 2000 1
-part short_memory short_memory
+part short_memory short machine 3 8 32000 1000
+part near_the_limit short slice 1 15500
 failed=0
 for p in "${parts[@]}"; do wait "$p" || failed=1; done
 ((failed == 0)) || exit 1

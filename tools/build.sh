@@ -17,23 +17,37 @@ mem_mb() { awk -v name="$1:" '$1 == name { print int($2 / 1024) }' "$meminfo"; }
 # The largest files of the shell take 0.8 to 0.95 GB to compile.
 job_mb=1000
 total_mb=$(mem_mb MemTotal)
+cgroup=${DESKTOP_BUILD_CGROUP:-/sys/fs/cgroup$(sed -n 's|^0::\(.*/desktop-build\.slice\)/.*|\1|p' /proc/self/cgroup)}
 cores=${DESKTOP_BUILD_CORES:-$(nproc)}
 cores=$((cores - cores / 4))
 jobs=$((total_mb * 3 / 4 / job_mb))
 ((jobs <= cores)) || jobs=$cores
 ((jobs >= 1)) || jobs=1
-# keep_pool BUILD: while BUILD lives and less than an eighth of the memory is available, holds back every job that ends,
-# and gives one back a second once there is room for it again. Jobs that run go on.
+# room_mb: the memory left for more jobs. The machine keeps an eighth of its own, and the builds one job's worth below
+# the limit of their slice: past it the kernel slows every compiler down.
+room_mb() {
+  local room high used
+  room=$(($(mem_mb MemAvailable) - total_mb / 8))
+  high=$(cat "$cgroup/memory.high" 2> /dev/null)
+  if [[ $high == [0-9]* ]]; then
+    used=$(awk '$1 == "anon" { print int($2 / 1048576) }' "$cgroup/memory.stat")
+    high=$((high / 1048576 - used - job_mb))
+    ((high >= room)) || room=$high
+  fi
+  echo "$room"
+}
+# keep_pool BUILD: while BUILD lives and there is no room, holds back every job that ends, and gives one back a second
+# once there is room for it again. Jobs that run go on.
 # One build does it for all. What it holds stands in $pool.held, so the next one goes on from there, and every build
 # keeps the one job that needs no pool.
 keep_pool() {
-  local build=$1 floor=$((total_mb / 8)) free held taken until
+  local build=$1 room held taken until
   exec 9> "$pool.keeper" 8<> "$pool"
   until flock -w 1 9; do kill -0 "$build" 2> /dev/null || return 0; done
   while kill -0 "$build" 2> /dev/null; do
-    free=$(mem_mb MemAvailable)
+    room=$(room_mb)
     taken=0
-    if ((free < floor)); then
+    if ((room < 0)); then
       # Nothing else between two reads: ninja waits for the same jobs.
       until=$((${EPOCHREALTIME/[.,]/} + 500000))
       while ((${EPOCHREALTIME/[.,]/} < until)); do
@@ -46,7 +60,7 @@ keep_pool() {
     # Without this build the pool may be new, filled by the next one: it has these jobs again.
     kill -0 "$build" 2> /dev/null || return 0
     held=$(($(cat "$pool.held") + taken))
-    if ((held > 0 && free > floor + job_mb)); then
+    if ((held > 0 && room > job_mb)); then
       held=$((held - 1))
       printf + >&8
     fi
