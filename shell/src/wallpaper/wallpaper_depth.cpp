@@ -2,6 +2,7 @@
 
 #include "core/blocking_pool.h"
 #include "core/files/directory_scanner.h"
+#include "core/files/wallpaper_library.h"
 #include "core/log.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
@@ -394,7 +395,8 @@ void WallpaperDepth::pump() {
         if (cancel->load()) {
           return decoded;
         }
-        const bool animated = isAnimated(FileUtils::readBinaryFile(path));
+        // What stands in front in a live wallpaper would stay behind as it moves on.
+        const bool animated = wallpaper_library::mayMove(path) || isAnimated(FileUtils::readBinaryFile(path));
         const auto image = loadImageFile(path, kLongSide);
         // After the reads: the key then names what was read, also when the file was replaced in between.
         if (fileKey(path) != key) {

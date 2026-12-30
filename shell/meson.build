@@ -2303,6 +2303,7 @@ if build_tests
       'image_orientation',
       'image_source_log',
       'jxl_decoder',
+      'live_art',
       'live_motion',
       'live_pace',
       'live_render',

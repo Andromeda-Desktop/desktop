@@ -36,6 +36,7 @@
 #include "ui/controls/label.h"
 #include "wayland/wayland_connection.h"
 #include "wayland/wayland_seat.h"
+#include "ui/palette.h"
 #include "ui/style.h"
 #include "wallpaper/wallpaper_choices.h"
 #include "wallpaper/wallpaper_settings.h"
@@ -325,6 +326,7 @@ void LockEditor::applyWallpaper() {
   if (path.empty() || path.starts_with("color:") || !lock_wallpaper::liveType(path).empty()) {
     path = wallpaperConfig.enabled ? wallpaperChoices(*m_config).getWallpaperPath(m_connector) : std::string{};
   }
+  path = wallpaper_library::themed(path, isLightPalette());
   const WallpaperSpanParams span = wallpaperConfig.fillMode == WallpaperFillMode::Span
       ? computeWallpaperSpanParams(m_wayland->outputs(), m_outputName)
       : WallpaperSpanParams{};

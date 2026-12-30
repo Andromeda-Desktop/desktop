@@ -72,12 +72,20 @@ TEST_MAIN(wallpaper_library) {
   TEST_CHECK(fs::exists(own));
   TEST_CHECK(library::displayName(own) == "Andromeda");
   TEST_CHECK((library::add({own}, {}).files == std::vector<fs::path>{own}));
+  // So does a live one of our own, which has a day and a night.
+  const fs::path sakura = own.parent_path() / "live" / "sakura" / "day.jpg";
+  TEST_CHECK((library::ours() == std::vector<fs::path>{own, sakura}));
+  TEST_CHECK(library::displayName(sakura) == "Sakura" && library::mayMove(sakura) && library::isArt(sakura));
+  TEST_CHECK(library::themed(sakura.string(), false) == (sakura.parent_path() / "night.jpg").string());
+  TEST_CHECK(library::themed((sakura.parent_path() / "night.jpg").string(), true) == sakura.string());
+  TEST_CHECK(library::themed(own.string(), false) == own.string());
+  TEST_CHECK((library::add({sakura}, {}).files == std::vector<fs::path>{sakura}));
   // A picture of the listed folder is set from there: a copy would show it twice.
   TEST_CHECK((library::add({folder / "hill.png"}, folder).files == std::vector<fs::path>{folder / "hill.png"}));
 
   WallpaperScanner scanner;
   const auto shelf = scan(scanner, folder);
-  TEST_CHECK(lists(shelf.shipped, own));
+  TEST_CHECK(lists(shelf.shipped, own) && lists(shelf.shipped, sakura));
   TEST_CHECK(shelf.added.size() == 3 && lists(shelf.added, kept / "sea 2.png"));
   TEST_CHECK(shelf.folder.size() == 2 && lists(shelf.folder, folder / "hill.png"));
   // The pickers mark what moves.
