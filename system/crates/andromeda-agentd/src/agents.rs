@@ -21,6 +21,8 @@ pub struct Agents {
     changes: watch::Sender<()>,
     sessions: watch::Sender<()>,
     watching: watch::Sender<bool>,
+    /// Programs that may answer for the user besides the installed shell: test builds.
+    shells: Vec<PathBuf>,
 }
 
 #[derive(Default)]
@@ -108,13 +110,6 @@ pub async fn wake_shell(shared: &Shared) {
             } => {}
         }
     }
-}
-
-pub fn shell(pid: i32) -> bool {
-    let Ok(exe) = std::fs::read_link(format!("/proc/{pid}/exe")) else { return false };
-    exe == Path::new("/usr/bin/andromeda-shell")
-        || std::env::var_os("ANDROMEDA_AGENT_SHELL")
-            .is_some_and(|paths| std::env::split_paths(&paths).any(|p| p == exe))
 }
 
 fn scope_name(scope: &Scope) -> &'static str {
@@ -329,6 +324,16 @@ pub struct Grant {
 }
 
 impl Agents {
+    pub fn new(shells: Vec<PathBuf>) -> Self {
+        Self { shells, ..Self::default() }
+    }
+
+    /// Whether `pid` answers for the user.
+    pub fn is_shell(&self, pid: i32) -> bool {
+        std::fs::read_link(format!("/proc/{pid}/exe"))
+            .is_ok_and(|exe| exe == Path::new("/usr/bin/andromeda-shell") || self.shells.contains(&exe))
+    }
+
     pub fn load(&self) {
         let result = state_file().and_then(std::fs::read).and_then(|data| Ok(serde_json::from_slice(&data)?));
         self.lock().remembered = result.unwrap_or_else(|e| {

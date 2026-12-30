@@ -229,5 +229,5 @@ async fn without_a_broker_the_model_reads_how_to_turn_it_on() {
     client.send(&tool(1, "windows", &json!({}))).await;
     let result = client.recv().await["result"].clone();
     assert_eq!(result["isError"], true);
-    assert!(result["content"][0]["text"].as_str().unwrap().contains("systemctl --user enable --now"));
+    assert!(result["content"][0]["text"].as_str().unwrap().contains("systemctl --user start andromeda-agentd.socket"));
 }

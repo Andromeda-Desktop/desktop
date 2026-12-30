@@ -5,12 +5,12 @@ use std::time::Duration;
 
 use serde_json::json;
 use tokio::io::{AsyncBufReadExt, BufReader};
-use tokio::net::{UnixListener, UnixStream};
+use tokio::net::UnixListener;
 use tokio::process::Command;
 use zbus::OwnedObjectPath;
 
 use super::{Lines, accept, capture, changes, decode, look, manifest};
-use crate::within;
+use crate::{allowed, within};
 
 const REGISTRY: &str = "org.a11y.atspi.Registry";
 const ROOT: &str = "/org/a11y/atspi/accessible/root";
@@ -217,13 +217,14 @@ async fn start(tree: Tree) -> Fixture {
     let broker = Command::new(env!("CARGO_BIN_EXE_andromeda-agent-broker"))
         .env("DBUS_SESSION_BUS_ADDRESS", &address)
         .env("XDG_RUNTIME_DIR", dir.path())
+        .env("ANDROMEDA_AGENT_SHELL", std::env::current_exe().unwrap())
         .env("RUST_LOG", "debug")
         .kill_on_drop(true)
         .spawn()
         .unwrap();
     let mut provider = accept(&listener).await;
     provider.send(&manifest()).await;
-    let mut client = Lines::new(UnixStream::connect(dir.path().join("andromeda-agentd.sock")).await.unwrap());
+    let mut client = allowed(&dir.path().join("andromeda-agentd.sock")).await;
     within("provider hello", async {
         while client.request(&json!({"op":"help"})).await["value"]["providers"][0]["online"] != true {}
     })

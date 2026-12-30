@@ -10,6 +10,7 @@ use tokio::net::UnixStream;
 use tokio::sync::{oneshot, watch};
 use tokio::time::timeout;
 
+use crate::agents::Agents;
 use crate::idl::ActionEntry;
 use crate::proto::{Code, MAX_LINE, err, failed, ok};
 use crate::provider;
@@ -117,7 +118,7 @@ async fn serve(
     path: &Path,
     (number, socket): (u64, &Path),
 ) -> Result<()> {
-    let registry = Arc::new(Shared::new());
+    let registry = Arc::new(Shared::new(Agents::default()));
     let mut ready = registry.subscribe();
     let mut cancelled = changes.clone();
     let mut link = std::pin::pin!(provider::serve(&registry, path, &shared.agents));

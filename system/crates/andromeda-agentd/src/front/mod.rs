@@ -12,7 +12,7 @@ use tokio::net::UnixStream;
 
 pub use mcp::serve;
 
-const START_HINT: &str = "turn it on with `systemctl --user enable --now andromeda-agentd.socket`";
+const START_HINT: &str = "it runs in an Andromeda session unless the user turned it off; they can turn it on with `systemctl --user unmask andromeda-agentd.socket andromeda-agentd.service` and `systemctl --user start andromeda-agentd.socket`";
 
 /// The exit code of `command`.
 pub async fn run(command: &str, args: &[String], socket: &Path) -> i32 {

@@ -126,8 +126,8 @@ impl Inner {
 }
 
 impl Shared {
-    pub fn new() -> Self {
-        Self { agents: Agents::default(), inner: Mutex::default(), changes: watch::Sender::new(0) }
+    pub fn new(agents: Agents) -> Self {
+        Self { agents, inner: Mutex::default(), changes: watch::Sender::new(0) }
     }
 
     pub fn subscribe(&self) -> watch::Receiver<u64> {

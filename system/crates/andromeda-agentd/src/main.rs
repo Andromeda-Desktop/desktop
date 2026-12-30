@@ -20,7 +20,9 @@ fn main() -> anyhow::Result<()> {
     listener.set_nonblocking(true)?;
     andromeda_rt::run(andromeda_rt::BLOCKING_THREADS, |shutdown| async move {
         let listener = tokio::net::UnixListener::from_std(listener)?;
-        Ok(Broker::default().run_until(listener, dir, shutdown.cancelled()).await?)
+        let shells = std::env::var_os("ANDROMEDA_AGENT_SHELL");
+        let shells = shells.iter().flat_map(std::env::split_paths).collect();
+        Ok(Broker::new(shells).run_until(listener, dir, shutdown.cancelled()).await?)
     })
 }
 

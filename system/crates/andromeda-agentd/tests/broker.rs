@@ -58,9 +58,13 @@ struct Env {
 
 impl Env {
     fn start() -> Self {
+        Self::with_shells(vec![std::env::current_exe().unwrap()])
+    }
+
+    fn with_shells(shells: Vec<PathBuf>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let listener = UnixListener::bind(dir.path().join("agentd.sock")).unwrap();
-        let broker = Broker::default();
+        let broker = Broker::new(shells);
         let changes = broker.changes();
         tokio::spawn(broker.run(listener, dir.path().to_owned()));
         Self { dir, changes }
@@ -72,6 +76,10 @@ impl Env {
 
     async fn client(&self) -> Lines {
         Lines::new(UnixStream::connect(self.dir.path().join("agentd.sock")).await.unwrap())
+    }
+
+    async fn allowed(&self) -> Lines {
+        allowed(&self.dir.path().join("agentd.sock")).await
     }
 
     /// Repeats `request` after each broker change until `done` holds.
@@ -88,6 +96,22 @@ impl Env {
         })
         .await
     }
+}
+
+/// An agent that the user let into every window.
+async fn allowed(socket: &Path) -> Lines {
+    let mut agent = Lines::new(UnixStream::connect(socket).await.unwrap());
+    let id = agent.request(&json!({"op":"agent","name":"A"})).await["value"]["agent"].clone();
+    let mut shell = Lines::new(UnixStream::connect(socket).await.unwrap());
+    shell.send(&json!({"op":"watch_agents"})).await;
+    agent.send(&json!({"op":"access","reason":"look"})).await;
+    let asking = |list: &Value| {
+        list["agents"].as_array().is_some_and(|l| l.iter().any(|a| a["id"] == id && a["state"] == "asking"))
+    };
+    while !asking(&shell.recv().await) {}
+    shell.send(&json!({"op":"answer","agent":id,"event":"allow","scope":"all"})).await;
+    assert!(ok(&agent.recv().await));
+    agent
 }
 
 async fn accept(listener: &UnixListener) -> Lines {

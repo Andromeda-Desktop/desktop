@@ -209,7 +209,7 @@ async fn only_the_last_watcher_dismisses_a_question() {
 
 #[tokio::test]
 async fn only_the_shell_can_watch_or_answer() {
-    let env = Env::start();
+    let env = Env::with_shells(vec![]);
     let mut client = env.client().await;
     assert_eq!(client.request(&json!({"op":"watch_agents"})).await["error"]["code"], "permission_denied");
     assert_eq!(answer(&mut client, "allow", "all").await["error"]["code"], "permission_denied");

@@ -26,13 +26,12 @@ pub struct Broker {
     shared: Arc<registry::Shared>,
 }
 
-impl Default for Broker {
-    fn default() -> Self {
-        Self { shared: Arc::new(registry::Shared::new()) }
-    }
-}
-
 impl Broker {
+    /// `shells`: programs that may answer for the user besides the installed shell.
+    pub fn new(shells: Vec<PathBuf>) -> Self {
+        Self { shared: Arc::new(registry::Shared::new(agents::Agents::new(shells))) }
+    }
+
     /// A counter that grows on each registry or state change.
     pub fn changes(&self) -> watch::Receiver<u64> {
         self.shared.subscribe()

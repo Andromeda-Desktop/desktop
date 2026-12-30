@@ -10,10 +10,11 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::unix::OwnedWriteHalf;
 use tokio::net::{UnixListener, UnixStream};
 
-use crate::agents::{Agents, Grant, Watcher, shell};
+use crate::agents::{Agents, Grant, Watcher};
 use crate::desktop;
 use crate::idl::SCHEMA_VERSION;
 use crate::input;
+use crate::look;
 use crate::pictures::Pictures;
 use andromeda_rt::ipc::{Line, accept_peer, read_line};
 
@@ -92,7 +93,9 @@ async fn session(shared: &Arc<Shared>, stream: UnixStream, pid: i32, dir: &Path)
         };
         let op = request["op"].as_str().unwrap_or_default();
         let reply = match op {
-            "watch_agents" if registration.is_none() && request.get("agent").is_none() && shell(pid) => {
+            "watch_agents"
+                if registration.is_none() && request.get("agent").is_none() && shared.agents.is_shell(pid) =>
+            {
                 watcher.insert(shared.agents.watch(shared)).snapshot(shared)
             }
             "answer" if watcher.is_some() => Agents::answer(shared, &request),
@@ -192,7 +195,11 @@ async fn handle(shared: &Arc<Shared>, pid: i32, id: Option<&str>, op: &str, requ
             let mut reply = registry.help();
             if let Some(actions) = reply["value"]["actions"].as_array_mut() {
                 actions.extend(display.is_some().then(|| desktop::OPEN.raw.clone()));
-                actions.extend(grant.is_some().then(|| input::ENTRY.raw.clone()));
+                if grant.is_some() {
+                    actions.push(input::ENTRY.raw.clone());
+                } else {
+                    actions.retain(|a| a["name"] != look::NAME);
+                }
             }
             reply
         }
@@ -266,6 +273,9 @@ async fn act(shared: &Shared, request: &Value, dir: &Path, id: Option<&str>, gra
         }
         return input::run(dir, args, id, grant).await.unwrap_or_else(|e| e);
     }
+    if action == look::NAME && grant.is_none() {
+        return err(Code::PermissionDenied, "seeing a window needs desktop access", "ask for access first", "");
+    }
     let registry = grant.map_or(shared, |g| &g.registry);
     let route = match registry.route(action, args) {
         Ok(route) => route,
@@ -279,7 +289,7 @@ async fn act(shared: &Shared, request: &Value, dir: &Path, id: Option<&str>, gra
     }
     match route {
         Route::Provider(call) => invoke(registry, action, call).await,
-        Route::Look(link, gate) => crate::look::run(registry, link, gate, dir, args, grant).await.unwrap_or_else(|e| e),
+        Route::Look(link, gate) => look::run(registry, link, gate, dir, args, grant).await.unwrap_or_else(|e| e),
     }
 }
 

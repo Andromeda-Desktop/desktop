@@ -26,7 +26,7 @@ async fn setup() -> (Env, Lines, Lines) {
     let listener = UnixListener::bind(env.provider_path()).unwrap();
     let mut provider = accept(&listener).await;
     provider.send(&manifest()).await;
-    let mut client = env.client().await;
+    let mut client = env.allowed().await;
     env.until(&mut client, json!({"op":"help"}), |v| v["value"]["providers"][0]["online"] == true).await;
     (env, provider, client)
 }
@@ -75,6 +75,16 @@ fn decode(part: &Value) -> (u32, u32, Vec<u8>) {
     assert_eq!(info.color_type, png::ColorType::Rgb);
     assert_eq!(info.bit_depth, png::BitDepth::Eight);
     (info.width, info.height, rgb)
+}
+
+#[tokio::test]
+async fn a_caller_the_user_did_not_let_in_sees_no_window() {
+    let (env, mut provider, _client) = setup().await;
+    let mut stranger = env.client().await;
+    assert!(!stranger.request(&json!({"op":"help"})).await.to_string().contains("window.look"));
+    let denied = stranger.request(&request(&json!({"id":"w1"}))).await;
+    assert_eq!(denied["error"]["code"], "permission_denied");
+    assert!(ok(&switch(&mut stranger, &mut provider).await));
 }
 
 #[tokio::test]
@@ -151,7 +161,7 @@ async fn provider_look_wins() {
     let mut hello = manifest();
     hello["actions"].as_array_mut().unwrap().push(action("window.look", &json!([])));
     provider.send(&hello).await;
-    let mut client = env.client().await;
+    let mut client = env.allowed().await;
     let help = env.until(&mut client, json!({"op":"help"}), |v| v["value"]["providers"][0]["online"] == true).await;
     assert_eq!(help["value"]["actions"].as_array().unwrap().iter().filter(|a| a["name"] == "window.look").count(), 1);
     client.send(&request(&json!({}))).await;
@@ -175,7 +185,8 @@ async fn quiet_wait_does_not_capture_or_block_and_disconnect_ends_wait() {
     assert!(ok(&switch(&mut env.client().await, &mut provider).await));
     drop(provider);
     assert_eq!(client.recv().await["error"]["code"], "unavailable");
-    assert!(!client.request(&json!({"op":"help"})).await.to_string().contains("window.look"));
+    let help = client.request(&json!({"op":"help"})).await;
+    assert!(help["value"]["actions"].as_array().unwrap().iter().all(|a| a["name"] != "window.look"));
 }
 
 #[tokio::test]
@@ -193,7 +204,7 @@ async fn redraws_preserve_changes_for_older_readers() {
     assert_eq!(reply["value"]["parts"], json!([]));
     let start = (128 * 32 + 64) * 4;
     bytes[start..start + 4].copy_from_slice(&[7, 9, 123, 255]);
-    let mut second = env.client().await;
+    let mut second = env.allowed().await;
     for (reader, rev, since) in [(&mut client, 3, 2), (&mut second, 4, 1)] {
         let frame = capture(env.dir.path(), &changes(rev), &bytes);
         let reply =
