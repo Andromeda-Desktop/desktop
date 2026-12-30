@@ -882,6 +882,7 @@ void GlesRenderBackend::renewContext(GlSharedContext& shared) {
   m_layer.reset();
   m_galaxyProgram.destroy();
   m_liveSceneProgram.destroy();
+  m_sakuraProgram.destroy();
   if (m_gpuTimer) {
     m_gpuTimer->destroy();
     m_gpuTimer.reset();
@@ -1585,6 +1586,18 @@ void GlesRenderBackend::drawLiveScene(const LiveSceneDraw& draw) {
   m_liveSceneProgram.draw(draw);
 }
 
+void GlesRenderBackend::drawLiveArt(const LiveArtDraw& draw) {
+  if (draw.art == nullptr) {
+    return;
+  }
+  startDirectDraw();
+  gpuMark(GpuSplitTimer::kOtherDraw);
+  setBlendMode(RenderBlendMode::PremultipliedAlpha);
+  switch (draw.art->kind()) {
+  case live::Art::Kind::Sakura: m_sakuraProgram.draw(draw); break;
+  }
+}
+
 void GlesRenderBackend::drawFullscreenTexture(TextureId texture, bool flipY) {
   startDirectDraw();
   gpuMark(GpuSplitTimer::kFullscreen);
@@ -1665,6 +1678,7 @@ void GlesRenderBackend::destroyGpuObjects() {
   m_textureShaderProgram.destroy();
   m_galaxyProgram.destroy();
   m_liveSceneProgram.destroy();
+  m_sakuraProgram.destroy();
   m_blurProgram.destroy();
   m_fullscreenTextureProgram.destroy();
   m_fullscreenTintProgram.destroy();
@@ -1698,6 +1712,7 @@ void GlesRenderBackend::abandonGpuObjects() noexcept {
   m_textureShaderProgram.abandon();
   m_galaxyProgram.abandon();
   m_liveSceneProgram.abandon();
+  m_sakuraProgram.abandon();
   m_blurProgram.abandon();
   m_fullscreenTextureProgram.abandon();
   m_fullscreenTintProgram.abandon();

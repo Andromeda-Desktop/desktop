@@ -10,6 +10,7 @@ on:
       - "!**.md"
       - "!docs/**"
       - "docs/map.toml"
+      - "docs/modules.toml"
       - "!.github/workflows/**"
       - ".github/workflows/check-arch.yml"
   workflow_dispatch:
@@ -64,6 +65,11 @@ jobs:
             system
       - name: Core owners
         run: just core-check
+      - name: Release registry
+        run: |
+          just registry-check
+          just modules
+          python3 tools/tests/app_definition_test.py
       - name: Shell layers
         run: |
           just shell-layers

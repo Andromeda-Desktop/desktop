@@ -19,6 +19,9 @@ on:
       tag: { type: string, required: true }
       ref: { type: string, required: false }
       pipeline: { type: boolean, default: true }
+    outputs:
+      attempt:
+        value: ${{ jobs.packages.outputs.attempt }}
 
 permissions:
   contents: write
@@ -45,6 +48,8 @@ jobs:
   packages:
     if: github.event_name != 'push' || inputs.pipeline
     runs-on: ubuntu-latest
+    outputs:
+      attempt: ${{ steps.attempt.outputs.number }}
     permissions:
       contents: read
     container: ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel
@@ -118,8 +123,17 @@ jobs:
           [[ $PREBUILT == true ]] || tools/symbols-pack.sh "$TAG" pkg core
           # The apps release on their own tags: a core build would put its version on their packages.
           mkdir -p core
+          if [[ -d packaging/units ]]; then
+            apps=$(python3 tools/app_definition.py packages arch group:libdesk)
+          else
+            apps=$(ANDROMEDA_APP=libdesk bash -e -c 'source pkg/PKGBUILD; echo "${pkgname[*]}"')
+          fi
           for package in pkg/*.pkg.tar.zst; do
-            [[ $(basename "$package") =~ ^andromeda-(files|player|viewer|calculator|editor|time|store|notes|markup|wallpaper|terminal|kit|libdesk)-git- ]] || cp "$package" core/
+            name=${package##*/}
+            for app in $apps; do
+              [[ $name != "$app"-* ]] || continue 2
+            done
+            cp "$package" core/
           done
           # Link releases on its own tags; the repository carries its latest release.
           if gh release download -R Andromeda-Desktop/link -p 'andromeda-link-[0-9]*-x86_64.pkg.tar.zst' \
@@ -135,8 +149,10 @@ jobs:
           for package in core/*:*.pkg.tar.zst; do name=$(basename "$package"); mv "$package" "core/${name//:/.}"; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: core
+          name: core${{ inputs.pipeline && format('-{0}', github.run_attempt) || '' }}
           path: core/
+      - id: attempt
+        run: echo "number=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
   # In release.yml its gate merges the core with the apps of the same run; alone, the core misses their packages.
   index:

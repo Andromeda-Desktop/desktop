@@ -77,6 +77,7 @@ expect() {
   if [[ $2 == "$3" ]]; then echo "pass $1"; else echo "FAIL $1: $3, not $2"; sed 's/^/  /' "$work/log"; fail=1; fi
 }
 
+if [[ ${1:-all} != arch ]]; then
 mkdir "$ASSETS"
 : > "$ASSETS/Packages"
 deb one 1 "$work/a" && deb two 1 "$work/b" && deb three 1 "$work/c" && deb planted 9 "$work/p"
@@ -86,6 +87,15 @@ run apt "$work/b"
 expect "a signed index is merged" "one 1,two 1" "$(listed)"
 good=$work/good
 cp -r "$ASSETS" "$good"
+
+deb one 1 "$work/other" && mv "$work/other/one_1_all.deb" "$work/other/one-other_1_all.deb"
+run apt "$work/other"
+expect "another build of a listed version takes its place" "one 1,two 1 ./one-other_1_all.deb,./two_1_all.deb" \
+  "$(listed) $(awk '/^Filename:/ { print $2 }' "$ASSETS/Packages" | sort | paste -sd,)"
+cp "$work/a/"*.deb "$work/other/"
+run apt "$work/other"
+expect "both builds of one version are refused" "1 one 1,two 1" "$? $(listed)"
+rm -rf "$ASSETS" && cp -r "$good" "$ASSETS"
 
 # Somebody who can write to the release, without the key.
 cp "$work/p"/*.deb "$ASSETS/"
@@ -106,7 +116,12 @@ expect "without a signed index nothing is published" "1 $before" "$? $(cd "$ASSE
 theirs=$work/theirs
 mkdir -m 700 "$theirs"
 gpg --homedir "$theirs" --batch --quiet --import <<< "$other"
-(cd "$ASSETS" && rm InRelease && apt-ftparchive release . > "$work/Release" && gpg --homedir "$theirs" --batch --clearsign -o InRelease "$work/Release")
+(
+  cd "$ASSETS" || exit
+  sum=$(sha256sum < Packages)
+  printf 'SHA256:\n %s %s Packages\n' "${sum%% *}" "$(stat -c %s Packages)" |
+    gpg --homedir "$theirs" --batch --yes --clearsign -o InRelease
+) || exit 1
 gpg --batch --quiet --import <<< "$(gpg --homedir "$theirs" --armor --export)"
 run apt "$work/c"
 expect "nor with the signature of another key" 1 $?
@@ -120,8 +135,9 @@ for ((FULL = 0; FULL < 8; FULL++)); do
   expect "after an upload cut off at file $FULL the next one is whole" "0 one 1,three 1,two 1" "$? $(listed)"
 done
 unset FULL
+fi
 
-if command -v repo-add > /dev/null && command -v vercmp > /dev/null; then
+if [[ ${1:-all} != apt ]] && command -v repo-add > /dev/null && command -v vercmp > /dev/null; then
   pkg() {
     local d
     d=$(mktemp -d "$work/pkg.XXXX")
@@ -140,5 +156,9 @@ if command -v repo-add > /dev/null && command -v vercmp > /dev/null; then
   expect "(the planted one is there)" "one-1-1,planted-9-1,two-1-1" "$(in_db)"
   run arch "$work/pb"
   expect "a pacman entry nobody signed is not signed later" "one-1-1,two-1-1" "$(in_db)"
+  mkdir "$work/arch-rebuild"
+  cp "$work/pa/"*.zst "$work/arch-rebuild/one-rebuild-1-1-any.pkg.tar.zst"
+  run arch "$work/arch-rebuild"
+  expect "the Arch index holds one file for a rebuilt version" "0 one-1-1,two-1-1" "$? $(in_db)"
 fi
 exit "$fail"

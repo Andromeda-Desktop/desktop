@@ -1105,10 +1105,14 @@ _quick_build = get_option('optimization') == '0'
 # the header brings its templates compiled.
 _quick_clang = _quick_build and meson.get_compiler('cpp').get_id() == 'clang'
 _quick_args = _quick_build and not _quick_clang ? ['--param=ggc-min-expand=1000', '--param=ggc-min-heapsize=1048576'] : []
-# ccache cannot reuse a file whose precompiled header holds a time.
 # What GCC's -Wconversion leaves out, and a C name for a function that only the shell and its plug-in call.
 _quick_args += _quick_clang ? ['-Wno-sign-conversion', '-Wno-return-type-c-linkage'] : []
-_quick_pch_args = _quick_clang ? ['-fpch-instantiate-templates', '-Xclang', '-fno-pch-timestamp'] : []
+# ccache cannot reuse a file whose precompiled header holds a time. The header also holds the full paths of what it read,
+# so the build folder is part of its command: ccache, which treats all worktrees as one folder, keeps one for each.
+_quick_pch_args = _quick_clang ? [
+  '-fpch-instantiate-templates', '-Xclang', '-fno-pch-timestamp',
+  '-DANDROMEDA_PCH_DIR="' + meson.current_build_dir() + '"',
+] : []
 _noctalia_cold_dirs = ['src/shell/settings/', 'src/calendar/', 'src/compositors/', 'src/dbus/']
 # The shell's features, each one file in src/app/features (src/app/shell_feature.h). A pointer event goes to the first
 # that takes it.
@@ -1430,7 +1434,7 @@ launcher_model_lib = static_library('launcher_model',
   dependencies: [desk_ui_dep, desk_system_dep],
   link_with: atomic_file_lib,
   include_directories: _noctalia_inc,
-  cpp_args: [_noctalia_cpp_args, _quick_args],
+  cpp_args: [_noctalia_cpp_args, _quick_args, _quick_pch_args],
   cpp_pch: _quick_build ? ['pch/std.h'] : [],
 )
 
@@ -2320,6 +2324,7 @@ if build_tests
       'image_orientation',
       'image_source_log',
       'jxl_decoder',
+      'live_art',
       'live_motion',
       'live_pace',
       'live_render',

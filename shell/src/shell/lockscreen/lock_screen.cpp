@@ -15,6 +15,7 @@
 #include "core/deferred_call.h"
 #include "core/input/key_chord.h"
 #include "core/input/keybind_matcher.h"
+#include "core/files/wallpaper_library.h"
 #include "core/log.h"
 #include "core/random.h"
 #include "ext-session-lock-v1-client-protocol.h"
@@ -1920,14 +1921,15 @@ void LockScreen::applyWallpaperPath(LockSurface& surface, const std::string& con
   const std::string path = wallpaperPathForOutput(connectorName);
   surface.setLiveWallpaper(!lock_wallpaper::liveType(path).empty());
   if (lock_wallpaper::liveType(path).empty()) {
-    surface.setWallpaperPath(path);
+    surface.setWallpaperPath(wallpaper_library::themed(path, isLightPalette()));
     return;
   }
   // The helper draws a live wallpaper above this one; until its first frame the desktop look shows.
   const auto& config = m_configService->config();
   surface.setWallpaperPath(
-      wallpaperSettings(config).enabled ? wallpaperChoices(*m_configService).getWallpaperPath(connectorName)
-                                        : std::string{}
+      wallpaperSettings(config).enabled
+          ? wallpaper_library::themed(wallpaperChoices(*m_configService).getWallpaperPath(connectorName), isLightPalette())
+          : std::string{}
   );
 }
 

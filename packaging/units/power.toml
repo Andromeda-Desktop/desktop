@@ -1,0 +1,17 @@
+module = "session"
+platforms = ["linux"]
+release_group = "core"
+requires_session_restart = false
+status = "active"
+
+[package_name]
+arch = "andromeda-power-git"
+deb = "andromeda-power"
+
+[runtime]
+arch = [
+  "systemd",
+]
+deb = [
+  "systemd",
+]

@@ -398,7 +398,9 @@ docker run --rm --cgroupns=private --cap-add SYS_ADMIN --security-opt seccomp=un
     touch "$d/started"
     rc=0; timeout -k 10 900 bash "$t" > "$d/$n.log" 2>&1 || rc=$?
     case $rc in
-      0) echo "pass $n"; grep "^MEASURED" "$d/$n.log" || true ;;
+      0) echo "pass $n"; grep "^MEASURED" "$d/$n.log" || true
+        # What moves is no picture: a clip of it is kept.
+        find artifacts -name clip.mp4 -newer "$d/started" -exec cp {} "$d/$n.mp4" \; ;;
       77) echo "skip $n"; grep -m 1 "^SKIP:" "$d/$n.log" || true ;;
       *) echo "FAIL $n"; why "$n"; echo "$n" >> /src/e2e-failed.txt
         mkdir -p "/src/e2e-logs/$n"
@@ -406,7 +408,7 @@ docker run --rm --cgroupns=private --cap-add SYS_ADMIN --security-opt seccomp=un
     esac
   done
   step scripts
-  mkdir -p /src/e2e-logs && cp "$d"/*.log /src/e2e-logs/ 2> /dev/null
+  mkdir -p /src/e2e-logs && cp "$d"/*.log "$d"/*.mp4 /src/e2e-logs/ 2> /dev/null
   [ -z "${unit:-}" ] || exit 11
   [ ! -s /src/e2e-failed.txt ] || exit 12
 ' || status=$?

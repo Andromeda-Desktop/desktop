@@ -79,7 +79,8 @@ run portal "meson setup --prefix=/usr portal/build portal && ninja -C portal/bui
 take_libghostty "$OUT/src" "$CACHE/target"
 run libghostty tools/build-libghostty.sh
 keep_libghostty "$OUT/src" "$CACHE/target"
-for app in files viewer player calculator editor time store notes markup wallpaper terminal; do
+apps=$(python3 "$OUT/src/tools/app_definition.py" build-apps)
+for app in $apps; do
   run "app-$app" "meson setup --prefix=/usr apps/$app/build apps/$app && ninja -C apps/$app/build"
 done
 for proj in andromeda-preview indexer; do

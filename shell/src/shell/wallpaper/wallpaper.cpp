@@ -453,6 +453,11 @@ bool Wallpaper::initialize(
   );
   m_paletteConn = paletteChanged().connect([this] {
     for (auto& inst : m_instances) {
+      if (const std::string path = shownPath(inst->connectorName);
+          wallpaper_library::isArt(path) && inst->surface != nullptr && inst->source == WallpaperSource::Shown
+          && !inst->currentPath.empty()) {
+        loadWallpaper(*inst, path); // its day or its night
+      }
       updateRendererState(*inst);
       if (inst->surface != nullptr) {
         inst->surface->requestRedraw();
@@ -543,7 +548,9 @@ void Wallpaper::onOutputChange() {
 }
 
 std::string Wallpaper::shownPath(const std::string& connector) const {
-  return m_focusPath.empty() ? wallpaperChoices(*m_config).getWallpaperPath(connector) : m_focusPath;
+  return wallpaper_library::themed(
+      m_focusPath.empty() ? wallpaperChoices(*m_config).getWallpaperPath(connector) : m_focusPath, isLightPalette()
+  );
 }
 
 void Wallpaper::setFocusPath(std::string path) {
