@@ -29,7 +29,13 @@ if get_option('buildtype') in ['release', 'plain']
 endif
 
 is_wayland = get_option('platform') == 'wayland'
-_desk_ui_dep = subproject('andromeda-ui', default_options: ['platform=' + get_option('platform')]).get_variable('desk_ui_dep')
+_desk_ui_sp = subproject('andromeda-ui', default_options: ['platform=' + get_option('platform')])
+_desk_ui_dep = _desk_ui_sp.get_variable('desk_ui_dep')
+# The shared test starter, for the unit tests of the apps too.
+desk_test_main = _desk_ui_sp.get_variable('desk_test_main')
+desk_group_test_options = _desk_ui_sp.get_variable('desk_group_test_options')
+desk_group_test_args = _desk_ui_sp.get_variable('desk_group_test_args')
+desk_test_symbol_clashes = _desk_ui_sp.get_variable('desk_test_symbol_clashes')
 
 _deps = [
   _desk_ui_dep,
@@ -212,7 +218,6 @@ _test_groups = {
   'test-files': ['batch_rename', 'config_file', 'file_model', 'file_model_bench', 'file_watcher', 'settings_file',
     'state_store', 'thumbnail_pipeline', 'thumbnail_service', 'type_ahead'],
 }
-_ui_test_sp = subproject('andromeda-ui')
 _group_test_exes = []
 foreach _program, _names : _test_groups
   _test_sources = []
@@ -220,17 +225,17 @@ foreach _program, _names : _test_groups
     _test_sources += files('tests' / (_name + '_test.cpp'))
   endforeach
   _exe = executable(_program, _test_sources,
-    configure_file(input: _ui_test_sp.get_variable('desk_test_main'), output: _program + '.cpp',
+    configure_file(input: desk_test_main, output: _program + '.cpp',
       configuration: {'TEST_NAMES': '"' + '", "'.join(_names) + '"'}),
-    dependencies: desk_app_dep, override_options: _ui_test_sp.get_variable('desk_group_test_options'),
-    cpp_args: _warnings + _ui_test_sp.get_variable('desk_group_test_args'))
+    dependencies: desk_app_dep, override_options: desk_group_test_options,
+    cpp_args: _warnings + desk_group_test_args)
   _group_test_exes += _exe
   foreach _name : _names
     test(_name, _exe, args: [_name])
   endforeach
 endforeach
 test('test_symbol_clashes', find_program('python3'),
-  args: [_ui_test_sp.get_variable('desk_test_symbol_clashes'), find_program('nm').full_path()] + _group_test_exes,
+  args: [desk_test_symbol_clashes, find_program('nm').full_path()] + _group_test_exes,
   timeout: 120)
 # The zygote's g_thread_new interposer restarts Pango's worker in each child; the executable must export it.
 test('app_zygote', executable('app_zygote_test', 'tests/app_zygote_test.cpp', dependencies: desk_app_dep,
