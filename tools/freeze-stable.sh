@@ -7,6 +7,7 @@ set -euo pipefail
 here=$(dirname "$(realpath "$0")")
 repo=${GITHUB_REPOSITORY:?}
 systems=(arch ubuntu debian)
+receipt=stable-packages-v1.json
 # shellcheck source=tools/repo-index.sh
 source "$here/repo-index.sh"
 
@@ -69,8 +70,28 @@ verify_packages() {
   done <<< "$entries"
 }
 
+load_key() {
+  gpg --batch --import "$1"
+  key=$(gpg --show-keys --with-colons "$1" | awk -F: '/^fpr/ { print $10; exit }')
+  [[ -n $key ]]
+}
+
+check_receipt() {
+  local system=$1 dir=$2
+  signed --verify "$dir/$receipt.sig" "$dir/$receipt" || {
+    echo "::error::freeze-stable: missing or invalid signed package receipt" >&2
+    return 1
+  }
+  python3 "$here/stable-package-receipt.py" check "$system" "$dir/$receipt" "$dir/manifest.json"
+}
+
 download_packages() {
   local system dir packages file suffix patterns=()
+  mkdir -p "$work/frozen" || return 1
+  gh release download "$tag" -R "$repo" -D "$work/frozen" -p "$receipt" -p "$receipt.sig" || {
+    echo "::error::freeze-stable: no package receipt for $tag; a common release with recorded packages is required" >&2
+    return 1
+  }
   for system in "${systems[@]}"; do
     channel "$system"
     release=$early
@@ -85,7 +106,10 @@ download_packages() {
     while IFS= read -r file; do patterns+=(-p "$file"); done < <(jq -r '.[].file' <<< "$packages")
     gh release download "$release" -R "$repo" -D "$dir" "${patterns[@]}" || return 1
     verify_packages "$dir" "$suffix" || return 1
+    cp "$work/frozen/$receipt" "$work/frozen/$receipt.sig" "$dir/" || return 1
+    check_receipt "$system" "$dir" || return 1
   done
+  rm "$work/frozen/$receipt" "$work/frozen/$receipt.sig" || return 1
   channel arch
   dir=$work/frozen/arch
   gh release download "$early" -R "$repo" -D "$dir" -p install.sh -p andromeda-release.asc &&
@@ -98,8 +122,7 @@ freeze() {
   mkdir "$dest"
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
-  gpg --batch --import "$public_key"
-  key=$(gpg --show-keys --with-colons "$public_key" | awk -F: '/^fpr/ { print $10; exit }')
+  load_key "$public_key"
   for attempt in 1 2 3; do
     rm -rf "$work/before" "$work/after" "$work/frozen"
     if core=$(core_tag) && read_indexes "$work/before"; then
@@ -131,12 +154,14 @@ publish() {
     suffix=pkg.tar.zst
     (cd "$dir" && sha256sum -c --strict support.sha256)
   fi
+  load_key "$here/../andromeda-release.asc"
+  check_receipt "$system" "$dir"
   verify_packages "$dir" "$suffix"
   exec "$here/repo-publish.sh" "$kind" "$stable" "$dir" --exact
 }
 
 restore() {
-  local run=$1 dest=$2 system
+  local run=$1 dest=$2 system work public_key=$3 suffix
   if [[ ! $run =~ ^[1-9][0-9]*$ ]] ||
     ! gh api "repos/$repo/actions/runs/$run" | jq -e --arg repo "$repo" '
       .event == "workflow_dispatch" and .path == ".github/workflows/promote-stable.yml" and
@@ -145,14 +170,28 @@ restore() {
     echo "::error::freeze-stable: from_run must be a passed promote-stable.yml run on main in this repository" >&2
     exit 1
   fi
+  # Roll back to the same signed build receipt, not today's moving indexes. Old
+  # promotions without a receipt are deliberately ineligible.
+  load_key "$public_key"
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
   for system in "${systems[@]}"; do
-    gh run download "$run" -R "$repo" -n "frozen-$system" -D "$dest/$system"
+    gh run download "$run" -R "$repo" -n "frozen-$system" -D "$work/$system"
+    check_receipt "$system" "$work/$system"
+    suffix=deb
+    if [[ $system == arch ]]; then suffix=pkg.tar.zst; fi
+    verify_packages "$work/$system" "$suffix"
+    cmp "$work/arch/$receipt" "$work/$system/$receipt"
   done
+  mkdir "$dest"
+  mv "$work/"* "$dest/"
+  rm -rf "$work"
+  trap - EXIT
 }
 
 case $1 in
   freeze) freeze "$2" "$(realpath "$3")" ;;
-  restore) restore "$2" "$3" ;;
+  restore) restore "$2" "$3" "${4:-$here/../andromeda-release.asc}" ;;
   publish) publish "$2" "$3" ;;
   *) exit 2 ;;
 esac

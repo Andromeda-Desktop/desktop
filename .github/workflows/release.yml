@@ -142,6 +142,18 @@ jobs:
         with: { ref: "${{ needs.plan.outputs.sha }}", fetch-depth: 0 }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { path: artifacts, run-id: "${{ needs.plan.outputs.run }}", github-token: "${{ github.token }}" }
+      # This immutable tag asset outlives Actions artifact retention. Build it from the original
+      # package files, never from a rolling index (which may still describe the previous release).
+      - name: Record the exact package set
+        env:
+          BUILD_RUN: ${{ needs.plan.outputs.run }}
+          RELEASE_GPG_KEY: ${{ secrets.RELEASE_GPG_KEY }}
+        run: |
+          python3 tools/stable-package-receipt.py create "v$CORE" "$(git rev-parse HEAD)" "$BUILD_RUN" artifacts > stable-packages-v1.json
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'gpgconf --kill all; rm -rf "$GNUPGHOME"' EXIT
+          printf '%s\n' "$RELEASE_GPG_KEY" | gpg --batch --import
+          gpg --batch --detach-sign --output stable-packages-v1.json.sig stable-packages-v1.json
       - name: Tags
         run: |
           # One tag per push: GitHub drops the push event of more than 3 tags at once.
@@ -159,6 +171,8 @@ jobs:
           # Every app's debug files, one asset per distro.
           tools/release-publish.sh "libdesk-v$LIBDESK" libdesk "$LIBDESK" artifacts/symbols-apps-*/*
           tools/release-publish.sh "v$CORE" - "$CORE" artifacts/core/* artifacts/apt-26.04/* artifacts/symbols-core-*/* install.sh andromeda-release.asc
+          # Do not clobber a previous receipt. Until it exists and all indexes agree, Stable fails closed.
+          gh release upload "v$CORE" -R "$GITHUB_REPOSITORY" stable-packages-v1.json stable-packages-v1.json.sig
           # The Latest release (repo) serves fixed links: releases/latest/download/<name>.
           gh release upload repo -R "$GITHUB_REPOSITORY" --clobber install.sh andromeda-release.asc
           gh release view debian -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 || gh release create debian -R "$GITHUB_REPOSITORY" \

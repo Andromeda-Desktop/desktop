@@ -10,6 +10,7 @@ on:
       - tools/repo-publish.sh
       - tools/repo-check.py
       - tools/repo-index.sh
+      - tools/stable-package-receipt.py
       - tools/freeze-stable.sh
       - tools/stable-e2e.sh
       - tools/tests/mac_manifest_test.sh

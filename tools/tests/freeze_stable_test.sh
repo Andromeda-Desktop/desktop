@@ -108,6 +108,29 @@ done
 cp "$work/generation-0/"* "$work/debian/"
 echo 0 > "$work/generation"
 
+# A common build has a distinct app/core artifact on each distro, and the app's
+# independent version need not match the core tag. Apps/core may supply identical files.
+helper=$(dirname "$freeze")/stable-package-receipt.py
+mkdir -p "$work/v2" "$work/artifacts/"{arch,core,deb-26.04,apt-26.04,deb-testing,apt-testing}
+cp "$arch" "$work/artifacts/arch/"
+cp "$arch" "$work/artifacts/core/"
+for dir in deb-26.04 apt-26.04; do cp "$work/repo/pkg_2.1_all.deb" "$work/artifacts/$dir/"; done
+for dir in deb-testing apt-testing; do cp "$work/generation-1/pkg_1_all.deb" "$work/artifacts/$dir/"; done
+# An independently versioned application appears alongside the core in each signed Debian generation.
+for generation in 0 1; do
+  dir=$work/generation-$generation
+  asset "generation-$generation" viewer_9.8_all.deb viewer-app
+  stanza "$dir" viewer_9.8_all.deb 9.8 | sed 's/^Package: pkg$/Package: viewer/' >> "$dir/Packages"
+  sign_apt "$dir"
+done
+cp "$work/generation-0/"* "$work/debian/"
+cp "$work/generation-1/viewer_9.8_all.deb" "$work/artifacts/deb-testing/"
+receipt=$work/v2/stable-packages-v1.json
+python3 "$helper" create v2 1111111111111111111111111111111111111111 123 "$work/artifacts" > "$receipt"
+gpg --batch --detach-sign "$receipt"
+# Both reads can see a genuine and unchanged but older Debian index while the new
+# core tag and the other two indexes are already live.
+expect_failure static-stale-debian 'debian: signed index differs from exact build package set'
 if ! CHANGE=once run first; then cat "$work/log" >&2; exit 1; fi
 [[ $(grep -c 'early indexes or core tag changed' "$work/log") == 1 ]]
 [[ $(head -n 3 "$work/requests" | cut -d ' ' -f1 | paste -sd,) == repo,repo,debian ]]
@@ -122,6 +145,20 @@ echo 'pass freeze downloads only indexed newest assets and records the peeled co
 VIEWER=6666666666666666666666666666666666666666 expect_failure unit-released-later 'no complete test covers it: viewer-v2026.1.9 '
 CHANGE=always expect_failure changing-index 'could not freeze all three'
 [[ $(grep -c 'early indexes or core tag changed' "$work/log") == 3 ]]
+
+# A valid index may also point at a rebuild with exactly the same filename/version.
+asset debian viewer_9.8_all.deb other-build
+{ stanza "$work/debian" pkg_1_all.deb 1; stanza "$work/debian" viewer_9.8_all.deb 9.8 | sed 's/^Package: pkg$/Package: viewer/'; } > "$work/debian/Packages"
+sign_apt "$work/debian"
+expect_failure replaced-unit 'debian: signed index differs from exact build package set'
+cp "$work/generation-1/"* "$work/debian/"
+mv "$receipt.sig" "$receipt.sig.saved"
+expect_failure no-receipt 'no package receipt'
+mv "$receipt.sig.saved" "$receipt.sig"
+cp "$receipt" "$receipt.saved"
+printf '\n' >> "$receipt"
+expect_failure invalid-receipt 'missing or invalid signed package receipt'
+mv "$receipt.saved" "$receipt"
 
 asset repo pkg_2.1_all.deb ubuntu-bad
 expect_failure wrong-package-sha 'differs from the signed index'
@@ -138,13 +175,21 @@ expect_failure unsigned-arch-files-index 'could not freeze all three'
 jq -n '{event:"workflow_dispatch", path:".github/workflows/promote-stable.yml", repository:{full_name:"test/desktop"},
   head_repository:{full_name:"test/desktop"}, head_branch:"main", status:"completed", conclusion:"success"}' > "$work/good.json"
 cp "$work/good.json" "$work/run.json"
-"$freeze" restore 42 "$work/restored"
+"$freeze" restore 42 "$work/restored" "$work/repo/andromeda-release.asc"
 diff -qr "$work/first" "$work/restored"
 echo 'pass rollback takes the passed promotion’s three frozen artifacts'
+mv "$work/first/debian/stable-packages-v1.json" "$work/old-receipt.json"
+if "$freeze" restore 42 "$work/legacy" "$work/repo/andromeda-release.asc" > "$work/log" 2>&1; then
+  echo 'FAIL: unsigned legacy rollback' >&2; exit 1
+fi
+grep -q 'missing or invalid signed package receipt' "$work/log"
+[[ ! -e "$work/legacy" ]]
+mv "$work/old-receipt.json" "$work/first/debian/stable-packages-v1.json"
+echo 'pass rollback refuses a snapshot without the original build receipt'
 for change in '.path = ".github/workflows/e2e.yml"' '.head_repository.full_name = "fork/desktop"' \
               '.repository.full_name = "other/desktop"' '.head_branch = "topic"' '.conclusion = "failure"'; do
   jq "$change" "$work/good.json" > "$work/run.json"
-  if "$freeze" restore 42 "$work/refused" > "$work/log" 2>&1; then echo "FAIL: rollback accepts $change" >&2; exit 1; fi
+  if "$freeze" restore 42 "$work/refused" "$work/repo/andromeda-release.asc" > "$work/log" 2>&1; then echo "FAIL: rollback accepts $change" >&2; exit 1; fi
   grep -q 'from_run must be a passed promote-stable.yml run' "$work/log"
   [[ ! -e $work/refused ]]
 done
