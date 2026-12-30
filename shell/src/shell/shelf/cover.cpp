@@ -4,7 +4,6 @@
 #include "i18n/i18n.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/renderer.h"
-#include "tokens/shelf.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/flex.h"
