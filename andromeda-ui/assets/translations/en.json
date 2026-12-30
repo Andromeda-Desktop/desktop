@@ -6437,7 +6437,7 @@
           "label": "Background Dimming"
         },
         "transitions": {
-          "description": "Effects available when locking and unlocking (one is picked at random)",
+          "description": "Effects available when the screen locks (one is picked at random)",
           "label": "Transition Effects"
         },
         "wallpaper-folder": {
