@@ -1,16 +1,28 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <string>
+#include <vector>
 
 // A live wallpaper of our own: a picture in layers that a program of its own moves on the GPU, over the still of its
 // first frame. Its files are the program's assets, never the user's.
 namespace live {
 
+  // A layer of it.
+  struct Pixels {
+    int width = 0;
+    int height = 0;
+    // Emptied once they are on the GPU: an art that outlives its context is read again.
+    std::vector<std::uint8_t> rgba;
+  };
+  // Reads one, never wider than `width`. False and a line in the log when it cannot be read.
+  [[nodiscard]] bool readPixels(const std::filesystem::path& file, int width, Pixels& out);
+
   class Art {
   public:
-    enum class Kind : std::uint8_t { Sakura };
+    enum class Kind : std::uint8_t { Sakura, Galaxy };
 
     virtual ~Art() = default;
     Art(const Art&) = delete;

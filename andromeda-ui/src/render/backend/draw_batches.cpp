@@ -164,3 +164,13 @@ void DrawBatches::drop(std::size_t count) {
   );
   m_count -= count;
 }
+
+void DrawBatches::releaseMemory() noexcept {
+  if (m_count != 0) {
+    return;
+  }
+  std::vector<Batch>{}.swap(m_batches);
+  std::vector<DamageRect>{}.swap(m_covers);
+  std::vector<Part>{}.swap(m_parts);
+  std::vector<float>{}.swap(m_cutVertices);
+}

@@ -1,7 +1,8 @@
 //! The system part's policy state (docs/system-health.md §5-§6): the knob table and rule engine, the explain log,
 //! and the actuators that apply a knob's effective value to its backend.
 
-use std::path::{Path, PathBuf};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -14,6 +15,7 @@ use crate::before::Before;
 use crate::engine::{Changes, Engine};
 use crate::explain::{self, Log};
 use crate::holds::{Knob, KnobValue, Merge, Source, UserChoice};
+use crate::store::{self, Parsed, StateFile, Written};
 use crate::{battery, bus, power, wifi};
 use andromeda_rt::logged::Logged;
 
@@ -22,12 +24,44 @@ pub const PROFILE: &str = "power.profile";
 pub const CHARGE_LIMIT: &str = "battery.charge_limit";
 pub const WIFI_POWER_SAVE: &str = "network.wifi_power_save";
 
+/// Whose value UPower has for the charge limit, as far as this run knows.
+#[derive(Clone, Copy, PartialEq)]
+enum Limit {
+    /// A hold's, or not known: the note of the value from before it stays.
+    Held,
+    Own,
+}
+
+/// The Wi-Fi radios as `network.wifi_power_save` changes them.
+trait Radios: Send + Sync {
+    fn power_save(&self) -> Result<BTreeMap<String, bool>>;
+    fn set_power_save(&self, on: bool) -> Result<()>;
+    fn restore_power_save(&self, before: &BTreeMap<String, bool>) -> Result<()>;
+}
+
+struct ThisComputer;
+
+impl Radios for ThisComputer {
+    fn power_save(&self) -> Result<BTreeMap<String, bool>> {
+        wifi::power_save()
+    }
+
+    fn set_power_save(&self, on: bool) -> Result<()> {
+        wifi::set_power_save(on)
+    }
+
+    fn restore_power_save(&self, before: &BTreeMap<String, bool>) -> Result<()> {
+        wifi::restore_power_save(before)
+    }
+}
+
 pub struct Policy {
     pub engine: Engine,
     pub log: Log,
-    /// The user's choices of `Kept` knobs, stored across restarts (TOML: knob name = value).
-    choices: PathBuf,
+    choices: Choices,
     before: Before,
+    limit: Limit,
+    radios: Box<dyn Radios>,
     /// Our power-profiles-daemon hold.
     ppd_hold: Option<power::ProfileHold>,
 }
@@ -45,54 +79,138 @@ pub fn new(log: PathBuf, choices: PathBuf, before: PathBuf) -> Shared {
         Knob::new(WIFI_POWER_SAVE, Merge::AnyTrue),
     ];
     let (mut engine, _) = Engine::new(knobs, Vec::new(), now_ms());
-    load_choices(&choices, &mut engine);
+    let choices = load_choices(choices, &mut engine);
     let before = Before::load(before);
     if let Some(on) = before.charge_limit() {
         engine.init_baseline(CHARGE_LIMIT, KnobValue::Bool(on));
     }
-    let mut policy = Policy { engine, log: Log::new(log), choices, before, ppd_hold: None };
+    let mut policy = Policy {
+        engine,
+        log: Log::new(log),
+        choices,
+        before,
+        limit: Limit::Held,
+        radios: Box::new(ThisComputer),
+        ppd_hold: None,
+    };
     // No hold is placed yet, so nothing may keep what one of the last run set.
     policy.end_wifi_power_save().logged("restore Wi-Fi power save");
     Arc::new(Mutex::new(policy))
 }
 
-/// Restores the stored user choices; an unreadable file or entry is skipped.
-pub fn load_choices(path: &Path, engine: &mut Engine) {
-    let table = match std::fs::read_to_string(path) {
-        Ok(text) => match text.parse::<toml::Table>() {
+/// The user's choices of `Kept` knobs, stored across restarts (TOML: knob name = value).
+pub struct Choices {
+    file: StateFile,
+    /// What is stored, with the entries of knobs this run does not keep: a save writes them back.
+    stored: toml::Table,
+    save: Save,
+    saves: u64,
+}
+
+/// How the latest save of the choices went.
+#[derive(Clone, Copy, PartialEq)]
+enum Save {
+    Stored,
+    /// Under way, with its number.
+    Pending(u64),
+    Failed,
+}
+
+/// A save of the choices that is under way.
+pub struct Saving {
+    number: u64,
+    written: Written,
+}
+
+/// Applies the stored choice of each kept knob. Returns the names with a value their knob cannot take, which leave
+/// `stored`; every other entry stays.
+fn restore_choices(stored: &mut toml::Table, engine: &mut Engine) -> Vec<String> {
+    let mut bad = Vec::new();
+    stored.retain(|name, value| {
+        let Some(merge) = engine.knob(name).filter(|k| k.choice == UserChoice::Kept).map(|k| k.merge) else {
+            log::info!("the stored choice of {name} is not used here; it stays stored");
+            return true;
+        };
+        let Some(value) = KnobValue::from_toml(value, merge) else {
+            bad.push(name.to_owned());
+            return false;
+        };
+        engine.set_baseline(name, value, now_ms());
+        true
+    });
+    bad
+}
+
+/// Lays every `Kept` user choice over what is stored, and returns the text of the file.
+fn keep_choices(stored: &mut toml::Table, engine: &Engine) -> String {
+    stored.extend(engine.knobs().filter_map(|k| Some((k.name.to_owned(), k.kept_choice()?.to_toml()))));
+    stored.to_string()
+}
+
+/// Restores the stored user choices. An entry whose value its knob cannot take makes the file a damaged one.
+pub fn load_choices(path: PathBuf, engine: &mut Engine) -> Choices {
+    let (file, stored) = StateFile::load(path, |bytes| {
+        let mut table = match store::toml_table(bytes) {
             Ok(table) => table,
-            Err(e) => return log::warn!("{}: {e}", path.display()),
-        },
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
-        Err(e) => return log::warn!("{}: {e}", path.display()),
-    };
-    for (name, value) in &table {
-        let value = engine
-            .knob(name)
-            .filter(|k| k.choice == UserChoice::Kept)
-            .and_then(|k| KnobValue::from_toml(value, k.merge));
-        match value {
-            Some(value) => _ = engine.set_baseline(name, value, now_ms()),
-            None => log::warn!("{}: ignored {name}", path.display()),
+            Err(why) => return Parsed::Damaged(why),
+        };
+        let bad = restore_choices(&mut table, engine);
+        if bad.is_empty() {
+            Parsed::Whole(table)
+        } else {
+            Parsed::Partial(table, format!("cannot take the value of {}", bad.join(", ")))
         }
+    });
+    Choices { file, stored: stored.unwrap_or_default(), save: Save::Stored, saves: 0 }
+}
+
+pub fn save_choices(choices: &mut Choices, engine: &Engine) -> Saving {
+    let text = keep_choices(&mut choices.stored, engine);
+    choices.saves += 1;
+    choices.save = Save::Pending(choices.saves);
+    Saving { number: choices.saves, written: choices.file.replace(text.into_bytes()) }
+}
+
+/// Records how a save ended, without the lock while it runs; the charge limit's note may go then.
+pub async fn choices_saved(policy: Shared, saving: Saving) {
+    let stored = saving.written.done().await == Ok(true);
+    let mut policy = policy.lock().await;
+    if policy.choices.save == Save::Pending(saving.number) {
+        policy.choices.save = if stored { Save::Stored } else { Save::Failed };
+        policy.forget_charge_limit_note();
     }
 }
 
-/// Writes every `Kept` user choice (temp file, then rename).
-pub fn save_choices(path: &Path, engine: &Engine) -> std::io::Result<()> {
-    let table: toml::Table =
-        engine.knobs().filter_map(|k| Some((k.name.to_owned(), k.kept_choice()?.to_toml()))).collect();
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, table.to_string())?;
-    std::fs::rename(tmp, path)
-}
-
 impl Policy {
-    /// Stores the `Kept` user choices; a failed write keeps them for this run only.
-    pub fn store_choices(&mut self) {
-        if let Err(e) = save_choices(&self.choices, &self.engine) {
-            log::warn!("{}: {e}", self.choices.display());
-        } else if self.engine.knob(CHARGE_LIMIT).is_some_and(|k| k.kept_choice().is_some()) {
+    /// Hands the `Kept` user choices to the disk; `choices_saved` follows up. A failed write keeps them for this run
+    /// only.
+    pub fn store_choices(&mut self) -> Saving {
+        save_choices(&mut self.choices, &self.engine)
+    }
+
+    #[cfg(test)]
+    pub fn saving(&self) -> bool {
+        matches!(self.choices.save, Save::Pending(_))
+    }
+
+    fn charge_limit_held(&self) -> bool {
+        self.engine.knob(CHARGE_LIMIT).is_some_and(|k| matches!(k.effective().1, Source::Holds(..)))
+    }
+
+    /// Gives each battery `on`. A value that no hold gave needs no note of the one from before.
+    pub async fn set_charge_limit(&mut self, conn: &Connection, on: bool) -> Result<()> {
+        self.limit = Limit::Held;
+        battery::set_charge_limit(conn, on).await?;
+        if !self.charge_limit_held() {
+            self.limit = Limit::Own;
+            self.forget_charge_limit_note();
+        }
+        Ok(())
+    }
+
+    /// The note goes once UPower has a value that no hold gave and the save of the choices did not fail.
+    fn forget_charge_limit_note(&mut self) {
+        if self.limit == Limit::Own && self.choices.save == Save::Stored {
             self.before.set_charge_limit(None);
         }
     }
@@ -122,22 +240,22 @@ impl Policy {
             done = done.and(self.apply_charge_limit(conn, *on).await);
         }
         if let Some((_, value)) = changes.apply.iter().find(|(k, _)| *k == WIFI_POWER_SAVE) {
-            done = done.and(self.apply_wifi_power_save(value.as_ref()));
+            done = done.and(self.apply_wifi_power_save(value.as_ref()).await);
         }
         done
     }
 
+    /// A hold's value reaches UPower only after the note of the one from before is on disk. The caller's lock stays
+    /// held for that wait: no other change of the limit may come between the two.
     async fn apply_charge_limit(&mut self, conn: &Connection, on: bool) -> Result<()> {
-        let knob = self.engine.knob(CHARGE_LIMIT);
-        let held = knob.is_some_and(|k| matches!(k.effective().1, Source::Holds(..)));
-        if held && let Some(KnobValue::Bool(before)) = knob.and_then(|k| k.baseline.value()) {
-            self.before.set_charge_limit(Some(*before));
+        let before = self.engine.knob(CHARGE_LIMIT).and_then(|k| k.baseline.value()).cloned();
+        if self.charge_limit_held()
+            && let Some(KnobValue::Bool(before)) = before
+        {
+            let note = self.before.set_charge_limit(Some(before));
+            self.before.ahead(note).await;
         }
-        battery::set_charge_limit(conn, on).await?;
-        if !held {
-            self.before.set_charge_limit(None);
-        }
-        Ok(())
+        self.set_charge_limit(conn, on).await
     }
 
     /// For a battery that came: UPower keeps the limit on its own, so it may still have what a hold of an earlier run
@@ -152,16 +270,19 @@ impl Policy {
         }
     }
 
-    fn apply_wifi_power_save(&mut self, value: Option<&KnobValue>) -> Result<()> {
+    /// As for the charge limit, the note is on disk before a hold turns power save on.
+    async fn apply_wifi_power_save(&mut self, value: Option<&KnobValue>) -> Result<()> {
         if value == Some(&KnobValue::Bool(true)) {
-            self.before.keep_wifi_power_save(wifi::power_save()?);
-            return wifi::set_power_save(true);
+            let now = self.radios.power_save()?;
+            let note = self.before.keep_wifi_power_save(now);
+            self.before.ahead(note).await;
+            return self.radios.set_power_save(true);
         }
         self.end_wifi_power_save()
     }
 
     fn end_wifi_power_save(&mut self) -> Result<()> {
-        wifi::restore_power_save(self.before.wifi_power_save())?;
+        self.radios.restore_power_save(self.before.wifi_power_save())?;
         self.before.forget_wifi_power_save();
         Ok(())
     }
@@ -218,9 +339,64 @@ fn knob_baseline(knob: &Knob) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{load_choices, save_choices};
+    use std::collections::BTreeMap;
+    use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
+    use std::task::Poll;
+
+    use anyhow::Result;
+
+    use super::{Radios, keep_choices, load_choices, new, restore_choices, save_choices};
     use crate::engine::Engine;
     use crate::holds::{Baseline, Knob, KnobValue, Merge};
+    use crate::store;
+
+    /// The radios the note on disk had at each moment power save was turned on.
+    type Noted = Arc<Mutex<Vec<Option<toml::Value>>>>;
+
+    /// One radio with power save off.
+    struct OneRadio {
+        note: PathBuf,
+        noted: Noted,
+    }
+
+    impl Radios for OneRadio {
+        fn power_save(&self) -> Result<BTreeMap<String, bool>> {
+            Ok(BTreeMap::from([("wlan0".to_owned(), false)]))
+        }
+
+        fn set_power_save(&self, _on: bool) -> Result<()> {
+            let text = std::fs::read_to_string(&self.note).unwrap_or_default();
+            self.noted.lock().unwrap().push(text.parse::<toml::Table>().unwrap().remove("wifi_power_save"));
+            Ok(())
+        }
+
+        fn restore_power_save(&self, _before: &BTreeMap<String, bool>) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn power_save_turns_on_only_once_its_note_is_on_disk() {
+        let dir = std::env::temp_dir().join(format!("andromeda-radio-{}", std::process::id()));
+        tokio::fs::create_dir_all(&dir).await.unwrap();
+        let (note, noted) = (dir.join("before-holds.toml"), Noted::default());
+        let policy = new(dir.join("explain.jsonl"), dir.join("knobs.toml"), note.clone());
+        let mut policy = policy.lock().await;
+        policy.radios = Box::new(OneRadio { note, noted: noted.clone() });
+        let on = KnobValue::Bool(true);
+
+        let held = store::hold();
+        let mut apply = std::pin::pin!(policy.apply_wifi_power_save(Some(&on)));
+        let waits = std::future::poll_fn(|cx| Poll::Ready(apply.as_mut().poll(cx).is_pending())).await;
+        assert!(waits && noted.lock().unwrap().is_empty());
+        held.recv().unwrap();
+        apply.await.unwrap();
+
+        let radio = toml::Table::from_iter([("wlan0".to_owned(), false.into())]);
+        assert_eq!(*noted.lock().unwrap(), [Some(toml::Value::Table(radio))]);
+        tokio::fs::remove_dir_all(dir).await.unwrap();
+    }
 
     #[derive(Clone, Copy, Debug)]
     enum Event {
@@ -230,12 +406,52 @@ mod tests {
         Restart,
     }
 
-    fn engine(path: &std::path::Path) -> Engine {
+    fn new_engine() -> Engine {
         let knobs =
             vec![Knob::kept("battery.charge_limit", Merge::AnyTrue), Knob::new("power.profile", Merge::LowestPower)];
-        let mut engine = Engine::new(knobs, Vec::new(), 0).0;
-        load_choices(path, &mut engine);
-        engine
+        Engine::new(knobs, Vec::new(), 0).0
+    }
+
+    /// A run that starts with `file` as the stored text.
+    fn restarted(file: &str) -> (Engine, toml::Table) {
+        let mut engine = new_engine();
+        let mut stored = file.parse::<toml::Table>().unwrap();
+        assert!(restore_choices(&mut stored, &mut engine).is_empty());
+        (engine, stored)
+    }
+
+    #[test]
+    fn a_stored_choice_of_a_knob_this_run_lacks_survives_a_save() {
+        let dir = std::env::temp_dir().join(format!("andromeda-absent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (path, broken) = (dir.join("knobs.toml"), dir.join("knobs.toml.broken"));
+        let read = || std::fs::read_to_string(&path).unwrap().parse::<toml::Table>().unwrap();
+        let absent = ("gpu.mode".to_owned(), toml::Value::from("eco"));
+        let limit = |on: bool| ("battery.charge_limit".to_owned(), toml::Value::from(on));
+
+        let load = || {
+            let mut engine = new_engine();
+            let choices = load_choices(path.clone(), &mut engine);
+            (engine, choices)
+        };
+
+        std::fs::write(&path, "\"gpu.mode\" = \"eco\"\n\"battery.charge_limit\" = false\n").unwrap();
+        let (mut e, mut choices) = load();
+        for on in [true, false] {
+            e.set_baseline("battery.charge_limit", KnobValue::Bool(on), 0).unwrap();
+            assert_eq!(save_choices(&mut choices, &e).written.wait(), Ok(true));
+            assert_eq!(read(), toml::Table::from_iter([absent.clone(), limit(on)]));
+        }
+        assert!(!broken.exists());
+
+        let bad = "\"gpu.mode\" = \"eco\"\n\"battery.charge_limit\" = \"full\"\n";
+        std::fs::write(&path, bad).unwrap();
+        let (e, mut choices) = load();
+        assert_eq!(save_choices(&mut choices, &e).written.wait(), Ok(true));
+        assert_eq!(read(), toml::Table::from_iter([absent]));
+        assert_eq!(std::fs::read_to_string(&broken).unwrap(), bad);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// Every sequence of user choices, automatic holds (as `battery.optimized_charging` places them), releases and
@@ -244,13 +460,10 @@ mod tests {
     #[test]
     fn kept_user_choice_beats_automatic_holds_across_restarts() {
         let events = [Event::User(true), Event::User(false), Event::AutoHold, Event::Release, Event::Restart];
-        let dir = std::env::temp_dir().join(format!("andromeda-kept-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("knobs.toml");
         let len = 5;
         for n in 0..events.len().pow(len) {
-            let _ = std::fs::remove_file(&path);
-            let mut e = engine(&path);
+            let mut file = String::new();
+            let (mut e, mut stored) = restarted(&file);
             let (mut user, mut seeded) = (None, false);
             let mut held;
             let mut trace = Vec::new();
@@ -263,7 +476,7 @@ mod tests {
                     Event::User(on) => {
                         e.set_baseline("battery.charge_limit", KnobValue::Bool(on), 0).unwrap();
                         e.set_baseline("power.profile", KnobValue::Str("performance".into()), 0).unwrap();
-                        save_choices(&path, &e).unwrap();
+                        file = keep_choices(&mut stored, &e);
                         (user, held) = (Some(on), false);
                     }
                     Event::AutoHold => {
@@ -280,7 +493,7 @@ mod tests {
                         held = false;
                     }
                     Event::Restart => {
-                        e = engine(&path);
+                        (e, stored) = restarted(&file);
                         (held, seeded) = (false, false);
                     }
                 }
@@ -299,6 +512,5 @@ mod tests {
                 }
             }
         }
-        std::fs::remove_dir_all(dir).unwrap();
     }
 }

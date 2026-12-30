@@ -75,6 +75,8 @@ request (system/data/picture-text-models.toml).
 andromeda-ui/assets/andromeda-wallpaper.png is made from "Andromeda Galaxy (with h-alpha)" by Adam Evans, CC BY 2.0
 (https://creativecommons.org/licenses/by/2.0/), rebuilt in 3D with drawn stars. Original:
 https://commons.wikimedia.org/wiki/File:Andromeda_Galaxy_(with_h-alpha)_rotated.jpg
+The live wallpaper in andromeda-ui/assets/live/galaxy is made from it too: its light and its stars, with drawn dust and
+more stars that turn around the core.
 
 Photos develops cameras' raw files with LibRaw by LibRaw LLC (https://www.libraw.org), LGPL-2.1 or CDDL-1.0: the
 system's own copy, loaded at run time and not part of these packages.

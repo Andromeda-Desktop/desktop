@@ -21,12 +21,6 @@ namespace live {
     [[nodiscard]] static std::shared_ptr<Sakura> read(const std::filesystem::path& still, int width, int height);
 
     enum Layer : std::uint8_t { Sky, Far, Middle, Front, Sun, Glow, LayerCount };
-    struct Pixels {
-      int width = 0;
-      int height = 0;
-      // Emptied once they are on the GPU: an art that outlives its context is read again.
-      std::vector<std::uint8_t> rgba;
-    };
     // How a spot of a layer gives in the wind, in a coarse grid with the top row first.
     struct Give {
       static constexpr int kWidth = 256;

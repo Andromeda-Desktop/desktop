@@ -1,10 +1,11 @@
 #![allow(clippy::unwrap_used)]
 
+mod common;
+
 use andromeda_setup::Fail;
 use andromeda_setup::apps::{Apps, Here, MAX_NAMES, flatpak_list, missing};
 use std::collections::{BTreeSet, HashSet};
 use std::fmt::Write as _;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::Duration;
 use toml::{Table, Value};
@@ -161,8 +162,7 @@ fn a_missing_flatpak_program_is_told_apart_from_one_that_fails_or_does_not_answe
     assert_eq!(flatpak_list(&dir.path().join("flatpak"), limit).unwrap(), None);
     assert!(flatpak_list(Path::new("false"), limit).is_err());
     let slow = dir.path().join("slow");
-    std::fs::write(&slow, "#!/bin/sh\nexec sleep 5\n").unwrap();
-    std::fs::set_permissions(&slow, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::program(&slow, "#!/bin/sh\nexec sleep 5\n");
     let error = flatpak_list(&slow, Duration::from_millis(100)).unwrap_err();
     assert_eq!(error.downcast::<Fail>().unwrap().code, "owner-timeout");
 }

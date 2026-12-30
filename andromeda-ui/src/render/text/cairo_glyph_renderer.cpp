@@ -396,7 +396,9 @@ CairoGlyphRenderer::lookupOrRasterize(float contentScale, char32_t codepoint, fl
   return store(entry, std::move(pixels));
 }
 
-void CairoGlyphRenderer::evictUnusedBefore(std::chrono::steady_clock::time_point cutoff) { m_cache.evictUnusedBefore(cutoff); }
+void CairoGlyphRenderer::evictUnusedBefore(std::chrono::steady_clock::time_point cutoff) {
+  m_cache.evictUnusedBefore(cutoff, 0);
+}
 
 void CairoGlyphRenderer::drawGlyph(
     float contentScale, float surfaceWidth, float surfaceHeight, float x, float baselineY, char32_t codepoint,

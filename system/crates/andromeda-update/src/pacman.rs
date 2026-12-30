@@ -156,11 +156,14 @@ mod tests {
 
     /// A script in the place of pacman.
     fn stand_in(dir: &Path, name: &str, body: &str) -> String {
-        use std::os::unix::fs::PermissionsExt;
         std::fs::create_dir_all(dir).unwrap();
         let file = dir.join(name);
-        std::fs::write(&file, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let text = dir.join(format!("{name}.sh"));
+        std::fs::write(&text, format!("#!/bin/sh\n{body}\n")).unwrap();
+        // Another process makes the program: a child that another test starts could hold a file written here open for
+        // writing, and then it does not start.
+        let made = std::process::Command::new("install").args(["-m", "755"]).args([&text, &file]).status().unwrap();
+        assert!(made.success());
         file.display().to_string()
     }
 
