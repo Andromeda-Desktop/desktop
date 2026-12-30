@@ -1,4 +1,5 @@
 // What is taken out of a photo is gone, and its place looks like the photo around it.
+#include "tests/test_main.h"
 #include "ui/files/photo_fill.h"
 
 #include <algorithm>
@@ -210,7 +211,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(photo_fill) {
   theHoleHoldsTheMask();
   whatHangsFromItGoesToo();
   theThingIsGone({.width = 480, .height = 320}, "a small photo");

@@ -2,6 +2,7 @@
 // is gone.
 
 #include "app/app_clipboard.h"
+#include "tests/test_main.h"
 #include "wayland/wayland_connection.h"
 
 #include <cstdint>
@@ -41,7 +42,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(app_clipboard) {
   {
     SlowDisplay display;
     AppClipboard clipboard(display);

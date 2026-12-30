@@ -42,17 +42,25 @@ cat > "$tmp/meson-info/intro-tests.json" << EOF
  {"name": "bad", "cmd": ["$tmp/bad"], "depends": []},
  {"name": "read_aloud", "cmd": ["$tmp/test-core-accessibility", "read_aloud"], "depends": ["group@exe"]},
  {"name": "voice_typing", "cmd": ["$tmp/test-core-accessibility", "voice_typing"], "depends": ["group@exe"]},
- {"name": "test_symbol_clashes", "cmd": ["/usr/bin/python3", "tools/test-symbol-clashes.py", "$tmp/test-core-accessibility"], "depends": ["group@exe"]}]
+ {"name": "test_symbol_clashes", "cmd": ["/usr/bin/python3", "andromeda-ui/tests/test_symbol_clashes.py", "$tmp/test-core-accessibility"], "depends": ["group@exe"]},
+ {"name": "photo_rule", "cmd": ["$tmp/test-photos", "photo_rule"], "depends": ["photos@exe"]},
+ {"name": "exif_date", "cmd": ["$tmp/test-photos", "exif_date"], "depends": ["photos@exe"]}]
 EOF
 cat > "$tmp/meson-info/intro-targets.json" << EOF
 [{"id": "group@exe", "name": "test-core-accessibility", "filename": ["$tmp/test-core-accessibility"],
-  "target_sources": [{"sources": ["$root/shell/tests/read_aloud_test.cpp", "$root/shell/tests/voice_typing_test.cpp"]}]}]
+  "target_sources": [{"sources": ["$root/shell/tests/read_aloud_test.cpp", "$root/shell/tests/voice_typing_test.cpp"]}]},
+ {"id": "photos@exe", "name": "test-photos", "filename": ["$tmp/test-photos"],
+  "target_sources": [{"sources": ["$root/apps/files/tests/photo_rule_test.cpp", "$root/apps/files/tests/exif_date_test.cpp"]}]}]
 EOF
 cat >> "$tmp/map.toml" << 'EOF'
 [[feature]]
 name = "one test in a group"
 build = "shell"
 test = "shell/tests/read_aloud_test.cpp"
+[[feature]]
+name = "one test in a group of an app"
+build = "files"
+test = "apps/files/tests/photo_rule_test.cpp"
 [[feature]]
 name = "folder a test comes from"
 build = "shell"
@@ -97,6 +105,7 @@ expect "folder of another module" 3 "verify folder of another module: NOT RUN (b
 expect "nothing named" 4 "verify nothing named: NO TEST (build shell)"
 expect "cannot run here" 77 "verify cannot run here: SKIPPED (build shell, e2e skip: no test device here)"
 expect "one test in a group" 0 "verify one test in a group: PASS (build shell, test shell read_aloud: 1 passed)"
+expect "one test in a group of an app" 0 "verify one test in a group of an app: PASS (build files, test files photo_rule: 1 passed)"
 expect "folder a test comes from" 0 "verify folder a test comes from: PASS (build shell, test shell: 1 passed)"
 expect "folder no test comes from" 3 "verify folder no test comes from: NOT RUN (build shell, no test of the shell suite comes from shell/data)"
 exit "$fail"

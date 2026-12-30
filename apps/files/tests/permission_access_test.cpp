@@ -1,4 +1,5 @@
 #include "permission_access.h"
+#include "tests/test_main.h"
 
 #include <array>
 #include <print>
@@ -15,7 +16,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(permission_access) {
   expect(accessOf(0640, PermClass::Owner) == Access::ReadWrite, "rw- reads as Read and write");
   expect(accessOf(0640, PermClass::Group) == Access::Read, "r-- reads as Read only");
   expect(accessOf(0640, PermClass::Everyone) == Access::None, "--- reads as No access");

@@ -1,5 +1,6 @@
 #include "render/core/image_encoder.h"
 #include "render/core/thumbnail_pipeline.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <array>
@@ -95,7 +96,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(thumbnail_pipeline) {
   const fs::path root = fs::temp_directory_path() / ("thumb-pipeline-" + std::to_string(getpid()));
   fs::create_directories(root);
   // Before the first g_get_user_cache_dir(): glib reads it once.

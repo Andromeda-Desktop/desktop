@@ -6,7 +6,7 @@
 #include "shell/auth/clock_depth.h"
 #include "wallpaper/depth_front.h"
 #include "wallpaper/wallpaper_depth.h"
-#include "test_check.h"
+#include "tests/test_check.h"
 #include "tests/test_main.h"
 
 #include <algorithm>

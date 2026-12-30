@@ -1,5 +1,5 @@
 #include "pipewire/speaker_auto_mute.h"
-#include "test_check.h"
+#include "tests/test_check.h"
 
 #include <sound/asound.h>
 #include <sys/ioctl.h>

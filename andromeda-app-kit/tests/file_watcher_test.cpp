@@ -1,6 +1,7 @@
 #include "core/deferred_call.h"
 #include "core/files/directory_watcher.h"
 #include "core/files/file_watcher.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -76,7 +77,7 @@ namespace {
   };
 } // namespace
 
-int main() {
+TEST_MAIN(file_watcher) {
   const auto root = fs::temp_directory_path() / std::format("file_watcher_test.{}", ::getpid());
   Harness h{.dir = root / "parent" / "watched", .outside = root / "outside", .sync = root / "sync"};
   fs::create_directories(h.dir);

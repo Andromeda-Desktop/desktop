@@ -1,4 +1,5 @@
 #include "command_index.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <random>
@@ -79,7 +80,7 @@ void run(std::size_t scrollbackBytes) {
 
 } // namespace
 
-int main() {
+TEST_MAIN(command_index) {
   for (seed = 1; seed <= 40; ++seed) run(seed % 2 == 0 ? 0 : 1'000'000);
   if (failures == 0) std::puts("command_index: ok");
   return failures == 0 ? 0 : 1;

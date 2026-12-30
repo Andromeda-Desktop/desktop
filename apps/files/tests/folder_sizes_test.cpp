@@ -1,4 +1,5 @@
 #include "folder_sizes.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -18,7 +19,7 @@ namespace {
   void fill(const fs::path& file, std::size_t bytes) { std::ofstream(file) << std::string(bytes, 'x'); }
 } // namespace
 
-int main() {
+TEST_MAIN(folder_sizes) {
   using namespace std::chrono_literals;
   char dir[] = "/tmp/folder-sizes-XXXXXX";
   const fs::path root = ::mkdtemp(dir);

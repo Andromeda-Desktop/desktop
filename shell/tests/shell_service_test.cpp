@@ -9,7 +9,7 @@
 #include "dbus/shell1/shell_text_client.h"
 #include "notification/notification_manager.h"
 #include "async_file_wait.h"
-#include "test_check.h"
+#include "tests/test_check.h"
 
 #include <chrono>
 #include <cstdlib>

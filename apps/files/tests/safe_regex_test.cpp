@@ -1,3 +1,4 @@
+#include "tests/test_main.h"
 #include "util/safe_regex.h"
 
 #include <chrono>
@@ -15,7 +16,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(safe_regex) {
   // Select by Pattern and Batch Rename take regexes from the user: one that backtracks without end must not freeze.
   const auto start = std::chrono::steady_clock::now();
   const auto evil = SafeRegex::compile("^(a+)+$", false);
