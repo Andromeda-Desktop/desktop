@@ -135,6 +135,26 @@ def main():
         apt_older(path, int(sys.argv[4]))
         return
     packages = arch_packages(path) if kind == "arch" else apt_packages(path)
+    if sys.argv[3:] == ["--release-versions"]:
+        for name, version, *_ in packages:
+            if name in ("andromeda", "andromeda-libdesk", "andromeda-libdesk-git"):
+                version = version.split(":")[-1].split("-")[0]
+                if re.fullmatch(r"\d+\.\d+\.\d+", version):
+                    print(name.removesuffix("-git"), version)
+        return
+    if sys.argv[3:4] == ["--no-downgrade"]:
+        previous = (arch_packages if kind == "arch" else apt_packages)(sys.argv[4])
+        newest = {}
+        for name, version, *_ in packages:
+            if name not in newest or vercmp(kind, version, newest[name]) > 0:
+                newest[name] = version
+        downgraded = set()
+        for name, version, *_ in previous:
+            if name in newest and vercmp(kind, newest[name], version) < 0:
+                downgraded.add(f"{name}: {version} -> {newest[name]}")
+        if downgraded:
+            sys.exit("::error::index would downgrade " + ", ".join(sorted(downgraded)))
+        return
     if sys.argv[3:] == ["--replaced"]:
         gone = {r for p in packages for r, op, _ in p[5] if not op and r != p[0]}
         for p in packages:

@@ -1,11 +1,4 @@
-# The release pipeline: libdesk with its apps and the core, from one commit of main, in stages. It builds nothing:
-# check-packages.yml built the packages beside the other checks, and these very files ship. Nothing is uploaded and no
-# tag is pushed until one dry merge per repository index shows no new unmet dependency.
-#   plan (finds the packages of the commit) -> gate -> tags -> indexes, and release-mac.yml for the macOS apps
-# Start: automatic for the newest commit of main that passed every check and changed shipped files (tools/release-ready.sh),
-# `just release` (dispatch on main, once check-packages passed there), or push any tag release-* (it relays the
-# dispatch to main). publish off is a dry run: the gate only.
-# The per-unit workflows keep their own tags for a single-unit release; tags this run pushes start none of them.
+# Each Linux system gates and publishes the files its check-packages install job tested.
 name: release
 
 on:
@@ -13,15 +6,15 @@ on:
     tags: ["release-*"]
   workflow_dispatch:
     inputs:
-      publish: { description: "Push the tags and publish after the gate", type: boolean, default: true }
+      publish: { description: "Push tags and publish each system after its gate", type: boolean, default: true }
+      automatic: { description: "Use only checks started by pushes", type: boolean, default: false }
   workflow_run:
-    workflows: [check-arch, check-compositor, check-ubuntu, check-macos, check-macos-player, check-windows, check-link, check-rust, check-publish, check-packages]
+    workflows: [check-arch, check-compositor, check-ubuntu, check-macos, check-macos-player, "Viewer • macOS document worker probe", check-windows, check-link, check-rust, check-publish, check-tla, check-packages]
     types: [completed]
     branches: [main]
 
 permissions:
-  contents: write
-  actions: read
+  contents: read
 
 concurrency:
   group: release-pipeline
@@ -38,181 +31,87 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run release.yml -R "$GITHUB_REPOSITORY" --ref main -f publish=true
 
-  # `branches: [main]` above compares only a branch name, and a fork has a main too: a check counts only when a push to
-  # this repository started it.
   plan:
     if: >-
-      github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' &&
-      github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository)
+      (github.event_name == 'workflow_dispatch' && (!inputs.publish || github.ref == 'refs/heads/main')) ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     permissions:
       contents: read
       actions: write
     outputs:
-      go: ${{ steps.plan.outputs.go }}
-      publish: ${{ steps.plan.outputs.publish }}
-      sha: ${{ steps.plan.outputs.sha }}
-      libdesk: ${{ steps.plan.outputs.libdesk }}
-      core: ${{ steps.plan.outputs.core }}
-      run: ${{ steps.plan.outputs.run }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      count: ${{ steps.plan.outputs.count }}
+      checks: ${{ steps.plan.outputs.checks }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # main's head has the script that picks the commit that ships. A dry run takes its own branch.
-          ref: ${{ github.event_name == 'workflow_dispatch' && !inputs.publish && github.ref_name || 'main' }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.ref_name || 'main' }}
           fetch-depth: 0
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-          AUTO: ${{ github.event_name == 'workflow_run' }}
+          MANUAL: ${{ github.event_name == 'workflow_dispatch' && !inputs.automatic }}
           PUBLISH: ${{ github.event_name == 'workflow_run' || inputs.publish }}
+          BRANCH: ${{ github.event_name == 'workflow_dispatch' && github.ref_name || 'main' }}
         run: |
-          sha=$(git rev-parse HEAD)
-          if [[ $AUTO == true ]]; then
-            sha=$(tools/release-ready.sh)
-            if [[ -z $sha ]]; then
-              echo "go=false" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-          fi
-          run=$(gh run list --workflow check-packages.yml --commit "$sha" --status success --limit 1 --json databaseId --jq '.[].databaseId')
-          [[ -n $run ]] || { echo "::error::no packages of $sha: check-packages has not passed on it"; exit 1; }
-          gh run download "$run" -n release-plan -D "$RUNNER_TEMP/plan"
-          source "$RUNNER_TEMP/plan/release-plan.env"
-          taken=$(LIBDESK=$libdesk CORE=$core tools/release-plan.sh taken)
-          if [[ -n $taken ]]; then
-            # A release of one unit took the number meanwhile. The packages carry it inside, so they are built again; the
-            # end of that run asks for the release again.
-            echo "::warning::${taken//$'\n'/, } exists already: building the packages again under new versions"
-            gh run rerun "$run"
-            echo "go=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          printf '%s\n' go=true "publish=$PUBLISH" "sha=$sha" "libdesk=$libdesk" "core=$core" "run=$run" >> "$GITHUB_OUTPUT"
-          echo "release ${sha:0:10}: libdesk-v$libdesk, v$core, packages of run $run" >> "$GITHUB_STEP_SUMMARY"
+          tools/release-ready.sh "$BRANCH" > release-ready.jsonl
+          matrix=$(jq -cs '{include: map(select(.run != null and .run != ""))}' release-ready.jsonl)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "count=$(jq '.include | length' <<< "$matrix")" >> "$GITHUB_OUTPUT"
+          echo "checks=$(jq -cs . release-ready.jsonl)" >> "$GITHUB_OUTPUT"
 
-  # One dry merge per index of every new package (apps and core together): the indexes after publish are these.
-  gate-arch:
+  publish:
+    name: publish (${{ matrix.system }})
     needs: plan
-    if: needs.plan.outputs.go == 'true'
-    runs-on: ubuntu-latest
-    container: ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel
-    steps:
-      - run: pacman -Syu --noconfirm --needed git github-cli python zstd
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { ref: "${{ needs.plan.outputs.sha }}" }
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { pattern: "{arch,core}", path: artifacts, run-id: "${{ needs.plan.outputs.run }}", github-token: "${{ github.token }}" }
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_GPG_KEY: ${{ secrets.RELEASE_GPG_KEY }}
-          PUBLISH: "false"
-        run: tools/collect-artifacts.sh new artifacts/*/*.pkg.tar.zst && tools/repo-publish.sh arch repo new
-
-  gate-apt:
-    needs: plan
-    if: needs.plan.outputs.go == 'true'
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        include:
-          - { base: "26.04", release: repo }
-          - { base: testing, release: debian }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { ref: "${{ needs.plan.outputs.sha }}" }
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { pattern: "{deb,apt}-${{ matrix.base }}", path: artifacts, run-id: "${{ needs.plan.outputs.run }}", github-token: "${{ github.token }}" }
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_GPG_KEY: ${{ secrets.RELEASE_GPG_KEY }}
-          PUBLISH: "false"
-        run: |
-          sudo apt-get install -y -qq dpkg-dev apt-utils > /dev/null
-          tools/collect-artifacts.sh new artifacts/*/*.deb && tools/repo-publish.sh apt "${{ matrix.release }}" new
-
-  # Tags and the tag releases, all at the planned commit; the workflow token's tag pushes start no other run.
-  tags:
-    needs: [plan, gate-arch, gate-apt]
-    if: needs.plan.outputs.publish == 'true'
-    runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ github.token }}
-      LIBDESK: ${{ needs.plan.outputs.libdesk }}
-      CORE: ${{ needs.plan.outputs.core }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { ref: "${{ needs.plan.outputs.sha }}", fetch-depth: 0 }
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { path: artifacts, run-id: "${{ needs.plan.outputs.run }}", github-token: "${{ github.token }}" }
-      - name: Tags
-        run: |
-          # One tag per push: GitHub drops the push event of more than 3 tags at once.
-          for tag in "libdesk-v$LIBDESK" files-v$LIBDESK terminal-v$LIBDESK player-v$LIBDESK viewer-v$LIBDESK calculator-v$LIBDESK editor-v$LIBDESK time-v$LIBDESK store-v$LIBDESK notes-v$LIBDESK markup-v$LIBDESK wallpaper-v$LIBDESK \
-            "v$CORE"; do
-            git tag "$tag" HEAD && git push origin "refs/tags/$tag"
-          done
-      - name: Tag releases
-        run: |
-          for unit in libdesk files terminal player viewer calculator editor time store notes markup wallpaper; do
-            packages=(artifacts/arch/andromeda-"$unit"-git-*.pkg.tar.zst)
-            [[ $unit != libdesk ]] || packages+=(artifacts/arch/andromeda-kit-git-*.pkg.tar.zst)
-            tools/release-publish.sh "$unit-v$LIBDESK" "$unit" "$LIBDESK" "${packages[@]}"
-          done
-          # Every app's debug files, one asset per distro.
-          tools/release-publish.sh "libdesk-v$LIBDESK" libdesk "$LIBDESK" artifacts/symbols-apps-*/*
-          tools/release-publish.sh "v$CORE" - "$CORE" artifacts/core/* artifacts/apt-26.04/* artifacts/symbols-core-*/* install.sh andromeda-release.asc
-          # The Latest release (repo) serves fixed links: releases/latest/download/<name>.
-          gh release upload repo -R "$GITHUB_REPOSITORY" --clobber install.sh andromeda-release.asc
-          gh release view debian -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 || gh release create debian -R "$GITHUB_REPOSITORY" \
-            --latest=false --title "Debian apt repository" --notes "Rolling apt repository for Debian testing, sid and Kali. See README.md."
-
-  mac:
-    needs: [plan, tags]
-    runs-on: ubuntu-latest
-    permissions:
-      actions: write
-    steps:
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.plan.outputs.libdesk }}
-          SHA: ${{ needs.plan.outputs.sha }}
-        run: gh workflow run release-mac.yml -R "$GITHUB_REPOSITORY" --ref main -f version="$VERSION" -f ref="$SHA"
-
-  index-arch:
-    needs: [plan, tags]
-    runs-on: ubuntu-latest
-    container: ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel
-    steps:
-      - run: pacman -Syu --noconfirm --needed git github-cli python zstd
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { ref: "${{ needs.plan.outputs.sha }}" }
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { pattern: "{arch,core}", path: artifacts, run-id: "${{ needs.plan.outputs.run }}", github-token: "${{ github.token }}" }
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_GPG_KEY: ${{ secrets.RELEASE_GPG_KEY }}
-        run: |
-          git config --global --add safe.directory '*'
-          tools/collect-artifacts.sh new artifacts/*/*.pkg.tar.zst && tools/repo-publish.sh arch repo new
-
-  index-apt:
-    needs: [plan, tags]
-    runs-on: ubuntu-latest
+    if: needs.plan.outputs.count != '0'
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { base: "26.04", release: repo }
-          - { base: testing, release: debian }
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ubuntu-latest
+    container: ${{ matrix.system == 'arch' && 'ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel' || null }}
+    permissions:
+      contents: write
+      actions: write
+    defaults:
+      run:
+        shell: bash
     steps:
+      - if: matrix.system == 'arch'
+        run: |
+          pacman -Syu --noconfirm --needed git github-cli python zstd jq
+          git config --global --add safe.directory '*'
+      - if: matrix.system != 'arch'
+        run: sudo apt-get install -y -qq dpkg-dev apt-utils > /dev/null
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { ref: "${{ needs.plan.outputs.sha }}" }
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { pattern: "{deb,apt}-${{ matrix.base }}", path: artifacts, run-id: "${{ needs.plan.outputs.run }}", github-token: "${{ github.token }}" }
-      - env:
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.ref_name || 'main' }}
+          fetch-depth: 0
+      - name: Gate and publish the tested packages
+        env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_GPG_KEY: ${{ secrets.RELEASE_GPG_KEY }}
+          PUBLISH: ${{ github.event_name == 'workflow_run' || inputs.publish }}
+          SYSTEM: ${{ matrix.system }}
+          SHA: ${{ matrix.sha }}
+          RUN: ${{ matrix.run }}
+          RECEIPT: ${{ matrix.receipt }}
+        run: bash tools/release-coordinated.sh "$SYSTEM" "$SHA" "$RUN" "$RECEIPT"
+
+  checks:
+    needs: [plan, publish]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          CHECKS: ${{ needs.plan.outputs.checks }}
         run: |
-          sudo apt-get install -y -qq dpkg-dev apt-utils > /dev/null
-          tools/collect-artifacts.sh new artifacts/*/*.deb && tools/repo-publish.sh apt "${{ matrix.release }}" new
+          jq -r '.[] | select(.waiting != null and .waiting != "") | "\(.system) waits for \(.waiting)"' \
+            <<< "$CHECKS" | tee -a "$GITHUB_STEP_SUMMARY"
+          failed=$(jq -r '.[] | select(.failed != null and .failed != "") | "\(.system) held by \(.failed)"' <<< "$CHECKS")
+          if [[ -n $failed ]]; then
+            echo "$failed" >> "$GITHUB_STEP_SUMMARY"
+            while IFS= read -r line; do echo "::error::$line"; done <<< "$failed"
+            exit 1
+          fi

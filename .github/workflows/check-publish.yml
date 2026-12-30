@@ -9,9 +9,14 @@ on:
       - tools/mac-manifest.sh
       - tools/repo-publish.sh
       - tools/repo-check.py
+      - tools/release-assets.sh
+      - tools/release-coordinated.sh
+      - tools/release-plan.sh
+      - tools/release-publish.sh
       - tools/release-ready.sh
       - tools/tests/mac_manifest_test.sh
       - tools/tests/repo_publish_test.sh
+      - tools/tests/release_coordinated_test.sh
       - tools/tests/release_ready_test.sh
       - .github/workflows/check-publish.yml
   workflow_dispatch:
@@ -34,3 +39,4 @@ jobs:
       - run: tools/tests/mac_manifest_test.sh
       - run: tools/tests/repo_publish_test.sh
       - run: tools/tests/release_ready_test.sh
+      - run: bash tools/tests/release_coordinated_test.sh

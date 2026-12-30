@@ -144,7 +144,7 @@ e2e-one name:
 e2e-ci *names:
     gh workflow run e2e.yml --ref main -f names="{{names}}"
 
-# The whole release on GitHub (workflow release.yml, pushed main): libdesk, its apps and the core, published only after every build and the index gate pass. `just release false` is a dry run.
+# Release from main on GitHub. Each system publishes its tested libdesk, apps and core after its index gate. `just release false` is a dry run.
 release publish="true":
     gh workflow run release.yml --ref main -f publish={{publish}}
 

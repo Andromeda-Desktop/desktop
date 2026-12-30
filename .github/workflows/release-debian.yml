@@ -16,6 +16,9 @@ on:
       tag: { type: string, required: true }
       ref: { type: string, required: false }
       pipeline: { type: boolean, default: true }
+    outputs:
+      attempt:
+        value: ${{ jobs.debian.outputs.attempt }}
 
 permissions:
   contents: write
@@ -27,6 +30,8 @@ jobs:
   debian:
     name: debian
     runs-on: ubuntu-latest
+    outputs:
+      attempt: ${{ steps.attempt.outputs.number }}
     steps:
       - run: echo "UBUNTU_BUILD_CPUS=$(nproc)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -84,12 +89,14 @@ jobs:
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: apt-testing
+          name: apt-testing${{ inputs.pipeline && format('-{0}', github.run_attempt) || '' }}
           path: apt/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: symbols-core-testing
+          name: symbols-core-testing${{ inputs.pipeline && format('-{0}', github.run_attempt) || '' }}
           path: symbols/
+      - id: attempt
+        run: echo "number=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
   publish:
     needs: [debian]

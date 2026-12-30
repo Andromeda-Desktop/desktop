@@ -1,14 +1,8 @@
 #!/usr/bin/env bash
-# Prints the commit of main that is due for an automatic release, or nothing (the reasons on stderr); an error fails it.
-# It is the newest commit whose packages are built (check-packages.yml), on which every check workflow of main has
-# passed, and which changed shipped files since the last release tag. It need not be main's head: a check that has
-# started runs to its end (cancel-in-progress is off on main), so a later merge does not push a release back.
-# A check whose paths a push does not touch does not run on it: its newest run on an earlier commit speaks for it.
-# release.yml asks on each check that ends on main, so the last check to pass starts the release.
-#   tools/release-ready.sh
-#   tools/release-ready.sh --changed OLD NEW    succeeds when shipped files differ between two commits
+# Prints the newest tested package run per system and its blocking checks.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
 changed() {
   ! git diff --quiet "$1" "$2" -- . ':!*.md' ':!docs' ':!.github' ':!tools/release-ready.sh'
 }
@@ -16,37 +10,127 @@ if [[ ${1:-} == --changed ]]; then
   changed "$2" "$3"
   exit
 fi
-say() { echo "release-ready: $*" >&2; }
-head=$(git ls-remote origin refs/heads/main | cut -f1)
-last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$head")
-commits=$(git rev-list --first-parent "$head" | jq -R . | jq -s 'to_entries | map({(.value): .key}) | add')
-names=$(sed -n 's/^name: \(check-.*\)$/"\1"/p' .github/workflows/*.yml | jq -s .)
-# .age: how many commits the run's commit lies behind the head.
-runs=$(gh run list --branch main --event push --limit 300 --json databaseId,workflowName,status,conclusion,headSha,createdAt |
-  jq --argjson names "$names" --slurpfile commits <(echo "$commits") \
-    '[.[] | select(.workflowName | IN($names[])) | .age = $commits[0][.headSha] | select(.age != null)]')
-for sha in $(jq -r '[.[] | select(.workflowName == "check-packages" and .status == "completed" and .conclusion == "success")]
-  | sort_by(.age) | unique_by(.age) | .[].headSha' <<< "$runs"); do
-  if git merge-base --is-ancestor "$sha" "$last" || ! changed "$last" "$sha"; then
-    say "nothing shipped changed between $last and ${sha:0:10}"
-    exit 0
+
+branch=${1:-main}
+head=$(git rev-parse HEAD)
+repo=${GITHUB_REPOSITORY:?}
+commits=$(git rev-list --first-parent "$head" | jq -Rn '[inputs] | to_entries | map({(.value): .key}) | add')
+names=$(sed -n 's/^name: //p' .github/workflows/check-*.yml | jq -Rn '[inputs]')
+runs=$(gh run list --branch main --event push --limit 300 --json databaseId,workflowName,status,conclusion,headSha,createdAt)
+if [[ ${MANUAL:-false} == true ]]; then
+  manual=$(gh run list --branch "$branch" --event workflow_dispatch --workflow check-packages.yml --limit 30 \
+    --json databaseId,workflowName,status,conclusion,headSha,createdAt)
+  runs=$(jq -s 'add' <<< "$runs"$'\n'"$manual")
+fi
+if [[ $branch != main ]]; then
+  staged=$(gh run list --branch "$branch" --event push --limit 100 --json databaseId,workflowName,status,conclusion,headSha,createdAt)
+  runs=$(jq -s 'add' <<< "$runs"$'\n'"$staged")
+fi
+runs=$(jq --argjson names "$names" --argjson commits "$commits" '
+  [.[] | select(.workflowName | IN($names[])) | .age = $commits[.headSha] | select(.age != null)]' <<< "$runs")
+
+declare -A job_cache check_cache
+jobs_for() {
+  local id=$1 pages
+  if [[ ! -v job_cache[$id] ]]; then
+    pages=$(gh api --paginate --slurp "repos/$repo/actions/runs/$id/jobs?filter=all&per_page=100") || return 1
+    job_cache[$id]=$(jq 'map(.jobs[]) | group_by(.name) | map(max_by(.id))' <<< "$pages") || return 1
   fi
-  speaking=$(jq --argjson age "$(jq --arg sha "$sha" '.[$sha]' <<< "$commits")" \
-    '[.[] | select(.age >= $age)] | group_by(.workflowName) | map(min_by([.age, -(.createdAt | fromdate)]))' <<< "$runs")
-  # A check whose failed jobs never got a runner runs again; the re-run's end is a check run that ends on main, so it
-  # asks again.
-  for id in $(jq -r '.[] | select(.status == "completed" and .conclusion != "success" and .conclusion != "cancelled") | .databaseId' <<< "$speaking"); do
-    if [[ $(tools/rerun-unacquired.sh "$id") == rerun ]]; then
-      speaking=$(jq --argjson id "$id" 'map(if .databaseId == $id then .status = "requeued" else . end)' <<< "$speaking")
+  jobs=${job_cache[$id]}
+}
+
+check_jobs() {
+  local id=$1 name=$2 status=$3 conclusion=$4
+  if [[ ! -v check_cache[$id] ]]; then
+    if [[ $status != completed ]]; then
+      check_cache[$id]="waiting|$name ($status)"
+    elif [[ $conclusion == success ]]; then
+      check_cache[$id]=''
+    elif [[ $conclusion != cancelled && ${PUBLISH:-true} == true && $(tools/rerun-unacquired.sh "$id") == rerun ]]; then
+      check_cache[$id]="waiting|$name (requeued)"
+    else
+      jobs_for "$id" || return 1
+      check_cache[$id]=$(jq -r --arg name "$name" --arg conclusion "$conclusion" '
+        [.[] | select(.status == "completed" and (.conclusion | IN("success", "skipped") | not)) |
+          "failed|\($name) / \(.name) (\(.conclusion))"] |
+        if length == 0 then ["failed|\($name) (\($conclusion))"] else . end | .[]' <<< "$jobs") || return 1
     fi
-  done
-  left=$(jq -r '[.[] | select(.status != "completed" or .conclusion != "success")
-    | "\(.workflowName) \(if .status == "completed" then .conclusion else .status end)"] | join(", ")' <<< "$speaking")
-  if [[ -z $left ]]; then
-    say "$sha passed every check and changed since $last"
-    echo "$sha"
-    exit 0
   fi
-  say "${sha:0:10}: $left"
+  [[ -z ${check_cache[$id]} ]] || problems+=("${check_cache[$id]}")
+}
+
+package_runs=$(jq -r '[.[] | select(.workflowName == "check-packages")] | sort_by(.age, -(.databaseId)) |
+  .[] | [.headSha, .databaseId, .age, .status] | @tsv' <<< "$runs")
+for system in arch ubuntu debian; do
+  kind=apt release=repo
+  case $system in
+    arch) kind=arch ;;
+    debian) release=debian ;;
+  esac
+  if ! index=$(tools/repo-publish.sh "$kind" "$release" --status); then
+    jq -cn --arg system "$system" '{system: $system, failed: "read signed index"}'
+    continue
+  fi
+  read -r last _ _ <<< "$index"
+  repair=false
+  [[ $index != *$'\n'recover ]] || repair=true
+  failed= waiting= selected= selected_sha= receipt=
+  while IFS=$'\t' read -r sha id age status; do
+    [[ -n $sha ]] || continue
+    if [[ -n $last ]]; then
+      if [[ $sha == "$last" && $repair == true ]]; then
+        :
+      elif git merge-base --is-ancestor "$sha" "$last" || ! changed "$last" "$sha"; then
+        continue
+      fi
+    fi
+    if ! jobs_for "$id"; then
+      failed=${failed:-"check-packages run $id (could not read jobs)"}
+      continue
+    fi
+    plan=$(jq -r '.[] | select(.name == "plan release") | .conclusion // ""' <<< "$jobs")
+    install=$(jq -r --arg name "install-$system / install" '
+      (map(select(.name == "plan release")) | first | .id // 0) as $plan |
+      .[] | select(.name == $name and .id >= $plan and .conclusion == "success") | .check_run_url | split("/") | last' <<< "$jobs")
+    problems=()
+    if [[ -z $install ]]; then
+      # Plans without a release skip every build; pre-split runs do not have a tested-artifact receipt.
+      if [[ $status == completed && -z $plan ]]; then continue; fi
+      blockers=$(jq -r --arg system "$system" '
+        .[] | select(.name == "plan release" or .name == ("install-" + $system + " / install") or
+          (.name | test("^(apps|core)-" + $system + "($| /)"))) |
+        if .status != "completed" then "waiting|check-packages / \(.name) (\(.status))"
+        elif (.conclusion | IN("success", "skipped") | not) then "failed|check-packages / \(.name) (\(.conclusion))"
+        else empty end' <<< "$jobs")
+      if [[ -n $blockers ]]; then
+        problems+=("$blockers")
+      elif [[ $status != completed ]]; then
+        problems+=("waiting|check-packages / install-$system ($status)")
+      fi
+    fi
+    [[ -n $install || ${#problems[@]} != 0 ]] || continue
+    speaking=$(jq -r --arg system "$system" --argjson age "$age" '
+      [.[] | select(.age >= $age and (.workflowName != "check-packages")) |
+        select(.workflowName != "check-arch" or $system == "arch") |
+        select(.workflowName != "check-ubuntu" or $system == "ubuntu")] |
+      group_by(.workflowName) | map(min_by([.age, -(.databaseId)])) |
+      .[] | [.databaseId, .workflowName, .status, (.conclusion // "-")] | join("|")' <<< "$runs")
+    while IFS='|' read -r check name state conclusion; do
+      [[ -n $check ]] || continue
+      check_jobs "$check" "$name" "$state" "$conclusion" || problems+=("failed|$name (could not read jobs)")
+    done <<< "$speaking"
+    if ((${#problems[@]} == 0)); then
+      selected=$id selected_sha=$sha receipt=$install
+      break
+    fi
+    while IFS='|' read -r state reason; do
+      case $state in
+        failed) failed=${failed:+"$failed; "}"${sha:0:10} $reason" ;;
+        waiting) waiting=${waiting:+"$waiting; "}"${sha:0:10} $reason" ;;
+      esac
+    done <<< "$(printf '%s\n' "${problems[@]}")"
+  done <<< "$package_runs"
+  jq -cn --arg system "$system" --arg sha "$selected_sha" --arg run "$selected" --arg receipt "$receipt" \
+    --arg failed "$failed" --arg waiting "$waiting" \
+    '{system: $system, sha: $sha, run: $run, receipt: $receipt, failed: $failed, waiting: $waiting}'
 done
-say "no commit is due"

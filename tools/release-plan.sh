@@ -1,37 +1,44 @@
 #!/usr/bin/env bash
-# The versions of the next release, for a commit whose packages are built before anybody knows whether they ship.
-#   tools/release-plan.sh plan      in check-packages.yml: writes go, libdesk and core to GITHUB_OUTPUT and to
-#                                   release-plan.env, which travels with the packages. go=false: nothing shipped changed.
-#   tools/release-plan.sh taken     prints the planned tags that exist by now (LIBDESK and CORE); empty: the packages
-#                                   can ship under their versions
+# Rebuilds keep this run's versions once any of its tags exists.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-case $1 in
-  plan)
-    # A release that is publishing takes its versions with its tags: count after it.
-    for ((i = 0; i < 40; i++)); do
-      busy=$(gh run list --workflow release.yml --limit 20 --json status --jq '[.[] | select(.status == "in_progress")] | length')
-      [[ $busy != 0 ]] || break
-      sleep 30
-    done
-    git fetch --quiet --tags origin
-    last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD)
-    if [[ ${GITHUB_EVENT_NAME:-} == push ]] && ! tools/release-ready.sh --changed "$last" HEAD; then
-      echo "go=false" >> "$GITHUB_OUTPUT"
-      echo "Nothing shipped changed since $last: no packages." >> "$GITHUB_STEP_SUMMARY"
-      exit 0
-    fi
-    libdesk=$(tools/unit-version.sh libdesk next) core=$(tools/unit-version.sh core next)
-    printf 'libdesk=%s\ncore=%s\n' "$libdesk" "$core" > release-plan.env
-    cat release-plan.env >> "$GITHUB_OUTPUT"
-    echo "go=true" >> "$GITHUB_OUTPUT"
-    echo "packages of $(git rev-parse --short HEAD): libdesk-v$libdesk, v$core" >> "$GITHUB_STEP_SUMMARY"
-    ;;
-  taken)
-    git fetch --quiet --tags origin
-    for tag in "libdesk-v$LIBDESK" "v$CORE"; do
-      ! git rev-parse -q --verify "refs/tags/$tag" > /dev/null || echo "$tag"
-    done
-    ;;
-  *) exit 2 ;;
-esac
+
+git fetch --quiet --tags origin
+sha=$(git rev-parse HEAD)
+last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD)
+reserved_core=$(git tag --points-at "$sha" --list 'v[0-9]*' --sort=-version:refname | sed -n '1p')
+reserved_libdesk=$(git tag --points-at "$sha" --list 'libdesk-v[0-9]*' --sort=-version:refname | sed -n '1p')
+artifact=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" |
+  jq -r '[.[].artifacts[] | select(.name | test("^release-plan-[0-9]+$"))] | max_by(.id) | .name // empty')
+replan=false
+if [[ -n $artifact ]]; then
+  gh run download "$GITHUB_RUN_ID" -n "$artifact"
+  prior_core=$(sed -n 's/^core=//p' release-plan.env)
+  prior_libdesk=$(sed -n 's/^libdesk=//p' release-plan.env)
+  unit_list=$(TAG=libdesk-v$prior_libdesk PUBLISH=false GITHUB_OUTPUT=/dev/stdout tools/app-release-version.sh)
+  read -ra units < <(sed -n 's/^units=//p' <<< "$unit_list")
+  planned=("v$prior_core")
+  for unit in "${units[@]}"; do planned+=("$unit-v$prior_libdesk"); done
+  if [[ -z $reserved_core && -z $reserved_libdesk ]] &&
+    [[ -n $(git tag --list "${planned[@]}") ]]; then
+    replan=true
+  fi
+elif [[ ${GITHUB_EVENT_NAME:-} == push && -z $reserved_core && -z $reserved_libdesk ]] &&
+  ! tools/release-ready.sh --changed "$last" HEAD; then
+  echo "go=false" >> "$GITHUB_OUTPUT"
+  echo "Nothing shipped changed since $last: no packages." >> "$GITHUB_STEP_SUMMARY"
+  exit 0
+fi
+
+if [[ -z $artifact || $replan == true ]]; then
+  artifact=release-plan-$GITHUB_RUN_ATTEMPT
+  libdesk=${reserved_libdesk#libdesk-v}
+  core=${reserved_core#v}
+  [[ -n $libdesk ]] || libdesk=$(tools/unit-version.sh libdesk next)
+  [[ -n $core ]] || core=$(tools/unit-version.sh core next)
+  printf 'sha=%s\nlibdesk=%s\ncore=%s\n' "$sha" "$libdesk" "$core" > release-plan.env
+  echo "fresh=true" >> "$GITHUB_OUTPUT"
+fi
+cat release-plan.env >> "$GITHUB_OUTPUT"
+printf '%s\n' "artifact=$artifact" go=true >> "$GITHUB_OUTPUT"
+cat release-plan.env >> "$GITHUB_STEP_SUMMARY"

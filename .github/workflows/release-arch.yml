@@ -19,6 +19,9 @@ on:
       tag: { type: string, required: true }
       ref: { type: string, required: false }
       pipeline: { type: boolean, default: true }
+    outputs:
+      attempt:
+        value: ${{ jobs.packages.outputs.attempt }}
 
 permissions:
   contents: write
@@ -45,6 +48,8 @@ jobs:
   packages:
     if: github.event_name != 'push' || inputs.pipeline
     runs-on: ubuntu-latest
+    outputs:
+      attempt: ${{ steps.attempt.outputs.number }}
     permissions:
       contents: read
     container: ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel
@@ -135,8 +140,10 @@ jobs:
           for package in core/*:*.pkg.tar.zst; do name=$(basename "$package"); mv "$package" "core/${name//:/.}"; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: core
+          name: core${{ inputs.pipeline && format('-{0}', github.run_attempt) || '' }}
           path: core/
+      - id: attempt
+        run: echo "number=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
   # In release.yml its gate merges the core with the apps of the same run; alone, the core misses their packages.
   index:
