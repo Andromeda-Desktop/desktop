@@ -24,7 +24,7 @@ std::vector<PollSource*> Application::currentPollSources() {
   }
   sources.push_back(&m_accessibilityBus);
   if (screenSaver() != nullptr
-      && screenSaver()->hasScreenSaverBus()
+      && screenSaver()->ownsBusConnection()
       && m_poll.screenSaver != nullptr) {
     sources.push_back(m_poll.screenSaver.get());
   }
@@ -100,7 +100,7 @@ std::vector<PollSource*> Application::buildPollSources() {
   } else {
     m_poll.bus.reset();
   }
-  if (screenSaver() != nullptr && screenSaver()->hasScreenSaverBus()) {
+  if (screenSaver() != nullptr && screenSaver()->ownsBusConnection()) {
     if (m_poll.screenSaver == nullptr) {
       m_poll.screenSaver = std::make_unique<ScreenSaverPollSource>(*screenSaver());
     }

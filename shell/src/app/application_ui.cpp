@@ -1226,7 +1226,7 @@ void Application::initNotificationAndOsd() {
     m_pluginIdleWatches.onCapabilitiesReady();
   });
   startWaiting(*m_idleModule);
-  m_screenSaverModule = m_services.add<ScreenSaverModule>(m_systemBus.get());
+  m_screenSaverModule = m_services.add<ScreenSaverModule>(m_systemBus.get(), m_bus.get());
   if (!m_services.start(m_configService.config())) {
     kLog.error("service modules: {}", m_services.error());
   }
