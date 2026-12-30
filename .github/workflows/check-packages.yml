@@ -2,7 +2,7 @@
 # Ubuntu and Debian, with the version they will carry. release.yml publishes these very files once every check on main's
 # head has passed; it builds nothing. release-mac.yml builds the macOS apps after it. Of the pushes that come while a
 # run is going, the newest runs next.
-#   plan -> build (apps, core) -> install (every deb of the run together in a clean Ubuntu and Debian)
+#   plan -> build (apps, core) -> install (clean installs and upgrades on Arch, Ubuntu and Debian)
 # The builds upload nothing outside this run and push no tag.
 name: check-packages
 
@@ -113,7 +113,8 @@ jobs:
 
   # The builds install the apps against the published core and the core without the apps; here the new ones meet.
   install:
-    needs: [apps, core-ubuntu, core-debian]
+    name: install (${{ matrix.base }})
+    needs: [apps, core-arch, core-ubuntu, core-debian]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -122,9 +123,33 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        base: ["26.04", testing]
+        include:
+          - base: arch
+            pattern: "{arch,core}"
+          - base: "26.04"
+            pattern: "{deb,apt}-26.04"
+          - base: testing
+            pattern: "{deb,apt}-testing"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { pattern: "{deb,apt}-${{ matrix.base }}", path: artifacts }
-      - run: tools/collect-artifacts.sh new artifacts/*/*.deb && tools/debs-install.sh "${{ matrix.base }}" new
+        with: { pattern: "${{ matrix.pattern }}", path: artifacts }
+      - name: udmabuf
+        run: |
+          sudo modprobe udmabuf 2> /dev/null || { sudo apt-get -o Acquire::Retries=5 update -qq && sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" > /dev/null && sudo modprobe udmabuf; }
+          sudo chmod 666 /dev/udmabuf
+      - name: Check packages
+        env:
+          BASE: ${{ matrix.base }}
+          PACKAGES_CHECK_LOG_DIR: package-check-logs
+        run: |
+          case $BASE in
+            arch) tools/collect-artifacts.sh new artifacts/*/*.pkg.tar.zst ;;
+            *) tools/collect-artifacts.sh new artifacts/*/*.deb ;;
+          esac
+          tools/packages-check.sh "$BASE" new
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: package-check-logs-${{ matrix.base }}
+          path: package-check-logs
