@@ -15,7 +15,7 @@ GH
 chmod +x "$work/bin/gh"
 cd "$work/repo"
 cp "$tools/release-ready.sh" tools/
-printf '#!/usr/bin/env bash\n[[ ! -f %s/noroom ]] || echo rerun\n' "$work" > tools/rerun-unacquired.sh
+printf '#!/usr/bin/env bash\necho "$*" >> %s/reruns\n[[ ! -f %s/noroom ]] || echo rerun\n' "$work" "$work" > tools/rerun-unacquired.sh
 chmod +x tools/*.sh
 for name in check-packages check-a check-b; do echo "name: $name" > ".github/workflows/$name.yml"; done
 git init -q -b main .
@@ -61,6 +61,11 @@ runs "$one" check-packages $ok "$one" check-a $ok "$one" check-b $bad
 touch "$work/noroom"
 expect "a check without a runner is asked again" ""
 grep -q requeued "$work/why" || { echo "FAIL: the re-run was not seen"; exit 1; }
+runs "$one" check-packages $ok "$one" check-a $ok "$one" check-b $gone \
+  "$two" check-packages $ok "$two" check-a $gone "$two" check-b $ok
+rm "$work/reruns"
+expect "a check that a newer push took out of the queue is asked again" ""
+[[ $(cat "$work/reruns") == "$((n - 1)) --superseded" ]] || { echo "FAIL: re-runs asked: $(cat "$work/reruns")"; exit 1; }
 rm "$work/noroom"
 runs "$one" check-a $ok "$one" check-b $ok
 expect "a commit without packages" ""
