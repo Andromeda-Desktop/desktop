@@ -153,7 +153,9 @@ jobs:
           export GNUPGHOME="$(mktemp -d)"
           trap 'gpgconf --kill all; rm -rf "$GNUPGHOME"' EXIT
           printf '%s\n' "$RELEASE_GPG_KEY" | gpg --batch --import
-          gpg --batch --detach-sign --output stable-packages-v1.json.sig stable-packages-v1.json
+          signer=$(gpg --show-keys --with-colons andromeda-release.asc | awk -F: '/^fpr/ {print $10; exit}')
+          test -n "$signer"
+          gpg --batch --local-user "$signer" --detach-sign --output stable-packages-v1.json.sig stable-packages-v1.json
       - name: Tags
         run: |
           # One tag per push: GitHub drops the push event of more than 3 tags at once.

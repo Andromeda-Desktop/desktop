@@ -114,7 +114,7 @@ helper=$(dirname "$freeze")/stable-package-receipt.py
 mkdir -p "$work/v2" "$work/artifacts/"{arch,core,deb-26.04,apt-26.04,deb-testing,apt-testing}
 cp "$arch" "$work/artifacts/arch/"
 cp "$arch" "$work/artifacts/core/"
-for dir in deb-26.04 apt-26.04; do cp "$work/repo/pkg_2.1_all.deb" "$work/artifacts/$dir/"; done
+for dir in deb-26.04 apt-26.04; do cp "$work/repo/pkg_2.1_all.deb" "$work/artifacts/$dir/pkg_2:1_all.deb"; done
 for dir in deb-testing apt-testing; do cp "$work/generation-1/pkg_1_all.deb" "$work/artifacts/$dir/"; done
 # An independently versioned application appears alongside the core in each signed Debian generation.
 for generation in 0 1; do
@@ -128,6 +128,14 @@ cp "$work/generation-1/viewer_9.8_all.deb" "$work/artifacts/deb-testing/"
 receipt=$work/v2/stable-packages-v1.json
 python3 "$helper" create v2 1111111111111111111111111111111111111111 123 "$work/artifacts" > "$receipt"
 gpg --batch --detach-sign "$receipt"
+# Do not accept two different input files mapping to the same published asset name.
+cp "$work/artifacts/apt-26.04/pkg_2:1_all.deb" "$work/artifacts/apt-26.04/pkg_2.1_all.deb"
+printf 'conflict\n' >> "$work/artifacts/apt-26.04/pkg_2.1_all.deb"
+if python3 "$helper" create v2 1111111111111111111111111111111111111111 123 "$work/artifacts" > /dev/null 2>"$work/log"; then
+  echo 'FAIL: conflicting package copies' >&2; exit 1
+fi
+grep -q 'conflicting copies' "$work/log"
+rm "$work/artifacts/apt-26.04/pkg_2.1_all.deb"
 # Both reads can see a genuine and unchanged but older Debian index while the new
 # core tag and the other two indexes are already live.
 expect_failure static-stale-debian 'debian: signed index differs from exact build package set'
@@ -142,6 +150,23 @@ jq -e '.commit == "1111111111111111111111111111111111111111" and .tag == "v2" an
 if grep -qE 'pkg_20_all\.deb|unlisted\.deb' "$work/requests"; then exit 1; fi
 cmp "$work/first/ubuntu/pkg_2.1_all.deb" "$work/repo/pkg_2.1_all.deb"
 echo 'pass freeze downloads only indexed newest assets and records the peeled core commit'
+cp "$receipt" "$receipt.good"
+cp "$receipt.sig" "$receipt.good.sig"
+jq '.commit="9999999999999999999999999999999999999999"' "$receipt.good" > "$receipt"
+gpg --batch --yes --detach-sign "$receipt"
+expect_failure wrong-source 'receipt is not for this release and source commit'
+mv "$receipt.good" "$receipt"
+mv "$receipt.good.sig" "$receipt.sig"
+# Older versions of the same package may remain indexed (Ubuntu above). An extra
+# distinct or missing package is not part of the build that Stable will certify.
+asset debian obsolete_1_all.deb "obsolete"
+stanza "$work/debian" obsolete_1_all.deb 1 | sed 's/^Package: pkg$/Package: obsolete/' >> "$work/debian/Packages"
+sign_apt "$work/debian"
+expect_failure extra-package 'debian: signed index differs from exact build package set'
+stanza "$work/debian" pkg_1_all.deb 1 > "$work/debian/Packages"
+sign_apt "$work/debian"
+expect_failure missing-app 'debian: signed index differs from exact build package set'
+cp "$work/generation-1/"* "$work/debian/"
 VIEWER=6666666666666666666666666666666666666666 expect_failure unit-released-later 'no complete test covers it: viewer-v2026.1.9 '
 CHANGE=always expect_failure changing-index 'could not freeze all three'
 [[ $(grep -c 'early indexes or core tag changed' "$work/log") == 3 ]]

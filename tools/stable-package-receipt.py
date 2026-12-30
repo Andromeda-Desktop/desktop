@@ -33,8 +33,10 @@ def build(tag, commit, run, root):
                 with path.open("rb") as stream:
                     for block in iter(lambda: stream.read(1024 * 1024), b""):
                         digest.update(block)
-                record = dict(file=path.name, size=path.stat().st_size, sha256=digest.hexdigest())
-                if files.setdefault(path.name, record) != record:
+                # repo-publish uses the GitHub asset spelling for epochs on both package systems.
+                name = path.name.replace(":", ".")
+                record = dict(file=name, size=path.stat().st_size, sha256=digest.hexdigest())
+                if files.setdefault(name, record) != record:
                     raise ValueError(f"conflicting copies of {system}/{path.name}")
         systems[system] = [files[name] for name in sorted(files)]
     return dict(schema=1, tag=tag, commit=commit, build_run=int(run), systems=systems)
