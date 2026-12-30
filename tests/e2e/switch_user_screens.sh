@@ -42,8 +42,8 @@ wait_for "the mock did not start" grep -q ready "$OUT/greetd.log"
 mkdir -p "$RUNTIME/share/wayland-sessions" "$RUNTIME/greeter-state"
 cp "$ROOT/compositor/data/andromeda.desktop" "$RUNTIME/share/wayland-sessions/"
 echo asha > "$RUNTIME/greeter-state/last-user"
-run env XDG_DATA_DIRS="$RUNTIME/share" ANDROMEDA_GREETER_STATE_DIR="$RUNTIME/greeter-state" GREETD_SOCK="$sock" \
-  "$NOCTALIA" greeter > "$OUT/greeter.log" 2>&1 &
+spawn env XDG_DATA_DIRS="$RUNTIME/share" ANDROMEDA_GREETER_STATE_DIR="$RUNTIME/greeter-state" GREETD_SOCK="$sock" \
+  "$NOCTALIA" greeter > "$OUT/greeter.log" 2>&1
 greeter=$!
 wait_for "no first frame" grep -q 'first frame at' "$OUT/greeter.log"
 # asha has no account here, so the first name is this machine's; the service's list then decides.
@@ -72,7 +72,7 @@ kill "$greeter"; wait "$greeter" 2> /dev/null || true
 lock() { busctl --address="$BUS_ADDRESS" call org.andromeda.Lock1 /org/andromeda/Lock1 org.andromeda.Lock1 Lock s user > /dev/null; }
 served() { busctl --address="$BUS_ADDRESS" status org.andromeda.Lock1 > /dev/null 2>&1; }
 start_lock() {
-  run env DBUS_SESSION_BUS_ADDRESS="$BUS_ADDRESS" "$NOCTALIA" lock > "$OUT/lock.log" 2>&1 &
+  spawn env DBUS_SESSION_BUS_ADDRESS="$BUS_ADDRESS" "$NOCTALIA" lock > "$OUT/lock.log" 2>&1
   locker=$!
   wait_for "org.andromeda.Lock1 is not served" served
   lock
