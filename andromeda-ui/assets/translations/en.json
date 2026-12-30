@@ -2683,7 +2683,8 @@
         "centered": "Centered",
         "glance": "Glance",
         "split": "Split",
-        "minimal": "Minimal"
+        "minimal": "Minimal",
+        "picture": "In the picture"
       },
       "themes": {
         "andromeda": "Andromeda",
@@ -4992,6 +4993,7 @@
       "logo-login": "Andromeda logo on the login screen",
       "look": "Look",
       "look-centered": "Centered",
+      "look-picture": "In the picture",
       "look-custom": "Your own",
       "look-glance": "Glance",
       "look-minimal": "Minimal",
@@ -6246,6 +6248,7 @@
           "label": "Clock Style",
           "description": "Font and look of the lock screen clock",
           "classic": "Classic",
+          "flex": "Flex",
           "bold": "Bold",
           "editorial": "Editorial",
           "italic": "Italic",
@@ -6298,6 +6301,7 @@
         "layout": {
           "label": "Layout",
           "description": "Where the clock and the password field sit",
+          "picture": "In the picture",
           "centered": "Centered",
           "glance": "Glance",
           "split": "Split",

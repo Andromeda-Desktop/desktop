@@ -47,8 +47,8 @@ struct LockscreenConfig {
   bool faceOnRequest = true;
   // "andromeda" (rulebook 9.15) or "ryoku" (the greeter's look, so login and unlock match).
   std::string theme = "andromeda";
-  // centered | glance | split | minimal | custom
-  std::string layout = "centered";
+  // picture | centered | glance | split | minimal | custom
+  std::string layout = "picture";
   // hidden: app + count only, and "Incoming call" without the caller; shown: full content.
   std::string notificationContent = "hidden";
   // Shown under the account, for example a phone number to call if found.
@@ -76,7 +76,7 @@ struct LockscreenConfig {
   bool greetingOnWake = true;
   bool greetingOnLock = false;
   // Clock style id (shell/auth/clock_style.h); s | m | l | xl | fill, empty = the layout's size.
-  std::string clockStyle = "classic";
+  std::string clockStyle = "flex";
   std::string clockSize;
   bool clockSeconds = false;
   // Font axes of the clock (clock_style.h ClockAxisValues): 0 (round -1) = the style's own value; slant in degrees.
@@ -85,7 +85,7 @@ struct LockscreenConfig {
   int clockRound = -1;
   int clockSlant = 0;
   // solid | glass | tint
-  std::string clockMaterial = "solid";
+  std::string clockMaterial = "glass";
   // The glass of the clock from 0, clear, to 100, frosted.
   int clockFrost = 0;
   // white | accent | wallpaper | gradient

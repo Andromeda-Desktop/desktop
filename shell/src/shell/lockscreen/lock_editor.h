@@ -13,6 +13,7 @@
 #include "shell/lockscreen/lock_editor_gallery.h"
 #include "shell/lockscreen/lock_editor_wallpaper.h"
 #include "shell/auth/clock_glass_sync.h"
+#include "shell/auth/clock_placer.h"
 #include "shell/lockscreen/lock_editor_slots.h"
 #include "shell/auth/auth_column.h"
 #include "ui/dialogs/layer_popup_host.h"
@@ -132,6 +133,7 @@ private:
   std::unique_ptr<LayerSurface> m_surface;
   ClockDepth m_clockDepth{WallpaperDepth::defaultCacheDir()};
   ClockGlassSync m_clockGlass{&m_clockDepth};
+  ClockPlacer m_clockPlacer{WallpaperDepth::defaultCacheDir()};
   // The last path told to m_depthWallpaperChanged.
   std::string m_depthWallpaper;
   void reportDepthWallpaper(std::string path);

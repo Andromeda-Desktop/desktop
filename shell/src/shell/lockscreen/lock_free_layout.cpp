@@ -39,7 +39,9 @@ namespace lock_free {
     // Centered and Minimal put the auth column under the content: Auth is the band from the column down (mock
     // section 2). Split and Glance keep the column to the side or centred: Auth is the column with a 24 margin, and
     // the middle band runs to the bottom.
-    const bool below = p.layout == AuthLayout::Centered || p.layout == AuthLayout::Minimal;
+    const bool below = p.layout == AuthLayout::Centered
+        || p.layout == AuthLayout::Minimal
+        || p.layout == AuthLayout::Picture;
     z.auth = below ? span(left, headTop - kGap * s, right, sh - kGap * s)
                    : span(
                          p.columnCx - (kAuthHalfWidth + kGap) * s, headTop - kGap * s,

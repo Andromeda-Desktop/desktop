@@ -938,7 +938,8 @@ namespace {
         state.status.layoutLabel = m_wayland.currentKeyboardLayoutName();
       }
       AuthPlacementInput input{
-          .layout = authLayoutFromName(m_config.layout),
+          // The login screen has no Picture layout yet.
+          .layout = m_config.layout == "picture" ? AuthLayout::Centered : authLayoutFromName(m_config.layout),
           .sw = w,
           .sh = h,
           .scale = m_config.uiScale,

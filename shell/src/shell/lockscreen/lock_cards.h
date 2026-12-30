@@ -84,7 +84,7 @@ public:
 
   enum class Control { None, Previous, PlayPause, Next, OpenPlayer };
 
-  // `parent` = the layer that recedes with the Glance sheet (AuthColumn::glanceLayer()).
+  // `parent` = the layer that recedes with the Glance sheet (AuthColumn::restLayer()).
   void build(Node& parent);
   void setData(Data data);
   [[nodiscard]] const Data& data() const noexcept { return m_data; }

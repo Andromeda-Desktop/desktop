@@ -10,8 +10,8 @@ source "$(dirname "$0")/lib.sh"
 rm -rf "$OUT"
 boot_headless 1
 CONFIG=$RUNTIME/home/.config/andromeda/shell/config.toml
-# No transition: it would draw frames of its own.
-printf '\n[lockscreen]\ntransition = []\nface = false\nfingerprint = false\n' >> "$CONFIG"
+# No transition: it would draw frames of its own. Centered: a pointer brings nothing but the eye there.
+printf '\n[lockscreen]\nlayout = "centered"\ntransition = []\nface = false\nfingerprint = false\n' >> "$CONFIG"
 KEYS=${KEYS:-$ROOT/compositor/build-debug/tests/pointer-client}
 
 with_noctalia '

@@ -12,6 +12,8 @@ LINK_BIN=${LINK_BIN:-$ROOT/link/target/debug}
 KEYS=${KEYS:-$ROOT/compositor/build-debug/tests/pointer-client}
 rm -rf "$OUT"
 boot_headless 1
+# The card's buttons are pressed where the Centered layout has them.
+printf '\n[lockscreen]\nlayout = "centered"\n' >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
 
 with_noctalia '
   BIN='"$LINK_BIN"'
