@@ -15,6 +15,7 @@
 #include "shell/lockscreen/lockscreen_transition.h"
 #include "shell/lockscreen/password_pause.h"
 #include "shell/lockscreen/password_requirement.h"
+#include "wallpaper/live_pace.h"
 
 #include <chrono>
 #include <cstdint>
@@ -164,6 +165,7 @@ public:
   void prepareForOutputPowerOff(std::function<void(bool)> done);
   void cancelOutputPowerOff();
   void onOutputPowerChanged();
+  void setLiveConditions(const LiveConditions& now);
   /// Outputs were powered back on; keys right after this are wake keys.
   void markOutputsWoke();
 
@@ -218,6 +220,7 @@ private:
   void applyOutputRestriction();
   void applyWallpaperStyleToSurfaces();
   void applyWallpaperPath(LockSurface& surface, const std::string& connectorName) const;
+  void applyLivePace();
   [[nodiscard]] bool isInteractiveOutput(const WaylandOutput& output) const;
   void createInstance(const WaylandOutput& output);
   void chooseTransition();
@@ -298,6 +301,7 @@ private:
   SharedTextureCache* m_textureCache = nullptr;
   SystemBus* m_systemBus = nullptr;
   CompositorPlatform* m_compositorPlatform = nullptr;
+  LiveConditions m_liveConditions;
   ext_session_lock_v1* m_lock = nullptr;
   std::vector<Instance> m_instances;
   std::unordered_map<wl_output*, ScreencopyImage> m_desktopCaptures;

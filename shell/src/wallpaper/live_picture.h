@@ -1,0 +1,70 @@
+#pragma once
+
+#include "core/timer_manager.h"
+#include "render/core/wallpaper_types.h"
+#include "wallpaper/live_pace.h"
+
+#include <chrono>
+#include <memory>
+#include <optional>
+#include <string>
+
+class LiveSceneNode;
+class Node;
+class Surface;
+
+namespace live {
+  struct Scene;
+}
+
+// Plays an animated SVG over the still of it that a surface shows already. The file is read on the worker once the
+// surface has its size; until then, and for a file where nothing moves or that cannot be read, the still stays.
+//
+// It draws a frame only once something moved by about half a pixel, and none while the surface is covered, off or
+// locked: the owner calls tick() from the surface's frame tick (FrameTicks::OnRequest), which stops there.
+class LivePicture {
+public:
+  // `parent` holds the still and nothing above it; the picture fades in over it.
+  LivePicture(Surface& surface, Node& parent);
+  ~LivePicture();
+  LivePicture(const LivePicture&) = delete;
+  LivePicture& operator=(const LivePicture&) = delete;
+
+  // The file whose still is shown; empty while a change of the wallpaper runs.
+  void show(const std::string& path, WallpaperFillMode fillMode);
+  void setPace(const LivePace& pace);
+  void tick();
+
+  // Something draws over all of it: no frame until it does no more.
+  void setCovered(bool covered);
+  // The scene went with the old context.
+  void onGpuReset();
+
+  [[nodiscard]] bool shown() const noexcept { return m_node != nullptr; }
+
+  // The files it may play, by name.
+  [[nodiscard]] static bool takes(const std::string& path);
+
+private:
+  void read();
+  void start(std::shared_ptr<const live::Scene> scene);
+  void drop();
+  void next();
+  void after(double seconds);
+
+  Surface& m_surface;
+  Node& m_parent;
+  LiveSceneNode* m_node = nullptr; // owned by m_parent
+  std::string m_path;
+  WallpaperFillMode m_fillMode = WallpaperFillMode::Crop;
+  LivePace m_pace;
+  int m_width = 0; // px the scene was read for, or is being read for
+  int m_height = 0;
+  std::shared_ptr<int> m_reading; // alive token of the read under way
+  bool m_covered = false;
+  bool m_still = false;           // read: nothing to play in it
+  double m_seconds = 0.0;
+  double m_shownFor = 0.0; // s, while it fades in
+  std::optional<std::chrono::steady_clock::time_point> m_lastTick;
+  Timer m_next;
+};

@@ -5144,6 +5144,7 @@
         "accessibility": "Accessibility",
         "audio": "Audio",
         "authentication": "Authentication",
+        "live": "Live Wallpapers",
         "on-screen-keyboard": "On-Screen Keyboard",
         "removable-media": "Removable Media",
         "desktop": "Desktop",
@@ -5527,6 +5528,20 @@
           "repeat": "Repeat",
           "span": "Span",
           "stretch": "Stretch"
+        },
+        "live-motion": {
+          "calm": "Calm",
+          "normal": "Normal"
+        },
+        "live-play": {
+          "always": "Always",
+          "never": "Never",
+          "plugged-in": "When Plugged In"
+        },
+        "live-smoothness": {
+          "high": "High",
+          "low": "Low",
+          "medium": "Medium"
         },
         "order": {
           "alphabetical": "Alphabetical",
@@ -7265,6 +7280,22 @@
         "fill-mode": {
           "description": "How wallpapers fit the screen",
           "label": "Fill Mode"
+        },
+        "live-motion": {
+          "description": "Calm moves at half the speed",
+          "label": "Motion"
+        },
+        "live-play": {
+          "description": "When a wallpaper that moves plays. Reduce Motion always holds it still",
+          "label": "Play Live Wallpapers"
+        },
+        "live-power-saver": {
+          "description": "Live wallpapers stand still while Power Saver is on",
+          "label": "Pause in Power Saver"
+        },
+        "live-smoothness": {
+          "description": "High draws more often and uses more power",
+          "label": "Smoothness"
         },
         "monitor-directory": {
           "label": "Wallpaper Folder"
@@ -10720,6 +10751,7 @@
       "pattern-invalid": "The pattern is not valid.",
       "pattern-slow": "The pattern takes too long. Make it simpler.",
       "would-be-empty": "The name would be empty."
-    }
+    },
+    "wallpaper-live": "{name}, live"
   }
 }

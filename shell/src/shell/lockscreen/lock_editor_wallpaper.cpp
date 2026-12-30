@@ -1,6 +1,5 @@
 #include "shell/lockscreen/lock_editor_wallpaper.h"
 
-#include "core/files/directory_scanner.h"
 #include "core/files/wallpaper_library.h"
 #include "i18n/i18n.h"
 #include "shell/auth/lock_ink.h"
@@ -78,7 +77,7 @@ namespace {
 } // namespace
 
 bool LockEditorWallpaper::belongs(int tab, const std::filesystem::path& file) {
-  return tab == 0 ? DirectoryScanner::isImagePath(file)
+  return tab == 0 ? wallpaper_library::isPicture(file)
                   : tab == 1 && !lock_wallpaper::liveType(file.string()).empty();
 }
 

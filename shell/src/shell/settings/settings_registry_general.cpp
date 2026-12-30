@@ -272,6 +272,8 @@ namespace settings {
     auto automationRows = generateSchemaEntries(
         wallpaperAutomationRowsSchema(), wallpaperSettings(cfg).automation, {"wallpaper", "automation"}
     );
+    auto liveRows =
+        generateSchemaEntries(wallpaperLiveRowsSchema(), wallpaperSettings(cfg).live, {"wallpaper", "live"});
     const auto fillLeavesSpace = [](const Config& c) {
       return wallpaperSettings(c).fillMode == WallpaperFillMode::Center
           || wallpaperSettings(c).fillMode == WallpaperFillMode::Fit;
@@ -419,6 +421,15 @@ namespace settings {
       ));
     }
     appendGroup(entries, wallpaperRows, "transition");
+    const auto livePlays = SettingVisibility{[](const Config& c) {
+      return wallpaperSettings(c).live.play != WallpaperLiveConfig::Play::Never;
+    }};
+    for (const char* key : {"play", "pause_in_power_saver", "motion", "smoothness"}) {
+      appendRow(entries, liveRows, key);
+      if (entries.back().path.back() == key && std::string_view(key) != "play") {
+        entries.back().visibleWhen = livePlays;
+      }
+    }
     appendRow(entries, automationRows, "enabled");
     {
       static constexpr std::array<double, 8> kIntervals{300, 600, 900, 1800, 3600, 10800, 43200, 86400};

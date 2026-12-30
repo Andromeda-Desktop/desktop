@@ -175,7 +175,14 @@ namespace andromeda {
   }
 
   void SurfaceShadow::setBackdropLuminance(float luminance) {
-    m_backdrop = std::clamp(luminance, 0.0F, 1.0F);
+    // Under this the colour moves by no more than a step of 8 bits. A wallpaper that moves gives a new value for each
+    // frame, and each would cost another frame for a shadow that looks the same.
+    constexpr float kSeen = 0.01F;
+    const float backdrop = std::clamp(luminance, 0.0F, 1.0F);
+    if (m_backdrop && std::abs(backdrop - *m_backdrop) < kSeen) {
+      return;
+    }
+    m_backdrop = backdrop;
     setAlpha(m_alpha);
   }
 

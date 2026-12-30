@@ -1194,6 +1194,28 @@ void LockScreen::suppressEntryTransition() {
   kLog.debug("desktop lock transition suppressed for powered-off outputs");
 }
 
+void LockScreen::setLiveConditions(const LiveConditions& now) {
+  m_liveConditions = now;
+  applyLivePace();
+}
+
+void LockScreen::applyLivePace() {
+  if (m_configService == nullptr || m_instances.empty()) {
+    return;
+  }
+  const auto outputs = m_compositorPlatform != nullptr ? m_compositorPlatform->outputPowerStates()
+                                                       : std::unordered_map<std::string, bool>{};
+  for (const auto& instance : m_instances) {
+    if (instance.surface == nullptr) {
+      continue;
+    }
+    LivePace pace = livePace(wallpaperSettings(m_configService->config()).live, m_liveConditions);
+    const auto power = outputs.find(instance.connectorName);
+    pace.plays = pace.plays && !instance.surface->isBlackout() && (power == outputs.end() || power->second);
+    instance.surface->setLivePace(pace);
+  }
+}
+
 void LockScreen::onOutputPowerChanged() {
   if (m_compositorPlatform == nullptr) {
     return;
@@ -1931,6 +1953,7 @@ void LockScreen::applyWallpaperStyleToSurfaces() {
     );
     instance.surface->setWallpaperFillColor(fillColor);
   }
+  applyLivePace();
 }
 
 void LockScreen::createInstance(const WaylandOutput& output) {
@@ -1997,6 +2020,7 @@ void LockScreen::createInstance(const WaylandOutput& output) {
           .surface = std::move(surface),
       }
   );
+  applyLivePace();
 }
 
 void LockScreen::notifyLockAborted() {

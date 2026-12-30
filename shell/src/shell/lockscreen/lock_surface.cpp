@@ -198,6 +198,8 @@ LockSurface::LockSurface(WaylandConnection& connection, ConfigService* config) :
   m_wallpaper = static_cast<WallpaperNode*>(m_backgroundLayer->addChild(std::move(wallpaper)));
   m_wallpaper->setZIndex(0);
   m_liveWallpaperLayer = m_backgroundLayer->addChild(ui::node({}));
+  m_live = std::make_unique<LivePicture>(*this, *m_liveWallpaperLayer);
+  useLiveTicks();
 
   m_backgroundLayer->addChild(
       ui::box({
@@ -703,6 +705,7 @@ void LockSurface::startRyokuStepping(RyokuScene& ryoku) {
 }
 
 LockSurface::~LockSurface() {
+  m_live.reset();
   invalidateSleepFrame();
   m_aliveGuard.reset();
   releaseCaptureTextures();
@@ -1121,6 +1124,12 @@ void LockSurface::setLiveWallpaper(bool live) {
   requestLayout();
 }
 
+void LockSurface::setLivePace(const LivePace& pace) { m_live->setPace(pace); }
+
+void LockSurface::useLiveTicks() {
+  setFrameTickCallback([this](float) { tickLivePicture(); }, FrameTicks::OnRequest);
+}
+
 void LockSurface::depthMasksChanged() {
   m_clockDepth.forget();
   m_clockGlass.depthChanged();
@@ -1128,7 +1137,8 @@ void LockSurface::depthMasksChanged() {
 }
 
 ClockBackdrop LockSurface::clockBackdrop(float screenWidth, float screenHeight) const {
-  if (m_liveWallpaper || m_shownWallpaperPath.empty() || Style::reduceTransparency()) {
+  // A part of a still in front of the clock would stand over what moves.
+  if (m_liveWallpaper || LivePicture::takes(m_shownWallpaperPath) || m_shownWallpaperPath.empty() || Style::reduceTransparency()) {
     return {};
   }
   return {
@@ -1724,6 +1734,7 @@ void LockSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
   // The copy first: the picture waits for it, so it is there before the first key.
   syncBlurredCopy();
   applyWallpaperTexture();
+  m_live->show(m_wallpaperLease.texture().valid() ? m_shownWallpaperPath : std::string{}, m_wallpaperFillMode);
 
   m_backgroundLayer->setVisible(true);
   m_widgetLayer->setVisible(true);
@@ -3499,6 +3510,9 @@ void LockSurface::applyBackdrop() {
     );
     m_wallpaper->setTransition(WallpaperTransition::Fade, blurred, TransitionParams{});
   }
+  // The copy is of the still: it comes through the picture that moves, which stops under it.
+  m_liveWallpaperLayer->setOpacity(1.0F - blurred);
+  m_live->setCovered(blurred >= 1.0F);
   m_wallpaper->setVisible(!compositorBlurs);
   m_backdrop->setVisible(!compositorBlurs && m_wallpaperFillColor.a > 0.0F);
   applyBackdropDim();
@@ -3590,6 +3604,7 @@ void LockSurface::syncBlurRegion(bool enabled, std::uint32_t width, std::uint32_
 
 void LockSurface::onGpuResourcesInvalidated() {
   invalidateSleepFrame();
+  m_live->onGpuReset();
   const bool exitWasActive = m_transitionPhase == TransitionPhase::Exiting;
   const bool entryWasActive = m_transitionPhase == TransitionPhase::Cover
       || m_transitionPhase == TransitionPhase::FinalPrime

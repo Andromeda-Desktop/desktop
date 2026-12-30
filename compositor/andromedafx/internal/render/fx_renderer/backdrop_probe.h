@@ -23,6 +23,8 @@ void fx_backdrop_probe_mark_part(
     struct fx_backdrop_probe* probe, const pixman_region32_t* part, const struct wlr_box* box
 );
 bool fx_backdrop_probe_outdated(const struct fx_backdrop_probe* probe);
+// The same for a change of the whole backdrop: a poll asks for that pass unless the backdrop's next frame is it.
+void fx_backdrop_probe_mark_changing(struct fx_backdrop_probe* probe);
 // As outdated, and the next poll asks for that pass.
 void fx_backdrop_probe_mark_stale(struct fx_backdrop_probe* probe);
 
@@ -37,6 +39,8 @@ struct fx_backdrop_probe_source {
 
 // The last completed capture read `source`. The cache then holds the same backdrop; a live one may have changed.
 bool fx_backdrop_probe_sampled(const struct fx_backdrop_probe* probe, const struct fx_backdrop_probe_source* source);
+// The last completed capture read the same place of this cache, before the cache was drawn again.
+bool fx_backdrop_probe_sampled_older(const struct fx_backdrop_probe* probe, const struct fx_backdrop_probe_source* source);
 
 /** Queues the probe and flushes it alone: no other probe may be queued. */
 void fx_backdrop_probe_capture(

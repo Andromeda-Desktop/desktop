@@ -1029,6 +1029,14 @@ test = "tests/e2e/wallpaper_panel_v2.sh"
 build = "shell"
 
 [[feature]]
+name = "live wallpaper"
+keywords = ["live wallpaper", "animated wallpaper", "moving wallpaper", "svg animation", "smil"]
+module = "shell"
+entry = ["shell/src/wallpaper/live_picture.cpp", "shell/src/wallpaper/live_pace.h", "andromeda-ui/src/render/live/live_svg.cpp", "andromeda-ui/src/render/live/live_scene.h", "andromeda-ui/src/render/programs/live_scene_program.cpp"]
+test = "shell/tests/live_render_test.cpp"
+build = "shell"
+
+[[feature]]
 name = "desktop icons and widgets"
 keywords = ["desktop icons", "desktop widgets", "desktop files", "icons on desktop"]
 module = "shell"
