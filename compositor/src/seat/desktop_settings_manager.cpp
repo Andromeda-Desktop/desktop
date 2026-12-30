@@ -14,6 +14,8 @@
 #include "policy/server_requests.h"
 #include "seat/keybinds.h"
 #include "settings/keybind_parse.h"
+#include "surface/client_protocols.h"
+#include "surface/dsk_surface.h"
 #include "wlr.h"
 #include "workspace/workspace.h"
 
@@ -274,6 +276,11 @@ namespace andromeda {
     std::vector<std::pair<std::string, ManagedSettingValue>> flat = m_commits.overlay();
     if (flat != m_appliedOverlay) {
       setManagedRuntimeOverlay(flat);
+      for (const auto& [key, value] : flat) {
+        if (const auto* scale = std::get_if<double>(&value); scale != nullptr && key == "appearance.ui_scale") {
+          m_context.model.protocols.dskSurfaces->setInterfaceScale(*scale);
+        }
+      }
       m_appliedOverlay = std::move(flat);
       reload = true;
     }

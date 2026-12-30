@@ -166,7 +166,15 @@ configure() {
   [[ -n ${CC_LD:-} ]] || ! command -v mold > /dev/null || export CC_LD=mold CXX_LD=mold
   case $m in
     compositor | portal) (cd "$m" && just configure debug) ;;
-    shell) tools/build.sh meson setup "$dir" shell --buildtype=debugoptimized -Dtests=enabled ;;
+    shell)
+      # clang takes a third more time for the shell's files and half of GCC's memory (shell/meson.build). Below 12 GB
+      # tools/build.sh can run so few GCC jobs that clang is faster.
+      if [[ -z ${CC:-}${CXX:-} ]] && command -v clang++ > /dev/null &&
+        (($(awk '$1 == "MemTotal:" { print int($2 / 1024) }' /proc/meminfo) < 12000)); then
+        export CC=clang CXX=clang++
+      fi
+      tools/build.sh meson setup "$dir" shell --buildtype=debugoptimized -Dtests=enabled
+      ;;
     files) tools/build.sh meson setup "$dir" apps/files --buildtype=debugoptimized ;;
     terminal) tools/build.sh meson setup "$dir" apps/terminal ;;
     andromeda-app-kit | indexer) tools/build.sh meson setup "$dir" "$m" ;;
@@ -504,6 +512,12 @@ case ${1:-} in
   parse-build) parse_build "$2" "$3" ;;
   parse-meson) parse_meson "$2" ;;
   parse-cargo) parse_cargo "$2" "$3" ;;
+  report-meson)
+    json=$3 log=$4 rc=$5
+    [ -s "$json" ] || { fallback "$log"; echo "test $2: FAILED (no test ran) log=$log"; exit 1; }
+    out=$(parse_meson "$json")
+    full_run=1 summarize "$2" "$log" "$rc" "$out" "${6:-.}"
+    ;;
   report-cargo) report_cargo "$2" "$3" "$4" "$5" ;;
   *) echo "usage: tools/quiet.sh build|test <module> [filter] [--force] | check"; exit 2 ;;
 esac
