@@ -214,7 +214,7 @@ async fn start(tree: Tree) -> Fixture {
     }
     let bus = builder.build().await.unwrap();
     let listener = UnixListener::bind(dir.path().join("andromeda-provider-test.sock")).unwrap();
-    let broker = Command::new(env!("CARGO_BIN_EXE_andromeda-agentd"))
+    let broker = Command::new(env!("CARGO_BIN_EXE_andromeda-agent-broker"))
         .env("DBUS_SESSION_BUS_ADDRESS", &address)
         .env("XDG_RUNTIME_DIR", dir.path())
         .env("RUST_LOG", "debug")

@@ -62,7 +62,9 @@
 
 namespace {
   constexpr Logger kLog("main");
+  // Reads setup files in a sandbox.
   constexpr const char* kSetupHelper = "/usr/lib/andromeda/andromeda-setup";
+  constexpr const char* kAgentHelper = "/usr/lib/andromeda/andromeda-agent-broker";
 
   int validateConfig(int argc, char** argv) {
     const char* configPath = nullptr;
@@ -150,10 +152,10 @@ namespace {
     return EXIT_SUCCESS;
   }
 
-  // Becomes andromeda-setup, which reads setup files in a sandbox; returns only when it does not start.
-  int runSetup(char** argv) {
-    execv(kSetupHelper, argv);
-    std::println(stderr, "error: cannot start {}: {}", kSetupHelper, std::strerror(errno));
+  // Becomes `helper`, which gets the same arguments; returns only when it does not start.
+  int runHelper(const char* helper, char** argv) {
+    execv(helper, argv);
+    std::println(stderr, "error: cannot start {}: {}", helper, std::strerror(errno));
     return EXIT_FAILURE;
   }
 
@@ -203,6 +205,12 @@ namespace {
       row("subscribe <event>[,<event>…]", "stream events as JSON lines");
       std::println(stream, "{:>33}{}", "", "events: " + names);
     }
+
+    heading("Agents and scripts");
+    row("actions [--json]", "list the actions of the desktop and its apps");
+    row("act <action> [--arg value]...", "run an action");
+    row("state [path]", "print the desktop's state as JSON, such as windows");
+    row("mcp", "serve this desktop to an agent over MCP, on stdin and stdout");
 
     heading("Configuration, without a running compositor");
     row("config validate [-c <config>]", "check the config file");
@@ -390,7 +398,11 @@ int main(int argc, char** argv) {
       return help ? EXIT_SUCCESS : EXIT_FAILURE;
     }
     if (std::strcmp(argv[1], "setup") == 0) {
-      return runSetup(argv + 1);
+      return runHelper(kSetupHelper, argv + 1);
+    }
+    if (constexpr std::array<std::string_view, 4> kAgentCommands{"act", "state", "actions", "mcp"};
+        std::ranges::contains(kAgentCommands, std::string_view(argv[1]))) {
+      return runHelper(kAgentHelper, argv);
     }
     if (std::strcmp(argv[1], "help") == 0 || std::strcmp(argv[1], "-h") == 0 || std::strcmp(argv[1], "--help") == 0) {
       printHelp(stdout);

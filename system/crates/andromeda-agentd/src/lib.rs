@@ -1,6 +1,7 @@
 //! Agent broker: routes client calls to desktop providers and answers state queries from its cache.
 
 mod client;
+pub mod front;
 pub mod idl;
 mod look;
 mod proto;

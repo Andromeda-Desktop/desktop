@@ -267,6 +267,9 @@ package_andromeda-system-git() {
     "$pkgdir/usr/lib/systemd/user/andromeda-picture-text.service"
   install -Dm644 desktop/system/data/org.andromeda.PictureText1.xml \
     "$pkgdir/usr/share/dbus-1/interfaces/org.andromeda.PictureText1.xml"
+  # Off until the user enables the socket: whoever reaches it sees and controls the desktop.
+  install -Dm755 desktop/system/target/release/andromeda-agent-broker "$pkgdir/usr/lib/andromeda/andromeda-agent-broker"
+  install -Dm644 -t "$pkgdir/usr/lib/systemd/user" desktop/system/data/andromeda-agentd.{socket,service}
   install -Dm755 desktop/system/target/release/andromeda-setup "$pkgdir/usr/lib/andromeda/andromeda-setup"
   install -Dm644 desktop/system/data/org.andromeda.files.policy "$pkgdir/usr/share/polkit-1/actions/org.andromeda.files.policy"
   install -Dm644 desktop/system/data/org.andromeda.FileOps1.service \

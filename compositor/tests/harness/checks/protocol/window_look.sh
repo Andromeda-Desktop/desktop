@@ -4,7 +4,7 @@
 # at most a quarter of the pixels of ten whole pictures.
 set -euo pipefail
 
-readonly AGENTD=${ANDROMEDA_AGENTD:-$ANDROMEDA_REPO/../system/target/debug/andromeda-agentd}
+readonly AGENTD=${ANDROMEDA_AGENTD:-$ANDROMEDA_REPO/../system/target/debug/andromeda-agent-broker}
 if [[ ! -x $AGENTD ]]; then
   echo "SKIP: needs andromeda-agentd (cargo build -p andromeda-agentd, or ANDROMEDA_AGENTD)"
   exit 0
