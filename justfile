@@ -171,7 +171,7 @@ core-check *flags:
 map-check:
     @tools/tests/map_test.sh
 
-# Regression counts of a built shell against tests/counts-limits.tsv, in its own headless session: `just counts build`; --update lowers the limits.
+# Regression counts of a built shell against tests/counts-limits.tsv, in its own headless session: `just counts build/subprojects/shell`; --update lowers the limits.
 counts *args:
     @tests/counts.sh {{args}}
 
