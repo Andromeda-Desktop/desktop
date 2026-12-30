@@ -273,7 +273,7 @@ void AuthChrome::layoutFoot(Renderer& renderer, float sw, float y, float s) {
     for (std::size_t i = 0; i < faces; ++i) {
       m_faceRims[i]->setVisible(faces > 1);
       m_faceRims[i]->setPosition(faceX - rim, top - rim);
-      m_faceRims[i]->setSize(size + 2.0F * rim, size + 2.0F * rim);
+      m_faceRims[i]->setSize(size + 2.0F * kFaceRim * s, size + 2.0F * kFaceRim * s);
       m_faceRims[i]->setStyle(RoundedRectStyle{.fill = lock_ink::popover(), .radius = size * 0.5F + rim});
       m_faces[i].layout(renderer, m_state.people[i], faceX, top, size, lock_ink::popover(), lock_ink::success());
       faceX += std::round((i + 1 < faces ? kFaceStep : kFace) * s);
@@ -452,11 +452,11 @@ void AuthChrome::layoutControls(float s) {
   m_ring->setVisible(m_focus.has_value());
   if (m_focus) {
     const Rect rect = rectOf(*m_focus);
-    const float out = 2.0F * s;
+    const float out = Style::focusRingGap * s;
     m_ring->setPosition(rect.x - out, rect.y - out);
-    m_ring->setSize(rect.w + 2.0F * out, rect.h + 2.0F * out);
+    m_ring->setSize(rect.w + out + out, rect.h + out + out);
     m_ring->setStyle(RoundedRectStyle{
-        .fill = Color{.a = 0.0F}, .border = lock_ink::ink1(), .radius = rect.h * 0.5F + out, .borderWidth = 2.0F * s
+        .fill = Color{.a = 0.0F}, .border = lock_ink::ink1(), .radius = rect.h * 0.5F + out, .borderWidth = Style::focusRingWidth * s
     });
   }
 }
