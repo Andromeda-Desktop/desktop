@@ -395,6 +395,7 @@ namespace andromeda {
   }
 
   void Cursor::handleOutputLayoutChange() {
+    followLoginPlace();
     hoverWarped();
     m_context.model.effects.forgetPointerOutput();
     forwardEffectPointer();
@@ -982,7 +983,46 @@ namespace andromeda {
     return true;
   }
 
+  void Cursor::followLoginPlace() {
+    if (!m_followsLoginPlace) {
+      return;
+    }
+    std::optional<LoginPointerPlace> best;
+    for (const auto& output : m_context.model.screens.all()) {
+      const std::optional<Output::HandedPointer> handed = output->loginPointer();
+      wlr_box box{};
+      wlr_output_layout_get_box(m_context.model.screens.layout(), output->wlr(), &box);
+      const auto scale = static_cast<float>(handed ? handed->scale : 1.0);
+      if (!handed || wlr_box_empty(&box) || !wlr_xcursor_manager_load(m_xcursorManager, scale)) {
+        continue;
+      }
+      // The plane says where the picture is, not where it points: the login screen's pointer is taken for this arrow.
+      const wlr_xcursor* arrow = wlr_xcursor_manager_get_xcursor(m_xcursorManager, "default", scale);
+      if (arrow == nullptr || arrow->image_count == 0) {
+        continue;
+      }
+      std::optional<LoginPointerPlace> place = loginPointerPlace(
+          handed->pointer, static_cast<int>(arrow->images[0]->hotspot_x),
+          static_cast<int>(arrow->images[0]->hotspot_y), handed->scale, handed->transform
+      );
+      // Beside an edge the picture shows on two outputs; the hot spot is on one.
+      if (place && (!best || (place->inside && !best->inside))) {
+        place->x += box.x;
+        place->y += box.y;
+        best = place;
+      }
+    }
+    if (!best) {
+      return;
+    }
+    m_hasLoginPlace = true;
+    wlr_cursor_warp_closest(m_cursor, nullptr, best->x, best->y);
+    setXcursor("default");
+    forwardEffectPointer();
+  }
+
   void Cursor::warpTo(double lx, double ly, bool allowFocusChange) {
+    leaveLoginPlace();
     // A compositor warp is not pointer activity: a cursor hidden by typing or inactivity stays hidden.
     if (!m_cursorHidden) {
       noteActivity();
@@ -1116,6 +1156,7 @@ namespace andromeda {
 
   void Cursor::handleMotion(void* data) {
     auto* event = static_cast<wlr_pointer_motion_event*>(data);
+    leaveLoginPlace();
     if (m_context.requests.desktopCovered()) {
       moveOverLoginPicture(&event->pointer->base, event->delta_x, event->delta_y);
       return;
@@ -1167,6 +1208,7 @@ namespace andromeda {
 
   void Cursor::handleMotionAbsolute(void* data) {
     auto* event = static_cast<wlr_pointer_motion_absolute_event*>(data);
+    leaveLoginPlace();
     if (m_context.requests.desktopCovered()) {
       double lx = 0;
       double ly = 0;

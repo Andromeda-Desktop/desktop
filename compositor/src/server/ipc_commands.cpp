@@ -1953,20 +1953,35 @@ namespace andromeda {
   }
 
   nlohmann::json IpcCommands::loginPictureForTest(Server& server, std::string_view arg) {
-    if (arg != "hold" && arg != "show") {
-      return nlohmann::json{{"err", "expected hold or show"}};
+    std::istringstream input{std::string(arg)};
+    std::string action;
+    std::string pointerOutput;
+    wlr_box plane{};
+    input >> action;
+    const bool pointed = static_cast<bool>(input >> pointerOutput);
+    if ((action != "hold" && action != "show")
+        || (pointed && !(input >> plane.x >> plane.y >> plane.width >> plane.height))) {
+      return nlohmann::json{{"err", "expected show or hold [<output> <x> <y> <w> <h>]"}};
     }
     for (const auto& output : server.outputs()) {
-      if (arg == "show") {
+      if (action == "show") {
         output->releaseLoginPictureForTest();
-      } else if (!output->holdLoginPictureForTest()) {
+        continue;
+      }
+      std::optional<LoginPointer> pointer;
+      if (output->wlr()->name == pointerOutput) {
+        pointer = {.plane = plane, .modeWidth = output->wlr()->width, .modeHeight = output->wlr()->height};
+      }
+      if (!output->holdLoginPictureForTest(pointer)) {
         return nlohmann::json{{"err", "no picture to hold"}};
       }
     }
-    if (arg == "hold") {
+    if (action == "hold") {
       server.keyboards().clearFocus();
+      server.cursor()->followLoginPlaceForTest();
     }
-    return nlohmann::json{{"ok", nullptr}};
+    const wlr_cursor* cursor = server.cursor()->wlr();
+    return nlohmann::json{{"ok", {{"x", cursor->x}, {"y", cursor->y}, {"image", server.cursor()->xcursorNameForTest()}}}};
   }
 
   nlohmann::json IpcCommands::lockKeysForTest(Server& server, std::string_view arg) {
@@ -2352,8 +2367,9 @@ namespace andromeda {
        IpcCommandGroup::Harness, true, &IpcCommands::animationCaptureFail, nullptr},
       {"lock-hide-test", "<on|off>", "hide the lock surfaces from the scene, so their frame callbacks go unanswered",
        IpcCommandGroup::Harness, true, &IpcCommands::lockHideForTest, nullptr},
-      {"login-picture-test", "<hold|show>",
-       "cover the desktop as the login screen's last picture does, or cross into the desktop (harness only)",
+      {"login-picture-test", "<hold [<output> <x> <y> <w> <h>]|show>",
+       "cover the desktop as the login screen's last picture does, with its pointer's plane on one output, or cross into "
+       "the desktop; prints where the pointer is (harness only)",
        IpcCommandGroup::Harness, true, &IpcCommands::loginPictureForTest, nullptr},
       {"lock-keys-test", "<caps|none>",
        "set the lock-key state sent to the shell, as a physical keyboard would (harness only)",

@@ -70,6 +70,8 @@ namespace andromeda {
       uint32_t fb = 0;
       uint64_t zpos = 0;
       bool coversMode = false;
+      bool cursor = false;
+      wlr_box box{};
       uint32_t fbProperty = 0;
       uint32_t crtcProperty = 0;
     };
@@ -132,6 +134,8 @@ namespace andromeda {
               const uint64_t value = props->prop_values[p];
               if (name == "zpos") {
                 entry.zpos = value;
+              } else if (name == "type") {
+                entry.cursor = value == DRM_PLANE_TYPE_CURSOR;
               } else if (name == "CRTC_X") {
                 x = value;
               } else if (name == "CRTC_Y") {
@@ -150,6 +154,13 @@ namespace andromeda {
             drmModeFreeObjectProperties(props);
           }
           entry.coversMode = x == 0 && y == 0 && w == mode.hdisplay && h == mode.vdisplay;
+          // CRTC_X and CRTC_Y are signed.
+          entry.box = {
+              .x = static_cast<int>(static_cast<int64_t>(x)),
+              .y = static_cast<int>(static_cast<int64_t>(y)),
+              .width = static_cast<int>(w),
+              .height = static_cast<int>(h),
+          };
           planes.push_back(entry);
         }
         drmModeFreePlane(plane);
@@ -193,8 +204,8 @@ namespace andromeda {
 
     // GETFB2 on the topmost plane that fills this output's CRTC (with libliftoff the greeter's frame can sit on an
     // overlay above a stale primary), exported as dmabuf fds. GEM handles are closed again: the fds keep the buffer
-    // alive after the next commit replaces it.
-    wlr_buffer* exportCrtcFrame(wlr_output* output) {
+    // alive after the next commit replaces it. `pointer` takes the pointer's plane of the same moment.
+    wlr_buffer* exportCrtcFrame(wlr_output* output, std::optional<LoginPointer>& pointer) {
       drmModeModeInfo mode{};
       const auto [fd, crtcId] = outputCrtc(output, &mode);
       if (crtcId == 0) {
@@ -206,6 +217,9 @@ namespace andromeda {
         if (plane.coversMode && (fbId == 0 || plane.zpos >= top)) {
           fbId = plane.fb;
           top = plane.zpos;
+        }
+        if (plane.cursor) {
+          pointer = {.plane = plane.box, .modeWidth = mode.hdisplay, .modeHeight = mode.vdisplay};
         }
       }
       drmModeFB2* fb = fbId != 0 ? drmModeGetFB2(fd, fbId) : nullptr;
@@ -246,7 +260,7 @@ namespace andromeda {
       return &held->base;
     }
 #else
-    wlr_buffer* exportCrtcFrame(wlr_output*) { return nullptr; }
+    wlr_buffer* exportCrtcFrame(wlr_output*, std::optional<LoginPointer>&) { return nullptr; }
 #endif
 
   } // namespace
@@ -313,8 +327,9 @@ namespace andromeda {
     return step / 1000.0;
   }
 
-  std::unique_ptr<HeldFrame> HeldFrame::capture(wlr_output* output, wlr_scene_tree* parent) {
-    wlr_buffer* buffer = exportCrtcFrame(output);
+  std::unique_ptr<HeldFrame>
+  HeldFrame::capture(wlr_output* output, wlr_scene_tree* parent, std::optional<LoginPointer>& pointer) {
+    wlr_buffer* buffer = exportCrtcFrame(output, pointer);
     if (buffer == nullptr) {
       return nullptr;
     }

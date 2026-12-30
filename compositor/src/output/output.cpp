@@ -236,7 +236,7 @@ namespace andromeda {
     }
     // Before the first commit: the greeter's frame is still on the CRTC and stays on screen through the modeset.
     if (HeldFrame::loginHandoff() && m_model.ports.outputPolicy->awaitingFirstPicture()) {
-      m_heldFrame = HeldFrame::capture(m_output, m_model.layers.heldFrame());
+      m_heldFrame = HeldFrame::capture(m_output, m_model.layers.heldFrame(), m_loginPointer);
     }
     if (m_heldFrame != nullptr) {
       m_heldFramePhase = HeldFramePhase::Holding;
@@ -1317,12 +1317,29 @@ namespace andromeda {
         && m_heldFrame->bufferHeight() == height;
   }
 
+  double Output::stagedScale(const wlr_output_state* staged) const {
+    const float scale =
+        staged != nullptr && (staged->committed & WLR_OUTPUT_STATE_SCALE) != 0 ? staged->scale : m_output->scale;
+    return scale > 0.0F ? scale : 1.0;
+  }
+
+  std::optional<Output::HandedPointer> Output::loginPointer() const {
+    if (!m_loginPointer.has_value()) {
+      return std::nullopt;
+    }
+    const wlr_output_state* staged = m_configuredSubmit.has_value() ? &m_configuredSubmit->state : nullptr;
+    const bool turns = staged != nullptr && (staged->committed & WLR_OUTPUT_STATE_TRANSFORM) != 0;
+    return HandedPointer{
+        .pointer = *m_loginPointer,
+        .scale = stagedScale(staged),
+        .transform = turns ? staged->transform : m_output->transform,
+    };
+  }
+
   void Output::placeHeldFrame(const wlr_output_state* staged) {
     // The next frame renders at the staged scale, which the output does not have until that commit lands
     // (1.0 before the first one): a box from the old scale draws the held frame zoomed.
-    const float stagedScale =
-        staged != nullptr && (staged->committed & WLR_OUTPUT_STATE_SCALE) != 0 ? staged->scale : m_output->scale;
-    const double scale = stagedScale > 0.0F ? stagedScale : 1.0;
+    const double scale = stagedScale(staged);
     m_heldFrame->setBox(
         m_sceneOutput->x, m_sceneOutput->y, static_cast<int>(std::lround(m_heldFrame->bufferWidth() / scale)),
         static_cast<int>(std::lround(m_heldFrame->bufferHeight() / scale))
@@ -1736,7 +1753,7 @@ namespace andromeda {
   }
 
 #ifdef ANDROMEDA_TEST_IPC
-  bool Output::holdLoginPictureForTest() {
+  bool Output::holdLoginPictureForTest(std::optional<LoginPointer> pointer) {
     dropHeldFrame();
     if (m_output->swapchain == nullptr) {
       return false;
@@ -1750,6 +1767,7 @@ namespace andromeda {
     if (m_heldFrame == nullptr) {
       return false;
     }
+    m_loginPointer = pointer;
     m_heldFramePhase = HeldFramePhase::Holding;
     m_heldFrameTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_model.device.display()), onHeldFrameTimer, this);
     placeHeldFrame(nullptr);

@@ -2358,6 +2358,7 @@ namespace andromeda {
     if (desktopCovered()) {
       return;
     }
+    m_cursor->leaveLoginPlace();
     // An output can drop its picture in the middle of a commit, and a focus change decides about HDR and draws anew.
     if (!m_sessionState.stopping() && m_loginFocusIdle == nullptr) {
       m_loginFocusIdle = wl_event_loop_add_idle(wl_display_get_event_loop(m_device.display()), onLoginFocusIdle, this);
@@ -2398,6 +2399,9 @@ namespace andromeda {
     } else if (self->m_inputStart == InputStart::PointersOnly) {
       self->m_inputStart = InputStart::Started;
       wlr_libinput_backend_pointers_only(self->m_libinputBackend, false);
+    }
+    if (!self->desktopCovered()) {
+      self->m_cursor->leaveLoginPlace();
     }
     return 0;
   }
@@ -2763,9 +2767,10 @@ namespace andromeda {
     }
 
     // Move the mouse cursor to the first output with "focus_at_startup" enabled, if any.
+    // A pointer the login screen left stays where it is.
     for (const auto& output : outputs()) {
       const OutputRule* rule = findOutputRule(config(), output->identity());
-      if (rule == nullptr || !rule->focusAtStartup || !output->desktopEnabled()) {
+      if (rule == nullptr || !rule->focusAtStartup || !output->desktopEnabled() || m_cursor->hasLoginPlace()) {
         continue;
       }
       wlr_box box{};

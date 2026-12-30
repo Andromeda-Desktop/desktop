@@ -207,6 +207,7 @@ namespace andromeda {
       wlr_output_set_name(output, m_pendingOutputName.c_str());
     }
     m_screens.add(std::make_unique<Output>(m_model, output));
+    m_cursor->followLoginPlace();
     applyConfiguredMirrors();
     m_displaced.scheduleRestore();
     markDirty(Dirty::Backdrop | Dirty::Banner | Dirty::QuitConfirm);

@@ -256,6 +256,11 @@ namespace andromeda {
     // tracking, idle) without letting pointer crossing replace an explicit keyboard-focus choice. Output actions use it
     // so the cursor reaches the target monitor while the window the action focused keeps its focus.
     void warpToPreservingFocus(double lx, double ly);
+    // Shows the pointer where the login screen left it, on whatever part of the layout that is now.
+    void followLoginPlace();
+    // From here on the pointer has its own place.
+    void leaveLoginPlace() { m_followsLoginPlace = false; }
+    [[nodiscard]] bool hasLoginPlace() const { return m_hasLoginPlace; }
     // Where a view rests once pending arrangement settles, in layout coordinates.
     wlr_box viewTargetBox(View& view);
     void cancelStaleTiledResize() override;
@@ -293,6 +298,10 @@ namespace andromeda {
       return m_activeXcursorName.empty() ? std::string{} : std::string(effectiveXcursor(m_activeXcursorName.c_str()));
     }
     [[nodiscard]] std::optional<RenderedCursorStateForTest> renderedCursorStateForTest() const;
+    void followLoginPlaceForTest() {
+      m_followsLoginPlace = true;
+      followLoginPlace();
+    }
     [[nodiscard]] double magnificationForTest() const { return m_largePointer.magnification(); }
 #endif
 
@@ -639,6 +648,8 @@ namespace andromeda {
     // Presses consumed by config binds or ignored during an interactive move;
     // their release is swallowed too, even if the grab ended first.
     std::vector<uint32_t> m_swallowedButtons;
+    bool m_followsLoginPlace = true;
+    bool m_hasLoginPlace = false;
     // Whoever took the press: a client, a grab or the overview. Two mice can hold the same button.
     struct HeldButton {
       const wlr_input_device* device;
