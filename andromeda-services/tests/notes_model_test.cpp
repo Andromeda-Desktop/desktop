@@ -8,9 +8,11 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <glib.h>
+#include <limits>
 #include <map>
 #include <optional>
 #include <print>
@@ -1113,12 +1115,32 @@ namespace {
     check(webAddress("HTTPS://a") && !webAddress("javascript:x") && !webAddress("http:"), "web addresses");
     check(targetPath("a%20b.png#x") == std::optional<fs::path>("a b.png"), "a path");
     check(!targetPath("ftp://x") && !targetPath("#x") && !targetPath("file:///etc/passwd"), "not a path");
-    // A line of openings must not take the square of its length.
-    std::string openings;
-    for (int i = 0; i < 100000; ++i) {
-      openings += "[a](";
+    const auto openings = [](int count) {
+      std::string line;
+      for (int i = 0; i < count; ++i) {
+        line += "[a](";
+      }
+      return line;
+    };
+    check(links(openings(100000)).empty(), "unclosed links");
+    // One long line costs what eight lines of an eighth cost; with the square of the length, up to eight times that.
+    // The least processor time of goes in turn, so that other programs and a change of clock speed do not count.
+    const auto cost = [](const std::string& line, int times) {
+      const std::clock_t start = std::clock();
+      for (int i = 0; i < times; ++i) {
+        (void)links(line);
+      }
+      return std::max(std::clock() - start, std::clock_t{1});
+    };
+    const std::string whole = openings(800);
+    const std::string eighth = openings(100);
+    std::clock_t one = std::numeric_limits<std::clock_t>::max();
+    std::clock_t eight = one;
+    for (int go = 0; go < 20; ++go) {
+      one = std::min(one, cost(whole, 25));
+      eight = std::min(eight, cost(eighth, 200));
     }
-    check(links(openings).empty(), "unclosed links");
+    check(one < 3 * eight, "a line of openings takes the square of its length: " + std::to_string(one) + " to " + std::to_string(eight));
   }
 
 } // namespace
