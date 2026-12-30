@@ -38,10 +38,6 @@ apt_install() {
 # Adds the signed RPM repository at $1 and installs Andromeda using $2 (dnf or zypper).
 rpm_install() {
   local baseurl=$1 mgr=$2 key_file
-  if [[ -z $baseurl ]]; then
-    echo "The RPM repository for ${PRETTY_NAME:-$ID} is not published yet." >&2
-    exit 1
-  fi
   key_file=$(fetch_key)
   sudo install -D -m 644 "$key_file" /etc/pki/rpm-gpg/RPM-GPG-KEY-andromeda
   sudo rpm --import "$key_file"
@@ -107,10 +103,10 @@ case $ID in
     ;;
   fedora)
     [[ $VERSION_ID == 45 ]] || { echo "Andromeda needs Fedora 45 (this is Fedora $VERSION_ID)." >&2; exit 1; }
-    rpm_install "${ANDROMEDA_RPM_REPO:-}" dnf
+    rpm_install https://github.com/Andromeda-Desktop/desktop/releases/download/rpm/fedora-45 dnf
     ;;
   opensuse-tumbleweed)
-    rpm_install "${ANDROMEDA_RPM_REPO:-}" zypper
+    rpm_install https://github.com/Andromeda-Desktop/desktop/releases/download/rpm/tumbleweed zypper
     ;;
   *)
     echo "Andromeda supports Arch Linux, Ubuntu 26.04, Debian testing/sid, Kali, Fedora 45 and openSUSE Tumbleweed (this is ${PRETTY_NAME:-$ID})." >&2

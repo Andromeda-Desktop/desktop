@@ -4,6 +4,7 @@
 !deb-build.sh
 !pkg-build.sh
 !model-deb.sh
+!model-rpm.sh
 !picture-text-models/
 picture-text-models/*
 !picture-text-models/PKGBUILD

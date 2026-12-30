@@ -16,7 +16,7 @@
 %global pkg_gst_pipewire pipewire-gstreamer
 # Fedora ships no gstreamer1-libav or scrcpy without outside repositories.
 %global pkg_gst_libav %{nil}
-%global pkg_scrcpy %{nil}
+%global scrcpy_required 0
 %global pkg_fonts_noto google-noto-sans-fonts
 %global pkg_fonts_urw urw-base35-fonts
 %global pkg_va_driver libva-intel-media-driver
@@ -46,7 +46,7 @@
 %global pkg_gst_bad gstreamer-plugins-bad
 %global pkg_gst_pipewire gstreamer-plugin-pipewire
 %global pkg_gst_libav gstreamer-plugins-libav
-%global pkg_scrcpy scrcpy
+%global scrcpy_required 1
 %global pkg_fonts_noto google-noto-sans-fonts
 %global pkg_fonts_urw urw-base35-fonts
 %global pkg_va_driver intel-media-driver
@@ -272,8 +272,10 @@ Requires:       andromeda-picture-text-models
 Requires:       andromeda-depth-model
 Requires:       gnome-keyring
 Requires:       %{pkg_pam_keyring}
-%if "%{pkg_scrcpy}" != ""
-Requires:       %{pkg_scrcpy}
+%if %{scrcpy_required}
+Requires:       scrcpy
+%else
+Recommends:     scrcpy
 %endif
 Requires:       android-tools
 Requires:       %{pkg_pipewire_pulse}
