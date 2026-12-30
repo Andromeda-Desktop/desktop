@@ -101,6 +101,7 @@
 #include "util/main_loop_worker.h"
 #include "util/private_state_file.h"
 #include "util/surface_client.h"
+#include "view/game_identity.h"
 #include "view/close_snapshots.h"
 #include "view/popup.h"
 #include "view/view.h"
@@ -1317,6 +1318,9 @@ namespace andromeda {
       if (View* view = View::fromSurface(wlr_surface_get_root_surface(surface))) {
         view->refreshCaptureHidden();
       }
+      if (m_overview != nullptr) {
+        m_overview->guardDeckPictures();
+      }
       // The screen stays as it is, but what a capture may show of it changed.
       for (const auto& output : outputs()) {
         if (outputCaptureListening(output->wlr())) {
@@ -1330,6 +1334,9 @@ namespace andromeda {
     });
     m_protocols.dskSurfaces->setCaptureExclusionHandler([this](wlr_surface* surface) {
       syncCaptureExclusion(surface);
+      if (m_overview != nullptr) {
+        m_overview->guardDeckPictures();
+      }
     });
     m_protocols.dskSurfaces->setLaunchFromHandler(
         [this](wl_client* /*client*/, wlr_surface* surface, const wlr_box& box) { setLaunchFrom(surface, box); }
@@ -1704,6 +1711,23 @@ namespace andromeda {
     }
   }
 
+  void Server::findGameEntry(const std::string& appId) {
+    if (m_sessionState.stopping()) {
+      return;
+    }
+    if (m_gameEntries == nullptr) {
+      m_gameEntries = std::make_unique<MainLoopWorker>(wl_display_get_event_loop(m_device.display()), "andro-games");
+    }
+    m_gameEntries->post<bool>([appId] { return desktopEntryIsGame(appId); }, [this, appId](bool found) {
+      if (!found) {
+        return;
+      }
+      for (const auto& view : views()) {
+        view->gameEntryFound(appId);
+      }
+    });
+  }
+
   View* Server::fullscreenGame() const {
     if (sessionLocked()) {
       return nullptr;
@@ -1735,6 +1759,7 @@ namespace andromeda {
     m_keyboards->stopSystemKeymap();
     setFileWriteDonePoster({});
     m_fileWriteDone.reset();
+    m_gameEntries.reset();
     m_layerShellPermissions.reset();
     scanout_keeper::finishRelease();
     if (m_cursor != nullptr) {

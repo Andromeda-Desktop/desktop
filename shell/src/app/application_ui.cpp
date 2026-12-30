@@ -982,6 +982,7 @@ void Application::initShellFocus() {
   m_shellFocus->setSurfaces(shell_focus::Area::Dock, &m_dock);
   m_shellFocus->setSurfaces(shell_focus::Area::Banner, &m_liveActivity);
   m_bar.setRowsChangedCallback([this] { m_shellFocus->rowsChanged(); });
+  m_bar.setPointerCallback([this](const shell::PointerOnBar& pointer) { m_dock.onBarPointer(pointer); });
   m_dock.setRowsChangedCallback([this] { m_shellFocus->rowsChanged(); });
   m_liveActivity.setRowsChangedCallback([this] { m_shellFocus->rowsChanged(); });
 }
@@ -1097,6 +1098,11 @@ void Application::initNotificationAndOsd() {
   m_liveActivity.setClipboard(&clipboardService());
   m_liveActivity.setVisibilityCallback([this](wl_output* output, bool visible) { m_bar.setCenterIslandHidden(output, visible); });
   m_liveActivity.setSpaceProvider([this](wl_output* output) { return m_bar.centerIslandSpace(output); });
+  m_liveActivity.setBannerCorner(
+      [this](wl_output* output) { return m_bar.bannerSpace(output); },
+      [this](wl_output* output) { return bannerCornerTaken(output); }
+  );
+  m_liveActivity.setPointerCallback([this](const shell::PointerOnBar& pointer) { m_bar.onClockPointer(pointer); });
   m_liveActivity.setCoverCallback([this](wl_output* output, bool covered) { m_bar.setCenterCovered(output, covered); });
   m_liveActivity.setClockWidthCallback([this](wl_output* output, float width) { m_bar.setClockWidth(output, width); });
   m_liveActivity.setTransitionPredicate([this](wl_output* output) { return m_bar.isTransitioning(output); });
@@ -1250,13 +1256,52 @@ void Application::initNotificationAndOsd() {
     return capture::CornerTaken{
         .bottom = std::max(
             m_bar.bottomReserved(output) + m_dock.bottomReach(output),
-            m_recordingInterface.bottomRightTaken(output)
+            std::max(m_recordingInterface.bottomRightTaken(output), m_liveActivity.cornerReach(output))
         ),
         .right = m_bar.rightReserved(output) + m_dock.rightReach(output),
     };
   });
   // Here the banners are up: a run that ended while the shell was not running is told and seen.
   m_focusModule->restoreTimer();
+}
+
+std::vector<banner_corner::Taken> Application::bannerCornerTaken(wl_output* output) const {
+  std::vector<banner_corner::Taken> taken;
+  const auto* info = m_wayland.findOutputByWl(output);
+  if (info == nullptr) {
+    return taken;
+  }
+  const auto width = static_cast<float>(info->logicalWidth);
+  const auto height = static_cast<float>(info->logicalHeight);
+  // The dock's place at rest counts while it hides too: a banner never lies where it comes out.
+  if (const auto dock = m_dock.restPlace(output); dock.has_value()) {
+    const auto& r = dock->rect;
+    switch (dock->edge) {
+    case DockEdge::Top:
+      taken.push_back({.rect = {r.x, r.y + m_bar.topReserved(output), r.width, r.height}, .edge = banner_corner::Edge::Top});
+      break;
+    case DockEdge::Bottom:
+      taken.push_back({.rect = {r.x, r.y - m_bar.bottomReserved(output), r.width, r.height}, .edge = banner_corner::Edge::Bottom});
+      break;
+    case DockEdge::Right:
+      taken.push_back({.rect = {r.x - m_bar.rightReserved(output), r.y, r.width, r.height}, .edge = banner_corner::Edge::End});
+      break;
+    case DockEdge::Left: break;
+    }
+  }
+  const auto lowerCorner = [&](float up, float in) {
+    if (up > 0.0F && in > 0.0F) {
+      taken.push_back({.rect = {width - in, height - up, in, up}, .edge = banner_corner::Edge::Bottom, .passing = true});
+    }
+  };
+  const capture::CornerTaken preview = m_screenshotService.previewReach(output);
+  lowerCorner(preview.bottom, preview.right);
+  if (const float trim = m_recordingInterface.bottomRightTaken(output); trim > 0.0F) {
+    // The compositor places it beside what a bar and a dock reserve.
+    lowerCorner(trim + m_bar.bottomReserved(output) + static_cast<float>(m_dock.reservedBottom(output)),
+                m_recordingInterface.rightTaken(output) + m_bar.rightReserved(output) + m_dock.rightReach(output));
+  }
+  return taken;
 }
 
 void Application::initBarDockAndLayout() {
@@ -1500,6 +1545,9 @@ void Application::initDockAndWidgetControllers() {
           m_lockscreenWidgetsController.exitEdit();
         }
       },
+      .notice = [this](std::string text, std::function<void()> undo) {
+        m_toastOverlay.show(std::move(text), std::move(undo));
+      },
   });
   m_desktopIcons.initialize(m_wayland, m_configService, m_renderContext, m_thumbnailService, m_bus.get());
   m_desktopIcons.setFileDropHandler(
@@ -1547,13 +1595,20 @@ void Application::initDockAndWidgetControllers() {
       },
       [this] { m_desktopWidgetsController.requestUpdate(); }, "desktop-quick-buttons"
   );
-  m_desktopWidgetsController.setOnEnterEditCallback([this] { m_settingsWindow.closeForWidgetEditor(); });
-  // The editor is a full-screen preview on the overlay layer: the island must not draw over its top bar.
+  // Both editors fill the screen: the island must not draw over their top bar.
+  const auto islandUnderEditor = [this] {
+    m_liveActivity.setUnderEditor(m_desktopWidgetsController.isEditing() || m_lockscreenWidgetsController.isEditing());
+  };
+  m_desktopWidgetsController.setOnEnterEditCallback([this, islandUnderEditor] {
+    islandUnderEditor();
+    m_settingsWindow.closeForWidgetEditor();
+  });
   m_lockscreenWidgetsController.setLockEditorOpenChangedCallback([this](bool open) {
-    m_liveActivity.setUnderEditor(open);
+    m_liveActivity.setUnderEditor(open || m_desktopWidgetsController.isEditing());
   });
   startWaiting(*m_wallpaperDepthModule);
-  m_desktopWidgetsController.setOnExitEditCallback([this] {
+  m_desktopWidgetsController.setOnExitEditCallback([this, islandUnderEditor] {
+    islandUnderEditor();
     DeferredCall::callLaterIfAlive(m_alive, [this] {
       if (!m_desktopWidgetsController.isEditing() && !m_lockscreenWidgetsController.isEditing()) {
         m_settingsWindow.reopenAfterWidgetEditor();

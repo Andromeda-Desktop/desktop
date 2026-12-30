@@ -88,6 +88,12 @@ public:
   [[nodiscard]] virtual bool isWholeIsland() const noexcept { return false; }
   // It has nothing to show now but keeps its room; its island is not drawn.
   [[nodiscard]] virtual bool vacant() const noexcept { return false; }
+  // How far a whole island is drawn past the widget's ends now. Only its look: nothing makes room for it.
+  struct IslandSwell {
+    float start = 0.0F;
+    float end = 0.0F;
+  };
+  [[nodiscard]] virtual IslandSwell islandSwell() const noexcept { return {}; }
 
   [[nodiscard]] virtual bool noGapAroundMe() const noexcept { return false; }
   // Layout-only or non-interactive bar widgets: clicks pass through to bar dead-zone handlers.

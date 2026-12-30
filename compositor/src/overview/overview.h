@@ -124,7 +124,10 @@ namespace andromeda {
     void onWorkspaceArranged(Workspace* workspace) override;
     void onWorkspaceInventoryChanged(WorkspaceGroup* group) override;
     void onDesktopLayerChanged(Output* output) override;
+    void onDesktopAlone() override { forceClose(); }
     void drawDeckFrame(const Output* output) override;
+    // A surface became secure or left out of captures: the deck pictures that hold it turn black in captures too.
+    void guardDeckPictures();
     void onFocusChanged() override;
     // Rebind cached selections after renderer replacement without advancing policy.
     void refreshEffectBindings();
@@ -612,6 +615,9 @@ namespace andromeda {
     void destroyDeckSlot(OutputState& state, DeckSlot& slot);
     // Gives every card and background back to the output tree and frees every slot.
     void releaseDeck(OutputState& state);
+    // Whether the slot's desktop draws a surface that captures may not show.
+    [[nodiscard]] bool holdsSecure(const DeckSlot& slot) const;
+    void setPictureSecure(const DeckSlot& slot, bool secure) const;
     static void onDeckBaked(DeckSlot* slot, void* data);
     static void onDeckFrameDue(DeckSlot* slot, void* data);
     // Whether `output` is a deck bake's offscreen output rather than a real one.
@@ -730,7 +736,8 @@ namespace andromeda {
     // or on its + card, which retargetDrop then handles as in the other styles.
     bool retargetDeckDrop(double lx, double ly);
     // Edge auto-scroll: holding a dragged card within kEdgeZone of an output edge steps the rows along the workspace
-    // axis (Strip) or pans a scrolling workspace across it, after kEdgeDelayMs and then every kEdgeRepeatMs.
+    // axis (Strip) or the cards sideways (Deck), after kEdgeDelayMs and then every kEdgeRepeatMs, or pans a scrolling
+    // workspace across it.
     void updateEdgeScroll(double lx, double ly);
     void stopEdgeScroll();
     // Moves an armed pan by the frame's elapsed time; true while it can still move.

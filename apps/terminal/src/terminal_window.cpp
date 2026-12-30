@@ -287,7 +287,10 @@ namespace term {
           data.status = held.program;
         }
         row->setData(data);
-        row->setOnClick([this, id = held.id] { attachHeld(id); });
+        row->setOnClick([this, id = held.id] {
+          m_window.sidebarChosen();
+          attachHeld(id);
+        });
         m_unheldRows.emplace_back(std::move(held), row.get());
         list->addChild(std::move(row));
       }
@@ -1305,8 +1308,8 @@ namespace term {
         }
         return true;
       case Action::SearchSessions:
-        if (m_search != nullptr) {
-          m_window.revealSidebarForFocus();
+        if (m_window.sidebarOverlays()) {
+          m_window.revealSidebar(); // it makes the field, which a strip has none of
         }
         if (m_search != nullptr && m_window.sidebarVisible()) {
           m_window.input().setFocus(m_search->inputArea());
@@ -1437,6 +1440,7 @@ namespace term {
         return;
       }
       apply(session_event::Show{id});
+      m_window.sidebarChosen();
       focusGrid();
     });
     row->setOnSecondaryClick([this, id](float x, float y) { openRowMenu(id, x, y); });
@@ -2276,6 +2280,7 @@ fi)", {path, prompt})});
     }
     applyFilter();
     focusGrid();
+    m_window.sidebarChosen();
     m_window.invalidate();
   }
 

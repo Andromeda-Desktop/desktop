@@ -42,6 +42,7 @@ public:
   // False where they would be in the video.
   [[nodiscard]] bool controlsShown() const { return m_controls.visible(); }
   [[nodiscard]] float bottomRightTaken(wl_output* output) const noexcept { return m_trim.bottomTaken(output); }
+  [[nodiscard]] float rightTaken(wl_output* output) const noexcept { return m_trim.rightTaken(output); }
   // Reads the film strip.
   [[nodiscard]] PollSource& pollSource() { return m_trim; }
 

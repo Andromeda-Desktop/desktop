@@ -14,6 +14,12 @@ namespace desktop_edit {
 
   enum class Category : std::uint8_t { Time, Weather, Music, Photos, Devices, Notes };
 
+  // The same widget with settings that change what it is, offered on its own beside the plain one.
+  struct CatalogueVariant {
+    std::string_view nameKey;
+    std::unordered_map<std::string, WidgetSettingValue> settings;
+  };
+
   struct CatalogueEntry {
     std::string_view type;
     std::string_view nameKey;
@@ -29,14 +35,18 @@ namespace desktop_edit {
     bool setup = false;
     // A widget without a card whose preview says what it is: one that needs sound or a picture shows neither here.
     bool still = false;
-    // Its tile where no preview is drawn.
-    std::string_view symbol = "apps";
+    // Offered in the widget's category and in a search, after its sizes.
+    std::vector<CatalogueVariant> variants = {};
+    // Its tile where no preview is drawn; empty where one is.
+    std::string_view symbol = {};
   };
 
   using Availability = std::function<bool(const CatalogueEntry&)>;
 
   [[nodiscard]] std::string_view categoryNameKey(Category category) noexcept;
   [[nodiscard]] const std::vector<CatalogueEntry>& catalogue();
+  // Null for a type without an entry: a plugin's, or one that is no longer offered.
+  [[nodiscard]] const CatalogueEntry* entryOf(std::string_view type);
   // Folds case and removes combining diacritics for matching translated names and words.
   [[nodiscard]] std::string foldQuery(std::string_view text);
   [[nodiscard]] std::vector<const CatalogueEntry*> search(std::string_view text, const Availability& available = {});

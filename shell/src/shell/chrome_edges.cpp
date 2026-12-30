@@ -14,9 +14,16 @@
 
 namespace shell {
 
+  DockEdge edgeOf(const BarConfig& bar) {
+    return bar.position == "bottom" ? DockEdge::Bottom
+        : bar.position == "left"    ? DockEdge::Left
+        : bar.position == "right"   ? DockEdge::Right
+                                    : DockEdge::Top;
+  }
+
   namespace {
 
-    std::int32_t& edgeOf(ChromeEdges& edges, DockEdge edge) {
+    std::int32_t& sideOf(ChromeEdges& edges, DockEdge edge) {
       switch (edge) {
       case DockEdge::Top:
         return edges.top;
@@ -28,13 +35,6 @@ namespace shell {
         return edges.right;
       }
       return edges.bottom;
-    }
-
-    DockEdge edgeOf(const BarConfig& bar) {
-      return bar.position == "bottom" ? DockEdge::Bottom
-          : bar.position == "left"    ? DockEdge::Left
-          : bar.position == "right"   ? DockEdge::Right
-                                      : DockEdge::Top;
     }
 
     template <typename Use> void forEachBar(const Config& config, const WaylandOutput& output, const Use& use) {
@@ -52,7 +52,7 @@ namespace shell {
       ChromeEdges edges;
       forEachBar(config, output, [&](const BarConfig& bar, std::int32_t depth) {
         if (stands(bar.hide)) {
-          edgeOf(edges, edgeOf(bar)) += depth;
+          sideOf(edges, edgeOf(bar)) += depth;
         }
       });
       DockSettings dock = dockForOutput(dockSettings(config), output, accessibilitySettings(config).uiScale);
@@ -68,7 +68,7 @@ namespace shell {
           : dock.position == DockEdge::Bottom                    ? geometry.marginBottom
           : dock.position == DockEdge::Left                      ? geometry.marginLeft
                                                                  : geometry.marginRight;
-      std::int32_t& edge = edgeOf(edges, dock.position);
+      std::int32_t& edge = sideOf(edges, dock.position);
       edge += geometry.exclusiveZone + std::max(0, margin);
       forEachBar(config, output, [&](const BarConfig& bar, std::int32_t depth) {
         if (!stands(bar.hide) && edgeOf(bar) == dock.position) {
@@ -79,6 +79,12 @@ namespace shell {
     }
 
   } // namespace
+
+  bool dockHidesOn(const Config& config, const WaylandOutput& output, DockEdge edge) {
+    const DockSettings dock = dockForOutput(dockSettings(config), output, accessibilitySettings(config).uiScale);
+    return dock.enabled && dock.position == edge && !chromeReservesEdge(dock.hide)
+        && !dock::panelHolding(config, output, std::nullopt).has_value();
+  }
 
   ChromeEdges chromeEdges(const Config& config, const WaylandOutput& output) {
     return edgesOf(config, output, chromeReservesEdge);
@@ -110,7 +116,7 @@ namespace shell {
     ChromeEdges edges;
     forEachBar(config, output, [&](const BarConfig& other, std::int32_t depth) {
       if (other.name != bar.name && chromeReservesEdge(other.hide)) {
-        edgeOf(edges, edgeOf(other)) += depth;
+        sideOf(edges, edgeOf(other)) += depth;
       }
     });
     return edges;

@@ -129,6 +129,7 @@ public:
   // What the shell's dock and bars take of a screen's lower end: the capture bar and the countdown stand above it.
   void setBottomTakenProbe(capture::BottomTaken taken) { m_bottomTaken = std::move(taken); }
   void setCornerTakenProbe(capture::CornerTakenProbe taken) { m_preview.setCornerTakenProbe(std::move(taken)); }
+  [[nodiscard]] capture::CornerTaken previewReach(const wl_output* output) const noexcept { return m_preview.cornerReach(output); }
   void setRenderContext(RenderContext* renderContext) {
     m_renderContext = renderContext;
     m_preview.setRenderContext(renderContext);

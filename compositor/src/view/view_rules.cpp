@@ -11,11 +11,13 @@
 #include "model/model_events.h"
 #include "model/output_policy_port.h"
 #include "model/overview_port.h"
+#include "model/xwayland_port.h"
 #include "output/output.h"
 #include "scene/effect_registry.h"
 #include "scene/effect_slots.h"
 #include "scene/surface_blur.h"
 #include "settings/frame_limits.h"
+#include "core/desktop_entry.h"
 #include "view/game_identity.h"
 #include "view/size_hints.h"
 #include "view/view.h"
@@ -322,7 +324,11 @@ namespace andromeda {
     if (m_gameAppId != id) {
       m_gameAppId = id;
       m_launchedAsGame = processLaunchedAsGame(pid());
-      m_desktopEntryGame = desktopEntryIsGame(id);
+      const std::string categories = namedDesktopEntryValue(id, "Categories");
+      m_desktopEntryGame = categoriesAreGame(categories);
+      if (categories.empty() && !id.empty()) {
+        m_model.ports.activity->findGameEntry(id);
+      }
     }
     return isGame({
         .rule = resolvedRules().game,
@@ -331,6 +337,22 @@ namespace andromeda {
         .launchedAsGame = m_launchedAsGame,
         .desktopEntryGame = m_desktopEntryGame,
     });
+  }
+
+  void View::gameEntryFound(std::string_view id) {
+    if (m_gameAppId != id || m_desktopEntryGame) {
+      return;
+    }
+    m_desktopEntryGame = true;
+    if (!mapped() || !game()) {
+      return;
+    }
+    if (m_xsurface != nullptr) {
+      m_model.ports.xwayland->noteGameWindow();
+      syncXwaylandConfigure();
+    }
+    m_model.ports.events->windowsChanged();
+    m_model.ports.activity->updateGame();
   }
 
   void View::applyWindowRules() {

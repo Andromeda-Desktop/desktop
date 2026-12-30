@@ -91,6 +91,7 @@ namespace andromeda {
     std::optional<VrrMode> vrr;
     std::optional<bool> allowTearing;
     std::optional<bool> game;
+    std::optional<bool> showFps;
     std::optional<double> frameLimit;
     std::optional<HdrMode> hdr;
     std::optional<double> opacity;

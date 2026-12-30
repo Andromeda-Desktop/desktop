@@ -991,7 +991,7 @@ LockIntro LockScreen::wakeIntro() const {
     return {};
   }
   const LockscreenConfig& lock = lockscreenSettings(m_configService->config());
-  return {.greeting = lock.greeting && lock.greetingOnWake, .logo = lock.logo};
+  return {.greeting = lock.greeting && lock.greetingOnWake, .logo = lock.logo, .eye = lockEyeShown(lock)};
 }
 
 LockIntro LockScreen::lockIntro() const {
@@ -999,7 +999,7 @@ LockIntro LockScreen::lockIntro() const {
     return {};
   }
   const LockscreenConfig& lock = lockscreenSettings(m_configService->config());
-  return {.greeting = lock.greeting && lock.greetingOnLock};
+  return {.greeting = lock.greeting && lock.greetingOnLock, .eye = lockEyeShown(lock)};
 }
 
 void LockScreen::setStatus(AuthColumn::Status status) {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/sidebar_strip.h"
 #include "core/latest_request.h"
 #include "annotations.h"
 #include "core/timer_manager.h"
@@ -114,6 +115,9 @@ namespace viewer {
     void zoomFitPage();
     void zoomActual();
     void toggleSidebar();
+    // What a narrow window's strip shows, and which of it the sidebar holds.
+    [[nodiscard]] SidebarSections sidebarSections() const;
+    void chooseSection(std::size_t section);
     void step(int direction);
     void undo();
     void redo();
@@ -186,7 +190,7 @@ namespace viewer {
     [[nodiscard]] std::unique_ptr<Node> buildCaption();
     void fitCaption(Renderer& renderer, Node& caption, float available);
     // The sidebar's search capsule; null when the document cannot be searched.
-    [[nodiscard]] std::unique_ptr<Node> buildSearch(float width);
+    [[nodiscard]] std::unique_ptr<Node> buildSearch();
     [[nodiscard]] bool isPdf() const noexcept { return m_mode == Mode::Pdf; }
     // Its file is a PDF, whether its pages are there yet or not.
     [[nodiscard]] bool holdsPdf() const;
@@ -874,6 +878,8 @@ namespace viewer {
     SidebarView m_sidebarView = SidebarView::Pages;
     SidebarView m_viewBeforeSearch = SidebarView::Pages;
     void setSidebarView(SidebarView view);
+    [[nodiscard]] std::vector<SidebarView> sidebarViews() const;
+    [[nodiscard]] static SidebarSections::Section sectionOf(SidebarView view);
     // The switch and the list under it follow m_sidebarView and the views there are; the rest of the sidebar stays.
     void refreshSidebarList();
     void fillSidebarList(Renderer& renderer);

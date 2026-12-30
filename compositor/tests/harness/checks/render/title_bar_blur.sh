@@ -61,7 +61,7 @@ title_bar_wait_field ssd-blur title_bar true
 image=$ANDROMEDA_RUNTIME_DIR/title-bar-blur.png
 sample() {
   "$ANDROMEDA" settle >/dev/null
-  grim -o HEADLESS-1 "$image"
+  grim -l 0 -o HEADLESS-1 "$image"
   "$ANDROMEDA_PIXEL_PROBE" "$image" pixel "$1" "$2"
 }
 reload() { "$ANDROMEDA" msg config-reload >/dev/null; }
@@ -183,7 +183,7 @@ await_lines "$ANDROMEDA_RUNTIME_DIR/window.log" repainted 2
 # The overview copies the window's title bar and its blur policy at the card's zoom.
 "$ANDROMEDA" msg overview-open >/dev/null
 "$ANDROMEDA" settle >/dev/null
-grim -o HEADLESS-1 "$image"
+grim -l 0 -o HEADLESS-1 "$image"
 read -r card_x card_y card_w card_h < <(
   "$ANDROMEDA_PIXEL_PROBE" "$image" bbox 'r < 0.02 && g < 0.02 && b > 0.98'
 )
@@ -237,14 +237,14 @@ for style in fade slide; do
   id=$(title_bar_window ssd-blur | jq -r '.id')
   "$ANDROMEDA" msg "window-close:$id" >/dev/null
   title_bar_wait_absent ssd-blur
-  grim -o HEADLESS-1 "$image"
+  grim -l 0 -o HEADLESS-1 "$image"
   read -r _ first_green _ < <("$ANDROMEDA_PIXEL_PROBE" "$image" pixel "$sample_x" "$sample_y")
   ((first_green > 40)) || {
     echo "$style close snapshot dropped the title bar blur"
     exit 1
   }
   "$ANDROMEDA" clock-advance 500 >/dev/null
-  grim -o HEADLESS-1 "$image"
+  grim -l 0 -o HEADLESS-1 "$image"
   # Slide moves the title bar 40 logical pixels halfway through its 80-pixel exit.
   half_y=$sample_y
   [[ $style == slide ]] && half_y=$((sample_y + 50))
@@ -254,7 +254,7 @@ for style in fade slide; do
     exit 1
   }
   "$ANDROMEDA" clock-advance 500 >/dev/null
-  grim -o HEADLESS-1 "$image"
+  grim -l 0 -o HEADLESS-1 "$image"
   read -r _ green _ < <("$ANDROMEDA_PIXEL_PROBE" "$image" pixel "$sample_x" "$half_y")
   ((green < 5)) || {
     echo "title bar blur survived the closed window"
@@ -342,7 +342,7 @@ for side in left right; do
   await_lines "$ANDROMEDA_RUNTIME_DIR/wallpaper.log" "done overview-$side" 1
   "$ANDROMEDA" msg overview-open >/dev/null
   "$ANDROMEDA" settle >/dev/null
-  grim -o HEADLESS-1 "$image"
+  grim -l 0 -o HEADLESS-1 "$image"
   read -r bar_x bar_y bar_w bar_h < <(
     "$ANDROMEDA_PIXEL_PROBE" "$image" bbox 'r < 0.02 && g < 0.02 && b > 0.98'
   )
