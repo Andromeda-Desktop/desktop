@@ -7,6 +7,7 @@
 #include "render/scene/node.h"
 #include "scripting/plugin_runtime_context.h"
 #include "shell/panel/panel_manager.h"
+#include "tokens/menu.h"
 #include "ui/builders.h"
 #include "ui/controls/context_menu_popup.h"
 #include "ui/controls/flex.h"
@@ -462,7 +463,7 @@ void PluginPanel::openContextMenu(scripting::ScriptContextMenuRequest request) {
   m_contextMenuPopup->open(
       ContextMenuPopupRequest{
           .entries = std::move(entries),
-          .maxMenuWidth = Style::menuAutoMaxWidth * contentScale(),
+          .maxMenuWidth = Tokens::componentMenuMaxWidth * contentScale(),
           .contentScale = contentScale(),
           .maxVisible = request.maxVisible,
           .anchor = ContextMenuPopup::pointerAnchor(anchorX, anchorY),

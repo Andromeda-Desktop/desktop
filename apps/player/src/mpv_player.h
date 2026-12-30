@@ -13,6 +13,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <thread>
 #include <vector>
 
 struct MpvLib;
@@ -268,4 +269,10 @@ private:
   std::function<double(const std::string&)> m_startOf;
   bool m_startHook = false;
   void startWhereLeft();
+  // mpv holds a file with a video until it is known whether Vulkan decodes on a graphics card.
+  void chooseDecoders(std::uint64_t hook);
+  void useDecoders(bool softwareVulkan);
+  [[nodiscard]] bool opensVideo() const;
+  std::optional<std::uint64_t> m_heldHook;
+  std::thread m_vulkanQuestion;
 };

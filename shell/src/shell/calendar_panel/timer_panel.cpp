@@ -12,6 +12,7 @@
 #include "shell/live_activity/center_pick.h"
 #include "shell/panel/panel_manager.h"
 #include "time/time_format.h"
+#include "tokens/island_center.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/label.h"

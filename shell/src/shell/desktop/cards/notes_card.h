@@ -11,18 +11,23 @@
 class Box;
 class ConfigService;
 class Glyph;
+class Input;
 class Label;
 class NotesService;
 
 namespace desktop_cards {
 
-  // The Notes card: the first lines of a note, or the open key points, with checks that tick the line in its file.
+  // The Notes card: the first lines of a note, or the open key points, with checks that tick the line in its file. As
+  // the To-do card it shows a list of tasks, and a field that adds one.
   class NotesCard : public WidgetCard {
   public:
     NotesCard(
         desktop_widgets::WidgetSize size, NotesService& notes, NotesSettings settings, const ConfigService* config
     );
     ~NotesCard() override;
+
+    // Takes the ticked tasks out of a list.
+    [[nodiscard]] std::optional<MenuAction> menuAction() override;
 
   protected:
     void build(Node& content) override;
@@ -44,6 +49,8 @@ namespace desktop_cards {
     void read();
     void toggle(std::size_t row);
     void open() const;
+    void add(const std::string& typed);
+    void presentField(Renderer& renderer);
 
     NotesService& m_notes;
     NotesSettings m_settings;
@@ -60,6 +67,12 @@ namespace desktop_cards {
     Label* m_title = nullptr;
     Label* m_more = nullptr;
     std::vector<RowNodes> m_rows;
+    Label* m_empty = nullptr;
+    // Where a list takes a new task.
+    Box* m_fieldBack = nullptr;
+    Input* m_field = nullptr;
+    // What is on its way to the note: a second Enter does not send it again.
+    std::string m_adding;
   };
 
 } // namespace desktop_cards

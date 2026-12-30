@@ -1,4 +1,5 @@
 // org.andromeda.Wallpaper1 on a private session bus: what it takes, what it writes and what it signals.
+#include "async_file_wait.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "core/deferred_call.h"
@@ -147,6 +148,6 @@ int main() {
   TEST_CHECK(wallpaperSettings(config.config()).fillMode == WallpaperFillMode::Fit);
   TEST_CHECK(ask(wire::kSetFillMode, std::string("tile")) == wire::kBadValue);
 
-  std::filesystem::remove_all(root);
+  removeTree(root);
   return 0;
 }

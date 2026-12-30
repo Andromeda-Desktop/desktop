@@ -13,6 +13,7 @@
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/bar.h"
 
 #include <algorithm>
 #include <chrono>

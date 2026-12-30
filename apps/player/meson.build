@@ -30,7 +30,7 @@ _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic'
 
 # Headers only: libmpv is opened at run time.
 _mpv_headers = dependency('mpv').partial_dependency(compile_args: true, includes: true)
-_common_sources = files('src/app_main.cpp', 'src/cover_art.cpp', 'src/crop_frame.cpp', 'src/cut_list.cpp', 'src/cut_panel.cpp', 'src/cut_pictures.cpp', 'src/folder_queue.cpp', 'src/folder_watch.cpp', 'src/found_media.cpp', 'src/home_page.cpp', 'src/library_pane.cpp', 'src/library_search.cpp', 'src/library_sidebar.cpp', 'src/lyrics.cpp', 'src/lyrics_source.cpp', 'src/lyrics_view.cpp', 'src/media_tiles.cpp', 'src/mini_player.cpp', 'src/music_library.cpp', 'src/mpv_lib.cpp', 'src/mpv_player.cpp', 'src/player_app.cpp', 'src/player_session.cpp', 'src/player_settings.cpp', 'src/now_playing_page.cpp', 'src/play_queue.cpp', 'src/player_cut.cpp', 'src/player_home.cpp', 'src/player_lyrics.cpp', 'src/player_mini.cpp', 'src/player_music.cpp', 'src/playing_bar.cpp', 'src/playlist_file.cpp', 'src/queue_pane.cpp', 'src/subtitle_timing.cpp', 'src/track_names.cpp', 'src/track_panel.cpp', 'src/up_next_panel.cpp', 'src/video_library.cpp', 'src/watch_history.cpp')
+_common_sources = files('src/app_main.cpp', 'src/cover_art.cpp', 'src/crop_frame.cpp', 'src/cut_list.cpp', 'src/cut_panel.cpp', 'src/cut_pictures.cpp', 'src/folder_queue.cpp', 'src/folder_watch.cpp', 'src/found_media.cpp', 'src/home_page.cpp', 'src/library_pane.cpp', 'src/library_search.cpp', 'src/library_sidebar.cpp', 'src/lyrics.cpp', 'src/lyrics_source.cpp', 'src/lyrics_view.cpp', 'src/media_tiles.cpp', 'src/mini_player.cpp', 'src/music_library.cpp', 'src/mpv_lib.cpp', 'src/mpv_player.cpp', 'src/player_app.cpp', 'src/player_session.cpp', 'src/player_settings.cpp', 'src/now_playing_page.cpp', 'src/play_queue.cpp', 'src/player_cut.cpp', 'src/player_home.cpp', 'src/player_lyrics.cpp', 'src/player_mini.cpp', 'src/player_music.cpp', 'src/playing_bar.cpp', 'src/playlist_file.cpp', 'src/queue_pane.cpp', 'src/software_vulkan.cpp', 'src/subtitle_timing.cpp', 'src/track_names.cpp', 'src/track_panel.cpp', 'src/up_next_panel.cpp', 'src/video_library.cpp', 'src/watch_history.cpp')
 # Language names come from the system's locale data: ICU here, CoreFoundation on macOS.
 _curl = dependency('libcurl') # the words of songs, from lrclib.net when the person says so
 _language_names = is_macos ? dependency('appleframeworks', modules: ['CoreFoundation']) : dependency('icu-uc')
@@ -38,6 +38,7 @@ _ffmpeg = [dependency('libavformat'), dependency('libavutil')]
 if is_macos
   _common_sources += files('src/video_cut_none.cpp')
 else
+  cpp.check_header('vulkan/vulkan_core.h', required: true) # libvulkan is opened at run time
   # Cutting videos. The encoders are found at run time.
   _common_sources += files('src/nal_units.cpp', 'src/video_cut.cpp')
   _ffmpeg += [dependency('libavcodec'), dependency('libavfilter'), dependency('libswresample')]
@@ -74,6 +75,9 @@ if not get_option('tests').disabled()
 
   test('watch_history', executable('watch_history_test', 'tests/watch_history_test.cpp', 'src/watch_history.cpp', 'src/folder_queue.cpp',
     include_directories: include_directories('src'), cpp_args: _warnings, dependencies: [dependency('glib-2.0'), dependency('nlohmann_json')]))
+
+  test('resume_place', executable('resume_place_test', 'tests/resume_place_test.cpp',
+    include_directories: include_directories('src'), cpp_args: _warnings))
 
   test('player_settings', executable('player_settings_test', 'tests/player_settings_test.cpp', 'src/player_settings.cpp',
     include_directories: include_directories('src'), cpp_args: _warnings,

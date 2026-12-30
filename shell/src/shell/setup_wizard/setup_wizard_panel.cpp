@@ -40,6 +40,7 @@
 #include "ui/style.h"
 #include "util/qr_image.h"
 #include "wallpaper/wallpaper_choices.h"
+#include "tokens/sheet.h"
 
 #include <algorithm>
 #include <chrono>

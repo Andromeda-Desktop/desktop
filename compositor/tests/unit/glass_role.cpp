@@ -139,7 +139,7 @@ ANDROMEDA_TEST(inkHoldsInsideTheBandAndMidTonesKeepWhite) {
 }
 
 // The clock's glass is read against its backdrop, not through an ink on it: it takes the glass that stands out more,
-// light glass (Ink::Black) or dark, and keeps the one it has 0.03 either side of where both stand out equally.
+// light glass (Ink::Black) or dark, and keeps the one it has 0.045 either side of where both stand out equally.
 ANDROMEDA_TEST(clockGlassStandsOutFromAnyBackdrop) {
   const Recipe clock = recipe(Role::Clock, {});
   const auto light = [](float v) { return v <= 0.04045F ? v / 12.92F : std::pow((v + 0.055F) / 1.055F, 2.4F); };
@@ -157,11 +157,11 @@ ANDROMEDA_TEST(clockGlassStandsOutFromAnyBackdrop) {
     for (const Ink before : kInks) {
       const Ink glass = nextClockGlass(before, backdrop, clock);
       CHECK(contrast(glass, backdrop) >= 3.0F);
-      if (backdrop < equal - 0.032F) {
+      if (backdrop < equal - 0.047F) {
         CHECK(glass == Ink::Black);
-      } else if (backdrop > equal + 0.032F) {
+      } else if (backdrop > equal + 0.047F) {
         CHECK(glass == Ink::White);
-      } else if (std::abs(backdrop - equal) < 0.028F) {
+      } else if (std::abs(backdrop - equal) < 0.043F) {
         CHECK(glass == before);
       }
     }

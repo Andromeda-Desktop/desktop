@@ -16,6 +16,7 @@
 #include "ui/style.h"
 #include "platform/display.h"
 #include "platform/input_events.h"
+#include "tokens/dialog.h"
 
 #include <algorithm>
 #include <cassert>

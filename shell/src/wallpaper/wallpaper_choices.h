@@ -49,7 +49,7 @@ public:
     return m_monitorPaths;
   }
   [[nodiscard]] std::string getDefaultWallpaperPath() const;
-  // First-run bundled wallpaper, else last applied, else default. Drives palette generation and template previews.
+  // The bundled wallpaper while nothing is chosen, else last applied, else default. Drives palette generation and template previews.
   [[nodiscard]] std::string getPaletteWallpaperPath() const;
   // Greeter sync fallback when no monitor-specific path is chosen.
   [[nodiscard]] std::string getGreeterSyncWallpaperPath() const;
@@ -80,7 +80,8 @@ private:
 
   void announce(Notice notice);
   [[nodiscard]] bool hasConfiguredWallpaper() const;
-  [[nodiscard]] std::string firstRunWallpaperPath() const;
+  // The bundled picture while nothing is chosen, else empty. A plain color is a choice; an empty path is none.
+  [[nodiscard]] std::string unchosenWallpaperPath() const;
   void syncFavoritesToOverrides();
 
   ConfigService& m_store;

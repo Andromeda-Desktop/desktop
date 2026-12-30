@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/signal.h"
 #include "core/timer_manager.h"
 #include "notification/app_mutes.h"
 #include "notification/one_alert.h"
@@ -276,7 +277,8 @@ public:
   // One alert for an app that is here and on the phone (one_alert.h).
   void setOneAlert(bool on) { m_oneAlert.setOn(on); }
   void setMutesChangedCallback(std::function<void()> callback) { m_mutesChangedCallback = std::move(callback); }
-  void setScreenShared(bool shared) noexcept { m_screenShared = shared; }
+  void setScreenShared(bool shared);
+  [[nodiscard]] Signal<>& screenSharedChanged() noexcept { return m_screenSharedChanged; }
   [[nodiscard]] bool screenShared() const noexcept { return m_screenShared; }
   // Focus filter hide_badges: no unread badge for an app the Focus on now holds.
   void setHideHeldBadges(bool hide) noexcept { m_hideHeldBadges = hide; }
@@ -424,6 +426,7 @@ private:
   void expireFocus();
   std::string m_lastFocusId = "dnd";
   bool m_screenShared = false;
+  Signal<> m_screenSharedChanged;
   bool m_hideHeldBadges = false;
   std::unordered_map<std::string, int> m_held; // by app name, while the Focus is on
   FocusEndedCallback m_focusEndedCallback;

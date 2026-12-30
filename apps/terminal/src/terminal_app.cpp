@@ -13,6 +13,7 @@
 #include "terminal_window.h"
 
 #include "core/log.h"
+#include "tokens/sidebar.h"
 
 #include <gio/gio.h>
 

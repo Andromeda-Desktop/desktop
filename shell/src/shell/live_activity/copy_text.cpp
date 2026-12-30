@@ -3,6 +3,7 @@
 #include "design_tokens.h"
 #include "i18n/i18n.h"
 #include "models/model_text.h"
+#include "tokens/toast.h"
 #include "util/string_utils.h"
 
 #include <algorithm>

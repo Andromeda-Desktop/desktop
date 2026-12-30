@@ -19,6 +19,7 @@
 #include "player_settings.h"
 #include "playing_bar.h"
 #include "queue_pane.h"
+#include "resume_place.h"
 #include "transport_progress.h"
 #if !defined(__APPLE__)
 #include "system/index_files.h"
@@ -592,14 +593,7 @@ private:
 #if !defined(__APPLE__)
   int m_inhibitInputs = -1;
 #endif
-  struct Resume {
-    std::string path;
-    double position = 0.0;
-    double duration = 0.0;
-    bool eof = false;
-    bool video = false;
-  };
-  Resume m_resume; // the last loaded file's position, kept past Stop
+  ResumePlace m_resume;
   Label* m_time = nullptr;
   Label* m_remaining = nullptr;
   Slider* m_seek = nullptr;

@@ -7,6 +7,8 @@
 #include "render/scene/input_area.h"
 #include "system/game_tools.h"
 #include "system/system_monitor_service.h"
+#include "tokens/button.h"
+#include "tokens/tile.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"

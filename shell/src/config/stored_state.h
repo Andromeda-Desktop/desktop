@@ -34,7 +34,7 @@ namespace andromeda::config {
     [[nodiscard]] virtual std::shared_ptr<void> holdAnnouncements() = 0;
     // Nobody is left to notify.
     virtual void dropCallbacks() = 0;
-    // The setup wizard finishes: the last moment to save what only its absence gave.
+    // The setup wizard finishes: the last moment to save what it showed as chosen.
     virtual void setupCompleted() {}
   };
 

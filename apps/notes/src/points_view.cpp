@@ -10,6 +10,8 @@
 #include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
+#include "tokens/check.h"
+#include "tokens/note.h"
 #include "ui/builders.h"
 #include "ui/style.h"
 #include "util/string_utils.h"
