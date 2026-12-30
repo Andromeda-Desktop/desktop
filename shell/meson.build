@@ -1096,9 +1096,9 @@ _noctalia_source_paths = [
   'src/ipc/cli.cpp',
 ]
 
-# Builds here use clang when it is installed; packages use GCC. Clang takes a third to a half of GCC's memory: it loads
-# from a precompiled header only what a file uses, and the header brings its templates compiled. All its files share the
-# header's flags, so none compiles for size.
+# `just build shell` uses clang on a computer with little memory, `just quick` wherever it is installed; packages use GCC.
+# Clang takes a third to a half of GCC's memory: it loads from a precompiled header only what a file uses, and the header
+# brings its templates compiled. All its files share the header's flags, so none compiles for size.
 _clang_build = cpp.get_id() == 'clang'
 # Code that runs on a user action or a rare event compiles for size: -Os halves its code at no measured cost. Frame,
 # layout, start-up and search paths stay at the build's level; debug builds stay unoptimised.
