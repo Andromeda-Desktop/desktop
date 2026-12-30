@@ -76,6 +76,9 @@ if not get_option('tests').disabled()
   test('watch_history', executable('watch_history_test', 'tests/watch_history_test.cpp', 'src/watch_history.cpp', 'src/folder_queue.cpp',
     include_directories: include_directories('src'), cpp_args: _warnings, dependencies: [dependency('glib-2.0'), dependency('nlohmann_json')]))
 
+  test('resume_place', executable('resume_place_test', 'tests/resume_place_test.cpp',
+    include_directories: include_directories('src'), cpp_args: _warnings))
+
   test('player_settings', executable('player_settings_test', 'tests/player_settings_test.cpp', 'src/player_settings.cpp',
     include_directories: include_directories('src'), cpp_args: _warnings,
     dependencies: _desk_app_sp.get_variable('desk_app_dep')),
