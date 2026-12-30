@@ -55,6 +55,7 @@ namespace andromeda {
     static nlohmann::json settle(Server& server, std::string_view arg);
     static nlohmann::json clockFreeze(Server& server, std::string_view arg);
     static nlohmann::json stallSubmit(Server& server, std::string_view arg);
+    static nlohmann::json loseFlip(Server& server, std::string_view arg);
     static nlohmann::json stallLoop(Server& server, std::string_view arg);
     static nlohmann::json sleepSignal(Server& server, std::string_view arg);
     static nlohmann::json outputFailNextCommit(Server& server, std::string_view arg);

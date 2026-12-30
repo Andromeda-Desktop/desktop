@@ -428,6 +428,7 @@ namespace andromeda {
         self->scheduleLidHoldReconcile();
         if (event->mode == ZWLR_OUTPUT_POWER_V1_MODE_ON) {
           self->scheduleDisplayLayoutRestore();
+          self->checkFirstFrames();
         }
         self->syncScreenActivity();
         return;
@@ -640,6 +641,7 @@ namespace andromeda {
     if (lit) {
       // The restore skipped the panel's mode, scale and transform while it was dark.
       scheduleDisplayLayoutRestore();
+      checkFirstFrames();
     }
     std::vector<std::string> held;
     for (const auto& output : screens) {

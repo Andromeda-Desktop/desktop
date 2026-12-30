@@ -1092,10 +1092,14 @@ namespace andromeda {
     if (anyPowered) {
       return;
     }
+    bool woke = false;
     for (const auto& output : outputs()) {
       if (output->dpmsOff()) {
-        (void)output->setPowered(true);
+        woke = output->setPowered(true) || woke;
       }
+    }
+    if (woke) {
+      checkFirstFrames();
     }
   }
 
