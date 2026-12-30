@@ -15,6 +15,7 @@
 #include "ui/tooltip/tooltip_manager.h"
 #include "platform/display.h"
 #include "platform/input_events.h"
+#include "tokens/menu.h"
 
 #include <algorithm>
 #include <chrono>

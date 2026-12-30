@@ -8,6 +8,8 @@
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
 #include "time/time_format.h"
+#include "tokens/note.h"
+#include "tokens/segmented.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"

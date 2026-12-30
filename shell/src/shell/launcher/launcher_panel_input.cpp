@@ -16,6 +16,7 @@
 #include "wayland/drag_icon_surface.h"
 #include "wayland/wayland_connection.h"
 #include "wayland/wayland_seat.h"
+#include "tokens/menu.h"
 
 #include <cmath>
 
@@ -112,7 +113,7 @@ bool LauncherPanel::openMenu(
       ContextMenuPopupRequest{
           .entries = std::move(entries),
           .minMenuWidth = minMenuWidth,
-          .maxMenuWidth = Style::menuAutoMaxWidth * scale,
+          .maxMenuWidth = Tokens::componentMenuMaxWidth * scale,
           .contentScale = scale,
           .maxVisible = 12,
           .initialHighlight = fromKeyboard ? 0 : static_cast<std::size_t>(-1),

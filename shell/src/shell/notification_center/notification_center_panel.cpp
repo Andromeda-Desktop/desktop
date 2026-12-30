@@ -30,6 +30,8 @@
 #include "ui/controls/scroll_view.h"
 #include "ui/hover_fade.h"
 #include "ui/style.h"
+#include "tokens/menu.h"
+#include "tokens/notification.h"
 
 #include <linux/input-event-codes.h>
 #include <xkbcommon/xkbcommon-keysyms.h>

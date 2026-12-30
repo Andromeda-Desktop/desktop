@@ -6,6 +6,7 @@
 #include "time_parts.h"
 #include "time_rules.h"
 #include "time_words.h"
+#include "tokens/dialog.h"
 #include "ui/builders.h"
 #include "ui/style.h"
 

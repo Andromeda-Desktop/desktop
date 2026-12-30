@@ -8,6 +8,7 @@
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "render/scene/rect_node.h"
+#include "tokens/menu.h"
 #include "ui/controls/box.h"
 #include "ui/controls/color_swatch_preview.h"
 #include "ui/controls/glyph.h"
@@ -463,7 +464,7 @@ void Select::openPopupDropdown() {
   // At least the trigger width, growing to fit the widest option label up to a cap.
   // fontSize is pre-scaled by callers, so deriving the cap from it tracks UI scale.
   const float menuWidth = std::max(minWidth(), triggerWidth);
-  const float maxMenuWidth = std::max(menuWidth, Style::menuAutoMaxWidth * (m_fontSize / Style::fontSizeBody));
+  const float maxMenuWidth = std::max(menuWidth, Tokens::componentMenuMaxWidth * (m_fontSize / Style::fontSizeBody));
 
   SelectPopupContext::DropdownRequest request{
       .anchorX = static_cast<std::int32_t>(std::round(absLeft)),

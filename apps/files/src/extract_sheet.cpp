@@ -2,6 +2,8 @@
 
 #include "core/deferred_call.h"
 #include "i18n/i18n.h"
+#include "tokens/dialog.h"
+#include "tokens/files.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"

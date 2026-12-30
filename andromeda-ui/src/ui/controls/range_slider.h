@@ -2,6 +2,7 @@
 
 #include "ui/controls/flex.h"
 #include "ui/controls/focus_ring.h"
+#include "ui/controls/slider.h"
 #include "ui/style.h"
 
 #include <functional>

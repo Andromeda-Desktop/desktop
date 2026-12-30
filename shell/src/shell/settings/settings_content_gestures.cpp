@@ -9,6 +9,7 @@
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_group.h"
 #include "shell/settings/settings_registry.h"
+#include "tokens/settings.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/select.h"

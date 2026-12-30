@@ -16,6 +16,7 @@
 #include "ui/controls/scroll_view.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/player.h"
 
 #include <algorithm>
 #include <filesystem>

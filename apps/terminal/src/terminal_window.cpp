@@ -46,6 +46,9 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "util/string_utils.h"
+#include "tokens/command_palette.h"
+#include "tokens/terminal.h"
+#include "tokens/window.h"
 
 #include "core/input/cursor_shape.h"
 

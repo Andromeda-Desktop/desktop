@@ -5,6 +5,7 @@
 #include "render/scene/accessible.h"
 #include "time_parts.h"
 #include "time_words.h"
+#include "tokens/dialog.h"
 #include "ui/builders.h"
 #include "ui/style.h"
 #include "util/string_utils.h"

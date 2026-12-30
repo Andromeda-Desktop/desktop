@@ -53,6 +53,7 @@
 #include "wayland/glass_surface.h"
 #include "wayland/wayland_connection.h"
 #include "wayland/wayland_seat.h"
+#include "tokens/desktop_edit.h"
 
 #include <algorithm>
 #include <array>

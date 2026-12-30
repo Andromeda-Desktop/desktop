@@ -4,6 +4,7 @@
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
 
+#include "tokens/empty.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/palette.h"
 #include "ui/style.h"

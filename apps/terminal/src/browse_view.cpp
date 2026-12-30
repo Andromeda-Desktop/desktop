@@ -15,6 +15,8 @@
 #include "ui/files/file_icon.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/command_palette.h"
+#include "tokens/dialog.h"
 
 #include <algorithm>
 #include <cmath>

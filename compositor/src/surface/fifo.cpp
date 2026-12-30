@@ -14,11 +14,15 @@ namespace andromeda {
 
   } // namespace
 
-  FifoManager::FifoManager(wl_display* display, RequestFrame requestFrame) : m_requestFrame(requestFrame) {
+  FifoManager::FifoManager(wl_display* display, RequestFrame requestFrame)
+      : m_display(display), m_requestFrame(requestFrame) {
     m_global = wl_global_create(display, &wp_fifo_manager_v1_interface, kVersion, this, bind);
   }
 
   FifoManager::~FifoManager() {
+    if (m_outputGone != nullptr) {
+      wl_event_source_remove(m_outputGone);
+    }
     while (!m_surfaces.empty()) {
       destroy(m_surfaces.back().get());
     }
@@ -178,14 +182,15 @@ namespace andromeda {
     }
   }
 
-  // Applies held updates from the front while no barrier stands; applying one may set the next barrier.
+  // Applies held updates from the front while no barrier stands; applying one may set the next barrier. A surface that no
+  // enabled output shows applies them all: no latch may come for the next one.
   void FifoManager::drain(Surface& state) {
     if (state.draining) {
       return;
     }
     state.draining = true;
     foldMerged(state);
-    while (!state.barrier && !state.updates.empty() && state.updates.front().lock) {
+    while ((!state.barrier || !onEnabledOutput(state.surface)) && !state.updates.empty() && state.updates.front().lock) {
       const uint32_t seq = *state.updates.front().lock;
       state.updates.front().lock.reset();
       wlr_surface_unlock_cached(state.surface, seq);
@@ -202,7 +207,22 @@ namespace andromeda {
            });
   }
 
-  void FifoManager::latched(wlr_output* output) {
+  void FifoManager::outputGone() {
+    if (m_outputGone != nullptr) {
+      return;
+    }
+    m_outputGone = wl_event_loop_add_idle(
+        wl_display_get_event_loop(m_display),
+        [](void* data) {
+          auto* self = static_cast<FifoManager*>(data);
+          self->m_outputGone = nullptr;
+          self->latched(nullptr);
+        },
+        this
+    );
+  }
+
+  void FifoManager::latched(const wlr_output* output) {
     std::vector<Surface*> finished;
     for (const auto& state : m_surfaces) {
       if (!state->barrier) {

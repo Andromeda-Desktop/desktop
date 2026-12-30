@@ -16,6 +16,7 @@
 #include "ui/style.h"
 #include "wayland/wayland_connection.h"
 #include "compositors/wayland_toplevels.h"
+#include "tokens/menu.h"
 
 #include <algorithm>
 #include <cmath>
@@ -82,7 +83,7 @@ namespace shell::dock {
       menu->menu->open(ContextMenuPopupRequest{
           .entries = std::move(entries),
           .minMenuWidth = kMenuWidth * scale,
-          .maxMenuWidth = Style::menuAutoMaxWidth * scale,
+          .maxMenuWidth = Tokens::componentMenuMaxWidth * scale,
           .contentScale = scale,
           .anchor = place.anchor,
           .parent = PopupParent{.surface = parent, .output = platform.wayland().outputId(output)},
