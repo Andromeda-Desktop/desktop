@@ -29,6 +29,10 @@ namespace desktop_edit {
       if (size.columns <= 0 || size.rows <= 0) {
         return 0;
       }
+      if (size.fine) {
+        constexpr int kQuarterSteps = desktop_widgets::kFinePerCell * desktop_widgets::kFinePerCell / 4;
+        return std::max(1, size.columns * size.rows / kQuarterSteps);
+      }
       return size.quarter ? 1 : size.columns * size.rows * 4;
     }
 
@@ -119,7 +123,10 @@ namespace desktop_edit {
       for (int row = 0; row < grid.rows; ++row) {
         for (int column = 0; column < grid.columns; ++column) {
           for (int quarter = 0; quarter < quarterCount(item.size); ++quarter) {
-            candidate.place = {column, row, quarter};
+            // A clock starts where a cell does, too.
+            candidate.place = item.size.fine
+                ? GridPlace{column * desktop_widgets::kFinePerCell, row * desktop_widgets::kFinePerCell}
+                : GridPlace{column, row, quarter};
             if (!desktop_widgets::fits(grid, seated, candidate)) {
               continue;
             }

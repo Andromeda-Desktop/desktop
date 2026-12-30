@@ -448,6 +448,7 @@ _noctalia_source_paths = [
   'src/calendar/note_reminder_monitor.cpp',
   'src/calendar/note_reminders.cpp',
   'src/notes/notes_service.cpp',
+  'src/notes/phrase_words.cpp',
   'src/calendar/sync_failure.cpp',
   'src/calendar/vdir_reader.cpp',
   'src/app/config_cli.cpp',
@@ -561,6 +562,9 @@ _noctalia_source_paths = [
   'src/shell/desktop/cards/widget_card.cpp',
   'src/shell/desktop/cards/button_card.cpp',
   'src/shell/desktop/cards/month_card.cpp',
+  'src/shell/desktop/cards/countdown_card.cpp',
+  'src/shell/desktop/cards/phone_card.cpp',
+  'src/shell/desktop/cards/recent_card.cpp',
   'src/shell/desktop/cards/system_card.cpp',
   'src/shell/desktop/cards/system_card_model.cpp',
   'src/shell/desktop/cards/text_card.cpp',
@@ -2542,6 +2546,11 @@ if build_tests
   )
   test('lock_helper', lock_helper_test_exe,
     args: [noctalia_exe, meson.current_source_dir() / 'tests' / 'lock_helper'],
+    depends: [noctalia_exe, noctalia_shell_module],
+    timeout: 60,
+  )
+  test('display_gone_at_start', find_program('python3'),
+    args: [files('tests/display_gone_at_start_test.py'), noctalia_exe],
     depends: [noctalia_exe, noctalia_shell_module],
     timeout: 60,
   )

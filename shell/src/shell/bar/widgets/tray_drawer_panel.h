@@ -1,7 +1,7 @@
 #pragma once
 
+#include "design_tokens.h"
 #include "shell/panel/panel.h"
-#include "ui/style.h"
 
 #include <memory>
 #include <string>

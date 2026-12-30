@@ -428,6 +428,12 @@ void RenderContext::forgetLastTarget() {
   }
 }
 
+void RenderContext::renewContext() {
+  if (makeCurrentNoSurface()) {
+    m_backend->renewContext(*m_shared);
+  }
+}
+
 void RenderContext::makeCurrentIfGlReady() {
   if (m_glState == GlState::Ready) {
     makeCurrentNoSurface();

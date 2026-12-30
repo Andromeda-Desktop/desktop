@@ -103,7 +103,21 @@ trap : HUP INT TERM
 systemctl --user --wait start andromeda.service
 andromeda_status=$?
 
-systemctl --user start --job-mode=replace-irreversibly andromeda-shutdown.target
+# The end of a logind session sends more than one signal. systemctl inherits an ignored signal, not a trapped one: a later
+# signal would kill it before it asked, and the compositor would run on without its login.
+trap '' HUP INT TERM
+shutdown_asked=false
+for attempt in 1 2 3; do
+  if systemctl --user start --job-mode=replace-irreversibly andromeda-shutdown.target; then
+    shutdown_asked=true
+    break
+  fi
+done
+if [ "$shutdown_asked" = false ]; then
+  message="andromeda-shutdown.target did not start; stopping the session's units directly"
+  echo "$message" | systemd-cat -t start-andromeda -p err 2>/dev/null || echo "$message" >&2
+  systemctl --user stop andromeda-session.target andromeda.service
+fi
 systemctl --user unset-environment WAYLAND_DISPLAY WAYLAND_SOCKET DISPLAY \
   XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE XCURSOR_THEME \
   XCURSOR_SIZE ANDROMEDA_SOCKET

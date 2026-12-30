@@ -109,6 +109,9 @@ namespace bikram_sambat {
     // 1 Baisakh 2000 B.S.
     constexpr std::chrono::sys_days kEpoch{std::chrono::year{1943} / std::chrono::April / 14};
 
+    constexpr std::array<std::string_view, 12> kNepaliMonthNames{
+        "वैशाख", "जेठ", "असार", "साउन", "भदौ", "असोज", "कात्तिक", "मंसिर", "पुस", "माघ", "फागुन", "चैत"
+    };
     constexpr std::array<std::string_view, 12> kMonthNames{
         "Baisakh", "Jestha", "Asar", "Shrawan", "Bhadra", "Asoj", "Kartik", "Mangsir", "Poush", "Magh", "Falgun", "Chaitra",
     };
@@ -172,6 +175,24 @@ namespace bikram_sambat {
 
   std::string_view monthName(int month) noexcept {
     return month >= 0 && month < 12 ? kMonthNames[static_cast<std::size_t>(month)] : std::string_view{};
+  }
+
+  std::string_view nepaliMonthName(int month) noexcept {
+    return month >= 0 && month < 12 ? kNepaliMonthNames[static_cast<std::size_t>(month)] : std::string_view{};
+  }
+
+  std::string nepaliNumber(int value) {
+    std::string out;
+    for (const char c : std::to_string(value)) {
+      if (c >= '0' && c <= '9') {
+        // U+0966 to U+096F.
+        out += "\xe0\xa5";
+        out += static_cast<char>(0xa6 + (c - '0'));
+      } else {
+        out += c;
+      }
+    }
+    return out;
   }
 
 } // namespace bikram_sambat

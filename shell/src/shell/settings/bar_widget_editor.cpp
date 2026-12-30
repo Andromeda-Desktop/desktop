@@ -1230,6 +1230,7 @@ namespace settings {
         // The only optional setting is capsule_radius, which has no sheet row.
         break;
       case WidgetControlKind::String:
+      case WidgetControlKind::Date:
         ctx.makeRow(card, entry, ctx.makeText(settingValueAsString(value), {}, path));
         break;
       case WidgetControlKind::File: {

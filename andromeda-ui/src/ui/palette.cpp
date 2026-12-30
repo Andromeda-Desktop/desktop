@@ -7,6 +7,7 @@
 #include "protocols/glass_material.h"
 #include "protocols/glass_role.h"
 #include "protocols/pure_black.h"
+#include "ui/style.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
@@ -260,6 +261,14 @@ std::string_view colorRoleToken(ColorRole role) noexcept {
 
 ColorSpec colorSpecFromRole(ColorRole role, float alpha) noexcept {
   return ColorSpec{.role = role, .fixed = clearColor(), .alpha = alpha};
+}
+
+ColorRole materialRole() noexcept {
+  return Style::reduceTransparency() ? ColorRole::SolidRegular : ColorRole::TintRegular;
+}
+
+ColorRole panelMaterialRole() noexcept {
+  return Style::reduceTransparency() ? ColorRole::SolidRegular : ColorRole::TintThick;
 }
 
 ColorSpec fixedColorSpec(const Color& color) noexcept {

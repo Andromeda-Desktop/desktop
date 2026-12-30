@@ -1,6 +1,8 @@
 #include "ui/style.h"
 
 #include "design_tokens.h"
+#include "protocols/glass_material.h"
+#include "protocols/glass_role.h"
 #include "render/scene/node.h"
 #include "ui/palette.h"
 

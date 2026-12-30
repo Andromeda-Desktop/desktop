@@ -25,6 +25,7 @@ namespace settings {
     case WidgetControlKind::String:
     case WidgetControlKind::File:
     case WidgetControlKind::Folder:
+    case WidgetControlKind::Date:
     case WidgetControlKind::Glyph:
       return schema::WidgetSettingType::String;
     case WidgetControlKind::StringList:

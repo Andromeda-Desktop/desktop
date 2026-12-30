@@ -23,7 +23,7 @@ runs=$(gh run list --branch main --event push --limit 300 --json databaseId,atte
 [[ $(jq --arg sha "$sha" 'map(select(.headSha == $sha)) | length' <<< "$runs") -gt 0 ]] || no "no check ran on $sha"
 # A check whose failed jobs never got a runner runs again; the re-run's end is a check run that ends on main, so it
 # asks again.
-for id in $(jq -r '.[] | select(.status == "completed" and .conclusion != "success" and .attempt < 3) | .databaseId' <<< "$runs"); do
+for id in $(jq -r '.[] | select(.status == "completed" and .conclusion != "success") | .databaseId' <<< "$runs"); do
   if [[ $(tools/rerun-unacquired.sh "$id") == rerun ]]; then
     runs=$(jq --argjson id "$id" 'map(if .databaseId == $id then .status = "requeued" else . end)' <<< "$runs")
   fi

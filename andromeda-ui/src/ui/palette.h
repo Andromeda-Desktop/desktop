@@ -2,7 +2,6 @@
 
 #include "core/signal.h"
 #include "render/core/color.h"
-#include "ui/style.h"
 
 #include <algorithm>
 #include <array>
@@ -217,13 +216,9 @@ void setLightPalette(const Palette& p);
 [[nodiscard]] ColorSpec colorSpecFromRole(ColorRole role, float alpha = 1.0F) noexcept;
 // Glass material fill: the tint over the compositor blur, or the opaque solid when transparency is reduced.
 // The palette color is opaque, so a caller's opacity (Style::glassTint) replaces its alpha, never multiplies it.
-[[nodiscard]] inline ColorRole materialRole() noexcept {
-  return Style::reduceTransparency() ? ColorRole::SolidRegular : ColorRole::TintRegular;
-}
+[[nodiscard]] ColorRole materialRole() noexcept;
 // Panel and sheet material: tint_thick.
-[[nodiscard]] inline ColorRole panelMaterialRole() noexcept {
-  return Style::reduceTransparency() ? ColorRole::SolidRegular : ColorRole::TintThick;
-}
+[[nodiscard]] ColorRole panelMaterialRole() noexcept;
 [[nodiscard]] ColorSpec fixedColorSpec(const Color& color) noexcept;
 [[nodiscard]] Color resolveColorSpec(const ColorSpec& color) noexcept;
 [[nodiscard]] Color resolveColorSpec(const ColorSpec& color, const Node* node) noexcept;

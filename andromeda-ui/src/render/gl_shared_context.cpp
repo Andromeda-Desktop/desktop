@@ -297,6 +297,18 @@ void GlSharedContext::recreateRootContext() {
   m_graphicsResetReported = false;
 }
 
+void GlSharedContext::renewRootContext(EGLContext member) {
+  if (m_rootContext == EGL_NO_CONTEXT) {
+    return;
+  }
+  const EGLContext renewed = createContext(member, "root");
+  if (renewed == EGL_NO_CONTEXT) {
+    kLog.warn("the root context stays: no new one (EGL error 0x{:04x})", static_cast<unsigned>(eglGetError()));
+    return;
+  }
+  eglDestroyContext(m_display, std::exchange(m_rootContext, renewed));
+}
+
 void GlSharedContext::buildContextAttributes() {
   const char* extensions = eglQueryString(m_display, EGL_EXTENSIONS);
   const bool hasRobustness = hasExtension(extensions, "EGL_EXT_create_context_robustness");

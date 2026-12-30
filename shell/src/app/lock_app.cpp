@@ -106,6 +106,8 @@ namespace {
     // The bridge holds a proxy on the session bus and reads the lock surfaces.
     ~LockApp() { AtspiBridge::instance().stop(); }
 
+    [[nodiscard]] bool displayGone() const noexcept { return m_wayland.displayGone(); }
+
     int run() {
       std::signal(SIGTERM, onSignal);
       std::signal(SIGINT, onSignal);
@@ -484,6 +486,7 @@ namespace {
           return;
         }
         m_renderContext.releaseUnusedCaches();
+        m_renderContext.renewContext();
         trimAllocator();
       });
     }
@@ -741,7 +744,16 @@ int runLockMode(int /*argc*/, char* /*argv*/[]) {
     int code = 1;
     {
       LockApp app(look);
-      code = app.run();
+      try {
+        code = app.run();
+      } catch (const std::exception& e) {
+        if (!app.displayGone()) {
+          throw;
+        }
+        // The compositor ended or restarts: no crash of the lock screen.
+        kLog.warn("the display went away while the lock process started: {}", e.what());
+        code = Application::kDisplayLostExitCode;
+      }
     }
     if (code == 0 || code == Application::kDisplayLostExitCode) {
       runRecord.endedCleanly();
