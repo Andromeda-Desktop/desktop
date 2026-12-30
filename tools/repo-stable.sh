@@ -3,13 +3,28 @@ stable_error() {
   exit 1
 }
 
-stable_generations() {
-  local id names generations
-  if ! id=$(gh api "repos/$repo/releases/tags/$release" -q .id 2>&1); then
+stable_system() {
+  case $kind:$1 in
+    arch:repo) echo arch ;;
+    apt:repo) echo ubuntu ;;
+    apt:debian) echo debian ;;
+    *) echo "::error::unknown Early repository $kind/$1" >&2; return 1 ;;
+  esac
+}
+
+# The whole uploads of a release; none when the release does not exist.
+stable_assets() {
+  local id
+  if ! id=$(gh api "repos/$repo/releases/tags/$1" -q .id 2>&1); then
     [[ $id == *'(HTTP 404)'* ]] || stable_error "$id"
     return 0
   fi
-  names=$(gh api --paginate "repos/$repo/releases/$id/assets?per_page=100" -q '.[] | select(.state != "starter") | .name') || return 1
+  gh api --paginate "repos/$repo/releases/$id/assets?per_page=100" -q '.[] | select(.state != "starter") | .name'
+}
+
+stable_generations() {
+  local names generations
+  names=$(stable_assets "$release") || return 1
   generations=$(awk -F- -v kind="$kind" '$1 == "index" && $2 == kind && $3 ~ /^[1-9][0-9]*$/ &&
     length($4) == 44 && $4 ~ /^[a-f0-9]+\.gpg$/ { print }' <<< "$names" | sort -V)
   if [[ -n $generations ]]; then
@@ -30,11 +45,59 @@ stable_record() {
   read -r sha core libdesk extra < "$dir/coordinated-release"
   [[ $sha == "$expected" && $sha =~ ^[a-f0-9]{40}$ &&
      $core =~ ^[0-9]{4}\.[0-9]{1,2}\.[0-9]+$ && $libdesk =~ ^[0-9]{4}\.[0-9]{1,2}\.[0-9]+$ && -z $extra ]] ||
-    stable_error "the signed index is for ${sha:-no coordinated commit}, expected $expected"
+    stable_error "the signed record is for ${sha:-no coordinated commit}, expected $expected"
   sed -n '2p' "$dir/coordinated-release" |
     jq -e --arg repository "$kind/$early" '
        select(.repository == $repository and (.run | test("^[1-9][0-9]*$"))) | .packages' > "$dir/tested-files.json" ||
-    stable_error "the signed index has no tested package list for $kind/$early"
+    stable_error "the signed record has no tested package list for $kind/$early"
+}
+
+# The record in a core release that Early served the tested set of a commit.
+stable_open() {
+  local tag=$1 dir=$2 commit=$3 core
+  mkdir -p "$dir"
+  gh release download "$tag" -R "$repo" -D "$dir" -p "set-$system.gpg"
+  signed --output "$dir/coordinated-release" --decrypt "$dir/set-$system.gpg" || stable_error "invalid signature on $tag/set-$system.gpg"
+  stable_record "$dir" "$commit"
+  read -r _ core _ < "$dir/coordinated-release"
+  [[ v$core == "$tag" ]] || stable_error "$tag/set-$system.gpg records v$core"
+}
+
+# Early serves a tested set whose record is missing: a run ended between the two.
+stable_unrecorded() {
+  local core system names
+  [[ $(sed -n '2p' "$1/coordinated-release") == *'"packages"'* ]] || return 1
+  read -r _ core _ < "$1/coordinated-release"
+  system=$(stable_system "$release")
+  names=$(stable_assets "v$core") || exit 1
+  ! grep -qxF "set-$system.gpg" <<< "$names"
+}
+
+# Called only after repo-publish ended well for the set: the signature says that Early served exactly these files.
+stable_publish_record() {
+  local early=$release system name tag=v$RELEASE_CORE work names libdesk
+  : "${RELEASE_FILES:?}"
+  [[ ${PUBLISH:-true} == true ]] || return 0
+  system=$(stable_system "$early")
+  name=set-$system.gpg
+  work=$(mktemp -d)
+  # shellcheck source=tools/publish-lock.sh
+  source "$here/publish-lock.sh"
+  # shellcheck source=tools/release-assets.sh
+  source "$here/release-assets.sh"
+  trap "publish_unlock; rm -rf $(printf '%q' "$work")" EXIT
+  publish_lock "repo-$kind-$early"
+  names=$(stable_assets "$tag")
+  if grep -qxF "$name" <<< "$names"; then
+    stable_open "$tag" "$work" "$RELEASE_COMMIT"
+    read -r _ _ libdesk < "$work/coordinated-release"
+    [[ $libdesk == "$RELEASE_LIBDESK" ]] && cmp -s <(jq -S . "$RELEASE_FILES") <(jq -S . "$work/tested-files.json") ||
+      stable_error "$tag/$name records another set"
+    return
+  fi
+  record_coordinated "$work" "$RELEASE_COMMIT $RELEASE_CORE $RELEASE_LIBDESK"
+  sign "$work/$name" < "$work/coordinated-release"
+  release_assets "$tag" "$work/$name"
 }
 
 stable_read() {
@@ -55,14 +118,28 @@ stable_read() {
 }
 
 stable_packages() {
-  local dir=$1 tag=$2 prefix=${3:-} name patterns=() names
+  local dir=$1 tag=$2 name patterns=() names
   names=$(jq -er '.[].file' "$dir/tested-files.json")
-  while IFS= read -r name; do patterns+=(-p "$prefix$name"); done <<< "$names"
+  while IFS= read -r name; do patterns+=(-p "$name"); done <<< "$names"
   gh release download "$tag" -R "$repo" -D "$dir" "${patterns[@]}"
-  if [[ -n $prefix ]]; then
-    while IFS= read -r name; do mv "$dir/$prefix$name" "$dir/$name"; done <<< "$names"
-  fi
   "$here/repo-check.py" "$kind" "$dir" --verify-files "$dir/tested-files.json"
+}
+
+# The set-<system>-* packages of a core release: the files of the signed list and no other.
+stable_set() {
+  local dir=$1 tag=$2 file
+  gh release download "$tag" -R "$repo" -D "$dir" -p "set-$system-*" || stable_error "cannot fetch the tested set from $tag"
+  for file in "$dir/set-$system-"*; do mv "$file" "$dir/${file##*/set-"$system"-}"; done
+  "$here/repo-check.py" "$kind" "$dir" --verify-files "$dir/tested-files.json"
+}
+
+# Unsigned, so that a check without the secret key reads the set as an index.
+stable_index() {
+  if [[ $kind == arch ]]; then
+    repo-add "$1/$(index_file)" "$1"/*.pkg.tar.zst > /dev/null
+  else
+    (cd "$1" && dpkg-scanpackages --multiversion . /dev/null > "$(index_file)")
+  fi
 }
 
 stable_live() {
@@ -82,14 +159,9 @@ stable_serve() {
 }
 
 stable_change() {
-  local target=$1 early=$release source current= seq=0 last archive prefix file core
-  local system=ubuntu exact=true work generations newest e2e=
-  case $kind:$early in
-    arch:repo) system=arch ;;
-    apt:repo) ;;
-    apt:debian) system=debian ;;
-    *) stable_error "unknown Early repository $kind/$early" ;;
-  esac
+  local target=$1 early=$release source current= seq=0 last file core refs tag names
+  local system exact=true work generations newest e2e=
+  system=$(stable_system "$early")
   [[ $target =~ ^[a-f0-9]{40}$ ]] || stable_error "supply the full commit SHA"
   if [[ $mode == --promote ]]; then
     e2e=$("$here/stable-e2e.sh" "$target") || e2e=
@@ -136,18 +208,19 @@ stable_change() {
     [[ -n $last ]] || stable_error "$target was never Stable on this system"
     stable_read "$last" "$source"
     read -r _ core _ < "$source/coordinated-release"
-    stable_packages "$source" "v$core" "stable-$system-"
+    stable_set "$source" "v$core"
   else
     [[ -n $e2e ]] || stable_error "no passed complete E2E run for $target"
     echo "$system: complete E2E run $e2e passed for $target"
-    release=$early
-    fetch_index "$source" true
-    stable_record "$source" "$target"
-    "$here/repo-check.py" "$kind" "$source/$(index_file)" --verify-latest "$source/tested-files.json"
-    stable_packages "$source" "$early"
-    read -r _ core _ < "$source/coordinated-release"
-    release=stable
-    [[ $system != debian ]] || release=stable-debian
+    refs=$(git ls-remote --tags origin 'refs/tags/v[0-9]*')
+    tag=$(awk -v sha="$target" '$1 == sha { sub("^refs/tags/", "", $2); sub(/\^\{\}$/, "", $2); print $2 }' <<< "$refs" | sort -u)
+    [[ $tag != *$'\n'* ]] || stable_error "$target has more than one version tag: ${tag//$'\n'/ }"
+    names=
+    if [[ -n $tag ]]; then names=$(stable_assets "$tag"); fi
+    grep -qxF "set-$system.gpg" <<< "$names" || stable_error "Early never published $target on this system"
+    stable_open "$tag" "$source" "$target"
+    stable_set "$source" "$tag"
+    stable_index "$source"
     if [[ -n $current ]]; then
       "$here/repo-check.py" "$kind" "$source/$(index_file)" --no-downgrade "$out.base/$(index_file)"
     fi
@@ -179,16 +252,9 @@ stable_change() {
   fi
   prune
 
-  local packages archived=()
+  local packages
   shopt -s nullglob
   packages=("$out"/*.deb "$out"/*.pkg.tar.zst)
-  archive=v$core prefix=stable-$system-
-  mkdir "$work/archive"
-  for file in "${packages[@]}"; do
-    ln "$file" "$work/archive/$prefix${file##*/}"
-    archived+=("$work/archive/$prefix${file##*/}")
-  done
-  release_assets "$archive" "${archived[@]}"
   release_assets "$release" "${packages[@]}" "$out"/*.pkg.tar.zst.sig
 
   seq=$((seq + 1))

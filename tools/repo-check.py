@@ -179,7 +179,7 @@ def local_assets(kind, directory):
     return asset_list(result)
 
 
-def index_assets(kind, path, latest):
+def index_assets(kind, path):
     if kind == "arch":
         keys = "NAME", "VERSION", "ARCH", "FILENAME", "CSIZE", "SHA256SUM"
         rows = arch_fields(path)
@@ -194,9 +194,6 @@ def index_assets(kind, path, latest):
         if any(vercmp(kind, version, previous) == 0 for previous in entries):
             raise ValueError(f"multiple builds of {name} {version} ({arch})")
         entries[version] = data
-    if latest:
-        compare = functools.cmp_to_key(lambda a, b: vercmp(kind, a, b))
-        return asset_list(entries[max(entries, key=compare)] for entries in groups.values())
     return asset_list(data for entries in groups.values() for data in entries.values())
 
 
@@ -220,9 +217,8 @@ def main():
     if mode == ["--verify-files"]:
         check_assets(kind, local_assets(kind, path), sys.argv[4])
         return
-    if mode in (["--verify-latest"], ["--verify-exact"], ["--contains-assets"]):
-        check_assets(kind, index_assets(kind, path, mode == ["--verify-latest"]), sys.argv[4],
-                     subset=mode == ["--contains-assets"])
+    if mode in (["--verify-exact"], ["--contains-assets"]):
+        check_assets(kind, index_assets(kind, path), sys.argv[4], subset=mode == ["--contains-assets"])
         return
     if mode == ["--merge-builds"]:
         apt_merge_builds(path, sys.argv[4])

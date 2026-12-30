@@ -50,12 +50,30 @@ if jq -e 'has("packages")' "$tested" > /dev/null; then
 fi
 PUBLISH=false "$here/repo-publish.sh" "$kind" "$release" "$work/new"
 [[ ${PUBLISH:-true} == true ]] || exit 0
+
+export KEEP_RELEASE_ASSETS=true
+# Stable takes the tested set from its core release, so it stays there after Early moves on.
+set_files=()
+if [[ -n ${RELEASE_FILES:-} ]]; then
+  mkdir "$work/set"
+  for file in "$work/new"/*."$extension"; do
+    name=${file##*/}
+    cp "$file" "$work/set/set-$system-${name//:/.}"
+  done
+  set_files=("$work/set/"*)
+fi
 if [[ -f $work/gate ]]; then
-  [[ $(cat "$work/gate") != published ]] || "$here/repo-publish.sh" "$kind" "$release" "$work/new"
+  if [[ $(cat "$work/gate") == published ]]; then
+    "$here/repo-publish.sh" "$kind" "$release" "$work/new"
+    # A newer commit can have taken Early meanwhile; then nothing says that it served this set.
+    if [[ $(cat "$work/gate") == published && -n ${RELEASE_FILES:-} ]]; then
+      "$here/release-publish.sh" "v$core" - "$core" "${set_files[@]}"
+      "$here/repo-publish.sh" "$kind" "$release" --record
+    fi
+  fi
   exit 0
 fi
 
-export KEEP_RELEASE_ASSETS=true
 # shellcheck source=tools/publish-lock.sh
 source "$here/publish-lock.sh"
 unit_list=$(TAG=libdesk-v$libdesk PUBLISH=false GITHUB_OUTPUT=/dev/stdout "$here/app-release-version.sh")
@@ -155,5 +173,8 @@ case $system in
   debian) tag_assets+=("$artifacts/$core_symbols"/*) ;;
 esac
 "$here/release-publish.sh" "libdesk-v$libdesk" libdesk "$libdesk" "$artifacts/$app_symbols"/*
-"$here/release-publish.sh" "v$core" - "$core" "${tag_assets[@]}"
+"$here/release-publish.sh" "v$core" - "$core" "${tag_assets[@]}" "${set_files[@]}"
 "$here/repo-publish.sh" "$kind" "$release" "$work/new"
+if [[ -n ${RELEASE_FILES:-} && ! ( -f $work/gate && $(cat "$work/gate") == superseded ) ]]; then
+  "$here/repo-publish.sh" "$kind" "$release" --record
+fi

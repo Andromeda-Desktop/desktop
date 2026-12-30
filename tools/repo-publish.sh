@@ -9,6 +9,7 @@
 #   tools/repo-publish.sh arch RELEASE DIR      DIR holds *.pkg.tar.zst
 #   tools/repo-publish.sh apt RELEASE DIR       DIR holds *.deb
 #   tools/repo-publish.sh arch|apt RELEASE --status    reads the latest coordinated release with the public key
+#   tools/repo-publish.sh arch|apt RELEASE --record    signs that this Early repository served the tested set
 # Env: GH_TOKEN, GITHUB_REPOSITORY, RELEASE_GPG_KEY; PUBLISH=false builds the merged index in ./repo-out only.
 set -euo pipefail
 kind=$1 release=$2
@@ -27,7 +28,7 @@ if [[ $mode == --status || $mode == --promote || $mode == --rollback ]]; then
     gpg --batch --import <<< "$RELEASE_GPG_KEY" >&2
   fi
 else
-  src=$(realpath "$3")
+  [[ $mode == --record ]] || src=$(realpath "$3")
   gpg --batch --import <<< "$RELEASE_GPG_KEY" 2> /dev/null
   key=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/ && !found++ {print $10}')
 fi
@@ -91,24 +92,9 @@ whole_index_matches() {
 
 # Puts the published index files into $1, or ends the run. The dry runs hold no lock, so they can meet an upload.
 fetch_index() {
-  local dir=$1 strict=${2:-false} try file whole=false patterns=()
+  local dir=$1 try file whole=false patterns=()
   recovered=false
   for file in $(client_files); do patterns+=(-p "$file"); done
-  if [[ $strict == true ]]; then
-    mkdir -p "$dir"
-    gh release download "$release" -R "$repo" -D "$dir" "${patterns[@]}" -p "index-$kind.gpg"
-    if [[ ! -s $dir/$(index_file) ]] || ! published "$dir" || ! clients_match "$dir" ||
-      ! signed --output "$dir/index.tar" --decrypt "$dir/index-$kind.gpg"; then
-      echo "::error::$release/$kind: the Early index or its coordinated record has an invalid signature" >&2
-      return 1
-    fi
-    if ! whole_index_matches "$dir"; then
-      echo "::error::$release/$kind: the Early index differs from the signed coordinated index" >&2
-      return 1
-    fi
-    tar -xOf "$dir/index.tar" coordinated-release > "$dir/coordinated-release"
-    return
-  fi
   for try in 1 2 3 4; do
     rm -rf "$dir" && mkdir -p "$dir"
     gh release download "$release" -R "$repo" -D "$dir" "${patterns[@]}" 2> /dev/null || true
@@ -147,12 +133,15 @@ fetch_index() {
   exit 1
 }
 
+# Standard input under the release key's signature, as one file.
+sign() { gpg --batch --yes --sign -u "$key" -o "$1"; }
+
 # The new index files under one signature, in one asset.
 pack_index() {
   local dir=$1 dest=${2:-$out.whole/index-$kind.gpg} files
   read -ra files <<< "${3:-$(index_files)}"
   [[ ! -s $dir/coordinated-release ]] || files+=(coordinated-release)
-  tar -cf - -C "$dir" "${files[@]}" | gpg --batch --yes --sign -u "$key" -o "$dest"
+  tar -cf - -C "$dir" "${files[@]}" | sign "$dest"
 }
 
 published_fact() {
@@ -339,20 +328,22 @@ prune() {
     done
 }
 
-if [[ $mode == --promote || $mode == --rollback ]]; then
+if [[ $mode == --promote || $mode == --rollback || $mode == --record ]]; then
   # shellcheck source=tools/repo-stable.sh
   source "$here/repo-stable.sh"
-  stable_change "$4"
+  if [[ $mode == --record ]]; then stable_publish_record; else stable_change "$4"; fi
   exit
 fi
 
 # The planner reads the same verified index and recovery record as the publisher.
 if [[ $status == true ]]; then
+  # shellcheck source=tools/repo-stable.sh
+  source "$here/repo-stable.sh"
   fetch_index "$out.base"
   last=$(last_release "$out.base")
   printf '%s\n' "$last"
   if [[ $recovered == true ]] || { [[ -n $last ]] &&
-    { [[ $last != "$(published_fact "$out.base")" ]] || ! whole_index_matches "$out.base"; }; }; then
+    { [[ $last != "$(published_fact "$out.base")" ]] || ! whole_index_matches "$out.base" || stable_unrecorded "$out.base"; }; }; then
     echo recover
   fi
   exit 0
