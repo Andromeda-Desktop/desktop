@@ -4,11 +4,11 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 ANDROMEDA=${ANDROMEDA:-$ROOT/compositor/build-live/andromeda}
-NOCTALIA=${NOCTALIA:-$ROOT/shell/build-f7/andromeda-shell}
+NOCTALIA=${NOCTALIA:-$ROOT/build/subprojects/shell/andromeda-shell}
 OUT=${OUT:-/tmp/measure-launch}
 source "$ROOT/tests/e2e/lib.sh"
 mkdir -p "$OUT"
 boot_headless 1
 run env ANDROMEDA="$ANDROMEDA" NOCTALIA="$NOCTALIA" OUT="$OUT" RUNS="${RUNS:-5}" REOPEN_IDLE_S="${REOPEN_IDLE_S:-0}" SETTINGS="${SETTINGS:-0}" APPS="${APPS-foot gnome-calculator dolphin}" \
-  dbus-run-session --config-file="$RUNTIME/bus.conf" -- \
-  bash -c 'export DBUS_SYSTEM_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS; exec python3 -I "$0"' "$ROOT/tools/measure-launch.py"
+  DBUS_SESSION_BUS_ADDRESS="$BUS_ADDRESS" DBUS_SYSTEM_BUS_ADDRESS="$BUS_ADDRESS" \
+  python3 -I "$ROOT/tools/measure-launch.py"

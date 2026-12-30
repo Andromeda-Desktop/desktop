@@ -1,7 +1,5 @@
 #pragma once
 
-#include "protocols/async_file_writer.h"
-
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -10,28 +8,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-
-struct AtomicWriteTarget {
-  std::filesystem::path path;
-  bool throughSymlink = false;
-};
-
-[[nodiscard]] std::optional<AtomicWriteTarget> resolveAtomicWriteTarget(const std::filesystem::path& path);
-// Durable fsyncs the file and its directory, so a crash keeps the old or the new content; it blocks on disk, so
-// only worker-thread callers use it.
-enum class AtomicWrite : bool { Fast, Durable };
-
-[[nodiscard]] bool writeTextFileAtomic(
-    const std::filesystem::path& path, std::string_view content,
-    std::optional<std::filesystem::perms> mode = std::nullopt, AtomicWrite durability = AtomicWrite::Fast
-);
-
-// writeTextFileAtomic on the shared background writer (protocols/async_file_writer.h): the caller never waits on the
-// disk and pendingFileText(path) shows the content until it lands. `done` gets the result on the main loop.
-void writeTextFileAtomicAsync(
-    std::filesystem::path path, std::string content, std::optional<std::filesystem::perms> mode = std::nullopt,
-    andromeda::WriteDone done = {}
-);
 
 // A file that other programs edit too: what this process last saw in it, shared with the background writer.
 class GuardedFile {
@@ -60,9 +36,9 @@ private:
   State m_state;
 };
 
-// writeTextFileAtomicAsync that replaces the file only while it holds what `file` last saw, or already `content`,
-// checked just before the rename. `done` gets the result on the main loop, but not for a write that a newer one
-// replaced in the queue.
+// writeFileAsync (protocols/async_file_writer.h) that replaces the file only while it holds what `file` last saw, or
+// already `content`, checked just before the rename. `done` gets the result on the main loop, but not for a write that
+// a newer one replaced in the queue.
 void writeTextFileUnlessChangedAsync(
     std::shared_ptr<GuardedFile> file, std::filesystem::path path, std::string content,
     std::function<void(GuardedFile::Write)> done

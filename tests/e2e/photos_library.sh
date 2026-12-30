@@ -14,7 +14,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/photos-library}
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 POINTER=${POINTER:-$ROOT/compositor/build-debug/tests/pointer-client}
 HOME_DIR=$RUNTIME/home
 PICTURES=$HOME_DIR/Pictures

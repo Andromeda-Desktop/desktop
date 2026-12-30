@@ -11,7 +11,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-picker}
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 PORTAL=${PORTAL:-/usr/lib/xdg-desktop-portal}
 # Set FILEOPS to the built daemon to include the separate New Folder replay. Stock picker smoke needs no daemon.
 CLIENT=$ROOT/tests/e2e/gtk_file_dialog.py

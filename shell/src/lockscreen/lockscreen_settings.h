@@ -25,6 +25,19 @@ enum class LockscreenTransition : std::uint8_t {
   Melt = 10,
 };
 
+// [lockscreen.screensaver]: the lock screen left alone fades to a picture and the clock
+// (shell/lockscreen/lock_saver.h). How a moving picture plays is [wallpaper.live]'s.
+struct LockSaverConfig {
+  enum class Play : std::uint8_t { Always = 0, PluggedIn = 1, Never = 2 };
+  Play play = Play::PluggedIn;
+  // How long it plays before the screen goes off.
+  int minutes = 5;
+  std::string picture; // empty = the lock screen's wallpaper
+  bool clock = true;
+
+  bool operator==(const LockSaverConfig&) const = default;
+};
+
 // [lockscreen]
 struct LockscreenConfig {
   bool enabled = true;
@@ -110,8 +123,15 @@ struct LockscreenConfig {
   std::string wallpaperDirectory;
   // Per display: connector name -> image path; wins over `wallpaper` on that display.
   std::unordered_map<std::string, std::string> wallpaperOutputs;
+  LockSaverConfig screensaver;
 
   bool operator==(const LockscreenConfig&) const = default;
+};
+
+constexpr EnumOption<LockSaverConfig::Play> kLockSaverPlays[] = {
+    {LockSaverConfig::Play::Always, "always", "settings.options.lockscreen.screensaver.always"},
+    {LockSaverConfig::Play::PluggedIn, "plugged-in", "settings.options.lockscreen.screensaver.plugged-in"},
+    {LockSaverConfig::Play::Never, "never", "settings.options.lockscreen.screensaver.never"},
 };
 
 constexpr EnumOption<LockscreenTransition> kLockscreenTransitions[] = {
@@ -131,6 +151,12 @@ constexpr EnumOption<LockscreenTransition> kLockscreenTransitions[] = {
 // The lock screen settings in a loaded config. A reload or a write of any setting ends the reference: do not store it.
 [[nodiscard]] const LockscreenConfig& lockscreenSettings(const Config& config);
 
+// Whether the screensaver comes now, by the power source and the power saver.
+[[nodiscard]] constexpr bool lockSaverPlays(const LockSaverConfig& config, bool onBattery, bool powerSaver) noexcept {
+  return !powerSaver
+      && (config.play == LockSaverConfig::Play::Always
+          || (config.play == LockSaverConfig::Play::PluggedIn && !onBattery));
+}
 [[nodiscard]] bool isLockScreenEnabled(const Config& config);
 [[nodiscard]] bool shouldLockBeforeSuspend(const Config& config);
 // The unlock fades into the desktop unless someone chose effects of their own: those play backwards on unlock. None

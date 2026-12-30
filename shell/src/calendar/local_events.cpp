@@ -1,7 +1,7 @@
 #include "calendar/local_events.h"
 
-#include "config/atomic_file.h"
 #include "core/log.h"
+#include "protocols/async_file_writer.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
@@ -14,7 +14,7 @@ namespace calendar {
 
   namespace {
     constexpr Logger kLog("local-events");
-    constexpr auto kPrivateFile = std::filesystem::perms::owner_read | std::filesystem::perms::owner_write;
+    constexpr unsigned kPrivateFile = 0600;
 
     struct FileRead {
       bool failed = false;
@@ -37,12 +37,15 @@ namespace calendar {
     bool writeFile(const std::filesystem::path& path, const std::optional<std::string>& text) {
       std::error_code ec;
       if (!text.has_value()) {
+        // A removal can follow the write that took the events over: that file's name is on the disk first.
+        if (!andromeda::syncPublishedPath(path.parent_path())) {
+          return false;
+        }
         std::filesystem::remove(path, ec);
         return !ec;
       }
-      const auto status = std::filesystem::status(path, ec);
-      const auto mode = std::filesystem::exists(status) ? status.permissions() : kPrivateFile;
-      return writeTextFileAtomic(path, *text, mode, AtomicWrite::Durable);
+      const auto mode = std::filesystem::exists(path, ec) ? std::nullopt : std::optional(kPrivateFile);
+      return andromeda::writeFileReplacing(path, *text, {.fileMode = mode, .synced = true});
     }
   } // namespace
 
@@ -125,8 +128,9 @@ namespace calendar {
     if (std::filesystem::exists(folder / "displayname", ec)) {
       return true;
     }
-    return writeTextFileAtomic(folder / "color", colorHex + "\n", kPrivateFile, AtomicWrite::Durable)
-        && writeTextFileAtomic(folder / "displayname", name + "\n", kPrivateFile, AtomicWrite::Durable);
+    const andromeda::ReplaceOptions created{.fileMode = kPrivateFile, .synced = true};
+    return andromeda::writeFileReplacing(folder / "color", colorHex + "\n", created)
+        && andromeda::writeFileReplacing(folder / "displayname", name + "\n", created);
   }
 
 } // namespace calendar

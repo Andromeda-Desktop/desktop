@@ -2,9 +2,8 @@
 
 mod common;
 
-use common::png;
+use common::{png, program as make_program};
 use serde_json::Value;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -31,9 +30,7 @@ impl Desktop {
                  exec /bin/cat '{}/{owner}-'\"$3\"\n",
                 desktop.dir.path().display()
             );
-            let path = desktop.path("bin").join(program);
-            std::fs::write(&path, script).unwrap();
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            make_program(&desktop.path("bin").join(program), &script);
         }
         desktop.owner("compositor", COMPOSITOR);
         desktop.owner("shell", SHELL);

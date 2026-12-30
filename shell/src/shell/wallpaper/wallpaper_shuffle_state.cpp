@@ -1,6 +1,6 @@
 #include "shell/wallpaper/wallpaper_shuffle_state.h"
 
-#include "config/atomic_file.h"
+#include "protocols/async_file_writer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -129,7 +129,7 @@ namespace wallpaper {
         scopes[scope] = std::move(sources);
       }
       const nlohmann::json root{{"version", 2}, {"scopes", std::move(scopes)}};
-      writeTextFileAtomicAsync(m_statePath, root.dump(2) + '\n');
+      andromeda::writeFileAsync(m_statePath, root.dump(2) + '\n');
     } catch (const nlohmann::json::exception&) {
       // A non-UTF-8 filesystem path cannot be represented in JSON. Runtime state still works.
     }

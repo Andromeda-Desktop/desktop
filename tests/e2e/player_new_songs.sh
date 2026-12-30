@@ -9,7 +9,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/player-new-songs}
 source "$(dirname "$0")/lib.sh"
-PLAYER=${PLAYER:-$ROOT/apps/player/build/andromeda-player}
 HOME_DIR=$RUNTIME/home
 MUSIC=$HOME_DIR/Music
 boot_headless 1

@@ -55,13 +55,13 @@ with_noctalia '
   works() { (( $(workers) >= 1 )); }
   lists() { # PICTURE WORD: Wallpaper is on the screen with that name in it
     stable_grim "$OUT/$1.png"
-    magick "$OUT/$1.png" -resize 200% "$OUT/$1-ocr.png" # at 1x the reader takes "yellow" for "yellon"
+    magick "$OUT/$1.png" -resize 200% "$OUT/$1-ocr.png" # at 1x the reader takes one letter for another
     tesseract "$OUT/$1-ocr.png" - 2> /dev/null | grep -q "$2"
   }
   msg panel-open wallpaper > /dev/null
   poll_for 5 works || fail "no worker started to launch Wallpaper"
   busy=$(workers)
-  poll_for 10 lists wallpaper green || fail "Wallpaper does not list the pictures"
+  poll_for 10 lists wallpaper blue || fail "Wallpaper does not list the pictures"
   "$ANDROMEDA" msg "window-close:$("$ANDROMEDA" windows --json | jq -r ".[0].id")" > /dev/null
   no_window() { [[ $("$ANDROMEDA" windows --json | jq length) == 0 ]]; }
   poll_for 5 no_window || fail "the Wallpaper window did not close"
@@ -75,9 +75,10 @@ with_noctalia '
   printf "[Desktop Entry]\nType=Application\nName=Fresh\nExec=true\n" > "$RUNTIME/home/.local/share/applications/fresh.desktop"
   poll_for 5 works || fail "no worker started again after the first one exited"
 
-  magick -size 640x360 xc:yellow "$RUNTIME/walls/yellow.png"
+  # Named to come before the others: the names of the second row are below the edge of the window.
+  magick -size 640x360 xc:yellow "$RUNTIME/walls/amber.png"
   msg panel-open wallpaper > /dev/null
-  poll_for 10 lists wallpaper-rescan yellow || fail "Wallpaper does not list the new picture"
+  poll_for 10 lists wallpaper-rescan amber || fail "Wallpaper does not list the new picture"
 '
 cat "$OUT/threads.txt"
 echo "PASS; artifacts: $OUT"

@@ -13,7 +13,6 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${OUT:-$ROOT/artifacts/glass-style-matrix}
 ANDROMEDA=${ANDROMEDA:-$ROOT/compositor/build-live/andromeda}
-NOCTALIA=${NOCTALIA:-$ROOT/shell/build-f7/andromeda-shell}
 SECONDS_PER=${SECONDS_PER:-4}
 WALLS=${WALLS:-"light dark colour text"}
 CONFIGS=${CONFIGS:-"rt default tinted frosted frosted-noedge soft strong"}

@@ -3,7 +3,7 @@
 #include "compositors/compositor_platform.h"
 #include "core/log.h"
 #include "core/shared_worker.h"
-#include "config/atomic_file.h"
+#include "protocols/async_file_writer.h"
 #include "app_catalog/app_identity.h"
 #include "app_catalog/desktop_entry.h"
 #include "app_catalog/internal_app_metadata.h"
@@ -836,7 +836,7 @@ namespace {
       return true;
     }
     gScreenTimeWritten = generation;
-    return writeTextFileAtomic(path, text, std::nullopt, AtomicWrite::Durable);
+    return andromeda::writeFileReplacing(path, text, {.synced = true});
   }
 } // namespace
 

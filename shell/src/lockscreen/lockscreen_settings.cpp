@@ -35,6 +35,39 @@ bool shouldLockAfterScreenOff(const Config& config) {
   return lockscreen.enabled && lockscreen.lockAfterScreenOff;
 }
 
+namespace {
+  const Schema<LockSaverConfig>& lockSaverSchema() {
+    const auto row = [](std::string_view label, std::string_view tags, RowSpec::Kind kind = RowSpec::Kind::Toggle) {
+      return RowSpec{.kind = kind, .section = "security", .group = "screensaver", .label = label, .tags = tags};
+    };
+    static const Schema<LockSaverConfig> s = {
+        enumField(
+            &LockSaverConfig::play, "play", kLockSaverPlays,
+            [&] {
+              RowSpec play =
+                  row("lockscreen.screensaver-play", "lock screen saver screensaver idle animated",
+                      RowSpec::Kind::Select);
+              play.segmented = true;
+              return play;
+            }()
+        ),
+        field(
+            &LockSaverConfig::minutes, "minutes", Range<std::int64_t>{1, 60},
+            row("lockscreen.screensaver-minutes", "lock screen saver screensaver time screen off",
+                RowSpec::Kind::Stepper)
+        ),
+        pathStringField(&LockSaverConfig::picture, "picture"),
+        field(
+            &LockSaverConfig::clock, "clock",
+            row("lockscreen.screensaver-clock", "lock screen saver screensaver clock time")
+        ),
+    };
+    return s;
+  }
+} // namespace
+
+const Schema<LockSaverConfig>& lockSaverRowsSchema() { return lockSaverSchema(); }
+
 const Schema<LockscreenConfig>& lockscreenSettingsSchema() {
   const auto lock = [](std::string_view label, std::string_view tags, RowSpec::Kind kind = RowSpec::Kind::Toggle) {
     return RowSpec{.kind = kind, .section = "security", .group = "lock-screen", .label = label, .tags = tags};
@@ -222,6 +255,7 @@ const Schema<LockscreenConfig>& lockscreenSettingsSchema() {
       pathStringField(&LockscreenConfig::wallpaper, "wallpaper"),
       pathStringField(&LockscreenConfig::wallpaperDirectory, "wallpaper_directory"),
       field(&LockscreenConfig::wallpaperOutputs, "wallpaper_outputs"),
+      subTable(&LockscreenConfig::screensaver, "screensaver", lockSaverSchema()),
   };
   return s;
 }

@@ -58,6 +58,8 @@ public:
   // Fired when the effective xkb layout name changes (group switch or new keymap).
   void setKeyboardLayoutChangeCallback(KeyboardLayoutChangeCallback callback);
   void setCursorShape(std::uint32_t serial, std::uint32_t shape);
+  // No cursor over the client's surfaces; shapes set meanwhile show once it is back.
+  void setCursorHidden(bool hidden);
   void forgetSurface(wl_surface* surface) noexcept;
   void cleanup();
 
@@ -180,6 +182,7 @@ private:
   std::uint32_t m_pointerEnterSerial = 0;
   std::uint32_t m_lastCursorShape = 0;
   std::uint32_t m_lastCursorShapeSerial = 0;
+  bool m_cursorHidden = false;
   double m_lastPointerX = 0.0;
   double m_lastPointerY = 0.0;
   bool m_hasPointerPosition = false;

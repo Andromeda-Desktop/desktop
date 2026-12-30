@@ -6,6 +6,7 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/island-bars-workspace}
 source "$(dirname "$0")/lib.sh"
+export E2E=$ROOT/tests/e2e
 rm -rf "$OUT"
 boot_headless 1
 # Fractional scale, as on a 2880x1800 laptop panel at 1.5: the 1280x720 output is 853x480 logical.
@@ -37,7 +38,7 @@ print(statistics.median(centres) if centres else -1)
 " "$OUT/$name-"*.ppm | tee "$OUT/bars-$name.txt"
   }
 
-  python3 "$(dirname "$NOCTALIA")/../../tests/e2e/mpris_test_player.py" "$OUT/player-calls.txt" &
+  python3 "$E2E/mpris_test_player.py" "$OUT/player-calls.txt" &
   mpris_owned() { gdbus call --session -d org.freedesktop.DBus -o / -m org.freedesktop.DBus.NameHasOwner org.mpris.MediaPlayer2.e2e 2>/dev/null | grep -q true; }
   poll_for 5 mpris_owned || true
   sleep 3 # real time: the island grows into the media face and the position probe gives up

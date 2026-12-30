@@ -8,8 +8,10 @@
 #include <format>
 #include <poll.h>
 #include <pthread.h>
+#include <string>
 #include <sys/file.h>
 #include <sys/stat.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 
 namespace andromeda::os {
@@ -125,25 +127,193 @@ namespace andromeda::os {
     return ::mkdir(dir.c_str(), static_cast<mode_t>(mode)) == 0 || errno == EEXIST;
   }
 
-  bool writeAndReplace(const std::filesystem::path& temporary, const std::filesystem::path& path,
-                       std::initializer_list<std::string_view> parts, unsigned fileMode, bool synced) {
-    const int fd = ::open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW,
-                          static_cast<mode_t>(fileMode));
-    if (fd < 0) {
+  std::optional<std::filesystem::path> resolveTarget(const std::filesystem::path& path) {
+    if (path.empty()) {
+      return std::nullopt;
+    }
+    std::filesystem::path target = path;
+    // The kernel's own limit on the links of one lookup.
+    for (int links = 0; links <= 40; ++links) {
+      struct stat st{};
+      if (::lstat(target.c_str(), &st) != 0) {
+        return errno == ENOENT ? std::optional(target) : std::nullopt;
+      }
+      if (!S_ISLNK(st.st_mode)) {
+        return target;
+      }
+      // stat follows as an open would, so it refuses a loop and a link the kernel protects (a shared folder's).
+      if (::stat(target.c_str(), &st) != 0 && errno != ENOENT) {
+        return std::nullopt;
+      }
+      std::error_code error;
+      const std::filesystem::path to = std::filesystem::read_symlink(target, error);
+      if (error) {
+        return std::nullopt;
+      }
+      // Not normalised: ".." after a linked folder means what the kernel makes of it.
+      target = to.is_absolute() ? to : target.parent_path() / to;
+    }
+    return std::nullopt;
+  }
+
+  namespace {
+#ifdef __APPLE__
+    constexpr int kNoAttribute = ENOATTR;
+    ssize_t listAttributes(int fd, char* names, std::size_t size) { return ::flistxattr(fd, names, size, 0); }
+    ssize_t getAttribute(int fd, const char* name, void* value, std::size_t size) {
+      return ::fgetxattr(fd, name, value, size, 0, 0);
+    }
+    bool setAttribute(int fd, const char* name, const void* value, std::size_t size) {
+      return ::fsetxattr(fd, name, value, size, 0, 0) == 0;
+    }
+    bool removeAccessList(int /*fd*/) { return true; }
+#else
+    constexpr int kNoAttribute = ENODATA;
+    ssize_t listAttributes(int fd, char* names, std::size_t size) { return ::flistxattr(fd, names, size); }
+    ssize_t getAttribute(int fd, const char* name, void* value, std::size_t size) {
+      return ::fgetxattr(fd, name, value, size);
+    }
+    bool setAttribute(int fd, const char* name, const void* value, std::size_t size) {
+      return ::fsetxattr(fd, name, value, size, 0) == 0;
+    }
+    bool removeAccessList(int fd) {
+      return ::fremovexattr(fd, "system.posix_acl_access") == 0 || errno == ENODATA || errno == ENOTSUP;
+    }
+#endif
+  } // namespace
+
+  bool copyAttributes(int from, int to, bool accessList) {
+    const ssize_t length = listAttributes(from, nullptr, 0);
+    if (length < 0 && errno != ENOTSUP) {
       return false;
     }
+    std::string names(static_cast<std::size_t>(std::max<ssize_t>(length, 0)), '\0');
+    const ssize_t listed = names.empty() ? 0 : listAttributes(from, names.data(), names.size());
+    if (listed < 0) {
+      return false;
+    }
+    bool copiedList = false;
+    std::string value;
+    for (std::size_t at = 0; at < static_cast<std::size_t>(listed);) {
+      const char* name = names.c_str() + at;
+      const std::string_view key = name;
+      at += key.size() + 1;
+      const bool isList = key.starts_with("system.posix_acl_");
+      if (!key.starts_with("user.") && !(isList && accessList)) {
+        continue;
+      }
+      const ssize_t size = getAttribute(from, name, nullptr, 0);
+      if (size < 0) {
+        if (errno == kNoAttribute) {
+          continue;
+        }
+        return false;
+      }
+      value.resize(static_cast<std::size_t>(size));
+      const ssize_t read = getAttribute(from, name, value.data(), value.size());
+      if (read < 0 || !setAttribute(to, name, value.data(), static_cast<std::size_t>(read))) {
+        return false;
+      }
+      copiedList = copiedList || isList;
+    }
+    // A folder's default list reaches a new file, and may admit who the old file did not.
+    return !accessList || copiedList || removeAccessList(to);
+  }
+
+  namespace {
+    struct OwnedFd {
+      int value = -1;
+      ~OwnedFd() {
+        if (value >= 0) {
+          ::close(value);
+        }
+      }
+    };
+
+    // Removes the temporary unless it took the file's place.
+    struct Temporary {
+      const std::filesystem::path& path;
+      bool published = false;
+      ~Temporary() {
+        if (!published) {
+          ::unlink(path.c_str());
+        }
+      }
+    };
+
+    bool takeGroup(int fd, gid_t group) {
+      struct stat st{};
+      return ::fstat(fd, &st) == 0 && (st.st_gid == group || ::fchown(fd, static_cast<uid_t>(-1), group) == 0);
+    }
+
+    // For a file this process just created, these three say that the file system keeps no modes.
+    bool setMode(int fd, mode_t mode) {
+      return ::fchmod(fd, mode) == 0 || errno == EPERM || errno == ENOTSUP || errno == ENOSYS;
+    }
+  } // namespace
+
+  bool writeAndReplace(const std::filesystem::path& temporary, const std::filesystem::path& path,
+                       std::initializer_list<std::string_view> parts, std::optional<unsigned> fileMode, bool synced,
+                       const std::function<bool(const std::filesystem::path&)>& mayReplace) {
+    struct stat old{};
+    OwnedFd source; // open while the file at path hands on what it has
+    bool fresh = ::lstat(path.c_str(), &old) != 0;
+    if (fresh) {
+      if (errno != ENOENT) {
+        return false;
+      }
+    } else if (!S_ISREG(old.st_mode)) {
+      return false; // a device or a pipe is never turned into a file
+    } else if (old.st_uid == ::geteuid()) {
+      source.value = ::open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+      if (source.value < 0) {
+        if (errno != ENOENT) {
+          return false;
+        }
+        fresh = true;
+      } else if (::fstat(source.value, &old) != 0 || !S_ISREG(old.st_mode) || old.st_uid != ::geteuid()) {
+        return false;
+      }
+    }
+    const bool handOn = source.value >= 0;
+
+    // Private until it has its mode, when that may be narrower than the umask's.
+    const OwnedFd file{::open(temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW,
+                              static_cast<mode_t>(handOn || fileMode ? 0600 : 0666))};
+    if (file.value < 0) {
+      return false;
+    }
+    Temporary staged{temporary};
+    const int fd = file.value;
     // Held until close: removeIfUnheld in another process leaves a locked temporary alone.
     ::flock(fd, LOCK_EX);
-    const bool fresh = synced && ::access(path.c_str(), F_OK) != 0;
-    // rename is atomic: a crash mid-write keeps the previous file.
-    const bool ok = std::ranges::all_of(parts, [fd](std::string_view part) { return writeAll(fd, part); }) &&
-                    (!synced || syncFd(fd)) && ::rename(temporary.c_str(), path.c_str()) == 0;
-    if (!ok) {
-      ::unlink(temporary.c_str());
+    if (!std::ranges::all_of(parts, [fd](std::string_view part) { return writeAll(fd, part); })) {
+      return false;
     }
-    ::close(fd);
+    // The mode goes last: setting a user.* attribute needs a writable file.
+    if (handOn && (!takeGroup(fd, old.st_gid) || !copyAttributes(source.value, fd, !fileMode))) {
+      return false;
+    }
+    if ((fileMode || handOn) && !setMode(fd, static_cast<mode_t>((fileMode ? *fileMode : old.st_mode) & 0777U))) {
+      return false;
+    }
+    if (synced && !syncFd(fd)) {
+      return false;
+    }
+    // NFS and FUSE report a failed write-back at close; closing a duplicate asks while the lock stays held.
+    if (::close(::fcntl(fd, F_DUPFD_CLOEXEC, 0)) != 0) {
+      return false;
+    }
+    if (mayReplace && !mayReplace(path)) {
+      return false;
+    }
+    // rename is atomic: a crash mid-write keeps the previous file.
+    if (::rename(temporary.c_str(), path.c_str()) != 0) {
+      return false;
+    }
+    staged.published = true;
     // Power loss after a replacing rename leaves one of two whole files; a new name can go missing.
-    return ok && (!fresh || syncPath(path.parent_path()));
+    return !synced || !fresh || syncPath(path.parent_path());
   }
 
   bool exchangeExisting(const std::filesystem::path& a, const std::filesystem::path& b) {

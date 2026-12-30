@@ -30,7 +30,7 @@ public:
   // The page is `size` texels square. When it is full it starts over at twice that, up to `maxSize`. It is listed under
   // `name` with the caches.
   TextGlyphAtlas(CacheName name, TextureDataFormat format, int size, int maxSize)
-      : m_format(format), m_size(size), m_maxSize(maxSize),
+      : m_format(format), m_initialSize(size), m_size(size), m_maxSize(maxSize),
         m_report(name, static_cast<std::size_t>(maxSize) * static_cast<std::size_t>(maxSize)
                            * static_cast<std::size_t>(bytesPerTexel())) {}
   ~TextGlyphAtlas();
@@ -54,7 +54,7 @@ public:
 
 private:
   struct Key {
-    cairo_scaled_font_t* font;
+    std::uint64_t fontId;
     std::uint32_t glyph;
     int phase;
     bool operator==(const Key&) const noexcept = default;
@@ -84,10 +84,11 @@ private:
   }
 
   TextureDataFormat m_format;
+  int m_initialSize;
   int m_size;
   int m_maxSize;
   TextureHandle m_texture;
-  std::unordered_map<Key, Slot, KeyHash> m_glyphs; // each key holds a reference on its scaled font
+  std::unordered_map<Key, Slot, KeyHash> m_glyphs;
   std::vector<Shelf> m_shelves;
   int m_nextShelfY = 0;
   std::uint64_t m_generation = 1;

@@ -1,8 +1,8 @@
 #include "system/launch_files.h"
 
-#include "config/atomic_file.h"
 #include "core/blocking_pool.h"
 #include "core/timer_manager.h"
+#include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
 
 #include <algorithm>
@@ -134,7 +134,7 @@ namespace launch_files {
       }
       if (text != slurp(path)) {
         std::filesystem::create_directories(path.parent_path(), error);
-        (void)writeTextFileAtomic(path, text, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+        (void)andromeda::writeFileReplacing(path, text, 0600);
       }
     }
   } // namespace

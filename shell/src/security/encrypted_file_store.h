@@ -1,7 +1,5 @@
 #pragma once
 
-#include "config/atomic_file.h"
-
 #include "security/secure_key.h"
 
 #include <array>
@@ -58,9 +56,10 @@ namespace security {
       std::size_t maxPlaintextBytes
   );
 
+  // `synced` is that of andromeda::writeFileReplacing, and the folder is synced after every rename.
   [[nodiscard]] bool writeEncryptedFile(
       const std::filesystem::path& path, std::span<const std::uint8_t> plaintext, const SecureKey& key,
-      const EncryptionContext& context, AtomicWrite durability = AtomicWrite::Fast
+      const EncryptionContext& context, bool synced = false
   );
 
   [[nodiscard]] EncryptedReadResult readEncryptedFile(

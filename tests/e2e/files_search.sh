@@ -17,7 +17,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-search}
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 INDEX=${INDEX:-$ROOT/indexer/build/andromeda-index}
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 APP=dev.andromeda.Files

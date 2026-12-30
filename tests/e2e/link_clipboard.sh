@@ -154,13 +154,14 @@ with_noctalia '
   link SetGrant "$ID" clipboard false > /dev/null || fail "SetGrant clipboard"
   wait_for "Grants did not drop the clipboard" eval "gdbus call --session -d org.andromeda.Link1 -o /org/andromeda/Link1 -m org.freedesktop.DBus.Properties.Get org.andromeda.Link1 Grants | grep -vq clipboard"
   PHONE_OFFERS=$(offered_to_phone); DESKTOP_OFFERS=$(offered_to_desktop)
-  printf "not for the phone" | wl-copy
+  # The phone first: an offer older than the newest desktop copy is dropped for its age, before its grant is read.
   printf "not for the desktop" > "$RUNTIME/src/denied.txt"
   say "clip $RUNTIME/src/denied.txt text/plain"
+  wait_for "the daemon did not log the dropped offer" grep -q "no clipboard grant" "$OUT/linkd.log"
+  printf "not for the phone" | wl-copy
   sleep 1.5 # real time: long enough for offers that must not arrive
   [[ $(offered_to_phone) == "$PHONE_OFFERS" ]] || fail "a desktop copy reached a phone without the grant"
   [[ $(offered_to_desktop) == "$DESKTOP_OFFERS" ]] || fail "a phone offer reached D-Bus without the grant"
-  grep -q "no clipboard grant" "$OUT/linkd.log" || fail "the daemon did not log the dropped offer"
   step "clipboard grant off: nothing crossed either way"
 
   link SetGrant "$ID" files false > /dev/null || fail "SetGrant files"

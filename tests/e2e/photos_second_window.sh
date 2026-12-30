@@ -8,7 +8,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/photos-second-window}
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 HOME_DIR=$RUNTIME/home
 boot_headless 1
 mkdir -p "$OUT" "$HOME_DIR"/{First,Second,Videos}

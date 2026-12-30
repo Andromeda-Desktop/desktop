@@ -6,7 +6,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/time-window}
 source "$(dirname "$0")/lib.sh"
-TIME=${TIME:-$ROOT/apps/time/build/andromeda-time}
 [[ -x $TIME ]] || { echo "skip: no $TIME"; exit 77; }
 # No TZ here: the C++ library reads the zone of the system and the C library TZ, so the shell and the app would keep
 # two different local times, and an event moved in one would land hours away in the other.

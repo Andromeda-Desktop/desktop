@@ -10,6 +10,7 @@
 #include "dbus/portal/inhibit_portal.h"
 #include "i18n/i18n.h"
 #include "ipc/ipc_service.h"
+#include "protocols/async_file_writer.h"
 #include "render/render_context.h"
 #include "render/scene/countdown_ring_node.h"
 #include "render/scene/input_area.h"

@@ -5,7 +5,6 @@
 set -euo pipefail
 OUT=$(realpath -m "${OUT:-$PWD/artifacts/bar-tools}")
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 boot_headless 1
 H=$RUNTIME/home

@@ -204,6 +204,7 @@ public:
   }
   void onInterfaceScale(double scale);
   void setCursorShape(std::uint32_t serial, std::uint32_t shape) override;
+  void setCursorHidden(bool hidden) { m_seatHandler.setCursorHidden(hidden); }
 
   [[nodiscard]] int repeatPollTimeoutMs() const override;
   void repeatTick() override;

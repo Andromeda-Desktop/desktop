@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The shell must be the real binary in the compositor's configured bindir.
-# For an isolated source build use -Dbindir="$PWD/shell/build-debug" in
+# For an isolated source build use -Dbindir="$PWD/build/subprojects/shell" in
 # compositor's Meson setup and -Dtest_ipc=enabled. Test clients can't summon.
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/settings-shortcut}

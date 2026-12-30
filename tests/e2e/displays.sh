@@ -8,9 +8,9 @@ source "$(dirname "$0")/lib.sh"
 boot_headless 2
 
 SRC=$ROOT/shell
-BUILD=$SRC/build-debug
-gcc -c -o "$RUNTIME/proto.o" "$BUILD/subprojects/andromeda-ui/wlr-output-management-unstable-v1-client-protocol.c"
-g++ -std=c++23 -I"$SRC/src" -I"$ROOT/andromeda-ui/src" -I"$BUILD" -I"$BUILD/subprojects/andromeda-ui" -o "$RUNTIME/output-apply" \
+BUILD=$SUBPROJECTS/shell
+gcc -c -o "$RUNTIME/proto.o" "$SUBPROJECTS/andromeda-ui/wlr-output-management-unstable-v1-client-protocol.c"
+g++ -std=c++23 -I"$SRC/src" -I"$ROOT/andromeda-ui/src" -I"$BUILD" -I"$SUBPROJECTS/andromeda-ui" -o "$RUNTIME/output-apply" \
   "$(dirname "$0")/output_apply.cpp" "$SRC/src/compositors/output_management.cpp" "$RUNTIME/proto.o" -lwayland-client
 
 run "$ANDROMEDA" outputs > "$OUT/outputs-before.txt"

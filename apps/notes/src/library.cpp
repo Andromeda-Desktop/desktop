@@ -446,7 +446,7 @@ namespace notes {
       std::expected<void, Failure> result;
       // The note is dropped once this is written, so the copy may be the only text left.
       if (!andromeda::writeFileReplacing(
-              file, desk::notes::rebaseTargets(text, m_folder / from, file.parent_path()), 0666, 0777, true
+              file, desk::notes::rebaseTargets(text, m_folder / from, file.parent_path()), {.synced = true}
           )) {
         result = std::unexpected(Failure::Io);
       }
