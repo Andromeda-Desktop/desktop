@@ -49,6 +49,8 @@ public:
   // Forgets the first `count` batches.
   void drop(std::size_t count);
   void clear() { drop(m_count); }
+  // Releases retained scratch/batch buffers when no draws are queued.
+  void releaseMemory() noexcept;
 
 private:
   struct Part {

@@ -1,7 +1,9 @@
 #include "render/text/text_glyph_atlas.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <functional>
 #include <iterator>
 
@@ -9,10 +11,25 @@ namespace {
   // Two glyphs that both cover this much of a pixel show as a mark when drawn one over the other in a see-through colour;
   // the softer edges of letters that only touch do not.
   constexpr std::uint8_t kInkCoverage = 64;
+
+  // Monotonic identity tag attached to each cairo_scaled_font_t without holding a reference on it, so Cairo/FreeType
+  // can release unused scaled fonts (e.g. color emoji) while preventing pointer-reuse collisions.
+  std::uint64_t scaledFontId(cairo_scaled_font_t* font) noexcept {
+    static cairo_user_data_key_t kFontIdKey;
+    static std::atomic<std::uint64_t> nextId{1};
+    if (void* existing = cairo_scaled_font_get_user_data(font, &kFontIdKey); existing != nullptr) {
+      return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(existing));
+    }
+    const std::uint64_t id = nextId.fetch_add(1, std::memory_order_relaxed);
+    cairo_scaled_font_set_user_data(
+        font, &kFontIdKey, reinterpret_cast<void*>(static_cast<std::uintptr_t>(id)), nullptr
+    );
+    return id;
+  }
 } // namespace
 
 std::size_t TextGlyphAtlas::KeyHash::operator()(const Key& k) const noexcept {
-  std::size_t h = std::hash<const void*>{}(k.font);
+  std::size_t h = std::hash<std::uint64_t>{}(k.fontId);
   h ^= (static_cast<std::size_t>(k.glyph) << 2U | static_cast<std::size_t>(k.phase)) + 0x9e3779b97f4a7c15ULL + (h << 6U)
        + (h >> 2U);
   return h;
@@ -21,12 +38,10 @@ std::size_t TextGlyphAtlas::KeyHash::operator()(const Key& k) const noexcept {
 TextGlyphAtlas::~TextGlyphAtlas() { forgetGlyphs(); }
 
 void TextGlyphAtlas::forgetGlyphs() {
-  for (auto& [key, slot] : m_glyphs) {
-    cairo_scaled_font_destroy(key.font);
-  }
-  m_glyphs.clear();
-  m_ink.clear();
-  m_shelves.clear();
+  std::unordered_map<Key, Slot, KeyHash>{}.swap(m_glyphs);
+  std::vector<bool>{}.swap(m_ink);
+  std::vector<Shelf>{}.swap(m_shelves);
+  std::vector<std::uint8_t>{}.swap(m_scratch);
   m_nextShelfY = 0;
   ++m_generation;
   reportSize();
@@ -37,11 +52,13 @@ void TextGlyphAtlas::clear(TextureManager* textures) {
     textures->unload(m_texture);
   }
   m_texture = {};
+  m_size = m_initialSize;
   forgetGlyphs();
 }
 
 void TextGlyphAtlas::abandon() noexcept {
   m_texture = {};
+  m_size = m_initialSize;
   forgetGlyphs();
 }
 
@@ -89,7 +106,8 @@ bool TextGlyphAtlas::inkMeets(const Glyph& a, const Glyph& b, int dx, int dy) co
 
 const TextGlyphAtlas::Glyph*
 TextGlyphAtlas::glyph(TextureManager& textures, cairo_scaled_font_t* font, std::uint32_t glyphIndex, int phase) {
-  const Key key{.font = font, .glyph = glyphIndex, .phase = phase};
+  const std::uint64_t fontId = scaledFontId(font);
+  const Key key{.fontId = fontId, .glyph = glyphIndex, .phase = phase};
   if (auto it = m_glyphs.find(key); it != m_glyphs.end()) {
     return it->second.ink ? &it->second.glyph : nullptr;
   }
@@ -118,9 +136,13 @@ TextGlyphAtlas::glyph(TextureManager& textures, cairo_scaled_font_t* font, std::
     int x = 0;
     int y = 0;
     if (!place(width + kPad, height + kPad, x, y)) {
-      // Full: start over. Entries that hold quads of the old page see the new generation and rebuild.
+      if (m_glyphs.empty() && m_size >= m_maxSize) {
+        return nullptr;
+      }
+      // Full: start over at the next size up. Entries holding quads of the old page see the new generation and rebuild.
+      const int nextSize = std::min(m_size * 2, m_maxSize);
       clear(&textures);
-      m_size = std::min(m_size * 2, m_maxSize);
+      m_size = nextSize;
       return glyph(textures, font, glyphIndex, phase);
     }
     const bool rgba = m_format == TextureDataFormat::Rgba;
@@ -164,7 +186,7 @@ TextGlyphAtlas::glyph(TextureManager& textures, cairo_scaled_font_t* font, std::
         .ink = inkStart,
     };
   }
-  auto [it, inserted] = m_glyphs.emplace(Key{.font = cairo_scaled_font_reference(font), .glyph = glyphIndex, .phase = phase}, slot);
+  auto [it, inserted] = m_glyphs.emplace(key, slot);
   reportSize();
   return it->second.ink ? &it->second.glyph : nullptr;
 }

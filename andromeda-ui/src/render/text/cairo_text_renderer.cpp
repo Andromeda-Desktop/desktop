@@ -2395,6 +2395,11 @@ bool CairoTextRenderer::buildAtlasQuads(
             continue;
           }
           const bool color = &from == &m_colorAtlas;
+          if (color) {
+            m_colorAtlasLastUsed = std::chrono::steady_clock::now();
+          } else {
+            m_atlasLastUsed = std::chrono::steady_clock::now();
+          }
           QuadRun& quads = runFor(color, color ? 0U : ink);
           const auto page = static_cast<float>(from.size());
           const int left = lineX + static_cast<int>(whole) + glyph->left;
@@ -2685,7 +2690,26 @@ CairoTextRenderer::CacheEntry* CairoTextRenderer::lookupOrRasterize(
   return &m_cache.put(std::move(key), std::move(entry));
 }
 
-void CairoTextRenderer::evictUnusedBefore(std::chrono::steady_clock::time_point cutoff) { m_cache.evictUnusedBefore(cutoff); }
+void CairoTextRenderer::evictUnusedBefore(std::chrono::steady_clock::time_point cutoff) {
+  m_cache.evictUnusedBefore(cutoff, 0);
+  m_paragraphs.evictUnusedBefore(cutoff, 0);
+  if (m_cache.size() == 0) {
+    m_metricsCache.clear();
+    std::vector<float>{}.swap(m_runPositions);
+  }
+  bool clearedAtlas = false;
+  if (m_colorAtlas.texture() != 0 && m_colorAtlasLastUsed <= cutoff) {
+    m_colorAtlas.clear(m_textureManager);
+    clearedAtlas = true;
+  }
+  if (m_atlas.texture() != 0 && m_atlasLastUsed <= cutoff) {
+    m_atlas.clear(m_textureManager);
+    clearedAtlas = true;
+  }
+  if (clearedAtlas && m_fontMap != nullptr && PANGO_IS_FC_FONT_MAP(m_fontMap)) {
+    pango_fc_font_map_cache_clear(PANGO_FC_FONT_MAP(m_fontMap));
+  }
+}
 
 // ── draw ────────────────────────────────────────────────────────────────────
 
@@ -2770,8 +2794,14 @@ void CairoTextRenderer::draw(
   };
 
   if (atlasInk) {
+    const auto now = std::chrono::steady_clock::now();
     const auto drawRun = [&](const std::vector<float>& positions, const std::vector<float>& texcoords, bool colored,
                              const Color& tint) {
+      if (colored) {
+        m_colorAtlasLastUsed = now;
+      } else {
+        m_atlasLastUsed = now;
+      }
       m_runPositions.resize(positions.size());
       for (std::size_t i = 0; i + 1 < m_runPositions.size(); i += 2) {
         const Vec2 p = baseWorld.transformPoint(positions[i] * invScale, positions[i + 1] * invScale);
