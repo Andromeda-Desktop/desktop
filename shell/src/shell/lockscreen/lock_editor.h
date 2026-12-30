@@ -267,6 +267,8 @@ private:
   AnimationManager::Id m_pictureAnim = 0;
   // The dim as drawn: it glides to what the picture, the clock and the setting ask for. None before the first.
   std::optional<float> m_dimShown;
+  // The first picture is there and fades in over the desktop.
+  bool m_arrived = false;
   float m_dimWanted = 0.0F;
   AnimationManager::Id m_dimAnim = 0;
   bool m_restsSharp = false;

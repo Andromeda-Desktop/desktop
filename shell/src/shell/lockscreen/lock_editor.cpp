@@ -358,6 +358,7 @@ void LockEditor::close() {
   m_pictureAnim = 0;
   m_dimShown.reset();
   m_dimAnim = 0;
+  m_arrived = false;
   // The live widgets go first, while the scene that holds their nodes (and their GL context) is still alive.
   m_renderContext->makeCurrent(m_surface->renderTarget());
   m_free.clear();
@@ -399,7 +400,7 @@ void LockEditor::prepareFrame(bool needsUpdate, bool needsLayout) {
     UiPhaseScope phase(UiPhase::Layout);
     layoutScene(width, height);
   }
-  if (!std::exchange(m_previewDrawn, true) && m_toolsDrawn && m_shown) {
+  if (m_arrived && !std::exchange(m_previewDrawn, true) && m_toolsDrawn && m_shown) {
     DeferredCall::callLaterIfAlive(m_alive, [this] { m_shown(); });
   }
 }
@@ -407,6 +408,7 @@ void LockEditor::prepareFrame(bool needsUpdate, bool needsLayout) {
 void LockEditor::buildScene(float width, float height) {
   m_root = std::make_unique<Node>();
   m_root->setSize(width, height);
+  m_root->setOpacity(0.0F);
   m_wallpaper = static_cast<WallpaperNode*>(m_root->addChild(std::make_unique<WallpaperNode>()));
   m_wallpaper->setZIndex(0);
   const auto rect = [this](int z) {
@@ -672,18 +674,31 @@ void LockEditor::layoutScene(float width, float height) {
   dimSlots.restHint = dimSlots.restHint || (m_lockScreen != nullptr && m_lockScreen->hasUnlockMethod());
   const LumaGrid& luma = plain || m_showSharp ? sharpLuma : m_wallpaperLease.luma();
   const float tint = lock.tintIntensity;
-  const bool coming = !shown.valid() && !plain;
-  const float dim = coming ? (m_beforeLease.texture().valid() ? m_dimWanted : 1.0F)
+  // Black stands for a picture that cannot be read.
+  const bool none = !shown.valid()
+      && !plain
+      && (m_wallpaperPath.empty() || (m_showSharp ? m_sharpLease : m_wallpaperLease).failed());
+  const bool coming = !shown.valid() && !plain && !none;
+  const float dim = none ? 1.0F
+      : coming           ? m_dimWanted
       : authBackdropDim(place.columnRests ? tint * 0.5F : tint, place, dimSlots, luma, width, height);
+  if (!m_arrived && !coming) {
+    // The desktop shows until there is a picture to draw, and goes under it.
+    m_arrived = true;
+    m_animations.drive(
+        0, 0.0F, 1.0F, Style::spring(Tokens::springFade), [this](float value) { m_root->setOpacity(value); }, {},
+        m_root.get()
+    );
+  }
   if (plain) {
+    m_dimShown.reset();
     const float keep = 1.0F - dim;
     m_dim->setStyle(RoundedRectStyle{
         .fill = rgba(colour.r * keep, colour.g * keep, colour.b * keep, 1.0F), .fillMode = FillMode::Solid
     });
-  } else {
+  } else if (!coming || m_dimShown.has_value()) {
     const bool first = !m_dimShown.has_value();
     if (std::exchange(m_dimWanted, dim) != dim || first) {
-      // The first picture comes out of the black that waited for it.
       m_dimAnim = m_animations.drive(
           m_dimAnim, m_dimShown.value_or(dim), dim, Style::spring(Tokens::springFade),
           [this](float value) {
