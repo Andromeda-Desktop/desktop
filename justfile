@@ -1,5 +1,14 @@
 default: check
 
+[doc('Report disk usage, newest use and limits for build artifacts, ccache and agent work.')]
+storage-report:
+    @python3 tools/artifact-gc.py report
+
+[doc('Preview artifact removal. Pass --apply to remove the listed artifacts.')]
+[positional-arguments]
+gc *args:
+    @python3 tools/artifact-gc.py gc "$@"
+
 [doc('Quiet build of one module (compositor shell portal files player viewer editor calculator time store notes markup wallpaper system link): one ok line, or the first 3 errors as file:line. Log in /tmp/andromeda-build. Reuses the last result when nothing changed; --force reruns. No module: every module, full output.')]
 build module="" force="":
     #!/usr/bin/env bash
@@ -65,6 +74,17 @@ quick feature:
     ../tools/build.sh ninja -C build-quick {{quote(feature + "-tests")}}
     ../tools/build.sh meson test -C build-quick --no-rebuild --suite {{quote(feature)}}
 
+# Why the next build of a module compiles what it compiles, the largest cause first, without building.
+build-why module *targets:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    read -r kind dir <<< "$(tools/quiet.sh dir {{quote(module)}})"
+    case ${kind:-} in
+      meson) exec tools/build-why.py "$dir" {{targets}} ;;
+      cargo) echo "cargo names its reasons itself: tools/build.sh cargo build -v (lines that start with Dirty)" ;;
+      *) echo "no module {{module}}; there are: $(tools/quiet.sh modules)" >&2; exit 2 ;;
+    esac
+
 # Wait for a log line, pid, file or bus name in one blocking call (tools/wait.sh --help); never sleep or poll.
 [positional-arguments]
 wait *args:
@@ -124,9 +144,15 @@ e2e-one name:
 e2e-ci *names:
     gh workflow run e2e.yml --ref main -f names="{{names}}"
 
-# The whole release on GitHub (workflow release.yml, pushed main): libdesk, its apps and the core, published only after every build and the index gate pass. `just release false` is a dry run.
+# Release from main on GitHub. Each system publishes its tested libdesk, apps and core after its index gate. `just release false` is a dry run.
 release publish="true":
     gh workflow run release.yml --ref main -f publish={{publish}}
+
+promote-stable commit publish="true":
+    gh workflow run promote-stable.yml --ref main -f commit={{quote(commit)}} -f publish={{quote(publish)}}
+
+rollback-stable system commit publish="true":
+    gh workflow run promote-stable.yml --ref main -f operation=rollback -f system={{quote(system)}} -f commit={{quote(commit)}} -f publish={{quote(publish)}}
 
 # Unit suites and headless E2E in an Ubuntu container, on the working tree: `just e2e-ubuntu` or `just e2e-ubuntu 26.04 dock_basic`.
 e2e-ubuntu version="26.04" *names:

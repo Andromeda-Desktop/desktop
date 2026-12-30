@@ -3,6 +3,7 @@
 #include "shell/bar/widgets/island_dot_window.h"
 
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cmath>
 
@@ -27,7 +28,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(island_dot_window) {
   // Up to seven: the strip as it is.
   for (int count = 1; count <= 7; ++count) {
     TEST_CHECK(near(at(count, 0).length, total(count)) && near(at(count, 0).offset, 0.0F));

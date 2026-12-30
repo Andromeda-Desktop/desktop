@@ -32,6 +32,7 @@ namespace andromeda {
 
   // Stage order is the enum order. A slot with no stage passes.
   enum class KeyStage : size_t {
+    BeforeDesktop,       // a press while the login screen's last picture covers the desktop, and its release
     AccessibilityFilter, // slow, sticky and bounce keys; what it lets through comes back on its own keyboard
     LargeText,           // observes only
     HeldShortcut,        // observes only: a release ends a held global shortcut, whoever takes the key after it

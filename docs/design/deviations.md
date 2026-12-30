@@ -5,8 +5,7 @@ Each entry: a surface that differs from `docs/design/rulebook.md`, and why. Lite
 
 - Shelf count uses the accent rather than dock danger red: it counts parked files, not unread alerts.
 - Quick capture (§9.17): the key hints stand inside the panel, in the row the found time takes, not under the panel as the mockup draws them: there they would stand on any window.
-- Compact Shelf (9.7 thumbnail grid): `shell.shelf.design` picks the look (user, 2026-12-28). In glass, the default, files stand as covers on glass boards, one board for the held things and one per place (user, 2026-12-27). The focus ring marks the cover the arrow keys stand on, without a check badge; a click opens the file, so nothing stays selected. In classic the newest file is one large card (component.shelf.lead_*).
-- Cover cloth (rule 1.3, a screen at rest is nearly colourless): the band under a cover has a muted colour by file type, as the file icons' badges do, so a row can be sorted by eye. Saturation stays low and white text on each reads at 6.3:1 or better. The text on a drawn first page is a picture of the page, so the 11 px floor does not apply to it.
+- Compact Shelf files (9.7 thumbnail grid): the ring marks the card the arrow keys stand on, without a check badge; a click opens the file, so nothing stays selected. The newest file is one large card (component.shelf.lead_*).
 
 ## Files v2 (2026-11-07)
 

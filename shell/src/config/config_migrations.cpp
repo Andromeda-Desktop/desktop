@@ -648,6 +648,7 @@ namespace andromeda::config {
     constexpr std::array kRetiredKeys = std::to_array<RetiredKey>({
         {"shell", "show_close_buttons"},
         {"shell", "popup_shadows"},
+        {"shell", "shelf"},
         {"shell", "button_borders"},
         {"shell", "card_borders"},
         {"shell", "input_borders"},

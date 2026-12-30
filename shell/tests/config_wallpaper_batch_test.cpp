@@ -7,6 +7,7 @@
 #include "core/timer_manager.h"
 #include "tests/async_file_wait.h"
 #include "wallpaper/wallpaper_choices.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -134,7 +135,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(config_wallpaper_batch) {
   favoritesInABatchAnnounceOnce();
   queuedChoicesReplayInOneBatch();
   return g_failures == 0 ? 0 : 1;

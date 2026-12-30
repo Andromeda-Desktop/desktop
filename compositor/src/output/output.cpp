@@ -44,8 +44,10 @@
 #include "scene/effect_slots.h"
 #include "scene/node.h"
 #include "scene/scene_layers.h"
+#include "scene/surface_position.h"
 #include "settings/identity.h"
 #include "surface/client_protocols.h"
+#include "surface/commit_timing.h"
 #include "surface/dsk_surface.h"
 #include "surface/fifo.h"
 #include "wlr.h"
@@ -235,8 +237,8 @@ namespace andromeda {
       scanout_keeper::expectFirstFrame();
     }
     // Before the first commit: the greeter's frame is still on the CRTC and stays on screen through the modeset.
-    if (HeldFrame::loginHandoff()) {
-      m_heldFrame = HeldFrame::capture(m_output, m_model.layers.heldFrame());
+    if (HeldFrame::loginHandoff() && m_model.ports.outputPolicy->awaitingFirstPicture()) {
+      m_heldFrame = HeldFrame::capture(m_output, m_model.layers.heldFrame(), m_loginPointer);
     }
     if (m_heldFrame != nullptr) {
       m_heldFramePhase = HeldFramePhase::Holding;
@@ -1317,12 +1319,29 @@ namespace andromeda {
         && m_heldFrame->bufferHeight() == height;
   }
 
+  double Output::stagedScale(const wlr_output_state* staged) const {
+    const float scale =
+        staged != nullptr && (staged->committed & WLR_OUTPUT_STATE_SCALE) != 0 ? staged->scale : m_output->scale;
+    return scale > 0.0F ? scale : 1.0;
+  }
+
+  std::optional<Output::HandedPointer> Output::loginPointer() const {
+    if (!m_loginPointer.has_value()) {
+      return std::nullopt;
+    }
+    const wlr_output_state* staged = m_configuredSubmit.has_value() ? &m_configuredSubmit->state : nullptr;
+    const bool turns = staged != nullptr && (staged->committed & WLR_OUTPUT_STATE_TRANSFORM) != 0;
+    return HandedPointer{
+        .pointer = *m_loginPointer,
+        .scale = stagedScale(staged),
+        .transform = turns ? staged->transform : m_output->transform,
+    };
+  }
+
   void Output::placeHeldFrame(const wlr_output_state* staged) {
     // The next frame renders at the staged scale, which the output does not have until that commit lands
     // (1.0 before the first one): a box from the old scale draws the held frame zoomed.
-    const float stagedScale =
-        staged != nullptr && (staged->committed & WLR_OUTPUT_STATE_SCALE) != 0 ? staged->scale : m_output->scale;
-    const double scale = stagedScale > 0.0F ? stagedScale : 1.0;
+    const double scale = stagedScale(staged);
     m_heldFrame->setBox(
         m_sceneOutput->x, m_sceneOutput->y, static_cast<int>(std::lround(m_heldFrame->bufferWidth() / scale)),
         static_cast<int>(std::lround(m_heldFrame->bufferHeight() / scale))
@@ -1736,6 +1755,28 @@ namespace andromeda {
   }
 
 #ifdef ANDROMEDA_TEST_IPC
+  bool Output::holdLoginPictureForTest(std::optional<LoginPointer> pointer) {
+    dropHeldFrame();
+    if (m_output->swapchain == nullptr) {
+      return false;
+    }
+    wlr_buffer* picture = wlr_swapchain_acquire(m_output->swapchain);
+    if (picture == nullptr) {
+      return false;
+    }
+    m_heldFrame = HeldFrame::copy(m_output, m_model.device.renderer(), picture, m_model.layers.heldFrame());
+    wlr_buffer_unlock(picture);
+    if (m_heldFrame == nullptr) {
+      return false;
+    }
+    m_loginPointer = pointer;
+    m_heldFramePhase = HeldFramePhase::Holding;
+    m_heldFrameTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_model.device.display()), onHeldFrameTimer, this);
+    placeHeldFrame(nullptr);
+    wlr_output_schedule_frame(m_output);
+    return true;
+  }
+
   void Output::setSyntheticPlaneCursorForTest(
       double x, double y, bool visible, std::uintptr_t image, int width, int height, int hotspotX, int hotspotY
   ) {
@@ -1756,12 +1797,11 @@ namespace andromeda {
 
   void Output::restoreCursorPlane() {
     // A recorder locks and unlocks around every frame it copies; the wait keeps the cursor from flipping between them.
-    constexpr int kUnlockedFrames = 30;
     const bool plane = m_output->hardware_cursor != nullptr;
     if (plane) {
       m_cursorPlaneFrames.reset();
     } else if (m_hadCursorPlane || m_output->software_cursor_locks > 0) {
-      m_cursorPlaneFrames = kUnlockedFrames;
+      m_cursorPlaneFrames = kCursorPlaneRetryFrames;
     } else if (m_cursorPlaneFrames && --*m_cursorPlaneFrames == 0) {
       m_cursorPlaneFrames.reset();
       m_model.ports.pointer->restorePlane();
@@ -2012,7 +2052,12 @@ namespace andromeda {
       wl_event_source_remove(m_effectFrameTimer);
       m_effectFrameTimer = nullptr;
     }
-    dropHeldFrame();
+    // Whoever removes the output says that its picture left: here it is half gone.
+    if (m_heldFrameTimer != nullptr) {
+      wl_event_source_remove(m_heldFrameTimer);
+      m_heldFrameTimer = nullptr;
+    }
+    m_heldFrame.reset();
     if (m_directScanoutTimer != nullptr) {
       wl_event_source_remove(m_directScanoutTimer);
       m_directScanoutTimer = nullptr;
@@ -2354,8 +2399,15 @@ namespace andromeda {
     } else {
       requestTick();
     }
+    releaseLatched();
+  }
+
+  void Output::releaseLatched() {
     if (FifoManager* fifo = m_model.protocols.fifo.get()) {
       fifo->latched(m_output);
+    }
+    if (CommitTimingManager* commitTiming = m_model.protocols.commitTiming.get()) {
+      commitTiming->releaseReady();
     }
   }
 
@@ -2380,6 +2432,7 @@ namespace andromeda {
     if (!next.has_value()) {
       return;
     }
+    const bool covered = holdsLoginPicture();
     m_heldFramePhase = next->phase;
     if (next->timer == HeldFrameTimer::Rearm) {
       wl_event_source_timer_update(m_heldFrameTimer, 300);
@@ -2393,6 +2446,11 @@ namespace andromeda {
       wlr_output_schedule_frame(m_output);
     } else if (m_heldFramePhase == HeldFramePhase::Gone) {
       m_heldFrame.reset();
+    }
+    // An output that drops its picture while it is made is not one of the screens yet.
+    const auto isThis = [this](const auto& screen) { return screen.get() == this; };
+    if (covered && !holdsLoginPicture() && std::ranges::any_of(m_model.ports.screens->all(), isThis)) {
+      m_model.ports.events->loginPictureLeft();
     }
   }
 
@@ -3123,6 +3181,28 @@ namespace andromeda {
     }
   }
 
+  uint64_t Output::frameForTargetOf(const wlr_surface* surface, uint64_t targetNs, uint64_t nowNs) {
+    const Output* owner = nullptr;
+    int outputs = 0;
+    const wlr_surface_output* entry;
+    wl_list_for_each(entry, &surface->current_outputs, link) {
+      ++outputs;
+      if (owner == nullptr) {
+        owner = static_cast<const Output*>(entry->output->data);
+      }
+    }
+    if (outputs > 1 && owner != nullptr && owner->m_sceneOutput != nullptr) {
+      const wlr_output* pacing = surfacePacingOutput(owner->m_sceneOutput->scene, surface);
+      owner = pacing != nullptr ? static_cast<const Output*>(pacing->data) : nullptr;
+    }
+    if (owner == nullptr) {
+      return targetNs;
+    }
+    return frameForTargetNs(
+        targetNs, nowNs, owner->m_lastPresentNs, owner->m_refreshNs, LateLatch::kStale, owner->m_flipNs
+    );
+  }
+
   void Output::scheduleFullFrame() {
     m_mirrorDirty = true;
     wlr_damage_ring_add_whole(&m_sceneOutput->damage_ring);
@@ -3228,6 +3308,9 @@ namespace andromeda {
     if (m_tickArmed) {
       wl_event_source_timer_update(m_tickTimer, 0);
       m_tickArmed = false;
+    }
+    if (CommitTimingManager* commitTiming = m_model.protocols.commitTiming.get()) {
+      commitTiming->releaseReady();
     }
     m_handlingFrame = true;
 
@@ -3670,7 +3753,21 @@ namespace andromeda {
           ANDROMEDA_ZONE("Output::commitState");
           SceneCommit observation(*this, state, false, zoom);
           errno = 0;
+#ifdef ANDROMEDA_TEST_IPC
+          if (std::exchange(s_failNextFrameCommit, false)) {
+            kLog.info("output '{}': a frame commit fails as the harness asked", m_output->name);
+          } else {
+            commitOk = wlr_output_commit_state(m_output, &state);
+          }
+#else
           commitOk = wlr_output_commit_state(m_output, &state);
+#endif
+          if (commitOk) {
+            // A modeset moves the vblanks, and a tearing flip waits for none.
+            const uint64_t vblankNs = latestVblankNs(monotonicNsec(), m_lastPresentNs, m_refreshNs);
+            const bool paced = m_output->frame_pending && !state.allow_reconfiguration && !state.tearing_page_flip;
+            m_flipNs = paced && vblankNs != 0 ? vblankNs + m_refreshNs : 0;
+          }
           // A held frame that had to be drawn after all says nothing about the margin.
           if (commitOk && observation.plainScanout()) {
             m_lateLatch.committed();
@@ -3801,8 +3898,8 @@ namespace andromeda {
     m_model.ports.events->outputFrameEnded(*this);
 
     // After the commit, so an update a barrier held is latched no earlier than the next frame.
-    if (FifoManager* fifo = m_model.protocols.fifo.get(); fifo != nullptr && !frame.callbacksHeld) {
-      fifo->latched(m_output);
+    if (!frame.callbacksHeld) {
+      releaseLatched();
     }
 
     pollBackdrops();
@@ -3871,6 +3968,7 @@ namespace andromeda {
     if (event->presented && m_awaitingFirstFrame) {
       m_awaitingFirstFrame = false;
       scanout_keeper::firstFrameShown();
+      m_model.ports.events->firstPictureShown();
     }
 #ifdef TRACY_ENABLE
     if (event->presented) {
@@ -3891,12 +3989,17 @@ namespace andromeda {
     }
 #endif
     if (event->presented) {
-      const bool fixedRefresh =
-          event->refresh > 0 && m_output->adaptive_sync_status != WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
+      int refresh = event->refresh;
+#ifdef ANDROMEDA_TEST_IPC
+      if (s_headlessRefreshNs != 0 && wlr_output_is_headless(m_output)) {
+        refresh = s_headlessRefreshNs;
+      }
+#endif
+      const bool fixedRefresh = refresh > 0 && m_output->adaptive_sync_status != WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
       m_lastPresentNs = fixedRefresh
           ? static_cast<uint64_t>(event->when.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(event->when.tv_nsec)
           : 0;
-      m_refreshNs = fixedRefresh ? static_cast<uint64_t>(event->refresh) : 0;
+      m_refreshNs = fixedRefresh ? static_cast<uint64_t>(refresh) : 0;
       m_lastPresentSeq = event->seq;
       m_lateLatch.presented(m_lastPresentNs);
       timespec handled{};
@@ -3934,6 +4037,9 @@ namespace andromeda {
     m_present.disconnect();
     m_committed.disconnect();
     m_destroy.disconnect();
+    if (FifoManager* fifo = m_model.protocols.fifo.get()) {
+      fifo->outputGone();
+    }
     if (m_optimizedBlur != nullptr && m_model.layers.scene() != nullptr) {
       wlr_scene_node_destroy(&m_optimizedBlur->node);
     }
@@ -4015,6 +4121,9 @@ namespace andromeda {
     const wlr_output_state& state = *static_cast<wlr_output_event_commit*>(data)->state;
     if ((state.committed & WLR_OUTPUT_STATE_ENABLED) != 0 && !state.enabled) {
       self->forgetFrame();
+      if (FifoManager* fifo = self->m_model.protocols.fifo.get()) {
+        fifo->outputGone();
+      }
     }
     self->m_lastCommit = std::chrono::steady_clock::now();
     constexpr uint32_t kGeometry = WLR_OUTPUT_STATE_ENABLED | WLR_OUTPUT_STATE_MODE | WLR_OUTPUT_STATE_SCALE

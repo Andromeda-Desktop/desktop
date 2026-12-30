@@ -14,6 +14,7 @@
 #include "system/weather_service.h"
 #include "time/time_format.h"
 #include "ui/style.h"
+#include "tokens/island_center.h"
 
 #include <algorithm>
 #include <chrono>

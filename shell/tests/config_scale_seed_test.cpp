@@ -6,6 +6,7 @@
 #include "config/config_types.h"
 #include "protocols/async_file_writer.h"
 #include "tests/async_file_wait.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cmath>
@@ -69,7 +70,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(config_scale_seed) {
   const std::filesystem::path root =
       std::filesystem::temp_directory_path() / ("noctalia-scale-seed-" + std::to_string(::getpid()));
   removeTree(root);

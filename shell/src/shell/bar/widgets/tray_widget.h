@@ -4,6 +4,7 @@
 #include "dbus/tray/tray_service.h"
 #include "shell/bar/widget.h"
 #include "system/icon_resolver.h"
+#include "tokens/tray.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 

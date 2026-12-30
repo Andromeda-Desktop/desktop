@@ -10,6 +10,7 @@
 #include "shell/auth/lock_eye.h"
 #include "shell/auth/lock_eye_mind.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -281,7 +282,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(lock_eye) {
   GlSharedContext shared;
   shared.initializeSurfaceless();
   RenderContext context;

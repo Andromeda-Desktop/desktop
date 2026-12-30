@@ -4,6 +4,7 @@
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_registry.h"
 #include "test_check.h"
+#include "tests/test_main.h"
 
 #include <string>
 #include <string_view>
@@ -88,8 +89,9 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(picture_text_settings) {
   thePageHoldsTheSwitchesAndTheScripts();
   aFailedDownloadSaysWhy();
   aMissingServiceCanBeAskedAgain();
+  return 0;
 }

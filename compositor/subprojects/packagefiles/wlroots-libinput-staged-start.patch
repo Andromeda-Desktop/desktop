@@ -10,7 +10,7 @@ index 121731b..635d280 100644
  #include <stdlib.h>
  #include <stdio.h>
  #include <wlr/backend/interface.h>
-@@ -82,43 +84,217 @@ static void log_libinput(struct libinput *libinput_context,
+@@ -82,43 +84,233 @@ static void log_libinput(struct libinput *libinput_context,
  	_wlr_vlog(importance, wlr_fmt, args);
  }
  
@@ -21,18 +21,31 @@ index 121731b..635d280 100644
 +	struct wl_list link;
 +};
 +
-+// Keyboards and switches first (typing and the lid state), touch and tablets last (their setup is the slowest).
++enum { RANK_POINTER, RANK_KEYBOARD, RANK_OTHER, RANK_SLOW };
++
++static bool has_any(struct udev_device *dev, const char *const *names) {
++	for (; *names != NULL; ++names) {
++		if (udev_device_get_property_value(dev, *names) != NULL) {
++			return true;
++		}
++	}
++	return false;
++}
++
++// Pointers first (they move over the login screen's last picture), then keyboards and switches (typing and the lid
++// state), touch and tablets last (their setup is the slowest).
 +static int device_rank(struct udev_device *dev) {
-+	if (udev_device_get_property_value(dev, "ID_INPUT_KEYBOARD") ||
-+			udev_device_get_property_value(dev, "ID_INPUT_SWITCH")) {
-+		return 0;
++	static const char *const keyboards[] = {"ID_INPUT_KEYBOARD", "ID_INPUT_SWITCH", NULL};
++	static const char *const slow[] = {"ID_INPUT_TABLET", "ID_INPUT_TABLET_PAD", "ID_INPUT_TOUCHSCREEN", NULL};
++	static const char *const pointers[] = {"ID_INPUT_MOUSE", "ID_INPUT_TOUCHPAD", "ID_INPUT_POINTINGSTICK", NULL};
++	const bool is_slow = has_any(dev, slow);
++	if (!is_slow && has_any(dev, pointers)) {
++		return RANK_POINTER;
 +	}
-+	if (udev_device_get_property_value(dev, "ID_INPUT_TABLET") ||
-+			udev_device_get_property_value(dev, "ID_INPUT_TABLET_PAD") ||
-+			udev_device_get_property_value(dev, "ID_INPUT_TOUCHSCREEN")) {
-+		return 2;
++	if (has_any(dev, keyboards)) {
++		return RANK_KEYBOARD;
 +	}
-+	return 1;
++	return is_slow ? RANK_SLOW : RANK_OTHER;
 +}
 +
 +// The same devices the libinput udev backend takes: evdev nodes on our seat.
@@ -111,6 +124,9 @@ index 121731b..635d280 100644
 +	if (!wl_list_empty(&backend->pending)) {
 +		struct wlr_libinput_pending_device *pending =
 +			wl_container_of(backend->pending.next, pending, link);
++		if (backend->pointers_only && pending->rank != RANK_POINTER) {
++			return 0;
++		}
 +		if (find_added_device(backend, pending->syspath) == NULL &&
 +				libinput_path_add_device(backend->libinput_context, pending->devnode) == NULL) {
 +			wlr_log(WLR_DEBUG, "libinput did not take %s", pending->devnode);
@@ -241,7 +257,7 @@ index 121731b..635d280 100644
  		wlr_log(WLR_ERROR, "Failed to create input event on event loop");
  		return false;
  	}
-@@ -126,6 +302,16 @@ static bool backend_start(struct wlr_backend *wlr_backend) {
+@@ -126,6 +318,24 @@ static bool backend_start(struct wlr_backend *wlr_backend) {
  	return true;
  }
  
@@ -255,10 +271,18 @@ index 121731b..635d280 100644
 +	return false;
 +}
 +
++void wlr_libinput_backend_pointers_only(struct wlr_backend *wlr_backend, bool hold) {
++	struct wlr_libinput_backend *backend = get_libinput_backend_from_backend(wlr_backend);
++	backend->pointers_only = hold;
++	if (!hold && backend->add_timer != NULL && (!backend->settled || !wl_list_empty(&backend->pending))) {
++		wl_event_source_timer_update(backend->add_timer, 1);
++	}
++}
++
  static void backend_destroy(struct wlr_backend *wlr_backend) {
  	if (!wlr_backend) {
  		return;
-@@ -146,6 +332,17 @@ static void backend_destroy(struct wlr_backend *wlr_backend) {
+@@ -146,6 +356,17 @@ static void backend_destroy(struct wlr_backend *wlr_backend) {
  	if (backend->input_event) {
  		wl_event_source_remove(backend->input_event);
  	}
@@ -276,17 +300,17 @@ index 121731b..635d280 100644
  	libinput_unref(backend->libinput_context);
  	free(backend);
  }
-@@ -170,6 +367,9 @@ static void session_signal(struct wl_listener *listener, void *data) {
+@@ -170,6 +391,9 @@ static void session_signal(struct wl_listener *listener, void *data) {
  
  	if (session->active) {
  		libinput_resume(backend->libinput_context);
-+		if (!wl_list_empty(&backend->pending)) {
++		if (!backend->settled || !wl_list_empty(&backend->pending)) {
 +			wl_event_source_timer_update(backend->add_timer, 1);
 +		}
  	} else {
  		libinput_suspend(backend->libinput_context);
  	}
-@@ -190,6 +390,8 @@ struct wlr_backend *wlr_libinput_backend_create(struct wlr_session *session) {
+@@ -190,6 +414,8 @@ struct wlr_backend *wlr_libinput_backend_create(struct wlr_session *session) {
  	wlr_backend_init(&backend->backend, &backend_impl);
  
  	wl_list_init(&backend->devices);
@@ -299,7 +323,7 @@ diff --git a/include/backend/libinput.h b/include/backend/libinput.h
 index e712388..20fe818 100644
 --- a/include/backend/libinput.h
 +++ b/include/backend/libinput.h
-@@ -24,6 +24,14 @@ struct wlr_libinput_backend {
+@@ -24,6 +24,15 @@ struct wlr_libinput_backend {
  	struct wl_listener session_signal;
  
  	struct wl_list devices; // wlr_libinput_device.link
@@ -309,6 +333,7 @@ index e712388..20fe818 100644
 +	struct wl_event_source *add_timer;
 +	struct udev_monitor *monitor;
 +	struct wl_event_source *monitor_event;
++	bool pointers_only;
 +	bool settled;
 +	struct wl_signal settled_signal;
  };
@@ -318,7 +343,7 @@ diff --git a/include/wlr/backend/libinput.h b/include/wlr/backend/libinput.h
 index 2a4e199..bcdac74 100644
 --- a/include/wlr/backend/libinput.h
 +++ b/include/wlr/backend/libinput.h
-@@ -30,6 +30,12 @@ struct libinput_tablet_tool *wlr_libinput_get_tablet_tool_handle(
+@@ -30,6 +30,16 @@ struct libinput_tablet_tool *wlr_libinput_get_tablet_tool_handle(
  		struct wlr_tablet_tool *wlr_tablet_tool);
  
  bool wlr_backend_is_libinput(struct wlr_backend *backend);
@@ -328,6 +353,10 @@ index 2a4e199..bcdac74 100644
 + */
 +bool wlr_libinput_backend_add_settled_listener(struct wlr_backend *backend,
 +		struct wl_listener *listener);
++/**
++ * While held, only pointers are added: opening the other devices blocks the event loop for up to 200 ms each.
++ */
++void wlr_libinput_backend_pointers_only(struct wlr_backend *backend, bool hold);
  bool wlr_input_device_is_libinput(struct wlr_input_device *device);
  
  #endif

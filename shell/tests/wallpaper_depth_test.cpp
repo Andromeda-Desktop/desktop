@@ -3,6 +3,7 @@
 #include "render/core/image_file_loader.h"
 #include "wallpaper/wallpaper_depth.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -496,7 +497,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(wallpaper_depth) {
   checkUnwantedDoesNothing();
   checkMakeAndReuse();
   checkFailureIsFinal();

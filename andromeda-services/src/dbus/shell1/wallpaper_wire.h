@@ -9,21 +9,25 @@
 
 // org.andromeda.Wallpaper1 at /org/andromeda/Wallpaper1 on the shell's bus name: the wallpaper choices, for the
 // Wallpaper app. Properties: Version (u); Outputs a(ssssss), one Selection per display; All (ssssss), the Selection of
-// All Displays with an empty name; FillMode (s); Favorites a(ss); LightMode (b); Sort (s); Flatten (b).
+// All Displays with an empty name; Lock (ssssss), the lock screen's Selection, named kLockScreen, whose empty wallpaper
+// is the desktop's (since version 2); FillMode (s); Favorites a(ss); LightMode (b); Sort (s); Flatten (b).
 // PropertiesChanged is sent while the app runs.
 // Methods: Apply(s output, s value, b favoriteTheme), SetFillMode(s), AddFavorite(s output, s path),
-// RemoveFavorite(s path), SetView(s sort, b flatten). An empty output is All Displays; a value or path is an absolute
-// file path or "color:#rrggbb".
+// RemoveFavorite(s path), SetView(s sort, b flatten), and since version 2 SetFolder(s output, s path), which writes the
+// folder that output's Selection names for the look in use. An empty output is All Displays; Apply and SetFolder take
+// kLockScreen too. A value or path is an absolute file path or "color:#rrggbb"; the lock screen also takes the files it
+// plays, and "" for the desktop's wallpaper.
 namespace wallpaper_wire {
   inline constexpr auto kApp = "dev.andromeda.Wallpaper";
   inline constexpr auto kService = "org.andromeda.Shell1";
   inline constexpr auto kPath = "/org/andromeda/Wallpaper1";
   inline constexpr auto kInterface = "org.andromeda.Wallpaper1";
-  inline constexpr std::uint32_t kVersion = 1;
+  inline constexpr std::uint32_t kVersion = 2;
 
   inline constexpr auto kVersionProperty = "Version";
   inline constexpr auto kOutputs = "Outputs";
   inline constexpr auto kAll = "All";
+  inline constexpr auto kLock = "Lock";
   inline constexpr auto kFillMode = "FillMode";
   inline constexpr auto kFavorites = "Favorites";
   inline constexpr auto kLightMode = "LightMode";
@@ -35,6 +39,12 @@ namespace wallpaper_wire {
   inline constexpr auto kAddFavorite = "AddFavorite";
   inline constexpr auto kRemoveFavorite = "RemoveFavorite";
   inline constexpr auto kSetView = "SetView";
+  inline constexpr auto kSetFolder = "SetFolder";
+
+  // The Wallpaper app's action that opens it with the lock screen to pick for.
+  inline constexpr auto kLockScreenAction = "lock-screen";
+  // No connector has this name.
+  inline constexpr auto kLockScreen = "lock-screen";
 
   inline constexpr auto kUnknownOutput = "org.andromeda.Wallpaper1.Error.UnknownOutput";
   inline constexpr auto kBadPath = "org.andromeda.Wallpaper1.Error.BadPath";

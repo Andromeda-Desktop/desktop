@@ -4,6 +4,7 @@
 #include "config/widget_setting_value.h"
 #include "design_tokens.h"
 #include "shell/auth/clock_view.h"
+#include "tokens/desktop_clock.h"
 
 #include <chrono>
 #include <cstdint>
@@ -57,6 +58,8 @@ namespace desktop_clock {
     // The height of the digits in logical px at ui scale 1.
     float size = Tokens::componentDesktopClockSize;
     Material material = Material::Glass;
+    // Its glass from 0, clear, to 100, frosted.
+    int frost = 0;
     bool stacked = false;
     // Behind what stands in front in the wallpaper.
     bool behind = true;

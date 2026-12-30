@@ -1,5 +1,6 @@
 #include "shell/lockscreen/lock_prompt_hint.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <string>
 #include <string_view>
@@ -239,7 +240,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(lock_prompt_hint) {
   listeningReaderOffersItself();
   aMissShowsUntilReplaced();
   lockoutStaysOnScreen();

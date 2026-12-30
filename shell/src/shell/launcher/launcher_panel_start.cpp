@@ -7,6 +7,7 @@
 #include "dbus/accounts/accounts_service.h"
 #include "i18n/i18n.h"
 #include "system/pinned_apps.h"
+#include "tokens/launcher_start.h"
 #include "ui/builders.h"
 #include "ui/controls/context_menu.h"
 #include "ui/controls/virtual_grid_view.h"

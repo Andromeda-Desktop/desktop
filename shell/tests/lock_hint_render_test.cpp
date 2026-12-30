@@ -6,6 +6,7 @@
 #include "shell/auth/auth_column.h"
 #include "shell/auth/auth_layout.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/style.h"
 
 #include <cstdint>
@@ -82,7 +83,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(lock_hint_render) {
   GlSharedContext shared;
   shared.initializeSurfaceless();
   RenderContext context;

@@ -50,7 +50,7 @@ namespace andromeda {
   }
 
   void Cursor::handleTouchDown(void* data) {
-    if (!m_context.requests.touchOn()) {
+    if (!m_context.requests.touchOn() || m_context.requests.desktopCovered()) {
       return;
     }
     flushMotion();

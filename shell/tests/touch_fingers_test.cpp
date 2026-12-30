@@ -1,5 +1,6 @@
 #include "platform/input_events.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "wayland/wayland_seat.h"
 
 #include <algorithm>
@@ -47,7 +48,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(touch_fingers) {
   {
     // Two thumbs, rolling: each keeps its own finger from Down to Up, and nothing reaches the pointer.
     Rig rig;

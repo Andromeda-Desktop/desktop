@@ -11,8 +11,41 @@
 #include <cstring>
 #include <expected>
 #include <jxl/types.h>
+#include <memory>
+#include <sys/mman.h>
+#include <unistd.h>
 #include <utility>
 #include <vector>
+
+#if defined(__x86_64__)
+#include <cpuid.h>
+
+namespace {
+  struct CpuidLeaf {
+    explicit CpuidLeaf(unsigned int leaf) : known(__get_cpuid_count(leaf, 0, &eax, &ebx, &ecx, &edx)) {}
+
+    int read(unsigned int* a, unsigned int* b, unsigned int* c, unsigned int* d) const {
+      *a = eax;
+      *b = ebx;
+      *c = ecx;
+      *d = edx;
+      return known;
+    }
+
+    unsigned int eax = 0;
+    unsigned int ebx = 0;
+    unsigned int ecx = 0;
+    unsigned int edx = 0;
+    int known = 0;
+  };
+  const CpuidLeaf kCpuidLeaf1(1);
+  const CpuidLeaf kCpuidLeaf7(7);
+} // namespace
+
+// Wuffs asks for leaves 1 and 7 again for every JPEG block, and the instruction is slow: more than half of a decode.
+#define __get_cpuid(leaf, a, b, c, d) (kCpuidLeaf##leaf.read(a, b, c, d))
+#define __get_cpuid_count(leaf, subleaf, a, b, c, d) (kCpuidLeaf##leaf.read(a, b, c, d))
+#endif
 
 #define WUFFS_IMPLEMENTATION
 #include "wuffs-v0.4.c"
@@ -21,6 +54,8 @@ namespace {
 
   class RgbaDecodeCallbacks final : public wuffs_aux::DecodeImageCallbacks {
   public:
+    explicit RgbaDecodeCallbacks(const DecodeOptions& options) : m_options(options) {}
+
     wuffs_base__pixel_format SelectPixfmt(const wuffs_base__image_config& imageConfig) override {
       (void)imageConfig;
       return wuffs_base__make_pixel_format(WUFFS_BASE__PIXEL_FORMAT__RGBA_NONPREMUL);
@@ -32,6 +67,9 @@ namespace {
         return AllocPixbufResult("image too large");
       }
       (void)allowUninitializedMemory;
+      if (m_options.beforePixels) {
+        m_options.beforePixels(static_cast<std::uint64_t>(pix.width()) * pix.height());
+      }
       // Wuffs decodes straight into the returned vector, so a decode holds one copy of the pixels, not two.
       pixels.resize(pix.pixbuf_len());
       wuffs_base__pixel_buffer pixbuf;
@@ -44,6 +82,9 @@ namespace {
     }
 
     std::vector<std::uint8_t> pixels;
+
+  private:
+    const DecodeOptions& m_options;
   };
 
   // Returns true if the buffer starts with the RIFF....WEBP signature.
@@ -270,7 +311,8 @@ namespace {
     return decoded;
   }
 
-  std::expected<DecodedRasterImage, std::string> decodeWebP(const std::uint8_t* data, std::size_t size) {
+  std::expected<DecodedRasterImage, std::string>
+  decodeWebP(const std::uint8_t* data, std::size_t size, const DecodeOptions& options = {}) {
     WebPBitstreamFeatures features;
     if (webp().WebPGetFeaturesInternal(data, size, &features, WEBP_DECODER_ABI_VERSION) != VP8_STATUS_OK) {
       return std::unexpected("libwebp: failed to read WebP header");
@@ -278,23 +320,20 @@ namespace {
     if (static_cast<std::uint64_t>(features.width) * static_cast<std::uint64_t>(features.height) > kMaxDecodePixels) {
       return std::unexpected("libwebp: image too large");
     }
+    if (options.beforePixels) {
+      options.beforePixels(static_cast<std::uint64_t>(features.width) * static_cast<std::uint64_t>(features.height));
+    }
     if (features.has_animation) {
       return decodeWebPFirstFrame(data, size);
     }
 
-    int width = 0, height = 0;
-    std::uint8_t* rgba = webp().WebPDecodeRGBA(data, size, &width, &height);
-    if (rgba == nullptr) {
+    DecodedRasterImage decoded;
+    decoded.width = features.width;
+    decoded.height = features.height;
+    decoded.pixels.resize(static_cast<std::size_t>(features.width) * static_cast<std::size_t>(features.height) * 4);
+    if (webp().WebPDecodeRGBAInto(data, size, decoded.pixels.data(), decoded.pixels.size(), features.width * 4) == nullptr) {
       return std::unexpected("libwebp: failed to decode WebP image");
     }
-
-    DecodedRasterImage decoded;
-    decoded.width = width;
-    decoded.height = height;
-    const std::size_t bytes = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4;
-    decoded.pixels.resize(bytes);
-    std::memcpy(decoded.pixels.data(), rgba, bytes);
-    webp().WebPFree(rgba);
     return decoded;
   }
 
@@ -372,9 +411,10 @@ namespace {
     }
   }
 
-  std::expected<DecodedRasterImage, std::string> decodeWuffs(const std::uint8_t* data, std::size_t size) {
+  std::expected<DecodedRasterImage, std::string>
+  decodeWuffs(const std::uint8_t* data, std::size_t size, const DecodeOptions& options = {}) {
     auto input = wuffs_aux::sync_io::MemoryInput(data, size);
-    auto callbacks = RgbaDecodeCallbacks();
+    auto callbacks = RgbaDecodeCallbacks(options);
     auto result = wuffs_aux::DecodeImage(callbacks, input);
     if (!result.error_message.empty()) {
       return std::unexpected(result.error_message);
@@ -420,26 +460,156 @@ std::expected<DecodedRasterImage, std::string> decodeRasterImage(const std::uint
   return decoded;
 }
 
-std::expected<DecodedRasterImage, std::string> decodeWebPImage(const std::uint8_t* data, std::size_t size) {
+std::expected<DecodedRasterImage, std::string>
+decodeWebPImage(const std::uint8_t* data, std::size_t size, const DecodeOptions& options) {
   if ((data == nullptr) || !isWebP(data, size)) {
     return std::unexpected("not a WebP image");
   }
-  auto decoded = decodeWebP(data, size);
-  if (decoded) {
+  auto decoded = decodeWebP(data, size, options);
+  if (decoded && options.applyOrientation) {
     applyImageOrientation(decoded->pixels, decoded->width, decoded->height, exifOrientation(data, size));
   }
   return decoded;
 }
 
-std::expected<DecodedRasterImage, std::string> decodeWuffsImage(const std::uint8_t* data, std::size_t size) {
+std::expected<DecodedRasterImage, std::string>
+decodeWuffsImage(const std::uint8_t* data, std::size_t size, const DecodeOptions& options) {
   if ((data == nullptr) || (size == 0)) {
     return std::unexpected("empty image buffer");
   }
-  auto decoded = decodeWuffs(data, size);
-  if (decoded) {
+  auto decoded = decodeWuffs(data, size, options);
+  if (decoded && options.applyOrientation) {
     applyImageOrientation(decoded->pixels, decoded->width, decoded->height, exifOrientation(data, size));
   }
   return decoded;
+}
+
+namespace {
+  // Whether the first scan of a JPEG holds every component of its frame, so that one pass gives complete pixels.
+  bool firstScanIsComplete(const std::uint8_t* data, std::size_t size) {
+    int frameComponents = 0;
+    std::size_t at = 2;
+    while (at + 4 <= size && data[at] == 0xFF) {
+      const std::uint8_t marker = data[at + 1];
+      if (marker == 0xFF) { // a fill byte
+        ++at;
+        continue;
+      }
+      const std::size_t length = (static_cast<std::size_t>(data[at + 2]) << 8) | data[at + 3];
+      const std::size_t body = at + 4;
+      if (marker == 0xDA) {
+        return frameComponents > 0 && body < size && data[body] == frameComponents;
+      }
+      const bool frame = marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC;
+      if (frame && length >= 8 && body + 5 < size) {
+        frameComponents = data[body + 5];
+      }
+      at += 2 + length;
+    }
+    return false;
+  }
+} // namespace
+
+std::optional<DecodedRasterImage> decodeLargeJpegReduced(const std::uint8_t* data, std::size_t size, int longEdge) {
+  constexpr std::uint64_t kLargePixels = 12'500'000;
+  constexpr std::size_t kInputStep = 64U * 1024U;
+  constexpr std::uint32_t kTallestBlockRow = 32;
+  if (data == nullptr || size < 3 || data[0] != 0xFF || data[1] != 0xD8 || data[2] != 0xFF || longEdge <= 0) {
+    return std::nullopt;
+  }
+  auto decoder = wuffs_jpeg__decoder::alloc();
+  if (!decoder) {
+    return std::nullopt;
+  }
+  // Without a work buffer this quality writes each block to the pixels at once; other kinds of JPEG are an error.
+  (void)decoder->set_quirk(WUFFS_BASE__QUIRK_QUALITY, WUFFS_BASE__QUIRK_QUALITY__VALUE__LOWER_QUALITY);
+  auto src = wuffs_base__ptr_u8__reader(const_cast<std::uint8_t*>(data), size, true);
+  wuffs_base__image_config config{};
+  if (!decoder->decode_image_config(&config, &src).is_ok()) {
+    return std::nullopt;
+  }
+  const std::uint32_t width = config.pixcfg.width();
+  const std::uint32_t height = config.pixcfg.height();
+  const std::uint64_t pixels = static_cast<std::uint64_t>(width) * height;
+  const std::uint32_t factor = std::max(width, height) / static_cast<std::uint32_t>(longEdge);
+  if (pixels <= kLargePixels || pixels > kMaxDecodePixels || factor < 2 || !firstScanIsComplete(data, size)) {
+    return std::nullopt;
+  }
+  config.pixcfg.set(WUFFS_BASE__PIXEL_FORMAT__BGRA_NONPREMUL, WUFFS_BASE__PIXEL_SUBSAMPLING__NONE, width, height);
+
+  // Address space for the whole picture; only the rows between the decoder and the averaging take memory.
+  const std::size_t rowBytes = static_cast<std::size_t>(width) * 4;
+  const std::size_t fullBytes = rowBytes * height;
+  void* const mapping =
+      ::mmap(nullptr, fullBytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+  if (mapping == MAP_FAILED) {
+    return std::nullopt;
+  }
+  auto* const full = static_cast<std::uint8_t*>(mapping);
+  const auto unmap = [fullBytes](void* at) { ::munmap(at, fullBytes); };
+  const std::unique_ptr<void, decltype(unmap)> owner(mapping, unmap);
+  wuffs_base__pixel_buffer pixbuf{};
+  if (!pixbuf.set_from_slice(&config.pixcfg, wuffs_base__make_slice_u8(full, fullBytes)).is_ok()) {
+    return std::nullopt;
+  }
+
+  DecodedRasterImage reduced;
+  reduced.width = static_cast<int>((width + factor - 1) / factor);
+  reduced.height = static_cast<int>((height + factor - 1) / factor);
+  reduced.pixels.reserve(static_cast<std::size_t>(reduced.width) * static_cast<std::size_t>(reduced.height) * 4);
+  std::vector<std::uint32_t> sums(static_cast<std::size_t>(reduced.width) * 3);
+  std::uint32_t taken = 0;
+  std::size_t released = 0;
+  const auto averageRows = [&](std::uint32_t rows) {
+    std::ranges::fill(sums, 0U);
+    for (std::uint32_t y = taken; y < taken + rows; ++y) {
+      const std::uint8_t* pixel = full + (y * rowBytes);
+      for (std::uint32_t x = 0, cell = 0; x < width; ++cell) {
+        for (const std::uint32_t end = std::min(x + factor, width); x < end; ++x, pixel += 4) {
+          sums[(cell * 3) + 0] += pixel[2];
+          sums[(cell * 3) + 1] += pixel[1];
+          sums[(cell * 3) + 2] += pixel[0];
+        }
+      }
+    }
+    for (std::uint32_t cell = 0; cell * factor < width; ++cell) {
+      const std::uint32_t count = rows * std::min(factor, width - (cell * factor));
+      for (std::uint32_t channel = 0; channel < 3; ++channel) {
+        reduced.pixels.push_back(static_cast<std::uint8_t>((sums[(cell * 3) + channel] + (count / 2)) / count));
+      }
+      reduced.pixels.push_back(255);
+    }
+    taken += rows;
+  };
+
+  const std::size_t inputEnd = src.meta.wi;
+  std::size_t fed = src.meta.ri;
+  while (true) {
+    fed = std::min(inputEnd, fed + kInputStep);
+    src.meta.wi = fed;
+    src.meta.closed = fed == inputEnd;
+    const auto status =
+        decoder->decode_frame(&pixbuf, &src, WUFFS_BASE__PIXEL_BLEND__SRC, wuffs_base__empty_slice_u8(), nullptr);
+    if (status.is_ok()) {
+      while (taken < height) {
+        averageRows(std::min(factor, height - taken));
+      }
+      return reduced;
+    }
+    if (status.repr != wuffs_base__suspension__short_read || src.meta.closed) {
+      return std::nullopt;
+    }
+    // The alpha of an unwritten pixel is 0. Once a block row has begun, every row above it is complete.
+    while (taken + factor + kTallestBlockRow < height
+           && full[((taken + factor + kTallestBlockRow) * rowBytes) + 3] != 0) {
+      averageRows(factor);
+    }
+    const std::size_t page = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
+    if (const std::size_t done = taken * rowBytes / page * page; done > released) {
+      (void)::madvise(full + released, done - released, MADV_DONTNEED);
+      released = done;
+    }
+  }
 }
 
 std::expected<DecodedRasterImage, std::string> decodePngImage(const std::uint8_t* data, std::size_t size) {

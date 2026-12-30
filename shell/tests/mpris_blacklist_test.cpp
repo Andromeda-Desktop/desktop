@@ -2,8 +2,9 @@
 
 #include "dbus/mpris/mpris_service.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
-int main() {
+TEST_MAIN(mpris_blacklist) {
   const MprisPlayerInfo ours{
       .busName = "org.mpris.MediaPlayer2.andromeda.Player", .identity = "Player", .desktopEntry = "dev.andromeda.Player"
   };

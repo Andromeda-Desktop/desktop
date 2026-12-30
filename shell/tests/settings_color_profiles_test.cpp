@@ -1,4 +1,5 @@
 #include "shell/settings/settings_color_profiles.h"
+#include "tests/test_main.h"
 
 #include <array>
 #include <cstdint>
@@ -80,7 +81,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(settings_color_profiles) {
   const fs::path root = fs::temp_directory_path() / ("settings-color-profiles-" + std::to_string(getpid()));
   const fs::path own = root / "own";
   const fs::path shared = root / "shared";

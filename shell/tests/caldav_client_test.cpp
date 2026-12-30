@@ -1,5 +1,6 @@
 #include "calendar/caldav_client.h"
 #include "core/deferred_call.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <functional>
@@ -39,7 +40,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(caldav_client) {
   const std::thread::id mainThread = std::this_thread::get_id();
   const std::string responsePrefix = "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
                                      "<D:multistatus xmlns:D=\"DAV:\" xmlns:C=\"urn:ietf:params:xml:ns:caldav\">"

@@ -1,4 +1,5 @@
 #include "pipewire/audio_media_class.h"
+#include "tests/test_main.h"
 
 #include <print>
 #include <string>
@@ -25,7 +26,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(audio_media_class) {
   bool ok = true;
 
   ok = expectNormalized("Audio/Sink", "Audio/Sink", "plain sink") && ok;

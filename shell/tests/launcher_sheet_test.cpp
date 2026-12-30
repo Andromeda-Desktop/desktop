@@ -12,7 +12,9 @@
 #include "render/scene/input_area.h"
 #include "shell/launcher/launcher_panel.h"
 #include "shell/panel/panel_manager.h"
+#include "tests/launcher_panel_test_access.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/image.h"
@@ -133,7 +135,7 @@ namespace {
 
 } // namespace
 
-class LauncherPanelTestAccess {
+class LauncherPanelTestAccess::Sheet {
 public:
   static void type(LauncherPanel& panel, const std::string& text) {
     panel.m_ui.input->setValue(text);
@@ -164,9 +166,9 @@ public:
   static float listWidth(const LauncherPanel& panel) { return panel.m_ui.results->width(); }
   static float paneWidth(const LauncherPanel& panel) { return panel.m_ui.actionsPane->width(); }
 };
-using Access = LauncherPanelTestAccess;
+using Access = LauncherPanelTestAccess::Sheet;
 
-int main() {
+TEST_MAIN(launcher_sheet) {
   i18n::Service::instance().init("en");
   const auto dir = std::filesystem::temp_directory_path() / std::format("launcher-sheet-{}", getpid());
   std::filesystem::create_directories(dir);

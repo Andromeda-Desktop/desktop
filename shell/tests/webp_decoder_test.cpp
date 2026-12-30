@@ -1,4 +1,5 @@
 #include "render/core/image_decoder.h"
+#include "tests/test_main.h"
 
 #include <array>
 #include <cstdint>
@@ -58,7 +59,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(webp_decoder) {
   bool ok = true;
 
   const auto still = decodeRasterImage(kStillRed.data(), kStillRed.size());

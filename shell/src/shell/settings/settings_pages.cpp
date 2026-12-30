@@ -261,6 +261,7 @@ namespace settings {
         {"lockscreen.layout", "lock-look"},
         {"lockscreen.clock_style", "lock-look"},
         {"lockscreen.wallpaper", "lock-look", true},
+        {"lockscreen.wallpaper_directory", "lock-look", true},
         {"lockscreen.blur_intensity", "lock-look"},
         {"lockscreen.tint_intensity", "lock-look"},
         {"lockscreen.transition", "lock-look"},
@@ -293,7 +294,6 @@ namespace settings {
         {"dock.show_trash", "dock-items"},
         {"dock.launcher_position", "dock-items"},
         {"dock.launcher_icon", "dock-items"},
-        {"shell.shelf.design", "shelf"},
         // Bar
         {"bar.enabled", "~bar"},
         {"bar.position", "~bar"},
@@ -466,7 +466,6 @@ namespace settings {
          "dock.enabled", "dock.position", "dock.hide", "theme-overrides.dock.icon", "dock.icon_size",
          "dock.magnification", "dock.magnification_scale", "dock.active_monitor_only", "dock.show_running",
          "dock.show_dots", "dock.show_stacks", "dock.show_trash", "dock.launcher_position", "dock.launcher_icon",
-         "shell.shelf.design",
          // The Appearance page's.
          "theme.mode", "theme.shell_mode", "theme.accent_source", "theme.pure_black_dark", "theme.toolkit_themes",
          "theme-overrides.font.ui", "theme-overrides.corner.window", "shell.desktop_layout",
@@ -496,7 +495,8 @@ namespace settings {
          "lockscreen.enabled", "lockscreen.lock_before_suspend", "lockscreen.lock_after_screen_off",
          "lockscreen.grace_period_seconds", "lockscreen.dnd", "lockscreen.fingerprint", "lockscreen.face",
          "lockscreen.face_on_request", "lockscreen.allow_empty_password", "lockscreen.theme", "lockscreen.layout",
-         "lockscreen.clock_style", "lockscreen.wallpaper", "lockscreen.blur_intensity", "lockscreen.tint_intensity",
+         "lockscreen.clock_style", "lockscreen.wallpaper", "lockscreen.wallpaper_directory",
+         "lockscreen.blur_intensity", "lockscreen.tint_intensity",
          "lockscreen.transition", "lockscreen.owner_message", "lockscreen.notification_content", "lockscreen.eye",
          "lockscreen.logo", "lockscreen.logo_on_login", "lockscreen_widgets.enabled", "lockscreen.greeting",
          "lockscreen.greeting_text", "lockscreen.greeting_font",

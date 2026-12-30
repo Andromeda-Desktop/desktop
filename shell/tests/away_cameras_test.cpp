@@ -1,5 +1,6 @@
 #include "idle/away_cameras.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -19,7 +20,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(away_cameras) {
   std::string dir = (fs::temp_directory_path() / "away-cameras-XXXXXX").string();
   TEST_CHECK(::mkdtemp(dir.data()) != nullptr);
   const fs::path proc = dir;

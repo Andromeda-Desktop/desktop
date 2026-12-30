@@ -110,4 +110,36 @@ ANDROMEDA_TEST(aBarrierStillQueuedOutlivesItsFifoObject) {
   CHECK_EQ(session.commits, 2);
 }
 
+ANDROMEDA_TEST(aWindowThatLeavesTheScreenWaitsForNothing) {
+  Session session;
+  wlr_output* other = addEnabledOutput(session.backend);
+  wp_fifo_v1* object = wp_fifo_manager_v1_get_fifo(session.clientFifo, session.clientSurface);
+  for (int i = 0; i < 4; ++i) {
+    session.commitBehindBarrier(object);
+  }
+  CHECK_EQ(session.commits, 1);
+
+  wlr_surface_send_leave(session.surface, session.output);
+  session.fifo->latched(other);
+  CHECK_EQ(session.commits, 4);
+}
+
+ANDROMEDA_TEST(aWindowOnAScreenThatGoesOffWaitsForNothing) {
+  Session session;
+  wp_fifo_v1* object = wp_fifo_manager_v1_get_fifo(session.clientFifo, session.clientSurface);
+  for (int i = 0; i < 4; ++i) {
+    session.commitBehindBarrier(object);
+  }
+  CHECK_EQ(session.commits, 1);
+
+  wlr_output_state state{};
+  wlr_output_state_init(&state);
+  wlr_output_state_set_enabled(&state, false);
+  CHECK(wlr_output_commit_state(session.output, &state));
+  wlr_output_state_finish(&state);
+  session.fifo->outputGone();
+  session.exchange();
+  CHECK_EQ(session.commits, 4);
+}
+
 int main() { return RUN_TESTS(); }

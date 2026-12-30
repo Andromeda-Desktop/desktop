@@ -1,5 +1,6 @@
 // The times a person types into quick capture.
 #include "notes/phrase.h"
+#include "tests/test_main.h"
 
 #include <clocale>
 #include <cstdio>
@@ -318,7 +319,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(notes_phrase) {
   std::setlocale(LC_ALL, "C.UTF-8");
   setenv("TZ", "UTC", 1);
   tzset();
@@ -332,4 +333,5 @@ int main() {
   wordsStayWords();
   clockChanges();
   std::puts("notes_phrase: ok");
+  return 0;
 }

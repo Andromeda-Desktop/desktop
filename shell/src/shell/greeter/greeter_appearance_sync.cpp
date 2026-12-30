@@ -865,6 +865,7 @@ namespace {
       return std::ranges::find(known, v) != known.end() ? v : std::string(fallback);
     };
     lockscreen.insert_or_assign("clock_material", oneOf(ls.clockMaterial, {"solid", "glass", "tint"}, "solid"));
+    lockscreen.insert_or_assign("clock_frost", std::clamp(ls.clockFrost, 0, 100));
     lockscreen.insert_or_assign(
         "clock_color", oneOf(ls.clockColor, {"white", "accent", "wallpaper", "gradient"}, "white")
     );

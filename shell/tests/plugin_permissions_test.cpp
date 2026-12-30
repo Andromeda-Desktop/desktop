@@ -1,6 +1,7 @@
 #include "protocols/toml.h"
 #include "scripting/plugin_permissions.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -9,7 +10,7 @@
 
 using scripting::PluginPermissions;
 
-int main() {
+TEST_MAIN(plugin_permissions) {
   const auto dir = std::filesystem::temp_directory_path() / "plugin_permissions_test";
   std::filesystem::remove_all(dir);
   std::filesystem::create_directories(dir / "allowed" / "sub");

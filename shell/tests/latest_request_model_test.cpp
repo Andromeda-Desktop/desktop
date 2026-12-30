@@ -2,6 +2,7 @@
 // random request, cancel and reply events in any order, duplicates and replies after a cancel included. Invariant after every step: a shown error came
 // from the newest request, and no cancel happened since that request began.
 #include "core/latest_request.h"
+#include "tests/test_main.h"
 
 #include <optional>
 #include <print>
@@ -37,7 +38,7 @@ struct Consumer {
 
 } // namespace
 
-int main() {
+TEST_MAIN(latest_request_model) {
   int failures = 0;
   for (unsigned seed = 1; seed <= 400; ++seed) {
     std::mt19937 rng(seed);

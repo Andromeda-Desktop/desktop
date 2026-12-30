@@ -87,6 +87,8 @@ namespace andromeda {
       uint32_t glassMaskFrontSerial = 0;
       // dsk_surface_v1.set_glass_mask_opacity (v37), 0 to 1.
       float glassMaskOpacity = 1.0F;
+      // dsk_surface_v1.set_glass_mask_frost (v39), 0 clear to 1 frosted.
+      float glassMaskFrost = 0.0F;
       ContentCover contentCover{}; // dsk_surface_v1.set_content_cover (v38)
       bool secure = false; // dsk_surface_v1.set_secure (v14)
       bool captureExcluded = false; // dsk_surface_v1.set_capture_excluded (v36)
@@ -278,6 +280,7 @@ namespace andromeda {
       bool glassMaskFrontSet = false;
       wlr_buffer* glassMaskFront = nullptr;
       std::optional<float> glassMaskOpacity{};
+      std::optional<float> glassMaskFrost{};
       std::optional<ContentCover> contentCover{};
     };
 
@@ -299,6 +302,7 @@ namespace andromeda {
       bool pendingGlassMaskFrontSet = false;
       wlr_buffer* pendingGlassMaskFront = nullptr;
       std::optional<float> pendingGlassMaskOpacity{};
+      std::optional<float> pendingGlassMaskFrost{};
       std::optional<ContentCover> pendingContentCover{};
       std::optional<bool> pendingSecure{};
       std::optional<bool> pendingCaptureExcluded{};
@@ -349,6 +353,7 @@ namespace andromeda {
     static void handleSetGlassMaskShape(wl_client* client, wl_resource* resource, wl_fixed_t spread, wl_fixed_t thickness);
     static void handleSetGlassMaskFront(wl_client* client, wl_resource* resource, wl_resource* buffer);
     static void handleSetGlassMaskOpacity(wl_client* client, wl_resource* resource, wl_fixed_t opacity);
+    static void handleSetGlassMaskFrost(wl_client* client, wl_resource* resource, wl_fixed_t frost);
     static void handleSetContentCover(
         wl_client* client, wl_resource* resource, uint32_t edge, wl_fixed_t x, wl_fixed_t y, wl_fixed_t width,
         wl_fixed_t height

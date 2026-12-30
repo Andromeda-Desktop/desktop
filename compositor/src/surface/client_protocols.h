@@ -12,6 +12,7 @@ struct wlr_tearing_control_manager_v1;
 namespace andromeda {
 
   class BackgroundEffectManager;
+  class CommitTimingManager;
   class DskSurfaceManager;
   class FifoManager;
 
@@ -25,6 +26,7 @@ namespace andromeda {
     std::unique_ptr<DskSurfaceManager> dskSurfaces;
     std::unique_ptr<BackgroundEffectManager> backgroundEffects;
     std::unique_ptr<FifoManager> fifo;
+    std::unique_ptr<CommitTimingManager> commitTiming;
 
     // Null until Server creates the globals.
     wlr_foreign_toplevel_manager_v1* foreignToplevels = nullptr;

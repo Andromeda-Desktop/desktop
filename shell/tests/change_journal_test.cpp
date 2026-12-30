@@ -8,6 +8,7 @@
 #include "protocols/async_file_writer.h"
 #include "shell/settings/settings_content_changes.h"
 #include "widgets/placed_widgets.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -244,7 +245,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(change_journal) {
   testMerging();
   testUndo();
   testUndoInsideWhole();

@@ -1794,6 +1794,16 @@ namespace andromeda {
     return nlohmann::json{{"ok", nullptr}};
   }
 
+  nlohmann::json IpcCommands::headlessRefresh([[maybe_unused]] Server& server, [[maybe_unused]] std::string_view arg) {
+#ifdef ANDROMEDA_TEST_IPC
+    if (arg != "on" && arg != "off") {
+      return nlohmann::json{{"error", "headless-refresh needs on or off"}};
+    }
+    Output::setHeadlessRefreshForTest(arg == "on");
+#endif
+    return nlohmann::json{{"ok", nullptr}};
+  }
+
   nlohmann::json
   IpcCommands::outputFailNextCommit([[maybe_unused]] Server& server, [[maybe_unused]] std::string_view arg) {
 #ifdef ANDROMEDA_TEST_IPC
@@ -1801,10 +1811,14 @@ namespace andromeda {
       server.failNextConfiguredCommit();
       return nlohmann::json{{"ok", nullptr}};
     }
+    if (arg == "frame") {
+      Output::failNextFrameCommitForTest();
+      return nlohmann::json{{"ok", nullptr}};
+    }
     int ms = 0;
     std::from_chars(arg.data(), arg.data() + arg.size(), ms);
     if (ms <= 0) {
-      return nlohmann::json{{"error", "output-fail-next-commit needs a stall in ms, or configured"}};
+      return nlohmann::json{{"error", "output-fail-next-commit needs a stall in ms, configured or frame"}};
     }
     server.outputConfigurator().failNextCommit(ms);
 #endif
@@ -1950,6 +1964,38 @@ namespace andromeda {
       surface->setHiddenForTest(arg == "on");
     }
     return nlohmann::json{{"ok", nullptr}};
+  }
+
+  nlohmann::json IpcCommands::loginPictureForTest(Server& server, std::string_view arg) {
+    std::istringstream input{std::string(arg)};
+    std::string action;
+    std::string pointerOutput;
+    wlr_box plane{};
+    input >> action;
+    const bool pointed = static_cast<bool>(input >> pointerOutput);
+    if ((action != "hold" && action != "show")
+        || (pointed && !(input >> plane.x >> plane.y >> plane.width >> plane.height))) {
+      return nlohmann::json{{"err", "expected show or hold [<output> <x> <y> <w> <h>]"}};
+    }
+    for (const auto& output : server.outputs()) {
+      if (action == "show") {
+        output->releaseLoginPictureForTest();
+        continue;
+      }
+      std::optional<LoginPointer> pointer;
+      if (output->wlr()->name == pointerOutput) {
+        pointer = {.plane = plane, .modeWidth = output->wlr()->width, .modeHeight = output->wlr()->height};
+      }
+      if (!output->holdLoginPictureForTest(pointer)) {
+        return nlohmann::json{{"err", "no picture to hold"}};
+      }
+    }
+    if (action == "hold") {
+      server.keyboards().clearFocus();
+      server.cursor()->followLoginPlaceForTest();
+    }
+    const wlr_cursor* cursor = server.cursor()->wlr();
+    return nlohmann::json{{"ok", {{"x", cursor->x}, {"y", cursor->y}, {"image", server.cursor()->xcursorNameForTest()}}}};
   }
 
   nlohmann::json IpcCommands::lockKeysForTest(Server& server, std::string_view arg) {
@@ -2311,9 +2357,12 @@ namespace andromeda {
        IpcCommandGroup::Harness, false, &IpcCommands::settle, nullptr, 35},
       {"stall-frame", "<ms> [kernel]", "block the main thread for <ms> in the next frame, asleep or in the kernel",
        IpcCommandGroup::Harness, true, &IpcCommands::stallFrame, nullptr},
-      {"output-fail-next-commit", "<ms|configured>",
+      {"headless-refresh", "<on|off>",
+       "report a fixed refresh from headless outputs, which have none, as a display does (frame timing checks)",
+       IpcCommandGroup::Harness, true, &IpcCommands::headlessRefresh, nullptr},
+      {"output-fail-next-commit", "<ms|configured|frame>",
        "fail the next output-management commit and stall the GPU submit after it <ms>, or fail an output's next "
-       "configured state, as a power-on (rollback check)",
+       "configured state, as a power-on, or its next frame (rollback check)",
        IpcCommandGroup::Harness, true, &IpcCommands::outputFailNextCommit, nullptr},
       {"stall-submit", "<ms>", "make the next render-thread GPU submit sleep <ms> (render thread check)",
        IpcCommandGroup::Harness, true, &IpcCommands::stallSubmit, nullptr},
@@ -2335,6 +2384,10 @@ namespace andromeda {
        IpcCommandGroup::Harness, true, &IpcCommands::animationCaptureFail, nullptr},
       {"lock-hide-test", "<on|off>", "hide the lock surfaces from the scene, so their frame callbacks go unanswered",
        IpcCommandGroup::Harness, true, &IpcCommands::lockHideForTest, nullptr},
+      {"login-picture-test", "<hold [<output> <x> <y> <w> <h>]|show>",
+       "cover the desktop as the login screen's last picture does, with its pointer's plane on one output, or cross into "
+       "the desktop; prints where the pointer is (harness only)",
+       IpcCommandGroup::Harness, true, &IpcCommands::loginPictureForTest, nullptr},
       {"lock-keys-test", "<caps|none>",
        "set the lock-key state sent to the shell, as a physical keyboard would (harness only)",
        IpcCommandGroup::Harness, true, &IpcCommands::lockKeysForTest, nullptr},

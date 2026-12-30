@@ -6,6 +6,7 @@
 #include "shell/desktop/desktop_widget_looks.h"
 #include "shell/desktop_layer/edit/widget_style.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <print>
@@ -50,10 +51,12 @@ namespace {
 
   void testClockHasEverythingItsModelReads() {
     const auto specs = styleSpecs("clock", {}, kConfig);
-    for (const std::string_view key : {"size", "face", "weight", "width", "material", "behind", "stacked", "date"}) {
+    for (const std::string_view key : {"size", "face", "weight", "width", "material", "frost", "behind", "stacked", "date"}) {
       TEST_CHECK(find(specs, key) != nullptr);
     }
     TEST_CHECK(find(specs, "face")->options.size() == desktop_clock::faces().size());
+    // Only glass is clear or frosted.
+    TEST_CHECK(find(styleSpecs("clock", {{"material", std::string("solid")}}, kConfig), "frost") == nullptr);
 
     // What a row shows for a clock that has no such setting is what the clock draws.
     const desktop_clock::Settings drawn = desktop_clock::settingsFrom({});
@@ -150,7 +153,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(widget_style) {
   i18n::Service::instance().init("en");
   testEveryRowHasAName();
   testClockHasEverythingItsModelReads();

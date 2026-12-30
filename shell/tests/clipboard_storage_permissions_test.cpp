@@ -3,6 +3,7 @@
 #include "security/storage_key_provider.h"
 #include "clipboard/clipboard_service.h"
 #include "tests/test_deferred.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -565,7 +566,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(clipboard_storage_permissions) {
   namespace fs = std::filesystem;
 
   if (!expect(security::initializeSecurityPrimitives(), "failed to initialize libsodium")) {

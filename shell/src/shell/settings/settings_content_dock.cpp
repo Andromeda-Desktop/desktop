@@ -21,6 +21,7 @@
 #include "ui/dialogs/glyph_picker_dialog.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/settings.h"
 
 #include <algorithm>
 #include <array>
@@ -601,13 +602,6 @@ namespace settings {
     content.addChild(std::move(card));
 
     addKept(content, ctx, page);
-
-    if (const auto* look = page.row("shell.shelf.design"); look != nullptr) {
-      Flex& shelf = group::add(content, text("the-shelf"), scale);
-      page.words(shelf, look, text("shelf-look"), {"glass", "classic"});
-      group::rule(shelf, scale);
-      content.addChild(pieces::note(text("shelf-look-note"), scale));
-    }
   }
 
 } // namespace settings

@@ -29,20 +29,26 @@ on:
       version: { type: string, required: true }
       units: { type: string, required: true }
       linux: { type: string, required: true }
+      system: { type: string, required: true }
+    outputs:
+      attempt:
+        value: ${{ jobs.arch.outputs.attempt || jobs.deb.outputs.attempt }}
 
 permissions:
   contents: write
 
 # tools/repo-publish.sh locks each shared index, so runs of different apps build and publish side by side; one group
 # per tag only stops a second run of the same tag. (A shared group keeps one pending run and cancels the rest.)
+# A caller that only wants the packages waits for nobody: two commits can plan the same version, and one of them ships.
 concurrency:
-  group: release-apps-${{ inputs.tag || github.ref_name }}
+  group: release-apps-${{ inputs.pipeline && format('{0}-{1}', github.run_id, inputs.system) || inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 env:
   TAG: ${{ inputs.tag || github.ref_name }}
   REF: ${{ inputs.ref || inputs.tag || github.ref_name }}
-  PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+  # A called workflow sees its caller's event: check-packages.yml runs on a push and publishes nothing.
+  PUBLISH: ${{ (github.event_name == 'push' && !inputs.pipeline) || inputs.publish }}
 
 jobs:
   version:
@@ -84,7 +90,7 @@ jobs:
       ref: ${{ inputs.ref || inputs.tag || github.ref_name }}
       version: ${{ inputs.version || needs.version.outputs.version }}
       # Empty in a dry run: the app stays a workflow artifact.
-      tag: ${{ (github.event_name == 'push' || inputs.publish) && format('terminal-v{0}', inputs.version || needs.version.outputs.version) || '' }}
+      tag: ${{ ((github.event_name == 'push' && !inputs.pipeline) || inputs.publish) && format('terminal-v{0}', inputs.version || needs.version.outputs.version) || '' }}
 
   # The Player ships as a macOS app too, with its LGPL FFmpeg and libmpv.
   macos-player:
@@ -102,7 +108,7 @@ jobs:
     with:
       ref: ${{ inputs.ref || inputs.tag || github.ref_name }}
       version: ${{ inputs.version || needs.version.outputs.version }}
-      tag: ${{ (github.event_name == 'push' || inputs.publish) && format('player-v{0}', inputs.version || needs.version.outputs.version) || '' }}
+      tag: ${{ ((github.event_name == 'push' && !inputs.pipeline) || inputs.publish) && format('player-v{0}', inputs.version || needs.version.outputs.version) || '' }}
 
   # Builds with other people's code (crates, grammars), so it gets neither the release key nor a token that can write;
   # `arch-publish` signs what it made.
@@ -110,8 +116,10 @@ jobs:
     needs: [version]
     if: >-
       !cancelled() && (needs.version.result == 'success' || needs.version.result == 'skipped') &&
-      (inputs.linux || needs.version.outputs.linux) == 'true'
+      (inputs.linux || needs.version.outputs.linux) == 'true' && (!inputs.pipeline || inputs.system == 'arch')
     runs-on: ubuntu-latest
+    outputs:
+      attempt: ${{ steps.attempt.outputs.number }}
     permissions:
       contents: read
     container: ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel
@@ -157,12 +165,14 @@ jobs:
           for package in pkg/*.pkg.tar.zst; do name=$(basename "$package"); cp "$package" "repo-out/${name//:/.}"; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: arch
+          name: arch${{ inputs.pipeline && format('-{0}', github.run_attempt) || '' }}
           path: repo-out/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: symbols-apps-arch
+          name: symbols-apps-arch${{ inputs.pipeline && format('-{0}', github.run_attempt) || '' }}
           path: symbols/
+      - id: attempt
+        run: echo "number=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
   # Not in release.yml: its gate merges the apps with the core of the same run; alone, an app that needs that core fails.
   # With publish off it only tries the merge, and the merged index stays as an artifact.
@@ -208,12 +218,14 @@ jobs:
     needs: [version]
     if: >-
       !cancelled() && (needs.version.result == 'success' || needs.version.result == 'skipped') &&
-      (inputs.linux || needs.version.outputs.linux) == 'true'
+      (inputs.linux || needs.version.outputs.linux) == 'true' && inputs.system != 'arch'
     runs-on: ubuntu-latest
+    outputs:
+      attempt: ${{ steps.attempt.outputs.number }}
     strategy:
       fail-fast: false
       matrix:
-        base: ["26.04", testing]
+        base: ${{ fromJSON(!inputs.pipeline && '["26.04","testing"]' || inputs.system == 'ubuntu' && '["26.04"]' || '["testing"]') }}
     env:
       ANDROMEDA_APP: ${{ inputs.app || needs.version.outputs.app }}
       DEB_VERSION: ${{ inputs.version || needs.version.outputs.version }}
@@ -223,9 +235,8 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ env.REF }}
-      # Ubuntu's ccache (saved on main by check-ubuntu); Debian testing has none (cache space goes to Arch and Ubuntu).
+      # The core packages' ccache, which release-ubuntu and release-debian save on main.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: matrix.base == '26.04'
         with:
           path: ~/.cache/andromeda-ubuntu/ccache-deb-${{ matrix.base }}
           key: ccache-deb-${{ matrix.base }}-${{ github.run_id }}
@@ -262,9 +273,11 @@ jobs:
           if [[ $PIPELINE == true ]]; then mv debs repo-out; else tools/repo-publish.sh apt "$target" debs; fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: deb-${{ matrix.base }}
+          name: deb-${{ matrix.base }}${{ inputs.pipeline && format('-{0}', github.run_attempt) || '' }}
           path: repo-out/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: symbols-apps-${{ matrix.base }}
+          name: symbols-apps-${{ matrix.base }}${{ inputs.pipeline && format('-{0}', github.run_attempt) || '' }}
           path: symbols/
+      - id: attempt
+        run: echo "number=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"

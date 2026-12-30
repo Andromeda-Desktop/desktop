@@ -1,5 +1,6 @@
 #include "shell/lockscreen/password_requirement.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -70,7 +71,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(password_requirement) {
   ageLimit();
   badTextRequiresThePassword();
   for (std::uint32_t seed = 1; seed <= 5000; ++seed) {

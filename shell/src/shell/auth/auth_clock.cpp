@@ -6,6 +6,7 @@
 #include "shell/auth/lock_ink.h"
 #include "time/time_format.h"
 
+#include <algorithm>
 #include <ctime>
 #include <format>
 #include <unordered_map>
@@ -96,6 +97,7 @@ void fillAuthClock(
       || (clock.breatheWidth && options.motion && options.axes.width <= 0);
   state.clockTint = options.material == "tint";
   state.clockGlass = options.material == "glass";
+  state.clockFrost = static_cast<float>(std::clamp(options.frost, 0, 100)) / 100.0F;
   state.clockStretch = clock.stretch;
   state.clockMorph = clock.morph && options.motion;
   // The caret stays on without motion; with motion it blinks once a second.

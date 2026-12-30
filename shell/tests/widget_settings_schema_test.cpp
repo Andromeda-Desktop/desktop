@@ -4,6 +4,7 @@
 // or `noctalia config validate` warns "unknown setting" about its own output.
 #include "scripting/plugin_registry.h"
 #include "shell/bar/bar_widget_registry.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -49,7 +50,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(widget_settings_schema) {
   const auto root = makeTempDir();
   if (!expect(!root.empty(), "failed to create a temp plugin root")) {
     return EXIT_FAILURE;

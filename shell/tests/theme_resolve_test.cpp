@@ -1,4 +1,5 @@
 #include "theme/theme_resolve.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -203,7 +204,7 @@ tokens = ["spring.open"]
 
 } // namespace
 
-int main() {
+TEST_MAIN(theme_resolve) {
   referencesResolveOverTheMergedTable();
   badReferenceFallsToTheLayerBelow();
   unsetTargetUsesBuiltInAndCyclesDrop();

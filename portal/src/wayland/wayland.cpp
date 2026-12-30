@@ -38,6 +38,8 @@ namespace xdpu {
 
     WaylandContext* g_defaultContext = nullptr;
 
+    bool displayClosed(int error) { return error == EPIPE || error == ECONNRESET; }
+
   } // namespace
 
   struct WaylandContext::Impl {
@@ -84,6 +86,7 @@ namespace xdpu {
     bool preparedRead = false;
     bool wantsWrite = false;
     bool disconnected = false;
+    bool noCompositor = false; // the connection never came up
     uint32_t nextSyntheticOutput = 1;
 
     std::vector<CaptureSession*> captures;
@@ -133,7 +136,12 @@ namespace xdpu {
       }
       disconnected = true;
       cancelPreparedRead();
-      fprintf(stderr, "wayland: compositor connection closed\n");
+      const int error = wl_display_get_error(display);
+      if (displayClosed(error)) {
+        fprintf(stderr, "wayland: the compositor closed the display: %s\n", std::strerror(error));
+      } else {
+        fprintf(stderr, "wayland: the display connection failed: %s\n", std::strerror(error));
+      }
       if (displayWatch) {
         displayWatch->setEvents(0);
       }
@@ -169,6 +177,11 @@ namespace xdpu {
           wantsWrite = true;
           break;
         }
+        if (errno == EPIPE) {
+          // What the compositor sent before it closed is still to read: it may be a protocol error.
+          wantsWrite = false;
+          break;
+        }
         markDisconnected();
         break;
       }
@@ -195,7 +208,7 @@ namespace xdpu {
         return;
       }
 
-      if ((events & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
+      if ((events & POLLNVAL) != 0) {
         markDisconnected();
         return;
       }
@@ -204,7 +217,7 @@ namespace xdpu {
         flushDisplay();
       }
 
-      if ((events & POLLIN) != 0) {
+      if ((events & (POLLIN | POLLHUP | POLLERR)) != 0) {
         if (preparedRead) {
           if (wl_display_read_events(display) < 0) {
             preparedRead = false;
@@ -1225,7 +1238,11 @@ namespace xdpu {
   WaylandContext::WaylandContext() : m_impl(std::make_unique<Impl>(*this, nullptr)) {
     m_impl->display = wl_display_connect(nullptr);
     if (m_impl->display == nullptr) {
-      fprintf(stderr, "wayland: unable to connect to compositor\n");
+      const int error = errno;
+      m_impl->noCompositor = error == ENOENT || error == ECONNREFUSED || displayClosed(error);
+      fprintf(stderr, "wayland: %s: %s\n",
+              m_impl->noCompositor ? "no compositor answers on the Wayland socket" : "cannot connect to the compositor",
+              std::strerror(error));
       return;
     }
 
@@ -1258,6 +1275,10 @@ namespace xdpu {
   wl_display* WaylandContext::display() const { return m_impl->display; }
 
   bool WaylandContext::connected() const { return m_impl->display != nullptr && !m_impl->disconnected; }
+
+  bool WaylandContext::displayGone() const {
+    return m_impl->noCompositor || (m_impl->disconnected && displayClosed(wl_display_get_error(m_impl->display)));
+  }
 
   const std::vector<OutputInfo>& WaylandContext::outputs() const { return m_impl->outputs; }
 

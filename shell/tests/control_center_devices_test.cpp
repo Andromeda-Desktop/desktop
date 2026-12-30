@@ -2,6 +2,7 @@
 #include "shell/control_center/battery_reading.h"
 #include "shell/control_center/sheet/quick_footer_layout.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <limits>
 
@@ -101,8 +102,9 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(control_center_devices) {
   checkReadings();
   checkConfirmation();
   checkQuickFooter();
+  return 0;
 }

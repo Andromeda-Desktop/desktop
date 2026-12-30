@@ -5,6 +5,7 @@
 #include "compositors/shell_wayland_connection.h"
 #include "design_tokens.h"
 #include "render/animation/motion_service.h"
+#include "tokens/window.h"
 
 #include <algorithm>
 #include <cctype>

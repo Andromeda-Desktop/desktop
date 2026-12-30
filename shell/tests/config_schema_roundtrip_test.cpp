@@ -52,7 +52,6 @@
 #include "shell/hot_corners/hot_corners_settings.h"
 #include "shell/osd/osd_settings.h"
 #include "shell/osk/osk_settings.h"
-#include "shelf/shelf_settings.h"
 #include "shell/switcher/window_switcher_settings.h"
 #include "util/plugin_id.h"
 #include "capture/picture_text_settings.h"
@@ -62,6 +61,7 @@
 #include "wallpaper/wallpaper_settings.h"
 #include "widgets/placed_widgets.h"
 #include "widgets/plugin_setting_specs.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <optional>
@@ -508,7 +508,6 @@ not_a_setting = true
     auto& windowSwitcher = c.shell.features.get<WindowSwitcherSettings>();
     windowSwitcher.style = WindowSwitcherStyle::Compact;
     windowSwitcher.mru = true;
-    c.shell.features.get<ShelfSettings>().design = ShelfDesign::Classic;
     c.shell.features.get<MprisConfig>().blacklist = {"firefox"};
     auto& screenshot = c.shell.features.get<ScreenshotSettings>();
     screenshot.directory = "/shots";
@@ -962,7 +961,7 @@ key_source = "automatic"
 
 } // namespace
 
-int main() {
+TEST_MAIN(config_schema_roundtrip) {
   checkIdleActionResolution();
   // Captured from the pre-refactor config_export::serialize for the fully-specified probe
   // bar. Pins byte-identical bar serialization across the schema migration: the

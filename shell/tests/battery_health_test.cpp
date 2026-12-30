@@ -1,5 +1,6 @@
 #include "dbus/upower/upower_service.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cmath>
 #include <optional>
@@ -17,7 +18,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(battery_health) {
   const std::optional<double> worn = battery(50.0, 100.0).healthPercent();
   TEST_CHECK(worn.has_value());
   TEST_CHECK(nearlyEqual(*worn, 50.0));

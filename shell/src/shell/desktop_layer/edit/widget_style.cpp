@@ -9,6 +9,7 @@
 #include "shell/desktop/desktop_widget_looks.h"
 #include "shell/desktop/desktop_widget_settings_registry.h"
 #include "shell/shortcuts/shortcut_registry.h"
+#include "tokens/desktop_clock.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
@@ -89,6 +90,11 @@ namespace desktop_edit {
           {"tint", "desktop-widgets.style.materials.tint"},
       };
       specs.push_back(std::move(material));
+      if (clock.material == desktop_clock::Material::Glass) {
+        specs.push_back(rangeSpec(
+            "frost", "desktop-widgets.style.frost", WidgetControlKind::Int, std::int64_t{clock.frost}, 0.0, 100.0, 5.0
+        ));
+      }
 
       specs.push_back(makeSpec("behind", "desktop-widgets.style.depth", WidgetControlKind::Bool, true));
       specs.push_back(makeSpec("stacked", "desktop-widgets.style.stacked", WidgetControlKind::Bool, false));

@@ -9,6 +9,7 @@
 #include "shell/settings/settings_registry.h"
 #include "system/brightness_settings.h"
 #include "system/location_settings.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -122,7 +123,7 @@ namespace {
 
 } // namespace
 
-int main(int argc, char** argv) {
+TEST_MAIN(settings_reachable_rows) {
   if (argc != 2) {
     return 1;
   }

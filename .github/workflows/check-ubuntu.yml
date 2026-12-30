@@ -1,5 +1,5 @@
 # The desktop built in Ubuntu 26.04 with its debs installed.
-# A newer push to main cancels the run before it. Other branches and pull requests are checked locally (CONTRIBUTING.md).
+# Of the pushes that come while a run is going, the newest runs next. Other branches and pull requests are checked locally (CONTRIBUTING.md).
 name: check-ubuntu
 
 on:
@@ -20,8 +20,9 @@ on:
         default: ""
 
 concurrency:
-  group: check-ubuntu-${{ github.ref }}
-  cancel-in-progress: true
+  group: check-ubuntu-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.run_attempt > 1 && github.run_id || '' }}
+  # On main a run that started ends: a release waits for it (tools/release-ready.sh).
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 # docs/ubuntu-port.md 4: the same build on Ubuntu 26.04, the tests of the apt update backend and of the preview's Rust
 # crates (the PDF engine is one), and the debs installed with apt. The tools/ scripts run their own containers, so the
@@ -86,7 +87,9 @@ jobs:
           path: |
             ~/.cache/andromeda-ubuntu/*/*.log
 
+  # On main check-packages.yml builds the debs, with the flags and the version they ship with.
   debs-ubuntu:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 200
     env:

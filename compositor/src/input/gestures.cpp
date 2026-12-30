@@ -509,7 +509,7 @@ namespace andromeda {
     kLog.debug("swipe begin {} fingers, state {}", event->fingers, static_cast<int>(m_state));
     m_context.requests.notifyInputActivity();
     m_context.requests.otherInputUsed();
-    if (m_context.model.session.locked()) {
+    if (m_context.model.session.locked() || m_context.requests.desktopCovered()) {
       silentCancel();
       return;
     }
@@ -1082,7 +1082,7 @@ namespace andromeda {
     kLog.debug("pinch begin {} fingers, state {}", event->fingers, static_cast<int>(m_state));
     m_context.requests.notifyInputActivity();
     m_context.requests.otherInputUsed();
-    if (m_context.model.session.locked()) {
+    if (m_context.model.session.locked() || m_context.requests.desktopCovered()) {
       return;
     }
     if (const wlr_seat_pointer_state& pointer = m_context.above.seat->wlr()->pointer_state;
@@ -1265,7 +1265,7 @@ namespace andromeda {
     auto* event = static_cast<wlr_pointer_hold_begin_event*>(data);
     m_context.requests.notifyInputActivity();
     m_context.requests.otherInputUsed();
-    if (m_context.model.session.locked()) {
+    if (m_context.model.session.locked() || m_context.requests.desktopCovered()) {
       return;
     }
     // Resting fingers catch a running overview open or close, as on GNOME; a swipe that follows takes it from there.

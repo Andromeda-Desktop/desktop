@@ -7,6 +7,7 @@
 #include "config/config.h"
 #include "config/config_watcher.h"
 #include "config/resolve.h"
+#include "core/greeter_mode.h"
 #include "core/log.h"
 #include "desktop-unstable-v1-protocol.h"
 #include "input/cursor.h"
@@ -165,6 +166,12 @@ namespace andromeda {
     return m_sessionLock != nullptr && !m_sessionLock->unlocked() && !sessionLocked();
   }
 
+  bool Server::desktopCovered() const {
+    return !greeterMode() && !sessionLocked() && std::ranges::any_of(outputs(), [](const auto& output) {
+      return output->holdsLoginPicture();
+    });
+  }
+
   void Server::activateSessionLock(SessionLock* lock) {
     if (m_sessionLock.get() != lock) {
       return;
@@ -289,7 +296,9 @@ namespace andromeda {
       // Focus authority granted before lock may never become current on unlock.
       m_sessionState.endActivations();
       m_lockFocusOutput.clear();
-      if (View* focused = View::fromSurface(m_seat->wlr()->keyboard_state.focused_surface)) {
+      wlr_surface* waiting = m_keyboards->waitingFocus();
+      if (View* focused =
+              View::fromSurface(waiting != nullptr ? waiting : m_seat->wlr()->keyboard_state.focused_surface)) {
         if (Workspace* workspace = focused->workspace(); workspace != nullptr && workspace->group() != nullptr) {
           if (const Output* output = workspace->group()->output(); output != nullptr) {
             m_lockFocusOutput = output->wlr()->name;

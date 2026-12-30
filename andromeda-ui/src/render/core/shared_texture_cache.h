@@ -164,6 +164,8 @@ public:
   void abandonGpuResources() noexcept;
   // Queues a fresh decode for every entry that lost its texture in a GPU reset.
   void reloadResidentTextures();
+  // Reads every file that failed again: files changed on disk. onChange tells the leases the outcome.
+  void retryFailed();
 
   [[nodiscard]] int pollTimeoutMs() const override { return -1; }
   void dispatch(const std::vector<pollfd>& fds, std::size_t startIdx) override;
@@ -297,6 +299,8 @@ private:
   // Main thread only state.
   // Requests queued or decoding; a result clears its request even when no entry wants it anymore.
   std::unordered_set<SharedTextureRequest, RequestHash> m_pendingDecodes;
+  // Decodes under way at retryFailed(): one that fails may have read the old file, so it is read once more.
+  std::unordered_set<SharedTextureRequest, RequestHash> m_readAgain;
   std::unordered_map<EntryKey, Entry, EntryKeyHash> m_entries;
   std::unordered_map<std::uint64_t, LeaseRecord> m_leases;
   // Leases whose pending coverage was already resident when set; dispatch() switches them.

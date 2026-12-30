@@ -6,6 +6,7 @@
 // kMostReads pictures are with the reader, none once the answer is there; whatever the order, the answer comes.
 #include "capture/screen_text.h"
 #include "fake_picture_text_client.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <functional>
@@ -445,7 +446,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(screen_text) {
   testMarks();
   testWaitsForTheFrameOnly();
   testModel();

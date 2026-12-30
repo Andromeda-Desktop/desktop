@@ -1,4 +1,5 @@
 #include "dbus/bluetooth/bluetooth_uuid_names.h"
+#include "tests/test_main.h"
 
 #include <cstdint>
 #include <print>
@@ -27,7 +28,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(bluetooth_uuid_names) {
   bool ok = true;
 
   // The 128-bit forms BlueZ actually passes to AuthorizeService.

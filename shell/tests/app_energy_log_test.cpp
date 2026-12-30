@@ -3,6 +3,7 @@
 
 #include "protocols/app_energy_log.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cmath>
 
@@ -10,7 +11,7 @@ namespace {
   bool near(double a, double b) { return std::abs(a - b) < 1e-6; }
 }
 
-int main() {
+TEST_MAIN(app_energy_log) {
   const std::int64_t t0 = 3600 * 1000;
   AppEnergyLog log;
   log.bookTotal(0, t0);

@@ -1,5 +1,6 @@
 #include "render/scene/node.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <memory>
@@ -59,7 +60,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(node_paint_order) {
   for (std::uint32_t seed = 1; seed <= 300; ++seed) {
     runSequence(seed);
   }

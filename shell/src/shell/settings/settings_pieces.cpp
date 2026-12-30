@@ -4,6 +4,7 @@
 #include "render/scene/accessible.h"
 #include "shell/settings/settings_group.h"
 #include "shell/settings/settings_selection_style.h"
+#include "tokens/range.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/slider.h"

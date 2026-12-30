@@ -5,6 +5,7 @@
 #include "scripting/luau_host.h"
 #include "scripting/script_api_context.h"
 #include "ui/palette.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <condition_variable>
@@ -26,7 +27,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(plugin_process) {
   scripting::ScriptApiContext api;
   api.setConfigSnapshot(std::make_shared<const toml::table>(toml::parse("[shell]\noffline_mode = true")));
   api.setWallpaperPaths({{"DP-1", "/tmp/wallpaper.png"}});

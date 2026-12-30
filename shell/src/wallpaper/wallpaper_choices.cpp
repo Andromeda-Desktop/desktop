@@ -53,14 +53,10 @@ std::function<void()> WallpaperChoices::watchChanges() {
 void WallpaperChoices::dropCallbacks() { m_changeCallback = {}; }
 
 void WallpaperChoices::setupCompleted() {
-  // The bundled wallpaper is served via firstRunWallpaperPath() until setup
-  // completes. Persist it so finishing the wizard does not clear the desktop.
-  if (!hasConfiguredWallpaper()) {
-    const auto bundled = paths::assetPath("andromeda-wallpaper.png");
-    std::error_code ec;
-    if (std::filesystem::exists(bundled, ec)) {
-      setWallpaperPath(std::nullopt, bundled.string());
-    }
+  // The wizard shows the bundled picture as selected: who leaves it so has chosen it, and a later release's picture
+  // does not replace it.
+  if (const std::string bundled = unchosenWallpaperPath(); !bundled.empty()) {
+    setWallpaperPath(std::nullopt, bundled);
   }
 }
 
@@ -71,10 +67,7 @@ bool WallpaperChoices::hasConfiguredWallpaper() const {
   return !m_monitorPaths.empty();
 }
 
-std::string WallpaperChoices::firstRunWallpaperPath() const {
-  if (!m_store.setupPending()) {
-    return {};
-  }
+std::string WallpaperChoices::unchosenWallpaperPath() const {
   if (hasConfiguredWallpaper()) {
     return {};
   }
@@ -87,7 +80,7 @@ std::string WallpaperChoices::firstRunWallpaperPath() const {
 }
 
 std::string WallpaperChoices::getWallpaperPath(const std::string& connectorName) const {
-  if (const std::string bundled = firstRunWallpaperPath(); !bundled.empty()) {
+  if (const std::string bundled = unchosenWallpaperPath(); !bundled.empty()) {
     return bundled;
   }
   auto it = m_monitorPaths.find(connectorName);
@@ -98,14 +91,14 @@ std::string WallpaperChoices::getWallpaperPath(const std::string& connectorName)
 }
 
 std::string WallpaperChoices::getDefaultWallpaperPath() const {
-  if (const std::string bundled = firstRunWallpaperPath(); !bundled.empty()) {
+  if (const std::string bundled = unchosenWallpaperPath(); !bundled.empty()) {
     return bundled;
   }
   return m_defaultPath;
 }
 
 std::string WallpaperChoices::getPaletteWallpaperPath() const {
-  if (const std::string bundled = firstRunWallpaperPath(); !bundled.empty()) {
+  if (const std::string bundled = unchosenWallpaperPath(); !bundled.empty()) {
     return bundled;
   }
   if (!m_lastPath.empty()) {

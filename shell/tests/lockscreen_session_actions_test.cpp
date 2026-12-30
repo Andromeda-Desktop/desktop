@@ -1,6 +1,7 @@
 #include "session/session_settings.h"
 #include "shell/lockscreen/lockscreen_session_actions.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <string>
 #include <utility>
@@ -23,7 +24,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(lockscreen_session_actions) {
   const std::vector defaults = {
       action("lock"), action("logout"), action("lock_and_suspend"), action("reboot"), action("shutdown")
   };

@@ -1,5 +1,6 @@
 #include "auth/fingerprint_auth_machine.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -490,7 +491,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(fingerprint_auth_machine) {
   lateRepliesAfterStop();
   missesStopAtLimit(Status::NoMatch);
   missesStopAtLimit(Status::Invalid);

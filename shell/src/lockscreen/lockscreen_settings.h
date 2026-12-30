@@ -2,6 +2,7 @@
 
 #include "config/enum_option.h"
 #include "design_tokens.h"
+#include "tokens/lock.h"
 
 #include <cstdint>
 #include <string>
@@ -85,6 +86,8 @@ struct LockscreenConfig {
   int clockSlant = 0;
   // solid | glass | tint
   std::string clockMaterial = "solid";
+  // The glass of the clock from 0, clear, to 100, frosted.
+  int clockFrost = 0;
   // white | accent | wallpaper | gradient
   std::string clockColor = "white";
   // Motion styles animate (morph, breathing width, caret blink); off under Reduce Motion and power saver as well.
@@ -103,6 +106,8 @@ struct LockscreenConfig {
   float blurIntensity = 0.5F;
   float tintIntensity = Tokens::componentLockDim;
   std::string wallpaper;
+  // The folder that the pickers list for the lock screen. Empty: the desktop's wallpaper folder.
+  std::string wallpaperDirectory;
   // Per display: connector name -> image path; wins over `wallpaper` on that display.
   std::unordered_map<std::string, std::string> wallpaperOutputs;
 
