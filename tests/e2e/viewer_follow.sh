@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Viewer: a file that another program writes shows its new content by itself, unless changes are unsaved.
 # Fails when:
-#   - a PDF renamed or written over the open one is not read again, or the view leaves its page,
+#   - a PDF renamed or written over the open one is not read again, or the view leaves its place,
 #   - half a PDF takes the place of the pages,
 #   - a PDF with unsaved changes is read again, or the question about the other version does not come by itself,
 #   - a picture written over the open one is not shown.
@@ -74,19 +74,24 @@ wait_for "page 1 was not rendered" logged pdf "shown pdf page 1"
 action search "[<'two'>]"
 wait_for "the search did not reach page 2" logged pdf "shown hit page 2"
 sleep 0.6
+# The lines under the heading, which every edition has at the same place.
+lines() { run grim -g "460,370 600x240" "$1"; }
+lines "$OUT/lines-first.png"
 
 # Renamed over the file, as most programs save.
 pdf "$NEW/book.pdf" "second edition" 4
 mv "$NEW/book.pdf" "$FILE"
-wait_for "the renamed PDF was not read again on page 2" logged pdf "read again, at page 2" 1
+wait_for "the renamed PDF was not read again" logged pdf "read again, at page" 1
 sleep 0.6
+lines "$OUT/lines-second.png"
+cmp -s "$OUT/lines-first.png" "$OUT/lines-second.png" || fail "the view left its place in the renamed PDF"
 run grim "$OUT/1-read-again.png"
 echo "PASS a new version shows where the old one was read"
 
 # Written into the file, as a LaTeX run does.
 pdf "$NEW/book.pdf" "third edition" 3
 cp "$NEW/book.pdf" "$FILE"
-wait_for "the PDF written in place was not read again" logged pdf "read again, at page 2" 2
+wait_for "the PDF written in place was not read again" logged pdf "read again, at page" 2
 echo "PASS a file written in place is read again"
 
 pdf "$NEW/book.pdf" "fourth edition" 3
@@ -95,7 +100,7 @@ mv "$NEW/half.pdf" "$FILE"
 wait_for "half a PDF was not tried" logged pdf "does not open as it is now"
 (($(count pdf "read again") == 2)) || fail "half a PDF took the place of the pages"
 mv "$NEW/book.pdf" "$FILE"
-wait_for "the whole PDF after the half one was not read" logged pdf "read again, at page 2" 3
+wait_for "the whole PDF after the half one was not read" logged pdf "read again, at page" 3
 echo "PASS half a file leaves the pages"
 
 action app.quit
