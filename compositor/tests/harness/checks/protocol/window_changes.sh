@@ -162,6 +162,8 @@ try:
     menu.stdin.flush()
     gone = changes(menu_window, since=opened["rev"], wait_ms=8000)
     check(gone["popups"] == [] and gone["rev"] > opened["rev"], f"a closed menu: {gone}")
+    check(any(a["x"] <= popup["x"] + 5 < a["x"] + a["width"] and a["y"] <= popup["y"] + 5 < a["y"] + a["height"]
+              for a in gone["areas"]), f"what a closed menu covered is not reported: {gone} {popup}")
 
     bad = call("window.changes", id=term, since=-1)
     check(bad["error"]["code"] == "invalid_argument", bad)

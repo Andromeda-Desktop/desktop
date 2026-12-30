@@ -109,17 +109,25 @@ namespace andromeda {
     }
 
     std::vector<ObservedPopup>& known = m_observed->popups;
-    if (std::erase_if(known, [&found](const ObservedPopup& popup) {
-          return !std::ranges::contains(found, popup.surface, &Found::surface);
-        }) > 0) {
+    std::erase_if(known, [&](const ObservedPopup& popup) {
+      if (std::ranges::contains(found, popup.surface, &Found::surface)) {
+        return false;
+      }
+      // What it covered shows now, and may have changed unseen.
       m_observed->map.touch();
-    }
+      m_observed->map.mark(rectOf(popup.box));
+      return true;
+    });
     for (const Found& popup : found) {
       auto entry = std::ranges::find(known, popup.surface, &ObservedPopup::surface);
       if (entry == known.end()) {
         entry = known.insert(known.end(), {.surface = popup.surface});
       }
-      if (entry->rev == 0 || popup.surface == drawn || !wlr_box_equal(&entry->box, &popup.box)) {
+      const bool moved = !wlr_box_equal(&entry->box, &popup.box);
+      if (entry->rev != 0 && moved) {
+        m_observed->map.mark(rectOf(entry->box));
+      }
+      if (entry->rev == 0 || popup.surface == drawn || moved) {
         entry->box = popup.box;
         entry->rev = m_observed->map.touch();
       }
