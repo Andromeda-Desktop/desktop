@@ -2,6 +2,7 @@
 #include "i18n/i18n_service.h"
 #include "launcher/app_provider.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "tests/test_deferred.h"
 
 #include <cstdlib>
@@ -36,7 +37,7 @@ namespace {
 
 } // namespace
 
-int main(int argc, char* argv[]) {
+TEST_MAIN(desktop_entry_localization) {
   namespace fs = std::filesystem;
 
   TEST_CHECK(argc == 2);

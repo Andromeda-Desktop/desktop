@@ -2,6 +2,7 @@
 #include "notification/notification_manager.h"
 #include "notification_history_test_utils.h"
 #include "test_check.h"
+#include "tests/test_main.h"
 #include "test_deferred.h"
 #include "util/base64.h"
 
@@ -42,7 +43,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(notification_history_image_bounds) {
   const auto dir =
       std::filesystem::temp_directory_path() / ("noctalia-test-" + std::to_string(getpid()) + "-image-bounds");
   std::filesystem::create_directories(dir);

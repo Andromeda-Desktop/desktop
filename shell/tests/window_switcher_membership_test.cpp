@@ -1,5 +1,6 @@
 #include "compositors/window_switcher_membership.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdint>
 #include <string>
@@ -172,7 +173,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(window_switcher_membership) {
   testSwayNumberedWorkspaceNames();
   testHyprlandWorkspaceKeys();
   testKeepsOnlyTheActiveWorkspace();

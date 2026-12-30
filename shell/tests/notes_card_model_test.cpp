@@ -1,6 +1,7 @@
 #include "i18n/i18n_service.h"
 #include "shell/desktop/cards/notes_card_model.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <atomic>
 #include <cstdlib>
@@ -203,7 +204,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(notes_card_model) {
   setenv("TZ", "Asia/Kathmandu", 1);
   tzset();
   i18n::Service::instance().init("en");

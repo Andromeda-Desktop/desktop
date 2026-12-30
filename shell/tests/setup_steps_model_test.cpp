@@ -4,6 +4,7 @@
 
 #include "shell/setup/setup_steps_model.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <optional>
@@ -355,7 +356,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(setup_steps_model) {
   aKeptSetupRunsItsStepsInOrder();
   openStepsAreOfferedAndWaitForTheUser();
   aFailedStepIsTriedAgainOrSkipped();

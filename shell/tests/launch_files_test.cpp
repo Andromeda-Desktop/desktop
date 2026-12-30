@@ -1,11 +1,12 @@
 #include "system/launch_files.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <print>
 #include <string>
 #include <vector>
 
-int main() {
+TEST_MAIN(launch_files) {
   bool ok = true;
   const auto expect = [&ok](bool condition, const char* message) {
     if (!condition) {

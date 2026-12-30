@@ -12,6 +12,7 @@
 #include "ui/controls/scroll_view.h"
 #include "ui/controls/virtual_grid_view.h"
 #include "ui/style.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cmath>
@@ -96,7 +97,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(virtual_grid_view_gesture) {
   StubRenderer renderer;
   RecordingAdapter adapter;
 

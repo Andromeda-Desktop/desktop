@@ -1,5 +1,6 @@
 // Focus decisions (docs/focus.md §3), one check per rule, plus app identity order and the Focus lifetime.
 #include "notification/focus.h"
+#include "tests/test_main.h"
 
 #include <iostream>
 
@@ -16,7 +17,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(focus) {
   bool ok = true;
   focus::Focus work{.id = "work", .name = "Work", .apps = {"org.gnome.Calendar"}, .calls = focus::People::Contacts,
                     .repeatedCalls = true, .messages = focus::People::Favourites};

@@ -1,6 +1,7 @@
 #include "system/dimmed_levels.h"
 
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cmath>
 #include <optional>
@@ -21,7 +22,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(dimmed_levels) {
   // The idle dim (to half) over the low-power step: one level to go back to, the user's own.
   DimmedLevels levels;
   levels.add("eDP-1", {.from = 0.7F, .to = 0.35F});

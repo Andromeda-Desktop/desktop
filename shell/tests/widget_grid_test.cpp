@@ -1,5 +1,6 @@
 #include "widgets/widget_grid.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <array>
@@ -374,7 +375,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(widget_grid) {
   checkGeometry();
   checkSpans();
   checkFree();

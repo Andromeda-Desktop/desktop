@@ -1,6 +1,7 @@
 #include "scripting/plugin_api.h"
 #include "scripting/plugin_manifest.h"
 #include "scripting/plugin_panel_shell.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cmath>
@@ -58,7 +59,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(plugin_manifest) {
   const auto root = makeTempDir();
   if (!expect(!root.empty(), "failed to create temp dir")) {
     return 1;

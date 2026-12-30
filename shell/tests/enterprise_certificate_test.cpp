@@ -1,5 +1,6 @@
 #include "shell/network/enterprise_certificate.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <string>
 #include <vector>
@@ -26,7 +27,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(enterprise_certificate) {
   {
     const auto summary = parseCertificateSummary(kFull);
     TEST_CHECK(summary.has_value());

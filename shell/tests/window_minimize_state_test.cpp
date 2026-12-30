@@ -1,6 +1,7 @@
 #include "compositors/andromeda/andromeda_runtime.h"
 #include "compositors/andromeda/andromeda_workspace_backend.h"
 #include "test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <array>
@@ -252,7 +253,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(window_minimize_state) {
   checkSnapshotChanges();
   checkMalformedStates();
   checkWorkspaceSnapshots();

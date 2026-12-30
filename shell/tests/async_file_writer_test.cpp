@@ -5,6 +5,7 @@
 #include "core/deferred_call.h"
 #include "protocols/async_file_writer.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <condition_variable>
@@ -107,7 +108,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(async_file_writer) {
   const std::filesystem::path dir =
       std::filesystem::temp_directory_path() / ("async-file-writer-test-" + std::to_string(::getpid()));
   std::filesystem::remove_all(dir);

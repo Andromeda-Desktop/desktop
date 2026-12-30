@@ -2,13 +2,14 @@
 #include "app_catalog/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "tests/test_deferred.h"
 
 #include <chrono>
 #include <cstdlib>
 #include <memory>
 
-int main() {
+TEST_MAIN(dock_launch_nobus) {
   using desktop_entry_launch::Attempt;
   using Stage = Attempt::Stage;
   setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/andromeda-test-bus", 1);
@@ -20,4 +21,5 @@ int main() {
     (void)runDeferredOnce(std::chrono::milliseconds(20));
   }
   TEST_CHECK(attempt->stage == Stage::NotSent);
+  return 0;
 }

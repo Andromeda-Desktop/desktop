@@ -2,6 +2,7 @@
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
 #include "ui/controls/virtual_grid_view.h"
+#include "tests/test_main.h"
 
 #include <cstdint>
 #include <cstdlib>
@@ -50,7 +51,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(grid_item_cursor) {
   StubRenderer renderer;
   StubAdapter adapter;
 

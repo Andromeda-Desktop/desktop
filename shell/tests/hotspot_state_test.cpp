@@ -1,5 +1,6 @@
 #include "dbus/network/hotspot_state.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <map>
 #include <optional>
@@ -438,7 +439,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(hotspot_state) {
   roamFollowsClient();
   failedQueryWhileStartingIsAskedAgain();
   const auto channelIs = [](std::uint32_t mhz, std::string_view band, std::uint32_t channel) {

@@ -4,6 +4,7 @@
 #include "launcher/files_provider.h"
 #include "launcher/typed_path.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -30,7 +31,7 @@ namespace {
   using Names = std::vector<std::string>;
 } // namespace
 
-int main() {
+TEST_MAIN(typed_path) {
   i18n::Service::instance().init("en");
   const fs::path home = fs::temp_directory_path() / std::format("typed-path-{}", getpid()) / "home";
   fs::create_directories(home / "Documents/Reports");

@@ -3,6 +3,7 @@
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_search.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -27,7 +28,7 @@ namespace {
 
 } // namespace
 
-int main(int argc, char** argv) {
+TEST_MAIN(settings_search) {
   TEST_CHECK(argc == 2);
   // The shell's own assets, with a German of one word.
   namespace fs = std::filesystem;

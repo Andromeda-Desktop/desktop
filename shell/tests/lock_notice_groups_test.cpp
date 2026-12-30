@@ -2,6 +2,7 @@
 #include "notification/notification_display_name.h"
 #include "notification/notification_manager.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <deque>
@@ -20,7 +21,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(lock_notice_groups) {
   std::deque<NotificationHistoryEntry> history;
   history.push_back(entry("Mail", "org.mail", 1, false));
   history.push_back(entry("WhatsApp", "com.whatsapp", 2, false));

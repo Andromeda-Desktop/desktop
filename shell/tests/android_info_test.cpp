@@ -1,5 +1,6 @@
 #include "shell/settings/android_info.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <string>
 #include <string_view>
@@ -107,7 +108,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(android_info) {
   runnerIsRead();
   phoneIsRead();
   namesStayInTheirFolder();

@@ -3,6 +3,7 @@
 
 #include "dbus/andromeda/update_run.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <random>
 
@@ -18,7 +19,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(update_run) {
   {
     UpdateRun run;
     TEST_CHECK(run.request(kAndromeda) == kAndromeda);

@@ -1,4 +1,5 @@
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "shell/auth/clock_style.h"
 
 #include <ctime>
@@ -19,7 +20,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(clock_style) {
   const ClockStyle& line = clockStyleById("classic");
   TEST_CHECK((clockLines(line, at(9, 5, 7), {.h24 = true}) == Lines{"09:05"}));
   TEST_CHECK((clockLines(line, at(21, 5, 7), {.h24 = false}) == Lines{"9:05"}));

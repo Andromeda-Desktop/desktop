@@ -3,6 +3,7 @@
 #include "shell/lockscreen/lock_editor_wallpaper.h"
 #include "test_check.h"
 #include "tests/test_deferred.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -34,7 +35,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(wallpaper_library) {
   const fs::path root = fs::temp_directory_path() / std::format("andromeda-wallpaper-library-{}", ::getpid());
   const fs::path usb = root / "usb";
   const fs::path folder = root / "folder";

@@ -2,6 +2,7 @@
 #include "core/process/process.h"
 #include "protocols/heap.h"
 #include "system/launch_context.h"
+#include "tests/test_main.h"
 
 #include <array>
 #include <chrono>
@@ -510,7 +511,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(process) {
   bool ok = true;
   ok = expect(!process::runShell("true", process::RunCallbacks{}), "empty callback set should not launch") && ok;
   ok = capturedAsyncDeliversCallbacksAndResult() && ok;

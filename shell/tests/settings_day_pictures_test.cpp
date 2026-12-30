@@ -18,6 +18,7 @@
 #include "shell/settings/settings_registry.h"
 #include "core/files/wallpaper_scanner.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/builders.h"
 #include "ui/files/wallpaper_tile.h"
 #include "ui/controls/button.h"
@@ -63,7 +64,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(settings_day_pictures) {
   i18n::Service::instance().init("en");
   const fs::path dir = fs::temp_directory_path() / std::format("day-pictures-{}", getpid());
   const char* shots = std::getenv("SETTINGS_PAGE_SHOTS");
