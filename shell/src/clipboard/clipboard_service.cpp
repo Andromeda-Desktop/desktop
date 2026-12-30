@@ -1902,8 +1902,12 @@ void ClipboardService::finishRead(bool discard) {
 
   ClipboardEntry entry;
   if (m_keepFromClosedApps && data.size() <= kMaxSelectionBackupBytes) {
-    // One buffer for the backup and the history entry: it can be large.
-    const auto payload = wipedOnRelease(std::move(data));
+    // One buffer for the backup, the history entry and, after a copy by the shell itself, its paste: it can be large.
+    const auto own = std::ranges::find_if(m_outgoingSources, [&data](const OutgoingSource& outgoing) {
+      return outgoing.data != nullptr && *outgoing.data == data;
+    });
+    const auto copy = wipedOnRelease(std::move(data));
+    const auto payload = own != m_outgoingSources.end() ? own->data : copy;
     m_selectionBackup = SelectionBackup{
         .mimeTypes = mimeTypesForPayload(mimeType),
         .dataMimeType = mimeType,
