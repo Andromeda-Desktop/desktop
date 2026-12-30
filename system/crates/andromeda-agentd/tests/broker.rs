@@ -286,3 +286,14 @@ async fn repeated_seq_gaps_back_off() {
     assert!(reconnects >= 2, "the broker did not resync after a gap ({reconnects})");
     assert!(reconnects <= 10, "{reconnects} reconnects in 1 s");
 }
+
+#[tokio::test]
+async fn a_hidden_desktop_does_not_take_the_place_of_the_users() {
+    let mut env = Env::start();
+    let path = env.provider_path();
+    let hidden = UnixListener::bind(env.dir.path().join("andromeda-provider-wayland-agent-1.sock")).unwrap();
+    let (_listener, mut provider, mut client) = connected(&mut env, &path, "h1").await;
+    client.send(&switch_request()).await;
+    assert_eq!(provider.recv().await["action"], "workspace.switch");
+    assert!(tokio::time::timeout(Duration::from_millis(100), hidden.accept()).await.is_err());
+}

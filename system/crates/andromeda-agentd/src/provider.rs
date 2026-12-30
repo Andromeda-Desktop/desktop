@@ -21,8 +21,12 @@ use andromeda_rt::ipc::{Line, check_peer, read_line};
 use crate::proto::MAX_LINE;
 use crate::registry::{Hello, Seq, Shared};
 
+/// A socket of the user's own desktop. An agent's hidden desktop has the same provider name and would take its place.
 fn is_provider_socket(name: &OsStr) -> bool {
-    name.as_bytes().starts_with(b"andromeda-provider-") && Path::new(name).extension() == Some(OsStr::new("sock"))
+    let bytes = name.as_bytes();
+    bytes.starts_with(b"andromeda-provider-")
+        && !bytes.starts_with(b"andromeda-provider-wayland-agent-")
+        && Path::new(name).extension() == Some(OsStr::new("sock"))
 }
 
 /// Connects to every provider socket in `dir` now and to each one that appears later.
