@@ -11,6 +11,7 @@
 #include "core/log.h"
 #include "design_token_slots.h"
 #include "i18n/i18n.h"
+#include "protocols/async_file_writer.h"
 #include "render/core/color.h"
 #include "theme_files/theme_store.h"
 #include "util/file_utils.h"
@@ -324,7 +325,7 @@ void ConfigService::markSetupWizardCompleted() {
     state->setupCompleted();
   }
 
-  writeTextFileAtomicAsync(m_setupMarkerPath, "", std::nullopt, [path = m_setupMarkerPath](bool ok) {
+  andromeda::writeFileAsync(m_setupMarkerPath, "", {}, [path = m_setupMarkerPath](bool ok) {
     if (!ok) {
       kLog.warn("failed to write {}", path);
     }
@@ -387,7 +388,7 @@ bool ConfigService::copyOverrideSection(
   std::ostringstream out;
   out << toml::toml_formatter{copy, toml::toml_formatter::default_flags & ~toml::format_flags::allow_literal_strings};
   m_overrideCopies.emplace(path, std::move(then));
-  writeTextFileAtomicAsync(path, out.str(), std::nullopt, [this, alive = std::weak_ptr<int>(m_alive), path](bool ok) {
+  andromeda::writeFileAsync(path, out.str(), {}, [this, alive = std::weak_ptr<int>(m_alive), path](bool ok) {
     if (alive.expired()) {
       return;
     }

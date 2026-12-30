@@ -1,6 +1,5 @@
 #include "app/config_cli.h"
 
-#include "config/atomic_file.h"
 #include "cli/help.h"
 #include "cli/parse.h"
 #include "cli/schema_config.h"
@@ -8,6 +7,7 @@
 #include "config/config_service.h"
 #include "config/config_validate.h"
 #include "core/log.h"
+#include "protocols/async_file_writer.h"
 #include "protocols/toml.h" // IWYU pragma: keep
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_registry.h"
@@ -110,7 +110,7 @@ namespace andromeda::config {
       }
 
       // A short-lived CLI process: a durable whole-file replace that follows a dotfiles symlink.
-      if (!writeTextFileAtomic(path, content, std::nullopt, AtomicWrite::Durable)) {
+      if (!andromeda::writeFileReplacing(path, content, {.synced = true})) {
         return std::unexpected("failed to write " + path.string());
       }
       return {};

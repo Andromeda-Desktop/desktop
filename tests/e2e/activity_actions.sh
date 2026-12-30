@@ -14,7 +14,7 @@ SRC=$ROOT/shell
 BIN=$OUT/activity-actions
 g++ -std=c++23 -I"$SRC/src" -I"$ROOT/andromeda-services/src" -I"$ROOT/andromeda-ui/src" -I"$ROOT/andromeda-ui" $(pkg-config --cflags gio-2.0) -o "$BIN" \
   "$(dirname "$0")/activity_actions.cpp" "$SRC/src/system/activity_actions.cpp" "$SRC/src/system/xdg_autostart.cpp" \
-  "$SRC/src/core/shared_worker.cpp" "$SRC/src/config/atomic_file.cpp" "$SRC/src/util/executable_lookup.cpp" \
+  "$SRC/src/core/shared_worker.cpp" "$SRC/src/util/executable_lookup.cpp" \
   -Wl,--start-group "$SRC/build-debug/subprojects/andromeda-services/libdesk_system.a" "$SRC/build-debug/subprojects/andromeda-ui/libdesk_ui.a" -Wl,--end-group -lsdbus-c++ -lsystemd $(pkg-config --libs gio-2.0)
 
 MOCK="$ROOT/tests/e2e/mock_systemd1.py"

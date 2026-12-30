@@ -240,7 +240,7 @@ namespace andromeda {
     if (m_lockFileManaged) {
       const std::string path = lockFilePath();
       // Holds the logind session ID: only a restart inside the same login stays locked.
-      if (!writeFileReplacing(path, std::getenv("XDG_SESSION_ID") ?: "", 0666, 0700)) {
+      if (!writeFileReplacing(path, std::getenv("XDG_SESSION_ID") ?: "", std::nullopt, 0700)) {
         kLog.error("cannot write the lock file {}: {}", path, std::strerror(errno));
       }
     }

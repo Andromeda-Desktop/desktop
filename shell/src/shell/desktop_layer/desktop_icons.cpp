@@ -3,7 +3,6 @@
 #include "core/input/cursor_shape.h"
 
 #include "platform/a11y_roots.h"
-#include "config/atomic_file.h"
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "config/safe_layer.h"
@@ -1204,7 +1203,7 @@ void DesktopIcons::saveSlots() const {
     output[name] = free != m_freeAt.end() ? nlohmann::json{slot.column, slot.row, free->second.first, free->second.second}
                                           : nlohmann::json{slot.column, slot.row};
   }
-  writeTextFileAtomicAsync(file, jsonText(json, 2) + '\n');
+  andromeda::writeFileAsync(file, jsonText(json, 2) + '\n');
 }
 
 void DesktopIcons::onCellMotion(float sceneX, float sceneY) {

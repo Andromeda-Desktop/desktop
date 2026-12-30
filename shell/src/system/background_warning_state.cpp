@@ -1,6 +1,6 @@
 #include "system/background_warning_state.h"
 
-#include "config/atomic_file.h"
+#include "protocols/async_file_writer.h"
 
 #include <filesystem>
 #include <fstream>
@@ -53,7 +53,7 @@ void BackgroundWarningState::setIgnored(const std::string& rowKey, bool ignored)
 
 void BackgroundWarningState::save() const {
   const nlohmann::json json{{"notified", m_notified}, {"ignored", m_ignored}};
-  writeTextFileAtomicAsync(m_path, json.dump(2));
+  andromeda::writeFileAsync(m_path, json.dump(2));
 }
 
 std::int64_t fileMtime(const std::string& path) {

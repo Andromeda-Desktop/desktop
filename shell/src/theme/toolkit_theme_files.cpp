@@ -1,6 +1,5 @@
 #include "theme/toolkit_theme_files.h"
 
-#include "config/atomic_file.h"
 #include "core/log.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/pure_black.h"
@@ -54,7 +53,7 @@ namespace toolkit_theme {
       if (readFile(linkPath) == content) {
         return;
       }
-      writeTextFileAtomicAsync(linkPath, content);
+      andromeda::writeFileAsync(linkPath, content);
     }
 
     // First match of `relative` in $XDG_DATA_HOME, then $XDG_DATA_DIRS.

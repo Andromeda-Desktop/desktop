@@ -1,6 +1,5 @@
 #include "clipboard/clipboard_service.h"
 
-#include "config/atomic_file.h"
 #include "config/config_limits.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -8,6 +7,7 @@
 #include "core/sys/secure_wipe.h"
 #include "ext-data-control-v1-client-protocol.h"
 #include "net/uri.h"
+#include "protocols/async_file_writer.h"
 #include "render/core/image_encoder.h"
 #include "render/core/image_file_loader.h"
 #include "security/encrypted_file_store.h"
@@ -1271,7 +1271,7 @@ void ClipboardService::exportEntryAsync(
           ensurePrivateDirectory(stateDirectory());
           ensurePrivateDirectory(exportDir);
           const fs::path exportPath = exportDir / name;
-          if (!writeTextFileAtomic(exportPath, binaryView(data->span()), FileUtils::privateFileMode())) {
+          if (!andromeda::writeFileReplacing(exportPath, binaryView(data->span()), 0600)) {
             throw std::runtime_error("failed to write exported clipboard image");
           }
           return exportPath.string();
@@ -2478,10 +2478,10 @@ bool ClipboardService::persistEntries(std::deque<ClipboardEntry>& entries) {
         const std::string content = jsonText(nlohmann::json{{"entries", manifestEntries}, {"journal", at->id}}, 2);
         // The journal holds changes that the old index lacks: the new index is safe on disk before it goes.
         std::error_code ec;
-        const auto durability = fs::exists(journal, ec) ? AtomicWrite::Durable : AtomicWrite::Fast;
+        const bool synced = fs::exists(journal, ec);
         if (!security::writeEncryptedFile(
                 manifest, std::span(reinterpret_cast<const std::uint8_t*>(content.data()), content.size()), *key,
-                security::EncryptionContext{.purpose = std::string(kManifestPurpose), .objectId = "index"}, durability
+                security::EncryptionContext{.purpose = std::string(kManifestPurpose), .objectId = "index"}, synced
             )) {
           throw std::runtime_error("failed to write clipboard manifest");
         }
