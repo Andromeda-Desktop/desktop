@@ -103,46 +103,41 @@ if not get_option('tests').disabled()
   test('agent_session', executable('agent_session_test', 'tests/agent_session_test.cpp',
     dependencies: _agent_dep, cpp_args: _warnings))
 
-  # Preferences file model (andromeda-term): TOML parse and write, no IO.
-  test('settings', executable('settings_test', 'tests/settings_test.cpp',
-    dependencies: [_desk_term_dep, _desk_app_dep], cpp_args: _warnings),
-    args: [meson.current_source_dir() / '../../protocol/settings-scopes.toml', files('data/settings-defaults.toml')[0]])
-
   test('terminal_interactions', executable('terminal_interactions_test', 'tests/terminal_interactions_test.cpp',
     dependencies: _desk_term_dep.partial_dependency(includes: true), cpp_args: _warnings))
 
   test('osc52_grant', executable('osc52_grant_test', 'tests/osc52_grant_test.cpp',
     dependencies: _desk_term_dep.partial_dependency(includes: true), cpp_args: _warnings))
 
-  test('osc66', executable('osc66_test', 'tests/osc66_test.cpp',
-    dependencies: _core_dep, cpp_args: _warnings))
-
-  test('sixel', executable('sixel_test', 'tests/sixel_test.cpp',
-    dependencies: _core_dep, cpp_args: _warnings))
-
-  test('osc1337', executable('osc1337_test', 'tests/osc1337_test.cpp',
-    dependencies: _core_dep, cpp_args: _warnings))
-
-  test('link_finder', executable('link_finder_test', 'tests/link_finder_test.cpp',
-    dependencies: _core_dep, cpp_args: _warnings))
-
-  test('command_index', executable('command_index_test', 'tests/command_index_test.cpp',
-    dependencies: _core_dep, cpp_args: _warnings))
-
-  test('session_list', executable('session_list_test', 'tests/session_list_test.cpp',
-    dependencies: _core_dep, cpp_args: _warnings))
-
-  test('workspace_model', executable('workspace_model_test', 'tests/workspace_model_test.cpp',
-    dependencies: [_core_dep, _desk_app_dep], cpp_args: _warnings))
-
-  test('terminal_find', executable('terminal_find_test', 'tests/terminal_find_test.cpp',
-    dependencies: _core_dep, cpp_args: _warnings))
-  test('browse_model', executable('browse_model_test', 'tests/browse_model_test.cpp',
-    dependencies: _core_dep, cpp_args: _warnings))
-  test('terminal_bidi', executable('terminal_bidi_test', 'tests/terminal_bidi_test.cpp',
-    dependencies: _desk_app_dep, cpp_args: _warnings))
-  test('terminal_grid_upload', executable('terminal_grid_upload_test', 'tests/terminal_grid_upload_test.cpp',
-    dependencies: _desk_app_dep, cpp_args: _warnings))
+  _test_groups = {
+    'test-screen': ['command_index', 'link_finder', 'osc1337', 'osc66', 'sixel', 'terminal_bidi', 'terminal_find',
+      'terminal_grid_upload'],
+    'test-windows': ['browse_model', 'reopen_closed', 'row_drag', 'saved_windows', 'session_list', 'settings',
+      'split_trees', 'theme_palette', 'theme_store', 'workspace_model'],
+  }
+  _test_args = {
+    'settings': [meson.current_source_dir() / '../../protocol/settings-scopes.toml', files('data/settings-defaults.toml')[0]],
+  }
+  _desk_ui_sp = subproject('andromeda-ui')
+  _group_test_exes = []
+  foreach _program, _names : _test_groups
+    _test_sources = []
+    foreach _name : _names
+      _test_sources += files('tests' / (_name + '_test.cpp'))
+    endforeach
+    _exe = executable(_program, _test_sources,
+      configure_file(input: _desk_ui_sp.get_variable('desk_test_main'), output: _program + '.cpp',
+        configuration: {'TEST_NAMES': '"' + '", "'.join(_names) + '"'}),
+      dependencies: _core_dep, override_options: _desk_ui_sp.get_variable('desk_group_test_options'),
+      cpp_args: _warnings + _desk_ui_sp.get_variable('desk_group_test_args'))
+    _group_test_exes += _exe
+    foreach _name : _names
+      test(_name, _exe, args: [_name] + _test_args.get(_name, []))
+    endforeach
+  endforeach
+  test('test_symbol_clashes', find_program('python3'),
+    args: [_desk_ui_sp.get_variable('desk_test_symbol_clashes'), find_program('nm').full_path()] + _group_test_exes,
+    timeout: 120)
 endif
 
 _agentd_path = ['-DANDROMEDA_AGENTD_PATH="' + get_option('prefix') / get_option('libexecdir') / 'andromeda' / 'andromeda-agentd' + '"']
@@ -152,18 +147,6 @@ if not get_option('tests').disabled()
     dependencies: [_agent_dep, _desk_app_dep], cpp_args: _warnings + _agentd_path),
     args: [_agentd.full_path()], depends: _agentd, timeout: 60)
   endif
-  test('split_trees', executable('split_trees_test', 'tests/split_trees_test.cpp',
-    dependencies: [_core_dep, _desk_app_dep], cpp_args: _warnings))
-  test('reopen_closed', executable('reopen_closed_test', 'tests/reopen_closed_test.cpp',
-    dependencies: [_core_dep, _desk_app_dep], cpp_args: _warnings))
-  test('saved_windows', executable('saved_windows_test', 'tests/saved_windows_test.cpp',
-    dependencies: [_core_dep, _desk_app_dep], cpp_args: _warnings))
-  test('row_drag', executable('row_drag_test', 'tests/row_drag_test.cpp',
-    dependencies: _desk_app_dep, cpp_args: _warnings))
-  test('theme_palette', executable('theme_palette_test', 'tests/theme_palette_test.cpp',
-    dependencies: _desk_app_dep, cpp_args: _warnings))
-  test('theme_store', executable('theme_store_test', 'tests/theme_store_test.cpp',
-    dependencies: [_desk_term_dep, _desk_app_dep], cpp_args: _warnings))
 endif
 
 # Session services per platform: D-Bus on Linux; Cocoa frameworks on macOS (.agent/TASK-terminal-macos.md step 7).

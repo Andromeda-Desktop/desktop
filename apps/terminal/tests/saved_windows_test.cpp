@@ -1,5 +1,6 @@
 // What is saved for the next restore: every open window, and the ones the user never closed.
 #include "session_layout.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <string>
@@ -62,7 +63,7 @@ void restoreTakesEachWindowOnce() {
 
 } // namespace
 
-int main() {
+TEST_MAIN(saved_windows) {
   killedWindowsStay();
   closedWindowsGo();
   savedWindowsWaitForARestore();
