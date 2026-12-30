@@ -76,6 +76,7 @@ namespace settings {
         {.key = "on_screen_keyboard.open", .label = "screen-keys-open", .needs = kScreenKeys, .plain = true},
         {.key = "on_screen_keyboard.design", .label = "screen-keys-size", .needs = kScreenKeys, .plain = true},
         {.key = "on_screen_keyboard.look", .label = "screen-keys-look", .needs = kScreenKeys, .plain = true},
+        {.key = "widget.on_screen_keyboard.show", .needs = kScreenKeys, .plain = true},
     });
     constexpr auto kPoint = std::to_array<Place>({
         {.key = ".hover_click", .label = "hover"},
