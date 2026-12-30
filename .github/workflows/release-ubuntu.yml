@@ -44,6 +44,13 @@ jobs:
       - name: xwayland-satellite
         if: ${{ !inputs.prebuilt }}
         run: tools/deb-xwayland-satellite.sh ${{ matrix.base }}
+      - name: Rust cache key
+        id: rust-key
+        if: ${{ !inputs.prebuilt }}
+        continue-on-error: true
+        run: |
+          [[ -x tools/rust-cache.sh ]] || exit 0
+          tools/ubuntu-deb.sh --rust-cache-key ${{ matrix.base }} >> "$GITHUB_OUTPUT"
       # Only a run on main saves: a tag run's save stays with its tag, which no later run reads, yet fills the 10 GiB.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: ${{ !inputs.prebuilt }}
@@ -51,8 +58,18 @@ jobs:
           path: ~/.cache/andromeda-ubuntu/ccache-deb-${{ matrix.base }}
           key: ccache-deb-${{ matrix.base }}-${{ github.run_id }}
           restore-keys: ccache-deb-${{ matrix.base }}-
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: rust-restore
+        if: ${{ !inputs.prebuilt && steps.rust-key.outputs.key != '' }}
+        continue-on-error: true
+        with:
+          path: ~/.cache/andromeda-ubuntu/rust-deb-${{ matrix.base }}
+          key: ${{ steps.rust-key.outputs.key }}
       - name: Packages
+        id: packages
         if: ${{ !inputs.prebuilt }}
+        env:
+          UBUNTU_DEB_RUST_CACHE: ${{ steps.rust-key.outputs.key != '' && '1' || '' }}
         run: ANDROMEDA_CORE=1 DEB_VERSION=${TAG#v} tools/ubuntu-deb.sh --clean ${{ matrix.base }}
       - name: Symbols
         if: ${{ !inputs.prebuilt }}
@@ -71,6 +88,32 @@ jobs:
         with:
           path: ~/.cache/andromeda-ubuntu/ccache-deb-${{ matrix.base }}
           key: ccache-deb-${{ matrix.base }}-${{ github.run_id }}
+      - name: Trim rust cache
+        id: rust-trim
+        if: >-
+          steps.packages.outcome == 'success' && !inputs.prebuilt &&
+          github.ref == 'refs/heads/main' && (!inputs.ref || inputs.ref == github.sha) &&
+          steps.rust-key.outputs.key != '' && steps.rust-restore.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: |
+          out=$HOME/.cache/andromeda-ubuntu
+          rust=$out/rust-deb-${{ matrix.base }}
+          tools/rust-cache.sh trim "$rust/build-cargo" \
+            andromeda-preview/helper/Cargo.lock andromeda-preview/pdf/Cargo.lock \
+            andromeda-preview/thumbnailer/Cargo.lock indexer/extract/Cargo.lock
+          tools/rust-cache.sh trim "$rust/system" system/Cargo.lock
+          tools/rust-cache.sh trim "$rust/greetd" "$out/deb-${{ matrix.base }}/src/debian/build/greetd/Cargo.lock"
+          test -d "$rust/build-cargo/release/deps"
+          test -d "$rust/system/release/deps"
+          test -d "$rust/greetd/release/deps"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.rust-trim.outcome == 'success'
+        continue-on-error: true
+        env:
+          ZSTD_CLEVEL: "6"
+        with:
+          path: ~/.cache/andromeda-ubuntu/rust-deb-${{ matrix.base }}
+          key: ${{ steps.rust-key.outputs.key }}
       # A local build (DEB_VERSION=<tag without v> tools/ubuntu-deb.sh) uploads its debs to the release first; this
       # only signs the repository.
       - name: Prebuilt debs

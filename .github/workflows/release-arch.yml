@@ -50,12 +50,42 @@ jobs:
     container: ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel
     steps:
       - name: Tools
-        run: pacman -Syu --noconfirm --needed git ccache zstd github-cli python
+        run: pacman -Syu --noconfirm --needed git ccache zstd github-cli python cargo
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
           ref: ${{ inputs.ref || env.TAG }}
+      - name: Rust cache key
+        id: rust-key
+        if: ${{ !inputs.prebuilt && !inputs.only }}
+        continue-on-error: true
+        run: |
+          [[ -x tools/rust-cache.sh ]] || exit 0
+          flags=$(
+            set -e
+            # shellcheck disable=SC1091
+            source /etc/makepkg.conf
+            for conf in /etc/makepkg.conf.d/*.conf; do
+              # shellcheck disable=SC1090
+              if [[ -f $conf ]]; then source "$conf"; fi
+            done
+            CFLAGS="${CFLAGS:-}" CXXFLAGS="${CXXFLAGS:-}" LDFLAGS="${LDFLAGS:-}"
+            RUSTFLAGS="${RUSTFLAGS:-}" DEBUG_RUSTFLAGS="${DEBUG_RUSTFLAGS:-}"
+            CFLAGS="${CFLAGS//-march=native/-march=x86-64 -mtune=generic}"
+            CXXFLAGS="${CXXFLAGS//-march=native/-march=x86-64 -mtune=generic}"
+            CFLAGS="${CFLAGS//-O3/-O2}"
+            CXXFLAGS="${CXXFLAGS//-O3/-O2}"
+            RUSTFLAGS="${RUSTFLAGS//-C target-cpu=native/}"
+            rustc --version --verbose
+            printf '%s\n' \
+              "CFLAGS=$CFLAGS" "CXXFLAGS=$CXXFLAGS" "LDFLAGS=$LDFLAGS" \
+              "RUSTFLAGS=$RUSTFLAGS" "DEBUG_RUSTFLAGS=$DEBUG_RUSTFLAGS" \
+              "CARGO_PROFILE_RELEASE_DEBUG=2" "CARGO_PROFILE_RELEASE_STRIP=none" \
+              "CARGO_HOME=/home/builder/.cargo" "workspace=$GITHUB_WORKSPACE" \
+              "ANDROMEDA_CORE=1" "ANDROMEDA_SYMBOLS=1" "system_features=default"
+          )
+          printf '%s\n' "$flags" | tools/rust-cache.sh key arch "$GITHUB_WORKSPACE" >> "$GITHUB_OUTPUT"
       # makepkg's ccache option compiles through ccache; LTO objects cache too, only the final link reruns.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: ${{ !inputs.prebuilt }}
@@ -63,6 +93,13 @@ jobs:
           path: .ccache
           key: ccache-release-arch-${{ github.run_id }}
           restore-keys: ccache-release-arch-
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: rust-restore
+        if: ${{ !inputs.prebuilt && !inputs.only && steps.rust-key.outputs.key != '' }}
+        continue-on-error: true
+        with:
+          path: .rust-cache
+          key: ${{ steps.rust-key.outputs.key }}
       - name: Build user
         run: |
           useradd -m builder
@@ -74,13 +111,36 @@ jobs:
           sed -i 's/^BUILDENV=(\(.*\)!ccache/BUILDENV=(\1ccache/' /etc/makepkg.conf
       # Under fakeroot cargo resolves its home from the faked root uid; meson install reruns the stale cargo targets.
       - name: Packages
+        id: packages
         if: ${{ !inputs.prebuilt }}
         working-directory: pkg
-        run: >
-          sudo -u builder env HOME=/home/builder CARGO_HOME=/home/builder/.cargo ANDROMEDA_SOURCE="file://$GITHUB_WORKSPACE"
-          ANDROMEDA_CORE=1 ANDROMEDA_SYMBOLS=1 ANDROMEDA_ONLY="$ONLY" CCACHE_DIR="$GITHUB_WORKSPACE/.ccache" ANDROMEDA_VERSION="${TAG#v}"
-          CCACHE_BASEDIR="$GITHUB_WORKSPACE/pkg/src/desktop" CCACHE_NOHASHDIR=1
-          makepkg --syncdeps --noconfirm --force
+        env:
+          USE_RUST_CACHE: ${{ !inputs.only && steps.rust-key.outputs.key != '' && '1' || '' }}
+        run: |
+          if [[ -n $USE_RUST_CACHE ]]; then
+            sudo -u builder env HOME=/home/builder CARGO_HOME=/home/builder/.cargo ANDROMEDA_SOURCE="file://$GITHUB_WORKSPACE" \
+              ANDROMEDA_CORE=1 ANDROMEDA_SYMBOLS=1 ANDROMEDA_ONLY="$ONLY" CCACHE_DIR="$GITHUB_WORKSPACE/.ccache" ANDROMEDA_VERSION="${TAG#v}" \
+              CCACHE_BASEDIR="$GITHUB_WORKSPACE/pkg/src/desktop" CCACHE_NOHASHDIR=1 \
+              makepkg --syncdeps --noconfirm --force --nobuild
+            # Place cached target dirs after makepkg clones desktop and greetd so git clone never sees a pre-existing dir.
+            for pair in "build-cargo:pkg/src/build-cargo" "system:pkg/src/desktop/system/target" "greetd:pkg/src/greetd/target"; do
+              name=${pair%%:*} dst="$GITHUB_WORKSPACE/${pair#*:}" src="$GITHUB_WORKSPACE/.rust-cache/$name"
+              [[ -d $src ]] || continue
+              sudo -u builder "$GITHUB_WORKSPACE/tools/rust-cache.sh" check "$src"
+              [[ -d $src && ! -e $dst ]] || continue
+              sudo -u builder mkdir -p "$(dirname "$dst")"
+              sudo -u builder mv "$src" "$dst"
+            done
+            sudo -u builder env HOME=/home/builder CARGO_HOME=/home/builder/.cargo ANDROMEDA_SOURCE="file://$GITHUB_WORKSPACE" \
+              ANDROMEDA_CORE=1 ANDROMEDA_SYMBOLS=1 ANDROMEDA_ONLY="$ONLY" CCACHE_DIR="$GITHUB_WORKSPACE/.ccache" ANDROMEDA_VERSION="${TAG#v}" \
+              CCACHE_BASEDIR="$GITHUB_WORKSPACE/pkg/src/desktop" CCACHE_NOHASHDIR=1 \
+              makepkg --noextract --noconfirm --force
+          else
+            sudo -u builder env HOME=/home/builder CARGO_HOME=/home/builder/.cargo ANDROMEDA_SOURCE="file://$GITHUB_WORKSPACE" \
+              ANDROMEDA_CORE=1 ANDROMEDA_SYMBOLS=1 ANDROMEDA_ONLY="$ONLY" CCACHE_DIR="$GITHUB_WORKSPACE/.ccache" ANDROMEDA_VERSION="${TAG#v}" \
+              CCACHE_BASEDIR="$GITHUB_WORKSPACE/pkg/src/desktop" CCACHE_NOHASHDIR=1 \
+              makepkg --syncdeps --noconfirm --force
+          fi
       - name: Model packages
         if: ${{ !inputs.prebuilt }}
         env:
@@ -95,6 +155,38 @@ jobs:
         with:
           path: .ccache
           key: ccache-release-arch-${{ github.run_id }}
+      - name: Trim rust cache
+        id: rust-trim
+        if: >-
+          steps.packages.outcome == 'success' && !inputs.prebuilt && !inputs.only &&
+          github.ref == 'refs/heads/main' && (!inputs.ref || inputs.ref == github.sha) &&
+          steps.rust-key.outputs.key != '' && steps.rust-restore.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: |
+          rm -rf .rust-cache
+          mkdir -p .rust-cache
+          for pair in "build-cargo:pkg/src/build-cargo" "system:pkg/src/desktop/system/target" "greetd:pkg/src/greetd/target"; do
+            name=${pair%%:*} src=${pair#*:}
+            if [[ -d $src ]]; then mv "$src" ".rust-cache/$name"; fi
+          done
+          tools/rust-cache.sh trim .rust-cache/build-cargo \
+            pkg/src/desktop/andromeda-preview/helper/Cargo.lock \
+            pkg/src/desktop/andromeda-preview/pdf/Cargo.lock \
+            pkg/src/desktop/andromeda-preview/thumbnailer/Cargo.lock \
+            pkg/src/desktop/indexer/extract/Cargo.lock
+          tools/rust-cache.sh trim .rust-cache/system pkg/src/desktop/system/Cargo.lock
+          tools/rust-cache.sh trim .rust-cache/greetd pkg/src/greetd/Cargo.lock
+          test -d .rust-cache/build-cargo/release/deps
+          test -d .rust-cache/system/release/deps
+          test -d .rust-cache/greetd/release/deps
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.rust-trim.outcome == 'success'
+        continue-on-error: true
+        env:
+          ZSTD_CLEVEL: "6"
+        with:
+          path: .rust-cache
+          key: ${{ steps.rust-key.outputs.key }}
       # A local build uploads its packages to the release first (gh release upload); this only signs them.
       - name: Prebuilt packages
         if: ${{ inputs.prebuilt }}

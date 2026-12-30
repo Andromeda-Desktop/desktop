@@ -69,11 +69,15 @@ case ${1:-} in
       _crates system desktop/system/Cargo.toml
     fi
     if want greetd; then
-      # andromeda-greetd: the PKGBUILD source pin plus our patches (a kept tree is already patched).
-      if [[ ! -d greetd ]]; then
-        git clone -q https://git.sr.ht/~kennylevinsen/greetd greetd
-        git -C greetd checkout -q "${source[1]##*#commit=}"
-        for patch in desktop/session/greetd/patches/*.patch; do patch -d greetd -Np1 < "$patch"; done
+      # andromeda-greetd: the PKGBUILD source pin plus our patches; greetd/target may be pre-mounted by the CI rust cache.
+      if [[ ! -f greetd/Cargo.toml ]]; then
+        mkdir -p greetd
+        rm -rf greetd.src
+        git clone -q https://git.sr.ht/~kennylevinsen/greetd greetd.src
+        git -C greetd.src checkout -q "${source[1]##*#commit=}"
+        for patch in desktop/session/greetd/patches/*.patch; do patch -d greetd.src -Np1 < "$patch"; done
+        (shopt -s dotglob && mv greetd.src/* greetd/)
+        rmdir greetd.src
       fi
       cargo build --locked --release --manifest-path greetd/Cargo.toml -p greetd
       _crates greetd greetd/greetd/Cargo.toml

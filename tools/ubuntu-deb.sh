@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Usage: [DEB_VERSION=x.y.z] [ANDROMEDA_APP=libdesk] [UBUNTU_DEB_CHECK=1] tools/ubuntu-deb.sh [--clean | --trim-cache] [ubuntu-version | debian-suite]
+# Usage: [DEB_VERSION=x.y.z] [ANDROMEDA_APP=libdesk] [UBUNTU_DEB_CHECK=1] [UBUNTU_DEB_RUST_CACHE=1] tools/ubuntu-deb.sh [--clean | --trim-cache | --rust-cache-key] [ubuntu-version | debian-suite]
 # UBUNTU_DEB_CHECK=1 (check-ubuntu): no debug info (debian/rules), so its ccache stays small.
 # --trim-cache only trims the CI ccache to UBUNTU_DEB_CCACHE_SIZE (default 1.5G) and gives the caches back to the
 # user: a CI step runs it under always(), so a cancelled build saves no untrimmed cache.
+# --rust-cache-key builds the image if needed and prints key= for tools/rust-cache.sh.
 # Builds the Ubuntu or Debian (a suite name, e.g. testing) .deb packages (debian/) from the working tree in a container, then installs them with apt to
 # prove their dependencies resolve. Incremental: the copied tree, the meson build dirs and the cargo target dir stay
 # in the output dir, so a rerun compiles only what changed. --clean builds from nothing (CI, releases).
@@ -10,11 +11,15 @@
 set -euo pipefail
 CLEAN=0
 TRIM=0
+RUST_KEY=0
 if [[ ${1:-} == --clean ]]; then
   CLEAN=1
   shift
 elif [[ ${1:-} == --trim-cache ]]; then
   TRIM=1
+  shift
+elif [[ ${1:-} == --rust-cache-key ]]; then
+  RUST_KEY=1
   shift
 fi
 VERSION=${1:-26.04}
@@ -25,21 +30,55 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${XDG_CACHE_HOME:-$HOME/.cache}/andromeda-ubuntu/deb-$VERSION
 NAME=${BASE##*/}
 IMAGE=andromeda-deb:${NAME/:/-}
-# ccache lives beside OUT, so --clean keeps it.
+# ccache and the CI rust target cache live beside OUT, so --clean keeps them.
 CCACHE=$(dirname "$OUT")/ccache-deb-$VERSION
+RUST_CACHE=$(dirname "$OUT")/rust-deb-$VERSION
 # In CI the repo's caches share 10 GiB: no limit while building (a trim mid-build would drop entries this build has
 # not reached yet), then a trim to UBUNTU_DEB_CCACHE_SIZE after it, least recently used first.
-[[ -z ${CI:-} ]] || ((TRIM)) || { mkdir -p "$CCACHE" && echo 'max_size = 0' > "$CCACHE/ccache.conf"; }
+[[ -z ${CI:-} ]] || ((TRIM || RUST_KEY)) || { mkdir -p "$CCACHE" && echo 'max_size = 0' > "$CCACHE/ccache.conf"; }
 # Crate downloads persist across runs, so a build needs the network only for new crates.
 CARGO_CACHE=$(dirname "$OUT")/cargo-deb-$VERSION
+build_image() {
+  # The build dependencies from debian/control live in an image layer: docker reuses it until control changes.
+  local ctx=$OUT/image
+  mkdir -p "$ctx"
+  cp "$ROOT/debian/control" "$ctx/control"
+  docker build --progress=plain -t "$IMAGE" -f - "$ctx" << DOCKER
+FROM $BASE
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends devscripts equivs ca-certificates
+COPY control /tmp/control
+RUN apt-get -o Acquire::Retries=5 update && mk-build-deps -i -r -t "apt-get -y -qq --no-install-recommends" /tmp/control
+RUN apt-get install -y -qq --no-install-recommends ccache
+# The Rust of debian/rules, for the cargo fetch before the build.
+ENV PATH=/usr/lib/rust-1.97/bin:\$PATH
+DOCKER
+}
 trim_cache() {
   [[ -z ${CI:-} ]] || ! docker image inspect "$IMAGE" > /dev/null 2>&1 \
     || docker run --rm -v "$CCACHE:/ccache" -e CCACHE_DIR=/ccache "$IMAGE" ccache --max-size="${UBUNTU_DEB_CCACHE_SIZE:-1.5G}" --cleanup > /dev/null
   mkdir -p "$OUT" "$CCACHE" "$CARGO_CACHE"
   docker run --rm -v "$OUT:/o" -v "$CCACHE:/ccache" -v "$CARGO_CACHE:/cargo" "$BASE" chown -R "$(id -u):$(id -g)" /o /ccache /cargo
+  if [[ -d $RUST_CACHE ]]; then
+    docker run --rm -v "$RUST_CACHE:/rust" "$BASE" chown -R "$(id -u):$(id -g)" /rust
+  fi
 }
 if ((TRIM)); then
   trim_cache
+  exit 0
+fi
+if ((RUST_KEY)); then
+  # Build logs go to stderr so callers can append stdout directly to GITHUB_OUTPUT.
+  build_image >&2
+  rules_env=$(grep -E '^export (DEB_|PATH)' "$ROOT/debian/rules" || true)
+  maint=$(sed -n 's/^export DEB_BUILD_MAINT_OPTIONS[[:space:]]*=[[:space:]]*//p' "$ROOT/debian/rules" | head -n1)
+  flags=$(docker run --rm "$IMAGE" sh -eu -c '
+    rustc --version --verbose
+    DEB_BUILD_MAINT_OPTIONS=$1 dpkg-buildflags
+    printf "%s\n" "CARGO_HOME=/cargo" "workspace=/o/src" "ANDROMEDA_CORE=1" \
+      "CARGO_PROFILE_RELEASE_DEBUG=2" "CARGO_PROFILE_RELEASE_STRIP=none" "system_features=apt" "$2"
+  ' _ "$maint" "$rules_env")
+  printf '%s\n' "$flags" | "$ROOT/tools/rust-cache.sh" key "deb-$VERSION" "$ROOT"
   exit 0
 fi
 mkdir -p "$CARGO_CACHE"
@@ -72,20 +111,7 @@ fi
 # The copy has no .git, so the build cannot describe its own commit.
 git -C "$ROOT" describe --tags --always --dirty=-dirty --abbrev=12 > "$OUT/src/compositor/REVISION"
 
-# The build dependencies from debian/control live in an image layer: docker reuses it until control changes.
-CTX=$OUT/image
-mkdir -p "$CTX"
-cp "$ROOT/debian/control" "$CTX/control"
-docker build --progress=plain -t "$IMAGE" -f - "$CTX" << DOCKER
-FROM $BASE
-ENV DEBIAN_FRONTEND=noninteractive
-RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends devscripts equivs ca-certificates
-COPY control /tmp/control
-RUN apt-get -o Acquire::Retries=5 update && mk-build-deps -i -r -t "apt-get -y -qq --no-install-recommends" /tmp/control
-RUN apt-get install -y -qq --no-install-recommends ccache
-# The Rust of debian/rules, for the cargo fetch before the build.
-ENV PATH=/usr/lib/rust-1.97/bin:\$PATH
-DOCKER
+build_image
 
 # Packages from our apt repo that the distro lacks (tools/deb-xwayland-satellite.sh).
 mkdir -p "$OUT/extra"
@@ -97,11 +123,23 @@ ONLY_DEBS=
   ONLY_DEBS=$(cd "$ROOT/pkg" && ANDROMEDA_ONLY="$ANDROMEDA_ONLY" bash -c 'source PKGBUILD > /dev/null; echo "${pkgname[@]%-git}"')
 LINK_REPO=https://github.com/Andromeda-Desktop/desktop/releases/latest/download
 [[ $VERSION == [0-9]* ]] || LINK_REPO=https://github.com/Andromeda-Desktop/desktop/releases/download/debian
+rust_mounts=()
+if [[ -n ${UBUNTU_DEB_RUST_CACHE:-} && -z ${UBUNTU_DEB_CHECK:-} ]]; then
+  for d in build-cargo system greetd; do
+    "$ROOT/tools/rust-cache.sh" check "$RUST_CACHE/$d"
+    mkdir -p "$RUST_CACHE/$d"
+  done
+  rust_mounts=(
+    -v "$RUST_CACHE/build-cargo:/o/src/debian/build/build-cargo"
+    -v "$RUST_CACHE/system:/o/src/system/target"
+    -v "$RUST_CACHE/greetd:/o/src/debian/build/greetd/target"
+  )
+fi
 status=0
 # -nc: no pre-clean, so debian/build (meson dirs) and system/target (cargo) survive; dh_prep still clears each
 # package's staging dir before the install step.
 # Host network: on the default bridge, DNS inside the container failed mid-build in three runs.
-docker run --rm --network host --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT:/o" -v "$CCACHE:/ccache" -v "$CARGO_CACHE:/cargo" -e CCACHE_DIR=/ccache -e CCACHE_BASEDIR=/o/src -e CCACHE_NOHASHDIR=1 -e CARGO_HOME=/cargo -e CARGO_NET_RETRY=10 -e DEB_CHECK="${UBUNTU_DEB_CHECK:-}" -e ANDROMEDA_APP="${ANDROMEDA_APP:-}" -e ANDROMEDA_CORE="${ANDROMEDA_CORE:-}" -e ANDROMEDA_ONLY="${ANDROMEDA_ONLY:-}" -e ONLY_DEBS="$ONLY_DEBS" -e ANDROMEDA_VERSION="${DEB_VERSION:-}" -e LINK_REPO="$LINK_REPO" -w /o/src "$IMAGE" bash -c '
+docker run --rm --network host --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT:/o" -v "$CCACHE:/ccache" -v "$CARGO_CACHE:/cargo" "${rust_mounts[@]}" -e CCACHE_DIR=/ccache -e CCACHE_BASEDIR=/o/src -e CCACHE_NOHASHDIR=1 -e CARGO_HOME=/cargo -e CARGO_NET_RETRY=10 -e DEB_CHECK="${UBUNTU_DEB_CHECK:-}" -e ANDROMEDA_APP="${ANDROMEDA_APP:-}" -e ANDROMEDA_CORE="${ANDROMEDA_CORE:-}" -e ANDROMEDA_ONLY="${ANDROMEDA_ONLY:-}" -e ONLY_DEBS="$ONLY_DEBS" -e ANDROMEDA_VERSION="${DEB_VERSION:-}" -e LINK_REPO="$LINK_REPO" -w /o/src "$IMAGE" bash -c '
   # A kept build stamp would make dh skip the build step, and cargo with it. A kept debian/files lists the
   # artifacts of the last build, and dpkg-genchanges fails when their version differs.
   rm -f debian/debhelper-build-stamp debian/files

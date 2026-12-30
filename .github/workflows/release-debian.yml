@@ -35,12 +35,28 @@ jobs:
           ref: ${{ inputs.ref || env.TAG }}
       - name: xwayland-satellite
         run: tools/deb-xwayland-satellite.sh testing
+      - name: Rust cache key
+        id: rust-key
+        continue-on-error: true
+        run: |
+          [[ -x tools/rust-cache.sh ]] || exit 0
+          tools/ubuntu-deb.sh --rust-cache-key testing >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/andromeda-ubuntu/ccache-deb-testing
           key: ccache-deb-testing-${{ github.run_id }}
           restore-keys: ccache-deb-testing-
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: rust-restore
+        if: ${{ steps.rust-key.outputs.key != '' }}
+        continue-on-error: true
+        with:
+          path: ~/.cache/andromeda-ubuntu/rust-deb-testing
+          key: ${{ steps.rust-key.outputs.key }}
       - name: Packages
+        id: packages
+        env:
+          UBUNTU_DEB_RUST_CACHE: ${{ steps.rust-key.outputs.key != '' && '1' || '' }}
         run: ANDROMEDA_CORE=1 DEB_VERSION=${TAG#v} tools/ubuntu-deb.sh --clean testing
       - name: Symbols
         run: tools/symbols-pack.sh "$TAG" "$HOME/.cache/andromeda-ubuntu/deb-testing" symbols debian
@@ -57,6 +73,32 @@ jobs:
         with:
           path: ~/.cache/andromeda-ubuntu/ccache-deb-testing
           key: ccache-deb-testing-${{ github.run_id }}
+      - name: Trim rust cache
+        id: rust-trim
+        if: >-
+          steps.packages.outcome == 'success' &&
+          github.ref == 'refs/heads/main' && (!inputs.ref || inputs.ref == github.sha) &&
+          steps.rust-key.outputs.key != '' && steps.rust-restore.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: |
+          out=$HOME/.cache/andromeda-ubuntu
+          rust=$out/rust-deb-testing
+          tools/rust-cache.sh trim "$rust/build-cargo" \
+            andromeda-preview/helper/Cargo.lock andromeda-preview/pdf/Cargo.lock \
+            andromeda-preview/thumbnailer/Cargo.lock indexer/extract/Cargo.lock
+          tools/rust-cache.sh trim "$rust/system" system/Cargo.lock
+          tools/rust-cache.sh trim "$rust/greetd" "$out/deb-testing/src/debian/build/greetd/Cargo.lock"
+          test -d "$rust/build-cargo/release/deps"
+          test -d "$rust/system/release/deps"
+          test -d "$rust/greetd/release/deps"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.rust-trim.outcome == 'success'
+        continue-on-error: true
+        env:
+          ZSTD_CLEVEL: "6"
+        with:
+          path: ~/.cache/andromeda-ubuntu/rust-deb-testing
+          key: ${{ steps.rust-key.outputs.key }}
       - name: Link
         env:
           GH_TOKEN: ${{ github.token }}
