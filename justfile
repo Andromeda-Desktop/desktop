@@ -65,6 +65,17 @@ quick feature:
     ../tools/build.sh ninja -C build-quick {{quote(feature + "-tests")}}
     ../tools/build.sh meson test -C build-quick --no-rebuild --suite {{quote(feature)}}
 
+# Why the next build of a module compiles what it compiles, the largest cause first, without building.
+build-why module *targets:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    read -r kind dir <<< "$(tools/quiet.sh dir {{quote(module)}})"
+    case ${kind:-} in
+      meson) exec tools/build-why.py "$dir" {{targets}} ;;
+      cargo) echo "cargo names its reasons itself: tools/build.sh cargo build -v (lines that start with Dirty)" ;;
+      *) echo "no module {{module}}; there are: $(tools/quiet.sh modules)" >&2; exit 2 ;;
+    esac
+
 # Wait for a log line, pid, file or bus name in one blocking call (tools/wait.sh --help); never sleep or poll.
 [positional-arguments]
 wait *args:
