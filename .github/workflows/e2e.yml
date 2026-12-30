@@ -2,17 +2,13 @@
 # a developer machine. Started by hand: `just e2e-ci [name...]`.
 name: e2e
 
+# Verification-only carrier; not part of PR #770.
 on:
-  workflow_dispatch:
-    inputs:
-      names:
-        description: "tests/e2e script names, space separated; empty runs every script"
-        required: false
-        default: ""
-      shards:
-        description: "Runners to split the scripts over: 1, 2, 3, 4 or 8; empty: 8 for every script, 1 for named ones"
-        required: false
-        default: ""
+  push:
+    branches:
+      - 'verify/e2e-link-window-770-db7e2cf'
+    paths:
+      - '.github/workflows/e2e.yml'
 
 concurrency:
   group: e2e-${{ github.ref }}
@@ -31,7 +27,7 @@ jobs:
       fail-fast: false
       matrix:
         # Every shard builds from the cache: waiting for a build job would queue for a runner twice.
-        shard: ${{ fromJSON('{"1":["1/1"],"2":["1/2","2/2"],"3":["1/3","2/3","3/3"],"4":["1/4","2/4","3/4","4/4"],"8":["1/8","2/8","3/8","4/8","5/8","6/8","7/8","8/8"]}')[inputs.shards || (inputs.names == '' && '8' || '1')] }}
+        shard: ['1/1']
     env:
       CI_REGISTRY: ghcr.io/andromeda-desktop/desktop-ci
       GH_TOKEN: ${{ github.token }}
@@ -73,7 +69,7 @@ jobs:
           ls -l /dev/dri /sys/class/drm
       - name: E2E
         env:
-          NAMES: ${{ inputs.names }}
+          NAMES: link_desk_mirror link_app
           UBUNTU_E2E_SHARD: ${{ matrix.shard }}
           UBUNTU_BUILD_LINKER: mold
           UBUNTU_BUILD_DEBUG_INFO: "0"
