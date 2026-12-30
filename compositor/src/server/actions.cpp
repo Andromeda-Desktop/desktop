@@ -1,5 +1,7 @@
 #include "server/actions.h"
 
+#include "agent/sessions.h"
+
 #include "input/cursor.h"
 #include "input/input_settings.h"
 #include "input/seat.h"
@@ -2314,6 +2316,11 @@ namespace andromeda {
       return true;
     }
 
+    bool actionAgentStop(Server& server, const Keybind& /*bind*/, std::string* error) {
+      agent::Sessions* sessions = server.agentSessions();
+      return (sessions != nullptr && sessions->stopKey()) || reject(error, "no agent session is open");
+    }
+
     bool actionFpsOverlayToggle(Server& server, const Keybind& /*bind*/, std::string* /*error*/) {
       if (FpsOverlay* overlay = server.fpsOverlay()) {
         overlay->toggle();
@@ -2673,6 +2680,7 @@ namespace andromeda {
         &actionScreenReaderToggle,
         &actionFocusOrSpawn,
         &actionRotationLockToggle,
+        &actionAgentStop,
     };
 
     consteval bool everyActionHasHandler() {

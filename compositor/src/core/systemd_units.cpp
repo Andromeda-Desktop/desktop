@@ -183,6 +183,24 @@ namespace andromeda {
     return built;
   }
 
+  void SystemdUnits::stopUnit(const std::string& unit) {
+    if (m_bus.get() == nullptr || unit.empty()) {
+      return;
+    }
+    sd_bus_message* message = nullptr;
+    if (sd_bus_message_new_method_call(m_bus.get(), &message, kService, kPath, kManager, "StopUnit") >= 0
+        && sd_bus_message_append(message, "ss", unit.c_str(), "replace") >= 0) {
+      m_bus.call(message, [unit](sd_bus_message* reply) {
+        if (reply != nullptr
+            && sd_bus_message_is_method_error(reply, nullptr) != 0
+            && sd_bus_message_is_method_error(reply, "org.freedesktop.systemd1.NoSuchUnit") == 0) {
+          logFailure("StopUnit " + unit, reply);
+        }
+      });
+    }
+    sd_bus_message_unref(message);
+  }
+
   void SystemdUnits::listUnits(const std::vector<std::string>& patterns, std::function<void(const std::string&)> found) {
     if (m_bus.get() == nullptr || patterns.empty()) {
       return;

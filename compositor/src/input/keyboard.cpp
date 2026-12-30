@@ -478,7 +478,8 @@ namespace andromeda {
       const bool reserved = std::ranges::any_of(keys, [&](xkb_keysym_t sym) {
         const Keybind* bind = m_server->matchKeybind(sym, rawSym, modifiers);
         return Server::vtSwitchTarget(sym, modifiers) != 0
-            || (bind != nullptr && bind->action == KeybindAction::ScreenReaderToggle);
+            || (bind != nullptr
+                && (bind->action == KeybindAction::ScreenReaderToggle || bind->action == KeybindAction::AgentStop));
       });
       const bool pressed = event->state == WL_KEYBOARD_KEY_STATE_PRESSED;
       if (reader->key(*this, *event, modifiers, reserved)) {

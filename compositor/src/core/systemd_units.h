@@ -54,6 +54,8 @@ namespace andromeda {
     virtual bool startScope(
         const std::string& unit, int pid, std::function<void(bool ok)> done, const ScopeOptions& options = {}
     );
+    // Ends every process of the unit; a frozen one is thawed for it. A unit that is gone already is no failure.
+    virtual void stopUnit(const std::string& unit);
     // Calls `found` once for each loaded unit whose name matches one of the patterns.
     void listUnits(const std::vector<std::string>& patterns, std::function<void(const std::string&)> found);
 

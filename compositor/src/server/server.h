@@ -183,6 +183,9 @@ namespace andromeda {
   class HoverClicker;
   class LargeTextReader;
   class ScreenReader;
+  namespace agent {
+    class Sessions;
+  }
   class Magnifier;
   class Cursor;
   class EisInput;
@@ -262,6 +265,7 @@ namespace andromeda {
     [[nodiscard]] bool stopping() const { return m_stopping; }
 
     [[nodiscard]] wl_display* display() const { return m_display; }
+    [[nodiscard]] const std::string& socketName() const { return m_socketName; }
     // The one app icon cache.
     ov::AppIcons& appIcons();
     [[nodiscard]] wlr_compositor* compositor() const { return m_compositor; }
@@ -278,6 +282,10 @@ namespace andromeda {
     [[nodiscard]] HoverClicker* hoverClicker() const { return m_hoverClicker.get(); }
     [[nodiscard]] LargeTextReader* largeText() const { return m_largeText.get(); }
     [[nodiscard]] ScreenReader* screenReader() const { return m_screenReader.get(); }
+    // Null on the login screen and in an agent session.
+    [[nodiscard]] agent::Sessions* agentSessions() const { return m_agentSessions.get(); }
+    // Null once the event loop's owners are gone.
+    [[nodiscard]] SystemdUnits* systemdUnits() const { return m_systemdUnits.get(); }
     [[nodiscard]] Magnifier& magnifier() const { return *m_magnifier; }
     [[nodiscard]] AssistPointer& assistPointer();
     [[nodiscard]] bool physicalInputDevice(const wlr_input_device* device) const;
@@ -628,9 +636,11 @@ namespace andromeda {
     // returns its chord so the caller can consume the press.
     std::optional<Keybind> handleMouseBind(uint32_t button, uint32_t modifiers, bool* actionExecuted = nullptr);
     // Forks a program the session runs for itself into its own scope under app.slice, where app launches get theirs;
-    // it runs without one when the scope cannot be made. As forkChild: the pid, or -1 and errno.
-    [[nodiscard]] pid_t
-    forkInOwnScope(std::string_view name, const char* description, const std::function<void()>& child);
+    // it runs without one when the scope cannot be made. As forkChild: the pid, or -1 and errno. `scope` gets the
+    // name of the scope that was asked for, empty when none was.
+    [[nodiscard]] pid_t forkInOwnScope(
+        std::string_view name, const char* description, const std::function<void()>& child, std::string* scope = nullptr
+    );
     // The virtual terminal this key asks for; 0 for any other key.
     [[nodiscard]] static unsigned vtSwitchTarget(uint32_t keysym, uint32_t modifiers);
     bool handleVtSwitch(uint32_t keysym, uint32_t modifiers);
@@ -1317,6 +1327,7 @@ namespace andromeda {
     void beginLaunchFeedback(const std::string& token, const std::string& appId);
     std::optional<wlr_box> finishLaunchFeedback(const std::string& token);
     std::unique_ptr<SystemdUnits> m_systemdUnits;
+    std::unique_ptr<agent::Sessions> m_agentSessions; // uses m_systemdUnits; removeEventSources() destroys it first
     std::unique_ptr<CpuBoost> m_cpuBoost;
     std::unique_ptr<qos::Controller> m_qos;
     // Open app switcher surfaces: the switcher lists every mapped window (its default scope), so all of them thaw.

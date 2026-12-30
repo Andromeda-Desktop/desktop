@@ -569,6 +569,7 @@ int main(int argc, char** argv) {
 
   const char* startupCmd = nullptr;
   const char* configPath = nullptr;
+  std::string_view agentOutput = "1920x1080";
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "-s") == 0 && i + 1 < argc) {
       startupCmd = argv[++i];
@@ -587,6 +588,8 @@ int main(int argc, char** argv) {
         return EXIT_FAILURE;
       }
       andromeda::setAgentSession(id);
+    } else if (std::strcmp(argv[i], "--agent-output") == 0 && i + 1 < argc) {
+      agentOutput = argv[++i];
     } else {
       printHelp(stderr);
       return EXIT_FAILURE;
@@ -661,7 +664,13 @@ int main(int argc, char** argv) {
       std::string errors;
       if (!andromeda::configStore()
                .applyOverrides(
-                   toml::parse("[appearance]\nreduce_transparency = true\nreduce_motion = true\n[general]\nautostart = []\n"),
+                   toml::parse(
+                       std::format(
+                           "[appearance]\nreduce_transparency = true\nreduce_motion = true\n[general]\nautostart = []\n"
+                           "[output.HEADLESS-1]\nmode = \"{}\"\nscale = 1.0\n",
+                           agentOutput
+                       )
+                   ),
                    false, errors
                )
                .success) {
@@ -682,6 +691,15 @@ int main(int argc, char** argv) {
       return EXIT_FAILURE;
     }
     if (const std::optional<uint32_t> session = andromeda::agentSession()) {
+      // Its owner holds the other end of stdin: a compositor that is gone ends it.
+      wl_event_loop_add_fd(
+          wl_display_get_event_loop(server.display()), STDIN_FILENO, 0,
+          [](int /*fd*/, uint32_t /*mask*/, void* data) {
+            wl_display_terminate(static_cast<wl_display*>(data));
+            return 0;
+          },
+          server.display()
+      );
       std::println("agent-session ready {}/wayland-agent-{}", xdg::runtimeDir(), *session);
       std::fflush(stdout);
     }

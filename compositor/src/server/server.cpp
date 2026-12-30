@@ -81,6 +81,7 @@
 #include "server/still_capture.h"
 #include "server/background_effect.h"
 #include "server/dsk_surface.h"
+#include "agent/sessions.h"
 #include "server/agent_session.h"
 #include "server/greeter_mode.h"
 #include "server/app_menu.h"
@@ -1896,6 +1897,7 @@ namespace andromeda {
   void Server::removeEventSources() {
     // Its bus fd and launch timer live on the display's event loop, which destroyDisplay frees.
     m_appsBus.reset();
+    m_agentSessions.reset();
     m_qos.reset();
     m_cpuBoost.reset();
     m_systemdUnits.reset();
@@ -2635,6 +2637,9 @@ namespace andromeda {
     // Armed only while a hidden window has a background_render rule (see Server::armBackgroundRenderTimer).
     m_backgroundRenderTimer =
         wl_event_loop_add_timer(wl_display_get_event_loop(m_display), onBackgroundRenderTimer, this);
+    if (!greeterMode() && !agentSession()) {
+      m_agentSessions = std::make_unique<agent::Sessions>(*this);
+    }
     // The login screen exposes no control socket.
     if (!greeterMode()) {
       m_ipc = std::make_unique<Ipc>(*this, m_socketName);
@@ -3319,7 +3324,9 @@ namespace andromeda {
     }
   }
 
-  pid_t Server::forkInOwnScope(std::string_view name, const char* description, const std::function<void()>& child) {
+  pid_t Server::forkInOwnScope(
+      std::string_view name, const char* description, const std::function<void()>& child, std::string* scope
+  ) {
     std::string unit;
     std::array<int, 2> gate{-1, -1};
     if (m_applicationScopesRequired) {
@@ -3347,6 +3354,9 @@ namespace andromeda {
       } else {
         startGatedScope(unit, pid, gate[1], description, std::nullopt, requested);
       }
+    }
+    if (scope != nullptr) {
+      *scope = unit;
     }
     return pid;
   }

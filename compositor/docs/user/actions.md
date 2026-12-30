@@ -288,6 +288,7 @@ Dragging windows between previews and creating workspaces by dropping into a gap
 | `effect-window-reset:[<window-id>]`          | Clear runtime state and resolve configuration          |
 | `effect-window-set:<name>[/<window-id>]`     | Select a window preset/pool, or suppress with off      |
 | `effect-window-toggle:[<window-id>]`         | Toggle window-slot suppression                         |
+| `agent-stop`                                 | Stop every AI agent session, or end the stopped ones   |
 | `keyboard-layout-next`                       | Switch one keyboard to its next configured layout      |
 | `keyboard-layout-next-or-launcher`           | Switch typing language; with only one, open launcher   |
 | `keyboard-layout-set:<layout>`               | Switch to the configured layout with this name         |
