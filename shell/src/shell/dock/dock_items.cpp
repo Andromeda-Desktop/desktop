@@ -1035,7 +1035,8 @@ namespace shell::dock {
 
     shell::dock::resizeSurface(instance, cfg, shadowSettings(deps.model.config.config()));
 
-    if (cfg.magnification && instance.surface != nullptr) {
+    if (cfg.magnification && instance.surface != nullptr && !instance.awaitingResizeConfigure
+        && (instance.pointerInside || instance.hoverAmount > 0.0F || instance.hoverAnimId != 0)) {
       instance.surface->requestFrameTick();
       instance.surface->requestRedraw();
     }
@@ -1737,7 +1738,7 @@ namespace shell::dock {
         };
         enter(0.0F);
         item.enterAnimId = instance.animations.animateSpring(
-            0.0F, 1.0F, Style::spring(Tokens::springMove), enter, [view] { view->enterAnimId = 0; }, view, 0.0F,
+            0.0F, 1.0F, Style::spring(Tokens::springFollow), enter, [view] { view->enterAnimId = 0; }, view, 0.0F,
             MotionService::instance().reduced() ? Threshold(Unit::Opacity)
                                                 : Threshold::px(static_cast<float>(cfg.iconSize))
         );
@@ -1752,7 +1753,7 @@ namespace shell::dock {
       applyItemMainOffset(item.area, vertical, item.glideMainOffset);
       DockItemView* view = &item;
       item.glideAnimId = instance.animations.drive(
-          0, item.glideMainOffset, 0.0F, Style::spring(Tokens::springMove),
+          0, item.glideMainOffset, 0.0F, Style::spring(Tokens::springFollow),
           [view, vertical](float offset) {
             view->glideMainOffset = offset;
             applyItemMainOffset(view->area, vertical, view->hoverMainOffset + view->dragMainOffset + offset);
