@@ -311,6 +311,12 @@ int main() {
       ::usleep(10000);
     }
     TEST_CHECK(read(root / "To-do.md").contains("- [ ] Third\n- [ ] Fourth\n"));
+    // Enter pressed twice adds one task; the next one goes after it.
+    typeIn(list, "Fifth");
+    typeIn(list, "Fifth");
+    typeIn(list, "Sixth");
+    list.until("Sixth");
+    TEST_CHECK(read(root / "To-do.md").contains("- [ ] Fourth\n- [ ] Fifth\n- [ ] Sixth\n"));
     list.staysOnTheCard();
   }
   // The last card gone, nothing watches the folder.

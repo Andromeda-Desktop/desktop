@@ -71,8 +71,8 @@ namespace desktop_cards {
     // Where a list takes a new task.
     Box* m_fieldBack = nullptr;
     Input* m_field = nullptr;
-    // A task is on its way to the note: Enter does not send it twice.
-    bool m_adding = false;
+    // What is on its way to the note: a second Enter does not send it again.
+    std::string m_adding;
   };
 
 } // namespace desktop_cards

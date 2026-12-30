@@ -154,7 +154,7 @@ namespace desktop_cards {
   }
 
   void NotesCard::add(const std::string& typed) {
-    if (sampled() || m_adding) {
+    if (sampled() || (!typed.empty() && typed == m_adding)) {
       return;
     }
     const desk::notes::Clock clock = desk::notes::clockOf(input().hour24);
@@ -164,7 +164,7 @@ namespace desktop_cards {
     if (tasks.empty()) {
       return;
     }
-    m_adding = true;
+    m_adding = typed;
     m_notes.ask<bool>(
         [list = m_settings.list, tasks = std::move(tasks)](desk::notes::Index& index, desk::notes::Store& store) {
           return addTasks(index, store, list, tasks);
@@ -174,7 +174,9 @@ namespace desktop_cards {
           if (alive.expired()) {
             return;
           }
-          m_adding = false;
+          if (m_adding == typed) {
+            m_adding.clear();
+          }
           if (added && m_field != nullptr && m_field->value() == typed) {
             m_field->setValue({});
           }
