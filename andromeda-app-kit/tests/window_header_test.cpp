@@ -1,6 +1,7 @@
 #include "app/window_header.h"
 
 #include "design_tokens.h"
+#include "tests/test_main.h"
 #include "tokens/window.h"
 
 using window_header::accessoryWidth;
@@ -46,7 +47,7 @@ bool clearOfTop(float row) {
   return top + (row - top - Tokens::sizeControlM) / 2.0F == Tokens::spaceP8;
 }
 
-int main() {
+TEST_MAIN(window_header) {
   return fits(1.0F) && fits(1.25F) && fits(1.5F) && fits(2.0F) && clearOfTop(Tokens::componentWindowHeader) &&
                  clearOfTop(Tokens::componentWindowCaption)
              ? 0 : 1;
