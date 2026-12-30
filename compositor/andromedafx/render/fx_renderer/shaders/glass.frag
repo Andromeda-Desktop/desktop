@@ -385,9 +385,22 @@ void main() {
   // Squared, as the blur's size is (surface_blur.cpp applyStrength): a bend that outlasts the blur smears a sharp backdrop.
   vec4 color = backdrop(lens_mirror(v_texcoord + bend.xy * glass_state.y * glass_state.y * glass_texel));
   vec3 face = glass_encoded(color.rgb / max(color.a, 1e-4));
+#if SHAPE
+  vec3 behind = face;
+#endif
   if (glass_reads != 2) {
     face = glass_face(face);
   }
+#if SHAPE
+  // Over an even sky nothing bends, so the body has to show that this is glass: lit from above, it is fullest at the top
+  // and along the edges, and lets more of the picture through toward the foot and in the middle of a stroke. The wider
+  // its range of tones, the clearer the glass: frosted, solid and high contrast glass stay even.
+  float clear = clamp((mix(glass_white.y - glass_white.x, glass_black.y - glass_black.x, glass_state.x) - 0.2) * 4.0, 0.0, 1.0);
+  float foot = clamp(shape_uv(p).y, 0.0, 1.0);
+  float deep = smoothstep(3.0, 20.0, -shape_distance(shape_at(p)) / glass_scale);
+  float body = 1.0 + (0.26 - 0.58 * foot - 0.20 * deep) * clear * glass_state.y;
+  face = clamp(mix(behind, face, body), 0.0, 1.0);
+#endif
   face = glass_lit(face, bend, line, pointer_near(p, light));
   float dark = glass_edge.w * glass_state.y * line.z;
 #if EDGE == 2
