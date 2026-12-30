@@ -1,5 +1,14 @@
 default: check
 
+[doc('Report disk usage, newest use and limits for build artifacts, ccache and agent work.')]
+storage-report:
+    @python3 tools/artifact-gc.py report
+
+[doc('Preview artifact removal. Pass --apply to remove the listed artifacts.')]
+[positional-arguments]
+gc *args:
+    @python3 tools/artifact-gc.py gc "$@"
+
 [doc('Quiet build of one module (compositor shell portal files player viewer editor calculator time store notes markup wallpaper system link): one ok line, or the first 3 errors as file:line. Log in /tmp/andromeda-build. Reuses the last result when nothing changed; --force reruns. No module: every module, full output.')]
 build module="" force="":
     #!/usr/bin/env bash
