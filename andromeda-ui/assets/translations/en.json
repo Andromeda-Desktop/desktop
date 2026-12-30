@@ -9315,7 +9315,7 @@
       "lock-logout": "You will be logged out when it finishes.",
       "lock-restart": "The computer restarts when it finishes.",
       "lock-shutdown": "The computer shuts down when it finishes.",
-      "channel": "Updates",
+      "channel": "Update channel",
       "channel-stable": "Stable",
       "channel-early": "Early",
       "channel-own": "Own source",
