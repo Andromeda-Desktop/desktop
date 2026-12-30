@@ -40,17 +40,18 @@ For Claude Code:
 claude mcp add --scope user andromeda -- andromeda mcp
 ```
 
-The agent gets five tools:
+The agent gets six tools:
 
 | Tool          | Use                                                                                 |
 | ------------- | ----------------------------------------------------------------------------------- |
 | `use_desktop` | Ask you for access; the others need it                                              |
 | `windows`     | List the open windows                                                               |
 | `look`        | See a window, or only what changed since an earlier look, as text or small pictures |
+| `input`       | Click, type, press keys, scroll and drag, and get back only what changed            |
 | `actions`     | Find desktop actions by words                                                       |
 | `act`         | Run one or more actions in order; stops at the first that fails                     |
 
-An agent cannot click or type in a window yet.
+`input` works only on the agent's own desktop, never in your windows. It takes several steps at once, such as a click, some text and `Return`, and stops at the first that fails or changes nothing. A click is refused when the window's size, menus or dialogs changed since the agent last looked, or when you paused it in between.
 
 ## Use it from a script
 
