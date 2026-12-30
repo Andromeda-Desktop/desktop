@@ -204,7 +204,10 @@ namespace {
       return {.x = x, .y = y, .width = std::min(range(2, wide), kScreens * kWidth - x),
               .height = std::min(range(2, kHeight), kHeight - y)};
     }
-    Point point() { return {range(0, kScreens * kWidth - 1), range(0, kHeight - 1)}; }
+    Point point() {
+      const int x = range(0, kScreens * kWidth - 1);
+      return {static_cast<double>(x), static_cast<double>(range(0, kHeight - 1))};
+    }
 
   private:
     std::mt19937 m_rng;

@@ -86,7 +86,7 @@ _build_dir() {
 # _compile BUILD_DIR [TARGET]: one cargo target dir, so the preview's Rust programs, which two projects hold, compile
 # once. The job count is that of the tools/build.sh slot a local build runs in, ninja's own elsewhere.
 _compile() {
-  CARGO_TARGET_DIR=$srcdir/build-cargo meson compile ${DESKTOP_BUILD_JOBS:+-j "$DESKTOP_BUILD_JOBS"} -C "$@"
+  CARGO_TARGET_DIR=$srcdir/build-cargo meson compile -C "$@"
 }
 
 # _setup_apps APP...: the apps configure as one project (the root meson.build), so what they share compiles once.
@@ -126,6 +126,7 @@ _notices() {
 }
 
 build() {
+  [[ -z ${DESKTOP_BUILD_MAKEFLAGS:-} ]] || export MAKEFLAGS=$DESKTOP_BUILD_MAKEFLAGS
   # The host makepkg.conf (CachyOS) sets -march=native and -O3; packages must run on any x86-64 CPU and match the
   # release builds (Arch makepkg.conf: -O2; -O3 adds 11 % shell code and no measured speed).
   CFLAGS="${CFLAGS//-march=native/-march=x86-64 -mtune=generic}" CXXFLAGS="${CXXFLAGS//-march=native/-march=x86-64 -mtune=generic}"

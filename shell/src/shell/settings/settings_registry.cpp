@@ -14,6 +14,7 @@
 #include "launcher/panel_catalog.h"
 #include "pipewire/sound_player.h"
 #include "bar/widget_gesture.h"
+#include "shell/bar/bar_widget_registry.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/shortcuts/shortcut_registry.h"
 #include "shell/color_spec_picker.h"
@@ -316,10 +317,17 @@ namespace settings {
           return path.size() == 3 && (path[1] == "dark" || path[1] == "light")
               && std::ranges::contains(vocabulary.roles, path[2]);
         };
+        // A widget's own table: the settings of its type.
+        const auto knownWidgetPath = [](const std::vector<std::string>& path) {
+          return path.size() == 3 && std::ranges::any_of(widgetSettingSpecs(path[1], nullptr), [&](const auto& spec) {
+                   return spec.schema.key == path[2];
+                 });
+        };
         const auto verify = [&](const std::vector<std::string>& path, std::string_view what) {
-          const bool known = !path.empty() && path.front() == ConfigService::kThemeOverridesRoot
-              ? knownThemePath(path)
-              : andromeda::config::schema::isKnownConfigPath(path);
+          const std::string_view root = path.empty() ? std::string_view{} : path.front();
+          const bool known = root == ConfigService::kThemeOverridesRoot ? knownThemePath(path)
+              : root == "widget"                                       ? knownWidgetPath(path)
+                                   : andromeda::config::schema::isKnownConfigPath(path);
           if (!path.empty() && !known) {
             std::string dotted;
             for (const auto& seg : path) {

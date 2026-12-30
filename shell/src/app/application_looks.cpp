@@ -151,6 +151,7 @@ void Application::applyAppearance(const LiveAppearance& appearance) {
   }
   MainLoop::setDeveloperDiagnostics(appearance.developerDiagnostics);
   applyLiveMotion(appearance);
+  syncLockStreamPause();
   m_themeService.setLiveAppearance(appearance.accent, appearance.increaseContrast);
   m_appSettings.onAppearanceChanged(appearance);
   syncToolkitTheme();

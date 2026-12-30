@@ -4,7 +4,6 @@
 #include "config/config_types.h"
 #include "config/theme_settings.h"
 #include "core/blocking_pool.h"
-#include "core/files/directory_scanner.h"
 #include "core/files/wallpaper_library.h"
 #include "core/input/keybind_matcher.h"
 #include "desktop_icons/desktop_icons_settings.h"
@@ -654,7 +653,7 @@ namespace settings {
       options.defaultViewMode = FileDialogViewMode::Grid;
       options.title = text("add-title");
       options.startDirectory = FileDialog::pictureStartDirectory();
-      options.extensions = DirectoryScanner::imageExtensionFilter(false);
+      options.extensions = wallpaper_library::pictureExtensions();
       (void)FileDialog::open(std::move(options), [pick, directory](const std::optional<std::filesystem::path>& file) {
         if (!file.has_value()) {
           return;

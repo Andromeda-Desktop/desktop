@@ -72,6 +72,7 @@ namespace {
   constexpr std::int32_t kActionResetPage = 3;
   constexpr std::int32_t kActionToggleSidebar = 4;
   constexpr std::string_view kCalendarDiscoveryOwner = "calendar_discovery";
+  constexpr std::string_view kScreenKeyboard = "on_screen_keyboard";
 
   std::string calendarCredentialError(CalendarService::CredentialOperationResult result) {
     switch (result) {
@@ -411,12 +412,29 @@ void SettingsWindow::openBarWidgetAddPopup(const std::vector<std::string>& laneP
         for (const auto& [key, settingValue] : initialSettings) {
           overrides.push_back({{"widget", newInstanceId, key}, settingValue});
         }
+        if (newInstanceType == kScreenKeyboard) {
+          overrides.push_back({{"widget", newInstanceId, "show"}, std::string("always")});
+        }
         overrides.emplace_back(selectedLanePath, laneItems);
         setSettingOverrides(overrides);
         return;
       }
 
       laneItems.push_back(value);
+      // Without a touch screen the keyboard's button hides, but one that the user adds is there to be seen. The bar may
+      // have it already, out of sight: then it only comes out.
+      if (value == kScreenKeyboard) {
+        const std::vector<std::string> show{"widget", value, "show"};
+        const auto& widgets = activeConfig.features.get<BarWidgets>().byName;
+        const auto widget = widgets.find(value);
+        const bool hides = widget == widgets.end() || widget->second.getString("show", "touch") != "always";
+        std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> overrides{{show, std::string("always")}};
+        if (!hides || !settings::barHas(activeConfig, selectedLanePath, value)) {
+          overrides.emplace_back(selectedLanePath, laneItems);
+        }
+        setSettingOverrides(overrides);
+        return;
+      }
       setSettingOverride(selectedLanePath, laneItems);
     });
   }

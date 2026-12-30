@@ -105,6 +105,15 @@ TEST_MAIN(bar_shown_lanes) {
   TEST_CHECK(screenWrites.size() == 4);
   TEST_CHECK(std::ranges::all_of(screenWrites, [](const auto& write) { return write.first.size() == 5; }));
 
+  // A bar has the widgets of its lanes, and those of a group that stands in one.
+  TEST_CHECK(barHas(fresh, start, "on_screen_keyboard") && !barHas(own, end, "on_screen_keyboard"));
+  Config grouped = own;
+  BarConfig& groupedBar = grouped.features.get<BarSettings>().bars[0];
+  groupedBar.widgetCapsuleGroups = {BarCapsuleGroupStyle{.id = "tools", .members = {"shelf", "on_screen_keyboard"}}};
+  TEST_CHECK(!barHas(grouped, end, "on_screen_keyboard"));
+  groupedBar.endWidgets = {"group:tools", "clock"};
+  TEST_CHECK(barHas(grouped, start, "on_screen_keyboard") && !barHas(grouped, start, "screenshot"));
+
   // Breaks are no widgets.
   TEST_CHECK(shownWidgetCount(BarConfig{}) == kStart.size() + kCenter.size() + kEnd.size() - 2);
 

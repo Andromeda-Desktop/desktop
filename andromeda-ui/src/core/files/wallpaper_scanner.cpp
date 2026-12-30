@@ -1,7 +1,7 @@
 #include "core/files/wallpaper_scanner.h"
 
 #include "core/blocking_pool.h"
-#include "core/files/directory_scanner.h"
+#include "core/files/wallpaper_library.h"
 #include "core/log.h"
 #include "util/file_utils.h"
 #include "util/string_utils.h"
@@ -38,7 +38,7 @@ namespace {
             return;
           }
           std::error_code typeEc;
-          if (!entry.is_regular_file(typeEc) || typeEc || !DirectoryScanner::isImagePath(entry.path())) {
+          if (!entry.is_regular_file(typeEc) || typeEc || !wallpaper_library::isPicture(entry.path())) {
             return;
           }
           WallpaperEntry e;
@@ -46,6 +46,7 @@ namespace {
           e.absPath = entry.path();
           e.isDir = false;
           cacheMtime(entry, e);
+          e.live = wallpaper_library::mayMove(e.absPath);
           out.push_back(std::move(e));
         }
     );
@@ -71,12 +72,13 @@ namespace {
         out.push_back(std::move(e));
         continue;
       }
-      if (entry.is_regular_file(typeEc) && !typeEc && DirectoryScanner::isImagePath(entry.path())) {
+      if (entry.is_regular_file(typeEc) && !typeEc && wallpaper_library::isPicture(entry.path())) {
         WallpaperEntry e;
         e.name = entry.path().filename().string();
         e.absPath = entry.path();
         e.isDir = false;
         cacheMtime(entry, e);
+        e.live = wallpaper_library::mayMove(e.absPath);
         out.push_back(std::move(e));
       }
     }

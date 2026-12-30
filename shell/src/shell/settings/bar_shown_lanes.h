@@ -5,6 +5,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -14,6 +15,9 @@ namespace settings {
 
   // What the lane at {"bar", name, lane} or {"bar", name, "monitor", match, lane} draws.
   [[nodiscard]] std::vector<std::string> shownLane(const Config& cfg, const std::vector<std::string>& lanePath);
+
+  // Whether the bar of the lane has `widget`, in any of its lanes or their groups.
+  [[nodiscard]] bool barHas(const Config& cfg, const std::vector<std::string>& lanePath, std::string_view widget);
 
   // How many widgets a bar shows: the breaks and lines between them are none.
   [[nodiscard]] std::size_t shownWidgetCount(const BarConfig& bar);

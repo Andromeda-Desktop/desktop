@@ -108,6 +108,7 @@ void AuthColumn::build(Node& root, AnimationManager& animations) {
   m_field = addLockLabel(*m_capsuleGroup, FontWeight::Medium, false);
   m_go = addRect(*m_capsuleGroup);
   m_goGlyph = addGlyph(*m_capsuleGroup);
+  m_peekGlyph = addGlyph(*m_capsuleGroup);
   for (std::size_t i = 0; i < m_methods.size(); ++i) {
     MethodGlyph& method = m_methods[i];
     method.slot = addGroup(*m_capsuleGroup);
@@ -173,7 +174,9 @@ void AuthColumn::layout(Renderer& renderer, float sw, float sh, float scale) {
   );
 }
 
-void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw, float scale) {
+void AuthColumn::layout(
+    Renderer& renderer, const AuthPlacement& place, float sw, float scale, std::string_view shown
+) {
   // An empty placeholder means the session is not locked (or blacked out): draw nothing.
   m_group->setVisible(!m_state.placeholder.empty());
   if (m_state.placeholder.empty()) {
@@ -210,9 +213,19 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
   );
 
   const bool typing = m_state.passwordLength > 0;
-  m_field->setFontSize((typing ? Tokens::typeTitle3.size : Tokens::typeBody.size) * s);
+  const bool plain = typing && !shown.empty();
+  if (plain) {
+    m_field->setSensitive(true);
+  }
+  m_field->setFontSize((typing && !plain ? Tokens::typeTitle3.size : Tokens::typeBody.size) * s);
   m_field->setColor(typing ? lock_ink::ink1() : lock_ink::ink3());
-  m_field->setText(typing ? dots(m_state.passwordLength) : m_state.placeholder);
+  if (plain) {
+    m_field->setText(shown);
+  } else {
+    // The letters are wiped as sensitive text before the field takes anything else.
+    m_field->setText(typing ? dots(m_state.passwordLength) : m_state.placeholder);
+    m_field->setSensitive(false);
+  }
   // The end holds the go button, or one 24 slot per unlock glyph, 4 apart.
   const int methodCount = m_state.trailing == Trailing::Methods
       ? static_cast<int>(m_state.face.shown) + static_cast<int>(m_state.fingerprint.shown)
@@ -222,12 +235,16 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
       ? static_cast<float>(methodCount) * kMethodSlot * s + static_cast<float>(std::max(0, methodCount - 1)) * kMethodGap * s
             + 8.0F * s
       : 24.0F * s + 8.0F * s;
+  const bool peek = typing && m_state.peek && m_state.trailing == Trailing::Go;
+  const float peekW = peek ? (kMethodSlot + kMethodGap) * s : 0.0F;
   // Picture: the avatar stands at the field's start, and the button fills its height as the avatar does.
   const float avatar = (place.columnRests ? 32.0F : 64.0F) * s;
   const float fieldPad = place.columnRests ? 8.0F * s : 0.0F;
   const float textX = place.columnRests ? fieldPad + avatar + 12.0F * s : 16.0F * s;
-  m_field->setMaxWidth(capW - textX - trailingW - 8.0F * s);
-  m_field->setEllipsize(TextEllipsize::End);
+  m_field->setMaxWidth(capW - textX - trailingW - peekW - 8.0F * s);
+  m_field->setMaxLines(1);
+  // Of a long password what was typed last shows.
+  m_field->setEllipsize(typing ? TextEllipsize::Start : TextEllipsize::End);
   m_field->measure(renderer);
   m_field->setPosition(snap(textX), snap((capH - m_field->height()) * 0.5F));
 
@@ -248,6 +265,21 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
     m_goGlyph->measure(renderer);
     m_goGlyph->setPosition(
         snap(goX + (goSize - m_goGlyph->width()) * 0.5F), snap(goY + (goSize - m_goGlyph->height()) * 0.5F)
+    );
+  }
+  m_peekGlyph->setVisible(peek);
+  m_peekRect = {};
+  if (peek) {
+    const float slot = kMethodSlot * s;
+    const float x = snap(goX - peekW);
+    const float y = snap((capH - slot) * 0.5F);
+    m_peekRect = {capX + x, capY + y, slot, slot};
+    m_peekGlyph->setGlyph(plain ? "eye-off" : "eye");
+    m_peekGlyph->setGlyphSize(kMethodGlyph * s);
+    m_peekGlyph->setColor(plain ? lock_ink::ink1() : lock_ink::ink2());
+    m_peekGlyph->measure(renderer);
+    m_peekGlyph->setPosition(
+        snap(x + (slot - m_peekGlyph->width()) * 0.5F), snap(y + (slot - m_peekGlyph->height()) * 0.5F)
     );
   }
   layoutMethods(renderer, place.columnRests ? capW - 12.0F * s - 24.0F * s : goX, capH, s);
@@ -495,12 +527,13 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
     m_greeting.play(m_state.greetingMotion);
   }
 
-  // The state's password length goes no further than "typed or not", which the field shows as well.
+  // The state's password length goes no further than "typed or not", which the field shows as well. It keeps its eyes
+  // shut while the password is hidden, and looks while it is shown.
   m_eye.layout(
       renderer, place, sw, s,
       {.enabled = m_state.eye && !m_state.logo,
        .idle = m_state.eyeIdle,
-       .typing = m_state.passwordLength > 0 || m_state.trailing == Trailing::Checking,
+       .typing = (m_state.passwordLength > 0 && !plain) || m_state.trailing == Trailing::Checking,
        .ownerMessage = !m_state.ownerMessage.empty(),
        .arrivals = m_state.eyeArrivals}
   );

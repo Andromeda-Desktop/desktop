@@ -2765,6 +2765,14 @@
       "shutdown": "Shut Down…",
       "sleep": "Sleep"
     },
+    "row": {
+      "keyboard": "On-screen keyboard",
+      "layout": "Keyboard layout",
+      "other-people": "Other people",
+      "power": "Power",
+      "session": "Session",
+      "show-password": "Show password while held"
+    },
     "call": {
       "answer-on-phone": "Answer on phone",
       "decline": "Decline",
@@ -4074,6 +4082,8 @@
       "remove": "Remove",
       "try-again": "Try again",
       "read-footnote": "Select text in any app and press {key} to hear it. Press it again to stop.",
+      "screen-keyboard-button": "Its button in the System Bar",
+      "screen-keyboard-key": "{key} opens and closes it. The lock and login screens have a button for it",
       "captions-footnote": "{key} turns captions on or off. They are made on this computer and are never saved.",
       "captions-private-footnote": "Captions are made on this computer and are never saved.",
       "typing-footnote": "{key} starts and stops Voice Typing. It is done on this computer and nothing is saved.",
@@ -4965,6 +4975,14 @@
       "tooltips": "Names when you point",
       "which": "Which system bar"
     },
+    "login-screen": {
+      "in-use": "In use",
+      "none": "Text login",
+      "use": "Use It",
+      "use-why": "{name} shows a black screen before the desktop. This one doesn’t.",
+      "other-in-use": "Another login screen is in use",
+      "other-in-use-body": "{name} starts your desktop. You can switch in Settings."
+    },
     "lock-page": {
       "wallpaper": "Wallpaper",
       "picture-folder": "Folder with its pictures",
@@ -5126,6 +5144,7 @@
         "accessibility": "Accessibility",
         "audio": "Audio",
         "authentication": "Authentication",
+        "live": "Live Wallpapers",
         "on-screen-keyboard": "On-Screen Keyboard",
         "removable-media": "Removable Media",
         "desktop": "Desktop",
@@ -5509,6 +5528,20 @@
           "repeat": "Repeat",
           "span": "Span",
           "stretch": "Stretch"
+        },
+        "live-motion": {
+          "calm": "Calm",
+          "normal": "Normal"
+        },
+        "live-play": {
+          "always": "Always",
+          "never": "Never",
+          "plugged-in": "When Plugged In"
+        },
+        "live-smoothness": {
+          "high": "High",
+          "low": "Low",
+          "medium": "Medium"
         },
         "order": {
           "alphabetical": "Alphabetical",
@@ -7248,6 +7281,22 @@
           "description": "How wallpapers fit the screen",
           "label": "Fill Mode"
         },
+        "live-motion": {
+          "description": "Calm moves at half the speed",
+          "label": "Motion"
+        },
+        "live-play": {
+          "description": "When a wallpaper that moves plays. Reduce Motion always holds it still",
+          "label": "Play Live Wallpapers"
+        },
+        "live-power-saver": {
+          "description": "Live wallpapers stand still while Power Saver is on",
+          "label": "Pause in Power Saver"
+        },
+        "live-smoothness": {
+          "description": "High draws more often and uses more power",
+          "label": "Smoothness"
+        },
         "monitor-directory": {
           "label": "Wallpaper Folder"
         },
@@ -8791,6 +8840,7 @@
         "shelf": "Shelf",
         "session": "Session",
         "settings": "Settings",
+        "show-desktop": "Show Desktop",
         "spacer": "Spacer",
         "stats": "Stats",
         "taskbar": "Taskbar",
@@ -10701,6 +10751,7 @@
       "pattern-invalid": "The pattern is not valid.",
       "pattern-slow": "The pattern takes too long. Make it simpler.",
       "would-be-empty": "The name would be empty."
-    }
+    },
+    "wallpaper-live": "{name}, live"
   }
 }

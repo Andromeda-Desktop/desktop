@@ -88,11 +88,7 @@ namespace {
 
   // On the lock and login screens it goes on, in an app it is a line's end.
   OskKey enter(OskPlace place) {
-    return {
-        .kind = OskKeyKind::Go,
-        .code = KEY_ENTER,
-        .glyph = place == OskPlace::App ? "corner-down-left" : "arrow-right",
-    };
+    return pictured(KEY_ENTER, place == OskPlace::App ? "corner-down-left" : "arrow-right");
   }
 
   OskKey shiftKey() { return act(OskAction::Shift, "andromeda-key-shift"); }

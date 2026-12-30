@@ -80,6 +80,14 @@ TEST_MAIN(wallpaper_library) {
   TEST_CHECK(lists(shelf.shipped, own));
   TEST_CHECK(shelf.added.size() == 3 && lists(shelf.added, kept / "sea 2.png"));
   TEST_CHECK(shelf.folder.size() == 2 && lists(shelf.folder, folder / "hill.png"));
+  // The pickers mark what moves.
+  write(folder / "waves.SVG", "<svg><g><animateTransform/></g></svg>");
+  write(folder / "still.svg", "<svg/>");
+  WallpaperScanner again;
+  const auto moving = scan(again, folder).folder;
+  TEST_CHECK(lists(moving, folder / "waves.SVG") && lists(moving, folder / "still.svg"));
+  TEST_CHECK(std::ranges::count(moving, true, &WallpaperEntry::live) == 1);
+  TEST_CHECK(library::mayMove(folder / "waves.SVG") && !library::mayMove(own));
   // Folders are no pictures.
   TEST_CHECK(lists(shelf.pictures(), folder / "hill.png") && !lists(shelf.pictures(), folder / "sub"));
 

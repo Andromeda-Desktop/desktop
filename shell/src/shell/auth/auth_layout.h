@@ -25,6 +25,7 @@ struct AuthRect {
   [[nodiscard]] float bottom() const noexcept { return y + h; }
   [[nodiscard]] float right() const noexcept { return x + w; }
   [[nodiscard]] bool contains(float px, float py) const noexcept { return px >= x && px < x + w && py >= y && py < y + h; }
+  bool operator==(const AuthRect&) const = default;
 };
 
 struct AuthPlacementInput {

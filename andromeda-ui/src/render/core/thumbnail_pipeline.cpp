@@ -9,6 +9,7 @@
 #include "protocols/xdg_dirs.h"
 #include "render/core/codec_libraries.h"
 #include "render/core/image_decoder.h"
+#include "render/core/image_file_loader.h"
 #include "render/core/image_orientation.h"
 #include "render/core/raw_preview.h"
 #include "util/file_utils.h"
@@ -310,6 +311,14 @@ namespace thumbnail_pipeline {
     if (answer == Answer::Ready) {
       const auto made = freedesktop_thumbnails::lookup(path, targetPx);
       return made ? fromFile(*made, targetPx) : std::nullopt;
+    }
+    // librsvg draws an SVG wallpaper in process as it is, so its tile does not need a thumbnailer either.
+    if (lowerExtension(path) == ".svg") {
+      auto drawn = loadImageFile(path, targetPx);
+      return drawn ? std::optional(finished(
+                         path, targetPx, rgbaToRgb(drawn->rgba), {.rgba = {}, .width = drawn->width, .height = drawn->height}
+                     ))
+                   : std::nullopt;
     }
     // Without a Thumbnailer1 a WebP (common for wallpapers) still decodes in process, by libwebp only.
     if (answer == Answer::Failed || lowerExtension(path) != ".webp") {

@@ -66,6 +66,8 @@ public:
     // The account picture (accountPicturePath); empty = the initial on the user's colour.
     std::string avatarPath;
     std::size_t passwordLength = 0;
+    // The field has the button that shows the password, while something is typed.
+    bool peek = false;
     std::string placeholder;
     // No greetd connection: the capsule dims to 60 %.
     bool inputOff = false;
@@ -121,7 +123,11 @@ public:
   // Centered layout; scale = accessibility.ui_scale.
   void layout(Renderer& renderer, float sw, float sh, float scale);
   // place = placeAuth() for the same sw, sh and scale.
-  void layout(Renderer& renderer, const AuthPlacement& place, float sw, float scale);
+  // `shown`: the password in plain letters while its button is held (PasswordPeek); no part of the state, so nothing
+  // keeps it but the field that draws it.
+  void layout(
+      Renderer& renderer, const AuthPlacement& place, float sw, float scale, std::string_view shown = {}
+  );
   // GlassClock, after layout(). No mask where an open sheet reaches the clock.
   [[nodiscard]] GlassCoverage clockGlassMask(Renderer& renderer) const override;
   [[nodiscard]] std::string clockPlace() const override;
@@ -159,6 +165,8 @@ public:
   [[nodiscard]] bool capsuleHit(float sceneX, float sceneY) const;
   // The face glyph at the capsule's end is a button: a tap starts face unlock (it never starts on its own).
   [[nodiscard]] bool faceHit(float sceneX, float sceneY) const;
+  // The button in the field that shows the password while it is held; empty = none.
+  [[nodiscard]] const Rect& peekRect() const noexcept { return m_peekRect; }
   // The layer that recedes to 40 % while the Glance sheet is open.
   [[nodiscard]] Node& glanceLayer() noexcept { return *m_glanceGroup; }
   // In it, what makes room for the column where that rests (AuthPlacement::columnRests); host cards attach here.
@@ -211,6 +219,8 @@ private:
   Label* m_field = nullptr;
   RectNode* m_go = nullptr;
   Glyph* m_goGlyph = nullptr;
+  Glyph* m_peekGlyph = nullptr;
+  Rect m_peekRect;
   // The face (0) and fingerprint (1) glyphs.
   struct MethodGlyph {
     // The 24 px slot: the face slot is also the tap target.

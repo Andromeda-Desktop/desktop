@@ -17,6 +17,7 @@ struct WallpaperEntry {
   // Cached on the scan worker so date sorting never stats per comparison.
   std::filesystem::file_time_type mtime;
   bool hasMtime = false;
+  bool live = false; // moves (wallpaper_library::mayMove)
 };
 
 struct WallpaperScanResult {
