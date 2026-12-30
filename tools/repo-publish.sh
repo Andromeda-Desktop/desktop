@@ -71,7 +71,8 @@ clients_match() {
     done
   elif [[ -s $dir/Packages ]]; then
     gzip -dc "$dir/Packages.gz" | cmp -s "$dir/Packages" - || return 1
-    cmp -s "$dir/Release" "$dir/Release.signed" && signed --verify "$dir/Release.gpg" "$dir/Release" || return 1
+    # A clear signature leaves out the last line break.
+    [[ $(< "$dir/Release") == "$(< "$dir/Release.signed")" ]] && signed --verify "$dir/Release.gpg" "$dir/Release" || return 1
   fi
 }
 
