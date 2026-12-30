@@ -72,7 +72,7 @@ jobs:
           [[ $(cat "$out/ccache-misses" || echo 0) -le 300 ]] || tools/ci-cache.sh push check-26.04 "$out/cache"
       - name: Apt update backend
         run: |
-          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/system:/src" -w /src \
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/src" -w /src/system \
             andromeda-build:ubuntu-26.04 bash -c 'for crate in andromeda-update andromeda-update-helper; do
               cargo clippy -p "$crate" --no-default-features --features apt --all-targets -- -D warnings &&
               cargo test -p "$crate" --no-default-features --features apt || exit 1; done'

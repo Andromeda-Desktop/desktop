@@ -1037,6 +1037,14 @@ test = "shell/tests/live_render_test.cpp"
 build = "shell"
 
 [[feature]]
+name = "sakura wallpaper"
+keywords = ["sakura", "cherry blossom", "petals", "wind", "live art", "day and night wallpaper"]
+module = "andromeda-ui"
+entry = ["andromeda-ui/src/render/live/live_art.cpp", "andromeda-ui/src/render/live/sakura.cpp", "andromeda-ui/src/render/live/wind.cpp", "andromeda-ui/src/render/programs/sakura_program.cpp", "andromeda-ui/src/core/files/wallpaper_library.cpp"]
+test = "tests/e2e/live_art.sh"
+build = "shell"
+
+[[feature]]
 name = "desktop icons and widgets"
 keywords = ["desktop icons", "desktop widgets", "desktop files", "icons on desktop"]
 module = "shell"
