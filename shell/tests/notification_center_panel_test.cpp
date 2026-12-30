@@ -4,6 +4,7 @@
 #include "core/input/key_modifiers.h"
 #include "dbus/notification/notification_service.h"
 #include "i18n/i18n_service.h"
+#include "notification/notification_image.h"
 #include "notification/notification_manager.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/renderer.h"

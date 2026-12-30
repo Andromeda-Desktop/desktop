@@ -705,7 +705,11 @@ namespace {
 } // namespace
 
 TEST_MAIN(note_reminders) {
-  const fs::path base = fs::temp_directory_path() / ("note-reminders-" + std::to_string(getpid()));
+  // In memory: the store syncs every write, and thousands of syncs on a busy disk outlast the time limit.
+  std::error_code error;
+  const fs::path memory = "/dev/shm";
+  const fs::path base = (fs::is_directory(memory, error) ? memory : fs::temp_directory_path())
+      / ("note-reminders-" + std::to_string(getpid()));
   scenarios(base);
   randomly(base);
   fs::remove_all(base);

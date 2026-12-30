@@ -29,6 +29,8 @@ public:
 
   void apply(const std::string& output, const std::string& value, bool favoriteTheme);
   void setFillMode(const std::string& mode);
+  // The folder `output` lists its pictures from. Only a shell with a lock Selection has it (Choices::lock).
+  void setFolder(const std::string& output, const std::string& path);
   void addFavorite(const std::string& output, const std::string& path);
   void removeFavorite(const std::string& path);
   // The new view shows at once; the shell keeps it.

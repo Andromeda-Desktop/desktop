@@ -19,6 +19,8 @@ public:
   WallpaperProgram& operator=(const WallpaperProgram&) = delete;
 
   void ensureInitialized(WallpaperTransition transition);
+  // Frees every effect but Fade, which draws a wallpaper at rest; the next use loads it from the cache on disk.
+  void releaseEffects();
   void destroy();
   void abandon() noexcept;
 

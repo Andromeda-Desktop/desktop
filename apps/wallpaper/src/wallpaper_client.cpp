@@ -26,6 +26,9 @@ namespace {
       choices.outputs.push_back(decode(output));
     }
     choices.all = decode(properties.at(wire::kAll).get<wire::Selection>());
+    if (const auto lock = properties.find(wire::kLock); lock != properties.end()) {
+      choices.lock = decode(lock->second.get<wire::Selection>());
+    }
     choices.fillMode = properties.at(wire::kFillMode).get<std::string>();
     for (const auto& favorite : properties.at(wire::kFavorites).get<std::vector<wire::Favorite>>()) {
       const auto& [path, theme] = favorite;
@@ -123,6 +126,10 @@ void WallpaperClient::apply(const std::string& output, const std::string& value,
 }
 
 void WallpaperClient::setFillMode(const std::string& mode) { call(wire::kSetFillMode, mode); }
+
+void WallpaperClient::setFolder(const std::string& output, const std::string& path) {
+  call(wire::kSetFolder, output, path);
+}
 
 void WallpaperClient::addFavorite(const std::string& output, const std::string& path) {
   call(wire::kAddFavorite, output, path);

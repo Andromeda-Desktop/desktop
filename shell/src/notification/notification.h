@@ -3,7 +3,10 @@
 #include "dbus/notice_target.h"
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -52,6 +55,39 @@ struct NotificationImageData {
   bool operator==(const NotificationImageData&) const = default;
 };
 
+// A notification's image: one set of pixels for its banner, the history and whoever draws it. Equal when the pixels are.
+class NotificationImage {
+public:
+  NotificationImage() = default;
+  NotificationImage(std::nullopt_t) {}
+  NotificationImage(NotificationImageData image)
+      : m_image(std::make_shared<const NotificationImageData>(std::move(image))),
+        m_hash(std::hash<std::string_view>{}(
+            {reinterpret_cast<const char*>(m_image->data.data()), m_image->data.size()}
+        )) {}
+  NotificationImage(std::optional<NotificationImageData> image) {
+    if (image.has_value()) {
+      *this = NotificationImage(std::move(*image));
+    }
+  }
+
+  [[nodiscard]] bool has_value() const noexcept { return m_image != nullptr; }
+  [[nodiscard]] explicit operator bool() const noexcept { return has_value(); }
+  [[nodiscard]] const NotificationImageData& operator*() const noexcept { return *m_image; }
+  [[nodiscard]] const NotificationImageData* operator->() const noexcept { return m_image.get(); }
+  [[nodiscard]] const std::shared_ptr<const NotificationImageData>& shared() const noexcept { return m_image; }
+  // Of the pixels; 0 without an image.
+  [[nodiscard]] std::size_t hash() const noexcept { return m_hash; }
+  [[nodiscard]] bool operator==(const NotificationImage& other) const {
+    return m_image == other.m_image
+        || (m_image != nullptr && other.m_image != nullptr && m_hash == other.m_hash && *m_image == *other.m_image);
+  }
+
+private:
+  std::shared_ptr<const NotificationImageData> m_image;
+  std::size_t m_hash = 0;
+};
+
 // Who may replace, close, list or invoke a notification. Host processes share one trust domain (same user);
 // a sandboxed app is its app id; a caller the bus cannot name is its connection only. Shell (in-process and the
 // portal) is never reachable from the fdo D-Bus API.
@@ -87,7 +123,7 @@ struct Notification {
   Urgency urgency;
   std::vector<std::string> actions; // pairs: [key, label, key, label, ...]
   std::optional<std::string> icon;
-  std::optional<NotificationImageData> imageData;
+  NotificationImage imageData;
   std::optional<std::string> category;
   std::optional<std::string> desktopEntry;
   // What a tap opens: the shell's own target, or the page of another app's x-andromeda-settings-page hint.

@@ -432,6 +432,39 @@ namespace {
     return depth.front(backdrop, coverage, {.place = place, .draw = draw});
   }
 
+  // A hair off the subject's edge stands in front, the picture between two hairs does not.
+  void strandsStandInFront() {
+    constexpr int kStep = 32;
+    constexpr int kHair = kDown / 2;
+    const auto front = refined(
+        [](int x, int y) { return x < kStep || (y == kHair && x < kStep + 4) ? 40 : 200; },
+        [](int x, int) { return x < kStep ? 255 : 0; }
+    );
+    TEST_CHECK(pixelOf(front, kStep + 2, kHair) >= 200);
+    TEST_CHECK(pixelOf(front, kStep + 2, kHair - 2) <= 25);
+    TEST_CHECK(pixelOf(front, kStep + 2, kHair + 2) <= 25);
+    TEST_CHECK(pixelOf(front, kStep - 6, kHair) >= 230);
+  }
+
+  void aFrontShadesTheGlass() {
+    constexpr int kSide = 60;
+    std::vector<std::uint8_t> alpha(static_cast<std::size_t>(kSide * kSide), 0);
+    for (int y = 20; y < 30; ++y) {
+      for (int x = 0; x < kSide; ++x) {
+        alpha[static_cast<std::size_t>(y * kSide + x)] = 255;
+      }
+    }
+    const auto pixels = glassFront(alpha, kSide, kSide, 1.0F);
+    TEST_CHECK(pixels.size() == alpha.size());
+    const auto alphaAt = [&](int y) { return pixels[static_cast<std::size_t>(y * kSide + 30)] >> 24U; };
+    const auto shadeAt = [&](int y) { return pixels[static_cast<std::size_t>(y * kSide + 30)] >> 16U & 0xFFU; };
+    TEST_CHECK(alphaAt(25) == 255 && alphaAt(35) == 0);
+    // It falls below what casts it, further than above, and not everywhere.
+    TEST_CHECK(shadeAt(34) > shadeAt(15) && shadeAt(34) > 40);
+    TEST_CHECK(shadeAt(0) == 0 && shadeAt(kSide - 1) == 0);
+    TEST_CHECK(glassFront({}, kSide, kSide, 1.0F).empty());
+  }
+
   void aLateResultIsDropped() {
     std::string pattern = (fs::temp_directory_path() / "depth-front-test-XXXXXX").string();
     TEST_CHECK(::mkdtemp(pattern.data()) != nullptr);
@@ -541,6 +574,8 @@ TEST_MAIN(depth_front) {
   aWashIsNoFront();
   specksAreFilled();
   theEdgeFollowsThePicture();
+  strandsStandInFront();
+  aFrontShadesTheGlass();
   aLateResultIsDropped();
   return 0;
 }

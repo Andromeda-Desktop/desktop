@@ -2,6 +2,7 @@
 
 #include "seat/keyboard_layout.h"
 #include "seat/surface_layouts.h"
+#include "util/listener.h"
 
 #include <cstdint>
 #include <memory>
@@ -94,8 +95,21 @@ namespace andromeda {
     // through here so that input.keyboard.track_layout sees every focus change.
     void enter(wlr_surface* surface, KeyboardGrab grab);
     void clearFocus();
+    // The surface that asked for the keyboard under the login picture and gets it afterwards. Null without one.
+    [[nodiscard]] wlr_surface* waitingFocus() const { return m_waiting.surface; }
+    // False when no surface waits.
+    bool enterWaiting();
 
   private:
+    struct WaitingFocus {
+      wlr_surface* surface = nullptr;
+      KeyboardGrab grab{};
+      Listener unmap;
+      Listener destroy;
+    };
+
+    void setWaiting(wlr_surface* surface, KeyboardGrab grab);
+    void dropWaiting();
     void syncLayout(Keyboard* source);
     void configure(Keyboard& keyboard);
     bool adoptSystemKeymap(XkbNames names);
@@ -115,6 +129,7 @@ namespace andromeda {
     std::unique_ptr<SystemKeymapQuery> m_keymapQuery;
     std::unique_ptr<KeyboardLeds> m_leds;
     std::vector<std::unique_ptr<Keyboard>> m_keyboards;
+    WaitingFocus m_waiting;
   };
 
 } // namespace andromeda

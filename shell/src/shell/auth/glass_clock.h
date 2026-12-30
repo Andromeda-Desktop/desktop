@@ -18,6 +18,8 @@ public:
   virtual ~GlassClock() = default;
 
   [[nodiscard]] virtual float clockGlassOpacity() const noexcept = 0;
+  // From 0, clear glass, to 1, frosted.
+  [[nodiscard]] virtual float clockGlassFrost() const noexcept { return 0.0F; }
   // The visible digits; empty where no glass is wanted.
   [[nodiscard]] virtual GlassCoverage clockGlassMask(Renderer& renderer) const = 0;
   // The distance map of clockGlassMask().
