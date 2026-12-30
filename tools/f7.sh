@@ -9,6 +9,8 @@ cd "$(dirname "$0")/.."
 # A linked worktree has its own build/, so its queue, lock and last-ok record stay apart from the main tree's.
 wt=
 [ "$(git rev-parse --absolute-git-dir)" = "$(git rev-parse --path-format=absolute --git-common-dir)" ] || wt=-$(basename "$(git rev-parse --absolute-git-dir)")
+# Another user's files in /tmp cannot be written (a build as root, then tests as a user).
+[ ! -e "/tmp/f7-build$wt" ] || [ -O "/tmp/f7-build$wt" ] || wt+=-$UID
 state=${F7_STATE:-/tmp/f7-build$wt}
 mkdir -p "$state"
 # The bash-guard hook reads this file and blocks any other ninja in this dir; wait for setup so build/ stays empty.
@@ -28,7 +30,7 @@ covered() {
   for t in $targets; do case " $built " in *" $t "*) ;; *) return 1 ;; esac; done
 }
 
-exec 9>"$lock"
+exec 9>"$lock" || { echo "f7: cannot open $lock" >&2; exit 1; }
 until flock -w 60 9; do
   echo "f7: waiting for the build lock ($(date +%T))"
 done
