@@ -351,6 +351,12 @@ blur_intensity        = 0.5       # above 0.0, the compositor blurs the wallpape
 tint_intensity        = 0.3       # surface-color tint over the background (0.0 = none, 1.0 = opaque)
 wallpaper             = ""        # optional image path; empty uses the desktop wallpaper per output
 wallpaper_directory   = ""        # folder the lock screen pictures are picked from; empty uses the desktop's folder
+
+[lockscreen.screensaver]
+play                  = "plugged-in" # always | plugged-in | never
+minutes               = 5         # how long it plays before the screen turns off
+picture               = ""        # a picture or live wallpaper of its own; empty keeps the lock screen's
+clock                 = true      # the clock stays
 ```
 
 | Field                  | Type   | Default     | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -368,6 +374,14 @@ wallpaper_directory   = ""        # folder the lock screen pictures are picked f
 | `wallpaper_outputs`    | table  | `{}`        | Lock screen image per output: connector name to an absolute image path, for example `wallpaper_outputs = { "eDP-1" = "/home/me/Pictures/a.jpg" }`. An entry wins over `wallpaper` on that output. Ignored when desktop capture is active. |
 
 If capture fails (missing protocol, permission denied, etc.), the transition is skipped and the lock screen falls back to the normal per-output wallpaper when desktop capture was requested. The snapshot lives in memory only until unlock. Blur and tint sliders can be adjusted live from Settings while the session is locked.
+
+### The screensaver
+
+When nobody touches the lock screen for 15 seconds, what it shows fades away and leaves its wallpaper and the clock, as they stand there. A live wallpaper goes on moving. Over a picture of its own the clock moves a little every minute. Move the pointer, touch the screen or press a key and the lock screen is back; letters you type go into the password at once.
+
+It is a look of the lock screen and not a program over it: the session is locked the whole time, and face and fingerprint work as before. It does not come while a call or an alarm rings, while a password is typed, in power saver, or on battery with the default `play = "plugged-in"`.
+
+The screen stays on for `minutes` while it plays, then turns off as set in Power; a longer time set there wins. How a live wallpaper moves is set in [`[wallpaper.live]`](/desktop/wallpaper), and with Reduce Motion it stands still.
 
 ### The eye on the lock screen
 
