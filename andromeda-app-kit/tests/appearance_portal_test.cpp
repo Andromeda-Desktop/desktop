@@ -124,6 +124,30 @@ int main() {
     std::println(stderr, "appearance_portal_test: an app that starts never knew it had the shell's values");
     ++g_failures;
   }
+
+  // The compositor named a scale: it holds from the start, and the portal's does not count, now or later.
+  SessionBus namedBus;
+  Appearance named(namedBus, [] {}, 1.25);
+  if (named.uiScale() != 1.25F || !pumpUntil(shellBus, namedBus, [&named] { return named.ready(); })) {
+    std::println(stderr, "appearance_portal_test: the compositor's scale is not there from the start");
+    ++g_failures;
+  }
+  portal->setScales(1.4, 1.0, 0.5);
+  portal->setNoteReminders(true);
+  portal->publish();
+  if (!pumpUntil(shellBus, namedBus, [&named] { return named.noteReminders(); }) || named.uiScale() != 1.25F
+      || !pumpUntil(shellBus, lateBus, [&late] { return late.uiScale() == 1.4F; })) {
+    std::println(stderr, "appearance_portal_test: the portal's scale counts beside the compositor's, or not alone");
+    ++g_failures;
+  }
+  late.setUiScale(1.5);
+  if (late.uiScale() != 1.5F) {
+    std::println(stderr, "appearance_portal_test: a scale the compositor names later does not take over");
+    ++g_failures;
+  }
+  portal->setScales(1.0, 1.0, 0.5);
+  portal->setNoteReminders(false);
+  portal->publish();
   portal->setClock(true);
   portal->publish();
   if (!pumpUntil(shellBus, appBus, [&appearance] { return appearance.hour24(); })) {

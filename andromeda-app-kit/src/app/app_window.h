@@ -431,7 +431,8 @@ public:
   // This window's surface or its open menu popup: the app routes that surface's events here.
   [[nodiscard]] bool ownsSurface(const Surface* surface) const noexcept;
   [[nodiscard]] float uiScale() const noexcept { return m_uiScale; }
-  // The desktop's ui scale: a fixed-size window takes its new size at once; the caller rebuilds after a change.
+  // The desktop's ui scale: a fixed-size window takes its new size at once, another its new minimum; the caller rebuilds
+  // after a change.
   void setUiScale(float scale);
   // Device px per logical px of the screen it is on; 1 before it shows. A picture drawn for the scene needs that many.
   [[nodiscard]] float pixelScale() const;
@@ -472,6 +473,7 @@ private:
     std::uint32_t height = 0;
     bool operator==(const Size&) const = default;
   };
+  Size m_minimum; // logical px before ui scale
   struct BorrowedSize {
     Size own;   // the user's
     Size shown; // the shape of the content
