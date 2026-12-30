@@ -154,6 +154,8 @@ public:
   bool setGlassMaskFront(wl_shm* shm, std::span<const std::uint8_t> alpha, int width, int height, float scale);
   // Version 37: how much of the mask's glass shows, 0 to 1. Kept until replaced. Applies on the next commit.
   bool setGlassMaskOpacity(float opacity);
+  // Version 39: the mask's glass from 0, clear, to 1, frosted. Kept until replaced. Applies on the next commit.
+  bool setGlassMaskFrost(float frost);
   // dsk_surface_v1.glass_mask_ink (v35): the ink of text beside the mask, white until the first call.
   void setOnGlassMaskInk(std::function<void(glass::Ink ink, bool animate)> callback) {
     m_onGlassMaskInk = std::move(callback);

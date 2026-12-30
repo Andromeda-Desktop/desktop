@@ -315,6 +315,15 @@ bool DskSurfaceClient::setGlassMaskOpacity(float opacity) {
   return true;
 }
 
+bool DskSurfaceClient::setGlassMaskFrost(float frost) {
+  if (dsk_surface_v1_get_version(m_surface) < DSK_SURFACE_V1_SET_GLASS_MASK_FROST_SINCE_VERSION) {
+    return false;
+  }
+  dsk_surface_v1_set_glass_mask_frost(m_surface, wl_fixed_from_double(frost));
+  noteUncommitted(m_wlSurface);
+  return true;
+}
+
 bool DskSurfaceClient::shapesGlass() const noexcept {
   return dsk_surface_v1_get_version(m_surface) >= DSK_SURFACE_V1_SET_GLASS_MASK_SHAPE_SINCE_VERSION;
 }

@@ -48,6 +48,15 @@ public:
     }
   }
 
+  // How frosted the clock's glass is; applies with the surface's next commit.
+  void frost(WaylandSurface& surface, const GlassClock& clock) {
+    const float frost = clock.clockGlassFrost();
+    DskSurfaceClient* dsk = surface.dsk();
+    if (frost != m_frost && dsk != nullptr && dsk->setGlassMaskFrost(frost)) {
+      m_frost = frost;
+    }
+  }
+
   // After the clock's layout.
   void sync(
       WaylandConnection& connection, WaylandSurface& surface, Renderer& renderer, GlassClock& clock,
@@ -57,9 +66,11 @@ public:
       m_surface = &surface;
       forget();
       m_opacity = 1.0F;
+      m_frost = 0.0F;
       clock.setClockGlassInk(glass::Ink::White, false);
     }
     fade(surface, clock);
+    frost(surface, clock);
     GlassCoverage mask = clock.clockGlassMask(renderer);
     const bool maskChanged = mask != m_sent;
     DskSurfaceClient* dsk = surface.dsk();
@@ -142,4 +153,5 @@ private:
   bool m_depthChanged = false;
   bool m_drawn = false;
   float m_opacity = 1.0F;
+  float m_frost = 0.0F;
 };

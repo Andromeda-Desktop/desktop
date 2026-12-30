@@ -2022,6 +2022,7 @@
         "slim": "Slim",
         "soft": "Soft"
       },
+      "frost": "Frost",
       "material": "Digits",
       "materials": {
         "glass": "Glass",
@@ -2712,6 +2713,7 @@
       "axis-width": "Width",
       "axis-round": "Round",
       "axis-slant": "Slant",
+      "axis-frost": "Frost",
       "colour": "Colour",
       "size-fill": "Fill",
       "material": "Material",

@@ -17,7 +17,7 @@
     Only unsandboxed clients see this global.
   </description>
 
-  <interface name="dsk_surface_manager_v1" version="38">
+  <interface name="dsk_surface_manager_v1" version="39">
     <request name="destroy" type="destructor"/>
 
     <request name="get_surface">
@@ -44,7 +44,7 @@
     </enum>
   </interface>
 
-  <interface name="dsk_surface_v1" version="38">
+  <interface name="dsk_surface_v1" version="39">
     <description summary="shape, elevation and animations of one surface">
       Except for watch_frame and request_attention, requests are double-buffered and apply on the next wl_surface.commit,
       so new pixels and the motion that shows them start in the same frame.
@@ -634,6 +634,17 @@
       <arg name="y" type="fixed"/>
       <arg name="width" type="fixed"/>
       <arg name="height" type="fixed"/>
+    </request>
+
+    <request name="set_glass_mask_frost" since="39">
+      <description summary="how frosted the glass of the mask is">
+        0 (the default): clear glass, the picture behind shows through it.
+        1: frosted glass, which keeps only the picture's colours. Values
+        outside are clamped. The user's own settings for all glass, contrast
+        and transparency still apply. Double-buffered like the mask and kept
+        until replaced.
+      </description>
+      <arg name="frost" type="fixed"/>
     </request>
   </interface>
 

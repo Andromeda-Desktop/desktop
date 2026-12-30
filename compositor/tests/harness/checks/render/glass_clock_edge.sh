@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The glass of a clock is clear, so its face alone need not stand out by 3:1: on every edge the face, or the bright rim
-# with the dark line round it, does, over any even backdrop (rulebook 05).
+# with the dark line round it, does, over any even backdrop (rulebook 05). set_glass_mask_frost (v39) turns clear glass
+# into frosted glass and back.
 set -euo pipefail
 source "$ANDROMEDA_HARNESS_LIB"
 
@@ -17,7 +18,7 @@ CONFIG
 "$ANDROMEDA" msg config-reload > /dev/null
 
 mkfifo "$ANDROMEDA_RUNTIME_DIR/layer.fifo"
-env LAYER_CONTROL=1 LAYER_DSK_VERSION=37 "$ANDROMEDA_LAYER_CLIENT" HEADLESS-1 200 \
+env LAYER_CONTROL=1 LAYER_DSK_VERSION=39 "$ANDROMEDA_LAYER_CLIENT" HEADLESS-1 200 \
   < "$ANDROMEDA_RUNTIME_DIR/layer.fifo" > "$LAYER_LOG" 2>&1 &
 exec {layer_fd}> "$ANDROMEDA_RUNTIME_DIR/layer.fifo"
 await_lines "$LAYER_LOG" ready 1
@@ -47,7 +48,7 @@ for grey in 00 1a 33 4d 66 80 99 b3 cc e6 ff; do
   layer_command color "fill-$grey" "ff$grey$grey$grey"
   layer_command dsk-glass-mask "on-$grey" 100 40 200 120
   # The glass picks its tone with the first measure of the backdrop, and the last one's may still show until then.
-  sleep 0.9
+  sleep 0.9 # real time: the backdrop is measured on a timer
   "$ANDROMEDA" settle > /dev/null
   grim -o HEADLESS-1 "$SHOT"
   back=$(red 40 100)
@@ -60,3 +61,23 @@ for grey in 00 1a 33 4d 66 80 99 b3 cc e6 ff; do
     at_least "$face" 3 || at_least "$edge" 3 || { echo "an edge stands out only $edge:1 over $grey"; exit 1; }
   done
 done
+
+face_at() {
+  "$ANDROMEDA" settle > /dev/null
+  grim -o HEADLESS-1 "$SHOT"
+  red 200 100
+}
+layer_command dsk-glass-mask off 0 0 0 0
+layer_command color dark ff333333
+layer_command dsk-glass-mask on 100 40 200 120
+sleep 0.9 # real time: the backdrop is measured on a timer
+clear=$(face_at)
+layer_command dsk-glass-frost half 50
+half=$(face_at)
+layer_command dsk-glass-frost whole 100
+frosted=$(face_at)
+layer_command dsk-glass-frost none 0
+again=$(face_at)
+echo "over 33: clear $clear, half $half, frosted $frosted"
+(( clear + 20 < half && half + 20 < frosted )) || { echo "frost does not go from clear to frosted"; exit 1; }
+(( again == clear )) || { echo "clear again draws $again, not $clear"; exit 1; }

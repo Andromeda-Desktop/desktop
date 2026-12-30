@@ -35,11 +35,12 @@ its bent edge and edge light, and keep the hue behind them. No ink, shadow or ti
 clear, not milky (user, 2026-12-30): the picture shows through nearly sharp and in full colour, and the face is no lighter
 or darker than reading needs. It is light over a backdrop darker than about .48 and dark over a brighter one, whichever
 stands out more. The face alone stands out by 2.2:1 or more from an even backdrop; its bright rim and the dark line round
-it bring every edge to 3:1. Increase Contrast and Reduce Transparency still win over clear. Light glass has a body: its
-bevel is lit from above and shaded below. A faint hue behind the letters grows until it can be named, and a picture
-without colour gives none. What stands in front of a clock keeps its own soft edge, down to single hairs, and casts a soft
-shadow on the glass and on nothing else. The date beside it takes the glass's tone: white by light glass, the light
-scheme's label_1 without a shadow by dark glass.
+it bring every edge to 3:1. Each clock has its own Frost, 0 (clear, the default) to 100 (frosted, only the picture's
+colours); Increase Contrast and Reduce Transparency still win over clear. Light glass has a body: its bevel is lit from
+above and shaded below. A faint hue behind the letters grows until it can be named, and a picture without colour gives
+none. What stands in front of a clock keeps its own soft edge, down to single hairs, and casts a soft shadow on the glass
+and on nothing else. The date beside it takes the glass's tone: white by light glass, the light scheme's label_1 without a
+shadow by dark glass.
 
 The ink of bar and dock turns black when four fifths of the surface is over something brighter than .74, and white again below .62.
 

@@ -106,11 +106,13 @@ namespace {
         {{"face", std::string("serif")},
          {"size", std::int64_t{96}},
          {"material", std::string("tint")},
+         {"frost", std::int64_t{40}},
          {"stacked", true},
          {"behind", false},
          {"date", false}}
     );
-    TEST_CHECK(read.face == "serif" && read.size == 96.0F && read.material == Material::Tint);
+    TEST_CHECK(read.face == "serif" && read.size == 96.0F && read.material == Material::Tint && read.frost == 40);
+    TEST_CHECK(desktop_clock::settingsFrom({}).frost == 0 && desktop_clock::settingsFrom({{"frost", std::int64_t{400}}}).frost == 100);
     TEST_CHECK(read.stacked && !read.behind && !read.date);
 
     const Settings hostile = desktop_clock::settingsFrom(
