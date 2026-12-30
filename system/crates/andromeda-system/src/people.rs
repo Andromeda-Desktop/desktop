@@ -5,20 +5,21 @@
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::future::ready;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use futures_util::StreamExt;
+use futures_util::{StreamExt, stream};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::sync::Mutex;
 use tokio::time::{Instant, timeout};
 use zbus::fdo::{Error, Result};
-use zbus::message::Header;
+use zbus::message::{self, Header};
 use zbus::object_server::SignalEmitter;
 use zbus::proxy::CacheProperties;
-use zbus::{Connection, OwnedObjectPath, interface};
+use zbus::{Connection, MatchRule, Message, MessageStream, OwnedObjectPath, Variant, interface};
 
 use crate::login::{self, LOGIN1, SESSION, SessionRow, property};
 
@@ -392,6 +393,12 @@ pub async fn run(conn: Connection) {
     }
 }
 
+fn changes_type(message: &Message) -> bool {
+    let body = message.body();
+    body.deserialize::<(&str, HashMap<&str, Variant<'_>>, Vec<&str>)>()
+        .is_ok_and(|(_, changed, _)| changed.contains_key("Type"))
+}
+
 async fn follow(conn: &Connection) -> zbus::Result<()> {
     let seat = zbus::fdo::PropertiesProxy::builder(conn)
         .destination(LOGIN1)
@@ -399,7 +406,19 @@ async fn follow(conn: &Connection) -> zbus::Result<()> {
         .cache_properties(CacheProperties::No)
         .build()
         .await?;
-    let mut changes = seat.receive_properties_changed().await?;
+    // A session becomes graphical when its compositor takes it over: after a login on a text console it is in front then.
+    let types = MatchRule::builder()
+        .msg_type(message::Type::Signal)
+        .sender(LOGIN1)
+        .interface("org.freedesktop.DBus.Properties")
+        .member("PropertiesChanged")
+        .path_namespace("/org/freedesktop/login1/session")
+        .build()?;
+    let types = MessageStream::for_match_rule(types, conn, None).await?;
+    let mut changes = stream::select(
+        seat.receive_properties_changed().await?.map(|_| ()),
+        types.filter_map(|message| ready(message.is_ok_and(|m| changes_type(&m)).then_some(()))),
+    );
     let mut before = None;
     loop {
         if let Err(e) = guard(conn, &mut before).await {
