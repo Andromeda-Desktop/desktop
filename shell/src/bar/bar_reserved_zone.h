@@ -4,6 +4,7 @@
 #include "design_tokens.h"
 #include "util/chrome_hiding.h"
 #include "ui/surface_shadow.h"
+#include "tokens/bar_scrim.h"
 
 #include <algorithm>
 #include <cmath>

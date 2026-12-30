@@ -1,5 +1,6 @@
 #include "shell/dock/dock_preview.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <string_view>
 #include <vector>
@@ -16,7 +17,7 @@ namespace {
   using shell::dock::previewAction;
 }
 
-int main() {
+TEST_MAIN(dock_preview) {
   const std::vector<Window> old{{"editor|untitled", 1, 0, 10, "untitled"}};
   const std::vector<Window> empty;
   const std::vector<Window> other{{"editor|untitled", 2, 0, 11, "untitled"}};
@@ -28,4 +29,5 @@ int main() {
   TEST_CHECK(previewAction(true, true, &old, other) == PreviewAction::Show); // repeated title, different window
   TEST_CHECK(previewAction(true, true, &old, titled) == PreviewAction::Show);
   TEST_CHECK(previewAction(true, false, static_cast<const std::vector<Window>*>(nullptr), old) == PreviewAction::Show);
+  return 0;
 }

@@ -78,6 +78,12 @@ vec3 glass_face(vec3 c) {
     room = mix((tone - glass_white.x) / max(v, 0.02), (glass_black.y - tone) / max(1.0 - v, 0.02), ink);
   }
   float chroma = mix(glass_white.w, glass_black.w, ink) * clamp(room, 0.0, 1.0);
+#if SHAPE
+  // Letters over a pale or a dark picture would be plain grey: a faint hue there grows until it can be named, a strong
+  // one stays as it is, and a picture without any colour gives none.
+  float hue = max(max(abs(c.r - v), abs(c.g - v)), abs(c.b - v));
+  chroma = max(chroma, min(0.24, 0.8 * mix(tone, 1.0 - tone, ink)) / (hue + 0.06));
+#endif
   return clamp(mix(v, tone, glass_state.y) + (c - v) * mix(1.0, chroma, glass_state.y), 0.0, 1.0);
 }
 
@@ -171,13 +177,20 @@ vec2 shape_uv(vec2 p) {
 
 vec4 shape_at(vec2 p) { return texture2D(shape_tex, shape_uv(p)); }
 
-// Alpha: how much stands in front, over the same box as shape_tex.
+// Over the same box as shape_tex. Alpha: how much stands in front. Red: how much of its shadow falls on the glass.
 uniform sampler2D front_tex;
 uniform float front_strength;
+// Set by glass_outline: how far the edge faces the light (up and a little left on the screen, however it is turned),
+// -1 to 1, and how much of the bevel is at this pixel.
+vec2 shape_bevel;
 
 float shape_distance(vec4 s) { return (1.0 - 2.0 * dot(s.ar, vec2(65280.0, 255.0) / 65535.0)) * shape_spread; }
 
-vec2 shape_normal(vec4 s) { return shape_turn * ((s.gb * 255.0 - 128.0) / 127.0); }
+vec2 shape_facing(vec4 s) { return (s.gb * 255.0 - 128.0) / 127.0; }
+
+vec2 shape_normal(vec4 s) { return shape_turn * shape_facing(s); }
+
+vec4 front_at(vec2 p) { return front_strength > 0.0 ? front_strength * texture2D(front_tex, shape_uv(p)) : vec4(0.0); }
 #endif
 
 float glass_distance(vec2 p) {
@@ -254,6 +267,9 @@ void glass_outline(vec2 p, out vec4 bend, out vec4 line) {
   float t = max(-d / glass_scale, 0.0);
   bend = vec4(0.0);
   line = vec4(0.0, 0.0, 0.0, clamp(0.5 - d, 0.0, 1.0));
+#if SHAPE
+  shape_bevel = vec2(0.0);
+#endif
   if (t >= max(glass_edge.x, 11.0)) {
     return;
   }
@@ -272,8 +288,13 @@ void glass_outline(vec2 p, out vec4 bend, out vec4 line) {
   line.x = glass_bell((t - at) / max(0.76, 0.5 / glass_scale));
   line.y = pow(up, 5.6) * exp(-max(t - at, 0.0) / 2.4);
 #if SHAPE
-  // Thin strokes are told apart by their rim alone, so it goes all the way round.
-  bend.w = 0.65 + 0.35 * up;
+  // The rim catches the light where the edge faces it and, through the glass, on the far side. Dark glass is told from
+  // the picture by its rim, so there more of it goes all the way round.
+  float facing = dot(shape_facing(shape), vec2(-0.45, -0.893));
+  shape_bevel = vec2(facing, inner * inner);
+  bend.w = mix(0.90, 0.34, glass_state.x) + mix(0.10, 0.66, glass_state.x) * pow(abs(facing), 1.5);
+  // A picture's front is not behind the glass: where the bend would reach into it, the glass bends less.
+  bend.xy *= 1.0 - front_at(p + bend.xy).a;
   float fall = 1.0 - smoothstep(0.0, 10.0, d / glass_scale);
   line.z = fall * fall;
 #else
@@ -302,6 +323,11 @@ vec3 glass_lit(vec3 c, vec4 bend, vec4 line, float near) {
   float y = glass_luma(c);
   float clear = max(shine, bend.z) * strength * (1.0 - glass_state.x);
   c *= 1.0 + max(glass_untinted(y) / max(y, 0.02) - 1.0, 0.0) * clear;
+#if SHAPE
+  // Light glass has a body: its bevel is brighter toward the light and shaded away from it.
+  float body = strength * glass_state.x * shape_bevel.y;
+  c = mix(c, vec3(1.0), 0.30 * body * max(shape_bevel.x, 0.0)) * (1.0 - 0.17 * body * max(-shape_bevel.x, 0.0));
+#endif
   return min(c + strength * (0.172 * shine + 0.105 * line.y) * (1.6 - 0.82 * glass_luma(c)), 1.0);
 }
 #endif
@@ -385,16 +411,16 @@ void main() {
   }
 #endif
 #if SHAPE
-  // The shadow lies under the glass, not on it.
-  float shade = 0.0;
+  // The glass's own shadow lies under it, not on it. What stands in front casts one on the glass alone, not on the
+  // picture it is part of.
+  vec4 front = front_at(p);
+  float shade = front.r * mix(1.0, 0.7, glass_state.x);
 #else
   float shade = dark;
 #endif
   gl_FragColor = vec4(glass_decoded(face * (1.0 - shade)) * cover, over) * alpha * color.a * clip;
 #if SHAPE
-  if (front_strength > 0.0) {
-    gl_FragColor *= 1.0 - front_strength * texture2D(front_tex, shape_uv(p)).a;
-  }
+  gl_FragColor *= 1.0 - front.a;
 #endif
 #else
   vec4 color = backdrop(v_texcoord);

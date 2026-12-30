@@ -1,5 +1,6 @@
 #include "shell/lockscreen/lock_lifecycle.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <random>
@@ -236,7 +237,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(lock_lifecycle) {
   testRandomSequencesKeepProtocolLegal();
   testUnlockWhilePendingWaitsForTheAnswer();
   testFailedRelockNeverUnlocks();

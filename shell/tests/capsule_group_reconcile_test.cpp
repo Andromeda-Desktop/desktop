@@ -1,4 +1,5 @@
 #include "bar/bar_settings.h"
+#include "tests/test_main.h"
 
 #include <print>
 #include <set>
@@ -34,7 +35,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(capsule_group_reconcile) {
   bool ok = true;
 
   const std::vector<BarCapsuleGroupStyle> base{

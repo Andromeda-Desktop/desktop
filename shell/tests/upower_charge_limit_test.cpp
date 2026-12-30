@@ -2,6 +2,7 @@
 #include "dbus/upower/upower_service.h"
 #include "shell/control_center/charge_limit.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <filesystem>
@@ -85,7 +86,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(upower_charge_limit) {
   TempTree tree;
 
   tree.write("charge_control_start_threshold", "75\n");

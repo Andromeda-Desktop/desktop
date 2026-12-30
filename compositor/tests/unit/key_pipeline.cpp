@@ -13,6 +13,7 @@ using andromeda::KeyStage;
 namespace {
 
   constexpr KeyStage kAll[] = {
+      KeyStage::BeforeDesktop,
       KeyStage::AccessibilityFilter,
       KeyStage::LargeText,
       KeyStage::HeldShortcut,
@@ -46,7 +47,7 @@ ANDROMEDA_TEST(everyStageSeesTheEventInDocumentedOrder) {
   }
   KeyEvent event;
   CHECK(pipeline.run(event) == KeyResult::Pass);
-  CHECK_EQ(seen, (std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}));
+  CHECK_EQ(seen, (std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}));
 }
 
 ANDROMEDA_TEST(consumeStopsLaterStages) {
@@ -57,7 +58,7 @@ ANDROMEDA_TEST(consumeStopsLaterStages) {
   }
   KeyEvent event;
   CHECK(pipeline.run(event) == KeyResult::Consume);
-  CHECK_EQ(seen, (std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}));
+  CHECK_EQ(seen, (std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}));
 }
 
 ANDROMEDA_TEST(replaceHandsTheRewrittenEventToTheNextStage) {
@@ -90,7 +91,7 @@ ANDROMEDA_TEST(syntheticEntryStartsAtInputMethodGrab) {
   }
   KeyEvent event;
   pipeline.runAfterBindings(event);
-  CHECK_EQ(seen, (std::vector<int>{12, 13}));
+  CHECK_EQ(seen, (std::vector<int>{13, 14}));
 }
 
 int main() { return RUN_TESTS(); }

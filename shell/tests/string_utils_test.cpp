@@ -1,4 +1,5 @@
 #include "util/string_utils.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <print>
@@ -48,7 +49,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(string_utils) {
   bool ok = true;
   ok = expectCompare(
            StringUtils::naturalCaseInsensitiveCompare("image(2)", "image(10)"), -1, "natural: image(2) < image(10)"

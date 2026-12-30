@@ -1,5 +1,6 @@
 #include "dbus/link/link_commands.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <array>
 #include <cstdint>
@@ -117,7 +118,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(link_commands) {
   for (std::uint32_t seed = 1; seed <= 200; ++seed) {
     randomEvents(seed);
   }

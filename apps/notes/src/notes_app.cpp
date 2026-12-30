@@ -9,6 +9,8 @@
 #include "notes_window.h"
 #include "pin_window.h"
 #include "share/link_share.h"
+#include "tokens/note.h"
+#include "tokens/sidebar.h"
 #include "ui/style.h"
 #include "unsaved.h"
 

@@ -2,6 +2,7 @@
 #include "app_catalog/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
 #include "test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -84,7 +85,7 @@ mv "$log" "$log.done"
 
 } // namespace
 
-int main() {
+TEST_MAIN(dock_drop_launch) {
   const Recorder fixture;
   const std::string dropped = "# comment\r\nfile:///first%20part\r\nhttps://example.invalid/path\r\nfile:///second\r\n";
   DesktopEntry entry;
@@ -168,4 +169,5 @@ int main() {
   };
   TEST_CHECK(shell::dock::launchDropExecs(entry, execFails, options) == 2);
   fixture.check("exec-failure", {{"", "", "second"}});
+  return 0;
 }

@@ -1,6 +1,7 @@
 #include "calendar/bikram_sambat.h"
 #include "shell/island/island_date.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 
@@ -18,7 +19,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(bikram_sambat) {
   // Opposite sides of a local midnight that is also a B.S. month boundary.
   const std::tm before{.tm_sec = 59, .tm_min = 59, .tm_hour = 23, .tm_mday = 15,
                        .tm_mon = 11, .tm_year = 126, .tm_wday = 2};

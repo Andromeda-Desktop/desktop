@@ -1,5 +1,6 @@
 #include "calendar/calendar_cache.h"
 #include "security/secure_key.h"
+#include "tests/test_main.h"
 
 #include <array>
 #include <chrono>
@@ -45,7 +46,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(calendar_cache_permissions) {
   namespace fs = std::filesystem;
   using P = fs::perms;
 

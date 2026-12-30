@@ -47,6 +47,7 @@ namespace greeter::config {
         && lockscreen.clockSlant >= 0 && lockscreen.clockSlant <= 15
         && (lockscreen.clockMaterial == "solid" || lockscreen.clockMaterial == "glass"
             || lockscreen.clockMaterial == "tint")
+        && lockscreen.clockFrost >= 0 && lockscreen.clockFrost <= 100
         && (lockscreen.clockColor == "white" || lockscreen.clockColor == "accent"
             || lockscreen.clockColor == "wallpaper" || lockscreen.clockColor == "gradient")
         && ink(lockscreen.clockInkFrom)
@@ -115,6 +116,7 @@ namespace greeter::config {
     readInt("clock_round", lockscreen.clockRound);
     readInt("clock_slant", lockscreen.clockSlant);
     readString("clock_material", lockscreen.clockMaterial);
+    readInt("clock_frost", lockscreen.clockFrost);
     readString("clock_color", lockscreen.clockColor);
     readBool("clock_motion", lockscreen.clockMotion);
     readString("clock_ink_from", lockscreen.clockInkFrom);

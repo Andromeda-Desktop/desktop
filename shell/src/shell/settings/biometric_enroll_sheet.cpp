@@ -6,6 +6,7 @@
 #include "platform/surface.h"
 #include "render/core/renderer.h"
 #include "render/scene/rect_node.h"
+#include "tokens/dialog.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"

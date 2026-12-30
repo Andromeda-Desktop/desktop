@@ -2566,6 +2566,7 @@ AuthClockOptions lockClockOptions(const LockscreenConfig& lock, bool h24) {
       .axes = {.weight = lock.clockWeight, .width = lock.clockWidth, .round = lock.clockRound, .slant = lock.clockSlant},
       .color = lock.clockColor,
       .material = lock.clockMaterial,
+      .frost = lock.clockFrost,
       .motion = lock.clockMotion && !g_clockPowerSaver && MotionService::instance().enabled()
           && !MotionService::instance().reduced(),
   };

@@ -21,6 +21,8 @@ struct AuthClockOptions {
   std::string_view color;
   // lockscreen.clock_material: solid | tint | glass (the compositor draws glass in the digit shapes, clockGlassMask).
   std::string_view material;
+  // lockscreen.clock_frost: glass from 0, clear, to 100, frosted.
+  int frost = 0;
   // lockscreen.clock_motion and not Reduce Motion: morph, breathing width and the caret blink run.
   bool motion = true;
 };

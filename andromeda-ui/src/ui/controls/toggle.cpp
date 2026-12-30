@@ -9,6 +9,7 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "render/scene/accessible.h"
+#include "tokens/toggle.h"
 
 #include <algorithm>
 #include <memory>

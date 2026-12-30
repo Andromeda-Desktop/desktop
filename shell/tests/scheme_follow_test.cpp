@@ -1,6 +1,7 @@
 // The shell's theme mode and the scheme saved at the compositor agree after any order of theme switches, imports with
 // their undo, choices of other programs, late reloads and late messages.
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "theme/scheme_follow.h"
 
 #include <cstdint>
@@ -166,7 +167,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(scheme_follow) {
   std::mt19937 rng(20261224);
   std::uniform_int_distribution<int> pick(0, static_cast<int>(Step::Count) - 1);
   const auto random = [&] { return static_cast<Step>(pick(rng)); };

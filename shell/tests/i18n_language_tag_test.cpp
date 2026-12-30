@@ -1,4 +1,5 @@
 #include "i18n/language_tag.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <print>
@@ -48,7 +49,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(i18n_language_tag) {
   bool ok = true;
 
   ok = expectEqual(i18n::detail::normalizeLanguageTag("zh_CN.UTF-8"), "zh-CN", "normalizes POSIX locale") && ok;

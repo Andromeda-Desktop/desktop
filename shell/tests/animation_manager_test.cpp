@@ -1,6 +1,7 @@
 #include "render/animation/animation_manager.h"
 #include "render/animation/motion_service.h"
 #include "ui/style.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cmath>
@@ -25,7 +26,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(animation_manager) {
   bool ok = true;
   resetMotion();
 

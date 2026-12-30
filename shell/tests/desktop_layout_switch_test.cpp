@@ -14,6 +14,7 @@
 #include "shell/panel/panel_settings.h"
 #include "shell/settings/settings_registry.h"
 #include "util/file_utils.h"
+#include "tests/test_main.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -159,7 +160,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(desktop_layout_switch) {
   const std::filesystem::path root =
       std::filesystem::temp_directory_path() / ("andromeda-desktop-layout-switch-" + std::to_string(::getpid()));
   removeTree(root);

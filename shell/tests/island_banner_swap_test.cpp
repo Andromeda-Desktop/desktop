@@ -1,5 +1,6 @@
 #include "shell/island/island_banner_swap.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 namespace {
 
@@ -68,7 +69,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(island_banner_swap) {
   testNewBannerWaitsForTheOldTextToLeave();
   testNewestOfABurstArrives();
   testReturningBannerTurnsAroundWithoutAJump();

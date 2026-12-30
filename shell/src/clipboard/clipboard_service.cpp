@@ -29,6 +29,7 @@
 #include <fstream>
 #include <glib.h>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <nlohmann/json.hpp>
@@ -214,7 +215,7 @@ namespace {
       return extension;
     }
 
-    for (const auto& mimeType : entry.mimeTypes) {
+    for (const auto& mimeType : *entry.mimeTypes) {
       extension = extensionForImageMimeType(mimeType);
       if (extension != ".img") {
         return extension;
@@ -610,7 +611,7 @@ std::string ClipboardService::previewText(std::string_view mimeType, std::span<c
 }
 
 bool ClipboardEntry::isImage() const {
-  return !isFiles() && std::ranges::any_of(mimeTypes, [](const std::string& mimeType) { return mimeType.starts_with("image/"); });
+  return !isFiles() && std::ranges::any_of(*mimeTypes, [](const std::string& mimeType) { return mimeType.starts_with("image/"); });
 }
 
 bool ClipboardService::bind(void* manager, const DataControlOps* ops, wl_seat* seat) {
@@ -723,6 +724,7 @@ void ClipboardService::retryPersistence() { m_storageKeyProvider.retry(); }
 
 void ClipboardService::clearEncryptedPersistenceForRecovery(std::function<void(bool)> done) {
   cancelPendingWrites();
+  m_openRequest.cancel();
   m_dataKey.reset();
   postStorageJob<bool>([] { return removeEncryptedStorage(); }, [this, done = std::move(done)](bool cleared) {
     if (!cleared) {
@@ -781,14 +783,14 @@ void ClipboardService::activatePersistenceKey(security::SecureKey key) {
 }
 
 void ClipboardService::openPersistence() {
+  m_storeRead = false;
   setPersistenceState(ClipboardPersistenceState::Opening, m_persistenceMigrationPending);
-  const std::uint64_t generation = writeGeneration();
   const LatestRequest::Ticket open = m_openRequest.begin();
   postStorageJob<OpenResult>(
       [key = m_dataKey] { return readStorage(*key); },
-      [this, generation, open](OpenResult result) {
+      [this, open](OpenResult result) {
         // An older open read the disk before this one was asked for; only the newest snapshot applies.
-        if (generation == writeGeneration() && m_openRequest.current(open)) {
+        if (m_openRequest.current(open)) {
           applyOpen(std::move(result));
         }
       }
@@ -796,8 +798,17 @@ void ClipboardService::openPersistence() {
 }
 
 void ClipboardService::applyOpen(OpenResult result) {
-  if (result.state != ClipboardPersistenceState::Ready) {
+  if (result.state != ClipboardPersistenceState::Ready && m_savedClear != SavedClear::All) {
     setPersistenceState(result.state, m_persistenceMigrationPending);
+    return;
+  }
+  m_storeRead = true;
+  if (result.state != ClipboardPersistenceState::Ready) {
+    // Everything saved is to go, so it need not be readable: an empty list replaces it.
+    m_savedClear = SavedClear::None;
+    setPersistenceState(ClipboardPersistenceState::Ready, m_persistenceMigrationPending);
+    std::deque<ClipboardEntry> none;
+    (void)persistEntries(m_historyRetention ? m_history : none);
     return;
   }
   const bool sessionEntries = !m_history.empty();
@@ -1902,8 +1913,12 @@ void ClipboardService::finishRead(bool discard) {
 
   ClipboardEntry entry;
   if (m_keepFromClosedApps && data.size() <= kMaxSelectionBackupBytes) {
-    // One buffer for the backup and the history entry: it can be large.
-    const auto payload = wipedOnRelease(std::move(data));
+    // One buffer for the backup, the history entry and, after a copy by the shell itself, its paste: it can be large.
+    const auto own = std::ranges::find_if(m_outgoingSources, [&data](const OutgoingSource& outgoing) {
+      return outgoing.data != nullptr && *outgoing.data == data;
+    });
+    const auto copy = wipedOnRelease(std::move(data));
+    const auto payload = own != m_outgoingSources.end() ? own->data : copy;
     m_selectionBackup = SelectionBackup{
         .mimeTypes = mimeTypesForPayload(mimeType),
         .dataMimeType = mimeType,
@@ -1921,14 +1936,16 @@ void ClipboardService::finishRead(bool discard) {
   }
 
   entry.storageId = generateStorageId();
-  entry.mimeTypes = std::move(mimeTypes);
-  if (!std::ranges::contains(entry.mimeTypes, mimeType)) {
-    entry.mimeTypes.push_back(mimeType);
+  if (!std::ranges::contains(mimeTypes, mimeType)) {
+    mimeTypes.push_back(mimeType);
   }
+  const auto sameTypes = std::ranges::find_if(m_history, [&](const ClipboardEntry& e) { return *e.mimeTypes == mimeTypes; });
+  entry.mimeTypes = sameTypes != m_history.end()
+      ? sameTypes->mimeTypes
+      : std::make_shared<const std::vector<std::string>>(std::move(mimeTypes));
   entry.dataMimeType = mimeType;
   entry.byteSize = entry.data.size();
   entry.payloadLoaded = true;
-  entry.payloadPath = payloadPathForId(entry.storageId);
   entry.capturedAt = std::chrono::system_clock::now();
   entry.timestamp = std::chrono::steady_clock::now();
   entry.textPreview = previewText(mimeType, entry.data.span());
@@ -1955,10 +1972,6 @@ void ClipboardService::addToHistory(ClipboardEntry entry) {
   if (entry.storageId.empty()) {
     entry.storageId = generateStorageId();
   }
-  if (entry.payloadPath.empty()) {
-    entry.payloadPath = payloadPathForId(entry.storageId);
-  }
-
   if (entry.textPreview.empty() && !entry.data.empty()) {
     entry.textPreview = previewText(entry.dataMimeType, entry.data.span());
   }
@@ -2033,7 +2046,7 @@ void ClipboardService::addToHistory(ClipboardEntry entry) {
     m_evictAfterWrite.insert(m_history[insertAt].storageId);
   }
   const std::string latestMime =
-      !entryKept || m_history[insertAt].mimeTypes.empty() ? "" : m_history[insertAt].mimeTypes.front();
+      !entryKept || m_history[insertAt].mimeTypes->empty() ? "" : m_history[insertAt].mimeTypes->front();
   kLog.debug("clipboard history size={} entries={} latest_mime={}", m_historyBytes, m_history.size(), latestMime);
   notifyChanged();
 }
@@ -2108,11 +2121,7 @@ void ClipboardService::removeLegacyAfterWrite() {
         }
         return legacyStorageRemains();
       },
-      [this, generation](bool remains) {
-        if (generation == writeGeneration()) {
-          setPersistenceState(m_persistenceState, remains);
-        }
-      }
+      [this](bool remains) { setPersistenceState(m_persistenceState, remains); }
   );
 }
 
@@ -2127,6 +2136,7 @@ bool ClipboardService::parseManifest(
 
     std::size_t totalBytes = 0;
     std::unordered_set<std::string> ids;
+    std::map<std::vector<std::string>, std::shared_ptr<const std::vector<std::string>>> typeLists;
     for (const auto& item : json.at("entries")) {
       if (!item.is_object()) {
         return false;
@@ -2134,7 +2144,11 @@ bool ClipboardService::parseManifest(
 
       ClipboardEntry entry;
       entry.storageId = item.at("id").get<std::string>();
-      entry.mimeTypes = item.at("mime_types").get<std::vector<std::string>>();
+      const auto types = typeLists.try_emplace(item.at("mime_types").get<std::vector<std::string>>()).first;
+      if (types->second == nullptr) {
+        types->second = std::make_shared<const std::vector<std::string>>(types->first);
+      }
+      entry.mimeTypes = types->second;
       entry.dataMimeType = item.at("data_mime_type").get<std::string>();
       entry.textPreview = item.value("text_preview", "");
       entry.byteSize = item.at("byte_size").get<std::size_t>();
@@ -2156,7 +2170,6 @@ bool ClipboardService::parseManifest(
         return false;
       }
       totalBytes += entry.byteSize;
-      entry.payloadPath = legacy ? legacyPayloadPathForId(entry.storageId) : payloadPathForId(entry.storageId);
       entries.push_back(std::move(entry));
     }
 
@@ -2241,7 +2254,7 @@ std::uint64_t ClipboardService::writeGeneration() const {
 }
 
 bool ClipboardService::persistHistory() {
-  if (!m_historyRetention || m_dataKey == nullptr || m_persistenceState == ClipboardPersistenceState::Opening) {
+  if (!m_historyRetention || m_dataKey == nullptr || !m_storeRead) {
     return false;
   }
   // The write replaces everything that is saved, so a clear has nothing left to take.
@@ -2259,7 +2272,7 @@ bool ClipboardService::persistEntries(std::deque<ClipboardEntry>& entries) {
   };
   struct ManifestRow {
     std::string id;
-    std::vector<std::string> mimeTypes;
+    std::shared_ptr<const std::vector<std::string>> mimeTypes;
     std::string dataMimeType;
     std::string textPreview;
     std::size_t byteSize;
@@ -2281,11 +2294,12 @@ bool ClipboardService::persistEntries(std::deque<ClipboardEntry>& entries) {
       if (!isValidStorageId(entry.storageId)) {
         throw std::runtime_error("invalid clipboard storage id");
       }
-      entry.payloadPath = payloadPathForId(entry.storageId);
       activeStorageIds.insert(entry.storageId);
       // A payload never changes after capture: write it once.
       if (entry.payloadLoaded && !entry.data.empty() && !entry.payloadOnDisk) {
-        payloads.push_back({.storageId = entry.storageId, .path = entry.payloadPath, .data = entry.data});
+        payloads.push_back(
+            {.storageId = entry.storageId, .path = payloadPathForId(entry.storageId), .data = entry.data}
+        );
       }
 
       const auto capturedAtMs =
@@ -2336,7 +2350,7 @@ bool ClipboardService::persistEntries(std::deque<ClipboardEntry>& entries) {
       for (const ManifestRow& row : manifestRows) {
         manifestEntries.push_back({
             {"id", row.id},
-            {"mime_types", row.mimeTypes},
+            {"mime_types", *row.mimeTypes},
             {"data_mime_type", row.dataMimeType},
             {"text_preview", row.textPreview},
             {"byte_size", row.byteSize},
@@ -2387,7 +2401,6 @@ bool ClipboardService::persistEntries(std::deque<ClipboardEntry>& entries) {
     return result;
   };
 
-  ++m_outstandingCompletions;
   postStorageJob<PersistResult>(std::move(write), [this](PersistResult result) { finishPersist(result); });
   return true;
 }
@@ -2404,26 +2417,17 @@ void ClipboardService::finishPersist(const PersistResult& result) {
       return;
     }
   }
-  --m_outstandingCompletions;
+  if (!result.ok) {
+    kLog.warn("failed to persist clipboard history: {}", result.error);
+    // The writes queued behind it skip too; the next one writes everything again.
+    cancelPendingWrites();
+    return;
+  }
   const auto inJob = [&result](const std::string& id) {
     return std::ranges::find(result.payloadIds, id) != result.payloadIds.end();
   };
   for (const auto& id : result.payloadIds) {
     m_queuedPayloads.erase(id);
-  }
-  if (!result.ok) {
-    kLog.warn("failed to persist clipboard history: {}", result.error);
-    for (auto& entry : m_history) {
-      if (inJob(entry.storageId)) {
-        entry.payloadOnDisk = false;
-      }
-    }
-    if (m_outstandingCompletions == 0) {
-      // Every job queued with the failure has returned its payloads: the next persist writes them again.
-      const std::lock_guard lock(m_pendingWrites->mutex);
-      m_pendingWrites->failed = false;
-    }
-    return;
   }
   m_storageKeyProvider.noteEncryptedDataExists();
   for (auto& entry : m_history) {
@@ -2449,7 +2453,6 @@ void ClipboardService::cancelPendingWrites() {
     }
   }
   m_queuedPayloads.clear();
-  m_outstandingCompletions = 0;
 }
 
 void ClipboardService::drainPendingWrites() {
@@ -2520,9 +2523,7 @@ bool ClipboardService::loadLegacyEntryPayload(ClipboardEntry& entry) {
       || entry.byteSize > maxEntryBytesFor(entry.dataMimeType)) {
     return false;
   }
-  entry.payloadPath = legacyPayloadPathForId(entry.storageId);
-
-  std::ifstream file(entry.payloadPath, std::ios::binary | std::ios::ate);
+  std::ifstream file(legacyPayloadPathForId(entry.storageId), std::ios::binary | std::ios::ate);
   if (!file.is_open()) {
     return false;
   }
@@ -2548,7 +2549,7 @@ bool ClipboardService::loadLegacyEntryPayload(ClipboardEntry& entry) {
 }
 
 void ClipboardService::evictPayloadData(ClipboardEntry& entry) {
-  if (entry.data.empty() || entry.payloadPath.empty()) {
+  if (entry.data.empty()) {
     return;
   }
   entry.data = {};

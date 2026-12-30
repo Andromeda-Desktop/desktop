@@ -35,14 +35,16 @@ permissions:
 
 # tools/repo-publish.sh locks each shared index, so runs of different apps build and publish side by side; one group
 # per tag only stops a second run of the same tag. (A shared group keeps one pending run and cancels the rest.)
+# A caller that only wants the packages waits for nobody: two commits can plan the same version, and one of them ships.
 concurrency:
-  group: release-apps-${{ inputs.tag || github.ref_name }}
+  group: release-apps-${{ inputs.pipeline && github.run_id || inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 env:
   TAG: ${{ inputs.tag || github.ref_name }}
   REF: ${{ inputs.ref || inputs.tag || github.ref_name }}
-  PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+  # A called workflow sees its caller's event: check-packages.yml runs on a push and publishes nothing.
+  PUBLISH: ${{ (github.event_name == 'push' && !inputs.pipeline) || inputs.publish }}
 
 jobs:
   version:
@@ -84,7 +86,7 @@ jobs:
       ref: ${{ inputs.ref || inputs.tag || github.ref_name }}
       version: ${{ inputs.version || needs.version.outputs.version }}
       # Empty in a dry run: the app stays a workflow artifact.
-      tag: ${{ (github.event_name == 'push' || inputs.publish) && format('terminal-v{0}', inputs.version || needs.version.outputs.version) || '' }}
+      tag: ${{ ((github.event_name == 'push' && !inputs.pipeline) || inputs.publish) && format('terminal-v{0}', inputs.version || needs.version.outputs.version) || '' }}
 
   # The Player ships as a macOS app too, with its LGPL FFmpeg and libmpv.
   macos-player:
@@ -102,7 +104,7 @@ jobs:
     with:
       ref: ${{ inputs.ref || inputs.tag || github.ref_name }}
       version: ${{ inputs.version || needs.version.outputs.version }}
-      tag: ${{ (github.event_name == 'push' || inputs.publish) && format('player-v{0}', inputs.version || needs.version.outputs.version) || '' }}
+      tag: ${{ ((github.event_name == 'push' && !inputs.pipeline) || inputs.publish) && format('player-v{0}', inputs.version || needs.version.outputs.version) || '' }}
 
   # Builds with other people's code (crates, grammars), so it gets neither the release key nor a token that can write;
   # `arch-publish` signs what it made.
@@ -223,9 +225,8 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ env.REF }}
-      # Ubuntu's ccache (saved on main by check-ubuntu); Debian testing has none (cache space goes to Arch and Ubuntu).
+      # The core packages' ccache, which release-ubuntu and release-debian save on main.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: matrix.base == '26.04'
         with:
           path: ~/.cache/andromeda-ubuntu/ccache-deb-${{ matrix.base }}
           key: ccache-deb-${{ matrix.base }}-${{ github.run_id }}

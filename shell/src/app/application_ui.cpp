@@ -1476,6 +1476,10 @@ void Application::initBarDockAndLayout() {
       [this] { return m_settingsWindow.fallbackPopupParentContext(); }
   );
 
+  m_layerPopupHosts.registerHost([this](Surface* surface) {
+    return m_lockscreenWidgetsController.popupParentContextForSurface(surface);
+  });
+
   m_colorPickerDialogPopup.initialize(m_wayland, m_configService, m_renderContext, m_layerPopupHosts);
 
   m_glyphPickerDialogPopup.initialize(m_wayland, m_configService, m_renderContext, m_layerPopupHosts);

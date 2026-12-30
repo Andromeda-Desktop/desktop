@@ -5,7 +5,9 @@
 
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <string_view>
+#include <utility>
 #include <xkbcommon/xkbcommon.h>
 
 struct wlr_input_method_keyboard_grab_v2;
@@ -36,6 +38,7 @@ namespace andromeda {
     void prepareInputCapture(Keyboard& keyboard, bool ending);
 
   private:
+    KeyResult beforeDesktopStage(KeyEvent& event);
     KeyResult accessibilityStage(KeyEvent& event);
     KeyResult largeTextStage(KeyEvent& event);
     KeyResult heldShortcutStage(KeyEvent& event);
@@ -59,6 +62,8 @@ namespace andromeda {
 
     const PolicyContext& m_context;
     KeyPipeline m_pipeline;
+    // Keys that went down before the desktop showed, by keyboard: their releases belong to nobody either.
+    std::set<std::pair<const Keyboard*, uint32_t>> m_keysBeforeDesktop;
   };
 
 } // namespace andromeda

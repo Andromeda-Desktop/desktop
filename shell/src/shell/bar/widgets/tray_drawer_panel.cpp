@@ -8,6 +8,7 @@
 #include "shell/panel/panel_manager.h"
 #include "system/tray_identifier.h"
 #include "util/string_utils.h"
+#include "tokens/tray.h"
 
 #include <algorithm>
 #include <vector>

@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -19,11 +21,23 @@ struct DecodedRasterImage {
 [[nodiscard]] std::expected<DecodedRasterImage, std::string>
 decodeRasterImage(const std::uint8_t* data, std::size_t size);
 
+struct DecodeOptions {
+  // false: the pixels stay as the file stores them, for a caller that turns its small copy instead.
+  bool applyOrientation = true;
+  // Runs with the pixel count of the picture before memory for it is taken; it may wait.
+  std::function<void(std::uint64_t pixels)> beforePixels = {};
+};
+
 // Memory-safe formats only (wuffs: PNG, JPEG, GIF, BMP), EXIF orientation applied; for untrusted files decoded in
 // process. This one and the next two leave the pixels in the file's own colours: convertToSrgb (color_profile.h) before
 // they are shown.
 [[nodiscard]] std::expected<DecodedRasterImage, std::string>
-decodeWuffsImage(const std::uint8_t* data, std::size_t size);
+decodeWuffsImage(const std::uint8_t* data, std::size_t size, const DecodeOptions& options = {});
+
+// A baseline JPEG over 12 megapixels, averaged down by a whole number to a long edge of at least `longEdge`, as the file
+// stores it (no orientation, its own colours). Holds a few rows of the full size at a time. nullopt: decode it whole.
+[[nodiscard]] std::optional<DecodedRasterImage>
+decodeLargeJpegReduced(const std::uint8_t* data, std::size_t size, int longEdge);
 
 // PNG only (wuffs), no EXIF orientation; links only the PNG codec, unlike decodeWuffsImage.
 [[nodiscard]] std::expected<DecodedRasterImage, std::string>
@@ -31,7 +45,7 @@ decodePngImage(const std::uint8_t* data, std::size_t size);
 
 // WebP only (libwebp), EXIF orientation applied; any other format is an error.
 [[nodiscard]] std::expected<DecodedRasterImage, std::string>
-decodeWebPImage(const std::uint8_t* data, std::size_t size);
+decodeWebPImage(const std::uint8_t* data, std::size_t size, const DecodeOptions& options = {});
 
 struct DecodedRasterFrame {
   std::vector<std::uint8_t> rgba; // canvas-size, RGBA8 non-premul

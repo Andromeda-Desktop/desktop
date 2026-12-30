@@ -1,7 +1,8 @@
 #include "shell/lockscreen/lock_free_layout.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
-int main() {
+TEST_MAIN(lock_free_layout) {
   constexpr float kW = 1280.0F;
   constexpr float kH = 800.0F;
   const AuthPlacement centered = placeAuth({.sw = kW, .sh = kH, .scale = 1});

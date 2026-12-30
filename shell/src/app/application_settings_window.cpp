@@ -161,6 +161,11 @@ void Application::giveSettingsWindowActions() {
       m_wallpaperAppWindow.open(token);
     });
   });
+  m_settingsWindow.setOpenLockWallpaper([this] {
+    m_panelManager.openWindowFromInput(true, m_wallpaperAppWindow.isOpen(), [this](std::string token) {
+      m_wallpaperAppWindow.openForLockScreen(token);
+    });
+  });
   m_settingsWindow.setOpenScreenTime([this] {
     m_panelManager.openPanel(
         "control-center",

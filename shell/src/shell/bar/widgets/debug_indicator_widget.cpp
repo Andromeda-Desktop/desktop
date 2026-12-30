@@ -2,6 +2,7 @@
 
 #include "shell/bar/widgets/debug_indicator_widget.h"
 
+#include "tokens/bar.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"

@@ -4,6 +4,7 @@
 
 #include "i18n/i18n_service.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <string>
@@ -28,7 +29,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(countdown) {
   i18n::Service::instance().init("en");
 
   // Typed times.
@@ -129,4 +130,5 @@ int main() {
   }
   TEST_CHECK(named.find(*named.start(1min, longName, kStart))->name.size() == countdown::kLongestName * 2);
   TEST_CHECK(!named.start(0s, "", kStart).has_value() && !named.start(25h, "", kStart).has_value());
+  return 0;
 }

@@ -1,6 +1,7 @@
 #include "core/input/key_chord.h"
 #include "core/input/key_modifiers.h"
 #include "protocols/key_names.h"
+#include "tests/test_main.h"
 
 #include <xkbcommon/xkbcommon.h>
 
@@ -28,7 +29,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(key_chord_names) {
   bool ok = true;
   for (const auto& [alias, modifier] : key_names::kModifiers) {
     for (const std::string& name : {std::string(alias), upper(alias)}) {

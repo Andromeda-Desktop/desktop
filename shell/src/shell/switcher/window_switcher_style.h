@@ -1,8 +1,33 @@
 #pragma once
 
+#include "tokens/switcher.h"
+#include "ui/style.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <vector>
+
+namespace Style {
+
+  // Window switcher carousel geometry and depth treatment.
+  inline constexpr const float& windowSwitcherDimOpacity = Tokens::componentSwitcherDimOpacity;
+  inline constexpr const float& windowSwitcherSelectedCardWidth = Tokens::componentSwitcherCardSelected;
+  inline constexpr const float& windowSwitcherNearCardWidth = Tokens::componentSwitcherCardNear;
+  inline constexpr const float& windowSwitcherFarCardWidth = Tokens::componentSwitcherCardFar;
+  inline constexpr const float& windowSwitcherCompactCardWidth = Tokens::componentSwitcherCardCompact;
+  inline constexpr const float& windowSwitcherPreviewAspect = Tokens::componentSwitcherPreviewAspect;
+  TOKENS_LIVE(windowSwitcherCardOverlap, controlHeightLg + spaceLg);
+  inline constexpr const float& windowSwitcherNarrowLayoutThreshold = Tokens::componentSwitcherNarrowThreshold;
+  inline constexpr const float& windowSwitcherPreviewIconScale = Tokens::componentSwitcherPreviewIconScale;
+  inline constexpr const float& windowSwitcherFallbackIconScale = Tokens::componentSwitcherFallbackIconScale;
+  TOKENS_LIVE(windowSwitcherCaptionHeight, controlHeightLg);
+  TOKENS_LIVE(windowSwitcherCaptionLineGap, -spaceXs);
+  inline constexpr const float& windowSwitcherIncomingCardScale = Tokens::componentSwitcherIncomingScale;
+  inline constexpr const float& windowSwitcherIncomingCardSlide = Tokens::componentSwitcherIncomingSlide;
+  inline constexpr const float& windowSwitcherOutgoingCardSlide = Tokens::componentSwitcherOutgoingSlide;
+  inline constexpr const float& windowSwitcherRevealScale = Tokens::componentSwitcherRevealScale;
+
+} // namespace Style
 
 enum class WindowSwitcherTileDepth : std::uint8_t {
   Selected,

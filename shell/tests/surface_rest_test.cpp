@@ -5,6 +5,7 @@
 #include "core/timer_manager.h"
 #include "platform/surface.h"
 #include "render/backend/native_egl_window.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <memory>
@@ -83,7 +84,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(surface_rest) {
   FakeSurface unfocused;
   FakeSurface focused;
   FakeSurface hidden;

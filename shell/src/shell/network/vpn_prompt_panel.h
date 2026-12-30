@@ -2,6 +2,7 @@
 
 #include "design_tokens.h"
 #include "shell/panel/panel.h"
+#include "tokens/dialog.h"
 
 #include <cstdint>
 #include <functional>

@@ -1,6 +1,7 @@
 #include "notification/notification.h"
 #include "notification/notification_link.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <string>
 #include <string_view>
@@ -17,7 +18,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(notification_link) {
   // A link in the text, with the sentence around it.
   TEST_CHECK(siteIn("Join at https://meet.example.com/abc-def.") == "meet.example.com");
   TEST_CHECK(siteIn("(see http://www.Example.com:8080/x?y=1)") == "example.com");

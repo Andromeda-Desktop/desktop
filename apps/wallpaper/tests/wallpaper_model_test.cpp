@@ -44,28 +44,54 @@ int main() {
   assert(choices.favorite("/pictures/c.png")->theme == "dark");
   assert(choices.favorite("/pictures/a.png") == nullptr);
 
-  WallpaperScanResult scan;
-  scan.entries = {
+  wallpaper_library::Shelf shelf;
+  shelf.folder = {
       entry("/pictures/a.png", false, 30), entry("/pictures/c.png", false, 10), entry("/pictures/b.png", false, 20),
       entry("/pictures/sub", true, 40),
   };
   model::Browse browse{.folder = "/pictures", .root = "/pictures"};
 
   // Favourites lead and are not listed twice; folders lead the rest.
-  assert((names(model::visibleEntries(choices, browse, &scan))
+  assert((names(model::visibleEntries(choices, browse, shelf))
           == std::vector<std::string>{"c.png", "z.png", "sub", "a.png", "b.png"}));
 
   choices.sort = model::SortMode::DateDesc;
-  assert((names(model::visibleEntries(choices, browse, &scan))
+  assert((names(model::visibleEntries(choices, browse, shelf))
           == std::vector<std::string>{"c.png", "z.png", "sub", "b.png", "a.png"}));
 
   choices.sort = model::SortMode::NameDesc;
   browse.filter = "B";
-  assert((names(model::visibleEntries(choices, browse, &scan)) == std::vector<std::string>{"sub", "b.png"}));
+  assert((names(model::visibleEntries(choices, browse, shelf)) == std::vector<std::string>{"sub", "b.png"}));
 
   browse.filter.clear();
-  browse.favoritesOnly = true;
-  assert((names(model::visibleEntries(choices, browse, &scan)) == std::vector<std::string>{"z.png", "c.png"}));
+  browse.source = model::Source::Favorites;
+  assert((names(model::visibleEntries(choices, browse, shelf)) == std::vector<std::string>{"z.png", "c.png"}));
+
+  // Added pictures and Andromeda's own come before the folder, and each has a list of its own.
+  shelf.added = {entry("/added/mine.png", false, 1)};
+  shelf.shipped = {entry("/shipped/own.png", false, 99)};
+  choices.sort = model::SortMode::NameAsc;
+  browse.source = model::Source::All;
+  assert((names(model::visibleEntries(choices, browse, shelf))
+          == std::vector<std::string>{"c.png", "z.png", "mine.png", "own.png", "sub", "a.png", "b.png"}));
+  browse.source = model::Source::Andromeda;
+  assert((names(model::visibleEntries(choices, browse, shelf)) == std::vector<std::string>{"own.png"}));
+  browse.source = model::Source::Added;
+  assert((names(model::visibleEntries(choices, browse, shelf)) == std::vector<std::string>{"mine.png"}));
+  // An open subfolder lists only its own.
+  browse.source = model::Source::All;
+  browse.folder = "/pictures/sub";
+  shelf.folder = {entry("/pictures/sub/d.png", false, 5)};
+  assert((names(model::visibleEntries(choices, browse, shelf)) == std::vector<std::string>{"d.png"}));
+
+  // The lock screen has a folder and a picture of its own; without one it shows the desktop's.
+  assert(choices.selection(wallpaper_wire::kLockScreen).wallpaper == choices.all.wallpaper);
+  choices.lock = model::Selection{wallpaper_wire::kLockScreen, "", "", "/lock", "/lock", ""};
+  assert(choices.folder(wallpaper_wire::kLockScreen) == "/lock");
+  assert(choices.selection(wallpaper_wire::kLockScreen).wallpaper.empty());
+  assert(choices.shown(wallpaper_wire::kLockScreen) == choices.all.wallpaper);
+  choices.lock->wallpaper = "/lock/l.png";
+  assert(choices.shown(wallpaper_wire::kLockScreen) == "/lock/l.png");
 
   assert(model::nextSortMode(model::SortMode::Random) == model::SortMode::NameAsc);
   assert(model::sortModeFromState(model::sortModeStateValue(model::SortMode::DateAsc)) == model::SortMode::DateAsc);

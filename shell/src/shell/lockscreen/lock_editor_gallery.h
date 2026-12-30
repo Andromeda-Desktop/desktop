@@ -28,8 +28,9 @@ public:
   static constexpr int kColors = 4;
   // lockscreen.clock_color values.
   static constexpr std::array<const char*, kColors> kColorNames{"white", "accent", "wallpaper", "gradient"};
-  // Weight, Width, Round, Slant (clock_style.h ClockAxisValues).
-  static constexpr int kAxes = 4;
+  // Weight, Width, Round, Slant (clock_style.h ClockAxisValues), then how frosted the glass is (lockscreen.clock_frost).
+  static constexpr int kAxes = 5;
+  static constexpr int kFrost = 4;
   static constexpr int kMaterials = 3;
   // lockscreen.clock_material values.
   static constexpr std::array<const char*, kMaterials> kMaterialNames{"solid", "tint", "glass"};
@@ -47,8 +48,8 @@ public:
     bool open = false;
     int filter = 0;
     int style = 0;
-    // Raw config values: weight, width, round, slant; 0 (round -1) = the style's own value.
-    std::array<int, kAxes> axes{0, 0, -1, 0};
+    // Raw config values: weight, width, round, slant, frost; 0 (round -1) = the style's own value.
+    std::array<int, kAxes> axes{0, 0, -1, 0, 0};
     int material = 0;
     int color = 0;
     int size = 0;
@@ -72,8 +73,10 @@ public:
     // The value the style draws with no override.
     float base = 0.0F;
   };
-  // The axis range of `style`'s font; Slant counts degrees (0..15).
+  // The axis range of `style`'s font; Slant counts degrees (0..15). Frost has one in every style.
   [[nodiscard]] static AxisRange axisRange(const ClockStyle& style, int axis);
+  // The bar shows: the font has the axis, and Frost only with glass.
+  [[nodiscard]] static bool axisShown(const State& state, const ClockStyle& style, int axis);
   // The drawn value of an axis: the override, else the style's own.
   [[nodiscard]] static float axisValue(const ClockStyle& style, int axis, int raw);
   // The config value for a drawn value (rounded; the style's own value maps back to "no override").

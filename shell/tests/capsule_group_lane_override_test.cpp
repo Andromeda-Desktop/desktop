@@ -8,6 +8,7 @@
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "tests/async_file_wait.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -38,7 +39,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(capsule_group_lane_override) {
   const std::filesystem::path root =
       std::filesystem::temp_directory_path() / ("noctalia-lane-override-" + std::to_string(::getpid()));
   removeTree(root);

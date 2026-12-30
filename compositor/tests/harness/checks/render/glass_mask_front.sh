@@ -78,9 +78,15 @@ halfway() {
 halfway "$hr" "$br" "$gr" && halfway "$hg" "$bg" "$gg" && halfway "$hb" "$bb" "$gb" \
   || { echo "half a front shows $hr $hg $hb between $br $bg $bb and $gr $gg $gb"; exit 1; }
 
+# A shape drawn again in another frame can leave its rim 1/255 off.
+nearly() {
+  local largest count
+  read -r largest count < <(differs "$1" "$2" "$3")
+  (( largest <= 1 )) || { echo "$1 and $2 differ in $3: by $largest on $count pixels"; exit 1; }
+}
 layer_command dsk-glass-front none -1
 shot none
-same none glass 400x200+0+0
+nearly none glass 400x200+0+0
 
 layer_command dsk-glass-front back 255
 layer_command dsk-glass-mask removed 0 0 0 0
@@ -88,7 +94,7 @@ shot removed
 same removed bare 400x200+0+0
 layer_command dsk-glass-mask again 100 40 200 120
 shot again
-same again glass 400x200+0+0
+nearly again glass 400x200+0+0
 
 # set_glass_mask_opacity: none, part and all of the glass. A shape redrawn over several frames can leave its rim
 # 1/255 off, so from here on the glass is compared inside it.

@@ -1,6 +1,7 @@
 #include "calculator/calculator_service.h"
 #include "launcher/math_provider.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "tests/test_deferred.h"
 
 #include <cstdlib>
@@ -30,7 +31,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(math_provider) {
   using namespace desk_calc;
   const fs::path root = fs::temp_directory_path() / ("andromeda-math-provider-" + std::to_string(getpid()));
   const fs::path definitions = root / "definitions";

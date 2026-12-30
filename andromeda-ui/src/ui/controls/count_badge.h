@@ -1,6 +1,7 @@
 #pragma once
 
 #include "design_tokens.h"
+#include "tokens/badge.h"
 #include "ui/controls/box.h"
 #include "ui/controls/label.h"
 

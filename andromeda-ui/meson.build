@@ -244,10 +244,17 @@ _protocol_headers += custom_target('symbols-header',
   command: [find_program('python3'), '@INPUT0@', '@INPUT1@', '@INPUT2@', '@OUTPUT@'],
 )
 
+_tokens_input = files('protocols/gen-design-tokens.py', 'protocols/design-tokens.toml', 'protocols/theme-vocabulary.toml')
 _protocol_headers += custom_target('design-tokens-header',
-  input: ['protocols/gen-design-tokens.py', 'protocols/design-tokens.toml', 'protocols/theme-vocabulary.toml'],
-  output: 'design_tokens.h',
-  command: [find_program('python3'), '@INPUT0@', '@INPUT1@', '@INPUT2@', '@OUTPUT@'],
+  input: _tokens_input,
+  output: ['design_tokens.h', 'design_token_slots.h'],
+  command: [find_program('python3'), '@INPUT0@', '@INPUT1@', '@INPUT2@', '--split', '@OUTPUT@'],
+)
+subdir('tokens')
+_protocol_sources += custom_target('design-token-slots',
+  input: _tokens_input,
+  output: 'design_token_slots.cpp',
+  command: [find_program('python3'), '@INPUT0@', '@INPUT1@', '@INPUT2@', '--split', '@OUTPUT@'],
 )
 
 if get_option('install_toolkit_themes')
@@ -266,6 +273,7 @@ _desk_ui_sources = _loop_sources + files(
   'src/core/files/volumes.cpp',
   'src/core/files/file_model.cpp',
   'src/core/files/resource_paths.cpp',
+  'src/core/files/wallpaper_library.cpp',
   'src/core/files/wallpaper_scanner.cpp',
   'src/core/input/keybind_matcher.cpp',
   'src/core/input/key_chord.cpp',

@@ -165,6 +165,11 @@ if not get_option('tests').disabled()
     timeout: 120,
   )
 
+  test('display-gone-at-start', find_program('python3'),
+    args: [meson.project_source_root() / '..' / 'tests' / 'display_gone_at_start_test.py', portal_daemon],
+    timeout: 60,
+  )
+
   buffer_params_test = executable(
     'pipewire-buffer-params-test',
     'tests/pipewire_buffer_params.cpp',

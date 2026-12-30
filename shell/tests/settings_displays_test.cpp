@@ -1,5 +1,6 @@
 #include "shell/settings/display_undo.h"
 #include "shell/settings/settings_content_displays.h"
+#include "tests/test_main.h"
 
 #include <cstdint>
 #include <print>
@@ -35,7 +36,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(settings_displays) {
   using namespace settings;
 
   // shortDisplayName trims verbose corporate suffixes and keeps concise names readable.

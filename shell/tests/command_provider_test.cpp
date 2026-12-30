@@ -3,6 +3,7 @@
 #include "core/deferred_call.h"
 #include "i18n/i18n_service.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -19,7 +20,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(command_provider) {
   i18n::Service::instance().init("en");
 
   // A value is a whole number after a word, with or without a percent sign.
@@ -105,4 +106,5 @@ int main() {
   TEST_CHECK(window.back().id == "window-toggle-fullscreen" && window.front().score > window.back().score);
   TEST_CHECK(find(launcher::commandResults(commands, ""), "spawn") == nullptr);
   TEST_CHECK(launcher::commandResults(commands, "eft").empty());
+  return 0;
 }

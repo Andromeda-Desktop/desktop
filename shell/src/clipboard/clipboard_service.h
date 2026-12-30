@@ -66,8 +66,8 @@ private:
 
 struct ClipboardEntry {
   std::string storageId;
-  std::string payloadPath;
-  std::vector<std::string> mimeTypes;
+  // Never null. Entries with the same list share it: a history holds thousands of entries and a few lists.
+  std::shared_ptr<const std::vector<std::string>> mimeTypes = std::make_shared<const std::vector<std::string>>();
   std::string dataMimeType;
   ClipboardBytes data;
   std::size_t byteSize = 0;
@@ -335,7 +335,7 @@ private:
   // Every file operation runs here: one FIFO SharedWorker job, counted for the destructor drain.
   template <typename Result> void postStorageJob(std::function<Result()> work, std::function<void(Result)> done);
   [[nodiscard]] std::uint64_t writeGeneration() const;
-  // Queues a write of m_history; false while Opening, without a key or with retention off.
+  // Queues a write of m_history; false without a key, with retention off, and until the saved history has been read.
   bool persistHistory();
   // Queues payloads and a manifest for `entries`; returns true once queued.
   bool persistEntries(std::deque<ClipboardEntry>& entries);
@@ -349,8 +349,8 @@ private:
     std::int64_t elapsedMs = 0;
     std::uint64_t generation = 0;
   };
-  // Cancels queued writes (key change, recovery) without waiting: they skip their files, and their payloads count
-  // as unwritten.
+  // Cancels queued writes (key change, recovery, a failed write) without waiting: they skip their files, and their
+  // payloads count as unwritten.
   void cancelPendingWrites();
   void finishPersist(const PersistResult& result);
   void trimHistoryToBudget();
@@ -428,7 +428,7 @@ private:
     // Jobs from an older generation write nothing.
     std::uint64_t generation = 0;
     // Set by a failed job; later jobs write nothing (their manifest would list the missing payload) until the main
-    // thread has seen every failure.
+    // thread has seen the failure.
     bool failed = false;
   };
   std::shared_ptr<PendingWrites> m_pendingWrites = std::make_shared<PendingWrites>();
@@ -436,8 +436,8 @@ private:
   std::unordered_set<std::string> m_evictAfterWrite;
   // Payloads queued but not yet confirmed written.
   std::unordered_set<std::string> m_queuedPayloads;
-  // Write completions of the current generation not yet run on the main thread.
-  int m_outstandingCompletions = 0;
+  // The saved history has been read, or is to be replaced: before that a write would lose it.
+  bool m_storeRead = false;
   // Storage jobs whose completion has not run on the main thread.
   int m_storageJobs = 0;
   // Counts openPersistence calls; a completed open applies only when it is the newest.

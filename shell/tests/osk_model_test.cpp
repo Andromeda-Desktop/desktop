@@ -1,6 +1,7 @@
 #include "core/input/key_modifiers.h"
 #include "shell/osk/osk_model.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cmath>
 #include <linux/input-event-codes.h>
@@ -508,7 +509,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(osk_model) {
   checkRing();
   checkNepaliShortcut();
   checkAccents();

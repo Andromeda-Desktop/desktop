@@ -86,6 +86,8 @@ namespace andromeda {
     virtual void otherInputUsed() = 0;
     // A lock client was granted the lock and the desktop still shows: key presses belong to nobody.
     [[nodiscard]] virtual bool lockPending() const = 0;
+    // The login screen's last picture covers the desktop: input can be the rest of a password and belongs to nobody.
+    [[nodiscard]] virtual bool desktopCovered() const = 0;
 
     // The user's answer to the confirmation panel, for what it asked.
     virtual void requestSessionExit() = 0;

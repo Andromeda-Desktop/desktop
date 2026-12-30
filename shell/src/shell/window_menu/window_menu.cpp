@@ -16,6 +16,7 @@
 #include "render/scene/node.h"
 #include "shell/panel/panel_manager.h"
 #include "system/window_rules_service.h"
+#include "tokens/menu.h"
 #include "ui/controls/context_menu.h"
 #include "ui/style.h"
 #include "wayland/layer_surface.h"
@@ -290,7 +291,7 @@ void WindowMenu::openPopup() {
   m_menu->open({
       .entries = std::move(rows),
       .minMenuWidth = Tokens::componentMenuFixedWidth * scale,
-      .maxMenuWidth = Style::menuAutoMaxWidth * scale,
+      .maxMenuWidth = Tokens::componentMenuMaxWidth * scale,
       .contentScale = scale,
       .maxVisible = 32,
       .anchor = {.x = 0, .y = 0, .width = 1, .height = 1},

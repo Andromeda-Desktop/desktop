@@ -1,5 +1,6 @@
 #include "dbus/network/enterprise_cert_store.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdint>
 #include <cstdlib>
@@ -27,7 +28,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(enterprise_cert_store) {
   const fs::path root = fs::temp_directory_path() / ("cert-store-test-" + std::to_string(::getpid()));
   fs::remove_all(root);
   fs::create_directories(root);

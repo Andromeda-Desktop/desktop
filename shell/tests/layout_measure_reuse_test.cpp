@@ -5,6 +5,7 @@
 #include "render/core/renderer.h"
 #include "render/core/texture_manager.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/label.h"
 #include "ui/controls/separator.h"
@@ -18,8 +19,6 @@
 #include <random>
 #include <string>
 #include <vector>
-
-std::unique_ptr<TextureManager> createDefaultTextureManager() { return nullptr; }
 
 namespace {
 
@@ -277,7 +276,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(layout_measure_reuse) {
   StubRenderer renderer;
   long reusedMeasures = 0;
   long freshMeasures = 0;

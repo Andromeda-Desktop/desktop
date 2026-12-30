@@ -8,6 +8,7 @@
 #include "scripting/plugin_runtime_context.h"
 #include "scripting/script_api_context.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <filesystem>
@@ -59,7 +60,7 @@ end
 
 } // namespace
 
-int main() {
+TEST_MAIN(plugin_launcher_provider) {
   i18n::Service::instance().init("en");
   const auto dir = std::filesystem::temp_directory_path() / std::format("plugin-launcher-{}", getpid());
   std::filesystem::create_directories(dir);

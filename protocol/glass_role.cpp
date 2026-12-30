@@ -15,7 +15,7 @@ namespace glass {
         {.white = {.07F, .49F, 1.35F, 1.8F},.black = {.52F, .98F, 1.35F, 1.4F}, .blur = 4.4F, .bezel = 20, .bend = 130, .rim = 1, .shadow = .30F},
         {.white = {.09F, .42F, 1.4F, 1.75F},.black = {.60F, .98F, 1.4F, 1.4F}, .blur = 5.7F, .bezel = 13, .bend = 80, .rim = .9F, .shadow = .26F},
         {.white = {.15F, .20F, 1.0F, 1.0F}, .black = {.93F, .97F, 1.0F, 1.0F}, .blur = 16.0F, .bezel = 0, .bend = 0, .rim = .35F, .shadow = .22F},
-        {.white = {.02F, .31F, 1.35F, 2.2F}, .black = {.54F, 1.65F, 1.50F, .80F}, .blur = 4.0F, .bezel = 10, .bend = 100, .rim = 1.6F, .shadow = .18F},
+        {.white = {.02F, .48F, 1.2F, 2.6F}, .black = {.35F, 1.31F, 1.15F, 1.30F}, .blur = 1.4F, .bezel = 12, .bend = 140, .rim = 2.1F, .shadow = .28F},
     }};
 
     // The dark glass of a role that chooses at open, with all its smoke.

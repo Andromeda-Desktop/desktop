@@ -2,6 +2,7 @@
 #include "notes/capture.h"
 #include "notes/index.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <atomic>
 #include <chrono>
@@ -367,7 +368,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(notes_capture) {
   std::setlocale(LC_ALL, "C.UTF-8");
   setenv("TZ", "UTC", 1);
   tzset();
@@ -381,4 +382,5 @@ int main() {
   namesWhereItCanGo();
   model();
   std::puts("notes_capture: ok");
+  return 0;
 }

@@ -1,4 +1,5 @@
 #include "system/cpu_freq.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -36,7 +37,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(cpu_freq) {
   char dirTemplate[] = "/tmp/noctalia_cpu_freq_test_XXXXXX";
   char* dir = mkdtemp(dirTemplate);
   if (dir == nullptr)

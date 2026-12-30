@@ -1,5 +1,6 @@
 #include "i18n/i18n_service.h"
 #include "time/time_format.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cstdint>
@@ -37,7 +38,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(time_format) {
   using namespace std::chrono;
 
   i18n::Service::instance().init("en");

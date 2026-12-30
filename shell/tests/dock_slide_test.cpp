@@ -4,6 +4,7 @@
 #include "config/config_types.h"
 #include "dock/dock_geometry.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/shadow_style.h"
 #include "wayland/surface.h"
 
@@ -194,7 +195,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(dock_slide) {
   checkDockPastHidingBar(DockEdge::Bottom, "bottom");
   checkDockPastHidingBar(DockEdge::Top, "top");
   checkDockPastHidingBar(DockEdge::Left, "left");
