@@ -4,6 +4,7 @@ release_assets() {
   local missing=()
   shift
   (($#)) || return 0
+  local attempt
   for attempt in 1 2; do
     missing=()
     id=$(gh api "repos/$repo/releases/tags/$tag" --jq '.id') || return 1
