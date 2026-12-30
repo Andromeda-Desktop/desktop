@@ -12,6 +12,7 @@
 #include "config/config_types.h"
 #include "config/theme_settings.h"
 #include "shell/greeter/greeter_sync_settings.h"
+#include "core/files/wallpaper_library.h"
 #include "core/log.h"
 #include "core/process/process.h"
 #include "core/shared_worker.h"
@@ -1358,6 +1359,10 @@ namespace {
       const bool logindOnSystemBus
   ) {
     const Config& c = configService.config();
+    // A wallpaper of our own that moves has a still for each appearance.
+    const auto still = [light = resolvedThemeMode == "light"](const std::string& path) {
+      return wallpaper_library::themed(path, light);
+    };
     SyncSnapshot s{
         .themeMode = std::string(resolvedThemeMode),
         .shell = c.shell,
@@ -1373,12 +1378,15 @@ namespace {
         .clockInkTo = g_clockInkTo,
         .hasPlatform = platform != nullptr,
         .outputWallpaperSources = outputWallpaperSources(configService),
-        .defaultWallpaper = wallpaperChoices(configService).getDefaultWallpaperPath(),
+        .defaultWallpaper = still(wallpaperChoices(configService).getDefaultWallpaperPath()),
         .greeterSyncWallpaper = wallpaperChoices(configService).getGreeterSyncWallpaperPath(),
         .bakesInFlight = g_bakesInFlight,
         .inSessionPolkit = polkit_session::likelySupportsInSessionPolkitAgent(logindOnSystemBus),
         .greeterScreens = {},
     };
+    for (auto& [connector, path] : s.outputWallpaperSources) {
+      path = still(path);
+    }
     if (platform != nullptr) {
       for (const auto& output : platform->outputs()) {
         const std::pair size{output.effectiveLogicalWidth(), output.effectiveLogicalHeight()};
@@ -1399,10 +1407,10 @@ namespace {
     }
     if (const std::string& lock = lockscreenSettings(c).wallpaper;
         !lock.empty() && lock_wallpaper::liveType(lock).empty()) {
-      s.lockWallpaper = FileUtils::expandUserPath(lock).string();
+      s.lockWallpaper = still(FileUtils::expandUserPath(lock).string());
     }
     for (const auto& [connector, path] : wallpaperChoices(configService).monitorWallpaperPaths()) {
-      s.connectorWallpapers.emplace(connector, wallpaperChoices(configService).getWallpaperPath(connector));
+      s.connectorWallpapers.emplace(connector, still(wallpaperChoices(configService).getWallpaperPath(connector)));
     }
     return s;
   }

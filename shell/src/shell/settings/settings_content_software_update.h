@@ -8,6 +8,7 @@
 
 class Flex;
 class SoftwareUpdateService;
+enum class SoftwareUpdateChannel;
 
 namespace settings {
 
@@ -29,6 +30,7 @@ namespace settings {
     std::function<void(const std::string& title, const std::string& what)> openDetail;
     std::function<void(const std::string& text)> copy;
     std::function<void(bool on)> setCheckDaily;
+    std::function<void(SoftwareUpdateChannel)> setChannel;
     // Shows or hides the technical text of a failure; `failure` is the key addSoftwareUpdate takes back.
     std::function<void(const std::string& failure)> toggleDetails;
   };

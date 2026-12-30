@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: tools/quiet.sh build <module> [--force]   module: compositor shell portal files player viewer editor calculator time store notes markup wallpaper system link
+# Usage: tools/quiet.sh build <module> [--force]
 #        tools/quiet.sh test <module> [filter] [--force]
 #        tools/quiet.sh check   tests each module that differs from its green record
 #        tools/quiet.sh configure <module>   sets up the module's build dir under its dir lock
@@ -138,16 +138,21 @@ run() {
 }
 
 cargo_dir() { case $1 in system) echo system ;; link) echo link ;; *) return 1 ;; esac; }
+is_app() { [[ " $apps " == *" $1 "* && -n $1 ]]; }
 meson_dir() {
   case $1 in
-    shell | portal | files | player | viewer | editor | terminal | calculator | time | store | notes | markup | wallpaper | andromeda-preview) echo build ;;
+    shell | portal | andromeda-preview) echo build ;;
     compositor) echo compositor/build-debug ;;
     andromeda-app-kit | indexer) echo "$1/build" ;;
-    *) return 1 ;;
+    *) is_app "$1" && echo build ;;
   esac
 }
-modules="compositor shell portal files player viewer editor terminal calculator time store notes markup wallpaper andromeda-app-kit andromeda-preview indexer system link"
-[ -z "${QUIET_FAKE:-}" ] || modules=fake
+if [[ -n ${QUIET_FAKE:-} ]]; then
+  apps= modules=fake
+else
+  apps=$(python3 tools/app_definition.py build-apps) || exit 1
+  modules="compositor shell portal $apps andromeda-app-kit andromeda-preview indexer system link"
+fi
 
 # configure <module>: sets up the module's build dir once under its dir lock in a tree that has none.
 configure() {
@@ -169,7 +174,16 @@ configure() {
     case $m in
       compositor) (cd "$m" && DESKTOP_BUILD_DIR_HELD=$asked just configure debug) ;;
       andromeda-app-kit | indexer) DESKTOP_BUILD_DIR_HELD=$asked tools/build.sh meson setup "$dir" "$m" ;;
-      *) tools/build-libghostty.sh && DESKTOP_BUILD_DIR_HELD=$asked tools/build.sh meson setup "$dir" --buildtype=debugoptimized -Dtests=enabled ;;
+      *)
+        # clang takes a third more time for the shell's files and half of GCC's memory (shell/meson.build). Below 12 GB
+        # tools/build.sh can run so few GCC jobs that clang is faster.
+        # The compiler holds for every part of the folder, so each module that can set it up picks the same one.
+        if [[ -z ${CC:-}${CXX:-} ]] && command -v clang++ > /dev/null &&
+          (($(awk '$1 == "MemTotal:" { print int($2 / 1024) }' /proc/meminfo) < 12000)); then
+          export CC=clang CXX=clang++
+        fi
+        tools/build-libghostty.sh && DESKTOP_BUILD_DIR_HELD=$asked tools/build.sh meson setup "$dir" --buildtype=debugoptimized -Dtests=enabled
+        ;;
     esac 9>&-
   ) 9>"$dirlock"
 }
@@ -365,14 +379,13 @@ module_dirs() {
     shell) echo shell andromeda-ui andromeda-services protocol ;;
     portal) echo portal protocol ;;
     files | player | viewer | editor) echo "apps/$1" andromeda-preview andromeda-app-kit andromeda-services andromeda-ui protocol ;;
-    calculator | time | store | notes | wallpaper) echo "apps/$1" andromeda-app-kit andromeda-services andromeda-ui protocol ;;
     markup) echo "apps/$1" libdesk-markup andromeda-app-kit andromeda-services andromeda-ui protocol ;;
-    terminal) echo apps/terminal andromeda-app-kit andromeda-services andromeda-ui protocol ;;
     andromeda-app-kit) echo andromeda-app-kit andromeda-services andromeda-ui protocol motion ;;
     andromeda-preview) echo andromeda-preview andromeda-app-kit andromeda-services andromeda-ui protocol motion ;;
     indexer) echo indexer ;;
     system | link) echo "$1" ;;
     fake) echo "${QUIET_FAKE_SRC:?}" ;;
+    *) is_app "$1" && echo "apps/$1" andromeda-app-kit andromeda-services andromeda-ui protocol ;;
   esac
 }
 
@@ -537,6 +550,12 @@ case ${1:-} in
   parse-build) parse_build "$2" "$3" ;;
   parse-meson) parse_meson "$2" ;;
   parse-cargo) parse_cargo "$2" "$3" ;;
+  report-meson)
+    json=$3 log=$4 rc=$5
+    [ -s "$json" ] || { fallback "$log"; echo "test $2: FAILED (no test ran) log=$log"; exit 1; }
+    out=$(parse_meson "$json")
+    full_run=1 summarize "$2" "$log" "$rc" "$out" "${6:-.}"
+    ;;
   report-cargo) report_cargo "$2" "$3" "$4" "$5" ;;
   *) echo "usage: tools/quiet.sh build|test <module> [filter] [--force] | check | configure <module>"; exit 2 ;;
 esac

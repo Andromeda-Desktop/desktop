@@ -40,7 +40,9 @@ namespace {
   }
 } // namespace
 
-Appearance::Appearance(SessionBus& bus, std::function<void()> changed) : m_bus(bus), m_changed(std::move(changed)) {
+Appearance::Appearance(SessionBus& bus, std::function<void()> changed, std::optional<double> uiScale)
+    : m_bus(bus), m_changed(std::move(changed)), m_uiScale(uiScale.value_or(1.0)), m_portalUiScale(!uiScale) {
+  m_applied.uiScale = m_uiScale;
   const auto onChanged = [this](bool backend) {
     return [this, backend](const std::string& ns, const std::string& key, const sdbus::Variant& raw) {
       onSettingChanged(backend, ns, key, unwrap(raw));
@@ -342,7 +344,9 @@ bool Appearance::take(const std::string& ns, const std::string& key, const sdbus
       return false;
     }
     if (key == "ui-scale") {
-      m_uiScale = scale;
+      if (m_portalUiScale) {
+        m_uiScale = scale;
+      }
     } else if (key == "text-scale") {
       m_textScale = scale;
     } else {
@@ -369,6 +373,12 @@ bool Appearance::take(const std::string& ns, const std::string& key, const sdbus
     return false;
   }
   return true;
+}
+
+void Appearance::setUiScale(double scale) {
+  m_portalUiScale = false;
+  m_uiScale = scale;
+  apply();
 }
 
 void Appearance::setScheme(ColorScheme scheme) {

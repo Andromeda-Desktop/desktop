@@ -1722,6 +1722,7 @@ message = [
   "own-files.json",
   "own.json",
   "package.json",
+  "pacman.conf",
   "picture-text-models.toml",
   "plugin.toml",
   "power.toml",

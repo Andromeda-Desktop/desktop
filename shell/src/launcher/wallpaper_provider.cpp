@@ -38,9 +38,7 @@ namespace {
     };
 
     std::error_code ec;
-    if (const auto own = wallpaper_library::bundled(); std::filesystem::exists(own, ec)) {
-      add(own);
-    }
+    std::ranges::for_each(wallpaper_library::ours(), add);
     // The chosen folder, and what every picker offers beside it.
     for (const std::filesystem::path& folder :
          {directory, wallpaper_library::addedDirectory(), wallpaper_library::packagedDirectory()}) {

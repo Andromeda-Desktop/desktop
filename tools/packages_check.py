@@ -154,7 +154,7 @@ def scan(paths):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('base', choices=['arch', '26.04', 'testing'])
+    parser.add_argument('base', choices=['arch', '26.04', 'mint', 'pop', 'testing'])
     parser.add_argument('action', choices=['list', 'snapshot', 'audit', 'scan'])
     parser.add_argument('--directory', type=Path, default=Path('/packages'))
     parser.add_argument('--before', type=Path)

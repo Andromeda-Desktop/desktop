@@ -58,13 +58,17 @@ Wallpapers can be PNG, JPEG, WebP, JPEG XL, BMP, GIF, HEIC, HEIF, AVIF, or SVG f
 
 ### Live wallpapers
 
+**Sakura** comes with Andromeda: cherry blossoms in a wind that bends the branches, the thin twigs most, and carries the petals along. It shows a day with the light appearance and a night with the dark one. It plays with `fill_mode = "crop"`; the other modes show its still picture.
+
 An SVG that moves plays as a wallpaper, on the desktop and on the lock screen. The pickers mark it with a small play sign.
 
-It moves by SMIL: `animateTransform` (translate, rotate and scale) and `animate` of `opacity`, with `repeatCount="indefinite"`. Everything else in the file, CSS animations and scripts included, stands still as in a viewer that knows no animation. Nothing outside the file is opened.
+An SVG moves by SMIL: `animateTransform` (translate, rotate and scale) and `animate` of `opacity`, with `repeatCount="indefinite"`. Everything else in the file, CSS animations and scripts included, stands still as in a viewer that knows no animation. Nothing outside the file is opened.
 
-The file is drawn once, in the background. After that a frame only moves its parts, and lines, circles and ellipses stay sharp at any turn. A frame is drawn only when something moved by about half a pixel, so a slow wallpaper draws a few times a second, and at most 15 on battery. Nothing is drawn while windows cover the wallpaper, while the screen is off, behind the lock screen, in power saver (`pause_in_power_saver`) or with Reduce Motion on.
+The file is drawn once, in the background. After that a frame only moves its parts, and lines, circles and ellipses stay sharp at any turn. A frame is drawn only when something moved by about half a pixel, so a slow wallpaper draws a few times a second.
 
-`center`, `repeat` and `span` show the still picture.
+Every live wallpaper draws at most 15 frames a second on battery. Nothing is drawn while windows cover the wallpaper, while the screen is off, behind the lock screen, in power saver (`pause_in_power_saver`) or with Reduce Motion on.
+
+`center`, `repeat` and `span` show the still picture of an SVG.
 
 ### Fill modes
 

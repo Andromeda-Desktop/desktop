@@ -6,6 +6,7 @@ tools/build-targets.py test <build-dir> [--module <name>] [filter]        what t
 tools/build-targets.py stamp <build-dir> --module <name> [--kind b|test]  output files and mtimes for one module
 tools/build-targets.py suites <module>                                    meson test suites owned by one module
 tools/build-targets.py suite-args <build-dir> <module>                    --suite/--no-suite args for meson test
+test and suite-args take --suites "<suite> ..." in place of the module's own suites.
 
 Exit 3: a meson.build is newer than build.ninja; build the target build.ninja, then ask again.
 Prints nothing when no test matches: the caller decides whether to skip or fall back.
@@ -37,9 +38,13 @@ def module_suites(module: str) -> tuple[str, ...]:
     return MODULE_SUITES.get(module, (module,))
 
 
-def test_in_module(test: dict, module: str) -> bool:
-    wanted = set(module_suites(module))
+def test_in_suites(test: dict, suites: tuple[str, ...]) -> bool:
+    wanted = set(suites)
     return any(s.partition(":")[0] in wanted for s in test["suite"])
+
+
+def test_in_module(test: dict, module: str) -> bool:
+    return test_in_suites(test, module_suites(module))
 
 
 def matches(test: dict, pattern: str) -> bool:
@@ -89,10 +94,11 @@ def print_stamp(build: Path, targets: list[dict], tests: list[dict], module: str
         print(f"{os.path.relpath(f, build)} {st.st_mtime_ns}")
 
 
-def parse_args(argv: list[str]) -> tuple[list[str], str | None, str]:
+def parse_args(argv: list[str]) -> tuple[list[str], str | None, str, tuple[str, ...]]:
     pos: list[str] = []
     module: str | None = None
     kind = "test"
+    suites: tuple[str, ...] = ()
     i = 0
     while i < len(argv):
         if argv[i] == "--module" and i + 1 < len(argv):
@@ -101,21 +107,24 @@ def parse_args(argv: list[str]) -> tuple[list[str], str | None, str]:
         elif argv[i] == "--kind" and i + 1 < len(argv):
             kind = argv[i + 1]
             i += 2
+        elif argv[i] == "--suites" and i + 1 < len(argv):
+            suites = tuple(argv[i + 1].split())
+            i += 2
         else:
             pos.append(argv[i])
             i += 1
-    return pos, module, kind
+    return pos, module, kind, suites
 
 
 def main() -> None:
-    pos, module, kind = parse_args(sys.argv[1:])
+    pos, module, kind, suites = parse_args(sys.argv[1:])
     job = pos[0]
     if job == "suites":
         print("\n".join(module_suites(pos[1])))
         return
     build = Path(pos[1]).resolve()
     if job == "suite-args":
-        suites = module_suites(pos[2])
+        suites = suites or module_suites(pos[2])
         suite_set = set(suites)
         args = [a for s in suites for a in ("--suite", s)]
         # Meson's --suite name also matches sub-suites (<other>:<name>), such as shell:wallpaper for wallpaper.
@@ -138,6 +147,8 @@ def main() -> None:
     else:
         pattern = pos[2] if len(pos) > 2 else ""
         eligible_tests = tests if module is None else [t for t in tests if test_in_module(t, module)]
+        if suites:
+            eligible_tests = [t for t in eligible_tests if test_in_suites(t, suites)]
         needed = {d for t in eligible_tests if matches(t, pattern) for d in t["depends"]}
         wanted = [t for t in targets if t["id"] in needed]
     names = outputs(build, wanted)

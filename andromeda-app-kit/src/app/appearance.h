@@ -25,11 +25,13 @@ namespace sdbus {
 // each change so windows rebuild.
 class Appearance {
 public:
-  Appearance(SessionBus& bus, std::function<void()> changed);
+  // uiScale: the window system's, when it names one; then the portal's ui-scale does not count.
+  Appearance(SessionBus& bus, std::function<void()> changed, std::optional<double> uiScale = std::nullopt);
   ~Appearance();
+  void setUiScale(double scale); // from the window system, as above
   // Reduced motion, animations off or battery saver: decorative motion (theme scenes) stays still.
   [[nodiscard]] bool holdMotion() const noexcept { return m_reducedMotion || m_animationSpeed == 0.0 || m_powerSaver; }
-  // org.andromeda.appearance ui-scale and text-scale from the shell; 1 until it publishes them.
+  // The window system's scale, else org.andromeda.appearance ui-scale, and its text-scale; 1 until they are published.
   [[nodiscard]] float uiScale() const noexcept { return static_cast<float>(m_uiScale); }
   [[nodiscard]] float textScale() const noexcept { return static_cast<float>(m_textScale); }
   // org.gnome.desktop.interface clock-format; 24 hours until the desktop publishes it.
@@ -81,6 +83,7 @@ private:
   bool m_powerSaver = false;
   double m_accent[3] = {0.0, 0.0, 0.0};
   double m_uiScale = 1.0;
+  bool m_portalUiScale = true; // false once the window system named one
   double m_textScale = 1.0;
   double m_cornerRadiusScale = 1.0;
   std::string m_language; // empty: the locale environment

@@ -18,6 +18,7 @@
 #include <span>
 
 struct GalaxyDraw;
+struct LiveArtDraw;
 struct LiveSceneDraw;
 
 class GlSharedContext;
@@ -293,6 +294,7 @@ public:
   virtual void drawTextureShader(const TextureShaderDraw& draw) = 0;
   virtual void drawGalaxy(const GalaxyDraw& draw) = 0;
   virtual void drawLiveScene(const LiveSceneDraw& draw) = 0;
+  virtual void drawLiveArt(const LiveArtDraw& draw) = 0;
   virtual void drawFullscreenTexture(TextureId texture, bool flipY) = 0;
   virtual void drawFullscreenTint(Color color) = 0;
   virtual void drawFramebufferBlur(

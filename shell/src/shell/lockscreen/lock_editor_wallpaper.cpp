@@ -13,6 +13,7 @@
 #include "ui/style.h"
 
 #include <algorithm>
+#include <iterator>
 #include <cmath>
 #include <filesystem>
 #include <format>
@@ -116,10 +117,9 @@ std::vector<LockEditorWallpaper::Item> LockEditorWallpaper::items(int tab, const
     }
     std::sort(files.begin() + first, files.end());
   };
-  std::error_code error;
   addFrom(wallpaper_library::addedDirectory());
-  if (const auto own = wallpaper_library::bundled(); tab == 0 && std::filesystem::exists(own, error)) {
-    files.push_back(own);
+  if (tab == 0) {
+    std::ranges::copy(wallpaper_library::ours(), std::back_inserter(files));
   }
   addFrom(wallpaper_library::packagedDirectory());
   addFrom(directory);
@@ -128,7 +128,7 @@ std::vector<LockEditorWallpaper::Item> LockEditorWallpaper::items(int tab, const
     list.push_back({
         .kind = tab == 0 ? Item::Kind::Image : video ? Item::Kind::Video : Item::Kind::Shader,
         .value = file.string(),
-        .name = file.stem().string(),
+        .name = std::filesystem::path(wallpaper_library::displayName(file)).stem().string(),
     });
   }
   return list;

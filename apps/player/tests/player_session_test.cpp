@@ -80,6 +80,11 @@ int main(int argc, char** argv) {
            return !a.state().paused && a.state().position > 0.1 && a.state().queueCount == 2
                && std::ranges::contains(a.state().outputs, "auto", &MpvPlayer::Output::id);
          })) {
+    const auto& state = a.state();
+    std::println(
+        stderr, "paused {}, position {}, queue {}, soundless {}, output {}, {} outputs", state.paused, state.position,
+        state.queueCount, state.soundless, state.output, state.outputs.size()
+    );
     return 1;
   }
 

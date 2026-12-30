@@ -123,6 +123,47 @@ pub async fn check(db: &Path) -> Result<(Vec<Update>, Vec<Update>)> {
     relist(db).await
 }
 
+pub async fn waiting_for_stable(db: &Path) -> Result<bool> {
+    let index = andromeda_update::repo::apt_index(&db.join("lists"))?;
+    let mut versions: HashMap<&str, Vec<&str>> = HashMap::new();
+    for package in index.split("\n\n") {
+        let name = package.lines().find_map(|line| line.strip_prefix("Package: "));
+        let version = package.lines().find_map(|line| line.strip_prefix("Version: "));
+        if let (Some(name), Some(version)) = (name, version) {
+            versions.entry(name).or_default().push(version);
+        }
+    }
+    let installed = Command::new("dpkg-query")
+        .args(["-W", "-f=${db:Status-Status} ${Package} ${Version}\n"])
+        .output()
+        .await
+        .context("dpkg-query")?;
+    anyhow::ensure!(installed.status.success(), "dpkg-query: {}", String::from_utf8_lossy(&installed.stderr).trim());
+    for line in String::from_utf8_lossy(&installed.stdout).lines() {
+        let mut fields = line.split_ascii_whitespace();
+        let (Some("installed"), Some(name), Some(version)) = (fields.next(), fields.next(), fields.next()) else {
+            continue;
+        };
+        let Some(available) = versions.get(name) else { continue };
+        let mut ahead = true;
+        for candidate in available {
+            let result = Command::new("dpkg").args(["--compare-versions", version, "gt", candidate]).status().await?;
+            match result.code() {
+                Some(0) => {}
+                Some(1) => {
+                    ahead = false;
+                    break;
+                }
+                _ => bail!("dpkg --compare-versions failed for {name}"),
+            }
+        }
+        if ahead {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// What is left of the last check's list after packages changed, from its lists in `db`; nothing is downloaded.
 pub async fn relist(db: &Path) -> Result<(Vec<Update>, Vec<Update>)> {
     let sim = apt_get(db, &["-s", "dist-upgrade"]).await?;

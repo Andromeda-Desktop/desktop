@@ -39,7 +39,7 @@ RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-
   libqalculate-dev libqrencode-dev libsodium-dev libzxing-dev libwebp-dev libxml2-dev libcups2-dev libmd4c-dev \
   libmpv-dev nlohmann-json3-dev libpolkit-agent-1-dev libpolkit-gobject-1-dev libpoppler-glib-dev libqpdf-dev libgnutls28-dev libsndfile1-dev \
   libsqlite3-dev libtomlplusplus-dev libcrypt-dev libglycin-2-dev libpam0g-dev \
-  libalpm-dev libdbus-1-dev libssl-dev libtree-sitter-dev libflatpak-dev mold
+  libalpm-dev libarchive-tools libdbus-1-dev libssl-dev libtree-sitter-dev libflatpak-dev mold
 EOF
 # UBUNTU_IMAGE_ONLY=1: only the image, for tools/ubuntu-e2e.sh (the e2e workflow).
 [ -z "${UBUNTU_IMAGE_ONLY:-}" ] || exit 0
@@ -76,7 +76,8 @@ take_libghostty "$OUT/src" "$CACHE/target"
 run libghostty tools/build-libghostty.sh
 keep_libghostty "$OUT/src" "$CACHE/target"
 # The shell, the portal, the preview and every app. -k0: one run shows every compile error, not only the first.
-run apps "meson setup --prefix=/usr build . && ninja -k0 -C build"
+apps=$(python3 "$OUT/src/tools/app_definition.py" build-apps)
+run apps "meson setup --prefix=/usr -Dparts=shell,portal,${apps// /,} build . && ninja -k0 -C build"
 run indexer "meson setup --prefix=/usr indexer/build indexer && ninja -C indexer/build"
 # rten needs a newer Rust than the 1.93 of Ubuntu 26.04 (debian/rules).
 run system "export PATH=/usr/lib/rust-1.97/bin:\$PATH; cd system && cargo build --release --offline 2>/dev/null || cargo build --release"

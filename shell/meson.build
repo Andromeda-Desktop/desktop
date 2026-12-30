@@ -1096,19 +1096,27 @@ _noctalia_source_paths = [
   'src/ipc/cli.cpp',
 ]
 
+# `just build shell` uses clang on a computer with little memory, `just quick` wherever it is installed; packages use GCC.
+# Clang takes a third to a half of GCC's memory: it loads from a precompiled header only what a file uses, and the header
+# brings its templates compiled. All its files share the header's flags, so none compiles for size.
+_clang_build = cpp.get_id() == 'clang'
 # Code that runs on a user action or a rare event compiles for size: -Os halves its code at no measured cost. Frame,
 # layout, start-up and search paths stay at the build's level; debug builds stay unoptimised.
-_noctalia_cold_args = get_option('optimization') in ['0', 'g'] ? [] : ['-Os']
-# The quick build (just quick <feature>) compiles without optimization and reads the standard headers once.
+_noctalia_cold_args = get_option('optimization') in ['0', 'g'] or _clang_build ? [] : ['-Os']
+# The quick build (just quick <feature>) compiles without optimization.
 _quick_build = get_option('optimization') == '0'
-# With clang it takes a third to a half of GCC's memory: clang loads from a precompiled header only what a file uses, and
-# the header brings its templates compiled.
-_quick_clang = _quick_build and meson.get_compiler('cpp').get_id() == 'clang'
-_quick_args = _quick_build and not _quick_clang ? ['--param=ggc-min-expand=1000', '--param=ggc-min-heapsize=1048576'] : []
-# ccache cannot reuse a file whose precompiled header holds a time.
+# These builds read the standard headers once, from a precompiled header. With GCC that saves time only without
+# optimization.
+_shared_pch = _quick_build or _clang_build
+_quick_args = _quick_build and not _clang_build ? ['--param=ggc-min-expand=1000', '--param=ggc-min-heapsize=1048576'] : []
 # What GCC's -Wconversion leaves out, and a C name for a function that only the shell and its plug-in call.
-_quick_args += _quick_clang ? ['-Wno-sign-conversion', '-Wno-return-type-c-linkage'] : []
-_quick_pch_args = _quick_clang ? ['-fpch-instantiate-templates', '-Xclang', '-fno-pch-timestamp'] : []
+_quick_args += _clang_build ? ['-Wno-sign-conversion', '-Wno-return-type-c-linkage'] : []
+# ccache cannot reuse a file whose precompiled header holds a time. The header also holds the full paths of what it read,
+# so the build folder is part of its command: ccache, which treats all worktrees as one folder, keeps one for each.
+_quick_pch_args = _clang_build ? [
+  '-fpch-instantiate-templates', '-Xclang', '-fno-pch-timestamp',
+  '-DANDROMEDA_PCH_DIR="' + meson.current_build_dir() + '"',
+] : []
 _noctalia_cold_dirs = ['src/shell/settings/', 'src/calendar/', 'src/compositors/', 'src/dbus/']
 # The shell's features, each one file in src/app/features (src/app/shell_feature.h). A pointer event goes to the first
 # that takes it.
@@ -1350,9 +1358,9 @@ _noctalia_cpp_args = [
 # stamp that changes with it.
 _pch_deps = {'std': declare_dependency(), 'feature': declare_dependency()}
 _pch_args = {'std': [], 'feature': []}
-if _quick_build
+if _shared_pch
   foreach _name : ['std', 'feature']
-    _pch_args += {_name: (_quick_clang
+    _pch_args += {_name: (_clang_build
       ? ['-include-pch', meson.current_build_dir() / ('libpch-' + _name + '.a.p') / (_name + '.h.pch')]
       : ['-fpch-preprocess', '-Winvalid-pch', '-include', _name + '.h']) + ['-include', 'pch-' + _name + '-stamp.h']}
     _pch_lib = static_library('pch-' + _name,
@@ -1430,8 +1438,8 @@ launcher_model_lib = static_library('launcher_model',
   dependencies: [desk_ui_dep, desk_system_dep],
   link_with: atomic_file_lib,
   include_directories: _noctalia_inc,
-  cpp_args: [_noctalia_cpp_args, _quick_args],
-  cpp_pch: _quick_build ? ['pch/std.h'] : [],
+  cpp_args: [_noctalia_cpp_args, _quick_args, _quick_pch_args],
+  cpp_pch: _shared_pch ? ['pch/std.h'] : [],
 )
 
 launcher_model_dep = declare_dependency(
@@ -2320,6 +2328,7 @@ if build_tests
       'image_orientation',
       'image_source_log',
       'jxl_decoder',
+      'live_art',
       'live_motion',
       'live_pace',
       'live_render',
@@ -2502,7 +2511,7 @@ if build_tests
 
   # As _feature_pch_dep, with the flags of a test program.
   _test_pch_dep = declare_dependency()
-  if _quick_build
+  if _shared_pch
     _test_pch_lib = static_library('pch-test',
       sources: files('pch/empty.cpp') + _protocol_headers,
       dependencies: noctalia_core_dep.partial_dependency(compile_args: true, includes: true, sources: true),
@@ -2515,7 +2524,7 @@ if build_tests
     _test_pch_dep = declare_dependency(
       sources: custom_target('pch-test-stamp', input: _test_pch_lib, output: 'pch-test-stamp.h', command: ['touch', '@OUTPUT@']),
       include_directories: _test_pch_lib.private_dir_include(),
-      compile_args: (_quick_clang
+      compile_args: (_clang_build
         ? ['-include-pch', meson.current_build_dir() / 'libpch-test.a.p' / 'std.h.pch']
         : ['-fpch-preprocess', '-Winvalid-pch', '-include', 'std.h']) + ['-include', 'pch-test-stamp.h'],
     )
