@@ -512,6 +512,12 @@ case ${1:-} in
   parse-build) parse_build "$2" "$3" ;;
   parse-meson) parse_meson "$2" ;;
   parse-cargo) parse_cargo "$2" "$3" ;;
+  report-meson)
+    json=$3 log=$4 rc=$5
+    [ -s "$json" ] || { fallback "$log"; echo "test $2: FAILED (no test ran) log=$log"; exit 1; }
+    out=$(parse_meson "$json")
+    full_run=1 summarize "$2" "$log" "$rc" "$out" "${6:-.}"
+    ;;
   report-cargo) report_cargo "$2" "$3" "$4" "$5" ;;
   *) echo "usage: tools/quiet.sh build|test <module> [filter] [--force] | check"; exit 2 ;;
 esac
