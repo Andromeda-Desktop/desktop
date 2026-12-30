@@ -80,6 +80,12 @@ TEST_MAIN(wallpaper_library) {
   TEST_CHECK(library::themed((sakura.parent_path() / "night.jpg").string(), true) == sakura.string());
   TEST_CHECK(library::themed(own.string(), false) == own.string());
   TEST_CHECK((library::add({sakura}, {}).files == std::vector<fs::path>{sakura}));
+  // Also by another name of the assets' folder, but not a file of the user's that is called the same.
+  fs::create_directory_symlink(own.parent_path(), root / "linked");
+  TEST_CHECK(library::isArt(root / "linked" / "live" / "sakura" / "day.jpg"));
+  fs::create_directories(root / "live" / "sakura");
+  write(root / "live" / "sakura" / "day.jpg", "a picture");
+  TEST_CHECK(!library::isArt(root / "live" / "sakura" / "day.jpg"));
   // A picture of the listed folder is set from there: a copy would show it twice.
   TEST_CHECK((library::add({folder / "hill.png"}, folder).files == std::vector<fs::path>{folder / "hill.png"}));
 

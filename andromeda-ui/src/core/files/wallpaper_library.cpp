@@ -125,7 +125,19 @@ namespace wallpaper_library {
 
   fs::path bundled() { return paths::assetPath("andromeda-wallpaper.png"); }
 
-  bool isArt(const fs::path& path) { return path.parent_path().parent_path() == paths::assetPath("live"); }
+  bool isArt(const fs::path& path) {
+    const fs::path folder = path.parent_path().parent_path();
+    if (folder.filename() != "live") {
+      return false;
+    }
+    // The assets have more than one name where they are linked into another folder.
+    static const fs::path ours = [] {
+      std::error_code ec;
+      return fs::weakly_canonical(paths::assetPath("live"), ec);
+    }();
+    std::error_code ec;
+    return folder == ours || fs::weakly_canonical(folder, ec) == ours;
+  }
 
   std::vector<fs::path> ours() {
     std::vector<fs::path> all{bundled(), paths::assetPath("live/sakura/day.jpg")};
