@@ -97,7 +97,7 @@ void FilesWindow::editPhoto(const fs::path& photo, std::shared_ptr<const PhotoEd
   if (!m_browser->editPhoto(session)) {
     return;
   }
-  offThread(m_alive, [photo] { return photo_save::open(photo, photoCodec()).transform(readyToShow); },
+  offThread(m_alive, photo, [photo] { return photo_save::open(photo, photoCodec()).transform(readyToShow); },
             [this, session, photo, left = std::move(left)](std::expected<Read, photo_save::Problem>& read) {
     if (!read) {
       if (m_browser->photoEdit() == session) {
@@ -133,7 +133,7 @@ void FilesWindow::editPhoto(const fs::path& photo, std::shared_ptr<const PhotoEd
 // A raw photo opened on the camera's own picture gets the one made from its raw data, with every edit made meanwhile.
 void FilesWindow::developPhoto(const Session& session) {
   const auto opened = std::static_pointer_cast<const photo_save::Opened>(session->source);
-  offThread(m_alive, [opened, wanted = std::weak_ptr(session)]() -> std::optional<Read> {
+  offThread(m_alive, opened->path, [opened, wanted = std::weak_ptr(session)]() -> std::optional<Read> {
     static std::mutex one; // it takes a lot of memory
     const std::scoped_lock lock(one);
     auto photo = wanted.expired() ? std::nullopt : photo_save::developed(*opened, photoCodec());
@@ -244,7 +244,8 @@ void FilesWindow::savePhoto(FileBrowser& browser, const Session& session, bool c
   browser.syncPhotoEdit();
   const auto opened = std::static_pointer_cast<const photo_save::Opened>(session->source);
   const photo_edit::Recipe recipe = session->now.recipe;
-  offThread(m_alive, [opened, recipe, copy] { return photo_save::save(*opened, recipe, copy, picturesFolder(), photoCodec()); },
+  offThread(m_alive, opened->path,
+            [opened, recipe, copy] { return photo_save::save(*opened, recipe, copy, picturesFolder(), photoCodec()); },
             [this, session, recipe](const std::expected<photo_save::Saved, photo_save::Problem>& saved) {
     session->busy = false;
     const bool closes = std::exchange(m_closeOnceSaved, false);
@@ -286,7 +287,7 @@ void FilesWindow::savePhoto(FileBrowser& browser, const Session& session, bool c
 
 void FilesWindow::undoPhotoSave(const fs::path& photo, const photo_save::Undo& undo) {
   m_toast.hide(); // its Undo was pressed
-  offThread(m_alive, [photo, undo] { return photo_save::undo(photo, undo, photoCodec()); },
+  offThread(m_alive, photo, [photo, undo] { return photo_save::undo(photo, undo, photoCodec()); },
             [this, photo](const std::expected<void, photo_save::Problem>& done) {
     if (!done) {
       showPhotoProblem(done.error(), photo);
@@ -298,7 +299,7 @@ void FilesWindow::undoPhotoSave(const fs::path& photo, const photo_save::Undo& u
 }
 
 void FilesWindow::photoToOriginal(const fs::path& photo) {
-  offThread(m_alive, [photo] { return photo_save::backToOriginal(photo); },
+  offThread(m_alive, photo, [photo] { return photo_save::backToOriginal(photo); },
             [this, photo](const std::expected<photo_save::Undo, photo_save::Problem>& back) {
     if (!back) {
       showPhotoProblem(back.error(), photo);

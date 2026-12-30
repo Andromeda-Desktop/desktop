@@ -420,7 +420,7 @@ namespace capture {
     // With no PNG from the encoder, a waiting send is answered from the file, also when its card is gone.
     if (m_waitingPngReplies.contains(id)) {
       BlockingPool::instance().run<std::string>(
-          m_alive, [source = PictureSource{.path = path, .png = nullptr, .full = nullptr}] {
+          path, m_alive, [source = PictureSource{.path = path, .png = nullptr, .full = nullptr}] {
             return encodePictureToPng(source);
           },
           [this, id](std::string bytes) { answerPngWaiters(id, bytes); }
@@ -560,8 +560,9 @@ namespace capture {
       reply({});
       return;
     }
+    const std::filesystem::path file = src.path.value_or(std::filesystem::path());
     BlockingPool::instance().run<std::string>(
-        m_alive, [src = std::move(src)] { return encodePictureToPng(src); },
+        file, m_alive, [src = std::move(src)] { return encodePictureToPng(src); },
         [reply = std::move(reply)](std::string bytes) { reply(bytes); }
     );
   }
@@ -1891,8 +1892,9 @@ namespace capture {
     view.textureReqW = pxW;
     view.textureReqH = pxH;
     const LatestRequest::Ticket ticket = view.textureRequest.begin();
+    const std::filesystem::path file = src.path.value_or(std::filesystem::path());
     BlockingPool::instance().run<ScaledImage>(
-        m_alive,
+        file, m_alive,
         [src = std::move(src), pxW, pxH] {
           ScaledImage out;
           std::expected<LoadedImageFile, std::string> loaded;

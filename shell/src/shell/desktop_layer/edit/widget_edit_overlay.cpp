@@ -2381,7 +2381,7 @@ void WidgetEditOverlay::tidyUp(const std::string& screen) {
       .screenWidth = found->width, .screenHeight = found->height, .fillMode = shown.fillMode, .span = shown.span
   };
   BlockingPool::instance().run<std::optional<desktop_edit::SubjectMask>>(
-      m_session,
+      shown.picture, m_session,
       [picture = shown.picture, view, cache = WallpaperDepth::defaultCacheDir()] {
         return readSubject(picture, view, cache);
       },

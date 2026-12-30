@@ -11,6 +11,7 @@
 #include <sdbus-c++/sdbus-c++.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <utility>
 
 namespace {
 
@@ -51,6 +52,18 @@ LinkShare::LinkShare(SessionBus& bus) : m_bus(bus) {
         kLog.debug("link transfer {} {}", id, status);
         if (transfer.finished) {
           transfer.finished(status, outcome(status, {}));
+        }
+      });
+  m_ownerWatch = NameOwnerWatch::changes(
+      m_bus.connection(), std::string(kBusName),
+      [this](const std::string& /*name*/, const std::string& oldOwner, const std::string& newOwner) {
+        if (!newOwner.empty()) {
+          refreshInfo();
+          refresh();
+        }
+        // Last: a transfer's `finished` may destroy this.
+        if (!oldOwner.empty()) {
+          failTransfers();
         }
       });
   refreshInfo();
@@ -95,6 +108,18 @@ std::string LinkShare::outcome(const std::string& status, const std::string& pho
 }
 
 void LinkShare::watch(const std::string& transferId, Transfer transfer) { m_transfers[transferId] = std::move(transfer); }
+
+void LinkShare::failTransfers() {
+  // Moved out first: a callback may start a transfer or destroy this.
+  const std::map<std::string, Transfer> lost = std::exchange(m_transfers, {});
+  const std::string message = outcome("failed", {});
+  for (const auto& [id, transfer] : lost) {
+    kLog.debug("link transfer {} lost: Link went away", id);
+    if (transfer.finished) {
+      transfer.finished("failed", message);
+    }
+  }
+}
 
 void LinkShare::cancel(const std::string& transferId) {
   m_proxy->callMethodAsync("CancelTransfer").onInterface(kInterface).withArguments(transferId).uponReplyInvoke(

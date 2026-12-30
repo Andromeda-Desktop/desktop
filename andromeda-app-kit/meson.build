@@ -274,6 +274,11 @@ test('print_dialog', _dbus_run_session,
     executable('print_dialog_test', 'tests/print_dialog_test.cpp', dependencies: desk_app_dep, cpp_args: _warnings)],
   timeout: 30,
 )
+test('link_share', _dbus_run_session,
+  args: ['--config-file=' + meson.current_source_dir() / 'tests/isolated-bus.conf', '--',
+    executable('link_share_test', 'tests/link_share_test.cpp', dependencies: desk_app_dep, cpp_args: _warnings)],
+  timeout: 30,
+)
 test('file_ops_client', _dbus_run_session,
   args: ['--', executable('file_ops_client_test', 'tests/file_ops_client_test.cpp', dependencies: desk_app_dep,
     cpp_args: _warnings)],

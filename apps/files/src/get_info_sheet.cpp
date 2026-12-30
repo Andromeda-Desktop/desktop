@@ -186,7 +186,9 @@ void GetInfoSheet::startCount() {
     return;
   }
   // Each file once (hard links share an inode) and this file system only (a mount inside is not part of the folder).
-  BlockingPool::instance().run([this, count = m_count, dirs = std::move(dirs), alive = std::weak_ptr<bool>(m_alive)] {
+  const std::vector<fs::path> counted = dirs;
+  BlockingPool::instance().run(counted, [this, count = m_count, dirs = std::move(dirs),
+                                         alive = std::weak_ptr<bool>(m_alive)] {
     const auto post = [&] {
       if (!count->posted.exchange(true)) {
         DeferredCall::callLater([this, count, alive] {

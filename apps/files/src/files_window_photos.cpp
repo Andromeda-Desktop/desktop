@@ -70,7 +70,8 @@ void FilesWindow::stepPhotoJob(const std::shared_ptr<PhotoJob>& job) {
   const int most = std::thread::hardware_concurrency() >= 4 ? 2 : 1;
   while (!job->stopped && job->running < most && job->next < job->files.size()) {
     ++job->running;
-    offThread(m_alive, [job, file = job->files[job->next++]] { return job->work(file); }, [this, job](const PhotoJob::After& after) {
+    const fs::path file = job->files[job->next++];
+    offThread(m_alive, file, [job, file] { return job->work(file); }, [this, job](const PhotoJob::After& after) {
       --job->running;
       ++job->ended;
       after();
@@ -127,7 +128,8 @@ void FilesWindow::copyEdit() {
   if (!canCopyEdit()) {
     return;
   }
-  offThread(m_alive, [photo = selectedPaths().front()] { return std::pair(photo, photo_save::keptOf(photo)); },
+  const fs::path selected = selectedPaths().front();
+  offThread(m_alive, selected, [photo = selected] { return std::pair(photo, photo_save::keptOf(photo)); },
             [this](const std::pair<fs::path, std::optional<photo_save::Kept>>& read) {
     if (!read.second || read.second->base.empty() || read.second->recipe.grade == photo_edit::Grade{}) {
       showToast(i18n::tr("files.photos.no-look", "name", read.first.filename().string()), false);
@@ -249,7 +251,8 @@ void FilesWindow::withCopies(std::vector<fs::path> paths, std::function<void(std
     then(std::move(paths), {});
     return;
   }
-  offThread(m_alive, [] { return sendFolder(); }, [this, want, paths = std::move(paths), then = std::move(then)](const fs::path& folder) mutable {
+  offThread(m_alive, {}, [] { return sendFolder(); },
+            [this, want, paths = std::move(paths), then = std::move(then)](const fs::path& folder) mutable {
     if (folder.empty()) {
       showToast(i18n::tr("files.photos.no-copies"), false);
       return;

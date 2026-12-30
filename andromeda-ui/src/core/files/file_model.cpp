@@ -61,12 +61,14 @@ namespace {
 
 // Phase 2 of a listing, shared by its worker threads and the model.
 struct FileModel::StatJob {
-  explicit StatJob(int fd, std::vector<std::shared_ptr<const FileInfo>> entries)
-      : dirFd(fd), base(std::move(entries)), claimed(std::make_unique<std::atomic<bool>[]>(base.size())) {}
+  explicit StatJob(std::filesystem::path path, int fd, std::vector<std::shared_ptr<const FileInfo>> entries)
+      : dir(std::move(path)), dirFd(fd), base(std::move(entries)),
+        claimed(std::make_unique<std::atomic<bool>[]>(base.size())) {}
   ~StatJob() { ::close(dirFd); }
   StatJob(const StatJob&) = delete;
   StatJob& operator=(const StatJob&) = delete;
 
+  const std::filesystem::path dir;
   const int dirFd;
   const std::vector<std::shared_ptr<const FileInfo>> base; // name order, as first published
   std::unique_ptr<std::atomic<bool>[]> claimed;
@@ -88,7 +90,7 @@ struct FileModel::StatJob {
     const std::size_t most = std::clamp<std::size_t>(std::thread::hardware_concurrency(), 1, kMaxStatWorkers);
     const std::size_t want = mode == Mode::Walk ? most : std::min(most, priority.size());
     for (; running < want && !finished; ++running) {
-      BlockingPool::instance().run([self] { run(self); });
+      BlockingPool::instance().run(dir, [self] { run(self); });
     }
   }
 
@@ -293,11 +295,11 @@ void FileModel::reload() {
     startWatch();
   }
   std::weak_ptr<FileModel> weak = weak_from_this();
-  BlockingPool::instance().run([weak, generation, dir = m_dir] {
+  BlockingPool::instance().run(m_dir, [weak, generation, dir = m_dir] {
     auto listing = std::make_shared<Listing>(listNames(dir));
     std::shared_ptr<StatJob> job;
     if (listing->statFd >= 0) {
-      job = std::make_shared<StatJob>(listing->statFd, listing->entries);
+      job = std::make_shared<StatJob>(dir, listing->statFd, listing->entries);
       job->model = weak;
     }
     DeferredCall::callLater([weak, generation, listing, job] {

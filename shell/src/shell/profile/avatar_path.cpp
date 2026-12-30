@@ -137,7 +137,7 @@ namespace shell {
     };
     const std::string normalizedPath = path.empty() ? std::string{} : FileUtils::normalizeWallpaperPath(path);
     BlockingPool::instance().run<Prepared>(
-        alive,
+        FileUtils::expandUserPath(normalizedPath), alive,
         [normalizedPath, prepare = accounts != nullptr] {
           if (normalizedPath.empty()) {
             return Prepared{};

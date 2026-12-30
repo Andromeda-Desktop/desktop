@@ -140,7 +140,7 @@ void ClockDepth::load(const ClockFaces& faces) {
   const bool judge = m_stale || !judged();
   m_stale = false;
   BlockingPool::instance().run<Loaded>(
-      m_alive,
+      m_key->backdrop.wallpaper, m_alive,
       [dir = m_cacheDir, key = *m_key, judge, every = judge ? faces.draw() : ClockFacesJob{}] {
         Loaded loaded;
         const auto file = WallpaperDepth::maskFileFor(dir, key.backdrop.wallpaper);

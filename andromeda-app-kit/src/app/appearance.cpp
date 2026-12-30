@@ -64,26 +64,43 @@ Appearance::Appearance(SessionBus& bus, std::function<void()> changed, std::opti
             apply();
           }
         });
+    const auto onOwner = [this](const std::string& /*name*/, const std::string& /*oldOwner*/,
+                                const std::string& newOwner) {
+      if (!newOwner.empty()) {
+        refresh();
+      }
+    };
+    m_portalOwner = NameOwnerWatch::changes(m_bus.connection(), kPortal, onOwner);
+    m_backendOwner = NameOwnerWatch::changes(m_bus.connection(), kBackend, onOwner);
   } catch (const sdbus::Error& e) {
     kLog.warn("settings portal: {}", e.getMessage());
     m_source = Keys{};
     return;
   }
-  read(false);
+  refresh();
+}
+
+Appearance::~Appearance() = default;
+
+void Appearance::refresh() {
+  const auto* table = std::get_if<Table>(&m_source);
+  read(table != nullptr && table->backend);
   readOwn(false, kWmPreferences, kButtonLayout);
   readOwn(false, kInterfaceSettings, kClockFormat);
+  readPowerSaver();
+}
+
+void Appearance::readPowerSaver() {
   m_power->callMethodAsync("Get")
       .onInterface("org.freedesktop.DBus.Properties")
       .withArguments(std::string(kPowerMonitor), std::string(kPowerSaverProperty))
       .uponReplyInvoke([this, alive = std::weak_ptr<bool>(m_alive)](std::optional<sdbus::Error> error, sdbus::Variant value) {
-        if (!alive.expired() && !error.has_value() && value.containsValueOfType<bool>() && value.get<bool>()) {
-          m_powerSaver = true;
+        if (!alive.expired() && !error.has_value() && value.containsValueOfType<bool>()) {
+          m_powerSaver = value.get<bool>();
           apply();
         }
       });
 }
-
-Appearance::~Appearance() = default;
 
 void Appearance::read(bool backend) {
   sdbus::IProxy* proxy = backend ? m_backend.get() : m_portal.get();

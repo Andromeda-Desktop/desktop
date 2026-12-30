@@ -4255,8 +4255,8 @@ void FileBrowser::subfolderMenu(const fs::path& dir, const fs::path& child, cons
   float y = 0.0F;
   Node::absolutePosition(anchor, x, y);
   y += anchor->height();
-  BlockingPool::instance().run([this, dir, child, x, y, hidden = m_options.showHidden, from = m_location,
-                                alive = std::weak_ptr<bool>(m_alive)] {
+  BlockingPool::instance().run(dir, [this, dir, child, x, y, hidden = m_options.showHidden, from = m_location,
+                                     alive = std::weak_ptr<bool>(m_alive)] {
     constexpr std::size_t kRead = 16384; // entries looked at
     constexpr std::size_t kShown = 500;
     std::vector<std::string> names;
@@ -4304,7 +4304,7 @@ void FileBrowser::readFreeSpace() {
     return;
   }
   m_freePending = true;
-  BlockingPool::instance().run([this, dir = m_location, alive = std::weak_ptr<bool>(m_alive)] {
+  BlockingPool::instance().run(m_location, [this, dir = m_location, alive = std::weak_ptr<bool>(m_alive)] {
     const auto free = freeBytes(dir);
     DeferredCall::callLater([this, dir, free, alive] {
       if (alive.expired()) {
@@ -5050,7 +5050,9 @@ void FileBrowser::startMediaWorker() {
     return;
   }
   m_mediaRunning = true;
-  BlockingPool::instance().run([this, paths = std::exchange(m_mediaWanted, {}), alive = std::weak_ptr<bool>(m_alive)] {
+  const std::vector<fs::path> files(m_mediaWanted.begin(), m_mediaWanted.end());
+  BlockingPool::instance().run(files, [this, paths = std::exchange(m_mediaWanted, {}),
+                                       alive = std::weak_ptr<bool>(m_alive)] {
     std::vector<std::pair<std::string, MediaText>> out;
     out.reserve(paths.size());
     for (const std::string& path : paths) {

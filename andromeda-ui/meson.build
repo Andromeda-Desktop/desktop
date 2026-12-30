@@ -566,6 +566,11 @@ if is_wayland and not meson.is_subproject()
   # Windows builds these two alone.
   test('poll_schedule', executable('poll_schedule_test', 'tests/poll_schedule_test.cpp', dependencies: desk_ui_dep))
   test('poll_loop', executable('poll_loop_test', 'tests/poll_loop_test.cpp', dependencies: desk_ui_dep))
+  _dbus_run_session = find_program('dbus-run-session', required: false)
+  if _dbus_run_session.found()
+    test('thumbnailer_deadline', _dbus_run_session, args: ['--',
+      executable('thumbnailer_deadline_test', 'tests/thumbnailer_deadline_test.cpp', dependencies: desk_ui_dep)])
+  endif
 
   _test_groups = {
     'test-photos': ['photo_edit', 'photo_fill', 'photo_marks', 'photo_parts', 'photo_rows', 'raw_preview'],

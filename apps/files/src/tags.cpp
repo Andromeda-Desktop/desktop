@@ -196,7 +196,7 @@ std::vector<std::string> TagIndex::unlisted(const std::vector<TagDef>& config) c
 void TagIndex::walk() {
   m_walking = true;
   const std::uint64_t walkNumber = ++m_walks;
-  BlockingPool::instance().run([weak = weak_from_this(), root = m_root, stop = m_stop, walkNumber] {
+  BlockingPool::instance().run(m_root, [weak = weak_from_this(), root = m_root, stop = m_stop, walkNumber] {
     std::map<std::string, std::vector<fs::path>> found;
     std::error_code ec;
     // One file system only: a network or removable mount under home could hang the walk or take hours. Mount points

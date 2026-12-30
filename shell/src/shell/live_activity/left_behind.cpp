@@ -127,7 +127,7 @@ void LeftBehind::downloadUsed() {
 
 void LeftBehind::readRecent() {
   BlockingPool::instance().run<std::optional<File>>(
-      m_alive,
+      recent_files::knownPaths(), m_alive,
       []() -> std::optional<File> {
         const auto recent = recent_files::entries();
         std::error_code ec;
