@@ -95,12 +95,12 @@ int main() {
     TEST_CHECK(large(photo, 20) == photo && shown().has_value() && shown()->data.front() == 10);
     TEST_CHECK(runDeferredUntil([&] { return shown()->data.front() == 20; }));
     // A size its buffer does not hold stays as it came: nothing reads past the end.
-    const auto id =manager.addOrReplace(NotificationRequest{.appName = "Chat", .summary = "Asha", .body = "Hi",
+    const auto id = manager.addOrReplace(NotificationRequest{.appName = "Chat", .summary = "Asha", .body = "Hi",
         .imageData = NotificationImageData{.width = 4096, .height = 4096, .rowStride = 4096 * 4,
                                            .data = std::vector<std::uint8_t>(16)}});
     TEST_CHECK(manager.findHistoryEntry(id)->notification.imageData->data.size() == 16);
   }
-  constexpr auto kNotOwner =std::filesystem::perms::group_all | std::filesystem::perms::others_all;
+  constexpr auto kNotOwner = std::filesystem::perms::group_all | std::filesystem::perms::others_all;
   std::filesystem::permissions(dir / "notification_history_assets", static_cast<std::filesystem::perms>(0755));
   TEST_CHECK(savesImageAsset(dir, {.width = 2, .height = 2, .rowStride = 0, .data = std::vector<std::uint8_t>(16)}));
   TEST_CHECK(
