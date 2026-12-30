@@ -136,9 +136,6 @@ out=$("$quiet" build "$build" | grep -v ': still running (' | sed 's/^cached: //
 done_parts=("build $build")
 outcome=PASS
 
-# Shell E2E scripts default to shell/build-debug; verify built build/, so point them at that binary.
-[ "$build" = shell ] && export NOCTALIA=$root/build/subprojects/shell/andromeda-shell
-
 case $test in
   '') [ -n "$scenario" ] || outcome="NO TEST" ;;
   tests/e2e/*.sh)

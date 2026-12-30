@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: tools/build.sh <command...>   e.g. tools/build.sh just build, tools/build.sh ninja -C shell/build-debug
+# Usage: tools/build.sh <command...>   e.g. tools/build.sh just build, tools/build.sh ninja -C build
 # Runs heavy builds and tests machine-wide in two slots on cores 0-11 (12-15 stay free for the desktop and the
 # sessions), each in its own memory-capped systemd scope, so systemd-oomd kills a build under memory pressure, not the
 # terminal hosting the sessions. Builds run at normal priority (user, 2026-12-11: idle priority let any busy program
