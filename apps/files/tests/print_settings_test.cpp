@@ -1,4 +1,5 @@
 #include "printing/print_settings.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <print>
@@ -22,7 +23,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(print_settings) {
   {
     const auto [ranges, error] = parsePageRanges(" 1-2, 4 ,", 4);
     expect(!error && ranges.size() == 2 && ranges[0].first == 1 && ranges[0].last == 2 && ranges[1].first == 4 &&

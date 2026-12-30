@@ -1,4 +1,5 @@
 #include "server_url.h"
+#include "tests/test_main.h"
 
 #include <print>
 #include <string>
@@ -14,7 +15,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(server_url) {
   auto smb = parseServerUrl(" smb://nas.local/Media Share ");
   expect(smb && smb->host == "nas.local" && smb->path == "/Media Share", "smb host and share");
   expect(smb && smb->uri() == "smb://nas.local/Media%20Share", "smb uri encodes the space");

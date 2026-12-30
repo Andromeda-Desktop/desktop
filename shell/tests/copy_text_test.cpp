@@ -1,7 +1,7 @@
 // What happens to the text of a picture: the clipboard and the island's notices.
 #include "fake_picture_text_client.h"
 #include "shell/live_activity/copy_text.h"
-#include "test_check.h"
+#include "tests/test_check.h"
 #include "tests/test_main.h"
 
 #include <chrono>

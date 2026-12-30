@@ -3,7 +3,7 @@
 #include "fake_picture_text_client.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_registry.h"
-#include "test_check.h"
+#include "tests/test_check.h"
 #include "tests/test_main.h"
 
 #include <string>

@@ -9,7 +9,6 @@ on:
       - "compositor/**"
       - "protocol/**"
       - "examples/effects/**"
-      - "andromeda-ui/src/render/core/picture_compose.*"
       - "tests/headless.sh"
       - "tools/build.sh"
       - "tools/scope.sh"
@@ -24,7 +23,7 @@ on:
 
 concurrency:
   # A run started by hand never cancels the push run that tools/release-ready.sh waits for.
-  group: check-compositor-${{ github.event_name }}-${{ github.ref }}
+  group: check-compositor-${{ github.event_name }}-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.run_attempt > 1 && github.run_id || '' }}
   # On main a run that started ends: a release waits for it (tools/release-ready.sh).
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 

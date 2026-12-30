@@ -1,4 +1,5 @@
 #include "platform/popup_place.h"
+#include "tests/test_main.h"
 #include "ui/controls/context_menu_popup.h"
 #include "ui/popup_chrome.h"
 
@@ -25,7 +26,7 @@ namespace {
 } // namespace
 
 // Random anchors, gravities, sizes and offsets on a 1920x1080 output with the parent anywhere on it.
-int main() {
+TEST_MAIN(popup_place) {
   std::mt19937 rng(7);
   const PopupBox bounds{.x = 0, .y = 25, .width = 1920, .height = 1055};
   auto pick = [&rng](int lo, int hi) { return std::uniform_int_distribution<int>(lo, hi)(rng); };

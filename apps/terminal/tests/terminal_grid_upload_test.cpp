@@ -1,5 +1,6 @@
 #include "render/core/texture_manager.h"
 #include "render/scene/terminal_grid_node.h"
+#include "tests/test_main.h"
 
 #include <array>
 #include <cstdio>
@@ -57,7 +58,7 @@ namespace {
 
 // Two grids on one glyph atlas. One draws a frame without glyphs the driver refused, the other sends them later: the
 // first repaints at its next commit.
-int main() {
+TEST_MAIN(terminal_grid_upload) {
   Textures textures;
   TerminalGridNode first;
   TerminalGridNode second;

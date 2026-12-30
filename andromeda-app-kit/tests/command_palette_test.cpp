@@ -4,6 +4,7 @@
 #include "render/animation/animation_manager.h"
 #include "render/core/renderer.h"
 #include "render/scene/input_area.h"
+#include "tests/test_main.h"
 #include "ui/style.h"
 
 #include <chrono>
@@ -210,7 +211,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(command_palette) {
   listsAllUnderAnEmptyText();
   staysEmptyWithoutAList();
   asksForItemsAndTheirQuery();

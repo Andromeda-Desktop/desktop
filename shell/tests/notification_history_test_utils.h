@@ -1,7 +1,7 @@
 #pragma once
 
 #include "security/encrypted_file_store.h"
-#include "test_check.h"
+#include "tests/test_check.h"
 
 #include <array>
 #include <nlohmann/json.hpp>

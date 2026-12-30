@@ -1,4 +1,5 @@
 // The photo edits of the Gallery: geometry, light and the finished pixels.
+#include "tests/test_main.h"
 #include "ui/files/photo_edit.h"
 
 #include <cmath>
@@ -310,7 +311,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(photo_edit) {
   turnsAndMirrors();
   turnsKeepTheCrop();
   dragsStopAtTheEdge();

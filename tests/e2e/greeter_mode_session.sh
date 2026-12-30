@@ -29,7 +29,7 @@ env -u WAYLAND_DISPLAY -u DISPLAY WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=
 session=$!
 wait_for "no create_session from the greeter" grep -q '"type": "create_session"' "$OUT/requests.jsonl"
 wait_for "the greeter drew no frame" grep -q 'first frame at' "$OUT/session.log"
-grep -q 'greeter: started pid=' "$OUT/session.log" || fail "andromeda did not run the greeter as its child"
+grep -q 'greeter: started command=' "$OUT/session.log" || fail "andromeda did not run the greeter as its child"
 
 wait_for "no start_session" grep -q '"type": "start_session"' "$OUT/requests.jsonl"
 wait_for "the greeter session did not end after the session start" bash -c "! kill -0 $session 2> /dev/null"

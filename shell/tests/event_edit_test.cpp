@@ -1,6 +1,6 @@
 #include "calendar/event_edit.h"
 #include "calendar/ical_parser.h"
-#include "test_check.h"
+#include "tests/test_check.h"
 #include "tests/test_main.h"
 
 #include <algorithm>

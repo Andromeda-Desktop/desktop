@@ -1,5 +1,6 @@
 // Copy Text over several pictures, with a fake service and a fake decoder.
 #include "copy_text_job.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <map>
@@ -149,7 +150,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(copy_text_job) {
   joinsPicturesInOrder();
   noTextAnywhere();
   unreadablePicturesDoNotLoseTheOthers();

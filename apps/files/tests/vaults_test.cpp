@@ -1,6 +1,7 @@
 #include "vaults.h"
 
 #include "i18n/i18n.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -32,7 +33,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(vaults) {
   i18n::Service::instance().addDomain("files", ANDROMEDA_TRANSLATIONS_DIR);
   i18n::Service::instance().setLanguage("en");
   char tmpl[] = "/tmp/files-vaults-XXXXXX";

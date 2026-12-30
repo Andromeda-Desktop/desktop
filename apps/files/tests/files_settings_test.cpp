@@ -4,6 +4,7 @@
 #include "protocols/async_file_writer.h"
 #include "protocols/settings_defaults_check.h"
 #include "protocols/settings_scopes_check.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -45,7 +46,7 @@ namespace {
   }
 } // namespace
 
-int main(int argc, char** argv) {
+TEST_MAIN(files_settings) {
   const std::string scopes = settings_scopes::problems(argc > 1 ? argv[1] : "", "files", files_settings::write({}, ""));
   expect(scopes.empty(), scopes.c_str());
   const std::string installed =
