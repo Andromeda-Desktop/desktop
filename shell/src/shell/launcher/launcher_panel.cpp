@@ -12,6 +12,9 @@
 #include "render/render_context.h"
 #include "render/render_target.h"
 #include "shell/panel/panel_surface_style.h"
+#include "tokens/launcher.h"
+#include "tokens/launcher_start.h"
+#include "tokens/page_dots.h"
 #include "ui/palette.h"
 
 LauncherPanel::LauncherPanel(ConfigService* config, AccountsService* accounts, AsyncTextureCache* asyncTextures)

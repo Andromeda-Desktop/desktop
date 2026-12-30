@@ -21,6 +21,7 @@
 #include "ui/controls/label.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/sidebar.h"
 
 #include <algorithm>
 #include <numeric>

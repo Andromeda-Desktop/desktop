@@ -21,6 +21,9 @@
 #include "ui/files/file_icon.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/check.h"
+#include "tokens/files.h"
+#include "tokens/grid.h"
 
 #include <algorithm>
 #include <ctime>

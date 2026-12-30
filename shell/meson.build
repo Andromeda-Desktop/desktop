@@ -1527,6 +1527,7 @@ shell_scripting_lib = static_library('shell_scripting',
     'src/notification/focus.cpp',
     'src/notification/notification_filter.cpp',
     'src/notification/notification_history_store.cpp',
+    'src/notification/notification_image.cpp',
     'src/notification/notification_manager.cpp',
     'src/pipewire/sound_player.cpp',
     'src/scripting/luau_host.cpp',
@@ -2546,7 +2547,7 @@ if build_tests
     timeout: 60,
   )
   test('display_gone_at_start', find_program('python3'),
-    args: [files('tests/display_gone_at_start_test.py'), noctalia_exe],
+    args: [meson.project_source_root() / '..' / 'tests' / 'display_gone_at_start_test.py', noctalia_exe, 'lock'],
     depends: [noctalia_exe, noctalia_shell_module],
     timeout: 60,
   )

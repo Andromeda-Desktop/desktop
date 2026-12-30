@@ -14,6 +14,7 @@
 #include "ui/style.h"
 #include "wayland/surface.h"
 #include "wayland/wayland_seat.h"
+#include "tokens/bar.h"
 
 #include <linux/input-event-codes.h>
 #include <utility>

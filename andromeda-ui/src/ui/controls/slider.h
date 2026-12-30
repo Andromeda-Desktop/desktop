@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/signal.h"
+#include "tokens/range.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/focus_ring.h"
 #include "ui/palette.h"
@@ -9,6 +10,16 @@
 #include <functional>
 #include <optional>
 #include <vector>
+
+namespace Style {
+
+  // Slider geometry.
+  inline constexpr float sliderDefaultWidth = 180.0F;
+  inline constexpr const float& sliderTrackHeight = Tokens::componentRangeTrack;
+  inline constexpr const float& sliderThumbSize = Tokens::componentRangeKnob;
+  inline constexpr float sliderHorizontalPadding = 2.0F;
+
+} // namespace Style
 
 class InputArea;
 class RectNode;

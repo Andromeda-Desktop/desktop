@@ -3,6 +3,7 @@
 #include "design_tokens.h"
 #include "shell/bar/widget.h"
 #include "shell/bar/widget_custom_image.h"
+#include "tokens/island.h"
 
 #include <cstdint>
 #include <string>

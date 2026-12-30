@@ -197,7 +197,6 @@ namespace andromeda {
   class ConfigWatcher;
   class DesktopSettingsManager;
   class DesktopOutputManager;
-  class CommitTimingManager;
   class DesktopShell;
   class GlobalShortcutService;
   class BackgroundEffectManager;
@@ -1372,7 +1371,6 @@ namespace andromeda {
     std::unique_ptr<SyncobjAcquireBarrier> m_syncobjAcquireBarrier;
     std::unique_ptr<ShmResidencyBarrier> m_shmResidencyBarrier;
     std::unique_ptr<ColorManager> m_colorManager;
-    std::unique_ptr<CommitTimingManager> m_commitTimingManager;
     ClientProtocols m_protocols;
     std::unique_ptr<XdgSessionManager> m_xdgSessions;
     std::unique_ptr<AppMenuRegistry> m_appMenus;

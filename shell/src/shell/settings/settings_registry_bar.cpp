@@ -24,6 +24,7 @@
 #include "util/file_utils.h"
 #include "util/string_utils.h"
 #include "compositors/settings_control.h"
+#include "tokens/island.h"
 
 #include <algorithm>
 #include <array>
@@ -45,7 +46,7 @@ namespace settings {
     // One Size slider: icons and text grow with the bar.
     void linkContentScale(SettingEntry& size, std::vector<std::string> scalePath) {
       std::get<SliderSetting>(size.control).linkedCommit = [scalePath](double thickness) {
-        const double scale = std::clamp(thickness / static_cast<double>(Style::barThicknessDefault), 0.5, 4.0);
+        const double scale = std::clamp(thickness / static_cast<double>(Tokens::componentIslandHeight), 0.5, 4.0);
         return std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>{{scalePath, scale}};
       };
       size.linkedPaths = {std::move(scalePath)};

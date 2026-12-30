@@ -78,7 +78,6 @@
 #include "server/app_menu.h"
 #include "server/apps_bus.h"
 #include "server/backend_manager.h"
-#include "server/commit_timing.h"
 #include "server/desktop_output_manager.h"
 #include "server/event_pacer.h"
 #include "server/server_events_internal.h"
@@ -96,6 +95,7 @@
 #include "shell_link/desktop_shell.h"
 #include "shell_link/still_capture.h"
 #include "surface/background_effect.h"
+#include "surface/commit_timing.h"
 #include "surface/dsk_surface.h"
 #include "surface/fifo.h"
 #include "util/main_loop_worker.h"
@@ -1363,7 +1363,7 @@ namespace andromeda {
     }
     m_appMenus = std::make_unique<AppMenuRegistry>(m_device.display(), [this] { scheduleIpcWindowsEvent(); });
     m_focusGrabs = std::make_unique<FocusGrabManager>(m_device.display());
-    m_commitTimingManager = std::make_unique<CommitTimingManager>(m_device.display());
+    m_protocols.commitTiming = std::make_unique<CommitTimingManager>(m_device.display(), &Output::frameForTargetOf);
     if (wlr_single_pixel_buffer_manager_v1_create(m_device.display()) == nullptr) {
       throw std::runtime_error("failed to create single-pixel-buffer manager");
     }
