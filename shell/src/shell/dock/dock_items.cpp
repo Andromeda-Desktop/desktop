@@ -600,14 +600,18 @@ namespace shell::dock {
         .callbacks = callbacks,
     });
 
-    instance.glideFrom.clear();
-    for (auto& item : instance.items) {
-      if (item.area != nullptr && !item.idLower.empty() && !item.isDragGhost) {
-        instance.glideFrom[item.idLower] = {
-            .pos = item.restMainPos + item.glideMainOffset + item.dragMainOffset,
-            .velocity = instance.animations.velocity(item.glideAnimId) + instance.animations.velocity(item.dragAnimId),
-        };
+    if (!instance.awaitingResizeConfigure) {
+      instance.glideFrom.clear();
+      for (auto& item : instance.items) {
+        if (item.area != nullptr && !item.idLower.empty() && !item.isDragGhost) {
+          instance.glideFrom[item.idLower] = {
+              .pos = item.restMainPos + item.glideMainOffset + item.dragMainOffset,
+              .velocity = instance.animations.velocity(item.glideAnimId) + instance.animations.velocity(item.dragAnimId),
+          };
+        }
       }
+    }
+    for (auto& item : instance.items) {
       if (item.dragAnimId != 0) {
         instance.animations.cancel(item.dragAnimId);
         item.dragAnimId = 0;
@@ -1647,9 +1651,6 @@ namespace shell::dock {
     if (ends.active) {
       applyDockOverflowEnds(instance, cfg);
     }
-    if (needsMoreFrames && instance.sceneRoot != nullptr) {
-      instance.sceneRoot->markPaintDirty();
-    }
     return needsMoreFrames;
   }
 
@@ -1692,9 +1693,6 @@ namespace shell::dock {
         item.area->setHitTestVisible(opacity > 0.0F);
       }
     }
-    if (instance.sceneRoot != nullptr) {
-      instance.sceneRoot->markPaintDirty();
-    }
   }
 
   void syncDockItemRestPositions(DockInstance& instance, const DockSettings& cfg) {
@@ -1732,17 +1730,16 @@ namespace shell::dock {
         // An icon that joins the row (an app that runs without a pin) grows in while its neighbours glide apart; under
         // reduced motion it only fades in.
         DockItemView* view = &item;
-        auto enter = [view, &instance, grows = !MotionService::instance().reduced()](float v) {
+        auto enter = [view, grows = !MotionService::instance().reduced()](float v) {
           view->area->setTransformOrigin(view->area->width() * 0.5F, view->area->height() * 0.5F);
           view->area->setScale(grows ? v : 1.0F);
           view->area->setOpacity(v);
-          if (instance.sceneRoot != nullptr) {
-            instance.sceneRoot->markPaintDirty();
-          }
         };
         enter(0.0F);
         item.enterAnimId = instance.animations.animateSpring(
-            0.0F, 1.0F, Style::spring(Tokens::springMove), enter, [view] { view->enterAnimId = 0; }, view
+            0.0F, 1.0F, Style::spring(Tokens::springMove), enter, [view] { view->enterAnimId = 0; }, view, 0.0F,
+            MotionService::instance().reduced() ? Threshold(Unit::Opacity)
+                                                : Threshold::px(static_cast<float>(cfg.iconSize))
         );
         continue;
       }
@@ -1756,12 +1753,9 @@ namespace shell::dock {
       DockItemView* view = &item;
       item.glideAnimId = instance.animations.drive(
           0, item.glideMainOffset, 0.0F, Style::spring(Tokens::springMove),
-          [view, vertical, &instance](float offset) {
+          [view, vertical](float offset) {
             view->glideMainOffset = offset;
             applyItemMainOffset(view->area, vertical, view->hoverMainOffset + view->dragMainOffset + offset);
-            if (instance.sceneRoot != nullptr) {
-              instance.sceneRoot->markPaintDirty();
-            }
           },
           [view] { view->glideAnimId = 0; }, view, from->second.velocity, Unit::Px, true
       );
@@ -1810,9 +1804,6 @@ namespace shell::dock {
       applyItemMainOffset(item.area, vertical, item.hoverMainOffset + item.dragMainOffset + item.glideMainOffset);
       if (instance.lensActiveIndex < instance.items.size() && &item == &instance.items[instance.lensActiveIndex]) {
         placeLensOnIcon(instance);
-      }
-      if (instance.sceneRoot != nullptr) {
-        instance.sceneRoot->markPaintDirty();
       }
     }
 

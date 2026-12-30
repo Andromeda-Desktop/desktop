@@ -1238,11 +1238,12 @@ void Dock::reevaluateSmartAutoHide() {
 
     bool needsRedraw = changed;
     if (shown) {
-      if (instance->hideOpacity < 1.0F || changed) {
+      if (instance->hideOpacity < 1.0F || (instance->compositorSliding && !instance->compositorSlideTarget) || changed) {
         shell::dock::revealAutoHideDock(*instance);
         needsRedraw = true;
       }
-    } else if (instance->hideOpacity > 0.0F || changed) {
+    } else if ((instance->hideOpacity > 0.0F && !(instance->compositorSliding && !instance->compositorSlideTarget))
+               || changed) {
       shell::dock::startHideFadeOut(*instance);
       needsRedraw = true;
     }
@@ -1322,7 +1323,12 @@ void Dock::createInstance(const WaylandOutput& output) {
   instance->surface->setRenderContext(m_renderContext);
 
   auto* inst = instance.get();
-  instance->surface->setConfigureCallback([inst](std::uint32_t /*w*/, std::uint32_t /*h*/) {
+  instance->surface->setConfigureCallback([inst](std::uint32_t w, std::uint32_t h) {
+    inst->requestedSurfaceW = w;
+    inst->requestedSurfaceH = h;
+    if (std::exchange(inst->awaitingResizeConfigure, false)) {
+      inst->surface->holdRender(false);
+    }
     inst->surface->requestLayout();
   });
   instance->surface->setPrepareFrameCallback([this, inst](bool needsUpdate, bool needsLayout) {
@@ -1498,7 +1504,7 @@ void Dock::beginArrival(shell::dock::DockInstance& instance) {
       m_transition.arrived(id);
       return;
     }
-    chromeAnimateArrival(*client, translate, [this, id] {
+    chromeAnimateArrival(*client, translate && !inst->compositorSlide, [this, id] {
       DeferredCall::callLaterIfAlive(m_alive, [this, id] { m_transition.arrived(id); });
     });
     inst->surface->requestRedraw();

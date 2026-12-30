@@ -81,6 +81,9 @@ namespace shell::dock {
       UiPhaseScope layoutPhase(UiPhase::Layout);
       if (needsModelRebuild && instance.sceneRoot != nullptr && callbacks.rebuildItems) {
         callbacks.rebuildItems(instance);
+        if (instance.awaitingResizeConfigure) {
+          return;
+        }
       }
       buildScene(instance, deps, callbacks);
     } else if (needsUpdate && callbacks.updateVisuals) {
@@ -90,6 +93,9 @@ namespace shell::dock {
 
   namespace {
     MotionService::Reveal dockPose(const DockInstance& instance) {
+      if (instance.compositorSlide) {
+        return MotionService::Reveal{};
+      }
       return instance.shown && instance.hideOpacity >= 0.999F ? MotionService::Reveal{}
                                                               : MotionService::instance().reveal(instance.hideOpacity);
     }
@@ -196,7 +202,7 @@ namespace shell::dock {
 
   namespace {
     bool dockGlassVisible(const DockInstance& instance, const DockSettings& cfg) {
-      return cfg.compositorBlur && instance.hideOpacity >= 0.02F;
+      return cfg.compositorBlur && (instance.hideOpacity >= 0.02F || instance.compositorSliding);
     }
   }
 
@@ -460,6 +466,12 @@ namespace shell::dock {
     const auto hiddenDelta = shell::dock::computeHiddenSlideDelta(cfg, shadowConfig, w, h, panelGeometry);
     instance.slideHiddenDx = hiddenDelta.first;
     instance.slideHiddenDy = hiddenDelta.second;
+    if (instance.compositorSlide && !instance.compositorSliding && instance.hideOpacity < 0.02F
+        && instance.dsk != nullptr) {
+      instance.dsk->set(
+          DskSurfaceClient::Property::Translate, {instance.slideHiddenDx, instance.slideHiddenDy, 0.0, 0.0}
+      );
+    }
     syncDockSlideLayerTransform(instance, cfg);
     syncDockAutoHideInputRegion(instance, cfg, panelGeometry);
 
@@ -527,12 +539,93 @@ namespace shell::dock {
 
     if (instance.surface->width() != surfaceGeometry.surfaceW
         || instance.surface->height() != surfaceGeometry.surfaceH) {
+      if (instance.requestedSurfaceW != 0
+          && (instance.requestedSurfaceW != surfaceGeometry.surfaceW
+              || instance.requestedSurfaceH != surfaceGeometry.surfaceH)) {
+        instance.requestedSurfaceW = surfaceGeometry.surfaceW;
+        instance.requestedSurfaceH = surfaceGeometry.surfaceH;
+        if (!instance.awaitingResizeConfigure) {
+          instance.awaitingResizeConfigure = true;
+          instance.surface->holdRender(true);
+        }
+      }
       instance.surface->requestSize(surfaceGeometry.surfaceW, surfaceGeometry.surfaceH);
     }
   }
 
+  namespace {
+    bool slideDockOnCompositor(DockInstance& inst, bool visible) {
+      using Property = DskSurfaceClient::Property;
+      using Curve = DskSurfaceClient::Curve;
+      const auto& motion = MotionService::instance();
+      const bool can = inst.dsk != nullptr && inst.surface != nullptr && motion.enabled() && !motion.reduced();
+      if (!can) {
+        if (inst.compositorSlide) {
+          inst.compositorSlide = false;
+          inst.compositorSliding = false;
+          if (inst.dsk != nullptr) {
+            inst.dsk->set(Property::Translate, {});
+          }
+          syncDockSlideLayerTransform(inst, inst.config);
+        }
+        return false;
+      }
+      if (const auto running = inst.visibility.slideAnim(); running.has_value() && *running != 0) {
+        inst.animations.cancel(*running);
+      }
+      if (!inst.compositorSlide) {
+        const double t = 1.0 - inst.hideOpacity;
+        inst.dsk->set(Property::Translate, {inst.slideHiddenDx * t, inst.slideHiddenDy * t, 0.0, 0.0});
+        inst.compositorSlide = true;
+        syncDockSlideLayerTransform(inst, inst.config);
+      }
+      if (inst.compositorSliding && inst.compositorSlideTarget == visible) {
+        return true;
+      }
+      inst.compositorSliding = true;
+      inst.compositorSlideTarget = visible;
+      if (visible) {
+        const bool wasVisible = inst.hideOpacity > 0.02F;
+        inst.hideOpacity = 1.0F;
+        if (!wasVisible && inst.visibilityChanged) {
+          inst.visibilityChanged();
+        }
+      }
+      const double t = visible ? 0.0 : 1.0;
+      inst.dsk->animate(
+          Property::Translate, visible ? Curve::SpringPage : Curve::SpringClose,
+          {inst.slideHiddenDx * t, inst.slideHiddenDy * t, 0.0, 0.0},
+          [instPtr = &inst, visible](DskSurfaceClient::EndReason reason) {
+            if (reason != DskSurfaceClient::EndReason::Finished) {
+              return;
+            }
+            instPtr->compositorSliding = false;
+            const bool wasVisible = instPtr->hideOpacity > 0.02F;
+            instPtr->hideOpacity = visible ? 1.0F : 0.0F;
+            instPtr->visibility.apply(DockVisibility::SlideEnded{});
+            if (wasVisible != (instPtr->hideOpacity > 0.02F) && instPtr->visibilityChanged) {
+              instPtr->visibilityChanged();
+            }
+            if (!visible) {
+              applyDockCompositorBlur(*instPtr, instPtr->config);
+              if (instPtr->surface != nullptr) {
+                instPtr->surface->requestRedraw();
+              }
+            }
+          }
+      );
+      inst.visibility.apply(DockVisibility::SlideStarted{.anim = 0, .target = visible ? 1.0F : 0.0F});
+      applyDockCompositorBlur(inst, inst.config);
+      inst.surface->requestRedraw();
+      return true;
+    }
+  } // namespace
+
   void animateDockHide(DockInstance& inst, bool visible) {
     if (inst.visibility.following()) {
+      return;
+    }
+    if (slideDockOnCompositor(inst, visible)) {
       return;
     }
     const AnimationManager::Id anim = inst.animations.driveReveal(
@@ -558,7 +651,7 @@ namespace shell::dock {
 
     constexpr float kSettledThreshold = 0.999F;
     const float current = inst.hideOpacity;
-    if (current >= kSettledThreshold && !inst.visibility.slideAnim().has_value()) {
+    if (current >= kSettledThreshold && !inst.visibility.slideAnim().has_value() && !inst.compositorSliding) {
       syncDockAutoHideInputRegion(inst, cfg, inst.restPanel);
       inst.surface->requestRedraw();
       return;
@@ -583,6 +676,16 @@ namespace shell::dock {
   void followOverviewGesture(DockInstance& inst, float progress) {
     if (!inst.visibility.following()) {
       TooltipManager::instance().forceDestroy();
+      if (inst.compositorSlide) {
+        if (inst.compositorSliding && !inst.compositorSlideTarget) {
+          inst.hideOpacity = 0.0F;
+        }
+        inst.compositorSlide = false;
+        inst.compositorSliding = false;
+        if (inst.dsk != nullptr) {
+          inst.dsk->set(DskSurfaceClient::Property::Translate, {});
+        }
+      }
       // What the dock shows with the overview closed: an auto-hide dock stays as it was, a fixed one is shown.
       const bool autoHiding = !shell::chromeReservesEdge(inst.config.hide);
       const float rest = autoHiding && !inst.visibility.aside() ? inst.hideOpacity

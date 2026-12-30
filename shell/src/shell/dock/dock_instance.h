@@ -163,6 +163,12 @@ namespace shell::dock {
     [[nodiscard]] std::size_t separatorCount() const { return (snapshot.hasSeparator() ? 1U : 0U) + trashCells(); }
     // Auto-hide: tracks visibility [0,1] driven by chromeShown.
     float hideOpacity = 1.0F;
+    bool compositorSlide = false;
+    bool compositorSliding = false;
+    bool compositorSlideTarget = true;
+    bool awaitingResizeConfigure = false;
+    std::uint32_t requestedSurfaceW = 0;
+    std::uint32_t requestedSurfaceH = 0;
     // The fade of a dock that was just created; multiplies the reveal of the slide.
     float arrivalOpacity = 1.0F;
     bool shown = true;
