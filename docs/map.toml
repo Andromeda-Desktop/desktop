@@ -743,6 +743,15 @@ test = "tests/e2e/face_lock.sh"
 build = "shell"
 
 [[feature]]
+name = "lock screen screensaver"
+keywords = ["screensaver", "screen saver", "lock saver"]
+module = "shell"
+entry = ["shell/src/shell/lockscreen/lock_saver.cpp", "shell/src/shell/lockscreen/lock_screen.cpp", "shell/src/lockscreen/lockscreen_settings.h"]
+test = "tests/e2e/lock_saver.sh"
+build = "shell"
+notes = "A look of the lock surface itself: the lock, its password field and what unlocks it stay as they are underneath. LockScreen decides when it comes and goes; how a picture moves is [wallpaper.live]'s."
+
+[[feature]]
 name = "lock screen editor (appearance)"
 keywords = ["lock editor", "lock appearance", "lock wallpaper", "lock gallery", "lock style"]
 module = "shell"

@@ -160,6 +160,35 @@ namespace settings {
       folder.visibleWhen = lockscreenWallpaperOn;
       entries.push_back(std::move(folder));
     }
+    {
+      const LockSaverConfig& saver = lockscreen.screensaver;
+      const SettingVisibility saverOn = [](const Config& c) {
+        const LockscreenConfig& lock = lockscreenSettings(c);
+        return lock.enabled && lock.screensaver.play != LockSaverConfig::Play::Never;
+      };
+      auto saverRows = generateSchemaEntries(lockSaverRowsSchema(), saver, {"lockscreen", "screensaver"}, &env);
+      appendRow(entries, saverRows, "play");
+      entries.back().visibleWhen = lockscreenOn;
+      appendRow(entries, saverRows, "minutes");
+      entries.back().visibleWhen = saverOn;
+      static constexpr std::array<double, 7> kSaverMinutes{1, 2, 5, 10, 15, 30, 60};
+      entries.back().control = durationSelect(kSaverMinutes, saver.minutes, 60, {});
+      auto picture = makeEntry(
+          SettingsSection::Security, "screensaver", tr("settings.schema.lockscreen.screensaver-picture.label"),
+          tr("settings.schema.lockscreen.screensaver-picture.description"), {"lockscreen", "screensaver", "picture"},
+          TextSetting{
+              .value = saver.picture,
+              .placeholder = tr("settings.schema.lockscreen.screensaver-picture.placeholder"),
+              .browseMode = TextSettingBrowseMode::OpenFile,
+              .browseFileExtensions = DirectoryScanner::imageExtensionFilter(true),
+          },
+          "lock screen saver screensaver image wallpaper live"
+      );
+      picture.visibleWhen = saverOn;
+      entries.push_back(std::move(picture));
+      appendRow(entries, saverRows, "clock");
+      entries.back().visibleWhen = saverOn;
+    }
     lockRow("blur_intensity", lockscreenOn);
     lockRow("tint_intensity", lockscreenOn);
     {
