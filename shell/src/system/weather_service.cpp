@@ -1,6 +1,5 @@
 #include "system/weather_service.h"
 
-#include "config/atomic_file.h"
 #include "config/config_service.h"
 #include "core/log.h"
 #include "i18n/i18n.h"
@@ -906,7 +905,7 @@ void WeatherService::saveCache() const {
   }
 
   try {
-    writeTextFileAtomicAsync(path, json.dump(2));
+    andromeda::writeFileAsync(path, json.dump(2));
   } catch (const std::exception& e) {
     kLog.warn("failed to save weather cache: {}", e.what());
   }

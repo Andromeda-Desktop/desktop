@@ -57,7 +57,7 @@ namespace {
       return to;
     }
     errno = 0;
-    const bool whole = andromeda::writeFileReplacing(*to, bytes, 0644);
+    const bool whole = andromeda::writeFileReplacing(*to, bytes);
     std::error_code ec(errno, std::generic_category());
     if (!whole) {
       const Problem problem = problemOf(ec);

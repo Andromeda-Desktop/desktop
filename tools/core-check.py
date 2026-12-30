@@ -238,21 +238,21 @@ RULES = {
     "protocol-copy": ("a Wayland protocol XML used by more than one module lives once in protocol/; module protocols/ "
                       "dirs link to it", ("",), ("/protocols/",), r"", ()),
     "main-io": ("a file write blocks its thread for 100s of ms under disk load: write through protocol/async_file_writer.h "
-                "(writeFileAsync, runFileOpAsync; the sync owners writeFileReplacing, writeKernelAttribute, writeTextFileAtomic "
+                "(writeFileAsync, runFileOpAsync; the sync owners writeFileReplacing, writeKernelAttribute "
                 "report a disk write on a running loop at run time), or put the raw write inside a runFileOpAsync, "
                 "SharedWorker::post or BlockingPool::run call", ("compositor/src/", "shell/src/", "andromeda-ui/src/", "apps/",
                 "andromeda-app-kit/src/", "andromeda-preview/"),
                 CPP, r"\bstd::ofstream\b|\b(fsync|fdatasync)\s*\(|\bfopen\s*\([^;]*\"[wa]\+?b?x?\"",
                 ("compositor/src/config/generated_file.", "compositor/src/util/private_state_file.",
-                 "shell/src/config/atomic_file.", "shell/src/security/encrypted_file_store.", "apps/files/src/state_file.",
+                 "shell/src/security/encrypted_file_store.", "apps/files/src/state_file.",
                  "andromeda-app-kit/src/app/state_store.", "apps/files/src/exif_date.", "apps/files/src/pdf_save.cpp", "apps/files/src/photo_save.cpp",
                  "apps/player/src/music_library.", "apps/viewer/src/save_file.")),
     "final-path-write": ("a write to the final path leaves a truncated file after a full disk or a crash: replace the file "
-                         "whole (writeFileReplacing / writeFileAsync in protocol/async_file_writer.h, writeTextFileAtomic, "
+                         "whole (writeFileReplacing / writeFileAsync in protocol/async_file_writer.h, "
                          "Files writeStateFile, andromeda-app-kit StateStore); sysfs, markers and debug dumps are allowlisted",
                          CPP_DIRS + ("shell/tools/",), CPP,
                          r"\bstd::ofstream\b(?:\s+\w+)?\s*\((?![^,)]*(?i:tmp|temp|part|\.new))",
-                         ("shell/src/config/atomic_file.", "apps/files/src/state_file.", "andromeda-app-kit/src/app/state_store.")),
+                         ("apps/files/src/state_file.", "andromeda-app-kit/src/app/state_store.")),
     "toml-wrapper": ("toml++ comes in through protocol/toml.h, which silences its warnings under the project flags",
                      CPP_DIRS + ("shell/tools/", "protocol/"), CPP, r"#include\s*<toml\+\+/", ("protocol/toml.h",)),
     "app-desk-ui": ("apps get andromeda-ui only through andromeda-app-kit's desk_app_dep (AR7)",

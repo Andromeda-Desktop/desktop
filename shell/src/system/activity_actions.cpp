@@ -1,8 +1,8 @@
 #include "system/activity_actions.h"
 
-#include "config/atomic_file.h"
 #include "core/shared_worker.h"
 #include "dbus/system_interactive_call.h"
+#include "protocols/async_file_writer.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -112,7 +112,7 @@ bool setAutostartHidden(const std::string& userDir, const AutostartEntry& entry,
     if (ours) {
       fs::remove(target, ec);
     } else if (!current.empty()) {
-      if (!writeTextFileAtomic(target, withHidden(current, false))) {
+      if (!andromeda::writeFileReplacing(target, withHidden(current, false))) {
         error = "Can't write " + target.string();
         return false;
       }
@@ -126,7 +126,7 @@ bool setAutostartHidden(const std::string& userDir, const AutostartEntry& entry,
   } else {
     text = "[Desktop Entry]\nType=Application\nName=" + entry.name + "\nHidden=true\n" + kOverrideMarker + "\n";
   }
-  if (!writeTextFileAtomic(target, text)) {
+  if (!andromeda::writeFileReplacing(target, text)) {
     error = "Can't write " + target.string();
     return false;
   }

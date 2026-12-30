@@ -1432,14 +1432,13 @@ launcher_model_lib = static_library('launcher_model',
     'src/launcher/provider_roles.cpp',
   ),
   dependencies: [desk_ui_dep, desk_system_dep],
-  link_with: atomic_file_lib,
   include_directories: _noctalia_inc,
   cpp_args: [_noctalia_cpp_args, _quick_args, _quick_pch_args],
   cpp_pch: _quick_build ? ['pch/std.h'] : [],
 )
 
 launcher_model_dep = declare_dependency(
-  link_with: [launcher_model_lib, atomic_file_lib],
+  link_with: launcher_model_lib,
   dependencies: [desk_ui_dep, desk_system_dep],
   include_directories: _noctalia_inc,
   compile_args: _noctalia_compile_definitions,
