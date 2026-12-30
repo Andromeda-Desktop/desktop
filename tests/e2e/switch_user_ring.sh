@@ -57,7 +57,7 @@ wait_for "mock_people did not start" busctl --address="$BUS_ADDRESS" status org.
 sock=$RUNTIME/greetd.sock
 MOCK_SCENARIOS=plain,plain python3 -I "$ROOT/tests/e2e/mock_greetd.py" "$sock" "$OUT/requests.jsonl" > "$OUT/greetd.log" 2>&1 &
 wait_for "mock_greetd did not start" grep -q ready "$OUT/greetd.log"
-run wtype -s 3600000 > /dev/null 2>&1 &
+spawn wtype -s 3600000 > /dev/null 2>&1
 run env PATH="$RUNTIME/bin:$PATH" XDG_DATA_DIRS="$RUNTIME/share" ANDROMEDA_GREETER_STATE_DIR="$RUNTIME/greeter-state" \
   GREETD_SOCK="$sock" "$NOCTALIA" greeter --user "$USER" > "$OUT/greeter.log" 2>&1 &
 wait_for "no login screen" grep -q "first frame at" "$OUT/greeter.log"

@@ -30,8 +30,8 @@ corner() { click 48 672; }
 more() { click 180 672; }
 row() { click 120 $((640 - 4 - $1 * 44 + ($2 - 1) * 44 + 22)); } # COUNT N: row N of COUNT
 
-run wtype -s 3600000 > /dev/null 2>&1 &
-run "$POINTER" 1280 720 move 640 300 hold < <(sleep 3600) > /dev/null 2>&1 &
+spawn wtype -s 3600000 > /dev/null 2>&1
+spawn "$POINTER" 1280 720 move 640 300 pause 3600000 > /dev/null 2>&1
 
 # ---- the login screen
 people "asha:Asha+,dad:Dad,maya:Maya"

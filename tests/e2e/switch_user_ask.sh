@@ -42,7 +42,7 @@ with_noctalia '
   # A keyboard must exist before a surface maps, or the surface never receives keyboard focus.
   wtype -s 3600000 &
   # As with the keyboard: a pointer that stays, or the shell binds one too late for the click.
-  "$POINTER" 1280 720 move 640 300 hold < <(sleep 3600) > /dev/null 2>&1 &
+  "$POINTER" 1280 720 move 640 300 pause 3600000 > /dev/null 2>&1 &
 
   pw-record --target e2e-mic -P "{ application.name = Talk }" "$RUNTIME/call.wav" > "$OUT/record.log" 2>&1 &
   call=$!
