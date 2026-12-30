@@ -138,6 +138,53 @@ int main() {
   auto decoded = thumbnail_pipeline::generateWith(png.string(), 128, fakeThumbnailer);
   expect(thumbnailerRuns == 0 && decoded && decoded->width == 64, "a PNG decodes in process");
 
+  // A photo stored on its side: red on the left as stored, so on top once it is upright.
+  std::vector<std::uint8_t> sideways(400U * 200U * 4U, 255);
+  for (std::size_t i = 0; i < sideways.size(); i += 4) {
+    const bool left = i / 4 % 400 < 200;
+    sideways[i] = left ? 255 : 0;
+    sideways[i + 1] = 0;
+    sideways[i + 2] = left ? 0 : 255;
+  }
+  const auto sidewaysPng = encodePng(sideways.data(), 400, 200);
+  std::string turned(sidewaysPng.begin(), sidewaysPng.end());
+  const std::string exif("eXIfII\x2A\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0", 30);
+  turned.insert(8 + 4 + 4 + 13 + 4, be32(static_cast<std::uint32_t>(exif.size() - 4)) + exif + be32(crc32(exif)));
+  const fs::path photo = root / "photo.png";
+  std::ofstream(photo, std::ios::binary) << turned;
+  const auto upright = thumbnail_pipeline::generateHere(photo.string(), 100);
+  expect(upright && upright->width == 50 && upright->height == 100, "a turned photo gets an upright thumbnail");
+  expect(
+      upright && upright->rgba.size() == 50U * 100U * 4U && upright->rgba[0] > 200 && upright->rgba[2] < 50
+          && upright->rgba[50U * 99U * 4U] < 50 && upright->rgba[50U * 99U * 4U + 2] > 200,
+      "a turned photo's thumbnail is turned the right way"
+  );
+
+  // A photo over 12 megapixels is averaged down while it decodes: colours and places stay, to the last row.
+  constexpr int kLargeWidth = 5003;
+  constexpr int kLargeHeight = 3001;
+  std::vector<std::uint8_t> large(static_cast<std::size_t>(kLargeWidth) * kLargeHeight * 4, 255);
+  for (std::size_t i = 0; i < large.size(); i += 4) {
+    const std::size_t x = i / 4 % kLargeWidth;
+    const std::size_t y = i / 4 / kLargeWidth;
+    large[i] = x < kLargeWidth / 2 ? 220 : 30;
+    large[i + 1] = y < kLargeHeight / 2 ? 200 : 40;
+    large[i + 2] = y >= kLargeHeight - 100 ? 240 : 20;
+  }
+  const fs::path jpeg = root / "large.jpg";
+  const auto jpegBytes = encodeJpeg(large.data(), kLargeWidth, kLargeHeight, 90);
+  std::ofstream(jpeg, std::ios::binary).write(reinterpret_cast<const char*>(jpegBytes.data()),
+                                              static_cast<std::streamsize>(jpegBytes.size()));
+  const auto shrunk = thumbnail_pipeline::generateHere(jpeg.string(), 256);
+  expect(shrunk && shrunk->width == 256 && shrunk->height == 154, "a large photo keeps its shape");
+  const auto near = [&shrunk](int x, int y, std::array<int, 3> rgb) {
+    const std::size_t at = static_cast<std::size_t>((y * 256) + x) * 4;
+    return shrunk && shrunk->rgba.size() == 256U * 154U * 4U && std::abs(shrunk->rgba[at] - rgb[0]) <= 8
+        && std::abs(shrunk->rgba[at + 1] - rgb[1]) <= 8 && std::abs(shrunk->rgba[at + 2] - rgb[2]) <= 8;
+  };
+  expect(near(20, 20, {220, 200, 20}) && near(230, 20, {30, 200, 20}), "the top of a large photo is right");
+  expect(near(20, 120, {220, 40, 20}) && near(230, 152, {30, 40, 240}), "the bottom of a large photo is right");
+
   // The small copy of a large picture: kept until the file changes, close to the original, alpha included.
   std::vector<std::uint8_t> small(512U * 288U * 4U);
   for (std::size_t i = 0; i < small.size(); i += 4) {
