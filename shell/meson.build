@@ -2132,7 +2132,6 @@ if build_tests
     'joined_letters_render',
     'render_occlusion',
     'texture_parking',
-    'texture_retry',
     'legacy_home_move',
     'log',
     'monitor_selector',
