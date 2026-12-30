@@ -140,7 +140,9 @@ namespace wallpaper_library {
   }
 
   std::vector<fs::path> ours() {
-    std::vector<fs::path> all{bundled(), paths::assetPath("live/sakura/day.jpg")};
+    std::vector<fs::path> all{
+        bundled(), paths::assetPath("live/sakura/day.jpg"), paths::assetPath("live/galaxy/still.jpg")
+    };
     std::erase_if(all, [](const fs::path& path) {
       std::error_code ec;
       return !fs::exists(path, ec);
@@ -152,7 +154,8 @@ namespace wallpaper_library {
 
   std::string themed(const std::string& path, bool light) {
     const fs::path file(path);
-    return isArt(file) ? (file.parent_path() / (light ? "day.jpg" : "night.jpg")).string() : path;
+    const bool both = file.filename() == "day.jpg" || file.filename() == "night.jpg";
+    return both && isArt(file) ? (file.parent_path() / (light ? "day.jpg" : "night.jpg")).string() : path;
   }
 
   bool isPicture(const fs::path& path) { return DirectoryScanner::isImagePath(path) || isSvg(path); }
