@@ -147,6 +147,15 @@ public:
   // Bar-owned gate: when false the bar never shows this widget's tooltips; widgets keep setting their content.
   [[nodiscard]] bool showsTooltip() const noexcept { return m_showTooltip; }
 
+  // Bar-owned dirty flags for incremental updates: a widget's requestUpdate() only re-runs
+  // update()/layout() on dirty widgets rather than every widget in the bar.
+  void markBarUpdateDirty() noexcept { m_barUpdateDirty = true; }
+  [[nodiscard]] bool barUpdateDirty() const noexcept { return m_barUpdateDirty; }
+  [[nodiscard]] bool consumeBarUpdateDirty() noexcept { return std::exchange(m_barUpdateDirty, false); }
+  void markBarLayoutDirty() noexcept { m_barLayoutDirty = true; }
+  [[nodiscard]] bool barLayoutDirty() const noexcept { return m_barLayoutDirty; }
+  [[nodiscard]] bool consumeBarLayoutDirty() noexcept { return std::exchange(m_barLayoutDirty, false); }
+
   void setBarCapsuleSpec(WidgetBarCapsuleSpec spec) noexcept { m_barCapsuleSpec = std::move(spec); }
   void setWidgetForeground(std::optional<ColorSpec> color) noexcept { m_widgetForeground = color; }
   void setWidgetIconColor(std::optional<ColorSpec> color) noexcept { m_widgetIconColor = color; }
@@ -276,4 +285,6 @@ private:
   noctalia::bar::WidgetActionBindings m_gestureBindings;
   const noctalia::bar::WidgetActionDispatcher* m_actionDispatcher = nullptr;
   IpcInvocationContext m_actionContext;
+  bool m_barUpdateDirty = true;
+  bool m_barLayoutDirty = true;
 };

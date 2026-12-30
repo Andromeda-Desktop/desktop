@@ -904,7 +904,7 @@ void Application::initWaylandCallbacks() {
     }
     m_bar.onWorkspaceChanged();
     m_dock.onWorkspaceChanged();
-    m_bar.refresh();
+    m_bar.refreshWindowState();
     m_windowSwitcher.onToplevelChange();
     m_recordingInterface.onWindowsChanged();
     m_powerOverlay.onToplevelChange();
@@ -945,7 +945,7 @@ void Application::initWaylandCallbacks() {
     m_appOpened.onFocusChange();
     m_bar.scheduleHidingUpdate();
     m_dock.scheduleSmartAutoHideReevaluation();
-    m_bar.refresh();
+    m_bar.refreshWindowState();
     m_dock.refresh();
     m_windowSwitcher.onToplevelChange();
     m_recordingInterface.onWindowsChanged();
@@ -962,7 +962,7 @@ void Application::initWaylandCallbacks() {
   // Only the focused window's title shows at rest (bar island, taskbar); the switcher lists every title.
   m_compositorPlatform.setToplevelTitleCallback([this](bool active) {
     if (active) {
-      m_bar.refresh();
+      m_bar.refreshWindowState();
     }
     m_windowSwitcher.onToplevelChange();
   });
