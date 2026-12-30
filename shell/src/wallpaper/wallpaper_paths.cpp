@@ -56,8 +56,8 @@ std::string wallpaper::resolveGlobalWallpaperDirectory(const WallpaperConfig& co
     return config.directory;
   }
   std::error_code ec;
-  if (std::filesystem::is_directory(wallpaper_library::kPackagedDirectory, ec)) {
-    return wallpaper_library::kPackagedDirectory;
+  if (const auto packaged = wallpaper_library::packagedDirectory(); std::filesystem::is_directory(packaged, ec)) {
+    return packaged.string();
   }
   return FileUtils::defaultPicturesDirectory().string();
 }

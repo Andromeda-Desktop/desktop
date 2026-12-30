@@ -109,7 +109,12 @@ namespace {
 
 namespace wallpaper_library {
 
-  fs::path bundled() { return paths::assetPath("andromeda-wallpaper.png"); }
+  fs::path packagedDirectory() {
+    const char* own = std::getenv("ANDROMEDA_PACKAGED_WALLPAPERS_DIR");
+    return own != nullptr && own[0] != '\0' ? own : "/usr/share/backgrounds/andromeda";
+  }
+
+  fs::path bundled() {return paths::assetPath("andromeda-wallpaper.png"); }
 
   fs::path addedDirectory() {
     if (const char* own = std::getenv("ANDROMEDA_DATA_HOME"); own != nullptr && own[0] != '\0') {
@@ -136,13 +141,13 @@ namespace wallpaper_library {
   }
 
   bool request(WallpaperScanner& scanner, const fs::path& folder, bool flatten) {
-    const bool own = scanner.requestScan(kPackagedDirectory, false);
+    const bool own = scanner.requestScan(packagedDirectory(), false);
     const bool added = scanner.requestScan(addedDirectory(), false);
     return scanner.requestScan(folder, flatten) && own && added;
   }
 
   bool pending(const WallpaperScanner& scanner, const fs::path& folder, bool flatten) {
-    return scanner.scanning(kPackagedDirectory, false) || scanner.scanning(addedDirectory(), false)
+    return scanner.scanning(packagedDirectory(), false) || scanner.scanning(addedDirectory(), false)
         || (!folder.empty() && scanner.scanning(folder, flatten));
   }
 
@@ -155,9 +160,9 @@ namespace wallpaper_library {
       entry.hasMtime = !ec;
       shelf.shipped.push_back(std::move(entry));
     }
-    std::ranges::move(filesOf(scanner.cached(kPackagedDirectory, false)), std::back_inserter(shelf.shipped));
+    std::ranges::move(filesOf(scanner.cached(packagedDirectory(), false)), std::back_inserter(shelf.shipped));
     shelf.added = filesOf(scanner.cached(addedDirectory(), false));
-    if (sameFolder(folder, kPackagedDirectory) || sameFolder(folder, addedDirectory())) {
+    if (sameFolder(folder, packagedDirectory()) || sameFolder(folder, addedDirectory())) {
       // Their files are on the shelf already; their folders are not.
       if (const WallpaperScanResult* scan = scanner.cached(folder, flatten); scan != nullptr) {
         std::ranges::copy_if(scan->entries, std::back_inserter(shelf.folder), [&folder](const WallpaperEntry& e) {
@@ -190,7 +195,7 @@ namespace wallpaper_library {
         result.failed.push_back(file);
         continue;
       }
-      if (file == bundled() || sameFolder(file.parent_path(), kPackagedDirectory) || sameFolder(file.parent_path(), folder)) {
+      if (file == bundled() || sameFolder(file.parent_path(), packagedDirectory()) || sameFolder(file.parent_path(), folder)) {
         result.files.push_back(file);
         continue;
       }

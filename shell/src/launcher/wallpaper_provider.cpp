@@ -43,9 +43,8 @@ namespace {
       add(own);
     }
     // The chosen folder, and what every picker offers beside it.
-    for (const std::filesystem::path& folder : {
-             directory, wallpaper_library::addedDirectory(), std::filesystem::path(wallpaper_library::kPackagedDirectory)
-         }) {
+    for (const std::filesystem::path& folder :
+         {directory, wallpaper_library::addedDirectory(), wallpaper_library::packagedDirectory()}) {
       if (folder.empty() || !std::filesystem::is_directory(folder, ec)) {
         continue;
       }
