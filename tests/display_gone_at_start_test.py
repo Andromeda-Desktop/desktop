@@ -46,7 +46,10 @@ def protocol_error(client):
     answer_syncs(client, 0)
     text = b"made up\0"
     client.sendall(message(DISPLAY, 0, struct.pack("<III", DISPLAY, 0, len(text)) + text))
-    client.recv(4096)
+    # The graphics driver's thread can take the error while the main thread waits: only the close wakes that one.
+    client.settimeout(1)
+    while client.recv(4096):
+        pass
 
 
 CASES = {
