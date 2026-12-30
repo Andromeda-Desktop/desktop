@@ -2,6 +2,7 @@
 #include "photo_copy.h"
 
 #include "exif_date.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -82,7 +83,7 @@ namespace {
   bool tells(const fs::path& file) { return parsePhotoExif(photo_meta::exifOf(read(file))).gps.has_value(); }
 } // namespace
 
-int main() {
+TEST_MAIN(photo_copy) {
   std::string base = fs::temp_directory_path() / "photo-copy-XXXXXX";
   if (::mkdtemp(base.data()) == nullptr) {
     return 1;

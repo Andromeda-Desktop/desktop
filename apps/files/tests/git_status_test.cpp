@@ -1,4 +1,5 @@
 #include "git_status.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -30,7 +31,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(git_status) {
   const std::string oid(40, '0');
   const std::string one = "1 .M N... 100644 100644 100644 " + oid + " " + oid + " ";
   const std::string text = records({"# branch.oid 1", "# branch.head main", (one + "src/deep/a file.txt").c_str(),

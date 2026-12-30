@@ -1,4 +1,5 @@
 #include "phone_imports.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -7,7 +8,7 @@
 #include <string>
 #include <unistd.h>
 
-int main() {
+TEST_MAIN(phone_imports) {
   int failures = 0;
   const auto expect = [&](bool ok, const char* what) {
     if (!ok) {

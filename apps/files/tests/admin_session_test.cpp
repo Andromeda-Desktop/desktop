@@ -1,6 +1,7 @@
 #include "admin_session.h"
 
 #include "i18n/i18n.h"
+#include "tests/test_main.h"
 
 #include <map>
 #include <print>
@@ -23,7 +24,7 @@ namespace {
   using Phase = AdminSession::Phase;
 } // namespace
 
-int main() {
+TEST_MAIN(admin_session) {
   i18n::Service::instance().addDomain("files", ANDROMEDA_TRANSLATIONS_DIR);
   i18n::Service::instance().setLanguage("en");
   for (unsigned seed = 1; seed <= 2000; ++seed) {

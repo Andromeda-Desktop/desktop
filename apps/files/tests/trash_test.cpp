@@ -1,3 +1,4 @@
+#include "tests/test_main.h"
 #include "trash.h"
 
 #include <cstdlib>
@@ -27,7 +28,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(trash) {
   char tmpl[] = "/tmp/files-trash-XXXXXX";
   const fs::path root = ::mkdtemp(tmpl);
   ::setenv("XDG_DATA_HOME", root.c_str(), 1);
