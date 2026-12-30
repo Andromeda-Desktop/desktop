@@ -27,7 +27,7 @@ set -euo pipefail
 cat "$FIXTURE/index-$1-$2"
 INDEX
 chmod +x tools/repo-publish.sh
-for name in check-packages check-arch check-ubuntu check-tla; do
+for name in check-packages check-arch check-ubuntu check-tla check-changes; do
   echo "name: $name" > ".github/workflows/$name.yml"
 done
 git init -q -b main .
@@ -127,7 +127,7 @@ reset_indexes "$released"
 cat > tools/rerun-unacquired.sh <<'RERUN'
 #!/usr/bin/env bash
 echo "$*" >> "$FIXTURE/reruns"
-echo rerun
+[[ -f $FIXTURE/rerunnable ]] && ! grep -Fxq "$1" "$FIXTURE/rerunnable" || echo rerun
 RERUN
 chmod +x tools/rerun-unacquired.sh
 packages 7
@@ -141,6 +141,24 @@ cp "$work/jobs-9" "$work/jobs-10"
 PUBLISH=true expect "a check that a newer push took out of the queue runs again for each system's newest tested packages" '
   all(.[]; .run == "1" and (.waiting | contains("check-tla (requeued)"))) and all(.[:2][]; .failed == "")'
 [[ $(sort "$work/reruns") == $'10 --superseded\n9 --superseded' ]] || { echo "FAIL re-runs asked: $(cat "$work/reruns")"; exit 1; }
+
+packages 8
+job "Model check" failure > "$work/jobs-11"
+job "Desktop" cancelled > "$work/jobs-12"
+echo 9 > "$work/rerunnable"
+retried() { # <what> <expected re-runs> <newest commit's checks...>
+  local what=$1 asked=$2
+  shift 2
+  { checks; run 7 "$two" check-packages completed success; run 8 "$three" check-packages completed success
+    run 9 "$two" check-tla completed cancelled; "$@"; } | jq -s . > "$work/runs"
+  rm -f "$work/reruns"
+  PUBLISH=true expect "$what" --arg two "${two:0:10}" 'all(.[]; .waiting | contains($two + " check-tla (requeued)"))'
+  [[ $(sort "$work/reruns") == "$asked" ]] || { echo "FAIL re-runs asked: $(cat "$work/reruns")"; exit 1; }
+}
+failed_newest() { run 11 "$three" check-tla completed failure; run 12 "$three" check-changes completed cancelled; }
+started_newest() { run 10 "$three" check-tla completed cancelled; }
+retried "a real failure on the newest commit leaves the retry to an older one" $'11\n9 --superseded' failed_newest
+retried "a cancelled check that had started leaves the retry to an older commit" $'10 --superseded\n9 --superseded' started_newest
 
 tooling=$(commit tooling tools/repo-stable.sh)
 if tools/release-ready.sh --changed "$three" "$tooling"; then exit 1; fi

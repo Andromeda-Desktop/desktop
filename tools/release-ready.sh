@@ -44,8 +44,11 @@ jobs_for() {
 
 check_jobs() {
   local id=$1 name=$2 status=$3 conclusion=$4 again=() key
-  # A newer push took it out of the queue: it runs again for the newest commit with tested packages only.
-  if [[ $conclusion == cancelled && $newest == true && -n $install ]]; then again=(--superseded); fi
+  # A newer push took it out of the queue: it runs again for one commit only, the newest with tested packages that no
+  # failure holds back.
+  if [[ $conclusion == cancelled && $retry == true && -n $install && " ${problems[*]}" != *' failed|'* ]]; then
+    again=(--superseded)
+  fi
   key=$id${again[*]}
   if [[ ! -v check_cache[$key] ]]; then
     if [[ $status != completed ]]; then
@@ -85,7 +88,7 @@ for system in arch ubuntu debian; do
   [[ -z $last ]] || git cat-file -e "$last^{commit}" 2> /dev/null || git fetch --quiet origin "$last"
   repair=false
   [[ $index != *$'\n'recover ]] || repair=true
-  failed= waiting= selected= selected_sha= receipt= newest=true
+  failed= waiting= selected= selected_sha= receipt= retry=true
   while IFS=$'\t' read -r sha id age status; do
     [[ -n $sha ]] || continue
     if [[ -n $last ]]; then
@@ -125,13 +128,13 @@ for system in arch ubuntu debian; do
       [.[] | select(.age >= $age and (.workflowName != "check-packages")) |
         select(.workflowName != "check-arch" or $system == "arch") |
         select(.workflowName != "check-ubuntu" or $system == "ubuntu")] |
-      group_by(.workflowName) | map(min_by([.age, -(.databaseId)])) |
+      group_by(.workflowName) | map(min_by([.age, -(.databaseId)])) | sort_by(.conclusion == "cancelled") |
       .[] | [.databaseId, .workflowName, .status, (.conclusion // "-")] | join("|")' <<< "$runs")
     while IFS='|' read -r check name state conclusion; do
       [[ -n $check ]] || continue
       check_jobs "$check" "$name" "$state" "$conclusion" || problems+=("failed|$name (could not read jobs)")
     done <<< "$speaking"
-    [[ -z $install ]] || newest=false
+    [[ -z $install || " ${problems[*]}" == *' failed|'* ]] || retry=false
     if ((${#problems[@]} == 0)); then
       selected=$id selected_sha=$sha receipt=$install
       break
