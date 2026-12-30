@@ -7,10 +7,9 @@
 # Writes preview-{png,pdf,rs,zip,bin,ttf,dir,mp4,flac,odt,mp4-sw}.png and preview.log to $OUT (default ./artifacts/preview-show).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/preview-show}
-PREVIEW=${PREVIEW:-$(cd "$(dirname "$0")/../.." && pwd)/andromeda-preview/build-debug/andromeda-preview}
-PREVIEW_HELPER=${PREVIEW_HELPER:-$(cd "$(dirname "$0")/../.." && pwd)/andromeda-preview/build-debug/andromeda-preview-helper}
 FILEOPS=${FILEOPS:-$(cd "$(dirname "$0")/../.." && pwd)/system/target/debug/andromeda-fileops}
 source "$(dirname "$0")/lib.sh"
+PREVIEW=${PREVIEW:-$SUBPROJECTS/andromeda-preview/andromeda-preview}
 boot_headless 1
 # SCALE=2: a 2560x1440 mode at scale 2, pixels 1:1 with the mockup rendered at device scale 2.
 if [[ ${SCALE:-1} == 2 ]]; then

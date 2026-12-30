@@ -63,7 +63,6 @@ fi
 
 OUT=${OUT:-$(pwd)/artifacts/terminal-scene-commit}
 source "$(dirname "$0")/lib.sh"
-TERMINAL_APP=${TERMINAL_APP:-$ROOT/apps/terminal/build/andromeda-terminal}
 fail() { echo "FAIL: $*" >&2; exit 1; }
 [[ -x $TERMINAL_APP ]] || fail "build Terminal first (or set TERMINAL_APP)"
 boot_headless 1

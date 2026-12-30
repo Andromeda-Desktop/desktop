@@ -145,12 +145,11 @@ closes() { # NAME WHAT FROM
   wait_log "$3" "floating sidebar hidden" || fail "$1: $2 leaves the sidebar over the content"
 }
 
-PREVIEW_HELPER=${PREVIEW_HELPER:-$ROOT/apps/viewer/build/subprojects/andromeda-preview/andromeda-preview-helper}
 LEFT=56
 TOP=40
 
 APP=dev.andromeda.TextEditor
-start editor "${EDITOR_APP:-$ROOT/apps/editor/build/andromeda-editor}" "$DOCS/garden.md" "$DOCS/shopping.txt"
+start editor "$EDITOR_APP" "$DOCS/garden.md" "$DOCS/shopping.txt"
 narrow editor
 at=$(mark)
 hold editor-2-hover at 28 62 # Folder, the second symbol
@@ -181,7 +180,7 @@ end "the Text Editor"
 echo "PASS the Text Editor"
 
 APP=dev.andromeda.Viewer
-start viewer "${VIEWER:-$ROOT/apps/viewer/build/andromeda-viewer}" "$DOCS/Garden.pdf" "$DOCS/Shopping.pdf"
+start viewer "$VIEWER" "$DOCS/Garden.pdf" "$DOCS/Shopping.pdf"
 wait_log 0 "shown pdf page 1" 10 || fail "viewer: page 1 was not rendered"
 narrow viewer
 at=$(mark)
@@ -206,8 +205,6 @@ end "the Viewer"
 echo "PASS the Viewer"
 
 # Both link libghostty-vt, which not every build has.
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
-TERMINAL_APP=${TERMINAL_APP:-$ROOT/apps/terminal/build/andromeda-terminal}
 if [[ ! -x $FILES ]]; then
   echo "SKIP Files and Terminal: no $FILES"
   exit 0

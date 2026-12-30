@@ -8,7 +8,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/player-music-after-video}
 source "$(dirname "$0")/lib.sh"
-PLAYER=${PLAYER:-$ROOT/apps/player/build/andromeda-player}
 APP=dev.andromeda.Player
 HOME_DIR=$RUNTIME/home
 MUSIC=$HOME_DIR/Music

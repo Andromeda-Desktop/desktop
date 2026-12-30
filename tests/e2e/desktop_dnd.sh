@@ -15,7 +15,6 @@ set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/desktop-dnd}
 source "$(dirname "$0")/lib.sh"
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 FILEOPS=${FILEOPS:-$ROOT/system/target/debug/andromeda-fileops}
 
 boot_headless 1

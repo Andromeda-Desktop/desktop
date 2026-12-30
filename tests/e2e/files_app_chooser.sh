@@ -7,7 +7,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-app-chooser}
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 CALL=$ROOT/tests/e2e/appchooser_impl_call.py
 PICKER=dev.andromeda.Files.Picker
 HOME_DIR=$RUNTIME/home

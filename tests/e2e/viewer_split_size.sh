@@ -7,8 +7,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/viewer-split-size}
 source "$(dirname "$0")/lib.sh"
-VIEWER=${VIEWER:-$ROOT/apps/viewer/build/andromeda-viewer}
-PREVIEW_HELPER=${PREVIEW_HELPER:-$ROOT/apps/viewer/build/subprojects/andromeda-preview/andromeda-preview-helper}
 APP=dev.andromeda.Viewer
 boot_headless 1
 

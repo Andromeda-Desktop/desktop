@@ -6,7 +6,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-system-portals}
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 CALL=$ROOT/tests/e2e/system_portal_call.py
 PICKER=dev.andromeda.Files.Picker
 HOME_DIR=$RUNTIME/home

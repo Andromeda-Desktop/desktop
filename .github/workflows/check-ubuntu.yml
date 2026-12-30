@@ -152,8 +152,8 @@ jobs:
       - name: Build cache
         continue-on-error: true
         run: |
-          tools/ci-cache.sh pull "units-${{ matrix.shard }}-26.04" "$HOME/$CACHE/cache" ||
-            tools/ci-cache.sh pull e2e-26.04 "$HOME/$CACHE/cache"
+          tools/ci-cache.sh pull "units-root-${{ matrix.shard }}-26.04" "$HOME/$CACHE/cache" ||
+            tools/ci-cache.sh pull e2e-root-26.04 "$HOME/$CACHE/cache"
       - name: udmabuf
         run: |
           sudo modprobe udmabuf 2> /dev/null || { sudo apt-get -o Acquire::Retries=5 update -qq && sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" > /dev/null && sudo modprobe udmabuf; }
@@ -173,7 +173,7 @@ jobs:
         continue-on-error: true
         run: |
           [[ $(cat "$HOME/$CACHE/ccache-misses" || echo 0) -le 300 ]] ||
-            tools/ci-cache.sh push "units-${{ matrix.shard }}-26.04" "$HOME/$CACHE/cache"
+            tools/ci-cache.sh push "units-root-${{ matrix.shard }}-26.04" "$HOME/$CACHE/cache"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -197,7 +197,7 @@ jobs:
         run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       - name: Build cache
         continue-on-error: true
-        run: tools/ci-cache.sh pull check-26.04 "$HOME/.cache/andromeda-ubuntu/build-26.04/cache"
+        run: tools/ci-cache.sh pull check-root-26.04 "$HOME/.cache/andromeda-ubuntu/build-26.04/cache"
       # mold links the debug builds in seconds, and without debug info the cache holds the whole build in a third of the
       # space. The debs keep the linker and flags of the release build.
       - name: Build
@@ -211,7 +211,7 @@ jobs:
         continue-on-error: true
         run: |
           out=$HOME/.cache/andromeda-ubuntu/build-26.04
-          [[ $(cat "$out/ccache-misses" || echo 0) -le 300 ]] || tools/ci-cache.sh push check-26.04 "$out/cache"
+          [[ $(cat "$out/ccache-misses" || echo 0) -le 300 ]] || tools/ci-cache.sh push check-root-26.04 "$out/cache"
       - name: Apt update backend
         run: |
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/src" -w /src/system \
