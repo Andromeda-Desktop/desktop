@@ -1,26 +1,113 @@
 #!/usr/bin/env bash
 # Usage: tools/build.sh <command...>   e.g. tools/build.sh just build, tools/build.sh ninja -C shell/build-debug
-# Runs heavy builds and tests machine-wide in two slots on cores 0-11 (12-15 stay free for the desktop and the
-# sessions), each in its own memory-capped systemd scope, so systemd-oomd kills a build under memory pressure, not the
-# terminal hosting the sessions. Builds run at normal priority (user, 2026-12-11: idle priority let any busy program
-# stall them). A build that finds the other slot free takes all 12 cores: ninja runs 12 jobs, with more memory; one
-# that shares runs 6, and cargo the same (CARGO_BUILD_JOBS). A caller's own -j wins.
+# Runs heavy builds and tests machine-wide in two slots on three quarters of the cores (the rest stays free for the
+# desktop and the sessions), each in its own memory-capped systemd scope, so systemd-oomd kills a build under memory
+# pressure, not the terminal hosting the sessions. Builds run at normal priority (user, 2026-12-11: idle priority let any
+# busy program stall them). Both slots take their jobs from one pool and their memory from one limit, so a build uses
+# what the other leaves: ninja, cargo and make read the pool from MAKEFLAGS. A caller's own -j wins and stays outside
+# the pool. The pool has a job per core, fewer when the memory is too small for that many, and lends fewer while
+# available memory is short (keep_pool).
 # Sessions share build dirs: a `-C <dir>` command also holds a lock on that dir, so two ninjas never run in one dir, and
 # a caller whose identical command was run and passed after it asked exits 0 at once (that run covered its request).
 # --close keeps the locks off child processes, so an orphaned test helper cannot hold them.
 # A nested call (tools/f7.sh inside this script) runs at once: the outer call holds the locks.
 set -uo pipefail
-# CI has no user systemd bus for the scopes, and no other sessions to share slots with.
-if [ -n "${DESKTOP_BUILD_LOCKED:-}" ] || [ -n "${CI:-}" ]; then
-  # A nested ninja (just test -> f7.sh) runs the slot's job count, not ninja's nproc+2 inside the slot's memory cap.
-  if [ "${1:-}" = ninja ] && [ -n "${DESKTOP_BUILD_JOBS:-}" ] && [[ " $* " != *" -j"* ]]; then
-    exec ninja "-j$DESKTOP_BUILD_JOBS" "${@:2}"
+meminfo=${DESKTOP_BUILD_MEMINFO:-/proc/meminfo}
+mem_mb() { awk -v name="$1:" '$1 == name { print int($2 / 1024) }' "$meminfo"; }
+# The largest files take 2 GB to compile with GCC and 1 GB with clang, the others less than job_mb. A build can start with
+# the largest, and what runs together must fit below the limit: past it none of them gets on, so none ends and gives its
+# memory back.
+file_mb=${DESKTOP_BUILD_FILE_MB:-2000}
+job_mb=900
+total_mb=$(mem_mb MemTotal)
+cgroup=${DESKTOP_BUILD_CGROUP:-/sys/fs/cgroup$(sed -n 's|^0::\(.*/desktop-build\.slice\)/.*|\1|p' /proc/self/cgroup)}
+cores=${DESKTOP_BUILD_CORES:-$(nproc)}
+cores=$((cores - cores / 4))
+high_mb=$((total_mb / 2))
+if ((high_mb < 2 * file_mb)); then
+  jobs=$((high_mb / file_mb))
+else
+  jobs=$((2 + (high_mb - 2 * file_mb) / job_mb))
+fi
+((jobs <= cores)) || jobs=$cores
+((jobs >= 1)) || jobs=1
+# room_mb: the memory left for more jobs. The machine keeps an eighth of its own, and the builds one job's worth below
+# the limit of their slice: past it the kernel slows every compiler down.
+room_mb() {
+  local room high used
+  room=$(($(mem_mb MemAvailable) - total_mb / 8))
+  high=$(cat "$cgroup/memory.high" 2> /dev/null)
+  if [[ $high == [0-9]* ]]; then
+    used=$(awk '$1 == "anon" { print int($2 / 1048576) }' "$cgroup/memory.stat")
+    high=$((high / 1048576 - used - job_mb))
+    ((high >= room)) || room=$high
   fi
+  echo "$room"
+}
+# keep_pool BUILD: while BUILD lives and there is no room, holds back every job that ends, and gives one back a second
+# once there is room for it again. Jobs that run go on.
+# One build does it for all. What it holds stands in $pool.held, so the next one goes on from there, and every build
+# keeps the one job that needs no pool.
+keep_pool() {
+  local build=$1 room held taken until
+  exec 9> "$pool.keeper" 8<> "$pool"
+  until flock -w 1 9; do kill -0 "$build" 2> /dev/null || return 0; done
+  while kill -0 "$build" 2> /dev/null; do
+    room=$(room_mb)
+    taken=0
+    if ((room < 0)); then
+      # Nothing else between two reads: ninja waits for the same jobs.
+      until=$((${EPOCHREALTIME/[.,]/} + 500000))
+      while ((${EPOCHREALTIME/[.,]/} < until)); do
+        read -r -N 1 -t 0.5 -u 8 _ && ((++taken))
+      done
+    else
+      sleep 1
+    fi
+    flock 7
+    # Without this build the pool may be new, filled by the next one: it has these jobs again.
+    kill -0 "$build" 2> /dev/null || return 0
+    held=$(($(cat "$pool.held") + taken))
+    if ((held > 0 && room > job_mb)); then
+      held=$((held - 1))
+      printf + >&8
+    fi
+    echo "$held" > "$pool.held"
+    flock -u 7
+  done
+}
+# Last stage, in its slot: joins the pool and becomes the command. A build that was killed took its jobs along, so the
+# first one in a pool that no live build uses fills it anew. ninja, cargo and make run one job each without asking.
+if [ -n "${DESKTOP_BUILD_POOL:-}" ]; then
+  pool=$DESKTOP_BUILD_POOL
+  unset DESKTOP_BUILD_POOL
+  exec 7> "$pool.lock"
+  flock 7
+  [ -p "$pool" ] || mkfifo "$pool"
+  exec 8<> "$pool"
+  touch "$pool.users"
+  live=()
+  while read -r pid; do
+    [ "$pid" = $$ ] || ! kill -0 "$pid" 2> /dev/null || live+=("$pid")
+  done < "$pool.users"
+  if [ "${#live[@]}" -eq 0 ]; then
+    while read -r -N 1 -t 0.01 -u 8 _; do :; done
+    for ((i = 1; i < jobs; i++)); do printf + >&8; done
+    echo 0 > "$pool.held"
+  fi
+  printf '%s\n' "${live[@]}" $$ | sed '/^$/d' > "$pool.users"
+  flock -u 7
+  keep_pool $$ < /dev/null > /dev/null 2>&1 &
+  exec 7>&-
+  # makepkg puts its own MAKEFLAGS in place: pkg/PKGBUILD takes the second name.
+  export MAKEFLAGS=" -j$jobs --jobserver-auth=fifo:$pool"
+  export DESKTOP_BUILD_MAKEFLAGS=$MAKEFLAGS
   exec "$@"
 fi
-# One cc1plus per core (user, 2026-11-19: 12 cores, 32 GB RAM; cores 12-15 stay free for the UI).
-add_jobs=0
-if [ "${1:-}" = ninja ] && [[ " $* " != *" -j"* ]]; then add_jobs=1; fi
+# CI has no user systemd bus for the scopes, and no other sessions to share slots with.
+if [ -n "${DESKTOP_BUILD_LOCKED:-}" ] || [ -n "${CI:-}" ]; then
+  exec "$@"
+fi
 # build.ninja calls bare cc/c++, so the ccache wrappers in PATH cache every build dir with no meson re-setup.
 [ -d /usr/lib/ccache/bin ] && export PATH=/usr/lib/ccache/bin:$PATH
 # Every worktree shares one cache: paths under the tree root hash as relative, the cwd does not. Debug info keeps the path of the tree that compiled first.
@@ -57,27 +144,19 @@ if [ -n "${DESKTOP_BUILD_DIR_HELD:-}" ]; then
       exit 0
     fi
   fi
-  cores=(0-11 0-11)
+  systemctl --user set-property --runtime desktop-build.slice MemoryHigh=${high_mb}M MemoryMax=$((total_mb * 5 / 8))M MemorySwapMax=$((total_mb / 8))M 2> /dev/null || true
   last=$SECONDS
+  if [ -n "$dir" ] && grep -qs 'clang++' "$dir/build.ninja"; then file_mb=1000; fi
+  # Too few jobs to share: builds take turns.
+  slots=(0 1)
+  ((jobs >= 6)) || slots=(0)
   while :; do
-    for s in 0 1; do
+    for s in "${slots[@]}"; do
       started=$(date +%s%N)
-      # Alone: the whole 12 cores and room for 12 compiles. Sharing: half of each, so two builds fit in 32 GB.
-      # A build that started alone is cut to the shared limits when the second one starts, so two never claim more.
-      if flock -n "/tmp/desktop-build.$((1 - s)).lock" true 2> /dev/null; then
-        jobs=12 high=16G max=20G
-      else
-        jobs=6 high=10G max=12G
-        for unit in $(systemctl --user list-units --plain --no-legend "desktop-build-$((1 - s))-*.scope" 2> /dev/null | awk '{print $1}'); do
-          systemctl --user set-property --runtime "$unit" MemoryHigh=10G MemoryMax=12G 2> /dev/null || true
-        done
-      fi
-      cmd=("$@")
-      ((add_jobs)) && cmd=(ninja "-j$jobs" "${@:2}")
       flock -n -E 75 --close "/tmp/desktop-build.$s.lock" \
-        systemd-run --user --scope --quiet --collect --expand-environment=no --unit="desktop-build-$s-$$-$started" --description="build: ${*:1:3}" -p "MemoryHigh=$high" -p "MemoryMax=$max" -p MemorySwapMax=4G \
-        --setenv=DESKTOP_BUILD_LOCKED=1 --setenv=DESKTOP_SCOPED=1 --setenv=DESKTOP_BUILD_JOBS="$jobs" --setenv=CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-$jobs}" \
-        taskset -c "${cores[$s]}" "${cmd[@]}"
+        systemd-run --user --scope --quiet --collect --expand-environment=no --slice=desktop-build.slice --unit="desktop-build-$s-$$-$started" --description="build: ${*:1:3}" \
+        --setenv=DESKTOP_BUILD_LOCKED=1 --setenv=DESKTOP_SCOPED=1 --setenv=DESKTOP_BUILD_POOL=/tmp/desktop-build.pool --setenv=DESKTOP_BUILD_FILE_MB="$file_mb" \
+        taskset -c "0-$((cores - 1))" "$0" "$@"
       rc=$?
       if [ "$rc" -ne 75 ]; then
         echo "$started $rc" > "$state/$key"
