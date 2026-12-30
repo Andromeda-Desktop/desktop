@@ -159,16 +159,17 @@ configure() {
   (
     flock -w 600 9 || exit 1
     [ ! -f "$dir/build.ninja" ] || exit 0
-    # libghostty-vt's build prefix is not in git; a linked worktree takes the main tree's.
-    if [ ! -d $vt/prefix ] && main=$(main_tree) && [ -d "$main/$vt/prefix" ]; then
-      mkdir -p $vt && cp -a --reflink=auto "$main/$vt/prefix" $vt/
+    # libghostty-vt's build prefix is not in git; a linked worktree takes the main tree's, with the stamp that says
+    # which version it is.
+    if [ ! -d $vt/prefix ] && main=$(main_tree) && [ -f "$main/$vt/.version" ]; then
+      mkdir -p $vt && cp -a --reflink=auto "$main/$vt/prefix" "$main/$vt/.version" $vt/
     fi
     # A new build dir links with mold when it is installed, as tools/module.just does for debug dirs.
     [[ -n ${CC_LD:-} ]] || ! command -v mold > /dev/null || export CC_LD=mold CXX_LD=mold
     case $m in
       compositor) (cd "$m" && DESKTOP_BUILD_DIR_HELD=$asked just configure debug) ;;
       andromeda-app-kit | indexer) DESKTOP_BUILD_DIR_HELD=$asked tools/build.sh meson setup "$dir" "$m" ;;
-      *) DESKTOP_BUILD_DIR_HELD=$asked tools/build.sh meson setup "$dir" --buildtype=debugoptimized -Dtests=enabled ;;
+      *) tools/build-libghostty.sh && DESKTOP_BUILD_DIR_HELD=$asked tools/build.sh meson setup "$dir" --buildtype=debugoptimized -Dtests=enabled ;;
     esac 9>&-
   ) 9>"$dirlock"
 }
