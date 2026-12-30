@@ -749,7 +749,6 @@ void Application::startUp(const std::function<void()>& startupReadyCallback) {
   // After the first frame and the bar settle, before the launcher's icon prefetch at 3 s.
   m_panelPrewarmTimer.start(std::chrono::seconds(2), [this] {
     m_panelManager.prewarmPanels({"launcher", "control-center"});
-    m_screenshotService.prepare();
   });
 
   m_mainLoop = std::make_unique<MainLoop>(
