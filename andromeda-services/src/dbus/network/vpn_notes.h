@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dbus/network/network_types.h"
+#include "protocols/async_file_writer.h"
 
 #include <optional>
 #include <string>
@@ -29,6 +30,8 @@ namespace vpn_notes {
 
   // Empty notes when there are none.
   [[nodiscard]] Notes read(std::string_view uuid);
-  bool write(std::string_view uuid, const Notes& notes);
+  // Written off the loop, and `read` gives the new notes at once; `done` runs on the loop when they are on the disk.
+  // False when `uuid` names no profile; `done(false)` has run then.
+  bool write(std::string_view uuid, const Notes& notes, andromeda::WriteDone done = {});
 
 } // namespace vpn_notes

@@ -1203,7 +1203,7 @@ void DesktopIcons::saveSlots() const {
     output[name] = free != m_freeAt.end() ? nlohmann::json{slot.column, slot.row, free->second.first, free->second.second}
                                           : nlohmann::json{slot.column, slot.row};
   }
-  andromeda::writeFileAsync(file, jsonText(json, 2) + '\n');
+  andromeda::writeFileAsync(file, jsonText(json, 2) + '\n', andromeda::writeSynced);
 }
 
 void DesktopIcons::onCellMotion(float sceneX, float sceneY) {

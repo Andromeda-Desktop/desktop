@@ -758,6 +758,8 @@ namespace viewer {
     [[nodiscard]] std::unique_ptr<Node> buildSignatures(float scale);
     void pickSignature(const std::filesystem::path& path);
     void dropSignature(const std::filesystem::path& path);
+    // Undoes a removal; `image` is the only copy until it is on the disk again. `shown` runs once it is.
+    void restoreSignature(const annot::Signature& image, const std::function<void()>& shown);
     void resizeSignatures();
     [[nodiscard]] std::pair<float, float> signaturesSize() const;
     [[nodiscard]] LayoutRect signaturesAnchor() const;
@@ -1135,6 +1137,7 @@ namespace viewer {
       std::vector<std::filesystem::path> saved;
       std::vector<annot::Stroke> strokes;
       bool drawing = false;
+      bool saving = false;
       std::string name;
       Button* use = nullptr;
       std::function<void()> repaint;

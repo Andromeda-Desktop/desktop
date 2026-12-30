@@ -63,7 +63,7 @@ bool GuardedFile::refused() const {
 GuardedFile::Write GuardedFile::replace(const std::filesystem::path& path, std::string_view content) {
   Disk disk = Disk::Expected;
   const bool written = andromeda::writeFileReplacing(
-      path, content, {.mayReplace = [this, &disk, content](const std::filesystem::path& target) {
+      path, content, {.synced = true, .mayReplace = [this, &disk, content](const std::filesystem::path& target) {
         disk = compareFile(target, held(), content);
         return disk == Disk::Expected;
       }}

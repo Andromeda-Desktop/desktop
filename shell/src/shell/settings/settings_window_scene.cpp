@@ -729,7 +729,7 @@ void SettingsWindow::scrollFocusedAreaIntoView(InputArea* area) {
   }
 }
 
-settings::RegistryEnvironment SettingsWindow::buildRegistryEnvironment() const {
+settings::RegistryEnvironment SettingsWindow::buildRegistryEnvironment(bool triggerWallpaperAccent) const {
   settings::RegistryEnvironment env;
   if (m_config != nullptr) {
     env.shellAvatarPath = shell::resolvedAvatarPath(m_accounts, m_config->config());
@@ -739,7 +739,7 @@ settings::RegistryEnvironment SettingsWindow::buildRegistryEnvironment() const {
   if (m_compositorSettings != nullptr && m_compositorSettings->ready()) {
     env.compositorSettings = m_compositorSettings.get();
   }
-  if (m_wallpaperAccent) {
+  if (triggerWallpaperAccent && m_wallpaperAccent) {
     env.wallpaperAccent = m_wallpaperAccent();
   }
   if (m_accentChoices) {

@@ -98,7 +98,7 @@ void ConfigFile::write(std::string text, std::function<void(bool ok)> done) {
     return;
   }
   ++m_pendingWrites;
-  m_stored.writeAsync(text, {}, [this, alive = std::weak_ptr<void>(m_alive), done = std::move(done)](bool ok) {
+  m_stored.writeAsync(text, {.synced = true}, [this, alive = std::weak_ptr<void>(m_alive), done = std::move(done)](bool ok) {
     if (alive.expired()) {
       return;
     }

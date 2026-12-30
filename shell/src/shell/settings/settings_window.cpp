@@ -795,9 +795,18 @@ void SettingsWindow::onModelsChanged() {
 
 void SettingsWindow::destroyWindow() {
   const bool hadWindow = m_surface != nullptr;
+  m_selectedSection.clear();
+  m_detail.clear();
   syncPageHolds();
+  releaseHiddenParts();
   leavePrivacy();
   leaveSignIn();
+  m_printers.reset();
+  m_android.reset();
+  m_colorProfiles = {};
+  m_localeNames = {};
+  m_localeNamesRequested = false;
+  m_replacedWallpapers = {};
   if (!m_newUser.busy) {
     clearNewUser();
   }

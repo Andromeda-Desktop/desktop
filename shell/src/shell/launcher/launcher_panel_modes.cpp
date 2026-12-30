@@ -480,7 +480,7 @@ void LauncherPanel::releasePreviewThumb() {
   if (m_thumbnails != nullptr && !m_previewThumb.empty()) {
     m_thumbnails->release(m_previewThumb, m_previewThumbPx);
   }
-  m_previewThumb.clear();
+  std::string{}.swap(m_previewThumb);
 }
 
 void LauncherPanel::bindPreview(Renderer& renderer) {

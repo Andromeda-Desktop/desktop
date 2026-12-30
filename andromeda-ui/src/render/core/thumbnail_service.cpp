@@ -435,6 +435,7 @@ void ThumbnailService::dispatch(const std::vector<pollfd>& fds, std::size_t star
   bool hasResults = false;
   {
     std::scoped_lock lock(m_resultMutex);
+    std::erase_if(m_results, [this](const DecodedJob& job) { return !m_entries.contains(job.key); });
     hasResults = !m_results.empty();
   }
   if (hasResults || m_unannounced) {

@@ -1,4 +1,5 @@
 #include "dbus/network/network_manager_service.h"
+#include "protocols/async_file_writer.h"
 #include "protocols/bus_names.h"
 
 #include "core/log.h"
@@ -18,6 +19,7 @@
 #include <array>
 #include <cstdio>
 #include <map>
+#include <memory>
 #include <optional>
 #include <sdbus-c++/IProxy.h>
 #include <sdbus-c++/Types.h>
@@ -177,6 +179,62 @@ namespace {
     for (const auto& file : files) {
       network_enterprise::removeStoredCertificate(file);
     }
+  }
+
+  struct StoredCertificates {
+    network_enterprise::CertificatePaths paths;
+    std::vector<std::string> files;
+  };
+
+  // nullopt, with no copy left behind, when one of the chosen files cannot be kept.
+  std::optional<StoredCertificates> storeCertificates(const network_enterprise::EnterpriseCredentials& credentials) {
+    const auto chosen = network_enterprise::certificatePaths(credentials);
+    StoredCertificates stored;
+    const auto keep = [&stored](const std::optional<std::string>& copy, std::string& path) {
+      if (!copy.has_value()) {
+        discardStoredCertificates(stored.files);
+        return false;
+      }
+      stored.files.push_back(*copy);
+      path = *copy;
+      return true;
+    };
+    if (credentials.eap == network_enterprise::EapMethod::Tls) {
+      if (!keep(network_enterprise::storeCertificateCopy(chosen.clientCert), stored.paths.clientCert)) {
+        return std::nullopt;
+      }
+      if (chosen.privateKey == chosen.clientCert) {
+        stored.paths.privateKey = stored.paths.clientCert;
+      } else if (!keep(network_enterprise::storeCertificateCopy(chosen.privateKey), stored.paths.privateKey)) {
+        return std::nullopt;
+      }
+    }
+    if (!credentials.trustedServerCert.empty()) {
+      if (!keep(network_enterprise::storeCertificateBytes(credentials.trustedServerCert), stored.paths.caCert)) {
+        return std::nullopt;
+      }
+    } else if (!chosen.caCert.empty()) {
+      if (!keep(network_enterprise::storeCertificateCopy(chosen.caCert), stored.paths.caCert)) {
+        return std::nullopt;
+      }
+    }
+    return stored;
+  }
+
+  network_enterprise::EnterpriseCredentials copyOf(const network_enterprise::EnterpriseCredentials& from) {
+    return {
+        .eap = from.eap,
+        .phase2 = from.phase2,
+        .identity = from.identity,
+        .anonymousIdentity = from.anonymousIdentity,
+        .password = security::SecureBuffer(from.password.bytes()),
+        .caCertPath = from.caCertPath,
+        .trustedServerCert = from.trustedServerCert,
+        .domainSuffixMatch = from.domainSuffixMatch,
+        .clientCertPath = from.clientCertPath,
+        .privateKeyPath = from.privateKeyPath,
+        .privateKeyPassword = security::SecureBuffer(from.privateKeyPassword.bytes()),
+    };
   }
 
   std::string ipv4FromUint(std::uint32_t addrLe) {
@@ -729,8 +787,9 @@ bool NetworkManagerService::activateEnterpriseAccessPoint(
   attempt.method = credentials.eap;
   attempt.systemStore = credentials.trustedServerCert.empty() && credentials.caCertPath.empty();
   const bool anyFile = certificate || !credentials.trustedServerCert.empty() || !credentials.caCertPath.empty();
-  if (anyFile && !storeCertificates(ap.ssid, credentials, attempt)) {
-    return false;
+  if (anyFile) {
+    joinWithCertificates(ap, credentials, std::move(attempt));
+    return true;
   }
   return addAndActivateAccessPoint(ap, std::nullopt, &credentials, std::move(attempt));
 }
@@ -757,54 +816,42 @@ bool NetworkManagerService::joinHiddenNetwork(const std::string& ssid, HiddenSec
   return dispatchAddAndActivate(settings, devicePath, "/", ssid, JoinAttempt{});
 }
 
-bool NetworkManagerService::storeCertificates(
-    const std::string& ssid, const network_enterprise::EnterpriseCredentials& credentials, JoinAttempt& attempt
+void NetworkManagerService::joinWithCertificates(
+    const AccessPointInfo& ap, const network_enterprise::EnterpriseCredentials& credentials, JoinAttempt attempt
 ) {
-  const auto chosen = network_enterprise::certificatePaths(credentials);
-  network_enterprise::CertificatePaths stored;
-  const auto fail = [&] {
-    discardStoredCertificates(attempt.storedFiles);
-    attempt.storedFiles.clear();
-    setJoinFailure(JoinFailure{ssid, credentials.eap, JoinFailureKind::BadCertificate});
-    m_emitOnNextRefresh = true;
-    refresh();
-    return false;
-  };
-  if (credentials.eap == network_enterprise::EapMethod::Tls) {
-    const auto clientCopy = network_enterprise::storeCertificateCopy(chosen.clientCert);
-    if (!clientCopy.has_value()) {
-      return fail();
-    }
-    attempt.storedFiles.push_back(*clientCopy);
-    stored.clientCert = *clientCopy;
-    if (chosen.privateKey == chosen.clientCert) {
-      stored.privateKey = *clientCopy;
-    } else {
-      const auto keyCopy = network_enterprise::storeCertificateCopy(chosen.privateKey);
-      if (!keyCopy.has_value()) {
-        return fail();
+  clearJoinFailure(ap.ssid);
+  // The caller's choices are gone when this returns.
+  const auto chosen = std::make_shared<const network_enterprise::EnterpriseCredentials>(copyOf(credentials));
+  const auto stored = std::make_shared<std::optional<StoredCertificates>>();
+  andromeda::runFileOpAsync(
+      [chosen, stored] {
+        *stored = storeCertificates(*chosen);
+        return stored->has_value();
+      },
+      [this, lifetimeToken = std::weak_ptr<int>(m_lifetimeToken), ap, chosen, stored,
+       attempt = std::move(attempt)](bool ok) mutable {
+        if (lifetimeToken.expired()) {
+          if (stored->has_value()) {
+            discardStoredCertificates((*stored)->files);
+          }
+          return;
+        }
+        if (!ok) {
+          setJoinFailure(JoinFailure{ap.ssid, chosen->eap, JoinFailureKind::BadCertificate});
+        } else {
+          attempt.storedPaths = std::move((*stored)->paths);
+          attempt.storedFiles = std::move((*stored)->files);
+          if (addAndActivateAccessPoint(ap, std::nullopt, chosen.get(), std::move(attempt))) {
+            return;
+          }
+          if (!m_joinFailure.has_value() || m_joinFailure->ssid != ap.ssid) {
+            setJoinFailure(JoinFailure{ap.ssid, chosen->eap, JoinFailureKind::Other});
+          }
+        }
+        m_emitOnNextRefresh = true;
+        refresh();
       }
-      attempt.storedFiles.push_back(*keyCopy);
-      stored.privateKey = *keyCopy;
-    }
-  }
-  if (!credentials.trustedServerCert.empty()) {
-    const auto caCopy = network_enterprise::storeCertificateBytes(credentials.trustedServerCert);
-    if (!caCopy.has_value()) {
-      return fail();
-    }
-    attempt.storedFiles.push_back(*caCopy);
-    stored.caCert = *caCopy;
-  } else if (!chosen.caCert.empty()) {
-    const auto caCopy = network_enterprise::storeCertificateCopy(chosen.caCert);
-    if (!caCopy.has_value()) {
-      return fail();
-    }
-    attempt.storedFiles.push_back(*caCopy);
-    stored.caCert = *caCopy;
-  }
-  attempt.storedPaths = std::move(stored);
-  return true;
+  );
 }
 
 bool NetworkManagerService::addAndActivateAccessPoint(

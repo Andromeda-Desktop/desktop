@@ -7,6 +7,7 @@
 #include "core/log.h"
 #include "i18n/i18n.h"
 #include "picture_node.h"
+#include "protocols/async_file_writer.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"
@@ -42,6 +43,18 @@ namespace viewer {
     constexpr const char* kTick = "✓";
     constexpr float kSignWidth = 150.0F; // points: a signature fits in this box
     constexpr float kSignHeight = 52.0F;
+
+    // `done` gets the saved file on the loop, empty when it could not be written.
+    void saveOffLoop(annot::Signature image, std::function<void(const std::filesystem::path&)> done) {
+      const auto saved = std::make_shared<std::filesystem::path>();
+      andromeda::runFileOpAsync(
+          [saved, image = std::move(image)] {
+            *saved = annot::saveSignature(image);
+            return !saved->empty();
+          },
+          [saved, done = std::move(done)](bool) { done(*saved); }
+      );
+    }
 
     // The field keeps room of its own round its words; this puts them where the page will show them.
     void placeInput(Input& input, bool lines, float w, float h, float zoom) {
@@ -1147,10 +1160,22 @@ namespace viewer {
       };
       show();
       if (m_toast && image) {
-        m_toast(i18n::tr("viewer.signature.removed"), i18n::tr("viewer.commands.undo"), [image = *image, show] {
-          (void)annot::saveSignature(image);
-          show();
-        });
+        m_toast(i18n::tr("viewer.signature.removed"), i18n::tr("viewer.commands.undo"),
+                [this, image = *image, show] { restoreSignature(image, show); });
+      }
+    });
+  }
+
+  void ViewerWindow::restoreSignature(const annot::Signature& image, const std::function<void()>& shown) {
+    saveOffLoop(image, [this, image, shown, alive = std::weak_ptr<bool>(m_alive)](const std::filesystem::path& saved) {
+      if (alive.expired()) {
+        return;
+      }
+      if (!saved.empty()) {
+        shown();
+      } else if (m_toast) {
+        m_toast(i18n::tr("viewer.signature.not-saved"), i18n::tr("viewer.commands.undo"),
+                [this, image, shown] { restoreSignature(image, shown); });
       }
     });
   }
@@ -1243,14 +1268,28 @@ namespace viewer {
     heading(typing ? "viewer.signature.type-title" : "viewer.signature.title");
     PictureNode* picture = nullptr;
     const auto useIt = [this, typing] {
-      if (!m_signatures) {
+      if (!m_signatures || m_signatures->saving) {
         return;
       }
       const annot::Signature image = typing
           ? annot::typeSignature(m_signatures->name, kSignFamily)
           : annot::trimmed(annot::drawSignature(m_signatures->strokes, static_cast<std::uint32_t>(kPadWidth),
                                                 static_cast<std::uint32_t>(kPadHeight), 4.0F));
-      pickSignature(annot::saveSignature(image));
+      m_signatures->saving = true;
+      saveOffLoop(image, [this, empty = image.pixels.empty(), alive = std::weak_ptr<bool>(m_alive)](
+                             const std::filesystem::path& saved
+                         ) {
+        if (alive.expired()) {
+          return;
+        }
+        if (m_signatures) {
+          m_signatures->saving = false;
+        }
+        if (saved.empty() && !empty && m_toast) {
+          m_toast(i18n::tr("viewer.signature.not-saved"), {}, {});
+        }
+        pickSignature(saved);
+      });
     };
     const auto paper = [&](float height) {
       auto box = ui::box({.fill = colorSpecFromRole(ColorRole::Fill1), .radius = Style::scaledRadius(Tokens::radiusR8, s), .width = kPadWidth * s,

@@ -11,6 +11,7 @@
 #include "now_playing_page.h"
 #include "platform/display.h"
 #include "platform/drop_target.h"
+#include "protocols/async_file_writer.h"
 #include "protocols/uri.h"
 
 #include <algorithm>
@@ -299,14 +300,30 @@ void PlayerWindow::useLyricsFile(const std::filesystem::path& file) {
   }
   const NowPlaying& now = nowPlaying();
   m_lyrics.song = {.path = st.path, .title = now.title, .artist = now.artist, .album = now.album, .seconds = st.duration};
-  if (!lyrics_source::choose(m_lyrics.song, keptFolder(), file)) {
-    toast(i18n::tr("player.lyrics.bad-file", "name", file.filename().string()));
-    return;
-  }
-  loadLyrics();
-  if (!lyricsShown()) {
-    toggleLyrics();
-  }
+  const auto chose = std::make_shared<lyrics_source::Chose>(lyrics_source::Chose::NotKept);
+  andromeda::runFileOpAsync(
+      [chose, song = m_lyrics.song, file] {
+        *chose = lyrics_source::choose(song, keptFolder(), file);
+        return *chose == lyrics_source::Chose::Kept;
+      },
+      [this, alive = std::weak_ptr<int>(m_alive), chose, song = m_lyrics.song, name = file.filename().string()](bool) {
+        if (alive.expired()) {
+          return;
+        }
+        if (*chose != lyrics_source::Chose::Kept) {
+          toast(*chose == lyrics_source::Chose::NoWords ? i18n::tr("player.lyrics.bad-file", "name", name)
+                                                        : i18n::tr("player.lyrics.not-saved"));
+          return;
+        }
+        if (song != m_lyrics.song) {
+          return;
+        }
+        loadLyrics();
+        if (!lyricsShown()) {
+          toggleLyrics();
+        }
+      }
+  );
 }
 
 // Files dropped on the window play; a .lrc file gives the playing song its words.
