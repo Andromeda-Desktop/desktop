@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/timer_manager.h"
+#include "dbus/name_owner_watch.h"
 
 #include <chrono>
 #include <cstdint>
@@ -32,10 +33,12 @@ public:
   [[nodiscard]] bool away() const noexcept { return m_away.value_or(false); }
 
 private:
+  void read();
   void apply(std::uint32_t atScreen);
   void set(bool away);
 
   std::unique_ptr<sdbus::IProxy> m_people;
+  NameOwnerWatch m_owner;
   Callback m_callback;
   std::chrono::milliseconds m_firstWait;
   std::optional<bool> m_away;
