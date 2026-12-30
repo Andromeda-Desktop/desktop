@@ -216,7 +216,7 @@ namespace {
     }
 
     for (const auto& mimeType : *entry.mimeTypes) {
-      extension =extensionForImageMimeType(mimeType);
+      extension = extensionForImageMimeType(mimeType);
       if (extension != ".img") {
         return extension;
       }
