@@ -5,6 +5,7 @@
 #include "i18n/i18n.h"
 #include "notification/notification_filter.h"
 #include "notification/notification_history_store.h"
+#include "notification/notification_image.h"
 #include "pipewire/sound_player.h"
 #include "render/core/image_decoder.h"
 #include "util/file_utils.h"
@@ -22,6 +23,8 @@
 namespace {
   constexpr Logger kLog("notification");
   constexpr auto kImplicitDuplicateWindow = std::chrono::seconds(1);
+  // A larger image is shrunk on the worker: 512x512 takes about 2 ms, 1920x1080 about 16.
+  constexpr std::size_t kMaxImageBytesOnMainThread = 512UL * 512UL * 4UL;
   constexpr std::string_view urgencyStr(Urgency u) noexcept {
     switch (u) {
     case Urgency::Low:
@@ -246,39 +249,58 @@ bool NotificationManager::updateBody(uint32_t id, std::string body) {
 }
 
 void NotificationManager::attachImageLater(uint32_t id, std::vector<std::uint8_t> encoded) {
+  makeImageLater(id, [encoded = std::move(encoded)]() -> NotificationImage {
+    auto decoded = decodeRasterImage(encoded.data(), encoded.size());
+    if (!decoded) {
+      return {};
+    }
+    NotificationImageData out;
+    out.width = decoded->width;
+    out.height = decoded->height;
+    out.rowStride = decoded->width * 4;
+    out.data = std::move(decoded->pixels);
+    return fittedNotificationImage(std::move(out));
+  });
+}
+
+void NotificationManager::makeImageLater(uint32_t id, std::function<NotificationImage()> make) {
   const std::uint64_t ticket = ++m_nextImageDecodeId;
   m_imageDecodeIds[id] = ticket;
-  SharedWorker::instance().post<std::optional<NotificationImageData>>(
-      m_alive,
-      [encoded = std::move(encoded)]() -> std::optional<NotificationImageData> {
-        auto decoded = decodeRasterImage(encoded.data(), encoded.size());
-        if (!decoded) {
-          return std::nullopt;
-        }
-        NotificationImageData out;
-        out.width = decoded->width;
-        out.height = decoded->height;
-        out.rowStride = decoded->width * 4;
-        out.data = std::move(decoded->pixels);
-        return out;
-      },
-      [this, id, ticket](std::optional<NotificationImageData> image) {
+  SharedWorker::instance().post<NotificationImage>(
+      m_alive, std::move(make),
+      [this, id, ticket](NotificationImage image) {
         const auto it = m_imageDecodeIds.find(id);
         if (it == m_imageDecodeIds.end() || it->second != ticket) {
           return;
         }
         m_imageDecodeIds.erase(it);
         if (image.has_value()) {
-          attachImage(id, std::move(*image));
+          attachImage(id, sharedImage(std::move(image)));
         }
       }
   );
 }
 
-void NotificationManager::attachImage(uint32_t id, NotificationImageData image) {
+NotificationImage NotificationManager::sharedImage(NotificationImage image) const {
+  if (!image.has_value()) {
+    return image;
+  }
+  for (const NotificationHistoryEntry& entry : m_history | std::views::reverse) {
+    if (entry.notification.imageData == image) {
+      return entry.notification.imageData;
+    }
+  }
+  return image;
+}
+
+void NotificationManager::attachImage(uint32_t id, const NotificationImage& image) {
   const auto live = m_idToIndex.find(id);
   const auto entry = m_historyIndex.find(id);
   if (live == m_idToIndex.end() && entry == m_historyIndex.end()) {
+    return;
+  }
+  if ((live == m_idToIndex.end() || m_notifications[live->second].imageData == image)
+      && (entry == m_historyIndex.end() || m_history[entry->second].notification.imageData == image)) {
     return;
   }
   if (entry != m_historyIndex.end()) {
@@ -290,7 +312,7 @@ void NotificationManager::attachImage(uint32_t id, NotificationImageData image) 
   }
   if (live != m_idToIndex.end()) {
     Notification& n = m_notifications[live->second];
-    n.imageData = std::move(image);
+    n.imageData = image;
     for (auto& [token, cb] : m_eventCallbacks) {
       cb(n, NotificationEvent::Updated);
     }
@@ -416,6 +438,21 @@ void NotificationManager::setCodes(uint32_t id, std::vector<std::pair<std::strin
 }
 
 uint32_t NotificationManager::store(NotificationRequest request, Source source) {
+  std::optional<NotificationImageData> large;
+  if (request.imageData.has_value() && request.imageData->data.size() > kMaxImageBytesOnMainThread) {
+    large = std::exchange(request.imageData, std::nullopt);
+    source.imageFollows = true;
+  }
+  const uint32_t id = storeWithImage(std::move(request), std::move(source));
+  if (large.has_value()) {
+    makeImageLater(id, [image = std::move(*large)]() mutable -> NotificationImage {
+      return fittedNotificationImage(std::move(image));
+    });
+  }
+  return id;
+}
+
+uint32_t NotificationManager::storeWithImage(NotificationRequest request, Source source) {
   const uint32_t replacesId = request.replacesId;
   auto& appName = request.appName;
   auto& summary = request.summary;
@@ -430,7 +467,10 @@ uint32_t NotificationManager::store(NotificationRequest request, Source source) 
   const bool persistInHistory = source.persistInHistory;
   auto& actions = request.actions;
   auto& icon = request.icon;
-  auto& imageData = request.imageData;
+  NotificationImage imageData;
+  if (request.imageData.has_value()) {
+    imageData = sharedImage(fittedNotificationImage(std::move(*request.imageData)));
+  }
   auto& category = request.category;
   auto& desktopEntry = request.desktopEntry;
   auto& group = request.group;
@@ -515,6 +555,9 @@ uint32_t NotificationManager::store(NotificationRequest request, Source source) 
     if (const auto it = m_idToIndex.find(replacesId); it != m_idToIndex.end()) {
       auto& n = m_notifications[it->second];
 
+      if (source.imageFollows) {
+        imageData = n.imageData; // the last picture stays until the new one is ready
+      }
       // Check if anything changed to avoid duplicate events
       const bool changed =
           (n.appName != appName
