@@ -120,8 +120,10 @@ docker run --rm --cgroupns=private --cap-add SYS_ADMIN --security-opt seccomp=un
     setup compositor build-debug --buildtype=debug -Dtests=enabled --force-fallback-for=wlroots-0.20,libliftoff \
       -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false & setups+=($!)
     setup indexer build -Dtests=disabled & setups+=($!)
-    # The shell and the apps in one build. Optimized: files_layout and files_actions time frames.
-    setup . build --buildtype=debugoptimized -Dparts=shell,files,terminal,viewer,markup,player,editor,time,store,wallpaper \
+    # The shell and the apps in one build. files_layout and files_actions time frames, so Files and what it draws with are
+    # optimized, as in a release; the rest compiles much faster without.
+    setup . build --buildtype=debug -Dparts=shell,files,terminal,viewer,markup,player,editor,time,store,wallpaper \
+      -Dfiles:optimization=2 -Dandromeda-ui:optimization=2 -Dandromeda-app-kit:optimization=2 -Dandromeda-preview:optimization=2 \
       -Dtests=disabled -Dshell:tests=$shell_tests -Dviewer:tests=$(tests_for viewer_save_changed) \
       -Dplayer:tests=$(tests_for player_windows) & setups+=($!)
     setup andromeda-app-kit build --buildtype=debug & setups+=($!)
