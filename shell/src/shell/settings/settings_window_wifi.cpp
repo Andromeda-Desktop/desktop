@@ -18,6 +18,7 @@
 #include "shell/settings/settings_content_bluetooth.h"
 #include "shell/settings/settings_content_power.h"
 #include "shell/settings/settings_content_sound.h"
+#include "shell/settings/settings_content_login_screen.h"
 #include "shell/settings/settings_content_users.h"
 #include "shell/control_center/detail/detail_pages.h"
 #include "shell/control_center/detail/wifi_scan_page.h"
@@ -485,10 +486,6 @@ void SettingsWindow::addUsersContent(
       }
     });
   };
-  std::vector<std::pair<std::string, std::string>> loginScreens;
-  for (auto& dm : display_manager::installed()) {
-    loginScreens.emplace_back(std::move(dm.unit), std::move(dm.name));
-  }
   settings::SettingsControlFactory factory(contentContext());
   settings::addSettingsUsers(
       *m_contentContainer,
@@ -549,32 +546,49 @@ void SettingsWindow::addUsersContent(
           .rename = m_accounts == nullptr ? std::function<void(std::string)>{}
                                           : [this](std::string name) { renameAccount(std::move(name)); },
           .renameError = m_fullNameError,
-          .loginScreens = loginScreens,
-          .activeLoginScreen = m_loginScreen.value(display_manager::activeUnit()),
-          .loginScreenStatus = m_loginScreenStatus,
-          .loginScreenError = m_loginScreenError,
-          .switchLoginScreen =
-              [this](std::string unit) {
-                m_loginScreenStatus = i18n::tr("settings.users.login-screen-switching");
-                m_loginScreenError = false;
-                const auto ticket = m_loginScreen.request(unit);
-                requestContentRebuild();
-                display_manager::switchTo(
-                    m_systemBus, unit,
-                    [this, ticket, alive = std::weak_ptr<void>(m_aliveGuard)](bool ok, bool denied, std::string error) {
-                      if (alive.expired()) {
-                        return;
-                      }
-                      (void)m_loginScreen.end(ticket);
-                      m_loginScreenError = !ok;
-                      m_loginScreenStatus = ok ? i18n::tr("settings.users.login-screen-next-start")
-                                               : (denied ? i18n::tr("settings.users.login-screen-denied") : error);
-                      if (isOpen()) {
-                        requestContentRebuild();
-                      }
-                    }
-                );
-              },
+      }
+  );
+}
+
+void SettingsWindow::addLoginScreenContent(float scale) {
+  if (m_buildPart != "lock-screen") {
+    return;
+  }
+  settings::SettingsLoginScreenContext ctx{
+      .scale = scale,
+      .active = m_loginScreen.value(display_manager::activeUnit()),
+      .status = m_loginScreenStatus,
+      .error = m_loginScreenError,
+      .switchTo = [this](std::string unit) { switchLoginScreen(std::move(unit)); },
+  };
+  auto screens = display_manager::installed();
+  if (!screens.empty() && screens.front().unit == display_manager::kAndromedaUnit) {
+    for (auto& screen : screens) {
+      ctx.screens.emplace_back(std::move(screen.unit), std::move(screen.name));
+    }
+  }
+  settings::addSettingsLoginScreen(*m_contentContainer, ctx);
+}
+
+void SettingsWindow::switchLoginScreen(std::string unit) {
+  m_loginScreenStatus = i18n::tr("settings.users.login-screen-switching");
+  m_loginScreenError = false;
+  const auto ticket = m_loginScreen.request(unit);
+  requestContentRebuild();
+  display_manager::switchTo(
+      m_systemBus, unit,
+      [this, ticket, alive = std::weak_ptr<void>(m_aliveGuard)](bool ok, bool denied, std::string error) {
+        if (alive.expired()) {
+          return;
+        }
+        (void)m_loginScreen.end(ticket);
+        m_loginScreenError = !ok;
+        m_loginScreenStatus = ok ? i18n::tr("settings.users.login-screen-next-start")
+                                 : (denied ? i18n::tr("settings.users.login-screen-denied")
+                                           : i18n::tr("setup-wizard.login-failed", "reason", error));
+        if (isOpen()) {
+          requestContentRebuild();
+        }
       }
   );
 }
