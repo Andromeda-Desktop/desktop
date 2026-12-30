@@ -559,7 +559,8 @@
         Something of the picture behind the surface that stands in front of the
         glass, as a wl_shm ARGB8888 buffer of any size stretched over the
         rectangle of set_glass_mask: the glass of a distance-map mask covers
-        (1 - alpha) of what it otherwise would. A plain coverage mask ignores
+        (1 - alpha) of what it otherwise would, and is darker by the buffer's
+        red, the shadow that falls on it. A plain coverage mask ignores
         it. A null buffer: nothing is in front. Double-buffered like the mask,
         and kept until replaced or until the mask is removed, so it is sent
         again only when it or the rectangle changes. A front added to a mask

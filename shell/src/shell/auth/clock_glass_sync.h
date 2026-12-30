@@ -121,7 +121,10 @@ private:
     const std::vector<std::uint8_t>& wanted = m_whole ? kNone : m_front;
     if ((wanted != m_onGlass || (moved && !wanted.empty()))
         && dsk != nullptr
-        && dsk->setGlassMaskFront(connection.shm(), wanted, m_sent.pixelWidth, m_sent.pixelHeight)) {
+        && dsk->setGlassMaskFront(
+            connection.shm(), wanted, m_sent.pixelWidth, m_sent.pixelHeight,
+            m_sent.width > 0 ? static_cast<float>(m_sent.pixelWidth) / static_cast<float>(m_sent.width) : 1.0F
+        )) {
       m_onGlass = wanted;
     }
   }

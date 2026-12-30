@@ -288,15 +288,15 @@ bool DskSurfaceClient::setGlassMask(wl_shm* shm, const GlassShape& shape) {
   return true;
 }
 
-bool DskSurfaceClient::setGlassMaskFront(wl_shm* shm, std::span<const std::uint8_t> alpha, int width, int height) {
+bool DskSurfaceClient::setGlassMaskFront(
+    wl_shm* shm, std::span<const std::uint8_t> alpha, int width, int height, float scale
+) {
   if (dsk_surface_v1_get_version(m_surface) < DSK_SURFACE_V1_SET_GLASS_MASK_FRONT_SINCE_VERSION) {
     return false;
   }
   wl_buffer* buffer = nullptr;
   if (!alpha.empty()) {
-    std::vector<std::uint32_t> pixels(alpha.size());
-    std::ranges::transform(alpha, pixels.begin(), [](std::uint8_t a) { return std::uint32_t{a} << 24U; });
-    buffer = maskBuffer(shm, pixels, width, height);
+    buffer = maskBuffer(shm, glassFront(alpha, width, height, scale), width, height);
     if (buffer == nullptr) {
       return false;
     }
