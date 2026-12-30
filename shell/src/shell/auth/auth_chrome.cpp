@@ -364,7 +364,7 @@ void AuthChrome::layoutFoot(Renderer& renderer, float sw, float y, float s) {
 
 std::vector<AuthChrome::Hit> AuthChrome::controls() const {
   std::vector<Hit> shown;
-  for (const Hit& hit : {Hit{Target::Person, 0}, Hit{Target::People, -1}, Hit{Target::Session, -1},
+  for (const Hit& hit : {Hit{Target::Peek, -1}, Hit{Target::Person, 0}, Hit{Target::People, -1}, Hit{Target::Session, -1},
                          Hit{Target::Layout, -1}, Hit{Target::Keyboard, -1}, Hit{Target::Power, -1}}) {
     if (!rectOf(hit).empty()) {
       shown.push_back(hit);
@@ -375,6 +375,8 @@ std::vector<AuthChrome::Hit> AuthChrome::controls() const {
 
 AuthChrome::Rect AuthChrome::rectOf(const Hit& control) const {
   switch (control.target) {
+  case Target::Peek:
+    return m_state.peek;
   case Target::Person:
     return m_pillRect;
   case Target::People:
@@ -413,6 +415,9 @@ void AuthChrome::layoutControls(float s) {
     std::string name;
     Menu menu = Menu::None;
     switch (shown[i].target) {
+    case Target::Peek:
+      name = m_state.peekName;
+      break;
     case Target::Person:
       name = m_state.people.front().name;
       break;
@@ -867,6 +872,9 @@ AuthChrome::Hit AuthChrome::hitTest(float x, float y) const {
       }
     }
     return {Target::Menu, -1};
+  }
+  if (m_state.peek.contains(x, y)) {
+    return {Target::Peek, -1};
   }
   if (m_power.rect.contains(x, y)) {
     return {Target::Power, -1};

@@ -749,6 +749,11 @@ void LockScreen::onKeyboardEvent(const KeyboardEvent& event) {
     return;
   }
   if (!event.pressed) {
+    for (auto& instance : m_instances) {
+      if (instance.surface != nullptr) {
+        instance.surface->onKeyReleased(event.key);
+      }
+    }
     return;
   }
   if (m_face != nullptr && faceEnabled() && !faceOnRequest()) {
@@ -1153,6 +1158,7 @@ void LockScreen::prepareForSleep() {
     return;
   }
   resetGracePeriod();
+  endPeeks();
   // Nobody sees the enter transition before sleep; waiting for it holds the suspend for its full length. With no lock
   // held or on its way there is nothing to suppress: the flag would only strip the transition from the next lock.
   if (!isReadyForSleep() && m_lifecycle.lockAhead()) {
@@ -1162,6 +1168,14 @@ void LockScreen::prepareForSleep() {
     handleSleepReady();
   } else if (m_lifecycle.locked()) {
     armSleepReadyTimeout();
+  }
+}
+
+void LockScreen::endPeeks() {
+  for (auto& instance : m_instances) {
+    if (instance.surface != nullptr) {
+      instance.surface->endPeek();
+    }
   }
 }
 
@@ -1191,6 +1205,7 @@ void LockScreen::onOutputPowerChanged() {
     }
     return;
   }
+  endPeeks();
   if (isActive() || starting()) {
     suppressEntryTransition();
   } else {
@@ -1216,6 +1231,7 @@ void LockScreen::prepareForOutputPowerOff(std::function<void(bool)> done) {
     done(true);
     return;
   }
+  endPeeks();
   m_pendingOutputPowerOff = std::move(done);
   suppressEntryTransition();
   armOutputPowerOffTimeout();

@@ -2770,7 +2770,8 @@
       "layout": "Keyboard layout",
       "other-people": "Other people",
       "power": "Power",
-      "session": "Session"
+      "session": "Session",
+      "show-password": "Show password while held"
     },
     "call": {
       "answer-on-phone": "Answer on phone",

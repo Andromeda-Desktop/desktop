@@ -640,7 +640,19 @@ LockSurface::LockSurface(WaylandConnection& connection, ConfigService* config) :
     m_chrome.build(m_root);
     m_chrome.setOnActivate([this](AuthChrome::Hit hit) {
       noteInput();
+      if (hit.target == AuthChrome::Target::Peek) {
+        m_peek.toggle();
+        return;
+      }
       pressChrome(hit);
+      requestLayout();
+    });
+    m_peek.setOnChange([this] {
+      kLog.debug("{}", m_peek.shown() ? "password shown while its button is held" : "password hidden again");
+      if (!m_peek.shown()) {
+        invalidateSleepFrame();
+        discardPendingFrameCallback();
+      }
       requestLayout();
     });
     m_alert.build(m_root);
@@ -856,6 +868,11 @@ void LockSurface::setPromptState(
       restartUnlockIdle();
     }
   }
+  if (m_password.empty() || m_authenticating) {
+    m_peek.end();
+  } else if (input) {
+    m_peek.typed();
+  }
   requestUpdate();
 }
 
@@ -986,6 +1003,7 @@ void LockSurface::startEnterTransition() {
 }
 
 void LockSurface::startExitTransition() {
+  m_peek.end();
   invalidateSleepFrame();
   m_enterTransitionRequested = false;
   // It smiles behind whatever takes the lock screen away; how long that takes does not depend on it.
@@ -1081,7 +1099,8 @@ bool LockSurface::transitionInputReady() const noexcept {
 }
 
 bool LockSurface::exitTransitionComplete() const noexcept {
-  return m_transitionPhase == TransitionPhase::Disabled || m_transitionPhase == TransitionPhase::ExitComplete;
+  return !m_plainOnScreen
+      && (m_transitionPhase == TransitionPhase::Disabled || m_transitionPhase == TransitionPhase::ExitComplete);
 }
 
 void LockSurface::setBackgroundStyle(float blurIntensity, float tintIntensity) {
@@ -1180,6 +1199,7 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
     m_inputDispatcher.pointerEnter(static_cast<float>(event.sx), static_cast<float>(event.sy), event.serial);
     break;
   case PointerEvent::Type::Leave:
+    m_peek.released();
     m_keyboard.release(OskModel::kMouse);
     m_inputDispatcher.pointerLeave();
     if (m_chrome.pointAt(-1.0F, -1.0F)) {
@@ -1238,6 +1258,7 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
     }
     auto* andromeda = std::get_if<AndromedaScene>(&m_scene);
     if (!pressed) {
+      m_peek.released();
       m_keyboard.release(OskModel::kMouse);
     } else if (event.button == BTN_LEFT && keyboardPress(OskModel::kMouse, x, y)) {
       break;
@@ -1251,7 +1272,8 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
         && onScreenKeyboardSettings(m_config->config()).enabled
         && opensOnPress(onScreenKeyboardSettings(m_config->config()).open, event.touch)
         && andromeda->column.capsule().contains(x, y)
-        && !andromeda->column.faceHit(x, y)) {
+        && !andromeda->column.faceHit(x, y)
+        && !andromeda->column.peekRect().contains(x, y)) {
       m_keyboard.setOpen(true);
     }
     if (m_locked && pressed && andromeda != nullptr && m_chrome.focusedArea() != nullptr) {
@@ -1437,7 +1459,9 @@ bool LockSurface::onChromeKey(const KeyboardEvent& event) {
     break;
   case AuthChrome::KeyResult::Press:
     // Holding Enter down does not walk through a menu.
-    if (!event.repeat) {
+    if (!event.repeat && answer.hit.target == AuthChrome::Target::Peek) {
+      m_peek.hold(event.key);
+    } else if (!event.repeat) {
       pressChrome(answer.hit);
       // The first item is the one that Enter takes next.
       if (std::holds_alternative<PowerMenu>(m_power)) {
@@ -2280,8 +2304,17 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
                      input.callBlock * scale}
           : AuthRect{}
   );
+  state.peek = place.chrome && m_sessionActions != nullptr;
   andromeda.column.setState(std::move(state));
-  andromeda.column.layout(renderer, place, sw, scale);
+  const bool plain = visible && m_peek.shown();
+  andromeda.column.layout(renderer, place, sw, scale, plain ? m_password.text() : std::string_view{});
+  if (std::exchange(m_plainOnScreen, plain) && !plain) {
+    kLog.debug("drawn without the password");
+    if (m_transitionPhase == TransitionPhase::ExitComplete) {
+      // The unlock waited for this frame.
+      notifyTransitionStateChanged();
+    }
+  }
   if (m_columnTells && !andromeda.column.unlocking()) {
     andromeda.column.setUnlocking(true);
     restartUnlockIdle();
@@ -2334,6 +2367,8 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   chrome.layoutName = i18n::tr("lockscreen.row.layout");
   chrome.keyboardName = i18n::tr("lockscreen.row.keyboard");
   chrome.powerName = i18n::tr("lockscreen.row.power");
+  chrome.peek = andromeda.column.peekRect();
+  chrome.peekName = i18n::tr("lockscreen.row.show-password");
   if (!chromeShown) {
     if (std::holds_alternative<PowerMenu>(m_power)) {
       m_power = PowerIdle{}; // inside layout: no second layout request
@@ -2592,6 +2627,10 @@ void LockSurface::fillChromeRow(AuthChrome::State& chrome, bool chromeShown) con
 
 bool LockSurface::pressChrome(AuthChrome::Hit hit) {
   switch (hit.target) {
+  case AuthChrome::Target::Peek:
+    closeChromeMenus();
+    m_peek.hold(std::nullopt);
+    return true;
   case AuthChrome::Target::Person:
     setPower(PowerIdle{});
     switchTo(hit.index);

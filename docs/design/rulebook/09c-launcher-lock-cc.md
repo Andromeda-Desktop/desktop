@@ -57,6 +57,7 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 | column | avatar 64 (circle), g 12, name title-3, g 16, password capsule, g 12, hint, g 24, owner message |
 | capsule | w 240, h 40, r 20, thick glass; text inset 16 (R5), trailing inset 8; placeholder "Password" body label_3; typed dots 15 px, tracking 3 |
 | trailing | idle: one unlock glyph per way in that is set up (face symbol when a face is enrolled, fingerprint symbol when a finger is), 16 label_2 in a 24 slot; the last takes the end slot, face 4 to its left; a machine with only a reader shows the fingerprint alone. Typing: go button 24 circle, accent, white arrow 12 |
+| show password | while something is typed, an eye 16 label_2 in a 24 slot, 4 before the go button. Held by a mouse button, a finger, Enter or Space it shows the password in body label_1, its symbol struck through; the end of a long one shows. It hides on letting go, 8 s after the last key or press, when the password goes to be checked, before sleep and when the screen turns off, and no unlock ends before a frame without it is drawn. Tab from the password goes to it first |
 | unlock glyphs | face scanning: label_1, an accent_text line 1.5 tall sweeps down and back over the glyph (2 x 1.2 s, loops); finger on the sensor: label_1, an accent_text copy of the glyph is revealed from the bottom up (0.9 s, loops); fingerprint glyph appears: one reveal, then the copy fades (1.2 s); match: success; miss: danger_text (face: face-id-error) and 2 swings of 3 px on snap, back to rest after 1.5 s; reduced motion: colours only. The face glyph is a button that starts face unlock |
 | hint | footnote (12 / 16) label_2, one line, ellipsis; error hints danger_text |
 | owner message | footnote label_2, two lines max, max width 320 |
@@ -157,7 +158,7 @@ Eye motion (`shell/auth/lock_eye.h`, `lock_eye_mind.h`), where the logo is off:
 |---|---|
 | waiting | peeks 1.2 s after the lock screen comes up or the computer wakes, then 18 s and 45 s later, each time at another edge: up on `morph`, a look each way, a blink, down on `close` (2.6 s). Then it stays away until the user does something, so a lock screen left alone draws nothing |
 | the pointer moves | comes up at an edge the pointer is not at and looks at it; goes 2.5 s after the pointer rests, and not back within 4 s |
-| typing, checking | comes up under the password field and shuts its eyes tight (two flat lines) after 240 ms. It knows only that something is typed: no key and no length changes it |
+| typing, checking | comes up under the password field and shuts its eyes tight (two flat lines) after 240 ms. It knows only that something is typed: no key and no length changes it. While the password is shown it opens its eyes |
 | wrong password | opens its eyes and shakes its head with the field, on the same `snap` |
 | unlock | the logo's closed smile while it slips away; the unlock never waits for it |
 | on-screen keyboard open | the top edge only |

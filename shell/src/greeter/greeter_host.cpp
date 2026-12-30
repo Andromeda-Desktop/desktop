@@ -42,6 +42,7 @@
 #include "shell/auth/clock_glass_sync.h"
 #include "shell/auth/clock_search.h"
 #include "shell/auth/clock_style.h"
+#include "shell/auth/password_peek.h"
 #include "shell/auth/ryoku_auth_scene.h"
 #include "shell/auth/still_front.h"
 #include "shell/osk/osk_overlay.h"
@@ -414,6 +415,7 @@ namespace {
         }
       }
       syncOthers();
+      m_peek.setOnChange([this] { relayout(); });
     }
     ~GreeterHost() { wipe(m_password); }
 
@@ -766,9 +768,11 @@ namespace {
         const bool gone = std::ranges::none_of(m_wayland.outputs(), [&](const WaylandOutput& o) {
           return eligible(o) && o.output == view->output;
         });
-        if (gone && (view.get() == m_menuView || view.get() == m_pointerView)) {
+        if (gone && (view.get() == m_menuView || view.get() == m_pointerView || view.get() == m_peekView)) {
           m_menuView = nullptr;
           m_pointerView = nullptr;
+          m_peek.end();
+          m_peekView = nullptr;
           m_menu = AuthChrome::Menu::None;
         }
         return gone;
@@ -901,6 +905,7 @@ namespace {
       state.trailing = m_phase == Phase::Posting || m_phase == Phase::Starting ? AuthColumn::Trailing::Checking
           : m_password.empty()                                                 ? AuthColumn::Trailing::None
                                                                                : AuthColumn::Trailing::Go;
+      state.peek = true;
       state.inputOff = !m_greetd.isConnected();
       const bool picture = pictureLayout();
       // The Picture layout says only what there is to say: the session is in its row.
@@ -982,7 +987,10 @@ namespace {
       if (place.columnRests) {
         place.footShade = pictureFootShade(place, luma, w, h, m_config.uiScale);
       }
-      view.auth.layout(renderer, place, w, m_config.uiScale);
+      const bool plain = m_peek.shown() && m_peekView == &view;
+      view.auth.layout(
+          renderer, place, w, m_config.uiScale, plain ? std::string_view(m_password) : std::string_view{}
+      );
       view.clockGlass.sync(m_wayland, *view.surface, renderer, view.auth, backdrop);
       view.chrome.setVisible(place.chrome);
       view.chrome.setState(chromeState(view));
@@ -1113,13 +1121,18 @@ namespace {
       }
     }
 
+    void clearPassword() {
+      wipe(m_password);
+      m_peek.end();
+    }
+
     void postPassword() {
       m_submitQueued = false;
       if (m_password.empty()) {
         return;
       }
       const bool sent = m_greetd.requestPostAuthData(m_password);
-      wipe(m_password);
+      clearPassword();
       m_phase = sent ? Phase::Posting : Phase::Idle;
       m_hint.clear();
       relayout();
@@ -1130,7 +1143,11 @@ namespace {
       if (event.pressed && m_ring.has_value()) {
         m_ring->silenced = true;
       }
-      if (!event.pressed || event.preedit || m_phase == Phase::Posting || m_phase == Phase::Starting) {
+      if (!event.pressed) {
+        m_peek.keyReleased(event.key);
+        return;
+      }
+      if (event.preedit || m_phase == Phase::Posting || m_phase == Phase::Starting) {
         return;
       }
       for (auto& view : m_views) {
@@ -1153,7 +1170,7 @@ namespace {
       } else if (event.sym == XKB_KEY_Escape && m_menu != AuthChrome::Menu::None) {
         closeMenu();
       } else if (event.sym == XKB_KEY_Escape) {
-        wipe(m_password);
+        clearPassword();
         m_submitQueued = false;
         if (mayRest()) {
           setAwake(false);
@@ -1163,6 +1180,7 @@ namespace {
       } else {
         return;
       }
+      m_peek.typed();
       for (auto& view : m_views) {
         startRyokuLive(*view);
       }
@@ -1188,7 +1206,10 @@ namespace {
         break;
       case AuthChrome::KeyResult::Press:
         // Holding Enter down does not walk through a menu.
-        if (!event.repeat) {
+        if (!event.repeat && answer.hit.target == AuthChrome::Target::Peek) {
+          m_peekView = view;
+          m_peek.hold(event.key);
+        } else if (!event.repeat) {
           pressChrome(*view, answer.hit);
           // The first item is the one that Enter takes next.
           m_hover = m_menu == AuthChrome::Menu::None ? -1
@@ -1289,6 +1310,8 @@ namespace {
       state.sessionName = i18n::tr("lockscreen.row.session");
       state.keyboardName = i18n::tr("lockscreen.row.keyboard");
       state.powerName = i18n::tr("lockscreen.row.power");
+      state.peek = view.ryoku == nullptr ? view.auth.peekRect() : AuthRect{};
+      state.peekName = i18n::tr("lockscreen.row.show-password");
       if (m_sessions.size() > 1 && m_sessionIndex < m_sessions.size()) {
         state.sessionLabel = m_sessions[m_sessionIndex].name;
       }
@@ -1427,6 +1450,7 @@ namespace {
         return;
       }
       if (event.type == PointerEvent::Type::Leave || (event.type == PointerEvent::Type::Button && !event.pressed)) {
+        m_peek.released();
         for (auto& view : m_views) {
           view->keyboard.release(OskModel::kMouse);
         }
@@ -1443,7 +1467,8 @@ namespace {
       if (opensOnPress(m_config.keyboardOpen, event.touch)
           && m_config.keyboard
           && m_pointerView->ryoku == nullptr
-          && m_pointerView->auth.capsule().contains(m_pointerX, m_pointerY)) {
+          && m_pointerView->auth.capsule().contains(m_pointerX, m_pointerY)
+          && !m_pointerView->auth.peekRect().contains(m_pointerX, m_pointerY)) {
         m_pointerView->keyboard.setOpen(true);
       }
       m_pointerView->chrome.dropFocus();
@@ -1459,6 +1484,11 @@ namespace {
         m_hover = -1;
       };
       switch (hit.target) {
+      case AuthChrome::Target::Peek:
+        closeMenu();
+        m_peekView = &view;
+        m_peek.hold(std::nullopt);
+        break;
       case AuthChrome::Target::Power:
         toggle(AuthChrome::Menu::Power);
         break;
@@ -1519,7 +1549,7 @@ namespace {
       }
       m_user = login;
       syncOthers();
-      wipe(m_password);
+      clearPassword();
       m_submitQueued = false;
       m_hint.clear();
       m_hintError = false;
@@ -1687,6 +1717,9 @@ namespace {
     GreetdClient m_greetd;
     Phase m_phase = Phase::Idle;
     std::string m_password;
+    // Shows the password on m_peekView while its button is held.
+    PasswordPeek m_peek;
+    OutputView* m_peekView = nullptr;
     std::string m_hint;
     bool m_hintError = false;
     // The hint reports a session being opened again: the next password prompt clears it.

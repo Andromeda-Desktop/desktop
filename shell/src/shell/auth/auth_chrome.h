@@ -26,7 +26,8 @@ class AuthChrome {
 public:
   enum class Menu { None, People, Session, Power };
   // Person: Hit::index in State::people, from the corner or the open list.
-  enum class Target { None, Person, People, Session, Layout, Keyboard, Power, Item, Menu };
+  // Peek: the button in the password field that shows it while held (PasswordPeek); the column draws it.
+  enum class Target { None, Person, People, Session, Layout, Keyboard, Power, Item, Menu, Peek };
 
   struct Item {
     std::string glyph;
@@ -66,6 +67,9 @@ public:
     std::string layoutName;
     std::string keyboardName;
     std::string powerName;
+    // Where the field has its button (AuthColumn::peekRect); empty = none.
+    AuthRect peek;
+    std::string peekName;
     bool operator==(const State&) const = default;
   };
 
@@ -164,7 +168,7 @@ private:
   std::array<PersonAvatar, 3> m_faces;
   std::array<RectNode*, 3> m_faceRims{};
   // One per control, where it stands: what a screen reader reads and focuses.
-  std::array<InputArea*, 6> m_areas{};
+  std::array<InputArea*, 7> m_areas{};
   RectNode* m_ring = nullptr;
   float m_shown = 1.0F;
   std::optional<Hit> m_focus;
