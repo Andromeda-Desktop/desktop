@@ -293,7 +293,6 @@ namespace settings {
         {"dock.show_trash", "dock-items"},
         {"dock.launcher_position", "dock-items"},
         {"dock.launcher_icon", "dock-items"},
-        {"shell.shelf.design", "shelf"},
         // Bar
         {"bar.enabled", "~bar"},
         {"bar.position", "~bar"},
@@ -466,7 +465,6 @@ namespace settings {
          "dock.enabled", "dock.position", "dock.hide", "theme-overrides.dock.icon", "dock.icon_size",
          "dock.magnification", "dock.magnification_scale", "dock.active_monitor_only", "dock.show_running",
          "dock.show_dots", "dock.show_stacks", "dock.show_trash", "dock.launcher_position", "dock.launcher_icon",
-         "shell.shelf.design",
          // The Appearance page's.
          "theme.mode", "theme.shell_mode", "theme.accent_source", "theme.pure_black_dark", "theme.toolkit_themes",
          "theme-overrides.font.ui", "theme-overrides.corner.window", "shell.desktop_layout",

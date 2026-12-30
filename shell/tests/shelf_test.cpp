@@ -1,5 +1,3 @@
-#include "core/files/file_info.h"
-#include "shell/shelf/first_page.h"
 #include "shelf/held_files.h"
 #include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
@@ -22,7 +20,6 @@
 #include <fstream>
 #include <functional>
 #include <optional>
-#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -144,77 +141,12 @@ namespace {
     removeTree(base);
   }
 
-  // A cover prints the start of a text or draws a sound, and never more than a few KB of untrusted bytes.
-  void firstPageTests(const fs::path& base) {
-    const auto pages = base / "pages";
-    fs::create_directories(pages);
-    const auto read = [&](const std::string& name, const std::string& bytes) {
-      std::ofstream(pages / name, std::ios::binary) << bytes;
-      const auto info = statFile(pages / name);
-      TEST_CHECK(info);
-      return readFirstPage(pages / name, *info);
-    };
-    using Page = FirstPage::Kind;
-    TEST_CHECK(read("a.txt", "\xEF\xBB\xBFOne\r\n\n\ttwo\x1b[31m\n").text == "One\n  two[31m");
-    TEST_CHECK(read("a.txt", "x\xE2\x80\xAEyz").text == "xyz"); // no text that turns the rest around
-    const auto notes = read("notes.md", "# **Plan**\n\n- first `step`\n");
-    TEST_CHECK(notes.kind == Page::Prose && notes.text == "Plan\nfirst step");
-    TEST_CHECK(read("main.go", "package main\n").kind == Page::Code);
-    TEST_CHECK(read("markup.txt", "<b>&amp;</b>").text == "<b>&amp;</b>");
-    TEST_CHECK(read("binary.txt", std::string("ab\0cd", 5)).kind == Page::None);
-    TEST_CHECK(read("latin.txt", "caf\xE9 au lait").kind == Page::None);
-    TEST_CHECK(read("empty.txt", "").kind == Page::None);
-    // The read ends inside a character.
-    std::string wide(1023, 'a');
-    wide += "\xC3\xA9";
-    const auto cut = read("wide.txt", wide + std::string(100000, 'b'));
-    TEST_CHECK(cut.kind == Page::Prose && cut.text == std::string(48, 'a'));
-    for (const auto* name : {".env", "server.key", "my-password.txt", "id_rsa", "api_token.json", "photo.png"}) {
-      TEST_CHECK(read(name, "plain words").kind == Page::None);
-    }
-    // Not a file any more: a pipe there must not hold the reader, a folder has no page.
-    const auto info = statFile(pages / "a.txt");
-    fs::remove(pages / "a.txt");
-    TEST_CHECK(::mkfifo((pages / "a.txt").c_str(), 0600) == 0);
-    TEST_CHECK(readFirstPage(pages / "a.txt", *info).kind == Page::None);
-
-    const auto number = [](std::uint32_t value, int bytes) {
-      std::string out;
-      for (int i = 0; i < bytes; ++i) out += static_cast<char>(value >> (8 * i));
-      return out;
-    };
-    // One second, silent first, loud after.
-    std::string samples;
-    for (int i = 0; i < 8000; ++i) samples += number(i < 4000 ? 0 : i % 2 == 0 ? 8000 : 0xE0C0, 2);
-    const auto wav = [&](std::uint32_t size) {
-      return "RIFF" + number(36 + size, 4) + "WAVEfmt " + number(16, 4) + number(1, 2) + number(1, 2) + number(8000, 4) +
-             number(16000, 4) + number(2, 2) + number(16, 2) + "data" + number(size, 4) + samples;
-    };
-    const auto sound = read("beep.wav", wav(16000));
-    TEST_CHECK(sound.kind == Page::Sound && sound.duration == "0:01");
-    TEST_CHECK(sound.levels.front() == 0.0F && sound.levels.back() == 1.0F);
-    // A length that lies about the file stays inside it.
-    TEST_CHECK(read("lies.wav", wav(0xFFFFFFF0U)).levels.back() == 1.0F);
-    TEST_CHECK(read("short.wav", "RIFF").levels.back() == 0.0F);
-
-    bool ready = false;
-    FirstPages cache([&] { ready = true; });
-    const auto known = statFile(pages / "main.go");
-    TEST_CHECK(cache.get(pages / "main.go", *known) == nullptr);
-    TEST_CHECK(runDeferredUntil([&] { return ready; }));
-    TEST_CHECK(cache.get(pages / "main.go", *known)->text == "package main");
-    auto changed = *known;
-    ++changed.mtimeNs;
-    TEST_CHECK(cache.get(pages / "main.go", changed) == nullptr);
-  }
-
   void storeTests() {
     char home[] = "/tmp/shelf-store-XXXXXX";
     TEST_CHECK(::mkdtemp(home));
     const fs::path base = home;
     ::setenv("XDG_DATA_HOME", (base / "data").c_str(), 1);
     ::setenv("ANDROMEDA_STATE_HOME", (base / "state").c_str(), 1);
-    firstPageTests(base);
     auto notice = Reason::None;
     {
       DirectoryWatcher dirs;
