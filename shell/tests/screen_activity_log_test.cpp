@@ -3,8 +3,9 @@
 
 #include "protocols/screen_activity_log.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
-int main() {
+TEST_MAIN(screen_activity_log) {
   constexpr std::int64_t h = 3600 * 1000;
   ScreenActivityLog log;
   log.setScreenOn(true, h + 3000);   // 600 s on until the hour edge, then 300 s

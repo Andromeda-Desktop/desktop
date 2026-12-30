@@ -1,4 +1,5 @@
 #include "system/brightness_schedule.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -8,7 +9,7 @@
 
 using namespace std::chrono;
 
-int main() {
+TEST_MAIN(brightness_schedule) {
   std::mt19937 rng(7);
   std::uniform_real_distribution<float> unit(0.0F, 1.0F);
   std::uniform_int_distribution<int> minutes(0, 12 * 60);

@@ -1,5 +1,6 @@
 #include "notification/notification_manager.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdint>
 #include <string>
@@ -33,7 +34,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(notification_inline_reply) {
   NotificationManager manager;
   std::vector<ReplyCall> replies;
   std::vector<std::pair<uint32_t, CloseReason>> closes;

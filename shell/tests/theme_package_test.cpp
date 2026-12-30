@@ -1,4 +1,5 @@
 #include "theme_files/theme_package.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <format>
@@ -211,7 +212,7 @@ tokens = ["y"]
 
 } // namespace
 
-int main(int argc, char** argv) {
+TEST_MAIN(theme_package) {
   const ThemeVocabulary v = vocabulary();
   validPackage(v);
   badValuesFallBackPerKey(v);

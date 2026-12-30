@@ -1,4 +1,5 @@
 #include "pipewire/audio_glyphs.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <cstring>
@@ -16,7 +17,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(audio_glyphs) {
   bool ok = true;
 
   ok = expectGlyph(audioVolumeGlyph(0.0F, false, false), "volume-mute", "zero speaker volume") && ok;

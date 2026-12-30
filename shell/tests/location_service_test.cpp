@@ -3,6 +3,7 @@
 #include "net/http_client.h"
 #include "system/location_service.h"
 #include "tests/async_file_wait.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -30,7 +31,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(location_service) {
   const auto root =
       std::filesystem::temp_directory_path() / ("noctalia-location-service-test-" + std::to_string(::getpid()));
   const auto configHome = root / "config";

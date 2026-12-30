@@ -1,5 +1,6 @@
 #include "launcher/search_ranker.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "util/fuzzy_match.h"
 
 #include <cstdint>
@@ -29,7 +30,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(search_ranker) {
   using namespace search_ranker;
 
   // Recent use outranks the same count used long ago; more uses outrank fewer at the same age.

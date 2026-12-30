@@ -3,6 +3,7 @@
 #include "system/default_apps.h"
 #include "app_catalog/desktop_entry.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -36,7 +37,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(default_apps) {
   using default_apps::Category;
   const fs::path root = fs::temp_directory_path() / ("andromeda-default-apps-" + std::to_string(getpid()));
   const fs::path applications = root / "data/applications";

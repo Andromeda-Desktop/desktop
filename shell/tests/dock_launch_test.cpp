@@ -1,12 +1,13 @@
 #include "compositors/workspace_backend.h"
 #include "shell/dock/dock_launch.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "wayland/activation_requests.h"
 
 #include <chrono>
 #include <memory>
 
-int main() {
+TEST_MAIN(dock_launch) {
   using namespace std::chrono_literals;
   using desktop_entry_launch::Attempt;
   using desktop_entry_launch::mayFallbackToExec;
@@ -148,4 +149,5 @@ int main() {
   second.attempt->stage = Stage::Unconfirmed;
   second.attempt->accepted(Stage::Process, Stage::ProcessAccepted);
   TEST_CHECK(second.attempt->stage == Stage::Unconfirmed);
+  return 0;
 }

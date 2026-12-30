@@ -1,4 +1,5 @@
 #include "ui/popup_motion.h"
+#include "tests/test_main.h"
 
 namespace {
   constexpr popup_motion::Rect kCard{12.0F, 24.0F, 160.0F, 80.0F};
@@ -23,4 +24,6 @@ namespace {
   static_assert(glassFrame(kCard, 10.0F, 1.0F, -0.01F, 0.0F, 0.0F).opacity == 0.0F);
 }
 
-int main() {}
+TEST_MAIN(popup_glass_motion) {
+  return 0;
+}

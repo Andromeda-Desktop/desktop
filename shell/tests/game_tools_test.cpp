@@ -5,8 +5,9 @@
 #include "system/throttle_watch.h"
 
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
-int main() {
+TEST_MAIN(game_tools) {
   using namespace game_tools;
   using Steps = std::vector<int>;
   using Ids = std::vector<std::uint32_t>;

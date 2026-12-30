@@ -3,6 +3,7 @@
 #include "notes/note.h"
 #include "notes/store.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <atomic>
@@ -1122,7 +1123,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(notes_model) {
   checkLinks();
   checkTargets();
   const fs::path base = fs::path("/var/tmp/agent/notes-store-run") / ("model-" + std::to_string(getpid()));

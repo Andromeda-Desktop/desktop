@@ -1,5 +1,6 @@
 #include "auth/face_auth_machine.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -261,7 +262,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(face_auth_machine) {
   testMissesLastUntilTheNextLock();
   for (std::uint32_t seed = 1; seed <= 5000; ++seed) {
     runSequence(seed);

@@ -1,5 +1,6 @@
 #include "shell/control_center/detail/wifi_other_form.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <string>
 
@@ -10,7 +11,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(wifi_other_form) {
   TEST_CHECK(!hiddenJoinEnabled("", Security::Open, ""));
   TEST_CHECK(!hiddenJoinEnabled("", Security::Password, "longenough"));
   TEST_CHECK(hiddenJoinEnabled("Lab-Private", Security::Open, ""));

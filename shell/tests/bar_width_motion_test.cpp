@@ -10,6 +10,7 @@
 #include "render/scene/node.h"
 #include "shell/bar/widgets/active_window_widget.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/label.h"
 
@@ -112,7 +113,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(bar_width_motion) {
   const std::string dir =
       (std::filesystem::temp_directory_path() / std::format("andromeda-bar-width-motion-{}", ::getpid())).string();
   std::filesystem::create_directories(dir);

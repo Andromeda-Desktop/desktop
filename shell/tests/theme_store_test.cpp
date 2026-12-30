@@ -1,4 +1,5 @@
 #include "theme_files/theme_store.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -122,7 +123,7 @@ tokens = ["component.window.radius"]
 
 } // namespace
 
-int main() {
+TEST_MAIN(theme_store) {
   userRootWins();
   folderLimits();
   overridesFile();

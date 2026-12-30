@@ -1,5 +1,6 @@
 #include "time/time_format.h"
 #include "time/time_locale.h"
+#include "tests/test_main.h"
 
 #include <clocale>
 #include <cstdio>
@@ -43,7 +44,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(time_locale) {
   char pattern[] = "/tmp/andromeda-time-locale-XXXXXX";
   const char* directory = ::mkdtemp(pattern);
   if (directory == nullptr) {

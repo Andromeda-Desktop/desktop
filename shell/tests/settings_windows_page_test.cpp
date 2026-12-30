@@ -18,6 +18,7 @@
 #include "shell/settings/settings_registry.h"
 #include "shell/settings/settings_selection_style.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/label.h"
@@ -151,7 +152,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(settings_windows_page) {
   i18n::Service::instance().init("en");
   const fs::path dir = fs::temp_directory_path() / std::format("windows-page-{}", getpid());
   const char* shots = std::getenv("SETTINGS_PAGE_SHOTS");

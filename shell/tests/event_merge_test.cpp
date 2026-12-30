@@ -1,5 +1,6 @@
 #include "calendar/calendar_types.h"
 #include "calendar/event_merge.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <map>
@@ -42,7 +43,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(event_merge) {
   bool ok = true;
 
   // Every calendar's events are kept and ordered by start when dedupe is off.

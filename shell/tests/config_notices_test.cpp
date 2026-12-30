@@ -3,6 +3,7 @@
 #include "bar/bar_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
+#include "tests/test_main.h"
 
 #include <cstdint>
 #include <cstdlib>
@@ -38,7 +39,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(config_notices) {
   const std::filesystem::path root =
       std::filesystem::temp_directory_path() / ("config-notices-" + std::to_string(::getpid()));
   std::filesystem::remove_all(root);

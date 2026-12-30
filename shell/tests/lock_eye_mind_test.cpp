@@ -2,6 +2,7 @@
 
 #include "shell/auth/auth_layout.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cmath>
 #include <optional>
@@ -28,7 +29,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(lock_eye_mind) {
   {
     // Left alone it peeks three times, each at another place, and then never asks for a frame or a timer again.
     LockEyeMind mind;

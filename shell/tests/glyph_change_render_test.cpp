@@ -7,6 +7,7 @@
 #include "render/render_target.h"
 #include "render/scene/node.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/controls/glyph.h"
 #include "ui/controls/status_row.h"
 
@@ -75,7 +76,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(glyph_change_render) {
   GlSharedContext shared;
   shared.initializeSurfaceless();
   RenderContext context;
@@ -112,4 +113,5 @@ int main() {
 
   context.cleanup();
   shared.cleanup();
+  return 0;
 }

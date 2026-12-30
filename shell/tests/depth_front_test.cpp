@@ -7,6 +7,7 @@
 #include "wallpaper/depth_front.h"
 #include "wallpaper/wallpaper_depth.h"
 #include "test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <array>
@@ -533,7 +534,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(depth_front) {
   mappingMatchesTheShader();
   cropFollowsTheFillMode();
   theTimeStaysReadable();

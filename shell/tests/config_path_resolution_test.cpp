@@ -4,6 +4,7 @@
 // here; bad paths must be rejected.
 
 #include "config/schema/config_schema.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <print>
@@ -38,7 +39,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(config_path_resolution) {
   // Real override paths the settings registry emits — leaf, nested sub-table,
   // enum, named-map, and bar/monitor forms.
   expectKnown({"accessibility", "ui_scale"});
