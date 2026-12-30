@@ -2870,7 +2870,8 @@
       "serif": "सेरिफ",
       "italic": "इटालिक",
       "poster": "पोस्टर",
-      "grotesk": "रेखा"
+      "grotesk": "रेखा",
+      "devanagari": "नेपाली"
     },
     "widgets": {
       "card": "कार्ड: {name}"

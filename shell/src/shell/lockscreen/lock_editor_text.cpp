@@ -1,6 +1,7 @@
 #include "config/config_service.h"
 #include "i18n/i18n.h"
 #include "render/render_context.h"
+#include "shell/auth/clock_style.h"
 #include "shell/desktop/clock_model.h"
 #include "shell/desktop/glass_clock_widget.h"
 #include "shell/editor/text_tools.h"
@@ -13,6 +14,7 @@
 #include <cmath>
 #include <cstdint>
 #include <format>
+#include <tuple>
 #include <utility>
 
 // The user's own texts on the lock screen's side of the editor: placed widgets that the clock's glass draws.
@@ -23,6 +25,13 @@ namespace {
   // Words are read best in the sky of a picture.
   constexpr float kSky = 0.28F;
   constexpr double kNewSize = 84.0;
+  // In the place of the clock.
+  constexpr double kLargeSize = 150.0;
+  // The most of the screen's width that a text takes: a longer one gets smaller.
+  constexpr float kWidest = 0.92F;
+  // The clock beside a text that it left no room for: small, at the top, its middle in thousandths of the screen.
+  constexpr int kSmallClock = 56;
+  constexpr ClockAt kSmallAt{.x = 500, .y = 130};
 } // namespace
 
 int LockEditor::textAt() const {
@@ -59,10 +68,20 @@ void LockEditor::fitText(LockEditorFree::Item& item) {
     return;
   }
   m_renderContext->makeCurrent(m_surface->renderTarget());
-  const auto [w, h] = clockBox(
-      m_surface->renderTarget().renderer(), desktop_clock::settingsFrom(item.type, item.settings), m_draft.hour24,
-      desktop_widgets::widgetContentScale(m_scale)
-  );
+  const auto boxOf = [&](const desktop_clock::Settings& text) {
+    return clockBox(
+        m_surface->renderTarget().renderer(), text, m_draft.hour24, desktop_widgets::widgetContentScale(m_scale)
+    );
+  };
+  const desktop_clock::Settings text = desktop_clock::settingsFrom(item.type, item.settings);
+  auto [w, h] = boxOf(text);
+  if (const float widest = kWidest * m_width; w > widest) {
+    editor::setSlider(
+        item.settings, editor::ClockSlider::Size,
+        std::max(static_cast<float>(Tokens::componentDesktopClockWordsMin), std::floor(text.size * widest / w))
+    );
+    std::tie(w, h) = boxOf(desktop_clock::settingsFrom(item.type, item.settings));
+  }
   AuthRect& box = item.box;
   box.x = std::round(box.x + (box.w - w) * 0.5F);
   box.y = std::round(box.y + (box.h - h) * 0.5F);
@@ -135,8 +154,16 @@ bool LockEditor::makeText() {
     }
   }
   if (lock_free::overlaps(item.box, m_frameRect)) {
-    // Glass on the glass of the clock could not be read.
-    item.settings.insert_or_assign("material", std::string("solid"));
+    if (layout() == AuthLayout::Picture) {
+      // The words take the clock's place, and the time stands small over them.
+      m_draft.lock.clockSize = std::to_string(kSmallClock);
+      m_draft.lock.clockPlace = clockPlaceText(kSmallAt);
+      item.settings.insert_or_assign("size", kLargeSize);
+      fitText(item);
+    } else {
+      // Glass on the glass of the clock could not be read.
+      item.settings.insert_or_assign("material", std::string("solid"));
+    }
   }
   m_freshText = item.id;
   m_draft.placed.push_back(std::move(item));

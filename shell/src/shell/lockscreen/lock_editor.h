@@ -132,7 +132,7 @@ private:
     bool snapZones = true;
     bool operator==(const Draft&) const = default;
   };
-  enum class ClockToggle : std::uint8_t { AutoSize, AutoPlace, Seconds, Hour24, Motion };
+  enum class ClockToggle : std::uint8_t { Depth, AutoSize, AutoPlace, Stacked, Seconds, Hour24, Motion };
 
   [[nodiscard]] bool createSurfaces(const WaylandOutput& output);
   [[nodiscard]] Draft savedDraft() const;

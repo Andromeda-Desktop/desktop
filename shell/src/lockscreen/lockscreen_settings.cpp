@@ -229,6 +229,8 @@ const Schema<LockscreenConfig>& lockscreenSettingsSchema() {
       field(&LockscreenConfig::clockPlace, "clock_place"),
       retiredField<LockscreenConfig>("clock_format_24h"),
       field(&LockscreenConfig::clockSeconds, "clock_seconds"),
+      field(&LockscreenConfig::clockStacked, "clock_stacked"),
+      field(&LockscreenConfig::clockDepth, "clock_depth"),
       field(&LockscreenConfig::clockWeight, "clock_weight", Range<std::int64_t>{0, 1000}),
       field(&LockscreenConfig::clockWidth, "clock_width", Range<std::int64_t>{0, 200}),
       field(&LockscreenConfig::clockRound, "clock_round", Range<std::int64_t>{-1, 100}),

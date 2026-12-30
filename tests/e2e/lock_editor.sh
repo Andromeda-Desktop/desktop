@@ -134,12 +134,20 @@ PY
   open_lock 5
   press "Clock"
   press "Automatic place"
+  press "Depth"
+  press "Stacked"
+  stable_grim "$OUT/stacked.png"
   press "Done"
   wait_for "Done did not close the editor after the place" closed 5
   is lockscreen clock_place -
+  is lockscreen clock_depth False
+  is lockscreen clock_stacked True
 
   # A widget where the user puts it.
   open_lock 6
+  press "Clock"
+  press "Stacked"
+  press "Depth"
   press "Widgets"
   press "Calendar"
   keys Right Right
@@ -147,6 +155,8 @@ PY
   press "Done"
   wait_for "Done did not close the editor after the widget" closed 6
   is lockscreen placed True
+  is lockscreen clock_depth -
+  is lockscreen clock_stacked -
   grep -rqs "type = \"calendar\"" "$HOME/.config/andromeda/shell" "$HOME/.local/state/andromeda/shell" || fail "the widget is not saved"
 
   # Own words: written, in ink, and saved; a second text that is taken back leaves nothing.
@@ -160,6 +170,9 @@ PY
   press "Done"
   wait_for "Done did not close the editor after the text" closed 7
   grep -rqs "text = \"Stay curious\"" "$HOME/.config/andromeda/shell" "$HOME/.local/state/andromeda/shell" || fail "the text is not saved"
+  # The words took the place of the time, which stands small over them.
+  is lockscreen clock_size 56
+  is lockscreen clock_place 500,130
   open_lock 8
   press "Text"
   press "Another"

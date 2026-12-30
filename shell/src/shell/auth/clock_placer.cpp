@@ -43,7 +43,8 @@ ClockPlacer::spot(Renderer& renderer, ClockState& state, const AuthClockOptions&
   Key key{
       .backdrop = want.backdrop,
       .look = std::format(
-          "{} {} {} {} {} {} {} {}", options.style, state.clockGlass, options.h24, options.seconds, options.axes.weight,
+          "{} {} {} {} {} {} {} {} {} {}", options.style, state.clockGlass, options.h24, options.seconds, options.stacked,
+          want.depth, options.axes.weight,
           options.axes.width, options.axes.round, options.axes.slant
       ),
       .date = state.date,

@@ -393,7 +393,8 @@ namespace {
     localtime_r(&now, &local);
     const auto lines = clockLines(
         clockStyleById(lock.clockStyle), local,
-        {.h24 = formatIs24Hour(snapshot.shell.features.get<LocaleSettings>().timeFormat), .seconds = lock.clockSeconds}
+        {.h24 = formatIs24Hour(snapshot.shell.features.get<LocaleSettings>().timeFormat), .seconds = lock.clockSeconds,
+         .stacked = lock.clockStacked}
     );
     const bool greeting = lock.greeting && !greetingTextClean(lock.greetingText).empty();
     // The Picture layout shows its picture sharp, at half the dim, as the lock screen does at rest. The greeter's own
@@ -946,6 +947,8 @@ namespace {
         "clock_format_24h", formatIs24Hour(config.shell.features.get<LocaleSettings>().timeFormat)
     );
     lockscreen.insert_or_assign("clock_seconds", ls.clockSeconds);
+    lockscreen.insert_or_assign("clock_stacked", ls.clockStacked);
+    lockscreen.insert_or_assign("clock_depth", ls.clockDepth);
     // The greeter validator accepts only these forms; out-of-range values go as the style default.
     lockscreen.insert_or_assign("clock_weight", ls.clockWeight >= 100 && ls.clockWeight <= 1000 ? ls.clockWeight : 0);
     lockscreen.insert_or_assign("clock_width", ls.clockWidth >= 25 && ls.clockWidth <= 200 ? ls.clockWidth : 0);

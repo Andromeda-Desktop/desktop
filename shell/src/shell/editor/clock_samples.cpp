@@ -27,7 +27,9 @@ namespace editor {
       return {.weight = weight, .width = width, .round = round, .slant = 0};
     }
 
-    constexpr std::array<CardFont, 8> kCardFonts{{
+    // The card shows the first eight; the last is known for the desktop's clock.
+    constexpr std::size_t kShownFonts = 8;
+    constexpr std::array<CardFont, 9> kCardFonts{{
         {.name = "bold", .style = "flex", .axes = axes(760, 100, 0), .face = "bold"},
         {.name = "light", .style = "flex", .axes = axes(330, 88, 0), .face = "light"},
         {.name = "soft", .style = "flex", .axes = axes(980, 112, 100), .face = "soft"},
@@ -35,6 +37,7 @@ namespace editor {
         {.name = "serif", .style = "editorial", .axes = {}, .face = "serif"},
         {.name = "italic", .style = "italic", .axes = {}, .face = "serif"},
         {.name = "poster", .style = "poster", .axes = {}, .face = "serif"},
+        {.name = "devanagari", .style = "devanagari", .axes = {}, .face = "devanagari"},
         {.name = "grotesk", .style = "outline", .axes = {}, .face = "grotesk"},
     }};
 
@@ -64,7 +67,7 @@ namespace editor {
 
   } // namespace
 
-  std::span<const CardFont> lockCardFonts() noexcept { return kCardFonts; }
+  std::span<const CardFont> lockCardFonts() noexcept { return std::span(kCardFonts).first(kShownFonts); }
 
   int cardFontOf(std::string_view style, const ClockAxisValues& values) noexcept {
     int nearest = -1;
@@ -120,6 +123,9 @@ namespace editor {
     case ClockLayout::WordGrid:
       sample.glyph = "grid-dots";
       break;
+    }
+    if (style.devanagari) {
+      std::ranges::transform(sample.lines, sample.lines.begin(), devanagariDigits);
     }
     return sample;
   }

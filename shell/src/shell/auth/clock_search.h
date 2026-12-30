@@ -29,6 +29,8 @@ struct ClockWant {
   // Where the user put it.
   std::optional<ClockAt> at = std::nullopt;
   bool reasonCard = false;
+  // The clock may stand behind something (lockscreen.clock_depth).
+  bool depth = true;
 };
 
 // The look of a clock that goes with one of its cuts.

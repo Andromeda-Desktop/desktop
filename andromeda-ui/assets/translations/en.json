@@ -6303,7 +6303,8 @@
           "poster": "Poster",
           "word-grid": "Word grid",
           "orbit": "Orbit",
-          "casual": "Casual"
+          "casual": "Casual",
+          "devanagari": "Devanagari"
         },
         "enabled": {
           "description": "Enable session lock, logind integration, and lock actions",
@@ -10887,7 +10888,8 @@
       "serif": "Serif",
       "italic": "Italic",
       "poster": "Poster",
-      "grotesk": "Outline"
+      "grotesk": "Outline",
+      "devanagari": "Nepali"
     },
     "widgets": {
       "card": "Card: {name}"

@@ -2419,7 +2419,8 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
          .scale = scale,
          .size = input.clockSize * scale,
          .at = clockPlaceFor(lock.clockPlace),
-         .reasonCard = input.reasonCard}
+         .reasonCard = input.reasonCard,
+         .depth = lock.clockDepth}
     );
   }
   m_columnTells = picture && (input.reasonCard || (state.hintError && !state.hint.empty()));
@@ -2449,7 +2450,10 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
     andromeda.column.setUnlocking(true);
     restartUnlockIdle();
   }
-  m_clockGlass.sync(m_connection, *this, renderer, andromeda.column, clockBackdrop(sw, sh));
+  m_clockGlass.sync(
+      m_connection, *this, renderer, andromeda.column, clockBackdrop(sw, sh),
+      m_config != nullptr && !lockscreenSettings(m_config->config()).clockDepth
+  );
   m_clockUnplaced =
       picture && (!input.spot || (input.spot->kind == ClockSpot::Kind::Behind && m_clockGlass.waiting()));
   syncClockShown();
@@ -2925,6 +2929,7 @@ AuthClockOptions lockClockOptions(const LockscreenConfig& lock, bool h24) {
       .style = lock.clockStyle,
       .h24 = h24,
       .seconds = lock.clockSeconds,
+      .stacked = lock.clockStacked,
       .axes = {.weight = lock.clockWeight, .width = lock.clockWidth, .round = lock.clockRound, .slant = lock.clockSlant},
       .color = lock.clockColor,
       .material = lock.clockMaterial,

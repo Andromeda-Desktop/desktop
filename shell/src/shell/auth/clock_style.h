@@ -47,6 +47,8 @@ struct ClockStyle {
   bool splitOutline = false;
   // 7-segment: the unlit segments ("88:88") drawn faint under the time.
   bool ghost = false;
+  // The font has the digits of Nepali, and the time is written with them.
+  bool devanagari = false;
 
   // The digits are one ink and nothing goes with them (ClockState::inkIsDigits): something can stand in front of a tint
   // or a solid too.
@@ -128,7 +130,17 @@ struct ClockAt {
 struct ClockFormat {
   bool h24 = true;
   bool seconds = false;
+  // The hours over the minutes, for a style that stacks.
+  bool stacked = false;
 };
+
+// Whether a style of one line can stand in two: its digits are all that it draws.
+[[nodiscard]] constexpr bool clockStacks(const ClockStyle& style) noexcept {
+  return style.layout == ClockLayout::Line && style.stretch <= 1.0F && style.inkIsDigits();
+}
+
+// `text` with the digits of Nepali.
+[[nodiscard]] std::string devanagariDigits(std::string_view text);
 
 // The clock text, one entry per line: Line = "10:42", Stacked = "10" / "42", Words = "ten" / "forty-two".
 // 12 h drops the leading zero and has no AM/PM (the date line carries the day).

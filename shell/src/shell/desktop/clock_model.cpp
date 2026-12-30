@@ -2,6 +2,7 @@
 
 #include "render/core/color.h"
 #include "shell/auth/auth_clock.h"
+#include "shell/auth/clock_style.h"
 #include "time/time_format.h"
 #include "tokens/desktop_clock.h"
 
@@ -181,19 +182,6 @@ namespace desktop_clock {
         return fallback;
       }
       return andromeda::config::widgetSettingValueAs<T>(it->second).value_or(std::move(fallback));
-    }
-
-    std::string devanagariDigits(std::string_view text) {
-      std::string out;
-      for (const char c : text) {
-        if (c >= '0' && c <= '9') {
-          // U+0966..U+096F.
-          out += {'\xE0', '\xA5', static_cast<char>(0xA6 + (c - '0'))};
-        } else {
-          out += c;
-        }
-      }
-      return out;
     }
 
     std::int64_t unixSeconds(std::chrono::system_clock::time_point time) {

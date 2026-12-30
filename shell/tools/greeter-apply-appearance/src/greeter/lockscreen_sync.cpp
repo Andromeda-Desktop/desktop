@@ -132,6 +132,8 @@ namespace greeter::config {
     readString("clock_place", lockscreen.clockPlace);
     readBool("clock_format_24h", lockscreen.clockFormat24h);
     readBool("clock_seconds", lockscreen.clockSeconds);
+    readBool("clock_stacked", lockscreen.clockStacked);
+    readBool("clock_depth", lockscreen.clockDepth);
     readInt("clock_weight", lockscreen.clockWeight);
     readInt("clock_width", lockscreen.clockWidth);
     readInt("clock_round", lockscreen.clockRound);

@@ -654,7 +654,8 @@ void LockEditor::layoutScene(float width, float height) {
          .sh = height,
          .scale = scale,
          .size = input.clockSize * scale,
-         .at = clockPlaceFor(lock.clockPlace)}
+         .at = clockPlaceFor(lock.clockPlace),
+         .depth = lock.clockDepth}
     );
     if (m_moved && !m_moveDrag && input.spot && !m_clockPlacer.looking()) {
       // Where it was let go, give or take what rounding moves it by: a second cut for a pixel would show.
@@ -687,7 +688,9 @@ void LockEditor::layoutScene(float width, float height) {
   // As on the lock: the clock is whole over a blurred picture.
   m_clockGlass.setWhole(*m_wayland, *m_surface, m_auth, m_restsSharp && !m_showSharp && lock.blurIntensity > 0.0F);
   // Whole while it is moved: what stands in front is cut where it is let go.
-  m_clockGlass.sync(*m_wayland, *m_surface, renderer, m_auth, backdrop, m_moveDrag && m_moveDrag->moved);
+  m_clockGlass.sync(
+      *m_wayland, *m_surface, renderer, m_auth, backdrop, !lock.clockDepth || (m_moveDrag && m_moveDrag->moved)
+  );
   m_auth.setClockWaiting(
       picture
       && !m_moved
@@ -1025,9 +1028,12 @@ editor::LookTools LockEditor::lookTools() const {
 }
 
 std::vector<LockEditor::ClockToggle> LockEditor::clockToggles() const {
-  std::vector<ClockToggle> toggles{ClockToggle::AutoSize};
+  std::vector<ClockToggle> toggles{ClockToggle::Depth, ClockToggle::AutoSize};
   if (layout() == AuthLayout::Picture) {
     toggles.push_back(ClockToggle::AutoPlace);
+  }
+  if (clockStacks(clockStyleById(m_draft.lock.clockStyle))) {
+    toggles.push_back(ClockToggle::Stacked);
   }
   toggles.insert(toggles.end(), {ClockToggle::Seconds, ClockToggle::Hour24});
   if (isMoving(clockStyleById(m_draft.lock.clockStyle))) {
@@ -1112,6 +1118,12 @@ editor::ClockTools LockEditor::clockTools() const {
   }
   for (const ClockToggle toggle : clockToggles()) {
     switch (toggle) {
+    case ClockToggle::Depth:
+      tools.toggles.push_back({.name = i18n::tr("editor.clock.depth"), .on = lock.clockDepth});
+      break;
+    case ClockToggle::Stacked:
+      tools.toggles.push_back({.name = i18n::tr("editor.clock.stacked"), .on = lock.clockStacked});
+      break;
     case ClockToggle::AutoSize:
       tools.toggles.push_back({.name = i18n::tr("editor.clock.auto-size"), .on = lock.clockSize.empty()});
       break;
@@ -1508,6 +1520,12 @@ void LockEditor::pressClockToggle(std::size_t index) {
   }
   change();
   switch (toggles[index]) {
+  case ClockToggle::Depth:
+    m_draft.lock.clockDepth = !m_draft.lock.clockDepth;
+    break;
+  case ClockToggle::Stacked:
+    m_draft.lock.clockStacked = !m_draft.lock.clockStacked;
+    break;
   case ClockToggle::AutoSize:
     m_draft.lock.clockSize =
         m_draft.lock.clockSize.empty()
@@ -1806,6 +1824,8 @@ void LockEditor::save() {
     changes.push_back({{"shell", "time_format"}, formatWithHourCycle(format, m_draft.hour24)});
   }
   change("clock_seconds", next.clockSeconds, lock.clockSeconds);
+  change("clock_stacked", next.clockStacked, lock.clockStacked);
+  change("clock_depth", next.clockDepth, lock.clockDepth);
   change("clock_weight", next.clockWeight, lock.clockWeight);
   change("clock_width", next.clockWidth, lock.clockWidth);
   change("clock_round", next.clockRound, lock.clockRound);
@@ -2148,7 +2168,7 @@ void LockEditor::moveClock(float dx, float dy, bool snap) {
 
 std::string LockEditor::depthNote() const {
   const LockscreenConfig& lock = m_draft.lock;
-  if (lock.theme == kRyoku || m_moved) {
+  if (lock.theme == kRyoku || !lock.clockDepth || m_moved) {
     return {};
   }
   return depthNoteOf(

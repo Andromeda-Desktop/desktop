@@ -86,9 +86,9 @@ void WallpaperDepthModule::sync() {
   std::vector<std::string> paths;
   const LockscreenConfig& lock = lockscreenSettings(m_config.config());
   const ClockStyle& clock = clockStyleById(lock.clockStyle);
-  const bool clockStands = lock.clockMaterial == "glass"
-      ? clock.layout != ClockLayout::Analog && clock.layout != ClockLayout::Orbit
-      : clock.inkIsDigits();
+  const bool clockStands = lock.clockDepth
+      && (lock.clockMaterial == "glass" ? clock.layout != ClockLayout::Analog && clock.layout != ClockLayout::Orbit
+                                        : clock.inkIsDigits());
   // A text of the user's own on it.
   const auto& placed = m_config.config().features.get<LockscreenWidgetsConfig>().widgets;
   const bool textStands = showsPlacedWidgets(lock) && std::ranges::any_of(placed, [](const DesktopWidgetState& widget) {
