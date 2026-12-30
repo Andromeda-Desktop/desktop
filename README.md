@@ -130,6 +130,22 @@ just dev-nested   # opens a test desktop in a window
 Contributions are accepted under GPL-3.0-or-later. Sign off each commit (`git commit -s`) to certify the
 [Developer Certificate of Origin](https://developercertificate.org).
 
+### Adding an app
+
+1. Add `apps/<unit>/app.toml` with the desktop app ID, package names, platforms, release and ABI groups,
+   session restart requirement, lifecycle status, and any distro-specific runtime requirements. Use `@<unit>`
+   for another registry package.
+2. Declare the sources, linked libraries, and installed files in Meson or Cargo. Add the Linux subproject to the
+   root Meson build and its `parts` choices.
+3. Add the Arch package and its install function in `pkg/PKGBUILD` and the Debian package stanza in
+   `debian/control`. In the Arch `depends`, each runtime requirement from `app.toml` stands on a line that ends in
+   `# registry`; the libraries the app links stand on the other lines.
+4. Run `just registry-sync` to refresh runtime dependencies and release tag filters, then run `just registry-check`.
+   The release versions come from tags.
+
+A released package that is no app is described the same way in `packaging/units/<unit>.toml`, with the `module` of
+`docs/modules.toml` that it belongs to.
+
 ## Credits and license
 
 The compositor, shell, portal and login screen began in 2026 as a fork of the

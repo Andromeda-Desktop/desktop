@@ -1,0 +1,53 @@
+module = "indexer"
+platforms = ["linux"]
+release_group = "core"
+requires_session_restart = false
+status = "active"
+
+[package_name]
+arch = "andromeda"
+deb = "andromeda"
+
+[runtime]
+arch = [
+  "@compositor",
+  "@shell",
+  "@portal",
+  "@greeter",
+  "@preview",
+  "@apps",
+  "andromeda-link",
+  "andromeda-link-window",
+  "gnome-keyring",
+  "scrcpy",
+  "android-tools",
+  "gst-plugin-va",
+  "gst-libav",
+  "libpulse",
+  "pipewire-pulse",
+  "glycin",
+  "sdbus-cpp",
+  "mpv",
+  "ffmpeg",
+  "@picture-text-models",
+  "@depth-model",
+]
+deb = [
+  "@compositor (>= ${binary:Version})",
+  "@shell (>= ${binary:Version})",
+  "@portal (>= ${binary:Version})",
+  "@greeter (>= ${binary:Version})",
+  "@system (>= ${binary:Version})",
+  "andromeda-link",
+  "andromeda-link-window",
+  "@preview (>= ${binary:Version})",
+  "@apps",
+  "@picture-text-models",
+  "@depth-model",
+  "gnome-keyring",
+  "libpam-gnome-keyring",
+  "scrcpy",
+  "adb",
+  "pipewire-pulse",
+  "pulseaudio-utils",
+]

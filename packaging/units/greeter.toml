@@ -1,0 +1,19 @@
+module = "session"
+platforms = ["linux"]
+release_group = "core"
+requires_session_restart = false
+status = "active"
+
+[package_name]
+arch = "andromeda-greeter-git"
+deb = "andromeda-greeter"
+
+[runtime]
+arch = [
+  "@greetd",
+  "@shell",
+  "@compositor",
+]
+deb = [
+  "@greetd",
+]

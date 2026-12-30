@@ -1,0 +1,22 @@
+id = "dev.andromeda.Files"
+platforms = ["linux"]
+release_group = "libdesk"
+abi_group = "libdesk"
+requires_session_restart = false
+status = "active"
+
+[package_name]
+arch = "andromeda-files-git"
+deb = "andromeda-files"
+
+[runtime]
+arch = [
+  "@preview",
+  "@terminal",
+  "xdg-utils",
+  "ttf-fira-code",
+]
+deb = [
+  "@preview",
+  "xdg-utils",
+]

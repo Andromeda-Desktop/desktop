@@ -140,8 +140,9 @@ tag_assets=()
 case $system in
   arch)
     for unit in "${units[@]}"; do
-      unit_assets=("$artifacts/$apps"/andromeda-"$unit"-git-*.pkg.tar.zst)
-      [[ $unit != libdesk ]] || unit_assets+=("$artifacts/$apps"/andromeda-kit-git-*.pkg.tar.zst)
+      names=$(python3 "$here/app_definition.py" tag-packages arch "$unit")
+      unit_assets=()
+      for name in $names; do unit_assets+=("$artifacts/$apps"/"$name"-*.pkg.tar.zst); done
       "$here/release-publish.sh" "$unit-v$libdesk" "$unit" "$libdesk" "${unit_assets[@]}"
     done
     tag_assets+=("$artifacts/$packages"/*)

@@ -2,17 +2,14 @@
 # its packages to the repositories the desktop releases serve: the pacman and Ubuntu apt repository of the rolling
 # release `repo` (Latest, so releases/latest/download) and the Debian apt repository (releases/download/debian). The app's
 # own release holds its Arch packages and is never marked latest. The tag is <app>-vYYYY.M.N from tools/unit-version.sh <app> next.
-# libdesk-v* releases libdesk, Files, Terminal, Player, Viewer, Calculator, Text Editor, Time, App Store, Notes and Wallpaper together (appd modules on libdesk shared); the
-# preview releases with the core. files-v*, terminal-v*, player-v*, viewer-v*, calculator-v*, editor-v*, time-v*, store-v*, notes-v*, markup-v* or wallpaper-v* releases that app alone: it depends on the libdesk
-# ABI (tools/libdesk-abi.sh), so the served libdesk must have the commit's ABI (tools/app-release-gate.sh). The Terminal's and Player's macOS
-# apps hold their own libdesk: with a changed ABI a terminal-v* or player-v* tag ships the macOS app only.
+# An app's Linux package needs the published libdesk ABI; a macOS bundle carries its own toolkit.
 # A v* release with the app package split must exist first: andromeda 0.2.8 and older own the app files.
 # Dry run: run by hand with publish off; the packages stay as workflow artifacts.
 name: release-apps
 
 on:
   push:
-    tags: ["libdesk-v*", "files-v*", "terminal-v*", "player-v*", "viewer-v*", "calculator-v*", "editor-v*", "time-v*", "store-v*", "notes-v*", "markup-v*", "wallpaper-v*"]
+    tags: ["libdesk-v*", "files-v*", "terminal-v*", "player-v*", "viewer-v*", "calculator-v*", "editor-v*", "time-v*", "store-v*", "notes-v*", "markup-v*", "wallpaper-v*"] # registry
   workflow_dispatch:
     inputs:
       tag: { description: "App tag (files-v0.1.0); it must exist unless ref is set", required: true }
@@ -52,13 +49,16 @@ env:
 
 jobs:
   version:
-    if: ${{ !inputs.app }}
+    if: ${{ !inputs.app || !inputs.pipeline }}
     runs-on: ubuntu-latest
     outputs:
       app: ${{ steps.version.outputs.app }}
       version: ${{ steps.version.outputs.version }}
       units: ${{ steps.version.outputs.units }}
       linux: ${{ steps.version.outputs.linux }}
+      macos: ${{ steps.version.outputs.macos }}
+      arch_packages: ${{ steps.version.outputs.arch_packages }}
+      deb_packages: ${{ steps.version.outputs.deb_packages }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,17 +68,34 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
-        # The requested release ref may predate the version script.
+        # The release ref can predate the registry.
         run: |
           git show "$GITHUB_WORKFLOW_SHA:tools/app-release-version.sh" > "$RUNNER_TEMP/version.sh"
+          if [[ ! -d packaging/units ]]; then
+            registry="$RUNNER_TEMP/registry"
+            mkdir -p "$registry"
+            mapfile -t apps < <(git ls-tree -r --name-only "$GITHUB_WORKFLOW_SHA" apps | awk '/^apps\/[^/]+\/app.toml$/')
+            git archive "$GITHUB_WORKFLOW_SHA" tools/app_definition.py docs/modules.toml meson.build meson_options.txt packaging "${apps[@]}" |
+              tar -x -C "$registry"
+            export ANDROMEDA_REGISTRY_READER="$registry/tools/app_definition.py" ANDROMEDA_REGISTRY_ROOT="$registry"
+          fi
           bash "$RUNNER_TEMP/version.sh"
+          units=$(sed -n 's/^units=//p' "$GITHUB_OUTPUT")
+          reader=${ANDROMEDA_REGISTRY_READER:-tools/app_definition.py}
+          packages=()
+          for unit in $units; do
+            names=$(python3 "$reader" tag-packages arch "$unit")
+            for name in $names; do packages+=("$unit:$name"); done
+          done
+          deb=$(python3 "$reader" tag-packages deb $units)
+          printf 'arch_packages=%s\ndeb_packages=%s\n' "${packages[*]}" "$deb" >> "$GITHUB_OUTPUT"
 
   # The terminal also ships as a macOS app, built and smoke-tested on a Mac. release.yml leaves both apps to release-mac.yml.
   macos:
     needs: version
     if: >-
       !cancelled() && !inputs.pipeline && (needs.version.result == 'success' || needs.version.result == 'skipped') &&
-      contains(fromJSON('["libdesk", "terminal"]'), inputs.app || needs.version.outputs.app)
+      contains(format(' {0} ', needs.version.outputs.macos), ' terminal ')
     uses: ./.github/workflows/check-macos.yml
     permissions:
       contents: write
@@ -97,7 +114,7 @@ jobs:
     needs: version
     if: >-
       !cancelled() && !inputs.pipeline && (needs.version.result == 'success' || needs.version.result == 'skipped') &&
-      contains(fromJSON('["libdesk", "player"]'), inputs.app || needs.version.outputs.app)
+      contains(format(' {0} ', needs.version.outputs.macos), ' player ')
     uses: ./.github/workflows/check-macos-player.yml
     permissions:
       contents: write
@@ -197,10 +214,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           UNITS: ${{ inputs.units || needs.version.outputs.units }}
+          ARCH_PACKAGES: ${{ needs.version.outputs.arch_packages }}
         run: |
           for unit in $UNITS; do
-            packages=(pkg/andromeda-"$unit"-git-*.pkg.tar.zst)
-            [[ $unit != libdesk ]] || packages+=(pkg/andromeda-kit-git-*.pkg.tar.zst)
+            packages=()
+            for entry in $ARCH_PACKAGES; do
+              [[ ${entry%%:*} != "$unit" ]] || packages+=(pkg/"${entry#*:}"-*.pkg.tar.zst)
+            done
             tools/release-publish.sh "$unit-v$ANDROMEDA_VERSION" "$unit" "$ANDROMEDA_VERSION" "${packages[@]}"
           done
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber symbols/*
@@ -258,6 +278,7 @@ jobs:
           BASE: ${{ matrix.base }}
           UNITS: ${{ inputs.units || needs.version.outputs.units }}
           PIPELINE: ${{ inputs.pipeline }}
+          DEB_PACKAGES: ${{ needs.version.outputs.deb_packages }}
         run: |
           sudo apt-get install -y -qq dpkg-dev apt-utils > /dev/null
           if [[ $BASE == testing ]]; then target=debian; else target=repo; fi
@@ -265,9 +286,9 @@ jobs:
           shopt -s nullglob
           out=$HOME/.cache/andromeda-ubuntu/deb-$BASE
           # The debs of the other packages are empty in an app build.
-          for unit in $UNITS; do
-            cp "$out/andromeda-${unit}_"*.deb debs/
-            [[ $unit != libdesk ]] || cp "$out/andromeda-kit_"*.deb debs/
+          names=${DEB_PACKAGES:-$(python3 tools/app_definition.py tag-packages deb $UNITS)}
+          for name in $names; do
+            cp "$out/${name}_"*.deb debs/
           done
           # In release.yml its gate merges the apps with the core of the same run; alone, an app that needs that core fails.
           if [[ $PIPELINE == true ]]; then mv debs repo-out; else tools/repo-publish.sh apt "$target" debs; fi

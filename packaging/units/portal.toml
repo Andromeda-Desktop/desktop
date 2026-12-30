@@ -1,0 +1,17 @@
+module = "portal"
+platforms = ["linux"]
+release_group = "core"
+requires_session_restart = false
+status = "active"
+
+[package_name]
+arch = "xdg-desktop-portal-andromeda-git"
+deb = "xdg-desktop-portal-andromeda"
+
+[runtime]
+arch = [
+  "xdg-desktop-portal",
+]
+deb = [
+  "xdg-desktop-portal",
+]

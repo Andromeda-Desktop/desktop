@@ -15,7 +15,29 @@ permissions:
   contents: read
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      apps: ${{ steps.registry.outputs.apps }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - id: registry
+        run: |
+          if [[ -d packaging/units ]]; then
+            apps=$(python3 tools/app_definition.py apps macos-arm64)
+          else
+            apps=
+            for script in tools/macos/{terminal,player}.sh; do
+              [[ ! -f $script ]] || apps+=" $(basename "$script" .sh)"
+            done
+          fi
+          echo "apps=$apps" >> "$GITHUB_OUTPUT"
   terminal:
+    needs: plan
+    if: contains(format(' {0} ', needs.plan.outputs.apps), ' terminal ')
     uses: ./.github/workflows/check-macos.yml
     permissions:
       contents: write
@@ -26,6 +48,8 @@ jobs:
       tag: terminal-v${{ inputs.version }}
 
   player:
+    needs: plan
+    if: contains(format(' {0} ', needs.plan.outputs.apps), ' player ')
     uses: ./.github/workflows/check-macos-player.yml
     permissions:
       contents: write

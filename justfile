@@ -9,7 +9,7 @@ storage-report:
 gc *args:
     @python3 tools/artifact-gc.py gc "$@"
 
-[doc('Quiet build of one module (compositor shell portal files player viewer editor calculator time store notes markup wallpaper system link): one ok line, or the first 3 errors as file:line. Log in /tmp/andromeda-build. Reuses the last result when nothing changed; --force reruns. No module: every module, full output.')]
+[doc('Quiet build of one module: one ok line, or the first 3 errors as file:line. Log in /tmp/andromeda-build. Reuses the last result when nothing changed; --force reruns. No module: every module, full output.')]
 build module="" force="":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -187,6 +187,14 @@ include-loops *flags:
 core-check *flags:
     @tools/core-check.py {{flags}}
 
+# Check the app and package registry against release metadata.
+registry-check:
+    @python3 tools/app_definition.py check
+
+# Refresh package metadata and tag filters owned by the registry.
+registry-sync:
+    @python3 tools/app_definition.py sync
+
 # Feature map: fails when a path in docs/map.toml is missing, a build value is unknown, or a scenario is invalid.
 map-check:
     @tools/tests/map_test.sh
@@ -237,11 +245,11 @@ macos-terminal:
     tools/macos/terminal.sh
 
 # The gate a session runs: shell layers, include loops, module boundaries, core owners, the feature map, and the unit tests of each module that differs from its green record (refs/green/<module>).
-check: shell-layers include-loops modules core-check map-check
+check: shell-layers include-loops modules core-check registry-check map-check
     @tools/quiet.sh check
 
 # Every suite, with the compositor checks and the E2E scripts. Too long for a session: GitHub runs these.
-check-all: shell-layers include-loops modules core-check map-check test link system
+check-all: shell-layers include-loops modules core-check registry-check map-check test link system
     cd compositor && just check
     just e2e
 
