@@ -5,6 +5,7 @@
 #include "output/screens.h"
 #include "policy/policy_context.h"
 #include "policy/seat_part.h"
+#include "policy/server_requests.h"
 #include "seat/focus.h"
 #include "seat/keybinds.h"
 #include "settings/gesture_settings.h"
@@ -22,7 +23,10 @@ namespace andromeda {
 
   const Keybind* Cursor::hotCornerAction(size_t* cornerIndex) const {
     const HotCornersSettings& configured = hotCornersSettings();
-    if (!isPassthrough() || m_context.model.session.locked() || m_context.focus.exclusiveKeyboardLayer() != nullptr) {
+    if (!isPassthrough()
+        || m_context.model.session.locked()
+        || m_context.requests.desktopCovered()
+        || m_context.focus.exclusiveKeyboardLayer() != nullptr) {
       return nullptr;
     }
     const wlr_seat* seat = m_context.above.seat->wlr();
