@@ -488,6 +488,7 @@ impl Agents {
             return conflict();
         }
         if resumed && let Some(desktop) = &agent.desktop {
+            desktop.registry.forget_looks();
             desktop.thaw();
         }
         let mut dirty = false;

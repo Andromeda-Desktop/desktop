@@ -21,6 +21,8 @@ pub struct Shared {
 struct Inner {
     providers: BTreeMap<String, Provider>,
     windows: VecDeque<(u64, String, Arc<History>)>,
+    /// Per window, the revision of its first look since the start or the last pause.
+    looked: HashMap<String, i64>,
     next_link: u64,
     next_call: u64,
 }
@@ -359,6 +361,24 @@ impl Shared {
         }
         inner.windows.push_front((link.id, id.to_owned(), Arc::new(history)));
         inner.windows.truncate(16);
+    }
+
+    pub fn looked(&self, id: &str, rev: i64) {
+        let mut inner = self.lock();
+        if !inner.looked.contains_key(id) {
+            let open = inner.windows();
+            inner.looked.retain(|window, _| open.contains(window));
+            inner.looked.insert(id.to_owned(), rev);
+        }
+    }
+
+    /// Places from before a pause are not trusted, even when nothing seems to have changed.
+    pub fn looked_since_pause(&self, id: &str, rev: i64) -> bool {
+        self.lock().looked.get(id).is_some_and(|first| rev >= *first)
+    }
+
+    pub fn forget_looks(&self) {
+        self.lock().looked.clear();
     }
 
     /// Answers from the cache only. Path segments name object keys, or entity ids inside a list.

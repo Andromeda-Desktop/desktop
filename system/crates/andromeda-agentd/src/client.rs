@@ -13,6 +13,7 @@ use tokio::net::{UnixListener, UnixStream};
 use crate::agents::{Agents, Grant, Watcher, shell};
 use crate::desktop;
 use crate::idl::SCHEMA_VERSION;
+use crate::input;
 use crate::pictures::Pictures;
 use andromeda_rt::ipc::{Line, accept_peer, read_line};
 
@@ -192,7 +193,7 @@ async fn handle(shared: &Arc<Shared>, pid: i32, id: Option<&str>, op: &str, requ
             if display.is_some()
                 && let Some(actions) = reply["value"]["actions"].as_array_mut()
             {
-                actions.push(desktop::OPEN.raw.clone());
+                actions.extend([desktop::OPEN.raw.clone(), input::ENTRY.raw.clone()]);
             }
             reply
         }
@@ -256,6 +257,20 @@ async fn act(shared: &Shared, request: &Value, dir: &Path, id: Option<&str>, gra
         && let Some(display) = grant.and_then(|g| g.display.as_deref())
     {
         return desktop::open(dir, display, args).await;
+    }
+    if action == input::NAME {
+        let (Some(id), Some(grant)) = (id, grant.filter(|g| g.display.is_some())) else {
+            return err(
+                Code::Unavailable,
+                "clicking and typing works only on a separate desktop",
+                "use typed actions for the user's own windows, or ask the user for a separate desktop",
+                "",
+            );
+        };
+        if let Some(window) = args.get("id").and_then(Value::as_str) {
+            shared.agents.acted(id, grant, window);
+        }
+        return input::run(dir, args, grant).await.unwrap_or_else(|e| e);
     }
     let registry = grant.map_or(shared, |g| &g.registry);
     let route = match registry.route(action, args) {

@@ -147,7 +147,12 @@ fn unavailable(e: impl std::fmt::Display) -> Value {
     err(Code::Unavailable, &format!("{NAME}: {e}"), "retry window.look", &ENTRY.example())
 }
 
-async fn query(shared: &Shared, link: &LinkId, action: &str, args: &Map<String, Value>) -> Result<Value, Value> {
+pub(crate) async fn query(
+    shared: &Shared,
+    link: &LinkId,
+    action: &str,
+    args: &Map<String, Value>,
+) -> Result<Value, Value> {
     let mut reply = client::invoke(shared, action, shared.call(link, action, args)?).await;
     if reply["ok"] != true {
         if reply["error"]["code"] == "not_found"
@@ -201,14 +206,8 @@ pub async fn preview(
     .map_err(unavailable)?
 }
 
-pub async fn run(
-    shared: &Shared,
-    link: LinkId,
-    gate: Arc<Semaphore>,
-    dir: &Path,
-    args: &Map<String, Value>,
-    grant: Option<&crate::agents::Grant>,
-) -> Result<Value, Value> {
+/// The request of a look with its pixel budget, or why it is no request.
+fn parse(args: &Map<String, Value>) -> Result<(Request, u32), Value> {
     let invalid = |reason: &str| err(Code::InvalidArgument, reason, "see window.look in help", &ENTRY.example());
     let request: Request = serde_json::from_value(Value::Object(args.clone())).map_err(|e| invalid(&e.to_string()))?;
     let budget = request.max_pixels.unwrap_or(800_000);
@@ -218,12 +217,29 @@ pub async fn run(
     if request.wait_ms.is_some_and(|ms| ms > 8000) {
         return Err(invalid("wait_ms must be at most 8000"));
     }
+    Ok((request, budget))
+}
+
+pub fn check(args: &Map<String, Value>) -> Result<(), Value> {
+    parse(args).map(|_| ())
+}
+
+pub async fn run(
+    shared: &Shared,
+    link: LinkId,
+    gate: Arc<Semaphore>,
+    dir: &Path,
+    args: &Map<String, Value>,
+    grant: Option<&crate::agents::Grant>,
+) -> Result<Value, Value> {
+    let (request, budget) = parse(args)?;
     let mut forwarded = args.clone();
     forwarded.remove("picture");
     forwarded.remove("max_pixels");
     let changes: Changes =
         serde_json::from_value(query(shared, &link, CHANGES, &forwarded).await?).map_err(unavailable)?;
     changes.validate().map_err(unavailable)?;
+    shared.looked(&request.id, changes.rev);
     if changes.areas.is_empty() && !changes.popups.iter().any(|p| p.changed) {
         shared.history(&link, &request.id, Some(&changes));
         return Ok(changes.reply(&[], 0));

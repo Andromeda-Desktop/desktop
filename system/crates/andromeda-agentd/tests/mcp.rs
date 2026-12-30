@@ -101,7 +101,7 @@ async fn both_generations_of_clients_open_and_list_the_tools() {
     old.send(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).await;
     let listed = old.ask("tools/list", json!({})).await;
     let names: Vec<_> = listed["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].clone()).collect();
-    assert_eq!(names, ["use_desktop", "windows", "look", "actions", "act"]);
+    assert_eq!(names, ["use_desktop", "windows", "look", "input", "actions", "act"]);
     assert_eq!(listed["result"]["tools"][0]["inputSchema"]["properties"]["reason"]["maxLength"], 300);
     assert!(listed["result"].get("resultType").is_none());
 

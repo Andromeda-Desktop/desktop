@@ -6,6 +6,7 @@ mod client;
 mod desktop;
 pub mod front;
 pub mod idl;
+mod input;
 mod look;
 mod pictures;
 mod proto;
