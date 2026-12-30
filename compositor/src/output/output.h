@@ -369,6 +369,10 @@ namespace andromeda {
     static void setHeadlessRefreshForTest(bool on) { s_headlessRefreshNs = on ? 16'000'000 : 0; }
     // Harness-only: the next frame of an output fails at its commit.
     static void failNextFrameCommitForTest() { s_failNextFrameCommit = true; }
+    // Harness-only: no frame is drawn, committed or due, so no frame event is on its way that would end a pretend flip.
+    [[nodiscard]] bool frameIdleForTest() const {
+      return m_frameState == FrameState::Idle && !m_output->frame_pending && m_output->idle_frame == nullptr;
+    }
 #endif
     // True only for sessions needing separate cursor metadata
     [[nodiscard]] bool needsCursorCapturePacing() const;

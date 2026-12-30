@@ -1785,6 +1785,11 @@ namespace andromeda {
   nlohmann::json IpcCommands::loseFlip([[maybe_unused]] Server& server, std::string_view /*arg*/) {
 #ifdef ANDROMEDA_TEST_IPC
     for (const auto& output : server.outputs()) {
+      if (output->wlr()->enabled && !output->frameIdleForTest()) {
+        return nlohmann::json{{"err", "lose-flip needs every output at rest: a frame is on its way"}};
+      }
+    }
+    for (const auto& output : server.outputs()) {
       output->wlr()->frame_pending = true;
     }
 #endif
@@ -2343,7 +2348,7 @@ namespace andromeda {
        IpcCommandGroup::Harness, true, &IpcCommands::outputFailNextCommit, nullptr},
       {"stall-submit", "<ms>", "make the next render-thread GPU submit sleep <ms> (render thread check)",
        IpcCommandGroup::Harness, true, &IpcCommands::stallSubmit, nullptr},
-      {"lose-flip", "", "leave every output waiting for a page flip that never comes (resume check)",
+      {"lose-flip", "", "leave every output, once at rest, waiting for a page flip that never comes (resume check)",
        IpcCommandGroup::Harness, false, &IpcCommands::loseFlip, nullptr},
       {"stall-loop", "<ms>", "block the main thread for <ms> between two frames (late change check)",
        IpcCommandGroup::Harness, true, &IpcCommands::stallLoop, nullptr},

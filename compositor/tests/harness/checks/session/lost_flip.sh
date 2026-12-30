@@ -7,7 +7,8 @@ AWAIT_TRIES=400 AWAIT_STEP=0.05
 
 "$ANDROMEDA" settle > /dev/null
 mark=$(wc -l < "$ANDROMEDA_LOG")
-"$ANDROMEDA" lose-flip > /dev/null
+# Refused while a frame is on its way: its frame event would end the pretend flip.
+await_until 200 0.02 "$ANDROMEDA" lose-flip > /dev/null 2>&1 || { echo "the output never came to rest"; exit 1; }
 "$ANDROMEDA" sleep-signal resume > /dev/null
 await_log_since "$mark" "its page flip was lost; switched it off and on"
 await_log_since "$mark" "resume check: every shown output presented a frame"
