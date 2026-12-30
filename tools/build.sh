@@ -1,15 +1,59 @@
 #!/usr/bin/env bash
 # Usage: tools/build.sh <command...>   e.g. tools/build.sh just build, tools/build.sh ninja -C shell/build-debug
-# Runs heavy builds and tests machine-wide in two slots on cores 0-11 (12-15 stay free for the desktop and the
-# sessions), each in its own memory-capped systemd scope, so systemd-oomd kills a build under memory pressure, not the
-# terminal hosting the sessions. Builds run at normal priority (user, 2026-12-11: idle priority let any busy program
-# stall them). Both slots take their jobs from one pool of 12 and their memory from one limit, so a build uses what the
-# other leaves: ninja, cargo and make read the pool from MAKEFLAGS. A caller's own -j wins and stays outside the pool.
+# Runs heavy builds and tests machine-wide in two slots on three quarters of the cores (the rest stays free for the
+# desktop and the sessions), each in its own memory-capped systemd scope, so systemd-oomd kills a build under memory
+# pressure, not the terminal hosting the sessions. Builds run at normal priority (user, 2026-12-11: idle priority let any
+# busy program stall them). Both slots take their jobs from one pool and their memory from one limit, so a build uses
+# what the other leaves: ninja, cargo and make read the pool from MAKEFLAGS. A caller's own -j wins and stays outside
+# the pool. The pool has a job per core, fewer when the memory is too small for that many, and lends fewer while
+# available memory is short (keep_pool).
 # Sessions share build dirs: a `-C <dir>` command also holds a lock on that dir, so two ninjas never run in one dir, and
 # a caller whose identical command was run and passed after it asked exits 0 at once (that run covered its request).
 # --close keeps the locks off child processes, so an orphaned test helper cannot hold them.
 # A nested call (tools/f7.sh inside this script) runs at once: the outer call holds the locks.
 set -uo pipefail
+meminfo=${DESKTOP_BUILD_MEMINFO:-/proc/meminfo}
+mem_mb() { awk -v name="$1:" '$1 == name { print int($2 / 1024) }' "$meminfo"; }
+# The largest files of the shell take 0.8 to 0.95 GB to compile.
+job_mb=1000
+total_mb=$(mem_mb MemTotal)
+cores=${DESKTOP_BUILD_CORES:-$(nproc)}
+cores=$((cores - cores / 4))
+jobs=$((total_mb * 3 / 4 / job_mb))
+((jobs <= cores)) || jobs=$cores
+((jobs >= 1)) || jobs=1
+# keep_pool BUILD: while BUILD lives and less than an eighth of the memory is available, holds back every job that ends,
+# and gives one back a second once there is room for it again. Jobs that run go on.
+# One build does it for all. What it holds stands in $pool.held, so the next one goes on from there, and every build
+# keeps the one job that needs no pool.
+keep_pool() {
+  local build=$1 floor=$((total_mb / 8)) free held taken until
+  exec 9> "$pool.keeper" 8<> "$pool"
+  until flock -w 1 9; do kill -0 "$build" 2> /dev/null || return 0; done
+  while kill -0 "$build" 2> /dev/null; do
+    free=$(mem_mb MemAvailable)
+    taken=0
+    if ((free < floor)); then
+      # Nothing else between two reads: ninja waits for the same jobs.
+      until=$((${EPOCHREALTIME/[.,]/} + 500000))
+      while ((${EPOCHREALTIME/[.,]/} < until)); do
+        read -r -N 1 -t 0.5 -u 8 _ && ((++taken))
+      done
+    else
+      sleep 1
+    fi
+    flock 7
+    # Without this build the pool may be new, filled by the next one: it has these jobs again.
+    kill -0 "$build" 2> /dev/null || return 0
+    held=$(($(cat "$pool.held") + taken))
+    if ((held > 0 && free > floor + job_mb)); then
+      held=$((held - 1))
+      printf + >&8
+    fi
+    echo "$held" > "$pool.held"
+    flock -u 7
+  done
+}
 # Last stage, in its slot: joins the pool and becomes the command. A build that was killed took its jobs along, so the
 # first one in a pool that no live build uses fills it anew. ninja, cargo and make run one job each without asking.
 if [ -n "${DESKTOP_BUILD_POOL:-}" ]; then
@@ -26,12 +70,15 @@ if [ -n "${DESKTOP_BUILD_POOL:-}" ]; then
   done < "$pool.users"
   if [ "${#live[@]}" -eq 0 ]; then
     while read -r -N 1 -t 0.01 -u 8 _; do :; done
-    printf '+++++++++++' >&8
+    for ((i = 1; i < jobs; i++)); do printf + >&8; done
+    echo 0 > "$pool.held"
   fi
   printf '%s\n' "${live[@]}" $$ | sed '/^$/d' > "$pool.users"
+  flock -u 7
+  keep_pool $$ < /dev/null > /dev/null 2>&1 &
   exec 7>&-
   # makepkg puts its own MAKEFLAGS in place: pkg/PKGBUILD takes the second name.
-  export MAKEFLAGS=" -j12 --jobserver-auth=fifo:$pool"
+  export MAKEFLAGS=" -j$jobs --jobserver-auth=fifo:$pool"
   export DESKTOP_BUILD_MAKEFLAGS=$MAKEFLAGS
   exec "$@"
 fi
@@ -75,7 +122,7 @@ if [ -n "${DESKTOP_BUILD_DIR_HELD:-}" ]; then
       exit 0
     fi
   fi
-  systemctl --user set-property --runtime desktop-build.slice MemoryHigh=16G MemoryMax=20G MemorySwapMax=4G 2> /dev/null || true
+  systemctl --user set-property --runtime desktop-build.slice MemoryHigh=$((total_mb / 2))M MemoryMax=$((total_mb * 5 / 8))M MemorySwapMax=$((total_mb / 8))M 2> /dev/null || true
   last=$SECONDS
   while :; do
     for s in 0 1; do
@@ -83,7 +130,7 @@ if [ -n "${DESKTOP_BUILD_DIR_HELD:-}" ]; then
       flock -n -E 75 --close "/tmp/desktop-build.$s.lock" \
         systemd-run --user --scope --quiet --collect --expand-environment=no --slice=desktop-build.slice --unit="desktop-build-$s-$$-$started" --description="build: ${*:1:3}" \
         --setenv=DESKTOP_BUILD_LOCKED=1 --setenv=DESKTOP_SCOPED=1 --setenv=DESKTOP_BUILD_POOL=/tmp/desktop-build.pool \
-        taskset -c 0-11 "$0" "$@"
+        taskset -c "0-$((cores - 1))" "$0" "$@"
       rc=$?
       if [ "$rc" -ne 75 ]; then
         echo "$started $rc" > "$state/$key"
