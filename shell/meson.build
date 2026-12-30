@@ -2252,6 +2252,7 @@ if build_tests
       'freedesktop_key_file',
       'launch_files',
       'launcher_entries',
+      'screen_time_store',
       'tray_identifier',
       'tray_theme_path_index',
       'uri',
@@ -2358,7 +2359,6 @@ if build_tests
     'hook_manager',
     'app_identity',
     'dock_pinned_apps',
-    'screen_time_store',
   ]
   # The tests of one feature: they link its library and the shared layers, no other feature.
   _feature_test_names = {
