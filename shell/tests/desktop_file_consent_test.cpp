@@ -2,6 +2,7 @@
 
 #include "protocols/async_file_writer.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -23,7 +24,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(desktop_file_consent) {
   char pattern[] = "/tmp/desktop-file-consent-XXXXXX";
   const fs::path root = mkdtemp(pattern);
   setenv("HOME", root.c_str(), 1);

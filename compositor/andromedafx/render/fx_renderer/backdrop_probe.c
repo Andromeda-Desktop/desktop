@@ -20,6 +20,9 @@ static const int64_t kProbeIntervalNs = 100 * 1000 * 1000;
 // this long after its first change: the measurement needs a full redraw of the glass, which nothing else asks for.
 static const int64_t kPartRestNs = 300 * 1000 * 1000;
 static const int64_t kPartWaitNs = (int64_t)1000 * 1000 * 1000;
+// A backdrop that changed as a whole is measured by its own next frame, or, once none came for this long or none could
+// measure it for kPartWaitNs, by a redraw of the glass: a video or a live wallpaper costs no frames but its own.
+static const int64_t kWholeRestNs = 100 * 1000 * 1000;
 // Around a sample point: the texels its filter reads, also of a half-resolution blur.
 enum { kSampleReach = 4 };
 // The GPU finishes a drawn sample within a frame or two.
@@ -49,6 +52,7 @@ enum probe_age {
   PROBE_FRESH,
   PROBE_OUTDATED, // the next full redraw captures
   PROBE_PARTLY,   // as outdated, and a poll asks for that redraw once the changes rest
+  PROBE_CHANGING, // the same after a change of the whole backdrop, whose next frame may be that redraw
   PROBE_STALE,    // as outdated, and a poll asks for that redraw as soon as a capture is due
 };
 
@@ -64,8 +68,8 @@ struct fx_backdrop_probe {
   bool captured;          // the first capture runs at once: a new sheet stays hidden until its first sample
   int64_t last_capture_ns; // CLOCK_MONOTONIC
   enum probe_age age;      // of the last capture
-  int64_t first_change_ns;                        // PROBE_PARTLY
-  int64_t last_change_ns;                         // PROBE_PARTLY
+  int64_t first_change_ns;                        // PROBE_PARTLY and PROBE_CHANGING
+  int64_t last_change_ns;                         // PROBE_PARTLY and PROBE_CHANGING
   struct fx_backdrop_probe_source queued_source;  // PROBE_QUEUED
   struct fx_backdrop_probe_source sampled_source; // of the last capture drawn
 };
@@ -269,7 +273,7 @@ static bool reaches_sample(const pixman_region32_t* part, const struct wlr_box* 
 void fx_backdrop_probe_mark_part(
     struct fx_backdrop_probe* probe, const pixman_region32_t* part, const struct wlr_box* box
 ) {
-  if (probe == NULL || probe->age == PROBE_STALE || !reaches_sample(part, box)) {
+  if (probe == NULL || probe->age >= PROBE_CHANGING || !reaches_sample(part, box)) {
     return;
   }
   const int64_t now = monotonic_ns();
@@ -282,6 +286,18 @@ void fx_backdrop_probe_mark_part(
 
 bool fx_backdrop_probe_outdated(const struct fx_backdrop_probe* probe) {
   return probe != NULL && probe->age != PROBE_FRESH;
+}
+
+void fx_backdrop_probe_mark_changing(struct fx_backdrop_probe* probe) {
+  if (probe == NULL || probe->age == PROBE_STALE) {
+    return;
+  }
+  const int64_t now = monotonic_ns();
+  if (probe->age < PROBE_PARTLY) {
+    probe->first_change_ns = now;
+  }
+  probe->age = PROBE_CHANGING;
+  probe->last_change_ns = now;
 }
 
 void fx_backdrop_probe_mark_stale(struct fx_backdrop_probe* probe) {
@@ -300,7 +316,8 @@ static int64_t redraw_wait_ns(const struct fx_backdrop_probe* probe) {
   case PROBE_OUTDATED:
     return -1;
   case PROBE_PARTLY:
-    at = probe->last_change_ns + kPartRestNs;
+  case PROBE_CHANGING:
+    at = probe->last_change_ns + (probe->age == PROBE_PARTLY ? kPartRestNs : kWholeRestNs);
     at = at < probe->first_change_ns + kPartWaitNs ? at : probe->first_change_ns + kPartWaitNs;
     at = at > capture ? at : capture;
     break;
@@ -343,6 +360,15 @@ bool fx_backdrop_probe_sampled(const struct fx_backdrop_probe* probe, const stru
       && wlr_box_equal(&last->box, &source->box)
       && last->strength == source->strength
       && last->linear == source->linear;
+}
+
+bool fx_backdrop_probe_sampled_older(const struct fx_backdrop_probe* probe, const struct fx_backdrop_probe_source* source) {
+  if (probe == NULL || !source->cache) {
+    return false;
+  }
+  struct fx_backdrop_probe_source older = *source;
+  older.cache_generation = probe->sampled_source.cache_generation;
+  return fx_backdrop_probe_sampled(probe, &older);
 }
 
 bool fx_backdrop_probe_queue(

@@ -47,7 +47,7 @@ namespace {
       "filter-matrix"
   };
   constexpr std::array<const char*, LockEditorGallery::kAxes> kAxisKeys{"axis-weight", "axis-width", "axis-round",
-                                                                         "axis-slant"};
+                                                                         "axis-slant", "axis-frost"};
 
   RectNode* addRect(Node& parent) {
     auto rect = std::make_unique<RectNode>();
@@ -116,6 +116,7 @@ namespace {
     const int v = static_cast<int>(std::lround(value));
     switch (axis) {
     case 1:
+    case LockEditorGallery::kFrost:
       return std::format("{} %", v);
     case 3:
       return std::format("{}°", v);
@@ -138,9 +139,16 @@ LockEditorGallery::AxisRange LockEditorGallery::axisRange(const ClockStyle& styl
     return {axes.round(), 0.0F, axes.roundMax, styleAxis(style, axes.roundTag, 0.0F)};
   case 3:
     return {axes.slant(), 0.0F, -axes.slantMin, -styleAxis(style, "slnt", 0.0F)};
+  case kFrost:
+    return {true, 0.0F, 100.0F, 0.0F};
   default:
     return {};
   }
+}
+
+bool LockEditorGallery::axisShown(const State& state, const ClockStyle& style, int axis) {
+  return axisRange(style, axis).available
+      && (axis != kFrost || std::string_view(kMaterialNames[static_cast<std::size_t>(state.material)]) == "glass");
 }
 
 float LockEditorGallery::axisValue(const ClockStyle& style, int axis, int raw) {
@@ -199,7 +207,7 @@ std::vector<LockEditorGallery::Hit> LockEditorGallery::focusOrder(const State& s
   }
   const ClockStyle& style = styles[static_cast<std::size_t>(std::clamp(state.style, 0, styleCount - 1))];
   for (int i = 0; i < kAxes; ++i) {
-    if (axisRange(style, i).available) {
+    if (axisShown(state, style, i)) {
       order.push_back({Target::Axis, i});
     }
   }
@@ -391,7 +399,7 @@ void LockEditorGallery::layout(Renderer& renderer, const State& state, Rect slot
   }
   for (int i = 0; i < kAxes; ++i) {
     Bar& bar = m_bars[static_cast<std::size_t>(i)];
-    const bool on = open && axisRange(current, i).available;
+    const bool on = open && axisShown(state, current, i);
     show({bar.label, bar.track, bar.fill, bar.knob, bar.value}, on);
     if (!on) {
       bar.rect = {};
@@ -422,7 +430,7 @@ void LockEditorGallery::layout(Renderer& renderer, const State& state, Rect slot
   const float tileH = kTileHeight * s;
   int axisRows = 0;
   for (int i = 0; i < kAxes; ++i) {
-    axisRows += axisRange(current, i).available ? 1 : 0;
+    axisRows += axisShown(state, current, i) ? 1 : 0;
   }
   const float tilesH = std::max(1.0F, rows) * tileH + std::max(0.0F, rows - 1.0F) * kGap * s;
   // Options: axis bars, material, colour, size label + chips, format chips.
@@ -571,7 +579,7 @@ void LockEditorGallery::layout(Renderer& renderer, const State& state, Rect slot
   const float ox = x + w - pad - optionsW;
   float oy = tilesY;
   for (int i = 0; i < kAxes; ++i) {
-    if (axisRange(current, i).available) {
+    if (axisShown(state, current, i)) {
       layoutBar(renderer, m_bars[static_cast<std::size_t>(i)], i, ox, oy, optionsW, s);
       oy += (kRow + kRowGap) * s;
     }

@@ -1,5 +1,6 @@
 #include "app/lock_before_sleep.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cstdint>
@@ -85,7 +86,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(lock_before_sleep) {
   testSkipDuringUnlockStillLocksBeforeSleep();
   testSkipWithoutSleepExpires();
   std::mt19937 rng(0x5eed);

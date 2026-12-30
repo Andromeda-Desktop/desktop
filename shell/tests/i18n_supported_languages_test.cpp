@@ -1,4 +1,5 @@
 #include "i18n/i18n_service.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <filesystem>
@@ -15,7 +16,7 @@ namespace {
 
 } // namespace
 
-int main(int argc, char* argv[]) {
+TEST_MAIN(i18n_supported_languages) {
   if (argc != 2) {
     std::println(stderr, "i18n_supported_languages_test: expected translations directory");
     return 1;

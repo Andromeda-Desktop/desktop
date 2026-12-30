@@ -1,4 +1,5 @@
 #include "core/shown_timer.h"
+#include "tests/test_main.h"
 
 #include <array>
 #include <cstdio>
@@ -6,7 +7,7 @@
 
 // Random start, stop, show, hide and loop ticks: a tick runs only while the window is shown, each started timer
 // ticks once when the window comes back, and a callback may stop its own timer.
-int main() {
+TEST_MAIN(shown_timer) {
   int failures = 0;
   auto check = [&](bool ok, const char* what, unsigned seed, int step) {
     if (!ok) {

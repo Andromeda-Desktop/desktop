@@ -1,4 +1,5 @@
 #include "core/freedesktop_thumbnails.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -48,7 +49,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(freedesktop_thumbnails) {
   const fs::path root = fs::temp_directory_path() / ("fdo-thumbs-" + std::to_string(getpid()));
   fs::create_directories(root);
   // Before the first g_get_user_cache_dir(): glib reads it once.

@@ -12,6 +12,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -65,6 +66,8 @@ struct ClockState {
   bool orbit = false;
   // Glass material: the compositor draws the digits as glass (clockGlassMask); where it does not, they show as ink.
   bool clockGlass = false;
+  // Its glass from 0, clear, to 1, frosted.
+  float clockFrost = 0.0F;
   // Live and breathing styles: the weight or width follows the seconds.
   bool clockBreathes = false;
   // Digits each as wide as the font draws them, where the time may move as it changes.
@@ -91,11 +94,14 @@ struct ClockPlacement {
   float linePitch = 0.0F;
   // The text scale of what stands around the digits.
   float scale = 1.0F;
-  // The date's line: its top, height and font size.
+  // The date's line: what `x` is of the digits (none: the same), its top, height and font size.
+  std::optional<float> dateX;
   float dateY = 0.0F;
   float dateLine = 0.0F;
   float dateSize = 0.0F;
   FontWeight dateWeight = FontWeight::SemiBold;
+  // The ink the date's own backdrop asks for; none: the glass's.
+  std::optional<glass::Ink> dateInk;
   // label_2 ink for the date.
   bool dateSecondary = false;
   // How far the digits' strokes are grown outward, for thin strokes at small sizes.
@@ -181,6 +187,7 @@ private:
   AnimationManager* m_animations = nullptr;
   Label* m_date = nullptr;
   bool m_dateSecondary = false;
+  std::optional<glass::Ink> m_dateInk;
   bool m_glassDrawn = false;
   glass::Ink m_glassInk = glass::Ink::White;
   // 0 white to 1 dark ink.

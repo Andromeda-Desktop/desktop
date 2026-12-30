@@ -1,6 +1,7 @@
 #include "protocols/toml.h"
 #include "scripting/luau_host.h"
 #include "scripting/script_api_context.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <fcntl.h>
@@ -32,7 +33,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(plugin_file_privacy) {
   ::umask(022);
   char templ[] = "/tmp/noctalia_plugin_file_privacy_XXXXXX";
   const char* made = ::mkdtemp(templ);

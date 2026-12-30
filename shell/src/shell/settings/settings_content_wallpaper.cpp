@@ -3,9 +3,12 @@
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "config/theme_settings.h"
+#include "core/blocking_pool.h"
+#include "core/files/wallpaper_library.h"
 #include "core/input/keybind_matcher.h"
 #include "desktop_icons/desktop_icons_settings.h"
 #include "i18n/i18n.h"
+#include "lockscreen/lockscreen_settings.h"
 #include "render/core/renderer.h"
 #include "render/core/thumbnail_service.h"
 #include "render/scene/accessible.h"
@@ -32,11 +35,13 @@
 #include "wallpaper/wallpaper_settings.h"
 #include "wayland/wayland_connection.h"
 #include "widgets/placed_widgets.h"
+#include "tokens/settings.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -392,7 +397,7 @@ namespace settings {
       }
       const std::filesystem::path file(current);
       bar->addChild(ui::label({
-          .text = file.is_absolute() ? file.stem().string() : std::string{},
+          .text = file.is_absolute() ? std::filesystem::path(wallpaper_library::displayName(file)).stem().string() : std::string{},
           .fontSize = Style::fontSizeBody * scale,
           .fontWeight = FontWeight::SemiBold,
           .color = colorSpecFromRole(ColorRole::Label1),
@@ -531,6 +536,13 @@ namespace settings {
 
   } // namespace
 
+  std::string lockWallpaperName(const std::string& own) {
+    if (own.empty()) {
+      return i18n::tr("lockscreen.editor.wallpaper-desktop");
+    }
+    return own.starts_with("color:") ? own.substr(6) : std::filesystem::path(wallpaper_library::displayName(own)).stem().string();
+  }
+
   void addSettingsWallpaper(Flex& content, const SettingsContentContext& ctx, WallpaperPickerContext picker) {
     if (ctx.configService == nullptr) {
       return;
@@ -596,15 +608,8 @@ namespace settings {
     const std::filesystem::path directory =
         wallpaper::selectionDirectory(wallpaperConfig, outputs, picker.display, mode);
     const bool subfolders = wallpaper::includesSubfolders(*config);
-    const bool fresh = picker.scanner.requestScan(directory, subfolders);
-    const WallpaperScanResult* scan = picker.scanner.cached(directory, subfolders);
-
-    std::vector<WallpaperEntry> pictures;
-    if (scan != nullptr) {
-      std::ranges::copy_if(scan->entries, std::back_inserter(pictures), [](const WallpaperEntry& e) {
-        return !e.isDir;
-      });
-    }
+    const bool complete = wallpaper_library::request(picker.scanner, directory, subfolders);
+    std::vector<WallpaperEntry> pictures = wallpaper_library::shelf(picker.scanner, directory, subfolders).pictures();
     const auto chooseFolder =
         [setting = wallpaper::selectionDirectorySetting(wallpaperConfig, outputs, picker.display, mode),
          start = directory.string(), setOverride = ctx.setOverride, rebuild = ctx.requestContentRebuild] {
@@ -623,9 +628,51 @@ namespace settings {
           );
         };
 
+    std::function<void(const std::string&)> pick = [config, wayland, connector = picker.display, current,
+                                                    replaced = &picker.replaced,
+                 rebuild = ctx.requestContentRebuild](const std::string& path) {
+      const auto displays = wayland != nullptr ? std::span<const WaylandOutput>(wayland->outputs())
+                                               : std::span<const WaylandOutput>();
+      if (!current.empty() && !wallpaper::samePicture(path, current)) {
+        replaced->push_back(wallpaper::replacedSelection(*config, displays, connector, path));
+      }
+      wallpaper::applySelection(*config, displays, connector, path, wallpaper::favoriteTheme(*config, path));
+      rebuild();
+    };
+    if (byTheDay) {
+      pick = [setOverride = ctx.setOverride, part = picker.dayPart,
+              rebuild = ctx.requestContentRebuild](const std::string& path) {
+        setOverride({"wallpaper", "automation", part}, path);
+        rebuild();
+      };
+    }
+    // A picture from anywhere: kept with the added ones, then picked.
+    const auto addPicture = [pick, directory] {
+      FileDialogOptions options;
+      options.mode = FileDialogMode::Open;
+      options.defaultViewMode = FileDialogViewMode::Grid;
+      options.title = text("add-title");
+      options.startDirectory = FileDialog::pictureStartDirectory();
+      options.extensions = wallpaper_library::pictureExtensions();
+      (void)FileDialog::open(std::move(options), [pick, directory](const std::optional<std::filesystem::path>& file) {
+        if (!file.has_value()) {
+          return;
+        }
+        const auto keep = std::make_shared<int>(0);
+        BlockingPool::instance().run<wallpaper_library::Added>(
+            keep, [file = *file, directory] { return wallpaper_library::add({file}, directory); },
+            [pick, keep](const wallpaper_library::Added& added) {
+              if (!added.files.empty()) {
+                pick(added.files.front().string());
+              }
+            }
+        );
+      });
+    };
+
     std::unique_ptr<Node> shown;
     std::size_t total = 0;
-    if (scan == nullptr && !fresh) {
+    if (pictures.empty() && !complete) {
       shown = sentence(i18n::tr("wallpaper.panel.loading"), scale);
     } else if (pictures.empty()) {
       std::error_code ec;
@@ -648,26 +695,8 @@ namespace settings {
       const std::optional<std::size_t> currentIndex = match == pictures.end()
           ? std::nullopt
           : std::optional<std::size_t>(static_cast<std::size_t>(match - pictures.begin()));
-      std::function<void(const std::string&)> pick = [config, wayland, connector = picker.display, current,
-                                                      replaced = &picker.replaced,
-                   rebuild = ctx.requestContentRebuild](const std::string& path) {
-        const auto displays = wayland != nullptr ? std::span<const WaylandOutput>(wayland->outputs())
-                                                 : std::span<const WaylandOutput>();
-        if (!current.empty() && !wallpaper::samePicture(path, current)) {
-          replaced->push_back(wallpaper::replacedSelection(*config, displays, connector, path));
-        }
-        wallpaper::applySelection(*config, displays, connector, path, wallpaper::favoriteTheme(*config, path));
-        rebuild();
-      };
-      if (byTheDay) {
-        pick = [setOverride = ctx.setOverride, part = picker.dayPart,
-                rebuild = ctx.requestContentRebuild](const std::string& path) {
-          setOverride({"wallpaper", "automation", part}, path);
-          rebuild();
-        };
-      }
       shown = std::make_unique<PictureGrid>(
-          std::move(pictures), currentIndex, scale, picker.thumbnails, std::move(picker.requestFrame), std::move(pick)
+          std::move(pictures), currentIndex, scale, picker.thumbnails, std::move(picker.requestFrame), pick
       );
     }
     // Over the pictures: where they come from, and all of them.
@@ -687,7 +716,11 @@ namespace settings {
         text("wallpapers"), ButtonVariant::Ghost, scale, toggled(picker.parts, "folders")
     );
     top->addChild(std::move(from));
-    if (picker.openPanel && scan != nullptr) {
+    top->addChild(group::button(
+        i18n::tr("settings.schema.wallpaper.picture.choose-folder"), ButtonVariant::Default, scale, chooseFolder
+    ));
+    top->addChild(group::button(text("add"), ButtonVariant::Default, scale, addPicture));
+    if (picker.openPanel && total > 0) {
       top->addChild(
           group::more(
               i18n::tr("settings.wallpaper-page.show-all", "count", std::to_string(total)),
@@ -739,6 +772,15 @@ namespace settings {
         content, pieces::titled(std::move(title), std::move(shown), scale, pieces::Room::Full, std::move(top)),
         pictureRows
     );
+    if (picker.openLockPicker) {
+      const std::string& own = lockscreenSettings(ctx.config).wallpaper;
+      auto card = group::card(scale);
+      card->addChild(group::link(
+          text("lock-screen"), lockWallpaperName(own), scale, std::move(picker.openLockPicker), "lock"
+      ));
+      group::rule(*card, scale);
+      content.addChild(std::move(card));
+    }
     addDesktopIcons(content, ctx, picker, page);
   }
 

@@ -11,8 +11,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: check-rust-${{ github.ref }}
-  cancel-in-progress: true
+  group: check-rust-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.run_attempt > 1 && github.run_id || '' }}
+  # On main a run that started ends: a release waits for it (tools/release-ready.sh).
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   advisories:

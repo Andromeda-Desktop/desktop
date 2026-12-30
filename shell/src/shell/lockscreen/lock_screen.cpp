@@ -749,6 +749,11 @@ void LockScreen::onKeyboardEvent(const KeyboardEvent& event) {
     return;
   }
   if (!event.pressed) {
+    for (auto& instance : m_instances) {
+      if (instance.surface != nullptr) {
+        instance.surface->onKeyReleased(event.key);
+      }
+    }
     return;
   }
   if (m_face != nullptr && faceEnabled() && !faceOnRequest()) {
@@ -791,6 +796,9 @@ void LockScreen::onKeyboardEvent(const KeyboardEvent& event) {
     return;
   }
   replayPendingKeys();
+  if (targetSurface->onChromeKey(event)) {
+    return;
+  }
 
   // The password field always owns plain printable keys; Space is a Validate
   // chord but must type a space, not submit (passwords may contain spaces).
@@ -1150,6 +1158,7 @@ void LockScreen::prepareForSleep() {
     return;
   }
   resetGracePeriod();
+  endPeeks();
   // Nobody sees the enter transition before sleep; waiting for it holds the suspend for its full length. With no lock
   // held or on its way there is nothing to suppress: the flag would only strip the transition from the next lock.
   if (!isReadyForSleep() && m_lifecycle.lockAhead()) {
@@ -1159,6 +1168,14 @@ void LockScreen::prepareForSleep() {
     handleSleepReady();
   } else if (m_lifecycle.locked()) {
     armSleepReadyTimeout();
+  }
+}
+
+void LockScreen::endPeeks() {
+  for (auto& instance : m_instances) {
+    if (instance.surface != nullptr) {
+      instance.surface->endPeek();
+    }
   }
 }
 
@@ -1177,6 +1194,28 @@ void LockScreen::suppressEntryTransition() {
   kLog.debug("desktop lock transition suppressed for powered-off outputs");
 }
 
+void LockScreen::setLiveConditions(const LiveConditions& now) {
+  m_liveConditions = now;
+  applyLivePace();
+}
+
+void LockScreen::applyLivePace() {
+  if (m_configService == nullptr || m_instances.empty()) {
+    return;
+  }
+  const auto outputs = m_compositorPlatform != nullptr ? m_compositorPlatform->outputPowerStates()
+                                                       : std::unordered_map<std::string, bool>{};
+  for (const auto& instance : m_instances) {
+    if (instance.surface == nullptr) {
+      continue;
+    }
+    LivePace pace = livePace(wallpaperSettings(m_configService->config()).live, m_liveConditions);
+    const auto power = outputs.find(instance.connectorName);
+    pace.plays = pace.plays && !instance.surface->isBlackout() && (power == outputs.end() || power->second);
+    instance.surface->setLivePace(pace);
+  }
+}
+
 void LockScreen::onOutputPowerChanged() {
   if (m_compositorPlatform == nullptr) {
     return;
@@ -1188,6 +1227,7 @@ void LockScreen::onOutputPowerChanged() {
     }
     return;
   }
+  endPeeks();
   if (isActive() || starting()) {
     suppressEntryTransition();
   } else {
@@ -1213,6 +1253,7 @@ void LockScreen::prepareForOutputPowerOff(std::function<void(bool)> done) {
     done(true);
     return;
   }
+  endPeeks();
   m_pendingOutputPowerOff = std::move(done);
   suppressEntryTransition();
   armOutputPowerOffTimeout();
@@ -1912,6 +1953,7 @@ void LockScreen::applyWallpaperStyleToSurfaces() {
     );
     instance.surface->setWallpaperFillColor(fillColor);
   }
+  applyLivePace();
 }
 
 void LockScreen::createInstance(const WaylandOutput& output) {
@@ -1978,6 +2020,7 @@ void LockScreen::createInstance(const WaylandOutput& output) {
           .surface = std::move(surface),
       }
   );
+  applyLivePace();
 }
 
 void LockScreen::notifyLockAborted() {

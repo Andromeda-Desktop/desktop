@@ -210,6 +210,7 @@ public:
     m_openLockscreenWidgetEditor = std::move(callback);
   }
   void setOpenWallpaperPanel(std::function<void()> callback) { m_openWallpaperPanel = std::move(callback); }
+  void setOpenLockWallpaper(std::function<void()> callback) { m_openLockWallpaper = std::move(callback); }
   // The window is gone for good; a hand-off to the widget editor does not count.
   void setOnClosed(std::function<void()> callback) { m_onClosed = std::move(callback); }
   // For the picture picker on the Wallpaper page.
@@ -547,6 +548,8 @@ private:
   [[nodiscard]] std::string windowAppId(const DesktopEntry& entry) const;
   void addSoundContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void addUsersContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
+  void addLoginScreenContent(float scale);
+  void switchLoginScreen(std::string unit);
   void addPrivacyContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   // Asks polkit (org.andromeda.biometrics.manage) before a fingerprint change; `then` runs only when allowed.
   // With `enrollTicket` (from m_enrollAuth) the answer, allowed or denied, is dropped once the ticket is stale.
@@ -1006,6 +1009,7 @@ private:
   std::function<void()> m_openDesktopWidgetEditor;
   std::function<void()> m_openLockscreenWidgetEditor;
   std::function<void()> m_openWallpaperPanel;
+  std::function<void()> m_openLockWallpaper;
   std::function<void()> m_onClosed;
   std::function<void()> m_syncGreeterAppearance;
   std::function<bool()> m_greeterSyncAvailable;

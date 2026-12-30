@@ -1,4 +1,5 @@
 // What is drawn on a photo and hidden in it, as the saved file gets it.
+#include "tests/test_main.h"
 #include "ui/files/photo_marks.h"
 
 #include <algorithm>
@@ -167,7 +168,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(photo_marks) {
   finePrintIsGone();
   marksKeepTheirPlace();
   hiddenPartsAreGone();

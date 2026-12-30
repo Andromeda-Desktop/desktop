@@ -1,5 +1,6 @@
 #include "shell/settings/global_shortcuts_page_state.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <nlohmann/json.hpp>
 
@@ -98,7 +99,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(global_shortcuts_page_state) {
   // The reply parser: sessions win over grants for the same id, grant-only apps are listed, InUse names its holder.
   {
     const auto ok = nlohmann::json::parse(R"({

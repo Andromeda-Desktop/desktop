@@ -2,7 +2,9 @@
 #include "launcher/launcher_provider.h"
 #include "shell/launcher/launcher_panel.h"
 #include "shell/panel/panel_manager.h"
+#include "tests/launcher_panel_test_access.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/controls/segmented.h"
 
 #include <algorithm>
@@ -32,7 +34,7 @@ namespace {
   };
 } // namespace
 
-class LauncherPanelTestAccess {
+class LauncherPanelTestAccess::CategoryState {
 public:
   static void checkGridPolicy() {
     LauncherPanel panel(nullptr, nullptr, nullptr);
@@ -120,27 +122,27 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(launcher_category_state) {
   PanelManager manager;
-  LauncherPanelTestAccess::checkGridPolicy();
+  LauncherPanelTestAccess::CategoryState::checkGridPolicy();
   Segmented navigation;
   Segmented categories;
   LauncherPanel panel(nullptr, nullptr, nullptr);
-  LauncherPanelTestAccess::initialize(panel, navigation, categories);
-  selectTab(navigation, LauncherPanelTestAccess::categoriesSlot(panel));
+  LauncherPanelTestAccess::CategoryState::initialize(panel, navigation, categories);
+  selectTab(navigation, LauncherPanelTestAccess::CategoryState::categoriesSlot(panel));
   categories.setSelectedIndex(1);
-  LauncherPanelTestAccess::expectResults(panel, {"editor", "terminal"});
+  LauncherPanelTestAccess::CategoryState::expectResults(panel, {"editor", "terminal"});
 
-  selectTab(navigation, LauncherPanelTestAccess::allSlot(panel));
-  LauncherPanelTestAccess::expectResults(panel, {"browser", "editor", "terminal"});
+  selectTab(navigation, LauncherPanelTestAccess::CategoryState::allSlot(panel));
+  LauncherPanelTestAccess::CategoryState::expectResults(panel, {"browser", "editor", "terminal"});
   // Rebuilding the category row while another view is active must not switch back to Categories.
-  LauncherPanelTestAccess::rebuildCategories(panel);
-  TEST_CHECK(navigation.selectedIndex() == LauncherPanelTestAccess::allSlot(panel));
+  LauncherPanelTestAccess::CategoryState::rebuildCategories(panel);
+  TEST_CHECK(navigation.selectedIndex() == LauncherPanelTestAccess::CategoryState::allSlot(panel));
 
   // Returning to Categories restores the category picked before leaving.
-  selectTab(navigation, LauncherPanelTestAccess::categoriesSlot(panel));
+  selectTab(navigation, LauncherPanelTestAccess::CategoryState::categoriesSlot(panel));
   TEST_CHECK(categories.selectedIndex() == 1);
-  LauncherPanelTestAccess::expectResults(panel, {"editor", "terminal"});
+  LauncherPanelTestAccess::CategoryState::expectResults(panel, {"editor", "terminal"});
 
   return 0;
 }

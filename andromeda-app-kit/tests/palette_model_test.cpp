@@ -1,4 +1,5 @@
 #include "app/palette_model.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -100,7 +101,7 @@ std::string randomQuery(std::mt19937& rng, const std::vector<Item>& items) {
 
 } // namespace
 
-int main() {
+TEST_MAIN(palette_model) {
   for (seed = 1; seed <= 400; ++seed) {
     std::mt19937 rng(seed);
     std::vector<Item> items(1 + rng() % 40);

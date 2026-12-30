@@ -1,5 +1,6 @@
 #include "session_layout.h"
 #include "session_list.h"
+#include "tests/test_main.h"
 #include "ui/split_layout.h"
 
 #include <algorithm>
@@ -165,7 +166,7 @@ void deepShapeLoads() {
   CHECK(loaded.size() == 1 && loaded[0].splits.size() == 1 && !loaded[0].splits[0].shape);
 }
 
-int main() {
+TEST_MAIN(split_trees) {
   rejoinOnNewEdge();
   reopenBesideSubtree();
   deepShapeLoads();

@@ -73,6 +73,7 @@
 #include "dbus/tray/tray_service.h"
 #include "dbus/udisks/udisks_service.h"
 #include "dbus/upower/upower_service.h"
+#include "render/animation/motion_service.h"
 #include "system/location_settings.h"
 #include "system/night_light_settings.h"
 #include "system/weather_settings.h"
@@ -1476,6 +1477,10 @@ void Application::initBarDockAndLayout() {
       [this] { return m_settingsWindow.fallbackPopupParentContext(); }
   );
 
+  m_layerPopupHosts.registerHost([this](Surface* surface) {
+    return m_lockscreenWidgetsController.popupParentContextForSurface(surface);
+  });
+
   m_colorPickerDialogPopup.initialize(m_wayland, m_configService, m_renderContext, m_layerPopupHosts);
 
   m_glyphPickerDialogPopup.initialize(m_wayland, m_configService, m_renderContext, m_layerPopupHosts);
@@ -1742,7 +1747,14 @@ void Application::syncLockStreamPause() {
   const PowerProfilesService* profiles = powerProfiles();
   const bool powerSaver = profiles != nullptr && profiles->powerSaverActive();
   setLockClockPowerSaver(powerSaver);
+  const LiveConditions conditions{
+      .powerSaver = powerSaver,
+      .onBattery = upower() != nullptr && upower()->state().onBattery,
+      .reduceMotion = MotionService::instance().reduced(),
+  };
+  m_wallpaper.setLiveConditions(conditions);
   m_lockscreenWidgetsController.setStreamsPaused(powerSaver, m_compositorPlatform.outputPowerStates());
+  m_lockScreen.setLiveConditions(conditions);
 }
 
 void Application::syncAppActivity() {

@@ -250,9 +250,10 @@ EyeSpot lockEyeSpot(
   // The eye with its border and shadow, and what of it stands over the edge.
   const float half = 125.0F * unit;
   const float shown = 100.0F * unit;
-  // The switch-user pill ends here at the left, the session button starts here at the right.
+  // The switch-user pill ends here at the left, the session button starts here at the right. The Picture layout's row
+  // has the keyboard, the network and the battery beside it.
   const float left = 290.0F * scale + half;
-  const float right = outputW - 80.0F * scale - half;
+  const float right = outputW - (on.columnRests ? 310.0F : 80.0F) * scale - half;
   const EyeSpot top{.top = true, .x = outputW * 0.2F};
   if (on.keyboardTop > 0.0F) {
     return top;

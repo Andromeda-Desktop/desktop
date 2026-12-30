@@ -3,8 +3,9 @@
 #include "app/modules/away_module.h"
 #include "notification/notification_manager.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
-int main() {
+TEST_MAIN(away_module) {
   NotificationManager notifications;
   bool somebodyElse = false;
   int sounds = 0;
@@ -35,4 +36,5 @@ int main() {
 
   away.stop();
   TEST_CHECK(!away.othersRinging());
+  return 0;
 }

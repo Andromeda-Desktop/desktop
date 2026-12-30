@@ -42,6 +42,7 @@
 #include "wayland/layer_surface.h"
 #include "wayland/wayland_connection.h"
 #include "wayland/wayland_seat.h"
+#include "tokens/sheet.h"
 
 #include <algorithm>
 #include <limits>
@@ -4046,7 +4047,7 @@ bool PanelManager::hopSheet(bool open, SheetHop face) {
       (void)setCardHeight(m_contentFit.targetHeight);
     }
     m_cardClipRunning = false;
-    m_hop.emplace();
+    m_hop = Hop{};
     m_hop->page = toFloats(detachedSheetRect());
     m_hop->grown = open ? 0.0F : 1.0F;
     m_hop->from = sceneRect(*piece);

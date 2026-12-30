@@ -7,6 +7,7 @@
 #include "shell/lockscreen/lock_recovery.h"
 #include "shell/osk/osk_settings.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "wallpaper/wallpaper_settings.h"
 #include "widgets/placed_widgets.h"
 
@@ -150,7 +151,7 @@ enabled = ["me/plugin"]
 
 } // namespace
 
-int main() {
+TEST_MAIN(lock_recovery) {
   std::string name = (fs::temp_directory_path() / "lock-recovery-XXXXXX").string();
   const fs::path root = ::mkdtemp(name.data());
   fs::create_directories(root / "run");

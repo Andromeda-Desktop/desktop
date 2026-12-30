@@ -1,5 +1,6 @@
 #include "app/app_lifecycle.h"
 #include "core/deferred_close.h"
+#include "tests/test_main.h"
 
 #include <print>
 #include <random>
@@ -17,7 +18,7 @@ namespace {
 
 // Random open/close/expire/lease/quit sequences against the window and lease counts DeskApp keeps; checks the
 // invariants on every step.
-int main() {
+TEST_MAIN(app_lifecycle) {
   // Super+Q: the native request, guard and final close occupy separate dispatches. An Activate between
   // any two of them must not see the still-running surface as a valid destination.
   {

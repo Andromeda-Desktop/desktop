@@ -1,5 +1,6 @@
 #include "core/deferred_call.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/dialogs/dialog_request.h"
 
 #include <map>
@@ -95,7 +96,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(dialog_request) {
   for (unsigned seed = 1; seed <= 50; ++seed) {
     runModel(Request::Delivery::Now, seed);
     runModel(Request::Delivery::Deferred, seed);

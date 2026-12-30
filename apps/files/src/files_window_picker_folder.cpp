@@ -6,6 +6,7 @@
 #include "files_app.h"
 #include "picker_name.h"
 #include "render/scene/input_area.h"
+#include "tokens/sheet.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"

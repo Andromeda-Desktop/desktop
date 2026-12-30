@@ -2,6 +2,7 @@
 // fully inside the shape and no pixel fully outside it, for random sizes and per-corner radii. A card's flare fallback
 // grows on the compositor's flare axis.
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "wayland/surface.h"
 
 #include <algorithm>
@@ -106,7 +107,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(rounded_rect_region) {
   // A top bar's screen-edge pair flares along the top edge, out to the left and right.
   checkFlares(Radii{-8.0F, -8.0F, 6.0F, 6.0F}, false, Grow{true, false, true, false});
   // A full-width top bar's inner pair flares across its edge, down along the screen sides.

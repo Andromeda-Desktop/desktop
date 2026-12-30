@@ -31,6 +31,7 @@
 #include "shell/auth/auth_layout.h"
 #include "shell/auth/clock_style.h"
 #include "shell/auth/greeting_style.h"
+#include "shell/auth/still_front.h"
 #include "shell/osk/osk_settings.h"
 #include "ui/palette.h"
 #include "util/file_utils.h"
@@ -65,6 +66,7 @@
 #include <system_error>
 #include "protocols/toml.h"
 #include "wallpaper/wallpaper_choices.h"
+#include "wallpaper/wallpaper_depth.h"
 #include "wallpaper/wallpaper_settings.h"
 #include <unistd.h>
 #include <utility>
@@ -371,11 +373,17 @@ namespace {
   struct BakeLook {
     float blur = 0.0F;
     float dim = 0.0F;
+    // The Picture layout: the texts have their own shade, and the clock's place needs the small picture.
+    bool picture = false;
     // sw and sh are each output's.
     AuthPlacementInput input;
     AuthDimSlots slots;
     std::vector<std::pair<int, int>> screens;
   };
+
+  [[nodiscard]] bool showsPicture(const LockscreenConfig& lock) {
+    return lock.theme != "ryoku" && authLayoutFromName(lock.layout) == AuthLayout::Picture;
+  }
 
   [[nodiscard]] BakeLook bakeLook(const SyncSnapshot& snapshot) {
     const LockscreenConfig& lock = snapshot.lockscreen;
@@ -387,9 +395,13 @@ namespace {
         {.h24 = formatIs24Hour(snapshot.shell.features.get<LocaleSettings>().timeFormat), .seconds = lock.clockSeconds}
     );
     const bool greeting = lock.greeting && !greetingTextClean(lock.greetingText).empty();
+    // The Picture layout shows its picture sharp, at half the dim, as the lock screen does at rest. The greeter's own
+    // shade comes up behind its texts.
+    const bool picture = showsPicture(lock);
     return {
-        .blur = lock.blurIntensity,
-        .dim = lock.tintIntensity,
+        .blur = picture ? 0.0F : lock.blurIntensity,
+        .dim = lock.tintIntensity * (picture ? 0.5F : 1.0F),
+        .picture = picture,
         .input =
             {.layout = authLayoutFromName(lock.layout),
              .scale = snapshot.uiScale,
@@ -422,6 +434,50 @@ namespace {
     return std::format("{:016x}", std::hash<std::string>{}(id));
   }
 
+  [[nodiscard]] std::filesystem::path smallPictureOf(std::filesystem::path baked) {
+    return baked.replace_extension(".png");
+  }
+
+  // Worker thread: `picture` small, with a mask that has nothing in front: where the greeter looks for the clock's place
+  // in a picture that has no mask (yet).
+  [[nodiscard]] bool writeSmallPicture(const LoadedImageFile& picture, const std::filesystem::path& destination) {
+    constexpr int kSide = 256;
+    const int side = std::max(picture.width, picture.height);
+    const int width = std::max(1, picture.width * std::min(kSide, side) / side);
+    const int height = std::max(1, picture.height * std::min(kSide, side) / side);
+    std::vector<std::uint8_t> small;
+    small.reserve(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4U);
+    for (int y = 0; y < height; ++y) {
+      const int top = y * picture.height / height;
+      const int bottom = std::max(top + 1, (y + 1) * picture.height / height);
+      for (int x = 0; x < width; ++x) {
+        const int left = x * picture.width / width;
+        const int right = std::max(left + 1, (x + 1) * picture.width / width);
+        std::array<std::uint64_t, 3> sum{};
+        for (int v = top; v < bottom; ++v) {
+          for (int u = left; u < right; ++u) {
+            const std::size_t at =
+                (static_cast<std::size_t>(v) * static_cast<std::size_t>(picture.width) + static_cast<std::size_t>(u))
+                * 4U;
+            for (std::size_t c = 0; c < 3; ++c) {
+              sum[c] += picture.rgba[at + c];
+            }
+          }
+        }
+        const auto cells = static_cast<std::uint64_t>(bottom - top) * static_cast<std::uint64_t>(right - left);
+        for (const std::uint64_t channel : sum) {
+          small.push_back(static_cast<std::uint8_t>(channel / cells));
+        }
+        small.push_back(0);
+      }
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(destination.parent_path(), ec);
+    const auto png = encodePng(small.data(), width, height);
+    return !png.empty()
+        && writePrivateFile(destination, {reinterpret_cast<const char*>(png.data()), png.size()});
+  }
+
   // Worker thread: the Andromeda lock look (blur, then the 4.5:1 dim) as a JPEG at `destination`.
   [[nodiscard]] bool bakeLockWallpaper(
       const std::filesystem::path& source, const std::filesystem::path& destination, const BakeLook& look
@@ -443,7 +499,7 @@ namespace {
     // first, so the glass clock's tone at rest is picked from the final picture.
     const LumaGrid picture = rgbaLumaGrid(image->rgba, image->width, image->height);
     float dim = std::min(look.dim, 0.6F);
-    for (const auto& [width, height] : look.screens) {
+    for (const auto& [width, height] : look.picture ? std::vector<std::pair<int, int>>{} : look.screens) {
       const LumaGrid screen =
           lumaGridOnScreen(picture, image->width, image->height, {.width = width, .height = height});
       AuthPlacementInput input = look.input;
@@ -455,6 +511,9 @@ namespace {
         slots.unlocked = unlocked;
         dim = authBackdropDim(dim, place, slots, screen, input.sw, input.sh);
       }
+    }
+    if (look.picture && !writeSmallPicture(*image, smallPictureOf(destination))) {
+      return false;
     }
     const float keep = 1.0F - std::clamp(dim, 0.0F, 1.0F);
     for (std::size_t i = 0; i < image->rgba.size(); i += 4) {
@@ -522,6 +581,34 @@ namespace {
     return start == "\x89PNG\r\n\x1A\n" || start.starts_with("\xFF\xD8\xFF");
   }
 
+  // Worker thread: the small picture with its mask beside the staged wallpaper, as StillFront reads it: the one the
+  // clock's depth was made with, or else the bake's. One goes with every picture, so that none stays from the last.
+  [[nodiscard]] bool stageFront(
+      const std::filesystem::path& staging, const std::filesystem::path& source, const std::string& installedName,
+      const std::filesystem::path& baked
+  ) {
+    const std::filesystem::path staged = StillFront::fileFor(staging / installedName);
+    const auto mask = WallpaperDepth::maskFileFor(WallpaperDepth::defaultCacheDir(), source.string());
+    std::vector<std::filesystem::path> from;
+    if (std::error_code ec; mask && std::filesystem::is_regular_file(*mask, ec)) {
+      from.push_back(WallpaperDepth::pictureFileFor(*mask));
+    }
+    if (baked != source) {
+      from.push_back(smallPictureOf(baked));
+    }
+    for (const auto& file : from) {
+      std::error_code ec;
+      if (isPngOrJpeg(file)
+          && std::filesystem::copy_file(file, staged, std::filesystem::copy_options::overwrite_existing, ec)
+          && !ec) {
+        return secureStagedFile(staged);
+      }
+    }
+    constexpr std::array<std::uint8_t, 4> kGrey{128, 128, 128, 0};
+    const auto png = encodePng(kGrey.data(), 1, 1);
+    return writePrivateFile(staged, {reinterpret_cast<const char*>(png.data()), png.size()});
+  }
+
   // Worker thread. Stages `source` as `<stem>.<ext>`. The greeter only shows the image, so the Andromeda lock look is
   // baked into it (no blur work at boot). Until the bake is cached, the raw image is staged and the bake is queued in
   // `bakes`. Ryoku paints an opaque scene, so its image is copied, or only made a JPEG.
@@ -555,7 +642,8 @@ namespace {
       kLog.warn("greeter sync: failed to stage wallpaper '{}': {}", from.string(), ec.message());
       return std::string{};
     }
-    if (!secureStagedFile(staging / installedName)) {
+    if (!secureStagedFile(staging / installedName)
+        || (showsPicture(lock) && !stageFront(staging, source, installedName, from))) {
       return std::nullopt;
     }
     return installedName;
@@ -566,9 +654,9 @@ namespace {
     std::error_code ec;
     for (const auto& entry : std::filesystem::directory_iterator(bakeCacheDir(), ec)) {
       const std::string name = entry.path().filename().string();
-      // <key>.jpg, or <key>.jpg.tmp a failed bake left.
+      // <key>.jpg and <key>.png, or <key>.jpg.tmp a failed bake left.
       const std::string key = name.substr(0, name.find('.'));
-      if ((name.ends_with(".jpg") || name.ends_with(".jpg.tmp")) && !keys.contains(key) && !inFlight.contains(key)) {
+      if ((name.ends_with(".jpg") || name.ends_with(".png") || name.ends_with(".jpg.tmp")) && !keys.contains(key) && !inFlight.contains(key)) {
         std::filesystem::remove(entry.path(), ec);
       }
     }
@@ -865,6 +953,7 @@ namespace {
       return std::ranges::find(known, v) != known.end() ? v : std::string(fallback);
     };
     lockscreen.insert_or_assign("clock_material", oneOf(ls.clockMaterial, {"solid", "glass", "tint"}, "solid"));
+    lockscreen.insert_or_assign("clock_frost", std::clamp(ls.clockFrost, 0, 100));
     lockscreen.insert_or_assign(
         "clock_color", oneOf(ls.clockColor, {"white", "accent", "wallpaper", "gradient"}, "white")
     );

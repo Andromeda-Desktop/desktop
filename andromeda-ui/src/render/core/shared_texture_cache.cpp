@@ -578,6 +578,16 @@ void SharedTextureCache::reloadResidentTextures() {
   }
 }
 
+void SharedTextureCache::retryFailed() {
+  m_readAgain = m_pendingDecodes;
+  for (auto& [key, entry] : m_entries) {
+    if (entry.state == EntryState::Failed) {
+      entry.state = EntryState::Loading;
+      load(key, entry);
+    }
+  }
+}
+
 void SharedTextureCache::doAddPollFds(std::vector<pollfd>& fds) {
   if (!m_wake.valid()) {
     return;
@@ -602,6 +612,10 @@ void SharedTextureCache::dispatch(const std::vector<pollfd>& fds, std::size_t st
   std::vector<EntryKey> changed;
   for (DecodedImage& image : results) {
     m_pendingDecodes.erase(image.request);
+    if (m_readAgain.erase(image.request) > 0 && image.failed && hasLoadingEntry(image.request)) {
+      requestDecode(image.request);
+      continue;
+    }
     const std::uint64_t decode = ++m_lastDecode;
     bool save = false;
     for (auto& [key, entry] : m_entries) {

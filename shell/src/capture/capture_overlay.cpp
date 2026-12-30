@@ -22,6 +22,7 @@
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
 #include "render/scene/rect_node.h"
+#include "tokens/capture.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/label.h"

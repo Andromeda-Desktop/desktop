@@ -8,6 +8,7 @@
 #include "shell/auth/auth_layout.h"
 #include "shell/auth/logo_mark.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -168,7 +169,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(logo_mark) {
   GlSharedContext shared;
   shared.initializeSurfaceless();
   RenderContext context;

@@ -8,6 +8,7 @@
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_row_pieces.h"
 #include "shell/settings/settings_selection_style.h"
+#include "tokens/settings.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/image.h"
@@ -378,12 +379,7 @@ namespace settings {
       return;
     }
 
-    const bool screens = ctx.loginScreens.size() >= 2 && ctx.switchLoginScreen;
-    std::unique_ptr<Node> fewer;
-    if (screens) {
-      fewer = rows.more(ctx.parts, "people-more", i18n::tr("settings.users.login-screen"));
-    }
-    Flex& others = group::add(content, i18n::tr("settings.users.others"), scale, std::move(fewer));
+    Flex& others = group::add(content, i18n::tr("settings.users.others"), scale);
     for (const auto& user : users) {
       if (user.uid == me) {
         continue;
@@ -412,46 +408,6 @@ namespace settings {
           ),
           scale
       ));
-    }
-
-    if (screens && rows.opened(ctx.parts, "people-more", {})) {
-      std::vector<std::string> labels;
-      std::vector<std::string> units;
-      std::optional<std::size_t> selected;
-      for (const auto& [unit, name] : ctx.loginScreens) {
-        if (unit == ctx.activeLoginScreen) {
-          selected = units.size();
-        }
-        units.push_back(unit);
-        labels.push_back(name);
-      }
-      others.addChild(
-          group::row(
-              i18n::tr("settings.users.login-screen"),
-              ui::select({
-                  .options = std::move(labels),
-                  .selectedIndex = selected,
-                  .clearSelection = !selected.has_value(),
-                  .fontSize = Style::fontSizeBody * scale,
-                  .controlHeight = Style::controlHeight * scale,
-                  .glyphSize = Style::fontSizeBody * scale,
-                  .width = settings::metrics::kSelectWidth * scale,
-                  .height = Style::controlHeight * scale,
-                  .onSelectionChanged =
-                      [set = ctx.switchLoginScreen, units = std::move(units)](std::size_t index, std::string_view) {
-                        if (index < units.size()) {
-                          set(units[index]);
-                        }
-                      },
-              }),
-              scale
-          )
-      );
-      if (!ctx.loginScreenStatus.empty()) {
-        content.addChild(
-            pieces::note(ctx.loginScreenStatus, scale, ctx.loginScreenError ? ColorRole::DangerText : ColorRole::Label2)
-        );
-      }
     }
     group::rule(others, scale);
   }

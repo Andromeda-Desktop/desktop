@@ -3,6 +3,7 @@
 #include "render/core/mat3.h"
 #include "render/core/pixel_snap.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cmath>
 
@@ -50,7 +51,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(pixel_snap) {
   checkRest();
   checkGrowth();
   checkScaledSurface();

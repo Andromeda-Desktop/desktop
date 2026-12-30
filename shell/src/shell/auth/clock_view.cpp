@@ -89,17 +89,18 @@ void ClockView::layout(Renderer& renderer, const ClockState& state, const ClockP
   const float heroLine = place.size;
   const float clockY = place.y;
   const float s = place.scale;
-  const auto lineX = [&](float width) {
+  const auto alignedX = [&](float x, float width) {
     switch (place.align) {
     case ClockAlign::Centre:
-      return snap(place.x - width * 0.5F);
+      return snap(x - width * 0.5F);
     case ClockAlign::End:
-      return snap(place.x - width);
+      return snap(x - width);
     case ClockAlign::Start:
       break;
     }
-    return snap(place.x);
+    return snap(x);
   };
+  const auto lineX = [&](float width) { return alignedX(place.x, width); };
   m_date->setVisible(place.shown && !state.date.empty());
   const std::vector<std::string> lines =
       state.clockLines.empty() ? std::vector<std::string>{state.time} : state.clockLines;
@@ -289,10 +290,16 @@ void ClockView::layout(Renderer& renderer, const ClockState& state, const ClockP
   m_date->setFontSize(place.dateSize);
   m_date->setLineHeight(place.dateLine);
   m_dateSecondary = place.dateSecondary;
+  if (std::exchange(m_dateInk, place.dateInk) != place.dateInk) {
+    moveDateTone(false);
+  }
   applyDateInk();
   m_date->setText(state.date);
   m_date->measure(renderer);
-  m_date->setPosition(lineX(m_date->width()), snap(place.dateY + (place.dateLine - m_date->height()) * 0.5F));
+  m_date->setPosition(
+      alignedX(place.dateX.value_or(place.x), m_date->width()),
+      snap(place.dateY + (place.dateLine - m_date->height()) * 0.5F)
+  );
   applyHalo();
 }
 
@@ -652,7 +659,8 @@ void ClockView::setGlassInk(glass::Ink ink, bool animate) {
 }
 
 void ClockView::moveDateTone(bool animate) {
-  const float tone = m_glassDrawn && m_glassInk == glass::Ink::Black ? 1.0F : 0.0F;
+  const bool dark = m_dateInk ? *m_dateInk == glass::Ink::Black : m_glassDrawn && m_glassInk == glass::Ink::Black;
+  const float tone = dark ? 1.0F : 0.0F;
   if (m_animations != nullptr && m_dateAnim != 0) {
     m_animations->cancel(m_dateAnim);
   }

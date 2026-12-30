@@ -9,6 +9,7 @@
 #include "render/render_target.h"
 #include "render/scene/node.h"
 #include "render/scene/wallpaper_node.h"
+#include "wallpaper/live_picture.h"
 #include "wayland/layer_surface.h"
 
 #include <cstdint>
@@ -45,6 +46,7 @@ struct WallpaperInstance {
   std::unique_ptr<Node> sceneRoot;
   Box* fillNode = nullptr;
   WallpaperNode* wallpaperNode = nullptr;
+  std::unique_ptr<LivePicture> live; // above the still, whenever one is shown for good
 
   // Wallpaper state
   std::string currentPath;

@@ -40,6 +40,7 @@
 #include "ui/style.h"
 #include "util/qr_image.h"
 #include "wallpaper/wallpaper_choices.h"
+#include "tokens/sheet.h"
 
 #include <algorithm>
 #include <chrono>
@@ -1749,7 +1750,7 @@ void SetupWizardPanel::probeLogin() {
   m_loginState = LoginState::Offer;
 }
 
-// The old display manager stays installed; Settings › Users switches back.
+// The old display manager stays installed; Settings › Lock screen switches back.
 void SetupWizardPanel::switchLogin() {
   m_loginState = LoginState::Switching;
   syncPages();

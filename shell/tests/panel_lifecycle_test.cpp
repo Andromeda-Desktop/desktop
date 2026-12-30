@@ -1,5 +1,6 @@
 #include "shell/panel/panel_lifecycle.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdint>
 #include <random>
@@ -191,7 +192,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(panel_lifecycle) {
   latestRequestWinsAfterInitializing();
   destroyWhileInitializingReplaysAsClose();
   aPressDuringTheCloseReopens();

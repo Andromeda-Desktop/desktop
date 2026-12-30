@@ -47,8 +47,8 @@ namespace greeter::secure_sync {
     constexpr std::uint64_t kOutputMetadataSizeLimit = 2047U;
     constexpr std::uint64_t kWallpaperSizeLimit = 256U * 1024U * 1024U;
     constexpr std::uint64_t kTotalSizeLimit = 512U * 1024U * 1024U;
-    // Config + three output files + a fallback and up to sixteen per-output wallpapers.
-    constexpr std::size_t kFileCountLimit = 22;
+    // Config + three output files + a fallback and up to sixteen per-output wallpapers, each with its small picture.
+    constexpr std::size_t kFileCountLimit = 39;
     constexpr std::size_t kOutputEntryLimit = 16;
     constexpr std::size_t kOutputNameLengthLimit = 127;
     constexpr std::size_t kPaletteEntryLimit = 64;

@@ -19,6 +19,9 @@ public:
   // `front` has something new: the next sync() asks it again.
   void depthChanged() { m_depthChanged = true; }
 
+  // What stands in front of the glass is still being cut: the clock shows whole for now.
+  [[nodiscard]] bool waiting() const noexcept { return m_waiting; }
+
   // While the picture behind is drawn blurred the clock is whole: the front leaves the glass and is kept here for its
   // return. Applies with the surface's next commit.
   void setWhole(WaylandConnection& connection, WaylandSurface& surface, bool whole) {
@@ -48,6 +51,15 @@ public:
     }
   }
 
+  // How frosted the clock's glass is; applies with the surface's next commit.
+  void frost(WaylandSurface& surface, const GlassClock& clock) {
+    const float frost = clock.clockGlassFrost();
+    DskSurfaceClient* dsk = surface.dsk();
+    if (frost != m_frost && dsk != nullptr && dsk->setGlassMaskFrost(frost)) {
+      m_frost = frost;
+    }
+  }
+
   // After the clock's layout.
   void sync(
       WaylandConnection& connection, WaylandSurface& surface, Renderer& renderer, GlassClock& clock,
@@ -57,9 +69,11 @@ public:
       m_surface = &surface;
       forget();
       m_opacity = 1.0F;
+      m_frost = 0.0F;
       clock.setClockGlassInk(glass::Ink::White, false);
     }
     fade(surface, clock);
+    frost(surface, clock);
     GlassCoverage mask = clock.clockGlassMask(renderer);
     const bool maskChanged = mask != m_sent;
     DskSurfaceClient* dsk = surface.dsk();
@@ -75,6 +89,7 @@ public:
                                             return clock.clockGlassFaces(renderer);
                                           }});
     }
+    m_waiting = !front;
     // The shown front fits the glass shown now: both stay until the cut for the new box is there.
     if (!front && !m_front.empty() && over == m_frontBackdrop) {
       clock.setClockGlassDrawn(m_drawn);
@@ -121,7 +136,10 @@ private:
     const std::vector<std::uint8_t>& wanted = m_whole ? kNone : m_front;
     if ((wanted != m_onGlass || (moved && !wanted.empty()))
         && dsk != nullptr
-        && dsk->setGlassMaskFront(connection.shm(), wanted, m_sent.pixelWidth, m_sent.pixelHeight)) {
+        && dsk->setGlassMaskFront(
+            connection.shm(), wanted, m_sent.pixelWidth, m_sent.pixelHeight,
+            m_sent.width > 0 ? static_cast<float>(m_sent.pixelWidth) / static_cast<float>(m_sent.width) : 1.0F
+        )) {
       m_onGlass = wanted;
     }
   }
@@ -137,6 +155,8 @@ private:
   ClockBackdrop m_frontBackdrop;
   ClockBackdrop m_backdrop;
   bool m_depthChanged = false;
+  bool m_waiting = false;
   bool m_drawn = false;
   float m_opacity = 1.0F;
+  float m_frost = 0.0F;
 };

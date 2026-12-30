@@ -1,6 +1,7 @@
 #include "speech/caption_text.h"
 
-#include "test_check.h"
+#include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <string>
 #include <string_view>
@@ -83,10 +84,11 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(caption_text) {
   finalWordsKeepTheirPlace();
   aShorterRunningEndDoesNotScrollBack();
   longWordsAndOtherScriptsBreakBetweenCharacters();
   anotherSizeLaysTheTextOutAgain();
   aLongTalkStaysAtTheEnd();
+  return 0;
 }

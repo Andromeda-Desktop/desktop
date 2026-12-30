@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -47,6 +48,15 @@ namespace security {
 
     [[nodiscard]] bool succeeded() const { return status == EncryptedReadStatus::Success; }
   };
+
+  // One envelope in memory; nullopt when it cannot be encrypted.
+  [[nodiscard]] std::optional<std::vector<std::uint8_t>>
+  sealEnvelope(std::span<const std::uint8_t> plaintext, const SecureKey& key, const EncryptionContext& context);
+
+  [[nodiscard]] EncryptedReadResult openEnvelope(
+      std::span<const std::uint8_t> envelope, const SecureKey& key, const EncryptionContext& context,
+      std::size_t maxPlaintextBytes
+  );
 
   [[nodiscard]] bool writeEncryptedFile(
       const std::filesystem::path& path, std::span<const std::uint8_t> plaintext, const SecureKey& key,

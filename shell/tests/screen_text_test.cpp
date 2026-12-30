@@ -6,6 +6,7 @@
 // kMostReads pictures are with the reader, none once the answer is there; whatever the order, the answer comes.
 #include "capture/screen_text.h"
 #include "fake_picture_text_client.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <functional>
@@ -203,7 +204,10 @@ namespace {
       return {.x = x, .y = y, .width = std::min(range(2, wide), kScreens * kWidth - x),
               .height = std::min(range(2, kHeight), kHeight - y)};
     }
-    Point point() { return {range(0, kScreens * kWidth - 1), range(0, kHeight - 1)}; }
+    Point point() {
+      const int x = range(0, kScreens * kWidth - 1);
+      return {static_cast<double>(x), static_cast<double>(range(0, kHeight - 1))};
+    }
 
   private:
     std::mt19937 m_rng;
@@ -445,7 +449,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(screen_text) {
   testMarks();
   testWaitsForTheFrameOnly();
   testModel();

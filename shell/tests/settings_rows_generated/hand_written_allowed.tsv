@@ -4,6 +4,7 @@ text-scale	theme-overrides.font.ui	font picker: search list when fonts are known
 bar:default	bar.default.position	position is not in barFieldsSchema yet (parse order); override shows the inherited edge
 bar:default:monitor:DP-1	bar.default.monitor.DP-1.position	position is not in barFieldsSchema yet (parse order); override shows the inherited edge
 date-time	title:settings.datetime.local-rtc	systemd timedated call, no config key
+desktop	widget.on_screen_keyboard.show	the setting of a bar widget, not of the keyboard
 dock	dock.show_dots	switch shown as a choice of two marks
 dock:monitor:laptop	dock.monitor.laptop.show_dots	switch shown as a choice of two marks
 hooks	hooks.battery_charging	hook command rows built per hook kind
@@ -79,6 +80,7 @@ power	idle.behavior.sleep.battery	one part of the idle rule list
 power	shell.session.actions	session action list control
 security	lockscreen.transition	transition picker control
 security	lockscreen.wallpaper	image browse with a fallback folder from the wallpaper config
+security	lockscreen.wallpaper_directory	folder browse; empty follows the desktop's folder
 shell	shell.avatar_path	value comes from the environment, not the config
 wallpaper	wallpaper.automation.day	picture for a part of the day, browsed as a file
 wallpaper	wallpaper.automation.evening	picture for a part of the day, browsed as a file

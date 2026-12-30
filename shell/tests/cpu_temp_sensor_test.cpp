@@ -1,4 +1,5 @@
 #include "system/cpu_temp_sensor.h"
+#include "tests/test_main.h"
 
 #include <cmath>
 #include <cstdio>
@@ -155,7 +156,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(cpu_temp_sensor) {
   checkAmdPrefersTctl();
   checkMotherboardCpuLabelIsIgnored();
   checkIntelPackageWins();

@@ -5,6 +5,7 @@
 #include "shell/live_activity/live_running_face.h"
 #include "shell/live_activity.h"
 #include "ui/style.h"
+#include "tokens/island_center.h"
 
 #include <algorithm>
 #include <cmath>

@@ -36,6 +36,7 @@ enum class NodeType : std::uint8_t {
   Wallpaper,
   TextureShader,
   Galaxy,
+  LiveScene,
   RenderProxy,
   Fingerprint,
 };

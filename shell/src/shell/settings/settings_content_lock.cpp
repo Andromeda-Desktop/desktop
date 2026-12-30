@@ -10,6 +10,7 @@
 #include "shell/lockscreen/lock_surface.h"
 #include "shell/lockscreen/lock_thumbnail.h"
 #include "shell/settings/settings_control_factory.h"
+#include "shell/settings/settings_content_wallpaper.h"
 #include "shell/settings/settings_group.h"
 #include "shell/settings/settings_picture.h"
 #include "shell/settings/settings_pieces.h"
@@ -18,6 +19,7 @@
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/settings.h"
 
 #include <algorithm>
 #include <array>
@@ -276,6 +278,7 @@ namespace settings {
     void addBehind(Flex& card, const SettingsLockContext& ctx, const RowPieces& page) {
       const float scale = page.scale();
       const auto* picture = page.row("lockscreen.wallpaper");
+      const auto* folder = page.row("lockscreen.wallpaper_directory");
       const auto* blur = page.row("lockscreen.blur_intensity");
       const auto* dim = page.row("lockscreen.tint_intensity");
       const auto* effects = page.row("lockscreen.transition");
@@ -292,9 +295,10 @@ namespace settings {
       page.part(
           card, ctx.parts, "behind", text("behind"),
           text(ctx.lock.wallpaper.empty() ? "picture-desktop" : "picture-own"),
-          {picture, blur, dim, effects, message},
+          {picture, folder, blur, dim, effects, message},
           [&](Flex& into) {
             page.control(into, picture, text("picture"));
+            page.control(into, folder, text("picture-folder"));
             amount(into, blur, "blur");
             amount(into, dim, "dim");
             if (effects != nullptr) {
@@ -335,12 +339,15 @@ namespace settings {
     const auto word = [](const SelectOption& option) { return text("look-" + option.value); };
     // "Your own" is offered only once there is an arrangement of your own.
     if (lock.layout == "custom") {
-      page.words(*look, layout, text("layout"), {"centered", "split", "glance", "minimal", "custom"}, word);
+      page.words(*look, layout, text("layout"), {"picture", "centered", "split", "glance", "minimal", "custom"}, word);
     } else {
-      page.words(*look, layout, text("layout"), {"centered", "split", "glance", "minimal"}, word);
+      page.words(*look, layout, text("layout"), {"picture", "centered", "split", "glance", "minimal"}, word);
     }
     if (ctx.edit != nullptr) {
       page.add(*look, group::row(text("edit"), page.factory().makeEntryControl(*ctx.edit), scale), {ctx.edit});
+    }
+    if (ctx.openWallpaper) {
+      look->addChild(group::link(text("wallpaper"), lockWallpaperName(lock.wallpaper), scale, ctx.openWallpaper));
     }
     if (group::hasRows(*look)) {
       group::rule(*look, scale);

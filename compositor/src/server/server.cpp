@@ -78,7 +78,6 @@
 #include "server/app_menu.h"
 #include "server/apps_bus.h"
 #include "server/backend_manager.h"
-#include "server/commit_timing.h"
 #include "server/desktop_output_manager.h"
 #include "server/event_pacer.h"
 #include "server/server_events_internal.h"
@@ -96,6 +95,7 @@
 #include "shell_link/desktop_shell.h"
 #include "shell_link/still_capture.h"
 #include "surface/background_effect.h"
+#include "surface/commit_timing.h"
 #include "surface/dsk_surface.h"
 #include "surface/fifo.h"
 #include "util/main_loop_worker.h"
@@ -976,6 +976,7 @@ namespace andromeda {
       // After a sleep the session is active again before logind ends the sleep: a freeze between the two must show.
       requestLogSync();
       self->reopenSecondaryCards();
+      self->checkFirstFrames();
     }
     // The orientation sensor belongs to the session in front.
     self->scheduleLidHoldReconcile();
@@ -1362,7 +1363,7 @@ namespace andromeda {
     }
     m_appMenus = std::make_unique<AppMenuRegistry>(m_device.display(), [this] { scheduleIpcWindowsEvent(); });
     m_focusGrabs = std::make_unique<FocusGrabManager>(m_device.display());
-    m_commitTimingManager = std::make_unique<CommitTimingManager>(m_device.display());
+    m_protocols.commitTiming = std::make_unique<CommitTimingManager>(m_device.display(), &Output::frameForTargetOf);
     if (wlr_single_pixel_buffer_manager_v1_create(m_device.display()) == nullptr) {
       throw std::runtime_error("failed to create single-pixel-buffer manager");
     }
@@ -1786,6 +1787,10 @@ namespace andromeda {
       wl_event_source_remove(m_suspensionSyncIdle);
       m_suspensionSyncIdle = nullptr;
     }
+    if (m_loginFocusIdle != nullptr) {
+      wl_event_source_remove(m_loginFocusIdle);
+      m_loginFocusIdle = nullptr;
+    }
     if (m_displayLayoutRestoreIdle != nullptr) {
       wl_event_source_remove(m_displayLayoutRestoreIdle);
       m_displayLayoutRestoreIdle = nullptr;
@@ -2185,6 +2190,73 @@ namespace andromeda {
     m_hangWatch->alive();
   }
 
+  void Server::checkFirstFrames() {
+    for (const auto& output : outputs()) {
+      output->noteResume();
+    }
+    if (m_resumeCheckTimer == nullptr) {
+      m_resumeCheckTimer = wl_event_loop_add_timer(
+          wl_display_get_event_loop(m_device.display()),
+          [](void* data) {
+            auto* server = static_cast<Server*>(data);
+            // An inactive session holds no DRM master: its outputs cannot present until it is active again.
+            if (server->m_device.session() != nullptr && !server->m_device.session()->active) {
+              kLog.info("resume check: the session is not active {} ms after the sleep ended", kResumeCheckMs);
+              requestLogSync();
+              return 0;
+            }
+            bool stalled = false;
+            bool restarted = false;
+            for (const auto& output : server->outputs()) {
+              if (const std::optional<std::string> stall = output->resumeStall()) {
+                stalled = true;
+                kLog.warn(
+                    "output '{}': no frame presented {} ms after resume ({}, render_busy={})",
+                    output->wlr()->name, kResumeCheckMs, *stall, fx_renderer_busy_since_ns(server->m_device.renderer()) != 0
+                );
+                if (!server->m_resumeRestarted && output->restartFlips()) {
+                  kLog.warn("output '{}': its page flip was lost; switched it off and on", output->wlr()->name);
+                  restarted = true;
+                }
+              }
+            }
+            // A lock client that waits on an unanswered frame callback never draws again: a frozen lock screen.
+            if (const SessionLock* lock = server->sessionLock()) {
+              const int64_t nowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                        std::chrono::steady_clock::now().time_since_epoch()
+              )
+                                        .count();
+              for (const auto& surface : lock->surfaces()) {
+                const Output* output = server->outputFromWlr(surface->output());
+                if (output == nullptr || !output->wlr()->enabled || output->dpmsOff() || output->resumeStall()) {
+                  continue;
+                }
+                if (const std::optional<std::string> stale = surface->staleFrameCallback(nowNs, kLockFrameStaleNs)) {
+                  kLog.warn("output '{}': lock surface frame callback unanswered ({})", output->wlr()->name, *stale);
+                }
+              }
+            }
+            if (!stalled) {
+              kLog.info("resume check: every shown output presented a frame");
+            }
+            requestLogSync();
+            if (restarted) {
+              server->m_resumeRestarted = true;
+              wl_event_source_timer_update(server->m_resumeCheckTimer, kResumeCheckMs);
+            } else if (stalled && greeterMode()) {
+              // Nobody is logged in here, so a new greeter loses nothing: greetd starts one when this one ends.
+              kLog.error("the login screen is stuck; ending it for a new one");
+              wl_display_terminate(server->m_device.display());
+            }
+            return 0;
+          },
+          this
+      );
+    }
+    m_resumeRestarted = false;
+    wl_event_source_timer_update(m_resumeCheckTimer, kResumeCheckMs);
+  }
+
   void Server::onPrepareForSleep(bool sleeping) {
     if (sleeping && m_appsBus != nullptr) {
       m_appsBus->setDriversAwake(false);
@@ -2195,57 +2267,11 @@ namespace andromeda {
       m_sleepWatch->ready();
     }
     if (!sleeping) {
+      if (m_device.session() == nullptr || m_device.session()->active) {
+        replaceLostRenderer();
+      }
       darkenForSleep(false);
-      for (const auto& output : outputs()) {
-        output->noteResume();
-      }
-      if (m_resumeCheckTimer == nullptr) {
-        m_resumeCheckTimer = wl_event_loop_add_timer(
-            wl_display_get_event_loop(m_device.display()),
-            [](void* data) {
-              auto* server = static_cast<Server*>(data);
-              // An inactive session holds no DRM master: its outputs cannot present until it is active again.
-              if (server->m_device.session() != nullptr && !server->m_device.session()->active) {
-                kLog.info("resume check: the session is not active {} ms after the sleep ended", kResumeCheckMs);
-                requestLogSync();
-                return 0;
-              }
-              bool stalled = false;
-              for (const auto& output : server->outputs()) {
-                if (const std::optional<std::string> stall = output->resumeStall()) {
-                  stalled = true;
-                  kLog.warn(
-                      "output '{}': no frame presented {} ms after resume ({}, render_busy={})",
-                      output->wlr()->name, kResumeCheckMs, *stall, fx_renderer_busy_since_ns(server->m_device.renderer()) != 0
-                  );
-                }
-              }
-              // A lock client that waits on an unanswered frame callback never draws again: a frozen lock screen.
-              if (const SessionLock* lock = server->sessionLock()) {
-                const int64_t nowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
-                                          std::chrono::steady_clock::now().time_since_epoch()
-                )
-                                          .count();
-                for (const auto& surface : lock->surfaces()) {
-                  const Output* output = server->outputFromWlr(surface->output());
-                  if (output == nullptr || !output->wlr()->enabled || output->dpmsOff() || output->resumeStall()) {
-                    continue;
-                  }
-                  if (const std::optional<std::string> stale = surface->staleFrameCallback(nowNs, kLockFrameStaleNs)) {
-                    kLog.warn("output '{}': lock surface frame callback unanswered ({})", output->wlr()->name, *stale);
-                  }
-                }
-              }
-              if (!stalled) {
-                kLog.info("resume check: every shown output presented a frame");
-              }
-              requestLogSync();
-              return 0;
-            },
-            this
-        );
-      }
-      wl_event_source_timer_update(m_resumeCheckTimer, kResumeCheckMs);
+      checkFirstFrames();
     }
     if (m_notifySocket.empty()) {
       return;
@@ -2324,7 +2350,7 @@ namespace andromeda {
   }
 
   namespace {
-    // Lets the output present the frame with the shell's first surfaces before libinput blocks the loop.
+    // Lets the output present the frame with the shell's first surfaces before a slow device blocks the loop.
     constexpr int kInputStartAfterFrameMs = 50;
     constexpr int kInputStartFallbackMs = 1500;
   } // namespace
@@ -2337,31 +2363,82 @@ namespace andromeda {
   }
 
   void Server::layerSurfaceMapped() {
-    if (m_inputStart == InputStart::Deferred) {
-      m_inputStart = InputStart::Scheduled;
+    if (m_inputStart != InputStart::Started && !m_shellFrameSeen) {
+      m_shellFrameSeen = true;
       scheduleInputStart(kInputStartAfterFrameMs);
+    }
+  }
+
+  void Server::firstPictureShown() {
+    m_firstPictureShown = true;
+    if (m_inputStart == InputStart::Deferred) {
+      startInput(true);
+    }
+  }
+
+  void Server::loginPictureLeft() {
+    if (desktopCovered()) {
+      return;
+    }
+    m_cursor->leaveLoginPlace();
+    // An output can drop its picture in the middle of a commit, and a focus change decides about HDR and draws anew.
+    if (!m_sessionState.stopping() && m_loginFocusIdle == nullptr) {
+      m_loginFocusIdle = wl_event_loop_add_idle(wl_display_get_event_loop(m_device.display()), onLoginFocusIdle, this);
+      if (m_loginFocusIdle == nullptr) {
+        kLog.error("failed to register the idle source that gives the keyboard after the login picture");
+      }
+    }
+  }
+
+  void Server::onLoginFocusIdle(void* data) {
+    auto* self = static_cast<Server*>(data);
+    self->m_loginFocusIdle = nullptr;
+    self->giveLoginFocus();
+  }
+
+  void Server::giveLoginFocus() {
+    if (m_loginFocusIdle != nullptr) {
+      wl_event_source_remove(m_loginFocusIdle);
+      m_loginFocusIdle = nullptr;
+    }
+    if (desktopCovered() || sessionLocked()) {
+      return;
+    }
+    // Whoever took the keyboard since the picture left keeps it.
+    if (m_seat->wlr()->keyboard_state.focused_surface == nullptr
+        && (exclusiveKeyboardLayer() != nullptr || !m_keyboards->enterWaiting())) {
+      refocus();
+    }
+    if (wlr_keyboard* keyboard = wlr_seat_get_keyboard(m_seat->wlr()); keyboard != nullptr && m_eisInput != nullptr) {
+      m_eisInput->updateModifiers(keyboard->modifiers);
     }
   }
 
   int Server::onInputStartTimer(void* data) {
     auto* self = static_cast<Server*>(data);
-    if (!self->startInput()) {
-      wlr_log(WLR_ERROR, "failed to start the libinput backend; input devices are unavailable");
+    if (self->m_inputStart == InputStart::Deferred) {
+      self->startInput(false);
+    } else if (self->m_inputStart == InputStart::PointersOnly) {
+      self->m_inputStart = InputStart::Started;
+      wlr_libinput_backend_pointers_only(self->m_libinputBackend, false);
+    }
+    if (!self->desktopCovered()) {
+      self->m_cursor->leaveLoginPlace();
     }
     return 0;
   }
 
-  bool Server::startInput() {
-    if (m_inputStart == InputStart::Started) {
-      return true;
-    }
-    m_inputStart = InputStart::Started;
+  void Server::startInput(bool pointersOnly) {
+    wlr_libinput_backend_pointers_only(m_libinputBackend, pointersOnly);
     const bool ok = wlr_backend_start(m_libinputBackend);
+    m_inputStart = ok && pointersOnly ? InputStart::PointersOnly : InputStart::Started;
+    if (!ok) {
+      wlr_log(WLR_ERROR, "failed to start the libinput backend; input devices are unavailable");
+    }
     m_inputSettled.notify = onInputSettled;
     if (!ok || wlr_libinput_backend_add_settled_listener(m_libinputBackend, &m_inputSettled)) {
       inputSettled();
     }
-    return ok;
   }
 
   void Server::onInputSettled(wl_listener* listener, void* /*data*/) {
@@ -2712,9 +2789,10 @@ namespace andromeda {
     }
 
     // Move the mouse cursor to the first output with "focus_at_startup" enabled, if any.
+    // A pointer the login screen left stays where it is.
     for (const auto& output : outputs()) {
       const OutputRule* rule = findOutputRule(config(), output->identity());
-      if (rule == nullptr || !rule->focusAtStartup || !output->desktopEnabled()) {
+      if (rule == nullptr || !rule->focusAtStartup || !output->desktopEnabled() || m_cursor->hasLoginPlace()) {
         continue;
       }
       wlr_box box{};
@@ -2858,15 +2936,19 @@ namespace andromeda {
       // Under greetd's hand-off the greeter stays up after its client finishes, until greetd ends the greeter session
       // once the user session drew its first frame: exiting earlier leaves no DRM master, and the kernel puts its
       // console back on screen. The session process is our parent, so its exit ends us.
+      // A greeter that failed started no session, so greetd ends nobody: staying would leave its last frame on screen
+      // with no pointer and no way to log in. Ending here makes greetd start a new greeter.
       const bool handoff = std::getenv("GREETD_HANDOFF") != nullptr;
       if (handoff) {
         prctl(PR_SET_PDEATHSIG, SIGTERM);
       }
-      m_greeterChild = std::make_unique<GreeterChild>(wl_display_get_event_loop(m_device.display()), startupCmd, [this, handoff] {
-        if (!handoff) {
-          wl_display_terminate(m_device.display());
-        }
-      });
+      m_greeterChild = std::make_unique<GreeterChild>(
+          wl_display_get_event_loop(m_device.display()), startupCmd, [this, handoff](bool endedWell) {
+            if (!handoff || !endedWell) {
+              wl_display_terminate(m_device.display());
+            }
+          }
+      );
       return m_greeterChild->running();
     }
     if (startupCmd != nullptr) {

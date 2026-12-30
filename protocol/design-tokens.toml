@@ -1316,7 +1316,7 @@ mark = 13.0
 ring_radius = 108.0
 ring_sign_radius = 84.0
 ring_hub = 36.0
-# Flat keys on one case. Enter and what is on take the accent.
+# Flat keys on one case. What is on takes the accent.
 soft_case = "#161824bd"
 soft_key_fill = "#ffffff22"
 soft_modifier = "#ffffff0f"

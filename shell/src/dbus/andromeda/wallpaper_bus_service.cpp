@@ -5,6 +5,8 @@
 #include "config/theme_settings.h"
 #include "core/log.h"
 #include "dbus/session_bus.h"
+#include "lockscreen/lock_wallpaper_selection.h"
+#include "lockscreen/lockscreen_settings.h"
 #include "render/core/color.h"
 #include "ui/palette.h"
 #include "wallpaper/wallpaper_choices.h"
@@ -76,6 +78,7 @@ WallpaperBusService::WallpaperBusService(
               .withUpdateBehavior(sdbus::Flags::CONST_PROPERTY_VALUE),
           sdbus::registerProperty(wire::kOutputs).withGetter([this] { return outputSelections(); }),
           sdbus::registerProperty(wire::kAll).withGetter([this] { return selection({}); }),
+          sdbus::registerProperty(wire::kLock).withGetter([this] { return lockSelection(); }),
           sdbus::registerProperty(wire::kFillMode).withGetter([this] { return fillMode(); }),
           sdbus::registerProperty(wire::kFavorites).withGetter([this] { return favorites(); }),
           sdbus::registerProperty(wire::kLightMode).withGetter([this] { return lightMode(); }),
@@ -97,7 +100,10 @@ WallpaperBusService::WallpaperBusService(
           }),
           sdbus::registerMethod(wire::kSetView).implementedAs([this](const std::string& sort, bool flatten) {
             setView(sort, flatten);
-          })
+          }),
+          sdbus::registerMethod(wire::kSetFolder).implementedAs(
+              [this](const std::string& output, const std::string& path) { setFolder(output, path); }
+          )
       )
       .forInterface(wire::kInterface);
   m_appWatch = NameOwnerWatch::name(
@@ -123,6 +129,7 @@ void WallpaperBusService::refresh() {
   };
   note(now.outputs != m_sent.outputs, wire::kOutputs);
   note(now.all != m_sent.all, wire::kAll);
+  note(now.lock != m_sent.lock, wire::kLock);
   note(now.fillMode != m_sent.fillMode, wire::kFillMode);
   note(now.favorites != m_sent.favorites, wire::kFavorites);
   note(now.lightMode != m_sent.lightMode, wire::kLightMode);
@@ -138,6 +145,7 @@ WallpaperBusService::State WallpaperBusService::state() const {
   return {
       .outputs = outputSelections(),
       .all = selection({}),
+      .lock = lockSelection(),
       .fillMode = fillMode(),
       .favorites = favorites(),
       .lightMode = lightMode(),
@@ -176,6 +184,22 @@ wallpaper_wire::Selection WallpaperBusService::selection(const std::string& conn
       wallpaper::selectionDirectory(config, outputs, connector, ThemeMode::Light),
       wallpaper::selectionDirectory(config, outputs, connector, ThemeMode::Dark),
       fill ? formatRgbHex(*fill) : std::string{},
+  };
+}
+
+wallpaper_wire::Selection WallpaperBusService::lockSelection() const {
+  const Config& config = m_config.config();
+  const std::string& own = lockscreenSettings(config).wallpaper;
+  Color fill;
+  const bool colour = own.starts_with(wire::kColorPrefix)
+      && tryParseHexColor(std::string_view(own).substr(wire::kColorPrefix.size()), fill);
+  return {
+      wire::kLockScreen,
+      std::string{},
+      own,
+      lock_wallpaper::directory(config, ThemeMode::Light),
+      lock_wallpaper::directory(config, ThemeMode::Dark),
+      colour ? formatRgbHex(fill) : std::string{},
   };
 }
 
@@ -222,6 +246,16 @@ void WallpaperBusService::requireOutput(const std::string& output) const {
 }
 
 void WallpaperBusService::apply(const std::string& output, const std::string& value, bool favoriteTheme) {
+  if (output == wire::kLockScreen) {
+    if (!value.empty()) {
+      requirePicture(value);
+    }
+    if (lock_wallpaper::apply(m_config, value)) {
+      kLog.info("applied lock screen wallpaper {}", value.empty() ? "of the desktop" : value);
+    }
+    refresh();
+    return;
+  }
   requireOutput(output);
   requirePicture(value);
   wallpaper::applySelection(
@@ -272,6 +306,31 @@ void WallpaperBusService::setView(const std::string& sort, bool flatten) {
   }
   if (flatten != wallpaper::includesSubfolders(m_config)) {
     (void)m_config.setStateBool("wallpaper_panel", "flatten", flatten);
+  }
+  refresh();
+}
+
+void WallpaperBusService::setFolder(const std::string& output, const std::string& path) {
+  const bool lock = output == wire::kLockScreen;
+  if (!lock) {
+    requireOutput(output);
+  }
+  std::error_code ec;
+  if (path.size() > wire::kMaxPathBytes) {
+    throw refusal(wire::kTooLong, "the path is too long");
+  }
+  if (!std::filesystem::path(path).is_absolute() || !std::filesystem::is_directory(path, ec)) {
+    throw refusal(wire::kBadPath, "there is no folder at that path");
+  }
+  const ThemeMode mode = lightMode() ? ThemeMode::Light : ThemeMode::Dark;
+  if (lock) {
+    (void)m_config.setOverride(
+        {"lockscreen", "wallpaper_directory"}, lock_wallpaper::directorySetting(m_config.config(), mode, path)
+    );
+  } else {
+    (void)m_config.setOverride(
+        wallpaper::selectionDirectorySetting(wallpaperSettings(m_config.config()), m_outputs(), output, mode), path
+    );
   }
   refresh();
 }

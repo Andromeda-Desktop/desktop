@@ -1585,7 +1585,8 @@
         "centered": "बीचमा",
         "glance": "झलक",
         "split": "विभाजित",
-        "minimal": "न्यूनतम"
+        "minimal": "न्यूनतम",
+        "picture": "तस्बिरभित्र"
       },
       "themes": {
         "andromeda": "Andromeda",
@@ -1621,6 +1622,7 @@
       "axis-width": "चौडाइ",
       "axis-round": "गोलाइ",
       "axis-slant": "ढल्काइ",
+      "axis-frost": "धमिलो",
       "colour": "रङ",
       "size-fill": "पूरा भर्ने",
       "material": "सामग्री",
@@ -1657,6 +1659,14 @@
       "restart": "पुनः सुरु…",
       "shutdown": "बन्द गर्नुहोस्…",
       "sleep": "निद्रा"
+    },
+    "row": {
+      "keyboard": "अन-स्क्रिन किबोर्ड",
+      "layout": "किबोर्ड लेआउट",
+      "other-people": "अन्य व्यक्तिहरू",
+      "power": "पावर",
+      "session": "सत्र",
+      "show-password": "थिचिरहेसम्म पासवर्ड देखाउनुहोस्"
     },
     "call": {
       "answer-on-phone": "फोनमा उठाउनुहोस्",

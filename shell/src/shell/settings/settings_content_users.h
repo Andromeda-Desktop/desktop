@@ -54,13 +54,6 @@ namespace settings {
     // Null when AccountsService is missing: no "Edit name" button. The error is that of the last try.
     std::function<void(std::string)> rename;
     std::string renameError;
-    // Login Screen card: installed display managers (unit, name), the active unit, and the switch. Shown with two or
-    // more installed. The status line says the change applies at the next start, or why it failed.
-    std::vector<std::pair<std::string, std::string>> loginScreens;
-    std::string activeLoginScreen;
-    std::string loginScreenStatus;
-    bool loginScreenError = false;
-    std::function<void(std::string unit)> switchLoginScreen;
   };
 
   // The accounts: your own and its picture, or the other login users; or the New User page, or one user's.

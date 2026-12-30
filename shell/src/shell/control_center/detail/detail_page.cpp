@@ -22,6 +22,8 @@
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/button.h"
+#include "tokens/list.h"
 
 #include <xkbcommon/xkbcommon-keysyms.h>
 

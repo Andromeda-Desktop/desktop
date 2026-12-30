@@ -1,7 +1,8 @@
 // What happens to the text of a picture: the clipboard and the island's notices.
 #include "fake_picture_text_client.h"
 #include "shell/live_activity/copy_text.h"
-#include "test_check.h"
+#include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <optional>
@@ -170,7 +171,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(copy_text) {
   copiedTextCanBeReadAloud();
   aStoppedReadChangesNothing();
   withoutTextTheClipboardStays();
@@ -178,4 +179,5 @@ int main() {
   theScriptNoticeFollowsTheCopiedOne();
   aDownloadThatFailsLaterIsNamed();
   theOfferedScriptSaysItsFailureOnce();
+  return 0;
 }

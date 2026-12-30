@@ -3,6 +3,7 @@
 #include "shell/large_text/large_text_place.h"
 #include "system/accessibility_text.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/controls/input.h"
 
 #include <format>
@@ -113,7 +114,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(large_text) {
   placing();
   largePointer();
   lines();

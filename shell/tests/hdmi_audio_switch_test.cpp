@@ -1,12 +1,13 @@
 #include "pipewire/hdmi_audio_switch.h"
 #include "pipewire/pipewire_service.h"
+#include "tests/test_main.h"
 
 #include <cassert>
 #include <chrono>
 
 using namespace std::chrono_literals;
 
-int main() {
+TEST_MAIN(hdmi_audio_switch) {
   const AudioNode speaker{.id = 1, .name = "speakers", .deviceId = 42, .portType = "speaker"};
   const AudioNode buds{.id = 2, .name = "bluez_output.test.1", .deviceId = 43};
   const AudioNode dsp{.id = 3, .name = "filter", .enhances = "speakers"};
@@ -156,4 +157,5 @@ int main() {
   graph.defaultSinkId = display.id;
   graph.sinks.push_back(buds);
   assert(!policy.observe(graph, true, true, start + 20s));
+  return 0;
 }

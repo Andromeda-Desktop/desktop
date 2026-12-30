@@ -109,6 +109,8 @@
 #include "wayland/toplevel_surface.h"
 #include "widgets/font_family_catalog.h"
 #include "widgets/placed_widgets.h"
+#include "tokens/search_highlight.h"
+#include "tokens/settings.h"
 
 #include <algorithm>
 #include <chrono>
@@ -1300,6 +1302,7 @@ void SettingsWindow::addLockContent(const std::function<settings::SettingsConten
     }
   }
   ctx.openUnlock = [this] { navigateTo("sign-in"); };
+  ctx.openWallpaper = m_openLockWallpaper;
   settings::addSettingsLock(*m_contentContainer, ctx);
 }
 
@@ -1690,6 +1693,7 @@ void SettingsWindow::rebuildSettingsContent() {
       addDesktopLayoutContent(content);
       addAppearanceContent(content);
       addLockContent(content);
+      addLoginScreenContent(scale);
       addDockContent(scale, content);
       addLauncherContent(content);
       addGamesContent(scale, content);

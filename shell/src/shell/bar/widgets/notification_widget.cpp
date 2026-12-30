@@ -4,6 +4,7 @@
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "shell/panel/panel_manager.h"
+#include "tokens/bar.h"
 #include "ui/builders.h"
 #include "ui/controls/count_badge.h"
 #include "ui/palette.h"

@@ -246,6 +246,7 @@ std::optional<int> DeskApp::start(int argc, char* argv[], std::chrono::seconds s
           .appearanceChanged =
               [this] {
                 m_loop.renderContext().setTextScale(m_services->textScale());
+                m_loop.textures().retryFailed();
                 for (const auto& w : m_windows) {
                   w->setUiScale(m_services->uiScale());
                   w->requestRebuild(); // colours and sizes resolve at build time in places, so every node gets the new values

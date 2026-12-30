@@ -5,10 +5,11 @@
 #include "shell/settings/bar_shown_lanes.h"
 #include "shell/bar/bar_widget_registry.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 
-int main() {
+TEST_MAIN(bar_shown_lanes) {
   using namespace settings;
   using island_lanes::kCenter;
   using island_lanes::kEnd;
@@ -103,6 +104,15 @@ int main() {
   keepOtherLanes(screen, screenWrites);
   TEST_CHECK(screenWrites.size() == 4);
   TEST_CHECK(std::ranges::all_of(screenWrites, [](const auto& write) { return write.first.size() == 5; }));
+
+  // A bar has the widgets of its lanes, and those of a group that stands in one.
+  TEST_CHECK(barHas(fresh, start, "on_screen_keyboard") && !barHas(own, end, "on_screen_keyboard"));
+  Config grouped = own;
+  BarConfig& groupedBar = grouped.features.get<BarSettings>().bars[0];
+  groupedBar.widgetCapsuleGroups = {BarCapsuleGroupStyle{.id = "tools", .members = {"shelf", "on_screen_keyboard"}}};
+  TEST_CHECK(!barHas(grouped, end, "on_screen_keyboard"));
+  groupedBar.endWidgets = {"group:tools", "clock"};
+  TEST_CHECK(barHas(grouped, start, "on_screen_keyboard") && !barHas(grouped, start, "screenshot"));
 
   // Breaks are no widgets.
   TEST_CHECK(shownWidgetCount(BarConfig{}) == kStart.size() + kCenter.size() + kEnd.size() - 2);

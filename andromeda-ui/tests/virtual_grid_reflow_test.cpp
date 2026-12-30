@@ -5,6 +5,7 @@
 #include "render/animation/motion_service.h"
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
+#include "tests/test_main.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/controls/virtual_grid_view.h"
 
@@ -278,7 +279,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(virtual_grid_reflow) {
   firstItemStandsAloneAboveTheRest();
   tilesGlideToOtherColumnsOnceWhenAsked();
   resizeDoesNotGlide();

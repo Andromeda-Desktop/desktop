@@ -24,6 +24,7 @@ namespace greeter::config {
     int clockRound = -1;  // -1..100
     int clockSlant = 0;   // 0..15 degrees
     std::string clockMaterial = "solid"; // solid | glass | tint
+    int clockFrost = 0;                  // 0..100
     std::string clockColor = "white";    // white | accent | wallpaper | gradient
     bool clockMotion = true;
     // The lock clock's gradient ink, "#rrggbb"; empty = not synced.

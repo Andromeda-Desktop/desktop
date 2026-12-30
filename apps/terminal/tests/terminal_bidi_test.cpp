@@ -1,4 +1,5 @@
 #include "render/scene/terminal_bidi.h"
+#include "tests/test_main.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -76,7 +77,7 @@ void checkInvariants(const std::vector<TerminalCell>& row) {
 
 } // namespace
 
-int main() {
+TEST_MAIN(terminal_bidi) {
   {
     const auto bidi = terminalBidi(cellsOf(U"ab אבג cd"));
     CHECK(bidi.has_value());

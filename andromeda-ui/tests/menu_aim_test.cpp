@@ -1,3 +1,4 @@
+#include "tests/test_main.h"
 #include "ui/controls/menu_aim.h"
 
 #include <cstdio>
@@ -13,7 +14,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(menu_aim) {
   using menu_aim::towards;
   constexpr float kSlack = 8.0F;
   constexpr menu_aim::Point from{100.0F, 100.0F};

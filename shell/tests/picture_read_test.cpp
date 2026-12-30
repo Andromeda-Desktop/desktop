@@ -4,6 +4,7 @@
 #include "render/gl_shared_context.h"
 #include "render/render_context.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <GLES3/gl3.h>
 #include <algorithm>
@@ -12,7 +13,7 @@
 #include <unistd.h>
 #include <vector>
 
-int main() {
+TEST_MAIN(picture_read) {
   constexpr int kWidth = 64;
   constexpr int kHeight = 32;
   constexpr std::size_t kPixels = static_cast<std::size_t>(kWidth) * kHeight;

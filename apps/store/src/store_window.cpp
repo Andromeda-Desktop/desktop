@@ -14,6 +14,7 @@
 #include "store_sidebar.h"
 #include "store_words.h"
 #include "system/launch_context.h"
+#include "tokens/sidebar.h"
 #include "ui/builders.h"
 #include "ui/controls/alert.h"
 #include "util/string_utils.h"

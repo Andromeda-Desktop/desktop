@@ -881,6 +881,7 @@ void GlesRenderBackend::renewContext(GlSharedContext& shared) {
   // What belongs to this context alone goes with it.
   m_layer.reset();
   m_galaxyProgram.destroy();
+  m_liveSceneProgram.destroy();
   if (m_gpuTimer) {
     m_gpuTimer->destroy();
     m_gpuTimer.reset();
@@ -1577,6 +1578,13 @@ void GlesRenderBackend::drawGalaxy(const GalaxyDraw& draw) {
   m_galaxyProgram.draw(draw);
 }
 
+void GlesRenderBackend::drawLiveScene(const LiveSceneDraw& draw) {
+  startDirectDraw();
+  gpuMark(GpuSplitTimer::kOtherDraw);
+  setBlendMode(RenderBlendMode::PremultipliedAlpha);
+  m_liveSceneProgram.draw(draw);
+}
+
 void GlesRenderBackend::drawFullscreenTexture(TextureId texture, bool flipY) {
   startDirectDraw();
   gpuMark(GpuSplitTimer::kFullscreen);
@@ -1656,6 +1664,7 @@ void GlesRenderBackend::destroyGpuObjects() {
   m_wallpaperMaskProgram.destroy();
   m_textureShaderProgram.destroy();
   m_galaxyProgram.destroy();
+  m_liveSceneProgram.destroy();
   m_blurProgram.destroy();
   m_fullscreenTextureProgram.destroy();
   m_fullscreenTintProgram.destroy();
@@ -1688,6 +1697,7 @@ void GlesRenderBackend::abandonGpuObjects() noexcept {
   m_wallpaperMaskProgram.abandon();
   m_textureShaderProgram.abandon();
   m_galaxyProgram.abandon();
+  m_liveSceneProgram.abandon();
   m_blurProgram.abandon();
   m_fullscreenTextureProgram.abandon();
   m_fullscreenTintProgram.abandon();

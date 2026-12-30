@@ -1,4 +1,5 @@
 #include "link_finder.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -26,7 +27,7 @@ namespace {
 
 // Random rows of words, URLs, existing and missing paths with :line:col suffixes, punctuation and wide characters.
 // Every column must yield exactly the link of the piece it lies in.
-int main() {
+TEST_MAIN(link_finder) {
   namespace fs = std::filesystem;
   const fs::path dir = fs::temp_directory_path() / ("link-finder-" + std::to_string(::getpid()));
   fs::create_directories(dir / "src");
