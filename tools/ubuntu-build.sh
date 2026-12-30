@@ -69,22 +69,15 @@ run() {
   fi
 }
 
-# Each project builds in its own build/: that makes the paths to a shared library the same from every app, so without
-# debug info ccache compiles andromeda-ui once and serves it to the others.
 run compositor "meson setup --prefix=/usr -Dtests=disabled --force-fallback-for=wlroots-0.20,libliftoff -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false compositor/build compositor && ninja -C compositor/build"
-run shell "meson setup --prefix=/usr shell/build shell && ninja -C shell/build"
-run portal "meson setup --prefix=/usr portal/build portal && ninja -C portal/build"
 # Files and Terminal link andromeda-term's libghostty-vt prefix; Ubuntu has no zig 0.17, the script fetches the pinned one.
 # Its build is kept beside the cargo output, which CI caches.
 take_libghostty "$OUT/src" "$CACHE/target"
 run libghostty tools/build-libghostty.sh
 keep_libghostty "$OUT/src" "$CACHE/target"
-for app in files viewer player calculator editor time store notes markup wallpaper terminal; do
-  run "app-$app" "meson setup --prefix=/usr apps/$app/build apps/$app && ninja -C apps/$app/build"
-done
-for proj in andromeda-preview indexer; do
-  run "$proj" "meson setup --prefix=/usr $proj/build $proj && ninja -C $proj/build"
-done
+# The shell, the portal, the preview and every app. -k0: one run shows every compile error, not only the first.
+run apps "meson setup --prefix=/usr build . && ninja -k0 -C build"
+run indexer "meson setup --prefix=/usr indexer/build indexer && ninja -C indexer/build"
 # rten needs a newer Rust than the 1.93 of Ubuntu 26.04 (debian/rules).
 run system "export PATH=/usr/lib/rust-1.97/bin:\$PATH; cd system && cargo build --release --offline 2>/dev/null || cargo build --release"
 echo "ccache:"
