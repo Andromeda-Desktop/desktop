@@ -108,7 +108,7 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 | open | nothing stands in front of the digits |
 | over | something stands everywhere: small, over the calmest part, whole |
 | choice | large before small, calm before busy, near the middle, a third down; behind before open where both suit |
-| wait | the clock shows once its place and what is in front of it are known, and fades in |
+| wait | the clock shows once its place and what is in front of it are known, and fades in. While the lock screen comes in over the desktop (0.8 s) glass digits come when three fifths of the desktop is gone, so they never stand on it. The last eight places are kept, so the next lock with the same picture has the time at once |
 
 **Chrome**
 

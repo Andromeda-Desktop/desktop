@@ -1561,7 +1561,7 @@ void LockSurface::syncTransitionCover() {
 // The compositor draws a glass clock over the whole surface, so over the desktop's copy too: it comes once most of that
 // is gone. Digits in ink come with the picture.
 void LockSurface::syncClockShown() {
-  constexpr float kMostGone = 0.85F;
+  constexpr float kMostGone = 0.6F;
   auto* andromeda = std::get_if<AndromedaScene>(&m_scene);
   if (andromeda == nullptr) {
     return;

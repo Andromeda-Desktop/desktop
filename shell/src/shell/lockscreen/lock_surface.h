@@ -72,7 +72,7 @@ struct SessionAction;
 
 class LockscreenWidgetsHost;
 
-inline constexpr float kLockTransitionDurationMs = 1500.0F;
+inline constexpr float kLockTransitionDurationMs = 800.0F;
 // The way back is short: the user is already let in, and the desktop takes no input until it ends.
 inline constexpr float kUnlockTransitionDurationMs = 200.0F;
 inline constexpr float kLockTransitionEdgeSmoothness = 0.3F;
