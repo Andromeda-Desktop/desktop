@@ -1,4 +1,5 @@
 // org.andromeda.Wallpaper1 on a private session bus: what it takes, what it writes and what it signals.
+#include "async_file_wait.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "core/deferred_call.h"
@@ -174,6 +175,6 @@ int main() {
   TEST_CHECK(ask(wire::kSetFolder, std::string(), second) == wire::kBadPath);
   TEST_CHECK(ask(wire::kSetFolder, std::string("DP-9"), pictures) == wire::kUnknownOutput);
 
-  std::filesystem::remove_all(root);
+  removeTree(root);
   return 0;
 }

@@ -2,6 +2,7 @@
 
 #include "shell/auth/auth_clock.h"
 #include "time/time_format.h"
+#include "tokens/desktop_clock.h"
 
 #include <algorithm>
 #include <array>

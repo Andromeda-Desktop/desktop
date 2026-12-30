@@ -4,6 +4,7 @@
 #include "i18n/i18n.h"
 #include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
+#include "tokens/window_buttons.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/palette.h"

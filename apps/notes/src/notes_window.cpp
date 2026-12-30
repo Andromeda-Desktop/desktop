@@ -9,6 +9,8 @@
 #include "platform/input_events.h"
 #include "platform/toplevel.h"
 #include "sidebar.h"
+#include "tokens/note.h"
+#include "tokens/sidebar.h"
 #include "ui/builders.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/controls/search_picker.h"

@@ -2,6 +2,9 @@
 
 #include "i18n/i18n.h"
 #include "render/scene/input_area.h"
+#include "tokens/menu.h"
+#include "tokens/person.h"
+#include "tokens/tile.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"

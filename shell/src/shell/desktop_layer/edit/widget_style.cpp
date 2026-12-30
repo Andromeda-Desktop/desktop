@@ -9,6 +9,7 @@
 #include "shell/desktop/desktop_widget_looks.h"
 #include "shell/desktop/desktop_widget_settings_registry.h"
 #include "shell/shortcuts/shortcut_registry.h"
+#include "tokens/desktop_clock.h"
 #include "util/string_utils.h"
 
 #include <algorithm>

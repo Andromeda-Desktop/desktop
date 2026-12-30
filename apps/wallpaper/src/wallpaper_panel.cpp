@@ -17,6 +17,8 @@
 #include "render/core/renderer.h"
 #include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
+#include "tokens/button.h"
+#include "tokens/grid.h"
 #include "ui/builders.h"
 #include "ui/controls/alert.h"
 #include "ui/controls/box.h"

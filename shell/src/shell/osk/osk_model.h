@@ -3,6 +3,7 @@
 #include "design_tokens.h"
 #include "shell/osk/osk_board.h"
 #include "shell/osk/osk_keymap.h"
+#include "tokens/osk.h"
 
 #include <chrono>
 #include <cstddef>

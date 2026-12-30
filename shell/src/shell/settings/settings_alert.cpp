@@ -3,6 +3,7 @@
 #include "core/deferred_call.h"
 #include "design_tokens.h"
 #include "render/core/renderer.h"
+#include "tokens/dialog.h"
 #include "ui/builders.h"
 #include "ui/controls/alert.h"
 #include "ui/controls/flex.h"

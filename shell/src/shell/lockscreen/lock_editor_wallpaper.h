@@ -4,6 +4,7 @@
 #include "shell/auth/auth_layout.h"
 
 #include "render/core/color.h"
+#include "tokens/lock.h"
 
 #include <array>
 #include <filesystem>

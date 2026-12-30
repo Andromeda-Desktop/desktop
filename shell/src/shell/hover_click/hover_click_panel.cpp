@@ -11,6 +11,7 @@
 #include "platform/input_events.h"
 #include "render/animation/motion_service.h"
 #include "render/render_context.h"
+#include "tokens/hover_panel.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"

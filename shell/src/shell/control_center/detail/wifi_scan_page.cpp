@@ -16,6 +16,10 @@
 #include "render/core/texture_manager.h"
 #include "ui/style.h"
 #include "util/string_utils.h"
+#include "tokens/button.h"
+#include "tokens/field.h"
+#include "tokens/scan.h"
+#include "tokens/share_qr.h"
 
 #include <filesystem>
 #include <format>

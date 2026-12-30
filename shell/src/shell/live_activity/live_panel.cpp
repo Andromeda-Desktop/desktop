@@ -9,6 +9,7 @@
 #include "shell/live_activity.h"
 #include "shell/panel/panel_manager.h"
 #include "ui/style.h"
+#include "tokens/island_center.h"
 
 #include <algorithm>
 #include <chrono>

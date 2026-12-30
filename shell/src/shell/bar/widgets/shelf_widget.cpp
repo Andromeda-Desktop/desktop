@@ -3,6 +3,7 @@
 #include "i18n/i18n.h"
 #include "render/scene/input_area.h"
 #include "shelf/shelf_store.h"
+#include "tokens/bar.h"
 #include "ui/builders.h"
 #include "ui/controls/count_badge.h"
 #include "ui/controls/glyph.h"

@@ -4,6 +4,7 @@
 #include "core/input/key_symbols.h"
 #include "i18n/i18n.h"
 #include "render/scene/input_area.h"
+#include "tokens/terminal.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/input.h"

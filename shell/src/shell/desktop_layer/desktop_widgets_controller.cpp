@@ -24,6 +24,7 @@
 #include "shell/desktop_layer/edit/widget_style.h"
 #include "shell/desktop/glass_clock_widget.h"
 #include "time/time_format.h"
+#include "tokens/menu.h"
 #include "ui/controls/context_menu_popup.h"
 #include "wallpaper/wallpaper_choices.h"
 #include "wallpaper/wallpaper_settings.h"

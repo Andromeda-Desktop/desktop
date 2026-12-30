@@ -6,6 +6,7 @@
 #include "render/scene/accessible.h"
 #include "render/scene/node.h"
 #include "shell/settings/settings_content_common.h"
+#include "tokens/dialog.h"
 #include "ui/builders.h"
 #include "ui/controls/label.h"
 #include "ui/style.h"

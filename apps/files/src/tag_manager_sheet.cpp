@@ -5,6 +5,8 @@
 #include "i18n/i18n.h"
 #include "render/core/color.h"
 #include "render/scene/input_area.h"
+#include "tokens/dialog.h"
+#include "tokens/files.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/checkbox.h"
