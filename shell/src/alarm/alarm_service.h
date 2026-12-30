@@ -111,6 +111,7 @@ private:
   bool m_cameBack = false;
   bool m_canWake = false;
   bool m_sleepsThrough = false; // saved: what the last alarm during a sleep showed
+  bool m_hasChecked = false;
   // The last check, to tell sleep from a clock that was set.
   Clock m_checked;
   // Until when a clock before the saved time counts as not set yet, on the boot clock.
