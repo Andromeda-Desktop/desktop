@@ -1,4 +1,5 @@
 #include "compositors/workspace_alert_service.h"
+#include "tests/test_main.h"
 
 #include <iostream>
 #include <string>
@@ -28,7 +29,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(workspace_alert_service) {
   bool ok = true;
 
   WorkspaceAlertService service;

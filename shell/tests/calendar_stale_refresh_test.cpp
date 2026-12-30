@@ -7,6 +7,7 @@
 #include "security/secret_store.h"
 #include "security/storage_key_provider.h"
 #include "tests/async_file_wait.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -143,7 +144,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(calendar_stale_refresh) {
   const auto root = std::filesystem::temp_directory_path() / ("noctalia-calendar-stale-test-" + std::to_string(::getpid()));
   removeTree(root);
   std::filesystem::create_directories(root / "config" / "andromeda" / "shell");

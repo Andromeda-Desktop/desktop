@@ -9,6 +9,7 @@
 #include "core/deferred_call.h"
 #include "tests/clipboard_fake_compositor.h"
 #include "tests/test_deferred.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <csignal>
@@ -689,7 +690,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(clipboard_persistence_model) {
   if (!security::initializeSecurityPrimitives()) {
     std::println(stderr, "clipboard_persistence_model_test: libsodium init failed");
     return 1;

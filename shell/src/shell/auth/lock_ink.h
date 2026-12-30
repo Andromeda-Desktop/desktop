@@ -2,6 +2,7 @@
 
 #include "design_tokens.h"
 #include "render/core/color.h"
+#include "tokens/lock.h"
 
 // The colours of the lock screen, its editor and the greeter: the dark scheme over a wallpaper (rulebook 9.15), whatever
 // the desktop's scheme. Read them at use: a debug build edits tokens live.

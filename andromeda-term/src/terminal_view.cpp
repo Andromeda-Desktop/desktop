@@ -32,6 +32,8 @@
 #include "ui/style.h"
 #include "util/string_utils.h"
 #include "render/scene/text_input_service.h"
+#include "tokens/terminal.h"
+#include "tokens/tooltip.h"
 
 #include "core/input/cursor_shape.h"
 

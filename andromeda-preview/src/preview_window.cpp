@@ -32,6 +32,7 @@
 #include "wayland/toplevel_surface.h"
 #include "wayland/wayland_connection.h"
 #include "wayland/wayland_seat.h"
+#include "tokens/files.h"
 
 #include <algorithm>
 #include <utility>

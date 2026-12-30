@@ -1,4 +1,5 @@
 #include "shell/settings/idle_times.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <print>
@@ -44,7 +45,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(idle_times) {
   Rules defaults = defaultIdleBehaviors();
   IdleBehavior command = rule("backup", "command", 60.0);
   command.command = "backup.sh";

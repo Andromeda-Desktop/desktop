@@ -7,6 +7,7 @@
 #include "render/core/image_encoder.h"
 #include "render/core/image_file_loader.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "tests/test_deferred.h"
 
 #include <cstdint>
@@ -62,7 +63,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(uri) {
   TempDirectory temp;
   const auto literal = temp.path / "icon%20name.png";
   const auto space = temp.path / "icon name.png";

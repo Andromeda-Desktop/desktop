@@ -1,5 +1,6 @@
 #include "util/direction_marks.h"
 #include "util/event_link.h"
+#include "tests/test_main.h"
 
 #include <print>
 #include <string>
@@ -27,7 +28,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(event_link) {
   bool ok = true;
 
   // A bare link in LOCATION is the common Google/Outlook meeting form.

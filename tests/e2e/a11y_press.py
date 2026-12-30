@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Usage: a11y_press.py <name> [tree-file]: does the first action of the control called <name> in the shell's windows.
 
+$A11Y_APP names another program than the shell, $A11Y_ROLE the role the control must have ("list item").
 Waits up to 10 seconds for it to show; writes the last tree it saw to tree-file when it never does.
 """
 
+import os
 import sys
 import time
 
@@ -32,7 +34,7 @@ def main():
         rows = []
         for i in range(desktop.get_child_count()):
             app = desktop.get_child_at_index(i)
-            if app is None or app.get_name() != "andromeda-shell":
+            if app is None or app.get_name() != os.environ.get("A11Y_APP", "andromeda-shell"):
                 continue
             # The newest window first: a menu that is open wins over a bar widget of the same name.
             for window in reversed(range(app.get_child_count())):
@@ -43,6 +45,7 @@ def main():
             if (
                 (node.get_name() or "") == name
                 and node.get_role_name() not in LAYOUT
+                and os.environ.get("A11Y_ROLE", node.get_role_name()) == node.get_role_name()
                 and node.get_n_actions() > 0
                 and node.get_state_set().contains(Atspi.StateType.SHOWING)
                 and node.do_action(0)

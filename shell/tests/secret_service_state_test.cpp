@@ -1,4 +1,5 @@
 #include "security/secret_service_state.h"
+#include "tests/test_main.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -265,7 +266,7 @@ namespace {
   };
 } // namespace
 
-int main() {
+TEST_MAIN(secret_service_state) {
   int failures = 0;
   for (std::uint32_t seed = 1; seed <= 20000 && failures < 5; ++seed) {
     Model model(seed);

@@ -1,4 +1,5 @@
 #include "shell/live_activity/finished_downloads.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 
@@ -15,7 +16,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(finished_downloads) {
   using Event = DirectoryWatcher::Event;
   FinishedDownloads downloads;
 

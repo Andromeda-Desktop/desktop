@@ -5,6 +5,7 @@
 #include "shell/island/island_queue.h"
 #include "app/store_install_face.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
@@ -411,7 +412,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(store_provider) {
   i18n::Service::instance().init("en");
   testRows();
   testIds();

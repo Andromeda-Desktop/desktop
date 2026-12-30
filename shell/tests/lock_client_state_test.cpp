@@ -1,5 +1,6 @@
 #include "shell/lockscreen/lock_client.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <array>
 #include <cstdint>
@@ -268,7 +269,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(lock_client_state) {
   readUnlockedKeepsAHeldLock();
   restartKeepsPhoneLockAndQueuedLock();
   leavingBeforeTheLockOrphansTheRequest();

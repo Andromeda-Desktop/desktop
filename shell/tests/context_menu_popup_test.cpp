@@ -3,6 +3,7 @@
 #include "shell/panel/panel.h"
 #include "shell/panel/panel_manager.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/controls/context_menu_popup.h"
 #include "wayland/popup_surface.h"
 #include "wayland/wayland_connection.h"
@@ -106,7 +107,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(context_menu_popup) {
   MenuTestDisplay display;
   RenderContext context;
   context.initializeText();
@@ -267,4 +268,5 @@ int main() {
   }
   drainDeferredCalls();
   TEST_CHECK(activations == 0);
+  return 0;
 }

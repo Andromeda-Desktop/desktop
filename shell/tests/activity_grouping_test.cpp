@@ -1,5 +1,6 @@
 #include "system/activity_service.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cmath>
@@ -52,7 +53,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(activity_grouping) {
   TEST_CHECK(unitFromProcCgroup("0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-foot@x.service/sub\n") == "app-foot@x.service");
   TEST_CHECK(unitFromProcCgroup("0::/user.slice/user-1000.slice/session-2.scope\n") == "session-2.scope");
   TEST_CHECK(unitFromProcCgroup("0::/\n").empty());

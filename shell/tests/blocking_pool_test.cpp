@@ -5,6 +5,7 @@
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
 #include "tests/test_deferred.h"
+#include "tests/test_main.h"
 
 #include <atomic>
 #include <chrono>
@@ -135,7 +136,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(blocking_pool) {
   for (unsigned seed = 1; seed <= 8; ++seed) {
     runSeed(seed);
   }

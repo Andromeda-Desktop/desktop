@@ -24,6 +24,11 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "util/string_utils.h"
+#include "tokens/agent.h"
+#include "tokens/button.h"
+#include "tokens/command_palette.h"
+#include "tokens/list.h"
+#include "tokens/popover.h"
 
 #include <algorithm>
 #include <chrono>

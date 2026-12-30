@@ -12,6 +12,7 @@
 #include "net/http_client.h"
 #include "tests/async_file_wait.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "theme/desktop_theme.h"
 #include "render/scene/node.h"
 #include "theme/theme_service.h"
@@ -171,7 +172,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(theme_freeze_switch) {
   const std::filesystem::path root =
       std::filesystem::temp_directory_path() / ("noctalia-theme-freeze-" + std::to_string(::getpid()));
   removeTree(root);

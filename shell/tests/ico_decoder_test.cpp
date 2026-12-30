@@ -1,4 +1,5 @@
 #include "render/core/image_decoder.h"
+#include "tests/test_main.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -336,7 +337,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(ico_decoder) {
   bool ok = true;
   ok = testPngSubImage() && ok;
   ok = testBmpSubImage() && ok;

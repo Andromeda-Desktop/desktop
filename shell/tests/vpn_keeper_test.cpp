@@ -1,5 +1,6 @@
 #include "dbus/network/vpn_keeper.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <string>
@@ -127,7 +128,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(vpn_keeper) {
   testDrop();
   testOffline();
   testRules();

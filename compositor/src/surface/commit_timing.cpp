@@ -1,4 +1,4 @@
-#include "server/commit_timing.h"
+#include "surface/commit_timing.h"
 
 #include "commit-timing-v1-protocol.h"
 #include "wlr.h"
@@ -26,7 +26,8 @@ namespace andromeda {
 
   } // namespace
 
-  CommitTimingManager::CommitTimingManager(wl_display* display) : m_display(display) {
+  CommitTimingManager::CommitTimingManager(wl_display* display, ReadyAt readyAt)
+      : m_display(display), m_readyAt(readyAt) {
     m_global = wl_global_create(display, &wp_commit_timing_manager_v1_interface, kVersion, this, bind);
   }
 
@@ -141,11 +142,35 @@ namespace andromeda {
     }
     const timespec target = *state->pending;
     state->pending.reset();
-    if (sinceEpoch(target) <= now()) {
+    const std::chrono::nanoseconds current = now();
+    if (readyAt(*state, target, current) <= current) {
       return;
     }
     state->held.push_back({.target = target, .lock = wlr_surface_lock_pending(state->surface)});
-    arm(*state, now());
+    arm(*state, current);
+  }
+
+  std::chrono::nanoseconds
+  CommitTimingManager::readyAt(const Surface& state, const timespec& target, std::chrono::nanoseconds current) {
+    const auto targetNs = static_cast<uint64_t>(sinceEpoch(target).count());
+    const auto currentNs = static_cast<uint64_t>(current.count());
+    return std::chrono::nanoseconds(state.manager->m_readyAt(state.surface, targetNs, currentNs));
+  }
+
+  void CommitTimingManager::releaseReady() {
+    std::vector<Surface*> finished;
+    for (const auto& state : m_surfaces) {
+      if (state->held.empty()) {
+        continue;
+      }
+      release(*state);
+      if (state->resource == nullptr && state->held.empty()) {
+        finished.push_back(state.get());
+      }
+    }
+    for (Surface* state : finished) {
+      destroy(state);
+    }
   }
 
   // Unlocks every held update whose time has come, then sleeps until the next one's.
@@ -153,7 +178,7 @@ namespace andromeda {
     const std::chrono::nanoseconds current = now();
     std::vector<uint32_t> due;
     std::erase_if(state.held, [&](const Held& held) {
-      if (sinceEpoch(held.target) > current) {
+      if (readyAt(state, held.target, current) > current) {
         return false;
       }
       due.push_back(held.lock);
@@ -171,8 +196,8 @@ namespace andromeda {
       return;
     }
     const auto next = std::ranges::min(state.held, {}, [](const Held& held) { return sinceEpoch(held.target); });
-    // Rounded up, so the timer never fires before the target; 0 would disarm it.
-    const auto wait = std::chrono::ceil<std::chrono::milliseconds>(sinceEpoch(next.target) - current);
+    // Rounded up, so the timer never fires too early; 0 would disarm it.
+    const auto wait = std::chrono::ceil<std::chrono::milliseconds>(readyAt(state, next.target, current) - current);
     wl_event_source_timer_update(state.timer, static_cast<int>(std::max<int64_t>(wait.count(), 1)));
   }
 

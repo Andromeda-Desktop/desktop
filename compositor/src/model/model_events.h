@@ -49,8 +49,12 @@ namespace andromeda {
     // The programs a busy GL context held back are compiled: windows take them and the padding their rings need.
     virtual void effectProgramsReady() = 0;
 
-    // A layer surface mapped: the shell drew its first frame, so libinput may start.
+    // A layer surface mapped: the shell drew its first frame, so every input device may start.
     virtual void layerSurfaceMapped() = 0;
+    // An output shows this session's first picture, so the pointers may start.
+    virtual void firstPictureShown() = 0;
+    // The login screen's last picture no longer covers an output.
+    virtual void loginPictureLeft() = 0;
     // Destroys `layerSurface` and arranges the layers of `output`.
     virtual void removeLayerSurface(LayerSurface* layerSurface, wlr_output* output) = 0;
     // A sandboxed app's last surface awaiting layer-shell access is gone.

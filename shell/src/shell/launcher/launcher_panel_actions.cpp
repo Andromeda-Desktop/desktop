@@ -3,6 +3,7 @@
 #include "shell/launcher/launcher_panel.h"
 #include "shell/launcher/launcher_panel_detail.h"
 #include "system/desktop_entry_launch.h"
+#include "tokens/launcher.h"
 #include "ui/builders.h"
 #include "ui/controls/virtual_grid_view.h"
 #include "ui/controls/virtual_list_view.h"

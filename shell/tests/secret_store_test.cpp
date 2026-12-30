@@ -2,6 +2,7 @@
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "tests/test_deferred.h"
+#include "tests/test_main.h"
 
 #include <array>
 #include <condition_variable>
@@ -532,7 +533,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(secret_store) {
   bool ok = true;
   ok = exactIdentityAndValidation() && ok;
   ok = binaryReplacementAndDeletion() && ok;

@@ -1,6 +1,7 @@
 #include "app/window_header.h"
 
 #include "design_tokens.h"
+#include "tokens/window.h"
 
 using window_header::accessoryWidth;
 using window_header::leadingPadding;

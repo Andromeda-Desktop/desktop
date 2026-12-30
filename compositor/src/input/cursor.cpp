@@ -395,6 +395,7 @@ namespace andromeda {
   }
 
   void Cursor::handleOutputLayoutChange() {
+    followLoginPlace();
     hoverWarped();
     m_context.model.effects.forgetPointerOutput();
     forwardEffectPointer();
@@ -982,7 +983,46 @@ namespace andromeda {
     return true;
   }
 
+  void Cursor::followLoginPlace() {
+    if (!m_followsLoginPlace) {
+      return;
+    }
+    std::optional<LoginPointerPlace> best;
+    for (const auto& output : m_context.model.screens.all()) {
+      const std::optional<Output::HandedPointer> handed = output->loginPointer();
+      wlr_box box{};
+      wlr_output_layout_get_box(m_context.model.screens.layout(), output->wlr(), &box);
+      const auto scale = static_cast<float>(handed ? handed->scale : 1.0);
+      if (!handed || wlr_box_empty(&box) || !wlr_xcursor_manager_load(m_xcursorManager, scale)) {
+        continue;
+      }
+      // The plane says where the picture is, not where it points: the login screen's pointer is taken for this arrow.
+      const wlr_xcursor* arrow = wlr_xcursor_manager_get_xcursor(m_xcursorManager, "default", scale);
+      if (arrow == nullptr || arrow->image_count == 0) {
+        continue;
+      }
+      std::optional<LoginPointerPlace> place = loginPointerPlace(
+          handed->pointer, static_cast<int>(arrow->images[0]->hotspot_x),
+          static_cast<int>(arrow->images[0]->hotspot_y), handed->scale, handed->transform
+      );
+      // Beside an edge the picture shows on two outputs; the hot spot is on one.
+      if (place && (!best || (place->inside && !best->inside))) {
+        place->x += box.x;
+        place->y += box.y;
+        best = place;
+      }
+    }
+    if (!best) {
+      return;
+    }
+    m_hasLoginPlace = true;
+    wlr_cursor_warp_closest(m_cursor, nullptr, best->x, best->y);
+    setXcursor("default");
+    forwardEffectPointer();
+  }
+
   void Cursor::warpTo(double lx, double ly, bool allowFocusChange) {
+    leaveLoginPlace();
     // A compositor warp is not pointer activity: a cursor hidden by typing or inactivity stays hidden.
     if (!m_cursorHidden) {
       noteActivity();
@@ -1051,6 +1091,15 @@ namespace andromeda {
     const auto* event = static_cast<const wlr_pointer_button_event*>(data);
     const uint32_t button = event->button;
     const bool pressed = event->state == WL_POINTER_BUTTON_STATE_PRESSED;
+    if (self->m_context.requests.desktopCovered()) {
+      const bool swallowed = std::erase(self->m_swallowedButtons, button) > 0;
+      if (pressed) {
+        self->m_swallowedButtons.push_back(button);
+      }
+      if (pressed || swallowed) {
+        return;
+      }
+    }
     // Before the button is delivered, so a drag of hover to click has let go when a real button arrives.
     if (HoverClicker* hover = self->m_context.parts.hoverClicker.get(); hover != nullptr) {
       hover->button(event->pointer, button, pressed);
@@ -1085,7 +1134,20 @@ namespace andromeda {
   }
 
   void Cursor::onAxis(Cursor* self, void* data) {
-    self->handleAxis(data);
+    if (!self->m_context.requests.desktopCovered()) {
+      self->handleAxis(data);
+    }
+  }
+
+  void Cursor::moveOverLoginPicture(wlr_input_device* device, double dx, double dy) {
+    noteActivity();
+    m_context.requests.notifyMotionActivity();
+    if (m_activeXcursorName.empty()) {
+      setXcursor("default");
+    }
+    wlr_cursor_move(m_cursor, device, dx, dy);
+    m_context.parts.magnifier->pointerMoved(false);
+    forwardEffectPointer();
   }
 
   void Cursor::onFrame(Cursor* self, void* /*data*/) {
@@ -1094,6 +1156,11 @@ namespace andromeda {
 
   void Cursor::handleMotion(void* data) {
     auto* event = static_cast<wlr_pointer_motion_event*>(data);
+    leaveLoginPlace();
+    if (m_context.requests.desktopCovered()) {
+      moveOverLoginPicture(&event->pointer->base, event->delta_x, event->delta_y);
+      return;
+    }
     noteActivity();
     m_context.requests.notifyMotionActivity();
 
@@ -1141,6 +1208,14 @@ namespace andromeda {
 
   void Cursor::handleMotionAbsolute(void* data) {
     auto* event = static_cast<wlr_pointer_motion_absolute_event*>(data);
+    leaveLoginPlace();
+    if (m_context.requests.desktopCovered()) {
+      double lx = 0;
+      double ly = 0;
+      wlr_cursor_absolute_to_layout_coords(m_cursor, &event->pointer->base, event->x, event->y, &lx, &ly);
+      moveOverLoginPicture(&event->pointer->base, lx - m_cursor->x, ly - m_cursor->y);
+      return;
+    }
     noteActivity();
     m_context.requests.notifyMotionActivity();
     if (m_activeConstraint != nullptr && !constraintSurfaceActive()) {
@@ -2507,19 +2582,27 @@ namespace andromeda {
   }
 
   void Cursor::onTabletToolAxis(Cursor* self, void* data) {
-    self->handleTabletToolAxis(data);
+    if (!self->m_context.requests.desktopCovered()) {
+      self->handleTabletToolAxis(data);
+    }
   }
 
   void Cursor::onTabletToolProximity(Cursor* self, void* data) {
-    self->handleTabletToolProximity(data);
+    if (!self->m_context.requests.desktopCovered()) {
+      self->handleTabletToolProximity(data);
+    }
   }
 
   void Cursor::onTabletToolTip(Cursor* self, void* data) {
-    self->handleTabletToolTip(data);
+    if (!self->m_context.requests.desktopCovered()) {
+      self->handleTabletToolTip(data);
+    }
   }
 
   void Cursor::onTabletToolButton(Cursor* self, void* data) {
-    self->handleTabletToolButton(data);
+    if (!self->m_context.requests.desktopCovered()) {
+      self->handleTabletToolButton(data);
+    }
   }
 
   void Cursor::onToolDestroy(TabletToolState* watch, void* /*data*/) {
@@ -3094,7 +3177,7 @@ namespace andromeda {
   }
 
   void Cursor::setPointerFocus(wlr_surface* surface, double sx, double sy, uint32_t timeMsec) {
-    if (surface == nullptr) {
+    if (surface == nullptr || m_context.requests.desktopCovered()) {
       clearPointerFocus();
       return;
     }
@@ -3167,6 +3250,9 @@ namespace andromeda {
   }
 
   bool Cursor::refreshPointerContents(const Output* output) {
+    if (m_context.requests.desktopCovered()) {
+      return false;
+    }
     // A waiting scene refocus checks for itself whether the content under the pointer has settled.
     if (m_sceneRefocus == SceneRefocus::Waiting) {
       setSceneRefocus(SceneRefocus::Queued);

@@ -1,5 +1,6 @@
-"""What the shell and the lock process make of a display that goes away while they start: it is no crash. They exit with
-75, on which their units start them again, say so in the log and leave no crash report. A protocol error stays a crash."""
+"""What the shell, the lock process and the portal make of a display that goes away while they start: it is no crash.
+They exit with 75, which their units tell from a crash, say so in the log and leave no crash report. A protocol error
+stays a crash."""
 
 import os
 from pathlib import Path
@@ -120,7 +121,7 @@ def start(program, arguments, behave):
 def main():
     program = sys.argv[1]
     failures = 0
-    for arguments in ([], ["lock"]):
+    for arguments in ([], *([mode] for mode in sys.argv[2:])):
         for name, (behave, expected) in CASES.items():
             codes, output, reports = start(program, arguments, behave)
             faults = []
@@ -133,7 +134,7 @@ def main():
                 faults.append(f"no line in the log with: {wanted}")
             if faults:
                 failures += 1
-                label = " ".join(["andromeda-shell", *arguments])
+                label = " ".join([Path(program).name, *arguments])
                 print(f"FAIL {label}, {name}: {'; '.join(faults)}\n{output[-1500:]}", file=sys.stderr)
     return 1 if failures else 0
 

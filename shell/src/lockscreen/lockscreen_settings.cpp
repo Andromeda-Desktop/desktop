@@ -189,6 +189,7 @@ const Schema<LockscreenConfig>& lockscreenSettingsSchema() {
       field(&LockscreenConfig::clockRound, "clock_round", Range<std::int64_t>{-1, 100}),
       field(&LockscreenConfig::clockSlant, "clock_slant", Range<std::int64_t>{0, 15}),
       field(&LockscreenConfig::clockMaterial, "clock_material"),
+      field(&LockscreenConfig::clockFrost, "clock_frost", Range<std::int64_t>{0, 100}),
       field(&LockscreenConfig::clockColor, "clock_color"),
       field(&LockscreenConfig::clockMotion, "clock_motion"),
       field(&LockscreenConfig::widgets, "widgets"),
@@ -209,6 +210,7 @@ const Schema<LockscreenConfig>& lockscreenSettingsSchema() {
           lock("lockscreen.tint-intensity", "lock screen tint", RowSpec::Kind::Slider)
       ),
       pathStringField(&LockscreenConfig::wallpaper, "wallpaper"),
+      pathStringField(&LockscreenConfig::wallpaperDirectory, "wallpaper_directory"),
       field(&LockscreenConfig::wallpaperOutputs, "wallpaper_outputs"),
   };
   return s;

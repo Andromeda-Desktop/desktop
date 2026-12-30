@@ -46,6 +46,9 @@
 #include "ui/controls/progress_bar.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/empty.h"
+#include "tokens/player.h"
+#include "tokens/sidebar.h"
 #if defined(__APPLE__)
 #include "media_session_macos.h"
 #include "video_surface_macos.h"
@@ -1436,7 +1439,7 @@ void PlayerWindow::saveResume() {
   }
   savePlaceInSong();
   // From the last loaded state: after Stop or an error end mpv is idle and has dropped the path.
-  const Resume& r = m_resume;
+  const ResumePlace& r = m_resume;
   if (r.path.empty() || r.duration <= 0.0) {
     return;
   }
@@ -1471,10 +1474,8 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
     cutBesidePlayer();
   }
   syncVideoWindow();
-  if (!s.idle && !s.path.empty() && s.duration > 0.0) {
-    // A file that Stop is taking away reads 0: its place is where it was just before.
-    const double position = s.positionKnown || s.path != m_resume.path ? s.position : m_resume.position;
-    m_resume = {.path = s.path, .position = position, .duration = s.duration, .eof = s.eof, .video = s.hasVideo};
+  if (!s.idle) {
+    m_resume.follow({.path = s.path, .position = s.position, .duration = s.duration, .eof = s.eof, .video = s.hasVideo}, s.positionKnown);
   }
   if (m_app.m_selected == this && m_volumeRestored && std::abs(m_app.state().get<double>("/player/volume", 100.0) - s.volume) > 0.5) {
     m_app.state().set("/player/volume", s.volume);

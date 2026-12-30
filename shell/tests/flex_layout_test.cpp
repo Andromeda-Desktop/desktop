@@ -2,12 +2,11 @@
 #include "render/core/renderer.h"
 #include "render/core/texture_manager.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/controls/flex.h"
 
 #include <cstdlib>
 #include <memory>
-
-std::unique_ptr<TextureManager> createDefaultTextureManager() { return nullptr; }
 
 namespace {
 
@@ -162,7 +161,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(flex_layout) {
   StubRenderer renderer;
   growFillsTheRest(renderer);
   justifyAndAlignCenter(renderer);

@@ -7,6 +7,7 @@
 #include "config/config_types.h"
 #include "shell/settings/settings_registry.h"
 #include "tests/async_file_wait.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cmath>
@@ -135,7 +136,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(settings_rows_roundtrip) {
   const std::filesystem::path root =
       std::filesystem::temp_directory_path() / ("settings-rows-roundtrip-" + std::to_string(::getpid()));
   removeTree(root);

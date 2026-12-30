@@ -3,8 +3,9 @@
 #include "i18n/i18n_service.h"
 #include "shell/lockscreen/lock_reason_hint.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
-int main() {
+TEST_MAIN(lock_reason_hint) {
   i18n::Service::instance().init("en");
   const auto join = [](std::string_view reason, std::string_view text) {
     return i18n::tr("lockscreen.reason-hint", "reason", reason, "text", text);
@@ -40,4 +41,5 @@ int main() {
   State declined{.hint = i18n::tr("lockscreen.call.decline-pending")};
   lock_prompt::moveReasonToHint(declined, false, join);
   TEST_CHECK(declined.hint == "Locked from your phone. Type your password to decline the call");
+  return 0;
 }

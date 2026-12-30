@@ -9,8 +9,10 @@ on:
       - tools/mac-manifest.sh
       - tools/repo-publish.sh
       - tools/repo-check.py
+      - tools/release-ready.sh
       - tools/tests/mac_manifest_test.sh
       - tools/tests/repo_publish_test.sh
+      - tools/tests/release_ready_test.sh
       - .github/workflows/check-publish.yml
   workflow_dispatch:
 
@@ -19,7 +21,8 @@ permissions:
 
 concurrency:
   group: check-publish-${{ github.ref }}
-  cancel-in-progress: true
+  # On main a run that started ends: a release waits for it (tools/release-ready.sh).
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   scripts:
@@ -30,3 +33,4 @@ jobs:
       - run: sudo apt-get install -y -qq dpkg-dev apt-utils jq gnupg > /dev/null
       - run: tools/tests/mac_manifest_test.sh
       - run: tools/tests/repo_publish_test.sh
+      - run: tools/tests/release_ready_test.sh

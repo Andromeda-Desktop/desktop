@@ -1,4 +1,5 @@
 #include "render/core/image_decoder.h"
+#include "tests/test_main.h"
 
 #include <array>
 #include <cstdint>
@@ -156,7 +157,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(jxl_decoder) {
   bool ok = true;
   ok = testBareCodestream() && ok;
   ok = testContainer() && ok;

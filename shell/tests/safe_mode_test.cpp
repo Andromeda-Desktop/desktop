@@ -13,6 +13,7 @@
 #include "lockscreen/lockscreen_settings.h"
 #include "scripting/plugins_config.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "protocols/async_file_writer.h"
 #include "util/file_utils.h"
 #include "wallpaper/wallpaper_choices.h"
@@ -264,7 +265,7 @@ enabled = true
 
 } // namespace
 
-int main() {
+TEST_MAIN(safe_mode) {
   std::string dir = "/tmp/safe-mode-test-XXXXXX";
   TEST_CHECK(::mkdtemp(dir.data()) != nullptr);
   const fs::path home = dir;

@@ -121,6 +121,7 @@ namespace {
     ClockAxisValues clockAxes;
     std::string clockColor;
     std::string clockMaterial;
+    int clockFrost = 0;
     bool clockMotion = true;
     bool logo = true;
     bool greeting = false;
@@ -171,6 +172,7 @@ namespace {
       config.clockAxes = {.weight = lock->clockWeight, .width = lock->clockWidth, .round = lock->clockRound, .slant = lock->clockSlant};
       config.clockColor = lock->clockColor;
       config.clockMaterial = lock->clockMaterial;
+      config.clockFrost = lock->clockFrost;
       config.clockMotion = lock->clockMotion;
       config.logo = lock->logo;
       config.greeting = lock->greeting;
@@ -869,6 +871,7 @@ namespace {
            .axes = m_config.clockAxes,
            .color = m_config.clockColor,
            .material = m_config.clockMaterial,
+           .frost = m_config.clockFrost,
            .motion = clockMotion()},
           m_config.clockInkFrom, m_config.clockInkTo
       );

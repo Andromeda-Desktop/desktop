@@ -20,6 +20,7 @@
 #include "ui/controls/select.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/dialog.h"
 
 #include <algorithm>
 #include <cctype>

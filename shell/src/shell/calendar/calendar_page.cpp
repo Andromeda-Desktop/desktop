@@ -30,6 +30,9 @@
 #include "ui/controls/label.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/hover_fade.h"
+#include "tokens/round_icon.h"
+#include "tokens/sheet.h"
+#include "tokens/tile.h"
 
 #include <algorithm>
 #include <chrono>

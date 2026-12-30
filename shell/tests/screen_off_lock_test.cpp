@@ -1,5 +1,6 @@
 #include "idle/screen_off_lock.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdint>
 #include <random>
@@ -84,7 +85,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(screen_off_lock) {
   wakeCancels();
   locksOncePerDarkPeriod();
   for (std::uint32_t seed = 1; seed <= 5000; ++seed) {

@@ -35,6 +35,11 @@ class Spinner;
 class VirtualGridView;
 class WallpaperGridAdapter;
 struct KeyboardEvent;
+class Toplevel;
+
+namespace desk {
+  class FileChooser;
+}
 
 // The picker in one window. The window owns the nodes; this owns what they show.
 class WallpaperPanel {
@@ -42,7 +47,7 @@ public:
   // `client` is null without a session bus. `openSettings` opens the Wallpaper page of Settings.
   WallpaperPanel(
       AppWindow& window, AppLoop& loop, ThumbnailService& thumbnails, WallpaperScanner& scanner,
-      WallpaperClient* client, std::function<void()> openSettings
+      WallpaperClient* client, desk::FileChooser& chooser, std::function<void()> openSettings
   );
   ~WallpaperPanel();
 
@@ -52,12 +57,31 @@ public:
   [[nodiscard]] std::unique_ptr<Node> build(Renderer& renderer, float width, float height);
   // The window dropped its scene: every node pointer is dead until the next build().
   void dropNodes();
+  void surfaceLost();
+  // Picks for the lock screen, or for the desktop. Without a shell that offers it, the desktop.
+  void showLockScreen(bool lock);
   // The link to the shell or what it says changed.
   void clientChanged();
   [[nodiscard]] bool handleKey(const KeyboardEvent& event);
 
 private:
   void populateMonitorChoices();
+  // What a pick changes: a display, "" for all of them, or the lock screen.
+  [[nodiscard]] std::string target() const;
+  [[nodiscard]] bool canPickLockScreen() const { return choices().lock.has_value(); }
+  void targetChanged();
+  void syncTarget();
+  void chooseFolder();
+  void setFolder(const std::filesystem::path& folder);
+  void choosePictures();
+  // Copies them where every picker finds them. One picture becomes the wallpaper, more are shown.
+  void addPictures(std::vector<std::filesystem::path> files);
+  void picturesAdded(const wallpaper_library::Added& added);
+  void removeAdded(const std::string& path);
+  // An added picture that is not in use.
+  [[nodiscard]] bool canRemove(const std::string& path) const;
+  void showSource(wallpaper_model::Source source);
+  void acceptDrops();
   void syncFillSelect();
   // The path the preview card shows: the keyboard-selected tile, else the current wallpaper.
   [[nodiscard]] std::string previewWallpaperPath() const;
@@ -100,6 +124,7 @@ private:
   ThumbnailService& m_thumbnails;
   WallpaperScanner& m_scanner;
   WallpaperClient* m_client = nullptr;
+  desk::FileChooser& m_chooser;
   std::function<void()> m_openSettings;
 
   // UI nodes (owned by the window's scene).
@@ -110,6 +135,10 @@ private:
   Select* m_monitorSelect = nullptr;
   Input* m_filterInput = nullptr;
   Button* m_favoriteCurrentButton = nullptr;
+  Segmented* m_targetSwitch = nullptr;
+  Button* m_followDesktopButton = nullptr;
+  Button* m_removeButton = nullptr;
+  Label* m_folderLabel = nullptr;
   Button* m_sortButton = nullptr;
   VirtualGridView* m_grid = nullptr;
   Box* m_previewFrame = nullptr;
@@ -131,7 +160,9 @@ private:
   int m_previewPx = 0;
   float m_scale = 1.0F;
   bool m_building = false;
-  bool m_favoritesOnly = false;
+  wallpaper_model::Source m_source = wallpaper_model::Source::All;
+  bool m_lockScreen = false;
+  Toplevel* m_dropSurface = nullptr;
   bool m_loadingShown = false;
   Timer m_loadingDelayTimer;
 

@@ -5,6 +5,7 @@
 #include "render/render_target.h"
 #include "render/scene/node.h"
 #include "shell/desktop/cards/photo_paint.h"
+#include "tokens/desktop_edit.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/image.h"

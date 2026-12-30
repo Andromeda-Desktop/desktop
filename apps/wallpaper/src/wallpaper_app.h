@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/desk_app.h"
+#include "app/file_chooser.h"
 #include "core/files/wallpaper_scanner.h"
 #include "render/core/thumbnail_service.h"
 #include "wallpaper_client.h"
@@ -28,5 +29,7 @@ private:
   ThumbnailService m_thumbnails;
   WallpaperScanner m_scanner;
   std::unique_ptr<WallpaperClient> m_client; // null without a session bus
+  std::unique_ptr<desk::FileChooser> m_chooser;
   std::unique_ptr<WallpaperPanel> m_panel;   // the open window's
+  bool m_openAtLockScreen = false;           // for the window that opens next
 };

@@ -1,7 +1,8 @@
 #include "dock/dock_model.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
-int main() {
+TEST_MAIN(dock_shelf) {
   using namespace shell::dock;
 
   DockSnapshot dock;
@@ -24,4 +25,5 @@ int main() {
   appendShelf(unpinnedDock, true, 3);
   TEST_CHECK(unpinnedDock.items.size() == 1 && !unpinnedDock.hasSeparator());
   TEST_CHECK(unpinnedDock.items.front().stack == Stack::Held && unpinnedDock.items.front().held == 3);
+  return 0;
 }

@@ -12,6 +12,7 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "render/scene/accessible.h"
+#include "tokens/stepper.h"
 
 #include <algorithm>
 #include <cmath>

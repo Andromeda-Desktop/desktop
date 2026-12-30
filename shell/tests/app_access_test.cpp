@@ -1,12 +1,13 @@
 #include "dbus/andromeda/app_access.h"
 #include "i18n/i18n.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <string>
 #include <vector>
 
-int main(int argc, char** argv) {
+TEST_MAIN(app_access) {
   TEST_CHECK(argc == 2 && ::setenv("ANDROMEDA_ASSETS_DIR", argv[1], 1) == 0);
   i18n::Service::instance().init("en");
   using app_access::Access;
@@ -50,4 +51,5 @@ int main(int argc, char** argv) {
   const auto bare = app_access::list({"full"});
   TEST_CHECK(bare.size() == 1 && bare[0].wide && bare[0].fixed && bare[0].label == "Everything that you can");
   TEST_CHECK(app_access::list({"snap"}).size() == 1 && app_access::list({"snap"})[0].fixed && !app_access::list({"snap"})[0].wide);
+  return 0;
 }

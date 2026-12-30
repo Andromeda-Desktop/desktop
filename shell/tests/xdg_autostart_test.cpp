@@ -1,5 +1,6 @@
 #include "system/xdg_autostart.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -23,7 +24,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(xdg_autostart) {
   char tmpl[] = "/tmp/xdg-autostart-test-XXXXXX";
   const fs::path root = ::mkdtemp(tmpl);
   const AutostartDirs dirs{.user = root / "user", .system = {root / "etc1", root / "etc2"}};

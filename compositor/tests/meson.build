@@ -151,6 +151,7 @@ unit_tests = [
   ['output-direction', ['unit/output_direction.cpp'], []],
   ['output-identity', ['unit/output_identity.cpp'], []],
   ['mirror-placement', ['unit/mirror_placement.cpp'], [andromeda_core_dep]],
+  ['login-pointer', ['unit/login_pointer.cpp'], [andromeda_core_dep]],
   ['output-mode-selection', ['unit/output_mode_selection.cpp'], []],
   ['cursor-plane-pace', ['unit/cursor_plane_pace.cpp'], []],
   ['late-latch', ['unit/late_latch.cpp'], []],
@@ -405,6 +406,15 @@ fifo_test = executable(
 )
 unit_test_targets += fifo_test
 test('fifo', fifo_test, workdir: meson.project_source_root())
+
+commit_timing_test = executable(
+  'commit-timing-test',
+  ['unit/commit_timing.cpp', staging_client_sources],
+  include_directories: include_directories('unit'),
+  dependencies: [andromeda_pure_dep, andromeda_core_dep, wayland_client_dep],
+)
+unit_test_targets += commit_timing_test
+test('commit-timing', commit_timing_test, workdir: meson.project_source_root())
 
 # Harness helper that reserves an exclusive zone on a named output. Output
 # restoration checks use it to reproduce a panel returning after windows do.

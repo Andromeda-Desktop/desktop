@@ -5,6 +5,7 @@
 #include "render/scene/galaxy_node.h"
 #include "render/scene/node.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
@@ -53,7 +54,7 @@ double ms(std::chrono::steady_clock::duration d) { return std::chrono::duration<
 
 }  // namespace
 
-int main() {
+TEST_MAIN(galaxy_render) {
   GlSharedContext shared;
   shared.initializeSurfaceless();
   RenderContext context;

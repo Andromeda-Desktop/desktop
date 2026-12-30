@@ -25,6 +25,7 @@
 #include "ui/controls/segmented.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/settings.h"
 
 #include <algorithm>
 #include <array>

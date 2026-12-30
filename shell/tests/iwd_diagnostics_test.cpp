@@ -2,6 +2,7 @@
 #include "dbus/network/network_display.h"
 #include "dbus/network/network_types.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <array>
 #include <cstdint>
@@ -9,7 +10,7 @@
 #include <string_view>
 #include <utility>
 
-int main() {
+TEST_MAIN(iwd_diagnostics) {
   NetworkState connected;
   connected.kind = NetworkConnectivity::Wireless;
   connected.connected = true;

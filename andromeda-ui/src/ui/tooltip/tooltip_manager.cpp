@@ -15,6 +15,7 @@
 #include "ui/style.h"
 #include "platform/display.h"
 #include "platform/popup.h"
+#include "tokens/tooltip.h"
 
 #include <algorithm>
 #include <chrono>

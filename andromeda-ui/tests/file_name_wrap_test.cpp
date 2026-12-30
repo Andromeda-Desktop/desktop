@@ -1,4 +1,5 @@
 #include "design_tokens.h"
+#include "tokens/files.h"
 #include "ui/files/file_format.h"
 
 #include <pango/pangocairo.h>
