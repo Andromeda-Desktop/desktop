@@ -106,7 +106,7 @@ if not get_option('tests').disabled()
   # Preferences file model (andromeda-term): TOML parse and write, no IO.
   test('settings', executable('settings_test', 'tests/settings_test.cpp',
     dependencies: [_desk_term_dep, _desk_app_dep], cpp_args: _warnings),
-    args: files('../../protocol/settings-scopes.toml', 'data/settings-defaults.toml'))
+    args: [meson.current_source_dir() / '../../protocol/settings-scopes.toml', files('data/settings-defaults.toml')[0]])
 
   test('terminal_interactions', executable('terminal_interactions_test', 'tests/terminal_interactions_test.cpp',
     dependencies: _desk_term_dep.partial_dependency(includes: true), cpp_args: _warnings))
