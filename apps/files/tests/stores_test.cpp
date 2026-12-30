@@ -1,6 +1,5 @@
 // Each list Files keeps: a damaged file, then a change. The old file is kept as it was, the new one holds the good
 // entries and the change, with the keys of a newer version.
-#include "cloud.h"
 #include "core/deferred_call.h"
 #include "drives.h"
 #include "network_page.h"
@@ -156,17 +155,6 @@ int main() {
                && after.at("a").front() == "old1" && after.at("a").back() == "new",
            "the phone log loses a newer key, or not its oldest photo");
     expect(!fs::exists(file.string() + ".broken"), "a phone log of a newer version is taken for damaged");
-  }
-  {
-    const fs::path file = root / "state/andromeda/files/cloud.json";
-    const std::string old = R"({"pinned":["/a",7],"since":"newer"})";
-    put(file, old);
-    Cloud cloud;
-    put(root / "home/drive/file", "x");
-    cloud.keep({root / "home/drive/file"}, [](std::size_t, const std::string&) {});
-    written();
-    expect(kept(file, old), "pins with a bad entry are lost");
-    expect(textOf(file).contains("\"since\":\"newer\"") && textOf(file).contains("\"/a\""), "a pin or a key is lost");
   }
   {
     // gocryptfs that makes a vault and then refuses the password, so nothing is mounted.

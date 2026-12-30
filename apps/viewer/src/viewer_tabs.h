@@ -36,7 +36,7 @@ namespace viewer {
   // callbacks and shows the active tab; the sidebar lists the documents with two or more.
   class ViewerTabs {
   public:
-    ViewerTabs(AppLoop& loop, AppWindow& window, StateStore& state, TextShared& text);
+    ViewerTabs(AppLoop& loop, AppWindow& window, StateStore& state, TextShared& text, FileWatcher& files);
     ~ViewerTabs();
     // TextShared::settings changed.
     void textSettingsChanged();
@@ -132,6 +132,7 @@ namespace viewer {
     AppWindow& m_window;
     StateStore& m_state;
     TextShared& m_text;
+    FileWatcher& m_files;
     ViewerWindow::RenderBudget m_budget; // before the documents: they give their jobs back on destruction
     TabSet m_set;
     std::unordered_map<std::uint64_t, std::unique_ptr<ViewerWindow>> m_docs;

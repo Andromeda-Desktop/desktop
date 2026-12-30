@@ -195,7 +195,15 @@ namespace editor {
     m_window = &w;
     m_syncing = false;
     w.setMainFill(mainFill());
-    m_session = std::make_shared<Session>(state().path().parent_path() / "drafts",state(),&editor::outline);
+    m_session = std::make_shared<Session>(state().path().parent_path() / "drafts",state(),&editor::outline,&m_openFiles);
+    // Before the sync: its panes would take a moved view for one to focus.
+    m_session->reloaded = [this](const Tab& t) {
+      if (t!=m_built) return;
+      showView(false);
+      showView(true);
+    };
+    // A network drive sends no events for what another machine wrote.
+    w.setActiveCallback([this](bool active) { if (active && m_session) m_session->checkFiles(); });
     m_session->setSettings(m_settings);
     m_session->redraw = [this] { redraw(); };
     m_session->update = [this] { update(); };

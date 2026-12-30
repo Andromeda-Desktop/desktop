@@ -16,8 +16,8 @@ namespace editor {
     WriteStarted,     // a write the user asked for begins
     WriteDone,        // a write reached the disk
     WriteFailed,      // a write failed for a reason other than a changed file
-    ExternalChange,   // a write was refused because the file changed or vanished on disk
-    ConflictResolved, // a write replaced the file that had changed
+    ExternalChange,   // another program changed or deleted the file: seen on disk, or a write refused
+    ConflictResolved, // the tab and its file agree again: a write replaced it, or the tab read it
     SettingOff,
     Close,            // the tab or the app closes
   };

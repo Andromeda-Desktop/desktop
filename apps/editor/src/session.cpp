@@ -7,6 +7,7 @@
 #include <glib.h>
 #include "core/blocking_pool.h"
 #include "i18n/i18n.h"
+#include "notes/merge.h"
 
 #include "protocols/async_file_writer.h"
 
@@ -68,6 +69,23 @@ namespace editor {
       if (rel.empty() || rel.is_absolute()) return false;
       for (const auto& part : rel) if (part.string().starts_with('.')) return false;
       return true;
+    }
+
+    using Changes=std::vector<desk::text::Document::Replacement>;
+
+    // Where a byte of the old text is after `changes`: with its own text, or as far into what replaced it as it was.
+    std::size_t movedBy(const Changes& changes,std::size_t at) {
+      std::size_t grown=0; // modulo arithmetic: the text may also shrink
+      for (const auto& [range,text] : changes) {
+        if (at<range.start()) break;
+        if (at<range.end()) {
+          auto into=std::min(at-range.start(),text.size());
+          while (into && into<text.size() && (static_cast<unsigned char>(text[into])&0xc0U)==0x80U) --into;
+          return range.start()+grown+into;
+        }
+        grown+=text.size()-(range.end()-range.start());
+      }
+      return at+grown;
     }
 
     bool resolved(const Path& path) {
@@ -435,10 +453,12 @@ namespace editor {
                                             : std::ranges::find_if(s->m_tabs,[&](const auto& t){return t->path==tab->path;});
           if (same==s->m_tabs.end()) s->m_tabs.push_back(std::move(tab));
           else if (tab->modified && !(*same)->modified) {
+            s->unfollow(**same);
             if (s->m_active==*same) s->m_active=tab;
             *same=std::move(tab);
           } else if (tab->modified) s->m_tabs.push_back(std::move(tab));
         }
+        for (const auto& tab:s->m_tabs) s->follow(tab);
         if (!s->m_active && !s->m_tabs.empty()) s->m_active=*active ? *active : s->m_tabs.front();
         if (!ok) s->warning=i18n::tr("editor.warning.restore");
         if (s->redraw) s->redraw();
@@ -585,6 +605,7 @@ namespace editor {
       if (!into) s->m_tabs.push_back(tab);
       s->queueOutline(tab);
       s->focus(tab);
+      s->follow(tab);
     });
   }
 
@@ -752,6 +773,7 @@ namespace editor {
         if (queued) finished=both(std::move(finished),std::move(queued->done));
         if (tab->modified) s->flush(tab);
       }
+      s->follow(tab); // the path may be another one, and events that came during the write were left to this look
       s->viewChanged();
       if (s->redraw) s->redraw();
       if (finished) finished(ok && !tab->modified);
@@ -887,6 +909,7 @@ namespace editor {
       m_tabs.push_back(entry.tab);
       entry.opened=true;
       queueOutline(entry.tab);
+      follow(entry.tab);
     }
     entry.tab->activeView()=entry.hits[hit];
     entry.tab->activeViewport().reset();
@@ -920,6 +943,7 @@ namespace editor {
         tab->rebasePeer();
         edit(tab);
       }
+      if (!entry.opened) follow(tab);
     }
     warning.clear();
     viewChanged();
@@ -927,7 +951,173 @@ namespace editor {
     return true;
   }
 
+  struct Session::Seen {
+    enum class What : std::uint8_t {
+      Same,       // nothing to do
+      Unreadable, // the old content stays; the next event tries again
+      Gone,
+      Agreed,     // a tab with unsaved work: the file holds what the tab last read or wrote
+      Foreign,    // a tab with unsaved work: the file holds something else
+      Content,    // a tab without: what the file holds now
+    };
+    What what=What::Same;
+    Version version;
+    Loaded loaded;
+    Changes changes; // from the buffer to `loaded`
+    std::optional<IndentRule> detected;
+    EditorConfig editorconfig;
+  };
+
+  Session::~Session() {
+    for (const auto& tab:m_tabs) unfollow(*tab);
+  }
+
+  void Session::follow(const Tab& tab) {
+    if (!m_files) return;
+    if (tab->followed!=tab->path) {
+      unfollow(*tab);
+      tab->followed=tab->path;
+      if (!tab->path.empty())
+        tab->watch=m_files->watch(tab->path,[self=weak_from_this(),page=std::weak_ptr<Page>(tab)] {
+          if (const auto s=self.lock()) if (const auto p=page.lock()) s->look(p);
+        },FileWatcher::WatchTrigger::Modified,FileWatcher::kQuiet);
+    }
+    look(tab);
+  }
+
+  void Session::unfollow(Page& page) {
+    if (m_files && page.watch>=0) m_files->unwatch(page.watch);
+    page.watch=-1;
+    page.followed.clear();
+  }
+
+  void Session::checkFiles() {
+    for (const auto& tab:m_tabs) look(tab);
+  }
+
+  void Session::look(const Tab& tab) {
+    // A write in flight or queued changes the file itself: its end looks again.
+    if (!contains(tab) || tab->path.empty() || tab->closePending || tab->discarded || tab->writing || tab->pending) return;
+    const auto ticket=++tab->looks;
+    const auto seen=std::make_shared<Seen>();
+    const bool clean=!tab->modified;
+    const auto document=tab->buffer;
+    const auto revision=document->revision();
+    andromeda::runFileOpAsync([path=tab->path,known=tab->original,chunk=tab->chunk,conflicted=tab->conflictPath==tab->path,
+                               text=document->text(),clean,seen] {
+      const auto missed=[&](Failure why) {
+        seen->what=why==Failure::Missing ? Seen::What::Gone : Seen::What::Unreadable;
+        return false;
+      };
+      const auto now=peek(path);
+      if (!now) return missed(now.error());
+      if (!conflicted && now->tag==known.tag && now->bytes==known.bytes && now->identity==known.identity) return true;
+      if (!clean) {
+        const auto current=version(path);
+        if (!current) return missed(current.error());
+        const bool same=!current->digest.empty() && current->digest==known.digest && current->bytes==known.bytes;
+        seen->what=same ? Seen::What::Agreed : Seen::What::Foreign;
+        seen->version=*current;
+        return true;
+      }
+      const auto part=now->bytes>kEditableBytes ? std::min<std::uintmax_t>(chunk,(now->bytes-1)/kChunkBytes) : 0;
+      auto loaded=load(path,part);
+      if (!loaded) return missed(loaded.error());
+      const auto before=text.read();
+      for (const auto& place : desk::notes::differences(before,loaded->text))
+        seen->changes.push_back({{place.start,place.end},std::string(place.text)});
+      Page files;
+      files.buffer=std::make_shared<desk::text::Document>(std::move(loaded->text));
+      gatherIndent(files,path);
+      seen->detected=files.detected;
+      seen->editorconfig=std::move(files.editorconfig);
+      seen->loaded=std::move(*loaded);
+      seen->what=Seen::What::Content;
+      return true;
+    },[self=weak_from_this(),tab,path=tab->path,known=tab->original,document,revision,clean,ticket,seen](bool) {
+      const auto s=self.lock();
+      if (!s || !s->contains(tab) || tab->looks!=ticket || tab->path!=path || tab->closePending || tab->discarded ||
+          tab->writing || tab->pending) return;
+      // The answer is about the tab as it was asked: after an edit or another read, ask again.
+      const bool replaces=seen->what==Seen::What::Content && (tab->buffer!=document || document->revision()!=revision);
+      if (tab->original!=known || tab->modified==clean || replaces) {
+        s->look(tab);
+        return;
+      }
+      s->take(tab,*seen);
+    });
+  }
+
+  void Session::take(const Tab& tab,Seen& seen) {
+    switch (seen.what) {
+      case Seen::What::Same:
+      case Seen::What::Unreadable: return;
+      case Seen::What::Gone:
+        // A file that --wait was asked for and that nobody made yet is not a deleted one.
+        if (!tab->original.tag.empty()) diverged(tab,std::nullopt);
+        return;
+      case Seen::What::Agreed:
+        tab->original=seen.version;
+        agreed(tab);
+        return;
+      case Seen::What::Foreign: diverged(tab,seen.version); return;
+      case Seen::What::Content: reload(tab,seen); return;
+    }
+  }
+
+  void Session::reload(const Tab& tab,Seen& seen) {
+    Loaded& loaded=seen.loaded;
+    // What another program wrote is not what the user saved.
+    if (loaded.version.digest.empty() || loaded.version.digest!=tab->original.digest) tab->explicitlySaved=false;
+    const auto moved=[&](Selection view) { return Selection{movedBy(seen.changes,view.anchor),movedBy(seen.changes,view.caret)}; };
+    const auto view=moved(tab->view), other=moved(tab->other);
+    auto frame=tab->viewport, otherFrame=tab->otherViewport;
+    if (frame) frame->first=movedBy(seen.changes,frame->first);
+    if (otherFrame) otherFrame->first=movedBy(seen.changes,otherFrame->first);
+    const bool edited=tab->buffer->adopt(std::move(seen.changes));
+    tab->view=view;
+    tab->other=other;
+    tab->viewport=frame;
+    tab->otherViewport=otherFrame;
+    tab->original=loaded.version;
+    tab->readOnly=loaded.readOnly;
+    tab->bom=loaded.bom;
+    tab->encoding=loaded.encoding;
+    tab->ending=loaded.ending;
+    tab->chunk=loaded.offset/kChunkBytes;
+    tab->detected=seen.detected;
+    tab->editorconfig=std::move(seen.editorconfig);
+    refreshIndent(*tab);
+    if (edited) queueOutline(tab);
+    agreed(tab);
+    viewChanged();
+    if (reloaded) reloaded(tab);
+    if (redraw) redraw();
+  }
+
+  void Session::diverged(const Tab& tab,std::optional<Version> external) {
+    if (tab->conflictPath==tab->path && tab->external==external) return;
+    tab->comparison.reset();
+    tab->conflictPath=tab->path;
+    tab->external=std::move(external);
+    tab->explicitlySaved=false;
+    autosaveEvent(tab,AutosaveEvent::ExternalChange);
+    tab->notice=conflictNotice(!tab->external);
+    if (redraw) redraw();
+  }
+
+  void Session::agreed(const Tab& tab) {
+    if (tab->conflictPath!=tab->path) return;
+    tab->conflictPath.clear();
+    tab->external.reset();
+    tab->comparison.reset();
+    tab->notice.clear();
+    autosaveEvent(tab,AutosaveEvent::ConflictResolved);
+    if (redraw) redraw();
+  }
+
   void Session::erase(const Tab& tab) {
+    unfollow(*tab);
     std::erase(m_tabs, tab);
     if (tab->discarded && !tab->journal.empty()) {
       andromeda::runFileOpAsync([id = tab->journal] {
