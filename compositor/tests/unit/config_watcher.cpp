@@ -142,7 +142,128 @@ namespace {
     }
     return reloads >= expected;
   }
+
+  // A loaded config of a root file and two includes. `linked` puts the root in another folder, behind a symlink.
+  class WatchedConfig {
+  public:
+    explicit WatchedConfig(bool linked = false)
+        : m_base(
+              std::filesystem::temp_directory_path() / ("andromeda-config-watcher-writers-" + std::to_string(getpid()))
+          ) {
+      std::filesystem::remove_all(m_base);
+      std::filesystem::create_directories(m_base / "dotfiles");
+      std::filesystem::create_directories(m_base / "config");
+      if (linked) {
+        std::filesystem::create_symlink(m_base / "dotfiles/config.toml", root());
+      }
+      std::ofstream(root()) << rootText(5);
+      std::ofstream(include("one")) << "[appearance]\nborder_width = 2\n";
+      std::ofstream(include("two")) << "[appearance]\nouter_border_width = 2\n";
+      andromeda::configLoader().load(root().c_str());
+      m_loop = wl_event_loop_create();
+      m_watcher = std::make_unique<ConfigWatcher>(m_loop, [this] {
+        ++m_reloads;
+        (void)andromeda::configLoader().reload();
+        m_watcher->watch(andromeda::configStore().watchPaths());
+      });
+      m_watcher->watch(andromeda::configStore().watchPaths());
+    }
+
+    ~WatchedConfig() {
+      m_watcher.reset();
+      wl_event_loop_destroy(m_loop);
+      std::filesystem::remove_all(m_base);
+    }
+
+    WatchedConfig(const WatchedConfig&) = delete;
+    WatchedConfig& operator=(const WatchedConfig&) = delete;
+
+    static std::string rootText(int gap) {
+      return "[include]\nfiles = [\"one.toml\", \"two.toml\"]\n\n[layout]\ngap = " + std::to_string(gap) + '\n';
+    }
+    [[nodiscard]] std::filesystem::path root() const { return m_base / "config/config.toml"; }
+    [[nodiscard]] std::filesystem::path include(const std::string& name) const {
+      return m_base / "config" / (name + ".toml");
+    }
+
+    [[nodiscard]] int reloads() const { return m_reloads; }
+    bool reloaded(int times) { return dispatchUntil(m_loop, m_reloads, times); }
+    // Longer than a finished write waits for its reload.
+    void pause() {
+      const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
+      while (std::chrono::steady_clock::now() < end) {
+        wl_event_loop_dispatch(m_loop, 20);
+      }
+    }
+
+  private:
+    std::filesystem::path m_base;
+    wl_event_loop* m_loop = nullptr;
+    std::unique_ptr<ConfigWatcher> m_watcher;
+    int m_reloads = 0;
+  };
+
+  void writeInPieces(WatchedConfig& config) {
+    ConfigStore& store = andromeda::configStore();
+    std::ofstream stream(config.root());
+    config.pause();
+    stream << "[include]\nfiles = [\"one.toml\", \"two.toml\"]\n" << std::flush;
+    config.pause();
+    CHECK_EQ(config.reloads(), 0);
+    CHECK_EQ(store.config().layout.gap, 5);
+    stream << "[layout]\ngap = 9\n";
+    stream.close();
+    CHECK(config.reloaded(1));
+    CHECK_EQ(store.config().layout.gap, 9);
+  }
 } // namespace
+
+ANDROMEDA_TEST(aConfigWrittenInPiecesReloadsOnceItsWriterClosesIt) {
+  WatchedConfig config;
+  writeInPieces(config);
+}
+
+ANDROMEDA_TEST(aConfigBehindASymlinkReloadsOnceItsWriterClosesIt) {
+  WatchedConfig config(true);
+  writeInPieces(config);
+}
+
+ANDROMEDA_TEST(aNewFileRenamedOverTheConfigReloads) {
+  WatchedConfig config;
+  const std::filesystem::path fresh = config.root().string() + ".tmp";
+  std::ofstream(fresh) << WatchedConfig::rootText(9);
+  std::filesystem::rename(fresh, config.root());
+  CHECK(config.reloaded(1));
+  CHECK_EQ(andromeda::configStore().config().layout.gap, 9);
+}
+
+ANDROMEDA_TEST(aWriterThatKeepsTheConfigOpenStillGetsItsReload) {
+  WatchedConfig config;
+  std::ofstream stream(config.root());
+  stream << WatchedConfig::rootText(9) << std::flush;
+  CHECK(config.reloaded(1));
+  CHECK_EQ(andromeda::configStore().config().layout.gap, 9);
+
+  std::ofstream(config.include("one")) << "[appearance]\nborder_width = 7\n";
+  CHECK(config.reloaded(2));
+  CHECK_EQ(andromeda::configStore().config().appearance.borderWidth, 7);
+}
+
+ANDROMEDA_TEST(anIncludeStillBeingWrittenHoldsTheReloadOfTheOthers) {
+  WatchedConfig config;
+  std::ofstream slow(config.include("one"));
+  std::ofstream(config.include("two")) << "[appearance]\nouter_border_width = 6\n";
+  std::ofstream(config.root()) << WatchedConfig::rootText(9);
+  config.pause();
+  CHECK_EQ(config.reloads(), 0);
+  slow << "[appearance]\nborder_width = 7\n";
+  slow.close();
+  CHECK(config.reloaded(1));
+  const andromeda::Config& read = andromeda::configStore().config();
+  CHECK_EQ(read.layout.gap, 9);
+  CHECK_EQ(read.appearance.borderWidth, 7);
+  CHECK_EQ(read.appearance.outerBorderWidth, 6);
+}
 
 ANDROMEDA_TEST(anIncludedFileReloadsThroughASymlinkedConfigDirectory) {
   const SymlinkedConfigTree tree;

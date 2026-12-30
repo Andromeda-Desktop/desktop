@@ -1,6 +1,8 @@
 [Unit]
 Description=Andromeda desktop shell
 PartOf=andromeda-session.target
+# Stopping the compositor by hand stops the shell too; a compositor crash does not (its RestartMode=direct).
+PartOf=andromeda.service
 After=andromeda.socket
 # Above the six starts RestartSteps= allows in 10 s: the default limit of 5 would end the retries for good.
 StartLimitBurst=10

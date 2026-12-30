@@ -1,0 +1,5 @@
+option('tests', type: 'feature', description: 'Build the tests selected by each subproject')
+option('parts', type: 'array',
+  choices: ['shell', 'portal', 'calculator', 'editor', 'files', 'markup', 'notes', 'player', 'store', 'terminal', 'time',
+    'viewer', 'wallpaper'],
+  description: 'The subprojects to configure')

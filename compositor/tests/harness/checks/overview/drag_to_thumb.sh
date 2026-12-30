@@ -53,7 +53,7 @@ wait_title() {
 # probe <scale> <op> <predicate> [region in logical px]: bbox in logical px, or a pixel count.
 probe() {
   local scale=$1 op=$2 predicate=$3 region=${4:-}
-  grim -o HEADLESS-1 "$IMAGE"
+  grim -l 0 -o HEADLESS-1 "$IMAGE"
   if [[ -n $region ]]; then
     region=$(awk -v s="$scale" -v r="$region" 'BEGIN {
       split(r, a, /[x+]/); printf "%dx%d+%d+%d", a[1] * s, a[2] * s, a[3] * s, a[4] * s }')

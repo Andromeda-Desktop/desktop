@@ -762,7 +762,10 @@ void Application::openDisplay() {
             }
           },
   });
-  m_wayland.openDisplay();
+  if (!m_wayland.openDisplay()) {
+    m_wayland.setDisplayHooks({});
+    throw std::runtime_error("no Wayland display");
+  }
 }
 
 void Application::connectWayland() {
