@@ -206,6 +206,8 @@ namespace andromeda {
       // Before the Output exists: adding it to the layout advertises the name to clients, and it cannot change after.
       wlr_output_set_name(output, m_pendingOutputName.c_str());
     }
+    // After a sleep with a VT switch every screen is a new one, and its first modeset needs a renderer that works.
+    replaceLostRenderer();
     m_screens.add(std::make_unique<Output>(m_model, output));
     m_cursor->followLoginPlace();
     applyConfiguredMirrors();
@@ -433,6 +435,7 @@ namespace andromeda {
         self->scheduleLidHoldReconcile();
         if (event->mode == ZWLR_OUTPUT_POWER_V1_MODE_ON) {
           self->scheduleDisplayLayoutRestore();
+          self->checkFirstFrames();
         }
         self->syncScreenActivity();
         return;
@@ -645,6 +648,7 @@ namespace andromeda {
     if (lit) {
       // The restore skipped the panel's mode, scale and transform while it was dark.
       scheduleDisplayLayoutRestore();
+      checkFirstFrames();
     }
     std::vector<std::string> held;
     for (const auto& output : screens) {

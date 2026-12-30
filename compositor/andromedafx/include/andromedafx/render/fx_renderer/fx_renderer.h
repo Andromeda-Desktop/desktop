@@ -44,6 +44,9 @@ void fx_renderer_expect_frames(struct wlr_renderer* renderer);
 int64_t fx_renderer_busy_since_ns(struct wlr_renderer* renderer);
 // False while the render thread holds the GL context: no GL call may start on the caller's thread until a kick's done.
 bool fx_renderer_context_home(struct wlr_renderer* renderer);
+// The GPU context was reset or its video memory cleared: the caller replaces the renderer. A pass finds it by itself
+// and emits `lost`, but it fails, and with it the modeset that lights a screen. False while a frame holds the context.
+bool fx_renderer_context_lost(struct wlr_renderer* renderer);
 // Starts to link the RGBA/RGBX texture variants, and the glass ones when `glass`, on threads of its own: after an update
 // each takes up to 0.4 s. A draw waits only for the programs it uses. False when they all link on their first draw.
 bool fx_renderer_warm_programs(struct wlr_renderer* renderer, bool glass);

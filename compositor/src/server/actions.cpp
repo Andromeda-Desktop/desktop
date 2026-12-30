@@ -670,6 +670,9 @@ namespace andromeda {
       if (!changed) {
         return reject(error, "no enabled outputs");
       }
+      if (Powered) {
+        server.checkFirstFrames();
+      }
       return true;
     }
 
