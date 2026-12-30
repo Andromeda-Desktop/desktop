@@ -6,7 +6,8 @@
            wins), WaitRequest::status (0 only when every target was accepted and its file is still the version the
            tab saved), write and its completion in wait mode (no drafts, no autosave), requestClose/ask (Don't
            Save closes with the edits dropped), allowExit (closing the window completes every tab);
-           apps/editor/src/storage.cpp save (the expected version is checked as the file is replaced).
+           apps/editor/src/storage.cpp save (the expected version is checked as the file is replaced);
+           apps/editor/src/session.cpp reload (an unmodified tab reads a changed file again: nothing the user saved).
    Guard = "Shipped": the code. Guard = "NoVersionCheck": status trusts the saved version without reading the
    file again (must fail). *)
 EXTENDS Naturals
@@ -59,6 +60,13 @@ External(t) ==
   /\ disk' = [disk EXCEPT ![t] = [ver |-> @.ver + 1, by |-> "Other", rev |-> 0]]
   /\ UNCHANGED <<seq, modified, saved, writing, wrev, wprior, orig, closed, accepted>>
 
+\* A tab without unsaved edits reads the changed file again (Session::reload).
+Reload(t) ==
+  /\ ~closed[t] /\ ~writing[t] /\ ~modified[t] /\ disk[t].ver # orig[t]
+  /\ orig' = [orig EXCEPT ![t] = disk[t].ver]
+  /\ saved' = [saved EXCEPT ![t] = FALSE]
+  /\ UNCHANGED <<seq, modified, writing, wrev, wprior, disk, closed, accepted>>
+
 \* The tab closes (unmodified, or "Don't Save", or the window closes): complete() records what was accepted.
 Close(t) ==
   /\ ~closed[t] /\ ~writing[t]
@@ -66,7 +74,7 @@ Close(t) ==
   /\ accepted' = [accepted EXCEPT ![t] = IF saved[t] /\ ~modified[t] THEN orig[t] ELSE 0]
   /\ UNCHANGED <<seq, modified, saved, writing, wrev, wprior, disk, orig>>
 
-Next == \E t \in Targets : Edit(t) \/ Save(t) \/ SaveDone(t) \/ External(t) \/ Close(t)
+Next == \E t \in Targets : Edit(t) \/ Save(t) \/ SaveDone(t) \/ External(t) \/ Reload(t) \/ Close(t)
 
 Spec == Init /\ [][Next]_vars
 

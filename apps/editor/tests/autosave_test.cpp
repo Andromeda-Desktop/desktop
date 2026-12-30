@@ -45,11 +45,11 @@ namespace {
   // Event order: Edit, TimerFired, WriteStarted, WriteDone, WriteFailed, ExternalChange, ConflictResolved,
   // SettingOff, Close.
   constexpr const char* kExpected[5][9] = {
-    /* Idle     */ {"AI", "--", "WW", "--", "--", "--", "--", "II", "II"},
-    /* Armed    */ {"AI", "WI", "WW", "--", "--", "--", "--", "II", "II"},
+    /* Idle     */ {"AI", "--", "WW", "--", "--", "CC", "--", "II", "II"},
+    /* Armed    */ {"AI", "WI", "WW", "--", "--", "CC", "--", "II", "II"},
     /* Writing  */ {"WW", "--", "--", "AI", "FF", "CC", "--", "WW", "II"},
     /* Conflict */ {"CC", "--", "CC", "--", "CC", "CC", "AI", "CC", "II"},
-    /* Failed   */ {"AI", "--", "WW", "--", "--", "--", "--", "II", "II"},
+    /* Failed   */ {"AI", "--", "WW", "--", "--", "CC", "--", "II", "II"},
   };
 
   std::optional<Autosave> decode(char code) {
@@ -99,15 +99,16 @@ namespace {
           // Only the timer starts an autosave write, and only from Armed.
           if (next == Autosave::Writing && event == AutosaveEvent::TimerFired)
             check(state == Autosave::Armed && eligible == Eligibility::Yes, "timer write from " + what);
-          // A conflict is left only by the user's choice or by closing.
+          // A conflict is left only when the tab and its file agree again, or by closing.
           if (state == Autosave::Conflict && next && *next != Autosave::Conflict)
             check(event == AutosaveEvent::ConflictResolved || event == AutosaveEvent::Close, "left conflict: " + what);
           // Nothing turns the setting off into an armed or writing tab, and nothing leaves a closed tab live.
           if (event == AutosaveEvent::SettingOff && next) check(*next != Autosave::Armed, "armed by SettingOff");
           if (event == AutosaveEvent::Close) check(next == Autosave::Idle, "Close ends in Idle: " + what);
-          // Failure and conflict come only from a write that ended.
-          if (next == Autosave::Failed || (next == Autosave::Conflict && state != Autosave::Conflict))
-            check(state == Autosave::Writing, "failure or conflict without a write: " + what);
+          // Failure comes only from a write that ended, a conflict only from a foreign change to the file.
+          if (next == Autosave::Failed) check(state == Autosave::Writing, "failure without a write: " + what);
+          if (next == Autosave::Conflict && state != Autosave::Conflict)
+            check(event == AutosaveEvent::ExternalChange, "conflict without a foreign change: " + what);
         }
       }
     }

@@ -235,9 +235,9 @@ namespace viewer {
   } // namespace
 
   ViewerWindow::ViewerWindow(
-      AppLoop& loop, AppWindow& window, StateStore& state, RenderBudget& budget, TextShared& text
+      AppLoop& loop, AppWindow& window, StateStore& state, RenderBudget& budget, TextShared& text, FileWatcher& files
   )
-      : m_loop(loop), m_window(window), m_state(state), m_budget(budget), m_text(text) {
+      : m_loop(loop), m_window(window), m_state(state), m_budget(budget), m_text(text), m_files(files) {
     initText();
   }
 
@@ -293,6 +293,12 @@ namespace viewer {
     // The remembered page: its box is final once no rebuild for a new fit is pending.
     if (m_restorePage && m_scroll != nullptr && !rebuilding) {
       m_scrollOffset = pageTop(*m_restorePage);
+      if (const float shift = std::exchange(m_restoreShift, 0.0F); shift != 0.0F) {
+        m_scrollOffset = std::max(0.0F, m_scrollOffset + shift);
+      }
+      if (std::exchange(m_readAgain, false)) {
+        kLog.info("read again, at page {}", *m_restorePage + 1);
+      }
       if (const float down = std::exchange(m_restoreDown, 0.0F); down > 0.0F && *m_restorePage < m_model.pageCount()) {
         const float room = Tokens::spaceP40 * m_window.uiScale();
         m_scrollOffset = std::max(m_scrollOffset, m_model.pageBox(*m_restorePage).y0 + fromFile(*m_restorePage, {0.0F, down, 0.0F, down}).y0 * m_model.zoom() - room);
@@ -312,6 +318,7 @@ namespace viewer {
   }
 
   ViewerWindow::~ViewerWindow() {
+    unfollow();
     m_window.animations().cancel(m_arrowFade);
     resetColumn(); // its springs call into this document
     if (unsaved()) {
@@ -367,6 +374,9 @@ namespace viewer {
     m_pageText.clear();
     m_showText = false;
     dropHelper();
+    dropNext();
+    m_restoreShift = 0.0F;
+    m_readAgain = false;
     m_stamp.reset();
     m_pendingNote.reset();
     m_shapeFocus.reset();
@@ -465,6 +475,8 @@ namespace viewer {
     m_copiedDepth.reset();
     m_changing = 0;
     m_path = path;
+    m_keepPlace.reset();
+    follow();
     updateTitle();
     std::string failure;
     const auto kind = preview::kindForContentType(contentTypeOf(path, failure));
@@ -506,6 +518,7 @@ namespace viewer {
     m_mode = Mode::Error;
     m_error = std::move(reason);
     rebuild();
+    checkFile();
   }
 
   void ViewerWindow::unlock() {
@@ -640,6 +653,12 @@ namespace viewer {
   void ViewerWindow::showPdf() {
     m_mode = Mode::Pdf;
     restoreViewState();
+    if (const auto keep = std::exchange(m_keepPlace, std::nullopt); keep && !m_flowing && m_model.pageCount() > 0) {
+      const bool there = keep->first < m_model.pageCount();
+      m_restorePage = there ? keep->first : m_model.pageCount() - 1;
+      m_restoreShift = there ? keep->second : 0.0F;
+      m_readAgain = true;
+    }
     enterChapters();
     requestFields();
     requestSeals();
@@ -658,6 +677,7 @@ namespace viewer {
     } else {
       lookForUnsaved();
     }
+    checkFile(); // what was written while it opened
   }
 
   void ViewerWindow::setPhotoSet(const DocumentGroup& photos) {
@@ -695,16 +715,17 @@ namespace viewer {
     }
   }
 
-  void ViewerWindow::decodePhoto(const std::filesystem::path& path) {
+  void ViewerWindow::decodePhoto(const std::filesystem::path& path, std::optional<FileId> again) {
     m_decoding = path;
-    m_decoder.request(path.string(), kImageBox, kImageBox, [this, path, version = FileId::read(path)](preview::Pixels pixels) {
+    const std::optional<FileId> version = again ? again : FileId::read(path);
+    m_decoder.request(path.string(), kImageBox, kImageBox, [this, path, version, again](preview::Pixels pixels) {
       if (m_decoding != path) {
         return;
       }
       m_decoding.clear();
       const bool shown = path == m_path;
       if (pixels.width == 0) {
-        if (shown) {
+        if (shown && !again) {
           dropPhoto();
           fail(i18n::tr("viewer.errors.image-open"));
         }
@@ -713,7 +734,10 @@ namespace viewer {
       const auto width = static_cast<float>(pixels.width);
       const auto height = static_cast<float>(pixels.height);
       Photo photo{.path = path, .version = version, .pixels = std::move(pixels), .width = width, .height = height};
-      if (shown) {
+      if (shown && again) {
+        m_identity = version;
+        showPhoto(std::move(photo), m_photoPlace);
+      } else if (shown) {
         showPhoto(std::move(photo));
       } else {
         m_photoAhead = std::move(photo);
@@ -721,10 +745,10 @@ namespace viewer {
     });
   }
 
-  void ViewerWindow::showPhoto(Photo photo) {
+  void ViewerWindow::showPhoto(Photo photo, ZoomPan::Place place) {
     dropPhoto();
     m_photo = std::move(photo);
-    m_photoPlace = {.fits = true};
+    m_photoPlace = place;
     m_mode = Mode::Image;
     kLog.info("opened image {}x{}", m_photo.width, m_photo.height);
     if (m_reader && m_text.settings.selectInViewer) {
@@ -740,6 +764,7 @@ namespace viewer {
         decodePhoto(next);
       }
     }
+    checkFile(); // what was written while it was decoded
   }
 
   void ViewerWindow::dropPhoto() {
@@ -783,6 +808,7 @@ namespace viewer {
       ++m_generation;
       m_path = path;
       m_identity = FileId::read(m_path);
+      follow();
       m_photoDirection = direction;
       m_folderIndex = static_cast<std::size_t>(next);
       m_error.clear();
@@ -3141,6 +3167,12 @@ namespace viewer {
       if (generation == m_generation) {
         requestVisiblePages();
         updateTextShown();
+        // What a tab behind, or a sheet, made wait.
+        if (m_held) {
+          checkFile();
+        } else {
+          sayChanged();
+        }
       }
     });
     return root;
@@ -4546,6 +4578,7 @@ namespace viewer {
                 }
                 m_saving = false;
                 m_losses.saves = 0;
+                checkFile(); // what others wrote during the save was left alone until now
                 if (!ok) {
                   if (placed->other) {
                     askChanged(*placed->other, then);
@@ -4557,6 +4590,7 @@ namespace viewer {
                 if (copy) {
                   // The tab goes on with the copy: later saves go there, and the changed file is left alone.
                   m_path = placed->path;
+                  follow();
                   m_documentKey = documentKey(m_path);
                   if (m_kept) {
                     m_kept->forget();
@@ -4596,7 +4630,8 @@ namespace viewer {
   }
 
   void ViewerWindow::askChanged(const FileId& other, std::function<void()> then) {
-    kLog.info("not saved, {} changed on disk", m_path.string());
+    kLog.info("asking: {} changed on disk", m_path.string());
+    m_told = other;
     m_window.presentAlert(
         {.title = i18n::tr("viewer.save.changed", "name", m_path.filename().string()),
          .titleEllipsize = TextEllipsize::Middle,

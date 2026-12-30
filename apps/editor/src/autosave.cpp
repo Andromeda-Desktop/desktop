@@ -27,6 +27,7 @@ namespace editor {
     constexpr Row kIdle = row({
       {E::Edit, by(A::Armed, A::Idle)},
       {E::WriteStarted, always(A::Writing)},
+      {E::ExternalChange, always(A::Conflict)},
       {E::SettingOff, always(A::Idle)},
       {E::Close, always(A::Idle)},
     });
@@ -35,6 +36,7 @@ namespace editor {
       {E::Edit, by(A::Armed, A::Idle)},
       {E::TimerFired, by(A::Writing, A::Idle)},
       {E::WriteStarted, always(A::Writing)},
+      {E::ExternalChange, always(A::Conflict)},
       {E::SettingOff, always(A::Idle)},
       {E::Close, always(A::Idle)},
     });
@@ -48,7 +50,8 @@ namespace editor {
       {E::SettingOff, always(A::Writing)},
       {E::Close, always(A::Idle)},
     });
-    // Conflict: the file changed on disk. Only the user's choice (a write that replaces it) leaves it.
+    // Conflict: the file changed on disk. The user's choice (a write that replaces it) leaves it, and so does the file
+    // holding again what the tab holds.
     constexpr Row kConflict = row({
       {E::Edit, always(A::Conflict)},
       {E::WriteStarted, always(A::Conflict)},
@@ -62,6 +65,7 @@ namespace editor {
     constexpr Row kFailed = row({
       {E::Edit, by(A::Armed, A::Idle)},
       {E::WriteStarted, always(A::Writing)},
+      {E::ExternalChange, always(A::Conflict)},
       {E::SettingOff, always(A::Idle)},
       {E::Close, always(A::Idle)},
     });

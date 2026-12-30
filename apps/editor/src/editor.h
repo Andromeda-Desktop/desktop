@@ -230,7 +230,8 @@ namespace editor {
     [[nodiscard]] SideKey sideKey() const;
 
     WaitRequest* m_wait;
-    DirectoryWatcher m_dirs; // the settings and theme folders; before the members that watch it
+    DirectoryWatcher m_dirs; // the settings, theme and open files' folders; before the members that watch it
+    FileWatcher m_openFiles{m_dirs};
     ConfigFile m_config{"editor", m_dirs};
     desk::themes::ThemeStore m_themes{m_dirs};
     EditorSettings m_settings;
