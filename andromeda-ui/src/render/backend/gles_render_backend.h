@@ -177,11 +177,13 @@ private:
   void destroyGpuObjects();
   void abandonGpuObjects() noexcept;
 
+  GlSharedContext* m_shared = nullptr;
   EGLDisplay m_display = EGL_NO_DISPLAY;
   bool m_bufferAge = false;
   PFNEGLSWAPBUFFERSWITHDAMAGEKHRPROC m_swapWithDamage = nullptr;
   EGLConfig m_config = nullptr;
   EGLContext m_context = EGL_NO_CONTEXT;
+  bool m_ownsContext = false;
   int m_maxTextureSize = 0;
   bool m_viewportValid = false;
   std::uint32_t m_viewportWidth = 0;

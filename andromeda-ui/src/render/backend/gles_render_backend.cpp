@@ -339,10 +339,11 @@ void main() {
 } // namespace
 
 void GlesRenderBackend::initialize(GlSharedContext& shared) {
+  m_shared = &shared;
   m_display = shared.display();
   m_config = shared.config();
 
-  m_context = shared.createContext(shared.rootContext(), "render");
+  m_context = shared.acquireRenderContext(m_ownsContext);
   if (m_context == EGL_NO_CONTEXT) {
     throw std::runtime_error(
         std::format("eglCreateContext failed (EGL error 0x{:04x})", static_cast<unsigned>(eglGetError()))
@@ -740,13 +741,17 @@ void GlesRenderBackend::abandonAfterGraphicsReset() noexcept {
   if (m_display != EGL_NO_DISPLAY) {
     eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
   }
-  if (m_context != EGL_NO_CONTEXT && m_display != EGL_NO_DISPLAY) {
+  if (m_ownsContext && m_context != EGL_NO_CONTEXT && m_display != EGL_NO_DISPLAY) {
     eglDestroyContext(m_display, m_context);
+  } else if (m_shared != nullptr) {
+    m_shared->releaseRenderContext(m_context);
   }
 
+  m_shared = nullptr;
   m_display = EGL_NO_DISPLAY;
   m_config = nullptr;
   m_context = EGL_NO_CONTEXT;
+  m_ownsContext = false;
   m_maxTextureSize = 0;
 }
 
@@ -895,6 +900,13 @@ void GlesRenderBackend::renewContext(GlSharedContext& shared) {
     m_gpuTimer.reset();
   }
   if (GlesFramebuffer::count() > 0) {
+    return;
+  }
+
+  if (!m_ownsContext) {
+    shared.renewRootContext(m_context);
+    m_context = shared.rootContext();
+    forgetContextState();
     return;
   }
 
@@ -1739,12 +1751,16 @@ void GlesRenderBackend::cleanup() {
     eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
   }
 
-  if (m_context != EGL_NO_CONTEXT && m_display != EGL_NO_DISPLAY) {
+  if (m_ownsContext && m_context != EGL_NO_CONTEXT && m_display != EGL_NO_DISPLAY) {
     eglDestroyContext(m_display, m_context);
+  } else if (m_shared != nullptr) {
+    m_shared->releaseRenderContext(m_context);
   }
 
+  m_shared = nullptr;
   m_display = EGL_NO_DISPLAY;
   m_config = nullptr;
   m_context = EGL_NO_CONTEXT;
+  m_ownsContext = false;
   m_maxTextureSize = 0;
 }
