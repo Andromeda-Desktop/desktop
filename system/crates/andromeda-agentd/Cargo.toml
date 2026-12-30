@@ -21,11 +21,9 @@ png = "0.18"
 rustix = { workspace = true, features = ["net"] }
 serde.workspace = true
 serde_json.workspace = true
+tempfile = "3"
 tokio = { workspace = true, features = ["io-std", "net"] }
 zbus.workspace = true
-
-[dev-dependencies]
-tempfile = "3"
 
 [lints]
 workspace = true

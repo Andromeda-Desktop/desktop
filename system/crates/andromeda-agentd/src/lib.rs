@@ -1,9 +1,13 @@
 //! Agent broker: routes client calls to desktop providers and answers state queries from its cache.
 
+mod access;
+mod agents;
 mod client;
+mod desktop;
 pub mod front;
 pub mod idl;
 mod look;
+mod pictures;
 mod proto;
 mod provider;
 mod registry;
@@ -35,10 +39,23 @@ impl Broker {
 
     /// Serves clients on `listener` and links to the provider sockets in `runtime_dir`.
     pub async fn run(self, listener: UnixListener, runtime_dir: PathBuf) -> io::Result<()> {
-        tokio::try_join!(
-            client::serve(Arc::clone(&self.shared), listener, runtime_dir.clone().into()),
-            provider::watch(Arc::clone(&self.shared), runtime_dir),
-        )
-        .map(|_| ())
+        self.run_until(listener, runtime_dir, std::future::pending()).await
+    }
+
+    pub async fn run_until(
+        self,
+        listener: UnixListener,
+        runtime_dir: PathBuf,
+        shutdown: impl Future<Output = ()>,
+    ) -> io::Result<()> {
+        self.shared.agents.load();
+        let result = tokio::select! {
+            () = agents::wake_shell(&self.shared) => Ok(()),
+            result = client::serve(Arc::clone(&self.shared), listener, runtime_dir.clone().into()) => result,
+            result = provider::watch(Arc::clone(&self.shared), runtime_dir) => result,
+            () = shutdown => Ok(()),
+        };
+        self.shared.agents.drained().await;
+        result
     }
 }

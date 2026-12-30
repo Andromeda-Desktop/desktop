@@ -115,21 +115,32 @@ impl Frame {
         for (part, rect) in parts.iter_mut().filter(|p| draw(p)).zip(rects) {
             part.rect = rect;
             let (width, height) = size(rect, scale);
-            let rgb = self.rgb(rect, width, height);
-            let mut png = Vec::new();
-            let mut encoder = Encoder::new(&mut png, width, height);
-            encoder.set_color(ColorType::Rgb);
-            encoder.set_depth(BitDepth::Eight);
-            encoder.set_compression(Compression::Fast);
-            encoder.set_filter(Filter::Paeth);
-            let mut writer = encoder.write_header()?;
-            writer.write_image_data(&rgb)?;
-            writer.finish()?;
-            part.png = Some(BASE64_STANDARD.encode(png));
+            part.png = Some(BASE64_STANDARD.encode(self.png(rect, width, height)?));
             part.scale = Some(scale);
             pixels += width * height;
         }
         Ok(pixels)
+    }
+
+    pub fn preview(&self, budget: u32) -> Result<Vec<u8>> {
+        let rect = self.changes.popups.iter().try_fold(self.changes.content(), |r, p| r.union(p.rect))?;
+        let scale = fit(&[rect], self.scale.min(1.0), budget)?;
+        let (width, height) = size(rect, scale);
+        self.png(rect, width, height)
+    }
+
+    fn png(&self, rect: Rect, width: u32, height: u32) -> Result<Vec<u8>> {
+        let rgb = self.rgb(rect, width, height);
+        let mut png = Vec::new();
+        let mut encoder = Encoder::new(&mut png, width, height);
+        encoder.set_color(ColorType::Rgb);
+        encoder.set_depth(BitDepth::Eight);
+        encoder.set_compression(Compression::Fast);
+        encoder.set_filter(Filter::Paeth);
+        let mut writer = encoder.write_header()?;
+        writer.write_image_data(&rgb)?;
+        writer.finish()?;
+        Ok(png)
     }
 
     fn rgb(&self, rect: Rect, width: u32, height: u32) -> Vec<u8> {

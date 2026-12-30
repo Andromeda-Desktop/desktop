@@ -14,6 +14,7 @@ use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::sync::{mpsc, oneshot};
 
+use crate::agents::Agents;
 use crate::idl::{ActionEntry, SCHEMA_VERSION};
 use andromeda_rt::backoff::Backoff;
 use andromeda_rt::ipc::{Line, check_peer, read_line};
@@ -89,9 +90,13 @@ const RESYNC_DELAY_MAX: Duration = Duration::from_secs(5);
 const RESYNC_RESET_AFTER: Duration = Duration::from_secs(10);
 
 async fn link(shared: Arc<Shared>, path: PathBuf) {
+    serve(&shared, &path, &shared.agents).await;
+}
+
+pub async fn serve(shared: &Shared, path: &Path, agents: &Agents) {
     let mut resync = Backoff::new(RESYNC_DELAY_MIN, RESYNC_DELAY_MAX);
     loop {
-        let stream = match connect(&path).await {
+        let stream = match connect(path).await {
             Ok(stream) => stream,
             Err(e) => {
                 log::debug!("{}: {e}", path.display());
@@ -99,7 +104,7 @@ async fn link(shared: Arc<Shared>, path: PathBuf) {
             }
         };
         let started = Instant::now();
-        match session(&shared, stream, &path).await {
+        match session(shared, stream, path, agents).await {
             End::Closed => return,
             End::Resync => log::info!("{}: event out of order, reading a new snapshot", path.display()),
         }
@@ -137,7 +142,7 @@ struct HelloLine {
     actions: Vec<Value>,
 }
 
-async fn session(shared: &Arc<Shared>, stream: UnixStream, path: &Path) -> End {
+async fn session(shared: &Shared, stream: UnixStream, path: &Path, agents: &Agents) -> End {
     let (reader, mut writer) = stream.into_split();
     let mut reader = BufReader::new(reader);
     let mut buf = Vec::new();
@@ -167,7 +172,7 @@ async fn session(shared: &Arc<Shared>, stream: UnixStream, path: &Path) -> End {
     });
     let (close, mut closed) = oneshot::channel();
     let hello = Hello { provider: hello.provider, manifest_hash: hello.manifest_hash, actions };
-    let link = shared.register(hello, tx, close);
+    let link = shared.register(hello, path, tx, close);
     loop {
         let read = tokio::select! {
             next = read_line(&mut reader, &mut buf, MAX_LINE) => next,
@@ -191,6 +196,7 @@ async fn session(shared: &Arc<Shared>, stream: UnixStream, path: &Path) -> End {
         let seq = message.get("seq").and_then(Value::as_u64);
         match (message.get("op").and_then(Value::as_str), seq) {
             (Some("result"), _) => shared.complete(&link, message),
+            (Some("stop_agents"), _) => agents.pause_all(),
             (Some("snapshot"), Some(seq)) => match message.get("state") {
                 Some(Value::Object(state)) => shared.snapshot(&link, seq, state.clone()),
                 _ => log::warn!("{}: snapshot without a state object", path.display()),

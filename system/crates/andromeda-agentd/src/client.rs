@@ -1,16 +1,22 @@
+use std::collections::BTreeSet;
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures_util::{StreamExt, stream::FuturesUnordered};
 use serde_json::{Map, Value, json};
-use tokio::io::{AsyncWriteExt, BufReader};
+use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::unix::OwnedWriteHalf;
 use tokio::net::{UnixListener, UnixStream};
 
+use crate::agents::{Agents, Grant, Watcher, shell};
+use crate::desktop;
 use crate::idl::SCHEMA_VERSION;
-use andromeda_rt::ipc::{ClientSlots, Line, accept_peer, read_line};
+use crate::pictures::Pictures;
+use andromeda_rt::ipc::{Line, accept_peer, read_line};
 
-use crate::proto::{Code, MAX_LINE, err, error_object, failed};
+use crate::proto::{Code, MAX_LINE, err, error_object, failed, ok};
 use crate::registry::{Call, Route, Shared};
 
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(10);
@@ -22,62 +28,221 @@ const OPS_HINT: &str =
 const MAX_CLIENTS: usize = 64;
 
 pub async fn serve(shared: Arc<Shared>, listener: UnixListener, dir: Arc<Path>) -> io::Result<()> {
-    let slots = ClientSlots::new(MAX_CLIENTS);
+    let mut clients = FuturesUnordered::new();
     loop {
-        let peer = accept_peer(&listener).await?;
-        let Some(permit) = slots.try_acquire() else {
+        let peer = tokio::select! {
+            peer = accept_peer(&listener) => peer?,
+            _ = clients.next(), if !clients.is_empty() => continue,
+        };
+        if clients.len() >= MAX_CLIENTS {
             log::warn!("refused pid {}: {MAX_CLIENTS} clients connected", peer.pid);
             continue;
-        };
-        let shared = Arc::clone(&shared);
-        let dir = Arc::clone(&dir);
-        tokio::spawn(async move {
-            session(shared, peer.stream, dir).await;
-            drop(permit);
-        });
+        }
+        clients.push(session(&shared, peer.stream, peer.pid, &dir));
     }
 }
 
-async fn session(shared: Arc<Shared>, stream: UnixStream, dir: Arc<Path>) {
+async fn send(writer: &mut OwnedWriteHalf, reply: &Value) -> io::Result<()> {
+    writer.write_all(format!("{reply}\n").as_bytes()).await
+}
+
+async fn session(shared: &Arc<Shared>, stream: UnixStream, pid: i32, dir: &Path) -> io::Result<()> {
     let (reader, mut writer) = stream.into_split();
     let mut reader = BufReader::new(reader);
+    let mut pending = io::Cursor::new(Vec::new());
     let mut buf = Vec::new();
+    let mut registration = None;
+    let mut watcher: Option<Watcher<'_>> = None;
+    let mut pictures = None;
     loop {
-        let reply = match read_line(&mut reader, &mut buf, MAX_LINE).await {
-            Ok(Line::Complete) => handle(&shared, &buf, &dir).await,
-            Ok(Line::TooLong) => invalid(&format!("request line is longer than {MAX_LINE} bytes")),
-            Ok(Line::Eof) | Err(_) => return,
+        let line = {
+            let mut input = (&mut pending).chain(&mut reader);
+            let mut read = std::pin::pin!(read_line(&mut input, &mut buf, MAX_LINE));
+            if let Some(watch) = &mut watcher {
+                loop {
+                    tokio::select! {
+                        biased;
+                        result = &mut read => break result?,
+                        list = watch.next(shared) => {
+                            Pictures::refresh(&mut pictures, shared);
+                            send(&mut writer, &list).await?;
+                            if list["agents"].as_array().is_some_and(Vec::is_empty) { return Ok(()) }
+                        },
+                        picture = Pictures::next(&mut pictures, shared, dir) => send(&mut writer, &picture).await?,
+                    }
+                }
+            } else {
+                read.await?
+            }
         };
-        let mut line = reply.to_string();
-        line.push('\n');
-        if writer.write_all(line.as_bytes()).await.is_err() {
-            return;
+        let request: Value = match line {
+            Line::Complete => match serde_json::from_slice(&buf) {
+                Ok(value) => value,
+                Err(e) => {
+                    send(&mut writer, &invalid(&format!("request is not JSON: {e}"))).await?;
+                    continue;
+                }
+            },
+            Line::TooLong => {
+                send(&mut writer, &invalid(&format!("request line is longer than {MAX_LINE} bytes"))).await?;
+                continue;
+            }
+            Line::Eof => return Ok(()),
+        };
+        let op = request["op"].as_str().unwrap_or_default();
+        let reply = match op {
+            "watch_agents" if registration.is_none() && request.get("agent").is_none() && shell(pid) => {
+                watcher.insert(shared.agents.watch(shared)).snapshot(shared)
+            }
+            "answer" if watcher.is_some() => Agents::answer(shared, &request),
+            "pictures" if watcher.is_some() => Pictures::request(&mut pictures, shared, &request),
+            "watch_agents" | "answer" | "pictures" => {
+                err(Code::PermissionDenied, "only the watching shell can do that", "", "")
+            }
+            _ if watcher.is_some() => invalid("a watcher can only answer"),
+            "agent" if registration.is_none() => {
+                let name = request["name"].as_str().unwrap_or_default();
+                let agent = shared.agents.register(pid, name);
+                let reply = ok(json!({"agent":agent.id}));
+                registration = Some(agent);
+                reply
+            }
+            "agent" => err(Code::Conflict, "already registered", "", ""),
+            "access" | "act" | "state" | "help" => {
+                let id = request
+                    .get("agent")
+                    .map(|v| v.as_str().unwrap_or_default())
+                    .or_else(|| registration.as_ref().map(|r| r.id.as_str()));
+                let call = handle(shared, pid, id, op, &request, dir);
+                if op == "access" || registration.is_some() {
+                    tokio::select! {
+                        result = call => result,
+                        closed = disconnected(&mut reader,&mut pending) => return closed,
+                    }
+                } else {
+                    call.await
+                }
+            }
+            _ => invalid("unknown op"),
+        };
+        send(&mut writer, &reply).await?;
+    }
+}
+
+async fn disconnected(
+    reader: &mut (impl tokio::io::AsyncRead + Unpin),
+    pending: &mut io::Cursor<Vec<u8>>,
+) -> io::Result<()> {
+    let consumed = usize::try_from(pending.position()).map_err(io::Error::other)?;
+    pending.get_mut().drain(..consumed);
+    pending.set_position(0);
+    while reader.read_buf(pending.get_mut()).await? != 0 {
+        if pending.get_ref().len() > MAX_LINE + 1 {
+            return Err(io::Error::other("too many pending request bytes"));
         }
     }
+    Ok(())
 }
 
 fn invalid(message: &str) -> Value {
     err(Code::InvalidArgument, message, OPS_HINT, "andromeda help --json")
 }
 
-async fn handle(shared: &Shared, line: &[u8], dir: &Path) -> Value {
-    let request: Value = match serde_json::from_slice(line) {
-        Ok(request) => request,
-        Err(e) => return invalid(&format!("request is not JSON: {e}")),
+async fn handle(shared: &Arc<Shared>, pid: i32, id: Option<&str>, op: &str, request: &Value, dir: &Path) -> Value {
+    if op == "access" {
+        let Some(reason) = request["reason"].as_str() else { return invalid("access needs a reason") };
+        return Agents::access(shared, pid, id.unwrap_or_default(), reason).await;
+    }
+    let grant = match id.map(|id| Agents::grant(shared, pid, id)).transpose() {
+        Ok(grant) => grant,
+        Err(reply) => return reply,
     };
-    match request.get("op").and_then(Value::as_str) {
-        Some("act") => act(shared, &request, dir).await,
-        Some("state") => match request.get("path") {
-            None | Some(Value::Null) => shared.state(""),
-            Some(Value::String(path)) => shared.state(path),
+    let registry = grant.as_ref().map_or(shared, |g| &g.registry);
+    let windows = grant.as_ref().and_then(|g| g.windows.as_ref());
+    let display = grant.as_ref().and_then(|g| g.display.as_deref());
+    let reply = match op {
+        "act" => {
+            let action = request["action"].as_str().unwrap_or_default();
+            let target = request["args"]["id"].as_str();
+            if let Some(ids) = windows
+                && action != "window.list"
+            {
+                if !action.starts_with("window.") || target.is_none() {
+                    return err(Code::PermissionDenied, "only selected windows are available", "", "");
+                }
+                if let Some(window) = target
+                    && !ids.contains(window)
+                {
+                    return missing_window(window);
+                }
+            }
+            let reply = act(shared, request, dir, id, grant.as_ref()).await;
+            match windows {
+                Some(ids) => filter_reply(reply, ids, action, target),
+                None => reply,
+            }
+        }
+        "state" => match request.get("path") {
+            None | Some(Value::Null) => registry.state("", windows),
+            Some(Value::String(path)) => registry.state(path, windows),
             Some(_) => invalid("path must be a string"),
         },
-        Some("help") => shared.help(),
-        _ => invalid("op must be act, state or help"),
+        "help" => {
+            let mut reply = registry.help();
+            if display.is_some()
+                && let Some(actions) = reply["value"]["actions"].as_array_mut()
+            {
+                actions.push(desktop::OPEN.raw.clone());
+            }
+            reply
+        }
+        _ => invalid("unknown op"),
+    };
+    if let (Some(grant), Some(id)) = (grant, id)
+        && grant.changes.has_changed().unwrap_or(true)
+    {
+        return Agents::grant(shared, pid, id)
+            .err()
+            .unwrap_or_else(|| err(Code::Cancelled, "desktop access changed", "", ""));
     }
+    reply
 }
 
-async fn act(shared: &Shared, request: &Value, dir: &Path) -> Value {
+fn missing_window(id: &str) -> Value {
+    err(Code::NotFound, &format!("no window {id}"), "", "")
+}
+
+fn filter_reply(mut reply: Value, ids: &BTreeSet<String>, action: &str, target: Option<&str>) -> Value {
+    if reply["ok"] != true {
+        if reply["error"]["code"] == "not_found"
+            && let Some(id) = target
+        {
+            return missing_window(id);
+        }
+        reply["error"]["hint"] = "".into();
+        reply["error"]["example"] = "".into();
+        return reply;
+    }
+    let filter = |windows: &mut Value| {
+        if let Some(list) = windows.as_array_mut() {
+            list.retain(|w| w["id"].as_str().is_some_and(|id| ids.contains(id)));
+        } else {
+            *windows = json!([]);
+        }
+    };
+    if action == "window.list" {
+        filter(&mut reply["value"]);
+    }
+    let mut windows = reply["changed"].get_mut("windows").map(Value::take).unwrap_or_default();
+    reply["changed"] = json!({});
+    if windows.is_array() {
+        filter(&mut windows);
+        reply["changed"]["windows"] = windows;
+    }
+    reply
+}
+
+async fn act(shared: &Shared, request: &Value, dir: &Path, id: Option<&str>, grant: Option<&Grant>) -> Value {
     let Some(action) = request.get("action").and_then(Value::as_str) else {
         return invalid("act needs an action name");
     };
@@ -87,14 +252,44 @@ async fn act(shared: &Shared, request: &Value, dir: &Path) -> Value {
         Some(Value::Object(args)) => args,
         Some(_) => return invalid("args must be an object"),
     };
-    match shared.route(action, args) {
-        Ok(Route::Provider(call)) => invoke(shared, action, call).await,
-        Ok(Route::Look(link, gate)) => crate::look::run(shared, link, gate, dir, args).await.unwrap_or_else(|e| e),
-        Err(reply) => reply,
+    if action == "app.open"
+        && let Some(display) = grant.and_then(|g| g.display.as_deref())
+    {
+        return desktop::open(dir, display, args).await;
+    }
+    let registry = grant.map_or(shared, |g| &g.registry);
+    let route = match registry.route(action, args) {
+        Ok(route) => route,
+        Err(reply) => return reply,
+    };
+    if let (Some(id), Some(grant), Some(window)) = (id, grant, args.get("id").and_then(Value::as_str))
+        && action.starts_with("window.")
+        && action != "window.list"
+    {
+        shared.agents.acted(id, grant, window);
+    }
+    match route {
+        Route::Provider(call) => invoke(registry, action, call).await,
+        Route::Look(link, gate) => crate::look::run(registry, link, gate, dir, args, grant).await.unwrap_or_else(|e| e),
     }
 }
 
-pub async fn invoke(shared: &Shared, action: &str, mut call: Call) -> Value {
+struct Pending<'a> {
+    shared: &'a Shared,
+    call: Call,
+}
+
+impl Drop for Pending<'_> {
+    fn drop(&mut self) {
+        if !self.call.reply.is_terminated() {
+            self.shared.cancel(&self.call);
+        }
+    }
+}
+
+pub async fn invoke(shared: &Shared, action: &str, call: Call) -> Value {
+    let mut pending = Pending { shared, call };
+    let call = &mut pending.call;
     let unavailable = |message: &str| {
         err(Code::Unavailable, message, "retry when the provider is back", &format!("andromeda act {action}"))
     };
@@ -102,7 +297,6 @@ pub async fn invoke(shared: &Shared, action: &str, mut call: Call) -> Value {
         Ok(Ok(result)) => reply_from(result),
         Ok(Err(_)) => unavailable(&format!("provider {} closed during the call", call.link.provider)),
         Err(_) => {
-            shared.cancel(&call);
             unavailable(&format!("provider {} sent no result in {} s", call.link.provider, CALL_TIMEOUT.as_secs()))
         }
     }

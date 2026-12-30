@@ -34,13 +34,19 @@ pub async fn run(command: &str, args: &[String], socket: &Path) -> i32 {
 
 /// One request on a connection of its own, so calls that wait hold up no other.
 async fn ask(socket: &Path, request: &Value) -> Result<Value> {
-    let stream = UnixStream::connect(socket)
+    exchange(&mut connect(socket).await?, request).await
+}
+
+async fn connect(socket: &Path) -> Result<UnixStream> {
+    UnixStream::connect(socket)
         .await
-        .with_context(|| format!("no agent broker listens on {}; {START_HINT}", socket.display()))?;
-    let (reader, mut writer) = stream.into_split();
-    writer.write_all(format!("{request}\n").as_bytes()).await?;
+        .with_context(|| format!("no agent broker listens on {}; {START_HINT}", socket.display()))
+}
+
+async fn exchange(stream: &mut UnixStream, request: &Value) -> Result<Value> {
+    stream.write_all(format!("{request}\n").as_bytes()).await?;
     let mut line = String::new();
-    BufReader::new(reader).read_line(&mut line).await?;
+    BufReader::new(stream).read_line(&mut line).await?;
     serde_json::from_str(&line).context("the agent broker closed the connection")
 }
 

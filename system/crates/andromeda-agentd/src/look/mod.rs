@@ -8,7 +8,7 @@ use std::sync::{Arc, LazyLock};
 use anyhow::ensure;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use tokio::sync::Mutex;
+use tokio::sync::Semaphore;
 use tokio::task::spawn_blocking;
 
 use crate::client;
@@ -162,12 +162,52 @@ async fn query(shared: &Shared, link: &LinkId, action: &str, args: &Map<String, 
     Ok(reply["value"].take())
 }
 
+pub type Preview = Result<Option<(i64, Vec<u8>)>, Value>;
+
+pub async fn preview(
+    shared: Arc<Shared>,
+    id: String,
+    dir: std::path::PathBuf,
+    budget: u32,
+    since: Option<i64>,
+) -> Preview {
+    let (link, gate) = shared.preview(&id).ok_or_else(|| unavailable("no capture provider"))?;
+    let mut args = Map::from_iter([("id".into(), Value::String(id))]);
+    if let Some(rev) = since {
+        args.insert("since".into(), rev.into());
+        args.insert("wait_ms".into(), 8000.into());
+    }
+    let changes: Changes = serde_json::from_value(query(&shared, &link, CHANGES, &args).await?).map_err(unavailable)?;
+    changes.validate().map_err(unavailable)?;
+    if since == Some(changes.rev) {
+        return Ok(None);
+    }
+    args.remove("since");
+    args.remove("wait_ms");
+    let capture = gate.acquire_owned().await.map_err(unavailable)?;
+    // A capture already sent must consume its file even if the shell stops watching.
+    tokio::spawn(async move {
+        let _capture = capture;
+        let value = query(&shared, &link, CAPTURE, &args).await?;
+        spawn_blocking(move || {
+            let frame = frame::Frame::open(&dir, value)?;
+            anyhow::Ok(Some((frame.changes.rev, frame.preview(budget)?)))
+        })
+        .await
+        .map_err(unavailable)?
+        .map_err(unavailable)
+    })
+    .await
+    .map_err(unavailable)?
+}
+
 pub async fn run(
     shared: &Shared,
     link: LinkId,
-    gate: Arc<Mutex<()>>,
+    gate: Arc<Semaphore>,
     dir: &Path,
     args: &Map<String, Value>,
+    grant: Option<&crate::agents::Grant>,
 ) -> Result<Value, Value> {
     let invalid = |reason: &str| err(Code::InvalidArgument, reason, "see window.look in help", &ENTRY.example());
     let request: Request = serde_json::from_value(Value::Object(args.clone())).map_err(|e| invalid(&e.to_string()))?;
@@ -189,7 +229,10 @@ pub async fn run(
         return Ok(changes.reply(&[], 0));
     }
 
-    let _capture = gate.lock().await;
+    let _capture = gate.acquire().await.map_err(unavailable)?;
+    if grant.is_some_and(|g| g.changes.has_changed().unwrap_or(true)) {
+        return Err(unavailable("desktop access changed"));
+    }
     forwarded.remove("wait_ms");
     let value = query(shared, &link, CAPTURE, &forwarded).await?;
     let previous = shared.history(&link, &request.id, None);

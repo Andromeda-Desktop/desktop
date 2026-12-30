@@ -1,15 +1,18 @@
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Map, Value, json};
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{Semaphore, mpsc, oneshot, watch};
 
+use crate::agents::Agents;
 use crate::idl::ActionEntry;
 use crate::look::{self, History};
 use crate::proto::{Code, closest, err, failed, ok};
 
 /// Registry, router table and state cache of all providers.
 pub struct Shared {
+    pub agents: Agents,
     inner: Mutex<Inner>,
     changes: watch::Sender<u64>,
 }
@@ -29,12 +32,17 @@ struct Provider {
 }
 
 impl Provider {
+    fn windows(&self) -> &[Value] {
+        match &self.link {
+            Link::Online(Online { cache: Cache::Synced { state, .. }, .. }) => {
+                state.get("windows").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default()
+            }
+            _ => &[],
+        }
+    }
+
     fn window_ids(&self) -> impl Iterator<Item = &str> {
-        let windows = match &self.link {
-            Link::Online(Online { cache: Cache::Synced { state, .. }, .. }) => state.get("windows"),
-            _ => None,
-        };
-        windows.and_then(Value::as_array).into_iter().flatten().filter_map(|w| w.get("id")?.as_str())
+        self.windows().iter().filter_map(|w| w.get("id")?.as_str())
     }
 }
 
@@ -44,11 +52,12 @@ enum Link {
 }
 
 struct Online {
+    path: PathBuf,
     id: u64,
     manifest_hash: String,
     tx: mpsc::UnboundedSender<String>,
     pending: HashMap<String, oneshot::Sender<Value>>,
-    capture: Arc<tokio::sync::Mutex<()>>,
+    capture: Arc<Semaphore>,
     cache: Cache,
     _close: oneshot::Sender<()>,
 }
@@ -67,7 +76,7 @@ pub struct LinkId {
 
 pub enum Route {
     Provider(Call),
-    Look(LinkId, Arc<tokio::sync::Mutex<()>>),
+    Look(LinkId, Arc<Semaphore>),
 }
 
 pub struct Call {
@@ -88,6 +97,10 @@ pub struct Hello {
 }
 
 impl Inner {
+    fn windows(&self) -> BTreeSet<String> {
+        self.providers.values().flat_map(Provider::window_ids).map(str::to_owned).collect()
+    }
+
     fn online(&mut self, link: &LinkId) -> Option<&mut Online> {
         match self.providers.get_mut(&link.provider).map(|p| &mut p.link) {
             Some(Link::Online(online)) if online.id == link.id => Some(online),
@@ -111,7 +124,7 @@ impl Inner {
 
 impl Shared {
     pub fn new() -> Self {
-        Self { inner: Mutex::default(), changes: watch::Sender::new(0) }
+        Self { agents: Agents::default(), inner: Mutex::default(), changes: watch::Sender::new(0) }
     }
 
     pub fn subscribe(&self) -> watch::Receiver<u64> {
@@ -122,20 +135,71 @@ impl Shared {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn changed(&self) {
+    fn changed(&self, inner: &Inner, before: &BTreeSet<String>) {
+        if !before.is_empty() {
+            for id in before.difference(&inner.windows()) {
+                self.agents.window_closed(id);
+            }
+        }
         self.changes.send_modify(|n| *n += 1);
     }
 
-    pub fn register(&self, hello: Hello, tx: mpsc::UnboundedSender<String>, close: oneshot::Sender<()>) -> LinkId {
+    pub fn compositor_socket(&self, prefix: &str) -> Option<PathBuf> {
+        let inner = self.lock();
+        let Link::Online(online) = &inner.providers.get("compositor")?.link else { return None };
+        let socket = online.path.file_name()?.to_str()?.strip_prefix("andromeda-provider-")?;
+        Some(online.path.with_file_name(format!("{prefix}{socket}")))
+    }
+
+    pub fn picker(&self) -> Value {
+        self.lock().providers.values().flat_map(Provider::windows).filter_map(|w| {
+            let id = w["id"].as_str()?;
+            Some(json!({"id":id,"app_id":w["app_id"].as_str().unwrap_or_default(),"title":w["title"].as_str().unwrap_or_default()}))
+        }).collect()
+    }
+
+    pub fn picture_window(&self, last: Option<&str>, ids: Option<&BTreeSet<String>>) -> Option<String> {
+        let inner = self.lock();
+        let mut focused = None;
+        for w in inner.providers.values().flat_map(Provider::windows) {
+            let Some(id) = w["id"].as_str() else { continue };
+            if ids.is_some_and(|ids| !ids.contains(id)) {
+                continue;
+            }
+            if Some(id) == last {
+                return Some(id.to_owned());
+            }
+            if w["focused"] == true {
+                focused = Some(id.to_owned());
+            }
+        }
+        focused
+    }
+
+    pub fn app(&self, id: &str) -> Option<String> {
+        self.lock().providers.values().flat_map(Provider::windows).find(|w| w["id"] == id)?["app_id"]
+            .as_str()
+            .map(str::to_owned)
+    }
+
+    pub fn register(
+        &self,
+        hello: Hello,
+        path: &Path,
+        tx: mpsc::UnboundedSender<String>,
+        close: oneshot::Sender<()>,
+    ) -> LinkId {
         let mut inner = self.lock();
+        let before = inner.windows();
         inner.next_link += 1;
         let id = inner.next_link;
         let online = Online {
+            path: path.to_owned(),
             id,
             manifest_hash: hello.manifest_hash,
             tx,
             pending: HashMap::new(),
-            capture: Arc::default(),
+            capture: Arc::new(Semaphore::new(1)),
             cache: Cache::AwaitingSnapshot,
             _close: close,
         };
@@ -143,21 +207,23 @@ impl Shared {
         if let Some(Provider { link: Link::Online(old), .. }) = inner.providers.insert(hello.provider.clone(), new) {
             inner.windows.retain(|(link, ..)| *link != old.id);
         }
-        drop(inner);
-        self.changed();
+        self.changed(&inner, &before);
         LinkId { provider: hello.provider, id }
     }
 
     pub fn snapshot(&self, link: &LinkId, seq: u64, state: Map<String, Value>) {
-        if let Some(online) = self.lock().online(link) {
+        let mut inner = self.lock();
+        let before = inner.windows();
+        if let Some(online) = inner.online(link) {
             online.cache = Cache::Synced { seq, state };
         }
-        self.changed();
+        self.changed(&inner, &before);
     }
 
     /// Applies an event as a JSON merge patch (RFC 7386). Anything but the next seq takes the provider offline.
     pub fn event(&self, link: &LinkId, seq: u64, delta: &Value) -> Seq {
         let mut inner = self.lock();
+        let before = inner.windows();
         let Some(online) = inner.online(link) else { return Seq::InOrder };
         let applied = match (&mut online.cache, delta) {
             (Cache::Synced { seq: last, state }, Value::Object(patch)) if seq == *last + 1 => {
@@ -170,8 +236,7 @@ impl Shared {
         if !applied {
             set_offline(&mut inner, link);
         }
-        drop(inner);
-        self.changed();
+        self.changed(&inner, &before);
         if applied { Seq::InOrder } else { Seq::Gap }
     }
 
@@ -186,8 +251,23 @@ impl Shared {
     }
 
     pub fn offline(&self, link: &LinkId) {
-        set_offline(&mut self.lock(), link);
-        self.changed();
+        let mut inner = self.lock();
+        let before = inner.windows();
+        set_offline(&mut inner, link);
+        self.changed(&inner, &before);
+    }
+
+    pub fn preview(&self, id: &str) -> Option<(LinkId, Arc<Semaphore>)> {
+        let inner = self.lock();
+        inner.providers.iter().find_map(|(name, p)| {
+            let Link::Online(online) = &p.link else { return None };
+            if !p.window_ids().any(|w| w == id)
+                || ![look::CHANGES, look::CAPTURE].iter().all(|action| p.actions.iter().any(|a| a.name == *action))
+            {
+                return None;
+            }
+            Some((LinkId { provider: name.clone(), id: online.id }, Arc::clone(&online.capture)))
+        })
     }
 
     pub fn route(&self, action: &str, args: &Map<String, Value>) -> Result<Route, Value> {
@@ -282,8 +362,17 @@ impl Shared {
     }
 
     /// Answers from the cache only. Path segments name object keys, or entity ids inside a list.
-    pub fn state(&self, path: &str) -> Value {
+    pub fn state(&self, path: &str, ids: Option<&BTreeSet<String>>) -> Value {
         let inner = self.lock();
+        if let Some(ids) = ids {
+            let windows: Vec<_> = inner
+                .providers
+                .values()
+                .flat_map(Provider::windows)
+                .filter(|w| w["id"].as_str().is_some_and(|id| ids.contains(id)))
+                .collect();
+            return select_state(path, &[&Map::from_iter([("windows".into(), json!(windows))])], &[]);
+        }
         let mut synced = Vec::new();
         let mut unsynced = Vec::new();
         for (name, provider) in &inner.providers {
@@ -292,43 +381,7 @@ impl Shared {
                 _ => unsynced.push(name.as_str()),
             }
         }
-        let mut segments = path.split('.').filter(|s| !s.is_empty());
-        let Some(first) = segments.next() else {
-            let mut all = Map::new();
-            for state in synced.iter().rev() {
-                all.extend(state.iter().map(|(k, v)| (k.clone(), v.clone())));
-            }
-            return ok(Value::Object(all));
-        };
-        let Some(mut node) = synced.iter().find_map(|s| s.get(first)) else {
-            if !unsynced.is_empty() {
-                return err(
-                    Code::Unavailable,
-                    &format!("no state for {first} while {} is not connected", unsynced.join(", ")),
-                    "the state comes back when the provider connects and sends a snapshot",
-                    &format!("andromeda state {path}"),
-                );
-            }
-            return missing(path, first, synced.iter().flat_map(|s| s.keys().map(String::as_str)));
-        };
-        for segment in segments {
-            let next = match node {
-                Value::Object(map) => {
-                    map.get(segment).ok_or_else(|| missing(path, segment, map.keys().map(String::as_str)))
-                }
-                Value::Array(list) => {
-                    list.iter().find(|e| e.get("id").and_then(Value::as_str) == Some(segment)).ok_or_else(|| {
-                        missing(path, segment, list.iter().filter_map(|e| e.get("id").and_then(Value::as_str)))
-                    })
-                }
-                _ => Err(missing(path, segment, [])),
-            };
-            match next {
-                Ok(n) => node = n,
-                Err(e) => return e,
-            }
-        }
-        ok(node.clone())
+        select_state(path, &synced, &unsynced)
     }
 
     pub fn help(&self) -> Value {
@@ -353,6 +406,45 @@ impl Shared {
         }
         ok(json!({ "providers": providers, "actions": actions }))
     }
+}
+
+fn select_state(path: &str, synced: &[&Map<String, Value>], unsynced: &[&str]) -> Value {
+    let mut segments = path.split('.').filter(|s| !s.is_empty());
+    let Some(first) = segments.next() else {
+        let mut all = Map::new();
+        for state in synced.iter().rev() {
+            all.extend(state.iter().map(|(k, v)| (k.clone(), v.clone())));
+        }
+        return ok(Value::Object(all));
+    };
+    let Some(mut node) = synced.iter().find_map(|s| s.get(first)) else {
+        if !unsynced.is_empty() {
+            return err(
+                Code::Unavailable,
+                &format!("no state for {first} while {} is not connected", unsynced.join(", ")),
+                "the state comes back when the provider connects and sends a snapshot",
+                &format!("andromeda state {path}"),
+            );
+        }
+        return missing(path, first, synced.iter().flat_map(|s| s.keys().map(String::as_str)));
+    };
+    for segment in segments {
+        let next = match node {
+            Value::Object(map) => {
+                map.get(segment).ok_or_else(|| missing(path, segment, map.keys().map(String::as_str)))
+            }
+            Value::Array(list) => list
+                .iter()
+                .find(|e| e.get("id").and_then(Value::as_str) == Some(segment))
+                .ok_or_else(|| missing(path, segment, list.iter().filter_map(|e| e.get("id").and_then(Value::as_str)))),
+            _ => Err(missing(path, segment, [])),
+        };
+        match next {
+            Ok(n) => node = n,
+            Err(e) => return e,
+        }
+    }
+    ok(node.clone())
 }
 
 fn set_offline(inner: &mut Inner, link: &LinkId) {

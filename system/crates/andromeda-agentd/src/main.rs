@@ -20,10 +20,7 @@ fn main() -> anyhow::Result<()> {
     listener.set_nonblocking(true)?;
     andromeda_rt::run(andromeda_rt::BLOCKING_THREADS, |shutdown| async move {
         let listener = tokio::net::UnixListener::from_std(listener)?;
-        tokio::select! {
-            result = Broker::default().run(listener, dir) => Ok(result?),
-            () = shutdown.cancelled() => Ok(()),
-        }
+        Ok(Broker::default().run_until(listener, dir, shutdown.cancelled()).await?)
     })
 }
 
