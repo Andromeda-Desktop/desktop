@@ -93,6 +93,10 @@ public:
   // The user opened the app again while it runs (macOS: a Dock click or a Finder open with no visible window).
   // Wayland has no such event: a second start reaches the app through its single instance.
   virtual void setReopenCallback(std::function<void()> /*reopen*/) {}
+  // The interface size the user picked, from the window system; nullopt where it names none. Known once connect()
+  // returns, and kept across a reconnect.
+  [[nodiscard]] virtual std::optional<double> interfaceScale() const noexcept { return std::nullopt; }
+  virtual void setInterfaceScaleCallback(std::function<void(double scale)> /*changed*/) {}
   // How the app must end when the system asks it to quit (macOS: Cmd+Q, the Dock's Quit, a logout).
   enum class Quit : std::uint8_t {
     Loop, // end through the event loop, as a signal does
