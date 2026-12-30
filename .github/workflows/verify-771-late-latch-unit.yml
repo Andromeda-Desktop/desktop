@@ -1,0 +1,35 @@
+# Temporary verification carrier. Never merge or publish from this branch.
+name: verify-771-late-latch-unit
+on:
+  push:
+    branches: [verify/771-late-latch-unit]
+    paths: [".github/workflows/verify-771-late-latch-unit.yml"]
+permissions:
+  contents: read
+jobs:
+  late-latch:
+    runs-on: ubuntu-latest
+    container: ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel
+    timeout-minutes: 40
+    steps:
+      - name: Dependencies
+        run: pacman -Syu --noconfirm --needed git just ccache zstd
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify carrier is one workflow atop production head
+        run: |
+          git config --global --add safe.directory "$PWD"
+          test "$(git rev-parse HEAD^)" = dfa9f67154d5d749fa6687b79b28cb911767361c
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD)" = .github/workflows/verify-771-late-latch-unit.yml
+      - name: Build dependencies
+        run: |
+          source pkg/PKGBUILD
+          pacman -S --noconfirm --needed "${makedepends[@]}"
+      - name: Existing late-latch C++ unit
+        working-directory: compositor
+        run: |
+          just configure debug
+          meson configure build-debug -Dtests=enabled
+          meson test -C build-debug --print-errorlogs late-latch
