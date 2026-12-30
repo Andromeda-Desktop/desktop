@@ -105,9 +105,16 @@ def test_rule_3_transitive_and_real_edges():
     calc = affected_files("apps/calculator/src/main.cpp")
     assert calc == {"all": False, "reason": "", "modules": ["apps/calculator"]}, calc
 
-    # Real edges reported by tools/module-check.py beyond docs/modules.toml.
-    assert "compositor" in affected_files("andromeda-ui/src/a.cpp")["modules"]
-    assert "apps/notes" in affected_files("shell/src/a.cpp")["modules"]
+    # An edge the sources hold beyond docs/modules.toml, as tools/module-check.py reports it.
+    sys.path.insert(0, str(ROOT / "tools"))
+    import affected
+
+    check = affected.load_module_check()
+    held = affected.build_reverse_deps(
+        check.ROOT, check, {"motion": {"deps": []}, "system": {"deps": []}}, [],
+        [("system/src/main.rs", os.path.join(check.ROOT, "motion/ease.h"))],
+    )
+    assert affected.expand_affected(["motion"], held) == ["motion", "system"], held
 
 
 def test_rule_4_all_triggers():
