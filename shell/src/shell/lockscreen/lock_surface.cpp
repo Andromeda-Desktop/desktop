@@ -4,6 +4,7 @@
 #include "widgets/placed_widgets.h"
 
 #include "core/shared_worker.h"
+#include "compositors/compositor_detect.h"
 #include "compositors/screencopy_capture.h"
 #include "config/accessibility_settings.h"
 #include "core/files/resource_paths.h"
@@ -1050,10 +1051,15 @@ void LockSurface::startExitTransition() {
     return;
   }
 
-  if (m_transitionPhase != TransitionPhase::Disabled && m_transitionCaptureTexture.id == 0) {
+  // Our compositor fades the last frame over the desktop as it is now (LockSurface::fadeOut there). A transition of this
+  // surface could only end on the picture taken when the session locked.
+  const bool compositorFades = compositors::isAndromeda();
+  if (compositorFades) {
+    cancelTransitionAnimation();
+  } else if (m_transitionPhase != TransitionPhase::Disabled && m_transitionCaptureTexture.id == 0) {
     (void)ensureTransitionCaptureTexture();
   }
-  if (m_transitionPhase == TransitionPhase::Disabled || m_transitionCaptureTexture.id == 0) {
+  if (compositorFades || m_transitionPhase == TransitionPhase::Disabled || m_transitionCaptureTexture.id == 0) {
     m_transitionPhase = TransitionPhase::ExitComplete;
     notifyTransitionStateChanged();
     return;

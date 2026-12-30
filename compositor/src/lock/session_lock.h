@@ -42,6 +42,8 @@ namespace andromeda {
     void setHiddenForTest(bool hidden);
     void focus();
     void configure();
+    // The session is unlocked: its last frame fades over the desktop, which is there already and takes the input.
+    void fadeOut() const;
 
     // The clock's glass follows what lies behind it (GlassMask).
     int pollBackdrop();

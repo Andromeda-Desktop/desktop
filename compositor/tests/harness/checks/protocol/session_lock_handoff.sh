@@ -79,6 +79,13 @@ fi
 echo unlock >&"$first_fd"
 wait_for_line "$first_log" unlocked
 wait "$first_pid"
+# The last lock frames fade over the desktop; a capture sees the desktop alone from the first frame.
+for output in HEADLESS-1 HEADLESS-2; do
+  image="$ANDROMEDA_RUNTIME_DIR/unlocked-$output.png"
+  grim -o "$output" "$image"
+  assert_pixel "$image" 85 119 170 "a capture after the unlock did not see the desktop on $output"
+  grep -q "lock screen fades on $output" "$ANDROMEDA_LOG" || { echo "no fade on $output"; exit 1; }
+done
 exec {first_fd}>&-
 
 timeout_log="$ANDROMEDA_RUNTIME_DIR/lock-timeout.log"
