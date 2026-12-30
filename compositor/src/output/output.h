@@ -224,6 +224,8 @@ namespace andromeda {
     [[nodiscard]] bool desktopEnabled() const { return m_desktopEnabled; }
     // A configured-state run is queued or waits for its render-thread submit.
     [[nodiscard]] bool configuredWorkPending() const;
+    // The login screen's last picture covers this output: its cross into the desktop has not begun.
+    [[nodiscard]] bool holdsLoginPicture() const { return heldFrameTimerArmed(m_heldFramePhase); }
     // Part of the desktop and powered: a target for windows, focus, and rules.
     [[nodiscard]] bool onDesktop() const;
     // Theme switch (dsk_shell_v1 freeze_frame / thaw_frame): what the output does with the snapshot for `serial`.
@@ -355,6 +357,9 @@ namespace andromeda {
     // frame: some frames after the last lock ends, the cursor goes back to its plane.
     void restoreCursorPlane();
 #ifdef ANDROMEDA_TEST_IPC
+    // Harness-only: a headless output has no picture of a login screen to hold. False when it could not make one.
+    bool holdLoginPictureForTest();
+    void releaseLoginPictureForTest() { advanceHeldFrame(HeldFrameEvent::TimerFired); }
     // Harness-only: synthesize the plane sample a headless backend cannot produce.
     void setSyntheticPlaneCursorForTest(
         double x, double y, bool visible, std::uintptr_t image, int width, int height, int hotspotX, int hotspotY

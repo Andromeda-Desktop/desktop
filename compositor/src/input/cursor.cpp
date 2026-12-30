@@ -1051,6 +1051,15 @@ namespace andromeda {
     const auto* event = static_cast<const wlr_pointer_button_event*>(data);
     const uint32_t button = event->button;
     const bool pressed = event->state == WL_POINTER_BUTTON_STATE_PRESSED;
+    if (self->m_context.requests.desktopCovered()) {
+      const bool swallowed = std::erase(self->m_swallowedButtons, button) > 0;
+      if (pressed) {
+        self->m_swallowedButtons.push_back(button);
+      }
+      if (pressed || swallowed) {
+        return;
+      }
+    }
     // Before the button is delivered, so a drag of hover to click has let go when a real button arrives.
     if (HoverClicker* hover = self->m_context.parts.hoverClicker.get(); hover != nullptr) {
       hover->button(event->pointer, button, pressed);
@@ -1085,7 +1094,20 @@ namespace andromeda {
   }
 
   void Cursor::onAxis(Cursor* self, void* data) {
-    self->handleAxis(data);
+    if (!self->m_context.requests.desktopCovered()) {
+      self->handleAxis(data);
+    }
+  }
+
+  void Cursor::moveOverLoginPicture(wlr_input_device* device, double dx, double dy) {
+    noteActivity();
+    m_context.requests.notifyMotionActivity();
+    if (m_activeXcursorName.empty()) {
+      setXcursor("default");
+    }
+    wlr_cursor_move(m_cursor, device, dx, dy);
+    m_context.parts.magnifier->pointerMoved(false);
+    forwardEffectPointer();
   }
 
   void Cursor::onFrame(Cursor* self, void* /*data*/) {
@@ -1094,6 +1116,10 @@ namespace andromeda {
 
   void Cursor::handleMotion(void* data) {
     auto* event = static_cast<wlr_pointer_motion_event*>(data);
+    if (m_context.requests.desktopCovered()) {
+      moveOverLoginPicture(&event->pointer->base, event->delta_x, event->delta_y);
+      return;
+    }
     noteActivity();
     m_context.requests.notifyMotionActivity();
 
@@ -1141,6 +1167,13 @@ namespace andromeda {
 
   void Cursor::handleMotionAbsolute(void* data) {
     auto* event = static_cast<wlr_pointer_motion_absolute_event*>(data);
+    if (m_context.requests.desktopCovered()) {
+      double lx = 0;
+      double ly = 0;
+      wlr_cursor_absolute_to_layout_coords(m_cursor, &event->pointer->base, event->x, event->y, &lx, &ly);
+      moveOverLoginPicture(&event->pointer->base, lx - m_cursor->x, ly - m_cursor->y);
+      return;
+    }
     noteActivity();
     m_context.requests.notifyMotionActivity();
     if (m_activeConstraint != nullptr && !constraintSurfaceActive()) {
@@ -2507,19 +2540,27 @@ namespace andromeda {
   }
 
   void Cursor::onTabletToolAxis(Cursor* self, void* data) {
-    self->handleTabletToolAxis(data);
+    if (!self->m_context.requests.desktopCovered()) {
+      self->handleTabletToolAxis(data);
+    }
   }
 
   void Cursor::onTabletToolProximity(Cursor* self, void* data) {
-    self->handleTabletToolProximity(data);
+    if (!self->m_context.requests.desktopCovered()) {
+      self->handleTabletToolProximity(data);
+    }
   }
 
   void Cursor::onTabletToolTip(Cursor* self, void* data) {
-    self->handleTabletToolTip(data);
+    if (!self->m_context.requests.desktopCovered()) {
+      self->handleTabletToolTip(data);
+    }
   }
 
   void Cursor::onTabletToolButton(Cursor* self, void* data) {
-    self->handleTabletToolButton(data);
+    if (!self->m_context.requests.desktopCovered()) {
+      self->handleTabletToolButton(data);
+    }
   }
 
   void Cursor::onToolDestroy(TabletToolState* watch, void* /*data*/) {
@@ -3094,7 +3135,7 @@ namespace andromeda {
   }
 
   void Cursor::setPointerFocus(wlr_surface* surface, double sx, double sy, uint32_t timeMsec) {
-    if (surface == nullptr) {
+    if (surface == nullptr || m_context.requests.desktopCovered()) {
       clearPointerFocus();
       return;
     }
@@ -3167,6 +3208,9 @@ namespace andromeda {
   }
 
   bool Cursor::refreshPointerContents(const Output* output) {
+    if (m_context.requests.desktopCovered()) {
+      return false;
+    }
     // A waiting scene refocus checks for itself whether the content under the pointer has settled.
     if (m_sceneRefocus == SceneRefocus::Waiting) {
       setSceneRefocus(SceneRefocus::Queued);

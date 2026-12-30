@@ -277,6 +277,7 @@ namespace andromeda {
     if (m_sessionLock != nullptr) {
       m_sessionLock->forgetOutput(output->wlr());
     }
+    const bool heldLoginPicture = output->holdsLoginPicture();
     m_screens.remove(*output);
     if (!m_sessionState.stopping()) {
       m_magnifier->outputsChanged();
@@ -299,6 +300,11 @@ namespace andromeda {
     }
     updateOutputManagerConfig();
     if (!m_sessionState.stopping()) {
+      if (heldLoginPicture) {
+        loginPictureLeft();
+        // Before the refocus below, which takes the window under the pointer.
+        giveLoginFocus();
+      }
       m_focus->refocusAfterUnplug();
     }
     // Scratchpad and pinned views rehome without going through setWorkspace.

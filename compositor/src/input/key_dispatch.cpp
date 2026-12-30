@@ -34,6 +34,7 @@
 #include <algorithm>
 #include <ctime>
 #include <optional>
+#include <set>
 #include <span>
 #include <utility>
 
@@ -83,6 +84,7 @@ namespace andromeda {
     const auto take = [this](KeyStage slot, KeyResult (KeyDispatch::*stage)(KeyEvent&)) {
       m_pipeline.set(slot, [this, stage](KeyEvent& event) { return (this->*stage)(event); });
     };
+    take(KeyStage::BeforeDesktop, &KeyDispatch::beforeDesktopStage);
     take(KeyStage::AccessibilityFilter, &KeyDispatch::accessibilityStage);
     take(KeyStage::LargeText, &KeyDispatch::largeTextStage);
     take(KeyStage::HeldShortcut, &KeyDispatch::heldShortcutStage);
@@ -134,6 +136,7 @@ namespace andromeda {
     if (parts.largeText != nullptr) {
       parts.largeText->reset();
     }
+    std::erase_if(m_keysBeforeDesktop, [&keyboard](const auto& key) { return key.first == &keyboard; });
     m_context.keyboards.remove(&keyboard);
     // Last: it can take the accessibility keyboard away, which comes back through here.
     if (physical && parts.assistKeyboard != nullptr) {
@@ -194,13 +197,14 @@ namespace andromeda {
       }
       return;
     }
-    if (!keyboard.virtualDevice() && m_context.parts.eisInput != nullptr) {
+    const bool covered = m_context.requests.desktopCovered();
+    if (!keyboard.virtualDevice() && m_context.parts.eisInput != nullptr && !covered) {
       m_context.parts.eisInput->updateModifiers(keyboard.wlr()->modifiers);
     }
     m_context.keyboards.rememberInputSource(keyboard);
     keyboard.cancelRepeat();
     m_context.requests.notifyIdleActivity();
-    wlr_input_method_keyboard_grab_v2* grab = activeInputMethodGrab(keyboard);
+    wlr_input_method_keyboard_grab_v2* grab = covered ? nullptr : activeInputMethodGrab(keyboard);
     if (grab != nullptr) {
       wlr_input_method_keyboard_grab_v2_set_keyboard(grab, keyboard.wlr());
       wlr_input_method_keyboard_grab_v2_send_modifiers(grab, &keyboard.wlr()->modifiers);
@@ -372,6 +376,37 @@ namespace andromeda {
     } else {
       wlr_seat_keyboard_notify_modifiers(m_context.parts.seat->wlr(), &modifiers);
     }
+  }
+
+  KeyResult KeyDispatch::beforeDesktopStage(KeyEvent& event) {
+    Keyboard& keyboard = *event.keyboard;
+    const std::pair<const Keyboard*, uint32_t> key{&keyboard, event.keycode};
+    const bool covered = m_context.requests.desktopCovered();
+    if (event.state == WL_KEYBOARD_KEY_STATE_RELEASED) {
+      if (m_keysBeforeDesktop.erase(key) == 0) {
+        return KeyResult::Pass;
+      }
+      keyboard.consumed().erase(event.keycode);
+      return KeyResult::Consume;
+    }
+    if (!covered) {
+      return KeyResult::Pass;
+    }
+    m_context.requests.notifyInputActivity();
+    // The keyboard's enter lists every held key that is not consumed.
+    keyboard.consumed().insert(event.keycode);
+    m_keysBeforeDesktop.insert(key);
+    const xkb_keysym_t* syms = nullptr;
+    const int count = xkb_state_key_get_syms(keyboard.wlr()->xkb_state, event.keycode + 8, &syms);
+    for (int i = 0; i < count; ++i) {
+      if (m_context.keybinds.handleVtSwitch(syms[i], m_context.keyboards.modifiers(true))) {
+        // Every release lands on the other VT.
+        m_keysBeforeDesktop.clear();
+        m_context.keyboards.forgetConsumedKeycodes();
+        break;
+      }
+    }
+    return KeyResult::Consume;
   }
 
   KeyResult KeyDispatch::accessibilityStage(KeyEvent& event) {

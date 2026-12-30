@@ -332,6 +332,8 @@ namespace andromeda {
 
     void handleMotion(void* data);
     void handleMotionAbsolute(void* data);
+    // The pointer's picture moves, and nothing under it hears of that.
+    void moveOverLoginPicture(wlr_input_device* device, double dx, double dy);
     void handleButton(void* data);
     void handleAxis(void* data);
     // Step through the tabs of the bar under the pointer by the wheel's notches. False when no bar that takes the

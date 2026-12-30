@@ -73,6 +73,7 @@ namespace andromeda {
     static nlohmann::json animationCaptureFail(Server& server, std::string_view arg);
     static nlohmann::json lockKeysForTest(Server& server, std::string_view arg);
     static nlohmann::json lockHideForTest(Server& server, std::string_view arg);
+    static nlohmann::json loginPictureForTest(Server& server, std::string_view arg);
     static nlohmann::json seatKeyForTest(Server& server, std::string_view arg);
     static nlohmann::json touchForTest(Server& server, std::string_view arg);
     static nlohmann::json lidForTest(Server& server, std::string_view arg);

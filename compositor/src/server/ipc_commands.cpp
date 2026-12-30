@@ -1952,6 +1952,23 @@ namespace andromeda {
     return nlohmann::json{{"ok", nullptr}};
   }
 
+  nlohmann::json IpcCommands::loginPictureForTest(Server& server, std::string_view arg) {
+    if (arg != "hold" && arg != "show") {
+      return nlohmann::json{{"err", "expected hold or show"}};
+    }
+    for (const auto& output : server.outputs()) {
+      if (arg == "show") {
+        output->releaseLoginPictureForTest();
+      } else if (!output->holdLoginPictureForTest()) {
+        return nlohmann::json{{"err", "no picture to hold"}};
+      }
+    }
+    if (arg == "hold") {
+      server.keyboards().clearFocus();
+    }
+    return nlohmann::json{{"ok", nullptr}};
+  }
+
   nlohmann::json IpcCommands::lockKeysForTest(Server& server, std::string_view arg) {
     if (arg != "caps" && arg != "none") {
       return nlohmann::json{{"err", "expected caps or none"}};
@@ -2335,6 +2352,9 @@ namespace andromeda {
        IpcCommandGroup::Harness, true, &IpcCommands::animationCaptureFail, nullptr},
       {"lock-hide-test", "<on|off>", "hide the lock surfaces from the scene, so their frame callbacks go unanswered",
        IpcCommandGroup::Harness, true, &IpcCommands::lockHideForTest, nullptr},
+      {"login-picture-test", "<hold|show>",
+       "cover the desktop as the login screen's last picture does, or cross into the desktop (harness only)",
+       IpcCommandGroup::Harness, true, &IpcCommands::loginPictureForTest, nullptr},
       {"lock-keys-test", "<caps|none>",
        "set the lock-key state sent to the shell, as a physical keyboard would (harness only)",
        IpcCommandGroup::Harness, true, &IpcCommands::lockKeysForTest, nullptr},
