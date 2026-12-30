@@ -1,18 +1,14 @@
 # The unit suites and every headless E2E script in the Ubuntu container (tools/ubuntu-e2e.sh), on GitHub instead of
 # a developer machine. Started by hand: `just e2e-ci [name...]`.
-name: e2e
+name: Verify 770 shipped Link window and desktop E2E
 
+# Verification-only carrier; not part of PR #770.
 on:
-  workflow_dispatch:
-    inputs:
-      names:
-        description: "tests/e2e script names, space separated; empty runs every script"
-        required: false
-        default: ""
-      shards:
-        description: "Runners to split the scripts over: 1, 2, 3, 4 or 8; empty: 8 for every script, 1 for named ones"
-        required: false
-        default: ""
+  push:
+    branches:
+      - 'verify/e2e-link-window-770-60836126'
+    paths:
+      - '.github/workflows/e2e.yml'
 
 concurrency:
   group: e2e-${{ github.ref }}
@@ -21,7 +17,7 @@ concurrency:
 # The images and the build cache are kept in the repo's registry (tools/ubuntu-image.sh).
 permissions:
   contents: read
-  packages: write
+  packages: read
 
 jobs:
   e2e:
@@ -31,7 +27,7 @@ jobs:
       fail-fast: false
       matrix:
         # Every shard builds from the cache: waiting for a build job would queue for a runner twice.
-        shard: ${{ fromJSON('{"1":["1/1"],"2":["1/2","2/2"],"3":["1/3","2/3","3/3"],"4":["1/4","2/4","3/4","4/4"],"8":["1/8","2/8","3/8","4/8","5/8","6/8","7/8","8/8"]}')[inputs.shards || (inputs.names == '' && '8' || '1')] }}
+        shard: ['1/1']
     env:
       CI_REGISTRY: ghcr.io/andromeda-desktop/desktop-ci
       GH_TOKEN: ${{ github.token }}
@@ -40,6 +36,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
+          fetch-depth: 2
+      - name: Verify exact PR source and workflow-only carrier
+        run: |
+          test "$(git rev-parse HEAD^)" = 60836126c8c3cf0b8f4dccf19b17857f531ffe81
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD)" = .github/workflows/e2e.yml
+      - name: Check installed header layout
+        run: bash andromeda-app-kit/tests/install_headers.sh andromeda-app-kit/tools/install-headers.sh c++
       # Without a login the run builds everything itself.
       - name: Log in to ghcr.io
         continue-on-error: true
@@ -73,26 +76,20 @@ jobs:
           ls -l /dev/dri /sys/class/drm
       - name: E2E
         env:
-          NAMES: ${{ inputs.names }}
+          NAMES: link_desk_mirror link_app
           UBUNTU_E2E_SHARD: ${{ matrix.shard }}
           UBUNTU_BUILD_LINKER: mold
           UBUNTU_BUILD_DEBUG_INFO: "0"
         # NAMES splits into script names.
-        run: UBUNTU_BUILD_CPUS=$(nproc) tools/ubuntu-e2e.sh 26.04 $NAMES
-        id: e2e
-      # A run that compiled more than 300 files (5 %) itself, or built Link or the Rust helpers anew, leaves them for the next one, whatever its tests said.
-      - name: Keep the build cache
-        # always(): without it GitHub skips the step after a failed one, and some script nearly always fails.
-        if: always() && contains(fromJSON('["success", "failure"]'), steps.e2e.outcome) && startsWith(matrix.shard, '1/')
-        continue-on-error: true
-        env:
-          LINK_TARGET_RESTORED: ${{ steps.cache.outputs.link-target }}
-          HELPERS_RESTORED: ${{ steps.cache.outputs.helpers }}
         run: |
-          misses=$(cat "$HOME/$CACHE/ccache-misses" || echo 0)
-          if [[ $misses -gt 300 || $HELPERS_RESTORED != true || ( $LINK_TARGET_RESTORED != true && -d $HOME/$CACHE/cache/link-target/debug ) ]]; then
-            tools/ci-cache.sh push e2e-26.04 "$HOME/$CACHE/cache"
-          fi
+          set -o pipefail
+          UBUNTU_BUILD_CPUS=$(nproc) tools/ubuntu-e2e.sh 26.04 $NAMES | tee "$RUNNER_TEMP/link-results.log"
+        id: e2e
+      - name: Require both Link scenarios to pass, not skip
+        if: always() && (steps.e2e.outcome == 'success' || steps.e2e.outcome == 'failure')
+        run: |
+          grep -Fx 'pass link_app' "$RUNNER_TEMP/link-results.log"
+          grep -Fx 'pass link_desk_mirror' "$RUNNER_TEMP/link-results.log"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
