@@ -5,6 +5,7 @@
 #include "render/core/renderer.h"
 #include "render/core/texture_manager.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/files/tab_strip.h"
 
 #include <algorithm>
@@ -46,7 +47,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(tab_strip) {
   StubRenderer renderer;
   AnimationManager animations;
   TabStrip strip;

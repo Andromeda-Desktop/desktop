@@ -40,12 +40,19 @@ EOF
 cat > "$tmp/meson-info/intro-tests.json" << EOF
 [{"name": "where-check", "cmd": ["/usr/bin/bash", "$root/tools/where.sh"], "depends": []},
  {"name": "bad", "cmd": ["$tmp/bad"], "depends": []},
- {"name": "read_aloud", "cmd": ["$tmp/read_aloud_test"], "depends": ["read_aloud_test@exe"]}]
+ {"name": "read_aloud", "cmd": ["$tmp/test-core-accessibility", "read_aloud"], "depends": ["group@exe"]},
+ {"name": "voice_typing", "cmd": ["$tmp/test-core-accessibility", "voice_typing"], "depends": ["group@exe"]},
+ {"name": "test_symbol_clashes", "cmd": ["/usr/bin/python3", "tools/test-symbol-clashes.py", "$tmp/test-core-accessibility"], "depends": ["group@exe"]}]
 EOF
 cat > "$tmp/meson-info/intro-targets.json" << EOF
-[{"id": "read_aloud_test@exe", "target_sources": [{"sources": ["$root/shell/tests/read_aloud_test.cpp"]}]}]
+[{"id": "group@exe", "name": "test-core-accessibility", "filename": ["$tmp/test-core-accessibility"],
+  "target_sources": [{"sources": ["$root/shell/tests/read_aloud_test.cpp", "$root/shell/tests/voice_typing_test.cpp"]}]}]
 EOF
 cat >> "$tmp/map.toml" << 'EOF'
+[[feature]]
+name = "one test in a group"
+build = "shell"
+test = "shell/tests/read_aloud_test.cpp"
 [[feature]]
 name = "folder a test comes from"
 build = "shell"
@@ -89,6 +96,7 @@ expect "script no test calls" 3 "verify script no test calls: NOT RUN (build she
 expect "folder of another module" 3 "verify folder of another module: NOT RUN (build shell, tools/tests is not part of the shell module)"
 expect "nothing named" 4 "verify nothing named: NO TEST (build shell)"
 expect "cannot run here" 77 "verify cannot run here: SKIPPED (build shell, e2e skip: no test device here)"
+expect "one test in a group" 0 "verify one test in a group: PASS (build shell, test shell read_aloud: 1 passed)"
 expect "folder a test comes from" 0 "verify folder a test comes from: PASS (build shell, test shell: 1 passed)"
 expect "folder no test comes from" 3 "verify folder no test comes from: NOT RUN (build shell, no test of the shell suite comes from shell/data)"
 exit "$fail"

@@ -1,4 +1,5 @@
 #include "calendar/calendar_reminders.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -54,7 +55,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(calendar_reminders) {
   bool ok = true;
 
   // ---- normalizeReminderLeads ----

@@ -1,4 +1,5 @@
 #include "shell/desktop/cards/photo_card_model.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cmath>
@@ -211,7 +212,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(photo_card_model) {
   testSettingsParsing();
   testMaskPaths();
   testCropClamping();

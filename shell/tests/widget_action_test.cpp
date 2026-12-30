@@ -6,6 +6,7 @@
 #include "bar/widget_gesture.h"
 #include "shell/settings/settings_control_factory.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/controls/input.h"
 
 #include <array>
@@ -328,7 +329,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(widget_action) {
   testGestureKeys();
   testButtonAndScrollMapping();
   testActionGrammar();

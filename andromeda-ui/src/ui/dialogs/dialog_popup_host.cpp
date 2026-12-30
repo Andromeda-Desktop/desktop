@@ -69,6 +69,16 @@ void DialogPopupHost::closeChildPopups() {
   }
 }
 
+void DialogPopupHost::followParent() {
+  if (m_parentSurface == nullptr) {
+    return;
+  }
+  m_parentEnding = m_parentSurface->ending().connect([this, parent = m_parentSurface] {
+    cancel();
+    popup_return::endOver(parent); // the cancel's own way out is a popup of the same parent
+  });
+}
+
 void DialogPopupHost::initializeBase(Display& display, const UiSettings& settings, RenderContext& renderContext) {
   m_display = &display;
   m_uiSettings = &settings;
@@ -153,6 +163,7 @@ bool DialogPopupHost::openPopup(std::uint32_t width, std::uint32_t height) {
     return false;
   }
   popup_chrome::setContentInputRegion(*m_surface, m_chrome);
+  followParent();
   return true;
 }
 
@@ -197,6 +208,7 @@ bool DialogPopupHost::openPopupAsChild(PopupSurfaceConfig config, const PopupPar
     return false;
   }
   popup_chrome::setContentInputRegion(*m_surface, m_chrome);
+  followParent();
   return true;
 }
 
@@ -240,6 +252,7 @@ void DialogPopupHost::destroyPopup() {
     m_attachedToHost = false;
   }
   m_pointerInside = false;
+  m_parentEnding.disconnect();
   m_parentSurface = nullptr;
   m_inputDispatcher.setTextInputContext(nullptr, nullptr);
   m_inputDispatcher.setSceneRoot(nullptr);

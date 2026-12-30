@@ -1,5 +1,6 @@
 #include "shell/network/qr_scan.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdint>
 #include <string>
@@ -39,7 +40,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(qr_scan) {
   {
     const auto payload = qr_scan::parsePayload(
         R"({"kind":"wifi","ssid":"CafeNet","security":"wpa","password":"hunter2hunter","hidden":false})"

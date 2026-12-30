@@ -9,7 +9,9 @@
 #include "core/deferred_call.h"
 #include "tests/clipboard_fake_compositor.h"
 #include "tests/test_deferred.h"
+#include "tests/test_main.h"
 
+#include <csignal>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -20,6 +22,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <sys/resource.h>
 #include <vector>
 
 namespace {
@@ -333,9 +336,129 @@ namespace {
     gFake = nullptr;
   }
 
+  using Texts = std::vector<std::string>;
+
+  // Runs `body` with a service on the store in `stateHome`, once its open has ended, and returns the history it shows.
+  template <typename Body> Texts withStore(const fs::path& stateHome, const fs::path& keyFile, Body body) {
+    ::setenv("ANDROMEDA_STATE_HOME", stateHome.c_str(), 1);
+    security::SecretStore store{std::make_unique<UnavailableSecretBackend>()};
+    security::StorageKeyProvider keys{store};
+    ClipboardService clipboard{keys};
+    keys.setChangeCallback([&clipboard] { clipboard.syncPersistence(); });
+    (void)clipboard.bind(&gManager, &fakeOps(), gSeat);
+    keys.configure(StorageKeySource::File, keyFile.string(), false);
+    const auto settle = [&clipboard] { return runDeferredUntil([&clipboard] { return !clipboard.persistenceBusy(); }); };
+    expect(settle(), "the store did not open", 0);
+    body(clipboard);
+    expect(settle(), "the changes did not settle", 0);
+    Texts texts;
+    for (const auto& entry : clipboard.history()) {
+      texts.push_back(entry.textPreview);
+    }
+    return texts;
+  }
+
+  void copyText(ClipboardService& clipboard, std::string_view text) {
+    static int offers[16] = {};
+    static std::size_t next = 0;
+    simulateCopy(clipboard, &offers[next++ % std::size(offers)], "text/plain;charset=utf-8", {text.begin(), text.end()});
+  }
+
+  // A saved history that cannot be read stays as it is while the user copies, and comes back once it can be read. Clear
+  // all replaces it.
+  void runUnreadableStore(const fs::path& root, const fs::path& keyFile) {
+    FakeCompositor fake;
+    gFake = &fake;
+    const auto nothing = [](ClipboardService&) {};
+    for (const bool damaged : {false, true}) {
+      const fs::path stateHome = root / (damaged ? "damaged" : "unreadable");
+      const fs::path index = stateHome / "andromeda/shell/clipboard/index.enc";
+      const fs::path aside = stateHome / "aside";
+      const auto breakIndex = [&] {
+        fs::rename(index, aside);
+        if (damaged) {
+          std::ofstream(index) << std::string(200, 'x');
+        } else {
+          fs::create_directory(index); // a read of it fails, for root too
+        }
+      };
+      const auto repairIndex = [&] {
+        fs::remove(index);
+        fs::rename(aside, index);
+      };
+      (void)withStore(stateHome, keyFile, [](ClipboardService& clipboard) {
+        copyText(clipboard, "one");
+        copyText(clipboard, "two");
+      });
+
+      breakIndex();
+      const auto merged = withStore(stateHome, keyFile, [&](ClipboardService& clipboard) {
+        expect(clipboard.persistenceState() != ClipboardPersistenceState::Ready, "a broken index opened", 0);
+        copyText(clipboard, "three");
+        (void)runDeferredUntil([&clipboard] { return !clipboard.persistenceBusy(); });
+        expect(!damaged || fs::file_size(index) == 200, "a copy wrote over an index that was not read", 0);
+        repairIndex();
+        clipboard.syncPersistence();
+      });
+      expect(merged == Texts{"three", "two", "one"}, "a copy replaced an unread history", 0);
+      expect(withStore(stateHome, keyFile, nothing) == merged, "the copy was not saved with the history", 0);
+      const auto payloads = fs::directory_iterator(index.parent_path() / "entries");
+      expect(std::ranges::distance(payloads) == 3, "a copy deleted what an unread history holds", 0);
+
+      if (damaged) {
+        breakIndex();
+        (void)withStore(stateHome, keyFile, [](ClipboardService& clipboard) {
+          copyText(clipboard, "before");
+          clipboard.clearHistory();
+          copyText(clipboard, "after");
+        });
+        expect(withStore(stateHome, keyFile, nothing) == Texts{"after"}, "a clear did not replace a damaged index", 0);
+      }
+    }
+    gFake = nullptr;
+  }
+
+  // A clear made between the reports of two failed writes is written.
+  void runClearAfterFailure(const fs::path& root, const fs::path& keyFile) {
+    FakeCompositor fake;
+    gFake = &fake;
+    const fs::path stateHome = root / "clear-after-failure";
+    (void)withStore(stateHome, keyFile, [](ClipboardService& clipboard) {
+      copyText(clipboard, "one");
+      copyText(clipboard, "secret");
+      (void)runDeferredUntil([&clipboard] { return !clipboard.persistenceBusy(); });
+      rlimit whole{};
+      (void)::getrlimit(RLIMIT_FSIZE, &whole);
+      const rlimit full{.rlim_cur = 1, .rlim_max = whole.rlim_max};
+      const auto previous = std::signal(SIGXFSZ, SIG_IGN);
+      (void)::setrlimit(RLIMIT_FSIZE, &full);
+      (void)clipboard.promoteEntry(1);
+      (void)clipboard.promoteEntry(1);
+      std::vector<std::function<void()>> reports;
+      const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+      while (reports.size() < 2 && std::chrono::steady_clock::now() < deadline) {
+        pollfd wake{.fd = DeferredCall::wakeFd(), .events = POLLIN, .revents = 0};
+        (void)::poll(&wake, 1, 100);
+        DeferredCall::drainWakeFd();
+        for (auto& call : DeferredCall::takePending()) {
+          reports.push_back(std::move(call));
+        }
+      }
+      (void)::setrlimit(RLIMIT_FSIZE, &whole);
+      (void)std::signal(SIGXFSZ, previous);
+      if (expect(reports.size() == 2, "the two writes did not report", 0)) {
+        reports[0]();
+        clipboard.clearHistory();
+        reports[1]();
+      }
+    });
+    expect(withStore(stateHome, keyFile, [](ClipboardService&) {}).empty(), "a clear after a failed write was skipped", 0);
+    gFake = nullptr;
+  }
+
 } // namespace
 
-int main() {
+TEST_MAIN(clipboard_persistence_model) {
   if (!security::initializeSecurityPrimitives()) {
     std::println(stderr, "clipboard_persistence_model_test: libsodium init failed");
     return 1;
@@ -351,6 +474,8 @@ int main() {
   }
   runNotUtf8(root, keyFile);
   runClearBeforeOpen(root, keyFile);
+  runUnreadableStore(root, keyFile);
+  runClearAfterFailure(root, keyFile);
   ::unsetenv("ANDROMEDA_STATE_HOME");
   fs::remove_all(root);
   return gFailures == 0 ? 0 : 1;

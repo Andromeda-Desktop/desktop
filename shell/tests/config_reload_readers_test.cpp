@@ -9,6 +9,7 @@
 #include "notification/notification_settings.h"
 #include "protocols/async_file_writer.h"
 #include "tests/async_file_wait.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <filesystem>
@@ -37,7 +38,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(config_reload_readers) {
   const std::filesystem::path root =
       std::filesystem::temp_directory_path() / ("andromeda-reload-readers-" + std::to_string(::getpid()));
   removeTree(root);

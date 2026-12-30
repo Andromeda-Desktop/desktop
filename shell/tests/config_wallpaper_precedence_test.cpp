@@ -4,6 +4,7 @@
 #include "async_file_wait.h"
 #include "wallpaper/wallpaper_choices.h"
 #include "wallpaper/wallpaper_settings.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <array>
@@ -309,7 +310,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(config_wallpaper_precedence) {
   checkBundledPictureUntilAChoice();
   checkPicturesSurviveFailedFirstLoad();
   checkConfigSurvivesFirstSidecarWrite();

@@ -4,6 +4,7 @@
 #include "i18n/i18n_service.h"
 #include "launcher/script_provider.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -13,7 +14,7 @@
 
 namespace fs = std::filesystem;
 
-int main() {
+TEST_MAIN(script_provider) {
   i18n::Service::instance().init("en");
   using Output = launcher::ScriptHeader::Output;
   auto header = launcher::scriptHeader("x.sh", "#!/bin/sh\n# @title  Add Note \n# @icon notes\n#@value What to note\n"

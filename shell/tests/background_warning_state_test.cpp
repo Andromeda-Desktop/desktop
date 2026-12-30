@@ -1,6 +1,7 @@
 #include "system/background_warning_state.h"
 #include "async_file_wait.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -9,7 +10,7 @@
 
 namespace fs = std::filesystem;
 
-int main() {
+TEST_MAIN(background_warning_state) {
   char tmpl[] = "/tmp/background-warning-state-test-XXXXXX";
   const fs::path root = ::mkdtemp(tmpl);
   const std::string path = (root / "state/activity.json").string();

@@ -5,6 +5,7 @@
 
 #include "platform/surface.h"
 #include "render/backend/native_egl_window.h"
+#include "tests/test_main.h"
 
 #include <memory>
 #include <print>
@@ -76,7 +77,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(surface_state_commit) {
   {
     FakeSurface surface;
     surface.sendCommand();

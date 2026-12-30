@@ -1,4 +1,5 @@
 #include "config/config_merge.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -26,7 +27,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(config_system_layer) {
   const fs::path root = fs::temp_directory_path() / ("config_system_layer_test_" + std::to_string(::getpid()));
   const fs::path user = root / "home" / "andromeda" / "shell";
   const fs::path vendor = root / "vendor";

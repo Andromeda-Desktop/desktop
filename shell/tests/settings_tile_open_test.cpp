@@ -5,6 +5,7 @@
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pieces.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/builders.h"
 #include "ui/controls/toggle.h"
 
@@ -74,7 +75,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(settings_tile_open) {
   int opened = 0;
   const auto arrow = [&opened] { return settings::page_rows::chevronButton("Open", 1.0F, [&opened] { ++opened; }); };
 

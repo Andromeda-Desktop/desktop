@@ -687,6 +687,7 @@ namespace {
       lockscreen.insert_or_assign("clock_round", ls.clockRound);
       lockscreen.insert_or_assign("clock_slant", ls.clockSlant);
       lockscreen.insert_or_assign("clock_material", ls.clockMaterial);
+      lockscreen.insert_or_assign("clock_frost", ls.clockFrost);
       lockscreen.insert_or_assign("clock_color", ls.clockColor);
       lockscreen.insert_or_assign("clock_motion", ls.clockMotion);
       if (!ls.clockInkFrom.empty() && !ls.clockInkTo.empty()) {

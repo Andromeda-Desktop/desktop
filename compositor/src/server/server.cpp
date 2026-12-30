@@ -1786,6 +1786,10 @@ namespace andromeda {
       wl_event_source_remove(m_suspensionSyncIdle);
       m_suspensionSyncIdle = nullptr;
     }
+    if (m_loginFocusIdle != nullptr) {
+      wl_event_source_remove(m_loginFocusIdle);
+      m_loginFocusIdle = nullptr;
+    }
     if (m_displayLayoutRestoreIdle != nullptr) {
       wl_event_source_remove(m_displayLayoutRestoreIdle);
       m_displayLayoutRestoreIdle = nullptr;
@@ -2324,7 +2328,7 @@ namespace andromeda {
   }
 
   namespace {
-    // Lets the output present the frame with the shell's first surfaces before libinput blocks the loop.
+    // Lets the output present the frame with the shell's first surfaces before a slow device blocks the loop.
     constexpr int kInputStartAfterFrameMs = 50;
     constexpr int kInputStartFallbackMs = 1500;
   } // namespace
@@ -2337,31 +2341,82 @@ namespace andromeda {
   }
 
   void Server::layerSurfaceMapped() {
-    if (m_inputStart == InputStart::Deferred) {
-      m_inputStart = InputStart::Scheduled;
+    if (m_inputStart != InputStart::Started && !m_shellFrameSeen) {
+      m_shellFrameSeen = true;
       scheduleInputStart(kInputStartAfterFrameMs);
+    }
+  }
+
+  void Server::firstPictureShown() {
+    m_firstPictureShown = true;
+    if (m_inputStart == InputStart::Deferred) {
+      startInput(true);
+    }
+  }
+
+  void Server::loginPictureLeft() {
+    if (desktopCovered()) {
+      return;
+    }
+    m_cursor->leaveLoginPlace();
+    // An output can drop its picture in the middle of a commit, and a focus change decides about HDR and draws anew.
+    if (!m_sessionState.stopping() && m_loginFocusIdle == nullptr) {
+      m_loginFocusIdle = wl_event_loop_add_idle(wl_display_get_event_loop(m_device.display()), onLoginFocusIdle, this);
+      if (m_loginFocusIdle == nullptr) {
+        kLog.error("failed to register the idle source that gives the keyboard after the login picture");
+      }
+    }
+  }
+
+  void Server::onLoginFocusIdle(void* data) {
+    auto* self = static_cast<Server*>(data);
+    self->m_loginFocusIdle = nullptr;
+    self->giveLoginFocus();
+  }
+
+  void Server::giveLoginFocus() {
+    if (m_loginFocusIdle != nullptr) {
+      wl_event_source_remove(m_loginFocusIdle);
+      m_loginFocusIdle = nullptr;
+    }
+    if (desktopCovered() || sessionLocked()) {
+      return;
+    }
+    // Whoever took the keyboard since the picture left keeps it.
+    if (m_seat->wlr()->keyboard_state.focused_surface == nullptr
+        && (exclusiveKeyboardLayer() != nullptr || !m_keyboards->enterWaiting())) {
+      refocus();
+    }
+    if (wlr_keyboard* keyboard = wlr_seat_get_keyboard(m_seat->wlr()); keyboard != nullptr && m_eisInput != nullptr) {
+      m_eisInput->updateModifiers(keyboard->modifiers);
     }
   }
 
   int Server::onInputStartTimer(void* data) {
     auto* self = static_cast<Server*>(data);
-    if (!self->startInput()) {
-      wlr_log(WLR_ERROR, "failed to start the libinput backend; input devices are unavailable");
+    if (self->m_inputStart == InputStart::Deferred) {
+      self->startInput(false);
+    } else if (self->m_inputStart == InputStart::PointersOnly) {
+      self->m_inputStart = InputStart::Started;
+      wlr_libinput_backend_pointers_only(self->m_libinputBackend, false);
+    }
+    if (!self->desktopCovered()) {
+      self->m_cursor->leaveLoginPlace();
     }
     return 0;
   }
 
-  bool Server::startInput() {
-    if (m_inputStart == InputStart::Started) {
-      return true;
-    }
-    m_inputStart = InputStart::Started;
+  void Server::startInput(bool pointersOnly) {
+    wlr_libinput_backend_pointers_only(m_libinputBackend, pointersOnly);
     const bool ok = wlr_backend_start(m_libinputBackend);
+    m_inputStart = ok && pointersOnly ? InputStart::PointersOnly : InputStart::Started;
+    if (!ok) {
+      wlr_log(WLR_ERROR, "failed to start the libinput backend; input devices are unavailable");
+    }
     m_inputSettled.notify = onInputSettled;
     if (!ok || wlr_libinput_backend_add_settled_listener(m_libinputBackend, &m_inputSettled)) {
       inputSettled();
     }
-    return ok;
   }
 
   void Server::onInputSettled(wl_listener* listener, void* /*data*/) {
@@ -2712,9 +2767,10 @@ namespace andromeda {
     }
 
     // Move the mouse cursor to the first output with "focus_at_startup" enabled, if any.
+    // A pointer the login screen left stays where it is.
     for (const auto& output : outputs()) {
       const OutputRule* rule = findOutputRule(config(), output->identity());
-      if (rule == nullptr || !rule->focusAtStartup || !output->desktopEnabled()) {
+      if (rule == nullptr || !rule->focusAtStartup || !output->desktopEnabled() || m_cursor->hasLoginPlace()) {
         continue;
       }
       wlr_box box{};

@@ -4,6 +4,7 @@
 #include "notes/note.h"
 #include "notes/store.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <atomic>
@@ -580,7 +581,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(notes_store) {
   checkBytes();
   checkMarks();
   checkEdits();

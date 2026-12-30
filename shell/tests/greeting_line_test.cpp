@@ -6,6 +6,7 @@
 #include "shell/auth/auth_clock.h"
 #include "shell/auth/greeting_line.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -115,7 +116,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(greeting_line) {
   GlSharedContext shared;
   shared.initializeSurfaceless();
   RenderContext context;

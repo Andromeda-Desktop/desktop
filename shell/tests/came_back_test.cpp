@@ -1,5 +1,6 @@
 #include "shell/live_activity/came_back.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 namespace {
 
@@ -29,7 +30,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(came_back) {
   aQuickLookSaysNothing();
   theSongHasItsButtonOnceTheBarDroppedIt();
   aClockSetBackIsAMoment();

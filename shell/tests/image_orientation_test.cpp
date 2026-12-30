@@ -4,6 +4,7 @@
 #include "render/core/image_encoder.h"
 #include "render/core/image_orientation.h"
 #include "render/core/picture_compose.h"
+#include "tests/test_main.h"
 
 #include <array>
 #include <cstdint>
@@ -258,7 +259,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(image_orientation) {
   bool ok = checkTransforms();
   ok = checkScreencopyOrientation() && ok;
   ok = checkScreencopyMatchesPictureCompose() && ok;

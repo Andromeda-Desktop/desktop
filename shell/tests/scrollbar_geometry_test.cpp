@@ -6,6 +6,7 @@
 #include "ui/controls/scroll_view.h"
 #include "ui/controls/scrollbar.h"
 #include "ui/style.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cmath>
@@ -119,7 +120,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(scrollbar_geometry) {
   StubRenderer renderer;
   AnimationManager animations;
 

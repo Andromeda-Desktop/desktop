@@ -1,5 +1,6 @@
 #include "shell/settings/settings_choices.h"
 #include "wallpaper/wallpaper_settings.h"
+#include "tests/test_main.h"
 
 #include <array>
 #include <print>
@@ -20,7 +21,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(settings_choices) {
   using namespace settings;
   constexpr std::array<double, 3> offered{60.0, 300.0, 600.0};
   expect(choiceValues(offered, 300.0) == std::vector<double>({60.0, 300.0, 600.0}), "an offered value adds nothing");

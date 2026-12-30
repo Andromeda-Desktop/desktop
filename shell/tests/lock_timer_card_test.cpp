@@ -12,6 +12,7 @@
 #include "render/scene/rect_node.h"
 #include "shell/lockscreen/lock_timer_card.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/controls/label.h"
 #include "ui/style.h"
 
@@ -75,7 +76,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(lock_timer_card) {
   ::setenv("TZ", "UTC", 1);
   i18n::Service::instance().init("en");
 
@@ -215,4 +216,5 @@ int main() {
     now.boot += 1h;
   }
   target.destroy();
+  return 0;
 }

@@ -1,5 +1,6 @@
 #include "shell/notification_center/notification_center_model.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cstdint>
@@ -76,7 +77,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(notification_center_model) {
   // Days turn at the local midnight, and a cleared id is out of every group.
   {
     using Clock = std::chrono::system_clock;

@@ -1,5 +1,6 @@
 #include "shell/launcher/launcher_view.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <string>
 
@@ -50,7 +51,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(launcher_view) {
   testFilesRejectsProviderOverview();
   testFilesRejectsProviderView();
   testProviderViewKeepsReturnUntilTaken();

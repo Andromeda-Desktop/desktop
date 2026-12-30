@@ -4,6 +4,7 @@
 #include "config/widget_config.h"
 #include "dock/dock_settings.h"
 #include "protocols/toml.h"
+#include "tests/test_main.h"
 
 #include <print>
 #include <string>
@@ -65,7 +66,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(config_widget) {
   bool ok = true;
 
   BarWidgets base;

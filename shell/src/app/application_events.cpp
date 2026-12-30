@@ -62,6 +62,8 @@ void Application::updateIconColorScheme() {
 void Application::onIconThemeChanged() {
   kLog.info("system icons changed; refreshing icon consumers");
   updateIconColorScheme();
+  m_asyncTextureCache.retryFailed();
+  m_sharedTextureCache.retryFailed();
   m_bar.reload();
   m_dock.reload();
   m_panelManager.onIconThemeChanged();

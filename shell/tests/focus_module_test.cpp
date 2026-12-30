@@ -5,6 +5,7 @@
 #include "notification/notification_manager.h"
 #include "tests/async_file_wait.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -85,7 +86,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(focus_module) {
   const auto root = std::filesystem::temp_directory_path() / ("andromeda-focus-module-" + std::to_string(::getpid()));
   std::filesystem::remove_all(root);
   std::filesystem::create_directories(root / "state");
@@ -96,4 +97,5 @@ int main() {
   ::setenv("XDG_CACHE_HOME", (root / "cache").c_str(), 1);
   handOver();
   removeTree(root);
+  return 0;
 }

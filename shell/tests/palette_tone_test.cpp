@@ -4,6 +4,7 @@
 #include "ui/controls/box.h"
 #include "ui/palette.h"
 #include "wayland/glass_surface.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -32,7 +33,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(palette_tone) {
   const Palette light = tokenPalette(true);
   const Palette dark = tokenPalette(false);
   setDarkPalette(dark);

@@ -9,6 +9,7 @@
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
 #include "ui/controls/scroll_view.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cmath>
@@ -346,7 +347,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(scroll_view_motion) {
   InputClock::now = 1000;
   glideToTravelsOneViewAtMost();
   glideOnlySlowsDown();

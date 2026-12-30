@@ -9,6 +9,7 @@
 #include "shell/live_activity/live_running_face.h"
 #include "shell/live_activity/live_place_view.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/palette.h"
@@ -70,7 +71,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(live_timer_face) {
   i18n::Service::instance().init("en");
   using countdown::State;
 
@@ -238,4 +239,5 @@ int main() {
   }
   target.destroy();
   TEST_CHECK(!bad);
+  return 0;
 }

@@ -1,4 +1,5 @@
 #include "render/core/image_file_loader.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <print>
@@ -15,7 +16,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(image_file_loader_data_uri) {
   bool ok = true;
 
   // A 1x1 PNG deliberately declared as image/jpeg. The loader should trust the

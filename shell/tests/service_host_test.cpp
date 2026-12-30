@@ -6,6 +6,7 @@
 #include "config/config_types.h"
 #include "config/locale_settings.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <initializer_list>
 #include <memory>
@@ -68,7 +69,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(service_host) {
   const Config config;
   std::vector<std::string> log;
   {

@@ -1,6 +1,7 @@
 #include "shell/lockscreen/lock_editor_wallpaper.h"
 
 #include "core/files/directory_scanner.h"
+#include "core/files/wallpaper_library.h"
 #include "i18n/i18n.h"
 #include "shell/auth/lock_ink.h"
 #include "lockscreen/lock_wallpaper.h"
@@ -17,6 +18,8 @@
 #include <filesystem>
 #include <format>
 #include <memory>
+#include <tuple>
+#include <utility>
 
 namespace {
 
@@ -74,6 +77,11 @@ namespace {
 
 } // namespace
 
+bool LockEditorWallpaper::belongs(int tab, const std::filesystem::path& file) {
+  return tab == 0 ? DirectoryScanner::isImagePath(file)
+                  : tab == 1 && !lock_wallpaper::liveType(file.string()).empty();
+}
+
 std::vector<LockEditorWallpaper::Item> LockEditorWallpaper::items(int tab, const std::string& directory) {
   std::vector<Item> list;
   if (tab == 2) {
@@ -90,19 +98,32 @@ std::vector<LockEditorWallpaper::Item> LockEditorWallpaper::items(int tab, const
   if (tab == 0) {
     list.push_back({.kind = Item::Kind::Desktop, .value = "", .name = i18n::tr("lockscreen.editor.wallpaper-desktop")});
   }
-  std::error_code error;
   std::vector<std::filesystem::path> files;
-  for (const auto& entry : std::filesystem::directory_iterator(directory, error)) {
-    if (!entry.is_regular_file(error)) {
-      continue;
+  // A folder can be chosen that is on the list already.
+  std::vector<std::filesystem::path> listed;
+  const auto addFrom = [&files, &listed, tab](const std::filesystem::path& folder) {
+    if (std::ranges::contains(listed, folder)) {
+      return;
     }
-    const std::string path = entry.path().string();
-    const bool live = !lock_wallpaper::liveType(path).empty();
-    if (tab == 0 ? DirectoryScanner::isImagePath(entry.path()) : live) {
-      files.push_back(entry.path());
+    listed.push_back(folder);
+    const auto first = static_cast<std::ptrdiff_t>(files.size());
+    std::error_code error;
+    for (const auto& entry : std::filesystem::directory_iterator(folder, error)) {
+      std::error_code typeError;
+      if (!entry.path().filename().string().starts_with('.') && entry.is_regular_file(typeError)
+          && belongs(tab, entry.path())) {
+        files.push_back(entry.path());
+      }
     }
+    std::sort(files.begin() + first, files.end());
+  };
+  std::error_code error;
+  addFrom(wallpaper_library::addedDirectory());
+  if (const auto own = wallpaper_library::bundled(); tab == 0 && std::filesystem::exists(own, error)) {
+    files.push_back(own);
   }
-  std::ranges::sort(files);
+  addFrom(wallpaper_library::packagedDirectory());
+  addFrom(directory);
   for (const auto& file : files) {
     const bool video = lock_wallpaper::liveType(file.string()) == "video";
     list.push_back({
@@ -127,6 +148,10 @@ std::vector<LockEditorWallpaper::Hit> LockEditorWallpaper::focusOrder(const Stat
   for (int i = 0; i < kTabs; ++i) {
     order.push_back({Target::Tab, i});
   }
+  if (state.tab != 2) {
+    order.push_back({Target::Add, -1});
+    order.push_back({Target::Folder, -1});
+  }
   order.push_back({Target::Scope, -1});
   for (int i = 0; i < itemCount; ++i) {
     order.push_back({Target::Tile, i});
@@ -143,6 +168,10 @@ void LockEditorWallpaper::build(Node& root) {
   for (Chip& tab : m_tabs) {
     tab.bg = addRect(*m_group);
     tab.label = addLabel(*m_group, FontWeight::Medium);
+  }
+  for (Chip* chip : {&m_add, &m_folder}) {
+    chip->bg = addRect(*m_group);
+    chip->label = addLabel(*m_group, FontWeight::Medium);
   }
   m_scopeKey = addLabel(*m_group, FontWeight::Normal);
   m_scope.bg = addRect(*m_group);
@@ -325,6 +354,25 @@ void LockEditorWallpaper::layout(
     tab.rect = {cx, y + pad, w, tabH};
     cx += w + gap;
   }
+  // Colours come from no file.
+  cx += gap;
+  for (const auto& [chip, target, key] : std::initializer_list<std::tuple<Chip*, Target, const char*>>{
+           {&m_add, Target::Add, state.tab == 1 ? "lockscreen.editor.wallpaper-add-live" : "lockscreen.editor.wallpaper-add"},
+           {&m_folder, Target::Folder, "lockscreen.editor.wallpaper-folder"}}) {
+    const bool shown = state.tab != 2;
+    chip->bg->setVisible(shown);
+    chip->label->setVisible(shown);
+    chip->rect = {};
+    if (!shown) {
+      continue;
+    }
+    chip->label->setText(i18n::tr(key));
+    float w = 0.0F;
+    layoutChip(renderer, chip->bg, chip->label, cx, y + pad, tabH, s, false, state.focus.target == target,
+               state.hover.target == target, true, w);
+    chip->rect = {cx, y + pad, w, tabH};
+    cx += w + gap;
+  }
   m_scope.label->setText(
       i18n::tr(state.allDisplays ? "lockscreen.editor.wallpaper-all-displays" : "lockscreen.editor.wallpaper-this-display")
       + " ▾"
@@ -394,6 +442,11 @@ LockEditorWallpaper::Hit LockEditorWallpaper::hitTest(float x, float y) const {
   for (int i = 0; i < kTabs; ++i) {
     if (m_tabs[static_cast<std::size_t>(i)].rect.contains(x, y)) {
       return {Target::Tab, i};
+    }
+  }
+  for (const auto& [chip, target] : {std::pair{&m_add, Target::Add}, std::pair{&m_folder, Target::Folder}}) {
+    if (chip->rect.contains(x, y)) {
+      return {target, -1};
     }
   }
   if (m_scope.rect.contains(x, y)) {

@@ -34,6 +34,8 @@ namespace andromeda {
     // True while a closed lid holds this built-in panel off the desktop.
     [[nodiscard]] virtual bool lidHoldsOff(const Output& output) = 0;
     [[nodiscard]] virtual bool initialOutputEnabled(const Output& output) = 0;
+    // No output has shown a picture of this session, so what a screen shows is still the login screen's.
+    [[nodiscard]] virtual bool awaitingFirstPicture() const = 0;
     // The mode a headless output asked for while it is created.
     [[nodiscard]] virtual const std::optional<OutputMode>& pendingOutputMode() const = 0;
     [[nodiscard]] virtual ConnectorHdrState& connectorHdrState() = 0;
