@@ -14,6 +14,9 @@
 //                  prints "fifo <ms>": how long until the last callback, about one refresh per commit when honoured
 //   commit-timing  commits with a wp_commit_timer timestamp 400 ms ahead and prints "early_ms <n>" or "late_ms <n>"
 //                  for when its frame callback arrived, against that timestamp
+//   timed-queue    presents as Mesa does for Vulkan until it is stopped: three buffers, each sent on as soon as it comes
+//                  back, stamped a refresh after the one before, behind a fifo barrier and with an empty commit after
+//                  it. Prints "queued" every 20 buffers, so a frame the compositor never lets go of ends the lines
 //   toplevel-drag  a left press on it starts a data-device drag that carries a new toplevel "<title>-torn", attached
 //                  with xdg-toplevel-drag at offset 20,10: prints "dragging", "torn" once that window is drawn,
 //                  "enter <title>" for each drop-target surface the drag enters, and "drag-ended"
@@ -91,6 +94,10 @@ namespace {
     int fifoPending = 0;
     std::chrono::steady_clock::time_point fifoStart;
     timespec commitTarget{};
+    wp_fifo_v1* queueFifo = nullptr;
+    wp_commit_timer_v1* queueTimer = nullptr;
+    std::chrono::nanoseconds queueTarget{0};
+    int queued = 0;
     bool failed = false;
   };
 
@@ -197,6 +204,40 @@ namespace {
     wl_surface_commit(state.main.surface);
   }
 
+  void presentQueued(void* data, wl_buffer* buffer) {
+    auto& state = *static_cast<State*>(data);
+    constexpr auto kRefresh = std::chrono::milliseconds(16);
+    const auto now = monotonicNow();
+    state.queueTarget = state.queueTarget + kRefresh > now ? state.queueTarget + kRefresh : now + 3 * kRefresh;
+    const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(state.queueTarget);
+    const auto sec = static_cast<uint64_t>(seconds.count());
+    wp_commit_timer_v1_set_timestamp(
+        state.queueTimer, static_cast<uint32_t>(sec >> 32U), static_cast<uint32_t>(sec & 0xFFFFFFFFU),
+        static_cast<uint32_t>((state.queueTarget - seconds).count())
+    );
+    wp_fifo_v1_set_barrier(state.queueFifo);
+    wp_fifo_v1_wait_barrier(state.queueFifo);
+    wl_surface_attach(state.main.surface, buffer, 0, 0);
+    wl_surface_damage_buffer(state.main.surface, 0, 0, state.main.width, state.main.height);
+    wl_surface_commit(state.main.surface);
+    wp_fifo_v1_wait_barrier(state.queueFifo);
+    wl_surface_commit(state.main.surface);
+    if (++state.queued % 20 == 0) {
+      say("queued");
+    }
+  }
+  constexpr wl_buffer_listener kQueuedListener = {.release = presentQueued};
+
+  void runTimedQueue(State& state) {
+    state.queueFifo = wp_fifo_manager_v1_get_fifo(state.fifoManager, state.main.surface);
+    state.queueTimer = wp_commit_timing_manager_v1_get_timer(state.timingManager, state.main.surface);
+    for (const uint32_t color : {0xFF2040E0U, 0xFF20E040U, 0xFFE04020U}) {
+      wl_buffer* buffer = shmBuffer(state, state.main.width, state.main.height, color);
+      wl_buffer_add_listener(buffer, &kQueuedListener, &state);
+      presentQueued(&state, buffer);
+    }
+  }
+
   void createWindow(State& state, Window& window, const std::string& title);
 
   void childDrawn(State& state) {
@@ -221,6 +262,8 @@ namespace {
       runFifo(state);
     } else if (state.mode == "commit-timing") {
       runCommitTiming(state);
+    } else if (state.mode == "timed-queue") {
+      runTimedQueue(state);
     }
   }
 
@@ -453,6 +496,9 @@ namespace {
     }
     if (state.mode == "commit-timing") {
       return state.timingManager;
+    }
+    if (state.mode == "timed-queue") {
+      return state.fifoManager != nullptr ? static_cast<const void*>(state.timingManager) : nullptr;
     }
     if (state.mode == "toplevel-drag") {
       return state.seat != nullptr && state.dataDevices != nullptr ? static_cast<const void*>(state.toplevelDrags)

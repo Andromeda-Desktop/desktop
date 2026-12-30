@@ -44,8 +44,10 @@
 #include "scene/effect_slots.h"
 #include "scene/node.h"
 #include "scene/scene_layers.h"
+#include "scene/surface_position.h"
 #include "settings/identity.h"
 #include "surface/client_protocols.h"
+#include "surface/commit_timing.h"
 #include "surface/dsk_surface.h"
 #include "surface/fifo.h"
 #include "wlr.h"
@@ -2353,8 +2355,15 @@ namespace andromeda {
     } else {
       requestTick();
     }
+    releaseLatched();
+  }
+
+  void Output::releaseLatched() {
     if (FifoManager* fifo = m_model.protocols.fifo.get()) {
       fifo->latched(m_output);
+    }
+    if (CommitTimingManager* commitTiming = m_model.protocols.commitTiming.get()) {
+      commitTiming->releaseReady();
     }
   }
 
@@ -3122,6 +3131,28 @@ namespace andromeda {
     }
   }
 
+  uint64_t Output::frameForTargetOf(const wlr_surface* surface, uint64_t targetNs, uint64_t nowNs) {
+    const Output* owner = nullptr;
+    int outputs = 0;
+    const wlr_surface_output* entry;
+    wl_list_for_each(entry, &surface->current_outputs, link) {
+      ++outputs;
+      if (owner == nullptr) {
+        owner = static_cast<const Output*>(entry->output->data);
+      }
+    }
+    if (outputs > 1 && owner != nullptr && owner->m_sceneOutput != nullptr) {
+      const wlr_output* pacing = surfacePacingOutput(owner->m_sceneOutput->scene, surface);
+      owner = pacing != nullptr ? static_cast<const Output*>(pacing->data) : nullptr;
+    }
+    if (owner == nullptr) {
+      return targetNs;
+    }
+    return frameForTargetNs(
+        targetNs, nowNs, owner->m_lastPresentNs, owner->m_refreshNs, LateLatch::kStale, owner->m_flipNs
+    );
+  }
+
   void Output::scheduleFullFrame() {
     m_mirrorDirty = true;
     wlr_damage_ring_add_whole(&m_sceneOutput->damage_ring);
@@ -3227,6 +3258,9 @@ namespace andromeda {
     if (m_tickArmed) {
       wl_event_source_timer_update(m_tickTimer, 0);
       m_tickArmed = false;
+    }
+    if (CommitTimingManager* commitTiming = m_model.protocols.commitTiming.get()) {
+      commitTiming->releaseReady();
     }
     m_handlingFrame = true;
 
@@ -3669,7 +3703,21 @@ namespace andromeda {
           ANDROMEDA_ZONE("Output::commitState");
           SceneCommit observation(*this, state, false, zoom);
           errno = 0;
+#ifdef ANDROMEDA_TEST_IPC
+          if (std::exchange(s_failNextFrameCommit, false)) {
+            kLog.info("output '{}': a frame commit fails as the harness asked", m_output->name);
+          } else {
+            commitOk = wlr_output_commit_state(m_output, &state);
+          }
+#else
           commitOk = wlr_output_commit_state(m_output, &state);
+#endif
+          if (commitOk) {
+            // A modeset moves the vblanks, and a tearing flip waits for none.
+            const uint64_t vblankNs = latestVblankNs(monotonicNsec(), m_lastPresentNs, m_refreshNs);
+            const bool paced = m_output->frame_pending && !state.allow_reconfiguration && !state.tearing_page_flip;
+            m_flipNs = paced && vblankNs != 0 ? vblankNs + m_refreshNs : 0;
+          }
           // A held frame that had to be drawn after all says nothing about the margin.
           if (commitOk && observation.plainScanout()) {
             m_lateLatch.committed();
@@ -3800,8 +3848,8 @@ namespace andromeda {
     m_model.ports.events->outputFrameEnded(*this);
 
     // After the commit, so an update a barrier held is latched no earlier than the next frame.
-    if (FifoManager* fifo = m_model.protocols.fifo.get(); fifo != nullptr && !frame.callbacksHeld) {
-      fifo->latched(m_output);
+    if (!frame.callbacksHeld) {
+      releaseLatched();
     }
 
     pollBackdrops();
@@ -3890,12 +3938,17 @@ namespace andromeda {
     }
 #endif
     if (event->presented) {
-      const bool fixedRefresh =
-          event->refresh > 0 && m_output->adaptive_sync_status != WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
+      int refresh = event->refresh;
+#ifdef ANDROMEDA_TEST_IPC
+      if (s_headlessRefreshNs != 0 && wlr_output_is_headless(m_output)) {
+        refresh = s_headlessRefreshNs;
+      }
+#endif
+      const bool fixedRefresh = refresh > 0 && m_output->adaptive_sync_status != WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
       m_lastPresentNs = fixedRefresh
           ? static_cast<uint64_t>(event->when.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(event->when.tv_nsec)
           : 0;
-      m_refreshNs = fixedRefresh ? static_cast<uint64_t>(event->refresh) : 0;
+      m_refreshNs = fixedRefresh ? static_cast<uint64_t>(refresh) : 0;
       m_lastPresentSeq = event->seq;
       m_lateLatch.presented(m_lastPresentNs);
       timespec handled{};
@@ -3933,6 +3986,9 @@ namespace andromeda {
     m_present.disconnect();
     m_committed.disconnect();
     m_destroy.disconnect();
+    if (FifoManager* fifo = m_model.protocols.fifo.get()) {
+      fifo->outputGone();
+    }
     if (m_optimizedBlur != nullptr && m_model.layers.scene() != nullptr) {
       wlr_scene_node_destroy(&m_optimizedBlur->node);
     }
@@ -4014,6 +4070,9 @@ namespace andromeda {
     const wlr_output_state& state = *static_cast<wlr_output_event_commit*>(data)->state;
     if ((state.committed & WLR_OUTPUT_STATE_ENABLED) != 0 && !state.enabled) {
       self->forgetFrame();
+      if (FifoManager* fifo = self->m_model.protocols.fifo.get()) {
+        fifo->outputGone();
+      }
     }
     self->m_lastCommit = std::chrono::steady_clock::now();
     constexpr uint32_t kGeometry = WLR_OUTPUT_STATE_ENABLED | WLR_OUTPUT_STATE_MODE | WLR_OUTPUT_STATE_SCALE
