@@ -25,8 +25,8 @@ namespace {
     for (const settings::WidgetSettingSpec& spec : specs) {
       if (desktop_settings::settingRowShows(spec, settings, specs)) {
         rows.push_back(std::format(
-            "{} {} {} {}", spec.schema.key, std::to_underlying(spec.control), spec.schema.minValue.value_or(0.0),
-            spec.schema.maxValue.value_or(0.0)
+            "{} {} {} {} {}", spec.schema.key, std::to_underlying(spec.control), spec.schema.minValue.value_or(0.0),
+            spec.schema.maxValue.value_or(0.0), spec.note
         ));
       }
     }
