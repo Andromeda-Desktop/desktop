@@ -8,6 +8,7 @@
 #include "util/bounded_cache.h"
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -81,9 +82,14 @@ public:
   [[nodiscard]] bool failed(const std::string& path, int targetSize = 0, bool mipmap = false, DecodeOptions options = {}) const;
   void release(const std::string& path, int targetSize = 0, bool mipmap = false, DecodeOptions options = {});
   void trimUnused(std::size_t maxUnusedEntries = 0);
+  void evictUnusedBefore(std::chrono::steady_clock::time_point cutoff);
   // Frees every unused entry each time `release` emits (RenderContext::unusedCacheRelease).
   void releaseUnusedOn(Signal<>& release) {
     m_releaseConn = release.connect([this] { trimUnused(0); });
+  }
+  // Frees unused entries untouched before `cutoff` each time `expiry` emits (RenderContext::idleCacheExpiry).
+  void releaseIdleOn(Signal<std::chrono::steady_clock::time_point>& expiry) {
+    m_idleConn = expiry.connect([this](std::chrono::steady_clock::time_point cutoff) { evictUnusedBefore(cutoff); });
   }
   void abandonGpuResources() noexcept;
   void reloadResidentTextures();
@@ -170,4 +176,5 @@ private:
   std::uint64_t m_nextReadyListenerId = 0;
   std::shared_ptr<int> m_lifetimeToken = std::make_shared<int>(0);
   Signal<>::ScopedConnection m_releaseConn; // last: disconnects before the entries go
+  Signal<std::chrono::steady_clock::time_point>::ScopedConnection m_idleConn;
 };

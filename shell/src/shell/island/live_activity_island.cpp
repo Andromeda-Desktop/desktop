@@ -392,7 +392,13 @@ void LiveActivityIsland::clearBanners() {
 }
 
 void LiveActivityIsland::setActivity(std::optional<LiveActivity> activity) {
+  const bool hadActivity = m_activity.has_value();
   m_activity = std::move(activity);
+  if (!hadActivity && !m_activity.has_value()) {
+    apply(m_queue.setActivity(bannerCovered()));
+    syncActivityHold();
+    return;
+  }
   for (auto& inst : m_instances) {
     applyLayer(*inst);
   }
@@ -492,7 +498,9 @@ std::string LiveActivityIsland::clockTime() const {
 void LiveActivityIsland::onTimeTick() {
   if (const std::string minute = timeText(); m_date != clockText() || m_minute != minute) {
     m_minute = minute;
-    refresh();
+    if (m_banner.has_value() || std::ranges::any_of(m_instances, [](const auto& inst) { return !inst->corner; })) {
+      refresh();
+    }
   }
 }
 

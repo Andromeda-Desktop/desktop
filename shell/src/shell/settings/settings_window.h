@@ -348,7 +348,7 @@ public:
   void warnOnUnusableSchedule(const std::vector<std::string>& path);
   void showTransientStatus(std::string message, bool isError = false);
   // What this machine offers to the settings registry; compositor pages only while the window holds their binding.
-  [[nodiscard]] settings::RegistryEnvironment buildRegistryEnvironment() const;
+  [[nodiscard]] settings::RegistryEnvironment buildRegistryEnvironment(bool triggerWallpaperAccent = true) const;
 
 private:
   // One visited page in the back/forward history.

@@ -139,7 +139,7 @@ namespace {
     return {
         .environment =
             [&window, &appearance] {
-              auto environment = window.buildRegistryEnvironment();
+              auto environment = window.buildRegistryEnvironment(/*triggerWallpaperAccent=*/false);
               // The window knows the compositor's settings only while it is open.
               const SettingsControl* compositor = appearance.settingsControl();
               if (environment.compositorSettings == nullptr && compositor != nullptr && compositor->ready()) {
