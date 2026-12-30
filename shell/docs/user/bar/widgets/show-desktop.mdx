@@ -1,0 +1,17 @@
+---
+title: show_desktop
+description: Minimizes every window of the workspace and brings them back.
+sidebar:
+  order: 23
+---
+
+Shows the eye of the Andromeda logo. A click minimizes the windows of the workspace, and a second click brings them back. The eye opens under the pointer and keeps the colors of the logo, in light and dark.
+
+The Windows layout has it at the end of its taskbar. In any other bar, add it in **Settings → System Bar → Add Widget**, or in the file:
+
+```toml
+[bar.default]
+end = ["tray", "notifications", "show_desktop"]
+```
+
+It has no settings of its own. The click is a [widget action](/noctalia/bar/actions/).

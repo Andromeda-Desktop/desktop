@@ -89,8 +89,9 @@ const Schema<LockscreenConfig>& lockscreenSettingsSchema() {
       field(
           &LockscreenConfig::layout, "layout",
           lockSelect(
-              "lockscreen.layout", "lock screen layout centered glance split minimal",
-              {{"centered", "settings.schema.lockscreen.layout.centered"},
+              "lockscreen.layout", "lock screen layout picture depth centered glance split minimal",
+              {{"picture", "settings.schema.lockscreen.layout.picture"},
+               {"centered", "settings.schema.lockscreen.layout.centered"},
                {"glance", "settings.schema.lockscreen.layout.glance"},
                {"split", "settings.schema.lockscreen.layout.split"},
                {"minimal", "settings.schema.lockscreen.layout.minimal"}}

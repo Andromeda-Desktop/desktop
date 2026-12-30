@@ -23,7 +23,6 @@
 #include "render/scene/rect_node.h"
 #include "render/scene/wallpaper_node.h"
 #include "shell/desktop/desktop_widget_factory.h"
-#include "core/files/directory_scanner.h"
 #include "core/files/wallpaper_library.h"
 #include "lockscreen/lock_wallpaper.h"
 #include "lockscreen/lock_wallpaper_selection.h"
@@ -91,10 +90,12 @@ void LockEditor::initialize(
     m_clockGlass.depthChanged();
     refresh();
   });
+  m_clockPlacer.setOnReady([this] { refresh(); });
 }
 
 void LockEditor::onDepthMasksChanged() {
   m_clockDepth.forget();
+  m_clockPlacer.forget();
   m_clockGlass.depthChanged();
   refresh();
 }
@@ -292,11 +293,16 @@ void LockEditor::buildScene(float width, float height) {
   m_dim = static_cast<RectNode*>(m_root->addChild(std::move(dim)));
   m_dim->setZIndex(1);
   m_auth.build(*m_root, m_animations);
+  m_auth.setOnUnlockShown([this] {
+    if (m_surface != nullptr) {
+      m_clockGlass.fade(*m_surface, m_auth);
+    }
+  });
   auto notice = std::make_unique<Label>();
   notice->setFontWeight(FontWeight::Medium);
   m_themeNotice = static_cast<Label*>(m_root->addChild(std::move(notice)));
   m_themeNotice->setZIndex(5);
-  m_cards.build(m_auth.glanceLayer());
+  m_cards.build(m_auth.restLayer());
   m_gallery.build(*m_root, m_animations);
   m_wallpaperPanel.build(*m_root);
   m_wallpaperPanel.setThumbnailReadyCallback([this] { refresh(); });
@@ -352,10 +358,13 @@ void LockEditor::applyWallpaper() {
     m_blurredRequest = blurred;
     m_wallpaperLease = m_textureCache->acquire(std::move(blurred), &m_renderContext->backend(), [this] { refresh(); });
   }
+  const bool picture =
+      authLayoutFromName(LockEditorBar::kLayoutNames[static_cast<std::size_t>(m_draft.layout)]) == AuthLayout::Picture;
   m_restsSharp = m_draft.theme != 1
       && lock_wallpaper::liveType(m_wall.picked).empty()
       && lock_wallpaper::liveType(path).empty();
-  const bool blurChanging = m_wall.open
+  const bool blurChanging = !picture
+      && m_wall.open
       && (m_wallDrag == LockEditorWallpaper::Target::Blur
           || m_wall.focus.target == LockEditorWallpaper::Target::Blur);
   m_showSharp = m_restsSharp && !blurChanging;
@@ -426,17 +435,20 @@ void LockEditor::layoutScene(float width, float height) {
   }
   m_cards.setData(std::move(cards));
   m_cards.fillPlacementInput(input);
-  const AuthPlacement place = placeAuth(input);
-  // Glance previews the glance layer: the auth sheet stays closed until a key, as on the lock.
-  m_auth.setUnlocking(false, true);
-  m_auth.setState(std::move(state));
-  m_auth.layout(renderer, place, width, scale);
-  // Mock section 2: the account column sits at 55 % while editing; the editor never edits it.
-  if (m_auth.columnLayer().visible() && m_auth.columnLayer().opacity() > 0.0F) {
-    m_auth.columnLayer().setOpacity(0.55F);
-  }
-  m_cards.layout(renderer, place, scale);
-  m_auth.glanceLayer().setVisible(!ryoku);
+  Color colour;
+  const bool plain =
+      m_wall.picked.starts_with("color:") && tryParseHexColor(std::string_view(m_wall.picked).substr(6), colour);
+  const TextureHandle sharp = m_sharpLease.texture();
+  const LumaGrid sharpLuma = plain
+      ? colorLumaGrid(colour)
+      : lumaGridOnScreen(
+            m_sharpLease.luma(), sharp.width, sharp.height,
+            {.width = static_cast<int>(width),
+             .height = static_cast<int>(height),
+             .fillMode = wallpaperSettings(config).fillMode,
+             .fillColor = m_wallpaper->fillColor(),
+             .span = m_wallpaper->spanParams()}
+        );
   // The same rule as the lock's: depth over any still picture, sharp or blurred.
   ClockBackdrop backdrop;
   if (!ryoku
@@ -455,29 +467,46 @@ void LockEditor::layoutScene(float width, float height) {
         },
     };
   }
+  const bool picture = !ryoku && input.layout == AuthLayout::Picture;
+  // As on the lock: no place is looked for while the picture is still being read.
+  const bool pictureComing = !plain && sharp.id == 0 && !m_sharpLease.empty() && !m_sharpLease.failed();
+  if (picture && !pictureComing) {
+    input.spot = m_clockPlacer.spot(
+        renderer, state, lockClockOptions(preview, m_clock.hour24),
+        {.backdrop = backdrop,
+         .luma = sharpLuma,
+         .sw = width,
+         .sh = height,
+         .scale = scale,
+         .size = input.clockSize * scale}
+    );
+  }
+  const AuthPlacement place = placeAuth(input);
+  // Glance previews the glance layer: the auth sheet stays closed until a key, as on the lock.
+  m_auth.setUnlocking(false, true);
+  m_auth.setState(std::move(state));
+  m_auth.layout(renderer, place, width, scale);
+  // Mock section 2: the account column sits at 55 % while editing; the editor never edits it.
+  if (m_auth.columnLayer().visible() && m_auth.columnLayer().opacity() > 0.0F) {
+    m_auth.columnLayer().setOpacity(0.55F);
+  }
+  m_cards.layout(renderer, place, scale);
+  m_auth.glanceLayer().setVisible(!ryoku);
   reportDepthWallpaper(preview.clockMaterial == "glass" ? backdrop.wallpaper : std::string{});
   // As on the lock: the clock is whole over a blurred picture.
   m_clockGlass.setWhole(*m_wayland, *m_surface, m_restsSharp && !m_showSharp && m_wall.blur > 0.0F);
   m_clockGlass.sync(*m_wayland, *m_surface, renderer, m_auth, backdrop);
+  m_auth.setClockWaiting(
+      picture && (!input.spot || (input.spot->kind == ClockSpot::Kind::Behind && m_clockGlass.waiting()))
+  );
   // As on the lock at rest, over the picture shown here.
   AuthDimSlots dimSlots = m_auth.dimSlots(scale);
   dimSlots.anywhere = preview.layout == "custom" && hasFreeWidgets();
   dimSlots.restHint = dimSlots.restHint || (m_lockScreen != nullptr && m_lockScreen->hasUnlockMethod());
-  Color colour;
-  const bool plain =
-      m_wall.picked.starts_with("color:") && tryParseHexColor(std::string_view(m_wall.picked).substr(6), colour);
-  const LumaGrid luma = plain ? colorLumaGrid(colour)
-      : !m_showSharp          ? m_wallpaperLease.luma()
-                              : lumaGridOnScreen(
-                                    m_sharpLease.luma(), shown.width, shown.height,
-                                    {.width = static_cast<int>(width),
-                                     .height = static_cast<int>(height),
-                                     .fillMode = wallpaperSettings(config).fillMode,
-                                     .fillColor = m_wallpaper->fillColor(),
-                                     .span = m_wallpaper->spanParams()}
-                                );
-  const float dim =
-      shown.id == 0 ? 1.0F : authBackdropDim(m_wall.dim, place, dimSlots, luma, width, height);
+  const LumaGrid& luma = plain || m_showSharp ? sharpLuma : m_wallpaperLease.luma();
+  const float dim = shown.id == 0
+      ? 1.0F
+      : authBackdropDim(place.columnRests ? m_wall.dim * 0.5F : m_wall.dim, place, dimSlots, luma, width, height);
   if (plain) {
     const float keep = 1.0F - dim;
     m_dim->setStyle(RoundedRectStyle{
@@ -957,7 +986,7 @@ void LockEditor::chooseWallpaperFile() {
   options.defaultViewMode = FileDialogViewMode::Grid;
   options.title = i18n::tr(tab == 1 ? "lockscreen.editor.wallpaper-add-live-title" : "lockscreen.editor.wallpaper-add-title");
   options.startDirectory = FileDialog::pictureStartDirectory();
-  options.extensions = tab == 1 ? lock_wallpaper::liveExtensions() : DirectoryScanner::imageExtensionFilter(false);
+  options.extensions = tab == 1 ? lock_wallpaper::liveExtensions() : wallpaper_library::pictureExtensions();
   (void)FileDialog::open(
       std::move(options),
       [this, tab, alive = std::weak_ptr<char>(m_alive)](const std::optional<std::filesystem::path>& file) {

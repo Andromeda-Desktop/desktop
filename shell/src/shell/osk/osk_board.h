@@ -38,8 +38,7 @@ enum class OskAction : std::uint8_t {
 enum class OskKeyKind : std::uint8_t {
   Letter, // types a character
   Space,
-  Modifier, // Tab, Shift, arrows, F1 to F12: quieter, small label
-  Go,       // Enter: filled with the accent
+  Modifier, // Enter, Tab, Shift, arrows, F1 to F12: quieter, small label
   Mark,     // Pocket's x beside its handle: no key around it
 };
 

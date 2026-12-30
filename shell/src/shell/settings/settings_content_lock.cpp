@@ -339,9 +339,9 @@ namespace settings {
     const auto word = [](const SelectOption& option) { return text("look-" + option.value); };
     // "Your own" is offered only once there is an arrangement of your own.
     if (lock.layout == "custom") {
-      page.words(*look, layout, text("layout"), {"centered", "split", "glance", "minimal", "custom"}, word);
+      page.words(*look, layout, text("layout"), {"picture", "centered", "split", "glance", "minimal", "custom"}, word);
     } else {
-      page.words(*look, layout, text("layout"), {"centered", "split", "glance", "minimal"}, word);
+      page.words(*look, layout, text("layout"), {"picture", "centered", "split", "glance", "minimal"}, word);
     }
     if (ctx.edit != nullptr) {
       page.add(*look, group::row(text("edit"), page.factory().makeEntryControl(*ctx.edit), scale), {ctx.edit});

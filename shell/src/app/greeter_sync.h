@@ -42,6 +42,8 @@ public:
   void scheduleAuto();
   // Auto syncs when the lock screen config or the interface size changed since the last sync.
   void onConfigReload();
+  // A picture's foreground mask was made or went: the login screen takes it with the picture.
+  void onDepthMasksChanged();
 
 private:
   void reportFailure(bool quiet);

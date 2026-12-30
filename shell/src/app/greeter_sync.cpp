@@ -57,6 +57,14 @@ void GreeterSync::onConfigReload() {
   }
 }
 
+void GreeterSync::onDepthMasksChanged() {
+  // Only the Picture layout has something stand in front of the clock.
+  const LockscreenConfig& lock = lockscreenSettings(m_config.config());
+  if (lock.theme != "ryoku" && lock.layout == "picture") {
+    scheduleAuto();
+  }
+}
+
 void GreeterSync::reportFailure(bool quiet) {
   if (quiet) {
     notify::error(

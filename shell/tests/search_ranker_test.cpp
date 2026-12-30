@@ -53,16 +53,14 @@ TEST_MAIN(search_ranker) {
   TEST_CHECK(pickBoost(2.0) >= 4000.0 && pickBoost(3.0) > pickBoost(2.0));
   TEST_CHECK(3600.0 + pickBoost(1.0e9) < 10'000.0 && 10'000.0 + pickBoost(1.0e9) < kNicknameScore);
 
-  // Highest score first, ties keep order, a demoted provider goes last whatever its score.
+  // Highest score first, ties keep order.
   std::vector<LauncherResult> results = {
-      result("slow-best", "Slow", 9.0),
       result("a", "Apps", 2.0),
       result("b", "Apps", 3.0),
       result("c", "Windows", 2.0),
+      result("best", "Commands", 9.0),
   };
-  sort(results, {"Slow"});
-  TEST_CHECK((ids(results) == std::vector<std::string>{"b", "a", "c", "slow-best"}));
   sort(results);
-  TEST_CHECK(ids(results).front() == "slow-best");
+  TEST_CHECK((ids(results) == std::vector<std::string>{"best", "b", "a", "c"}));
   return 0;
 }

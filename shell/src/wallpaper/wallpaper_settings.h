@@ -41,6 +41,20 @@ struct WallpaperAutomationConfig {
   bool operator==(const WallpaperAutomationConfig&) const = default;
 };
 
+// How a wallpaper that moves plays ([wallpaper.live]), on the desktop and on the lock screen.
+struct WallpaperLiveConfig {
+  enum class Play : std::uint8_t { Always = 0, PluggedIn = 1, Never = 2 };
+  enum class Motion : std::uint8_t { Normal = 0, Calm = 1 };
+  enum class Smoothness : std::uint8_t { Low = 0, Medium = 1, High = 2 };
+
+  Play play = Play::Always;
+  bool pauseInPowerSaver = true;
+  Motion motion = Motion::Normal;
+  Smoothness smoothness = Smoothness::Medium;
+
+  bool operator==(const WallpaperLiveConfig&) const = default;
+};
+
 struct WallpaperConfig {
   bool enabled = true;
   WallpaperFillMode fillMode = WallpaperFillMode::Crop;
@@ -57,6 +71,7 @@ struct WallpaperConfig {
   std::string directoryDark;  // empty = directory
   bool perMonitorDirectories = false;
   WallpaperAutomationConfig automation;
+  WallpaperLiveConfig live;
   std::vector<WallpaperMonitorOverride> monitorOverrides;
 
   bool operator==(const WallpaperConfig&) const = default;
@@ -75,6 +90,23 @@ constexpr EnumOption<WallpaperAutomationConfig::Order> kWallpaperAutomationOrder
     {WallpaperAutomationConfig::Order::Random, "random", "settings.options.wallpaper.order.random"},
     {WallpaperAutomationConfig::Order::Alphabetical, "alphabetical", "settings.options.wallpaper.order.alphabetical"},
     {WallpaperAutomationConfig::Order::TimeOfDay, "time-of-day", "settings.options.wallpaper.order.time-of-day"},
+};
+
+constexpr EnumOption<WallpaperLiveConfig::Play> kWallpaperLivePlays[] = {
+    {WallpaperLiveConfig::Play::Always, "always", "settings.options.wallpaper.live-play.always"},
+    {WallpaperLiveConfig::Play::PluggedIn, "plugged-in", "settings.options.wallpaper.live-play.plugged-in"},
+    {WallpaperLiveConfig::Play::Never, "never", "settings.options.wallpaper.live-play.never"},
+};
+
+constexpr EnumOption<WallpaperLiveConfig::Motion> kWallpaperLiveMotions[] = {
+    {WallpaperLiveConfig::Motion::Normal, "normal", "settings.options.wallpaper.live-motion.normal"},
+    {WallpaperLiveConfig::Motion::Calm, "calm", "settings.options.wallpaper.live-motion.calm"},
+};
+
+constexpr EnumOption<WallpaperLiveConfig::Smoothness> kWallpaperLiveSmoothness[] = {
+    {WallpaperLiveConfig::Smoothness::Low, "low", "settings.options.wallpaper.live-smoothness.low"},
+    {WallpaperLiveConfig::Smoothness::Medium, "medium", "settings.options.wallpaper.live-smoothness.medium"},
+    {WallpaperLiveConfig::Smoothness::High, "high", "settings.options.wallpaper.live-smoothness.high"},
 };
 
 constexpr EnumOption<WallpaperTransition> kWallpaperTransitions[] = {

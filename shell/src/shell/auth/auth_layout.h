@@ -2,14 +2,16 @@
 
 #include "render/core/color.h"
 #include "render/core/image_file_loader.h"
+#include "shell/auth/clock_spot.h"
 
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <string_view>
 
 // Rulebook 9.15 layouts: where the clock block, the card slots, the auth column and the chrome go on one output.
 // Values are logical pixels; sw / sh = output size, scale = accessibility.ui_scale.
-enum class AuthLayout { Centered, Glance, Split, Minimal };
+enum class AuthLayout { Centered, Glance, Split, Minimal, Picture };
 
 // Unknown names = Centered (the default layout).
 [[nodiscard]] AuthLayout authLayoutFromName(std::string_view name) noexcept;
@@ -23,6 +25,7 @@ struct AuthRect {
   [[nodiscard]] float bottom() const noexcept { return y + h; }
   [[nodiscard]] float right() const noexcept { return x + w; }
   [[nodiscard]] bool contains(float px, float py) const noexcept { return px >= x && px < x + w && py >= y && py < y + h; }
+  bool operator==(const AuthRect&) const = default;
 };
 
 struct AuthPlacementInput {
@@ -56,6 +59,10 @@ struct AuthPlacementInput {
   float callBlock = 0.0F;
   // Top edge of the open on-screen keyboard; 0 = closed. Everything but the chrome stays above it.
   float keyboardTop = 0.0F;
+  // Picture: where the time goes in the picture (clockSpot); none = not known yet, and no clock shows.
+  std::optional<ClockSpot> spot;
+  // Picture: the owner's message stands under the field and moves it up.
+  bool ownerMessage = false;
 };
 
 struct AuthPlacement {
@@ -66,7 +73,7 @@ struct AuthPlacement {
   float keyboardTop = 0.0F;
   // False when even the bare clock would run into the account column (Centered at a large ui_scale).
   bool clock = true;
-  // Clock block. Centered and Minimal centre the text on clockX; Glance and Split start it at clockX.
+  // Clock block. Centered, Minimal and Picture centre the text on clockX; Glance and Split start it at clockX.
   bool clockCentred = true;
   float clockX = 0.0F;
   // Top of the clock block: clockLines lines, each clockSize high.
@@ -74,9 +81,14 @@ struct AuthPlacement {
   float clockSize = 80.0F;
   int clockLines = 1;
   [[nodiscard]] float clockHeight() const noexcept { return clockSize * static_cast<float>(clockLines); }
-  // Date line (title-3), 8 above the clock, or 8 below it in label_2 (Minimal).
+  // Date line (title-3), 8 above the clock, or 8 below it in label_2 (Minimal). Its text is centred in the box, or
+  // starts where it starts, like the clock. Picture: where the picture leaves it readable, in title-2.
   AuthRect date;
   bool dateSecondary = false;
+  // Picture: the ink that reads on the date's own part of the picture, and a soft dark halo, this opaque, where that
+  // part is busy.
+  bool dateDark = false;
+  float dateHalo = 0.0F;
   // Greeting box: 24 under the clock (Minimal: under the date), centred on clockX or starting there like the clock.
   // Empty = none.
   AuthRect greeting;
@@ -91,6 +103,12 @@ struct AuthPlacement {
   AuthRect cards;
   // Auth column: avatar + name show unless Minimal; the capsule is the fixed anchor of the column.
   bool account = true;
+  // Picture: the avatar stands in the capsule, and the column shows only while the user unlocks or it has something to
+  // say. Then what else stands there at rest (media, chips, greeting) makes room.
+  bool columnRests = false;
+  // Picture: the shade behind the column, clear at its top and `footShade` black from the name down.
+  AuthRect foot;
+  float footShade = 0.0F;
   float columnCx = 0.0F;
   AuthRect capsule;
   // Bottom of the reason or call card: 32 above the avatar (or the capsule in Minimal).
@@ -104,6 +122,17 @@ struct AuthPlacement {
 };
 
 [[nodiscard]] AuthPlacement placeAuth(const AuthPlacementInput& in) noexcept;
+
+// The band of the output that the digits of the Picture layout keep to: above the field, and above a reason card.
+struct AuthClockBand {
+  float top = 0.0F;
+  float bottom = 0.0F;
+};
+// The black behind the column of the Picture layout: a light shade, and as much more as its texts need for 4.5:1 over
+// `screen`, the undimmed picture's grid. The picture above stays as it is.
+[[nodiscard]] float
+pictureFootShade(const AuthPlacement& place, const LumaGrid& screen, float sw, float sh, float scale) noexcept;
+[[nodiscard]] AuthClockBand pictureClockBand(float sh, float scale, bool reasonCard) noexcept;
 
 // What shows of a placement, for its dim. The dim goes by these slots, not by their strings, so it holds still while a
 // text changes.

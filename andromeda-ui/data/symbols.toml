@@ -137,6 +137,8 @@ andromeda-outline-battery-off = ["frame 1.27 1.7 4.7 11 6.6 2", "line 1.27 M14.6
 andromeda-outline-photo = ["frame 1.2 2.67 3.33 10.67 9.33 2", "line 1.2 M3.33 11.33l3.33-3.33 2.67 2.67 1.33-1.33 2.33 2"]
 # The closed smile of the eye in the logo: both pupils, drawn beside each other (Show Desktop in the bar).
 andromeda-eyes-smile = ["line 1.75 M.8 6.9C2.2 9.2 3.8 9.2 5.2 6.9M10.8 6.9C12.2 9.2 13.8 9.2 15.2 6.9"]
+# The whole eye in one colour: Show Desktop where a list names it.
+andromeda-eye = ["box .2 3.6 15.6 8.8 4.4", "-line 1.7 M3 7.1C3.8 9 5.4 9 6.2 7.1M9.8 7.1C10.6 9 12.2 9 13 7.1"]
 # The live battery of the bar, drawn at 20 px: a body with the state mark cut out of it, and the mark that fills the gap.
 andromeda-all-but = ["box 1.4 1.4 13.2 13.2 3.6", "-dot 8 8 3.7"]
 andromeda-battery-body = ["box 0 3.6 16 8.8 3.36"]

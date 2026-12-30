@@ -48,9 +48,10 @@ public:
     bool providerViewMissing = false;
   };
 
-  // A provider over this time per query misses its budget; kDemoteAfterMisses misses in a row demote it.
+  // A provider over this time per query misses its budget; the log names it after kReportAfterMisses misses in a row.
+  // Time never changes the order: it depends on what else the computer does, not on what was typed.
   static constexpr auto kBudget = std::chrono::milliseconds(2);
-  static constexpr int kDemoteAfterMisses = 3;
+  static constexpr int kReportAfterMisses = 3;
 
   SearchBroker(
       const std::vector<std::unique_ptr<LauncherProvider>>& providers, UsageTracker& usage, std::string overviewPrefix,
@@ -72,7 +73,6 @@ private:
   [[nodiscard]] bool isStale(const LauncherProvider& provider) const;
   // Lifts the results the user has a nickname for or opened before for this text; a nickname brings its result in.
   void applyHabits(const Request& request, std::vector<LauncherResult>& results, std::int64_t now) const;
-  [[nodiscard]] std::vector<std::string> demotedProviders() const;
 
   const std::vector<std::unique_ptr<LauncherProvider>>& m_providers;
   UsageTracker& m_usage;

@@ -5721,12 +5721,16 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
   const bool probe_wanted =
       probe_elsewhere || (probing && !use_optimized && fx_backdrop_probe_outdated(fx_options->backdrop_probe));
   const bool probe_due = probe_wanted && fx_options->probe_redrawn && fx_backdrop_probe_due(fx_options->backdrop_probe);
-  // A probe-only node widens no damage, so a partial redraw over it marks the probe stale; the next poll redraws it whole.
-  if (probe_wanted
-      && !probe_due
-      && (fx_options->probe_only
-          || (fx_options->probe_redrawn && (probe_elsewhere || fx_options->probe_change == FX_BACKDROP_CHANGED)))) {
-    fx_backdrop_probe_mark_stale(fx_options->backdrop_probe);
+  // A probe-only node widens no damage, so a partial redraw over it counts too: a poll redraws it whole.
+  if (probe_wanted && !probe_due && (fx_options->probe_only || fx_options->probe_redrawn)) {
+    const bool changed = fx_options->probe_change == FX_BACKDROP_CHANGED
+        || (fx_options->probe_only && fx_options->probe_change == FX_BACKDROP_CHANGED_PARTLY);
+    // The glass is where it was: only what lies behind it changed.
+    if (probe_elsewhere ? fx_backdrop_probe_sampled_older(fx_options->backdrop_probe, &probe_source) : changed) {
+      fx_backdrop_probe_mark_changing(fx_options->backdrop_probe);
+    } else if (probe_elsewhere || fx_options->probe_only) {
+      fx_backdrop_probe_mark_stale(fx_options->backdrop_probe);
+    }
   }
   // A probe-only node draws nothing: it blurs only on the frames its probe samples.
   if (fx_options->probe_only && !probe_due) {
