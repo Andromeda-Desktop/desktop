@@ -18,7 +18,7 @@ click() { run "$P" 1280 720 move "$(($1 / 2))" "$2" click 272 > /dev/null 2>&1; 
 # Mean brightness of the clock area on one output (x offset $1): the greeter draws its clock on every output.
 lit() { run grim -g "$(($1 + 560)),190 160x60" -t ppm - | tail -c 28800 | od -An -tu1 -v | awk '{for(i=1;i<=NF;i++){s+=$i;n++}}END{exit !(s/n > 8)}'; }
 
-run wtype -s 3600000 > /dev/null 2>&1 &
+spawn wtype -s 3600000 > /dev/null 2>&1
 sock=$RUNTIME/greetd.sock
 MOCK_SCENARIOS=plain,plain,plain python3 -I "$ROOT/tests/e2e/mock_greetd.py" "$sock" "$OUT/requests.jsonl" > "$OUT/mock.log" 2>&1 &
 wait_for "the mock did not start" grep -q ready "$OUT/mock.log"
