@@ -13,6 +13,7 @@
 #include "ui/style.h"
 #include "wayland/wayland_connection.h"
 #include "wayland/surface.h"
+#include "tokens/menu.h"
 
 #include <algorithm>
 #include <cctype>

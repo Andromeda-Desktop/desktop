@@ -1,6 +1,8 @@
 #pragma once
 
 #include "shell/group_card.h"
+#include "tokens/page.h"
+#include "tokens/settings.h"
 #include "ui/controls/button.h"
 #include "ui/palette.h"
 

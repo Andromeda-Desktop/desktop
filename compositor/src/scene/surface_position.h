@@ -31,6 +31,30 @@ namespace andromeda {
     return position.at;
   }
 
+  // The output whose frame callbacks pace `target`, where most of it shows; null while the scene shows none of it.
+  inline wlr_output* surfacePacingOutput(wlr_scene* scene, const wlr_surface* target) {
+    struct Pacing {
+      const wlr_surface* target;
+      wlr_output* output;
+    } pacing{target, nullptr};
+
+    wlr_scene_node_for_each_buffer(
+        &scene->tree.node,
+        [](wlr_scene_buffer* buffer, int /*x*/, int /*y*/, void* data) {
+          auto* pacing = static_cast<Pacing*>(data);
+          if (pacing->output != nullptr || buffer->primary_output == nullptr) {
+            return;
+          }
+          wlr_scene_surface* sceneSurface = wlr_scene_surface_try_from_buffer(buffer);
+          if (sceneSurface != nullptr && sceneSurface->surface == pacing->target) {
+            pacing->output = buffer->primary_output->output;
+          }
+        },
+        &pacing
+    );
+    return pacing.output;
+  }
+
   // `scale` is the surface-local units per layout unit in `target`.
   inline bool surfaceLocalCoordinates(
       wlr_scene* scene, wlr_surface* target, double scale, double lx, double ly, double* sx, double* sy

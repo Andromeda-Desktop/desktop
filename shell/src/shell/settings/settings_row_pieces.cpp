@@ -9,6 +9,7 @@
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_picture.h"
 #include "shell/settings/settings_selection_style.h"
+#include "tokens/settings.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"

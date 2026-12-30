@@ -82,6 +82,8 @@
 #include "time/time_format.h"
 #include "ui/style.h"
 #include "wayland/wayland_connection.h"
+#include "tokens/bar.h"
+#include "tokens/island.h"
 
 #include <algorithm>
 #include <array>

@@ -46,6 +46,10 @@
 #include "ui/style.h"
 #include "util/fuzzy_match.h"
 #include "util/string_utils.h"
+#include "tokens/launcher.h"
+#include "tokens/launcher_start.h"
+#include "tokens/page_dots.h"
+#include "tokens/range.h"
 #include <algorithm>
 #include <array>
 #include <cctype>

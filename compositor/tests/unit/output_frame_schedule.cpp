@@ -195,4 +195,49 @@ ANDROMEDA_TEST(aFrameThatStartsLateCostsTheNextTurnNothing) {
   }
 }
 
+ANDROMEDA_TEST(aTimedUpdateMakesTheRefreshItAsksForAndNoneBefore) {
+  constexpr uint64_t kRefresh = 16'671'112;
+  constexpr uint64_t kPresent = 1'000'000'000;
+  constexpr uint64_t kVblank = kPresent + 3 * kRefresh;
+  constexpr uint64_t kStale = 100'000'000;
+  const auto frameFor = [](uint64_t target) {
+    return andromeda::frameForTargetNs(target, kPresent + 1'000'000, kPresent, kRefresh, kStale, 0);
+  };
+  // Half a millisecond before the vblank it wants, as Mesa asks, exactly on it, or a little off by the report.
+  for (const uint64_t target : {kVblank - 500'000, kVblank - 5'000, kVblank, kVblank + 5'000}) {
+    CHECK_EQ(frameFor(target), kVblank - kRefresh);
+  }
+  CHECK_EQ(frameFor(kVblank + 500'000), kVblank);
+  CHECK(frameFor(kPresent - 500'000) <= kPresent);
+}
+
+ANDROMEDA_TEST(aTimedUpdateAppliesOnceTheFrameBeforeItsOwnIsHandedOver) {
+  constexpr uint64_t kRefresh = 16'671'112;
+  constexpr uint64_t kPresent = 1'000'000'000;
+  constexpr uint64_t kFlip = kPresent + kRefresh;
+  constexpr uint64_t kStale = 100'000'000;
+  constexpr uint64_t kNow = kPresent + 4'000'000;
+  const auto frameFor = [](uint64_t target, uint64_t now, uint64_t flip) {
+    return andromeda::frameForTargetNs(target, now, kPresent, kRefresh, kStale, flip);
+  };
+  constexpr uint64_t kAfterFlip = kFlip + kRefresh - 500'000;
+  CHECK(frameFor(kAfterFlip, kNow, kFlip) <= kNow);
+  // Without a frame on its way the next one takes the flip's vblank, a refresh too early.
+  CHECK_EQ(frameFor(kAfterFlip, kNow, 0), kFlip);
+  // One for a later refresh still waits, and so does any once the flip's vblank has passed.
+  CHECK_EQ(frameFor(kAfterFlip + kRefresh, kNow, kFlip), kFlip + kRefresh);
+  CHECK_EQ(frameFor(kAfterFlip + kRefresh, kFlip + 1'000, kFlip), kFlip + kRefresh);
+}
+
+ANDROMEDA_TEST(aTimedUpdateWaitsForItsTimeWhereNoRefreshIsPredicted) {
+  constexpr uint64_t kTarget = 2'000'000'000;
+  constexpr uint64_t kNow = 1'990'000'000;
+  constexpr uint64_t kRefresh = 16'666'667;
+  constexpr uint64_t kStale = 100'000'000;
+  CHECK_EQ(andromeda::frameForTargetNs(kTarget, kNow, 0, kRefresh, kStale, 0), kTarget);
+  CHECK_EQ(andromeda::frameForTargetNs(kTarget, kNow, kNow, 0, kStale, 0), kTarget);
+  // The last refresh is a rest ago: its cadence may have drifted, and the frame must not show early.
+  CHECK_EQ(andromeda::frameForTargetNs(kTarget, kNow, kNow - kStale - 1, kRefresh, kStale, 0), kTarget);
+}
+
 int main() { return RUN_TESTS(); }

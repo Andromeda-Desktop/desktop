@@ -9,6 +9,7 @@
 #include "render/core/renderer.h"
 #include "render/core/texture_manager.h"
 #include "render/scene/accessible.h"
+#include "tokens/markup.h"
 #include "ui/builders.h"
 #include "ui/controls/alert.h"
 #include "ui/controls/box.h"

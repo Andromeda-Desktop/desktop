@@ -6,6 +6,7 @@
 #include "render/scene/tooltip_content.h"
 #include "system/weather_service.h"
 #include "time/time_format.h"
+#include "tokens/bar.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"

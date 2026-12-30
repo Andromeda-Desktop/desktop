@@ -22,6 +22,8 @@
 #include "ui/controls/label.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/round_icon.h"
+#include "tokens/tile.h"
 
 #include <xkbcommon/xkbcommon-keysyms.h>
 

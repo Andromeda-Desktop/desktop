@@ -9,7 +9,7 @@
 #include "config/schema/ranges.h"
 #include "config/theme_settings.h"
 #include "core/log.h"
-#include "design_tokens.h"
+#include "design_token_slots.h"
 #include "i18n/i18n.h"
 #include "render/core/color.h"
 #include "theme_files/theme_store.h"

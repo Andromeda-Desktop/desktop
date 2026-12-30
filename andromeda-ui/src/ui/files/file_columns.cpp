@@ -18,6 +18,7 @@
 #include "ui/files/file_icon.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "tokens/files.h"
 
 #include <chrono>
 #include <cmath>
