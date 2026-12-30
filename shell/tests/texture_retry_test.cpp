@@ -5,6 +5,7 @@
 #include "render/core/shared_texture_cache.h"
 #include "render/gl_shared_context.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <filesystem>
@@ -95,7 +96,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(texture_retry) {
   const fs::path dir = fs::temp_directory_path() / ("texture_retry_test." + std::to_string(::getpid()));
   fs::create_directories(dir);
   GlSharedContext gl;

@@ -2299,6 +2299,7 @@ if build_tests
       'render_occlusion',
       'rounded_rect_region',
       'texture_parking',
+      'texture_retry',
       'webp_decoder',
       'zoom_pan',
     ],
