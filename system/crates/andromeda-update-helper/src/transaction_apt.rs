@@ -543,13 +543,15 @@ mod tests {
 
     /// Stand-ins for dpkg and apt-get that write down how they are called. The plan of `-s` is `plan`.
     fn stand_ins(dir: &std::path::Path, plan: &str) -> (String, String) {
-        use std::os::unix::fs::PermissionsExt;
         let calls = dir.join("calls").display().to_string();
         std::fs::write(dir.join("plan"), plan).unwrap();
         let tool = |name: &str, body: &str| {
             let file = dir.join(name);
-            std::fs::write(&file, format!("#!/bin/sh\n{body}\n")).unwrap();
-            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let text = dir.join(format!("{name}.sh"));
+            std::fs::write(&text, format!("#!/bin/sh\n{body}\n")).unwrap();
+            // Another process makes the program: a child that another test starts could hold a file written here open
+            // for writing, and then it does not start.
+            assert!(Command::new("install").args(["-m", "755"]).args([&text, &file]).status().unwrap().success());
             file.display().to_string()
         };
         let apt = format!(
