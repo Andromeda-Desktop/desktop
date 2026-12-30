@@ -1,14 +1,9 @@
 # Sourced by the E2E scripts: a contained headless Andromeda session with the Noctalia fork running inside it.
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P) # canonical: --trust-binary "$ROOT/" matches /proc/<pid>/exe
 ANDROMEDA=${ANDROMEDA:-$ROOT/compositor/build-debug/andromeda}
-# `just build shell` builds build-f7; build-debug is the CI container's build.
-if [[ -z ${NOCTALIA:-} ]]; then
-  NOCTALIA=$ROOT/shell/build-f7/andromeda-shell
-  [[ -x $NOCTALIA ]] || NOCTALIA=$ROOT/shell/build-debug/andromeda-shell
-fi
+source "$ROOT/tests/bins.sh"
 DESKTOP_CLIENT=${DESKTOP_CLIENT:-$ROOT/compositor/build-debug/tests/desktop-client}
-# Files' own preview helper, never the installed one, so a test runs the helper its Files build speaks to.
-export ANDROMEDA_PREVIEW_HELPER=${ANDROMEDA_PREVIEW_HELPER:-$ROOT/apps/files/build/subprojects/andromeda-preview/andromeda-preview-helper}
+export ANDROMEDA_PREVIEW_HELPER=${ANDROMEDA_PREVIEW_HELPER:-$PREVIEW_HELPER}
 # tesseract's threads wait for each other in busy loops: on a loaded machine with four CPUs a screenshot took it over
 # 100 seconds, and half a second with one thread.
 export OMP_THREAD_LIMIT=1
