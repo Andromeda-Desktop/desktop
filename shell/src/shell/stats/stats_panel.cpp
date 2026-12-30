@@ -8,6 +8,7 @@
 #include "shell/panel/panel_manager.h"
 #include "shell/stats/stats_card.h"
 #include "system/system_monitor_service.h"
+#include "tokens/island_center.h"
 #include "ui/app_icon.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"

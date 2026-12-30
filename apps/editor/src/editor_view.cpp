@@ -20,6 +20,9 @@
 #include "ui/controls/selection_list.h"
 #include "ui/controls/status_row.h"
 #include "ui/style.h"
+#include "tokens/command_palette.h"
+#include "tokens/empty.h"
+#include "tokens/sidebar.h"
 
 #include <charconv>
 #include <format>

@@ -10,6 +10,7 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "i18n/i18n.h"
+#include "tokens/bar.h"
 
 #include <algorithm>
 #include <cmath>

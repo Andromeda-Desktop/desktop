@@ -16,6 +16,8 @@
 #include "tests/async_file_wait.h"
 #include "ui/token_slots.h"
 #include "wallpaper/wallpaper_settings.h"
+#include "tokens/dock.h"
+#include "tokens/window.h"
 
 #include <algorithm>
 #include <array>

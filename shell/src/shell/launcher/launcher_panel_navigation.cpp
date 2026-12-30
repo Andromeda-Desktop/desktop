@@ -4,6 +4,8 @@
 #include "shell/launcher/launcher_panel_detail.h"
 #include "shell/launcher/launcher_start.h"
 #include "i18n/i18n.h"
+#include "tokens/launcher.h"
+#include "tokens/launcher_start.h"
 #include <numeric>
 #include <unordered_map>
 

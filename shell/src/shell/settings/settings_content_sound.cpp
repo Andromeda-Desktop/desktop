@@ -19,6 +19,7 @@
 #include "shell/settings/settings_row_pieces.h"
 #include "shell/settings/settings_selection_style.h"
 #include "system/easyeffects_service.h"
+#include "tokens/settings.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"

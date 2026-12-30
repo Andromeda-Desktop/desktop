@@ -3,6 +3,7 @@
 #include "config/config_types.h"
 #include "config/enum_option.h"
 #include "design_tokens.h"
+#include "tokens/dock.h"
 #include "util/chrome_hiding.h"
 
 #include <cstdint>

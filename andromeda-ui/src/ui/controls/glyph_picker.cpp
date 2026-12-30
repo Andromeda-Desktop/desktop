@@ -2,6 +2,7 @@
 
 #include "i18n/i18n.h"
 #include "render/text/glyph_registry.h"
+#include "tokens/dialog.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"

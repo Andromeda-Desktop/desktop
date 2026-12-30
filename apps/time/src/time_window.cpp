@@ -12,6 +12,8 @@
 #include "time_parts.h"
 #include "time_sidebar.h"
 #include "time_words.h"
+#include "tokens/dialog.h"
+#include "tokens/sidebar.h"
 #include "ui/builders.h"
 #include "ui/controls/alert.h"
 #include "util/string_utils.h"

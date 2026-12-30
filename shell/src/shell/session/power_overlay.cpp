@@ -39,6 +39,10 @@
 #include "ui/style.h"
 #include "wayland/wayland_connection.h"
 #include "wayland/wayland_seat.h"
+#include "tokens/button.h"
+#include "tokens/dialog.h"
+#include "tokens/round_icon.h"
+#include "tokens/tile.h"
 
 #include <xkbcommon/xkbcommon-keysyms.h>
 

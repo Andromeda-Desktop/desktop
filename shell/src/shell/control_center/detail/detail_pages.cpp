@@ -69,6 +69,10 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "util/qr_image.h"
+#include "tokens/button.h"
+#include "tokens/field.h"
+#include "tokens/list.h"
+#include "tokens/share_qr.h"
 
 #include <algorithm>
 #include <array>

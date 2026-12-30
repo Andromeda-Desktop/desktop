@@ -27,6 +27,9 @@
 #include "util/string_utils.h"
 #include "wayland/surface.h"
 #include "xdg-shell-client-protocol.h"
+#include "tokens/bar.h"
+#include "tokens/button.h"
+#include "tokens/menu.h"
 
 #include <algorithm>
 #include <cmath>
@@ -723,7 +726,7 @@ bool WindowMenuWidget::openPopup(std::size_t index, std::vector<ContextMenuContr
   m_menu->open(ContextMenuPopupRequest{
       .entries = std::move(entries),
       .minMenuWidth = ((m_island || attached()) ? Tokens::componentMenuMinWidth : kMenuWidth) * m_contentScale,
-      .maxMenuWidth = Style::menuAutoMaxWidth * m_contentScale,
+      .maxMenuWidth = Tokens::componentMenuMaxWidth * m_contentScale,
       .contentScale = m_contentScale,
       .maxVisible = 32,
       .initialHighlight = initial,

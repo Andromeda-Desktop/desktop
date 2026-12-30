@@ -24,6 +24,9 @@
 #include "viewer_window.h"
 #include "wayland/drag_and_drop.h"
 #include "wayland/wayland_connection.h"
+#include "tokens/sidebar.h"
+#include "tokens/split.h"
+#include "tokens/viewer.h"
 
 #include <algorithm>
 #include <array>

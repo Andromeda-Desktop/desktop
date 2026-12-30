@@ -8,6 +8,7 @@
 #include "marks.h"
 #include "reading_list.h"
 #include "render/scene/input_area.h"
+#include "tokens/sidebar.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "design_tokens.h"
+#include "tokens/bar_scrim.h"
 
 #include <algorithm>
 #include <array>

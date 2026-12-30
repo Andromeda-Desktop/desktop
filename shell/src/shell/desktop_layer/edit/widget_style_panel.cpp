@@ -7,6 +7,7 @@
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
 #include "shell/desktop/widget_setting_rows.h"
+#include "tokens/desktop_edit.h"
 #include "ui/builders.h"
 #include "ui/controls/label.h"
 #include "ui/palette.h"
