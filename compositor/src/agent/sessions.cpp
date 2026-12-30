@@ -97,7 +97,14 @@ namespace andromeda::agent {
     }
   }
 
-  std::string Sessions::scopeName() const { return "agent-" + m_server.socketName(); }
+  // Two compositors in different runtime directories can have the same socket name and share one user manager.
+  std::string Sessions::scopeName() const {
+    std::uint32_t directory = 2166136261U; // FNV-1a
+    for (const char c : xdg::runtimeDir()) {
+      directory = (directory ^ static_cast<unsigned char>(c)) * 16777619U;
+    }
+    return std::format("agent-{:08x}-{}", directory, m_server.socketName());
+  }
 
   // A compositor that crashed left its sessions in their scopes, stopped ones too.
   void Sessions::sweep() {
@@ -107,7 +114,7 @@ namespace andromeda::agent {
         const bool ours = std::ranges::any_of(m_sessions, [&](const auto& session) { return session->unit == unit; });
         if (!ours) {
           kLog.info("ending {}, left by an earlier compositor", unit);
-          m_server.systemdUnits()->stopUnit(unit);
+          m_server.systemdUnits()->killUnit(unit);
         }
       });
     }
@@ -278,6 +285,9 @@ namespace andromeda::agent {
     case SessionState::Ending:
       // A stopped process acts on nothing but SIGKILL, and must not run again to end.
       session.signal(before == SessionState::Frozen ? SIGKILL : SIGTERM);
+      if (before == SessionState::Frozen && units != nullptr) {
+        units->killUnit(session.unit);
+      }
       wl_event_source_timer_update(session.deadline, kEndMs);
       break;
     }
@@ -299,7 +309,11 @@ namespace andromeda::agent {
     const std::unique_ptr<Session> gone = std::move(*it);
     m_sessions.erase(it);
     if (SystemdUnits* units = m_server.systemdUnits(); units != nullptr && !gone->unit.empty()) {
-      units->stopUnit(gone->unit);
+      if (gone->state == SessionState::Frozen) {
+        units->killUnit(gone->unit);
+      } else {
+        units->stopUnit(gone->unit);
+      }
     }
     for (const std::filesystem::path& path : runtimeFiles(gone->id)) {
       std::error_code ignored;
