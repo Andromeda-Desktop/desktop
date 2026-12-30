@@ -100,7 +100,11 @@ namespace {
 
 TaskbarPreview::TaskbarPreview(CompositorPlatform& platform, ConfigService& config, RenderContext& renderContext)
     : m_platform(platform), m_config(config), m_renderContext(renderContext),
-      m_capture(std::make_unique<ToplevelThumbnailCapture>(platform.wayland())) {}
+      m_capture(std::make_unique<ToplevelThumbnailCapture>(platform.wayland())),
+      m_unusedCacheConn(m_renderContext.unusedCacheRelease().connect([] { snapshotCache().clear(); })),
+      m_idleCacheConn(m_renderContext.idleCacheExpiry().connect([](std::chrono::steady_clock::time_point cutoff) {
+        snapshotCache().evictUnusedBefore(cutoff, 0);
+      })) {}
 
 TaskbarPreview::~TaskbarPreview() {
   *m_alive = false;
