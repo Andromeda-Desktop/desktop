@@ -50,27 +50,16 @@ if [[ $CLEAN == 1 ]]; then
 else
   docker run --rm -v "$OUT:/o" "$BASE" sh -c 'rm -f /o/*.deb /o/*.ddeb /o/*.buildinfo /o/*.changes'
 fi
-mkdir -p "$OUT/src/pkg"
-# Tracked and new files without the Link submodule (Link ships its own deb) or pkg/ build output. rsync skips
-# unchanged files, so their timestamps stay and ninja does not rebuild them. A file the last copy had and the tree
-# no longer has is deleted, or it shadows the file that replaced it; build output is in neither list and stays.
-git -C "$ROOT" ls-files -co --exclude-standard -z | grep -zv -e '^link/' -e '^pkg/' | sort -z > "$OUT/files.new"
-[[ ! -f $OUT/files ]] || comm -z -23 "$OUT/files" "$OUT/files.new" | (cd "$OUT/src" && xargs -0r rm -f --)
-rsync -a --from0 --files-from="$OUT/files.new" "$ROOT/" "$OUT/src/"
-mv "$OUT/files.new" "$OUT/files"
+source "$ROOT/tools/pkg-sync.sh"
+sync_tree "$ROOT" "$OUT"
 source "$ROOT/tools/ubuntu-image.sh"
 [[ -z ${UBUNTU_DEB_CHECK:-} ]] || take_libghostty "$OUT/src" "$CCACHE"
-rsync -a "$ROOT/pkg/PKGBUILD" "$ROOT/pkg/deb-build.sh" "$OUT/src/pkg/"
+rsync -a "$ROOT/pkg/PKGBUILD" "$ROOT/pkg/deb-build.sh" "$ROOT/pkg/pkg-build.sh" "$OUT/src/pkg/"
 # A release sets DEB_VERSION from its tag, so apt upgrades between releases. Any other build stands for the next core
 # release: it sorts below that release and above what debian/control excludes with (<< that release~).
 DEB=${DEB_VERSION:-$("$ROOT/tools/unit-version.sh" core next)~git0}
 sed -i "1s/([^)]*)/($DEB)/" "$OUT/src/debian/changelog"
-if [[ -n ${DEB_VERSION:-} ]]; then
-  # `andromeda --version` and the log's start line report the release, not the source tree's placeholder.
-  printf '%s\n' "$DEB_VERSION" > "$OUT/src/compositor/VERSION"
-fi
-# The copy has no .git, so the build cannot describe its own commit.
-git -C "$ROOT" describe --tags --always --dirty=-dirty --abbrev=12 > "$OUT/src/compositor/REVISION"
+stamp_source "$ROOT" "$OUT" "${DEB_VERSION:-}"
 
 # The build dependencies from debian/control live in an image layer: docker reuses it until control changes.
 CTX=$OUT/image

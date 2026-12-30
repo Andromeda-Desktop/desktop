@@ -35,6 +35,45 @@ apt_install() {
   sudo apt-get install -y andromeda < /dev/tty
 }
 
+# Adds the signed RPM repository at $1 and installs Andromeda using $2 (dnf or zypper).
+rpm_install() {
+  local baseurl=$1 mgr=$2 key_file
+  if [[ -z $baseurl ]]; then
+    echo "The RPM repository for ${PRETTY_NAME:-$ID} is not published yet." >&2
+    exit 1
+  fi
+  key_file=$(fetch_key)
+  sudo install -D -m 644 "$key_file" /etc/pki/rpm-gpg/RPM-GPG-KEY-andromeda
+  sudo rpm --import "$key_file"
+  rm -f "$key_file"
+  if [[ $mgr == dnf ]]; then
+    sudo tee /etc/yum.repos.d/andromeda.repo > /dev/null <<EOF
+[andromeda]
+name=Andromeda
+baseurl=$baseurl
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-andromeda
+EOF
+    sudo dnf install -y andromeda < /dev/tty
+    echo "Note: Fedora ships no scrcpy package, and ffmpeg-free omits H.264, HEVC and AAC codecs."
+  else
+    sudo tee /etc/zypp/repos.d/andromeda.repo > /dev/null <<EOF
+[andromeda]
+name=Andromeda
+baseurl=$baseurl
+enabled=1
+autorefresh=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-andromeda
+EOF
+    sudo zypper --non-interactive refresh andromeda
+    sudo zypper install andromeda < /dev/tty
+  fi
+}
+
 case $ID in
   arch | cachyos | endeavouros | manjaro)
     key_file=$(fetch_key)
@@ -66,8 +105,15 @@ case $ID in
     fi
     apt_install https://github.com/Andromeda-Desktop/desktop/releases/download/debian
     ;;
+  fedora)
+    [[ $VERSION_ID == 45 ]] || { echo "Andromeda needs Fedora 45 (this is Fedora $VERSION_ID)." >&2; exit 1; }
+    rpm_install "${ANDROMEDA_RPM_REPO:-}" dnf
+    ;;
+  opensuse-tumbleweed)
+    rpm_install "${ANDROMEDA_RPM_REPO:-}" zypper
+    ;;
   *)
-    echo "Andromeda supports Arch Linux, Ubuntu 26.04, Debian testing/sid and Kali (this is ${PRETTY_NAME:-$ID})." >&2
+    echo "Andromeda supports Arch Linux, Ubuntu 26.04, Debian testing/sid, Kali, Fedora 45 and openSUSE Tumbleweed (this is ${PRETTY_NAME:-$ID})." >&2
     exit 1
     ;;
 esac

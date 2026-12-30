@@ -1,0 +1,4 @@
+#%PAM-1.0
+# Uses authselect's password-auth to inherit pam_faillock and avoid pam_fprintd in system-auth.
+auth       include      password-auth
+account    include      password-auth

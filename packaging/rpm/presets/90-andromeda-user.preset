@@ -1,0 +1,3 @@
+enable andromeda-audio-park.service
+enable andromeda-index.socket
+enable andromeda-index.service

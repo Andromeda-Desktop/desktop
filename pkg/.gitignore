@@ -2,6 +2,7 @@
 !.gitignore
 !PKGBUILD
 !deb-build.sh
+!pkg-build.sh
 !model-deb.sh
 !picture-text-models/
 picture-text-models/*

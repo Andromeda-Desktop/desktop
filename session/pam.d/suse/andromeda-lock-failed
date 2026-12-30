@@ -1,0 +1,5 @@
+#%PAM-1.0
+# Records one wrong password of andromeda-lock in pam_faillock's tally; never grants access.
+auth       required     pam_faillock.so      authfail
+auth       required     pam_deny.so
+account    required     pam_deny.so

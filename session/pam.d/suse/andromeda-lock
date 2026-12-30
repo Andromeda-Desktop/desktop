@@ -1,0 +1,6 @@
+#%PAM-1.0
+# openSUSE common-auth lacks pam_faillock and stops on failure, so pam_authenticator.cpp invokes andromeda-lock-failed.
+auth       requisite    pam_faillock.so      preauth
+auth       include      common-auth
+auth       required     pam_faillock.so      authsucc
+account    include      common-account

@@ -1,0 +1,8 @@
+#%PAM-1.0
+auth       required     pam_securetty.so
+auth       requisite    pam_nologin.so
+auth       include      common-auth
+account    include      common-account
+password   include      common-password
+session    include      common-session
+session    required     pam_systemd.so

@@ -1,0 +1,2 @@
+enable systemd-oomd.service
+enable systemd-oomd.socket

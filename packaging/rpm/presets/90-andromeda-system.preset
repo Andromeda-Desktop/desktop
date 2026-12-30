@@ -1,0 +1,4 @@
+enable andromeda-system.service
+enable andromeda-update-recover.service
+enable andromeda-memory.service
+enable andromeda-update-tonight.timer

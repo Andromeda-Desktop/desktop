@@ -1,0 +1,20 @@
+#%PAM-1.0
+# Password-only login stack for Fedora (authselect) so pam_gnome_keyring receives the typed password.
+auth       required                    pam_shells.so
+auth       requisite                   pam_nologin.so
+auth       required                    pam_faillock.so       preauth
+auth       [success=1 default=bad]     pam_unix.so           try_first_pass nullok
+auth       [default=die]               pam_faillock.so       authfail
+auth       required                    pam_env.so
+auth       required                    pam_faillock.so       authsucc
+auth       optional                    pam_gnome_keyring.so  use_authtok
+
+account    include                     password-auth
+
+password   include                     password-auth
+password   optional                    pam_gnome_keyring.so  use_authtok
+
+session    required                    pam_selinux.so        close
+session    include                     password-auth
+session    optional                    pam_gnome_keyring.so  auto_start
+session    required                    pam_selinux.so        open
