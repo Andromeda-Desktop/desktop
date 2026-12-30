@@ -27,6 +27,7 @@
 #include "shell/lockscreen/lock_cards.h"
 #include "shell/lockscreen/lock_intro.h"
 #include "shell/lockscreen/lock_phone_row.h"
+#include "shell/lockscreen/lock_saver.h"
 #include "shell/lockscreen/lock_timer_card.h"
 #include "widgets/lockscreen_login_box.h"
 #include "shell/lockscreen/lockscreen_transition.h"
@@ -172,7 +173,13 @@ public:
   void setLiveWallpaper(bool live);
   // An animated SVG plays over its still at this pace.
   void setLivePace(const LivePace& pace);
-  void tickLivePicture() { m_live->tick(); }
+  void tickLivePicture();
+  // The screensaver (lock_saver.h), with a picture of its own or, empty, over the lock's wallpaper.
+  void showSaver(const std::string& picture, bool clock);
+  void hideSaver(bool instant = false);
+  [[nodiscard]] bool saverShown() const noexcept { return m_saver->wanted(); }
+  // Nothing on it is open or in use.
+  [[nodiscard]] bool restsForSaver() const;
   // The frame ticks of a surface whose widgets need none.
   void useLiveTicks();
   // A depth mask may have been made for the wallpaper shown.
@@ -325,6 +332,7 @@ private:
   void layoutRyoku(
       RyokuScene& ryoku, Renderer& renderer, float sw, float sh, const lockscreen_login_box::LoginBoxStyle& style
   );
+  void layoutSaver(Renderer& renderer, float sw, float sh);
   void layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer, float sw, float sh);
   // The layout as set; the auth column goes by it.
   [[nodiscard]] AuthLayout authLayout() const;
@@ -373,9 +381,12 @@ private:
   AnimationManager m_animations;
   Node m_root;
   Node* m_backgroundLayer = nullptr;
+  Node* m_clockHolder = nullptr; // Andromeda's clock and date, which stay in the screensaver
+  Node* m_content = nullptr;     // all but the wallpaper, that clock and the transition's cover
   Node* m_widgetLayer = nullptr;
   Node* m_liveWallpaperLayer = nullptr;
   std::unique_ptr<LivePicture> m_live; // in m_liveWallpaperLayer
+  std::unique_ptr<LockSaver> m_saver;
   LockscreenTransitionCover* m_transitionCover = nullptr;
   WallpaperNode* m_wallpaper = nullptr;
   Box* m_tintOverlay = nullptr;
