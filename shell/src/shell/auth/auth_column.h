@@ -5,6 +5,7 @@
 #include "shell/auth/auth_layout.h"
 #include "shell/auth/clock_view.h"
 #include "shell/auth/greeting_line.h"
+#include "shell/auth/lock_eye.h"
 #include "shell/auth/logo_mark.h"
 
 #include <array>
@@ -101,6 +102,11 @@ public:
     bool logoPeeks = false;
     bool logoMotion = true;
     bool logoWaiting = false;
+    // The logo's eye without the logo (lock_eye.h): the lock screen's. A new eyeArrivals: the lock screen came up, or
+    // the computer woke on it. eyeIdle: it may peek on its own.
+    bool eye = false;
+    bool eyeIdle = true;
+    std::uint32_t eyeArrivals = 0;
     // Glance layout: the line 72 above the bottom while the auth sheet is closed.
     std::string glanceHint;
     Status status;
@@ -124,7 +130,9 @@ public:
   void setClockGlassInk(glass::Ink ink, bool animate) override;
   // A key press or touch: a playing greeting jumps to its end, and a playing logo eases into the finished one.
   void finishIntro();
-  // Wrong password: the capsule shakes 3 x 8 px on the snap spring.
+  // The lock screen's eye (State::eye): the host tells it of the pointer and the unlock.
+  [[nodiscard]] LockEye& eye() noexcept { return m_eye; }
+  // Wrong password: the capsule shakes 3 x 8 px on the snap spring, and the eye its head.
   void playRejected();
   // Login accepted: the column (and `alongside`, the chrome) Return on the close spring (scale 0.92, fade); reduced
   // motion fades only. `done` runs once it settled.
@@ -236,6 +244,7 @@ private:
   std::uint32_t m_greetingPlayed = 0;
   LogoMark m_logo;
   std::uint32_t m_logoPlayed = 0;
+  LockEye m_eye;
   // The greeting's play waits for its turn in the logo's.
   bool m_greetingAfterLogo = false;
   Rect m_capsuleRect;

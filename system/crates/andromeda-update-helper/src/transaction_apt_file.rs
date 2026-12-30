@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::io::{Read, Seek, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -16,7 +16,7 @@ use anyhow::{Context, Result, bail, ensure};
 use sha2::{Digest, Sha256};
 
 use super::{Event, apt_get, apt_run, simulate, uris, why};
-use crate::apps::{Report, Stop, reason_of};
+use crate::apps::{Report, Stop, Wanted, reason_of};
 use crate::guard::Journal;
 
 /// Where scripts put a source of the maker's own and its key.
@@ -61,6 +61,8 @@ fn take(file: &mut File, sha256: &str, target: &Path) -> Result<()> {
     }
     let mut copy = fs::OpenOptions::new().write(true).create_new(true).mode(0o644).open(target)?;
     let (mut hash, mut part) = (Sha256::new(), vec![0; 1024 * 1024]);
+    // Whoever read it before left it somewhere else.
+    file.rewind()?;
     let mut from = file.take(meta.len());
     loop {
         let got = from.read(&mut part)?;
@@ -201,12 +203,12 @@ fn agreed(file: &Path, package: &str, accepted: &[String], stop: &AtomicBool) ->
     Ok(plan)
 }
 
-/// Installs the package. `accepted`: the questions the person said yes to. `stop` is set when the person cancels.
+/// Installs the package that is `wanted`, with `accepted`, the questions the person said yes to. `stop` is set when the
+/// person cancels.
 /// `report` gets bytes: first the ones of the download, then the size of the file as dpkg goes on.
 pub fn install(
     mut source: File,
-    sha256: &str,
-    accepted: &[String],
+    wanted: &Wanted,
     state_dir: &Path,
     stop: &AtomicBool,
     report: &Report,
@@ -218,16 +220,22 @@ pub fn install(
     report(0, source.metadata()?.len());
     let work = Work::new(state_dir)?;
     let file = work.0.join("app.deb");
-    take(&mut source, sha256, &file)?;
+    take(&mut source, &wanted.sha256, &file)?;
     let size = fs::metadata(&file)?.len();
     let field = |name: &str| {
         Ok::<_, anyhow::Error>(output(Command::new("dpkg-deb").arg("-f").arg(&file).arg(name))?.trim().to_owned())
     };
     let (package, version) = (field("Package")?, field("Version")?);
     ensure!(package_name(&package), "not a package name: {package:?}");
+    if (package.as_str(), version.as_str()) != (wanted.named.package.as_str(), wanted.named.version.as_str()) {
+        return Err(Stop::error(
+            "changed",
+            format!("the password was given for {}, not {package}", wanted.named.package),
+        ));
+    }
     fs::create_dir_all(file.with_file_name("archives").join("partial"))?;
 
-    let mut plan = agreed(&file, &package, accepted, stop)?;
+    let mut plan = agreed(&file, &package, &wanted.accepted, stop)?;
     if stopped() {
         return Err(cancelled());
     }
@@ -521,6 +529,13 @@ mod tests {
         let take = |sha256: &str, target: &str| super::take(&mut File::open(&path)?, sha256, &dir.path().join(target));
         take("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "a")?;
         assert_eq!(fs::read(dir.path().join("a"))?, b"abc");
+        let mut read = File::open(&path)?;
+        read.read_to_end(&mut Vec::new())?;
+        super::take(
+            &mut read,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            &dir.path().join("c"),
+        )?;
         assert_eq!(reason_of(&take("00", "b").unwrap_err()), "changed");
         Ok(())
     }

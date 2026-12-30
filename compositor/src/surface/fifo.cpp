@@ -133,7 +133,7 @@ namespace andromeda {
 
   void FifoManager::handleClientCommit(wl_listener* listener, void* /*data*/) {
     Surface* state = wl_container_of(listener, state, clientCommit);
-    Update update{.setsBarrier = state->setPending, .lock = std::nullopt};
+    Update update{.seq = state->surface->pending.seq, .setsBarrier = state->setPending, .lock = std::nullopt};
     const bool wait = state->waitPending;
     state->setPending = false;
     state->waitPending = false;
@@ -151,14 +151,31 @@ namespace andromeda {
 
   void FifoManager::handleCommit(wl_listener* listener, void* /*data*/) {
     Surface* state = wl_container_of(listener, state, commit);
-    if (state->updates.empty()) {
-      return;
+    while (!state->updates.empty() && state->updates.front().seq <= state->surface->current.seq) {
+      state->barrier = state->barrier || state->updates.front().setsBarrier;
+      state->updates.pop_front();
     }
-    if (state->updates.front().setsBarrier) {
-      state->barrier = true;
-    }
-    state->updates.pop_front();
     drain(*state);
+  }
+
+  bool FifoManager::queued(const wlr_surface* surface, uint32_t seq) {
+    const wlr_surface_state* cached;
+    wl_list_for_each(cached, &surface->cached, cached_state_link) {
+      if (cached->seq == seq) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // wlroots merges a commit into a queued one that nothing holds, and the result carries the later number: the earlier
+  // one never applies by itself, so its barrier passes to the one it became part of.
+  void FifoManager::foldMerged(Surface& state) {
+    while (state.updates.size() > 1 && !state.updates.front().lock && !queued(state.surface, state.updates.front().seq)) {
+      const bool setsBarrier = state.updates.front().setsBarrier;
+      state.updates.pop_front();
+      state.updates.front().setsBarrier = state.updates.front().setsBarrier || setsBarrier;
+    }
   }
 
   // Applies held updates from the front while no barrier stands; applying one may set the next barrier.
@@ -167,10 +184,12 @@ namespace andromeda {
       return;
     }
     state.draining = true;
+    foldMerged(state);
     while (!state.barrier && !state.updates.empty() && state.updates.front().lock) {
       const uint32_t seq = *state.updates.front().lock;
       state.updates.front().lock.reset();
       wlr_surface_unlock_cached(state.surface, seq);
+      foldMerged(state);
     }
     state.draining = false;
   }
@@ -178,7 +197,9 @@ namespace andromeda {
   bool FifoManager::idle(const Surface& state) {
     return state.resource == nullptr
         && !state.barrier
-        && std::ranges::none_of(state.updates, [](const Update& update) { return update.lock.has_value(); });
+        && std::ranges::none_of(state.updates, [](const Update& update) {
+             return update.lock.has_value() || update.setsBarrier;
+           });
   }
 
   void FifoManager::latched(wlr_output* output) {

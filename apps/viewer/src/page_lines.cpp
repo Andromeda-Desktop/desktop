@@ -21,7 +21,6 @@ namespace viewer {
                                                              Pattern{"", "{n}", U'०'}, Pattern{"", "{n} / {all}", U'०'}, Pattern{"पृष्ठ", "{n}", U'०'}};
     constexpr std::array<const char*, 12> kMonths{"January", "February", "March",     "April",   "May",      "June",
                                                   "July",    "August",   "September", "October", "November", "December"};
-    constexpr std::array<const char*, 12> kNepaliMonths{"वैशाख", "जेठ", "असार", "साउन", "भदौ", "असोज", "कात्तिक", "मंसिर", "पुस", "माघ", "फागुन", "चैत"};
     constexpr std::size_t kLongest = 200;       // bytes of the words
     constexpr std::size_t kLongestBefore = 60;  // of what stands before a number
     constexpr std::size_t kMostDigits = 9;
@@ -103,7 +102,7 @@ namespace viewer {
   std::string dateText(std::size_t pattern, std::chrono::year_month_day day) {
     if (pattern >= 2) {
       if (const auto nepali = bikram_sambat::fromGregorian(std::chrono::sys_days{day})) {
-        const std::string text = pattern == 2 ? std::format("{} {} {}", nepali->day, kNepaliMonths[static_cast<std::size_t>(nepali->month)], nepali->year)
+        const std::string text = pattern == 2 ? std::format("{} {} {}", nepali->day, bikram_sambat::nepaliMonthName(nepali->month), nepali->year)
                                               : std::format("{}/{:02}/{:02}", nepali->year, nepali->month + 1, nepali->day);
         return digits(text, U'०');
       }

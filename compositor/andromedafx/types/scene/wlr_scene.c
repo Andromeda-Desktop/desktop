@@ -8310,14 +8310,23 @@ enum scene_direct_scanout_result {
   SCANOUT_SUCCESS,
 };
 
-// Black rects at the bottom of the list (the fullscreen backdrop behind a buffer with alpha) change no pixel on a
-// plane: KMS blends the primary plane over a black CRTC background, as the composite blends over a black clear.
+// Whether an entry at the bottom of the list changes no pixel on a plane. A black rect (the fullscreen backdrop behind a
+// buffer with alpha): KMS blends the primary plane over a black CRTC background, as the composite blends over a black
+// clear. A blur cache, and a covered node, which is listed only as the source of one: that cache can wait for a frame
+// that draws, and a frame on planes would leave it due for good.
+static bool scanout_ignores(const struct wlr_scene_node* node) {
+  if (node->type == WLR_SCENE_NODE_OPTIMIZED_BLUR || pixman_region32_empty(&node->visible)) {
+    return true;
+  }
+  if (node->type != WLR_SCENE_NODE_RECT) {
+    return false;
+  }
+  const struct wlr_scene_rect* rect = wl_container_of(node, rect, node);
+  return rect->color[0] == 0.0f && rect->color[1] == 0.0f && rect->color[2] == 0.0f;
+}
+
 static int scanout_list_len(const struct render_list_entry* list, int len) {
-  while (len > 1 && list[len - 1].node->type == WLR_SCENE_NODE_RECT) {
-    const struct wlr_scene_rect* rect = wlr_scene_rect_from_node(list[len - 1].node);
-    if (rect->color[0] != 0.0f || rect->color[1] != 0.0f || rect->color[2] != 0.0f) {
-      break;
-    }
+  while (len > 1 && scanout_ignores(list[len - 1].node)) {
     len--;
   }
   return len;

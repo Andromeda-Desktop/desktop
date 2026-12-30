@@ -5,6 +5,7 @@
 #include "ui/palette.h"
 
 #include <cmath>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -87,6 +88,8 @@ public:
   void setFontFamily(const std::string& family) { m_fontFamily = family; }
   // Shown: the host surface presence is Shown.
   virtual void setShown(bool shown) { (void)shown; }
+  // A gallery preview: it shows made-up facts, not what its services know. Before create().
+  virtual void showSample() noexcept {}
   // Desktop widget editor keeps widgets visible for layout even when runtime idle-hide applies.
   virtual void setEditorPreview(bool enabled) noexcept { (void)enabled; }
   void setBackgroundStyle(const ColorSpec& color, float radius, float padding);
@@ -105,6 +108,21 @@ public:
     float height = 0.0F;
   };
   [[nodiscard]] BackgroundRect backgroundRect() const noexcept;
+  // The part of the shown widget that draws anything, in logical px, which takes the pointer; empty while it shows
+  // nothing (no media, silence).
+  [[nodiscard]] virtual BackgroundRect drawnRect() const noexcept;
+  // What the widget itself adds to its menu on the desktop.
+  struct MenuAction {
+    std::string label;
+    std::function<void()> run;
+  };
+  [[nodiscard]] virtual std::optional<MenuAction> menuAction() { return std::nullopt; }
+  // The file shown at a point of the widget's scene: a drag that starts there takes it to another window.
+  [[nodiscard]] virtual std::optional<std::filesystem::path> fileAt(float x, float y) const {
+    (void)x;
+    (void)y;
+    return std::nullopt;
+  }
   // The glass tint of a background in the theme colour, which the compositor may draw and adapt to the backdrop; a
   // background in a colour the user picked has none.
   [[nodiscard]] std::optional<float> themedGlassTint() const noexcept {

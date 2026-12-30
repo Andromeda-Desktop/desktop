@@ -9,15 +9,22 @@
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "config/locale_settings.h"
+#include "config/shadow_settings.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "design_tokens.h"
+#include "i18n/i18n.h"
 #include "ipc/ipc_service.h"
+#include "notification/notification_manager.h"
+#include "notification/notifications.h"
 #include "render/render_target.h"
 #include "shell/desktop/clock_model.h"
 #include "shell/desktop_layer/desktop_widgets_host.h"
+#include "shell/desktop_layer/edit/widget_menu.h"
+#include "shell/desktop_layer/edit/widget_style.h"
 #include "shell/desktop/glass_clock_widget.h"
 #include "time/time_format.h"
+#include "ui/controls/context_menu_popup.h"
 #include "wallpaper/wallpaper_choices.h"
 #include "wallpaper/wallpaper_settings.h"
 #include "wayland/wayland_connection.h"
@@ -88,18 +95,38 @@ namespace {
 
 DesktopWidgetsController::DesktopWidgetsController() = default;
 
-DesktopWidgetsController::~DesktopWidgetsController() = default;
+DesktopWidgetsController::~DesktopWidgetsController() {
+  if (m_host != nullptr) {
+    m_host->setHandling({}); // its surfaces go after the menu that they would close
+  }
+}
 
 void DesktopWidgetsController::initialize(const DesktopWidgetsControllerServices& services) {
   m_wayland = &services.widgets.wayland;
   m_config = services.widgets.config;
   m_closeLockEditor = services.closeLockEditor;
+  m_notice = services.notice;
   m_renderContext = services.widgets.renderContext;
   m_platform = services.widgets.runtime.platform;
   m_host = std::make_unique<DesktopWidgetsHost>();
   m_host->initialize(services.widgets);
   m_host->setWidgetSettingWriter([this](const std::string& id, const std::string& key, WidgetSettingValue value) {
     writeWidgetSetting(id, key, std::move(value));
+  });
+  m_host->setHandling({
+      .preview = [this](const std::string& id, const std::string& screen, float x, float y) {
+        return m_layout.readOnly() ? std::nullopt : m_layout.previewMove(id, screen, x, y);
+      },
+      .drop = [this](const std::string& id, const std::string& screen, float x, float y) {
+        moveWidget(id, screen, x, y);
+      },
+      .menu = [this](const DesktopWidgetMenuRequest& request) { openWidgetMenu(request); },
+      .surfaceGone = [this](const LayerSurface& surface) {
+        if (m_menu != nullptr && m_menuSurface == &surface) {
+          m_menuSurface = nullptr;
+          m_menu->close();
+        }
+      },
   });
   if (m_renderContext != nullptr) {
     m_overlay = std::make_unique<WidgetEditOverlay>(
@@ -443,7 +470,118 @@ bool DesktopWidgetsController::dropFilesAt(
   return m_host->dropFilesAt(output, x, y, paths);
 }
 
+void DesktopWidgetsController::layoutEdited() {
+  if (!saveLayout(true, m_requested.grid)) {
+    notify::error(
+        kShellNotificationAppName, i18n::tr("desktop-widgets.edit.save-failed-title"),
+        i18n::tr("desktop-widgets.edit.save-failed-body"), NoticeTarget::Nothing{}
+    );
+  }
+  m_host->rebuild(m_layout.shown());
+}
+
+void DesktopWidgetsController::moveWidget(const std::string& id, const std::string& screen, float x, float y) {
+  if (m_layout.move(id, screen, x, y)) {
+    layoutEdited();
+  }
+}
+
+void DesktopWidgetsController::resizeWidget(const std::string& id, desktop_widgets::WidgetSize size) {
+  if (m_layout.resize(id, size)) {
+    layoutEdited();
+  }
+}
+
+void DesktopWidgetsController::removeWidget(const std::string& id) {
+  const auto before = m_layout.widgets();
+  const auto it = std::ranges::find(before, id, &GridWidgetState::id);
+  if (it == before.end() || !m_layout.remove(id)) {
+    return;
+  }
+  layoutEdited();
+  if (!m_notice) {
+    return;
+  }
+  m_notice(
+      i18n::tr("desktop-widgets.edit.removed", "name", desktop_edit::widgetName(it->type)),
+      [this, alive = std::weak_ptr<int>(m_alive), before, after = m_layout.widgets()] {
+        // A layout that changed since is not put back over.
+        if (!alive.expired() && !isEditing() && m_layout.widgets() == after) {
+          m_layout.load(before, kDesktopWidgetsSchemaVersion);
+          layoutEdited();
+        }
+      }
+  );
+}
+
+void DesktopWidgetsController::openWidgetMenu(const DesktopWidgetMenuRequest& request) {
+  if (m_renderContext == nullptr || m_config == nullptr) {
+    return;
+  }
+  const auto& widgets = m_layout.widgets();
+  const auto it = std::ranges::find(widgets, request.id, &GridWidgetState::id);
+  if (it == widgets.end()) {
+    return;
+  }
+  const bool hasSettings = !desktop_edit::styleSpecs(it->type, it->settings, m_config->config()).empty();
+  std::vector<ContextMenuControlEntry> entries =
+      desktop_edit::widgetMenu(m_layout, request.id, request.own, hasSettings);
+  if (entries.empty()) {
+    return;
+  }
+  if (m_menu == nullptr) {
+    m_menu = std::make_unique<ContextMenuPopup>(*m_wayland, *m_renderContext);
+  }
+  m_menu->setShadowConfig(shadowSettings(m_config->config()));
+  m_menu->setOnActivate([this, id = request.id](const ContextMenuControlEntry& entry) {
+    const auto command = static_cast<desktop_edit::MenuCommand>(entry.id);
+    if (const auto size = desktop_edit::sizeOf(command)) {
+      resizeWidget(id, *size);
+      return;
+    }
+    switch (command) {
+    case desktop_edit::MenuCommand::Own:
+      m_host->runMenuAction(id);
+      break;
+    case desktop_edit::MenuCommand::Settings:
+      enterEdit();
+      m_overlay->showSettings(id);
+      break;
+    case desktop_edit::MenuCommand::Remove:
+      removeWidget(id);
+      break;
+    case desktop_edit::MenuCommand::EditWidgets:
+      enterEdit();
+      break;
+    default:
+      break;
+    }
+  });
+  m_menuSurface = &request.surface;
+  m_menu->open(ContextMenuPopupRequest{
+      .entries = std::move(entries),
+      .minMenuWidth = Tokens::componentMenuFixedWidth * m_uiScale,
+      .contentScale = m_uiScale,
+      .maxVisible = 16,
+      .anchor = ContextMenuPopup::pointerAnchor(
+          static_cast<std::int32_t>(request.x), static_cast<std::int32_t>(request.y)
+      ),
+      .parent = PopupParent{.surface = &request.surface, .output = m_wayland->outputId(request.output)},
+      .pointerParentSurface = &request.surface,
+      .inputSerial = request.serial,
+      .placement = ContextMenuPopup::pointerPlacement(),
+  });
+}
+
 bool DesktopWidgetsController::onPointerEvent(const PointerEvent& event) {
+  if (m_menu != nullptr && m_menu->isOpen()) {
+    if (m_menu->onPointerEvent(event)) {
+      return true;
+    }
+    if (event.type == PointerEvent::Type::Button && event.pressed) {
+      m_menu->close();
+    }
+  }
   if (isEditing() && m_overlay->onPointerEvent(event)) {
     return true;
   }
@@ -528,6 +666,14 @@ std::vector<std::string> DesktopWidgetsController::depthWallpapers() const {
 void DesktopWidgetsController::setDepthWallpapersChanged(std::function<void()> callback) {
   if (m_host != nullptr) {
     m_host->setDepthWallpapersChanged(std::move(callback));
+  }
+}
+
+void DesktopWidgetsController::setDepthStatus(
+    std::function<std::optional<WallpaperDepth::Status>(const std::string& picture)> status
+) {
+  if (m_host != nullptr) {
+    m_host->setDepthStatus(std::move(status));
   }
 }
 
@@ -661,6 +807,10 @@ std::vector<WidgetEditOverlay::Screen> DesktopWidgetsController::editScreens() c
           .width = screen.width,
           .height = screen.height,
           .usable = *area,
+          // Andromeda takes the bar, the dock and the windows away while the desktop is arranged.
+          .controls = compositors::isAndromeda()
+              ? desktop_widgets::WidgetBox{0.0F, 0.0F, screen.width, screen.height}
+              : *area,
       });
     }
   }

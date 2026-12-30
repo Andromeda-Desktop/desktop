@@ -28,17 +28,25 @@ namespace desktop_settings {
         {.type = "button", .labelKey = "desktop-widgets.editor.types.button"},
         {.type = "calendar", .labelKey = "desktop-widgets.editor.types.calendar"},
         {.type = "clock", .labelKey = "desktop-widgets.editor.types.clock"},
+        {.type = "countdown", .labelKey = "desktop-widgets.gallery.names.countdown", .offered = false},
         {.type = "fancy_audio_visualizer", .labelKey = "desktop-widgets.editor.types.fancy-audio-visualizer"},
         {.type = "focus", .labelKey = "desktop-widgets.editor.types.focus", .offered = false},
         {.type = "label", .labelKey = "desktop-widgets.editor.types.label"},
         {.type = "media_player", .labelKey = "desktop-widgets.editor.types.media-player"},
+        {.type = "month", .labelKey = "desktop-widgets.gallery.names.month", .offered = false},
+        {.type = "nepali_calendar", .labelKey = "desktop-widgets.gallery.names.nepali-calendar", .offered = false},
         {.type = "notes", .labelKey = "desktop-widgets.editor.types.notes", .offered = false},
+        {.type = "phone", .labelKey = "desktop-widgets.gallery.names.phone", .offered = false},
         {.type = "photo", .labelKey = "desktop-widgets.editor.types.photo", .offered = false},
         {.type = "quick", .labelKey = "desktop-widgets.editor.types.quick", .offered = false},
+        {.type = "recent_files", .labelKey = "desktop-widgets.gallery.names.recent-files", .offered = false},
         {.type = "sticker", .labelKey = "desktop-widgets.editor.types.sticker"},
+        {.type = "system", .labelKey = "desktop-widgets.gallery.names.system", .offered = false},
         {.type = "sysmon", .labelKey = "desktop-widgets.editor.types.system-monitor"},
+        {.type = "todo", .labelKey = "desktop-widgets.gallery.names.todo", .offered = false},
         {.type = "volume", .labelKey = "desktop-widgets.editor.types.volume"},
         {.type = "weather", .labelKey = "desktop-widgets.editor.types.weather"},
+        {.type = "world_clock", .labelKey = "desktop-widgets.gallery.names.world-clock", .offered = false},
     };
 
     WidgetSettingSpec baseSpec(std::string_view key, WidgetControlKind control, WidgetSettingValue defaultValue) {
@@ -336,6 +344,33 @@ namespace desktop_settings {
       add(colorSpec("secondary_color", "secondary"));
     } else if (type == "focus") {
       add(intSpec("minutes", 25, 5.0, 180.0, 1.0));
+    } else if (type == "world_clock") {
+      add(stringSpec("zone"));
+      add(stringSpec("zone_2", "Europe/London"));
+      add(stringSpec("zone_3", "America/New_York"));
+    } else if (type == "countdown") {
+      auto name = stringSpec("name");
+      name.labelKey = "desktop-widgets.editor.settings.countdown-name";
+      add(std::move(name));
+      auto date = baseSpec("date", WidgetControlKind::Date, std::string());
+      date.labelKey = "desktop-widgets.editor.settings.countdown-date";
+      add(std::move(date));
+      auto yearly = boolSpec("yearly", false);
+      yearly.labelKey = "desktop-widgets.editor.settings.countdown-yearly";
+      add(std::move(yearly));
+    } else if (type == "nepali_calendar") {
+      auto script = selectSpec(
+          "script", "nepali",
+          {{"nepali", "desktop-widgets.editor.settings.nepali-script-nepali"},
+           {"latin", "desktop-widgets.editor.settings.nepali-script-latin"}}
+      );
+      script.labelKey = "desktop-widgets.editor.settings.nepali-script";
+      script.segmented = true;
+      add(std::move(script));
+    } else if (type == "todo") {
+      auto list = stringSpec("list");
+      list.labelKey = "desktop-widgets.editor.settings.todo-list";
+      add(std::move(list));
     } else if (type == "notes") {
       add(selectSpec(
           "show", "latest",

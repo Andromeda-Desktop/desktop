@@ -34,6 +34,7 @@ public:
       const std::string& key, const WidgetSettingValue& value,
       const std::unordered_map<std::string, WidgetSettingValue>& allSettings, Renderer& renderer
   ) override;
+  void showSample() noexcept override { m_sample = true; }
   void setEditorPreview(bool enabled) noexcept override;
   void setGridBox(float width, float height) override { setBox(width, height); }
   [[nodiscard]] bool needsFrameTick() const override;
@@ -73,6 +74,7 @@ private:
   bool m_pendingSpectrumUpdate = false;
   bool m_spectrumTextureInitialized = false;
   bool m_editorPreview = false;
+  bool m_sample = false;
   bool m_visible = true;
   bool m_visibilityInitialized = false;
   bool m_fadingOut = false;

@@ -37,7 +37,6 @@
 #include <cstdint>
 #include <linux/input-event-codes.h>
 #include <memory>
-#include <numbers>
 #include <utility>
 #include <vector>
 
@@ -65,8 +64,6 @@ namespace {
   constexpr float kHoverZoomReferenceFrameMs = 1000.0F / 60.0F;
   // Pointer hit padding (in item pitches) — keep generous so edge icons still magnify.
   constexpr float kHoverZoomInfluence = 2.25F;
-  // Scale falloff radius — tighter than hit padding so neighbors stay closer to rest size.
-  constexpr float kHoverZoomFalloffInfluence = 1.5F;
   constexpr std::int32_t kHoverZoomZScale = 100;
   // Pinned caps of a scrolling dock draw and take input above every app, zoomed or not.
   constexpr std::int32_t kPinnedCapZ = 1 << 20;
@@ -284,24 +281,6 @@ namespace {
         scaledIconTooltipAnchor(area, cfg.position, iconBaseX, iconBaseY, iconSize, scale)
     );
     TooltipManager::instance().syncAnchor(area);
-  }
-
-  [[nodiscard]] float computeHoverMultiplier(
-      float pointerMain, float itemCenterMain, float itemPitch, float maxMultiplier, float falloffInfluence
-  ) {
-    if (maxMultiplier <= 1.0F) {
-      return 1.0F;
-    }
-    const float distance = std::abs(pointerMain - itemCenterMain);
-    const float influence = itemPitch * falloffInfluence;
-    if (distance >= influence) {
-      return 1.0F;
-    }
-    const float t = distance / influence;
-    const float cosine = std::cos(t * std::numbers::pi_v<float> * 0.5F);
-    // Squared cosine keeps the center pop but drops neighbors toward rest scale faster.
-    const float falloff = cosine * cosine;
-    return 1.0F + (maxMultiplier - 1.0F) * falloff;
   }
 
   void setDockTooltipText(InputArea& area, std::string text) {
@@ -1327,13 +1306,13 @@ namespace shell::dock {
       const TooltipAnchorInsets in = scaledIconTooltipAnchor(area, edge, kCellPad, kCellPad, iSize, item.visualScale);
       const float k = iSize / shell::dock::designIconSize();
       const float drawn = vertical ? area->height() - in.top - in.bottom : area->width() - in.left - in.right;
-      const float inset = Tokens::componentDockLensInset * k * drawn / iSize;
       const float mainStart =
           vertical ? area->y() + area->translationY() + in.top : area->x() + area->translationX() + in.left;
       // Only the main axis grows: the dock does not thicken, so the magnified icon rises past a lens kept inside it.
       const float restInset = Tokens::componentDockLensInset * k;
+      const shell::dock::MainSpan lens = shell::dock::lensAround({mainStart, mainStart + drawn}, iSize, restInset);
       instance.lens.moveTo(
-          mainStart - inset, mainStart + drawn + inset, item.restCrossPos - restInset, iSize + 2.0F * restInset,
+          lens.start, lens.end, item.restCrossPos - restInset, iSize + 2.0F * restInset,
           Style::scaledRadius(Tokens::componentDockLensRadius, k), false
       );
     }
@@ -1478,11 +1457,9 @@ namespace shell::dock {
     std::vector<float> slotScales;
     slotScales.reserve(slots.size());
     for (HoverSlot& slot : slots) {
-      const float fullMultiplier = zoomActive ? computeHoverMultiplier(
-                                                   instance.hoverPointerMain, slot.restCenterMain, itemPitch,
-                                                   cfg.magnificationScale, kHoverZoomFalloffInfluence
-                                               )
-                                             : 1.0F;
+      const float fullMultiplier = zoomActive
+          ? hoverZoomScale(instance.hoverPointerMain, slot.restCenterMain, itemPitch, cfg.magnificationScale)
+          : 1.0F;
       const float hoverMultiplier = 1.0F + (fullMultiplier - 1.0F) * amount;
       slot.targetScale = hoverMultiplier;
       slotScales.push_back(slot.targetScale);
@@ -1597,6 +1574,9 @@ namespace shell::dock {
       }
 
       const float paintScale = *slot.visualScale > 0.0F ? *slot.visualScale : slot.targetScale;
+      if (slot.iconNode != nullptr) {
+        slot.iconNode->setSliding(zoomActive || paintScale != 1.0F);
+      }
       if (!slot.carried) {
         applyHoverZoomZIndex(slot.area, paintScale);
       }

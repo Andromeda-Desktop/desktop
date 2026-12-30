@@ -76,6 +76,7 @@ namespace {
         .kind = BusCaller::Kind::Sandboxed,
         .appId = std::move(*appId),
         .instanceId = keyFileValue(text, "Instance", "instance-id").value_or(std::string{}),
+        .network = (";" + keyFileValue(text, "Context", "shared").value_or(std::string{}) + ";").contains(";network;"),
         .pid = pid,
     };
   }

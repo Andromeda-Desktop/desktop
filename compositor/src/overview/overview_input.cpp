@@ -1383,7 +1383,14 @@ namespace andromeda {
       for (size_t k = 0; k < state.cards.size(); ++k) {
         Card& card = *state.cards[k];
         const bool placed = k < state.placeOf.size() && state.placeOf[k] != nullptr;
-        if (!placed || card.view == nullptr || !card.view->mapped() || card.opacity <= 0.0F || !cardMatches(card)) {
+        if (!placed || card.view == nullptr || !card.view->mapped() || !cardMatches(card)) {
+          continue;
+        }
+        // The Deck draws neither a window scrolled off its desktop nor a desktop far down the row; selecting one brings
+        // it into view.
+        const bool reachable = state.placedStyle == ov::Style::Deck ? !card.view->minimized() && laidOut(card.view)
+                                                                    : card.opacity > 0.0F;
+        if (!reachable) {
           continue;
         }
         const bool onActive = active != nullptr && card.view->workspace() == active;

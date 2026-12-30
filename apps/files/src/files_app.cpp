@@ -386,6 +386,7 @@ void FilesApp::openPicker(std::uint64_t id, const PickerPortal::Request& request
       .sidebarWidth = 200.0F,
       .parentWindow = request.parentWindow,
       .contentFollowsSize = true,
+      .stripInset = 2.0F,
   });
   std::error_code ec;
   const fs::path folder = request.currentFolder.is_absolute() && fs::is_directory(request.currentFolder, ec)
@@ -782,13 +783,13 @@ AppWindow& FilesApp::createWindow() {
       .sidebarToggle = !photos,
       .sidebarResizable = !photos,
       .contentFollowsSize = true,
-      .headerTopInset = photos ? 0.0F : Tokens::spaceP4,
       .firstWidth = {.fraction = photos ? 0.0F : Tokens::componentFilesFirstWidthFraction,
                      .minimum = static_cast<std::uint32_t>(Tokens::componentFilesFirstMinWidth),
                      .maximum = static_cast<std::uint32_t>(Tokens::componentFilesFirstMaxWidth)},
       .firstHeight = {.fraction = photos ? 0.0F : Tokens::componentFilesFirstHeightFraction,
                       .minimum = static_cast<std::uint32_t>(Tokens::componentFilesFirstMinHeight),
                       .maximum = static_cast<std::uint32_t>(Tokens::componentFilesFirstMaxHeight)},
+      .stripInset = 2.0F,
   });
   const bool plainLaunch = m_nextLocation.empty() && !m_picker;
   const bool reopen = plainLaunch && (photos || settings().start == FilesSettings::Start::Last);

@@ -46,7 +46,18 @@ namespace andromeda {
       shortcuts->suspend();
     }
     m_kind = kind;
+    m_guard.asked(ConsentGuard::Clock::now());
+    // Above the still of a screenshot, which would hide the question and leave its keys. A lock raises its own tree again.
+    wlr_scene_node_raise_to_top(&m_parent->node);
     render();
+  }
+
+  bool QuitConfirm::takesYes() {
+    if (m_kind == Kind::SessionQuit) {
+      return true;
+    }
+    const wlr_output* output = m_context.model.screens.preferred();
+    return m_guard.takesYes(ConsentGuard::Clock::now(), output != nullptr && output->enabled);
   }
 
   void QuitConfirm::showInputEmulation(std::string_view application) {

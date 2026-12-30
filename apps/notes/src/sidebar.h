@@ -36,7 +36,8 @@ namespace notes {
       std::optional<SearchActions> search;
     };
 
-    Sidebar(float scale, const std::vector<std::string>& notebooks, const Counts& counts, const Selection& selection,
+    // strip: a narrow window's icons, each at the height it has in the whole sidebar.
+    Sidebar(float scale, bool strip, const std::vector<std::string>& notebooks, const Counts& counts, const Selection& selection,
             const std::string& query, Actions actions);
 
     void update(const Counts& counts, const Selection& selection, bool animate);
@@ -56,6 +57,7 @@ namespace notes {
     void paint(const Counts& counts);
 
     float m_scale;
+    bool m_strip;
     Actions m_actions;
     Selection m_selection;
     Input* m_search = nullptr;

@@ -1,0 +1,32 @@
+# The scripts that change the shared parts of a release, against a pretend one: the package indexes and the macOS links.
+name: check-publish
+
+on:
+  push:
+    branches: [main, "ci/**"]
+    paths:
+      - tools/publish-lock.sh
+      - tools/mac-manifest.sh
+      - tools/repo-publish.sh
+      - tools/repo-check.py
+      - tools/tests/mac_manifest_test.sh
+      - tools/tests/repo_publish_test.sh
+      - .github/workflows/check-publish.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-publish-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get install -y -qq dpkg-dev apt-utils jq gnupg > /dev/null
+      - run: tools/tests/mac_manifest_test.sh
+      - run: tools/tests/repo_publish_test.sh

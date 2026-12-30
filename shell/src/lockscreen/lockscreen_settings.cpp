@@ -110,7 +110,15 @@ const Schema<LockscreenConfig>& lockscreenSettingsSchema() {
       ),
       field(
           &LockscreenConfig::logo, "logo",
-          lock("lockscreen.logo", "lock screen andromeda logo animation eye login startup wake")
+          lock("lockscreen.logo", "lock screen andromeda logo animation wake")
+      ),
+      field(
+          &LockscreenConfig::logoOnLogin, "logo_on_login",
+          lock("lockscreen.logo-on-login", "login screen andromeda logo animation startup boot greeter")
+      ),
+      field(
+          &LockscreenConfig::eye, "eye",
+          lock("lockscreen.eye", "lock screen andromeda eye peek animation mascot password typing")
       ),
       field(
           &LockscreenConfig::greeting, "greeting",

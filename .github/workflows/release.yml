@@ -1,6 +1,6 @@
 # The release pipeline: libdesk with its apps and the core, from one commit of main, in stages. Nothing is uploaded and
 # no tag is pushed until every build passed and one dry merge per repository index shows no new unmet dependency.
-#   plan -> build (apps: Arch, Ubuntu, Debian, macOS; core: Arch, Ubuntu, Debian) -> gate -> tags -> indexes
+#   plan -> build (apps and core: Arch, Ubuntu, Debian) -> gate -> tags -> indexes, and release-mac.yml for the macOS apps
 # Start: automatic once every check on main's head passed and shipped files changed (tools/release-ready.sh),
 # `just release` (dispatch on main), or push any tag release-* (it relays the dispatch to main, whose caches later
 # releases can read). publish off is a dry run: builds and gate only; the packages stay as workflow artifacts.
@@ -14,7 +14,7 @@ on:
     inputs:
       publish: { description: "Push the tags and publish after the gate", type: boolean, default: true }
   workflow_run:
-    workflows: [check-arch, check-compositor, check-ubuntu, check-macos, check-macos-player, check-windows, check-link, check-rust]
+    workflows: [check-arch, check-compositor, check-ubuntu, check-macos, check-macos-player, check-windows, check-link, check-rust, check-publish]
     types: [completed]
     branches: [main]
 
@@ -36,8 +36,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run release.yml -R "$GITHUB_REPOSITORY" --ref main -f publish=true
 
+  # `branches: [main]` above compares only a branch name, and a fork has a main too: a check counts only when a push to
+  # this repository started it.
   plan:
-    if: github.event_name != 'push'
+    if: >-
+      github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -195,20 +199,23 @@ jobs:
           done
           # Every app's debug files, one asset per distro.
           tools/release-publish.sh "libdesk-v$LIBDESK" libdesk "$LIBDESK" artifacts/symbols-apps-*/*
-          zip=Andromeda-Terminal-$LIBDESK-macos-arm64.zip
-          cp artifacts/terminal-macos/Andromeda-Terminal.zip "$zip"
-          tools/release-publish.sh "terminal-v$LIBDESK" terminal "$LIBDESK" "$zip"
-          player_zip=Andromeda-Player-$LIBDESK-macos-arm64.zip
-          cp artifacts/player-macos/Andromeda-Player.zip "$player_zip"
-          tools/release-publish.sh "player-v$LIBDESK" player "$LIBDESK" "$player_zip"
           tools/release-publish.sh "v$CORE" - "$CORE" artifacts/core/* artifacts/apt-26.04/* artifacts/symbols-core-*/* install.sh andromeda-release.asc
           # The Latest release (repo) serves fixed links: releases/latest/download/<name>.
-          cp "$zip" Andromeda-Terminal-macos-arm64.zip
-          cp "$player_zip" Andromeda-Player-macos-arm64.zip
-          gh release upload repo -R "$GITHUB_REPOSITORY" --clobber install.sh andromeda-release.asc \
-            Andromeda-Terminal-macos-arm64.zip Andromeda-Player-macos-arm64.zip
+          gh release upload repo -R "$GITHUB_REPOSITORY" --clobber install.sh andromeda-release.asc
           gh release view debian -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 || gh release create debian -R "$GITHUB_REPOSITORY" \
             --latest=false --title "Debian apt repository" --notes "Rolling apt repository for Debian testing, sid and Kali. See README.md."
+
+  mac:
+    needs: [plan, tags]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.libdesk }}
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: gh workflow run release-mac.yml -R "$GITHUB_REPOSITORY" --ref main -f version="$VERSION" -f ref="$SHA"
 
   index-arch:
     needs: [plan, tags]

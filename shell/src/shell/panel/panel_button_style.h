@@ -1,5 +1,6 @@
 #pragma once
 
+#include "protocols/glass_material.h"
 #include "ui/controls/button.h"
 #include "ui/palette.h"
 #include "ui/style.h"

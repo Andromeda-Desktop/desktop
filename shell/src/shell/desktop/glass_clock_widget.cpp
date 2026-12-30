@@ -174,10 +174,10 @@ namespace {
   }
 
   // Where a clock stands in a box of width x height: its digits at its size, smaller where the box is, with the date
-  // over them when they are centred and under them otherwise.
+  // over them and both in its middle, everywhere on the screen: a clock lands where it was held.
   ClockPlacement placeIn(
-      ClockView& view, Renderer& renderer, const Settings& settings, const ClockState& widest, float scale,
-      ClockAlign align, float width, float height
+      ClockView& view, Renderer& renderer, const Settings& settings, const ClockState& widest, float scale, float width,
+      float height
   ) {
     float cap = settings.size * scale;
     const float pad = Tokens::spaceP16 * scale;
@@ -197,25 +197,15 @@ namespace {
     const float digits = digitsHeight(widest, cap);
     // The clock hangs from the top of its cells; the focus ring keeps its room above.
     const float top = std::clamp(height - date - digits, 0.0F, Tokens::spaceP8 * scale);
-    const bool dateAbove = align == ClockAlign::Centre && date > 0.0F;
-    const float digitsTop = top + (dateAbove ? date : 0.0F);
+    const float digitsTop = top + date;
     ClockPlacement place = digitsAt(widest, cap, size.fontSize, scale);
-    place.align = align;
+    place.align = ClockAlign::Centre;
     place.grow = desktop_clock::strokeGrow(settings, cap);
     place.steadyWidth = size.digitsWidth;
-    place.x = align == ClockAlign::Start ? pad : align == ClockAlign::Centre ? std::round(width / 2.0F) : width - pad;
+    place.x = std::round(width / 2.0F);
     place.y = std::round(digitsTop - size.inkOffset);
-    place.dateY = std::round(dateAbove ? top : digitsTop + digits + Tokens::spaceP20 * scale);
+    place.dateY = std::round(top);
     return place;
-  }
-
-  // Left third of the screen left, the middle one centred, the right one right.
-  ClockAlign alignAt(const desktop_widgets::WidgetBox& box, float screenWidth) {
-    const float centre = box.x + box.width / 2.0F;
-    if (centre < screenWidth / 3.0F) {
-      return ClockAlign::Start;
-    }
-    return centre > screenWidth * 2.0F / 3.0F ? ClockAlign::End : ClockAlign::Centre;
   }
 
 } // namespace
@@ -236,18 +226,7 @@ desktop_widgets::GridSpan clockFootprint(
   const float width = std::max(size.digitsWidth + grown, size.dateWidth) + 2.0F * pad;
   const float height = dateBlock(widest, scale) + digitsHeight(widest, cap) + grown + 2.0F * pad;
 
-  int columns = 1;
-  while (columns < grid.columns && desktop_widgets::boxOf(grid, {}, {columns, 1}).width < width) {
-    ++columns;
-  }
-  int rows = 1;
-  while (rows < grid.rows && desktop_widgets::boxOf(grid, {}, {1, rows}).height < height) {
-    ++rows;
-  }
-  if (columns % 2 != grid.columns % 2 && columns < grid.columns) {
-    ++columns;
-  }
-  return {columns, rows};
+  return desktop_widgets::GridSpan::freely(width / scale, height / scale);
 }
 
 DesktopGlassClock::DesktopGlassClock(desktop_clock::Settings settings, const ConfigService* config)
@@ -353,7 +332,7 @@ void DesktopGlassClock::doLayout(Renderer& renderer) {
     const ClockState widest = widestState(renderer, m_settings, hour24(), contentScale());
     m_probeRoot->rebindRenderer(renderer);
     m_place = placeIn(
-        m_probe, renderer, m_settings, widest, contentScale(), alignAt(m_box, m_screenWidth), m_boxWidth, m_boxHeight
+        m_probe, renderer, m_settings, widest, contentScale(), m_boxWidth, m_boxHeight
     );
   }
   const Frame frame{m_state, *m_place};
@@ -434,7 +413,7 @@ void DesktopGlassClock::draw(Renderer& renderer, const Frame& frame) {
 
 void DesktopGlassClock::schedule() {
   m_timer.stop();
-  if (m_visible && !m_sample) {
+  if (m_visible && !m_paused && !m_sample) {
     // Just past the minute, so the time read then is the new one.
     m_timer.start(
         desktop_clock::untilNextMinute(std::chrono::system_clock::now()) + std::chrono::milliseconds(20),
@@ -455,6 +434,17 @@ void DesktopGlassClock::setShown(bool shown) {
     return;
   }
   requestLayout();
+}
+
+void DesktopGlassClock::setPaused(bool paused) {
+  if (std::exchange(m_paused, paused) == paused) {
+    return;
+  }
+  if (paused) {
+    m_timer.stop();
+  } else {
+    requestUpdate();
+  }
 }
 
 void DesktopGlassClock::syncAccessible() {

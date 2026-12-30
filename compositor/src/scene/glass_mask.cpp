@@ -6,6 +6,7 @@
 #include "wlr.h"
 
 #include <algorithm>
+#include <chrono>
 #include <utility>
 
 namespace andromeda {
@@ -13,6 +14,9 @@ namespace andromeda {
   namespace {
     // A coverage mask reads as a distance map that holds half a px each way: its own antialiasing is the outline.
     constexpr float kCoverageSpread = 0.5F;
+    // How long the picture behind a clock must ask for the other glass. A clock is read at a glance and stays put, so it
+    // waits longer than a surface that opens.
+    constexpr int kGlassHoldMs = 600;
     // Reduced motion switches the front at once, as it does the client's blur behind the clock.
     bool frontFades() { return animationSettings().enabled && !appearanceSettings().reduceMotion; }
   } // namespace
@@ -20,21 +24,36 @@ namespace andromeda {
   int GlassMask::pollBackdrop(const DskSurfaceManager* dsk, wlr_surface* surface) {
     fx_backdrop_luminance sample{};
     if (m_blur.pollBackdrop(&sample)) {
-      const glass::Ink next = glass::nextClockGlass(m_glass, sample.mean, m_look.recipe);
-      const double tone = next == glass::Ink::Black ? 1.0 : 0.0;
-      const bool first = !std::exchange(m_measured, true);
-      if (dsk != nullptr && surface != nullptr && next != m_glass) {
-        dsk->sendGlassMaskInk(surface, next == glass::Ink::Black ? glass::Ink::White : glass::Ink::Black, !first);
-      }
-      if (first) {
-        m_tone.snap(tone);
-        applyLook();
-      } else if (next != m_glass) {
-        m_tone.steerSpring(tone, SurfaceMotion::springConfig(SurfaceMotion::Curve::SpringAdapt));
-      }
-      m_glass = next;
+      m_backdrop = sample.mean;
     }
-    return m_blur.backdropPollMs();
+    int dueMs = m_blur.backdropPollMs();
+    if (!m_backdrop) {
+      return dueMs;
+    }
+    // A clock that is dragged keeps its glass until it lies still.
+    std::pair<int, int> place = m_place;
+    if (m_mask != nullptr) {
+      wlr_scene_node_coords(&m_mask->node, &place.first, &place.second);
+    }
+    const bool moving = std::exchange(m_place, place) != place;
+    const bool first = !m_glass.decided();
+    const glass::Ink was = first ? glass::Ink::Black : m_glass.ink();
+    const glass::Ink wanted = glass::nextClockGlass(was, *m_backdrop, m_look.recipe);
+    if (!m_glass.ask(wanted, moving, std::chrono::steady_clock::now(), dueMs, kGlassHoldMs)) {
+      return dueMs;
+    }
+    const glass::Ink next = m_glass.ink();
+    const double tone = next == glass::Ink::Black ? 1.0 : 0.0;
+    if (dsk != nullptr && surface != nullptr && next != was) {
+      dsk->sendGlassMaskInk(surface, next == glass::Ink::Black ? glass::Ink::White : glass::Ink::Black, !first);
+    }
+    if (first) {
+      m_tone.snap(tone);
+      applyLook();
+    } else {
+      m_tone.steerSpring(tone, SurfaceMotion::springConfig(SurfaceMotion::Curve::SpringAdapt));
+    }
+    return dueMs;
   }
 
   bool GlassMask::tick(double nowMsec) {

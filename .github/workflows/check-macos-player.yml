@@ -29,6 +29,9 @@ on:
       - .github/actions/macos-tools/**
       - .github/workflows/check-macos-player.yml
 
+permissions:
+  contents: read
+
 jobs:
   player:
     runs-on: macos-26
@@ -43,6 +46,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # tools/unit-version.sh counts from the last tag
+          persist-credentials: false
           ref: ${{ inputs.ref || github.sha }}
       - uses: ./.github/actions/macos-tools
       # deps.py keeps one FFmpeg + mpv build per recipe in ~/.cache/andromeda-mac/media/<recipe>.
@@ -86,19 +90,28 @@ jobs:
           name: player-macos
           path: /var/tmp/andromeda-macos/player-smoke
           if-no-files-found: ignore
+
+  # Apart from the build, which runs other people's code: only here are the release key and a token that can write.
+  publish:
+    needs: [player]
+    if: inputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # The run's own scripts, not those of the built commit: an older one publishes without the lock.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: player-macos, path: mac }
       - name: Release
-        if: inputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_GPG_KEY: ${{ secrets.RELEASE_GPG_KEY }}
           TAG: ${{ inputs.tag }}
         run: |
-          zip="/var/tmp/Andromeda-Player-${{ inputs.version }}-macos-arm64.zip"
-          cp /var/tmp/andromeda-macos/player-smoke/Andromeda-Player.zip "$zip"
+          zip="Andromeda-Player-${{ inputs.version }}-macos-arm64.zip"
+          cp mac/Andromeda-Player.zip "$zip"
           tools/release-publish.sh "$TAG" player "${{ inputs.version }}" "$zip"
-          # The Latest release (repo) serves a fixed link to the newest Mac build: releases/latest/download/<name>.
-          cp "$zip" /var/tmp/Andromeda-Player-macos-arm64.zip
-          gh release upload repo -R "$GITHUB_REPOSITORY" --clobber /var/tmp/Andromeda-Player-macos-arm64.zip
-          # The self-update manifest names the tag's zip: a later release cannot change the bytes it points to.
+          # The Latest release (repo) serves the newest Mac build at a fixed link: releases/latest/download/<name>.zip. The self-update manifest names the tag's zip: a later release cannot change the bytes it points to.
           tools/mac-manifest.sh repo "$zip" "${{ inputs.version }}" \
-            "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$(basename "$zip")" Andromeda-Player-macos-arm64
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$zip" Andromeda-Player-macos-arm64 --fixed

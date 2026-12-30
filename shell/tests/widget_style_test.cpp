@@ -3,6 +3,7 @@
 #include "shell/desktop/clock_model.h"
 #include "shell/desktop/desktop_widget_settings_registry.h"
 #include "shell/desktop_layer/edit/widget_catalogue.h"
+#include "shell/desktop/desktop_widget_looks.h"
 #include "shell/desktop_layer/edit/widget_style.h"
 #include "tests/test_check.h"
 
@@ -102,9 +103,18 @@ namespace {
     TEST_CHECK(find(styleSpecs("photo", {}, kConfig), "crop") == nullptr);
 
     // A note is chosen only where one note shows.
+    TEST_CHECK(styleSpecs("phone", {}, kConfig).empty() && styleSpecs("recent_files", {}, kConfig).empty());
+    TEST_CHECK(find(styleSpecs("countdown", {}, kConfig), "date")->control == WidgetControlKind::Date);
+    TEST_CHECK(styleSpecs("nepali_calendar", {}, kConfig).size() == 1);
+    // The field shows the name the list has.
+    const auto todo = styleSpecs("todo", {}, kConfig);
+    TEST_CHECK(todo.size() == 1 && std::get<std::string>(todo.front().schema.defaultValue) == "To-do");
     const auto notes = styleSpecs("notes", {}, kConfig);
     TEST_CHECK(find(notes, "show")->options.size() == 3);
     TEST_CHECK(find(notes, "path")->control == WidgetControlKind::File && find(notes, "path")->visibleWhen.has_value());
+
+    const auto zones = styleSpecs("world_clock", {}, kConfig);
+    TEST_CHECK(zones.size() == 3 && find(zones, "zone")->options.front().value.empty());
 
     const auto quick = styleSpecs("quick", {}, kConfig);
     TEST_CHECK(quick.size() == 1 && quick.front().options.size() > 5);
@@ -116,6 +126,15 @@ namespace {
     TEST_CHECK(find(styleSpecs("button", {}, kConfig), "command") != nullptr);
     TEST_CHECK(find(styleSpecs("volume", {}, kConfig), "device") != nullptr);
     TEST_CHECK(find(styleSpecs("audio_visualizer", {}, kConfig), "bands") != nullptr);
+    // Drawn as cards they have no look of their own to set; one saved with a look keeps it and its settings.
+    for (const std::string_view type : {"label", "button", "volume"}) {
+      TEST_CHECK(find(styleSpecs(type, {}, kConfig), "font_family") == nullptr);
+      TEST_CHECK(find(styleSpecs(type, {{"font_family", std::string("Serif")}}, kConfig), "font_family") != nullptr);
+    }
+    TEST_CHECK(desktop_widgets::drawsCard("label", {{"title", std::string("A")}, {"opacity", 1.0}}));
+    TEST_CHECK(!desktop_widgets::drawsCard("label", {{"opacity", 0.5}}));
+    TEST_CHECK(!desktop_widgets::drawsCard("volume", {{"fill_color", std::string("primary")}}));
+    TEST_CHECK(desktop_widgets::drawsCard("weather", {{"color", std::string("primary")}}));
     TEST_CHECK(find(styleSpecs("fancy_audio_visualizer", {}, kConfig), "visualization_mode") != nullptr);
   }
 

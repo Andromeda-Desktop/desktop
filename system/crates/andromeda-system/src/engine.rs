@@ -10,6 +10,11 @@ use crate::expr::{Value, Values};
 use crate::holds::{Baseline, Hold, Knob, KnobValue, Source};
 use crate::rules::{End, Episode, Event, Priority, Rule, RuleValues};
 
+/// What clients may keep here: a rule places one hold of a knob, and its reason is a rule id.
+const MAX_REASON: usize = 128;
+const MAX_HOLDS_OF_OWNER: usize = 32;
+const MAX_HOLDS: usize = 128;
+
 struct Slot {
     rule: Rule,
     holds: Vec<(&'static str, KnobValue)>,
@@ -196,6 +201,12 @@ impl Engine {
     ) -> Result<(u64, Changes), String> {
         let k = self.knobs.get_mut(knob).ok_or_else(|| format!("unknown knob {knob:?}"))?;
         let value = KnobValue::from_toml(value, k.merge).ok_or_else(|| format!("{knob} cannot take {value}"))?;
+        if reason.len() > MAX_REASON {
+            return Err(format!("a reason has at most {MAX_REASON} bytes"));
+        }
+        if k.holds.iter().filter(|h| h.owner == owner).count() >= MAX_HOLDS_OF_OWNER || k.holds.len() >= MAX_HOLDS {
+            return Err(format!("{knob} has too many holds"));
+        }
         let id = self.next_id;
         self.next_id += 1;
         let before = k.effective().0;
@@ -529,6 +540,23 @@ holds = [{ knob = "power.nope", value = "x" }]
         assert_eq!(refused[0].0, "bad.knob");
         engine.set_baseline("power.profile", KnobValue::Str("balanced".to_owned()), 0).unwrap();
         engine
+    }
+
+    #[test]
+    fn clients_can_keep_only_so_many_holds() {
+        let mut e = engine();
+        let mut hold = |owner: &str, reason: &str| e.hold("power.profile", owner, reason, &"power-saver".into(), 0);
+        hold(":1.9", &"x".repeat(super::MAX_REASON + 1)).unwrap_err();
+        for _ in 0..super::MAX_HOLDS_OF_OWNER {
+            hold(":1.9", "a.rule").unwrap();
+        }
+        hold(":1.9", "a.rule").unwrap_err();
+        for n in super::MAX_HOLDS_OF_OWNER..super::MAX_HOLDS {
+            hold(&format!(":2.{n}"), "a.rule").unwrap();
+        }
+        hold(":1.10", "a.rule").unwrap_err();
+        e.release(":1.9", None);
+        e.hold("power.profile", ":1.10", "a.rule", &"power-saver".into(), 0).unwrap();
     }
 
     #[test]

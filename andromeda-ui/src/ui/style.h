@@ -2,9 +2,6 @@
 
 #include "core/signal.h"
 #include "design_tokens.h"
-#include "motion/desk_motion.h"
-#include "protocols/glass_material.h"
-#include "protocols/glass_role.h"
 #include "render/animation/token_spring.h"
 
 #include <cstdint>
@@ -13,6 +10,14 @@
 
 enum class PaletteTone : std::uint8_t;
 struct ColorSpec;
+
+namespace glass {
+  enum class Kind : std::uint8_t;
+  enum class Ink : std::uint8_t;
+  struct Material;
+  struct Settings;
+  struct RoleSettings;
+} // namespace glass
 
 namespace Style {
 

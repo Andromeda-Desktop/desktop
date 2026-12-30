@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <span>
+#include <utility>
 
 namespace shell {
 
@@ -41,6 +42,45 @@ namespace shell {
       return wanted;
     }
     return true;
+  }
+
+  // The short look at a bar that hides after a workspace change. It starts a moment after the change, so a run of changes
+  // gives one look; until then what is on screen stays, or it would leave, come back for the look and leave again.
+  class ChromeLook {
+  public:
+    void due() noexcept { m_due = true; }
+    // Starts the look if a change asked for it.
+    [[nodiscard]] bool begin() noexcept {
+      if (!m_due) {
+        return false;
+      }
+      start();
+      return true;
+    }
+    void start() noexcept {
+      m_due = false;
+      m_on = true;
+    }
+    // Returns true when a look was running.
+    bool end() noexcept { return std::exchange(m_on, false); }
+    // Whether it keeps a piece that is `shown` now, or brings one that is not.
+    [[nodiscard]] bool holds(bool shown) const noexcept { return m_on || (m_due && shown); }
+
+  private:
+    bool m_due = false;
+    bool m_on = false;
+  };
+
+  // The pointer on a bar that shares the dock's edge.
+  enum class BarPointer : std::uint8_t { Enter, Move, Press, Leave };
+
+  // Whether the pointer on the bar holds the dock beside it, given whether it did so before. Coming onto the bar anywhere
+  // along the dock, it has crossed the dock's place, however few of its steps landed there. It lets go once it moves past
+  // the dock's ends or presses the bar, whose panels open where the dock stands.
+  [[nodiscard]] constexpr bool
+  barPointerHoldsDock(bool held, BarPointer event, float at, float dockStart, float dockExtent) noexcept {
+    const bool along = at >= dockStart && at < dockStart + dockExtent;
+    return along && (event == BarPointer::Enter || (event == BarPointer::Move && held));
   }
 
   // Touching edges do not cover, so a window snapped right below the bar leaves it shown.

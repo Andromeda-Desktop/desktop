@@ -24,7 +24,7 @@ Read the project [ethos](https://noctalia.dev/ethos) for the values behind these
 - **Toolkits and other rendering stacks.** No Qt, no GTK, no web views. UI is built from `src/ui/controls/`.
 - **Configuration languages other than TOML**, and compatibility aliases, migration readers, or silent fallbacks for renamed keys, IPC names, or paths.
 - **Patching vendored code** under `third_party/`.
-- **A plugin permission or sandbox model.** Plugins are trusted Luau code, equivalent to a user-owned script.
+- **A process sandbox for plugins.** Plugins are trusted Luau code, equivalent to a user-owned script; the permissions the user allows them are checked inside the shell.
 - **Feature parity with another shell as the motivation.** "Project X has this" describes Project X, not a problem you have.
 - **Per-compositor or per-application special cases** outside `CompositorPlatform`, or ones a plugin or script can already handle.
 - **Anything already reachable** through configuration, IPC, custom script-backed widgets, or a plugin.

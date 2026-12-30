@@ -57,7 +57,7 @@ with_noctalia '
   msg stats-card | tee "$OUT/result.txt"
 
   # The second of Off, 60 and 30.
-  at 470 214 pause 200 click 272
+  at 470 221 pause 200 click 272
   poll_for 5 limited 60.0 || fail "the press on 60 does not limit the game"
   poll_for 5 card "^limit\|60\|" || fail "the card does not say the limit"
   sleep 2; picture limited
@@ -71,21 +71,21 @@ with_noctalia '
   open_card
   poll_for 5 card "^limit\|60\|" || fail "the card has not kept the limit"
   picture kept
-  at 370 214 pause 200 click 272
+  at 370 221 pause 200 click 272
   poll_for 5 limited 0.0 || fail "the press on Off keeps the limit"
 
   # A picture of the game without the card in it.
   saved() { find "$HOME" -name "*.png" -newer "$RUNTIME/before" 2> /dev/null | grep -m1 . > "$RUNTIME/saved"; }
   touch "$RUNTIME/before"
-  at 366 266 pause 200 click 272
+  at 366 350 pause 200 click 272
   poll_for 10 saved || fail "the press on Screenshot saves nothing"
   cp "$(cat "$RUNTIME/saved")" "$OUT/saved.png"
   open_card; sleep 1
 
-  at 574 266 pause 200 click 272
+  at 574 350 pause 200 click 272
   sleep 1; picture close
   kill -0 "$player" 2> /dev/null || fail "one press closes the game"
-  at 574 266 pause 200 click 272
+  at 574 350 pause 200 click 272
   ended() { ! kill -0 "$player" 2> /dev/null; }
   poll_for 5 ended || fail "two presses do not close the game"
 '

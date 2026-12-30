@@ -228,6 +228,8 @@ private:
   // Reports processes that start or stop audio to the compositor's QoS.
   void syncAppActivity();
   void refreshSleepInhibitors();
+  // Everything before the main loop runs.
+  void startUp(const std::function<void()>& startupReadyCallback);
   void initServices();
   // A fullscreen window shows on `output` (any output when null): exact on Andromeda, else from the toplevel list.
   [[nodiscard]] bool fullscreenShown(wl_output* output = nullptr) const;
@@ -300,6 +302,8 @@ private:
   void initLiveAppearance();
   void onCompositorSettings(const SettingsControl& compositor);
   void applyAppearance(const LiveAppearance& appearance);
+  // What stands in the trailing corners of this output, for the notifications that open there.
+  [[nodiscard]] std::vector<banner_corner::Taken> bannerCornerTaken(wl_output* output) const;
   // Single source of truth for surface (re)creation order: (re)builds every
   // per-output layer surface bottom-to-top. Called once after initUi() wiring
   // and on every output change so first-run stacking matches hot reload.

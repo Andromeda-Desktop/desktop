@@ -106,12 +106,26 @@ int main() {
     writeThumb(root / "cache" / "thumbnails" / "normal" / (std::string(heifMd5) + ".png"), heifUri, 1700000500, 96);
     g_free(heifMd5);
     g_free(heifUri);
-    return true;
+    return freedesktop_thumbnails::Answer::Ready;
   };
   auto made = thumbnail_pipeline::generateWith(heif.string(), 128, fakeThumbnailer);
   expect(thumbnailerRuns == 1, "a HEIF request goes to the thumbnailer");
   expect(made && made->width == 96, "the HEIF thumbnail comes from the thumbnailer's cache entry");
   expect(!thumbnail_pipeline::generateHere(heif.string(), 128), "a HEIF is not decoded in this process");
+
+  // A WebP that the sandboxed decoder failed on is not decoded here; without any thumbnailer it is.
+  const std::vector<std::uint8_t> grey(32U * 16U * 4U, 90);
+  const fs::path webp = root / "wall.webp";
+  thumbnail_pipeline::writeCopy(webp, grey, 32, 16);
+  utime(webp.c_str(), &times);
+  using freedesktop_thumbnails::Answer;
+  bool none = true;
+  const auto refused =
+      thumbnail_pipeline::generateWith(webp.string(), 128, [](const std::string&, int) { return Answer::Failed; }, &none);
+  expect(!refused && !none, "a WebP the thumbnailer failed on is left alone");
+  const auto own =
+      thumbnail_pipeline::generateWith(webp.string(), 128, [](const std::string&, int) { return Answer::None; }, &none);
+  expect(own && own->width == 32 && none, "without a thumbnailer a WebP decodes in process");
 
   const fs::path png = root / "shot.png";
   const std::vector<std::uint8_t> rgba(64U * 32U * 4U, 90);

@@ -24,8 +24,7 @@ namespace notes {
 
   namespace {
     // Rulebook §9.17 (narrow), logical px of the window.
-    constexpr float kFloatBelow = 800.0F;
-    constexpr float kOneColumnBelow = 560.0F;
+    constexpr float kOneColumnBelow = 616.0F; // the strip of icons, and a list and a page with 560
 
     using desk::notes::Failure;
     using Text = std::expected<std::string, Failure>;
@@ -81,7 +80,7 @@ namespace notes {
       select(note, true, false);
     };
     m_list.menu = [this](const std::filesystem::path& note, float x, float y) { showMenu(note, x, y); };
-    m_window.setSidebarBuilder([this](Renderer&, float, float) { return buildSidebar(); });
+    m_window.setSidebarBuilder([this](Renderer&, float width, float) { return buildSidebar(width); });
     m_window.setContentBuilder([this](Renderer&, float width, float height) { return buildContent(width, height); });
     m_window.setContentSizeCallback([this](float width, float height) {
       m_contentWidth = width;
@@ -161,28 +160,29 @@ namespace notes {
     return nullptr;
   }
 
-  std::unique_ptr<Node> NotesWindow::buildSidebar() {
+  std::unique_ptr<Node> NotesWindow::buildSidebar(float width) {
     const float s = m_window.uiScale();
+    const bool strip = width < Tokens::componentSidebarWidth * s / 2.0F;
     m_sidebarNotebooks = m_catalogue->notebooks;
     const auto pick = [this](const Selection& selection) {
       choose(selection);
-      closeFloatingSidebar();
+      m_window.sidebarChosen();
     };
     std::optional<SearchActions> searching;
-    if (!m_floating) {
+    if (!m_window.sidebarOverlays()) {
       searching = SearchActions{.changed = [this](const std::string& query) { search(query); },
                                 .key = [this](std::uint32_t sym, std::uint32_t) { return searchKey(sym); }};
     }
     auto sidebar = std::make_unique<Sidebar>(
-        s, m_sidebarNotebooks, countPlaces(*m_catalogue, today()), m_selection, m_query,
+        s, strip, m_sidebarNotebooks, countPlaces(*m_catalogue, today()), m_selection, m_query,
         Sidebar::Actions{
             .select = pick,
             .newNotebook = [this, pick] { askNotebook([pick](const std::string& name) {
                               pick({.place = Place::Notebook, .notebook = name});
                             }); },
             .search = std::move(searching)});
-    // Window buttons on the left belong to the leftmost column; a floating sidebar is none.
-    if (Style::windowButtonsLeft() && !m_floating) {
+    // Window buttons on the left belong to a sidebar beside the content; over a strip there is no room.
+    if (Style::windowButtonsLeft() && !m_window.sidebarOverlays()) {
       if (auto buttons = m_window.buildWindowButtons()) {
         sidebar->insertChildAt(0, std::move(buttons));
       }
@@ -201,9 +201,9 @@ namespace notes {
 
     auto head = ui::row({.out = &m_listHead, .align = FlexAlign::Center, .gap = Tokens::spaceP8 * s,
                          .minHeight = topLine(s)});
-    head->setPadding(0.0F, Tokens::spaceP12 * s, 0.0F, (m_floating ? Tokens::spaceP12 : Tokens::spaceP20) * s);
+    head->setPadding(0.0F, Tokens::spaceP12 * s, 0.0F, (m_narrow ? Tokens::spaceP12 : Tokens::spaceP20) * s);
     m_sidebarButton = nullptr;
-    if (m_floating) {
+    if (m_narrow) {
       auto toggle = iconButton("layout-sidebar", i18n::tr("desk.window.sidebar"), s, [this] { m_window.toggleSidebar(); });
       m_sidebarButton = toggle.get();
       head->addChild(std::move(toggle));
@@ -228,7 +228,7 @@ namespace notes {
     column->addChild(std::move(head));
 
     m_listSearch = nullptr;
-    if (m_floating) {
+    if (m_narrow) {
       column->addChild(searchRow(s, Tokens::spaceP8 * s, m_query,
                                  {.changed = [this](const std::string& query) { search(query); },
                                   .key = [this](std::uint32_t sym, std::uint32_t) { return searchKey(sym); }},
@@ -343,14 +343,13 @@ namespace notes {
   void NotesWindow::contentSized() {
     const float s = m_window.uiScale();
     const auto window = static_cast<float>(m_window.surface()->windowWidth());
-    const bool floating = window < kFloatBelow * s;
+    const bool narrow = window < kNarrow * s;
     m_oneColumn = window < kOneColumnBelow * s;
-    if (floating != m_floating) {
+    if (narrow != m_narrow) {
       // It rebuilds the window, so not from inside a layout or a build.
-      DeferredCall::callLaterIfAlive(m_alive, [this, floating] {
-        if (floating != m_floating) {
-          m_floating = floating;
-          m_window.setSidebarFloating(floating);
+      DeferredCall::callLaterIfAlive(m_alive, [this, narrow] {
+        if (std::exchange(m_narrow, narrow) != narrow) {
+          m_window.requestRebuild();
         }
       });
     }
@@ -382,7 +381,7 @@ namespace notes {
     m_separator->setSize(line, height);
     m_separator->setZIndex(1);
     // Against a docked sidebar.
-    m_edge->setVisible(!m_floating && m_window.sidebarVisible());
+    m_edge->setVisible(m_window.sidebarDocked());
     m_edge->setPosition(0.0F, 0.0F);
     m_edge->setSize(line, height);
     m_edge->setZIndex(1);
@@ -404,9 +403,9 @@ namespace notes {
     m_pointsNode->setSize(width, height);
     if (points) {
       const auto window = static_cast<float>(m_window.surface()->windowWidth());
-      m_points.resize(width, height, window < kFloatBelow * s ? 1 : 2);
+      m_points.resize(width, height, window < kNarrow * s ? 1 : 2);
       // The sidebar button keeps its place from the list to the cards.
-      const float left = m_floating ? Tokens::spaceP12 : Tokens::spaceP24;
+      const float left = m_narrow ? Tokens::spaceP12 : Tokens::spaceP24;
       m_points.head()->setPadding(0.0F, Tokens::spaceP12 * s, 0.0F, left * s);
     }
 
@@ -424,7 +423,7 @@ namespace notes {
         }
       }
       // With a docked sidebar they are up there instead.
-      m_windowButtons->setVisible(!left || m_floating || !m_window.sidebarVisible());
+      m_windowButtons->setVisible(!left || m_narrow || !m_window.sidebarDocked());
     }
     if (m_sidebarButton != nullptr) {
       // An empty state takes the list's place in one column, and there is no Back to it.
@@ -439,16 +438,8 @@ namespace notes {
     m_window.invalidate();
   }
 
-  bool NotesWindow::closeFloatingSidebar() {
-    if (!m_floating || !m_window.sidebarVisible()) {
-      return false;
-    }
-    m_window.toggleSidebar();
-    return true;
-  }
-
   Input* NotesWindow::searchInput() const {
-    if (m_floating) {
+    if (m_narrow) {
       return m_listSearch;
     }
     return m_sidebar != nullptr ? m_sidebar->searchInput() : nullptr;
@@ -489,8 +480,8 @@ namespace notes {
     m_pageInFront = false;
     m_failure.clear();
     if (showsPoints()) {
-      // A floating sidebar takes the search field with it: nothing may filter the cards unseen.
-      if (m_floating && !m_query.empty()) {
+      // In a narrow window the search field goes with the list: nothing may filter the cards unseen.
+      if (m_narrow && !m_query.empty()) {
         search({});
       }
       // The page is not on screen: its note is left as when another is chosen.
@@ -553,7 +544,7 @@ namespace notes {
       return true;
     }
     if (KeySymbol::isEscape(sym)) {
-      if (!closeFloatingSidebar()) {
+      if (!m_window.closeSidebarOverlay()) {
         search({});
         m_window.input().setFocus(nullptr);
       }
@@ -671,7 +662,7 @@ namespace notes {
   void NotesWindow::makeWay() {
     m_hub.stayOpen();
     m_window.closePopover();
-    closeFloatingSidebar();
+    m_window.closeSidebarOverlay();
     search({});
   }
 
@@ -949,9 +940,6 @@ namespace notes {
       return true;
     }
     if (KeySymbol::isEscape(event.sym)) {
-      if (closeFloatingSidebar()) {
-        return true;
-      }
       m_window.input().setFocus(nullptr);
       if (!m_query.empty()) {
         search({});
@@ -991,8 +979,8 @@ namespace notes {
   }
 
   void NotesWindow::focusSearch() {
-    if (m_floating) {
-      closeFloatingSidebar(); // it would lie over the field
+    if (m_narrow) {
+      m_window.closeSidebarOverlay(); // it would lie over the field
       // The field is over the list, which the cards replace.
       if (showsPoints()) {
         choose({});

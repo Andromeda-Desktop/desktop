@@ -15,6 +15,7 @@ import select
 import socket
 import subprocess
 import sys
+import time
 
 socket_path, andromeda, pointer, button, enter = sys.argv[1:]
 
@@ -39,6 +40,7 @@ def action(name):
 
 
 def confirm():
+    time.sleep(1.1)  # the panel takes a yes only after a quiet second
     subprocess.run([andromeda, "seat-key-test", "tap", enter], check=True, capture_output=True, timeout=5)
 
 
@@ -77,6 +79,8 @@ action(set_output)
 expect_no_event(client, "the first target change")
 subprocess.run([pointer, "1280", "720", "click", button], check=True, timeout=5)
 action(set_output)
+subprocess.run([andromeda, "seat-key-test", "tap", enter], check=True, capture_output=True, timeout=5)
+expect_no_event(client, "an Enter right after the question")
 expect_no_event(client, "the target change after dismissal")
 
 # Repeating a protected action while its warning is visible only asks again:

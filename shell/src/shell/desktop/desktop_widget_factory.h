@@ -4,6 +4,7 @@
 #include "shell/desktop/desktop_widget_services.h"
 #include "widgets/widget_grid.h"
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -14,9 +15,12 @@ class CalendarService;
 class CompositorPlatform;
 class DirectoryWatcher;
 class FocusTimer;
+class LinkService;
 class MprisService;
 class NotesService;
+class NotificationManager;
 class SystemMonitorService;
+class ThumbnailService;
 class PipeWireService;
 class PipeWireSpectrum;
 class WeatherService;
@@ -51,5 +55,9 @@ private:
   const ShortcutServices* m_shortcuts = nullptr;
   DirectoryWatcher* m_dirWatcher = nullptr;
   NotesService* m_notes = nullptr;
+  LinkService* m_phone = nullptr;
+  NotificationManager* m_notifications = nullptr;
+  ThumbnailService* m_thumbnails = nullptr;
+  std::function<std::string()> m_screenshotFolder;
   DesktopWidgetScriptDeps m_scriptDeps;
 };

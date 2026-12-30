@@ -1310,4 +1310,144 @@ namespace desktop_cards {
     return toRaster(canvas);
   }
 
+  float systemDialX(std::size_t index, std::size_t count) {
+    const float width = cardUnits(WidgetSize::Medium).width;
+    const float step = (width - 32.0F) / static_cast<float>(std::max<std::size_t>(count, 1));
+    return 16.0F + (static_cast<float>(index) + 0.5F) * step;
+  }
+
+  Raster paintSystem(const SystemCardData& card, WidgetSize size, float pixelsPerUnit) {
+    const CardUnits units = cardUnits(size);
+    Canvas canvas(
+        {kGroundInset, kGroundInset, units.width - 2 * kGroundInset, units.height - 2 * kGroundInset}, pixelsPerUnit
+    );
+    cairo_t* cr = *canvas;
+    const Rgb white = rgb(0xffffff);
+    const Rgb amber = rgb(0xffb84d);
+    constexpr float kRing = 34.0F;
+    constexpr float kStroke = 7.0F;
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+    cairo_set_line_width(cr, kStroke);
+    for (std::size_t i = 0; i < card.meters.size(); ++i) {
+      const float x = systemDialX(i, card.meters.size());
+      cairo_new_sub_path(cr);
+      cairo_arc(cr, x, kSystemDialY, kRing, 0.0, 2.0 * kPi);
+      source(cr, white, 0.22F);
+      cairo_stroke(cr);
+      if (card.meters[i].level > 0.0F) {
+        cairo_arc(cr, x, kSystemDialY, kRing, -0.5 * kPi, (2.0F * card.meters[i].level - 0.5F) * kPi);
+        source(cr, card.meters[i].high ? amber : white);
+        cairo_stroke(cr);
+      }
+    }
+    if (size != WidgetSize::Large) {
+      return toRaster(canvas);
+    }
+
+    constexpr float kLeft = 20.0F;
+    constexpr float kAcross = 296.0F;
+    constexpr float kTop = 190.0F;
+    constexpr float kUp = 96.0F;
+    constexpr float kBase = kTop + kUp;
+    source(cr, white, 0.2F);
+    cairo_rectangle(cr, kLeft, 152.0, kAcross, 1.0);
+    cairo_fill(cr);
+    for (int line = 0; line <= 2; ++line) {
+      source(cr, white, line == 2 ? 0.25F : 0.12F);
+      cairo_rectangle(cr, kLeft, kTop + static_cast<float>(line) * kUp * 0.5F, kAcross, 1.0);
+      cairo_fill(cr);
+    }
+    // Each line's name lies beside a dot of its ink.
+    cairo_arc(cr, 24.0, 172.0, 4.0, 0.0, 2.0 * kPi);
+    source(cr, white);
+    cairo_fill(cr);
+
+    if (card.history.size() < 2) {
+      return toRaster(canvas);
+    }
+    // The newest reading stands at the right edge, and a short history does not reach the left one.
+    constexpr float kReadings = 59.0F;
+    const float first = kReadings - static_cast<float>(card.history.size() - 1);
+    const auto trace = [&](float SystemReading::* value) {
+      for (std::size_t i = 0; i < card.history.size(); ++i) {
+        const float x = kLeft + (first + static_cast<float>(i)) * kAcross / kReadings;
+        const float y = kBase - std::clamp(card.history[i].*value, 0.0F, 1.0F) * kUp;
+        i == 0 ? cairo_move_to(cr, x, y) : cairo_line_to(cr, x, y);
+      }
+    };
+    trace(&SystemReading::cpu);
+    cairo_line_to(cr, kLeft + kAcross, kBase);
+    cairo_line_to(cr, kLeft + first * kAcross / kReadings, kBase);
+    cairo_close_path(cr);
+    const std::array<Stop, 2> fill{{{0.0F, white, 0.34F}, {1.0F, white, 0.04F}}};
+    const Pattern gradient(cairo_pattern_create_linear(0, kTop, 0, kBase));
+    addStops(gradient.get(), fill);
+    cairo_set_source(cr, gradient.get());
+    cairo_fill(cr);
+    trace(&SystemReading::cpu);
+    source(cr, white);
+    cairo_set_line_width(cr, 1.75);
+    cairo_stroke(cr);
+    trace(&SystemReading::memory);
+    const std::array<double, 2> dashes{4.0, 4.0};
+    cairo_set_dash(cr, dashes.data(), static_cast<int>(dashes.size()), 0.0);
+    source(cr, white, 0.7F);
+    cairo_set_line_width(cr, 1.5);
+    cairo_stroke(cr);
+    return toRaster(canvas);
+  }
+
+  DialPlace dialPlace(std::size_t index, std::size_t count) {
+    if (count <= 1) {
+      return {80.0F, 66.0F, 52.0F};
+    }
+    const float step = cardUnits(WidgetSize::Medium).width / static_cast<float>(count);
+    return {(static_cast<float>(index) + 0.5F) * step, 56.0F, 38.0F};
+  }
+
+  Raster paintDials(const std::vector<WorldClockFace>& faces, WidgetSize size, float pixelsPerUnit) {
+    const CardUnits units = cardUnits(size);
+    Canvas canvas(
+        {kGroundInset, kGroundInset, units.width - 2 * kGroundInset, units.height - 2 * kGroundInset}, pixelsPerUnit
+    );
+    cairo_t* cr = *canvas;
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    for (std::size_t i = 0; i < faces.size(); ++i) {
+      const WorldClockFace& face = faces[i];
+      const DialPlace place = dialPlace(i, faces.size());
+      const Rgb ground = face.night ? rgb(0x14171f) : rgb(0xffffff);
+      const Rgb ink = face.night ? rgb(0xffffff) : rgb(0x14171f);
+      const float r = place.radius;
+      cairo_new_sub_path(cr);
+      cairo_arc(cr, place.x, place.y, r, 0.0, 2.0 * kPi);
+      source(cr, ground, face.night ? 0.86F : 0.94F);
+      cairo_fill(cr);
+      const auto line = [&](float angle, float from, float to, float width, const Rgb& color, float alpha) {
+        const float x = std::sin(angle);
+        const float y = -std::cos(angle);
+        cairo_move_to(cr, place.x + x * from, place.y + y * from);
+        cairo_line_to(cr, place.x + x * to, place.y + y * to);
+        source(cr, color, alpha);
+        cairo_set_line_width(cr, width);
+        cairo_stroke(cr);
+      };
+      for (int hour = 0; hour < 12; ++hour) {
+        const bool quarter = hour % 3 == 0;
+        line(
+            static_cast<float>(hour) * kPi / 6.0F, r * (quarter ? 0.78F : 0.84F), r * 0.90F, r * (quarter ? 0.05F : 0.03F),
+            ink, quarter ? 0.9F : 0.5F
+        );
+      }
+      const float minutes = static_cast<float>(face.minute);
+      const float hours = static_cast<float>(face.hour % 12) + minutes / 60.0F;
+      line(hours * kPi / 6.0F, 0.0F, r * 0.48F, r * 0.09F, ink, 1.0F);
+      line(minutes * kPi / 30.0F, 0.0F, r * 0.72F, r * 0.065F, ink, 1.0F);
+      cairo_arc(cr, place.x, place.y, r * 0.075F, 0.0, 2.0 * kPi);
+      source(cr, rgb(0xffb84d));
+      cairo_fill(cr);
+    }
+    return toRaster(canvas);
+  }
+
 } // namespace desktop_cards

@@ -49,8 +49,8 @@ namespace sdbus {
 // wallpaper of the first output, on a bottom-layer surface over the usable area. Icons sit on a grid 16 from the edge,
 // cells 96 wide and high enough for two lines of name, in columns from the layout's corner, folders first. Click
 // selects (Ctrl toggles, Shift extends), a drag on empty space selects by rubber band, double-click or Enter opens,
-// Delete moves to Trash, right-click opens the desktop or item menu. The other outputs have an empty surface for the
-// desktop menu.
+// Delete moves to Trash, right-click opens the desktop or item menu. Under the icons and the widgets every output has
+// an empty surface over all of it for the desktop menu: beside the bar and the dock too, and with the icons off.
 class DesktopIcons {
 public:
   DesktopIcons();
@@ -107,16 +107,17 @@ private:
     InputArea* area = nullptr;
     Box* plate = nullptr;
   };
-  // An output without icons: a clear surface that opens the desktop menu.
+  // A clear surface over the whole of an output that opens the desktop menu.
   struct MenuSurface {
     wl_output* output = nullptr;
     std::unique_ptr<LayerSurface> surface;
   };
   void open();
   void close();
-  // True when it made one.
-  bool syncMenuSurfaces(bool want);
-  [[nodiscard]] std::unique_ptr<LayerSurface> makeSurface(const WaylandOutput& output);
+  // The outputs it made one for.
+  std::vector<wl_output*> syncMenuSurfaces();
+  // The icons' surface, on the usable area, or a menu surface on `whole` the output.
+  [[nodiscard]] std::unique_ptr<LayerSurface> makeSurface(const WaylandOutput& output, bool whole);
   [[nodiscard]] MenuSurface* menuSurfaceFor(wl_surface* surface);
   void rebuildCells();
   void requestBuild();
@@ -126,6 +127,8 @@ private:
   void activate(const std::vector<std::filesystem::path>& paths);
   void trash(const std::vector<std::filesystem::path>& paths);
   void confirmDelete();
+  // A .desktop file that is not an installed app's asks before it starts for the first time.
+  void confirmStart(const std::filesystem::path& file);
   // Copies (or moves) files into `dir` as one FileOps1 job (undo with Ctrl+Z); the first new file in ~/Desktop lands
   // at the surface point `at`.
   void transferIn(const std::vector<std::filesystem::path>& paths, const std::filesystem::path& dir, bool move,
@@ -182,6 +185,8 @@ private:
   // The nearest cell on screen from `from` in the direction (dx, dy), each -1, 0 or 1.
   [[nodiscard]] std::optional<std::size_t> neighbour(std::size_t from, int dx, int dy) const;
   [[nodiscard]] std::string iconPathFor(const FileInfo& info);
+  // An app shortcut that starts without a question, which is also what makes it look like its app.
+  [[nodiscard]] bool startsApp(const FileInfo& info) const;
   [[nodiscard]] std::string labelFor(const FileInfo& info) const;
   [[nodiscard]] std::filesystem::path pathOf(const FileInfo& info) const;
 
@@ -251,7 +256,14 @@ private:
   // grid cell, so new files fill around it.
   std::map<std::string, std::pair<float, float>> m_freeAt;
   std::optional<bool> m_snapToGrid;
-  mutable std::map<std::string, std::pair<std::int64_t, std::string>> m_labels; // file name -> (mtime ns, app name)
+  // What a .desktop file was when it was last read.
+  struct Shortcut {
+    std::int64_t mtimeNs = 0;
+    std::string name; // the app's
+    bool allowed = false; // starts without a question
+  };
+  [[nodiscard]] const Shortcut& shortcutOf(const FileInfo& info) const;
+  mutable std::map<std::string, Shortcut> m_shortcuts; // by file name
   std::optional<std::size_t> m_pressIndex;
   // A press on a selected icon keeps the selection for a drag; a release without a drag then applies the click.
   enum class OnRelease : std::uint8_t { Nothing, SelectOnly, Deselect };

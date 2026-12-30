@@ -15,6 +15,9 @@ on:
       - tools/macos/gatekeeper-proof.sh
       - .github/workflows/mac-gatekeeper-proof.yml
 
+permissions:
+  contents: read
+
 jobs:
   proof:
     runs-on: macos-26

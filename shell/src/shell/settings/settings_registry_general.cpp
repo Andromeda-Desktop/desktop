@@ -18,6 +18,7 @@
 #include "desktop_icons/desktop_icons_settings_schema.h"
 #include "dock/dock_panel.h"
 #include "dock/dock_settings_schema.h"
+#include "shelf/shelf_settings_schema.h"
 #include "i18n/i18n.h"
 #include "launcher/launcher_settings_schema.h"
 #include "launcher/panel_catalog.h"
@@ -590,6 +591,8 @@ namespace settings {
 
     const DockSettings& shared = dockSettings(cfg);
     addDockSettings(shared, {"dock"}, std::nullopt);
+    auto shelfRows = generateSchemaEntries(shelfSettingsSchema(), shelfSettings(cfg), {"shell", "shelf"});
+    appendGroup(entries, shelfRows, "shelf");
     for (const auto& override : shared.monitorOverrides) {
       addDockSettings(
           resolveDockMonitorOverride(shared, override), {"dock", "monitor", override.tableName}, override.tableName

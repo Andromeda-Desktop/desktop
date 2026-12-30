@@ -1,8 +1,10 @@
 #include "core/input/cursor_shape.h"
 #include "shell/desktop_layer/desktop_widgets_host.h"
 
+#include "compositors/compositor_detect.h"
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
+#include "core/deferred_call.h"
 #include "core/log.h"
 #include "net/uri.h"
 #include "render/core/shared_texture_cache.h"
@@ -30,12 +32,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <linux/input-event-codes.h>
 #include <string>
 #include <string_view>
 
 namespace {
 
   constexpr Logger kLog("desktop");
+  // The pointer moves this far before a press is a drag, as in edit mode.
+  constexpr float kDragSlop = 8.0F;
 
   struct BoxFit {
     float scale = 1.0F;
@@ -240,6 +245,7 @@ void DesktopWidgetsHost::show(std::vector<desktop_widgets::PlacedWidget> widgets
 }
 
 void DesktopWidgetsHost::hide() {
+  endDrag(false);
   m_visible = false;
   m_instances.clear();
   syncDepthWallpapers();
@@ -303,6 +309,60 @@ void DesktopWidgetsHost::onDepthMasksChanged() {
       instance->surface->requestLayout();
     }
   }
+  if (m_onDepthNote) {
+    m_onDepthNote();
+  }
+}
+
+std::string_view DesktopWidgetsHost::depthNote(std::string_view id) const {
+  const auto found = std::ranges::find_if(m_instances, [id](const auto& each) { return each->placed.widget.id == id; });
+  if (found == m_instances.end() || (*found)->clock == nullptr || !(*found)->clock->settings().behind) {
+    return {};
+  }
+  const DesktopWidgetInstance& instance = **found;
+  if (instance.clock->settings().material != desktop_clock::Material::Glass) {
+    return "desktop-widgets.style.depth-notes.glass";
+  }
+  if (Style::reduceTransparency()) {
+    return "desktop-widgets.style.depth-notes.transparency";
+  }
+  const WaylandOutput* output =
+      m_wayland != nullptr ? desktop_widgets::findOutputByKey(*m_wayland, instance.placed.screen) : nullptr;
+  if (output == nullptr || m_wallpaper == nullptr || !m_depthStatus) {
+    return {};
+  }
+  const std::string picture = m_wallpaper->shownOn(output->connectorName).picture;
+  if (picture.empty()) {
+    return "desktop-widgets.style.depth-notes.still";
+  }
+  const auto status = m_depthStatus(picture);
+  if (!status) {
+    return "desktop-widgets.style.depth-notes.missing";
+  }
+  switch (*status) {
+  case WallpaperDepth::Status::Making:
+    return "desktop-widgets.style.depth-notes.making";
+  case WallpaperDepth::Status::NotAllowed:
+    return "desktop-widgets.style.depth-notes.memory";
+  case WallpaperDepth::Status::Moving:
+    return "desktop-widgets.style.depth-notes.still";
+  case WallpaperDepth::Status::Unreadable:
+    return "desktop-widgets.style.depth-notes.unreadable";
+  case WallpaperDepth::Status::Ready:
+    break;
+  }
+  switch (instance.clockDepth->answer()) {
+  case ClockDepth::Answer::Flat:
+    return "desktop-widgets.style.depth-notes.flat";
+  case ClockDepth::Answer::Beside:
+    return "desktop-widgets.style.depth-notes.beside";
+  case ClockDepth::Answer::Hides:
+    return "desktop-widgets.style.depth-notes.hides";
+  case ClockDepth::Answer::Nothing:
+  case ClockDepth::Answer::Shown:
+    break;
+  }
+  return {};
 }
 
 void DesktopWidgetsHost::reloadPluginWidgets() {
@@ -325,12 +385,14 @@ void DesktopWidgetsHost::restack() {
   if (!m_visible || m_instances.empty()) {
     return;
   }
+  endDrag(false);
   m_instances.clear();
   syncInstances();
   refreshWallpaperMasks();
 }
 
 void DesktopWidgetsHost::onOutputChange() {
+  endDrag(false);
   if (m_visible) {
     syncInstances();
   }
@@ -540,6 +602,7 @@ void DesktopWidgetsHost::setEditing(bool editing) {
   if (m_editing == editing) {
     return;
   }
+  endDrag(false);
   m_editing = editing;
   if (!editing) {
     m_lift.reset();
@@ -565,6 +628,7 @@ void DesktopWidgetsHost::setEditing(bool editing) {
 }
 
 void DesktopWidgetsHost::lift(const std::string& id, const std::string& screen, float x, float y) {
+  const bool picked = !m_lift || m_lift->id != id;
   m_lift = Lift{id, screen, x, y};
   DesktopWidgetInstance* instance = findInstance(id);
   if (instance == nullptr || instance->placed.screen != screen) {
@@ -580,6 +644,10 @@ void DesktopWidgetsHost::lift(const std::string& id, const std::string& screen, 
   instance->placed.box.y = y - instance->placed.box.height * 0.5F;
   const auto geometry =
       fitInBox(instance->placed.box, instance->intrinsicWidth, instance->intrinsicHeight, *output).geometry;
+  // A held clock is whole: what stands in front of it is cut for one place.
+  if (picked && instance->clock != nullptr) {
+    instance->surface->requestLayout();
+  }
   // Only the margins move, unless the screen's edge cuts the surface.
   if (instance->surface->width() != geometry.surfaceWidth || instance->surface->height() != geometry.surfaceHeight) {
     instance->surface->requestLayout();
@@ -682,6 +750,7 @@ void DesktopWidgetsHost::createInstance(const desktop_widgets::PlacedWidget& pla
   };
 
   auto instance = std::make_unique<DesktopWidgetInstance>();
+  instance->host = this;
   instance->placed = placed;
   instance->output = output.output;
   instance->card = card;
@@ -697,9 +766,12 @@ void DesktopWidgetsHost::createInstance(const desktop_widgets::PlacedWidget& pla
   auto* rawInstance = instance.get();
   if (instance->clock != nullptr) {
     instance->clockDepth = std::make_unique<ClockDepth>(WallpaperDepth::defaultCacheDir());
-    instance->clockDepth->setOnReady([rawInstance] {
+    instance->clockDepth->setOnReady([this, rawInstance] {
       rawInstance->clockGlass->depthChanged();
       rawInstance->surface->requestLayout();
+      if (m_onDepthNote) {
+        m_onDepthNote();
+      }
     });
     instance->clockGlass = std::make_unique<ClockGlassSync>(instance->clockDepth.get());
   }
@@ -729,14 +801,15 @@ void DesktopWidgetsHost::createInstance(const desktop_widgets::PlacedWidget& pla
     if (rawInstance->widget != nullptr) {
       // A widget frees its textures when it is not shown.
       m_renderContext->makeCurrent(rawInstance->surface->renderTarget());
-      rawInstance->widget->setShown(presence == SurfacePresence::Shown);
-    }
-    // A clock that is not shown keeps no glass buffers; its next frame sends them again.
-    if (rawInstance->clock != nullptr && presence != SurfacePresence::Shown) {
-      if (DskSurfaceClient* dsk = rawInstance->surface->dsk(); dsk != nullptr) {
-        dsk->setGlassMask(m_wayland->shm(), {});
+      // A clock behind a window keeps its picture: it is there at once when the window goes, and then takes the time.
+      const bool behindWindow = rawInstance->clock != nullptr && presence == SurfacePresence::Occluded;
+      rawInstance->widget->setShown(presence == SurfacePresence::Shown || behindWindow);
+      if (rawInstance->clock != nullptr) {
+        rawInstance->clock->setPaused(behindWindow);
       }
-      rawInstance->clockGlass = std::make_unique<ClockGlassSync>(rawInstance->clockDepth.get());
+      if (rawInstance->clock != nullptr && presence != SurfacePresence::Shown && !behindWindow) {
+        rawInstance->clockGlass->drop(*m_wayland, *rawInstance->surface);
+      }
     }
   });
   instance->surface->setConfigureCallback([rawInstance](std::uint32_t /*width*/, std::uint32_t /*height*/) {
@@ -820,6 +893,9 @@ void DesktopWidgetsHost::buildScene(DesktopWidgetInstance& instance) {
 
     instance.inputDispatcher.setSceneRoot(instance.sceneRoot.get());
     if (m_wayland != nullptr) {
+      if (instance.card) {
+        instance.inputDispatcher.setTextInputContext(instance.surface.get(), m_wayland->textInputService());
+      }
       instance.inputDispatcher.setCursorShapeCallback([this](std::uint32_t serial, CursorShape shape) {
         m_wayland->setCursorShape(serial, std::to_underlying(shape));
       });
@@ -954,6 +1030,16 @@ void DesktopWidgetsHost::prepareFrame(DesktopWidgetInstance& instance, bool need
   if (instance.widget->needsFrameTick()) {
     instance.surface->requestFrameTick();
   }
+  const float left = geometry.contentOffsetX - shownWidth * 0.5F;
+  const float top = geometry.contentOffsetY - shownHeight * 0.5F;
+  DesktopWidget::BackgroundRect drawn = instance.widget->drawnRect();
+  syncInput(
+      instance,
+      InputRect{
+          static_cast<int>(std::floor(left + drawn.x * scale)), static_cast<int>(std::floor(top + drawn.y * scale)),
+          static_cast<int>(std::ceil(drawn.width * scale)), static_cast<int>(std::ceil(drawn.height * scale))
+      }
+  );
 
   if (instance.widget->hasVisibleBackground()) {
     const std::optional<float> themedTint = instance.widget->themedGlassTint();
@@ -988,12 +1074,26 @@ void DesktopWidgetsHost::prepareFrame(DesktopWidgetInstance& instance, bool need
   }
 }
 
+void DesktopWidgetsHost::syncInput(DesktopWidgetInstance& instance, const InputRect& content) {
+  std::vector<InputRect> input;
+  if (content.width > 0 && content.height > 0) {
+    input.push_back(content);
+  }
+  if (instance.input == input) {
+    return;
+  }
+  instance.surface->setInputRegion(input);
+  instance.surface->noteUncommittedCommand();
+  instance.input = std::move(input);
+}
+
 void DesktopWidgetsHost::syncClockGlass(
     DesktopWidgetInstance& instance, const WaylandOutput& output, Renderer& renderer
 ) {
   const desktop_clock::Settings& settings = instance.clock->settings();
   ClockBackdrop backdrop;
   if (m_wallpaper != nullptr
+      && (!m_lift || m_lift->id != instance.placed.widget.id)
       && settings.behind
       && settings.material == desktop_clock::Material::Glass
       && !Style::reduceTransparency()) {
@@ -1053,6 +1153,9 @@ bool DesktopWidgetsHost::onPointerEvent(const PointerEvent& event) {
   // A widget being arranged takes no pointer, touch or wheel.
   if (m_editing)
     return true;
+  if (dragEvent(*target, event)) {
+    return true;
+  }
 
   switch (event.type) {
   case PointerEvent::Type::Enter:
@@ -1080,4 +1183,213 @@ bool DesktopWidgetsHost::onPointerEvent(const PointerEvent& event) {
 
   redrawAfterInput(*target);
   return true;
+}
+
+bool DesktopWidgetsHost::dragEvent(DesktopWidgetInstance& instance, const PointerEvent& event) {
+  const auto sx = static_cast<float>(event.sx);
+  const auto sy = static_cast<float>(event.sy);
+  switch (event.type) {
+  case PointerEvent::Type::Enter:
+    return false;
+  case PointerEvent::Type::Leave: {
+    const bool dragging = m_press && m_press->dragging;
+    endDrag(false);
+    return dragging;
+  }
+  case PointerEvent::Type::Axis:
+    return m_press && m_press->dragging;
+  case PointerEvent::Type::Motion: {
+    if (!m_press || m_press->surface != instance.surface->wlSurface()) {
+      return false;
+    }
+    const float x = m_press->originX + sx;
+    const float y = m_press->originY + sy;
+    if (!m_press->dragging) {
+      if (std::hypot(x - m_press->x, y - m_press->y) <= kDragSlop * instance.widget->contentScale()) {
+        return false;
+      }
+      if (dragFile(instance)) {
+        return true;
+      }
+      const auto& box = instance.placed.box;
+      if (!m_handling.preview
+          || !m_handling.preview(
+              instance.placed.widget.id, instance.placed.screen, box.x + box.width * 0.5F, box.y + box.height * 0.5F
+          )) {
+        m_press.reset();
+        return false;
+      }
+      m_press->dragging = true;
+      // What was pressed on the widget is let go without a click.
+      instance.inputDispatcher.pointerLeave();
+      redrawAfterInput(instance);
+    }
+    if (m_wayland != nullptr) {
+      m_wayland->setCursorShape(event.serial, std::to_underlying(CursorShape::Grabbing));
+    }
+    moveDrag(instance, x - m_press->grabX, y - m_press->grabY);
+    return true;
+  }
+  case PointerEvent::Type::Button:
+    break;
+  }
+
+  if (event.button == BTN_RIGHT) {
+    const bool dragging = m_press && m_press->dragging;
+    endDrag(false);
+    if (event.pressed && !dragging && m_handling.menu) {
+      instance.inputDispatcher.cancelPointerCapture();
+      redrawAfterInput(instance);
+      const auto own = instance.widget->menuAction();
+      m_handling.menu(DesktopWidgetMenuRequest{
+          .id = instance.placed.widget.id, .surface = *instance.surface, .output = instance.output, .x = sx, .y = sy,
+          .serial = event.serial, .own = own ? std::optional(own->label) : std::nullopt
+      });
+    }
+    return true;
+  }
+  if (event.button != BTN_LEFT) {
+    return m_press && m_press->dragging;
+  }
+  if (!event.pressed) {
+    const bool dragging = m_press && m_press->dragging;
+    endDrag(true);
+    return dragging;
+  }
+  endDrag(false);
+  // Its positions stay those of the press only where the compositor keeps them so.
+  if (compositors::isAndromeda() && m_handling.preview) {
+    const auto originX = static_cast<float>(instance.surface->marginLeft());
+    const auto originY = static_cast<float>(instance.surface->marginTop());
+    const auto& box = instance.placed.box;
+    m_press = Press{
+        .id = instance.placed.widget.id,
+        .surface = instance.surface->wlSurface(),
+        .originX = originX,
+        .originY = originY,
+        .x = originX + sx,
+        .y = originY + sy,
+        .grabX = originX + sx - (box.x + box.width * 0.5F),
+        .grabY = originY + sy - (box.y + box.height * 0.5F),
+        .localX = sx,
+        .localY = sy,
+        .serial = event.serial,
+    };
+  }
+  return false;
+}
+
+bool DesktopWidgetsHost::dragFile(DesktopWidgetInstance& instance) {
+  const auto file = instance.widget->fileAt(m_press->localX, m_press->localY);
+  DragAndDrop* dnd = m_wayland != nullptr ? m_wayland->dragAndDrop() : nullptr;
+  if (!file || dnd == nullptr) {
+    return false;
+  }
+  const auto side = static_cast<std::uint32_t>(std::ceil(Tokens::spaceP64 * instance.widget->contentScale()));
+  const int scale = std::max(1, static_cast<int>(std::ceil(instance.surface->effectiveBufferScale())));
+  m_dragIcon = DragIconSurface::fan(*m_wayland, *m_renderContext, side, scale, {file->string()});
+  const std::string uris = uri::fileUri(file->native()) + "\r\n";
+  const std::uint32_t serial = m_press->serial;
+  m_press.reset();
+  // What was pressed on the widget is let go without a click.
+  instance.inputDispatcher.pointerLeave();
+  redrawAfterInput(instance);
+  const bool started = dnd->startDrag(
+      instance.surface->wlSurface(), serial,
+      {.mimeTypes = {uri::kUriListMime, "text/plain;charset=utf-8", "text/plain"},
+       .data = [uris, text = file->string()](const std::string& mime
+               ) { return mime == uri::kUriListMime ? uris : text; },
+       // The file stays where it is: no program may take it away.
+       .actions = DragAndDrop::Copy,
+       .icon = m_dragIcon != nullptr ? m_dragIcon->wlSurface() : nullptr,
+       .finished =
+           [this, alive = std::weak_ptr<int>(m_alive)](std::uint32_t, bool) {
+             if (!alive.expired()) {
+               m_dragIcon.reset();
+             }
+           }}
+  );
+  if (!started) {
+    m_dragIcon.reset();
+  }
+  return true;
+}
+
+void DesktopWidgetsHost::runMenuAction(const std::string& id) {
+  DesktopWidgetInstance* instance = findInstance(id);
+  if (instance == nullptr || instance->widget == nullptr) {
+    return;
+  }
+  if (const auto own = instance->widget->menuAction(); own && own->run) {
+    own->run();
+  }
+}
+
+void DesktopWidgetsHost::moveDrag(DesktopWidgetInstance& instance, float x, float y) {
+  const WaylandOutput* from = desktop_widgets::findOutputByKey(*m_wayland, instance.placed.screen);
+  if (from == nullptr) {
+    return;
+  }
+  // The screen under the widget's centre. Its own surface stays on the screen it came from, up to that one's edge.
+  const float globalX = static_cast<float>(from->logicalX) + x;
+  const float globalY = static_cast<float>(from->logicalY) + y;
+  const WaylandOutput* over = from;
+  for (const WaylandOutput& output : m_wayland->outputs()) {
+    const float left = static_cast<float>(output.logicalX);
+    const float top = static_cast<float>(output.logicalY);
+    if (output.done && globalX >= left && globalX < left + desktop_widgets::outputLogicalWidth(output)
+        && globalY >= top && globalY < top + desktop_widgets::outputLogicalHeight(output)) {
+      over = &output;
+      break;
+    }
+  }
+  const std::string id = instance.placed.widget.id;
+  lift(
+      id, instance.placed.screen, std::clamp(x, 0.0F, desktop_widgets::outputLogicalWidth(*from)),
+      std::clamp(y, 0.0F, desktop_widgets::outputLogicalHeight(*from))
+  );
+  m_press->drop = m_handling.preview(
+      id, desktop_widgets::outputKey(*over), globalX - static_cast<float>(over->logicalX),
+      globalY - static_cast<float>(over->logicalY)
+  );
+  if (m_dropFrame == nullptr) {
+    m_dropFrame = std::make_unique<desktop_edit::DropFrameSurface>(*m_wayland, *m_renderContext);
+  }
+  const WaylandOutput* target =
+      m_press->drop ? desktop_widgets::findOutputByKey(*m_wayland, m_press->drop->screen) : nullptr;
+  if (target != nullptr) {
+    m_dropFrame->show(target->output, m_press->drop->box, instance.widget->contentScale());
+  } else {
+    m_dropFrame->hide();
+  }
+}
+
+void DesktopWidgetsHost::forgetDrag(const wl_surface* surface) {
+  if (!m_press || m_press->surface != surface) {
+    return;
+  }
+  if (m_press->dragging) {
+    m_lift.reset();
+    if (m_dropFrame != nullptr) {
+      m_dropFrame->hide();
+    }
+  }
+  m_press.reset();
+}
+
+void DesktopWidgetsHost::endDrag(bool drop) {
+  const std::optional<Press> press = std::exchange(m_press, std::nullopt);
+  if (!press || !press->dragging) {
+    return;
+  }
+  m_dropFrame->hide();
+  if (!drop || !press->drop || !m_handling.drop) {
+    endLift(DskSurfaceClient::Curve::SpringRelease);
+    return;
+  }
+  // A drop on another screen replaces the widget's surface, which the event that ends the drag still names.
+  DeferredCall::callLaterIfAlive(m_alive, [this, id = press->id, target = *press->drop] {
+    m_handling.drop(id, target.screen, target.box.x + target.box.width * 0.5F, target.box.y + target.box.height * 0.5F);
+    endLift(DskSurfaceClient::Curve::SpringStandard);
+  });
 }

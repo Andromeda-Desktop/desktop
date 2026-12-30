@@ -1,6 +1,8 @@
 [Unit]
 Description=Andromeda lock screen
 PartOf=andromeda-session.target
+# Stopping the compositor by hand stops the lock too; a compositor crash does not (its RestartMode=direct).
+PartOf=andromeda.service
 After=andromeda.socket
 # A crash loop must keep restarting: a locked session shows only the secure blank until a lock process runs.
 StartLimitIntervalSec=0
@@ -24,3 +26,5 @@ SuccessExitStatus=75
 ExecStopPost=/bin/sh -c 'f=$XDG_RUNTIME_DIR/andromeda-lock-crashes; case $SERVICE_RESULT in success) [ "$EXIT_STATUS" = 75 ] || rm -f "$f" ;; signal | core-dump | exit-code | watchdog) read -r up idle < /proc/uptime && echo "$up" >> "$f" ;; esac'
 # Locked: ~36 MB private, ~90 MB Pss (lock_process_memory.sh); a lock under memory pressure must not wait on swap.
 MemoryMin=96M
+# No memory image after a crash: it could hold a half-typed password.
+LimitCORE=0

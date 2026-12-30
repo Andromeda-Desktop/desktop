@@ -3,6 +3,7 @@
 unit_tests = [
   ['qos-policy', ['unit/qos_policy.cpp'], []],
   ['action-grants', ['unit/action_grants.cpp'], []],
+  ['consent-guard', ['unit/consent_guard.cpp'], []],
   ['action-trail', ['unit/action_trail.cpp'], []],
   ['text-field-tap', ['unit/text_field_tap.cpp'], []],
   ['keyboard-lift', ['unit/keyboard_lift.cpp'], []],
@@ -395,6 +396,16 @@ foreach name : [
   )
 endforeach
 
+# Speaks the protocol to the manager, so it comes after the client sources.
+fifo_test = executable(
+  'fifo-test',
+  ['unit/fifo.cpp', staging_client_sources],
+  include_directories: include_directories('unit'),
+  dependencies: [andromeda_pure_dep, andromeda_core_dep, wayland_client_dep],
+)
+unit_test_targets += fifo_test
+test('fifo', fifo_test, workdir: meson.project_source_root())
+
 # Harness helper that reserves an exclusive zone on a named output. Output
 # restoration checks use it to reproduce a panel returning after windows do.
 layer_client = executable(
@@ -519,6 +530,13 @@ unmap_client = executable(
 popup_client = executable(
   'popup-client',
   ['harness/clients/popup_client.cpp', xdg_shell_client_h, xdg_shell_client_c],
+  dependencies: [wayland_client_dep],
+)
+
+# Harness helper that names an unplaced or gone popup as the parent of another.
+popup_parent_client = executable(
+  'popup-parent-client',
+  ['harness/clients/popup_parent_client.cpp', xdg_shell_client_h, xdg_shell_client_c],
   dependencies: [wayland_client_dep],
 )
 
@@ -929,6 +947,7 @@ harness_client_targets = [
   activation_token_client,
   unmap_client,
   popup_client,
+  popup_parent_client,
   subsurface_client,
   sync_subsurface_client,
   fractional_client,

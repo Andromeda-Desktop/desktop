@@ -72,8 +72,8 @@ struct DepthSample {
 cropDepthFront(const DepthMask& mask, const DepthView& view, const DepthBox& box);
 
 // The time stays readable and the depth looks right behind `front`. `every`: the clock's glass with each digit place
-// showing 0, then 1 to 9, all the size of `front`, so the answer holds at every minute. A part is one digit or mark of
-// the time (connected ink). `front` hides at most 35 % of all the coverage and at most half of any part; it leaves no
-// part in three visible pieces and over the whole time at most one in two; and at most 14 % of what stands in front is
-// see-through away from the rim of an edge.
+// showing 0, then 1 to 9, all the size of `front`, so the answer holds at every minute. A digit is connected ink; a mark
+// of the time, much lower than the digits, may go behind the scene whole. `front` hides at most 45 % of the digits and
+// at most 65 % of any one; of the digits it hides more than 20 % of, it leaves none in four visible pieces and over the
+// whole time at most two in more than one; and at most 14 % of what stands in front is see-through away from the rim of an edge.
 [[nodiscard]] bool depthFrontReadable(std::span<const GlassCoverage> every, std::span<const std::uint8_t> front);

@@ -15,9 +15,10 @@ with_noctalia '
     echo "FAIL: $*; the screen says: $(tesseract "$OUT/ocr.png" - --psm 6 2> /dev/null | tr -s "\n" " ")" >&2
     exit 1
   }
-  # The island sits at the top centre of the 1280 px output; OCR reads the banner under it.
+  # The upper right corner of the 1280 px output, under the bar: OCR reads the banner there.
+  corner="860,46 420x170"
   says() {
-    grim -g "440,0 400x170" "$OUT/now.png" &&
+    grim -g "$corner" "$OUT/now.png" &&
       magick "$OUT/now.png" -colorspace Gray -resize 300% "$OUT/ocr.png" &&
       tesseract "$OUT/ocr.png" - --psm 6 2> /dev/null | grep -qi "$1"
   }
@@ -26,13 +27,13 @@ with_noctalia '
   notify-send -t 8000 -a Files "Charlie arrived" "the third of three"
   poll_for 7 says charlie || fail "the newest notification did not show"
   sleep 0.4
-  grim -g "440,0 400x170" "$OUT/1-newest.png"
+  grim -g "$corner" "$OUT/1-newest.png"
   poll_for 12 says bravo || fail "the notification before it did not come back"
   sleep 0.4
-  grim -g "440,0 400x170" "$OUT/2-second.png"
+  grim -g "$corner" "$OUT/2-second.png"
   poll_for 12 says alpha || fail "the oldest notification was lost"
   sleep 0.4
-  grim -g "440,0 400x170" "$OUT/3-oldest.png"
+  grim -g "$corner" "$OUT/3-oldest.png"
   cleared() { ! says arrived; }
   poll_for 14 cleared || fail "the last banner did not leave"
   echo PASS

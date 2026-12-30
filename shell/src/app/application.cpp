@@ -464,7 +464,6 @@ Application::Application()
       m_wallpaperDepthModule(m_services.addWaiting<WallpaperDepthModule>(
           m_configService, m_wayland,
           WallpaperDepthModule::Hooks{
-              .powerProfiles = [this] { return powerProfiles(); },
               .listen =
                   [this](
                       std::function<void()> desktopChanged, std::function<void(const std::string&)> editorShows
@@ -624,6 +623,28 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
   andromeda::run_record::RunRecord runRecord("andromeda-shell", noctalia::build_info::displayVersion(), lastLog);
   initLogLevelFromEnvironment();
   kLog.info("andromeda-shell {}", noctalia::build_info::displayVersion());
+  try {
+    startUp(startupReadyCallback);
+  } catch (const std::exception& e) {
+    if (!m_wayland.displayGone()) {
+      throw;
+    }
+    // The compositor ended or restarts: no crash of the shell.
+    kLog.warn("the display went away while the shell started: {}", e.what());
+    s_displayLost = true;
+    runRecord.endedCleanly();
+    return;
+  }
+  m_mainLoop->run();
+  m_brightnessModule->giveBackLevelsAtExit();
+  if (s_displayLost) {
+    writeShellHandoff();
+  }
+  kLog.info("shutdown");
+  runRecord.endedCleanly();
+}
+
+void Application::startUp(const std::function<void()>& startupReadyCallback) {
   m_configService.setTokenSource([this](const Config& config, const std::optional<std::string>& overridesText) {
     const ThemeConfig& theme = themeSettings(config);
     return m_desktopTheme.sync(theme.desktopTheme, theme.accentSource == AccentSource::Custom, overridesText);
@@ -685,6 +706,14 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
     m_pluginManager.setOnSourceUpdated([this](const std::string& sourceName) {
       m_settingsWindow.invalidatePluginSourceCache(sourceName);
     });
+    m_pluginManager.setOnPermissionsWanted([this](const scripting::PluginManifest& manifest) {
+      if (!m_settingsWindow.askPluginPermissions(manifest)) {
+        notify::info(
+            kShellNotificationAppName, i18n::tr("plugins.wants-permissions.title", "plugin", manifest.name),
+            i18n::tr("plugins.wants-permissions.body-new"), NoticeTarget::SettingsPage{"plugins"}
+        );
+      }
+    });
     m_pluginManager.setOnEnabled([this](std::string_view pluginId) { m_pluginServiceHost.enablePlugin(pluginId); });
   });
   runStartupPhase("initIpc", [this] { initIpc(); });
@@ -732,11 +761,4 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
       kLog.warn("cannot reset the service's restart delay: {}", std::strerror(errno));
     }
   });
-  m_mainLoop->run();
-  m_brightnessModule->giveBackLevelsAtExit();
-  if (s_displayLost) {
-    writeShellHandoff();
-  }
-  kLog.info("shutdown");
-  runRecord.endedCleanly();
 }
