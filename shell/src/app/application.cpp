@@ -482,9 +482,28 @@ Application::Application()
                     m_lockScreen.onDepthMasksChanged();
                     m_lockscreenWidgetsController.onDepthMasksChanged();
                     m_desktopWidgetsController.onDepthMasksChanged();
+                    m_greeterSync.onDepthMasksChanged();
                   },
           }
-      )) {
+      )),
+      // Here, where the types it holds by pointer are known.
+      m_poll{
+          .notification{m_notificationManager},
+          .process{process::AsyncProcessManager::instance()},
+          .time{m_timeService},
+          .iconTheme{m_dirWatcher},
+          .clipboard{clipboardService()},
+          .keyRepeat{m_wayland},
+          .workspace{m_compositorPlatform},
+          .keyboardLayout{m_compositorPlatform},
+          .lockKeys{m_lockKeysService},
+          .ipc{m_ipcService},
+          .httpClient{m_httpClient},
+          .location{locationService()},
+          .weather{weatherService()},
+          .calendar{calendarService()},
+          .calendarReminder{calendarReminders()},
+      } {
   addLiveSources();
   m_notificationManager.loadPersistedHistory();
   notify::setInstance(&m_notificationManager);

@@ -1,6 +1,7 @@
 #include "ui/files/wallpaper_tile.h"
 
 #include "core/input/cursor_shape.h"
+#include "i18n/i18n.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/renderer.h"
 #include "render/core/thumbnail_service.h"
@@ -176,6 +177,17 @@ WallpaperTile::WallpaperTile(float cellWidth, float cellHeight, float contentSca
   applyStarVisualState();
 
   m_thumbHost->addChild(
+      ui::glyph({
+          .out = &m_liveGlyph,
+          .glyph = "media-play",
+          .glyphSize = Style::fontSizeCaption * m_contentScale,
+          .visible = false,
+          .participatesInLayout = false,
+      })
+  );
+  applyStarGlyphStyle(m_liveGlyph, fixedColorSpec(rgba(1.0F, 1.0F, 1.0F, 0.94F)), m_contentScale);
+
+  m_thumbHost->addChild(
       ui::button({
           .out = &m_modeBadge,
           .glyph = "sun",
@@ -274,6 +286,13 @@ void WallpaperTile::layoutThumbOverlays() {
     );
   }
 
+  if (m_liveGlyph != nullptr) {
+    const float corner = starButtonSize(m_contentScale);
+    m_liveGlyph->setPosition(
+        std::round(w - (corner + m_liveGlyph->width()) * 0.5F), std::round(h - (corner + m_liveGlyph->height()) * 0.5F)
+    );
+  }
+
   if (m_modeBadge != nullptr) {
     const float btnW = m_modeBadge->width() > 0.0F ? m_modeBadge->width() : modeBadgeSize(m_contentScale);
     const float btnH = m_modeBadge->height() > 0.0F ? m_modeBadge->height() : btnW;
@@ -353,6 +372,9 @@ void WallpaperTile::doLayout(Renderer& renderer) {
   if (m_starGlyph != nullptr) {
     m_starGlyph->measure(renderer);
   }
+  if (m_liveGlyph != nullptr) {
+    m_liveGlyph->measure(renderer);
+  }
   layoutThumbOverlays();
   if (m_modeBadge != nullptr) {
     m_modeBadge->layout(renderer);
@@ -379,7 +401,12 @@ void WallpaperTile::setEntry(const WallpaperEntry& entry, Renderer& renderer) {
   setVisible(true);
 
   m_label->setText(entry.name);
-  setAccessible({.role = AccessibleRole::ListItem, .name = entry.name, .actionName = "activate"});
+  m_liveGlyph->setVisible(entry.live);
+  setAccessible({
+      .role = AccessibleRole::ListItem,
+      .name = entry.live ? i18n::tr("file-browser.wallpaper-live", "name", entry.name) : entry.name,
+      .actionName = "activate",
+  });
 
   if (m_starGlyph != nullptr) {
     m_starGlyph->setVisible(m_showStar && !entry.isDir);

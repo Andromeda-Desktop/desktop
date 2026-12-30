@@ -221,11 +221,12 @@ namespace desktop_layout {
       return group;
     }
 
-    // What the user reaches for, apart from the state of the system: the Shelf, the clipboard history and capture.
+    // What the user reaches for, apart from the state of the system: the Shelf, the clipboard history, capture and the
+    // on-screen keyboard, which shows with a touch screen or where Settings says so.
     BarCapsuleGroupStyle toolsGroup() {
       BarCapsuleGroupStyle group = statusGroup();
       group.id = "tools";
-      group.members = {"shelf", "clipboard", "screenshot"};
+      group.members = {"shelf", "clipboard", "screenshot", "on_screen_keyboard"};
       group.padding = 0.0F; // one row with the tray before it, and half again as far from the status group
       return group;
     }

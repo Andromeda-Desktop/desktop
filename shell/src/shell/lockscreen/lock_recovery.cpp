@@ -113,6 +113,9 @@ namespace lock_recovery {
     for (const char* key : {"face", "fingerprint", "logo", "eye", "greeting", "clock_motion"}) {
       set(out, "lockscreen", key, false);
     }
+    set(out, "lockscreen", "layout", std::string("centered"));
+    set(out, "lockscreen", "clock_style", std::string("classic"));
+    set(out, "lockscreen", "clock_material", std::string("solid"));
     set(out, "lockscreen", "bottom_slot", std::string("none"));
     set(out, "lockscreen", "transition", toml::array{});
     set(out, "lockscreen_widgets", "enabled", false);

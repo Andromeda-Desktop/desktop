@@ -55,7 +55,7 @@ namespace capture {
   }
 
   picture_text::Point ScreenText::pixel(const Source& source, capture_selection::Point point) {
-    const Box box = pixels(source, {.x = point.x, .y = point.y, .width = 1, .height = 1});
+    const Box box = pixels(source, {.x = static_cast<int>(point.x), .y = static_cast<int>(point.y), .width = 1, .height = 1});
     return {(box.left + box.right) * 0.5F, (box.top + box.bottom) * 0.5F};
   }
 

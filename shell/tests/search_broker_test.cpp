@@ -101,17 +101,17 @@ TEST_MAIN(search_broker) {
   TEST_CHECK(!broker.acceptsAnswer(*plugin));
   plugin->answered = std::nullopt;
 
-  // A provider over its budget three times in a row goes last, and comes back once it is fast again.
-  plugin->cost = SearchBroker::kBudget + 1ms;
-  for (int i = 0; i < SearchBroker::kDemoteAfterMisses - 1; ++i) {
-    outcome = broker.search({.text = "x"});
-    TEST_CHECK(providerOrder(outcome).front() == "Plugin");
+  // On a slow computer a match stays before an offer: Enter runs the first row.
+  std::vector<std::unique_ptr<LauncherProvider>> slowProviders;
+  auto* commands = new FakeProvider("Commands", "", 2500.0);
+  slowProviders.emplace_back(new FakeProvider("Store", "", -100.0));
+  slowProviders.emplace_back(commands);
+  SearchBroker slowBroker(slowProviders, usage, "/", [] { return g_now; });
+  commands->cost = 10 * SearchBroker::kBudget;
+  for (int i = 0; i < 2 * SearchBroker::kReportAfterMisses; ++i) {
+    outcome = slowBroker.search({.text = "volume 40"});
+    TEST_CHECK((providerOrder(outcome) == std::vector<std::string>{"Commands", "Store"}));
   }
-  outcome = broker.search({.text = "x"});
-  TEST_CHECK((providerOrder(outcome) == std::vector<std::string>{"Apps", "Plugin"}));
-  plugin->cost = 0ms;
-  outcome = broker.search({.text = "x"});
-  TEST_CHECK(providerOrder(outcome).front() == "Plugin");
 
   // A provider that joins the global search from two letters on gets ready at the first one, unless it is turned off.
   (void)broker.search({.text = "z"});

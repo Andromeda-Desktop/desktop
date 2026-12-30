@@ -112,6 +112,7 @@ namespace settings {
         {"read-aloud", "Read Aloud"},
         {"captions-toggle", "Live Captions"},              {"dictate-toggle", "Voice Typing"},
         {"focus-shell", "Focus the System Bar and Dock"},   {"copy-text", "Copy Text from the Screen"},
+        {"on-screen-keyboard-toggle", "On-Screen Keyboard"},
     };
     if (const auto named = kNames.find(command); named != kNames.end()) {
       return std::string(named->second);
@@ -154,7 +155,7 @@ namespace settings {
   }
 
   std::span<const std::string_view> shellActions() {
-    static constexpr std::array<std::string_view, 35> kShell{
+    static constexpr std::array<std::string_view, 36> kShell{
         "panel-toggle launcher",       "panel-toggle launcher /emo",  "panel-toggle clipboard",
         "panel-toggle control-center", "panel-toggle notification-center", "panel-toggle session",
         "panel-open wallpaper",        "settings-open",               "activity-open",
@@ -167,7 +168,7 @@ namespace settings {
         "brightness-down",            "panel-toggle shelf",          "panel-toggle live",
         "report-save",                "game-tools",                  "read-aloud",
         "captions-toggle",             "dictate-toggle",              "focus-shell",
-        "copy-text",
+        "copy-text",                  "on-screen-keyboard-toggle",
     };
     return kShell;
   }

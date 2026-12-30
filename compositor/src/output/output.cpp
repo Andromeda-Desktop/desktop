@@ -82,6 +82,10 @@ namespace andromeda {
   namespace {
     constexpr Logger kLog("output");
     constexpr int kFrameRetryDelayMs = 16;
+    // The login picture stays this long, and up to 10 s in all while the desktop shows nothing yet.
+    constexpr int kHeldFrameMs = 3000;
+    constexpr int kHeldFrameLookMs = 100;
+    constexpr int kHeldFrameLooks = 70;
     // A nonblocking flip can fail with EBUSY while the kernel still finishes the previous commit on a plane
     // ("busy with a previous commit"); it clears within about a millisecond. The frame retries on a 1 ms timer, so the
     // main thread never sleeps; after kBusyCommitRetries in a row it falls back to the 16 ms retry.
@@ -243,7 +247,7 @@ namespace andromeda {
     if (m_heldFrame != nullptr) {
       m_heldFramePhase = HeldFramePhase::Holding;
       m_heldFrameTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_model.device.display()), onHeldFrameTimer, this);
-      wl_event_source_timer_update(m_heldFrameTimer, 3000);
+      wl_event_source_timer_update(m_heldFrameTimer, kHeldFrameMs);
     }
     applyDirectScanoutConfig();
     applyColorProfileConfig();
@@ -270,7 +274,7 @@ namespace andromeda {
     m_desktopEnabled = m_model.ports.outputPolicy->initialOutputEnabled(*this);
     // Do not advertise a logical output whose initial backend enable failed.
     // Keeping it disabled lets a later output-enable action retry the commit.
-    (void)applyConfiguredState({.desktopEnabled = false, .dpmsOff = m_dpmsOff});
+    m_unlit = applyConfiguredState({.desktopEnabled = false, .dpmsOff = m_dpmsOff}) == CommitResult::Failed;
     updateSceneSdrWhite();
     if (desktopEnabled()) {
       wlr_output_layout_output* layoutOutput = addToLayout();
@@ -801,6 +805,7 @@ namespace andromeda {
       if (!m_output->enabled && configuredPowered() && !m_configuredCommit.pending()) {
         kLog.warn("output '{}': did not light up; the next input tries again", m_output->name);
         m_dpmsOff = true;
+        m_unlit = true;
       }
     }
     // The lock focuses only active outputs: tell it once the commit settled the connector's enabled state.
@@ -1696,6 +1701,7 @@ namespace andromeda {
     if (m_dpmsOff == dpmsOff) {
       return true;
     }
+    m_unlit = false;
 
     const PowerState previous = powerState();
     m_dpmsOff = dpmsOff;
@@ -1714,6 +1720,16 @@ namespace andromeda {
     // The panel did not go dark. One that did not light up is off by DPMS now (finishConfiguredRun).
     m_lidDark = false;
     return false;
+  }
+
+  void Output::relightAfterReset() {
+    if (m_output->enabled || !std::exchange(m_unlit, false)) {
+      return;
+    }
+    kLog.info("output '{}': lighting it with the new renderer", m_output->name);
+    m_dpmsOff = false;
+    // The first modeset of a new output takes its place in the layout too.
+    (void)(m_desktopEnabled ? applyPowerChange(powerState()) : applyOutputState());
   }
 
   bool Output::setSleepDark(bool dark) {
@@ -2419,6 +2435,13 @@ namespace andromeda {
 
   int Output::onHeldFrameTimer(void* data) {
     auto* self = static_cast<Output*>(data);
+    // A desktop that shows nothing yet is a black screen: the login picture waits for the bar or the wallpaper. It ends
+    // in the end, because a session whose shell never starts must not look like a login screen that ignores its keys.
+    if (!greeterMode() && self->m_content->showsNothing() && self->m_heldFrameLooks < kHeldFrameLooks) {
+      ++self->m_heldFrameLooks;
+      wl_event_source_timer_update(self->m_heldFrameTimer, kHeldFrameLookMs);
+      return 0;
+    }
     self->advanceHeldFrame(
         self->greeterShowsNothing() ? HeldFrameEvent::TimerFiredGreeterEmpty : HeldFrameEvent::TimerFired
     );
@@ -3225,6 +3248,15 @@ namespace andromeda {
         "frame_state={} frame_pending={} needs_frame={}", kStates[static_cast<size_t>(m_frameState)],
         m_output->frame_pending, m_output->needs_frame
     );
+  }
+
+  bool Output::restartFlips() {
+    // A frame in the render thread has no flip to lose, and its context may be held: it ends by itself or not at all.
+    if (!m_output->enabled || dpmsOff() || m_frameState != FrameState::Idle || !m_output->frame_pending) {
+      return false;
+    }
+    // Off and on: the driver drops the flip that never came with the pipe, and the modeset brings a new one.
+    return setSleepDark(true) && setSleepDark(false);
   }
 
   void Output::markDirty(Dirty what) {

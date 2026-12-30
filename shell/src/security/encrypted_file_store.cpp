@@ -80,17 +80,15 @@ namespace security {
     }
   } // namespace
 
-  bool writeEncryptedFile(
-      const std::filesystem::path& path, std::span<const std::uint8_t> plaintext, const SecureKey& key,
-      const EncryptionContext& context, AtomicWrite durability
-  ) {
+  std::optional<std::vector<std::uint8_t>>
+  sealEnvelope(std::span<const std::uint8_t> plaintext, const SecureKey& key, const EncryptionContext& context) {
     if (!securityPrimitivesReady()
         || plaintext.size() > static_cast<std::size_t>(crypto_aead_xchacha20poly1305_ietf_MESSAGEBYTES_MAX)) {
-      return false;
+      return std::nullopt;
     }
     const auto aad = associatedData(context);
     if (!aad.has_value()) {
-      return false;
+      return std::nullopt;
     }
 
     ByteVector envelope(EncryptedFileHeaderSize + plaintext.size() + EncryptedFileTagSize);
@@ -107,9 +105,60 @@ namespace security {
         aad->size(), nullptr, nonce, key.bytes().data()
     );
     if (encrypted != 0 || ciphertextSize != plaintext.size() + EncryptedFileTagSize) {
-      return false;
+      return std::nullopt;
     }
-    return writePrivateEnvelope(path, envelope, durability);
+    return envelope;
+  }
+
+  EncryptedReadResult openEnvelope(
+      std::span<const std::uint8_t> envelope, const SecureKey& key, const EncryptionContext& context,
+      std::size_t maxPlaintextBytes
+  ) {
+    if (!securityPrimitivesReady()) {
+      return {.status = EncryptedReadStatus::IoError};
+    }
+    if (envelope.size() < EncryptedFileHeaderSize + EncryptedFileTagSize) {
+      return {.status = EncryptedReadStatus::Truncated};
+    }
+    const auto header = envelope.first(EncryptedFileHeaderSize);
+    const auto ciphertext = envelope.subspan(EncryptedFileHeaderSize);
+    if (!std::ranges::equal(EncryptedFileMagic, header.first(EncryptedFileMagic.size()))) {
+      return {.status = EncryptedReadStatus::InvalidHeader};
+    }
+    if (header[EncryptedFileMagic.size()] != EncryptedFileFormatVersion) {
+      return {.status = EncryptedReadStatus::UnsupportedVersion};
+    }
+    if (header[EncryptedFileMagic.size() + 1] != EncryptedFileAlgorithmXChaCha20Poly1305) {
+      return {.status = EncryptedReadStatus::UnsupportedAlgorithm};
+    }
+    if (ciphertext.size() - EncryptedFileTagSize > maxPlaintextBytes) {
+      return {.status = EncryptedReadStatus::Oversized};
+    }
+
+    const auto aad = associatedData(context);
+    if (!aad.has_value()) {
+      return {.status = EncryptedReadStatus::IoError};
+    }
+
+    ByteVector plaintext(ciphertext.size() - EncryptedFileTagSize);
+    unsigned long long decryptedSize = 0;
+    const auto nonce = header.subspan(EncryptedFileMagic.size() + 2, EncryptedFileNonceSize);
+    const int decrypted = crypto_aead_xchacha20poly1305_ietf_decrypt(
+        plaintext.data(), &decryptedSize, nullptr, ciphertext.data(), ciphertext.size(), aad->data(), aad->size(),
+        nonce.data(), key.bytes().data()
+    );
+    if (decrypted != 0 || decryptedSize != plaintext.size()) {
+      return {.status = EncryptedReadStatus::AuthenticationFailed};
+    }
+    return {.status = EncryptedReadStatus::Success, .plaintext = std::move(plaintext)};
+  }
+
+  bool writeEncryptedFile(
+      const std::filesystem::path& path, std::span<const std::uint8_t> plaintext, const SecureKey& key,
+      const EncryptionContext& context, AtomicWrite durability
+  ) {
+    const auto envelope = sealEnvelope(plaintext, key, context);
+    return envelope.has_value() && writePrivateEnvelope(path, *envelope, durability);
   }
 
   EncryptedReadResult readEncryptedFile(
@@ -140,10 +189,8 @@ namespace security {
       return {.status = EncryptedReadStatus::Truncated};
     }
 
-    const std::uintmax_t ciphertextSize = fileSize - EncryptedFileHeaderSize;
-    const std::uintmax_t plaintextSize = ciphertextSize - EncryptedFileTagSize;
-    if (plaintextSize > maxPlaintextBytes
-        || ciphertextSize > static_cast<std::uintmax_t>(std::numeric_limits<std::size_t>::max())) {
+    if (fileSize - EncryptedFileHeaderSize - EncryptedFileTagSize > maxPlaintextBytes
+        || fileSize > static_cast<std::uintmax_t>(std::numeric_limits<std::size_t>::max())) {
       return {.status = EncryptedReadStatus::Oversized};
     }
 
@@ -152,44 +199,14 @@ namespace security {
       return {.status = EncryptedReadStatus::IoError};
     }
 
-    std::array<std::uint8_t, EncryptedFileHeaderSize> header{};
-    if (!readExact(input, header)) {
-      return {.status = EncryptedReadStatus::Truncated};
-    }
-    if (!std::ranges::equal(EncryptedFileMagic, std::span(header).first(EncryptedFileMagic.size()))) {
-      return {.status = EncryptedReadStatus::InvalidHeader};
-    }
-    if (header[EncryptedFileMagic.size()] != EncryptedFileFormatVersion) {
-      return {.status = EncryptedReadStatus::UnsupportedVersion};
-    }
-    if (header[EncryptedFileMagic.size() + 1] != EncryptedFileAlgorithmXChaCha20Poly1305) {
-      return {.status = EncryptedReadStatus::UnsupportedAlgorithm};
-    }
-
-    ByteVector ciphertext(static_cast<std::size_t>(ciphertextSize));
-    if (!readExact(input, ciphertext)) {
+    ByteVector envelope(static_cast<std::size_t>(fileSize));
+    if (!readExact(input, envelope)) {
       return {.status = EncryptedReadStatus::Truncated};
     }
     if (input.peek() != std::char_traits<char>::eof()) {
       return {.status = EncryptedReadStatus::IoError};
     }
-
-    const auto aad = associatedData(context);
-    if (!aad.has_value()) {
-      return {.status = EncryptedReadStatus::IoError};
-    }
-
-    ByteVector plaintext(static_cast<std::size_t>(plaintextSize));
-    unsigned long long decryptedSize = 0;
-    const auto nonce = std::span(header).subspan(EncryptedFileMagic.size() + 2, EncryptedFileNonceSize);
-    const int decrypted = crypto_aead_xchacha20poly1305_ietf_decrypt(
-        plaintext.data(), &decryptedSize, nullptr, ciphertext.data(), ciphertext.size(), aad->data(), aad->size(),
-        nonce.data(), key.bytes().data()
-    );
-    if (decrypted != 0 || decryptedSize != plaintext.size()) {
-      return {.status = EncryptedReadStatus::AuthenticationFailed};
-    }
-    return {.status = EncryptedReadStatus::Success, .plaintext = std::move(plaintext)};
+    return openEnvelope(envelope, key, context, maxPlaintextBytes);
   }
 
 } // namespace security

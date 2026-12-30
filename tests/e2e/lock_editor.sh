@@ -23,7 +23,7 @@ with_noctalia '
   saved() { grep -rqs "layout = \"glance\"" "$HOME/.config/andromeda/shell" "$HOME/.local/state/andromeda/shell"; }
   keys() { for k in "$@"; do wtype -k "$k"; done; }
   # Focus order with the panel open: Slots, Free, Wallpaper, Layout, Theme, Done, Centered, Glance, Split, Minimal,
-  # Andromeda, Ryoku.
+  # In the picture, Andromeda, Ryoku.
   pick_glance() { keys Tab Tab Tab Tab Return Tab Tab Tab Tab Return; }
 
   wtype -s 3600000 &
@@ -48,13 +48,13 @@ with_noctalia '
   wait_for "Done did not close the editor" closed 2
   wait_for "Done did not save layout = glance" saved
 
-  # Slots: Tab past the bar to the clock slot, Return opens the clock sheet; 7 filter chips, then Tab Tab = the second
+  # Slots: Tab past the bar to the clock slot, Return opens the clock sheet; 7 filter chips, then Tab Tab Tab = the third
   # style (bold). 28 Tabs on = the Weight bar (after the 27 later tiles); Right = +1/20 of 100..900, so 640.
   bold() { grep -rqs "clock_style = \"bold\"" "$HOME/.config/andromeda/shell" "$HOME/.local/state/andromeda/shell"; }
   weight() { grep -rqs "clock_weight = 640" "$HOME/.config/andromeda/shell" "$HOME/.local/state/andromeda/shell"; }
   [[ $(msg lockscreen-widgets-edit) == ok ]] || fail "editor refused to open a third time"
   wait_for "editor did not open a third time" opened 3
-  keys Tab Tab Tab Tab Tab Tab Tab Return Tab Tab Tab Tab Tab Tab Tab Tab Tab Return
+  keys Tab Tab Tab Tab Tab Tab Tab Return Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Return
   keys Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Tab Right
   sleep 0.5 # real time: one frame
   grim "$OUT/gallery.png"

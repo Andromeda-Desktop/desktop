@@ -64,12 +64,13 @@ test module="" filter="" force="":
     (cd compositor && ../tools/build.sh just test)
     (cd shell && ../tools/build.sh just test)
 
-# Build and test one shell feature alone, without optimization or debug info, for the edit loop: `just quick launcher`. Features: the test suites of shell/meson.build.
+# Build and test one shell feature alone, without optimization or debug info, for the edit loop: `just quick launcher`. Features: the test suites of shell/meson.build. Uses clang when it is installed: a third to a half of GCC's memory.
 quick feature:
     #!/usr/bin/env bash
     set -euo pipefail
     cd shell
     if command -v mold > /dev/null; then export CXX_LD=mold; fi
+    if command -v clang++ > /dev/null; then export CC=clang CXX=clang++; fi
     [ -f build-quick/build.ninja ] || ../tools/build.sh meson setup build-quick --buildtype=plain -Doptimization=0 -Ddebug=false -Dtests=enabled
     ../tools/build.sh ninja -C build-quick {{quote(feature + "-tests")}}
     ../tools/build.sh meson test -C build-quick --no-rebuild --suite {{quote(feature)}}

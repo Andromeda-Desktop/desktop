@@ -1,7 +1,6 @@
 #include "launcher/wallpaper_provider.h"
 
 #include "config/config_service.h"
-#include "core/files/directory_scanner.h"
 #include "core/files/wallpaper_library.h"
 #include "core/shared_worker.h"
 #include "i18n/i18n.h"
@@ -52,7 +51,7 @@ namespace {
           folder, [](const std::filesystem::directory_entry&) { return true; },
           [&add](const std::filesystem::directory_entry& entry) {
             std::error_code typeEc;
-            if (entry.is_regular_file(typeEc) && !typeEc && DirectoryScanner::isImagePath(entry.path())) {
+            if (entry.is_regular_file(typeEc) && !typeEc && wallpaper_library::isPicture(entry.path())) {
               add(entry.path());
             }
           }
@@ -162,7 +161,7 @@ bool WallpaperProvider::activate(const LauncherResult& result) {
 
   const std::filesystem::path path(result.id);
   std::error_code ec;
-  if (!DirectoryScanner::isImagePath(path) || !std::filesystem::is_regular_file(path, ec) || ec) {
+  if (!wallpaper_library::isPicture(path) || !std::filesystem::is_regular_file(path, ec) || ec) {
     return false;
   }
 

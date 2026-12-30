@@ -31,6 +31,7 @@ namespace settings {
         {"appearance", {}, "theme look style"},
         {"wallpaper", {}, "background picture"},
         {"lock-screen", {}, "lock password greeting"},
+        {"lock-screen", "settings.users.login-screen", "greeter login display manager gdm sddm switch"},
         {"desktop-layout", {}, "preset style macos mac windows"},
         {"bar", {}, "panel top bar taskbar widgets tray"},
         {"desktop-dock", {}, "taskbar panel icons"},
@@ -182,7 +183,6 @@ namespace settings {
         {"users", {}, "account"},
         {"users", "settings.users.others", "account family guest"},
         {"users", "settings.users.add", "new account"},
-        {"users", "settings.users.login-screen", "greeter login manager"},
     });
 
     int placeRank(const SettingsPlace& place, std::string_view title, std::string_view page, std::string_view query) {

@@ -19,6 +19,9 @@ public:
   // `front` has something new: the next sync() asks it again.
   void depthChanged() { m_depthChanged = true; }
 
+  // What stands in front of the glass is still being cut: the clock shows whole for now.
+  [[nodiscard]] bool waiting() const noexcept { return m_waiting; }
+
   // While the picture behind is drawn blurred the clock is whole: the front leaves the glass and is kept here for its
   // return. Applies with the surface's next commit.
   void setWhole(WaylandConnection& connection, WaylandSurface& surface, bool whole) {
@@ -86,6 +89,7 @@ public:
                                             return clock.clockGlassFaces(renderer);
                                           }});
     }
+    m_waiting = !front;
     // The shown front fits the glass shown now: both stay until the cut for the new box is there.
     if (!front && !m_front.empty() && over == m_frontBackdrop) {
       clock.setClockGlassDrawn(m_drawn);
@@ -151,6 +155,7 @@ private:
   ClockBackdrop m_frontBackdrop;
   ClockBackdrop m_backdrop;
   bool m_depthChanged = false;
+  bool m_waiting = false;
   bool m_drawn = false;
   float m_opacity = 1.0F;
   float m_frost = 0.0F;

@@ -18,9 +18,9 @@ cat > "$RUNTIME/pw-config/pipewire/pipewire.conf.d/90-e2e.conf" << 'CONF'
 context.objects = [ { factory = adapter args = { factory.name = support.null-audio-sink node.name = e2e-mic
   node.description = e2e-mic media.class = Audio/Source/Virtual audio.position = [ MONO ] } } ]
 CONF
-run env -u DBUS_SESSION_BUS_ADDRESS XDG_CONFIG_HOME="$RUNTIME/pw-config" pipewire > "$OUT/pipewire.log" 2>&1 &
+spawn env -u DBUS_SESSION_BUS_ADDRESS XDG_CONFIG_HOME="$RUNTIME/pw-config" pipewire > "$OUT/pipewire.log" 2>&1
 poll_for 5 test -S "$RUNTIME/pipewire-0" || true
-run env -u DBUS_SESSION_BUS_ADDRESS XDG_CONFIG_HOME="$RUNTIME/pw-config" wireplumber > "$OUT/wireplumber.log" 2>&1 &
+spawn env -u DBUS_SESSION_BUS_ADDRESS XDG_CONFIG_HOME="$RUNTIME/pw-config" wireplumber > "$OUT/wireplumber.log" 2>&1
 export E2E=$ROOT/tests/e2e
 export POINTER=${POINTER:-$ROOT/compositor/build-debug/tests/pointer-client}
 BEFORE_NOCTALIA='
@@ -42,7 +42,7 @@ with_noctalia '
   # A keyboard must exist before a surface maps, or the surface never receives keyboard focus.
   wtype -s 3600000 &
   # As with the keyboard: a pointer that stays, or the shell binds one too late for the click.
-  "$POINTER" 1280 720 move 640 300 hold < <(sleep 3600) > /dev/null 2>&1 &
+  "$POINTER" 1280 720 move 640 300 pause 3600000 > /dev/null 2>&1 &
 
   pw-record --target e2e-mic -P "{ application.name = Talk }" "$RUNTIME/call.wav" > "$OUT/record.log" 2>&1 &
   call=$!

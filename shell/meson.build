@@ -810,6 +810,7 @@ _noctalia_source_paths = [
   'src/shell/settings/settings_choices.cpp',
   'src/shell/settings/settings_content_bar.cpp',
   'src/shell/settings/settings_content_lock.cpp',
+  'src/shell/settings/settings_content_login_screen.cpp',
   'src/shell/settings/settings_content_wallpaper.cpp',
   'src/shell/settings/settings_window_wallpaper.cpp',
   'src/shell/settings/settings_content_notification_filter.cpp',
@@ -879,9 +880,10 @@ _noctalia_source_paths = [
   'src/shell/wallpaper/wallpaper_day.cpp',
   'src/shell/wallpaper/wallpaper_shuffle_state.cpp',
   'src/shell/wallpaper/wallpaper.cpp',
+  'src/wallpaper/live_picture.cpp',
   'src/wallpaper/wallpaper_depth.cpp',
-  'src/wallpaper/depth_front.cpp',
   'src/shell/auth/clock_depth.cpp',
+  'src/shell/auth/clock_placer.cpp',
   'src/shell/bar/widget.cpp',
   'src/bar/widget_action.cpp',
   'src/shell/bar/widget_action_dispatcher.cpp',
@@ -1099,7 +1101,14 @@ _noctalia_source_paths = [
 _noctalia_cold_args = get_option('optimization') in ['0', 'g'] ? [] : ['-Os']
 # The quick build (just quick <feature>) compiles without optimization and reads the standard headers once.
 _quick_build = get_option('optimization') == '0'
-_quick_args = _quick_build ? ['--param=ggc-min-expand=1000', '--param=ggc-min-heapsize=1048576'] : []
+# With clang it takes a third to a half of GCC's memory: clang loads from a precompiled header only what a file uses, and
+# the header brings its templates compiled.
+_quick_clang = _quick_build and meson.get_compiler('cpp').get_id() == 'clang'
+_quick_args = _quick_build and not _quick_clang ? ['--param=ggc-min-expand=1000', '--param=ggc-min-heapsize=1048576'] : []
+# ccache cannot reuse a file whose precompiled header holds a time.
+# What GCC's -Wconversion leaves out, and a C name for a function that only the shell and its plug-in call.
+_quick_args += _quick_clang ? ['-Wno-sign-conversion', '-Wno-return-type-c-linkage'] : []
+_quick_pch_args = _quick_clang ? ['-fpch-instantiate-templates', '-Xclang', '-fno-pch-timestamp'] : []
 _noctalia_cold_dirs = ['src/shell/settings/', 'src/calendar/', 'src/compositors/', 'src/dbus/']
 # The shell's features, each one file in src/app/features (src/app/shell_feature.h). A pointer event goes to the first
 # that takes it.
@@ -1335,24 +1344,33 @@ _noctalia_cpp_args = [
   '-Werror=return-type',
 ] + _noctalia_compile_definitions
 
-# Meson precompiles a header once per target (120 to 300 MB each), so in the quick build one library does it for all
-# targets with the same flags. GCC reads <header>.gch from that library's directory but does not name it as a dependency,
-# so every file also includes a stamp that changes with it.
-_feature_pch_dep = declare_dependency()
+# Meson precompiles a header once per target (120 to 300 MB each with GCC), so in the quick build one library does it for
+# all targets with the same flags: the standard headers for the layers below the UI, more for the rest. The compiler
+# reads the result from that library's directory but does not name it as a dependency, so every file also includes a
+# stamp that changes with it.
+_pch_deps = {'std': declare_dependency(), 'feature': declare_dependency()}
+_pch_args = {'std': [], 'feature': []}
 if _quick_build
-  _feature_pch_lib = static_library('pch-feature',
-    sources: files('pch/empty.cpp') + _protocol_headers,
-    dependencies: _noctalia_dependencies,
-    include_directories: _noctalia_inc,
-    cpp_args: [_noctalia_cpp_args, _quick_args],
-    cpp_pch: 'pch/feature.h',
-  )
-  _feature_pch_dep = declare_dependency(
-    sources: custom_target('pch-feature-stamp', input: _feature_pch_lib, output: 'pch-feature-stamp.h', command: ['touch', '@OUTPUT@']),
-    include_directories: _feature_pch_lib.private_dir_include(),
-    compile_args: ['-fpch-preprocess', '-Winvalid-pch', '-include', 'feature.h', '-include', 'pch-feature-stamp.h'],
-  )
+  foreach _name : ['std', 'feature']
+    _pch_args += {_name: (_quick_clang
+      ? ['-include-pch', meson.current_build_dir() / ('libpch-' + _name + '.a.p') / (_name + '.h.pch')]
+      : ['-fpch-preprocess', '-Winvalid-pch', '-include', _name + '.h']) + ['-include', 'pch-' + _name + '-stamp.h']}
+    _pch_lib = static_library('pch-' + _name,
+      sources: files('pch/empty.cpp') + _protocol_headers,
+      dependencies: _noctalia_dependencies,
+      include_directories: _noctalia_inc,
+      cpp_args: [_noctalia_cpp_args, _quick_args, _quick_pch_args],
+      cpp_pch: 'pch' / (_name + '.h'),
+    )
+    _pch_deps += {_name: declare_dependency(
+      sources: custom_target('pch-' + _name + '-stamp', input: _pch_lib, output: 'pch-' + _name + '-stamp.h', command: ['touch', '@OUTPUT@']),
+      include_directories: _pch_lib.private_dir_include(),
+      compile_args: _pch_args[_name],
+    )}
+  endforeach
 endif
+_std_pch_dep = _pch_deps['std']
+_feature_pch_dep = _pch_deps['feature']
 
 # Production sources and generated protocols compile once, for the shell and for the tests.
 # Lock, greeter and polkit auth UI, with the people it offers to switch to; the greeter-mode launcher links it too.
@@ -1363,8 +1381,11 @@ noctalia_auth_ui_lib = static_library('noctalia_auth_ui',
     'src/shell/auth/auth_chrome.cpp',
     'src/shell/auth/auth_clock.cpp',
     'src/shell/auth/auth_column.cpp',
+    'src/shell/auth/password_peek.cpp',
     'src/shell/auth/person_avatar.cpp',
     'src/shell/auth/auth_layout.cpp',
+    'src/shell/auth/clock_search.cpp',
+    'src/shell/auth/clock_spot.cpp',
     'src/shell/auth/clock_style.cpp',
     'src/shell/auth/clock_view.cpp',
     'src/shell/auth/flip_clock.cpp',
@@ -1375,12 +1396,14 @@ noctalia_auth_ui_lib = static_library('noctalia_auth_ui',
     'src/shell/auth/logo_mark.cpp',
     'src/shell/auth/logo_motion.cpp',
     'src/shell/auth/ryoku_auth_scene.cpp',
+    'src/shell/auth/still_front.cpp',
     'src/shell/osk/osk_accents.cpp',
     'src/shell/osk/osk_board.cpp',
     'src/shell/osk/osk_keymap.cpp',
     'src/shell/osk/osk_model.cpp',
     'src/shell/osk/osk_overlay.cpp',
     'src/shell/osk/osk_view.cpp',
+    'src/wallpaper/depth_front.cpp',
   ),
   dependencies: [desk_ui_dep, desk_system_dep],
   include_directories: _noctalia_inc,
@@ -1425,6 +1448,7 @@ shell_services_lib = static_library('shell_services',
     'src/app_catalog/desktop_entry.cpp',
     'src/app_catalog/internal_app_metadata.cpp',
     'src/calculator/calculator_service.cpp',
+    'src/clipboard/clipboard_journal.cpp',
     'src/clipboard/clipboard_service.cpp',
     'src/core/shared_worker.cpp',
     'src/net/http_client.cpp',
@@ -1442,9 +1466,10 @@ shell_services_lib = static_library('shell_services',
     'src/system/terminal_launch.cpp',
     'src/util/executable_lookup.cpp',
   ) + _protocol_sources + _protocol_headers,
-  dependencies: _noctalia_dependencies,
+  # Its C sources cannot take the C++ header.
+  dependencies: [_noctalia_dependencies, _std_pch_dep.partial_dependency(includes: true, sources: true)],
   include_directories: _noctalia_inc,
-  cpp_args: _noctalia_cpp_args,
+  cpp_args: [_noctalia_cpp_args, _quick_args, _pch_args['std']],
 )
 
 shell_services_cold_lib = static_library('shell_services_cold',
@@ -1470,9 +1495,9 @@ shell_services_cold_lib = static_library('shell_services_cold',
     'src/compositors/workspace_alert_service.cpp',
     'src/dbus/file_manager1.cpp',
   ) + _protocol_headers,
-  dependencies: _noctalia_dependencies,
+  dependencies: [_noctalia_dependencies, _std_pch_dep],
   include_directories: _noctalia_inc,
-  cpp_args: _noctalia_cpp_args + _noctalia_cold_args,
+  cpp_args: [_noctalia_cpp_args, _noctalia_cold_args, _quick_args],
 )
 
 # Without app/feature_list.cpp: the program that links it defines config::featureSettings().
@@ -1518,9 +1543,9 @@ shell_config_lib = static_library('shell_config',
     'src/theme_files/theme_store.cpp',
     'src/time/clock_text.cpp',
   ) + _protocol_headers + [_git_revision_h],
-  dependencies: _noctalia_dependencies,
+  dependencies: [_noctalia_dependencies, _std_pch_dep],
   include_directories: _noctalia_inc,
-  cpp_args: _noctalia_cpp_args,
+  cpp_args: [_noctalia_cpp_args, _quick_args],
 )
 
 shell_scripting_lib = static_library('shell_scripting',
@@ -1552,9 +1577,9 @@ shell_scripting_lib = static_library('shell_scripting',
     'src/system/intel_gpu.cpp',
     'src/system/system_monitor_service.cpp',
   ) + _protocol_headers,
-  dependencies: _noctalia_dependencies,
+  dependencies: [_noctalia_dependencies, _feature_pch_dep],
   include_directories: _noctalia_inc,
-  cpp_args: _noctalia_cpp_args,
+  cpp_args: [_noctalia_cpp_args, _quick_args],
 )
 
 # The panel manager, the chrome around it and the settings it reads.
@@ -1617,9 +1642,9 @@ shell_chrome_lib = static_library('shell_chrome',
     'src/wallpaper/wallpaper_choices.cpp',
     'src/wallpaper/wallpaper_settings.cpp',
   ) + _protocol_headers,
-  dependencies: _noctalia_dependencies,
+  dependencies: [_noctalia_dependencies, _feature_pch_dep],
   include_directories: _noctalia_inc,
-  cpp_args: _noctalia_cpp_args,
+  cpp_args: [_noctalia_cpp_args, _quick_args],
 )
 
 launcher_lib = static_library('launcher',
@@ -1671,15 +1696,15 @@ launcher_lib = static_library('launcher',
 # The rest of the services and the UI that several features share.
 shell_shared_lib = static_library('shell_shared',
   sources: _shared_sources + _protocol_headers + [_git_revision_h],
-  dependencies: _noctalia_dependencies,
+  dependencies: [_noctalia_dependencies, _feature_pch_dep],
   include_directories: _noctalia_inc,
-  cpp_args: _noctalia_cpp_args,
+  cpp_args: [_noctalia_cpp_args, _quick_args],
 )
 shell_shared_cold_lib = static_library('shell_shared_cold',
   sources: _shared_cold_sources + _protocol_headers + [_git_revision_h],
-  dependencies: _noctalia_dependencies,
+  dependencies: [_noctalia_dependencies, _feature_pch_dep],
   include_directories: _noctalia_inc,
-  cpp_args: _noctalia_cpp_args + _noctalia_cold_args,
+  cpp_args: [_noctalia_cpp_args, _noctalia_cold_args, _quick_args],
 )
 
 _feature_libs = {'launcher': launcher_lib}
@@ -1694,17 +1719,17 @@ endforeach
 
 noctalia_core_lib = static_library('noctalia_core',
   sources: _app_sources + _protocol_headers + [_git_revision_h],
-  dependencies: _noctalia_dependencies,
+  dependencies: [_noctalia_dependencies, _feature_pch_dep],
   include_directories: _noctalia_inc,
-  cpp_args: _noctalia_cpp_args,
+  cpp_args: [_noctalia_cpp_args, _quick_args],
 )
 
 # Target arguments follow the build's -O level in the compile line, so -Os wins.
 noctalia_cold_lib = static_library('noctalia_cold',
   sources: _app_cold_sources + _protocol_headers + [_git_revision_h],
-  dependencies: _noctalia_dependencies,
+  dependencies: [_noctalia_dependencies, _feature_pch_dep],
   include_directories: _noctalia_inc,
-  cpp_args: _noctalia_cpp_args + _noctalia_cold_args,
+  cpp_args: [_noctalia_cpp_args, _noctalia_cold_args, _quick_args],
 )
 
 _shell_base_libs = [
@@ -2124,6 +2149,7 @@ if build_tests
       'auth_layout',
       'away_cameras',
       'clock_style',
+      'display_manager',
       'expired_password',
       'face_auth_machine',
       'fingerprint_auth_machine',
@@ -2133,15 +2159,19 @@ if build_tests
       'lock_eye',
       'lock_eye_mind',
       'lock_hint_render',
+      'lock_picture_render',
+      'lock_row_render',
       'logo_mark',
       'logo_motion',
       'pam_fingerprint',
+      'password_peek',
       'polkit_helper_turn',
       'power_inhibitors',
       'refused_sleep',
       'screen_off_lock',
       'session_action_runner',
       'session_outdated',
+      'still_front',
     ],
     'audio': [
       'andromeda_audio_provider',
@@ -2291,6 +2321,9 @@ if build_tests
       'image_source_log',
       'jxl_decoder',
       'live_motion',
+      'live_pace',
+      'live_render',
+      'live_svg',
       'node_paint_order',
       'offscreen_render',
       'pixel_snap',
@@ -2475,14 +2508,16 @@ if build_tests
       dependencies: noctalia_core_dep.partial_dependency(compile_args: true, includes: true, sources: true),
       override_options: _group_test_options,
       pic: false,
-      cpp_args: _group_test_args,
+      cpp_args: [_group_test_args, _quick_pch_args],
       cpp_pch: 'pch/std.h',
       build_by_default: false,
     )
     _test_pch_dep = declare_dependency(
       sources: custom_target('pch-test-stamp', input: _test_pch_lib, output: 'pch-test-stamp.h', command: ['touch', '@OUTPUT@']),
       include_directories: _test_pch_lib.private_dir_include(),
-      compile_args: ['-fpch-preprocess', '-Winvalid-pch', '-include', 'std.h', '-include', 'pch-test-stamp.h'],
+      compile_args: (_quick_clang
+        ? ['-include-pch', meson.current_build_dir() / 'libpch-test.a.p' / 'std.h.pch']
+        : ['-fpch-preprocess', '-Winvalid-pch', '-include', 'std.h']) + ['-include', 'pch-test-stamp.h'],
     )
   endif
 
@@ -2562,6 +2597,8 @@ if build_tests
       test_args = _program == '' ? [] : [test_name]
       if test_name == 'app_access' or test_name == 'desktop_entry_localization' or test_name == 'emoji_provider' or test_name == 'launcher_settings' or test_name == 'settings_reachable_rows' or test_name == 'settings_search'
         test_args += [_assets_dir]
+      elif test_name == 'live_render'
+        test_args += [meson.project_source_root() / 'tests' / 'live_wallpaper']
       elif test_name == 'setup_words'
         test_args += [_assets_dir]
       elif test_name == 'theme_package'

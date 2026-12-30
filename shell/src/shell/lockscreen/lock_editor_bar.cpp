@@ -299,10 +299,15 @@ void LockEditorBar::layoutPanel(Renderer& renderer, float sw, float s) {
       clockH = 22.0F * s;
       clockX = cx + (cardW - clockW) * 0.5F;
       clockY = cy + 40.0F * s;
+    } else if (i == 4) {
+      clockW = 88.0F * s;
+      clockH = 44.0F * s;
+      clockX = cx + (cardW - clockW) * 0.5F;
+      clockY = cy + 20.0F * s;
     }
     place(card.clock, std::round(clockX), std::round(clockY), clockW, clockH,
           RoundedRectStyle{.fill = lock_ink::ink2(), .radius = Style::scaledRadius(Tokens::radiusR4, s)});
-    const float lineW = i == 3 ? 0.0F : 96.0F * s;
+    const float lineW = i >= 3 ? 0.0F : 96.0F * s;
     card.line->setVisible(lineW > 0.0F);
     const float lineX = i == 0 ? cx + (cardW - lineW) * 0.5F : clockX;
     const float lineH = 10.0F * s;

@@ -58,7 +58,7 @@ namespace viewer {
 
   class FlowView::Pane final : public Flex {
   public:
-    explicit Pane(FlowView& view) : m_view(view) {
+    explicit Pane(FlowView& view) : m_view(view), m_viewAlive(view.m_alive) {
       setDirection(FlexDirection::Vertical);
       setAlign(FlexAlign::Stretch);
       setFillWidth(true);
@@ -67,7 +67,7 @@ namespace viewer {
 
   protected:
     void doLayout(Renderer& renderer) override {
-      if (m_view.m_pane == this && width() > 0.0F && height() > 0.0F) {
+      if (!m_viewAlive.expired() && m_view.m_pane == this && width() > 0.0F && height() > 0.0F) {
         m_view.lay(renderer, width(), height());
       }
       Flex::doLayout(renderer);
@@ -79,6 +79,7 @@ namespace viewer {
 
   private:
     FlowView& m_view;
+    std::weak_ptr<bool> m_viewAlive; // the view can go first: its nodes stay until the pane is built again
   };
 
   FlowView::FlowView(Host host) : m_host(std::move(host)) {}
@@ -102,6 +103,12 @@ namespace viewer {
   std::unique_ptr<Node> FlowView::build(float below) {
     m_below = below;
     m_pages.resize(m_host.pages());
+    const auto whileAlive = [this](auto handler) {
+      return [alive = std::weak_ptr<bool>(m_alive), handler = std::move(handler)](const auto&... event) {
+        using Result = decltype(handler(event...));
+        return alive.expired() ? Result() : handler(event...);
+      };
+    };
     auto pane = std::make_unique<Pane>(*this);
     m_pane = pane.get();
     auto scroll = ui::scrollView({.viewportPaddingH = 0.0F, .viewportPaddingV = 0.0F});
@@ -112,14 +119,14 @@ namespace viewer {
     m_sheet = canvas->addChild(ui::box({.fill = m_host.paper(), .participatesInLayout = false}));
     canvas->setCursorShape(::CursorShape::Text);
     canvas->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}));
-    canvas->setOnPress([this](const InputArea::PointerData& d) {
+    canvas->setOnPress(whileAlive([this](const InputArea::PointerData& d) {
       if (d.button == BTN_LEFT) {
         onPress(d);
       }
-    });
-    canvas->setOnMotion([this](const InputArea::PointerData& d) { onMotion(d); });
-    canvas->setOnCancel([this] { m_edge.reset(); });
-    canvas->setOnClick([this](const InputArea::PointerData& d) {
+    }));
+    canvas->setOnMotion(whileAlive([this](const InputArea::PointerData& d) { onMotion(d); }));
+    canvas->setOnCancel(whileAlive([this] { m_edge.reset(); }));
+    canvas->setOnClick(whileAlive([this](const InputArea::PointerData& d) {
       if (d.button != BTN_RIGHT) {
         return;
       }
@@ -139,11 +146,11 @@ namespace viewer {
       const spoken::Word* word = wordAt(*caret);
       const flowing::Block& block = m_pages[caret->page].rows[caret->row].block;
       m_host.menu(word != nullptr ? Place{word->page, word->area} : Place{block.page, block.area}, d.sceneX, d.sceneY);
-    });
+    }));
     scroll->content()->addChild(std::move(canvas));
     scroll->setContentScale(m_host.window->uiScale());
-    scroll->setAxisFilter(m_host.wheel);
-    scroll->setOnScrollChanged([this](float offset) {
+    scroll->setAxisFilter(whileAlive(m_host.wheel));
+    scroll->setOnScrollChanged(whileAlive([this](float offset) {
       if (m_laying || std::abs(offset - m_placed) < 1.0F) {
         return; // it goes where lay() sent it
       }
@@ -155,7 +162,7 @@ namespace viewer {
       }
       followPointer();
       m_host.scrolled();
-    });
+    }));
     pane->addChild(std::move(scroll));
     m_shown.clear();
     m_laid = {};

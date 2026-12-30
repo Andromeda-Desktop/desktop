@@ -6,6 +6,7 @@
 #include "util/file_utils.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <format>
 #include <fstream>
@@ -97,6 +98,14 @@ namespace {
     return target;
   }
 
+  bool isSvg(const fs::path& path) {
+    std::string extension = path.extension().string();
+    std::ranges::transform(extension, extension.begin(), [](unsigned char c) {
+      return static_cast<char>(std::tolower(c));
+    });
+    return extension == ".svg";
+  }
+
   std::vector<WallpaperEntry> filesOf(const WallpaperScanResult* scan) {
     std::vector<WallpaperEntry> files;
     if (scan != nullptr) {
@@ -115,6 +124,21 @@ namespace wallpaper_library {
   }
 
   fs::path bundled() {return paths::assetPath("andromeda-wallpaper.png"); }
+
+  bool isPicture(const fs::path& path) { return DirectoryScanner::isImagePath(path) || isSvg(path); }
+
+  std::vector<std::string> pictureExtensions() { return DirectoryScanner::imageExtensionFilter(true); }
+
+  bool mayMove(const fs::path& path) {
+    constexpr std::size_t kMost = 16UZ * 1024UZ * 1024UZ; // what live::readSvgFile takes
+    std::error_code ec;
+    if (!isSvg(path) || fs::file_size(path, ec) > kMost || ec) {
+      return false;
+    }
+    std::ifstream file(path, std::ios::binary);
+    const std::string text{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    return text.contains("<animate");
+  }
 
   fs::path addedDirectory() {
     if (const char* own = std::getenv("ANDROMEDA_DATA_HOME"); own != nullptr && own[0] != '\0') {
@@ -190,7 +214,7 @@ namespace wallpaper_library {
     for (const fs::path& file : files) {
       std::error_code typeEc;
       const bool usable = fs::is_regular_file(file, typeEc) && ::access(file.c_str(), R_OK) == 0
-          && (accept ? accept(file) : DirectoryScanner::isImagePath(file));
+          && (accept ? accept(file) : isPicture(file));
       if (!usable || directory.empty()) {
         result.failed.push_back(file);
         continue;

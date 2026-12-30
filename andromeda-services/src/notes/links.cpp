@@ -23,7 +23,7 @@ namespace desk::notes {
 
   namespace {
 
-    // A longer target is no path: the bound keeps a line of unclosed links linear.
+    // A longer target is no path.
     constexpr std::size_t kMaxTarget = 4096;
     constexpr std::array<std::string_view, 3> kWebSchemes{"http://", "https://", "mailto:"};
 
@@ -61,8 +61,28 @@ namespace desk::notes {
       return at;
     }
 
-    // The target that starts at `at`, inside `<>` or up to a blank or an unbalanced `)`.
-    std::optional<std::pair<Range, std::size_t>> targetAt(std::string_view text, std::size_t at) {
+    // For each place in the line, the blank or unbalanced `)` that ends a target from there; the line's size without one.
+    // From the end, so that a line of unclosed links stays linear.
+    std::vector<std::size_t> targetEnds(std::string_view line) {
+      std::vector<std::size_t> ends(line.size() + 1, line.size());
+      for (std::size_t i = line.size(); i-- > 0;) {
+        if (blank(line[i]) || line[i] == ')') {
+          ends[i] = i;
+        } else if (line[i] == '\\') {
+          ends[i] = ends[std::min(i + 2, line.size())];
+        } else {
+          ends[i] = ends[i + 1];
+          if (line[i] == '(' && ends[i] < line.size() && line[ends[i]] == ')') {
+            ends[i] = ends[ends[i] + 1];
+          }
+        }
+      }
+      return ends;
+    }
+
+    // The target that starts at `at`, inside `<>` or up to its end in `ends`. `text` is the start of the line of `ends`.
+    std::optional<std::pair<Range, std::size_t>>
+    targetAt(std::string_view text, const std::vector<std::size_t>& ends, std::size_t at) {
       if (at < text.size() && text[at] == '<') {
         const std::size_t close = text.substr(0, at + kMaxTarget).find('>', at + 1);
         if (close == std::string_view::npos) {
@@ -70,18 +90,9 @@ namespace desk::notes {
         }
         return std::pair{Range{at + 1, close}, close + 1};
       }
-      std::size_t end = at;
-      for (int depth = 0; end < text.size() && !blank(text[end]); ++end) {
-        if (end - at >= kMaxTarget) {
-          return std::nullopt;
-        }
-        if (text[end] == '\\' && end + 1 < text.size()) {
-          ++end;
-        } else if (text[end] == '(') {
-          ++depth;
-        } else if (text[end] == ')' && depth-- == 0) {
-          break;
-        }
+      const std::size_t end = std::min(ends[at], text.size());
+      if (end - at > kMaxTarget) {
+        return std::nullopt;
       }
       return std::pair{Range{at, end}, end};
     }
@@ -96,8 +107,8 @@ namespace desk::notes {
     }
 
     // `(target "title")` from its `(`.
-    std::optional<Destination> destination(std::string_view text, std::size_t at) {
-      const auto target = targetAt(text, pastBlanks(text, at + 1));
+    std::optional<Destination> destination(std::string_view text, const std::vector<std::size_t>& ends, std::size_t at) {
+      const auto target = targetAt(text, ends, pastBlanks(text, at + 1));
       if (!target || target->first.begin >= target->first.end) {
         return std::nullopt;
       }
@@ -118,7 +129,7 @@ namespace desk::notes {
       if (close == std::string_view::npos || close == open + 1 || close + 1 >= line.size() || line[close + 1] != ':') {
         return std::nullopt;
       }
-      const auto target = targetAt(line, pastBlanks(line, close + 2));
+      const auto target = targetAt(line, targetEnds(line), pastBlanks(line, close + 2));
       if (!target || target->first.begin >= target->first.end) {
         return std::nullopt;
       }
@@ -161,8 +172,8 @@ namespace desk::notes {
       return end > at + scheme->size() ? end : at;
     }
 
-    void scan(std::string_view line, const std::vector<std::size_t>& match, std::size_t from, std::size_t to,
-              std::vector<Link>& found) {
+    void scan(std::string_view line, const std::vector<std::size_t>& match, const std::vector<std::size_t>& ends,
+              std::size_t from, std::size_t to, std::vector<Link>& found) {
       const std::string_view text = line.substr(0, to);
       for (std::size_t i = from; i < to;) {
         if (line[i] == '\\') {
@@ -173,7 +184,7 @@ namespace desk::notes {
           const std::size_t close = match[i];
           std::optional<Destination> target;
           if (close < to && close + 1 < to && line[close + 1] == '(') {
-            target = destination(text, close + 1);
+            target = destination(text, ends, close + 1);
           }
           if (!target) {
             ++i;
@@ -186,13 +197,13 @@ namespace desk::notes {
                {i + 1, close},
                target->target}
           );
-          scan(line, match, i + 1, close, found);
+          scan(line, match, ends, i + 1, close, found);
           i = target->end;
         } else if (std::size_t end = addressEnd(text, i); end > i) {
           // A link written against an address is not part of it.
           for (std::size_t open = text.find('[', i); open < end; open = text.find('[', open + 1)) {
             const std::size_t close = match[open];
-            if (close < to && close + 1 < to && line[close + 1] == '(' && destination(text, close + 1)) {
+            if (close < to && close + 1 < to && line[close + 1] == '(' && destination(text, ends, close + 1)) {
               end = addressEnd(line.substr(0, open), i);
               break;
             }
@@ -324,7 +335,9 @@ namespace desk::notes {
       return {*defined};
     }
     std::vector<Link> found;
-    scan(line, brackets(line), 0, line.size(), found);
+    scan(
+        line, brackets(line), line.contains("](") ? targetEnds(line) : std::vector<std::size_t>{}, 0, line.size(), found
+    );
     return found;
   }
 

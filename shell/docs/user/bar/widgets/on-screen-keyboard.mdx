@@ -5,7 +5,14 @@ sidebar:
   order: 14
 ---
 
-Shows a keyboard glyph and opens or closes the [on-screen keyboard](/noctalia/desktop/on-screen-keyboard/) on click. The default bar has it, and it shows only on a computer with a touch screen.
+Shows a keyboard glyph and opens or closes the [on-screen keyboard](/noctalia/desktop/on-screen-keyboard/) on click. The bar of every layout has it, after the screenshot button. It shows on a computer with a touch screen; on any other, turn it on in **Settings → Accessibility → Typing → Its button in the System Bar**, or in the file:
+
+```toml
+[widget.on_screen_keyboard]
+show = "always"
+```
+
+**Add Widget** in **Settings → System Bar** shows it too. Without the button, `Super+Alt+K` opens and closes the keyboard.
 
 | Setting                 | Type   | Default      | Description                                                                         |
 | ----------------------- | ------ | ------------ | ----------------------------------------------------------------------------------- |
@@ -13,8 +20,3 @@ Shows a keyboard glyph and opens or closes the [on-screen keyboard](/noctalia/de
 | `glyph`                 | string | `"keyboard"` | Bar glyph name: Andromeda alias, Tabler icon name, or `U+` / `0x` codepoint          |
 | `custom_image`          | string | `""`         | Path to a custom image displayed instead of the glyph. Leave empty to use the glyph |
 | `custom_image_colorize` | bool   | `false`      | When `true`, tint the custom image with the widget icon color                       |
-
-```toml
-[widget.on_screen_keyboard]
-show = "always"
-```
