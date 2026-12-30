@@ -576,7 +576,7 @@ void StoreWindow::saveApps() {
           showToast(written ? i18n::trp("store.yours.saved", count) : tr("yours.save-failed"));
         }
       };
-      andromeda::writeFileAsync(*file, store_words::appList(tr("yours.file-about"), apps), {}, done);
+      andromeda::writeFileAsync(*file, store_words::appList(tr("yours.file-about"), apps), andromeda::writeSynced, done);
     });
   });
 }

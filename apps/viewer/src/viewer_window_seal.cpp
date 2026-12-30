@@ -5,6 +5,7 @@
 #include "core/log.h"
 #include "i18n/i18n.h"
 #include "new_file.h"
+#include "protocols/async_file_writer.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"
@@ -307,12 +308,25 @@ namespace viewer {
         }
         if (t.offersKnow) {
           step("viewer.seals.know", "viewer.seals.know-about", [this, print = seal.print] {
-            keys::know(print, true);
-            if (m_window.popoverOpen() && m_sealButton != nullptr) {
-              m_window.resizePopover(m_sealButton, kInner + 2.0F * pad(), sealsHeight());
-            } else {
-              m_window.closePopover();
-            }
+            andromeda::runFileOpAsync(
+                [print] { return keys::know(print, true); },
+                [this, alive = std::weak_ptr<bool>(m_alive)](bool ok) {
+                  if (alive.expired()) {
+                    return;
+                  }
+                  if (!ok) {
+                    if (m_toast) {
+                      m_toast(i18n::tr("viewer.seals.not-known"), {}, {});
+                    }
+                    return;
+                  }
+                  if (m_window.popoverOpen() && m_sealButton != nullptr) {
+                    m_window.resizePopover(m_sealButton, kInner + 2.0F * pad(), sealsHeight());
+                  } else {
+                    m_window.closePopover();
+                  }
+                }
+            );
           });
         }
         one->addChild(std::move(steps));
@@ -388,8 +402,8 @@ namespace viewer {
               }
             },
         .toast =
-            [this](std::string text, std::string action, std::function<void()> run) {
-              if (m_toast) {
+            [this, alive = std::weak_ptr<bool>(m_alive)](std::string text, std::string action, std::function<void()> run) {
+              if (!alive.expired() && m_toast) {
                 m_toast(std::move(text), std::move(action), std::move(run));
               }
             },

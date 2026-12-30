@@ -10,6 +10,7 @@
 #include "photo_copy.h"
 #include "photo_save.h"
 #include "photos_page.h"
+#include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
 #include "share/share_menu.h"
 
@@ -316,14 +317,41 @@ void FilesWindow::saveCopies() {
                     }
                     const fs::path folder = picked.front();
                     makeCopies(paths, folder, m_app.sendAs(), [this, folder](const std::vector<fs::path>& made) {
-                      showActionToast(i18n::trp("files.photos.copies-saved", static_cast<long>(made.size()), "folder", folder.filename().string()),
-                                      i18n::tr("files.photo.show"), [this, made] {
-                                        std::vector<std::string> items;
-                                        std::ranges::transform(made, std::back_inserter(items), [](const fs::path& p) { return p.string(); });
-                                        m_app.showFromFileManager(FileManager1::Show::Items, items, {});
-                                      });
+                      tellCopiesSaved(folder, made);
                     });
                   }, true);
+}
+
+void FilesWindow::tellCopiesSaved(const fs::path& folder, const std::vector<fs::path>& made) {
+  const auto failed = std::make_shared<std::vector<fs::path>>();
+  andromeda::runFileOpAsync(
+      [folder, made, failed] {
+        for (const fs::path& copy : made) {
+          if (!andromeda::syncPublishedPath(copy)) {
+            failed->push_back(copy);
+          }
+        }
+        if (!andromeda::syncPublishedPath(folder)) {
+          *failed = made;
+        }
+        return failed->empty();
+      },
+      [this, alive = std::weak_ptr<bool>(m_alive), folder, made, failed](bool ok) {
+        if (alive.expired()) {
+          return;
+        }
+        if (!ok) {
+          showToast(i18n::trp("files.photos.copies-failed", static_cast<long>(failed->size()), "name", failed->front().filename().string()), false);
+          return;
+        }
+        showActionToast(i18n::trp("files.photos.copies-saved", static_cast<long>(made.size()), "folder", folder.filename().string()),
+                        i18n::tr("files.photo.show"), [this, made] {
+                          std::vector<std::string> items;
+                          std::ranges::transform(made, std::back_inserter(items), [](const fs::path& p) { return p.string(); });
+                          m_app.showFromFileManager(FileManager1::Show::Items, items, {});
+                        });
+      }
+  );
 }
 
 void FilesWindow::toggleSendAs(bool smaller) {

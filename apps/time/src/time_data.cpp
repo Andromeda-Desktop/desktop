@@ -4,7 +4,6 @@
 #include "core/log.h"
 #include "core/sys/sys.h"
 #include "dbus/session_bus.h"
-#include "protocols/async_file_writer.h"
 #include "protocols/toml.h"
 #include "quick_event.h"
 
@@ -473,27 +472,12 @@ void TimeData::setCities(std::vector<City> cities) {
 
 void TimeData::saveCities() {
   m_changed();
-  if (!m_leftOut) {
-    m_file.write(write(m_home, m_cities));
-    return;
+  if (m_leftOut) {
+    // The write replaces what the user typed there.
+    m_file.damaged("time.toml says something that is not in the list of cities");
+    m_leftOut = false;
   }
-  // The file replaces what the user typed there: that is kept beside it first, or nothing is written.
-  andromeda::writeFileAsync(
-      m_file.path().string() + ".bad", m_file.text(), {},
-      [this, kept = m_file.text(), alive = std::weak_ptr<int>(m_alive)](bool ok) {
-        if (alive.expired()) {
-          return;
-        }
-        if (!ok) {
-          kLog.warn("time.toml is not written: its text cannot be kept as time.toml.bad");
-          return;
-        }
-        if (m_file.text() == kept) {
-          m_leftOut = false;
-        }
-        saveCities();
-      }
-  );
+  m_file.write(write(m_home, m_cities));
 }
 
 void TimeData::readCities() {

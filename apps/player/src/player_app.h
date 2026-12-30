@@ -143,6 +143,9 @@ private:
   Signal<const PlayerSettings&>::ScopedConnection m_settingsEdited;
   std::unique_ptr<MusicLibrary> m_library;
   std::unique_ptr<StateStore> m_queueStore; // the music queue, too long to be written with each change of the state
+  bool m_queueRead = false;
+  // m_queueStore, read before its first use.
+  StateStore& queueStore();
   void scanLibrary();
   std::optional<FolderWatch> m_musicWatch;
   // Films and clips (player_home.cpp).
@@ -252,6 +255,8 @@ private:
   [[nodiscard]] std::vector<ContextMenuControlEntry> playlistEntries(const Songs& songs) const;
   // True when `id` was one of those rows. A ticked one takes a single song out again.
   bool pickPlaylist(std::int32_t id, const Songs& songs);
+  // What follows a playlist change asked here: the pages of every window, and a word when it was not saved.
+  [[nodiscard]] std::function<void(bool ok)> afterPlaylistChange();
   void newPlaylist(const Songs& songs);
   void renamePlaylist(std::size_t index);
   void removeFromPlaylist(std::size_t index);

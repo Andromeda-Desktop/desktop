@@ -14,7 +14,6 @@
 
 #include <algorithm>
 #include <format>
-#include <fstream>
 #include <nlohmann/json.hpp>
 #include <random>
 
@@ -77,7 +76,7 @@ namespace andromeda {
   XdgSessionManager::XdgSessionManager(
       const PolicyContext& context, wl_display* display, std::filesystem::path stateFile
   )
-      : m_context(context), m_stateFile(std::move(stateFile)) {
+      : m_context(context), m_file(stateFile.empty() ? StateFile() : StateFile(std::move(stateFile))) {
     load();
     m_global = wl_global_create(display, &xdg_session_manager_v1_interface, kVersion, this, bind);
     if (m_global == nullptr) {
@@ -418,24 +417,11 @@ namespace andromeda {
 
   void XdgSessionManager::save() {
     m_unsaved = false;
-    if (!m_stateFile.empty()) {
-      writeFileAsync(m_stateFile, jsonText(m_store.toJson()));
+    if (!m_file.path().empty()) {
+      m_file.writeAsync(jsonText(m_store.toJson()));
     }
   }
 
-  void XdgSessionManager::load() {
-    if (m_stateFile.empty()) {
-      return;
-    }
-    std::ifstream in(m_stateFile);
-    if (!in) {
-      return;
-    }
-    size_t skipped = 0;
-    m_store = SessionStore::fromJson(nlohmann::json::parse(in, nullptr, false), skipped);
-    if (skipped > 0) {
-      kLog.warn("ignoring {} malformed entries in {}", skipped, m_stateFile.string());
-    }
-  }
+  void XdgSessionManager::load() { m_store = SessionStore::load(m_file); }
 
 } // namespace andromeda

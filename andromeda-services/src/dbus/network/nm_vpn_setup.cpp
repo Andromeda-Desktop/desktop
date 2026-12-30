@@ -83,15 +83,21 @@ namespace {
   }
 
   // The rule that a new VPN brings along, once it is saved.
-  void keepRule(const VpnDraft& draft) {
+  void keepRule(const VpnDraft& draft, std::weak_ptr<int> alive, std::function<void()> notSaved) {
     if (draft.turnOn == VpnTurnOn::Never) {
       return;
     }
     vpn_notes::Notes notes = vpn_notes::read(draft.uuid);
     notes.turnOn = draft.turnOn;
-    if (!vpn_notes::write(draft.uuid, notes)) {
+    vpn_notes::write(draft.uuid, notes, [alive = std::move(alive), notSaved = std::move(notSaved)](bool written) {
+      if (written) {
+        return;
+      }
       kLog.warn("vpn saved without its rule to turn on by itself");
-    }
+      if (!alive.expired() && notSaved) {
+        notSaved();
+      }
+    });
   }
 
   // One byte into the VPN, to an address it takes, so that WireGuard starts its handshake: it stays silent until
@@ -285,7 +291,7 @@ void NmVpnSetup::keep() {
       failCheck(VpnFailureKind::NotAllowed);
       return;
     }
-    keepRule(m_check->draft);
+    keepRule(m_check->draft, m_alive, m_check->callbacks.ruleNotSaved);
     beginStep(VpnCheckStep::Connected);
     if (checking(check)) {
       m_check.reset();
@@ -309,10 +315,11 @@ VpnSetup::Done NmVpnSetup::guarded(Done done) const {
   };
 }
 
-void NmVpnSetup::addUnchecked(const VpnDraft& draft, Done done) {
-  const Done tell = guarded([this, uuid = draft.uuid, turnOn = draft.turnOn, done = std::move(done)](bool success) {
+void NmVpnSetup::addUnchecked(const VpnDraft& draft, Done done, std::function<void()> ruleNotSaved) {
+  const Done tell = guarded([this, uuid = draft.uuid, turnOn = draft.turnOn, done = std::move(done),
+                             ruleNotSaved = std::move(ruleNotSaved)](bool success) {
     if (success) {
-      keepRule({.uuid = uuid, .turnOn = turnOn});
+      keepRule({.uuid = uuid, .turnOn = turnOn}, m_alive, ruleNotSaved);
     }
     m_hooks.changed();
     if (done) {
@@ -423,27 +430,40 @@ void NmVpnSetup::change(const std::string& path, const VpnChange& change, Done d
       }
       return;
     }
-    if (change.turnOn.has_value()) {
-      const std::string uuid = nm_profile::stringOf(*settings, "connection", "uuid").value_or("");
-      vpn_notes::Notes notes = vpn_notes::read(uuid);
-      notes.turnOn = *change.turnOn;
-      const bool written = vpn_notes::write(uuid, notes);
-      // The rule alone does not touch the profile.
-      if (!written || change == VpnChange{.turnOn = change.turnOn}) {
+    const auto update = [this, path, change, done](nm_profile::Settings updated, const nm_profile::Settings& held) {
+      nm_vpn_settings::apply(change, updated, held);
+      write("UpdateConnection", path, updated, [this, done](bool success) {
         m_hooks.changed();
         if (done) {
-          done(written);
+          done(success);
         }
-        return;
-      }
+      });
+    };
+    if (!change.turnOn.has_value()) {
+      update(std::move(*settings), secrets);
+      return;
     }
-    nm_vpn_settings::apply(change, *settings, secrets);
-    write("UpdateConnection", path, *settings, [this, done](bool success) {
-      m_hooks.changed();
-      if (done) {
-        done(success);
-      }
-    });
+    const std::string uuid = nm_profile::stringOf(*settings, "connection", "uuid").value_or("");
+    vpn_notes::Notes notes = vpn_notes::read(uuid);
+    notes.turnOn = *change.turnOn;
+    vpn_notes::write(
+        uuid, notes,
+        [this, alive = std::weak_ptr<int>(m_alive), change, done, update, settings = std::move(*settings),
+         secrets](bool written) {
+          if (alive.expired()) {
+            return;
+          }
+          // The rule alone does not touch the profile.
+          if (!written || change == VpnChange{.turnOn = change.turnOn}) {
+            m_hooks.changed();
+            if (done) {
+              done(written);
+            }
+            return;
+          }
+          update(settings, secrets);
+        }
+    );
   };
   readSettings(
       path,

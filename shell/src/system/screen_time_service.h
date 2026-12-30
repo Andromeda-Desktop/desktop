@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/timer_manager.h"
+#include "protocols/async_file_writer.h"
 #include "ui/palette.h"
 
 #include <memory>
@@ -96,6 +97,7 @@ private:
   std::function<void()> m_changeCallback;
   Timer m_tickTimer;
   std::string m_storagePath;
+  andromeda::StateFile m_file;
   std::string m_currentDayKey;
   DayRecord m_currentDay;
   std::unordered_map<std::string, DayRecord> m_days;

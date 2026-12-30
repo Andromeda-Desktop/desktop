@@ -6,62 +6,22 @@
 #include "protocols/xdg_dirs.h"
 
 #include <algorithm>
-#include <cerrno>
 #include <condition_variable>
 #include <cstdint>
-#include <cstdlib>
-#include <cstring>
-#include <fcntl.h>
-#include <fstream>
 #include <mutex>
 #include <optional>
 #include <thread>
-#include <unistd.h>
 
 namespace {
   constexpr Logger kLog("app-state");
   constexpr auto kSaveDelay = std::chrono::milliseconds(500);
-
-  bool writeAll(int fd, const std::string& text) {
-    std::size_t done = 0;
-    while (done < text.size()) {
-      const ssize_t n = ::write(fd, text.data() + done, text.size() - done);
-      if (n < 0) {
-        if (errno == EINTR) {
-          continue;
-        }
-        return false;
-      }
-      done += static_cast<std::size_t>(n);
-    }
-    return true;
-  }
-
-  bool writeFile(const std::filesystem::path& file, const std::string& text) {
-    std::error_code ec;
-    std::filesystem::create_directories(file.parent_path(), ec);
-    const std::string tmp = file.string() + ".tmp";
-    const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-    if (fd < 0) {
-      kLog.warn("cannot write {}: {}", tmp, std::strerror(errno));
-      return false;
-    }
-    const bool ok = writeAll(fd, text) && ::fsync(fd) == 0;
-    ::close(fd);
-    if (!ok || ::rename(tmp.c_str(), file.c_str()) != 0) {
-      kLog.warn("cannot save {}: {}", file.string(), std::strerror(errno));
-      ::unlink(tmp.c_str());
-      return false;
-    }
-    return true;
-  }
 } // namespace
 
 // One thread that writes the newest text handed to it. Copies are numbered: a copy is attempted once it is the
 // newest, and a newer one replaces it while it waits or retries.
 class StateStore::Writer {
 public:
-  explicit Writer(std::filesystem::path file) : m_file(std::move(file)) {}
+  explicit Writer(andromeda::StateFile file) : m_file(std::move(file)) {}
 
   // Attempts the waiting copy once more, then stops.
   ~Writer() {
@@ -116,7 +76,10 @@ private:
       const std::string text = *m_text;
       const std::uint64_t copy = m_submitted;
       lock.unlock();
-      const bool ok = writeFile(m_file, text);
+      const bool ok = m_file.write(text, {.fileMode = 0600, .synced = true});
+      if (!ok) {
+        kLog.warn("cannot save {}", m_file.path().string());
+      }
       lock.lock();
       m_attempted = copy;
       if (ok) {
@@ -136,7 +99,7 @@ private:
     }
   }
 
-  const std::filesystem::path m_file;
+  const andromeda::StateFile m_file;
   mutable std::mutex m_mutex;
   std::condition_variable m_wake;
   std::condition_variable m_attemptDone;
@@ -149,7 +112,7 @@ private:
   std::thread m_thread;
 };
 
-StateStore::StateStore(std::filesystem::path file) : m_file(std::move(file)) {}
+StateStore::StateStore(std::filesystem::path file) : m_file(std::move(file)), m_stateFile(m_file) {}
 
 StateStore::~StateStore() {
   if (dirty()) {
@@ -159,7 +122,7 @@ StateStore::~StateStore() {
 
 StateStore::Writer& StateStore::writer() {
   if (m_writer == nullptr) {
-    m_writer = std::make_unique<Writer>(m_file);
+    m_writer = std::make_unique<Writer>(m_stateFile);
   }
   return *m_writer;
 }
@@ -172,21 +135,20 @@ std::filesystem::path StateStore::pathFor(std::string_view appId) {
 
 void StateStore::load() {
   m_data = nlohmann::json::object();
-  std::ifstream in(m_file);
-  if (!in) {
+  const auto text = m_stateFile.read();
+  if (!text.has_value()) {
     return;
   }
   try {
-    nlohmann::json parsed = nlohmann::json::parse(in);
+    nlohmann::json parsed = nlohmann::json::parse(*text);
     if (parsed.is_object()) {
       m_data = std::move(parsed);
       return;
     }
+    m_stateFile.damaged("it is not a JSON object");
   } catch (const nlohmann::json::exception& e) {
-    kLog.warn("{} is not valid JSON ({}); starting with empty state", m_file.string(), e.what());
+    m_stateFile.damaged(e.what());
   }
-  std::error_code ec;
-  std::filesystem::rename(m_file, m_file.string() + ".bad", ec);
 }
 
 void StateStore::set(std::string_view pointer, nlohmann::json value) {
@@ -207,6 +169,13 @@ void StateStore::erase(std::string_view pointer) {
   m_data.at(ptr.parent_pointer()).erase(ptr.back());
   m_dirty = true;
   m_saveTimer.start(kSaveDelay, [this] { save(); });
+}
+
+void StateStore::removeCopies() {
+  // A damaged file that no write has replaced holds the old text too.
+  m_dirty = m_dirty || !m_stateFile.whole();
+  m_stateFile.removeCopies();
+  save();
 }
 
 void StateStore::save() {

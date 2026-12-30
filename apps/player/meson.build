@@ -62,7 +62,8 @@ if not get_option('tests').disabled()
     include_directories: include_directories('src'), dependencies: dependency('glib-2.0'), cpp_args: _warnings))
 
   test('play_queue', executable('play_queue_test', 'tests/play_queue_test.cpp', 'src/play_queue.cpp',
-    include_directories: include_directories('src'), cpp_args: _warnings, dependencies: dependency('nlohmann_json')))
+    include_directories: include_directories('src'), cpp_args: _warnings,
+    dependencies: [_desk_app_sp.get_variable('desk_app_dep').partial_dependency(includes: true), dependency('nlohmann_json')]))
 
   test('lyrics', executable('lyrics_test', 'tests/lyrics_test.cpp', 'src/lyrics.cpp',
     include_directories: include_directories('src'), cpp_args: _warnings))
@@ -74,7 +75,9 @@ if not get_option('tests').disabled()
     include_directories: include_directories('src'), cpp_args: _warnings, dependencies: dependency('glib-2.0')))
 
   test('watch_history', executable('watch_history_test', 'tests/watch_history_test.cpp', 'src/watch_history.cpp', 'src/folder_queue.cpp',
-    include_directories: include_directories('src'), cpp_args: _warnings, dependencies: [dependency('glib-2.0'), dependency('nlohmann_json')]))
+    include_directories: include_directories('src'), cpp_args: _warnings,
+    dependencies: [_desk_app_sp.get_variable('desk_app_dep').partial_dependency(includes: true), dependency('glib-2.0'),
+      dependency('nlohmann_json')]))
 
   test('resume_place', executable('resume_place_test', 'tests/resume_place_test.cpp',
     include_directories: include_directories('src'), cpp_args: _warnings))

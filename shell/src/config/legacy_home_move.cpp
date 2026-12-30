@@ -1,6 +1,7 @@
 #include "config/legacy_home_move.h"
 
 #include "core/log.h"
+#include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
 #include "util/file_utils.h"
 
@@ -53,19 +54,46 @@ namespace andromeda::config {
       return std::filesystem::is_symlink(legacy, ec) && std::filesystem::equivalent(legacy, target, ec);
     }
 
-    bool copyAcross(const std::filesystem::path& legacy, const std::filesystem::path& target, std::error_code& ec) {
+    // Every file and folder of a copy, on the disk.
+    bool syncCopy(const std::filesystem::path& copy) {
+      std::error_code ec;
+      if (std::filesystem::is_directory(copy, ec)) {
+        for (std::filesystem::recursive_directory_iterator it(copy, ec), end; !ec && it != end; it.increment(ec)) {
+          if (!it->is_symlink(ec) && !andromeda::syncPublishedPath(it->path())) {
+            return false;
+          }
+        }
+        if (ec) {
+          return false;
+        }
+      }
+      return andromeda::syncPublishedPath(copy);
+    }
+
+    bool copyAcross(
+        const std::filesystem::path& legacy, const std::filesystem::path& target, LegacyContent content,
+        std::error_code& ec
+    ) {
+      const bool keep = content != LegacyContent::Disposable;
       std::filesystem::path partial = target;
       partial += ".partial";
       std::filesystem::remove_all(partial, ec);
       std::filesystem::copy(
           legacy, partial, std::filesystem::copy_options::recursive | std::filesystem::copy_options::copy_symlinks, ec
       );
-      if (!ec) {
+      // What a person keeps is on the disk, under its new name, before the old copy goes.
+      const bool copied = !ec && (!keep || syncCopy(partial));
+      if (copied) {
         std::filesystem::rename(partial, target, ec);
       }
-      if (ec) {
+      if (!copied || ec) {
         std::error_code ignored;
         std::filesystem::remove_all(partial, ignored);
+        return false;
+      }
+      if (keep && !andromeda::syncPublishedPath(target.parent_path())) {
+        std::error_code ignored;
+        std::filesystem::remove_all(target, ignored);
         return false;
       }
       std::filesystem::remove_all(legacy, ec);
@@ -126,7 +154,7 @@ namespace andromeda::config {
         }
       } else {
         std::filesystem::rename(legacy, target, ec);
-        if (ec == std::errc::cross_device_link && !copyAcross(legacy, target, ec)) {
+        if (ec == std::errc::cross_device_link && !copyAcross(legacy, target, content, ec)) {
           return LegacyHomeMove::Failed;
         }
         if (ec) {

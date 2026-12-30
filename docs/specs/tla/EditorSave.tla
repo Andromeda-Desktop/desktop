@@ -10,7 +10,9 @@
            apps/editor/src/autosave.cpp step (the transition table, copied in Step);
            apps/editor/src/storage.cpp save (the expected version is checked as the file is replaced: a changed or
            deleted file fails) and saveAs (creates or replaces what is there);
-           apps/editor/src/editor.cpp conflict ("Replace file" writes over the version the user compared).
+           apps/editor/src/editor.cpp conflict ("Replace file" writes over the version the user compared);
+           apps/editor/src/session.cpp look/take (no look while a write runs or is queued): a tab without unsaved
+           edits reads a changed file again, one with edits or a deleted file raises the conflict, without a write.
    A version is a number from 1; 0 stands for none. disk.by says who wrote it, disk.rev which edit of the tab.
    Guard = "Shipped": the code. Guard = "NoRevCheck": a finished write marks the tab saved even when the user
    typed during it (must fail). *)
@@ -52,11 +54,13 @@ El(m, ask, cp, d, s) == s /\ ~ask /\ m /\ ~cp /\ ~d
 Step(from, ev, el) ==
   IF ev = "Close" THEN "Idle"
   ELSE CASE from = "Idle" ->
-              IF ev = "Edit" THEN (IF el THEN "Armed" ELSE "Idle")
+              IF ev = "ExternalChange" THEN "Conflict"
+              ELSE IF ev = "Edit" THEN (IF el THEN "Armed" ELSE "Idle")
               ELSE IF ev = "WriteStarted" THEN "Writing"
               ELSE IF ev = "SettingOff" THEN "Idle" ELSE from
          [] from = "Armed" ->
-              IF ev = "Edit" THEN (IF el THEN "Armed" ELSE "Idle")
+              IF ev = "ExternalChange" THEN "Conflict"
+              ELSE IF ev = "Edit" THEN (IF el THEN "Armed" ELSE "Idle")
               ELSE IF ev = "TimerFired" THEN (IF el THEN "Writing" ELSE "Idle")
               ELSE IF ev = "WriteStarted" THEN "Writing"
               ELSE IF ev = "SettingOff" THEN "Idle" ELSE from
@@ -67,7 +71,8 @@ Step(from, ev, el) ==
          [] from = "Conflict" ->
               IF ev = "ConflictResolved" THEN (IF el THEN "Armed" ELSE "Idle") ELSE from
          [] from = "Failed" ->
-              IF ev = "Edit" THEN (IF el THEN "Armed" ELSE "Idle")
+              IF ev = "ExternalChange" THEN "Conflict"
+              ELSE IF ev = "Edit" THEN (IF el THEN "Armed" ELSE "Idle")
               ELSE IF ev = "WriteStarted" THEN "Writing"
               ELSE IF ev = "SettingOff" THEN "Idle" ELSE from
 
@@ -232,6 +237,23 @@ External ==
   /\ UNCHANGED <<seq, persisted, written, orig, modified, io, w, frev, pending, auto, setting, asking, answer,
                  closePending, discarded, erased, conflict, external, approved, clobbered>>
 
+\* The tab looks at its file and finds another program's work there (Session::take). A version it reads again is one
+\* the user sees, so a later save may replace it.
+Follow ==
+  /\ ~erased /\ ~closePending /\ ~discarded /\ io # "Write" /\ ~pending.on /\ disk.by # "Tab" /\ disk.ver # orig
+  /\ IF disk.by = "Other" /\ ~modified
+     THEN /\ orig' = disk.ver
+          /\ approved' = approved \cup {disk.ver}
+          /\ conflict' = FALSE
+          /\ external' = 0
+          /\ auto' = IF conflict THEN Step(auto, "ConflictResolved", FALSE) ELSE auto
+     ELSE /\ conflict' = TRUE
+          /\ external' = IF disk.by = "Gone" THEN 0 ELSE disk.ver
+          /\ auto' = Step(auto, "ExternalChange", FALSE)
+          /\ UNCHANGED <<orig, approved>>
+  /\ UNCHANGED <<seq, persisted, written, disk, modified, io, w, frev, pending, setting, asking, answer,
+                 closePending, discarded, erased, clobbered>>
+
 \* The autosave setting changes.
 Toggle ==
   /\ setting' = ~setting
@@ -274,8 +296,8 @@ Resolve ==
           /\ UNCHANGED <<closePending, discarded, erased>>
   /\ UNCHANGED <<persisted, written, disk, orig, setting, asking, conflict, external, approved, clobbered>>
 
-Next == Edit \/ Flush \/ FlushDone \/ TimerFired \/ Save \/ Replace \/ Recreate \/ WriteDone \/ External \/ Toggle
-        \/ RequestClose \/ Answer \/ Resolve
+Next == Edit \/ Flush \/ FlushDone \/ TimerFired \/ Save \/ Replace \/ Recreate \/ WriteDone \/ External \/ Follow
+        \/ Toggle \/ RequestClose \/ Answer \/ Resolve
 
 Spec == Init /\ [][Next]_vars
 

@@ -10,6 +10,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -115,6 +116,8 @@ namespace settings {
     [[nodiscard]] bool editingSignIn() const { return m_editingSignIn; }
     void editSignIn(bool on);
     [[nodiscard]] bool changeFailed() const { return m_changeFailed; }
+    // The VPN was added here, and its rule to turn on by itself could not be saved.
+    [[nodiscard]] bool ruleNotSaved() const { return m_details.has_value() && m_unsavedRules.contains(m_details->uuid); }
 
     // Null without NetworkManager.
     [[nodiscard]] VpnSetup* setup() const;
@@ -129,6 +132,7 @@ namespace settings {
     void readDetails();
     void review(VpnDraft draft);
     void finish();
+    void keepUnsavedRule(const std::string& uuid);
     [[nodiscard]] std::function<void(std::expected<VpnDraft, vpn_read::Problem>)> reader();
 
     Host m_host;
@@ -156,6 +160,7 @@ namespace settings {
     std::optional<VpnDetails> m_connected;
     bool m_editingSignIn = false;
     bool m_changeFailed = false;
+    std::set<std::string> m_unsavedRules; // uuids
     // The VPN that the one being added takes the place of.
     struct Replacing {
       std::string path;

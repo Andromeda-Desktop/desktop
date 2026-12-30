@@ -72,7 +72,7 @@ namespace andromeda {
 
     const PolicyContext& m_context;
     wl_global* m_global = nullptr;
-    std::filesystem::path m_stateFile;
+    StateFile m_file;
     SessionStore m_store;
     bool m_unsaved = false;
     std::vector<Session*> m_sessions;

@@ -2470,6 +2470,9 @@ namespace andromeda {
         );
         loadRestorePlacements(dir / "session-crash.json");
       }
+      if (const std::string state = xdg::stateHome(); !state.empty()) {
+        m_windowList = openWindowList(std::filesystem::path(state) / "andromeda" / "session.json");
+      }
       mkdir(running.substr(0, running.rfind('/')).c_str(), 0700);
       if (const int fd = open(running.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, 0600); fd >= 0) {
         close(fd);

@@ -1197,6 +1197,7 @@ namespace andromeda {
 
   private:
     void saveSession();
+    StateFile m_windowList; // session.json; of no file until start() reads it
     wl_event_source* m_sessionSaveTimer = nullptr;
     bool m_sessionSavePending = false;
     // docs/resilience.md §4: a crash must never show a locked desktop unlocked.

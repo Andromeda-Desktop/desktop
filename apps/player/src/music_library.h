@@ -4,8 +4,10 @@
 
 #include <atomic>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -85,16 +87,25 @@ public:
   // `artist` empty: the first album with that title.
   [[nodiscard]] const MusicAlbum* findAlbum(std::string_view title, std::string_view artist = {}) const;
   [[nodiscard]] const MusicPlaylist* findPlaylist(std::string_view name) const;
-  // Changes to the playlist files. Each reads the playlists again when it worked; the caller replaces its pages then.
-  // A new playlist with these songs; its file, nullopt when it cannot be written.
-  std::optional<std::filesystem::path> createPlaylist(const std::string& name, const std::vector<std::filesystem::path>& songs);
-  bool addToPlaylist(const std::filesystem::path& file, const std::vector<std::filesystem::path>& songs);
-  // `song`: what stands at `index`; false when the file changed since and something else does.
-  bool removeFromPlaylist(const std::filesystem::path& file, std::size_t index, const std::filesystem::path& song);
-  // The same check; the song at `from` goes before the one at `to`.
-  bool moveInPlaylist(const std::filesystem::path& file, std::size_t from, std::size_t to, const std::filesystem::path& song);
-  // The file under its new name; nullopt when the name is empty or the file did not move.
-  std::optional<std::filesystem::path> renamePlaylist(const std::filesystem::path& file, const std::string& name);
+  // Changes to the playlist files. They are made off the loop in the order asked, each on the file as it is then; a
+  // change that works is on the disk when `done` runs on the loop. playlists() shows a change of a list's entries at
+  // once, so the next one can name what is on screen; a change that fails takes the list back to what its file holds,
+  // and drops the changes of entries that wait behind it. The caller replaces its pages after the call and in `done`,
+  // which never runs after the library is gone.
+  using PlaylistDone = std::function<void(bool ok)>;
+  // The playlist's file, nullopt when it cannot be written.
+  using PlaylistFile = std::function<void(std::optional<std::filesystem::path> file)>;
+  // A new playlist with these songs.
+  void createPlaylist(const std::string& name, const std::vector<std::filesystem::path>& songs, PlaylistFile done);
+  void addToPlaylist(const std::filesystem::path& file, const std::vector<std::filesystem::path>& songs, PlaylistDone done);
+  // `index` and `song` as playlists() has them. A file from which another program took that entry stays as it is.
+  void removeFromPlaylist(const std::filesystem::path& file, std::size_t index, const std::filesystem::path& song,
+                          PlaylistDone done);
+  // The same; the song at `from` goes before the one at `to`.
+  void moveInPlaylist(const std::filesystem::path& file, std::size_t from, std::size_t to, const std::filesystem::path& song,
+                      PlaylistDone done);
+  // The file under its new name, or as it is when the name is empty; nullopt when it did not move.
+  void renamePlaylist(const std::filesystem::path& file, const std::string& name, PlaylistFile done);
   bool trashPlaylist(const std::filesystem::path& file);
   // What the words of `query` find in the last scan.
   [[nodiscard]] LibraryHits search(std::string_view query) const;
@@ -124,7 +135,20 @@ private:
   [[nodiscard]] std::filesystem::path playlistFolder() const { return m_root / "Playlists"; }
   void reloadPlaylists();
   void writeCache(const std::vector<MusicTrack>& tracks, const std::vector<MusicTrack>& unshown) const;
-  bool writeEntries(const std::filesystem::path& file, std::string text, const std::vector<std::filesystem::path>& songs);
+  using Entries = std::vector<std::filesystem::path>;
+  // A change on its way to the disk.
+  struct Pending {
+    std::filesystem::path file;            // empty for a new list
+    std::function<void(Entries&)> apply;   // what it does to the entries; empty when it leaves them
+    std::shared_ptr<bool> stands;          // of a change of entries; false, on the writer's thread, once one failed
+  };
+  void show(const Pending& pending);
+  // `change` runs on the file writer's thread and gives the changed file, nullopt when it failed.
+  void changePlaylists(Pending pending, std::function<std::optional<std::filesystem::path>()> change, PlaylistFile done);
+  // `write` gets the list's file as it is called by then.
+  void changeEntries(const std::filesystem::path& file, std::function<void(Entries&)> apply,
+                     std::function<bool(const std::filesystem::path& file)> write, PlaylistDone done);
+  [[nodiscard]] Entries entriesShown(const std::filesystem::path& file) const;
 
   std::filesystem::path m_root;
   std::filesystem::path m_cacheFile;
@@ -144,6 +168,12 @@ private:
   bool m_scanned = false;
   std::unique_ptr<LibrarySearch> m_search;
   std::uint64_t m_playlistEdits = 0; // a scan that began before the last one read the old files
+  std::deque<Pending> m_pending;     // in the order asked
+  std::shared_ptr<bool> m_stands = std::make_shared<bool>(true);
+  std::uint64_t m_trashed = 0;
+  // Old name to new, the writer's thread only: a change asked before a rename landed finds its file.
+  std::shared_ptr<std::map<std::filesystem::path, std::filesystem::path>> m_renamed =
+      std::make_shared<std::map<std::filesystem::path, std::filesystem::path>>();
   std::atomic<bool> m_scanning = false;
   std::jthread m_worker;
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);

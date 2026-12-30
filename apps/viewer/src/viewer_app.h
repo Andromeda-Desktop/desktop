@@ -1,6 +1,8 @@
 #pragma once
 
 #include "app/desk_app.h"
+#include "core/files/directory_watcher.h"
+#include "core/files/file_watcher.h"
 #include "page_text.h"
 
 #include <filesystem>
@@ -53,6 +55,8 @@ namespace viewer {
     std::unique_ptr<SpeechClient> m_speech;
     std::unique_ptr<picture_text::SettingsFollower> m_textSettings;
     TextShared m_text;
+    DirectoryWatcher m_dirs; // the folders of the open files; before the windows, whose documents watch them
+    FileWatcher m_files{m_dirs};
 
     std::map<AppWindow*, std::unique_ptr<ViewerTabs>> m_windows;
   };

@@ -609,7 +609,7 @@ namespace default_apps {
     for (const std::string& line : lines) {
       text += line + '\n';
     }
-    andromeda::writeFileAsync(path, std::move(text), {}, std::move(done));
+    andromeda::writeFileAsync(path, std::move(text), andromeda::writeSynced, std::move(done));
     return true;
   }
 

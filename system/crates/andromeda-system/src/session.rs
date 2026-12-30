@@ -759,7 +759,7 @@ fn load_rules() -> (Engine, HashMap<String, Spec>, Vec<(String, String)>) {
     match rules::parse_settings(&text) {
         Ok(settings) => {
             for (id, setting) in settings {
-                if let Err(e) = engine.configure(&id, setting.enabled, &setting.params, now_ms()) {
+                if let Err(e) = engine.restore(&id, setting.enabled, setting.params, now_ms()) {
                     log::warn!("settings: {e}");
                 }
             }
@@ -856,7 +856,12 @@ fn save_setting(path: &Path, id: &str, entry: toml::Table) -> Result<()> {
         Err(why) => store::Parsed::Refused(why),
     });
     let mut table = table.unwrap_or_default();
-    table.insert(id.to_owned(), toml::Value::Table(entry));
+    match table.get_mut(id).and_then(toml::Value::as_table_mut) {
+        Some(known) => known.extend(entry),
+        None => {
+            table.insert(id.to_owned(), toml::Value::Table(entry));
+        }
+    }
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -2195,6 +2200,18 @@ mod tests {
         std::fs::write(&path, &broken).unwrap();
         save_setting(&path, "a.rule", off()).unwrap_err();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_saved_setting_keeps_a_newer_versions_keys_of_the_rule() {
+        let dir = std::env::temp_dir().join(format!("andromeda-rule-newer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("system-rules.toml");
+        std::fs::write(&path, "[\"a.rule\"]\nenabled = true\nquiet = \"newer\"\n").unwrap();
+        save_setting(&path, "a.rule", toml::Table::from_iter([("enabled".to_owned(), false.into())])).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[\"a.rule\"]\nenabled = false\nquiet = \"newer\"\n");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

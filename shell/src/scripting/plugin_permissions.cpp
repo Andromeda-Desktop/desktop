@@ -1,7 +1,5 @@
 #include "scripting/plugin_permissions.h"
 
-#include "protocols/async_file_writer.h"
-#include "core/log.h"
 #include "util/file_utils.h"
 
 #include <algorithm>
@@ -10,8 +8,6 @@
 namespace scripting {
 
   namespace {
-
-    constexpr Logger kLog("plugin-permissions");
 
     std::vector<std::string> stringArray(const toml::table& tbl, std::string_view key) {
       std::vector<std::string> out;
@@ -36,6 +32,51 @@ namespace scripting {
       return std::ranges::all_of(requested, [&roots](const std::string& root) {
         return pathWithin(FileUtils::expandUserPath(root), roots);
       });
+    }
+
+    toml::table grantTable(const PluginPermissions& granted) {
+      const auto array = [](const std::vector<std::string>& values) {
+        toml::array out;
+        for (const auto& value : values) {
+          out.push_back(value);
+        }
+        return out;
+      };
+      return toml::table{
+          {"process", granted.process},
+          {"network", granted.network},
+          {"clipboard_read", granted.clipboardRead},
+          {"environment", granted.environment},
+          {"calendar", granted.calendar},
+          {"files_read", array(granted.filesRead)},
+          {"files_write", array(granted.filesWrite)},
+      };
+    }
+
+    // True when a rewrite of the entry loses nothing it says: each permission known here comes back with its value.
+    bool rewriteKeeps(const toml::table& entry) {
+      if (!entry.contains("permissions")) {
+        return true;
+      }
+      const auto* said = entry["permissions"].as_table();
+      if (said == nullptr) {
+        return false;
+      }
+      const toml::table written = grantTable(parsePluginPermissions(entry));
+      toml::table both = written;
+      for (const auto& [key, value] : *said) {
+        if (written.contains(key.str())) {
+          both.insert_or_assign(key.str(), value);
+        }
+      }
+      return both == written;
+    }
+
+    toml::table& tableAt(toml::table& parent, std::string_view key) {
+      if (auto* table = parent[key].as_table()) {
+        return *table;
+      }
+      return *parent.insert_or_assign(key, toml::table{}).first->second.as_table();
     }
 
   } // namespace
@@ -71,20 +112,31 @@ namespace scripting {
   }
 
   void PluginGrants::load() {
-    std::error_code ec;
-    if (!std::filesystem::exists(m_file, ec)) {
-      m_firstStart = true;
+    const auto text = m_file.read();
+    if (!text.has_value()) {
+      // A file that is there and cannot be read is no first start.
+      m_firstStart = m_file.whole();
       return;
     }
     try {
-      for (const auto& [id, node] : toml::parse_file(m_file.string())) {
-        if (const auto* tbl = node.as_table()) {
+      bool whole = true;
+      m_stored = toml::parse(*text, m_file.path().string());
+      for (const auto& [id, node] : m_stored) {
+        const auto* tbl = node.as_table();
+        if (tbl != nullptr && tbl->contains("permissions")) {
           m_grants.insert_or_assign(std::string(id.str()), parsePluginPermissions(*tbl));
+        }
+        // Beside the grants only a plugin's id and "version", which names a form not written here, say something known.
+        whole = whole && (tbl != nullptr ? rewriteKeeps(*tbl) : id.str() != "version" && !id.str().contains('/'));
+      }
+      if (!whole) {
+        m_file.damaged("some grants cannot be read");
+        if (const auto* version = m_stored.get("version"); version != nullptr && !version->is_table()) {
+          m_stored.erase("version");
         }
       }
     } catch (const toml::parse_error& e) {
-      m_grants.clear();
-      kLog.warn("cannot read {}, plugins ask again for their permissions: {}", m_file.string(), e.what());
+      m_file.damaged(e.what());
     }
   }
 
@@ -104,42 +156,28 @@ namespace scripting {
   }
 
   void PluginGrants::forget(std::string_view pluginId) {
-    if (const auto it = m_grants.find(pluginId); it != m_grants.end()) {
+    const bool stored = m_stored.erase(pluginId) > 0;
+    const auto it = m_grants.find(pluginId);
+    const bool granted = it != m_grants.end();
+    if (granted) {
       m_grants.erase(it);
+    }
+    if (stored || granted) {
       save();
     }
   }
 
   void PluginGrants::save() {
-    toml::table root;
     for (const auto& [id, granted] : m_grants) {
-      const auto array = [](const std::vector<std::string>& values) {
-        toml::array out;
-        for (const auto& value : values) {
-          out.push_back(value);
-        }
-        return out;
-      };
-      root.insert(id, toml::table{{"permissions", toml::table{
-                                                      {"process", granted.process},
-                                                      {"network", granted.network},
-                                                      {"clipboard_read", granted.clipboardRead},
-                                                      {"environment", granted.environment},
-                                                      {"calendar", granted.calendar},
-                                                      {"files_read", array(granted.filesRead)},
-                                                      {"files_write", array(granted.filesWrite)},
-                                                  }}});
+      toml::table& permissions = tableAt(tableAt(m_stored, id), "permissions");
+      for (const auto& [key, value] : grantTable(granted)) {
+        permissions.insert_or_assign(key.str(), value);
+      }
     }
     std::ostringstream text;
-    text << root << "\n";
+    text << m_stored << "\n";
     m_firstStart = false;
-    andromeda::writeFileAsync(m_file, text.str(), [](const std::filesystem::path& path, const std::string& contents) {
-      const bool written = andromeda::writeFileReplacing(path, contents, 0600, 0700);
-      if (!written) {
-        kLog.warn("cannot write {}", path.string());
-      }
-      return written;
-    });
+    m_file.writeAsync(text.str(), {.fileMode = 0600, .dirMode = 0700, .synced = true});
   }
 
   std::vector<std::filesystem::path> expandRoots(const std::vector<std::string>& roots) {

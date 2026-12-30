@@ -1,4 +1,6 @@
 #include "core/deferred_call.h"
+#include "core/files/directory_watcher.h"
+#include "protocols/async_file_writer.h"
 #include "i18n/i18n_service.h"
 #include "session.h"
 #include "syntax.h"
@@ -218,6 +220,104 @@ int main(int argc, char** argv) {
     bool done=false;
     session->finish=[&]{done=true;};
     if (!session->allowExit()) until([&]{return done;});
+    return 0;
+  }
+  if (std::string_view(argv[1])=="follow") {
+    DirectoryWatcher dirs;
+    FileWatcher files(dirs);
+    const auto work=Path(argv[2])/"work";
+    std::filesystem::create_directories(work);
+    const auto doc=work/"doc.txt";
+    std::ofstream(doc)<<"one\ntwo\nthree\n";
+    auto followed=std::make_shared<Session>(Path(argv[2])/"follow-drafts",state,nullptr,&files);
+    auto settings=plainText();
+    settings.autosave=false;
+    followed->setSettings(settings);
+    const auto pumpUntil=[&](auto done) {
+      until([&]{dirs.processEvents(); dirs.dispatch({},0); return done();});
+    };
+    const auto replaceWith=[&](const std::string& text) {
+      std::ofstream(work/"next")<<text;
+      std::filesystem::rename(work/"next",doc);
+    };
+    // Every look already asked for has answered: the file thread answers in order.
+    const auto answered=[&] {
+      bool done=false;
+      andromeda::runFileOpAsync([]{return true;},[&](bool){done=true;});
+      pumpUntil([&]{return done;});
+    };
+    // Every event before this call has been seen and looked into: a later watch with the same quiet time has fired.
+    const auto settled=[&] {
+      bool fired=false;
+      const auto marker=work/"marker";
+      const auto id=files.watch(marker,[&]{fired=true;},FileWatcher::WatchTrigger::Modified,FileWatcher::kQuiet);
+      std::ofstream(marker)<<"x";
+      pumpUntil([&]{return fired;});
+      files.unwatch(id);
+      answered();
+    };
+    followed->open(doc);
+    pumpUntil([&]{return !!followed->active();});
+    const auto t=followed->active();
+    const auto text=[&]{return t->buffer->text().read();};
+
+    t->view={4,7}; // "two"
+    replaceWith("zero\none\ntwo\nthree\n");
+    pumpUntil([&]{return text()=="zero\none\ntwo\nthree\n";});
+    check(t->view==Selection{9,12} && !t->modified && t->conflictPath.empty(),"a clean tab shows the new text, selection kept");
+    std::ofstream(doc)<<"zero\none\ntwo\nthree\nfour\n"; // in place
+    pumpUntil([&]{return text()=="zero\none\ntwo\nthree\nfour\n";});
+    check(t->view==Selection{9,12},"a write into the file keeps the selection too");
+
+    check(t->buffer->replace({0,0},"mine ",t->view),"edit before our own save");
+    followed->edit(t);
+    followed->write(t,doc,t->original);
+    pumpUntil([&]{return !t->saving;});
+    const auto saved=t->buffer->revision();
+    settled();
+    check(t->conflictPath.empty() && t->buffer->revision()==saved && !t->modified && t->explicitlySaved,
+          "our own save is not a foreign change");
+
+    std::filesystem::remove(doc);
+    replaceWith("replaced\n");
+    pumpUntil([&]{return text()=="replaced\n";});
+    check(t->conflictPath.empty(),"delete and replace in a moment is a change, not a deletion");
+
+    std::filesystem::remove(doc);
+    pumpUntil([&]{return !t->conflictPath.empty();});
+    check(!t->external && t->notice==conflictNotice(true) && text()=="replaced\n","a deleted file leaves its text, and says so");
+    replaceWith("back\n");
+    pumpUntil([&]{return text()=="back\n";});
+    check(t->conflictPath.empty() && !t->external && t->notice.empty() && t->autosave==Autosave::Idle,
+          "a file that is there again is shown");
+
+    settings.autosave=true;
+    followed->setSettings(settings);
+    check(t->buffer->replace({0,0},"unsaved ",t->view),"edit");
+    followed->edit(t);
+    replaceWith("theirs\n"); // before the autosave delay ends
+    pumpUntil([&]{return !t->conflictPath.empty();});
+    check(text()=="unsaved back\n" && t->modified && t->external && t->notice==conflictNotice(false) &&
+          t->autosave==Autosave::Conflict && !t->autosaveTimer.active(),
+          "unsaved work stays, the conflict shows and autosave stops");
+    settled();
+    check(load(doc)->text=="theirs\n","nothing wrote over the other program's file");
+
+    const auto other=work/"closed.txt";
+    std::ofstream(other)<<"before";
+    followed->open(other);
+    pumpUntil([&]{return followed->tabs().size()==2;});
+    const auto gone=followed->active();
+    answered(); // the look that opening asked for
+    std::ofstream(other)<<"after";
+    followed->checkFiles();
+    followed->close(gone);
+    answered();
+    check(followed->tabs().size()==1 && gone->buffer->text().read()=="before" && gone->conflictPath.empty(),
+          "an answer that comes after the tab closed is dropped");
+    bool closed=false;
+    followed->finish=[&]{closed=true;};
+    if (!followed->allowExit()) pumpUntil([&]{return closed;});
     return 0;
   }
   if (std::string_view(argv[1])=="closes") {

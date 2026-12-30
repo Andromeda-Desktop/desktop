@@ -64,7 +64,7 @@ namespace shelf {
   };
 
   Store::Store(Notice notice, std::function<void()> changed)
-      : m_notice(std::move(notice)), m_changed(std::move(changed)) {}
+      : m_file(state()), m_notice(std::move(notice)), m_changed(std::move(changed)) {}
 
   Store::~Store() {
     m_alive.reset();
@@ -75,10 +75,11 @@ namespace shelf {
   void Store::start(DirectoryWatcher& dirs) {
     m_dirs = &dirs;
     BlockingPool::instance().run<Loaded>(
-      m_alive, [] {
+      m_alive, [file = m_file] {
         bool trusted = false;
-        auto files = HeldFiles::read(state(), payloads(), &trusted);
-        if (trusted) recoverImports(payloads(), files);
+        auto files = HeldFiles::read(file, payloads(), &trusted);
+        // After a read error the manifest may still be good: nothing is touched.
+        if (!file.unreadable()) recoverImports(payloads(), files, trusted);
         auto found = look(files.entries());
         const bool moved = files.onDrives(found.drives);
         auto removed = files.remove(found.gone, std::time(nullptr));
@@ -354,6 +355,13 @@ namespace shelf {
     if (enabled()) complete(m_files.remove(ids, std::time(nullptr)));
   }
 
+  void Store::clear() {
+    if (!enabled()) return;
+    m_file.removeCopies();
+    remove(m_files.ids());
+    changed(); // a damaged manifest loads as an empty Shelf and still names what was on it
+  }
+
   bool Store::dragOut(DragAndDrop& dnd, wl_surface* origin, std::uint32_t serial, std::vector<Id> ids, Payload payload,
                       wl_surface* icon, std::function<void()> settled) {
     if (m_out || dnd.dragging() || origin == nullptr || payload.mimes.empty()) return false;
@@ -462,8 +470,10 @@ namespace shelf {
   void Store::flush(std::function<void(bool)> done) {
     m_save.stop();
     m_dirty = false;
-    andromeda::writeFileAsync(state(), {}, [snapshot = m_files](const auto& path, const auto&) {
-      return path.is_absolute() && andromeda::writeFileReplacing(path, snapshot.encode(), 0600, 0700);
+    andromeda::writeFileAsync(m_file.path(), {}, [file = m_file, snapshot = m_files](const auto& path, const auto&) {
+      // Synced: the manifest alone knows which captures the Shelf owns.
+      return path.is_absolute()
+          && file.write(snapshot.encode(), {.fileMode = 0600, .dirMode = 0700, .synced = true});
     }, [this, alive = std::weak_ptr(m_alive), done = std::move(done)](bool ok) {
       if (!alive.expired() && !ok) {
         m_dirty = true;

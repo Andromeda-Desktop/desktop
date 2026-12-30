@@ -1,5 +1,6 @@
 #pragma once
 
+#include "protocols/async_file_writer.h"
 #include "protocols/toml.h"
 
 #include <filesystem>
@@ -40,6 +41,7 @@ private:
   [[nodiscard]] bool write();
 
   std::filesystem::path m_path;
+  andromeda::StateFile m_file;
   toml::table m_state;
   std::string m_parseError;
   std::function<void(bool ok)> m_saved;
