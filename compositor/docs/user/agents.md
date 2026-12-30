@@ -51,7 +51,17 @@ The agent gets six tools:
 | `actions`     | Find desktop actions by words                                                       |
 | `act`         | Run one or more actions in order; stops at the first that fails                     |
 
-`input` works only on the agent's own desktop, never in your windows. It takes several steps at once, such as a click, some text and `Return`, and stops at the first that fails or changes nothing. A click is refused when the window's size, menus or dialogs changed since the agent last looked, or when you paused it in between.
+`input` takes several steps at once, such as a click, some text and `Return`, and stops at the first that fails or changes nothing. A click is refused when the window's size, menus or dialogs changed since the agent last looked, or when you paused it in between.
+
+In your windows the agent works beside you:
+
+- You keep the focus, the pointer and the clipboard. The agent has its own clipboard, so it can neither read nor replace yours.
+- You come first. When you go to an app, the agent leaves it at once, and it cannot type in an app that you are in. All X11 apps count as one app here.
+- While your pointer rests over a window, the agent can click in it but not drag.
+- A dialog that a shared window opens is shared too. It never takes your focus.
+- A window may be covered or on another workspace.
+
+Some things do not work yet: drag and drop between places in your windows (sliders and text selection do), and menus of X11 apps with the mouse (their keys do). When you copied something over 64 MB in an app, the agent cannot work in that app until you copy something else.
 
 ## Use it from a script
 
