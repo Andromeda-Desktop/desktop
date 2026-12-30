@@ -66,8 +66,8 @@ private:
 
 struct ClipboardEntry {
   std::string storageId;
-  std::string payloadPath;
-  std::vector<std::string> mimeTypes;
+  // Never null. Entries with the same list share it: a history holds thousands of entries and a few lists.
+  std::shared_ptr<const std::vector<std::string>> mimeTypes = std::make_shared<const std::vector<std::string>>();
   std::string dataMimeType;
   ClipboardBytes data;
   std::size_t byteSize = 0;

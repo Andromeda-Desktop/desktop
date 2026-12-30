@@ -1393,7 +1393,7 @@ void ScreenshotService::encode(
           }
         }
         if (handedOn) {
-          result.png = std::make_shared<const std::vector<std::uint8_t>>(std::move(png));
+          result.png = wipedOnRelease(std::move(png));
         }
         return result;
       },
@@ -1720,14 +1720,14 @@ void ScreenshotService::copyFromPreview(capture::CapturePreviewUi::PictureSource
           if (auto loaded = loadImageFile(source.path->string()); loaded && loaded->width > 0 && loaded->height > 0) {
             auto png = encodePng(loaded->rgba.data(), loaded->width, loaded->height, &error);
             if (!png.empty()) {
-              return std::make_shared<const std::vector<std::uint8_t>>(std::move(png));
+              return wipedOnRelease(std::move(png));
             }
           }
         }
         if (source.full && source.full->width > 0 && source.full->height > 0 && !source.full->rgba.empty()) {
           auto png = encodePng(source.full->rgba.data(), source.full->width, source.full->height, &error);
           if (!png.empty()) {
-            return std::make_shared<const std::vector<std::uint8_t>>(std::move(png));
+            return wipedOnRelease(std::move(png));
           }
         }
         return nullptr;
