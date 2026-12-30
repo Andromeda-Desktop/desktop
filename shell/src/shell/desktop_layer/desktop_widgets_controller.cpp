@@ -146,6 +146,16 @@ void DesktopWidgetsController::initialize(const DesktopWidgetsControllerServices
                 m_onExitEdit();
               }
             },
+            .showLockScreen = [this](std::optional<editor::Tab> tab) {
+              if (m_showLockScreen) {
+                m_showLockScreen(tab);
+              }
+            },
+            .shown = [this] {
+              if (m_onEditShown) {
+                m_onEditShown();
+              }
+            },
         }
     );
   }
@@ -394,6 +404,16 @@ void DesktopWidgetsController::enterEdit() {
   if (m_closeLockEditor) {
     m_closeLockEditor();
   }
+  openEdit(editor::Tab::Widgets, false);
+}
+
+void DesktopWidgetsController::enterEditFromLockScreen(std::optional<editor::Tab> tab) {
+  if (m_initialized && m_overlay != nullptr && m_host != nullptr && !m_sessionLocked) {
+    openEdit(tab, true);
+  }
+}
+
+void DesktopWidgetsController::openEdit(std::optional<editor::Tab> tab, bool fromLockScreen) {
   if (m_config != nullptr && !m_config->config().features.get<DesktopWidgetsConfig>().enabled) {
     return;
   }
@@ -401,8 +421,9 @@ void DesktopWidgetsController::enterEdit() {
   if (m_runtimeVisibility == RuntimeVisibility::ForceHidden) {
     setRuntimeVisibility(RuntimeVisibility::FollowConfig);
   }
-  m_overlay->enter(editScreens());
-  if (m_onEnterEdit) {
+  const bool wasEditing = isEditing();
+  m_overlay->enter(editScreens(), tab, fromLockScreen);
+  if (m_onEnterEdit && !wasEditing) {
     m_onEnterEdit();
   }
 }
@@ -434,6 +455,14 @@ void DesktopWidgetsController::setOnEnterEditCallback(std::function<void()> call
 
 void DesktopWidgetsController::setOnExitEditCallback(std::function<void()> callback) {
   m_onExitEdit = std::move(callback);
+}
+
+void DesktopWidgetsController::setShowLockScreenCallback(std::function<void(std::optional<editor::Tab>)> callback) {
+  m_showLockScreen = std::move(callback);
+}
+
+void DesktopWidgetsController::setEditShownCallback(std::function<void()> callback) {
+  m_onEditShown = std::move(callback);
 }
 
 bool DesktopWidgetsController::isEditing() const noexcept { return m_overlay != nullptr && m_overlay->isOpen(); }

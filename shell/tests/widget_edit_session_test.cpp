@@ -79,7 +79,11 @@ namespace {
             [](const Remove&) { return "Remove"; },
             [](const CommitSettings&) { return "CommitSettings"; },
             [](const AdjustSettings&) { return "AdjustSettings"; },
+            [](const Dress&) { return "Dress"; },
+            [](const Settled&) { return "Settled"; },
+            [](const Hang&) { return "Hang"; },
             [](const Undo&) { return "Undo"; },
+            [](const Redo&) { return "Redo"; },
             [](const TidyUp&) { return "TidyUp"; },
             [](const WidgetRemovedByPlugin&) { return "WidgetRemovedByPlugin"; },
             [](const ConfigReload&) { return "ConfigReload"; },
@@ -102,6 +106,7 @@ namespace {
             [](const UpdateWidget&) { return "UpdateWidget"; },
             [](const ApplyPlaces&) { return "ApplyPlaces"; },
             [](const RestoreLayout&) { return "RestoreLayout"; },
+            [](const HangPictures&) { return "HangPictures"; },
             [](const MoveLive&) { return "MoveLive"; },
             [](const ReturnLive&) { return "ReturnLive"; },
             [](const CancelPreview&) { return "CancelPreview"; },
@@ -179,6 +184,7 @@ namespace {
     bool ended = false;
     std::optional<NoticeKind> notice;
     std::optional<std::string> addedId;
+    Pictures pictures = {};
   };
 
   ApplyResult applyEffects(WidgetLayout& layout, const std::vector<Effect>& effects) {
@@ -213,6 +219,7 @@ namespace {
                 const bool ok = layout.applyPlaces(e.screen, e.places);
                 check(ok, "ApplyPlaces failed for " + e.screen);
               },
+              [&](const HangPictures& e) { result.pictures = e.pictures; },
               [&](const RestoreLayout& e) { layout.load(e.widgets, e.schemaVersion); },
               [](const MoveLive&) {},
               [](const ReturnLive&) {},
@@ -365,7 +372,11 @@ namespace {
   Event sampleEvent(std::type_identity<AdjustSettings>) {
     return AdjustSettings{"clock-1", {{"face", std::string("serif")}}, "face", true};
   }
+  Event sampleEvent(std::type_identity<Dress>) { return Dress{"clock-1", {{"face", std::string("serif")}}}; }
+  Event sampleEvent(std::type_identity<Settled>) { return Settled{}; }
+  Event sampleEvent(std::type_identity<Hang>) { return Hang{{{"DP-1", "/lake.png"}}}; }
   Event sampleEvent(std::type_identity<Undo>) { return Undo{}; }
+  Event sampleEvent(std::type_identity<Redo>) { return Redo{}; }
   Event sampleEvent(std::type_identity<TidyUp>) { return TidyUp{"DP-1", busyLeftLuma(), std::nullopt}; }
   Event sampleEvent(std::type_identity<WidgetRemovedByPlugin>) { return WidgetRemovedByPlugin{"photo-1"}; }
   Event sampleEvent(std::type_identity<ConfigReload>) {
@@ -415,7 +426,11 @@ namespace {
       {"Remove", {"-", "Resting|RemoveWidget,Save", "-", "Resting|ClosePanel,RemoveWidget,Save", "-", "-"}},
       {"CommitSettings", {"-", "-", "-", "Choosing|UpdateWidget,Save", "Resting|ClosePanel,UpdateWidget,Save", "-"}},
       {"AdjustSettings", {"-", "-", "-", "-", "-", "Styling|UpdateWidget,Save"}},
+      {"Dress", {"-", "Resting|UpdateWidget,Save", "-", "-", "-", "-"}},
+      {"Settled", {"-", "Resting|", "-", "-", "-", "-"}},
+      {"Hang", {"-", "Resting|HangPictures", "-", "-", "-", "-"}},
       {"Undo", {"-", "Resting|RestoreLayout,Save", "-", "-", "-", "Styling|RestoreLayout,Save"}},
+      {"Redo", {"-", "Resting|RestoreLayout,Save", "-", "-", "-", "Styling|RestoreLayout,Save"}},
       {"TidyUp", {"-", "Resting|ApplyPlaces,Save", "-", "-", "-", "-"}},
       {"WidgetRemovedByPlugin",
        {"-", "Resting|RemoveWidget,Save", "Resting|CancelPreview,RemoveWidget,Save",
@@ -446,7 +461,7 @@ namespace {
           "row order mismatch: " + std::string(eventName(events[e]))
       );
       for (std::size_t m = 0; m < kModes; ++m) {
-        State before{.mode = sampleMode(m, layout), .undo = {undoSeed}};
+        State before{.mode = sampleMode(m, layout), .undo = {{undoSeed}}, .redo = {{undoSeed}}};
         if (m == 0) {
           before.undo.clear();
         }
@@ -565,13 +580,76 @@ namespace {
     // Undo past the moment the widget was added takes its panel with it.
     state = State{
         .mode = Styling{"clock-1"},
-        .undo = {{makeWidget("photo-1", "photo", "DP-1", WidgetSize::Small, {0, 0, 0})}},
+        .undo = {{.widgets = {makeWidget("photo-1", "photo", "DP-1", WidgetSize::Small, {0, 0, 0})}}},
     };
     const Transition gone = transition(state, layout, Undo{});
     check(gone.state.mode == Mode{Resting{}}, "undoing the add closes the panel");
     check(
         effectNames(gone.effects) == "ClosePanel,RestoreLayout,Save", "undoing the add: " + effectNames(gone.effects)
     );
+  }
+
+  // The editor's own tools: settings with no panel open, and pictures, back and on again.
+  void testToolsWalkBackAndOn() {
+    g_where = "tools";
+    const auto size = [](double value) { return std::unordered_map<std::string, WidgetSettingValue>{{"size", value}}; };
+    WidgetLayout layout = makeTableLayout();
+    const auto settings = [&layout] {
+      return std::ranges::find(layout.widgets(), std::string("clock-1"), &GridWidgetState::id)->settings;
+    };
+    const Pictures first{{"DP-1", "/a.png"}, {"DP-2", "/a.png"}};
+    const Pictures second{{"DP-1", "/b.png"}, {"DP-2", "/a.png"}};
+    State state;
+    ApplyResult applied;
+    const auto send = [&](const Event& event) {
+      Transition step = transition(state, layout, event);
+      applied = applyEffects(layout, step.effects);
+      state = std::move(step.state);
+    };
+    send(Enter{first});
+    const auto start = settings();
+
+    send(Dress{"clock-1", size(80.0), "size"});
+    check(!applied.saved && settings() == size(80.0), "a held slider shows its value without a save");
+    send(Dress{"clock-1", size(90.0), "size"});
+    check(state.undo.size() == 1, "one run is one step");
+    send(Settled{});
+    check(applied.saved && settings() == size(90.0), "let go, it is saved");
+    send(Settled{});
+    check(!applied.saved, "nothing is held");
+    send(Dress{"clock-1", size(100.0)});
+    check(applied.saved && state.undo.size() == 2, "a press is a step of its own");
+    send(Dress{"clock-1", size(100.0)});
+    check(!applied.saved && state.undo.size() == 2, "the same again is no step");
+
+    send(Hang{second});
+    check(applied.pictures == second && state.undo.size() == 3, "a picture is a step like the others");
+    send(Hang{second});
+    check(applied.pictures.empty() && state.undo.size() == 3, "the same picture is no step");
+    check(state.redo.empty(), "nothing to do again yet");
+
+    send(Undo{});
+    check(applied.pictures == first && settings() == size(100.0), "undo brings the picture back alone");
+    send(Undo{});
+    check(applied.pictures.empty() && settings() == size(90.0), "undo leaves the picture that stays");
+    send(Redo{});
+    check(settings() == size(100.0), "redo goes on again");
+    send(Redo{});
+    check(applied.pictures == second && state.redo.empty(), "redo ends where undo began");
+    send(Redo{});
+    check(!applied.saved, "there is nothing after that");
+    send(Undo{});
+    send(Dress{"clock-1", size(110.0)});
+    check(state.redo.empty(), "a new step ends what could be done again");
+    while (!state.undo.empty()) {
+      send(Undo{});
+    }
+    check(settings() == start && state.pictures == first, "back to the start");
+
+    // A slider still held as the editor closes keeps what it shows.
+    send(Dress{"clock-1", size(70.0), "size"});
+    send(Done{});
+    check(applied.saved && applied.ended && settings() == size(70.0), "closing ends the run");
   }
 
   void testReadOnlyAndErrors() {
@@ -1247,6 +1325,7 @@ TEST_MAIN(widget_edit_session) {
   testTable();
   testUndoCapAndWallpaperChange();
   testStylePanel();
+  testToolsWalkBackAndOn();
   testReadOnlyAndErrors();
   testTwoScreensDragAndUnplug();
   testPluginRemovalAndLateEvents();

@@ -13,9 +13,14 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <unordered_set>
 #include <utility>
 #include <vector>
+
+namespace editor {
+  enum class Tab : std::uint8_t;
+}
 
 class CompositorPlatform;
 class ContextMenuPopup;
@@ -67,10 +72,16 @@ public:
   void setDepthStatus(std::function<std::optional<WallpaperDepth::Status>(const std::string& picture)> status);
 
   void enterEdit();
+  // From the lock screen side of the editor, whose tools stand where these come, with the same tab open.
+  void enterEditFromLockScreen(std::optional<editor::Tab> tab);
   void exitEdit();
   void toggleEdit();
   void setOnEnterEditCallback(std::function<void()> callback);
   void setOnExitEditCallback(std::function<void()> callback);
+  // The user goes to the lock screen side; this one stays open under it.
+  void setShowLockScreenCallback(std::function<void(std::optional<editor::Tab>)> callback);
+  // The first frame of the editor is drawn.
+  void setEditShownCallback(std::function<void()> callback);
 
   /// Ephemeral, IPC-driven runtime visibility override layered on top of the saved
   /// `desktop_widgets.enabled` setting (in the spirit of the bar's bar-show/bar-hide/bar-toggle, but
@@ -92,6 +103,7 @@ public:
   bool dropFilesAt(wl_output* output, float x, float y, const std::vector<std::filesystem::path>& paths);
 
 private:
+  void openEdit(std::optional<editor::Tab> tab, bool fromLockScreen);
   void loadFromConfig();
   // Saves the layout when it differs from what was last read or saved, or a save failed since. Without `userEdit`
   // only a layout the overrides already hold is written. False when it could not be written.
@@ -168,6 +180,8 @@ private:
   bool m_lastEnabled = false;
   std::function<void()> m_onEnterEdit;
   std::function<void()> m_onExitEdit;
+  std::function<void(std::optional<editor::Tab>)> m_showLockScreen;
+  std::function<void()> m_onEditShown;
   std::function<void(std::string, std::function<void()>)> m_notice;
   std::unique_ptr<DesktopWidgetsHost> m_host;
   // Edit mode's surfaces; it uses the layout and the host above, and goes first.

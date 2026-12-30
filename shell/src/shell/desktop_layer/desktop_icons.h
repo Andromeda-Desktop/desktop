@@ -77,6 +77,7 @@ public:
   void setSurfaceMadeHandler(std::function<void()> handler) { m_surfaceMade = std::move(handler); }
   // The desktop menu's "Edit Widgets".
   void setEditWidgetsHandler(std::function<void()> handler) { m_editWidgets = std::move(handler); }
+  void setEditLockScreenHandler(std::function<void()> handler) { m_editLockScreen = std::move(handler); }
 
 private:
   struct Slot {
@@ -285,6 +286,7 @@ private:
   std::unique_ptr<DesktopFileOps> m_fileOps;
   FileDropHandler m_fileDropHandler;
   std::function<void()> m_editWidgets;
+  std::function<void()> m_editLockScreen;
   std::function<void()> m_surfaceMade;
   SessionBus* m_bus = nullptr;
   std::unique_ptr<sdbus::IProxy> m_fileManager;

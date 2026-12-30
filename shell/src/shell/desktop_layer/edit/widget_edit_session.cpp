@@ -50,11 +50,16 @@ namespace desktop_edit {
       return {drop.box.x + drop.box.width * 0.5F, drop.box.y + drop.box.height * 0.5F};
     }
 
-    void pushUndo(State& state, const WidgetLayout& layout) {
-      if (state.undo.size() >= kMaxUndo) {
-        state.undo.erase(state.undo.begin());
+    void keepStep(std::vector<Step>& steps, const State& state, const WidgetLayout& layout) {
+      if (steps.size() >= kMaxUndo) {
+        steps.erase(steps.begin());
       }
-      state.undo.push_back(layout.widgets());
+      steps.push_back({.widgets = layout.widgets(), .pictures = state.pictures});
+    }
+
+    void pushUndo(State& state, const WidgetLayout& layout) {
+      keepStep(state.undo, state, layout);
+      state.redo.clear();
     }
 
     void cancelDrag(const Dragging& dragging, Effects& effects) {
@@ -148,11 +153,12 @@ namespace desktop_edit {
       return items;
     }
 
-    void on(State& state, const WidgetLayout& layout, const Enter&, Effects& effects) {
+    void on(State& state, const WidgetLayout& layout, const Enter& event, Effects& effects) {
       std::visit(
           Overload{
               [&](const Closed&) {
                 state.mode = Resting{};
+                state.pictures = event.pictures;
                 if (layout.readOnly()) {
                   effects.emplace_back(Notice{NoticeKind::ReadOnly, {}});
                 }
@@ -642,7 +648,47 @@ namespace desktop_edit {
       }
     }
 
-    void on(State& state, const WidgetLayout& layout, const Undo&, Effects& effects) {
+    void on(State& state, const WidgetLayout& layout, const Dress& event, Effects& effects) {
+      if (!std::holds_alternative<Resting>(state.mode)) {
+        return;
+      }
+      if (layout.readOnly()) {
+        effects.emplace_back(Notice{NoticeKind::ReadOnly, {}});
+        return;
+      }
+      const GridWidgetState* saved = findSaved(layout, event.id);
+      if (saved == nullptr || saved->settings == event.settings) {
+        return;
+      }
+      const bool goesOn = !event.run.empty() && state.run == event.run;
+      if (!goesOn) {
+        pushUndo(state, layout);
+      }
+      effects.emplace_back(UpdateWidget{event.id, saved->type, saved->enabled, event.settings});
+      if (event.run.empty()) {
+        effects.emplace_back(Save{});
+      } else {
+        state.run = event.run;
+      }
+    }
+
+    // Every event but Dress ends a run (transition()).
+    void on(State&, const WidgetLayout&, const Settled&, Effects&) {}
+
+    void on(State& state, const WidgetLayout& layout, const Hang& event, Effects& effects) {
+      if (!std::holds_alternative<Resting>(state.mode) || state.pictures == event.pictures) {
+        return;
+      }
+      pushUndo(state, layout);
+      state.pictures = event.pictures;
+      effects.emplace_back(HangPictures{state.pictures});
+    }
+
+    // One step back or on: the newest of `from`, with what is there now kept in `to`.
+    void walk(
+        State& state, const WidgetLayout& layout, std::vector<Step> State::* from, std::vector<Step> State::* to,
+        Effects& effects
+    ) {
       const auto* resting = std::get_if<Resting>(&state.mode);
       const auto* styling = std::get_if<Styling>(&state.mode);
       if (resting == nullptr && styling == nullptr) {
@@ -652,13 +698,14 @@ namespace desktop_edit {
         effects.emplace_back(Notice{NoticeKind::ReadOnly, {}});
         return;
       }
-      if (state.undo.empty()) {
+      if ((state.*from).empty()) {
         return;
       }
-      SavedWidgets previous = std::move(state.undo.back());
-      state.undo.pop_back();
+      Step step = std::move((state.*from).back());
+      (state.*from).pop_back();
+      keepStep(state.*to, state, layout);
       const std::optional<std::string> selected = resting != nullptr ? resting->selected : std::optional(styling->id);
-      const bool kept = selected && std::ranges::contains(previous, *selected, &GridWidgetState::id);
+      const bool kept = selected && std::ranges::contains(step.widgets, *selected, &GridWidgetState::id);
       if (styling != nullptr && kept) {
         state.mode = Styling{*selected};
       } else {
@@ -667,8 +714,20 @@ namespace desktop_edit {
         }
         state.mode = Resting{kept ? selected : std::nullopt};
       }
-      effects.emplace_back(RestoreLayout{std::move(previous), kDesktopWidgetsSchemaVersion});
+      if (step.pictures != state.pictures) {
+        state.pictures = std::move(step.pictures);
+        effects.emplace_back(HangPictures{state.pictures});
+      }
+      effects.emplace_back(RestoreLayout{std::move(step.widgets), kDesktopWidgetsSchemaVersion});
       effects.emplace_back(Save{});
+    }
+
+    void on(State& state, const WidgetLayout& layout, const Undo&, Effects& effects) {
+      walk(state, layout, &State::undo, &State::redo, effects);
+    }
+
+    void on(State& state, const WidgetLayout& layout, const Redo&, Effects& effects) {
+      walk(state, layout, &State::redo, &State::undo, effects);
     }
 
     void on(State& state, const WidgetLayout& layout, const TidyUp& event, Effects& effects) {
@@ -735,8 +794,10 @@ namespace desktop_edit {
       if (layout.readOnly() || findSaved(layout, event.id) == nullptr) {
         return;
       }
-      for (SavedWidgets& snapshot : state.undo) {
-        std::erase_if(snapshot, [&](const GridWidgetState& w) { return w.id == event.id; });
+      for (std::vector<Step>* steps : {&state.undo, &state.redo}) {
+        for (Step& step : *steps) {
+          std::erase_if(step.widgets, [&](const GridWidgetState& w) { return w.id == event.id; });
+        }
       }
       effects.emplace_back(RemoveWidget{event.id});
       effects.emplace_back(Save{});
@@ -768,6 +829,7 @@ namespace desktop_edit {
           current
       );
       state.undo.clear();
+      state.redo.clear();
       state.mode = Resting{selected};
       effects.emplace_back(RestoreLayout{event.widgets, event.schemaVersion});
       if (nowReadOnly) {
@@ -891,6 +953,10 @@ namespace desktop_edit {
 
   Transition transition(State state, const WidgetLayout& layout, const Event& event) {
     Effects effects;
+    if (state.run && !std::holds_alternative<Dress>(event)) {
+      state.run.reset();
+      effects.emplace_back(Save{});
+    }
     std::visit([&](const auto& e) { on(state, layout, e, effects); }, event);
     return {.state = std::move(state), .effects = std::move(effects)};
   }

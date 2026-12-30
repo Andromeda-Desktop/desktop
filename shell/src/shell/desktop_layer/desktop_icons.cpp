@@ -12,6 +12,7 @@
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "i18n/i18n.h"
+#include "lockscreen/lockscreen_settings.h"
 #include "net/uri.h"
 #include "net/url_open.h"
 #include "protocols/async_file_writer.h"
@@ -102,6 +103,7 @@ namespace {
     Properties,
     DeletePermanently,
     EditWidgets,
+    EditLockScreen,
     OpenFastGraphics,
     AlwaysFastGraphics,
     StartProgram,
@@ -1918,6 +1920,9 @@ void DesktopIcons::openDesktopMenu(LayerSurface& surface, wl_output* output, flo
   if (m_editWidgets && m_config->config().features.get<DesktopWidgetsConfig>().enabled) {
     entries.insert(entries.end() - 1, {.id = EditWidgets, .label = i18n::tr("desktop-icons.edit-widgets")});
   }
+  if (m_editLockScreen && isLockScreenEnabled(m_config->config())) {
+    entries.insert(entries.end() - 1, {.id = EditLockScreen, .label = i18n::tr("desktop-icons.edit-lock-screen")});
+  }
   if (m_menu == nullptr) {
     m_menu = std::make_unique<ContextMenuPopup>(*m_wayland, *m_renderContext);
   }
@@ -1960,6 +1965,9 @@ void DesktopIcons::openDesktopMenu(LayerSurface& surface, wl_output* output, flo
       break;
     case EditWidgets:
       m_editWidgets();
+      break;
+    case EditLockScreen:
+      m_editLockScreen();
       break;
     case IconSmall:
     case IconMedium:

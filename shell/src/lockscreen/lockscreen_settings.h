@@ -47,8 +47,10 @@ struct LockscreenConfig {
   bool faceOnRequest = true;
   // "andromeda" (rulebook 9.15) or "ryoku" (the greeter's look, so login and unlock match).
   std::string theme = "andromeda";
-  // picture | centered | glance | split | minimal | custom
+  // picture | centered | glance | split | minimal | custom (centered with the placed widgets, as saved before `placed`)
   std::string layout = "picture";
+  // The widgets the user placed freely show, in any layout.
+  bool placed = false;
   // hidden: app + count only, and "Incoming call" without the caller; shown: full content.
   std::string notificationContent = "hidden";
   // Shown under the account, for example a phone number to call if found.
@@ -88,8 +90,10 @@ struct LockscreenConfig {
   std::string clockMaterial = "glass";
   // The glass of the clock from 0, clear, to 100, frosted.
   int clockFrost = 0;
-  // white | accent | wallpaper | gradient
+  // white | accent | wallpaper | gradient | #rrggbb
   std::string clockColor = "white";
+  // Looks the user kept in the editor (editor::keptText), the oldest first.
+  std::vector<std::string> looks;
   // Motion styles animate (morph, breathing width, caret blink); off under Reduce Motion and power saver as well.
   bool clockMotion = true;
   // Small widgets in the widget row (weather | battery | phone | notifications), <= 4; empty = the layout's own row.
@@ -131,6 +135,8 @@ constexpr EnumOption<LockscreenTransition> kLockscreenTransitions[] = {
 // The lock screen settings in a loaded config. A reload or a write of any setting ends the reference: do not store it.
 [[nodiscard]] const LockscreenConfig& lockscreenSettings(const Config& config);
 
+// Whether the lock draws the widgets the user placed freely.
+[[nodiscard]] bool showsPlacedWidgets(const LockscreenConfig& lock);
 [[nodiscard]] bool isLockScreenEnabled(const Config& config);
 [[nodiscard]] bool shouldLockBeforeSuspend(const Config& config);
 [[nodiscard]] bool shouldLockAfterScreenOff(const Config& config);

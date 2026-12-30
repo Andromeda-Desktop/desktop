@@ -1,7 +1,6 @@
 #pragma once
 
 #include "config/widget_setting_value.h"
-#include "shell/lockscreen/lock_editor_gallery.h"
 #include "shell/lockscreen/lock_free_layout.h"
 
 #include <array>
@@ -21,8 +20,8 @@ class RectNode;
 class Renderer;
 
 // Free mode of the lock screen editor (mock section 2): lock widgets as boxes placed anywhere on the 32 grid, or inside
-// the Top / Middle bands with "Snap to zones" (a bar toggle); the auth area rejects drops. Draws each box with its live
-// widget (DesktopWidgetFactory, as the lock draws it), the zone bands and the bottom toolbar of add chips; owns the
+// the Top / Middle bands with "Snap to zones" (a chip of the Widgets tab); the auth area rejects drops. Draws each box
+// with its live widget (DesktopWidgetFactory, as the lock draws it) and, while the tab is open, the zone bands; owns the
 // drag. The editor owns the item list and saves it.
 class LockEditorFree {
 public:
@@ -34,9 +33,10 @@ public:
     std::string type;
     AuthRect box;
     std::unordered_map<std::string, WidgetSettingValue> settings;
+    bool operator==(const Item&) const = default;
   };
 
-  enum class Target { None, Item, Resize, Add, Toolbar };
+  enum class Target { None, Item, Resize };
   struct Hit {
     Target target = Target::None;
     int index = -1;
@@ -44,11 +44,11 @@ public:
   };
 
   struct State {
+    // The boxes can be moved; else they only show, as on the lock.
     bool active = false;
     bool snapZones = true;
     std::vector<Item> items;
     int selected = -1;
-    Hit focus;
     Hit hover;
   };
 
@@ -62,10 +62,8 @@ public:
   // Destroys the live widgets; call while the scene that holds their nodes is still alive.
   void clear();
   void build(Node& root);
-  void layout(Renderer& renderer, const State& state, const lock_free::Zones& zones, float sw, float sh, float scale);
+  void layout(Renderer& renderer, const State& state, const lock_free::Zones& zones, float scale);
   [[nodiscard]] Hit hitTest(float x, float y) const;
-  // Keyboard order after the bar's: the items, then the add chips.
-  [[nodiscard]] static std::vector<Hit> focusOrder(const State& state);
 
   // Pointer drag of item `index` (move, or resize from the bottom right corner); end() returns the placed box, or
   // nullopt when the drop was refused (the item keeps its box).
@@ -80,9 +78,6 @@ public:
   [[nodiscard]] std::optional<AuthRect> end(
       float x, float y, const State& state, const lock_free::Zones& zones, float sw, float sh, float scale
   );
-
-  // Panel backgrounds the editor puts frosted glass under.
-  [[nodiscard]] std::vector<const RectNode*> glassBackgrounds() const { return {m_toolbarBg}; }
 
 private:
   struct Box {
@@ -118,8 +113,5 @@ private:
   std::vector<Box> m_boxes;
   std::array<RectNode*, 3> m_zones{};
   std::array<Label*, 3> m_zoneLabels{};
-  RectNode* m_toolbarBg = nullptr;
-  LockEditorGallery::Rect m_toolbarRect;
-  std::array<LockEditorGallery::Chip, kTypes.size()> m_add{};
   Drag m_drag;
 };

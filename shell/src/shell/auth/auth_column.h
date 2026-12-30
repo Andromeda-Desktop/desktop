@@ -128,6 +128,8 @@ public:
   void layout(
       Renderer& renderer, const AuthPlacement& place, float sw, float scale, std::string_view shown = {}
   );
+  // Where the digits lie, after layout(); empty for a clock without digits.
+  [[nodiscard]] AuthRect digitsBounds(Renderer& renderer) const { return m_clock.digitsBounds(renderer); }
   // GlassClock, after layout(). No mask where an open sheet reaches the clock.
   [[nodiscard]] GlassCoverage clockGlassMask(Renderer& renderer) const override;
   [[nodiscard]] std::string clockPlace() const override;

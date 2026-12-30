@@ -136,17 +136,21 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 | call card | thick glass, w 400, r 24, p 16; avatar 48 on fill_2, g 12, title-3 "Incoming call", footnote label_2 device (caller only when content = shown); 16 below: two h 40 capsules, g 8, equal width: "Decline" on danger with a lock symbol (asks for auth), "Answer on phone" on success |
 | small widget | 112 x 56, p 12; value title-3, label footnote label_2 |
 
-**Editor** (only while unlocked: Settings › Lock Screen › Customize opens a full-screen preview on a normal layer surface)
+**Editor** (`shell/editor`; one for the desktop and the lock screen, only while unlocked: Settings › Lock Screen › Customize, "Edit Widgets" and "Edit Lock Screen" in the desktop's menu. Full screen; what it changes is the real picture, clock and widgets behind the tools)
 
 | Part | Spec |
 |---|---|
-| editor bar | thick glass capsule h 40, p 4, g 4, centred, top 16; segments h 32, r 16, p 0 / 16, body label_2; current segment white 92 % with dark text 600; "Done" small primary capsule, accent, 8 before it |
-| modes | Slots / Free (+ "Snap to zones" toggle segment) / Wallpaper / Layout ▾ / Theme ▾ |
-| slot | dashed 1.5 px white 55 %, r 16; selected: 2 px accent_text + 4 px accent_text 25 % ring; empty slot "+" 112 x 56 |
-| zones | inset 48 left and right, dashed 1.5 px white 40 %, r 20; label chip h 20 at top -10, inset 16; Auth zone solid white 20 % over black 10 %, "Auth · fixed" |
-| free grid | 32 px dot grid, moves snap to 4; selection 2 px accent_text + handles 10; dragging lifts (rotate -1°, E3); the auth area shows danger 10 % with "Auth area — widgets cannot be dropped here" |
-| gallery | thick glass, r 28, p 16, w 720 (wallpaper 880), bottom 24, centred; title-3 header, g 12; items fill_1 r 16 (72 high, 5 columns, g 8); current fill_2 + 1.5 px accent_text inset |
-| keyboard | Tab selects, arrows move 4 px (Shift 32), Ctrl+arrows resize, Delete removes, Enter or Done saves, Escape discards |
+| top capsule | thick glass, h 48, centred, top 16; Undo and Redo (32 round), "Desktop" / "Lock Screen" segments, "Done" small primary capsule |
+| tray, folded | thick glass, h 56, r 28, bottom 16, centred, as wide as its tabs; tabs Pictures, Looks, Clock, Widgets: h 36 capsules, symbol + body 600, the open one white with dark text |
+| tray, open | up to 1240 wide, 16 from the edges; a strip of tiles 176 x 110, g 12, r 12, over the row of the tabs; at the row's end what belongs to the tab (filter, Blur, Dim; Layout, Keep This Look, Same as the other side; Snap to zones) |
+| tile | the picture itself with the clock as it would be; the one in use has a 2 px white ring; names under Looks and Widgets, a chip on a picture for "Same as Desktop" and "Live" |
+| clock card | thick glass, w 364, r 24, p 16, trailing edge, top 84: fonts 4 across, the shape pad (weight up, width across), sliders, switches as capsules, Glass / Tint / Solid, colours from the picture |
+| shape pad | 172 x 132, r 12, a dot grid; one knob 22 for two values; arrows move it by a twentieth |
+| clock on the picture | 2 px white frame r 26, 18 around the digits: 50 % on hover, 92 % while its card is open, then with a round handle 18 at the bottom trailing corner that stretches it |
+| place | dashed 1.5 px white 55 %, r 16; selected: 2 px accent_text + 4 px accent_text 25 % ring; an empty one "+" 112 x 56 |
+| zones | inset 48 left and right, dashed 1.5 px white 40 %, r 20; the unlock area is solid and refuses drops |
+| a widget added | the tools fold, and the widget is picked: arrows move it 4 px (Shift 32), Ctrl+arrows size it, Delete takes it away |
+| keyboard | Tab walks the tools, Ctrl+Z / Ctrl+Shift+Z step back and on; Escape folds the tray, then leaves. On the lock screen Escape drops what Done has not saved; the desktop saves each step |
 
 Logo motion (`shell/auth/logo_motion.h`), where the logo is on: after sleep the eye hops in from the left and lands on the A, the ring spins once and settles (4.7 s); the login
 screen plays two peeks over the bottom and top left edges first (9.4 s); every other lock shows it still. The greeting
