@@ -315,7 +315,10 @@ int main() {
     typeIn(list, "Fifth");
     typeIn(list, "Fifth");
     typeIn(list, "Sixth");
-    list.until("Sixth");
+    // The field shows the words before the note has them.
+    while (!read(root / "To-do.md").contains("Sixth")) {
+      ::usleep(10000);
+    }
     TEST_CHECK(read(root / "To-do.md").contains("- [ ] Fourth\n- [ ] Fifth\n- [ ] Sixth\n"));
     list.staysOnTheCard();
   }
