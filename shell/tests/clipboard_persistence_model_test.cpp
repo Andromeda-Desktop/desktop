@@ -562,11 +562,18 @@ namespace {
   // A saved history that cannot be read stays as it is while the user copies, and comes back once it can be read. Clear
   // all replaces it.
   void runUnreadableStore(const fs::path& root, const fs::path& keyFile) {
-    for (const std::string_view broken : {"index.log", "index.enc"}) {
-      const fs::path stateHome = root / ("unreadable-" + std::string(broken));
+    const std::string damage(200, 'x');
+    struct Case {
+      std::string name;
+      std::string_view broken;
+      bool damaged;
+    };
+    for (const auto& [name, broken, damaged] :
+         {Case{"journal", "index.log", false}, Case{"index", "index.enc", false}, Case{"damage", "index.enc", true}}) {
+      const fs::path stateHome = root / ("unreadable-" + name);
       const fs::path file = storeOf(stateHome) / broken;
       const fs::path aside = stateHome / "aside";
-      const fs::path crashed = root / ("unreadable-crashed-" + std::string(broken));
+      const fs::path crashed = root / ("unreadable-crashed-" + name);
       withStore(stateHome, keyFile, 0, [&](ClipboardService& clipboard, auto&) {
         copyText(clipboard, "one");
         copyText(clipboard, "two");
@@ -575,11 +582,12 @@ namespace {
       fs::remove_all(stateHome);
       fs::rename(crashed, stateHome);
 
-      const auto breakIt = [&] {
-        fs::rename(file, aside);
+      fs::rename(file, aside);
+      if (damaged) {
+        replaceContent(file, damage);
+      } else {
         fs::create_directory(file); // a read of it fails, for root too
-      };
-      breakIt();
+      }
       ::setenv("ANDROMEDA_STATE_HOME", stateHome.c_str(), 1);
       security::SecretStore store{std::make_unique<UnavailableSecretBackend>()};
       security::StorageKeyProvider keys{store};
@@ -588,8 +596,9 @@ namespace {
       (void)clipboard.bind(&gManager, &fakeOps(), gSeat);
       keys.configure(StorageKeySource::File, keyFile.string(), false);
       expect(settle(clipboard) && clipboard.persistenceState() != ClipboardPersistenceState::Ready,
-             "an unreadable " + std::string(broken) + " opened", 0);
+             "a store with a broken " + name + " opened", 0);
       copyText(clipboard, "three");
+      expect(damaged ? contentOf(file) == damage : fs::is_directory(file), "a copy wrote over a " + name + " it did not read", 0);
       fs::remove(file);
       fs::rename(aside, file);
       expect(textsOf(savedEntries(stateHome, keyFile, 0)) == Texts{"two", "one"}, "a copy replaced an unread history", 0);
@@ -597,10 +606,12 @@ namespace {
       expect(settle(clipboard) && textsOf(entriesOf(clipboard)) == Texts{"three", "two", "one"},
              "the history did not come back", 0);
       expect(savedEntries(stateHome, keyFile, 0) == entriesOf(clipboard), "the copy was not saved with it", 0);
+      expect(std::ranges::distance(fs::directory_iterator(storeOf(stateHome) / "entries")) == 3,
+             "a copy deleted what an unread history holds", 0);
     }
 
-    const fs::path stateHome = root / "unreadable-index.enc";
-    replaceContent(storeOf(stateHome) / "index.enc", std::string(200, 'x'));
+    const fs::path stateHome = root / "unreadable-index";
+    replaceContent(storeOf(stateHome) / "index.enc", damage);
     ::setenv("ANDROMEDA_STATE_HOME", stateHome.c_str(), 1);
     security::SecretStore store{std::make_unique<UnavailableSecretBackend>()};
     security::StorageKeyProvider keys{store};

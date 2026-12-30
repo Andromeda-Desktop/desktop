@@ -2619,7 +2619,7 @@ void ClipboardService::finishPersist(const PersistResult& result) {
   for (const auto& id : result.payloadIds) {
     m_queuedPayloads.erase(id);
   }
-  if (m_journal &&m_journal->at == result.journal) {
+  if (m_journal && m_journal->at == result.journal) {
     m_journal->bytes = result.journalBytes;
   }
   m_storageKeyProvider.noteEncryptedDataExists();
