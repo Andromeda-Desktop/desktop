@@ -2,6 +2,7 @@
 #include "notification/notification_manager.h"
 #include "notification_history_test_utils.h"
 #include "util/string_utils.h"
+#include "tests/test_main.h"
 
 #include <deque>
 #include <exception>
@@ -64,7 +65,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(notification_history_utf8) {
   bool ok = true;
 
   // 2-byte: split at boundary

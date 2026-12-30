@@ -8,6 +8,7 @@
 #include "shell/osk/osk_model.h"
 #include "shell/osk/osk_view.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/controls/image.h"
 
 #include <cstdint>
@@ -76,7 +77,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(osk_render) {
   // The keyboard stands still at its place in every picture.
   MotionService::instance().setEnabled(false);
   i18n::Service::instance().init("en");

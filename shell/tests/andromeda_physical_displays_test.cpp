@@ -1,6 +1,7 @@
 #include "compositors/andromeda/andromeda_output_backend.h"
 #include "compositors/andromeda/andromeda_runtime.h"
 #include "test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <cstring>
@@ -128,7 +129,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(andromeda_physical_displays) {
   Server server;
   AndromedaRuntime runtime;
   const auto drives = [&runtime] { return compositors::andromeda::drivesPhysicalDisplays(runtime); };

@@ -1,11 +1,12 @@
 #include "shell/osd/screen_flash.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <vector>
 
 // However fast alerts come, no second holds a third flash: three per second can start a seizure.
-int main() {
+TEST_MAIN(screen_flash_limit) {
   using namespace std::chrono_literals;
   const std::chrono::steady_clock::time_point start{std::chrono::hours(1)};
 

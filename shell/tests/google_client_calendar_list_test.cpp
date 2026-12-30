@@ -1,4 +1,5 @@
 #include "calendar/google_calendar_list.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <nlohmann/json.hpp>
@@ -20,7 +21,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(google_client_calendar_list) {
   bool ok = true;
   ok = expectSelected(
            nlohmann::json{{"id", "checked@example.com"}, {"selected", true}}, true,

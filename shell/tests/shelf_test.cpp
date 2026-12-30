@@ -11,6 +11,7 @@
 #include "shelf/shelf_store.h"
 #include "tests/async_file_wait.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "tests/test_deferred.h"
 #include "util/file_utils.h"
 
@@ -287,7 +288,7 @@ namespace {
   }
 }
 
-int main() {
+TEST_MAIN(shelf) {
   using namespace shelf;
   namespace fs = std::filesystem;
   recentTests();
@@ -418,4 +419,5 @@ int main() {
   storeTests();
   unbuiltPanelTests();
   driveTests();
+  return 0;
 }

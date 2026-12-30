@@ -3,6 +3,7 @@
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_places.h"
 #include "shell/settings/settings_sidebar.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -24,7 +25,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(settings_pages) {
   for (const auto& descriptor : settingsSectionDescriptors()) {
     int parts = 0;
     for (const auto& part : settingsParts()) {

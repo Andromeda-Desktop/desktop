@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Owns org.freedesktop.portal.Desktop on the bus in DBUS_SESSION_BUS_ADDRESS with only the FileChooser. SaveFile picks
-argv[1]/<the name it was offered> and prints "SaveFile <name>"; OpenFile picks the files argv[2:]."""
+argv[1]/<the name it was offered> and prints "SaveFile <name>"; OpenFile picks
+the files argv[2:], or the folder argv[1] when it is asked for one."""
 import sys
 
 import dbus
@@ -18,7 +19,7 @@ class Chooser(dbus.service.Object):
 
     @dbus.service.method("org.freedesktop.portal.FileChooser", in_signature="ssa{sv}", out_signature="o", sender_keyword="sender")
     def OpenFile(self, parent, title, options, sender=None):
-        return self.pick(sys.argv[2:], options, sender)
+        return self.pick([sys.argv[1]] if options.get("directory") else sys.argv[2:], options, sender)
 
     def pick(self, files, options, sender):
         path = f"/org/freedesktop/portal/desktop/request/{sender[1:].replace('.', '_')}/{options['handle_token']}"

@@ -4,6 +4,7 @@
 
 #include "dbus/andromeda/session_outdated.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cstdint>
@@ -27,7 +28,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(session_outdated) {
   using session_outdated::cameAfter;
   using session_outdated::kernelModulesGone;
   using session_outdated::mapsReplacedLibrary;

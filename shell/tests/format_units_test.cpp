@@ -1,4 +1,5 @@
 #include "system/format_units.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <print>
@@ -16,7 +17,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(format_units) {
   using FormatUnits::ByteRateLabelStyle;
   using FormatUnits::DecimalByteRateUnit;
 

@@ -1,6 +1,7 @@
 // App menu commands for the launcher: only visible, enabled leaves, with the menus above them as the path.
 #include "dbus/appmenu/dbus_menu_client.h"
 #include "launcher/menu_provider.h"
+#include "tests/test_main.h"
 
 #include <iostream>
 
@@ -23,7 +24,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(menu_provider) {
   bool ok = true;
   DbusMenuNode separator = item(5, "");
   separator.separator = true;

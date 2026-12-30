@@ -2,6 +2,7 @@
 
 #include "security/secure_key.h"
 #include "tests/test_deferred.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <array>
@@ -471,7 +472,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(calendar_credential_store) {
   if (!security::initializeSecurityPrimitives()) {
     std::println(stderr, "calendar_credential_store_test: sodium initialization failed");
     return 1;

@@ -2,6 +2,7 @@
 // engine out of a Firefox profile.
 #include "launcher/web_links.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdint>
 #include <string>
@@ -42,7 +43,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(web_links) {
   // Addresses, with the scheme they need.
   TEST_CHECK(webAddress("github.com") == "https://github.com");
   TEST_CHECK(webAddress(" GitHub.com/Andromeda-Desktop ") == "https://GitHub.com/Andromeda-Desktop");

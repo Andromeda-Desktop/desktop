@@ -1,7 +1,8 @@
 #include "dbus/systemd/systemd_unit_name.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
-int main() {
+TEST_MAIN(systemd_unit_name) {
   // Names seen on a live session (2026-11-04) and in systemd.io/DESKTOP_ENVIRONMENTS.
   TEST_CHECK(appIdFromUnit("app-zen\\x2dbrowser@2c01d14fe47d4753b986d4be228a8f7f.service") == "zen-browser");
   TEST_CHECK(appIdFromUnit("app-com.sampurna.ai.news@2c01d14f.service") == "com.sampurna.ai.news");

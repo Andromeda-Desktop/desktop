@@ -1,5 +1,6 @@
 #include "shell/auth/logo_motion.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cmath>
@@ -13,7 +14,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(logo_motion) {
   TEST_CHECK(near(logoDurationMs(false), 4728, 2));
   TEST_CHECK(near(logoDurationMs(true), 9438, 2));
 

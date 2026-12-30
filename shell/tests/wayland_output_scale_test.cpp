@@ -3,6 +3,7 @@
 // awareness, anisotropy rejection, and single-value recomputation on update.
 
 #include "wayland/output_scale.h"
+#include "tests/test_main.h"
 
 #include <print>
 
@@ -26,7 +27,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(wayland_output_scale) {
   using namespace wayland;
 
   // Factor -> /120 numerator quantization.

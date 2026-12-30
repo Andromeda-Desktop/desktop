@@ -1,8 +1,9 @@
 #include "shell/lockscreen/password_pause.h"
 
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
-int main() {
+TEST_MAIN(password_pause) {
   using namespace std::chrono_literals;
   PasswordPause pause;
   TEST_CHECK(pause.left(5s) == 0s);

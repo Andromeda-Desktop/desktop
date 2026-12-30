@@ -2,11 +2,12 @@
 #include "models/launcher_entries.h"
 #include "shell/live_activity.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <limits>
 #include <string>
 
-int main() {
+TEST_MAIN(launcher_entries) {
   using Shown = std::map<std::string, float>;
   constexpr auto kChrome = "application://Google-Chrome.desktop";
   TEST_CHECK(LauncherEntries::appId(kChrome) == "google-chrome");

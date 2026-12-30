@@ -149,10 +149,13 @@ public:
   // Version 35: the glass of a mask is the clock role's, readable with nothing under it.
   [[nodiscard]] bool shapesGlass() const noexcept;
   // Version 35: what stands in front of the mask, `alpha` of width x height stretched over its rect; empty = nothing.
-  // Kept until replaced or the mask is removed. Applies on the next commit, like the mask.
-  bool setGlassMaskFront(wl_shm* shm, std::span<const std::uint8_t> alpha, int width, int height);
+  // It casts a soft shadow on the glass (glassFront); `scale`: pixels per surface px. Kept until replaced or the mask is
+  // removed. Applies on the next commit, like the mask.
+  bool setGlassMaskFront(wl_shm* shm, std::span<const std::uint8_t> alpha, int width, int height, float scale);
   // Version 37: how much of the mask's glass shows, 0 to 1. Kept until replaced. Applies on the next commit.
   bool setGlassMaskOpacity(float opacity);
+  // Version 39: the mask's glass from 0, clear, to 1, frosted. Kept until replaced. Applies on the next commit.
+  bool setGlassMaskFrost(float frost);
   // dsk_surface_v1.glass_mask_ink (v35): the ink of text beside the mask, white until the first call.
   void setOnGlassMaskInk(std::function<void(glass::Ink ink, bool animate)> callback) {
     m_onGlassMaskInk = std::move(callback);

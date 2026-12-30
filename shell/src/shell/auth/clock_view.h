@@ -65,6 +65,8 @@ struct ClockState {
   bool orbit = false;
   // Glass material: the compositor draws the digits as glass (clockGlassMask); where it does not, they show as ink.
   bool clockGlass = false;
+  // Its glass from 0, clear, to 1, frosted.
+  float clockFrost = 0.0F;
   // Live and breathing styles: the weight or width follows the seconds.
   bool clockBreathes = false;
   // Digits each as wide as the font draws them, where the time may move as it changes.

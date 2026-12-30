@@ -1,6 +1,7 @@
 // The From Wallpaper accent: the image's dominant saturated hue, legible under white text.
 
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "theme/accent_pick.h"
 #include "theme/contrast.h"
 
@@ -32,7 +33,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(accent_pick) {
   const Color orange(240, 140, 40);
   const Color sky(90, 170, 240);
 

@@ -1,5 +1,6 @@
 #include "shell/network/enterprise_failure.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <optional>
 #include <string_view>
@@ -18,7 +19,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(enterprise_failure) {
   // A refused password names the method that was tried and leads to the next one.
   {
     const auto note = describeFailure(failed(EapMethod::Peap, JoinFailureKind::Rejected), true);

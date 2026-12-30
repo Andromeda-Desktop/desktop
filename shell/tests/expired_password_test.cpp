@@ -1,5 +1,6 @@
 #include "auth/expired_password.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <deque>
 #include <optional>
@@ -86,7 +87,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(expired_password) {
   newPasswordUnlocks();
   typoAndRefusalAskAgain();
   leavingKeepsTheLockAndThePassword();

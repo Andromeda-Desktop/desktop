@@ -1,4 +1,5 @@
 #include "shell/settings/speaker_sound.h"
+#include "tests/test_main.h"
 
 #include <print>
 #include <random>
@@ -12,7 +13,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(speaker_sound) {
   int failures = 0;
   const auto s = settings::parseSpeakerStatus(
       "enabled=1\nsource=Dolby\nprofile=movie\nloudness=6.5\nbass=3\nieq=balanced\nwidth=0.3\nprofiles=music,movie\n"

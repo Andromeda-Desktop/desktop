@@ -1,4 +1,5 @@
 #include "notification/notification_manager.h"
+#include "tests/test_main.h"
 
 #include <iostream>
 #include <string>
@@ -16,7 +17,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(notification_popup) {
   bool ok = true;
 
   ok &= check(normalizeNotifyExpireTimeout(-1, Urgency::Critical) == 0, "a critical notification with the default timeout never expires");

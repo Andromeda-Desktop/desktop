@@ -31,6 +31,7 @@ private:
   struct State {
     std::vector<wallpaper_wire::Selection> outputs;
     wallpaper_wire::Selection all;
+    wallpaper_wire::Selection lock;
     std::string fillMode;
     std::vector<wallpaper_wire::Favorite> favorites;
     bool lightMode = false;
@@ -40,6 +41,7 @@ private:
 
   [[nodiscard]] State state() const;
   [[nodiscard]] wallpaper_wire::Selection selection(const std::string& connector) const;
+  [[nodiscard]] wallpaper_wire::Selection lockSelection() const;
   [[nodiscard]] std::vector<wallpaper_wire::Selection> outputSelections() const;
   [[nodiscard]] std::string fillMode() const;
   [[nodiscard]] std::vector<wallpaper_wire::Favorite> favorites() const;
@@ -52,6 +54,7 @@ private:
   void addFavorite(const std::string& output, const std::string& path);
   void removeFavorite(const std::string& path);
   void setView(const std::string& sort, bool flatten);
+  void setFolder(const std::string& output, const std::string& path);
 
   ConfigService& m_config;
   std::function<const std::vector<WaylandOutput>&()> m_outputs;

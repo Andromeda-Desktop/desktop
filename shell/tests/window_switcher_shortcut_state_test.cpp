@@ -1,6 +1,7 @@
 #include "core/input/key_modifiers.h"
 #include "shell/switcher/window_switcher_shortcut_state.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 namespace {
 
@@ -111,7 +112,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(window_switcher_shortcut_state) {
   testRealReleaseConfirmsAfterModifiersClear();
   testInputMethodReleaseDoesNotConfirmRestoredModifier();
   testPhysicalReleaseDuringPendingCheckConfirms();
