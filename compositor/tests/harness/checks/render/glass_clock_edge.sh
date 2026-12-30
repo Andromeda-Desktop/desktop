@@ -55,9 +55,12 @@ for grey in 00 1a 33 4d 66 80 99 b3 cc e6 ff; do
   face=$({ echo "$back"; red 200 100; } | contrast)
   left=$(for x in {98..112}; do red "$x" 100; done | contrast)
   top=$(for y in {38..52}; do red 200 "$y"; done | contrast)
-  echo "over $grey: face $face, left edge $left, top edge $top"
+  low=$(for x in {98..112}; do red "$x" 142; done | contrast)
+  bottom=$(for y in {148..162}; do red 200 "$y"; done | contrast)
+  foot=$({ echo "$back"; red 200 142; } | contrast)
+  echo "over $grey: face $face, at the foot $foot, left edge $left, at the foot $low, top edge $top, bottom edge $bottom"
   at_least "$face" 2.1 || { echo "the face stands out only $face:1 over $grey"; exit 1; }
-  for edge in "$left" "$top"; do
+  for edge in "$left" "$top" "$low" "$bottom"; do
     at_least "$face" 3 || at_least "$edge" 3 || { echo "an edge stands out only $edge:1 over $grey"; exit 1; }
   done
 done

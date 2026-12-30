@@ -271,6 +271,8 @@ private:
   [[nodiscard]] bool here() const noexcept { return !m_away && !m_leavingTimer.active(); }
   // Face and fingerprint of a held lock on or off, by the settings and by who is at the screen.
   void syncBiometrics();
+  // Hides a password shown by its button on every display.
+  void endPeeks();
   void dropAuthentication();
   void requirePassword(PasswordRequirement::Reason reason);
   // Stops face and fingerprint in a held lock once a password is required, else arms the timer for its age limit.

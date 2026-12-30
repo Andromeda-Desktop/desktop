@@ -121,6 +121,9 @@ std::vector<LockCards::ChipText> LockCards::chipTexts() const {
   if (m_data.phone.has_value()) {
     chips.push_back({"device-mobile", std::format("{} · {} %", m_data.phone->name, m_data.phone->battery)});
   }
+  if (!m_data.batteryLow.empty()) {
+    chips.push_back({"battery-1", m_data.batteryLow});
+  }
   if (!m_data.charging.empty()) {
     chips.push_back({"battery-charging", m_data.charging});
   }

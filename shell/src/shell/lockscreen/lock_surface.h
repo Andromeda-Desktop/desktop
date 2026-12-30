@@ -17,6 +17,7 @@
 #include "shell/auth/auth_chrome.h"
 #include "shell/auth/auth_clock.h"
 #include "shell/auth/auth_column.h"
+#include "shell/auth/password_peek.h"
 #include "shell/auth/clock_glass_sync.h"
 #include "shell/auth/clock_placer.h"
 #include "shell/auth/clock_style.h"
@@ -71,7 +72,7 @@ struct SessionAction;
 
 class LockscreenWidgetsHost;
 
-inline constexpr float kLockTransitionDurationMs = 1500.0F;
+inline constexpr float kLockTransitionDurationMs = 800.0F;
 // The way back is short: the user is already let in, and the desktop takes no input until it ends.
 inline constexpr float kUnlockTransitionDurationMs = 200.0F;
 inline constexpr float kLockTransitionEdgeSmoothness = 0.3F;
@@ -208,6 +209,14 @@ public:
   // the receiver takes the key up on the next loop turn.
   void setOnScreenKey(std::function<void(const KeyboardEvent&)> key) { m_onScreenKey = std::move(key); }
   void onKeyboardEvent(const KeyboardEvent& event);
+  // True when the key was for a button or an open menu: Tab, and the keys that work on the focused one. It comes before
+  // every other meaning of the key, so Enter on a button never sends the password.
+  bool onChromeKey(const KeyboardEvent& event);
+  // A key came up: it may have held the button that shows the password.
+  void onKeyReleased(std::uint32_t key) { m_peek.keyReleased(key); }
+  // Hides the password, and does not wait for a frame the display may never ask for: a copy of what the lock screen
+  // showed last (sleep, the fade to the desktop) has no letter of it.
+  void endPeek() { m_peek.end(); }
   [[nodiscard]] wl_output* output() const noexcept { return m_output; }
   void syncOutputScale(std::int32_t bufferScale, std::uint32_t configuredScaleNumerator);
   [[nodiscard]] Node* widgetLayer() noexcept { return m_widgetLayer; }
@@ -322,6 +331,15 @@ private:
   void restartUnlockIdle();
   // Pointer press on the session button or its menu; true when the chrome took the press.
   bool handleChromePress(float x, float y);
+  // Does what a press on that control of the chrome does; false = there is none, and no menu closed.
+  bool pressChrome(AuthChrome::Hit hit);
+  void closeChromeMenus();
+  // The controls of the Picture layout's row.
+  void fillChromeRow(AuthChrome::State& chrome, bool chromeShown) const;
+  // The column goes, and what is open beside it in the row's layout.
+  void rest();
+  // The row comes and goes with the column; in the other layouts the chrome stays.
+  void syncChromeShown();
   void attachKeyboard();
   void configureKeyboard();
   // Runs the held key's repeat, and waits for the next one.
@@ -363,6 +381,9 @@ private:
   LockTimerCard m_timerCard;
   // Session button + power menu (rulebook 9.15): Sleep, Restart, Shut down; switch user.
   AuthChrome m_chrome;
+  PasswordPeek m_peek;
+  // The last frame drawn has the password in plain letters.
+  bool m_plainOnScreen = false;
   LockAlert m_alert;
   // Drawn inside the lock surface: nothing of another surface shows over a lock.
   OskOverlay m_keyboard;

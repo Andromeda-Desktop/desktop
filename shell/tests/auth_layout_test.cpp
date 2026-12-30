@@ -247,7 +247,7 @@ TEST_MAIN(auth_layout) {
     TEST_CHECK(!placeAuth(in).clock);
     in.spot = spot;
     const AuthPlacement p = placeAuth(in);
-    TEST_CHECK(p.clock && p.columnRests && p.sheet.empty() && !p.chrome);
+    TEST_CHECK(p.clock && p.columnRests && p.sheet.empty() && p.chrome);
     TEST_CHECK(near(p.clockX, 700) && near(p.clockY, 180) && near(p.clockSize, 400));
     TEST_CHECK(near(p.date.x + p.date.w * 0.5F, 820) && near(p.date.y, 140) && !p.dateDark && p.dateHalo == 0.0F);
     TEST_CHECK(near(p.capsule.w, 312) && near(p.capsule.h, 48) && near(p.capsule.x + 156, 640));

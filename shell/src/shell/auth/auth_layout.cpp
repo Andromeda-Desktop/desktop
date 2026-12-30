@@ -384,7 +384,6 @@ namespace {
     const float footTop = p.capsule.y - (kFieldHead + 120.0F) * s;
     p.foot = {0.0F, snap(footTop), in.sw, in.sh - snap(footTop)};
     p.footShade = 0.45F;
-    p.chrome = in.pointerMoved;
     placeChrome(p, in, s);
     return p;
   }
@@ -582,6 +581,9 @@ AuthPlacement placeAuth(const AuthPlacementInput& full) noexcept {
       : in.layout == AuthLayout::Picture            ? placePicture(in, s)
                                                     : placeCentered(in, s);
   p.outputH = full.sh;
+  if (p.foot.h > 0.0F) {
+    p.foot.h = full.sh - p.foot.y; // beside the on-screen keyboard too
+  }
   p.keyboardTop = full.keyboardTop;
   if (keyboard) {
     placeChrome(p, full, s);
@@ -608,6 +610,10 @@ float pictureFootShade(
   // The hint's two lines and the owner's message.
   const float foot = place.capsule.bottom() + 12.0F * s;
   add({cx - textW * 0.5F, foot, textW, (4.0F * kFootLine + 8.0F) * s}, lock_ink::ink2());
+  // The row along the foot (AuthChrome): people and session at its start, battery and power at its end.
+  const float rowTop = sh - 58.0F * s;
+  add({0.0F, rowTop, sw * 0.3F, 40.0F * s}, lock_ink::ink1());
+  add({sw * 0.7F, rowTop, sw * 0.3F, 40.0F * s}, lock_ink::ink1());
   return authBackdropDim(kLeast, texts);
 }
 

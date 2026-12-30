@@ -60,6 +60,8 @@ public:
     std::optional<Phone> phone;
     // Charging chip text; empty while not charging.
     std::string charging;
+    // Picture layout: the low battery chip ("Battery low · 8%"); empty = not low.
+    std::string batteryLow;
     // Battery percent ("82%"); empty without a battery.
     std::string battery;
     // Weather widget: temperature ("18°") and short description; empty without weather data.

@@ -482,6 +482,7 @@ Application::Application()
                     m_lockScreen.onDepthMasksChanged();
                     m_lockscreenWidgetsController.onDepthMasksChanged();
                     m_desktopWidgetsController.onDepthMasksChanged();
+                    m_greeterSync.onDepthMasksChanged();
                   },
           }
       )) {

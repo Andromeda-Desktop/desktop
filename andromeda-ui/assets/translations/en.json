@@ -2765,6 +2765,14 @@
       "shutdown": "Shut Down…",
       "sleep": "Sleep"
     },
+    "row": {
+      "keyboard": "On-screen keyboard",
+      "layout": "Keyboard layout",
+      "other-people": "Other people",
+      "power": "Power",
+      "session": "Session",
+      "show-password": "Show password while held"
+    },
     "call": {
       "answer-on-phone": "Answer on phone",
       "decline": "Decline",
