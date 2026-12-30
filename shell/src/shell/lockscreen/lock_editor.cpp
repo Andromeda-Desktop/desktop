@@ -205,7 +205,7 @@ void LockEditor::open(std::optional<editor::Tab> tab, bool fromDesktop) {
   m_left.reset();
   m_opened = m_draft;
   m_run.clear();
-  m_tab = tab;
+  m_tab = tab == editor::Tab::Text ? editor::Tab::Clock : tab;
   m_allFonts = false;
   m_layouts = false;
   m_shelf = std::make_unique<editor::PictureShelf>(
