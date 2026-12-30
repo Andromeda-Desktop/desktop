@@ -195,7 +195,8 @@ def build_reverse_deps(root, mc, modules, apps, real_edges):
     for src_path, dst_target in real_edges:
         src = refine_module(src_path, root, mc, is_full_path=False)
         dst = refine_module(dst_target, root, mc, is_full_path=True)
-        if src and dst and dst != src:
+        # subprojects/ holds only links for the one build of the packages.
+        if src and dst and dst != src and src != "subprojects":
             deps.setdefault(src, set()).add(dst)
     rdeps = collections.defaultdict(set)
     for mod, mod_deps in deps.items():
