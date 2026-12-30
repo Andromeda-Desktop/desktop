@@ -1,0 +1,9 @@
+module = "system"
+platforms = ["linux"]
+release_group = "models"
+requires_session_restart = false
+status = "active"
+
+[package_name]
+arch = "andromeda-depth-model"
+deb = "andromeda-depth-model"

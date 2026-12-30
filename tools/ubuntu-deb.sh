@@ -90,11 +90,10 @@ DOCKER
 # Packages from our apt repo that the distro lacks (tools/deb-xwayland-satellite.sh).
 mkdir -p "$OUT/extra"
 cp "$(dirname "$OUT")/xwayland-satellite-$VERSION"/*.deb "$OUT/extra/" 2> /dev/null || true
-# ANDROMEDA_ONLY="shell" (a unit release): only those units' debs stay, are installed and get published; the PKGBUILD
-# names them, a deb being its package name without -git.
+# ANDROMEDA_ONLY keeps only the selected units' debs.
 ONLY_DEBS=
 [[ -z ${ANDROMEDA_ONLY:-} ]] ||
-  ONLY_DEBS=$(cd "$ROOT/pkg" && ANDROMEDA_ONLY="$ANDROMEDA_ONLY" bash -c 'source PKGBUILD > /dev/null; echo "${pkgname[@]%-git}"')
+  ONLY_DEBS=$(python3 "$ROOT/tools/app_definition.py" packages deb --group core $ANDROMEDA_ONLY)
 LINK_REPO=https://github.com/Andromeda-Desktop/desktop/releases/latest/download
 [[ $VERSION == [0-9]* ]] || LINK_REPO=https://github.com/Andromeda-Desktop/desktop/releases/download/debian
 status=0
@@ -126,13 +125,25 @@ docker run --rm --network host --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT:/o" -v 
   [ -z "$ANDROMEDA_APP$ONLY_DEBS" ] || echo "deb [signed-by=/o/src/andromeda-release.asc] $LINK_REPO ./" > /etc/apt/sources.list.d/andromeda.list
   apt-get -o Acquire::Retries=5 update
   if [ -n "$ANDROMEDA_APP" ]; then
-    debs=$(ls /o/andromeda-"$ANDROMEDA_APP"_*.deb 2> /dev/null)
-    [ "$ANDROMEDA_APP" != libdesk ] || debs="$debs $(ls /o/andromeda-kit_*.deb /o/andromeda-files_*.deb /o/andromeda-terminal_*.deb /o/andromeda-player_*.deb /o/andromeda-viewer_*.deb /o/andromeda-calculator_*.deb /o/andromeda-time_*.deb /o/andromeda-store_*.deb /o/andromeda-editor_*.deb /o/andromeda-notes_*.deb /o/andromeda-markup_*.deb /o/andromeda-wallpaper_*.deb)"
+    selection=$ANDROMEDA_APP
+    [ "$selection" != libdesk ] || selection=group:libdesk
+    names=$(python3 tools/app_definition.py packages deb "$selection") || exit 12
+    for name in $names; do
+      debs+=" $(ls /o/"$name"_*.deb)" || exit 12
+    done
   else
     debs=$(ls /o/*.deb /o/extra/*.deb 2> /dev/null | grep -v "/andromeda_\|/andromeda-dbgsym_")
     # The shell needs andromeda-markup, which needs libdesk: their empty debs of this build stand in for the real ones,
     # which release.yml builds beside the core. Its gate checks the dependency against the merged repository.
-    [ -z "$ANDROMEDA_CORE" ] || debs=$(echo "$debs" | grep -v "/andromeda-\(files\|player\|viewer\|calculator\|editor\|time\|store\|notes\|wallpaper\|terminal\)_")
+    if [ -n "$ANDROMEDA_CORE" ]; then
+      names=$(python3 tools/app_definition.py separate-apps deb) || exit 12
+      kept=
+      for deb in $debs; do
+        name=${deb##*/}
+        [[ " $names " == *" ${name%%_*} "* ]] || kept+=" $deb"
+      done
+      debs=$kept
+    fi
   fi
   apt-get install -y -qq $debs 2>&1 | tee /o/install.log || exit 12
 ' || status=$?

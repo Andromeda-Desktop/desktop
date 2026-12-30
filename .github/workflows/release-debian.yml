@@ -81,10 +81,15 @@ jobs:
           out=$HOME/.cache/andromeda-ubuntu
           shopt -s nullglob
           mkdir apt
+          if [[ -d packaging/units ]]; then
+            apps=$(python3 tools/app_definition.py packages deb group:libdesk)
+          else
+            apps=$(ANDROMEDA_APP=libdesk bash -e -c 'source pkg/PKGBUILD; echo "${pkgname[@]%-git}"')
+          fi
           for deb in "$out"/deb-testing/*.deb "$out"/xwayland-satellite-testing/*.deb "$RUNNER_TEMP"/link/*.deb; do
             name=$(basename "$deb")
             # Core release: the apps publish on their own tags (release-apps).
-            [[ ! $name =~ ^andromeda-(files|player|viewer|calculator|editor|time|store|notes|markup|wallpaper|terminal|kit|libdesk)_ ]] || continue
+            [[ " $apps " != *" ${name%%_*} "* ]] || continue
             cp "$deb" "apt/${name//:/.}"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -24,6 +24,9 @@ on:
       - tools/macos/**
       - tools/stage-macos.py
       - tools/app_definition.py
+      - apps/*/app.toml
+      - docs/modules.toml
+      - packaging/units/**
       - tools/tests/player_macos_test.sh
       - system/crates/andromeda-app-updater/**
       - .github/actions/macos-tools/**

@@ -7,7 +7,8 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t
 export FIXTURE=$work PATH=$work/bin:$PATH GITHUB_REPOSITORY=test/desktop RELEASE_GPG_KEY=test
 mkdir -p "$work/bin" "$work/repo/tools" "$work/releases/"{repo,debian} "$work/locks" "$work/runs"
 touch "$work/releases/"{repo,debian}/Packages
-cp "$tools/"{app-release-version,collect-artifacts,publish-lock,release-assets,release-coordinated,release-notes,release-publish,repo-publish}.sh "$tools/repo-check.py" "$work/repo/tools/"
+cp "$tools/"{app-release-version,collect-artifacts,publish-lock,release-assets,release-coordinated,release-notes,release-publish,repo-publish}.sh \
+  "$tools/"{app_definition,repo-check}.py "$work/repo/tools/"
 
 cat > "$work/bin/gh" <<'GH'
 #!/usr/bin/env python3
@@ -167,6 +168,41 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$work/bin/sleep"
 chmod +x "$work/bin/"*
 
 cd "$work/repo"
+mkdir -p apps/editor docs packaging/units
+printf '[modules]\napps = {}\n' > docs/modules.toml
+printf "first_app = 'editor'\nearly_apps = []\n" > meson.build
+printf "option('parts', choices: ['editor'])\n" > meson_options.txt
+cat > apps/editor/app.toml <<'TOML'
+id = "dev.andromeda.Example"
+platforms = ["linux"]
+release_group = "libdesk"
+requires_session_restart = false
+status = "active"
+[package_name]
+arch = "example-editor"
+deb = "example-editor"
+TOML
+cat > packaging/units/kit.toml <<'TOML'
+module = "apps"
+platforms = ["linux"]
+release_group = "libdesk"
+requires_session_restart = true
+status = "active"
+[package_name]
+arch = "example-kit"
+deb = "example-kit"
+TOML
+cat > packaging/units/libdesk.toml <<'TOML'
+module = "apps"
+platforms = ["linux"]
+release_group = "libdesk"
+requires_session_restart = false
+status = "deprecated"
+replaced_by = "kit"
+[package_name]
+arch = "example-libdesk"
+deb = "example-libdesk"
+TOML
 git init -q -b main
 git init -q --bare "$work/origin"
 git remote add origin "$work/origin"

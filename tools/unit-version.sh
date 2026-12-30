@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The version of a release unit (core, or an app: files, player, viewer, calculator, editor, time, store, notes, markup, wallpaper, terminal); never written by hand.
+# The version of a release unit comes from its tags.
 # A release build sets ANDROMEDA_VERSION from its tag. Any other build is the unit's last tag plus the commit count,
 # which sorts above that release and below the next one (pacman and apt): 2026.11.1.r15800.
 #   tools/unit-version.sh UNIT        print the version
@@ -11,11 +11,11 @@ cd "$(dirname "$0")/.."
 prefix=$([[ $unit == core ]] && echo v || echo "$unit-v")
 # The core's packages release alone too (release-<unit>.yml); they share the core's counter, so each release sorts above
 # every core and unit release before it (pacman and apt compare the numbers, never the tag names).
-core_units="compositor shell portal greeter preview system greetd power"
 # libdesk and its appd module apps share one counter: they release together (tag libdesk-v*), or one app alone
 # (<app>-v*) against the libdesk ABI already published (tools/libdesk-abi.sh).
-libdesk_group="libdesk files terminal player viewer calculator editor time store notes markup wallpaper"
-if [[ " $libdesk_group " == *" $unit "* ]]; then
+group=$(python3 tools/app_definition.py group "$unit")
+if [[ $group == libdesk ]]; then
+  libdesk_group=$(python3 tools/app_definition.py tag-units libdesk)
   unit=libdesk prefix=libdesk-v
 fi
 if [[ ${2:-} == next ]]; then
@@ -26,7 +26,8 @@ if [[ ${2:-} == next ]]; then
     echo "$month.$((${n:-0} + 1))"
     exit 0
   fi
-  if [[ $unit == core || " $core_units " == *" $unit "* ]]; then
+  if [[ $group == core ]]; then
+    core_units=$(python3 tools/app_definition.py tag-units core)
     n=$({ git tag -l "v$month.*"; for u in $core_units; do git tag -l "$u-v$month.*"; done; } | sed 's/.*\.//' | sort -n | tail -n 1)
   else
     n=$(git tag -l "$prefix$month.*" | sed 's/.*\.//' | sort -n | tail -n 1)

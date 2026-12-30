@@ -3,15 +3,17 @@ project('andromeda-desktop', ['c', 'cpp'], meson_version: '>=1.1',
   default_options: ['warning_level=0', 'b_ndebug=if-release'])
 
 parts = get_option('parts')
+first_app = 'files'
+early_apps = ['terminal', 'player']
 
 # Shell owns the theme and calculator defaults; Files enables libdesk before Preview asks for the static dependency.
 if 'shell' in parts
   shell = subproject('shell')
 endif
-if 'files' in parts
-  files_app = subproject('files')
+if first_app in parts
+  files_app = subproject(first_app)
 endif
-foreach app : ['terminal', 'player']
+foreach app : early_apps
   if app in parts
     subproject(app)
   endif
@@ -23,7 +25,7 @@ modules = []
 if 'shell' in parts
   modules += [[shell.get_variable('noctalia_exe'), 'andromeda-services', shell.get_variable('noctalia_calc_module')]]
 endif
-if 'files' in parts
+if first_app in parts
   preview = subproject('andromeda-preview')
   modules += [[files_app.get_variable('files_exe'), 'andromeda-preview', preview.get_variable('preview_audio_module')]]
 endif

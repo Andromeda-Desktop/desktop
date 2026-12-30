@@ -123,8 +123,17 @@ jobs:
           [[ $PREBUILT == true ]] || tools/symbols-pack.sh "$TAG" pkg core
           # The apps release on their own tags: a core build would put its version on their packages.
           mkdir -p core
+          if [[ -d packaging/units ]]; then
+            apps=$(python3 tools/app_definition.py packages arch group:libdesk)
+          else
+            apps=$(ANDROMEDA_APP=libdesk bash -e -c 'source pkg/PKGBUILD; echo "${pkgname[*]}"')
+          fi
           for package in pkg/*.pkg.tar.zst; do
-            [[ $(basename "$package") =~ ^andromeda-(files|player|viewer|calculator|editor|time|store|notes|markup|wallpaper|terminal|kit|libdesk)-git- ]] || cp "$package" core/
+            name=${package##*/}
+            for app in $apps; do
+              [[ $name != "$app"-* ]] || continue 2
+            done
+            cp "$package" core/
           done
           # Link releases on its own tags; the repository carries its latest release.
           if gh release download -R Andromeda-Desktop/link -p 'andromeda-link-[0-9]*-x86_64.pkg.tar.zst' \
