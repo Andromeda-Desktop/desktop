@@ -1525,6 +1525,10 @@ void Application::initDockAndWidgetControllers() {
   desktopRuntime.shortcuts = m_shellServices.find<ShortcutServices>();
   desktopRuntime.dirWatcher = &m_dirWatcher;
   desktopRuntime.notes = &m_notesModule->service();
+  desktopRuntime.phone = m_linkService.get();
+  desktopRuntime.notifications = &m_notificationManager;
+  desktopRuntime.thumbnails = &m_thumbnailService;
+  desktopRuntime.screenshotFolder = [this] { return screenshotSettings(m_configService.config()).directory; };
   const DesktopWidgetServices desktopWidgetServices{
       .wayland = m_wayland,
       .config = &m_configService,
@@ -1607,6 +1611,9 @@ void Application::initDockAndWidgetControllers() {
     m_liveActivity.setUnderEditor(open || m_desktopWidgetsController.isEditing());
   });
   startWaiting(*m_wallpaperDepthModule);
+  m_desktopWidgetsController.setDepthStatus([this](const std::string& picture) {
+    return m_wallpaperDepthModule->status(picture);
+  });
   m_desktopWidgetsController.setOnExitEditCallback([this, islandUnderEditor] {
     islandUnderEditor();
     DeferredCall::callLaterIfAlive(m_alive, [this] {

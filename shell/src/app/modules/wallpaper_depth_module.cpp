@@ -5,7 +5,6 @@
 #include "config/theme_settings.h"
 #include "core/log.h"
 #include "core/process/async_process_manager.h"
-#include "dbus/power/power_profiles_service.h"
 #include "lockscreen/lockscreen_settings.h"
 #include "shell/auth/clock_style.h"
 #include "system/system_monitor_service.h"
@@ -14,6 +13,7 @@
 #include "wayland/wayland_connection.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <iterator>
@@ -27,6 +27,7 @@ namespace {
   constexpr const char* kDepthHelper = "/usr/lib/andromeda/andromeda-depth";
   constexpr const char* kDepthModel = "/usr/share/andromeda/depth/depth-anything-v2-small-q7.onnx";
   constexpr std::uint64_t kDepthMinAvailableKb = 1024ULL * 1024;
+  constexpr std::chrono::seconds kMemoryRetry{30};
 } // namespace
 
 WallpaperDepthModule::WallpaperDepthModule(ConfigService& config, const WaylandConnection& wayland, Hooks hooks)
@@ -46,11 +47,7 @@ void WallpaperDepthModule::start(const Config& /*config*/) {
       [](const std::vector<std::string>& args, process::RunCallbacks callbacks, process::RunOptions options) {
         return process::AsyncProcessManager::instance().start(args, std::move(callbacks), std::move(options));
       },
-      [this] {
-        if (const PowerProfilesService* profiles = m_hooks.powerProfiles();
-            profiles != nullptr && profiles->powerSaverActive()) {
-          return false;
-        }
+      [] {
         const auto available = SystemMonitorService::availableMemoryKb();
         return available.has_value() && *available >= kDepthMinAvailableKb;
       }
@@ -74,6 +71,7 @@ void WallpaperDepthModule::start(const Config& /*config*/) {
 }
 
 void WallpaperDepthModule::stop() {
+  m_retry.stop();
   m_changed.disconnect();
   m_depth.reset();
 }
@@ -104,10 +102,17 @@ void WallpaperDepthModule::sync() {
   const bool wanted = !paths.empty();
   m_depth->setWallpapers(std::move(paths));
   m_depth->setWanted(wanted);
+  if (wanted && !m_retry.active()) {
+    m_retry.startRepeating(kMemoryRetry, [this] {
+      if (!m_depth->waiting()) {
+        m_retry.stop();
+        return;
+      }
+      m_depth->allowedChanged();
+    });
+  }
 }
 
-void WallpaperDepthModule::allowedChanged() {
-  if (m_depth != nullptr) {
-    m_depth->allowedChanged();
-  }
+std::optional<WallpaperDepth::Status> WallpaperDepthModule::status(const std::string& picture) const {
+  return m_depth != nullptr ? std::optional(m_depth->status(picture)) : std::nullopt;
 }

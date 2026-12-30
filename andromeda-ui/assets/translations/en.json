@@ -1505,6 +1505,18 @@
         "to-full": "{time} until full",
         "until-about": "Until about {time}"
       },
+      "countdown": {
+        "ago": "day ago",
+        "ago-plural": "days ago",
+        "days": "{count} day",
+        "days-plural": "{count} days",
+        "left": "day left",
+        "left-plural": "days left",
+        "none-line": "Choose it in this widget's settings",
+        "none-title": "Pick a day",
+        "weeks": "{count} week",
+        "weeks-plural": "{count} weeks"
+      },
       "day": {
         "add-account": "Add Account",
         "all-day": "All day",
@@ -1571,6 +1583,16 @@
         "tick": "Tick {line}",
         "untick": "Untick {line}"
       },
+      "phone": {
+        "away": "Not connected",
+        "away-line": "Its notifications show here once it is back",
+        "none-line": "Pair one with Link",
+        "none-title": "No phone yet",
+        "notifications": "{count} notification",
+        "notifications-plural": "{count} notifications",
+        "pair": "Open Link",
+        "quiet": "No new notifications"
+      },
       "photo": {
         "choose-another": "Choose Another",
         "choose-line": "or drop one here",
@@ -1585,6 +1607,11 @@
         "on": "{label}, on",
         "unavailable": "{label}, not available: {reason}"
       },
+      "recent": {
+        "none-line": "What you open or download shows here",
+        "none-title": "No recent files",
+        "open": "Open {name}"
+      },
       "system": {
         "cores": "{count} core",
         "cores-plural": "{count} cores",
@@ -1596,6 +1623,11 @@
         "open": "Open System",
         "up": "Up {rate}",
         "used": "{used} of {total} GB"
+      },
+      "todo": {
+        "add": "Add a task",
+        "clear": "Clear Ticked Tasks",
+        "empty": "Nothing to do"
       },
       "volume": {
         "louder": "Louder",
@@ -1655,6 +1687,10 @@
       "remove": "Remove {name}",
       "removed": "{name} removed",
       "sample": {
+        "alert-app": "Messages",
+        "alert-app-two": "Mail",
+        "alert-one": "Asha: On my way",
+        "alert-two": "Your parcel arrives today",
         "artist": "Nova Drift",
         "buds": "Buds",
         "call": "Team call",
@@ -1729,6 +1765,9 @@
         "color-2": "Color 2",
         "color2": "Color 2",
         "command": "Command",
+        "countdown-date": "Day",
+        "countdown-name": "Name",
+        "countdown-yearly": "Every year",
         "custom-color": "Custom",
         "description": "Description",
         "device": "Device",
@@ -1758,6 +1797,9 @@
         "layout": "Layout",
         "minutes": "Minutes",
         "mirrored": "Mirrored",
+        "nepali-script": "Written in",
+        "nepali-script-latin": "English",
+        "nepali-script-nepali": "नेपाली",
         "network-speed-compact": "Compact Network Speed",
         "network-speed-decimal-places": "Network Speed Decimal Places",
         "network-speed-unit": "Network Speed Unit",
@@ -1820,6 +1862,7 @@
         "stat-swap-pct": "Swap %",
         "stat2": "Stat 2",
         "title": "Title",
+        "todo-list": "List name",
         "track-color": "Track Color",
         "variant": "Style",
         "variant-default": "Default",
@@ -1881,17 +1924,22 @@
         "button": "Button",
         "calendar": "Your day",
         "clock": "Clock",
+        "countdown": "Countdown",
         "focus": "Focus",
         "graph": "Graph",
         "label": "Label",
         "month": "Month",
         "music": "Music",
+        "nepali-calendar": "Nepali calendar",
         "notes": "Notes",
+        "phone": "Phone",
         "photo": "Photo",
         "quick-buttons": "Quick buttons",
+        "recent-files": "Recent files",
         "round-visualizer": "Round visualizer",
         "sticker": "Sticker",
         "system": "System",
+        "todo": "To-do",
         "visualizer": "Visualizer",
         "volume": "Volume",
         "weather": "Weather",
@@ -1912,17 +1960,22 @@
         "button": "command run launch action script open",
         "calendar": "calendar events schedule agenda next",
         "clock": "time date digital glass",
+        "countdown": "days until exam trip birthday event date left",
         "focus": "timer countdown work break pomodoro",
         "graph": "cpu memory temperature gpu network line gauge",
         "label": "text title heading caption words",
         "month": "calendar date day today week",
         "music": "media player song album audio track",
+        "nepali-calendar": "bikram sambat bs patro month date miti",
         "notes": "note todo tasks key points reminders",
+        "phone": "link mobile battery notifications android",
         "photo": "picture image album crop frame",
         "quick-buttons": "wifi bluetooth toggles shortcuts controls",
+        "recent-files": "documents downloads screenshots last opened drag",
         "round-visualizer": "sound audio spectrum rings bars wave bloom",
         "sticker": "picture image gif drawing decoration",
         "system": "cpu processor memory ram disk network monitor",
+        "todo": "task list checklist tick reminder errands",
         "visualizer": "sound audio spectrum bars wave",
         "volume": "sound speaker microphone mute loud audio",
         "weather": "forecast temperature rain sun snow sky",
@@ -1943,7 +1996,22 @@
       "background-padding": "Padding",
       "background-radius": "Corner radius",
       "date": "Date",
+      "date-day": "Day",
+      "date-month": "Month",
+      "date-year": "Year",
       "depth": "Depth effect",
+      "depth-notes": {
+        "beside": "Drag the clock over something in front.",
+        "flat": "Nothing in this wallpaper stands out in front.",
+        "glass": "Only glass digits stand behind things.",
+        "hides": "Too much of the time would be hidden here. Move the clock a little.",
+        "making": "Finding what stands in front…",
+        "memory": "Waits for free memory.",
+        "missing": "The depth model is not installed.",
+        "still": "Works with a still picture as the wallpaper.",
+        "transparency": "Off while transparency is reduced.",
+        "unreadable": "This wallpaper cannot be read."
+      },
       "face": "Font",
       "faces": {
         "bold": "Bold",
@@ -3226,18 +3294,9 @@
     "open-in-files": "Open in Files",
     "open-link-failed": "Couldn't open the link",
     "paste-hint": "or Ctrl V",
-    "place": "Drop or Ctrl\u00a0V",
     "paste-nothing": "Nothing to paste",
     "quick-look-unavailable": "Quick Look unavailable",
     "show-in-files": "Show in Files",
-    "board": {
-      "downloads-empty": "New downloads stand here",
-      "held": "On the Shelf",
-      "held-count": "On the Shelf · {count}",
-      "held-empty": "Drop files, links or text here, or press Ctrl V",
-      "recent-empty": "Files you open or save stand here",
-      "screenshots-empty": "Your screenshots lean here"
-    },
     "browser": {
       "back": "Back (Alt+Left)",
       "indexed-only": "Indexed locations only",
@@ -3261,7 +3320,6 @@
       "copy": "Copy",
       "copy-tooltip": "Click to copy",
       "folder": "Folder",
-      "keep": "Keep on the Shelf",
       "open": "Open",
       "open-link": "Open link",
       "remove": "Remove from Shelf",
@@ -5006,10 +5064,7 @@
       "place": "Where",
       "same": "The same dock",
       "shelf": "Folders as stacks",
-      "shelf-look": "Look",
-      "shelf-look-note": "Glass shelf shows every place at once. Classic is one list with tabs.",
       "size": "Size",
-      "the-shelf": "Shelf",
       "this-screen": "Only apps on this screen",
       "trash": "Trash",
       "add": "Add",
@@ -5053,7 +5108,6 @@
     },
     "navigation": {
       "groups": {
-        "shelf": "Shelf",
         "accessibility": "Accessibility",
         "audio": "Audio",
         "authentication": "Authentication",
@@ -5408,10 +5462,6 @@
         "password-style": {
           "filled-circles": "Circles",
           "random-icons": "Random icons"
-        },
-        "shelf-design": {
-          "classic": "Classic",
-          "glass": "Glass shelf"
         },
         "window-switcher-style": {
           "carousel": "Carousel",
@@ -7081,10 +7131,6 @@
         "window-switcher-show-all-outputs": {
           "description": "Off: only windows on the display where the switcher shows",
           "label": "Windows From All Displays"
-        },
-        "shelf-design": {
-          "description": "Files on glass boards, or in one list with tabs",
-          "label": "Shelf Look"
         },
         "window-switcher-style": {
           "description": "Choose the freestanding depth carousel or the boxed compact strip",

@@ -17,9 +17,10 @@ namespace desktop_widgets {
     constexpr int kLargestSpan = 2;
 
     GridPlace bounded(const GridPlace& place, const GridSpan& size) {
+      const int first = size.fine ? -kMaxGridIndex : 0;
       return {
-          std::clamp(place.column, 0, kMaxGridIndex),
-          std::clamp(place.row, 0, kMaxGridIndex),
+          std::clamp(place.column, first, kMaxGridIndex),
+          std::clamp(place.row, first, kMaxGridIndex),
           size.quarter ? std::clamp(place.quarter, 0, 3) : 0,
       };
     }
@@ -177,11 +178,11 @@ namespace desktop_widgets {
     if (!m_footprint) {
       return size;
     }
-    if (const auto own = m_footprint(widget, screen, box)) {
-      return {
-          std::clamp(own->columns, 1, std::max(1, screen.grid.columns)),
-          std::clamp(own->rows, 1, std::max(1, screen.grid.rows))
-      };
+    if (auto own = m_footprint(widget, screen, box)) {
+      const GridSpan room = own->fine ? freeRoom(screen.grid) : GridSpan{screen.grid.columns, screen.grid.rows};
+      own->columns = std::clamp(own->columns, 1, std::max(1, room.columns));
+      own->rows = std::clamp(own->rows, 1, std::max(1, room.rows));
+      return *own;
     }
     // A widget that no longer has a footprint of its own takes the named size nearest to it.
     return namedSize(size) ? size : GridSpan(nearestSize(screen.grid, box.width, box.height));
@@ -190,10 +191,17 @@ namespace desktop_widgets {
   void WidgetLayout::layoutScreen(const LayoutScreen& screen, const std::vector<GridWidgetState*>& members) {
     for (GridWidgetState* widget : members) {
       if (auto* spot = std::get_if<GridSpot>(&widget->spot)) {
-        spot->size = spanOn(*widget, screen, spot->size, boxOf(screen.grid, spot->place, spot->size));
-        spot->place = bounded(spot->place, spot->size);
+        const GridSpan saved = spot->size;
+        spot->size = spanOn(*widget, screen, saved, boxOf(screen.grid, spot->place, saved));
+        const auto kept = [&](const GridPlace& place) {
+          // A clock from when it took whole cells, or a widget that lies in them again.
+          return bounded(
+              spot->size.fine != saved.fine ? placeFor(screen.grid, place, saved, spot->size) : place, spot->size
+          );
+        };
+        spot->place = kept(spot->place);
         if (spot->home) {
-          spot->home = bounded(*spot->home, spot->size);
+          spot->home = kept(*spot->home);
         }
       }
     }
@@ -238,8 +246,10 @@ namespace desktop_widgets {
       const float y = old->screenHeight > 0.0F ? old->cy * (screen.height / old->screenHeight) : old->cy;
       // A grid too small for the size still gives the widget a place to wait with.
       GridSpec roomy = screen.grid;
-      roomy.columns = std::max({roomy.columns, kLargestSpan, size.columns});
-      roomy.rows = std::max({roomy.rows, kLargestSpan, size.rows});
+      if (!size.fine) {
+        roomy.columns = std::max({roomy.columns, kLargestSpan, size.columns});
+        roomy.rows = std::max({roomy.rows, kLargestSpan, size.rows});
+      }
       const GridPlace wanted = placeOnScreen(screen, roomy, x, y, size).value_or(GridPlace{});
       if (const auto free = nearestFree(screen.grid, shown, size, wanted)) {
         shown.push_back({widget->id, size, *free});

@@ -13,10 +13,21 @@ const MODEL_PATCH: usize = 14;
 const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
 const DEVIATION: [f32; 3] = [0.229, 0.224, 0.225];
 
-/// Share of the picture taken as the farthest plane, and the depth above it where the foreground starts and is full.
+/// Share of the picture taken as the farthest plane.
 const FAR_SHARE: f32 = 0.02;
-const NEAR_START: f32 = 0.03;
-const NEAR_FULL: f32 = 0.08;
+/// The foreground starts at the nearest of these depths above that plane whose outline is an edge in the depth, not a
+/// slope: the sky's first, then those of a scene with a wall or a floor behind its subject. Full `NEAR_RAMP` later.
+const NEAR_FIRST: f32 = 0.055;
+const NEAR_STEP: f32 = 0.025;
+const NEAR_STEPS: usize = 28;
+const NEAR_RAMP: f32 = 0.05;
+/// An outline is an edge when the depth jumps by this much of the scene over `EDGE_REACH` model pixels, and by this
+/// share of the sharpest outline's jump.
+const EDGE_JUMP: f32 = 0.08;
+const EDGE_SHARE: f32 = 0.6;
+const EDGE_REACH: usize = 4;
+/// Less of the picture in front is a speck, more leaves nothing behind it for a clock.
+const FRONT_SHARE: std::ops::RangeInclusive<f32> = 0.005..=0.85;
 /// Guided filter that moves the coarse edge onto the picture's own edge.
 const GUIDE_RADIUS: usize = 6;
 const GUIDE_EPSILON: f32 = 1e-4;
@@ -109,7 +120,9 @@ pub fn foreground(picture: &Picture, depth: &[f32]) -> Vec<u8> {
         return vec![0; w * h];
     }
     let far = sorted[(sorted.len() as f32 * FAR_SHARE) as usize];
-    let near = |d: f32| (((d - far) / range - NEAR_START) / (NEAR_FULL - NEAR_START)).clamp(0.0, 1.0);
+    let scene: Vec<f32> = depth.iter().map(|d| (d - far) / range).collect();
+    let Some(split) = outline(&scene, model_size(w, h).0) else { return vec![0; w * h] };
+    let near = |d: f32| (((d - far) / range - split) / NEAR_RAMP + 0.5).clamp(0.0, 1.0);
 
     let mut mask = enlarge(depth, model_size(w, h), (w, h));
     for value in &mut mask {
@@ -117,6 +130,35 @@ pub fn foreground(picture: &Picture, depth: &[f32]) -> Vec<u8> {
     }
     snap_to_edges(&picture.luma(), &mut mask, w);
     mask.iter().map(|v| (((v - EDGE_LOW) / (EDGE_HIGH - EDGE_LOW)).clamp(0.0, 1.0) * 255.0).round() as u8).collect()
+}
+
+/// The depth of `scene` that parts what stands in front from what lies behind; none where depth only slopes, as in a
+/// pattern or a picture of the stars.
+fn outline(scene: &[f32], w: usize) -> Option<f32> {
+    let split = |step: usize| NEAR_FIRST + NEAR_STEP * step as f32;
+    // How far the depth jumps across each split, summed, and how often.
+    let mut jumps = [(0.0_f64, 0_u32); NEAR_STEPS];
+    let mut pair = |a: f32, b: f32| {
+        let (low, high) = (a.min(b), a.max(b));
+        let first = ((low - NEAR_FIRST) / NEAR_STEP).ceil().max(0.0) as usize;
+        for (step, (sum, count)) in jumps.iter_mut().enumerate().skip(first) {
+            if split(step) >= high {
+                break;
+            }
+            *sum += f64::from(high - low);
+            *count += 1;
+        }
+    };
+    for row in scene.chunks_exact(w) {
+        row.iter().zip(row.iter().skip(EDGE_REACH)).for_each(|(&a, &b)| pair(a, b));
+    }
+    scene.iter().zip(scene.iter().skip(EDGE_REACH * w)).for_each(|(&a, &b)| pair(a, b));
+    let jump = jumps.map(|(sum, count)| if count == 0 { 0.0 } else { (sum / f64::from(count)) as f32 });
+    let sharp = jump.iter().fold(0.0_f32, |most, &j| most.max(j));
+    (0..NEAR_STEPS).find_map(|step| {
+        let front = scene.iter().filter(|&&d| d > split(step)).count() as f32 / scene.len() as f32;
+        (jump[step] >= EDGE_JUMP.max(EDGE_SHARE * sharp) && FRONT_SHARE.contains(&front)).then(|| split(step))
+    })
 }
 
 fn enlarge(from: &[f32], (fw, fh): (usize, usize), (w, h): (usize, usize)) -> Vec<f32> {
@@ -241,6 +283,30 @@ mod tests {
             assert!(mask[(horizon - 3) * w + x] < 40, "sky is in front: {}", mask[(horizon - 3) * w + x]);
             assert!(mask[(horizon + 3) * w + x] > 215, "hill is behind: {}", mask[(horizon + 3) * w + x]);
         }
+    }
+
+    #[test]
+    fn a_subject_stands_in_front_of_the_floor_it_is_on() {
+        let (w, h) = (560, 420);
+        let (mw, mh) = model_size(w, h);
+        // A room: a far corner, a floor that comes nearer, and a thing on it.
+        let thing = |x: usize, y: usize| (mw / 3..mw / 2).contains(&x) && (mh / 4..mh * 3 / 4).contains(&y);
+        let depth: Vec<f32> = (0..mw * mh)
+            .map(|i| (i % mw, i / mw))
+            .map(|(x, y)| if thing(x, y) { 1.0 } else { 0.5 * y as f32 / mh as f32 })
+            .collect();
+        let mask = foreground(&hill(w, h, h), &depth);
+        assert!(mask[h / 2 * w + w * 5 / 12] > 215);
+        assert!(mask[h / 4 * w + w / 8] < 40, "the wall is in front: {}", mask[h / 4 * w + w / 8]);
+    }
+
+    #[test]
+    fn depth_that_only_slopes_has_no_foreground() {
+        let (w, h) = (560, 420);
+        let (mw, mh) = model_size(w, h);
+        let depth: Vec<f32> =
+            (0..mw * mh).map(|i| ((i % mw) as f32 / mw as f32).hypot((i / mw) as f32 / mh as f32)).collect();
+        assert!(foreground(&hill(w, h, h / 2), &depth).iter().all(|&v| v == 0));
     }
 
     #[test]

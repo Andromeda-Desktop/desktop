@@ -5,6 +5,7 @@
 #include "util/string_utils.h"
 
 #include <algorithm>
+#include <expected>
 #include <ctime>
 #include <string_view>
 #include <utility>
@@ -77,6 +78,58 @@ namespace desktop_cards {
       };
     }
 
+    // The oldest name wins where two notes are called alike, so the card stays with one.
+    std::filesystem::path listNote(const desk::notes::Index& index, const std::string& list) {
+      std::filesystem::path found;
+      for (const desk::notes::Row& row : index.rows()) {
+        if (row.title == list && (found.empty() || row.path < found)) {
+          found = row.path;
+        }
+      }
+      return found;
+    }
+
+    // Open tasks first, the latest on top, then the ticked ones.
+    NotesFacts readTasks(
+        const desk::notes::Index& index, const desk::notes::Store& store, const std::string& list, std::size_t rows
+    ) {
+      NotesFacts facts{.found = NotesFound::Read, .note = listNote(index, list), .title = list};
+      if (facts.note.empty()) {
+        return facts;
+      }
+      const auto document = store.load(facts.note);
+      if (!document) {
+        facts.note.clear();
+        return facts;
+      }
+      const desk::notes::Note note = desk::notes::Note::parse(document->text);
+      std::vector<NotesFactLine> ticked;
+      for (std::size_t i = note.lines().size(); i-- > 0;) {
+        const desk::notes::Line& line = note.lines()[i];
+        std::string words = line.kind == desk::notes::LineKind::Check && !line.code ? desk::notes::wordsOf(line)
+                                                                                    : std::string();
+        if (words.empty()) {
+          continue;
+        }
+        if (line.done) {
+          ++facts.ticked;
+        }
+        std::vector<NotesFactLine>& to = line.done ? ticked : facts.lines;
+        if (to.size() >= rows) {
+          facts.more += line.done ? 0 : 1;
+          continue;
+        }
+        to.push_back(factLine(facts.note, i, line.content, std::move(words), line.kind, line.done, line.when));
+      }
+      for (NotesFactLine& line : ticked) {
+        if (facts.lines.size() >= rows) {
+          break;
+        }
+        facts.lines.push_back(std::move(line));
+      }
+      return facts;
+    }
+
     NotesFacts readPoints(const desk::notes::Index& index, const std::vector<desk::notes::Row>& all, std::size_t rows) {
       NotesFacts facts{.found = NotesFound::Read};
       for (const desk::notes::Row& row : all) {
@@ -129,7 +182,26 @@ namespace desktop_cards {
     return out;
   }
 
-  std::size_t notesRows(WidgetSize size) {
+  NotesSettings taskSettingsFrom(const std::unordered_map<std::string, WidgetSettingValue>& settings) {
+    NotesSettings out{.show = NotesShow::Tasks, .note = {}, .list = i18n::tr("desktop-widgets.gallery.names.todo")};
+    if (const auto it = settings.find("list"); it != settings.end()) {
+      if (const auto* name = std::get_if<std::string>(&it->second); name != nullptr) {
+        // As a note's title reads: one line, no space around it.
+        std::string title = StringUtils::trim(*name);
+        std::ranges::replace(title, '\n', ' ');
+        if (!title.empty()) {
+          out.list = std::move(title);
+        }
+      }
+    }
+    return out;
+  }
+
+  std::size_t notesRows(WidgetSize size, NotesShow show) {
+    if (show == NotesShow::Tasks) {
+      // The field for a new one takes the foot of the card.
+      return size == WidgetSize::Large ? 9 : 3;
+    }
     switch (size) {
     case WidgetSize::Large:
       return 10;
@@ -145,6 +217,9 @@ namespace desktop_cards {
   NotesFacts readNotes(
       const desk::notes::Index& index, const desk::notes::Store& store, const NotesSettings& settings, std::size_t rows
   ) {
+    if (settings.show == NotesShow::Tasks) {
+      return readTasks(index, store, settings.list, rows);
+    }
     if (settings.show == NotesShow::One && settings.note.empty()) {
       return {.found = NotesFound::NotChosen};
     }
@@ -184,6 +259,57 @@ namespace desktop_cards {
     return facts;
   }
 
+  bool addTasks(
+      desk::notes::Index& index, desk::notes::Store& store, const std::string& list,
+      std::vector<desk::notes::CaptureLine> tasks
+  ) {
+    for (desk::notes::CaptureLine& task : tasks) {
+      task.words = desk::notes::checkLine(task.words);
+    }
+    std::erase_if(tasks, [](const desk::notes::CaptureLine& task) { return task.words.empty(); });
+    if (tasks.empty()) {
+      return false;
+    }
+    desk::notes::Capture what{.target = desk::notes::NewNote{}, .lines = tasks, .keyPoint = false};
+    std::expected<std::filesystem::path, desk::notes::Failure> written = std::unexpected(desk::notes::Failure::Missing);
+    if (std::filesystem::path note = listNote(index, list); !note.empty()) {
+      what.target = std::move(note);
+      written = desk::notes::capture(index, store, what);
+    }
+    if (!written && written.error() == desk::notes::Failure::Missing) {
+      what.target = desk::notes::NewNote{};
+      what.lines.insert(what.lines.begin(), {.words = list, .when = std::nullopt});
+      written = desk::notes::capture(index, store, what);
+    }
+    if (written) {
+      (void)index.update(*written);
+    }
+    return written.has_value();
+  }
+
+  bool clearTicked(desk::notes::Index& index, desk::notes::Store& store, const std::string& list) {
+    const std::filesystem::path path = listNote(index, list);
+    if (path.empty()) {
+      return false;
+    }
+    const auto document = store.load(path);
+    if (!document) {
+      return false;
+    }
+    const desk::notes::Note note = desk::notes::Note::parse(document->text);
+    std::string next(note.frontMatter());
+    for (const desk::notes::Line& line : note.lines()) {
+      if (line.kind != desk::notes::LineKind::Check || line.code || !line.done) {
+        next += line.content + line.ending;
+      }
+    }
+    if (!note.editable() || !store.save(path, document->text, next)) {
+      return false;
+    }
+    (void)index.update(path);
+    return true;
+  }
+
   NotesCardData notesCard(const NotesInput& input) {
     const auto notice = [](const char* title, const char* line, bool button) {
       return NotesCardData{
@@ -217,6 +343,9 @@ namespace desktop_cards {
     NotesCardData card;
     card.ready = true;
     card.title = points ? i18n::tr("desktop-widgets.cards.notes.points") : facts.title;
+    if (input.settings.show == NotesShow::Tasks && facts.lines.empty()) {
+      card.empty = i18n::tr("desktop-widgets.cards.todo.empty");
+    }
     if (facts.more > 0) {
       card.more = i18n::tr("desktop-widgets.cards.notes.more", "count", std::to_string(facts.more));
     }

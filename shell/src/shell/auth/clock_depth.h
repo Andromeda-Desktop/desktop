@@ -49,6 +49,10 @@ public:
 // does).
 class ClockDepth final : public ClockFront {
 public:
+  // What the last front() came to. Nothing: no wallpaper is asked for, or its mask is not there yet; Flat: nothing in
+  // the picture stands out in front; Beside: nothing does where the clock is; Hides: too much of the time would go.
+  enum class Answer : std::uint8_t { Nothing, Flat, Beside, Hides, Shown };
+
   explicit ClockDepth(std::filesystem::path cacheDir);
   ~ClockDepth() override;
 
@@ -58,6 +62,7 @@ public:
   void setFileWatcher(FileWatcher* files);
   [[nodiscard]] std::optional<std::vector<std::uint8_t>>
   front(const ClockBackdrop& backdrop, const GlassCoverage& coverage, const ClockFaces& faces) override;
+  [[nodiscard]] Answer answer() const;
   // A mask may have been made: the next front() looks again.
   void forget() { m_stale = true; }
 
@@ -90,6 +95,9 @@ private:
   // The cut for m_key; nullopt until the first load of it ends.
   std::optional<std::vector<std::uint8_t>> m_cut;
   std::optional<Verdict> m_verdict;
+  // Of the mask that m_cut was cut from: that there is one, and that nothing is in front anywhere in it.
+  bool m_found = false;
+  bool m_flat = false;
   std::uint64_t m_generation = 0;
   bool m_stale = false;
   std::shared_ptr<void> m_alive = std::make_shared<char>();

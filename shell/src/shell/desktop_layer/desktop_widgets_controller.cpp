@@ -669,6 +669,14 @@ void DesktopWidgetsController::setDepthWallpapersChanged(std::function<void()> c
   }
 }
 
+void DesktopWidgetsController::setDepthStatus(
+    std::function<std::optional<WallpaperDepth::Status>(const std::string& picture)> status
+) {
+  if (m_host != nullptr) {
+    m_host->setDepthStatus(std::move(status));
+  }
+}
+
 void DesktopWidgetsController::onDepthMasksChanged() {
   if (m_host != nullptr) {
     m_host->onDepthMasksChanged();

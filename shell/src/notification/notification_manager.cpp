@@ -315,6 +315,12 @@ bool NotificationManager::computeHasUnreadNotificationHistory() const noexcept {
   return std::ranges::any_of(m_history, [](const NotificationHistoryEntry& entry) { return !entry.seen; });
 }
 
+void NotificationManager::setScreenShared(bool shared) {
+  if (std::exchange(m_screenShared, shared) != shared) {
+    m_screenSharedChanged.emit();
+  }
+}
+
 int NotificationManager::addUnreadCountCallback(std::function<void()> callback) {
   const int token = m_nextCallbackToken++;
   m_unreadCountCallbacks.emplace_back(token, std::move(callback));
