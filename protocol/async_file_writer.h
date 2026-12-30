@@ -3,6 +3,8 @@
 #include <filesystem>
 #include <functional>
 #include <initializer_list>
+#include <limits>
+#include <memory>
 #include <optional>
 #include <cstdint>
 #include <string>
@@ -62,6 +64,41 @@ namespace andromeda {
   // Where a write to `path` lands: the end of its symbolic links, which need not exist. nullopt for an empty path, a
   // loop of links or a link that cannot be followed. Windows: `path` itself.
   [[nodiscard]] std::optional<std::filesystem::path> resolveWriteTarget(const std::filesystem::path& path);
+
+  // A file that holds a program's state. What is on the disk and cannot be used is never written over: a damaged file
+  // gets the name <name>.broken (.broken-2 and on) before a new one takes its place, and after a read error, or when
+  // it was never read, nothing replaces it. Copies share what was found, so a write that waits carries it too. Only
+  // write() waits for another write; every other call returns while one is on its way to the disk.
+  class StateFile {
+  public:
+    StateFile() = default; // of no file: nothing is written
+    explicit StateFile(std::filesystem::path path);
+
+    [[nodiscard]] const std::filesystem::path& path() const;
+    // The file's bytes; nullopt when there is no file, or when it cannot be read or is longer than maxBytes (logged).
+    [[nodiscard]] std::optional<std::string> read(std::size_t maxBytes = std::numeric_limits<std::size_t>::max()) const;
+    // What was read is not all it should be: not this kind of file, of an unknown version, or with a bad entry.
+    void damaged(std::string_view why) const;
+    // The caller holds all there was: read and not found damaged, or no file.
+    [[nodiscard]] bool whole() const;
+    [[nodiscard]] bool unreadable() const;
+    // The person cleared the store: no copy of its old text stays (.broken and the older .bad), and a damaged file is
+    // replaced without being kept. The copies go on the background writer, after the writes before this call; the
+    // caller writes the cleared state.
+    void removeCopies() const;
+
+    // Runs `replace`, which puts a new file at path() by a rename, once a damaged one has its other name. False when
+    // nothing was written; `replace` does not run when the old file has to stay as it is.
+    bool write(const std::function<bool()>& replace) const;
+    // writeFileReplacing in that order.
+    bool write(std::string_view text, const ReplaceOptions& options = {}) const;
+    // The same on the background writer.
+    void writeAsync(std::string text, ReplaceOptions options = {}, WriteDone done = {}) const;
+
+  private:
+    struct Shared;
+    std::shared_ptr<Shared> m_shared;
+  };
 
   // Atomic swap for conditional saves. The caller owns and verifies the displaced file before cleanup.
   // A missing destination, a cross-directory operation or an unsupported backend never replaces anything.

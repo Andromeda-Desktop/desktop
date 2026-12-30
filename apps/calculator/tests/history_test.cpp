@@ -8,6 +8,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <unistd.h>
 
@@ -66,15 +67,57 @@ int main() {
     assert(history.entries().back()->value == "1000");
   }
 
+  auto textOf = [](const fs::path& path) {
+    std::ifstream in(path);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+  };
+
   std::ofstream(file, std::ios::trunc) << "[{corrupt";
   {
     CalculatorHistory history(file);
     history.load();
     assert(runDeferredUntil([&] { return history.writable(); }));
     assert(history.entries().empty());
-    assert(!fs::exists(file));
-    assert(fs::exists(file.string() + ".bad"));
+    assert(textOf(file) == "[{corrupt");
+    history.append({.expression = "1+1"}, "2");
   }
+  barrier();
+  assert(textOf(file.string() + ".broken") == "[{corrupt");
+
+  // A bad entry beside a good one: the good one stays, and the whole old file is kept.
+  const std::string mixed = R"([{"id":1,"time":1,"expression":"2+2","locale":"C","angle":1,"radix":10,"word":64,)"
+                            R"("signed":true,"integer":false,"value":"4","pinned":false},{"id":2}])";
+  std::ofstream(file, std::ios::trunc) << mixed;
+  {
+    CalculatorHistory history(file);
+    history.load();
+    assert(runDeferredUntil([&] { return history.writable(); }));
+    assert(history.entries().size() == 1 && history.entries().front()->value == "4");
+    history.append({.expression = "3+3"}, "6");
+  }
+  barrier();
+  assert(textOf(file.string() + ".broken-2") == mixed);
+  {
+    CalculatorHistory history(file);
+    history.load();
+    assert(runDeferredUntil([&] { return history.writable(); }));
+    assert(history.entries().size() == 2 && history.entries().back()->value == "6");
+  }
+
+  // Clear history leaves nothing of an old text behind, not the copies and not a damaged file.
+  std::ofstream(file, std::ios::trunc) << "[{corrupt again";
+  std::ofstream(file.string() + ".bad") << "[older";
+  {
+    CalculatorHistory history(file);
+    history.load();
+    assert(runDeferredUntil([&] { return history.writable(); }));
+    history.append({.expression = "4+4"}, "8");
+    history.clear();
+  }
+  barrier();
+  barrier();
+  assert(textOf(file) == "[]");
+  assert(std::distance(fs::directory_iterator(state), fs::directory_iterator{}) == 1);
   fs::remove_all(state);
   return 0;
 }

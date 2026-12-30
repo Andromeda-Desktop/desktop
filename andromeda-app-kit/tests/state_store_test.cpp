@@ -1,23 +1,28 @@
 #include "app/state_store.h"
 
+#include "core/deferred_call.h"
 #include "core/timer_manager.h"
+#include "protocols/async_file_writer.h"
 #include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <cstdlib>
-#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <mutex>
 #include <print>
-#include <sys/stat.h>
+#include <sys/syscall.h>
 #include <thread>
 #include <unistd.h>
 
 namespace {
   int g_failures = 0;
+  std::mutex g_diskMutex;
+  std::condition_variable g_diskAnswers;
+  bool g_diskStuck = false;
 
   void expect(bool ok, const char* what) {
     if (!ok) {
@@ -25,7 +30,21 @@ namespace {
       ++g_failures;
     }
   }
+
+  std::string textOf(const std::filesystem::path& path) {
+    std::ifstream in(path);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+  }
 } // namespace
+
+// A disk that does not answer: the flush of a write waits while it is stuck.
+extern "C" int fsync(int fd) {
+  {
+    std::unique_lock lock(g_diskMutex);
+    g_diskAnswers.wait_for(lock, std::chrono::seconds(3), [] { return !g_diskStuck; });
+  }
+  return static_cast<int>(::syscall(SYS_fsync, fd));
+}
 
 TEST_MAIN(state_store) {
   char tmpl[] = "/tmp/desk-app-state-XXXXXX";
@@ -42,7 +61,23 @@ TEST_MAIN(state_store) {
     store.set("/window/main/maximized", true);
     expect(store.dirty(), "a change marks the store dirty");
     expect(store.flush(), "flush writes the file");
-    expect(!std::filesystem::exists(file.string() + ".tmp"), "no temp file stays after a write");
+    expect(std::distance(std::filesystem::directory_iterator(file.parent_path()), {}) == 1,
+           "no temp file stays after a write");
+  }
+  {
+    // A link stays and its target is written, under a temporary name that no other writer uses.
+    const std::filesystem::path linked = dir / "linked" / "state.json";
+    std::filesystem::create_directories(linked.parent_path());
+    std::ofstream(dir / "linked" / "real.json") << "{}";
+    std::filesystem::create_symlink("real.json", linked);
+    std::ofstream(linked.string() + ".tmp") << "another writer's";
+    StateStore store(linked);
+    store.load();
+    store.set("/linked", 1);
+    expect(store.flush(), "a change behind a link is written");
+    expect(std::filesystem::is_symlink(linked), "the link is replaced by a file");
+    expect(textOf(dir / "linked" / "real.json").contains("linked"), "the target is not written");
+    expect(textOf(linked.string() + ".tmp") == "another writer's", "a file of another writer is overwritten");
   }
   {
     StateStore store(file);
@@ -78,7 +113,38 @@ TEST_MAIN(state_store) {
     StateStore store(file);
     store.load();
     expect(store.data().empty(), "a corrupt file loads as empty state");
-    expect(std::filesystem::exists(file.string() + ".bad"), "a corrupt file is kept as .bad");
+    expect(!std::filesystem::exists(file.string() + ".broken"), "reading alone keeps no copy");
+    store.set("/sample/clicks", 4);
+    expect(store.flush(), "a change after a corrupt file is written");
+    std::ifstream kept(file.string() + ".broken");
+    expect(std::string(std::istreambuf_iterator<char>(kept), {}) == "{ not json", "the corrupt file is kept");
+    StateStore again(file);
+    again.load();
+    expect(again.get<int>("/sample/clicks", 0) == 4, "the new state loads back");
+  }
+  {
+    // Clearing leaves no copy of an older file, and a damaged one is replaced, not kept.
+    const std::filesystem::path cleared = dir / "cleared" / "state.json";
+    std::filesystem::create_directories(cleared.parent_path());
+    std::ofstream(cleared) << "{ secret";
+    std::ofstream(cleared.string() + ".bad") << "secret";
+    std::ofstream(cleared.string() + ".broken") << "secret";
+    StateStore store(cleared);
+    store.load();
+    store.removeCopies();
+    expect(store.flush(), "a cleared state is written");
+    bool removed = false;
+    andromeda::runFileOpAsync([] { return true; }, [&removed](bool) { removed = true; });
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!removed && std::chrono::steady_clock::now() < end) {
+      for (auto& call : DeferredCall::takePending()) {
+        call();
+      }
+      std::this_thread::yield();
+    }
+    expect(removed && std::distance(std::filesystem::directory_iterator(cleared.parent_path()), {}) == 1,
+           "a copy of the old state stays");
+    expect(textOf(cleared) == "{}\n", "the damaged file is not replaced");
   }
 
   {
@@ -102,25 +168,11 @@ TEST_MAIN(state_store) {
   }
 
   {
-    // A pipe at the temp path holds the write in open() until a reader comes, as a disk that does not answer.
     const std::filesystem::path stuck = dir / "stuck" / "state.json";
-    std::filesystem::create_directories(stuck.parent_path());
-    const std::string tmp = stuck.string() + ".tmp";
-    ::mkfifo(tmp.c_str(), 0600);
-    std::mutex mutex;
-    std::condition_variable cv;
-    bool release = false;
-    std::thread reader([&] {
-      {
-        std::unique_lock lock(mutex);
-        cv.wait_for(lock, std::chrono::seconds(3), [&] { return release; });
-      }
-      const int fd = ::open(tmp.c_str(), O_RDONLY | O_CLOEXEC);
-      char buf[256];
-      while (fd >= 0 && ::read(fd, buf, sizeof buf) > 0) {
-      }
-      ::close(fd);
-    });
+    {
+      const std::scoped_lock lock(g_diskMutex);
+      g_diskStuck = true;
+    }
     StateStore store(stuck);
     store.set("/stuck", 1);
     auto longest = std::chrono::steady_clock::duration::zero();
@@ -134,11 +186,10 @@ TEST_MAIN(state_store) {
     expect(longest < std::chrono::milliseconds(250), "a timed save leaves the loop running while the disk is stuck");
     expect(store.dirty(), "a save the disk has not taken stays dirty");
     {
-      const std::scoped_lock lock(mutex);
-      release = true;
+      const std::scoped_lock lock(g_diskMutex);
+      g_diskStuck = false;
     }
-    cv.notify_one();
-    reader.join();
+    g_diskAnswers.notify_all();
     const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (store.dirty() && std::chrono::steady_clock::now() < until) {
       TimerManager::instance().tick();

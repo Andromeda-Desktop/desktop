@@ -225,51 +225,60 @@ namespace shelf {
     return doc.dump();
   }
 
-  HeldFiles HeldFiles::read(const fs::path& file, const fs::path& root, bool* trusted) {
+  HeldFiles HeldFiles::read(const andromeda::StateFile& file, const fs::path& root, bool* trusted) {
     HeldFiles result;
     std::error_code ec;
-    if (trusted) {
-      *trusted = false;
-      const auto type = fs::symlink_status(file, ec).type();
-      if (type == fs::file_type::not_found && (!ec || ec == std::errc::no_such_file_or_directory)) {
-        *trusted = true;
-        return result;
-      }
-      if (ec || type != fs::file_type::regular) return result;
+    const auto raw = file.read(kMaxState);
+    if (raw && !result.decode(*raw, root)) {
+      file.damaged("it is not a whole Shelf manifest of this version");
     }
-    const auto size = fs::file_size(file, ec);
-    if (ec || !size || size > kMaxState) return result;
-    std::ifstream stream(file);
-    std::string raw(size, '\0');
-    if (!stream.read(raw.data(), raw.size())) return result;
-    try {
-      const auto doc = nlohmann::json::parse(raw);
-      if (doc.at("version") != 1) return {};
-      result.right = doc.at("right").get<bool>();
-      result.output = doc.at("output").get<std::string>();
-      result.position = std::clamp(doc.at("position").get<double>(), 0.0, 1.0);
-      for (const auto& entry : doc.at("held")) {
-        auto path = uri::pathFromFileUri(entry.at(0).get<std::string>());
-        if (path && validPath(*path) && !result.has(*path)) {
-          fs::path drive;
-          if (entry.size() > 2) drive = uri::pathFromFileUri(entry.at(2).get<std::string>()).value_or("");
-          result.m_items.push_back({*path, entry.at(1).get<Time>(), result.m_next++, std::move(drive)});
-          if (result.m_items.size() == kLimit) break;
-        }
-      }
-      for (const auto& item : doc.at("owned")) {
-        const fs::path name = item.at(0).get<std::string>();
-        if (!name.native().starts_with("Shelf-") || name.has_parent_path() || !validPath(root / name)) continue;
-        Capture capture{root / name, item.at(1).get<Id>(), item.at(2).get<Id>(), item.at(3).get<Time>()};
-        if (result.has(capture.path)) capture.expires = 0;
-        if (result.m_captures.size() >= kMaxCaptures) return {};
-        result.m_captures.push_back(capture);
-      }
-      if (trusted) *trusted = true;
-    } catch (const nlohmann::json::exception&) {
-      return {};
-    }
+    // A link that leads nowhere, such as to a drive that is away, has a manifest that was not read.
+    if (trusted) *trusted = file.whole() && (raw || !fs::is_symlink(fs::symlink_status(file.path(), ec)));
     return result;
+  }
+
+  bool HeldFiles::decode(const std::string& text, const fs::path& root) {
+    const auto doc = nlohmann::json::parse(text, nullptr, false);
+    if (!doc.is_object() || !doc.contains("version") || doc["version"] != 1) return false;
+    bool whole = true;
+    const auto part = [&whole](auto&& take) {
+      try {
+        take();
+      } catch (const nlohmann::json::exception&) {
+        whole = false;
+      }
+    };
+    part([&] { right = doc.at("right").get<bool>(); });
+    part([&] { output = doc.at("output").get<std::string>(); });
+    part([&] { position = std::clamp(doc.at("position").get<double>(), 0.0, 1.0); });
+    part([&] { whole = whole && doc.at("held").is_array() && doc.at("owned").is_array(); });
+    for (const auto& entry : doc.value("held", nlohmann::json::array())) {
+      part([&] {
+        const auto path = uri::pathFromFileUri(entry.at(0).get<std::string>());
+        if (!path || !validPath(*path) || has(*path) || m_items.size() == kLimit) {
+          whole = false;
+          return;
+        }
+        fs::path drive;
+        if (entry.size() > 2) drive = uri::pathFromFileUri(entry.at(2).get<std::string>()).value_or("");
+        const Time parked = entry.at(1).get<Time>();
+        m_items.push_back({*path, parked, m_next++, std::move(drive)});
+      });
+    }
+    for (const auto& item : doc.value("owned", nlohmann::json::array())) {
+      part([&] {
+        const fs::path name = item.at(0).get<std::string>();
+        if (!name.native().starts_with("Shelf-") || name.has_parent_path() || !validPath(root / name)
+            || m_captures.size() >= kMaxCaptures) {
+          whole = false;
+          return;
+        }
+        Capture capture{root / name, item.at(1).get<Id>(), item.at(2).get<Id>(), item.at(3).get<Time>()};
+        if (has(capture.path)) capture.expires = 0;
+        m_captures.push_back(capture);
+      });
+    }
+    return whole;
   }
 
   std::optional<fs::path> driveOf(const fs::path& path) {
@@ -397,7 +406,7 @@ namespace shelf {
     return ::unlinkat(pending.fd, name.c_str(), 0) == 0;
   }
 
-  void recoverImports(const fs::path& root, const HeldFiles& files) {
+  void recoverImports(const fs::path& root, const HeldFiles& files, bool whole) {
     Directory dir(root);
     Directory pending(dir, kPending);
     if (pending.fd < 0) return;
@@ -419,9 +428,11 @@ namespace shelf {
       struct stat installed{};
       if (::fstatat(dir.fd, name.c_str(), &installed, AT_SYMLINK_NOFOLLOW) == 0) {
         const auto path = root / name;
-        const bool recorded = files.has(path) || std::ranges::any_of(files.captures(), [&](const auto& owned) {
+        // A manifest that was not read whole may record any of them.
+        const auto owns = [&](const auto& owned) {
           return owned.path == path && owned.device == staged.st_dev && owned.inode == staged.st_ino;
-        });
+        };
+        const bool recorded = !whole || files.has(path) || std::ranges::any_of(files.captures(), owns);
         // Never delete a replacement or a path referenced by the manifest. An unrecorded final may be
         // removed only when the private staging link proves it is the capture left by our own import.
         if (!recorded && sameFile(installed, staged) && ::unlinkat(dir.fd, name.c_str(), 0) != 0) continue;

@@ -504,14 +504,8 @@ void Drives::format(const std::string& device, const Identity& wanted, const std
 }
 
 PhotoImport::PhotoImport(std::string file) : m_file(std::move(file)) {
-  std::ifstream in(fs::path(g_get_user_data_dir()) / "andromeda" / "files" / m_file);
-  const nlohmann::json list = nlohmann::json::parse(in, nullptr, false);
-  if (list.is_array()) {
-    for (const auto& k : list) {
-      if (k.is_string()) {
-        m_done.push_back(k.get<std::string>());
-      }
-    }
+  if (const auto text = readStateFile(fs::path(g_get_user_data_dir()) / "andromeda" / "files" / m_file)) {
+    takeStrings(nlohmann::json::parse(*text, nullptr, false), m_done);
   }
 }
 
@@ -574,7 +568,10 @@ void PhotoImport::remember(const std::vector<fs::path>& files) {
 
 void PhotoImport::save() const {
   const fs::path file = fs::path(g_get_user_data_dir()) / "andromeda" / "files" / m_file;
-  writeStateJson(file, nlohmann::json(m_done));
+  saveStateJson(file, nlohmann::json(m_done), -1, [](const nlohmann::json& old) {
+    std::vector<std::string> taken;
+    return takeStrings(old, taken);
+  });
 }
 
 fs::path PhotoImport::destination() {

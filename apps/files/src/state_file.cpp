@@ -4,56 +4,91 @@
 
 #include <cerrno>
 #include <cstring>
-#include <fcntl.h>
-#include <fstream>
 #include <nlohmann/json.hpp>
-#include <string>
-#include <unistd.h>
 
 namespace {
   constexpr Logger kLog("state-file");
+  constexpr unsigned kPrivate = 0600;
 } // namespace
 
-bool writeStateFile(const std::filesystem::path& path, std::string_view content) {
-  std::error_code ec;
-  std::filesystem::create_directories(path.parent_path(), ec);
-  const std::string tmp = path.string() + ".tmp";
-  const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
-  bool ok = fd >= 0;
-  for (std::size_t done = 0; ok && done < content.size();) {
-    const ssize_t n = ::write(fd, content.data() + done, content.size() - done);
-    if (n < 0 && errno == EINTR) {
-      continue;
-    }
-    ok = n > 0;
-    done += ok ? static_cast<std::size_t>(n) : 0;
+std::optional<std::string> readStateFile(const std::filesystem::path& path) {
+  if (auto pending = andromeda::pendingFileText(path)) {
+    return pending;
   }
-  ok = ok && ::fsync(fd) == 0;
-  if (fd >= 0) {
-    ok = ::close(fd) == 0 && ok;
-  }
-  ok = ok && ::rename(tmp.c_str(), path.c_str()) == 0;
-  if (!ok) {
-    kLog.warn("save {}: {}", path.string(), std::strerror(errno));
-    ::unlink(tmp.c_str());
-  }
-  return ok;
+  return andromeda::StateFile(path).read();
 }
 
-bool writeStateJson(const std::filesystem::path& path, const nlohmann::json& doc, int indent) {
-  std::error_code ec;
-  const auto size = std::filesystem::file_size(path, ec);
-  if (ec != std::errc::no_such_file_or_directory && (ec || size > 0)) {
-    std::ifstream in(path);
-    const auto old = nlohmann::json::parse(in, nullptr, false);
-    if (old.type() != doc.type() && !old.is_null()) {
-      std::filesystem::rename(path, path.string() + ".bad", ec);
-      if (ec) {
-        kLog.warn("save {}: its old text cannot be kept: {}", path.string(), ec.message());
-        return false;
-      }
-      kLog.warn("{} could not be read: kept as .bad", path.string());
+void saveStateFile(
+    const std::filesystem::path& path, std::string text, std::function<bool(const std::string& old)> whole,
+    andromeda::WriteDone done
+) {
+  andromeda::writeFileAsync(
+      path, std::move(text),
+      [whole = std::move(whole)](const std::filesystem::path& target, const std::string& next) {
+        const andromeda::StateFile file(target);
+        // Judged here, on the bytes that are about to be replaced. An empty file holds nothing to keep.
+        if (const auto old = file.read(); old.has_value() && !old->empty() && whole && !whole(*old)) {
+          file.damaged("not every part of it can be read");
+        }
+        return file.write(next, {.fileMode = kPrivate, .synced = true});
+      },
+      std::move(done)
+  );
+}
+
+void saveStateJson(
+    const std::filesystem::path& path, const nlohmann::json& doc, int indent,
+    std::function<bool(const nlohmann::json& old)> whole, andromeda::WriteDone done
+) {
+  saveStateFile(
+      path, doc.dump(indent) + '\n',
+      [whole = std::move(whole)](const std::string& old) {
+        const auto was = nlohmann::json::parse(old, nullptr, false);
+        // A literal null holds nothing to keep.
+        return was.is_null() || (!was.is_discarded() && whole(was));
+      },
+      std::move(done)
+  );
+}
+
+bool writeStateFile(const std::filesystem::path& path, std::string_view content) {
+  if (andromeda::writeFileReplacing(path, content, {.fileMode = kPrivate, .synced = true})) {
+    return true;
+  }
+  const int error = errno;
+  kLog.warn("save {}: {}", path.string(), std::strerror(error));
+  errno = error;
+  return false;
+}
+
+bool takeStrings(const nlohmann::json& list, std::vector<std::string>& out) {
+  if (!list.is_array()) {
+    return false;
+  }
+  bool whole = true;
+  for (const auto& item : list) {
+    if (item.is_string()) {
+      out.push_back(item.get<std::string>());
+    } else {
+      whole = false;
     }
   }
-  return writeStateFile(path, doc.dump(indent) + '\n');
+  return whole;
+}
+
+std::string unknownKeys(const nlohmann::json& entry, std::initializer_list<const char*> known) {
+  nlohmann::json rest = entry;
+  for (const char* key : known) {
+    rest.erase(key);
+  }
+  return rest.empty() ? std::string() : rest.dump();
+}
+
+nlohmann::json withKeys(const std::string& unknown, nlohmann::json entry) {
+  if (unknown.empty()) {
+    return entry;
+  }
+  auto all = nlohmann::json::parse(unknown);
+  all.update(entry);
+  return all;
 }

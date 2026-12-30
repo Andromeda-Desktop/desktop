@@ -17,6 +17,7 @@ struct SmartFolder {
   std::string kind;             // "" any, "pdf", "image", "doc", "sheet" (the index kind words)
   int days = 0;                 // modified in the last N days; 0 = any time
   std::filesystem::path folder; // empty = This PC
+  std::string unknown = {};     // the entry's keys this version does not know, as JSON
 
   // "Kind is Image · Modified in the last 30 days · in This PC"
   [[nodiscard]] std::string sentence() const;
@@ -26,7 +27,7 @@ struct SmartFolder {
 namespace smart_folders {
   [[nodiscard]] std::filesystem::path configPath();
   [[nodiscard]] std::vector<SmartFolder> load();
-  bool save(const std::vector<SmartFolder>& folders);
+  void save(const std::vector<SmartFolder>& folders);
 
   using Rows = std::vector<std::shared_ptr<const FileInfo>>;
   // Runs the search: This PC through the index when its daemon runs, else (and for a folder) a walk. `done` runs on the

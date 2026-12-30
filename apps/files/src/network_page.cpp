@@ -9,7 +9,6 @@
 
 #include <algorithm>
 #include <cstdlib>
-#include <fstream>
 #include <gio/gio.h>
 #include <nlohmann/json.hpp>
 
@@ -108,38 +107,57 @@ fs::path NetworkPage::serversPath() {
   return fs::path(xdg::configHome()) / "andromeda" / "files" / "servers.json";
 }
 
+bool NetworkPage::parseServers(const nlohmann::json& list, std::vector<Server>& out) {
+  if (!list.is_array()) {
+    return false;
+  }
+  bool whole = true;
+  for (const auto& s : list) {
+    try {
+      // Only addresses Connect would take: a hand-edited file cannot inject a password or a scheme we do not mount.
+      const auto url = parseServerUrl(s.value("uri", ""));
+      if (!url.has_value()) {
+        whole = false;
+        continue;
+      }
+      out.push_back({.name = s.value("name", url->label()),
+                     .uri = url->uri(),
+                     .reconnect = s.value("reconnect", false),
+                     .unknown = unknownKeys(s, {"name", "uri", "reconnect"})});
+    } catch (const nlohmann::json::exception&) {
+      whole = false;
+    }
+  }
+  return whole;
+}
+
 std::vector<NetworkPage::Server> NetworkPage::loadServers() {
   std::vector<Server> out;
-  std::ifstream in(serversPath());
-  if (!in) {
-    return out;
-  }
-  const auto doc = nlohmann::json::parse(in, nullptr, false);
-  if (!doc.is_array()) {
-    return out;
-  }
-  for (const auto& s : doc) {
-    const std::string uri = s.is_object() ? s.value("uri", "") : "";
-    // Only addresses Connect would take: a hand-edited file cannot inject a password or a scheme we do not mount.
-    if (const auto url = parseServerUrl(uri); url.has_value()) {
-      out.push_back({.name = s.value("name", url->label()), .uri = url->uri(), .reconnect = s.value("reconnect", false)});
-    }
+  if (const auto text = readStateFile(serversPath())) {
+    parseServers(nlohmann::json::parse(*text, nullptr, false), out);
   }
   return out;
 }
 
 void NetworkPage::saveServer(const Server& server) {
   std::vector<Server> all = loadServers();
+  Server next = server;
+  if (const auto old = std::ranges::find(all, server.uri, &Server::uri); old != all.end()) {
+    next.unknown = old->unknown;
+  }
   std::erase_if(all, [&](const Server& s) { return s.uri == server.uri; });
-  all.insert(all.begin(), server);
+  all.insert(all.begin(), std::move(next));
   if (all.size() > kSavedMax) {
     all.resize(kSavedMax);
   }
   nlohmann::json doc = nlohmann::json::array();
   for (const Server& s : all) {
-    doc.push_back({{"name", s.name}, {"uri", s.uri}, {"reconnect", s.reconnect}});
+    doc.push_back(withKeys(s.unknown, {{"name", s.name}, {"uri", s.uri}, {"reconnect", s.reconnect}}));
   }
-  writeStateJson(serversPath(), doc, 2);
+  saveStateJson(serversPath(), doc, 2, [](const nlohmann::json& old) {
+    std::vector<Server> taken;
+    return parseServers(old, taken);
+  });
 }
 
 void NetworkPage::start() {

@@ -3,7 +3,6 @@
 #include "state_file.h"
 
 #include <algorithm>
-#include <fstream>
 #include <glib.h>
 #include <nlohmann/json.hpp>
 
@@ -14,10 +13,23 @@ namespace phone_imports {
     fs::path stateFile() { return fs::path(g_get_user_state_dir()) / "andromeda" / "files" / "phone-imports.json"; }
 
     nlohmann::json read() {
-      std::ifstream in(stateFile());
-      auto doc = nlohmann::json::parse(in, nullptr, false);
+      const auto text = readStateFile(stateFile());
+      auto doc = text ? nlohmann::json::parse(*text, nullptr, false) : nlohmann::json();
       return doc.is_object() ? std::move(doc) : nlohmann::json::object();
     }
+
+    // A phone's id names its list of photos, "dest:<id>" its folder.
+    bool whole(const nlohmann::json& doc) {
+      if (!doc.is_object()) {
+        return false;
+      }
+      return std::ranges::all_of(doc.items(), [](const auto& entry) {
+        std::vector<std::string> photos;
+        return entry.key().starts_with("dest:") ? entry.value().is_string() : takeStrings(entry.value(), photos);
+      });
+    }
+
+    void save(const nlohmann::json& doc) { saveStateJson(stateFile(), doc, -1, whole); }
   } // namespace
 
   Log load(const std::string& deviceId) {
@@ -44,13 +56,13 @@ namespace phone_imports {
     }
     if (std::ranges::find(photos, nlohmann::json(photo)) == photos.end()) {
       photos.push_back(photo);
-      writeStateJson(stateFile(), doc);
+      save(doc);
     }
   }
 
   void setDestination(const std::string& deviceId, const fs::path& folder) {
     nlohmann::json doc = read();
     doc["dest:" + deviceId] = folder.string();
-    writeStateJson(stateFile(), doc);
+    save(doc);
   }
 } // namespace phone_imports

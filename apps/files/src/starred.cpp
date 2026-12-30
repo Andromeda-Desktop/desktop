@@ -4,7 +4,6 @@
 #include "core/log.h"
 
 #include <algorithm>
-#include <fstream>
 #include <glib.h>
 #include <nlohmann/json.hpp>
 
@@ -17,15 +16,10 @@ namespace {
 fs::path Starred::storePath() const { return fs::path(g_get_user_data_dir()) / "andromeda" / "files" / m_file; }
 
 Starred::Starred(std::string file) : m_file(std::move(file)) {
-  std::ifstream in(storePath());
-  const nlohmann::json list = nlohmann::json::parse(in, nullptr, false);
-  if (!list.is_array()) {
-    return;
-  }
-  for (const auto& item : list) {
-    if (item.is_string()) {
-      m_paths.emplace_back(item.get<std::string>());
-    }
+  if (const auto text = readStateFile(storePath())) {
+    std::vector<std::string> paths;
+    takeStrings(nlohmann::json::parse(*text, nullptr, false), paths);
+    m_paths.assign(paths.begin(), paths.end());
   }
 }
 
@@ -94,5 +88,8 @@ void Starred::save() const {
   for (const fs::path& p : m_paths) {
     list.push_back(p.string());
   }
-  writeStateJson(storePath(), list, 1);
+  saveStateJson(storePath(), list, 1, [](const nlohmann::json& old) {
+    std::vector<std::string> taken;
+    return takeStrings(old, taken);
+  });
 }

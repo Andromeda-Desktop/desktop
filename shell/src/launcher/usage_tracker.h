@@ -1,5 +1,7 @@
 #pragma once
 
+#include "protocols/async_file_writer.h"
+
 #include <cstdint>
 #include <deque>
 #include <optional>
@@ -50,11 +52,11 @@ private:
   void ensureLoaded();
   void save() const;
 
-  std::string m_usageCountsPath;
-  std::string m_recentlyUsedPath;
-  std::string m_lastUsedPath;
-  std::string m_picksPath;
-  std::string m_searchesPath;
+  andromeda::StateFile m_countsFile;
+  andromeda::StateFile m_recentFile;
+  andromeda::StateFile m_timesFile;
+  andromeda::StateFile m_picksFile;
+  andromeda::StateFile m_searchesFile;
   bool m_loaded = false;
   std::unordered_map<std::string, std::unordered_map<std::string, int>> m_counts;
   std::unordered_map<std::string, std::deque<std::string>> m_recentlyUsed;

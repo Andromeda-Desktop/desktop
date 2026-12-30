@@ -2358,6 +2358,7 @@ if build_tests
     'hook_manager',
     'app_identity',
     'dock_pinned_apps',
+    'screen_time_store',
   ]
   # The tests of one feature: they link its library and the shared layers, no other feature.
   _feature_test_names = {

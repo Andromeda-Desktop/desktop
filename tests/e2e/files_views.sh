@@ -200,7 +200,8 @@ wait_log "$m" "details pane off" || fail "Alt+P did not hide the details pane"
 # FB4 Starred (Ctrl+D) and Open Terminal Here (Shift+F4): photo-1.png is still selected.
 m=$(mark); keys mod control tap 32 mod none      # Ctrl+D (KEY_D)
 wait_log "$m" "starred 1 items" || fail "Ctrl+D did not star photo-1.png"
-grep -q "photo-1.png" "$HOME_DIR/.local/share/andromeda/files/starred.json" || fail "starred.json does not hold photo-1.png"
+poll_for 5 grep -qs "photo-1.png" "$HOME_DIR/.local/share/andromeda/files/starred.json" ||
+  fail "starred.json does not hold photo-1.png"
 m=$(mark); run "$POINTER" 1280 720 move $(at "place Starred") click 272 > /dev/null
 wait_log "$m" "location starred" || fail "the Starred place did not open the Starred listing"
 shot 3d-starred

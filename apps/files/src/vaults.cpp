@@ -143,27 +143,47 @@ namespace {
   }
 } // namespace
 
-Vaults::Vaults(std::string file) : m_file(std::move(file)) {
-  std::ifstream in(storePath());
-  const nlohmann::json list = nlohmann::json::parse(in, nullptr, false);
+bool Vaults::parse(const nlohmann::json& list, std::vector<Vault>& out) {
   if (!list.is_array()) {
-    return;
+    return false;
   }
+  bool whole = true;
   for (const auto& v : list) {
-    if (v.is_object() && v.value("name", "") != "") {
-      m_vaults.push_back({.name = v.value("name", ""), .cipher = v.value("cipher", ""), .mount = v.value("mount", "")});
+    try {
+      Vault vault{.name = v.value("name", ""),
+                  .cipher = v.value("cipher", ""),
+                  .mount = v.value("mount", ""),
+                  .unknown = unknownKeys(v, {"name", "cipher", "mount"})};
+      if (vault.name.empty()) {
+        whole = false;
+        continue;
+      }
+      out.push_back(std::move(vault));
+    } catch (const nlohmann::json::exception&) {
+      whole = false;
     }
+  }
+  return whole;
+}
+
+Vaults::Vaults(std::string file) : m_file(std::move(file)) {
+  if (const auto text = readStateFile(storePath())) {
+    parse(nlohmann::json::parse(*text, nullptr, false), m_vaults);
   }
 }
 
 fs::path Vaults::storePath() const { return fs::path(g_get_user_data_dir()) / "andromeda" / "files" / m_file; }
 
-bool Vaults::save() const {
+void Vaults::save(andromeda::WriteDone done) const {
   nlohmann::json list = nlohmann::json::array();
   for (const Vault& v : m_vaults) {
-    list.push_back({{"name", v.name}, {"cipher", v.cipher.string()}, {"mount", v.mount.string()}});
+    list.push_back(withKeys(v.unknown, {{"name", v.name}, {"cipher", v.cipher.string()}, {"mount", v.mount.string()}}));
   }
-  return writeStateJson(storePath(), list, 2);
+  const auto whole = [](const nlohmann::json& old) {
+    std::vector<Vault> taken;
+    return parse(old, taken);
+  };
+  saveStateJson(storePath(), list, 2, whole, std::move(done));
 }
 
 const Vaults::Vault* Vaults::find(const std::string& name) const {
@@ -218,15 +238,17 @@ void Vaults::create(const std::string& name, const std::string& password, Done d
         }
         kLog.debug("vault created {}", Private{vault.name});
         m_vaults.push_back(vault);
-        if (!save()) {
-          // An unlisted vault folder would block a new vault of the same name; the folder holds no files yet.
-          m_vaults.pop_back();
-          std::error_code e;
-          fs::remove_all(vault.cipher, e);
-          done(i18n::tr("files.vaults.create-failed"));
-          return;
-        }
-        unlock(vault, password, done);
+        save([this, vault, password, done](bool saved) {
+          if (!saved) {
+            // An unlisted vault folder would block a new vault of the same name; the folder holds no files yet.
+            std::erase_if(m_vaults, [&vault](const Vault& v) { return v.name == vault.name; });
+            std::error_code e;
+            fs::remove_all(vault.cipher, e);
+            done(i18n::tr("files.vaults.create-failed"));
+            return;
+          }
+          unlock(vault, password, done);
+        });
       });
 }
 

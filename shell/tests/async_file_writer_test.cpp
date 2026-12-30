@@ -2,7 +2,8 @@
 // operation runs after the writes queued before it, a failed write reports false, and a directory's first write
 // removes only the temporary files no writer holds, and a private write makes private files. A replacement keeps the
 // old file's mode, attributes and links, and a failure or a dead or second writer leaves one whole version. A file
-// system that keeps no modes and a name of the longest length still save.
+// system that keeps no modes and a name of the longest length still save. A state file that cannot be used is kept
+// as it was before anything takes its place, and nothing is written over one that could not be read.
 
 #include "core/deferred_call.h"
 #include "protocols/async_file_writer.h"
@@ -389,6 +390,218 @@ namespace {
     TEST_CHECK(entries(left) == 1 && readFile(left / names.back()) == "x");
   }
 
+  void keepsDamagedFiles(const std::filesystem::path& dir) {
+    std::filesystem::create_directories(dir);
+    const auto file = dir / "state";
+    const auto side = [&dir](std::string_view name) { return dir / name; };
+    const std::string first("\0\xff{ one", 7);
+    const std::string second = "{ two";
+    writeText(file, first);
+    TEST_CHECK(::chmod(file.c_str(), 0600) == 0);
+    const andromeda::StateFile damaged(file);
+    TEST_CHECK(damaged.read() == first && damaged.whole());
+    damaged.damaged("it does not parse");
+    TEST_CHECK(!damaged.whole() && entries(dir) == 1); // finding the damage moves nothing
+    TEST_CHECK(damaged.write("new"));
+    TEST_CHECK(readFile(file) == "new" && readFile(side("state.broken")) == first);
+    TEST_CHECK(mode(file) == 0600U && mode(side("state.broken")) == 0600U);
+    TEST_CHECK(damaged.write("newer") && entries(dir) == 2); // once per damage, not per write
+
+    writeText(file, second);
+    const andromeda::StateFile again(file);
+    TEST_CHECK(again.read() == second);
+    again.damaged("it does not parse");
+    // A write that fails leaves the damaged file where it is, and the next try keeps it once.
+    TEST_CHECK(!again.write([] { return false; }) && readFile(file) == second);
+    TEST_CHECK(again.write("third"));
+    TEST_CHECK(readFile(side("state.broken")) == first && readFile(side("state.broken-2")) == second);
+    TEST_CHECK(readFile(file) == "third" && entries(dir) == 3);
+
+    // Longer than what it can be: damaged, without being read whole.
+    const andromeda::StateFile longer(file);
+    TEST_CHECK(!longer.read(4).has_value() && !longer.whole() && !longer.unreadable());
+    TEST_CHECK(longer.write("tiny") && readFile(side("state.broken-3")) == "third");
+
+    // Behind a link the file it names is kept, and the link stays.
+    writeText(dir / "target", "{ linked");
+    std::filesystem::create_symlink("target", dir / "link");
+    const andromeda::StateFile linked(dir / "link");
+    TEST_CHECK(linked.read() == std::string("{ linked"));
+    linked.damaged("it does not parse");
+    TEST_CHECK(linked.write("whole") && isLink(dir / "link"));
+    TEST_CHECK(readFile(dir / "target") == "whole" && readFile(side("target.broken")) == "{ linked");
+  }
+
+  void writesOnlyOverWhatItRead(const std::filesystem::path& dir) {
+    std::filesystem::create_directories(dir);
+    TEST_CHECK(!andromeda::StateFile().write("x"));
+    const andromeda::StateFile unread(dir / "there");
+    writeText(dir / "there", "old");
+    TEST_CHECK(!unread.write("new") && readFile(dir / "there") == "old");
+    TEST_CHECK(andromeda::StateFile(dir / "not-there").write("new"));
+
+    // The name it would be kept under is too long, so a damaged file stays and nothing is written over it.
+    const auto longName = dir / std::string(250, 'n');
+    writeText(longName, "{ old");
+    const andromeda::StateFile stuck(longName);
+    TEST_CHECK(stuck.read() == std::string("{ old"));
+    stuck.damaged("it does not parse");
+    TEST_CHECK(!stuck.write("new") && readFile(longName) == "{ old");
+
+    // A folder at the path is a read error for everyone, root too.
+    std::filesystem::create_directories(dir / "folder");
+    const andromeda::StateFile folder(dir / "folder");
+    TEST_CHECK(!folder.read().has_value() && folder.unreadable() && !folder.whole());
+    folder.damaged("not what it is");
+    TEST_CHECK(folder.unreadable() && !folder.write("new") && std::filesystem::is_empty(dir / "folder"));
+
+    if (::geteuid() == 0) {
+      std::println("async_file_writer_test: root reads and writes everything, that part is skipped");
+      return;
+    }
+    const auto secret = dir / "secret";
+    writeText(secret, "old");
+    TEST_CHECK(::chmod(secret.c_str(), 0) == 0);
+    const andromeda::StateFile sealed(secret);
+    TEST_CHECK(!sealed.read().has_value() && sealed.unreadable());
+    TEST_CHECK(::chmod(secret.c_str(), 0600) == 0);
+    TEST_CHECK(!sealed.write("new") && readFile(secret) == "old");
+    TEST_CHECK(!std::filesystem::exists(dir / "secret.broken"));
+
+    // A damaged file that cannot be kept yet is kept by a later write.
+    const auto locked = dir / "locked";
+    std::filesystem::create_directories(locked);
+    writeText(locked / "state", "{ old");
+    const andromeda::StateFile later(locked / "state");
+    TEST_CHECK(later.read() == std::string("{ old"));
+    later.damaged("it does not parse");
+    TEST_CHECK(::chmod(locked.c_str(), 0500) == 0);
+    TEST_CHECK(!later.write("new") && readFile(locked / "state") == "{ old" && entries(locked) == 1);
+    TEST_CHECK(::chmod(locked.c_str(), 0700) == 0);
+    TEST_CHECK(later.write("new") && readFile(locked / "state") == "new");
+    TEST_CHECK(readFile(locked / "state.broken") == "{ old");
+  }
+
+  // Of two writes queued for a damaged file only the newer one runs, and it keeps the old file first.
+  void keepsBeforeAQueuedWrite(const std::filesystem::path& dir) {
+    std::filesystem::create_directories(dir);
+    const auto file = dir / "state";
+    writeText(file, "{ damaged");
+    const andromeda::StateFile state(file);
+    TEST_CHECK(state.read() == std::string("{ damaged"));
+    state.damaged("it does not parse");
+    Gate gate;
+    andromeda::runFileOpAsync([&gate] { return gate.wait(); });
+    std::vector<bool> results;
+    state.writeAsync("older", {}, [&results](bool ok) { results.push_back(ok); });
+    state.writeAsync("newer", {}, [&results](bool ok) { results.push_back(ok); });
+    TEST_CHECK(readFile(file) == "{ damaged" && entries(dir) == 1);
+    gate.release();
+    TEST_CHECK(pumpUntil([&] { return results.size() == 2; }));
+    TEST_CHECK((results == std::vector<bool>{true, true}));
+    TEST_CHECK(readFile(file) == "newer" && readFile(dir / "state.broken") == "{ damaged" && entries(dir) == 2);
+
+    // After a read error a queued write reports false.
+    std::filesystem::create_directories(dir / "folder");
+    const andromeda::StateFile folder(dir / "folder");
+    TEST_CHECK(!folder.read().has_value());
+    std::optional<bool> wrote;
+    folder.writeAsync("x", {}, [&wrote](bool ok) { wrote = ok; });
+    TEST_CHECK(pumpUntil([&] { return wrote.has_value(); }));
+    TEST_CHECK(wrote == false);
+  }
+
+  // A write on its way to the disk stalls no other call, and damage or a read error found meanwhile outlasts it.
+  void waitsForNoWrite(const std::filesystem::path& dir) {
+    std::filesystem::create_directories(dir);
+    const auto file = dir / "state";
+    writeText(file, "old");
+    const andromeda::StateFile state(file);
+    TEST_CHECK(state.read() == std::string("old"));
+
+    // Runs one write on another thread and holds it just before it puts `text` there, while `meanwhile` runs here.
+    const auto whileWriting = [&](const std::string& text, const auto& meanwhile) {
+      Gate inside;
+      Gate done;
+      bool wrote = false;
+      std::jthread writer([&] {
+        wrote = state.write([&] {
+          inside.release();
+          // Times out, and the write fails, when a call below waits for this write.
+          if (!done.wait()) {
+            return false;
+          }
+          return text.empty() || andromeda::writeFileReplacing(file, text);
+        });
+      });
+      TEST_CHECK(inside.wait());
+      meanwhile();
+      done.release();
+      writer.join();
+      TEST_CHECK(wrote);
+    };
+
+    Gate ahead;
+    andromeda::runFileOpAsync([&ahead] { return ahead.wait(); });
+    std::optional<bool> queued;
+    whileWriting("new", [&] {
+      state.writeAsync("later", {}, [&queued](bool ok) { queued = ok; });
+      TEST_CHECK(state.whole() && !state.unreadable());
+      TEST_CHECK(state.read() == std::string("old"));
+      state.damaged("it does not parse");
+      TEST_CHECK(!state.whole());
+    });
+    TEST_CHECK(!state.whole() && !state.unreadable() && !queued);
+    ahead.release();
+    TEST_CHECK(pumpUntil([&] { return queued.has_value(); }));
+    TEST_CHECK(queued == true && state.whole());
+    TEST_CHECK(readFile(file) == "later" && readFile(dir / "state.broken") == "new");
+
+    whileWriting("", [&] {
+      std::filesystem::remove(file);
+      std::filesystem::create_directory(file);
+      TEST_CHECK(!state.read().has_value());
+      TEST_CHECK(state.unreadable() && !state.whole());
+    });
+    TEST_CHECK(state.unreadable() && !state.write("x"));
+  }
+
+  // A cleared store leaves no copy of its old text, whichever way the copy was made.
+  void removesCopies(const std::filesystem::path& dir) {
+    std::filesystem::create_directories(dir);
+    const auto file = dir / "history";
+    writeText(dir / "history.bad", "secret 1");
+    writeText(dir / "history.broken", "secret 2");
+    writeText(dir / "history.broken-12", "secret 3");
+    writeText(dir / "history.broken-old", "not ours");
+    writeText(dir / "history.broken-", "not ours");
+    writeText(dir / "history2.broken", "not ours");
+    writeText(file, "secret 4");
+    const andromeda::StateFile state(file);
+    TEST_CHECK(state.read().has_value());
+    state.damaged("it does not parse");
+    state.removeCopies();
+    TEST_CHECK(state.write("cleared"));
+    std::optional<bool> ran;
+    andromeda::runFileOpAsync([] { return true; }, [&ran](bool ok) { ran = ok; });
+    TEST_CHECK(pumpUntil([&] { return ran.has_value(); }));
+    TEST_CHECK(readFile(file) == "cleared" && entries(dir) == 4);
+    TEST_CHECK(std::filesystem::exists(dir / "history.broken-old") && std::filesystem::exists(dir / "history2.broken"));
+
+    // Behind a link the copies beside the target and the older one beside the link both go.
+    std::filesystem::create_directories(dir / "elsewhere");
+    writeText(dir / "elsewhere" / "kept", "{}");
+    writeText(dir / "elsewhere" / "kept.broken", "secret");
+    std::filesystem::create_symlink("elsewhere/kept", dir / "linked");
+    writeText(dir / "linked.bad", "secret");
+    andromeda::StateFile(dir / "linked").removeCopies();
+    ran.reset();
+    andromeda::runFileOpAsync([] { return true; }, [&ran](bool ok) { ran = ok; });
+    TEST_CHECK(pumpUntil([&] { return ran.has_value(); }));
+    TEST_CHECK(entries(dir / "elsewhere") == 1 && !std::filesystem::exists(dir / "linked.bad"));
+    TEST_CHECK(isLink(dir / "linked"));
+  }
+
   void otherProcessesSeeWholeFiles(const std::filesystem::path& dir) {
     const auto together = dir / "together";
     std::filesystem::create_directories(together);
@@ -461,6 +674,9 @@ TEST_MAIN(async_file_writer) {
   failuresLeaveTheOldFile(dir / "failures");
   savesWhereModesAreRefused(dir / "no-modes");
   keepsLongNames(dir / "names");
+  keepsDamagedFiles(dir / "damaged");
+  writesOnlyOverWhatItRead(dir / "read-first");
+  removesCopies(dir / "cleared");
   otherProcessesSeeWholeFiles(dir / "processes");
 
   // The sweep runs on a directory's first write in this process, so its fixture goes in before any write there.
@@ -532,6 +748,9 @@ TEST_MAIN(async_file_writer) {
   TEST_CHECK(wrotePrivate == true);
   TEST_CHECK(mode(dir / "cache") == 0700U && mode(dir / "cache" / "programs") == 0700U);
   TEST_CHECK(mode(privateFile) == 0600U);
+
+  keepsBeforeAQueuedWrite(dir / "queued");
+  waitsForNoWrite(dir / "held");
 
   // A sync write counts only on a thread inside a running loop, and only to a disk: tmpfs (/dev/shm) is memory.
   const auto disk = std::filesystem::path("/var/tmp") / ("async-file-writer-loop-" + std::to_string(::getpid()));

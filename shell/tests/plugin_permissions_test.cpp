@@ -1,3 +1,4 @@
+#include "async_file_wait.h"
 #include "protocols/toml.h"
 #include "scripting/plugin_permissions.h"
 #include "tests/test_check.h"
@@ -6,6 +7,9 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
 #include <thread>
 
 using scripting::PluginPermissions;
@@ -64,6 +68,53 @@ files_read = ["~/Pictures"]
     scripting::PluginGrants later(file);
     TEST_CHECK(!later.firstStart());
     TEST_CHECK(later.allows("someone/plugin", requested) && !later.allows("other/plugin", requested));
+  }
+
+  const auto textOf = [](const std::filesystem::path& path) {
+    std::ifstream in(path);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+  };
+  {
+    // A damaged file is no first start: plugins ask again, and the old file is kept when a grant is saved. A bad entry
+    // beside a good one keeps the good one.
+    const auto file = dir / "damaged" / "plugin-permissions.toml";
+    std::filesystem::create_directories(file.parent_path());
+    const std::string cut = "[\"someone/plugin\".permissions]\nprocess = tru";
+    std::ofstream(file) << cut;
+    {
+      scripting::PluginGrants grants(file);
+      TEST_CHECK(!grants.firstStart() && !grants.allows("someone/plugin", requested));
+      grants.allow("other/plugin", requested);
+      grants.save();
+      TEST_CHECK(waitWritesLanded());
+    }
+    TEST_CHECK(textOf(file.string() + ".broken") == cut);
+    TEST_CHECK(scripting::PluginGrants(file).allows("other/plugin", requested));
+
+    const std::string mixed = "[\"good/plugin\".permissions]\nprocess = true\n\n[\"bad/plugin\".permissions]\n"
+                              "process = \"yes\"\n";
+    std::ofstream(file, std::ios::trunc) << mixed;
+    {
+      scripting::PluginGrants grants(file);
+      scripting::PluginPermissions process;
+      process.process = true;
+      TEST_CHECK(grants.allows("good/plugin", process) && !grants.allows("bad/plugin", process));
+      grants.forget("bad/plugin");
+      TEST_CHECK(waitWritesLanded());
+    }
+    TEST_CHECK(textOf(file.string() + ".broken-2") == mixed);
+  }
+  {
+    // A file that cannot be read is no first start either, and nothing replaces it.
+    const auto file = dir / "unreadable" / "plugin-permissions.toml";
+    std::filesystem::create_directories(file);
+    scripting::PluginGrants grants(file);
+    TEST_CHECK(!grants.firstStart());
+    grants.allow("someone/plugin", requested);
+    grants.save();
+    TEST_CHECK(waitWritesLanded());
+    TEST_CHECK(std::filesystem::is_directory(file) && std::filesystem::is_empty(file));
+    TEST_CHECK(!std::filesystem::exists(file.string() + ".broken"));
   }
 
   std::filesystem::remove_all(dir);

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "protocols/async_file_writer.h"
+
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
@@ -64,8 +66,10 @@ namespace shelf {
     std::vector<Id> ids() const;
     std::string uris(const std::vector<Id>&) const;
     std::string encode() const;
-    static HeldFiles read(const std::filesystem::path&, const std::filesystem::path&, bool* trusted = nullptr);
+    // The good entries of the manifest; one with anything else is marked damaged. trusted: nothing of it was lost.
+    static HeldFiles read(const andromeda::StateFile&, const std::filesystem::path&, bool* trusted = nullptr);
   private:
+    bool decode(const std::string&, const std::filesystem::path&);
     bool setExpiry(const std::filesystem::path&, Time);
     std::vector<Held> m_items;
     std::vector<Capture> m_captures;
@@ -158,8 +162,8 @@ namespace shelf {
   // `full` is set when the quota or the capture count is why nothing was imported.
   std::optional<Capture> importData(const std::filesystem::path&, std::string_view, const std::string&, Time,
                                     bool* full = nullptr);
-  // Stage links are an ownership journal for raw captures already on disk.
-  void recoverImports(const std::filesystem::path&, const HeldFiles&);
+  // Stage links journal which raw captures on disk are our own. `whole`: `files` names all that was recorded.
+  void recoverImports(const std::filesystem::path&, const HeldFiles&, bool whole = true);
   bool settleImport(const std::filesystem::path&, const Capture&);
   std::vector<Capture> purge(const std::filesystem::path&, const std::vector<Capture>&, Time);
 }

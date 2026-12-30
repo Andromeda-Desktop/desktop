@@ -1,8 +1,11 @@
 #pragma once
 
+#include "protocols/async_file_writer.h"
+
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <nlohmann/json_fwd.hpp>
 #include <string>
 #include <vector>
 
@@ -16,6 +19,7 @@ public:
     std::string name;
     std::filesystem::path cipher;
     std::filesystem::path mount;
+    std::string unknown = {}; // the entry's keys this version does not know, as JSON
   };
   // error is empty on success.
   using Done = std::function<void(const std::string& error)>;
@@ -40,7 +44,9 @@ public:
   static int guard(const std::filesystem::path& mount, bool withScreen);
 
 private:
-  [[nodiscard]] bool save() const;
+  // The vaults of a vaults.json list; false when a part of it is not taken.
+  static bool parse(const nlohmann::json& list, std::vector<Vault>& out);
+  void save(andromeda::WriteDone done) const;
   [[nodiscard]] std::filesystem::path storePath() const;
 
   std::string m_file;

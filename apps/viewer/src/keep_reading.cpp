@@ -326,6 +326,9 @@ namespace viewer {
       docs = nlohmann::json::object();
     }
     m_state.set("/viewer/documents", std::move(docs));
+    if (!key) {
+      m_state.removeCopies(); // "Clear List"
+    }
     detach(); // the covers are about to go
     m_window.requestRebuild();
   }

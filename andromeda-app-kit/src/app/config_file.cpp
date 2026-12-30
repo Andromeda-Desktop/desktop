@@ -4,8 +4,6 @@
 #include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
 
-#include <fstream>
-#include <sstream>
 
 namespace {
 
@@ -27,6 +25,7 @@ ConfigFile::ConfigFile(std::string name, DirectoryWatcher& watcher)
   }
   std::error_code ec;
   std::filesystem::create_directories(m_path.parent_path(), ec);
+  m_stored = andromeda::StateFile(m_path);
   load();
   m_watch = m_watcher.watch(
       m_path.parent_path(),
@@ -75,8 +74,8 @@ void ConfigFile::load() {
   if (m_pendingWrites > 0 || m_path.empty()) {
     return;
   }
-  std::ifstream in(m_path, std::ios::binary);
-  if (!in) {
+  auto text = m_stored.read();
+  if (!text.has_value()) {
     if (m_exists || !m_text.empty()) {
       m_text.clear();
       m_exists = false;
@@ -84,13 +83,10 @@ void ConfigFile::load() {
     }
     return;
   }
-  std::ostringstream buffer;
-  buffer << in.rdbuf();
-  std::string text = std::move(buffer).str();
-  if (m_exists && text == m_text) {
+  if (m_exists && *text == m_text) {
     return;
   }
-  m_text = std::move(text);
+  m_text = std::move(*text);
   m_exists = true;
   m_changed.emit();
 }
@@ -102,15 +98,16 @@ void ConfigFile::write(std::string text, std::function<void(bool ok)> done) {
     return;
   }
   ++m_pendingWrites;
-  andromeda::writeFileAsync(m_path, text, {}, [this, alive = std::weak_ptr<void>(m_alive), done = std::move(done)](bool ok) {
+  m_stored.writeAsync(text, {}, [this, alive = std::weak_ptr<void>(m_alive), done = std::move(done)](bool ok) {
     if (alive.expired()) {
       return;
     }
     if (!ok) {
       kLog.warn("cannot replace {}", m_path.string());
     }
-    // The file is final only after the last pending write: reconcile with what reached the disk.
-    if (--m_pendingWrites == 0) {
+    // The file is final only after the last pending write: reconcile with what reached the disk. A file that could
+    // not be kept or read stays as it is, and the new text stays here.
+    if (--m_pendingWrites == 0 && (ok || m_stored.whole())) {
       load();
     }
     if (done) {

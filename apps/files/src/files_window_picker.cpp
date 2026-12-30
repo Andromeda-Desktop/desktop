@@ -32,7 +32,6 @@
 #include <format>
 #include <sys/stat.h>
 #include <unistd.h>
-#include <fstream>
 #include <gio/gdesktopappinfo.h>
 #include <glib.h>
 #include <nlohmann/json.hpp>
@@ -54,8 +53,8 @@ namespace {
   fs::path pickerStatePath() { return fs::path(g_get_user_state_dir()) / "andromeda" / "files" / "picker.json"; }
 
   nlohmann::json loadPickerState() {
-    std::ifstream in(pickerStatePath());
-    nlohmann::json state = nlohmann::json::parse(in, nullptr, false);
+    const auto text = readStateFile(pickerStatePath());
+    nlohmann::json state = text ? nlohmann::json::parse(*text, nullptr, false) : nlohmann::json();
     return state.is_object() ? state : nlohmann::json::object();
   }
 
@@ -154,7 +153,7 @@ void FilesWindow::rememberPickerFolder() const {
     list.push_back(folder.string());
   }
   state[m_picker->request.appId] = {{"last", m_picker->destination.string()}, {"recent", list}};
-  writeStateFile(pickerStatePath(), state.dump(2));
+  saveStateFile(pickerStatePath(), state.dump(2));
 }
 
 std::string FilesWindow::pickerPrimaryLabel() const {
