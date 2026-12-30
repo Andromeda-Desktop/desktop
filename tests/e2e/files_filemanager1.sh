@@ -9,7 +9,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-filemanager1}
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 APP=dev.andromeda.Files
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 HOME_DIR=$RUNTIME/home

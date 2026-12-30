@@ -118,7 +118,9 @@ public:
 
   using Rect = AuthRect;
 
-  void build(Node& root, AnimationManager& animations);
+  // The clock and date go into `clockRoot`, under everything else, where there is one: they can then stay while `root`
+  // fades.
+  void build(Node& root, AnimationManager& animations, Node* clockRoot = nullptr);
   void setState(State state);
   // Centered layout; scale = accessibility.ui_scale.
   void layout(Renderer& renderer, float sw, float sh, float scale);
@@ -159,6 +161,10 @@ public:
   // The clock and date are hidden until they can show as they stay, then fade in: the picture's part in front of them
   // is still being cut.
   void setClockWaiting(bool waiting);
+  // How far the clock and date have faded for something that takes their place, 0 to 1.
+  void setClockGone(float gone);
+  // Where layout() put the clock.
+  [[nodiscard]] const ClockPlacement& clockPlacement() const noexcept { return m_clockPlace; }
   // What the state shows, for the wallpaper's dim (authBackdropDim); ask after the clock glass is synced.
   [[nodiscard]] AuthDimSlots dimSlots(float scale) const;
 
@@ -184,6 +190,7 @@ private:
   [[nodiscard]] bool clockShows() const;
   void applySheet();
   void applyRest();
+  void applyClock();
   void notifyUnlockShown() const;
 
   std::function<void()> m_onUnlockShown;
@@ -201,6 +208,9 @@ private:
   Node* m_glanceGroup = nullptr;
   Node* m_restGroup = nullptr;
   Node* m_clockGroup = nullptr;
+  bool m_clockApart = false; // in a parent of its own
+  float m_clockReady = 1.0F;
+  float m_clockGone = 0.0F;
   bool m_clockWaiting = false;
   AnimationManager::Id m_clockAnim = 0;
   AuthRect m_cardOver;
@@ -268,6 +278,7 @@ private:
   Glyph* m_networkGlyph = nullptr;
   Label* m_layoutText = nullptr;
   ClockView m_clock;
+  ClockPlacement m_clockPlace;
   GreetingLine m_greeting;
   // The greetingPlay last started.
   std::uint32_t m_greetingPlayed = 0;

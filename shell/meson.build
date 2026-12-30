@@ -666,6 +666,7 @@ _noctalia_source_paths = [
   'src/shell/lockscreen/lock_screen.cpp',
   'src/shell/lockscreen/lockscreen_session_actions.cpp',
   'src/shell/lockscreen/lock_phone_row.cpp',
+  'src/shell/lockscreen/lock_saver.cpp',
   'src/shell/lockscreen/lock_surface.cpp',
   'src/shell/lockscreen/lockscreen_transition.cpp',
   'src/shell/osd/accessibility_osd.cpp',

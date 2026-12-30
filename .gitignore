@@ -8,3 +8,4 @@ __pycache__/
 .wraplock
 andromeda-term/libghostty-vt/
 /tools/remark/node_modules/
+/build/

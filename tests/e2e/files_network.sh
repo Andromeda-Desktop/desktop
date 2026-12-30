@@ -7,7 +7,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-network}
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 HOME_DIR=$RUNTIME/home
 SSHD_DIR=$RUNTIME/sshd
 SHARE=$RUNTIME/share

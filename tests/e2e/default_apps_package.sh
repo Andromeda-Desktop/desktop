@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # P7 (docs/apps.md): in an Andromeda session with a clean HOME, the package's own apps are the defaults:
 # Files for folders, Photos (in the Files build) for images, Viewer for PDFs, Player for audio and video, Text Editor for text, App Store for downloaded apps.
-# Installs the five app build dirs
+# Installs the five apps from the root build
 # (no rebuild) and session/applications/andromeda-mimeapps.list into a staging prefix, as pkg/PKGBUILD does.
 # Fails when `xdg-mime query default` gives another app for a type, or when a default names a .desktop file that
 # is not installed. A session that is not Andromeda (XDG_CURRENT_DESKTOP=GNOME) must keep its own defaults.
@@ -11,10 +11,17 @@ STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 fail() { echo "FAIL: $*"; exit 1; }
 
-for app in files viewer player editor store; do
-  [[ -f $ROOT/apps/$app/build/meson-private/install.dat ]] || { echo "SKIP: apps/$app/build is not built"; exit 77; }
-  meson install -C "$ROOT/apps/$app/build" --destdir "$STAGE" --skip-subprojects --no-rebuild --quiet > /dev/null
-done
+[[ -f $ROOT/build/meson-private/install.dat ]] || { echo "SKIP: build is not set up"; exit 77; }
+skip=$(meson introspect --projectinfo "$ROOT/build" | python3 -c '
+import json, sys
+names = {s["name"] for s in json.load(sys.stdin)["subprojects"]}
+apps = set(sys.argv[1:])
+if apps - names:
+    print("SKIP: build is missing " + ", ".join(sorted(apps - names)), file=sys.stderr)
+    sys.exit(77)
+print(",".join(sorted(names - apps)))
+' files viewer player editor store)
+meson install -C "$ROOT/build" --destdir "$STAGE" --skip-subprojects "$skip" --no-rebuild --quiet > /dev/null
 APPS=$(find "$STAGE" -type d -path '*/share/applications' | head -n 1)
 [[ -n $APPS ]] || fail "no applications dir was installed"
 install -Dm644 "$ROOT/session/applications/andromeda-mimeapps.list" "$APPS/andromeda-mimeapps.list"

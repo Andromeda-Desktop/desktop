@@ -12,7 +12,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/player-finds}
 source "$(dirname "$0")/lib.sh"
-PLAYER=${PLAYER:-$ROOT/apps/player/build/andromeda-player}
 INDEX=${INDEX:-$ROOT/indexer/build/andromeda-index}
 APP=dev.andromeda.Player
 HOME_DIR=$RUNTIME/home

@@ -8,7 +8,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/file-dialog-thumbnails}
 source "$(dirname "$0")/lib.sh"
-THUMBNAILER=${THUMBNAILER:-$ROOT/andromeda-preview/build-debug/andromeda-thumbnailer}
 boot_headless 1
 
 # The thumbnailer sandboxes each job with systemd-run --user: reach the real user manager.

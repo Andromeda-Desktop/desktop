@@ -10,10 +10,11 @@ source "$(dirname "$0")/lib.sh"
 LINK_BIN=${LINK_BIN:-$ROOT/link/target/debug}
 boot_headless 1
 # The default island bar has no phone item (phone status lives in the Control Center); this test adds the opt-in widget.
+# No clock: a new minute between two pictures would count as a change of the bar.
 cat >> "$RUNTIME/home/.config/andromeda/shell/config.toml" <<'CONFIG'
 
 [bar.default]
-end = ["island_network", "island_volume", "island_battery", "island_clock", "phone", "notifications"]
+end = ["island_network", "island_volume", "island_battery", "phone", "notifications"]
 CONFIG
 rm -f "$OUT"/*.png "$OUT/steps.txt" "$OUT/phone.log" "$OUT/hold.jsonl"
 

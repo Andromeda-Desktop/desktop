@@ -17,11 +17,16 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # The first build dir per top directory; CLAUDE.md names one dir per purpose.
 PREFERRED = {
     "compositor": ["compositor/build-debug"],
-    "shell": ["shell/build-f7"],
-    "andromeda-ui": ["shell/build-f7"],
-    "andromeda-services": ["shell/build-f7"],
-    "protocol": ["compositor/build-debug", "shell/build-f7"],
-    "portal": ["portal/build-debug"],
+    "shell": ["build"],
+    "andromeda-ui": ["build"],
+    "andromeda-services": ["build"],
+    "andromeda-app-kit": ["build"],
+    "andromeda-preview": ["build"],
+    "andromeda-term": ["build"],
+    "libdesk-markup": ["build"],
+    "protocol": ["compositor/build-debug", "build"],
+    "portal": ["build"],
+    "apps": ["build"],
 }
 C_EXT = {".c", ".cc", ".cpp", ".cxx"}
 H_EXT = {".h", ".hh", ".hpp", ".hxx"}
@@ -44,7 +49,7 @@ def first_error(text, base):
 
 def compile_dbs(top):
     preferred = [os.path.join(ROOT, d) for d in PREFERRED.get(top, [])]
-    others = sorted(glob.glob(f"{ROOT}/*/build*/") + glob.glob(f"{ROOT}/apps/*/build*/"))
+    others = [os.path.join(ROOT, "build")] + sorted(glob.glob(f"{ROOT}/*/build*/") + glob.glob(f"{ROOT}/apps/*/build*/"))
     seen = []
     for d in preferred + [o.rstrip("/") for o in others]:
         if d not in seen and os.path.isfile(f"{d}/compile_commands.json"):
@@ -85,7 +90,7 @@ def check_c(path):
         else:
             out.append(a)
     out += ["-fsyntax-only", "-fdiagnostics-color=never"]
-    # A -fsyntax-only compile writes no object or depfile, so it is safe in the shared shell/build-f7 without ninja.
+    # A -fsyntax-only compile writes no object or depfile, so it is safe in the shared build/ without ninja.
     r = subprocess.run(out, cwd=e["directory"], capture_output=True, text=True)
     label = f"{os.path.basename(args[0]) if args[0] != 'ccache' else args[1]} -fsyntax-only in {os.path.relpath(d, ROOT)}"
     return (0, label) if r.returncode == 0 else (1, first_error(r.stderr + r.stdout, e["directory"]))

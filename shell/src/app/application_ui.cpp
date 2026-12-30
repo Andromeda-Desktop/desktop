@@ -355,6 +355,7 @@ void Application::initLockScreenAndSession() {
           logind()->setSessionLockIntegrationEnabled(isLockScreenEnabled(m_configService.config()));
         }
         m_lockScreen.onConfigChanged();
+        syncLockStreamPause();
         m_lockscreenWidgetsController.onLockStateChanged();
         m_greeterSync.onConfigReload();
         m_focusModule->syncLockScreenDoNotDisturb();
@@ -1773,6 +1774,10 @@ void Application::syncLockStreamPause() {
   m_wallpaper.setLiveConditions(conditions);
   m_lockscreenWidgetsController.setStreamsPaused(powerSaver, m_compositorPlatform.outputPowerStates());
   m_lockScreen.setLiveConditions(conditions);
+  const auto& saver = lockscreenSettings(m_configService.config()).screensaver;
+  idleManager().setLockedScreenTime(
+      lockSaverPlays(saver, conditions.onBattery, conditions.powerSaver) ? saver.minutes * 60.0 : 0.0
+  );
 }
 
 void Application::syncAppActivity() {
