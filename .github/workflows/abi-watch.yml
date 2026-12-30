@@ -27,7 +27,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Tools
-        run: pacman -Syu --noconfirm --needed git github-cli
+        run: pacman -Syu --noconfirm --needed git github-cli python
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -38,16 +38,16 @@ jobs:
           printf '\n[andromeda]\nSigLevel = Never\nServer = https://github.com/%s/releases/latest/download\n' \
             "$GITHUB_REPOSITORY" >> /etc/pacman.conf
           pacman -Sy
+          apps=$(python3 tools/app_definition.py packages arch group:libdesk)
           units=()
           for pkg in $(pacman -Slq andromeda); do
             pacman -Sp --noconfirm "andromeda/$pkg" > /dev/null 2> err.log && continue
             echo "::warning::$pkg: $(grep -m1 -i 'unable to satisfy\|error' err.log)"
-            case $pkg in
-              # A soname bump reaches libdesk and its apps alike: the joint release rebuilds them on one ABI.
-              andromeda-kit-git|andromeda-libdesk-git|andromeda-files-git|andromeda-player-git|andromeda-viewer-git|andromeda-calculator-git|andromeda-editor-git|andromeda-time-git|andromeda-store-git|andromeda-notes-git|andromeda-markup-git|andromeda-wallpaper-git|andromeda-terminal-git) units+=(libdesk) ;;
-              andromeda-link*) ;; # built in the link repo
-              *) units+=(core) ;;
-            esac
+            if [[ " $apps " == *" $pkg "* ]]; then
+              units+=(libdesk)
+            elif [[ $pkg != andromeda-link* ]]; then
+              units+=(core)
+            fi
           done
           echo "units=$(printf '%s\n' "${units[@]}" | sort -u | xargs)" >> "$GITHUB_OUTPUT"
       - name: Tag and rebuild

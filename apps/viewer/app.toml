@@ -1,0 +1,20 @@
+id = "dev.andromeda.Viewer"
+platforms = ["linux"]
+release_group = "libdesk"
+abi_group = "libdesk"
+requires_session_restart = false
+status = "active"
+
+[package_name]
+arch = "andromeda-viewer-git"
+deb = "andromeda-viewer"
+
+[runtime]
+arch = [
+  "@preview",
+  "glycin",
+]
+deb = [
+  "@preview",
+  "glycin-loaders",
+]

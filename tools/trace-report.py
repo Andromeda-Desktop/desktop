@@ -18,11 +18,11 @@ import sys
 import tarfile
 import tempfile
 
+from app_definition import ROOT, Registry
 from symbols_elf import Elf, members
 
 REPO = "Andromeda-Desktop/desktop"
 CACHE = pathlib.Path(os.environ.get("XDG_CACHE_HOME") or pathlib.Path.home() / ".cache") / "andromeda-symbols"
-UNITS = ("files", "terminal", "player", "viewer", "calculator", "editor")
 FRAME = re.compile(r"#(\d+) (?:0x[0-9a-f]+ )?(\S+)\+(0x[0-9a-f]+)(?: (\S+))?$")
 OURS = re.compile(r"andromeda|/xdg-desktop-portal-andromeda")
 SOURCE = re.compile(r".*?/((?:compositor|shell|apps|andromeda-ui|andromeda-app-kit|andromeda-services|andromeda-term|libdesk[\w-]*|protocol|system|portal|indexer|andromeda-preview)/.*)")
@@ -61,7 +61,8 @@ class Report:
         version = re.search(r"\d{4}\.\d+\.\d+", self.fields.get("version", ""))
         if not version:
             return []
-        return [f"{unit}-v{version[0]}" if unit else f"v{version[0]}" for unit in ("", "libdesk", *UNITS)]
+        units = Registry(ROOT).tag_units("libdesk")
+        return [f"{unit}-v{version[0]}" if unit else f"v{version[0]}" for unit in ("", *units)]
 
 
 def cached(build_id):

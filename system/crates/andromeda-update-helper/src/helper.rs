@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use andromeda_update::news;
+use andromeda_update::{news, repo::Channel};
 use zbus::message::Header;
 use zbus::object_server::SignalEmitter;
 use zbus::{Connection, interface};
@@ -29,8 +29,8 @@ pub struct Helper {
     pub running: Arc<AtomicBool>,
     /// A preview runs; one at a time. It needs no password and changes nothing, so it never stands in the way of a change.
     previewing: Arc<AtomicBool>,
-    /// The one that runs is of a single app (apps.rs), not an update.
-    pub app: Arc<AtomicBool>,
+    /// The change has no upgrade progress to report.
+    quiet: Arc<AtomicBool>,
     /// Calls without an answer yet: a password prompt can stay open for as long as the user needs.
     calls: Arc<AtomicUsize>,
     /// Seconds since start when a call last began or ended, for the idle exit.
@@ -40,6 +40,15 @@ pub struct Helper {
 
 /// One open call, or the result of a run that is still to be told.
 pub struct Call(Helper);
+
+pub struct QuietChange(Helper);
+
+impl Drop for QuietChange {
+    fn drop(&mut self) {
+        self.0.quiet.store(false, Ordering::SeqCst);
+        self.0.running.store(false, Ordering::SeqCst);
+    }
+}
 
 impl Drop for Call {
     fn drop(&mut self) {
@@ -341,7 +350,7 @@ impl Helper {
             state_dir,
             running: Arc::default(),
             previewing: Arc::default(),
-            app: Arc::default(),
+            quiet: Arc::default(),
             calls: Arc::default(),
             last_call: Arc::default(),
             started: Instant::now(),
@@ -488,6 +497,14 @@ impl Helper {
         Call(self.clone())
     }
 
+    pub fn quiet_change(&self) -> Option<QuietChange> {
+        if self.running.swap(true, Ordering::SeqCst) {
+            return None;
+        }
+        self.quiet.store(true, Ordering::SeqCst);
+        Some(QuietChange(self.clone()))
+    }
+
     /// Nothing runs, and nobody has waited or asked for `idle`. A stop of the service waits only for what runs.
     pub fn may_exit(&self, stopping: bool, idle: Duration) -> bool {
         let since_call =
@@ -541,8 +558,38 @@ impl Helper {
 impl Helper {
     #[zbus(property)]
     fn running(&self) -> bool {
-        self.running.load(Ordering::Relaxed) && !self.app.load(Ordering::Relaxed)
+        self.running.load(Ordering::Relaxed) && !self.quiet.load(Ordering::Relaxed)
     }
+
+    /// Changes the Andromeda repository between `early` and `stable` without installing packages.
+    async fn set_channel(
+        &self,
+        channel: &str,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> Result<(), CallError> {
+        let _call = self.call();
+        let channel = Channel::parse(channel)
+            .ok_or_else(|| zbus::fdo::Error::InvalidArgs("channel must be early or stable".into()))?;
+        self.refuse_if_running()?;
+        authorize(conn, &header, "org.andromeda.update.set-channel").await?;
+        let turn = self.quiet_change().ok_or_else(|| zbus::fdo::Error::Failed("an update already runs".into()))?;
+        let changed = tokio::task::spawn_blocking(move || {
+            let _turn = turn;
+            crate::channel::set(channel)
+        })
+        .await
+        .map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?
+        .map_err(|e| zbus::fdo::Error::Failed(format!("{e:#}")))?;
+        if changed {
+            Self::channel_changed(&emitter).await.logged("emit ChannelChanged");
+        }
+        Ok(())
+    }
+
+    #[zbus(signal)]
+    async fn channel_changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
 
     /// Starts a full system upgrade (`dry_run`: list what it would do, from the current databases, change nothing; the
     /// signals go to the caller alone, and `Running` stays as it is).

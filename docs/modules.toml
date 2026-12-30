@@ -12,7 +12,7 @@ libdesk-markup = { deps = [] }
 andromeda-app-kit = { deps = ["andromeda-ui", "andromeda-services"] }
 andromeda-preview = { deps = ["andromeda-app-kit", "andromeda-ui", "andromeda-services", "system", "protocol"] }
 andromeda-term = { deps = ["andromeda-ui"] }
-apps = { deps = ["andromeda-app-kit", "andromeda-ui", "andromeda-services", "andromeda-term", "libdesk-markup", "andromeda-preview"] }
+apps = { deps = ["andromeda-app-kit", "andromeda-ui", "andromeda-services", "andromeda-term", "libdesk-markup", "andromeda-preview", "protocol"] }
 shell = { deps = ["andromeda-ui", "andromeda-services", "protocol", "motion"] }
 # tools: the action IDL generator (tools/idl/gen.py).
 compositor = { deps = ["protocol", "motion", "tools"] }
@@ -25,6 +25,7 @@ subprojects = { meta = true }
 tests = { meta = true }
 tools = { meta = true }
 pkg = { meta = true }
+packaging = { meta = true }
 debian = { meta = true }
 bench = { meta = true }
 docs = { meta = true }

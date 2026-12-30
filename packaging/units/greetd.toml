@@ -1,0 +1,9 @@
+module = "session"
+platforms = ["linux"]
+release_group = "core"
+requires_session_restart = true
+status = "active"
+
+[package_name]
+arch = "andromeda-greetd"
+deb = "andromeda-greetd"

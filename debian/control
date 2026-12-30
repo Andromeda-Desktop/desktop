@@ -1,3 +1,4 @@
+# The registry owns the explicit runtime clauses in Depends.
 Source: andromeda
 Section: x11
 Priority: optional

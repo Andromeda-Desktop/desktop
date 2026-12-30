@@ -1,0 +1,29 @@
+module = "andromeda-preview"
+platforms = ["linux"]
+release_group = "core"
+requires_session_restart = false
+status = "active"
+
+[package_name]
+arch = "andromeda-preview-git"
+deb = "andromeda-preview"
+
+[runtime]
+arch = [
+  "bubblewrap",
+  "glycin",
+  "gst-plugin-va",
+  "gst-libav",
+  "mpv",
+  "ffmpeg",
+  "gsfonts",
+]
+deb = [
+  "gstreamer1.0-plugins-bad",
+  "gstreamer1.0-libav",
+  "mpv",
+  "ffmpeg",
+  "bubblewrap",
+  "glycin-loaders",
+  "fonts-urw-base35",
+]

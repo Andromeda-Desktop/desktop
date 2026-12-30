@@ -85,6 +85,7 @@ void SettingsWindow::addSoftwareUpdateContent(float scale) {
                     }
                 );
               },
+          .setChannel = [service](SoftwareUpdateChannel channel) { service->setChannel(channel); },
           .toggleDetails =
               [this](const std::string& failure) {
                 m_softwareUpdateDetails = m_softwareUpdateDetails == failure ? std::string() : failure;

@@ -65,8 +65,7 @@ import sys
 root, build, test, where = sys.argv[1:5]
 kind, _, place = where.partition(" ")
 path = os.path.join(root, test)
-apps = "files player viewer editor terminal calculator time store notes markup wallpaper".split()
-src = os.path.join(root, "apps", build) if build in apps else os.path.join(root, build)
+src = os.path.join(root, "apps", build) if place.startswith(f"apps/{build}/") else os.path.join(root, build)
 trees = [src]
 subprojects = os.path.join(src, "subprojects")
 if os.path.isdir(subprojects):

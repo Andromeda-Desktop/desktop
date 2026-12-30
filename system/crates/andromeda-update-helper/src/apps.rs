@@ -141,16 +141,6 @@ struct Task {
 type Commit<'a> = &'a mut dyn FnMut(&[String]) -> Result<guard::Journal>;
 type Work = Box<dyn FnOnce(&Path, &Report, Commit) -> Result<()> + Send>;
 
-/// Gives the turn back also when the call is dropped.
-struct Turn(Arc<AtomicBool>, Arc<AtomicBool>);
-
-impl Drop for Turn {
-    fn drop(&mut self) {
-        self.1.store(false, Ordering::SeqCst);
-        self.0.store(false, Ordering::SeqCst);
-    }
-}
-
 fn busy() -> anyhow::Error {
     Stop::error("busy", "another change of the system runs")
 }
@@ -207,11 +197,7 @@ impl Apps {
         self.free()?;
         let details = HashMap::from([("polkit.message", task.message.as_str())]);
         authorize_for(conn, header, task.action, &details, &task.stop).await?;
-        if self.helper.running.swap(true, Ordering::SeqCst) {
-            return Err(failed(&busy()));
-        }
-        self.helper.app.store(true, Ordering::SeqCst);
-        let turn = Turn(self.helper.running.clone(), self.helper.app.clone());
+        let turn = self.helper.quiet_change().ok_or_else(|| failed(&busy()))?;
         let login = LoginProxy::new(conn).await.map_err(zbus::fdo::Error::from)?;
         let inhibitor =
             login.inhibit("shutdown:sleep", "Andromeda", task.why, "block").await.map_err(zbus::fdo::Error::from)?;
