@@ -9,8 +9,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/terminal-reattach}
 source "$(dirname "$0")/lib.sh"
-TERMINAL_APP=${TERMINAL_APP:-$ROOT/apps/terminal/build/andromeda-terminal}
-PTYD=${PTYD:-$ROOT/apps/terminal/build/andromeda-ptyd}
 APP=dev.andromeda.Terminal
 HOME_DIR=$RUNTIME/home
 WORK=$HOME_DIR/work

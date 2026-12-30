@@ -6,7 +6,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/portal-toolkits}
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 PORTAL=${PORTAL:-/usr/lib/xdg-desktop-portal}
 PICKER=dev.andromeda.Files.Picker
 HOME_DIR=$RUNTIME/home

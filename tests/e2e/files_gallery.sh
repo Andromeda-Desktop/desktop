@@ -19,7 +19,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-gallery}
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 HOME_DIR=$RUNTIME/home
 SRC=$HOME_DIR/Photos
@@ -129,7 +128,7 @@ video/mp4=test-media-viewer.desktop;
 EOF
 run env DBUS_SESSION_BUS_ADDRESS="$BUS" HOME="$HOME_DIR" XDG_STATE_HOME="$HOME_DIR/.local/state" \
   XDG_CONFIG_HOME="$HOME_DIR/.config" XDG_DATA_HOME="$HOME_DIR/.local/share" XDG_CACHE_HOME="$HOME_DIR/.cache" LC_ALL=C.UTF-8 ANDROMEDA_LOG_LEVEL=debug \
-  DESK_FRAME_STATS=1 DESK_FILES_GEOMETRY=1 ANDROMEDA_PREVIEW_HELPER="$ROOT/apps/files/build/subprojects/andromeda-preview/andromeda-preview-helper" \
+  DESK_FRAME_STATS=1 DESK_FILES_GEOMETRY=1 ANDROMEDA_PREVIEW_HELPER="$PREVIEW_HELPER" \
   "$FILES" "$SRC" > "$OUT/files.log" 2>&1 &
 
 LOG=$OUT/files.log

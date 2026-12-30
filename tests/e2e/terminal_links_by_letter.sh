@@ -11,7 +11,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/terminal-links-by-letter}
 source "$(dirname "$0")/lib.sh"
-TERMINAL_APP=${TERMINAL_APP:-$ROOT/apps/terminal/build/andromeda-terminal}
 HOME_DIR=$RUNTIME/home
 mkdir -p "$OUT" "$HOME_DIR/.local/share/applications" "$HOME_DIR/website/src" "$HOME_DIR/website/tests"
 fail() { echo "FAIL: $*"; run grim "$OUT/fail.png" || true; exit 1; }

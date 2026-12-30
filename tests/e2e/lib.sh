@@ -184,7 +184,7 @@ require_user_manager() {
 # install_wallpaper_app: the shell opens Wallpaper, a process of its own, through its desktop entry; this one starts
 # this tree's build. Call after boot_headless and before the shell starts.
 install_wallpaper_app() {
-  local app=${WALLPAPER:-$ROOT/apps/wallpaper/build/andromeda-wallpaper}
+  local app=${WALLPAPER:-$ROOT/build/subprojects/wallpaper/andromeda-wallpaper}
   [[ -x $app ]] || { echo "build the Wallpaper app first: just build wallpaper" >&2; exit 1; }
   mkdir -p "$RUNTIME/home/.local/share/applications"
   sed "s|^Exec=.*|Exec=$app|" "$ROOT/apps/wallpaper/data/dev.andromeda.Wallpaper.desktop" \

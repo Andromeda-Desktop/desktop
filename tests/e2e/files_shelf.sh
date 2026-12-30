@@ -5,7 +5,6 @@
 set -euo pipefail
 OUT=$(realpath -m "${OUT:-$PWD/artifacts/files-shelf}")
 source "$(dirname "$0")/lib.sh"
-FILES=${FILES:-$ROOT/apps/files/build/andromeda-files}
 POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 TARGET=$ROOT/tests/e2e/dnd_app.py
 boot_headless 1

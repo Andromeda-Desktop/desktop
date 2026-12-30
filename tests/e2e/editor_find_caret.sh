@@ -7,7 +7,6 @@
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/editor-find-caret}
 source "$(dirname "$0")/lib.sh"
-EDITOR_APP=${EDITOR_APP:-$ROOT/apps/editor/build/andromeda-editor}
 APP=dev.andromeda.TextEditor
 mkdir -p "$OUT"
 boot_headless 1
