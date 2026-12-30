@@ -1,5 +1,6 @@
 #pragma once
 
+#include "clipboard/clipboard_journal.h"
 #include "core/latest_request.h"
 #include "config/config_limits.h"
 #include "core/text_clipboard.h"
@@ -14,6 +15,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <nlohmann/json_fwd.hpp>
 #include <optional>
 #include <poll.h>
 #include <filesystem>
@@ -21,6 +23,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <variant>
 #include <vector>
 
 class WaylandConnection;
@@ -66,8 +69,8 @@ private:
 
 struct ClipboardEntry {
   std::string storageId;
-  std::string payloadPath;
-  std::vector<std::string> mimeTypes;
+  // Never null. Entries with the same list share it: a history holds thousands of entries and a few lists.
+  std::shared_ptr<const std::vector<std::string>> mimeTypes = std::make_shared<const std::vector<std::string>>();
   std::string dataMimeType;
   ClipboardBytes data;
   std::size_t byteSize = 0;
@@ -300,7 +303,13 @@ private:
   void flushPendingOrphanAdopt();
   [[nodiscard]] static bool payloadLooksComplete(std::string_view mimeType, std::span<const std::uint8_t> data);
   void addToHistory(ClipboardEntry entry);
-  [[nodiscard]] std::size_t pinnedCount() const noexcept;
+  // The order of a history: pinned entries first, then the others, newest first. Live changes and saved ones use these.
+  [[nodiscard]] static std::size_t pinnedCount(const std::deque<ClipboardEntry>& entries) noexcept;
+  static void insertNewest(std::deque<ClipboardEntry>& entries, ClipboardEntry entry);
+  static void makeNewest(
+      std::deque<ClipboardEntry>& entries, std::size_t index, std::chrono::system_clock::time_point capturedAt
+  );
+  static void changePin(std::deque<ClipboardEntry>& entries, std::size_t index, bool pinned);
   void activatePersistenceKey(security::SecureKey key);
   void setPersistenceState(ClipboardPersistenceState state, bool migrationPending);
   // What the open job found on disk. `state` is Ready or the failure to show.
@@ -310,6 +319,8 @@ private:
     Source source = Source::None;
     std::deque<ClipboardEntry> entries;
     bool migrationPending = false;
+    // Where the next change goes; empty when the index is due to be written again.
+    std::optional<clipboard_journal::Position> journal;
   };
   // Sets Opening and reads the stored history on the storage worker; writes wait for the result.
   void openPersistence();
@@ -322,8 +333,43 @@ private:
   [[nodiscard]] static bool removeEncryptedStorage();
   // Deletes payload files whose id the manifest does not list.
   [[nodiscard]] static bool removeUnlistedPayloads(const std::unordered_set<std::string>& listed);
+  struct EntryParser;
+  [[nodiscard]] static bool parseManifest(
+      std::span<const std::uint8_t> contents, bool legacy, EntryParser& parser, std::deque<ClipboardEntry>& entries,
+      std::string& journalId
+  );
+  // An entry as the index and the journal hold it.
+  struct SavedRow {
+    std::string id;
+    std::shared_ptr<const std::vector<std::string>> mimeTypes;
+    std::string dataMimeType;
+    std::string textPreview;
+    std::size_t byteSize = 0;
+    std::int64_t capturedAtMs = 0;
+    bool pinned = false;
+    std::uint64_t hash = 0;
+  };
+  // The changes a journal record can hold; every other writes the whole index, so deleted entries leave the disk.
+  struct Added {
+    SavedRow row;
+    std::vector<std::string> dropped; // ids that made room for it
+  };
+  struct MadeNewest {
+    std::string id;
+    std::int64_t capturedAtMs = 0;
+  };
+  struct PinChanged {
+    std::string id;
+    bool pinned = false;
+  };
+  using HistoryChange = std::variant<Added, MadeNewest, PinChanged>;
+  [[nodiscard]] static std::int64_t capturedAtMs(const ClipboardEntry& entry);
+  [[nodiscard]] static SavedRow savedRow(const ClipboardEntry& entry);
+  [[nodiscard]] static nlohmann::json rowJson(const SavedRow& row);
+  [[nodiscard]] static nlohmann::json changeJson(const HistoryChange& change);
+  // Makes a saved change to `entries`; false when it does not fit them.
   [[nodiscard]] static bool
-  parseManifest(std::span<const std::uint8_t> contents, bool legacy, std::deque<ClipboardEntry>& entries);
+  applyChange(std::span<const std::uint8_t> record, EntryParser& parser, std::deque<ClipboardEntry>& entries);
   void mergePersistedHistory(std::deque<ClipboardEntry> entries);
   // What a clear takes from the saved entries that were not in m_history when the user asked.
   enum class SavedClear : std::uint8_t { None, Unpinned, All };
@@ -335,10 +381,28 @@ private:
   // Every file operation runs here: one FIFO SharedWorker job, counted for the destructor drain.
   template <typename Result> void postStorageJob(std::function<Result()> work, std::function<void(Result)> done);
   [[nodiscard]] std::uint64_t writeGeneration() const;
-  // Queues a write of m_history; false while Opening, without a key or with retention off.
+  // False without a key, with retention off, and until the saved history has been read.
+  [[nodiscard]] bool canPersist() const;
+  // Writes the whole index when the journal, or a write that failed, holds more: an older shell reads the index alone.
+  void foldJournal();
+  // Queues a write of all of m_history; false when it cannot be saved.
   bool persistHistory();
-  // Queues payloads and a manifest for `entries`; returns true once queued.
+  // Queues payloads, a manifest for `entries` and an empty journal; returns true once queued.
   bool persistEntries(std::deque<ClipboardEntry>& entries);
+  // Queues the one change m_history just had, with the payload of `added`; without a journal, all of m_history.
+  bool persistChange(HistoryChange change, ClipboardEntry* added = nullptr);
+  struct PayloadWrite {
+    std::string storageId;
+    std::string path;
+    ClipboardBytes data;
+  };
+  // Moves the entry's payload to `payloads` unless it is on disk.
+  void takePayload(ClipboardEntry& entry, std::vector<PayloadWrite>& payloads);
+  // One storage job: writes the payloads, then runs `save`, which throws when it fails.
+  void queueWrite(
+      std::vector<PayloadWrite> payloads, std::shared_ptr<const clipboard_journal::Position> journal,
+      std::function<void()> save
+  );
   // Bounded wait for queued storage jobs; only the destructor calls it (SharedWorker drops queued jobs at exit).
   void drainPendingWrites();
   struct PersistResult {
@@ -348,12 +412,15 @@ private:
     std::size_t payloadBytes = 0;
     std::int64_t elapsedMs = 0;
     std::uint64_t generation = 0;
+    std::shared_ptr<const clipboard_journal::Position> journal;
+    std::uint64_t journalBytes = 0;
   };
-  // Cancels queued writes (key change, recovery) without waiting: they skip their files, and their payloads count
-  // as unwritten.
+  // Cancels queued writes (key change, recovery, a failed write) without waiting: they skip their files, and their
+  // payloads count as unwritten.
   void cancelPendingWrites();
   void finishPersist(const PersistResult& result);
-  void trimHistoryToBudget();
+  // Returns the ids it dropped.
+  std::vector<std::string> trimHistoryToBudget();
   struct DecryptedPayload {
     ClipboardBytes bytes;
     std::uint64_t hash = 0;
@@ -369,6 +436,7 @@ private:
   static void evictPayloadData(ClipboardEntry& entry);
   [[nodiscard]] static std::string stateDirectory();
   [[nodiscard]] static std::string manifestPath();
+  [[nodiscard]] static std::string journalPath();
   [[nodiscard]] static std::string legacyManifestPath();
   [[nodiscard]] static std::string entriesDirectory();
   [[nodiscard]] static std::string payloadPathForId(std::string_view storageId);
@@ -428,16 +496,23 @@ private:
     // Jobs from an older generation write nothing.
     std::uint64_t generation = 0;
     // Set by a failed job; later jobs write nothing (their manifest would list the missing payload) until the main
-    // thread has seen every failure.
+    // thread has seen the failure.
     bool failed = false;
   };
   std::shared_ptr<PendingWrites> m_pendingWrites = std::make_shared<PendingWrites>();
+  // Set while the index and its journal, with the writes queued for them, hold exactly m_history.
+  struct Journal {
+    std::shared_ptr<clipboard_journal::Position> at; // the storage jobs move it
+    std::uint32_t records = 0;                       // queued ones included
+    std::uint64_t bytes = 0;                         // after the last write that reported back
+  };
+  std::optional<Journal> m_journal;
   // Payloads freed from memory once their write lands (the entry just captured).
   std::unordered_set<std::string> m_evictAfterWrite;
   // Payloads queued but not yet confirmed written.
   std::unordered_set<std::string> m_queuedPayloads;
-  // Write completions of the current generation not yet run on the main thread.
-  int m_outstandingCompletions = 0;
+  // The saved history has been read, or is to be replaced: before that a write would lose it.
+  bool m_storeRead = false;
   // Storage jobs whose completion has not run on the main thread.
   int m_storageJobs = 0;
   // Counts openPersistence calls; a completed open applies only when it is the newest.

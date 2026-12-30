@@ -2022,6 +2022,7 @@
         "slim": "Slim",
         "soft": "Soft"
       },
+      "frost": "Frost",
       "material": "Digits",
       "materials": {
         "glass": "Glass",
@@ -2660,6 +2661,12 @@
       "hour24": "24-hour",
       "seconds": "Seconds",
       "wallpaper-photos": "Photos",
+      "wallpaper-add": "Add Picture…",
+      "wallpaper-add-live": "Add Video or Shader…",
+      "wallpaper-add-title": "Add a Picture",
+      "wallpaper-add-live-title": "Add a Video or Shader",
+      "wallpaper-folder": "Choose Folder…",
+      "wallpaper-folder-title": "Choose a Folder for the Lock Screen",
       "wallpaper-live": "Live",
       "wallpaper-shader": "Shader",
       "wallpaper-colours": "Colours",
@@ -2676,7 +2683,8 @@
         "centered": "Centered",
         "glance": "Glance",
         "split": "Split",
-        "minimal": "Minimal"
+        "minimal": "Minimal",
+        "picture": "In the picture"
       },
       "themes": {
         "andromeda": "Andromeda",
@@ -2712,6 +2720,7 @@
       "axis-width": "Width",
       "axis-round": "Round",
       "axis-slant": "Slant",
+      "axis-frost": "Frost",
       "colour": "Colour",
       "size-fill": "Fill",
       "material": "Material",
@@ -2755,6 +2764,14 @@
       "restart": "Restart…",
       "shutdown": "Shut Down…",
       "sleep": "Sleep"
+    },
+    "row": {
+      "keyboard": "On-screen keyboard",
+      "layout": "Keyboard layout",
+      "other-people": "Other people",
+      "power": "Power",
+      "session": "Session",
+      "show-password": "Show password while held"
     },
     "call": {
       "answer-on-phone": "Answer on phone",
@@ -3294,18 +3311,9 @@
     "open-in-files": "Open in Files",
     "open-link-failed": "Couldn't open the link",
     "paste-hint": "or Ctrl V",
-    "place": "Drop or Ctrl\u00a0V",
     "paste-nothing": "Nothing to paste",
     "quick-look-unavailable": "Quick Look unavailable",
     "show-in-files": "Show in Files",
-    "board": {
-      "downloads-empty": "New downloads stand here",
-      "held": "On the Shelf",
-      "held-count": "On the Shelf · {count}",
-      "held-empty": "Drop files, links or text here, or press Ctrl V",
-      "recent-empty": "Files you open or save stand here",
-      "screenshots-empty": "Your screenshots lean here"
-    },
     "browser": {
       "back": "Back (Alt+Left)",
       "indexed-only": "Indexed locations only",
@@ -3329,7 +3337,6 @@
       "copy": "Copy",
       "copy-tooltip": "Click to copy",
       "folder": "Folder",
-      "keep": "Keep on the Shelf",
       "open": "Open",
       "open-link": "Open link",
       "remove": "Remove from Shelf",
@@ -4075,6 +4082,8 @@
       "remove": "Remove",
       "try-again": "Try again",
       "read-footnote": "Select text in any app and press {key} to hear it. Press it again to stop.",
+      "screen-keyboard-button": "Its button in the System Bar",
+      "screen-keyboard-key": "{key} opens and closes it. The lock and login screens have a button for it",
       "captions-footnote": "{key} turns captions on or off. They are made on this computer and are never saved.",
       "captions-private-footnote": "Captions are made on this computer and are never saved.",
       "typing-footnote": "{key} starts and stops Voice Typing. It is done on this computer and nothing is saved.",
@@ -4903,6 +4912,9 @@
       "workspace-any": "Where I am"
     },
     "wallpaper-page": {
+      "add": "Add Picture…",
+      "add-title": "Add a Picture",
+      "lock-screen": "Lock screen",
       "around": "Color around the picture",
       "around-on": "Color around the picture on {screen}",
       "change": "Change by itself",
@@ -4963,7 +4975,17 @@
       "tooltips": "Names when you point",
       "which": "Which system bar"
     },
+    "login-screen": {
+      "in-use": "In use",
+      "none": "Text login",
+      "use": "Use It",
+      "use-why": "{name} shows a black screen before the desktop. This one doesn’t.",
+      "other-in-use": "Another login screen is in use",
+      "other-in-use-body": "{name} starts your desktop. You can switch in Settings."
+    },
     "lock-page": {
+      "wallpaper": "Wallpaper",
+      "picture-folder": "Folder with its pictures",
       "before-sleep": "Before the computer sleeps",
       "blur": "Blur",
       "blur-high": "Soft",
@@ -4989,6 +5011,7 @@
       "logo-login": "Andromeda logo on the login screen",
       "look": "Look",
       "look-centered": "Centered",
+      "look-picture": "In the picture",
       "look-custom": "Your own",
       "look-glance": "Glance",
       "look-minimal": "Minimal",
@@ -5074,10 +5097,7 @@
       "place": "Where",
       "same": "The same dock",
       "shelf": "Folders as stacks",
-      "shelf-look": "Look",
-      "shelf-look-note": "Glass shelf shows every place at once. Classic is one list with tabs.",
       "size": "Size",
-      "the-shelf": "Shelf",
       "this-screen": "Only apps on this screen",
       "trash": "Trash",
       "add": "Add",
@@ -5121,10 +5141,10 @@
     },
     "navigation": {
       "groups": {
-        "shelf": "Shelf",
         "accessibility": "Accessibility",
         "audio": "Audio",
         "authentication": "Authentication",
+        "live": "Live Wallpapers",
         "on-screen-keyboard": "On-Screen Keyboard",
         "removable-media": "Removable Media",
         "desktop": "Desktop",
@@ -5477,10 +5497,6 @@
           "filled-circles": "Circles",
           "random-icons": "Random icons"
         },
-        "shelf-design": {
-          "classic": "Classic",
-          "glass": "Glass shelf"
-        },
         "window-switcher-style": {
           "carousel": "Carousel",
           "compact": "Compact"
@@ -5512,6 +5528,20 @@
           "repeat": "Repeat",
           "span": "Span",
           "stretch": "Stretch"
+        },
+        "live-motion": {
+          "calm": "Calm",
+          "normal": "Normal"
+        },
+        "live-play": {
+          "always": "Always",
+          "never": "Never",
+          "plugged-in": "When Plugged In"
+        },
+        "live-smoothness": {
+          "high": "High",
+          "low": "Low",
+          "medium": "Medium"
         },
         "order": {
           "alphabetical": "Alphabetical",
@@ -6251,6 +6281,7 @@
           "label": "Clock Style",
           "description": "Font and look of the lock screen clock",
           "classic": "Classic",
+          "flex": "Flex",
           "bold": "Bold",
           "editorial": "Editorial",
           "italic": "Italic",
@@ -6303,6 +6334,7 @@
         "layout": {
           "label": "Layout",
           "description": "Where the clock and the password field sit",
+          "picture": "In the picture",
           "centered": "Centered",
           "glance": "Glance",
           "split": "Split",
@@ -6401,6 +6433,11 @@
         "transitions": {
           "description": "Effects available when locking and unlocking (one is picked at random)",
           "label": "Transition Effects"
+        },
+        "wallpaper-folder": {
+          "description": "The folder the pickers list for the lock screen; leave empty to use the desktop's",
+          "label": "Wallpaper folder",
+          "placeholder": "The desktop's folder"
         },
         "wallpaper": {
           "description": "Custom image for the lock screen background; leave empty to use the desktop wallpaper",
@@ -7150,10 +7187,6 @@
           "description": "Off: only windows on the display where the switcher shows",
           "label": "Windows From All Displays"
         },
-        "shelf-design": {
-          "description": "Files on glass boards, or in one list with tabs",
-          "label": "Shelf Look"
-        },
         "window-switcher-style": {
           "description": "Choose the freestanding depth carousel or the boxed compact strip",
           "label": "Switcher Style"
@@ -7247,6 +7280,22 @@
         "fill-mode": {
           "description": "How wallpapers fit the screen",
           "label": "Fill Mode"
+        },
+        "live-motion": {
+          "description": "Calm moves at half the speed",
+          "label": "Motion"
+        },
+        "live-play": {
+          "description": "When a wallpaper that moves plays. Reduce Motion always holds it still",
+          "label": "Play Live Wallpapers"
+        },
+        "live-power-saver": {
+          "description": "Live wallpapers stand still while Power Saver is on",
+          "label": "Pause in Power Saver"
+        },
+        "live-smoothness": {
+          "description": "High draws more often and uses more power",
+          "label": "Smoothness"
         },
         "monitor-directory": {
           "label": "Wallpaper Folder"
@@ -8791,6 +8840,7 @@
         "shelf": "Shelf",
         "session": "Session",
         "settings": "Settings",
+        "show-desktop": "Show Desktop",
         "spacer": "Spacer",
         "stats": "Stats",
         "taskbar": "Taskbar",
@@ -10701,6 +10751,7 @@
       "pattern-invalid": "The pattern is not valid.",
       "pattern-slow": "The pattern takes too long. Make it simpler.",
       "would-be-empty": "The name would be empty."
-    }
+    },
+    "wallpaper-live": "{name}, live"
   }
 }

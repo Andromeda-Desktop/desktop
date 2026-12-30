@@ -1,6 +1,7 @@
 #include "dbus/tray/fcitx_status.h"
 #include "dbus/tray/tray_service.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <vector>
 
@@ -22,7 +23,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(fcitx_status) {
   {
     const std::vector<TrayItemInfo> items;
     TEST_CHECK(!resolveFcitxInputMethodState(items).has_value());
@@ -99,4 +100,5 @@ int main() {
     TEST_CHECK(!tracker.update(std::vector{rime}).has_value());
     TEST_CHECK(tracker.available());
   }
+  return 0;
 }

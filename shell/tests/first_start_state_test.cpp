@@ -1,5 +1,6 @@
 #include "shell/setup_wizard/first_start_state.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <array>
 #include <set>
@@ -66,7 +67,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(first_start_state) {
   everyStateAndEventPair();
   return 0;
 }

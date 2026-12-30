@@ -1,6 +1,7 @@
 // The Focus timer: every state with every event, the saved form, and the quiet it keeps.
 #include "notification/focus_timer.h"
 #include "notification/notification_manager.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -198,7 +199,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(focus_timer) {
   bool ok = table();
   ok &= saved();
   ok &= quiet();

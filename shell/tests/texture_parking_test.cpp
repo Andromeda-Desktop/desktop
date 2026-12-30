@@ -10,6 +10,7 @@
 #include "render/core/shared_texture_cache.h"
 #include "render/gl_shared_context.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <GLES3/gl3.h>
 #include <array>
@@ -319,7 +320,7 @@ namespace {
   }
 } // namespace
 
-int main(int argc, char** argv) {
+TEST_MAIN(texture_parking) {
   const unsigned seeds = argc > 1 ? static_cast<unsigned>(std::strtoul(argv[1], nullptr, 10)) : kSeeds;
   const fs::path dir = fs::path("/var/tmp") / std::format("texture-parking-test-{}", ::getpid());
   fs::create_directories(dir);
@@ -351,4 +352,5 @@ int main(int argc, char** argv) {
   TEST_CHECK(left == 0);
   shared.cleanup();
   fs::remove_all(dir);
+  return 0;
 }

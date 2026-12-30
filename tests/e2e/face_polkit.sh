@@ -26,7 +26,7 @@ printf '[shell]\npolkit_agent = true\n' >> "$RUNTIME/home/.config/andromeda/shel
 run env GIO_USE_VFS=local ANDROMEDA_POLKIT_TEST_PROCESS="$subject" dbus-run-session --config-file="$ROOT/tests/e2e/private-bus.conf" -- "$NOCTALIA" > "$OUT/noctalia.log" 2>&1 &
 wait_for "the agent did not register" logged "polkit authentication agent active"
 wait_for "gazed was not told about polkit-1" logged "gazed sends face prompts to this agent"
-run wtype -s 3600000 &
+spawn wtype -s 3600000
 
 pkexec --disable-internal-agent /usr/bin/true > "$OUT/pkexec.txt" 2>&1 &
 pk=$!

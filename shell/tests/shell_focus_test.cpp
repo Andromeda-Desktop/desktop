@@ -1,5 +1,6 @@
 #include "shell/focus/shell_focus_model.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <array>
 #include <cstdio>
@@ -93,7 +94,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(shell_focus) {
   table();
   keys();
   return 0;

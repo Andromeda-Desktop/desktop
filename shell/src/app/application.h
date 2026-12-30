@@ -675,23 +675,7 @@ private:
 
   // Poll sources (must outlive MainLoop)
   IpcService m_ipcService;
-  AppPollSources m_poll{
-      .notification{m_notificationManager},
-      .process{process::AsyncProcessManager::instance()},
-      .time{m_timeService},
-      .iconTheme{m_dirWatcher},
-      .clipboard{clipboardService()},
-      .keyRepeat{m_wayland},
-      .workspace{m_compositorPlatform},
-      .keyboardLayout{m_compositorPlatform},
-      .lockKeys{m_lockKeysService},
-      .ipc{m_ipcService},
-      .httpClient{m_httpClient},
-      .location{locationService()},
-      .weather{weatherService()},
-      .calendar{calendarService()},
-      .calendarReminder{calendarReminders()},
-  };
+  AppPollSources m_poll;
   DesktopEntryWatch m_desktopEntryWatch{m_dirWatcher};
 
   Timer m_polkitInitTimer;

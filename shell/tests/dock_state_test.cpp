@@ -1,5 +1,6 @@
 #include "shell/dock/dock_state.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdint>
 #include <optional>
@@ -210,7 +211,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(dock_state) {
   swipeReleaseLandsOnTheOverviewState();
   asideKeepsItsSlide();
   randomVisibilitySequencesKeepTheModel();

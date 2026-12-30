@@ -1,5 +1,6 @@
 #include "pipewire/away_profiles.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 namespace {
 
@@ -50,7 +51,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(away_profiles) {
   cardsCloseAndComeBack();
   aCardThatWasOffStaysOff();
   cardsWithoutAnOffProfileAreLeftAlone();

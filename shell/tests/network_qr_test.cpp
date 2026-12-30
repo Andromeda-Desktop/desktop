@@ -1,5 +1,6 @@
 #include "dbus/network/network_qr.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <string>
 
@@ -10,7 +11,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(network_qr) {
   TEST_CHECK(wifiPayload("home", Security::Wpa, "secret123", false) == "WIFI:T:WPA;S:home;P:secret123;;");
   TEST_CHECK(wifiPayload("home", Security::Sae, "secret123", false) == "WIFI:T:SAE;S:home;P:secret123;;");
 

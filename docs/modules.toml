@@ -21,6 +21,7 @@ system = { deps = [] }
 indexer = { deps = ["protocol", "system"] }
 session = { deps = [] }
 link = { deps = [] }
+subprojects = { meta = true }
 tests = { meta = true }
 tools = { meta = true }
 pkg = { meta = true }

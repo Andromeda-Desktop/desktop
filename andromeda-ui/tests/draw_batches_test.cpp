@@ -1,4 +1,5 @@
 #include "render/backend/draw_batches.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <array>
@@ -135,7 +136,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(draw_batches) {
   int failures = 0;
   for (const int maxSide : {2, 6, kSide}) {
     std::size_t calls = 0;

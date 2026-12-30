@@ -1,6 +1,7 @@
 #include "i18n/i18n.h"
 #include "shell/desktop_layer/edit/widget_edit_view.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <set>
@@ -498,7 +499,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(widget_edit_view) {
   i18n::Service::instance().init("en");
   testCloseButtonLiesOnTheWidget();
   testCloseButtonStaysOnTheScreen();

@@ -7,6 +7,7 @@
 #include "shell/wallpaper/wallpaper_day.h"
 #include "shell/wallpaper/wallpaper_shuffle_state.h"
 #include "system/day_night_schedule.h"
+#include "wallpaper/live_pace.h"
 #include "wallpaper/shown_wallpaper.h"
 #include "wallpaper/wallpaper_settings.h"
 
@@ -69,6 +70,7 @@ public:
   // Today's sunrise and sunset, for pictures that follow the time of day; nothing while they are not known.
   using SunTimes = std::function<std::optional<day_night_schedule::SunTimes>()>;
   void setSunTimes(SunTimes times) { m_sunTimes = std::move(times); }
+  void setLiveConditions(const LiveConditions& now);
   void setAutomationGate(std::function<bool()> gate);
   [[nodiscard]] bool ownsSurface(wl_surface* surface) const noexcept;
   bool onPointerEvent(const PointerEvent& event);
@@ -149,6 +151,9 @@ private:
   // Makes the picture on screen the source of the next transition.
   void freezeTransition(WallpaperInstance& instance);
   void releaseFrozenFrame(WallpaperInstance& instance);
+  // Makes the frame on screen, moved parts and all, the source of the change that starts. False: it could not.
+  bool freezeFrame(WallpaperInstance& instance);
+  void updateLive(WallpaperInstance& instance);
   void startTransition(WallpaperInstance& instance);
   void startTransitionAnimation(WallpaperInstance& instance, float fromTime, WallpaperTransitionDirection direction);
   void finishTransition(WallpaperInstance& instance);
@@ -171,6 +176,7 @@ private:
   std::int64_t m_lastAutomationSecondStamp = -1;
   std::int64_t m_lastAutomationSwitchSecond = -1;
   std::function<bool()> m_automationGate;
+  LiveConditions m_liveConditions;
   SunTimes m_sunTimes;
   std::optional<wallpaper::DayPart> m_shownPart; // nullopt: followDay has not run with these pictures
   wallpaper::ShuffleState m_shuffleState;

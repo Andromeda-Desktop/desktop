@@ -34,6 +34,7 @@
 #include "config/legacy_home_move.h"
 #include "config/theme_settings.h"
 #include "core/deferred_call.h"
+#include "core/graphics_recovery.h"
 #include "core/input/keybind_matcher.h"
 #include "core/log.h"
 #include "core/timer_manager.h"
@@ -51,6 +52,7 @@
 #include "dbus/system_bus.h"
 #include "dbus/system_bus_poll_source.h"
 #include "dbus/upower/upower_service.h"
+#include "render/animation/motion_service.h"
 #include "i18n/i18n.h"
 #include "i18n/i18n_service.h"
 #include "idle/away_watch.h"
@@ -165,6 +167,9 @@ namespace {
       // EGL and Mesa load on the first GL use (a lock or a desktop capture), not at login.
       m_renderContext.attachGlLater([this, sharedGl] {
         m_glShared.initialize(reinterpret_cast<EGLNativeDisplayType>(m_wayland.display()), sharedGl);
+        m_glShared.setGraphicsResetCallback([this](RenderGraphicsResetStatus /*status*/) {
+          m_graphicsRecovery.onReset();
+        });
         m_renderContext.attachGl(m_glShared);
       });
       m_renderContext.setTextFontFamily(
@@ -271,7 +276,10 @@ namespace {
         );
         if (!plain()) {
           m_upower = std::make_unique<UPowerService>(*m_systemBus);
-          m_upower->setChangeCallback([this](const auto& /*change*/) { refreshStatus(); });
+          m_upower->setChangeCallback([this](const auto& /*change*/) {
+            refreshStatus();
+            syncStreamPause();
+          });
         }
       } catch (const std::exception& e) {
         kLog.warn("system bus: {}", e.what());
@@ -401,6 +409,11 @@ namespace {
       const bool powerSaver = m_powerProfiles != nullptr && m_powerProfiles->powerSaverActive();
       setLockClockPowerSaver(powerSaver);
       m_widgetsHost.setStreamsPaused(powerSaver, m_platform.outputPowerStates());
+      m_lock.setLiveConditions({
+          .powerSaver = powerSaver,
+          .onBattery = m_upower != nullptr && m_upower->state().onBattery,
+          .reduceMotion = MotionService::instance().reduced(),
+      });
     }
 
     void initHooks() {
@@ -479,6 +492,35 @@ namespace {
       m_lock.onSessionSleep(true);
     }
 
+    // As the shell's own: a reset, or a sleep that cleared the video memory, ends the whole share group.
+    void recoverGraphicsAfterReset() {
+      try {
+        m_lock.prepareForGraphicsReset();
+        m_textures.abandonGpuResources();
+        m_renderContext.prepareForGraphicsReset();
+        m_glShared.recreateRootContext();
+        m_renderContext.restoreAfterGraphicsReset(m_glShared);
+        m_textures.reloadResidentTextures();
+        m_renderContext.finishGraphicsResetRecovery();
+        m_lock.onGpuResourcesInvalidated();
+        m_graphicsRecovery.succeeded();
+        kLog.info("graphics context recovery completed");
+      } catch (const std::exception& e) {
+        const auto delay = m_graphicsRecovery.failed();
+        if (!delay) {
+          // The compositor keeps the session locked and starts a new lock process.
+          kLog.error("graphics context recovery failed; the lock process starts again: {}", e.what());
+          m_failed = true;
+          Application::s_shutdownRequested = true;
+          return;
+        }
+        kLog.warn(
+            "graphics context recovery failed (attempt {}); retrying in {}ms: {}", m_graphicsRecovery.failedAttempts(),
+            delay->count(), e.what()
+        );
+      }
+    }
+
     // The session hooks run before LockScreen destroys its surfaces, so the release waits for the next loop turn.
     void releaseWhenIdle() {
       DeferredCall::callLaterIfAlive(m_alive, [this] {
@@ -530,6 +572,7 @@ namespace {
       m_liveAppearance.initialize(m_wayland, [this](const LiveAppearance& appearance) {
         Style::setGlass(appearance.glass, appearance.blurEnabled);
         applyLiveMotion(appearance);
+        syncStreamPause();
         m_theme.setLiveAppearance(appearance.accent, appearance.increaseContrast);
         m_lock.onThemeChanged();
       });
@@ -670,6 +713,7 @@ namespace {
     GlSharedContext m_glShared;
     SharedTextureCache m_textures;
     RenderContext m_renderContext;
+    GraphicsRecovery m_graphicsRecovery{[this] { recoverGraphicsAfterReset(); }};
     // Polls the lock helper's frame sockets; its clients live in the lock surfaces, so it outlives m_lock.
     PixelStreamService m_pixelStreams;
 

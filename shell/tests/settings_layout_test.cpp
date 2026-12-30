@@ -1,6 +1,7 @@
 // How the window's width sets the list of pages and a page's column.
 #include "shell/settings/settings_selection_style.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 namespace {
 
@@ -23,7 +24,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(settings_layout) {
   aPageIsOneColumnThatKeepsItsWidthBesideTheSidebar();
   theListOfPagesFitsANarrowWindow();
   return 0;

@@ -2,6 +2,7 @@
 
 #include "shell/settings/settings_content_problems.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <string>
 
@@ -14,7 +15,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(crash_records) {
   const std::string journal = dump("/usr/bin/andromeda", "10", "1000", "andromeda.service")
       + dump("/home/u/src/desktop/compositor/build-debug/andromeda", "11", "4000", "foot-server.service")
       + dump("/usr/bin/andromeda", "12", "5000", "run-p22-i64.scope")

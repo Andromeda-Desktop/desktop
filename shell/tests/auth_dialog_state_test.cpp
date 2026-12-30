@@ -1,5 +1,6 @@
 #include "shell/polkit/auth_dialog_state.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdint>
 #include <random>
@@ -188,7 +189,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(auth_dialog_state) {
   std::mt19937 rng(20261112);
   std::uniform_int_distribution<int> pick(0, static_cast<int>(Step::Count) - 1);
   for (int run = 0; run < 2000; ++run) {

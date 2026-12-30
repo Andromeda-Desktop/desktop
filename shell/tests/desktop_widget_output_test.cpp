@@ -1,6 +1,7 @@
 #include "widgets/desktop_widget_layout.h"
 #include "widgets/lockscreen_login_box.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "widgets/placed_widgets.h"
 
 #include <algorithm>
@@ -234,7 +235,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(desktop_widget_output) {
   checkSelection();
   checkPlacementAcrossDocking();
   checkLoginBoxes();

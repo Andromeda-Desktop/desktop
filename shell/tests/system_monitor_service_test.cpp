@@ -1,4 +1,5 @@
 #include "system/system_monitor_service.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <filesystem>
@@ -80,7 +81,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(system_monitor_service) {
   testMmStat();
   SystemMonitorService monitor;
   monitor.retainSampling();

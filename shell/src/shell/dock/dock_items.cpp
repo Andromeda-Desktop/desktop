@@ -28,6 +28,8 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "wayland/layer_surface.h"
+#include "tokens/badge.h"
+#include "tokens/dock.h"
 
 #include <algorithm>
 #include <chrono>

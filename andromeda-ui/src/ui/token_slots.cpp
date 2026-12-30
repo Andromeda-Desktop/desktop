@@ -1,6 +1,6 @@
 #include "ui/token_slots.h"
 
-#include "design_tokens.h"
+#include "design_token_slots.h"
 
 #include <cassert>
 #include <charconv>

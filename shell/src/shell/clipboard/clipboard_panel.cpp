@@ -1136,7 +1136,8 @@ void ClipboardPanel::schedulePreviewPayloadRefresh(bool debounced) {
 }
 
 void ClipboardPanel::updateListState() {
-  const auto& history = m_clipboard != nullptr ? m_clipboard->history() : std::deque<ClipboardEntry>{};
+  const std::deque<ClipboardEntry> none;
+  const auto& history = m_clipboard != nullptr ? m_clipboard->history() : none;
   const bool empty = history.empty() || m_filteredIndices.empty();
   const bool hasHistory = !history.empty();
   const bool hasPinned = std::ranges::any_of(history, [](const ClipboardEntry& entry) { return entry.pinned; });
@@ -1265,7 +1266,8 @@ void ClipboardPanel::rebuildPreview(Renderer& renderer, float width, float heigh
   m_previewImage = nullptr;
   m_previewPlaceholder = nullptr;
 
-  const auto& history = m_clipboard != nullptr ? m_clipboard->history() : std::deque<ClipboardEntry>{};
+  const std::deque<ClipboardEntry> none;
+  const auto& history = m_clipboard != nullptr ? m_clipboard->history() : none;
   const std::size_t historyIndex = selectedHistoryIndex();
   if (history.empty() || historyIndex == static_cast<std::size_t>(-1)) {
     m_previewTitle->setText(i18n::tr("clipboard.entry.title"));

@@ -3,6 +3,7 @@
 // live /proc.
 
 #include "system/cpu_stat.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -196,7 +197,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(cpu_stat) {
   const auto dir = makeTempDir();
   if (dir.empty()) {
     std::println(stderr, "cpu_stat_test: FAIL: could not create temp dir");

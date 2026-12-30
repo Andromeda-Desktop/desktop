@@ -331,8 +331,10 @@ private:
     std::vector<std::pair<std::string, NoticeTarget>> opens;
     std::vector<std::pair<std::string, NoticeCode>> runs;
     bool persistInHistory = false;
+    bool imageFollows = false; // the request's image is large: makeImageLater() brings it
   };
   uint32_t store(NotificationRequest request, Source source);
+  uint32_t storeWithImage(NotificationRequest request, Source source);
   void setCodes(uint32_t id, std::vector<std::pair<std::string, NoticeCode>> codes);
   // Buttons that run code, by notification id, while the sender can still be reached.
   std::unordered_map<uint32_t, std::vector<std::pair<std::string, NoticeCode>>> m_codes;
@@ -371,10 +373,14 @@ private:
   std::shared_ptr<const security::SecureKey> m_historyKey;
   // Debounces history saves; each change used to rewrite every entry on the main thread.
   Timer m_persistTimer;
-  // The newest pending attachImageLater per notification id.
+  // Runs `make` on the worker and gives its image to the notification.
+  void makeImageLater(uint32_t id, std::function<NotificationImage()> make);
+  // The newest pending makeImageLater per notification id.
   std::unordered_map<uint32_t, std::uint64_t> m_imageDecodeIds;
   std::uint64_t m_nextImageDecodeId = 0;
-  void attachImage(uint32_t id, NotificationImageData image);
+  void attachImage(uint32_t id, const NotificationImage& image);
+  // The image, with the pixels of an equal one in the history if there is one (a chat's avatar).
+  [[nodiscard]] NotificationImage sharedImage(NotificationImage image) const;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
   Timer m_historyRetentionTimer;
 

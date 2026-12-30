@@ -59,6 +59,9 @@ struct wlr_egl {
   // Keep additions after the fields read by wlroots' GLES2 renderer.
   enum wlr_egl_drm_fd_strategy drm_fd_strategy;
   PFNEGLCLIENTWAITSYNCKHRPROC eglClientWaitSyncKHR;
+  // NVIDIA clears the video memory in a sleep or a VT switch, and tells only a context that asked. Unasked, every
+  // texture and buffer of ours is garbage afterwards and nothing says so.
+  bool reports_video_memory_purge;
   // NVIDIA does not honor implicit DMA-BUF fences.
   bool ignores_implicit_fences;
   // True while `lender` has handed the context to the render thread; `lender` may not bind it until it returns.

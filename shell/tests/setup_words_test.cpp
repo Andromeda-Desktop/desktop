@@ -2,6 +2,7 @@
 #include "shell/desktop/desktop_widget_settings_registry.h"
 #include "shell/settings/setup_words.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "widgets/placed_widgets.h"
 
 #include <algorithm>
@@ -308,7 +309,7 @@ namespace {
 
 } // namespace
 
-int main(int argc, char** argv) {
+TEST_MAIN(setup_words) {
   TEST_CHECK(argc == 2);
   setenv("ANDROMEDA_ASSETS_DIR", argv[1], 1);
   setenv("HOME", "/home/t", 1);
@@ -325,4 +326,5 @@ int main(int argc, char** argv) {
   commandsReadWithoutTheirSyntax();
   yourOwnFilesReadAsCountsAndSizes();
   aRestoreSaysItIsOne();
+  return 0;
 }

@@ -3,6 +3,7 @@
 #include <functional>
 #include <string>
 
+struct DesktopEntry;
 class CompositorPlatform;
 class NotificationManager;
 struct wl_output;
@@ -15,12 +16,16 @@ public:
 
   // Starts the app, or brings its window forward with `token`.
   void open(const std::string& token);
+  // The same, with the lock screen to pick for.
+  void openForLockScreen(const std::string& token);
   // Closes the window when it is the one in use on `output`, else opens it.
   void toggle(wl_output* output, const std::string& token, bool panelOpen);
   void close();
   [[nodiscard]] bool isOpen() const { return m_running(); }
 
 private:
+  // Tells the user to install the app when it is not there.
+  [[nodiscard]] const DesktopEntry* entry() const;
   void runAction(const char* action, const std::string& token);
 
   CompositorPlatform& m_compositor;

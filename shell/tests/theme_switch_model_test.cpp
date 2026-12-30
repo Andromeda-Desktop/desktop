@@ -16,6 +16,9 @@
 #include "tests/async_file_wait.h"
 #include "ui/token_slots.h"
 #include "wallpaper/wallpaper_settings.h"
+#include "tests/test_main.h"
+#include "tokens/dock.h"
+#include "tokens/window.h"
 
 #include <algorithm>
 #include <array>
@@ -237,7 +240,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(theme_switch_model) {
   const std::filesystem::path root =
       std::filesystem::temp_directory_path() / ("noctalia-theme-switch-" + std::to_string(::getpid()));
   ::setenv("ANDROMEDA_CONFIG_HOME", (root / "config").c_str(), 1);

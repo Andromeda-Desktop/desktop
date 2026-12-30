@@ -1,7 +1,8 @@
 #include "speech/speech_models.h"
 
 #include "fake_speech_client.h"
-#include "test_check.h"
+#include "tests/test_check.h"
+#include "tests/test_main.h"
 
 namespace {
 
@@ -75,9 +76,10 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(speech_models) {
   asksOnlyWhileAPageShowsIt();
   aDownloadShowsItsProgressAndEnd();
   aServiceThatLeavesEndsADownloadAndIsNotStartedAgain();
   aMissingServiceOrARefusedDownloadShows();
+  return 0;
 }

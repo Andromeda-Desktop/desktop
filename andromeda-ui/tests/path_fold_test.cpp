@@ -1,8 +1,9 @@
+#include "tests/test_main.h"
 #include "ui/files/path_fold.h"
 
 #include <cstdio>
 
-int main() {
+TEST_MAIN(path_fold) {
   int failed = 0;
   const auto check = [&failed](const char* what, std::size_t got, std::size_t want) {
     if (got != want) {

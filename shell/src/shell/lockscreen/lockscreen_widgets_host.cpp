@@ -391,12 +391,13 @@ void LockscreenWidgetsHost::syncSurfaceFrameTick(LockSurface* surfacePtr) {
     return instance->surface == surfacePtr && instance->widget != nullptr;
   });
   if (!hasWidgets) {
-    surfacePtr->setFrameTickCallback(nullptr);
+    surfacePtr->useLiveTicks();
     return;
   }
 
   auto* host = this;
   surfacePtr->setFrameTickCallback([host, surfacePtr](float deltaMs) {
+    surfacePtr->tickLivePicture();
     if (host->m_renderContext == nullptr) {
       return;
     }

@@ -87,6 +87,8 @@ public:
   }
   void abandonGpuResources() noexcept;
   void reloadResidentTextures();
+  // Reads every file that failed again: files changed on disk. Subscribers of an entry in use hear the outcome.
+  void retryFailed();
 
   [[nodiscard]] int pollTimeoutMs() const override { return -1; }
   void dispatch(const std::vector<pollfd>& fds, std::size_t startIdx) override;
@@ -135,6 +137,7 @@ private:
   void signalMain();
   void pushResult(DecodedJob job);
   void makeCurrent();
+  void requestDecode(const RequestKey& key);
   void removeReadyListener(std::uint64_t id);
   void notifyReady(const RequestKey& key, TextureHandle handle);
 
@@ -161,6 +164,8 @@ private:
   // Zero-ref entries that keep their texture (or failure) resident, value: texture bytes. Evicting unloads the
   // texture and erases the entry from m_entries.
   BoundedCache<RequestKey, std::size_t, RequestKeyHash> m_unused;
+  // Reads under way at retryFailed(): one that fails may have read the old file, so it is read once more.
+  std::unordered_set<RequestKey, RequestKeyHash> m_readAgain;
   std::unordered_map<std::uint64_t, ReadyListener> m_readyListeners;
   std::uint64_t m_nextReadyListenerId = 0;
   std::shared_ptr<int> m_lifetimeToken = std::make_shared<int>(0);

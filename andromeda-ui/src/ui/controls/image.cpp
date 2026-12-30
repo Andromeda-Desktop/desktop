@@ -386,7 +386,7 @@ bool Image::setSourceFileAsync(
     const TextureHandle next = cache.acquire(path, normalizedTargetSize, mipmap, options);
     if (next.id != 0) {
       presentAsyncTexture(next);
-    } else if (!cache.failed(path, normalizedTargetSize, mipmap, options)) {
+    } else {
       subscribeAsyncReady();
     }
     return true;

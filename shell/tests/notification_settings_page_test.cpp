@@ -1,12 +1,13 @@
 #include "notification/notification_manager.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <string>
 #include <vector>
 
 // A notification with the x-andromeda-settings-page hint opens that page on its default action; others do not.
 // A click's own activation token goes to the notification's owner, never to Settings.
-int main() {
+TEST_MAIN(notification_settings_page) {
   NotificationManager manager;
   std::vector<NoticeTarget> opened;
   std::vector<bool> userInput;

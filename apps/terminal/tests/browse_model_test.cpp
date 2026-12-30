@@ -1,4 +1,5 @@
 #include "browse_model.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -209,7 +210,7 @@ void examples() {
 
 } // namespace
 
-int main() {
+TEST_MAIN(browse_model) {
   examples();
   for (unsigned s = 1; s <= 300; ++s) {
     run(s);

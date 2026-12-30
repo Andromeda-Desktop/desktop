@@ -1,7 +1,8 @@
 #include "system/tray_identifier.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
-int main() {
+TEST_MAIN(tray_identifier) {
   TrayItemInfo item;
 
   item.status = "Passive";
@@ -18,4 +19,5 @@ int main() {
 
   item.status.clear();
   TEST_CHECK(!tray::isPassiveStatus(item));
+  return 0;
 }

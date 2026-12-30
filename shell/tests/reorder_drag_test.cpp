@@ -1,4 +1,5 @@
 #include "ui/controls/reorder_drag.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cmath>
@@ -144,7 +145,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(reorder_drag) {
   for (unsigned seed = 1; seed <= 2000; ++seed) {
     runSeed(seed);
   }

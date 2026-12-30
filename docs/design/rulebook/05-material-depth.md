@@ -28,12 +28,20 @@ readable on its first frame and on both halves of a split backdrop. The values l
 | panel | launcher, clipboard, Shelf, switcher, sheets, plugin panels | chosen as it opens | .07 to .49; .36 on white | .52 to .98 | 4.4 |
 | notice | notifications, banners, toasts | chosen as it opens | .09 to .42; .34 on white | .60 to .98 | 5.7 |
 | tip | tooltips | the scheme | .15 to .20 | .93 to .97 | 16 |
-| clock | the digits of a glass clock (desktop, lock, greeter) | none: the glass itself is read | dark glass .02 to .31 | light glass .60 to .98 | 4 |
+| clock | the digits of a glass clock (desktop, lock, greeter) | none: the glass itself is read | dark glass .02 to .48 | light glass .35 to 1 | 1.4 |
 
-A glass clock is made of the wallpaper it stands on (user, 2026-12-23): the digits are cut out of the role's glass, with its bent
-edge and edge light, and keep the hue behind them. No ink, shadow or tint of their own lies under them. The glass is light over a
-backdrop darker than .45 and dark over one brighter than .51, so it stands out by at least 2.8:1 from any even backdrop.
-The date beside it takes the glass's tone: white by light glass, the light scheme's label_1 without a shadow by dark glass.
+A glass clock is made of the wallpaper it stands on (user, 2026-12-23): the digits are cut out of the role's glass, with
+its bent edge and edge light, and keep the hue behind them. No ink, shadow or tint of their own lies under them. It is
+clear, not milky (user, 2026-12-30): the picture shows through nearly sharp and in full colour, and the face is no lighter
+or darker than reading needs. It is light over a backdrop darker than about .48 and dark over a brighter one, whichever
+stands out more. The face alone stands out by 2.2:1 or more from an even backdrop; its bright rim and the dark line round
+it bring every edge to 3:1. Each clock has its own Frost, 0 (clear, the default) to 100 (frosted, only the picture's
+colours); Increase Contrast and Reduce Transparency still win over clear. Light glass has a body: its bevel is lit from
+above and shaded below. Clear glass is fullest at the top and along its edges and lets more of the picture through toward
+the foot and in the middle of a stroke, so that it reads as glass over an even sky as well. A faint hue behind the letters grows until it can be named, and a picture without colour gives
+none. What stands in front of a clock keeps its own soft edge, down to single hairs, and casts a soft shadow on the glass
+and on nothing else. The date beside it takes the glass's tone: white by light glass, the light scheme's label_1 without a
+shadow by dark glass.
 
 The ink of bar and dock turns black when four fifths of the surface is over something brighter than .74, and white again below .62.
 

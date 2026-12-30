@@ -383,7 +383,7 @@ mod tests {
     #[test]
     fn a_binary_in_a_build_tree_is_not_an_app_crash() {
         let line = |exe| format!(r#"{{"MESSAGE_ID":"{COREDUMP_ID}","COREDUMP_EXE":"{exe}"}}"#);
-        assert_eq!(exe_of(&line("/data/desktop/shell/build-f7/state_store_test")), None);
+        assert_eq!(exe_of(&line("/data/desktop/shell/build-f7/test-core-config")), None);
         assert_eq!(exe_of(&line("/data/desktop/apps/files/build/andromeda-files")), None);
         assert_eq!(exe_of(&line("/home/u/src/x/target/debug/x")), None);
         assert_eq!(exe_of(&line("/usr/bin/build-helper")).as_deref(), Some("/usr/bin/build-helper"));

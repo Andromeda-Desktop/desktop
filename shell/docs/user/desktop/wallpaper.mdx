@@ -36,6 +36,12 @@ day                          = ""
 evening                      = ""
 night                        = ""
 
+[wallpaper.live]                        # a wallpaper that moves, on the desktop and the lock screen
+play                         = "always" # always | plugged-in | never
+pause_in_power_saver         = true
+motion                       = "normal" # normal | calm (half the speed)
+smoothness                   = "medium" # low | medium | high: at most 15, 30 or 60 frames a second
+
 # Per-monitor overrides - same match rules as bar monitor overrides
 # Only active when per_monitor_directories = true
 [wallpaper.monitor.DP-2]
@@ -48,7 +54,17 @@ directory_dark  = "/home/user/Wallpapers/Vertical/Dark"
 
 ### Image formats
 
-Wallpapers can be PNG, JPEG, WebP, JPEG XL, BMP, GIF, HEIC, HEIF, or AVIF files. HEIC, HEIF, and AVIF need `libheif` installed at runtime, with its AV1 decoder plugin (dav1d or aom) for AVIF and an HEVC decoder plugin (such as libde265) for HEIC. On Fedora the HEVC plugin comes from RPM Fusion's `libheif-freeworld`. Without libheif those files still show up in the picker but fail to load, and the log reports that HEIF/AVIF decoding requires libheif.
+Wallpapers can be PNG, JPEG, WebP, JPEG XL, BMP, GIF, HEIC, HEIF, AVIF, or SVG files. HEIC, HEIF, and AVIF need `libheif` installed at runtime, with its AV1 decoder plugin (dav1d or aom) for AVIF and an HEVC decoder plugin (such as libde265) for HEIC. On Fedora the HEVC plugin comes from RPM Fusion's `libheif-freeworld`. Without libheif those files still show up in the picker but fail to load, and the log reports that HEIF/AVIF decoding requires libheif.
+
+### Live wallpapers
+
+An SVG that moves plays as a wallpaper, on the desktop and on the lock screen. The pickers mark it with a small play sign.
+
+It moves by SMIL: `animateTransform` (translate, rotate and scale) and `animate` of `opacity`, with `repeatCount="indefinite"`. Everything else in the file, CSS animations and scripts included, stands still as in a viewer that knows no animation. Nothing outside the file is opened.
+
+The file is drawn once, in the background. After that a frame only moves its parts, and lines, circles and ellipses stay sharp at any turn. A frame is drawn only when something moved by about half a pixel, so a slow wallpaper draws a few times a second, and at most 15 on battery. Nothing is drawn while windows cover the wallpaper, while the screen is off, behind the lock screen, in power saver (`pause_in_power_saver`) or with Reduce Motion on.
+
+`center`, `repeat` and `span` show the still picture.
 
 ### Fill modes
 
@@ -70,6 +86,12 @@ Wallpapers are decoded in the background, so a huge file never freezes the shell
 An empty global `wallpaper.directory` resolves to the standard XDG Pictures directory, using `XDG_PICTURES_DIR` or the `user-dirs.dirs` configuration file, and falls back to `~/Pictures`. This keeps the picker, launcher provider, and automatic rotation aligned without requiring a separate wallpaper folder.
 
 The wallpaper picker panel lists images from the resolved browse folder as a grid of thumbnails and highlights the wallpaper currently applied to the selected monitor. In the **ALL** monitor view, the highlight follows the default wallpaper path. Theme-aware directories (`directory_light` / `directory_dark`) are used when the shell is in Light or Dark mode; **Auto** mode falls back to `directory`. Missing per-mode paths fall back to `directory`.
+
+Besides that folder, every picker (the Wallpaper app, Settings, the launcher and the lock screen editor) lists Andromeda's own wallpapers and the pictures you added:
+
+- **Add Pictures…**, or dropping files on the Wallpaper app, keeps a copy in `~/.local/share/backgrounds` (`$XDG_DATA_HOME/backgrounds`) and sets it, so the original can go. The trash button removes a copy that no display and no lock screen uses.
+- **Choose Folder…** changes the folder that is listed.
+- **Lock Screen** at the top of the Wallpaper app picks the lock screen's picture and folder. Until one is picked, the lock screen follows the desktop; **Same as Desktop** goes back to that.
 
 When `per_monitor_directories` is **true**, each connected monitor can define its own `directory` / `directory_light` / `directory_dark` under `[wallpaper.monitor.<name>]`. The picker and automatic rotation resolve the folder per-monitor, so selecting a monitor in the panel toolbar switches to that monitor's override (falling back to the global folder if unset). When **false**, all monitors share the global directories regardless of which monitor is selected in the panel.
 

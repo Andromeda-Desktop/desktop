@@ -96,8 +96,6 @@ public:
   [[nodiscard]] std::string buildFilesConfig(std::string* error) const {
     return buildEffectiveConfigFromSources(m_configDir, "", error);
   }
-  // Setup is neither completed nor dismissed, also while the wizard is turned off.
-  [[nodiscard]] bool setupPending() const;
   [[nodiscard]] bool shouldRunSetupWizard() const;
   [[nodiscard]] std::optional<bool> stateBool(std::string_view owner, std::string_view key) const;
   [[nodiscard]] bool stateOwnerValid(std::string_view owner) const;

@@ -2,6 +2,7 @@
 #include "photo_library.h"
 
 #include "core/files/file_info.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -90,7 +91,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(photo_library) {
   ::setenv("TZ", "Asia/Kathmandu", 1);
   ::tzset();
   const fs::path dir = fs::temp_directory_path() / std::format("photo-library-{}", ::getpid());

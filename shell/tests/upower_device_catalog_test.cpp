@@ -1,5 +1,6 @@
 #include "dbus/upower/upower_service.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 namespace {
 
@@ -26,7 +27,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(upower_device_catalog) {
   const UPowerDeviceInfo original = device();
   UPowerDeviceInfo telemetry = original;
   telemetry.energyFull = 48.0;

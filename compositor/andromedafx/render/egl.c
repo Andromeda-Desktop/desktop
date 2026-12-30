@@ -295,6 +295,8 @@ static bool egl_init_display(struct wlr_egl* egl, EGLDisplay display, bool allow
   }
 
   egl->exts.EXT_create_context_robustness = check_egl_ext(display_exts_str, "EGL_EXT_create_context_robustness");
+  egl->reports_video_memory_purge = egl->exts.EXT_create_context_robustness
+      && check_egl_ext(display_exts_str, "EGL_NV_robustness_video_memory_purge");
 
   const char *device_exts_str = NULL, *driver_name = NULL;
   bool software = false;
@@ -453,7 +455,7 @@ static bool egl_init(struct wlr_egl* egl, EGLenum platform, void* remote_display
   }
 
   size_t atti = 0;
-  EGLint attribs[9];
+  EGLint attribs[11];
 
   attribs[atti++] = EGL_CONTEXT_CLIENT_VERSION;
   attribs[atti++] = 2;
@@ -472,6 +474,10 @@ static bool egl_init(struct wlr_egl* egl, EGLenum platform, void* remote_display
   if (egl->exts.EXT_create_context_robustness) {
     attribs[atti++] = EGL_CONTEXT_OPENGL_RESET_NOTIFICATION_STRATEGY_EXT;
     attribs[atti++] = EGL_LOSE_CONTEXT_ON_RESET_EXT;
+  }
+  if (egl->reports_video_memory_purge) {
+    attribs[atti++] = EGL_GENERATE_RESET_ON_VIDEO_MEMORY_PURGE_NV;
+    attribs[atti++] = EGL_TRUE;
   }
 
   // Disable implicit flushes when releasing the context to reduce overhead.
@@ -513,11 +519,16 @@ static bool egl_init(struct wlr_egl* egl, EGLenum platform, void* remote_display
 }
 
 EGLContext wlr_egl_create_shared_context(struct wlr_egl* egl) {
-  EGLint attribs[5] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
+  EGLint attribs[7] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
   if (egl->exts.EXT_create_context_robustness) {
     attribs[2] = EGL_CONTEXT_OPENGL_RESET_NOTIFICATION_STRATEGY_EXT;
     attribs[3] = EGL_LOSE_CONTEXT_ON_RESET_EXT;
     attribs[4] = EGL_NONE;
+  }
+  if (egl->reports_video_memory_purge) {
+    attribs[4] = EGL_GENERATE_RESET_ON_VIDEO_MEMORY_PURGE_NV;
+    attribs[5] = EGL_TRUE;
+    attribs[6] = EGL_NONE;
   }
   const EGLContext context = eglCreateContext(egl->display, EGL_NO_CONFIG_KHR, egl->context, attribs);
   if (context == EGL_NO_CONTEXT) {

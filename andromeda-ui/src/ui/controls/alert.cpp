@@ -1,6 +1,7 @@
 #include "ui/controls/alert.h"
 
 #include "design_tokens.h"
+#include "tokens/dialog.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"

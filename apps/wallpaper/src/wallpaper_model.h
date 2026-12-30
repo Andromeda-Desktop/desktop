@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/files/wallpaper_library.h"
 #include "core/files/wallpaper_scanner.h"
 #include "dbus/shell1/wallpaper_wire.h"
 
@@ -27,9 +28,9 @@ namespace wallpaper_model {
   [[nodiscard]] SortMode nextSortMode(SortMode mode);
 
   struct Selection {
-    std::string connector; // empty: All Displays
+    std::string connector; // empty: All Displays; wallpaper_wire::kLockScreen: the lock screen
     std::string label;
-    std::string wallpaper;
+    std::string wallpaper; // the lock screen's is empty while it shows the desktop's
     std::string folderLight;
     std::string folderDark;
     std::string fillColor;
@@ -43,15 +44,18 @@ namespace wallpaper_model {
   struct Choices {
     std::vector<Selection> outputs;
     Selection all;
+    std::optional<Selection> lock; // not from a shell older than version 2
     std::string fillMode;
     std::vector<Favorite> favorites;
     bool lightMode = false;
     SortMode sort = SortMode::NameAsc;
     bool flatten = false;
 
-    // All Displays for an empty or unknown connector.
+    // The lock screen's, a display's, or All Displays for an empty or unknown connector.
     [[nodiscard]] const Selection& selection(std::string_view connector) const;
     [[nodiscard]] std::filesystem::path folder(std::string_view connector) const;
+    // The picture that selection shows, also where the lock screen follows the desktop.
+    [[nodiscard]] const std::string& shown(std::string_view connector) const;
     [[nodiscard]] const Favorite* favorite(std::string_view path) const;
   };
 
@@ -59,16 +63,20 @@ namespace wallpaper_model {
   [[nodiscard]] std::string displayName(std::string_view path);
   [[nodiscard]] bool sameDirectory(const std::filesystem::path& a, const std::filesystem::path& b);
 
+  // Which wallpapers the grid lists.
+  enum class Source : std::uint8_t { All, Andromeda, Added, Favorites };
+
   struct Browse {
     std::filesystem::path folder; // the folder on screen
     std::filesystem::path root;   // the display's folder
-    bool favoritesOnly = false;
+    Source source = Source::All;
     std::string filter;
     std::uint64_t randomSeed = 0;
   };
 
-  // Favourites first, then the scanned pictures and folders, each part in the chosen order. `scan` may be null.
+  // All: favourites, added pictures, Andromeda's own, then the folder's folders and pictures, each part in the chosen
+  // order. An open subfolder lists only what is in it.
   [[nodiscard]] std::vector<WallpaperEntry>
-  visibleEntries(const Choices& choices, const Browse& browse, const WallpaperScanResult* scan);
+  visibleEntries(const Choices& choices, const Browse& browse, const wallpaper_library::Shelf& shelf);
 
 } // namespace wallpaper_model

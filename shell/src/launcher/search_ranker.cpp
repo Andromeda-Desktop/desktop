@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <functional>
 #include <vector>
 
 namespace {
@@ -53,28 +54,19 @@ namespace search_ranker {
     return weight >= kLeads ? kAgain + 10.0 * std::min(weight, 100.0) : kOnce * std::min(weight, 1.0);
   }
 
-  void sort(std::vector<LauncherResult>& results, const std::vector<std::string>& demotedProviders) {
-    const auto demoted = [&](const LauncherResult& result) {
-      return std::ranges::find(demotedProviders, result.providerId) != demotedProviders.end();
-    };
+  void sort(std::vector<LauncherResult>& results) {
     // Sort small keys, then move each result at most once: a result is large, and a stable sort of
     // thousands (the full emoji grid) moved each one log2(n) times.
     struct Key {
-      bool demoted;
       double score;
       std::size_t index;
     };
     std::vector<Key> keys;
     keys.reserve(results.size());
     for (std::size_t i = 0; i < results.size(); ++i) {
-      keys.push_back({demoted(results[i]), results[i].score, i});
+      keys.push_back({results[i].score, i});
     }
-    std::ranges::stable_sort(keys, [](const Key& a, const Key& b) {
-      if (a.demoted != b.demoted) {
-        return b.demoted;
-      }
-      return a.score > b.score;
-    });
+    std::ranges::stable_sort(keys, std::ranges::greater{}, &Key::score);
     const auto moved = [&](const Key& k) { return k.index != static_cast<std::size_t>(&k - keys.data()); };
     if (std::ranges::none_of(keys, moved)) {
       return;

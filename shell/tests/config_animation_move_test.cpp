@@ -6,6 +6,7 @@
 #include "dock/dock_settings.h"
 #include "protocols/async_file_writer.h"
 #include "tests/async_file_wait.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -93,7 +94,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(config_animation_move) {
   const std::filesystem::path root =
       std::filesystem::temp_directory_path() / ("noctalia-animation-move-" + std::to_string(::getpid()));
   removeTree(root);

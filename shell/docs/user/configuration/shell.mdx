@@ -113,9 +113,6 @@ mru = false                     # order windows by most recently used (Alt+Tab) 
 show_all_outputs = true         # list windows from every monitor; false = only the monitor showing the switcher
 current_workspace_only = false  # list only the windows of the workspace shown on each monitor; false = windows from every workspace
 
-[shell.shelf]
-design = "glass"                # "glass" (files on glass boards) or "classic" (one list with tabs)
-
 [shell.screenshot]
 save_to_file         = true                       # write captures to the output directory
 directory            = ""                          # output folder; empty = XDG_PICTURES_DIR or ~/Pictures
@@ -353,6 +350,7 @@ transition            = ["fade", "wipe", "disc", "stripes", "zoom", "honeycomb",
 blur_intensity        = 0.5       # above 0.0, the compositor blurs the wallpaper behind the lock screen
 tint_intensity        = 0.3       # surface-color tint over the background (0.0 = none, 1.0 = opaque)
 wallpaper             = ""        # optional image path; empty uses the desktop wallpaper per output
+wallpaper_directory   = ""        # folder the lock screen pictures are picked from; empty uses the desktop's folder
 ```
 
 | Field                  | Type   | Default     | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |

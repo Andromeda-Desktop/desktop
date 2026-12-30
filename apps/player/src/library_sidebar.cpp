@@ -6,6 +6,7 @@
 #include "platform/input_events.h"
 #include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
+#include "tokens/sidebar.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/label.h"

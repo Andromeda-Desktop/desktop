@@ -3,6 +3,7 @@
 #include "core/signal.h"
 #include "core/timer_manager.h"
 #include "render/scene/node.h"
+#include "tokens/scrollbar.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 
@@ -10,6 +11,20 @@
 #include <functional>
 #include <optional>
 #include <vector>
+
+namespace Style {
+
+  // Base scrollbar thickness at rest, and while the pointer is over it. The bar overlays the
+  // content as it expands, so hovering never reflows the scroll view.
+  inline constexpr const float& scrollbarWidth = Tokens::componentScrollbarWidth;
+  inline constexpr const float& scrollbarHoverWidth = Tokens::componentScrollbarHoverWidth;
+  inline constexpr const float& scrollbarGap = Tokens::componentScrollbarInset;
+  // Shortest the thumb gets on a long document; it must stay a usable drag target.
+  inline constexpr const float& scrollbarMinThumbHeight = Tokens::componentScrollbarMinLength;
+  // Pointer margin on the content side of the bar, so a thin bar stays an easy grab target.
+  inline constexpr const float& scrollbarHitSlop = Tokens::motionSlop;
+
+} // namespace Style
 
 class InputArea;
 class RectNode;

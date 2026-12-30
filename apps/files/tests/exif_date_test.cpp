@@ -1,4 +1,5 @@
 #include "exif_date.h"
+#include "tests/test_main.h"
 
 #include <sys/resource.h>
 #include <csignal>
@@ -140,7 +141,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(exif_date) {
   const std::string good = jpeg(tiff("2026:10:02 08:15:00"));
   const auto taken = guarded(good);
   expect(taken.has_value() && ymd(*taken) == "2026-10-02 08:15:00", "a JPEG with DateTimeOriginal reads its date");

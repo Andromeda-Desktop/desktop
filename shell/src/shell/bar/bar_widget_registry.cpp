@@ -34,6 +34,7 @@
 #include "shell/bar/widgets/session_widget_definition.h"
 #include "shell/bar/widgets/settings_widget_definition.h"
 #include "shell/bar/widgets/shelf_widget_definition.h"
+#include "shell/bar/widgets/show_desktop_widget_definition.h"
 #include "shell/bar/widgets/spacer_widget_definition.h"
 #include "shell/bar/widgets/taskbar_widget_definition.h"
 #include "shell/bar/widgets/tray_widget_definition.h"
@@ -133,6 +134,7 @@ namespace settings {
         projectWidgetDefinition<sessionWidgetDefinition>(),
         projectWidgetDefinition<settingsWidgetDefinition>(),
         projectWidgetDefinition<shelfWidgetDefinition>(),
+        projectWidgetDefinition<showDesktopWidgetDefinition>(),
         projectWidgetDefinition<spacerWidgetDefinition>(),
         projectWidgetDefinition<statsWidgetDefinition>(),
         projectWidgetDefinition<taskbarWidgetDefinition>(),
@@ -297,6 +299,7 @@ namespace settings {
         {.type = "shelf", .labelKey = "settings.widgets.types.shelf", .glyph = "stack-2"},
         {.type = "session", .labelKey = "settings.widgets.types.session", .glyph = "shutdown"},
         {.type = "settings", .labelKey = "settings.widgets.types.settings", .glyph = "settings"},
+        {.type = "show_desktop", .labelKey = "settings.widgets.types.show-desktop", .glyph = "andromeda-eye"},
         {.type = "spacer", .labelKey = "settings.widgets.types.spacer", .glyph = "arrows-horizontal"},
         {.type = "stats", .labelKey = "settings.widgets.types.stats", .glyph = "activity"},
         {.type = "taskbar", .labelKey = "settings.widgets.types.taskbar", .glyph = "apps"},
@@ -815,6 +818,9 @@ namespace settings {
       }
     }
     for (const auto key : kWidgetSheetLookKeys) {
+      if (type == "show_desktop" && key == "color") {
+        continue; // the eye keeps the colours of the logo
+      }
       add(key, WidgetSheetCard::Look, false);
     }
     add("actions", WidgetSheetCard::Actions, false);

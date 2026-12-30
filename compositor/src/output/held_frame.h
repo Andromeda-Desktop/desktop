@@ -1,6 +1,7 @@
 #pragma once
 
 #include "motion/desk_motion.h"
+#include "output/login_pointer.h"
 
 #include <cstdint>
 #include <memory>
@@ -36,8 +37,10 @@ namespace andromeda {
   // commit until the session shell is ready, then crossed into the desktop (.agent/DESIGN.md "Login transition design").
   class HeldFrame {
   public:
-    // Empty when the output is not DRM, its CRTC holds no frame, or the frame cannot be exported.
-    static std::unique_ptr<HeldFrame> capture(wlr_output* output, wlr_scene_tree* parent);
+    // Empty when the output is not DRM, its CRTC holds no frame, or the frame cannot be exported. `pointer` stays empty
+    // when no pointer plane shows there.
+    static std::unique_ptr<HeldFrame>
+    capture(wlr_output* output, wlr_scene_tree* parent, std::optional<LoginPointer>& pointer);
     // True when the greeter started this session moments ago (ANDROMEDA_LOGIN_HANDOFF = its epoch seconds, at most
     // 15 s old): a TTY start, a restart or a crash recovery never holds the console's frame.
     static bool loginHandoff();

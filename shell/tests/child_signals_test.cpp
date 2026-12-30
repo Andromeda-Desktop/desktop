@@ -2,6 +2,7 @@
 // for fork() and posix_spawn() alike; spawnDetached leaves no child of the caller behind.
 #include "core/sys/sys.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cerrno>
 #include <chrono>
@@ -37,7 +38,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(child_signals) {
   using namespace std::chrono_literals;
   sys::ignoreSigpipe();
   ::signal(SIGHUP, SIG_IGN);

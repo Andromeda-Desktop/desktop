@@ -2,6 +2,7 @@
 #include "shell/live_activity/stats_pick.h"
 #include "shell/settings/settings_content_games.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
 
@@ -25,7 +26,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(settings_games) {
   std::vector<std::string> values;
   std::size_t open = 0;
   for (std::size_t i = 0; i < stats_pick::kMost; ++i) {

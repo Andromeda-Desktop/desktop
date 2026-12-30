@@ -35,7 +35,7 @@ public:
   [[nodiscard]] float operator[](std::size_t face) const noexcept { return m_faces[face].value(); }
 
 private:
-  std::array<MotionPresence, N> m_faces{};
+  std::array<MotionPresence, N> m_faces;
 };
 
 // IslandMorph and the mirror of the compositor's clip springs (x, y, w, h, radius) and the face fade, on the clock and

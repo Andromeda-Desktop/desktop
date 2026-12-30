@@ -1,4 +1,5 @@
 #include "pipewire/audio_default_requests.h"
+#include "tests/test_main.h"
 
 #include <cassert>
 #include <chrono>
@@ -6,7 +7,7 @@
 
 using namespace std::chrono_literals;
 
-int main() {
+TEST_MAIN(audio_default_requests) {
   using Request = AudioDefaultRequests::Request;
   using Clock = AudioDefaultRequests::Clock;
   const Clock::time_point start{};
@@ -57,4 +58,5 @@ int main() {
   queue.cancel("Audio/Sink"); // Port change/reselection need not write a new default.
   (void)drain(start + 1s);
   assert(writes.size() == 2);
+  return 0;
 }

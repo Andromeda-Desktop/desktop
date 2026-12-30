@@ -14,7 +14,7 @@ For the standalone UI library's text document test:
 
 ```sh
 tools/build.sh meson setup andromeda-ui/build andromeda-ui --buildtype=debug -Ddebug=false
-tools/build.sh ninja -C andromeda-ui/build -j2 text_document_test
+tools/build.sh ninja -C andromeda-ui/build -j2 test-ui
 tools/build.sh meson test -C andromeda-ui/build --no-rebuild --print-errorlogs text_document
 ```
 

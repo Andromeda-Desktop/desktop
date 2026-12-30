@@ -3,6 +3,7 @@
 #include "shell/bar/widgets/app_menu_rows.h"
 
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 namespace {
 
@@ -28,7 +29,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(app_menu_rows) {
   auto app = std::make_shared<FakeMenus>();
   // The app's ids are the ones the dock's rows use too: 0 (a desktop action), -1 (close), and a very large one.
   app->tree.children = {

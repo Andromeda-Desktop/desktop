@@ -19,9 +19,9 @@ cat > "$RUNTIME/pw-config/pipewire/pipewire.conf.d/90-e2e.conf" << 'CONF'
 context.objects = [ { factory = adapter args = { factory.name = support.null-audio-sink node.name = e2e-sink
   node.description = e2e-sink media.class = Audio/Sink audio.position = [ FL FR ] monitor.channel-volumes = true } } ]
 CONF
-run env -u DBUS_SESSION_BUS_ADDRESS XDG_CONFIG_HOME="$RUNTIME/pw-config" pipewire > "$OUT/pipewire.log" 2>&1 &
+spawn env -u DBUS_SESSION_BUS_ADDRESS XDG_CONFIG_HOME="$RUNTIME/pw-config" pipewire > "$OUT/pipewire.log" 2>&1
 poll_for 5 test -S "$RUNTIME/pipewire-0" || true
-run env -u DBUS_SESSION_BUS_ADDRESS XDG_CONFIG_HOME="$RUNTIME/pw-config" wireplumber > "$OUT/wireplumber.log" 2>&1 &
+spawn env -u DBUS_SESSION_BUS_ADDRESS XDG_CONFIG_HOME="$RUNTIME/pw-config" wireplumber > "$OUT/wireplumber.log" 2>&1
 sink_id() { run pw-cli ls Node 2> /dev/null | awk '/^\tid / {id = $2} /node.name = "e2e-sink"/ {sub(",", "", id); print id}'; }
 sink_up() { [[ -n $(sink_id) && $(run wpctl status 2> /dev/null) == *e2e-sink* ]]; }
 poll_for 10 sink_up || {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The eye on the lock screen (shell/src/shell/auth/lock_eye.h), with the settings untouched. No picture: a capture is
-# black while locked, so the frames that the lock screen commits tell what moves (the pictures: lock_eye_test).
+# black while locked, so the frames that the lock screen commits tell what moves (the pictures: lock_eye).
 # E1: it peeks on its own once the session is locked. E2: then it is away, and the lock screen draws nothing.
 # E3: the pointer brings it back, and it goes again. E4: with lockscreen.eye off, nothing moves on its own or for the
 # pointer. Writes noctalia.log and andromeda.log to $OUT (default ./artifacts/lock-eye).
@@ -10,8 +10,8 @@ source "$(dirname "$0")/lib.sh"
 rm -rf "$OUT"
 boot_headless 1
 CONFIG=$RUNTIME/home/.config/andromeda/shell/config.toml
-# No transition: it would draw frames of its own.
-printf '\n[lockscreen]\ntransition = []\nface = false\nfingerprint = false\n' >> "$CONFIG"
+# No transition: it would draw frames of its own. Centered: a pointer brings nothing but the eye there.
+printf '\n[lockscreen]\nlayout = "centered"\ntransition = []\nface = false\nfingerprint = false\n' >> "$CONFIG"
 KEYS=${KEYS:-$ROOT/compositor/build-debug/tests/pointer-client}
 
 with_noctalia '

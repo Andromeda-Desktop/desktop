@@ -1,4 +1,5 @@
 #include "media_facts.h"
+#include "tests/test_main.h"
 
 #include <cstdint>
 #include <cstdlib>
@@ -75,7 +76,7 @@ namespace {
   void put(const fs::path& file, const std::string& bytes) { std::ofstream(file, std::ios::binary) << bytes; }
 } // namespace
 
-int main() {
+TEST_MAIN(media_facts) {
   ::setenv("TZ", "Asia/Kathmandu", 1);
   ::tzset();
   const auto named = [](std::string_view name) {

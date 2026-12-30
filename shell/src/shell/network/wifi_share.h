@@ -7,6 +7,7 @@
 #include "dbus/network/network_types.h"
 #include "i18n/i18n.h"
 #include "notification/notification.h"
+#include "tokens/share_qr.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/image.h"
 #include "ui/palette.h"

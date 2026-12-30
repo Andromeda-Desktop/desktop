@@ -1,3 +1,4 @@
+#include "tests/test_main.h"
 #include "ui/files/batch_rename.h"
 
 #include <print>
@@ -21,7 +22,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(batch_rename) {
   using Mode = BatchRenameRule::Mode;
   const auto files = items({"IMG_001.JPG", "IMG_002.JPG", "notes.txt"});
 

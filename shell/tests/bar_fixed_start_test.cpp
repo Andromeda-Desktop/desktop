@@ -1,6 +1,7 @@
 // The Windows taskbar's Start button: its place follows the bar's width alone, and the strip keeps room for eight apps.
 
 #include "shell/bar/bar_fixed_start.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <print>
@@ -18,7 +19,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(bar_fixed_start) {
   using namespace bar_fixed_start;
   constexpr float kCompact = 3.0F * 44.0F;            // Start, search and Task View as cells
   constexpr float kPill = 2.0F * 44.0F + 204.0F;      // search as a 200 pill

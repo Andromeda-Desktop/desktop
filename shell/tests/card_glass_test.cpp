@@ -1,6 +1,7 @@
 #include "shell/desktop/cards/card_color.h"
 #include "shell/desktop/cards/card_glass.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/contrast.h"
 
 #include <array>
@@ -110,7 +111,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(card_glass) {
   everyGreyHoldsAndDarkTakesNothing();
   everyColourThroughTheGlassHolds();
   pastInkRisesBeforeTheLayer();

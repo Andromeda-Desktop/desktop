@@ -1,4 +1,5 @@
 #include "calendar/google_reminders.h"
+#include "tests/test_main.h"
 
 #include <cstdint>
 #include <nlohmann/json.hpp>
@@ -18,7 +19,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(google_client_reminders) {
   bool ok = true;
 
   // ---- defaultReminders from the events.list response ----

@@ -1,5 +1,6 @@
 #include "app_catalog/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -77,7 +78,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(desktop_entry_launch) {
   bool ok = true;
 
   // An id can end in ".desktop" by itself, and a program may write the whole file name.
