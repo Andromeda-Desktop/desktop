@@ -7990,6 +7990,7 @@
       "route-nearby": "Devices nearby",
       "route-private": "Private network",
       "route-rest": "Everything else",
+      "rule-not-saved": "The VPN was added, but the choice to turn it on by itself could not be saved.",
       "save": "Save",
       "save-failed": "The VPN could not be saved.",
       "saved": "VPN",

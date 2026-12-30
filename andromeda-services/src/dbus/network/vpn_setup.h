@@ -83,6 +83,7 @@ public:
   struct CheckCallbacks {
     std::function<void(VpnCheckStep)> step; // Each step as it begins; Connected ends the check.
     std::function<void(VpnCheckFailure)> failed;
+    std::function<void()> ruleNotSaved; // The VPN is saved, but its rule to turn on by itself is not.
   };
   // Connects the draft without saving it. When it connects it is saved and stays on; when it fails nothing is left.
   // A new check ends the one before it.
@@ -90,7 +91,8 @@ public:
   virtual void cancelCheck() = 0;
 
   using Done = std::function<void(bool success)>;
-  virtual void addUnchecked(const VpnDraft& draft, Done done) = 0;
+  // `ruleNotSaved` as in CheckCallbacks; the VPN is added all the same.
+  virtual void addUnchecked(const VpnDraft& draft, Done done, std::function<void()> ruleNotSaved) = 0;
   virtual void remove(const std::string& path, Done done) = 0;
   virtual void change(const std::string& path, const VpnChange& change, Done done) = 0;
   virtual void requestDetails(const std::string& path, std::function<void(std::optional<VpnDetails>)> done) = 0;

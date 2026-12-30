@@ -83,15 +83,19 @@ namespace {
   }
 
   // The rule that a new VPN brings along, once it is saved.
-  void keepRule(const VpnDraft& draft) {
+  void keepRule(const VpnDraft& draft, std::weak_ptr<int> alive, std::function<void()> notSaved) {
     if (draft.turnOn == VpnTurnOn::Never) {
       return;
     }
     vpn_notes::Notes notes = vpn_notes::read(draft.uuid);
     notes.turnOn = draft.turnOn;
-    vpn_notes::write(draft.uuid, notes, [](bool written) {
-      if (!written) {
-        kLog.warn("vpn saved without its rule to turn on by itself");
+    vpn_notes::write(draft.uuid, notes, [alive = std::move(alive), notSaved = std::move(notSaved)](bool written) {
+      if (written) {
+        return;
+      }
+      kLog.warn("vpn saved without its rule to turn on by itself");
+      if (!alive.expired() && notSaved) {
+        notSaved();
       }
     });
   }
@@ -287,7 +291,7 @@ void NmVpnSetup::keep() {
       failCheck(VpnFailureKind::NotAllowed);
       return;
     }
-    keepRule(m_check->draft);
+    keepRule(m_check->draft, m_alive, m_check->callbacks.ruleNotSaved);
     beginStep(VpnCheckStep::Connected);
     if (checking(check)) {
       m_check.reset();
@@ -311,10 +315,11 @@ VpnSetup::Done NmVpnSetup::guarded(Done done) const {
   };
 }
 
-void NmVpnSetup::addUnchecked(const VpnDraft& draft, Done done) {
-  const Done tell = guarded([this, uuid = draft.uuid, turnOn = draft.turnOn, done = std::move(done)](bool success) {
+void NmVpnSetup::addUnchecked(const VpnDraft& draft, Done done, std::function<void()> ruleNotSaved) {
+  const Done tell = guarded([this, uuid = draft.uuid, turnOn = draft.turnOn, done = std::move(done),
+                             ruleNotSaved = std::move(ruleNotSaved)](bool success) {
     if (success) {
-      keepRule({.uuid = uuid, .turnOn = turnOn});
+      keepRule({.uuid = uuid, .turnOn = turnOn}, m_alive, ruleNotSaved);
     }
     m_hooks.changed();
     if (done) {

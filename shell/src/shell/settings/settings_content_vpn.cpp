@@ -1091,6 +1091,9 @@ namespace settings {
     if (page->changeFailed()) {
       content.addChild(note(text("change-failed"), ColorRole::DangerText, scale));
     }
+    if (page->ruleNotSaved()) {
+      content.addChild(note(text("rule-not-saved"), ColorRole::DangerText, scale));
+    }
 
     auto ends = actions(scale);
     ends->addChild(action(text("replace"), {}, ButtonVariant::Default, scale, [page, open = ctx.openDetail] {
