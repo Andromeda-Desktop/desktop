@@ -793,6 +793,7 @@ void Application::initTextureCaches() {
   m_sharedTextureCache.initialize(sharedGlPtr);
   m_asyncTextureCache.initialize(sharedGlPtr);
   m_asyncTextureCache.releaseUnusedOn(m_renderContext.unusedCacheRelease());
+  m_asyncTextureCache.releaseIdleOn(m_renderContext.idleCacheExpiry());
   m_renderContext.setAsyncTextures(&m_asyncTextureCache);
 }
 
