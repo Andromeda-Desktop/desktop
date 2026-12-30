@@ -2308,12 +2308,13 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
   andromeda.column.setState(std::move(state));
   const bool plain = visible && m_peek.shown();
   andromeda.column.layout(renderer, place, sw, scale, plain ? m_password.text() : std::string_view{});
-  if (std::exchange(m_plainOnScreen, plain) && !plain) {
-    kLog.debug("drawn without the password");
-    if (m_transitionPhase == TransitionPhase::ExitComplete) {
-      // The unlock waited for this frame.
-      notifyTransitionStateChanged();
-    }
+  const bool plainChanged = std::exchange(m_plainOnScreen, plain) != plain;
+  if (plainChanged) {
+    kLog.debug("drawn {} the password", plain ? "with" : "without");
+  }
+  if (plainChanged && !plain && m_transitionPhase == TransitionPhase::ExitComplete) {
+    // The unlock waited for this frame.
+    notifyTransitionStateChanged();
   }
   if (m_columnTells && !andromeda.column.unlocking()) {
     andromeda.column.setUnlocking(true);

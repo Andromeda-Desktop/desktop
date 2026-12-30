@@ -24,7 +24,7 @@ with_noctalia '
   locked() { msg status | grep -q "\"locked\": true"; }
   unlocked() { msg status | grep -q "\"locked\": false"; }
   count() { grep -ac "$1" "$OUT/noctalia.log" || true; }
-  shown() { [[ $(count "password shown") -ge $1 ]]; }
+  shown() { [[ $(count "drawn with the password") -ge $1 ]]; }
   hidden() { [[ $(count "password hidden again") -ge $1 && $(count "drawn without the password") -ge $1 ]]; }
   WAIT_S=5
   kill %1; wait %1 2> /dev/null || true
