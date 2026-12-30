@@ -484,6 +484,32 @@ decodeWuffsImage(const std::uint8_t* data, std::size_t size, const DecodeOptions
   return decoded;
 }
 
+namespace {
+  // Whether the first scan of a JPEG holds every component of its frame, so that one pass gives complete pixels.
+  bool firstScanIsComplete(const std::uint8_t* data, std::size_t size) {
+    int frameComponents = 0;
+    std::size_t at = 2;
+    while (at + 4 <= size && data[at] == 0xFF) {
+      const std::uint8_t marker = data[at + 1];
+      if (marker == 0xFF) { // a fill byte
+        ++at;
+        continue;
+      }
+      const std::size_t length = (static_cast<std::size_t>(data[at + 2]) << 8) | data[at + 3];
+      const std::size_t body = at + 4;
+      if (marker == 0xDA) {
+        return frameComponents > 0 && body < size && data[body] == frameComponents;
+      }
+      const bool frame = marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC;
+      if (frame && length >= 8 && body + 5 < size) {
+        frameComponents = data[body + 5];
+      }
+      at += 2 + length;
+    }
+    return false;
+  }
+} // namespace
+
 std::optional<DecodedRasterImage> decodeLargeJpegReduced(const std::uint8_t* data, std::size_t size, int longEdge) {
   constexpr std::uint64_t kLargePixels = 12'500'000;
   constexpr std::size_t kInputStep = 64U * 1024U;
@@ -506,7 +532,7 @@ std::optional<DecodedRasterImage> decodeLargeJpegReduced(const std::uint8_t* dat
   const std::uint32_t height = config.pixcfg.height();
   const std::uint64_t pixels = static_cast<std::uint64_t>(width) * height;
   const std::uint32_t factor = std::max(width, height) / static_cast<std::uint32_t>(longEdge);
-  if (pixels <= kLargePixels || pixels > kMaxDecodePixels || factor < 2) {
+  if (pixels <= kLargePixels || pixels > kMaxDecodePixels || factor < 2 || !firstScanIsComplete(data, size)) {
     return std::nullopt;
   }
   config.pixcfg.set(WUFFS_BASE__PIXEL_FORMAT__BGRA_NONPREMUL, WUFFS_BASE__PIXEL_SUBSAMPLING__NONE, width, height);

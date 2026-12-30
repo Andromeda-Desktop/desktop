@@ -57,6 +57,42 @@ namespace {
     fs::create_directories(png.parent_path());
     std::ofstream(png, std::ios::binary) << bytes;
   }
+
+  // A pure red 4000x3200 baseline JPEG that keeps its last colour (Cr) in a scan of its own.
+  std::string redJpegInTwoScans() {
+    constexpr int kWidth = 4000;
+    constexpr int kHeight = 3200;
+    const auto be16 = [](int n) { return std::string{char(n >> 8), char(n)}; };
+    const auto segment = [&](int marker, const std::string& body) {
+      return std::string{char(0xFF), char(marker)} + be16(static_cast<int>(body.size()) + 2) + body;
+    };
+    // Each block is one bit "no change of the mean" and one bit "nothing else"; a scan's first block sets the mean.
+    const auto scan = [&](const std::string& header, const std::vector<std::string>& firstBlocks) {
+      std::string bits;
+      for (const std::string& block : firstBlocks) {
+        bits += block + "0";
+      }
+      bits.append(static_cast<std::size_t>((kWidth / 8 * (kHeight / 8)) - 1) * firstBlocks.size() * 2, '0');
+      bits.append((8 - (bits.size() % 8)) % 8, '1');
+      std::string coded;
+      for (std::size_t at = 0; at < bits.size(); at += 8) {
+        coded += static_cast<char>(std::stoi(bits.substr(at, 8), nullptr, 2));
+        if (coded.back() == char(0xFF)) {
+          coded += '\0';
+        }
+      }
+      return segment(0xDA, header) + coded;
+    };
+    std::string jpeg{char(0xFF), char(0xD8)};
+    jpeg += segment(0xDB, std::string(1, '\0') + std::string(64, char(8)));
+    jpeg += segment(0xC0, char(8) + be16(kHeight) + be16(kWidth) + std::string("\3\1\x11\0\2\x11\0\3\x11\0", 10));
+    // Sizes of the mean's change: 0 is "0", 6 bits "10", 7 bits "110". The other values: only "nothing else".
+    jpeg += segment(0xC4, std::string("\0\1\1\1", 4) + std::string(13, '\0') + std::string("\0\6\7", 3));
+    jpeg += segment(0xC4, std::string("\x10\1", 2) + std::string(15, '\0') + std::string(1, '\0'));
+    jpeg += scan(std::string("\2\1\0\2\0\0\x3F\0", 8), {"10001011", "10010100"}); // Y 76, Cb 85
+    jpeg += scan(std::string("\1\3\0\0\x3F\0", 6), {"1101111111"});               // Cr 255
+    return jpeg + char(0xFF) + char(0xD9);
+  }
 } // namespace
 
 int main() {
@@ -184,6 +220,14 @@ int main() {
   };
   expect(near(20, 20, {220, 200, 20}) && near(230, 20, {30, 200, 20}), "the top of a large photo is right");
   expect(near(20, 120, {220, 40, 20}) && near(230, 152, {30, 40, 240}), "the bottom of a large photo is right");
+
+  const fs::path twoScans = root / "scans.jpg";
+  std::ofstream(twoScans, std::ios::binary) << redJpegInTwoScans();
+  const auto red = thumbnail_pipeline::generateHere(twoScans.string(), 128);
+  expect(
+      red && red->width == 128 && red->rgba[0] > 245 && red->rgba[1] < 10 && red->rgba[2] < 10,
+      "a large photo with a colour in a later scan keeps that colour"
+  );
 
   // The small copy of a large picture: kept until the file changes, close to the original, alpha included.
   std::vector<std::uint8_t> small(512U * 288U * 4U);
