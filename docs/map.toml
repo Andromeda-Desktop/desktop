@@ -746,7 +746,7 @@ build = "shell"
 name = "lock screen editor (appearance)"
 keywords = ["lock editor", "lock appearance", "lock wallpaper", "lock gallery", "lock style"]
 module = "shell"
-entry = ["shell/src/shell/lockscreen/lock_editor.cpp", "shell/src/shell/lockscreen/lock_editor_gallery.cpp", "shell/src/shell/lockscreen/lock_editor_wallpaper.cpp"]
+entry = ["shell/src/shell/editor/editor_chrome.cpp", "shell/src/shell/lockscreen/lock_editor.cpp", "shell/src/shell/desktop_layer/edit/desktop_tools.cpp"]
 test = "tests/e2e/lock_editor.sh"
 build = "shell"
 
