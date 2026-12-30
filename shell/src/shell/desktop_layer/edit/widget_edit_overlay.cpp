@@ -336,7 +336,8 @@ WidgetEditOverlay::WidgetEditOverlay(Services services, Actions actions)
             }
           },
           .screen = [this] { return m_activeScreen; },
-          .addClock = [this] { return addClock(); },
+          .add = [this](std::string_view type) { return addWidget(type); },
+          .typeWords = [this] { typeWords(); },
           .announce = [this](const std::string& text) { announce(text); },
       })) {}
 
@@ -381,7 +382,7 @@ void WidgetEditOverlay::enter(std::vector<Screen> screens, std::optional<editor:
   m_services.host.setEditing(true);
   // A clock that settles where nothing stands in front of it says so in its settings.
   m_services.host.setDepthNoteChanged([this] {
-    if (std::holds_alternative<desktop_edit::Styling>(m_state.mode) || m_tools->tab() == editor::Tab::Clock) {
+    if (std::holds_alternative<desktop_edit::Styling>(m_state.mode) || editor::opensCard(m_tools->tab())) {
       refresh();
     }
   });
@@ -402,8 +403,8 @@ void WidgetEditOverlay::showSettings(const std::string& id) {
   }
   m_activeScreen = placed->screen;
   dispatch(desktop_edit::Select{id});
-  if (DesktopTools::sets(placed->widget)) {
-    m_tools->showTab(editor::Tab::Clock);
+  if (const auto tab = DesktopTools::tabOf(placed->widget)) {
+    m_tools->showTab(tab);
     return;
   }
   // The panel needs the room, and nothing is to be added now.
@@ -1122,7 +1123,7 @@ void WidgetEditOverlay::draw(OverlaySurface& surface) {
   surface.chrome->setTools(m_tools->tools(surface.key));
   surface.chrome->setAway(dragging);
   AuthRect clockAt;
-  if (const GridWidgetState* clock = m_tools->clock(surface.key)) {
+  if (const GridWidgetState* clock = m_tools->subject(surface.key)) {
     const auto& shown = m_services.layout.shown();
     const auto at = std::ranges::find_if(shown, [&](const auto& placed) {
       return placed.screen == surface.key && placed.widget.id == clock->id;
@@ -1137,7 +1138,7 @@ void WidgetEditOverlay::draw(OverlaySurface& surface) {
   if (!dragging) {
     tools.top = boxOf(surface.chrome->top());
     tools.tray = boxOf(surface.chrome->trayTarget());
-    if (m_tools->tab() == editor::Tab::Clock) {
+    if (editor::opensCard(m_tools->tab())) {
       tools.card = boxOf(surface.chrome->card());
     }
     tools.gallery = m_tools->tab() == editor::Tab::Widgets;
@@ -1228,7 +1229,7 @@ void WidgetEditOverlay::placeGallery(OverlaySurface& surface) {
   const std::optional<editor::Tab> tab = m_tools->tab();
   if (tab == editor::Tab::Widgets) {
     surface.galleryShown = true;
-  } else if ((tab.has_value() && tab != editor::Tab::Clock) || surface.chrome->contentOpacity() <= 0.0F) {
+  } else if ((tab.has_value() && !editor::opensCard(tab)) || surface.chrome->contentOpacity() <= 0.0F) {
     surface.galleryShown = false;
   }
   const AuthRect now = surface.chrome->trayNow();
@@ -1280,7 +1281,7 @@ void WidgetEditOverlay::drawWidgets(OverlaySurface& surface, Node& parent, const
   std::vector<WidgetBox> over;
   if (!std::holds_alternative<desktop_edit::Dragging>(m_state.mode)) {
     over = {boxOf(surface.chrome->top()), boxOf(surface.chrome->trayTarget())};
-    if (m_tools->tab() == editor::Tab::Clock) {
+    if (editor::opensCard(m_tools->tab())) {
       over.push_back(boxOf(surface.chrome->card()));
     }
   }
@@ -1723,10 +1724,12 @@ void WidgetEditOverlay::tabShown(std::optional<editor::Tab> tab) {
   if (tab.has_value()) {
     closePopover();
   }
-  if (tab == editor::Tab::Clock) {
-    // The outline says which clock the tools set.
-    if (const GridWidgetState* clock = m_tools->clock(m_activeScreen); clock != nullptr && selectedId() != clock->id) {
-      dispatch(desktop_edit::Select{std::string(clock->id)});
+  if (editor::opensCard(tab)) {
+    // The outline says which widget the tools set.
+    if (const GridWidgetState* set = m_tools->subject(m_activeScreen); set != nullptr && selectedId() != set->id) {
+      dispatch(desktop_edit::Select{std::string(set->id)});
+    } else if (set == nullptr && tab == editor::Tab::Text) {
+      typeWords();
     }
   }
   refresh();
@@ -2201,13 +2204,13 @@ void WidgetEditOverlay::openWidget(const std::string& id) {
   }
   closeStyle();
   dispatch(desktop_edit::Select{id});
-  if (const GridWidgetState* widget = savedWidget(id); widget != nullptr && DesktopTools::sets(*widget)) {
-    if (m_tools->tab() != editor::Tab::Clock) {
-      m_tools->showTab(editor::Tab::Clock);
+  if (const GridWidgetState* widget = savedWidget(id); widget != nullptr && DesktopTools::tabOf(*widget)) {
+    if (const auto tab = DesktopTools::tabOf(*widget); m_tools->tab() != tab) {
+      m_tools->showTab(tab);
     }
     return;
   }
-  if (m_tools->tab() == editor::Tab::Clock) {
+  if (editor::opensCard(m_tools->tab())) {
     m_tools->showTab(std::nullopt);
   }
   if (sizesOf(id).size() >= 2) {
@@ -2272,13 +2275,20 @@ void WidgetEditOverlay::addOffer(int index, const std::string& screen) {
   }
 }
 
-bool WidgetEditOverlay::addClock() {
+void WidgetEditOverlay::typeWords() {
+  if (OverlaySurface* surface = surfaceFor(m_activeScreen); surface != nullptr && surface->chrome != nullptr) {
+    surface->chrome->typeWords();
+    surface->surface->requestLayout();
+  }
+}
+
+bool WidgetEditOverlay::addWidget(std::string_view type) {
   const std::vector<desktop_edit::Offer> all = desktop_edit::galleryOffers(
       desktop_edit::GalleryFilter::ForYou, {},
       [this](const desktop_edit::CatalogueEntry& entry) { return std::ranges::contains(m_available, entry.type); }, {}
   );
-  const auto clock = std::ranges::find(all, "clock", &desktop_edit::Offer::type);
-  return clock != all.end() && addOffer(*clock, m_activeScreen);
+  const auto offer = std::ranges::find(all, type, &desktop_edit::Offer::type);
+  return offer != all.end() && addOffer(*offer, m_activeScreen);
 }
 
 bool WidgetEditOverlay::addOffer(const desktop_edit::Offer& offer, const std::string& screen) {
@@ -2291,13 +2301,20 @@ bool WidgetEditOverlay::addOffer(const desktop_edit::Offer& offer, const std::st
   widget.type = offer.type;
   widget.settings = offer.newSettings();
   closePopover();
-  // The free place nearest to the middle of the room above what is shown at the bottom.
+  // The free place nearest to the middle of the room above what is shown at the bottom, beside the card.
   float roomHeight = found->usable.height;
+  float left = found->usable.x;
+  float right = found->usable.x + found->usable.width;
   if (const OverlaySurface* surface = surfaceFor(screen); surface != nullptr && surface->root != nullptr) {
     roomHeight = std::min(roomHeight, std::max(0.0F, surface->chrome->trayTarget().y - found->usable.y));
+    if (const AuthRect card = surface->chrome->card(); editor::opensCard(m_tools->tab()) && !card.empty()) {
+      const bool onLeft = card.x - left < right - card.right();
+      (onLeft ? left : right) = onLeft ? card.right() : card.x;
+    }
   }
-  const float x = found->usable.x + found->usable.width * 0.5F;
-  const float y = found->usable.y + roomHeight * 0.5F;
+  const float x = (left + right) * 0.5F;
+  // Words are read best in the sky of a picture.
+  const float y = found->usable.y + roomHeight * (offer.type == desktop_clock::kWordsType ? 0.28F : 0.5F);
   m_ghostKey = offer.key();
   dispatch(desktop_edit::BeginDragNew{std::move(widget), offer.size, screen, x, y});
   const auto* dragging = std::get_if<desktop_edit::Dragging>(&m_state.mode);
@@ -2509,7 +2526,8 @@ void WidgetEditOverlay::onKeyboardEvent(const KeyboardEvent& event) {
       }
       return;
     }
-    if (!history) {
+    // The words' own field has a history and a clipboard.
+    if (!history || tools->chrome->typing()) {
       tools->dispatcher.keyEvent(event.sym, event.utf32, event.modifiers, event.pressed, event.preedit);
       if (m_session != nullptr) {
         tools->surface->requestLayout();

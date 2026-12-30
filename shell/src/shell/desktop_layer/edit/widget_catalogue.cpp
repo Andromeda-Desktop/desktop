@@ -33,6 +33,18 @@ namespace desktop_edit {
                    {"desktop-widgets.gallery.variants.clock-devanagari", {{"face", std::string("devanagari")}}}},
           },
           {
+              .type = "words",
+              .nameKey = "desktop-widgets.gallery.names.words",
+              .category = Category::Notes,
+              .sizes = {WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large},
+              .defaultSize = WidgetSize::Medium,
+              .searchWordKeys = {"desktop-widgets.gallery.words.words"},
+              .previewSettings = {{"text", i18n::tr("editor.text.sample")}, {"face", std::string("brush")}},
+              .newSettings =
+                  {{"text", i18n::tr("editor.text.sample")}, {"face", std::string("brush")}, {"size", 84.0}},
+              .ownFootprint = true,
+          },
+          {
               .type = "weather",
               .nameKey = "desktop-widgets.gallery.names.weather",
               .category = Category::Weather,

@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <format>
+#include <glib.h>
 #include <ranges>
 
 namespace editor {
@@ -138,6 +139,23 @@ namespace editor {
         .variations = std::move(variations),
         .tracking = -0.005F,
     };
+  }
+
+  ClockSample sampleOf(const desktop_clock::Face& face, std::string_view text) {
+    // Longer ones would be too small to tell the fonts apart.
+    constexpr glong kLetters = 6;
+    ClockSample sample = sampleOf(face);
+    const std::size_t from = std::min(text.find_first_not_of(" \n"), text.size());
+    std::string word(text.substr(from, text.find_first_of(" \n", from) - from));
+    if (face.devanagari) {
+      // A Devanagari letter is one with its signs, which must not be cut off it.
+      word = word.size() <= 24 ? word : std::string{};
+    } else if (g_utf8_strlen(word.c_str(), -1) > kLetters) {
+      word.resize(static_cast<std::size_t>(g_utf8_offset_to_pointer(word.c_str(), kLetters) - word.c_str()));
+    }
+    sample.lines = {word.empty() ? std::string(face.devanagari ? "नमस्ते" : "Hello") : std::move(word)};
+    sample.tracking = 0.0F;
+    return sample;
   }
 
   std::span<const Look> looks() {

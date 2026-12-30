@@ -142,6 +142,51 @@ namespace {
     TEST_CHECK(!devaState.clockFamily.empty() && !devaState.clockVariations.empty());
   }
 
+  // The user's own text: its fonts by script, its limits, and nothing of the time.
+  void checkWords() {
+    using desktop_clock::kWordsType;
+    TEST_CHECK(desktop_clock::drawn(kWordsType, {}) && desktop_clock::drawn(desktop_clock::kClockType, {}));
+    TEST_CHECK(!desktop_clock::drawn("label", {}));
+    TEST_CHECK(desktop_clock::settingsFrom(desktop_clock::kClockType, {}) == Settings{});
+    TEST_CHECK(desktop_clock::hasDevanagari("Hi नमस्ते") && !desktop_clock::hasDevanagari("Hi ö ਕ"));
+
+    const Settings read = desktop_clock::settingsFrom(
+        kWordsType, {{"text", std::string("Stay\ncurious")}, {"face", std::string("brush")}, {"spacing", std::int64_t{99}},
+                     {"tilt", std::int64_t{-90}}, {"size", 5.0}, {"stacked", true}}
+    );
+    TEST_CHECK(read.words && read.face == "brush" && !read.stacked && !read.date);
+    TEST_CHECK(read.spacing == desktop_clock::kSpacingMax && read.tilt == -desktop_clock::kTiltMax);
+    TEST_CHECK(read.size == Tokens::componentDesktopClockWordsMin);
+    const ClockState state = desktop_clock::stateAt(read, at(9, 5), true, true);
+    TEST_CHECK(state.clockWords && state.clockLines == (std::vector<std::string>{"Stay", "curious"}));
+    TEST_CHECK(state == desktop_clock::stateAt(read, at(21, 40), true, true));
+    TEST_CHECK(desktop_clock::spokenText(read, at(9, 5), true) == "Stay curious");
+
+    // Nepali words get a font that writes them, and keep one that does.
+    const auto faceFor = [](const char* face, const char* text) {
+      return desktop_clock::settingsFrom(kWordsType, {{"text", std::string(text)}, {"face", std::string(face)}}).face;
+    };
+    TEST_CHECK(desktop_clock::wordFace(faceFor("brush", "नमस्ते"), "नमस्ते").devanagari);
+    TEST_CHECK(faceFor("tillana", "नमस्ते") == "tillana" && faceFor("gone", "Hello") == "poster");
+    int nepali = 0;
+    for (const desktop_clock::Face& face : desktop_clock::wordFaces()) {
+      nepali += desktop_clock::writes(face, "नमस्ते") ? 1 : 0;
+      TEST_CHECK(desktop_clock::writes(face, "Hello") != desktop_clock::writes(face, "नमस्ते"));
+      TEST_CHECK(!face.strokes.empty() && face.weight >= face.weightMin && face.weight <= face.weightMax);
+    }
+    TEST_CHECK(nepali >= 5);
+
+    // A very long one ends between two letters, and three lines are shown.
+    std::string endless;
+    for (int i = 0; i < 300; ++i) {
+      endless += "न";
+    }
+    const std::string kept = desktop_clock::settingsFrom(kWordsType, {{"text", endless}}).text;
+    TEST_CHECK(!kept.empty() && kept.size() < endless.size() && kept.size() % 3 == 0);
+    const Settings lines = desktop_clock::settingsFrom(kWordsType, {{"text", std::string("a\nb\nc\nd")}});
+    TEST_CHECK(desktop_clock::stateAt(lines, at(9, 5), true, true).clockLines.size() == 3);
+  }
+
   void checkOldBoxes() {
     TEST_CHECK(desktop_clock::sizeFromBox(0.0F, 0.0F, 1.0F) == Tokens::componentDesktopClockSizeMin);
     TEST_CHECK(std::round(desktop_clock::sizeFromBox(400.0F, 100.0F, 1.0F)) == 60.0F);
@@ -192,6 +237,7 @@ TEST_MAIN(clock_model) {
   checkLines();
   checkMaterialAndDate();
   checkSavedSettings();
+  checkWords();
   checkOldBoxes();
   checkNextMinute();
   checkThinStrokes();

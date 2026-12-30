@@ -197,11 +197,12 @@ namespace desktop_edit {
     bool last = true;
   };
   // Settings from the editor's own tools, with no panel open. `run` names what a held slider changes, until Settled;
-  // empty: a step of its own.
+  // empty: a step of its own. `joins`: a part of the step before, which made the widget.
   struct Dress {
     std::string id;
     std::unordered_map<std::string, WidgetSettingValue> settings;
     std::string run = {};
+    bool joins = false;
   };
   struct Settled {};
   struct Hang {

@@ -3,6 +3,7 @@
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/shared_texture_cache.h"
+#include "render/core/texture_handle.h"
 #include "shell/auth/clock_view.h"
 #include "shell/desktop/clock_model.h"
 #include "shell/desktop/desktop_widget.h"
@@ -14,6 +15,7 @@
 #include <optional>
 
 class ConfigService;
+class ImageNode;
 class InputArea;
 
 // The free footprint of a clock on `grid`: its box at its size with the widest time of day and date.
@@ -22,7 +24,7 @@ class InputArea;
 );
 
 // The desktop's clock: digits as glass on the wallpaper with the date beside them, and no frame. It redraws once a
-// minute and keeps no timer while it is not shown.
+// minute and keeps no timer while it is not shown. The user's own words are drawn by it too.
 class DesktopGlassClock final : public DesktopWidget, public GlassClock {
 public:
   DesktopGlassClock(desktop_clock::Settings settings, const ConfigService* config);
@@ -50,21 +52,35 @@ public:
   [[nodiscard]] GlassShape clockGlassShape(const GlassCoverage& mask) const override;
   [[nodiscard]] std::string clockPlace() const override;
   [[nodiscard]] ClockFacesJob clockGlassFaces(Renderer& renderer) const override;
+  [[nodiscard]] bool clockIsWords() const noexcept override { return m_settings.words; }
   void setClockGlassDrawn(bool drawn) override;
   void setClockGlassInk(glass::Ink ink, bool animate) override;
+
+  // Solid and tinted digits that something may stand in front of: their coverage, like clockGlassMask(), which is empty
+  // for them. Empty for glass.
+  [[nodiscard]] GlassCoverage inkMask() const;
+  // What stands in front of inkMask(), its size; empty: nothing.
+  void setInkFront(Renderer& renderer, std::vector<std::uint8_t> front);
 
 private:
   // A clock as drawn once: what it says and where.
   struct Frame {
     ClockState state;
     ClockPlacement place;
+    // Radians about the middle of the widget's box, `width` x `height`.
+    float tilt = 0.0F;
+    float width = 0.0F;
+    float height = 0.0F;
     bool operator==(const Frame&) const = default;
   };
-  // A frame with its glass, both empty where no glass is wanted.
+  // A frame with its coverage, for glass or for what stands in front of its ink, and the shape of its glass; empty
+  // where they are not wanted.
   struct Shown {
     Frame frame;
+    // For ink with room for its halo.
     GlassCoverage mask;
     GlassShape shape;
+    std::vector<std::uint8_t> halo;
   };
 
   void doLayout(Renderer& renderer) override;
@@ -73,12 +89,17 @@ private:
   [[nodiscard]] bool hour24() const;
   [[nodiscard]] ClockState stateNow() const;
   void build();
+  [[nodiscard]] Frame frameNow() const;
   // Draws `frame`'s glass off the UI thread; a frame with none is there at once.
   void draw(Renderer& renderer, const Frame& frame);
   void schedule();
   void syncAccessible();
   void syncRing();
   void updateHalo(bool animate = false);
+  // The digits as a picture of their ink with the front cut out of it.
+  void drawInk(Renderer& renderer);
+  void dropInk(Renderer& renderer);
+  [[nodiscard]] GlassCoverage placed(GlassCoverage mask) const;
   void open();
 
   bool m_sample = false;
@@ -106,7 +127,17 @@ private:
   AuthRect m_digits;
   AuthRect m_dateArea;
 
+  // The front over ink, and the coverage and ink that m_inkTexture was drawn from.
+  std::vector<std::uint8_t> m_front;
+  bool m_inkStale = false;
+  float m_inkHalo = 0.0F;
+  TextureHandle m_inkTexture;
+  Renderer* m_inkRenderer = nullptr;
+
   Node* m_content = nullptr;
+  // The view, tilted.
+  Node* m_tilted = nullptr;
+  ImageNode* m_inkImage = nullptr;
   InputArea* m_area = nullptr;
   FocusRing m_ring;
   std::optional<ClockView> m_view;

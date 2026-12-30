@@ -109,6 +109,8 @@ public:
   void pickMaterial(std::size_t index) override;
   void pickColour(std::size_t index) override;
   void chooseColour() override;
+  void setWords(const std::string&) override {}
+  void addText() override {}
   void pickWidget(std::size_t index) override;
   void pressWidgetChip(std::size_t index) override;
   void settled() override;

@@ -225,8 +225,8 @@ std::unique_ptr<DesktopWidget> DesktopWidgetFactory::createCard(
   const auto drawn = named == desktop_widgets::WidgetSize::Mini ? desktop_widgets::WidgetSize::Small : named;
   std::unique_ptr<DesktopWidget> widget;
   // The clock has no card and no named size: its box is its own footprint.
-  if (type == "clock" && desktop_clock::drawsClock(settings)) {
-    widget = std::make_unique<DesktopGlassClock>(desktop_clock::settingsFrom(settings), m_scriptDeps.configService);
+  if (desktop_clock::drawn(type, settings)) {
+    widget = std::make_unique<DesktopGlassClock>(desktop_clock::settingsFrom(type, settings), m_scriptDeps.configService);
   } else if (type == "weather" && m_weather != nullptr) {
     widget = std::make_unique<desktop_cards::WeatherCard>(drawn, *m_weather, m_location, m_scriptDeps.configService);
   } else if (type == "calendar") {

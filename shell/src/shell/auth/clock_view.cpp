@@ -112,6 +112,7 @@ void ClockView::layout(Renderer& renderer, const ClockState& state, const ClockP
   const float lineBox = tallLine ? heroLine * static_cast<float>(std::max(1, place.lines)) : heroLine;
   const char* const figures = state.clockProportional ? "" : "tnum";
   m_scale = s;
+  m_words = state.clockWords;
   // Neon and the unlit segments draw their own outlines on the glow labels.
   m_grow = state.clockNeon || state.clockGhost ? 0.0F : place.grow;
   m_steadyWidth = place.steadyWidth;
@@ -356,7 +357,7 @@ std::vector<ClockView::Line> ClockView::shownLines(Renderer& renderer, const Clo
       return;
     }
     TextFont font = label->font();
-    const TextMetrics digits = renderer.measureText(digitsOf(label->text()), label->fontSize(), font);
+    const TextMetrics digits = renderer.measureText(inkText(*label), label->fontSize(), font);
     if (outline > 0.0F) {
       // The coverage draws an outline centred on the letters' edge: twice as wide reaches as far out as on screen.
       font.stroke = outline;
@@ -401,6 +402,10 @@ std::string ClockView::withDigit(std::string text, char digit) {
   return text;
 }
 
+std::string_view ClockView::inkText(const Label& label) const {
+  return m_words ? std::string_view(label.text()) : digitsOf(label.text());
+}
+
 bool ClockView::counts() const {
   return std::ranges::any_of(m_lines, [](const Label* label) { return label->visible() && hasDigit(label->text()); });
 }
@@ -414,7 +419,7 @@ AuthRect ClockView::digitsBounds(Renderer& renderer) const {
     if (!label->visible() || label->text().empty()) {
       continue;
     }
-    const TextMetrics digits = renderer.measureText(digitsOf(label->text()), label->fontSize(), label->font());
+    const TextMetrics digits = renderer.measureText(inkText(*label), label->fontSize(), label->font());
     const float baseline = label->y() + label->baselineOffset();
     left = std::min(left, label->x());
     right = std::max(right, label->x() + label->width());
@@ -592,6 +597,9 @@ std::function<GlassCoverage()> ClockView::maskJob(Renderer& renderer, const Cloc
 }
 
 ClockFacesJob ClockView::facesJob(Renderer& renderer, const ClockState& state) const {
+  if (state.clockWords) {
+    return [mask = maskJob(renderer, state)] { return std::vector<GlassCoverage>{mask()}; };
+  }
   std::vector<Line> lines = counts() ? shownLines(renderer, state) : std::vector<Line>{};
   // The shown time first, for the box, then the ten digits.
   std::vector<std::vector<std::function<TextAlphaRaster()>>> glyphs(11);

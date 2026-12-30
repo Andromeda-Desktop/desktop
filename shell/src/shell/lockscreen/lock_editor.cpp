@@ -864,6 +864,7 @@ editor::EditorTools LockEditor::tools() const {
       .canRedo = !m_redo.empty(),
       .tab = m_tab,
       .allFonts = m_allFonts,
+      .text = false,
       .widgets = editor::WidgetTools{},
   };
   if (m_tab == editor::Tab::Pictures) {
@@ -1210,7 +1211,7 @@ void LockEditor::showSide(editor::Side side) {
 }
 
 void LockEditor::showTab(std::optional<editor::Tab> tab) {
-  m_tab = tab;
+  m_tab = tab == editor::Tab::Text ? editor::Tab::Clock : tab;
   m_allFonts = false;
   if (tab != editor::Tab::Widgets) {
     m_freeState.selected = -1;
@@ -1394,6 +1395,9 @@ void LockEditor::setClockSlider(editor::ClockSlider slider, float value) {
     break;
   case editor::ClockSlider::Frost:
     lock.clockFrost = whole;
+    break;
+  case editor::ClockSlider::Spacing:
+  case editor::ClockSlider::Tilt:
     break;
   }
 }

@@ -29,6 +29,8 @@ struct ClockFaces {
   std::string place;
   // GlassClock::clockGlassFaces, asked only when a cut has to be judged.
   std::function<ClockFacesJob()> draw;
+  // GlassClock::clockIsWords: whatever stands in front may.
+  bool words = false;
 };
 
 // What stands in front of a glass clock, as ClockGlassSync asks for it (the greeter has none and links no loader).
@@ -50,8 +52,9 @@ public:
 class ClockDepth final : public ClockFront {
 public:
   // What the last front() came to. Nothing: no wallpaper is asked for, or its mask is not there yet; Flat: nothing in
-  // the picture stands out in front; Beside: nothing does where the clock is; Hides: too much of the time would go.
-  enum class Answer : std::uint8_t { Nothing, Flat, Beside, Hides, Shown };
+  // the picture stands out in front; Beside: nothing does where the clock is; Hides: too much of the time would go;
+  // Crowded: shown, and little is left of the user's own words.
+  enum class Answer : std::uint8_t { Nothing, Flat, Beside, Hides, Crowded, Shown };
 
   explicit ClockDepth(std::filesystem::path cacheDir);
   ~ClockDepth() override;
@@ -78,6 +81,7 @@ private:
     ClockBackdrop backdrop;
     std::string place;
     bool readable = false;
+    bool crowded = false;
   };
   struct Loaded;
 

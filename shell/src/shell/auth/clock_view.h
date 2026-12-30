@@ -72,6 +72,8 @@ struct ClockState {
   bool clockBreathes = false;
   // Digits each as wide as the font draws them, where the time may move as it changes.
   bool clockProportional = false;
+  // The lines are the user's own words: they lie by their own ink, not by that of the digits.
+  bool clockWords = false;
   std::string date;
 
   bool operator==(const ClockState&) const = default;
@@ -126,7 +128,8 @@ public:
   // The visible lines of the layout() of `state`. Empty unless it asks for glass and a line shows, and empty where
   // their box reaches `covered`.
   [[nodiscard]] GlassCoverage mask(Renderer& renderer, const ClockState& state, const AuthRect* covered) const;
-  // mask() with each digit place showing 0, then 1 to 9, in the same box; none for a time written in words.
+  // mask() with each digit place showing 0, then 1 to 9, in the same box; none for a time written in words, and mask()
+  // alone for the user's own words.
   [[nodiscard]] std::vector<GlassCoverage>
   faces(Renderer& renderer, const ClockState& state, const AuthRect* covered) const;
   // The same two with the text shaped here and everything else done by the returned job, on any thread.
@@ -172,6 +175,8 @@ private:
   );
   [[nodiscard]] static std::string withDigit(std::string text, char digit);
   [[nodiscard]] bool counts() const;
+  // The text whose ink a line of `label` lies by.
+  [[nodiscard]] std::string_view inkText(const Label& label) const;
   void moveDateTone(bool animate);
   void applyDateInk();
   void applyHalo();
@@ -182,6 +187,7 @@ private:
   float m_dateHalo = 0.0F;
   float m_scale = 1.0F;
   float m_grow = 0.0F;
+  bool m_words = false;
   float m_steadyX = 0.0F;
   float m_steadyWidth = 0.0F;
   AnimationManager* m_animations = nullptr;

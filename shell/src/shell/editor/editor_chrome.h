@@ -18,6 +18,7 @@ class Box;
 class Button;
 class Flex;
 class Image;
+class Input;
 class InputDispatcher;
 class Label;
 class Node;
@@ -32,8 +33,12 @@ class Slider;
 namespace editor {
 
   enum class Side : std::uint8_t { Desktop, LockScreen };
-  enum class Tab : std::uint8_t { Pictures, Looks, Clock, Widgets };
-  inline constexpr std::array kTabs{Tab::Pictures, Tab::Looks, Tab::Clock, Tab::Widgets};
+  enum class Tab : std::uint8_t { Pictures, Looks, Clock, Text, Widgets };
+  inline constexpr std::array kTabs{Tab::Pictures, Tab::Looks, Tab::Clock, Tab::Text, Tab::Widgets};
+  // The tabs that open the card and not the tray.
+  [[nodiscard]] constexpr bool opensCard(std::optional<Tab> tab) noexcept {
+    return tab == Tab::Clock || tab == Tab::Text;
+  }
 
   // A small picture to choose from the Pictures tab.
   struct PictureTile {
@@ -130,10 +135,13 @@ namespace editor {
     bool operator==(const ClockFont&) const = default;
   };
 
-  enum class ClockSlider : std::uint8_t { Weight, Width, Round, Size, Slant, Frost };
-  inline constexpr std::size_t kClockSliders = 6;
+  enum class ClockSlider : std::uint8_t { Weight, Width, Round, Size, Slant, Frost, Spacing, Tilt };
+  inline constexpr std::size_t kClockSliders = 8;
 
+  // The card of a clock, or of a text of the user's own.
   struct ClockTools {
+    // The words, for a text.
+    std::optional<std::string> words;
     // The fonts of the card; `more`: there are others, and `all` holds every one while EditorTools::allFonts.
     std::vector<ClockFont> fonts;
     int font = -1;
@@ -176,6 +184,8 @@ namespace editor {
     std::optional<Tab> tab;
     // Every font of the clock, in the tray.
     bool allFonts = false;
+    // Whether this side has texts of the user's own.
+    bool text = true;
     PictureTools pictures;
     LookTools looks;
     ClockTools clock;
@@ -211,6 +221,9 @@ namespace editor {
     virtual void pickMaterial(std::size_t index) = 0;
     virtual void pickColour(std::size_t index) = 0;
     virtual void chooseColour() = 0;
+    virtual void setWords(const std::string& words) = 0;
+    // Another text beside the ones that are there.
+    virtual void addText() = 0;
     virtual void pickWidget(std::size_t index) = 0;
     virtual void pressWidgetChip(std::size_t index) = 0;
     // A slider or the pad was let go: the changes since its press are one step.
@@ -270,6 +283,10 @@ namespace editor {
     // Tab and Shift+Tab walk the tools; false past their end.
     bool moveFocus(bool backwards);
     [[nodiscard]] bool focused() const;
+    // Whether the keys go to the words of a text.
+    [[nodiscard]] bool typing() const;
+    // The keys go there with the next layout, and what is typed replaces the words that are there.
+    void typeWords() { m_typeWanted = true; }
     [[nodiscard]] Node* root() const noexcept { return m_root; }
 
   private:
@@ -339,6 +356,10 @@ namespace editor {
     Slider* m_dim = nullptr;
 
     Node* m_card = nullptr;
+    Input* m_words = nullptr;
+    float m_wordsScale = 0.0F;
+    bool m_typeWanted = false;
+    std::string m_wordsShown;
     ScrollView* m_cardScroll = nullptr;
     ClockTools m_builtClock;
     std::vector<Button*> m_fonts;

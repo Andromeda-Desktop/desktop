@@ -426,10 +426,11 @@ namespace {
 
   // What `depth` shows over `coverage`, judged on it as the clock `place` shows every minute.
   std::optional<std::vector<std::uint8_t>> shownBy(
-      ClockDepth& depth, const ClockBackdrop& backdrop, const GlassCoverage& coverage, const char* place = "clock"
+      ClockDepth& depth, const ClockBackdrop& backdrop, const GlassCoverage& coverage, const char* place = "clock",
+      bool words = false
   ) {
     const auto draw = [coverage] { return ClockFacesJob([coverage] { return std::vector{coverage}; }); };
-    return depth.front(backdrop, coverage, {.place = place, .draw = draw});
+    return depth.front(backdrop, coverage, {.place = place, .draw = draw, .words = words});
   }
 
   // A hair off the subject's edge stands in front, the picture between two hairs does not.
@@ -528,6 +529,12 @@ namespace {
       (void)shownBy(depth, second, hidden, "elsewhere");
       settle();
       TEST_CHECK(shownBy(depth, second, hidden, "elsewhere")->empty());
+      TEST_CHECK(depth.answer() == ClockDepth::Answer::Hides);
+      // The user's own words may be hidden, and the answer says that much of them is.
+      (void)shownBy(depth, second, hidden, "words", true);
+      settle();
+      TEST_CHECK(shownBy(depth, second, hidden, "words", true)->size() == hidden.alpha.size());
+      TEST_CHECK(depth.answer() == ClockDepth::Answer::Crowded);
 
       // No mask yet: nothing in front until the owner says one may be there.
       TEST_CHECK(!shownBy(depth, third, clockOver()).has_value());

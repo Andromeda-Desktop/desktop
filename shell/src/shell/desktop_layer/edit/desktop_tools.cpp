@@ -45,8 +45,8 @@ namespace {
 
   Color accentInk() { return rgbaHex(Tokens::schemeDark.accentText); }
 
-  double sizeOf(const desktop_clock::SettingsMap& settings) {
-    return static_cast<double>(desktop_clock::settingsFrom(settings).size);
+  double sizeOf(std::string_view type, const desktop_clock::SettingsMap& settings) {
+    return static_cast<double>(desktop_clock::settingsFrom(type, settings).size);
   }
 
 } // namespace
@@ -65,15 +65,22 @@ void DesktopTools::begin(std::optional<editor::Tab> tab) {
   }
 }
 
-bool DesktopTools::sets(const GridWidgetState& widget) {
-  return widget.type == "clock" && desktop_clock::drawsClock(widget.settings);
+std::optional<editor::Tab> DesktopTools::tabOf(const GridWidgetState& widget) {
+  if (!desktop_clock::drawn(widget.type, widget.settings)) {
+    return std::nullopt;
+  }
+  return widget.type == desktop_clock::kWordsType ? editor::Tab::Text : editor::Tab::Clock;
 }
 
-const GridWidgetState* DesktopTools::clock(const std::string& screen) const {
+std::string_view DesktopTools::subjectType() const noexcept {
+  return onText() ? desktop_clock::kWordsType : desktop_clock::kClockType;
+}
+
+const GridWidgetState* DesktopTools::subject(const std::string& screen) const {
   const auto& widgets = m_host.layout.widgets();
   const auto saved = [&](std::string_view id) -> const GridWidgetState* {
     const auto it = std::ranges::find(widgets, id, &GridWidgetState::id);
-    return it != widgets.end() && sets(*it) ? &*it : nullptr;
+    return it != widgets.end() && tabOf(*it) == (onText() ? editor::Tab::Text : editor::Tab::Clock) ? &*it : nullptr;
   };
   if (const auto* resting = std::get_if<desktop_edit::Resting>(&m_host.state().mode);
       resting != nullptr && resting->selected) {
@@ -111,6 +118,8 @@ editor::EditorTools DesktopTools::tools(const std::string& screen) {
     tools.looks = lookTools(screen);
   } else if (m_tab == editor::Tab::Clock) {
     tools.clock = clockTools(screen);
+  } else if (onText()) {
+    tools.clock = textTools(screen);
   }
   return tools;
 }
@@ -153,7 +162,7 @@ editor::LookTools DesktopTools::lookTools(const std::string& screen) const {
     tools.picture.clear();
   }
   const editor::PictureColours& inks = m_shelf.colours();
-  const GridWidgetState* clock = this->clock(screen);
+  const GridWidgetState* clock = subject(screen);
   const Settings now = clock != nullptr ? clock->settings : Settings{};
   const std::vector<editor::ClockLook> shown = shownLooks();
   const std::span<const editor::Look> ready = editor::looks();
@@ -172,7 +181,7 @@ editor::LookTools DesktopTools::lookTools(const std::string& screen) const {
 }
 
 editor::ClockTools DesktopTools::clockTools(const std::string& screen) const {
-  const GridWidgetState* widget = clock(screen);
+  const GridWidgetState* widget = subject(screen);
   const desktop_clock::Settings clock =
       widget != nullptr ? desktop_clock::settingsFrom(widget->settings) : desktop_clock::Settings{};
   const desktop_clock::Face& face = desktop_clock::faceById(clock.face);
@@ -196,11 +205,70 @@ editor::ClockTools DesktopTools::clockTools(const std::string& screen) const {
         static_cast<float>(clock.width > 0 ? clock.width : face.width));
   }
   set(editor::ClockSlider::Size, Tokens::componentDesktopClockSizeMin, Tokens::componentDesktopClockSizeMax, clock.size);
-  if (clock.material == desktop_clock::Material::Glass) {
-    set(editor::ClockSlider::Frost, 0.0F, 100.0F, static_cast<float>(clock.frost));
-  }
   for (const Toggle& toggle : kToggles) {
     tools.toggles.push_back({.name = i18n::tr(toggle.name), .on = clock.*toggle.value});
+  }
+  fillInk(tools, widget, clock);
+  return tools;
+}
+
+std::vector<const desktop_clock::Face*> DesktopTools::textFonts(std::string_view text) {
+  std::vector<const desktop_clock::Face*> fonts;
+  for (const desktop_clock::Face& face : desktop_clock::wordFaces()) {
+    if (desktop_clock::writes(face, text)) {
+      fonts.push_back(&face);
+    }
+  }
+  return fonts;
+}
+
+editor::ClockTools DesktopTools::textTools(const std::string& screen) const {
+  const GridWidgetState* widget = subject(screen);
+  const desktop_clock::Settings text = desktop_clock::settingsFrom(
+      desktop_clock::kWordsType, widget != nullptr ? widget->settings : Settings{{"face", std::string("brush")}}
+  );
+  const desktop_clock::Face& face = desktop_clock::faceOf(text);
+  editor::ClockTools tools{.words = text.text};
+  for (const desktop_clock::Face* each : textFonts(text.text)) {
+    if (each == &face) {
+      tools.font = static_cast<int>(tools.fonts.size());
+    }
+    tools.fonts.push_back({
+        .name = i18n::tr("editor.text.fonts." + std::string(each->id)),
+        .sample = editor::sampleOf(*each, text.text),
+    });
+  }
+  const auto set = [&tools](editor::ClockSlider slider, float min, float max, float value) {
+    tools.sliders[std::to_underlying(slider)] = {.min = min, .max = max, .value = std::clamp(value, min, max)};
+  };
+  if (face.weightMax > face.weightMin) {
+    set(editor::ClockSlider::Weight, static_cast<float>(face.weightMin), static_cast<float>(face.weightMax),
+        static_cast<float>(text.weight > 0 ? text.weight : face.weight));
+  }
+  if (face.widthMax > face.widthMin) {
+    set(editor::ClockSlider::Width, static_cast<float>(face.widthMin), static_cast<float>(face.widthMax),
+        static_cast<float>(text.width > 0 ? text.width : face.width));
+  }
+  set(editor::ClockSlider::Size, Tokens::componentDesktopClockWordsMin, Tokens::componentDesktopClockSizeMax, text.size);
+  // The line over Devanagari letters joins them; space between them would break it.
+  if (!desktop_clock::hasDevanagari(text.text)) {
+    set(editor::ClockSlider::Spacing, static_cast<float>(desktop_clock::kSpacingMin),
+        static_cast<float>(desktop_clock::kSpacingMax), static_cast<float>(text.spacing));
+  }
+  set(editor::ClockSlider::Tilt, -static_cast<float>(desktop_clock::kTiltMax), static_cast<float>(desktop_clock::kTiltMax),
+      static_cast<float>(text.tilt));
+  tools.toggles.push_back({.name = i18n::tr(kToggles.front().name), .on = text.behind});
+  fillInk(tools, widget, text);
+  return tools;
+}
+
+void DesktopTools::fillInk(
+    editor::ClockTools& tools, const GridWidgetState* widget, const desktop_clock::Settings& clock
+) const {
+  if (clock.material == desktop_clock::Material::Glass) {
+    tools.sliders[std::to_underlying(editor::ClockSlider::Frost)] = {
+        .min = 0.0F, .max = 100.0F, .value = static_cast<float>(clock.frost)
+    };
   }
   if (widget != nullptr && clock.behind) {
     if (const std::string_view note = m_host.widgets.depthNote(widget->id); !note.empty()) {
@@ -231,7 +299,6 @@ editor::ClockTools DesktopTools::clockTools(const std::string& screen) const {
     tools.colours.push_back({.name = i18n::tr("editor.clock.own-colour"), .from = ink, .to = ink});
   }
   tools.anyColour = true;
-  return tools;
 }
 
 // --- Pictures --------------------------------------------------------------------------------------------------------
@@ -344,19 +411,20 @@ void DesktopTools::switchPictureScope() {
 
 // --- The clock -------------------------------------------------------------------------------------------------------
 
-void DesktopTools::dress(const std::function<void(Settings&)>& change, const std::string& run) {
-  const GridWidgetState* widget = clock(m_host.screen());
+void DesktopTools::dress(const std::function<void(Settings&)>& change, const std::string& run, bool joins) {
+  const GridWidgetState* widget = subject(m_host.screen());
   if (widget == nullptr) {
-    if (!m_host.addClock()) {
+    if (!m_host.add(subjectType())) {
       return;
     }
-    widget = clock(m_host.screen());
+    widget = subject(m_host.screen());
     if (widget == nullptr) {
       return;
     }
   }
   m_host.closePanels();
   const std::string id = widget->id;
+  const std::string type = widget->type;
   const Settings before = widget->settings;
   Settings next = before;
   change(next);
@@ -368,16 +436,19 @@ void DesktopTools::dress(const std::function<void(Settings&)>& change, const std
   const auto hasRoom = [&](const Settings& tried) { return m_host.layout.previewSettings(id, tried).has_value(); };
   if (!hasRoom(next)) {
     // As near to the wanted size as there is room, down to the smallest.
-    const double least = Tokens::componentDesktopClockSizeMin;
-    const double from = hasRoom(sized(sizeOf(before))) ? sizeOf(before) : least;
+    const double least = onText() ? Tokens::componentDesktopClockWordsMin : Tokens::componentDesktopClockSizeMin;
+    const double from = hasRoom(sized(sizeOf(type, before))) ? sizeOf(type, before) : least;
     if (!hasRoom(sized(from))) {
-      m_host.announce(i18n::tr("desktop-widgets.edit.no-room", "name", i18n::tr("editor.tabs.clock")));
+      m_host.announce(i18n::tr(
+          "desktop-widgets.edit.no-room", "name", i18n::tr(onText() ? "editor.tabs.text" : "editor.tabs.clock")
+      ));
       m_host.refresh();
       return;
     }
-    next = sized(desktop_edit::nearestWithRoom(from, sizeOf(next), 4.0, [&](double size) { return hasRoom(sized(size)); }));
+    next = sized(desktop_edit::nearestWithRoom(from, sizeOf(type, next), 4.0, [&](double size) { return hasRoom(sized(size)); }));
   }
-  m_host.dispatch(desktop_edit::Dress{.id = id, .settings = std::move(next), .run = run});
+  m_host.dispatch(desktop_edit::Dress{.id = id, .settings = std::move(next), .run = run, .joins = joins});
+  m_fresh.clear();
 }
 
 void DesktopTools::pickLook(std::size_t index) {
@@ -400,6 +471,19 @@ void DesktopTools::pressLookChip(std::size_t index) {
 }
 
 void DesktopTools::pickFont(std::size_t index, bool) {
+  if (onText()) {
+    const GridWidgetState* widget = subject(m_host.screen());
+    const std::string text =
+        widget != nullptr ? desktop_clock::settingsFrom(widget->type, widget->settings).text : std::string{};
+    if (const auto fonts = textFonts(text); index < fonts.size()) {
+      dress([&](Settings& settings) {
+        settings = desktop_edit::withSetting(
+            desktop_clock::kWordsType, std::move(settings), "face", std::string(fonts[index]->id)
+        );
+      });
+    }
+    return;
+  }
   const std::span<const desktop_clock::Face> faces = desktop_clock::faces();
   if (index < faces.size()) {
     dress([&](Settings& settings) {
@@ -412,7 +496,7 @@ void DesktopTools::setClockShape(float weight, float width) {
   dress(
       [&](Settings& settings) {
         settings.insert_or_assign("weight", std::int64_t{std::lround(weight)});
-        const desktop_clock::Face& face = desktop_clock::faceById(desktop_clock::settingsFrom(settings).face);
+        const desktop_clock::Face& face = desktop_clock::faceOf(desktop_clock::settingsFrom(subjectType(), settings));
         if (face.widthMax > face.widthMin) {
           settings.insert_or_assign("width", std::int64_t{std::lround(width)});
         }
@@ -436,6 +520,12 @@ void DesktopTools::setClockSlider(editor::ClockSlider slider, float value) {
           break;
         case editor::ClockSlider::Frost:
           settings.insert_or_assign("frost", std::int64_t{std::lround(value)});
+          break;
+        case editor::ClockSlider::Spacing:
+          settings.insert_or_assign("spacing", std::int64_t{std::lround(value)});
+          break;
+        case editor::ClockSlider::Tilt:
+          settings.insert_or_assign("tilt", std::int64_t{std::lround(value)});
           break;
         case editor::ClockSlider::Round:
         case editor::ClockSlider::Slant:
@@ -479,7 +569,7 @@ void DesktopTools::pickColour(std::size_t index) {
 }
 
 void DesktopTools::chooseColour() {
-  const GridWidgetState* widget = clock(m_host.screen());
+  const GridWidgetState* widget = subject(m_host.screen());
   const std::string now = widget != nullptr ? desktop_clock::settingsFrom(widget->settings).colour : std::string{};
   ColorPickerDialogOptions options{
       .initialColor = editor::inkOf(now, accentInk(), m_shelf.colours()[1]),
@@ -498,6 +588,37 @@ void DesktopTools::chooseColour() {
         });
       }
   );
+}
+
+// --- The user's own text ------------------------------------------------------------------------------------------------
+
+void DesktopTools::setWords(const std::string& words) {
+  if (subject(m_host.screen()) == nullptr) {
+    // What is typed first makes the text.
+    if (words.empty() || !makeText()) {
+      return;
+    }
+  }
+  const GridWidgetState* text = subject(m_host.screen());
+  dress(
+      [&](Settings& settings) { settings.insert_or_assign("text", words); }, "words",
+      text != nullptr && text->id == m_fresh
+  );
+}
+
+void DesktopTools::addText() {
+  if (makeText()) {
+    m_host.typeWords();
+  }
+}
+
+bool DesktopTools::makeText() {
+  if (!m_host.add(desktop_clock::kWordsType)) {
+    return false;
+  }
+  const GridWidgetState* made = subject(m_host.screen());
+  m_fresh = made != nullptr ? made->id : std::string{};
+  return true;
 }
 
 // --- The rest --------------------------------------------------------------------------------------------------------

@@ -93,6 +93,88 @@ namespace desktop_clock {
         },
     };
 
+    // The thinnest strokes of the letters, as a share of a capital's height.
+    template <std::size_t N> constexpr std::array<StrokeShare, N> shares(const StrokeShare (&list)[N]) {
+      std::array<StrokeShare, N> out{};
+      std::ranges::copy(list, out.begin());
+      return out;
+    }
+    constexpr auto kBricolage = shares({{200, .061F}, {500, .09F}, {800, .111F}});
+    constexpr auto kUnbounded = shares({{200, .062F}, {550, .142F}});
+    constexpr auto kNunito = shares({{200, .056F}, {600, .102F}, {1000, .165F}});
+    constexpr auto kFraunces = shares({{100, .028F}, {500, .067F}, {900, .105F}});
+    constexpr auto kCormorant = shares({{300, .021F}, {500, .032F}});
+    constexpr auto kInstrument = shares({{400, .037F}});
+    constexpr auto kBebas = shares({{400, .124F}});
+    constexpr auto kDancing = shares({{400, .033F}, {700, .049F}});
+    constexpr auto kGreatVibes = shares({{400, .02F}});
+    constexpr auto kKaushan = shares({{400, .057F}});
+    constexpr auto kSacramento = shares({{400, .052F}});
+    constexpr auto kJetBrains = shares({{100, .064F}, {450, .1F}, {800, .119F}});
+    constexpr auto kRecursive = shares({{300, .067F}, {650, .114F}, {1000, .143F}});
+    constexpr auto kMukta = shares({{300, .085F}});
+    constexpr auto kBaloo = shares({{400, .097F}, {600, .138F}, {800, .19F}});
+    constexpr auto kKalam = shares({{300, .075F}});
+    constexpr auto kAmita = shares({{400, .053F}});
+    constexpr auto kRanga = shares({{700, .188F}});
+    constexpr auto kTillana = shares({{500, .082F}});
+    constexpr auto kTiro = shares({{400, .106F}});
+
+    constexpr Face word(
+        std::string_view id, std::string_view file, std::string_view family, int weight, int weightMin, int weightMax,
+        std::span<const StrokeShare> strokes, std::string_view axes = {}, bool devanagari = false
+    ) {
+      return {
+          .id = id,
+          .file = file,
+          .family = family,
+          .weight = weight,
+          .weightMin = weightMin,
+          .weightMax = weightMax,
+          .axes = axes,
+          .devanagari = devanagari,
+          .strokes = strokes,
+      };
+    }
+
+    constexpr Face bricolage() {
+      Face face = word(
+          "poster", "BricolageGrotesque-Variable.ttf", "Bricolage Grotesque", 800, 200, 800, kBricolage, "opsz=96"
+      );
+      face.width = 100;
+      face.widthMin = 75;
+      face.widthMax = 100;
+      return face;
+    }
+
+    constexpr std::array<Face, 21> kWordFaces{
+        bricolage(),
+        word("round", "Nunito-Variable.ttf", "Nunito", 900, 200, 1000, kNunito),
+        word("wide", "Unbounded-Variable.ttf", "Unbounded", 600, 200, 900, kUnbounded),
+        word("tall", "BebasNeue-Regular.ttf", "Bebas Neue", 400, 400, 400, kBebas),
+        word("serif", "Fraunces-Variable.ttf", "Fraunces", 600, 100, 900, kFraunces, "opsz=144,SOFT=100,WONK=0"),
+        word("italic", "InstrumentSerif-Italic.ttf", "Instrument Serif", 400, 400, 400, kInstrument),
+        word("book", "CormorantGaramond-Variable.ttf", "Cormorant Garamond", 600, 300, 700, kCormorant),
+        word("grotesk", "SpaceGrotesk-Variable.ttf", "Space Grotesk", 600, 300, 700, kGroteskStrokes),
+        word("brush", "KaushanScript-Regular.ttf", "Kaushan Script", 400, 400, 400, kKaushan),
+        word("hand", "DancingScript-Variable.ttf", "Dancing Script", 700, 400, 700, kDancing),
+        word("pen", "GreatVibes-Regular.ttf", "Great Vibes", 400, 400, 400, kGreatVibes),
+        word("line", "Sacramento-Regular.ttf", "Sacramento", 400, 400, 400, kSacramento),
+        word("code", "JetBrainsMono-Variable.ttf", "JetBrains Mono", 700, 100, 800, kJetBrains),
+        word("casual", "Recursive-Variable.ttf", "Recursive", 800, 300, 1000, kRecursive, "CASL=1,MONO=0"),
+        word("baloo", "Baloo2-Variable.ttf", "Baloo 2", 700, 400, 800, kBaloo, {}, true),
+        word("ranga", "Ranga-Bold.ttf", "Ranga", 700, 700, 700, kRanga, {}, true),
+        word("tillana", "Tillana-Medium.ttf", "Tillana", 500, 500, 500, kTillana, {}, true),
+        word("amita", "Amita-Regular.ttf", "Amita", 400, 400, 400, kAmita, {}, true),
+        word("kalam", "Kalam-Light.ttf", "Kalam", 300, 300, 300, kKalam, {}, true),
+        word("mukta", "Mukta-Light.ttf", "Mukta", 300, 300, 300, kMukta, {}, true),
+        word("tiro", "TiroDevanagariHindi-Italic.ttf", "Tiro Devanagari Hindi", 400, 400, 400, kTiro, {}, true),
+    };
+
+    // Lines of a text; the view draws up to three.
+    constexpr std::size_t kMostLines = 3;
+    constexpr std::size_t kMostText = 400;
+
     template <typename T> T setting(const SettingsMap& settings, const std::string& key, T fallback) {
       const auto it = settings.find(key);
       if (it == settings.end()) {
@@ -156,6 +238,37 @@ namespace desktop_clock {
     return face != kFaces.end() ? *face : kFaces.front();
   }
 
+  std::span<const Face> wordFaces() noexcept { return kWordFaces; }
+
+  bool hasDevanagari(std::string_view text) noexcept {
+    // U+0900..U+097F.
+    for (std::size_t i = 0; i + 1 < text.size(); ++i) {
+      const auto next = static_cast<unsigned char>(text[i + 1]);
+      if (static_cast<unsigned char>(text[i]) == 0xE0 && (next == 0xA4 || next == 0xA5)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool writes(const Face& face, std::string_view text) noexcept { return face.devanagari == hasDevanagari(text); }
+
+  const Face& wordFace(std::string_view id, std::string_view text) noexcept {
+    const auto* face = std::ranges::find(kWordFaces, id, &Face::id);
+    if (face != kWordFaces.end() && (face->devanagari || !hasDevanagari(text))) {
+      return *face;
+    }
+    return *std::ranges::find_if(kWordFaces, [&](const Face& each) { return writes(each, text); });
+  }
+
+  const Face& faceOf(const Settings& settings) noexcept {
+    return settings.words ? wordFace(settings.face, settings.text) : faceById(settings.face);
+  }
+
+  bool drawn(std::string_view type, const SettingsMap& settings) noexcept {
+    return type == kWordsType || (type == kClockType && drawsClock(settings));
+  }
+
   bool drawsClock(const SettingsMap& settings) noexcept {
     const auto it = settings.find("clock_style");
     if (it == settings.end()) {
@@ -198,6 +311,65 @@ namespace desktop_clock {
         {.key = "behind", .type = WidgetSettingType::Bool},
         {.key = "date", .type = WidgetSettingType::Bool},
     };
+  }
+
+  andromeda::config::schema::WidgetSettingSchema wordSchema() {
+    using andromeda::config::schema::WidgetSettingType;
+    std::vector<std::string> faceIds;
+    for (const Face& face : wordFaces()) {
+      faceIds.emplace_back(face.id);
+    }
+    return {
+        {.key = "text", .type = WidgetSettingType::String},
+        {.key = "face", .type = WidgetSettingType::Enum, .enumValues = std::move(faceIds)},
+        {.key = "weight", .type = WidgetSettingType::Int, .minValue = 0.0, .maxValue = 1000.0},
+        {.key = "width", .type = WidgetSettingType::Int, .minValue = 0.0, .maxValue = 1000.0},
+        {.key = "size",
+         .type = WidgetSettingType::Double,
+         .minValue = static_cast<double>(Tokens::componentDesktopClockWordsMin),
+         .maxValue = static_cast<double>(Tokens::componentDesktopClockSizeMax)},
+        {.key = "spacing",
+         .type = WidgetSettingType::Int,
+         .minValue = static_cast<double>(kSpacingMin),
+         .maxValue = static_cast<double>(kSpacingMax)},
+        {.key = "tilt",
+         .type = WidgetSettingType::Int,
+         .minValue = -static_cast<double>(kTiltMax),
+         .maxValue = static_cast<double>(kTiltMax)},
+        {.key = "material", .type = WidgetSettingType::Enum, .enumValues = {"glass", "solid", "tint"}},
+        {.key = "frost", .type = WidgetSettingType::Int, .minValue = 0.0, .maxValue = 100.0},
+        {.key = "colour", .type = WidgetSettingType::String},
+        {.key = "behind", .type = WidgetSettingType::Bool},
+    };
+  }
+
+  Settings settingsFrom(std::string_view type, const SettingsMap& settings) {
+    Settings out = settingsFrom(settings);
+    if (type != kWordsType) {
+      return out;
+    }
+    out.words = true;
+    out.text = setting<std::string>(settings, "text", {});
+    if (out.text.size() > kMostText) {
+      std::size_t end = kMostText;
+      // Not within a letter.
+      while (end > 0 && (static_cast<unsigned char>(out.text[end]) & 0xC0U) == 0x80U) {
+        --end;
+      }
+      out.text.resize(end);
+    }
+    out.face = wordFace(setting<std::string>(settings, "face", {}), out.text).id;
+    out.size = std::clamp(
+        setting<float>(settings, "size", Tokens::componentDesktopClockWords), Tokens::componentDesktopClockWordsMin,
+        Tokens::componentDesktopClockSizeMax
+    );
+    out.spacing = std::clamp(setting<int>(settings, "spacing", 0), kSpacingMin, kSpacingMax);
+    out.tilt = std::clamp(setting<int>(settings, "tilt", 0), -kTiltMax, kTiltMax);
+    out.stacked = false;
+    out.date = false;
+    out.format.clear();
+    out.timezone.clear();
+    return out;
   }
 
   Settings settingsFrom(const SettingsMap& settings) {
@@ -254,7 +426,7 @@ namespace desktop_clock {
   } // namespace
 
   float thinnestStroke(const Settings& settings) noexcept {
-    const Face& face = faceById(settings.face);
+    const Face& face = faceOf(settings);
     const int weight = weightOf(face, settings);
     StrokeShare below = face.strokes.front();
     for (const StrokeShare& at : face.strokes) {
@@ -276,14 +448,19 @@ namespace desktop_clock {
   }
 
   ClockState stateAt(const Settings& settings, std::chrono::system_clock::time_point now, bool hour24, bool glass) {
-    const Face& face = faceById(settings.face);
+    const Face& face = faceOf(settings);
     ClockState state;
-    state.time = timeText(settings, now, hour24);
+    state.clockWords = settings.words;
+    state.time = settings.words ? settings.text : timeText(settings, now, hour24);
     state.clockLines = linesOf(state.time, settings.stacked);
-    const bool letters = hasLetters(state.time);
+    if (settings.words && state.clockLines.size() > kMostLines) {
+      state.clockLines.resize(kMostLines);
+    }
+    // The clock's fonts hold digits alone.
+    const bool letters = !settings.words && hasLetters(state.time);
     state.clockFamily = letters ? std::string{} : lockFontFamily(face.file, face.family);
     state.clockWeight = letters ? std::clamp(weightOf(face, settings), 100, 900) : weightOf(face, settings);
-    state.clockTracking = -0.005F;
+    state.clockTracking = settings.words ? static_cast<float>(settings.spacing) / 100.0F : -0.005F;
     state.clockProportional = true;
     if (!letters) {
       if (face.widthMax > 0) {
@@ -306,8 +483,11 @@ namespace desktop_clock {
   }
 
   std::string spokenText(const Settings& settings, std::chrono::system_clock::time_point now, bool hour24) {
-    std::string time = timeText(settings, now, hour24);
+    std::string time = settings.words ? settings.text : timeText(settings, now, hour24);
     std::ranges::replace(time, '\n', ' ');
+    if (settings.words) {
+      return time;
+    }
     return std::format("{}, {}", time, dateText(settings, now));
   }
 
