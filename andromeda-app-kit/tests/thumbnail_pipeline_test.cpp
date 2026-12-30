@@ -57,6 +57,42 @@ namespace {
     fs::create_directories(png.parent_path());
     std::ofstream(png, std::ios::binary) << bytes;
   }
+
+  // A pure red 4000x3200 baseline JPEG that keeps its last colour (Cr) in a scan of its own.
+  std::string redJpegInTwoScans() {
+    constexpr int kWidth = 4000;
+    constexpr int kHeight = 3200;
+    const auto be16 = [](int n) { return std::string{char(n >> 8), char(n)}; };
+    const auto segment = [&](int marker, const std::string& body) {
+      return std::string{char(0xFF), char(marker)} + be16(static_cast<int>(body.size()) + 2) + body;
+    };
+    // Each block is one bit "no change of the mean" and one bit "nothing else"; a scan's first block sets the mean.
+    const auto scan = [&](const std::string& header, const std::vector<std::string>& firstBlocks) {
+      std::string bits;
+      for (const std::string& block : firstBlocks) {
+        bits += block + "0";
+      }
+      bits.append(static_cast<std::size_t>((kWidth / 8 * (kHeight / 8)) - 1) * firstBlocks.size() * 2, '0');
+      bits.append((8 - (bits.size() % 8)) % 8, '1');
+      std::string coded;
+      for (std::size_t at = 0; at < bits.size(); at += 8) {
+        coded += static_cast<char>(std::stoi(bits.substr(at, 8), nullptr, 2));
+        if (coded.back() == char(0xFF)) {
+          coded += '\0';
+        }
+      }
+      return segment(0xDA, header) + coded;
+    };
+    std::string jpeg{char(0xFF), char(0xD8)};
+    jpeg += segment(0xDB, std::string(1, '\0') + std::string(64, char(8)));
+    jpeg += segment(0xC0, char(8) + be16(kHeight) + be16(kWidth) + std::string("\3\1\x11\0\2\x11\0\3\x11\0", 10));
+    // Sizes of the mean's change: 0 is "0", 6 bits "10", 7 bits "110". The other values: only "nothing else".
+    jpeg += segment(0xC4, std::string("\0\1\1\1", 4) + std::string(13, '\0') + std::string("\0\6\7", 3));
+    jpeg += segment(0xC4, std::string("\x10\1", 2) + std::string(15, '\0') + std::string(1, '\0'));
+    jpeg += scan(std::string("\2\1\0\2\0\0\x3F\0", 8), {"10001011", "10010100"}); // Y 76, Cb 85
+    jpeg += scan(std::string("\1\3\0\0\x3F\0", 6), {"1101111111"});               // Cr 255
+    return jpeg + char(0xFF) + char(0xD9);
+  }
 } // namespace
 
 int main() {
@@ -137,6 +173,61 @@ int main() {
   expect(here && here->width == 48, "a PNG is decoded in this process");
   auto decoded = thumbnail_pipeline::generateWith(png.string(), 128, fakeThumbnailer);
   expect(thumbnailerRuns == 0 && decoded && decoded->width == 64, "a PNG decodes in process");
+
+  // A photo stored on its side: red on the left as stored, so on top once it is upright.
+  std::vector<std::uint8_t> sideways(400U * 200U * 4U, 255);
+  for (std::size_t i = 0; i < sideways.size(); i += 4) {
+    const bool left = i / 4 % 400 < 200;
+    sideways[i] = left ? 255 : 0;
+    sideways[i + 1] = 0;
+    sideways[i + 2] = left ? 0 : 255;
+  }
+  const auto sidewaysPng = encodePng(sideways.data(), 400, 200);
+  std::string turned(sidewaysPng.begin(), sidewaysPng.end());
+  const std::string exif("eXIfII\x2A\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0", 30);
+  turned.insert(8 + 4 + 4 + 13 + 4, be32(static_cast<std::uint32_t>(exif.size() - 4)) + exif + be32(crc32(exif)));
+  const fs::path photo = root / "photo.png";
+  std::ofstream(photo, std::ios::binary) << turned;
+  const auto upright = thumbnail_pipeline::generateHere(photo.string(), 100);
+  expect(upright && upright->width == 50 && upright->height == 100, "a turned photo gets an upright thumbnail");
+  expect(
+      upright && upright->rgba.size() == 50U * 100U * 4U && upright->rgba[0] > 200 && upright->rgba[2] < 50
+          && upright->rgba[50U * 99U * 4U] < 50 && upright->rgba[50U * 99U * 4U + 2] > 200,
+      "a turned photo's thumbnail is turned the right way"
+  );
+
+  // A photo over 12 megapixels is averaged down while it decodes: colours and places stay, to the last row.
+  constexpr int kLargeWidth = 5003;
+  constexpr int kLargeHeight = 3001;
+  std::vector<std::uint8_t> large(static_cast<std::size_t>(kLargeWidth) * kLargeHeight * 4, 255);
+  for (std::size_t i = 0; i < large.size(); i += 4) {
+    const std::size_t x = i / 4 % kLargeWidth;
+    const std::size_t y = i / 4 / kLargeWidth;
+    large[i] = x < kLargeWidth / 2 ? 220 : 30;
+    large[i + 1] = y < kLargeHeight / 2 ? 200 : 40;
+    large[i + 2] = y >= kLargeHeight - 100 ? 240 : 20;
+  }
+  const fs::path jpeg = root / "large.jpg";
+  const auto jpegBytes = encodeJpeg(large.data(), kLargeWidth, kLargeHeight, 90);
+  std::ofstream(jpeg, std::ios::binary).write(reinterpret_cast<const char*>(jpegBytes.data()),
+                                              static_cast<std::streamsize>(jpegBytes.size()));
+  const auto shrunk = thumbnail_pipeline::generateHere(jpeg.string(), 256);
+  expect(shrunk && shrunk->width == 256 && shrunk->height == 154, "a large photo keeps its shape");
+  const auto near = [&shrunk](int x, int y, std::array<int, 3> rgb) {
+    const std::size_t at = static_cast<std::size_t>((y * 256) + x) * 4;
+    return shrunk && shrunk->rgba.size() == 256U * 154U * 4U && std::abs(shrunk->rgba[at] - rgb[0]) <= 8
+        && std::abs(shrunk->rgba[at + 1] - rgb[1]) <= 8 && std::abs(shrunk->rgba[at + 2] - rgb[2]) <= 8;
+  };
+  expect(near(20, 20, {220, 200, 20}) && near(230, 20, {30, 200, 20}), "the top of a large photo is right");
+  expect(near(20, 120, {220, 40, 20}) && near(230, 152, {30, 40, 240}), "the bottom of a large photo is right");
+
+  const fs::path twoScans = root / "scans.jpg";
+  std::ofstream(twoScans, std::ios::binary) << redJpegInTwoScans();
+  const auto red = thumbnail_pipeline::generateHere(twoScans.string(), 128);
+  expect(
+      red && red->width == 128 && red->rgba[0] > 245 && red->rgba[1] < 10 && red->rgba[2] < 10,
+      "a large photo with a colour in a later scan keeps that colour"
+  );
 
   // The small copy of a large picture: kept until the file changes, close to the original, alpha included.
   std::vector<std::uint8_t> small(512U * 288U * 4U);
