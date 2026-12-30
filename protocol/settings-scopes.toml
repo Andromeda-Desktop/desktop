@@ -940,6 +940,7 @@ message = [
   "lockscreen.tint_intensity",
   "lockscreen.transition",
   "lockscreen.wallpaper",
+  "lockscreen.wallpaper_directory",
   "lockscreen.widgets",
   "lockscreen_widgets.enabled",
   "lockscreen_widgets.grid.cell_size",

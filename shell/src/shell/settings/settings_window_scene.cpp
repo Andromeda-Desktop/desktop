@@ -1300,6 +1300,7 @@ void SettingsWindow::addLockContent(const std::function<settings::SettingsConten
     }
   }
   ctx.openUnlock = [this] { navigateTo("sign-in"); };
+  ctx.openWallpaper = m_openLockWallpaper;
   settings::addSettingsLock(*m_contentContainer, ctx);
 }
 

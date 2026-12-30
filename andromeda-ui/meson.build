@@ -266,6 +266,7 @@ _desk_ui_sources = _loop_sources + files(
   'src/core/files/volumes.cpp',
   'src/core/files/file_model.cpp',
   'src/core/files/resource_paths.cpp',
+  'src/core/files/wallpaper_library.cpp',
   'src/core/files/wallpaper_scanner.cpp',
   'src/core/input/keybind_matcher.cpp',
   'src/core/input/key_chord.cpp',

@@ -6,6 +6,7 @@
 #include "render/core/color.h"
 
 #include <array>
+#include <filesystem>
 #include <functional>
 #include <string>
 #include <vector>
@@ -17,14 +18,14 @@ class RectNode;
 class Renderer;
 
 // Wallpaper tab of the lock screen editor (mock section 3): a bottom panel with Photos / Live / Colours tabs, the
-// "Applies to" chip, a 6 x 2 tile grid that scrolls by rows, and the Blur and Dim sliders. Draws and hit-tests only.
+// Add and Choose Folder chips, the "Applies to" chip, a 6 x 2 tile grid that scrolls by rows, and the Blur and Dim sliders. Draws and hit-tests only.
 class LockEditorWallpaper {
 public:
   static constexpr int kTabs = 3;
   static constexpr int kColumns = 6;
   static constexpr int kRows = 2;
 
-  enum class Target { None, Tab, Scope, Tile, Blur, Dim, Panel };
+  enum class Target { None, Tab, Add, Folder, Scope, Tile, Blur, Dim, Panel };
   struct Hit {
     Target target = Target::None;
     int index = -1;
@@ -64,8 +65,10 @@ public:
 
   using Rect = AuthRect;
 
-  // The items of `tab` (0 Photos, 1 Live, 2 Colours). Photos and Live list `directory` (one level, by name); Photos
-  // starts with "Same as desktop".
+  // Whether a file can stand in `tab`: pictures in Photos, videos and shaders in Live.
+  [[nodiscard]] static bool belongs(int tab, const std::filesystem::path& file);
+  // The items of `tab` (0 Photos, 1 Live, 2 Colours). Photos and Live list the added files, Andromeda's own and those of
+  // `directory` (one level, by name); Photos starts with "Same as desktop".
   [[nodiscard]] static std::vector<Item> items(int tab, const std::string& directory);
 
   void build(Node& root);
@@ -74,7 +77,7 @@ public:
   [[nodiscard]] Hit hitTest(float x, float y) const;
   // The slider value (0..1 of the track) under x for a Blur or Dim hit.
   [[nodiscard]] float sliderFraction(Target target, float x) const;
-  // Keyboard order while open: tabs, scope chip, every tile, Blur, Dim.
+  // Keyboard order while open: tabs, the Add, Choose Folder and scope chips, every tile, Blur, Dim.
   // The first row that keeps item `index` in view, starting from `scrollRow`.
   [[nodiscard]] static int rowFor(int index, int scrollRow);
   [[nodiscard]] static std::vector<Hit> focusOrder(const State& state, int itemCount);
@@ -120,6 +123,8 @@ private:
   RectNode* m_panelBg = nullptr;
   Rect m_panelRect;
   std::array<Chip, kTabs> m_tabs;
+  Chip m_add;
+  Chip m_folder;
   Label* m_scopeKey = nullptr;
   Chip m_scope;
   std::array<Tile, kColumns * kRows> m_tiles;
