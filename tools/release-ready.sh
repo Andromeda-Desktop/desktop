@@ -26,8 +26,9 @@ if [[ $branch != main ]]; then
   staged=$(gh run list --branch "$branch" --event push --limit 100 --json databaseId,workflowName,status,conclusion,headSha,createdAt)
   runs=$(jq -s 'add' <<< "$runs"$'\n'"$staged")
 fi
-runs=$(jq --argjson names "$names" --argjson commits "$commits" '
-  [.[] | select(.workflowName | IN($names[])) | .age = $commits[.headSha] | select(.age != null)]' <<< "$runs")
+# The history is longer than one argument may be.
+runs=$(jq --argjson names "$names" --slurpfile commits <(echo "$commits") '
+  [.[] | select(.workflowName | IN($names[])) | .age = $commits[0][.headSha] | select(.age != null)]' <<< "$runs")
 
 declare -A job_cache check_cache
 jobs_for() {
