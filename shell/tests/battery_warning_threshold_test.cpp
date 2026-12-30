@@ -2,6 +2,7 @@
 #include "config/config_types.h"
 #include "dbus/upower/upower_service.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 namespace {
   UPowerDeviceInfo laptopBattery(const char* path) {
@@ -14,7 +15,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(battery_warning_threshold) {
   BatteryConfig config; // warning_threshold defaults to 10; deviceThresholds empty
 
   const UPowerDeviceInfo systemBattery = laptopBattery("/org/freedesktop/UPower/devices/battery_BAT0");

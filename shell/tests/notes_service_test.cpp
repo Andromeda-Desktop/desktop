@@ -3,6 +3,7 @@
 #include "core/deferred_call.h"
 #include "notes/notes_service.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -42,7 +43,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(notes_service) {
   const fs::path root = fs::temp_directory_path() / ("notes-service-" + std::to_string(getpid()));
   fs::remove_all(root);
   write(root / "Old.md", "- [ ] Before @2026-06-10 09:00\n");

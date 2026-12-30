@@ -1,5 +1,6 @@
 // Focus triggers (docs/focus.md §1): which Focus the triggers want, and the trigger layer's transitions.
 #include "notification/focus_triggers.h"
+#include "tests/test_main.h"
 
 #include <iostream>
 #include <random>
@@ -29,7 +30,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(focus_triggers) {
   bool ok = true;
 
   // Overnight schedule 22:00-07:00, Mondays only: on Monday night and the Tuesday morning after.

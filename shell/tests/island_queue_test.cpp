@@ -1,5 +1,6 @@
 #include "shell/island/island_queue.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -412,7 +413,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(island_queue) {
   testRandomSequencesKeepInvariants();
   testBurstShowsEveryBanner();
   testLongBurstKeepsTheThreeNewest();

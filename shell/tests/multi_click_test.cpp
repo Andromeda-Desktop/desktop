@@ -1,4 +1,5 @@
 #include "ui/controls/multi_click.h"
+#include "tests/test_main.h"
 
 #include <print>
 
@@ -11,7 +12,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(multi_click) {
   bool ok = true;
   MultiClick clicks;
   ok &= expect(clicks.press(100, 10, 10) == 1 && clicks.press(290, 15, 11) == 2 && clicks.press(480, 20, 12) == 3

@@ -2,6 +2,7 @@
 
 #include "fake_speech_client.h"
 #include "test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <string>
@@ -180,11 +181,12 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(live_captions) {
   theMicrophoneIsLeftToADictation();
   showsTextFourTimesASecondAtMost();
   fadesInSilenceAndComesBack();
   anotherSourceAndTheLockScreenRestartIt();
   turnedOffBeforeTheReply();
   whenTheyCannotRun();
+  return 0;
 }

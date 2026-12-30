@@ -1,8 +1,9 @@
 #include "system/idle_dim.h"
 
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
-int main() {
+TEST_MAIN(idle_dim) {
   using idle_dim::Level;
   using idle_dim::Sources;
 

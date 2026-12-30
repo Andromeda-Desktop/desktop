@@ -1,6 +1,7 @@
 #include "config/config_types.h"
 #include "scripting/plugin_source_paths.h"
 #include "scripting/plugins_config.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -30,7 +31,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(plugin_source_paths) {
   ::setenv("ANDROMEDA_STATE_HOME", "/tmp/noctalia-path-test-state", 1);
   ::setenv("ANDROMEDA_DATA_HOME", "/tmp/noctalia-path-test-data", 1);
 

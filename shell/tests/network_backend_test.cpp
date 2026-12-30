@@ -1,6 +1,7 @@
 #include "dbus/network/network_backend.h"
 #include "dbus/service_notice.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <memory>
 #include <optional>
@@ -65,7 +66,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(network_backend) {
   {
     auto nm = std::make_unique<FakeService>("nm", false);
     auto* manager = nm.get();

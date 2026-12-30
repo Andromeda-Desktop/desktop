@@ -1,4 +1,5 @@
 #include "pipewire/audio_route_selection.h"
+#include "tests/test_main.h"
 
 #include <print>
 #include <spa/param/profile.h>
@@ -24,7 +25,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(audio_route_selection) {
   using Route = PipeWireService::DeviceRouteData;
   const std::vector<Route> outputRoutes = {
       Route{.index = 0, .device = 0, .direction = SPA_DIRECTION_OUTPUT, .priority = 100, .muted = false},

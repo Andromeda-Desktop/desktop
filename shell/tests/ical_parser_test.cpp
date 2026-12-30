@@ -1,6 +1,7 @@
 #include "calendar/calendar_reminders.h"
 #include "calendar/ical_parser.h"
 #include "render/core/color.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -173,7 +174,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(ical_parser) {
   const auto start = utc(2024, 1, 1);
   const auto end = utc(2024, 2, 1);
   bool ok = true;

@@ -1,5 +1,6 @@
 #include "auth/pam_fingerprint.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -37,7 +38,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(pam_fingerprint) {
   const PamDirs pam;
   pam.write(pam.etc, "andromeda-lock", "auth requisite pam_faillock.so preauth\n@include common-auth\n");
   TEST_CHECK(!pam.found("andromeda-lock"));

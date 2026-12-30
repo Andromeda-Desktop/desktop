@@ -1,9 +1,10 @@
 #include "protocols/app_opened_log.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 
-int main() {
+TEST_MAIN(app_opened_log) {
   setenv("TZ", "NPT-5:45", 1); // Kathmandu, without a need for the time zone files
   tzset();
   TEST_CHECK(AppOpenedLog::dayOf(0) == 0);
@@ -22,4 +23,5 @@ int main() {
   read.parse(log.serialize() + "nonsense\n\n17\n");
   TEST_CHECK(read.since() == 100 && read.last("org.kde.krita") == 105 && read.last("org.gimp.GIMP") == 101);
   TEST_CHECK(read.serialize() == log.serialize());
+  return 0;
 }

@@ -5,6 +5,7 @@
 #include "ui/controls/glyph.h"
 #include "ui/controls/label.h"
 #include "ui/style.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cmath>
@@ -75,7 +76,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(button_layout) {
   StubRenderer renderer;
   Button button;
   button.setGlyph("home");

@@ -1,6 +1,7 @@
 #include "core/process/process.h"
 #include "launcher/dmenu_provider.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -8,7 +9,7 @@
 #include <sstream>
 #include <string>
 
-int main() {
+TEST_MAIN(dmenu_exec) {
   std::string made = (std::filesystem::temp_directory_path() / "dmenu_exec_test-XXXXXX").string();
   TEST_CHECK(::mkdtemp(made.data()) != nullptr);
   const std::filesystem::path dir = made;

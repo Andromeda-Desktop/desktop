@@ -21,6 +21,8 @@ namespace settings {
     // The editor's button, which has no path of its own: null without it.
     const SettingEntry* edit = nullptr;
     std::function<void()> openUnlock;
+    // The Wallpaper app with the lock screen to pick for.
+    std::function<void()> openWallpaper;
     SettingsControlFactory* factory = nullptr;
     Renderer* renderer = nullptr;
     // The desktop's; the lock screen's own wins.

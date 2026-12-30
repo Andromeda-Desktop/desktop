@@ -1,4 +1,5 @@
 #include "shell/bar/bar_scrim.h"
+#include "tests/test_main.h"
 
 #include "tokens/bar_scrim.h"
 
@@ -18,7 +19,7 @@ namespace {
 } // namespace
 
 // The shade is darkest at the screen edge and gone at its inner end, whichever edge the bar stands on.
-int main() {
+TEST_MAIN(bar_scrim) {
   for (const bool vertical : {false, true}) {
     for (const bool fromEnd : {false, true}) {
       for (const float extent : {24.0F, 56.0F, 96.0F}) {
@@ -41,4 +42,5 @@ int main() {
       }
     }
   }
+  return 0;
 }

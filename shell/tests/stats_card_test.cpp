@@ -3,10 +3,11 @@
 #include "shell/stats/stats_card.h"
 
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <string>
 
-int main() {
+TEST_MAIN(stats_card) {
   using namespace stats_card;
 
   TEST_CHECK(heat(54.0) == Heat::Cool);
@@ -37,4 +38,5 @@ int main() {
   TEST_CHECK(busiestBeside(busy, "app-game.scope", 40.0) == nullptr);
   TEST_CHECK(busiestBeside(std::vector<ActivityRow>{busy[0], busy[1]}, "app-game.scope", 20.0) == nullptr);
   TEST_CHECK(busiestBeside(busy, "", 20.0) == nullptr); // the busiest might be the game itself
+  return 0;
 }

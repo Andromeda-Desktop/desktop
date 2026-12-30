@@ -1,5 +1,6 @@
 #include "calendar/calendar_types.h"
 #include "calendar/calendar_view.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <ctime>
@@ -40,7 +41,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(calendar_view_passed_event) {
   bool ok = true;
 
   const auto now = localMidnight(2026, 8, 22) + hours{12};

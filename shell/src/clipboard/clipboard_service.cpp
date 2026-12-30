@@ -724,6 +724,7 @@ void ClipboardService::retryPersistence() { m_storageKeyProvider.retry(); }
 
 void ClipboardService::clearEncryptedPersistenceForRecovery(std::function<void(bool)> done) {
   cancelPendingWrites();
+  m_openRequest.cancel();
   m_dataKey.reset();
   postStorageJob<bool>([] { return removeEncryptedStorage(); }, [this, done = std::move(done)](bool cleared) {
     if (!cleared) {
@@ -782,14 +783,14 @@ void ClipboardService::activatePersistenceKey(security::SecureKey key) {
 }
 
 void ClipboardService::openPersistence() {
+  m_storeRead = false;
   setPersistenceState(ClipboardPersistenceState::Opening, m_persistenceMigrationPending);
-  const std::uint64_t generation = writeGeneration();
   const LatestRequest::Ticket open = m_openRequest.begin();
   postStorageJob<OpenResult>(
       [key = m_dataKey] { return readStorage(*key); },
-      [this, generation, open](OpenResult result) {
+      [this, open](OpenResult result) {
         // An older open read the disk before this one was asked for; only the newest snapshot applies.
-        if (generation == writeGeneration() && m_openRequest.current(open)) {
+        if (m_openRequest.current(open)) {
           applyOpen(std::move(result));
         }
       }
@@ -797,8 +798,17 @@ void ClipboardService::openPersistence() {
 }
 
 void ClipboardService::applyOpen(OpenResult result) {
-  if (result.state != ClipboardPersistenceState::Ready) {
+  if (result.state != ClipboardPersistenceState::Ready && m_savedClear != SavedClear::All) {
     setPersistenceState(result.state, m_persistenceMigrationPending);
+    return;
+  }
+  m_storeRead = true;
+  if (result.state != ClipboardPersistenceState::Ready) {
+    // Everything saved is to go, so it need not be readable: an empty list replaces it.
+    m_savedClear = SavedClear::None;
+    setPersistenceState(ClipboardPersistenceState::Ready, m_persistenceMigrationPending);
+    std::deque<ClipboardEntry> none;
+    (void)persistEntries(m_historyRetention ? m_history : none);
     return;
   }
   const bool sessionEntries = !m_history.empty();
@@ -2111,11 +2121,7 @@ void ClipboardService::removeLegacyAfterWrite() {
         }
         return legacyStorageRemains();
       },
-      [this, generation](bool remains) {
-        if (generation == writeGeneration()) {
-          setPersistenceState(m_persistenceState, remains);
-        }
-      }
+      [this](bool remains) { setPersistenceState(m_persistenceState, remains); }
   );
 }
 
@@ -2248,7 +2254,7 @@ std::uint64_t ClipboardService::writeGeneration() const {
 }
 
 bool ClipboardService::persistHistory() {
-  if (!m_historyRetention || m_dataKey == nullptr || m_persistenceState == ClipboardPersistenceState::Opening) {
+  if (!m_historyRetention || m_dataKey == nullptr || !m_storeRead) {
     return false;
   }
   // The write replaces everything that is saved, so a clear has nothing left to take.
@@ -2395,7 +2401,6 @@ bool ClipboardService::persistEntries(std::deque<ClipboardEntry>& entries) {
     return result;
   };
 
-  ++m_outstandingCompletions;
   postStorageJob<PersistResult>(std::move(write), [this](PersistResult result) { finishPersist(result); });
   return true;
 }
@@ -2412,26 +2417,17 @@ void ClipboardService::finishPersist(const PersistResult& result) {
       return;
     }
   }
-  --m_outstandingCompletions;
+  if (!result.ok) {
+    kLog.warn("failed to persist clipboard history: {}", result.error);
+    // The writes queued behind it skip too; the next one writes everything again.
+    cancelPendingWrites();
+    return;
+  }
   const auto inJob = [&result](const std::string& id) {
     return std::ranges::find(result.payloadIds, id) != result.payloadIds.end();
   };
   for (const auto& id : result.payloadIds) {
     m_queuedPayloads.erase(id);
-  }
-  if (!result.ok) {
-    kLog.warn("failed to persist clipboard history: {}", result.error);
-    for (auto& entry : m_history) {
-      if (inJob(entry.storageId)) {
-        entry.payloadOnDisk = false;
-      }
-    }
-    if (m_outstandingCompletions == 0) {
-      // Every job queued with the failure has returned its payloads: the next persist writes them again.
-      const std::lock_guard lock(m_pendingWrites->mutex);
-      m_pendingWrites->failed = false;
-    }
-    return;
   }
   m_storageKeyProvider.noteEncryptedDataExists();
   for (auto& entry : m_history) {
@@ -2457,7 +2453,6 @@ void ClipboardService::cancelPendingWrites() {
     }
   }
   m_queuedPayloads.clear();
-  m_outstandingCompletions = 0;
 }
 
 void ClipboardService::drainPendingWrites() {

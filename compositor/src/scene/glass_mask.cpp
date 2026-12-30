@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <utility>
 
 namespace andromeda {
@@ -166,7 +167,9 @@ namespace andromeda {
     }
     const wlr_box& box = state->glassMaskBox;
     const DskSurfaceManager::GlassMaskShape& shape = state->glassMaskShape;
-    m_look.recipe = glass::recipe(glass::Role::Clock, configRoleSettings());
+    glass::RoleSettings settings = configRoleSettings();
+    settings.tint = std::lerp(settings.tint, 1.0F, state->glassMaskFrost);
+    m_look.recipe = glass::recipe(glass::Role::Clock, settings);
     if (shape.spread > 0.0F) {
       m_blur.setMaskShape(shape.spread, shape.thickness);
     } else {

@@ -1,7 +1,8 @@
 #include "session/power_inhibitors.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
-int main() {
+TEST_MAIN(power_inhibitors) {
   const std::vector<LogindInhibitor> list{
       {.what = "sleep:idle", .who = "player", .mode = "block", .pid = 10},
       {.what = "shutdown:sleep", .who = "shell", .mode = "block", .pid = 99},

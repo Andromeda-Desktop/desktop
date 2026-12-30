@@ -1,5 +1,6 @@
 #include "shell/switcher/window_switcher_mode.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdint>
 #include <random>
@@ -100,7 +101,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(window_switcher_mode) {
   testRandomSequencesKeepOneSurfaceAndNeverStickInClosing();
   testReopenDuringClosingReturnsToOpen();
   return 0;

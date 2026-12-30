@@ -42,23 +42,29 @@ jobs_for() {
 }
 
 check_jobs() {
-  local id=$1 name=$2 status=$3 conclusion=$4
-  if [[ ! -v check_cache[$id] ]]; then
+  local id=$1 name=$2 status=$3 conclusion=$4 again=() key
+  # A newer push took it out of the queue: it runs again for the newest commit with tested packages only.
+  if [[ $conclusion == cancelled && $newest == true && -n $install ]]; then again=(--superseded); fi
+  key=$id${again[*]}
+  if [[ ! -v check_cache[$key] ]]; then
     if [[ $status != completed ]]; then
-      check_cache[$id]="waiting|$name ($status)"
+      check_cache[$key]="waiting|$name ($status)"
     elif [[ $conclusion == success ]]; then
-      check_cache[$id]=''
-    elif [[ $conclusion != cancelled && ${PUBLISH:-true} == true && $(tools/rerun-unacquired.sh "$id") == rerun ]]; then
-      check_cache[$id]="waiting|$name (requeued)"
+      check_cache[$key]=''
+    elif [[ $conclusion == cancelled && ${#again[@]} == 0 ]]; then
+      check_cache[$key]="waiting|$name (cancelled)"
+    elif [[ ${PUBLISH:-true} == true &&
+      $(tools/rerun-unacquired.sh "$id" "${again[@]}") == rerun ]]; then
+      check_cache[$key]="waiting|$name (requeued)"
     else
       jobs_for "$id" || return 1
-      check_cache[$id]=$(jq -r --arg name "$name" --arg conclusion "$conclusion" '
+      check_cache[$key]=$(jq -r --arg name "$name" --arg conclusion "$conclusion" '
         [.[] | select(.status == "completed" and (.conclusion | IN("success", "skipped") | not)) |
           "failed|\($name) / \(.name) (\(.conclusion))"] |
         if length == 0 then ["failed|\($name) (\($conclusion))"] else . end | .[]' <<< "$jobs") || return 1
     fi
   fi
-  [[ -z ${check_cache[$id]} ]] || problems+=("${check_cache[$id]}")
+  [[ -z ${check_cache[$key]} ]] || problems+=("${check_cache[$key]}")
 }
 
 package_runs=$(jq -r '[.[] | select(.workflowName == "check-packages")] | sort_by(.age, -(.databaseId)) |
@@ -78,7 +84,7 @@ for system in arch ubuntu debian; do
   [[ -z $last ]] || git cat-file -e "$last^{commit}" 2> /dev/null || git fetch --quiet origin "$last"
   repair=false
   [[ $index != *$'\n'recover ]] || repair=true
-  failed= waiting= selected= selected_sha= receipt=
+  failed= waiting= selected= selected_sha= receipt= newest=true
   while IFS=$'\t' read -r sha id age status; do
     [[ -n $sha ]] || continue
     if [[ -n $last ]]; then
@@ -124,6 +130,7 @@ for system in arch ubuntu debian; do
       [[ -n $check ]] || continue
       check_jobs "$check" "$name" "$state" "$conclusion" || problems+=("failed|$name (could not read jobs)")
     done <<< "$speaking"
+    [[ -z $install ]] || newest=false
     if ((${#problems[@]} == 0)); then
       selected=$id selected_sha=$sha receipt=$install
       break

@@ -3,6 +3,7 @@
 #include "shell/settings/quick_setting.h"
 #include "shell/settings/settings_pages.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -25,7 +26,7 @@ namespace {
 
 } // namespace
 
-int main(int argc, char** argv) {
+TEST_MAIN(launcher_settings) {
   TEST_CHECK(argc == 2);
   setenv("ANDROMEDA_ASSETS_DIR", argv[1], 1);
   i18n::Service::instance().init("en");
@@ -105,4 +106,5 @@ int main(int argc, char** argv) {
   TEST_CHECK(launcher::settingControl(entryOf(registry, "shell.launcher.layout"))->closes);
   TEST_CHECK(!launcher::settingControl(entryOf(registry, "accessibility.ui_scale")).has_value());
   TEST_CHECK(!launcher::settingControl(entryOf(registry, "shell.launcher.track_usage"))->closes);
+  return 0;
 }

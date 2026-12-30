@@ -1,6 +1,7 @@
 #include "capture/screenshot_service.h"
 #include "cli/schema_msg.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <optional>
@@ -121,7 +122,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(screenshot_ipc_request) {
   checkPipeArgv();
   checkNoArgsKeepsConfig();
   checkBooleanOverrides();

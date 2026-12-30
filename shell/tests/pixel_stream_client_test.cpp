@@ -1,6 +1,7 @@
 #include "ipc/pixel_stream_client.h"
 #include "protocols/ipc_channel.h"
 #include "test_check.h"
+#include "tests/test_main.h"
 
 #include <array>
 #include <chrono>
@@ -143,7 +144,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(pixel_stream_client) {
   Companion companion;
   PixelStreamClient client;
   int changes = 0;

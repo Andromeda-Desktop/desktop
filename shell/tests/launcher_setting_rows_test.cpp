@@ -16,7 +16,9 @@
 #include "render/render_target.h"
 #include "shell/launcher/launcher_panel.h"
 #include "shell/panel/panel_manager.h"
+#include "tests/launcher_panel_test_access.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/controls/input.h"
 #include "ui/palette.h"
 
@@ -30,7 +32,7 @@
 #include <unistd.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
-class LauncherPanelTestAccess {
+class LauncherPanelTestAccess::SettingRows {
 public:
   static void type(LauncherPanel& panel, const std::string& text) {
     panel.m_ui.input->setValue(text);
@@ -64,9 +66,9 @@ public:
   static std::string text(const LauncherPanel& panel) { return panel.m_ui.input->value(); }
   static std::size_t results(const LauncherPanel& panel) { return panel.m_results.size(); }
 };
-using Access = LauncherPanelTestAccess;
+using Access = LauncherPanelTestAccess::SettingRows;
 
-int main() {
+TEST_MAIN(launcher_setting_rows) {
   i18n::Service::instance().init("en");
   const auto dir = std::filesystem::temp_directory_path() / std::format("launcher-rows-{}", getpid());
   std::filesystem::create_directories(dir / "config");

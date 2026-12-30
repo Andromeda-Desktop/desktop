@@ -3,8 +3,9 @@
 #include "dock/dock_panel.h"
 
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
-int main() {
+TEST_MAIN(dock_panel) {
   using island_lanes::Lane;
   const auto bar = [](std::string position) {
     BarConfig out;

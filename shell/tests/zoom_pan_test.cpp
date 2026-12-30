@@ -5,6 +5,7 @@
 #include "render/animation/animation_manager.h"
 #include "render/scene/node.h"
 #include "ui/controls/zoom_pan.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cmath>
@@ -125,7 +126,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(zoom_pan) {
   stepsRunTogether();
   fitFollowsTheView();
   aLayoutDoesNotStopAGlide();

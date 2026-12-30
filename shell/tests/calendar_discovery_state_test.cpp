@@ -1,4 +1,5 @@
 #include "calendar/calendar_discovery_state.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <print>
@@ -31,7 +32,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(calendar_discovery_state) {
   const std::vector<CalendarSource> discovered{
       {.id = "personal", .name = "Personal"},
       {.id = "work", .name = "Work"},

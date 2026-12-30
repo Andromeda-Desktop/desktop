@@ -1,4 +1,5 @@
 #include "util/chrome_hiding.h"
+#include "tests/test_main.h"
 
 #include <array>
 #include <print>
@@ -15,7 +16,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(chrome_hiding) {
   for (int bits = 0; bits < 32; ++bits) {
     const ChromeHidingFacts facts{
         .covered = (bits & 1) != 0, .pointerInside = (bits & 2) != 0, .held = (bits & 4) != 0,

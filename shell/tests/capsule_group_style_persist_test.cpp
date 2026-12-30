@@ -8,6 +8,7 @@
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "tests/async_file_wait.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -36,7 +37,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(capsule_group_style_persist) {
   const std::filesystem::path root =
       std::filesystem::temp_directory_path() / ("noctalia-group-style-persist-" + std::to_string(::getpid()));
   removeTree(root);

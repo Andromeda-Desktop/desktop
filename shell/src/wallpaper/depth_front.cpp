@@ -23,6 +23,13 @@ namespace {
   constexpr float kSmoothness = 1e-4F;
   // The filtered mask goes from nothing to full over this much, around one half.
   constexpr float kRamp = 0.3F;
+  // Strands: within this share of the radius from the edge, colour alone tells hair, fur and grass from the picture
+  // behind them, where the two differ by more than the first of these (0..255) and fully from the second.
+  constexpr float kStrandReach = 0.75F;
+  constexpr float kStrandFrom = 24.0F;
+  constexpr float kStrandFull = 64.0F;
+  // What the picture behind differs by from its own mean, in standard deviations, is texture and no strand.
+  constexpr float kStrandNoise = 1.8F;
   // A mask at or below this (10 %) is not there, from this (90 %) on it is solid.
   constexpr int kAbsent = 25;
   constexpr int kSolid = 230;
@@ -210,6 +217,79 @@ namespace {
         }
     );
     return wash * 100U > some * kMaxWashPercent;
+  }
+
+  // Along the edge of `front`, how much of each pixel is the subject: where its colour lies between the mean colours of
+  // the solid front and of what is behind it nearby. The fit follows the outline; this follows single strands off it.
+  void drawStrands(std::vector<std::uint8_t>& front, std::span<const std::uint8_t> rgb, int width, int height, int radius) {
+    const std::vector<std::uint8_t> outline = front;
+    const auto index = [width](int x, int y) {
+      return static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x);
+    };
+    // Which pixels have both the front and what is behind it close by.
+    const int reach = std::max(1, static_cast<int>(std::lround(static_cast<float>(radius) * kStrandReach)));
+    std::vector<std::uint8_t> edge(front.size(), 0);
+    windowSums<std::int32_t, 2>(
+        width, height, reach,
+        [&](int x, int y) {
+          const int value = outline[index(x, y)];
+          return std::array<std::int32_t, 2>{value <= kAbsent ? 1 : 0, value >= kSolid ? 1 : 0};
+        },
+        [&](int x, int y, const std::array<std::int32_t, 2>& near, int count) {
+          edge[index(x, y)] = near[0] * 20 > count && near[1] * 20 > count ? 1 : 0;
+        }
+    );
+    // Colour sums of the front (0-3), of what is behind (4-7), and the squares of the latter (8).
+    windowSums<std::int64_t, 9>(
+        width, height, 2 * radius,
+        [&](int x, int y) {
+          const std::size_t at = index(x, y);
+          std::array<std::int64_t, 9> out{};
+          // The rim itself is a mix and counts to neither.
+          if (edge[at] != 0 && outline[at] > kAbsent && outline[at] < kSolid) {
+            return out;
+          }
+          const std::int64_t r = rgb[at * 3U];
+          const std::int64_t g = rgb[at * 3U + 1U];
+          const std::int64_t b = rgb[at * 3U + 2U];
+          const std::size_t side = outline[at] >= kInk ? 0U : 4U;
+          out[side] = r;
+          out[side + 1U] = g;
+          out[side + 2U] = b;
+          out[side + 3U] = 1;
+          out[8] = side == 4U ? r * r + g * g + b * b : 0;
+          return out;
+        },
+        [&](int x, int y, const std::array<std::int64_t, 9>& sums, int /*count*/) {
+          const std::size_t at = index(x, y);
+          if (edge[at] == 0 || sums[3] == 0 || sums[7] == 0) {
+            return;
+          }
+          std::array<float, 3> behind{};
+          float apart = 0.0F;
+          float along = 0.0F;
+          float spread = static_cast<float>(sums[8]) / static_cast<float>(sums[7]);
+          for (std::size_t c = 0; c < 3; ++c) {
+            behind[c] = static_cast<float>(sums[4 + c]) / static_cast<float>(sums[7]);
+            const float step = static_cast<float>(sums[c]) / static_cast<float>(sums[3]) - behind[c];
+            apart += step * step;
+            along += (static_cast<float>(rgb[at * 3U + c]) - behind[c]) * step;
+            spread -= behind[c] * behind[c];
+          }
+          const float distance = std::sqrt(apart);
+          const float trust = std::clamp((distance - kStrandFrom) / (kStrandFull - kStrandFrom), 0.0F, 1.0F);
+          if (trust <= 0.0F) {
+            return;
+          }
+          const float noise = std::min(kStrandNoise * std::sqrt(std::max(spread, 0.0F) / 3.0F) / distance, 0.8F);
+          const float share = std::clamp((along / apart - noise) / (0.8F - 0.8F * noise), 0.0F, 1.0F);
+          const float was = static_cast<float>(outline[at]) / 255.0F;
+          // The glass is drawn over the picture, so a half covered pixel still shows what is behind the strand: it
+          // counts for a little less than its share, or strands get a rim of the old background.
+          const float seen = std::pow(share, 1.25F);
+          front[at] = static_cast<std::uint8_t>(std::lround((was + (seen - was) * trust) * 255.0F));
+        }
+    );
   }
 
   std::int64_t overlap(const Extent& a, const Extent& b) {
@@ -451,6 +531,7 @@ std::vector<std::uint8_t> refineDepthFront(
       ++at;
     }
   }
+  drawStrands(out, rgb, width, height, radius);
   return out;
 }
 

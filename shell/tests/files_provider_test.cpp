@@ -3,6 +3,7 @@
 #include "i18n/i18n_service.h"
 #include "launcher/files_provider.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <cstring>
@@ -67,7 +68,7 @@ namespace {
   };
 } // namespace
 
-int main() {
+TEST_MAIN(files_provider) {
   i18n::Service::instance().init("en");
   const fs::path dir = fs::temp_directory_path() / std::format("files-provider-{}", getpid());
   fs::create_directories(dir);

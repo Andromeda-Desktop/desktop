@@ -1,4 +1,5 @@
 #include "compositors/toplevel_thumbnail_capture.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <array>
@@ -162,7 +163,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(toplevel_thumbnail_capture) {
   bool ok = true;
   ok = decodesSharedMemoryFormats() && ok;
   ok = boundsAndOrientsThumbnail() && ok;

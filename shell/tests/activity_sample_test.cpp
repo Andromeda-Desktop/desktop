@@ -1,10 +1,11 @@
 #include "system/activity_sample.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <string>
 #include <unistd.h>
 
-int main() {
+TEST_MAIN(activity_sample) {
   ThreadSnapshot parsed;
   // A comm with spaces and ')' must not shift the fields.
   TEST_CHECK(parseTaskStat("42 (Web (Content) x) S 1 2 3 4 5 6 7 8 9 10 120 30 0 0 20 0 1 0", parsed));

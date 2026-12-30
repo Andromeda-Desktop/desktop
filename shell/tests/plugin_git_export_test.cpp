@@ -2,6 +2,7 @@
 #include "scripting/plugin_api.h"
 #include "scripting/plugin_catalog.h"
 #include "scripting/plugin_git.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -69,7 +70,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(plugin_git_export) {
   std::vector<scripting::CatalogEntry> catalog(1);
   catalog.front().id = "alexander/game-launcher";
 

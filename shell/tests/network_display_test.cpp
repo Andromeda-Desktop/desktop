@@ -1,5 +1,6 @@
 #include "dbus/network/network_display.h"
 #include "dbus/network/network_types.h"
+#include "tests/test_main.h"
 
 #include <cstdint>
 #include <cstring>
@@ -18,7 +19,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(network_display) {
   bool ok = true;
 
   // Cellular bands are the wifi bands shifted onto cell-signal-1..5: tabler has

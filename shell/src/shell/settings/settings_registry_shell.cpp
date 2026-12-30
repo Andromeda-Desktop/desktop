@@ -147,6 +147,18 @@ namespace settings {
       );
       e.visibleWhen = lockscreenWallpaperOn;
       entries.push_back(std::move(e));
+      auto folder = makeEntry(
+          SettingsSection::Security, "lock-screen", tr("settings.schema.lockscreen.wallpaper-folder.label"),
+          tr("settings.schema.lockscreen.wallpaper-folder.description"), {"lockscreen", "wallpaper_directory"},
+          TextSetting{
+              .value = lockscreen.wallpaperDirectory,
+              .placeholder = tr("settings.schema.lockscreen.wallpaper-folder.placeholder"),
+              .browseMode = TextSettingBrowseMode::SelectFolder,
+          },
+          "lock screen background folder pictures directory"
+      );
+      folder.visibleWhen = lockscreenWallpaperOn;
+      entries.push_back(std::move(folder));
     }
     lockRow("blur_intensity", lockscreenOn);
     lockRow("tint_intensity", lockscreenOn);

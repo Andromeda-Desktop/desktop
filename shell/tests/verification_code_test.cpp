@@ -1,6 +1,7 @@
 #include "notification/notification.h"
 #include "notification/verification_code.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <optional>
 #include <string>
@@ -119,7 +120,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(verification_code) {
   testSignInCodes();
   testOtherLanguages();
   testOriginBound();

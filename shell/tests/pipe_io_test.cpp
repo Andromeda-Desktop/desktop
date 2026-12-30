@@ -1,6 +1,7 @@
 // A pipe read ends at its total deadline even while the writer keeps it busy, fails past its byte cap, and tells an
 // empty transfer from a failed one.
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "platform/drop_target.h"
 #include "wayland/pipe_io.h"
 
@@ -10,7 +11,7 @@
 #include <thread>
 #include <unistd.h>
 
-int main() {
+TEST_MAIN(pipe_io) {
   using namespace std::chrono_literals;
   {
     DropReceiptState waiting;

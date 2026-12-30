@@ -118,6 +118,25 @@ expect "a stale run cannot go back" 'all(.[]; .run == "")'
 printf '%s 2026.1.4 2026.1.4\nrecover\n' "$three" > "$work/index-apt-debian"
 expect "a verified recovery can finish the same version" '.[2].run == "8" and .[0].run == "" and .[1].run == ""'
 
+reset_indexes "$released"
+cat > tools/rerun-unacquired.sh <<'RERUN'
+#!/usr/bin/env bash
+echo "$*" >> "$FIXTURE/reruns"
+echo rerun
+RERUN
+chmod +x tools/rerun-unacquired.sh
+packages 7
+packages 8 debian install
+job "Model check" cancelled > "$work/jobs-9"
+cp "$work/jobs-9" "$work/jobs-10"
+{
+  checks; run 7 "$two" check-packages completed success; run 8 "$three" check-packages completed failure
+  run 9 "$two" check-tla completed cancelled; run 10 "$three" check-tla completed cancelled
+} | jq -s . > "$work/runs"
+PUBLISH=true expect "a check that a newer push took out of the queue runs again for each system's newest tested packages" '
+  all(.[]; .run == "1" and (.waiting | contains("check-tla (requeued)"))) and all(.[:2][]; .failed == "")'
+[[ $(sort "$work/reruns") == $'10 --superseded\n9 --superseded' ]] || { echo "FAIL re-runs asked: $(cat "$work/reruns")"; exit 1; }
+
 tooling=$(commit tooling tools/repo-stable.sh)
 if tools/release-ready.sh --changed "$three" "$tooling"; then exit 1; fi
 product=$(commit product code)

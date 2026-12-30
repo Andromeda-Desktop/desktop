@@ -4,6 +4,7 @@
 #include "tokens/sheet.h"
 #include "tokens/tile.h"
 #include "ui/token_slots.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <limits>
@@ -78,7 +79,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(token_slots) {
   derivedFollowsAndReverts();
   explicitDerivedWins();
   allOrNothing();

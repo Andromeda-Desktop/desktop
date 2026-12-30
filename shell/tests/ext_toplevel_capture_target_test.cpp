@@ -1,4 +1,5 @@
 #include "compositors/ext_foreign_toplevels.h"
+#include "tests/test_main.h"
 
 #include <iostream>
 #include <span>
@@ -92,7 +93,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(ext_toplevel_capture_target) {
   bool ok = true;
   ok = selectsUniqueTitleMatch() && ok;
   ok = rejectsAmbiguity() && ok;
