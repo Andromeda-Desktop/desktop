@@ -186,6 +186,8 @@ require_user_manager() {
 install_wallpaper_app() {
   local app=${WALLPAPER:-$ROOT/build/subprojects/wallpaper/andromeda-wallpaper}
   [[ -x $app ]] || { echo "build the Wallpaper app first: just build wallpaper" >&2; exit 1; }
+  # The pictures installed on this machine stay out of the list.
+  export ANDROMEDA_PACKAGED_WALLPAPERS_DIR=${ANDROMEDA_PACKAGED_WALLPAPERS_DIR:-$RUNTIME/packaged-wallpapers}
   mkdir -p "$RUNTIME/home/.local/share/applications"
   sed "s|^Exec=.*|Exec=$app|" "$ROOT/apps/wallpaper/data/dev.andromeda.Wallpaper.desktop" \
     > "$RUNTIME/home/.local/share/applications/dev.andromeda.Wallpaper.desktop"
