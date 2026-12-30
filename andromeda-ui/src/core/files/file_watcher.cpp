@@ -1,6 +1,7 @@
 #include "core/files/file_watcher.h"
 
 #include "core/deferred_call.h"
+#include "core/timer_manager.h"
 
 #include <memory>
 #include <string>
@@ -52,6 +53,8 @@ struct FileWatcher::Watch {
   bool queued = false;
   bool fire = false;
   bool relink = false;
+  std::chrono::milliseconds quiet{};
+  Timer settle; // while it runs, the callback waits for the file to be quiet
 };
 
 FileWatcher::~FileWatcher() {
@@ -90,9 +93,18 @@ FileWatcher::WatchId FileWatcher::subscribe(const std::shared_ptr<Watch>& watch,
             if (std::exchange(live->relink, false)) {
               follow(live);
             }
-            if (std::exchange(live->fire, false)) {
-              live->callback();
+            if (!std::exchange(live->fire, false)) {
+              return;
             }
+            if (live->quiet.count() == 0) {
+              live->callback();
+              return;
+            }
+            live->settle.start(live->quiet, [weak] {
+              if (const auto quiet = weak.lock()) {
+                quiet->callback();
+              }
+            });
           }
         });
       },
@@ -111,8 +123,12 @@ void FileWatcher::follow(const std::shared_ptr<Watch>& watch) {
 }
 
 FileWatcher::WatchId FileWatcher::watch(const std::filesystem::path& filePath, Callback callback,
-                                        WatchTrigger trigger) {
-  auto watch = std::make_shared<Watch>(Watch{.callback = std::move(callback), .trigger = trigger, .path = filePath});
+                                        WatchTrigger trigger, std::chrono::milliseconds quiet) {
+  auto watch = std::make_shared<Watch>();
+  watch->callback = std::move(callback);
+  watch->trigger = trigger;
+  watch->path = filePath;
+  watch->quiet = quiet;
   const WatchId id = subscribe(watch, filePath, false);
   if (id >= 0) {
     m_watches.emplace(id, watch);

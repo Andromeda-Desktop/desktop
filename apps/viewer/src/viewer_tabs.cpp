@@ -60,8 +60,8 @@ namespace viewer {
 
   } // namespace
 
-  ViewerTabs::ViewerTabs(AppLoop& loop, AppWindow& window, StateStore& state, TextShared& text)
-      : m_loop(loop), m_window(window), m_state(state), m_text(text), m_split(window, splitCallbacks()),
+  ViewerTabs::ViewerTabs(AppLoop& loop, AppWindow& window, StateStore& state, TextShared& text, FileWatcher& files)
+      : m_loop(loop), m_window(window), m_state(state), m_text(text), m_files(files), m_split(window, splitCallbacks()),
         m_toast(window.animations(), [this] { m_window.invalidate(); }, [this] { syncToast(); }) {
     // A job that ends gives its room to the other shown documents' queues.
     m_budget.released = [this](ViewerWindow* from) {
@@ -153,9 +153,18 @@ namespace viewer {
       continueClose();
       return false;
     });
+    // A network drive sends no events for what another machine wrote.
+    m_window.setActiveCallback([this](bool active) {
+      if (active) {
+        for (auto& [id, doc] : m_docs) {
+          doc->checkFile();
+        }
+      }
+    });
   }
 
   ViewerTabs::~ViewerTabs() {
+    m_window.setActiveCallback({});
     m_toast.close();
     if (m_dropSurface != nullptr) {
       if (DragAndDrop* dnd = m_loop.wayland().dragAndDrop()) {
@@ -238,7 +247,7 @@ namespace viewer {
   }
 
   std::uint64_t ViewerTabs::add(const std::filesystem::path& path, std::optional<FileId> file, const DocumentGroup& group, bool later) {
-    auto tab = std::make_unique<ViewerWindow>(m_loop, m_window, m_state, m_budget, m_text);
+    auto tab = std::make_unique<ViewerWindow>(m_loop, m_window, m_state, m_budget, m_text, m_files);
     const std::uint64_t id = m_nextId++;
     tab->setTitleChanged([this] { updateTitle(); });
     tab->setRebuild([this, id](unsigned parts) { schedulePane(id, parts); });
@@ -419,6 +428,7 @@ namespace viewer {
     }
     m_split.noteClosing(id);
     m_set.apply(tab_event::Close{id});
+    m_docs.at(id)->unfollow();
     m_closed.push_back(std::move(m_docs.extract(id).mapped()));
     changed();
   }
@@ -911,7 +921,7 @@ namespace viewer {
       m_slot = nullptr;
       m_split.reset();
       if (!m_blank) {
-        m_blank = std::make_unique<ViewerWindow>(m_loop, m_window, m_state, m_budget, m_text);
+        m_blank = std::make_unique<ViewerWindow>(m_loop, m_window, m_state, m_budget, m_text, m_files);
       }
       if (!m_keepReading) {
         m_keepReading = std::make_unique<KeepReading>(m_window, m_state, [this](const std::filesystem::path& path) {
