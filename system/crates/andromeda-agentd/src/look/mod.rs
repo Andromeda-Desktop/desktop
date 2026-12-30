@@ -253,8 +253,12 @@ pub async fn run(
     let value = query(shared, &link, CAPTURE, &forwarded).await?;
     let previous = shared.history(&link, &request.id, None);
     let dir = dir.to_owned();
+    let kept = grant.map(|g| (Arc::clone(&g.record), request.id.clone()));
     let (frame, history, mut parts) = spawn_blocking(move || {
         let frame = frame::Frame::open(&dir, value)?;
+        if let Some((record, window)) = kept {
+            record.seen(&window, frame.preview(crate::history::PICTURE)?);
+        }
         let (history, parts) = frame.filter(previous.as_deref(), request.since)?;
         anyhow::Ok((frame, history, parts))
     })

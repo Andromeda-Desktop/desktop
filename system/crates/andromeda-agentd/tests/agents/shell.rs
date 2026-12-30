@@ -93,7 +93,8 @@ async fn picker_tracks_windows_only_during_questions() {
 #[tokio::test]
 async fn remembered_program_survives_restart_and_stop_forgets_it() {
     let home = tempfile::tempdir().unwrap();
-    let path = home.path().join("andromeda/agents.json");
+    let path = home.path().join("andromeda/agents/rules.json");
+    let programs = json!({"op":"rules"});
     for first in [true, false] {
         let desktop = Desktop::with_state(Some(home.path()));
         let _provider = desktop.compositor().await;
@@ -111,9 +112,9 @@ async fn remembered_program_survives_restart_and_stop_forgets_it() {
                 .await;
             assert!(ok(&reply), "{reply}");
             assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
-            let entries: Vec<PathBuf> = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-            assert_eq!(entries.len(), 1);
-            assert!(entries[0].is_absolute());
+            let known = &desktop.client().await.request(&programs).await["value"]["programs"];
+            assert_eq!(known.as_array().unwrap().len(), 1);
+            assert!(PathBuf::from(known[0]["program"].as_str().unwrap()).is_absolute());
         }
         let next = shell.recv().await;
         assert_eq!(next["agents"][0]["state"], "starting");
@@ -131,8 +132,53 @@ async fn remembered_program_survives_restart_and_stop_forgets_it() {
         }
         end(&host).await;
     }
-    let entries: Vec<PathBuf> = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    assert!(entries.is_empty());
+    let desktop = Desktop::with_state(Some(home.path()));
+    assert_eq!(desktop.client().await.request(&programs).await["value"]["programs"], json!([]));
+}
+
+#[tokio::test]
+async fn the_users_rules_pause_agents_on_lock_and_turn_them_off() {
+    let home = tempfile::tempdir().unwrap();
+    let desktop = Desktop::with_state(Some(home.path()));
+    let mut user = desktop.compositor().await;
+    let host = desktop.bind("andromeda-wayland-0.sock");
+    let listener = desktop.bind("andromeda-provider-wayland-agent-7.sock");
+    let mut shell = desktop.watch().await;
+    let mut settings = desktop.client().await;
+    let _owner = desktop.agent().await;
+    let mut client = desktop.client().await;
+    let _hidden = hidden(&host, &listener, &mut shell, &mut client).await;
+
+    user.send(&json!({"op":"locked","locked":true})).await;
+    user.send(&json!({"op":"locked","locked":false})).await;
+    user.send(&json!({"op":"event","seq":1,"delta":{"windows":[]}})).await;
+    within("the lock", async {
+        while settings.request(&json!({"op":"state"})).await["value"]["windows"] != json!([]) {}
+    })
+    .await;
+    let reply = settings.request(&json!({"op":"set_rules","stop_when_locked":true})).await;
+    assert_eq!(reply["value"], json!({"may_ask":true,"stop_when_locked":true,"programs":[]}));
+    assert_eq!(shell.recv().await["agents"][0]["state"], "running", "a lock without the rule stopped the agent");
+    user.send(&json!({"op":"locked","locked":true})).await;
+    state(&mut shell, "paused").await;
+    user.send(&json!({"op":"locked","locked":false})).await;
+    assert!(ok(&answer(&mut shell, "resume", "").await));
+    assert_eq!(accept(&host).await.recv().await["cmd"], "agent-session-resume");
+    assert_eq!(client.request(&json!({"op":"state","agent":"g1"})).await["ok"], true);
+
+    assert!(ok(&settings.request(&json!({"op":"set_rules","may_ask":false})).await));
+    state(&mut shell, "none").await;
+    end(&host).await;
+    assert_eq!(client.request(&access()).await["error"]["code"], "permission_denied");
+    assert!(!ok(&settings.request(&json!({"op":"set_rules","may_ask":"yes"})).await));
+
+    let again = Desktop::with_state(Some(home.path()));
+    let kept = again.client().await.request(&json!({"op":"rules"})).await;
+    assert_eq!(kept["value"], json!({"may_ask":false,"stop_when_locked":true,"programs":[]}));
+
+    assert!(ok(&settings.request(&json!({"op":"set_rules","may_ask":true})).await));
+    client.send(&access()).await;
+    state(&mut shell, "asking").await;
 }
 
 async fn reply(provider: &mut Lines, call: &Value, value: Value) {

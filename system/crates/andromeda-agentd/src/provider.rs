@@ -14,7 +14,7 @@ use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::sync::{mpsc, oneshot};
 
-use crate::agents::Agents;
+use crate::agents::{Agents, Screen};
 use crate::idl::{ActionEntry, SCHEMA_VERSION};
 use andromeda_rt::backoff::Backoff;
 use andromeda_rt::ipc::{Line, check_peer, read_line};
@@ -173,6 +173,7 @@ async fn session(shared: &Shared, stream: UnixStream, path: &Path, agents: &Agen
     let (close, mut closed) = oneshot::channel();
     let hello = Hello { provider: hello.provider, manifest_hash: hello.manifest_hash, actions };
     let link = shared.register(hello, path, tx, close);
+    let mut screen = Screen::new(&shared.agents);
     loop {
         let read = tokio::select! {
             next = read_line(&mut reader, &mut buf, MAX_LINE) => next,
@@ -197,6 +198,7 @@ async fn session(shared: &Shared, stream: UnixStream, path: &Path, agents: &Agen
         match (message.get("op").and_then(Value::as_str), seq) {
             (Some("result"), _) => shared.complete(&link, message),
             (Some("stop_agents"), _) => agents.pause_all(),
+            (Some("locked"), _) => screen.set_locked(message["locked"] == true),
             (Some("snapshot"), Some(seq)) => match message.get("state") {
                 Some(Value::Object(state)) => shared.snapshot(&link, seq, state.clone()),
                 _ => log::warn!("{}: snapshot without a state object", path.display()),

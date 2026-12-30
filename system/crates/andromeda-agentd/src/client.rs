@@ -103,6 +103,13 @@ async fn session(shared: &Arc<Shared>, stream: UnixStream, pid: i32, dir: &Path)
             "watch_agents" | "answer" | "pictures" => {
                 err(Code::PermissionDenied, "only the watching shell can do that", "", "")
             }
+            "rules" | "set_rules" | "forget_program" | "history" | "history_session" | "delete_history" => {
+                if registration.is_some() || !shared.agents.is_shell(pid) {
+                    err(Code::PermissionDenied, "only the shell can do that", "", "")
+                } else {
+                    settings(&shared.agents, op, &request).await
+                }
+            }
             _ if watcher.is_some() => invalid("a watcher can only answer"),
             "agent" if registration.is_none() => {
                 let name = request["name"].as_str().unwrap_or_default();
@@ -146,6 +153,27 @@ async fn disconnected(
         }
     }
     Ok(())
+}
+
+/// What Settings asks about agents.
+async fn settings(agents: &Agents, op: &str, request: &Value) -> Value {
+    let unavailable = || err(Code::Unavailable, "the history cannot be reached", "", "");
+    let session = request["session"].as_str();
+    match op {
+        "rules" => agents.rules(),
+        "set_rules" => agents.set_rules(request),
+        "forget_program" => agents.forget_program(request),
+        "history" => agents.history.list().await.map_or_else(unavailable, ok),
+        "history_session" => match agents.history.read(session.unwrap_or_default()).await {
+            Some(session) => ok(session),
+            None => err(Code::NotFound, "that session is no longer kept", "", ""),
+        },
+        // Without a session all of them go, so a wrong name must not read as none.
+        "delete_history" if session.is_some() || request.get("session").is_none() => {
+            if agents.history.delete(session).await { ok(Value::Null) } else { unavailable() }
+        }
+        _ => invalid("session must be a string"),
+    }
 }
 
 fn invalid(message: &str) -> Value {
@@ -265,6 +293,25 @@ async fn act(shared: &Shared, request: &Value, dir: &Path, id: Option<&str>, gra
         Some(Value::Object(args)) => args,
         Some(_) => return invalid("args must be an object"),
     };
+    let step = grant.and_then(|g| {
+        let window = args.get("id").and_then(Value::as_str);
+        g.record.step(action, args, window.map(|id| g.registry.names(id)).unwrap_or_default())
+    });
+    let reply = perform(shared, action, args, dir, id, grant).await;
+    if let Some(step) = step {
+        step.end(&reply);
+    }
+    reply
+}
+
+async fn perform(
+    shared: &Shared,
+    action: &str,
+    args: &Map<String, Value>,
+    dir: &Path,
+    id: Option<&str>,
+    grant: Option<&Grant>,
+) -> Value {
     if action == "app.open"
         && let Some(display) = grant.and_then(|g| g.display.as_deref())
     {

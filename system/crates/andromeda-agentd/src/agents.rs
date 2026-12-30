@@ -12,9 +12,11 @@ use tokio::sync::{oneshot, watch};
 
 use crate::access::{Access, Event, Scope};
 use crate::desktop::{self, Desktop};
+use crate::history::{History, Record};
 use crate::proto::{Code, err, ok};
 use crate::reach::Reach;
 use crate::registry::Shared;
+use crate::rules::Rules;
 
 /// How long after a look or an input an agent counts as at work in that window.
 const WORKS_FOR: Duration = Duration::from_secs(10);
@@ -29,13 +31,17 @@ pub struct Agents {
     watching: watch::Sender<bool>,
     /// Programs that may answer for the user besides the installed shell: test builds.
     shells: Vec<PathBuf>,
+    /// The folder of the rules and the history.
+    dir: PathBuf,
+    pub history: Arc<History>,
 }
 
 #[derive(Default)]
 struct Inner {
     next: u64,
     agents: BTreeMap<String, Agent>,
-    remembered: BTreeSet<PathBuf>,
+    rules: Rules,
+    locked: bool,
 }
 
 struct Agent {
@@ -52,6 +58,8 @@ struct Agent {
     waiting: Option<oneshot::Sender<Value>>,
     desktop: Option<Desktop>,
     changes: watch::Sender<()>,
+    history: Arc<History>,
+    record: Option<Arc<Record>>,
 }
 
 fn clean(text: &str, limit: usize) -> String {
@@ -66,25 +74,6 @@ fn parent(pid: i32) -> (PathBuf, String) {
     };
     let link = |name| std::fs::read_link(format!("/proc/{parent}/{name}")).unwrap_or_default();
     (link("exe"), link("cwd").to_string_lossy().into_owned())
-}
-
-fn state_file() -> std::io::Result<PathBuf> {
-    std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| std::env::home_dir().map(|home| home.join(".local/state")))
-        .map(|base| base.join("andromeda/agents.json"))
-        .ok_or_else(|| std::io::Error::other("no state directory"))
-}
-
-fn save(programs: &BTreeSet<PathBuf>) -> std::io::Result<()> {
-    let path = state_file()?;
-    let dir = path.parent().ok_or_else(|| std::io::Error::other("no parent directory"))?;
-    std::fs::create_dir_all(dir)?;
-    let file = tempfile::NamedTempFile::new_in(dir)?;
-    serde_json::to_writer(&file, programs)?;
-    file.persist(path)?;
-    Ok(())
 }
 
 async fn wake(path: &Path) -> std::io::Result<()> {
@@ -137,6 +126,44 @@ fn conflict() -> Value {
 
 fn cancelled() -> Value {
     err(Code::Cancelled, "desktop access was cancelled", "", "")
+}
+
+fn unsaved(e: &std::io::Error) -> Value {
+    log::warn!("saving the rules for agents: {e}");
+    err(Code::Unavailable, "could not save the desktop preference", "", "")
+}
+
+/// What one provider says about the user's screen. A provider that goes away says nothing any more.
+pub struct Screen<'a> {
+    agents: &'a Agents,
+    locked: bool,
+}
+
+impl<'a> Screen<'a> {
+    pub fn new(agents: &'a Agents) -> Self {
+        Self { agents, locked: false }
+    }
+
+    /// The compositor keeps a locked screen's windows from agents whatever the rule says.
+    pub fn set_locked(&mut self, locked: bool) {
+        self.locked = locked;
+        let stop = {
+            let mut inner = self.agents.lock();
+            inner.locked = locked;
+            locked && inner.rules.stop_when_locked
+        };
+        if stop {
+            self.agents.pause_all();
+        }
+    }
+}
+
+impl Drop for Screen<'_> {
+    fn drop(&mut self) {
+        if self.locked {
+            self.set_locked(false);
+        }
+    }
 }
 
 impl Agent {
@@ -208,10 +235,12 @@ impl Agent {
                 self.app = None;
                 self.last = None;
                 self.acted = None;
+                self.record = None;
                 self.reason.clear();
             }
-            Access::Running(_) => {
+            Access::Running(ref scope) => {
                 self.since.get_or_insert_with(Instant::now);
+                self.record.get_or_insert_with(|| self.history.begin(&self.name, &self.program, scope_name(scope)));
             }
             Access::Asking | Access::Starting | Access::Paused(_) | Access::Refused => {}
         }
@@ -329,11 +358,12 @@ pub struct Grant {
     pub reach: Reach,
     pub display: Option<String>,
     pub changes: watch::Receiver<()>,
+    pub record: Arc<Record>,
 }
 
 impl Agents {
-    pub fn new(shells: Vec<PathBuf>) -> Self {
-        Self { shells, ..Self::default() }
+    pub fn new(shells: Vec<PathBuf>, dir: PathBuf) -> Self {
+        Self { shells, dir, ..Self::default() }
     }
 
     /// Whether `pid` answers for the user.
@@ -343,15 +373,53 @@ impl Agents {
     }
 
     pub fn load(&self) {
-        let result = state_file().and_then(std::fs::read).and_then(|data| Ok(serde_json::from_slice(&data)?));
-        self.lock().remembered = result.unwrap_or_else(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                log::debug!("reading agents.json: {e}");
-            } else {
-                log::warn!("reading agents.json: {e}");
+        self.lock().rules = Rules::load(&self.dir);
+        self.history.open(self.dir.join("history"));
+    }
+
+    pub fn rules(&self) -> Value {
+        ok(self.lock().rules.view())
+    }
+
+    /// Takes the rules named in `request`; the reply has all of them.
+    pub fn set_rules(&self, request: &Value) -> Value {
+        let mut inner = self.lock();
+        let mut next = inner.rules.clone();
+        for (name, rule) in [("may_ask", &mut next.may_ask), ("stop_when_locked", &mut next.stop_when_locked)] {
+            match request.get(name) {
+                None => {}
+                Some(Value::Bool(on)) => *rule = *on,
+                Some(_) => return err(Code::InvalidArgument, "a rule is on or off", "", ""),
             }
-            BTreeSet::new()
-        });
+        }
+        if let Err(e) = next.save(&self.dir) {
+            return unsaved(&e);
+        }
+        inner.rules = next;
+        let view = inner.rules.view();
+        if !inner.rules.may_ask {
+            for agent in inner.agents.values_mut() {
+                let _ = agent.transition(Event::Stop) || agent.transition(Event::Dismiss);
+            }
+        }
+        drop(inner);
+        self.notify();
+        ok(view)
+    }
+
+    /// The next time `program` wants a desktop, the user is asked.
+    pub fn forget_program(&self, request: &Value) -> Value {
+        let mut inner = self.lock();
+        if let Some(program) = request["program"].as_str() {
+            inner.rules.programs.remove(Path::new(program));
+        }
+        if let Err(e) = inner.rules.save(&self.dir) {
+            return unsaved(&e);
+        }
+        let view = inner.rules.view();
+        drop(inner);
+        self.notify();
+        ok(view)
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -379,6 +447,8 @@ impl Agents {
                 waiting: None,
                 desktop: None,
                 changes: watch::Sender::new(()),
+                history: Arc::clone(&self.history),
+                record: None,
             },
         );
         self.changes.send_replace(());
@@ -399,15 +469,19 @@ impl Agents {
         let mut watching = agents.watching.subscribe();
         let (mut question, need_shell) = {
             let mut inner = agents.lock();
-            let Inner { agents: entries, remembered, .. } = &mut *inner;
+            let Inner { agents: entries, rules, .. } = &mut *inner;
             let Some(agent) = entries.get_mut(id).filter(|a| a.pid == pid) else { return denied() };
+            if !rules.may_ask {
+                let hint = "the user can turn them on in Settings, Agents; do not ask again";
+                return err(Code::PermissionDenied, "agents are turned off on this desktop", hint, "");
+            }
             if !agent.transition(Event::Ask) {
                 return agent.reply();
             }
             agent.reason = clean(reason, 300);
             let (tx, reply) = oneshot::channel();
             agent.waiting = Some(tx);
-            let automatic = agent.program.is_absolute() && remembered.contains(&agent.program);
+            let automatic = agent.program.is_absolute() && rules.trusts(&agent.program);
             if automatic && agent.transition(Event::Allow(Scope::Separate)) {
                 Self::start(shared, id, agent);
             }
@@ -469,11 +543,12 @@ impl Agents {
                 (Arc::clone(&desktop.registry), Some(desktop.display.clone()))
             }
         };
-        Ok(Grant { registry, reach: Reach::of(scope), display, changes: agent.changes.subscribe() })
+        let record = agent.record.clone().ok_or_else(cancelled)?;
+        Ok(Grant { registry, reach: Reach::of(scope), display, changes: agent.changes.subscribe(), record })
     }
 
     pub fn acted(&self, id: &str, grant: &Grant, window: &str) {
-        let app = grant.registry.app(window);
+        let (app, _) = grant.registry.names(window);
         if let Some(agent) = self.lock().agents.get_mut(id)
             && !grant.changes.has_changed().unwrap_or(true)
         {
@@ -546,7 +621,7 @@ impl Agents {
         };
         let agents = &shared.agents;
         let mut inner = agents.lock();
-        let Inner { agents: entries, remembered, .. } = &mut *inner;
+        let Inner { agents: entries, rules, .. } = &mut *inner;
         let Some(agent) = entries.get_mut(id) else { return conflict() };
         let forget = matches!(event, Event::Stop | Event::Refuse);
         let resumed = event == Event::Resume;
@@ -563,21 +638,20 @@ impl Agents {
         let mut dirty = false;
         if agent.access == Access::Starting {
             if request["remember"] == true && agent.program.is_absolute() {
-                dirty = remembered.insert(agent.program.clone());
+                dirty = rules.programs.insert(agent.program.clone(), agent.name.clone()).is_none();
             }
             Self::start(shared, id, agent);
         } else if allowed {
             tokio::spawn(let_go(Arc::clone(shared), id.to_owned(), agent.changes.subscribe()));
         } else if forget {
-            dirty = remembered.remove(&agent.program);
+            dirty = rules.programs.remove(&agent.program).is_some();
         }
         agents.notify();
-        if dirty && let Err(e) = save(remembered) {
+        if dirty && let Err(e) = rules.save(&agents.dir) {
             if !forget {
-                remembered.remove(&agent.program);
+                rules.programs.remove(&agent.program);
             }
-            log::warn!("saving agents.json: {e}");
-            return err(Code::Unavailable, "could not save the desktop preference", "", "");
+            return unsaved(&e);
         }
         ok(Value::Null)
     }
@@ -588,6 +662,7 @@ impl Agents {
 
     pub fn started(&self, id: &str, changes: &watch::Receiver<()>, result: Result<Desktop, String>) {
         let mut inner = self.lock();
+        let held = inner.locked && inner.rules.stop_when_locked;
         let Some(agent) = inner.agents.get_mut(id) else { return };
         if changes.has_changed().unwrap_or(true) {
             return;
@@ -596,6 +671,9 @@ impl Agents {
             Ok(desktop) => {
                 agent.desktop = Some(desktop);
                 agent.transition(Event::Started);
+                if held {
+                    agent.transition(Event::Pause);
+                }
             }
             Err(reason) => {
                 if let Some(waiter) = agent.waiting.take() {
@@ -630,7 +708,6 @@ impl Agents {
     pub fn pause_all(&self) {
         self.all(&Event::Pause);
     }
-
     pub fn window_closed(&self, id: &str) {
         self.all(&Event::WindowClosed(id.to_owned()));
     }

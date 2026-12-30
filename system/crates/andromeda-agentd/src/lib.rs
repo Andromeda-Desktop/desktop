@@ -5,6 +5,7 @@ mod agents;
 mod client;
 mod desktop;
 pub mod front;
+mod history;
 pub mod idl;
 mod input;
 mod look;
@@ -14,6 +15,7 @@ mod proto;
 mod provider;
 mod reach;
 mod registry;
+mod rules;
 
 use std::io;
 use std::path::PathBuf;
@@ -23,15 +25,16 @@ use tokio::net::UnixListener;
 use tokio::sync::watch;
 
 pub use proto::MAX_LINE;
+pub use rules::state_dir;
 
 pub struct Broker {
     shared: Arc<registry::Shared>,
 }
 
 impl Broker {
-    /// `shells`: programs that may answer for the user besides the installed shell.
-    pub fn new(shells: Vec<PathBuf>) -> Self {
-        Self { shared: Arc::new(registry::Shared::new(agents::Agents::new(shells))) }
+    /// `shells`: programs that may answer for the user besides the installed shell. `dir` keeps the rules and history.
+    pub fn new(shells: Vec<PathBuf>, dir: PathBuf) -> Self {
+        Self { shared: Arc::new(registry::Shared::new(agents::Agents::new(shells, dir))) }
     }
 
     /// A counter that grows on each registry or state change.
@@ -59,6 +62,7 @@ impl Broker {
             () = shutdown => Ok(()),
         };
         self.shared.agents.drained().await;
+        self.shared.agents.history.close();
         result
     }
 }

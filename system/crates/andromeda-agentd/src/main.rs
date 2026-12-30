@@ -2,7 +2,7 @@ use std::os::fd::AsFd;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 
-use andromeda_agentd::{Broker, front};
+use andromeda_agentd::{Broker, front, state_dir};
 use anyhow::{Context, bail};
 
 fn main() -> anyhow::Result<()> {
@@ -22,7 +22,7 @@ fn main() -> anyhow::Result<()> {
         let listener = tokio::net::UnixListener::from_std(listener)?;
         let shells = std::env::var_os("ANDROMEDA_AGENT_SHELL");
         let shells = shells.iter().flat_map(std::env::split_paths).collect();
-        Ok(Broker::new(shells).run_until(listener, dir, shutdown.cancelled()).await?)
+        Ok(Broker::new(shells, state_dir()?).run_until(listener, dir, shutdown.cancelled()).await?)
     })
 }
 

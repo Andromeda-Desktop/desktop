@@ -90,6 +90,8 @@ namespace andromeda {
     // The user pressed the stop key: an agent's input ends at once, and the agent service pauses the agents in the
     // user's windows too. False without a client.
     bool stopAgents();
+    // The agent service may have to pause the agents while the screen is locked.
+    void setLocked(bool locked);
 
   private:
     static constexpr size_t kMaxLineSize = 65536;

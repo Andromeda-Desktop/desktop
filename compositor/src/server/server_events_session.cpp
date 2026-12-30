@@ -27,6 +27,7 @@
 #include "output/output.h"
 #include "overview/overview.h"
 #include "protocols/async_file_writer.h"
+#include "provider/provider.h"
 #include "scene/effect_registry.h"
 #include "scene/hint_rect.h"
 #include "scene/quit_confirm.h"
@@ -281,6 +282,9 @@ namespace andromeda {
       if (m_agentFocus != nullptr) {
         m_agentFocus->leave(false);
       }
+      if (m_provider != nullptr) {
+        m_provider->setLocked(true);
+      }
       // While the field still has the focus, so its preedit goes with the dictation.
       if (m_inputMethodRelay != nullptr) {
         m_inputMethodRelay->endDictation();
@@ -395,6 +399,9 @@ namespace andromeda {
     }
     if (m_eisInput != nullptr) {
       m_eisInput->setSessionLocked(false);
+    }
+    if (m_provider != nullptr) {
+      m_provider->setLocked(false);
     }
     m_effects.setSuspended(false);
     m_effects.applyOutputEffects();

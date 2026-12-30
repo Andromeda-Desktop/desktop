@@ -1,3 +1,4 @@
+mod history;
 mod marks;
 mod shell;
 use std::os::fd::OwnedFd;
@@ -212,7 +213,9 @@ async fn only_the_last_watcher_dismisses_a_question() {
 async fn only_the_shell_can_watch_or_answer() {
     let env = Env::with_shells(vec![]);
     let mut client = env.client().await;
-    assert_eq!(client.request(&json!({"op":"watch_agents"})).await["error"]["code"], "permission_denied");
+    for op in ["watch_agents", "rules", "set_rules", "forget_program"] {
+        assert_eq!(client.request(&json!({"op":op})).await["error"]["code"], "permission_denied", "{op}");
+    }
     assert_eq!(answer(&mut client, "allow", "all").await["error"]["code"], "permission_denied");
 }
 

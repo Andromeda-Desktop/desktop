@@ -64,7 +64,7 @@ impl Env {
     fn with_shells(shells: Vec<PathBuf>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let listener = UnixListener::bind(dir.path().join("agentd.sock")).unwrap();
-        let broker = Broker::new(shells);
+        let broker = Broker::new(shells, dir.path().join("state"));
         let changes = broker.changes();
         tokio::spawn(broker.run(listener, dir.path().to_owned()));
         Self { dir, changes }

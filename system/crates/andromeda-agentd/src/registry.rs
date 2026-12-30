@@ -199,10 +199,14 @@ impl Shared {
         focused
     }
 
-    pub fn app(&self, id: &str) -> Option<String> {
-        self.lock().providers.values().flat_map(Provider::windows).find(|w| w["id"] == id)?["app_id"]
-            .as_str()
-            .map(str::to_owned)
+    /// The app and the title of a window.
+    pub fn names(&self, id: &str) -> (Option<String>, Option<String>) {
+        let inner = self.lock();
+        let Some(window) = inner.providers.values().flat_map(Provider::windows).find(|w| w["id"] == id) else {
+            return (None, None);
+        };
+        let name = |key: &str| window[key].as_str().map(str::to_owned);
+        (name("app_id"), name("title"))
     }
 
     pub fn register(

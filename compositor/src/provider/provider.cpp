@@ -128,6 +128,9 @@ namespace andromeda {
           {"actions", nlohmann::json::parse(idl::kHelpActions)},
       });
       send(added, {{"op", "snapshot"}, {"seq", 0}, {"state", m_state}, {"schema_version", idl::kSchemaVersion}});
+      if (m_server->sessionLocked()) {
+        send(added, {{"op", "locked"}, {"locked", true}});
+      }
     }
     reap();
   }
@@ -282,6 +285,13 @@ namespace andromeda {
     }
     reap();
     return told;
+  }
+
+  void Provider::setLocked(bool locked) {
+    for (const std::shared_ptr<Connection>& connection : m_connections) {
+      send(*connection, {{"op", "locked"}, {"locked", locked}});
+    }
+    reap();
   }
 
   nlohmann::json Provider::collect(Family family) {

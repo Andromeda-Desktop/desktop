@@ -352,6 +352,37 @@ def marked(form):
     until(lambda: edge() == "none", "the mark stays while the agent is paused")
 
 
+def settings(op, **more):
+    """What the page in Settings asks the broker."""
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.settimeout(20)
+        sock.connect(f"{runtime}/andromeda-agentd.sock")
+        sock.sendall((json.dumps({"op": op, **more}) + "\n").encode())
+        reply = json.loads(sock.makefile("r", encoding="utf-8").readline())
+    check(reply["ok"], f"{op}: {reply}")
+    return reply["value"]
+
+
+def kept(form):
+    """The user reads what the agent did, without what it typed, and stops it by locking the screen."""
+    form.does({"click": form.at["entry"]}, {"type": "geheim"})
+    until(lambda: form.entry().endswith("geheim"), "the agent typed nothing")
+    session = settings("history")["sessions"][0]
+    check(session["live"] and session["scope"] == "windows", session)
+    steps = settings("history_session", session=session["session"])["steps"]
+    done = [s for s in steps if s["action"] == "window.input"][-1]
+    check(done["result"] == "done" and done["title"] == form.title and done["steps"][1] == {"type": 6}, done)
+    check(open(done["before"], "rb").read() != open(done["after"], "rb").read(), f"one picture twice: {done}")
+    folder = os.path.dirname(done["after"])
+    check("geheim" not in read(f"{folder}/steps.jsonl"), "the history has the typed text")
+
+    settings("set_rules", stop_when_locked=True)
+    start(os.environ["ANDROMEDA_LOCK_CLIENT"])
+    shell.state("paused")
+    settings("delete_history")
+    check(not os.path.exists(folder), "the history is still there")
+
+
 try:
     start(broker)
     until(lambda: os.path.exists(f"{runtime}/andromeda-agentd.sock"), "the broker never listened")
@@ -381,6 +412,8 @@ try:
         user_comes_first(form, screen)
     elif scenario == "mark":
         marked(form)
+    elif scenario == "kept":
+        kept(form)
     else:
         works(form)
         user_types("done")
