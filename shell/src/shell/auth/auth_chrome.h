@@ -58,6 +58,8 @@ public:
     bool batteryLow = false;
     std::string networkGlyph;
     std::string layoutLabel;
+    // False on the login screen, which only says which layout it is.
+    bool layoutSwitches = true;
     // What a screen reader says for the controls that show no words, and "Other people" for the row.
     std::string otherPeople;
     std::string sessionName;

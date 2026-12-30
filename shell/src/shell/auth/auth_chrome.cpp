@@ -354,9 +354,11 @@ void AuthChrome::layoutFoot(Renderer& renderer, float sw, float y, float s) {
   if (!m_state.layoutLabel.empty()) {
     words(*m_layout.label, m_state.layoutLabel, kNameMax * s, lock_ink::ink1());
     const float w = std::round(m_layout.label->width() + 2.0F * pad);
-    m_layout.rect = {right - w, y, w, h};
-    m_layout.label->setPosition(std::round(m_layout.rect.x + pad), middle(*m_layout.label));
-    pill(*m_layout.bg, m_layout.rect, {Target::Layout, -1}, false, none);
+    m_layout.label->setPosition(std::round(right - w + pad), middle(*m_layout.label));
+    if (m_state.layoutSwitches) {
+      m_layout.rect = {right - w, y, w, h};
+      pill(*m_layout.bg, m_layout.rect, {Target::Layout, -1}, false, none);
+    }
   }
 }
 

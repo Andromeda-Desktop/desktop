@@ -10,6 +10,7 @@
 #include "protocols/crash_capture.h"
 #include "protocols/greeter_state.h"
 #include "protocols/heap.h"
+#include "core/timer_manager.h"
 #include "core/ui_phase.h"
 #include "dbus/andromeda/people_service.h"
 #include "dbus/network/network_lock_client.h"
@@ -25,6 +26,7 @@
 #include "protocols/xdg_dirs.h"
 #include "core/process/process.h"
 #include "core/process/process_poll_source.h"
+#include "render/core/shared_texture_cache.h"
 #include "render/gl_shared_context.h"
 #include "render/render_context.h"
 #include "render/scene/input_dispatcher.h"
@@ -38,14 +40,17 @@
 #include "shell/auth/auth_status_source.h"
 #include "shell/auth/auth_column.h"
 #include "shell/auth/clock_glass_sync.h"
+#include "shell/auth/clock_search.h"
 #include "shell/auth/clock_style.h"
 #include "shell/auth/ryoku_auth_scene.h"
+#include "shell/auth/still_front.h"
 #include "shell/osk/osk_overlay.h"
 #include "shell/osk/osk_settings.h"
 #include "ui/builders.h"
 #include "ui/controls/image.h"
 #include "ui/style.h"
 #include "core/input/cursor_shape.h"
+#include "core/input/key_modifiers.h"
 #include "wayland/layer_surface.h"
 #include "wayland/surface.h"
 #include "wayland/wayland_connection.h"
@@ -367,6 +372,7 @@ namespace {
     AnimationManager animations;
     std::unique_ptr<Node> root;
     Image* wallpaper = nullptr;
+    std::string wallpaperPath;
     AuthColumn auth;
     // Set for the Ryoku theme; it then replaces the auth column (as on the lock screen).
     std::unique_ptr<RyokuAuthScene> ryoku;
@@ -375,7 +381,13 @@ namespace {
     AuthChrome chrome;
     // Drawn in the login surface itself; its keys go through onKey() like a real keyboard's.
     OskOverlay keyboard;
-    ClockGlassSync clockGlass;
+    // Picture layout: what stands in front in the picture, and where the time goes in it.
+    StillFront front;
+    LumaGrid luma;
+    std::string placedFor;
+    std::vector<ClockLook> clockLooks;
+    ClockSpot spot;
+    ClockGlassSync clockGlass{&front};
     bool built = false;
   };
 
@@ -452,6 +464,15 @@ namespace {
         }
 
         int timeoutMs = msToNextTick(secondsClock() ? 1000 : 60000);
+        if (mayRest()) {
+          const auto untilRest = std::chrono::ceil<std::chrono::milliseconds>(
+              m_lastInput + kRestAfter - std::chrono::steady_clock::now()
+          );
+          timeoutMs = std::min(timeoutMs, static_cast<int>(std::max<std::int64_t>(0, untilRest.count())));
+        }
+        if (const int timer = TimerManager::instance().pollTimeoutMs(); timer >= 0) {
+          timeoutMs = std::min(timeoutMs, timer);
+        }
         if (m_systemBusPoll != nullptr) {
           const int busTimeout = m_systemBusPoll->pollTimeoutMs();
           if (busTimeout >= 0 && (timeoutMs < 0 || busTimeout < timeoutMs)) {
@@ -511,6 +532,10 @@ namespace {
         if (wl_display_dispatch_pending(display) < 0) {
           kLog.error("Wayland dispatch failed");
           return 1;
+        }
+        TimerManager::instance().tick();
+        if (mayRest() && std::chrono::steady_clock::now() - m_lastInput >= kRestAfter) {
+          setAwake(false);
         }
         for (auto& view : m_views) {
           view->keyboard.tick();
@@ -803,6 +828,12 @@ namespace {
         if (const auto path = m_config.wallpaperFor(view.connector)) {
           if (wallpaper->load(renderer, *path) == ImageLoad::Failed) {
             kLog.warn("cannot load wallpaper {}", *path);
+          } else if (pictureLayout()) {
+            view.wallpaperPath = *path;
+            if (view.front.load(*path)) {
+              const DepthMask& small = *view.front.mask();
+              view.luma = rgbaLumaGrid(small.pixels, small.width, small.height);
+            }
           }
         }
         view.wallpaper = static_cast<Image*>(view.root->addChild(std::move(wallpaper)));
@@ -813,8 +844,19 @@ namespace {
           startRyokuLive(view);
         } else {
           view.auth.build(*view.root, view.animations);
+          view.auth.setOnUnlockShown([this, raw = &view] {
+            raw->clockGlass.fade(*raw->surface, raw->auth);
+            // An accepted login takes the row away with the column (playAccepted).
+            if (!m_exiting) {
+              raw->chrome.setShown(pictureLayout() ? raw->auth.unlockShown() : 1.0F);
+            }
+          });
+          view.auth.eye().setOnMove([surface = view.surface.get()] { surface->requestRedraw(); });
         }
         view.chrome.build(*view.root);
+        if (view.ryoku == nullptr) {
+          view.auth.setUnlocking(m_awake, true);
+        }
         view.keyboard.attach(
             *view.root, view.animations,
             {
@@ -860,21 +902,22 @@ namespace {
           : m_password.empty()                                                 ? AuthColumn::Trailing::None
                                                                                : AuthColumn::Trailing::Go;
       state.inputOff = !m_greetd.isConnected();
-      state.hint = m_hint.empty() ? i18n::tr("auth.greeter.session") : m_hint;
+      const bool picture = pictureLayout();
+      // The Picture layout says only what there is to say: the session is in its row.
+      state.hint = m_hint.empty() && !picture ? i18n::tr("auth.greeter.session") : m_hint;
       state.hintError = m_hintError;
       state.glanceHint = i18n::tr("auth.greeter.press-key");
-      fillAuthClock(
-          state,
-          {.style = m_config.clockStyle,
-           .h24 = m_config.clockFormat24h,
-           .seconds = m_config.clockSeconds,
-           .axes = m_config.clockAxes,
-           .color = m_config.clockColor,
-           .material = m_config.clockMaterial,
-           .frost = m_config.clockFrost,
-           .motion = clockMotion()},
-          m_config.clockInkFrom, m_config.clockInkTo
-      );
+      const AuthClockOptions clock{
+          .style = m_config.clockStyle,
+          .h24 = m_config.clockFormat24h,
+          .seconds = m_config.clockSeconds,
+          .axes = m_config.clockAxes,
+          .color = m_config.clockColor,
+          .material = m_config.clockMaterial,
+          .frost = m_config.clockFrost,
+          .motion = clockMotion()
+      };
+      fillAuthClock(state, clock, m_config.clockInkFrom, m_config.clockInkTo);
       // The logo and the greeting play once per display when the login screen first shows it.
       fillAuthGreeting(
           state,
@@ -887,13 +930,20 @@ namespace {
            .play = m_config.greetingOnStartup ? 1U : 0U}
       );
       fillAuthLogo(state, {.enabled = m_config.logo, .motion = !m_powerSaver, .peeks = true, .play = 1});
-      state.status = m_status;
-      if (m_wayland.keyboardLayoutNames().size() > 1) {
+      // The Picture layout has no logo for the A to look out of: the eye looks over the screen's edges, as on the lock.
+      state.eye = picture && m_config.logo;
+      state.eyeIdle = !m_powerSaver;
+      state.eyeArrivals = 1;
+      if (picture) {
+        state.logo = false;
+      } else {
+        state.status = m_status;
+      }
+      if (!picture && m_wayland.keyboardLayoutNames().size() > 1) {
         state.status.layoutLabel = m_wayland.currentKeyboardLayoutName();
       }
       AuthPlacementInput input{
-          // The login screen has no Picture layout yet.
-          .layout = m_config.layout == "picture" ? AuthLayout::Centered : authLayoutFromName(m_config.layout),
+          .layout = authLayoutFromName(m_config.layout),
           .sw = w,
           .sh = h,
           .scale = m_config.uiScale,
@@ -905,14 +955,97 @@ namespace {
       input.clockSize = clockSizeFor(m_config.clockSize);
       input.clockFill = clockFillsSpace(m_config.clockSize);
       input.clockLines = std::max<int>(1, static_cast<int>(state.clockLines.size()));
+      const ClockBackdrop backdrop{
+          .wallpaper = picture ? view.wallpaperPath : std::string{},
+          .view = {.screenWidth = w, .screenHeight = h, .fillMode = WallpaperFillMode::Crop},
+      };
+      LumaGrid luma;
+      if (picture) {
+        if (const DepthMask* small = view.front.mask(); small != nullptr) {
+          luma = lumaGridOnScreen(
+              view.luma, small->width, small->height, {.width = static_cast<int>(w), .height = static_cast<int>(h)}
+          );
+        }
+        placeTime(
+            view, renderer, state, clock,
+            {.backdrop = backdrop,
+             .luma = luma,
+             .sw = w,
+             .sh = h,
+             .scale = m_config.uiScale,
+             .size = input.clockSize * m_config.uiScale}
+        );
+        input.spot = view.spot;
+      }
       view.auth.setState(std::move(state));
-      const AuthPlacement place = placeAuth(input);
+      AuthPlacement place = placeAuth(input);
+      if (place.columnRests) {
+        place.footShade = pictureFootShade(place, luma, w, h, m_config.uiScale);
+      }
       view.auth.layout(renderer, place, w, m_config.uiScale);
-      view.clockGlass.sync(m_wayland, *view.surface, renderer, view.auth);
+      view.clockGlass.sync(m_wayland, *view.surface, renderer, view.auth, backdrop);
       view.chrome.setVisible(place.chrome);
       view.chrome.setState(chromeState(view));
       view.chrome.layout(renderer, w, h, m_config.uiScale, input.keyboardTop, view.keyboard.width(w, h, m_config.uiScale));
       view.keyboard.layout(renderer, w, h, m_config.uiScale);
+    }
+
+    [[nodiscard]] bool pictureLayout() const {
+      return !ryokuTheme() && authLayoutFromName(m_config.layout) == AuthLayout::Picture;
+    }
+
+    // Where the time goes in the picture, once for a picture, a screen and a date; the clock takes the look that goes
+    // with the place.
+    static void placeTime(
+        OutputView& view, Renderer& renderer, ClockState& state, const AuthClockOptions& options, const ClockWant& want
+    ) {
+      if (std::string key = std::format("{}x{} {} {}", want.sw, want.sh, want.size, state.date);
+          key != view.placedFor && want.sw > 0.0F && want.sh > 0.0F) {
+        view.placedFor = std::move(key);
+        ClockSearch search = clockSearch(renderer, state, options, want);
+        view.spot = placeClock(view.front.mask(), want, search);
+        view.clockLooks = std::move(search.looks);
+      }
+      if (view.spot.cut > 0 && view.spot.cut < view.clockLooks.size()) {
+        state.clockWeight = view.clockLooks[view.spot.cut].weight;
+        state.clockVariations = view.clockLooks[view.spot.cut].variations;
+      }
+    }
+
+    // Picture layout: any input brings the password field and the row; they go after 10 s without any, or on Escape,
+    // unless something is typed or there is something to say.
+    void setAwake(bool awake) {
+      if (!pictureLayout() || m_exiting || m_awake == awake) {
+        return;
+      }
+      m_awake = awake;
+      if (!awake) {
+        closeMenu();
+      }
+      for (auto& view : m_views) {
+        if (!awake) {
+          view->chrome.dropFocus();
+          view->keyboard.setOpen(false);
+        }
+        if (view->built) {
+          view->auth.setUnlocking(awake);
+        }
+      }
+      relayout();
+    }
+
+    [[nodiscard]] bool mayRest() const {
+      return m_awake
+          && m_password.empty()
+          && m_hint.empty()
+          && m_phase != Phase::Posting
+          && m_phase != Phase::Starting;
+    }
+
+    void closeMenu() {
+      m_menu = AuthChrome::Menu::None;
+      m_menuView = nullptr;
+      m_hover = -1;
     }
 
     // greetd is strictly one request, one reply: Creating -> (Waiting) -> Posting -> Starting, or Cancelling -> Creating
@@ -934,6 +1067,10 @@ namespace {
       m_hint = std::move(hint);
       m_hintError = error;
       m_hintUntilPrompt = false;
+      if (!m_hint.empty()) {
+        m_lastInput = std::chrono::steady_clock::now();
+        setAwake(true);
+      }
       relayout();
     }
 
@@ -999,6 +1136,11 @@ namespace {
       for (auto& view : m_views) {
         view->auth.finishIntro();
       }
+      setAwake(true);
+      if (onChromeKey(event)) {
+        relayout();
+        return;
+      }
       if (event.sym == XKB_KEY_Return || event.sym == XKB_KEY_KP_Enter) {
         submit();
       } else if (event.sym == XKB_KEY_BackSpace) {
@@ -1009,10 +1151,13 @@ namespace {
           m_password.pop_back();
         }
       } else if (event.sym == XKB_KEY_Escape && m_menu != AuthChrome::Menu::None) {
-        m_menu = AuthChrome::Menu::None;
+        closeMenu();
       } else if (event.sym == XKB_KEY_Escape) {
         wipe(m_password);
         m_submitQueued = false;
+        if (mayRest()) {
+          setAwake(false);
+        }
       } else if (event.utf32 >= 0x20 && event.utf32 != 0x7F && m_password.size() + 4 <= kPasswordCapacity) {
         appendUtf8(m_password, event.utf32);
       } else {
@@ -1022,6 +1167,40 @@ namespace {
         startRyokuLive(*view);
       }
       relayout();
+    }
+
+    // Tab and the keys of the focused control or the open menu, on the screen the pointer was on last. True: the key was
+    // theirs, and Enter on a button never sends the password.
+    bool onChromeKey(const KeyboardEvent& event) {
+      OutputView* view = m_pointerView != nullptr ? m_pointerView : m_views.empty() ? nullptr : m_views.front().get();
+      constexpr std::uint32_t kChord = KeyMod::Ctrl | KeyMod::Alt | KeyMod::Super;
+      if (view == nullptr || view->ryoku != nullptr || (event.modifiers & kChord) != 0) {
+        return false;
+      }
+      const AuthChrome::KeyAnswer answer = view->chrome.key(event.sym, event.modifiers);
+      switch (answer.result) {
+      case AuthChrome::KeyResult::Ignored:
+        return false;
+      case AuthChrome::KeyResult::Used:
+        if (answer.hit.target == AuthChrome::Target::Item) {
+          m_hover = answer.hit.index;
+        }
+        break;
+      case AuthChrome::KeyResult::Press:
+        // Holding Enter down does not walk through a menu.
+        if (!event.repeat) {
+          pressChrome(*view, answer.hit);
+          // The first item is the one that Enter takes next.
+          m_hover = m_menu == AuthChrome::Menu::None ? -1
+              : m_menu == AuthChrome::Menu::People   ? view->chrome.firstPerson()
+                                                     : 0;
+        }
+        break;
+      case AuthChrome::KeyResult::Close:
+        closeMenu();
+        break;
+      }
+      return true;
     }
 
     [[nodiscard]] std::string displayName(const std::string& login) const {
@@ -1115,6 +1294,17 @@ namespace {
       }
       state.keyboard = m_config.keyboard;
       state.keyboardOpen = view.keyboard.open();
+      if (pictureLayout()) {
+        state.row = true;
+        state.batteryLow = !m_status.batteryLow.empty();
+        state.batteryGlyph = m_status.batteryGlyph;
+        state.batteryText = m_status.batteryText;
+        state.networkGlyph = m_status.networkGlyph;
+        state.layoutSwitches = false;
+        if (m_wayland.keyboardLayoutNames().size() > 1) {
+          state.layoutLabel = m_wayland.currentKeyboardLayoutName();
+        }
+      }
       if (&view != m_menuView) {
         return state;
       }
@@ -1156,6 +1346,7 @@ namespace {
     }
 
     bool keyboardPress(OutputView& view, OskModel::Contact contact, float x, float y) {
+      setAwake(true);
       if (view.chrome.hitTest(x, y).target != AuthChrome::Target::None || !view.keyboard.press(contact, x, y)) {
         return false;
       }
@@ -1177,6 +1368,7 @@ namespace {
       const auto y = static_cast<float>(event.sy);
       switch (event.phase) {
       case TouchEvent::Phase::Down:
+        m_lastInput = std::chrono::steady_clock::now();
         return keyboardPress(*view, event.id, x, y);
       case TouchEvent::Phase::Motion:
         view->keyboard.move(event.id, x, y);
@@ -1204,9 +1396,18 @@ namespace {
         if (m_pointerView != nullptr) {
           m_pointerView->keyboard.move(OskModel::kMouse, m_pointerX, m_pointerY);
         }
-        if (event.type == PointerEvent::Type::Motion && !m_pointerMoved) {
-          m_pointerMoved = true;
-          relayout();
+        if (event.type == PointerEvent::Type::Motion) {
+          setAwake(true);
+          if (!m_pointerMoved) {
+            m_pointerMoved = true;
+            relayout();
+          }
+        }
+        if (m_pointerView != nullptr && m_pointerView->ryoku == nullptr) {
+          m_pointerView->auth.eye().lookAt(m_pointerX, m_pointerY);
+          if (m_pointerView->chrome.pointAt(m_pointerX, m_pointerY)) {
+            relayout();
+          }
         }
         if (m_pointerView != nullptr && m_pointerView == m_menuView) {
           const auto hit = m_pointerView->chrome.hitTest(m_pointerX, m_pointerY);
@@ -1245,11 +1446,16 @@ namespace {
           && m_pointerView->auth.capsule().contains(m_pointerX, m_pointerY)) {
         m_pointerView->keyboard.setOpen(true);
       }
-      const auto hit = m_pointerView->chrome.hitTest(m_pointerX, m_pointerY);
-      const auto toggle = [this](AuthChrome::Menu menu) {
-        const bool same = m_menu == menu && m_menuView == m_pointerView;
+      m_pointerView->chrome.dropFocus();
+      pressChrome(*m_pointerView, m_pointerView->chrome.hitTest(m_pointerX, m_pointerY));
+      relayout();
+    }
+
+    void pressChrome(OutputView& view, AuthChrome::Hit hit) {
+      const auto toggle = [this, &view](AuthChrome::Menu menu) {
+        const bool same = m_menu == menu && m_menuView == &view;
         m_menu = same ? AuthChrome::Menu::None : menu;
-        m_menuView = same ? nullptr : m_pointerView;
+        m_menuView = same ? nullptr : &view;
         m_hover = -1;
       };
       switch (hit.target) {
@@ -1268,7 +1474,7 @@ namespace {
       case AuthChrome::Target::Keyboard:
         m_menu = AuthChrome::Menu::None;
         m_menuView = nullptr;
-        m_pointerView->keyboard.toggle();
+        view.keyboard.toggle();
         break;
       case AuthChrome::Target::Item:
         pickItem(hit.index);
@@ -1281,7 +1487,6 @@ namespace {
         m_menuView = nullptr;
         break;
       }
-      relayout();
     }
 
     void pickItem(int index) {
@@ -1473,6 +1678,9 @@ namespace {
     bool m_ringPlaying = false;
     ProcessPollSource m_processPoll{process::AsyncProcessManager::instance()};
     std::chrono::steady_clock::time_point m_lastInput = std::chrono::steady_clock::now();
+    // Picture layout: the password field and the row show.
+    bool m_awake = false;
+    static constexpr std::chrono::seconds kRestAfter{10};
     // The power-saver profile is active: the clock motion stops, as on the lock screen.
     bool m_powerSaver = false;
     int m_hover = -1;

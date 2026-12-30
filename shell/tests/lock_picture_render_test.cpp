@@ -6,7 +6,7 @@
 #include "shell/auth/auth_clock.h"
 #include "shell/auth/auth_column.h"
 #include "shell/auth/auth_layout.h"
-#include "shell/auth/clock_placer.h"
+#include "shell/auth/clock_search.h"
 #include "tests/test_check.h"
 #include "tests/test_main.h"
 #include "ui/style.h"
@@ -128,7 +128,7 @@ TEST_MAIN(lock_picture_render) {
     Renderer& renderer = target.renderer();
     const SpotScene on = scene(one.sw, one.sh, one.luma, one.front);
     ClockState look = clockState("10:09");
-    const ClockPlacer::Search search = ClockPlacer::search(renderer, look, kClock, {.sw = one.sw, .sh = one.sh});
+    const ClockSearch search = clockSearch(renderer, look, kClock, {.sw = one.sw, .sh = one.sh});
     const auto from = std::chrono::steady_clock::now();
     const ClockSpot spot = search.run(on, {});
     const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - from);
