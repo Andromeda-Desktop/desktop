@@ -240,11 +240,12 @@ Two designs, picked in Settings; each in two looks. A new user starts on Deck in
   letter keys, 52 across on Deck and 48 on Pocket, and pills for the wide ones; on Deck they stand in straight columns.
 
 Keys: flat, on one sheet of glass, with no line, light or shadow of their own. Letters and digits have one fill, the
-other keys a quieter one, and only Enter and a key that is on (Shift, Caps Lock, Ctrl, Fn) take the accent. One legend a
-key, centred: what the key types now. Only a key with two letters of a script without capitals (Nepali) has the second
-one small in its corner. Legends come from the user's own keyboard layout, never from a table of our own. While Ctrl is
-on, the letters show what they do (Copy, Paste). A held Nepali letter opens a ring of its vowel signs, radius 108. The
-case scales with `ui_scale`, to the output's width less 8 on each side and to half its height at most.
+other keys a quieter one, Enter among them (user, 2026-12-30), and only a key that is on (Shift, Caps Lock, Ctrl, Fn)
+takes the accent. One legend a key, centred: what the key types now. Only a key with two letters of a script without
+capitals (Nepali) has the second one small in its corner. Legends come from the user's own keyboard layout, never from a
+table of our own. While Ctrl is on, the letters show what they do (Copy, Paste). A held Nepali letter opens a ring of its
+vowel signs, radius 108. The case scales with `ui_scale`, to the output's width less 8 on each side and to half its
+height at most.
 
 Deck has no row of function keys: Fn, for one key or locked by two taps, turns 1 to = into F1 to F12, Esc into the key
 left of 1, Backspace into Del, and the left and right arrows into Home and End. No key moves when it is tapped. Pocket

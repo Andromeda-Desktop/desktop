@@ -1158,10 +1158,11 @@ namespace andromeda {
              std::pair{XKB_KEY_r, "read-aloud"},
              std::pair{XKB_KEY_l, "captions-toggle"},
              std::pair{XKB_KEY_v, "dictate-toggle"},
+             std::pair{XKB_KEY_k, "on-screen-keyboard-toggle"},
          }) {
-      auto& speech = add(KeybindAction::Shell, key, WLR_MODIFIER_ALT);
-      speech.payload = SpawnArg{.command = command};
-      speech.repeat = false;
+      auto& help = add(KeybindAction::Shell, key, WLR_MODIFIER_ALT);
+      help.payload = SpawnArg{.command = command};
+      help.repeat = false;
     }
     // Copies the text of a part of the screen.
     auto& copyText = add(KeybindAction::Shell, XKB_KEY_c, WLR_MODIFIER_SHIFT);

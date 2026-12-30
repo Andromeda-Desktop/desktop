@@ -150,6 +150,7 @@ namespace settings {
         {"lockscreen.fingerprint", "sign-in"},
         {"lockscreen.allow_empty_password", "sign-in"},
         {"on_screen_keyboard.", "accessibility"},
+        {"widget.on_screen_keyboard.", "accessibility"},
         {"andromeda.appearance.increase_contrast", "accessibility"},
         {"andromeda.appearance.reduce_transparency", "accessibility"},
         {"andromeda.appearance.reduce_motion", "accessibility"},

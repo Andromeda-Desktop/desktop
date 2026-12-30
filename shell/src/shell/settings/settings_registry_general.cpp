@@ -28,8 +28,10 @@
 #include "shell/color_spec_picker.h"
 #include "shell/hot_corners/hot_corners_settings_schema.h"
 #include "shell/osk/osk_settings_schema.h"
+#include "shell/settings/bar_shown_lanes.h"
 #include "shell/settings/duration_choices.h"
 #include "shell/settings/settings_choices.h"
+#include "shell/settings/settings_content_common.h"
 #include "wallpaper/wallpaper_paths.h"
 #include "wallpaper/wallpaper_settings_schema.h"
 #include "system/sysmon_threshold_profile.h"
@@ -709,6 +711,29 @@ namespace settings {
     );
     const std::size_t firstKeyboardRow = entries.size();
     appendGroup(entries, keyboardRows, "on-screen-keyboard");
+    if (env.compositorSettings != nullptr) {
+      const std::string key = shortcutFor(*env.compositorSettings, "shell:on-screen-keyboard-toggle");
+      if (!key.empty()) {
+        entries[firstKeyboardRow].subtitle = tr("settings.accessibility.screen-keyboard-key", "key", key);
+      }
+    }
+    // A bar that the user took the button off has nothing to show or hide.
+    if (std::ranges::any_of(bars(cfg), [&cfg](const BarConfig& bar) {
+          return barHas(cfg, {"bar", bar.name, "end"}, "on_screen_keyboard");
+        })) {
+      const auto& widgets = cfg.features.get<BarWidgets>().byName;
+      const auto widget = widgets.find("on_screen_keyboard");
+      SelectSetting button = plainSelect(
+          {{"touch", "settings.widgets.options.touch-screen"}, {"always", "settings.widgets.options.always"}},
+          widget != widgets.end() ? widget->second.getString("show", "touch") : "touch"
+      );
+      button.segmented = true;
+      entries.push_back(makeEntry(
+          SettingsSection::Desktop, "on-screen-keyboard", tr("settings.accessibility.screen-keyboard-button"), {},
+          {"widget", "on_screen_keyboard", "show"}, std::move(button),
+          "on-screen keyboard button system bar touch screen always"
+      ));
+    }
     // Off, the rows under the switch have nothing to change.
     for (std::size_t i = firstKeyboardRow + 1; i < entries.size(); ++i) {
       entries[i].visibleWhen = [](const Config& conf) { return onScreenKeyboardSettings(conf).enabled; };

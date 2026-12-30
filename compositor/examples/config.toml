@@ -184,6 +184,8 @@ numlock_toggle = true
 "Mod+Alt+R" = { action = "shell:read-aloud", repeat = false }
 "Mod+Alt+L" = { action = "shell:captions-toggle", repeat = false }
 "Mod+Alt+V" = { action = "shell:dictate-toggle", repeat = false }
+# The on-screen keyboard, also on a computer without a touch screen.
+"Mod+Alt+K" = { action = "shell:on-screen-keyboard-toggle", repeat = false }
 # Copy the text of a part of the screen.
 "Mod+Shift+C" = { action = "shell:copy-text", repeat = false }
 # Zoom, also on the lock screen.

@@ -4074,6 +4074,8 @@
       "remove": "Remove",
       "try-again": "Try again",
       "read-footnote": "Select text in any app and press {key} to hear it. Press it again to stop.",
+      "screen-keyboard-button": "Its button in the System Bar",
+      "screen-keyboard-key": "{key} opens and closes it. The lock and login screens have a button for it",
       "captions-footnote": "{key} turns captions on or off. They are made on this computer and are never saved.",
       "captions-private-footnote": "Captions are made on this computer and are never saved.",
       "typing-footnote": "{key} starts and stops Voice Typing. It is done on this computer and nothing is saved.",

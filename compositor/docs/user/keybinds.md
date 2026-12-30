@@ -42,6 +42,7 @@ The packaged starting configuration ([`examples/config.toml`](https://github.com
 | Mod+Shift+Period       | Consume right                               |
 | Mod+Period             | Open the Files Shelf                        |
 | Mod+Alt+Period         | Open the emoji picker                       |
+| Mod+Alt+K              | Open or close the on-screen keyboard        |
 | Mod+R / Mod+F          | Cycle width / toggle fullscreen             |
 | Mod+T                  | Toggle floating for the focused window      |
 | Mod+P                  | Toggle pin for the focused window           |
