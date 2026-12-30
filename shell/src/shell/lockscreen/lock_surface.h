@@ -18,6 +18,7 @@
 #include "shell/auth/auth_clock.h"
 #include "shell/auth/auth_column.h"
 #include "shell/auth/clock_glass_sync.h"
+#include "shell/auth/clock_placer.h"
 #include "shell/auth/clock_style.h"
 #include "shell/auth/ryoku_auth_scene.h"
 #include "shell/lockscreen/lock_alert.h"
@@ -272,6 +273,7 @@ private:
   void layoutCoverOnly(std::uint32_t width, std::uint32_t height);
   void layoutTransitionCover();
   void syncTransitionCover();
+  void syncClockShown();
   void cancelTransitionAnimation();
   void beginEnterAnimation();
   void notifyTransitionStateChanged();
@@ -309,8 +311,11 @@ private:
       RyokuScene& ryoku, Renderer& renderer, float sw, float sh, const lockscreen_login_box::LoginBoxStyle& style
   );
   void layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer, float sw, float sh);
-  [[nodiscard]] bool glanceLayout() const;
-  // Any input on the surface: Glance unlocks on it; an unlock that runs stays.
+  // The layout as set; the auth column goes by it.
+  [[nodiscard]] AuthLayout authLayout() const;
+  // The column shows only while the user unlocks (Glance, Picture).
+  [[nodiscard]] bool columnRests() const;
+  // Any input on the surface: a column that rests comes; an unlock that runs stays.
   void noteInput();
   // The column and the blur go in (rulebook 9.15), and out again after 10 s idle with an empty field.
   void startUnlocking();
@@ -420,6 +425,10 @@ private:
   std::variant<AndromedaScene, RyokuScene> m_scene;
   ClockDepth m_clockDepth{WallpaperDepth::defaultCacheDir()};
   ClockGlassSync m_clockGlass{&m_clockDepth};
+  // Picture layout: where the time goes in the wallpaper.
+  ClockPlacer m_clockPlacer{WallpaperDepth::defaultCacheDir()};
+  // The clock has no place yet, or what stands in front of it there is not cut yet.
+  bool m_clockUnplaced = false;
   bool m_liveWallpaper = false;
   // The wallpaper is sharp until the user unlocks, then blurred along the column's motion (rulebook 9.15).
   bool m_restsSharp = false;
@@ -469,6 +478,8 @@ private:
   // The black over the wallpaper at rest and unlocked; the overlay moves between them with the column.
   BackdropDim m_restDim;
   BackdropDim m_unlockDim;
+  // The column has something to say that the user must see at rest (a refused password, a locked reader).
+  bool m_columnTells = false;
   // The locked screen has shown a dim made for its picture: later changes glide.
   bool m_dimShown = false;
   float m_regularContentScale = 1.0F;

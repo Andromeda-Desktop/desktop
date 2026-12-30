@@ -17,7 +17,7 @@ class LockEditorBar {
 public:
   enum class Segment { Slots, Free, Wallpaper, Layout, Theme };
   static constexpr int kSegments = 5;
-  static constexpr int kLayouts = 4;
+  static constexpr int kLayouts = 5;
   static constexpr int kThemes = 2;
 
   enum class Target { None, Segment, Snap, Done, LayoutCard, ThemeChip, Panel, Bar };
@@ -41,7 +41,7 @@ public:
     bool operator==(const State&) const = default;
   };
 
-  static constexpr std::array<const char*, kLayouts> kLayoutNames{"centered", "glance", "split", "minimal"};
+  static constexpr std::array<const char*, kLayouts> kLayoutNames{"centered", "glance", "split", "minimal", "picture"};
   static constexpr std::array<const char*, kThemes> kThemeNames{"andromeda", "ryoku"};
 
   void build(Node& root);
