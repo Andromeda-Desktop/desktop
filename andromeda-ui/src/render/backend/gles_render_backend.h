@@ -18,6 +18,7 @@
 #include "render/programs/image_program.h"
 #include "render/programs/quad_program.h"
 #include "render/programs/rect_program.h"
+#include "render/programs/sakura_program.h"
 #include "render/programs/screen_corner_program.h"
 #include "render/programs/shader_scene_program.h"
 #include "render/programs/spinner_program.h"
@@ -132,6 +133,7 @@ public:
   void drawTextureShader(const TextureShaderDraw& draw) override;
   void drawGalaxy(const GalaxyDraw& draw) override;
   void drawLiveScene(const LiveSceneDraw& draw) override;
+  void drawLiveArt(const LiveArtDraw& draw) override;
   void drawFullscreenTexture(TextureId texture, bool flipY) override;
   void drawFullscreenTint(Color color) override;
   void drawFramebufferBlur(
@@ -218,6 +220,7 @@ private:
   TextureShaderProgram m_textureShaderProgram;
   GalaxyProgram m_galaxyProgram;
   LiveSceneProgram m_liveSceneProgram;
+  SakuraProgram m_sakuraProgram;
   BlurProgram m_blurProgram;
   ShaderProgram m_fullscreenTextureProgram;
   ShaderProgram m_fullscreenTintProgram;

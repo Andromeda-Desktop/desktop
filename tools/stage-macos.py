@@ -18,7 +18,7 @@ from app_definition import APPS, definition, require
 
 TOOLS = Path(__file__).resolve().parent
 TOOLKIT_ASSETS = TOOLS.parent / "andromeda-ui/assets"
-TOOLKIT_IGNORE = shutil.ignore_patterns("*-wallpaper.png")
+TOOLKIT_IGNORE = shutil.ignore_patterns("*-wallpaper.png", "live")
 UTI = {"audio/mpeg": "public.mp3", "video/mp4": "public.mpeg-4"}
 
 

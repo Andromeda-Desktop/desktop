@@ -917,7 +917,7 @@ void WallpaperPanel::syncPreview(Renderer& renderer) {
   if (m_previewFolder != nullptr) {
     m_previewFolder->setText(
         path.empty() || path.starts_with(wire::kColorPrefix) ? std::string{}
-            : std::filesystem::path(path) == wallpaper_library::bundled()
+            : wallpaper_library::isOurs(path)
             ? i18n::tr("wallpaper.panel.comes-with")
             : FileUtils::contractUserPath(std::filesystem::path(path).parent_path())
     );
