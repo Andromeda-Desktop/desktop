@@ -90,9 +90,6 @@ public:
 
 private:
   [[nodiscard]] static std::string key(const std::filesystem::path& file);
-  void save() const;
 
   std::string m_file;
-  std::vector<std::string> m_done;
-  std::string m_newer; // a newer version's entries of the log, as a JSON list
 };

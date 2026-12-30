@@ -448,6 +448,8 @@ private:
   void updatePipProgress();
   [[nodiscard]] std::unique_ptr<Node> buildContent(Renderer& renderer, float width, float height);
   [[nodiscard]] static std::string resumeKey(const std::string& path);
+  // keepPerFile (per_file_state.h) on the app's state, ordered by the watch history.
+  void keepForFile(const std::string& pointer, nlohmann::json value);
 
   [[nodiscard]] MpvPlayer& mpv() noexcept { return m_session.engine(); }
   [[nodiscard]] const MpvPlayer& mpv() const noexcept { return m_session.engine(); }

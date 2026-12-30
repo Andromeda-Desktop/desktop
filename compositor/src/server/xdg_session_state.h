@@ -67,9 +67,6 @@ namespace andromeda {
         && (to == SessionEntryState::Configured || to == SessionEntryState::Tracking);
   }
 
-  // The format of the window list crash restore reads (session.json).
-  inline constexpr int kWindowListVersion = 1;
-
   // The window list to write; one that is there and is of another version is kept as .broken before the first write.
   [[nodiscard]] StateFile openWindowList(std::filesystem::path path);
 

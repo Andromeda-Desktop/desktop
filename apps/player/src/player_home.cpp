@@ -319,7 +319,7 @@ void PlayerWindow::videoMenu(const std::filesystem::path& video, float sceneX, f
       return;
     }
     m_app.forgetWatched(path);
-    m_app.state().set(resumeKey(path), nullptr);
+    keepForFile(resumeKey(path), nullptr);
     watch(video);
   });
 }

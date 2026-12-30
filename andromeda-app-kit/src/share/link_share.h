@@ -67,6 +67,7 @@ public:
   void watch(const std::string& transferId, Transfer transfer);
   // The sentence for a TransferFinished status; empty for "done".
   [[nodiscard]] static std::string outcome(const std::string& status, const std::string& phone);
+  // Opens the files on BlockingPool, then sends; destroyed before that, it sends nothing.
   // done(transfer id, error): error empty on success (the phone then asks to accept the transfer).
   void send(const std::string& deviceId, const std::vector<std::filesystem::path>& files,
             std::function<void(const std::string& transferId, const std::string& error)> done);

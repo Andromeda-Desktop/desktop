@@ -112,6 +112,9 @@ TEST_MAIN(wallpaper_library) {
   // The added ones as the chosen folder are listed once; a folder that is gone takes nothing else along.
   TEST_CHECK(scan(scanner, kept).folder.empty());
   TEST_CHECK(lists(scan(scanner, kept).pictures(), kept / "sea.png"));
+  // Also when it is chosen by another name.
+  fs::create_directory_symlink(kept, root / "kept-link");
+  TEST_CHECK(scan(scanner, root / "kept-link").folder.empty());
   TEST_CHECK(lists(scan(scanner, root / "gone").pictures(), own));
 
   // The lock screen editor lists the same, by kind.

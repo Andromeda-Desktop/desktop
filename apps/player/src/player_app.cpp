@@ -4,6 +4,7 @@
 #include "cut_panel.h"
 #include "library_search.h"
 #include "library_sidebar.h"
+#include "per_file_state.h"
 #include "track_names.h"
 #include "track_panel.h"
 
@@ -1301,6 +1302,16 @@ std::string PlayerWindow::resumeKey(const std::string& path) {
   return out;
 }
 
+void PlayerWindow::keepForFile(const std::string& pointer, nlohmann::json value) {
+  keepPerFile(m_app.state(), pointer, std::move(value), [this] {
+    WatchedAt watched;
+    for (const WatchHistory::Entry& entry : m_app.m_watched.entries()) {
+      watched.emplace(resumeKey(entry.path).substr(std::string_view("/resume/").size()), entry.at);
+    }
+    return watched;
+  });
+}
+
 bool PlayerWindow::play(std::span<const std::string> paths, MpvPlayer::LoadMode mode) {
   if (paths.empty() || paths.front().empty()) {
     return false;
@@ -1456,9 +1467,9 @@ void PlayerWindow::saveResume() {
     }
   }
   if (done || song || r.position < kResumeMinimum) {
-    m_app.state().set(key, nullptr);
+    keepForFile(key, nullptr);
   } else {
-    m_app.state().set(key, {{"pos", r.position}, {"at", static_cast<std::int64_t>(std::time(nullptr))}});
+    keepForFile(key, {{"pos", r.position}, {"at", static_cast<std::int64_t>(std::time(nullptr))}});
   }
   kLog.debug("resume {} at {:.1f} s", r.path, r.position);
 }
@@ -2140,7 +2151,7 @@ void PlayerWindow::delaySubtitles(double delay) {
     return;
   }
   mpv().setSubtitleDelay(delay);
-  m_app.state().set(subtitleKey(), delay == 0.0 ? nlohmann::json(nullptr) : nlohmann::json(delay));
+  keepForFile(subtitleKey(), delay == 0.0 ? nlohmann::json(nullptr) : nlohmann::json(delay));
   kLog.debug("subtitles: {:.1f} s later", delay);
 }
 
@@ -3334,10 +3345,9 @@ const MusicTrack* PlayerWindow::trackOf(const std::string& path) const {
 }
 
 void PlayerWindow::readLoose(const std::string& path) {
-  std::error_code localError;
   // A local file outside the library: its tags and its cover are looked up once per file (headers only) on a worker,
-  // since that writes the cover cache. A URL never is: an http read has no timeout.
-  if (m_loosePath == path || !path.starts_with('/') || !std::filesystem::is_regular_file(path, localError)) {
+  // where the look at it can hang and the cover cache is written. A URL never is: an http read has no timeout.
+  if (m_loosePath == path || !path.starts_with('/')) {
     return;
   }
   m_loosePath = path;
@@ -3346,7 +3356,8 @@ void PlayerWindow::readLoose(const std::string& path) {
       path, m_alive,
       [path, cache = std::filesystem::path(g_get_user_cache_dir()) / "andromeda/player/art"] {
         Loose found;
-        if (MusicLibrary::readTags(path, found.track)) {
+        std::error_code localError;
+        if (std::filesystem::is_regular_file(path, localError) && MusicLibrary::readTags(path, found.track)) {
           MusicAlbum single{.title = found.track.album, .artist = found.track.artist, .tracks = {0}};
           MusicLibrary::findArt(single, {found.track}, cache);
           found.art = single.art;

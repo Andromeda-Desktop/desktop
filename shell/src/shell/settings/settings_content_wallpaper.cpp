@@ -676,8 +676,8 @@ namespace settings {
     if (pictures.empty() && !complete) {
       shown = sentence(i18n::tr("wallpaper.panel.loading"), scale);
     } else if (pictures.empty()) {
-      std::error_code ec;
-      const bool missing = !std::filesystem::is_directory(directory, ec);
+      const WallpaperScanResult* seen = picker.scanner.cached(directory, subfolders);
+      const bool missing = seen == nullptr || !seen->stamp.directory;
       shown = sentence(
           i18n::tr(
               missing ? "settings.schema.wallpaper.picture.missing-folder"

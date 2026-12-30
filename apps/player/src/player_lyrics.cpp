@@ -233,7 +233,7 @@ void PlayerWindow::lookUpLyrics() {
 }
 
 void PlayerWindow::shiftLyrics(double shift) {
-  m_app.state().set(lyricsKey(), std::abs(shift) < 0.05 ? nlohmann::json(nullptr) : nlohmann::json(shift));
+  keepForFile(lyricsKey(), std::abs(shift) < 0.05 ? nlohmann::json(nullptr) : nlohmann::json(shift));
   m_lyrics.content.shift = shift;
   updateLyrics();
 }

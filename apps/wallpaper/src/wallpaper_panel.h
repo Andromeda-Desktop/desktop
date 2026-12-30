@@ -89,6 +89,8 @@ private:
   void syncFlattenButton();
   // Shows the state view (no shell, loading, empty, no matches, no favourites, missing folder) in place of the grid.
   void syncStateView();
+  // As the last scan saw it: no file call on the UI thread.
+  [[nodiscard]] bool folderGone(const std::filesystem::path& dir) const;
   void refreshVisibleEntries();
   void refreshScan();
   void onScanComplete();
