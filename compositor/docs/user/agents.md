@@ -2,15 +2,15 @@
 
 Andromeda can show its windows to an AI agent and run desktop actions for it. Any agent that speaks the [Model Context Protocol](https://modelcontextprotocol.io) works, with any model. Scripts can use the same actions from the command line.
 
-This is off until you turn it on:
+Nothing runs until an agent or a script connects. To turn this off for good:
 
 ```sh
-systemctl --user enable --now andromeda-agentd.socket
+systemctl --user mask --now andromeda-agentd.socket andromeda-agentd.service
 ```
 
 ## You decide what it may use
 
-An agent gets nothing until you answer. The first time it wants the desktop, a sheet asks where it may work:
+An agent cannot see into a window, click or type until you answer. The first time it wants the desktop, a sheet asks where it may work:
 
 | Choice           | What the agent gets                                        |
 | ---------------- | ---------------------------------------------------------- |
@@ -24,7 +24,7 @@ While an agent has access, its symbol and time are in the clock's pill. Click th
 
 While the screen is locked, an agent cannot read your windows. One with its own desktop goes on.
 
-> This guards against mistakes, not against a hostile program: an agent runs as you, so apps it opens and commands it runs in its own terminal can change your files. Scripts and `andromeda act` are not asked about.
+> This guards against mistakes, not against a hostile program: an agent runs as you, so apps it opens and commands it runs in its own terminal can change your files. Scripts and `andromeda act` are not asked about: they can list, focus, move and close windows and switch workspaces, but not see into a window, click or type.
 
 ## Connect an agent
 
