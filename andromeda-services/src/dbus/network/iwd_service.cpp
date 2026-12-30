@@ -75,6 +75,13 @@ namespace {
 
 } // namespace
 
+struct IwdService::RefreshPass {
+  ManagedObjects objects;
+  std::map<sdbus::ObjectPath, std::vector<OrderedNetwork>> ordered;
+  std::map<sdbus::ObjectPath, VariantMap> diagnostics;
+  std::size_t pending = 0; // station replies still out
+};
+
 IwdService::IwdService(SystemBus& bus, standalone_wireless::RadioSwitch radioSwitch)
     : m_bus(bus), m_radioSwitch(std::move(radioSwitch)) {
   if (!bus.nameHasOwner("net.connman.iwd")) {
@@ -162,13 +169,6 @@ void IwdService::subscribeObject(const std::string& path, const ObjectInterfaces
     kLog.debug("failed to subscribe IWD object {}: {}", Private{path}, e.what());
   }
 }
-
-struct IwdService::RefreshPass {
-  ManagedObjects objects;
-  std::map<sdbus::ObjectPath, std::vector<OrderedNetwork>> ordered;
-  std::map<sdbus::ObjectPath, VariantMap> diagnostics;
-  std::size_t pending = 0; // station replies still out
-};
 
 void IwdService::refresh() {
   if (m_refresh != nullptr) {

@@ -180,7 +180,7 @@ namespace {
 
 } // namespace
 
-LockSurface::LockSurface(WaylandConnection& connection, ConfigService* config) : WaylandSurface(connection), m_config(config) {
+LockSurface::LockSurface(WaylandConnection& connection, ConfigService* config) : WaylandSurface(connection), m_config(config), m_scene(AndromedaScene{}) {
   // The lock must cover the screen at once, even before its wallpaper or avatar decodes.
   skipFirstFrameHold();
   m_clockDepth.setOnReady([this] {
