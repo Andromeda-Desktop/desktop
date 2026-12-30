@@ -9,10 +9,22 @@ on:
       - tools/mac-manifest.sh
       - tools/repo-publish.sh
       - tools/repo-check.py
+      - tools/release-assets.sh
+      - tools/release-coordinated.sh
+      - tools/release-plan.sh
+      - tools/release-publish.sh
       - tools/release-ready.sh
+      - tools/repo-stable.sh
+      - tools/freeze-stable.sh
+      - tools/stable-e2e.sh
       - tools/tests/mac_manifest_test.sh
       - tools/tests/repo_publish_test.sh
+      - tools/tests/release_coordinated_test.sh
       - tools/tests/release_ready_test.sh
+      - tools/tests/stable_e2e_test.sh
+      - .github/workflows/promote-stable.yml
+      - .github/workflows/e2e.yml
+      - .github/workflows/package-install.yml
       - .github/workflows/check-publish.yml
   workflow_dispatch:
 
@@ -32,5 +44,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: sudo apt-get install -y -qq dpkg-dev apt-utils jq gnupg > /dev/null
       - run: tools/tests/mac_manifest_test.sh
-      - run: tools/tests/repo_publish_test.sh
+      - run: tools/tests/repo_publish_test.sh apt
       - run: tools/tests/release_ready_test.sh
+      - run: bash tools/tests/release_coordinated_test.sh
+      - run: bash tools/tests/stable_e2e_test.sh
+
+  arch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container: ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel
+    steps:
+      - run: pacman -Syu --noconfirm --needed git jq python gnupg zstd
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash tools/tests/repo_publish_test.sh arch
+      - run: bash tools/tests/release_coordinated_test.sh

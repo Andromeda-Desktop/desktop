@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: tools/quiet.sh build <module> [--force]   module: compositor shell portal files player viewer editor calculator time store notes markup wallpaper system link
+# Usage: tools/quiet.sh build <module> [--force]
 #        tools/quiet.sh test <module> [filter] [--force]
 #        tools/quiet.sh check   tests each module that differs from its green record
 #        tools/quiet.sh dir <module>   prints "meson <build dir>" or "cargo <crate dir>"
@@ -136,18 +136,22 @@ run() {
 }
 
 cargo_dir() { case $1 in system) echo system ;; link) echo link ;; *) return 1 ;; esac; }
+is_app() { [[ " $apps " == *" $1 "* && -n $1 ]]; }
 meson_dir() {
   case $1 in
     shell) echo shell/build-f7 ;;
     compositor | portal) echo "$1/build-debug" ;;
-    files | player | viewer | editor | terminal | calculator | time | store | notes | markup | wallpaper) echo "apps/$1/build" ;;
     andromeda-app-kit | indexer) echo "$1/build" ;;
     andromeda-preview) echo andromeda-preview/build-debug ;;
-    *) return 1 ;;
+    *) is_app "$1" && echo "apps/$1/build" ;;
   esac
 }
-modules="compositor shell portal files player viewer editor terminal calculator time store notes markup wallpaper andromeda-app-kit andromeda-preview indexer system link"
-[ -z "${QUIET_FAKE:-}" ] || modules=fake
+if [[ -n ${QUIET_FAKE:-} ]]; then
+  apps= modules=fake
+else
+  apps=$(python3 tools/app_definition.py build-apps) || exit 1
+  modules="compositor shell portal $apps andromeda-app-kit andromeda-preview indexer system link"
+fi
 
 # configure <module>: sets up the module's build dir in a tree that has none.
 configure() {
@@ -164,10 +168,10 @@ configure() {
     compositor | portal) (cd "$m" && just configure debug) ;;
     shell) tools/build.sh meson setup "$dir" shell --buildtype=debugoptimized -Dtests=enabled ;;
     files) tools/build.sh meson setup "$dir" apps/files --buildtype=debugoptimized ;;
-    player | viewer | editor | calculator | time | store | notes | markup | wallpaper) tools/build.sh meson setup "$dir" "apps/$m" --buildtype=debug -Dandromeda-app-kit:shared_app_lib=true ;;
     terminal) tools/build.sh meson setup "$dir" apps/terminal ;;
     andromeda-app-kit | indexer) tools/build.sh meson setup "$dir" "$m" ;;
     andromeda-preview) tools/build.sh meson setup "$dir" "$m" --buildtype=debug ;;
+    *) is_app "$m" && tools/build.sh meson setup "$dir" "apps/$m" --buildtype=debug -Dandromeda-app-kit:shared_app_lib=true ;;
   esac
 }
 
@@ -336,14 +340,13 @@ module_dirs() {
     shell) echo shell andromeda-ui andromeda-services protocol ;;
     portal) echo portal protocol ;;
     files | player | viewer | editor) echo "apps/$1" andromeda-preview andromeda-app-kit andromeda-services andromeda-ui protocol ;;
-    calculator | time | store | notes | wallpaper) echo "apps/$1" andromeda-app-kit andromeda-services andromeda-ui protocol ;;
     markup) echo "apps/$1" libdesk-markup andromeda-app-kit andromeda-services andromeda-ui protocol ;;
-    terminal) echo apps/terminal andromeda-app-kit andromeda-services andromeda-ui protocol ;;
     andromeda-app-kit) echo andromeda-app-kit andromeda-services andromeda-ui protocol motion ;;
     andromeda-preview) echo andromeda-preview andromeda-app-kit andromeda-services andromeda-ui protocol motion ;;
     indexer) echo indexer ;;
     system | link) echo "$1" ;;
     fake) echo "${QUIET_FAKE_SRC:?}" ;;
+    *) is_app "$1" && echo "apps/$1" andromeda-app-kit andromeda-services andromeda-ui protocol ;;
   esac
 }
 

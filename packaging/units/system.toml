@@ -1,0 +1,35 @@
+module = "system"
+platforms = ["linux"]
+release_group = "core"
+requires_session_restart = false
+status = "active"
+
+[package_name]
+arch = "andromeda-system-git"
+deb = "andromeda-system"
+
+[runtime]
+arch = [
+  "dbus",
+  "polkit",
+  "upower",
+  "power-profiles-daemon",
+  "pacman-contrib",
+  "fakeroot",
+  "dnsmasq",
+  "flatpak",
+  "espeak-ng",
+  "libraw",
+  "pipewire-audio",
+]
+deb = [
+  "dbus",
+  "polkitd",
+  "pkexec",
+  "upower",
+  "power-profiles-daemon",
+  "flatpak",
+  "libespeak-ng1",
+  "libraw23t64 | libraw24t64 | libraw24 | libraw25",
+  "pipewire-bin",
+]

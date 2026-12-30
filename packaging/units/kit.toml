@@ -1,0 +1,10 @@
+module = "andromeda-app-kit"
+platforms = ["linux"]
+release_group = "libdesk"
+abi_group = "libdesk"
+requires_session_restart = true
+status = "active"
+
+[package_name]
+arch = "andromeda-kit-git"
+deb = "andromeda-kit"

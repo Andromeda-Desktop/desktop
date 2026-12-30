@@ -69,6 +69,8 @@ class Update(dbus.service.Object):
             "Checking": dbus.Boolean(False),
             "Errors": dbus.Array([], signature="s"),
             "Sources": sources(os.environ.get("MOCK_SYSTEM", "ok")),
+            "Channel": "early",
+            "WaitingForStable": dbus.Boolean(False),
         }
 
     @dbus.service.method(PROPS, in_signature="ss", out_signature="v")
@@ -98,6 +100,11 @@ class Update(dbus.service.Object):
         self.PropertiesChanged(UPDATE, {"Checking": False}, [])
         return False
 
+    def channel(self, name):
+        changed = {"Channel": name, "WaitingForStable": dbus.Boolean(name == "stable")}
+        self.props.update(changed)
+        self.PropertiesChanged(UPDATE, changed, [])
+
     @dbus.service.method(UPDATE)
     def CheckIfOld(self):
         log("OpenedPage")
@@ -115,8 +122,9 @@ class Update(dbus.service.Object):
 
 
 class Helper(dbus.service.Object):
-    def __init__(self, bus):
+    def __init__(self, bus, update):
         super().__init__(bus, "/org/andromeda/UpdateHelper1")
+        self.update = update
         self.tonight = False
         self.running = os.environ.get("MOCK_RUNNING", "0") == "1"
 
@@ -129,6 +137,11 @@ class Helper(dbus.service.Object):
     @dbus.service.method(PROPS, in_signature="ss", out_signature="v")
     def Get(self, interface, name):
         return self.GetAll(interface)[name]
+
+    @dbus.service.method(HELPER, in_signature="s")
+    def SetChannel(self, channel):
+        log(f"SetChannel {channel}")
+        self.update.channel(channel)
 
     @dbus.service.method(HELPER, in_signature="b")
     def ScheduleTonight(self, enable):
@@ -180,7 +193,8 @@ class Helper(dbus.service.Object):
 def main():
     dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
     bus = dbus.SessionBus()
-    keep = [dbus.service.BusName(UPDATE, bus), dbus.service.BusName(HELPER, bus), Update(bus), Helper(bus)]
+    update = Update(bus)
+    keep = [dbus.service.BusName(UPDATE, bus), dbus.service.BusName(HELPER, bus), update, Helper(bus, update)]
     print("ready", flush=True)
     GLib.MainLoop().run()
     del keep

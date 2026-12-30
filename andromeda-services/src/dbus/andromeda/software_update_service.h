@@ -60,6 +60,8 @@ struct SoftwareUpdateError {
   std::string message;
 };
 
+enum class SoftwareUpdateChannel { Other, Stable, Early };
+
 // An app whose newer version wants permissions that the one here does not have: it waits for the user's yes.
 struct SoftwareUpdateAsk {
   std::string id;
@@ -96,6 +98,10 @@ public:
   [[nodiscard]] bool newsBlocksSystem() const noexcept { return m_newsBlocksSystem; }
   [[nodiscard]] std::int64_t lastCheck() const noexcept { return m_lastCheck; }
   [[nodiscard]] bool checking() const noexcept { return m_checking; }
+  [[nodiscard]] SoftwareUpdateChannel channel() const noexcept { return m_channel; }
+  [[nodiscard]] bool changingChannel() const noexcept { return m_changingChannel; }
+  [[nodiscard]] bool waitingForStable() const noexcept { return m_waitingForStable; }
+  void setChannel(SoftwareUpdateChannel channel);
   // Empty until the first check.
   [[nodiscard]] const std::vector<SoftwareUpdateSource>& sources() const noexcept { return m_sources; }
   // Nullptr for a source this system does not have.
@@ -187,6 +193,7 @@ private:
   void load();
   void loadHistory();
   void checkFailed(const sdbus::Error& error);
+  void showCheckError(const sdbus::Error& error);
   void notify();
 
   SessionBus& m_session;
@@ -204,6 +211,10 @@ private:
   bool m_newsBlocksSystem = false;
   std::int64_t m_lastCheck = 0;
   bool m_checking = false;
+  SoftwareUpdateChannel m_channel = SoftwareUpdateChannel::Other;
+  bool m_changingChannel = false;
+  bool m_waitingForStable = false;
+  std::uint64_t m_loadRevision = 0;
   std::vector<SoftwareUpdateSource> m_sources;
   std::string m_checkError;
   SoftwareUpdateError m_checkFailure;

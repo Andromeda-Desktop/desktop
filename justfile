@@ -9,7 +9,7 @@ storage-report:
 gc *args:
     @python3 tools/artifact-gc.py gc "$@"
 
-[doc('Quiet build of one module (compositor shell portal files player viewer editor calculator time store notes markup wallpaper system link): one ok line, or the first 3 errors as file:line. Log in /tmp/andromeda-build. Reuses the last result when nothing changed; --force reruns. No module: every module, full output.')]
+[doc('Quiet build of one module: one ok line, or the first 3 errors as file:line. Log in /tmp/andromeda-build. Reuses the last result when nothing changed; --force reruns. No module: every module, full output.')]
 build module="" force="":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -145,9 +145,15 @@ e2e-one name:
 e2e-ci *names:
     gh workflow run e2e.yml --ref main -f names="{{names}}"
 
-# The whole release on GitHub (workflow release.yml, pushed main): libdesk, its apps and the core, published only after every build and the index gate pass. `just release false` is a dry run.
+# Release from main on GitHub. Each system publishes its tested libdesk, apps and core after its index gate. `just release false` is a dry run.
 release publish="true":
     gh workflow run release.yml --ref main -f publish={{publish}}
+
+promote-stable commit publish="true":
+    gh workflow run promote-stable.yml --ref main -f commit={{quote(commit)}} -f publish={{quote(publish)}}
+
+rollback-stable system commit publish="true":
+    gh workflow run promote-stable.yml --ref main -f operation=rollback -f system={{quote(system)}} -f commit={{quote(commit)}} -f publish={{quote(publish)}}
 
 # Unit suites and headless E2E in an Ubuntu container, on the working tree: `just e2e-ubuntu` or `just e2e-ubuntu 26.04 dock_basic`.
 e2e-ubuntu version="26.04" *names:
@@ -187,6 +193,14 @@ include-loops *flags:
 # Core owners: fails when code bypasses an owner (.agent/TASK-core.md); --update tightens tools/core-check-allow.txt.
 core-check *flags:
     @tools/core-check.py {{flags}}
+
+# Check the app and package registry against release metadata.
+registry-check:
+    @python3 tools/app_definition.py check
+
+# Refresh package metadata and tag filters owned by the registry.
+registry-sync:
+    @python3 tools/app_definition.py sync
 
 # Feature map: fails when a path in docs/map.toml is missing, a build value is unknown, or a scenario is invalid.
 map-check:
@@ -238,11 +252,11 @@ macos-terminal:
     tools/macos/terminal.sh
 
 # The gate a session runs: shell layers, include loops, module boundaries, core owners, the feature map, and the unit tests of each module that differs from its green record (refs/green/<module>).
-check: shell-layers include-loops modules core-check map-check
+check: shell-layers include-loops modules core-check registry-check map-check
     @tools/quiet.sh check
 
 # Every suite, with the compositor checks and the E2E scripts. Too long for a session: GitHub runs these.
-check-all: shell-layers include-loops modules core-check map-check test link system
+check-all: shell-layers include-loops modules core-check registry-check map-check test link system
     cd compositor && just check
     just e2e
 

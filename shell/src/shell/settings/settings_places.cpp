@@ -149,6 +149,7 @@ namespace settings {
         {"language", "settings.language.region", "locale formats currency units"},
         {"language", "settings.language.keyboard-layout", "greeter password"},
         {"software-update", {}, "upgrade packages version"},
+        {"update-options", "settings.update.channel", "channel stable early own source"},
         {"update-options", "settings.update.history", "log packages"},
         {"update-options", "settings.update.check-daily", "automatic upgrade"},
         {"update-options", "settings.update.snapshots", "rollback restore backup"},
