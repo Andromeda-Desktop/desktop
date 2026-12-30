@@ -117,3 +117,9 @@ expect "a stale run cannot go back" 'all(.[]; .run == "")'
 
 printf '%s 2026.1.4 2026.1.4\nrecover\n' "$three" > "$work/index-apt-debian"
 expect "a verified recovery can finish the same version" '.[2].run == "8" and .[0].run == "" and .[1].run == ""'
+
+tooling=$(commit tooling tools/repo-stable.sh)
+if tools/release-ready.sh --changed "$three" "$tooling"; then exit 1; fi
+product=$(commit product code)
+tools/release-ready.sh --changed "$three" "$product"
+echo 'pass release tooling alone does not plan package builds'

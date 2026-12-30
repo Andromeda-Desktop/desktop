@@ -4,7 +4,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 changed() {
-  ! git diff --quiet "$1" "$2" -- . ':!*.md' ':!docs' ':!.github' ':!tools/release-ready.sh'
+  ! git diff --quiet "$1" "$2" -- . ':!*.md' ':!docs' ':!.github' ':!justfile' ':!tools/tests' \
+    ':!tools/release-ready.sh' ':!tools/release-coordinated.sh' ':!tools/release-assets.sh' \
+    ':!tools/repo-publish.sh' ':!tools/repo-check.py' ':!tools/repo-stable.sh' ':!tools/freeze-stable.sh' ':!tools/stable-e2e.sh'
 }
 if [[ ${1:-} == --changed ]]; then
   changed "$2" "$3"

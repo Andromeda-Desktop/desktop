@@ -1,6 +1,6 @@
 # Sourced by publishers that keep existing release assets byte for byte.
 release_assets() {
-  local tag=$1 id assets file name digest old
+  local tag=$1 id assets file name digest old state
   local missing=()
   shift
   (($#)) || return 0
@@ -11,12 +11,17 @@ release_assets() {
     assets=$(gh api --paginate --slurp "repos/$repo/releases/$id/assets?per_page=100" | jq 'map(.[]) | INDEX(.name)') || return 1
     for file in "$@"; do
       name=${file##*/}
-      old=$(jq -r --arg name "$name" '.[$name] // empty | [.id, (.digest // "-")] | @tsv' <<< "$assets") || return 1
+      old=$(jq -r --arg name "$name" '.[$name] // empty | [.id, (.digest // "-"), (.state // "uploaded")] | @tsv' <<< "$assets") || return 1
       if [[ -z $old ]]; then
         missing+=("$file")
         continue
       fi
-      read -r id digest <<< "$old"
+      read -r id digest state <<< "$old"
+      if [[ $state == starter ]]; then
+        gh api -X DELETE "repos/$repo/releases/assets/$id" > /dev/null || return 1
+        missing+=("$file")
+        continue
+      fi
       if [[ $digest == - ]]; then
         digest=$(gh api -H 'Accept: application/octet-stream' "repos/$repo/releases/assets/$id" | sha256sum) || return 1
         digest=sha256:${digest%% *}

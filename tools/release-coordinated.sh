@@ -43,6 +43,11 @@ artifacts=$work/artifacts
 "$here/collect-artifacts.sh" "$work/new" "$artifacts/$apps"/*."$extension" "$artifacts/$packages"/*."$extension"
 
 export RELEASE_COMMIT=$sha RELEASE_CORE=$core RELEASE_LIBDESK=$libdesk RELEASE_GATE_RESULT=$work/gate
+if jq -e 'has("packages")' "$tested" > /dev/null; then
+  jq -e '.packages' "$tested" > "$work/tested-files.json"
+  "$here/repo-check.py" "$kind" "$work/new" --verify-files "$work/tested-files.json"
+  export RELEASE_FILES=$work/tested-files.json RELEASE_RUN=$run RELEASE_INSTALL=$receipt
+fi
 PUBLISH=false "$here/repo-publish.sh" "$kind" "$release" "$work/new"
 [[ ${PUBLISH:-true} == true ]] || exit 0
 if [[ -f $work/gate ]]; then
