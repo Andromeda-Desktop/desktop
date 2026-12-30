@@ -236,8 +236,53 @@ TEST_MAIN(auth_layout) {
     }
     TEST_CHECK(authBackdropDim(0.2F, p, {}, LumaGrid{}, 1920, 1080) == 0.2F);
   }
+  // Picture: the clock stands where the picture has room for it, the field near the foot with the avatar in it.
+  {
+    const ClockSpot spot{
+        .kind = ClockSpot::Kind::Behind, .x = 700, .y = 180, .size = 400, .dateX = 820, .dateY = 140, .dateGrey = 0.3F
+    };
+    AuthPlacementInput in{
+        .layout = AuthLayout::Picture, .sw = 1280, .sh = 720, .scale = 1, .media = true, .chips = true
+    };
+    TEST_CHECK(!placeAuth(in).clock);
+    in.spot = spot;
+    const AuthPlacement p = placeAuth(in);
+    TEST_CHECK(p.clock && p.columnRests && p.sheet.empty() && !p.chrome);
+    TEST_CHECK(near(p.clockX, 700) && near(p.clockY, 180) && near(p.clockSize, 400));
+    TEST_CHECK(near(p.date.x + p.date.w * 0.5F, 820) && near(p.date.y, 140) && !p.dateDark && p.dateHalo == 0.0F);
+    TEST_CHECK(near(p.capsule.w, 312) && near(p.capsule.h, 48) && near(p.capsule.x + 156, 640));
+    TEST_CHECK(near(p.capsule.y + 24, 720 * 0.815F));
+    // What waits at rest stands where the field comes, and goes up from there.
+    TEST_CHECK(!p.media.empty() && p.chips.bottom() < p.media.y && p.media.bottom() < p.sessionButton.y);
+    TEST_CHECK(p.foot.y < p.capsule.y && near(p.foot.bottom(), 720));
+    // The owner's message goes under the field, which moves up for it.
+    in.ownerMessage = true;
+    TEST_CHECK(near(p.capsule.y - placeAuth(in).capsule.y, 56));
+    // Bright behind the date: dark ink, and no black for it.
+    in.ownerMessage = in.media = in.chips = false;
+    in.spot->dateGrey = 0.9F;
+    const AuthPlacement bright = placeAuth(in);
+    TEST_CHECK(bright.dateDark);
+    const LumaGrid white{.columns = 2, .rows = 2, .cells = {250, 250, 250, 250}};
+    TEST_CHECK(authBackdropDim(0.1F, bright, {.glassClock = true}, white, 1280, 720) == 0.1F);
+    // Unlocking, the shade behind the column takes what its texts need, and the picture stays as it is.
+    TEST_CHECK(authBackdropDim(0.1F, bright, {.unlocked = true, .glassClock = true}, white, 1280, 720) == 0.1F);
+    const LumaGrid black{.columns = 2, .rows = 2, .cells = {8, 8, 8, 8}};
+    TEST_CHECK(pictureFootShade(bright, black, 1280, 720, 1) == 0.45F);
+    TEST_CHECK(pictureFootShade(bright, white, 1280, 720, 1) > 0.5F);
+    // The field over the keyboard: a clock it would run into makes room.
+    in.keyboardTop = 420;
+    const AuthPlacement keys = placeAuth(in);
+    TEST_CHECK(keys.capsule.bottom() < 420 && !keys.clock);
+    in.spot->y = 20;
+    in.spot->size = 200;
+    TEST_CHECK(placeAuth(in).clock);
+    // A reason card has its room under the digits.
+    TEST_CHECK(pictureClockBand(720, 1, true).bottom < p.cardBottom - 68);
+  }
   // The on-screen keyboard: every layout keeps the account column above it, and the corner buttons stay in the corner.
-  for (const AuthLayout layout : {AuthLayout::Centered, AuthLayout::Glance, AuthLayout::Split, AuthLayout::Minimal}) {
+  for (const AuthLayout layout :
+       {AuthLayout::Centered, AuthLayout::Glance, AuthLayout::Split, AuthLayout::Minimal, AuthLayout::Picture}) {
     for (const float s : {1.0F, 1.25F}) {
       AuthPlacementInput in{
           .layout = layout, .sw = 1440, .sh = 900, .scale = s, .cards = 2, .greeting = true, .logo = true
@@ -246,7 +291,8 @@ TEST_MAIN(auth_layout) {
       in.keyboardTop = 900.0F - 8.0F - 280.0F * s;
       const AuthPlacement open = placeAuth(in);
       TEST_CHECK(!open.capsule.empty() && open.capsule.bottom() <= in.keyboardTop);
-      TEST_CHECK(accountTop(open, s, false) >= 0.0F && contentBottom(open) <= in.keyboardTop);
+      TEST_CHECK(layout == AuthLayout::Picture || accountTop(open, s, false) >= 0.0F);
+      TEST_CHECK(contentBottom(open) <= in.keyboardTop);
       TEST_CHECK(
           near(open.sessionButton.x, closed.sessionButton.x) && near(open.sessionButton.y, closed.sessionButton.y)
       );

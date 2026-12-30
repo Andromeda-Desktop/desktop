@@ -148,6 +148,9 @@ public:
   // The opacity of the clock's glass: it recedes with the glance layer.
   [[nodiscard]] float clockGlassOpacity() const noexcept override;
   [[nodiscard]] float clockGlassFrost() const noexcept override { return m_state.clockFrost; }
+  // The clock and date are hidden until they can show as they stay, then fade in: the picture's part in front of them
+  // is still being cut.
+  void setClockWaiting(bool waiting);
   // What the state shows, for the wallpaper's dim (authBackdropDim); ask after the clock glass is synced.
   [[nodiscard]] AuthDimSlots dimSlots(float scale) const;
 
@@ -156,22 +159,28 @@ public:
   [[nodiscard]] bool capsuleHit(float sceneX, float sceneY) const;
   // The face glyph at the capsule's end is a button: a tap starts face unlock (it never starts on its own).
   [[nodiscard]] bool faceHit(float sceneX, float sceneY) const;
-  // The layer that recedes to 40 % while the Glance sheet is open; host cards attach here.
+  // The layer that recedes to 40 % while the Glance sheet is open.
   [[nodiscard]] Node& glanceLayer() noexcept { return *m_glanceGroup; }
+  // In it, what makes room for the column where that rests (AuthPlacement::columnRests); host cards attach here.
+  [[nodiscard]] Node& restLayer() noexcept { return *m_restGroup; }
+  // A card over the clock's place, as a ringing call: the digits under it are no glass, which would be drawn over it.
+  void setCardOver(const AuthRect& card) noexcept { m_cardOver = card; }
   // Avatar, name and capsule (the lock screen editor dims it).
   [[nodiscard]] Node& columnLayer() noexcept { return *m_columnGroup; }
 
 private:
-  // The open sheet, which the clock's glass must not cover; null = nothing does.
-  [[nodiscard]] const AuthRect* coveringSheet() const noexcept;
+  // The open sheet or a card, which the clock's glass must not cover; null = nothing does.
+  [[nodiscard]] const AuthRect* covering() const noexcept;
   [[nodiscard]] bool clockShows() const;
   void applySheet();
+  void applyRest();
   void notifyUnlockShown() const;
 
   std::function<void()> m_onUnlockShown;
   AnimationManager* m_animations = nullptr;
   State m_state;
   AuthPlacement m_place;
+  float m_scale = 1.0F;
   bool m_unlocking = false;
   bool m_accepted = false;
   // 0 = sheet closed, 1 = open.
@@ -180,6 +189,13 @@ private:
   Node* m_group = nullptr;
   // Clock, date and glance hint: recede to 40 % while the Glance sheet is open.
   Node* m_glanceGroup = nullptr;
+  Node* m_restGroup = nullptr;
+  Node* m_clockGroup = nullptr;
+  bool m_clockWaiting = false;
+  AnimationManager::Id m_clockAnim = 0;
+  AuthRect m_cardOver;
+  // The shade behind a column that rests.
+  RectNode* m_foot = nullptr;
   Label* m_glanceHint = nullptr;
   // Sheet, reason card and account column: fade in with the sheet in Glance.
   Node* m_columnGroup = nullptr;
