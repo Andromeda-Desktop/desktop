@@ -1,6 +1,7 @@
 #include "shell/bar/widgets/on_screen_keyboard_widget.h"
 
 #include "render/scene/input_area.h"
+#include "tokens/bar.h"
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"

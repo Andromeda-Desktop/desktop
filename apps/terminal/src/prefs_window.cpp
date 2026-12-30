@@ -23,6 +23,8 @@
 #include "render/animation/motion_service.h"
 #include "render/scene/shader_scene_node.h"
 #include "ui/style.h"
+#include "tokens/terminal.h"
+#include "tokens/window.h"
 
 #include <xkbcommon/xkbcommon-keysyms.h>
 

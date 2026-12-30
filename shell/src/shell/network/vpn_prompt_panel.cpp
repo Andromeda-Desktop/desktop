@@ -7,6 +7,7 @@
 #include "render/core/renderer.h"
 #include "render/scene/input_area.h"
 #include "shell/panel/panel_manager.h"
+#include "tokens/dialog.h"
 #include "ui/builders.h"
 #include "ui/controls/input.h"
 #include "ui/style.h"

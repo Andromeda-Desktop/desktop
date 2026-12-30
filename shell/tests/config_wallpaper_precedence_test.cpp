@@ -5,9 +5,12 @@
 #include "wallpaper/wallpaper_choices.h"
 #include "wallpaper/wallpaper_settings.h"
 
+#include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <optional>
 #include <print>
 #include <string>
@@ -195,8 +198,6 @@ namespace {
     ::setenv("ANDROMEDA_DATA_HOME", (root / "data").c_str(), 1);
     const auto sidecar = root / "state" / "andromeda" / "shell" / "overrides.toml";
 
-    // Before the setup is complete the bundled picture stands in for a missing one.
-    std::ofstream(root / "state" / "andromeda" / "shell" / ".setup-complete") << "";
     std::ofstream(root / "config" / "andromeda" / "shell" / "config.toml") << "[wallpaper\n";
     std::ofstream(sidecar) << "[wallpaper.default]\npath = \"/tmp/chosen.png\"\n\n"
                               "[wallpaper.monitors.DP-1]\npath = \"/tmp/dp1.png\"\n";
@@ -216,7 +217,10 @@ namespace {
     std::ofstream(sidecar) << "[wallpaper.default\n";
     {
       ConfigService config;
-      expect(wallpaperChoices(config).getDefaultWallpaperPath().empty(), "a broken overrides file gave a picture");
+      expect(
+          wallpaperChoices(config).getDefaultWallpaperPath().ends_with("andromeda-wallpaper.png"),
+          "a broken overrides file left the desktop without the bundled picture"
+      );
       expect(wallpaperChoices(config).monitorWallpaperPaths().empty(), "a broken overrides file gave monitor pictures");
     }
 
@@ -226,8 +230,8 @@ namespace {
     removeTree(root);
   }
 
-  // A fresh profile shows the bundled picture until setup is complete, also with the wizard turned off.
-  void checkBundledPictureWithoutWizard() {
+  // The bundled picture shows as long as nothing is chosen, whatever became of the setup; a choice of any kind stays.
+  void checkBundledPictureUntilAChoice() {
     const std::filesystem::path root =
         std::filesystem::temp_directory_path() / ("noctalia-wallpaper-no-wizard-" + std::to_string(::getpid()));
     removeTree(root);
@@ -238,17 +242,63 @@ namespace {
     ::setenv("ANDROMEDA_CONFIG_HOME", (root / "config").c_str(), 1);
     ::setenv("ANDROMEDA_STATE_HOME", (root / "state").c_str(), 1);
     ::setenv("ANDROMEDA_DATA_HOME", (root / "data").c_str(), 1);
-    std::ofstream(root / "config" / "andromeda" / "shell" / "config.toml") << "[shell]\nsetup_wizard_enabled = false\n";
+    const auto configFile = root / "config" / "andromeda" / "shell" / "config.toml";
+    const auto bundledEverywhere = [](const ConfigService& config) {
+      const WallpaperChoices& choices = wallpaperChoices(config);
+      return std::ranges::all_of(
+          std::array{
+              choices.getWallpaperPath("DP-1"), choices.getDefaultWallpaperPath(), choices.getPaletteWallpaperPath(),
+              choices.getGreeterSyncWallpaperPath()
+          },
+          [](const std::string& path) { return path.ends_with("andromeda-wallpaper.png"); }
+      );
+    };
 
+    std::ofstream(configFile) << "[shell]\nsetup_wizard_enabled = false\n";
     {
       ConfigService config;
       expect(!config.shouldRunSetupWizard(), "the wizard runs although it is turned off");
-      expect(
-          wallpaperChoices(config).getWallpaperPath("DP-1").ends_with("andromeda-wallpaper.png"),
-          "a fresh profile without the wizard has no picture"
-      );
-      std::ofstream(state / ".setup-complete") << "";
-      expect(wallpaperChoices(config).getWallpaperPath("DP-1").empty(), "the bundled picture outlived the setup");
+      expect(bundledEverywhere(config), "a fresh profile without the wizard has no picture");
+      config.markSetupWizardCompleted();
+      expect(bundledEverywhere(config), "the end of the setup took the bundled picture away");
+    }
+    expect(waitWritesLanded(), "writes did not finish");
+    expect(std::filesystem::exists(state / ".setup-complete"), "the end of the setup is not recorded");
+    const auto sidecar = state / "overrides.toml";
+    const auto textOf = [](const std::filesystem::path& path) {
+      std::ifstream in(path);
+      return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    expect(textOf(sidecar).contains("andromeda-wallpaper.png"), "the picture the setup showed as chosen is not saved");
+
+    std::filesystem::remove(sidecar);
+    expect(bundledEverywhere(ConfigService()), "a finished setup without a choice has no picture");
+    expect(waitWritesLanded(), "writes did not finish");
+    expect(!std::filesystem::exists(sidecar), "the stand-in was saved as a choice");
+
+    std::filesystem::remove(state / ".setup-complete");
+    const std::string broken = "[wallpaper.default\n";
+    std::ofstream(sidecar) << broken;
+    {
+      ConfigService config;
+      expect(bundledEverywhere(config), "an unreadable overrides file left no picture");
+      config.markSetupWizardCompleted();
+    }
+    expect(waitWritesLanded(), "writes did not finish");
+    expect(textOf(sidecar) == broken, "the end of the setup overwrote an overrides file that cannot be read");
+    std::filesystem::remove(sidecar);
+
+    std::ofstream(configFile) << "[wallpaper.default]\npath = \"\"\n";
+    expect(bundledEverywhere(ConfigService()), "an empty path took the bundled picture away");
+
+    std::ofstream(configFile) << "[wallpaper.default]\npath = \"color:#102030\"\n";
+    expect(wallpaperChoices(ConfigService()).getWallpaperPath("DP-1") == "color:#102030", "a plain color was replaced");
+
+    std::ofstream(configFile) << "[wallpaper.monitors.DP-1]\npath = \"/tmp/dp1.png\"\n";
+    {
+      const ConfigService config;
+      expect(wallpaperChoices(config).getWallpaperPath("DP-1") == "/tmp/dp1.png", "a screen's own picture was replaced");
+      expect(wallpaperChoices(config).getGreeterSyncWallpaperPath() == "/tmp/dp1.png", "the greeter lost the chosen picture");
     }
 
     ::unsetenv("ANDROMEDA_CONFIG_HOME");
@@ -260,7 +310,7 @@ namespace {
 } // namespace
 
 int main() {
-  checkBundledPictureWithoutWizard();
+  checkBundledPictureUntilAChoice();
   checkPicturesSurviveFailedFirstLoad();
   checkConfigSurvivesFirstSidecarWrite();
   checkSidecarPathOutranksConfigFilePath();

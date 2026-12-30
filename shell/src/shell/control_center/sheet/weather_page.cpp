@@ -6,6 +6,8 @@
 #include "shell/panel/panel_manager.h"
 #include "system/weather_service.h"
 #include "time/time_format.h"
+#include "tokens/sheet.h"
+#include "tokens/tile.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/label.h"

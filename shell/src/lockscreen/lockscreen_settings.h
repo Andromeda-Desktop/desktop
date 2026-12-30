@@ -2,6 +2,7 @@
 
 #include "config/enum_option.h"
 #include "design_tokens.h"
+#include "tokens/lock.h"
 
 #include <cstdint>
 #include <string>

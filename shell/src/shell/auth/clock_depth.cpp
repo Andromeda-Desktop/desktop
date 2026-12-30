@@ -32,6 +32,16 @@ namespace {
     return std::pair{number(16), number(20)};
   }
 
+  bool nothingInFront(const DepthMask& mask) {
+    constexpr std::uint8_t kSome = 128;
+    for (std::size_t at = 3; at < mask.pixels.size(); at += 4) {
+      if (mask.pixels[at] >= kSome) {
+        return false;
+      }
+    }
+    return true;
+  }
+
 } // namespace
 
 std::optional<DepthMask> readDepthMask(const std::filesystem::path& file) {
@@ -59,6 +69,7 @@ struct ClockDepth::Loaded {
   std::filesystem::path maskFile;
   bool there = false;
   bool found = false;
+  bool flat = false;
   std::vector<std::uint8_t> cut;
   // Set when this load judged the cut.
   std::optional<bool> readable;
@@ -81,6 +92,7 @@ ClockDepth::front(const ClockBackdrop& backdrop, const GlassCoverage& coverage, 
       stopAwaiting();
       m_key.reset();
       m_cut.reset();
+      m_found = false;
     }
     return std::vector<std::uint8_t>{};
   }
@@ -109,6 +121,16 @@ ClockDepth::front(const ClockBackdrop& backdrop, const GlassCoverage& coverage, 
   return *m_cut;
 }
 
+ClockDepth::Answer ClockDepth::answer() const {
+  if (!m_cut || !m_found) {
+    return Answer::Nothing;
+  }
+  if (m_cut->empty()) {
+    return m_flat ? Answer::Flat : Answer::Beside;
+  }
+  return judged() && m_verdict->readable ? Answer::Shown : Answer::Hides;
+}
+
 bool ClockDepth::judged() const {
   return m_verdict && m_verdict->backdrop == m_key->backdrop && m_verdict->place == m_key->place;
 }
@@ -131,6 +153,7 @@ void ClockDepth::load(const ClockFaces& faces) {
         // The picture is read for this cut alone and dropped with it.
         if (const auto mask = readDepthMask(*file)) {
           loaded.found = true;
+          loaded.flat = nothingInFront(*mask);
           loaded.cut = cropDepthFront(*mask, key.backdrop.view, key.box);
           if (judge && !loaded.cut.empty()) {
             loaded.readable = depthFrontReadable(every(), loaded.cut);
@@ -148,6 +171,8 @@ void ClockDepth::onLoaded(std::uint64_t generation, Loaded loaded) {
     return;
   }
   stopAwaiting();
+  m_found = loaded.found;
+  m_flat = loaded.flat;
   if (!loaded.found && !loaded.maskFile.empty()) {
     awaitMask(loaded.maskFile);
     // Written between the read and the watch: look again now.

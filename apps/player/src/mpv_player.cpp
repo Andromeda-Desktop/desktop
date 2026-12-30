@@ -2,6 +2,7 @@
 
 #include "core/log.h"
 #include "mpv_lib.h"
+#include "software_vulkan.h"
 
 #include <algorithm>
 #include <chrono>
@@ -13,6 +14,7 @@
 #include <span>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <vector>
 #if !defined(__APPLE__)
 #include "protocols/ipc_channel.h"
@@ -21,6 +23,7 @@
 namespace {
   constexpr Logger kLog("mpv");
   constexpr std::uint64_t kPrepareLoad = UINT64_MAX;
+  constexpr std::uint64_t kDecoderHook = 1;
   constexpr const char* kPlaylistStart = "playlist-start";
 
   // `paths` as one playlist for loadlist: mpv holds 1000 commands without a reply, so a long queue goes in as a single one.
@@ -250,6 +253,9 @@ double MpvPlayer::State::bufferedUntil() const {
 MpvPlayer::MpvPlayer() = default;
 
 MpvPlayer::~MpvPlayer() {
+  if (m_vulkanQuestion.joinable()) {
+    m_vulkanQuestion.join();
+  }
   if (m_mpv != nullptr) {
     m_lib->setWakeupCallback(m_mpv, nullptr, nullptr);
     m_lib->terminateDestroy(m_mpv);
@@ -384,6 +390,13 @@ bool MpvPlayer::initialize() {
   for (const auto& [id, prop] : props) {
     m_lib->observeProperty(m_mpv, id, prop.first, prop.second);
   }
+  if (readString("hwdec") == "auto-safe") {
+    if (const auto software = software_vulkan::known()) {
+      useDecoders(*software);
+    } else if (const int err = m_lib->hookAdd(m_mpv, kDecoderHook, "on_preloaded", 0); err < 0) {
+      kLog.warn("mpv_hook_add: {}", m_lib->errorString(err));
+    }
+  }
   // Runs on mpv threads: only the wake signal is safe here.
   m_lib->setWakeupCallback(
       m_mpv, [](void* data) { static_cast<const sys::WakeFd*>(data)->signal(); }, &m_wake
@@ -466,10 +479,16 @@ void MpvPlayer::dispatch(const std::vector<pollfd>& /*fds*/, std::size_t /*start
       clearSeekState();
       changed = true;
       break;
-    case MPV_EVENT_HOOK:
+    case MPV_EVENT_HOOK: {
+      const std::uint64_t hook = static_cast<const mpv_event_hook*>(event->data)->id; // mpv waits for its end
+      if (event->reply_userdata == kDecoderHook) {
+        chooseDecoders(hook);
+        break;
+      }
       startWhereLeft();
-      m_lib->hookContinue(m_mpv, static_cast<const mpv_event_hook*>(event->data)->id); // mpv waits for it
+      m_lib->hookContinue(m_mpv, hook);
       break;
+    }
     case MPV_EVENT_START_FILE:
       clearSeekState();
       m_opens = true;
@@ -504,9 +523,59 @@ void MpvPlayer::dispatch(const std::vector<pollfd>& /*fds*/, std::size_t /*start
       break;
     }
   }
+  if (const auto software = software_vulkan::known(); software && m_heldHook) {
+    useDecoders(*software);
+    m_lib->hookContinue(m_mpv, *std::exchange(m_heldHook, std::nullopt));
+  }
   if (changed && m_onChanged) {
     m_onChanged(seeked);
   }
+}
+
+void MpvPlayer::chooseDecoders(std::uint64_t hook) {
+  if (const auto software = software_vulkan::known()) {
+    useDecoders(*software);
+  } else if (opensVideo()) {
+    m_heldHook = hook;
+    if (!m_vulkanQuestion.joinable()) {
+      m_vulkanQuestion = std::thread([this] {
+        software_vulkan::ask();
+        m_wake.signal();
+      });
+    }
+    return;
+  }
+  m_lib->hookContinue(m_mpv, hook);
+}
+
+void MpvPlayer::useDecoders(bool softwareVulkan) {
+  if (!softwareVulkan) {
+    return;
+  }
+  // Those of auto-safe on Linux without Vulkan.
+  if (const int err = m_lib->setPropertyString(m_mpv, "hwdec", "nvdec,vaapi,drm,nvdec-copy,vaapi-copy,drm-copy");
+      err < 0) {
+    kLog.warn("mpv hwdec: {}", m_lib->errorString(err));
+  }
+}
+
+bool MpvPlayer::opensVideo() const {
+  std::int64_t count = 0;
+  m_lib->getProperty(m_mpv, "track-list/count", MPV_FORMAT_INT64, &count);
+  for (std::int64_t i = 0; i < count; ++i) {
+    int cover = 0;
+    char* type = nullptr;
+    m_lib->getProperty(m_mpv, std::format("track-list/{}/albumart", i).c_str(), MPV_FORMAT_FLAG, &cover);
+    if (m_lib->getProperty(m_mpv, std::format("track-list/{}/type", i).c_str(), MPV_FORMAT_STRING, &type) < 0) {
+      continue;
+    }
+    const bool video = std::string_view(type) == "video";
+    m_lib->free(type);
+    if (video && cover == 0) {
+      return true;
+    }
+  }
+  return false;
 }
 
 void MpvPlayer::onProperty(std::uint64_t id, const mpv_event_property& p) {

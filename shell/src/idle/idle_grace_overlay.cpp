@@ -6,6 +6,7 @@
 #include "design_tokens.h"
 #include "render/render_context.h"
 #include "render/scene/node.h"
+#include "tokens/lock.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/palette.h"

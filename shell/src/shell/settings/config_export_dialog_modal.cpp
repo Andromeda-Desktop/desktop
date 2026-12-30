@@ -4,6 +4,7 @@
 #include "design_tokens.h"
 #include "i18n/i18n.h"
 #include "render/core/renderer.h"
+#include "tokens/dialog.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
 #include "ui/style.h"

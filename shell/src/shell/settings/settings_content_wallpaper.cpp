@@ -32,6 +32,7 @@
 #include "wallpaper/wallpaper_settings.h"
 #include "wayland/wayland_connection.h"
 #include "widgets/placed_widgets.h"
+#include "tokens/settings.h"
 
 #include <algorithm>
 #include <array>

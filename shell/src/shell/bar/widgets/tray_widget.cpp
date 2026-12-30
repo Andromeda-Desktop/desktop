@@ -20,6 +20,9 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "util/string_utils.h"
+#include "tokens/bar.h"
+#include "tokens/island.h"
+#include "tokens/tray.h"
 
 #include <algorithm>
 #include <cmath>

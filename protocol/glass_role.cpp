@@ -39,8 +39,9 @@ namespace glass {
     constexpr float kHighContrast = 4.5F;
     constexpr float kToBlack = 0.74F;
     constexpr float kToWhite = 0.62F;
-    // Clock glass changes this far past the brightness where light and dark glass stand out equally.
-    constexpr float kClockHysteresis = 0.03F;
+    // Clock glass changes this far past the brightness where light and dark glass stand out equally: further than the
+    // minute's digits, which are never as wide as the last ones, move the mean under them.
+    constexpr float kClockHysteresis = 0.045F;
     // Smoke comes in from here and is all there at kToBlack.
     constexpr float kSmokeFrom = 0.58F;
     // From this tint on the glass counts as frosted, a material of the colour scheme.

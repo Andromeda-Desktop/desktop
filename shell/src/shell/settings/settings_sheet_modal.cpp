@@ -3,6 +3,7 @@
 #include "core/deferred_call.h"
 #include "render/core/renderer.h"
 #include "shell/settings/settings_modal_host.h"
+#include "tokens/dialog.h"
 
 #include <algorithm>
 #include <utility>

@@ -2,6 +2,8 @@
 
 #include "i18n/i18n.h"
 #include "render/core/renderer.h"
+#include "tokens/check.h"
+#include "tokens/note.h"
 #include "ui/controls/box.h"
 #include "ui/controls/glyph.h"
 #include "ui/controls/label.h"

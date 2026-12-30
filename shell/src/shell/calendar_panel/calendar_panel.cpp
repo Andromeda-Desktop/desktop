@@ -1,5 +1,6 @@
 #include "shell/calendar_panel/calendar_panel.h"
 
+#include "tokens/calendar.h"
 #include "ui/controls/flex.h"
 #include "ui/style.h"
 

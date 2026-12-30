@@ -128,6 +128,8 @@ namespace desktop_edit {
   };
   struct ArrowMove {
     Direction direction = Direction::Right;
+    // A widget with free placement goes a cell on instead of one step.
+    bool far = false;
   };
   struct BeginDragExisting {
     std::string id;

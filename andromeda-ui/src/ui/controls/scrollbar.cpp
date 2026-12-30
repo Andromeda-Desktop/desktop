@@ -6,6 +6,7 @@
 #include "render/core/render_styles.h"
 #include "render/scene/input_area.h"
 #include "render/scene/rect_node.h"
+#include "tokens/scrollbar.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 

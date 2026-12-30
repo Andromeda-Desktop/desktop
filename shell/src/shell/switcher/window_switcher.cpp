@@ -41,6 +41,7 @@
 #include "util/string_utils.h"
 #include "wayland/layer_surface.h"
 #include "compositors/shell_wayland_connection.h"
+#include "shell/switcher/window_switcher_style.h"
 
 #include <algorithm>
 #include <cmath>
