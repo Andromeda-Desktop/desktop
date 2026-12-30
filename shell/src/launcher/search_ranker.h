@@ -25,7 +25,7 @@ namespace search_ranker {
   inline constexpr double kNicknameScore = 20'000.0;
   inline constexpr double kNicknameStartScore = 2'050.0;
 
-  // Highest score first; equal scores keep provider order. Results of demoted providers (over budget) go last.
-  void sort(std::vector<LauncherResult>& results, const std::vector<std::string>& demotedProviders = {});
+  // Highest score first; equal scores keep provider order.
+  void sort(std::vector<LauncherResult>& results);
 
 } // namespace search_ranker

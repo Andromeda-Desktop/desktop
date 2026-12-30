@@ -432,6 +432,14 @@ test = "tests/e2e/taskbar_show_desktop.sh"
 build = "shell"
 
 [[feature]]
+name = "show desktop in the bar"
+keywords = ["show desktop", "eye button", "minimize all windows", "add widget"]
+module = "shell"
+entry = ["shell/src/shell/bar/widgets/show_desktop_widget.cpp", "shell/src/shell/bar/bar_widget_registry.cpp"]
+test = "tests/e2e/bar_add_show_desktop.sh"
+build = "shell"
+
+[[feature]]
 name = "a held drag opens an app"
 keywords = ["drag over the dock", "hold a file over an app", "spring-loaded", "drag to a window"]
 module = "shell"
@@ -513,11 +521,12 @@ build = "shell"
 
 [[feature]]
 name = "on-screen keyboard"
-keywords = ["osk", "on-screen keyboard", "touch keyboard", "virtual keyboard", "deck", "pocket"]
+keywords = ["osk", "on-screen keyboard", "touch keyboard", "virtual keyboard", "deck", "pocket", "super+alt+k", "keyboard button"]
 module = "shell"
-entry = ["shell/src/shell/osk/osk_model.cpp", "shell/src/shell/osk/osk_view.cpp", "shell/src/shell/osk/osk_panel.cpp", "shell/src/shell/osk/osk_overlay.cpp", "compositor/src/assist/text_field_tap.h"]
+entry = ["shell/src/shell/osk/osk_model.cpp", "shell/src/shell/osk/osk_view.cpp", "shell/src/shell/osk/osk_panel.cpp", "shell/src/shell/osk/osk_overlay.cpp", "compositor/src/assist/text_field_tap.h", "shell/src/shell/bar/widgets/on_screen_keyboard_widget.cpp"]
 test = "shell/tests/osk_model_test.cpp"
 build = "shell"
+notes = "Shortcut and bar button: tests/e2e/on_screen_keyboard_button.sh."
 
 [[feature]]
 name = "launcher (app launcher)"
@@ -856,6 +865,14 @@ test = "tests/e2e/settings_gestures_rules.sh"
 build = "shell"
 
 [[feature]]
+name = "settings page: system bar"
+keywords = ["system bar page", "bar page", "bar settings", "what it shows", "bar items", "drag bar items"]
+module = "shell"
+entry = ["shell/src/shell/settings/settings_content_bar.cpp", "shell/src/shell/settings/settings_bar_picture.cpp", "shell/src/shell/settings/bar_widget_editor.cpp"]
+test = "tests/e2e/bar_settings_width.sh"
+build = "shell"
+
+[[feature]]
 name = "settings page: language"
 keywords = ["language", "locale", "settings language", "region", "translation"]
 module = "shell"
@@ -1000,7 +1017,7 @@ name = "notes: quick capture"
 keywords = ["quick capture", "capture panel", "jot", "note", "super+j", "time phrase", "day note"]
 module = "shell"
 entry = ["shell/src/shell/quick_capture/quick_capture_panel.cpp", "andromeda-services/src/notes/capture.cpp", "andromeda-services/src/notes/phrase.cpp"]
-test = "shell/tests/notes_capture_test.cpp"
+test = "andromeda-services/tests/notes_capture_test.cpp"
 build = "shell"
 
 [[feature]]
@@ -1009,6 +1026,14 @@ keywords = ["wallpaper", "background image", "desktop background", "shuffle", "s
 module = "shell"
 entry = ["shell/src/shell/wallpaper/wallpaper.cpp", "shell/src/shell/wallpaper/wallpaper_app_window.cpp", "shell/src/shell/wallpaper/wallpaper_shuffle_state.cpp", "shell/src/shell/wallpaper/wallpaper_day.cpp"]
 test = "tests/e2e/wallpaper_panel_v2.sh"
+build = "shell"
+
+[[feature]]
+name = "live wallpaper"
+keywords = ["live wallpaper", "animated wallpaper", "moving wallpaper", "svg animation", "smil"]
+module = "shell"
+entry = ["shell/src/wallpaper/live_picture.cpp", "shell/src/wallpaper/live_pace.h", "andromeda-ui/src/render/live/live_svg.cpp", "andromeda-ui/src/render/live/live_scene.h", "andromeda-ui/src/render/programs/live_scene_program.cpp"]
+test = "shell/tests/live_render_test.cpp"
 build = "shell"
 
 [[feature]]
@@ -1250,7 +1275,7 @@ name = "notes: files, merge, index and search"
 keywords = ["notes", "note", "markdown note", "key points", "note store"]
 module = "shell"
 entry = ["andromeda-services/src/notes/store.h", "andromeda-services/src/notes/note.h", "andromeda-services/src/notes/merge.h", "andromeda-services/src/notes/index.h"]
-test = "shell/tests/notes_model_test.cpp"
+test = "andromeda-services/tests/notes_model_test.cpp"
 build = "shell"
 notes = "Store is the only writer of the Notes folder; call it on a worker thread."
 

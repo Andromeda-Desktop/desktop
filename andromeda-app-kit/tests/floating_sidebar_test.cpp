@@ -1,4 +1,5 @@
 #include "app/floating_sidebar.h"
+#include "tests/test_main.h"
 
 using floating_sidebar::Hover;
 using floating_sidebar::decide;
@@ -43,4 +44,4 @@ static_assert(timerAction(Hover::Hide, Hover::Reveal, false, true) == TimerActio
 static_assert(timerAction(Hover::Hide, Hover::Reveal, true, false) == TimerAction::Restart);
 static_assert(timerAction(Hover::Reveal, Hover::Hide, true, false) == TimerAction::Restart);
 
-int main() {}
+TEST_MAIN(floating_sidebar) { return 0; }

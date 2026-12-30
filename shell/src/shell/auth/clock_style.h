@@ -76,6 +76,15 @@ struct ClockAxisValues {
 // Pango axis string: the style's own axes, then the overrides the font has ("wdth=75,ROND=100").
 [[nodiscard]] std::string clockVariationsFor(const ClockStyle& style, const ClockAxisValues& values);
 
+// Another width of a style that suits itself to the picture (the Picture layout), from narrow and tall to wide and low.
+struct ClockWidth {
+  int weight = 0;
+  // All font axes, as clockVariationsFor gives them.
+  std::string_view variations;
+};
+// The widths besides the style's own; none when the user set its weight, width or roundness.
+[[nodiscard]] std::span<const ClockWidth> clockWidths(const ClockStyle& style, const ClockAxisValues& values) noexcept;
+
 // Every built-in style; the first is the default.
 [[nodiscard]] std::span<const ClockStyle> clockStyles() noexcept;
 // Unknown ids give the default style.

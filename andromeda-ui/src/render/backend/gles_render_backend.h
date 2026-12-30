@@ -13,6 +13,7 @@
 #include "render/programs/fancy_audio_visualizer_program.h"
 #include "render/programs/fingerprint_program.h"
 #include "render/programs/galaxy_program.h"
+#include "render/programs/live_scene_program.h"
 #include "render/programs/graph_program.h"
 #include "render/programs/image_program.h"
 #include "render/programs/quad_program.h"
@@ -130,6 +131,7 @@ public:
   void drawWallpaperMask(const WallpaperMaskDrawParams& params) override;
   void drawTextureShader(const TextureShaderDraw& draw) override;
   void drawGalaxy(const GalaxyDraw& draw) override;
+  void drawLiveScene(const LiveSceneDraw& draw) override;
   void drawFullscreenTexture(TextureId texture, bool flipY) override;
   void drawFullscreenTint(Color color) override;
   void drawFramebufferBlur(
@@ -215,6 +217,7 @@ private:
   WallpaperMaskProgram m_wallpaperMaskProgram;
   TextureShaderProgram m_textureShaderProgram;
   GalaxyProgram m_galaxyProgram;
+  LiveSceneProgram m_liveSceneProgram;
   BlurProgram m_blurProgram;
   ShaderProgram m_fullscreenTextureProgram;
   ShaderProgram m_fullscreenTintProgram;

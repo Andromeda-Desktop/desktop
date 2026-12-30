@@ -42,12 +42,22 @@ namespace {
   float pick(std::mt19937& rng, float lo, float hi) { return std::uniform_real_distribution<float>(lo, hi)(rng); }
   bool chance(std::mt19937& rng, float p) { return pick(rng, 0.0F, 1.0F) < p; }
 
+  // One number per statement, here and below: compilers draw the arguments of one call in different orders, and the same
+  // seed would give each its own scenes.
+  Color randomColor(std::mt19937& rng, float alpha) {
+    const float b = pick(rng, 0, 1);
+    const float g = pick(rng, 0, 1);
+    const float r = pick(rng, 0, 1);
+    return rgba(r, g, b, alpha);
+  }
+
   RoundedRectStyle randomStyle(std::mt19937& rng) {
     const bool opaque = chance(rng, 0.6F);
-    RoundedRectStyle style{
-        .fill = rgba(pick(rng, 0, 1), pick(rng, 0, 1), pick(rng, 0, 1), opaque ? 1.0F : pick(rng, 0.2F, 0.9F)),
-        .border = rgba(pick(rng, 0, 1), pick(rng, 0, 1), pick(rng, 0, 1), pick(rng, 0.0F, 1.0F)),
-    };
+    RoundedRectStyle style;
+    const float fillAlpha = opaque ? 1.0F : pick(rng, 0.2F, 0.9F);
+    style.fill = randomColor(rng, fillAlpha);
+    const float borderAlpha = pick(rng, 0.0F, 1.0F);
+    style.border = randomColor(rng, borderAlpha);
     const float r = chance(rng, 0.5F) ? pick(rng, 0.0F, 24.0F) : 0.0F;
     style.radius = Radii(r, r, r, r);
     style.softness = chance(rng, 0.5F) ? 1.0F : 0.0F;
@@ -60,15 +70,21 @@ namespace {
   }
 
   void placeRandomly(std::mt19937& rng, Node& node) {
-    node.setPosition(kS * pick(rng, -16.0F, 80.0F), kS * pick(rng, -16.0F, 80.0F));
-    node.setSize(kS * pick(rng, 8.0F, 96.0F), kS * pick(rng, 8.0F, 96.0F));
+    const float y = kS * pick(rng, -16.0F, 80.0F);
+    const float x = kS * pick(rng, -16.0F, 80.0F);
+    node.setPosition(x, y);
+    const float height = kS * pick(rng, 8.0F, 96.0F);
+    const float width = kS * pick(rng, 8.0F, 96.0F);
+    node.setSize(width, height);
   }
 
   void addRect(std::mt19937& rng, Scene& scene, Node& parent, bool small) {
     auto rect = std::make_unique<RectNode>();
     placeRandomly(rng, *rect);
     if (small) {
-      rect->setSize(pick(rng, 3.0F, 32.0F), pick(rng, 3.0F, 32.0F));
+      const float height = pick(rng, 3.0F, 32.0F);
+      const float width = pick(rng, 3.0F, 32.0F);
+      rect->setSize(width, height);
     }
     rect->setStyle(randomStyle(rng));
     if (chance(rng, 0.15F)) {
@@ -98,7 +114,9 @@ namespace {
     const RectNode* cardNode = card.get();
     parent.addChild(std::move(card));
     auto edge = std::make_unique<RectNode>();
-    edge->setSize(pick(rng, 2.0F, 12.0F), pick(rng, 2.0F, 12.0F));
+    const float height = pick(rng, 2.0F, 12.0F);
+    const float width = pick(rng, 2.0F, 12.0F);
+    edge->setSize(width, height);
     edge->setStyle(randomStyle(rng));
     scene.edgeRects.emplace_back(edge.get(), cardNode);
     parent.addChild(std::move(edge));
@@ -125,7 +143,9 @@ namespace {
         group->setOpacity(pick(rng, 0.4F, 1.0F));
       }
       if (group->clipChildren() && chance(rng, 0.25F)) {
-        group->setEdgeFade(chance(rng, 0.5F) ? pick(rng, 2.0F, 60.0F) : 0.0F, pick(rng, 2.0F, 60.0F));
+        const float bottom = pick(rng, 2.0F, 60.0F);
+        const float top = chance(rng, 0.5F) ? pick(rng, 2.0F, 60.0F) : 0.0F;
+        group->setEdgeFade(top, bottom);
         scene.faded.push_back(group.get());
       }
       if (chance(rng, 0.7F)) {
@@ -140,7 +160,9 @@ namespace {
       placeRandomly(rng, *viewport);
       viewport->setClipChildren(true);
       if (chance(rng, 0.5F)) {
-        viewport->setEdgeFade(pick(rng, 0.0F, 96.0F), pick(rng, 4.0F, 96.0F));
+        const float bottom = pick(rng, 4.0F, 96.0F);
+        const float top = pick(rng, 0.0F, 96.0F);
+        viewport->setEdgeFade(top, bottom);
         scene.faded.push_back(viewport.get());
       }
       auto content = std::make_unique<Node>();
@@ -170,7 +192,9 @@ namespace {
     if (!scene.faded.empty() && chance(rng, 0.1F)) {
       // A scroll reaches or leaves an end: the fade at that edge grows, shrinks or goes.
       Node* node = scene.faded[std::uniform_int_distribution<std::size_t>(0, scene.faded.size() - 1)(rng)];
-      node->setEdgeFade(chance(rng, 0.3F) ? 0.0F : pick(rng, 0.0F, 96.0F), chance(rng, 0.3F) ? 0.0F : pick(rng, 0.0F, 96.0F));
+      const float bottom = chance(rng, 0.3F) ? 0.0F : pick(rng, 0.0F, 96.0F);
+      const float top = chance(rng, 0.3F) ? 0.0F : pick(rng, 0.0F, 96.0F);
+      node->setEdgeFade(top, bottom);
       return;
     }
     if (scene.content != nullptr && chance(rng, 0.35F)) {
@@ -222,16 +246,19 @@ namespace {
       const float inY = y == card->y() ? 1.0F : -1.0F;
       const float w = rect->width();
       const float h = rect->height();
-      rect->setPosition(alongX ? card->x() + pick(rng, 0.0F, card->width())
-                               : x + (inX > 0 ? pick(rng, -4.0F, 40.0F) : -w - pick(rng, -4.0F, 40.0F)),
-                        alongY ? card->y() + pick(rng, 0.0F, card->height())
-                               : y + (inY > 0 ? pick(rng, -4.0F, 40.0F) : -h - pick(rng, -4.0F, 40.0F)));
+      const float toY = alongY ? card->y() + pick(rng, 0.0F, card->height())
+                               : y + (inY > 0 ? pick(rng, -4.0F, 40.0F) : -h - pick(rng, -4.0F, 40.0F));
+      const float toX = alongX ? card->x() + pick(rng, 0.0F, card->width())
+                               : x + (inX > 0 ? pick(rng, -4.0F, 40.0F) : -w - pick(rng, -4.0F, 40.0F));
+      rect->setPosition(toX, toY);
       return;
     }
     if (scene.groups.size() > 1 && chance(rng, 0.1F)) {
       // A layout resizes a group in place: its children keep their pixels, but the clip shows more or less of them.
       Node* group = scene.groups[std::uniform_int_distribution<std::size_t>(1, scene.groups.size() - 1)(rng)];
-      group->setSize(group->width() * pick(rng, 0.4F, 1.6F), group->height() * pick(rng, 0.4F, 1.6F));
+      const float height = group->height() * pick(rng, 0.4F, 1.6F);
+      const float width = group->width() * pick(rng, 0.4F, 1.6F);
+      group->setSize(width, height);
       return;
     }
     if (scene.groups.size() > 1 && chance(rng, 0.15F)) {
@@ -241,9 +268,19 @@ namespace {
     }
     RectNode* rect = scene.rects[std::uniform_int_distribution<std::size_t>(0, scene.rects.size() - 1)(rng)];
     switch (std::uniform_int_distribution(0, 4)(rng)) {
-    case 0: rect->setPosition(kS * pick(rng, -8.0F, 96.0F), kS * pick(rng, -8.0F, 96.0F)); break;
+    case 0: {
+      const float y = kS * pick(rng, -8.0F, 96.0F);
+      const float x = kS * pick(rng, -8.0F, 96.0F);
+      rect->setPosition(x, y);
+      break;
+    }
     case 1: rect->setStyle(randomStyle(rng)); break;
-    case 2: rect->setSize(pick(rng, 2.0F, 32.0F), pick(rng, 2.0F, 32.0F)); break;
+    case 2: {
+      const float height = pick(rng, 2.0F, 32.0F);
+      const float width = pick(rng, 2.0F, 32.0F);
+      rect->setSize(width, height);
+      break;
+    }
     case 3: rect->setOpacity(chance(rng, 0.5F) ? 1.0F : pick(rng, 0.2F, 1.0F)); break;
     default: rect->setVisible(!rect->visible()); break;
     }

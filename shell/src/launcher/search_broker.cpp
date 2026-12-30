@@ -39,9 +39,8 @@ std::vector<LauncherResult> SearchBroker::ask(LauncherProvider& provider, std::s
   if (elapsed > kBudget) {
     const int misses = ++m_budgetMisses[id];
     const double ms = std::chrono::duration<double, std::milli>(elapsed).count();
-    if (misses == kDemoteAfterMisses) {
-      kLog.info("provider {} took {:.1f} ms, over its {} ms budget {} times: its results go last", id, ms,
-                kBudget.count(), misses);
+    if (misses == kReportAfterMisses) {
+      kLog.info("provider {} took {:.1f} ms, over its {} ms budget {} times in a row", id, ms, kBudget.count(), misses);
     } else {
       kLog.debug("provider {} took {:.1f} ms (budget {} ms, miss {})", id, ms, kBudget.count(), misses);
     }
@@ -66,16 +65,6 @@ bool SearchBroker::isStale(const LauncherProvider& provider) const {
 
 bool SearchBroker::acceptsAnswer(const LauncherProvider& provider) const {
   return m_asked.contains(&provider) && !isStale(provider);
-}
-
-std::vector<std::string> SearchBroker::demotedProviders() const {
-  std::vector<std::string> demoted;
-  for (const auto& [id, misses] : m_budgetMisses) {
-    if (misses >= kDemoteAfterMisses) {
-      demoted.push_back(id);
-    }
-  }
-  return demoted;
 }
 
 SearchBroker::Outcome SearchBroker::search(const Request& request) {
@@ -199,7 +188,7 @@ SearchBroker::Outcome SearchBroker::search(const Request& request) {
     );
   }
   applyHabits(request, outcome.results, now);
-  search_ranker::sort(outcome.results, demotedProviders());
+  search_ranker::sort(outcome.results);
   return outcome;
 }
 

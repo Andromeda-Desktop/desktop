@@ -2,6 +2,7 @@
 // reopenSteps: the list comes back in its old order, its splits with the same members, and every pane on its old tile.
 #include "session_layout.h"
 #include "session_list.h"
+#include "tests/test_main.h"
 #include "ui/split_layout.h"
 
 #include <algorithm>
@@ -98,7 +99,7 @@ bool same(const std::optional<TileBox>& a, const std::optional<TileBox>& b) {
 
 } // namespace
 
-int main() {
+TEST_MAIN(reopen_closed) {
   for (seed = 1; seed <= 400; ++seed) {
     std::mt19937 rng(seed);
     const auto pick = [&rng](std::size_t n) { return std::uniform_int_distribution<std::size_t>(0, n - 1)(rng); };

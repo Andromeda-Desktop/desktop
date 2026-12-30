@@ -1693,6 +1693,7 @@ void SettingsWindow::rebuildSettingsContent() {
       addDesktopLayoutContent(content);
       addAppearanceContent(content);
       addLockContent(content);
+      addLoginScreenContent(scale);
       addDockContent(scale, content);
       addLauncherContent(content);
       addGamesContent(scale, content);

@@ -7,7 +7,9 @@
 
 namespace {
 
-  constexpr std::array<ClockStyle, 29> kStyles{{
+  constexpr std::array<ClockStyle, 30> kStyles{{
+      {.id = "flex", .family = "Andromeda Clock Flex", .file = "ClockFlex-Variable.ttf", .weight = 500,
+       .tracking = -0.007F, .variations = "wdth=44,ROND=100,opsz=144"},
       {.id = "classic", .family = "Inter", .file = "", .weight = 300},
       {.id = "bold", .family = "Inter", .file = "", .weight = 600, .tracking = -0.03F},
       {.id = "editorial", .family = "Fraunces", .file = "Fraunces-Variable.ttf", .weight = 300},
@@ -102,6 +104,15 @@ namespace {
 
 std::span<const ClockStyle> clockStyles() noexcept { return kStyles; }
 
+std::span<const ClockWidth> clockWidths(const ClockStyle& style, const ClockAxisValues& values) noexcept {
+  static constexpr std::array<ClockWidth, 2> kFlex{{
+      {.weight = 520, .variations = "wdth=62,ROND=100,opsz=144"},
+      {.weight = 460, .variations = "wdth=86,ROND=100,opsz=144"},
+  }};
+  const bool own = values.weight <= 0 && values.width <= 0 && values.round < 0;
+  return style.id == "flex" && own ? std::span<const ClockWidth>(kFlex) : std::span<const ClockWidth>{};
+}
+
 const ClockStyle& clockStyleById(std::string_view id) noexcept {
   for (const ClockStyle& style : kStyles) {
     if (style.id == id) {
@@ -136,6 +147,9 @@ ClockFontAxes clockFontAxes(const ClockStyle& style) noexcept {
   }
   if (file.starts_with("Recursive")) {
     return {.weightMin = 300, .weightMax = 1000, .slantMin = -15};
+  }
+  if (file.starts_with("ClockFlex")) {
+    return {.weightMin = 1, .weightMax = 1000, .widthMin = 25, .widthMax = 151, .roundMax = 100, .roundTag = "ROND"};
   }
   if (file.empty()) {
     return {.weightMin = 100, .weightMax = 900}; // Inter Variable

@@ -1,4 +1,5 @@
 #include "service_menus.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -12,7 +13,7 @@
 
 namespace fs = std::filesystem;
 
-int main() {
+TEST_MAIN(service_menus) {
   char tmpl[] = "/tmp/files-servicemenus-XXXXXX";
   const fs::path root = ::mkdtemp(tmpl);
   ::setenv("XDG_DATA_HOME", (root / "home").c_str(), 1);

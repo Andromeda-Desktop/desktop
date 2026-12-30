@@ -14,7 +14,7 @@ atleast() { [[ $(count "$1") -ge $2 ]]; }
 posted() { grep -q "\"response\": \"$1\"" "$OUT/requests.jsonl" 2> /dev/null; }
 
 # A long-lived virtual keyboard: the first key of a new wtype keyboard is lost while its keymap loads.
-run wtype -s 3600000 > /dev/null 2>&1 &
+spawn wtype -s 3600000 > /dev/null 2>&1
 sock=$RUNTIME/greetd.sock
 MOCK_SCENARIOS=broken,plain,plain python3 -I "$ROOT/tests/e2e/mock_greetd.py" "$sock" "$OUT/requests.jsonl" > "$OUT/mock.log" 2>&1 &
 wait_for "the mock did not start" grep -q ready "$OUT/mock.log"

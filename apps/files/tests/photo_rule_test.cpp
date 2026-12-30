@@ -1,5 +1,6 @@
 // What counts as a photo outside the Pictures folder: a messy home, file by file.
 #include "photo_rule.h"
+#include "tests/test_main.h"
 
 #include <print>
 #include <string_view>
@@ -21,7 +22,7 @@ namespace {
   };
 } // namespace
 
-int main() {
+TEST_MAIN(photo_rule) {
   const Case cases[] = {
       // What a camera or a phone took, wherever it was put.
       {"Downloads/holiday.jpg", kJpeg, camera(), true},

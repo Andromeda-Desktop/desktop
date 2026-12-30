@@ -6,6 +6,7 @@
 #include "core/ui_phase.h"
 #include "render/backend/render_backend.h"
 #include "render/core/galaxy_draw.h"
+#include "render/core/live_scene_draw.h"
 #include "render/core/pixel_snap.h"
 #include "render/core/texture_handle.h"
 #include "render/core/texture_manager.h"
@@ -20,6 +21,7 @@
 #include "render/scene/fancy_audio_visualizer_node.h"
 #include "render/scene/fingerprint_node.h"
 #include "render/scene/galaxy_node.h"
+#include "render/scene/live_scene_node.h"
 #include "render/scene/glyph_node.h"
 #include "render/scene/graph_node.h"
 #include "render/scene/image_node.h"
@@ -158,6 +160,9 @@ namespace {
       // The background fill (TerminalGridProgram::drawFill) paints the node box unblended. A pass is whole buffer
       // pixels, so inside the box every pixel centre is.
       return static_cast<const TerminalGridNode*>(node)->backgroundAlpha() >= 1.0F && bounds.contains(area);
+    }
+    if (node->type() == NodeType::LiveScene) {
+      return static_cast<const LiveSceneNode*>(node)->opaque() && bounds.contains(area);
     }
     if (node->type() != NodeType::Rect) {
       return false;
@@ -1641,6 +1646,19 @@ void RenderContext::drawNodeSelf(
         .scale = renderScale,
         .opacity = effectiveOpacity,
         .transform = worldTransform,
+    });
+    break;
+  }
+  case NodeType::LiveScene: {
+    const auto* live = static_cast<const LiveSceneNode*>(node);
+    m_backend->drawLiveScene(LiveSceneDraw{
+        .scene = live->scene(),
+        .seconds = live->seconds(),
+        .surfaceWidth = sw,
+        .surfaceHeight = sh,
+        .scale = renderScale,
+        .opacity = effectiveOpacity,
+        .transform = worldTransform * live->fit(),
     });
     break;
   }

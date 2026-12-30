@@ -1,6 +1,7 @@
 #include "files_settings.h"
 
 #include "core/input/key_modifiers.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <xkbcommon/xkbcommon-keysyms.h>
@@ -34,7 +35,7 @@ namespace {
   bool contains(const std::string& text, std::string_view part) { return text.find(part) != std::string::npos; }
 } // namespace
 
-int main() {
+TEST_MAIN(settings) {
   expect(good("", "an empty file") == FilesSettings{}, "an empty file gives the defaults");
 
   FilesSettings all;

@@ -1,5 +1,6 @@
 // The camera's own picture and what it wrote about the photo, found in made-up raw files of each kind of build.
 #include "render/core/raw_preview.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -95,7 +96,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(raw_preview) {
   check(raw_preview::isRaw("/a/Aurora.NEF") && raw_preview::isRaw("x.cr3") && raw_preview::isRaw("DNG"), "a raw file by its ending");
   check(!raw_preview::isRaw("/a.nef/Aurora.jpg") && !raw_preview::isRaw("nef.txt") && !raw_preview::isRaw(""), "and no other");
 

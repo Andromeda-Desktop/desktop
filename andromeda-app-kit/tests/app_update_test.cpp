@@ -1,4 +1,5 @@
 #include "app/app_update.h"
+#include "tests/test_main.h"
 
 #include <print>
 #include <random>
@@ -17,7 +18,7 @@ namespace {
 // Random timer ticks, helper results (also stale ones with no child), clicks, quits and swap-start results (a spawn
 // that fails as often as it starts) against the child, swap and row state the updater keeps; checks the invariants
 // on every step.
-int main() {
+TEST_MAIN(app_update) {
   for (unsigned seed = 0; seed < 400; ++seed) {
     std::mt19937 rng(seed);
     UpdatePhase phase = UpdatePhase::Idle;

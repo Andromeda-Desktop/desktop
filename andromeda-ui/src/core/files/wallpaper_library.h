@@ -17,6 +17,11 @@ namespace wallpaper_library {
 
   // The wallpaper every install has. It lies among the program's other assets, so no folder lists it.
   [[nodiscard]] std::filesystem::path bundled();
+  // The files a wallpaper can be: pictures, SVGs included.
+  [[nodiscard]] bool isPicture(const std::filesystem::path& path);
+  [[nodiscard]] std::vector<std::string> pictureExtensions();
+  // An SVG with an animation in it. Reads the file.
+  [[nodiscard]] bool mayMove(const std::filesystem::path& path);
   // Where added pictures are copied: $XDG_DATA_HOME/backgrounds, which GNOME uses for the same.
   [[nodiscard]] std::filesystem::path addedDirectory();
   [[nodiscard]] bool isAdded(const std::filesystem::path& path);

@@ -1,4 +1,5 @@
 #include "pdf_save.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -41,7 +42,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(pdf_save) {
   char directory[] = "/tmp/andromeda-pdf-test-XXXXXX";
   expect(::mkdtemp(directory) != nullptr, "create scratch directory");
   const fs::path base = directory;
@@ -141,4 +142,5 @@ int main() {
   (void)::close(fd);
   fs::remove_all(base);
   std::cout << "pdf_save_test: ok\n";
+  return 0;
 }

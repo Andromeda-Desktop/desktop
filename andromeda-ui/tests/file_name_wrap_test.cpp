@@ -1,4 +1,5 @@
 #include "design_tokens.h"
+#include "tests/test_main.h"
 #include "tokens/files.h"
 #include "ui/files/file_format.h"
 
@@ -9,7 +10,7 @@
 #include <cstdio>
 #include <string_view>
 
-int main() {
+TEST_MAIN(file_name_wrap) {
   PangoFontMap* map = pango_cairo_font_map_get_default();
   PangoContext* context = pango_font_map_create_context(map);
   PangoLayout* layout = pango_layout_new(context);

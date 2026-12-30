@@ -4,6 +4,7 @@
 #include "core/input/input_codes.h"
 #include "protocols/settings_defaults_check.h"
 #include "protocols/settings_scopes_check.h"
+#include "tests/test_main.h"
 
 #include <xkbcommon/xkbcommon-keysyms.h>
 
@@ -68,7 +69,7 @@ const char* kBad[] = {
 
 } // namespace
 
-int main(int argc, char** argv) {
+TEST_MAIN(settings) {
   const std::string scopes =
       settings_scopes::problems(argc > 1 ? argv[1] : "", "terminal", writeSettings(Settings{}, ""));
   std::fputs(scopes.c_str(), stderr);

@@ -37,7 +37,8 @@ or darker than reading needs. It is light over a backdrop darker than about .48 
 stands out more. The face alone stands out by 2.2:1 or more from an even backdrop; its bright rim and the dark line round
 it bring every edge to 3:1. Each clock has its own Frost, 0 (clear, the default) to 100 (frosted, only the picture's
 colours); Increase Contrast and Reduce Transparency still win over clear. Light glass has a body: its bevel is lit from
-above and shaded below. A faint hue behind the letters grows until it can be named, and a picture without colour gives
+above and shaded below. Clear glass is fullest at the top and along its edges and lets more of the picture through toward
+the foot and in the middle of a stroke, so that it reads as glass over an even sky as well. A faint hue behind the letters grows until it can be named, and a picture without colour gives
 none. What stands in front of a clock keeps its own soft edge, down to single hairs, and casts a soft shadow on the glass
 and on nothing else. The date beside it takes the glass's tone: white by light glass, the light scheme's label_1 without a
 shadow by dark glass.
