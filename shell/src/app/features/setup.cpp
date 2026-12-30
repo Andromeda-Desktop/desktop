@@ -3,6 +3,8 @@
 #include "clipboard/clipboard_service.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
+#include "i18n/i18n.h"
+#include "notification/notification_manager.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/settings/settings_window.h"
 #include "shell/settings/setup_words.h"
@@ -10,10 +12,12 @@
 #include "shell/setup/setup_keep_prompt.h"
 #include "shell/setup/setup_steps.h"
 #include "shell/setup_wizard/setup_wizard_panel.h"
+#include "system/display_manager.h"
 
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 
 class LinkService;
@@ -25,6 +29,7 @@ namespace {
 
   constexpr const char* kKeepPanel = "setup-keep";
   constexpr const char* kWizardPanel = "setup-wizard";
+  constexpr std::string_view kLoginScreenState = "login_screen"; // state.toml
 
   // The first start, and a whole desktop taken from a file: the wizard, "Keep this setup?", the kept folder and the
   // steps that follow.
@@ -61,6 +66,7 @@ namespace {
 
   private:
     void startSteps();
+    void tellOtherLoginScreen();
     [[nodiscard]] std::unique_ptr<SetupWizardPanel> makeWizard();
     [[nodiscard]] std::function<SoftwareUpdateService*()> updates() {
       return [this] { return m_services.find<SoftwareUpdateService>(); };
@@ -137,9 +143,29 @@ namespace {
     DeferredCall::callLaterIfAlive(m_alive, [this] {
       if (opensAtStart()) {
         m_panels.togglePanel(kWizardPanel);
+      } else {
+        tellOtherLoginScreen();
       }
       m_keep->sync();
     });
+  }
+
+  // The installer leaves a login screen that was there in charge, so ours can wait unnoticed. Said once: after that it
+  // is a choice. The wizard says it on a first start.
+  void SetupFeature::tellOtherLoginScreen() {
+    if (m_config.stateBool(kLoginScreenState, "told").value_or(false) || !display_manager::andromedaStandsBy()) {
+      return;
+    }
+    m_config.setStateBool(kLoginScreenState, "told", true);
+    m_services.get<NotificationManager>().addInternal(
+        {.appName = i18n::tr("notifications.internal.desktop"),
+         .summary = i18n::tr("settings.login-screen.other-in-use"),
+         .body = i18n::tr(
+             "settings.login-screen.other-in-use-body", "name", display_manager::nameOf(display_manager::activeUnit())
+         ),
+         .target = NoticeTarget::SettingsPage{"lock-screen"},
+         .persistInHistory = true}
+    );
   }
 
   void SetupFeature::startSteps() {

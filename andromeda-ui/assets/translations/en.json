@@ -4953,6 +4953,14 @@
       "tooltips": "Names when you point",
       "which": "Which system bar"
     },
+    "login-screen": {
+      "in-use": "In use",
+      "none": "Text login",
+      "use": "Use It",
+      "use-why": "{name} shows a black screen before the desktop. This one doesn’t.",
+      "other-in-use": "Another login screen is in use",
+      "other-in-use-body": "{name} starts your desktop. You can switch in Settings."
+    },
     "lock-page": {
       "before-sleep": "Before the computer sleeps",
       "blur": "Blur",
