@@ -11,6 +11,14 @@ gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi, GLib  # noqa: E402
 
 
+def role_id(selector):
+    # libatspi derives standard role names from its own version, not the
+    # application's GetRoleName. Role 43 is called "button" or "push button".
+    if selector == "push button":
+        return Atspi.Role.BUTTON if hasattr(Atspi.Role, "BUTTON") else Atspi.Role.PUSH_BUTTON
+    return {"entry": Atspi.Role.ENTRY, "label": Atspi.Role.LABEL}[selector]
+
+
 def descend(node):
     if node is not None:
         yield node
@@ -20,6 +28,7 @@ def descend(node):
 
 def main():
     role, label, sx, sy, sw, sh, pointer, report = sys.argv[1:]
+    wanted = role_id(role)
     x, y, w, h = map(int, (sx, sy, sw, sh))
     end = time.monotonic() + 12
     last = []
@@ -29,12 +38,16 @@ def main():
             desktop = Atspi.get_desktop(0)
             for i in range(desktop.get_child_count()):
                 app = desktop.get_child_at_index(i)
-                if not app or app.get_name() != "Link":
+                if not app:
+                    continue
+                app_name = app.get_name()
+                tree.append(f"application: {app_name}")
+                if app_name != "Link":
                     continue
                 for n in descend(app):
-                    name, r = n.get_name(), n.get_role_name()
-                    tree.append(f"{r}: {name}")
-                    if (r, name) != (role, label) or not n.get_state_set().contains(Atspi.StateType.SHOWING):
+                    name, r = n.get_name(), n.get_role()
+                    tree.append(f"{n.get_role_name()} ({int(r)}): {name}")
+                    if r != wanted or name != label or not n.get_state_set().contains(Atspi.StateType.SHOWING):
                         continue
                     rect = n.get_extents(Atspi.CoordType.WINDOW)
                     px, py = rect.x + rect.width // 2, rect.y + rect.height // 2
@@ -52,7 +65,10 @@ def main():
             # The tree can be replaced while a new notification arrives.
             last = tree + [str(exc)]
         time.sleep(0.2)
-    Path(report).write_text("\n".join(last) + "\n")
+    dump = "\n".join(last) or "(no accessibility roots)"
+    Path(report).write_text(dump + "\n")
+    # The hosted runner retains this test log even when it does not archive report.
+    print(dump, file=sys.stderr)
     sys.exit(f"missing {role} {label!r} in mapped Link window; see {report}")
 
 
