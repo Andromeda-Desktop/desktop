@@ -25,7 +25,7 @@ names=$(sed -n 's/^name: \(check-.*\)$/"\1"/p' .github/workflows/*.yml | jq -s .
 runs=$(gh run list --branch main --event push --limit 300 --json databaseId,workflowName,status,conclusion,headSha,createdAt |
   jq --argjson names "$names" --slurpfile commits <(echo "$commits") \
     '[.[] | select(.workflowName | IN($names[])) | .age = $commits[0][.headSha] | select(.age != null)]')
-newest=true
+retry_superseded=true
 for sha in $(jq -r '[.[] | select(.workflowName == "check-packages" and .status == "completed" and .conclusion == "success")]
   | sort_by(.age) | unique_by(.age) | .[].headSha' <<< "$runs"); do
   if git merge-base --is-ancestor "$sha" "$last" || ! changed "$last" "$sha"; then
@@ -34,21 +34,30 @@ for sha in $(jq -r '[.[] | select(.workflowName == "check-packages" and .status 
   fi
   speaking=$(jq --argjson age "$(jq --arg sha "$sha" '.[$sha]' <<< "$commits")" \
     '[.[] | select(.age >= $age)] | group_by(.workflowName) | map(min_by([.age, -(.createdAt | fromdate)]))' <<< "$runs")
-  # A check whose failed jobs never got a runner runs again, and for the newest commit with packages also one that a
-  # newer push took out of the queue; the re-run's end is a check run that ends on main, so it asks again.
-  while IFS=$'\t' read -r id conclusion; do
-    [[ -n $id ]] || continue
-    if [[ $conclusion == cancelled ]]; then
-      [[ $newest == true ]] || continue
-      set -- "$id" --superseded
-    else
-      set -- "$id"
-    fi
-    if [[ $(tools/rerun-unacquired.sh "$@") == rerun ]]; then
+  # Mark a started retry in both views; an older candidate may inherit the same run.
+  requeue() {
+    local id=$1
+    shift
+    if [[ $(tools/rerun-unacquired.sh "$id" "$@") == rerun ]]; then
       speaking=$(jq --argjson id "$id" 'map(if .databaseId == $id then .status = "requeued" else . end)' <<< "$speaking")
+      runs=$(jq --argjson id "$id" 'map(if .databaseId == $id then .status = "requeued" else . end)' <<< "$runs")
     fi
-  done <<< "$(jq -r '.[] | select(.status == "completed" and .conclusion != "success") | [.databaseId, .conclusion] | @tsv' <<< "$speaking")"
-  newest=false
+  }
+  # Distinguish a real failure from a check that never acquired a runner before spending the cancelled-check retry slot.
+  for id in $(jq -r '.[] | select(.status == "completed" and .conclusion != "success" and .conclusion != "cancelled")
+    | .databaseId' <<< "$speaking"); do
+    requeue "$id"
+  done
+  if [[ $retry_superseded == true ]] && jq -e 'all(.[]; .status != "completed" or .conclusion == "success"
+    or .conclusion == "cancelled")' <<< "$speaking" > /dev/null; then
+    for id in $(jq -r '.[] | select(.status == "completed" and .conclusion == "cancelled") | .databaseId' <<< "$speaking"); do
+      requeue "$id" --superseded
+    done
+    # A cancellation that actually started is not retried and leaves this candidate blocked, so a viable older one may try.
+    if jq -e 'all(.[]; .status != "completed" or .conclusion == "success")' <<< "$speaking" > /dev/null; then
+      retry_superseded=false
+    fi
+  fi
   left=$(jq -r '[.[] | select(.status != "completed" or .conclusion != "success")
     | "\(.workflowName) \(if .status == "completed" then .conclusion else .status end)"] | join(", ")' <<< "$speaking")
   if [[ -z $left ]]; then
