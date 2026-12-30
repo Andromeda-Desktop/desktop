@@ -883,6 +883,7 @@ void GlesRenderBackend::renewContext(GlSharedContext& shared) {
   m_galaxyProgram.destroy();
   m_liveSceneProgram.destroy();
   m_sakuraProgram.destroy();
+  m_turningGalaxyProgram.destroy();
   if (m_gpuTimer) {
     m_gpuTimer->destroy();
     m_gpuTimer.reset();
@@ -1596,6 +1597,7 @@ void GlesRenderBackend::drawLiveArt(const LiveArtDraw& draw) {
   setBlendMode(RenderBlendMode::PremultipliedAlpha);
   switch (draw.art->kind()) {
   case live::Art::Kind::Sakura: m_sakuraProgram.draw(draw); break;
+  case live::Art::Kind::Galaxy: m_turningGalaxyProgram.draw(draw); break;
   }
 }
 
@@ -1680,6 +1682,7 @@ void GlesRenderBackend::destroyGpuObjects() {
   m_galaxyProgram.destroy();
   m_liveSceneProgram.destroy();
   m_sakuraProgram.destroy();
+  m_turningGalaxyProgram.destroy();
   m_blurProgram.destroy();
   m_fullscreenTextureProgram.destroy();
   m_fullscreenTintProgram.destroy();
@@ -1714,6 +1717,7 @@ void GlesRenderBackend::abandonGpuObjects() noexcept {
   m_galaxyProgram.abandon();
   m_liveSceneProgram.abandon();
   m_sakuraProgram.abandon();
+  m_turningGalaxyProgram.abandon();
   m_blurProgram.abandon();
   m_fullscreenTextureProgram.abandon();
   m_fullscreenTintProgram.abandon();

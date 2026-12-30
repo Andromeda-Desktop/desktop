@@ -84,13 +84,16 @@ namespace {
 
   // What a frame costs the processor beside the calls to the graphics driver.
   double thought(live::Art& art, double from) {
-    auto& sakura = dynamic_cast<live::Sakura&>(art);
+    auto* sakura = dynamic_cast<live::Sakura*>(&art);
+    if (sakura == nullptr) {
+      return 0.0; // only names the time
+    }
     live::Sakura::Frame frame;
     constexpr int kFrames = 300;
     const auto start = std::chrono::steady_clock::now();
     for (int i = 1; i <= kFrames; ++i) {
-      sakura.to(from + i / 30.0);
-      sakura.frame(static_cast<int>(width), static_cast<int>(height), frame);
+      sakura->to(from + i / 30.0);
+      sakura->frame(static_cast<int>(width), static_cast<int>(height), frame);
     }
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() / kFrames;
   }
@@ -118,6 +121,9 @@ TEST_MAIN(live_art) {
     ++arts;
     for (const bool light : {true, false}) {
       const std::string still = wallpaper_library::themed(path.string(), light);
+      if (!light && still == path) {
+        continue; // it has no night
+      }
       const std::string name = path.parent_path().filename().string() + (light ? "-day" : "-night");
       const auto from = std::chrono::steady_clock::now();
       const auto art = live::readArt(still, static_cast<int>(width), static_cast<int>(height));
@@ -172,6 +178,6 @@ TEST_MAIN(live_art) {
       TEST_CHECK(glGetError() == GL_NO_ERROR);
     }
   }
-  TEST_CHECK(arts == 1);
+  TEST_CHECK(arts == 2);
   return 0;
 }
