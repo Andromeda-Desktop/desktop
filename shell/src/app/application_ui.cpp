@@ -1007,7 +1007,10 @@ void Application::initShellFocus() {
   m_shellFocus->setSurfaces(shell_focus::Area::Banner, &m_liveActivity);
   m_bar.setRowsChangedCallback([this] { m_shellFocus->rowsChanged(); });
   m_bar.setPointerCallback([this](const shell::PointerOnBar& pointer) { m_dock.onBarPointer(pointer); });
-  m_dock.setRowsChangedCallback([this] { m_shellFocus->rowsChanged(); });
+  m_dock.setRowsChangedCallback([this] {
+    m_shellFocus->rowsChanged();
+    m_onScreenKeyboard.onDockChanged();
+  });
   m_liveActivity.setRowsChangedCallback([this] { m_shellFocus->rowsChanged(); });
 }
 
@@ -1323,6 +1326,15 @@ std::vector<banner_corner::Taken> Application::bannerCornerTaken(wl_output* outp
       break;
     case DockEdge::Left: break;
     }
+  }
+  if (const auto keyboard = m_onScreenKeyboard.rectOn(output); keyboard.has_value()) {
+    const bool upper = 2 * keyboard->y + keyboard->height < info->logicalHeight;
+    taken.push_back(
+        {.rect =
+             {static_cast<float>(keyboard->x), static_cast<float>(keyboard->y), static_cast<float>(keyboard->width),
+              static_cast<float>(keyboard->height)},
+         .edge = upper ? banner_corner::Edge::Top : banner_corner::Edge::Bottom}
+    );
   }
   const auto lowerCorner = [&](float up, float in) {
     if (up > 0.0F && in > 0.0F) {
@@ -1766,6 +1778,43 @@ void Application::initHotCornersAndKeyboard() {
           .output = [this] { return m_compositorPlatform.preferredInteractiveOutput(); },
           .dockHidden = [this](bool hidden) { hidden ? m_dock.suppressDisplay() : m_dock.unsuppressDisplay(); },
           .dockRoom = [this](wl_output* output) { return m_dock.reservedBottom(output); },
+          .dockPlace = [this](wl_output* output) -> std::optional<InputRect> {
+            auto dock = m_dock.restPlace(output);
+            if (!dock.has_value()) {
+              return std::nullopt;
+            }
+            // Its place counts from what a bar on the same edge keeps free.
+            switch (dock->edge) {
+            case DockEdge::Top:
+              dock->rect.y += m_bar.topReserved(output);
+              break;
+            case DockEdge::Bottom:
+              dock->rect.y -= m_bar.bottomReserved(output);
+              break;
+            case DockEdge::Left:
+              dock->rect.x += m_bar.leftReserved(output);
+              break;
+            case DockEdge::Right:
+              dock->rect.x -= m_bar.rightReserved(output);
+              break;
+            }
+            return InputRect{
+                .x = static_cast<int>(dock->rect.x),
+                .y = static_cast<int>(dock->rect.y),
+                .width = static_cast<int>(std::ceil(dock->rect.width)),
+                .height = static_cast<int>(std::ceil(dock->rect.height)),
+            };
+          },
+          .barRoom =
+              [this](wl_output* output) {
+                const auto px = [](float reserved) { return static_cast<int>(std::ceil(reserved)); };
+                return OskPanel::BarRoom{
+                    .left = px(m_bar.leftReserved(output)),
+                    .top = px(m_bar.topReserved(output)),
+                    .right = px(m_bar.rightReserved(output)),
+                    .bottom = px(m_bar.bottomReserved(output)),
+                };
+              },
           .layouts = [] { return oskLayoutsFor(i18n::Service::instance().language()); },
           .emoji =
               [this] {

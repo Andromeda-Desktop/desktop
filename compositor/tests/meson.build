@@ -7,6 +7,7 @@ unit_tests = [
   ['action-trail', ['unit/action_trail.cpp'], []],
   ['text-field-tap', ['unit/text_field_tap.cpp'], []],
   ['keyboard-lift', ['unit/keyboard_lift.cpp'], []],
+  ['keyboard-room', ['unit/keyboard_room.cpp'], []],
   ['settings-shortcut', ['unit/settings_shortcut.cpp'], []],
   ['qos-cpu-topology', ['unit/qos_cpu_topology.cpp'], []],
   ['qos-holds', ['unit/qos_holds.cpp'], []],

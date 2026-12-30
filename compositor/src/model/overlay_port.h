@@ -2,15 +2,18 @@
 
 #include "core/dirty.h"
 
+#include <optional>
 #include <string_view>
 #include <vector>
 
+struct wlr_box;
 struct wlr_output;
 struct wlr_output_event_present;
 struct wlr_surface;
 
 namespace andromeda {
 
+  class Output;
   class View;
 
   // What windows and screens ask of and tell the parts drawn over them: banners, screen corners, snap assist, the
@@ -33,6 +36,9 @@ namespace andromeda {
     virtual void outputPresented(wlr_output* output, const wlr_output_event_present& event) = 0;
     // The on-screen keyboard's layer surface, or null.
     [[nodiscard]] virtual const wlr_surface* keyboardSurface() const = 0;
+    // Where its case rests on `output`, in its coordinates, while windows make room for it. Output asks once its layers
+    // are arranged.
+    [[nodiscard]] virtual std::optional<wlr_box> settleKeyboard(const Output& output) = 0;
 
     // Closes the Snap Layouts flyout and ends snap assist: on lock, workspace switch, overview open, output removal.
     virtual void dismissSnapChrome() = 0;

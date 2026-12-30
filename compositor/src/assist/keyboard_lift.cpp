@@ -31,15 +31,44 @@ namespace andromeda {
       rearrange(m_surface);
       name(surface);
       rearrange(m_surface);
+    } else if (m_room) {
+      rearrange(m_surface);
     }
     m_case = area;
+    m_moved = true;
     update();
+  }
+
+  void KeyboardLift::setRoom(bool around) {
+    if (m_room == around) {
+      return;
+    }
+    m_room = around;
+    m_moved = true;
+    rearrange(m_surface);
+  }
+
+  std::optional<wlr_box> KeyboardLift::settle(const Output& output) {
+    if (!m_room || m_surface == nullptr || !m_surface->mapped || this->output() != &output) {
+      return std::nullopt;
+    }
+    if (m_moved) {
+      const wlr_box screen = output.layoutBox();
+      m_rests = caseInLayout();
+      if (m_rests) {
+        m_rests->x -= screen.x;
+        m_rests->y -= screen.y;
+        m_moved = false;
+      }
+    }
+    return m_rests;
   }
 
   void KeyboardLift::name(wlr_surface* surface) {
     m_unmap.disconnect();
     m_destroy.disconnect();
     m_surface = surface;
+    m_rests.reset();
     if (surface == nullptr) {
       return;
     }
@@ -55,7 +84,26 @@ namespace andromeda {
     const LayerSurface* layer = surface != nullptr ? LayerSurface::fromSurface(surface) : nullptr;
     if (Output* output = layer != nullptr ? layer->output() : nullptr) {
       output->markDirty(Dirty::LayerArrange);
+      output->requestFrame();
     }
+  }
+
+  Output* KeyboardLift::output() const {
+    const LayerSurface* layer = m_surface != nullptr ? LayerSurface::fromSurface(m_surface) : nullptr;
+    return layer != nullptr ? layer->output() : nullptr;
+  }
+
+  bool KeyboardLift::covered(View& window) const {
+    if (!m_room || !m_rests || window.currentOutput() != output() || !window.fillsPlace()) {
+      return false;
+    }
+    const wlr_box screen = output()->layoutBox();
+    const wlr_box rests{
+        .x = screen.x + m_rests->x, .y = screen.y + m_rests->y, .width = m_rests->width, .height = m_rests->height
+    };
+    const wlr_box place = window.targetBox();
+    wlr_box shared{};
+    return wlr_box_intersection(&shared, &rests, &place);
   }
 
   bool KeyboardLift::tickAnimations(double /*nowMsec*/) {
@@ -87,10 +135,19 @@ namespace andromeda {
     if (m_surface == nullptr && !m_lifted) {
       return;
     }
-    const std::optional<wlr_box> area = caseInLayout();
+    // Named again, it is on its way to where it rests: the windows move once it is there.
+    if (m_room && m_moved && m_surface != nullptr) {
+      watch();
+      return;
+    }
+    std::optional<wlr_box> area = caseInLayout();
+    if (const Output* screen = m_room && m_rests ? output() : nullptr; area && screen != nullptr) {
+      area->x = screen->layoutBox().x + m_rests->x;
+      area->y = screen->layoutBox().y + m_rests->y;
+    }
     const OverviewPart* overview = m_context.above.overview.get();
     View* target = area && (overview == nullptr || !overview->active()) ? focusedWindow() : nullptr;
-    if (target != nullptr && !target->liftable()) {
+    if (target != nullptr && !target->liftable(covered(*target))) {
       target = nullptr;
     }
     if (View* old = m_lifted.get(); old != nullptr && old != target) {
@@ -120,7 +177,11 @@ namespace andromeda {
       // The rule reads where the cursor would be with the window in its place.
       caret->y += target.lift();
     }
-    target.setLift(m_rule.lift(&target, caret, area, monotonicNowMsec()));
+    const Output* output = target.currentOutput();
+    const wlr_box screen = output == nullptr ? wlr_box{}
+        : target.layoutFullscreen()          ? output->layoutBox()
+                                             : output->floatingArea();
+    target.setLift(m_rule.lift(&target, caret, area, monotonicNowMsec(), screen));
   }
 
   void KeyboardLift::report() {

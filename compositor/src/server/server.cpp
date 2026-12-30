@@ -3625,6 +3625,10 @@ namespace andromeda {
     return m_keyboardLift != nullptr ? m_keyboardLift->surface() : nullptr;
   }
 
+  std::optional<wlr_box> Server::settleKeyboard(const Output& output) {
+    return m_keyboardLift != nullptr ? m_keyboardLift->settle(output) : std::nullopt;
+  }
+
   void Server::showScreenCorners(const wlr_output* output, bool shown) {
     if (m_screenCorners != nullptr) {
       m_screenCorners->setShown(output, shown);

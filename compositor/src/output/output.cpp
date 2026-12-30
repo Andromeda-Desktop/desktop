@@ -10,6 +10,7 @@
 #include "core/scanout_keeper.h"
 #include "core/session_state.h"
 #include "core/tracy.h"
+#include "design_tokens.h"
 #include "model/activity_port.h"
 #include "model/color_port.h"
 #include "model/focus_port.h"
@@ -453,10 +454,29 @@ namespace andromeda {
     return area;
   }
 
+  wlr_box Output::tilingArea() const {
+    wlr_box area = m_localTilingArea;
+    const wlr_box box = layoutBox();
+    area.x += box.x;
+    area.y += box.y;
+    return area;
+  }
+
   wlr_box Output::floatingArea() const {
-    wlr_box area = usableArea();
+    wlr_box area = tilingArea();
     area.height += m_keyboardZone;
     return area;
+  }
+
+  KeyboardRoom Output::keyboardRoom() const {
+    if (m_localKeyboard.empty()) {
+      return {};
+    }
+    wlr_box taken = m_localKeyboard.taken();
+    const wlr_box box = layoutBox();
+    taken.x += box.x;
+    taken.y += box.y;
+    return KeyboardRoom(taken);
   }
 
   HdrMode Output::hdrMode() const {
@@ -2216,7 +2236,10 @@ namespace andromeda {
 
     // Keep the usable area output-local so layout moves take effect immediately,
     // without waiting for the next layer arrangement.
-    m_localUsableArea = usableArea;
+    m_localTilingArea = usableArea;
+    const std::optional<wlr_box> keyboard = m_model.ports.overlay->settleKeyboard(*this);
+    m_localKeyboard = keyboard ? KeyboardRoom(*keyboard).grown(Tokens::spaceP8) : KeyboardRoom();
+    m_localUsableArea = m_localKeyboard.beside(usableArea);
     // An output off the layout keeps its last position: enabling it again places it there.
     if (wlr_output_layout_get(m_model.ports.screens->layout(), m_output) != nullptr) {
       m_arrangedLayoutX = m_sceneOutput->x;
@@ -2231,19 +2254,29 @@ namespace andromeda {
     const wlr_box layoutUsableArea = this->usableArea();
     // Arrangement runs on every layer commit; only a changed usable area re-lays the workspace, so a commit that changes
     // nothing cannot replace a pending animated arrange (a window opening in the same frame) with an instant one.
-    const wlr_box& arranged = m_arrangedUsableArea;
-    if (layoutUsableArea.x != arranged.x
-        || layoutUsableArea.y != arranged.y
-        || layoutUsableArea.width != arranged.width
-        || layoutUsableArea.height != arranged.height
-        || m_keyboardZone != m_arrangedKeyboardZone) {
+    const KeyboardRoom keyboardNow = keyboardRoom();
+    const bool keyboardMoved = !wlr_box_equal(&keyboardNow.taken(), &m_arrangedKeyboard.taken());
+    const wlr_box layoutTilingArea = tilingArea();
+    const bool areaChanged = !wlr_box_equal(&layoutTilingArea, &m_arrangedTilingArea)
+        || (!keyboardMoved && !wlr_box_equal(&layoutUsableArea, &m_arrangedUsableArea))
+        || m_keyboardZone != m_arrangedKeyboardZone;
+    if (areaChanged || keyboardMoved) {
       m_arrangedUsableArea = layoutUsableArea;
+      m_arrangedTilingArea = layoutTilingArea;
+      m_arrangedKeyboard = keyboardNow;
       m_arrangedKeyboardZone = m_keyboardZone;
       kLog.debug(
           "{} usable={}x{}+{}+{}", m_output->name, layoutUsableArea.width, layoutUsableArea.height, layoutUsableArea.x,
           layoutUsableArea.y
       );
-      m_content->usableAreaChanged();
+      // Windows get out of the keyboard's way in view, also as the dock steps aside for it or comes back after it. For
+      // a bar alone that comes or goes they move at once.
+      constexpr uint64_t kTogetherMs = 500;
+      const uint64_t now = monotonicNowMsec();
+      if (keyboardMoved) {
+        m_keyboardMovedMs = now;
+      }
+      m_content->usableAreaChanged(m_keyboardMovedMs != 0 && now - m_keyboardMovedMs <= kTogetherMs);
     }
   }
 

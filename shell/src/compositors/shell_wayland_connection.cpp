@@ -31,7 +31,7 @@ namespace {
   constexpr std::uint32_t kExtSessionLockManagerVersion = 1;
   constexpr std::uint32_t kVirtualKeyboardManagerVersion = 1;
   constexpr std::uint32_t kGammaControlManagerVersion = 1;
-  constexpr std::uint32_t kDesktopShellVersion = 20;
+  constexpr std::uint32_t kDesktopShellVersion = 21;
   constexpr std::uint32_t kScreencopyManagerVersion = 3;
   constexpr std::uint32_t kImageCopyCaptureManagerVersion = 1;
   constexpr std::uint32_t kOutputImageCaptureSourceManagerVersion = 1;
@@ -376,6 +376,24 @@ void ShellWaylandConnection::sendTextInputTaps() {
 void ShellWaylandConnection::setOnScreenKeyboard(wl_surface* surface, int x, int y, int width, int height) {
   m_onScreenKeyboard = {.surface = surface, .x = x, .y = y, .width = width, .height = height};
   sendOnScreenKeyboard();
+}
+
+bool ShellWaylandConnection::hasOnScreenKeyboardRoom() const {
+  return m_desktopShell != nullptr
+      && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_SET_ON_SCREEN_KEYBOARD_ROOM_SINCE_VERSION;
+}
+
+void ShellWaylandConnection::setOnScreenKeyboardRoom(bool around) {
+  if (m_onScreenKeyboardRoom != around) {
+    m_onScreenKeyboardRoom = around;
+    sendOnScreenKeyboardRoom();
+  }
+}
+
+void ShellWaylandConnection::sendOnScreenKeyboardRoom() {
+  if (hasOnScreenKeyboardRoom()) {
+    dsk_shell_v1_set_on_screen_keyboard_room(m_desktopShell, m_onScreenKeyboardRoom ? 1 : 0);
+  }
 }
 
 void ShellWaylandConnection::sendOnScreenKeyboard() {
@@ -894,6 +912,9 @@ bool ShellWaylandConnection::bindExtensionGlobal(
         bindAs<dsk_shell_v1>(registry, name, dsk_shell_v1_interface, std::min(version, kDesktopShellVersion));
     dsk_shell_v1_add_listener(m_desktopShell, &kShellListener, this);
     sendTextInputTaps();
+    if (m_onScreenKeyboardRoom) {
+      sendOnScreenKeyboardRoom();
+    }
     // A new shell object knows of no keyboard.
     if (m_onScreenKeyboard.surface != nullptr) {
       sendOnScreenKeyboard();

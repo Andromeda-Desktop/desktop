@@ -303,7 +303,7 @@
     </event>
   </interface>
 
-  <interface name="dsk_shell_v1" version="20">
+  <interface name="dsk_shell_v1" version="21">
     <description summary="compositor-to-shell events">
       Bound by the desktop shell. Keybinds that drive the shell arrive as
       action events on the connection the shell already holds, so no process
@@ -861,7 +861,7 @@
         the case it draws, in surface coordinates. While it is mapped, the
         focused floating or fullscreen window is shown higher, by just as much
         as its text cursor needs to stay above the rectangle and at most by the
-        rectangle's height. Its position, its size and what is saved of it do
+        rectangle's height, or lower where there is no room above. Its position, its size and what is saved of it do
         not change. The exclusive zone of this surface moves and resizes tiled
         and maximized windows only. A request on each move is not needed: the
         shell sends it again when a drag ends. A null surface, unmapping it and
@@ -939,6 +939,23 @@
       </description>
       <arg name="serial" type="uint"/>
       <arg name="allow" type="uint" summary="1 when the user allows the copy"/>
+    </request>
+
+    <request name="set_on_screen_keyboard_room" since="21">
+      <description summary="windows make room around the on-screen keyboard">
+        For the surface named with set_on_screen_keyboard, now or later. With
+        around 1, a tiled, maximized or snapped window gives up what the case
+        covers of it: it takes the largest part of its place above, below, left
+        or right of the case. A window that would keep too little, as with the
+        case in the middle of the screen, keeps its size under the case and is
+        moved for its text cursor, as a floating or fullscreen one is. The
+        surface needs no exclusive zone.
+
+        The room follows the case each time set_on_screen_keyboard is sent, not
+        each move of the surface: the shell sends that once a drag rests. 0,
+        the initial value, and destroying the shell object end this.
+      </description>
+      <arg name="around" type="uint" summary="1 when windows make room"/>
     </request>
   </interface>
 

@@ -769,11 +769,13 @@ namespace andromeda {
 
   void View::snapPosition(int x, int y) { setPosition(x, y); }
 
-  bool View::liftable() const {
+  bool View::fillsPlace() const { return !layoutFullscreen() && (tiled() || floatingMaximized() || snapSpot()); }
+
+  bool View::liftable(bool covered) const {
     return mapped()
         && shown()
         && !attached()
-        && (layoutFullscreen() || (floating() && !maximizedToEdges() && !floatingMaximized()))
+        && (covered || layoutFullscreen() || (floating() && !maximizedToEdges() && !floatingMaximized()))
         && !m_model.ports.pointer->isDraggingView(this);
   }
 
@@ -799,7 +801,7 @@ namespace andromeda {
     const int y = m_sceneTree->node.y + m_liftShift - shift;
     m_liftShift = shift;
     // The case is not as wide as the screen: beside it, a lifted fullscreen window's surround goes on.
-    m_presentation.setBackdropBelow(shift);
+    m_presentation.setBackdropShift(shift);
     wlr_scene_node_set_position(&m_sceneTree->node, x, y);
     m_decoration.setShadowPosition(x, y);
   }
@@ -826,7 +828,7 @@ namespace andromeda {
       const int x = layoutX();
       const int y = layoutY() - shift;
       m_liftShift = 0;
-      m_presentation.setBackdropBelow(0);
+      m_presentation.setBackdropShift(0);
       setPosition(x, y);
     }
     return shift;

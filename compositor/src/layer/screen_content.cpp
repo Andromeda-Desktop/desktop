@@ -219,9 +219,9 @@ namespace andromeda {
     }
   }
 
-  void ScreenContent::usableAreaChanged() {
+  void ScreenContent::usableAreaChanged(bool animate) {
     if (m_group != nullptr && m_group->active() != nullptr) {
-      m_group->active()->markArrange(false);
+      m_group->active()->markArrange(animate);
     }
     if (ScratchpadManager* scratchpad = m_model.windows.scratchpads()) {
       scratchpad->refitMaximized();

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 #include <ranges>
+#include <utility>
 
 namespace andromeda::tiling {
 
@@ -158,7 +159,7 @@ namespace andromeda::tiling {
   void DwindleTree::splitLeafToward(Node* leaf, TileKey key, double cx, double cy) {
     // Same rule arrangeNode applies when it resolves the AutoSplit below.
     const TileBox& a = leaf->area;
-    const bool horizontal = a.width >= a.height;
+    const bool horizontal = leaf->whole.width >= leaf->whole.height;
     const bool newFirst = horizontal ? cx < a.x + (a.width / 2.0) : cy < a.y + (a.height / 2.0);
     splitLeaf(leaf, key, Node::AutoSplit, newFirst);
   }
@@ -280,43 +281,56 @@ namespace andromeda::tiling {
     return true;
   }
 
-  std::vector<Tile> DwindleTree::arrange(const TileBox& area, int gap, bool preserveSplit) {
+  std::vector<Tile> DwindleTree::arrange(const TileBox& area, int gap, bool preserveSplit, const Fit& fit) {
     std::vector<Tile> out;
-    arrangeNode(m_root.get(), area, gap, preserveSplit, out);
+    arrangeNode(
+        m_root.get(), area, area, {.gap = gap, .preserveSplit = preserveSplit, .fit = fit ? &fit : nullptr, .out = &out}
+    );
     return out;
   }
 
-  void DwindleTree::arrangeNode(Node* node, const TileBox& area, int gap, bool preserveSplit, std::vector<Tile>& out) {
+  void DwindleTree::arrangeNode(Node* node, TileBox area, const TileBox& whole, Pass pass) {
     if (node == nullptr || area.width <= 0 || area.height <= 0) {
       return;
     }
+    if (node->type == Node::AutoSplit || (node->type != Node::Leaf && !node->locked && !pass.preserveSplit)) {
+      // With preserveSplit, the first arrange resolves AutoSplit and then freezes it; explicit drops stay fixed.
+      node->type = whole.width >= whole.height ? Node::HSplit : Node::VSplit;
+    }
+    // Two columns side by side each take their own part; a tile or a stack takes one for all of it.
+    if (pass.fit != nullptr && node->type != Node::HSplit) {
+      area = (*pass.fit)(area);
+      pass.fit = nullptr;
+    }
     node->area = area;
+    node->whole = whole;
     if (node->type == Node::Leaf) {
       if (node->key != 0) {
-        out.push_back({.key = node->key, .box = area});
+        pass.out->push_back({.key = node->key, .box = area});
       }
       return;
     }
 
-    if (node->type == Node::AutoSplit || (!node->locked && !preserveSplit)) {
-      // With preserveSplit, the first arrange resolves AutoSplit and then freezes it; explicit drops stay fixed.
-      node->type = area.width >= area.height ? Node::HSplit : Node::VSplit;
-    }
-
     const double ratio = std::clamp(node->ratio, 0.1, 0.9);
-    TileBox first = area;
-    TileBox second = area;
-    if (node->type == Node::HSplit) {
-      first.width = std::max(1, static_cast<int>(std::lround(ratio * area.width)) - gap / 2);
-      second.x = area.x + first.width + gap;
-      second.width = std::max(1, area.width - first.width - gap);
-    } else {
-      first.height = std::max(1, static_cast<int>(std::lround(ratio * area.height)) - gap / 2);
-      second.y = area.y + first.height + gap;
-      second.height = std::max(1, area.height - first.height - gap);
-    }
-    arrangeNode(node->left.get(), first, gap, preserveSplit, out);
-    arrangeNode(node->right.get(), second, gap, preserveSplit, out);
+    const bool horizontal = node->type == Node::HSplit;
+    const auto split = [&](const TileBox& box) {
+      TileBox first = box;
+      TileBox second = box;
+      if (horizontal) {
+        first.width = std::max(1, static_cast<int>(std::lround(ratio * box.width)) - pass.gap / 2);
+        second.x = box.x + first.width + pass.gap;
+        second.width = std::max(1, box.width - first.width - pass.gap);
+      } else {
+        first.height = std::max(1, static_cast<int>(std::lround(ratio * box.height)) - pass.gap / 2);
+        second.y = box.y + first.height + pass.gap;
+        second.height = std::max(1, box.height - first.height - pass.gap);
+      }
+      return std::pair{first, second};
+    };
+    const auto [first, second] = split(area);
+    const auto [wholeFirst, wholeSecond] = split(whole);
+    arrangeNode(node->left.get(), first, wholeFirst, pass);
+    arrangeNode(node->right.get(), second, wholeSecond, pass);
   }
 
   std::vector<DwindleTree::Split> DwindleTree::splits(Node* node, Node::Type type) const {
