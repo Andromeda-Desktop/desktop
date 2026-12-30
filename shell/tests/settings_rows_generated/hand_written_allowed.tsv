@@ -79,6 +79,7 @@ power	idle.behavior.sleep.battery	one part of the idle rule list
 power	shell.session.actions	session action list control
 security	lockscreen.transition	transition picker control
 security	lockscreen.wallpaper	image browse with a fallback folder from the wallpaper config
+security	lockscreen.wallpaper_directory	folder browse; empty follows the desktop's folder
 shell	shell.avatar_path	value comes from the environment, not the config
 wallpaper	wallpaper.automation.day	picture for a part of the day, browsed as a file
 wallpaper	wallpaper.automation.evening	picture for a part of the day, browsed as a file

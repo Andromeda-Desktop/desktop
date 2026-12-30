@@ -23,7 +23,12 @@
 #include "render/scene/rect_node.h"
 #include "render/scene/wallpaper_node.h"
 #include "shell/desktop/desktop_widget_factory.h"
+#include "core/files/directory_scanner.h"
+#include "core/files/wallpaper_library.h"
 #include "lockscreen/lock_wallpaper.h"
+#include "lockscreen/lock_wallpaper_selection.h"
+#include "shell/path_browse.h"
+#include "ui/dialogs/file_dialog.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/lockscreen/lock_surface.h"
 #include "wallpaper/wallpaper_geometry.h"
@@ -170,6 +175,7 @@ void LockEditor::open() {
   m_wallItems.clear();
   m_wallDrag = LockEditorWallpaper::Target::None;
   m_wallPicked = false;
+  m_wallDirectory = lock.wallpaperDirectory;
   m_blurEdited = false;
   m_dimEdited = false;
   m_wallScroll = 0;
@@ -867,11 +873,19 @@ void LockEditor::setFocus(const Focus& focus) {
   }
 }
 
-void LockEditor::loadWallpaperItems() {
+std::string LockEditor::wallpaperFolder() const {
+  if (!m_wallDirectory.empty()) {
+    return m_wallDirectory;
+  }
   const ThemeMode configured = shellThemeMode(themeSettings(m_config->config()));
-  const std::string directory = wallpaper::resolveGlobalWallpaperDirectory(
-      wallpaperSettings(m_config->config()), wallpaper::effectiveThemeMode(configured, configured == ThemeMode::Light)
+  return wallpaper::resolveGlobalWallpaperDirectory(
+      wallpaperSettings(m_config->config()),
+      wallpaper::effectiveThemeMode(configured, configured == ThemeMode::Light)
   );
+}
+
+void LockEditor::loadWallpaperItems() {
+  const std::string directory = wallpaperFolder();
   m_wallItems = LockEditorWallpaper::items(m_wall.tab, directory);
   std::vector<std::string> live;
   for (const auto& item : m_wallItems) {
@@ -923,6 +937,78 @@ void LockEditor::loadWallpaperItems() {
   checkPickedVideo();
 }
 
+std::optional<LayerPopupParentContext> LockEditor::popupParentContextForSurface(Surface* surface) const {
+  if (!isOpen() || surface == nullptr || surface != m_surface.get()) {
+    return std::nullopt;
+  }
+  return LayerPopupParentContext{
+      .surface = surface,
+      .output = m_wayland->outputForSurface(*surface),
+      .width = static_cast<std::uint32_t>(m_width),
+      .height = static_cast<std::uint32_t>(m_height),
+  };
+}
+
+void LockEditor::chooseWallpaperFile() {
+  const int tab = m_wall.tab;
+  FileDialogOptions options;
+  options.mode = FileDialogMode::Open;
+  options.defaultViewMode = FileDialogViewMode::Grid;
+  options.title = i18n::tr(tab == 1 ? "lockscreen.editor.wallpaper-add-live-title" : "lockscreen.editor.wallpaper-add-title");
+  options.startDirectory = FileDialog::pictureStartDirectory();
+  options.extensions = tab == 1 ? lock_wallpaper::liveExtensions() : DirectoryScanner::imageExtensionFilter(false);
+  (void)FileDialog::open(
+      std::move(options),
+      [this, tab, alive = std::weak_ptr<char>(m_alive)](const std::optional<std::filesystem::path>& file) {
+        if (alive.expired() || !isOpen() || !file.has_value()) {
+          return;
+        }
+        BlockingPool::instance().run<wallpaper_library::Added>(
+            m_alive,
+            [file = *file, folder = wallpaperFolder(), tab] {
+              return wallpaper_library::add({file}, folder, [tab](const std::filesystem::path& path) {
+                return LockEditorWallpaper::belongs(tab, path);
+              });
+            },
+            [this, tab](const wallpaper_library::Added& added) {
+              if (!isOpen() || added.files.empty()) {
+                return;
+              }
+              m_wall.picked = added.files.front().string();
+              m_wallPicked = true;
+              m_wall.tab = tab;
+              loadWallpaperItems();
+              const auto at = std::ranges::find(m_wallItems, m_wall.picked, &LockEditorWallpaper::Item::value);
+              if (at != m_wallItems.end()) {
+                m_wall.scrollRow = LockEditorWallpaper::rowFor(static_cast<int>(at - m_wallItems.begin()), 0);
+              }
+              refresh();
+            }
+        );
+      }
+  );
+}
+
+void LockEditor::chooseWallpaperFolder() {
+  FileDialogOptions options;
+  options.mode = FileDialogMode::SelectFolder;
+  options.title = i18n::tr("lockscreen.editor.wallpaper-folder-title");
+  applyPathDialogStartValue(options, m_wallDirectory, PathBrowseKind::Folder);
+  (void)FileDialog::open(
+      std::move(options), [this, alive = std::weak_ptr<char>(m_alive)](const std::optional<std::filesystem::path>& folder) {
+        if (alive.expired() || !isOpen() || !folder.has_value()) {
+          return;
+        }
+        const ThemeMode configured = shellThemeMode(themeSettings(m_config->config()));
+        m_wallDirectory = lock_wallpaper::directorySetting(
+            m_config->config(), wallpaper::effectiveThemeMode(configured, configured == ThemeMode::Light), *folder
+        );
+        loadWallpaperItems();
+        refresh();
+      }
+  );
+}
+
 void LockEditor::checkPickedVideo() {
   const std::string file = m_wall.picked;
   m_wall.softwareVideo = false;
@@ -952,6 +1038,12 @@ void LockEditor::activateWallpaper(LockEditorWallpaper::Hit hit, float x, int st
   case Target::Tab:
     m_wall.tab = hit.index;
     loadWallpaperItems();
+    break;
+  case Target::Add:
+    chooseWallpaperFile();
+    break;
+  case Target::Folder:
+    chooseWallpaperFolder();
     break;
   case Target::Scope:
     m_wall.allDisplays = !m_wall.allDisplays;
@@ -1187,6 +1279,7 @@ void LockEditor::save() {
   if (m_dimEdited) {
     change("tint_intensity", static_cast<double>(m_wall.dim), static_cast<double>(lock.tintIntensity));
   }
+  change("wallpaper_directory", m_wallDirectory, lock.wallpaperDirectory);
   if (m_wallPicked) {
     const auto own = lock.wallpaperOutputs.find(m_connector);
     const std::string ownNow = own != lock.wallpaperOutputs.end() ? own->second : std::string{};

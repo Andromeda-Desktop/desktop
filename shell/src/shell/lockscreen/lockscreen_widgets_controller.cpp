@@ -229,6 +229,11 @@ void LockscreenWidgetsController::toggleEdit() {
   }
 }
 
+std::optional<LayerPopupParentContext>
+LockscreenWidgetsController::popupParentContextForSurface(Surface* surface) const {
+  return m_lockEditor != nullptr ? m_lockEditor->popupParentContextForSurface(surface) : std::nullopt;
+}
+
 bool LockscreenWidgetsController::isEditing() const noexcept {
   return m_lockEditor != nullptr && m_lockEditor->isOpen();
 }

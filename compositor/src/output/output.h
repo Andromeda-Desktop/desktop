@@ -230,6 +230,15 @@ namespace andromeda {
     [[nodiscard]] bool desktopEnabled() const { return m_desktopEnabled; }
     // A configured-state run is queued or waits for its render-thread submit.
     [[nodiscard]] bool configuredWorkPending() const;
+    // The login screen's last picture covers this output: its cross into the desktop has not begun.
+    [[nodiscard]] bool holdsLoginPicture() const { return heldFrameTimerArmed(m_heldFramePhase); }
+    // The pointer the login screen left here, with the scale and transform this output has or is about to have.
+    struct HandedPointer {
+      LoginPointer pointer;
+      double scale = 1.0;
+      wl_output_transform transform = WL_OUTPUT_TRANSFORM_NORMAL;
+    };
+    [[nodiscard]] std::optional<HandedPointer> loginPointer() const;
     // Part of the desktop and powered: a target for windows, focus, and rules.
     [[nodiscard]] bool onDesktop() const;
     // Theme switch (dsk_shell_v1 freeze_frame / thaw_frame): what the output does with the snapshot for `serial`.
@@ -361,6 +370,9 @@ namespace andromeda {
     // frame: some frames after the last lock ends, the cursor goes back to its plane.
     void restoreCursorPlane();
 #ifdef ANDROMEDA_TEST_IPC
+    // Harness-only: a headless output has no picture of a login screen to hold. False when it could not make one.
+    bool holdLoginPictureForTest(std::optional<LoginPointer> pointer);
+    void releaseLoginPictureForTest() { advanceHeldFrame(HeldFrameEvent::TimerFired); }
     // Harness-only: synthesize the plane sample a headless backend cannot produce.
     void setSyntheticPlaneCursorForTest(
         double x, double y, bool visible, std::uintptr_t image, int width, int height, int hotspotX, int hotspotY
@@ -729,6 +741,7 @@ namespace andromeda {
     // Login cross (output/held_frame.h): the greeter's frame until the shell's wallpaper commits (+300 ms for the bar)
     // or 3 s pass.
     std::unique_ptr<HeldFrame> m_heldFrame;
+    std::optional<LoginPointer> m_loginPointer;
     std::vector<ForeignPlane> m_foreignPlanes; // until the first present
     bool m_awaitingFirstFrame = false;
     wl_event_source* m_heldFrameTimer = nullptr;
@@ -742,6 +755,7 @@ namespace andromeda {
     void dropHeldFrame() { advanceHeldFrame(HeldFrameEvent::Dropped); }
     // The CRTC frame is in panel pixels: it maps 1:1 only onto an unrotated output of the same mode.
     [[nodiscard]] bool heldFrameFits(const wlr_output_state* staged) const;
+    [[nodiscard]] double stagedScale(const wlr_output_state* staged) const;
     void placeHeldFrame(const wlr_output_state* staged);
     void stepHeldFrame(double nowMsec);
     static int onHeldFrameTimer(void* data);

@@ -437,6 +437,7 @@ namespace andromeda {
     ConnectorHdrState& connectorHdrState() override { return m_connectorHdrState; }
     // A lock client was granted the lock and the desktop still shows: key presses belong to nobody.
     [[nodiscard]] bool lockPending() const override;
+    [[nodiscard]] bool desktopCovered() const override;
     [[nodiscard]] wlr_virtual_pointer_manager_v1* virtualPointerManager() const { return m_virtualPointerManager; }
     [[nodiscard]] Gestures* gestures() const { return m_gestures.get(); }
     [[nodiscard]] bool nested() const { return m_nested; }
@@ -486,8 +487,11 @@ namespace andromeda {
     // visibility changes.
     // `dying` is an inhibitor inside its destroy signal: wlroots unlinks it only after the signal.
     void updateIdleInhibit(const wlr_idle_inhibitor_v1* dying = nullptr) override;
-    // A layer surface mapped: the shell drew its first frame, so libinput may start.
+    // A layer surface mapped: the shell drew its first frame, so every input device may start.
     void layerSurfaceMapped() override;
+    // An output shows this session's first picture, so the pointers may start.
+    void firstPictureShown() override;
+    void loginPictureLeft() override;
     // Re-derive every toplevel's suspended state once the current dispatch settles, so a transition that hides and
     // shows a window within one dispatch never reaches the client.
     void scheduleSuspensionSync() override;
@@ -751,6 +755,9 @@ namespace andromeda {
     static void onLayerKeyboardFocusChange(wl_listener* listener, void* data);
     static void onDataControlFocusChange(wl_listener* listener, void* data);
     static void onSuspensionSyncIdle(void* data);
+    static void onLoginFocusIdle(void* data);
+    // The keyboard goes to what asked for it under the login picture.
+    void giveLoginFocus();
 
     void trackActivationToken(wlr_xdg_activation_token_v1* token, bool compositorIssued);
     void assignLaunchOriginFromEnvironment(View& view);
@@ -895,6 +902,7 @@ namespace andromeda {
     static void onDisplayLayoutRestoreIdle(void* data);
     void restoreDisplayLayout();
     [[nodiscard]] bool initialOutputEnabled(const Output& output) override;
+    [[nodiscard]] bool awaitingFirstPicture() const override { return !m_firstPictureShown; }
     void outputPropertiesChanged(Output& output) override;
     void broadcastOutput(Output& output) override;
     // On the desktop by config and session choices, ignoring the lid.
@@ -1142,11 +1150,11 @@ namespace andromeda {
     std::optional<std::chrono::steady_clock::time_point> m_backgroundRenderBase;
     // One-shot refresh when dynamic startup rules expire.
     wl_event_source* m_startupRulesTimer = nullptr;
-    // libinput opens and sets up each input device on the main thread, one device per loop turn (~430 ms in total
-    // at login on the HD 520 laptop, ~200 ms for the slowest device). It starts after the shell's first frame, or
-    // after a fallback delay, so the shell's first round trips never wait for a device.
-    enum class InputStart { Deferred, Scheduled, Started };
+    // Opening a device blocks the main thread the starting shell needs: all but pointers wait for its first frame.
+    enum class InputStart { Deferred, PointersOnly, Started };
     InputStart m_inputStart = InputStart::Started;
+    bool m_shellFrameSeen = false; // the timer runs for the shell's frame, not as the fallback
+    bool m_firstPictureShown = false;
     wlr_backend* m_libinputBackend = nullptr;
     wl_event_source* m_inputStartTimer = nullptr;
     // Fires when the devices present at start are added and their initial switch events delivered.
@@ -1154,7 +1162,7 @@ namespace andromeda {
     static int onInputStartTimer(void* data);
     static void onInputSettled(wl_listener* listener, void* data);
     void scheduleInputStart(int delayMs);
-    bool startInput();
+    void startInput(bool pointersOnly);
     void inputSettled();
     void startWatchdog(const std::string& notifySocket);
     // The session environment import runs while start() continues; readiness and autostart wait for it. Under
@@ -1237,6 +1245,7 @@ namespace andromeda {
     std::optional<LidStateCoordinator::SourceId> m_testLidSource;
 #endif
     wl_event_source* m_suspensionSyncIdle = nullptr;
+    wl_event_source* m_loginFocusIdle = nullptr;
     // Coalesces renderer-loss notifications until their signal dispatch and
     // active render calls have unwound.
     wl_event_source* m_rendererRecoveryIdle = nullptr;

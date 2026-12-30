@@ -241,8 +241,8 @@ namespace andromeda {
       scanout_keeper::expectFirstFrame();
     }
     // Before the first commit: the greeter's frame is still on the CRTC and stays on screen through the modeset.
-    if (HeldFrame::loginHandoff()) {
-      m_heldFrame = HeldFrame::capture(m_output, m_model.layers.heldFrame());
+    if (HeldFrame::loginHandoff() && m_model.ports.outputPolicy->awaitingFirstPicture()) {
+      m_heldFrame = HeldFrame::capture(m_output, m_model.layers.heldFrame(), m_loginPointer);
     }
     if (m_heldFrame != nullptr) {
       m_heldFramePhase = HeldFramePhase::Holding;
@@ -1324,12 +1324,29 @@ namespace andromeda {
         && m_heldFrame->bufferHeight() == height;
   }
 
+  double Output::stagedScale(const wlr_output_state* staged) const {
+    const float scale =
+        staged != nullptr && (staged->committed & WLR_OUTPUT_STATE_SCALE) != 0 ? staged->scale : m_output->scale;
+    return scale > 0.0F ? scale : 1.0;
+  }
+
+  std::optional<Output::HandedPointer> Output::loginPointer() const {
+    if (!m_loginPointer.has_value()) {
+      return std::nullopt;
+    }
+    const wlr_output_state* staged = m_configuredSubmit.has_value() ? &m_configuredSubmit->state : nullptr;
+    const bool turns = staged != nullptr && (staged->committed & WLR_OUTPUT_STATE_TRANSFORM) != 0;
+    return HandedPointer{
+        .pointer = *m_loginPointer,
+        .scale = stagedScale(staged),
+        .transform = turns ? staged->transform : m_output->transform,
+    };
+  }
+
   void Output::placeHeldFrame(const wlr_output_state* staged) {
     // The next frame renders at the staged scale, which the output does not have until that commit lands
     // (1.0 before the first one): a box from the old scale draws the held frame zoomed.
-    const float stagedScale =
-        staged != nullptr && (staged->committed & WLR_OUTPUT_STATE_SCALE) != 0 ? staged->scale : m_output->scale;
-    const double scale = stagedScale > 0.0F ? stagedScale : 1.0;
+    const double scale = stagedScale(staged);
     m_heldFrame->setBox(
         m_sceneOutput->x, m_sceneOutput->y, static_cast<int>(std::lround(m_heldFrame->bufferWidth() / scale)),
         static_cast<int>(std::lround(m_heldFrame->bufferHeight() / scale))
@@ -1754,6 +1771,28 @@ namespace andromeda {
   }
 
 #ifdef ANDROMEDA_TEST_IPC
+  bool Output::holdLoginPictureForTest(std::optional<LoginPointer> pointer) {
+    dropHeldFrame();
+    if (m_output->swapchain == nullptr) {
+      return false;
+    }
+    wlr_buffer* picture = wlr_swapchain_acquire(m_output->swapchain);
+    if (picture == nullptr) {
+      return false;
+    }
+    m_heldFrame = HeldFrame::copy(m_output, m_model.device.renderer(), picture, m_model.layers.heldFrame());
+    wlr_buffer_unlock(picture);
+    if (m_heldFrame == nullptr) {
+      return false;
+    }
+    m_loginPointer = pointer;
+    m_heldFramePhase = HeldFramePhase::Holding;
+    m_heldFrameTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_model.device.display()), onHeldFrameTimer, this);
+    placeHeldFrame(nullptr);
+    wlr_output_schedule_frame(m_output);
+    return true;
+  }
+
   void Output::setSyntheticPlaneCursorForTest(
       double x, double y, bool visible, std::uintptr_t image, int width, int height, int hotspotX, int hotspotY
   ) {
@@ -2029,7 +2068,12 @@ namespace andromeda {
       wl_event_source_remove(m_effectFrameTimer);
       m_effectFrameTimer = nullptr;
     }
-    dropHeldFrame();
+    // Whoever removes the output says that its picture left: here it is half gone.
+    if (m_heldFrameTimer != nullptr) {
+      wl_event_source_remove(m_heldFrameTimer);
+      m_heldFrameTimer = nullptr;
+    }
+    m_heldFrame.reset();
     if (m_directScanoutTimer != nullptr) {
       wl_event_source_remove(m_directScanoutTimer);
       m_directScanoutTimer = nullptr;
@@ -2411,6 +2455,7 @@ namespace andromeda {
     if (!next.has_value()) {
       return;
     }
+    const bool covered = holdsLoginPicture();
     m_heldFramePhase = next->phase;
     if (next->timer == HeldFrameTimer::Rearm) {
       wl_event_source_timer_update(m_heldFrameTimer, 300);
@@ -2424,6 +2469,11 @@ namespace andromeda {
       wlr_output_schedule_frame(m_output);
     } else if (m_heldFramePhase == HeldFramePhase::Gone) {
       m_heldFrame.reset();
+    }
+    // An output that drops its picture while it is made is not one of the screens yet.
+    const auto isThis = [this](const auto& screen) { return screen.get() == this; };
+    if (covered && !holdsLoginPicture() && std::ranges::any_of(m_model.ports.screens->all(), isThis)) {
+      m_model.ports.events->loginPictureLeft();
     }
   }
 
@@ -3950,6 +4000,7 @@ namespace andromeda {
     if (event->presented && m_awaitingFirstFrame) {
       m_awaitingFirstFrame = false;
       scanout_keeper::firstFrameShown();
+      m_model.ports.events->firstPictureShown();
     }
 #ifdef TRACY_ENABLE
     if (event->presented) {

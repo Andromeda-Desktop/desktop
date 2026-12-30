@@ -209,6 +209,7 @@ namespace andromeda {
     // After a sleep with a VT switch every screen is a new one, and its first modeset needs a renderer that works.
     replaceLostRenderer();
     m_screens.add(std::make_unique<Output>(m_model, output));
+    m_cursor->followLoginPlace();
     applyConfiguredMirrors();
     m_displaced.scheduleRestore();
     markDirty(Dirty::Backdrop | Dirty::Banner | Dirty::QuitConfirm);
@@ -279,6 +280,7 @@ namespace andromeda {
     if (m_sessionLock != nullptr) {
       m_sessionLock->forgetOutput(output->wlr());
     }
+    const bool heldLoginPicture = output->holdsLoginPicture();
     m_screens.remove(*output);
     if (!m_sessionState.stopping()) {
       m_magnifier->outputsChanged();
@@ -301,6 +303,11 @@ namespace andromeda {
     }
     updateOutputManagerConfig();
     if (!m_sessionState.stopping()) {
+      if (heldLoginPicture) {
+        loginPictureLeft();
+        // Before the refocus below, which takes the window under the pointer.
+        giveLoginFocus();
+      }
       m_focus->refocusAfterUnplug();
     }
     // Scratchpad and pinned views rehome without going through setWorkspace.
