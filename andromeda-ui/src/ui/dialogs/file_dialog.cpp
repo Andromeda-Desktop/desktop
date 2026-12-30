@@ -1,5 +1,7 @@
 #include "ui/dialogs/file_dialog.h"
 
+#include "util/file_utils.h"
+
 #include "i18n/i18n.h"
 #include "ui/dialogs/dialog_request.h"
 
@@ -50,4 +52,9 @@ void FileDialog::cancelIfPending() { s_request.cancel(); }
 void FileDialog::setLastBrowsedDirectory(std::filesystem::path directory) noexcept {
   s_lastBrowsedDirectory = std::move(directory);
 }
+
+std::filesystem::path FileDialog::pictureStartDirectory() {
+  return s_lastBrowsedDirectory.empty() ? FileUtils::defaultPicturesDirectory() : s_lastBrowsedDirectory;
+}
+
 const FileDialogOptions& FileDialog::currentOptions() { return s_request.options(); }

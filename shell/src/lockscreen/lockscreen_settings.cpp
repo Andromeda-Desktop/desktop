@@ -209,6 +209,7 @@ const Schema<LockscreenConfig>& lockscreenSettingsSchema() {
           lock("lockscreen.tint-intensity", "lock screen tint", RowSpec::Kind::Slider)
       ),
       pathStringField(&LockscreenConfig::wallpaper, "wallpaper"),
+      pathStringField(&LockscreenConfig::wallpaperDirectory, "wallpaper_directory"),
       field(&LockscreenConfig::wallpaperOutputs, "wallpaper_outputs"),
   };
   return s;
