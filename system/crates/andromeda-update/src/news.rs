@@ -11,6 +11,8 @@ pub const FEED: &str = "https://archlinux.org/feeds/news/";
 /// Ubuntu Security Notices: same RSS 2.0 shape. They announce fixes, never manual steps, so they do not gate.
 #[cfg(feature = "apt")]
 pub const FEED: &str = "https://ubuntu.com/security/notices/rss.xml";
+#[cfg(any(feature = "dnf", feature = "zypper"))]
+pub const FEED: &str = "";
 /// Whether unread items block System updates.
 pub const GATES: bool = cfg!(feature = "arch");
 const MAX_FEED_BYTES: u64 = 2 * 1024 * 1024;
@@ -114,6 +116,9 @@ pub fn unread(items: &[Item], read_until: i64) -> Vec<Item> {
 
 /// `ANDROMEDA_UPDATE_FEED` replaces the feed URL, for tests.
 pub fn fetch() -> Result<Vec<Item>> {
+    if FEED.is_empty() {
+        return Ok(Vec::new());
+    }
     let url = std::env::var("ANDROMEDA_UPDATE_FEED").unwrap_or_else(|_| FEED.to_owned());
     let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(FETCH_TIMEOUT)).build().into();
     let body = agent

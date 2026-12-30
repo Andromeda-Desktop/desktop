@@ -12,6 +12,16 @@ pub const JOURNAL: &str = "interrupted";
 /// The journal of a commit that has not changed anything yet: it may still download.
 const PENDING: &str = "interrupted.new";
 
+#[cfg(any(feature = "dnf", feature = "zypper"))]
+pub fn lock(state_dir: &Path) -> Result<File> {
+    use rustix::fs::{FlockOperation, flock};
+    fs::create_dir_all(state_dir)?;
+    let file = File::options().write(true).create(true).truncate(false).open(state_dir.join("transaction.lock"))?;
+    flock(&file, FlockOperation::NonBlockingLockExclusive)
+        .map_err(|e| crate::apps::Stop::error("busy", format!("could not lock the RPM update journal: {e}")))?;
+    Ok(file)
+}
+
 /// Fails when an fstab mount at /boot, /efi or below them is not mounted: package hooks would write the kernel and
 /// initramfs into the empty directory under it, and the next boot would load the old ones.
 pub fn boot_mounted() -> Result<()> {
@@ -70,6 +80,13 @@ impl Journal {
         fs::rename(self.0.join(PENDING), self.0.join(JOURNAL))?;
         File::open(&self.0)?.sync_all()?;
         Ok(())
+    }
+
+    #[cfg(any(feature = "dnf", feature = "zypper"))]
+    pub fn start_time(&self) -> Result<std::time::SystemTime> {
+        let since = fs::metadata(self.0.join(PENDING))?.modified()?;
+        self.start()?;
+        Ok(since)
     }
 }
 

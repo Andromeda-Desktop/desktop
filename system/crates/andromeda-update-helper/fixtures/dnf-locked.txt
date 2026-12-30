@@ -1,0 +1,1 @@
+Transaction failed: Failed to obtain rpm transaction lock. Another transaction is in progress..

@@ -1,0 +1,19 @@
+<?xml version='1.0'?>
+<stream>
+<install-summary download-size="2048" space-usage-diff="0" space-usage-installed="4096" space-usage-removed="4096" packages-to-change="2" need-restart="0" need-reboot="0">
+<to-upgrade>
+<solvable type="package" name="curl" edition="8.18.0-2.1" arch="x86_64" repository="repo-oss" edition-old="8.18.0-1.1" arch-old="x86_64"/>
+</to-upgrade>
+<to-remove>
+<solvable type="package" name="obsolete-tool" edition="1-1" arch="x86_64" repository="@System"/>
+</to-remove>
+</install-summary>
+<prompt id="0">
+<text>Continue?</text>
+<option default="1" value="y"/>
+<option value="n"/>
+</prompt>
+<download url="https://download.opensuse.org/curl-8.18.0-2.1.x86_64.rpm" percent="40" rate="1048576"/>
+<progress id="install-resolvable" name="curl-8.18.0-2.1.x86_64" value="50"/>
+<progress id="install-resolvable" name="curl-8.18.0-2.1.x86_64" done="1"/>
+</stream>

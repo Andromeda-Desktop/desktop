@@ -384,6 +384,8 @@ impl Helper {
         let snapper_conn = conn.clone();
         let consent = !accepted.is_empty();
         let work = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+            #[cfg(any(feature = "dnf", feature = "zypper"))]
+            let _lock = guard::lock(&state_dir)?;
             // The pre snapshot is taken only once the transaction is sure to commit.
             let mut pre = None;
             if !dry_run {
@@ -406,7 +408,10 @@ impl Helper {
             if !dry_run {
                 // With nothing to install and nothing asked, the system is up to date.
                 let done = |o: &transaction::Outcome| o.committed || (o.targets.is_empty() && o.questions.is_empty());
-                guard::settle(&state_dir, outcome.as_ref().is_ok_and(done));
+                let finished = outcome.as_ref().is_ok_and(done);
+                #[cfg(any(feature = "dnf", feature = "zypper"))]
+                let finished = finished || outcome.as_ref().is_err_and(transaction::rejected_before_commit);
+                guard::settle(&state_dir, finished);
             }
             if let Some(pre) = pre {
                 runtime.block_on(snapshot::post(&snapper_conn, pre));

@@ -1,0 +1,13 @@
+<?xml version='1.0'?>
+<stream>
+<install-summary download-size="0" space-usage-diff="-4096" space-usage-installed="0" space-usage-removed="4096" packages-to-change="1" need-restart="0" need-reboot="0">
+<to-remove>
+<solvable type="package" name="andromeda-system" edition="2026.12.30-1" arch="x86_64" repository="@System"/>
+</to-remove>
+</install-summary>
+<prompt id="0">
+<text>Continue?</text>
+<option default="1" value="y"/>
+<option value="n"/>
+</prompt>
+</stream>

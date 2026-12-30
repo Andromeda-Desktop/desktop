@@ -6,6 +6,8 @@ mod apps;
 mod databases;
 mod guard;
 mod helper;
+#[cfg(not(feature = "arch"))]
+mod incoming;
 mod migrations;
 mod named;
 mod snapshot;
@@ -13,6 +15,9 @@ mod snapshot;
 #[path = "transaction_apt.rs"]
 mod transaction;
 #[cfg(feature = "arch")]
+mod transaction;
+#[cfg(any(feature = "dnf", feature = "zypper"))]
+#[path = "transaction_rpm.rs"]
 mod transaction;
 
 use std::time::Duration;
@@ -35,7 +40,12 @@ fn main() -> Result<()> {
         // andromeda-update-recover.service at boot. SIGTERM only cancels the token, which recover ignores: a stop
         // waits.
         Some("--recover") => andromeda_rt::run(1, |_| async move {
-            let questions = tokio::task::spawn_blocking(move || guard::recover(&state_dir, &[])).await??;
+            let questions = tokio::task::spawn_blocking(move || {
+                #[cfg(any(feature = "dnf", feature = "zypper"))]
+                let _lock = guard::lock(&state_dir)?;
+                guard::recover(&state_dir, &[])
+            })
+            .await??;
             anyhow::ensure!(questions.is_empty(), "the next update asks first: {}", questions.join("; "));
             Ok(())
         }),

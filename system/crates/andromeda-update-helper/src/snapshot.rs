@@ -3,6 +3,7 @@
 //! ours included, so the helper takes none (unless snap-pac is set to skip `root`).
 
 use std::collections::HashMap;
+#[cfg(not(feature = "dnf"))]
 use std::path::Path;
 
 use zbus::Connection;
@@ -47,6 +48,18 @@ fn hook() -> Option<&'static str> {
     (Path::new(SNAP_PAC_HOOK).exists() && snap_pac_takes_root()).then_some("snap-pac")
 }
 
+#[cfg(feature = "dnf")]
+fn hook() -> Option<&'static str> {
+    None
+}
+
+#[cfg(feature = "zypper")]
+fn hook() -> Option<&'static str> {
+    (Path::new("/usr/lib/zypp/plugins/commit/snapper-zypp-plugin").exists()
+        && Path::new("/etc/snapper/configs/root").exists())
+    .then_some("snapper")
+}
+
 /// The hook runs only with a `root` config and without `DISABLE_APT_SNAPSHOT=yes` in /etc/default/snapper.
 #[cfg(feature = "apt")]
 fn hook() -> Option<&'static str> {
@@ -60,6 +73,9 @@ fn hook() -> Option<&'static str> {
 
 /// What takes the snapshot before an update: "snap-pac" or "snapper-apt", "snapper" (us), or "" (none).
 pub async fn mode(conn: &Connection) -> &'static str {
+    if cfg!(feature = "zypper") {
+        return hook().unwrap_or_default();
+    }
     if let Some(hook) = hook() {
         return hook;
     }
@@ -95,7 +111,7 @@ fn snap_pac_takes_root() -> bool {
 /// `Ok(None)`: no snapper `root` config, or the package manager's hook takes the snapshots. An error means snapper is set up but the
 /// snapshot failed; the upgrade must not run then.
 pub async fn pre(conn: &Connection) -> zbus::Result<Option<Pre>> {
-    if hook().is_some() {
+    if cfg!(feature = "zypper") || hook().is_some() {
         return Ok(None);
     }
     let snapper = SnapperProxy::new(conn).await?;

@@ -222,6 +222,8 @@ impl Apps {
         let work = tokio::task::spawn_blocking(move || -> Result<()> {
             // Held here: the change goes on when the caller is gone.
             let _held = (turn, inhibitor);
+            #[cfg(any(feature = "dnf", feature = "zypper"))]
+            let _lock = guard::lock(&state_dir)?;
             let questions = guard::recover(&state_dir, &[])?;
             if !questions.is_empty() {
                 return Err(Stop::error("update-first", format!("the last update asks: {}", questions.join("; "))));
@@ -237,7 +239,13 @@ impl Apps {
             let answer = change(&state_dir, &(Rc::new(report) as Report), &mut begin);
             // Only a change that was cut off is finished later. One that failed was one app, and the system is as whole as
             // before: a journal of it would try the same install again before every update.
+            #[cfg(any(feature = "arch", feature = "apt"))]
             guard::end(&state_dir);
+            #[cfg(any(feature = "dnf", feature = "zypper"))]
+            guard::settle(
+                &state_dir,
+                answer.is_ok() || answer.as_ref().is_err_and(transaction::rejected_before_commit),
+            );
             answer
         });
         tokio::pin!(work);

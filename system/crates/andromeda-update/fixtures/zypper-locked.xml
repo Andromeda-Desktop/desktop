@@ -1,0 +1,4 @@
+<?xml version='1.0'?>
+<stream>
+<message type="error">System management is locked by the application with pid 1234.</message>
+</stream>

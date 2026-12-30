@@ -52,7 +52,7 @@ fn reason(message: &str) -> &'static str {
         "timeout"
     } else if has(&["No such file or directory (os error 2)"]) {
         "tool"
-    } else if has(&["unable to lock database"]) {
+    } else if has(&["unable to lock database", "busy:"]) {
         "busy"
     } else if has(&[
         "resolve",
@@ -338,7 +338,13 @@ impl Update {
                 .await;
             },
             async {
-                let feed = bounded("news", async { tokio::task::spawn_blocking(news::fetch).await?.map(Some) }).await;
+                let feed = bounded("news", async {
+                    if news::FEED.is_empty() {
+                        return Ok(None);
+                    }
+                    tokio::task::spawn_blocking(news::fetch).await?.map(Some)
+                })
+                .await;
                 let token = self.read_token().await;
                 if let Ok(Some(items)) = &feed {
                     let mut state = self.lock();

@@ -10,6 +10,9 @@ mod packages;
 #[cfg(feature = "arch")]
 #[path = "pacman.rs"]
 mod packages;
+#[cfg(any(feature = "dnf", feature = "zypper"))]
+#[path = "rpm_updates.rs"]
+mod packages;
 mod service;
 mod snap;
 

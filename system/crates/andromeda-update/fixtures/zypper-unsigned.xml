@@ -1,0 +1,9 @@
+<?xml version='1.0'?>
+<stream>
+<prompt id="11">
+<text>Use unsigned repomd.xml?</text>
+<option value="y"/>
+<option default="1" value="n"/>
+</prompt>
+<message type="error">Repository signature verification failed.</message>
+</stream>

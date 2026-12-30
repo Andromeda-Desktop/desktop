@@ -4,8 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::io::{Read, Seek, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,16 +12,15 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use andromeda_packages::files::{Record, package_name};
 use anyhow::{Context, Result, bail, ensure};
-use sha2::{Digest, Sha256};
 
 use super::{Event, apt_get, apt_run, simulate, uris, why};
 use crate::apps::{Report, Stop, Wanted, reason_of};
 use crate::guard::Journal;
+use crate::incoming::take;
 
 /// Where scripts put a source of the maker's own and its key.
 const SOURCES: [&str; 4] =
     ["/etc/apt/sources.list.d", "/etc/apt/trusted.gpg.d", "/etc/apt/keyrings", "/usr/share/keyrings"];
-const SPARE: u64 = 200 * 1024 * 1024;
 
 /// The helper's own folder for one install; gone with it.
 struct Work(PathBuf);
@@ -49,34 +47,6 @@ fn output(command: &mut Command) -> Result<String> {
         bail!("{}: {}", command.get_program().display(), String::from_utf8_lossy(&out.stderr).trim());
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-}
-
-/// Copies the caller's file, which the caller could still change, and checks that it is the one the person saw.
-fn take(file: &mut File, sha256: &str, target: &Path) -> Result<()> {
-    let meta = file.metadata()?;
-    ensure!(meta.is_file(), "not a file");
-    let free = rustix::fs::statvfs(target.parent().context("no folder")?)?;
-    if meta.len().saturating_add(SPARE) > free.f_bavail.saturating_mul(free.f_frsize) {
-        return Err(Stop::error("space", format!("{} bytes are needed", meta.len())));
-    }
-    let mut copy = fs::OpenOptions::new().write(true).create_new(true).mode(0o644).open(target)?;
-    let (mut hash, mut part) = (Sha256::new(), vec![0; 1024 * 1024]);
-    // Whoever read it before left it somewhere else.
-    file.rewind()?;
-    let mut from = file.take(meta.len());
-    loop {
-        let got = from.read(&mut part)?;
-        if got == 0 {
-            break;
-        }
-        hash.update(&part[..got]);
-        copy.write_all(&part[..got])?;
-    }
-    let found = hash.finalize().iter().fold(String::new(), |text, byte| text + &format!("{byte:02x}"));
-    if found != sha256 {
-        return Err(Stop::error("changed", "the file changed since it was looked at"));
-    }
-    Ok(())
 }
 
 /// Version by name of every installed package, and the names of all that are on the disk in any state.

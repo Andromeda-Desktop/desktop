@@ -28,6 +28,12 @@ pub fn package_name(name: &str) -> bool {
         && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"+-.".contains(&b))
 }
 
+fn record_name(name: &str) -> bool {
+    (1..=128).contains(&name.len())
+        && name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"+-._".contains(&b))
+}
+
 impl Record {
     pub fn folder() -> PathBuf {
         // The variable is only for tests of the store; the helper passes its own state folder.
@@ -44,12 +50,15 @@ impl Record {
     }
 
     pub fn get(folder: &Path, package: &str) -> Option<Self> {
+        if !record_name(package) {
+            return None;
+        }
         let record: Self = serde_json::from_slice(&fs::read(folder.join(package)).ok()?).ok()?;
-        (record.package == package && package_name(package)).then_some(record)
+        (record.package == package).then_some(record)
     }
 
     pub fn save(&self, folder: &Path) -> Result<()> {
-        ensure!(package_name(&self.package), "not a package name: {:?}", self.package);
+        ensure!(record_name(&self.package), "not a package name: {:?}", self.package);
         fs::create_dir_all(folder)?;
         let new = folder.join(format!(".{}.new", self.package));
         let mut file = fs::File::create(&new)?;
@@ -59,7 +68,7 @@ impl Record {
     }
 
     pub fn forget(folder: &Path, package: &str) {
-        if package_name(package) {
+        if record_name(package) {
             let _ = fs::remove_file(folder.join(package));
         }
     }

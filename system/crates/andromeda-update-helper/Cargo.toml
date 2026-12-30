@@ -20,6 +20,7 @@ rustix = { workspace = true, features = ["fs", "process"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
+tempfile = { version = "3", optional = true }
 tokio.workspace = true
 zbus.workspace = true
 zbus_polkit.workspace = true
@@ -28,6 +29,8 @@ zbus_polkit.workspace = true
 default = ["arch"]
 arch = ["dep:alpm", "dep:alpm-utils", "dep:pacmanconf", "andromeda-update/arch"]
 apt = ["andromeda-update/apt"]
+dnf = ["andromeda-update/dnf", "dep:tempfile"]
+zypper = ["andromeda-update/zypper", "dep:tempfile", "rustix/pty"]
 
 [lints]
 workspace = true

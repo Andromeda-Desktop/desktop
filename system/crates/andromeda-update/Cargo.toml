@@ -10,11 +10,13 @@ publish.workspace = true
 andromeda-rt = { path = "../andromeda-rt", features = ["network", "notify"] }
 anyhow.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock", "alloc"] }
+futures-util = { workspace = true, optional = true }
 log.workspace = true
 quick-xml = "0.41"
 rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tempfile = { version = "3", optional = true }
 tokio = { workspace = true, features = ["net"] }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 zbus.workspace = true
@@ -23,6 +25,8 @@ zbus.workspace = true
 default = ["arch"]
 arch = []
 apt = []
+dnf = ["dep:futures-util"]
+zypper = ["dep:tempfile"]
 
 [lints]
 workspace = true

@@ -29,6 +29,7 @@
 %global pkg_appstream appstream
 %global pkg_pam_keyring gnome-keyring-pam
 %global pkg_pam_fprintd fprintd-pam
+%global pkg_update_backend dnf5 dnf5daemon-server >= 5.4.8.0
 %elif 0%{?suse_version}
 %global pam_variant suse
 %global pkg_ninja ninja
@@ -59,6 +60,7 @@
 %global pkg_appstream AppStream
 %global pkg_pam_keyring gnome-keyring-pam
 %global pkg_pam_fprintd fprintd-pam
+%global pkg_update_backend zypper util-linux
 %else
 %{error:Unsupported RPM distribution; expected Fedora or openSUSE Tumbleweed}
 %endif
@@ -332,6 +334,8 @@ xdg-desktop-portal backend for Andromeda.
 %if %{want_system}
 %package system
 Summary:        Andromeda system services
+Requires:       rpm
+Requires:       %{pkg_update_backend}
 Requires:       %{pkg_dbus}
 Requires:       %{pkg_polkit}
 Requires:       upower

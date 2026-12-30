@@ -1,0 +1,4 @@
+{
+  "type": "ostt",
+  "data": ["/org/rpm/dnf/v0/example", "curl-0:8.18.0-2.fc45.x86_64", 512, 1024]
+}
