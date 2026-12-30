@@ -3,8 +3,8 @@
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/shared_texture_cache.h"
-#include "render/core/texture_handle.h"
 #include "shell/auth/clock_view.h"
+#include "shell/auth/cut_ink.h"
 #include "shell/desktop/clock_model.h"
 #include "shell/desktop/desktop_widget.h"
 #include "widgets/widget_grid.h"
@@ -13,15 +13,19 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <utility>
 
 class ConfigService;
-class ImageNode;
 class InputArea;
 
 // The free footprint of a clock on `grid`: its box at its size with the widest time of day and date.
 [[nodiscard]] desktop_widgets::GridSpan clockFootprint(
     Renderer& renderer, const desktop_clock::Settings& settings, bool hour24, const desktop_widgets::GridSpec& grid
 );
+
+// The same in px at `scale`.
+[[nodiscard]] std::pair<float, float>
+clockBox(Renderer& renderer, const desktop_clock::Settings& settings, bool hour24, float scale);
 
 // The desktop's clock: digits as glass on the wallpaper with the date beside them, and no frame. It redraws once a
 // minute and keeps no timer while it is not shown. The user's own words are drawn by it too.
@@ -37,6 +41,11 @@ public:
   void setPaused(bool paused);
   // A gallery preview: the clock shows the gallery's sample time and keeps no timer.
   void showSample() noexcept { m_sample = true; }
+
+  // On the lock screen, whose picture may be drawn blurred (setInkWhole). Before the first layout.
+  void useOnLock() noexcept { m_onLock = true; }
+  // CutInk::setWhole, for ink.
+  void setInkWhole(bool whole);
 
   // The logical size of its output, and its box on it.
   void setPlace(float screenWidth, float screenHeight, const desktop_widgets::WidgetBox& box);
@@ -98,11 +107,12 @@ private:
   void updateHalo(bool animate = false);
   // The digits as a picture of their ink with the front cut out of it.
   void drawInk(Renderer& renderer);
-  void dropInk(Renderer& renderer);
+  void dropInk();
   [[nodiscard]] GlassCoverage placed(GlassCoverage mask) const;
   void open();
 
   bool m_sample = false;
+  bool m_onLock = false;
   desktop_clock::Settings m_settings;
   const ConfigService* m_config = nullptr;
 
@@ -127,17 +137,15 @@ private:
   AuthRect m_digits;
   AuthRect m_dateArea;
 
-  // The front over ink, and the coverage and ink that m_inkTexture was drawn from.
+  // The front over ink, and the coverage and ink that m_cutInk was drawn from.
   std::vector<std::uint8_t> m_front;
   bool m_inkStale = false;
   float m_inkHalo = 0.0F;
-  TextureHandle m_inkTexture;
-  Renderer* m_inkRenderer = nullptr;
+  CutInk m_cutInk;
 
   Node* m_content = nullptr;
   // The view, tilted.
   Node* m_tilted = nullptr;
-  ImageNode* m_inkImage = nullptr;
   InputArea* m_area = nullptr;
   FocusRing m_ring;
   std::optional<ClockView> m_view;

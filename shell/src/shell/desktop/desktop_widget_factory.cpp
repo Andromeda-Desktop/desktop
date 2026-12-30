@@ -332,6 +332,12 @@ std::unique_ptr<DesktopWidget> DesktopWidgetFactory::createCard(
 std::unique_ptr<DesktopWidget> DesktopWidgetFactory::create(
     const std::string& type, const std::unordered_map<std::string, WidgetSettingValue>& settings, float contentScale
 ) const {
+  if (type == desktop_clock::kWordsType) {
+    auto widget =
+        std::make_unique<DesktopGlassClock>(desktop_clock::settingsFrom(type, settings), m_scriptDeps.configService);
+    widget->setContentScale(contentScale);
+    return widget;
+  }
   if (type == "calendar") {
     auto widget = std::make_unique<DesktopCalendarWidget>(
         m_scriptDeps.configService, m_calendar, m_platform,

@@ -184,6 +184,21 @@ std::string clockVariationsFor(const ClockStyle& style, const ClockAxisValues& v
   return out;
 }
 
+std::optional<ClockAt> clockPlaceFor(std::string_view place) noexcept {
+  const std::size_t comma = place.find(',');
+  if (comma == std::string_view::npos) {
+    return std::nullopt;
+  }
+  const auto read = [](std::string_view text, int& out) {
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), out);
+    return error == std::errc{} && end == text.data() + text.size() && out >= 0 && out <= 1000;
+  };
+  ClockAt at;
+  return read(place.substr(0, comma), at.x) && read(place.substr(comma + 1), at.y) ? std::optional(at) : std::nullopt;
+}
+
+std::string clockPlaceText(const ClockAt& at) { return std::format("{},{}", at.x, at.y); }
+
 bool clockFillsSpace(std::string_view size) noexcept { return size == "fill"; }
 
 float clockSizeFor(std::string_view size) noexcept {

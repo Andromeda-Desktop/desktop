@@ -1635,9 +1635,9 @@ void Application::initDockAndWidgetControllers() {
     }
   });
   startWaiting(*m_wallpaperDepthModule);
-  m_desktopWidgetsController.setDepthStatus([this](const std::string& picture) {
-    return m_wallpaperDepthModule->status(picture);
-  });
+  const auto depthStatus = [this](const std::string& picture) { return m_wallpaperDepthModule->status(picture); };
+  m_desktopWidgetsController.setDepthStatus(depthStatus);
+  m_lockscreenWidgetsController.setDepthStatus(depthStatus);
   m_desktopWidgetsController.setOnExitEditCallback([this, islandUnderEditor] {
     islandUnderEditor();
     DeferredCall::callLaterIfAlive(m_alive, [this] {

@@ -402,6 +402,14 @@ void LockscreenWidgetsController::setLockEditorDepthCallback(std::function<void(
   }
 }
 
+void LockscreenWidgetsController::setDepthStatus(
+    std::function<std::optional<WallpaperDepth::Status>(const std::string& picture)> status
+) {
+  if (m_lockEditor != nullptr) {
+    m_lockEditor->setDepthStatus(std::move(status));
+  }
+}
+
 void LockscreenWidgetsController::onDepthMasksChanged() {
   if (m_lockEditor != nullptr) {
     m_lockEditor->onDepthMasksChanged();

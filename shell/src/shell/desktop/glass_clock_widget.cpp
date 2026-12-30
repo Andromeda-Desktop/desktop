@@ -7,9 +7,7 @@
 #include "core/ui_phase.h"
 #include "shell/desktop/cards/card_samples.h"
 #include "render/core/renderer.h"
-#include "render/core/texture_manager.h"
 #include "render/scene/accessible.h"
-#include "render/scene/image_node.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "shell/auth/auth_layout.h"
@@ -100,79 +98,6 @@ namespace {
       }
     }
     return out;
-  }
-
-  // The halo of ink that something stands in front of, as ClockView draws it round whole letters.
-  constexpr float kHaloReach = 3.5F;
-  constexpr float kHaloBlur = 6.0F;
-
-  // `mask` with room for a halo round it.
-  GlassCoverage padded(const GlassCoverage& mask, float scale) {
-    if (mask.alpha.empty()) {
-      return mask;
-    }
-    const int pad = static_cast<int>(std::ceil((kHaloReach + 2.0F * kHaloBlur) * scale));
-    const int pixels = pad * mask.pixelWidth / std::max(1, mask.width);
-    GlassCoverage out = mask;
-    out.x -= pad;
-    out.y -= pad;
-    out.width += 2 * pad;
-    out.height += 2 * pad;
-    out.pixelWidth += 2 * pixels;
-    out.pixelHeight += 2 * pixels;
-    out.alpha.assign(static_cast<std::size_t>(out.pixelWidth) * static_cast<std::size_t>(out.pixelHeight), 0);
-    for (int y = 0; y < mask.pixelHeight; ++y) {
-      const auto row = mask.alpha.begin() + static_cast<std::ptrdiff_t>(y) * mask.pixelWidth;
-      std::copy_n(row, mask.pixelWidth, out.alpha.begin() + static_cast<std::ptrdiff_t>(y + pixels) * out.pixelWidth + pixels);
-    }
-    return out;
-  }
-
-  // Makes each row of `plane` what `line` makes of it, then each column.
-  template <typename Line> void eachWay(std::vector<std::uint8_t>& plane, int width, int height, const Line& line) {
-    std::vector<std::uint8_t> in(static_cast<std::size_t>(std::max(width, height)));
-    std::vector<std::uint8_t> out(in.size());
-    const auto pass = [&](int lines, int length, int step, int next) {
-      for (int i = 0; i < lines; ++i) {
-        std::uint8_t* const at = plane.data() + static_cast<std::ptrdiff_t>(i) * next;
-        for (int j = 0; j < length; ++j) {
-          in[static_cast<std::size_t>(j)] = at[static_cast<std::ptrdiff_t>(j) * step];
-        }
-        line(in, out, length);
-        for (int j = 0; j < length; ++j) {
-          at[static_cast<std::ptrdiff_t>(j) * step] = out[static_cast<std::size_t>(j)];
-        }
-      }
-    };
-    pass(height, width, 1, width);
-    pass(width, height, width, 1);
-  }
-
-  std::vector<std::uint8_t> haloOf(const GlassCoverage& mask, float scale) {
-    std::vector<std::uint8_t> halo = mask.alpha;
-    const float pixels = scale * static_cast<float>(mask.pixelWidth) / static_cast<float>(std::max(1, mask.width));
-    const int reach = std::max(1, static_cast<int>(std::lround(kHaloReach * pixels)));
-    eachWay(halo, mask.pixelWidth, mask.pixelHeight, [reach](const auto& in, auto& out, int length) {
-      for (int i = 0; i < length; ++i) {
-        const auto from = in.begin() + std::max(0, i - reach);
-        out[static_cast<std::size_t>(i)] = *std::max_element(from, in.begin() + std::min(length, i + reach + 1));
-      }
-    });
-    // Two boxes are close to the shadow's bell.
-    const int radius = std::max(1, static_cast<int>(std::lround(kHaloBlur * 0.7F * pixels)));
-    for (int round = 0; round < 2; ++round) {
-      eachWay(halo, mask.pixelWidth, mask.pixelHeight, [radius](const auto& in, auto& out, int length) {
-        int sum = 0;
-        for (int i = -radius; i < length; ++i) {
-          sum += i + radius < length ? in[static_cast<std::size_t>(i + radius)] : 0;
-          sum -= i - radius - 1 >= 0 ? in[static_cast<std::size_t>(i - radius - 1)] : 0;
-          if (i >= 0) {
-            out[static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(sum / (2 * radius + 1));
-          }
-        }
-      });
-    }
-    return halo;
   }
 
   ClockState stateAt(const Settings& settings, std::chrono::system_clock::time_point time, bool hour24) {
@@ -376,10 +301,8 @@ namespace {
 
 } // namespace
 
-desktop_widgets::GridSpan clockFootprint(
-    Renderer& renderer, const desktop_clock::Settings& settings, bool hour24, const desktop_widgets::GridSpec& grid
-) {
-  const float scale = grid.scale;
+std::pair<float, float>
+clockBox(Renderer& renderer, const desktop_clock::Settings& settings, bool hour24, float scale) {
   const float cap = settings.size * scale;
   const ClockState widest = widestState(renderer, settings, hour24, scale);
   Node root;
@@ -387,26 +310,29 @@ desktop_widgets::GridSpan clockFootprint(
   ClockView view;
   view.build(root, animations);
   const Measure size = measure(view, renderer, widest, cap, scale);
-  const float pad = Tokens::spaceP16 * scale;
+  const float pad = 2.0F * Tokens::spaceP16 * scale;
   const float grown = 2.0F * desktop_clock::strokeGrow(settings, cap);
   if (settings.words) {
     const auto [w, h] = turned(size.digitsWidth + grown, size.inkHeight + grown, tiltOf(settings));
-    return desktop_widgets::GridSpan::freely((w + 2.0F * pad) / scale, (h + 2.0F * pad) / scale);
+    return {w + pad, h + pad};
   }
-  const float width = std::max(size.digitsWidth + grown, size.dateWidth) + 2.0F * pad;
-  const float height = dateBlock(widest, scale) + digitsHeight(widest, cap) + grown + 2.0F * pad;
+  return {
+      std::max(size.digitsWidth + grown, size.dateWidth) + pad,
+      dateBlock(widest, scale) + digitsHeight(widest, cap) + grown + pad
+  };
+}
 
-  return desktop_widgets::GridSpan::freely(width / scale, height / scale);
+desktop_widgets::GridSpan clockFootprint(
+    Renderer& renderer, const desktop_clock::Settings& settings, bool hour24, const desktop_widgets::GridSpec& grid
+) {
+  const auto [width, height] = clockBox(renderer, settings, hour24, grid.scale);
+  return desktop_widgets::GridSpan::freely(width / grid.scale, height / grid.scale);
 }
 
 DesktopGlassClock::DesktopGlassClock(desktop_clock::Settings settings, const ConfigService* config)
     : m_settings(std::move(settings)), m_config(config) {}
 
-DesktopGlassClock::~DesktopGlassClock() {
-  if (m_inkTexture.valid()) {
-    m_inkRenderer->textureManager().unload(m_inkTexture);
-  }
-}
+DesktopGlassClock::~DesktopGlassClock() = default;
 
 void DesktopGlassClock::create() {
   auto content = ui::node({});
@@ -456,10 +382,7 @@ void DesktopGlassClock::build() {
   m_view.emplace();
   m_tilted = m_content->addChild(ui::node({}));
   m_view->build(*m_tilted, *m_animations);
-  auto image = std::make_unique<ImageNode>();
-  image->setPremultiplied(true);
-  image->setVisible(false);
-  m_inkImage = static_cast<ImageNode*>(m_content->addChild(std::move(image)));
+  m_cutInk.build(*m_content, m_onLock ? m_animations : nullptr);
   m_view->setGlassInk(m_dateInk, false);
   m_view->setGlassDrawn(m_drawn);
 
@@ -533,7 +456,7 @@ void DesktopGlassClock::doLayout(Renderer& renderer) {
     m_tilted->setSize(m_shown->frame.width, m_shown->frame.height);
     m_tilted->setRotation(m_shown->frame.tilt);
   }
-  m_view->setGlassDrawn(m_drawn || m_inkImage->visible());
+  m_view->setGlassDrawn(m_drawn || m_cutInk.shown());
   m_digits = m_view->digitsBounds(renderer);
   m_dateArea = m_view->dateBounds();
   m_area->setPosition(m_digits.x, m_digits.y);
@@ -596,8 +519,8 @@ void DesktopGlassClock::draw(Renderer& renderer, const Frame& frame) {
         if (frame.state.clockGlass) {
           shown.shape = glassShape(shown.mask);
         } else {
-          shown.mask = padded(shown.mask, frame.place.scale);
-          shown.halo = haloOf(shown.mask, frame.place.scale);
+          shown.mask = CutInk::padded(shown.mask, frame.place.scale);
+          shown.halo = CutInk::haloOf(shown.mask, frame.place.scale);
         }
         return shown;
       },
@@ -638,9 +561,7 @@ void DesktopGlassClock::setShown(bool shown) {
     m_wanted.reset();
     m_shown.reset();
     m_front.clear();
-    if (m_inkRenderer != nullptr) {
-      dropInk(*m_inkRenderer);
-    }
+    dropInk();
     return;
   }
   requestLayout();
@@ -714,7 +635,7 @@ void DesktopGlassClock::updateHalo(bool animate) {
   };
   Color digits = m_state.clockInk != 0 ? rgbaHex(m_state.clockInk) : lock_ink::ink1();
   if (m_state.clockTint || m_state.clockGlass) {
-    digits.a *= 0.55F;
+    digits.a *= ClockView::kTintShare;
   }
   // The time has to be read at a glance; the user's own words may be as quiet as they chose.
   const float contrast = m_settings.words ? 2.3F : 3.0F;
@@ -724,10 +645,16 @@ void DesktopGlassClock::updateHalo(bool animate) {
     m_inkStale = true;
   }
   // An ink that is cut has its halo cut with it.
-  const bool cut = m_inkImage != nullptr && m_inkImage->visible();
+  const bool cut = m_cutInk.shown();
   m_view->setHalo(
       cut ? 0.0F : inkHalo, darkDate ? 0.0F : halo(m_dateArea, lock_ink::ink1(), 4.5F)
   );
+}
+
+void DesktopGlassClock::setInkWhole(bool whole) {
+  m_cutInk.setWhole(whole);
+  // It may move now.
+  requestFrameTick();
 }
 
 GlassCoverage DesktopGlassClock::placed(GlassCoverage mask) const {
@@ -759,50 +686,23 @@ void DesktopGlassClock::setInkFront(Renderer& renderer, std::vector<std::uint8_t
 }
 
 void DesktopGlassClock::drawInk(Renderer& renderer) {
-  const GlassCoverage* mask = m_shown && !m_shown->frame.state.clockGlass ? &m_shown->mask : nullptr;
-  if (mask == nullptr || m_front.empty() || mask->alpha.size() != m_front.size() || m_shown->halo.size() != m_front.size()) {
-    dropInk(renderer);
+  if (!m_shown || m_shown->frame.state.clockGlass || m_front.empty()) {
+    dropInk();
     return;
   }
   const ClockState& state = m_shown->frame.state;
   Color ink = state.clockInk != 0 ? rgbaHex(state.clockInk) : lock_ink::ink1();
   if (state.clockTint) {
-    ink.a *= 0.55F;
+    ink.a *= ClockView::kTintShare;
   }
-  const std::vector<std::uint8_t>& halo = m_shown->halo;
-  std::vector<std::uint8_t> pixels(m_front.size() * 4);
-  for (std::size_t i = 0; i < m_front.size(); ++i) {
-    const float seen = static_cast<float>(255 - m_front[i]) / 255.0F;
-    const float letter = static_cast<float>(mask->alpha[i]) / 255.0F;
-    const float alpha = ink.a * letter * seen;
-    // Round the letters, not behind them: a tint is seen through.
-    const float dark = m_inkHalo * static_cast<float>(halo[i]) / 255.0F * (1.0F - letter) * seen;
-    pixels[i * 4] = static_cast<std::uint8_t>(std::lround(ink.r * alpha * 255.0F));
-    pixels[(i * 4) + 1] = static_cast<std::uint8_t>(std::lround(ink.g * alpha * 255.0F));
-    pixels[(i * 4) + 2] = static_cast<std::uint8_t>(std::lround(ink.b * alpha * 255.0F));
-    pixels[(i * 4) + 3] = static_cast<std::uint8_t>(std::lround((alpha + dark * (1.0F - alpha)) * 255.0F));
-  }
-  if (m_inkTexture.valid()) {
-    renderer.textureManager().unload(m_inkTexture);
-  }
-  m_inkRenderer = &renderer;
-  m_inkTexture = renderer.textureManager().loadFromRgba(pixels.data(), mask->pixelWidth, mask->pixelHeight);
-  m_inkImage->setTextureId(m_inkTexture.id);
-  m_inkImage->setTextureSize(m_inkTexture.width, m_inkTexture.height);
-  m_inkImage->setPosition(static_cast<float>(mask->x), static_cast<float>(mask->y));
-  m_inkImage->setSize(static_cast<float>(mask->width), static_cast<float>(mask->height));
-  m_inkImage->setVisible(m_inkTexture.valid());
-  m_view->setGlassDrawn(m_drawn || m_inkImage->visible());
+  m_cutInk.draw(renderer, m_shown->mask, m_shown->halo, m_front, {.colour = ink, .halo = m_inkHalo});
+  m_view->setGlassDrawn(m_drawn || m_cutInk.shown());
   updateHalo();
 }
 
-void DesktopGlassClock::dropInk(Renderer& renderer) {
-  if (m_inkTexture.valid()) {
-    renderer.textureManager().unload(m_inkTexture);
-    m_inkTexture = {};
-  }
-  if (m_inkImage != nullptr && m_inkImage->visible()) {
-    m_inkImage->setVisible(false);
+void DesktopGlassClock::dropInk() {
+  if (m_cutInk.shown()) {
+    m_cutInk.drop();
     m_view->setGlassDrawn(m_drawn);
     updateHalo();
   }
@@ -842,7 +742,7 @@ ClockFacesJob DesktopGlassClock::clockGlassFaces(Renderer& renderer) const {
   return [faces = std::move(faces), scale = m_shown->frame.place.scale] {
     std::vector<GlassCoverage> all = faces();
     for (GlassCoverage& face : all) {
-      face = padded(face, scale);
+      face = CutInk::padded(face, scale);
     }
     return all;
   };
@@ -854,7 +754,7 @@ void DesktopGlassClock::setClockGlassDrawn(bool drawn) {
   }
   m_drawn = drawn;
   if (m_view) {
-    m_view->setGlassDrawn(drawn || (m_inkImage != nullptr && m_inkImage->visible()));
+    m_view->setGlassDrawn(drawn || m_cutInk.shown());
     updateHalo();
   }
 }

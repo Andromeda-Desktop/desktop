@@ -4,6 +4,7 @@
 #include "render/core/glass_shape.h"
 #include "shell/auth/glass_clock.h"
 #include "wallpaper/depth_front.h"
+#include "wallpaper/wallpaper_depth.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -11,6 +12,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // What a glass clock stands over: the still wallpaper, drawn sharp. An empty path = nothing that can stand in front.
@@ -109,3 +111,7 @@ private:
   bool m_stale = false;
   std::shared_ptr<void> m_alive = std::make_shared<char>();
 };
+
+// Why nothing stands in front of a clock, as the key of a text; empty when something does or there is nothing to say.
+// `status`: of the wallpaper's mask; none = there is nothing that could make one.
+[[nodiscard]] std::string_view depthNoteFor(std::optional<WallpaperDepth::Status> status, ClockDepth::Answer answer);

@@ -137,7 +137,7 @@ void ClockView::layout(Renderer& renderer, const ClockState& state, const ClockP
       : state.clockInk != 0   ? rgbaHex(state.clockInk)
                               : lock_ink::ink1();
   if (state.clockTint || state.clockGlass) {
-    ink = withAlpha(ink, ink.a * 0.55F);
+    ink = withAlpha(ink, ink.a * kTintShare);
   }
   const bool analog = place.shown && state.analogHour >= 0;
   m_analog.setVisible(analog);

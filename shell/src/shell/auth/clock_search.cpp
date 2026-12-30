@@ -1,5 +1,6 @@
 #include "shell/auth/clock_search.h"
 
+#include "core/files/wallpaper_library.h"
 #include "render/core/renderer.h"
 #include "shell/auth/auth_layout.h"
 #include "shell/auth/clock_view.h"
@@ -202,11 +203,14 @@ ClockSearch clockSearch(
     search.looks.push_back({.weight = as.clockWeight, .variations = as.clockVariations});
   };
   add(state);
-  for (const ClockWidth& width : clockWidths(clockStyleById(options.style), options.axes)) {
-    ClockState as = state;
-    as.clockWeight = width.weight;
-    as.clockVariations = std::string(width.variations);
-    add(as);
+  // Where the user put it, it has the look that they gave it.
+  if (!want.at) {
+    for (const ClockWidth& width : clockWidths(clockStyleById(options.style), options.axes)) {
+      ClockState as = state;
+      as.clockWeight = width.weight;
+      as.clockVariations = std::string(width.variations);
+      add(as);
+    }
   }
   const float s = std::max(0.1F, want.scale);
   const AuthClockBand band = pictureClockBand(want.sh, s, want.reasonCard);
@@ -214,9 +218,13 @@ ClockSearch clockSearch(
   ClockSpotInput input{
       .sw = want.sw,
       .sh = want.sh,
-      // Only the clock's glass takes a front.
-      .behind = state.clockGlass,
+      // Ink takes a front too, but not one that moves.
+      .behind = state.clockGlass || (state.inkIsDigits() && !wallpaper_library::isArt(want.backdrop.wallpaper)),
       .size = want.size,
+      .at = want.at ? std::optional(std::pair{
+                          static_cast<float>(want.at->x) * 0.001F * want.sw, static_cast<float>(want.at->y) * 0.001F * want.sh
+                      })
+                    : std::nullopt,
       .top = band.top,
       .bottom = band.bottom,
       .dateWidth =

@@ -330,36 +330,7 @@ std::string_view DesktopWidgetsHost::depthNote(std::string_view id) const {
   if (picture.empty()) {
     return "desktop-widgets.style.depth-notes.still";
   }
-  const auto status = m_depthStatus(picture);
-  if (!status) {
-    return "desktop-widgets.style.depth-notes.missing";
-  }
-  switch (*status) {
-  case WallpaperDepth::Status::Making:
-    return "desktop-widgets.style.depth-notes.making";
-  case WallpaperDepth::Status::NotAllowed:
-    return "desktop-widgets.style.depth-notes.memory";
-  case WallpaperDepth::Status::Moving:
-    return "desktop-widgets.style.depth-notes.still";
-  case WallpaperDepth::Status::Unreadable:
-    return "desktop-widgets.style.depth-notes.unreadable";
-  case WallpaperDepth::Status::Ready:
-    break;
-  }
-  switch (instance.clockDepth->answer()) {
-  case ClockDepth::Answer::Flat:
-    return "desktop-widgets.style.depth-notes.flat";
-  case ClockDepth::Answer::Beside:
-    return "desktop-widgets.style.depth-notes.beside";
-  case ClockDepth::Answer::Crowded:
-    return "desktop-widgets.style.depth-notes.crowded";
-  case ClockDepth::Answer::Hides:
-    return "desktop-widgets.style.depth-notes.hides";
-  case ClockDepth::Answer::Nothing:
-  case ClockDepth::Answer::Shown:
-    break;
-  }
-  return {};
+  return depthNoteFor(m_depthStatus(picture), instance.clockDepth->answer());
 }
 
 void DesktopWidgetsHost::reloadPluginWidgets() {

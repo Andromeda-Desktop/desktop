@@ -4,9 +4,11 @@
 #include "shell/auth/auth_clock.h"
 #include "shell/auth/clock_depth.h"
 #include "shell/auth/clock_spot.h"
+#include "shell/auth/clock_style.h"
 #include "wallpaper/depth_front.h"
 
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -24,6 +26,8 @@ struct ClockWant {
   float scale = 1.0F;
   // Surface px; 0 = what suits the picture.
   float size = 0.0F;
+  // Where the user put it.
+  std::optional<ClockAt> at = std::nullopt;
   bool reasonCard = false;
 };
 

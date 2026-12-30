@@ -51,6 +51,7 @@ ClockPlacer::spot(Renderer& renderer, ClockState& state, const AuthClockOptions&
       .sh = want.sh,
       .scale = want.scale,
       .size = want.size,
+      .at = want.at,
       .reasonCard = want.reasonCard,
       .luma = !want.luma.empty(),
   };
@@ -58,6 +59,7 @@ ClockPlacer::spot(Renderer& renderer, ClockState& state, const AuthClockOptions&
     m_stale = false;
     m_key = std::move(key);
     ++m_generation;
+    m_looking = false;
     Known known{.key = *m_key, .mask = maskStamp(m_maskDir, want.backdrop.wallpaper)};
     const auto at = std::ranges::find_if(s_known, [&](const Known& one) {
       return !one.mask.empty() && one.mask == known.mask && one.key == known.key;
@@ -66,6 +68,7 @@ ClockPlacer::spot(Renderer& renderer, ClockState& state, const AuthClockOptions&
       m_spot = at->spot;
       m_looks = at->looks;
     } else {
+      m_looking = true;
       ClockSearch found = clockSearch(renderer, state, options, want);
       BlockingPool::instance().run<ClockSpot>(
           m_alive, [dir = m_maskDir, want, found] { return placeIn(dir, want, found); },
@@ -74,6 +77,7 @@ ClockPlacer::spot(Renderer& renderer, ClockState& state, const AuthClockOptions&
             if (generation != m_generation) {
               return;
             }
+            m_looking = false;
             m_looks = std::move(looks);
             m_spot = spot;
             if (!known.mask.empty()) {

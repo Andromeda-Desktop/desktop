@@ -2,6 +2,7 @@
 
 #include <ctime>
 #include <span>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -46,6 +47,14 @@ struct ClockStyle {
   bool splitOutline = false;
   // 7-segment: the unlit segments ("88:88") drawn faint under the time.
   bool ghost = false;
+
+  // The digits are one ink and nothing goes with them (ClockState::inkIsDigits): something can stand in front of a tint
+  // or a solid too.
+  [[nodiscard]] constexpr bool inkIsDigits() const noexcept {
+    return (layout == ClockLayout::Line || layout == ClockLayout::Stacked || layout == ClockLayout::Words
+            || layout == ClockLayout::Poster)
+        && !live && !twoTone && !caret && !neon && !splitOutline && !ghost;
+  }
 };
 
 // The variable axes of a style's font; a range with max <= min = the font has no such axis. Round is ROND or SOFT.
@@ -96,6 +105,15 @@ inline constexpr int kClockSizeMin = 40;
 inline constexpr int kClockSizeMax = 600;
 [[nodiscard]] float clockSizeFor(std::string_view size) noexcept;
 [[nodiscard]] bool clockFillsSpace(std::string_view size) noexcept;
+// lockscreen.clock_place: where the user put the clock in the picture (Picture layout), the middle of its digits in
+// thousandths of the screen, "x,y"; anything else = none, and the clock looks for its place itself.
+struct ClockAt {
+  int x = 500;
+  int y = 360;
+  bool operator==(const ClockAt&) const = default;
+};
+[[nodiscard]] std::optional<ClockAt> clockPlaceFor(std::string_view place) noexcept;
+[[nodiscard]] std::string clockPlaceText(const ClockAt& at);
 // The clock needs a layout each second (seconds shown, live weight, breathing width unless `axes` fixes the width,
 // blinking caret).
 [[nodiscard]] bool clockTicksSeconds(const ClockStyle& style, bool seconds, bool motion, const ClockAxisValues& axes) noexcept;

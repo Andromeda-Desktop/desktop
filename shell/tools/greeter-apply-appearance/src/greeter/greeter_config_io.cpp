@@ -680,6 +680,7 @@ namespace {
       lockscreen.insert_or_assign("layout", ls.layout);
       lockscreen.insert_or_assign("clock_style", ls.clockStyle);
       lockscreen.insert_or_assign("clock_size", ls.clockSize);
+      lockscreen.insert_or_assign("clock_place", ls.clockPlace);
       lockscreen.insert_or_assign("clock_format_24h", ls.clockFormat24h);
       lockscreen.insert_or_assign("clock_seconds", ls.clockSeconds);
       lockscreen.insert_or_assign("clock_weight", ls.clockWeight);

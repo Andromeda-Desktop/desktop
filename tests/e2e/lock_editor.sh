@@ -119,19 +119,57 @@ PY
   is lockscreen layout glance
   is lockscreen wallpaper "$HOME/Pictures/Walls/moss.png"
 
-  # A widget where the user puts it.
+  # The clock where the user puts it: it goes into the picture, and back to finding its own place.
   open_lock 4
+  press "Clock"
+  keys Left Left Down
+  stable_grim "$OUT/moved.png"
+  press "Undo"
+  press "Redo"
+  press "Done"
+  wait_for "Done did not close the editor after the move" closed 4
+  # "-": the default, which is the picture and a place of its own.
+  is lockscreen layout -
+  if saved lockscreen clock_place - 2> /dev/null; then fail "the place is not saved"; fi
+  open_lock 5
+  press "Clock"
+  press "Automatic place"
+  press "Done"
+  wait_for "Done did not close the editor after the place" closed 5
+  is lockscreen clock_place -
+
+  # A widget where the user puts it.
+  open_lock 6
   press "Widgets"
   press "Calendar"
   keys Right Right
   stable_grim "$OUT/widgets.png"
   press "Done"
-  wait_for "Done did not close the editor after the widget" closed 4
+  wait_for "Done did not close the editor after the widget" closed 6
   is lockscreen placed True
   grep -rqs "type = \"calendar\"" "$HOME/.config/andromeda/shell" "$HOME/.local/state/andromeda/shell" || fail "the widget is not saved"
 
+  # Own words: written, in ink, and saved; a second text that is taken back leaves nothing.
+  open_lock 7
+  press "Text"
+  press "Another"
+  wtype "Stay curious"
+  settle_shell
+  press "Solid"
+  stable_grim "$OUT/text.png"
+  press "Done"
+  wait_for "Done did not close the editor after the text" closed 7
+  grep -rqs "text = \"Stay curious\"" "$HOME/.config/andromeda/shell" "$HOME/.local/state/andromeda/shell" || fail "the text is not saved"
+  open_lock 8
+  press "Text"
+  press "Another"
+  press "Undo"
+  press "Done"
+  wait_for "Done did not close the editor after the second text" closed 8
+  [[ $(grep -rhs "type = \"words\"" "$HOME/.config/andromeda/shell" "$HOME/.local/state/andromeda/shell" | wc -l) == 1 ]] || fail "Undo left the second text"
+
   # Over to the desktop: its side is up before this one goes, and no window shows on the way.
-  open_lock 5
+  open_lock 9
   press "Looks"
   press "Desktop"
   wait_for "the desktop side did not open" mapped "andromeda-widget-edit"

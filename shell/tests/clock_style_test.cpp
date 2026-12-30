@@ -48,5 +48,9 @@ TEST_MAIN(clock_style) {
 
   TEST_CHECK(clockStyleById("no-such-style").id == clockStyles().front().id);
   TEST_CHECK(clockSizeFor("xl") == 120.0F && clockSizeFor("") == 0.0F);
+  TEST_CHECK(clockPlaceFor("400,365") == (ClockAt{.x = 400, .y = 365}) && clockPlaceText({.x = 7, .y = 1000}) == "7,1000");
+  for (const char* none : {"", "400", "400,", ",5", "1001,5", "-1,5", "4 0,5", "4,5,6", "0.4,0.5"}) {
+    TEST_CHECK(!clockPlaceFor(none));
+  }
   return 0;
 }

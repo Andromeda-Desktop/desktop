@@ -927,6 +927,7 @@ message = [
   "lockscreen.clock_motion",
   "lockscreen.clock_round",
   "lockscreen.clock_seconds",
+  "lockscreen.clock_place",
   "lockscreen.clock_size",
   "lockscreen.clock_slant",
   "lockscreen.clock_style",

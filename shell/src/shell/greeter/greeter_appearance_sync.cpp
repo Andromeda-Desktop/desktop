@@ -941,6 +941,7 @@ namespace {
     lockscreen.insert_or_assign("clock_style", ls.clockStyle);
     const bool sized = ls.clockSize.empty() || clockFillsSpace(ls.clockSize) || clockSizeFor(ls.clockSize) > 0.0F;
     lockscreen.insert_or_assign("clock_size", sized ? ls.clockSize : std::string{});
+    lockscreen.insert_or_assign("clock_place", clockPlaceFor(ls.clockPlace) ? ls.clockPlace : std::string{});
     lockscreen.insert_or_assign(
         "clock_format_24h", formatIs24Hour(config.shell.features.get<LocaleSettings>().timeFormat)
     );

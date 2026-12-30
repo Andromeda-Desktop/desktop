@@ -95,13 +95,11 @@ private:
   [[nodiscard]] editor::LookTools lookTools(const std::string& screen) const;
   [[nodiscard]] editor::ClockTools clockTools(const std::string& screen) const;
   [[nodiscard]] editor::ClockTools textTools(const std::string& screen) const;
-  // The card's material and colours, and why nothing stands in front.
-  void fillInk(editor::ClockTools& tools, const GridWidgetState* widget, const desktop_clock::Settings& now) const;
+  // Why nothing stands in front of `widget`, which shows as `settings`.
+  [[nodiscard]] std::string depthNote(const GridWidgetState* widget, const desktop_clock::Settings& settings) const;
   bool makeText();
   [[nodiscard]] bool onText() const noexcept { return m_tab == editor::Tab::Text; }
   [[nodiscard]] std::string_view subjectType() const noexcept;
-  // The fonts of the card for a text, those that write it.
-  [[nodiscard]] static std::vector<const desktop_clock::Face*> textFonts(std::string_view text);
   [[nodiscard]] std::vector<editor::ClockLook> shownLooks() const;
   [[nodiscard]] std::string connector(const std::string& screen) const;
   [[nodiscard]] std::string pictureOf(const std::string& screen) const;

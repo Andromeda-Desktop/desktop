@@ -4,6 +4,7 @@
 #include "render/animation/animation_manager.h"
 #include "shell/auth/auth_layout.h"
 #include "shell/auth/clock_view.h"
+#include "shell/auth/cut_ink.h"
 #include "shell/auth/greeting_line.h"
 #include "shell/auth/lock_eye.h"
 #include "shell/auth/logo_mark.h"
@@ -138,6 +139,15 @@ public:
   [[nodiscard]] ClockFacesJob clockGlassFaces(Renderer& renderer) const override;
   void setClockGlassDrawn(bool drawn) override;
   void setClockGlassInk(glass::Ink ink, bool animate) override;
+  // Tinted and solid digits that something may stand in front of: their coverage, like clockGlassMask(), which is empty
+  // for them. Empty for glass and for a style that is more than its digits' ink (neon, two inks).
+  [[nodiscard]] GlassCoverage clockInkMask(Renderer& renderer) const;
+  // What stands in front of `mask` = clockInkMask(), its size; empty: nothing.
+  void setClockInkFront(Renderer& renderer, const GlassCoverage& mask, std::vector<std::uint8_t> front);
+  // The picture behind is drawn blurred: such digits come out whole in front of it, and go back.
+  void setClockInkWhole(bool whole);
+  // Frees the textures of such digits, with their context current: before the scene goes.
+  void dropClockInk();
   // A key press or touch: a playing greeting jumps to its end, and a playing logo eases into the finished one.
   void finishIntro();
   // The lock screen's eye (State::eye): the host tells it of the pointer and the unlock.
@@ -278,6 +288,16 @@ private:
   Glyph* m_networkGlyph = nullptr;
   Label* m_layoutText = nullptr;
   ClockView m_clock;
+  bool m_glassDrawn = false;
+  // Ink with what stands in front cut out of it, and what it was drawn from.
+  struct InkDrawn {
+    GlassCoverage mask;
+    std::vector<std::uint8_t> front;
+    CutInk::Ink ink;
+    bool operator==(const InkDrawn&) const = default;
+  };
+  CutInk m_cutInk;
+  InkDrawn m_inkDrawn;
   ClockPlacement m_clockPlace;
   GreetingLine m_greeting;
   // The greetingPlay last started.

@@ -16,6 +16,7 @@ namespace greeter::config {
     std::string layout;
     std::string clockStyle;
     std::string clockSize; // "" | s | m | l | xl | fill
+    std::string clockPlace; // "" | x,y in thousandths of the screen
     bool clockFormat24h = true;
     bool clockSeconds = false;
     // Font axes; 0 (round -1) = the style's own value.

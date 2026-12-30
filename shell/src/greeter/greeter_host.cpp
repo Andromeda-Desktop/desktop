@@ -122,6 +122,7 @@ namespace {
     std::string layout;
     std::string clockStyle = "classic";
     std::string clockSize;
+    std::string clockPlace;
     bool clockFormat24h = true;
     bool clockSeconds = false;
     ClockAxisValues clockAxes;
@@ -173,6 +174,7 @@ namespace {
       config.layout = lock->layout;
       config.clockStyle = lock->clockStyle.empty() ? config.clockStyle : lock->clockStyle;
       config.clockSize = lock->clockSize;
+      config.clockPlace = lock->clockPlace;
       config.clockFormat24h = lock->clockFormat24h;
       config.clockSeconds = lock->clockSeconds;
       config.clockAxes = {.weight = lock->clockWeight, .width = lock->clockWidth, .round = lock->clockRound, .slant = lock->clockSlant};
@@ -1026,7 +1028,8 @@ namespace {
              .sw = w,
              .sh = h,
              .scale = m_config.uiScale,
-             .size = input.clockSize * m_config.uiScale}
+             .size = input.clockSize * m_config.uiScale,
+             .at = clockPlaceFor(m_config.clockPlace)}
         );
         input.spot = view.spot;
       }

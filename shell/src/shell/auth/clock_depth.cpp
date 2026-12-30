@@ -259,3 +259,35 @@ void ClockDepth::stopAwaiting() {
     m_files->unwatch(*std::exchange(m_watch, std::nullopt));
   }
 }
+
+std::string_view depthNoteFor(std::optional<WallpaperDepth::Status> status, ClockDepth::Answer answer) {
+  if (!status) {
+    return "desktop-widgets.style.depth-notes.missing";
+  }
+  switch (*status) {
+  case WallpaperDepth::Status::Making:
+    return "desktop-widgets.style.depth-notes.making";
+  case WallpaperDepth::Status::NotAllowed:
+    return "desktop-widgets.style.depth-notes.memory";
+  case WallpaperDepth::Status::Moving:
+    return "desktop-widgets.style.depth-notes.still";
+  case WallpaperDepth::Status::Unreadable:
+    return "desktop-widgets.style.depth-notes.unreadable";
+  case WallpaperDepth::Status::Ready:
+    break;
+  }
+  switch (answer) {
+  case ClockDepth::Answer::Flat:
+    return "desktop-widgets.style.depth-notes.flat";
+  case ClockDepth::Answer::Beside:
+    return "desktop-widgets.style.depth-notes.beside";
+  case ClockDepth::Answer::Crowded:
+    return "desktop-widgets.style.depth-notes.crowded";
+  case ClockDepth::Answer::Hides:
+    return "desktop-widgets.style.depth-notes.hides";
+  case ClockDepth::Answer::Nothing:
+  case ClockDepth::Answer::Shown:
+    break;
+  }
+  return {};
+}

@@ -76,6 +76,12 @@ struct ClockState {
   bool clockWords = false;
   std::string date;
 
+  // The digits are one ink and nothing goes with them: what stands in front of them can be cut out of it.
+  [[nodiscard]] bool inkIsDigits() const noexcept {
+    return !clockNeon && !clockGhost && !clockTwoTone && !clockSplit && !clockCaret && liveSeconds.empty()
+        && analogHour < 0 && !flip && wordGridLit.empty();
+  }
+
   bool operator==(const ClockState&) const = default;
 };
 
@@ -121,6 +127,9 @@ struct ClockPlacement {
 // the digits' coverage for the glass.
 class ClockView {
 public:
+  // How opaque a tint's ink is.
+  static constexpr float kTintShare = 0.55F;
+
   // Adds the date, then the digits, to `parent`.
   void build(Node& parent, AnimationManager& animations);
   void layout(Renderer& renderer, const ClockState& state, const ClockPlacement& place);
