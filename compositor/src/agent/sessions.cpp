@@ -5,6 +5,7 @@
 #include "core/process.h"
 #include "core/systemd_units.h"
 #include "protocols/xdg_dirs.h"
+#include "server/client_trust.h"
 #include "server/server.h"
 
 #include <algorithm>
@@ -161,6 +162,10 @@ namespace andromeda::agent {
     if (!config.empty()) {
       argv.push_back(const_cast<char*>("-c"));
       argv.push_back(const_cast<char*>(config.c_str()));
+    }
+    for (const std::string& path : testBinaries()) {
+      argv.push_back(const_cast<char*>("--trust-binary"));
+      argv.push_back(const_cast<char*>(path.c_str()));
     }
     argv.push_back(nullptr);
 

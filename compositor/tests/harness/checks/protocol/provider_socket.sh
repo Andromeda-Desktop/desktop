@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The provider socket: each client gets hello (manifest hash, action entries) and a snapshot, a call returns its
 # result after the events it caused (each with the call id as cause), every client sees those events, and bad calls
-# return the contract error object.
+# return the contract error object. A program that is not the agent service cannot call the internal actions.
 set -euo pipefail
 
 printf '\n[output.HEADLESS-1]\nmin_workspaces = 2\n' >> "$ANDROMEDA_CONFIG"
@@ -112,4 +112,28 @@ _, result = a.call("a5", "workspace.switch", {"index": "two"})
 error = result["error"]
 check(error["code"] == "invalid_argument" and error["example"] == "andromeda act workspace.switch --index 2", error)
 check(set(error) == {"code", "message", "hint", "example"}, error)
+PY
+
+# The harness trusts the programs under /usr/bin, the repository and the runtime directory.
+stranger=$(mktemp -d /var/tmp/provider-socket.XXXXXX)
+trap 'rm -rf "$stranger"' EXIT
+cp "$(python3 -c 'import os; print(os.readlink("/proc/self/exe"))')" "$stranger/python3"
+PYTHONHOME=/usr "$stranger/python3" - "$ANDROMEDA_RUNTIME_DIR/andromeda-provider-wayland-0.sock" << 'PY'
+import json
+import socket
+import sys
+
+with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+    sock.settimeout(10)
+    sock.connect(sys.argv[1])
+    lines = sock.makefile("r", encoding="utf-8")
+    hello = json.loads(lines.readline())
+    lines.readline()
+    names = [entry["name"] for entry in hello["actions"] if entry.get("internal")]
+    codes = {"workspace.list": None} | dict.fromkeys(names, "permission_denied")
+    for name, code in codes.items():
+        sock.sendall((json.dumps({"op": "call", "id": name, "action": name, "args": {}}) + "\n").encode())
+        result = json.loads(lines.readline())
+        if not names or result.get("error", {}).get("code") != code:
+            sys.exit(f"FAIL: {name} for an unknown program: {result}")
 PY

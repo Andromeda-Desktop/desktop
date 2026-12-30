@@ -1,10 +1,14 @@
 #include "server/client_trust.h"
 
 #include "andromeda_data_dir.h"
+#include "protocols/ipc_channel.h"
 
 #include <algorithm>
 #include <array>
+#include <filesystem>
+#include <format>
 #include <string>
+#include <system_error>
 #include <vector>
 
 namespace andromeda {
@@ -155,9 +159,23 @@ namespace andromeda {
     return std::ranges::contains(kInputMethods, in.exe) ? Grant::InputMethod : Grant::None;
   }
 
+  bool isAgentService(std::string_view exe, std::span<const std::string> testBinaries) {
+    return exe == std::string(kLibexecDir) + "/andromeda/andromeda-agent-broker" || listed(exe, testBinaries);
+  }
+
   std::string_view stripDeleted(std::string_view exe) {
     constexpr std::string_view kDeleted = " (deleted)";
     return exe.ends_with(kDeleted) ? exe.substr(0, exe.size() - kDeleted.size()) : exe;
+  }
+
+  std::string peerBinary(const ipc::Peer& peer) {
+    std::error_code ec;
+    const std::string exe = std::filesystem::read_symlink(std::format("/proc/{}/exe", peer.pid), ec).native();
+    // A pid reused after the read would name another process.
+    if (ec || !ipc::running(peer.pidfd.get())) {
+      return {};
+    }
+    return std::string(stripDeleted(exe));
   }
 
 } // namespace andromeda

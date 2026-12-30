@@ -38,12 +38,37 @@ def until(probe, what):
     check(False, what)
 
 
+class Line:
+    def __init__(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(15)
+        self.sock.connect(f"{runtime}/andromeda-agentd.sock")
+        self.lines = self.sock.makefile("r", encoding="utf-8")
+
+    def send(self, **request):
+        self.sock.sendall((json.dumps(request) + "\n").encode())
+
+    def read(self):
+        return json.loads(self.lines.readline())
+
+
+def allowed():
+    """An agent that the user let into every window."""
+    agent, shell = Line(), Line()
+    agent.send(op="agent", name="look")
+    me = agent.read()["value"]["agent"]
+    shell.send(op="watch_agents")
+    agent.send(op="access", reason="test")
+    while not any(a["state"] == "asking" for a in shell.read().get("agents", [])):
+        pass
+    shell.send(op="answer", agent=me, event="allow", scope="all")
+    check((reply := agent.read())["ok"], reply)
+    return agent
+
+
 def ask(**request):
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-        sock.settimeout(15)
-        sock.connect(f"{runtime}/andromeda-agentd.sock")
-        sock.sendall((json.dumps(request) + "\n").encode())
-        return json.loads(sock.makefile("r", encoding="utf-8").readline())
+    agent.send(**request)
+    return agent.read()
 
 
 def look(window, **args):
@@ -67,7 +92,8 @@ def window_named(title):
     return next((w["id"] for w in listed["value"] if w["title"] == title), None)
 
 
-env = {**os.environ, "XDG_RUNTIME_DIR": runtime, "WAYLAND_DISPLAY": "wayland-0"}
+env = {**os.environ, "XDG_RUNTIME_DIR": runtime, "WAYLAND_DISPLAY": "wayland-0",
+       "ANDROMEDA_AGENT_SHELL": os.path.realpath(sys.executable)}
 env.pop("DBUS_SESSION_BUS_ADDRESS", None)
 fifo = f"{runtime}/look-term"
 os.mkfifo(fifo)
@@ -76,6 +102,7 @@ try:
     children.append(subprocess.Popen(["foot", "--title=look", "sh", "-c", f"printf '\\033[?25l'; cat {fifo}; sleep 120"],
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
     until(lambda: os.path.exists(f"{runtime}/andromeda-agentd.sock") or None, "the broker never listened")
+    agent = allowed()
     term = until(lambda: window_named("look"), "the broker never listed the terminal")
     names = {action["name"] for action in ask(op="help")["value"]["actions"]}
     check("window.look" in names and "window.capture" not in names, names)

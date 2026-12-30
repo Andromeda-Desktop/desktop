@@ -273,21 +273,11 @@ namespace andromeda {
     bool processRunning(const ipc::Fd& pidfd) {
       return syscall(SYS_pidfd_send_signal, pidfd.get(), 0, nullptr, 0) == 0;
     }
-    bool peerAlive(const ipc::Peer& peer) { return processRunning(peer.pidfd); }
 
-    // The client's binary: SO_PEERPIDFD on its socket, /proc/<pid>/exe, then the pidfd must still name a live
-    // process. No pidfd, no identity.
+    // No pidfd, no identity.
     std::string clientBinary(const wl_client* client) {
       const std::optional<ipc::Peer> peer = clientPeer(client);
-      if (!peer) {
-        return {};
-      }
-      std::error_code ec;
-      const std::string exe = std::filesystem::read_symlink(std::format("/proc/{}/exe", peer->pid), ec).native();
-      if (ec || !peerAlive(*peer)) {
-        return {};
-      }
-      return std::string(stripDeleted(exe));
+      return peer ? peerBinary(*peer) : std::string{};
     }
 
     std::string readProcFile(pid_t pid, std::string_view name) {

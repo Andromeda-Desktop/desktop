@@ -101,7 +101,7 @@ namespace andromeda {
       uint64_t seq = 0;
       bool wantsWrite = false;
       bool dead = false;
-      bool agentService = false; // it called an internal action
+      bool agentService = false; // isAgentService: it may call internal actions, and agents stop when it goes
     };
     static int onListenReadable(int fd, uint32_t mask, void* data);
     static int onConnectionEvent(int fd, uint32_t mask, void* data);

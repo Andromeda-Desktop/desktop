@@ -2,6 +2,7 @@
 
 #include "core/log.h"
 #include "protocols/xdg_dirs.h"
+#include "server/client_trust.h"
 #include "server/server.h"
 
 #include <array>
@@ -108,6 +109,7 @@ namespace andromeda {
       auto connection = std::make_shared<Connection>();
       connection->owner = this;
       connection->fd = fd;
+      connection->agentService = isAgentService(peerBinary(*peer), testBinaries());
       connection->slot = std::move(*slot);
       connection->source = wl_event_loop_add_fd(
           wl_display_get_event_loop(m_server->display()), fd, WL_EVENT_READABLE, onConnectionEvent, connection.get()
@@ -210,7 +212,10 @@ namespace andromeda {
       );
       return;
     }
-    connection.agentService = connection.agentService || entry->internal;
+    if (entry->internal && !connection.agentService) {
+      fail(idl::ErrorCode::PermissionDenied, name + " is for the agent service alone", "", "andromeda mcp");
+      return;
+    }
     const auto args = request.find("args");
     const nlohmann::json noArgs = nlohmann::json::object();
     // Changes from before this call reach the clients without its cause.
