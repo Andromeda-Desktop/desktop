@@ -1,0 +1,24 @@
+"area: compositor":
+  - changed-files:
+      - any-glob-to-any-file: "compositor/**"
+"area: shell":
+  - changed-files:
+      - any-glob-to-any-file: "shell/**"
+"area: apps":
+  - changed-files:
+      - any-glob-to-any-file: "apps/**"
+"area: toolkit":
+  - changed-files:
+      - any-glob-to-any-file: ["andromeda-ui/**", "andromeda-app-kit/**", "andromeda-term/**", "libdesk-markup/**", "motion/**"]
+"area: system":
+  - changed-files:
+      - any-glob-to-any-file: ["system/**", "andromeda-services/**", "indexer/**", "session/**", "portal/**"]
+"area: packaging":
+  - changed-files:
+      - any-glob-to-any-file: ["pkg/**", "debian/**", ".github/**", "install.sh"]
+"area: tests":
+  - changed-files:
+      - any-glob-to-any-file: "tests/**"
+documentation:
+  - changed-files:
+      - any-glob-to-any-file: ["docs/**", "*.md"]
