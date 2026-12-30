@@ -9,7 +9,9 @@ Exit 1 lists every unmet dependency.
 prints "<name> <file>" for each entry that another entry replaces outright (arch: replaces; apt: Replaces and
 Conflicts), without a version: the index must not list it.
   tools/repo-check.py apt Packages --older N
-prints "<name> <file>" for each entry older than the newest N versions of its package and architecture."""
+prints "<name> <file>" for each entry older than the newest N versions of its package and architecture.
+  tools/repo-check.py apt Packages --rebuilt NEW
+prints the files of the entries that NEW lists under the same name, version and architecture with another file."""
 
 import functools
 import re
@@ -129,10 +131,25 @@ def apt_older(path, keep):
                 print(name, f.get("Filename", ""))
 
 
+def apt_builds(path):
+    """(name, version, architecture) -> the files that carry it"""
+    builds = {}
+    for stanza in open(path).read().split("\n\n"):
+        fields = dict(re.findall(r"^([A-Za-z-]+): (.*)$", stanza, re.M))
+        if "Package" in fields:
+            key = (fields["Package"], fields["Version"], fields.get("Architecture", ""))
+            builds.setdefault(key, []).append(fields.get("Filename", ""))
+    return builds
+
+
 def main():
     kind, path = sys.argv[1], sys.argv[2]
     if kind == "apt" and sys.argv[3:4] == ["--older"]:
         apt_older(path, int(sys.argv[4]))
+        return
+    if kind == "apt" and sys.argv[3:4] == ["--rebuilt"]:
+        new = apt_builds(sys.argv[4])
+        print("\n".join(f for key, files in apt_builds(path).items() if key in new for f in files if f not in new[key]))
         return
     packages = arch_packages(path) if kind == "arch" else apt_packages(path)
     if sys.argv[3:] == ["--replaced"]:
@@ -168,6 +185,9 @@ def main():
             for other in newest.values():
                 if other[0] == dep and other[0] != name and satisfies(kind, other[1], op, want):
                     problems.append(f"{name} {version} breaks {other[0]} {other[1]}")
+    for (name, version, arch), files in sorted(apt_builds(path).items() if kind == "apt" else []):
+        if len(files) > 1:
+            problems.append(f"{name} {version} {arch} is listed as {' and '.join(sorted(files))}; apt takes the first")
     for problem in problems:
         print(problem)
     print(f"repo-check: {len(newest)} packages, {len(problems)} unmet", file=sys.stderr)

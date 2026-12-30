@@ -105,16 +105,19 @@ merge_apt() {
     cd "$out"
     cp "$out.base/Packages" Packages.old
     # Old entries stay only when they still describe their file: apt reads the first entry of a version and rejects
-    # a file of another size. This run's files and a republished file (another size) lose their old entry.
+    # a file of another size. This run's files and a republished file (another size) lose their old entry, and so does
+    # another build under the name and version of one of this run's: apt cannot tell the two apart.
+    dpkg-scanpackages --multiversion . /dev/null > Packages.new
     id=$(gh api "repos/$repo/releases/tags/$release" -q .id)
     gh api --paginate "repos/$repo/releases/$id/assets?per_page=100" -q '.[] | "./\(.name) \(.size)"' > ours
     names | sed 's/$/ -1/' >> ours
+    "$here/repo-check.py" apt Packages.old --rebuilt Packages.new | sed 's/$/ -1/' >> ours
     awk -v RS= -v FS='\n' -v ORS='\n\n' 'NR == FNR { for (i = 1; i <= NF; i++) { split($i, a, " "); size[a[1]] = a[2] }; next }
       { file = ""; bytes = ""
         for (i = 1; i <= NF; i++) { if ($i ~ /^Filename: /) file = substr($i, 11); if ($i ~ /^Size: /) bytes = substr($i, 7) }
         if (file in size && size[file] == bytes && !(file in seen)) { seen[file]; print } }' ours Packages.old > Packages.kept
     # --multiversion keeps the older entries; apt installs the highest version.
-    { cat Packages.kept; echo; dpkg-scanpackages --multiversion . /dev/null; } | cat -s > Packages
+    { cat Packages.kept; echo; cat Packages.new; } | cat -s > Packages
     { replaced Packages; "$here/repo-check.py" apt Packages --older "$apt_versions"; } | sort -u > gone
     awk -v RS= -v ORS='\n\n' -v files="$(awk '{ print $2 }' gone)" \
       'BEGIN { split(files, n, "\n"); for (i in n) gone[n[i]] }
@@ -123,7 +126,7 @@ merge_apt() {
       Packages > Packages.left
     mv Packages.left Packages
     awk '{ print $2 }' gone | tee -a "$out.dropped" | xargs -r rm -f
-    rm Packages.old Packages.kept ours gone
+    rm Packages.old Packages.new Packages.kept ours gone
     gzip -kf9 Packages
     apt-ftparchive release . > Release
     gpg --batch --yes --clearsign -u "$key" -o InRelease Release

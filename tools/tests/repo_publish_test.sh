@@ -87,6 +87,16 @@ expect "a signed index is merged" "one 1,two 1" "$(listed)"
 good=$work/good
 cp -r "$ASSETS" "$good"
 
+# Two builds of one version, as for two systems: the index holds one of them.
+deb one 1 "$work/other" && mv "$work/other/one_1_all.deb" "$work/other/one-other_1_all.deb"
+run apt "$work/other"
+expect "another build of a listed version takes its place" "one 1,two 1 ./one-other_1_all.deb,./two_1_all.deb" \
+  "$(listed) $(awk '/^Filename:/ { print $2 }' "$ASSETS/Packages" | sort | paste -sd,)"
+cp "$work/a"/*.deb "$work/other/"
+run apt "$work/other"
+expect "both builds of one version are refused" "1 one 1,two 1" "$? $(listed)"
+rm -rf "$ASSETS" && cp -r "$good" "$ASSETS"
+
 # Somebody who can write to the release, without the key.
 cp "$work/p"/*.deb "$ASSETS/"
 (cd "$work/p" && dpkg-scanpackages . /dev/null 2> /dev/null) >> "$ASSETS/Packages"
