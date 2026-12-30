@@ -3,6 +3,7 @@
 #include "core/files/resource_paths.h"
 #include "core/log.h"
 #include "core/scoped_timer.h"
+#include "core/sys/sys.h"
 #include "core/ui_phase.h"
 #include "render/backend/render_backend.h"
 #include "render/core/galaxy_draw.h"
@@ -423,6 +424,8 @@ void RenderContext::expireIdleCaches() {
   const auto next = m_lastSceneDraw + kGpuCacheIdleExpiry + kCacheExpirySlack;
   if (next > now) {
     m_cacheExpiryTimer.start(std::chrono::ceil<std::chrono::milliseconds>(next - now), [this] { expireIdleCaches(); });
+  } else {
+    sys::releaseFreeHeap();
   }
 }
 
