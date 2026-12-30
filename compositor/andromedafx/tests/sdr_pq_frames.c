@@ -1,6 +1,6 @@
-// sRGB codes composited onto a PQ output come back through the shell's picture composer, for each SDR curve. A 10-bit
-// PQ frame carries neutrals and bright colours to one code; a channel near zero next to a bright one is beyond it.
-#include "sdr_pq_picture.h"
+// Composites sRGB codes onto a PQ output, for each SDR curve, and writes the frames to standard output for
+// tests/sdr_pq_picture.cpp.
+#include "sdr_pq_frames.h"
 
 #include "render_fixture.h"
 
@@ -98,7 +98,9 @@ static bool composite_pq(
   return ok;
 }
 
-static bool round_trip(
+_Static_assert(TEST_WIDTH == SDR_PQ_WIDTH && TEST_HEIGHT == SDR_PQ_HEIGHT, "the reader knows the frame size");
+
+static bool write_frame(
     struct fixture* fixture, const uint32_t codes[static PIXELS], float sdr_white, bool gamma22, const char* set
 ) {
   struct code_buffer* source = calloc(1, sizeof(*source));
@@ -117,27 +119,11 @@ static bool round_trip(
     return false;
   }
 
-  uint8_t rgba[PIXELS * 4];
-  compose_pq_picture(words, TEST_WIDTH, TEST_HEIGHT, sdr_white, gamma22, rgba);
-  int worst = 0;
-  size_t at = 0;
-  for (size_t pixel = 0; pixel < PIXELS; pixel++) {
-    for (size_t channel = 0; channel < 3; channel++) {
-      const int expected = (int)((codes[pixel] >> (16 - 8 * channel)) & 0xFF);
-      const int off = abs((int)rgba[pixel * 4 + channel] - expected);
-      if (off > worst) {
-        worst = off;
-        at = pixel;
-      }
-    }
-  }
-  if (worst > 1) {
-    fprintf(
-        stderr, "FAIL: %s, %s, SDR white %g: #%06X came back as #%02X%02X%02X\n", set, gamma22 ? "gamma 2.2" : "sRGB",
-        (double)sdr_white, codes[at] & 0xFFFFFF, rgba[at * 4], rgba[at * 4 + 1], rgba[at * 4 + 2]
-    );
-  }
-  return worst <= 1;
+  struct sdr_pq_frame frame = {.sdr_white = sdr_white, .gamma22 = gamma22 ? 1 : 0};
+  snprintf(frame.set, sizeof(frame.set), "%s", set);
+  memcpy(frame.codes, codes, sizeof(frame.codes));
+  memcpy(frame.words, words, sizeof(frame.words));
+  return check(fwrite(&frame, sizeof(frame), 1, stdout) == 1, "write the frame");
 }
 
 int main(void) {
@@ -166,10 +152,11 @@ int main(void) {
   const float whites[] = {203.0F, 500.0F};
   for (size_t white = 0; ok && white < sizeof(whites) / sizeof(whites[0]); white++) {
     for (int gamma22 = 0; gamma22 < 2; gamma22++) {
-      ok = round_trip(&fixture, grays, whites[white], gamma22 != 0, "grays") && ok;
-      ok = round_trip(&fixture, colours, whites[white], gamma22 != 0, "bright colours") && ok;
+      ok = write_frame(&fixture, grays, whites[white], gamma22 != 0, "grays") && ok;
+      ok = write_frame(&fixture, colours, whites[white], gamma22 != 0, "bright colours") && ok;
     }
   }
+  ok = check(fflush(stdout) == 0, "write the frames") && ok;
   fixture_finish(&fixture);
   return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }

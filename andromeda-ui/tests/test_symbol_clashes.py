@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check each grouped shell test program's own object files before COMDAT folding."""
+"""Check each grouped test program's own object files before COMDAT folding."""
 
 from collections import defaultdict
 import json

@@ -544,30 +544,43 @@ desk_ui_dep = declare_dependency(
   compile_args: _tokens_runtime,
 )
 
+# Many unit tests in one program, for every project with this subproject: a test file includes tests/test_main.h, and
+# the program is built from the template with the names of its tests. The first argument picks the test.
+desk_test_main = files('tests/test_main.cpp.in')
+desk_test_symbol_clashes = files('tests/test_symbol_clashes.py')
+# Native objects and source locations let the symbol check see definitions before linking.
+desk_group_test_options = ['b_ndebug=false', 'b_lto=false']
+desk_group_test_args = ['-Werror=return-type'] + (get_option('debug') ? [] : ['-g1'])
+
 if not meson.is_subproject()
   test('document_open', executable('document_open_test', 'tests/document_open_test.cpp', dependencies: desk_ui_dep))
 endif
 
 if is_wayland and not meson.is_subproject()
-  test('freedesktop_thumbnails', executable('freedesktop_thumbnails_test', 'tests/freedesktop_thumbnails_test.cpp',
-    dependencies: desk_ui_dep))
-  test('draw_batches', executable('draw_batches_test', 'tests/draw_batches_test.cpp', dependencies: desk_ui_dep))
-  test('text_document', executable('text_document_test', 'tests/text_document_test.cpp', dependencies: desk_ui_dep))
-  test('file_name_wrap', executable('file_name_wrap_test', 'tests/file_name_wrap_test.cpp', dependencies: desk_ui_dep))
-  test('photo_edit', executable('photo_edit_test', 'tests/photo_edit_test.cpp', dependencies: desk_ui_dep))
-  test('raw_preview', executable('raw_preview_test', 'tests/raw_preview_test.cpp', dependencies: desk_ui_dep))
-  test('photo_rows', executable('photo_rows_test', 'tests/photo_rows_test.cpp', dependencies: desk_ui_dep))
-  test('photo_marks', executable('photo_marks_test', 'tests/photo_marks_test.cpp', dependencies: desk_ui_dep))
-  test('photo_parts', executable('photo_parts_test', 'tests/photo_parts_test.cpp', dependencies: desk_ui_dep))
-  test('photo_fill', executable('photo_fill_test', 'tests/photo_fill_test.cpp', dependencies: desk_ui_dep))
-  test('path_fold', executable('path_fold_test', 'tests/path_fold_test.cpp', dependencies: desk_ui_dep))
-  test('tooltip_rebuild', executable('tooltip_rebuild_test', 'tests/tooltip_rebuild_test.cpp', dependencies: desk_ui_dep))
-  test('virtual_grid_reflow', executable('virtual_grid_reflow_test', 'tests/virtual_grid_reflow_test.cpp',
-    dependencies: desk_ui_dep))
-  test('menu_aim', executable('menu_aim_test', 'tests/menu_aim_test.cpp', dependencies: desk_ui_dep))
-  test('popup_place', executable('popup_place_test', 'tests/popup_place_test.cpp', dependencies: desk_ui_dep))
-  test('slider_segmented', executable('slider_segmented_test', 'tests/slider_segmented_test.cpp', dependencies: desk_ui_dep))
-  test('media_info', executable('media_info_test', 'tests/media_info_test.cpp', dependencies: desk_ui_dep))
+  # Windows builds these two alone.
   test('poll_schedule', executable('poll_schedule_test', 'tests/poll_schedule_test.cpp', dependencies: desk_ui_dep))
   test('poll_loop', executable('poll_loop_test', 'tests/poll_loop_test.cpp', dependencies: desk_ui_dep))
+
+  _test_groups = {
+    'test-photos': ['photo_edit', 'photo_fill', 'photo_marks', 'photo_parts', 'photo_rows', 'raw_preview'],
+    'test-ui': ['draw_batches', 'file_name_wrap', 'freedesktop_thumbnails', 'media_info', 'menu_aim', 'path_fold',
+      'popup_place', 'slider_segmented', 'text_document', 'tooltip_rebuild', 'virtual_grid_reflow'],
+  }
+  _group_test_exes = []
+  foreach _program, _names : _test_groups
+    _sources = []
+    foreach _name : _names
+      _sources += files('tests' / (_name + '_test.cpp'))
+    endforeach
+    _exe = executable(_program, _sources,
+      configure_file(input: desk_test_main, output: _program + '.cpp',
+        configuration: {'TEST_NAMES': '"' + '", "'.join(_names) + '"'}),
+      dependencies: desk_ui_dep, override_options: desk_group_test_options, cpp_args: desk_group_test_args)
+    _group_test_exes += _exe
+    foreach _name : _names
+      test(_name, _exe, args: [_name])
+    endforeach
+  endforeach
+  test('test_symbol_clashes', find_program('python3'),
+    args: [desk_test_symbol_clashes, find_program('nm').full_path()] + _group_test_exes, timeout: 120)
 endif

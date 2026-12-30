@@ -375,6 +375,9 @@ namespace andromeda {
     [[nodiscard]] uint64_t configuredRequests() const { return m_configuredCount; }
     [[nodiscard]] bool configuredWorkPending() const;
     [[nodiscard]] const std::optional<OutputMode>& pendingOutputMode() const override { return m_pendingOutputMode; }
+    // After a resume, a VT switch back or a screen that powers on: draws every shown output, and 5 s later names each one
+    // that presented nothing and gets it going again.
+    void checkFirstFrames();
 #ifdef ANDROMEDA_TEST_IPC
     // Freeze, move and resume the animation clock, and schedule a frame on every output. Moving is false when the
     // clock is not frozen.
@@ -854,6 +857,8 @@ namespace andromeda {
     void updateSeatCapabilities() override;
     void beginSessionLock(wlr_session_lock_v1* lock);
     void recreateRenderer();
+    // Before a modeset after a sleep: with a lost GPU context it would fail, and the screen would stay dark.
+    void replaceLostRenderer();
     // GPU submits run off the main thread; ANDROMEDA_RENDER_THREAD=0 keeps them on it.
     void startRenderThread();
     void applyConfig(const ConfigEffects& effects);
@@ -1203,8 +1208,9 @@ namespace andromeda {
     std::unique_ptr<HangWatch> m_hangWatch;
     bool m_stuckSubmitReported = false;
     SubmitWatch m_submitWatch;
-    // One-shot after resume: logs each output that should show something and presented nothing.
+    // One-shot, from checkFirstFrames().
     wl_event_source* m_resumeCheckTimer = nullptr;
+    bool m_resumeRestarted = false; // this check restarted an output's flips once
     // The session compositor's logind PrepareForSleep feed: Sleep and Resume for applyActivity, and the watchdog pause.
     std::unique_ptr<SleepWatch> m_sleepWatch;
     void onPrepareForSleep(bool sleeping);

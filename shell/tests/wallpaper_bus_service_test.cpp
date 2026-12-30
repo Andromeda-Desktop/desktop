@@ -6,7 +6,7 @@
 #include "dbus/andromeda/wallpaper_bus_service.h"
 #include "dbus/session_bus.h"
 #include "lockscreen/lockscreen_settings.h"
-#include "test_check.h"
+#include "tests/test_check.h"
 #include "wallpaper/wallpaper_choices.h"
 #include "wallpaper/wallpaper_settings.h"
 #include "wayland/wayland_connection.h"

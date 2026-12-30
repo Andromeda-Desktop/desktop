@@ -3,7 +3,6 @@
 #include <cstdint>
 #include <functional>
 #include <string_view>
-#include <sys/types.h>
 
 struct wl_event_loop;
 struct wl_event_source;
@@ -15,12 +14,11 @@ namespace andromeda {
   [[nodiscard]] bool greeterMode();
   void setGreeterMode(bool enabled);
 
-
-  // The greeter process. Its exit, seen through a pidfd (the SIGCHLD reaper may collect the status first), calls
-  // `onExit` from the event loop.
+  // The greeter process. Its exit calls `onExit` from the event loop, with whether it ended well: it says so through a
+  // pipe, because the SIGCHLD reaper may collect the status first.
   class GreeterChild {
   public:
-    GreeterChild(wl_event_loop* loop, const char* command, std::function<void()> onExit);
+    GreeterChild(wl_event_loop* loop, const char* command, std::function<void(bool endedWell)> onExit);
     ~GreeterChild();
 
     GreeterChild(const GreeterChild&) = delete;
@@ -31,10 +29,9 @@ namespace andromeda {
   private:
     static int handleExit(int fd, uint32_t mask, void* data);
 
-    pid_t m_pid = -1;
-    int m_pidfd = -1;
+    int m_completionFd = -1;
     wl_event_source* m_source = nullptr;
-    std::function<void()> m_onExit;
+    std::function<void(bool endedWell)> m_onExit;
   };
 
 } // namespace andromeda

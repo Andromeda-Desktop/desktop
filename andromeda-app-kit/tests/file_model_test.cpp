@@ -2,6 +2,7 @@
 #include "core/files/directory_watcher.h"
 #include "core/files/file_model.h"
 #include "core/timer_manager.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -68,7 +69,7 @@ namespace {
   void write(const fs::path& path, std::size_t bytes) { std::ofstream(path) << std::string(bytes, 'x'); }
 } // namespace
 
-int main() {
+TEST_MAIN(file_model) {
   char tmpl[] = "/tmp/desk-file-model-XXXXXX";
   const fs::path root = ::mkdtemp(tmpl);
   const fs::path dir = root / "dir";

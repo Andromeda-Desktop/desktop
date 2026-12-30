@@ -1,4 +1,5 @@
 #include "sixel.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <random>
@@ -38,7 +39,7 @@ std::uint32_t pixel(const SixelDecoder& d, int x, int y) {
 
 } // namespace
 
-int main() {
+TEST_MAIN(sixel) {
   std::random_device rd;
   seed = rd();
   std::mt19937 rng(seed);

@@ -1,6 +1,6 @@
 #include "launcher/emoji_provider.h"
 
-#include "test_check.h"
+#include "tests/test_check.h"
 #include "tests/test_main.h"
 #include "test_deferred.h"
 

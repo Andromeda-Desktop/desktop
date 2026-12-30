@@ -1,4 +1,5 @@
 #include "core/files/directory_watcher.h"
+#include "tests/test_main.h"
 #include "ui/themes/theme_store.h"
 
 #include <cstdio>
@@ -48,7 +49,7 @@ struct Folder {
 
 } // namespace
 
-int main() {
+TEST_MAIN(theme_store) {
   const char* bad[] = {
       "name = \"x\"\n",                                                                       // no twins
       "name = \"x\"\n[light]\nsurface = \"#fff\"\ntext = \"#000000\"\naccent = \"#000000\"\n", // short colour

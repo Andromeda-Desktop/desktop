@@ -1,3 +1,4 @@
+#include "tests/test_main.h"
 #include "ui/contrast.h"
 #include "ui/theme_palette.h"
 
@@ -105,7 +106,7 @@ void checkTint(const ThemeAnchors& anchors, const std::array<Color, 8>& backdrop
 
 } // namespace
 
-int main() {
+TEST_MAIN(theme_palette) {
   const unsigned seeds[] = {1, 2, 3, 0xC0FFEE};
   for (const unsigned s : seeds) {
     seed = s;

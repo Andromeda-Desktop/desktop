@@ -412,6 +412,7 @@ namespace {
       }
       m_gl.initialize(reinterpret_cast<EGLNativeDisplayType>(m_wayland.display()));
       m_render.initialize(m_gl);
+      m_gl.setGraphicsResetCallback([this](RenderGraphicsResetStatus /*status*/) { m_graphicsLost = true; });
       m_render.setTextBaseDirection(i18n::Service::instance().rtl());
       m_wayland.setOutputChangeCallback([this] { syncOutputs(); });
       m_wayland.setKeyboardEventCallback([this](const KeyboardEvent& event) { onKey(event); });
@@ -570,6 +571,9 @@ namespace {
         }
         Surface::drainPendingFrameWork();
         Surface::drainPendingRenders();
+        if (m_graphicsLost && !recoverGraphics()) {
+          return 1;
+        }
         if (!m_trimmed && !m_views.empty() && std::ranges::all_of(m_views, [](const auto& v) { return v->built; })
             && !Surface::hasPendingFrameWork() && !Surface::hasPendingRenders()) {
           m_trimmed = true;
@@ -581,12 +585,49 @@ namespace {
     }
 
   private:
+    // A reset, or a sleep that cleared the video memory (NVIDIA), takes every texture and drawing stops until the
+    // contexts are new. The screens are built again as for a plugged-in monitor; the typed password stays.
+    bool recoverGraphics() {
+      m_graphicsLost = false;
+      try {
+        m_render.prepareForGraphicsReset();
+        m_menuView = nullptr;
+        m_pointerView = nullptr;
+        m_menu = AuthChrome::Menu::None;
+        m_views.clear();
+        m_gl.recreateRootContext();
+        m_render.restoreAfterGraphicsReset(m_gl);
+        m_render.finishGraphicsResetRecovery();
+        syncOutputs();
+        kLog.info("graphics context recovery completed");
+        return true;
+      } catch (const std::exception& e) {
+        kLog.error("graphics context recovery failed; the greeter exits for a fresh greeter session: {}", e.what());
+        return false;
+      }
+    }
+
+    // Drawing is what finds the graphics lost: without it the screen shows whatever the sleep left of the last frame.
+    void watchSleep() {
+      logind()
+          .uponSignal("PrepareForSleep")
+          .onInterface("org.freedesktop.login1.Manager")
+          .call([this](bool sleeping) {
+            if (!sleeping) {
+              for (auto& view : m_views) {
+                view->surface->requestRedraw();
+              }
+            }
+          });
+    }
+
     // Battery, network and the power-saver profile come from the lock screen's owners after the first frame, never
     // before it; their change signals update the status.
     void startStatus() {
       try {
         m_systemBus = std::make_unique<SystemBus>();
         m_systemBusPoll = std::make_unique<SystemBusPollSource>(*m_systemBus);
+        watchSleep();
         m_upower = std::make_unique<UPowerService>(*m_systemBus);
         m_upower->setChangeCallback([this](const UPowerChange& /*change*/) { refreshStatus(); });
         m_powerProfiles = std::make_unique<PowerProfilesService>(*m_systemBus);
@@ -680,19 +721,24 @@ namespace {
       logindCall("Suspend");
     }
 
-    // logind with interactive = false: its polkit rules decide; the greeter never runs a command for this.
-    void logindCall(const char* method) {
-      if (m_systemBus == nullptr) {
-        kLog.error("no system bus; cannot {}", method);
-        return;
-      }
+    // Only with a system bus.
+    sdbus::IProxy& logind() {
       if (m_logind == nullptr) {
         m_logind = sdbus::createProxy(
             m_systemBus->connection(), sdbus::ServiceName{"org.freedesktop.login1"},
             sdbus::ObjectPath{"/org/freedesktop/login1"}
         );
       }
-      m_logind->callMethodAsync(method)
+      return *m_logind;
+    }
+
+    // logind with interactive = false: its polkit rules decide; the greeter never runs a command for this.
+    void logindCall(const char* method) {
+      if (m_systemBus == nullptr) {
+        kLog.error("no system bus; cannot {}", method);
+        return;
+      }
+      logind().callMethodAsync(method)
           .onInterface("org.freedesktop.login1.Manager")
           .withArguments(false)
           .uponReplyInvoke(logReply(kLog, std::format("logind {}", method)));
@@ -1505,6 +1551,7 @@ namespace {
       }
     }
     bool m_trimmed = false;
+    bool m_graphicsLost = false;
     WaylandConnection m_wayland;
     GlSharedContext m_gl;
     RenderContext m_render;

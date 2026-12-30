@@ -1,6 +1,6 @@
 #include "compositors/andromeda/andromeda_runtime.h"
 #include "compositors/andromeda/andromeda_keyboard_backend.h"
-#include "test_check.h"
+#include "tests/test_check.h"
 #include "tests/test_main.h"
 
 #include <algorithm>
