@@ -2,7 +2,7 @@
 # check-packages.yml built the packages beside the other checks, and these very files ship. Nothing is uploaded and no
 # tag is pushed until one dry merge per repository index shows no new unmet dependency.
 #   plan (finds the packages of the commit) -> gate -> tags -> indexes, and release-mac.yml for the macOS apps
-# Start: automatic once every check on main's head passed and shipped files changed (tools/release-ready.sh),
+# Start: automatic for the newest commit of main that passed every check and changed shipped files (tools/release-ready.sh),
 # `just release` (dispatch on main, once check-packages passed there), or push any tag release-* (it relays the
 # dispatch to main). publish off is a dry run: the gate only.
 # The per-unit workflows keep their own tags for a single-unit release; tags this run pushes start none of them.
@@ -58,7 +58,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The check that ended may have run on an older commit; what ships is main's head. A dry run takes its own branch.
+          # main's head has the script that picks the commit that ships. A dry run takes its own branch.
           ref: ${{ github.event_name == 'workflow_dispatch' && !inputs.publish && github.ref_name || 'main' }}
           fetch-depth: 0
       - id: plan
@@ -68,9 +68,12 @@ jobs:
           PUBLISH: ${{ github.event_name == 'workflow_run' || inputs.publish }}
         run: |
           sha=$(git rev-parse HEAD)
-          if [[ $AUTO == true && -z $(tools/release-ready.sh "$sha") ]]; then
-            echo "go=false" >> "$GITHUB_OUTPUT"
-            exit 0
+          if [[ $AUTO == true ]]; then
+            sha=$(tools/release-ready.sh)
+            if [[ -z $sha ]]; then
+              echo "go=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
           fi
           run=$(gh run list --workflow check-packages.yml --commit "$sha" --status success --limit 1 --json databaseId --jq '.[].databaseId')
           [[ -n $run ]] || { echo "::error::no packages of $sha: check-packages has not passed on it"; exit 1; }
