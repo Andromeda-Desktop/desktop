@@ -62,7 +62,8 @@ namespace desktop_cards {
     Label* m_other = nullptr;
     Box* m_today = nullptr;
     std::array<Label*, 7> m_weekdays{};
-    std::array<Label*, 31> m_days{};
+    // A Nepali month has up to 32 days.
+    std::array<Label*, 32> m_days{};
   };
 
 } // namespace desktop_cards

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/signal.h"
 #include "shell/desktop/cards/widget_card.h"
 
 #include <array>
@@ -88,6 +89,8 @@ namespace desktop_cards {
     bool m_synced = false;
     std::optional<int> m_events;
     std::optional<int> m_unread;
+    // The titles go as soon as the screen is shared.
+    Signal<>::ScopedConnection m_sharing;
 
     Glyph* m_symbol = nullptr;
     Label* m_name = nullptr;

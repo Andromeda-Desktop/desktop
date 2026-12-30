@@ -198,7 +198,7 @@ namespace desktop_cards {
         m_weekdays[static_cast<std::size_t>(i)]->setColor(kRest);
       }
     }
-    for (int day = 1; day <= 31; ++day) {
+    for (int day = 1; day <= static_cast<int>(m_days.size()); ++day) {
       Label& label = *m_days[static_cast<std::size_t>(day - 1)];
       const int at = m_card.offset + day - 1;
       const float y = top + head + static_cast<float>(at / 7) * pitch;

@@ -92,6 +92,7 @@ namespace desktop_cards {
     if (!sampled()) {
       m_events = m_notifications.addEventCallback([this](const Notification&, NotificationEvent) { requestUpdate(); });
       m_unread = m_notifications.addUnreadCountCallback([this] { requestUpdate(); });
+      m_sharing = m_notifications.screenSharedChanged().connect([this] { requestUpdate(); });
     }
     setGlassInks({{.ink = white(kInkDimmed)}, {.ink = kAmber}});
     m_symbol = static_cast<Glyph*>(content.addChild(std::make_unique<Glyph>()));
