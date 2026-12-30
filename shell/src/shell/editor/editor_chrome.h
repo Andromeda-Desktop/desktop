@@ -243,6 +243,8 @@ namespace editor {
     void setInPlace(bool inPlace) { m_shown = inPlace ? 1.0F : 0.0F; }
     // While a widget is dragged the tools leave the screen.
     void setAway(bool away);
+    // Where the clock stands: its card opens on the side that hides less of it, and stays there while it is open.
+    void setClockAt(const AuthRect& clock) { m_clockAt = clock; }
     // Lays the tools out within `area` of the surface.
     void layout(Renderer& renderer, const AuthRect& area, float scale);
 
@@ -355,6 +357,9 @@ namespace editor {
     AuthRect m_body;
     AuthRect m_row;
     AuthRect m_cardRect;
+    AuthRect m_clockAt;
+    // On the left side of the screen.
+    bool m_cardLeft = false;
     // 0 to 1: the tray open, the card shown, the tools on screen.
     float m_trayOpenness = 0.0F;
     float m_cardOpen = 0.0F;

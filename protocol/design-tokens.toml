@@ -648,6 +648,7 @@ style_row = 36.0         # one setting in it
 [component.editor]  # 9.10 Editor: the tools of the one editor for the desktop and the lock screen
 edge = 16.0              # a tool to the edge of the screen
 top = 48.0
+top_edge = 8.0            # close to the edge: the date of a large clock starts under it
 tray_width = 1240.0      # at most
 tray_closed = 56.0       # its height with the tabs alone
 tray_radius = 28.0

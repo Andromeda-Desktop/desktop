@@ -40,6 +40,7 @@ namespace editor {
 
     // The design of Dec 30 (docs/design/rulebook 9.15 "Editor"), in px at scale 1.
     const float& kEdge = Tokens::componentEditorEdge;
+    const float& kTopEdge = Tokens::componentEditorTopEdge;
     const float& kTopHeight = Tokens::componentEditorTop;
     const float& kTrayWidth = Tokens::componentEditorTrayWidth;
     const float& kTrayClosed = Tokens::componentEditorTrayClosed;
@@ -1297,7 +1298,7 @@ namespace editor {
     m_syncing = false;
     const LayoutSize size = m_top->measure(renderer, {});
     m_topRect = {
-        std::round(area.x + (area.w - size.width) * 0.5F), std::round(area.y + kEdge * m_scale), std::ceil(size.width),
+        std::round(area.x + (area.w - size.width) * 0.5F), std::round(area.y + kTopEdge * m_scale), std::ceil(size.width),
         kTopHeight * m_scale
     };
     m_top->setSize(m_topRect.w, m_topRect.h);
@@ -1418,6 +1419,14 @@ namespace editor {
       m_card->setVisible(false);
       return;
     }
+    const float leftX = area.x + 24.0F * m_scale;
+    const float rightX = area.right() - (24.0F + kCardWidth) * m_scale;
+    if (m_cardOpen <= 0.0F && m_cardAnim == 0) {
+      const auto hidden = [this](float x) {
+        return std::max(0.0F, std::min(x + kCardWidth * m_scale, m_clockAt.right()) - std::max(x, m_clockAt.x));
+      };
+      m_cardLeft = !m_clockAt.empty() && hidden(leftX) < hidden(rightX);
+    }
     const bool rescaled = m_builtScale != m_scale;
     if (m_cardScroll == nullptr
         || rescaled
@@ -1429,7 +1438,7 @@ namespace editor {
     const float top = area.y + kCardTop * s;
     const float room = area.bottom() - (kEdge * 2.0F + kTrayClosed) * s - top;
     const float height = std::min(m_cardHeight, room);
-    m_cardRect = {area.right() - (24.0F + kCardWidth) * s, top, kCardWidth * s, height};
+    m_cardRect = {m_cardLeft ? leftX : rightX, top, kCardWidth * s, height};
     m_card->setSize(m_cardRect.w, m_cardRect.h);
     m_cardScroll->setPosition(0.0F, 0.0F);
     m_cardScroll->setSize(m_cardRect.w, m_cardRect.h);
@@ -1474,7 +1483,7 @@ namespace editor {
       return;
     }
     const float s = m_scale;
-    const float rise = (1.0F - m_shown) * (m_topRect.bottom() - m_area.y + kEdge * s);
+    const float rise = (1.0F - m_shown) * (m_topRect.bottom() - m_area.y + kTopEdge * s);
     m_top->setPosition(m_topRect.x, m_topRect.y - rise);
     const AuthRect tray = trayNow();
     m_tray->setPosition(tray.x, tray.y);
@@ -1489,7 +1498,7 @@ namespace editor {
     }
     m_card->setVisible(m_cardOpen > 0.0F);
     if (m_cardOpen > 0.0F) {
-      const float slide = (1.0F - m_cardOpen * m_shown) * Tokens::spaceP24 * s;
+      const float slide = (1.0F - m_cardOpen * m_shown) * (m_cardLeft ? -Tokens::spaceP24 : Tokens::spaceP24) * s;
       m_card->setPosition(m_cardRect.x + slide, m_cardRect.y);
       m_card->setOpacity(std::clamp(m_cardOpen * m_shown, 0.0F, 1.0F));
       m_card->setClipRadii(Radii{kTrayRadius * s});

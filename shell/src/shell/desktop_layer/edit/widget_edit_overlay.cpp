@@ -1121,6 +1121,17 @@ void WidgetEditOverlay::draw(OverlaySurface& surface) {
   const WidgetBox& area = screen->controls;
   surface.chrome->setTools(m_tools->tools(surface.key));
   surface.chrome->setAway(dragging);
+  AuthRect clockAt;
+  if (const GridWidgetState* clock = m_tools->clock(surface.key)) {
+    const auto& shown = m_services.layout.shown();
+    const auto at = std::ranges::find_if(shown, [&](const auto& placed) {
+      return placed.screen == surface.key && placed.widget.id == clock->id;
+    });
+    if (at != shown.end()) {
+      clockAt = {at->box.x, at->box.y, at->box.width, at->box.height};
+    }
+  }
+  surface.chrome->setClockAt(clockAt);
   surface.chrome->layout(renderer, {area.x, area.y, area.width, area.height}, scale);
   desktop_edit::ToolsInput tools;
   if (!dragging) {

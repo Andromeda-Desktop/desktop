@@ -487,7 +487,7 @@ void AuthColumn::layout(
        .dateLine = (place.columnRests ? Tokens::typeTitle2 : Tokens::typeTitle3).line * s,
        .dateSize = (place.columnRests ? Tokens::typeTitle2 : Tokens::typeTitle3).size * s,
        .dateInk = place.columnRests
-           ? std::optional(place.dateDark ? glass::Ink::Black : glass::Ink::White)
+           ? std::optional(place.dateDark && m_state.clockGlass ? glass::Ink::Black : glass::Ink::White)
            : std::nullopt,
        .dateSecondary = place.dateSecondary}
   );

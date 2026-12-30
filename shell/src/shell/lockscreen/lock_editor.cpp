@@ -673,6 +673,12 @@ void LockEditor::layoutFrame(const AuthPlacement& place, float scale) {
         place.clockCentred ? place.clockX - w * 0.5F : place.clockX, place.clockY, w, place.clockHeight()
     };
   }
+  if (!block.empty() && !place.date.empty()) {
+    // The date is part of the clock: the frame goes round both.
+    const float top = std::min(block.y, place.date.y);
+    block.h = std::max(block.bottom(), place.date.bottom()) - top;
+    block.y = top;
+  }
   const float gap = kFrameGap * scale;
   m_frameRect = block.empty() ? AuthRect{}
                               : AuthRect{std::round(block.x - gap), std::round(block.y - gap),
@@ -724,6 +730,7 @@ void LockEditor::prepareTools() {
   m_toolRoot->setSize(width, height);
   m_chrome->setTools(tools());
   m_chrome->setAway(m_free.dragging() || m_stretchDrag);
+  m_chrome->setClockAt(m_frameRect);
   m_chrome->layout(
       m_toolSurface->renderTarget().renderer(), {0.0F, 0.0F, width, height},
       accessibilitySettings(m_config->config()).uiScale

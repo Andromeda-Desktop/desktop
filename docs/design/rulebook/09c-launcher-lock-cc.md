@@ -140,7 +140,7 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 
 | Part | Spec |
 |---|---|
-| top capsule | thick glass, h 48, centred, top 16; Undo and Redo (32 round), "Desktop" / "Lock Screen" segments, "Done" small primary capsule |
+| top capsule | thick glass, h 48, centred, top 8; Undo and Redo (32 round), "Desktop" / "Lock Screen" segments, "Done" small primary capsule |
 | tray, folded | thick glass, h 56, r 28, bottom 16, centred, as wide as its tabs; tabs Pictures, Looks, Clock, Widgets: h 36 capsules, symbol + body 600, the open one white with dark text |
 | tray, open | up to 1240 wide, 16 from the edges; a strip of tiles 176 x 110, g 12, r 12, over the row of the tabs; at the row's end what belongs to the tab (filter, Blur, Dim; Layout, Keep This Look, Same as the other side; Snap to zones) |
 | tile | the picture itself with the clock as it would be; the one in use has a 2 px white ring; names under Looks and Widgets, a chip on a picture for "Same as Desktop" and "Live" |
