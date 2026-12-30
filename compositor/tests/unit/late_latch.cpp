@@ -280,9 +280,12 @@ ANDROMEDA_TEST(displayPacedYuyvDoesNotInheritAHoldFromAGame) {
 
   observe(DRM_FORMAT_XRGB8888, 1, 64);
   CHECK(late.engaged());
-  // Same wl_surface, new buffer format: do not leak an old hold, even for the first window.
+  CHECK(late.plan(vblank + kMs, vblank, true).take == LateLatch::Take::Early);
+  // Same wl_surface, new buffer format: do not leak an old hold, even for the first window. Output's
+  // Take::Now path ends the wait instead of arming a new timer, including a held callback round.
   observe(DRM_FORMAT_YUYV, 1, 1);
   CHECK(!late.engaged());
+  CHECK(late.plan(vblank + kMs, vblank, true).take == LateLatch::Take::Now);
   observe(DRM_FORMAT_YUYV, 1, 64);
   CHECK(!late.engaged());
   for (const bool waits : {false, true}) {
@@ -293,6 +296,16 @@ ANDROMEDA_TEST(displayPacedYuyvDoesNotInheritAHoldFromAGame) {
   CHECK(late.engaged());
   observe(DRM_FORMAT_YUYV, 1, 64);
   CHECK(!late.engaged());
+  observe(DRM_FORMAT_XRGB8888, 1, 64);
+  CHECK(late.engaged());
+  // Losing the confirmed scanout format is conservative too, even if the old sample was from a game.
+  CHECK(late.plan(vblank + kMs, vblank, true).take == LateLatch::Take::Early);
+  observe(DRM_FORMAT_INVALID, 1, 1);
+  CHECK(!late.engaged());
+  CHECK(late.plan(vblank + kMs, vblank, true).take == LateLatch::Take::Now);
+  observe(DRM_FORMAT_INVALID, 1, 64);
+  CHECK(!late.engaged());
+  CHECK(late.plan(vblank + kMs, vblank, false).take == LateLatch::Take::Now);
   observe(DRM_FORMAT_XRGB8888, 1, 64);
   CHECK(late.engaged());
 }
