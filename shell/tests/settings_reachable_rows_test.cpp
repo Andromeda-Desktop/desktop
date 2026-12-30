@@ -5,6 +5,7 @@
 #include "config/config_types.h"
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content_dock.h"
+#include "shell/settings/settings_places.h"
 #include "shell/settings/settings_registry.h"
 #include "system/brightness_settings.h"
 #include "system/location_settings.h"
@@ -109,6 +110,16 @@ namespace {
     );
   }
 
+  void testUpdateChannel() {
+    const auto* place = settings::settingsPlaceFromId("place:update-options/settings.update.channel");
+    expect(place != nullptr && settings::settingsPlaceTitle(*place) == "Updates", "Updates has a reachable row");
+    for (const char* query : {"stable", "early", "own source"}) {
+      expect(std::ranges::any_of(settings::matchPlaces(query), [place](const settings::PlaceHit& hit) {
+        return hit.place == place;
+      }), std::string(query) + " finds the update channel row");
+    }
+  }
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -121,5 +132,6 @@ int main(int argc, char** argv) {
   testSchedules();
   testScheduleFillsTimes();
   testDockScreens();
+  testUpdateChannel();
   return g_failures == 0 ? 0 : 1;
 }

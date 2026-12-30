@@ -234,6 +234,15 @@ fn open() -> Result<(pacmanconf::Config, Alpm)> {
     open_at(None)
 }
 
+pub fn package_lock() -> Result<Alpm> {
+    lock_database(open()?.1)
+}
+
+fn lock_database(alpm: Alpm) -> Result<Alpm> {
+    alpm.trans_init(TransFlag::NONE).context("start transaction")?;
+    Ok(alpm)
+}
+
 /// With the databases of the folder `db` instead of the system's.
 fn open_at(db: Option<&Path>) -> Result<(pacmanconf::Config, Alpm)> {
     let mut conf = pacmanconf::Config::new().context("pacman-conf")?;
@@ -467,8 +476,7 @@ type Open<'a> = &'a dyn Fn(Option<&Path>) -> Result<(pacmanconf::Config, Alpm)>;
 
 /// Pacman's lock, held from before the sync, and the update's copy of the databases. The copy is dropped first.
 fn own_databases(open_at: Open) -> Result<(Alpm, Databases)> {
-    let (_, system) = open_at(None)?;
-    system.trans_init(TransFlag::NONE).context("start transaction")?;
+    let system = lock_database(open_at(None)?.1)?;
     let copy = Databases::copy_of(Path::new(system.dbpath()))?;
     Ok((system, copy))
 }

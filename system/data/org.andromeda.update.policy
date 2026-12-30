@@ -4,6 +4,15 @@
 <!-- andromeda-update-helper (docs/system.md §1): auth_admin each time for changes, never auth_admin_keep. -->
 <policyconfig>
   <vendor>Andromeda</vendor>
+  <action id="org.andromeda.update.set-channel">
+    <description>Change the Andromeda update channel</description>
+    <message>Authentication is required to change the Andromeda update channel</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
   <action id="org.andromeda.update.upgrade">
     <description>Update the system</description>
     <message>Authentication is required to update the system</message>

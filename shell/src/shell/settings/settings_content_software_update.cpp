@@ -600,6 +600,32 @@ namespace settings {
       return;
     }
     auto card = group::card(scale);
+    const auto channel = service->channel();
+    if (channel == SoftwareUpdateChannel::Other) {
+      card->addChild(group::row(
+          i18n::tr("settings.update.channel"), rows::valueText(i18n::tr("settings.update.channel-own"), scale), scale
+      ));
+    } else {
+      const bool stable = channel == SoftwareUpdateChannel::Stable;
+      card->addChild(group::row(
+          i18n::tr("settings.update.channel"),
+          ui::segmented({
+              .options = std::vector<ui::SegmentedOption>{
+                  {.label = i18n::tr("settings.update.channel-stable")},
+                  {.label = i18n::tr("settings.update.channel-early")},
+              },
+              .selectedIndex = stable ? std::size_t{0} : std::size_t{1},
+              .scale = scale,
+              .enabled = service->canInstall() && !service->changingChannel() && service->runState() != RunState::Running,
+              .onChange = [set = actions.setChannel](std::size_t index) {
+                set(index == 0 ? SoftwareUpdateChannel::Stable : SoftwareUpdateChannel::Early);
+              },
+          }),
+          scale, i18n::tr(stable ? (service->waitingForStable() ? "settings.update.channel-catch-up"
+                                                              : "settings.update.channel-stable-note")
+                                 : "settings.update.channel-early-note")
+      ));
+    }
     card->addChild(group::row(
         i18n::tr("settings.update.check-daily"),
         ui::toggle({.checked = checkDaily, .scale = scale, .onChange = actions.setCheckDaily}), scale,

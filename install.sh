@@ -1,8 +1,18 @@
 #!/usr/bin/env bash
-# Installs Andromeda from the latest GitHub release on Arch Linux, Ubuntu 26.04, Debian testing/sid or Kali:
+# Installs Andromeda on Arch Linux, Ubuntu 26.04, Debian testing/sid or Kali:
 #   curl -fsSL https://github.com/Andromeda-Desktop/desktop/releases/latest/download/install.sh | bash
 set -euo pipefail
-REPO=https://github.com/Andromeda-Desktop/desktop/releases/latest/download
+EARLY_REPO=https://github.com/Andromeda-Desktop/desktop/releases/latest/download
+STABLE_REPO=https://github.com/Andromeda-Desktop/desktop/releases/download/stable
+DEBIAN_EARLY_REPO=https://github.com/Andromeda-Desktop/desktop/releases/download/debian
+DEBIAN_STABLE_REPO=https://github.com/Andromeda-Desktop/desktop/releases/download/stable-debian
+channel=
+case $#:$* in
+  0:) ;;
+  1:--early) channel=early ;;
+  1:--stable) channel=stable ;;
+  *) echo 'Usage: install.sh [--early | --stable]' >&2; exit 2 ;;
+esac
 # The release signing key; pacman and apt accept only packages it signed.
 KEY=97DD7B3B28BE58AC8787E32D11437B48C42663B5
 
@@ -14,20 +24,30 @@ KEY=97DD7B3B28BE58AC8787E32D11437B48C42663B5
 fetch_key() {
   local file
   file=$(mktemp)
-  curl -fsSL "$REPO/andromeda-release.asc" -o "$file"
+  curl -fsSL "$EARLY_REPO/andromeda-release.asc" -o "$file"
   [[ $(gpg --show-keys --with-colons "$file" | awk -F: '/^pub/ { key = 1 } /^fpr/ && key { print $10; key = 0 }') == "$KEY" ]] \
     || { echo "The downloaded key is not the Andromeda release key." >&2; exit 1; }
   echo "$file"
 }
 
+# One owner changes the source of a computer that has one: andromeda-update-helper.
+keep_source() {
+  [[ -z $channel ]] || echo "This computer already has an Andromeda update source; choose Early or Stable in Settings, Software update." >&2
+}
+
 # Adds the signed apt repository at $1 and installs Andromeda from it.
 apt_install() {
+  local file=/etc/apt/sources.list.d/andromeda.list
   command -v gpg > /dev/null || { sudo apt-get update && sudo apt-get install -y gnupg; }
   sudo install -d -m 755 /etc/apt/keyrings
   key_file=$(fetch_key)
   sudo install -m 644 "$key_file" /etc/apt/keyrings/andromeda.asc
   rm -f "$key_file"
-  echo "deb [signed-by=/etc/apt/keyrings/andromeda.asc] $1 ./" | sudo tee /etc/apt/sources.list.d/andromeda.list > /dev/null
+  if [[ ! -e $file && ! -L $file ]]; then
+    echo "deb [signed-by=/etc/apt/keyrings/andromeda.asc] $1 ./" | sudo tee "$file" > /dev/null
+  else
+    keep_source
+  fi
   sudo apt-get update
   # Link needs scrcpy's server binary, which scrcpy's package downloads only when this question is answered yes.
   echo 'scrcpy scrcpy/update_server boolean true' | sudo debconf-set-selections
@@ -35,22 +55,28 @@ apt_install() {
   sudo apt-get install -y andromeda < /dev/tty
 }
 
+repo=$EARLY_REPO
+[[ $channel != stable ]] || repo=$STABLE_REPO
+
 case $ID in
   arch | cachyos | endeavouros | manjaro)
     key_file=$(fetch_key)
     sudo pacman-key --add "$key_file"
     rm -f "$key_file"
     sudo pacman-key --lsign-key "$KEY"
-    if ! grep -q '^\[andromeda\]' /etc/pacman.conf; then
+    repositories=$(pacman-conf --repo-list)
+    if ! grep -Fxq andromeda <<< "$repositories"; then
       # Arch's default takes a package list without a signature.
-      printf '\n[andromeda]\nSigLevel = Required\nServer = %s\n' "$REPO" | sudo tee -a /etc/pacman.conf > /dev/null
+      printf '\n[andromeda]\nSigLevel = Required\nServer = %s\n' "$repo" | sudo tee -a /etc/pacman.conf > /dev/null
+    else
+      keep_source
     fi
     # Under curl | bash, stdin is the script: pacman must read its questions (replace a conflicting package) from the terminal.
     sudo pacman -Syu andromeda < /dev/tty
     ;;
   ubuntu)
     [[ $VERSION_ID == 26.04 ]] || { echo "Andromeda needs Ubuntu 26.04 (this is $VERSION_ID)." >&2; exit 1; }
-    apt_install "$REPO"
+    apt_install "$repo"
     ;;
   debian | kali)
     # Debian testing and sid have no VERSION_ID; Debian 13 lacks libglycin-2.
@@ -64,7 +90,9 @@ case $ID in
         sudo sed -i -E '/^deb(-src)? /{/ contrib/!s/ main( |$)/ main contrib\1/}' /etc/apt/sources.list
       fi
     fi
-    apt_install https://github.com/Andromeda-Desktop/desktop/releases/download/debian
+    repo=$DEBIAN_EARLY_REPO
+    [[ $channel != stable ]] || repo=$DEBIAN_STABLE_REPO
+    apt_install "$repo"
     ;;
   *)
     echo "Andromeda supports Arch Linux, Ubuntu 26.04, Debian testing/sid and Kali (this is ${PRETTY_NAME:-$ID})." >&2

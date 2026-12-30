@@ -54,3 +54,7 @@ codegen-units = 1
 # (andromeda-fileops, -update, -store) works in debug builds and tests only: cargo has no panic setting per package.
 panic = "abort"
 strip = true
+
+# libalpm passes events of 4 bytes, the crate reads them through a union pointer of 8: only the debug check minds.
+[profile.dev.package.alpm]
+debug-assertions = false
