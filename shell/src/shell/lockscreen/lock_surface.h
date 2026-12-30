@@ -30,6 +30,7 @@
 #include "shell/lockscreen/lockscreen_transition.h"
 #include "shell/lockscreen/password_requirement.h"
 #include "shell/osk/osk_overlay.h"
+#include "wallpaper/live_picture.h"
 #include "wallpaper/wallpaper_depth.h"
 #include "wayland/surface.h"
 #include "tokens/lock.h"
@@ -167,6 +168,11 @@ public:
   void setBackgroundStyle(float blurIntensity, float tintIntensity);
   // A video or shader plays over the wallpaper: nothing of the still picture stands in front of the clock.
   void setLiveWallpaper(bool live);
+  // An animated SVG plays over its still at this pace.
+  void setLivePace(const LivePace& pace);
+  void tickLivePicture() { m_live->tick(); }
+  // The frame ticks of a surface whose widgets need none.
+  void useLiveTicks();
   // A depth mask may have been made for the wallpaper shown.
   void depthMasksChanged();
   void setBlackout(bool blackout);
@@ -346,6 +352,7 @@ private:
   Node* m_backgroundLayer = nullptr;
   Node* m_widgetLayer = nullptr;
   Node* m_liveWallpaperLayer = nullptr;
+  std::unique_ptr<LivePicture> m_live; // in m_liveWallpaperLayer
   LockscreenTransitionCover* m_transitionCover = nullptr;
   WallpaperNode* m_wallpaper = nullptr;
   Box* m_tintOverlay = nullptr;

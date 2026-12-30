@@ -66,6 +66,54 @@ namespace {
     return s;
   }
 
+  const Schema<WallpaperLiveConfig>& wallpaperLiveSchema() {
+    static const Schema<WallpaperLiveConfig> s = {
+        enumField(
+            &WallpaperLiveConfig::play, "play", kWallpaperLivePlays,
+            RowSpec{
+                .kind = RowSpec::Kind::Select,
+                .section = "wallpaper",
+                .group = "live",
+                .label = "wallpaper.live-play",
+                .tags = "animated moving svg video battery motion",
+                .segmented = true,
+            }
+        ),
+        field(
+            &WallpaperLiveConfig::pauseInPowerSaver, "pause_in_power_saver",
+            RowSpec{
+                .section = "wallpaper",
+                .group = "live",
+                .label = "wallpaper.live-power-saver",
+                .tags = "animated moving battery saver",
+            }
+        ),
+        enumField(
+            &WallpaperLiveConfig::motion, "motion", kWallpaperLiveMotions,
+            RowSpec{
+                .kind = RowSpec::Kind::Select,
+                .section = "wallpaper",
+                .group = "live",
+                .label = "wallpaper.live-motion",
+                .tags = "animated slow low speed",
+                .segmented = true,
+            }
+        ),
+        enumField(
+            &WallpaperLiveConfig::smoothness, "smoothness", kWallpaperLiveSmoothness,
+            RowSpec{
+                .kind = RowSpec::Kind::Select,
+                .section = "wallpaper",
+                .group = "live",
+                .label = "wallpaper.live-smoothness",
+                .tags = "animated fps frame rate battery",
+                .segmented = true,
+            }
+        ),
+    };
+    return s;
+  }
+
   const Schema<WallpaperMonitorOverride>& wallpaperMonitorSchema() {
     static const Schema<WallpaperMonitorOverride> s = {
         field(&WallpaperMonitorOverride::match, "match"),
@@ -80,6 +128,8 @@ namespace {
 } // namespace
 
 const Schema<WallpaperAutomationConfig>& wallpaperAutomationRowsSchema() { return wallpaperAutomationSchema(); }
+
+const Schema<WallpaperLiveConfig>& wallpaperLiveRowsSchema() { return wallpaperLiveSchema(); }
 
 const Schema<WallpaperConfig>& wallpaperSettingsSchema() {
   static const Schema<WallpaperConfig> s = {
@@ -144,6 +194,7 @@ const Schema<WallpaperConfig>& wallpaperSettingsSchema() {
           RowSpec{.section = "wallpaper", .group = "directories", .tags = "per display folder"}
       ),
       subTable(&WallpaperConfig::automation, "automation", wallpaperAutomationSchema()),
+      subTable(&WallpaperConfig::live, "live", wallpaperLiveSchema()),
       namedMap<WallpaperConfig, WallpaperMonitorOverride>(
           &WallpaperConfig::monitorOverrides, "monitor", wallpaperMonitorSchema(),
           [](WallpaperMonitorOverride& o, std::string_view name) { o.match = std::string(name); },

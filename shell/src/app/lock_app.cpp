@@ -51,6 +51,7 @@
 #include "dbus/system_bus.h"
 #include "dbus/system_bus_poll_source.h"
 #include "dbus/upower/upower_service.h"
+#include "render/animation/motion_service.h"
 #include "i18n/i18n.h"
 #include "i18n/i18n_service.h"
 #include "idle/away_watch.h"
@@ -271,7 +272,10 @@ namespace {
         );
         if (!plain()) {
           m_upower = std::make_unique<UPowerService>(*m_systemBus);
-          m_upower->setChangeCallback([this](const auto& /*change*/) { refreshStatus(); });
+          m_upower->setChangeCallback([this](const auto& /*change*/) {
+            refreshStatus();
+            syncStreamPause();
+          });
         }
       } catch (const std::exception& e) {
         kLog.warn("system bus: {}", e.what());
@@ -401,6 +405,11 @@ namespace {
       const bool powerSaver = m_powerProfiles != nullptr && m_powerProfiles->powerSaverActive();
       setLockClockPowerSaver(powerSaver);
       m_widgetsHost.setStreamsPaused(powerSaver, m_platform.outputPowerStates());
+      m_lock.setLiveConditions({
+          .powerSaver = powerSaver,
+          .onBattery = m_upower != nullptr && m_upower->state().onBattery,
+          .reduceMotion = MotionService::instance().reduced(),
+      });
     }
 
     void initHooks() {
@@ -530,6 +539,7 @@ namespace {
       m_liveAppearance.initialize(m_wayland, [this](const LiveAppearance& appearance) {
         Style::setGlass(appearance.glass, appearance.blurEnabled);
         applyLiveMotion(appearance);
+        syncStreamPause();
         m_theme.setLiveAppearance(appearance.accent, appearance.increaseContrast);
         m_lock.onThemeChanged();
       });

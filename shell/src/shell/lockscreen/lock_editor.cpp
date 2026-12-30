@@ -23,7 +23,6 @@
 #include "render/scene/rect_node.h"
 #include "render/scene/wallpaper_node.h"
 #include "shell/desktop/desktop_widget_factory.h"
-#include "core/files/directory_scanner.h"
 #include "core/files/wallpaper_library.h"
 #include "lockscreen/lock_wallpaper.h"
 #include "lockscreen/lock_wallpaper_selection.h"
@@ -957,7 +956,7 @@ void LockEditor::chooseWallpaperFile() {
   options.defaultViewMode = FileDialogViewMode::Grid;
   options.title = i18n::tr(tab == 1 ? "lockscreen.editor.wallpaper-add-live-title" : "lockscreen.editor.wallpaper-add-title");
   options.startDirectory = FileDialog::pictureStartDirectory();
-  options.extensions = tab == 1 ? lock_wallpaper::liveExtensions() : DirectoryScanner::imageExtensionFilter(false);
+  options.extensions = tab == 1 ? lock_wallpaper::liveExtensions() : wallpaper_library::pictureExtensions();
   (void)FileDialog::open(
       std::move(options),
       [this, tab, alive = std::weak_ptr<char>(m_alive)](const std::optional<std::filesystem::path>& file) {

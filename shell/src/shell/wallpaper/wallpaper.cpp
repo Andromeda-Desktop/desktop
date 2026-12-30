@@ -2,7 +2,7 @@
 
 #include "config/config_service.h"
 #include "config/theme_settings.h"
-#include "core/files/directory_scanner.h"
+#include "core/files/wallpaper_library.h"
 #include "core/input/cursor_shape.h"
 #include "core/log.h"
 #include "core/random.h"
@@ -226,7 +226,7 @@ namespace {
       if (!entry.is_regular_file(typeEc) || typeEc) {
         continue;
       }
-      if (DirectoryScanner::isImagePath(entry.path())) {
+      if (wallpaper_library::isPicture(entry.path())) {
         out.push_back(entry.path().string());
       }
     }
@@ -421,6 +421,9 @@ bool Wallpaper::onPointerEvent(const PointerEvent& event) {
 void Wallpaper::onGpuResourcesInvalidated() {
   // The texture cache re-uploads leased images after a reset; onImageChanged() applies them as they land.
   for (auto& inst : m_instances) {
+    if (inst->live != nullptr) {
+      inst->live->onGpuReset();
+    }
     if (inst->frozenFrame != nullptr) {
       // Its pixels went with the old context.
       inst->animations.cancel(inst->transitionAnimId);
@@ -1382,8 +1385,12 @@ void Wallpaper::createInstance(const WaylandOutput& output) {
   auto wallpaperNode = std::make_unique<WallpaperNode>();
   instance->wallpaperNode = static_cast<WallpaperNode*>(instance->sceneRoot->addChild(std::move(wallpaperNode)));
   instance->surface->setSceneRoot(instance->sceneRoot.get());
+  instance->live = std::make_unique<LivePicture>(*instance->surface, *instance->sceneRoot);
 
   auto* inst = instance.get();
+  // Nothing moves while the wallpaper is covered or off: its presence stops the ticks.
+  (void)instance->surface->dsk();
+  instance->surface->setFrameTickCallback([inst](float) { inst->live->tick(); }, Surface::FrameTicks::OnRequest);
   instance->surface->setConfigureCallback([this, inst](std::uint32_t width, std::uint32_t height) {
     const auto sw = static_cast<float>(width);
     const auto sh = static_cast<float>(height);
@@ -1663,6 +1670,9 @@ void Wallpaper::beginWallpaperChange(
     instance.surface->requestRedraw();
     m_changed.emit();
     return;
+  } else if (instance.live != nullptr && instance.live->shown()) {
+    // The still under it is its first frame: going back to that would show.
+    (void)freezeFrame(instance);
   }
 
   instance.nextSourceKind = kind;
@@ -1687,19 +1697,25 @@ void Wallpaper::freezeTransition(WallpaperInstance& instance) {
   if (const auto animId = std::exchange(instance.transitionAnimId, 0); animId != 0) {
     instance.animations.cancel(animId);
   }
+  if (!freezeFrame(instance)) {
+    settleTransition(instance);
+  }
+}
+
+bool Wallpaper::freezeFrame(WallpaperInstance& instance) {
   auto frame = std::make_unique<RenderTarget>();
   const TextureId texture =
       m_renderContext->renderStill(*frame, instance.surface->renderTarget(), *instance.sceneRoot);
   if (!texture) {
-    kLog.warn("no frame to change {} from; its transition ends", instance.connectorName);
-    settleTransition(instance);
-    return;
+    kLog.warn("no frame to change {} from", instance.connectorName);
+    return false;
   }
   const bool opaque = instance.shownOpaque;
   releaseFrozenFrame(instance);
   instance.frozenFrame = std::move(frame);
   instance.frozenTexture = texture;
   instance.frozenOpaque = opaque;
+  return true;
 }
 
 void Wallpaper::releaseFrozenFrame(WallpaperInstance& instance) {
@@ -1917,5 +1933,33 @@ void Wallpaper::updateRendererState(WallpaperInstance& instance) {
     wallpaperNode->setSpan(computeWallpaperSpanParams(m_wayland->outputs(), instance.outputName));
   } else {
     wallpaperNode->setSpan(WallpaperSpanParams{});
+  }
+  updateLive(instance);
+}
+
+void Wallpaper::updateLive(WallpaperInstance& instance) {
+  if (instance.live == nullptr) {
+    return;
+  }
+  const auto& config = wallpaperSettings(m_config->config());
+  const bool settled = !instance.transitioning && instance.currentSourceKind == WallpaperSourceKind::Image
+      && instance.currentImage.texture().valid();
+  instance.live->setPace(livePace(config.live, m_liveConditions));
+  instance.live->show(settled ? instance.currentPath : std::string{}, config.fillMode);
+}
+
+void Wallpaper::setLiveConditions(const LiveConditions& now) {
+  if (now == m_liveConditions) {
+    return;
+  }
+  m_liveConditions = now;
+  if (m_config == nullptr) {
+    return;
+  }
+  const LivePace pace = livePace(wallpaperSettings(m_config->config()).live, now);
+  for (const auto& instance : m_instances) {
+    if (instance->live != nullptr) {
+      instance->live->setPace(pace);
+    }
   }
 }

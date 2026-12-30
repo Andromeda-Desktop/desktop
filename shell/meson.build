@@ -879,6 +879,7 @@ _noctalia_source_paths = [
   'src/shell/wallpaper/wallpaper_day.cpp',
   'src/shell/wallpaper/wallpaper_shuffle_state.cpp',
   'src/shell/wallpaper/wallpaper.cpp',
+  'src/wallpaper/live_picture.cpp',
   'src/wallpaper/wallpaper_depth.cpp',
   'src/wallpaper/depth_front.cpp',
   'src/shell/auth/clock_depth.cpp',
@@ -2295,6 +2296,9 @@ if build_tests
       'image_source_log',
       'jxl_decoder',
       'live_motion',
+      'live_pace',
+      'live_render',
+      'live_svg',
       'node_paint_order',
       'offscreen_render',
       'pixel_snap',
@@ -2567,6 +2571,8 @@ if build_tests
       test_args = _program == '' ? [] : [test_name]
       if test_name == 'app_access' or test_name == 'desktop_entry_localization' or test_name == 'emoji_provider' or test_name == 'launcher_settings' or test_name == 'settings_reachable_rows' or test_name == 'settings_search'
         test_args += [_assets_dir]
+      elif test_name == 'live_render'
+        test_args += [meson.project_source_root() / 'tests' / 'live_wallpaper']
       elif test_name == 'setup_words'
         test_args += [_assets_dir]
       elif test_name == 'theme_package'

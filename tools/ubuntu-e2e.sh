@@ -207,7 +207,7 @@ docker run --rm --cgroupns=private --cap-add SYS_ADMIN --security-opt seccomp=un
     touch "$d/started"
     rc=0; timeout -k 10 900 bash "$t" > "$d/$n.log" 2>&1 || rc=$?
     case $rc in
-      0) echo "pass $n" ;;
+      0) echo "pass $n"; grep "^MEASURED" "$d/$n.log" || true ;;
       77) echo "skip $n"; grep -m 1 "^SKIP:" "$d/$n.log" || true ;;
       *) echo "FAIL $n"; why "$n"; echo "$n" >> /src/e2e-failed.txt
         mkdir -p "/src/e2e-logs/$n"

@@ -1418,6 +1418,7 @@ void Application::addPowerModules() {
                 if (m_systemMonitor != nullptr) {
                   m_systemMonitor->setOnBattery(onBattery);
                 }
+                syncLockStreamPause();
               },
           // power.charger (docs/system-health.md §4.3): a text OSD in the center island when the charger is plugged
           // or pulled.
