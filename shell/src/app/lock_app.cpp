@@ -486,6 +486,7 @@ namespace {
           return;
         }
         m_renderContext.releaseUnusedCaches();
+        m_renderContext.renewContext();
         trimAllocator();
       });
     }

@@ -34,6 +34,9 @@ public:
   void initializeSurfaceless();
   void cleanup();
   void recreateRootContext();
+  // A new root context in the share group of `member`, which is current: textures and programs stay. For
+  // RenderBackend::renewContext().
+  void renewRootContext(EGLContext member);
   // On the init thread after initialize(): loads the programs appId used at its last start into the root context.
   // Calls started() once a ShaderProgram::create() would wait for the loads, or at once when nothing loads.
   void preloadPrograms(const std::string& appId, const std::function<void()>& started) const;
