@@ -1,7 +1,7 @@
 #include "async_file_wait.h"
 #include "config/state_store.h"
 #include "shell/captions/captions_places.h"
-#include "test_check.h"
+#include "tests/test_check.h"
 #include "tests/test_main.h"
 
 #include <chrono>

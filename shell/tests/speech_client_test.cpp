@@ -1,6 +1,6 @@
 #include "core/deferred_call.h"
 #include "dbus/speech/dbus_speech_client.h"
-#include "test_check.h"
+#include "tests/test_check.h"
 
 #include <chrono>
 #include <optional>

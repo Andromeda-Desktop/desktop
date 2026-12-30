@@ -1,4 +1,5 @@
 // The photo library's rows: every photo in its own shape, full rows as wide as the view.
+#include "tests/test_main.h"
 #include "ui/files/photo_rows.h"
 
 #include <algorithm>
@@ -27,7 +28,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(photo_rows) {
   std::vector<float> aspects;
   for (int i = 0; i < 100; ++i) {
     aspects.push_back(i % 7 == 0 ? 0.75F : i % 11 == 0 ? 6.0F : i % 13 == 0 ? 0.2F : 1.5F);

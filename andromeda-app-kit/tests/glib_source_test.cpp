@@ -1,5 +1,6 @@
 #include "app/glib_source.h"
 #include "core/poll_loop.h"
+#include "tests/test_main.h"
 
 #include <atomic>
 #include <chrono>
@@ -29,7 +30,7 @@ gboolean onIdle(gpointer data) {
 
 } // namespace
 
-int main() {
+TEST_MAIN(glib_source) {
   alarm(20);
   constexpr int kThreads = 4;
   constexpr int kPerThread = 50;

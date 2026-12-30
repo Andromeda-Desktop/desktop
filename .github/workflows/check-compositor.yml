@@ -9,7 +9,6 @@ on:
       - "compositor/**"
       - "protocol/**"
       - "examples/effects/**"
-      - "andromeda-ui/src/render/core/picture_compose.*"
       - "tests/headless.sh"
       - "tools/build.sh"
       - "tools/scope.sh"

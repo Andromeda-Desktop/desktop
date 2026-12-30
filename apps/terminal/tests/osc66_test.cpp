@@ -1,4 +1,5 @@
 #include "osc66.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <random>
@@ -31,7 +32,7 @@ std::string feedAll(const std::string& in) {
 
 } // namespace
 
-int main() {
+TEST_MAIN(osc66) {
   std::random_device rd;
   seed = rd();
   std::mt19937 rng(seed);

@@ -1,6 +1,6 @@
 #include "compositors/andromeda/andromeda_output_backend.h"
 #include "compositors/andromeda/andromeda_runtime.h"
-#include "test_check.h"
+#include "tests/test_check.h"
 #include "tests/test_main.h"
 
 #include <cstdlib>

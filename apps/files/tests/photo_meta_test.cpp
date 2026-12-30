@@ -1,5 +1,6 @@
 // What an edited photo keeps of the original's data: words and numbers about it, never a picture of it.
 #include "photo_meta.h"
+#include "tests/test_main.h"
 
 #include <array>
 #include <cstdint>
@@ -210,7 +211,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+TEST_MAIN(photo_meta) {
   withoutPlace();
   cameraData();
   otherJpegData();

@@ -2,6 +2,7 @@
 // a key never shows two notifications, and once every reply is in it shows none after a close and the newest after a
 // notify.
 #include "app/notice_keys.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <deque>
@@ -127,7 +128,7 @@ struct Sim {
 
 } // namespace
 
-int main() {
+TEST_MAIN(notice_keys) {
   for (seed = 1; seed <= 500; ++seed) {
     Sim sim(seed);
     for (int i = 0; i < 200; ++i) {

@@ -206,9 +206,32 @@ if is_wayland
   )
 endif
 
-foreach _t : ['app_lifecycle', 'app_update', 'shown_timer', 'file_watcher', 'notice_keys', 'command_table', 'state_store', 'file_model', 'type_ahead', 'thumbnail_pipeline', 'batch_rename', 'file_model_bench', 'thumbnail_service', 'glib_source', 'floating_sidebar', 'window_header', 'config_file', 'app_clipboard', 'settings_file', 'palette_model', 'command_palette']
-  test(_t, executable(_t + '_test', 'tests/' + _t + '_test.cpp', dependencies: desk_app_dep, cpp_args: _warnings))
+_test_groups = {
+  'test-app': ['app_clipboard', 'app_lifecycle', 'app_update', 'command_palette', 'command_table', 'floating_sidebar',
+    'glib_source', 'i18n_domains', 'notice_keys', 'palette_model', 'shown_timer', 'window_header'],
+  'test-files': ['batch_rename', 'config_file', 'file_model', 'file_model_bench', 'file_watcher', 'settings_file',
+    'state_store', 'thumbnail_pipeline', 'thumbnail_service', 'type_ahead'],
+}
+_ui_test_sp = subproject('andromeda-ui')
+_group_test_exes = []
+foreach _program, _names : _test_groups
+  _test_sources = []
+  foreach _name : _names
+    _test_sources += files('tests' / (_name + '_test.cpp'))
+  endforeach
+  _exe = executable(_program, _test_sources,
+    configure_file(input: _ui_test_sp.get_variable('desk_test_main'), output: _program + '.cpp',
+      configuration: {'TEST_NAMES': '"' + '", "'.join(_names) + '"'}),
+    dependencies: desk_app_dep, override_options: _ui_test_sp.get_variable('desk_group_test_options'),
+    cpp_args: _warnings + _ui_test_sp.get_variable('desk_group_test_args'))
+  _group_test_exes += _exe
+  foreach _name : _names
+    test(_name, _exe, args: [_name])
+  endforeach
 endforeach
+test('test_symbol_clashes', find_program('python3'),
+  args: [_ui_test_sp.get_variable('desk_test_symbol_clashes'), find_program('nm').full_path()] + _group_test_exes,
+  timeout: 120)
 # The zygote's g_thread_new interposer restarts Pango's worker in each child; the executable must export it.
 test('app_zygote', executable('app_zygote_test', 'tests/app_zygote_test.cpp', dependencies: desk_app_dep,
   cpp_args: _warnings, link_args: '-Wl,--export-dynamic-symbol=g_thread_new'), timeout: 30)
@@ -226,8 +249,6 @@ test('a11y_bus_restart', _dbus_run_session,
 test('document_open_bus', find_program('bash'), args: [files('tests/document_open_bus.sh'), _single_instance_test],
   timeout: 30,
 )
-test('i18n_domains', executable('i18n_domains_test', 'tests/i18n_domains_test.cpp', dependencies: desk_app_dep,
-  cpp_args: _warnings))
 test('appearance_portal', _dbus_run_session,
   args: ['--config-file=' + meson.current_source_dir() / 'tests/isolated-bus.conf', '--', executable('appearance_portal_test', 'tests/appearance_portal_test.cpp', dependencies: desk_app_dep,
     cpp_args: _warnings)],

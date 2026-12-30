@@ -1,5 +1,6 @@
 #include "render/core/texture_manager.h"
 #include "render/core/thumbnail_service.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <array>
@@ -60,7 +61,7 @@ namespace {
   };
 } // namespace
 
-int main() {
+TEST_MAIN(thumbnail_service) {
   Gate gate;
   FakeTextures textures; // outlives the service, which unloads its textures on destruction
   ThumbnailService service(

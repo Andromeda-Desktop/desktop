@@ -125,28 +125,13 @@ anchor_snapshot() {
     | jq -Sc '[.[] | select(.title | endswith("-anchor")) | {title, x, y, w, h, floating}] | sort_by(.title)'
 }
 
-wait_for_stable_snapshot() {
-  local kind=$1 previous= current= stable=0
-  for _ in $(seq 80); do
-    if [[ $kind == all ]]; then
-      current=$(geometry_snapshot)
-    else
-      current=$(anchor_snapshot)
-    fi
-    if [[ -n $current && $current == "$previous" ]]; then
-      stable=$((stable + 1))
-      if ((stable >= 3)); then
-        printf '%s' "$current"
-        return 0
-      fi
-    else
-      stable=0
-    fi
-    previous=$current
-    sleep 0.1
-  done
-  echo "$kind geometry did not settle: $current" >&2
-  return 1
+settled_snapshot() {
+  "$ANDROMEDA" settle > /dev/null
+  if [[ $1 == all ]]; then
+    geometry_snapshot
+  else
+    anchor_snapshot
+  fi
 }
 
 wait_for_snapshot() {
@@ -310,7 +295,7 @@ for title in "${probes[@]}"; do
   await_field "$title" floating true
   "$ANDROMEDA" msg window-center > /dev/null
 done
-floating_before=$(wait_for_stable_snapshot all)
+floating_before=$(settled_snapshot all)
 destroy_home_with_workspace_views
 for title in "${probes[@]}"; do
   await_field "$title" floating true
@@ -333,7 +318,7 @@ for title in "${probes[@]}"; do
   await_field "$title" floating true
   "$ANDROMEDA" msg window-center > /dev/null
 done
-pinned_before=$(wait_for_stable_snapshot all)
+pinned_before=$(settled_snapshot all)
 destroy_home_with_workspace_views pinned
 for title in "${probes[@]}"; do
   await_field "$title" floating true
@@ -432,7 +417,7 @@ scratchpad_phase() {
   done
   "$ANDROMEDA" msg "scratchpad-toggle:$SCRATCHPAD" > /dev/null
   assert_visible_scratchpad_cycle HEADLESS-1
-  scratch_anchor_before=$(wait_for_stable_snapshot anchors)
+  scratch_anchor_before=$(settled_snapshot anchors)
 
   destroy_home_with_scratchpad_views
   assert_visible_scratchpad_cycle HEADLESS-2

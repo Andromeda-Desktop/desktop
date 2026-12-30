@@ -1,6 +1,6 @@
 #include "ipc/pixel_stream_client.h"
 #include "protocols/ipc_channel.h"
-#include "test_check.h"
+#include "tests/test_check.h"
 #include "tests/test_main.h"
 
 #include <array>

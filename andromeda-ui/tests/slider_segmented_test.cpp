@@ -1,6 +1,7 @@
 #include "core/input/input_codes.h"
 #include "render/core/renderer.h"
 #include "render/scene/input_area.h"
+#include "tests/test_main.h"
 #include "ui/controls/range_slider.h"
 #include "ui/controls/segmented.h"
 #include "ui/controls/slider.h"
@@ -143,7 +144,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(slider_segmented) {
   StubRenderer renderer;
   sliderKeepsTheGrab(renderer);
   sliderStepsByRatio(renderer);

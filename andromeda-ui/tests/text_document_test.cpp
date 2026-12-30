@@ -10,6 +10,7 @@
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
 #include "ui/controls/input.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <array>
@@ -1103,7 +1104,7 @@ void brackets() {
   check(tailMatch && tailMatch->first == 9002 && tailMatch->second == 9000, "offsets are document offsets, not page offsets");
 }
 
-int main() {
+TEST_MAIN(text_document) {
   brackets();
   indexing();
   differential();
@@ -1123,4 +1124,5 @@ int main() {
   visibleRange();
   rebuiltField();
   followsAnotherField();
+  return 0;
 }

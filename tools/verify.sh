@@ -113,7 +113,7 @@ elif path.endswith((".sh", ".py")):
 else:
     built = [t for t in targets if any(os.path.realpath(p) == real
              for s in t["target_sources"] for p in s.get("sources", []))]
-    groups = [t for t in built if build == "shell" and t.get("name", "").startswith("test-")]
+    groups = [t for t in built if t.get("name", "").startswith("test-")]
     group_ids = {t["id"] for t in groups}
     group_programs = {f for t in groups for f in t["filename"]}
     ordinary = {t["id"] for t in built} - group_ids
