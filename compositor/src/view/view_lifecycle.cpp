@@ -2,6 +2,7 @@
 #include "config/resolve.h"
 #include "core/log.h"
 #include "core/tracy.h"
+#include "input/agent_focus.h"
 #include "input/cursor.h"
 #include "input/seat.h"
 #include "input/toplevel_drag.h"
@@ -599,10 +600,15 @@ namespace andromeda {
         && m_workspace != nullptr
         && ((previousFocus != nullptr && previousFocus->scheduledFullscreen()) || m_workspace->floatingLayerRaised());
     const bool trusted = deferredActivation == DeferredActivationKind::Trusted;
-    const auto focusOnMap = mapFocus(
-        deferredActivation, rule.focusOnActivate.value_or(trusted || config().general.focusOnActivate),
-        rule.defaultFocused.value_or(!protectsFullscreen)
-    );
+    // What an agent opens never takes the user's focus.
+    const AgentFocus* agent = m_server->agentFocus();
+    const bool agentOpened = agent != nullptr && agent->drives(rootSurface()) && !trusted;
+    const auto focusOnMap = agentOpened
+        ? MapFocus::Background
+        : mapFocus(
+              deferredActivation, rule.focusOnActivate.value_or(trusted || config().general.focusOnActivate),
+              rule.defaultFocused.value_or(!protectsFullscreen)
+          );
     const bool hiddenScratchpad = assignedScratchpad && !m_onActiveWorkspace;
     // A dialog of a window on a hidden workspace asks for attention there: it never takes the user off the workspace
     // they are on. A focus rule or a trusted activation still does.

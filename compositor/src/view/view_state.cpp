@@ -317,7 +317,11 @@ namespace andromeda {
   void View::handleRequestWindowMenu(void* data) {
     const auto* event = static_cast<wlr_xdg_toplevel_show_window_menu_event*>(data);
     DesktopShell* shell = m_server->desktopShell();
-    if (!mapped() || shell == nullptr || m_server->sessionLocked() || event->seat->seat != m_server->seat()->wlr()) {
+    if (!mapped()
+        || shell == nullptr
+        || m_server->sessionLocked()
+        || event->seat->seat != m_server->seat()->wlr()
+        || m_server->seat()->sentByAgent(event->serial)) {
       return;
     }
     const wlr_box box = committedContentBox();

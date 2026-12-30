@@ -107,6 +107,13 @@ namespace andromeda {
     transitionConfigure(ConfigureEvent::Scheduled);
   }
 
+  void View::setAgentWorks(bool works) {
+    if (m_agentWorks != works) {
+      m_agentWorks = works;
+      m_server->scheduleSuspensionSync();
+    }
+  }
+
   bool View::suspended() const { return m_toplevel != nullptr && m_toplevel->scheduled.suspended; }
 
   bool View::presented() const {

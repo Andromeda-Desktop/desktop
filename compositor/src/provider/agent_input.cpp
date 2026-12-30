@@ -1,5 +1,6 @@
 #include "provider/agent_input.h"
 
+#include "input/agent_focus.h"
 #include "input/assist_pointer.h"
 #include "input/cursor.h"
 #include "input/event_time.h"
@@ -145,7 +146,7 @@ namespace andromeda {
   }
 
   AgentInput::~AgentInput() {
-    for (wl_event_source* timer : {m_timer, m_dragTimer}) {
+    for (wl_event_source* timer : {m_timer, m_dragTimer, m_laterTimer}) {
       if (timer != nullptr) {
         wl_event_source_remove(timer);
       }
@@ -168,17 +169,16 @@ namespace andromeda {
   }
 
   std::expected<AgentInput::Admitted, idl::Error> AgentInput::admit(
-      const idl::Id& id, int64_t rev, int64_t sentMs, const std::optional<uint32_t>& settleMs, std::string_view example
+      const idl::Id& id, int64_t rev, int64_t sentMs, const std::optional<uint32_t>& settleMs,
+      const std::optional<std::string>& agent, bool typing, std::string_view example
   ) {
     Server& server = m_context.server();
-    if (!agentSession()) {
-      return refuse(
-          idl::ErrorCode::Unavailable, "windows on the user's own desktop take no input from an agent",
-          "work on a separate desktop", example
-      );
+    AgentFocus* own = focus();
+    if (!agentSession() && (own == nullptr || !agent || agent->empty())) {
+      return refuse(idl::ErrorCode::InvalidArgument, "input in the user's windows names its agent", "", example);
     }
-    if (m_drag) {
-      return refuse(idl::ErrorCode::Conflict, "a drag is still going on", "wait for its answer", example);
+    if (m_drag || m_later) {
+      return refuse(idl::ErrorCode::Conflict, "another input is still going on", "wait for its answer", example);
     }
     if (settleMs.value_or(0) > kMaxSettleMs) {
       return invalid("settle_ms is over " + std::to_string(kMaxSettleMs), example);
@@ -188,6 +188,9 @@ namespace andromeda {
       return refuse(
           idl::ErrorCode::Cancelled, "the input came too late, so it was dropped", "look at the window again", example
       );
+    }
+    if (static_cast<uint64_t>(sentMs) <= m_stoppedMs) {
+      return refuse(idl::ErrorCode::Cancelled, "the user stopped the agent", "", example);
     }
     const auto found = m_context.resolveWindow(id, example);
     if (!found) {
@@ -209,8 +212,21 @@ namespace andromeda {
     if (const auto seen = observeWindow(server, view, 0, example); !seen) {
       return std::unexpected(seen.error());
     }
-    const bool refocus = seatFocusedWindow(server) != &view;
-    if (refocus) {
+    bool refocus = false;
+    if (own != nullptr) {
+      const auto taken = own->take(view, *agent, typing);
+      if (!taken) {
+        return refuse(
+            idl::ErrorCode::Conflict, "user_active: " + std::string(taken.error()),
+            "work in another window, or try again later", example
+        );
+      }
+      if (*taken == AgentFocus::Taken::Settle) {
+        return Admitted{.view = &view, .before = {}, .wait = {}, .later = true};
+      }
+      refocus = *taken == AgentFocus::Taken::New;
+    } else if (seatFocusedWindow(server) != &view) {
+      refocus = true;
       if (auto ran = m_context.runBound(idl::window_focus::kBinds, view.extForeignIdentifier(), example); !ran) {
         return std::unexpected(ran.error());
       }
@@ -224,10 +240,13 @@ namespace andromeda {
     if (!before) {
       return std::unexpected(std::move(before.error()));
     }
+    // The user opens and closes windows of other apps meanwhile.
+    const pid_t app = own != nullptr ? view.pid() : 0;
     Wait wait{
         .window = id.value,
         .rev = static_cast<uint64_t>(before->rev),
-        .windows = idsOf(m_context.windows()),
+        .windows = idsOf(windowsOf(app)),
+        .app = app,
         .settleMs = settleMs.value_or(kSettleMs),
         .deadlineMs = 0,
         .listChangedMs = 0,
@@ -244,8 +263,72 @@ namespace andromeda {
     cursor.flushMotion();
   }
 
+  std::vector<idl::Window> AgentInput::windowsOf(pid_t app) {
+    std::vector<idl::Window> windows = m_context.windows();
+    if (app > 0) {
+      std::erase_if(windows, [&](const idl::Window& window) {
+        const auto view = m_context.resolveWindow(window.id, idl::window_point::kExample);
+        return !view || (*view)->pid() != app;
+      });
+    }
+    return windows;
+  }
+
+  AgentFocus* AgentInput::focus() const { return agentSession() ? nullptr : m_context.server().agentFocus(); }
+
+  void AgentInput::runLater(std::function<void()> call, idl::Reply reply) {
+    if (m_laterTimer == nullptr) {
+      m_laterTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_context.server().display()), onLater, this);
+    }
+    if (m_laterTimer == nullptr) {
+      reply(refuse(idl::ErrorCode::Unavailable, "the desktop is out of timers", "", idl::window_type::kExample));
+      return;
+    }
+    m_later = Later{.call = std::move(call), .reply = std::move(reply)};
+    wl_event_source_timer_update(m_laterTimer, AgentFocus::kX11SettleMs + 1);
+  }
+
+  int AgentInput::onLater(void* data) {
+    auto* self = static_cast<AgentInput*>(data);
+    if (std::optional<Later> later = std::exchange(self->m_later, std::nullopt)) {
+      later->call();
+    }
+    return 0;
+  }
+
+  void AgentInput::stop() {
+    m_stoppedMs = bootMsec();
+    if (m_drag) {
+      endDrag(false);
+    }
+    if (std::optional<Later> later = std::exchange(m_later, std::nullopt)) {
+      later->reply(refuse(idl::ErrorCode::Cancelled, "the user stopped the agent", "", idl::window_type::kExample));
+    }
+    if (AgentFocus* own = focus()) {
+      own->leave(true);
+    }
+  }
+
+  void AgentInput::release(std::string_view agent) {
+    if (const AgentFocus* own = focus(); own != nullptr && own->agent() == agent) {
+      stop();
+    }
+  }
+
+  void AgentInput::button(uint32_t button, bool pressed) {
+    if (AgentFocus* own = focus()) {
+      own->button(button, pressed);
+    } else {
+      pointer().button(button, pressed);
+    }
+  }
+
   void AgentInput::hold(const std::vector<xkb_keysym_t>& modifiers) {
     if (modifiers.empty()) {
+      return;
+    }
+    if (AgentFocus* own = focus()) {
+      own->modifiers(modifiers, true);
       return;
     }
     if (Keyboard* keys = keyboard()) {
@@ -257,6 +340,11 @@ namespace andromeda {
 
   void AgentInput::release(const std::vector<xkb_keysym_t>& modifiers) {
     if (modifiers.empty()) {
+      return;
+    }
+    if (AgentFocus* own = focus()) {
+      std::vector<xkb_keysym_t> reversed(modifiers.rbegin(), modifiers.rend());
+      own->modifiers(reversed, false);
       return;
     }
     if (Keyboard* keys = keyboard()) {
@@ -292,9 +380,15 @@ namespace andromeda {
       reply(invalid("a scroll needs right or down, at most 100 notches", example));
       return;
     }
-    auto admitted = admit(args.id, args.rev, args.sent_ms, args.settle_ms, example);
+    AgentFocus* own = focus();
+    auto admitted =
+        admit(args.id, args.rev, args.sent_ms, args.settle_ms, args.agent, !with->modifiers.empty(), example);
     if (!admitted) {
       reply(std::unexpected(std::move(admitted.error())));
+      return;
+    }
+    if (admitted->later) {
+      runLater([this, args, reply] { point(args, reply); }, reply);
       return;
     }
     if (!inWindow(admitted->before, args.x, args.y) || (drag && !inWindow(admitted->before, *args.to_x, *args.to_y))) {
@@ -303,14 +397,27 @@ namespace andromeda {
     }
     int left = 0;
     int top = 0;
-    const bool shown = wlr_scene_node_coords(&admitted->view->chromeParent()->node, &left, &top);
+    const bool shown = own != nullptr || wlr_scene_node_coords(&admitted->view->chromeParent()->node, &left, &top);
     const double lx = left + static_cast<double>(args.x) + 0.5;
     const double ly = top + static_cast<double>(args.y) + 0.5;
-    if (shown) {
+    if (own != nullptr) {
+      if (drag && own->sharesPointer(*admitted->view)) {
+        reply(refuse(
+            idl::ErrorCode::Conflict, "user_active: the user's pointer is over this app, and a drag would take it",
+            "use the keyboard, or try again later", example
+        ));
+        return;
+      }
+      if (const auto pointed = own->pointAt(*admitted->view, lx, ly); !pointed) {
+        reply(refuse(idl::ErrorCode::Conflict, std::string(pointed.error()), "use the keyboard", example));
+        return;
+      }
+    } else if (shown) {
       moveTo(lx, ly);
     }
-    if (!shown
-        || View::fromSurface(m_context.server().seat()->wlr()->pointer_state.focused_surface) != admitted->view) {
+    if (own == nullptr
+        && (!shown
+            || View::fromSurface(m_context.server().seat()->wlr()->pointer_state.focused_surface) != admitted->view)) {
       reply(refuse(
           idl::ErrorCode::Conflict, "something covers this place, or it lies outside the screen",
           "list the windows, or use the keyboard", example
@@ -319,7 +426,7 @@ namespace andromeda {
     }
     if (drag) {
       hold(with->modifiers);
-      pointer().button(*button, true);
+      this->button(*button, true);
       admitted->wait.reply = std::move(reply);
       startDrag({
           .fromX = lx,
@@ -337,18 +444,24 @@ namespace andromeda {
     hold(with->modifiers);
     if (click) {
       for (uint32_t i = 0; i < count; ++i) {
-        pointer().button(*button, true);
-        pointer().button(*button, false);
+        this->button(*button, true);
+        this->button(*button, false);
       }
     } else if (scroll) {
-      if (down != 0) {
-        pointer().wheel(true, static_cast<int>(down));
-      }
-      if (right != 0) {
-        pointer().wheel(false, static_cast<int>(right));
-      }
+      const auto wheel = [this, own](bool vertical, int64_t notches) {
+        if (own != nullptr) {
+          own->wheel(vertical, static_cast<int>(notches));
+        } else if (notches != 0) {
+          pointer().wheel(vertical, static_cast<int>(notches));
+        }
+      };
+      wheel(true, down);
+      wheel(false, right);
     }
     release(with->modifiers);
+    if (own != nullptr) {
+      own->rest();
+    }
     await(std::move(admitted->wait), std::move(reply));
   }
 
@@ -359,13 +472,21 @@ namespace andromeda {
       reply(invalid("text is 1 to " + std::to_string(kMaxText) + " characters", example));
       return;
     }
-    auto admitted = admit(args.id, args.rev, args.sent_ms, args.settle_ms, example);
+    auto admitted = admit(args.id, args.rev, args.sent_ms, args.settle_ms, args.agent, true, example);
     if (!admitted) {
       reply(std::unexpected(std::move(admitted.error())));
       return;
     }
-    Keyboard* keys = keyboard();
-    const size_t dropped = keys != nullptr ? keys->typeText(args.text) : characters;
+    if (admitted->later) {
+      runLater([this, args, reply] { type(args, reply); }, reply);
+      return;
+    }
+    size_t dropped = characters;
+    if (AgentFocus* own = focus()) {
+      dropped = own->type(args.text);
+    } else if (Keyboard* keys = keyboard()) {
+      dropped = keys->typeText(args.text);
+    }
     if (dropped > 0) {
       reply(refuse(
           idl::ErrorCode::Conflict, std::to_string(dropped) + " of the characters could not be typed",
@@ -388,14 +509,32 @@ namespace andromeda {
       chord->key = chord->modifiers.back();
       chord->modifiers.pop_back();
     }
-    auto admitted = admit(args.id, args.rev, args.sent_ms, args.settle_ms, example);
+    auto admitted = admit(args.id, args.rev, args.sent_ms, args.settle_ms, args.agent, true, example);
     if (!admitted) {
       reply(std::unexpected(std::move(admitted.error())));
       return;
     }
+    if (admitted->later) {
+      runLater([this, args, reply] { press(args, reply); }, reply);
+      return;
+    }
+    const auto noKey = [&] {
+      reply(invalid("no key of the keyboard gives " + args.keys + "; type it as text", example));
+    };
+    if (AgentFocus* own = focus()) {
+      hold(chord->modifiers);
+      const bool pressed = own->press(chord->key, count);
+      release(chord->modifiers);
+      if (pressed) {
+        await(std::move(admitted->wait), std::move(reply));
+      } else {
+        noKey();
+      }
+      return;
+    }
     Keyboard* keys = keyboard();
     if (keys == nullptr || keys->wlr()->keymap == nullptr || !keyForKeysym(keys->wlr()->keymap, 0, chord->key)) {
-      reply(invalid("no key of the keyboard gives " + args.keys + "; type it as text", example));
+      noKey();
       return;
     }
     hold(chord->modifiers);
@@ -437,10 +576,19 @@ namespace andromeda {
     drag.tickedMs = now;
     ++drag.tick;
     if (drag.tick <= kDragMoves) {
-      const double part = static_cast<double>(drag.tick) / kDragMoves;
-      moveTo(drag.fromX + (drag.toX - drag.fromX) * part, drag.fromY + (drag.toY - drag.fromY) * part);
+      if (AgentFocus* own = focus()) {
+        // The user came to the window with the pointer or the keyboard.
+        if (!own->pointing()) {
+          endDrag(false);
+          return;
+        }
+        own->pointBy((drag.toX - drag.fromX) / kDragMoves, (drag.toY - drag.fromY) / kDragMoves);
+      } else {
+        const double part = static_cast<double>(drag.tick) / kDragMoves;
+        moveTo(drag.fromX + (drag.toX - drag.fromX) * part, drag.fromY + (drag.toY - drag.fromY) * part);
+      }
     } else if (drag.tick > kDragMoves + kDragRests) {
-      endDrag(true);
+      endDrag(focus() == nullptr || focus()->pointing());
       return;
     }
     wl_event_source_timer_update(m_dragTimer, kDragTickMs);
@@ -450,10 +598,10 @@ namespace andromeda {
     Drag drag = std::move(*m_drag);
     m_drag.reset();
     wlr_seat* seat = m_context.server().seat()->wlr();
-    if (!drop && seat->drag != nullptr) {
+    if (!drop && focus() == nullptr && seat->drag != nullptr) {
       wlr_seat_pointer_end_grab(seat);
     }
-    pointer().button(drag.button, false);
+    button(drag.button, false);
     release(drag.held);
     idl::Reply reply = std::move(drag.wait.reply);
     if (drop) {
@@ -492,9 +640,9 @@ namespace andromeda {
     const uint64_t now = monotonicNowMsec();
     uint64_t next = std::numeric_limits<uint64_t>::max();
     std::vector<std::pair<idl::Reply, idl::InputResult>> done;
-    const std::vector<idl::Window> windows = m_context.windows();
-    const std::vector<std::string> ids = idsOf(windows);
     std::erase_if(m_waits, [&](Wait& wait) {
+      const std::vector<idl::Window> windows = windowsOf(wait.app);
+      const std::vector<std::string> ids = idsOf(windows);
       idl::InputResult result{.effect = "none", .rev = std::nullopt, .opened = {}, .closed = {}};
       for (const idl::Window& window : windows) {
         if (!std::ranges::contains(wait.windows, window.id.value)) {

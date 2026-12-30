@@ -81,6 +81,7 @@ namespace andromeda {
   idl::Window ProviderContext::windowEntry(const View& view) {
     const Workspace* workspace = view.workspace();
     const Output* output = view.currentOutput();
+    const View* parent = view.shellParent();
     return {
         .id = windowId(view),
         .app_id = view.appId() != nullptr ? view.appId() : "",
@@ -91,6 +92,8 @@ namespace andromeda {
         .floating = view.floating(),
         .fullscreen = view.scheduledFullscreen(),
         .minimized = view.minimized(),
+        .parent = parent != nullptr && parent->extForeignIdentifier() != nullptr ? std::optional(windowId(*parent))
+                                                                                 : std::nullopt,
     };
   }
 
@@ -279,6 +282,11 @@ namespace andromeda {
 
     void handle(Context& context, const window_press::Args& args, Reply reply) {
       context.input().press(args, std::move(reply));
+    }
+
+    std::expected<window_release::Result, Error> handle(Context& context, const window_release::Args& args) {
+      context.input().release(args.agent);
+      return context.windows();
     }
 
     std::expected<window_focus::Result, Error> handle(Context& context, const window_focus::Args& args) {

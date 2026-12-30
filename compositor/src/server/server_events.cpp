@@ -589,16 +589,14 @@ namespace andromeda {
     auto* self = static_cast<Server*>(data);
     timespec now{};
     clock_gettime(CLOCK_MONOTONIC, &now);
+    const auto sendDone = [](wlr_surface* surface, int /*sx*/, int /*sy*/, void* userData) {
+      wlr_surface_send_frame_done(surface, static_cast<timespec*>(userData));
+    };
     for (const auto& view : self->m_registry.all()) {
-      if (!needsBackgroundRender(*view)) {
-        continue;
+      if (needsBackgroundRender(*view)) {
+        view->forEachSurface(sendDone, &now);
+        view->forEachPopupSurface(sendDone, &now);
       }
-      view->forEachSurface(
-          [](wlr_surface* surface, int /*sx*/, int /*sy*/, void* userData) {
-            wlr_surface_send_frame_done(surface, static_cast<timespec*>(userData));
-          },
-          &now
-      );
     }
     self->m_backgroundRenderBase = std::chrono::steady_clock::now();
     self->armBackgroundRenderTimer();

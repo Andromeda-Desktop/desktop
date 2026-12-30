@@ -255,8 +255,11 @@ namespace andromeda {
     [[nodiscard]] std::optional<double> touchpadScrollFactor();
     [[nodiscard]] bool allowsShortcutsInhibit();
     // A `background_render` rule applies, or the window declares the `game` content type: while hidden, the window
-    // stays unsuspended and gets frame callbacks at its output's refresh rate.
-    [[nodiscard]] bool backgroundRender() const { return m_backgroundRender || m_contentType == ContentType::Game; }
+    // stays unsuspended and gets frame callbacks at its output's refresh rate. So does one that an agent works in.
+    [[nodiscard]] bool backgroundRender() const {
+      return m_backgroundRender || m_agentWorks || m_contentType == ContentType::Game;
+    }
+    void setAgentWorks(bool works);
     [[nodiscard]] bool onActiveWorkspace() const {
       return m_attachedTo != nullptr ? m_attachedTo->onActiveWorkspace() : m_onActiveWorkspace;
     }
@@ -382,6 +385,8 @@ namespace andromeda {
     // Activation can arrive after the XDG role exists but before its first buffer. Preserve its provenance until map,
     // when the window's final metadata is available for rule matching.
     void deferActivation(bool trusted, ActivationContext origin);
+    // For a request that an agent's input made, before the window is mapped.
+    void deferBackgroundActivation();
     // Focus ring only. Public alongside setForeignActivated because both are
     // activation chrome the focus manager drives from outside.
     void setBorderFocused(bool focused);
@@ -1517,6 +1522,7 @@ namespace andromeda {
     bool m_initialContentTypeRulesSettled = false;
     float m_ruleOpacity = 1.0F;
     bool m_backgroundRender = false;
+    bool m_agentWorks = false;
     PresenceFacts m_presence;
     qos::Rule m_qosRule = qos::Rule::Normal;
     bool m_allowShortcutsInhibit = true;

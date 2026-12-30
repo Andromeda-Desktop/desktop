@@ -37,6 +37,8 @@ namespace andromeda {
     void updateCapabilities(bool hasTouch);
     void updateShelfDrag();
     void notifyPointerModifiers(bool clear = false);
+    // An event that an agent's focus sent, not the seat.
+    [[nodiscard]] bool sentByAgent(uint32_t serial) const;
     // Ends a pointer data drag without a drop; the source client hears it was cancelled. False when there is none.
     bool cancelPointerDrag();
 

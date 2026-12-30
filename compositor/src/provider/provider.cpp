@@ -210,6 +210,7 @@ namespace andromeda {
       );
       return;
     }
+    connection.agentService = connection.agentService || entry->internal;
     const auto args = request.find("args");
     const nlohmann::json noArgs = nlohmann::json::object();
     // Changes from before this call reach the clients without its cause.
@@ -266,6 +267,7 @@ namespace andromeda {
   }
 
   bool Provider::stopAgents() {
+    m_context.input().stop();
     const bool told = !m_connections.empty();
     for (const std::shared_ptr<Connection>& connection : m_connections) {
       send(*connection, {{"op", "stop_agents"}});
@@ -358,14 +360,19 @@ namespace andromeda {
   }
 
   void Provider::reap() {
-    std::erase_if(m_connections, [](const std::shared_ptr<Connection>& connection) {
+    bool lostService = false;
+    std::erase_if(m_connections, [&lostService](const std::shared_ptr<Connection>& connection) {
       if (!connection->dead) {
         return false;
       }
+      lostService = lostService || connection->agentService;
       wl_event_source_remove(connection->source);
       close(connection->fd);
       return true;
     });
+    if (lostService) {
+      m_context.input().stop();
+    }
   }
 
 } // namespace andromeda

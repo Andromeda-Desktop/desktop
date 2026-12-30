@@ -524,6 +524,7 @@ def gen_cpp(manifest: dict, namespace: str, context: str, digest: str) -> str:
     out.append("  Outcome (*invoke)(Context& context, const nlohmann::json& args);")
     out.append("  // Set instead of `invoke` for an action whose result comes later.")
     out.append("  void (*invokeLate)(Context& context, const nlohmann::json& args, Reply reply);")
+    out.append("  bool internal; // for the agent service alone")
     out.append("};")
     out.append("")
     out.append("template <auto Parse> Outcome invoke(Context& context, const nlohmann::json& args) {")
@@ -543,10 +544,11 @@ def gen_cpp(manifest: dict, namespace: str, context: str, digest: str) -> str:
     out.append(f"inline constexpr std::array<ActionEntry, {len(manifest['actions'])}> kActions = {{{{")
     for action in manifest["actions"]:
         ns = action_ns(action["name"])
+        internal = "true" if action.get("internal") else "false"
         if action.get("late"):
-            out.append(f"    {{{ns}::kName, nullptr, &invokeLate<&{ns}::parse>}},")
+            out.append(f"    {{{ns}::kName, nullptr, &invokeLate<&{ns}::parse>, {internal}}},")
         else:
-            out.append(f"    {{{ns}::kName, &invoke<&{ns}::parse>, nullptr}},")
+            out.append(f"    {{{ns}::kName, &invoke<&{ns}::parse>, nullptr, {internal}}},")
     out.append("}};")
     out.append("")
     out.append(f"}} // namespace {namespace}")

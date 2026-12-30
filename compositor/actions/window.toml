@@ -10,6 +10,7 @@ fields = [
   { name = "floating", type = "bool" },
   { name = "fullscreen", type = "bool" },
   { name = "minimized", type = "bool" },
+  { name = "parent", type = "optional<id>", description = "the window this dialog belongs to" },
 ]
 
 [[type]]
@@ -97,7 +98,7 @@ fields = [
 
 [[action]]
 name = "window.point"
-description = "Click, drag, scroll or move the pointer in a window of an agent's own desktop, then say what it did."
+description = "Click, drag, scroll or move the pointer in a window, for an agent, then say what it did."
 args = [
   { name = "id", type = "id", description = "window id", example = "w1" },
   { name = "rev", type = "i64", description = "of the look the places come from", example = "12" },
@@ -113,6 +114,7 @@ args = [
   { name = "right", type = "optional<i64>", description = "wheel notches to the right; negative goes left" },
   { name = "down", type = "optional<i64>", description = "wheel notches down; negative goes up" },
   { name = "settle_ms", type = "optional<u32>", description = "answer once the window is quiet, at most this long, up to 8000" },
+  { name = "agent", type = "optional<string>", description = "whose focus and clipboard it uses; needed in the user's windows" },
 ]
 result = "InputResult"
 permission = "input"
@@ -130,6 +132,7 @@ args = [
   { name = "sent_ms", type = "i64", description = "as for window.point", example = "0" },
   { name = "text", type = "string", description = "at most 4000 characters; a newline is Enter", example = "hello" },
   { name = "settle_ms", type = "optional<u32>", description = "as for window.point" },
+  { name = "agent", type = "optional<string>", description = "whose focus and clipboard it uses; needed in the user's windows" },
 ]
 result = "InputResult"
 permission = "input"
@@ -140,7 +143,7 @@ internal = true
 
 [[action]]
 name = "window.press"
-description = "Press a key or chord in a window of an agent's own desktop, then say what it did."
+description = "Press a key or chord in a window, for an agent, then say what it did."
 args = [
   { name = "id", type = "id", description = "window id", example = "w1" },
   { name = "rev", type = "i64", description = "as for window.point", example = "12" },
@@ -148,12 +151,25 @@ args = [
   { name = "keys", type = "string", description = "as Return, ctrl+s or ctrl+shift+t", example = "ctrl+s" },
   { name = "count", type = "optional<u32>", description = "times in a row, 1 to 50" },
   { name = "settle_ms", type = "optional<u32>", description = "as for window.point" },
+  { name = "agent", type = "optional<string>", description = "whose focus and clipboard it uses; needed in the user's windows" },
 ]
 result = "InputResult"
 permission = "input"
 reversible = false
 sensitive = false
 late = true
+internal = true
+
+[[action]]
+name = "window.release"
+description = "An agent works in the user's windows no more: let go of the window it is in and drop what it copied."
+args = [
+  { name = "agent", type = "string", description = "as for window.point", example = "g1" },
+]
+result = "list<Window>"
+permission = "input"
+reversible = false
+sensitive = false
 internal = true
 
 [[action]]

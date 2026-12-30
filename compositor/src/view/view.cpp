@@ -1253,6 +1253,8 @@ namespace andromeda {
     m_deferredActivation.offer(origin, m_server->activationContext(), trusted);
   }
 
+  void View::deferBackgroundActivation() { m_deferredActivation.offerBackground(m_server->activationContext()); }
+
   void View::setXdgTag(std::string_view tag) {
     if (m_xdgTag == tag) {
       return;

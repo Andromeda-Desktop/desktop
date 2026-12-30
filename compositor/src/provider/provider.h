@@ -83,8 +83,8 @@ namespace andromeda {
       m_context.waits().windowChanged(view);
       m_context.input().changed();
     }
-    // The user pressed the stop key: the agent service pauses the agents in the user's windows too. False without a
-    // client.
+    // The user pressed the stop key: an agent's input ends at once, and the agent service pauses the agents in the
+    // user's windows too. False without a client.
     bool stopAgents();
 
   private:
@@ -101,6 +101,7 @@ namespace andromeda {
       uint64_t seq = 0;
       bool wantsWrite = false;
       bool dead = false;
+      bool agentService = false; // it called an internal action
     };
     static int onListenReadable(int fd, uint32_t mask, void* data);
     static int onConnectionEvent(int fd, uint32_t mask, void* data);

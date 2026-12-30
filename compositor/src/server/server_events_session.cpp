@@ -1,10 +1,10 @@
 #include "config/config.h"
-#include "protocols/async_file_writer.h"
 #include "config/config_watcher.h"
 #include "config/resolve.h"
 #include "core/log.h"
 #include "core/screen_activity_recorder.h"
 #include "desktop-unstable-v1-protocol.h"
+#include "input/agent_focus.h"
 #include "input/cursor.h"
 #include "input/eis.h"
 #include "input/gestures.h"
@@ -26,6 +26,7 @@
 #include "output/mirror.h"
 #include "output/output.h"
 #include "overview/overview.h"
+#include "protocols/async_file_writer.h"
 #include "scene/effect_registry.h"
 #include "scene/hint_rect.h"
 #include "scene/quit_confirm.h"
@@ -37,12 +38,12 @@
 #include "server/desktop_output_manager.h"
 #include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
-#include "server/ipc.h"
 #include "server/global_shortcut_service.h"
+#include "server/ipc.h"
 #include "server/server.h"
+#include "server/server_events_internal.h"
 #include "server/sleep_watch.h"
 #include "server/still_capture.h"
-#include "server/server_events_internal.h"
 #include "view/popup.h"
 #include "view/view.h"
 #include "wlr.h"
@@ -55,13 +56,13 @@
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -277,6 +278,9 @@ namespace andromeda {
       m_hoverClicker->setLocked(locked(next));
     }
     if (!locked(from) && locked(next)) {
+      if (m_agentFocus != nullptr) {
+        m_agentFocus->leave(false);
+      }
       // While the field still has the focus, so its preedit goes with the dictation.
       if (m_inputMethodRelay != nullptr) {
         m_inputMethodRelay->endDictation();

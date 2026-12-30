@@ -20,10 +20,19 @@ namespace andromeda {
       }
     }
 
+    // An agent asked: the window opens without focus, unless a current request of the user's stands or follows.
+    void offerBackground(ActivationContext now) {
+      if (!m_pending || !m_pending->origin.current(now)) {
+        m_pending.reset();
+        m_background = true;
+      }
+    }
+
     [[nodiscard]] DeferredActivationKind take(ActivationContext now) {
       const auto pending = std::exchange(m_pending, std::nullopt);
+      const bool background = std::exchange(m_background, false);
       if (!pending) {
-        return DeferredActivationKind::None;
+        return background ? DeferredActivationKind::Retired : DeferredActivationKind::None;
       }
       if (!pending->origin.current(now)) {
         return DeferredActivationKind::Retired;
@@ -37,6 +46,7 @@ namespace andromeda {
       bool trusted;
     };
     std::optional<Entry> m_pending;
+    bool m_background = false;
   };
 
   enum class MapFocus { Background, Startup, Activation };

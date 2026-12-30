@@ -208,13 +208,6 @@ try:
         found = re.search(rf'^(\S+) .* "{title}" on ', words(tool("windows")), re.M)
         return found and found[1]
 
-    me = allow("all")
-    mine = until(lambda: window("user"), "the user's terminal never came")
-    refused = tool("input", id=mine, rev=rev_of(tool("look", id=mine)), steps=[{"type": "no"}])
-    check(refused["isError"] and "separate desktop" in words(refused), refused)
-    shell.send(op="answer", agent=me, event="stop")
-    shell.state("none")
-
     me = allow("separate")
     log = f"{runtime}/agent-log"
     opened = tool("act", steps=[{"action": "app.open", "args": {

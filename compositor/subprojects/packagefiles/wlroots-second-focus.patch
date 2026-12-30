@@ -1,0 +1,411 @@
+--- a/include/types/wlr_seat.h
++++ b/include/types/wlr_seat.h
+@@ -8,6 +8,9 @@
+ extern const struct wlr_keyboard_grab_interface default_keyboard_grab_impl;
+ extern const struct wlr_touch_grab_interface default_touch_grab_impl;
+ 
++void seat_second_focus_yield(struct wlr_surface *surface, bool keyboard);
++bool seat_second_focus_sent_serial(uint32_t serial);
++
+ void seat_client_create_pointer(struct wlr_seat_client *seat_client,
+ 	uint32_t version, uint32_t id);
+ void seat_client_create_inert_pointer(struct wl_client *client,
+--- a/include/wlr/types/wlr_data_device.h
++++ b/include/wlr/types/wlr_data_device.h
+@@ -237,6 +237,11 @@
+ void wlr_data_source_destroy(struct wlr_data_source *source);
+ 
+ /**
++ * The client that offers this source, or NULL when it is no wl_data_source.
++ */
++struct wl_client *wlr_data_source_get_client(struct wlr_data_source *source);
++
++/**
+  * Notifies the data source that the drop operation was performed. This does not
+  * indicate acceptance.
+  *
+--- a/include/wlr/types/wlr_seat.h
++++ b/include/wlr/types/wlr_seat.h
+@@ -766,4 +766,30 @@
+  */
+ bool wlr_surface_accepts_touch(struct wlr_surface *surface, struct wlr_seat *wlr_seat);
+ 
++/**
++ * A second focus beside the seat's own: the compositor sends one client input
++ * events itself, through its wlr_seat_client, while the seat stays elsewhere.
++ */
++struct wlr_seat_second_focus {
++	// The seat is about to give this surface its keyboard or its pointer, so
++	// the second focus has to leave that client first.
++	void (*seat_enters)(struct wlr_surface *surface, bool keyboard, void *data);
++	// Whether the second focus sent this serial. A popup grab with such a
++	// serial starts no seat grab.
++	bool (*sent_serial)(uint32_t serial, void *data);
++	void *data;
++};
++
++/**
++ * Sets the second focus, which must outlive its use. NULL removes it.
++ */
++void wlr_seat_set_second_focus(const struct wlr_seat_second_focus *focus);
++
++/**
++ * Sends the client a selection that is not the seat's; NULL for an empty one.
++ * The seat's selection and the offers of other clients stay as they are.
++ */
++void wlr_seat_client_offer_selection(struct wlr_seat_client *client,
++	struct wlr_data_source *source);
++
+ #endif
+--- a/include/wlr/xwayland/xwayland.h
++++ b/include/wlr/xwayland/xwayland.h
+@@ -427,4 +427,35 @@
+ xcb_connection_t *wlr_xwayland_get_xwm_connection(
+ 	struct wlr_xwayland *wlr_xwayland);
+ 
++/**
++ * A clipboard that X11 clients use instead of the seat's while it is set. The
++ * primary selection is empty for them meanwhile, and not taken from them.
++ */
++struct wlr_xwayland_second_clipboard {
++	struct wlr_data_source *source; // NULL when empty
++	// An X11 client copied; the callee owns the source, which reads from that
++	// client until the next wlr_xwayland_set_second_clipboard().
++	void (*copied)(struct wlr_data_source *source, void *data);
++	void *data;
++};
++
++/**
++ * Sets or replaces the second clipboard; NULL gives X11 clients the seat's
++ * selections back. Returns false, and sets nothing, while an X11 client owns
++ * the seat's selection: taking the clipboard from it would lose the contents.
++ */
++bool wlr_xwayland_set_second_clipboard(struct wlr_xwayland *wlr_xwayland,
++	const struct wlr_xwayland_second_clipboard *clipboard);
++
++/**
++ * Whether an X11 client owns the seat's selection.
++ */
++bool wlr_xwayland_owns_selection(struct wlr_xwayland *wlr_xwayland);
++
++/**
++ * Gives the X11 input focus to the surface even when it was the last to get
++ * it, as a menu can have taken it since.
++ */
++void wlr_xwayland_surface_refocus(struct wlr_xwayland_surface *surface);
++
+ #endif
+--- a/include/xwayland/xwm.h
++++ b/include/xwayland/xwm.h
+@@ -126,6 +126,9 @@
+ 	struct wlr_xwm_selection primary_selection;
+ 	struct wlr_xwm_selection dnd_selection;
+ 
++	bool has_second_clipboard;
++	struct wlr_xwayland_second_clipboard second_clipboard;
++
+ 	struct wlr_xwayland_surface *focus_surface;
+ 	struct wlr_xwayland_surface *offered_focus;
+ 
+--- a/types/data_device/wlr_data_device.c
++++ b/types/data_device/wlr_data_device.c
+@@ -141,6 +141,39 @@
+ 	}
+ }
+ 
++void wlr_seat_client_offer_selection(struct wlr_seat_client *client,
++		struct wlr_data_source *source) {
++	// Apart from the seat's own offers, which all end with each new one.
++	static struct wl_list offers = { &offers, &offers };
++
++	struct wl_list *lists[] = { &offers, &client->seat->selection_offers };
++	struct wlr_data_offer *offer, *tmp;
++	for (size_t i = 0; i < 2; ++i) {
++		wl_list_for_each_safe(offer, tmp, lists[i], link) {
++			if (wl_resource_get_client(offer->resource) == client->client) {
++				data_offer_destroy(offer);
++			}
++		}
++	}
++
++	struct wl_resource *device_resource;
++	wl_resource_for_each(device_resource, &client->data_devices) {
++		offer = NULL;
++		if (source != NULL) {
++			offer = data_offer_create(device_resource, source,
++				WLR_DATA_OFFER_SELECTION);
++			if (offer == NULL) {
++				wl_client_post_no_memory(client->client);
++				return;
++			}
++			wl_list_remove(&offer->link);
++			wl_list_insert(&offers, &offer->link);
++		}
++		wl_data_device_send_selection(device_resource,
++			offer != NULL ? offer->resource : NULL);
++	}
++}
++
+ void wlr_seat_request_set_selection(struct wlr_seat *seat,
+ 		struct wlr_seat_client *client,
+ 		struct wlr_data_source *source, uint32_t serial) {
+--- a/types/data_device/wlr_data_source.c
++++ b/types/data_device/wlr_data_source.c
+@@ -103,6 +103,14 @@
+ 	wl_data_source_send_target(source->resource, mime_type);
+ }
+ 
++struct wl_client *wlr_data_source_get_client(struct wlr_data_source *source) {
++	if (source->impl->accept != client_data_source_accept) {
++		return NULL;
++	}
++	return wl_resource_get_client(
++		client_data_source_from_wlr_data_source(source)->resource);
++}
++
+ static void client_data_source_send(struct wlr_data_source *wlr_source,
+ 		const char *mime_type, int32_t fd) {
+ 	struct wlr_client_data_source *source =
+--- a/types/seat/wlr_seat.c
++++ b/types/seat/wlr_seat.c
+@@ -13,6 +13,23 @@
+ 
+ #define SEAT_VERSION 9
+ 
++static const struct wlr_seat_second_focus *second_focus;
++
++void wlr_seat_set_second_focus(const struct wlr_seat_second_focus *focus) {
++	second_focus = focus;
++}
++
++void seat_second_focus_yield(struct wlr_surface *surface, bool keyboard) {
++	if (second_focus != NULL && surface != NULL) {
++		second_focus->seat_enters(surface, keyboard, second_focus->data);
++	}
++}
++
++bool seat_second_focus_sent_serial(uint32_t serial) {
++	return second_focus != NULL &&
++		second_focus->sent_serial(serial, second_focus->data);
++}
++
+ static void seat_handle_get_pointer(struct wl_client *client,
+ 		struct wl_resource *seat_resource, uint32_t id) {
+ 	uint32_t version = wl_resource_get_version(seat_resource);
+--- a/types/seat/wlr_seat_keyboard.c
++++ b/types/seat/wlr_seat_keyboard.c
+@@ -238,6 +238,7 @@
+ 		// this surface already got an enter notify
+ 		return;
+ 	}
++	seat_second_focus_yield(surface, true);
+ 
+ 	struct wlr_seat_client *client = NULL;
+ 
+--- a/types/seat/wlr_seat_pointer.c
++++ b/types/seat/wlr_seat_pointer.c
+@@ -162,6 +162,7 @@
+ 		// this surface already got an enter notify
+ 		return;
+ 	}
++	seat_second_focus_yield(surface, false);
+ 
+ 	struct wlr_seat_client *client = NULL;
+ 	if (surface) {
+--- a/types/xdg_shell/wlr_xdg_popup.c
++++ b/types/xdg_shell/wlr_xdg_popup.c
+@@ -1,6 +1,7 @@
+ #include <assert.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include "types/wlr_seat.h"
+ #include "types/wlr_xdg_shell.h"
+ 
+ void handle_xdg_popup_ack_configure(
+@@ -290,6 +291,9 @@
+ 			"xdg_popup is already mapped");
+ 		return;
+ 	}
++	if (seat_second_focus_sent_serial(serial)) {
++		return;
++	}
+ 
+ 	struct wlr_xdg_popup_grab *popup_grab = get_xdg_shell_popup_grab_from_seat(
+ 		popup->base->client->shell, seat_client->seat);
+--- a/xwayland/selection/incoming.c
++++ b/xwayland/selection/incoming.c
+@@ -415,13 +415,19 @@
+ 
+ 		bool ok = source_get_targets(selection, &source->base.mime_types,
+ 			&source->mime_types_atoms);
+-		if (ok) {
++		if (ok && xwm->has_second_clipboard) {
++			xwm->second_clipboard.copied(&source->base,
++				xwm->second_clipboard.data);
++		} else if (ok) {
+ 			wlr_seat_request_set_selection(xwm->seat, NULL, &source->base,
+ 				wl_display_next_serial(xwm->xwayland->wl_display));
+ 		} else {
+ 			wlr_data_source_destroy(&source->base);
+ 		}
+ 	} else if (selection == &xwm->primary_selection) {
++		if (xwm->has_second_clipboard) {
++			return;
++		}
+ 		struct x11_primary_selection_source *source = calloc(1, sizeof(*source));
+ 		if (source == NULL) {
+ 			return;
+@@ -492,7 +498,7 @@
+ 	}
+ 
+ 	if (event->owner == XCB_WINDOW_NONE) {
+-		if (selection->owner != selection->window) {
++		if (selection->owner != selection->window && !xwm->has_second_clipboard) {
+ 			// A real X client selection went away, not our proxy selection
+ 			if (selection == &xwm->clipboard_selection) {
+ 				wlr_seat_request_set_selection(xwm->seat, NULL, NULL,
+--- a/xwayland/selection/outgoing.c
++++ b/xwayland/selection/outgoing.c
+@@ -180,18 +180,29 @@
+ 	}
+ }
+ 
++static struct wlr_data_source *xwm_clipboard_source(struct wlr_xwm *xwm) {
++	return xwm->has_second_clipboard ?
++		xwm->second_clipboard.source : xwm->seat->selection_source;
++}
++
++static struct wlr_primary_selection_source *xwm_primary_source(
++		struct wlr_xwm *xwm) {
++	return xwm->has_second_clipboard ?
++		NULL : xwm->seat->primary_selection_source;
++}
++
+ static void xwm_selection_source_send(struct wlr_xwm_selection *selection,
+ 		const char *mime_type, int32_t fd) {
+ 	if (selection == &selection->xwm->clipboard_selection) {
+ 		struct wlr_data_source *source =
+-			selection->xwm->seat->selection_source;
++			xwm_clipboard_source(selection->xwm);
+ 		if (source != NULL) {
+ 			wlr_data_source_send(source, mime_type, fd);
+ 			return;
+ 		}
+ 	} else if (selection == &selection->xwm->primary_selection) {
+ 		struct wlr_primary_selection_source *source =
+-			selection->xwm->seat->primary_selection_source;
++			xwm_primary_source(selection->xwm);
+ 		if (source != NULL) {
+ 			wlr_primary_selection_source_send(source, mime_type, fd);
+ 			return;
+@@ -222,13 +233,13 @@
+ 		struct wlr_xwm_selection *selection) {
+ 	if (selection == &selection->xwm->clipboard_selection) {
+ 		struct wlr_data_source *source =
+-			selection->xwm->seat->selection_source;
++			xwm_clipboard_source(selection->xwm);
+ 		if (source != NULL) {
+ 			return &source->mime_types;
+ 		}
+ 	} else if (selection == &selection->xwm->primary_selection) {
+ 		struct wlr_primary_selection_source *source =
+-			selection->xwm->seat->primary_selection_source;
++			xwm_primary_source(selection->xwm);
+ 		if (source != NULL) {
+ 			return &source->mime_types;
+ 		}
+--- a/xwayland/selection/selection.c
++++ b/xwayland/selection/selection.c
+@@ -288,13 +288,63 @@
+ 		wl_container_of(listener, xwm, seat_set_selection);
+ 	struct wlr_data_source *source = seat->selection_source;
+ 
+-	if (source != NULL && data_source_is_xwayland(source)) {
++	if (xwm->has_second_clipboard ||
++			(source != NULL && data_source_is_xwayland(source))) {
+ 		return;
+ 	}
+ 
+ 	xwm_selection_set_owner(&xwm->clipboard_selection, source != NULL);
+ }
+ 
++static void xwm_selection_reclaim(struct wlr_xwm_selection *selection,
++		bool keep) {
++	xwm_selection_set_owner(selection, true);
++	if (!keep) {
++		// The owner on record can still be the client that just lost it.
++		xcb_set_selection_owner(selection->xwm->xcb_conn, XCB_WINDOW_NONE,
++			selection->atom, XCB_TIME_CURRENT_TIME);
++		selection->owner = selection->window;
++	}
++}
++
++bool wlr_xwayland_owns_selection(struct wlr_xwayland *xwayland) {
++	struct wlr_xwm *xwm = xwayland->xwm;
++	return xwm != NULL && xwm->seat != NULL &&
++		xwm->seat->selection_source != NULL &&
++		data_source_is_xwayland(xwm->seat->selection_source);
++}
++
++bool wlr_xwayland_set_second_clipboard(struct wlr_xwayland *xwayland,
++		const struct wlr_xwayland_second_clipboard *clipboard) {
++	struct wlr_xwm *xwm = xwayland->xwm;
++	if (xwm == NULL || xwm->seat == NULL) {
++		return false;
++	}
++	struct wlr_seat *seat = xwm->seat;
++	if (clipboard != NULL) {
++		if (!xwm->has_second_clipboard && wlr_xwayland_owns_selection(xwayland)) {
++			return false;
++		}
++		xwm->has_second_clipboard = true;
++		xwm->second_clipboard = *clipboard;
++		xwm_selection_set_owner(&xwm->clipboard_selection, true);
++		return true;
++	}
++	if (!xwm->has_second_clipboard) {
++		return true;
++	}
++	xwm->has_second_clipboard = false;
++	xwm->second_clipboard = (struct wlr_xwayland_second_clipboard){0};
++	xwm_selection_reclaim(&xwm->clipboard_selection,
++		seat->selection_source != NULL);
++	if (seat->primary_selection_source == NULL ||
++			!primary_selection_source_is_xwayland(seat->primary_selection_source)) {
++		xwm_selection_reclaim(&xwm->primary_selection,
++			seat->primary_selection_source != NULL);
++	}
++	return true;
++}
++
+ static void handle_seat_set_primary_selection(struct wl_listener *listener,
+ 		void *data) {
+ 	struct wlr_seat *seat = data;
+@@ -303,7 +353,8 @@
+ 	struct wlr_primary_selection_source *source =
+ 		seat->primary_selection_source;
+ 
+-	if (source != NULL && primary_selection_source_is_xwayland(source)) {
++	if (xwm->has_second_clipboard ||
++			(source != NULL && primary_selection_source_is_xwayland(source))) {
+ 		return;
+ 	}
+ 
+--- a/xwayland/xwm.c
++++ b/xwayland/xwm.c
+@@ -2185,6 +2185,15 @@
+ 	}
+ }
+ 
++void wlr_xwayland_surface_refocus(struct wlr_xwayland_surface *xsurface) {
++	if (xsurface->override_redirect) {
++		return;
++	}
++	xwm_focus_window(xsurface->xwm, xsurface);
++	xwm_set_focused_window(xsurface->xwm, xsurface);
++	xwm_schedule_flush(xsurface->xwm);
++}
++
+ void wlr_xwayland_surface_configure(struct wlr_xwayland_surface *xsurface,
+ 		int16_t x, int16_t y, uint16_t width, uint16_t height) {
+ 	int old_w = xsurface->width;

@@ -1,8 +1,9 @@
 #include "input/seat.h"
 
-#include "input/input_settings.h"
+#include "input/agent_focus.h"
 #include "input/cursor.h"
 #include "input/input_capture.h"
+#include "input/input_settings.h"
 #include "input/keyboard_layout.h"
 #include "input/toplevel_drag.h"
 #include "output/output.h"
@@ -272,8 +273,16 @@ namespace andromeda {
     return drag != nullptr && drag->seat_client == client;
   }
 
+  bool Seat::sentByAgent(uint32_t serial) const {
+    const AgentFocus* agent = m_server->agentFocus();
+    return agent != nullptr && agent->sent(serial);
+  }
+
   void Seat::handleRequestCursor(void* data) {
     auto* event = static_cast<wlr_seat_pointer_request_set_cursor_event*>(data);
+    if (sentByAgent(event->serial)) {
+      return;
+    }
     // Recorded even while the compositor owns the cursor, so ending that
     // override replays the client's cursor instead of making it resend one.
     if (ownsPointerCursor(event->seat_client)) {
@@ -285,6 +294,9 @@ namespace andromeda {
 
   void Seat::handleRequestSetShape(void* data) {
     auto* event = static_cast<wlr_cursor_shape_manager_v1_request_set_shape_event*>(data);
+    if (sentByAgent(event->serial)) {
+      return;
+    }
     bool pointer = false;
     if (event->device_type == WLR_CURSOR_SHAPE_MANAGER_V1_DEVICE_TYPE_POINTER) {
       if (!ownsPointerCursor(event->seat_client)) {
@@ -393,14 +405,19 @@ namespace andromeda {
 
   void Seat::handleRequestSetSelection(void* data) {
     auto* event = static_cast<wlr_seat_request_set_selection_event*>(data);
-    if (!m_toplevelDrags->rejectSelection(event->source)) {
+    if (m_toplevelDrags->rejectSelection(event->source)) {
+      return;
+    }
+    if (sentByAgent(event->serial)) {
+      m_server->agentFocus()->copied(event->source);
+    } else {
       wlr_seat_set_selection(m_seat, event->source, event->serial);
     }
   }
 
   void Seat::handleRequestSetPrimarySelection(void* data) {
     auto* event = static_cast<wlr_seat_request_set_primary_selection_event*>(data);
-    if (!m_primarySelectionEnabled) {
+    if (!m_primarySelectionEnabled || sentByAgent(event->serial)) {
       return;
     }
     wlr_seat_set_primary_selection(m_seat, event->source, event->serial);

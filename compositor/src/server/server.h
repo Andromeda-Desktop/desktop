@@ -178,6 +178,7 @@ namespace andromeda {
   // SeatPress is the initial key press on a hardware keyboard, not repeats, gestures or virtual devices.
   enum class KeybindSource : uint8_t { Input, Program, SeatPress };
 
+  class AgentFocus;
   class AssistKeyboard;
   class AssistPointer;
   class HoverClicker;
@@ -284,6 +285,8 @@ namespace andromeda {
     [[nodiscard]] ScreenReader* screenReader() const { return m_screenReader.get(); }
     // Null on the login screen and in an agent session.
     [[nodiscard]] agent::Sessions* agentSessions() const { return m_agentSessions.get(); }
+    // Null while the server stops.
+    [[nodiscard]] AgentFocus* agentFocus() const { return m_agentFocus.get(); }
     // A window whose changes an agent reads changed.
     void observedWindowChanged(const View& view);
     // True when the agent service was told that no agent may go on.
@@ -1096,6 +1099,7 @@ namespace andromeda {
       ActivationContext context;
       bool compositorIssued = false;
       bool inputBacked = false;
+      bool agentBacked = false; // by input an agent sent: it raises nothing over the user's work
       bool pointerBacked = false;
       bool launchClaimed = false;
       // The app id an input-backed token names: QoS keeps that app thawed while the token lives.
@@ -1637,6 +1641,7 @@ namespace andromeda {
     std::unique_ptr<Xwayland> m_xwayland;
     TeardownStep m_stepRegistry{this, &Server::clearRegistry};
     TeardownStep m_stepLayerSurfaces{this, &Server::clearLayerSurfaces};
+    std::unique_ptr<AgentFocus> m_agentFocus; // leaves its window while the seat and Xwayland live
     std::unique_ptr<SessionLock> m_sessionLock;
     std::unique_ptr<ConfigBanner> m_configBanner;
     std::unique_ptr<ShellNotice> m_shellNotice;
