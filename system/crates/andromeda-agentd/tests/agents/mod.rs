@@ -332,8 +332,16 @@ async fn picked_windows_bound_state_actions_look_hints_and_changes() {
     provider.send(&json!({"op":"event","seq":1,"delta":{"windows":[windows()[1],windows()[2]]}})).await;
     assert_eq!(state(&mut shell, "running").await["windows"], json!(["w2"]));
     provider.send(&json!({"op":"result","id":call["id"],"ok":true,"value":windows()})).await;
-    assert_eq!(client.recv().await["error"]["code"], "cancelled");
-    provider.send(&json!({"op":"event","seq":2,"delta":{"windows":[windows()[2]]}})).await;
+    // The call that closed a window still gets its answer, without the windows of others.
+    let reply = client.recv().await;
+    assert!(ok(&reply));
+    assert!(!reply.to_string().contains("w3"));
+    let dialog = json!({"id":"w4","app_id":"two","title":"question","parent":"w2"});
+    let stranger = json!({"id":"w5","app_id":"three","title":"question","parent":"w3"});
+    let event = json!({"op":"event","seq":2,"delta":{"windows":[windows()[1],windows()[2],dialog,stranger]}});
+    provider.send(&event).await;
+    assert_eq!(state(&mut shell, "running").await["windows"], json!(["w2", "w4"]));
+    provider.send(&json!({"op":"event","seq":3,"delta":{"windows":[windows()[2]]}})).await;
     state(&mut shell, "none").await;
     assert_eq!(client.request(&act("window.list", json!({}))).await["error"]["code"], "permission_denied");
 }

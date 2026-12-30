@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::mem::discriminant;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -192,8 +193,12 @@ impl Agent {
 
     fn transition(&mut self, event: Event) -> bool {
         let Some(next) = self.access.after(event) else { return false };
+        // A window that joins or leaves the grant must not cancel the call that opened or closed it.
+        let same = discriminant(&self.access) == discriminant(&next);
         self.access = next;
-        self.changes.send_replace(());
+        if !same {
+            self.changes.send_replace(());
+        }
         match self.access {
             Access::None => {
                 self.since = None;
@@ -213,6 +218,21 @@ impl Agent {
             let _ = waiter.send(if self.access == Access::None { cancelled() } else { self.reply() });
         }
         true
+    }
+}
+
+/// Takes an agent out of the user's window each time its access to them pauses or ends.
+async fn let_go(shared: Arc<Shared>, id: String, mut changes: watch::Receiver<()>) {
+    loop {
+        let gone = changes.changed().await.is_err();
+        let access = if gone { Access::None } else { shared.agents.state(&id) };
+        if matches!(access, Access::Running(_)) {
+            continue;
+        }
+        shared.release(&id).await;
+        if !matches!(access, Access::Paused(_)) {
+            return;
+        }
     }
 }
 
@@ -484,12 +504,15 @@ impl Agents {
         let Some(agent) = entries.get_mut(id) else { return conflict() };
         let forget = matches!(event, Event::Stop | Event::Refuse);
         let resumed = event == Event::Resume;
+        let allowed = matches!(event, Event::Allow(_));
         if !agent.transition(event) {
             return conflict();
         }
         if resumed && let Some(desktop) = &agent.desktop {
             desktop.registry.forget_looks();
             desktop.thaw();
+        } else if resumed {
+            shared.forget_looks();
         }
         let mut dirty = false;
         if agent.access == Access::Starting {
@@ -497,6 +520,8 @@ impl Agents {
                 dirty = remembered.insert(agent.program.clone());
             }
             Self::start(shared, id, agent);
+        } else if allowed {
+            tokio::spawn(let_go(Arc::clone(shared), id.to_owned(), agent.changes.subscribe()));
         } else if forget {
             dirty = remembered.remove(&agent.program);
         }
@@ -562,5 +587,13 @@ impl Agents {
 
     pub fn window_closed(&self, id: &str) {
         self.all(&Event::WindowClosed(id.to_owned()));
+    }
+
+    pub fn dialog(&self, window: &str, of: &str) {
+        self.all(&Event::Dialog { window: window.to_owned(), of: of.to_owned() });
+    }
+
+    fn state(&self, id: &str) -> Access {
+        self.lock().agents.get(id).map_or(Access::None, |agent| agent.access.clone())
     }
 }

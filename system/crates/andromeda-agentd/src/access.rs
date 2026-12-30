@@ -35,6 +35,11 @@ pub enum Event {
     Resume,
     Stop,
     WindowClosed(String),
+    /// `window` is a dialog of `of`: it comes with the window it belongs to.
+    Dialog {
+        window: String,
+        of: String,
+    },
 }
 
 impl Access {
@@ -53,9 +58,24 @@ impl Access {
             (Self::Paused(scope), Event::Resume) => Some(Self::Running(scope.clone())),
             (Self::Running(Scope::Windows(ids)), Event::WindowClosed(id)) => without(ids, &id, Self::Running),
             (Self::Paused(Scope::Windows(ids)), Event::WindowClosed(id)) => without(ids, &id, Self::Paused),
+            (Self::Running(Scope::Windows(ids)), Event::Dialog { window, of }) => {
+                with(ids, window, &of).map(Self::Running)
+            }
+            (Self::Paused(Scope::Windows(ids)), Event::Dialog { window, of }) => {
+                with(ids, window, &of).map(Self::Paused)
+            }
             _ => None,
         }
     }
+}
+
+fn with(ids: &BTreeSet<String>, window: String, of: &str) -> Option<Scope> {
+    if !ids.contains(of) || ids.contains(&window) {
+        return None;
+    }
+    let mut ids = ids.clone();
+    ids.insert(window);
+    Some(Scope::Windows(ids))
 }
 
 /// The last picked window takes the access with it.
@@ -88,6 +108,10 @@ mod tests {
         let mut events = vec![Event::Ask, Event::Refuse, Event::Dismiss, Event::Pause, Event::Resume, Event::Stop];
         events.push(Event::Started);
         events.extend(["w1", "w9"].map(|id| Event::WindowClosed(id.to_owned())));
+        events.extend(
+            [("w3", "w1"), ("w3", "w9"), ("w1", "w2")]
+                .map(|(window, of)| Event::Dialog { window: window.to_owned(), of: of.to_owned() }),
+        );
         events.extend(scopes.into_iter().chain([windows(&[])]).map(Event::Allow));
         assert_eq!(Access::Asking.after(Event::Allow(Scope::Separate)), Some(Access::Starting));
         assert_eq!(Access::Starting.after(Event::Started), Some(Access::Running(Scope::Separate)));
@@ -108,7 +132,16 @@ mod tests {
                     (None, Some(new)) => {
                         assert_eq!((state, event), (&Access::Asking, &Event::Allow(new.clone())), "access unasked");
                     }
-                    (Some(Scope::Windows(old)), Some(Scope::Windows(new))) => assert!(new.is_subset(old)),
+                    (Some(Scope::Windows(old)), Some(Scope::Windows(new))) => {
+                        let joined: Vec<_> = new.difference(old).collect();
+                        match event {
+                            Event::Dialog { window, of } => {
+                                assert_eq!(joined, [window]);
+                                assert!(old.contains(of), "a dialog of another window joined");
+                            }
+                            _ => assert!(joined.is_empty()),
+                        }
+                    }
                     (Some(old), Some(new)) => assert_eq!(old, new, "access changed by {event:?}"),
                     (_, None) => {}
                 }

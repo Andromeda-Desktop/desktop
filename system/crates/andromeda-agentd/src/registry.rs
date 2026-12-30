@@ -9,6 +9,7 @@ use crate::agents::Agents;
 use crate::idl::ActionEntry;
 use crate::look::{self, History};
 use crate::proto::{Code, closest, err, failed, ok};
+use crate::{client, input};
 
 /// Registry, router table and state cache of all providers.
 pub struct Shared {
@@ -141,6 +142,11 @@ impl Shared {
         if !before.is_empty() {
             for id in before.difference(&inner.windows()) {
                 self.agents.window_closed(id);
+            }
+        }
+        for window in inner.providers.values().flat_map(Provider::windows) {
+            if let (Some(id), Some(of)) = (window["id"].as_str(), window["parent"].as_str()) {
+                self.agents.dialog(id, of);
             }
         }
         self.changes.send_modify(|n| *n += 1);
@@ -318,6 +324,26 @@ impl Shared {
             .map_err(|_| err(Code::Unavailable, "provider disconnected", "retry", ""))?;
         online.pending.insert(id.clone(), waiter);
         Ok(Call { id, link: link.clone(), reply })
+    }
+
+    /// The agent's input leaves the user's windows.
+    pub async fn release(&self, agent: &str) {
+        let link = {
+            let inner = self.lock();
+            inner.providers.iter().find_map(|(name, p)| {
+                let Link::Online(online) = &p.link else { return None };
+                let offers = p.actions.iter().any(|a| a.name == input::RELEASE);
+                offers.then(|| LinkId { provider: name.clone(), id: online.id })
+            })
+        };
+        let Some(link) = link else { return };
+        let args = Map::from_iter([("agent".to_owned(), Value::from(agent))]);
+        if let Ok(call) = self.call(&link, input::RELEASE, &args) {
+            let reply = client::invoke(self, input::RELEASE, call).await;
+            if reply["ok"] != true {
+                log::warn!("releasing the windows of {agent}: {}", reply["error"]["message"]);
+            }
+        }
     }
 
     pub fn cancel(&self, call: &Call) {

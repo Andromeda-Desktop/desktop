@@ -1,4 +1,4 @@
-//! `window.input`: clicks and keys for a window of an agent's own desktop, answered with what they changed.
+//! `window.input`: clicks and keys for a window an agent may use, answered with what they changed.
 
 use std::path::Path;
 use std::sync::LazyLock;
@@ -13,12 +13,13 @@ use crate::look;
 use crate::proto::{Code, err, ok};
 
 pub const NAME: &str = "window.input";
+pub const RELEASE: &str = "window.release";
 const MAX_STEPS: usize = 20;
 
 pub static ENTRY: LazyLock<ActionEntry> = LazyLock::new(|| {
     ActionEntry::parse(json!({
         "name": NAME, "permission": "input", "reversible": false, "sensitive": false, "events": [], "result": "WindowInput",
-        "description": "Click and type in a window of your separate desktop, then see what changed. A step is one of \
+        "description": "Click and type in a window, then see what changed. A step is one of \
             {\"click\":[x,y]}, {\"type\":text}, {\"press\":\"ctrl+s\"}, {\"scroll\":[x,y,right,down]}, \
             {\"drag\":[x,y,to_x,to_y]}, {\"move\":[x,y]}",
         "provider": "broker", "available": true,
@@ -126,7 +127,7 @@ fn stale() -> Value {
     )
 }
 
-pub async fn run(dir: &Path, args: &Map<String, Value>, grant: &Grant) -> Result<Value, Value> {
+pub async fn run(dir: &Path, args: &Map<String, Value>, agent: &str, grant: &Grant) -> Result<Value, Value> {
     let invalid = |reason: &str| err(Code::InvalidArgument, reason, "see window.input in help", &ENTRY.example());
     ENTRY.check_args(args).map_err(crate::proto::failed)?;
     let mut look_args = args.clone();
@@ -145,6 +146,7 @@ pub async fn run(dir: &Path, args: &Map<String, Value>, grant: &Grant) -> Result
         return Err(err(Code::NotFound, &format!("no window {}", request.id), "list the windows", &ENTRY.example()));
     };
     let mut opened = Vec::new();
+    let mut outside = false;
     let mut effect = Value::Null;
     let mut stopped = None;
     let mut done = 0;
@@ -160,6 +162,7 @@ pub async fn run(dir: &Path, args: &Map<String, Value>, grant: &Grant) -> Result
         // The first look's rev for all steps: a menu or dialog that one step opens stops the next.
         args.insert("rev".into(), request.rev.into());
         args.insert("sent_ms".into(), boot_ms().into());
+        args.insert("agent".into(), agent.into());
         let mut result = match look::query(shared, &link, action, &args).await {
             Ok(result) => result,
             Err(reply) if done == 0 => return Err(reply),
@@ -169,7 +172,14 @@ pub async fn run(dir: &Path, args: &Map<String, Value>, grant: &Grant) -> Result
             }
         };
         done += 1;
-        opened.extend(result["opened"].as_array_mut().map(std::mem::take).unwrap_or_default());
+        for window in result["opened"].as_array_mut().map(std::mem::take).unwrap_or_default() {
+            let of = [&window["id"], &window["parent"]];
+            if grant.windows.as_ref().is_none_or(|ids| of.iter().any(|w| w.as_str().is_some_and(|w| ids.contains(w)))) {
+                opened.push(window);
+            } else {
+                outside = true;
+            }
+        }
         effect = result["effect"].take();
         open = !result["rev"].is_null();
         if done < total && (effect == "none" || !open) {
@@ -185,7 +195,11 @@ pub async fn run(dir: &Path, args: &Map<String, Value>, grant: &Grant) -> Result
             Ok(mut reply) => {
                 let look = reply["value"].take();
                 // Pixels decide: an app that drew the same picture again did nothing.
-                if effect == "changed" && opened.is_empty() && look["parts"].as_array().is_some_and(Vec::is_empty) {
+                if effect == "changed"
+                    && opened.is_empty()
+                    && !outside
+                    && look["parts"].as_array().is_some_and(Vec::is_empty)
+                {
                     effect = "none".into();
                 }
                 value["look"] = look;
@@ -194,6 +208,9 @@ pub async fn run(dir: &Path, args: &Map<String, Value>, grant: &Grant) -> Result
         }
     }
     value["effect"] = effect;
+    if outside {
+        value["opened_outside"] = true.into();
+    }
     if let Some(reason) = stopped {
         value["stopped"] = reason.into();
     }
