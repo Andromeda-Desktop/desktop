@@ -64,11 +64,12 @@ namespace andromeda {
     // Same pipeline entry for a known evdev keycode. A modifier key also updates the seat modifier state.
     void injectKeycode(uint32_t keycode, uint32_t state);
     // Types finished text into the focused window as key presses, as dsk_shell_v1 insert_text needs without a text
-    // input. Held and locked modifiers do not reach it.
-    void typeText(std::string_view text);
+    // input. Held and locked modifiers do not reach it. Returns how many characters it could not type.
+    size_t typeText(std::string_view text);
 
   private:
-    void typeRun(const TypedRun& run);
+    // False when it typed nothing.
+    bool typeRun(const TypedRun& run);
     void sendSeatModifiers(wlr_keyboard_modifiers modifiers);
     [[nodiscard]] bool inputCaptureOwnsKeyboard() const;
     static void onModifiers(wl_listener* listener, void* data);

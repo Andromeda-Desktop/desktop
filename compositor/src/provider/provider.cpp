@@ -293,6 +293,9 @@ namespace andromeda {
       return false;
     }
     m_state[key] = std::move(next);
+    if (family == Family::Windows) {
+      m_context.input().changed();
+    }
     const nlohmann::json delta{{key, m_state[key]}};
     for (const auto& connection : m_connections) {
       send(*connection, {

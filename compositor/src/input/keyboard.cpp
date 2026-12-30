@@ -533,13 +533,13 @@ namespace andromeda {
     return key->keycode;
   }
 
-  void Keyboard::typeText(std::string_view text) {
+  size_t Keyboard::typeText(std::string_view text) {
     m_server->cursor()->flushMotion();
     wlr_seat* seat = m_server->seat()->wlr();
     wlr_surface* focused = seat->keyboard_state.focused_surface;
     if (m_keyboard->keymap == nullptr || focused == nullptr || inputCaptureOwnsKeyboard()) {
       kLog.debug("insert_text dropped: no window to type into, or the keyboard is captured");
-      return;
+      return characterCount(text);
     }
     // An X11 client looks a key up in whatever keymap the X server holds by then, and Xwayland applies the keymap that
     // follows the text before it processes the keys: a temporary keymap types wrong characters there.
@@ -555,8 +555,11 @@ namespace andromeda {
     }
     m_server->notifyInputActivity();
     wlr_seat_set_keyboard(seat, m_keyboard);
+    size_t dropped = plan.dropped.size();
     for (const TypedRun& run : plan.runs) {
-      typeRun(run);
+      if (!typeRun(run)) {
+        dropped += run.keys.size();
+      }
     }
     // What the user holds or has locked, as before the text.
     wlr_seat_keyboard_notify_modifiers(seat, &m_keyboard->modifiers);
@@ -564,15 +567,16 @@ namespace andromeda {
     if (View* view = View::fromSurface(focused); view != nullptr) {
       view->ping();
     }
+    return dropped;
   }
 
   // Straight to the focused client, with only the modifiers each key's level needs: finished text never passes a bind
   // or the input method.
-  void Keyboard::typeRun(const TypedRun& run) {
+  bool Keyboard::typeRun(const TypedRun& run) {
     wlr_seat* seat = m_server->seat()->wlr();
     wlr_seat_client* client = seat->keyboard_state.focused_client;
     if (client == nullptr) {
-      return;
+      return false;
     }
     const auto sendKeymap = [client](const wlr_keyboard& keyboard) {
       wl_resource* resource = nullptr;
@@ -587,7 +591,7 @@ namespace andromeda {
       temporary.emplace(run.keymap);
       if (!temporary->ready()) {
         kLog.warn("insert_text dropped {} characters: their keymap does not compile", run.keys.size());
-        return;
+        return false;
       }
       sendKeymap(temporary->wlr());
       layout = 0;
@@ -608,6 +612,7 @@ namespace andromeda {
     if (temporary) {
       sendKeymap(*m_keyboard);
     }
+    return true;
   }
 
   bool Keyboard::inputCaptureOwnsKeyboard() const {

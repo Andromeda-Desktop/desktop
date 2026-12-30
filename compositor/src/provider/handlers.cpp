@@ -269,6 +269,18 @@ namespace andromeda {
       }
     }
 
+    void handle(Context& context, const window_point::Args& args, Reply reply) {
+      context.input().point(args, std::move(reply));
+    }
+
+    void handle(Context& context, const window_type::Args& args, Reply reply) {
+      context.input().type(args, std::move(reply));
+    }
+
+    void handle(Context& context, const window_press::Args& args, Reply reply) {
+      context.input().press(args, std::move(reply));
+    }
+
     std::expected<window_focus::Result, Error> handle(Context& context, const window_focus::Args& args) {
       const auto view = context.resolveWindow(args.id, window_focus::kExample);
       if (!view) {

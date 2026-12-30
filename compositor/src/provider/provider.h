@@ -3,11 +3,12 @@
 #include "compositor_actions.h"
 #include "provider/late_replies.h"
 #include "protocols/ipc_channel.h"
+#include "provider/agent_input.h"
 
 #include <cstdint>
 #include <expected>
-#include <memory>
 #include <optional>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <string_view>
@@ -30,9 +31,10 @@ namespace andromeda {
 
   class ProviderContext {
   public:
-    explicit ProviderContext(Server& server) : m_server(&server), m_waits(server), m_pictures(server) {}
+    explicit ProviderContext(Server& server) : m_server(&server), m_waits(server), m_pictures(server), m_input(*this) {}
 
     [[nodiscard]] Server& server() const { return *m_server; }
+    [[nodiscard]] AgentInput& input() { return m_input; }
     [[nodiscard]] ChangeWaits& waits() { return m_waits; }
     [[nodiscard]] WindowPictures& pictures() { return m_pictures; }
 
@@ -59,6 +61,7 @@ namespace andromeda {
     uint32_t m_nextWorkspaceId = 1;
     ChangeWaits m_waits;
     WindowPictures m_pictures;
+    AgentInput m_input;
   };
 
   // The provider socket ($XDG_RUNTIME_DIR/andromeda-provider-<display>.sock): JSON lines, see tools/idl/gen.py and
@@ -76,7 +79,10 @@ namespace andromeda {
     // Called from the server's coalesced IPC idle sources. Costs nothing while no client is connected.
     void notifyChanged(Family family);
     // A window that a client observes changed.
-    void windowChanged(const View& view) { m_context.waits().windowChanged(view); }
+    void windowChanged(const View& view) {
+      m_context.waits().windowChanged(view);
+      m_context.input().changed();
+    }
     // The user pressed the stop key: the agent service pauses the agents in the user's windows too. False without a
     // client.
     bool stopAgents();

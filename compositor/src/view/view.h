@@ -207,6 +207,9 @@ namespace andromeda {
     };
     // What changed in the content box since the `rev` of an earlier report; 0 for the first look.
     [[nodiscard]] ChangeReport observeChanges(uint64_t since);
+    // Whether places in the window still mean what a reader saw at `rev`: nobody resized it, no menu or popup of it
+    // opened, moved or closed, and no dialog of it opened or closed since. A change of its content does not count.
+    [[nodiscard]] bool placesHoldSince(uint64_t rev);
     // dsk_surface_v1.set_capture_excluded: output captures leave the window and its shadow out.
     void setCaptureExcluded(bool excluded);
     // The last refreshCaptureHidden result; IPC windows report it as capture_blocked (the share picker's lock tile).
@@ -769,6 +772,8 @@ namespace andromeda {
     struct ObservedChanges {
       agent::ChangeMap map;
       std::vector<ObservedPopup> popups;
+      std::vector<const View*> dialogs; // only compared
+      uint64_t placedRev = 0;           // of the last popup or dialog that opened, moved or closed
       uint64_t askedNs = 0;
       uint64_t changedNs = 0;
     };
@@ -796,6 +801,7 @@ namespace andromeda {
     void noteChanges(wlr_surface* committed);
     void noteSurfaceBoxes();
     void notePopups(const wlr_surface* drawn);
+    void noteDialogs();
 
     static void onMap(wl_listener* listener, void* data);
     static void onUnmap(wl_listener* listener, void* data);

@@ -1,0 +1,554 @@
+#include "provider/agent_input.h"
+
+#include "input/assist_pointer.h"
+#include "input/cursor.h"
+#include "input/event_time.h"
+#include "input/keyboard.h"
+#include "input/seat.h"
+#include "input/text_typing.h"
+#include "protocols/key_names.h"
+#include "provider/late_replies.h"
+#include "provider/provider.h"
+#include "server/agent_session.h"
+#include "server/focus.h"
+#include "server/server.h"
+#include "view/view.h"
+#include "wlr.h"
+
+#include <algorithm>
+#include <ctime>
+#include <limits>
+#include <linux/input-event-codes.h>
+#include <ranges>
+#include <utility>
+#include <xkbcommon/xkbcommon-keysyms.h>
+
+extern "C" {
+#include <wlr/interfaces/wlr_keyboard.h>
+}
+
+namespace andromeda {
+
+  namespace {
+    constexpr wlr_keyboard_impl kKeyboardImpl{.name = "andromeda-agent", .led_update = nullptr};
+
+    constexpr uint32_t kSettleMs = 1000;
+    constexpr uint32_t kMaxSettleMs = 8000;
+    constexpr uint64_t kQuietMs = 200;
+    // A call that waited longer lay in the socket while the desktop was frozen or the computer slept.
+    constexpr uint64_t kMaxAgeMs = 1000;
+    constexpr size_t kMaxText = 4000;
+    constexpr uint32_t kMaxClicks = 3;
+    constexpr uint32_t kMaxPresses = 50;
+    constexpr int64_t kMaxNotches = 100;
+
+    // An app starts drag and drop only after a few motions, and its target answers before the drop.
+    constexpr int kDragTickMs = 16;
+    constexpr int kDragMoves = 12;
+    constexpr int kDragRests = 10;
+
+    uint64_t bootMsec() {
+      timespec now{};
+      clock_gettime(CLOCK_BOOTTIME, &now);
+      return static_cast<uint64_t>(now.tv_sec) * 1000 + static_cast<uint64_t>(now.tv_nsec) / 1'000'000;
+    }
+
+    std::unexpected<idl::Error>
+    refuse(idl::ErrorCode code, std::string message, std::string hint, std::string_view example) {
+      return std::unexpected(idl::Error{code, std::move(message), std::move(hint), std::string(example)});
+    }
+
+    std::unexpected<idl::Error> invalid(std::string message, std::string_view example) {
+      return refuse(idl::ErrorCode::InvalidArgument, std::move(message), "", example);
+    }
+
+    xkb_keysym_t keysymOf(key_names::Modifier modifier) {
+      switch (modifier) {
+      case key_names::Modifier::Shift:
+        return XKB_KEY_Shift_L;
+      case key_names::Modifier::Ctrl:
+        return XKB_KEY_Control_L;
+      case key_names::Modifier::Alt:
+        return XKB_KEY_Alt_L;
+      case key_names::Modifier::Super:
+        return XKB_KEY_Super_L;
+      }
+      return XKB_KEY_NoSymbol;
+    }
+
+    struct Chord {
+      std::vector<xkb_keysym_t> modifiers;
+      xkb_keysym_t key = XKB_KEY_NoSymbol; // none when only modifiers were named
+    };
+
+    std::optional<Chord> parseChord(std::string_view text) {
+      Chord chord;
+      while (true) {
+        // A trailing plus is the key itself, as in ctrl++.
+        const size_t plus = text.size() > 1 ? text.find('+', 1) : std::string_view::npos;
+        const std::string_view token = text.substr(0, plus);
+        const std::optional<key_names::Modifier> modifier = key_names::modifier(token);
+        if (modifier) {
+          chord.modifiers.push_back(keysymOf(*modifier));
+          if (plus == std::string_view::npos) {
+            return chord;
+          }
+          text.remove_prefix(plus + 1);
+          continue;
+        }
+        if (token.empty() || plus != std::string_view::npos) {
+          return std::nullopt;
+        }
+        chord.key = token.size() == 1
+            ? xkb_utf32_to_keysym(static_cast<unsigned char>(token.front()))
+            : xkb_keysym_from_name(std::string(key_names::keysymName(token)).c_str(), XKB_KEYSYM_CASE_INSENSITIVE);
+        if (chord.key == XKB_KEY_NoSymbol) {
+          return std::nullopt;
+        }
+        if (!chord.modifiers.empty()) {
+          chord.key = xkb_keysym_to_lower(chord.key);
+        }
+        return chord;
+      }
+    }
+
+    std::optional<uint32_t> buttonOf(std::string_view name) {
+      return name == "left"  ? std::optional<uint32_t>(BTN_LEFT)
+          : name == "right"  ? std::optional<uint32_t>(BTN_RIGHT)
+          : name == "middle" ? std::optional<uint32_t>(BTN_MIDDLE)
+                             : std::nullopt;
+    }
+
+    bool inWindow(const idl::WindowChanges& window, int64_t x, int64_t y) {
+      const auto inside = [x, y](int64_t left, int64_t top, int64_t width, int64_t height) {
+        return x >= left && y >= top && x < left + width && y < top + height;
+      };
+      return inside(0, 0, window.width, window.height)
+          || std::ranges::any_of(window.popups, [&](const idl::PopupChange& popup) {
+               return inside(popup.x, popup.y, popup.width, popup.height);
+             });
+    }
+
+    std::vector<std::string> idsOf(const std::vector<idl::Window>& windows) {
+      std::vector<std::string> ids;
+      ids.reserve(windows.size());
+      for (const idl::Window& window : windows) {
+        ids.push_back(window.id.value);
+      }
+      return ids;
+    }
+  } // namespace
+
+  void AgentInput::KeyboardDeleter::operator()(wlr_keyboard* keyboard) const {
+    wlr_keyboard_finish(keyboard);
+    delete keyboard;
+  }
+
+  AgentInput::~AgentInput() {
+    for (wl_event_source* timer : {m_timer, m_dragTimer}) {
+      if (timer != nullptr) {
+        wl_event_source_remove(timer);
+      }
+    }
+  }
+
+  AssistPointer& AgentInput::pointer() { return m_context.server().assistPointer(); }
+
+  // The only keyboard of this desktop, so it is the one the server types on.
+  Keyboard* AgentInput::keyboard() {
+    Server& server = m_context.server();
+    if (m_keyboard == nullptr) {
+      auto* keyboard = new wlr_keyboard{};
+      wlr_keyboard_init(keyboard, &kKeyboardImpl, "Andromeda agent keyboard");
+      m_keyboard.reset(keyboard);
+      server.addKeyboard(&keyboard->base);
+      server.updateSeatCapabilities();
+    }
+    return server.syntheticKeyboard();
+  }
+
+  std::expected<AgentInput::Admitted, idl::Error> AgentInput::admit(
+      const idl::Id& id, int64_t rev, int64_t sentMs, const std::optional<uint32_t>& settleMs, std::string_view example
+  ) {
+    Server& server = m_context.server();
+    if (!agentSession()) {
+      return refuse(
+          idl::ErrorCode::Unavailable, "windows on the user's own desktop take no input from an agent",
+          "work on a separate desktop", example
+      );
+    }
+    if (m_drag) {
+      return refuse(idl::ErrorCode::Conflict, "a drag is still going on", "wait for its answer", example);
+    }
+    if (settleMs.value_or(0) > kMaxSettleMs) {
+      return invalid("settle_ms is over " + std::to_string(kMaxSettleMs), example);
+    }
+    const uint64_t now = bootMsec();
+    if (sentMs < 0 || static_cast<uint64_t>(sentMs) > now || now - static_cast<uint64_t>(sentMs) > kMaxAgeMs) {
+      return refuse(
+          idl::ErrorCode::Cancelled, "the input came too late, so it was dropped", "look at the window again", example
+      );
+    }
+    const auto found = m_context.resolveWindow(id, example);
+    if (!found) {
+      return std::unexpected(found.error());
+    }
+    View& view = **found;
+    if (rev < 0 || !view.placesHoldSince(static_cast<uint64_t>(rev))) {
+      return refuse(
+          idl::ErrorCode::Conflict, "stale: the window's size, menus or dialogs changed since that look",
+          "look at the window again and use its new rev", example
+      );
+    }
+    if (view.blocked()) {
+      return refuse(
+          idl::ErrorCode::Conflict, "a dialog of this window is open and takes its input", "list the windows", example
+      );
+    }
+    // Before the focus moves, so a private window is not even raised.
+    if (const auto seen = observeWindow(server, view, 0, example); !seen) {
+      return std::unexpected(seen.error());
+    }
+    const bool refocus = seatFocusedWindow(server) != &view;
+    if (refocus) {
+      if (auto ran = m_context.runBound(idl::window_focus::kBinds, view.extForeignIdentifier(), example); !ran) {
+        return std::unexpected(ran.error());
+      }
+      if (seatFocusedWindow(server) != &view) {
+        return refuse(
+            idl::ErrorCode::Conflict, "the window cannot take the focus now", "another window may hold it", example
+        );
+      }
+    }
+    auto before = observeWindow(server, view, static_cast<uint64_t>(rev), example);
+    if (!before) {
+      return std::unexpected(std::move(before.error()));
+    }
+    Wait wait{
+        .window = id.value,
+        .rev = static_cast<uint64_t>(before->rev),
+        .windows = idsOf(m_context.windows()),
+        .settleMs = settleMs.value_or(kSettleMs),
+        .deadlineMs = 0,
+        .listChangedMs = 0,
+        .unsure = refocus || before->quiet_ms < kQuietMs,
+        .reply = {},
+    };
+    return Admitted{.view = &view, .before = std::move(*before), .wait = std::move(wait)};
+  }
+
+  void AgentInput::moveTo(double lx, double ly) {
+    Cursor& cursor = *m_context.server().cursor();
+    cursor.flushMotion();
+    pointer().move(lx - cursor.wlr()->x, ly - cursor.wlr()->y);
+    cursor.flushMotion();
+  }
+
+  void AgentInput::hold(const std::vector<xkb_keysym_t>& modifiers) {
+    if (modifiers.empty()) {
+      return;
+    }
+    if (Keyboard* keys = keyboard()) {
+      for (const xkb_keysym_t modifier : modifiers) {
+        keys->injectKeysym(modifier, WL_KEYBOARD_KEY_STATE_PRESSED);
+      }
+    }
+  }
+
+  void AgentInput::release(const std::vector<xkb_keysym_t>& modifiers) {
+    if (modifiers.empty()) {
+      return;
+    }
+    if (Keyboard* keys = keyboard()) {
+      for (const xkb_keysym_t modifier : std::views::reverse(modifiers)) {
+        keys->injectKeysym(modifier, WL_KEYBOARD_KEY_STATE_RELEASED);
+      }
+    }
+  }
+
+  void AgentInput::point(const idl::window_point::Args& args, idl::Reply reply) {
+    constexpr std::string_view example = idl::window_point::kExample;
+    const bool click = args.kind == "click";
+    const bool drag = args.kind == "drag";
+    const bool scroll = args.kind == "scroll";
+    const std::optional<uint32_t> button = buttonOf(args.button.value_or("left"));
+    const uint32_t count = args.count.value_or(1);
+    const std::optional<Chord> with = args.with ? parseChord(*args.with) : std::optional<Chord>(Chord{});
+    const int64_t right = args.right.value_or(0);
+    const int64_t down = args.down.value_or(0);
+    if (!click && !drag && !scroll && args.kind != "move") {
+      reply(invalid("kind is click, drag, scroll or move", example));
+      return;
+    }
+    if (!button || count < 1 || count > kMaxClicks || !with || with->key != XKB_KEY_NoSymbol) {
+      reply(invalid("button is left, right or middle, count is 1 to 3, and with names only modifiers", example));
+      return;
+    }
+    if (drag && (!args.to_x || !args.to_y)) {
+      reply(invalid("a drag needs to_x and to_y", example));
+      return;
+    }
+    if (scroll && ((right == 0 && down == 0) || std::max(std::abs(right), std::abs(down)) > kMaxNotches)) {
+      reply(invalid("a scroll needs right or down, at most 100 notches", example));
+      return;
+    }
+    auto admitted = admit(args.id, args.rev, args.sent_ms, args.settle_ms, example);
+    if (!admitted) {
+      reply(std::unexpected(std::move(admitted.error())));
+      return;
+    }
+    if (!inWindow(admitted->before, args.x, args.y) || (drag && !inWindow(admitted->before, *args.to_x, *args.to_y))) {
+      reply(invalid("the place is outside the window", example));
+      return;
+    }
+    int left = 0;
+    int top = 0;
+    const bool shown = wlr_scene_node_coords(&admitted->view->chromeParent()->node, &left, &top);
+    const double lx = left + static_cast<double>(args.x) + 0.5;
+    const double ly = top + static_cast<double>(args.y) + 0.5;
+    if (shown) {
+      moveTo(lx, ly);
+    }
+    if (!shown
+        || View::fromSurface(m_context.server().seat()->wlr()->pointer_state.focused_surface) != admitted->view) {
+      reply(refuse(
+          idl::ErrorCode::Conflict, "something covers this place, or it lies outside the screen",
+          "list the windows, or use the keyboard", example
+      ));
+      return;
+    }
+    if (drag) {
+      hold(with->modifiers);
+      pointer().button(*button, true);
+      admitted->wait.reply = std::move(reply);
+      startDrag({
+          .fromX = lx,
+          .fromY = ly,
+          .toX = left + static_cast<double>(*args.to_x) + 0.5,
+          .toY = top + static_cast<double>(*args.to_y) + 0.5,
+          .tick = 0,
+          .tickedMs = bootMsec(),
+          .button = *button,
+          .held = with->modifiers,
+          .wait = std::move(admitted->wait),
+      });
+      return;
+    }
+    hold(with->modifiers);
+    if (click) {
+      for (uint32_t i = 0; i < count; ++i) {
+        pointer().button(*button, true);
+        pointer().button(*button, false);
+      }
+    } else if (scroll) {
+      if (down != 0) {
+        pointer().wheel(true, static_cast<int>(down));
+      }
+      if (right != 0) {
+        pointer().wheel(false, static_cast<int>(right));
+      }
+    }
+    release(with->modifiers);
+    await(std::move(admitted->wait), std::move(reply));
+  }
+
+  void AgentInput::type(const idl::window_type::Args& args, idl::Reply reply) {
+    constexpr std::string_view example = idl::window_type::kExample;
+    const size_t characters = characterCount(args.text);
+    if (characters == 0 || characters > kMaxText) {
+      reply(invalid("text is 1 to " + std::to_string(kMaxText) + " characters", example));
+      return;
+    }
+    auto admitted = admit(args.id, args.rev, args.sent_ms, args.settle_ms, example);
+    if (!admitted) {
+      reply(std::unexpected(std::move(admitted.error())));
+      return;
+    }
+    Keyboard* keys = keyboard();
+    const size_t dropped = keys != nullptr ? keys->typeText(args.text) : characters;
+    if (dropped > 0) {
+      reply(refuse(
+          idl::ErrorCode::Conflict, std::to_string(dropped) + " of the characters could not be typed",
+          "look at what the window has now", example
+      ));
+      return;
+    }
+    await(std::move(admitted->wait), std::move(reply));
+  }
+
+  void AgentInput::press(const idl::window_press::Args& args, idl::Reply reply) {
+    constexpr std::string_view example = idl::window_press::kExample;
+    std::optional<Chord> chord = parseChord(args.keys);
+    const uint32_t count = args.count.value_or(1);
+    if (!chord || count < 1 || count > kMaxPresses) {
+      reply(invalid("keys is a key name with modifiers before it, as ctrl+s, and count is 1 to 50", example));
+      return;
+    }
+    if (chord->key == XKB_KEY_NoSymbol) {
+      chord->key = chord->modifiers.back();
+      chord->modifiers.pop_back();
+    }
+    auto admitted = admit(args.id, args.rev, args.sent_ms, args.settle_ms, example);
+    if (!admitted) {
+      reply(std::unexpected(std::move(admitted.error())));
+      return;
+    }
+    Keyboard* keys = keyboard();
+    if (keys == nullptr || keys->wlr()->keymap == nullptr || !keyForKeysym(keys->wlr()->keymap, 0, chord->key)) {
+      reply(invalid("no key of the keyboard gives " + args.keys + "; type it as text", example));
+      return;
+    }
+    hold(chord->modifiers);
+    for (uint32_t i = 0; i < count; ++i) {
+      keys->injectKeysym(chord->key, WL_KEYBOARD_KEY_STATE_PRESSED);
+      keys->injectKeysym(chord->key, WL_KEYBOARD_KEY_STATE_RELEASED);
+    }
+    release(chord->modifiers);
+    await(std::move(admitted->wait), std::move(reply));
+  }
+
+  void AgentInput::startDrag(Drag drag) {
+    m_drag = std::move(drag);
+    if (m_dragTimer == nullptr) {
+      m_dragTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_context.server().display()), onDragTick, this);
+    }
+    if (m_dragTimer == nullptr) {
+      endDrag(false);
+      return;
+    }
+    wl_event_source_timer_update(m_dragTimer, kDragTickMs);
+  }
+
+  int AgentInput::onDragTick(void* data) {
+    static_cast<AgentInput*>(data)->tickDrag();
+    return 0;
+  }
+
+  void AgentInput::tickDrag() {
+    if (!m_drag) {
+      return;
+    }
+    Drag& drag = *m_drag;
+    const uint64_t now = bootMsec();
+    if (now - drag.tickedMs > kMaxAgeMs) {
+      endDrag(false);
+      return;
+    }
+    drag.tickedMs = now;
+    ++drag.tick;
+    if (drag.tick <= kDragMoves) {
+      const double part = static_cast<double>(drag.tick) / kDragMoves;
+      moveTo(drag.fromX + (drag.toX - drag.fromX) * part, drag.fromY + (drag.toY - drag.fromY) * part);
+    } else if (drag.tick > kDragMoves + kDragRests) {
+      endDrag(true);
+      return;
+    }
+    wl_event_source_timer_update(m_dragTimer, kDragTickMs);
+  }
+
+  void AgentInput::endDrag(bool drop) {
+    Drag drag = std::move(*m_drag);
+    m_drag.reset();
+    wlr_seat* seat = m_context.server().seat()->wlr();
+    if (!drop && seat->drag != nullptr) {
+      wlr_seat_pointer_end_grab(seat);
+    }
+    pointer().button(drag.button, false);
+    release(drag.held);
+    idl::Reply reply = std::move(drag.wait.reply);
+    if (drop) {
+      await(std::move(drag.wait), std::move(reply));
+      return;
+    }
+    reply(refuse(
+        idl::ErrorCode::Cancelled, "the drag was interrupted and let go", "look at the window again",
+        idl::window_point::kExample
+    ));
+  }
+
+  void AgentInput::await(Wait wait, idl::Reply reply) {
+    if (m_timer == nullptr) {
+      m_timer = wl_event_loop_add_timer(wl_display_get_event_loop(m_context.server().display()), onSettle, this);
+    }
+    wait.deadlineMs = monotonicNowMsec() + wait.settleMs;
+    wait.reply = std::move(reply);
+    m_waits.push_back(std::move(wait));
+    settle();
+  }
+
+  void AgentInput::changed() {
+    // From the timer: this is called from inside a commit.
+    if (!m_waits.empty() && m_timer != nullptr) {
+      wl_event_source_timer_update(m_timer, 1);
+    }
+  }
+
+  int AgentInput::onSettle(void* data) {
+    static_cast<AgentInput*>(data)->settle();
+    return 0;
+  }
+
+  void AgentInput::settle() {
+    const uint64_t now = monotonicNowMsec();
+    uint64_t next = std::numeric_limits<uint64_t>::max();
+    std::vector<std::pair<idl::Reply, idl::InputResult>> done;
+    const std::vector<idl::Window> windows = m_context.windows();
+    const std::vector<std::string> ids = idsOf(windows);
+    std::erase_if(m_waits, [&](Wait& wait) {
+      idl::InputResult result{.effect = "none", .rev = std::nullopt, .opened = {}, .closed = {}};
+      for (const idl::Window& window : windows) {
+        if (!std::ranges::contains(wait.windows, window.id.value)) {
+          result.opened.push_back(window);
+        }
+      }
+      for (const std::string& id : wait.windows) {
+        if (!std::ranges::contains(ids, id)) {
+          result.closed.push_back({id});
+        }
+      }
+      const bool listChanged = !result.opened.empty() || !result.closed.empty();
+      if (!listChanged) {
+        wait.listChangedMs = 0;
+      } else if (wait.listChangedMs == 0) {
+        wait.listChangedMs = now;
+      }
+      bool changed = listChanged;
+      bool blind = false;
+      uint64_t quietMs = listChanged ? now - wait.listChangedMs : std::numeric_limits<uint64_t>::max();
+      const auto view = m_context.resolveWindow({wait.window}, idl::window_point::kExample);
+      if (view) {
+        if (const auto seen = observeWindow(m_context.server(), **view, wait.rev, idl::window_point::kExample)) {
+          result.rev = seen->rev;
+          if (static_cast<uint64_t>(seen->rev) != wait.rev) {
+            changed = true;
+            quietMs = std::min<uint64_t>(quietMs, seen->quiet_ms);
+          }
+        } else {
+          blind = true;
+        }
+      }
+      if (!blind && now < wait.deadlineMs && m_timer != nullptr && (!changed || quietMs < kQuietMs)) {
+        next = std::min(next, changed ? std::min(wait.deadlineMs, now + kQuietMs - quietMs) : wait.deadlineMs);
+        return false;
+      }
+      if (blind || (changed && !listChanged && wait.unsure)) {
+        result.effect = "unknown";
+      } else if (changed) {
+        result.effect = "changed";
+      }
+      done.emplace_back(std::move(wait.reply), std::move(result));
+      return true;
+    });
+    if (m_timer != nullptr) {
+      const uint64_t wait = next > now ? next - now : 1;
+      wl_event_source_timer_update(
+          m_timer,
+          m_waits.empty() ? 0 : static_cast<int>(std::clamp<uint64_t>(wait, 1, std::numeric_limits<int>::max()))
+      );
+    }
+    for (auto& [reply, result] : done) {
+      reply(idl::Outcome(idl::write(result)));
+    }
+  }
+
+} // namespace andromeda

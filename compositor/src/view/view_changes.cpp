@@ -12,7 +12,7 @@ namespace andromeda {
 
   namespace {
     // A reader that has not asked for this long gets the whole window next time.
-    constexpr uint64_t kForgetNs = 60'000'000'000;
+    constexpr uint64_t kForgetNs = 600'000'000'000;
     constexpr uint64_t kNsPerMs = 1'000'000;
 
     // `surface` in the content box of `root`'s window; empty when it is hidden or belongs to a popup.
@@ -39,12 +39,13 @@ namespace andromeda {
   View::ChangeReport View::observeChanges(uint64_t since) {
     const uint64_t now = monotonicNsec();
     if (m_observed == nullptr) {
-      m_observed = std::make_unique<ObservedChanges>(
-          ObservedChanges{.map = agent::ChangeMap(m_observedRev), .popups = {}, .askedNs = now, .changedNs = now}
-      );
+      m_observed = std::make_unique<ObservedChanges>(ObservedChanges{
+          .map = agent::ChangeMap(m_observedRev), .popups = {}, .dialogs = {}, .askedNs = now, .changedNs = now
+      });
     }
     m_observed->askedNs = now;
     noteChanges(nullptr);
+    noteDialogs();
     const wlr_box content = committedContentBox();
     std::vector<ChangeReport::Popup> popups;
     popups.reserve(m_observed->popups.size());
@@ -60,6 +61,28 @@ namespace andromeda {
             std::min<uint64_t>((now - std::min(now, m_observed->changedNs)) / kNsPerMs, std::numeric_limits<uint32_t>::max())
         ),
     };
+  }
+
+  bool View::placesHoldSince(uint64_t rev) {
+    noteChanges(nullptr);
+    if (m_observed == nullptr) {
+      return false;
+    }
+    noteDialogs();
+    return rev <= m_observed->map.rev() && rev >= std::max(m_observed->map.sizedRev(), m_observed->placedRev);
+  }
+
+  void View::noteDialogs() {
+    std::vector<const View*> dialogs;
+    for (const auto& view : m_server->views()) {
+      if (view->mapped() && view->shellParent() == this) {
+        dialogs.push_back(view.get());
+      }
+    }
+    if (dialogs != m_observed->dialogs) {
+      m_observed->dialogs = std::move(dialogs);
+      m_observed->placedRev = m_observed->map.touch();
+    }
   }
 
   void View::noteSurfaceBoxes() {
@@ -114,7 +137,7 @@ namespace andromeda {
         return false;
       }
       // What it covered shows now, and may have changed unseen.
-      m_observed->map.touch();
+      m_observed->placedRev = m_observed->map.touch();
       m_observed->map.mark(rectOf(popup.box));
       return true;
     });
@@ -128,8 +151,12 @@ namespace andromeda {
         m_observed->map.mark(rectOf(entry->box));
       }
       if (entry->rev == 0 || popup.surface == drawn || moved) {
+        const bool placed = entry->rev == 0 || moved;
         entry->box = popup.box;
         entry->rev = m_observed->map.touch();
+        if (placed) {
+          m_observed->placedRev = entry->rev;
+        }
       }
     }
   }

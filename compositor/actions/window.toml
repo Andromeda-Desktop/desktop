@@ -86,6 +86,76 @@ sensitive = false
 late = true
 internal = true
 
+[[type]]
+name = "InputResult"
+fields = [
+  { name = "effect", type = "string", description = "changed: the window drew or a window opened or closed; none: nothing did; unknown: cannot tell" },
+  { name = "rev", type = "optional<i64>", description = "of the window afterwards; null when it is gone" },
+  { name = "opened", type = "list<Window>", description = "windows that opened since the input" },
+  { name = "closed", type = "list<id>", description = "windows that closed since the input" },
+]
+
+[[action]]
+name = "window.point"
+description = "Click, drag, scroll or move the pointer in a window of an agent's own desktop, then say what it did."
+args = [
+  { name = "id", type = "id", description = "window id", example = "w1" },
+  { name = "rev", type = "i64", description = "of the look the places come from", example = "12" },
+  { name = "sent_ms", type = "i64", description = "CLOCK_BOOTTIME when it was sent; an old call is dropped", example = "0" },
+  { name = "kind", type = "string", description = "click, drag, scroll or move", example = "click" },
+  { name = "x", type = "i64", description = "in the window's content, in logical pixels", example = "40" },
+  { name = "y", type = "i64", example = "20" },
+  { name = "button", type = "optional<string>", description = "left (default), right or middle" },
+  { name = "count", type = "optional<u32>", description = "clicks in a row, 1 to 3" },
+  { name = "with", type = "optional<string>", description = "modifiers held meanwhile, as ctrl+shift" },
+  { name = "to_x", type = "optional<i64>", description = "where a drag ends" },
+  { name = "to_y", type = "optional<i64>" },
+  { name = "right", type = "optional<i64>", description = "wheel notches to the right; negative goes left" },
+  { name = "down", type = "optional<i64>", description = "wheel notches down; negative goes up" },
+  { name = "settle_ms", type = "optional<u32>", description = "answer once the window is quiet, at most this long, up to 8000" },
+]
+result = "InputResult"
+permission = "input"
+reversible = false
+sensitive = false
+late = true
+internal = true
+
+[[action]]
+name = "window.type"
+description = "Type text into a window of an agent's own desktop, then say what it did."
+args = [
+  { name = "id", type = "id", description = "window id", example = "w1" },
+  { name = "rev", type = "i64", description = "as for window.point", example = "12" },
+  { name = "sent_ms", type = "i64", description = "as for window.point", example = "0" },
+  { name = "text", type = "string", description = "at most 4000 characters; a newline is Enter", example = "hello" },
+  { name = "settle_ms", type = "optional<u32>", description = "as for window.point" },
+]
+result = "InputResult"
+permission = "input"
+reversible = false
+sensitive = false
+late = true
+internal = true
+
+[[action]]
+name = "window.press"
+description = "Press a key or chord in a window of an agent's own desktop, then say what it did."
+args = [
+  { name = "id", type = "id", description = "window id", example = "w1" },
+  { name = "rev", type = "i64", description = "as for window.point", example = "12" },
+  { name = "sent_ms", type = "i64", description = "as for window.point", example = "0" },
+  { name = "keys", type = "string", description = "as Return, ctrl+s or ctrl+shift+t", example = "ctrl+s" },
+  { name = "count", type = "optional<u32>", description = "times in a row, 1 to 50" },
+  { name = "settle_ms", type = "optional<u32>", description = "as for window.point" },
+]
+result = "InputResult"
+permission = "input"
+reversible = false
+sensitive = false
+late = true
+internal = true
+
 [[action]]
 name = "window.list"
 description = "List the mapped windows."

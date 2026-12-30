@@ -41,6 +41,8 @@ namespace andromeda::agent {
     std::uint64_t touch() { return ++m_rev; }
 
     [[nodiscard]] std::uint64_t rev() const { return m_rev; }
+    // The revision that gave the window its present size.
+    [[nodiscard]] std::uint64_t sizedRev() const { return m_sizedRev; }
     [[nodiscard]] Changes since(std::uint64_t rev) const;
 
   private:

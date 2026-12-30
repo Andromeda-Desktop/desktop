@@ -815,6 +815,7 @@ namespace andromeda {
     void presentUtility(View& view, Workspace& target);
     // Takes the assist pointer off the seat once neither mouse keys nor hover to click is on.
     void retireAssistPointer();
+    friend class AgentInput;
     friend class AssistKeyboard;
     friend class AssistPointer;
     friend class EisInput;

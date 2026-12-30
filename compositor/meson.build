@@ -1268,6 +1268,7 @@ core_sources = files(
   'src/provider/provider.cpp',
   'src/provider/handlers.cpp',
   'src/provider/late_replies.cpp',
+  'src/provider/agent_input.cpp',
 )
 
 andromeda_core_deps = [
