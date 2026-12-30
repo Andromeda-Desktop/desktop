@@ -14,6 +14,7 @@
 #include "policy/server_requests.h"
 #include "seat/keybinds.h"
 #include "settings/keybind_parse.h"
+#include "surface/client_protocols.h"
 #include "surface/dsk_surface.h"
 #include "wlr.h"
 #include "workspace/workspace.h"
