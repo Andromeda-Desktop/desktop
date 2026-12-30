@@ -6,6 +6,7 @@
 #include "i18n/i18n.h"
 #include "shell/agents/agent_access_panel.h"
 #include "shell/agents/agent_panel.h"
+#include "shell/settings/agents_model.h"
 
 #include <memory>
 #include <utility>
@@ -34,14 +35,40 @@ void Application::registerAgentPanels() {
         .stop = [this](const std::string& agent) { m_agentLink.send(agent, AgentLink::Event::Stop); },
         .pictures = [this](const std::string& agent, int maxPixels, std::function<void(std::string)> got) {
           if (agent.empty()) {
-            m_agentLink.unwatch();
+            m_agentLink.unwatch(AgentPanel::kPanelId);
           } else {
-            m_agentLink.watch(agent, maxPixels, std::move(got));
+            m_agentLink.watch(AgentPanel::kPanelId, agent, maxPixels, std::move(got));
           }
         },
     });
     m_agentPanel = panel.get();
     return panel;
+  });
+  m_settingsWindow.setAgents([this](std::function<void()> changed, std::function<void()> ticked) {
+    static constexpr std::string_view kViewer = "settings";
+    return std::make_unique<AgentsModel>(
+        AgentsModel::Hooks{
+            .list = [this]() -> const agents::List& { return m_agentLink.list(); },
+            .pause = [this](const std::string& agent, bool pause) {
+              m_agentLink.send(agent, pause ? AgentLink::Event::Pause : AgentLink::Event::Resume);
+            },
+            .stop = [this](const std::string& agent) { m_agentLink.send(agent, AgentLink::Event::Stop); },
+            .watch = [this] {
+              m_panelManager.openPanel(AgentPanel::kPanelId, PanelOpenRequest{.context = AgentPanel::kWatchContext});
+            },
+            .pictures = [this](const std::string& agent, int maxPixels, std::function<void(std::string)> got) {
+              if (agent.empty()) {
+                m_agentLink.unwatch(kViewer);
+              } else {
+                m_agentLink.watch(kViewer, agent, maxPixels, std::move(got));
+              }
+            },
+            .ask = [this](const std::string& request, std::function<void(std::string_view)> answered) {
+              m_agentLink.ask(request, std::move(answered));
+            },
+        },
+        std::move(changed), std::move(ticked)
+    );
   });
 }
 
@@ -50,6 +77,7 @@ void Application::onAgentsChanged() {
   if (m_agentPanel != nullptr) {
     m_agentPanel->refresh();
   }
+  m_settingsWindow.onAgentsChanged();
   syncAgentQuestion();
 }
 

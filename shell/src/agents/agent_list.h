@@ -51,5 +51,6 @@ namespace agents {
   [[nodiscard]] std::optional<List> parseList(std::string_view line, std::chrono::steady_clock::time_point now);
 
   [[nodiscard]] std::string_view scopeName(Scope scope);
+  [[nodiscard]] std::optional<Scope> scopeFromName(std::string_view name);
 
 } // namespace agents

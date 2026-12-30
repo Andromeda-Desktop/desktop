@@ -20,6 +20,7 @@ class Renderer;
 class AgentPanel final : public Panel {
 public:
   static constexpr auto kPanelId = "agent";
+  static constexpr std::string_view kWatchContext = "watch"; // opens it with the large picture
 
   struct Hooks {
     std::function<const agents::List&()> list;

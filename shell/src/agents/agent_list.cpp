@@ -110,4 +110,6 @@ namespace agents {
     return std::ranges::find(kScopes, scope, &std::pair<std::string_view, Scope>::second)->first;
   }
 
+  std::optional<Scope> scopeFromName(std::string_view name) { return named(kScopes, name); }
+
 } // namespace agents

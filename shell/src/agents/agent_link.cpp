@@ -1,8 +1,10 @@
 #include "agents/agent_link.h"
 
+#include "core/deferred_call.h"
 #include "core/log.h"
 #include "protocols/xdg_dirs.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -40,6 +42,16 @@ namespace {
     return bytes;
   }
 
+  ipc::Fd connectToService() {
+    const std::string runtime = xdg::runtimeDir();
+    if (runtime.empty()) {
+      return {};
+    }
+    return ipc::connectTo(
+        runtime + "/andromeda-agentd.sock", std::chrono::steady_clock::now() + kDeadline, SOCK_STREAM | SOCK_NONBLOCK
+    );
+  }
+
 } // namespace
 
 AgentLink::AgentLink(std::function<void()> changed) : m_changed(std::move(changed)) {}
@@ -48,13 +60,7 @@ bool AgentLink::connect() {
   if (m_fd) {
     return true;
   }
-  const std::string runtime = xdg::runtimeDir();
-  if (runtime.empty()) {
-    return false;
-  }
-  m_fd = ipc::connectTo(
-      runtime + "/andromeda-agentd.sock", std::chrono::steady_clock::now() + kDeadline, SOCK_STREAM | SOCK_NONBLOCK
-  );
+  m_fd = connectToService();
   if (!m_fd) {
     kLog.warn("the agent service does not answer");
     return false;
@@ -92,15 +98,58 @@ void AgentLink::allow(
   write(line.dump());
 }
 
-void AgentLink::watch(const std::string& agent, int maxPixels, std::function<void(std::string)> got) {
-  m_picture = std::move(got);
-  write(nlohmann::json{{"op", "pictures"}, {"agent", agent}, {"max_pixels", maxPixels}}.dump());
+void AgentLink::watch(
+    std::string_view viewer, const std::string& agent, int maxPixels, std::function<void(std::string)> got
+) {
+  std::erase_if(m_viewers, [&](const Viewer& other) { return other.name == viewer; });
+  m_viewers.push_back({.name = std::string(viewer), .agent = agent, .maxPixels = maxPixels, .got = std::move(got)});
+  askPictures();
 }
 
-void AgentLink::unwatch() {
-  if (m_picture) {
-    m_picture = nullptr;
+void AgentLink::unwatch(std::string_view viewer) {
+  if (std::erase_if(m_viewers, [&](const Viewer& other) { return other.name == viewer; }) > 0) {
+    askPictures();
+  }
+}
+
+void AgentLink::askPictures() {
+  if (m_viewers.empty()) {
     write(R"({"op":"pictures","agent":null})");
+  } else {
+    const Viewer& viewer = m_viewers.back();
+    write(nlohmann::json{{"op", "pictures"}, {"agent", viewer.agent}, {"max_pixels", viewer.maxPixels}}.dump());
+  }
+}
+
+void AgentLink::ask(const std::string& request, std::function<void(std::string_view reply)> answered) {
+  Question question{
+      .fd = connectToService(), .reader = std::make_unique<ipc::LineReader>(kLineCap), .answered = std::move(answered)
+  };
+  if (question.fd && ipc::writeAll(question.fd.get(), request + "\n", std::chrono::steady_clock::now() + kDeadline)) {
+    m_questions.push_back(std::move(question));
+    return;
+  }
+  kLog.warn("the agent service does not answer");
+  DeferredCall::callLater([answered = std::move(question.answered)] { answered({}); });
+}
+
+void AgentLink::readAnswers(const std::vector<pollfd>& fds, std::size_t startIdx) {
+  std::vector<std::pair<Question, std::string>> done;
+  for (std::size_t i = startIdx; i < fds.size(); ++i) {
+    const auto it = std::ranges::find(m_questions, fds[i].fd, [](const Question& q) { return q.fd.get(); });
+    if (fds[i].revents == 0 || it == m_questions.end()) {
+      continue;
+    }
+    (void)it->reader->readFrom(it->fd.get());
+    std::optional<std::string> line = it->reader->nextLine();
+    if (line.has_value() || it->reader->state() != ipc::LineReader::State::Reading) {
+      done.emplace_back(std::move(*it), std::move(line).value_or(std::string()));
+      m_questions.erase(it);
+    }
+  }
+  // Each may ask again.
+  for (const auto& [question, line] : done) {
+    question.answered(line);
   }
 }
 
@@ -114,7 +163,7 @@ void AgentLink::write(const std::string& line) {
 void AgentLink::close() {
   m_fd = {};
   m_reader.reset();
-  m_picture = nullptr;
+  m_viewers.clear();
   if (!std::exchange(m_list, {}).agents.empty()) {
     m_changed();
   }
@@ -133,8 +182,9 @@ void AgentLink::read(const std::string& line) {
   }
   if (const auto path = value.find("picture"); path != value.end() && path->is_string()) {
     std::string bytes = takeFile(path->get<std::string>());
-    if (m_picture && !bytes.empty()) {
-      m_picture(std::move(bytes));
+    if (!m_viewers.empty() && !bytes.empty()) {
+      const auto got = m_viewers.back().got; // it may stop watching
+      got(std::move(bytes));
     }
   } else if (value.value("ok", true) == false) {
     kLog.warn("the agent service refused an answer: {}", value["error"].dump());
@@ -145,9 +195,15 @@ void AgentLink::doAddPollFds(std::vector<pollfd>& fds) {
   if (m_fd) {
     fds.push_back({.fd = m_fd.get(), .events = POLLIN, .revents = 0});
   }
+  for (const Question& question : m_questions) {
+    fds.push_back({.fd = question.fd.get(), .events = POLLIN, .revents = 0});
+  }
 }
 
 void AgentLink::dispatch(const std::vector<pollfd>& fds, std::size_t startIdx) {
+  if (!m_questions.empty()) {
+    readAnswers(fds, startIdx);
+  }
   if (!m_fd || startIdx >= fds.size() || fds[startIdx].fd != m_fd.get() || fds[startIdx].revents == 0) {
     return;
   }

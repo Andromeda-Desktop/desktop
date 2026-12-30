@@ -81,6 +81,7 @@
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_selection_style.h"
 #include "shell/settings/settings_sidebar.h"
+#include "shell/settings/agents_model.h"
 #include "shell/settings/settings_window.h"
 #include "shell/settings/speaker_tuning.h"
 #include "shell/settings/vpn_page.h"
@@ -1090,6 +1091,9 @@ void SettingsWindow::releaseHiddenParts() {
   if (!pageHasPart("network") && m_vpnPage != nullptr) {
     m_vpnPage->hide();
   }
+  if (!pageHasPart("agents") && m_agents != nullptr) {
+    m_agents->hide();
+  }
   if (!pageHasPart("problems")) {
     m_crashRecords.reset();
   }
@@ -1709,6 +1713,7 @@ void SettingsWindow::rebuildSettingsContent() {
       addAutomationContent(scale);
       addServicesContent(scale, content);
       addAndroidContent(scale);
+      addAgentsContent(scale);
       if (detailOpen) {
         addWorkspacesContent(scale);
       }

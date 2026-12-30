@@ -1,5 +1,6 @@
 #include "scripting/plugins_config.h"
 #include "shell/settings/settings_window.h"
+#include "shell/settings/agents_model.h"
 #include "shell/settings/settings_window_setup.h"
 
 #include "auth/biometric_enrollment.h"
@@ -78,7 +79,7 @@ namespace {
   constexpr float kWindowOutputFraction = 0.66F;
   // The sidebar shows every name at this size.
   constexpr float kWindowWidth = 1160.0F;
-  constexpr float kWindowHeight = 888.0F;
+  constexpr float kWindowHeight = 922.0F;
   constexpr float kWindowRoom = 0.92F; // of the output
   constexpr float kWindowMinWidth = 360.0F;
   constexpr float kWindowMinHeight = 500.0F;
@@ -621,6 +622,13 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
   m_surface->setRenderContext(m_renderContext);
   m_surface->setPresenceChangedCallback([this](SurfacePresence presence) {
     syncPageHolds();
+    if (m_agents != nullptr && pageHasPart("agents")) {
+      if (presence != SurfacePresence::Shown) {
+        m_agents->hide();
+      } else {
+        onAgentsPageChanged();
+      }
+    }
     // A window that is not drawn steps no animation, so the microphone check ends here.
     if (presence != SurfacePresence::Shown && m_soundPage.microphone != nullptr) {
       m_soundPage.stopMicrophone();
@@ -796,6 +804,9 @@ void SettingsWindow::destroyWindow() {
   syncPageHolds();
   leavePrivacy();
   leaveSignIn();
+  if (m_agents != nullptr) {
+    m_agents->hide();
+  }
   if (!m_newUser.busy) {
     clearNewUser();
   }
@@ -977,6 +988,10 @@ void SettingsWindow::prepareFrame(bool needsUpdate, bool needsLayout) {
   if (needsUpdate && m_modalHost.isOpen()) {
     UiPhaseScope updatePhase(UiPhase::Update);
     m_modalHost.update(renderer);
+  }
+  if (needsUpdate) {
+    UiPhaseScope updatePhase(UiPhase::Update);
+    updateAgentAtWork(renderer);
   }
 
   // Rebuild the entire scene only on first build or when something explicitly

@@ -9,6 +9,7 @@
 #include "shell/settings/settings_content_gestures.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pages.h"
+#include "shell/settings/settings_when.h"
 #include "time/time_format.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
@@ -302,39 +303,6 @@ namespace settings {
       std::vector<std::size_t> records; // newest first
     };
 
-    std::tm localDay(std::time_t time) {
-      std::tm day{};
-      localtime_r(&time, &day);
-      return day;
-    }
-
-    std::string dayCaption(std::time_t time, std::time_t now) {
-      const std::tm day = localDay(time);
-      const auto isDaysAgo = [&](int days) {
-        std::tm then = localDay(now);
-        then.tm_mday -= days;
-        std::mktime(&then);
-        return then.tm_year == day.tm_year && then.tm_yday == day.tm_yday;
-      };
-      if (isDaysAgo(0)) {
-        return i18n::tr("settings.changes.today");
-      }
-      if (isDaysAgo(1)) {
-        return i18n::tr("settings.changes.yesterday");
-      }
-      const bool thisWeek = now - time < 6 * 24 * 3600;
-      std::array<char, 48> text{};
-      std::strftime(text.data(), text.size(), thisWeek ? "%A" : "%B", &day);
-      return thisWeek ? std::string(text.data()) : std::format("{} {}", day.tm_mday, text.data());
-    }
-
-    std::string clockText(std::time_t time) {
-      const std::tm day = localDay(time);
-      std::array<char, 16> text{};
-      std::strftime(text.data(), text.size(), "%H:%M", &day);
-      return text.data();
-    }
-
   } // namespace
 
   std::string settingShownText(const SettingEntry& entry) {
@@ -415,7 +383,7 @@ namespace settings {
         continue;
       }
       ++listed;
-      std::string caption = dayCaption(static_cast<std::time_t>(ctx.records[i].time), ctx.now);
+      std::string caption = when::day(static_cast<std::time_t>(ctx.records[i].time), ctx.now);
       if (days.empty() || days.back().caption != caption) {
         days.push_back({.caption = std::move(caption)});
       }
@@ -446,7 +414,7 @@ namespace settings {
           const std::string more = i18n::trp("settings.changes.others", static_cast<long>(text.others));
           place = place.empty() ? more : i18n::tr("settings.changes.place-and-others", "page", place, "others", more);
         }
-        const std::string when = clockText(static_cast<std::time_t>(record.time));
+        const std::string when = when::clock(static_cast<std::time_t>(record.time));
         place = place.empty() ? when : place + " · " + when;
         Flex* row = page_rows::addTwoLineRow(card, {}, text.title, std::move(place), ctx.scale);
         row->setRadius(Style::scaledRadiusMd(ctx.scale));

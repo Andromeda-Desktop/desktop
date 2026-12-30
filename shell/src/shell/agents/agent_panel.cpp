@@ -2,7 +2,7 @@
 
 #include "core/deferred_call.h"
 #include "i18n/i18n.h"
-#include "shell/live_activity.h"
+#include "shell/agents/agent_text.h"
 #include "shell/panel/panel_manager.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
@@ -23,7 +23,6 @@ namespace {
   constexpr float kLargeWidth = 800.0F;
   constexpr float kPictureRatio = 9.0F / 16.0F;
   const float& kPadding = Tokens::spaceP12;
-  constexpr std::string_view kWatchContext = "watch";
 
   std::unique_ptr<Label> words(Label** out, std::string text, const Tokens::Type& type, FontWeight weight, ColorRole color,
                                float scale) {
@@ -37,29 +36,6 @@ namespace {
         .maxLines = 1,
         .ellipsize = TextEllipsize::End,
     });
-  }
-
-  std::string scopeText(const agents::Agent& agent) {
-    switch (*agent.scope) {
-    case agents::Scope::Separate: return i18n::tr("agents.card.separate");
-    case agents::Scope::Windows: return i18n::tr("agents.card.windows");
-    case agents::Scope::All: return i18n::tr("agents.card.all");
-    }
-    std::unreachable();
-  }
-
-  // "Own desktop · Firefox · 4:12"; a paused agent says so in place of the app.
-  std::string statusText(const agents::Agent& agent) {
-    std::string text = scopeText(agent);
-    if (agent.state == agents::State::Paused) {
-      text += " · " + i18n::tr("agents.card.paused");
-    } else if (!agent.app.empty()) {
-      text += " · " + agent.app;
-    }
-    if (agent.since.has_value()) {
-      text += " · " + live_activity::elapsedText(*agent.since);
-    }
-    return text;
   }
 
 } // namespace
@@ -241,7 +217,7 @@ void AgentPanel::fillOthers() {
          .onClick = [this, id = agent.id] { DeferredCall::callLaterIfAlive(m_alive, [this, id] { select(id); }); },
          .hoverFill = colorSpecFromRole(ColorRole::Fill2)},
         words(nullptr, agent.name, Tokens::typeHeadline, FontWeight::SemiBold, ColorRole::Label1, scale),
-        words(nullptr, statusText(agent), Tokens::typeFootnote, FontWeight::Medium, ColorRole::Label2, scale)
+        words(nullptr, agents::statusText(agent, agent.app),Tokens::typeFootnote, FontWeight::Medium, ColorRole::Label2, scale)
     ));
   }
   showOthers();
@@ -274,7 +250,7 @@ void AgentPanel::doUpdate(Renderer& renderer) {
     return;
   }
   m_name->setText(agent->name);
-  m_what->setText(statusText(*agent));
+  m_what->setText(agents::statusText(*agent, agent->app));
   m_watch->setText(i18n::tr(m_large ? "agents.card.smaller" : "agents.card.watch"));
   m_pause->setText(i18n::tr(agent->state == agents::State::Paused ? "agents.card.resume" : "agents.card.pause"));
   if (const std::string png = std::exchange(m_png, {}); !png.empty()) {

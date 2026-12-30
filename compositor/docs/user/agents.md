@@ -20,13 +20,22 @@ An agent cannot see into a window, click or type until you answer. The first tim
 
 A password manager, such as KeePassXC or Bitwarden, is never offered and never shown, whatever you choose. A password page in a browser is part of that browser's window, so do not share the browser while one is open.
 
-**Remember** keeps its own desktop as the answer for the program that runs the agent. Your own windows are asked for each time the agent starts.
+**Remember** keeps its own desktop as the answer for the program that runs the agent. Your own windows are asked for each time the agent starts. To be asked again, press **Ask Again** beside the program in **Settings › Agents**.
 
 While an agent has access, its symbol and time are in the clock's pill. Click them for a card that shows what it sees, with **Watch**, **Pause** and **Stop**. `Super+Ctrl+Esc` stops every agent at once, also while the screen is locked. **Resume** in the card lets one go on; a second press ends the hidden desktops with their apps.
 
-While the screen is locked, an agent cannot read your windows. One with its own desktop goes on.
+While the screen is locked, an agent cannot read your windows. One with its own desktop goes on, unless you turn on **Stop while the screen is locked** in **Settings › Agents**. It is then paused, and you resume it after you unlock.
+
+To refuse every agent without a question, turn off **Agents may ask to use this desktop** there. This also stops the agents at work.
 
 > This guards against mistakes, not against a hostile program: an agent runs as you, so apps it opens and commands it runs in its own terminal can change your files. Scripts and `andromeda act` are not asked about: they can list, focus, move and close windows and switch workspaces, but not see into a window, click or type.
+
+## See what an agent did
+
+**Settings › Agents** lists every agent of the last seven days with the apps it used. Open one to see its steps, in order, with a small picture of the window before and after each. The list is only on this computer, and **Delete All** removes it at once.
+
+- Text that the agent typed is kept as a number of characters. A picture can still show it, as can a window's title.
+- The first 500 steps of an agent are kept, with at most 200 pictures.
 
 ## Connect an agent
 
