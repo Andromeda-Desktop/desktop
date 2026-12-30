@@ -1,4 +1,5 @@
 #include "render/core/image_source_log.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <print>
@@ -15,7 +16,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(image_source_log) {
   bool ok = true;
 
   ok = check(ImageSourceLog::describe("/tmp/icon.png") == "/tmp/icon.png", "regular paths should pass through") && ok;

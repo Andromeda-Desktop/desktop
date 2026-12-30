@@ -1,8 +1,9 @@
 // Which outputs a plugin draws the wallpaper of, and that they come back when the plugin goes.
 #include "shell/wallpaper/external_outputs.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
-int main() {
+TEST_MAIN(wallpaper_external_outputs) {
   wallpaper::ExternalOutputs outputs;
   TEST_CHECK(outputs.claim(1, "DP-1") && !outputs.claim(1, "DP-1") && outputs.claim(1, "eDP-1"));
   TEST_CHECK(outputs.contains("DP-1") && !outputs.contains("DP-2"));

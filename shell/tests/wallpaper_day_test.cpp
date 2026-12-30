@@ -1,11 +1,12 @@
 // The parts of the day around the sun, and the picture each shows.
 #include "shell/wallpaper/wallpaper_day.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "wallpaper/wallpaper_settings.h"
 
 using wallpaper::DayPart;
 
-int main() {
+TEST_MAIN(wallpaper_day) {
   constexpr day_night_schedule::SunTimes kSun{.sunrise = 6 * 60 + 50, .sunset = 17 * 60 + 15};
   const auto part = [&](int hour, int minute) { return wallpaper::dayTime(hour * 60 + minute, kSun).part; };
   TEST_CHECK(part(6, 19) == DayPart::Night && part(6, 20) == DayPart::Morning);

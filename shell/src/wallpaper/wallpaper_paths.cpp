@@ -3,16 +3,12 @@
 #include "config/config_types.h"
 #include "config/output_selector.h"
 #include "config/theme_settings.h"
+#include "core/files/wallpaper_library.h"
 #include "util/file_utils.h"
 #include "wallpaper/wallpaper_settings.h"
 
 #include <filesystem>
 #include <system_error>
-
-namespace {
-  // Installed by the andromeda-wallpapers package (pkg/wallpapers).
-  constexpr const char* kPackagedWallpaperDirectory = "/usr/share/backgrounds/andromeda";
-} // namespace
 
 ThemeMode wallpaper::effectiveThemeMode(ThemeMode mode, bool isLight) noexcept {
   if (mode == ThemeMode::Auto) {
@@ -60,8 +56,8 @@ std::string wallpaper::resolveGlobalWallpaperDirectory(const WallpaperConfig& co
     return config.directory;
   }
   std::error_code ec;
-  if (std::filesystem::is_directory(kPackagedWallpaperDirectory, ec)) {
-    return kPackagedWallpaperDirectory;
+  if (const auto packaged = wallpaper_library::packagedDirectory(); std::filesystem::is_directory(packaged, ec)) {
+    return packaged.string();
   }
   return FileUtils::defaultPicturesDirectory().string();
 }

@@ -3,8 +3,9 @@
 #include "shell/live_activity/stats_pick.h"
 
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
-int main() {
+TEST_MAIN(stats_pick) {
   using namespace stats_pick;
   using Keys = std::vector<std::string>;
   using Metrics = std::vector<Metric>;

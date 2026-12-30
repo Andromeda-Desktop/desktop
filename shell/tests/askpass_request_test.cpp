@@ -3,6 +3,7 @@
 #include "shell/polkit/askpass_broker.h"
 #include "shell/polkit/askpass_request.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <nlohmann/json.hpp>
 
@@ -129,7 +130,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(askpass_request) {
   using namespace std::string_literals;
   const fs::path tmp = makeTempDir();
   const fs::path cwd = tmp / "work dir";

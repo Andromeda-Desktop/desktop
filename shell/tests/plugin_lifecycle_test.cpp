@@ -12,6 +12,7 @@
 #include "scripting/script_runtime.h"
 #include "tests/async_file_wait.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "widgets/plugin_setting_specs.h"
 
 #include <algorithm>
@@ -81,7 +82,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(plugin_lifecycle) {
   scripting::ScriptApiContext api;
   bool ok = true;
 

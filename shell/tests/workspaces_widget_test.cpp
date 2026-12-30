@@ -3,6 +3,7 @@
 #include "ui/controls/lens_track.h"
 #include "shell/bar/widgets/workspaces_widget.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cmath>
 #include <string>
@@ -45,7 +46,7 @@ namespace {
   bool near(float a, float b) { return std::fabs(a - b) < 0.01F; }
 } // namespace
 
-int main() {
+TEST_MAIN(workspaces_widget) {
   // A name cut short by max_label_chars is recoverable on hover.
   TEST_CHECK(WorkspacesWidgetTestAccess::tooltip("client portal", "cli", true) == "client portal");
   // A pill that already spells out the whole name has nothing to add.

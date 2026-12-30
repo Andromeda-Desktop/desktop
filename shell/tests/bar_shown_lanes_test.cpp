@@ -5,10 +5,11 @@
 #include "shell/settings/bar_shown_lanes.h"
 #include "shell/bar/bar_widget_registry.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 
-int main() {
+TEST_MAIN(bar_shown_lanes) {
   using namespace settings;
   using island_lanes::kCenter;
   using island_lanes::kEnd;

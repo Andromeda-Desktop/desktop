@@ -1,5 +1,6 @@
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cstdio>
@@ -39,7 +40,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(input_area) {
   bool ok = true;
 
   {

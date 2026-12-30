@@ -1,4 +1,5 @@
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "shell/auth/auth_layout.h"
 
 #include <algorithm>
@@ -39,7 +40,7 @@ namespace {
 } // namespace
 
 // Boxes against .agent/mockups/lockscreen.html section 1 (1280 x 800, scale 1), within 4 px.
-int main() {
+TEST_MAIN(auth_layout) {
   {
     const AuthPlacement p = placeAuth({.sw = 1280, .sh = 800, .scale = 1, .media = true, .chips = true});
     TEST_CHECK(near(p.date.y, 172));

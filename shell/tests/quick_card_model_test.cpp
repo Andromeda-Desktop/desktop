@@ -1,5 +1,6 @@
 #include "shell/shortcuts/shortcut_registry.h"
 #include "shell/desktop/cards/quick_card_model.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <string>
@@ -31,7 +32,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(quick_card_model) {
   using desktop_cards::quickFace;
   bool ok = true;
 

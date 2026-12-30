@@ -1,6 +1,7 @@
 // Model test for ThemeController (theme-engine STORES.md I1, I5): random selects, accent source changes, theme file
 // edits and overrides edits, each watch notification delivered late or never, against an oracle of the same disk.
 #include "theme/theme_controller.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <array>
@@ -243,7 +244,7 @@ tokens = ["component.window.card_radius"]
 
 } // namespace
 
-int main() {
+TEST_MAIN(theme_controller_model) {
   const auto vocabulary = *parseThemeVocabulary(kVocabulary);
   std::mt19937 rng(20261128);
   for (int sequence = 0; sequence < 3000 && g_ok; ++sequence) {

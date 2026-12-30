@@ -1,4 +1,5 @@
 #include "config/legacy_home_move.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -128,7 +129,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(legacy_home_move) {
   bool ok = movesLegacyOnly();
   ok = leavesNewOnly() && ok;
   ok = keepsNewWhenBoth() && ok;

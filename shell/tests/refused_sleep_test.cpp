@@ -1,7 +1,8 @@
 #include "idle/refused_sleep.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
-int main() {
+TEST_MAIN(refused_sleep) {
   const IdleActionRequest suspend{.kind = IdleActionKind::LockAndSuspend, .command = {}};
 
   // A backup blocks the idle sleep; it runs once, when the backup is done.

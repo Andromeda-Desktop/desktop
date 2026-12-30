@@ -1,4 +1,5 @@
 #include "scripting/plugin_source_locks.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cstdio>
@@ -18,7 +19,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(plugin_source_locks) {
   bool ok = true;
 
   {

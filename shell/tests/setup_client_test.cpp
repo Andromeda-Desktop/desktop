@@ -2,6 +2,7 @@
 #include "core/process/async_process_manager.h"
 #include "shell/setup/setup_client.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -218,7 +219,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(setup_client) {
   listIsRead();
   ownFilesAreRead();
   exportPreviewIsRead();
@@ -232,4 +233,5 @@ int main() {
   onlyTheNewestAnswerArrives(folder);
   aMissingHelperIsAnError(folder);
   std::filesystem::remove_all(folder);
+  return 0;
 }

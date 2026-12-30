@@ -1,6 +1,7 @@
 // A switch made anew while it travels goes on from where the old one stood, and one with another key does not move.
 #include "render/scene/input_area.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/controls/control_motion.h"
 
 #include <chrono>
@@ -17,7 +18,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(control_motion) {
   AnimationManager animations;
   Node page;
   page.setAnimationManager(&animations);

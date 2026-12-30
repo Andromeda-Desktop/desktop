@@ -1,6 +1,7 @@
 #include "ipc/ipc_poll_source.h"
 #include "ipc/ipc_service.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <nlohmann/json.hpp>
 
@@ -91,7 +92,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(ipc_service) {
   const auto runtimeDir = makeTempDir();
   TEST_CHECK(!runtimeDir.empty());
   constexpr const char* kWaylandDisplay = "noctalia-ipc-service-test";

@@ -1,5 +1,6 @@
 #include "system/background_activity.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <string>
 
@@ -32,7 +33,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(background_activity) {
   const BackgroundContext ctx = context();
   using Finding = BackgroundVerdict::Finding;
 

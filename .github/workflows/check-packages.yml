@@ -18,7 +18,7 @@ permissions:
   packages: read
 
 concurrency:
-  group: check-packages-${{ github.event_name }}-${{ github.ref }}
+  group: check-packages-${{ github.event_name }}-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.run_attempt > 1 && github.run_id || '' }}
   # On main a run that started ends: a release waits for it (tools/release-ready.sh).
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 

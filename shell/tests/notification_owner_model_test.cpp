@@ -1,5 +1,6 @@
 #include "notification/notification_manager.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -118,7 +119,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(notification_owner_model) {
   for (std::uint32_t seed = 1; seed <= 20; ++seed) {
     TEST_CHECK(runSeed(seed));
   }

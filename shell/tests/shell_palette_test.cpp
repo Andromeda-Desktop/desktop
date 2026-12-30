@@ -7,6 +7,7 @@
 #include "theme/toolkit_theme_files.h"
 #include "theme/shell_palette.h"
 #include "ui/style.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <array>
@@ -186,7 +187,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(shell_palette) {
   bool ok = checkOlivePalettesClamp();
   ok = checkHighContrast() && ok;
   ok = checkSingleModePalette() && ok;
