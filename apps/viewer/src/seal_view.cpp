@@ -89,6 +89,24 @@ namespace viewer {
       }
       return keys::Fault::None;
     }
+
+    // Undoes a removal; `bytes` stay until the certificate is on the disk again. `shown` runs once it is.
+    void putBack(const std::string& id, const std::shared_ptr<std::string>& bytes,
+                 const std::function<void(std::string, std::string, std::function<void()>)>& toast,
+                 const std::function<void()>& shown) {
+      andromeda::runFileOpAsync(
+          [id, bytes] { return keys::restore(id, *bytes); },
+          [id, bytes, toast, shown](bool ok) {
+            if (ok) {
+              util::secureWipe(*bytes);
+              shown();
+              return;
+            }
+            toast(i18n::tr("viewer.seal.not-put-back"), i18n::tr("viewer.commands.undo"),
+                  [id, bytes, toast, shown] { putBack(id, bytes, toast, shown); });
+          }
+      );
+    }
   } // namespace
 
   std::string sealTime(std::int64_t seconds, bool shortly) {
@@ -440,11 +458,12 @@ namespace viewer {
     auto bytes = std::make_shared<std::string>(keys::remove(key.id));
     load();
     m_host.toast(i18n::tr("viewer.seal.removed", "name", key.name), i18n::tr("viewer.commands.undo"),
-                 [this, id = key.id, bytes, alive = std::weak_ptr<bool>(m_alive)] {
-                   (void)keys::restore(id, std::exchange(*bytes, {}));
-                   if (!alive.expired()) {
-                     load(id);
-                   }
+                 [this, id = key.id, bytes, toast = m_host.toast, alive = std::weak_ptr<bool>(m_alive)] {
+                   putBack(id, bytes, toast, [this, id, alive] {
+                     if (!alive.expired()) {
+                       load(id);
+                     }
+                   });
                  });
   }
 
@@ -472,7 +491,10 @@ namespace viewer {
             wrong(*made);
             return;
           }
-          keys::use(m_chosen);
+          andromeda::runFileOpAsync([id = m_chosen] {
+            keys::use(id);
+            return true;
+          });
           where();
         });
   }

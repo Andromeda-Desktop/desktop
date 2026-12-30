@@ -61,7 +61,8 @@ namespace viewer::annot {
   // The saved signatures, the one used last first. A signature of an older Viewer moves in with them.
   [[nodiscard]] std::vector<std::filesystem::path> signatures();
   [[nodiscard]] std::optional<Signature> loadSignature(const std::filesystem::path& path);
-  // Keeps the picture and makes it the one used last; empty when it could not be written.
+  // Keeps the picture and makes it the one used last; empty when it could not be written. It waits for the disk, so
+  // it belongs off the loop.
   std::filesystem::path saveSignature(const Signature& image);
   void useSignature(const std::filesystem::path& path); // the one used last
   void removeSignature(const std::filesystem::path& path);

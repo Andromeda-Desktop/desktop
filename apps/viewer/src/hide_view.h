@@ -74,6 +74,7 @@ namespace viewer {
     void take(const std::string& text); // hides them everywhere
     void hideForGood();
     [[nodiscard]] bool working() const noexcept { return m_working; }
+    [[nodiscard]] bool picked() const { return !m_list.boxes().empty(); } // places someone chose to hide
 
   private:
     struct Ask {

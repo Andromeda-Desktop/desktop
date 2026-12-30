@@ -1,6 +1,7 @@
 #include "watch_history.h"
 
 #include "folder_queue.h"
+#include "protocols/json_unknown_keys.h"
 
 #include <algorithm>
 #include <cctype>
@@ -26,30 +27,47 @@ WatchHistory WatchHistory::parse(const nlohmann::json& saved) {
     return out;
   }
   for (const nlohmann::json& one : saved) {
+    bool read = false;
     try {
       Entry entry{.path = one.at("path").get<std::string>(), .position = one.value("pos", 0.0), .length = one.value("length", 0.0),
                   .at = one.value("at", std::int64_t{0}), .done = one.value("done", false), .hidden = one.value("hidden", false)};
-      if (entry.path.starts_with('/') && std::isfinite(entry.position) && std::isfinite(entry.length)
-          && out.m_entries.size() < kMost && out.find(entry.path) == nullptr) {
-        out.m_entries.push_back(std::move(entry));
+      if (entry.path.starts_with('/') && std::isfinite(entry.position) && std::isfinite(entry.length)) {
+        read = true;
+        if (out.find(entry.path) == nullptr) {
+          entry.more = andromeda::unknownKeys(one, {"path", "pos", "length", "at", "done", "hidden"});
+          out.m_entries.push_back(std::move(entry));
+        }
       }
     } catch (const nlohmann::json::exception&) {
-      continue; // one damaged entry
+      read = false;
+    }
+    if (!read && one.is_object() && out.m_unread.size() < kMost) {
+      out.m_unread.push_back(one.dump());
     }
   }
   std::ranges::stable_sort(out.m_entries, std::ranges::greater{}, &Entry::at);
+  if (out.m_entries.size() > kMost) {
+    out.m_entries.resize(kMost);
+  }
   return out;
 }
 
 nlohmann::json WatchHistory::json() const {
   nlohmann::json out = nlohmann::json::array();
   for (const Entry& e : m_entries) {
-    out.push_back({{"path", e.path}, {"pos", e.position}, {"length", e.length}, {"at", e.at}, {"done", e.done}, {"hidden", e.hidden}});
+    out.push_back(andromeda::withKeys(
+        e.more, {{"path", e.path}, {"pos", e.position}, {"length", e.length}, {"at", e.at}, {"done", e.done}, {"hidden", e.hidden}}));
+  }
+  for (const std::string& entry : m_unread) {
+    out.push_back(nlohmann::json::parse(entry));
   }
   return out;
 }
 
 void WatchHistory::note(Entry entry) {
+  if (const Entry* known = find(entry.path); known != nullptr && entry.more.empty()) {
+    entry.more = known->more;
+  }
   forget(entry.path);
   const auto place = std::ranges::find_if(m_entries, [&](const Entry& e) { return e.at <= entry.at; });
   m_entries.insert(place, std::move(entry));

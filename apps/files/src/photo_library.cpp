@@ -22,7 +22,6 @@
 #include <iterator>
 #include <map>
 #include <sstream>
-#include <sys/stat.h>
 #include <system_error>
 #include <unordered_map>
 #include <unordered_set>
@@ -104,9 +103,7 @@ namespace {
       out += f.camera;
       out += '\n';
     }
-    if (writeStateFile(file, out)) {
-      ::chmod(file.c_str(), S_IRUSR | S_IWUSR); // it says where photos were taken
-    }
+    writeStateFile(file, out); // private, as it must be: it says where photos were taken
   }
 
   std::string fold(std::string_view text) {

@@ -1045,6 +1045,30 @@ background_opacity = 0.5
     TEST_CHECK(!std::filesystem::exists(home.copy));
   }
 
+  // What a newer version wrote about the grid or a widget stays through a save of this one.
+  void checkNewerKeysStay(const std::filesystem::path& root) {
+    std::string newer{kVersion2Overrides};
+    newer.replace(newer.find("schema_version = 2"), 18, "schema_version = 3");
+    newer.replace(newer.find("cell_size = 16"), 14, "cell_size = 16\nsnap = \"half\"");
+    newer.replace(newer.find("type = \"clock\""), 14, "type = \"clock\"\npinned = true\nsettings = { later = { a = 1 } }");
+    const Home home = makeHome(root, newer);
+    {
+      ConfigService config;
+      DesktopWidgetsConfig next = config.config().features.get<DesktopWidgetsConfig>();
+      TEST_CHECK(next.widgets.size() == 2);
+      next.widgets[0].enabled = false;
+      TEST_CHECK(widgets::setDesktopWidgetsState(config, next));
+      settleWrites();
+    }
+    const toml::table saved = toml::parse(readText(home.overrides));
+    const auto section = saved["desktop_widgets"];
+    const auto clock = section["widget"]["desktop-widget-0000000000000001"];
+    TEST_CHECK(clock["enabled"].value_or(true) == false);
+    TEST_CHECK(clock["pinned"].value_or(false));
+    TEST_CHECK(clock["settings"]["later"]["a"].value_or(0) == 1);
+    TEST_CHECK(section["grid"]["snap"].value_or(std::string()) == "half");
+  }
+
   // Random saves, failures and restarts over the real file: the copy is written once and equals the original.
   void checkFileModel(const std::filesystem::path& root) {
     for (unsigned seed = 1; seed <= 12; ++seed) {
@@ -1123,6 +1147,7 @@ TEST_MAIN(widget_layout) {
   checkCrashBetweenCopyAndSave(root);
   checkFailedSave(root);
   checkNewerFileIsKept(root);
+  checkNewerKeysStay(root);
   checkFileModel(root);
   removeTree(root);
   return 0;

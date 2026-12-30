@@ -104,10 +104,7 @@ namespace {
   }
 
   void writeState(const char* name, const std::string& value) {
-    // Synchronous: the greeter exits once the session starts.
-    if (!andromeda::writeFileReplacing(stateDir() / name, value + '\n')) {
-      kLog.warn("cannot write {}", (stateDir() / name).string());
-    }
+    andromeda::writeFileAsync(stateDir() / name, value + '\n');
   }
 
   std::atomic<bool> g_quit{false};

@@ -2522,6 +2522,7 @@
     "failed": "Recording failed",
     "export-failed": "Couldn't save the trimmed part",
     "disk-full": "The disk is almost full.",
+    "not-on-disk": "{file} could not be written to the disk.",
     "source-gone": "The window or screen is gone.",
     "outside-screen": "The area is not on a screen.",
     "leave-out-unavailable": "A window can't be left out yet."
@@ -8001,6 +8002,7 @@
       "route-nearby": "Devices nearby",
       "route-private": "Private network",
       "route-rest": "Everything else",
+      "rule-not-saved": "The VPN was added, but the choice to turn it on by itself could not be saved.",
       "save": "Save",
       "save-failed": "The VPN could not be saved.",
       "saved": "VPN",

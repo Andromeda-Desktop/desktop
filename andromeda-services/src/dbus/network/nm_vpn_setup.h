@@ -38,7 +38,7 @@ public:
 
   void checkAndAdd(const VpnDraft& draft, CheckCallbacks callbacks) override;
   void cancelCheck() override;
-  void addUnchecked(const VpnDraft& draft, Done done) override;
+  void addUnchecked(const VpnDraft& draft, Done done, std::function<void()> ruleNotSaved) override;
   void remove(const std::string& path, Done done) override;
   void change(const std::string& path, const VpnChange& change, Done done) override;
   void requestDetails(const std::string& path, std::function<void(std::optional<VpnDetails>)> done) override;

@@ -1402,7 +1402,7 @@ void ScreenshotService::encode(
 }
 
 void ScreenshotService::write(const std::filesystem::path& path, std::string bytes, std::function<void(bool ok)> done) {
-  andromeda::writeFileAsync(path, std::move(bytes), {}, std::move(done));
+  andromeda::writeFileAsync(path, std::move(bytes), andromeda::writeSynced, std::move(done));
 }
 
 std::optional<std::filesystem::path>

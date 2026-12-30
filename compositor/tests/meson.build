@@ -49,7 +49,7 @@ unit_tests = [
   ['first-map-launch-receipt', ['unit/first_map_launch_receipt.cpp'], []],
   ['document-open-roster', ['unit/document_open_roster.cpp'], []],
   ['document-peer-registration', ['unit/document_peer_registration.cpp'], [andromeda_core_dep]],
-  ['xdg-session-state', ['unit/xdg_session_state.cpp'], []],
+  ['xdg-session-state', ['unit/xdg_session_state.cpp'], [andromeda_core_dep]],
   ['gesture-physics', ['unit/gesture_physics.cpp'], []],
   ['gesture-choice', ['unit/gesture_choice.cpp'], []],
   ['pointer-shake', ['unit/pointer_shake.cpp'], []],

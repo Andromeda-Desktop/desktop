@@ -490,6 +490,7 @@
     "type-instead": "Type it instead",
     "remove": "Remove this signature",
     "removed": "Signature removed",
+    "not-saved": "The signature could not be saved",
     "clear": "Clear"
   },
   "seal": {
@@ -514,6 +515,7 @@
     "on-token": "On a token, from {issuer}",
     "remove": "Remove this certificate",
     "removed": "{name} removed",
+    "not-put-back": "The certificate could not be put back",
     "another": "Another one",
     "seal": "Seal a copy",
     "file-name": "{name} sealed",
@@ -583,6 +585,7 @@
     "show": "Show",
     "know": "I know this one",
     "know-about": "Shows it as known from now on",
+    "not-known": "It could not be marked as known",
     "before": "Show changes",
     "before-about": "Opens the file as it was then beside this one",
     "before-name": "{name} as sealed",

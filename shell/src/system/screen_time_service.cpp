@@ -21,7 +21,6 @@
 #include <ctime>
 #include <filesystem>
 #include <format>
-#include <fstream>
 #include <iomanip>
 #include <nlohmann/json.hpp>
 #include <optional>
@@ -664,6 +663,7 @@ void ScreenTimeService::clearAll() {
   m_currentDayKey.clear();
   ensureCurrentDayLocked(localNow());
   m_dirty = true;
+  m_file.removeCopies();
   save(true);
   if (m_enabled) {
     onFocusChange();
@@ -750,58 +750,64 @@ void ScreenTimeService::ensureCurrentDayLocked(std::chrono::system_clock::time_p
 }
 
 void ScreenTimeService::load() {
-  std::ifstream file(m_storagePath);
-  if (!file.is_open()) {
+  m_file = andromeda::StateFile(m_storagePath);
+  const auto text = m_file.read();
+  if (!text.has_value()) {
     return;
   }
 
   bool prunedStored = false;
+  bool whole = true;
+  // Takes a list of at most 24 numbers into the hours of a day.
+  const auto readHours = [&whole](const nlohmann::json& list, std::array<std::chrono::seconds, 24>& into) {
+    whole = whole && list.is_array() && list.size() <= into.size();
+    for (std::size_t hour = 0; list.is_array() && hour < std::min(list.size(), into.size()); ++hour) {
+      if (list[hour].is_number_integer()) {
+        into[hour] = std::chrono::seconds(list[hour].template get<std::int64_t>());
+      } else {
+        whole = false;
+      }
+    }
+  };
   try {
-    const auto json = nlohmann::json::parse(file);
+    const auto json = nlohmann::json::parse(*text);
     if (!json.is_object()) {
+      m_file.damaged("it is not a JSON object");
       return;
     }
     for (const auto& [dayKey, dayJson] : json.items()) {
       if (!dayJson.is_object()) {
+        whole = false;
         continue;
       }
       DayRecord record;
-      if (dayJson.contains("apps") && dayJson["apps"].is_object()) {
-        for (const auto& [appKey, seconds] : dayJson["apps"].items()) {
-          if (seconds.is_number_integer()) {
-            record.apps[appKey] = std::chrono::seconds(seconds.template get<std::int64_t>());
+      if (dayJson.contains("apps")) {
+        if (!dayJson["apps"].is_object()) {
+          whole = false;
+        } else {
+          for (const auto& [appKey, seconds] : dayJson["apps"].items()) {
+            if (seconds.is_number_integer()) {
+              record.apps[appKey] = std::chrono::seconds(seconds.template get<std::int64_t>());
+            } else {
+              whole = false;
+            }
           }
         }
       }
-      if (dayJson.contains("hourly") && dayJson["hourly"].is_array()) {
-        std::size_t hour = 0;
-        for (const auto& value : dayJson["hourly"]) {
-          if (hour >= record.hourly.size()) {
-            break;
-          }
-          if (value.is_number_integer()) {
-            record.hourly[hour] = std::chrono::seconds(value.template get<std::int64_t>());
-          }
-          ++hour;
-        }
+      if (dayJson.contains("hourly")) {
+        readHours(dayJson["hourly"], record.hourly);
       }
-      if (dayJson.contains("app_hourly") && dayJson["app_hourly"].is_object()) {
-        for (const auto& [appKey, bucketsJson] : dayJson["app_hourly"].items()) {
-          if (!bucketsJson.is_array()) {
-            continue;
-          }
-          auto buckets = std::array<std::chrono::seconds, 24>{};
-          std::size_t hour = 0;
-          for (const auto& value : bucketsJson) {
-            if (hour >= buckets.size()) {
-              break;
+      if (dayJson.contains("app_hourly")) {
+        if (!dayJson["app_hourly"].is_object()) {
+          whole = false;
+        } else {
+          for (const auto& [appKey, bucketsJson] : dayJson["app_hourly"].items()) {
+            auto buckets = std::array<std::chrono::seconds, 24>{};
+            readHours(bucketsJson, buckets);
+            if (bucketsJson.is_array()) {
+              record.appHourly.emplace(appKey, buckets);
             }
-            if (value.is_number_integer()) {
-              buckets[hour] = std::chrono::seconds(value.template get<std::int64_t>());
-            }
-            ++hour;
           }
-          record.appHourly.emplace(appKey, buckets);
         }
       }
       const std::size_t appsBefore = record.apps.size();
@@ -813,7 +819,10 @@ void ScreenTimeService::load() {
       m_days.emplace(dayKey, std::move(record));
     }
   } catch (const nlohmann::json::exception& e) {
-    kLog.warn("failed to parse {}: {}", m_storagePath, e.what());
+    m_file.damaged(e.what());
+  }
+  if (!whole) {
+    m_file.damaged("some entries cannot be read");
   }
   const std::size_t currentAppsBefore = m_currentDay.apps.size();
   const std::size_t currentHourlyBefore = m_currentDay.appHourly.size();
@@ -830,13 +839,13 @@ namespace {
   std::mutex gScreenTimeWriteMutex;
   std::uint64_t gScreenTimeWritten = 0;
 
-  bool writeScreenTime(const std::string& path, const std::string& text, std::uint64_t generation) {
+  bool writeScreenTime(const andromeda::StateFile& file, const std::string& text, std::uint64_t generation) {
     std::scoped_lock lock(gScreenTimeWriteMutex);
     if (generation <= gScreenTimeWritten) {
       return true;
     }
     gScreenTimeWritten = generation;
-    return andromeda::writeFileReplacing(path, text, {.synced = true});
+    return file.write(text, {.synced = true});
   }
 } // namespace
 
@@ -878,15 +887,19 @@ void ScreenTimeService::save(bool async) {
   // Temporary file + rename: a crash mid-write no longer truncates the history.
   std::string text = jsonText(root, 2) + '\n';
   m_dirty = false;
+  // Nothing is written after a read error, which was logged then.
+  if (m_file.unreadable()) {
+    return;
+  }
   const std::uint64_t generation = ++m_saveVersion;
   if (!async) {
-    if (!writeScreenTime(m_storagePath, text, generation)) {
+    if (!writeScreenTime(m_file, text, generation)) {
       kLog.warn("failed to write {}", m_storagePath);
     }
     return;
   }
   SharedWorker::instance().post<bool>(
-      m_alive, [path = m_storagePath, text = std::move(text), generation] { return writeScreenTime(path, text, generation); },
+      m_alive, [file = m_file, text = std::move(text), generation] { return writeScreenTime(file, text, generation); },
       [path = m_storagePath](bool written) {
         if (!written) {
           kLog.warn("failed to write {}", path);

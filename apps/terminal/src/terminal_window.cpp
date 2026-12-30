@@ -1769,14 +1769,25 @@ fi)", {path, prompt})});
     if (view == nullptr || !m_chooseSaveFile) {
       return;
     }
-    m_chooseSaveFile("scrollback.txt", [text = view->scrollbackText()](std::optional<std::filesystem::path> path) {
+    m_chooseSaveFile("scrollback.txt", [this, alive = std::weak_ptr<bool>(m_alive),
+                                        text = view->scrollbackText()](std::optional<std::filesystem::path> path) {
       if (!path) {
         return;
       }
-      andromeda::writeFileAsync(*path, text, {}, [file = path->string()](bool ok) {
-        if (!ok) {
-          kLog.warn("cannot save scrollback to {}", file);
+      andromeda::writeFileAsync(*path, text, andromeda::writeSynced, [this, alive, file = *path](bool ok) {
+        if (ok) {
+          return;
         }
+        kLog.warn("cannot save scrollback to {}", file.string());
+        if (alive.expired()) {
+          return;
+        }
+        m_window.presentAlert(
+            {.title = i18n::tr("terminal.session.scrollback-failed-title"),
+             .body = i18n::tr("terminal.session.scrollback-failed", "name", file.filename().string()),
+             .buttons = {{.text = i18n::tr("terminal.common.close"), .onClick = [this] { m_window.dismissSheet(); }}}},
+            [this] { m_window.dismissSheet(); }
+        );
       });
     });
   }

@@ -143,6 +143,8 @@
     "scrollback-title": "Scrollback · {name}",
     "scrollback-prompt": "{title} · q closes",
     "save-scrollback": "Save scrollback…",
+    "scrollback-failed-title": "Couldn’t save the scrollback",
+    "scrollback-failed": "“{name}” could not be written. Try another folder.",
     "secure-entry": "Secure keyboard entry",
     "close-others": "Close other sessions",
     "new-agent": "New {name} session",

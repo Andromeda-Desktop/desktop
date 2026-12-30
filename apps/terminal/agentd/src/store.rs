@@ -8,7 +8,7 @@ use std::{
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::runner::McpServer;
 
@@ -32,6 +32,9 @@ pub struct Session {
     pub mcp_servers: Vec<McpServer>,
     #[serde(skip)]
     pub native: bool,
+    /// A newer version's keys.
+    #[serde(flatten)]
+    pub other: Map<String, Value>,
 }
 
 impl Session {
@@ -48,6 +51,7 @@ impl Session {
             config_overrides: HashMap::new(),
             mcp_servers,
             native: false,
+            other: Map::new(),
         }
     }
     pub fn touch(&mut self) {
@@ -55,9 +59,12 @@ impl Session {
     }
 }
 
-/// The good entries of a registry file, and whether it holds anything else.
-struct Registry<T> {
-    entries: HashMap<String, T>,
+/// Each registry holds this many, and the one used longest ago goes first.
+const MAX_SESSIONS: usize = 500;
+
+/// The good entries of a registry file, in its order, and whether it holds anything else.
+struct Registry {
+    entries: Map<String, Value>,
     damaged: bool,
 }
 
@@ -75,8 +82,13 @@ impl Store {
             sessions: Mutex::default(),
             unreadable: Mutex::default(),
         };
-        if let Some(saved) = store.read("acp-sessions.json") {
-            *store.sessions.lock().unwrap() = saved.entries;
+        if let Some(mut saved) = store.read::<Session>("acp-sessions.json") {
+            trim_sessions(&mut saved.entries, "");
+            *store.sessions.lock().unwrap() = saved
+                .entries
+                .into_iter()
+                .filter_map(|(id, value)| Some((id, serde_json::from_value(value).ok()?)))
+                .collect();
         }
         store
     }
@@ -98,9 +110,13 @@ impl Store {
     pub fn create(&self, id: String, mut session: Session, restore: bool) {
         if restore {
             let key = persistence_key(&session.cwd);
-            session.claude_session_id = self
-                .read::<String>("sessions.json")
-                .and_then(|mut saved| saved.entries.remove(&key));
+            session.claude_session_id = self.read::<String>("sessions.json").and_then(|saved| {
+                saved
+                    .entries
+                    .get(&key)
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            });
         }
         self.sessions.lock().unwrap().insert(id.clone(), session);
         self.save(&id);
@@ -132,40 +148,49 @@ impl Store {
             session.claude_session_id = Some(claude_id.clone())
         });
         if persist && let Some(cwd) = cwd {
-            self.change("sessions.json", |saved| {
-                saved.insert(persistence_key(&cwd), claude_id);
+            self.change::<String>("sessions.json", |saved| {
+                // The file holds no times: its order is the order of use.
+                let key = persistence_key(&cwd);
+                saved.shift_remove(&key);
+                saved.insert(key, claude_id.into());
+                let extra = saved.len().saturating_sub(MAX_SESSIONS);
+                let oldest: Vec<String> = saved.keys().take(extra).cloned().collect();
+                for key in oldest {
+                    saved.shift_remove(&key);
+                }
+                Ok(())
             });
         }
     }
 
     pub fn clear_persisted(&self, cwd: &Path) {
-        self.change("sessions.json", |saved: &mut HashMap<String, String>| {
-            saved.remove(&persistence_key(cwd));
+        self.change::<String>("sessions.json", |saved| {
+            saved.shift_remove(&persistence_key(cwd));
+            Ok(())
         });
     }
 
     /// Writes session `id`, and keeps the entries that another process wrote.
     fn save(&self, id: &str) {
-        self.change(
-            "acp-sessions.json",
-            |saved: &mut HashMap<String, Session>| {
-                for (other, session) in self.sessions.lock().unwrap().iter() {
-                    if other == id || !saved.contains_key(other) {
-                        saved.insert(other.clone(), session.clone());
-                    }
+        self.change::<Session>("acp-sessions.json", |saved| {
+            for (other, session) in self.sessions.lock().unwrap().iter() {
+                if other == id || !saved.contains_key(other) {
+                    saved.insert(other.clone(), serde_json::to_value(session)?);
                 }
-            },
-        );
+            }
+            trim_sessions(saved, id);
+            Ok(())
+        });
     }
 
     /// `None`: the file cannot be read, so it must not be written.
-    fn read<T: DeserializeOwned>(&self, name: &str) -> Option<Registry<T>> {
+    fn read<T: DeserializeOwned>(&self, name: &str) -> Option<Registry> {
         let path = self.dir.join(name);
         let bytes = match fs::read(&path) {
             Ok(bytes) => bytes,
             Err(err) if err.kind() == io::ErrorKind::NotFound => {
                 return Some(Registry {
-                    entries: HashMap::new(),
+                    entries: Map::new(),
                     damaged: false,
                 });
             }
@@ -176,16 +201,16 @@ impl Store {
                 return None;
             }
         };
-        let Ok(all) = serde_json::from_slice::<serde_json::Map<String, Value>>(&bytes) else {
+        let Ok(all) = serde_json::from_slice::<Map<String, Value>>(&bytes) else {
             return Some(Registry {
-                entries: HashMap::new(),
+                entries: Map::new(),
                 damaged: true,
             });
         };
         let count = all.len();
-        let entries: HashMap<String, T> = all
+        let entries: Map<String, Value> = all
             .into_iter()
-            .filter_map(|(key, value)| Some((key, serde_json::from_value(value).ok()?)))
+            .filter(|(_, value)| T::deserialize(value).is_ok())
             .collect();
         let damaged = entries.len() != count;
         Some(Registry { entries, damaged })
@@ -193,19 +218,19 @@ impl Store {
 
     /// Reads `name`, applies `change` and writes it whole, with no other change in between, in this process or
     /// another. A damaged file is kept beside the new one.
-    fn change<T: Serialize + DeserializeOwned>(
+    fn change<T: DeserializeOwned>(
         &self,
         name: &str,
-        change: impl FnOnce(&mut HashMap<String, T>),
+        change: impl FnOnce(&mut Map<String, Value>) -> serde_json::Result<()>,
     ) {
         if let Err(err) = (|| -> io::Result<()> {
             fs::create_dir_all(&self.dir)?;
             let lock = File::create(self.dir.join("store.lock"))?;
             lock.lock()?;
-            let Some(mut registry) = self.read(name) else {
+            let Some(mut registry) = self.read::<T>(name) else {
                 return Ok(());
             };
-            change(&mut registry.entries);
+            change(&mut registry.entries)?;
             let path = self.dir.join(name);
             if registry.damaged {
                 keep_damaged(&path)?;
@@ -219,6 +244,26 @@ impl Store {
             eprintln!("failed to save session registry: {err}");
         }
     }
+}
+
+/// Keeps the sessions updated last, `keep` among them.
+fn trim_sessions(saved: &mut Map<String, Value>, keep: &str) {
+    let extra = saved.len().saturating_sub(MAX_SESSIONS);
+    if extra == 0 {
+        return;
+    }
+    let mut by_use: Vec<(&str, &String)> = saved
+        .iter()
+        .filter(|(id, _)| *id != keep)
+        .map(|(id, session)| (session["updatedAt"].as_str().unwrap_or_default(), id))
+        .collect();
+    by_use.sort_unstable();
+    let gone: HashSet<String> = by_use
+        .iter()
+        .take(extra)
+        .map(|(_, id)| (*id).clone())
+        .collect();
+    saved.retain(|id, _| !gone.contains(id));
 }
 
 /// Moves a damaged file to the first free `.broken` name, so earlier copies stay.
@@ -369,6 +414,62 @@ mod tests {
         );
         let broken = fs::read_to_string(dir.join("sessions.json.broken")).unwrap();
         assert_eq!(broken, "[");
+    }
+
+    #[test]
+    fn a_newer_versions_keys_stay_through_a_change() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let session = serde_json::json!({
+            "cwd": "/a", "createdAt": "2026-01-01T00:00:00.000Z",
+            "updatedAt": "2026-01-01T00:00:00.000Z", "configOverrides": {}, "pinned": true,
+        });
+        let all = serde_json::json!({"a": session, "b": session});
+        fs::write(dir.join("acp-sessions.json"), all.to_string()).unwrap();
+
+        let store = Store::new(dir.to_owned());
+        assert!(store.update("a", |session| session.title = Some("New".to_owned())));
+
+        let kept = saved::<Value>(dir, "acp-sessions.json");
+        assert_eq!(kept["a"]["pinned"], true);
+        assert_eq!(kept["a"]["title"], "New");
+        assert_eq!(kept["b"]["pinned"], true);
+        assert!(!dir.join("acp-sessions.json.broken").exists());
+    }
+
+    #[test]
+    fn each_registry_drops_the_session_used_longest_ago_past_its_limit() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let mut sessions = Map::new();
+        let mut ids = Map::new();
+        // Full, and the oldest is not the first by name.
+        for n in 0..MAX_SESSIONS {
+            let mut session = Session::new(PathBuf::from("/x"), Vec::new());
+            session.updated_at = format!("2020-01-01T00:00:00.{:03}Z", (n + 1) % MAX_SESSIONS);
+            sessions.insert(format!("s{n}"), serde_json::to_value(session).unwrap());
+            ids.insert(format!("cwd:/{}", MAX_SESSIONS - n), "id".into());
+        }
+        let oldest = format!("s{}", MAX_SESSIONS - 1);
+        fs::write(
+            dir.join("acp-sessions.json"),
+            Value::from(sessions).to_string(),
+        )
+        .unwrap();
+        fs::write(dir.join("sessions.json"), Value::from(ids).to_string()).unwrap();
+
+        let store = Store::new(dir.to_owned());
+        add(&store, "new");
+        store.set_claude_id("new", "claude".to_owned(), true);
+
+        let kept = saved::<Value>(dir, "acp-sessions.json");
+        assert_eq!(kept.len(), MAX_SESSIONS);
+        assert!(kept.contains_key("new") && kept.contains_key("s0"));
+        assert!(!kept.contains_key(&oldest));
+        let kept = saved::<String>(dir, "sessions.json");
+        assert_eq!(kept.len(), MAX_SESSIONS);
+        assert!(kept.contains_key(&key("new")) && kept.contains_key("cwd:/1"));
+        assert!(!kept.contains_key(&format!("cwd:/{MAX_SESSIONS}")));
     }
 
     #[test]

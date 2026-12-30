@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <deque>
 #include <format>
+#include <fstream>
 #include <random>
 #include <mutex>
 #include <set>
@@ -254,6 +255,284 @@ namespace andromeda {
     return os::resolveTarget(path);
   }
 
+  namespace {
+
+    // Gives the damaged file at `path` a second name, so replacing it loses nothing. False when it has none.
+    bool keepDamaged(const std::filesystem::path& path) {
+      const auto target = os::resolveTarget(path);
+      if (!target) {
+        return false;
+      }
+      std::error_code error;
+      for (int number = 1;; ++number) {
+        std::filesystem::path side = *target;
+        side += number == 1 ? std::string(".broken") : std::format(".broken-{}", number);
+        const auto there = std::filesystem::symlink_status(side, error).type();
+        // An earlier try that could not write the new file left this name.
+        if (there == std::filesystem::file_type::regular && std::filesystem::equivalent(*target, side, error)) {
+          break;
+        }
+        if (there == std::filesystem::file_type::not_found) {
+          std::filesystem::create_hard_link(*target, side, error);
+          if (error == std::errc::file_exists) {
+            continue;
+          }
+          if (error == std::errc::no_such_file_or_directory) {
+            return true;
+          }
+          // Where there are no hard links the damaged file moves.
+          if (error) {
+            std::filesystem::rename(*target, side, error);
+          }
+          if (!error) {
+            kLog.warn("{} was damaged; it is kept as {}", utf8(*target), utf8(side));
+            break;
+          }
+        }
+        if (there == std::filesystem::file_type::none || there == std::filesystem::file_type::not_found) {
+          kLog.warn("cannot keep the damaged {} as {}: {}", utf8(*target), utf8(side), error.message());
+          return false;
+        }
+      }
+      return os::syncPath(target->parent_path());
+    }
+
+    bool isCopyName(std::u8string_view entry, std::u8string_view name) {
+      if (!entry.starts_with(name)) {
+        return false;
+      }
+      std::u8string_view tail = entry.substr(name.size());
+      if (tail == u8".bad" || tail == u8".broken") {
+        return true;
+      }
+      constexpr std::u8string_view kNumbered = u8".broken-";
+      if (!tail.starts_with(kNumbered) || tail.size() == kNumbered.size()) {
+        return false;
+      }
+      tail.remove_prefix(kNumbered.size());
+      return std::ranges::all_of(tail, [](char8_t c) { return c >= u8'0' && c <= u8'9'; });
+    }
+
+    // The copies lie beside the file a link names; older versions left theirs beside the link.
+    bool removeCopiesOf(const std::filesystem::path& path) {
+      bool ok = true;
+      std::vector<std::filesystem::path> names{path};
+      if (const auto target = os::resolveTarget(path); target && *target != path) {
+        names.push_back(*target);
+      }
+      for (const auto& file : names) {
+        std::vector<std::filesystem::path> copies;
+        std::error_code error;
+        for (std::filesystem::directory_iterator it(file.parent_path(), error), end; !error && it != end;
+             it.increment(error)) {
+          if (isCopyName(it->path().filename().u8string(), file.filename().u8string())) {
+            copies.push_back(it->path());
+          }
+        }
+        if (error && error != std::errc::no_such_file_or_directory) {
+          kLog.warn("cannot look for copies of {}: {}", utf8(file), error.message());
+          ok = false;
+        }
+        for (const auto& copy : copies) {
+          if (!std::filesystem::remove(copy, error) && error) {
+            kLog.warn("cannot remove {}: {}", utf8(copy), error.message());
+            ok = false;
+          }
+        }
+        ok = (copies.empty() || os::syncPath(file.parent_path())) && ok;
+      }
+      return ok;
+    }
+
+  } // namespace
+
+  struct StateFile::Shared {
+    enum class Found { NotRead, Whole, Damaged, Unreadable };
+
+    explicit Shared(std::filesystem::path file) : path(std::move(file)) {}
+
+    const std::filesystem::path path;
+    std::mutex writing; // one write or removal at a time, held across the disk
+    std::mutex mutex;   // guards the two below and is never held across the disk, so no loop waits for a write
+    Found found = Found::NotRead;
+    std::uint64_t findings = 0; // of damage and read errors: one that arrives during a write outlasts it
+
+    void set(Found next) {
+      const std::scoped_lock lock(mutex);
+      found = next;
+    }
+
+    void leave(std::string_view why) {
+      {
+        const std::scoped_lock lock(mutex);
+        found = Found::Unreadable;
+        ++findings;
+      }
+      // Once a path: some stores read their file again before each write.
+      static auto* logged = new std::set<std::filesystem::path>;
+      static auto* loggedMutex = new std::mutex;
+      if (const std::scoped_lock lock(*loggedMutex); logged->insert(path).second) {
+        kLog.warn("{}: {}; it is left as it is", utf8(path), why);
+      }
+    }
+
+    // `read`: the caller has just read the file, so an earlier read error is over.
+    void damaged(std::string_view why, bool read = false) {
+      {
+        const std::scoped_lock lock(mutex);
+        if (found == Found::Unreadable && !read) {
+          return;
+        }
+        found = Found::Damaged;
+        ++findings;
+      }
+      kLog.warn("{}: {}; it is kept as .broken before a write in its place", utf8(path), why);
+    }
+  };
+
+  StateFile::StateFile(std::filesystem::path path) : m_shared(std::make_shared<Shared>(std::move(path))) {}
+
+  const std::filesystem::path& StateFile::path() const {
+    static const std::filesystem::path none;
+    return m_shared ? m_shared->path : none;
+  }
+
+  std::optional<std::string> StateFile::read(std::size_t maxBytes) const {
+    if (!m_shared) {
+      return std::nullopt;
+    }
+    std::error_code error;
+    const auto type = std::filesystem::status(m_shared->path, error).type();
+    if (type == std::filesystem::file_type::not_found) {
+      m_shared->set(Shared::Found::Whole);
+      return std::nullopt;
+    }
+    if (type == std::filesystem::file_type::regular) {
+      std::ifstream in(m_shared->path, std::ios::binary);
+      if (in) {
+        std::string text;
+        char buffer[16384];
+        while (in.read(buffer, sizeof(buffer)) || in.gcount() > 0) {
+          text.append(buffer, static_cast<std::size_t>(in.gcount()));
+          if (text.size() > maxBytes) {
+            m_shared->damaged("it is too long to be one", true);
+            return std::nullopt;
+          }
+        }
+        if (!in.bad()) {
+          const std::scoped_lock lock(m_shared->mutex);
+          // Damage found earlier stands until a write has kept the file: the caller has not judged these bytes yet.
+          if (m_shared->found != Shared::Found::Damaged) {
+            m_shared->found = Shared::Found::Whole;
+          }
+          return text;
+        }
+      }
+    }
+    m_shared->leave("it cannot be read");
+    return std::nullopt;
+  }
+
+  void StateFile::damaged(std::string_view why) const {
+    if (m_shared) {
+      m_shared->damaged(why);
+    }
+  }
+
+  bool StateFile::whole() const {
+    if (!m_shared) {
+      return false;
+    }
+    const std::scoped_lock lock(m_shared->mutex);
+    return m_shared->found == Shared::Found::Whole;
+  }
+
+  bool StateFile::unreadable() const {
+    if (!m_shared) {
+      return false;
+    }
+    const std::scoped_lock lock(m_shared->mutex);
+    return m_shared->found == Shared::Found::Unreadable;
+  }
+
+  void StateFile::removeCopies() const {
+    if (!m_shared) {
+      return;
+    }
+    {
+      const std::scoped_lock lock(m_shared->mutex);
+      if (m_shared->found == Shared::Found::Damaged) {
+        m_shared->found = Shared::Found::Whole;
+      }
+    }
+    runFileOpAsync([shared = m_shared] {
+      const std::scoped_lock writing(shared->writing);
+      return removeCopiesOf(shared->path);
+    });
+  }
+
+  bool StateFile::write(const std::function<bool()>& replace) const {
+    if (!m_shared) {
+      return false;
+    }
+    const std::scoped_lock writing(m_shared->writing);
+    Shared::Found found{};
+    std::uint64_t findings = 0;
+    {
+      const std::scoped_lock lock(m_shared->mutex);
+      found = m_shared->found;
+      findings = m_shared->findings;
+    }
+    switch (found) {
+    case Shared::Found::Unreadable:
+      return false;
+    case Shared::Found::NotRead: {
+      std::error_code error;
+      if (std::filesystem::status(m_shared->path, error).type() != std::filesystem::file_type::not_found) {
+        kLog.warn("{} was not read; it is left as it is", utf8(m_shared->path));
+        return false;
+      }
+      break;
+    }
+    case Shared::Found::Damaged:
+      if (!keepDamaged(m_shared->path)) {
+        return false;
+      }
+      break;
+    case Shared::Found::Whole:
+      break;
+    }
+    if (!replace()) {
+      return false;
+    }
+    const std::scoped_lock lock(m_shared->mutex);
+    if (m_shared->findings == findings) {
+      m_shared->found = Shared::Found::Whole;
+    }
+    return true;
+  }
+
+  bool StateFile::write(std::string_view text, const ReplaceOptions& options) const {
+    return write([&] { return writeFileReplacing(path(), text, options); });
+  }
+
+  void StateFile::writeAsync(std::string text, ReplaceOptions options, WriteDone done) const {
+    // Nothing to queue: the writer would report a failed write each time.
+    if (unreadable()) {
+      if (done) {
+        runFileOpAsync([] { return false; }, std::move(done));
+      }
+      return;
+    }
+    writeFileAsync(
+        path(), std::move(text),
+        [file = *this, options = std::move(options)](const std::filesystem::path&, const std::string& contents) {
+          return file.write(contents, options);
+        },
+        std::move(done)
+    );
+  }
+
   bool exchangeExistingFiles(const std::filesystem::path& staged, const std::filesystem::path& destination) {
     noteBlockingWrite(destination);
     return staged.parent_path() == destination.parent_path() && staged != destination &&
@@ -319,5 +598,9 @@ namespace andromeda {
   }
 
   std::optional<std::string> pendingFileText(const std::filesystem::path& path) { return writer().pending(path); }
+
+  bool writeSynced(const std::filesystem::path& path, const std::string& text) {
+    return writeFileReplacing(path, text, {.synced = true});
+  }
 
 } // namespace andromeda

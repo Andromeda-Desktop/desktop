@@ -404,6 +404,22 @@ TEST_MAIN(config_override_mutation) {
     expect(!config.hasOverride({"lockscreen_widgets", "schema_version"}), "nor what is built in");
   }
 
+  // A lock screen layout of a newer version is not written over.
+  const std::filesystem::path newerRoot = root / "lock-newer";
+  writeFile(
+      newerRoot / "config" / "andromeda" / "shell" / "config.toml",
+      "[lockscreen_widgets]\nenabled = true\nschema_version = 3\n"
+  );
+  ::setenv("ANDROMEDA_CONFIG_HOME", (newerRoot / "config").c_str(), 1);
+  ::setenv("XDG_STATE_HOME", (newerRoot / "state").c_str(), 1);
+  {
+    ConfigService config;
+    LockscreenWidgetsConfig layout = config.config().features.get<LockscreenWidgetsConfig>();
+    layout.grid.cellSize += 4;
+    expect(!widgets::setLockscreenWidgetsState(config, layout), "a newer lock screen layout is not written");
+    expect(!config.hasOverride({"lockscreen_widgets", "grid"}), "nothing of it is replaced");
+  }
+
   // The writer runs its work in order: past this operation nothing writes under `root` any more.
   std::promise<void> written;
   andromeda::runFileOpAsync([&written] {

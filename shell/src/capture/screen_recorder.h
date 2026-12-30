@@ -106,6 +106,8 @@ private:
   void
   startPipeline(recording::Id id, const recording::Source& source, RecordingPipeline::Setup setup, LogicalRect screen);
   void checkDisk(recording::Time now);
+  // Says that a recording is saved once it is on the disk, else that it could not be written.
+  void tellOnDisk(std::string text, std::string file);
   void dropPipeline(recording::Id id, bool keepFile);
   [[nodiscard]] RecordingPipeline* pipeline(recording::Id id) const;
 

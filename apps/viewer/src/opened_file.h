@@ -20,6 +20,8 @@ namespace viewer {
     [[nodiscard]] std::string path() const;
     // Nobody wrote into it since.
     [[nodiscard]] bool same() const;
+    // As it was when it was opened.
+    [[nodiscard]] const std::optional<FileId>& version() const { return m_version; }
 
   private:
     explicit OpenedFile(int fd);

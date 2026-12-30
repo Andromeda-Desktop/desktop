@@ -112,7 +112,7 @@ bool setAutostartHidden(const std::string& userDir, const AutostartEntry& entry,
     if (ours) {
       fs::remove(target, ec);
     } else if (!current.empty()) {
-      if (!andromeda::writeFileReplacing(target, withHidden(current, false))) {
+      if (!andromeda::writeFileReplacing(target, withHidden(current, false), {.synced = true})) {
         error = "Can't write " + target.string();
         return false;
       }
@@ -126,7 +126,7 @@ bool setAutostartHidden(const std::string& userDir, const AutostartEntry& entry,
   } else {
     text = "[Desktop Entry]\nType=Application\nName=" + entry.name + "\nHidden=true\n" + kOverrideMarker + "\n";
   }
-  if (!andromeda::writeFileReplacing(target, text)) {
+  if (!andromeda::writeFileReplacing(target, text, {.synced = true})) {
     error = "Can't write " + target.string();
     return false;
   }

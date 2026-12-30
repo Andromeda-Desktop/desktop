@@ -1,5 +1,6 @@
 #pragma once
 
+#include "protocols/async_file_writer.h"
 #include "ui/files/file_browser.h"
 
 #include <atomic>
@@ -19,6 +20,7 @@ struct TagDef {
   std::string name;
   std::uint32_t rgb = 0; // 0xRRGGBB
   bool sidebar = true;
+  std::string unknown = {}; // the entry's keys this version does not know, as JSON
 };
 
 struct SidebarTag {
@@ -34,7 +36,8 @@ struct SidebarTag {
 [[nodiscard]] std::filesystem::path tagConfigPath();
 // The Finder-style defaults when the file is missing or broken.
 [[nodiscard]] std::vector<TagDef> loadTagConfig();
-bool saveTagConfig(const std::vector<TagDef>& tags);
+// Written off the calling thread; loadTagConfig() sees it at once. `done` runs on the loop.
+void saveTagConfig(const std::vector<TagDef>& tags, andromeda::WriteDone done = {});
 
 // Tagged files under home, found by a walk on a worker thread (the indexer replaces it later). The result stays
 // cached for 10 min; `changed` runs on the main loop after each walk.

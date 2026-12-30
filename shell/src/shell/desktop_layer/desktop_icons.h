@@ -6,6 +6,7 @@
 #include "render/animation/animation_manager.h"
 #include "render/core/thumbnail_service.h"
 #include "render/scene/input_dispatcher.h"
+#include "shell/desktop_layer/desktop_icon_places.h"
 #include "system/icon_resolver.h"
 
 #include <chrono>
@@ -80,11 +81,7 @@ public:
   void setEditLockScreenHandler(std::function<void()> handler) { m_editLockScreen = std::move(handler); }
 
 private:
-  struct Slot {
-    int column = 0;
-    int row = 0;
-    bool operator==(const Slot&) const = default;
-  };
+  using Slot = desktop_icon_places::Slot;
   // Use Stacks kinds (FILES-UI-SPEC §20), in grid order.
   enum class StackKind : std::uint8_t {
     Images,
