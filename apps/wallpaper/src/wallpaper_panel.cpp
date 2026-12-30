@@ -165,6 +165,12 @@ public:
   [[nodiscard]] std::unique_ptr<Node> createTile() override {
     auto tile = std::make_unique<WallpaperTile>(0.0F, 0.0F, m_scale);
     tile->setThumbnailService(&m_thumbnails);
+    // The grid takes the pointer; this is a screen reader's press.
+    tile->setOnTileClick([this](const WallpaperEntry& entry) {
+      if (m_onActivate) {
+        m_onActivate(entry);
+      }
+    });
     tile->setOnStarClick([this](const WallpaperEntry& entry) {
       if (m_onStarToggle) {
         m_onStarToggle(entry);

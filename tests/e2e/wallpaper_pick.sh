@@ -19,7 +19,7 @@ export BEFORE_NOCTALIA='start_a11y_bus; python3 -I "$A11Y_DIR/mock_save_portal.p
 
 with_noctalia '
   fail() { echo "FAIL: $*" >&2; grim "$OUT/fail.png" 2> /dev/null || true; exit 1; }
-  app() { A11Y_APP=andromeda-wallpaper press "$1"; settle_wallpaper; }
+  app() { A11Y_APP=Wallpaper press "$1"; settle_wallpaper; }
   tile() { A11Y_ROLE="list item" app "$1"; }
   # set_to KEY VALUE: a key of the saved settings; VALUE "" also when it is not there.
   saved() {
