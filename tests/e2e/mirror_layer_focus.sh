@@ -21,7 +21,7 @@ wait_enters() {
 }
 
 # Headless has no keyboard; a virtual one gives the seat keyboard focus to hand around, as a real session has.
-run "$POINTER" 1 1 keyboard-only mod none mark ready pause 86400000 > "$OUT/keyboard.log" 2>&1 &
+spawn "$POINTER" 1 1 keyboard-only mod none mark ready pause 86400000 > "$OUT/keyboard.log" 2>&1
 poll_for 5 grep -q '^ready$' "$OUT/keyboard.log" || true
 run "$WINDOW" keep > "$OUT/window.log" 2>&1 &
 wait_enters "$OUT/window.log" 1 && result "PASS the window on HEADLESS-1 has focus" || result "FAIL the window never took focus"
