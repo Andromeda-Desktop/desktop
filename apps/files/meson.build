@@ -137,7 +137,6 @@ if not get_option('tests').disabled()
   _test_args = {
     'files_settings': [meson.current_source_dir() / '../../protocol/settings-scopes.toml', files('data/settings-defaults.toml')[0]],
   }
-  _desk_ui_sp = subproject('andromeda-ui')
   _group_test_exes = []
   foreach _program, _group : _test_groups
     _sources = _group[1]
@@ -145,18 +144,18 @@ if not get_option('tests').disabled()
       _sources += files('tests' / (_name + '_test.cpp'))
     endforeach
     _exe = executable(_program, _sources,
-      configure_file(input: _desk_ui_sp.get_variable('desk_test_main'), output: _program + '.cpp',
+      configure_file(input: _desk_app_sp.get_variable('desk_test_main'), output: _program + '.cpp',
         configuration: {'TEST_NAMES': '"' + '", "'.join(_group[0]) + '"'}),
       link_with: _files_lib, dependencies: [_desk_app_dep, _gio_unix_dep], include_directories: include_directories('src'),
-      override_options: _desk_ui_sp.get_variable('desk_group_test_options'),
-      cpp_args: _warnings + _desk_ui_sp.get_variable('desk_group_test_args'))
+      override_options: _desk_app_sp.get_variable('desk_group_test_options'),
+      cpp_args: _warnings + _desk_app_sp.get_variable('desk_group_test_args'))
     _group_test_exes += _exe
     foreach _name : _group[0]
       test(_name, _exe, args: [_name] + _test_args.get(_name, []), timeout: _name == 'git_status' ? 60 : 30)
     endforeach
   endforeach
   test('test_symbol_clashes', find_program('python3'),
-    args: [_desk_ui_sp.get_variable('desk_test_symbol_clashes'), find_program('nm').full_path()] + _group_test_exes,
+    args: [_desk_app_sp.get_variable('desk_test_symbol_clashes'), find_program('nm').full_path()] + _group_test_exes,
     timeout: 120)
 
   _dbus_run_session = find_program('dbus-run-session', required: false)

@@ -20,7 +20,8 @@ endif
 is_macos = get_option('platform') == 'macos'
 _platform_opt = ['platform=' + get_option('platform')]
 # andromeda-ui comes only through andromeda-app-kit (apps/AGENTS.md).
-_desk_app_dep = subproject('andromeda-app-kit', default_options: _platform_opt + ['shared_app_lib=true']).get_variable('desk_app_dep')
+_desk_app_sp = subproject('andromeda-app-kit', default_options: _platform_opt + ['shared_app_lib=true'])
+_desk_app_dep = _desk_app_sp.get_variable('desk_app_dep')
 # PTY session, VT engine and the TerminalView grid; the Files pane hosts the same view.
 _desk_term_sp = subproject('andromeda-term', default_options: _platform_opt)
 _desk_term_dep = _desk_term_sp.get_variable('desk_term_dep')
@@ -118,7 +119,6 @@ if not get_option('tests').disabled()
   _test_args = {
     'settings': [meson.current_source_dir() / '../../protocol/settings-scopes.toml', files('data/settings-defaults.toml')[0]],
   }
-  _desk_ui_sp = subproject('andromeda-ui')
   _group_test_exes = []
   foreach _program, _names : _test_groups
     _test_sources = []
@@ -126,17 +126,17 @@ if not get_option('tests').disabled()
       _test_sources += files('tests' / (_name + '_test.cpp'))
     endforeach
     _exe = executable(_program, _test_sources,
-      configure_file(input: _desk_ui_sp.get_variable('desk_test_main'), output: _program + '.cpp',
+      configure_file(input: _desk_app_sp.get_variable('desk_test_main'), output: _program + '.cpp',
         configuration: {'TEST_NAMES': '"' + '", "'.join(_names) + '"'}),
-      dependencies: _core_dep, override_options: _desk_ui_sp.get_variable('desk_group_test_options'),
-      cpp_args: _warnings + _desk_ui_sp.get_variable('desk_group_test_args'))
+      dependencies: _core_dep, override_options: _desk_app_sp.get_variable('desk_group_test_options'),
+      cpp_args: _warnings + _desk_app_sp.get_variable('desk_group_test_args'))
     _group_test_exes += _exe
     foreach _name : _names
       test(_name, _exe, args: [_name] + _test_args.get(_name, []))
     endforeach
   endforeach
   test('test_symbol_clashes', find_program('python3'),
-    args: [_desk_ui_sp.get_variable('desk_test_symbol_clashes'), find_program('nm').full_path()] + _group_test_exes,
+    args: [_desk_app_sp.get_variable('desk_test_symbol_clashes'), find_program('nm').full_path()] + _group_test_exes,
     timeout: 120)
 endif
 
@@ -183,7 +183,6 @@ executable('andromeda-terminal', _app_src, 'src/main.cpp',
 )
 else
 # The app is a library (desk_app_main) so andromeda-appd can load it in a forked child; the executable only calls it.
-_desk_app_sp = subproject('andromeda-app-kit')
 _desk_shared_dep = _desk_app_sp.get_variable('desk_app_shared_dep')
 _app_dir = get_option('prefix') / get_option('libdir') / 'andromeda'
 _terminal_app = shared_library('andromeda-terminal', _app_src,
