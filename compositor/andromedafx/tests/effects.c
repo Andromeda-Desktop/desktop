@@ -4105,8 +4105,9 @@ static bool planes_model_seed(struct fixture* fixture, uint32_t seed, int layout
 
 // A playing window with something above it has a plane, also right after a capture had a frame drawn again. Once it is
 // all the output shows, it scans out by itself and leaves no plane state that would wake the output later. `off` turns
-// the output off instead, and the window's buffers go back at once.
-static bool planes_end(struct fixture* fixture, bool off) {
+// the output off instead, and the window's buffers go back at once. `cache_due`: a blur cache under the window, which no
+// glass shows, is due from the moment the window is alone.
+static bool planes_end(struct fixture* fixture, bool off, bool cache_due) {
   enum { SIZE = 64 };
   // Beside the controls the window's own buffer is on the plane above the picture, under them it is on the primary one.
   const int height = off ? SIZE - 8 : SIZE;
@@ -4145,6 +4146,8 @@ static bool planes_end(struct fixture* fixture, bool off) {
   wlr_scene_output_set_planes_for_test(scene_output, true);
   wlr_scene_output_set_overlay_planes_enabled(scene_output, true);
   wlr_scene_rect_create(&scene->tree, SIZE, SIZE, base);
+  struct wlr_scene_optimized_blur* cache =
+      cache_due ? wlr_scene_optimized_blur_create(&scene->tree, SIZE, SIZE) : NULL;
   struct wlr_scene_buffer* video = wlr_scene_buffer_create(&scene->tree, frames[0]);
   struct wlr_scene_rect* controls = wlr_scene_rect_create(&scene->tree, 12, 6, light);
   wlr_scene_node_set_position(&controls->node, 26, off ? height + 1 : 40);
@@ -4155,6 +4158,9 @@ static bool planes_end(struct fixture* fixture, bool off) {
         break;
       }
       wlr_scene_node_set_enabled(&controls->node, false);
+      if (cache != NULL) {
+        wlr_scene_optimized_blur_mark_dirty(cache);
+      }
     }
     wlr_scene_buffer_set_buffer(video, frames[i % 2]);
     struct wlr_output_state state;
@@ -4198,7 +4204,7 @@ static bool planes_end(struct fixture* fixture, bool off) {
 }
 
 static bool test_planes_model(struct fixture* fixture) {
-  bool ok = planes_end(fixture, false) & planes_end(fixture, true);
+  bool ok = planes_end(fixture, false, false) & planes_end(fixture, false, true) & planes_end(fixture, true, false);
   int layouts[3] = {0};
   for (uint32_t seed = 1; seed <= 24; seed++) {
     ok &= planes_model_seed(fixture, seed * 2654435761u, layouts);
