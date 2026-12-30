@@ -122,7 +122,7 @@ std::vector<LockEditorWallpaper::Item> LockEditorWallpaper::items(int tab, const
   if (const auto own = wallpaper_library::bundled(); tab == 0 && std::filesystem::exists(own, error)) {
     files.push_back(own);
   }
-  addFrom(wallpaper_library::kPackagedDirectory);
+  addFrom(wallpaper_library::packagedDirectory());
   addFrom(directory);
   for (const auto& file : files) {
     const bool video = lock_wallpaper::liveType(file.string()) == "video";

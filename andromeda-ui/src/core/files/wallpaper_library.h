@@ -12,8 +12,8 @@
 // picker. The Wallpaper app, Settings and the lock screen editor list the same ones.
 namespace wallpaper_library {
 
-  // Installed by the andromeda-wallpapers package (pkg/wallpapers).
-  inline constexpr const char* kPackagedDirectory = "/usr/share/backgrounds/andromeda";
+  // Installed by the andromeda-wallpapers package (pkg/wallpapers); ANDROMEDA_PACKAGED_WALLPAPERS_DIR names another folder.
+  [[nodiscard]] std::filesystem::path packagedDirectory();
 
   // The wallpaper every install has. It lies among the program's other assets, so no folder lists it.
   [[nodiscard]] std::filesystem::path bundled();

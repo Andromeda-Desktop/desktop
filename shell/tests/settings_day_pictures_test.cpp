@@ -80,6 +80,9 @@ TEST_MAIN(settings_day_pictures) {
   setenv("XDG_CONFIG_HOME", (dir / "config").c_str(), 1);
   setenv("XDG_STATE_HOME", (dir / "state").c_str(), 1);
   setenv("XDG_CACHE_HOME", (dir / "cache").c_str(), 1);
+  // The page shows ten pictures: none of this computer's own may push the test's out.
+  setenv("ANDROMEDA_DATA_HOME", (dir / "data").c_str(), 1);
+  setenv("ANDROMEDA_PACKAGED_WALLPAPERS_DIR", (dir / "packaged").c_str(), 1);
   std::ofstream(dir / "config/andromeda/shell/config.toml")
       << "[wallpaper]\ndirectory = \"" << walls.string() << "\"\n[wallpaper.default]\npath = \""
       << (walls / "2 Day.jpg").string() << "\"\n";
