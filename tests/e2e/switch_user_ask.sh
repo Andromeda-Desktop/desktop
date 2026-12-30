@@ -18,9 +18,9 @@ cat > "$RUNTIME/pw-config/pipewire/pipewire.conf.d/90-e2e.conf" << 'CONF'
 context.objects = [ { factory = adapter args = { factory.name = support.null-audio-sink node.name = e2e-mic
   node.description = e2e-mic media.class = Audio/Source/Virtual audio.position = [ MONO ] } } ]
 CONF
-run env -u DBUS_SESSION_BUS_ADDRESS XDG_CONFIG_HOME="$RUNTIME/pw-config" pipewire > "$OUT/pipewire.log" 2>&1 &
+spawn env -u DBUS_SESSION_BUS_ADDRESS XDG_CONFIG_HOME="$RUNTIME/pw-config" pipewire > "$OUT/pipewire.log" 2>&1
 poll_for 5 test -S "$RUNTIME/pipewire-0" || true
-run env -u DBUS_SESSION_BUS_ADDRESS XDG_CONFIG_HOME="$RUNTIME/pw-config" wireplumber > "$OUT/wireplumber.log" 2>&1 &
+spawn env -u DBUS_SESSION_BUS_ADDRESS XDG_CONFIG_HOME="$RUNTIME/pw-config" wireplumber > "$OUT/wireplumber.log" 2>&1
 export E2E=$ROOT/tests/e2e
 export POINTER=${POINTER:-$ROOT/compositor/build-debug/tests/pointer-client}
 BEFORE_NOCTALIA='
