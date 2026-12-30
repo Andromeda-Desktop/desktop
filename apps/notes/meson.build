@@ -42,12 +42,15 @@ if not get_option('tests').disabled()
   test('page_share', executable('page_share_test', 'tests/page_share_test.cpp', link_with: _page, dependencies: _desk_app,
     include_directories: include_directories('src'), cpp_args: _warnings), timeout: 300)
 
-  # The notes storage tests of the shell, built here so that the shell need not be.
-  foreach name : ['notes_model', 'notes_store', 'notes_phrase', 'notes_capture']
-    test(name, executable(name + '_test', '../../shell/tests' / name + '_test.cpp', dependencies: _desk_app,
-      include_directories: include_directories('../../shell'), cpp_args: ['-Wall', '-Wextra', '-Wno-missing-field-initializers'],
-      override_options: ['b_ndebug=false']), timeout: 300)
-  endforeach
+  # The notes storage tests of the shell, built here so that the shell need not be. In the whole desktop's build the
+  # shell runs them.
+  if not meson.is_subproject()
+    foreach name : ['notes_model', 'notes_store', 'notes_phrase', 'notes_capture']
+      test(name, executable(name + '_test', '../../shell/tests' / name + '_test.cpp', dependencies: _desk_app,
+        include_directories: include_directories('../../shell'), cpp_args: ['-Wall', '-Wextra', '-Wno-missing-field-initializers'],
+        override_options: ['b_ndebug=false']), timeout: 300)
+    endforeach
+  endif
 endif
 
 _app_dir = get_option('prefix') / get_option('libdir') / 'andromeda'

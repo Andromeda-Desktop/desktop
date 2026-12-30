@@ -62,6 +62,8 @@ struct AuthPlacement {
   AuthLayout layout = AuthLayout::Centered;
   // The output's height (AuthPlacementInput::sh).
   float outputH = 0.0F;
+  // Top edge of the open on-screen keyboard; 0 = closed.
+  float keyboardTop = 0.0F;
   // False when even the bare clock would run into the account column (Centered at a large ui_scale).
   bool clock = true;
   // Clock block. Centered and Minimal centre the text on clockX; Glance and Split start it at clockX.

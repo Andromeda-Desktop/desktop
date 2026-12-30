@@ -25,6 +25,12 @@ namespace desktop_edit {
               // As large as its preview; without a size it would be the smallest there is.
               .newSettings = {{"size", 80.0}},
               .ownFootprint = true,
+              .variants =
+                  {{"desktop-widgets.gallery.variants.clock-bold", {{"face", std::string("bold")}}},
+                   {"desktop-widgets.gallery.variants.clock-serif", {{"face", std::string("serif")}}},
+                   {"desktop-widgets.gallery.variants.clock-stacked",
+                    {{"face", std::string("bold")}, {"stacked", true}}},
+                   {"desktop-widgets.gallery.variants.clock-devanagari", {{"face", std::string("devanagari")}}}},
           },
           {
               .type = "weather",
@@ -54,6 +60,33 @@ namespace desktop_edit {
               .previewSettings = {},
           },
           {
+              .type = "month",
+              .nameKey = "desktop-widgets.gallery.names.month",
+              .category = Category::Time,
+              .sizes = {WidgetSize::Small, WidgetSize::Medium},
+              .defaultSize = WidgetSize::Small,
+              .searchWordKeys = {"desktop-widgets.gallery.words.month"},
+              .previewSettings = {},
+          },
+          {
+              .type = "world_clock",
+              .nameKey = "desktop-widgets.gallery.names.world-clock",
+              .category = Category::Time,
+              .sizes = {WidgetSize::Small, WidgetSize::Medium},
+              .defaultSize = WidgetSize::Medium,
+              .searchWordKeys = {"desktop-widgets.gallery.words.world-clock"},
+              .previewSettings = {},
+          },
+          {
+              .type = "system",
+              .nameKey = "desktop-widgets.gallery.names.system",
+              .category = Category::Devices,
+              .sizes = {WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large},
+              .defaultSize = WidgetSize::Medium,
+              .searchWordKeys = {"desktop-widgets.gallery.words.system"},
+              .previewSettings = {},
+          },
+          {
               .type = "battery",
               .nameKey = "desktop-widgets.gallery.names.battery",
               .category = Category::Devices,
@@ -79,6 +112,9 @@ namespace desktop_edit {
               .defaultSize = WidgetSize::Small,
               .searchWordKeys = {"desktop-widgets.gallery.words.photo"},
               .previewSettings = {{"shape", std::string("rounded")}},
+              .variants =
+                  {{"desktop-widgets.gallery.variants.photo-circle", {{"shape", std::string("circle")}}},
+                   {"desktop-widgets.gallery.variants.photo-arch", {{"shape", std::string("arch")}}}},
           },
           {
               .type = "quick",
@@ -88,6 +124,10 @@ namespace desktop_edit {
               .defaultSize = WidgetSize::Mini,
               .searchWordKeys = {"desktop-widgets.gallery.words.quick-buttons"},
               .previewSettings = {},
+              .variants =
+                  {{"control-center.shortcuts.bluetooth", {{"action", std::string("bluetooth")}}},
+                   {"control-center.shortcuts.nightlight", {{"action", std::string("nightlight")}}},
+                   {"control-center.shortcuts.dark-mode.dark", {{"action", std::string("dark_mode")}}}},
           },
           {
               .type = "notes",
@@ -100,11 +140,11 @@ namespace desktop_edit {
           },
           {
               .type = "sysmon",
-              .nameKey = "desktop-widgets.gallery.names.system",
+              .nameKey = "desktop-widgets.gallery.names.graph",
               .category = Category::Devices,
               .sizes = {WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large},
               .defaultSize = WidgetSize::Medium,
-              .searchWordKeys = {"desktop-widgets.gallery.words.system"},
+              .searchWordKeys = {"desktop-widgets.gallery.words.graph"},
               .previewSettings = {{"stat", std::string("cpu_usage")}, {"display", std::string("graph")}},
               .symbol = "chart-line",
           },
@@ -116,7 +156,8 @@ namespace desktop_edit {
               .defaultSize = WidgetSize::Medium,
               .searchWordKeys = {"desktop-widgets.gallery.words.volume"},
               .previewSettings = {},
-              .still = true,
+              .variants =
+                  {{"desktop-widgets.gallery.variants.microphone", {{"device", std::string("input")}}}},
           },
           {
               .type = "audio_visualizer",
@@ -126,7 +167,11 @@ namespace desktop_edit {
               .defaultSize = WidgetSize::Medium,
               .searchWordKeys = {"desktop-widgets.gallery.words.visualizer"},
               .previewSettings = {},
-              .symbol = "chart-bar",
+              // White on the wallpaper itself, as the clock's digits.
+              .newSettings =
+                  {{"background", false}, {"color_1", std::string("#ffffff")}, {"color_2", std::string("#ffffff")}},
+              .still = true,
+              .variants = {{"desktop-widgets.gallery.variants.wave", {{"show_wave", true}}}},
           },
           {
               .type = "fancy_audio_visualizer",
@@ -136,7 +181,7 @@ namespace desktop_edit {
               .defaultSize = WidgetSize::Small,
               .searchWordKeys = {"desktop-widgets.gallery.words.round-visualizer"},
               .previewSettings = {},
-              .symbol = "disc",
+              .still = true,
           },
           {
               .type = "label",
@@ -147,19 +192,17 @@ namespace desktop_edit {
               .searchWordKeys = {"desktop-widgets.gallery.words.label"},
               .previewSettings = {},
               .setup = true,
-              .still = true,
           },
           {
               .type = "button",
               .nameKey = "desktop-widgets.gallery.names.button",
               .category = Category::Devices,
-              .sizes = {WidgetSize::Small, WidgetSize::Medium},
+              .sizes = {WidgetSize::Mini, WidgetSize::Small, WidgetSize::Medium},
               .defaultSize = WidgetSize::Small,
               .searchWordKeys = {"desktop-widgets.gallery.words.button"},
               .previewSettings = {{"glyph", std::string("heart")}},
               .newSettings = {{"glyph", std::string("heart")}},
               .setup = true,
-              .still = true,
           },
           {
               .type = "sticker",
@@ -215,6 +258,12 @@ namespace desktop_edit {
   const std::vector<CatalogueEntry>& catalogue() {
     static const std::vector<CatalogueEntry> kEntries = makeCatalogue();
     return kEntries;
+  }
+
+  const CatalogueEntry* entryOf(std::string_view type) {
+    const auto& all = catalogue();
+    const auto it = std::ranges::find(all, type, &CatalogueEntry::type);
+    return it == all.end() ? nullptr : &*it;
   }
 
   std::string foldQuery(std::string_view text) {

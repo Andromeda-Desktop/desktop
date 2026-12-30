@@ -38,6 +38,7 @@ class LayerSurface;
 class Node;
 class RenderContext;
 struct wl_output;
+struct wl_surface;
 
 namespace shelf {
   class Store;
@@ -113,6 +114,9 @@ namespace shell::dock {
     DockSnapshot snapshot;
     std::uint64_t fanRevision = 0;
     bool pointerInside = false;
+    // The surface of the bar, or of its clock, that the pointer is on, and whether it holds the dock (barPointerHoldsDock).
+    wl_surface* pointerBar = nullptr;
+    bool heldFromBar = false;
     float hoverPointerMain = 0.0F;
     bool hoverPointerValid = false;
     // 0 at rest, 1 fully zoomed: springs the zoom in on the first enter and out on the last leave.

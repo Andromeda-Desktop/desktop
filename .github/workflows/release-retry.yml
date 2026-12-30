@@ -1,10 +1,10 @@
 # A release whose failed jobs never got a hosted runner (macOS arm64 capacity: "not acquired by Runner") runs those jobs
-# again, up to 3 attempts. The plan's commit and versions stay, so the re-run publishes the release that failed.
+# again (tools/rerun-unacquired.sh). The plan's commit and versions stay, so the re-run publishes the release that failed.
 name: release-retry
 
 on:
   workflow_run:
-    workflows: [release, release-apps]
+    workflows: [release, release-apps, release-mac]
     types: [completed]
 
 permissions:

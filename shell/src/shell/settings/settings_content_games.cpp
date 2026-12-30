@@ -150,6 +150,20 @@ namespace settings {
       say("check", ctx.onNow, ColorRole::Success);
     }
 
+    std::unique_ptr<Node> gameSelect(
+        std::vector<std::string> options, std::size_t selected, float scale, std::function<void(std::size_t)> pick
+    ) {
+      return ui::select({
+          .options = std::move(options),
+          .selectedIndex = selected,
+          .fontSize = Style::fontSizeBody * scale,
+          .controlHeight = Style::controlHeight * scale,
+          .glyphSize = Style::fontSizeBody * scale,
+          .height = Style::controlHeight * scale,
+          .onSelectionChanged = [pick = std::move(pick)](std::size_t index, std::string_view) { pick(index); },
+      });
+    }
+
     std::unique_ptr<Node> limitSelect(const SettingsGamesContext& ctx, const SettingsGamesContext::Game& game) {
       std::vector<std::string> limits{"", "off", "30", "40", "60", "90", "120", "144"};
       if (!std::ranges::contains(limits, game.limit)) { // picked beside the game, from the rates of its display
@@ -164,21 +178,67 @@ namespace settings {
         );
       }
       const auto selected = static_cast<std::size_t>(std::ranges::find(limits, game.limit) - limits.begin());
-      return ui::select({
-          .options = std::move(labels),
-          .selectedIndex = selected,
+      return gameSelect(
+          std::move(labels), selected, ctx.scale,
+          [set = ctx.setLimit, id = game.appId, limits](std::size_t index) { set(id, limits[index]); }
+      );
+    }
+
+    // The frame limit, then what the game's window rule keeps.
+    std::unique_ptr<Node> gameControls(const SettingsGamesContext& ctx, const SettingsGamesContext::Game& game) {
+      auto limit = limitSelect(ctx, game);
+      if (!ctx.setTearing || !ctx.setShowFps) {
+        return limit;
+      }
+      auto column = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP4 * ctx.scale});
+      column->addChild(std::move(limit));
+      column->addChild(gameSelect(
+          {text("feel-like-all"), text("feel-smooth"), text("feel-fast")},
+          !game.tearing ? 0U : *game.tearing ? 2U : 1U, ctx.scale,
+          [set = ctx.setTearing, id = game.appId](std::size_t index) {
+            set(id, index == 0 ? std::nullopt : std::optional(index == 2));
+          }
+      ));
+      auto rate = ui::row(
+          {.align = FlexAlign::Center, .gap = Tokens::spaceP8 * ctx.scale, .minHeight = Style::controlHeight * ctx.scale}
+      );
+      rate->addChild(ui::label({
+          .text = text("show-rate"),
           .fontSize = Style::fontSizeBody * ctx.scale,
-          .controlHeight = Style::controlHeight * ctx.scale,
-          .glyphSize = Style::fontSizeBody * ctx.scale,
-          .height = Style::controlHeight * ctx.scale,
-          .onSelectionChanged = [set = ctx.setLimit, id = game.appId, limits](std::size_t index, std::string_view) {
-            set(id, limits[index]);
-          },
-      });
+          .color = colorSpecFromRole(ColorRole::Label1),
+          .maxLines = 2,
+          .flexGrow = 1.0F,
+      }));
+      rate->addChild(ui::toggle({
+          .checked = game.showFps,
+          .scale = ctx.scale,
+          .onChange = [set = ctx.setShowFps, id = game.appId](bool on) { set(id, on); },
+      }));
+      column->addChild(std::move(rate));
+      return column;
     }
 
     void addGames(Flex& content, const SettingsGamesContext& ctx) {
-      content.addChild(pieces::heading(text("yours"), ctx.scale));
+      std::unique_ptr<Node> add;
+      if (ctx.add) {
+        add = ui::button({
+            .text = text("add"),
+            .glyph = "plus",
+            .fontSize = Style::fontSizeBody * ctx.scale,
+            .glyphSize = Tokens::sizeSymbolInline * ctx.scale,
+            .variant = ButtonVariant::Default,
+            .minHeight = Tokens::sizeControlS * ctx.scale,
+            .paddingV = 0.0F,
+            .paddingH = Tokens::spaceP12 * ctx.scale,
+            .gap = Tokens::spaceP8 * ctx.scale,
+            .radius = Style::scaledRadiusMd(ctx.scale),
+            .onClick = ctx.add,
+        });
+      }
+      content.addChild(pieces::heading(text("yours"), ctx.scale, std::move(add)));
+      if (!ctx.addFailed.empty()) {
+        content.addChild(pieces::note(ctx.addFailed, ctx.scale));
+      }
       if (ctx.games.empty()) {
         content.addChild(pieces::note(text("none-yet"), ctx.scale));
         return;
@@ -193,7 +253,7 @@ namespace settings {
             "x", i18n::tr("settings.games-page.forget", "game", game.title), ctx.scale,
             [forget = ctx.forget, id = game.appId] { forget(id); }
         );
-        grid->addChild(pieces::app(std::move(icon), game.title, std::move(forget), limitSelect(ctx, game), ctx.scale));
+        grid->addChild(pieces::app(std::move(icon), game.title, std::move(forget), gameControls(ctx, game), ctx.scale));
       }
       // One or two keep the width they have among more.
       for (std::size_t i = ctx.games.size(); i < 3; ++i) {

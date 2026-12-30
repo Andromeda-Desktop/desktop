@@ -113,6 +113,9 @@ mru = false                     # order windows by most recently used (Alt+Tab) 
 show_all_outputs = true         # list windows from every monitor; false = only the monitor showing the switcher
 current_workspace_only = false  # list only the windows of the workspace shown on each monitor; false = windows from every workspace
 
+[shell.shelf]
+design = "glass"                # "glass" (files on glass boards) or "classic" (one list with tabs)
+
 [shell.screenshot]
 save_to_file         = true                       # write captures to the output directory
 directory            = ""                          # output folder; empty = XDG_PICTURES_DIR or ~/Pictures
@@ -368,13 +371,23 @@ wallpaper             = ""        # optional image path; empty uses the desktop 
 
 If capture fails (missing protocol, permission denied, etc.), the transition is skipped and the lock screen falls back to the normal per-output wallpaper when desktop capture was requested. The snapshot lives in memory only until unlock. Blur and tint sliders can be adjusted live from Settings while the session is locked.
 
-### Andromeda logo on the lock screen
+### The eye on the lock screen
 
-The Andromeda logo sits above the clock. On the login screen its eye peeks over the bottom and the top edge, then hops onto the A and the ring spins; after waking from sleep only the hop plays. On every other lock the logo is still. Typing, a click or a touch finishes a playing logo at once and unlocking never waits for it, and with Reduce Motion it simply fades in.
+The eye of the Andromeda logo peeks over the edges of the lock screen now and then and looks at your pointer. While you type your password it shuts its eyes: it knows only that something is typed, never which keys or how many. A wrong password gets a shake of the head, and it leaves with a smile when you unlock, which never waits for it. After a few peeks it stays away until you do something. With Reduce Motion it only fades in while you type, and power saver stops the peeks.
 
 ```toml
 [lockscreen]
-logo = true
+eye = true
+```
+
+### Andromeda logo on the lock and login screen
+
+The whole Andromeda logo can sit above the clock. It is off on the lock screen and on on the login screen until you choose otherwise. On the login screen its eye peeks over the bottom and the top edge, then hops onto the A and the ring spins. On the lock screen the hop plays after waking from sleep, the logo is still on every other lock, and the eye above stays away. Typing, a click or a touch finishes a playing logo at once and unlocking never waits for it, and with Reduce Motion it simply fades in.
+
+```toml
+[lockscreen]
+logo          = false # the lock screen
+logo_on_login = true  # the login screen
 ```
 
 The logo takes only free room: it shrinks on small screens, and hides when a large clock (`clock_size = "fill"`) or a short screen leaves it less than 64 px. The Ryoku theme does not show it.

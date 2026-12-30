@@ -29,8 +29,6 @@ cd "$srcdir"
 # ANDROMEDA_CORE=1 (core release CI): no apps; they release on their own tags. Their debs stay empty and unpublished.
 apps=(files viewer player calculator editor time store notes markup wallpaper terminal)
 [[ -z ${ANDROMEDA_CORE:-} ]] || apps=()
-app_dirs=()
-[[ -z ${ANDROMEDA_APP:-} ]] || app_dirs=("${_app_units[@]}")
 
 case ${1:-} in
   build)
@@ -42,11 +40,8 @@ case ${1:-} in
     # Ubuntu has no zig 0.17: the script fetches the pinned one.
     [[ -n ${ANDROMEDA_CORE:-} ]] || ! _needs_libghostty || desktop/tools/build-libghostty.sh
     if [[ -n ${ANDROMEDA_APP:-} ]]; then
-      for dir in "${app_dirs[@]}"; do
-        arch-meson "desktop/apps/$dir" "build-$dir" -Dcpp_std=c++23 -Dtests=disabled -Db_lto=true -Dandromeda-ui:dev_tokens=false
-        _compile "build-$dir"
-        _app_crates "$dir"
-      done
+      _setup_apps "${_app_units[@]}"
+      _compile_apps "${_app_units[@]}"
       exit 0
     fi
     # ANDROMEDA_ONLY="shell" (a unit release): build only those units, as the PKGBUILD's _want.
@@ -59,13 +54,11 @@ case ${1:-} in
     want portal && arch-meson desktop/portal build-portal -Dcpp_std=c++23 -Dtests=disabled -Db_lto=true
     [[ -n ${ANDROMEDA_ONLY:-} ]] || arch-meson desktop/indexer build-indexer -Dtests=disabled -Db_lto=true
     want preview && arch-meson desktop/andromeda-preview build-preview -Dcpp_std=c++23 -Dtests=disabled -Db_lto=true -Dandromeda-ui:dev_tokens=false
-    for app in "${apps[@]}"; do
-      arch-meson desktop/apps/$app build-$app -Dcpp_std=c++23 -Dtests=disabled -Db_lto=true -Dandromeda-ui:dev_tokens=false
-    done
+    [[ -n ${ANDROMEDA_CORE:-} ]] || _setup_apps "${apps[@]}"
     for dir in compositor shell portal preview; do want $dir && _compile build-$dir; done
     want shell || ! want greeter || _compile build-shell tools/greeter-apply-appearance/andromeda-greeter-apply-appearance
     [[ -n ${ANDROMEDA_ONLY:-} ]] || _compile build-indexer
-    for app in "${apps[@]}"; do _compile build-$app; _app_crates $app; done
+    [[ -n ${ANDROMEDA_CORE:-} ]] || _compile_apps "${apps[@]}"
     want preview && _crates preview desktop/andromeda-preview/helper/Cargo.toml desktop/andromeda-preview/pdf/Cargo.toml desktop/andromeda-preview/thumbnailer/Cargo.toml
     [[ -n ${ANDROMEDA_ONLY:-} ]] || _crates index desktop/indexer/extract/Cargo.toml
     if want system; then

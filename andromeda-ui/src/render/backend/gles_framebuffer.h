@@ -22,6 +22,8 @@ public:
 
   void bind() const;
   static void bindDefault();
+  // Those alive in this process; all belong to the thread that draws.
+  [[nodiscard]] static int count() noexcept;
 
   [[nodiscard]] bool valid() const noexcept override { return m_id != 0 && m_color.id != 0; }
   [[nodiscard]] GLuint id() const noexcept { return m_id; }

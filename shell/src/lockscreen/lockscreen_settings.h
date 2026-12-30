@@ -1,7 +1,7 @@
 #pragma once
 
 #include "config/enum_option.h"
-#include "ui/style.h"
+#include "design_tokens.h"
 
 #include <cstdint>
 #include <string>
@@ -52,9 +52,14 @@ struct LockscreenConfig {
   std::string notificationContent = "hidden";
   // Shown under the account, for example a phone number to call if found.
   std::string ownerMessage;
-  // The Andromeda logo above the clock (shell/auth/logo_mark.h). It comes to life on the login screen and after waking
-  // from sleep, and is still on every other lock.
-  bool logo = true;
+  // The Andromeda logo above the clock (shell/auth/logo_mark.h). It comes to life after waking from sleep, and is still
+  // on every other lock.
+  bool logo = false;
+  // The same logo on the login screen, where it plays once.
+  bool logoOnLogin = true;
+  // The logo's eye alone (shell/auth/lock_eye.h): it peeks over the edges of the lock screen and answers what the user
+  // does. Not while the whole logo shows.
+  bool eye = true;
   // Greeting line under the clock (shell/auth/greeting_style.h): the user's text, at most 24 characters, played once
   // with an animation at the moments switched on below.
   bool greeting = false;

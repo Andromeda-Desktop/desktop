@@ -87,9 +87,8 @@ jobs:
     permissions:
       contents: write
     steps:
+      # The run's own scripts, not those of the built commit: an older one publishes without the lock.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.ref || github.sha }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: terminal-macos, path: mac }
       - name: Release
@@ -101,9 +100,6 @@ jobs:
           zip="Andromeda-Terminal-${{ inputs.version }}-macos-arm64.zip"
           cp mac/Andromeda-Terminal.zip "$zip"
           tools/release-publish.sh "$TAG" terminal "${{ inputs.version }}" "$zip"
-          # The Latest release (repo) serves a fixed link to the newest Mac build: releases/latest/download/<name>.
-          cp "$zip" Andromeda-Terminal-macos-arm64.zip
-          gh release upload repo -R "$GITHUB_REPOSITORY" --clobber Andromeda-Terminal-macos-arm64.zip
-          # The self-update manifest names the tag's zip: a later release cannot change the bytes it points to.
+          # The Latest release (repo) serves the newest Mac build at a fixed link: releases/latest/download/<name>.zip. The self-update manifest names the tag's zip: a later release cannot change the bytes it points to.
           tools/mac-manifest.sh repo "$zip" "${{ inputs.version }}" \
-            "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$zip" Andromeda-Terminal-macos-arm64
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$zip" Andromeda-Terminal-macos-arm64 --fixed

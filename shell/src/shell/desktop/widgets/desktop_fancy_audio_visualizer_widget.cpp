@@ -1,6 +1,7 @@
 #include "shell/desktop/widgets/desktop_fancy_audio_visualizer_widget.h"
 
 #include "pipewire/pipewire_spectrum.h"
+#include "shell/desktop/widgets/sample_spectrum.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
@@ -54,7 +55,7 @@ void DesktopFancyAudioVisualizerWidget::create() {
   rootNode->addChild(std::move(visualizer));
   syncStyle();
 
-  if (m_spectrum != nullptr) {
+  if (m_spectrum != nullptr && !m_sample) {
     m_listenerId = m_spectrum->addChangeListener(kBandCount, [this] {
       m_pendingSpectrumUpdate = true;
       // Spectrum animation is paint-only; the frame tick pulls new values and repaints. Only a
@@ -246,6 +247,12 @@ void DesktopFancyAudioVisualizerWidget::ensureSpectrumTexture(Renderer& renderer
 }
 
 void DesktopFancyAudioVisualizerWidget::pullSpectrumValues(Renderer& renderer) {
+  if (m_visualizer != nullptr && m_sample) {
+    m_spectrumTextureInitialized =
+        m_visualizer->setValues(renderer.textureManager(), sampleSpectrum(static_cast<int>(kBandCount)));
+    m_pendingSpectrumUpdate = false;
+    return;
+  }
   if (m_visualizer == nullptr || m_spectrum == nullptr || m_listenerId == 0) {
     ensureSpectrumTexture(renderer);
     m_pendingSpectrumUpdate = false;
@@ -288,6 +295,9 @@ void DesktopFancyAudioVisualizerWidget::syncStyle() {
 }
 
 bool DesktopFancyAudioVisualizerWidget::shouldBeVisible() const {
+  if (m_sample) {
+    return true;
+  }
   if (m_spectrum == nullptr) {
     return false;
   }

@@ -10,7 +10,7 @@ set -euo pipefail
 source "$ANDROMEDA_HARNESS_LIB"
 
 readonly IMAGE="$ANDROMEDA_RUNTIME_DIR/tiled-reflow-frames.png"
-readonly BAND=1280x8+0+356
+readonly BAND='0,356 1280x8' # grim geometry: a strip across the middle of the output
 
 cat >> "$ANDROMEDA_CONFIG" <<'EOF'
 
@@ -41,10 +41,10 @@ spawn_foot() {
 # "red_left red_right blue_left blue_right" along a band across the middle of the output; right edges are exclusive,
 # and an absent colour reads as 0 0.
 sample() {
-  grim "$IMAGE"
+  grim -l 0 -g "$BAND" "$IMAGE"
   local rx rw bx bw
-  read -r rx _ rw _ < <("$ANDROMEDA_PIXEL_PROBE" "$IMAGE" bbox 'r > 0.8 && g < 0.1 && b < 0.1' "$BAND")
-  read -r bx _ bw _ < <("$ANDROMEDA_PIXEL_PROBE" "$IMAGE" bbox 'r < 0.1 && g < 0.1 && b > 0.8' "$BAND")
+  read -r rx _ rw _ < <("$ANDROMEDA_PIXEL_PROBE" "$IMAGE" bbox 'r > 0.8 && g < 0.1 && b < 0.1')
+  read -r bx _ bw _ < <("$ANDROMEDA_PIXEL_PROBE" "$IMAGE" bbox 'r < 0.1 && g < 0.1 && b > 0.8')
   echo "$rx $((rx + rw)) $bx $((bx + bw))"
 }
 
@@ -147,7 +147,7 @@ run_layout() {
   watch "$mode open" "$first"
 
   first=$(sample)
-  "$ANDROMEDA" msg "window-close:$(jq -r .id <<< "$opener")" > /dev/null
+  close_window "$(jq -r .id <<< "$opener")"
   watch_close "$mode close" "$first"
 
   "$ANDROMEDA" msg "window-close:$(jq -r .id <<< "$("$ANDROMEDA" windows --json | jq -c --arg t "$mode-survivor" '.[] | select(.title == $t)')")" > /dev/null

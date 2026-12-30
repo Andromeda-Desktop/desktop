@@ -19,7 +19,7 @@ if not get_option('tests').disabled()
     include_directories: include_directories('src'), dependencies: [desk, toml], cpp_args: warnings))
   test('editor_settings', executable('settings_test', 'tests/settings_test.cpp', link_with: model,
     include_directories: include_directories('src'), dependencies: [desk, toml], cpp_args: warnings),
-    args: files('../../protocol/settings-scopes.toml', 'data/settings-defaults.toml'))
+    args: [meson.current_source_dir() / '../../protocol/settings-scopes.toml', files('data/settings-defaults.toml')[0]])
   test('editor_indentation', executable('indentation_test', 'tests/indentation_test.cpp', link_with: model,
     include_directories: include_directories('src'), dependencies: [desk, toml], cpp_args: warnings))
   test('editor_typing', executable('typing_test', 'tests/typing_test.cpp', link_with: model,

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "protocols/glass_material.h"
 #include "ui/controls/flex.h"
 #include "ui/palette.h"
 #include "ui/style.h"

@@ -1,6 +1,7 @@
 # The packages of the next release, built once and beside the other checks: libdesk with its apps and the core, for Arch,
-# Ubuntu, Debian and macOS, with the version they will carry. release.yml publishes these very files once every check on
-# main's head has passed; it builds nothing. A newer push to main cancels the run before it.
+# Ubuntu and Debian, with the version they will carry. release.yml publishes these very files once every check on main's
+# head has passed; it builds nothing. release-mac.yml builds the macOS apps after it. A newer push to main cancels the
+# run before it.
 #   plan -> build (apps, core) -> install (every deb of the run together in a clean Ubuntu and Debian)
 # The builds upload nothing outside this run and push no tag.
 name: check-packages

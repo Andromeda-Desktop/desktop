@@ -6,6 +6,7 @@
 #include "core/ui_phase.h"
 #include "render/backend/render_backend.h"
 #include "render/core/galaxy_draw.h"
+#include "render/core/pixel_snap.h"
 #include "render/core/texture_handle.h"
 #include "render/core/texture_manager.h"
 #include "render/core/wallpaper_types.h"
@@ -56,16 +57,6 @@ namespace {
   constexpr float kSlowRenderOperationDebugMs = 50.0F;
   constexpr float kSlowRenderOperationWarnMs = 1000.0F;
   constexpr float kPaintCullSlack = 16.0F;
-  constexpr float kAxisAlignedEpsilon = 0.0001F;
-
-  bool isAxisAligned(const Mat3& transform) {
-    return std::abs(transform.m[1]) <= kAxisAlignedEpsilon && std::abs(transform.m[3]) <= kAxisAlignedEpsilon;
-  }
-
-  float snapToBufferPixel(float value, float scale) {
-    const float safeScale = std::max(1.0F, scale);
-    return std::round(value * safeScale) / safeScale;
-  }
   // A node's sub-rect damage already holds its content overhang; one pixel covers edge antialiasing.
   constexpr float kPartialDamageSlack = 1.0F;
   constexpr auto kGpuCacheIdleExpiry = std::chrono::seconds(15);
@@ -434,6 +425,12 @@ bool RenderContext::makeCurrentNoSurface() {
 void RenderContext::forgetLastTarget() {
   if (makeCurrentNoSurface()) {
     m_backend->forgetLastTarget();
+  }
+}
+
+void RenderContext::renewContext() {
+  if (makeCurrentNoSurface()) {
+    m_backend->renewContext(*m_shared);
   }
 }
 
@@ -1387,12 +1384,8 @@ void RenderContext::drawNodeSelf(
   case NodeType::Image: {
     const auto* img = static_cast<const ImageNode*>(node);
     if (img->textureId() != 0) {
-      // Rotated or skewed transforms keep their fractional origin; snapping them jumps whole pixels per frame.
       Mat3 imageTransform = worldTransform;
-      if (isAxisAligned(imageTransform)) {
-        imageTransform.m[6] = snapToBufferPixel(imageTransform.m[6], renderScale);
-        imageTransform.m[7] = snapToBufferPixel(imageTransform.m[7], renderScale);
-      }
+      snapOriginToPixels(imageTransform, renderScale, img->sliding());
       m_backend->drawImage(
           RenderImageDraw{
               .texture = img->textureId(),
@@ -1428,13 +1421,14 @@ void RenderContext::drawNodeSelf(
         const Mat3 shadowTransform = worldTransform * Mat3::translation(icon->shadowOffsetX(), icon->shadowOffsetY());
         m_glyphRenderer.drawGlyph(
             renderScale, sw, sh, 0.0F, 0.0F, icon->codepoint(), icon->fontSize(), shadowColor, shadowTransform,
-            icon->shadowBlur()
+            icon->shadowBlur(), icon->sliding()
         );
       }
       auto color = icon->color();
       color.a *= effectiveOpacity;
       m_glyphRenderer.drawGlyph(
-          renderScale, sw, sh, 0.0F, 0.0F, icon->codepoint(), icon->fontSize(), color, worldTransform
+          renderScale, sw, sh, 0.0F, 0.0F, icon->codepoint(), icon->fontSize(), color, worldTransform, 0.0F,
+          icon->sliding()
       );
     }
     break;

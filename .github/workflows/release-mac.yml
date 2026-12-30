@@ -1,0 +1,35 @@
+# The macOS apps of a release: Terminal and Player from the release's commit, added to its terminal-v* and player-v*
+# releases, the fixed links of `repo` and the self-update manifests. release.yml starts it once the Linux packages are
+# published, as a run of its own: macOS runners are scarce, and a job that waits for one holds back no release.
+# By hand: gh workflow run release-mac.yml -f version=YYYY.M.N -f ref=libdesk-vYYYY.M.N
+name: release-mac
+
+on:
+  workflow_dispatch:
+    inputs:
+      version: { description: "Version of the apps' release (YYYY.M.N)", required: true }
+      ref: { description: "Commit or tag to build", required: true }
+
+permissions:
+  contents: read
+
+jobs:
+  terminal:
+    uses: ./.github/workflows/check-macos.yml
+    permissions:
+      contents: write
+    secrets: inherit
+    with:
+      ref: ${{ inputs.ref }}
+      version: ${{ inputs.version }}
+      tag: terminal-v${{ inputs.version }}
+
+  player:
+    uses: ./.github/workflows/check-macos-player.yml
+    permissions:
+      contents: write
+    secrets: inherit
+    with:
+      ref: ${{ inputs.ref }}
+      version: ${{ inputs.version }}
+      tag: player-v${{ inputs.version }}

@@ -1,18 +1,26 @@
+#include "bar/hiding_bar_region.h"
 #include "compositors/compositor_platform.h"
+#include "core/deferred_call.h"
+#include "core/log.h"
 #include "shell/bar/bar.h"
 #include "shell/bar/bar_instance.h"
 #include "shell/bar/bar_internal.h"
 #include "util/chrome_hiding.h"
+#include "shell/chrome_edges.h"
 #include "shell/chrome_windows.h"
+#include "render/animation/motion_service.h"
 #include "shell/panel/panel_manager.h"
 #include "ui/style.h"
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 using namespace bar_detail;
 
 namespace {
+
+  constexpr Logger kLog("bar");
 
   // How far past its ends an island still answers the pointer.
   constexpr float kLaneReach = 12.0F;
@@ -21,6 +29,14 @@ namespace {
 
   std::size_t pieceCount(const BarInstance& instance) {
     return barHidesByIsland(instance.barConfig) ? instance.pieces.size() : 1;
+  }
+
+  void logMove(const BarInstance& instance, std::size_t i) {
+    const auto& piece = instance.pieces[i];
+    kLog.debug(
+        "bar island {} {} covered={} pointer={} peeking={}", i, piece.wanted ? "comes" : "leaves", piece.covered,
+        instance.pointerInside || instance.pointerClock != nullptr, instance.look.holds(false)
+    );
   }
 
   bool laneContains(const BarInstance& instance, std::size_t lane, float x, float y) {
@@ -92,6 +108,39 @@ void Bar::readCoveredPieces(BarInstance& instance) {
   }
 }
 
+bool Bar::pointerOnClock(const BarInstance& instance) const {
+  return instance.pointerClock != nullptr && m_platform != nullptr && m_platform->hasPointerPosition()
+      && m_platform->lastPointerSurface() == instance.pointerClock;
+}
+
+void Bar::onClockPointer(const shell::PointerOnBar& pointer) {
+  for (const auto& instance : m_instances) {
+    if (instance->output != pointer.output || !instance->barConfig.enabled
+        || shell::edgeOf(instance->barConfig) != pointer.edge) {
+      continue;
+    }
+    if (pointer.event == shell::BarPointer::Leave) {
+      instance->pointerClock = nullptr;
+      scheduleHiding();
+    } else if (std::exchange(instance->pointerClock, pointer.surface) != pointer.surface) {
+      updateHiding(*instance);
+    }
+  }
+  if (m_pointerCallback) {
+    m_pointerCallback(pointer);
+  }
+}
+
+void Bar::scheduleHiding() {
+  if (std::exchange(m_hidingQueued, true)) {
+    return;
+  }
+  DeferredCall::callLaterIfAlive(m_alive, [this] {
+    m_hidingQueued = false;
+    updateHiding();
+  });
+}
+
 bool Bar::pieceWanted(const BarInstance& instance, std::size_t piece) const {
   if (instance.forcedHidden) {
     return false;
@@ -101,11 +150,12 @@ bool Bar::pieceWanted(const BarInstance& instance, std::size_t piece) const {
       instance.barConfig.hide,
       shell::ChromeHidingFacts{
           .covered = instance.pieces[piece].covered,
-          .pointerInside = (instance.pointerInside || instance.dragAt.has_value())
-              && (!barHidesByIsland(instance.barConfig) || laneContains(instance, piece, x, y)),
+          .pointerInside = ((instance.pointerInside || instance.dragAt.has_value())
+                            && (!barHidesByIsland(instance.barConfig) || laneContains(instance, piece, x, y)))
+              || (pointerOnClock(instance) && (!barHidesByIsland(instance.barConfig) || piece == 1)),
           .held = pieceHeld(instance, piece),
           .overview = m_platform != nullptr && m_platform->hasOverviewState() && m_platform->isOverviewOpen(),
-          .peeking = instance.peeking,
+          .peeking = instance.look.holds(instance.pieces[piece].wanted),
       }
   );
 }
@@ -139,6 +189,7 @@ void Bar::updateHiding(BarInstance& instance) {
     const bool wanted = pieceWanted(instance, 0);
     if (wanted != instance.pieces[0].wanted) {
       instance.pieces[0].wanted = wanted;
+      logMove(instance, 0);
       wanted ? revealAutoHideBar(instance) : startHideFadeOut(instance);
     }
     return;
@@ -151,6 +202,7 @@ void Bar::updateHiding(BarInstance& instance) {
       continue;
     }
     piece.wanted = wanted;
+    logMove(instance, i);
     changed = true;
     autoLayerMotionStarted(instance);
     piece.anim = instance.animations.driveReveal(
@@ -176,9 +228,29 @@ void Bar::updateHiding(BarInstance& instance) {
   }
 }
 
+std::pair<float, float> Bar::pointAtRest(const BarInstance& instance, float x, float y) {
+  if (!barHidesByIsland(instance.barConfig)) {
+    return {x, y};
+  }
+  for (std::size_t lane = 0; lane < instance.pieces.size(); ++lane) {
+    const auto& piece = instance.pieces[lane];
+    if (piece.anim != 0 && piece.wanted && laneContains(instance, lane, x, y)) {
+      const float away = MotionService::instance().reveal(piece.shown).away;
+      return {x + instance.slideHiddenDx * away, y + instance.slideHiddenDy * away};
+    }
+  }
+  return {x, y};
+}
+
 void Bar::islandsSettled(BarInstance& instance) {
   if (std::ranges::any_of(instance.pieces, [](const auto& piece) { return piece.anim != 0; })) {
     return;
+  }
+  if (instance.pointerInside && m_platform != nullptr) {
+    // The islands moved, not the pointer: what it points at now gets its hover.
+    instance.inputDispatcher.pointerEnter(
+        instance.lastPointerSx, instance.lastPointerSy, m_platform->lastInputSerial()
+    );
   }
   syncBarAutoHideInputRegion(instance);
   finishAutoLayerTransition(instance);
@@ -197,22 +269,15 @@ void Bar::updateHiding() {
 }
 
 std::vector<InputRect> Bar::hidingInputRegion(const BarInstance& instance, int surfW, int surfH) const {
-  constexpr int kStrip = 3;
   if (surfW <= 0 || surfH <= 0) {
     return {};
   }
-  const std::string& position = instance.barConfig.position;
-  const auto along = [&](bool open, int start, int extent) {
-    if (position == "left" || position == "right") {
-      const int depth = open ? surfW : std::min(kStrip, surfW);
-      return InputRect{position == "left" ? 0 : surfW - depth, start, depth, extent};
-    }
-    const int depth = open ? surfH : std::min(kStrip, surfH);
-    return InputRect{start, position == "bottom" ? surfH - depth : 0, extent, depth};
+  const auto region = [&](const BarInstance::HidingPiece& piece, bool open, int start, int extent) {
+    return hidingBarPieceRegion(instance.barConfig.position, piece.rest, open, start, extent, surfW, surfH);
   };
   const bool vertical = isVertical(instance.barConfig);
   if (!barHidesByIsland(instance.barConfig)) {
-    return {along(instance.pieces[0].wanted, 0, vertical ? surfH : surfW)};
+    return {region(instance.pieces[0], instance.pieces[0].wanted, 0, vertical ? surfH : surfW)};
   }
   std::vector<InputRect> rects;
   for (std::size_t lane = 0; lane < instance.pieces.size(); ++lane) {
@@ -224,9 +289,8 @@ std::vector<InputRect> Bar::hidingInputRegion(const BarInstance& instance, int s
     const int total = vertical ? surfH : surfW;
     const int start = std::clamp(static_cast<int>(std::floor((vertical ? piece.rest.y : piece.rest.x) - kLaneReach)), 0, total);
     const int end = std::clamp(static_cast<int>(std::ceil((vertical ? piece.rest.y : piece.rest.x) + extent + kLaneReach)), start, total);
-    // The live activity draws the center island of a bar with no center widgets and takes its own clicks.
-    const bool open = piece.wanted && !(lane == 1 && instance.centerWidgets.empty());
-    rects.push_back(along(open, start, end - start));
+    // The clock's surface is above the bar's and takes its own clicks; what is around it keeps it shown.
+    rects.push_back(region(piece, piece.wanted, start, end - start));
   }
   return rects;
 }

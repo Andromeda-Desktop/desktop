@@ -15,6 +15,9 @@ class RectNode;
 class Renderer;
 class TextureShaderNode;
 
+// The eye's part of `frame`, for a node with one of the logo's shaders (logo_shader.h).
+void setLogoEye(TextureShaderNode& node, const LogoFrame& frame);
+
 // The Andromeda logo above the clock (logo_motion.h): draws the finished logo in its box, and plays the motion once on
 // play(). The eye flies in from outside the box, and peeks over the edges of the whole output. Layout never restarts
 // a play, so the host may lay out on every tick.

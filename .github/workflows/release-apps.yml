@@ -69,11 +69,11 @@ jobs:
           git show "$GITHUB_WORKFLOW_SHA:tools/app-release-version.sh" > "$RUNNER_TEMP/version.sh"
           bash "$RUNNER_TEMP/version.sh"
 
-  # The terminal also ships as a macOS app, built and smoke-tested on a Mac.
+  # The terminal also ships as a macOS app, built and smoke-tested on a Mac. release.yml leaves both apps to release-mac.yml.
   macos:
     needs: version
     if: >-
-      !cancelled() && (needs.version.result == 'success' || needs.version.result == 'skipped') &&
+      !cancelled() && !inputs.pipeline && (needs.version.result == 'success' || needs.version.result == 'skipped') &&
       contains(fromJSON('["libdesk", "terminal"]'), inputs.app || needs.version.outputs.app)
     uses: ./.github/workflows/check-macos.yml
     permissions:
@@ -92,7 +92,7 @@ jobs:
   macos-player:
     needs: version
     if: >-
-      !cancelled() && (needs.version.result == 'success' || needs.version.result == 'skipped') &&
+      !cancelled() && !inputs.pipeline && (needs.version.result == 'success' || needs.version.result == 'skipped') &&
       contains(fromJSON('["libdesk", "player"]'), inputs.app || needs.version.outputs.app)
     uses: ./.github/workflows/check-macos-player.yml
     permissions:

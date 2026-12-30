@@ -22,8 +22,10 @@
 #include "shell/stats/stats_panel.h"
 #include "system/activity_monitor.h"
 #include "system/battery_impact.h"
+#include "system/cgroup_stats.h"
 #include "system/game_tools.h"
 #include "system/system_monitor_service.h"
+#include "system/window_rules_service.h"
 
 #include <chrono>
 #include <functional>
@@ -57,6 +59,12 @@ namespace {
       });
     }
 
+    void start() override {
+      if (auto* const rules = m_services.find<WindowRulesService>(); m_games != nullptr && rules != nullptr) {
+        m_rulesHeard = rules->addListener([this] { gamesChanged(); });
+      }
+    }
+
     void registerIpc(IpcService& ipc) override {
       ipc.bind(noctalia::cli::msg::statsCardStatus, [this](const std::string&) { return describe(); });
       ipc.bind(noctalia::cli::msg::gameTools, [this](const std::string&) -> std::string {
@@ -79,11 +87,19 @@ namespace {
       }
     }
     void outputsChanged() override { m_view.onOutputChange(); }
+    void stop() override {
+      if (auto* const rules = m_services.find<WindowRulesService>(); m_rulesHeard && rules != nullptr) {
+        rules->removeListener(*m_rulesHeard);
+      }
+      m_rulesHeard.reset();
+    }
 
   private:
     void startGames();
+    void gamesChanged();
     [[nodiscard]] GamePart::Hooks gameHooks();
     [[nodiscard]] std::unique_ptr<StatsPanel> makePanel();
+    void watchApps(bool on);
     [[nodiscard]] std::vector<StatsPanel::App> busiest() const;
     void openActivity();
     // Closes the card, or the view around the game, and does `what` once it is off the screen.
@@ -97,6 +113,7 @@ namespace {
     CompositorPlatform& m_platform;
     std::unique_ptr<AndromedaGames> m_games;
     GameView m_view;
+    std::optional<int> m_rulesHeard; // the listener of the rules a game's own choices are kept in
     Timer m_afterCard;             // what the card asked for, once it is gone
     StatsPanel* m_panel = nullptr; // the panel manager owns it; null until first opened
   };
@@ -137,12 +154,7 @@ namespace {
       }
       return std::nullopt;
     });
-    (void)m_games->listen([this] {
-      if (m_panels.isOpenPanel("stats")) {
-        m_panels.requestUpdateOnly();
-      }
-      m_view.onGamesChanged();
-    });
+    (void)m_games->listen([this] { gamesChanged(); });
     m_view.initialize(
         {.wayland = &m_services.get<ShellWaylandConnection>(),
          .renderContext = &m_services.get<RenderContext>(),
@@ -151,6 +163,13 @@ namespace {
          .monitor = m_services.find<SystemMonitorService>()},
         gameHooks()
     );
+  }
+
+  void StatsFeature::gamesChanged() {
+    if (m_panels.isOpenPanel("stats")) {
+      m_panels.requestUpdateOnly();
+    }
+    m_view.onGamesChanged();
   }
 
   GamePart::Hooks StatsFeature::gameHooks() {
@@ -184,6 +203,30 @@ namespace {
               m_view.closeSoon();
               (void)m_platform.commandWindow(id, CompositorPlatform::WindowCommand::Close);
             },
+        // Not until the compositor has answered: a change made before would drop what the rule already says.
+        .rule = [this](const std::string& appId) -> std::optional<WindowRuleSettings> {
+          const auto* const rules = m_services.find<WindowRulesService>();
+          if (rules == nullptr || !rules->ready()) {
+            return std::nullopt;
+          }
+          return rules->own(appId);
+        },
+        .setRule =
+            [this](const std::string& appId, const WindowRuleSettings& rule, std::function<void(std::string)> failed) {
+              if (auto* const rules = m_services.find<WindowRulesService>(); rules != nullptr) {
+                rules->set(appId, rule, std::move(failed));
+              }
+            },
+        .watchApps = [this](bool on) { watchApps(on); },
+        // A fifth of the whole processor is three cores of sixteen: enough to be felt in a game.
+        .busyApp = [this](int pid) -> std::string {
+          const auto* const monitor = m_services.find<ActivityMonitor>();
+          if (monitor == nullptr || pid <= 0) {
+            return {};
+          }
+          const ActivityRow* row = stats_card::busiestBeside(monitor->activity().rows(), unitForPid(pid), 20.0);
+          return row != nullptr ? identityFor(*row).name : std::string();
+        },
     };
   }
 
@@ -191,12 +234,7 @@ namespace {
     return std::make_unique<StatsPanel>(
         m_services.find<SystemMonitorService>(),
         StatsPanel::Hooks{
-            .watchApps =
-                [this](bool on) {
-                  if (auto* const monitor = m_services.find<ActivityMonitor>(); monitor != nullptr) {
-                    on ? monitor->retain() : monitor->release();
-                  }
-                },
+            .watchApps = [this](bool on) { watchApps(on); },
             .busiest = [this] { return busiest(); },
             .profiles = [this] { return m_services.find<PowerProfilesService>(); },
             .batteryDraw = [this]() -> std::optional<double> {
@@ -210,6 +248,12 @@ namespace {
         },
         gameHooks()
     );
+  }
+
+  void StatsFeature::watchApps(bool on) {
+    if (auto* const monitor = m_services.find<ActivityMonitor>(); monitor != nullptr) {
+      on ? monitor->retain() : monitor->release();
+    }
   }
 
   std::vector<StatsPanel::App> StatsFeature::busiest() const {

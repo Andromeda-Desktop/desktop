@@ -53,9 +53,12 @@ namespace detail {
     }
   }
 
+  // Not a template: std::vformat costs every file that calls it a tenth of its compile time.
+  [[nodiscard]] std::string formatLine(std::string_view format, std::format_args args);
+
   // `format` was checked against `args` where the line is written.
   template <typename... Args> std::string logLine(std::string_view format, Args&&... args) {
-    return [&](const auto&... shown) { return std::vformat(format, std::make_format_args(shown...)); }(logArg(args)...);
+    return [&](const auto&... shown) { return formatLine(format, std::make_format_args(shown...)); }(logArg(args)...);
   }
 } // namespace detail
 

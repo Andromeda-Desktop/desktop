@@ -100,6 +100,8 @@ public:
   [[nodiscard]] AsyncTextureCache* asyncTextures() const noexcept { return m_asyncTextures; }
   // Call after a surface dropped its target: the driver lets go of its buffers.
   void forgetLastTarget();
+  // Call when no surface is left: RenderBackend::renewContext().
+  void renewContext();
   // Draws the unchanged scene of the last frame into the buffer that the next frame gets, when that one holds nothing
   // yet: the next frame then draws only what changed.
   void drawSpare(RenderTarget& target, Node& sceneRoot, const WallpaperMaskDrawParams* wallpaperMask);
