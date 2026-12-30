@@ -1,6 +1,7 @@
 #include "shell/auth/clock_placer.h"
 
 #include "core/blocking_pool.h"
+#include "core/files/wallpaper_library.h"
 #include "wallpaper/wallpaper_depth.h"
 
 #include <algorithm>
@@ -11,7 +12,9 @@
 namespace {
   ClockSpot placeIn(const std::filesystem::path& maskDir, const ClockWant& want, const ClockSearch& search) {
     std::optional<DepthMask> mask;
-    if (!maskDir.empty() && !want.backdrop.wallpaper.empty()) {
+    if (wallpaper_library::isArt(want.backdrop.wallpaper)) {
+      mask = liveDepthMask(want.backdrop.wallpaper, 800);
+    } else if (!maskDir.empty() && !want.backdrop.wallpaper.empty()) {
       const auto file = WallpaperDepth::maskFileFor(maskDir, want.backdrop.wallpaper);
       mask = file ? readDepthMask(*file) : std::nullopt;
     }
@@ -20,6 +23,9 @@ namespace {
 
   // The mask that goes with the picture as it is now, and when it was made; empty = no picture to go by.
   std::string maskStamp(const std::filesystem::path& maskDir, const std::string& wallpaper) {
+    if (wallpaper_library::isArt(wallpaper)) {
+      return "live";
+    }
     const auto file = wallpaper.empty() ? std::nullopt : WallpaperDepth::maskFileFor(maskDir, wallpaper);
     if (!file) {
       return {};

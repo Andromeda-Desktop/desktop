@@ -7,6 +7,7 @@
 #include "compositors/screencopy_capture.h"
 #include "config/accessibility_settings.h"
 #include "core/files/resource_paths.h"
+#include "core/files/wallpaper_library.h"
 #include "core/log.h"
 #include "core/ui_phase.h"
 #include "dbus/andromeda/people_service.h"
@@ -23,6 +24,7 @@
 #include "i18n/i18n.h"
 #include "i18n/i18n_service.h"
 #include "render/backend/render_backend.h"
+#include "render/live/live_art.h"
 #include "render/core/render_styles.h"
 #include "render/core/shared_texture_cache.h"
 #include "render/render_context.h"
@@ -188,6 +190,23 @@ LockSurface::LockSurface(WaylandConnection& connection, ConfigService* config) :
     requestLayout();
   });
   m_clockPlacer.setOnReady([this] { requestLayout(); });
+  m_clockGlass.setLive([this](const GlassCoverage& mask, int across, int down, std::vector<std::uint8_t>& out) {
+    if (width() == 0 || height() == 0) {
+      return false;
+    }
+    const auto w = static_cast<float>(width());
+    const auto h = static_cast<float>(height());
+    return m_live != nullptr
+        && m_live->front(
+            {.x = static_cast<float>(mask.x) / w,
+             .y = static_cast<float>(mask.y) / h,
+             .width = static_cast<float>(mask.width) / w,
+             .height = static_cast<float>(mask.height) / h,
+             .across = across,
+             .down = down},
+            out
+        );
+  });
   {
     auto backgroundLayer = ui::node({});
     backgroundLayer->setZIndex(0);
@@ -1161,7 +1180,9 @@ void LockSurface::setLivePace(const LivePace& pace) {
 }
 
 void LockSurface::tickLivePicture() {
-  m_live->tick();
+  if (m_live->tick()) {
+    m_clockGlass.follow(m_connection, *this);
+  }
   m_saver->tick();
 }
 
@@ -1195,8 +1216,13 @@ void LockSurface::depthMasksChanged() {
 }
 
 ClockBackdrop LockSurface::clockBackdrop(float screenWidth, float screenHeight) const {
-  // A part of a still in front of the clock would stand over what moves.
-  if (m_liveWallpaper || LivePicture::takes(m_shownWallpaperPath) || m_shownWallpaperPath.empty() || Style::reduceTransparency()) {
+  // A part of a still in front of the clock would stand over what moves. A live wallpaper of our own tells what stands
+  // in front of it in every frame.
+  const bool art = wallpaper_library::isArt(m_shownWallpaperPath);
+  if (m_liveWallpaper
+      || (!art && LivePicture::takes(m_shownWallpaperPath))
+      || m_shownWallpaperPath.empty()
+      || Style::reduceTransparency()) {
     return {};
   }
   return {
@@ -1205,7 +1231,7 @@ ClockBackdrop LockSurface::clockBackdrop(float screenWidth, float screenHeight) 
           {.screenWidth = screenWidth,
            .screenHeight = screenHeight,
            .fillMode = m_wallpaperFillMode,
-           .span = m_wallpaperSpan},
+           .span = art ? WallpaperSpanParams{} : m_wallpaperSpan},
   };
 }
 

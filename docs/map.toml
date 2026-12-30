@@ -1060,6 +1060,7 @@ module = "andromeda-ui"
 entry = ["andromeda-ui/src/render/live/live_art.cpp", "andromeda-ui/src/render/live/sakura.cpp", "andromeda-ui/src/render/live/wind.cpp", "andromeda-ui/src/render/programs/sakura_program.cpp", "andromeda-ui/src/render/live/turning_galaxy.cpp", "andromeda-ui/src/render/programs/turning_galaxy_program.cpp", "andromeda-ui/src/core/files/wallpaper_library.cpp"]
 test = "tests/e2e/live_art.sh"
 build = "shell"
+notes = "What of it stands in front of the lock screen's glass clock is Art::front(): ClockDepth and ClockPlacer read it at rest (liveDepthMask), ClockGlassSync for every frame drawn."
 
 [[feature]]
 name = "desktop icons and widgets"
