@@ -182,7 +182,7 @@ namespace {
     box.x += want.backdrop.originX;
     box.y += want.backdrop.originY;
     const auto front = cropDepthFront(mask, want.backdrop.view, box);
-    return !front.empty() && depthFrontReadable(every, front);
+    return !front.empty() && depthReadable(mask, want.backdrop.view, box, every, front);
   }
 } // namespace
 

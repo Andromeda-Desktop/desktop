@@ -98,6 +98,99 @@ namespace {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() / kFrames;
   }
 
+  // What front() says stands in front is what the GPU draws there, in every frame: the near bough alone in white.
+  void testFront(RenderContext& context, const std::string& still) {
+    const std::shared_ptr<live::Art> art = live::readArt(still, static_cast<int>(width), static_cast<int>(height));
+    auto* sakura = dynamic_cast<live::Sakura*>(art.get());
+    TEST_CHECK(sakura != nullptr);
+    for (std::size_t i = 0; i < sakura->layers().size(); ++i) {
+      std::vector<std::uint8_t>& pixels = sakura->layers()[i].rgba;
+      for (std::size_t at = 0; at < pixels.size(); at += 4) {
+        const float alpha = i == live::Sakura::Front ? static_cast<float>(pixels[at + 3]) / 255.0F : 0.0F;
+        // The layers keep the root of half the light.
+        const auto light = static_cast<std::uint8_t>(std::sqrt(alpha / 2.0F) * 255.0F);
+        pixels[at] = pixels[at + 1] = pixels[at + 2] = light;
+        pixels[at + 3] = static_cast<std::uint8_t>(alpha * 255.0F);
+      }
+    }
+    Node root;
+    root.setSize(static_cast<float>(width), static_cast<float>(height));
+    auto* node = static_cast<LiveArtNode*>(root.addChild(std::make_unique<LiveArtNode>()));
+    node->setSize(static_cast<float>(width), static_cast<float>(height));
+    node->setArt(art);
+    RenderTarget target;
+    target.createOffscreen(context);
+    target.setContentScale(1.0F);
+    target.setLogicalSize(width, height);
+    target.resize(width, height);
+    // The part a large clock covers, and pixels of it that both have, or that only one has.
+    constexpr int kLeft = 240;
+    constexpr int kTop = 60;
+    constexpr int kAcross = 480;
+    constexpr int kDown = 260;
+    const live::Box box{
+        .x = kLeft / static_cast<float>(width),
+        .y = kTop / static_cast<float>(height),
+        .width = kAcross / static_cast<float>(width),
+        .height = kDown / static_cast<float>(height),
+        .across = kAcross,
+        .down = kDown,
+    };
+    const float shape = static_cast<float>(width) / static_cast<float>(height);
+    const auto apart = [&](const std::vector<std::uint8_t>& drawn, const std::vector<std::uint8_t>& front) {
+      int only = 0;
+      int either = 0;
+      for (int y = 0; y < kDown; ++y) {
+        for (int x = 0; x < kAcross; ++x) {
+          const auto pixel = (static_cast<std::size_t>(y + kTop) * width + static_cast<std::size_t>(x + kLeft)) * 4;
+          const bool there = drawn[pixel] > 184; // half the light
+          const bool said = front[static_cast<std::size_t>(y * kAcross + x)] > 128;
+          only += there != said ? 1 : 0;
+          either += there || said ? 1 : 0;
+        }
+      }
+      TEST_CHECK(either > 1000);
+      return static_cast<double>(only) / either;
+    };
+    std::vector<std::uint8_t> rest;
+    std::vector<std::uint8_t> front;
+    TEST_CHECK(art->front(shape, box, rest));
+    double worst = apart(render(context, target, root), rest);
+    double stale = 0.0;
+    double spent = 0.0;
+    constexpr int kFrames = 60;
+    for (int i = 1; i <= kFrames; ++i) {
+      node->setSeconds(i * 0.7);
+      const auto start = std::chrono::steady_clock::now();
+      TEST_CHECK(art->front(shape, box, front));
+      spent += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+      const auto drawn = render(context, target, root);
+      worst = std::max(worst, apart(drawn, front));
+      stale = std::max(stale, apart(drawn, rest));
+    }
+    std::println(
+        "front: off the drawn bough by {:.1f}% at most, one that stands still by {:.1f}%; {:.2f} ms", worst * 100.0,
+        stale * 100.0, spent / kFrames
+    );
+    TEST_CHECK(worst < 0.05);
+    TEST_CHECK(stale > 3.0 * worst);
+
+    // The still brings the same cut at rest, and says how far it goes from there.
+    const auto depth = live::readDepth(still, static_cast<int>(width));
+    TEST_CHECK(
+        depth.has_value() && depth->picture.width == static_cast<int>(width) && depth->stillWidth > depth->picture.width
+    );
+    int off = 0;
+    for (int y = 0; y < kDown; ++y) {
+      for (int x = 0; x < kAcross; ++x) {
+        const auto pixel = (static_cast<std::size_t>(y + kTop) * width + static_cast<std::size_t>(x + kLeft)) * 4;
+        const bool there = depth->picture.rgba[pixel + 3] > 128;
+        off += there != (rest[static_cast<std::size_t>(y * kAcross + x)] > 128) ? 1 : 0;
+      }
+    }
+    TEST_CHECK(off < kAcross * kDown / 200);
+  }
+
 } // namespace
 
 TEST_MAIN(live_art) {
@@ -111,6 +204,15 @@ TEST_MAIN(live_art) {
   shared.initializeSurfaceless();
   RenderContext context;
   context.initialize(shared);
+
+  for (const auto& path : wallpaper_library::ours()) {
+    if (wallpaper_library::isArt(path) && path.parent_path().filename() == "sakura") {
+      testFront(context, wallpaper_library::themed(path.string(), true));
+      testFront(context, wallpaper_library::themed(path.string(), false));
+    } else {
+      TEST_CHECK(!live::readDepth(path.string(), 960).has_value());
+    }
+  }
 
   int arts = 0;
   for (const auto& path : wallpaper_library::ours()) {
