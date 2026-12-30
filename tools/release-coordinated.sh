@@ -95,14 +95,27 @@ for unit in "${units[@]}"; do tags+=("$unit-v$libdesk"); done
     jq -e '.workflow_run_id | type == "number"' "$work/mac-dispatch.json" > /dev/null
   else
     title="release-mac $libdesk $sha"
-    dispatch=$(gh api --paginate --slurp "repos/$repo/actions/workflows/release-mac.yml/runs?event=workflow_dispatch&per_page=100" |
-      jq -c --arg title "$title" '[.[].workflow_runs[] | select(.display_title == $title)] | first | if . then {workflow_run_id: .id} else empty end')
+    mac_run() {
+      gh api --paginate --slurp "repos/$repo/actions/workflows/release-mac.yml/runs?event=workflow_dispatch&per_page=100" |
+        jq -c --arg title "$title" '[.[].workflow_runs[] | select(.display_title == $title)] | first | if . then {workflow_run_id: .id} else empty end'
+    }
+    dispatch=$(mac_run)
     if [[ -z $dispatch ]]; then
-      dispatch=$(gh api -H 'X-GitHub-Api-Version: 2026-03-10' "repos/$repo/actions/workflows/release-mac.yml/dispatches" \
-        -f ref=main -f "inputs[version]=$libdesk" -f "inputs[ref]=$sha")
+      gh api "repos/$repo/actions/workflows/release-mac.yml/dispatches" \
+        -f ref=main -f "inputs[version]=$libdesk" -f "inputs[ref]=$sha" > /dev/null
+      # GitHub lists a new run some seconds after the request.
+      for _ in $(seq 24); do
+        dispatch=$(mac_run)
+        [[ -z $dispatch ]] || break
+        sleep 5
+      done
     fi
-    jq -e 'select(.workflow_run_id | type == "number")' <<< "$dispatch" > "$work/mac-dispatch.json"
-    gh release upload "$tag" -R "$repo" "$work/mac-dispatch.json"
+    if [[ -n $dispatch ]]; then
+      echo "$dispatch" > "$work/mac-dispatch.json"
+      gh release upload "$tag" -R "$repo" "$work/mac-dispatch.json"
+    else
+      echo "::warning::$system: release-mac.yml was started for $libdesk but its run is not listed yet"
+    fi
   fi
 
   if [[ $system == debian ]] && ! gh release view debian -R "$repo" > /dev/null 2>&1; then

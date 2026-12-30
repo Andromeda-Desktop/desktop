@@ -1,6 +1,6 @@
 # Sourced by publishers that keep existing release assets byte for byte.
 release_assets() {
-  local tag=$1 id assets file name digest old attempt
+  local tag=$1 id assets file name digest old
   local missing=()
   shift
   (($#)) || return 0

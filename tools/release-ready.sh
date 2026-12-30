@@ -72,6 +72,8 @@ for system in arch ubuntu debian; do
     continue
   fi
   read -r last _ _ <<< "$index"
+  # Another publisher can tag a commit that is newer than this checkout.
+  [[ -z $last ]] || git cat-file -e "$last^{commit}" 2> /dev/null || git fetch --quiet origin "$last"
   repair=false
   [[ $index != *$'\n'recover ]] || repair=true
   failed= waiting= selected= selected_sha= receipt=
@@ -95,6 +97,7 @@ for system in arch ubuntu debian; do
     problems=()
     if [[ -z $install ]]; then
       # Plans without a release skip every build; pre-split runs do not have a tested-artifact receipt.
+      if ! jq -e 'any(.name == "plan release")' <<< "$jobs" > /dev/null; then continue; fi
       if [[ $status == completed && -z $plan ]]; then continue; fi
       blockers=$(jq -r --arg system "$system" '
         .[] | select(.name == "plan release" or .name == ("install-" + $system + " / install") or

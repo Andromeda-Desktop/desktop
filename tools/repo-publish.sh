@@ -77,13 +77,16 @@ clients_match() {
 
 # Puts the published index files into $1, or ends the run. The dry runs hold no lock, so they can meet an upload.
 fetch_index() {
-  local dir=$1 try file patterns=()
+  local dir=$1 try file whole=false patterns=()
   recovered=false
   for file in $(client_files); do patterns+=(-p "$file"); done
   for try in 1 2 3 4; do
     rm -rf "$dir" && mkdir -p "$dir"
     gh release download "$release" -R "$repo" -D "$dir" "${patterns[@]}" 2> /dev/null || true
-    if published "$dir" && { [[ $status == false && -z $coordinated ]] || clients_match "$dir"; }; then break; fi
+    if published "$dir" && { [[ $status == false && -z $coordinated ]] || clients_match "$dir"; }; then
+      whole=true
+      break
+    fi
     if [[ $release == debian && ! -f $dir/Packages ]]; then
       local view
       if view=$(gh api "repos/$repo/releases/tags/$release" 2>&1); then
@@ -104,7 +107,7 @@ fetch_index() {
   else
     rm -f "$dir/index.tar"
   fi
-  ((try < 5)) && return 0
+  [[ $whole == false ]] || return 0
   if [[ -s $dir/index.tar ]] && read -ra patterns < <(index_files) &&
     tar -xf "$dir/index.tar" -C "$dir" --no-same-owner "${patterns[@]}"; then
     recovered=true

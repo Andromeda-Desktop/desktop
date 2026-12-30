@@ -118,9 +118,12 @@ elif args[0] == "api":
                    for file in files]])
     elif path.endswith("/dispatches"):
         record("mac " + fields["inputs[version]"])
-        emit({"workflow_run_id": 34})
+        with open(root / "mac-runs", "a") as runs:
+            runs.write(f"release-mac {fields['inputs[version]']} {fields['inputs[ref]']}\n")
     elif "release-mac.yml/runs" in path:
-        emit([{"workflow_runs": []}])
+        runs = root / "mac-runs"
+        titles = runs.read_text().splitlines() if runs.exists() else []
+        emit([{"workflow_runs": [{"id": 34 + i, "display_title": title} for i, title in enumerate(titles)]}])
     else:
         sys.exit(f"unexpected API command: {args}")
 else:

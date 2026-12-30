@@ -3,7 +3,7 @@
 # A release build sets ANDROMEDA_VERSION from its tag. Any other build is the unit's last tag plus the commit count,
 # which sorts above that release and below the next one (pacman and apt): 2026.11.1.r15800.
 #   tools/unit-version.sh UNIT        print the version
-#   tools/unit-version.sh UNIT next   print the next release version: YYYY.M.N, N counts the unit's tags this month
+#   tools/unit-version.sh UNIT next   print the next release version: YYYY.M.N, N is one above the unit's highest this month
 #                                     (the core and its units count together)
 set -euo pipefail
 unit=$1
@@ -27,11 +27,11 @@ if [[ ${2:-} == next ]]; then
     exit 0
   fi
   if [[ $unit == core || " $core_units " == *" $unit "* ]]; then
-    n=$({ git tag -l "v$month.*"; for u in $core_units; do git tag -l "$u-v$month.*"; done; } | wc -l)
+    n=$({ git tag -l "v$month.*"; for u in $core_units; do git tag -l "$u-v$month.*"; done; } | sed 's/.*\.//' | sort -n | tail -n 1)
   else
-    n=$(git tag -l "$prefix$month.*" | wc -l)
+    n=$(git tag -l "$prefix$month.*" | sed 's/.*\.//' | sort -n | tail -n 1)
   fi
-  echo "$month.$((n + 1))"
+  echo "$month.$((${n:-0} + 1))"
   exit 0
 fi
 if [[ -n ${ANDROMEDA_VERSION:-} ]]; then
