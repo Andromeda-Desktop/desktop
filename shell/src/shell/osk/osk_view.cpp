@@ -263,7 +263,7 @@ void OskView::drawKey(
     return;
   }
 
-  const bool on = key.kind == OskKeyKind::Go || model.lit(key);
+  const bool on = model.lit(key);
   const bool pressed = model.held(index) && !(mode.quiet && typesText(key));
   Color fill = key.kind == OskKeyKind::Modifier ? paint.modifier : paint.key;
   if (on) {
@@ -285,7 +285,6 @@ void OskView::drawKey(
     main = paint.inkQuiet;
     break;
   case OskKeyKind::Modifier:
-  case OskKeyKind::Go:
     main = paint.inkModifier;
     break;
   case OskKeyKind::Mark:
