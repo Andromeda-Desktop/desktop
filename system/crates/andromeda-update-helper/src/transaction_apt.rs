@@ -51,6 +51,52 @@ pub(super) fn apt_get() -> Command {
     apt_get_at("apt-get")
 }
 
+pub fn package_lock() -> Result<Vec<std::fs::File>> {
+    use std::path::Path;
+
+    let out = Command::new("apt-config")
+        .args([
+            "shell",
+            "status",
+            "Dir::State::status/f",
+            "lists",
+            "Dir::State::lists/d",
+            "archives",
+            "Dir::Cache::archives/d",
+        ])
+        .output()
+        .context("apt-config shell")?;
+    anyhow::ensure!(out.status.success(), "apt-config shell: {}", String::from_utf8_lossy(&out.stderr));
+    let config = std::str::from_utf8(&out.stdout)?;
+    let get = |key: &str| -> Result<&Path> {
+        let dir = config
+            .lines()
+            .find_map(|line| line.strip_prefix(key)?.strip_prefix("='")?.trim_end_matches(';').strip_suffix('\''))
+            .context("apt-config lock path")?;
+        let path = Path::new(dir);
+        anyhow::ensure!(path.is_absolute() && !dir.contains('\''), "invalid apt lock path");
+        Ok(path)
+    };
+    let dpkg = get("status")?.parent().context("dpkg status directory")?;
+    [dpkg.join("lock-frontend"), dpkg.join("lock"), get("lists")?.join("lock"), get("archives")?.join("lock")]
+        .iter()
+        .map(|path| apt_lock(path))
+        .collect()
+}
+
+fn apt_lock(path: &std::path::Path) -> Result<std::fs::File> {
+    use rustix::fs::{FlockOperation, Mode, OFlags, fcntl_lock, open};
+
+    let file = std::fs::File::from(open(
+        path,
+        OFlags::RDWR | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::RUSR | Mode::WUSR | Mode::RGRP | Mode::ROTH,
+    )?);
+    fcntl_lock(&file, FlockOperation::NonBlockingLockExclusive)
+        .with_context(|| format!("unable to lock database ({})", path.display()))?;
+    Ok(file)
+}
+
 fn apt_get_at(program: &str) -> Command {
     let mut cmd = Command::new(program);
     cmd.env("LC_ALL", "C").env("DEBIAN_FRONTEND", "noninteractive");
