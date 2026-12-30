@@ -8,7 +8,23 @@ This is off until you turn it on:
 systemctl --user enable --now andromeda-agentd.socket
 ```
 
-> An agent you connect can read every window that is not marked secure, and it runs as you. Andromeda does not ask before each action yet. Nothing can be read while the screen is locked.
+## You decide what it may use
+
+An agent gets nothing until you answer. The first time it wants the desktop, a sheet asks where it may work:
+
+| Choice           | What the agent gets                                        |
+| ---------------- | ---------------------------------------------------------- |
+| Its own desktop  | A hidden desktop with its own windows. It never sees yours |
+| Windows you pick | Only the windows you choose                                |
+| All windows      | Every window that is not marked private                    |
+
+**Remember** keeps its own desktop as the answer for the program that runs the agent. Your own windows are asked for each time the agent starts.
+
+While an agent has access, its symbol and time are in the clock's pill. Click them for a card that shows what it sees, with **Watch**, **Pause** and **Stop**. `Super+Ctrl+Esc` stops every agent at once, also while the screen is locked. **Resume** in the card lets one go on; a second press ends the hidden desktops with their apps.
+
+While the screen is locked, an agent cannot read your windows. One with its own desktop goes on.
+
+> This guards against mistakes, not against a hostile program: an agent runs as you, so apps it opens and commands it runs in its own terminal can change your files. Scripts and `andromeda act` are not asked about.
 
 ## Connect an agent
 
@@ -24,14 +40,15 @@ For Claude Code:
 claude mcp add --scope user andromeda -- andromeda mcp
 ```
 
-The agent gets four tools:
+The agent gets five tools:
 
-| Tool      | Use                                                                                       |
-| --------- | ----------------------------------------------------------------------------------------- |
-| `windows` | List the open windows                                                                     |
-| `look`    | See a window, or only what changed since an earlier look, as text or small pictures       |
-| `actions` | Find desktop actions by words                                                             |
-| `act`     | Run one or more actions in order; stops at the first that fails                           |
+| Tool          | Use                                                                                 |
+| ------------- | ----------------------------------------------------------------------------------- |
+| `use_desktop` | Ask you for access; the others need it                                              |
+| `windows`     | List the open windows                                                               |
+| `look`        | See a window, or only what changed since an earlier look, as text or small pictures |
+| `actions`     | Find desktop actions by words                                                       |
+| `act`         | Run one or more actions in order; stops at the first that fails                     |
 
 An agent cannot click or type in a window yet.
 
