@@ -13,7 +13,7 @@ RUNS=${RUNS:-5}
 rm -rf "$OUT"
 boot_headless 1
 
-dbus-daemon --config-file="$RUNTIME/bus.conf" --nofork --print-address=3 3> "$RUNTIME/system-bus" &
+dbus-daemon --config-file="$ROOT/tests/e2e/private-bus.conf" --nofork --print-address=3 3> "$RUNTIME/system-bus" &
 poll_for 5 test -s "$RUNTIME/system-bus" || { echo "the system bus did not start" >&2; exit 1; }
 SYSBUS=$(head -1 "$RUNTIME/system-bus")
 mkdir -p "$RUNTIME/share/wayland-sessions"
