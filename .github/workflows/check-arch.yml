@@ -68,6 +68,7 @@ jobs:
       - name: Release registry
         run: |
           just registry-check
+          just modules
           python3 tools/tests/app_definition_test.py
       - name: Shell layers
         run: |
