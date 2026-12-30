@@ -7,15 +7,12 @@ Build the matching shared libdesk rather than loading an older installed one.
 ```sh
 just build editor
 just test editor
-./apps/editor/build/andromeda-editor ./README.md
+./build/subprojects/editor/andromeda-editor ./README.md
 ```
 
-For a clean checkout, the focused equivalent is:
+For the standalone UI library's text document test:
 
 ```sh
-tools/build.sh meson setup apps/editor/build apps/editor --buildtype=debug -Ddebug=false -Dandromeda-app-kit:shared_app_lib=true
-tools/build.sh ninja -C apps/editor/build -j2 andromeda-editor storage_test recovery_client
-tools/build.sh meson test -C apps/editor/build --no-rebuild --print-errorlogs editor_storage editor_recovery
 tools/build.sh meson setup andromeda-ui/build andromeda-ui --buildtype=debug -Ddebug=false
 tools/build.sh ninja -C andromeda-ui/build -j2 text_document_test
 tools/build.sh meson test -C andromeda-ui/build --no-rebuild --print-errorlogs text_document
@@ -37,7 +34,7 @@ links statically; they are the only languages. Any other file is plain text.
 From this checkout, with a path that does not contain shell metacharacters:
 
 ```sh
-GIT_EDITOR="'$PWD/apps/editor/build/andromeda-editor' --wait" git commit
+GIT_EDITOR="'$PWD/build/subprojects/editor/andromeda-editor' --wait" git commit
 ```
 
 Use `andromeda-editor --wait [--] FILE...` for local paths. Prefix a leading
