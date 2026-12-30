@@ -9,19 +9,22 @@
 #include <optional>
 #include <string>
 
+class LiveArtNode;
 class LiveSceneNode;
 class Node;
 class Surface;
 
 namespace live {
+  class Art;
   struct Scene;
 }
 
-// Plays an animated SVG over the still of it that a surface shows already. The file is read on the worker once the
-// surface has its size; until then, and for a file where nothing moves or that cannot be read, the still stays.
+// Plays an animated SVG, or a live wallpaper of our own, over the still of it that a surface shows already. The file is
+// read on the worker once the surface has its size; until then, and for a file where nothing moves or that cannot be
+// read, the still stays.
 //
-// It draws a frame only once something moved by about half a pixel, and none while the surface is covered, off or
-// locked: the owner calls tick() from the surface's frame tick (FrameTicks::OnRequest), which stops there.
+// It draws a frame of an SVG only once something moved by about half a pixel, and none of either while the surface is
+// covered, off or locked: the owner calls tick() from the surface's frame tick (FrameTicks::OnRequest), which stops there.
 class LivePicture {
 public:
   // `parent` holds the still and nothing above it; the picture fades in over it.
@@ -40,21 +43,27 @@ public:
   // The scene went with the old context.
   void onGpuReset();
 
-  [[nodiscard]] bool shown() const noexcept { return m_node != nullptr; }
+  [[nodiscard]] bool shown() const noexcept;
 
   // The files it may play, by name.
   [[nodiscard]] static bool takes(const std::string& path);
 
 private:
   void read();
+  void readArt();
   void start(std::shared_ptr<const live::Scene> scene);
+  void start(std::shared_ptr<live::Art> art);
+  void begin();
+  void setSeconds();
   void drop();
   void next();
   void after(double seconds);
 
   Surface& m_surface;
   Node& m_parent;
-  LiveSceneNode* m_node = nullptr; // owned by m_parent
+  // Owned by m_parent; one of them at most.
+  LiveSceneNode* m_scene = nullptr;
+  LiveArtNode* m_art = nullptr;
   std::string m_path;
   WallpaperFillMode m_fillMode = WallpaperFillMode::Crop;
   LivePace m_pace;
@@ -66,5 +75,6 @@ private:
   double m_seconds = 0.0;
   double m_shownFor = 0.0; // s, while it fades in
   std::optional<std::chrono::steady_clock::time_point> m_lastTick;
+  std::chrono::steady_clock::time_point m_due; // when the frame after the last may come
   Timer m_next;
 };
