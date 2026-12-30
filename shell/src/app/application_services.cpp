@@ -328,6 +328,8 @@ void Application::syncLiveActivity() {
   m_liveActivities.setWatched(
       m_notificationManager.screenShared() || (m_screenRecorder != nullptr && m_screenRecorder->active())
   );
+  const bool hadItems = !m_liveActivities.items().empty();
+  const bool hadActivity = m_liveActivity.describeActivity() != "none";
   std::vector<LiveActivity> items = m_liveActivities.gather();
   std::optional<LiveActivity> first;
   // The open card of everything live already shows a ringing call, with both its buttons.
@@ -340,6 +342,11 @@ void Application::syncLiveActivity() {
     }
   }
   std::erase_if(items, [](const LiveActivity& item) { return item.card; });
+  const bool hasItems = !items.empty();
+  const bool hasActivity = first.has_value();
+  if (!hadItems && !hasItems && !hadActivity && !hasActivity) {
+    return;
+  }
   m_liveActivities.set(std::move(items));
   m_panelManager.refreshPanel("live");
   m_liveActivity.setActivity(std::move(first));
