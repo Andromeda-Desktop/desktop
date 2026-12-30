@@ -135,8 +135,12 @@ mod tests {
 
     fn script(dir: &Path, name: &str, body: &str) {
         let path = dir.join(name);
-        fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        let text = tempfile::NamedTempFile::new().unwrap();
+        fs::write(&text, format!("#!/bin/sh\n{body}\n")).unwrap();
+        // Another process makes the program: a child that another test starts could hold a file written here open for
+        // writing, and then it does not start.
+        let made = Command::new("install").args(["-m", "755"]).arg(text.path()).arg(&path).status().unwrap();
+        assert!(made.success());
     }
 
     #[test]

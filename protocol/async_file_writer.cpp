@@ -61,12 +61,33 @@ namespace andromeda {
     }
 
     // Unique per process across PID namespaces: two sandboxes may both run as pid 2.
-    const std::string& temporaryTag() {
-      static const auto* tag = new std::string([] {
+    const std::string& temporaryNonce() {
+      static const auto* nonce = new std::string([] {
         std::random_device random;
-        return std::format("{}{}-{:08x}{:08x}", kTempTag, os::processId(), random(), random());
+        return std::format("{:08x}{:08x}", random(), random());
       }());
-      return *tag;
+      return *nonce;
+    }
+
+    constexpr std::size_t kLongestName = 255; // bytes, the usual file systems' limit
+
+    // Beside the target under its name, which is cut at a character boundary when the whole does not fit.
+    std::filesystem::path temporaryFor(const std::filesystem::path& target) {
+      static std::atomic<std::uint64_t> writes{0};
+      // The pid is read per write: a forked child shares the random part and the count.
+      const std::string tail = std::format(
+          "{}{}-{}-{}{}", kTempTag, os::processId(), temporaryNonce(), writes.fetch_add(1), kTempSuffix
+      );
+      std::u8string name = target.filename().u8string();
+      if (name.size() > kLongestName - tail.size()) {
+        std::size_t keep = kLongestName - tail.size();
+        while (keep > 0 && (name[keep] & 0xC0) == 0x80) {
+          --keep;
+        }
+        name.resize(keep);
+      }
+      name.append(tail.begin(), tail.end());
+      return target.parent_path() / name;
     }
 
     bool makeDirectories(const std::filesystem::path& dir, unsigned mode) {
@@ -189,30 +210,48 @@ namespace andromeda {
   } // namespace
 
   bool writeFileReplacing(
-      const std::filesystem::path& path, std::string_view text, unsigned fileMode, unsigned dirMode, bool synced
+      const std::filesystem::path& path, std::string_view text, std::optional<unsigned> fileMode, unsigned dirMode,
+      bool synced
   ) {
-    return writeFileReplacing(path, {text}, fileMode, dirMode, synced);
+    return writeFileReplacing(path, {text}, ReplaceOptions{.fileMode = fileMode, .dirMode = dirMode, .synced = synced});
   }
 
   bool writeFileReplacing(
-      const std::filesystem::path& path, std::initializer_list<std::string_view> parts, unsigned fileMode,
-      unsigned dirMode, bool synced
+      const std::filesystem::path& path, std::initializer_list<std::string_view> parts,
+      std::optional<unsigned> fileMode, unsigned dirMode, bool synced
   ) {
-    noteBlockingWrite(path);
+    return writeFileReplacing(path, parts, ReplaceOptions{.fileMode = fileMode, .dirMode = dirMode, .synced = synced});
+  }
+
+  bool writeFileReplacing(const std::filesystem::path& path, std::string_view text, const ReplaceOptions& options) {
+    return writeFileReplacing(path, {text}, options);
+  }
+
+  bool writeFileReplacing(
+      const std::filesystem::path& path, std::initializer_list<std::string_view> parts, const ReplaceOptions& options
+  ) {
+    const auto target = os::resolveTarget(path);
+    if (!target) {
+      return false;
+    }
+    noteBlockingWrite(*target);
     // Each directory is swept once per process; leaked, so a write that drains at exit never sees it destroyed.
     static auto* swept = new std::set<std::filesystem::path>;
     static auto* sweptMutex = new std::mutex;
-    const std::filesystem::path dir = path.parent_path();
-    if (!makeDirectories(dir, dirMode)) {
+    const std::filesystem::path dir = target->parent_path();
+    if (!makeDirectories(dir, options.dirMode)) {
       return false;
     }
     if (const std::scoped_lock lock(*sweptMutex); swept->insert(dir).second) {
       sweepDeadTemporaries(dir);
     }
-    std::filesystem::path temporary = path;
-    temporary += temporaryTag();
-    temporary += kTempSuffix;
-    return os::writeAndReplace(temporary, path, parts, fileMode, synced);
+    return os::writeAndReplace(
+        temporaryFor(*target), *target, parts, options.fileMode, options.synced, options.mayReplace
+    );
+  }
+
+  std::optional<std::filesystem::path> resolveWriteTarget(const std::filesystem::path& path) {
+    return os::resolveTarget(path);
   }
 
   bool exchangeExistingFiles(const std::filesystem::path& staged, const std::filesystem::path& destination) {

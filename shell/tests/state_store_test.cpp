@@ -1,4 +1,3 @@
-#include "config/atomic_file.h"
 #include "async_file_wait.h"
 #include "config/state_store.h"
 #include "tests/test_check.h"
@@ -196,30 +195,6 @@ namespace {
     return ok;
   }
 
-  bool atomicWritePreservesSymlink() {
-    const auto dir = uniqueTestDir();
-    const auto targetDir = dir / "dotfiles";
-    const auto target = targetDir / "settings.toml";
-    const auto link = dir / "settings.toml";
-    std::filesystem::remove_all(dir);
-    std::filesystem::create_directories(targetDir);
-
-    {
-      std::ofstream out(target, std::ios::trunc);
-      out << "[theme]\nmode = \"dark\"\n";
-    }
-    std::filesystem::create_symlink(target, link);
-
-    bool ok = true;
-    ok = expect(writeTextFileAtomic(link, "[theme]\nmode = \"light\"\n"), "failed to write symlinked file") && ok;
-    ok = expect(std::filesystem::is_symlink(std::filesystem::symlink_status(link)), "settings symlink was replaced")
-        && ok;
-    ok = expect(readText(target).contains("mode = \"light\""), "settings target content was not updated") && ok;
-
-    std::filesystem::remove_all(dir);
-    return ok;
-  }
-
   bool stateStorePreservesSymlink() {
     const auto dir = uniqueTestDir();
     const auto targetDir = dir / "dotfiles";
@@ -339,7 +314,6 @@ TEST_MAIN(state_store) {
   ok = stateFileIsOwnerOnlyOnCreate() && ok;
   ok = stateLoadTightensExistingFile() && ok;
   ok = wrongTypeIsNotReadAsBool() && ok;
-  ok = atomicWritePreservesSymlink() && ok;
   ok = stateStorePreservesSymlink() && ok;
   return ok ? 0 : 1;
 }

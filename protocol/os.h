@@ -3,7 +3,9 @@
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
+#include <functional>
 #include <initializer_list>
+#include <optional>
 #include <string_view>
 #include <system_error>
 #include <thread>
@@ -36,13 +38,18 @@ namespace andromeda::os {
   // Forces an existing file, or on POSIX a directory's new names, onto the disk. True where the file system cannot
   // do that (some FUSE mounts): it promises nothing more. False when the disk did not take it.
   [[nodiscard]] bool syncPath(const std::filesystem::path& path);
-  // Writes parts to temporary, held exclusively while open, then replaces path with it; removes it on failure.
-  // synced: the bytes are on the disk before they take path's place, and a new name before this returns.
+  // andromeda::resolveWriteTarget (async_file_writer.h).
+  [[nodiscard]] std::optional<std::filesystem::path> resolveTarget(const std::filesystem::path& path);
+  // Copies the user.* attributes of one open file to another and, with accessList, its POSIX access list, after which
+  // `to` has none that `from` lacks. False when one could not be read or set. Windows: nothing to copy.
+  [[nodiscard]] bool copyAttributes(int from, int to, bool accessList);
+  // Writes parts to temporary, held exclusively while open, then replaces path (never a link: see resolveTarget) with
+  // it; removes it on failure. The other arguments are those of andromeda::ReplaceOptions; Windows ignores fileMode.
   // POSIX: rename(2) is atomic. Windows: MoveFileExW, for which Microsoft states no atomicity; it fails while another
   // handle holds path open without FILE_SHARE_DELETE, so readers of these files open with it.
   [[nodiscard]] bool writeAndReplace(const std::filesystem::path& temporary, const std::filesystem::path& path,
-                                     std::initializer_list<std::string_view> parts, unsigned fileMode,
-                                     bool synced = false);
+                                     std::initializer_list<std::string_view> parts, std::optional<unsigned> fileMode,
+                                     bool synced, const std::function<bool(const std::filesystem::path&)>& mayReplace);
   // Atomically exchange two existing entries, retaining both. Never emulate with a series of renames.
   [[nodiscard]] bool exchangeExisting(const std::filesystem::path& a, const std::filesystem::path& b);
   // Removes a temporary that no writer holds.

@@ -1,8 +1,8 @@
 #include "system/desktop_file_consent.h"
 
 #include "app_catalog/desktop_entry.h"
-#include "config/atomic_file.h"
 #include "core/log.h"
+#include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
 
 #include <algorithm>
@@ -122,7 +122,10 @@ namespace desktop_file_consent {
     for (const std::string& line : keys) {
       text += line + '\n';
     }
-    writeTextFileAtomicAsync(recordFile(), std::move(text), fs::perms::owner_read | fs::perms::owner_write, [](bool ok) {
+    const auto writePrivate = [](const fs::path& path, const std::string& record) {
+      return andromeda::writeFileReplacing(path, record, 0600);
+    };
+    andromeda::writeFileAsync(recordFile(), std::move(text), writePrivate, [](bool ok) {
       if (!ok) {
         kLog.warn("cannot keep that a desktop file is allowed");
       }

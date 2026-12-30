@@ -1,6 +1,7 @@
 #include "security/encrypted_file_store.h"
 
-#include "config/atomic_file.h"
+#include "core/log.h"
+#include "protocols/async_file_writer.h"
 #include "util/file_utils.h"
 
 #include <algorithm>
@@ -13,6 +14,8 @@
 
 namespace security {
   namespace {
+    constexpr Logger kLog("encrypted-file");
+
     static_assert(EncryptedFileNonceSize == crypto_aead_xchacha20poly1305_ietf_NPUBBYTES);
     static_assert(EncryptedFileTagSize == crypto_aead_xchacha20poly1305_ietf_ABYTES);
 
@@ -51,21 +54,27 @@ namespace security {
       return output;
     }
 
-    [[nodiscard]] bool writePrivateEnvelope(
-        const std::filesystem::path& path, std::span<const std::uint8_t> bytes, AtomicWrite durability
-    ) {
-      const auto target = resolveAtomicWriteTarget(path);
-      if (!target.has_value() || target->path.parent_path().empty()) {
+    [[nodiscard]] bool
+    writePrivateEnvelope(const std::filesystem::path& path, std::span<const std::uint8_t> bytes, bool synced) {
+      const auto target = andromeda::resolveWriteTarget(path);
+      if (!target.has_value() || target->parent_path().empty()) {
         return false;
       }
 
       std::error_code ec;
-      if (!FileUtils::createPrivateDirectories(target->path.parent_path(), ec)) {
+      if (!FileUtils::createPrivateDirectories(target->parent_path(), ec)) {
         return false;
       }
 
       const auto content = std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-      return writeTextFileAtomic(path, content, FileUtils::privateFileMode(), durability);
+      if (!andromeda::writeFileReplacing(path, content, {.fileMode = 0600, .dirMode = 0700, .synced = synced})) {
+        return false;
+      }
+      // A synced caller then removes what only the old file still names, so a replacing rename reaches the disk too.
+      if (synced && !andromeda::syncPublishedPath(target->parent_path())) {
+        kLog.warn("cannot sync directory of {}", target->string());
+      }
+      return true;
     }
 
     [[nodiscard]] bool readExact(std::ifstream& input, std::span<std::uint8_t> bytes) {
@@ -155,10 +164,10 @@ namespace security {
 
   bool writeEncryptedFile(
       const std::filesystem::path& path, std::span<const std::uint8_t> plaintext, const SecureKey& key,
-      const EncryptionContext& context, AtomicWrite durability
+      const EncryptionContext& context, bool synced
   ) {
     const auto envelope = sealEnvelope(plaintext, key, context);
-    return envelope.has_value() && writePrivateEnvelope(path, *envelope, durability);
+    return envelope.has_value() && writePrivateEnvelope(path, *envelope, synced);
   }
 
   EncryptedReadResult readEncryptedFile(

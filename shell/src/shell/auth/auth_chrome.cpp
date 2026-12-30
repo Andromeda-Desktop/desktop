@@ -771,7 +771,8 @@ void AuthChrome::layoutPeopleList(Renderer& renderer, float s) {
   if (m_state.hover >= static_cast<int>(first) && m_state.hover != m_shownHover) {
     // The arrows may go past what shows.
     const float at = static_cast<float>(m_state.hover - static_cast<int>(first)) * rowH;
-    m_scroll = std::clamp(m_scroll, at + rowH - viewH, at);
+    // Not std::clamp: rounded to whole pixels, a list of one row can be lower than its row.
+    m_scroll = std::min(std::max(m_scroll, at + rowH - viewH), at);
     m_scroll = std::clamp(m_scroll, 0.0F, m_scrollMax);
   }
   m_shownHover = m_state.hover;

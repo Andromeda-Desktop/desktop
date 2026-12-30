@@ -69,8 +69,16 @@ namespace andromeda::os {
     return CreateDirectoryW(dir.c_str(), nullptr) != 0 || GetLastError() == ERROR_ALREADY_EXISTS;
   }
 
+  // MoveFileExW replaces a link itself.
+  std::optional<std::filesystem::path> resolveTarget(const std::filesystem::path& path) {
+    return path.empty() ? std::nullopt : std::optional(path);
+  }
+
+  bool copyAttributes(int /*from*/, int /*to*/, bool /*accessList*/) { return true; }
+
   bool writeAndReplace(const std::filesystem::path& temporary, const std::filesystem::path& path,
-                       std::initializer_list<std::string_view> parts, unsigned /*fileMode*/, bool synced) {
+                       std::initializer_list<std::string_view> parts, std::optional<unsigned> /*fileMode*/,
+                       bool synced, const std::function<bool(const std::filesystem::path&)>& mayReplace) {
     // Share mode 0: removeIfUnheld in another process cannot delete it while it is open.
     HANDLE file = CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL,
                               nullptr);
@@ -82,7 +90,7 @@ namespace andromeda::os {
     // Closed before the move, which needs the delete access share mode 0 denies; the fresh temporary is younger
     // than the sweep's dead age.
     CloseHandle(file);
-    const bool ok = written &&
+    const bool ok = written && (!mayReplace || mayReplace(path)) &&
                     MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
     if (!ok) {
       DeleteFileW(temporary.c_str());

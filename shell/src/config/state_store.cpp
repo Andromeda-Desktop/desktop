@@ -1,7 +1,7 @@
 #include "config/state_store.h"
 
-#include "config/atomic_file.h"
 #include "core/log.h"
+#include "protocols/async_file_writer.h"
 #include "util/file_utils.h"
 
 #include <algorithm>
@@ -55,21 +55,21 @@ namespace {
 
   // Moves a state file that cannot be read out of the way of the next write. False when it is still there.
   bool keepDamagedFile(const std::filesystem::path& path) {
-    const auto target = resolveAtomicWriteTarget(path);
+    const auto target = andromeda::resolveWriteTarget(path);
     if (!target.has_value()) {
       return false;
     }
-    const std::filesystem::path side = freeDamagedPath(target->path);
+    const std::filesystem::path side = freeDamagedPath(*target);
     std::error_code ec;
-    std::filesystem::rename(target->path, side, ec);
+    std::filesystem::rename(*target, side, ec);
     if (ec == std::errc::no_such_file_or_directory) {
       return true;
     }
     if (ec) {
-      kLog.warn("cannot keep the damaged {} as {}: {}", target->path.string(), side.string(), ec.message());
+      kLog.warn("cannot keep the damaged {} as {}: {}", target->string(), side.string(), ec.message());
       return false;
     }
-    kLog.warn("{} was damaged; it is kept as {} and a new one starts", target->path.string(), side.string());
+    kLog.warn("{} was damaged; it is kept as {} and a new one starts", target->string(), side.string());
     return true;
   }
 
@@ -327,6 +327,12 @@ bool StateStore::write() {
     m_parseError.clear();
   }
 
-  writeTextFileAtomicAsync(m_path, formatToml(m_state), FileUtils::privateFileMode(), m_saved);
+  andromeda::writeFileAsync(
+      m_path, formatToml(m_state),
+      [](const std::filesystem::path& path, const std::string& text) {
+        return andromeda::writeFileReplacing(path, text, 0600);
+      },
+      m_saved
+  );
   return true;
 }

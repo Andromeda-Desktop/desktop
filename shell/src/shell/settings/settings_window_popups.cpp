@@ -3,7 +3,6 @@
 #include "calendar/calendar_settings.h"
 #include "calendar/vdir_reader.h"
 #include "compositors/shell_wayland_connection.h"
-#include "config/atomic_file.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "config/shadow_settings.h"
@@ -15,6 +14,7 @@
 #include "i18n/i18n.h"
 #include "notification/notification_filter.h"
 #include "notification/notification_settings.h"
+#include "protocols/async_file_writer.h"
 #include "render/render_context.h"
 #include "render/scene/input_area.h"
 #include "scripting/plugin_catalog.h"
@@ -2486,7 +2486,7 @@ void SettingsWindow::saveSupportReport() {
 
     std::string content = m_config->buildSupportReport(systemReport());
     BlockingPool::instance().run<bool>(
-        m_aliveGuard, [path, content = std::move(content)] { return writeTextFileAtomic(path, content); },
+        m_aliveGuard, [path, content = std::move(content)] { return andromeda::writeFileReplacing(path, content); },
         [this](bool written) {
           m_statusMessage = i18n::tr(written ? "settings.window.support-report-saved" : "settings.errors.support-report");
           m_statusIsError = !written;
@@ -2529,7 +2529,7 @@ void SettingsWindow::saveConfigExport(settings::ConfigExportMode mode) {
     std::string content = mode == settings::ConfigExportMode::FullEffective ? m_config->buildEffectiveConfig()
                                                                             : m_config->buildMergedUserConfig();
     BlockingPool::instance().run<bool>(
-        m_aliveGuard, [path, content = std::move(content)] { return writeTextFileAtomic(path, content); },
+        m_aliveGuard, [path, content = std::move(content)] { return andromeda::writeFileReplacing(path, content); },
         [this](bool written) {
           m_statusMessage = i18n::tr(written ? "settings.window.export-config-saved" : "settings.errors.export-config");
           m_statusIsError = !written;

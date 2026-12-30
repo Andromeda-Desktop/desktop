@@ -153,10 +153,11 @@ Copyright: 2016, 2017 Red Hat, Inc.
            The GTK authors (gtk-shell.xml)
 License: LGPL-2.1+
 
-Files: andromeda-ui/assets/andromeda-wallpaper.png
+Files: andromeda-ui/assets/andromeda-wallpaper.png andromeda-ui/assets/live/galaxy/*
 Copyright: Adam Evans
 License: CC-BY-2.0
-Comment: Made from "Andromeda Galaxy (with h-alpha)", rebuilt in 3D with drawn stars. Original:
+Comment: Made from "Andromeda Galaxy (with h-alpha)", rebuilt in 3D with drawn stars; turning in
+ live/galaxy, with drawn dust and more stars. Original:
  https://commons.wikimedia.org/wiki/File:Andromeda_Galaxy_(with_h-alpha)_rotated.jpg
 
 License: CC-BY-2.0
