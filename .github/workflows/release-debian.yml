@@ -99,6 +99,8 @@ jobs:
           ref: ${{ inputs.ref || env.TAG }}
           sparse-checkout: |
             tools/repo-publish.sh
+            tools/repo-index.sh
+            tools/publish-lock.sh
             tools/repo-check.py
             tools/release-publish.sh
           sparse-checkout-cone-mode: false

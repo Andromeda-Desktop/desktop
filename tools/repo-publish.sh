@@ -5,55 +5,37 @@
 # when another run replaced it in the meantime (its packages are missing), it merges again.
 # The published index is merged only under the release key's signature: signing it again would vouch for whatever anyone
 # with write access to the release put there. An upload that was cut off leaves an index and a signature that do not fit;
-# index-arch.gpg or index-apt.gpg, uploaded alone after the rest, holds the index and its signature in one asset for that.
-#   tools/repo-publish.sh arch RELEASE DIR      DIR holds *.pkg.tar.zst
-#   tools/repo-publish.sh apt RELEASE DIR       DIR holds *.deb
-# Env: GH_TOKEN, GITHUB_REPOSITORY, RELEASE_GPG_KEY; PUBLISH=false builds the merged index in ./repo-out only.
+# index-arch.gpg or index-apt.gpg holds the index and its signature in one asset for that.
+#   tools/repo-publish.sh arch RELEASE DIR [--exact]    DIR holds *.pkg.tar.zst
+#   tools/repo-publish.sh apt RELEASE DIR [--exact]     DIR holds *.deb
+# Env: GH_TOKEN, GITHUB_REPOSITORY, RELEASE_GPG_KEY; PUBLISH=false builds the index in ./repo-out only.
 set -euo pipefail
 kind=$1 release=$2 src=$(realpath "$3")
+mode=${4:---merge}
+case $mode in --merge | --exact) ;; *) exit 2 ;; esac
 repo=${GITHUB_REPOSITORY:?}
 out=$PWD/repo-out
 here=$(dirname "$(realpath "$0")")
 apt_versions=3
 
+# shellcheck source=tools/repo-index.sh
+source "$here/repo-index.sh"
 echo "$RELEASE_GPG_KEY" | gpg --batch --import 2> /dev/null
 key=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/{print $10; exit}')
 
-index_file() { if [[ $kind == arch ]]; then echo andromeda.db.tar.gz; else echo Packages; fi; }
-index_files() { if [[ $kind == arch ]]; then echo andromeda.db.tar.gz andromeda.files.tar.gz; else echo Packages; fi; }
-
-# gpg --verify or --decrypt ("$@") finds one good signature, and it is the release key's.
-signed() {
-  local status good
-  status=$(gpg --batch --status-fd 3 "$@" 3>&1 > /dev/null 2>&1) || return 1
-  good=$(awk '$2 == "VALIDSIG" { print $NF }' <<< "$status")
-  [[ $good == "$key" ]]
-}
-
-# The published index files in $1 are the ones the release key signed. An index without a package needs no signature:
-# that is how a new repository starts.
 published() {
-  local dir=$1 file sum
-  if [[ $kind == arch ]]; then
-    for file in $(index_files); do signed --verify "$dir/$file.sig" "$dir/$file" || return 1; done
-  else
-    [[ -f $dir/Packages ]] || return 1
-    ! grep -q '[^[:space:]]' "$dir/Packages" || {
-      signed --output "$dir/Release.signed" --decrypt "$dir/InRelease" || return 1
-      sum=$(sha256sum < "$dir/Packages") sum=${sum%% *}
-      awk -v sum="$sum" '/^[^ ]/ { sha = $1 == "SHA256:" } sha && $1 == sum && $3 == "Packages" { found = 1 } END { exit !found }' \
-        "$dir/Release.signed"
-    }
+  if [[ $mode == --merge && $kind == apt && -f $1/Packages ]] && ! grep -q '[^[:space:]]' "$1/Packages"; then
+    return 0
   fi
+  signed_index "$1"
 }
 
 # Puts the published index files into $1, or ends the run. The dry runs hold no lock, so they can meet an upload.
 fetch_index() {
-  local dir=$1 try file patterns=()
-  for file in $(index_files); do patterns+=(-p "$file" -p "$file.sig"); done
+  local dir=$1 try patterns=()
   for try in 1 2 3 4; do
     rm -rf "$dir" && mkdir -p "$dir"
-    gh release download "$release" -R "$repo" -D "$dir" "${patterns[@]}" -p InRelease 2> /dev/null || true
+    download_index "$dir" 2> /dev/null || true
     if published "$dir"; then return 0; fi
     ((try == 4)) || sleep 20
   done
@@ -61,11 +43,26 @@ fetch_index() {
   if gh release download "$release" -R "$repo" -D "$dir" -p "index-$kind.gpg" 2> /dev/null \
     && signed --output "$dir/index.tar" --decrypt "$dir/index-$kind.gpg" \
     && read -ra patterns < <(index_files) && tar -xf "$dir/index.tar" -C "$dir" --no-same-owner "${patterns[@]}"; then
-    echo "::warning::repo-publish: the published $kind index of $release does not fit its signature; merging into the last whole one" >&2
+    echo "::warning::repo-publish: the published $kind index of $release does not fit its signature; using the last whole one" >&2
     return 0
   fi
   echo "::error::repo-publish: the published $kind index of $release is not signed by the release key; nothing is merged" >&2
   exit 1
+}
+
+exact_base() {
+  local response id assets pattern
+  rm -rf "$out.base"
+  mkdir -p "$out.base"
+  if response=$(gh api --include "repos/$repo/releases/tags/$release"); then
+    id=$(sed '1,/^\r\?$/d' <<< "$response" | jq -er .id)
+    assets=$(gh api --paginate "repos/$repo/releases/$id/assets?per_page=100" -q '.[].name')
+    if [[ $kind == arch ]]; then pattern='^(andromeda\.(db|files)(\.tar\.gz)?(\.sig)?|index-arch\.gpg)$'
+    else pattern='^(Packages(\.gz)?|InRelease|Release(\.gpg)?|index-apt\.gpg)$'; fi
+    if grep -qE "$pattern" <<< "$assets"; then fetch_index "$out.base"; fi
+  elif [[ ! ${response%%$'\n'*} =~ ^HTTP/[^[:space:]]+[[:space:]]404([[:space:]]|$) ]]; then
+    return 1
+  fi
 }
 
 # The new index files under one signature, in one asset.
@@ -76,7 +73,9 @@ pack_index() {
 }
 
 merge_arch() {
-  for file in $(index_files); do cp "$out.base/$file" "$out/"; done
+  if [[ $mode == --merge ]]; then
+    for file in $(index_files); do cp "$out.base/$file" "$out/"; done
+  fi
   # GitHub rewrites ':' in asset names (the epoch); pacman reads the version from inside the package.
   for package in "$src"/*.pkg.tar.zst; do
     name=$(basename "$package")
@@ -84,16 +83,24 @@ merge_arch() {
     gpg --batch --yes --detach-sign --no-armor -u "$key" "$out/${name//:/.}"
   done
   repo-add --sign --key "$key" "$out/andromeda.db.tar.gz" "$out"/*.pkg.tar.zst
-  while read -r name file; do
-    repo-remove --sign --key "$key" "$out/andromeda.db.tar.gz" "$name"
-    rm -f "$out/$file" "$out/$file.sig"
-    echo "$file" >> "$out.dropped"
-  done < <(replaced "$out/andromeda.db.tar.gz")
+  if [[ $mode == --merge ]]; then
+    while read -r name file; do
+      repo-remove --sign --key "$key" "$out/andromeda.db.tar.gz" "$name"
+      rm -f "$out/$file" "$out/$file.sig"
+      echo "$file" >> "$out.dropped"
+    done < <(replaced "$out/andromeda.db.tar.gz")
+  elif [[ $(names | sort) != $(files_of "$out/$(index_file)" | sort) ]]; then
+    echo "::error::repo-publish: pacman did not index every input package" >&2
+    exit 1
+  fi
   rm -f "$out"/*.old "$out"/*.old.sig
   # Release assets cannot be symlinks.
   for link in andromeda.db andromeda.db.sig andromeda.files andromeda.files.sig; do
     cp --remove-destination "$(readlink -f "$out/$link")" "$out/$link"
   done
+  if [[ $mode == --exact && -f $src/install.sh ]]; then
+    cp "$src/install.sh" "$src/andromeda-release.asc" "$out/"
+  fi
 }
 
 merge_apt() {
@@ -103,6 +110,23 @@ merge_apt() {
   done
   (
     cd "$out"
+    if [[ $mode == --exact ]]; then
+      dpkg-scanpackages . /dev/null > Packages
+      files=$(files_of Packages)
+      for deb in ./*.deb; do
+        grep -qxF "$deb" <<< "$files" || rm "$deb"
+      done
+    else
+      merge_apt_entries
+    fi
+    gzip -kf9 Packages
+    apt-ftparchive release . > Release
+    gpg --batch --yes --clearsign -u "$key" -o InRelease Release
+    gpg --batch --yes --armor --detach-sign -u "$key" -o Release.gpg Release
+  )
+}
+
+merge_apt_entries() {
     cp "$out.base/Packages" Packages.old
     # Old entries stay only when they still describe their file: apt reads the first entry of a version and rejects
     # a file of another size. This run's files and a republished file (another size) lose their old entry.
@@ -124,11 +148,6 @@ merge_apt() {
     mv Packages.left Packages
     awk '{ print $2 }' gone | tee -a "$out.dropped" | xargs -r rm -f
     rm Packages.old Packages.kept ours gone
-    gzip -kf9 Packages
-    apt-ftparchive release . > Release
-    gpg --batch --yes --clearsign -u "$key" -o InRelease Release
-    gpg --batch --yes --armor --detach-sign -u "$key" -o Release.gpg Release
-  )
 }
 
 # Entries another entry replaces outright ("<name> <file>"): the merge takes them out of the index.
@@ -186,6 +205,34 @@ prune() {
     done
 }
 
+publish_exact() {
+  local f packages=()
+  exact_indexes=()
+  gh release view "$release" -R "$repo" > /dev/null 2>&1 ||
+    gh release create "$release" -R "$repo" --latest=false --target main --title "$release" --notes "Stable package repository." ||
+    gh release view "$release" -R "$repo" > /dev/null
+  prune
+  pack_index
+  for f in "$out"/*; do
+    case ${f##*/} in
+      *.pkg.tar.zst | *.pkg.tar.zst.sig | *.deb | install.sh | andromeda-release.asc) packages+=("$f") ;;
+      *) exact_indexes+=("$f") ;;
+    esac
+  done
+  # The signed recovery index only names packages whose upload has finished.
+  gh release upload "$release" -R "$repo" --clobber "${packages[@]}"
+  gh release upload "$release" -R "$repo" --clobber "$out.whole/index-$kind.gpg"
+  gh release upload "$release" -R "$repo" --clobber "${exact_indexes[@]}"
+}
+
+read_exact() {
+  local f patterns=()
+  for f in "${exact_indexes[@]}"; do patterns+=(-p "${f##*/}"); done
+  rm -rf "$out.readback"
+  if ! gh release download "$release" -R "$repo" -D "$out.readback" "${patterns[@]}"; then return 1; fi
+  for f in "${exact_indexes[@]}"; do cmp -s "$f" "$out.readback/${f##*/}" || return 1; done
+}
+
 # One run at a time per index.
 if [[ ${PUBLISH:-true} == true ]]; then
   # shellcheck source=tools/publish-lock.sh
@@ -200,21 +247,35 @@ unmet() { [[ ! -f $1 ]] || "$(dirname "$0")/repo-check.py" "$kind" "$1" 2> /dev/
 for attempt in 1 2 3; do
   rm -rf "$out" "$out.whole" "$out.dropped"
   mkdir -p "$out" "$out.whole"
-  fetch_index "$out.base"
+  if [[ $mode == --exact ]]; then exact_base; else fetch_index "$out.base"; fi
   "merge_$kind"
   # The upload must not leave an app without its libdesk: it fails on an unmet dependency the index did not have.
   # One it had already (an older release's drift) does not block a release that leaves it as it was or fixes it.
-  added=$(comm -13 <(unmet "$out.base/$(index_file)" | sort) <(unmet "$out/$(index_file)" | sort))
-  if [[ -n $added ]]; then
-    echo "::error::repo-publish: the merged index gets unmet dependencies:" >&2
-    echo "$added" >&2
-    exit 1
+  if [[ $mode == --exact ]]; then
+    "$here/repo-check.py" "$kind" "$out/$(index_file)" --include-debug
+    [[ -n $(files_of "$out/$(index_file)") ]]
+  else
+    added=$(comm -13 <(unmet "$out.base/$(index_file)" | sort) <(unmet "$out/$(index_file)" | sort))
+    if [[ -n $added ]]; then
+      echo "::error::repo-publish: the merged index gets unmet dependencies:" >&2
+      echo "$added" >&2
+      exit 1
+    fi
+    kept=$(unmet "$out/$(index_file)")
+    [[ -z $kept ]] || echo "::warning::repo-publish: the index still has unmet dependencies: $kept" >&2
   fi
-  kept=$(unmet "$out/$(index_file)")
-  [[ -z $kept ]] || echo "::warning::repo-publish: the index still has unmet dependencies: $kept" >&2
   if [[ ${PUBLISH:-true} != true ]]; then
-    echo "repo-publish: dry run, merged index in $out"
+    echo "repo-publish: dry run, index in $out"
     exit 0
+  fi
+  if [[ $mode == --exact ]]; then
+    publish_exact
+    if read_exact; then
+      echo "repo-publish: $kind index of $release matches the exact input"
+      exit 0
+    fi
+    echo "repo-publish: the exact $kind index changed during upload; retrying ($attempt)" >&2
+    continue
   fi
   prune
   pack_index
@@ -227,5 +288,5 @@ for attempt in 1 2 3; do
   fi
   echo "repo-publish: another run replaced the index (missing: $missing); merging again ($attempt)" >&2
 done
-echo "::error::repo-publish: the $kind index of $release still misses this run's packages" >&2
+echo "::error::repo-publish: the $kind index of $release still differs from the expected index" >&2
 exit 1

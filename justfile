@@ -128,6 +128,10 @@ e2e-ci *names:
 release publish="true":
     gh workflow run release.yml --ref main -f publish={{publish}}
 
+# `just promote`, `just promote false` for index checks, or `just promote true RUN_ID` to restore a frozen run.
+promote publish="true" from_run="":
+    gh workflow run promote-stable.yml --ref main -f publish={{quote(publish)}} -f from_run={{quote(from_run)}}
+
 # Unit suites and headless E2E in an Ubuntu container, on the working tree: `just e2e-ubuntu` or `just e2e-ubuntu 26.04 dock_basic`.
 e2e-ubuntu version="26.04" *names:
     tools/ubuntu-e2e.sh {{version}} {{names}}

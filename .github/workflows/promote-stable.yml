@@ -1,0 +1,122 @@
+# Installed computers do not go back to a lower version by themselves.
+name: promote-stable
+
+on:
+  workflow_dispatch:
+    inputs:
+      from_run:
+        description: "Restore frozen packages from an earlier passed promotion run"
+        type: string
+        default: ""
+      publish:
+        description: "Publish the frozen packages after validation"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: promote-stable-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  freeze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container: ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      commit: ${{ steps.snapshot.outputs.commit }}
+      tested: ${{ steps.snapshot.outputs.tested }}
+    steps:
+      - if: github.ref != 'refs/heads/main'
+        run: |
+          echo '::error::Dispatch promotion on main.'
+          exit 1
+      - run: pacman -Syu --noconfirm --needed git github-cli jq python gnupg
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FROM_RUN: ${{ inputs.from_run }}
+        run: |
+          git config --global --add safe.directory "$PWD"
+          if [[ -n $FROM_RUN ]]; then
+            tools/freeze-stable.sh restore "$FROM_RUN" frozen
+          else
+            tools/freeze-stable.sh freeze frozen andromeda-release.asc
+          fi
+          commit=$(jq -ers 'map([.tag, .commit]) | unique | select(length == 1) | .[0][1] | select(test("^[a-f0-9]{40}$"))' \
+            frozen/{arch,ubuntu,debian}/manifest.json)
+          printf 'commit=%s\n' "$commit" >> "$GITHUB_OUTPUT"
+          if [[ -z $FROM_RUN ]]; then
+            tested=$(tools/stable-e2e.sh "$commit")
+            printf 'tested=%s\n' "$tested" >> "$GITHUB_OUTPUT"
+            [[ -z $tested ]] || echo "Reusing complete E2E run $tested for $commit" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: frozen-arch, path: frozen/arch, if-no-files-found: error, compression-level: 0, overwrite: true }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: frozen-ubuntu, path: frozen/ubuntu, if-no-files-found: error, compression-level: 0, overwrite: true }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: frozen-debian, path: frozen/debian, if-no-files-found: error, compression-level: 0, overwrite: true }
+
+  tests:
+    needs: freeze
+    if: inputs.from_run == '' && needs.freeze.outputs.tested == ''
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/e2e.yml
+    with:
+      commit: ${{ needs.freeze.outputs.commit }}
+
+  publish-arch:
+    needs: [freeze, tests]
+    if: >-
+      !cancelled() && needs.freeze.result == 'success' &&
+      (needs.tests.result == 'success' || (needs.tests.result == 'skipped' && (inputs.from_run != '' || needs.freeze.outputs.tested != '')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    container: ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel
+    permissions:
+      contents: write
+    steps:
+      - run: pacman -Syu --noconfirm --needed git github-cli jq python gnupg zstd
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: frozen-arch, path: frozen }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_GPG_KEY: ${{ secrets.RELEASE_GPG_KEY }}
+          PUBLISH: ${{ inputs.publish }}
+        run: tools/freeze-stable.sh publish arch frozen
+
+  publish-apt:
+    needs: [freeze, tests]
+    if: >-
+      !cancelled() && needs.freeze.result == 'success' &&
+      (needs.tests.result == 'success' || (needs.tests.result == 'skipped' && (inputs.from_run != '' || needs.freeze.outputs.tested != '')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu, debian]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: 'frozen-${{ matrix.system }}', path: frozen }
+      - run: sudo apt-get install -y -qq dpkg-dev apt-utils
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_GPG_KEY: ${{ secrets.RELEASE_GPG_KEY }}
+          PUBLISH: ${{ inputs.publish }}
+          SYSTEM: ${{ matrix.system }}
+        run: tools/freeze-stable.sh publish "$SYSTEM" frozen

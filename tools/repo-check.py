@@ -12,6 +12,7 @@ Conflicts), without a version: the index must not list it.
 prints "<name> <file>" for each entry older than the newest N versions of its package and architecture."""
 
 import functools
+import json
 import re
 import subprocess
 import sys
@@ -72,9 +73,7 @@ def satisfies(kind, have, op, want):
     return {"=": c == 0, ">=": c >= 0, "<=": c <= 0, ">": c > 0, "<": c < 0, ">>": c > 0, "<<": c < 0}[op]
 
 
-def arch_packages(path):
-    """(name, version, depends, provides, conflicts, replaces, file); depends etc. as (name, op, version)."""
-    packages = []
+def arch_fields(path):
     with tarfile.open(path) as db:
         for member in db.getmembers():
             if not member.name.endswith("/desc"):
@@ -86,12 +85,25 @@ def arch_packages(path):
                     fields[key] = []
                 elif line and key:
                     fields[key].append(line)
-            split = lambda s: re.match(r"([^<>=]+)(?:(<=|>=|=|<|>)(.+))?$", s).groups()
-            packages.append((fields["NAME"][0], fields["VERSION"][0], [split(d) for d in fields.get("DEPENDS", [])],
-                             [split(p) for p in fields.get("PROVIDES", [])],
-                             [split(c) for c in fields.get("CONFLICTS", []) + fields.get("BREAKS", [])],
-                             [split(r) for r in fields.get("REPLACES", [])], fields["FILENAME"][0]))
-    return packages
+            yield fields
+
+
+def arch_packages(path):
+    """(name, version, depends, provides, conflicts, replaces, file); depends etc. as (name, op, version)."""
+    def split(s):
+        return re.match(r"([^<>=]+)(?:(<=|>=|=|<|>)(.+))?$", s).groups()
+
+    return [(f["NAME"][0], f["VERSION"][0], [split(d) for d in f.get("DEPENDS", [])],
+             [split(p) for p in f.get("PROVIDES", [])],
+             [split(c) for c in f.get("CONFLICTS", []) + f.get("BREAKS", [])],
+             [split(r) for r in f.get("REPLACES", [])], f["FILENAME"][0]) for f in arch_fields(path)]
+
+
+def apt_fields(path):
+    for stanza in open(path).read().split("\n\n"):
+        fields = dict(re.findall(r"^([A-Za-z0-9-]+): (.*)$", stanza, re.M))
+        if "Package" in fields:
+            yield fields
 
 
 def apt_packages(path):
@@ -104,10 +116,7 @@ def apt_packages(path):
         return out
 
     packages = []
-    for stanza in open(path).read().split("\n\n"):
-        fields = dict(re.findall(r"^([A-Za-z-]+): (.*)$", stanza, re.M))
-        if "Package" not in fields:
-            continue
+    for fields in apt_fields(path):
         packages.append((fields["Package"], fields["Version"], relations(fields.get("Depends", "") + "," +
                          fields.get("Pre-Depends", "")), relations(fields.get("Provides", "")),
                          relations(fields.get("Breaks", "") + "," + fields.get("Conflicts", "")),
@@ -118,10 +127,8 @@ def apt_packages(path):
 
 def apt_older(path, keep):
     entries = {}
-    for stanza in open(path).read().split("\n\n"):
-        fields = dict(re.findall(r"^([A-Za-z-]+): (.*)$", stanza, re.M))
-        if "Package" in fields:
-            entries.setdefault((fields["Package"], fields.get("Architecture", "")), []).append(fields)
+    for fields in apt_fields(path):
+        entries.setdefault((fields["Package"], fields.get("Architecture", "")), []).append(fields)
     for (name, _), group in sorted(entries.items()):
         versions = sorted({f["Version"] for f in group}, key=functools.cmp_to_key(deb_vercmp), reverse=True)
         for f in group:
@@ -129,8 +136,38 @@ def apt_older(path, keep):
                 print(name, f.get("Filename", ""))
 
 
+def latest_assets(kind, path):
+    newest = {}
+    if kind == "arch":
+        entries = ([fields[k][0] for k in ("NAME", "VERSION", "FILENAME", "SHA256SUM", "CSIZE")]
+                   for fields in arch_fields(path))
+        suffix = r"\.pkg\.tar\.zst"
+    else:
+        entries = ([fields[k] for k in ("Package", "Version", "Filename", "SHA256", "Size")]
+                   for fields in apt_fields(path))
+        suffix = r"\.deb"
+    for name, version, file, sha256, size in entries:
+        file = file.removeprefix("./")
+        if (not re.fullmatch(r"[A-Za-z0-9+@_~.-]+" + suffix, file)
+                or not re.fullmatch(r"[A-Fa-f0-9]{64}", sha256) or int(size) <= 0):
+            sys.exit(f"repo-check: invalid asset metadata for {name} {version}")
+        asset = dict(file=file, sha256=sha256.lower(), size=int(size), version=version)
+        previous = newest.get(name)
+        order = vercmp(kind, version, previous["version"]) if previous else 1
+        if order > 0:
+            newest[name] = asset
+        elif order == 0 and previous != asset:
+            sys.exit(f"repo-check: ambiguous assets for {name} {version}")
+    if not newest or len({asset["file"] for asset in newest.values()}) != len(newest):
+        sys.exit("repo-check: empty index or duplicate asset names")
+    print(json.dumps([newest[name] for name in sorted(newest)]))
+
+
 def main():
     kind, path = sys.argv[1], sys.argv[2]
+    if sys.argv[3:] == ["--latest-assets"]:
+        latest_assets(kind, path)
+        return
     if kind == "apt" and sys.argv[3:4] == ["--older"]:
         apt_older(path, int(sys.argv[4]))
         return
@@ -144,7 +181,7 @@ def main():
     newest = {}
     for package in packages:
         # A debug symbol package pins its exact package; a missing newer one only means no symbols.
-        if package[0].endswith("-dbgsym"):
+        if sys.argv[3:] != ["--include-debug"] and package[0].endswith("-dbgsym"):
             continue
         if package[0] not in newest or vercmp(kind, package[1], newest[package[0]][1]) > 0:
             newest[package[0]] = package

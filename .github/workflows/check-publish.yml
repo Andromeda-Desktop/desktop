@@ -9,8 +9,15 @@ on:
       - tools/mac-manifest.sh
       - tools/repo-publish.sh
       - tools/repo-check.py
+      - tools/repo-index.sh
+      - tools/freeze-stable.sh
+      - tools/stable-e2e.sh
       - tools/tests/mac_manifest_test.sh
       - tools/tests/repo_publish_test.sh
+      - tools/tests/freeze_stable_test.sh
+      - tools/tests/stable_e2e_test.sh
+      - .github/workflows/promote-stable.yml
+      - .github/workflows/e2e.yml
       - .github/workflows/check-publish.yml
   workflow_dispatch:
 
@@ -29,4 +36,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: sudo apt-get install -y -qq dpkg-dev apt-utils jq gnupg > /dev/null
       - run: tools/tests/mac_manifest_test.sh
-      - run: tools/tests/repo_publish_test.sh
+      - run: tools/tests/repo_publish_test.sh apt
+      - run: tools/tests/freeze_stable_test.sh
+      - run: tools/tests/stable_e2e_test.sh
+
+  arch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container: ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel
+    steps:
+      - run: pacman -Syu --noconfirm --needed git jq python gnupg zstd
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: tools/tests/repo_publish_test.sh arch
