@@ -168,6 +168,11 @@ namespace pdfSave {
       return Result::Changed;
     if (!gate.beginCommit())
       return Result::Cancelled;
-    return publishNew(dir.get(), staged.name(), name.c_str());
+    const Result published = publishNew(dir.get(), staged.name(), name.c_str());
+    if (published == Result::Saved && !andromeda::syncPublishedPath(target.path.parent_path())) {
+      (void)::unlinkat(dir.get(), name.c_str(), 0); // the new file of this call
+      return Result::Failed;
+    }
+    return published;
   }
 } // namespace pdfSave

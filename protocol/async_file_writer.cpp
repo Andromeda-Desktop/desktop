@@ -320,4 +320,8 @@ namespace andromeda {
 
   std::optional<std::string> pendingFileText(const std::filesystem::path& path) { return writer().pending(path); }
 
+  bool writeSynced(const std::filesystem::path& path, const std::string& text) {
+    return writeFileReplacing(path, text, {.synced = true});
+  }
+
 } // namespace andromeda

@@ -106,6 +106,11 @@ namespace {
 
   std::string trialPath() { return FileUtils::stateDir() + "/hibernate-trial"; }
 
+  std::string savedTrial() {
+    const auto pending = andromeda::pendingFileText(trialPath());
+    return trimmed(pending.has_value() ? *pending : readFile(trialPath().c_str()));
+  }
+
   // What a passed trial depends on: kernel, command line and disk swap. Any change asks for a new trial.
   std::string resumeFingerprint() {
     std::string swaps;
@@ -146,7 +151,7 @@ PowerConfigService::PowerConfigService(SystemBus& bus) {
   }
   // "pending <boot id> <epoch> [resumed]" from another boot: the trial hibernate never resumed, or it did and the check
   // was never answered, which proves nothing. From this boot (the shell restarted around it): the kernel log decides.
-  std::istringstream saved(trimmed(readFile(trialPath().c_str())));
+  std::istringstream saved(savedTrial());
   std::string word, boot;
   if (saved >> word >> boot && word == "pending") {
     // Older files have no start time; 0 searches the whole boot.
@@ -186,17 +191,14 @@ PowerConfigService::PowerConfigService(SystemBus& bus) {
 
 PowerConfigService::~PowerConfigService() = default;
 
-void PowerConfigService::writeTrial(const std::string& value) {
+void PowerConfigService::writeTrial(const std::string& value, std::function<void(bool)> written) {
   std::string line = value;
   if (value == "pending") {
     line += " " + bootId() + " " + std::to_string(m_trialSince) + (m_trialResumed ? " resumed" : "");
   } else if (value == "ok") {
     line += " " + resumeFingerprint();
   }
-  // Synchronous: "pending" must be on disk before the machine hibernates.
-  if (!andromeda::writeFileReplacing(trialPath(), line + '\n')) {
-    kLog.warn("cannot write {}", trialPath());
-  }
+  andromeda::writeFileAsync(trialPath(), line + '\n', {}, std::move(written));
   m_state.trial = value;
 }
 
@@ -215,22 +217,24 @@ void PowerConfigService::startTrial() {
     }
     m_trialSince = std::time(nullptr);
     m_trialResumed = false;
-    writeTrial("pending");
+    // "pending" is written before the machine hibernates; the kernel syncs it with everything else.
+    writeTrial("pending", [this, alive = std::weak_ptr<int>(m_aliveToken)](bool) {
+      if (alive.expired() || m_state.trial != "pending") {
+        return;
+      }
+      m_manager->callMethodAsync("Power")
+          .onInterface(kLoginInterface)
+          .withArguments(std::string{"hibernate"}, false, false)
+          .uponReplyInvoke([this, alive](std::optional<sdbus::Error> e) {
+            if (alive.expired() || !e.has_value()) {
+              return;
+            }
+            kLog.warn("hibernate trial refused: {}", e->what());
+            writeTrial("");
+            notify();
+          });
+    });
     notify();
-    const std::weak_ptr<int> alive = m_aliveToken;
-    m_manager->callMethodAsync("Power")
-        .onInterface(kLoginInterface)
-        .withArguments(std::string{"hibernate"}, false, false)
-        .uponReplyInvoke(
-        [this, alive](std::optional<sdbus::Error> e) {
-          if (alive.expired() || !e.has_value()) {
-            return;
-          }
-          kLog.warn("hibernate trial refused: {}", e->what());
-          writeTrial("");
-          notify();
-        }
-    );
   });
 }
 
@@ -303,7 +307,7 @@ void PowerConfigService::readSystem() {
   // The helper leaves this after a new initramfs; /run is empty again after a reboot.
   m_state.restartNeeded = ::access("/run/andromeda-power/restart", F_OK) == 0;
   m_state.helperInstalled = ::access(kHelperPath, X_OK) == 0 && ::access(kSystemHelperPath, X_OK) == 0;
-  std::istringstream saved(trimmed(readFile(trialPath().c_str())));
+  std::istringstream saved(savedTrial());
   m_state.trial.clear();
   m_trialFingerprint.clear();
   saved >> m_state.trial >> m_trialFingerprint;

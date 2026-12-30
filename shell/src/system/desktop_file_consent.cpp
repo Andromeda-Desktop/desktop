@@ -123,7 +123,7 @@ namespace desktop_file_consent {
       text += line + '\n';
     }
     const auto writePrivate = [](const fs::path& path, const std::string& record) {
-      return andromeda::writeFileReplacing(path, record, 0600);
+      return andromeda::writeFileReplacing(path, record, {.fileMode = 0600, .synced = true});
     };
     andromeda::writeFileAsync(recordFile(), std::move(text), writePrivate, [](bool ok) {
       if (!ok) {

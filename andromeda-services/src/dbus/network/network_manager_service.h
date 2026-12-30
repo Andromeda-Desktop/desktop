@@ -146,9 +146,10 @@ private:
     bool systemStore = false;
     std::string devicePath; // The device the attempt ran on; set once it is watched.
   };
-  // Copies the chosen certificate files into the private store; on failure records a BadCertificate join failure.
-  bool storeCertificates(
-      const std::string& ssid, const network_enterprise::EnterpriseCredentials& credentials, JoinAttempt& attempt
+  // Copies the chosen certificate files into the private store off the loop, then joins with the copies; a file that
+  // cannot be kept records a BadCertificate join failure.
+  void joinWithCertificates(
+      const AccessPointInfo& ap, const network_enterprise::EnterpriseCredentials& credentials, JoinAttempt attempt
   );
   bool addAndActivateAccessPoint(
       const AccessPointInfo& ap, std::optional<std::string_view> psk,

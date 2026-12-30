@@ -52,7 +52,7 @@ namespace viewer::keys {
 
   // People whose certificate someone looked at and took as theirs.
   [[nodiscard]] bool known(const Seal::Print& print);
-  void know(const Seal::Print& print, bool on);
+  bool know(const Seal::Print& print, bool on);
 
   // The certificates, PEM, that this computer trusts to vouch for others; empty when there are none.
   [[nodiscard]] std::filesystem::path roots();

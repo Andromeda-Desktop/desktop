@@ -3,6 +3,7 @@
 #include "chapters_view.h"
 #include "comparison.h"
 
+#include "new_file.h"
 #include "photo_button.h"
 #include "save_copy.h"
 #include "save_file.h"
@@ -4525,7 +4526,9 @@ namespace viewer {
           // fsync and rename block for 100s of ms under disk load: they run on the file-op thread.
           andromeda::runFileOpAsync(
               [temp, target, to, placed, saved] {
-                const bool written = saved && temp->keep >= 0 && fsync(temp->keep) == 0;
+                // Over the person's file, the new one keeps its tags and access list.
+                const bool written = saved && temp->keep >= 0 && (to.copy || keepAttributes(target, temp->keep))
+                    && fsync(temp->keep) == 0;
                 if (temp->keep >= 0) {
                   close(std::exchange(temp->keep, -1));
                 }

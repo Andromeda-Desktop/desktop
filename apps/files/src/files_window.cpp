@@ -1129,7 +1129,8 @@ void FilesWindow::saveData(const fs::path& folder, const std::string& mime, cons
         FILE* out = std::fopen((folder / *name).c_str(), "wbx");
         const bool written = out != nullptr && std::fwrite(data.data(), 1, data.size(), out) == data.size();
         const bool closed = out != nullptr && std::fclose(out) == 0;
-        if (written && closed) {
+        // The other app may drop its own copy once told, so the data is on the disk first.
+        if (written && closed && andromeda::syncPublishedPath(folder / *name) && andromeda::syncPublishedPath(folder)) {
           return true;
         }
         if (out != nullptr) {
@@ -1205,39 +1206,71 @@ void FilesWindow::newFromTemplate(const fs::path& file) {
     return;
   }
   // "Report.odt" -> "Report.odt", "Report 2.odt", … ; a small file, copied here so the name is known for the rename.
-  const std::string stem = file.stem().string();
-  const std::string ext = file.extension().string();
-  std::string name = file.filename().string();
-  std::error_code ec;
-  for (int n = 2; fs::exists(location() / name, ec); ++n) {
-    name = std::format("{} {}{}", stem, n, ext);
-  }
-  if (!fs::copy_file(file, location() / name, ec)) {
-    showToast(i18n::tr("files.window.create-failed", "name", name, "error", ec.message()), false);
-    return;
-  }
-  kLog.debug("new from template {}", Private{name});
-  m_browser->renameWhenListed(name);
+  createFile(
+      "new from template", file.filename().string(),
+      [stem = file.stem().string(), ext = file.extension().string()](int n) { return std::format("{} {}{}", stem, n, ext); },
+      [file](const fs::path& path) {
+        std::error_code error;
+        fs::copy_file(file, path, error);
+        return error;
+      }
+  );
 }
 
 void FilesWindow::newEmptyFile() {
   if (!inFolder()) {
     return;
   }
-  std::string name = i18n::tr("files.window.new-file");
-  std::error_code ec;
-  for (int n = 2; fs::exists(fs::symlink_status(location() / name, ec)); ++n) {
-    name = i18n::tr("files.window.new-file-numbered", "n", n);
-  }
-  // "x": a file that took the name since is never emptied.
-  FILE* out = std::fopen((location() / name).c_str(), "wbxe");
-  if (out == nullptr) {
-    showToast(i18n::tr("files.window.create-failed", "name", name, "error", std::generic_category().message(errno)), false);
-    return;
-  }
-  (void)std::fclose(out);
-  kLog.debug("new file {}", Private{name});
-  m_browser->renameWhenListed(name);
+  // Translated here, on the loop; the number goes in where the name is picked.
+  const std::string numbered = i18n::tr("files.window.new-file-numbered", "n", "{n}");
+  createFile(
+      "new file", i18n::tr("files.window.new-file"),
+      [numbered](int n) {
+        std::string name = numbered;
+        if (const auto at = name.find("{n}"); at != std::string::npos) {
+          name.replace(at, 3, std::to_string(n));
+        }
+        return name;
+      },
+      [](const fs::path& path) {
+        // "x": a file that took the name since is never emptied.
+        FILE* out = std::fopen(path.c_str(), "wbxe");
+        if (out == nullptr) {
+          return std::error_code(errno, std::generic_category());
+        }
+        (void)std::fclose(out);
+        return std::error_code{};
+      }
+  );
+}
+
+void FilesWindow::createFile(std::string_view done, std::string first, std::function<std::string(int)> numbered,
+                             std::function<std::error_code(const fs::path&)> make) {
+  const auto name = std::make_shared<std::string>(std::move(first));
+  const auto error = std::make_shared<std::error_code>();
+  andromeda::runFileOpAsync(
+      [folder = location(), numbered = std::move(numbered), make = std::move(make), name, error] {
+        std::error_code ec;
+        for (int n = 2; fs::exists(fs::symlink_status(folder / *name, ec)); ++n) {
+          *name = numbered(n);
+        }
+        *error = make(folder / *name);
+        return !*error;
+      },
+      [this, alive = std::weak_ptr<bool>(m_alive), folder = location(), done, name, error](bool ok) {
+        if (alive.expired()) {
+          return;
+        }
+        if (!ok) {
+          showToast(i18n::tr("files.window.create-failed", "name", *name, "error", error->message()), false);
+          return;
+        }
+        kLog.debug("{} {}", done, Private{*name});
+        if (folder == location()) {
+          m_browser->renameWhenListed(*name);
+        }
+      }
+  );
 }
 
 void FilesWindow::addDetails(float width) {

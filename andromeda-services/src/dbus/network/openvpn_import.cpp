@@ -4,6 +4,7 @@
 #include "core/log.h"
 #include "core/process/process.h"
 #include "core/sys/secure_wipe.h"
+#include "dbus/network/vpn_notes.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
 
@@ -135,11 +136,27 @@ namespace openvpn_import {
           && std::ranges::all_of(text, [](unsigned char c) { return std::isxdigit(c) != 0 || c == '-'; });
     }
 
+    // NetworkManager's importer does not sync what it writes, and the certificates are then only here.
+    bool syncImported(const std::filesystem::path& directory) {
+      std::error_code error;
+      for (std::filesystem::recursive_directory_iterator it(directory, error), end; !error && it != end;
+           it.increment(error)) {
+        if (!it->is_symlink(error) && !andromeda::syncPublishedPath(it->path())) {
+          return false;
+        }
+      }
+      return !error && andromeda::syncPublishedPath(directory)
+          && andromeda::syncPublishedPath(directory.parent_path());
+    }
+
     std::expected<Profile, Error> run(openvpn_config::Config config, const std::filesystem::path& directory) {
       const std::filesystem::path input = directory / kInputFile;
       const bool written = andromeda::writeFileReplacing(input, config.text, 0600, 0700)
           && (config.pkcs12.empty()
-              || andromeda::writeFileReplacing(directory / openvpn_config::kPkcs12File, config.pkcs12, 0600, 0700));
+              || andromeda::writeFileReplacing(
+                  directory / openvpn_config::kPkcs12File, config.pkcs12,
+                  {.fileMode = 0600, .dirMode = 0700, .synced = true}
+              ));
       util::secureWipe(config.text);
       util::secureWipe(config.pkcs12);
       util::secureWipe(config.password);
@@ -158,6 +175,9 @@ namespace openvpn_import {
       }
       std::error_code ignored;
       std::filesystem::remove(input, ignored);
+      if (result.has_value() && !syncImported(directory)) {
+        result = std::unexpected(Error::Failed);
+      }
       if (!result.has_value()) {
         std::filesystem::remove_all(directory, ignored);
       }
@@ -181,6 +201,8 @@ namespace openvpn_import {
     if (directory.empty()) {
       return;
     }
+    // A note still on its way to the disk would bring the folder back.
+    vpn_notes::write(uuid, {});
     std::error_code error;
     std::filesystem::remove_all(directory, error);
     if (error) {

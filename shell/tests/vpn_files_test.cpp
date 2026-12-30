@@ -13,6 +13,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -387,6 +388,9 @@ namespace {
     apply({.userName = "me", .password = "new"}, settings, {});
     TEST_CHECK(!details("/p", settings, "me")->savesPassword);
     TEST_CHECK(settings["vpn"]["secrets"].get<StringMap>().empty());
+    while (andromeda::pendingFileText(openvpn_import::storedDirectory(uuid) / "notes.json").has_value()) {
+      std::this_thread::yield();
+    }
     std::filesystem::remove_all(home);
   }
 

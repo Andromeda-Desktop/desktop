@@ -252,6 +252,8 @@ private:
   [[nodiscard]] std::vector<ContextMenuControlEntry> playlistEntries(const Songs& songs) const;
   // True when `id` was one of those rows. A ticked one takes a single song out again.
   bool pickPlaylist(std::int32_t id, const Songs& songs);
+  // What follows a playlist change asked here: the pages of every window, and a word when it was not saved.
+  [[nodiscard]] std::function<void(bool ok)> afterPlaylistChange();
   void newPlaylist(const Songs& songs);
   void renamePlaylist(std::size_t index);
   void removeFromPlaylist(std::size_t index);

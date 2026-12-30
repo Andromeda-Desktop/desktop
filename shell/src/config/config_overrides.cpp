@@ -388,7 +388,7 @@ bool ConfigService::copyOverrideSection(
   std::ostringstream out;
   out << toml::toml_formatter{copy, toml::toml_formatter::default_flags & ~toml::format_flags::allow_literal_strings};
   m_overrideCopies.emplace(path, std::move(then));
-  andromeda::writeFileAsync(path, out.str(), {}, [this, alive = std::weak_ptr<int>(m_alive), path](bool ok) {
+  andromeda::writeFileAsync(path, out.str(), andromeda::writeSynced, [this, alive = std::weak_ptr<int>(m_alive), path](bool ok) {
     if (alive.expired()) {
       return;
     }

@@ -1,6 +1,7 @@
 #include "new_file.h"
 
 #include "protocols/async_file_writer.h"
+#include "protocols/os.h"
 #include "protocols/uri.h"
 #include "util/string_utils.h"
 
@@ -16,32 +17,62 @@
 
 namespace viewer {
 
-  std::shared_ptr<NewFile> NewFile::at(const std::filesystem::path& target) {
-    std::string temp = (target.parent_path() / ("." + target.filename().string() + ".XXXXXX")).string();
+  std::shared_ptr<NewFile> NewFile::at(const std::filesystem::path& wanted) {
+    const auto target = andromeda::resolveWriteTarget(wanted); // a link stays a link
+    if (!target) {
+      return nullptr;
+    }
+    std::string temp = (target->parent_path() / ("." + target->filename().string() + ".XXXXXX")).string();
     const int fd = mkostemp(temp.data(), O_CLOEXEC);
     if (fd < 0) {
       return nullptr;
     }
     const mode_t mask = umask(0);
     umask(mask);
-    (void)fchmod(fd, 0666 & ~mask); // mkostemp makes it for the owner alone
-    return std::make_shared<NewFile>(fd, std::move(temp), target);
+    struct stat old {};
+    const bool replaces = ::stat(target->c_str(), &old) == 0;
+    (void)fchmod(fd, replaces ? old.st_mode & 07777 : 0666 & ~mask); // mkostemp makes it for the owner alone
+    return std::make_shared<NewFile>(fd, std::move(temp), *target);
   }
 
   void NewFile::finish(std::shared_ptr<NewFile> file, bool written, std::function<void(bool ok)> done) {
     andromeda::runFileOpAsync(
         [file = std::move(file), written] {
           std::error_code ec;
-          if (written && fsync(file->fd()) == 0) {
+          if (written && keepAttributes(file->m_target, file->fd()) && fsync(file->fd()) == 0) {
             std::filesystem::rename(file->m_temp, file->m_target, ec);
             if (!ec) {
-              return true;
+              return andromeda::syncPublishedPath(file->m_target.parent_path());
             }
           }
           std::filesystem::remove(file->m_temp, ec);
           return false;
         },
         std::move(done));
+  }
+
+  bool keepAttributes(const std::filesystem::path& target, int fd) {
+    struct stat old {};
+    if (::lstat(target.c_str(), &old) != 0) {
+      return errno == ENOENT;
+    }
+    // As writeFileReplacing: only the person's own file hands on.
+    if (!S_ISREG(old.st_mode) || old.st_uid != ::geteuid()) {
+      return true;
+    }
+    const int source = ::open(target.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (source < 0) {
+      return errno == ENOENT;
+    }
+    struct stat made {};
+    bool kept = ::fstat(fd, &made) == 0;
+    // Setting a user.* attribute needs a writable file.
+    const bool locked = kept && (made.st_mode & S_IWUSR) == 0;
+    kept = kept && (!locked || ::fchmod(fd, (made.st_mode & 07777) | S_IWUSR) == 0);
+    kept = kept && andromeda::os::copyAttributes(source, fd, true);
+    kept = kept && (!locked || ::fchmod(fd, made.st_mode & 07777) == 0);
+    ::close(source);
+    return kept;
   }
 
   // A name nothing has yet: "Trail guide", "Trail guide 2".

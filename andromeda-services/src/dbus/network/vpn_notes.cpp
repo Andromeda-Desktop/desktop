@@ -5,6 +5,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <nlohmann/json.hpp>
 #include <system_error>
 
@@ -20,16 +21,33 @@ namespace vpn_notes {
       return directory.empty() ? directory : directory / "notes.json";
     }
 
+    // Empty text: there is nothing to note.
+    bool writeNotes(const std::filesystem::path& file, const std::string& text) {
+      if (text.empty()) {
+        std::error_code error;
+        std::filesystem::remove(file, error);
+        return !error;
+      }
+      return andromeda::writeFileReplacing(file, text, {.fileMode = 0600, .dirMode = 0700, .synced = true});
+    }
+
   } // namespace
 
   Notes read(std::string_view uuid) {
     Notes notes;
     const std::filesystem::path file = fileOf(uuid);
-    std::ifstream in(file);
-    if (file.empty() || !in) {
+    if (file.empty()) {
       return notes;
     }
-    const nlohmann::json root = nlohmann::json::parse(in, nullptr, false);
+    std::optional<std::string> text = andromeda::pendingFileText(file);
+    if (!text.has_value()) {
+      std::ifstream in(file);
+      if (!in) {
+        return notes;
+      }
+      text.emplace(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    const nlohmann::json root = nlohmann::json::parse(*text, nullptr, false);
     if (!root.is_object()) {
       return notes;
     }
@@ -48,27 +66,28 @@ namespace vpn_notes {
     return notes;
   }
 
-  bool write(std::string_view uuid, const Notes& notes) {
+  bool write(std::string_view uuid, const Notes& notes, andromeda::WriteDone done) {
     const std::filesystem::path file = fileOf(uuid);
     if (file.empty()) {
+      if (done) {
+        done(false);
+      }
       return false;
     }
-    std::error_code error;
-    if (notes == Notes{}) {
-      std::filesystem::remove(file, error);
-      return !error;
+    std::string text;
+    if (notes != Notes{}) {
+      nlohmann::json root = nlohmann::json::object();
+      if (notes.code.has_value()) {
+        root["code"] = notes.code->question;
+        root["code-visible"] = notes.code->visible;
+      }
+      if (notes.turnOn != VpnTurnOn::Never) {
+        root["turn-on"] = notes.turnOn == VpnTurnOn::Always ? kAlways : kOnOpenWifi;
+      }
+      text = root.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
     }
-    nlohmann::json root = nlohmann::json::object();
-    if (notes.code.has_value()) {
-      root["code"] = notes.code->question;
-      root["code-visible"] = notes.code->visible;
-    }
-    if (notes.turnOn != VpnTurnOn::Never) {
-      root["turn-on"] = notes.turnOn == VpnTurnOn::Always ? kAlways : kOnOpenWifi;
-    }
-    return andromeda::writeFileReplacing(
-        file, root.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace), 0600, 0700
-    );
+    andromeda::writeFileAsync(file, std::move(text), writeNotes, std::move(done));
+    return true;
   }
 
 } // namespace vpn_notes

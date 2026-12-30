@@ -102,7 +102,7 @@ void ConfigFile::write(std::string text, std::function<void(bool ok)> done) {
     return;
   }
   ++m_pendingWrites;
-  andromeda::writeFileAsync(m_path, text, {}, [this, alive = std::weak_ptr<void>(m_alive), done = std::move(done)](bool ok) {
+  andromeda::writeFileAsync(m_path, text, andromeda::writeSynced, [this, alive = std::weak_ptr<void>(m_alive), done = std::move(done)](bool ok) {
     if (alive.expired()) {
       return;
     }

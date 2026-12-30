@@ -67,14 +67,6 @@ if not get_option('tests').disabled()
 
   test('office_places', executable('office_places_test', 'tests/office_places_test.cpp', link_with: _model,
     include_directories: include_directories('src'), cpp_args: _warnings))
-
-  test('page_words', executable('page_words_test', 'tests/page_words_test.cpp', 'src/page_words.cpp', 'src/annotations.cpp',
-    include_directories: include_directories('src'), dependencies: [dependency('pangocairo'), dependency('glib-2.0')],
-    cpp_args: _warnings))
-
-  test('signature', executable('signature_test', 'tests/signature_test.cpp', 'src/annotations.cpp',
-    include_directories: include_directories('src'), dependencies: [dependency('pangocairo'), dependency('glib-2.0')],
-    cpp_args: _warnings))
 endif
 
 _gnutls = dependency('gnutls', version: '>=3.7')
@@ -93,6 +85,16 @@ if not get_option('tests').disabled()
   test('unsaved_changes', executable('unsaved_changes_test', 'tests/unsaved_changes_test.cpp', 'src/unsaved_changes.cpp', 'src/annotations.cpp',
     'src/opened_file.cpp', include_directories: include_directories('src'), link_with: _model,
     dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _preview_dep, dependency('pangocairo')], cpp_args: _warnings))
+
+  test('page_words', executable('page_words_test', 'tests/page_words_test.cpp', 'src/page_words.cpp', 'src/annotations.cpp',
+    include_directories: include_directories('src'),
+    dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), dependency('pangocairo'), dependency('glib-2.0')],
+    cpp_args: _warnings))
+
+  test('signature', executable('signature_test', 'tests/signature_test.cpp', 'src/annotations.cpp',
+    include_directories: include_directories('src'),
+    dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), dependency('pangocairo'), dependency('glib-2.0')],
+    cpp_args: _warnings))
 
   test('page_text', executable('page_text_test', 'tests/page_text_test.cpp', 'src/page_text.cpp',
     include_directories: include_directories('src'),

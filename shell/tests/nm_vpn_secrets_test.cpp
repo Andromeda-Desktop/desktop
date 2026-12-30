@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <map>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -102,10 +103,14 @@ namespace {
     const std::string uuid = "53835520-3f38-4014-8c4e-8067497bc447";
     profile["connection"]["uuid"] = sdbus::Variant{uuid};
     TEST_CHECK(askFor(profile, kVpnSetting, {}).fields.size() == 1);
-    const std::filesystem::path home = std::filesystem::temp_directory_path() / "andromeda-vpn-secrets-test";
+    // Not under /tmp: a write to memory never counts as one that blocks a loop.
+    const std::filesystem::path home = "/var/tmp/andromeda-vpn-secrets-test";
     ::setenv("XDG_DATA_HOME", home.c_str(), 1);
+    const andromeda::LoopThreadScope loop;
+    const auto blocking = andromeda::blockingLoopWrites();
     const vpn_notes::Notes notes{.code = vpn_notes::Code{.question = "Token?", .visible = true}, .turnOn = VpnTurnOn::Always};
     TEST_CHECK(vpn_notes::write(uuid, notes) && vpn_notes::read(uuid) == notes);
+    TEST_CHECK(andromeda::blockingLoopWrites() == blocking);
     TEST_CHECK(!vpn_notes::write("../elsewhere", notes) && vpn_notes::read("../elsewhere") == vpn_notes::Notes{});
     const Ask ask = askFor(profile, kVpnSetting, {});
     TEST_CHECK(ask.fields.size() == 2 && ask.fields[1].kind == FieldKind::Code && ask.fields[1].visible);
@@ -114,6 +119,9 @@ namespace {
     TEST_CHECK((settings["vpn"]["secrets"].get<Data>() == Data{{"password", "SCRV1:cGFzcw==:MTIzNDU2"}}));
     openvpn_import::removeStored(uuid);
     TEST_CHECK(vpn_notes::read(uuid) == vpn_notes::Notes{});
+    while (andromeda::pendingFileText(openvpn_import::storedDirectory(uuid) / "notes.json").has_value()) {
+      std::this_thread::yield();
+    }
     std::filesystem::remove_all(home);
   }
 
