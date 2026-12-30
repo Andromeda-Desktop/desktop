@@ -12,6 +12,8 @@ struct wl_callback;
 struct wl_egl_window;
 struct wl_subsurface;
 struct wl_surface;
+struct wp_content_type_manager_v1;
+struct wp_content_type_v1;
 struct wp_viewport;
 
 // The video: a desynchronized wl_subsurface below the window surface with its own EGL window surface and context,
@@ -53,6 +55,8 @@ private:
   wl_subsurface* m_subsurface = nullptr;
   wl_egl_window* m_window = nullptr;
   wp_viewport* m_viewport = nullptr;
+  wp_content_type_manager_v1* m_contentTypes = nullptr;
+  wp_content_type_v1* m_contentType = nullptr;
   EGLSurface m_eglSurface = EGL_NO_SURFACE;
   EGLConfig m_config = nullptr;
   EGLContext m_context = EGL_NO_CONTEXT;

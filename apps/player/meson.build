@@ -119,10 +119,18 @@ else
     custom_target('idle-inhibit-client-source', input: _inhibit_xml,
       output: 'idle-inhibit-unstable-v1-client-protocol.c', command: [_scanner, 'private-code', '@INPUT@', '@OUTPUT@']),
   ]
+  _content_xml = dependency('wayland-protocols').get_variable('pkgdatadir') / 'staging/content-type/content-type-v1.xml'
+  _content_type = [
+    custom_target('content-type-client-header', input: _content_xml,
+      output: 'content-type-v1-client-protocol.h', command: [_scanner, 'client-header', '@INPUT@', '@OUTPUT@']),
+    custom_target('content-type-client-source', input: _content_xml,
+      output: 'content-type-v1-client-protocol.c', command: [_scanner, 'private-code', '@INPUT@', '@OUTPUT@']),
+  ]
   _app_dir = get_option('prefix') / get_option('libdir') / 'andromeda'
   # The app is a library (desk_app_main) so andromeda-appd can load it in a forked child; the executable only calls it.
   _player_app = shared_library('andromeda-player',
     _inhibit,
+    _content_type,
     sources: _common_sources + files('src/mpris_server.cpp', 'src/video_surface.cpp'),
     dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _mpv_headers, _ffmpeg, dependency('wayland-egl'), dependency('egl'), dependency('dl'), _curl, _language_names],
     cpp_args: _app_args,

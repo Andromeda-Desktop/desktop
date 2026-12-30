@@ -4203,6 +4203,98 @@ static bool planes_end(struct fixture* fixture, bool off, bool cache_due) {
   return ok;
 }
 
+static bool plane_filter_accepts(const struct wlr_scene_buffer* buffer, void* data) { return buffer == data; }
+
+// Only the window the filter accepts gets a plane. The other one is larger and keeps changing too, so it takes the
+// plane as soon as no filter is set. `covers`: that window covers the output with alpha, over an opaque one.
+static bool planes_filter(struct fixture* fixture, bool covers) {
+  enum { SIZE = 64, SMALL = 28 };
+  struct wlr_output* output = wlr_headless_add_output(fixture->backend, SIZE, SIZE);
+  if (!check(
+          output != NULL && wlr_output_init_render(output, fixture->allocator, fixture->renderer),
+          "output for the filter"
+      )) {
+    return false;
+  }
+  struct wlr_output_state enable;
+  wlr_output_state_init(&enable);
+  wlr_output_state_set_enabled(&enable, true);
+  wlr_output_state_set_custom_mode(&enable, SIZE, SIZE, 60000);
+  bool ok = check(wlr_output_commit_state(output, &enable), "output turns on");
+  wlr_output_state_finish(&enable);
+  // [0] and [1]: the small window, [2] and [3]: the large one, [4]: what lies under it.
+  struct wlr_buffer* frames[5] = {0};
+  for (int i = 0; i < 5 && ok; i++) {
+    const int width = i < 2 ? SMALL : SIZE;
+    const int height = i < 2 ? SMALL : covers || i == 4 ? SIZE : SIZE - SMALL - 2;
+    const bool alpha = covers && (i == 2 || i == 3);
+    frames[i] = create_output_buffer(fixture, alpha ? DRM_FORMAT_ARGB8888 : DRM_FORMAT_XRGB8888, width, height);
+    ok = check(
+        frames[i] != NULL
+            && paint_buffer(
+                fixture, frames[i], (struct wlr_render_color){.r = 0.5f * (i % 2), .g = 0.4f, .a = alpha ? 0.5f : 1.0f}
+            ),
+        "window frame paints"
+    );
+  }
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* scene_output = wlr_scene_output_create(scene, output);
+  wlr_scene_output_set_planes_for_test(scene_output, true);
+  static const float base[4] = {0.2f, 0.6f, 0.3f, 1}, light[4] = {0.8f, 0.8f, 0.8f, 1};
+  wlr_scene_rect_create(&scene->tree, SIZE, SIZE, base);
+  if (covers) {
+    wlr_scene_buffer_create(&scene->tree, frames[4]);
+  }
+  struct wlr_scene_buffer* large = wlr_scene_buffer_create(&scene->tree, frames[2]);
+  struct wlr_scene_buffer* small = covers ? NULL : wlr_scene_buffer_create(&scene->tree, frames[0]);
+  if (small != NULL) {
+    wlr_scene_node_set_position(&small->node, 0, SIZE - SMALL);
+  }
+  // Something else on screen, or the one window would scan out by itself.
+  struct wlr_scene_rect* bar = wlr_scene_rect_create(&scene->tree, 4, 4, light);
+  wlr_scene_node_set_position(&bar->node, SIZE - 4, SIZE - 4);
+  // The filter accepts nothing, then the small window (the large one where there is no other), then there is none.
+  struct wlr_scene_buffer* const accepted[] = {NULL, small != NULL ? small : large, NULL};
+  const struct wlr_scene_buffer* const shown[] = {NULL, small != NULL ? small : large, large};
+  static const char* const what[] = {
+      "a window the filter refuses has no plane",
+      "the window the filter accepts has the plane",
+      "without a filter the larger window has it",
+  };
+  for (int step = 0; step < 3 && ok; step++) {
+    wlr_scene_output_set_plane_filter(scene_output, step < 2 ? plane_filter_accepts : NULL, accepted[step]);
+    for (int i = 0; i < 6 && ok; i++) {
+      wlr_scene_buffer_set_buffer(large, frames[2 + i % 2]);
+      if (small != NULL) {
+        wlr_scene_buffer_set_buffer(small, frames[i % 2]);
+      }
+      struct wlr_output_state state;
+      wlr_output_state_init(&state);
+      ok = check(wlr_scene_output_build_state(scene_output, &state, NULL), "filtered frame builds")
+          && check(wlr_output_commit_state(output, &state), "filtered frame commits");
+      wlr_output_state_finish(&state);
+    }
+    const void* on_plane = wlr_scene_output_planes_active(scene_output) ? scene_output->plane_nodes[0] : NULL;
+    if (ok && !check(on_plane == (shown[step] != NULL ? &shown[step]->node : NULL), what[step])) {
+      const char* refusal = wlr_scene_output_overlay_refusal(scene_output);
+      fprintf(stderr, "  step %d covers %d: %s\n", step, covers, refusal != NULL ? refusal : "no refusal");
+      ok = false;
+    }
+  }
+  wlr_scene_node_destroy(&scene->tree.node);
+  for (int i = 0; i < 5; i++) {
+    if (frames[i] != NULL) {
+      wlr_buffer_drop(frames[i]);
+    }
+  }
+  wlr_output_destroy(output);
+  return ok;
+}
+
+static bool test_planes_filter(struct fixture* fixture) {
+  return planes_filter(fixture, false) & planes_filter(fixture, true);
+}
+
 static bool test_planes_model(struct fixture* fixture) {
   bool ok = planes_end(fixture, false, false) & planes_end(fixture, false, true) & planes_end(fixture, true, false);
   int layouts[3] = {0};
@@ -6913,6 +7005,8 @@ int main(int argc, char* argv[]) {
     ok = test_blur_settle(&fixture);
   } else if (strcmp(argv[1], "planes-model") == 0) {
     ok = test_planes_model(&fixture);
+  } else if (strcmp(argv[1], "planes-filter") == 0) {
+    ok = test_planes_filter(&fixture);
   } else if (strcmp(argv[1], "blur-source-content") == 0) {
     ok = test_blur_source_content(&fixture);
   } else if (strcmp(argv[1], "blur-source-copy-failure") == 0) {

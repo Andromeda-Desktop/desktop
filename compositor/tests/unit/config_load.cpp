@@ -1821,6 +1821,30 @@ ANDROMEDA_TEST(outputDirectScanoutPolicyLoadsAndDefaultsEnabled) {
   CHECK(containsDiagnostic(store, "ignoring output.DP-1.direct_scanout (expected boolean)"));
 }
 
+ANDROMEDA_TEST(outputOverlayPlanesStayUnsetUntilChosen) {
+  const TempConfig file;
+  ConfigStore& store = andromeda::configStore();
+  andromeda::configLoader().setRootPath(file.path(), true);
+
+  file.write("[output.eDP-1]\nscale = 1.0\n");
+  CHECK(andromeda::configLoader().reload().success);
+  CHECK_EQ(store.config().outputs.size(), size_t{1});
+  CHECK(!store.config().outputs[0].overlayPlanes.has_value());
+
+  file.write("[output.eDP-1]\noverlay_planes = true\n");
+  CHECK(andromeda::configLoader().reload().success);
+  CHECK(store.config().outputs[0].overlayPlanes == true);
+
+  file.write("[output.eDP-1]\noverlay_planes = false\n");
+  CHECK(andromeda::configLoader().reload().success);
+  CHECK(store.config().outputs[0].overlayPlanes == false);
+
+  file.write("[output.eDP-1]\noverlay_planes = \"no\"\n");
+  CHECK(andromeda::configLoader().reload().success);
+  CHECK(!store.config().outputs[0].overlayPlanes.has_value());
+  CHECK(containsDiagnostic(store, "ignoring output.eDP-1.overlay_planes (expected boolean)"));
+}
+
 ANDROMEDA_TEST(outputHdrPolicyAndSdrWhiteLoad) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();

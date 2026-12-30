@@ -95,6 +95,8 @@ namespace andromeda {
     // Nothing when no window may tear here.
     [[nodiscard]] virtual std::optional<LatchWindow> latchWindow(wlr_surface* surface) const = 0;
     [[nodiscard]] virtual WindowIdentity identityOf(wlr_surface* surface) const = 0;
+    // Whether the surface says it shows a video or a game, or its window is fullscreen here.
+    [[nodiscard]] virtual bool showsVideoOrFills(wlr_surface* surface) const = 0;
 
     virtual void scaleChanged() = 0;
     virtual void outputReturned() = 0;

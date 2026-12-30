@@ -155,4 +155,22 @@ ANDROMEDA_TEST(stoppingAndMovingWindowsAreNotable) {
   CHECK(tracker.settledChangeIsNotable());
 }
 
+ANDROMEDA_TEST(anIntelLaptopScreenGivesPlanesToVideoOnly) {
+  using andromeda::OverlayPlanes;
+  using andromeda::overlayPlanesFor;
+  CHECK(overlayPlanesFor(std::nullopt, true, "i915") == OverlayPlanes::Video);
+  CHECK(overlayPlanesFor(std::nullopt, true, "xe") == OverlayPlanes::Video);
+  CHECK(overlayPlanesFor(std::nullopt, true, "amdgpu") == OverlayPlanes::Windows);
+  CHECK(overlayPlanesFor(std::nullopt, false, "i915") == OverlayPlanes::Windows);
+  CHECK(overlayPlanesFor(std::nullopt, false, "") == OverlayPlanes::Windows);
+}
+
+ANDROMEDA_TEST(theOverlayPlanesSettingHasTheLastWord) {
+  using andromeda::OverlayPlanes;
+  using andromeda::overlayPlanesFor;
+  CHECK(overlayPlanesFor(true, true, "i915") == OverlayPlanes::Windows);
+  CHECK(overlayPlanesFor(false, true, "i915") == OverlayPlanes::Off);
+  CHECK(overlayPlanesFor(false, false, "amdgpu") == OverlayPlanes::Off);
+}
+
 int main() { return RUN_TESTS(); }

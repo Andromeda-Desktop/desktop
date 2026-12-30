@@ -1,5 +1,6 @@
 #include "video_surface.h"
 
+#include "content-type-v1-client-protocol.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "mpv_lib.h"
@@ -10,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string_view>
 #include <utility>
 #include <wayland-client.h>
 #include <wayland-egl.h>
@@ -18,6 +20,43 @@ namespace {
   constexpr Logger kLog("video");
 
   void* procAddress(void* /*ctx*/, const char* name) { return reinterpret_cast<void*>(eglGetProcAddress(name)); }
+
+  // The compositor's content type manager, null without one. The kit does not bind it, so this looks for it once, on a
+  // queue of its own: no other event runs meanwhile.
+  wp_content_type_manager_v1* bindContentTypes(wl_display* display) {
+    wl_event_queue* queue = wl_display_create_queue(display);
+    if (queue == nullptr) {
+      return nullptr;
+    }
+    auto* wrapped = static_cast<wl_display*>(wl_proxy_create_wrapper(display));
+    if (wrapped == nullptr) {
+      wl_event_queue_destroy(queue);
+      return nullptr;
+    }
+    wl_proxy_set_queue(reinterpret_cast<wl_proxy*>(wrapped), queue);
+    wl_registry* registry = wl_display_get_registry(wrapped);
+    wl_proxy_wrapper_destroy(wrapped);
+    wp_content_type_manager_v1* manager = nullptr;
+    static constexpr wl_registry_listener kListener{
+        .global =
+            [](void* data, wl_registry* source, std::uint32_t name, const char* interface, std::uint32_t /*version*/) {
+              if (std::string_view(interface) == wp_content_type_manager_v1_interface.name) {
+                *static_cast<wp_content_type_manager_v1**>(data) = static_cast<wp_content_type_manager_v1*>(
+                    wl_registry_bind(source, name, &wp_content_type_manager_v1_interface, 1)
+                );
+              }
+            },
+        .global_remove = [](void*, wl_registry*, std::uint32_t) {},
+    };
+    wl_registry_add_listener(registry, &kListener, &manager);
+    wl_display_roundtrip_queue(display, queue);
+    wl_registry_destroy(registry);
+    if (manager != nullptr) {
+      wl_proxy_set_queue(reinterpret_cast<wl_proxy*>(manager), nullptr);
+    }
+    wl_event_queue_destroy(queue);
+    return manager;
+  }
 
   // andromeda-ui code assumes a current context belongs to its share group: put the previous one back.
   class CurrentContextScope {
@@ -57,6 +96,9 @@ VideoSurface::~VideoSurface() {
   if (m_stagingParent != nullptr) {
     wl_surface_destroy(m_stagingParent);
   }
+  if (m_contentTypes != nullptr) {
+    wp_content_type_manager_v1_destroy(m_contentTypes);
+  }
 }
 
 bool VideoSurface::initializeStaged() {
@@ -73,6 +115,9 @@ bool VideoSurface::initialize(wl_surface* parent) {
   }
   if (!m_player.ready() || m_wayland.compositor() == nullptr || m_wayland.subcompositor() == nullptr) {
     return false;
+  }
+  if (m_contentTypes == nullptr) {
+    m_contentTypes = bindContentTypes(m_wayland.display());
   }
   attach(parent);
   const EGLDisplay display = m_gl.display();
@@ -151,6 +196,12 @@ void VideoSurface::attach(wl_surface* parent) {
     m_viewport = wp_viewporter_get_viewport(m_wayland.viewporter(), m_surface);
   }
 
+  // Where only a video may have a display plane of its own, the compositor knows this one by it.
+  if (m_contentTypes != nullptr) {
+    m_contentType = wp_content_type_manager_v1_get_surface_content_type(m_contentTypes, m_surface);
+    wp_content_type_v1_set_content_type(m_contentType, WP_CONTENT_TYPE_V1_TYPE_VIDEO);
+  }
+
   m_window = wl_egl_window_create(m_surface, 16, 16);
 }
 
@@ -179,6 +230,10 @@ void VideoSurface::detach() {
   if (m_viewport != nullptr) {
     wp_viewport_destroy(m_viewport);
     m_viewport = nullptr;
+  }
+  if (m_contentType != nullptr) {
+    wp_content_type_v1_destroy(m_contentType);
+    m_contentType = nullptr;
   }
   if (m_subsurface != nullptr) {
     wl_subsurface_destroy(m_subsurface);

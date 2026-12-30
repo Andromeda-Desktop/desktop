@@ -407,6 +407,7 @@ if build_tests
     'blur-settle-covered',
     'blur-source-content',
     'planes-model',
+    'planes-filter',
     'corner-split',
     'glass-split',
     'glass-split-full-corners',

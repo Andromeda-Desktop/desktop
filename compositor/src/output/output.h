@@ -45,6 +45,7 @@ struct wlr_buffer;
 struct wlr_output_layout_output;
 struct wlr_scene_rect;
 struct wlr_scene_output;
+struct wlr_scene_buffer;
 struct wlr_scene_node;
 struct wlr_scene_optimized_blur;
 struct wlr_scene_tree;
@@ -349,6 +350,8 @@ namespace andromeda {
     [[nodiscard]] bool tearingAllowed(const TearingWindow& window) const;
     void resetTearingState();
     void applyDirectScanoutConfig() override;
+    // The scene's plane filter on a display where only some windows have a plane (OverlayPlanes::Video).
+    static bool mayTakePlane(const wlr_scene_buffer* buffer, void* data);
     // Zoom, a mirror and the theme fade read the frame back, so everything on screen has to be composited into it.
     [[nodiscard]] bool frameRead() const;
     // Loads the configured color profile when the setting or the file changed, and says whether it did.
@@ -743,6 +746,7 @@ namespace andromeda {
     std::unique_ptr<HeldFrame> m_heldFrame;
     std::optional<LoginPointer> m_loginPointer;
     std::vector<ForeignPlane> m_foreignPlanes; // until the first present
+    std::string m_displayDriver;               // the kernel's name for it ("i915"); empty without a display driver
     bool m_awaitingFirstFrame = false;
     wl_event_source* m_heldFrameTimer = nullptr;
     int m_heldFrameLooks = 0; // looks past kHeldFrameMs that found the desktop empty

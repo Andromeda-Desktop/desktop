@@ -41,6 +41,7 @@ Andromeda first uses the first remaining enabled output in its internal output o
 | `vrr`                                      | string                            | `"games"`    | Variable refresh rate policy.                                                                   |
 | `tearing`                                  | bool                              | `false`      | Allow eligible fullscreen windows to use asynchronous page flips.                               |
 | `direct_scanout`                           | bool                              | `true`       | Allow eligible fullscreen buffers to bypass composition.                                        |
+| `overlay_planes`                           | bool                              | automatic    | Give a window that keeps changing a display plane of its own. See [Overlay planes](#overlay-planes). |
 | `hdr`                                      | string                            | `"off"`      | HDR activation policy.                                                                          |
 | `color_profile`                            | string                            | `"none"`     | ICC profile that corrects colors for the display: a path, or `"display"`.                       |
 | `sdr_white`                                | float                             | `203`        | SDR reference white in cd/m² while HDR is active.                                               |
@@ -198,6 +199,19 @@ When it is inactive, the reason is the first condition that ruled it out:
 | `software_cursor`  | The cursor is drawn in software over the window.                                                                               |
 | `rejected`         | The display driver refused the buffer, for instance its format or modifier.                                                    |
 | `debug_damage`     | Damage highlighting is on.                                                                                                     |
+
+### Overlay planes
+
+A window that keeps changing, such as one that scrolls or plays a video, can have a display plane of its own. The rest of
+the desktop is then not drawn again for each of its frames, which saves power. `andromeda outputs` shows it as direct
+scanout with an overlay plane.
+
+Without `overlay_planes`, Andromeda decides by the display. On the built-in screen of a laptop with Intel graphics, only
+videos, games and fullscreen windows get a plane: text in other windows could show twice there while it scrolled. On every
+other display any window can have one. A video counts when its app says that it is one or sends it in a video format.
+
+- `overlay_planes = true`: any window can have a plane, also on such a laptop screen.
+- `overlay_planes = false`: no window has one. A fullscreen window can still be scanned out directly.
 
 ### Games without a frame limit
 

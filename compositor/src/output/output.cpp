@@ -31,6 +31,7 @@
 #include "output/gamma_transition.h"
 #include "output/hdr_format.h"
 #include "output/hdr_metadata.h"
+#include "output/lid_hold.h"
 #include "output/mirror.h"
 #include "output/mode_selection.h"
 #include "output/output_content.h"
@@ -58,6 +59,7 @@ extern "C" {
 #include <wlr/interfaces/wlr_buffer.h>
 #include <wlr/interfaces/wlr_output.h>
 #include <wlr/util/transform.h>
+#include <xf86drm.h>
 }
 
 #include <algorithm>
@@ -162,6 +164,14 @@ namespace andromeda {
       return {.x = sceneOutput.x, .y = sceneOutput.y, .width = width, .height = height};
     }
 
+    std::string displayDriver(wlr_output& output) {
+      const int fd = wlr_output_is_drm(&output) ? wlr_backend_get_drm_fd(output.backend) : -1;
+      drmVersion* version = fd >= 0 ? drmGetVersion(fd) : nullptr;
+      std::string name = version != nullptr ? version->name : "";
+      drmFreeVersion(version);
+      return name;
+    }
+
     // Only DRM takes a mode from its list; headless and X11 assert on one, and their list holds only the modes the
     // harness IPC `output-test-modes` added.
     void stageListedMode(wlr_output_state& state, wlr_output& output, wlr_output_mode* mode) {
@@ -235,6 +245,7 @@ namespace andromeda {
       }
     };
     m_foreignPlanes = foreignPlanes(m_output);
+    m_displayDriver = displayDriver(*m_output);
     if (wlr_output_is_drm(m_output)) {
       kLog.info("output '{}': {} planes left by the previous master", m_output->name, m_foreignPlanes.size());
       m_awaitingFirstFrame = true;
@@ -647,7 +658,17 @@ namespace andromeda {
   void Output::applyDirectScanoutConfig() {
     wlr_scene_output_set_direct_scanout_enabled(m_sceneOutput, !frameRead() && configuredDirectScanoutEnabled());
     const OutputRule* rule = findOutputRule(config(), identity());
-    wlr_scene_output_set_overlay_planes_enabled(m_sceneOutput, rule == nullptr || rule->overlayPlanes);
+    const OverlayPlanes planes = overlayPlanesFor(
+        rule != nullptr ? rule->overlayPlanes : std::nullopt, builtInPanelName(m_output->name), m_displayDriver
+    );
+    wlr_scene_output_set_overlay_planes_enabled(m_sceneOutput, planes != OverlayPlanes::Off);
+    wlr_scene_output_set_plane_filter(m_sceneOutput, planes == OverlayPlanes::Video ? mayTakePlane : nullptr, this);
+  }
+
+  bool Output::mayTakePlane(const wlr_scene_buffer* buffer, void* data) {
+    // It only reads the buffer's node.
+    const wlr_scene_surface* scene = wlr_scene_surface_try_from_buffer(const_cast<wlr_scene_buffer*>(buffer));
+    return scene != nullptr && static_cast<const Output*>(data)->m_content->showsVideoOrFills(scene->surface);
   }
 
   void Output::setHdrFallbackReason(std::string_view reason) {

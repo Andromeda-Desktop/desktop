@@ -533,6 +533,8 @@ struct wlr_scene_buffer {
   bool absolute_luminance;
 };
 
+typedef bool (*wlr_scene_plane_filter_func_t)(const struct wlr_scene_buffer* buffer, void* data);
+
 /** A viewport for an output in the scene-graph */
 struct wlr_scene_output {
   struct wlr_output* output;
@@ -619,6 +621,9 @@ struct wlr_scene_output {
     bool hdr_white_point_cursor_locked;
     struct wl_listener output_destroy;
     bool overlay_planes_enabled;
+    // Which windows may have a plane (wlr_scene_output_set_plane_filter); NULL = any.
+    wlr_scene_plane_filter_func_t plane_filter;
+    void* plane_filter_data;
     // Frames of any backend may use planes (wlr_scene_output_set_planes_for_test).
     bool planes_for_test;
     struct wlr_output_layer* overlay_layer;
@@ -1599,6 +1604,14 @@ void wlr_scene_output_set_direct_scanout_enabled(struct wlr_scene_output* scene_
  * and a backend with output layers (DRM with WLR_DRM_FORCE_LIBLIFTOFF=1).
  */
 void wlr_scene_output_set_overlay_planes_enabled(struct wlr_scene_output* scene_output, bool enabled);
+
+/**
+ * Give a plane only to a buffer in a video format (YCbCr) and to one that `filter` accepts; NULL accepts every window.
+ * It is asked while a frame is built, for windows that keep changing. Changing it fully damages the output.
+ */
+void wlr_scene_output_set_plane_filter(
+    struct wlr_scene_output* scene_output, wlr_scene_plane_filter_func_t filter, void* data
+);
 
 /** Whether a window has a plane of its own, which wlr_scene_output_settle_planes ends. */
 bool wlr_scene_output_planes_active(const struct wlr_scene_output* scene_output);

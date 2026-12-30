@@ -1,9 +1,25 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <string_view>
 
 namespace andromeda {
+
+  // Which windows that keep changing may have a display plane of their own on an output.
+  enum class OverlayPlanes : uint8_t { Off, Video, Windows };
+
+  // On an Intel laptop's own panel, text in an app window showed twice while it scrolled as long as the window was on a
+  // plane, and not once it was drawn with the rest of the desktop. There only video, games and fullscreen windows have
+  // a plane, unless the setting asks for it. `driver`: the kernel's name for the display driver, empty without one.
+  [[nodiscard]] constexpr OverlayPlanes
+  overlayPlanesFor(std::optional<bool> setting, bool builtInPanel, std::string_view driver) {
+    if (setting.has_value()) {
+      return *setting ? OverlayPlanes::Windows : OverlayPlanes::Off;
+    }
+    return builtInPanel && (driver == "i915" || driver == "xe") ? OverlayPlanes::Video : OverlayPlanes::Windows;
+  }
 
   // Whether an output scans a client buffer out directly, which window owns it, or why the output composites instead.
   struct DirectScanoutState {

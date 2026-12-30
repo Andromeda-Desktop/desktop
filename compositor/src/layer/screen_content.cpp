@@ -2,6 +2,7 @@
 
 #include "chrome/glass_panel.h"
 #include "layer/layer_surface.h"
+#include "model/activity_port.h"
 #include "model/color_port.h"
 #include "model/focus_port.h"
 #include "model/layer_surfaces.h"
@@ -300,6 +301,19 @@ namespace andromeda {
     return view != nullptr
         ? WindowIdentity{.id = text(view->extForeignIdentifier()), .app = text(view->appId()), .title = text(view->title())}
         : WindowIdentity{};
+  }
+
+  bool ScreenContent::showsVideoOrFills(wlr_surface* surface) const {
+    wlr_surface* root = wlr_surface_get_root_surface(surface);
+    // A window can say it for all of its surfaces, or for the one that holds the video.
+    for (wlr_surface* asked : {surface, root}) {
+      const ContentType type = m_model.ports.activity->surfaceContentType(asked);
+      if (type == ContentType::Video || type == ContentType::Game) {
+        return true;
+      }
+    }
+    const View* view = View::fromSurface(root);
+    return view != nullptr && showsFullscreen(view);
   }
 
   void ScreenContent::scaleChanged() {

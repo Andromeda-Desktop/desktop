@@ -13,6 +13,7 @@
 #include "render/fx_renderer/effect.h"
 #include "render/fx_renderer/fx_renderer.h"
 #include "render/pass.h"
+#include "render/pixel_format.h"
 #include "render/tracy.h"
 #include "types/format_view.h"
 #include "types/fx/clipped_region.h"
@@ -7898,6 +7899,18 @@ void wlr_scene_output_set_overlay_planes_enabled(struct wlr_scene_output* scene_
   scene_output_damage_whole(scene_output);
 }
 
+void wlr_scene_output_set_plane_filter(
+    struct wlr_scene_output* scene_output, wlr_scene_plane_filter_func_t filter, void* data
+) {
+  if (scene_output->plane_filter == filter && scene_output->plane_filter_data == data) {
+    return;
+  }
+
+  scene_output->plane_filter = filter;
+  scene_output->plane_filter_data = data;
+  scene_output_damage_whole(scene_output);
+}
+
 void wlr_scene_output_set_planes_for_test(struct wlr_scene_output* scene_output, bool allowed) {
   scene_output->planes_for_test = allowed;
 }
@@ -8831,6 +8844,14 @@ static bool scene_buffer_moves(const struct wlr_scene_buffer* buffer, int64_t no
                   : now_ms - last < PLANE_START_MS && last - buffer->motion_ms[1] < PLANE_START_MS;
 }
 
+// Whether the output gives this window a plane (wlr_scene_output_set_plane_filter).
+static bool plane_allowed(const struct wlr_scene_output* scene_output, const struct wlr_scene_buffer* buffer) {
+  struct wlr_dmabuf_attributes dmabuf;
+  return scene_output->plane_filter == NULL
+      || (wlr_scene_buffer_get_plane_dmabuf(buffer, &dmabuf) && pixel_format_is_ycbcr(dmabuf.format))
+      || scene_output->plane_filter(buffer, scene_output->plane_filter_data);
+}
+
 static void plane_frame_init(struct plane_frame* planes) {
   *planes = (struct plane_frame){0};
   pixman_region32_init(&planes->clip);
@@ -9266,6 +9287,10 @@ static int plane_candidate(
     if (area <= best_area) {
       continue;
     }
+    if (!plane_allowed(scene_output, buffer)) {
+      *refusal = "planes only for video";
+      continue;
+    }
     // A plane may scale what covers the output; the edge between a scaled window and the picture would not match.
     struct wlr_box box;
     struct wlr_fbox src;
@@ -9329,7 +9354,8 @@ static bool scene_output_try_planes(
       || (video >= 0
           && !scene_buffer_moves(
               wlr_scene_buffer_from_node(list[video].node), now_ms, list[video].node == scene_output->plane_nodes[0]
-          ))) {
+          ))
+      || (video >= 0 && !plane_allowed(scene_output, wlr_scene_buffer_from_node(list[video].node)))) {
     video = -1;
   }
   for (int i = video + 1; video >= 0 && i < primary; i++) {

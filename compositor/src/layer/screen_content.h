@@ -43,6 +43,7 @@ namespace andromeda {
     void sendSlideFrameDone(timespec* now) const override;
 
     [[nodiscard]] std::optional<LatchWindow> latchWindow(wlr_surface* surface) const override;
+    [[nodiscard]] bool showsVideoOrFills(wlr_surface* surface) const override;
     [[nodiscard]] WindowIdentity identityOf(wlr_surface* surface) const override;
 
     void scaleChanged() override;
