@@ -20,6 +20,7 @@ namespace {
 
   constexpr Logger kLog("agents");
   constexpr std::size_t kLineCap = 1024 * 1024;
+  constexpr std::size_t kAnswerCap = 64 * 1024 * 1024; // seven days of history in one line
   constexpr std::chrono::milliseconds kDeadline{250};
 
   std::string_view eventName(AgentLink::Event event) {
@@ -101,8 +102,13 @@ void AgentLink::allow(
 void AgentLink::watch(
     std::string_view viewer, const std::string& agent, int maxPixels, std::function<void(std::string)> got
 ) {
-  std::erase_if(m_viewers, [&](const Viewer& other) { return other.name == viewer; });
-  m_viewers.push_back({.name = std::string(viewer), .agent = agent, .maxPixels = maxPixels, .got = std::move(got)});
+  Viewer watching{.name = std::string(viewer), .agent = agent, .maxPixels = maxPixels, .got = std::move(got)};
+  // One that goes on to another agent keeps its place.
+  if (const auto it = std::ranges::find(m_viewers, viewer, &Viewer::name); it != m_viewers.end()) {
+    *it = std::move(watching);
+  } else {
+    m_viewers.push_back(std::move(watching));
+  }
   askPictures();
 }
 
@@ -123,7 +129,7 @@ void AgentLink::askPictures() {
 
 void AgentLink::ask(const std::string& request, std::function<void(std::string_view reply)> answered) {
   Question question{
-      .fd = connectToService(), .reader = std::make_unique<ipc::LineReader>(kLineCap), .answered = std::move(answered)
+      .fd = connectToService(), .reader = std::make_unique<ipc::LineReader>(kAnswerCap), .answered = std::move(answered)
   };
   if (question.fd && ipc::writeAll(question.fd.get(), request + "\n", std::chrono::steady_clock::now() + kDeadline)) {
     m_questions.push_back(std::move(question));

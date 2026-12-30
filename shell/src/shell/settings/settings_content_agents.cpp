@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <format>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -117,10 +118,11 @@ namespace settings {
 
       auto side = ui::column({.align = FlexAlign::Start, .gap = Tokens::spaceP4 * scale, .flexGrow = 1.0F});
       side->addChild(line(agent.name, Tokens::typeHeadline.size * scale, ColorRole::Label1, FontWeight::SemiBold));
-      const std::string app = agent.app.empty() ? std::string() : ctx.appName(agent.app);
-      Label* status = static_cast<Label*>(
-          side->addChild(line(agents::statusText(agent, app), Tokens::typeFootnote.size * scale, ColorRole::Label2))
-      );
+      const auto say = [appName = ctx.appName](const agents::Agent& now) {
+        return agents::statusText(now, now.app.empty() ? std::string() : appName(now.app));
+      };
+      Label* status =
+          static_cast<Label*>(side->addChild(line(say(agent), Tokens::typeFootnote.size * scale, ColorRole::Label2)));
       const bool paused = agent.state == agents::State::Paused;
       auto buttons = ui::row({.gap = Tokens::spaceP8 * scale});
       buttons->setPadding(Tokens::spaceP8 * scale, 0.0F, 0.0F, 0.0F);
@@ -143,10 +145,10 @@ namespace settings {
 
       AgentAtWork live{
           .shown = row->token(),
-          .update = [model, image, nothing, status, app, id = agent.id,
+          .update = [model, image, nothing, status, say, id = agent.id,
                      drawn = std::string()](Renderer& renderer) mutable {
             if (const agents::Agent* now = model->list().find(id); now != nullptr) {
-              status->setText(agents::statusText(*now, app));
+              status->setText(say(*now));
             }
             if (const std::string& png = model->picture(); png != drawn) {
               drawn = png;
@@ -330,9 +332,10 @@ namespace settings {
         std::string keys;
         // Several of a kind in a row read as one.
         for (; i < step.inputs.size() && step.inputs[i].kind == kind; ++i) {
-          ++times;
-          letters += step.inputs[i].letters;
-          keys += (keys.empty() ? "" : ", ") + step.inputs[i].keys;
+          const agents::Step::Input& input = step.inputs[i];
+          times += input.times;
+          letters += input.letters;
+          keys += (keys.empty() ? "" : ", ") + input.keys + (input.times > 1 ? std::format(" ×{}", input.times) : "");
         }
         const long count = static_cast<long>(times);
         std::string part;
@@ -473,6 +476,8 @@ namespace settings {
         return std::nullopt;
       case AgentsModel::Trouble::Unreachable:
         return "unreachable";
+      case AgentsModel::Trouble::NotRead:
+        return "not-read";
       case AgentsModel::Trouble::NotSaved:
         return "not-saved";
       case AgentsModel::Trouble::NotDeleted:

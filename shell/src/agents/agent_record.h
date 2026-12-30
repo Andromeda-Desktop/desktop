@@ -34,7 +34,7 @@ namespace agents {
     std::vector<std::string> apps;
     std::string picture; // a file; empty for none
     std::int64_t startedMs = 0;
-    std::int64_t endedMs = 0;
+    std::int64_t endedMs = 0; // 0 while live
     bool live = false;
 
     bool operator==(const Session&) const = default;
@@ -43,6 +43,8 @@ namespace agents {
   struct History {
     std::vector<Session> sessions; // the newest first
     bool failed = false;           // the service could not write some of it
+
+    bool operator==(const History&) const = default;
   };
 
   // One thing it did.
@@ -54,6 +56,9 @@ namespace agents {
       Kind kind = Kind::Click;
       std::string keys;        // of Press
       std::size_t letters = 0; // of Type: the text itself is not kept
+      std::size_t times = 1;   // of Click and Press
+
+      bool operator==(const Input&) const = default;
     };
 
     std::int64_t atMs = 0;
@@ -66,11 +71,15 @@ namespace agents {
     std::vector<Input> inputs;
     Result result = Result::Done;
     bool last = false; // the service keeps no more of this session
+
+    bool operator==(const Step&) const = default;
   };
 
   struct SessionSteps {
     Session session;
     std::vector<Step> steps;
+
+    bool operator==(const SessionSteps&) const = default;
   };
 
   // Each takes the service's reply line; nothing for a refusal or another shape.
@@ -78,5 +87,6 @@ namespace agents {
   [[nodiscard]] std::optional<History> parseHistory(std::string_view reply);
   [[nodiscard]] std::optional<SessionSteps> parseSession(std::string_view reply);
   [[nodiscard]] bool accepted(std::string_view reply);
+  [[nodiscard]] bool notFound(std::string_view reply);
 
 } // namespace agents

@@ -265,7 +265,7 @@ namespace {
         + std::format(
             R"(,"steps":[{{"at_ms":{0},"action":"app.open","command":"firefox","result":"done"}},)"
             R"({{"at_ms":{0},"action":"window.input","app":"org.mozilla.firefox","title":"Sign in","result":"done",)"
-            R"("steps":[{{"click":[1,2]}},{{"type":6}},{{"press":"Return"}}],"before":"/b.png","after":"/a.png"}},)"
+            R"("steps":[{{"click":[1,2]}},{{"type":2,"count":3}},{{"press":"Down","count":4}}],"before":"/b.png","after":"/a.png"}},)"
             R"({{"at_ms":{0},"action":"window.input","app":"org.mozilla.firefox","result":"failed","done":1,)"
             R"("steps":[{{"click":[1,2]}},{{"type":9}}]}}]}}}})",
             kNow - 29 * kMinute
@@ -279,7 +279,8 @@ namespace {
          .since = std::chrono::steady_clock::now() - std::chrono::seconds(252)},
     };
 
-    AgentsModel model(service.hooks(), [] {}, [] {});
+    int drawnAnew = 0;
+    AgentsModel model(service.hooks(), [&] { ++drawnAnew; }, [] {});
     Stage stage(context, renderer, model, light);
     stage.draw();
     TEST_CHECK(!stage.shows("Last 7 days")); // not known yet
@@ -294,6 +295,17 @@ namespace {
     stage.shot("page-" + mode);
 
     service.sent.clear();
+    // An agent that goes from app to app, with nothing else new, leaves the page and a press on it alone.
+    model.agentsChanged();
+    service.answer();
+    drawnAnew = 0;
+    service.list.agents[0].app = "Mail";
+    model.agentsChanged();
+    service.answer();
+    stage.tick();
+    TEST_CHECK(drawnAnew == 0 && stage.shows("Mail · 4:12"));
+    service.sent.clear();
+
     stage.press("Pause");
     stage.press("Watch");
     stage.press("Stop");
@@ -318,9 +330,11 @@ namespace {
 
     // Of the answers to several changes only the last one's counts.
     service.answer();
+    const std::string kept = service.rules;
     service.rules = R"({"ok":false,"error":{"code":"x","message":"y"}})";
     model.setMayAsk(false);
     service.answer();
+    service.rules = kept;
     stage.draw();
     TEST_CHECK(stage.shows("could not be saved"));
 
@@ -329,7 +343,7 @@ namespace {
     stage.draw();
     service.answer();
     stage.draw();
-    TEST_CHECK(stage.shows("Opened firefox") && stage.shows("Clicked · Typed 6 characters · Pressed Return"));
+    TEST_CHECK(stage.shows("Opened firefox") && stage.shows("Clicked · Typed 6 characters · Pressed Down ×4"));
     TEST_CHECK(stage.shows("Did not work") && !stage.shows("Typed 9 characters")); // it never came to that
     TEST_CHECK(!stage.shows("Before"));
     stage.press("Typed 6 characters");
@@ -338,6 +352,17 @@ namespace {
     stage.shot("session-" + mode);
     stage.press("Delete This");
     TEST_CHECK(stage.asked.back() == "3-1");
+    // Only the service's word makes a session gone.
+    service.steps = R"({"ok":false,"error":{"code":"unavailable","message":"busy"}})";
+    model.agentsChanged();
+    service.answer();
+    stage.draw();
+    TEST_CHECK(stage.shows("could not be read") && !stage.shows("no longer kept"));
+    service.steps = R"({"ok":false,"error":{"code":"not_found","message":"gone"}})";
+    model.agentsChanged();
+    service.answer();
+    stage.draw();
+    TEST_CHECK(stage.shows("no longer kept") && !stage.shows("could not be read"));
 
     // Nothing works, and a late answer to a page that was left draws nothing.
     stage.detail.clear();

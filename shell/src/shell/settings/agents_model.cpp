@@ -5,6 +5,8 @@
 #include <utility>
 
 namespace {
+  // How often the history is read again while an agent works.
+  constexpr unsigned kHistorySeconds = 5;
   // Twice the width the page shows it at.
   constexpr int kPicturePixels = 480 * 300;
 } // namespace
@@ -69,7 +71,18 @@ void AgentsModel::agentsChanged() {
   load();
   loadSession();
   syncPictures();
-  m_changed();
+  // The first one's time and app are updated in place.
+  std::vector<agents::Agent> rows;
+  for (const agents::Agent* agent : list().active()) {
+    rows.push_back(*agent);
+    rows.back().since.reset();
+  }
+  if (!rows.empty()) {
+    rows.front().app.clear();
+  }
+  if (rows != std::exchange(m_rows, rows)) {
+    m_changed();
+  }
 }
 
 void AgentsModel::syncPictures() {
@@ -86,7 +99,14 @@ void AgentsModel::syncPictures() {
   if (first.empty()) {
     m_second.stop();
   } else if (!m_second.active()) {
-    m_second.startRepeating(std::chrono::seconds(1), [this] { m_ticked(); });
+    m_second.startRepeating(std::chrono::seconds(1), [this] {
+      m_ticked();
+      // The service tells of agents, not of their steps.
+      if (++m_seconds % kHistorySeconds == 0) {
+        loadHistory();
+        loadSession();
+      }
+    });
   }
 }
 
@@ -122,9 +142,22 @@ void AgentsModel::load() {
     m_rules = std::move(rules);
     m_changed();
   });
+  loadHistory();
+}
+
+void AgentsModel::loadHistory() {
   ask(R"({"op":"history"})", [this, turn = ++m_historyAsked](std::string_view reply) {
-    if (turn == m_historyAsked) {
-      m_history = agents::parseHistory(reply);
+    if (turn != m_historyAsked) {
+      return;
+    }
+    auto history = agents::parseHistory(reply);
+    const bool unread = !history && !reply.empty();
+    if (unread != (m_trouble == Trouble::NotRead) && (unread || m_session.empty())) {
+      m_trouble = unread ? Trouble::NotRead : Trouble::None;
+      m_changed();
+    }
+    if (history && history != m_history) {
+      m_history = std::move(history);
       m_changed();
     }
   });
@@ -136,9 +169,20 @@ void AgentsModel::loadSession() {
   }
   const std::string request = nlohmann::json{{"op", "history_session"}, {"session", m_session}}.dump();
   ask(request, [this, turn = ++m_sessionAsked](std::string_view reply) {
-    if (turn == m_sessionAsked && !m_session.empty()) {
-      m_opened = agents::parseSession(reply);
-      m_openedGone = !m_opened.has_value();
+    if (turn != m_sessionAsked || m_session.empty()) {
+      return;
+    }
+    auto opened = agents::parseSession(reply);
+    const bool gone = !opened && agents::notFound(reply);
+    if (!opened && !gone) {
+      m_trouble = reply.empty() ? Trouble::Unreachable : Trouble::NotRead;
+      m_changed();
+    } else if (opened != m_opened || gone != m_openedGone) {
+      if (m_trouble == Trouble::NotRead) {
+        m_trouble = Trouble::None;
+      }
+      m_opened = std::move(opened);
+      m_openedGone = gone;
       m_changed();
     }
   });
@@ -146,10 +190,10 @@ void AgentsModel::loadSession() {
 
 void AgentsModel::changeRules(const std::string& request) {
   ask(request, [this, turn = ++m_rulesAsked](std::string_view reply) {
-    if (turn != m_rulesAsked) {
-      return;
-    }
     if (auto rules = agents::parseRules(reply)) {
+      if (turn != m_rulesAsked) {
+        return;
+      }
       m_rules = std::move(rules);
       m_trouble = Trouble::None;
     } else {

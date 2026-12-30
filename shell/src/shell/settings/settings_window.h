@@ -897,6 +897,7 @@ private:
   std::unique_ptr<AndroidModel> m_android;
   std::unique_ptr<AgentsModel> m_agents;
   settings::AgentAtWork m_agentAtWork;
+  Timer m_agentsRetry;
   std::shared_ptr<std::string> m_androidFilter = std::make_shared<std::string>();
   std::function<void(bool)> m_setOneAlert;
   // Created when the Network page first shows.

@@ -1595,6 +1595,9 @@ void SettingsWindow::rebuildSettingsContent() {
   const bool pageRows = m_searchQuery.empty() && !detailOpen;
 
   if (!m_searchQuery.empty()) {
+    if (m_agents != nullptr) {
+      m_agents->hide();
+    }
     m_contentContainer->addChild(makeLabel(
         i18n::tr("settings.window.search-results"), Style::fontSizeHeader * scale, colorSpecFromRole(ColorRole::Label1),
         FontWeight::Bold

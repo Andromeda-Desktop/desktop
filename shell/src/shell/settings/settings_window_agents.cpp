@@ -31,7 +31,12 @@ void SettingsWindow::onAgentsChanged() {
 }
 
 void SettingsWindow::onAgentsPageChanged() {
-  if (agentsShown()) {
+  if (!agentsShown()) {
+    return;
+  }
+  if (m_inputDispatcher.pointerCaptured()) { // a new page would lose the press
+    m_agentsRetry.start(std::chrono::milliseconds(100), [this] { onAgentsPageChanged(); });
+  } else {
     requestContentRebuild();
   }
 }

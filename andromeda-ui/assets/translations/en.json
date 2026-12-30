@@ -4588,6 +4588,7 @@
       "moved-window": "Moved {app} to another workspace",
       "no-more": "It did more after this. Only the first 500 steps are kept.",
       "not-deleted": "That could not be deleted. Try again.",
+      "not-read": "What agents did could not be read.",
       "not-saved": "That could not be saved. Try again.",
       "opened": "Opened {command}",
       "opened-app": "Opened an app",

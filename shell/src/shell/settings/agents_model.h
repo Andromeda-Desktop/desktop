@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 // What the Agents page shows: the agents at work, the user's rules and the history, as the agent service has them. It
 // asks the service only while the page is on screen.
@@ -24,7 +25,7 @@ public:
     std::function<void(const std::string& request, std::function<void(std::string_view reply)> answered)> ask;
   };
 
-  enum class Trouble : std::uint8_t { None, Unreachable, NotSaved, NotDeleted };
+  enum class Trouble : std::uint8_t { None, Unreachable, NotRead, NotSaved, NotDeleted };
 
   // `changed`: draw the page anew. `ticked`: only the picture or the time of the agent at work.
   AgentsModel(Hooks hooks, std::function<void()> changed, std::function<void()> ticked);
@@ -62,6 +63,7 @@ public:
 
 private:
   void load();
+  void loadHistory();
   void loadSession();
   void changeRules(const std::string& request);
   void syncPictures();
@@ -82,6 +84,8 @@ private:
   Trouble m_trouble = Trouble::None;
   bool m_allShown = false;
   std::optional<std::size_t> m_openStep;
+  std::vector<agents::Agent> m_rows; // the agents as the page draws them
+  unsigned m_seconds = 0;
   bool m_shown = false;
   unsigned m_visit = 0;      // counts how often the page came on screen
   unsigned m_rulesAsked = 0; // of several answers only the one to the last question counts

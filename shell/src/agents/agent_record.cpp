@@ -1,5 +1,6 @@
 #include "agents/agent_record.h"
 
+#include <algorithm>
 #include <array>
 #include <nlohmann/json.hpp>
 #include <utility>
@@ -60,6 +61,9 @@ namespace agents {
           .endedMs = number(item, "ended_ms"),
           .live = flag(item, "live"),
       };
+      if (session.live) {
+        session.endedMs = 0;
+      }
       for (const nlohmann::json& app : list(item, "apps")) {
         if (app.is_string()) {
           session.apps.push_back(app.get<std::string>());
@@ -89,10 +93,13 @@ namespace agents {
       for (const nlohmann::json& input : list(item, "steps")) {
         for (const auto& [key, kind] : kInputs) {
           if (input.is_object() && input.contains(key)) {
+            const auto times = static_cast<std::size_t>(std::max<std::int64_t>(1, number(input, "count")));
+            const std::int64_t letters = kind == Step::Input::Kind::Type ? number(input, "type") : 0;
             step.inputs.push_back(
                 {.kind = kind,
                  .keys = text(input, "press"),
-                 .letters = kind == Step::Input::Kind::Type ? static_cast<std::size_t>(number(input, "type")) : 0}
+                 .letters = static_cast<std::size_t>(std::max<std::int64_t>(0, letters)) * times,
+                 .times = times}
             );
             break;
           }
@@ -154,5 +161,13 @@ namespace agents {
   }
 
   bool accepted(std::string_view reply) { return valueOf(reply).has_value(); }
+
+  bool notFound(std::string_view reply) {
+    const nlohmann::json line = nlohmann::json::parse(reply, nullptr, false);
+    return line.is_object()
+        && line.contains("error")
+        && line["error"].is_object()
+        && text(line["error"], "code") == "not_found";
+  }
 
 } // namespace agents
