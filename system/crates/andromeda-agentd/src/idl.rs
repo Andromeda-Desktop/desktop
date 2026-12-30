@@ -23,6 +23,7 @@ pub struct ArgEntry {
 pub struct ActionEntry {
     pub name: String,
     pub args: Vec<ArgEntry>,
+    pub internal: bool,
     pub raw: Value,
 }
 
@@ -31,12 +32,14 @@ struct Parsed {
     name: String,
     #[serde(default)]
     args: Vec<ArgEntry>,
+    #[serde(default)]
+    internal: bool,
 }
 
 impl ActionEntry {
     pub fn parse(raw: Value) -> Result<Self, serde_json::Error> {
-        let Parsed { name, args } = Parsed::deserialize(&raw)?;
-        Ok(Self { name, args, raw })
+        let Parsed { name, args, internal } = Parsed::deserialize(&raw)?;
+        Ok(Self { name, args, internal, raw })
     }
 
     /// `andromeda act <name>` with every required arg and its example value.

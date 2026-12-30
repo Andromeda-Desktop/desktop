@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod look;
+
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::Duration;

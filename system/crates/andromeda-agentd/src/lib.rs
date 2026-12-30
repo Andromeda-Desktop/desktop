@@ -2,6 +2,7 @@
 
 mod client;
 pub mod idl;
+mod look;
 mod proto;
 mod provider;
 mod registry;
@@ -34,7 +35,7 @@ impl Broker {
     /// Serves clients on `listener` and links to the provider sockets in `runtime_dir`.
     pub async fn run(self, listener: UnixListener, runtime_dir: PathBuf) -> io::Result<()> {
         tokio::try_join!(
-            client::serve(Arc::clone(&self.shared), listener),
+            client::serve(Arc::clone(&self.shared), listener, runtime_dir.clone().into()),
             provider::watch(Arc::clone(&self.shared), runtime_dir),
         )
         .map(|_| ())

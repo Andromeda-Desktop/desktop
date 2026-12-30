@@ -9,11 +9,15 @@ publish.workspace = true
 [dependencies]
 anyhow.workspace = true
 andromeda-rt = { path = "../andromeda-rt" }
+base64 = "0.23"
+futures-util = { workspace = true, features = ["alloc"] }
 log.workspace = true
+png = "0.18"
 rustix = { workspace = true, features = ["net"] }
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["net"] }
+zbus.workspace = true
 
 [dev-dependencies]
 tempfile = "3"

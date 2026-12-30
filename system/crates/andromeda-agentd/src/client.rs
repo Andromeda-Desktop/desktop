@@ -1,4 +1,5 @@
 use std::io;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,7 +11,7 @@ use crate::idl::SCHEMA_VERSION;
 use andromeda_rt::ipc::{ClientSlots, Line, accept_peer, read_line};
 
 use crate::proto::{Code, MAX_LINE, err, error_object, failed};
-use crate::registry::Shared;
+use crate::registry::{Call, Route, Shared};
 
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -20,7 +21,7 @@ const OPS_HINT: &str =
 /// Clients connected at once; each holds a session task and its buffers.
 const MAX_CLIENTS: usize = 64;
 
-pub async fn serve(shared: Arc<Shared>, listener: UnixListener) -> io::Result<()> {
+pub async fn serve(shared: Arc<Shared>, listener: UnixListener, dir: Arc<Path>) -> io::Result<()> {
     let slots = ClientSlots::new(MAX_CLIENTS);
     loop {
         let peer = accept_peer(&listener).await?;
@@ -29,20 +30,21 @@ pub async fn serve(shared: Arc<Shared>, listener: UnixListener) -> io::Result<()
             continue;
         };
         let shared = Arc::clone(&shared);
+        let dir = Arc::clone(&dir);
         tokio::spawn(async move {
-            session(shared, peer.stream).await;
+            session(shared, peer.stream, dir).await;
             drop(permit);
         });
     }
 }
 
-async fn session(shared: Arc<Shared>, stream: UnixStream) {
+async fn session(shared: Arc<Shared>, stream: UnixStream, dir: Arc<Path>) {
     let (reader, mut writer) = stream.into_split();
     let mut reader = BufReader::new(reader);
     let mut buf = Vec::new();
     loop {
         let reply = match read_line(&mut reader, &mut buf, MAX_LINE).await {
-            Ok(Line::Complete) => handle(&shared, &buf).await,
+            Ok(Line::Complete) => handle(&shared, &buf, &dir).await,
             Ok(Line::TooLong) => invalid(&format!("request line is longer than {MAX_LINE} bytes")),
             Ok(Line::Eof) | Err(_) => return,
         };
@@ -58,13 +60,13 @@ fn invalid(message: &str) -> Value {
     err(Code::InvalidArgument, message, OPS_HINT, "andromeda help --json")
 }
 
-async fn handle(shared: &Shared, line: &[u8]) -> Value {
+async fn handle(shared: &Shared, line: &[u8], dir: &Path) -> Value {
     let request: Value = match serde_json::from_slice(line) {
         Ok(request) => request,
         Err(e) => return invalid(&format!("request is not JSON: {e}")),
     };
     match request.get("op").and_then(Value::as_str) {
-        Some("act") => act(shared, &request).await,
+        Some("act") => act(shared, &request, dir).await,
         Some("state") => match request.get("path") {
             None | Some(Value::Null) => shared.state(""),
             Some(Value::String(path)) => shared.state(path),
@@ -75,7 +77,7 @@ async fn handle(shared: &Shared, line: &[u8]) -> Value {
     }
 }
 
-async fn act(shared: &Shared, request: &Value) -> Value {
+async fn act(shared: &Shared, request: &Value, dir: &Path) -> Value {
     let Some(action) = request.get("action").and_then(Value::as_str) else {
         return invalid("act needs an action name");
     };
@@ -85,19 +87,23 @@ async fn act(shared: &Shared, request: &Value) -> Value {
         Some(Value::Object(args)) => args,
         Some(_) => return invalid("args must be an object"),
     };
-    let mut call = match shared.route(action, args) {
-        Ok(call) => call,
-        Err(reply) => return reply,
-    };
+    match shared.route(action, args) {
+        Ok(Route::Provider(call)) => invoke(shared, action, call).await,
+        Ok(Route::Look(link, gate)) => crate::look::run(shared, link, gate, dir, args).await.unwrap_or_else(|e| e),
+        Err(reply) => reply,
+    }
+}
+
+pub async fn invoke(shared: &Shared, action: &str, mut call: Call) -> Value {
     let unavailable = |message: &str| {
         err(Code::Unavailable, message, "retry when the provider is back", &format!("andromeda act {action}"))
     };
     match tokio::time::timeout(CALL_TIMEOUT, &mut call.reply).await {
         Ok(Ok(result)) => reply_from(result),
-        Ok(Err(_)) => unavailable(&format!("provider {} closed during the call", call.provider)),
+        Ok(Err(_)) => unavailable(&format!("provider {} closed during the call", call.link.provider)),
         Err(_) => {
             shared.cancel(&call);
-            unavailable(&format!("provider {} sent no result in {} s", call.provider, CALL_TIMEOUT.as_secs()))
+            unavailable(&format!("provider {} sent no result in {} s", call.link.provider, CALL_TIMEOUT.as_secs()))
         }
     }
 }

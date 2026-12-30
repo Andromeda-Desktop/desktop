@@ -1,10 +1,11 @@
-use std::collections::{BTreeMap, HashMap};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Map, Value, json};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::idl::ActionEntry;
+use crate::look::{self, History};
 use crate::proto::{Code, closest, err, failed, ok};
 
 /// Registry, router table and state cache of all providers.
@@ -16,6 +17,7 @@ pub struct Shared {
 #[derive(Default)]
 struct Inner {
     providers: BTreeMap<String, Provider>,
+    windows: VecDeque<(u64, String, Arc<History>)>,
     next_link: u64,
     next_call: u64,
 }
@@ -24,6 +26,16 @@ struct Inner {
 struct Provider {
     actions: Vec<ActionEntry>,
     link: Link,
+}
+
+impl Provider {
+    fn window_ids(&self) -> impl Iterator<Item = &str> {
+        let windows = match &self.link {
+            Link::Online(Online { cache: Cache::Synced { state, .. }, .. }) => state.get("windows"),
+            _ => None,
+        };
+        windows.and_then(Value::as_array).into_iter().flatten().filter_map(|w| w.get("id")?.as_str())
+    }
 }
 
 enum Link {
@@ -36,6 +48,7 @@ struct Online {
     manifest_hash: String,
     tx: mpsc::UnboundedSender<String>,
     pending: HashMap<String, oneshot::Sender<Value>>,
+    capture: Arc<tokio::sync::Mutex<()>>,
     cache: Cache,
     _close: oneshot::Sender<()>,
 }
@@ -46,15 +59,20 @@ enum Cache {
 }
 
 /// One provider connection; a newer hello from the same provider makes it stale.
+#[derive(Clone)]
 pub struct LinkId {
-    provider: String,
+    pub provider: String,
     id: u64,
 }
 
+pub enum Route {
+    Provider(Call),
+    Look(LinkId, Arc<tokio::sync::Mutex<()>>),
+}
+
 pub struct Call {
-    pub provider: String,
     id: String,
-    link: u64,
+    pub link: LinkId,
     pub reply: oneshot::Receiver<Value>,
 }
 
@@ -77,8 +95,17 @@ impl Inner {
         }
     }
 
-    fn action_names(&self) -> impl Iterator<Item = &str> {
-        self.providers.values().flat_map(|p| p.actions.iter().map(|a| a.name.as_str()))
+    fn actions(&self) -> impl Iterator<Item = (&String, &Provider, &ActionEntry, bool)> {
+        let builtin = !self.providers.values().any(|p| p.actions.iter().any(|a| a.name == look::NAME));
+        self.providers.iter().flat_map(move |(name, p)| {
+            let offers = |action| p.actions.iter().any(|a| a.name == action);
+            let look = builtin && matches!(p.link, Link::Online(_)) && offers(look::CHANGES) && offers(look::CAPTURE);
+            p.actions
+                .iter()
+                .filter(|a| !a.internal)
+                .map(move |a| (name, p, a, false))
+                .chain(look.then(|| (name, p, &*look::ENTRY, true)))
+        })
     }
 }
 
@@ -108,10 +135,14 @@ impl Shared {
             manifest_hash: hello.manifest_hash,
             tx,
             pending: HashMap::new(),
+            capture: Arc::default(),
             cache: Cache::AwaitingSnapshot,
             _close: close,
         };
-        inner.providers.insert(hello.provider.clone(), Provider { actions: hello.actions, link: Link::Online(online) });
+        let new = Provider { actions: hello.actions, link: Link::Online(online) };
+        if let Some(Provider { link: Link::Online(old), .. }) = inner.providers.insert(hello.provider.clone(), new) {
+            inner.windows.retain(|(link, ..)| *link != old.id);
+        }
         drop(inner);
         self.changed();
         LinkId { provider: hello.provider, id }
@@ -159,13 +190,13 @@ impl Shared {
         self.changed();
     }
 
-    pub fn route(&self, action: &str, args: &Map<String, Value>) -> Result<Call, Value> {
-        let mut inner = self.lock();
-        let owner = inner.providers.iter().find_map(|(name, provider)| {
-            provider.actions.iter().find(|a| a.name == action).map(|entry| (name.clone(), entry.check_args(args)))
+    pub fn route(&self, action: &str, args: &Map<String, Value>) -> Result<Route, Value> {
+        let inner = self.lock();
+        let owner = inner.actions().filter(|(_, _, entry, _)| entry.name == action).min_by_key(|(_, p, _, builtin)| {
+            !*builtin || !args.get("id").and_then(Value::as_str).is_some_and(|id| p.window_ids().any(|w| w == id))
         });
-        let Some((name, checked)) = owner else {
-            let near = closest(action, inner.action_names());
+        let Some((name, provider, entry, builtin)) = owner else {
+            let near = closest(action, inner.actions().map(|(_, _, a, _)| a.name.as_str()));
             let example =
                 near.first().map_or_else(|| "andromeda help --json".to_owned(), |a| format!("andromeda act {a}"));
             return Err(err(
@@ -175,10 +206,8 @@ impl Shared {
                 &example,
             ));
         };
-        checked.map_err(failed)?;
-        inner.next_call += 1;
-        let id = format!("a{}", inner.next_call);
-        let Some(Link::Online(online)) = inner.providers.get_mut(&name).map(|p| &mut p.link) else {
+        entry.check_args(args).map_err(failed)?;
+        let Link::Online(online) = &provider.link else {
             return Err(err(
                 Code::Unavailable,
                 &format!("provider {name} is not connected"),
@@ -186,18 +215,70 @@ impl Shared {
                 &format!("andromeda act {action}"),
             ));
         };
-        let line = json!({ "op": "call", "id": id, "action": action, "args": args, "actor": "cli" });
+        let link = LinkId { provider: name.clone(), id: online.id };
+        if builtin {
+            return Ok(Route::Look(link, Arc::clone(&online.capture)));
+        }
+        drop(inner);
+        self.call(&link, action, args).map(Route::Provider)
+    }
+
+    pub fn call(&self, link: &LinkId, action: &str, args: &Map<String, Value>) -> Result<Call, Value> {
+        let mut inner = self.lock();
+        inner.next_call += 1;
+        let id = format!("a{}", inner.next_call);
+        let online = inner.online(link).ok_or_else(|| err(Code::Unavailable, "provider disconnected", "retry", ""))?;
+        let message = json!({ "op": "call", "id": id, "action": action, "args": args, "actor": "cli" });
         let (waiter, reply) = oneshot::channel();
+        online
+            .tx
+            .send(format!("{message}\n"))
+            .map_err(|_| err(Code::Unavailable, "provider disconnected", "retry", ""))?;
         online.pending.insert(id.clone(), waiter);
-        let _ = online.tx.send(format!("{line}\n"));
-        Ok(Call { provider: name, id, link: online.id, reply })
+        Ok(Call { id, link: link.clone(), reply })
     }
 
     pub fn cancel(&self, call: &Call) {
-        let link = LinkId { provider: call.provider.clone(), id: call.link };
-        if let Some(online) = self.lock().online(&link) {
+        if let Some(online) = self.lock().online(&call.link) {
             online.pending.remove(&call.id);
         }
+    }
+
+    pub fn window_hint(&self, link: &LinkId, id: &str) -> Option<String> {
+        let inner = self.lock();
+        let provider = inner.providers.get(&link.provider)?;
+        if !matches!(&provider.link, Link::Online(o) if o.id == link.id) {
+            return None;
+        }
+        let near = closest(id, provider.window_ids().filter(|w| *w != id));
+        (!near.is_empty()).then(|| format!("closest: {}", near.join(", ")))
+    }
+
+    pub fn history(&self, link: &LinkId, id: &str, quiet: Option<&look::Changes>) -> Option<Arc<History>> {
+        let mut inner = self.lock();
+        let index = inner.windows.iter().position(|(owner, key, _)| *owner == link.id && key == id)?;
+        let mut entry = inner.windows.remove(index)?;
+        if let Some(changes) = quiet {
+            Arc::make_mut(&mut entry.2).quiet(changes);
+        }
+        let history = Arc::clone(&entry.2);
+        inner.windows.push_front(entry);
+        Some(history)
+    }
+
+    pub fn remember(&self, link: &LinkId, id: &str, history: History) {
+        let mut inner = self.lock();
+        if inner.online(link).is_none() {
+            return;
+        }
+        if let Some(index) = inner.windows.iter().position(|(owner, key, _)| *owner == link.id && key == id) {
+            if inner.windows[index].2.rev > history.rev {
+                return;
+            }
+            inner.windows.remove(index);
+        }
+        inner.windows.push_front((link.id, id.to_owned(), Arc::new(history)));
+        inner.windows.truncate(16);
     }
 
     /// Answers from the cache only. Path segments name object keys, or entity ids inside a list.
@@ -260,14 +341,15 @@ impl Shared {
                 Link::Offline => (false, Value::Null),
             };
             providers.push(json!({ "name": name, "online": online, "manifest_hash": hash }));
-            for action in &provider.actions {
-                let mut entry = action.raw.clone();
-                if let Value::Object(fields) = &mut entry {
-                    fields.insert("provider".into(), name.as_str().into());
-                    fields.insert("available".into(), online.into());
-                }
-                actions.push(entry);
+        }
+        for (name, provider, action, _) in inner.actions() {
+            let online = matches!(provider.link, Link::Online(_));
+            let mut entry = action.raw.clone();
+            if let Value::Object(fields) = &mut entry {
+                fields.insert("provider".into(), name.as_str().into());
+                fields.insert("available".into(), online.into());
             }
+            actions.push(entry);
         }
         ok(json!({ "providers": providers, "actions": actions }))
     }
@@ -278,6 +360,7 @@ fn set_offline(inner: &mut Inner, link: &LinkId) {
         && let Some(provider) = inner.providers.get_mut(&link.provider)
     {
         provider.link = Link::Offline;
+        inner.windows.retain(|(owner, ..)| *owner != link.id);
     }
 }
 
