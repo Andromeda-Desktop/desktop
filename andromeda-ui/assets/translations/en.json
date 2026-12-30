@@ -2660,6 +2660,12 @@
       "hour24": "24-hour",
       "seconds": "Seconds",
       "wallpaper-photos": "Photos",
+      "wallpaper-add": "Add Picture…",
+      "wallpaper-add-live": "Add Video or Shader…",
+      "wallpaper-add-title": "Add a Picture",
+      "wallpaper-add-live-title": "Add a Video or Shader",
+      "wallpaper-folder": "Choose Folder…",
+      "wallpaper-folder-title": "Choose a Folder for the Lock Screen",
       "wallpaper-live": "Live",
       "wallpaper-shader": "Shader",
       "wallpaper-colours": "Colours",
@@ -4893,6 +4899,9 @@
       "workspace-any": "Where I am"
     },
     "wallpaper-page": {
+      "add": "Add Picture…",
+      "add-title": "Add a Picture",
+      "lock-screen": "Lock screen",
       "around": "Color around the picture",
       "around-on": "Color around the picture on {screen}",
       "change": "Change by itself",
@@ -4954,6 +4963,8 @@
       "which": "Which system bar"
     },
     "lock-page": {
+      "wallpaper": "Wallpaper",
+      "picture-folder": "Folder with its pictures",
       "before-sleep": "Before the computer sleeps",
       "blur": "Blur",
       "blur-high": "Soft",
@@ -6383,6 +6394,11 @@
         "transitions": {
           "description": "Effects available when locking and unlocking (one is picked at random)",
           "label": "Transition Effects"
+        },
+        "wallpaper-folder": {
+          "description": "The folder the pickers list for the lock screen; leave empty to use the desktop's",
+          "label": "Wallpaper folder",
+          "placeholder": "The desktop's folder"
         },
         "wallpaper": {
           "description": "Custom image for the lock screen background; leave empty to use the desktop wallpaper",

@@ -1930,9 +1930,9 @@ notes = "Entry is a directory. Own meson tree (apps/calculator/meson.build). The
 
 [[feature]]
 name = "apps: Wallpaper"
-keywords = ["wallpaper picker", "wallpaper app", "choose wallpaper", "favourite wallpapers", "wallpaper colour"]
+keywords = ["wallpaper picker", "wallpaper app", "choose wallpaper", "favourite wallpapers", "wallpaper colour", "add pictures", "wallpaper folder", "lock screen wallpaper"]
 module = "shell"
-entry = ["apps/wallpaper/src", "apps/wallpaper/meson.build", "shell/src/dbus/andromeda/wallpaper_bus_service.cpp"]
+entry = ["apps/wallpaper/src", "apps/wallpaper/meson.build", "andromeda-ui/src/core/files/wallpaper_library.cpp", "shell/src/dbus/andromeda/wallpaper_bus_service.cpp"]
 test = "apps/wallpaper/tests"
 build = "wallpaper"
 notes = "Entry is a directory. Own meson tree (apps/wallpaper/meson.build). The shell owns the settings and serves org.andromeda.Wallpaper1 (andromeda-services/src/dbus/shell1/wallpaper_wire.h)."

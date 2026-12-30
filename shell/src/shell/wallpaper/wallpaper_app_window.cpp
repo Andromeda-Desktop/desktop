@@ -19,20 +19,32 @@ WallpaperAppWindow::WallpaperAppWindow(
 )
     : m_compositor(compositor), m_notifications(notifications), m_running(std::move(running)) {}
 
-void WallpaperAppWindow::open(const std::string& token) {
+const DesktopEntry* WallpaperAppWindow::entry() const {
   const auto& entries = windowDesktopEntries();
   const auto entry = std::ranges::find(entries, wallpaper_wire::kApp, &DesktopEntry::id);
-  if (entry == entries.end()) {
-    (void)m_notifications.addInternal(
-        {.appName = kShellNotificationAppName,
-         .summary = i18n::tr("notifications.internal.wallpaper-missing-title"),
-         .body = i18n::tr("notifications.internal.wallpaper-missing-body"),
-         .target = NoticeTarget::Nothing{}}
-    );
-    return;
+  if (entry != entries.end()) {
+    return &*entry;
   }
-  if (!desktop_entry_launch::launchEntry(*entry, {.activationToken = token, .dbusActivatable = true})) {
+  (void)m_notifications.addInternal(
+      {.appName = kShellNotificationAppName,
+       .summary = i18n::tr("notifications.internal.wallpaper-missing-title"),
+       .body = i18n::tr("notifications.internal.wallpaper-missing-body"),
+       .target = NoticeTarget::Nothing{}}
+  );
+  return nullptr;
+}
+
+void WallpaperAppWindow::open(const std::string& token) {
+  const DesktopEntry* app = entry();
+  if (app != nullptr
+      && !desktop_entry_launch::launchEntry(*app, {.activationToken = token, .dbusActivatable = true})) {
     kLog.warn("failed to open the Wallpaper app");
+  }
+}
+
+void WallpaperAppWindow::openForLockScreen(const std::string& token) {
+  if (entry() != nullptr) {
+    runAction(wallpaper_wire::kLockScreenAction, token);
   }
 }
 

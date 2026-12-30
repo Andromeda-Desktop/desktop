@@ -226,6 +226,8 @@ public:
   virtual void endLayer() = 0;
   // Frees the layer's memory; the next beginLayer() makes it again.
   virtual void releaseLayer() = 0;
+  // Frees what only a running wallpaper transition draws with. The context must be current.
+  virtual void releaseWallpaperEffects() = 0;
   // Until something draws elsewhere, the driver keeps the buffers of the last target.
   virtual void forgetLastTarget() = 0;
   // Mesa's software driver keeps the textures and buffers of finished draws until their scene is used again, some for

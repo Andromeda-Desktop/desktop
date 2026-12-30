@@ -104,6 +104,8 @@ struct LockscreenConfig {
   float blurIntensity = 0.5F;
   float tintIntensity = Tokens::componentLockDim;
   std::string wallpaper;
+  // The folder that the pickers list for the lock screen. Empty: the desktop's wallpaper folder.
+  std::string wallpaperDirectory;
   // Per display: connector name -> image path; wins over `wallpaper` on that display.
   std::unordered_map<std::string, std::string> wallpaperOutputs;
 

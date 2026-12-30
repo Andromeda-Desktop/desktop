@@ -15,12 +15,14 @@
 #include "shell/auth/clock_glass_sync.h"
 #include "shell/lockscreen/lock_editor_slots.h"
 #include "shell/auth/auth_column.h"
+#include "ui/dialogs/layer_popup_host.h"
 #include "wallpaper/wallpaper_depth.h"
 #include "wayland/layer_surface.h"
 
 #include <functional>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <variant>
@@ -69,6 +71,9 @@ public:
   // A depth mask may have been made for the previewed wallpaper.
   void onDepthMasksChanged();
 
+  // The editor's surface as the parent of a file dialog.
+  [[nodiscard]] std::optional<LayerPopupParentContext> popupParentContextForSurface(Surface* surface) const;
+
   bool onPointerEvent(const PointerEvent& event);
   void onKeyboardEvent(const KeyboardEvent& event);
 
@@ -89,7 +94,12 @@ private:
   void stretchClock(float x, float y);
   // x = the pointer for a slider press; a key press (x < 0) steps the slider by `step`.
   void activateWallpaper(LockEditorWallpaper::Hit hit, float x, int step = 0);
+  // The folder the pictures come from.
+  [[nodiscard]] std::string wallpaperFolder() const;
   void loadWallpaperItems();
+  // A file from a dialog is added to the wallpapers and picked; a folder is what the panel lists from then on.
+  void chooseWallpaperFile();
+  void chooseWallpaperFolder();
   // Finds out, once per file, whether the picked video decodes on the GPU (State::softwareVideo).
   void checkPickedVideo();
   // keyboard = opened by a key: the focus moves into the opened panel.
@@ -154,6 +164,8 @@ private:
   LockEditorWallpaper::Target m_wallDrag = LockEditorWallpaper::Target::None;
   // Each control writes its own key on Done, so an untouched slider keeps the saved value.
   bool m_wallPicked = false;
+  // lockscreen.wallpaper_directory as drafted: empty is the desktop's folder.
+  std::string m_wallDirectory;
   bool m_blurEdited = false;
   bool m_dimEdited = false;
   // Wheel and touchpad travel not yet turned into a row (in 1/120 notches).
