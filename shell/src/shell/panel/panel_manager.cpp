@@ -314,7 +314,7 @@ namespace {
     if (panelId == "launcher") {
       return pc.launcherPosition;
     }
-    if (panelId == "clipboard" || panelId == "polkit") {
+    if (panelId == "clipboard" || panelId == "polkit" || panelId == "agent-access") {
       return "center";
     }
     return "auto";
@@ -1576,6 +1576,9 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     if (ok) {
       m_output = request.output;
       m_wlSurface = m_surface->wlSurface();
+      if (!m_activePanel->shownInCaptures()) {
+        m_surface->setShownInCaptures(false);
+      }
       if (m_dsk == nullptr) {
         m_dsk = m_surface->dsk();
         bindBackdrop();
@@ -1681,6 +1684,9 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
 
   m_output = request.output;
   m_wlSurface = m_surface->wlSurface();
+  if (!m_activePanel->shownInCaptures()) {
+    m_surface->setShownInCaptures(false);
+  }
   if (m_modeCard) {
     configureModeCardSlot(m_surface->width(), m_surface->height());
   } else {

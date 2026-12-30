@@ -128,6 +128,8 @@ public:
   // detached path of a compositor without focus-grab support; see
   // resolvePanelKeyboardPlan in panel_manager.cpp.
   [[nodiscard]] virtual LayerShellKeyboard keyboardMode() const { return LayerShellKeyboard::OnDemand; }
+  // False: screenshots and shared screens leave the panel out.
+  [[nodiscard]] virtual bool shownInCaptures() const { return true; }
   [[nodiscard]] virtual InputArea* initialFocusArea() const { return nullptr; }
   // Dynamic focus: consumed (returned once, then cleared) by PanelManager after
   // each update/layout pass. Lets content that arrives or changes after the

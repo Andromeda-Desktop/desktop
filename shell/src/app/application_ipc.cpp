@@ -4,6 +4,7 @@
 #include "app/modules/brightness_module.h"
 #include "app/modules/idle_module.h"
 #include "app/modules/night_light_module.h"
+#include "agents/agent_link.h"
 #include "app/modules/polkit_module.h"
 #include "app/speech_features.h"
 #include "application.h"
@@ -401,6 +402,10 @@ void Application::registerActivityCommands() {
       return "error: live-activity-action takes primary, secondary or third\n";
     }
     return m_liveActivity.pressActivityButton(button) ? "ok\n" : "error: no such button\n";
+  });
+  // The agent service has an agent and asks the shell to connect.
+  m_ipcService.bind(msg::agentsWatch, [this](const std::string&) -> std::string {
+    return m_agentLink.connect() ? "ok\n" : "error: the agent service does not answer\n";
   });
   m_ipcService.bind(msg::statsStatus, [this](const std::string&) -> std::string {
     return m_bar.describeStats() + "\n";

@@ -309,7 +309,7 @@ void Application::syncScheduledShutdown() {
   }
 }
 
-// Everything running, by priority: call, copied text, speech, screen recording, a session end that waits, timers, paused jobs, shutdown, file
+// Everything running, by priority: call, agent, copied text, speech, screen recording, a session end that waits, timers, paused jobs, shutdown, file
 // jobs of every app, file transfer. The center island shows the first but the timers; the live places of a bar show each.
 void Application::syncLiveActivity() {
   std::vector<LiveActivity> items;
@@ -356,6 +356,9 @@ void Application::syncLiveActivity() {
       }
       items.push_back(std::move(activity));
     }
+  }
+  if (std::optional<LiveActivity> agent = agentActivity()) {
+    items.push_back(std::move(*agent));
   }
   // What became of copied text answers the user's last act; a script download rests behind speech.
   const auto add = [&items, watched](std::string key, std::optional<LiveActivity> activity, bool card) {
@@ -641,6 +644,7 @@ void Application::syncAuthPanel() {
       m_panelManager.close();
     }
     syncVpnPrompt();
+    syncAgentQuestion();
     returnSetupWizard();
   } else if (!open) {
     openPromptPanel("polkit");

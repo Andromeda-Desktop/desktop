@@ -57,9 +57,10 @@ struct LiveActivity {
   std::optional<Timers> timers;
   // A press opens this panel at the place itself, and closes it again; unset: `open`.
   std::string panel;
-  // The rest face of a timed activity: Call rests in every bar; Recording rests only in a bar lane, a row keeps its card.
+  // The rest face of a timed activity: Call and Agent rest in every bar; Recording rests only in a bar lane, a row
+  // keeps its card.
   // Status (untimed, a paused job) rests in every bar as its glyph beside the clock; hover shows the card.
-  enum class Compact : std::uint8_t { Call, Recording, Status };
+  enum class Compact : std::uint8_t { Call, Agent, Recording, Status };
   Compact compact = Compact::Call;
   // Shows over a fullscreen window: a ringing call.
   bool overFullscreen = false;

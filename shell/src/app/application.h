@@ -4,6 +4,7 @@
 #include "alarm/alarm_wake.h"
 #include "alerts/background_activity_monitor.h"
 #include "alerts/battery_warning_monitor.h"
+#include "agents/agent_link.h"
 #include "app/app_poll_sources.h"
 #include "app/app_settings.h"
 #include "app/bluetooth_pairing_notice.h"
@@ -131,6 +132,8 @@ namespace sdbus {
   class IProxy;
 }
 
+class AgentAccessPanel;
+class AgentPanel;
 class Launcher;
 class AccountsService;
 class FileManager1;
@@ -309,6 +312,10 @@ private:
   void registerFeatureCommands();
   void registerStateCommands();
   void registerActivityCommands();
+  void registerAgentPanels();
+  void onAgentsChanged();
+  void syncAgentQuestion();
+  [[nodiscard]] std::optional<LiveActivity> agentActivity();
   void reloadCompositorConfig();
   void writeShellHandoff() const;
   void restoreShellHandoff();
@@ -616,6 +623,7 @@ private:
   PixelStreamService m_pixelStreamService;
   ThumbnailService m_thumbnailService;
   LiveActivities m_liveActivities; // before every surface that reads it
+  AgentLink m_agentLink{[this] { onAgentsChanged(); }}; // before m_panelManager, whose panels read it
   LeftBehind m_leftBehind{[this] {
     m_bar.refresh();
     m_panelManager.refreshPanel("live");
@@ -645,6 +653,9 @@ private:
   // Before the controller: its host sets this and clears it as it goes.
   DesktopWidgetKeys m_desktopWidgetKeys;
   LivePanel* m_livePanel = nullptr; // the panel manager owns it; null until first opened
+  // The same.
+  AgentPanel* m_agentPanel = nullptr;
+  AgentAccessPanel* m_agentAccessPanel = nullptr;
   DesktopWidgetsController m_desktopWidgetsController;
   DesktopIcons m_desktopIcons;
   LockScreen m_lockScreen;

@@ -1656,7 +1656,8 @@ bool LiveActivityIsland::restingStatus(const Instance& inst) const {
 bool LiveActivityIsland::compactActivity(const Instance& inst) const {
   return showsActivity(inst)
       && activityRestsCompact(
-             m_activity->since.has_value(), m_activity->compact == LiveActivity::Compact::Call,
+             m_activity->since.has_value(),
+             m_activity->compact == LiveActivity::Compact::Call || m_activity->compact == LiveActivity::Compact::Agent,
              inLane(inst) || wantsDrop(inst.space),
              m_activity->compact == LiveActivity::Compact::Status
       );
@@ -2654,11 +2655,18 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
               }
               return;
             }
-            // A resting status opens its own page from its glyph; the rest of the pill keeps the calendar.
+            // A resting status opens its own page from its glyph, an agent also from its time; the rest of the pill keeps
+            // the calendar.
             if (instPtr->morph.shown() != Face::HoverMedia && compactActivity(*instPtr)
                 && (inLane(*instPtr)
                     || (m_activity->compact == LiveActivity::Compact::Status
-                        && hitsRestParts(instPtr->sceneRoot.get(), {instPtr->callGlyph}, d.sceneX, d.sceneY)))) {
+                        && hitsRestParts(instPtr->sceneRoot.get(), {instPtr->callGlyph}, d.sceneX, d.sceneY))
+                    || (m_activity->compact == LiveActivity::Compact::Agent
+                        && hitsRestParts(
+                            instPtr->sceneRoot.get(),
+                            {instPtr->callGlyph, wantsDrop(instPtr->space) ? instPtr->date : instPtr->time}, d.sceneX,
+                            d.sceneY
+                        )))) {
               if (m_activity->open) {
                 m_activity->open(instPtr->output);
               }
@@ -2842,6 +2850,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   // A status rests as its glyph beside the clock or the music; a timed activity puts its elapsed time in the clock's place.
   const bool timed = compactCall && !resting;
   const bool recording = timed && m_activity->compact == LiveActivity::Compact::Recording;
+  const bool agent = timed && m_activity->compact == LiveActivity::Compact::Agent;
   // Between its live pills the clock stays: "04:12 | 14:20", in the clock's own width.
   const bool drop = wantsDrop(inst.space);
   const bool sharing = drop && screen && !timed;
@@ -2850,17 +2859,19 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     inst.callGlyph->setGlyph("screen-share");
     inst.callGlyph->setColor(colorSpecFromRole(ColorRole::Danger));
   } else if (compactCall && !recording) {
-    inst.callGlyph->setGlyph(resting ? m_activity->glyph : "phone-call");
-    inst.callGlyph->setColor(colorSpecFromRole(resting ? ColorRole::Warning : ColorRole::Success));
+    inst.callGlyph->setGlyph(resting || agent ? m_activity->glyph : "phone-call");
+    inst.callGlyph->setColor(
+        colorSpecFromRole(resting ? ColorRole::Warning : agent ? ColorRole::Accent : ColorRole::Success)
+    );
   }
   inst.recordDot->setVisible(recording);
   const bool clock = !playing;
   inst.date->setVisible(lane ? clock || timed : clock && (!timed || drop));
   inst.time->setVisible(!lane);
   inst.clockRow->setVisible(inst.date->visible() || inst.time->visible());
-  // In the lane the elapsed time takes the activity's colour: green for a call, red for a recording.
+  // In the lane the elapsed time takes the activity's colour: green for a call, red for a recording, plain for an agent.
   inst.date->setColor(colorSpecFromRole(
-      !(lane || drop) || !timed ? ColorRole::Label1
+      !(lane || drop) || !timed || agent ? ColorRole::Label1
           : recording ? ColorRole::Danger
                       : ColorRole::Success
   ));
@@ -2873,8 +2884,11 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     const bool two = drop && (timed || sharing);
     // A right-to-left row puts the time on the date's left.
     const std::string date = Style::rtl() ? "\u00a0" + dateText(nepaliCalendar()) : dateText(nepaliCalendar()) + " ";
-    inst.date->setText(two && timed ? elapsedText(*m_activity->since) : sharing ? i18n::tr("live-activity.sharing") : date);
-    inst.time->setText(timed && !drop ? elapsedText(*m_activity->since) : clockTime());
+    const std::string elapsed = timed ? elapsedText(*m_activity->since) : std::string();
+    inst.date->setText(
+        two && agent ? m_activity->placeTitle + " " + elapsed : two && timed ? elapsed : sharing ? i18n::tr("live-activity.sharing") : date
+    );
+    inst.time->setText(timed && !drop ? elapsed : clockTime());
     inst.between->setVisible(two);
     static_cast<Flex*>(inst.clockRow)->setGap(two ? Tokens::spaceP8 : 0.0F);
     static_cast<Flex*>(inst.faceNode[static_cast<std::size_t>(Face::Rest)])
@@ -2901,6 +2915,11 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     // Past the room its neighbours leave, the date gives way, or in a long call the time of day.
     Node* rest = inst.faceNode[static_cast<std::size_t>(Face::Rest)];
     rest->layout(renderer);
+    if (agent && drop && rest->width() + 2.0F * kRestPadding > widest) {
+      // The symbol says it too.
+      inst.date->setText(elapsedText(*m_activity->since));
+      rest->layout(renderer);
+    }
     if (rest->width() + 2.0F * kRestPadding > widest) {
       (drop && timed ? inst.time : inst.date)->setVisible(false);
       inst.between->setVisible(false);

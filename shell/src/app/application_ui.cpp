@@ -1351,6 +1351,7 @@ void Application::initPanelManagerAndPanels() {
   m_panelManager.registerPanel("tray-drawer", [this] {
     return std::make_unique<TrayDrawerPanel>(m_trayService.get(), &m_configService);
   });
+  registerAgentPanels();
   m_panelManager.registerPanel("polkit", [this] {
     auto polkitPanel = std::make_unique<PolkitPanel>(
         &m_configService, [this] { return m_polkitModule->agent(); }, &m_askpassBroker,
