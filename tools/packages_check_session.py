@@ -222,9 +222,10 @@ class Session:
             service = configparser.ConfigParser(interpolation=None)
             service.read_string((Path('/usr/share/dbus-1/services') / f'{path.stem}.service').read_text())
             command = shlex.split(service['D-BUS Service']['Exec'])
-            with self.program('markup-activation', command, end=end):
+            with self.program('markup-activation', command, end=end) as (process, _):
                 self.wait_bus(path.stem, end)
                 self.shell_window(annotator, events, end, app_id=path.stem)
+                process.wait(timeout=remaining(end))  # it ends with its last window
 
     def smoke(self, stack, files, events):
         end = deadline()
