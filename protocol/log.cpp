@@ -908,6 +908,8 @@ namespace detail {
     return clean;
   }
 
+  std::string formatLine(std::string_view format, std::format_args args) { return std::vformat(format, args); }
+
   void logMessage(LogLevel level, const char* section, std::string_view msg) {
     std::timespec ts{};
     std::timespec_get(&ts, TIME_UTC);

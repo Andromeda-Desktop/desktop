@@ -3,6 +3,7 @@
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "protocols/glass_material.h"
 #include "ui/surface_shadow.h"
 #include "ui/palette.h"
 #include "ui/style.h"

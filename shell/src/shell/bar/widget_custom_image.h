@@ -1,8 +1,8 @@
 #pragma once
 
+#include "design_tokens.h"
 #include "ui/controls/image.h"
 #include "ui/palette.h"
-#include "ui/style.h"
 
 #include <algorithm>
 #include <cmath>
