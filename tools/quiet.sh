@@ -166,7 +166,15 @@ configure() {
   [[ -n ${CC_LD:-} ]] || ! command -v mold > /dev/null || export CC_LD=mold CXX_LD=mold
   case $m in
     compositor | portal) (cd "$m" && just configure debug) ;;
-    shell) tools/build.sh meson setup "$dir" shell --buildtype=debugoptimized -Dtests=enabled ;;
+    shell)
+      # clang takes a third more time for the shell's files and half of GCC's memory (shell/meson.build). Below 12 GB
+      # tools/build.sh can run so few GCC jobs that clang is faster.
+      if [[ -z ${CC:-}${CXX:-} ]] && command -v clang++ > /dev/null &&
+        (($(awk '$1 == "MemTotal:" { print int($2 / 1024) }' /proc/meminfo) < 12000)); then
+        export CC=clang CXX=clang++
+      fi
+      tools/build.sh meson setup "$dir" shell --buildtype=debugoptimized -Dtests=enabled
+      ;;
     files) tools/build.sh meson setup "$dir" apps/files --buildtype=debugoptimized ;;
     terminal) tools/build.sh meson setup "$dir" apps/terminal ;;
     andromeda-app-kit | indexer) tools/build.sh meson setup "$dir" "$m" ;;
