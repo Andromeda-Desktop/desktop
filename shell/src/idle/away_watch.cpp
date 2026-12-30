@@ -30,19 +30,32 @@ AwayWatch::AwayWatch(SystemBus& bus, Callback callback, std::chrono::millisecond
           apply(at->second.get<std::uint32_t>());
         }
       });
+  // A restarted System1 tells only later changes.
+  m_owner = NameOwnerWatch::changes(
+      bus.connection(), std::string(busname::kSystem1),
+      [this](const std::string& /*name*/, const std::string& /*oldOwner*/, const std::string& newOwner) {
+        if (!newOwner.empty()) {
+          read();
+        }
+      }
+  );
+  read();
+}
+
+AwayWatch::~AwayWatch() = default;
+
+void AwayWatch::read() {
   m_people->getPropertyAsync("AtScreen")
       .onInterface(kInterface)
       .uponReplyInvoke([this](std::optional<sdbus::Error> error, sdbus::Variant value) {
         if (error) {
           kLog.debug("System1 does not say who is at the screen: {}", error->what());
-          set(false);
+          set(m_away.value_or(false));
           return;
         }
         apply(value.get<std::uint32_t>());
       });
 }
-
-AwayWatch::~AwayWatch() = default;
 
 void AwayWatch::apply(std::uint32_t atScreen) {
   const bool away = atScreen != getuid();
