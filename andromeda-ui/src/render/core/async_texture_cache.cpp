@@ -353,6 +353,10 @@ void AsyncTextureCache::dispatch(const std::vector<pollfd>& fds, std::size_t sta
 
 void AsyncTextureCache::trimUnused(std::size_t maxUnusedEntries) { m_unused.trim({.entries = maxUnusedEntries}); }
 
+void AsyncTextureCache::evictUnusedBefore(std::chrono::steady_clock::time_point cutoff) {
+  m_unused.evictUnusedBefore(cutoff, 0);
+}
+
 void AsyncTextureCache::abandonGpuResources() noexcept {
   if (m_textureManager != nullptr) {
     m_textureManager->abandonGpuResources();

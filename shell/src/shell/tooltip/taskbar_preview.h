@@ -12,6 +12,7 @@
 #include "ui/popup_parent.h"
 
 #include <array>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <string>
@@ -138,6 +139,8 @@ private:
   std::unique_ptr<PopupSurface> m_surface;
   std::unique_ptr<Node> m_sceneRoot;
   Signal<>::ScopedConnection m_glassConn;
+  Signal<>::ScopedConnection m_unusedCacheConn;
+  Signal<std::chrono::steady_clock::time_point>::ScopedConnection m_idleCacheConn;
   popup_chrome::Geometry m_chrome;
   InputDispatcher m_input;
   Request m_request;
