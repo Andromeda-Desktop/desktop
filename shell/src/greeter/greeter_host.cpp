@@ -1106,6 +1106,10 @@ namespace {
       state.people = m_others;
       state.loggedIn = i18n::tr("lockscreen.people.logged-in");
       state.more = i18n::tr("lockscreen.people.more", "count", m_others.empty() ? 0 : m_others.size() - 1);
+      state.otherPeople = i18n::tr("lockscreen.row.other-people");
+      state.sessionName = i18n::tr("lockscreen.row.session");
+      state.keyboardName = i18n::tr("lockscreen.row.keyboard");
+      state.powerName = i18n::tr("lockscreen.row.power");
       if (m_sessions.size() > 1 && m_sessionIndex < m_sessions.size()) {
         state.sessionLabel = m_sessions[m_sessionIndex].name;
       }
@@ -1270,6 +1274,7 @@ namespace {
         pickItem(hit.index);
         break;
       case AuthChrome::Target::Menu:
+      case AuthChrome::Target::Layout: // the login screen has the layout in its island
         return;
       case AuthChrome::Target::None:
         m_menu = AuthChrome::Menu::None;

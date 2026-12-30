@@ -2140,6 +2140,7 @@ if build_tests
       'lock_eye_mind',
       'lock_hint_render',
       'lock_picture_render',
+      'lock_row_render',
       'logo_mark',
       'logo_motion',
       'pam_fingerprint',

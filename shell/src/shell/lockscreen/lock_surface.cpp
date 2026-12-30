@@ -631,12 +631,18 @@ LockSurface::LockSurface(WaylandConnection& connection, ConfigService* config) :
     column.setOnUnlockShown([this] {
       applyBackdrop();
       m_clockGlass.fade(*this, std::get<AndromedaScene>(m_scene).column);
+      syncChromeShown();
     });
     column.eye().setOnMove([this] { requestRedraw(); });
     m_cards.build(column.restLayer());
     m_callCard.build(m_root);
     m_timerCard.build(m_root);
     m_chrome.build(m_root);
+    m_chrome.setOnActivate([this](AuthChrome::Hit hit) {
+      noteInput();
+      pressChrome(hit);
+      requestLayout();
+    });
     m_alert.build(m_root);
     attachKeyboard();
     startAndromedaClock();
@@ -1176,6 +1182,9 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
   case PointerEvent::Type::Leave:
     m_keyboard.release(OskModel::kMouse);
     m_inputDispatcher.pointerLeave();
+    if (m_chrome.pointAt(-1.0F, -1.0F)) {
+      requestLayout();
+    }
     break;
   case PointerEvent::Type::Motion:
     m_keyboard.move(OskModel::kMouse, static_cast<float>(event.sx), static_cast<float>(event.sy));
@@ -1186,6 +1195,10 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
     }
     if (auto* andromeda = std::get_if<AndromedaScene>(&m_scene); andromeda != nullptr && m_locked) {
       andromeda->column.eye().lookAt(static_cast<float>(event.sx), static_cast<float>(event.sy));
+    }
+    if (std::holds_alternative<AndromedaScene>(m_scene)
+        && m_chrome.pointAt(static_cast<float>(event.sx), static_cast<float>(event.sy))) {
+      requestLayout();
     }
     if (const auto* menu = std::get_if<PowerMenu>(&m_power)) {
       const AuthChrome::Hit hit = m_chrome.hitTest(static_cast<float>(event.sx), static_cast<float>(event.sy));
@@ -1240,6 +1253,11 @@ void LockSurface::onPointerEvent(const PointerEvent& event) {
         && andromeda->column.capsule().contains(x, y)
         && !andromeda->column.faceHit(x, y)) {
       m_keyboard.setOpen(true);
+    }
+    if (m_locked && pressed && andromeda != nullptr && m_chrome.focusedArea() != nullptr) {
+      m_chrome.dropFocus();
+      focusPasswordField();
+      requestLayout();
     }
     if (m_locked && pressed && andromeda != nullptr && handleChromePress(x, y)) {
       requestLayout();
@@ -1380,6 +1398,63 @@ void LockSurface::onKeyboardEvent(const KeyboardEvent& event) {
       requestRedraw();
     }
   }
+}
+
+bool LockSurface::onChromeKey(const KeyboardEvent& event) {
+  constexpr std::uint32_t kChord = KeyMod::Ctrl | KeyMod::Alt | KeyMod::Super;
+  if (!m_locked
+      || m_blackout
+      || !event.pressed
+      || event.preedit
+      || (event.modifiers & kChord) != 0
+      || !std::holds_alternative<AndromedaScene>(m_scene)
+      || std::holds_alternative<PowerAlert>(m_power)
+      || std::holds_alternative<PowerChecking>(m_power)) {
+    return false;
+  }
+  const bool focused = m_chrome.focusedArea() != nullptr;
+  const AuthChrome::KeyAnswer answer = m_chrome.key(event.sym, event.modifiers);
+  if (InputArea* area = m_chrome.focusedArea(); area != nullptr) {
+    m_inputDispatcher.setFocus(area);
+  } else if (focused) {
+    focusPasswordField();
+    requestLayout();
+  }
+  if (answer.result == AuthChrome::KeyResult::Ignored) {
+    return false;
+  }
+  noteInput();
+  finishIntro();
+  switch (answer.result) {
+  case AuthChrome::KeyResult::Used:
+    if (answer.hit.target == AuthChrome::Target::Item) {
+      if (std::holds_alternative<PowerMenu>(m_power)) {
+        setPower(PowerMenu{answer.hit.index});
+      } else if (m_peopleOpen) {
+        m_peopleHover = answer.hit.index;
+      }
+    }
+    break;
+  case AuthChrome::KeyResult::Press:
+    // Holding Enter down does not walk through a menu.
+    if (!event.repeat) {
+      pressChrome(answer.hit);
+      // The first item is the one that Enter takes next.
+      if (std::holds_alternative<PowerMenu>(m_power)) {
+        setPower(PowerMenu{0});
+      } else if (m_peopleOpen) {
+        m_peopleHover = m_chrome.firstPerson();
+      }
+    }
+    break;
+  case AuthChrome::KeyResult::Close:
+    closeChromeMenus();
+    break;
+  case AuthChrome::KeyResult::Ignored:
+    break;
+  }
+  requestLayout();
+  return true;
 }
 
 void LockSurface::handleConfigure(
@@ -2054,8 +2129,11 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
     } else if (m_authExtras.face || m_authExtras.fingerprint) {
       state.trailing = AuthColumn::Trailing::Methods;
     }
-    state.status = m_statusIsland;
-    state.status.layoutLabel = m_hasMultipleLayouts ? m_layoutLabel : std::string{};
+    // The Picture layout has it all in its row (fillChromeRow).
+    if (authLayout() != AuthLayout::Picture) {
+      state.status = m_statusIsland;
+      state.status.layoutLabel = m_hasMultipleLayouts ? m_layoutLabel : std::string{};
+    }
     state.glanceHint = i18n::tr(
         !m_authExtras.face             ? "lockscreen.glance-hint"
         : m_authExtras.faceOnRequest ? "lockscreen.glance-hint-face-request"
@@ -2095,6 +2173,8 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
     }
   }
   cards.charging = visible ? m_statusIsland.chargingText : std::string{};
+  // The row is hidden at rest, so a low battery says so where the time is.
+  cards.batteryLow = visible && authLayout() == AuthLayout::Picture ? m_statusIsland.batteryLow : std::string{};
   if (visible && m_config != nullptr) {
     fillLockWidgetData(cards, lockscreenSettings(m_config->config()), m_weather, m_statusIsland);
   }
@@ -2247,6 +2327,13 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
     chrome.more = i18n::tr("lockscreen.people.more", "count", m_others.size() - 1);
   }
   const bool chromeShown = visible && place.chrome && m_sessionActions != nullptr;
+  if (place.columnRests) {
+    fillChromeRow(chrome, chromeShown);
+  }
+  chrome.otherPeople = i18n::tr("lockscreen.row.other-people");
+  chrome.layoutName = i18n::tr("lockscreen.row.layout");
+  chrome.keyboardName = i18n::tr("lockscreen.row.keyboard");
+  chrome.powerName = i18n::tr("lockscreen.row.power");
   if (!chromeShown) {
     if (std::holds_alternative<PowerMenu>(m_power)) {
       m_power = PowerIdle{}; // inside layout: no second layout request
@@ -2255,6 +2342,7 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
     chrome = {};
   }
   m_chrome.setVisible(chromeShown);
+  syncChromeShown();
   LockAlert::State alert;
   const auto* asking = std::get_if<PowerAlert>(&m_power);
   if (visible && asking != nullptr) {
@@ -2460,8 +2548,49 @@ void LockSurface::switchTo(int person) {
   });
 }
 
-bool LockSurface::handleChromePress(float x, float y) {
-  const AuthChrome::Hit hit = m_chrome.hitTest(x, y);
+bool LockSurface::handleChromePress(float x, float y) { return pressChrome(m_chrome.hitTest(x, y)); }
+
+void LockSurface::closeChromeMenus() {
+  if (std::holds_alternative<PowerMenu>(m_power)) {
+    setPower(PowerIdle{});
+  }
+  closePeople();
+}
+
+void LockSurface::syncChromeShown() {
+  if (auto* andromeda = std::get_if<AndromedaScene>(&m_scene); andromeda != nullptr) {
+    m_chrome.setShown(authLayout() == AuthLayout::Picture ? andromeda->column.unlockShown() : 1.0F);
+  }
+}
+
+void LockSurface::rest() {
+  std::get<AndromedaScene>(m_scene).column.setUnlocking(false);
+  if (authLayout() == AuthLayout::Picture) {
+    closeChromeMenus();
+    m_keyboard.setOpen(false);
+    if (m_chrome.focusedArea() != nullptr) {
+      m_chrome.dropFocus();
+      focusPasswordField();
+    }
+  }
+  requestLayout();
+}
+
+void LockSurface::fillChromeRow(AuthChrome::State& chrome, bool chromeShown) const {
+  chrome.row = true;
+  if (!chromeShown) {
+    return;
+  }
+  chrome.batteryLow = !m_statusIsland.batteryLow.empty();
+  chrome.batteryGlyph = m_statusIsland.batteryGlyph;
+  chrome.batteryText = m_statusIsland.batteryText;
+  chrome.networkGlyph = m_statusIsland.networkGlyph;
+  if (m_hasMultipleLayouts && m_layoutSwitchable) {
+    chrome.layoutLabel = m_layoutLabel;
+  }
+}
+
+bool LockSurface::pressChrome(AuthChrome::Hit hit) {
   switch (hit.target) {
   case AuthChrome::Target::Person:
     setPower(PowerIdle{});
@@ -2492,6 +2621,12 @@ bool LockSurface::handleChromePress(float x, float y) {
     setPower(PowerIdle{});
     m_keyboard.toggle();
     focusPasswordField();
+    return true;
+  case AuthChrome::Target::Layout:
+    closeChromeMenus();
+    if (m_onCycleLayout) {
+      m_onCycleLayout();
+    }
     return true;
   case AuthChrome::Target::Session:
   case AuthChrome::Target::None:
@@ -2563,8 +2698,7 @@ void LockSurface::startUnlocking() {
 void LockSurface::restartUnlockIdle() {
   m_unlockIdle.start(std::chrono::seconds(10), [this] {
     if (m_password.empty() && !m_authenticating && !m_columnTells) {
-      std::get<AndromedaScene>(m_scene).column.setUnlocking(false);
-      requestLayout();
+      rest();
     }
   });
 }
@@ -2578,8 +2712,7 @@ void LockSurface::endUnlocking() {
     return;
   }
   m_unlockIdle.stop();
-  andromeda->column.setUnlocking(false);
-  requestLayout();
+  rest();
 }
 
 void fillLockWidgetData(

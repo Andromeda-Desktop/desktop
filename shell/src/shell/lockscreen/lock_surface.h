@@ -208,6 +208,9 @@ public:
   // the receiver takes the key up on the next loop turn.
   void setOnScreenKey(std::function<void(const KeyboardEvent&)> key) { m_onScreenKey = std::move(key); }
   void onKeyboardEvent(const KeyboardEvent& event);
+  // True when the key was for a button or an open menu: Tab, and the keys that work on the focused one. It comes before
+  // every other meaning of the key, so Enter on a button never sends the password.
+  bool onChromeKey(const KeyboardEvent& event);
   [[nodiscard]] wl_output* output() const noexcept { return m_output; }
   void syncOutputScale(std::int32_t bufferScale, std::uint32_t configuredScaleNumerator);
   [[nodiscard]] Node* widgetLayer() noexcept { return m_widgetLayer; }
@@ -322,6 +325,15 @@ private:
   void restartUnlockIdle();
   // Pointer press on the session button or its menu; true when the chrome took the press.
   bool handleChromePress(float x, float y);
+  // Does what a press on that control of the chrome does; false = there is none, and no menu closed.
+  bool pressChrome(AuthChrome::Hit hit);
+  void closeChromeMenus();
+  // The controls of the Picture layout's row.
+  void fillChromeRow(AuthChrome::State& chrome, bool chromeShown) const;
+  // The column goes, and what is open beside it in the row's layout.
+  void rest();
+  // The row comes and goes with the column; in the other layouts the chrome stays.
+  void syncChromeShown();
   void attachKeyboard();
   void configureKeyboard();
   // Runs the held key's repeat, and waits for the next one.

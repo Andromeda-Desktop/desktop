@@ -791,6 +791,9 @@ void LockScreen::onKeyboardEvent(const KeyboardEvent& event) {
     return;
   }
   replayPendingKeys();
+  if (targetSurface->onChromeKey(event)) {
+    return;
+  }
 
   // The password field always owns plain printable keys; Space is a Validate
   // chord but must type a space, not submit (passwords may contain spaces).
