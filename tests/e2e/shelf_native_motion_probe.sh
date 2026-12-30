@@ -12,8 +12,6 @@ boot_headless 1
 measured_at_scale_1
 H=$RUNTIME/home
 STATE=$H/.local/state/andromeda/shell/shelf.json
-# The classic look; shelf_boards.sh covers the glass boards. The sizes below are those of scale 1.
-printf '\n[shell.shelf]\ndesign = "classic"\n' >> "$H/.config/andromeda/shell/config.toml"
 BACKDROP=$H/backdrop.png
 mkdir -p "$H/Downloads/browse-folder" "$H/Documents" "$(dirname "$STATE")"
 printf 'XDG_DOWNLOAD_DIR="$HOME/Downloads"\n' > "$H/.config/user-dirs.dirs"
