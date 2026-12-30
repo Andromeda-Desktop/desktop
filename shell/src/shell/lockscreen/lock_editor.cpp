@@ -353,6 +353,11 @@ void LockEditor::close() {
   m_animations.cancelAll();
   m_wallpaperLease.reset();
   m_sharpLease.reset();
+  m_beforeLease.reset();
+  m_pictureFade = 1.0F;
+  m_pictureAnim = 0;
+  m_dimShown.reset();
+  m_dimAnim = 0;
   // The live widgets go first, while the scene that holds their nodes (and their GL context) is still alive.
   m_renderContext->makeCurrent(m_surface->renderTarget());
   m_free.clear();
@@ -454,8 +459,15 @@ void LockEditor::applyWallpaper() {
   m_wallpaper->setSpan(span);
   const TextureCoverage coverage =
       wallpaperTextureCoverage(m_wayland->outputs(), m_outputName, wallpaperConfig.fillMode);
+  bool changed = false;
   if (path != m_wallpaperPath) {
     m_wallpaperPath = path;
+    changed = true;
+    // Between two quick picks the one on the screen stays the one to fade from.
+    if (auto& shown = m_showSharp ? m_sharpLease : m_wallpaperLease; shown.texture().valid() && m_pictureFade >= 1.0F) {
+      m_beforeLease = std::move(shown);
+      m_beforeSharp = m_showSharp;
+    }
     m_sharpLease.reset();
     if (!path.empty()) {
       m_sharpLease = m_textureCache->acquire(
@@ -482,14 +494,56 @@ void LockEditor::applyWallpaper() {
       && lock_wallpaper::liveType(path).empty();
   m_showSharp = m_restsSharp && !(m_blurChanging && layout() != AuthLayout::Picture);
   const TextureHandle texture = (m_showSharp ? m_sharpLease : m_wallpaperLease).texture();
-  m_wallpaper->setVisible(texture.id != 0);
-  if (texture.id != 0) {
+  if (changed && m_beforeLease.texture().valid()) {
+    if (m_pictureAnim != 0) {
+      m_animations.cancel(m_pictureAnim);
+      m_pictureAnim = 0;
+    }
+    m_pictureFade = 0.0F;
+  }
+  const TextureHandle before = m_beforeLease.texture();
+  m_wallpaper->setVisible(texture.valid() || before.valid());
+  const auto kind = [](bool sharp) { return sharp ? WallpaperSourceKind::Image : WallpaperSourceKind::Frame; };
+  const Color black = rgba(0.0F, 0.0F, 0.0F, 1.0F);
+  if (before.valid()) {
     m_wallpaper->setSources(
-        m_showSharp ? WallpaperSourceKind::Image : WallpaperSourceKind::Frame, texture.id,
-        rgba(0.0F, 0.0F, 0.0F, 1.0F), WallpaperSourceKind::Image, {}, rgba(0.0F, 0.0F, 0.0F, 1.0F),
-        static_cast<float>(texture.width), static_cast<float>(texture.height), 0.0F, 0.0F
+        kind(m_beforeSharp), before.id, black, kind(m_showSharp), texture.valid() ? texture.id : before.id, black,
+        static_cast<float>(before.width), static_cast<float>(before.height), static_cast<float>(texture.width),
+        static_cast<float>(texture.height)
+    );
+    if (texture.valid() && m_pictureAnim == 0) {
+      fadePicture();
+    }
+  } else if (texture.valid()) {
+    m_wallpaper->setSources(
+        kind(m_showSharp), texture.id, black, WallpaperSourceKind::Image, {}, black, static_cast<float>(texture.width),
+        static_cast<float>(texture.height), 0.0F, 0.0F
     );
   }
+  m_wallpaper->setTransition(WallpaperTransition::Fade, before.valid() ? m_pictureFade : 0.0F, {});
+}
+
+void LockEditor::fadePicture() {
+  m_pictureAnim = m_animations.drive(
+      0, m_pictureFade, 1.0F, Style::spring(Tokens::springFade),
+      [this](float value) {
+        m_pictureFade = std::clamp(value, 0.0F, 1.0F);
+        m_wallpaper->setTransition(WallpaperTransition::Fade, m_pictureFade, {});
+      },
+      [this] {
+        m_pictureAnim = 0;
+        m_pictureFade = 1.0F;
+        m_beforeLease.reset();
+        refresh();
+      },
+      m_wallpaper
+  );
+}
+
+void LockEditor::showDim() {
+  m_dim->setStyle(RoundedRectStyle{
+      .fill = rgba(0.0F, 0.0F, 0.0F, m_dimShown.value_or(m_dimWanted)), .fillMode = FillMode::Solid
+  });
 }
 
 void LockEditor::layoutScene(float width, float height) {
@@ -565,7 +619,7 @@ void LockEditor::layoutScene(float width, float height) {
   // The same rule as the lock's: depth over any still picture, sharp or blurred.
   ClockBackdrop backdrop;
   if (!ryoku
-      && shown.id != 0
+      && (shown.valid() || m_beforeLease.texture().valid())
       && !plain
       && lock_wallpaper::liveType(m_draft.picture).empty()
       && lock_wallpaper::liveType(m_wallpaperPath).empty()
@@ -618,8 +672,8 @@ void LockEditor::layoutScene(float width, float height) {
   dimSlots.restHint = dimSlots.restHint || (m_lockScreen != nullptr && m_lockScreen->hasUnlockMethod());
   const LumaGrid& luma = plain || m_showSharp ? sharpLuma : m_wallpaperLease.luma();
   const float tint = lock.tintIntensity;
-  const float dim = shown.id == 0 && !plain
-      ? 1.0F
+  const bool coming = !shown.valid() && !plain;
+  const float dim = coming ? (m_beforeLease.texture().valid() ? m_dimWanted : 1.0F)
       : authBackdropDim(place.columnRests ? tint * 0.5F : tint, place, dimSlots, luma, width, height);
   if (plain) {
     const float keep = 1.0F - dim;
@@ -627,7 +681,22 @@ void LockEditor::layoutScene(float width, float height) {
         .fill = rgba(colour.r * keep, colour.g * keep, colour.b * keep, 1.0F), .fillMode = FillMode::Solid
     });
   } else {
-    m_dim->setStyle(RoundedRectStyle{.fill = rgba(0.0F, 0.0F, 0.0F, dim), .fillMode = FillMode::Solid});
+    const bool first = !m_dimShown.has_value();
+    if (std::exchange(m_dimWanted, dim) != dim || first) {
+      // The first picture comes out of the black that waited for it.
+      m_dimAnim = m_animations.drive(
+          m_dimAnim, m_dimShown.value_or(dim), dim, Style::spring(Tokens::springFade),
+          [this](float value) {
+            m_dimShown = std::clamp(value, 0.0F, 1.0F);
+            showDim();
+          },
+          [this] { m_dimAnim = 0; }, m_dim
+      );
+      if (!m_dimShown) {
+        m_dimShown = dim;
+      }
+    }
+    showDim();
   }
 
   m_themeNotice->setVisible(ryoku);

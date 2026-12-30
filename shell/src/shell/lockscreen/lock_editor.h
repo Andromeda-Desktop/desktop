@@ -133,6 +133,8 @@ private:
   void buildScene(float width, float height);
   void layoutScene(float width, float height);
   void applyWallpaper();
+  void fadePicture();
+  void showDim();
   void layoutFrame(const AuthPlacement& place, float scale);
   void prepareTools();
   [[nodiscard]] editor::EditorTools tools() const;
@@ -258,6 +260,15 @@ private:
   // The image unblurred: what the lock shows at rest.
   SharedTextureCache::Lease m_sharpLease;
   // The lock rests sharp, and the preview shows it so (not while the Blur setting is being changed).
+  // The picture that was there before, until the new one is read and has faded in over it.
+  SharedTextureCache::Lease m_beforeLease;
+  bool m_beforeSharp = false;
+  float m_pictureFade = 1.0F;
+  AnimationManager::Id m_pictureAnim = 0;
+  // The dim as drawn: it glides to what the picture, the clock and the setting ask for. None before the first.
+  std::optional<float> m_dimShown;
+  float m_dimWanted = 0.0F;
+  AnimationManager::Id m_dimAnim = 0;
   bool m_restsSharp = false;
   bool m_showSharp = false;
   Timer m_clockTimer;
