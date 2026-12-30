@@ -107,14 +107,41 @@ void TabStrip::doLayout(Renderer& renderer) {
     showPlaces(renderer);
     return;
   }
+  fit(renderer, width());
   Flex::doLayout(renderer);
   place(renderer);
 }
 
 void TabStrip::doArrange(Renderer& renderer, const LayoutRect& rect) {
   m_step = false;
+  fit(renderer, rect.width);
   Flex::doArrange(renderer, rect);
   place(renderer);
+}
+
+void TabStrip::fit(Renderer& renderer, float stripWidth) {
+  float room = stripWidth - paddingLeft() - paddingRight() + gap();
+  std::vector<std::pair<float, Node*>> tabs;
+  for (const auto& child : children()) {
+    if (!child->visible() || !child->participatesInLayout()) {
+      continue;
+    }
+    const float wanted = child->measure(renderer, {}).width;
+    room -= gap();
+    if (std::ranges::any_of(m_places, [&](const auto& entry) { return entry.second.tab == child.get(); })) {
+      tabs.emplace_back(wanted, child.get());
+    } else {
+      room -= wanted;
+    }
+  }
+  std::ranges::sort(tabs, {}, &std::pair<float, Node*>::first);
+  for (std::size_t i = 0; i < tabs.size(); ++i) {
+    const auto [wanted, tab] = tabs[i];
+    const float given = std::min(wanted, std::max(0.0F, room) / static_cast<float>(tabs.size() - i));
+    // Flex cuts by shrink * width: this makes it cut each tab to what it is given.
+    tab->setFlexShrink(wanted > 0.0F ? (wanted - given) / wanted : 0.0F);
+    room -= given;
+  }
 }
 
 void TabStrip::place(Renderer& renderer) {
@@ -122,8 +149,9 @@ void TabStrip::place(Renderer& renderer) {
     return;
   }
   const bool first = std::ranges::none_of(m_places, [](const auto& entry) { return entry.second.placed; });
-  const bool moves = std::exchange(m_changed, false) && !first && animationManager() != nullptr;
-  bool resized = false;
+  const bool sameStrip = std::exchange(m_placedWidth, width()) == width();
+  bool moves = std::exchange(m_changed, false) && !first && animationManager() != nullptr;
+  bool resized = !first && !sameStrip;
   for (auto& [id, place] : m_places) {
     if (place.closing || place.tab == nullptr) {
       continue;
@@ -136,6 +164,10 @@ void TabStrip::place(Renderer& renderer) {
     place.restLeft = left;
     place.restRight = right;
   }
+  // A tab whose name comes while the tabs still travel only changes where they go.
+  moves = moves || (resized && sameStrip && std::ranges::any_of(m_places, [](const auto& entry) {
+            return entry.second.leftMotion != 0 || entry.second.rightMotion != 0;
+          }));
   resized = resized && !moves;
 
   for (std::size_t i = 0; i < m_row.size(); ++i) {

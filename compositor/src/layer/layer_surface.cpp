@@ -31,6 +31,7 @@ extern "C" {
 #include "output/screens.h"
 #include "scene/border_rect.h"
 #include "scene/buffer_copy.h"
+#include "scene/scene_layers.h"
 #include "surface/client_protocols.h"
 #include "surface/dsk_surface.h"
 #include "view/close_snapshots.h"
@@ -817,6 +818,14 @@ namespace andromeda {
                                                                                                     : Stacking::Normal;
   }
 
+  bool LayerSurface::arrangesDesktop() const {
+    return m_mapped
+        && m_layerSurface != nullptr
+        && m_sandboxApp.empty()
+        && m_layerSurface->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM
+        && stacking() == Stacking::Cover;
+  }
+
   wlr_scene_tree* LayerSurface::homeTree(const Output& out, uint32_t layer) const {
     return layer == ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM && stacking() == Stacking::Cover ? out.desktopCoverTree()
                                                                                       : out.layerTree(layer);
@@ -973,6 +982,10 @@ namespace andromeda {
       m_inks.choose(*bright);
       applyInks();
     }
+    if (const auto bright = m_arrival.poll(output(), std::nullopt)) {
+      m_inks.arrive(*bright);
+      applyInks();
+    }
     m_nodeLuminance.resize(m_shapeBlurs.size() + 1);
     bool sampled = false;
     int recheckMs = 0;
@@ -1033,13 +1046,13 @@ namespace andromeda {
     return recheckMs;
   }
 
-  void LayerSurface::lookBehind(wlr_box box) {
+  void LayerSurface::lookBehind(OpeningLook& look, wlr_box box) {
     int x = 0;
     int y = 0;
     wlr_scene_node_coords(&m_scene->tree->node, &x, &y);
     box.x += x;
     box.y += y;
-    m_look.start(output(), box);
+    look.start(output(), box);
   }
 
   void LayerSurface::syncInks(DskSurfaceManager::State* state) {
@@ -1056,10 +1069,19 @@ namespace andromeda {
     }
     // The first commit has no place on the output yet: handleCommit looks once it is arranged.
     if (m_inks.choosing() && !m_layerSurface->initial_commit) {
-      lookBehind(read.opening);
+      lookBehind(m_look, read.opening);
     }
     m_opening = read.opening;
     const WorkspaceGroup* group = out != nullptr ? out->workspaceGroup() : nullptr;
+    // While workspaces slide, the last frame shows another one there: the ink waits for the end of the slide.
+    if (const auto seat = m_inks.takeArrival(); seat && (group == nullptr || !group->slideActive())) {
+      const auto& [left, top, width, height] = *seat;
+      m_arrival.reset();
+      lookBehind(m_arrival, {
+          static_cast<int>(std::floor(left)), static_cast<int>(std::floor(top)), static_cast<int>(std::ceil(width)),
+          static_cast<int>(std::ceil(height)),
+      });
+    }
     if (m_inks.followsBackdrop() && group != nullptr && group->active() != nullptr) {
       m_inks.recall(group->active()->id(), true);
     }
@@ -1802,6 +1824,7 @@ namespace andromeda {
     m_density.reset();
     m_inks.reset();
     m_look.reset();
+    m_arrival.reset();
     m_announced.reset();
     m_nodeShape.clear();
     m_luminance = {};
@@ -1825,10 +1848,17 @@ namespace andromeda {
 
   void LayerSurface::notifyDesktopStack() {
     const uint32_t layer = m_layerSurface->current.layer;
-    if (layer != ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND && layer != ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM) {
-      return;
+    if (layer == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND || layer == ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM) {
+      m_model.ports.overview->onDesktopLayerChanged(output());
     }
-    m_model.ports.overview->onDesktopLayerChanged(output());
+    // Also for a surface that left the bottom layer.
+    if (const bool alone = m_model.layerSurfaces.arrangesDesktop(); alone != m_model.layers.desktopAlone()) {
+      m_model.layers.setDesktopAlone(alone);
+      if (alone) {
+        m_model.ports.overview->onDesktopAlone();
+      }
+      m_model.ports.outputPolicy->refreshOutputPolicies();
+    }
   }
 
   void LayerSurface::handleCommit() {
@@ -1849,7 +1879,7 @@ namespace andromeda {
         out->arrangeLayers();
       }
       if (m_inks.choosing()) {
-        lookBehind(m_opening);
+        lookBehind(m_look, m_opening);
       }
       applyInks();
       return;
@@ -1999,6 +2029,10 @@ namespace andromeda {
         }
       }
     }
+  }
+
+  bool LayerSurfaces::arrangesDesktop() const {
+    return std::ranges::any_of(m_surfaces, [](const auto& layer) { return layer->arrangesDesktop(); });
   }
 
   void LayerSurfaces::refreshScales() {

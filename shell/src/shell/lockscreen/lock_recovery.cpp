@@ -110,7 +110,7 @@ namespace lock_recovery {
         keep(user, out, "on_screen_keyboard", key);
       }
     }
-    for (const char* key : {"face", "fingerprint", "logo", "greeting", "clock_motion"}) {
+    for (const char* key : {"face", "fingerprint", "logo", "eye", "greeting", "clock_motion"}) {
       set(out, "lockscreen", key, false);
     }
     set(out, "lockscreen", "bottom_slot", std::string("none"));

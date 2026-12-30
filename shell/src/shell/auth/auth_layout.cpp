@@ -507,6 +507,7 @@ AuthPlacement placeAuth(const AuthPlacementInput& full) noexcept {
       : in.layout == AuthLayout::Minimal            ? placeMinimal(in, s)
                                                     : placeCentered(in, s);
   p.outputH = full.sh;
+  p.keyboardTop = full.keyboardTop;
   if (keyboard) {
     placeChrome(p, full, s);
   }

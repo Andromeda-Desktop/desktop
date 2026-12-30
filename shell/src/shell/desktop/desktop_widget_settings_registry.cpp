@@ -32,13 +32,16 @@ namespace desktop_settings {
         {.type = "focus", .labelKey = "desktop-widgets.editor.types.focus", .offered = false},
         {.type = "label", .labelKey = "desktop-widgets.editor.types.label"},
         {.type = "media_player", .labelKey = "desktop-widgets.editor.types.media-player"},
+        {.type = "month", .labelKey = "desktop-widgets.gallery.names.month", .offered = false},
         {.type = "notes", .labelKey = "desktop-widgets.editor.types.notes", .offered = false},
         {.type = "photo", .labelKey = "desktop-widgets.editor.types.photo", .offered = false},
         {.type = "quick", .labelKey = "desktop-widgets.editor.types.quick", .offered = false},
         {.type = "sticker", .labelKey = "desktop-widgets.editor.types.sticker"},
+        {.type = "system", .labelKey = "desktop-widgets.gallery.names.system", .offered = false},
         {.type = "sysmon", .labelKey = "desktop-widgets.editor.types.system-monitor"},
         {.type = "volume", .labelKey = "desktop-widgets.editor.types.volume"},
         {.type = "weather", .labelKey = "desktop-widgets.editor.types.weather"},
+        {.type = "world_clock", .labelKey = "desktop-widgets.gallery.names.world-clock", .offered = false},
     };
 
     WidgetSettingSpec baseSpec(std::string_view key, WidgetControlKind control, WidgetSettingValue defaultValue) {
@@ -336,6 +339,10 @@ namespace desktop_settings {
       add(colorSpec("secondary_color", "secondary"));
     } else if (type == "focus") {
       add(intSpec("minutes", 25, 5.0, 180.0, 1.0));
+    } else if (type == "world_clock") {
+      add(stringSpec("zone"));
+      add(stringSpec("zone_2", "Europe/London"));
+      add(stringSpec("zone_3", "America/New_York"));
     } else if (type == "notes") {
       add(selectSpec(
           "show", "latest",

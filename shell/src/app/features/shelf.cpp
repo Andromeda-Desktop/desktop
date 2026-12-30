@@ -6,6 +6,7 @@
 #include "config/config_service.h"
 #include "dbus/session_bus.h"
 #include "render/render_context.h"
+#include "shelf/shelf_settings.h"
 #include "shell/bar/bar.h"
 #include "shell/dock/dock.h"
 #include "shell/osd/toast_overlay.h"
@@ -40,7 +41,10 @@ namespace {
         auto panel = std::make_unique<shelf::ShelfPanel>(
             m_shelf, m_services.get<ShellWaylandConnection>(), m_services.get<ThumbnailService>(),
             m_services.find<SessionBus>(), m_services.get<DirectoryWatcher>(),
-            [&config = m_services.get<ConfigService>()] { return screenshotSettings(config.config()).directory; }
+            [&config = m_services.get<ConfigService>()] { return screenshotSettings(config.config()).directory; },
+            [&config = m_services.get<ConfigService>()] {
+              return shelfSettings(config.config()).design == ShelfDesign::Glass;
+            }
         );
         m_panel = panel.get();
         return panel;

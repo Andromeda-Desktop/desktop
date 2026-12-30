@@ -21,8 +21,8 @@ with_noctalia '
   fail() { echo "FAIL: $*" >&2; exit 1; }
   msg() { "$NOCTALIA" msg "$@" 2>&1 || true; }
   step() { printf "%s\n" "$*" >> "$OUT/steps.txt"; }
-  # Only the place of the toast under the clock: light text on dark glass, read as dark text on light.
-  ocr() { magick "$1" -crop 420x150+430+45 +repage -colorspace Gray -negate -resize 300% png:- | tesseract - - --psm 6 2> /dev/null; }
+  # Only the corner the toast stands in: light text on dark glass, read as dark text on light.
+  ocr() { magick "$1" -crop 420x170+860+45 +repage -colorspace Gray -negate -resize 300% png:- | tesseract - - --psm 6 2> /dev/null; }
 
   XDG_STATE_HOME=$RUNTIME/linkd "$BIN/andromeda-linkd" > "$OUT/linkd.log" 2>&1 &
   wait_for "shell never saw Quick Share" eval "[[ \$(msg quickshare-visible) == off ]]"

@@ -150,6 +150,8 @@ namespace andromeda {
     // Output captures paint `copy`, a scene buffer that shows a secure surface's buffer (a thumbnail, a close
     // snapshot), black until the node is destroyed.
     void markSecureCopy(wlr_scene_buffer* copy);
+    // The same for a scene buffer whose content is replaced: `secure` says what it shows now.
+    void setSecureCopy(wlr_scene_buffer* copy, bool secure);
     // Output captures paint `copy`, a scene buffer that follows `source`'s buffers, black while secureTree(source);
     // when `source` goes first, the copy keeps the state `source` had.
     void markMirror(wlr_scene_buffer* copy, wlr_surface* source);

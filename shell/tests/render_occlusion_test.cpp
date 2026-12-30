@@ -1,19 +1,23 @@
 // Model test: a damage repaint (repaint passes, occlusion cull, rounded clips skipped away from corners) must give the
 // same pixels as a full repaint of the same scene, for random scenes and random edits.
 #include "render/core/color.h"
+#include "render/core/texture_manager.h"
 #include "render/gl_shared_context.h"
 #include "render/render_context.h"
 #include "render/render_target.h"
+#include "render/scene/image_node.h"
 #include "render/scene/node.h"
 #include "render/scene/rect_node.h"
 #include "tests/test_check.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
 #include <print>
 #include <random>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -276,6 +280,167 @@ namespace {
     target.resize(kSize, kSize);
   }
 
+  // An opaque child that reaches past its parent's rounded clip hides nothing there: what lies behind still repaints.
+  void checkRoundedOccluder(RenderContext& context, RenderTarget& partial, RenderTarget& full) {
+    for (const bool outset : {false, true}) {
+      for (const float x : {72.0F, 112.0F}) {
+        // x=72 straddles the original clip edge, x=112 is entirely exterior.
+        Node root;
+        root.setSize(kSize, kSize);
+        auto backing = std::make_unique<RectNode>();
+        backing->setPosition(x, 48.0F);
+        backing->setSize(16.0F, 16.0F);
+        backing->setStyle(RoundedRectStyle{.fill = rgba(1, 0, 0, 1), .softness = 0.0F});
+        RectNode* tile = backing.get();
+        root.addChild(std::move(backing));
+        auto parent = std::make_unique<Node>();
+        parent->setPosition(32.0F, 32.0F);
+        parent->setSize(48.0F, 64.0F);
+        parent->setClipRadii(Radii(8.0F));
+        if (outset) {
+          parent->setClipChildren(true);
+          parent->setClipOutset(0.0F, 64.0F, 0.0F, 0.0F);
+        }
+        auto child = std::make_unique<RectNode>();
+        child->setSize(128.0F, 64.0F);
+        child->setStyle(RoundedRectStyle{.fill = rgba(0, 0, 1, 1), .softness = 0.0F});
+        parent->addChild(std::move(child));
+        root.addChild(std::move(parent));
+        partial.forgetPixels();
+        const auto before = render(context, partial, root);
+        const auto outside = (static_cast<std::size_t>(56) * kSize + static_cast<std::size_t>(x + 12)) * 4;
+        TEST_CHECK(before[outside] == 255 && before[outside + 1] == 0);
+        tile->setStyle(RoundedRectStyle{.fill = rgba(0, 1, 0, 1), .softness = 0.0F});
+        root.clearDirty();
+        tile->markPaintDirty(DamageRect{0, 0, 16, 16});
+        const auto got = render(context, partial, root);
+        full.forgetPixels();
+        const auto want = render(context, full, root);
+        TEST_CHECK(want[outside] == 0 && want[outside + 1] == 255);
+        TEST_CHECK(got == want);
+      }
+    }
+  }
+
+  // A picture drawn as a plain copy looks as the image shader draws it. The monochrome tint changes no pixel of a white
+  // picture and forces that shader.
+  void checkPlainImages(RenderContext& context, RenderTarget& target) {
+    TEST_CHECK(context.makeCurrent(target));
+    auto& textures = context.textureManager();
+    const std::array<std::uint8_t, 4> white{255, 255, 255, 255};
+    auto texture = textures.loadFromRgba(white.data(), 1, 1);
+    TEST_CHECK(texture.valid());
+    struct Case {
+      float x, y, sx, sy;
+      std::array<float, 4> uv;
+    };
+    const std::array<Case, 6> cases{{
+        {20.0F, 20.0F, 1.0F, 1.0F, {0.0F, 0.0F, 1.0F, 1.0F}},
+        {20.0F, 20.0F, 0.5F, 2.0F, {0.0F, 0.0F, 1.0F, 1.0F}},
+        {20.0F, 20.0F, 1.0F, 0.5F, {0.0F, 0.0F, 1.0F, 1.0F}},
+        {20.0F, 20.0F, 1.0F, 1.0F, {0.0F, 1.0F, 1.0F, -1.0F}},
+        {20.0F, 20.0F, 1.0F, 1.0F, {0.0F, 1.25F, 1.0F, -1.0F}},
+        {20.0F, 20.0F, 1.0F, 1.0F, {0.0F, 0.75F, 1.0F, -1.0F}},
+    }};
+    for (bool premultiplied : {false, true}) {
+      for (const auto& test : cases) {
+        Node root;
+        root.setSize(kSize, kSize);
+        auto image = std::make_unique<ImageNode>();
+        image->setTextureId(texture.id);
+        image->setTextureSize(1, 1);
+        image->setSize(80.0F, 40.0F);
+        image->setPosition(test.x, test.y);
+        image->setTransformOrigin(0.0F, 0.0F);
+        image->setScale(test.sx, test.sy);
+        image->setUvRect(test.uv);
+        image->setPremultiplied(premultiplied);
+        image->setAlphaMaskTint(true);
+        auto* item = image.get();
+        root.addChild(std::move(image));
+        target.forgetPixels();
+        const auto fast = render(context, target, root);
+        item->setMonochromeTint(true);
+        const auto partial = render(context, target, root);
+        target.forgetPixels();
+        const auto direct = render(context, target, root);
+        TEST_CHECK(fast == direct);
+        TEST_CHECK(partial == direct);
+      }
+    }
+    textures.unload(texture);
+  }
+
+  // A stretched or strongly shrunk rect looks as the rect shader draws it. A dash without a border changes no pixel and
+  // forces that shader.
+  void checkStretchedRects(RenderContext& context, RenderTarget& target) {
+    struct Case {
+      float x, y, w, h, sx, sy;
+      Radii radii;
+    };
+    const std::array<Case, 4> cases{{
+        {9.0F, 29.0F, 9.5F, 39.0F, 2.0F, 1.0F, Radii(0.0F)},
+        {6.3F, 11.3F, 17750.0F, 360.0F, 0.004F, 0.1F, Radii(0.0F, 0.0F, 0.1F, 8.0F)},
+        {20.009F, 25.3F, 190.0F, 7400.0F, 0.1F, 0.01F, Radii(4.0F, 0.1F, 4.0F, 8.0F)},
+        {37.009F, 9.3F, 100.0F, 19000.0F, 0.1F, 0.004F, Radii(4.0F, 0.1F, 4.0F, 1.0F)},
+    }};
+    for (const auto& test : cases) {
+      Node root;
+      root.setSize(kSize, kSize);
+      auto rect = std::make_unique<RectNode>();
+      rect->setPosition(test.x, test.y);
+      rect->setSize(test.w, test.h);
+      rect->setTransformOrigin(0.0F, 0.0F);
+      rect->setScale(test.sx, test.sy);
+      RoundedRectStyle style{.fill = rgba(1, 1, 1, 1), .radius = test.radii, .softness = 0.0F};
+      rect->setStyle(style);
+      auto* item = rect.get();
+      root.addChild(std::move(rect));
+      target.forgetPixels();
+      const auto fast = render(context, target, root);
+      style.borderDash = 1.0F;
+      item->setStyle(style);
+      const auto partial = render(context, target, root);
+      target.forgetPixels();
+      const auto direct = render(context, target, root);
+      for (std::size_t i = 0; i < direct.size(); ++i) {
+        TEST_CHECK(std::abs(int{fast[i]} - int{direct[i]}) <= 1);
+        TEST_CHECK(std::abs(int{partial[i]} - int{direct[i]}) <= 1);
+      }
+    }
+  }
+
+  // A card that grows from nothing or shrinks to it leaves no pixel behind.
+  void checkCollapsedRect(RenderContext& context, RenderTarget& partial, RenderTarget& full) {
+    Node empty;
+    empty.setSize(kSize, kSize);
+    full.forgetPixels();
+    const auto transparent = render(context, full, empty);
+    for (const auto& [sx, sy] : {std::pair{0.004F, 0.004F}, std::pair{0.004F, 1.0F}, std::pair{1.0F, 0.004F}}) {
+      Node root;
+      root.setSize(kSize, kSize);
+      auto rect = std::make_unique<RectNode>();
+      rect->setPosition(0.05F, 0.05F);
+      rect->setSize(64.0F, 64.0F);
+      rect->setTransformOrigin(0.0F, 0.0F);
+      rect->setStyle(RoundedRectStyle{.fill = rgba(1, 0, 0, 1), .radius = Radii(4.0F), .softness = 0.0F});
+      RectNode* item = rect.get();
+      root.addChild(std::move(rect));
+      partial.forgetPixels();
+      const auto before = render(context, partial, root);
+      TEST_CHECK(before != transparent);
+      item->setScale(sx, sy);
+      TEST_CHECK(render(context, partial, root) == transparent);
+      full.forgetPixels();
+      TEST_CHECK(render(context, full, root) == transparent);
+      item->setScale(1.0F);
+      const auto after = render(context, partial, root);
+      for (std::size_t i = 0; i < before.size(); ++i) {
+        TEST_CHECK(std::abs(int{after[i]} - int{before[i]}) <= 1); // a repainted edge may round once more
+      }
+    }
+  }
+
 } // namespace
 
 // The same seed and edit count always give the same scene.
@@ -299,6 +464,11 @@ int main() {
   prepare(context, partial);
   RenderTarget full;
   prepare(context, full);
+
+  checkRoundedOccluder(context, partial, full);
+  checkPlainImages(context, full);
+  checkStretchedRects(context, full);
+  checkCollapsedRect(context, partial, full);
 
   std::unique_ptr<Scene> reference;
   std::unique_ptr<Scene> current;

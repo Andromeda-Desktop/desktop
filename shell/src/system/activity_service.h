@@ -66,11 +66,14 @@ public:
   [[nodiscard]] const std::vector<ActivityRow>& rows() const noexcept { return m_rows; }
   // True once one sample has been applied: until then the window shows "Loading", after it the empty text.
   [[nodiscard]] bool sampled() const noexcept { return m_sampled; }
+  // After a pause in sampling: rates are 0 again until two fresh samples exist.
+  void forgetRates();
 
 private:
   struct Timed {
     std::chrono::steady_clock::time_point at;
     CgroupSample sample;
+    bool stale = false; // of before a pause
   };
 
   using Readings = std::vector<std::pair<std::string, CgroupSample>>;

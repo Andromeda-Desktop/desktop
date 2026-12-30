@@ -12,8 +12,8 @@ boot_headless 1
 
 with_noctalia '
   fail() { echo "FAIL: $*" >&2; exit 1; }
-  # The top middle of the 1280 px output: the banner and a menu on it.
-  AT=340,0 SIZE=600x420
+  # The upper right corner of the 1280 px output, under the bar: the banner and a menu on it.
+  AT=680,46 SIZE=600x420
   read_words() {
     grim -g "$AT $SIZE" "$OUT/now.png" && magick "$OUT/now.png" -colorspace Gray -resize 300% "$OUT/ocr.png"
   }
@@ -35,7 +35,7 @@ with_noctalia '
   notify-send -t 0 -a Messages "Alpha arrived" "the first message"
   poll_for 5 says alpha || fail "the banner did not show"
   sleep 0.4
-  click 640 50 273
+  click 1060 90 273
   poll_for 5 says tomorrow || fail "the secondary click opened no menu"
   sleep 0.4
   grim -g "$AT $SIZE" "$OUT/1-menu.png"

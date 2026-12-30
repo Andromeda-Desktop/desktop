@@ -61,27 +61,27 @@ with_noctalia '
   # The address of an app goes to the window that is open.
   store appstream:org.gimp.GIMP > /dev/null 2>&1 || fail "a second start did not hand its address over"
   shot app-light
-  click -68 441
+  click -68 449
   wait_for "the switch did not take the files away" called "Refuse org.gimp.GIMP files:host True"
-  click -116 84
+  click -116 92
   wait_for "Install did not reach the store" called "Install org.gimp.GIMP"
   shot installing-light
   touch "$STUB/go"
   wait_for "the app did not arrive" test -e "$STUB/applications/org.gimp.GIMP.desktop"
   shot installed-light
-  click -116 84
+  click -116 92
   wait_for "Open did not start the app" grep -qx org.gimp.GIMP "$STUB/started"
-  click -244 84
+  click -244 92
   wait_for "Remove did not reach the store" called "RemoveSoon org.gimp.GIMP False 10"
   shot remove-light
   # The large button takes it back, as Undo on the message does.
-  click -116 84
+  click -116 92
   wait_for "the removal was not taken back" called "Cancel 2"
   sleep 0.5
   # One that fails says why the app is still here.
   touch "$STUB/stays"
   echo 1 >"$STUB/undo-seconds"
-  click -244 84
+  click -244 92
   sleep 2
   shot stays-light
 
@@ -96,7 +96,7 @@ with_noctalia '
   shot app-dark
   wtype -M alt -k Home -m alt
   shot home-dark
-  click 350 183
+  click 350 191
   shot compare-dark
   "$NOCTALIA" msg theme-mode-set light > /dev/null
   shot compare-light
