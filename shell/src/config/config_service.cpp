@@ -624,13 +624,11 @@ void ConfigService::fireReloadCallbacks() {
   kLog.info("reload: {} of {} subscribers ran, {:.1F} ms", ran, subscribers, total.elapsedMs());
 }
 
-bool ConfigService::setupPending() const {
+bool ConfigService::shouldRunSetupWizard() const {
   // Single canonical signal: the marker file. If we have no state dir we cannot
   // persist completion, so never show the wizard (it would loop forever).
-  return !m_setupMarkerPath.empty() && !setupMarkerPresent();
+  return setupSettings(m_config).wizardEnabled && !m_setupMarkerPath.empty() && !setupMarkerPresent();
 }
-
-bool ConfigService::shouldRunSetupWizard() const { return setupSettings(m_config).wizardEnabled && setupPending(); }
 
 ShadowStyle ConfigService::shadowStyle() const { return shadowSettings(m_config); }
 
