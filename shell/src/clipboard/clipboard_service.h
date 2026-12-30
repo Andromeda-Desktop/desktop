@@ -349,8 +349,7 @@ private:
     bool pinned = false;
     std::uint64_t hash = 0;
   };
-  // The changes a journal record can hold. Every other change writes the whole index, so what the user deletes is gone
-  // from the disk at once.
+  // The changes a journal record can hold; every other writes the whole index, so deleted entries leave the disk.
   struct Added {
     SavedRow row;
     std::vector<std::string> dropped; // ids that made room for it
@@ -382,14 +381,15 @@ private:
   // Every file operation runs here: one FIFO SharedWorker job, counted for the destructor drain.
   template <typename Result> void postStorageJob(std::function<Result()> work, std::function<void(Result)> done);
   [[nodiscard]] std::uint64_t writeGeneration() const;
-  // False while Opening, without a key or with retention off.
+  // False without a key, with retention off, and until the saved history has been read.
   [[nodiscard]] bool canPersist() const;
+  // Writes the whole index when the journal, or a write that failed, holds more: an older shell reads the index alone.
+  void foldJournal();
   // Queues a write of all of m_history; false when it cannot be saved.
   bool persistHistory();
   // Queues payloads, a manifest for `entries` and an empty journal; returns true once queued.
   bool persistEntries(std::deque<ClipboardEntry>& entries);
-  // Queues the one change m_history just had, with the payload of `added`; all of m_history when the journal is full or
-  // the disk does not hold the history from before the change.
+  // Queues the one change m_history just had, with the payload of `added`; without a journal, all of m_history.
   bool persistChange(HistoryChange change, ClipboardEntry* added = nullptr);
   struct PayloadWrite {
     std::string storageId;
@@ -415,8 +415,8 @@ private:
     std::shared_ptr<const clipboard_journal::Position> journal;
     std::uint64_t journalBytes = 0;
   };
-  // Cancels queued writes (key change, recovery) without waiting: they skip their files, and their payloads count
-  // as unwritten.
+  // Cancels queued writes (key change, recovery, a failed write) without waiting: they skip their files, and their
+  // payloads count as unwritten.
   void cancelPendingWrites();
   void finishPersist(const PersistResult& result);
   // Returns the ids it dropped.
@@ -496,7 +496,7 @@ private:
     // Jobs from an older generation write nothing.
     std::uint64_t generation = 0;
     // Set by a failed job; later jobs write nothing (their manifest would list the missing payload) until the main
-    // thread has seen every failure.
+    // thread has seen the failure.
     bool failed = false;
   };
   std::shared_ptr<PendingWrites> m_pendingWrites = std::make_shared<PendingWrites>();
@@ -511,8 +511,8 @@ private:
   std::unordered_set<std::string> m_evictAfterWrite;
   // Payloads queued but not yet confirmed written.
   std::unordered_set<std::string> m_queuedPayloads;
-  // Write completions of the current generation not yet run on the main thread.
-  int m_outstandingCompletions = 0;
+  // The saved history has been read, or is to be replaced: before that a write would lose it.
+  bool m_storeRead = false;
   // Storage jobs whose completion has not run on the main thread.
   int m_storageJobs = 0;
   // Counts openPersistence calls; a completed open applies only when it is the newest.

@@ -558,6 +558,99 @@ namespace {
     });
   }
 
+  // A saved history that cannot be read stays as it is while the user copies, and comes back once it can be read. Clear
+  // all replaces it.
+  void runUnreadableStore(const fs::path& root, const fs::path& keyFile) {
+    for (const std::string_view broken : {"index.log", "index.enc"}) {
+      const fs::path stateHome = root / ("unreadable-" + std::string(broken));
+      const fs::path file = storeOf(stateHome) / broken;
+      const fs::path aside = stateHome / "aside";
+      const fs::path crashed = root / ("unreadable-crashed-" + std::string(broken));
+      withStore(stateHome, keyFile, 0, [&](ClipboardService& clipboard, auto&) {
+        copyText(clipboard, "one");
+        copyText(clipboard, "two");
+        fs::copy(stateHome, crashed, fs::copy_options::recursive);
+      });
+      fs::remove_all(stateHome);
+      fs::rename(crashed, stateHome);
+
+      const auto breakIt = [&] {
+        fs::rename(file, aside);
+        fs::create_directory(file); // a read of it fails, for root too
+      };
+      breakIt();
+      ::setenv("ANDROMEDA_STATE_HOME", stateHome.c_str(), 1);
+      security::SecretStore store{std::make_unique<UnavailableSecretBackend>()};
+      security::StorageKeyProvider keys{store};
+      ClipboardService clipboard{keys};
+      keys.setChangeCallback([&clipboard] { clipboard.syncPersistence(); });
+      (void)clipboard.bind(&gManager, &fakeOps(), gSeat);
+      keys.configure(StorageKeySource::File, keyFile.string(), false);
+      expect(settle(clipboard) && clipboard.persistenceState() != ClipboardPersistenceState::Ready,
+             "an unreadable " + std::string(broken) + " opened", 0);
+      copyText(clipboard, "three");
+      fs::remove(file);
+      fs::rename(aside, file);
+      expect(textsOf(savedEntries(stateHome, keyFile, 0)) == Texts{"two", "one"}, "a copy replaced an unread history", 0);
+      clipboard.syncPersistence();
+      expect(settle(clipboard) && textsOf(entriesOf(clipboard)) == Texts{"three", "two", "one"},
+             "the history did not come back", 0);
+      expect(savedEntries(stateHome, keyFile, 0) == entriesOf(clipboard), "the copy was not saved with it", 0);
+    }
+
+    const fs::path stateHome = root / "unreadable-index.enc";
+    replaceContent(storeOf(stateHome) / "index.enc", std::string(200, 'x'));
+    ::setenv("ANDROMEDA_STATE_HOME", stateHome.c_str(), 1);
+    security::SecretStore store{std::make_unique<UnavailableSecretBackend>()};
+    security::StorageKeyProvider keys{store};
+    ClipboardService clipboard{keys};
+    keys.setChangeCallback([&clipboard] { clipboard.syncPersistence(); });
+    (void)clipboard.bind(&gManager, &fakeOps(), gSeat);
+    keys.configure(StorageKeySource::File, keyFile.string(), false);
+    expect(settle(clipboard) && clipboard.persistenceState() == ClipboardPersistenceState::RecoveryRequired,
+           "a damaged index opened", 0);
+    copyText(clipboard, "before");
+    clipboard.clearHistory();
+    copyText(clipboard, "after");
+    expect(textsOf(savedEntries(stateHome, keyFile, 0)) == Texts{"after"}, "a clear did not replace a damaged index", 0);
+    checkInvariants(clipboard, keys, stateHome, keyFile, 0);
+  }
+
+  // A clear made between two failures of a full disk is written.
+  void runClearAfterFailure(const fs::path& root, const fs::path& keyFile) {
+    const fs::path stateHome = root / "clear-after-failure";
+    withStore(stateHome, keyFile, 0, [&](ClipboardService& clipboard, auto&) {
+      copyText(clipboard, "one");
+      copyText(clipboard, "secret");
+      rlimit whole{};
+      (void)::getrlimit(RLIMIT_FSIZE, &whole);
+      const rlimit full{.rlim_cur = 1, .rlim_max = whole.rlim_max};
+      const auto previous = std::signal(SIGXFSZ, SIG_IGN);
+      (void)::setrlimit(RLIMIT_FSIZE, &full);
+      (void)clipboard.promoteEntry(1);
+      (void)clipboard.promoteEntry(1);
+      std::vector<std::function<void()>> reports;
+      const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+      while (reports.size() < 2 && std::chrono::steady_clock::now() < deadline) {
+        pollfd wake{.fd = DeferredCall::wakeFd(), .events = POLLIN, .revents = 0};
+        (void)::poll(&wake, 1, 100);
+        DeferredCall::drainWakeFd();
+        for (auto& call : DeferredCall::takePending()) {
+          reports.push_back(std::move(call));
+        }
+      }
+      (void)::setrlimit(RLIMIT_FSIZE, &whole);
+      (void)std::signal(SIGXFSZ, previous);
+      if (!expect(reports.size() == 2, "the two writes did not report", 0)) {
+        return;
+      }
+      reports[0]();
+      clipboard.clearHistory();
+      reports[1]();
+      expect(settle(clipboard) && savedEntries(stateHome, keyFile, 0).empty(), "a clear after a failure was skipped", 0);
+    });
+  }
+
   // The journal does not grow without end.
   void runJournalFolds(const fs::path& root, const fs::path& keyFile) {
     const fs::path stateHome = root / "folds";
@@ -588,6 +681,8 @@ namespace {
     runJournalForgets(root, keyFile);
     runIndexWithoutJournal(root, keyFile);
     runJournalDiskFull(root, keyFile);
+    runUnreadableStore(root, keyFile);
+    runClearAfterFailure(root, keyFile);
     runJournalFolds(root, keyFile);
     gFake = nullptr;
   }

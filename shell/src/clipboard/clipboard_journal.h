@@ -9,8 +9,7 @@
 #include <string>
 #include <vector>
 
-// The changes made to the saved clipboard history since its index was written, one encrypted record per change, so a copy
-// does not rewrite the whole index. A journal belongs to the index that names its id; with any other it counts as absent.
+// The changes to the saved clipboard history since the index that names this journal's id, one encrypted record each.
 namespace clipboard_journal {
 
   // Where the next record goes.
