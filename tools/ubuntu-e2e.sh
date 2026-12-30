@@ -32,12 +32,17 @@ git -C "$ROOT" ls-files -co --exclude-standard -z -- . ':(exclude)link' |
 CACHE=$OUT/cache
 mkdir -p "$CACHE"/{ccache,cargo,target,helpers} "$OUT/src/system/target"
 link_bins=()
+link_window=
 for t in "${scripts[@]}"; do
   case ${t##*/} in
     link_clipboard.sh|link_control.sh|link_devices.sh|link_notifications.sh|link_notifications_sync.sh)
       link_bins+=(andromeda-linkd andromeda-link-phone andromeda-link-session) ;;
     link_calls.sh|link_files_shell.sh|link_media.sh|link_phone_page.sh|link_ring.sh|link_share_shell.sh|link_status_shell.sh|lock_call.sh)
       link_bins+=(andromeda-linkd andromeda-link-phone) ;;
+    link_desk_mirror.sh|link_app.sh)
+      link_bins+=(andromeda-linkd andromeda-link-phone)
+      [[ ${t##*/} != link_app.sh ]] || link_bins+=(andromeda-link-session)
+      link_window=1 ;;
     link_mirror.sh) link_bins+=(andromeda-linkd andromeda-link-phone andromeda-link-mirror) ;;
     link_apps.sh) link_bins+=(andromeda-link-apps) ;;
     quickshare_daemon.sh|quickshare_shell.sh) link_bins+=(andromeda-linkd andromeda-quickshare) ;;
@@ -51,7 +56,7 @@ if ((${#link_bins[@]})); then
   mkdir -p "$OUT/src/link" "$CACHE/link-target"
   git -C "$ROOT/link" ls-files -co --exclude-standard -z |
     rsync -a --from0 --files-from=- "$ROOT/link/" "$OUT/src/link/"
-  link_mount=(-v "$CACHE/link-target:/src/link/target" -e "LINK_BINS=${link_bins[*]}")
+  link_mount=(-v "$CACHE/link-target:/src/link/target" -e "LINK_BINS=${link_bins[*]}" -e "LINK_WINDOW=$link_window")
 fi
 # The same switches as in tools/ubuntu-build.sh: mold, and no debug info (same code and checks). Without debug info an
 # object does not name its build directory, so ccache serves the andromeda-ui of one app to every other.
@@ -69,7 +74,7 @@ take_libghostty "$OUT/src" "$CACHE"
 make_image andromeda-e2e "$VERSION" "andromeda-build:ubuntu-$VERSION" << EOF
 FROM andromeda-build:ubuntu-$VERSION
 RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends \
-  libei-dev libxcb-xtest0-dev dbus dbus-bin libglib2.0-bin grim wtype jq wl-clipboard foot imagemagick ffmpeg ffmpegthumbnailer pipewire pipewire-bin wireplumber \
+  libei-dev libxcb-xtest0-dev libswscale-dev libva-dev dbus dbus-bin libglib2.0-bin grim wtype jq wl-clipboard foot imagemagick ffmpeg ffmpegthumbnailer pipewire pipewire-bin wireplumber \
   pulseaudio-utils gstreamer1.0-tools xdotool mpv flatpak libgl1-mesa-dri mesa-vulkan-drivers fonts-inter fonts-noto-core \
   fonts-noto-color-emoji python3-gi python3-dbus python3-pil gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
   gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-pipewire qt6-base-dev qt6-wayland protobuf-compiler libprotobuf-dev libclang-dev xxd sound-theme-freedesktop playerctl zenity qt6-xdgdesktopportal-platformtheme \
@@ -131,6 +136,12 @@ docker run --rm --cgroupns=private --cap-add SYS_ADMIN --security-opt seccomp=un
       esac
       setup "${dir%:*}" build --buildtype="${dir#*:}" -Dtests=$tests & setups+=($!)
     done
+    # The two tests of the Link GUI need the static SDK, not just the desktop shared library.
+    # Use a distinct build dir so switching shards cannot reuse a build configured without devel.
+    if [ -n "${LINK_WINDOW:-}" ]; then
+      setup andromeda-app-kit build-link-sdk --buildtype=release -Ddevel=true -Dandromeda-ui:dev_tokens=false \
+        --prefix=/tmp/link-e2e-sdk --libdir=lib & setups+=($!)
+    fi
     setup andromeda-app-kit build --buildtype=debug & setups+=($!)
     for pid in "${setups[@]}"; do wait "$pid" || exit 10; done
     step "set up" >&3
@@ -158,6 +169,22 @@ docker run --rm --cgroupns=private --cap-add SYS_ADMIN --security-opt seccomp=un
     done
     (cd link && PATH=/usr/lib/rust-1.97/bin:$PATH cargo build --locked --target-dir /src/link/target "${link_args[@]}") \
       >> /src/build.log 2>&1 || exit 10
+    if [ -n "${LINK_WINDOW:-}" ]; then
+      # Build the window from the very same Link checkout as the daemon. Install it to keep its assets beside it.
+      export LINK_APP=/tmp/link-e2e-root/usr/lib/andromeda-link/andromeda-link-app
+      (
+        set -e
+        export PATH=/usr/lib/rust-1.97/bin:$PATH CARGO_TARGET_DIR=/src/link/target
+        export PKG_CONFIG_PATH=/tmp/link-e2e-sdk/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}
+        meson compile -C andromeda-app-kit/build-link-sdk
+        meson install -C andromeda-app-kit/build-link-sdk --no-rebuild --tags devel
+        setup link/window build-e2e --buildtype=release --prefix=/usr --libdir=lib || exit 1
+        meson compile -C link/window/build-e2e andromeda-link-app
+        DESTDIR=/tmp/link-e2e-root meson install -C link/window/build-e2e --no-rebuild
+        test -x "$LINK_APP"
+      ) >> /src/build.log 2>&1
+      [ $? -eq 0 ] || exit 10
+    fi
     step Link
   fi
   if [ -n "$units" ]; then
