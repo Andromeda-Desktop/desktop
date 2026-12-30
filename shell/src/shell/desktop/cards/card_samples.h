@@ -3,7 +3,10 @@
 #include "calendar/calendar_types.h"
 #include "dbus/mpris/mpris_service.h"
 #include "shell/desktop/cards/battery_card_model.h"
+#include "shell/desktop/cards/countdown_card.h"
 #include "shell/desktop/cards/notes_card_model.h"
+#include "shell/desktop/cards/phone_card.h"
+#include "shell/desktop/cards/recent_card.h"
 #include "shell/desktop/cards/system_card_model.h"
 #include "system/weather_service.h"
 
@@ -19,6 +22,10 @@ namespace desktop_cards::sample {
   [[nodiscard]] const MprisPlayerInfo& player();
   [[nodiscard]] BatteryInput battery();
   [[nodiscard]] NotesFacts note();
+  [[nodiscard]] NotesFacts tasks();
+  [[nodiscard]] CountdownSettings countdown();
   [[nodiscard]] SystemInput system();
+  [[nodiscard]] PhoneInput phone();
+  [[nodiscard]] std::vector<RecentFile> files();
 
 } // namespace desktop_cards::sample

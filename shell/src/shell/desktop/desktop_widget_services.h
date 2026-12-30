@@ -15,9 +15,11 @@ class FileWatcher;
 class FocusTimer;
 class HttpClient;
 class LinkPhoneState;
+class LinkService;
 class LocationService;
 class MprisService;
 class NotesService;
+class NotificationManager;
 class PipeWireService;
 class PipeWireSpectrum;
 class RenderContext;
@@ -25,6 +27,7 @@ class SharedTextureCache;
 struct ShortcutServices;
 class ShownWallpapers;
 class SystemMonitorService;
+class ThumbnailService;
 class UPowerService;
 class WaylandConnection;
 class WeatherService;
@@ -70,6 +73,13 @@ struct DesktopWidgetRuntimeServices {
   DirectoryWatcher* dirWatcher = nullptr;
   // Only the desktop sets it, so no lock screen shows a note.
   NotesService* notes = nullptr;
+  // Only the desktop sets these three: a lock screen has the phone and its notifications in rows of its own, and shows
+  // no file.
+  LinkService* phone = nullptr;
+  NotificationManager* notifications = nullptr;
+  ThumbnailService* thumbnails = nullptr;
+  // Where the user has screenshots go, as set; empty for the usual folder.
+  std::function<std::string()> screenshotFolder;
   DesktopWidgetScriptDeps scriptDeps;
 };
 

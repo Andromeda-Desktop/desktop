@@ -5,6 +5,7 @@
 #include "ui/palette.h"
 
 #include <cmath>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -116,6 +117,12 @@ public:
     std::function<void()> run;
   };
   [[nodiscard]] virtual std::optional<MenuAction> menuAction() { return std::nullopt; }
+  // The file shown at a point of the widget's scene: a drag that starts there takes it to another window.
+  [[nodiscard]] virtual std::optional<std::filesystem::path> fileAt(float x, float y) const {
+    (void)x;
+    (void)y;
+    return std::nullopt;
+  }
   // The glass tint of a background in the theme colour, which the compositor may draw and adapt to the backdrop; a
   // background in a colour the user picked has none.
   [[nodiscard]] std::optional<float> themedGlassTint() const noexcept {

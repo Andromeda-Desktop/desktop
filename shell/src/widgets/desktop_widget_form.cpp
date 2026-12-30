@@ -18,6 +18,7 @@ namespace widgets {
     constexpr std::array<std::string_view, 4> kSizeNames{"mini", "small", "medium", "large"};
     // More cells than any screen has.
     constexpr int kMaxSpan = 64;
+    constexpr int kMaxFineSpan = 1023;
 
     int gridIndex(const toml::table& widget, std::string_view key) {
       const auto value = widget[key].value<std::int64_t>().value_or(0);
@@ -35,9 +36,10 @@ namespace widgets {
     GridSpot readGridSpot(const toml::table& widget, std::string_view context) {
       GridSpot spot;
       if (widget.contains("columns") || widget.contains("rows")) {
-        spot.size = {
-            std::clamp(gridIndex(widget, "columns"), 1, kMaxSpan), std::clamp(gridIndex(widget, "rows"), 1, kMaxSpan)
-        };
+        const bool fine = gridIndex(widget, "step") == desktop_widgets::kFineStep;
+        const int most = fine ? kMaxFineSpan : kMaxSpan;
+        spot.size = {std::clamp(gridIndex(widget, "columns"), 1, most), std::clamp(gridIndex(widget, "rows"), 1, most)};
+        spot.size.fine = fine;
       } else if (const toml::node* node = widget.get("size")) {
         const auto name = node->value<std::string_view>();
         if (const auto size = name ? widgetSizeFromName(*name) : std::nullopt) {
@@ -64,6 +66,9 @@ namespace widgets {
       } else {
         widget.insert_or_assign("columns", static_cast<std::int64_t>(spot.size.columns));
         widget.insert_or_assign("rows", static_cast<std::int64_t>(spot.size.rows));
+        if (spot.size.fine) {
+          widget.insert_or_assign("step", static_cast<std::int64_t>(desktop_widgets::kFineStep));
+        }
       }
       widget.insert_or_assign("column", static_cast<std::int64_t>(spot.place.column));
       widget.insert_or_assign("row", static_cast<std::int64_t>(spot.place.row));
