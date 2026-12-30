@@ -2,10 +2,10 @@
 set -euo pipefail
 
 if [[ ${1:-} != --container ]]; then
-  (($# == 2)) || { echo "usage: PACKAGES_CHECK_LOG_DIR=LOGDIR $0 arch|26.04|testing DIR" >&2; exit 2; }
+  (($# == 2)) || { echo "usage: PACKAGES_CHECK_LOG_DIR=LOGDIR $0 arch|26.04|mint|pop|testing DIR" >&2; exit 2; }
   case $1 in
     arch) image=archlinux:base-devel ;;
-    26.04) image=ubuntu:26.04 ;;
+    26.04 | mint | pop) image=ubuntu:26.04 ;;
     testing) image=debian:testing ;;
     *) echo "unsupported base: $1" >&2; exit 2 ;;
   esac
@@ -76,6 +76,30 @@ pacman_transaction() {
   if grep -Ei '(^error:|command failed to execute correctly)' "$transaction"; then return 1; fi
 }
 
+# Mint and Pop!_OS as they meet our packages: Ubuntu 26.04 with their name, repository and own system parts.
+derivative() {
+  local own=()
+  case $base in
+    mint)
+      echo 'deb [trusted=yes] http://packages.linuxmint.com adrien main upstream import backport' > /etc/apt/sources.list.d/derivative.list
+      printf 'Package: *\nPin: release o=linuxmint\nPin-Priority: 700\n' > /etc/apt/preferences.d/derivative
+      own=(mintsystem mint-info-cinnamon)
+      sed -i 's/^ID=.*/ID=linuxmint/; s/^ID_LIKE=.*/ID_LIKE="ubuntu debian"/; s/^VERSION_ID=.*/VERSION_ID="27"/' /etc/os-release
+      ;;
+    pop)
+      # Its settings package edits the source under this name, and brings Pop!_OS's own os-release.
+      printf '%s\n' 'Types: deb' 'URIs: http://apt.pop-os.org/release' 'Suites: resolute' 'Components: main' 'Trusted: yes' \
+        > /etc/apt/sources.list.d/pop-os-release.sources
+      printf 'Package: *\nPin: release o=pop-os-release\nPin-Priority: 1001\n' > /etc/apt/preferences.d/derivative
+      own=(pop-default-settings system76-power cosmic-greeter greetd)
+      ;;
+    *) return 0 ;;
+  esac
+  apt_refresh
+  apt-get dist-upgrade -y --allow-downgrades
+  apt-get install -y --no-install-recommends "${own[@]}"
+}
+
 distribution() {
   if [[ $base == arch ]]; then
     pacman-key --init
@@ -83,6 +107,7 @@ distribution() {
     pacman_transaction -Syu --needed python
   else
     apt_refresh
+    derivative
     apt-get install -y --no-install-recommends python3 binutils
   fi
   check snapshot > "$work/distro"
@@ -118,6 +143,7 @@ clean_install() {
   fi
   assert_configured
   check audit --before "$work/distro" --clean
+  [[ $base != pop ]] || dpkg-query -W -f '${db:Status-Status}\n' system76-power | grep -x installed
 }
 
 session_tools() {

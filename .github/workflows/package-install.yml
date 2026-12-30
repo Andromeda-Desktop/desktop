@@ -62,7 +62,7 @@ jobs:
 
   wake:
     needs: install
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !contains(fromJSON('["mint", "pop"]'), inputs.base)
     runs-on: ubuntu-latest
     permissions:
       actions: write
