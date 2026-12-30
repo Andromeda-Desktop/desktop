@@ -17,7 +17,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-pipeline
+  # Only one run waits in a group: a rehearsal must not push out a release, nor a release a rehearsal.
+  group: ${{ github.event_name == 'workflow_dispatch' && !inputs.publish && 'release-rehearsal' || 'release-pipeline' }}
   cancel-in-progress: false
 
 jobs:
