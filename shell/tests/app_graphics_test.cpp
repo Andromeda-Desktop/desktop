@@ -6,6 +6,7 @@
 #include "system/desktop_entry_launch.h"
 #include "system/launch_context.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <gio/gdesktopappinfo.h>
 
@@ -196,7 +197,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(app_graphics) {
   char dir[] = "/tmp/andromeda-app-graphics-XXXXXX";
   TEST_CHECK(mkdtemp(dir) != nullptr);
   const fs::path temp = dir;
@@ -214,4 +215,5 @@ int main() {
   choices(temp / "config");
   launches(temp);
   fs::remove_all(temp);
+  return 0;
 }

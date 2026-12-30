@@ -2,10 +2,11 @@
 #include "i18n/i18n_service.h"
 #include "notification/notification_manager.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 // A pairing question that no open page shows is brought on screen: the page for a pairing the user started, a
 // notification that opens the page for one from outside.
-int main() {
+TEST_MAIN(bluetooth_pairing_notice) {
   i18n::Service::instance().init("en");
   NotificationManager notifications;
   bool shown = false;

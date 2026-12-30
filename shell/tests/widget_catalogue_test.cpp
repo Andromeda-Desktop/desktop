@@ -2,6 +2,7 @@
 #include "shell/desktop/desktop_widget_settings_registry.h"
 #include "shell/desktop_layer/edit/widget_catalogue.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <print>
@@ -118,7 +119,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(widget_catalogue) {
   i18n::Service::instance().init("en");
   testEveryKindHasMetadataAndFactoryType();
   testSearchIgnoresCaseAndAccents();

@@ -2,6 +2,7 @@
 #include "notification/notification_manager.h"
 #include "shell/desktop/cards/focus_card.h"
 #include "shell/desktop/cards/focus_card_model.h"
+#include "tests/test_main.h"
 
 #include <iostream>
 #include <string>
@@ -34,7 +35,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(focus_card_model) {
   // 23:50:00 UTC, so that a run crosses midnight.
   const focus_timer::TimePoint now{std::chrono::seconds{1'774'741'800}};
   bool ok = true;

@@ -23,6 +23,7 @@
 #include "system/gamma_service.h"
 #include "tests/async_file_wait.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
@@ -302,7 +303,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(control_center_quick) {
   const auto dir = std::filesystem::temp_directory_path() / std::format("quick-sheet-{}", getpid());
   std::filesystem::create_directories(dir / "config" / "andromeda" / "shell");
   // Services a test host lacks leave their controls out, so the order is the default's with the ones it has.

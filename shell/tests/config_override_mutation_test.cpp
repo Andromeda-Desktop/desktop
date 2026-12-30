@@ -17,6 +17,7 @@
 #include "scripting/plugin_registry.h"
 #include "tests/async_file_wait.h"
 #include "widgets/placed_widgets.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -61,7 +62,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(config_override_mutation) {
   const std::filesystem::path root =
       std::filesystem::temp_directory_path() / ("noctalia-override-mutation-" + std::to_string(::getpid()));
   removeTree(root);

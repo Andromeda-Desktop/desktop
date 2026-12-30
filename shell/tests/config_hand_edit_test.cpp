@@ -9,6 +9,7 @@
 #include "core/timer_manager.h"
 #include "protocols/async_file_writer.h"
 #include "tests/async_file_wait.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cstdint>
@@ -277,7 +278,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(config_hand_edit) {
   const std::filesystem::path root =
       std::filesystem::temp_directory_path() / ("andromeda-hand-edit-" + std::to_string(::getpid()));
 

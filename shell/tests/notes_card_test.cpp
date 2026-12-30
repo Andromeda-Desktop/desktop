@@ -11,6 +11,7 @@
 #include "render/scene/node.h"
 #include "shell/desktop/cards/notes_card.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/controls/label.h"
 
 #include <algorithm>
@@ -177,7 +178,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(notes_card) {
   i18n::Service::instance().init("en");
   MotionService::instance().setEnabled(false);
   GlSharedContext shared;

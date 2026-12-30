@@ -1,7 +1,8 @@
 #include "notification/one_alert.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
-int main() {
+TEST_MAIN(one_alert) {
   using Side = OneAlert::Side;
   TEST_CHECK(OneAlert::side("droiduin-org.example.chat") == Side::Here);
   TEST_CHECK(OneAlert::side("droiduin-org.example.chat.desktop") == Side::Here);

@@ -3,10 +3,11 @@
 #include "bar/island_lanes.h"
 
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <tuple>
 
-int main() {
+TEST_MAIN(island_lanes) {
   using namespace island_lanes;
   const auto bar = [](Lane start, Lane center, Lane end) {
     BarConfig out;

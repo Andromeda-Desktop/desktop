@@ -1,5 +1,6 @@
 #include "dbus/polkit/polkit_helper_turn.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 
@@ -60,7 +61,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(polkit_helper_turn) {
   testAnAnswerNeedsAnOpenPrompt();
   testTheDeadlineRunsOnlyWhileVerifying();
   testARetryStartsWithoutTheOldDeadline();

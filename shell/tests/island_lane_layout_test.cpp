@@ -1,5 +1,6 @@
 #include "shell/island/island_lane_layout.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <vector>
@@ -151,7 +152,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(island_lane_layout) {
   testBannerPlaceUnderAnOpenCard();
   testPillIsBarWideAtAnyScale();
   testPillHugsItsContent();

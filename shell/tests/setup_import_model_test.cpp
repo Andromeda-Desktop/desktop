@@ -1,5 +1,6 @@
 #include "shell/setup/setup_import_model.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <variant>
 
@@ -157,10 +158,11 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(setup_import_model) {
   theDryRunDecidesTheFirstState();
   partsAndCommandsStartAsTheyShould();
   theOtherModeRunsTheDryRunAgain();
   yourOwnFilesAreAListOfTheirOwn();
   applyingEndsDoneOrFailedAndCanBeTriedAgain();
+  return 0;
 }

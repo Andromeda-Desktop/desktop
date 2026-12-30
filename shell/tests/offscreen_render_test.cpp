@@ -7,12 +7,13 @@
 #include "render/scene/rect_node.h"
 #include "render/scene/wallpaper_node.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdint>
 #include <memory>
 #include <vector>
 
-int main() {
+TEST_MAIN(offscreen_render) {
   constexpr std::uint32_t kSize = 16;
   GlSharedContext shared;
   shared.initializeSurfaceless();

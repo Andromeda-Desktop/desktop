@@ -4,6 +4,7 @@
 #include "config/config_service.h"
 #include "protocols/toml.h"
 #include "wayland/wayland_connection.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -1062,7 +1063,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(config_migration) {
   checkChromeHideMigration();
   checkPluginSourcesMigration();
   checkDockPlaceMigration();

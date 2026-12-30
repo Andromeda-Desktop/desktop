@@ -1,4 +1,5 @@
 #include "system/system_font.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -21,7 +22,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(system_font) {
   const fs::path root = fs::temp_directory_path() / ("system_font_test_" + std::to_string(::getpid()));
   fs::create_directories(root / "gtk-3.0");
   ::setenv("XDG_CONFIG_HOME", root.c_str(), 1);

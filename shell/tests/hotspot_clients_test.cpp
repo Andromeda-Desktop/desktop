@@ -1,5 +1,6 @@
 #include "dbus/network/hotspot_clients.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <arpa/inet.h>
 #include <array>
@@ -88,7 +89,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(hotspot_clients) {
   // Leases: expiry, MAC, address, host name, client id.
   {
     const auto leases = hotspot_clients::parseLeases(

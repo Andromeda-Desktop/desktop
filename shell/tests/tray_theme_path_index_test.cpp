@@ -1,6 +1,7 @@
 #include "core/deferred_call.h"
 #include "system/tray_theme_path_index.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cstdint>
@@ -15,7 +16,7 @@
 
 namespace fs = std::filesystem;
 
-int main() {
+TEST_MAIN(tray_theme_path_index) {
   char tempDir[] = "/tmp/noctalia-tray-theme-path-test-XXXXXX";
   if (mkdtemp(tempDir) == nullptr) {
     std::perror("mkdtemp");
@@ -171,4 +172,5 @@ int main() {
   store.removeListener(idB);
 
   fs::remove_all(root);
+  return 0;
 }

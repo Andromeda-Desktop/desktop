@@ -5,6 +5,7 @@
 #include "dbus/network/vpn_read.h"
 #include "dbus/network/wireguard_config.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -399,7 +400,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(vpn_files) {
   testWireguard();
   testOpenVpn();
   testNamedFiles();

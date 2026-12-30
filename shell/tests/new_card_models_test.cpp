@@ -4,6 +4,7 @@
 #include "shell/desktop/cards/system_card_model.h"
 #include "shell/desktop/cards/world_clock_model.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -84,7 +85,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(new_card_models) {
   ::setenv("TZ", "Asia/Kathmandu", 1);
   ::tzset();
   i18n::Service::instance().init("en");

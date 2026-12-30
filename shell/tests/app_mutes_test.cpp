@@ -1,11 +1,12 @@
 #include "notification/app_mutes.h"
 #include "notification/notification_manager.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <ctime>
 #include <string>
 
-int main() {
+TEST_MAIN(app_mutes) {
   // One app under either name it sends.
   TEST_CHECK(AppMutes::identity("org.telegram.desktop", "Telegram") == "org.telegram");
   TEST_CHECK(AppMutes::identity("Slack.desktop", "slack") == "slack");

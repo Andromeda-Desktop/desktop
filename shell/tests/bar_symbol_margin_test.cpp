@@ -2,6 +2,7 @@
 
 #include "render/text/glyph_ink.h"
 #include "render/text/glyph_registry.h"
+#include "tests/test_main.h"
 
 #include <cmath>
 #include <cstdio>
@@ -21,7 +22,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(bar_symbol_margin) {
   using namespace bar_symbol_margin;
 
   // Whole device pixels, and never less than nothing.

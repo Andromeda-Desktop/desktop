@@ -1,6 +1,7 @@
 #include "compositors/wayland_toplevels.h"
 #include "shell/bar/widgets/taskbar_widget.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -244,7 +245,7 @@ public:
   }
 };
 
-int main() {
+TEST_MAIN(taskbar_widget) {
   TaskbarWidgetTestAccess::checkScopedWindows();
   TaskbarWidgetTestAccess::checkDockModels();
   // Title changes are patched into retained labels and tooltips, never treated as structural.

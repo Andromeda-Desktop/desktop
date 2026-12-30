@@ -1,4 +1,5 @@
 #include "net/uri.h"
+#include "tests/test_main.h"
 
 #include <glib.h>
 
@@ -36,7 +37,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(uri_codec) {
   std::mt19937 rng(0xC17);
   auto pick = [&](std::string_view from) { return from[std::uniform_int_distribution<std::size_t>(0, from.size() - 1)(rng)]; };
   auto len = [&](int most) { return std::uniform_int_distribution<int>(0, most)(rng); };

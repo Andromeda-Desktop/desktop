@@ -1,4 +1,5 @@
 #include "shell/keyboard_layout_label.h"
+#include "tests/test_main.h"
 
 #include <print>
 #include <string>
@@ -16,7 +17,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(keyboard_layout_label) {
   expect(
       formatKeyboardLayoutLabel("German", KeyboardLayoutDisplayMode::Short) == "DE",
       "German layout did not use its short code"

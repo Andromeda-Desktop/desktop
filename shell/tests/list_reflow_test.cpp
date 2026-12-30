@@ -1,13 +1,14 @@
 // A row of the list itself that is gone after a rebuild closes in the new list and then leaves it.
 #include "shell/list_reflow.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
 
-int main() {
+TEST_MAIN(list_reflow) {
   AnimationManager animations;
   ScrollView viewport;
   viewport.setFrameSize(300.0F, 300.0F);

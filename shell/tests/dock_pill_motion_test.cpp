@@ -9,6 +9,7 @@
 #include "render/scene/node.h"
 #include "shell/bar/widgets/dock_pill_motion.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 #include "ui/controls/box.h"
 
 #include <algorithm>
@@ -319,7 +320,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(dock_pill_motion) {
   MotionService::instance().setEnabled(true);
   checkCurve();
   checkHover();

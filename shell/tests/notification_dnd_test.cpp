@@ -1,4 +1,5 @@
 #include "notification/notification_manager.h"
+#include "tests/test_main.h"
 
 #include <iostream>
 #include <string>
@@ -16,7 +17,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(notification_dnd) {
   NotificationManager manager;
   int closeCallbacks = 0;
   int closedEvents = 0;

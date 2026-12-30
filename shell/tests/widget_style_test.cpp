@@ -6,6 +6,7 @@
 #include "shell/desktop/desktop_widget_looks.h"
 #include "shell/desktop_layer/edit/widget_style.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <print>
@@ -144,7 +145,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(widget_style) {
   i18n::Service::instance().init("en");
   testEveryRowHasAName();
   testClockHasEverythingItsModelReads();

@@ -7,6 +7,7 @@
 #include "notification/notification_manager.h"
 #include "tests/async_file_wait.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -70,7 +71,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(alarm_service) {
   const auto root = std::filesystem::temp_directory_path() / ("andromeda-alarm-test-" + std::to_string(::getpid()));
   std::filesystem::remove_all(root);
   std::filesystem::create_directories(root / "state");

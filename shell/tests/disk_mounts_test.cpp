@@ -1,4 +1,5 @@
 #include "system/disk_mounts.h"
+#include "tests/test_main.h"
 
 #include <filesystem>
 #include <fstream>
@@ -19,7 +20,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(disk_mounts) {
   const auto fixture = std::filesystem::temp_directory_path() / ("noctalia-disk-mounts-" + std::to_string(::getpid()));
   {
     std::ofstream out{fixture};

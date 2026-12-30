@@ -1,6 +1,7 @@
 // MotionService follows the compositor's animation.enabled, animation.speed and appearance.reduce_motion as they change.
 #include "render/animation/motion_service.h"
 #include "theme/live_appearance_sync.h"
+#include "tests/test_main.h"
 
 #include <map>
 #include <print>
@@ -20,7 +21,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(live_motion) {
   std::map<std::string, std::string, std::less<>> compositor{
       {"animation.enabled", "false"},
       {"animation.speed", "2.5"},

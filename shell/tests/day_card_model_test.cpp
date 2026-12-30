@@ -1,6 +1,7 @@
 #include "i18n/i18n_service.h"
 #include "shell/desktop/cards/day_card_model.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -279,7 +280,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(day_card_model) {
   zone("UTC");
   i18n::Service::instance().init("en");
   statesWithoutEvents();

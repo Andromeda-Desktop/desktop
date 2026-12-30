@@ -1,6 +1,7 @@
 #include "i18n/i18n_service.h"
 #include "shell/desktop/cards/music_card_model.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cmath>
@@ -145,7 +146,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(music_card_model) {
   i18n::Service::instance().init("en");
   track();
   nextTrackOnTheLargeCard();

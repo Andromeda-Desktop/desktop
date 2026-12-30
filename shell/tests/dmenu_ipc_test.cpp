@@ -8,7 +8,9 @@
 #include "protocols/ipc_channel.h"
 #include "shell/launcher/launcher_panel.h"
 #include "shell/panel/panel_manager.h"
+#include "tests/launcher_panel_test_access.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -20,12 +22,12 @@
 #include <utility>
 #include <vector>
 
-class LauncherPanelTestAccess {
+class LauncherPanelTestAccess::Dmenu {
 public:
   static bool scoped(const LauncherPanel& panel) { return !panel.m_scopedProviderId.empty(); }
 };
 
-int main() {
+TEST_MAIN(dmenu_ipc) {
   using Clock = std::chrono::steady_clock;
   const auto home = std::filesystem::temp_directory_path() / ("dmenu-ipc-" + std::to_string(::getpid()));
   std::filesystem::create_directories(home);
@@ -63,7 +65,7 @@ int main() {
       (void)::poll(fds.data(), static_cast<nfds_t>(fds.size()), 20);
       source.dispatch(fds, start);
       TimerManager::instance().tick();
-      scoped = scoped || LauncherPanelTestAccess::scoped(launcher);
+      scoped = scoped || LauncherPanelTestAccess::Dmenu::scoped(launcher);
       char byte = 0;
       answered = ::recv(client.get(), &byte, 1, MSG_DONTWAIT) == 0;
     }
@@ -72,7 +74,7 @@ int main() {
     for (auto& call : DeferredCall::takePending()) {
       call();
     }
-    TEST_CHECK(!LauncherPanelTestAccess::scoped(launcher));
+    TEST_CHECK(!LauncherPanelTestAccess::Dmenu::scoped(launcher));
   }
   std::error_code ignored;
   std::filesystem::remove_all(home, ignored);

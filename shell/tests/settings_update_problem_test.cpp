@@ -1,5 +1,6 @@
 #include "system/update_problem.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <string_view>
 
@@ -48,7 +49,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(settings_update_problem) {
   testDbusNames();
   testMessages();
   return 0;

@@ -1,5 +1,6 @@
 #include "shell/desktop/clock_model.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <chrono>
 #include <cmath>
@@ -181,7 +182,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(clock_model) {
   useZone("UTC");
   checkHours();
   checkDaylightSaving();

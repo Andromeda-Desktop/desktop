@@ -2,6 +2,7 @@
 // steps, restarts and crashes. Each due open line reminds at least once, twice only after a crash between the
 // notification and the write, and not at all when it was ticked before its time.
 #include "calendar/note_reminders.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <atomic>
@@ -703,7 +704,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(note_reminders) {
   const fs::path base = fs::temp_directory_path() / ("note-reminders-" + std::to_string(getpid()));
   scenarios(base);
   randomly(base);

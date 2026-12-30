@@ -5,6 +5,7 @@
 #include "render/scene/glyph_node.h"
 #include "render/scene/text_node.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <vector>
 
@@ -31,7 +32,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(damage_region) {
   DamageRegion region;
   std::vector<DamageRect> added;
   for (int i = 0; i < 20; ++i) {

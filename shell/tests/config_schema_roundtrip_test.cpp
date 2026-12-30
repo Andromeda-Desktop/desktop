@@ -62,6 +62,7 @@
 #include "wallpaper/wallpaper_settings.h"
 #include "widgets/placed_widgets.h"
 #include "widgets/plugin_setting_specs.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <optional>
@@ -962,7 +963,7 @@ key_source = "automatic"
 
 } // namespace
 
-int main() {
+TEST_MAIN(config_schema_roundtrip) {
   checkIdleActionResolution();
   // Captured from the pre-refactor config_export::serialize for the fully-specified probe
   // bar. Pins byte-identical bar serialization across the schema migration: the

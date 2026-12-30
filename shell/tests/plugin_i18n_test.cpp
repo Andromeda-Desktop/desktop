@@ -2,6 +2,7 @@
 #include "scripting/plugin_api.h"
 #include "scripting/plugin_i18n.h"
 #include "scripting/plugin_registry.h"
+#include "tests/test_main.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -49,7 +50,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(plugin_i18n) {
   const auto root = makeTempDir();
   if (!expect(!root.empty(), "failed to create temp dir")) {
     return 1;

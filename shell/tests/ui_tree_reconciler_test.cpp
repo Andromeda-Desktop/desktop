@@ -23,6 +23,7 @@
 #include "ui/style.h"
 #include "ui/ui_tree.h"
 #include "scripting/ui_tree_reconciler.h"
+#include "tests/test_main.h"
 
 #include <cstdlib>
 #include <optional>
@@ -139,7 +140,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(ui_tree_reconciler) {
   bool ok = true;
   StubRenderer renderer;
 

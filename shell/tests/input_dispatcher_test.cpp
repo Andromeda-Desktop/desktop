@@ -7,6 +7,7 @@
 #include "ui/controls/range_slider.h"
 #include "ui/controls/select.h"
 #include "ui/controls/slider.h"
+#include "tests/test_main.h"
 
 #include <cmath>
 #include <cstdio>
@@ -104,7 +105,7 @@ namespace {
 
 } // namespace
 
-int main() {
+TEST_MAIN(input_dispatcher) {
   bool ok = true;
 
   {

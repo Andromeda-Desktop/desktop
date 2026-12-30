@@ -8,6 +8,7 @@
 #include "shell/desktop/widget_layout.h"
 #include "tests/async_file_wait.h"
 #include "tests/test_check.h"
+#include "tests/test_main.h"
 
 #include <algorithm>
 #include <chrono>
@@ -1066,7 +1067,7 @@ background_opacity = 0.5
 
 } // namespace
 
-int main() {
+TEST_MAIN(widget_layout) {
   checkConversion();
   checkScreenGoneOrRenamed();
   checkScaleAndSmallGrid();
