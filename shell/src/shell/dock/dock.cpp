@@ -1333,7 +1333,7 @@ void Dock::createInstance(const WaylandOutput& output) {
   });
   instance->surface->setPrepareFrameCallback([this, inst](bool needsUpdate, bool needsLayout) {
     assertDockInitialized(m_platform, m_config, m_renderContext);
-    shell::dock::prepareFrame(
+    const bool laidOut = shell::dock::prepareFrame(
         *inst, {.platform = *m_platform, .config = *m_config, .renderContext = *m_renderContext},
         shell::dock::DockInstanceCallbacks{
             .syncModel =
@@ -1345,10 +1345,10 @@ void Dock::createInstance(const WaylandOutput& output) {
         },
         needsUpdate, needsLayout
     );
-    if (needsLayout || needsUpdate) {
+    if (laidOut || needsUpdate) {
       sendWindowRectangles(*inst);
     }
-    if (needsLayout && inst->sceneRoot != nullptr) {
+    if (laidOut && inst->sceneRoot != nullptr) {
       // Its controls get their names for assistive technology, and the keyboard focus hears of new ones.
       shell_focus::markPressables(*inst->sceneRoot, {});
       if (m_rowsChangedCallback) {
@@ -1357,7 +1357,7 @@ void Dock::createInstance(const WaylandOutput& output) {
     }
     // E2E: item rects in surface coordinates, logged when they change.
     static const bool geometry = std::getenv("DESK_DOCK_GEOMETRY") != nullptr;
-    if (geometry && needsLayout) {
+    if (geometry && laidOut) {
       for (std::size_t i = 0; i < inst->items.size() && i < inst->snapshot.items.size(); ++i) {
         if (const InputArea* area = inst->items[i].area; area != nullptr) {
           float x = 0.0F;

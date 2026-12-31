@@ -223,7 +223,8 @@ namespace shell::dock {
     std::function<void(DockInstance&, InputArea*)> itemHover;
   };
 
-  void prepareFrame(
+  // True when the items were laid out: their places, names and focus order may be new.
+  [[nodiscard]] bool prepareFrame(
       DockInstance& instance, DockInstanceDependencies deps, const DockInstanceCallbacks& callbacks, bool needsUpdate,
       bool needsLayout
   );

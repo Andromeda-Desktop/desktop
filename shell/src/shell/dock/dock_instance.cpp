@@ -50,18 +50,18 @@ namespace shell::dock {
 
   } // namespace
 
-  void prepareFrame(
+  bool prepareFrame(
       DockInstance& instance, DockInstanceDependencies deps, const DockInstanceCallbacks& callbacks, bool needsUpdate,
       bool needsLayout
   ) {
     if (instance.surface == nullptr) {
-      return;
+      return false;
     }
 
     const auto width = instance.surface->width();
     const auto height = instance.surface->height();
     if (width == 0 || height == 0) {
-      return;
+      return false;
     }
 
     deps.renderContext.makeCurrent(instance.surface->renderTarget());
@@ -82,13 +82,16 @@ namespace shell::dock {
       if (needsModelRebuild && instance.sceneRoot != nullptr && callbacks.rebuildItems) {
         callbacks.rebuildItems(instance);
         if (instance.awaitingResizeConfigure) {
-          return;
+          return false;
         }
       }
       buildScene(instance, deps, callbacks);
-    } else if (needsUpdate && callbacks.updateVisuals) {
+      return true;
+    }
+    if (needsUpdate && callbacks.updateVisuals) {
       callbacks.updateVisuals(instance);
     }
+    return false;
   }
 
   namespace {
