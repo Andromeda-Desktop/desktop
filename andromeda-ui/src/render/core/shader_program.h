@@ -6,6 +6,7 @@
 #include <functional>
 #include <span>
 #include <string>
+#include <string_view>
 
 // A rounded rectangle that cuts draws, in uniform layout.
 struct ShaderClip {
@@ -13,6 +14,15 @@ struct ShaderClip {
   std::array<float, 4> box{};   // the point of gl_FragCoord (0, 0) in the rectangle, then its width and height
   std::array<float, 4> radii{}; // tl, tr, br, bl
   bool operator==(const ShaderClip&) const = default;
+};
+
+// A positive-sized tile in GL pixel coordinates, with an even origin so derivative quads keep their phase.
+struct ShaderClipTile {
+  int x = 0, y = 0, width = 0, height = 0;
+  [[nodiscard]] bool contains(const ShaderClipTile& other) const noexcept {
+    return x <= other.x && y <= other.y && x + width >= other.x + other.width
+        && y + height >= other.y + other.height;
+  }
 };
 
 class ShaderProgram {
@@ -37,6 +47,8 @@ public:
   // What every program draws from now on lands only inside all of these (kMaxClips at most), with antialiased edges.
   // For blend modes that leave the target alone where the shader writes 0.
   static void setClips(std::span<const ShaderClip> clips);
+  // The same with the textures of a ShaderClipMask that built: the product of more clips than kMaxClips.
+  static void setClipMask(GLuint texture, GLuint lowTexture, const ShaderClipTile& tile, bool es3);
   [[nodiscard]] static bool hasClips() noexcept;
   // Forget the GL name without deleting it. Used after a robust-context reset, when the
   // program is already invalid and no context is current to delete it from.
@@ -59,13 +71,48 @@ private:
   struct ClipUniforms {
     std::uint64_t revision = 0; // of the clips the program holds; 0: none, as after linking
     bool located = false;
+    bool maskLocated = false;
     GLint count = -1;
     GLint axes = -1;
     GLint boxes = -1;
     GLint radii = -1;
+    GLint mask = -1;
+    GLint maskLow = -1;
+    GLint maskTile = -1;
   };
 
   GLuint m_program = 0;
   bool m_takesClips = true;
   mutable ClipUniforms m_clips;
+};
+
+// The overflow mask retains the coverage product across passes in RGBA8 or paired RGBA4 targets.
+// Owns context-local FBOs/VAO; callers must destroy with the owning context current, or abandon on context loss.
+class ShaderClipMask {
+public:
+  ShaderClipMask() = default;
+  ~ShaderClipMask();
+  ShaderClipMask(const ShaderClipMask&) = delete;
+  ShaderClipMask& operator=(const ShaderClipMask&) = delete;
+
+  [[nodiscard]] bool build(std::span<const ShaderClip> clips, const ShaderClipTile& tile, bool es3);
+  [[nodiscard]] GLuint texture() const noexcept { return m_result; }
+  [[nodiscard]] GLuint lowTexture() const noexcept { return m_resultLow; }
+  [[nodiscard]] const ShaderClipTile& tile() const noexcept { return m_tile; }
+  [[nodiscard]] std::string_view error() const noexcept { return m_error; }
+  void releaseImages();
+  void destroy();
+  void abandon() noexcept;
+
+private:
+  ShaderProgram m_program;
+  std::array<GLuint, 4> m_textures{};
+  std::array<GLuint, 4> m_fbos{};
+  GLuint m_vbo = 0;
+  GLuint m_vao = 0;
+  GLuint m_result = 0, m_resultLow = 0;
+  bool m_nibbles = false;
+  int m_width = 0, m_height = 0;
+  ShaderClipTile m_tile;
+  std::string_view m_error;
 };
