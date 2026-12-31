@@ -361,9 +361,7 @@ namespace {
     }
   }
 
-  // Deterministic diagnostic for the known shader clip-depth limit. Kept opt-in until the overflow renderer exists,
-  // so the normal occlusion suite does not acquire a known failure. Run ANDROMEDA_TEST_DEEP_ROUNDED_CLIPS=1
-  // on the render_occlusion test and remove that gate when the production overflow path is implemented.
+  // Opt-in renderer regression; enable ANDROMEDA_TEST_DEEP_ROUNDED_CLIPS=1 until overflow driver coverage is proven.
   bool checkDeepRoundedClipDiagnostic(RenderContext& context, RenderTarget& target) {
     constexpr auto alphaAt = [](const std::vector<std::uint8_t>& pixels, std::size_t x, std::size_t y) {
       return pixels[(y * kSize + x) * 4 + 3];

@@ -69,7 +69,7 @@ prefix = (
     f"#define CORNER_SMOOTHING {smoothing:.4f}\n"
     "#define smooth_rounded_box clip_rounded_box\n" + smooth_glsl
 )
-source = prefix + clip_glsl
+source = prefix + "\n#define CLIP_MASK_SUPPORTED 0\n" + clip_glsl
 base = source[:source.index("void main() {")]
 assert "u_clip_axes[3]" in base, "Update this diagnostic for the new shader clip layout."
 # A coverage product in [0,1] stays float32 across passes, not an alpha8 approximation.
@@ -104,7 +104,7 @@ def body(n):
 oracle_src=base.replace('[3]','[%d]'%maxcount)+'\nvoid main(){float coverage=1.0;\n'+body(maxcount)+'\nunclipped_main();gl_FragColor*=coverage;\n}'
 mask_src=base+packer+'\nvoid main(){float coverage=1.0; if(u_has_previous!=0) coverage=decodeCoverage(texture2D(u_previous, gl_FragCoord.xy/64.0));\n'+body(3)+'\ngl_FragColor=encodeCoverage(coverage);\n}'
 paint_src=base+packer+'\nvoid main(){unclipped_main();gl_FragColor*=decodeCoverage(texture2D(u_previous,gl_FragCoord.xy/64.0));}'
-legacy=make_program(source)
+legacy=make_program(source)  # Force the legacy three-uniform oracle, independent of the candidate overflow branch.
 oracle=make_program(oracle_src)
 mask=make_program(mask_src)
 paint=make_program(paint_src)
