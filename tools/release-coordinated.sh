@@ -103,12 +103,15 @@ for unit in "${units[@]}"; do tags+=("$unit-v$libdesk"); done
       exit 1
     fi
   done
+  missing=()
   for tag in "${tags[@]}"; do
-    if ! git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
-      git push origin "$sha:refs/tags/$tag"
-      git tag "$tag" "$sha"
-    fi
+    git rev-parse -q --verify "refs/tags/$tag" > /dev/null || missing+=("$tag")
   done
+  if ((${#missing[@]})); then
+    # All or none: a refused push leaves no half-tagged version.
+    git push --atomic origin "${missing[@]/#/$sha:refs/tags/}"
+    for tag in "${missing[@]}"; do git tag "$tag" "$sha"; done
+  fi
   "$here/release-publish.sh" "v$core" - "$core"
   for unit in "${units[@]}"; do "$here/release-publish.sh" "$unit-v$libdesk" "$unit" "$libdesk"; done
 
