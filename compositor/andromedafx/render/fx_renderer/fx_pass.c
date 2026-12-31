@@ -3642,15 +3642,15 @@ static bool shadow_mask_fits(const struct fx_framebuffer* buffer, const struct f
 }
 
 // The slot of `key`, or NULL when every slot is in use, or for the first use of a mask that is not `cheap`. `*fill` is
-// set when the slot must be filled before it is read. A new key takes the oldest idle slot whose buffer it fits: a
-// box that changes its size has a new key every frame.
+// set when the slot must be filled before it is read. A box that changes its size has a new key every frame, so a new
+// key first takes an idle slot that one frame alone read and whose buffer it fits.
 static struct fx_shadow_cache*
 shadow_cache_acquire(struct fx_offscreen_buffers* fbos, const struct fx_shadow_key* key, bool cheap, bool* fill) {
   *fill = false;
   const uint64_t frame = fbos->frame;
   struct fx_shadow_cache* entry = NULL;
   struct fx_shadow_cache* oldest = NULL;
-  struct fx_shadow_cache* fitting = NULL;
+  struct fx_shadow_cache* passing = NULL;
   for (size_t i = 0; i < sizeof(fbos->shadows) / sizeof(fbos->shadows[0]) && entry == NULL; i++) {
     struct fx_shadow_cache* e = &fbos->shadows[i];
     if (e->last_used != 0 && memcmp(&e->key, key, sizeof(*key)) == 0) {
@@ -3660,10 +3660,12 @@ shadow_cache_acquire(struct fx_offscreen_buffers* fbos, const struct fx_shadow_k
     if (oldest == NULL || e->last_used < oldest->last_used) {
       oldest = e;
     }
-    if ((e->last_used == 0 || frame - e->last_used > 2)
-        && (fitting == NULL || e->last_used < fitting->last_used)
+    if (!e->held
+        && e->last_used != 0
+        && frame - e->last_used > 2
+        && (passing == NULL || e->last_used < passing->last_used)
         && shadow_mask_fits(e->buffer, key)) {
-      fitting = e;
+      passing = e;
     }
   }
   const bool repeated = entry != NULL && frame != entry->last_used && frame - entry->last_used <= 2;
@@ -3671,9 +3673,12 @@ shadow_cache_acquire(struct fx_offscreen_buffers* fbos, const struct fx_shadow_k
     if (oldest->last_used != 0 && frame - oldest->last_used <= 2) {
       return NULL;
     }
-    entry = fitting != NULL ? fitting : oldest;
+    entry = passing != NULL ? passing : oldest;
     entry->key = *key;
     entry->filled = false;
+    entry->held = false;
+  } else if (frame != entry->last_used) {
+    entry->held = true;
   }
   entry->last_used = frame;
   *fill = !entry->filled;
