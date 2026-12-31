@@ -307,9 +307,48 @@ namespace {
   }
   constexpr float kTerminalMinView = 160.0F; // logical px of file view kept above the terminal pane
   constexpr std::size_t kRecentsMax = 200; // recently-used.xbel from other tools can hold thousands
-  bool isDir(const fs::path& path) {
-    std::error_code ec;
-    return fs::is_directory(path, ec);
+  // What recently-used.xbel lists, the last used first.
+  std::vector<fs::path> recentlyUsed(const std::string& file) {
+    std::vector<fs::path> out;
+    GBookmarkFile* bookmarks = g_bookmark_file_new();
+    if (g_bookmark_file_load_from_file(bookmarks, file.c_str(), nullptr)) {
+      gsize count = 0;
+      gchar** uris = g_bookmark_file_get_uris(bookmarks, &count);
+      // The file keeps entries in the order they were added: newest use first, by visited (else modified) time.
+      std::vector<std::pair<gint64, std::string>> byUse;
+      for (gsize i = 0; i < count; ++i) {
+        GDateTime* visited = g_bookmark_file_get_visited_date_time(bookmarks, uris[i], nullptr);
+        GDateTime* modified = visited == nullptr ? g_bookmark_file_get_modified_date_time(bookmarks, uris[i], nullptr)
+                                                 : nullptr;
+        GDateTime* when = visited != nullptr ? visited : modified;
+        byUse.emplace_back(when != nullptr ? g_date_time_to_unix(when) : 0, uris[i]);
+      }
+      g_strfreev(uris);
+      std::ranges::sort(byUse, std::greater<>{}, &std::pair<gint64, std::string>::first);
+      for (const auto& [when, uri] : byUse) {
+        if (const auto path = uri::pathFromFileUri(uri)) {
+          out.emplace_back(*path);
+        }
+      }
+    }
+    g_bookmark_file_free(bookmarks);
+    return out;
+  }
+
+  // Rows of the paths that are there, at most `most`; absolute names, so a row opens as a path.
+  std::vector<std::shared_ptr<const FileInfo>>
+  rowsOf(const std::vector<fs::path>& paths, std::size_t most, bool folders) {
+    std::vector<std::shared_ptr<const FileInfo>> rows;
+    for (const fs::path& path : paths) {
+      if (rows.size() >= most) {
+        break;
+      }
+      if (auto info = statFile(path); info.has_value() && (folders || !info->isDir)) {
+        info->setNameKeepLabel(path.string());
+        rows.push_back(std::make_shared<const FileInfo>(std::move(*info)));
+      }
+    }
+    return rows;
   }
   // The DCIM folder `here` is or is in, or empty.
   fs::path enclosingDcim(const fs::path& here) {
@@ -2763,40 +2802,39 @@ void FilesWindow::goTrash() {
   loadTrash();
 }
 
+std::function<bool()> FilesWindow::placeRequest() {
+  return [this, ticket = m_placeRead.begin(), pane = m_browser, tab = m_browser->currentTab(), from = location(),
+          listing = m_browser->listingId()] {
+    return m_placeRead.current(ticket) && m_browser == pane && pane->currentTab() == tab && location() == from &&
+           pane->listingId() == listing;
+  };
+}
+
 void FilesWindow::goRecents() {
-  // The shared GTK/Qt recent-files list; entries that no longer exist drop out.
-  FileBrowser::Listing listing{.id = "recents", .title = i18n::tr("files.listing.recents"), .rows = {}, .activatable = true};
-  GBookmarkFile* bookmarks = g_bookmark_file_new();
+  // The shared GTK/Qt recent-files list; entries that no longer exist drop out. One can be on a mount that does not
+  // answer, so workers read the list and then look at its files.
   const std::string file = (fs::path(g_get_user_data_dir()) / "recently-used.xbel").string();
-  if (g_bookmark_file_load_from_file(bookmarks, file.c_str(), nullptr)) {
-    gsize count = 0;
-    gchar** uris = g_bookmark_file_get_uris(bookmarks, &count);
-    // The file keeps entries in the order they were added: newest use first, by visited (else modified) time.
-    std::vector<std::pair<gint64, std::string>> byUse;
-    for (gsize i = 0; i < count; ++i) {
-      GDateTime* visited = g_bookmark_file_get_visited_date_time(bookmarks, uris[i], nullptr);
-      GDateTime* modified = visited == nullptr ? g_bookmark_file_get_modified_date_time(bookmarks, uris[i], nullptr)
-                                               : nullptr;
-      GDateTime* when = visited != nullptr ? visited : modified;
-      byUse.emplace_back(when != nullptr ? g_date_time_to_unix(when) : 0, uris[i]);
-    }
-    g_strfreev(uris);
-    std::ranges::sort(byUse, std::greater<>{}, &std::pair<gint64, std::string>::first);
-    for (const auto& [when, uri] : byUse) {
-      if (listing.rows.size() >= kRecentsMax) {
-        break;
+  BlockingPool::instance().run<std::vector<fs::path>>(
+      m_alive, [file] { return recentlyUsed(file); },
+      [this, wanted = placeRequest()](const std::vector<fs::path>& used) {
+        if (!wanted()) {
+          return;
+        }
+        BlockingPool::instance().run<std::vector<std::shared_ptr<const FileInfo>>>(
+            used, m_alive, [used] { return rowsOf(used, kRecentsMax, false); },
+            [this, wanted](std::vector<std::shared_ptr<const FileInfo>> rows) {
+              if (wanted()) {
+                showRecents(std::move(rows), wanted);
+              }
+            }
+        );
       }
-      const auto path = uri::pathFromFileUri(uri);
-      if (!path) {
-        continue;
-      }
-      if (auto info = statFile(fs::path(*path)); info.has_value() && !info->isDir) {
-        info->setNameKeepLabel(*path); // absolute: the row opens as a path
-        listing.rows.push_back(std::make_shared<const FileInfo>(std::move(*info)));
-      }
-    }
-  }
-  g_bookmark_file_free(bookmarks);
+  );
+}
+
+void FilesWindow::showRecents(std::vector<std::shared_ptr<const FileInfo>> rows, const std::function<bool()>& wanted) {
+  FileBrowser::Listing listing{.id = "recents", .title = i18n::tr("files.listing.recents"), .rows = std::move(rows),
+                               .activatable = true};
   if (m_picker.has_value() || !IndexSearch::available()) {
     m_browser->showListing(std::move(listing));
     return;
@@ -2806,17 +2844,15 @@ void FilesWindow::goRecents() {
   struct Pending {
     FileBrowser::Listing listing;
     int left = 0;
-    fs::path from; // where the browser was: a move before the answers cancels the show
-    std::string fromListing;
   };
   static constexpr std::array<std::string_view, 5> kKinds{"doc", "pdf", "image", "sheet", "slides"};
   static constexpr int kRecentDays = 30;
-  auto pending = std::make_shared<Pending>(Pending{.listing = std::move(listing), .left = static_cast<int>(kKinds.size()),
-                                                          .from = m_browser->location(), .fromListing = m_browser->listingId()});
+  auto pending =
+      std::make_shared<Pending>(Pending{.listing = std::move(listing), .left = static_cast<int>(kKinds.size())});
   const auto cutoff = std::chrono::duration_cast<std::chrono::nanoseconds>(
                           (std::chrono::system_clock::now() - std::chrono::days(kRecentDays)).time_since_epoch()).count();
   for (const std::string_view kind : kKinds) {
-    m_app.index().query({}, kind, [this, pending, cutoff, alive = std::weak_ptr<bool>(m_alive)](
+    m_app.index().query({}, kind, [this, pending, cutoff, wanted, alive = std::weak_ptr<bool>(m_alive)](
                                       const std::string&, std::vector<std::shared_ptr<const FileInfo>> rows) {
       for (auto& row : rows) {
         auto& have = pending->listing.rows;
@@ -2825,8 +2861,7 @@ void FilesWindow::goRecents() {
           have.push_back(std::move(row));
         }
       }
-      if (--pending->left == 0 && !alive.expired() && m_browser->location() == pending->from &&
-          m_browser->listingId() == pending->fromListing) {
+      if (--pending->left == 0 && !alive.expired() && wanted()) {
         kLog.debug("recents {} rows", pending->listing.rows.size());
         m_browser->showListing(std::move(pending->listing));
       }
@@ -2836,14 +2871,16 @@ void FilesWindow::goRecents() {
 
 void FilesWindow::goStarred() {
   // Starred items that are gone (or on a drive that is not mounted) do not show; they stay in the list.
-  FileBrowser::Listing listing{.id = "starred", .title = i18n::tr("files.listing.starred"), .rows = {}, .activatable = true};
-  for (const fs::path& path : m_app.starred().paths()) {
-    if (auto info = statFile(path); info.has_value()) {
-      info->setNameKeepLabel(path.string()); // absolute: the row opens as a path
-      listing.rows.push_back(std::make_shared<const FileInfo>(std::move(*info)));
-    }
-  }
-  m_browser->showListing(std::move(listing));
+  const std::vector<fs::path> starred = m_app.starred().paths();
+  BlockingPool::instance().run<std::vector<std::shared_ptr<const FileInfo>>>(
+      starred, m_alive, [starred] { return rowsOf(starred, starred.size(), true); },
+      [this, wanted = placeRequest()](std::vector<std::shared_ptr<const FileInfo>> rows) {
+        if (wanted()) {
+          m_browser->showListing({.id = "starred", .title = i18n::tr("files.listing.starred"),
+                                  .rows = std::move(rows), .activatable = true});
+        }
+      }
+  );
 }
 
 bool FilesWindow::selectionStarred() const {
@@ -2876,11 +2913,8 @@ bool FilesWindow::selectionPinned() const {
 }
 
 bool FilesWindow::selectionIsFolders() const {
-  const auto paths = selectedPaths();
-  return !paths.empty() && std::ranges::all_of(paths, [](const fs::path& p) {
-    std::error_code ec;
-    return fs::is_directory(p, ec);
-  });
+  const auto rows = m_browser->selectedRows();
+  return !rows.empty() && std::ranges::all_of(rows, [](const auto& row) { return row->isDir; });
 }
 
 void FilesWindow::togglePin() {
@@ -4032,7 +4066,7 @@ bool FilesWindow::terminalFocused() const { return m_terminalOpen && m_terminal 
 
 void FilesWindow::openTerminalHere() {
   const auto paths = selectedPaths();
-  const fs::path dir = paths.size() == 1 && isDir(paths.front()) ? paths.front() : location();
+  const fs::path dir = paths.size() == 1 && selectionIsFolders() ? paths.front() : location();
   if (!openTerminalIn(dir, m_app.loop().wayland().requestActivationToken(m_window.wlSurface(), kTerminalAppId))) {
     showToast(i18n::tr("files.toast.no-terminal"), false);
   }
@@ -4044,9 +4078,9 @@ AdminView* FilesWindow::adminHere() const {
 
 void FilesWindow::openAsAdmin() {
   const auto paths = selectedPaths();
-  openAsAdmin(paths.size() == 1 && isDir(paths.front()) ? paths.front()
-              : adminHere() != nullptr                   ? m_admin->dir()
-                                                         : location());
+  openAsAdmin(paths.size() == 1 && selectionIsFolders() ? paths.front()
+              : adminHere() != nullptr                  ? m_admin->dir()
+                                                        : location());
 }
 
 void FilesWindow::openAsAdmin(const fs::path& dir) {
@@ -4417,8 +4451,10 @@ std::vector<LinkShare::Device> FilesWindow::shareDevices() const {
 void FilesWindow::shareTo(const std::string& deviceId) {
   withCopies(m_browser->selectedPaths(), [this, deviceId](std::vector<fs::path> files, const fs::path& folder) {
     sendToPhone(deviceId, std::move(files), folder.empty() ? std::function<void(bool)>() : [folder](bool) {
-      std::error_code ec;
-      fs::remove_all(folder, ec);
+      BlockingPool::instance().run(folder, [folder] {
+        std::error_code ec;
+        fs::remove_all(folder, ec);
+      });
     });
   });
 }
@@ -4522,12 +4558,19 @@ void FilesWindow::showPhone(const std::string& deviceId) {
             .rebuild = [this] { m_window.requestRebuild(); },
             .open =
                 [this](const fs::path& path) {
-                  std::error_code ec;
-                  if (fs::is_directory(path, ec)) {
-                    m_browser->jump(path);
-                  } else {
-                    m_browser->jump(path.parent_path());
-                  }
+                  // A worker looks whether it is a folder: it can be on a mount that does not answer.
+                  BlockingPool::instance().run<bool>(
+                      path, m_alive,
+                      [path] {
+                        std::error_code ec;
+                        return fs::is_directory(path, ec);
+                      },
+                      [this, path, wanted = placeRequest()](bool folder) {
+                        if (wanted()) {
+                          m_browser->jump(folder ? path : path.parent_path());
+                        }
+                      }
+                  );
                 },
             .quickLook = [this](const fs::path& path) { quickLook(path, false); },
             .sendFiles =

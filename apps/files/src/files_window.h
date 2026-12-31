@@ -304,6 +304,9 @@ public:
   void withCopies(std::vector<std::filesystem::path> paths, std::function<void(std::vector<std::filesystem::path> files, std::filesystem::path folder)> then);
   void makeCopies(std::vector<std::filesystem::path> paths, const std::filesystem::path& folder, photo_copy::Want want,
                   std::function<void(std::vector<std::filesystem::path>)> then);
+  // makeCopies' second half: `paths` are files.
+  void copyFiles(std::vector<std::filesystem::path> paths, const std::filesystem::path& folder, photo_copy::Want want,
+                 std::function<void(std::vector<std::filesystem::path>)> then);
   void saveCopies();
   // Says so once the copies are on the disk.
   void tellCopiesSaved(const std::filesystem::path& folder, const std::vector<std::filesystem::path>& made);
@@ -330,6 +333,9 @@ public:
   void togglePin();
   [[nodiscard]] bool selectionPinned() const;
   [[nodiscard]] bool selectionIsFolders() const;
+  // For a place a worker reads: says whether its click is still the newest and the user stayed where it was made.
+  [[nodiscard]] std::function<bool()> placeRequest();
+  void showRecents(std::vector<std::shared_ptr<const FileInfo>> rows, const std::function<bool()>& wanted);
   // Vaults (FB-VAULT): New Vault sheet, Unlock sheet for a locked vault, Lock from the sidebar eject button.
   void askNewVault(const std::string& name = {});
   void askUnlockVault(const std::string& name);
@@ -512,6 +518,7 @@ private:
   std::vector<TrashItem> m_trash;
   FileBrowser::Listing m_trashListing; // built by loadTrash() while another folder shows
   LatestRequest m_trashRequest;
+  LatestRequest m_placeRead;
   std::vector<std::function<void()>> m_trashThen; // run when the newest Trash read applies
   std::vector<service_menus::Action> m_serviceActions; // the last item menu's Actions rows
   std::vector<service_menus::Script> m_scripts; // of the item menu that is open
