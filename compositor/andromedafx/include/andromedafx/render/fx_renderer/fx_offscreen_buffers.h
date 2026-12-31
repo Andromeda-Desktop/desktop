@@ -111,6 +111,7 @@ struct fx_offscreen_buffers {
     } key;
     struct fx_framebuffer* buffer;
     bool filled;
+    bool held; // read in more than one frame: not one step of a size that changes
     uint64_t last_used; // frame
   } shadows[32];
   // The outline of role glass by its shape (glass.frag), drawn once: the band along an edge costs ten times the face,

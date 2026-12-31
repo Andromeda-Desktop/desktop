@@ -8,6 +8,7 @@
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_row_pieces.h"
 #include "shell/settings/settings_selection_style.h"
+#include "tokens/settings.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
@@ -23,7 +24,7 @@
 namespace settings {
   namespace {
 
-    constexpr float kFieldWidth = 240.0F;
+    const float& kFieldWidth = Tokens::componentSettingsProxyFieldWidth;
     constexpr float kDisc = 32.0F;
     constexpr std::size_t kFirstNetworks = 8;
 

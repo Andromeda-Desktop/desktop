@@ -1,6 +1,8 @@
 // Writes a document with libqpdf's C++ writer: its C interface cannot carry a lock over from another file.
 
 #include <qpdf/Buffer.hh>
+#include <qpdf/Pl_Flate.hh>
+#include <qpdf/Pl_RunLength.hh>
 #include <qpdf/QPDF.hh>
 #include <qpdf/QPDFWriter.hh>
 #include <qpdf/qpdf-c.h>
@@ -19,6 +21,12 @@ namespace {
     return out;
   }
 } // namespace
+
+// The most one stream may unpack to, for every document of this process; past it, reading that stream fails.
+extern "C" void andromeda_pdf_limit(unsigned long long bytes) {
+  Pl_Flate::memory_limit(bytes);
+  Pl_RunLength::setMemoryLimit(bytes);
+}
 
 // `locked`: a file whose lock the new one gets, or null. `password`: an AES-256 lock of its own, or null.
 // Returns malloc memory in `out` and its length, or null and malloc text in `error`.

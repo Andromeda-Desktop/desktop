@@ -32,6 +32,7 @@ extern "C" {
 #include "scene/border_rect.h"
 #include "scene/buffer_copy.h"
 #include "scene/scene_layers.h"
+#include "scene/update_batch.h"
 #include "surface/client_protocols.h"
 #include "surface/dsk_surface.h"
 #include "view/close_snapshots.h"
@@ -1864,14 +1865,18 @@ namespace andromeda {
   }
 
   void LayerSurface::handleCommit() {
-    updateBlur();
-    // dsk_surface_v1 state applied on this commit: show set values now, and run the frame loop for animations.
-    if (const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
-        dsk != nullptr && dsk->state(m_layerSurface->surface) != nullptr) {
-      applySurfaceMotion();
-      applyFadeAlpha();
-      if (Output* out = hasActiveAnimations() ? output() : nullptr) {
-        out->requestTick();
+    {
+      // A panel is many glass and shadow nodes: one visibility pass for all of them.
+      const SceneUpdateBatch batch(m_model.layers.scene());
+      updateBlur();
+      // dsk_surface_v1 state applied on this commit: show set values now, and run the frame loop for animations.
+      if (const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
+          dsk != nullptr && dsk->state(m_layerSurface->surface) != nullptr) {
+        applySurfaceMotion();
+        applyFadeAlpha();
+        if (Output* out = hasActiveAnimations() ? output() : nullptr) {
+          out->requestTick();
+        }
       }
     }
     if (m_layerSurface->initial_commit) {

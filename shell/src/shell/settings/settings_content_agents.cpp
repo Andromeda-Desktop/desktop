@@ -10,6 +10,7 @@
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_when.h"
 #include "time/time_format.h"
+#include "tokens/agents.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/image.h"
@@ -31,7 +32,7 @@ namespace settings {
     constexpr std::string_view kCommand = "andromeda mcp";
     constexpr std::size_t kSessionsShown = 8;
     constexpr std::size_t kStepsShown = 50;
-    constexpr float kLiveWidth = 224.0F;
+    const float& kLiveWidth = Tokens::componentAgentsSettingsLiveWidth;
     constexpr float kRowPicture = 56.0F;
     constexpr float kPictureRatio = 300.0F / 480.0F;
 
@@ -403,7 +404,7 @@ namespace settings {
       const float scale = ctx.scale;
       auto out = ui::column({.align = FlexAlign::Start, .gap = Tokens::spaceP4 * scale});
       out->addChild(line(std::move(caption), Tokens::typeFootnote.size * scale, ColorRole::Label2));
-      constexpr float kWidth = 288.0F;
+      const float& kWidth = Tokens::componentAgentsSettingsPictureWidth;
       auto screen = frame(kWidth, scale);
       screen->addChild(ctx.picture(file, kWidth * scale, kWidth * kPictureRatio * scale));
       out->addChild(std::move(screen));

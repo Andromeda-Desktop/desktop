@@ -1064,6 +1064,7 @@ _noctalia_source_paths = [
   'src/shell/desktop_layer/desktop_icons.cpp',
   'src/system/screen_time_service.cpp',
   'src/system/app_opened.cpp',
+  'src/system/cache_limits.cpp',
   'src/shell/activity/activity_window.cpp',
   'src/shell/activity/activity_table.cpp',
   'src/shell/activity/activity_inspector.cpp',
@@ -2267,6 +2268,7 @@ if build_tests
       'battery_tone',
       'battery_warning_threshold',
       'brightness_schedule',
+      'cache_limits',
       'cpu_freq',
       'cpu_stat',
       'cpu_temp_sensor',
@@ -2679,6 +2681,16 @@ if build_tests
     args: [_desk_ui_sp.get_variable('desk_test_symbol_clashes'), find_program('nm').full_path()] + _group_test_exes,
     timeout: 120,
   )
+
+  # Greeter mode's client of greetd is in no test library.
+  greetd_client_test_exe = executable('greetd_client_test',
+    sources: files('tests/greetd_client_test.cpp', 'src/greeter/greetd_client.cpp'),
+    include_directories: _noctalia_inc,
+    dependencies: [desk_ui_dep, desk_system_dep, nlohmann_dep],
+    cpp_args: _noctalia_cpp_args,
+    override_options: ['b_ndebug=false'],
+  )
+  test('greetd_client', greetd_client_test_exe)
 
   fake_nvml = shared_library('nvidia-ml',
     sources: files('tests/system_monitor_sleep/fake_nvml.cpp'),

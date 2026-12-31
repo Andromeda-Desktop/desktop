@@ -70,6 +70,9 @@ struct quad_shader {
 
 bool link_quad_program(struct quad_shader* shader, bool clip);
 
+// The smallest color array a gradient program is linked for.
+#define GRADIENT_MIN_COLORS 16
+
 struct quad_grad_shader {
   int max_len;
 
@@ -488,5 +491,7 @@ struct glass_shader {
 // Links the recorded variant if it has no program yet; a failed link is logged once and never retried.
 bool ensure_glass_program(struct glass_shader* shader);
 bool fill_glass_program(struct glass_shader* shader);
+// The programs that link at their first draw: gradients, the output transform and the perspective shadow.
+bool fill_rare_programs(void);
 
 #endif

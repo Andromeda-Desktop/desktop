@@ -7,7 +7,10 @@
 #include "dbus/network/network_secret_agent.h"
 #include "dbus/system_bus.h"
 
+#include <algorithm>
+#include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -15,6 +18,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <random>
 #include <sdbus-c++/sdbus-c++.h>
 #include <string>
 #include <thread>
@@ -174,6 +178,166 @@ namespace {
     run<FakeNetworkManager>(bus, nullptr, [] { return false; }, 100ms);
   }
 
+  // NetworkManager's requests and cancels, the user's answers and NetworkManager restarts in random order.
+  void networkManagerRandomOrder(SystemBus& bus) {
+    using Settings = std::map<std::string, std::map<std::string, sdbus::Variant>>;
+    constexpr auto kAgent = "org.freedesktop.NetworkManager.SecretAgent";
+    constexpr auto kNoSecrets = "org.freedesktop.NetworkManager.SecretManager.NoSecrets";
+    constexpr auto kUserCanceled = "org.freedesktop.NetworkManager.SecretManager.UserCanceled";
+    const std::array<sdbus::ObjectPath, 2> paths{
+        sdbus::ObjectPath{"/org/freedesktop/NetworkManager/Settings/1"},
+        sdbus::ObjectPath{"/org/freedesktop/NetworkManager/Settings/2"},
+    };
+    const std::array<std::string, 5> settings{"vpn", "wireguard", "802-11-wireless-security", "802-1x", "gsm"};
+
+    auto manager = std::make_unique<FakeNetworkManager>(0);
+    NetworkSecretAgent agent(bus);
+    std::uint64_t shown = 0; // the id of the request on screen; 0 after its end
+    agent.setRequestCallback([&shown](const NetworkSecretAgent::SecretRequest* request) {
+      shown = request != nullptr ? request->id : 0;
+    });
+    run(bus, manager.get(), [&] { return !manager->registered.empty(); });
+    const sdbus::ServiceName agentName = bus.connection().getUniqueName();
+    const auto proxyOf = [&agentName](FakeNetworkManager& from) {
+      return sdbus::createProxy(
+          *from.connection, agentName, sdbus::ObjectPath{"/org/freedesktop/NetworkManager/SecretAgent"}
+      );
+    };
+    auto proxy = proxyOf(*manager);
+
+    // Twice: the agent has then read all NetworkManager sent, and NetworkManager all the agent sent back.
+    const auto roundTrip = [&] {
+      for (int i = 0; i < 2; ++i) {
+        bool pong = false;
+        proxy->callMethodAsync("Ping")
+            .onInterface("org.freedesktop.DBus.Peer")
+            .uponReplyInvoke([&pong](std::optional<sdbus::Error> /*error*/) { pong = true; });
+        const auto end = std::chrono::steady_clock::now() + 5s;
+        while (!pong && std::chrono::steady_clock::now() < end) {
+          bus.processPendingEvents();
+          while (manager->connection->processPendingEvent()) {
+          }
+          std::this_thread::sleep_for(20us);
+        }
+        CHECK(pong);
+      }
+    };
+
+    struct Prompt {
+      std::size_t call;
+      std::size_t path;
+      std::string setting;
+      std::uint64_t id;
+    };
+    std::optional<Prompt> open;
+    std::uint64_t lastId = 0;
+    // Per GetSecrets call: empty while unanswered, else the setting it filled or the error name.
+    std::vector<std::string> replies;
+    std::vector<std::string> expected;
+    const auto finish = [&](std::string reply) {
+      if (open.has_value()) {
+        expected[open->call] = std::move(reply);
+        open.reset();
+      }
+    };
+
+    for (std::uint32_t seed = 1; seed <= 4; ++seed) {
+      std::mt19937 rng(seed);
+      for (int step = 0; step < 250; ++step) {
+        const std::size_t path = rng() % paths.size();
+        // VPN settings more often, so prompts meet cancels and answers.
+        const std::string setting = settings[(rng() & 1U) != 0 ? rng() % 2 : rng() % settings.size()];
+        switch (rng() % 8) {
+        case 0:
+        case 1:
+        case 2: {
+          const std::size_t call = replies.size();
+          replies.emplace_back();
+          expected.emplace_back();
+          const std::uint32_t flags = rng() % 8 == 0 ? 0U : 1U;
+          proxy->callMethodAsync("GetSecrets")
+              .onInterface(kAgent)
+              .withArguments(
+                  Settings{{"connection", {{"id", sdbus::Variant{std::string{"work"}}}}}}, paths[path], setting,
+                  std::vector<std::string>{}, flags
+              )
+              .uponReplyInvoke([&replies, call](std::optional<sdbus::Error> error, const Settings& secrets) {
+                replies[call] = error.has_value() ? std::string{error->getName()}
+                    : secrets.size() == 1         ? secrets.begin()->first
+                                                  : std::string{"no setting"};
+              });
+          if (flags == 0U) {
+            expected[call] = kNoSecrets;
+          } else if (setting == "802-11-wireless-security" || setting == "802-1x") {
+            expected[call] = kUserCanceled;
+          } else if ((setting != "vpn" && setting != "wireguard") || open.has_value()) {
+            expected[call] = kNoSecrets;
+          } else {
+            open = Prompt{.call = call, .path = path, .setting = setting, .id = ++lastId};
+          }
+          break;
+        }
+        case 3:
+          proxy->callMethodAsync("CancelGetSecrets")
+              .onInterface(kAgent)
+              .withArguments(paths[path], setting)
+              .uponReplyInvoke([](std::optional<sdbus::Error> error) { CHECK(!error.has_value()); });
+          if (open.has_value() && open->path == path && open->setting == setting) {
+            finish(kUserCanceled);
+          }
+          break;
+        case 4:
+          agent.submit({"secret"});
+          if (open.has_value()) {
+            finish(open->setting);
+          }
+          break;
+        case 5:
+          agent.cancel();
+          finish(kUserCanceled);
+          break;
+        case 6:
+          if (rng() % 8 == 0) {
+            auto left = std::move(manager);
+            auto leftProxy = std::move(proxy);
+            left->connection->releaseName(sdbus::ServiceName{"org.freedesktop.NetworkManager"});
+            manager = std::make_unique<FakeNetworkManager>(0);
+            proxy = proxyOf(*manager);
+            finish(kUserCanceled);
+            run(bus, manager.get(), [&] { return !manager->registered.empty(); });
+            CHECK(!manager->registered.empty());
+            roundTrip();
+            // The one that left still gets the answer to its open request.
+            while (left->connection->processPendingEvent()) {
+            }
+          }
+          break;
+        default:
+          break;
+        }
+        const int failures = gFailed;
+        roundTrip();
+        const NetworkSecretAgent::SecretRequest* request = agent.pendingRequest();
+        CHECK((request != nullptr) == open.has_value());
+        CHECK((request != nullptr ? request->id : 0) == (open.has_value() ? open->id : 0));
+        CHECK(shown == (open.has_value() ? open->id : 0));
+        CHECK(replies == expected);
+        if (gFailed != failures) {
+          std::fprintf(stderr, "seed %u step %d\n", seed, step);
+          return;
+        }
+      }
+    }
+    agent.cancel();
+    finish(kUserCanceled);
+    roundTrip();
+    CHECK(replies == expected);
+    CHECK(std::ranges::count(replies, std::string{}) == 0);
+    // It leaves first: the agent's last call would wait for an answer of this thread.
+    manager->connection->releaseName(sdbus::ServiceName{"org.freedesktop.NetworkManager"});
+    roundTrip();
+  }
+
 } // namespace
 
 int main() {
@@ -181,6 +345,7 @@ int main() {
   auto iwd = std::make_unique<FakeIwd>(1);
   SystemBus bus;
   networkManagerRestarts(bus);
+  networkManagerRandomOrder(bus);
   IwdService service(bus);
   service.setSecretAgent(std::make_unique<IwdSecretAgent>(bus));
 

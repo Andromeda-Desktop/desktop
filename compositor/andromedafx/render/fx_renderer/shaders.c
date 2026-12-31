@@ -11,6 +11,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 #include <andromedafx/types/fx/clipped_region.h>
 #include <wlr/util/log.h>
@@ -135,6 +137,19 @@ static GLuint program_from_binary(GLenum format, const void* blob, GLsizei size)
   return prog;
 }
 
+// Counts as use for the shell's cache limits, also where the file system records no access times (noatime).
+static void program_cache_used(int fd) {
+  struct stat st;
+  if (fstat(fd, &st) != 0) {
+    return;
+  }
+  const time_t last = st.st_atime > st.st_mtime ? st.st_atime : st.st_mtime;
+  const struct timespec times[2] = {{.tv_nsec = UTIME_NOW}, {.tv_nsec = UTIME_OMIT}};
+  if (time(NULL) - last > 24 * 60 * 60 && futimens(fd, times) != 0) {
+    wlr_log_errno(WLR_DEBUG, "Cannot set the access time of a cached program");
+  }
+}
+
 static GLuint program_cache_load(const char* path) {
   FILE* f = fopen(path, "rb");
   if (!f) {
@@ -153,6 +168,7 @@ static GLuint program_cache_load(const char* path) {
       blob = NULL;
     }
   }
+  program_cache_used(fileno(f));
   fclose(f);
   if (!blob) {
     return 0;
@@ -945,6 +961,24 @@ bool fill_glass_program(struct glass_shader* shader) {
   link_glass_program(&scratch);
   fill_only = false;
   glDeleteProgram(scratch.program);
+  return true;
+}
+
+bool fill_rare_programs(void) {
+  struct quad_grad_shader grad = {0};
+  struct quad_grad_round_shader grad_round = {0};
+  struct output_shader output = {0};
+  struct box_shadow_persp_shader persp = {0};
+  fill_only = true;
+  link_quad_grad_program(&grad, GRADIENT_MIN_COLORS);
+  link_quad_grad_round_program(&grad_round, GRADIENT_MIN_COLORS);
+  link_output_program(&output);
+  link_box_shadow_persp_program(&persp);
+  fill_only = false;
+  glDeleteProgram(grad.program);
+  glDeleteProgram(grad_round.program);
+  glDeleteProgram(output.program);
+  glDeleteProgram(persp.program);
   return true;
 }
 
