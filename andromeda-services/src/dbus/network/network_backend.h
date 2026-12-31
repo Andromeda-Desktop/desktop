@@ -38,6 +38,9 @@ public:
   [[nodiscard]] const std::vector<VpnConnectionInfo>& vpnConnections() const noexcept override {
     return current().vpnConnections();
   }
+  [[nodiscard]] const std::vector<SavedNetwork>& savedNetworks() const noexcept override {
+    return current().savedNetworks();
+  }
   void requestScan() override { current().requestScan(); }
   void checkInternet() override { current().checkInternet(); }
   void setHeldByPage(bool held) override { current().setHeldByPage(held); }

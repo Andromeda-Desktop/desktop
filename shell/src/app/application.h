@@ -135,6 +135,7 @@ class BrightnessModule;
 class HooksModule;
 class NightLightModule;
 class NotesModule;
+class ProxyModule;
 class ScreenTimeModule;
 class KeyboardBacklightService;
 class DebugService;
@@ -513,6 +514,7 @@ private:
   NightLightModule* m_nightLightModule = nullptr;
   BrightnessModule* m_brightnessModule = nullptr;
   NotesModule* m_notesModule = nullptr;
+  ProxyModule* m_proxyModule = nullptr;
   scripting::PluginServiceHost m_pluginServiceHost{m_scriptApi, &m_httpClient, &clipboardService(), &m_fileWatcher};
   std::optional<IdleActionRequest> m_sleepAfterTimers;
   RefusedSleep m_refusedSleep;

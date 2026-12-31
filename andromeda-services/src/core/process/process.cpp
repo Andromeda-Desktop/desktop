@@ -8,6 +8,7 @@
 #include "core/sys/sys.h"
 #include "dbus/bus_thread.h"
 #include "protocols/heap.h"
+#include "protocols/relay_proxy.h"
 #include "protocols/xdg_dirs.h"
 #include "util/string_utils.h"
 
@@ -562,6 +563,8 @@ namespace {
       return false;
     }
 
+    // Read before the fork: the child cannot take the lock.
+    const auto relayEnv = process::relayProxyEnv(process::relayProxy());
     const pid_t intermediate = ::fork();
     if (intermediate < 0) {
       closePipe(execStatusPipe);
@@ -671,6 +674,7 @@ namespace {
     }
 
     attachStdioToDevNull();
+    applyEnvOverrides(relayEnv);
 
     std::vector<char*> argv = makeArgv(args);
 
@@ -834,8 +838,13 @@ namespace {
     if (manager == nullptr) {
       return Refused;
     }
-    auto launched =
-        process::zygote::launch("appd", {.argv = args, .workingDir = workingDir, .activationToken = activationToken});
+    auto launched = process::zygote::launch(
+        "appd",
+        {.argv = args,
+         .workingDir = workingDir,
+         .activationToken = activationToken,
+         .relayProxy = process::relayProxy()}
+    );
     if (launched.outcome != Started) {
       return launched.outcome;
     }
@@ -955,7 +964,38 @@ namespace {
   }
 } // namespace
 
+namespace {
+  std::mutex g_relayProxyMutex;
+  std::string g_relayProxy;
+
+  process::RunOptions withRelayProxy(process::RunOptions options) {
+    std::vector<process::EnvOverride> env = process::relayProxyEnv(process::relayProxy());
+    // The caller's own variables come last and win.
+    env.insert(env.end(), options.env.begin(), options.env.end());
+    options.env = std::move(env);
+    return options;
+  }
+} // namespace
+
 namespace process {
+
+  void setRelayProxy(std::string address) {
+    const std::scoped_lock lock(g_relayProxyMutex);
+    g_relayProxy = std::move(address);
+  }
+
+  std::string relayProxy() {
+    const std::scoped_lock lock(g_relayProxyMutex);
+    return g_relayProxy;
+  }
+
+  std::vector<EnvOverride> relayProxyEnv(const std::string& address) {
+    std::vector<EnvOverride> env;
+    for (auto& [name, value] : relay_proxy::environment(address)) {
+      env.push_back({name, std::move(value)});
+    }
+    return env;
+  }
 
   std::optional<std::string> resolvePrivilegeEscalator() {
     if (commandExists("run0")) {
@@ -1542,7 +1582,7 @@ namespace process {
   bool runShell(const std::string& command) { return !command.empty() && runAsync(shellArgv(command)); }
 
   bool runShell(const std::string& command, RunCallbacks callbacks, RunOptions options) {
-    return !command.empty() && runAsync(shellArgv(command), std::move(callbacks), std::move(options));
+    return !command.empty() && runAsync(shellArgv(command), std::move(callbacks), withRelayProxy(std::move(options)));
   }
 
   std::optional<int> launchDetachedTracked(const std::vector<std::string>& args) {
@@ -1658,7 +1698,7 @@ namespace process {
     if (command.empty()) {
       return {-1, {}, {}};
     }
-    return runSyncProcess(shellArgv(command), options);
+    return runSyncProcess(shellArgv(command), withRelayProxy(options));
   }
 
   bool launchFirstAvailable(std::initializer_list<std::initializer_list<const char*>> commandVariants) {

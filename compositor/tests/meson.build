@@ -101,6 +101,7 @@ unit_tests = [
   ['surface-motion', ['unit/surface_motion.cpp'], [andromeda_core_dep]],
   ['tracker-motion', ['unit/tracker_motion.cpp'], [andromeda_core_dep]],
   ['application-scope', ['unit/application_scope.cpp'], [andromeda_core_dep], [], ['-Wl,--wrap=andromedaCloseRange']],
+  ['relay-proxy', ['unit/relay_proxy.cpp'], [andromeda_core_dep]],
   ['shader-source', ['unit/shader_source.cpp'], []],
   ['effects', ['unit/effects.cpp'], []],
   ['effect-selection', ['unit/effect_selection.cpp'], []],

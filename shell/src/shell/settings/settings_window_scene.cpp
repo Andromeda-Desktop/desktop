@@ -66,6 +66,7 @@
 #include "shell/settings/android_model.h"
 #include "shell/settings/bar_shown_lanes.h"
 #include "shell/settings/printers_model.h"
+#include "shell/settings/proxy_page.h"
 #include "shell/settings/settings_alert.h"
 #include "shell/settings/settings_bar_management.h"
 #include "shell/settings/settings_content.h"
@@ -1097,6 +1098,9 @@ void SettingsWindow::releaseHiddenParts() {
   }
   if (!pageHasPart("network") && m_vpnPage != nullptr) {
     m_vpnPage->hide();
+  }
+  if (!pageHasPart("network") && m_proxyPage != nullptr) {
+    m_proxyPage->hide();
   }
   if (!pageHasPart("agents") && m_agents != nullptr) {
     m_agents->hide();

@@ -17,7 +17,7 @@
 namespace process::zygote {
 
   namespace {
-    constexpr std::string_view kMagic = "andromeda-zygote-3";
+    constexpr std::string_view kMagic = "andromeda-zygote-4";
     constexpr std::string_view kLaunch = "launch";
     constexpr std::string_view kStatus = "status";
     // Less than the client's 1 s wait, so a child forked before the deadline is reported before the client gives up.
@@ -76,6 +76,7 @@ namespace process::zygote {
     field(std::to_string(request.deadline.time_since_epoch().count()));
     field(request.workingDir);
     field(request.activationToken);
+    field(request.relayProxy);
     for (const auto& arg : request.argv) {
       field(arg);
     }
@@ -100,7 +101,8 @@ namespace process::zygote {
       return StatusQuery{.id = std::move(fields[2])};
     }
     std::chrono::steady_clock::rep deadline = 0;
-    if (fields[1] != kLaunch || fields.size() < 7
+    if (fields[1] != kLaunch
+        || fields.size() < 8
         || std::from_chars(fields[3].data(), fields[3].data() + fields[3].size(), deadline).ec != std::errc{}) {
       return std::nullopt;
     }
@@ -109,7 +111,8 @@ namespace process::zygote {
     request.deadline = std::chrono::steady_clock::time_point(std::chrono::steady_clock::duration(deadline));
     request.workingDir = std::move(fields[4]);
     request.activationToken = std::move(fields[5]);
-    request.argv.assign(std::make_move_iterator(fields.begin() + 6), std::make_move_iterator(fields.end()));
+    request.relayProxy = std::move(fields[6]);
+    request.argv.assign(std::make_move_iterator(fields.begin() + 7), std::make_move_iterator(fields.end()));
     return request;
   }
 

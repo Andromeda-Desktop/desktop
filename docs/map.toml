@@ -826,6 +826,15 @@ build = "shell"
 notes = "VpnPage holds what the page is doing (choosing, reading, scanning, reviewing, checking); the content files only draw it. The work is behind VpnSetup in andromeda-services."
 
 [[feature]]
+name = "proxy page"
+keywords = ["proxy", "add proxy", "pac file", "setup file", "socks proxy", "proxy settings"]
+module = "shell"
+entry = ["shell/src/shell/settings/proxy_page.h", "shell/src/shell/settings/settings_content_proxy.cpp", "shell/src/app/modules/proxy_module.h", "andromeda-services/src/dbus/andromeda/proxy_service.h"]
+test = "shell/tests/settings_proxy_test.cpp"
+build = "shell"
+notes = "andromeda-proxy (system/crates) keeps the list; ProxyService repeats its state and ProxyPage holds only what the user entered. Apps get the relay's address by one rule (protocol/relay_proxy.h): the shell's through process::relayProxyEnv, the compositor's from the relay's address file at each start (compositor/src/core/relay_env.h)."
+
+[[feature]]
 name = "settings search"
 keywords = ["settings search", "find setting", "search settings"]
 module = "shell"

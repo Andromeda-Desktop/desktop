@@ -38,6 +38,7 @@ public:
   [[nodiscard]] const std::vector<VpnConnectionInfo>& vpnConnections() const noexcept override {
     return m_vpnConnections;
   }
+  [[nodiscard]] const std::vector<SavedNetwork>& savedNetworks() const noexcept override { return m_noProfiles; }
 
   void requestScan() override;
 
@@ -91,6 +92,7 @@ private:
   NetworkState m_state;
   std::vector<AccessPointInfo> m_accessPoints;
   const std::vector<VpnConnectionInfo> m_vpnConnections; // always empty
+  const std::vector<SavedNetwork> m_noProfiles;
   bool m_hasStateSnapshot = false;
   std::optional<bool> m_wirelessEnabledOverride;
   ChangeCallback m_changeCallback;

@@ -32,6 +32,7 @@
 #include "widgets/font_family_catalog.h"
 #include "shell/settings/keybind_recorder.h"
 #include "shell/settings/printers_model.h"
+#include "shell/settings/proxy_page.h"
 #include "shell/settings/settings_alert.h"
 #include "shell/settings/settings_content_plugins.h"
 #include "shell/settings/settings_dialog_presenter.h"
@@ -914,6 +915,7 @@ void SettingsWindow::destroyWindow() {
   }
   m_sceneRoot.reset();
   m_vpnPage.reset();
+  m_proxyPage.reset();
   m_vpnDropping = false;
   if (DragAndDrop* dnd = m_surface != nullptr ? m_wayland->dragAndDrop() : nullptr; dnd != nullptr) {
     dnd->clearTarget(m_surface->wlSurface());
@@ -1005,6 +1007,7 @@ void SettingsWindow::prepareFrame(bool needsUpdate, bool needsLayout) {
   if (needsUpdate) {
     UiPhaseScope updatePhase(UiPhase::Update);
     updateAgentAtWork(renderer);
+    updateProxyPage();
   }
 
   // Rebuild the entire scene only on first build or when something explicitly

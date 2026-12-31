@@ -79,6 +79,7 @@ class SessionBus;
 class Box;
 class EasyEffectsService;
 class BluetoothService;
+class ProxyService;
 class AgentsModel;
 class AndroidModel;
 class PrintersModel;
@@ -141,6 +142,7 @@ namespace setup {
 }
 
 namespace settings {
+  class ProxyPage;
   class VpnPage;
   class SettingsDialogPresenter;
   struct SettingsAndroidContext;
@@ -266,6 +268,9 @@ public:
     m_bluetoothProvider = std::move(bluetooth);
   }
   void setHotspotProvider(std::function<NmHotspot*()> hotspot) { m_hotspotProvider = std::move(hotspot); }
+  void setProxyProvider(std::function<ProxyService*()> proxy) { m_proxyProvider = std::move(proxy); }
+  // The proxy service's state changed, or it came or left.
+  void onProxyChanged();
   void setBluetoothAgentProvider(std::function<BluetoothAgent*()> agent) { m_bluetoothAgentProvider = std::move(agent); }
   // EasyEffects profiles (null without it) and a short sound on the output in use, for the Sound page.
   void setSoundExtras(std::function<EasyEffectsService*()> effects, std::function<void()> testSound) {
@@ -537,6 +542,8 @@ private:
   void syncPageHolds();
   void addNetworkContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   [[nodiscard]] settings::VpnPage& vpnPage();
+  [[nodiscard]] settings::ProxyPage& proxyPage();
+  void updateProxyPage();
   void attachDropTarget();
   [[nodiscard]] bool takesVpnDrop() const;
   void setVpnDropping(bool dropping);
@@ -910,6 +917,8 @@ private:
   // Created when the Network page first shows.
   std::unique_ptr<settings::VpnPage> m_vpnPage;
   bool m_vpnDropping = false; // A file is dragged over a page that takes it.
+  std::function<ProxyService*()> m_proxyProvider;
+  std::unique_ptr<settings::ProxyPage> m_proxyPage;
   std::function<PipeWireService*()> m_audioProvider;
   std::function<BrightnessService*()> m_brightnessProvider;
   std::function<MprisService*()> m_mprisProvider;

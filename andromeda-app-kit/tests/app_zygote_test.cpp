@@ -58,10 +58,14 @@ namespace {
     text.initialize(nullptr, nullptr);
     const auto unseenSize = text.measureFont(1.0F, 31.0F);
     const auto unseenFamily = text.measureFont(1.0F, 22.0F, TextFont{.weight = FontWeight::Bold, .family = "serif"});
-    const char* token = std::getenv("XDG_ACTIVATION_TOKEN");
+    const auto variable = [](const char* name) {
+      const char* value = std::getenv(name);
+      return std::string(value != nullptr ? value : "-");
+    };
     std::ofstream(request.argv.at(1)) << (unseenSize.bottom > unseenSize.top && unseenFamily.bottom > unseenFamily.top)
                                       << ' ' << std::filesystem::current_path().string() << ' '
-                                      << (token != nullptr ? token : "-");
+                                      << variable("XDG_ACTIVATION_TOKEN") << ' ' << variable("http_proxy") << ' '
+                                      << variable("ALL_PROXY") << ' ' << variable("no_proxy");
     std::_Exit(0);
   }
 
@@ -154,6 +158,11 @@ int main(int argc, char** argv) {
     expect(false, "could not start unsafe warmup test");
   }
 
+  // The children see only the proxy a launch names, not one this computer has.
+  for (const char* name : {"http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY",
+                           "no_proxy", "NO_PROXY"}) {
+    unsetenv(name);
+  }
   const pid_t server = fork();
   if (server == 0) {
     execl(self.c_str(), self.c_str(), "--serve", dir.c_str(), nullptr);
@@ -169,8 +178,12 @@ int main(int argc, char** argv) {
          "zygote socket never appeared");
   for (int i = 0; i < 3; ++i) {
     const auto result = dir / std::format("result-{}", i);
+    // Only the launch that names the relay gets the variables.
+    const std::string relay = i == 1 ? "http://127.0.0.1:4000" : "";
     const process::zygote::Request request{
-        .argv = {self.string(), result.string()}, .workingDir = (dir / "work").string(), .activationToken = std::format("token-{}", i)};
+        .argv = {self.string(), result.string()}, .workingDir = (dir / "work").string(),
+        .activationToken = std::format("token-{}", i), .relayProxy = relay};
+    const std::string proxy = relay.empty() ? "- - -" : relay + ' ' + relay + " localhost,127.0.0.1,::1";
     process::zygote::LaunchResult launched;
     expect(waitFor([&] { return (launched = process::zygote::launch("test.zygote", request)).outcome == Started; }),
            "zygote never answered");
@@ -178,7 +191,7 @@ int main(int argc, char** argv) {
     // The pidfd names this child: it reports the exit, so a scope built from it never takes a reused pid.
     pollfd exited{.fd = launched.pidfd.get(), .events = POLLIN, .revents = 0};
     expect(launched.pidfd && poll(&exited, 1, 5000) == 1, std::format("child {} came with no pidfd that sees it exit", i));
-    expect(readFile(result) == std::format("1 {} token-{}", (dir / "work").string(), i),
+    expect(readFile(result) == std::format("1 {} token-{} {}", (dir / "work").string(), i, proxy),
            std::format("child {} result: '{}'", i, readFile(result)));
   }
 

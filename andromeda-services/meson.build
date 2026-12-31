@@ -74,6 +74,8 @@ _sources = files(
   'src/dbus/andromeda/software_update_service.cpp',
   'src/dbus/andromeda/store_reach.cpp',
   'src/dbus/andromeda/store_service.cpp',
+  'src/dbus/andromeda/proxy_notices.cpp',
+  'src/dbus/andromeda/proxy_service.cpp',
   'src/dbus/mpris/mpris_service.cpp',
   'src/dbus/picture_text/dbus_picture_text_client.cpp',
   'src/dbus/picture_text/picture_text.cpp',
@@ -214,6 +216,12 @@ if not get_option('tests').disabled()
         dependencies: _deps, include_directories: _inc)])
     test('network_manager', _dbus_run_session, args: ['--',
       executable('network_manager_test', 'tests/network_manager_test.cpp', link_with: desk_system_lib,
+        dependencies: _deps, include_directories: _inc)])
+    # The bus has no service directories, so no real proxy service is started.
+    test('proxy_service', _dbus_run_session, args: [
+      '--config-file=' + meson.current_source_dir() / '..' / 'tests' / 'e2e' / 'private-bus.conf',
+      '--',
+      executable('proxy_service_test', 'tests/proxy_service_test.cpp', link_with: desk_system_lib,
         dependencies: _deps, include_directories: _inc)])
   endif
 endif
