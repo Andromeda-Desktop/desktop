@@ -238,8 +238,10 @@ package_andromeda-system-git() {
   # NetworkManager connection sharing (the hotspot) starts dnsmasq for DHCP and DNS.
   # andromeda-speech loads espeak-ng at run time and plays and records with PipeWire's pw-cat, pw-dump and pw-link.
   # andromeda-raw loads LibRaw at run time.
+  # andromeda-proxy writes GNOME's proxy setting with gsettings.
   depends=(
     dbus polkit upower power-profiles-daemon pacman-contrib fakeroot dnsmasq flatpak espeak-ng libraw pipewire-audio # registry
+    glib2 gsettings-desktop-schemas # registry
   )
   backup=(etc/UPower/UPower.conf.d/50-andromeda.conf)
   optdepends=('networkmanager: network state' 'networkmanager-vpn-plugin-openvpn: OpenVPN files' 'fwupd: firmware updates')
@@ -291,6 +293,15 @@ package_andromeda-system-git() {
   install -Dm644 -t "$pkgdir/usr/lib/systemd/user" desktop/system/data/andromeda-agentd.{socket,service}
   install -d "$pkgdir/usr/lib/systemd/user/sockets.target.wants"
   ln -s ../andromeda-agentd.socket "$pkgdir/usr/lib/systemd/user/sockets.target.wants/andromeda-agentd.socket"
+  # Starts with the session and leaves again while there is no proxy.
+  install -Dm755 desktop/system/target/release/andromeda-proxy "$pkgdir/usr/lib/andromeda/andromeda-proxy"
+  install -Dm644 desktop/system/data/andromeda-proxy.service "$pkgdir/usr/lib/systemd/user/andromeda-proxy.service"
+  install -d "$pkgdir/usr/lib/systemd/user/andromeda-session.target.wants"
+  ln -s ../andromeda-proxy.service "$pkgdir/usr/lib/systemd/user/andromeda-session.target.wants/andromeda-proxy.service"
+  install -Dm644 desktop/system/data/org.andromeda.Proxy1.service \
+    "$pkgdir/usr/share/dbus-1/services/org.andromeda.Proxy1.service"
+  install -Dm644 desktop/system/data/org.andromeda.Proxy1.xml \
+    "$pkgdir/usr/share/dbus-1/interfaces/org.andromeda.Proxy1.xml"
   install -Dm755 desktop/system/target/release/andromeda-setup "$pkgdir/usr/lib/andromeda/andromeda-setup"
   install -Dm644 desktop/system/data/org.andromeda.files.policy "$pkgdir/usr/share/polkit-1/actions/org.andromeda.files.policy"
   install -Dm644 desktop/system/data/org.andromeda.FileOps1.service \

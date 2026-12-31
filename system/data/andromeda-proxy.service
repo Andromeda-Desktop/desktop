@@ -1,6 +1,7 @@
 [Unit]
 Description=Andromeda proxy relay (takes the proxy of the network in use)
-PartOf=graphical-session.target
+PartOf=andromeda-session.target
+After=andromeda-session.target
 
 [Service]
 Type=dbus
@@ -20,6 +21,3 @@ LimitNOFILE=4096
 # the relay goes on.
 MemoryMax=1G
 OOMPolicy=continue
-
-[Install]
-WantedBy=graphical-session.target
