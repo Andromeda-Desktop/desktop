@@ -22,8 +22,20 @@ branch=${1:-main}
 head=$(git rev-parse HEAD)
 repo=${GITHUB_REPOSITORY:?}
 commits=$(git rev-list --first-parent "$head" | jq -Rn '[inputs] | to_entries | map({(.value): .key}) | add')
-names=$(sed -n 's/^name: //p' .github/workflows/check-*.yml | jq -Rn '[inputs]')
-runs=$(gh run list --branch main --event push --limit 300 --json databaseId,workflowName,status,conclusion,headSha,createdAt)
+# Query each workflow separately: a busy workflow must not evict sparse checks from the global run history.
+declare -A workflows
+names=()
+runs='[]'
+for file in .github/workflows/check-*.yml; do
+  name=$(sed -n 's/^name: //p' "$file")
+  [[ -n $name && $name != *$'\n'* && ! -v workflows[$name] ]] || { echo "invalid check workflow name: $file" >&2; exit 1; }
+  workflows["$name"]=$file
+  names+=("$name")
+  history=$(gh run list --workflow "$(basename "$file")" --branch main --event push --limit 300 \
+    --json databaseId,workflowName,status,conclusion,headSha,createdAt)
+  runs=$(jq -s 'add' <<< "$runs"$'\n'"$history")
+done
+names=$(printf '%s\n' "${names[@]}" | jq -Rn '[inputs]')
 if [[ ${MANUAL:-false} == true ]]; then
   manual=$(gh run list --branch "$branch" --event workflow_dispatch --workflow check-packages.yml --limit 30 \
     --json databaseId,workflowName,status,conclusion,headSha,createdAt)
@@ -35,7 +47,65 @@ if [[ $branch != main ]]; then
 fi
 # The history is longer than one argument may be.
 runs=$(jq --argjson names "$names" --slurpfile commits <(echo "$commits") '
-  [.[] | select(.workflowName | IN($names[])) | .age = $commits[0][.headSha] | select(.age != null)]' <<< "$runs")
+  [.[] | select(.workflowName | IN($names[])) | .age = $commits[0][.headSha] | select(.age != null)] | unique_by(.databaseId)' <<< "$runs")
+
+# A check from an ancestor is evidence only if its workflow and all its push inputs are unchanged.
+# Accept the literal and * / ** path patterns used by these workflows; unknown syntax fails closed.
+# Do not infer independence from the absence of a workflow run.
+inherits_check() {
+  [[ $1 == "$2" ]] && return 0
+  git diff --quiet "$1" "$2" -- "$3" || return 1
+  python3 - "$1" "$2" "$3" <<'PY'
+import re
+import subprocess
+import sys
+
+before, after, workflow = sys.argv[1:]
+lines = subprocess.check_output(["git", "show", f"{after}:{workflow}"], text=True).splitlines()
+try:
+    on = lines.index("on:") + 1
+    on_end = next((i for i in range(on, len(lines))
+                   if lines[i].strip() and not lines[i].lstrip().startswith("#")
+                   and not lines[i].startswith(" ")), len(lines))
+    start = lines.index("  push:", on, on_end) + 1
+    end = next((i for i in range(start, len(lines))
+                if lines[i].strip() and not lines[i].lstrip().startswith("#")
+                and not lines[i].startswith("    ")), len(lines))
+    start = lines.index("    paths:", start, end) + 1
+except ValueError:
+    sys.exit(1)  # no path filter, so the check must run on the selected commit
+patterns = []
+for line in lines[start:end]:
+    if not line.strip() or line.lstrip().startswith("#"):
+        continue
+    if not line.startswith("      - "):
+        if line.startswith("      "):
+            sys.exit(1)
+        break
+    pattern = line[8:].strip()
+    if len(pattern) >= 2 and pattern[0] == pattern[-1] and pattern[0] in "\"'":
+        pattern = pattern[1:-1]
+    excluded = pattern.startswith("!")
+    if excluded:
+        pattern = pattern[1:]
+    if not re.fullmatch(r"[A-Za-z0-9_./*-]+", pattern):
+        sys.exit(1)
+    # In Actions path filters, * excludes slash and ** includes it, with **/ also matching no directory.
+    parts = re.split(r"(\*\*/|\*\*|\*)", pattern)
+    regex = "".join({"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*"}.get(p, re.escape(p)) for p in parts)
+    patterns.append((re.compile(regex, re.DOTALL), not excluded))
+if not patterns or not any(include for _, include in patterns):
+    sys.exit(1)
+paths = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", before, after])
+for path in paths.decode("utf-8", "surrogateescape").split("\0"):
+    matched = False
+    for regex, include in patterns:
+        if regex.fullmatch(path):
+            matched = include
+    if matched:
+        sys.exit(1)
+PY
+}
 
 declare -A job_cache check_cache
 jobs_for() {
@@ -138,11 +208,22 @@ for system in arch ubuntu debian; do
         select(.workflowName != "check-arch" or $system == "arch") |
         select(.workflowName != "check-ubuntu" or $system == "ubuntu")] |
       group_by(.workflowName) | map(min_by([.age, -(.databaseId)])) | sort_by(.conclusion == "cancelled") |
-      .[] | [.databaseId, .workflowName, .status, (.conclusion // "-")] | join("|")' <<< "$runs")
-    while IFS='|' read -r check name state conclusion; do
+      .[] | [.databaseId, .workflowName, .status, (.conclusion // "-"), .headSha] | join("|")' <<< "$runs")
+    unset seen
+    declare -A seen=()
+    while IFS='|' read -r check name state conclusion check_sha; do
       [[ -n $check ]] || continue
+      seen["$name"]=true
+      if ! inherits_check "$check_sha" "$sha" "${workflows[$name]}"; then
+        problems+=("waiting|$name (no check for changed inputs)")
+        continue
+      fi
       check_jobs "$check" "$name" "$state" "$conclusion" || problems+=("failed|$name (could not read jobs)")
     done <<< "$speaking"
+    while IFS= read -r name; do
+      [[ -v seen[$name] ]] || problems+=("waiting|$name (no check evidence)")
+    done < <(jq -r --arg system "$system" '.[] | select(. != "check-packages") |
+      select(. != "check-arch" or $system == "arch") | select(. != "check-ubuntu" or $system == "ubuntu")' <<< "$names")
     [[ -z $install || " ${problems[*]}" == *' failed|'* ]] || retry=false
     if ((${#problems[@]} == 0)); then
       selected=$id selected_sha=$sha receipt=$install
