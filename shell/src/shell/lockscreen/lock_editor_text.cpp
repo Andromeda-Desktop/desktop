@@ -136,35 +136,22 @@ bool LockEditor::makeText() {
   item.settings.insert_or_assign("text", i18n::tr("editor.text.sample"));
   item.settings.insert_or_assign("size", kNewSize);
   fitText(item);
-  // Clear of the clock and of the other texts: below them, else above, else where it is.
-  std::vector<AuthRect> taken{m_frameRect};
-  for (const LockEditorFree::Item& other : m_draft.placed) {
-    taken.push_back(other.box);
-  }
-  const auto free = [&](const AuthRect& box) {
-    return box.y >= 0.0F && !lock_free::overlaps(box, m_zones.auth) && box.bottom() <= m_height
-        && std::ranges::none_of(taken, [&](const AuthRect& each) { return lock_free::overlaps(each, box); });
+  const auto overClock = [&] { return lock_free::overlaps(item.box, m_frameRect); };
+  // The words take the clock's place, and the time stands small over them.
+  const auto takePlace = [&] {
+    m_draft.lock.clockSize = std::to_string(kSmallClock);
+    m_draft.lock.clockPlace = clockPlaceText(kSmallAt);
+    item.settings.insert_or_assign("size", kLargeSize);
+    fitText(item);
   };
-  const AuthRect wanted = item.box;
-  const float gap = Tokens::spaceP16 * m_scale;
-  for (const float step : {gap, -gap}) {
-    AuthRect box = wanted;
-    while (!free(box) && box.y >= 0.0F && box.bottom() <= m_height) {
-      box.y += step;
-    }
-    if (free(box)) {
-      item.box = box;
-      break;
-    }
-  }
-  if (lock_free::overlaps(item.box, m_frameRect)) {
-    if (layout() == AuthLayout::Picture) {
-      // The words take the clock's place, and the time stands small over them.
-      m_draft.lock.clockSize = std::to_string(kSmallClock);
-      m_draft.lock.clockPlace = clockPlaceText(kSmallAt);
-      item.settings.insert_or_assign("size", kLargeSize);
-      fitText(item);
-    } else {
+  const bool inPicture = layout() == AuthLayout::Picture;
+  if (inPicture && textAt() < 0 && overClock()) {
+    takePlace();
+  } else {
+    clearText(item);
+    if (overClock() && inPicture) {
+      takePlace();
+    } else if (overClock()) {
       // Glass on the glass of the clock could not be read.
       item.settings.insert_or_assign("material", std::string("solid"));
     }
@@ -174,6 +161,32 @@ bool LockEditor::makeText() {
   m_draft.lock.placed = true;
   m_freeState.selected = static_cast<int>(m_draft.placed.size()) - 1;
   return true;
+}
+
+void LockEditor::clearText(LockEditorFree::Item& item) const {
+  // Clear of the clock and of the other texts, and not under the editor's own bar: below them, else above, else where
+  // it is.
+  const float top = m_chrome->top().bottom();
+  std::vector<AuthRect> taken{m_frameRect};
+  for (const LockEditorFree::Item& other : m_draft.placed) {
+    taken.push_back(other.box);
+  }
+  const auto free = [&](const AuthRect& box) {
+    return box.y >= top && !lock_free::overlaps(box, m_zones.auth) && box.bottom() <= m_height
+        && std::ranges::none_of(taken, [&](const AuthRect& each) { return lock_free::overlaps(each, box); });
+  };
+  const AuthRect wanted = item.box;
+  const float gap = Tokens::spaceP16 * m_scale;
+  for (const float step : {gap, -gap}) {
+    AuthRect box = wanted;
+    while (!free(box) && box.y >= top && box.bottom() <= m_height) {
+      box.y += step;
+    }
+    if (free(box)) {
+      item.box = box;
+      return;
+    }
+  }
 }
 
 void LockEditor::setWords(const std::string& words) {

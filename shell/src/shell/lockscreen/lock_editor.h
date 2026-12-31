@@ -193,6 +193,8 @@ private:
   // Changes that text, or makes one first.
   void dressText(const std::function<void(editor::WidgetSettings&)>& change, std::string_view run = {});
   bool makeText();
+  // Moves a new text to where nothing else stands, if there is such a place.
+  void clearText(LockEditorFree::Item& item) const;
   // Its box goes round it as its settings draw it, about the same middle.
   void fitText(LockEditorFree::Item& item);
   void moveText(LockEditorFree::Item& item, float x, float y);
