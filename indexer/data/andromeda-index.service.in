@@ -15,6 +15,10 @@ RestartMaxDelaySec=5min
 # The first crawl and the sweeps must not slow the desktop; queries read pages that stay in the page cache.
 Nice=10
 IOSchedulingClass=idle
+# It peaks at 400 MiB, page cache included; one file that makes a reader run away ends only that reader.
+MemoryHigh=512M
+MemoryMax=1G
+OOMPolicy=continue
 
 [Install]
 WantedBy=andromeda-session.target
