@@ -30,6 +30,7 @@
 #include "output/stall_probe.h"
 #include "overview/overview.h"
 #include "protocols/async_file_writer.h"
+#include "protocols/window_list.h"
 #include "protocols/xdg_dirs.h"
 #include "provider/provider.h"
 #include "qos/controller.h"

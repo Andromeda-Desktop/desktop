@@ -81,6 +81,20 @@ int main(int argc, char** argv) {
     return 1;
   }
 
+  // The start place is asked for while the file opens.
+  bool asked = false;
+  player.surround({}, {argv[1]}, [&](const std::string&) {
+    player.seekTo(12.0);
+    asked = true;
+    return 0.0;
+  });
+  player.next();
+  if (!wait("a seek while the file opens lands", [&] {
+        return asked && !player.seekPending() && state.position > 11.6 && state.position < 13.5;
+      })) {
+    return 1;
+  }
+
   player.load(argv[2], 0.0);
   if (!wait("a pipe plays and is not seekable", [&] { return !state.idle && !state.seekable && state.position > 0.2; })) {
     return 1;

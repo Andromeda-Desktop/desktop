@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cli/schema_msg.h"
+#include "core/timer_manager.h"
 #include "ipc/ipc_invocation_context.h"
 #include "protocols/action_trail.h"
 #include "protocols/ipc_channel.h"
@@ -83,6 +84,9 @@ public:
 
   // Called by IpcPollSource when POLLIN fires on the listening fd.
   void dispatch();
+
+  // While true the listening fd stays out of the poll set.
+  [[nodiscard]] bool acceptResting() const noexcept { return m_acceptRest.active(); }
 
   // Execute a command line using the same handler registry as socket IPC.
   [[nodiscard]] std::string execute(const std::string& line) const;
@@ -179,6 +183,7 @@ private:
   [[nodiscard]] static std::string resolveSocketPath();
 
   int m_listenFd = -1;
+  Timer m_acceptRest;
   AskpassHandler m_askpassHandler;
   std::string m_socketPath;
   mutable std::optional<std::string> m_callerCwd;

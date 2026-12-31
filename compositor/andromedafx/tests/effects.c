@@ -3591,24 +3591,98 @@ static bool test_frame_buffers_restore(struct fixture* fixture) {
   wlr_scene_rect_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT, base);
   wlr_scene_blur_create(&scene->tree, 8, 8);
   uint8_t pixels[TEST_WIDTH * TEST_HEIGHT * 4];
-  bool ok = blur_model_render(fixture, output, pixels);
   struct fx_renderer* renderer = fx_get_renderer(fixture->renderer);
+  bool ok = check(!fx_renderer_has_trimmed_frame_buffers(renderer), "no dropped buffers before the first frame")
+      && blur_model_render(fixture, output, pixels);
   struct fx_offscreen_buffers* fbos = fx_offscreen_buffers_try_get(fixture->output);
   ok = ok && check(fbos != NULL && fbos->output.effects_buffer != NULL, "a live blur has its buffer");
   if (ok) {
+    ok = check(fx_renderer_trim_frame_buffers(renderer, get_current_time_msec(), FX_FRAME_BUFFER_IDLE_MS),
+               "a live buffer stays busy")
+        && check(!fx_renderer_has_trimmed_frame_buffers(renderer), "a busy trim leaves nothing to restore");
     fx_renderer_trim_frame_buffers(
         renderer, get_current_time_msec() + 2 * FX_FRAME_BUFFER_IDLE_MS, FX_FRAME_BUFFER_IDLE_MS
     );
-    ok = check(fbos->output.effects_buffer == NULL, "an idle output gives it up");
+    ok = ok && check(fbos->output.effects_buffer == NULL, "an idle output gives it up")
+        && check(fx_renderer_has_trimmed_frame_buffers(renderer), "a dropped effect buffer needs restoring");
     wlr_egl_unset_current(renderer->egl);
     int steps = 0;
-    while (fx_renderer_restore_frame_buffer(renderer) && steps < 100) {
+    while (fx_renderer_has_trimmed_frame_buffers(renderer) && steps < 100) {
+      ok = check(fx_renderer_restore_frame_buffer(renderer), "one pending restore step runs") && ok;
+      if (!ok) {
+        break;
+      }
       steps++;
     }
     ok = ok
-        && check(steps < 100, "the restore ends")
+        && check(steps > 0 && steps < 100, "the restore ends")
+        && check(!fx_renderer_has_trimmed_frame_buffers(renderer), "the last step leaves no restore pending")
         && check(fbos->output.effects_buffer != NULL, "the restore makes it again")
+        && check(!fx_renderer_restore_frame_buffer(renderer), "an empty restore does no work")
         && check(eglGetCurrentContext() == EGL_NO_CONTEXT, "the restore leaves no context current");
+  }
+  if (ok) {
+    // The frame has already recreated the recorded slot; the query must forget the satisfied note.
+    fbos->trimmed[0] = (struct fx_trimmed_buffer){.slot = &fbos->output.effects_buffer};
+    fbos->trimmed_len = 1;
+    ok = check(!fx_renderer_has_trimmed_frame_buffers(renderer) && fbos->trimmed_len == 0,
+               "a stale effect note does not schedule a restore");
+    // A mode change or direct scanout may leave no composited swapchain to prewarm.
+    struct wlr_swapchain* old = fixture->output->swapchain;
+    fixture->output->swapchain = NULL;
+    fbos->trimmed_screen_buffer = true;
+    ok = check(!fx_renderer_has_trimmed_frame_buffers(renderer) && !fbos->trimmed_screen_buffer,
+               "a missing swapchain invalidates the screen note") && ok;
+    fx_renderer_trim_frame_buffers(
+        renderer, get_current_time_msec() + 2 * FX_FRAME_BUFFER_IDLE_MS, FX_FRAME_BUFFER_IDLE_MS
+    );
+    ok = check(fx_renderer_has_trimmed_frame_buffers(renderer), "another idle trim leaves work") && ok;
+    fx_renderer_clear_output_effect_buffers(fixture->output);
+    ok = check(!fx_renderer_has_trimmed_frame_buffers(renderer), "cleared effects leave no restore work") && ok;
+
+    const struct wlr_drm_format* format = get_render_format(fixture, DRM_FORMAT_ARGB8888);
+    struct wlr_swapchain* chain =
+        format != NULL ? wlr_swapchain_create(fixture->allocator, TEST_WIDTH, TEST_HEIGHT, format) : NULL;
+    struct wlr_buffer* held[3] = {0};
+    ok = check(chain != NULL, "screen swapchain for the restore test") && ok;
+    for (size_t i = 0; ok && i < 3; i++) {
+      held[i] = wlr_swapchain_acquire(chain);
+      ok = check(held[i] != NULL, "three distinct screen buffers");
+    }
+    if (ok) {
+      fixture->output->swapchain = chain;
+      // One on screen, two free: the idle trim can drop just the spare.
+      wlr_buffer_unlock(held[1]);
+      held[1] = NULL;
+      wlr_buffer_unlock(held[2]);
+      held[2] = NULL;
+      fx_renderer_trim_frame_buffers(
+          renderer, get_current_time_msec() + 2 * FX_FRAME_BUFFER_IDLE_MS, FX_FRAME_BUFFER_IDLE_MS
+      );
+      ok = check(fbos->trimmed_screen_buffer && fx_renderer_has_trimmed_frame_buffers(renderer),
+                 "a dropped spare screen buffer needs restoring")
+          && check(fx_renderer_restore_frame_buffer(renderer), "the spare screen buffer is made again")
+          && check(!fx_renderer_has_trimmed_frame_buffers(renderer), "the screen restore ends after one step");
+      size_t allocated = 0;
+      for (size_t i = 0; i < WLR_SWAPCHAIN_CAP; i++) {
+        allocated += chain->slots[i].buffer != NULL;
+      }
+      ok = check(allocated == 3, "three screen buffers are allocated again") && ok;
+      // With none on screen (direct scanout), keep one free buffer but do not prewarm a spare.
+      wlr_buffer_unlock(held[0]);
+      held[0] = NULL;
+      fx_renderer_trim_frame_buffers(
+          renderer, get_current_time_msec() + 2 * FX_FRAME_BUFFER_IDLE_MS, FX_FRAME_BUFFER_IDLE_MS
+      );
+      ok = check(!fx_renderer_has_trimmed_frame_buffers(renderer), "direct scanout has no screen restore") && ok;
+    }
+    for (size_t i = 0; i < 3; i++) {
+      if (held[i] != NULL) {
+        wlr_buffer_unlock(held[i]);
+      }
+    }
+    fixture->output->swapchain = old;
+    wlr_swapchain_destroy(chain);
   }
   wlr_scene_node_destroy(&scene->tree.node);
   return ok;

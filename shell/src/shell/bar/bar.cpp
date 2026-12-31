@@ -246,7 +246,18 @@ void Bar::onSecondTick() {
     if (!minuteChanged && !instanceWantsSecondTicks(*inst)) {
       continue;
     }
-    inst->surface->requestUpdate();
+    if (minuteChanged) {
+      inst->allWidgetsDirty = true;
+    } else {
+      for (const auto* list : {&inst->startWidgets, &inst->centerWidgets, &inst->endWidgets}) {
+        for (const auto& w : *list) {
+          if (w->wantsSecondTicks()) {
+            w->markBarUpdateDirty();
+          }
+        }
+      }
+    }
+    inst->surface->requestUpdateOnly();
   }
 }
 
@@ -499,6 +510,7 @@ void Bar::startPeekEnd() {
 void Bar::refresh() {
   for (auto& inst : m_instances) {
     if (inst->surface != nullptr) {
+      inst->allWidgetsDirty = true;
       inst->surface->requestUpdate();
       if (inst->animations.hasActive() || instanceNeedsFrameTick(*inst)) {
         inst->surface->requestRedraw();

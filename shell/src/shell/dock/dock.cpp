@@ -1238,11 +1238,12 @@ void Dock::reevaluateSmartAutoHide() {
 
     bool needsRedraw = changed;
     if (shown) {
-      if (instance->hideOpacity < 1.0F || changed) {
+      if (instance->hideOpacity < 1.0F || (instance->compositorSliding && !instance->compositorSlideTarget) || changed) {
         shell::dock::revealAutoHideDock(*instance);
         needsRedraw = true;
       }
-    } else if (instance->hideOpacity > 0.0F || changed) {
+    } else if ((instance->hideOpacity > 0.0F && !(instance->compositorSliding && !instance->compositorSlideTarget))
+               || changed) {
       shell::dock::startHideFadeOut(*instance);
       needsRedraw = true;
     }
@@ -1322,12 +1323,17 @@ void Dock::createInstance(const WaylandOutput& output) {
   instance->surface->setRenderContext(m_renderContext);
 
   auto* inst = instance.get();
-  instance->surface->setConfigureCallback([inst](std::uint32_t /*w*/, std::uint32_t /*h*/) {
+  instance->surface->setConfigureCallback([inst](std::uint32_t w, std::uint32_t h) {
+    inst->requestedSurfaceW = w;
+    inst->requestedSurfaceH = h;
+    if (std::exchange(inst->awaitingResizeConfigure, false)) {
+      inst->surface->holdRender(false);
+    }
     inst->surface->requestLayout();
   });
   instance->surface->setPrepareFrameCallback([this, inst](bool needsUpdate, bool needsLayout) {
     assertDockInitialized(m_platform, m_config, m_renderContext);
-    shell::dock::prepareFrame(
+    const bool laidOut = shell::dock::prepareFrame(
         *inst, {.platform = *m_platform, .config = *m_config, .renderContext = *m_renderContext},
         shell::dock::DockInstanceCallbacks{
             .syncModel =
@@ -1339,10 +1345,10 @@ void Dock::createInstance(const WaylandOutput& output) {
         },
         needsUpdate, needsLayout
     );
-    if (needsLayout || needsUpdate) {
+    if (laidOut || needsUpdate) {
       sendWindowRectangles(*inst);
     }
-    if (needsLayout && inst->sceneRoot != nullptr) {
+    if (laidOut && inst->sceneRoot != nullptr) {
       // Its controls get their names for assistive technology, and the keyboard focus hears of new ones.
       shell_focus::markPressables(*inst->sceneRoot, {});
       if (m_rowsChangedCallback) {
@@ -1351,7 +1357,7 @@ void Dock::createInstance(const WaylandOutput& output) {
     }
     // E2E: item rects in surface coordinates, logged when they change.
     static const bool geometry = std::getenv("DESK_DOCK_GEOMETRY") != nullptr;
-    if (geometry && needsLayout) {
+    if (geometry && laidOut) {
       for (std::size_t i = 0; i < inst->items.size() && i < inst->snapshot.items.size(); ++i) {
         if (const InputArea* area = inst->items[i].area; area != nullptr) {
           float x = 0.0F;
@@ -1498,7 +1504,7 @@ void Dock::beginArrival(shell::dock::DockInstance& instance) {
       m_transition.arrived(id);
       return;
     }
-    chromeAnimateArrival(*client, translate, [this, id] {
+    chromeAnimateArrival(*client, translate && !inst->compositorSlide, [this, id] {
       DeferredCall::callLaterIfAlive(m_alive, [this, id] { m_transition.arrived(id); });
     });
     inst->surface->requestRedraw();

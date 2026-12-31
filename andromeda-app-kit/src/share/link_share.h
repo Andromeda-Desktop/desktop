@@ -1,5 +1,7 @@
 #pragma once
 
+#include "dbus/name_owner_watch.h"
+
 #include <filesystem>
 #include <cstdint>
 #include <functional>
@@ -61,10 +63,11 @@ public:
   void cancel(const std::string& transferId);
   // Opens the Link app on its Mirror page, which shows the current phone's screen.
   void mirror(const std::string& deviceId) const;
-  // Watches a transfer id returned by send.
+  // Watches a transfer id returned by send. It ends as "failed" when Link quits or restarts.
   void watch(const std::string& transferId, Transfer transfer);
   // The sentence for a TransferFinished status; empty for "done".
   [[nodiscard]] static std::string outcome(const std::string& status, const std::string& phone);
+  // Opens the files on BlockingPool, then sends; destroyed before that, it sends nothing.
   // done(transfer id, error): error empty on success (the phone then asks to accept the transfer).
   void send(const std::string& deviceId, const std::vector<std::filesystem::path>& files,
             std::function<void(const std::string& transferId, const std::string& error)> done);
@@ -72,11 +75,13 @@ public:
 private:
   void refresh();
   void refreshInfo();
+  void failTransfers();
   void savePhotoOnce(const std::string& deviceId, const std::string& path, const std::filesystem::path& folder,
                      std::function<void(const std::filesystem::path&, const std::string&)> done, bool retried);
 
   SessionBus& m_bus;
   std::unique_ptr<sdbus::IProxy> m_proxy;
+  NameOwnerWatch m_ownerWatch;
   std::vector<Device> m_devices;
   std::map<std::string, Device> m_info; // DeviceInfo by id, merged into m_devices
   std::function<void()> m_changed;

@@ -7,6 +7,9 @@ Type=dbus
 BusName=org.andromeda.UpdateHelper1
 ExecStart=/usr/lib/andromeda/andromeda-update-helper
 StateDirectory=andromeda-update
+# An update gives way to the desktop while both want the machine. No memory limit: it could end a commit half way.
+CPUWeight=30
+IOWeight=30
 # A stop waits for a running commit: SIGTERM goes to the helper only, which exits once the commit ends.
 KillMode=mixed
 TimeoutStopSec=30min

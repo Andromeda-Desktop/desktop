@@ -659,6 +659,7 @@ _noctalia_source_paths = [
   'src/shell/editor/picture_colours.cpp',
   'src/shell/editor/picture_list.cpp',
   'src/shell/editor/picture_shelf.cpp',
+  'src/shell/editor/text_tools.cpp',
   'src/shell/editor/shape_pad.cpp',
   'src/shell/lockscreen/lock_alert.cpp',
   'src/shell/lockscreen/lock_call_card.cpp',
@@ -666,6 +667,7 @@ _noctalia_source_paths = [
   'src/shell/lockscreen/lock_cards.cpp',
   'src/shell/lockscreen/lock_editor.cpp',
   'src/shell/lockscreen/lock_editor_free.cpp',
+  'src/shell/lockscreen/lock_editor_text.cpp',
   'src/shell/lockscreen/lock_editor_slots.cpp',
   'src/shell/lockscreen/lock_free_layout.cpp',
   'src/shell/lockscreen/lock_client.cpp',
@@ -905,6 +907,8 @@ _noctalia_source_paths = [
   'src/wallpaper/live_picture.cpp',
   'src/wallpaper/wallpaper_depth.cpp',
   'src/shell/auth/clock_depth.cpp',
+  'src/shell/auth/glass_group.cpp',
+  'src/shell/lockscreen/lock_glass.cpp',
   'src/shell/auth/clock_placer.cpp',
   'src/shell/bar/widget.cpp',
   'src/bar/widget_action.cpp',
@@ -1420,6 +1424,7 @@ noctalia_auth_ui_lib = static_library('noctalia_auth_ui',
     'src/shell/auth/clock_spot.cpp',
     'src/shell/auth/clock_style.cpp',
     'src/shell/auth/clock_view.cpp',
+    'src/shell/auth/cut_ink.cpp',
     'src/shell/auth/flip_clock.cpp',
     'src/shell/auth/greeting_line.cpp',
     'src/shell/auth/greeting_style.cpp',
@@ -2126,6 +2131,7 @@ if build_tests
       'desktop_widget_output',
       'editor_looks',
       'focus_card_model',
+      'glass_group',
       'list_reflow',
       'music_card_model',
       'new_card_models',
@@ -2657,8 +2663,9 @@ if build_tests
       endif
       # render_occlusion: 12800 GPU renders with readback; ~40 s on a debug build, more on llvmpipe.
       # desktop_layout_switch: every run of three layout picks, twice; 23 s on a debug build with nothing else running.
+      # live_art: every live wallpaper frame by frame on the CPU; 21 s with nothing else running.
       test(test_name, test_exe, args: test_args, depends: test_name == 'math_provider' ? [noctalia_calc_module] : [],
-        timeout: {'render_occlusion': 240, 'desktop_layout_switch': 90}.get(test_name, 30), suite: _suite)
+        timeout: {'render_occlusion': 240, 'desktop_layout_switch': 90, 'live_art': 120}.get(test_name, 30), suite: _suite)
     endforeach
   endforeach
   foreach _feature, _exes : _feature_tests

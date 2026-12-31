@@ -65,7 +65,8 @@ void DmenuIpcService::setLauncher(LauncherHooks hooks) { m_launcher = std::move(
 
 void DmenuIpcService::doAddPollFds(std::vector<pollfd>& fds) {
   if (m_listenFd >= 0) {
-    fds.push_back({.fd = m_listenFd, .events = POLLIN, .revents = 0});
+    // poll() passes over a negative descriptor; dispatch() counts on the entry.
+    fds.push_back({.fd = m_acceptRest.active() ? -1 : m_listenFd, .events = POLLIN, .revents = 0});
   }
   for (auto& session : m_sessions) {
     if (session->receiving) {
@@ -128,6 +129,9 @@ void DmenuIpcService::acceptConnections() {
       if (errno == EACCES) {
         kLog.warn("dmenu: refused a connection from another user or a peer without a pidfd");
         continue;
+      }
+      if (ipc::acceptShortage(errno)) {
+        m_acceptRest.start(ipc::kAcceptRest, [] {});
       }
       break;
     }

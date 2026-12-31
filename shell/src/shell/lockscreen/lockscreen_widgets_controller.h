@@ -3,6 +3,7 @@
 #include "config/config_types.h"
 #include "shell/desktop/desktop_widget_services.h"
 #include "ui/dialogs/layer_popup_host.h"
+#include "wallpaper/wallpaper_depth.h"
 #include "widgets/placed_widgets.h"
 
 #include <cstdint>
@@ -70,6 +71,7 @@ public:
   // See LockEditor::setDepthWallpaperCallback and LockEditor::onDepthMasksChanged.
   void setLockEditorDepthCallback(std::function<void(const std::string&)> callback);
   void onDepthMasksChanged();
+  void setDepthStatus(std::function<std::optional<WallpaperDepth::Status>(const std::string& picture)> status);
 
   // The lock screen editor as the parent of a dialog.
   [[nodiscard]] std::optional<LayerPopupParentContext> popupParentContextForSurface(Surface* surface) const;

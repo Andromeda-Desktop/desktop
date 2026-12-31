@@ -1,4 +1,5 @@
 #include "check.h"
+#include "protocols/window_list.h"
 #include "server/xdg_session_state.h"
 #include "settings/window_rule.h"
 
@@ -131,6 +132,19 @@ ANDROMEDA_TEST(aFileOfANewerVersionIsKeptBeforeTheNextSave) {
   // One of this version is replaced as it is.
   CHECK(openWindowList(windows).write(R"({"version":1,"windows":[]})"));
   CHECK(!std::filesystem::exists(windows.string() + ".broken-2"));
+}
+
+ANDROMEDA_TEST(aCrashListOfAnotherVersionIsNotRead) {
+  const TestDir dir;
+  const std::filesystem::path list = dir.path / "session-crash.json";
+  dir.put(list, R"({"version":1,"windows":[{"app_id":"a"}]})");
+  CHECK_EQ(readWindowList(list).size(), size_t{1});
+  for (const std::string other : {R"({"version":2,"windows":[{"app_id":"a"}]})", R"({"windows":[{"app_id":"a"}]})",
+                                  R"([{"app_id":"a"}])"}) {
+    dir.put(list, other);
+    CHECK(readWindowList(list).empty());
+    CHECK_EQ(dir.text(list), other);
+  }
 }
 
 ANDROMEDA_TEST(theStoreDropsTheLeastRecentlyUsedSessionPastItsCap) {

@@ -72,7 +72,15 @@ struct ClockState {
   bool clockBreathes = false;
   // Digits each as wide as the font draws them, where the time may move as it changes.
   bool clockProportional = false;
+  // The lines are the user's own words: they lie by their own ink, not by that of the digits.
+  bool clockWords = false;
   std::string date;
+
+  // The digits are one ink and nothing goes with them: what stands in front of them can be cut out of it.
+  [[nodiscard]] bool inkIsDigits() const noexcept {
+    return !clockNeon && !clockGhost && !clockTwoTone && !clockSplit && !clockCaret && liveSeconds.empty()
+        && analogHour < 0 && !flip && wordGridLit.empty();
+  }
 
   bool operator==(const ClockState&) const = default;
 };
@@ -119,6 +127,9 @@ struct ClockPlacement {
 // the digits' coverage for the glass.
 class ClockView {
 public:
+  // How opaque a tint's ink is.
+  static constexpr float kTintShare = 0.55F;
+
   // Adds the date, then the digits, to `parent`.
   void build(Node& parent, AnimationManager& animations);
   void layout(Renderer& renderer, const ClockState& state, const ClockPlacement& place);
@@ -126,7 +137,8 @@ public:
   // The visible lines of the layout() of `state`. Empty unless it asks for glass and a line shows, and empty where
   // their box reaches `covered`.
   [[nodiscard]] GlassCoverage mask(Renderer& renderer, const ClockState& state, const AuthRect* covered) const;
-  // mask() with each digit place showing 0, then 1 to 9, in the same box; none for a time written in words.
+  // mask() with each digit place showing 0, then 1 to 9, in the same box; none for a time written in words, and mask()
+  // alone for the user's own words.
   [[nodiscard]] std::vector<GlassCoverage>
   faces(Renderer& renderer, const ClockState& state, const AuthRect* covered) const;
   // The same two with the text shaped here and everything else done by the returned job, on any thread.
@@ -172,6 +184,8 @@ private:
   );
   [[nodiscard]] static std::string withDigit(std::string text, char digit);
   [[nodiscard]] bool counts() const;
+  // The text whose ink a line of `label` lies by.
+  [[nodiscard]] std::string_view inkText(const Label& label) const;
   void moveDateTone(bool animate);
   void applyDateInk();
   void applyHalo();
@@ -182,6 +196,7 @@ private:
   float m_dateHalo = 0.0F;
   float m_scale = 1.0F;
   float m_grow = 0.0F;
+  bool m_words = false;
   float m_steadyX = 0.0F;
   float m_steadyWidth = 0.0F;
   AnimationManager* m_animations = nullptr;

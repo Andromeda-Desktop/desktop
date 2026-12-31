@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <utility>
@@ -13,5 +14,8 @@ namespace recent_files {
 
   // Any thread; the list is read again only after the file changed.
   [[nodiscard]] std::shared_ptr<const std::vector<Entry>> entries();
+
+  // The paths entries() read last, without looking at the disk; none before the first read.
+  [[nodiscard]] std::vector<std::filesystem::path> knownPaths();
 
 } // namespace recent_files

@@ -201,12 +201,19 @@ git -C "$ROOT" ls-files -co --exclude-standard -z -- . ':(exclude)link' |
 CACHE=$OUT/cache
 mkdir -p "$CACHE"/{ccache,cargo,target,helpers} "$OUT/src/system/target"
 link_bins=()
+link_window=
 for t in "${scripts[@]}"; do
   case ${t##*/} in
     link_clipboard.sh|link_control.sh|link_devices.sh|link_notifications.sh|link_notifications_sync.sh)
       link_bins+=(andromeda-linkd andromeda-link-phone andromeda-link-session) ;;
     link_calls.sh|link_files_shell.sh|link_media.sh|link_phone_page.sh|link_ring.sh|link_share_shell.sh|link_status_shell.sh|lock_call.sh)
       link_bins+=(andromeda-linkd andromeda-link-phone) ;;
+    link_app.sh)
+      link_bins+=(andromeda-linkd andromeda-link-phone andromeda-link-session)
+      link_window=1 ;;
+    link_desk_mirror.sh)
+      link_bins+=(andromeda-linkd andromeda-link-phone)
+      link_window=1 ;;
     link_mirror.sh) link_bins+=(andromeda-linkd andromeda-link-phone andromeda-link-mirror) ;;
     link_apps.sh) link_bins+=(andromeda-link-apps) ;;
     quickshare_daemon.sh|quickshare_shell.sh) link_bins+=(andromeda-linkd andromeda-quickshare) ;;
@@ -220,7 +227,21 @@ if ((${#link_bins[@]})); then
   mkdir -p "$OUT/src/link" "$CACHE/link-target"
   git -C "$ROOT/link" ls-files -co --exclude-standard -z |
     rsync -a --from0 --files-from=- "$ROOT/link/" "$OUT/src/link/"
-  link_mount=(-v "$CACHE/link-target:/src/link/target" -e "LINK_BINS=${link_bins[*]}")
+  link_mount=(-v "$CACHE/link-target:/src/link/target" -e "LINK_BINS=${link_bins[*]}" -e "LINK_WINDOW=$link_window")
+  if [[ -n $link_window ]]; then
+    # The Link window links the desktop SDK its checkout names, not the tree under test.
+    sdk_pin=$(cat "$ROOT/link/dist/window/libdesk-commit")
+    [[ $sdk_pin =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid Link window SDK commit' >&2; exit 2; }
+    sdk_src=$(mktemp -d "$OUT/link-window-sdk.XXXXXXXX")
+    trap 'rm -rf -- "$sdk_src"' EXIT
+    if ! git -C "$ROOT" cat-file -e "$sdk_pin^{commit}" 2> /dev/null; then
+      # A shallow checkout lacks it; this leaves HEAD, refs, FETCH_HEAD and the working tree alone.
+      git -C "$ROOT" fetch --no-tags --no-write-fetch-head --depth=1 origin "$sdk_pin"
+    fi
+    [[ $(git -C "$ROOT" rev-parse "$sdk_pin^{commit}") == "$sdk_pin" ]]
+    git -C "$ROOT" archive "$sdk_pin" | tar -x -C "$sdk_src"
+    link_mount+=(-v "$sdk_src:/link-window-sdk:ro")
+  fi
 fi
 # The same switches as in tools/ubuntu-build.sh: mold, and no debug info (same code and checks). Without debug info an
 # object does not name its build directory, so ccache serves the andromeda-ui of one app to every other.
@@ -238,7 +259,7 @@ source "$ROOT/tools/ubuntu-image.sh"
 make_image andromeda-e2e "$VERSION" "andromeda-build:ubuntu-$VERSION" << EOF
 FROM andromeda-build:ubuntu-$VERSION
 RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-recommends \
-  libei-dev libxcb-xtest0-dev dbus dbus-bin libglib2.0-bin grim wtype jq wl-clipboard foot imagemagick ffmpeg ffmpegthumbnailer pipewire pipewire-bin wireplumber \
+  libei-dev libxcb-xtest0-dev libswscale-dev libva-dev zbar-tools dbus dbus-bin libglib2.0-bin grim wtype jq wl-clipboard foot imagemagick ffmpeg ffmpegthumbnailer pipewire pipewire-bin wireplumber \
   pulseaudio-utils gstreamer1.0-tools xdotool mpv flatpak libgl1-mesa-dri mesa-vulkan-drivers fonts-inter fonts-noto-core \
   fonts-noto-color-emoji python3-gi python3-dbus python3-pil gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
   gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-pipewire qt6-base-dev qt6-wayland protobuf-compiler libprotobuf-dev libclang-dev xxd sound-theme-freedesktop playerctl zenity qt6-xdgdesktopportal-platformtheme \
@@ -362,6 +383,14 @@ docker run --rm --cgroupns=private --cap-add SYS_ADMIN --security-opt seccomp=un
         >> /src/build.log 2>&1 || exit 10
       step Link
     fi
+    if [ -n "${LINK_WINDOW:-}" ]; then
+      link_window_app=/tmp/link-e2e-root/usr/lib/andromeda-link/andromeda-link-app
+      # A fixed build dir: ccache misses every compile in the random one build.sh makes.
+      PATH=/usr/lib/rust-1.97/bin:$PATH CARGO_TARGET_DIR=/src/link/target WINDOW_BUILD_DIR=/tmp/link-window-build \
+        link/dist/window/build.sh /link-window-sdk /tmp/link-e2e-root >> /src/build.log 2>&1 || exit 10
+      test -x "$link_window_app" || { echo "Missing staged Link window: $link_window_app" >> /src/build.log; exit 10; }
+      step "pinned Link window"
+    fi
   fi
   if [ -n "$UNIT_SPECS" ]; then
     : > /src/unit.log
@@ -429,7 +458,9 @@ docker run --rm --cgroupns=private --cap-add SYS_ADMIN --security-opt seccomp=un
   for t in $SCRIPTS; do
     n=$(basename "$t" .sh); ! grep -qx "$n" tests/e2e/helpers.txt || continue
     touch "$d/started"
-    rc=0; timeout -k 10 900 bash "$t" > "$d/$n.log" 2>&1 || rc=$?
+    # Only these two get the staged window; the others keep their own default.
+    app=; case $n in link_app|link_desk_mirror) app=$link_window_app ;; esac
+    rc=0; LINK_APP=$app timeout -k 10 900 bash "$t" > "$d/$n.log" 2>&1 || rc=$?
     case $rc in
       0) echo "pass $n"; grep "^MEASURED" "$d/$n.log" || true
         # What moves is no picture: a clip of it is kept.

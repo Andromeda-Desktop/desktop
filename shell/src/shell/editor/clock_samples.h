@@ -44,6 +44,8 @@ namespace editor {
   inline constexpr std::string_view kSampleTime = "10:09";
   [[nodiscard]] ClockSample sampleOf(const ClockStyle& style, const ClockAxisValues& axes);
   [[nodiscard]] ClockSample sampleOf(const desktop_clock::Face& face);
+  // A font for the user's own `text`, shown with its first word.
+  [[nodiscard]] ClockSample sampleOf(const desktop_clock::Face& face, std::string_view text);
   [[nodiscard]] std::string styleName(const ClockStyle& style);
 
   // A ready-made look; its colour is one of the picture's.

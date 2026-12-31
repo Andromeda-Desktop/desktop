@@ -45,7 +45,9 @@ public:
   void onUpdateChanged();
 
 private:
+  // One read at a time: a System1 that does not answer gets no more calls.
   void refresh();
+  void answered();
   void syncTimer();
   void runQueued();
   void notify();
@@ -55,6 +57,8 @@ private:
   std::function<void()> m_changeCallback;
   Timer m_poll;
   int m_watchers = 0;
+  int m_awaited = 0;    // replies the current read still waits for
+  bool m_again = false; // a read was asked for meanwhile
   std::vector<Blocker> m_blockers;
   std::vector<std::string> m_otherUsers;
   std::string m_queued;

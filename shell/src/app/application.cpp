@@ -748,9 +748,9 @@ void Application::startUp(const std::function<void()>& startupReadyCallback) {
 
   m_polkitInitTimer.start(std::chrono::milliseconds(1000), [this] { startWaiting(*m_polkitModule); });
   // After the first frame and the bar settle, before the launcher's icon prefetch at 3 s.
+  // Only prewarm the launcher; control-center builds on first open so its tabs, fonts, and code pages stay cold until needed.
   m_panelPrewarmTimer.start(std::chrono::seconds(2), [this] {
-    m_panelManager.prewarmPanels({"launcher", "control-center"});
-    m_screenshotService.prepare();
+    m_panelManager.prewarmPanels({"launcher"});
   });
 
   m_mainLoop = std::make_unique<MainLoop>(

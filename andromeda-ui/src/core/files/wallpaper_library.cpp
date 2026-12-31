@@ -230,21 +230,28 @@ namespace wallpaper_library {
     }
     std::ranges::move(filesOf(scanner.cached(packagedDirectory(), false)), std::back_inserter(shelf.shipped));
     shelf.added = filesOf(scanner.cached(addedDirectory(), false));
-    if (sameFolder(folder, packagedDirectory()) || sameFolder(folder, addedDirectory())) {
-      // Their files are on the shelf already; their folders are not.
-      if (const WallpaperScanResult* scan = scanner.cached(folder, flatten); scan != nullptr) {
-        std::ranges::copy_if(scan->entries, std::back_inserter(shelf.folder), [&folder](const WallpaperEntry& e) {
-          return e.isDir || e.absPath.parent_path() != folder;
-        });
-      }
+    const WallpaperScanResult* scan = scanner.cached(folder, flatten);
+    if (scan == nullptr) {
       return shelf;
     }
-    if (const WallpaperScanResult* scan = scanner.cached(folder, flatten); scan != nullptr) {
-      const fs::path added = addedDirectory();
-      std::ranges::copy_if(scan->entries, std::back_inserter(shelf.folder), [&added](const WallpaperEntry& e) {
-        return e.absPath.parent_path() != added;
+    // By name, or by what the scans saw of the two: no file call on the UI thread.
+    const auto isFolder = [&](const fs::path& own) {
+      const WallpaperScanResult* other = scanner.cached(own, false);
+      return folder == own
+          || (other != nullptr && scan->stamp.directory && other->stamp.directory
+              && other->stamp.device == scan->stamp.device && other->stamp.inode == scan->stamp.inode);
+    };
+    const fs::path added = addedDirectory();
+    if (isFolder(packagedDirectory()) || isFolder(added)) {
+      // Their files are on the shelf already; their folders are not.
+      std::ranges::copy_if(scan->entries, std::back_inserter(shelf.folder), [&folder](const WallpaperEntry& e) {
+        return e.isDir || e.absPath.parent_path() != folder;
       });
+      return shelf;
     }
+    std::ranges::copy_if(scan->entries, std::back_inserter(shelf.folder), [&added](const WallpaperEntry& e) {
+      return e.absPath.parent_path() != added;
+    });
     return shelf;
   }
 

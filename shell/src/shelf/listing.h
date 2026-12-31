@@ -28,5 +28,7 @@ namespace shelf {
   // Main thread: list() runs on a worker, and translations are not for workers.
   std::string dayLabel(Time);
   std::filesystem::path folder(Tab, const std::string& screenshots);
+  // What list() reads, as far as it is known without looking at the disk; for BlockingPool's per-mount limit.
+  std::vector<std::filesystem::path> readPaths(Tab, const std::string& screenshots);
   Listing list(Tab, const std::string& screenshots, const std::string& query, bool expanded = false);
 }

@@ -100,6 +100,7 @@ TEST_MAIN(settings_day_pictures) {
     ThumbnailService thumbnails;
     std::string display;
     std::string dayPart = "morning";
+    settings::DayPictureFiles dayFiles;
     std::string openPart;
     std::vector<wallpaper::ReplacedSelection> replaced;
     std::string unused[7];
@@ -146,6 +147,7 @@ TEST_MAIN(settings_day_pictures) {
               .scanner = scanner,
               .display = display,
               .dayPart = dayPart,
+              .dayFiles = dayFiles,
               .replaced = replaced,
               .openPanel = [] {},
               .rows = rows,

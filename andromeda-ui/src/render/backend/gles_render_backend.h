@@ -71,6 +71,7 @@ public:
   [[nodiscard]] std::optional<RenderLayer> beginLayer(std::uint32_t width, std::uint32_t height) override;
   void endLayer() override;
   void releaseLayer() override;
+  void releaseUnusedLiveArt() override;
   void releaseWallpaperEffects() override { m_wallpaperProgram.releaseEffects(); }
   void forgetLastTarget() override;
   void renewContext(GlSharedContext& shared) override;
@@ -178,11 +179,13 @@ private:
   void destroyGpuObjects();
   void abandonGpuObjects() noexcept;
 
+  GlSharedContext* m_shared = nullptr;
   EGLDisplay m_display = EGL_NO_DISPLAY;
   bool m_bufferAge = false;
   PFNEGLSWAPBUFFERSWITHDAMAGEKHRPROC m_swapWithDamage = nullptr;
   EGLConfig m_config = nullptr;
   EGLContext m_context = EGL_NO_CONTEXT;
+  bool m_ownsContext = false;
   int m_maxTextureSize = 0;
   bool m_viewportValid = false;
   std::uint32_t m_viewportWidth = 0;
@@ -192,6 +195,10 @@ private:
   std::optional<RenderScissor> m_scissor;
   std::optional<RenderScissor> m_glScissor; // the one GL has; none: the test is off
   std::vector<ShaderClip> m_roundedClips;   // of the last setRoundedClips()
+  ShaderClipMask m_clipMask;
+  std::vector<ShaderClip> m_clipScratch; // overflow only; the common path keeps its stack array
+  bool m_clipMaskUsed = false;
+  bool m_clipMaskFailed = false; // until a release that allows a retry: the innermost clips stand in for the mask
   bool m_deepClipsLogged = false;
   GlesTextureManager m_textureManager;
   GlesPictureReader m_pictureReader{*this};

@@ -14,6 +14,7 @@
 #include <optional>
 #include <poll.h>
 #include <string>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <sys/wait.h>
@@ -264,6 +265,30 @@ ANDROMEDA_TEST(refuseAPeerThatExitedBeforeItsCheck) {
   int status = 0;
   CHECK_EQ(waitpid(child, &status, 0), child);
   CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
+ANDROMEDA_TEST(aSocketOutOfDescriptorsRestsThenTakesTheWaitingPeer) {
+  Fixture fixture;
+  CHECK(fixture.valid());
+  if (!fixture.valid()) {
+    return;
+  }
+  const Fd peer = fixture.connect();
+  CHECK(peer.get() >= 0);
+  rlimit normal{};
+  CHECK_EQ(getrlimit(RLIMIT_NOFILE, &normal), 0);
+  const int lowest = dup(0);
+  close(lowest);
+  const rlimit none{.rlim_cur = static_cast<rlim_t>(lowest), .rlim_max = normal.rlim_max};
+  CHECK_EQ(setrlimit(RLIMIT_NOFILE, &none), 0);
+  CHECK_EQ(wl_event_loop_dispatch(fixture.loop, 0), 0);
+  // A server that still watches its listener wakes the loop again at once.
+  pollfd loop{.fd = wl_event_loop_get_fd(fixture.loop), .events = POLLIN, .revents = 0};
+  const int woken = poll(&loop, 1, 0);
+  CHECK_EQ(setrlimit(RLIMIT_NOFILE, &normal), 0);
+  CHECK_EQ(woken, 0);
+  CHECK_EQ(fixture.opened, 0);
+  CHECK(fixture.until([&] { return fixture.opened == 1; }));
 }
 
 ANDROMEDA_TEST(relayBothDirectionsUnderBackpressureWithoutLosingOrder) {

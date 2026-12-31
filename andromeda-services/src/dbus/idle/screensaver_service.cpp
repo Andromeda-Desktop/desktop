@@ -3,6 +3,7 @@
 
 #include "core/log.h"
 #include "dbus/logind/logind_service.h"
+#include "dbus/session_bus.h"
 #include "dbus/system_bus.h"
 
 #include <algorithm>
@@ -33,22 +34,45 @@ namespace {
 
 } // namespace
 
-ScreenSaverService::ScreenSaverService(SystemBus* systemBus) {
+ScreenSaverService::ScreenSaverService(SystemBus* systemBus, SessionBus* sessionBus) {
   try {
-    m_connection = sdbus::createSessionBusConnection(kBusName);
+    if (sessionBus != nullptr) {
+      sessionBus->connection().requestName(kBusName);
+      m_connection = &sessionBus->connection();
+      m_ownsBusName = true;
+    } else {
+      m_ownedConnection = sdbus::createSessionBusConnection(kBusName);
+      m_connection = m_ownedConnection.get();
+    }
     registerScreenSaver();
   } catch (const sdbus::Error& e) {
     if (e.getName() != kFileExistsError) {
       kLog.warn("screensaver D-Bus registration failed: {}", e.what());
     }
     m_ownerWatch = {};
-    m_connection.reset();
     m_objects.clear();
+    if (m_ownsBusName && m_connection != nullptr) {
+      try {
+        m_connection->releaseName(kBusName);
+      } catch (...) {
+      }
+    }
+    m_ownsBusName = false;
+    m_connection = nullptr;
+    m_ownedConnection.reset();
   } catch (const std::exception& e) {
     kLog.warn("screensaver D-Bus registration failed: {}", e.what());
     m_ownerWatch = {};
-    m_connection.reset();
     m_objects.clear();
+    if (m_ownsBusName && m_connection != nullptr) {
+      try {
+        m_connection->releaseName(kBusName);
+      } catch (...) {
+      }
+    }
+    m_ownsBusName = false;
+    m_connection = nullptr;
+    m_ownedConnection.reset();
   }
 
   registerLogindIdleMonitor(systemBus);
@@ -62,7 +86,15 @@ ScreenSaverService::~ScreenSaverService() {
   m_logindProxy.reset();
   m_ownerWatch = {};
   m_objects.clear();
-  m_connection.reset();
+  if (m_ownsBusName && m_connection != nullptr) {
+    try {
+      m_connection->releaseName(kBusName);
+    } catch (...) {
+    }
+  }
+  m_ownsBusName = false;
+  m_connection = nullptr;
+  m_ownedConnection.reset();
 }
 
 void ScreenSaverService::setChangeCallback(ChangeCallback callback) { m_changeCallback = std::move(callback); }
@@ -81,14 +113,14 @@ void ScreenSaverService::emitActiveChanged(bool active) {
 }
 
 sdbus::IConnection::PollData ScreenSaverService::getPollData() const {
-  if (m_connection == nullptr) {
+  if (m_ownedConnection == nullptr) {
     return {};
   }
-  return m_connection->getEventLoopPollData();
+  return m_ownedConnection->getEventLoopPollData();
 }
 
 void ScreenSaverService::processPendingEvents() {
-  if (m_connection == nullptr) {
+  if (m_ownedConnection == nullptr) {
     m_hasPendingEvents = false;
     return;
   }
@@ -96,7 +128,7 @@ void ScreenSaverService::processPendingEvents() {
   m_hasPendingEvents = false;
   const auto batchStart = std::chrono::steady_clock::now();
   for (int processed = 0; processed < kMaxEventsPerDispatch; ++processed) {
-    if (!m_connection->processPendingEvent()) {
+    if (!m_ownedConnection->processPendingEvent()) {
       return;
     }
     if (processed + 1 >= kMaxEventsPerDispatch || std::chrono::steady_clock::now() - batchStart >= kMaxDispatchBudget) {

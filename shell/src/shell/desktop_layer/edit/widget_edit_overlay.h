@@ -201,7 +201,9 @@ private:
   void addOffer(int index, const std::string& screen);
   // False without room.
   bool addOffer(const desktop_edit::Offer& offer, const std::string& screen);
-  bool addClock();
+  // The keys go to the words on the Text tab.
+  void typeWords();
+  bool addWidget(std::string_view type);
   void tidyUp(const std::string& screen);
   void announce(const std::string& text) const;
 

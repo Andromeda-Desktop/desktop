@@ -71,7 +71,7 @@ namespace viewer {
     m_mode = Mode::Loading;
     m_making = true;
     BlockingPool::instance().run<Made>(
-        m_alive,
+        m_path, m_alive,
         [source = m_path, password, again = std::exchange(m_makeAgain, false) || !password.empty()]() -> Made {
           if (!again) {
             if (auto pdf = madeBefore(source); !pdf.empty()) {

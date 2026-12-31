@@ -8,7 +8,7 @@
 
 namespace {
 
-  constexpr std::array<ClockStyle, 30> kStyles{{
+  constexpr std::array<ClockStyle, 31> kStyles{{
       {.id = "flex", .family = "Andromeda Clock Flex", .file = "ClockFlex-Variable.ttf", .weight = 500,
        .tracking = -0.007F, .variations = "wdth=44,ROND=100,opsz=144"},
       {.id = "classic", .family = "Inter", .file = "", .weight = 300},
@@ -50,6 +50,8 @@ namespace {
       {.id = "orbit", .family = "Inter", .file = "", .weight = 300, .layout = ClockLayout::Orbit},
       {.id = "casual", .family = "Recursive", .file = "Recursive-Variable.ttf", .weight = 700,
        .variations = "CASL=1,slnt=-12"},
+      {.id = "devanagari", .family = "Andromeda Clock Devanagari", .file = "ClockDevanagari-Variable.ttf",
+       .weight = 400, .devanagari = true},
   }};
 
   // English word clock (Qlocktwo grid): row text, then each word as {row, column, length}.
@@ -149,6 +151,9 @@ ClockFontAxes clockFontAxes(const ClockStyle& style) noexcept {
   if (file.starts_with("Recursive")) {
     return {.weightMin = 300, .weightMax = 1000, .slantMin = -15};
   }
+  if (file.starts_with("ClockDevanagari")) {
+    return {.weightMin = 100, .weightMax = 900, .widthMin = 62, .widthMax = 100};
+  }
   if (file.starts_with("ClockFlex")) {
     return {.weightMin = 1, .weightMax = 1000, .widthMin = 25, .widthMax = 151, .roundMax = 100, .roundTag = "ROND"};
   }
@@ -184,6 +189,21 @@ std::string clockVariationsFor(const ClockStyle& style, const ClockAxisValues& v
   return out;
 }
 
+std::optional<ClockAt> clockPlaceFor(std::string_view place) noexcept {
+  const std::size_t comma = place.find(',');
+  if (comma == std::string_view::npos) {
+    return std::nullopt;
+  }
+  const auto read = [](std::string_view text, int& out) {
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), out);
+    return error == std::errc{} && end == text.data() + text.size() && out >= 0 && out <= 1000;
+  };
+  ClockAt at;
+  return read(place.substr(0, comma), at.x) && read(place.substr(comma + 1), at.y) ? std::optional(at) : std::nullopt;
+}
+
+std::string clockPlaceText(const ClockAt& at) { return std::format("{},{}", at.x, at.y); }
+
 bool clockFillsSpace(std::string_view size) noexcept { return size == "fill"; }
 
 float clockSizeFor(std::string_view size) noexcept {
@@ -207,11 +227,34 @@ float clockSizeFor(std::string_view size) noexcept {
   return 0.0F;
 }
 
+std::string devanagariDigits(std::string_view text) {
+  std::string out;
+  for (const char c : text) {
+    if (c >= '0' && c <= '9') {
+      // U+0966..U+096F.
+      out += {'\xE0', '\xA5', static_cast<char>(0xA6 + (c - '0'))};
+    } else {
+      out += c;
+    }
+  }
+  return out;
+}
+
 std::vector<std::string> clockLines(const ClockStyle& style, const std::tm& time, ClockFormat format) {
+  if (style.devanagari) {
+    ClockStyle latin = style;
+    latin.devanagari = false;
+    std::vector<std::string> lines = clockLines(latin, time, format);
+    std::ranges::transform(lines, lines.begin(), devanagariDigits);
+    return lines;
+  }
   const int hour = format.h24 ? time.tm_hour : (time.tm_hour % 12 == 0 ? 12 : time.tm_hour % 12);
   const std::string hh = format.h24 ? std::format("{:02}", hour) : std::to_string(hour);
   const std::string mm = std::format("{:02}", time.tm_min);
   const std::string ss = std::format("{:02}", time.tm_sec);
+  if (format.stacked && clockStacks(style)) {
+    return format.seconds ? std::vector<std::string>{hh, mm, ss} : std::vector<std::string>{hh, mm};
+  }
   switch (style.layout) {
   case ClockLayout::Stacked:
     return format.seconds ? std::vector<std::string>{hh, mm, ss} : std::vector<std::string>{hh, mm};

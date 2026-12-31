@@ -4,68 +4,74 @@
 #include "util/string_utils.h"
 
 #include <algorithm>
+#include <sys/stat.h>
 #include <system_error>
 #include <unordered_set>
 
 namespace wallpaper_model {
   namespace {
 
-    [[nodiscard]] std::filesystem::path canonicalDirectory(const std::filesystem::path& dir) {
-      if (dir.empty()) {
-        return {};
-      }
-      std::error_code ec;
-      const auto canonical = std::filesystem::weakly_canonical(dir, ec);
-      return ec ? dir.lexically_normal() : canonical;
+    [[nodiscard]] std::filesystem::path realPath(const std::filesystem::path& path, const Seen& seen) {
+      const auto it = seen.files.find(path);
+      const std::filesystem::path real = it != seen.files.end() ? it->second.real : path.lexically_normal();
+      return !real.has_filename() && real.has_relative_path() ? real.parent_path() : real;
     }
 
-    [[nodiscard]] bool insideDirectory(const std::filesystem::path& file, const std::filesystem::path& directory) {
-      const std::filesystem::path dir = canonicalDirectory(directory);
-      if (dir.empty()) {
+    [[nodiscard]] bool sameDirectory(const std::filesystem::path& a, const std::filesystem::path& b, const Seen& seen) {
+      if (a.empty() || b.empty()) {
+        return a.empty() && b.empty();
+      }
+      const auto first = seen.files.find(a);
+      const auto second = seen.files.find(b);
+      if (first != seen.files.end() && second != seen.files.end() && first->second.inode != 0
+          && first->second.device == second->second.device && first->second.inode == second->second.inode) {
+        return true;
+      }
+      return realPath(a, seen) == realPath(b, seen);
+    }
+
+    [[nodiscard]] bool
+    insideDirectory(const std::filesystem::path& file, const std::filesystem::path& directory, const Seen& seen) {
+      if (directory.empty()) {
         return false;
       }
-      std::error_code ec;
-      const auto filePath = std::filesystem::weakly_canonical(file, ec);
-      if (ec) {
-        return false;
-      }
-      const auto rel = std::filesystem::relative(filePath.parent_path(), dir, ec);
-      if (ec || rel.empty()) {
-        return sameDirectory(filePath.parent_path(), dir);
+      const std::filesystem::path dir = realPath(directory, seen);
+      const std::filesystem::path parent = realPath(file, seen).parent_path();
+      const auto rel = parent.lexically_relative(dir);
+      if (rel.empty()) {
+        return parent == dir;
       }
       return !rel.generic_string().starts_with("..");
     }
 
-    [[nodiscard]] bool favoriteVisible(std::string_view favoritePath, const Browse& browse, bool flatten) {
+    [[nodiscard]] bool
+    favoriteVisible(std::string_view favoritePath, const Browse& browse, bool flatten, const Seen& seen) {
       // The Favourites list shows the display's favourites whatever folder is open.
       const std::filesystem::path& active = browse.source == Source::Favorites ? browse.root : browse.folder;
       if (favoritePath.starts_with(wallpaper_wire::kColorPrefix)) {
-        return sameDirectory(active, browse.root);
+        return sameDirectory(active, browse.root, seen);
       }
       const std::filesystem::path file(FileUtils::normalizeWallpaperPath(favoritePath));
-      if (sameDirectory(active, browse.root)) {
+      if (sameDirectory(active, browse.root, seen)) {
         return true;
       }
       if (!flatten) {
-        return sameDirectory(file.parent_path(), active);
+        return sameDirectory(file.parent_path(), active, seen);
       }
-      return insideDirectory(file, active);
+      return insideDirectory(file, active, seen);
     }
 
-    [[nodiscard]] std::optional<std::filesystem::file_time_type> modifiedTime(const WallpaperEntry& entry) {
+    [[nodiscard]] std::optional<std::filesystem::file_time_type>
+    modifiedTime(const WallpaperEntry& entry, const Seen& seen) {
       if (entry.isDir || entry.absPath.string().starts_with(wallpaper_wire::kColorPrefix)) {
         return std::nullopt;
       }
-      // Scanned entries carry the mtime of the directory walk; a favourite lacks it and stats here.
+      // Scanned entries carry the mtime of the directory walk; a favourite lacks it and has what a worker saw.
       if (entry.hasMtime) {
         return entry.mtime;
       }
-      std::error_code ec;
-      const auto mtime = std::filesystem::last_write_time(entry.absPath, ec);
-      if (ec) {
-        return std::nullopt;
-      }
-      return mtime;
+      const auto it = seen.files.find(entry.absPath);
+      return it != seen.files.end() ? it->second.modified : std::nullopt;
     }
 
     // Hashing the path against a seed keeps the shuffled order until the seed changes, so a filter or a star rebuilds
@@ -79,7 +85,8 @@ namespace wallpaper_model {
       return hash ^ (hash >> 31U);
     }
 
-    [[nodiscard]] bool before(const WallpaperEntry& a, const WallpaperEntry& b, SortMode mode, std::uint64_t seed) {
+    [[nodiscard]] bool
+    before(const WallpaperEntry& a, const WallpaperEntry& b, SortMode mode, std::uint64_t seed, const Seen& seen) {
       const auto byName = [&] { return StringUtils::naturalCaseInsensitiveCompare(a.name, b.name); };
       switch (mode) {
       case SortMode::NameDesc:
@@ -87,8 +94,8 @@ namespace wallpaper_model {
       case SortMode::DateAsc:
       case SortMode::DateDesc: {
         const bool ascending = mode == SortMode::DateAsc;
-        const auto aTime = modifiedTime(a);
-        const auto bTime = modifiedTime(b);
+        const auto aTime = modifiedTime(a, seen);
+        const auto bTime = modifiedTime(b, seen);
         if (aTime.has_value() && bTime.has_value()) {
           if (*aTime != *bTime) {
             return ascending ? *aTime < *bTime : *aTime > *bTime;
@@ -168,28 +175,54 @@ namespace wallpaper_model {
     return std::string(path);
   }
 
-  bool sameDirectory(const std::filesystem::path& a, const std::filesystem::path& b) {
-    if (a.empty() || b.empty()) {
-      return a.empty() && b.empty();
+  std::vector<std::filesystem::path> lookedAt(const Choices& choices, const Browse& browse) {
+    std::vector<std::filesystem::path> paths{browse.root, browse.folder};
+    for (const Favorite& favorite : choices.favorites) {
+      if (!favorite.path.starts_with(wallpaper_wire::kColorPrefix)) {
+        const std::filesystem::path file(FileUtils::normalizeWallpaperPath(favorite.path));
+        paths.push_back(file);
+        paths.push_back(file.parent_path());
+      }
     }
-    std::error_code ec;
-    if (std::filesystem::equivalent(a, b, ec)) {
-      return true;
-    }
-    return canonicalDirectory(a) == canonicalDirectory(b);
+    std::erase(paths, std::filesystem::path{});
+    return paths;
   }
 
-  std::vector<WallpaperEntry>
-  visibleEntries(const Choices& choices, const Browse& browse, const wallpaper_library::Shelf& shelf) {
+  Seen look(const std::vector<std::filesystem::path>& paths) {
+    Seen seen;
+    for (const std::filesystem::path& path : paths) {
+      Seen::File file;
+      std::error_code ec;
+      file.real = std::filesystem::weakly_canonical(path, ec);
+      if (ec) {
+        file.real = path.lexically_normal();
+      }
+      struct stat found{};
+      if (::stat(path.c_str(), &found) == 0) {
+        file.device = found.st_dev;
+        file.inode = found.st_ino;
+      }
+      const auto modified = std::filesystem::last_write_time(path, ec);
+      if (!ec) {
+        file.modified = modified;
+      }
+      seen.files.insert_or_assign(path, std::move(file));
+    }
+    return seen;
+  }
+
+  std::vector<WallpaperEntry> visibleEntries(
+      const Choices& choices, const Browse& browse, const wallpaper_library::Shelf& shelf, const Seen& seen
+  ) {
     const std::string needle = StringUtils::toLower(browse.filter);
     const auto matches = [&needle](const std::string& name) {
       return needle.empty() || StringUtils::toLower(name).contains(needle);
     };
-    const bool atRoot = sameDirectory(browse.folder, browse.root);
+    const bool atRoot = sameDirectory(browse.folder, browse.root, seen);
     std::vector<WallpaperEntry> entries;
     const auto sortFrom = [&](std::ptrdiff_t start) {
       std::sort(entries.begin() + start, entries.end(), [&](const WallpaperEntry& a, const WallpaperEntry& b) {
-        return before(a, b, choices.sort, browse.randomSeed);
+        return before(a, b, choices.sort, browse.randomSeed, seen);
       });
     };
 
@@ -197,7 +230,7 @@ namespace wallpaper_model {
     if (browse.source == Source::All || browse.source == Source::Favorites) {
       for (const Favorite& favorite : choices.favorites) {
         const std::string name = displayName(favorite.path);
-        if (!favoriteVisible(favorite.path, browse, choices.flatten) || !matches(name)
+        if (!favoriteVisible(favorite.path, browse, choices.flatten, seen) || !matches(name)
             || !pinned.insert(FileUtils::normalizeWallpaperPath(favorite.path)).second) {
           continue;
         }

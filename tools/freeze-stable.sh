@@ -2,6 +2,9 @@
 set -euo pipefail
 here=$(dirname "$(realpath "$0")")
 mode=$1 system=$2 sha=$3
+if [[ $mode == verify && $system == all ]]; then
+  exec "$here/repo-publish.sh" apt repo --stable-ready "$sha"
+fi
 case $mode in promote|rollback) ;; *) exit 2 ;; esac
 case $system in
   arch) kind=arch early=repo ;;

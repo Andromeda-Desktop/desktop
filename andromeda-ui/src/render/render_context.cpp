@@ -3,6 +3,7 @@
 #include "core/files/resource_paths.h"
 #include "core/log.h"
 #include "core/scoped_timer.h"
+#include "core/sys/sys.h"
 #include "core/ui_phase.h"
 #include "render/backend/render_backend.h"
 #include "render/core/galaxy_draw.h"
@@ -408,6 +409,15 @@ void RenderContext::prepareForGraphicsReset() {
   m_backend->abandonAfterGraphicsReset();
 }
 
+void RenderContext::scheduleIdleCacheExpiry() {
+  if (m_backend != nullptr && !m_graphicsResetPending && !m_cacheExpiryTimer.active()) {
+    m_cacheExpiryTimer.start(
+        std::chrono::duration_cast<std::chrono::milliseconds>(kGpuCacheIdleExpiry + kCacheExpirySlack),
+        [this] { expireIdleCaches(); }
+    );
+  }
+}
+
 void RenderContext::expireIdleCaches() {
   const auto now = std::chrono::steady_clock::now();
   if (!makeCurrentNoSurface()) {
@@ -416,6 +426,7 @@ void RenderContext::expireIdleCaches() {
   m_textRenderer.evictUnusedBefore(now - kGpuCacheIdleExpiry);
   m_glyphRenderer.evictUnusedBefore(now - kGpuCacheIdleExpiry);
   m_idleCacheExpiry.emit(now - kGpuCacheIdleExpiry);
+  m_backend->releaseUnusedLiveArt();
   if (m_lastLayerUse < now - kGpuCacheIdleExpiry) {
     m_backend->releaseLayer();
   }
@@ -423,6 +434,8 @@ void RenderContext::expireIdleCaches() {
   const auto next = m_lastSceneDraw + kGpuCacheIdleExpiry + kCacheExpirySlack;
   if (next > now) {
     m_cacheExpiryTimer.start(std::chrono::ceil<std::chrono::milliseconds>(next - now), [this] { expireIdleCaches(); });
+  } else {
+    sys::releaseFreeHeap();
   }
 }
 
@@ -553,6 +566,7 @@ bool RenderContext::renderScene(RenderTarget& target, Node* sceneRoot, const Wal
   // changed; an unchanged mask is redrawn inside each repainted rect.
   // ANDROMEDA_FULL_REDRAW turns damage tracking off, to rule it out when a surface shows stale pixels.
   static const bool forceFull = (std::getenv("ANDROMEDA_FULL_REDRAW") ? std::getenv("ANDROMEDA_FULL_REDRAW") : std::getenv("NOCTALIA_FULL_REDRAW")) != nullptr;
+  target.syncContentRecoveryVersion(m_backend->contentRecoveryVersion());
   const bool damageReset = target.takeDamageReset();
   const bool maskChanged = target.takeWallpaperMaskChange(wallpaperMask);
   // Why this frame repaints everything (ANDROMEDA_PROFILE frame stats); the first reason found wins.
@@ -713,12 +727,7 @@ bool RenderContext::renderScene(RenderTarget& target, Node* sceneRoot, const Wal
   m_lastSceneDraw = std::chrono::steady_clock::now();
   m_textRenderer.evictUnusedBefore(m_lastSceneDraw - kGpuCacheIdleExpiry);
   m_glyphRenderer.evictUnusedBefore(m_lastSceneDraw - kGpuCacheIdleExpiry);
-  if (!m_cacheExpiryTimer.active()) {
-    m_cacheExpiryTimer.start(
-        std::chrono::duration_cast<std::chrono::milliseconds>(kGpuCacheIdleExpiry + kCacheExpirySlack),
-        [this] { expireIdleCaches(); }
-    );
-  }
+  scheduleIdleCacheExpiry();
   const bool presented = m_backend->endFrame(target, changed.rects());
   if (!presented) {
     target.forgetPixels();
@@ -751,7 +760,8 @@ void RenderContext::drawWhole(RenderTarget& target, Node* sceneRoot, const Wallp
 
 void RenderContext::drawSpare(RenderTarget& target, Node& sceneRoot, const WallpaperMaskDrawParams* wallpaperMask) {
   if (m_backend == nullptr || m_graphicsResetPending || m_glyphTexturesDirty || target.pixelsForgotten()
-      || target.hasSpare() || sceneRoot.paintDirty() || sceneRoot.layoutDirty() || !m_backend->beginFrame(target)) {
+      || target.contentRecoveryVersion() != m_backend->contentRecoveryVersion() || target.hasSpare()
+      || sceneRoot.paintDirty() || sceneRoot.layoutDirty() || !m_backend->beginFrame(target)) {
     return;
   }
   if (m_backend->bufferAge(target) > 0) {
@@ -844,6 +854,7 @@ void RenderContext::releaseUnusedCaches() {
     m_textRenderer.evictUnusedBefore(now);
     m_glyphRenderer.evictUnusedBefore(now);
     BoundedCacheList::releaseUnderPressure();
+    m_backend->releaseUnusedLiveArt();
   }
   m_textRenderer.releaseLayouts();
   m_unusedCacheRelease.emit();

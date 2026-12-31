@@ -151,8 +151,9 @@ namespace open_folders {
       }
     }
     // On a network drive that is gone the check can take long.
+    const std::vector<fs::path> asked = folders;
     BlockingPool::instance().run<std::vector<fs::path>>(
-        m_alive,
+        asked, m_alive,
         [folders = std::move(folders)]() mutable {
           std::erase_if(folders, [](const fs::path& folder) {
             std::error_code ec;

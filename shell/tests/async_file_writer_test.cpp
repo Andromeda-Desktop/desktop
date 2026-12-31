@@ -687,10 +687,16 @@ TEST_MAIN(async_file_writer) {
   const auto live = sweepDir / "a.json.andro-2-0000000000000002.tmp";
   const auto fresh = sweepDir / "a.json.andro-3-0000000000000003.tmp";
   const auto foreign = sweepDir / "notes.2.tmp";
-  for (const auto& path : {dead, live, fresh, foreign}) {
+  const auto foreignTag = sweepDir / "notes.andro-backup.tmp";
+  const auto foreignNonce = sweepDir / "notes.andro-2-abcd-0.tmp";
+  const auto counted = sweepDir / "a.json.andro-2-0000000000000004-0.tmp";
+  const auto foreignDir = sweepDir / "dir.andro-2-0000000000000005-0.tmp";
+  std::filesystem::create_directory(foreignDir);
+  age(foreignDir);
+  for (const auto& path : {dead, live, fresh, foreign, foreignTag, foreignNonce, counted}) {
     touch(path);
   }
-  for (const auto& path : {dead, live, foreign}) {
+  for (const auto& path : {dead, live, foreign, foreignTag, foreignNonce, counted}) {
     age(path);
   }
   const OtherWriter liveWriter(live);
@@ -722,6 +728,34 @@ TEST_MAIN(async_file_writer) {
   TEST_CHECK(failed == false);
   TEST_CHECK(seenByOp == std::optional<std::string>("second"));
 
+  // A write posted after an operation must not coalesce into a write before it.
+  {
+    Gate barrierGate;
+    const auto barrierFile = dir / "barrier.json";
+    std::vector<std::string> completions;
+    std::string beforeRemove;
+    auto done = [&](std::string name) {
+      return [&, name = std::move(name)](bool ok) {
+        completions.push_back(name + (ok ? ":ok" : ":fail"));
+      };
+    };
+    andromeda::runFileOpAsync([&barrierGate] { return barrierGate.wait(); });
+    andromeda::writeFileAsync(barrierFile, "before", {}, done("before"));
+    andromeda::runFileOpAsync([&] {
+      beforeRemove = readFile(barrierFile);
+      return std::filesystem::remove(barrierFile);
+    }, done("remove"));
+    andromeda::writeFileAsync(barrierFile, "after", {}, done("after"));
+    andromeda::writeFileAsync(barrierFile, "newest", {}, done("newest"));
+    const auto pending = andromeda::pendingFileText(barrierFile);
+    barrierGate.release();
+    TEST_CHECK(pumpUntil([&] { return completions.size() == 4; }));
+    TEST_CHECK(pending == std::optional<std::string>("newest"));
+    TEST_CHECK(beforeRemove == "before");
+    TEST_CHECK(readFile(barrierFile) == "newest");
+    TEST_CHECK(completions == (std::vector<std::string>{"before:ok", "remove:ok", "after:ok", "newest:ok"}));
+  }
+
   // Sweep: the old unlocked temporary goes; a locked one, one just made (its writer locks it next) and a name
   // without our tag stay.
   std::optional<bool> swept;
@@ -732,6 +766,10 @@ TEST_MAIN(async_file_writer) {
   TEST_CHECK(std::filesystem::exists(live));
   TEST_CHECK(std::filesystem::exists(fresh));
   TEST_CHECK(std::filesystem::exists(foreign));
+  TEST_CHECK(std::filesystem::exists(foreignTag));
+  TEST_CHECK(std::filesystem::exists(foreignNonce));
+  TEST_CHECK(!std::filesystem::exists(counted));
+  TEST_CHECK(std::filesystem::is_directory(foreignDir));
   TEST_CHECK(readFile(sweepDir / "a.json") == "y");
 
   // A private write makes its missing directories 0700 and its file 0600.

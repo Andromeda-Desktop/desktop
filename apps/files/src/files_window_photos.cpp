@@ -70,7 +70,8 @@ void FilesWindow::stepPhotoJob(const std::shared_ptr<PhotoJob>& job) {
   const int most = std::thread::hardware_concurrency() >= 4 ? 2 : 1;
   while (!job->stopped && job->running < most && job->next < job->files.size()) {
     ++job->running;
-    offThread(m_alive, [job, file = job->files[job->next++]] { return job->work(file); }, [this, job](const PhotoJob::After& after) {
+    const fs::path file = job->files[job->next++];
+    offThread(m_alive, file, [job, file] { return job->work(file); }, [this, job](const PhotoJob::After& after) {
       --job->running;
       ++job->ended;
       after();
@@ -127,7 +128,8 @@ void FilesWindow::copyEdit() {
   if (!canCopyEdit()) {
     return;
   }
-  offThread(m_alive, [photo = selectedPaths().front()] { return std::pair(photo, photo_save::keptOf(photo)); },
+  const fs::path selected = selectedPaths().front();
+  offThread(m_alive, selected, [photo = selected] { return std::pair(photo, photo_save::keptOf(photo)); },
             [this](const std::pair<fs::path, std::optional<photo_save::Kept>>& read) {
     if (!read.second || read.second->base.empty() || read.second->recipe.grade == photo_edit::Grade{}) {
       showToast(i18n::tr("files.photos.no-look", "name", read.first.filename().string()), false);
@@ -249,7 +251,8 @@ void FilesWindow::withCopies(std::vector<fs::path> paths, std::function<void(std
     then(std::move(paths), {});
     return;
   }
-  offThread(m_alive, [] { return sendFolder(); }, [this, want, paths = std::move(paths), then = std::move(then)](const fs::path& folder) mutable {
+  offThread(m_alive, {}, [] { return sendFolder(); },
+            [this, want, paths = std::move(paths), then = std::move(then)](const fs::path& folder) mutable {
     if (folder.empty()) {
       showToast(i18n::tr("files.photos.no-copies"), false);
       return;
@@ -260,16 +263,28 @@ void FilesWindow::withCopies(std::vector<fs::path> paths, std::function<void(std
 
 // `then` runs with every copy that could be made, in the order of the photos, unless there is none.
 void FilesWindow::makeCopies(std::vector<fs::path> paths, const fs::path& folder, photo_copy::Want want, std::function<void(std::vector<fs::path>)> then) {
+  const fs::path first = paths.empty() ? fs::path() : paths.front();
+  offThread(m_alive, first,
+            [paths = std::move(paths)] {
+              std::vector<fs::path> files = paths;
+              std::erase_if(files, [](const fs::path& p) {
+                std::error_code ec;
+                return !fs::is_regular_file(p, ec);
+              });
+              return files;
+            },
+            [this, folder, want, then = std::move(then)](const std::vector<fs::path>& files) {
+              copyFiles(files, folder, want, then);
+            });
+}
+
+void FilesWindow::copyFiles(std::vector<fs::path> paths, const fs::path& folder, photo_copy::Want want, std::function<void(std::vector<fs::path>)> then) {
   struct Result {
     std::map<fs::path, fs::path> made;
     std::vector<fs::path> failed;
     photo_save::Problem why = photo_save::Problem::Failed;
   };
   const auto result = std::make_shared<Result>();
-  std::erase_if(paths, [](const fs::path& p) {
-    std::error_code ec;
-    return !fs::is_regular_file(p, ec);
-  });
   startPhotoJob({
       .files = paths,
       .work = [result, folder, want](const fs::path& photo) -> PhotoJob::After {

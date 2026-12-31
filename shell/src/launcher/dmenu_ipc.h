@@ -68,6 +68,7 @@ private:
   void discardSession(int connFd);
 
   int m_listenFd = -1;
+  Timer m_acceptRest;
   std::string m_socketPath;
   LauncherHooks m_launcher;
   std::size_t m_nextToken = 1;

@@ -1,5 +1,6 @@
 #include "share/link_share.h"
 
+#include "core/blocking_pool.h"
 #include "core/log.h"
 #include "core/process/process.h"
 #include "dbus/session_bus.h"
@@ -11,6 +12,7 @@
 #include <sdbus-c++/sdbus-c++.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <utility>
 
 namespace {
 
@@ -18,6 +20,38 @@ namespace {
   const sdbus::ServiceName kBusName{"org.andromeda.Link1"};
   const sdbus::ObjectPath kObjectPath{"/org/andromeda/Link1"};
   constexpr auto kInterface = "org.andromeda.Link1";
+
+  // The files of one send, open; each descriptor closes with this. `error` names the first that cannot be sent.
+  struct Sources {
+    std::vector<sdbus::Struct<sdbus::UnixFd, std::string>> open;
+    std::string error;
+  };
+
+  Sources openSources(const std::vector<std::filesystem::path>& files) {
+    Sources out;
+    for (const auto& path : files) {
+      // An O_PATH fd is checked first: an open of a FIFO or a device would wait or act.
+      const int probe = ::open(path.c_str(), O_PATH | O_CLOEXEC);
+      if (probe < 0) {
+        out.error = path.filename().string() + ": cannot be read";
+        return out;
+      }
+      sdbus::UnixFd probeOwned{probe, sdbus::adopt_fd};
+      struct stat st{};
+      if (::fstat(probe, &st) != 0 || !S_ISREG(st.st_mode)) {
+        out.error = path.filename().string() + ": not a regular file";
+        return out;
+      }
+      const int fd = ::open(("/proc/self/fd/" + std::to_string(probe)).c_str(), O_RDONLY | O_CLOEXEC);
+      if (fd < 0) {
+        out.error = path.filename().string() + ": cannot be read";
+        return out;
+      }
+      sdbus::UnixFd owned{fd, sdbus::adopt_fd};
+      out.open.emplace_back(std::move(owned), path.filename().string());
+    }
+    return out;
+  }
 
 } // namespace
 
@@ -51,6 +85,18 @@ LinkShare::LinkShare(SessionBus& bus) : m_bus(bus) {
         kLog.debug("link transfer {} {}", id, status);
         if (transfer.finished) {
           transfer.finished(status, outcome(status, {}));
+        }
+      });
+  m_ownerWatch = NameOwnerWatch::changes(
+      m_bus.connection(), std::string(kBusName),
+      [this](const std::string& /*name*/, const std::string& oldOwner, const std::string& newOwner) {
+        if (!newOwner.empty()) {
+          refreshInfo();
+          refresh();
+        }
+        // Last: a transfer's `finished` may destroy this.
+        if (!oldOwner.empty()) {
+          failTransfers();
         }
       });
   refreshInfo();
@@ -95,6 +141,18 @@ std::string LinkShare::outcome(const std::string& status, const std::string& pho
 }
 
 void LinkShare::watch(const std::string& transferId, Transfer transfer) { m_transfers[transferId] = std::move(transfer); }
+
+void LinkShare::failTransfers() {
+  // Moved out first: a callback may start a transfer or destroy this.
+  const std::map<std::string, Transfer> lost = std::exchange(m_transfers, {});
+  const std::string message = outcome("failed", {});
+  for (const auto& [id, transfer] : lost) {
+    kLog.debug("link transfer {} lost: Link went away", id);
+    if (transfer.finished) {
+      transfer.finished("failed", message);
+    }
+  }
+}
 
 void LinkShare::cancel(const std::string& transferId) {
   m_proxy->callMethodAsync("CancelTransfer").onInterface(kInterface).withArguments(transferId).uponReplyInvoke(
@@ -244,36 +302,23 @@ void LinkShare::mirror(const std::string& deviceId) const {
 
 void LinkShare::send(const std::string& deviceId, const std::vector<std::filesystem::path>& files,
                      std::function<void(const std::string& transferId, const std::string& error)> done) {
-  std::vector<sdbus::Struct<sdbus::UnixFd, std::string>> sources;
-  for (const auto& path : files) {
-    // An O_PATH fd is checked first, so no FIFO or device driver sees an open on the UI thread.
-    const int probe = ::open(path.c_str(), O_PATH | O_CLOEXEC);
-    if (probe < 0) {
-      done({}, path.filename().string() + ": cannot be read");
-      return;
-    }
-    sdbus::UnixFd probeOwned{probe, sdbus::adopt_fd};
-    struct stat st{};
-    if (::fstat(probe, &st) != 0 || !S_ISREG(st.st_mode)) {
-      done({}, path.filename().string() + ": not a regular file");
-      return;
-    }
-    const int fd = ::open(("/proc/self/fd/" + std::to_string(probe)).c_str(), O_RDONLY | O_CLOEXEC);
-    if (fd < 0) {
-      done({}, path.filename().string() + ": cannot be read");
-      return;
-    }
-    sdbus::UnixFd owned{fd, sdbus::adopt_fd};
-    sources.emplace_back(std::move(owned), path.filename().string());
-  }
-  kLog.debug("share {} files to {}", files.size(), deviceId);
-  m_proxy->callMethodAsync("SendFiles")
-      .onInterface(kInterface)
-      .withArguments(deviceId, sources)
-      .uponReplyInvoke([done = std::move(done), alive = std::weak_ptr<bool>(m_alive)](std::optional<sdbus::Error> error,
-                                                                                       std::string transferId) {
-        if (!alive.expired()) {
-          done(transferId, error.has_value() ? error->getMessage() : std::string());
+  BlockingPool::instance().run<Sources>(
+      files, m_alive, [files] { return openSources(files); },
+      [this, deviceId, done = std::move(done)](Sources sources) {
+        if (!sources.error.empty()) {
+          done({}, sources.error);
+          return;
         }
+        kLog.debug("share {} files to {}", sources.open.size(), deviceId);
+        // The message takes its own copy of each descriptor.
+        m_proxy->callMethodAsync("SendFiles")
+            .onInterface(kInterface)
+            .withArguments(deviceId, sources.open)
+            .uponReplyInvoke([done, alive = std::weak_ptr<bool>(m_alive)](std::optional<sdbus::Error> error,
+                                                                          std::string transferId) {
+              if (!alive.expired()) {
+                done(transferId, error.has_value() ? error->getMessage() : std::string());
+              }
+            });
       });
 }

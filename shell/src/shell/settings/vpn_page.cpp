@@ -218,8 +218,9 @@ namespace settings {
   }
 
   void VpnPage::findFiles() {
+    const auto folder = downloads();
     BlockingPool::instance().run<std::vector<FoundFile>>(
-        m_alive, [directory = downloads()] { return vpnFilesIn(directory); },
+        folder, m_alive, [directory = folder] { return vpnFilesIn(directory); },
         [this](std::vector<FoundFile> files) {
           const bool same = std::ranges::equal(files, m_found, {}, &FoundFile::path, &FoundFile::path);
           m_found = std::move(files);

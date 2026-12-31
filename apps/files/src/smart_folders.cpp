@@ -191,7 +191,7 @@ namespace smart_folders {
     const std::int64_t cutoff = cutoffNs(folder.days);
     const char* home = std::getenv("HOME");
     const fs::path root = folder.folder.empty() ? fs::path(home != nullptr ? home : "/") : folder.folder;
-    BlockingPool::instance().run([folder, root, cutoff, alive, done = std::move(done)] {
+    BlockingPool::instance().run(root, [folder, root, cutoff, alive, done = std::move(done)] {
       Rows rows;
       std::error_code ec;
       std::size_t seen = 0;

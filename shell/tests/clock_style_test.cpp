@@ -31,6 +31,17 @@ TEST_MAIN(clock_style) {
   TEST_CHECK((clockLines(stacked, at(10, 42, 3), {}) == Lines{"10", "42"}));
   TEST_CHECK((clockLines(stacked, at(10, 42, 3), {.seconds = true}) == Lines{"10", "42", "03"}));
 
+  // A line of digits stacks when asked; words and dials do not.
+  TEST_CHECK((clockLines(line, at(9, 5, 7), {.stacked = true}) == Lines{"09", "05"}));
+  TEST_CHECK((clockLines(line, at(9, 5, 7), {.seconds = true, .stacked = true}) == Lines{"09", "05", "07"}));
+  TEST_CHECK(clockStacks(line) && !clockStacks(stacked) && !clockStacks(clockStyleById("words")));
+  TEST_CHECK(!clockStacks(clockStyleById("analog")));
+
+  const ClockStyle& nepali = clockStyleById("devanagari");
+  TEST_CHECK(nepali.devanagari && nepali.inkIsDigits());
+  TEST_CHECK((clockLines(nepali, at(10, 9, 0), {}) == Lines{"१०:०९"}));
+  TEST_CHECK((clockLines(nepali, at(23, 45, 0), {.stacked = true}) == Lines{"२३", "४५"}));
+
   const ClockStyle& words = clockStyleById("words");
   TEST_CHECK((clockLines(words, at(22, 42, 0), {}) == Lines{"ten", "forty-two"}));
   TEST_CHECK((clockLines(words, at(0, 0, 0), {}) == Lines{"twelve", "o'clock"}));
@@ -48,5 +59,9 @@ TEST_MAIN(clock_style) {
 
   TEST_CHECK(clockStyleById("no-such-style").id == clockStyles().front().id);
   TEST_CHECK(clockSizeFor("xl") == 120.0F && clockSizeFor("") == 0.0F);
+  TEST_CHECK(clockPlaceFor("400,365") == (ClockAt{.x = 400, .y = 365}) && clockPlaceText({.x = 7, .y = 1000}) == "7,1000");
+  for (const char* none : {"", "400", "400,", ",5", "1001,5", "-1,5", "4 0,5", "4,5,6", "0.4,0.5"}) {
+    TEST_CHECK(!clockPlaceFor(none));
+  }
   return 0;
 }
