@@ -573,6 +573,18 @@ namespace shell::dock {
   }
 
   namespace {
+    // The compositor moves the input region with the surface, so an auto-hidden dock rests at its place with its content
+    // slid away inside: the strip that shows it again stays on the screen edge. One that stepped aside takes no input.
+    void restHiddenDockInPlace(DockInstance& inst) {
+      if (!inst.compositorSlide || inst.compositorSliding || inst.hideOpacity >= 0.02F || inst.dsk == nullptr
+          || inst.visibility.aside() || shell::chromeReservesEdge(inst.config.hide)) {
+        return;
+      }
+      inst.compositorSlide = false;
+      inst.dsk->set(DskSurfaceClient::Property::Translate, {});
+      syncDockSlideLayerTransform(inst, inst.config);
+    }
+
     bool slideDockOnCompositor(DockInstance& inst, bool visible) {
       using Property = DskSurfaceClient::Property;
       using Curve = DskSurfaceClient::Curve;
@@ -626,6 +638,7 @@ namespace shell::dock {
               instPtr->visibilityChanged();
             }
             if (!visible) {
+              restHiddenDockInPlace(*instPtr);
               applyDockCompositorBlur(*instPtr, instPtr->config);
               if (instPtr->surface != nullptr) {
                 instPtr->surface->requestRedraw();
@@ -736,6 +749,8 @@ namespace shell::dock {
     syncDockAutoHideInputRegion(inst, inst.config, inst.restPanel);
     if (shell::chromeReservesEdge(inst.config.hide)) {
       animateDockHide(inst, true);
+    } else {
+      restHiddenDockInPlace(inst);
     }
     if (inst.surface) {
       inst.surface->requestRedraw();
