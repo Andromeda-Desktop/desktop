@@ -2489,9 +2489,11 @@ if build_tests
       'window_provider',
     ],
     'lock-screen': [
+      'greetd_conversation_model',
       'lock_timer_card',
       'lock_reason_hint',
       'lock_lifecycle',
+      'password_attempt_model',
       'password_pause',
       'password_requirement',
       'lock_client_state',
