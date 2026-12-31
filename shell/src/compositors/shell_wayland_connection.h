@@ -151,6 +151,19 @@ public:
   void onLargeText(const LargeTextRequest& request) { if (m_largeText) m_largeText(request); }
   void onLargeTextEnd() { if (m_largeTextEnd) m_largeTextEnd(); }
   void answerLargeText(std::uint32_t serial, bool shown);
+  // dsk_shell_v1 version 20: a program in the background tried to copy, and its copy waits for answerClipboard.
+  void setClipboardBlockedCallbacks(
+      std::function<void(std::uint32_t serial, const std::string& app)> blocked,
+      std::function<void(std::uint32_t serial)> end
+  ) {
+    m_clipboardBlocked = std::move(blocked);
+    m_clipboardBlockedEnd = std::move(end);
+  }
+  void onClipboardBlocked(std::uint32_t serial, const std::string& app) {
+    if (m_clipboardBlocked) m_clipboardBlocked(serial, app);
+  }
+  void onClipboardBlockedEnd(std::uint32_t serial) { if (m_clipboardBlockedEnd) m_clipboardBlockedEnd(serial); }
+  void answerClipboard(std::uint32_t serial, bool allow);
   // dsk_shell_v1 version 16: what the screen magnifier wants reported, as dsk_shell_v1.zoom_source bits. The
   // callback runs at once when it already wants something.
   void setZoomFollowCallback(std::function<void(std::uint32_t sources)> callback);
@@ -318,6 +331,8 @@ private:
   std::uint32_t m_zoomFollow = 0;
   std::function<void(const LargeTextRequest&)> m_largeText;
   std::function<void()> m_largeTextEnd;
+  std::function<void(std::uint32_t, const std::string&)> m_clipboardBlocked;
+  std::function<void(std::uint32_t)> m_clipboardBlockedEnd;
   bool m_relockPending = false;
   bool m_restartedPending = false;
   ChangeCallback m_compositorLockKeysCallback;

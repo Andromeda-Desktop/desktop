@@ -10,10 +10,13 @@
 //   set <ext|legacy> <sel|pri> <label> <text>
 //                                   -> set <api> <kind> <label>; later "cancelled <api> <label>" when refused or
 //                                      replaced, and "sent <api> <label>" when a reader asked for the data
+//   answer <serial> <0|1>           -> answers a "blocked <serial> app=<id>" line, which only a trusted copy of this
+//                                      client named andromeda-shell gets; "blocked-end <serial>" ends that wait
 //   sync <tag>                      -> synced <tag>
 //   quit
 // It prints "ready ext=<0|1> legacy=<0|1>" once its globals are known (1 = the manager was advertised).
 
+#include "desktop-unstable-v1-client-protocol.h"
 #include "ext-data-control-v1-client-protocol.h"
 #include "wlr-data-control-unstable-v1-client-protocol.h"
 
@@ -256,6 +259,8 @@ namespace {
     wl_seat* seat = nullptr;
     ext_data_control_manager_v1* ext = nullptr;
     zwlr_data_control_manager_v1* legacy = nullptr;
+    bool wantShell = false;
+    dsk_shell_v1* shell = nullptr;
   };
 
   void registryGlobal(void* data, wl_registry* registry, uint32_t name, const char* interface, uint32_t version) {
@@ -270,7 +275,22 @@ namespace {
       globals.legacy = static_cast<zwlr_data_control_manager_v1*>(
           wl_registry_bind(registry, name, &zwlr_data_control_manager_v1_interface, std::min(version, 2U))
       );
+    } else if (globals.wantShell && std::strcmp(interface, dsk_shell_v1_interface.name) == 0) {
+      globals.shell = static_cast<dsk_shell_v1*>(
+          wl_registry_bind(registry, name, &dsk_shell_v1_interface, std::min(version, 20U))
+      );
     }
+  }
+
+  // A dispatcher, because a listener needs a handler for each of the shell's events.
+  int onShellEvent(const void*, void*, uint32_t, const wl_message* message, wl_argument* args) {
+    const std::string_view event = message->name;
+    if (event == "clipboard_blocked") {
+      std::println("blocked {} app={}", args[0].u, args[1].s);
+    } else if (event == "clipboard_blocked_end") {
+      std::println("blocked-end {}", args[0].u);
+    }
+    return 0;
   }
 
   void registryRemove(void*, wl_registry*, uint32_t) {}
@@ -281,6 +301,7 @@ namespace {
     wl_display* display = nullptr;
     std::unique_ptr<Channel<ExtApi>> ext;
     std::unique_ptr<Channel<LegacyApi>> legacy;
+    dsk_shell_v1* shell = nullptr;
   };
 
   // False when the command ends the run.
@@ -312,6 +333,13 @@ namespace {
           "events {} {}", session.ext ? session.ext->events() : "ext=absent",
           session.legacy ? session.legacy->events() : "legacy=absent"
       );
+      return true;
+    }
+    if (command == "answer" && session.shell != nullptr) {
+      uint32_t serial = 0;
+      uint32_t allow = 0;
+      words >> serial >> allow;
+      dsk_shell_v1_clipboard_answer(session.shell, serial, allow);
       return true;
     }
     std::string api;
@@ -408,7 +436,7 @@ namespace {
   }
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
   setvbuf(stdout, nullptr, _IOLBF, 0);
   Session session;
   session.display = wl_display_connect(nullptr);
@@ -416,7 +444,7 @@ int main() {
     std::println(stderr, "data-control-gate-client: cannot connect to WAYLAND_DISPLAY");
     return 1;
   }
-  Globals globals;
+  Globals globals{.wantShell = argc > 0 && std::string_view(argv[0]).ends_with("/andromeda-shell")};
   wl_registry* registry = wl_display_get_registry(session.display);
   wl_registry_add_listener(registry, &kRegistryListener, &globals);
   wl_display_roundtrip(session.display);
@@ -429,6 +457,10 @@ int main() {
   }
   if (globals.legacy != nullptr) {
     session.legacy = std::make_unique<Channel<LegacyApi>>(session.display, globals.legacy, globals.seat);
+  }
+  if (globals.shell != nullptr) {
+    session.shell = globals.shell;
+    wl_proxy_add_dispatcher(reinterpret_cast<wl_proxy*>(globals.shell), onShellEvent, nullptr, nullptr);
   }
   wl_display_roundtrip(session.display);
   std::println("ready ext={} legacy={}", globals.ext != nullptr ? 1 : 0, globals.legacy != nullptr ? 1 : 0);

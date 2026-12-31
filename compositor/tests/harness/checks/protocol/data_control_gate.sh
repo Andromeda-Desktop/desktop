@@ -344,4 +344,79 @@ await_lines "$LOCK_LOG" 'unlocked$' 1
 await_state a 'state ext=offer/offer legacy=offer/offer'
 expect_quiet "lock and unlock" granted b n
 
-echo "data-control follows the focused app group, a tab program's through its terminal: A, then B, then a window without a group, then A again, then locked"
+# --- With a shell, a refused copy waits for the user's answer; the focus is on A ------------------------------------
+cp "$GATE_CLIENT" "$ANDROMEDA_RUNTIME_DIR/andromeda-shell"
+start_reader shell "" "$ANDROMEDA_RUNTIME_DIR/andromeda-shell"
+# await_log NAME LINE: the line reaches the client's log.
+await_log() { await_lines "${READER_LOG[$1]}" "$2\$" 1; }
+
+ask b set ext sel b10 held-1
+refuse "a copy that waits" '^cancelled ext b10'
+await_log shell 'blocked 1 app=dev.andromeda.GateB'
+ask granted receive ext sel
+expect "a waiting copy has not reached the clipboard" 'received ext sel len=7 data=after-n'
+
+ask a answer 1 1
+ask shell answer 9 1
+ask granted receive ext sel
+expect "only the shell's answer to the waiting copy counts" 'received ext sel len=7 data=after-n'
+ask shell answer 1 1
+ask granted receive ext sel
+expect "the allowed copy reaches the clipboard" 'received ext sel len=6 data=held-1'
+ask b state
+expect "the allowed app still sees nothing" 'state ext=none/none legacy=none/none'
+
+ask b set legacy sel b11 held-2
+await_log shell 'blocked 2 app=dev.andromeda.GateB'
+ask n set ext sel n11 held-3
+await_log shell 'blocked 3 app='
+await_log b 'cancelled legacy b11'
+ask shell answer 2 1
+ask shell answer 3 0
+await_log n 'cancelled ext n11'
+ask granted receive ext sel
+expect "a replaced and a refused copy never land" 'received ext sel len=6 data=held-1'
+ask n set ext sel n12 must-not-land
+expect "after a no, the app is not asked about again" 'cancelled ext n12'
+
+ask b set ext pri b12 must-not-land
+expect "a middle-click copy never waits" 'cancelled ext b12'
+
+ask b set legacy sel b13 held-4
+await_log shell 'blocked 4 app=dev.andromeda.GateB'
+ask shell answer 4 0
+await_log b 'cancelled legacy b13'
+focus_window b
+focus_window a
+ask b set legacy sel b14 held-5
+await_log shell 'blocked 5 app=dev.andromeda.GateB'
+ask shell answer 5 1
+ask granted receive legacy sel
+expect "after its app had the focus a copy may wait again" 'received legacy sel len=6 data=held-5'
+
+ask granted set ext sel g3 after-b
+ask b set ext sel b15 held-6
+await_log shell 'blocked 6 app=dev.andromeda.GateB'
+printf 'quit\n' >&"${READER_FD[b]}"
+await_log shell 'blocked-end 6'
+ask shell answer 6 1
+ask t state
+expect "a program that quits takes its waiting copy along" 'state ext=offer/offer legacy=offer/offer'
+
+focus_window b
+ask t set ext sel t16 held-7
+await_log shell 'blocked 7 app=dev.andromeda.GateA'
+"$LOCK_CLIENT" <&"$lock_fd" > "$LOCK_LOG.2" 2>&1 &
+PIDS+=("$!")
+await_lines "$LOCK_LOG.2" 'locked$' 1
+await_log shell 'blocked-end 7'
+await_log t 'cancelled ext t16'
+printf '\n' >&"$lock_fd"
+await_lines "$LOCK_LOG.2" 'unlocked$' 1
+
+ask t set ext sel t17 held-8
+await_log shell 'blocked 8 app=dev.andromeda.GateA'
+printf 'quit\n' >&"${READER_FD[shell]}"
+await_log t 'cancelled ext t17'
+
+echo "data-control follows the focused app group, a tab program's through its terminal: A, then B, then a window without a group, then A again, then locked; with a shell, a refused copy waits for its answer"
