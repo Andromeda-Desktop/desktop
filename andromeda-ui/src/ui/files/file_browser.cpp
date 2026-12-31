@@ -187,6 +187,9 @@ namespace {
       {G_USER_DIRECTORY_VIDEOS, {"file-browser.place.videos", "videos"}},
   };
 
+  // What the last look of any browser found, so that a new sidebar starts with it.
+  std::set<fs::path> g_goneUserFolders;
+
   // A full path, displayed from the home folder ("sitish › Documents"), or from / outside home.
   std::vector<std::pair<std::string, fs::path>> pathSegments(const fs::path& dir, bool full) {
     std::vector<std::pair<std::string, fs::path>> out;
@@ -607,6 +610,7 @@ struct FileBrowser::Ui {
 FileBrowser::FileBrowser(DirectoryWatcher& watcher, AnimationManager& animations, Host host, Options options)
     : m_watcher(watcher), m_animations(animations), m_host(std::move(host)), m_options(std::move(options)),
       m_ui(std::make_unique<Ui>()) {
+  m_goneFolders = g_goneUserFolders;
   m_ui->scale = m_options.scale;
   for (Page& page : m_ui->pages) {
     page.iconsAdapter = std::make_unique<FileItemAdapter>(*this, true);
@@ -1591,10 +1595,51 @@ FileBrowser::Place FileBrowser::placeFor(const fs::path& folder) {
   return place;
 }
 
-void FileBrowser::refreshSidebar() {
+// A user folder can be on a mount that does not answer: a worker says which are gone.
+void FileBrowser::lookForUserFolders() {
+  if (std::exchange(m_folderLook.busy, true)) {
+    m_folderLook.again = true;
+    return;
+  }
+  std::vector<fs::path> folders;
+  for (const auto& [dir, label] : kUserFolders) {
+    if (const char* path = g_get_user_special_dir(dir); path != nullptr) {
+      folders.emplace_back(path);
+    }
+  }
+  BlockingPool::instance().run<std::set<fs::path>>(
+      folders, m_alive,
+      [folders] {
+        std::set<fs::path> gone;
+        for (const fs::path& folder : folders) {
+          std::error_code ec;
+          if (!fs::is_directory(folder, ec)) {
+            gone.insert(folder);
+          }
+        }
+        return gone;
+      },
+      [this](const std::set<fs::path>& gone) {
+        m_folderLook.busy = false;
+        g_goneUserFolders = gone;
+        if (gone != m_goneFolders) {
+          m_goneFolders = gone;
+          refreshSidebar(false);
+        }
+        if (std::exchange(m_folderLook.again, false)) {
+          lookForUserFolders();
+        }
+      }
+  );
+}
+
+void FileBrowser::refreshSidebar(bool look) {
   Flex* list = m_ui->sidebarList;
   if (list == nullptr) {
     return;
+  }
+  if (look) {
+    lookForUserFolders();
   }
   struct Entry { // a place, or the caption of a group
     std::string caption;
@@ -1632,9 +1677,8 @@ void FileBrowser::refreshSidebar() {
   }
   for (const auto& [dir, label] : kUserFolders) {
     const char* path = g_get_user_special_dir(dir);
-    std::error_code ec;
     // An unset XDG user dir falls back to $HOME, which is already listed.
-    if (!m_behavior.hiddenPlaces.contains(label.second) && path != nullptr && fs::path(path) != home && fs::is_directory(path, ec)) {
+    if (!m_behavior.hiddenPlaces.contains(label.second) && path != nullptr && fs::path(path) != home && !m_goneFolders.contains(path)) {
       row({.label = i18n::tr(label.first), .glyph = "folder", .path = path, .art = label.second, .group = Place::Group::Favourites});
     }
   }
