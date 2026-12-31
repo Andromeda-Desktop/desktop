@@ -957,7 +957,7 @@ void GlesRenderBackend::releaseLayer() {
       ShaderProgram::setClips({});
     }
     m_clipMask.releaseImages();
-    if (std::exchange(m_clipMaskFailed, false)) {
+    if (m_clipMask.retryable() && std::exchange(m_clipMaskFailed, false)) {
       invalidateApproximatePixels();
     }
     if (m_clipScratch.capacity() > ShaderProgram::kMaxClips) {

@@ -760,7 +760,8 @@ void RenderContext::drawWhole(RenderTarget& target, Node* sceneRoot, const Wallp
 
 void RenderContext::drawSpare(RenderTarget& target, Node& sceneRoot, const WallpaperMaskDrawParams* wallpaperMask) {
   if (m_backend == nullptr || m_graphicsResetPending || m_glyphTexturesDirty || target.pixelsForgotten()
-      || target.contentRecoveryGeneration() != m_backend->contentRecoveryGeneration() || target.hasSpare() || sceneRoot.paintDirty() || sceneRoot.layoutDirty() || !m_backend->beginFrame(target)) {
+      || target.contentRecoveryGeneration() != m_backend->contentRecoveryGeneration() || target.hasSpare()
+      || sceneRoot.paintDirty() || sceneRoot.layoutDirty() || !m_backend->beginFrame(target)) {
     return;
   }
   if (m_backend->bufferAge(target) > 0) {

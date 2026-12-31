@@ -437,8 +437,6 @@ namespace {
     context.backend().releaseLayer();
     failing.leaf->markPaintDirty({0, 0, 16, 16});
     const auto recovered = render(context, target, *failing.root);
-    std::println(stderr, "mask retry: dirty corner={}, untouched corner={}, expected={}/{}",
-                 alphaAt(recovered, 5, 5), alphaAt(recovered, 58, 5), alphaAt(want, 5, 5), alphaAt(want, 58, 5));
     TEST_CHECK(alphaAt(recovered, 5, 5) == 0);
     TEST_CHECK(recovered == want);
     other.leaf->markPaintDirty({48, 0, 64, 16});

@@ -226,6 +226,7 @@ void verifyState(ShaderProgram& p,ShaderClipMask& mask,const std::vector<ShaderC
  for(auto f:{Fault::TextureAllocation,Fault::FramebufferStatus,Fault::Compile}){
   ShaderClipMask faulty;allocatedTextures.clear();allocatedFbos.clear();fault=f;faultRemaining=f==Fault::Compile?1:2;
   assert(!faulty.build(clips,{2,4,63,65},es3)&&fault==Fault::None&&faulty.texture()==0);
+  assert(faulty.retryable()==(f!=Fault::Compile));
   assert(snapshot()==validWant);
   for(auto t:allocatedTextures)assert(!glIsTexture(t));
   for(auto fb:allocatedFbos)assert(!glIsFramebuffer(fb));

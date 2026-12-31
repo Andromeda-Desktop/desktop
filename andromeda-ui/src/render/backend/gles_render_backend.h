@@ -198,7 +198,7 @@ private:
   ShaderClipMask m_clipMask;
   std::vector<ShaderClip> m_clipScratch; // overflow only; the common path keeps its stack array
   bool m_clipMaskUsed = false;
-  bool m_clipMaskFailed = false; // until the next releaseLayer(): the innermost clips stand in for the mask
+  bool m_clipMaskFailed = false; // until a release that allows a retry: the innermost clips stand in for the mask
   bool m_deepClipsLogged = false;
   GlesTextureManager m_textureManager;
   GlesPictureReader m_pictureReader{*this};
