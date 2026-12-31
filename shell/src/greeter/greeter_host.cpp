@@ -21,6 +21,7 @@
 #include "dbus/system_bus_poll_source.h"
 #include "dbus/upower/upower_service.h"
 #include "greeter/greetd_client.h"
+#include "greeter/greetd_conversation.h"
 #include "greeter/lockscreen_sync.h"
 #include "greeter/login_users.h"
 #include "i18n/i18n.h"
@@ -440,7 +441,7 @@ namespace {
       m_wayland.setKeyboardLayoutChangeCallback([this] { relayout(); });
       syncOutputs();
       if (const char* sock = std::getenv("GREETD_SOCK"); sock != nullptr && m_greetd.connect(sock)) {
-        createSession();
+        act(m_login.start(have()));
       } else {
         kLog.warn("greetd is not reachable; login is off");
         m_hint = i18n::tr("auth.greeter.unavailable");
@@ -495,11 +496,8 @@ namespace {
           const int exitMs = static_cast<int>(std::max<std::int64_t>(0, untilExit.count()));
           timeoutMs = timeoutMs < 0 ? exitMs : std::min(timeoutMs, exitMs);
         }
-        if (m_sessionRetryAt.has_value()) {
-          const auto untilRetry = std::chrono::ceil<std::chrono::milliseconds>(
-              *m_sessionRetryAt - std::chrono::steady_clock::now()
-          );
-          const int retryMs = static_cast<int>(std::max<std::int64_t>(0, untilRetry.count()));
+        if (const auto retryAt = m_login.retryAt(); retryAt.has_value()) {
+          const int retryMs = static_cast<int>(std::max<std::int64_t>(0, *retryAt - steadyMs()));
           timeoutMs = timeoutMs < 0 ? retryMs : std::min(timeoutMs, retryMs);
         }
         if (const auto repeat = keyboardRepeatAt()) {
@@ -567,15 +565,12 @@ namespace {
         if (m_greetd.lost()) {
           return 1;
         }
-        if (m_failedSessions > kMaxFailedSessions) {
-          kLog.error("greetd refused {} sessions in a row; the greeter exits for a fresh greeter session", m_failedSessions);
+        if (m_login.givenUp()) {
+          kLog.error("greetd refused {} sessions in a row; the greeter exits for a fresh greeter session", m_login.refused());
           return 1;
         }
-        if (m_sessionRetryAt.has_value() && std::chrono::steady_clock::now() >= *m_sessionRetryAt) {
-          m_sessionRetryAt.reset();
-          if (m_phase == Phase::Idle && m_greetd.isConnected()) {
-            createSession();
-          }
+        if (m_greetd.isConnected()) {
+          act(m_login.retry(steadyMs(), have()));
         }
         if (m_exiting && (m_exitsDone >= m_views.size() || std::chrono::steady_clock::now() >= m_exitDeadline)) {
           m_sessionStarted = true;
@@ -934,7 +929,7 @@ namespace {
       view.wallpaper->setPosition(0.0F, 0.0F);
       view.wallpaper->setSize(w, h);
       if (view.ryoku != nullptr) {
-        const bool busy = m_phase == Phase::Posting || m_phase == Phase::Starting;
+        const bool busy = m_login.checking();
         view.ryoku->setUser(displayName(m_user));
         view.ryoku->setHint(
             busy ? i18n::tr("auth.greeter.checking-key") : m_hint.empty() ? i18n::tr("auth.greeter.type-key") : m_hint, m_hintError && !busy,
@@ -954,7 +949,7 @@ namespace {
       state.avatarPath = accountPicturePath(m_user);
       state.placeholder = i18n::tr("auth.greeter.password");
       state.passwordLength = codepointCount(m_password);
-      state.trailing = m_phase == Phase::Posting || m_phase == Phase::Starting ? AuthColumn::Trailing::Checking
+      state.trailing = m_login.checking() ? AuthColumn::Trailing::Checking
           : m_password.empty()                                                 ? AuthColumn::Trailing::None
                                                                                : AuthColumn::Trailing::Go;
       state.peek = true;
@@ -1108,8 +1103,7 @@ namespace {
       return m_awake
           && m_password.empty()
           && m_hint.empty()
-          && m_phase != Phase::Posting
-          && m_phase != Phase::Starting;
+          && !m_login.checking();
     }
 
     void closeMenu() {
@@ -1118,19 +1112,96 @@ namespace {
       m_hover = -1;
     }
 
-    // greetd is strictly one request, one reply: Creating -> (Waiting) -> Posting -> Starting, or Cancelling -> Creating
-    // after a wrong password. Superseded: the user changed while create_session is unanswered; its reply is dropped and
-    // the session it opened is cancelled. Dropping: cancelling a session that cannot start (no session installed); the
-    // next one waits for the retry timer and counts as a refusal.
-    enum class Phase : std::uint8_t { Idle, Creating, Waiting, Posting, Starting, Cancelling, Superseded, Dropping };
+    [[nodiscard]] GreetdConversation::Have have() const {
+      return {.user = !m_user.empty(), .password = !m_password.empty(), .session = m_sessionIndex < m_sessions.size()};
+    }
 
-    void createSession() {
-      if (m_user.empty()) {
+    [[nodiscard]] static std::int64_t steadyMs() {
+      return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+          .count();
+    }
+
+    // Shows, then sends, what the login conversation asks for. `line` is greetd's text of a Line.
+    void act(const GreetdConversation::Step& step, const GreetdAuthMessage* line = nullptr) {
+      using Say = GreetdConversation::Say;
+      using Send = GreetdConversation::Send;
+      switch (step.say) {
+      case Say::None:
+        break;
+      case Say::Prompt:
+        if (m_hintUntilPrompt) {
+          setHint({}, false);
+        }
+        break;
+      case Say::Line:
+        setHint(line->message, line->type == GreetdAuthMessageType::Error);
+        break;
+      case Say::WrongPassword:
+        setHint(i18n::tr("auth.greeter.wrong-password"), true);
+        for (auto& view : m_views) {
+          if (view->ryoku != nullptr) {
+            view->ryoku->playRejected();
+          } else {
+            view->auth.playRejected();
+          }
+        }
+        break;
+      case Say::CheckFailed:
+        setHint(i18n::tr("auth.greeter.check-failed"), true);
+        break;
+      case Say::StartFailed:
+        setHint(i18n::tr("auth.greeter.start-failed"), true);
+        break;
+      case Say::Retrying:
+        // Cleared when the new session asks for the password, so it never sits over a working prompt.
+        setHint(i18n::tr("auth.greeter.retrying"), true);
+        m_hintUntilPrompt = true;
+        break;
+      case Say::NoSession:
+        kLog.error("no wayland session is installed");
+        setHint(i18n::tr("auth.greeter.no-session"), true);
+        break;
+      case Say::NoUser:
         setHint(i18n::tr("auth.greeter.no-user"), true);
-        m_phase = Phase::Idle;
-        return;
+        break;
+      case Say::Exit:
+        beginExit();
+        break;
       }
-      m_phase = m_greetd.requestCreateSession(m_user) ? Phase::Creating : Phase::Idle;
+      bool sent = true;
+      switch (step.send) {
+      case Send::None:
+        break;
+      case Send::Create:
+        sent = m_greetd.requestCreateSession(m_user);
+        break;
+      case Send::Password:
+        sent = m_greetd.requestPostAuthData(m_password);
+        clearPassword();
+        m_hint.clear();
+        relayout();
+        break;
+      case Send::Acknowledge:
+        // greetd requires an empty response to an info or error line.
+        sent = m_greetd.requestPostAuthData({});
+        break;
+      case Send::Start: {
+        writeState("last-user", m_user);
+        writeState("last-session", m_sessions[m_sessionIndex].id);
+        GreetdSessionCommand command = m_sessions[m_sessionIndex].command;
+        // The session compositor holds this greeter's last frame only for a fresh login (output/held_frame.h).
+        command.environment.push_back({"ANDROMEDA_LOGIN_HANDOFF", std::to_string(std::time(nullptr))});
+        sent = m_greetd.requestStartSession(command);
+        relayout();
+        break;
+      }
+      case Send::Cancel:
+        sent = m_greetd.requestCancelSession();
+        break;
+      }
+      if (!sent) {
+        m_login.sendFailed();
+      }
     }
 
     void setHint(std::string hint, bool error) {
@@ -1144,7 +1215,8 @@ namespace {
       relayout();
     }
 
-    static const char* phaseName(Phase phase) {
+    static const char* phaseName(GreetdConversation::Phase phase) {
+      using Phase = GreetdConversation::Phase;
       switch (phase) {
       case Phase::Idle:
         return "idle";
@@ -1173,31 +1245,14 @@ namespace {
     }
 
     void submit() {
-      if (m_password.empty() || !m_greetd.isConnected()) {
-        return;
-      }
-      if (m_phase == Phase::Waiting) {
-        postPassword();
-      } else {
-        m_submitQueued = true;
+      if (m_greetd.isConnected()) {
+        act(m_login.submit(have()));
       }
     }
 
     void clearPassword() {
       wipe(m_password);
       m_peek.end();
-    }
-
-    void postPassword() {
-      m_submitQueued = false;
-      if (m_password.empty()) {
-        return;
-      }
-      const bool sent = m_greetd.requestPostAuthData(m_password);
-      clearPassword();
-      m_phase = sent ? Phase::Posting : Phase::Idle;
-      m_hint.clear();
-      relayout();
     }
 
     void onKey(const KeyboardEvent& event) {
@@ -1209,7 +1264,7 @@ namespace {
         m_peek.keyReleased(event.key);
         return;
       }
-      if (event.preedit || m_phase == Phase::Posting || m_phase == Phase::Starting) {
+      if (event.preedit || m_login.checking()) {
         return;
       }
       for (auto& view : m_views) {
@@ -1233,7 +1288,7 @@ namespace {
         closeMenu();
       } else if (event.sym == XKB_KEY_Escape) {
         clearPassword();
-        m_submitQueued = false;
+        m_login.withdraw();
         if (mayRest()) {
           setAwake(false);
         }
@@ -1326,7 +1381,7 @@ namespace {
     // This login screen came to the front, for `login` or for nobody in particular.
     void onShownFor(const std::string& login) {
       m_lastInput = std::chrono::steady_clock::now();
-      if (m_phase != Phase::Posting && m_phase != Phase::Starting) {
+      if (!m_login.checking()) {
         m_picked = !login.empty();
         if (!login.empty() && login != m_user) {
           switchUser(login);
@@ -1606,21 +1661,18 @@ namespace {
 
     // A new user needs a new PAM conversation: cancel the open one; its reply starts the next (Cancelling).
     void switchUser(const std::string& login) {
-      if (m_phase == Phase::Posting || m_phase == Phase::Starting) {
+      if (m_login.checking()) {
         return;
       }
       m_user = login;
       syncOthers();
       clearPassword();
-      m_submitQueued = false;
       m_hint.clear();
       m_hintError = false;
-      if (m_phase == Phase::Creating) {
-        m_phase = Phase::Superseded;
-      } else if (m_phase == Phase::Waiting) {
-        m_phase = m_greetd.requestCancelSession() ? Phase::Cancelling : Phase::Idle;
-      } else if (m_phase == Phase::Idle && m_greetd.isConnected()) {
-        createSession();
+      if (m_greetd.isConnected()) {
+        act(m_login.switchUser(have()));
+      } else {
+        m_login.withdraw();
       }
     }
 
@@ -1637,102 +1689,20 @@ namespace {
     }
 
     void onGreetdResponse(const GreetdResponse& response) {
-      if (m_phase == Phase::Superseded) {
-        if (response.type == GreetdResponseType::Error) {
-          createSession();
-        } else {
-          m_phase = m_greetd.requestCancelSession() ? Phase::Cancelling : Phase::Idle;
-        }
-        return;
-      }
-      switch (response.type) {
-      case GreetdResponseType::AuthMessage:
-        if (response.authMessage.type == GreetdAuthMessageType::Secret
-            || response.authMessage.type == GreetdAuthMessageType::Visible) {
-          m_phase = Phase::Waiting;
-          m_failedSessions = 0;
-          if (m_hintUntilPrompt) {
-            setHint({}, false);
-          }
-          if (m_submitQueued) {
-            postPassword();
-          }
-        } else {
-          // Info and error lines are shown and acknowledged with an empty response, as greetd requires.
-          if (!response.authMessage.message.empty()) {
-            setHint(response.authMessage.message, response.authMessage.type == GreetdAuthMessageType::Error);
-          }
-          (void)m_greetd.requestPostAuthData({});
-        }
-        break;
-      case GreetdResponseType::Success:
-        if (m_phase == Phase::Cancelling) {
-          createSession();
-        } else if (m_phase == Phase::Dropping) {
-          m_phase = Phase::Idle;
-        } else if (m_phase == Phase::Starting) {
-          beginExit();
-        } else if (m_sessionIndex < m_sessions.size()) {
-          writeState("last-user", m_user);
-          writeState("last-session", m_sessions[m_sessionIndex].id);
-          GreetdSessionCommand command = m_sessions[m_sessionIndex].command;
-          // The session compositor holds this greeter's last frame only for a fresh login (output/held_frame.h).
-          command.environment.push_back({"ANDROMEDA_LOGIN_HANDOFF", std::to_string(std::time(nullptr))});
-          m_phase = m_greetd.requestStartSession(command) ? Phase::Starting : Phase::Idle;
-          relayout();
-        } else {
-          kLog.error("no wayland session is installed");
-          setHint(i18n::tr("auth.greeter.no-session"), true);
-          ++m_failedSessions;
-          m_sessionRetryAt = std::chrono::steady_clock::now() + kSessionRetryDelay;
-          m_phase = m_greetd.requestCancelSession() ? Phase::Dropping : Phase::Idle;
-        }
-        break;
-      case GreetdResponseType::Error:
-        // After a wrong password greetd's worker has already ended, so a cancel fails although the session is gone.
-        if (m_phase == Phase::Cancelling) {
-          kLog.info("greetd's session had already ended when it was cancelled: {}", response.error.description);
-          createSession();
-          break;
-        }
-        if (response.error.type == GreetdErrorType::AuthError) {
-          setHint(i18n::tr("auth.greeter.wrong-password"), true);
-          for (auto& view : m_views) {
-            if (view->ryoku != nullptr) {
-              view->ryoku->playRejected();
-            } else {
-              view->auth.playRejected();
-            }
-          }
-        } else {
-          // greetd's own text names sockets and errno values: it goes to the log, and the screen says what happened.
-          const bool retrying = m_phase == Phase::Creating || m_phase == Phase::Dropping;
-          if (!retrying) { // a refused session is logged below
-            kLog.error("greetd error while {}: {}", phaseName(m_phase), response.error.description);
-          }
-          setHint(
-              i18n::tr(
-                  retrying                     ? "auth.greeter.retrying"
-                  : m_phase == Phase::Starting ? "auth.greeter.start-failed"
-                                               : "auth.greeter.check-failed"
-              ),
-              true
-          );
-          // Cleared when the new session asks for the password, so it never sits over a working prompt.
-          m_hintUntilPrompt = retrying;
-        }
-        // A failed create_session leaves no session, so no password could ever be posted: open a new one after a
-        // pause (greetd's worker can die with the user session: "unable to send message: ...").
-        if (m_phase == Phase::Creating || m_phase == Phase::Dropping) {
+      const GreetdConversation::Phase phase = m_login.phase();
+      const int refused = m_login.refused();
+      const GreetdConversation::Step step = m_login.reply(response, steadyMs(), have());
+      if (response.type == GreetdResponseType::Error) {
+        // greetd's own text names sockets and errno values: it goes to the log, and the screen says what happened.
+        if (m_login.refused() > refused) {
           kLog.error("greetd refused a session for '{}': {}", Private{m_user}, response.error.description);
-          m_phase = Phase::Idle;
-          ++m_failedSessions;
-          m_sessionRetryAt = std::chrono::steady_clock::now() + kSessionRetryDelay;
-        } else {
-          m_phase = m_greetd.requestCancelSession() ? Phase::Cancelling : Phase::Idle;
+        } else if (phase == GreetdConversation::Phase::Cancelling) {
+          kLog.info("greetd's session had already ended when it was cancelled: {}", response.error.description);
+        } else if (response.error.type != GreetdErrorType::AuthError) {
+          kLog.error("greetd error while {}: {}", phaseName(phase), response.error.description);
         }
-        break;
       }
+      act(step, &response.authMessage);
     }
 
     std::string m_user;
@@ -1777,7 +1747,7 @@ namespace {
     bool m_powerSaver = false;
     int m_hover = -1;
     GreetdClient m_greetd;
-    Phase m_phase = Phase::Idle;
+    GreetdConversation m_login;
     std::string m_password;
     // Shows the password on m_peekView while its button is held.
     PasswordPeek m_peek;
@@ -1786,12 +1756,7 @@ namespace {
     bool m_hintError = false;
     // The hint reports a session being opened again: the next password prompt clears it.
     bool m_hintUntilPrompt = false;
-    bool m_submitQueued = false;
     bool m_sessionStarted = false;
-    static constexpr std::chrono::milliseconds kSessionRetryDelay{1000};
-    static constexpr int kMaxFailedSessions = 3;
-    int m_failedSessions = 0;
-    std::optional<std::chrono::steady_clock::time_point> m_sessionRetryAt;
     // Login accepted: the auth column Returns, then the greeter exits and leaves its last frame on screen for the
     // session compositor's held frame (.agent/DESIGN.md "Login transition design").
     bool m_exiting = false;
