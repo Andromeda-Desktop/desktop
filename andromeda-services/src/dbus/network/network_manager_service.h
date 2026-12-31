@@ -248,6 +248,7 @@ private:
   // freed at the next refresh completion (an async reply context).
   std::vector<std::unique_ptr<PendingAccessPointActivation>> m_retiredApActivations;
   std::shared_ptr<int> m_lifetimeToken;
+  std::uint64_t m_wifiChoice = 0; // the user's latest Wi-Fi action; a join still storing its certificates yields to it
   bool m_refreshInFlight = false;
   // Ordered: a full refresh covers a partial one.
   enum class QueuedRefresh { None, Partial, Full };

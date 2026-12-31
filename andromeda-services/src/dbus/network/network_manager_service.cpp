@@ -692,6 +692,7 @@ bool NetworkManagerService::activateAccessPoint(const AccessPointInfo& ap) {
   if (ap.active) {
     return true;
   }
+  ++m_wifiChoice;
 
   // Only try ActivateConnection("/") when we actually have a saved profile for
   // this SSID — NM matches by best fit, and a stray saved connection (e.g. for
@@ -756,6 +757,7 @@ bool NetworkManagerService::activateAccessPoint(const AccessPointInfo& ap, const
     kLog.warn("ssid={} needs 802.1X credentials, not a pre-shared key", Private{ap.ssid});
     return false;
   }
+  ++m_wifiChoice;
   return addAndActivateAccessPoint(ap, psk, nullptr, JoinAttempt{});
 }
 
@@ -783,6 +785,7 @@ bool NetworkManagerService::activateEnterpriseAccessPoint(
     kLog.warn("enterprise credentials rejected for ssid={} reason={}", Private{ap.ssid}, static_cast<std::uint32_t>(problem));
     return false;
   }
+  ++m_wifiChoice;
   JoinAttempt attempt;
   attempt.method = credentials.eap;
   attempt.systemStore = credentials.trustedServerCert.empty() && credentials.caCertPath.empty();
@@ -804,6 +807,7 @@ bool NetworkManagerService::joinHiddenNetwork(const std::string& ssid, HiddenSec
   }
   const std::string& devicePath =
       m_wifiDevices.contains(m_activeDevicePath) ? m_activeDevicePath : m_wifiDevices.begin()->first;
+  ++m_wifiChoice;
   clearJoinFailure(ssid);
   ConnectionSettings settings;
   settings["802-11-wireless"]["ssid"] = sdbus::Variant{std::vector<std::uint8_t>(ssid.begin(), ssid.end())};
@@ -828,9 +832,9 @@ void NetworkManagerService::joinWithCertificates(
         *stored = storeCertificates(*chosen);
         return stored->has_value();
       },
-      [this, lifetimeToken = std::weak_ptr<int>(m_lifetimeToken), ap, chosen, stored,
+      [this, lifetimeToken = std::weak_ptr<int>(m_lifetimeToken), choice = m_wifiChoice, ap, chosen, stored,
        attempt = std::move(attempt)](bool ok) mutable {
-        if (lifetimeToken.expired()) {
+        if (lifetimeToken.expired() || choice != m_wifiChoice) {
           if (stored->has_value()) {
             discardStoredCertificates((*stored)->files);
           }
@@ -1631,6 +1635,9 @@ void NetworkManagerService::setWirelessEnabled(bool enabled, WirelessEnabledComp
   if (enabled != m_state.wirelessEnabled) {
     m_pendingLocalWirelessEnabled = enabled;
   }
+  if (!enabled) {
+    ++m_wifiChoice;
+  }
   auto completion = std::make_shared<WirelessEnabledCompletion>(std::move(onComplete));
   m_pendingWirelessCompletions.push_back(completion);
   auto complete = [this, completion](bool success) {
@@ -1676,6 +1683,7 @@ void NetworkManagerService::setWirelessEnabled(bool enabled, WirelessEnabledComp
 }
 
 void NetworkManagerService::disconnect() {
+  ++m_wifiChoice;
   if (deactivateWiredConnection()) {
     return;
   }
