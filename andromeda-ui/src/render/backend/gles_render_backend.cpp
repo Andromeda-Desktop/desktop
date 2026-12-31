@@ -913,6 +913,11 @@ void GlesRenderBackend::forgetContextState() {
   m_glScissor.reset();
 }
 
+void GlesRenderBackend::releaseUnusedLiveArt() {
+  m_sakuraProgram.pruneExpired();
+  m_turningGalaxyProgram.pruneExpired();
+}
+
 void GlesRenderBackend::releaseLayer() {
   if (!m_layerReturn) {
     m_layer.reset();

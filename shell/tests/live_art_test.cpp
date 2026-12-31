@@ -7,6 +7,7 @@
 #include "render/gl_shared_context.h"
 #include "render/live/live_art.h"
 #include "render/live/sakura.h"
+#include "render/live/turning_galaxy.h"
 #include "render/live/wind.h"
 #include "render/render_context.h"
 #include "render/render_target.h"
@@ -38,6 +39,24 @@ namespace {
     root.clearDirty();
     TEST_CHECK(context.readPixels(target, pixels));
     return pixels;
+  }
+
+  // The last art draw leaves its layers bound; keep their actual GL names to check reclamation before a new upload.
+  std::vector<GLuint> boundArtTextures(live::Art::Kind kind) {
+    const std::size_t count = kind == live::Art::Kind::Sakura ? std::size_t{live::Sakura::LayerCount}
+                                                            : std::size_t{live::TurningGalaxy::LayerCount};
+    GLint previous = 0;
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &previous);
+    std::vector<GLuint> textures;
+    for (std::size_t i = 0; i < count; ++i) {
+      glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + i));
+      GLint texture = 0;
+      glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
+      TEST_CHECK(texture != 0 && glIsTexture(static_cast<GLuint>(texture)));
+      textures.push_back(static_cast<GLuint>(texture));
+    }
+    glActiveTexture(static_cast<GLenum>(previous));
+    return textures;
   }
 
   void dump(const std::vector<std::uint8_t>& rgba, const std::string& name) {
@@ -228,7 +247,7 @@ TEST_MAIN(live_art) {
       }
       const std::string name = path.parent_path().filename().string() + (light ? "-day" : "-night");
       const auto from = std::chrono::steady_clock::now();
-      const auto art = live::readArt(still, static_cast<int>(width), static_cast<int>(height));
+      auto art = live::readArt(still, static_cast<int>(width), static_cast<int>(height));
       TEST_CHECK(art != nullptr);
       const double read = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
 
@@ -245,6 +264,12 @@ TEST_MAIN(live_art) {
       const auto first = render(context, target, root);
       TEST_CHECK(glGetError() == GL_NO_ERROR);
       dump(first, name + "-0");
+      const auto textures = boundArtTextures(art->kind());
+      context.releaseUnusedCaches();
+      TEST_CHECK(std::ranges::all_of(textures, [](GLuint texture) { return glIsTexture(texture); }));
+      target.forgetPixels();
+      TEST_CHECK(render(context, target, root) == first);
+      TEST_CHECK(glGetError() == GL_NO_ERROR);
       if (std::getenv("LIVE_STILL") == nullptr) {
         const auto shown = loadImageFile(still, static_cast<int>(width));
         TEST_CHECK(
@@ -277,6 +302,19 @@ TEST_MAIN(live_art) {
           thought(*art, seconds), moved, seconds
       );
       TEST_CHECK(moved > 1.0);
+      TEST_CHECK(glGetError() == GL_NO_ERROR);
+      // Removing the art leaves no live owner. A fresh load must still show exactly its first pixels.
+      std::weak_ptr<const live::Art> oldArt = art;
+      node->setArt(nullptr);
+      art.reset();
+      TEST_CHECK(oldArt.expired());
+      context.releaseUnusedCaches();
+      TEST_CHECK(std::ranges::none_of(textures, [](GLuint texture) { return glIsTexture(texture); }));
+      art = live::readArt(still, static_cast<int>(width), static_cast<int>(height));
+      TEST_CHECK(art != nullptr);
+      node->setArt(art);
+      target.forgetPixels();
+      TEST_CHECK(render(context, target, root) == first);
       TEST_CHECK(glGetError() == GL_NO_ERROR);
     }
   }

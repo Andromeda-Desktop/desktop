@@ -17,6 +17,7 @@ class SakuraProgram {
 public:
   // Expects premultiplied-alpha blending.
   void draw(const LiveArtDraw& draw);
+  void pruneExpired();
   void destroy();
   void abandon() noexcept;
 

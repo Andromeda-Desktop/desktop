@@ -71,6 +71,7 @@ public:
   [[nodiscard]] std::optional<RenderLayer> beginLayer(std::uint32_t width, std::uint32_t height) override;
   void endLayer() override;
   void releaseLayer() override;
+  void releaseUnusedLiveArt() override;
   void releaseWallpaperEffects() override { m_wallpaperProgram.releaseEffects(); }
   void forgetLastTarget() override;
   void renewContext(GlSharedContext& shared) override;
