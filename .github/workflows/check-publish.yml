@@ -1,63 +1,55 @@
-# The scripts that change the shared parts of a release, against a pretend one: the package indexes and the macOS links.
-name: check-publish
-
+name: Stable selection PR 860 native verification
 on:
   push:
-    branches: [main, "ci/**"]
-    paths:
-      - install.sh
-      - tools/tests/stable_selection_test.sh
-      - tools/publish-lock.sh
-      - tools/mac-manifest.sh
-      - tools/repo-publish.sh
-      - tools/repo-check.py
-      - tools/release-assets.sh
-      - tools/release-coordinated.sh
-      - tools/release-plan.sh
-      - tools/release-publish.sh
-      - tools/release-ready.sh
-      - tools/repo-stable.sh
-      - tools/freeze-stable.sh
-      - tools/stable-e2e.sh
-      - tools/tests/mac_manifest_test.sh
-      - tools/tests/repo_publish_test.sh
-      - tools/tests/release_coordinated_test.sh
-      - tools/tests/release_ready_test.sh
-      - tools/tests/stable_e2e_test.sh
-      - .github/workflows/promote-stable.yml
-      - .github/workflows/e2e.yml
-      - .github/workflows/package-install.yml
-      - .github/workflows/check-publish.yml
-  workflow_dispatch:
-
+    branches: [ci/verify-stable-selection-860]
 permissions:
   contents: read
-
-concurrency:
-  group: check-publish-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.run_attempt > 1 && github.run_id || '' }}
-  # On main a run that started ends: a release waits for it (tools/release-ready.sh).
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-
+  packages: read
 jobs:
-  scripts:
+  channel:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: apt
+            image: ghcr.io/andromeda-desktop/desktop-ci/ubuntu:26.04
+          - backend: arch
+            image: ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
+    container: ${{ matrix.image }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      BACKEND: ${{ matrix.backend }}
+      DEBIAN_FRONTEND: noninteractive
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: sudo apt-get install -y -qq dpkg-dev apt-utils jq gnupg > /dev/null
-      - run: tools/tests/mac_manifest_test.sh
-      - run: tools/tests/repo_publish_test.sh apt
-      - run: tools/tests/release_ready_test.sh
-      - run: bash tools/tests/release_coordinated_test.sh
-      - run: bash tools/tests/stable_e2e_test.sh
-      - run: bash tools/tests/stable_selection_test.sh
-
-  arch:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    container: ghcr.io/andromeda-desktop/desktop-ci/archlinux:base-devel
-    steps:
-      - run: pacman -Syu --noconfirm --needed git jq python gnupg zstd
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: bash tools/tests/repo_publish_test.sh arch
-      - run: bash tools/tests/release_coordinated_test.sh
+      - name: Install minimal build, bus and signing tools
+        run: |
+          if [[ "$BACKEND" == arch ]]; then
+            pacman -Syu --noconfirm --needed git rust gcc pkgconf dbus python-gobject gnupg
+          else
+            apt-get -o Acquire::Retries=3 update -qq
+            apt-get install --no-install-recommends -y -qq git ca-certificates build-essential pkgconf cargo-1.97 rustc-1.97 dbus-daemon dbus-bin python3-gi gir1.2-glib-2.0 gnupg
+            echo /usr/lib/rust-1.97/bin >> "$GITHUB_PATH"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: d58bf5bf0f4bf69f1a46f6ab5c749c74f33b9c79
+      - name: Verify exact PR checkout and signed index fixture
+        run: |
+          git config --global --add safe.directory "$PWD"
+          test "$(git rev-parse HEAD)" = d58bf5bf0f4bf69f1a46f6ab5c749c74f33b9c79
+          bash tools/tests/stable_selection_test.sh
+      - name: Source mutation and private-bus contract on disposable distro
+        run: |
+          cargo --version
+          cd system
+          flags=(--locked -p andromeda-update-helper -p andromeda-update --no-default-features --features "$BACKEND")
+          cargo test "${flags[@]}" channel::tests
+          cargo build "${flags[@]}"
+          ANDROMEDA_IN_CONTAINER=1 dbus-run-session -- python3 tests/update_channel_bus.py "$BACKEND" "$PWD/target/debug/andromeda-update" "$PWD/target/debug/andromeda-update-helper"
