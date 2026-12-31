@@ -127,7 +127,7 @@ public:
   // Loads libmpv and creates the core; false when libmpv is missing. vo=libmpv: frames go to a render context.
   bool initialize();
   [[nodiscard]] bool seekPending() const noexcept {
-    return m_seekPhase == SeekPhase::Requested || m_seekPhase == SeekPhase::CacheRequested || m_seekPhase == SeekPhase::Restart;
+    return m_seekPhase != SeekPhase::Idle && m_seekPhase != SeekPhase::CacheAccepted;
   }
   [[nodiscard]] bool ready() const noexcept { return m_mpv != nullptr; }
   [[nodiscard]] mpv_handle* handle() const noexcept { return m_mpv; }
@@ -213,7 +213,7 @@ protected:
   void doAddPollFds(std::vector<pollfd>& fds) override;
 
 private:
-  enum class SeekPhase { Idle, Requested, CacheRequested, CacheAccepted, Restart };
+  enum class SeekPhase { Idle, Held, Requested, CacheRequested, CacheAccepted, Restart };
   void seek(double seconds, bool relative);
   void clearSeekState();
   void onProperty(std::uint64_t id, const mpv_event_property& property);
@@ -263,7 +263,11 @@ private:
   LatestRequest m_seekRequest;
   SeekPhase m_seekPhase = SeekPhase::Idle;
   bool m_opens = false;    // the file has not played from its start place yet
-  bool m_seekRuns = false; // mpv began the seek it accepted
+  // Asked for while the file opens, when mpv refuses it (SeekPhase::Held): it runs once the file plays.
+  struct HeldSeek {
+    double seconds = 0.0;
+    bool relative = false;
+  } m_heldSeek;
   State m_state;
   std::function<void(bool)> m_onChanged;
   std::function<double(const std::string&)> m_startOf;
