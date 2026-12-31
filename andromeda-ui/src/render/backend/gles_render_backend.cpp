@@ -301,7 +301,6 @@ void main() {
     // Buffer age 1 once a frame exists: the FBO keeps its pixels between frames.
     [[nodiscard]] int age() const noexcept { return m_hasFrame ? 1 : 0; }
     void markFrame() noexcept { m_hasFrame = true; }
-    void markFrameInvalid() noexcept { m_hasFrame = false; }
     [[nodiscard]] bool hasFrame() const noexcept { return m_hasFrame; }
     [[nodiscard]] TextureId colorTexture() const noexcept { return m_framebuffer.colorTexture(); }
 
@@ -615,7 +614,6 @@ bool GlesRenderBackend::beginFrame(RenderTarget& target) {
   m_roundedClips.clear();
   ShaderProgram::setClips({});
   m_clipMaskUsed = false;
-  m_clipMaskFailed = false;
   if (noctalia::profiling::enabled() && glesOffscreenTarget(target) == nullptr) {
     if (!m_gpuTimer && hasGlExtension("GL_EXT_disjoint_timer_query")) {
       auto timer = std::make_unique<GpuSplitTimer>();
@@ -647,7 +645,7 @@ int GlesRenderBackend::bufferAge(RenderTarget& target) {
   return age;
 }
 
-bool GlesRenderBackend::submitDraws() {
+void GlesRenderBackend::submitDraws() {
   flushBatches();
   if (m_gpuTimer) {
     m_gpuTimer->end();
@@ -655,31 +653,13 @@ bool GlesRenderBackend::submitDraws() {
   if (!m_clipMaskUsed) {
     m_clipMask.releaseImages();
   }
-  if (m_clipMaskFailed) {
-    m_roundedClips.clear();
-    ShaderProgram::setClips({});
-    return false;
-  }
   glFlush();
-  return true;
 }
 
 bool GlesRenderBackend::endFrame(RenderTarget& target, std::span<const DamageRect> damage) {
   flushBatches();
   if (!m_clipMaskUsed) {
     m_clipMask.releaseImages();
-  }
-  if (m_clipMaskFailed) {
-    // The previous presented buffer must survive a failed deep clip. The caller forgets the damaged back buffer
-    // and retries a full repaint. Do not expose a partially updated offscreen texture either.
-    if (auto* offscreen = glesOffscreenTarget(target); offscreen != nullptr) {
-      offscreen->markFrameInvalid();
-      GlesFramebuffer::bindDefault();
-    }
-    if (m_gpuTimer) m_gpuTimer->end();
-    m_roundedClips.clear();
-    ShaderProgram::setClips({});
-    return false;
   }
   if (auto* offscreen = glesOffscreenTarget(target); offscreen != nullptr) {
     offscreen->markFrame();
@@ -919,6 +899,7 @@ void GlesRenderBackend::renewContext(GlSharedContext& shared) {
   }
   // What belongs to this context alone goes with it.
   m_clipMask.destroy();
+  m_clipMaskFailed = false;
   m_layer.reset();
   m_galaxyProgram.destroy();
   m_liveSceneProgram.destroy();
@@ -974,6 +955,7 @@ void GlesRenderBackend::releaseLayer() {
       ShaderProgram::setClips({});
     }
     m_clipMask.releaseImages();
+    m_clipMaskFailed = false;
     if (m_clipScratch.capacity() > ShaderProgram::kMaxClips) {
       std::vector<ShaderClip>{}.swap(m_clipScratch);
     }
@@ -1174,7 +1156,7 @@ void GlesRenderBackend::setRoundedClips(
                  bound(static_cast<std::int64_t>(s.y) + s.height, h) - y};
   }
   if (std::ranges::equal(wanted, m_roundedClips)
-      && (!deep || (!m_clipMaskFailed && m_clipMask.texture() != 0 && m_clipMask.tile().contains(tile)))) {
+      && (!deep || m_clipMaskFailed || (m_clipMask.texture() != 0 && m_clipMask.tile().contains(tile)))) {
     return;
   }
   flushBatches();
@@ -1192,9 +1174,12 @@ void GlesRenderBackend::setRoundedClips(
     return;
   }
   m_clipMaskFailed = true;
-  ShaderProgram::failClips();
+  ShaderProgram::setClips(std::span(m_roundedClips).last(ShaderProgram::kMaxClips));
   if (!std::exchange(m_deepClipsLogged, true)) {
-    kLog.error("{} nested rounded clips: {}; frame will be retried", clips.size(), m_clipMask.error());
+    kLog.error(
+        "{} nested rounded clips: only the innermost {} apply ({})", clips.size(), ShaderProgram::kMaxClips,
+        m_clipMask.error()
+    );
   }
 }
 
@@ -1752,6 +1737,7 @@ void GlesRenderBackend::ensureFullscreenTintProgram() {
 void GlesRenderBackend::destroyGpuObjects() {
   m_batches.clear();
   m_clipMask.destroy();
+  m_clipMaskFailed = false;
   m_roundedClips.clear();
   ShaderProgram::setClips({});
   m_layerReturn.reset();
@@ -1790,6 +1776,7 @@ void GlesRenderBackend::destroyGpuObjects() {
 void GlesRenderBackend::abandonGpuObjects() noexcept {
   m_batches.clear();
   m_clipMask.abandon();
+  m_clipMaskFailed = false;
   m_roundedClips.clear();
   ShaderProgram::setClips({});
   m_layerReturn.reset();

@@ -54,7 +54,7 @@ public:
   bool beginFrame(RenderTarget& target) override;
   [[nodiscard]] int bufferAge(RenderTarget& target) override;
   [[nodiscard]] bool endFrame(RenderTarget& target, std::span<const DamageRect> damage = {}) override;
-  [[nodiscard]] bool submitDraws() override;
+  void submitDraws() override;
   [[nodiscard]] RenderGraphicsResetStatus graphicsResetStatus() override;
   void invalidateGpuResources() override;
   void abandonAfterGraphicsReset() noexcept override;
@@ -198,7 +198,7 @@ private:
   ShaderClipMask m_clipMask;
   std::vector<ShaderClip> m_clipScratch; // overflow only; the common path keeps its stack array
   bool m_clipMaskUsed = false;
-  bool m_clipMaskFailed = false;
+  bool m_clipMaskFailed = false; // until the next releaseLayer(): the innermost clips stand in for the mask
   bool m_deepClipsLogged = false;
   GlesTextureManager m_textureManager;
   GlesPictureReader m_pictureReader{*this};

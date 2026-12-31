@@ -193,7 +193,7 @@ public:
   // Returns false if the frame was not presented; the surface keeps the one before.
   [[nodiscard]] virtual bool endFrame(RenderTarget& target, std::span<const DamageRect> damage = {}) = 0;
   // Ends a frame that is not shown: its draws start now, and the next beginFrame() goes on with the same buffer.
-  [[nodiscard]] virtual bool submitDraws() = 0;
+  virtual void submitDraws() = 0;
   [[nodiscard]] virtual RenderGraphicsResetStatus graphicsResetStatus() = 0;
   // ANDROMEDA_PROFILE: rects, glyph runs and images drawn through merged draws, and those draw calls, since the last
   // call.

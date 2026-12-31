@@ -47,10 +47,8 @@ public:
   // What every program draws from now on lands only inside all of these (kMaxClips at most), with antialiased edges.
   // For blend modes that leave the target alone where the shader writes 0.
   static void setClips(std::span<const ShaderClip> clips);
-  // Deep stacks use a precomputed product of all clip coverages; still applied per primitive.
+  // The same with the textures of a ShaderClipMask that built: the product of more clips than kMaxClips.
   static void setClipMask(GLuint texture, GLuint lowTexture, const ShaderClipTile& tile, bool es3);
-  // No primitive may escape its clip on a failed mask build.
-  static void failClips();
   [[nodiscard]] static bool hasClips() noexcept;
   // Forget the GL name without deleting it. Used after a robust-context reset, when the
   // program is already invalid and no context is current to delete it from.

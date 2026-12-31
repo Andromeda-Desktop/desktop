@@ -11,6 +11,7 @@
 #include "tests/test_check.h"
 #include "tests/test_main.h"
 
+#include <GLES2/gl2.h>
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -18,7 +19,6 @@
 #include <memory>
 #include <print>
 #include <random>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -361,8 +361,8 @@ namespace {
     }
   }
 
-  // Opt-in renderer regression; enable ANDROMEDA_TEST_DEEP_ROUNDED_CLIPS=1 until overflow driver coverage is proven.
-  bool checkDeepRoundedClipDiagnostic(RenderContext& context, RenderTarget& target) {
+  // More nested rounded clips than the shaders take at once cut like the few that draw the same shape.
+  void checkDeepRoundedClips(RenderContext& context, RenderTarget& target) {
     constexpr auto alphaAt = [](const std::vector<std::uint8_t>& pixels, std::size_t x, std::size_t y) {
       return pixels[(y * kSize + x) * 4 + 3];
     };
@@ -394,42 +394,36 @@ namespace {
       parent->addChild(std::move(leaf));
       return out;
     };
-    bool ok = true;
-    const auto report = [&](std::string_view name, bool pass) {
-      std::println("{}: {}", name, pass ? "PASS" : "FAIL");
-      ok &= pass;
+    const auto drawn = [&](Node& root) {
+      target.forgetPixels();
+      return render(context, target, root);
     };
-    auto control = nested(3, false);
-    target.forgetPixels();
-    const auto want = render(context, target, *control.root);
-    report("three same-bounds clips", alphaAt(want, 5, 5) == 0 && alphaAt(want, 16, 16) == 255);
+    const auto few = nested(3, false);
+    const auto want = drawn(*few.root);
+    TEST_CHECK(alphaAt(want, 5, 5) == 0 && alphaAt(want, 16, 16) == 255);
+    TEST_CHECK(drawn(*nested(33, false).root) == want);
+    const auto inset = drawn(*nested(4, true).root);
+    TEST_CHECK(alphaAt(inset, 5, 5) == 0 && alphaAt(inset, 16, 16) == 255);
 
-    auto deep = nested(4, false);
-    target.forgetPixels();
-    const auto before = render(context, target, *deep.root);
-    report("four same-bounds clips", alphaAt(before, 5, 5) == 0 && alphaAt(before, 16, 16) == 255);
-    report("four clips match three-clip reference", before == want);
-
+    const auto deep = nested(4, false);
+    TEST_CHECK(drawn(*deep.root) == want);
     deep.leaf->markPaintDirty({24, 24, 40, 40});
-    const auto central = render(context, target, *deep.root);
-    report("central-only repaint", central == before && alphaAt(central, 32, 32) == 255);
-
+    TEST_CHECK(render(context, target, *deep.root) == want);
     deep.leaf->setStyle(RoundedRectStyle{.fill = rgba(1, 0, 0, 1), .softness = 0.0F});
     deep.root->clearDirty();
     deep.leaf->markPaintDirty({0, 0, 16, 16});
     const auto corner = render(context, target, *deep.root);
-    report("corner-only repaint stays clipped", alphaAt(corner, 5, 5) == 0 && alphaAt(corner, 32, 32) == 255);
+    TEST_CHECK(alphaAt(corner, 5, 5) == 0 && alphaAt(corner, 32, 32) == 255);
 
-    auto inset = nested(4, true);
+    // A driver that cannot make the mask (here: a GL error is pending) still gets a frame, cut by the innermost clips.
+    const auto failing = nested(4, false);
     target.forgetPixels();
-    const auto insetPixels = render(context, target, *inset.root);
-    report("four inset clips", alphaAt(insetPixels, 5, 5) == 0 && alphaAt(insetPixels, 16, 16) == 255);
-
-    auto many = nested(33, false);
-    target.forgetPixels();
-    const auto manyPixels = render(context, target, *many.root);
-    report("33 same-bounds clips", manyPixels == want);
-    return ok;
+    glEnable(GL_INVALID_ENUM);
+    TEST_CHECK(context.renderScene(target, failing.root.get()));
+    std::vector<std::uint8_t> fallback(kSize * kSize * 4);
+    TEST_CHECK(context.readPixels(target, fallback));
+    TEST_CHECK(alphaAt(fallback, 5, 5) == 255 && alphaAt(fallback, 32, 32) == 255);
+    TEST_CHECK(alphaAt(fallback, 0, 0) < 255 && alphaAt(fallback, 70, 70) == 0);
   }
 
   // A picture drawn as a plain copy looks as the image shader draws it. The monochrome tint changes no pixel of a white
@@ -575,16 +569,8 @@ TEST_MAIN(render_occlusion) {
   RenderTarget full;
   prepare(context, full);
 
-  if (const char* deep = std::getenv("ANDROMEDA_TEST_DEEP_ROUNDED_CLIPS"); deep != nullptr && std::string_view(deep) == "1") {
-    const bool ok = checkDeepRoundedClipDiagnostic(context, partial);
-    partial.destroy();
-    full.destroy();
-    context.cleanup();
-    shared.cleanup();
-    return ok ? 0 : EXIT_FAILURE;
-  }
-
   checkRoundedOccluder(context, partial, full);
+  checkDeepRoundedClips(context, partial);
   checkPlainImages(context, full);
   checkStretchedRects(context, full);
   checkCollapsedRect(context, partial, full);

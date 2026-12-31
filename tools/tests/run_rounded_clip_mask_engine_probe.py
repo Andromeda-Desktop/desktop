@@ -31,7 +31,6 @@ smooth = re.search(r'inline constexpr std::string_view kGlsl = R"\(([\s\S]*?)\)"
 clip = clip.replace('CLIP_COORD_X', 'gl_FragCoord.x').replace('CLIP_COORD_Y', 'gl_FragCoord.y')
 clip = re.sub(r'#ifndef gl_FragCoord\.x\n.*?#endif\n', '', clip, flags=re.S)
 clip = re.sub(r'#if CLIP_MASK_SUPPORTED\n.*?#endif\n', '', clip, flags=re.S)
-clip = clip.replace('    } else if (u_clip_count == -2) {\n        coverage = 0.0;\n', '')
 # The removed branch starts with the previous if's close brace; the final brace closes that if.
 reference = (
     '#extension GL_OES_standard_derivatives : enable\n#define main unclipped_main\n'

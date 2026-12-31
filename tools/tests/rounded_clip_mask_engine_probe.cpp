@@ -147,13 +147,11 @@ RGBA reference(ShaderProgram& p,std::span<const ShaderClip> clips){
  }
  return read();
 }
-RGBA candidate(ShaderProgram& p,ShaderClipMask& mask,std::span<const ShaderClip> clips,
-               bool failure=false){
+RGBA candidate(ShaderProgram& p,ShaderClipMask& mask,std::span<const ShaderClip> clips){
  clear();
  for(size_t i=0;i<scissors.size();++i){
   auto sc=scissors[i];glEnable(GL_SCISSOR_TEST);glScissor(sc[0],sc[1],sc[2],sc[3]);
-  if(failure) ShaderProgram::failClips();
-  else if(clips.size()<=ShaderProgram::kMaxClips) ShaderProgram::setClips(clips);
+  if(clips.size()<=ShaderProgram::kMaxClips) ShaderProgram::setClips(clips);
   else {
    const int x=sc[0]&~1,y=sc[1]&~1;
    ShaderClipTile tile{x,y,sc[0]+sc[2]-x,sc[1]+sc[3]-y};
@@ -323,9 +321,6 @@ int main(int argc,char**argv){
  }
  if(forceNibbles){assert(mask.lowTexture()!=0);}
  std::cout<<cases.size()<<" actual ShaderProgram/ShaderClipMask oracle comparisons, "<<failed<<" different cases, "<<byteDiffs<<" bytes, max "<<maxDiff<<"\n";
- auto failedPixels=candidate(actual,mask,same,true);
- clear();auto empty=read();assert(failedPixels==empty);
- std::cout<<"failed mask sentinel produces zero coverage; no leaked primitive\n";
  ShaderProgram::setClips({});
  // Keep actual old-context resources alive, abandon their names on an independently created context.
  glActiveTexture(GL_TEXTURE0);

@@ -93,8 +93,6 @@ void main() {
             coverage = clip_mask_decode(encoded);
         }
 #endif
-    } else if (u_clip_count == -2) {
-        coverage = 0.0;
     }
     unclipped_main();
     gl_FragColor *= coverage;
@@ -414,11 +412,7 @@ void ShaderProgram::use() const {
 bool ShaderProgram::hasClips() noexcept { return g_clipCount != 0; }
 
 void ShaderProgram::setClips(std::span<const ShaderClip> clips) {
-  if (clips.size() > kMaxClips) {
-    failClips();
-    return;
-  }
-  const std::size_t count = clips.size();
+  const std::size_t count = std::min(clips.size(), kMaxClips);
   for (std::size_t i = 0; i < count; ++i) {
     g_clipAxes[i] = clips[i].axes;
     g_clipBoxes[i] = clips[i].box;
@@ -430,22 +424,12 @@ void ShaderProgram::setClips(std::span<const ShaderClip> clips) {
 }
 
 void ShaderProgram::setClipMask(GLuint texture, GLuint lowTexture, const ShaderClipTile& tile, bool es3) {
-  if (texture == 0 || !clipMaskSupported()) {
-    failClips();
-    return;
-  }
   g_clipMask = texture;
   g_clipMaskLow = lowTexture;
   g_clipMaskEs3 = es3;
   g_clipMaskTile = {static_cast<float>(tile.x), static_cast<float>(tile.y),
                    static_cast<float>(tile.width), static_cast<float>(tile.height)};
   g_clipCount = lowTexture != 0 ? -3 : -1;
-  g_clipRevision = ++g_lastClipRevision;
-}
-
-void ShaderProgram::failClips() {
-  g_clipMask = g_clipMaskLow = 0;
-  g_clipCount = -2;
   g_clipRevision = ++g_lastClipRevision;
 }
 
