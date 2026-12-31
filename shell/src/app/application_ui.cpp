@@ -1237,12 +1237,10 @@ void Application::initNotificationAndOsd() {
   m_pluginIdleWatches.initialize(m_wayland);
   // Host 0 is the shell itself; script hosts count from 1. The caches are trimmed once, at the first long idle.
   constexpr std::uint32_t kCacheTrimIdleMs = 5 * 60 * 1000;
-  m_pluginIdleWatches.watch(0, 0, kCacheTrimIdleMs, false, [this](bool idle) {
-    if (!idle) {
+  m_pluginIdleWatches.watch(0, 0, kCacheTrimIdleMs, false, [trimmed = false](bool idle) mutable {
+    if (!idle || std::exchange(trimmed, true)) {
       return;
     }
-    // Deferred: unwatch destroys this callback.
-    DeferredCall::callLater([this] { m_pluginIdleWatches.unwatch(0, 0); });
     SharedWorker::instance().post([cache = std::filesystem::path(xdg::cacheHome())] {
       cache_limits::trimAll(cache, std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
     });
