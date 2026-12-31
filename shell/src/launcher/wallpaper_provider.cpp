@@ -1,6 +1,7 @@
 #include "launcher/wallpaper_provider.h"
 
 #include "config/config_service.h"
+#include "core/blocking_pool.h"
 #include "core/files/wallpaper_library.h"
 #include "core/shared_worker.h"
 #include "i18n/i18n.h"
@@ -158,20 +159,46 @@ bool WallpaperProvider::activate(const LauncherResult& result) {
   }
 
   const std::filesystem::path path(result.id);
-  std::error_code ec;
-  if (!wallpaper_library::isPicture(path) || !std::filesystem::is_regular_file(path, ec) || ec) {
+  if (!wallpaper_library::isPicture(path)) {
     return false;
   }
 
+  // The file can be on a mount that does not answer: a worker looks, then the pick applies, unless a newer pick or
+  // another change of the wallpaper came first.
+  const auto shown = [this] {
+    const WallpaperChoices& choices = wallpaperChoices(*m_config);
+    std::vector<std::string> paths{choices.getDefaultWallpaperPath()};
+    if (m_wayland != nullptr) {
+      for (const auto& out : m_wayland->outputs()) {
+        paths.push_back(choices.getWallpaperPath(out.connectorName));
+      }
+    }
+    return paths;
+  };
+  BlockingPool::instance().run<bool>(
+      path, m_alive,
+      [path] {
+        std::error_code ec;
+        return std::filesystem::is_regular_file(path, ec) && !ec;
+      },
+      [this, shown, before = shown(), id = result.id, ticket = m_pick.begin()](bool regular) {
+        if (regular && m_pick.current(ticket) && shown() == before) {
+          apply(id);
+        }
+      }
+  );
+  return true;
+}
+
+void WallpaperProvider::apply(const std::string& path) {
   WallpaperChoices& choices = wallpaperChoices(*m_config);
   const WallpaperChoices::Batch batch(choices);
   if (m_wayland != nullptr) {
     for (const auto& out : m_wayland->outputs()) {
       if (!out.connectorName.empty()) {
-        choices.setWallpaperPath(out.connectorName, result.id);
+        choices.setWallpaperPath(out.connectorName, path);
       }
     }
   }
-  choices.setWallpaperPath(std::nullopt, result.id);
-  return true;
+  choices.setWallpaperPath(std::nullopt, path);
 }

@@ -6,6 +6,7 @@
 #include "files_app.h"
 #include "files_window.h"
 #include "core/blocking_pool.h"
+#include "core/files/file_info.h"
 #include "pdf_save.h"
 #include "picker_name.h"
 #include "picker_targets.h"
@@ -48,6 +49,8 @@ namespace {
 
 namespace {
   constexpr Logger kLog("picker");
+
+  constexpr auto kPickerStartAnswer = std::chrono::seconds(3);
 
   // The last folder each app saved to or opened from (mockup §6: "the last folder is remembered per app").
   fs::path pickerStatePath() { return fs::path(g_get_user_state_dir()) / "andromeda" / "files" / "picker.json"; }
@@ -160,27 +163,64 @@ void FilesWindow::setPicker(std::uint64_t id, PickerPortal::Request request) {
   if (!picker.request.filters.empty()) {
     picker.filter = picker.request.currentFilter.value_or(0);
   }
-  using Kind = PickerPortal::Request::Kind;
   if (picker.request.title.empty() && picker.request.directory) {
     const std::string app = appName(picker.request.appId);
     m_window.setTitle(app.empty() ? i18n::tr("files.picker.choose-folder") : i18n::tr("files.picker.choose-folder-for", "app", app));
   }
-  const bool openFiles = picker.request.kind == Kind::Open && !picker.request.directory;
-  const bool callerFolder = picker.request.currentFolder.is_absolute() && isDir(picker.request.currentFolder);
   m_picker = std::move(picker);
   buildPlaces();
   m_browser->setEmptyDropHintVisible(false);
   applyPickerFilter();
-  // Start: the caller's folder, else where this app was last, else Recents for Open (mockup §6), else home.
-  std::error_code ec;
-  if (!callerFolder) {
-    if (const fs::path last = lastFolderFor(m_picker->request.appId); !last.empty() && fs::is_directory(last, ec)) {
-      go(last);
-    } else if (openFiles) {
-      goRecents();
-    }
-  }
+  openPickerStart();
   rebuild();
+}
+
+// The folders to start in can be on a mount that does not answer: a worker looks first, then the browser opens one.
+void FilesWindow::openPickerStart() {
+  struct Start {
+    fs::path folder; // empty: neither folder is there
+    bool callers = false;
+  };
+  const auto& request = m_picker->request;
+  const fs::path caller = request.currentFolder.is_absolute() ? request.currentFolder : fs::path{};
+  const fs::path last = lastFolderFor(request.appId);
+  const std::vector<fs::path> paths{caller, last};
+  m_browser->awaitLocation();
+  // A folder that has not answered by then counts as missing, and so does the last one.
+  m_pickerStartTimer.start(kPickerStartAnswer, [this] { openPickerAt({}, false); });
+  BlockingPool::instance().run<Start>(
+      paths, m_alive,
+      [caller, last] {
+        if (!caller.empty() && isDir(caller)) {
+          return Start{.folder = caller, .callers = true};
+        }
+        return Start{.folder = !last.empty() && isDir(last) ? last : fs::path{}};
+      },
+      [this, id = m_picker->id](const Start& start) {
+        if (pickerId() != id || !m_pickerStartTimer.active()) {
+          return; // the request is gone, or the wait for it ran out
+        }
+        m_pickerStartTimer.stop();
+        openPickerAt(start.folder, start.callers);
+      });
+}
+
+// The caller's folder, else where this app was last, else Recents for Open (mockup §6), else home.
+void FilesWindow::openPickerAt(const fs::path& folder, bool callers) {
+  // A place the user went to in the meantime stays.
+  if (!m_picker.has_value() || !location().empty() || !m_browser->listingId().empty()) {
+    return;
+  }
+  if (callers) {
+    m_browser->jump(folder);
+    return;
+  }
+  m_browser->jump(g_get_home_dir());
+  if (!folder.empty()) {
+    go(folder);
+  } else if (m_picker->request.kind == PickerPortal::Request::Kind::Open && !m_picker->request.directory) {
+    goRecents();
+  }
 }
 
 void FilesWindow::rememberPickerFolder() const {
@@ -215,8 +255,8 @@ std::string FilesWindow::pickerPrimaryLabel() const {
     return i18n::tr("files.picker.select");
   }
   std::size_t files = 0;
-  for (const fs::path& path : selectedPaths()) {
-    files += isDir(path) ? 0 : 1;
+  for (const auto& row : m_browser->selectedRows()) {
+    files += row->isDir ? 0 : 1;
   }
   return files > 1 ? i18n::tr("files.picker.open-n", "count", files) : i18n::tr("files.picker.open");
 }
