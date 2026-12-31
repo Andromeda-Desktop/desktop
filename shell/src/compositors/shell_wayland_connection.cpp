@@ -31,7 +31,7 @@ namespace {
   constexpr std::uint32_t kExtSessionLockManagerVersion = 1;
   constexpr std::uint32_t kVirtualKeyboardManagerVersion = 1;
   constexpr std::uint32_t kGammaControlManagerVersion = 1;
-  constexpr std::uint32_t kDesktopShellVersion = 19;
+  constexpr std::uint32_t kDesktopShellVersion = 20;
   constexpr std::uint32_t kScreencopyManagerVersion = 3;
   constexpr std::uint32_t kImageCopyCaptureManagerVersion = 1;
   constexpr std::uint32_t kOutputImageCaptureSourceManagerVersion = 1;
@@ -149,6 +149,12 @@ namespace {
           },
       .large_text_end = [](void* data, dsk_shell_v1*) {
         static_cast<ShellWaylandConnection*>(data)->onLargeTextEnd();
+      },
+      .clipboard_blocked = [](void* data, dsk_shell_v1*, uint32_t serial, const char* app) {
+        static_cast<ShellWaylandConnection*>(data)->onClipboardBlocked(serial, app);
+      },
+      .clipboard_blocked_end = [](void* data, dsk_shell_v1*, uint32_t serial) {
+        static_cast<ShellWaylandConnection*>(data)->onClipboardBlockedEnd(serial);
       },
   };
 
@@ -572,6 +578,13 @@ void ShellWaylandConnection::answerLargeText(std::uint32_t serial, bool shown) {
   if (m_desktopShell != nullptr
       && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_LARGE_TEXT_ANSWER_SINCE_VERSION) {
     dsk_shell_v1_large_text_answer(m_desktopShell, serial, shown ? 1 : 0);
+  }
+}
+
+void ShellWaylandConnection::answerClipboard(std::uint32_t serial, bool allow) {
+  if (m_desktopShell != nullptr
+      && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_CLIPBOARD_ANSWER_SINCE_VERSION) {
+    dsk_shell_v1_clipboard_answer(m_desktopShell, serial, allow ? 1 : 0);
   }
 }
 

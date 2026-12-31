@@ -25,6 +25,7 @@
 #include "seat/keyboard.h"
 #include "seat/keyboards.h"
 #include "shell_link/area_scroller.h"
+#include "shell_link/clipboard_gate.h"
 #include "shell_link/still_capture.h"
 #include "view/view.h"
 #include "view/windows.h"
@@ -47,7 +48,7 @@ namespace andromeda {
   namespace {
 
     constexpr Logger kLog("desktop-shell");
-    constexpr uint32_t kVersion = 19;
+    constexpr uint32_t kVersion = 20;
     constexpr size_t kMaxAppActivity = 256;
     constexpr size_t kMaxDictationBytes = 4000;
 
@@ -111,7 +112,16 @@ namespace andromeda {
   } // namespace
 
   DesktopShell::DesktopShell(const PolicyContext& context)
-      : m_context(context), m_areaScroller(std::make_unique<AreaScroller>(context)) {
+      : m_context(context), m_areaScroller(std::make_unique<AreaScroller>(context)),
+        m_clipboardGate(
+            std::make_unique<ClipboardGate>(
+                wl_display_get_event_loop(context.model.device.display()),
+                ClipboardAsk::Shell{
+                    .ask = [this](uint32_t serial, const std::string& app) { return sendClipboardBlocked(serial, app); },
+                    .end = [this](uint32_t serial) { sendClipboardBlockedEnd(serial); },
+                }
+            )
+        ) {
     m_global = wl_global_create(context.model.device.display(), &dsk_shell_v1_interface, kVersion, this, bind);
   }
 
@@ -166,6 +176,7 @@ namespace andromeda {
       if (std::erase(self->m_sessionShells, resource) > 0
           && self->m_sessionShells.empty()
           && !self->m_context.model.session.stopping()) {
+        self->m_clipboardGate->drop();
         if (ShellNotice* notice = self->m_context.parts.shellNotice.get(); notice != nullptr) {
           notice->shellMissing();
         }
@@ -731,6 +742,40 @@ namespace andromeda {
     }
   }
 
+  bool DesktopShell::sendClipboardBlocked(uint32_t serial, const std::string& app) {
+    if (m_context.model.session.locked()) {
+      return false;
+    }
+    bool sent = false;
+    for (wl_resource* resource : m_sessionShells) {
+      if (wl_resource_get_version(resource) >= DSK_SHELL_V1_CLIPBOARD_BLOCKED_SINCE_VERSION) {
+        dsk_shell_v1_send_clipboard_blocked(resource, serial, app.c_str());
+        sent = true;
+      }
+    }
+    if (sent) {
+      kLog.info("a background copy waits for the user: app='{}' serial={}", app, serial);
+    }
+    return sent;
+  }
+
+  void DesktopShell::sendClipboardBlockedEnd(uint32_t serial) {
+    for (wl_resource* resource : m_sessionShells) {
+      if (wl_resource_get_version(resource) >= DSK_SHELL_V1_CLIPBOARD_BLOCKED_END_SINCE_VERSION) {
+        dsk_shell_v1_send_clipboard_blocked_end(resource, serial);
+      }
+    }
+  }
+
+  void DesktopShell::handleClipboardAnswer(
+      wl_client* /*client*/, wl_resource* resource, uint32_t serial, uint32_t allow
+  ) {
+    DesktopShell* self = shellFrom(resource);
+    if (self != nullptr && std::ranges::contains(self->m_sessionShells, resource)) {
+      self->m_clipboardGate->answer(serial, allow != 0);
+    }
+  }
+
   void DesktopShell::sendLockKeys(wl_resource* resource) const {
     dsk_shell_v1_send_lock_keys(resource, m_capsLock ? 1 : 0, m_numLock ? 1 : 0, m_scrollLock ? 1 : 0);
   }
@@ -766,6 +811,7 @@ namespace andromeda {
       .set_on_screen_keyboard = DesktopShell::handleSetOnScreenKeyboard,
       .capture_still = DesktopShell::handleCaptureStill,
       .get_area_scroller = DesktopShell::handleGetAreaScroller,
+      .clipboard_answer = DesktopShell::handleClipboardAnswer,
   };
 
   void DesktopShell::handleGetAreaScroller(

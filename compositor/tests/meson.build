@@ -27,6 +27,7 @@ unit_tests = [
   ['caps-lock', ['unit/caps_lock.cpp'], []],
   ['game-identity', ['unit/game_identity.cpp'], []],
   ['client-trust', ['unit/client_trust.cpp'], []],
+  ['clipboard-ask', ['unit/clipboard_ask.cpp'], []],
   ['chromium-scroll', ['unit/chromium_scroll.cpp'], []],
   ['session-activity', ['unit/session_activity.cpp'], []],
   [
@@ -474,6 +475,10 @@ data_control_gate_client = executable(
   'data-control-gate-client',
   [
     'harness/clients/data_control_gate_client.cpp',
+    desktop_client_h,
+    desktop_server_c,
+    layer_shell_client_c,
+    xdg_shell_client_c,
     wlr_data_control_client_h,
     wlr_data_control_client_c,
     ext_data_control_client_h,

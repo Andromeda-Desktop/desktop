@@ -686,6 +686,15 @@ void Application::initInputDispatch() {
          .persistInHistory = true}
     );
   });
+  m_wayland.setClipboardBlockedCallbacks(
+      [this](std::uint32_t serial, const std::string& app) {
+        const auto entry = app_identity::findDesktopEntry(app, windowDesktopEntries());
+        m_compositorNotices.askClipboard(serial, entry.has_value() ? entry->name : app, [this, serial](bool allow) {
+          m_wayland.answerClipboard(serial, allow);
+        });
+      },
+      [this](std::uint32_t serial) { m_compositorNotices.endClipboard(serial); }
+  );
   if (m_lockClient != nullptr) {
     m_lockClient->setPlainCallback([this, report] {
       kLog.info("the lock screen runs plain after crashes");

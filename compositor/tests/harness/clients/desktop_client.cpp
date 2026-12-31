@@ -464,6 +464,8 @@ namespace {
       .dictation_state = onShellDictationState,
       .large_text = onShellLargeText,
       .large_text_end = onShellLargeTextEnd,
+      .clipboard_blocked = nullptr,
+      .clipboard_blocked_end = nullptr,
   };
 
   uint32_t gSettingsVersion = 2;
