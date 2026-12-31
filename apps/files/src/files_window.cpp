@@ -305,6 +305,26 @@ namespace {
     }
     return text;
   }
+  // `pattern` with the number where it has "{n}".
+  std::function<std::string(int)> numberedName(std::string pattern) {
+    return [pattern = std::move(pattern)](int n) {
+      std::string name = pattern;
+      if (const auto at = name.find("{n}"); at != std::string::npos) {
+        name.replace(at, 3, std::to_string(n));
+      }
+      return name;
+    };
+  }
+
+  // `first`, or the first of the numbered names that nothing in `folder` has. It reads the folder: off the main thread.
+  std::string freeName(const fs::path& folder, std::string first, const std::function<std::string(int)>& numbered) {
+    std::error_code ec;
+    for (int n = 2; fs::exists(fs::symlink_status(folder / first, ec)); ++n) {
+      first = numbered(n);
+    }
+    return first;
+  }
+
   constexpr float kTerminalMinView = 160.0F; // logical px of file view kept above the terminal pane
   constexpr std::size_t kRecentsMax = 200; // recently-used.xbel from other tools can hold thousands
   // What recently-used.xbel lists, the last used first.
@@ -1221,18 +1241,24 @@ void FilesWindow::newFolder() {
   if (!inFolder()) {
     return;
   }
-  // The name is free now; the daemon picks another one only if something takes it first.
-  std::string name = i18n::tr("files.window.new-folder");
-  std::error_code ec;
-  for (int n = 2; fs::exists(location() / name, ec); ++n) {
-    name = i18n::tr("files.window.new-folder-numbered", "n", n);
-  }
-  startJob("create", 1, [&](FileOpsClient& ops, auto done) { ops.newFolder(location(), name, done); },
-           [this, folder = location(), name](const std::string&) {
-             if (folder == location()) {
-               m_browser->renameWhenListed(name);
-             }
-           });
+  // The name is free when picked; the daemon never replaces what takes it before it creates the folder.
+  const auto name = std::make_shared<std::string>(i18n::tr("files.window.new-folder"));
+  andromeda::runFileOpAsync(
+      [folder = location(), numbered = numberedName(i18n::tr("files.window.new-folder-numbered", "n", "{n}")), name] {
+        *name = freeName(folder, std::move(*name), numbered);
+        return true;
+      },
+      [this, alive = std::weak_ptr<bool>(m_alive), folder = location(), name](bool) {
+        if (alive.expired()) {
+          return;
+        }
+        startJob("create", 1, [&](FileOpsClient& ops, auto done) { ops.newFolder(folder, *name, done); },
+                 [this, folder, name](const std::string&) {
+                   if (folder == location()) {
+                     m_browser->renameWhenListed(*name);
+                   }
+                 });
+      });
 }
 
 std::vector<fs::path> FilesWindow::templates() {
@@ -1273,16 +1299,9 @@ void FilesWindow::newEmptyFile() {
     return;
   }
   // Translated here, on the loop; the number goes in where the name is picked.
-  const std::string numbered = i18n::tr("files.window.new-file-numbered", "n", "{n}");
   createFile(
       "new file", i18n::tr("files.window.new-file"),
-      [numbered](int n) {
-        std::string name = numbered;
-        if (const auto at = name.find("{n}"); at != std::string::npos) {
-          name.replace(at, 3, std::to_string(n));
-        }
-        return name;
-      },
+      numberedName(i18n::tr("files.window.new-file-numbered", "n", "{n}")),
       [](const fs::path& path) {
         // "x": a file that took the name since is never emptied.
         FILE* out = std::fopen(path.c_str(), "wbxe");
@@ -1301,10 +1320,7 @@ void FilesWindow::createFile(std::string_view done, std::string first, std::func
   const auto error = std::make_shared<std::error_code>();
   andromeda::runFileOpAsync(
       [folder = location(), numbered = std::move(numbered), make = std::move(make), name, error] {
-        std::error_code ec;
-        for (int n = 2; fs::exists(fs::symlink_status(folder / *name, ec)); ++n) {
-          *name = numbered(n);
-        }
+        *name = freeName(folder, std::move(*name), numbered);
         *error = make(folder / *name);
         return !*error;
       },
