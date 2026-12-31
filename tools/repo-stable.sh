@@ -63,6 +63,40 @@ stable_open() {
   [[ v$core == "$tag" ]] || stable_error "$tag/set-$system.gpg records v$core"
 }
 
+# Before an all-system promotion, verify that every Early repository served the same package run.
+# Records are signed and installed only once; the matrix may then promote each repository independently.
+stable_ready() (
+  local target=$1 system=all refs tag work names kind early run libdesk
+  local expected_run= expected_libdesk=
+  [[ $target =~ ^[a-f0-9]{40}$ ]] || stable_error "supply the full commit SHA"
+  refs=$(git ls-remote --tags origin 'refs/tags/v[0-9]*')
+  tag=$(awk -v sha="$target" '$1 == sha { sub("^refs/tags/", "", $2); sub(/\^\{\}$/, "", $2); print $2 }' <<< "$refs" | sort -u)
+  [[ -n $tag && $tag != *$'\n'* ]] || stable_error "$target does not have exactly one core version tag"
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  names=$(stable_assets "$tag")
+  for system in arch ubuntu debian; do
+    case $system in
+      arch) kind=arch early=repo ;;
+      ubuntu) kind=apt early=repo ;;
+      debian) kind=apt early=debian ;;
+    esac
+    grep -qxF "set-$system.gpg" <<< "$names" || stable_error "Early never published $target on this system"
+    stable_open "$tag" "$work/$system" "$target"
+    read -r _ _ libdesk < "$work/$system/coordinated-release"
+    run=$(sed -n '2p' "$work/$system/coordinated-release" |
+      jq -er 'select((.packages | type) == "array" and (.packages | length) > 0) | .run') ||
+      stable_error "the signed record has no package run"
+    if [[ -z $expected_run ]]; then
+      expected_run=$run expected_libdesk=$libdesk
+    else
+      [[ $run == "$expected_run" && $libdesk == "$expected_libdesk" ]] ||
+        stable_error "incoherent Early set: $tag $libdesk run $run, expected $tag $expected_libdesk run $expected_run"
+    fi
+  done
+  echo "all systems: coherent Early set $tag libdesk-v$expected_libdesk package run $expected_run"
+)
+
 # Early serves a tested set whose record is missing: a run ended between the two.
 stable_unrecorded() {
   local core system names
