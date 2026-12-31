@@ -624,6 +624,8 @@ private:
   void refreshPathMatches();           // the typed text or its folder's names changed
   std::string m_pathText;  // Go to Folder field
   std::string m_pathError;
+  LatestRequest m_pathSubmit;       // the worker that looks at the submitted path
+  std::weak_ptr<bool> m_pathSheet;  // expires once the Go to Folder sheet is dismissed or replaced
   static constexpr std::size_t kPathMatchScan = 4096; // subfolders kept per completion; 16 times as many entries read at most
   static constexpr std::size_t kPathMatchesShown = 8;
   [[nodiscard]] std::string absolutePathText() const;

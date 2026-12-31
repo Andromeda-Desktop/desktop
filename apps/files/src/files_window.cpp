@@ -5232,12 +5232,16 @@ void FilesWindow::openPathField(const std::string& initial) {
   m_pathText = initial.empty() ? location().string() + "/" : initial;
   m_pathError.clear();
   m_pathPick = -1;
+  m_pathSubmit.cancel();
   if (headerPath()) {
     // In place, at once: the next letters typed belong to the field.
     showPathField(initial.empty());
     return;
   }
-  m_window.presentSheet([this](float s) { return buildPathSheet(s); }, [this] { m_window.dismissSheet(); });
+  // Lives as long as the window keeps this sheet's builder: however the sheet goes, a pending Go goes with it.
+  auto shown = std::make_shared<bool>(true);
+  m_pathSheet = shown;
+  m_window.presentSheet([this, shown](float s) { return buildPathSheet(s); }, [this] { m_window.dismissSheet(); });
 }
 
 void FilesWindow::showPathField(bool selectAll) {
@@ -5376,6 +5380,7 @@ std::unique_ptr<Node> FilesWindow::buildPathField(float s) {
             m_pathText = text;
             m_pathError.clear();
             m_pathPick = -1;
+            m_pathSubmit.cancel();
             if (m_pathInput != nullptr) {
               m_pathInput->setInvalid(false);
             }
@@ -5470,6 +5475,7 @@ void FilesWindow::closePathField(bool focusList) {
   m_pathEditing = false;
   m_pathInput = nullptr;
   m_pathError.clear();
+  m_pathSubmit.cancel();
   kLog.debug("path field closed");
   m_window.setTitlePanel(nullptr);
   m_window.refreshTitleSlot();
@@ -5506,29 +5512,48 @@ void FilesWindow::submitPath() {
   if (!path.has_filename() && path.has_relative_path()) {
     path = path.parent_path(); // "Work/" is the folder Work: a trailing slash would be a part of its own
   }
-  std::error_code ec;
-  if (fs::is_directory(path, ec)) {
-    closePathField(true);
-    m_browser->jump(path);
-    return;
-  }
-  if (m_picker.has_value() && m_picker->request.kind == PickerPortal::Request::Kind::Save &&
-      fs::is_directory(path.parent_path(), ec)) {
-    closePathField(true);
-    m_browser->jump(path.parent_path());
-    setPickerName(path.filename().string());
-    return;
-  }
-  if (fs::exists(path, ec)) {
-    closePathField(true);
-    m_browser->reveal(path);
-    return;
-  }
-  m_pathError = i18n::tr("files.toast.no-folder");
-  if (m_pathInput != nullptr) {
-    m_pathInput->setInvalid(true);
-  }
-  refreshPathMatches();
+  struct Found {
+    bool folder = false;
+    bool parentFolder = false; // asked for a Save picker only
+    bool there = false;
+  };
+  const bool save = m_picker.has_value() && m_picker->request.kind == PickerPortal::Request::Kind::Save;
+  // A worker looks: the typed path can be on a mount that does not answer.
+  BlockingPool::instance().run<Found>(
+      path, m_alive,
+      [path, save] {
+        std::error_code ec;
+        if (fs::is_directory(path, ec)) {
+          return Found{.folder = true};
+        }
+        if (save && fs::is_directory(path.parent_path(), ec)) {
+          return Found{.parentFolder = true};
+        }
+        return Found{.there = fs::exists(path, ec)};
+      },
+      [this, path, ticket = m_pathSubmit.begin()](const Found& found) {
+        if (!m_pathSubmit.current(ticket) || (headerPath() ? !m_pathEditing : m_pathSheet.expired())) {
+          return;
+        }
+        if (found.folder) {
+          closePathField(true);
+          m_browser->jump(path);
+        } else if (found.parentFolder) {
+          closePathField(true);
+          m_browser->jump(path.parent_path());
+          setPickerName(path.filename().string());
+        } else if (found.there) {
+          closePathField(true);
+          m_browser->reveal(path);
+        } else {
+          m_pathError = i18n::tr("files.toast.no-folder");
+          if (m_pathInput != nullptr) {
+            m_pathInput->setInvalid(true);
+          }
+          refreshPathMatches();
+        }
+      }
+  );
 }
 
 std::unique_ptr<Node> FilesWindow::buildPathSheet(float s) {
@@ -5545,6 +5570,7 @@ std::unique_ptr<Node> FilesWindow::buildPathSheet(float s) {
           [this](const std::string& text) {
             m_pathText = text;
             m_pathError.clear();
+            m_pathSubmit.cancel();
           },
       .onSubmit = [this](const std::string&) { submitPath(); },
       .onKeyEvent =
