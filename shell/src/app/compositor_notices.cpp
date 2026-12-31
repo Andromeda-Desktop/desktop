@@ -73,6 +73,9 @@ void CompositorNotices::answerClipboard(std::uint32_t serial, bool allow) {
   if (m_clipboard.has_value() && m_clipboard->serial == serial) {
     const ClipboardQuestion question = std::move(*m_clipboard);
     m_clipboard.reset();
+    if (allow) {
+      m_notifications.removeHistoryEntry(question.notice); // it says that nothing was copied
+    }
     question.answer(allow);
   }
 }
