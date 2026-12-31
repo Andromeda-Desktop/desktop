@@ -58,7 +58,7 @@ andromeda-shell
 
 ### Logs
 
-Andromeda writes its main log to `$XDG_CACHE_HOME/andromeda/shell/noctalia.log`. If `XDG_CACHE_HOME` is unset, the fallback path is `~/.cache/andromeda/shell/noctalia.log`. The previous file is retained as `noctalia.log.1` when the current log reaches 1 MiB. The separate lock process (`andromeda-shell lock`, which holds the lock screen) writes its own log to `$XDG_CACHE_HOME/andromeda/shell/lock.log`.
+Andromeda writes its main log to `$XDG_CACHE_HOME/andromeda/shell/shell.log`. If `XDG_CACHE_HOME` is unset, the fallback path is `~/.cache/andromeda/shell/shell.log`. The previous file is retained as `shell.log.1` when the current log reaches 1 MiB. The separate lock process (`andromeda-shell lock`, which holds the lock screen) writes its own log to `$XDG_CACHE_HOME/andromeda/shell/lock.log`.
 
 ### Safe mode
 
