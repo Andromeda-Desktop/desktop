@@ -97,7 +97,7 @@ impl SecretService {
             self.0.unlock(&collection).await.map_err(failed)?;
         }
         let value = secrets::Value { bytes: password.reveal().into(), content_type: "text/plain".into() };
-        self.0.create(&collection, label, &attributes(id), &value, true).await.map_err(failed)
+        self.0.create(&collection, label, &attributes(id), &value, true).await.map(|_| ()).map_err(failed)
     }
 
     async fn drop_all(&self, id: &str) -> Result<(), String> {

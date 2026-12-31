@@ -1,18 +1,33 @@
 //! The copy and the answer. Each step leaves every value readable, so a stop at any point loses none, and a second run
 //! goes on from there.
 
-use andromeda_rt::secrets::{Error, SecretService, Value};
+use std::cmp::Reverse;
+
+use andromeda_rt::secrets::{About, Error, SecretService, Value};
 use futures_util::FutureExt as _;
 use futures_util::future::BoxFuture;
 use zbus::OwnedObjectPath;
 
-use crate::item::{self, Attributes, Question};
+use crate::item::{self, Aside, Attributes, Question};
 
 #[derive(Clone, Debug)]
 pub struct Item {
     pub id: OwnedObjectPath,
-    pub label: String,
-    pub attributes: Attributes,
+    pub about: About,
+}
+
+impl Item {
+    fn at(&self, place: &Attributes) -> bool {
+        item::same_place(place, &self.about.attributes)
+    }
+
+    fn aside(&self) -> Option<Aside> {
+        Aside::read(&self.about.attributes)
+    }
+
+    fn kept_for(&self, place: &Attributes) -> bool {
+        self.aside().is_some_and(|a| item::same_place(place, &a.place))
+    }
 }
 
 /// Where passwords are read from. It has no call that writes.
@@ -23,7 +38,12 @@ pub trait Source: Send + Sync {
 
 /// The keyring the apps use.
 pub trait Keyring: Source {
-    fn add<'a>(&'a self, label: &'a str, at: &'a Attributes, value: &'a Value) -> BoxFuture<'a, Result<(), Error>>;
+    fn add<'a>(
+        &'a self,
+        label: &'a str,
+        at: &'a Attributes,
+        value: &'a Value,
+    ) -> BoxFuture<'a, Result<OwnedObjectPath, Error>>;
     fn set_value<'a>(&'a self, id: &'a OwnedObjectPath, value: &'a Value) -> BoxFuture<'a, Result<(), Error>>;
     fn set_attributes<'a>(&'a self, id: &'a OwnedObjectPath, to: &'a Attributes) -> BoxFuture<'a, Result<(), Error>>;
     fn delete<'a>(&'a self, id: &'a OwnedObjectPath) -> BoxFuture<'a, Result<(), Error>>;
@@ -41,9 +61,8 @@ impl Source for Collections {
             let mut all = Vec::new();
             for collection in &self.paths {
                 for id in self.service.items(collection).await? {
-                    let attributes = self.service.attributes(&id).await?;
-                    let label = self.service.label(&id).await?;
-                    all.push(Item { id, label, attributes });
+                    let about = self.service.about(&id).await?;
+                    all.push(Item { id, about });
                 }
             }
             Ok(all)
@@ -88,7 +107,12 @@ impl Source for Shared {
 }
 
 impl Keyring for Shared {
-    fn add<'a>(&'a self, label: &'a str, at: &'a Attributes, value: &'a Value) -> BoxFuture<'a, Result<(), Error>> {
+    fn add<'a>(
+        &'a self,
+        label: &'a str,
+        at: &'a Attributes,
+        value: &'a Value,
+    ) -> BoxFuture<'a, Result<OwnedObjectPath, Error>> {
         async move {
             let at = at.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
             // Never replaces: the service would match an item that has more attributes than these.
@@ -119,9 +143,9 @@ pub struct Report {
     pub skipped: usize,
 }
 
-/// Whether `value` is kept beside `place` already.
-async fn kept(ring: &dyn Keyring, all: &[Item], place: &Attributes, value: &Value) -> Result<bool, Error> {
-    for item in all.iter().filter(|i| item::aside_for(&i.attributes).is_some_and(|(p, _)| p == *place)) {
+/// Whether one of `items` holds `value`.
+async fn holds(ring: &dyn Keyring, items: impl Iterator<Item = &Item>, value: &Value) -> Result<bool, Error> {
+    for item in items {
         if ring.value(&item.id).await?.bytes == value.bytes {
             return Ok(true);
         }
@@ -132,8 +156,14 @@ async fn kept(ring: &dyn Keyring, all: &[Item], place: &Attributes, value: &Valu
 /// Adds what `ring` lacks. A value that differs from the one in use is set aside, never put over it.
 pub async fn copy(from: &dyn Source, ring: &dyn Keyring) -> Result<Report, Error> {
     let mut report = Report::default();
-    for old in from.items().await? {
-        let Some(place) = item::target(&old.attributes) else {
+    let mut old = from.items().await?;
+    // The first value for a place is the one its app gets. What an app saved by the attributes it searches for here comes
+    // before what it left on KDE, then the newest. The time alone does not say: KWallet gives an entry without one the
+    // time of the whole wallet.
+    old.sort_by_key(|i| (item::from_kde_program(&i.about.attributes), Reverse(i.about.modified)));
+    let mut all = ring.items().await?;
+    for (rank, old) in old.into_iter().enumerate() {
+        let Some(place) = item::target(&old.about.attributes) else {
             report.skipped += 1;
             continue;
         };
@@ -142,70 +172,74 @@ pub async fn copy(from: &dyn Source, ring: &dyn Keyring) -> Result<Report, Error
             report.skipped += 1;
             continue;
         }
-        let all = ring.items().await?;
-        let mut here = false;
-        let mut same = false;
-        for item in all.iter().filter(|i| item::same_place(&place, &i.attributes)) {
-            here = true;
-            same = same || ring.value(&item.id).await?.bytes == value.bytes;
-        }
-        if same {
-            report.already_there += 1;
-        } else if !here {
-            ring.add(&item::name(&place, &old.label), &place, &value).await?;
+        let attributes = if !all.iter().any(|i| i.at(&place)) {
             report.added += 1;
+            place.clone()
+        } else if holds(ring, all.iter().filter(|i| i.at(&place)), &value).await? {
+            report.already_there += 1;
+            continue;
         } else {
-            if !kept(ring, &all, &place, &value).await? {
-                let aside = item::set_aside(&place, Question::about(&place));
-                ring.add(&item::name(&place, &old.label), &aside, &value).await?;
-            }
             report.set_aside += 1;
-        }
+            if holds(ring, all.iter().filter(|i| i.kept_for(&place)), &value).await? {
+                continue;
+            }
+            Aside { place: place.clone(), question: Question::about(&place), rank }.attributes()
+        };
+        let label = item::name(&place, &old.about.label);
+        let id = ring.add(&label, &attributes, &value).await?;
+        all.push(Item { id, about: About { label, attributes, modified: old.about.modified } });
     }
     Ok(report)
 }
 
-/// The items the user still has to choose for.
-pub async fn questions(ring: &dyn Keyring) -> Result<Vec<Item>, Error> {
-    let mut all = ring.items().await?;
-    all.retain(|i| item::aside_for(&i.attributes).is_some_and(|(_, q)| q == Question::Open));
-    Ok(all)
+/// The items the user still has to choose for, the one to use instead first.
+pub async fn questions(ring: &dyn Keyring) -> Result<Vec<(Item, Aside)>, Error> {
+    let all = ring.items().await?.into_iter();
+    let mut open: Vec<_> = all.filter_map(|i| i.aside().map(|a| (i, a))).collect();
+    open.retain(|(_, a)| a.question == Question::Open);
+    open.sort_by_key(|(_, a)| a.rank);
+    Ok(open)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Answer {
     KeepCurrent,
-    UseKde,
+    UseOther,
 }
 
 /// Carries out the answer for `asked`. The value the user did not choose stays, set aside.
-pub async fn answer(ring: &dyn Keyring, asked: &[Item], answer: Answer) -> Result<(), Error> {
-    for aside in asked {
-        let Some((place, _)) = item::aside_for(&aside.attributes) else { continue };
-        let closed = item::set_aside(&place, Question::Closed);
-        match answer {
-            Answer::KeepCurrent => ring.set_attributes(&aside.id, &closed).await?,
-            Answer::UseKde => {
-                let value = ring.value(&aside.id).await?;
-                let all = ring.items().await?;
-                let mut here = false;
-                for current in all.iter().filter(|i| item::same_place(&place, &i.attributes)) {
-                    here = true;
-                    let before = ring.value(&current.id).await?;
-                    if before.bytes == value.bytes {
-                        continue;
-                    }
-                    if !kept(ring, &all, &place, &before).await? {
-                        ring.add(&current.label, &closed, &before).await?;
-                    }
-                    ring.set_value(&current.id, &value).await?;
-                }
-                if !here {
-                    ring.add(&aside.label, &place, &value).await?;
-                }
-                ring.delete(&aside.id).await?;
-            }
-        }
+pub async fn answer(ring: &dyn Keyring, asked: &[(Item, Aside)], answer: Answer) -> Result<(), Error> {
+    let first = |n: usize| !asked[..n].iter().any(|(_, a)| item::same_place(&a.place, &asked[n].1.place));
+    let (chosen, rest): (Vec<_>, Vec<_>) =
+        asked.iter().enumerate().partition(|(n, _)| answer == Answer::UseOther && first(*n));
+    // Closed before the chosen one is used, so a stop in between leaves no question about a value it was chosen over.
+    for (_, (item, aside)) in rest {
+        ring.set_attributes(&item.id, &Aside { question: Question::Closed, ..aside.clone() }.attributes()).await?;
+    }
+    for (_, (item, aside)) in chosen {
+        use_instead(ring, item, aside).await?;
     }
     Ok(())
+}
+
+async fn use_instead(ring: &dyn Keyring, item: &Item, aside: &Aside) -> Result<(), Error> {
+    let value = ring.value(&item.id).await?;
+    let all = ring.items().await?;
+    let mut here = false;
+    for current in all.iter().filter(|i| i.at(&aside.place)) {
+        here = true;
+        let before = ring.value(&current.id).await?;
+        if before.bytes == value.bytes {
+            continue;
+        }
+        if !holds(ring, all.iter().filter(|i| i.kept_for(&aside.place)), &before).await? {
+            let closed = Aside { question: Question::Closed, ..aside.clone() };
+            ring.add(&current.about.label, &closed.attributes(), &before).await?;
+        }
+        ring.set_value(&current.id, &value).await?;
+    }
+    if !here {
+        ring.add(&item.about.label, &aside.place, &value).await?;
+    }
+    ring.delete(&item.id).await
 }

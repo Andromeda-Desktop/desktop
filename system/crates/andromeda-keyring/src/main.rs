@@ -63,10 +63,6 @@ async fn session() -> Result<()> {
 /// The wallet KDE's login opened, without a question.
 async fn release_wallet(bus: &Connection) {
     let Some(socket) = std::env::var_os("PAM_KWALLET5_LOGIN") else { return };
-    // Without the session's setting that ksecretd would take the shared name.
-    if !std::env::var("XDG_CONFIG_DIRS").is_ok_and(|dirs| dirs.split(':').any(|d| d.ends_with(SESSION_CONFIG))) {
-        return;
-    }
     let environment =
         kwallet::lines(std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))));
     match kwallet::release(Path::new(&socket), &environment).await {
@@ -90,11 +86,17 @@ async fn open_default(shared: &SecretService) -> Result<Option<Shared>, Error> {
 }
 
 async fn bring(bus: &Connection, state: &Path) -> Result<()> {
+    if !std::env::var("XDG_CONFIG_DIRS").is_ok_and(|dirs| dirs.split(':').any(|d| d.ends_with(SESSION_CONFIG))) {
+        log::info!("this session has no setting that keeps KWallet off the shared name, so it is not started");
+        return Ok(());
+    }
     let daemon = DBusProxy::new(bus).await?;
     if !daemon.list_activatable_names().await?.iter().any(|n| n.as_str() == kwallet::NAME) {
         log::info!("wallet files are here, but KWallet is not installed");
         return Ok(());
     }
+    let shared = SecretService::new(bus.clone(), SHARED);
+    let collection = shared.default_collection().await?;
     release_wallet(bus).await;
     let kde = SecretService::new(bus.clone(), kwallet::NAME);
     let paths = match kde.collections().await {
@@ -104,11 +106,6 @@ async fn bring(bus: &Connection, state: &Path) -> Result<()> {
             log::info!("KWallet is turned off or does not answer: {e}");
             return Ok(());
         }
-    };
-    let shared = SecretService::new(bus.clone(), SHARED);
-    let Some(collection) = shared.default_collection().await? else {
-        log::warn!("no default keyring to bring the passwords to");
-        return Ok(());
     };
     if daemon.get_name_owner(SHARED.try_into()?).await? == daemon.get_name_owner(kwallet::NAME.try_into()?).await? {
         bail!("KWallet keeps the apps' passwords in this session");
@@ -120,10 +117,12 @@ async fn bring(bus: &Connection, state: &Path) -> Result<()> {
             locked.push((&kde, path));
         }
     }
-    if shared.locked(&collection).await? {
-        locked.push((&shared, &collection));
+    if let Some(collection) = &collection
+        && shared.locked(collection).await?
+    {
+        locked.push((&shared, collection));
     }
-    let asked = !locked.is_empty();
+    let asked = !locked.is_empty() || collection.is_none();
     if asked {
         let pressed = notice::ask(
             bus,
@@ -148,6 +147,16 @@ async fn bring(bus: &Connection, state: &Path) -> Result<()> {
         }
     }
 
+    let collection = match collection {
+        Some(collection) => collection,
+        // A login without a password makes none.
+        None => match shared.create_default("Default keyring").await {
+            Ok(collection) => collection,
+            Err(Error::Dismissed) => return Ok(()),
+            Err(e) => return Err(e.into()),
+        },
+    };
+
     let from = Collections { service: kde, paths };
     let report = import::copy(&from, &Shared::new(shared, collection)).await?;
     state::advance(state, Event::Finish)?;
@@ -158,39 +167,35 @@ async fn bring(bus: &Connection, state: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Asks about the apps that have one key here and another from KDE.
+/// Asks about the apps that have more than one key.
 async fn settle(bus: &Connection) -> Result<()> {
     let Some(ring) = open_default(&SecretService::new(bus.clone(), SHARED)).await? else { return Ok(()) };
     let open = import::questions(&ring).await?;
     if open.is_empty() {
         return Ok(());
     }
-    let mut names: Vec<_> = open
-        .iter()
-        .filter_map(|i| item::aside_for(&i.attributes).map(|(place, _)| item::name(&place, &i.label)))
-        .collect();
+    let mut names: Vec<_> = open.iter().map(|(i, aside)| item::name(&aside.place, &i.about.label)).collect();
     names.sort();
     names.dedup();
     let names = names.join(", ");
     let body = format!(
-        "Saved here and different in KDE: {names}. If these apps are signed in now, keep the current ones. \
+        "KDE had a different sign-in for: {names}. If these apps are signed in now, keep the current ones. \
          The others are kept too."
     );
     let pressed = notice::ask(
         bus,
         "Which saved sign-ins should apps use?",
         &body,
-        &["keep", "Keep current", "kde", "Use the ones from KDE"],
+        &["keep", "Keep current", "other", "Use the others"],
     );
     let answer = match pressed.await?.as_deref() {
         Some("keep") => Answer::KeepCurrent,
-        Some("kde") => Answer::UseKde,
+        Some("other") => Answer::UseOther,
         _ => return Ok(()),
     };
     import::answer(&ring, &open, answer).await?;
-    if answer == Answer::UseKde {
-        notice::tell(bus, "Restart these apps", &format!("They use the sign-ins from KDE from then on: {names}."))
-            .await?;
+    if answer == Answer::UseOther {
+        notice::tell(bus, "Restart these apps", &format!("They use the other sign-ins from then on: {names}.")).await?;
     }
     Ok(())
 }

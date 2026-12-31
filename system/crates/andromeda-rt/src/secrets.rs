@@ -34,6 +34,14 @@ impl fmt::Debug for Value {
     }
 }
 
+#[derive(Clone, Debug)]
+pub struct About {
+    pub label: String,
+    pub attributes: Attributes,
+    /// Seconds since 1970.
+    pub modified: u64,
+}
+
 #[derive(Debug)]
 pub enum Error {
     /// The user closed the question, or did not answer it.
@@ -119,18 +127,30 @@ impl SecretService {
         self.property(collection, COLLECTION, "Items").await
     }
 
-    pub async fn attributes(&self, item: &OwnedObjectPath) -> Result<Attributes, Error> {
-        self.property(item, ITEM, "Attributes").await
+    /// What is known of an item without its value.
+    pub async fn about(&self, item: &OwnedObjectPath) -> Result<About, Error> {
+        let reply = self.call(item, PROPERTIES, "GetAll", &(ITEM,)).await?;
+        let mut all: HashMap<String, OwnedVariant> = reply.body().deserialize()?;
+        let mut take = |name: &str| all.remove(name).ok_or(zbus::Error::MissingField);
+        Ok(About {
+            attributes: take("Attributes")?.try_into()?,
+            label: take("Label")?.try_into()?,
+            modified: take("Modified")?.try_into()?,
+        })
     }
 
-    pub async fn label(&self, item: &OwnedObjectPath) -> Result<String, Error> {
-        self.property(item, ITEM, "Label").await
+    /// What a call made: at once, or after a question to the user.
+    async fn made(&self, path: OwnedObjectPath, prompt: OwnedObjectPath) -> Result<OwnedObjectPath, Error> {
+        match self.prompt(prompt).await? {
+            Some(made) => Ok(made.try_into()?),
+            None => Ok(path),
+        }
     }
 
-    /// Runs one question of the service and waits for the user.
-    async fn prompt(&self, path: OwnedObjectPath) -> Result<(), Error> {
+    /// Runs one question of the service and waits for the user. `None`: there was none.
+    async fn prompt(&self, path: OwnedObjectPath) -> Result<Option<OwnedVariant>, Error> {
         if path.as_str() == "/" {
-            return Ok(());
+            return Ok(None);
         }
         let rule = zbus::MatchRule::builder()
             .msg_type(zbus::message::Type::Signal)
@@ -144,15 +164,23 @@ impl SecretService {
             Ok(Some(message)) => message?,
             Ok(None) | Err(_) => return Err(Error::Dismissed),
         };
-        let (dismissed, _): (bool, OwnedVariant) = message.body().deserialize()?;
-        if dismissed { Err(Error::Dismissed) } else { Ok(()) }
+        let (dismissed, result): (bool, OwnedVariant) = message.body().deserialize()?;
+        if dismissed { Err(Error::Dismissed) } else { Ok(Some(result)) }
+    }
+
+    /// Makes the default collection; the user chooses its password.
+    pub async fn create_default(&self, label: &str) -> Result<OwnedObjectPath, Error> {
+        let properties = HashMap::from([("org.freedesktop.Secret.Collection.Label", Variant::from(label))]);
+        let reply = self.call(PATH, SERVICE, "CreateCollection", &(properties, "default")).await?;
+        let (path, prompt): (OwnedObjectPath, OwnedObjectPath) = reply.body().deserialize()?;
+        self.made(path, prompt).await
     }
 
     /// Opens a collection; the user may be asked for its password.
     pub async fn unlock(&self, collection: &OwnedObjectPath) -> Result<(), Error> {
         let reply = self.call(PATH, SERVICE, "Unlock", &(vec![collection],)).await?;
         let (_, prompt): (Vec<OwnedObjectPath>, OwnedObjectPath) = reply.body().deserialize()?;
-        self.prompt(prompt).await
+        self.prompt(prompt).await.map(|_| ())
     }
 
     async fn session(&self) -> Result<OwnedObjectPath, Error> {
@@ -186,7 +214,7 @@ impl SecretService {
         attributes: &HashMap<&str, &str>,
         value: &Value,
         replace: bool,
-    ) -> Result<(), Error> {
+    ) -> Result<OwnedObjectPath, Error> {
         let session = self.session().await?;
         let properties: HashMap<&str, Variant<'_>> = HashMap::from([
             ("org.freedesktop.Secret.Item.Label", Variant::from(label)),
@@ -196,8 +224,8 @@ impl SecretService {
         let reply = self.call(collection, COLLECTION, "CreateItem", &(properties, secret, replace)).await;
         self.close(&session).await;
         let reply = reply.map_err(|_| Error::NotSaved)?;
-        let (_, prompt): (OwnedObjectPath, OwnedObjectPath) = reply.body().deserialize()?;
-        self.prompt(prompt).await
+        let (path, prompt): (OwnedObjectPath, OwnedObjectPath) = reply.body().deserialize()?;
+        self.made(path, prompt).await
     }
 
     pub async fn set_value(&self, item: &OwnedObjectPath, value: &Value) -> Result<(), Error> {
@@ -216,6 +244,6 @@ impl SecretService {
 
     pub async fn delete(&self, item: &OwnedObjectPath) -> Result<(), Error> {
         let prompt: OwnedObjectPath = self.call(item, ITEM, "Delete", &()).await?.body().deserialize()?;
-        self.prompt(prompt).await
+        self.prompt(prompt).await.map(|_| ())
     }
 }

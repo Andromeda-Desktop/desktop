@@ -10,10 +10,14 @@ const APPLICATION: &str = "application";
 const NO_SCHEMA: &str = "org.freedesktop.Secret.Generic";
 /// Chromium's key for its saved sign-ins (`components/os_crypt`, `freedesktop_secret_key_provider.h`).
 const BROWSER_KEY: &str = "chrome_libsecret_os_crypt_password_v2";
+/// The secret the portal gave a Flatpak app, which that app encrypts its data with.
+const PORTAL: &str = "org.freedesktop.portal.Secret";
+const APP_ID: &str = "app_id";
 /// The schema of a value kept beside the one its app uses.
 const SET_ASIDE: &str = "dev.andromeda.SetAside";
 const FOR: &str = "andromeda:for";
 const QUESTION: &str = "andromeda:question";
+const RANK: &str = "andromeda:rank";
 /// The apps' own names where they are not the name before " Safe Storage"; an Electron app uses that name as it is.
 const BROWSERS: [(&str, &str); 3] = [("Chrome", "chrome"), ("Chromium", "chromium"), ("Brave", "brave")];
 
@@ -28,23 +32,34 @@ fn key_of(attributes: &Attributes) -> Option<&str> {
     (attributes.get(SCHEMA)? == BROWSER_KEY).then(|| attributes.get(APPLICATION).map(String::as_str)).flatten()
 }
 
-/// The attributes the app searches for outside KDE. `None`: no app could find the item.
-pub fn target(attributes: &Attributes) -> Option<Attributes> {
+/// Where the app looks outside KDE for an item KDE's own programs saved: a browser's key, or the secret a Flatpak app has
+/// from the portal (ksecretd/kwalletportalsecrets.cpp and gnome-keyring's gkd-secret-portal.c).
+fn translated(attributes: &Attributes) -> Option<Attributes> {
     if let Some(product) = kde_product(attributes) {
         let app = BROWSERS.iter().find(|(name, _)| *name == product).map_or(product, |(_, app)| app);
         return Some(HashMap::from([(SCHEMA.into(), BROWSER_KEY.into()), (APPLICATION.into(), app.into())]));
     }
-    let plain = without_generic(attributes);
-    (!plain.is_empty()).then_some(plain)
+    let app = attributes.get("user").filter(|_| attributes.get("server").is_some_and(|s| s == "xdg-desktop-portal"))?;
+    (!app.is_empty()).then(|| HashMap::from([(SCHEMA.into(), PORTAL.into()), (APP_ID.into(), app.clone())]))
+}
+
+/// Whether KDE's own programs saved it, not an app by the attributes it searches for here.
+pub fn from_kde_program(attributes: &Attributes) -> bool {
+    translated(attributes).is_some()
+}
+
+/// The attributes the app searches for outside KDE. `None`: no app could find the item.
+pub fn target(attributes: &Attributes) -> Option<Attributes> {
+    translated(attributes).or_else(|| Some(without_generic(attributes)).filter(|plain| !plain.is_empty()))
 }
 
 fn without_generic(attributes: &Attributes) -> Attributes {
     attributes.iter().filter(|(k, v)| !(*k == SCHEMA && *v == NO_SCHEMA)).map(|(k, v)| (k.clone(), v.clone())).collect()
 }
 
-/// The schema when an app may ask for it. A browser looks for its key without one.
+/// The schema when an app may ask for it. A browser and the portal look for theirs without one.
 fn kind(attributes: &Attributes) -> Option<&String> {
-    attributes.get(SCHEMA).filter(|s| *s != NO_SCHEMA && *s != BROWSER_KEY)
+    attributes.get(SCHEMA).filter(|s| ![NO_SCHEMA, BROWSER_KEY, PORTAL].contains(&s.as_str()))
 }
 
 /// Whether one search of an app finds both.
@@ -66,9 +81,10 @@ fn ours(target: &Attributes) -> bool {
 
 /// What the user calls it in a question.
 pub fn name(target: &Attributes, label: &str) -> String {
-    match key_of(target) {
-        Some(app) => BROWSERS.iter().find(|(_, a)| *a == app).map_or(app, |(name, _)| name).to_owned(),
-        None => label.to_owned(),
+    match (key_of(target), target.get(APP_ID)) {
+        (Some(app), _) => BROWSERS.iter().find(|(_, a)| *a == app).map_or(app, |(name, _)| name).to_owned(),
+        (None, Some(app)) => app.clone(),
+        (None, None) => label.to_owned(),
     }
 }
 
@@ -91,22 +107,39 @@ impl Question {
     }
 }
 
-/// The attributes of a value kept beside the one at `target`.
-pub fn set_aside(target: &Attributes, question: Question) -> Attributes {
-    let place: BTreeMap<_, _> = target.iter().collect();
-    // Text keys and values always make JSON.
-    let place = serde_json::to_string(&place).unwrap_or_default();
-    HashMap::from([(SCHEMA.into(), SET_ASIDE.into()), (FOR.into(), place), (QUESTION.into(), question.word().into())])
+/// A value kept beside the one its app uses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Aside {
+    pub place: Attributes,
+    /// Whether the user still has to say.
+    pub question: Question,
+    /// Of several for one place, the lowest is the one to use instead.
+    pub rank: usize,
 }
 
-/// The place a set-aside value belongs to, and whether the user still has to say.
-pub fn aside_for(attributes: &Attributes) -> Option<(Attributes, Question)> {
-    if attributes.get(SCHEMA)? != SET_ASIDE {
-        return None;
+impl Aside {
+    pub fn attributes(&self) -> Attributes {
+        let place: BTreeMap<_, _> = self.place.iter().collect();
+        // Text keys and values always make JSON.
+        let place = serde_json::to_string(&place).unwrap_or_default();
+        HashMap::from([
+            (SCHEMA.into(), SET_ASIDE.into()),
+            (FOR.into(), place),
+            (QUESTION.into(), self.question.word().into()),
+            (RANK.into(), self.rank.to_string()),
+        ])
     }
-    let place = serde_json::from_str(attributes.get(FOR)?).ok()?;
-    let open = attributes.get(QUESTION).is_some_and(|q| q == Question::Open.word());
-    Some((place, if open { Question::Open } else { Question::Closed }))
+
+    /// `None`: an item in use.
+    pub fn read(attributes: &Attributes) -> Option<Self> {
+        if attributes.get(SCHEMA)? != SET_ASIDE {
+            return None;
+        }
+        let place = serde_json::from_str(attributes.get(FOR)?).ok()?;
+        let open = attributes.get(QUESTION).is_some_and(|q| q == Question::Open.word());
+        let rank = attributes.get(RANK).and_then(|r| r.parse().ok()).unwrap_or(usize::MAX);
+        Some(Self { place, question: if open { Question::Open } else { Question::Closed }, rank })
+    }
 }
 
 #[cfg(test)]
@@ -154,9 +187,17 @@ mod tests {
     fn a_value_set_aside_names_its_place_and_no_app_finds_it() {
         let place = target(&kde("Chrome")).unwrap();
         for question in [Question::Open, Question::Closed] {
-            let aside = set_aside(&place, question);
-            assert_eq!(aside_for(&aside), Some((place.clone(), question)));
-            assert!(!same_place(&place, &aside));
+            let aside = Aside { place: place.clone(), question, rank: 3 };
+            assert_eq!(Aside::read(&aside.attributes()).unwrap(), aside);
+            assert!(!same_place(&place, &aside.attributes()));
         }
+    }
+
+    #[test]
+    fn a_flatpak_apps_secret_goes_where_the_portal_looks() {
+        let kde = of(&[("server", "xdg-desktop-portal"), ("user", "org.app.Notes"), ("type", "binary")]);
+        let target = target(&kde).unwrap();
+        assert!(same_place(&target, &of(&[(APP_ID, "org.app.Notes")])));
+        assert_eq!(name(&target, "x"), "org.app.Notes");
     }
 }
