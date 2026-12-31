@@ -5,6 +5,8 @@ on:
   push:
     branches: [main, "ci/**"]
     paths:
+      - install.sh
+      - tools/tests/stable_selection_test.sh
       - tools/publish-lock.sh
       - tools/mac-manifest.sh
       - tools/repo-publish.sh
@@ -48,6 +50,7 @@ jobs:
       - run: tools/tests/release_ready_test.sh
       - run: bash tools/tests/release_coordinated_test.sh
       - run: bash tools/tests/stable_e2e_test.sh
+      - run: bash tools/tests/stable_selection_test.sh
 
   arch:
     runs-on: ubuntu-latest

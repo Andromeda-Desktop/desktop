@@ -47,6 +47,37 @@ probe() {
 source "$work/installer"
 pass() { printf 'PASS: %s\n' "$1"; }
 refused() { if "$@"; then echo "unexpected success: $*" >&2; exit 1; fi; }
+mkdir -p "$work/etc/apt/sources.list.d"
+as_root() {
+  case $1 in
+    install|tee) "$@";;
+    pacman-key|debconf-set-selections) :;;
+    *) echo "unexpected privileged command $*" >&2; exit 2;;
+  esac
+}
+apt_refresh() { :; }
+pacman-conf() { printf '%s\n' core; }
+apt-cache() { printf '  Candidate: 1.0\n'; }
+channel=stable
+printf 'ID=arch\n' > "$work/etc/os-release"
+configure_repository
+grep -Fxq "Server = $STABLE_REPO" "$work/etc/pacman.conf"
+rm "$work/etc/pacman.conf"
+file=$work/etc/apt/sources.list.d/andromeda.list
+for variant in ubuntu debian; do
+  if [[ $variant == ubuntu ]]; then
+    printf 'ID=ubuntu\nUBUNTU_CODENAME=resolute\n' > "$work/etc/os-release"
+    want=$STABLE_REPO
+  else
+    printf 'ID=debian\n' > "$work/etc/os-release"
+    want=$DEBIAN_STABLE_REPO
+  fi
+  configure_repository
+  grep -Fq "] $want ./" "$file"
+  rm "$file"
+done
+rm -r "$work/etc/apt/keyrings"
+pass 'fresh explicit Stable persists the verified Arch, Ubuntu and Debian source'
 probe arch "$STABLE_REPO"
 probe apt "$STABLE_REPO"
 probe apt "$DEBIAN_STABLE_REPO"
@@ -61,16 +92,6 @@ echo tamper >> "$work/assets/Packages.gz"
 refused probe apt "$STABLE_REPO"
 pass 'tampered Arch database and mismatched apt package index rejected'
 rm "$work/assets/InRelease" "$work/assets/andromeda.db.sig"
-mkdir -p "$work/etc/apt/sources.list.d"
-as_root() {
-  case $1 in
-    install|tee) "$@";;
-    pacman-key|debconf-set-selections) :;;
-    *) echo "unexpected privileged command $*" >&2; exit 2;;
-  esac
-}
-apt_refresh() { :; }
-pacman-conf() { printf '%s\n' core; }
 printf 'ID=debian\n' > "$work/etc/os-release"
 channel=stable
 refused configure_repository
