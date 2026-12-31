@@ -10,13 +10,13 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <latch>
 #include <map>
 #include <memory>
 #include <optional>
 #include <poll.h>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <unistd.h>
 #include <vector>
@@ -98,8 +98,16 @@ namespace {
     return link.devices().size() == 1 && link.devices().front().name == phone;
   }
 
-  std::ptrdiff_t openDescriptors() {
-    return std::distance(std::filesystem::directory_iterator("/proc/self/fd"), std::filesystem::directory_iterator{});
+  // Whether this process holds `dir` or anything in it open. Another thread may close a descriptor during the look.
+  bool holdsOpen(const std::filesystem::path& dir) {
+    const std::string root = std::filesystem::canonical(dir).string();
+    for (const auto& entry : std::filesystem::directory_iterator("/proc/self/fd")) {
+      std::error_code closed;
+      if (std::filesystem::read_symlink(entry.path(), closed).string().starts_with(root)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   // Holds every thread a hung mount may take until it is released.
@@ -131,7 +139,6 @@ namespace {
     check(pumpUntil(bus, [&] { return answer.has_value(); }), "a send was not answered");
     check(*answer == "sent|" && daemon.sent() == std::vector<std::string>{"one.txt one"}, "the file did not arrive");
 
-    const auto before = openDescriptors();
     send(link, dir / "gone.txt");
     check(!answer.has_value(), "a missing file was looked for on the calling thread");
     check(pumpUntil(bus, [&] { return answer.has_value(); }), "a missing file was not answered");
@@ -140,7 +147,7 @@ namespace {
     link.send("phone", {dir / "one.txt", dir}, take);
     check(pumpUntil(bus, [&] { return answer.has_value(); }), "a folder was not answered");
     check(answer->ends_with(": not a regular file") && daemon.sent().size() == 1, "a folder was sent");
-    check(pumpUntil(bus, [&] { return openDescriptors() == before; }), "a descriptor of a send stays open");
+    check(pumpUntil(bus, [&] { return !holdsOpen(dir); }), "a descriptor of a send stays open");
 
     BlockingPool::instance().setMountLookup([](std::string_view path) {
       return path.find("/remote/") != std::string_view::npos ? std::string("hung") : std::string();
@@ -151,7 +158,6 @@ namespace {
     started.wait();
     auto window = std::make_unique<LinkShare>(bus);
     check(pumpUntil(bus, [&] { return window->devices().size() == 1; }), "no device list for the sending window");
-    const auto held = openDescriptors();
     send(*window, remote / "far.txt");
     window.reset();
     check(!answer.has_value(), "a send on a hung mount was answered");
@@ -165,7 +171,7 @@ namespace {
     send(link, dir / "one.txt");
     check(pumpUntil(bus, [&] { return answer.has_value(); }), "a send after the hung one was not answered");
     check(daemon.sent() == std::vector<std::string>{"one.txt one", "one.txt one"}, "a closed window still sent");
-    check(pumpUntil(bus, [&] { return openDescriptors() <= held; }), "a dropped send keeps its descriptor");
+    check(pumpUntil(bus, [&] { return !holdsOpen(dir); }), "a dropped send keeps its descriptor");
     again.count_down();
     std::filesystem::remove_all(dir);
   }
