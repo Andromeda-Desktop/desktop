@@ -22,8 +22,8 @@ using namespace std::chrono_literals;
 
 namespace {
 
-  int serve(const std::filesystem::path& started) {
-    std::ofstream(started) << "started\n";
+  // Writes the user of every lookup to `asked`.
+  int serve(const std::filesystem::path& asked) {
     const sdbus::InterfaceName user{"org.freedesktop.Accounts.User"};
     const sdbus::ObjectPath path{"/org/freedesktop/Accounts/User1"};
     std::string name = "Before";
@@ -31,7 +31,10 @@ namespace {
     auto bus = sdbus::createSessionBusConnection();
     auto accounts = sdbus::createObject(*bus, sdbus::ObjectPath{"/org/freedesktop/Accounts"});
     auto account = sdbus::createObject(*bus, path);
-    accounts->addVTable(sdbus::registerMethod("FindUserById").implementedAs([&](std::int64_t) { return path; }))
+    accounts->addVTable(sdbus::registerMethod("FindUserById").implementedAs([&](std::int64_t uid) {
+      std::ofstream(asked, std::ios::app) << uid << '\n';
+      return path;
+    }))
         .forInterface("org.freedesktop.Accounts");
     account
         ->addVTable(
@@ -56,8 +59,9 @@ int main(int argc, char** argv) {
   if (argc == 3 && std::string_view(argv[1]) == "serve") {
     return serve(argv[2]);
   }
-  TEST_CHECK(argc == 2);
-  const std::filesystem::path started = argv[1];
+  TEST_CHECK(argc == 3);
+  const std::string_view part = argv[1];
+  const std::filesystem::path asked = argv[2];
   const std::string home = std::getenv("HOME");
   SystemBus bus;
   const auto pump = [&](auto ready) {
@@ -69,31 +73,39 @@ int main(int argc, char** argv) {
     return ready();
   };
 
-  {
+  if (part == "idle") {
     AccountsService accounts(bus);
     TEST_CHECK(accounts.iconFile() == home + "/.face");
-    // The watch's own question is answered before this later one, so a start it caused would show.
+    // The bus keeps the calls in order, so the daemon would hear one of the service's own before this one.
     bool answered = false;
-    auto probe = sdbus::createProxy(
-        bus.connection(), sdbus::ServiceName{"org.freedesktop.DBus"}, sdbus::ObjectPath{"/org/freedesktop/DBus"}
+    auto daemon = sdbus::createProxy(
+        bus.connection(), sdbus::ServiceName{"org.freedesktop.Accounts"}, sdbus::ObjectPath{"/org/freedesktop/Accounts"}
     );
-    probe->callMethodAsync("GetId").onInterface("org.freedesktop.DBus").uponReplyInvoke(
-        [&](std::optional<sdbus::Error>, const std::string&) { answered = true; }
-    );
+    daemon->callMethodAsync("FindUserById")
+        .onInterface("org.freedesktop.Accounts")
+        .withArguments(std::int64_t{-1})
+        .uponReplyInvoke([&](std::optional<sdbus::Error> error, const sdbus::ObjectPath&) { answered = !error; });
     TEST_CHECK(pump([&] { return answered; }));
-    TEST_CHECK(!std::filesystem::exists(started));
+    std::string first;
+    std::getline(std::ifstream(asked) >> std::ws, first);
+    TEST_CHECK(first == "-1");
+    std::println("PASS the name and picture do not start accounts-daemon");
+    return 0;
+  }
 
+  {
+    AccountsService accounts(bus);
     // Two changes at once, before the daemon runs: both arrive.
     std::optional<std::string> renamed;
     accounts.setRealName("After", [&](std::string error) { renamed = std::move(error); });
     TEST_CHECK(accounts.setIconFile("/new/picture"));
     TEST_CHECK(pump([&] { return renamed && accounts.realName() == "After" && accounts.iconFile() == "/new/picture"; }));
-    TEST_CHECK(renamed->empty() && std::filesystem::exists(started));
+    TEST_CHECK(renamed->empty());
   }
 
   // A daemon that already runs is asked.
   AccountsService later(bus);
   TEST_CHECK(pump([&] { return later.realName() == "After" && later.iconFile() == "/new/picture"; }));
-  std::println("PASS accounts service");
+  std::println("PASS a change starts it, and a running one is asked");
   return 0;
 }

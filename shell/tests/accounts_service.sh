@@ -8,7 +8,7 @@ mkdir -m 700 "$dir/run" "$dir/services" "$dir/home"
 cat >"$dir/services/org.freedesktop.Accounts.service" <<EOF
 [D-BUS Service]
 Name=org.freedesktop.Accounts
-Exec=$1 serve $dir/started
+Exec=$1 serve $dir/asked
 EOF
 cat >"$dir/bus.conf" <<EOF
 <busconfig>
@@ -23,5 +23,8 @@ cat >"$dir/bus.conf" <<EOF
   </policy>
 </busconfig>
 EOF
-HOME="$dir/home" dbus-run-session --config-file="$dir/bus.conf" -- \
-  sh -c 'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$@"' sh "$1" "$dir/started"
+for part in idle change; do
+  rm -f "$dir/asked"
+  HOME="$dir/home" dbus-run-session --config-file="$dir/bus.conf" -- \
+    sh -c 'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$@"' sh "$1" "$part" "$dir/asked"
+done
