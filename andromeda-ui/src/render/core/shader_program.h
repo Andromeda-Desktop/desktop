@@ -100,6 +100,8 @@ public:
   [[nodiscard]] GLuint lowTexture() const noexcept { return m_resultLow; }
   [[nodiscard]] const ShaderClipTile& tile() const noexcept { return m_tile; }
   [[nodiscard]] std::string_view error() const noexcept { return m_error; }
+  // False when the last build failed on what this context can never do.
+  [[nodiscard]] bool retryable() const noexcept { return m_retryable; }
   void releaseImages();
   void destroy();
   void abandon() noexcept;
@@ -115,4 +117,5 @@ private:
   int m_width = 0, m_height = 0;
   ShaderClipTile m_tile;
   std::string_view m_error;
+  bool m_retryable = true;
 };

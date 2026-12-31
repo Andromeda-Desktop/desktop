@@ -710,6 +710,7 @@ void ShaderClipMask::destroy() {
   if (m_vao != 0) glDeleteVertexArrays(1, &m_vao);
   m_vbo = 0;
   m_vao = 0;
+  m_retryable = true;
 }
 
 void ShaderClipMask::abandon() noexcept {
@@ -723,12 +724,14 @@ void ShaderClipMask::abandon() noexcept {
   m_height = 0;
   m_vbo = 0;
   m_vao = 0;
+  m_retryable = true;
 }
 
 bool ShaderClipMask::build(std::span<const ShaderClip> clips, const ShaderClipTile& tile, bool es3) {
   m_result = m_resultLow = 0;
   m_tile = {};
   m_error = {};
+  m_retryable = true;
   const auto fail = [&](std::string_view reason) {
     m_error = reason;
     return false;
@@ -741,6 +744,7 @@ bool ShaderClipMask::build(std::span<const ShaderClip> clips, const ShaderClipTi
     return fail("invalid clip-mask tile");
   }
   if (!clipMaskSupported() || !liveClipMaskCapabilities()) {
+    m_retryable = false;
     return fail("deep clips need two spare texture units and supported fragment highp");
   }
   if (samples != 0) return fail("deep clip mask requires single-sample target coverage");
@@ -754,6 +758,7 @@ bool ShaderClipMask::build(std::span<const ShaderClip> clips, const ShaderClipTi
     try {
       m_program.create(kMaskVertex, maskFragment().c_str(), ShaderProgram::Clips::Ignore);
     } catch (const std::exception&) {
+      m_retryable = false;
       return fail("clip-mask shader compile/link failure");
     }
   }
