@@ -2358,6 +2358,9 @@ namespace viewer {
   void ViewerWindow::endDrag() {
     m_drag.reset();
     m_dragEdge.reset();
+    if (m_held) {
+      checkFile();
+    }
   }
 
   void ViewerWindow::requestSelect() {
@@ -3678,6 +3681,9 @@ namespace viewer {
           m_dragEdge.reset();
           m_drag = d.pressed ? std::optional(PageDrag{.page = i, .sceneX = d.sceneX, .sceneY = d.sceneY, .pressY = d.sceneY}) : std::nullopt;
           onPagePress(i, d.localX / zoom, d.localY / zoom, d.pressed, d.time);
+          if (!d.pressed && m_held) {
+            checkFile();
+          }
         } else if (d.button == BTN_MIDDLE && m_scroll != nullptr && m_hscroll != nullptr) {
           m_pan = d.pressed ? std::optional<Pan>(Pan{.x = d.sceneX, .y = d.sceneY, .top = m_scroll->scrollOffset(),
                                                      .left = m_hscroll->scrollOffset()})
