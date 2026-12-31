@@ -399,6 +399,7 @@ struct fx_effect_shader* fx_effect_shader_create(
   snprintf(fragment, length, "%s%s%s%s%s%s", kPreamble, section, extra, line, source, suffix);
   wlr_log(WLR_INFO, "Compiling %s shader: %s", kind_name(kind), label);
   shader->program = link_program(fragment);
+  release_shader_compiler();
   free(fragment);
   if (shader->program == 0) {
     wlr_log(WLR_ERROR, "Animation effect '%s' [%s] rejected; using built-in animation", label, kind_name(kind));

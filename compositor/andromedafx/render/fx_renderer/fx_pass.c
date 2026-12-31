@@ -1144,6 +1144,7 @@ static bool ensure_light_program(struct fx_renderer* renderer) {
   }
   renderer->effect_light_attempted = true;
   renderer->effect_light_program = link_program(effect_light_frag_src);
+  release_shader_compiler();
   if (renderer->effect_light_program == 0) {
     return false;
   }

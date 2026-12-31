@@ -13,8 +13,10 @@ struct fx_renderer;
 
 #include "render/fx_renderer/effect.h"
 
-GLuint compile_shader(GLuint type, const GLchar* src);
+// Frees what the driver keeps for compiling, when this thread compiled since the last call.
+void release_shader_compiler(void);
 
+GLuint link_program_with_vert(const GLchar* vert_src, const GLchar* frag_src);
 GLuint link_program(const GLchar* frag_src);
 
 // A program linked on demand: by the thread that draws with it or by the warm-up (program_warmup.h), whichever claims
